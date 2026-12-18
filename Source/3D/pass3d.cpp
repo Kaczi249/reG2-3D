@@ -44,19 +44,17 @@ const int kShadowSize = 4096;
 #else
 const int kShadowSize = 8192;
 #endif
-// The near cascade of the 3D view: the same 4096 map over 32 cells a side around the character — a texel of
-// 1.56 cm, close to the top-down view's density (26 cells), so a fence, a railing or a kerb keeps a sharp shadow
-// well down the street instead of the far box's 6.8 cm blur. The shader crossfades to the far map between 0.80 and
-// 0.96 of this box's edge (25.6 to 30.7 cells). The box was 48 cells: the world it has to draw grows with the
-// square of that, and the last 16 cells of it only held shadows the 8192 far map now draws nearly as finely.
+// The near box: the one box both views shadow their close surroundings with (turn 253). The 3D view draws it as its
+// near cascade (a fence, a railing or a kerb keeps a sharp shadow well down the street instead of the far box's
+// 6.8 cm blur); the top-down view draws the very same box as its only map (kTopDownShadowExtent in frame3d.cpp is
+// this number). Box and map size are what decide how sharp a shadow is, so the two views can only look alike if both
+// use the same pair: 64 cells over 8192 texels is 0.78 cm a texel in the top-down frame and in the 3D view. The
+// shader crossfades the 3D view to the far map between 0.80 and 0.96 of this box's edge (25.6 to 30.7 cells).
 const float kNearShadowExtent = 32.0f;
-// The near cascade's map is half as wide as the far one on purpose: 4096 texels over 48 cells is 1.17 cm a texel,
-// sharper than the top-down view, while 8192 over that box would spend four times the depth fill for detail no
-// shadow edge can show. The far box needs the larger map (560 cells at 8192 = 6.8 cm); the near one does not.
 #if defined(__ANDROID__)
 const int kNearShadowSize = 2048;
 #else
-const int kNearShadowSize = 4096;
+const int kNearShadowSize = 8192;
 #endif
 // The sun's box is REG2_3D_SHADOWEXTENT cells to each side (280 by default) with 20 cells of depth either side of
 // that for what casts into it: the extent is the distance a shadow is drawn at, so it is the one number to turn.

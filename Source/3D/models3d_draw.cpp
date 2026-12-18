@@ -249,42 +249,44 @@ const char* kVS =
     "    local = p.xyz;\n"
     "    localNrm = np;\n"
     "  }\n"
-    "  // A dented corner: the body is pushed in along its own surface around the corner the damage is in, with a\n"
-    "  // wrinkle on top so the metal does not dent like rubber. A model that has no damage gets none of this.\n"
+    "  // A crushed corner: the block the game flagged is pushed in along the car's own axes, and the displacement\n"
+    "  // depends only on where the vertex stands — the body, the doors, the bumper and the lamps are separate meshes,\n"
+    "  // and pushing along the surface normal moved two surfaces that share a seam in different directions, which\n"
+    "  // tore the corner open and left pieces of bumper hanging in the air (turn 253). A model with no damage gets\n"
+    "  // none of this.\n"
     "  if (uDent.x + uDent.y + uDent.z + uDent.w > 0.01 && dot(uPlanSize, uPlanSize) > 0.0)\n"
     "  {\n"
     "    float hw = uPlanSize.x * 0.5;\n"
     "    float hl = uPlanSize.y * 0.5;\n"
-    "    float hy = uPlanSize.z * 0.45;\n"
-    "    // The dent's reach: about a wheel's worth of body around the corner, not the whole side.\n"
-    "    float r = clamp(uPlanSize.x * 0.80, 0.20, 0.50);\n"
-    "    float dent = uDent.x * max(0.0, 1.0 - length(local - vec3(hw, hy, -hl)) / r)\n"
-    "               + uDent.y * max(0.0, 1.0 - length(local - vec3(-hw, hy, -hl)) / r)\n"
-    "               + uDent.z * max(0.0, 1.0 - length(local - vec3(hw, hy, hl)) / r)\n"
-    "               + uDent.w * max(0.0, 1.0 - length(local - vec3(-hw, hy, hl)) / r);\n"
-    // Straight, not squared: the game's own damage numbers stay small for most crashes (a corner flag is set long
-    // before the car is half wrecked), and the squared falloff left a flagged corner three centimetres in — a dent
-    // nobody could see. The strength the CPU side passes is already the visible depth, so this only clamps it.
-    "    dent = min(dent, 1.0);\n"
-    "    vec3 nrmLocal = normalize(localNrm);\n"
-    "    local -= nrmLocal * dent * 0.085;\n"
-    "    local -= nrmLocal * sin(local.x * 41.0 + local.z * 57.0) * dent * 0.018;\n"
-    // The end that took the hit is crushed, not only dented: the body shortens towards the impact and the metal
-    // beside it bulges out a little. Read from the same corner flags, so a nose-on crash folds the front and a
-    // rear-end hit folds the back (uDent is front-right, front-left, rear-right, rear-left).
-    "    float crushFront = max(uDent.x, uDent.y);\n"
-    "    float crushRear = max(uDent.z, uDent.w);\n"
-    "    if (crushFront + crushRear > 0.001)\n"
+    "    float top = uPlanSize.z;\n"
+    // Above the sill only: the tyres and the arches keep their shape while the wing above them folds in.
+    "    float up = clamp((local.y - top * 0.16) / max(top * 0.55, 1e-4), 0.0, 1.0);\n"
+    "    up = up * up * (3.0 - 2.0 * up);\n"
+    "    vec2 push = vec2(0.0);\n"
+    "    float dent = 0.0;\n"
+    "    for (int c = 0; c < 4; c++)\n"
     "    {\n"
-    "      float along = clamp((local.z + hl) / max(hl, 1e-4), 0.0, 2.0);\n"
-    "      float nearFront = clamp(1.0 - along / 0.8, 0.0, 1.0);\n"
-    "      float nearRear = clamp(1.0 - (2.0 - along) / 0.8, 0.0, 1.0);\n"
-    "      float frontFold = crushFront * nearFront * nearFront;\n"
-    "      float rearFold = crushRear * nearRear * nearRear;\n"
-    "      local.z += (frontFold - rearFold) * 0.065;\n"
-    "      local.x *= 1.0 + (frontFold + rearFold) * 0.055;\n"
-    "      local.y -= (frontFold + rearFold) * 0.020;\n"
+    "      float d = c == 0 ? uDent.x : (c == 1 ? uDent.y : (c == 2 ? uDent.z : uDent.w));\n"
+    "      if (d <= 0.001) { continue; }\n"
+    "      // uDent is front-right, front-left, rear-right, rear-left: the sides alternate in x, the ends in z.\n"
+    "      float sx = (c == 0 || c == 2) ? 1.0 : -1.0;\n"
+    "      float sz = c < 2 ? -1.0 : 1.0;\n"
+    "      float fx = clamp(local.x * sx / max(hw, 1e-4), -1.0, 1.0);\n"
+    "      float fz = clamp(local.z * sz / max(hl, 1e-4), -1.0, 1.0);\n"
+    "      float wx = smoothstep(0.30, 1.0, fx);\n"
+    "      float wz = smoothstep(0.25, 1.0, fz);\n"
+    "      float w = wx * wz * up * d;\n"
+    "      dent += w;\n"
+    "      push += vec2(sx * wx, sz * wz) * w;\n"
     "    }\n"
+    "    dent = min(dent, 1.35);\n"
+    "    local.x -= push.x * hw * 0.62;\n"
+    "    local.z -= push.y * hl * 0.34;\n"
+    "    local.y -= dent * top * 0.14;\n"
+    // The folded metal buckles: a wave across the crush that follows the body's own axes, so two surfaces at the
+    // same place still move together.
+    "    local.y += sin(local.z * 52.0 + local.x * 31.0) * dent * top * 0.055;\n"
+    "    local.x += sin(local.z * 44.0) * dent * hw * 0.040;\n"
     "  }\n"
     // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
     // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
@@ -5327,6 +5329,8 @@ void Draw(const GLFuncs& gl)
         // sets the flag on the first solid hit while 16000 damage points (where `damage` would read 1.0) is a car
         // already half wrecked. A car that has taken real damage without its corner flags set (a scripted hit)
         // dents all four corners, less deeply.
+        // The four corner strengths, uploaded per mesh below: a wheel is bodywork's neighbour, not bodywork.
+        float dentFR = 0.0f, dentFL = 0.0f, dentRR = 0.0f, dentRL = 0.0f;
         {
             const unsigned bits = instance.mDamageBits;
             const float dent = instance.mDamage < 0.0f ? 0.0f : (instance.mDamage > 1.0f ? 1.0f : instance.mDamage);
@@ -5337,10 +5341,13 @@ void Draw(const GLFuncs& gl)
             float rl = (bits & (1u << 0)) ? hit : 0.0f; // TopLeftDamage_0: rear-right
             if (fr + fl + rr + rl <= 0.0f && dent > 0.12f)
             {
-                const float all = 0.30f + 0.55f * ((dent - 0.12f) / 0.88f);
+                const float all = 0.18f + 0.42f * ((dent - 0.12f) / 0.88f);
                 fr = fl = rr = rl = all;
             }
-            gl.glUniform4f(uDent, fr, fl, rr, rl);
+            dentFR = fr;
+            dentFL = fl;
+            dentRR = rr;
+            dentRL = rl;
             gl.glUniform1f(uWreck, instance.mWreck);
             gl.glUniform1f(uCrack, (pModel && pModel->mKind == 0 && (bits & (1u << 4))) ? 1.0f : 0.0f);
         }
@@ -5645,6 +5652,15 @@ void Draw(const GLFuncs& gl)
                     spec = 0.18f;
                     shininess = 96.0f;
                 }
+                // A window does not cast a shadow. The panes are panels laid a couple of millimetres off the cabin,
+                // and in the depth pass the pane's own back faces went into the sun map just above the paint: the
+                // depth bias, which is tuned for a wall or a wheel, could not tell them apart, and the body under
+                // every pane picked up the pane's shadow as a thin bar along its edge — the dark sticks standing
+                // out of the roof rails and the bonnet (turned out by REG2_3D_NOSHADOWS, turn 253).
+                if (carGlass && (shadowPass || lampPass))
+                {
+                    continue;
+                }
                 if (pModel->mKind == 0 && material.mName && strstr(material.mName, "paint") != nullptr)
                 {
                     // Lacquer: a glossier, tighter highlight than a matte surface, on top of the metallic sheen the
@@ -5769,6 +5785,17 @@ void Draw(const GLFuncs& gl)
                                ? 1.0f
                                : 0.0f);
             gl.glUniform1f(uDamage, instance.mDamage);
+            // The crush belongs to the bodywork: a tyre or a rim inside the crushed corner would be pulled away from
+            // its own wheel arch, so the wheels keep their shape and the wing folds around them.
+            const bool wheelMat = pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                                  static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
+                                  pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName &&
+                                  (strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "tyre") !=
+                                       nullptr ||
+                                   strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "rim") !=
+                                       nullptr);
+            gl.glUniform4f(uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
+                           wheelMat ? 0.0f : dentRL);
             gl.glUniform1f(uGlass, carGlass ? 1.0f : 0.0f);
             gl.glUniform1f(uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
             // Cloth detail: the fabric slots of a pedestrian (shirt, pants, sleeve, vest, gear) at full strength, the

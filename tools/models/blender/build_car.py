@@ -12,6 +12,7 @@
 # to Blender on the way in: Blender is up +Z and front +Y, and the exporter turns +Y back into glTF's -Z front.
 import json
 import math
+import os
 import sys
 
 import bmesh
@@ -923,8 +924,19 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         pts = wall_polyline(stations, section_of, z)
         allow = max(1e-4, min(allow_at(z), pts[-2][0]))
         vals = [f * allow for f in shares]
-        grid.append([(x, wall_y_at(pts, x), z + (warp(x, z) if warp is not None else 0.0))
-                     for x in [-v for v in reversed(vals)] + [0.0] + vals])
+        row = []
+        for x in [-v for v in reversed(vals)] + [0.0] + vals:
+            y = wall_y_at(pts, x)
+            # A screen can be no wider at a row's own height than the cabin is there. The planned half width is the
+            # *body's*, and the cabin tumbles in above the belt, so the top corners of a screen reached past the roof
+            # rails and stood out of the roof as thin glass blades — the "sticking-out beams" on the Aniston and
+            # every other saloon (turn 253). The point is pulled back onto the cabin's own flank at that height.
+            xmax = max(1e-4, wall_x_at(pts, y))
+            if abs(x) > xmax:
+                x = math.copysign(xmax, x)
+                y = wall_y_at(pts, x)
+            row.append((x, y, z + (warp(x, z) if warp is not None else 0.0)))
+        grid.append(row)
     add_glass_panel(grid, material, (0.0, 1.0, 0.0))
 
 
@@ -1261,6 +1273,8 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
 
 
 def add_lamps(lamp_y, size_frac=0.16):
+    if skipped("lamps"):
+        return
     measured_lamps = PART_INFO.get("lamps") or []
     front_parts = sorted([l for l in measured_lamps if l.get("front")], key=lambda l: -l.get("area", 0))[:2]
     rear_parts = sorted([l for l in measured_lamps if not l.get("front")], key=lambda l: -l.get("area", 0))[:2]
@@ -1444,6 +1458,8 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
     """A slim plate standing a hair proud of the flank and following it: the flank narrows towards the nose, the tail
     and the roof line, so a straight box touches the paint at its centre and hangs in the air at both ends."""
+    if skipped("badges"):
+        return
     zs = (z - z_len * 0.5, z, z + z_len * 0.5)
     ys = (y - y_len * 0.5, y + y_len * 0.5)
     outer, inner = [], []
@@ -1469,6 +1485,8 @@ def add_flank_details(flank, y_mid, material_default=None):
     a slim badge standing a hair proud of the body at the place the art puts it. Dashes and trim lines are the plan
     texture's own job; a bright or dark blob in the middle of a painted panel is a badge or a vent, and on a car
     whose flank is otherwise one flat colour it is what the eye picks out."""
+    if skipped("flank"):
+        return
     details = PART_INFO.get("details") or []
     added = 0
     for rec in details:
@@ -1501,6 +1519,8 @@ def add_flank_details(flank, y_mid, material_default=None):
 
 def add_measured_details(roof_height):
     """Vents, bonnet ornaments, boot details and roof pieces the per-pixel part map found in this sprite."""
+    if skipped("measured"):
+        return
     if kind in ("beetle", "tractor", "tank"):
         grec = PART_INFO.get("grille") or {}
         if len(grec.get("profile") or []) >= 2:
@@ -1585,6 +1605,8 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
 
     `beacon_share` is where along the roof the emergency bar stands: a fifth of the way down a cab-over roof, and
     right behind the windscreen on a bonneted van, whose sprite draws it at the very front of the roof."""
+    if skipped("roof"):
+        return
     centre_z = (roof_z0 + roof_z1) * 0.5
     if style == "hotdog":
         r = max(0.035, width * 0.10)
@@ -1652,6 +1674,8 @@ def add_windscreen_split(points, radius, material=PAINT):
     """The post down the middle of a split windscreen (two panes with a pillar between, as many sprites draw it): a
     chain of slim tubes through model-space points lying on the glass, from the cowl to the roof line. Points, not a
     straight stick: the screen rakes over as a curve and a straight bar would cut through it at both ends."""
+    if skipped("split"):
+        return
     for a, b in zip(points, points[1:]):
         tube(a, b, radius, material, sides=6, cap=False)
 
@@ -1687,8 +1711,19 @@ def dome_half_at(half_width, y_bottom, y_top, top_scale, y):
     return section_half_at(dome_section(half_width, y_bottom, y_top, top_scale), y)
 
 
+# REG2_BUILD_SKIP=wipers,seams,...: leaves named detail parts out of the build, so a part a picture cannot name can be
+# found (build one car without it and look) and a part that only spoils the silhouette can be dropped per body.
+BUILD_SKIP = {v.strip() for v in os.environ.get("REG2_BUILD_SKIP", "").split(",") if v.strip()}
+
+
+def skipped(name):
+    return name in BUILD_SKIP
+
+
 def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, steps=3):
     """A thin trim strip laid along the lower flank (rocker / sill), following the body's taper in z."""
+    if skipped("rocker"):
+        return
     if z1 - z0 < 0.04:
         return
     for side in (-1.0, 1.0):
@@ -1705,6 +1740,8 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
 def add_arch_lips(flank, arches, width, material=PAINT, segments=8, offset=0.004):
     """A flared fender lip around each wheel opening: a dark inner edge and a body-coloured flare standing proud
     of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under)."""
+    if skipped("archlips"):
+        return
     flare = max(0.012, width * 0.042)
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     for az, ay, ar in arches:
@@ -1732,6 +1769,8 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=8, offset=0.004
 
 def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
     """One handle on the trailing edge of every side door the game's door table gives this car."""
+    if skipped("handles"):
+        return
     # A car has no more doors than seats. The game's table splits a two-seater's one door per side into two entries
     # (the Schmidt is down with four), and a handle on each of them gave a two-door coupe four handles: the second
     # entry is the rest of the same door, so the handle belongs on the front leaf's trailing edge alone.
@@ -1761,6 +1800,8 @@ def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
 
 def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025):
     """Amber side markers behind the front wheel and red ones behind the rear wheel, flush on the flank."""
+    if skipped("markers"):
+        return
     m_len = clamp(length * 0.034, 0.022, 0.044)
     m_h = max(0.010, width * 0.020)
     # Just behind each lamp cluster, far enough forward/back to stay clear of the wheel arches on every body.
@@ -1774,6 +1815,8 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025):
 
 def add_mirrors(flank, z, y, material=TRIM):
     """A small door mirror head on each side, kept inside the silhouette the body's own width allows."""
+    if skipped("mirrors"):
+        return
     head_w = clamp(length * 0.020, 0.013, 0.022)
     head_h = max(0.010, width * 0.018)
     for side in (-1.0, 1.0):
@@ -1790,12 +1833,16 @@ def mirror_base(flank, z, y):
 
 
 def add_plate(z, y, material=LAMP, face=1.0):
+    if skipped("plate"):
+        return
     plate_w = min(width * 0.24, 0.11)
     plate_h = min(0.030, max(0.018, width * 0.050))
     box((0.0, y, z + face * 0.009), (plate_w, plate_h, 0.008), material)
 
 
 def add_front_grille(flank, nose_z, y, material=TRIM):
+    if skipped("grille"):
+        return
     half_nose = max(0.02, flank(nose_z + 0.01, y))
     rec = PART_INFO.get("grille") or {}
     if len(rec.get("profile") or []) >= 2:
@@ -1816,6 +1863,8 @@ def add_front_grille(flank, nose_z, y, material=TRIM):
 
 def add_exhaust(flank, tail_z, side=1.0, material=CHROME):
     """Twin tailpipes, one per side: a single pipe on one side was the one decoration on the car that had no mirror."""
+    if skipped("exhaust"):
+        return
     r = max(0.008, width * 0.019)
     y = base + r + 0.006
     x = max(0.02, flank(tail_z - 0.02, y) * 0.52)
@@ -1827,6 +1876,8 @@ def add_wipers(points, material=TRIM):
     """Two windscreen wipers resting on the screen's own rake: slim blades laid as tubes along the glass, one per
     side, angled a little off the screen's bottom edge. `points` are the screen's two ends (cowl to roof) so a blade
     follows the same curve the glass does instead of cutting through it."""
+    if skipped("wipers"):
+        return
     if len(points) < 2:
         return
     (ax, ay, az), (bx, by, bz) = points[0], points[-1]
@@ -1844,6 +1895,8 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
     """The panel gaps at each side door's two ends: a slim dark line down the flank from the sill to the belt.
     The doors are faces of the body itself (there is no separate door panel to see), so the seam is what says where
     the door is — the art draws the same line."""
+    if skipped("seams"):
+        return
     seam_w = max(0.003, length * 0.004)
     for span in DOORS:
         if span.get("rear") or not span.get("side"):
@@ -1862,6 +1915,8 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
 def add_mud_flaps(flank, axle_z, radius, material=TRIM):
     """A rubber mud flap behind each rear wheel (vans, buses, trucks): a flat plate from the arch's trailing edge
     down towards the road, just behind the tyre."""
+    if skipped("mudflaps"):
+        return
     z = axle_z + radius * 1.02
     w = max(0.012, radius * 0.62)
     h = max(0.03, radius * 1.10)
@@ -1872,6 +1927,8 @@ def add_mud_flaps(flank, axle_z, radius, material=TRIM):
 
 def add_aerial(roof_z, roof_top, x, height=None, material=TRIM):
     """A whip aerial on the roof's rear edge (vans and wagons carry one; the art draws it as a hair line)."""
+    if skipped("aerial"):
+        return
     h = height if height is not None else max(0.10, width * 0.30)
     r = max(0.0035, width * 0.0055)
     tube((x, roof_top - 0.002, roof_z), (x - 0.012, roof_top + h, roof_z - 0.02), r, material, sides=5)
@@ -2959,17 +3016,6 @@ def build_threebox():
                  (x_in, lid + rise, z_back), PAINT, (0.0, 1.0, 0.0))
     # The chrome spear only runs where the flank is at its full width: over the tapered nose and tail a strip cut to
     # the widest station stands off the body like a blade.
-    middle = sorted(smoothed)[stations_count // 4:stations_count - stations_count // 4] or smoothed
-    spear_half = min(middle) * TUB_NARROW * 0.99
-    if params["spear"]:
-        for side in (-1.0, 1.0):
-            box((side * (spear_half + 0.003), base + (belt - base) * 0.50, 0.0),
-                (0.006, 0.010, length * 0.52), CHROME)
-    if params["belt_strip"]:
-        for side in (-1.0, 1.0):
-            box((side * (cabin_width + 0.004), belt + (cabin_top - belt) * 0.02,
-                 (cabin_front + cabin_rear) * 0.5),
-                (0.008, (cabin_top - belt) * 0.08, max(0.02, (cabin_rear - cabin_front) * 0.96)), TRIM)
     # The body's own surface at every (z, y), read from the very section the tub loft built, so every detail
     # below sits on the flank instead of standing off it or sinking into it.
     def tub_flank(z, y):
@@ -2978,13 +3024,34 @@ def build_threebox():
         top = tub_h(z)
         return rounded_half_at(tub_half(z), base, top, tub_top_scale, min(max(y, base + 0.002), top - 0.002))
 
+    # A trim strip along the flank, following the body's own width at every station. The chrome spear and the belt
+    # line used to be straight boxes at one half-width: on a body that narrows towards the nose and the tail their
+    # ends came out of the bodywork as two dark bars hanging in the air (the "sticking-out beams", turn 253).
+    def flank_strip(z0, z1, y, height, material, offset=0.0025, steps=10):
+        for side in (-1.0, 1.0):
+            for k in range(steps):
+                za = lerp(z0, z1, k / steps)
+                zb = lerp(z0, z1, (k + 1) / steps)
+                xa, xb = tub_flank(za, y) + offset, tub_flank(zb, y) + offset
+                xta, xtb = tub_flank(za, y + height) + offset, tub_flank(zb, y + height) + offset
+                quad((side * xa, y, za), (side * xb, y, zb), (side * xtb, y + height, zb),
+                     (side * xta, y + height, za), material, (side, 0.0, 0.0))
+
+    if params["spear"] and not skipped("spear"):
+        flank_strip(-length * 0.26, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME)
+    if params["belt_strip"] and not skipped("belt"):
+        flank_strip(cabin_front + 0.012, cabin_rear - 0.012, belt - 0.016,
+                    max(0.008, (cabin_top - belt) * 0.08), TRIM)
+
     add_door_handles(tub_flank, belt - (belt - base) * 0.20)
     # The mirrors hang on the cabin's flanks: a mirror cut to the body's width stood out past the widest station of
-    # the whole car (2 cm of trim on either side, the "wing" the side views showed).
+    # the whole car (2 cm of trim on either side, the "wing" the side views showed). They sit on the cabin's own
+    # surface at their own height, not on a box at the widest half-width (which floated beside the glass).
     mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.10
+    mirror_y = belt + (cabin_top - belt) * 0.18
+    mirror_x = rounded_half_at(cabin_width, belt, cabin_top, cabin_top_scale, mirror_y)
     for side in (-1.0, 1.0):
-        box((side * (cabin_width + 0.004), belt + (cabin_top - belt) * 0.18, mirror_z),
-            (0.010, 0.011, 0.012), TRIM)
+        box((side * (mirror_x + 0.004), mirror_y, mirror_z), (0.010, 0.011, 0.012), TRIM)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)

@@ -139,3 +139,11 @@ cd "GTA2 DATA" && DISPLAY=:0 RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dumm
 `/tmp/adump` = test data (symlinks to `GTA2 DATA/{data,player,test,addons}` + its own `gta2_registry.ini`;
 `skip_frontend=1`, `day_start=12`). One instance at a time; kill with `kill -9 <PID>` (not `pkill`).
 Screenshots only from properly loaded terrain (teleport into an unbaked area gives "under the map" — do not do that).
+
+- 253: the bars standing out of the car models were the **glass casting shadow** (panes 2 mm off the cabin written
+  into the sun/lamp depth maps; skipped now: `carGlass && (shadowPass || lampPass)`); the dent rebuilt as a coherent
+  corner crush along the car's axes (no torn seams, wheels excluded, 0.62 half width × 0.34 half length at full
+  strength); shadows unified (both views sample one 32-cell box at 8192, fixed kernel; only the far map widens);
+  HUD/menus unlit in the modern scene (`DrawPrim` screen quad); `PedIsDown` reads the animation state so knocked-down
+  bodies lie; spear/belt strips follow the flank, mirror and screens sit on the cabin's own section; all 83 cars
+  rebuilt; `REG2_BUILD_SKIP` added.

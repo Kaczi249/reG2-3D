@@ -114,8 +114,10 @@ const float kCarScale = 1.0f;
 const s32 kLightReach = 220;
 
 // The sun's box in the top-down view, in cells: the game's own camera shows about a dozen cells, plus a margin for
-// a tall wall that casts its shadow in from just outside. See PortPass3D::SetShadowExtent.
-const float kTopDownShadowExtent = 26.0f;
+// a tall wall that casts its shadow in from just outside. It is the 3D view's near cascade box on purpose
+// (PortPass3D::kNearShadowExtent): both views shadow their surroundings out of one box at one map size, which is
+// what makes a shadow the same sharpness whichever view draws it. See PortPass3D::SetShadowExtent.
+const float kTopDownShadowExtent = 32.0f;
 
 // Ang16 counts 1440 steps to the turn; the rest of the port works in radians.
 const float kAng16ToRadians = 6.28318530718f / 1440.0f;
@@ -3914,19 +3916,40 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
 // the two views share the game's logic and differ only in how the frame is rendered.
 // A pedestrian that is no longer on its feet: killed, knocked down, lying there or on the way down. The game keeps a
 // sprite for the body, so without this the 3D view stood the model back up where it fell.
-bool PedIsDown(Ped* pPed)
+bool PedIsDown(Char* pChar)
 {
-    if (pPed->mPedState1 == ped_state_1::dead_9 || pPed->mPedState1 == ped_state_1::immobilized_8)
+    if (pChar->mPedState1 == ped_state_1::dead_9 || pChar->mPedState1 == ped_state_1::immobilized_8)
     {
         return true;
     }
-    switch (pPed->mPedState2)
+    switch (pChar->mPedState2)
     {
         case ped_state_2::ped2_dead_15:
         case ped_state_2::lying_on_floor_22:
         case ped_state_2::knocked_down_25:
         case ped_state_2::knocked_fatal_26:
         case ped_state_2::falling_19:
+            return true;
+        default:
+            break;
+    }
+    // The animation state is what the game chooses the sprite's pose from, and the ped states above miss the
+    // ordinary knock-downs: a body hit by a car, a punch or a blast goes through Knocked_Down_Hit_Front/Behind or
+    // straight into a lying pose while ped_state_2 is still 'knocked_recover_24' (which restores the state it had
+    // before) — the top-down sprite lies on the road and the 3D body stood there. The lying poses are the frames
+    // the game's ped block draws the body flat with (see the offsets read in the body's own branch).
+    switch (pChar->mAnimationState)
+    {
+        case Char_Anim_state::Lying_On_Floor_10:
+        case Char_Anim_state::Normal_Fall_11:
+        case Char_Anim_state::Lethal_Fall_12:
+        case Char_Anim_state::Lying_Pose_13:
+        case Char_Anim_state::Lying_Pose_14:
+        case Char_Anim_state::Knocked_Down_Hit_Front_15:
+        case Char_Anim_state::Knocked_Down_Hit_Behind_16:
+        case Char_Anim_state::Lying_Pose_19:
+        case Char_Anim_state::Lying_Pose_20:
+        case Char_Anim_state::Charred_Corpse_21:
             return true;
         default:
             return false;
@@ -4149,7 +4172,7 @@ bool HideSprite(void* pSprite)
                         caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
                         memcpy(caster.mColours, look.mColours, sizeof(caster.mColours));
                         caster.mOutfit = look.mOutfit;
-                        if (PedIsDown(pPed))
+                        if (PedIsDown(pChar))
                         {
                             caster.mDown = true;
                             caster.mFall = 1.0f;
@@ -4518,7 +4541,7 @@ bool HideSprite(void* pSprite)
                 // proportions against the map and wears the sprite's own colours.
                 PedLook look;
                 ReadPedLook(p, &look);
-                const bool down = PedIsDown(pPed);
+                const bool down = PedIsDown(pChar);
                 // The collapse of a body that went down: the sprite that fell and how far through its fall it is.
                 static const Sprite* sFallKey[64];
                 static float sFallT[64];
@@ -4919,7 +4942,7 @@ bool HideSprite(void* pSprite)
         }
         // No model for this body: the game's own sprite stands in for it, and a body that has gone down is laid on the
         // ground with the sprite the game would have drawn, instead of a cut-out standing at its feet.
-        const bool drawn = PedIsDown(pPed) && pSpriteTexture && p->mpVisualShape
+        const bool drawn = pChar && PedIsDown(pChar) && pSpriteTexture && p->mpVisualShape
                                ? (PortModels3DDraw::AddFlatSprite(
                                       pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                       ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),

@@ -816,7 +816,15 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     // reG2-3D: with per pixel lighting the shader's own path (the sun, its shadow, the glint) has to run even at full
     // ambient — at noon the game's ambient is 255 and the lit path used to switch off, which left the top-down view
     // with no sun and no shadow from sunrise to sunset. The classic mode keeps the original's test unchanged.
-    const bool lit = (flags & FLAG_LIGHTING) &&
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The HUD and the menus are screen quads: the game's own quad routine puts them at z 0.0001 with no world
+    // position behind the corners, where a tile or a sprite carries its projected w. The game turns the ambient to
+    // full before drawing them, which in the original left them alone; with per pixel lighting the modern sun ran
+    // over them as well, from coordinates that are not a place in the world, and dimmed the HUD to about half at
+    // night in the 3D view (measured: hearts 94 against 193 in the classic mode) and a little in the top-down view.
+    // A screen quad is never world-lit: the sun does not reach the score, the clock or the menus.
+    const bool screenQuad = pVerts[0].z > 0.0f && pVerts[0].z < 0.001f;
+    const bool lit = !screenQuad && (flags & FLAG_LIGHTING) &&
                      (!fullAmbient || gRenderer->Options().mPerPixelLighting || ((flags & FLAG_TINTED) && gNumLights));
     const bool shadowLit = softShadow && !fullAmbient;
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;

@@ -2288,3 +2288,20 @@ matrix multiplied into the joint animation):
   (52 cells / 8192), 1.56 cm near cascade (64 / 4096), 6.8 cm far cascade (560 / 8192) — plus the 3D view's
   distance-widened 5×5 kernel (`1 + 1.4·clamp((d − 6)/50)`) that the top-down view keeps at one texel. Numbers and
   the GTA III comparison (blob shadows) are in `RE3-NOTES.md`.
+
+## Turn 253: glass shadows, the corner crush, one shadow box for both views
+
+- **No shadow from glass** (`models3d_draw.cpp`): the panes are 2 mm off the cabin and their back faces in the depth
+  pass threw a thin bar of shadow onto the body along every pane edge — the dark "beams" standing out of the cars.
+  Glass meshes are skipped in the sun and lamp passes.
+- **Corner crush** (`uDent`, vertex shader): a position-only displacement along the car's own axes (0.62 × half
+  width, 0.34 × half length, 14 % sag, a buckle wave), so every mesh at a seam moves together; tyres and rims get a
+  zero `uDent` (per-mesh uniform). The CPU strength is `0.55 + 0.45 · damage` from the game's corner bits.
+- **Shadow parity**: `kNearShadowExtent` = `kTopDownShadowExtent` = 32 cells, both maps 8192 (0.78 cm a texel);
+  `ShadowTaps` widens the 5×5 kernel only for the far box (`widen`), so the same shadow has the same edge in both views.
+- **HUD/menus**: `gbh_api.cpp` `DrawPrim` treats a screen quad (z 0.0001) as never world-lit — the modern sun no
+  longer dims the HUD at night.
+- **Peds**: `PedIsDown(Char*)` adds the lying/falling/knocked animation states.
+- **Models** (`tools/models/blender/build_car.py`): spear/belt strips follow the flank, mirror on the cabin's own
+  section, screens clamped to the cabin width, `REG2_BUILD_SKIP=wipers,seams,...` to leave a detail out; all 83 cars
+  rebuilt.

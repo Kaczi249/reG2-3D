@@ -8409,3 +8409,52 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   this turn.
 - Build + checks: `sh tools/build3d.sh` OK, `tools/repo/upstream_report.py --check` still green (no new upstream-file
   hunks this turn), TPP screenshots of every change above.
+
+**Turn 253 — the bars standing out of the cars found and removed (glass was casting shadow), dents rebuilt as a corner crush, shadows unified across the two views, HUD/menus unlit, peds lie down.**
+
+- **The "sticking-out beams" on the cars (user: remove them, look at every model).** Found by elimination: the bars
+  vanish with `REG2_3D_NOSHADOWS=1` and stay with the glass geometry shrunk — they were **shadows of the car's own
+  glass**: the panes are panels laid ~2 mm off the cabin, and their back faces went into the sun/lamp depth maps
+  just above the paint, where the depth bias (tuned for a wall, a wheel or a body) cannot separate 2 mm. Every pane
+  therefore threw a thin dark bar of shadow along its edge onto the roof, the bonnet and the boot, and the dent
+  shader dragged those bars out with the corner. `Draw` now skips the glass meshes in the shadow and lamp passes
+  (`models3d_draw.cpp`, `carGlass && (shadowPass || lampPass)`): a window does not cast a shadow. Verified on car 2
+  with the same camera (`REG2_3D_TESTCAR=2`, yaw 2.2) with and without shadows: the bars are gone in both.
+  The hunt also turned up real placements that stood off the bodywork and were fixed while there
+  (`tools/models/blender/build_car.py`, all 83 cars rebuilt from their specs):
+  the chrome **spear** and the **belt strip** were straight boxes at one half-width, so on a tapered nose and tail
+  their ends came out of the body — both are now strips that follow the flank (`flank_strip`); the **mirror** block
+  sat at `cabin_width + 4 mm` at a height where the cabin has already tucked in, and now sits on the cabin's own
+  section (`rounded_half_at`); the screens' corners are clamped to the cabin's half width at their own row height.
+  A new `REG2_BUILD_SKIP=wipers,seams,...` switch leaves any named detail out of a build, which is how a part a
+  picture cannot name gets identified (and how a body can drop one).
+- **Dents rebuilt (`uDent`)**: the normal-based push moved two meshes sharing a seam in different directions, which
+  tore the crushed corner open and left pieces of bumper hanging in the air (user report). The crush is now a
+  function of the vertex position only — the flagged corner is pushed in along the car's own axes with a smooth
+  falloff in x, z and height, so the body, the doors, the bumper and the lamps all move together, and the **wheels
+  are excluded** (`car_tyre` / `car_rim` meshes get a zero `uDent`, fetched per mesh). Bigger: `0.62 × half width`
+  in x and `0.34 × half length` in z at full strength (`0.55 + 0.45 · damage` from the game's bits), plus a coherent
+  buckle wave and a 14 % sag. Verified with `REG2_3D_TESTCAR=2 REG2_3D_TESTLAMPS=4 TESTDAMAGE=0.2/0.9`: the corner
+  folds in, the nose shortens, the wheels stay round, nothing floats.
+- **Shadows unified (`pass3d.cpp`, `scene_shader.cpp`, `frame3d.cpp`)**: the top-down view's box (extent 32, 8192
+  texels) is now exactly the 3D view's near cascade box and both use the same map size — 0.78 cm a texel in each —
+  and the 5×5 kernel is widened with distance only for the *far* box (`ShadowTaps` takes a `widen` argument; the
+  near/top-down map is always sampled with the same fixed kernel). Before: top-down 0.63 cm (26 cells / 8192),
+  3D near 1.56 cm (32 / 4096), 3D far 6.8 cm (280 / 8192), plus the distance widening on the near map.
+  Cost: the near cascade is now 8192 (≈200 MB more depth on desktop; Android stays at 2048), the top-down box grew
+  from 52 to 64 cells.
+- **HUD and menus too dark again (user).** The game turns the ambient to full before the HUD (`SetFullAmbient`), which
+  in the original made its lit path skip; with per-pixel lighting our modern sun/shadow path still ran over the HUD
+  and menu quads — from world coordinates that are not a place in the world — and dimmed them: measured at night,
+  TPP hearts (198, 103, 65) → (94, 78, 56), the top-down view slightly. `DrawPrim` (`gbh_api.cpp`) now recognises a
+  screen quad (the game's own quad routine puts them at z 0.0001 with no world position behind them) and never
+  lights it: HUD and menus read (198, 103, 65) at night in both views, identical to the classic mode.
+- **Peds lying down (user: in top-down the sprite lies, ours stands).** `PedIsDown` only looked at the ped states,
+  which miss the ordinary knock-downs (a body hit by a car, a punch or a blast spends them in
+  `ped_state_2::knocked_recover_24`, which restores the state it had before). It now also reads the animation state
+  the game picks the sprite's pose from (`Lying_On_Floor_10`, `Normal_Fall_11`, `Lethal_Fall_12`, `Lying_Pose_13/14/
+  19/20`, `Knocked_Down_Hit_Front_15/Behind_16`, `Charred_Corpse_21`), and takes `Char*` instead of `Ped*`.
+- Build + checks: `sh tools/build3d.sh` OK, 83 car models rebuilt and staged, `[models3d] 98 models, 384711
+  triangles, 0 failed`, `upstream_report.py --check` green, 2D + TPP sanity screenshots after the model rebuild.
+- **Still open from the same request**: the top-down water shader pass, the colour parity measurement between the
+  views (`tools/audit/audit_colour.py`), the purple mission arrow in 3D space, and the next step of the lacquer work.
