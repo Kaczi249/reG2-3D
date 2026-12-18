@@ -3,6 +3,27 @@
 This file is an inventory of the differences between our 3D branch and upstream reG2, and of the rules by which those differences are kept.
 It complements [UPSTREAM-3D.md](./UPSTREAM-3D.md) (why and where the 3D code sits in the tree).
 
+## Status at turn 251 (this section supersedes the details further down)
+
+- **Sync is git again.** `tools/repo/sync_upstream.py` fetches `gta2_re` (the original game sources, the base —
+  only files that exist *only* there are copied, never an existing one) and then `reG2` (the fork) with a real
+  `git merge upstream/main`; at the end it verifies from a snapshot that every file we added or edited is still
+  there and still differs from upstream (`[verify] every change of ours is still in the tree`). The hand-written
+  `OURS` list of the no-git version was stale (it would have overwritten `port/src/gun_fx.cpp` and others) and is
+  gone. `docs-3d/upstream_report.py` now reads the ledger from git (merge base vs HEAD) — the `../reG2` folder it
+  used to read does not exist any more.
+- **Upstream `0e1908148` merged** (9 commits: `PortEffects::EndGame` resets for the effects, glyph composer, saves);
+  conflicts were only in `port/CMakeLists.txt` (their `game_effects.cpp`/`glyph_paint.cpp` kept) and
+  `port/src/lights.hpp` (their `Reset()` plus our `LampPixel`). No merge is pending. Base `gta2_re` contributed
+  `test.rc`, the icons and `appveyor.yml` (its `CLAUDE.md` and binary `resources.aps` are skipped on purpose).
+- **All our sources are in `Source/3D/`** (turn 251): 37 files, listed in `port/cmake3d.cmake`; the renderer half is
+  built into `gta2gl`, the rest into `gta2`; `port/CMakeLists.txt` is back to two lines (comment + include).
+- **Ten upstream files our fork had reverted were restored** (`Source/ScriptThread.cpp`, `ScriptGosubStack.*`,
+  `ScriptManager.cpp`, `port/src/retry.*`, `rumble.cpp`, `touch_controls.cpp`, `port/web/src/web_input.cpp`,
+  gradle wrapper) — the squash onto a newer upstream had kept the older copies, silently dropping upstream's fixes.
+- **Ledger green**: 41 modified upstream files, every hunk marked `reG2-3D`; 45 fork files. `port/renderer/gl_renderer.cpp`
+  and `gbh_api.cpp` still carry our top-down shader hooks (they merged into upstream's newer program structure).
+
 ## How it is maintained in git
 
 `reG2-3D` is a git repository in which **our 3D work is one commit on top of the reG2 v0.10.0 release**:
@@ -90,7 +111,7 @@ core (`SCENE_CORE`) on upstream's new, faster renderer.
 ## Our changes in upstream files (35 files, ~1000 lines)
 
 Everything is marked with the comment `reG2-3D (docs-3d/UPSTREAM-3D.md)`. Rule: **the hook in an upstream file is minimal**,
-all logic lives in separate files (`port/src/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
+all logic lives in separate files (`Source/3D/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
 scene_shader,shader_common,tdsprites}.cpp`, `port/cmake3d.cmake`, `tools/*`).
 
 | upstream file | +/− | what is ours there |

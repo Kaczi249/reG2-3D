@@ -1,4 +1,4 @@
-# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 250
+# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 251
 
 Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/build/reg2` OK, assets synchronised
 (`build3d.sh --target reg2_assets`), the game is stopped. Git repo `reG2-3D` (branch `main`, `origin` =
@@ -8,7 +8,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 ## Done in recent turns (for context, do not repeat)
 - 235: ornament plates on the flank follow the bodywork (`add_flank_badge`), filter for stretched records; `tools/audit/audit_car_models.py`;
   own material + bumper texture (`car_bumper`, `assets/atlases/details.rgba` from `tools/atlas/detail_textures.py`);
-  paint without rim stripes; TPP HUD: car sprite under the crosshair above the radar (`AimCar`, `port/src/tpphud.cpp`).
+  paint without rim stripes; TPP HUD: car sprite under the crosshair above the radar (`AimCar`, `Source/3D/tpphud.cpp`).
 - 236: lamps in the models glow like in the sprites (delta bits `mDamagedAreas` → `Instance::mLampFront/mLampRear` → `uGlow`);
   fixed `uLampBroken`; light budget 128→256 + better selection stickiness (`REG2_3D_LIGHTCOUNT` for A/B); paint with fallback
   by luminance; audit `--seams` / `--slivers`.
@@ -72,6 +72,9 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   length (no first person next to walls, no jump under an obstacle); `tools/` grouped into `atlas/ cars/ models/
   audit/ repo/`; `docs-3d/RE3-NOTES.md` (GTA III camera study); `sync_upstream.py`/`upstream_report.py` git-based,
   upstream/main merged, base sync from gta2_re.
+- 251: all our source files in `Source/3D/` (listed in `port/cmake3d.cmake`, `port/CMakeLists.txt` back to one
+  include line); the ten upstream files our fork had reverted restored; `reG2-3D` markers on every hooked hunk
+  (`upstream_report.py --check` green, 41 modified upstream files).
 
 ## Queue (in this order)
 

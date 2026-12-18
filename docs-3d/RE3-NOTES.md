@@ -7,7 +7,7 @@ frame interpolation), so nothing is copied: this is a list of ideas and their co
 ## The chase camera (`src/core/Cam.cpp`, `src/core/Camera.cpp`)
 
 The on-foot third-person camera with the mouse is `CCam::Process_FollowPedWithMouse` (Cam.cpp:1524). What it does,
-and how ours compares (`port/src/frame3d.cpp`, `BuildCamera`):
+and how ours compares (`Source/3D/frame3d.cpp`, `BuildCamera`):
 
 | GTA III | ours |
 | --- | --- |
@@ -43,7 +43,7 @@ and how ours compares (`port/src/frame3d.cpp`, `BuildCamera`):
 
 ## What was actually changed here because of this reading (turn 250)
 
-`BuildCamera` in `port/src/frame3d.cpp`:
+`BuildCamera` in `Source/3D/frame3d.cpp`:
 
 1. The old discrete "readable distance" ladder (39 fixed 0.04 rad lifts, first fit wins — the jump the user saw) was
    removed. `BestBoomPitch` replaces it: bisection on the pitch offset (6 steps), lift first (`kCameraLiftMax` 1.60
