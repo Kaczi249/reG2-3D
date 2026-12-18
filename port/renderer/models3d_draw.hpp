@@ -127,6 +127,10 @@ struct Instance
     // And which of the three face shapes the head is built in (ped_skin_f0..2 / ped_lip_f0..2): jaw, chin, nose and
     // mouth differ between them; the eyes, the brows, the ears and the hair are shared.
     int mFace;
+    // The hand weapon this body carries, by its shape (0 pistol, 1 two-handed gun, 2 molotov, 3 grenade;
+    // weapons/wpn_0..3): hung off the right hand's joint so the hand that is raised to aim actually holds
+    // something. -1 keeps the hands empty.
+    int mWeaponModel;
 };
 
 // One sprite's pixels, as the game's palette expands them, handed over until the next upload.
@@ -172,6 +176,35 @@ int CarShadowCount();
 // the 3D view uses for its depth pass.
 void DrawCarShadows(const GLFuncs& gl);
 
+// The top-down view's pedestrian shadow casters: like the cars, a body casts its 3D model into the sun/lamp maps
+// instead of its sprite card. The card was the sprite art of the current walk frame stood on edge, so the shadow
+// jumped with every animation frame and swung round the body as it turned; the model animates and turns smoothly
+// with the body, as it does in the 3D view.
+struct PedShadow
+{
+    int mModel;
+    float mX, mY, mZ;
+    float mScale;
+    float mAngle;
+    float mColours[8][3];
+    float mPhase;
+    float mSwing;
+    float mRun;
+    unsigned int mOutfit;
+    bool mDown;
+    float mFall;
+    int mFallDir;
+    int mFallPose;
+};
+void BeginPedShadowCapture();
+void CapturePedShadow(const PedShadow& caster);
+unsigned int CommitPedShadows();
+void ClearPedShadows();
+int PedShadowCount();
+// Draws the committed pedestrians into the bound shadow map (inside BeginShadow/EndShadow or a lamp slot), with the
+// same model program the 3D view uses for its depth pass.
+void DrawPedShadows(const GLFuncs& gl);
+
 // The renderer's clock, in seconds of wall time: the emergency beacons flash on it.
 void SetClock(float seconds);
 
@@ -187,7 +220,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
-            unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f);
+            unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],

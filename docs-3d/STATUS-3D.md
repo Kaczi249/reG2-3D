@@ -8194,3 +8194,63 @@ zwykłym folderem; teraz ma `.git` i śledzi `https://github.com/Kaczi249/reG2-3
   Podmoduły (`3rdParty/*`, `Source/3rdParty/*`) zostają nieinicjalizowane: pliki są na dysku i build z nich korzysta,
   a katalogi nie mają `.git` (`git status` ich nie widzi).
 - Stan: `git status` czysty (`## main...origin/main`), po scommitowaniu tej notatki `git push` na fork.
+
+**Tura 245 — kropki cieni lamp w top-downie (zła projekcja kart), cienie pieszych z modeli 3D, kamera TPP krąży wokół stojącej postaci.**
+
+- **Drobne ciemne plamki na jezdni w top-downie nocą (zgłoszenie ze zrzutem).** W atlasie cieni lamp karty
+  sprite'ów były rzutowane **ortograficzną projekcją słońca** zamiast perspektywy lampy: shader kart
+  (`port/renderer/tdsprites.cpp`) wybierał `ProjectLamp` warunkiem `uLampPass > 1.5`, a `UploadLight` ustawia
+  `uLampPass` na 1.0 w przebiegu lampy (0.0 poza nim), więc warunek nigdy nie był prawdziwy. Karty lądowały w
+  przypadkowych miejscach kafla atlasu (współrzędne z pudełka słońca) i shader kafli czytał je jako rozsypane
+  plamki w plamie światła lampy. Poprawka: `uLampPass > 0.5`. Dowód: `REG2_3D_NOLAMPSHADOW=1` od startu (atlas lamp
+  nigdy nie powstał) — plamek brak; po zdjęciu przełącznika wracają; po poprawce znikają.
+- **„Skaczące" cienie pieszych w top-downie.** Pionowa karta sprite'a pieszego (widok z góry postawiony na sztorc)
+  zmieniała sylwetkę z każdą klatką animacji i obracała się z kierunkiem ciała (panel przodem do światła → szeroki
+  cień, bokiem → skrawek). Piesi w mapie cienia słońca/księżyca i w atlasie lamp to teraz **modele 3D**, tak jak
+  auta od tury 159: nowy `PortModels3DDraw::PedShadow` (`BeginPedShadowCapture` / `CapturePedShadow` /
+  `CommitPedShadows` / `ClearPedShadows` / `PedShadowCount` / `DrawPedShadows`), a `HideSprite` w top-downie dla
+  `Char` z modelem (`FindPedByOrdinal`) zapisuje model, pozycję, kąt, kolory i chód (`PedGait`; `AddPedLying` dla
+  leżących). `TopDownLighting` rysuje je w obu przebiegach cienia (z `GL_CULL_FACE` + `GL_FRONT`), dołącza ich hash
+  do wykrywania zmian casterów, a `TDSHADOWDBG` dopisuje `peds N`. Karty zostały dla obiektów i pieszych bez modelu,
+  a każda karta „patrzy na słońce" (`Card::mFacesSun`, `CardDirection`); hash kart liczy pola zamiast surowych
+  bajtów (padding). Weryfikacja: 171.5,114.5 o 21:18 — cienie pieszych długie, ciągłe i płynne; 13:00 i TPP bez
+  zmian.
+- **Kamera TPP krąży wokół stojącej postaci (GTA SA).** W `PedControls` (`port/src/twin_stick.cpp`) w widoku 3D
+  stojąc bez ataku ciało dostawało `facing = tppFacing`, więc obracało się razem z kamerą i mysz nigdy nie okrążała
+  postaci. Teraz stojąc (bez ruchu i bez ataku) ciało trzyma własne `mRotation` — mysz okrąża je dookoła; dopiero
+  atak (`aiming`) obraca je do celownika (kierunek kamery). W marszu bez zmian. Sprawdzone API (`yaw` 0 / 1,57 /
+  3,14 / 4,71 przy stojącym w TPP: twarz / profil / plecy / profil) oraz `REG2_3D_WALKTEST` (w chodzie ciało idzie
+  za kamerą). Build Windows: przepis w README-3D.md (MSYS2 clang64).
+
+**Tura 246 — model broni w dłoni postaci (gracz i NPC), animacja pieszych w miejscu zamiast zamrożenia.**
+
+- **Broń w rękach (zgłoszenie: „postacie mają wyciągniętą rękę a nic nie trzymają").** Piesi z bronią dostawali
+  pozę ramienia, ale w dłoni nic nie było. Teraz jest model 3D przypięty do kości `Hand.R`:
+  - `tools/blender/build_weapon.py` (Blender headless) buduje cztery bryły w pozie restowej riga pieszego (dłoń w
+    `(-0,062, 0,164, 0)` w osiach glTF, lufa wzdłuż `-Y`, przód postaci `-Z`): `assets/models/weapons/wpn_0.glb`
+    pistolet, `wpn_1.glb` broń długa (SMG/strzelba/rakieta/miotacz), `wpn_2.glb` butelka (molotow), `wpn_3.glb`
+    granat. Materiały: `wpn_metal`, `wpn_dark`, `wpn_grip`, `wpn_wood`, `wpn_bottle`, `wpn_rag`, `wpn_grenade`.
+  - `models3d.cpp`: `wpn_` → `mKind = 6`, nowe `FindWeapon(variant)`; `models3d_draw.hpp`: `Instance::mWeaponModel`
+    i nowy argument `AddPed(..., int weaponModel = -1)`.
+  - `models3d_draw.cpp`: shader modeli ma `uAttach` + `uAttachMatrix` — w gałęzi `uAttach` wierzchołki idą macierzą
+    `uAttachMatrix * aPos` (normalna `mat3`) zamiast skinningu. `BuildBones` wypisuje dodatkowo macierz kości
+    `Hand.R` (to samo `pose × inverseBind`, więc broń zbudowana w pozie restowej trafia w pięść i idzie z ramieniem).
+    Po pętli meshy pieszego (`mKind == 1`, `mWeaponModel >= 0`, nie leżący) rysowany jest model broni tym samym
+    programem: kolory z materiałów, bez tekstur (`uHasTexture = 0`, `uPlanTex = 0`), `wpn_metal` z `uSpecStrength`
+    0,55 / `uShininess` 72. Ta sama ścieżka obsługuje przebiegi cienia i lamp, więc broń rzuca cień.
+  - `frame3d.cpp` (`HideSprite`): wariant broni z `Ped::mSelectedWeapon->GetWeaponType()` (pistolet/shocker/
+    silence_smg/dual_pistol → 0; smg/shotgun/rocket/flamethrower/electro_batton → 1; molotow → 2; granat → 3).
+- **Animacja w miejscu (zgłoszenie: „animacje postaci w tpp czasem się zawieszają").** Przyczyna znaleziona na
+  ścianie: `PedGait` liczył fazę z przebytej drogi, a gra trzyma ciało w `Char_Anim_state::Walking_0`/`Running_1`
+  także wtedy, gdy ono nie może iść (ściana, obrót w miejscu) — własny sprite gry dalej miga klatkami, a model stał
+  w połowie kroku z `swing 0` na zawsze (log `REG2_3D_PEDSYNC`: `gait phase 53.39 swing 0.00` przez cały czas
+  trzymania kierunku w ścianę). Poprawka: `PedGait` dostaje `Char::mAnimationState` i przy stanie chodu/biegu bez
+  przebytej drogi (`amp < 0.35`) tyka krok w miejscu na kadencji klatek gry — chód 8 × 0,1 s (0,8 s), bieg
+  8 × 1/15 s — z `amp` 0,45 (chód) / 0,80 (bieg); faza dalej jest sumowana, więc przejście z „w miejscu" w ruch
+  nie skacze. Ta sama ścieżka karmi cienie pieszych w top-downie (`PedShadow`).
+- **Weryfikacja.** `sh tools/build3d.sh`: `98 models, 383219 triangles, 0 failed` (94 + 4 bronie). TPP `wil` 12:00 i
+  22:00: pistolet w dłoni w pozie „u biodra" (widok z boku) i w wyciągniętej ręce przy celowaniu (widok z tyłu i z
+  góry), SMG oburącz poziomo, butelka w dłoni; `REG2_3D_GIVEWEAPON=0/1/4`. Ściana (kierunek trzymany 4,5 s, pozycja
+  bez zmian 163.78,139.79): 4 zrzuty co 0,18 s — ramiona i nogi w ruchu, po puszczeniu klawisza `swing 0.00` i
+  postawa stojąca. Top-down 2D bez zmian i bez błędów; analiza 12 pieszych z logu `REG2_3D_PEDSYNC` (2502 klatki):
+  żadna postać nie stoi z fazą w miejscu przy `swing > 0.15` poza wygaszaniem `swing` po zatrzymaniu.

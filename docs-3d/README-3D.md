@@ -152,7 +152,11 @@ udział biegu (`run`, smoothstep między pełnym chodem a biegiem) i **fazę z p
 długość_kroku · 2π`, gdzie długość kroku rośnie z `run` (0,30 → 0,56 → 1,00 komórki na cykl; liczby zmierzone w
 grze: postacie chodzą 0,47 / 0,94, biegają 1,89 komórki/s, `REG2_3D_GAITDBG=1` loguje prędkość każdej rysowanej
 postaci). Dzięki temu stopa nie ślizga się po drodze, a postać przyspieszając przechodzi przez pośrednie kroki, nie
-przeskakuje z klatki chodu na klatkę biegu. **Kolana zginają się tylko w jedną stronę** (`max(0, sin)`), łokcie mają
+przeskakuje z klatki chodu na klatkę biegu. Gdy gra trzyma ciało w cyklu chodu/biegu, a ono stoi w miejscu (idzie w
+ścianę, obraca się w miejscu, przepycha się w tłumie), dystans nie rośnie i cykl nie miałby czym tykać — wtedy
+`PedGait` bierze stan animacji gry (`Char_Anim_state::Walking_0`/`Running_1`): krok jest w miejscu, na tej samej
+kadencji co klatki sprite'a (chód: 8 klatek × 0,1 s, bieg: 8 × 1/15 s), a `swing` 0,45 (chód) / 0,80 (bieg) — ciało
+nie zastyga w pół kroku, gdy gracz trzyma kierunek w ścianę (tura 246). **Kolana zginają się tylko w jedną stronę** (`max(0, sin)`), łokcie mają
 stałe zgięcie + wahanie, tors i głowa delikatnie kołyszą; `run` dodaje dłuższy zamach, wyższe kolana, pochylenie
 (pelvis + trzy stawy kręgosłupa = ~19°) i zgięte łokcie. Kość `Hip` dzieli zamach nogi (0,7 hip / 0,3 udo),
 `Spine3` dzieli skręt i pochylenie torsu, `Neck2` stabilizuje głowę. Każda postać ma przesuniętą fazę, więc NPC nie
@@ -180,6 +184,21 @@ jest spust. `attack` to `Ped::mBf21C.bAttacking` (celowanie/strzał), a przy ła
 podnosi rękę. Skok to `Char_Anim_state::Jumping_5` (klatki 0..8, `t = (frame+1)/9`), a skok przez auto rozpoznaje
 `mForceTopLayer` albo kolizja z autem (`mCollidedEntityType == 1`) — nie `mJumpOverTimer`, który otwiera też zwykły
 skok przy ścianie.
+
+**Model broni w dłoni (tura 246).** Postacie z bronią miały podniesioną pustą rękę — teraz broń jest model 3D
+przypięty do kości dłoni. `tools/blender/build_weapon.py` buduje cztery bryły w pozie restowej riga pieszego (dłoń
+`Hand.R` w `(-0,062, 0,164, 0)`, lufa wzdłuż `-Y`, `-Z` to przód postaci): `assets/models/weapons/wpn_0.glb` pistolet,
+`wpn_1.glb` broń długa (SMG/strzelba/rakieta/miotacz), `wpn_2.glb` butelka (molotow), `wpn_3.glb` granat; materiały
+`wpn_metal` (połysk), `wpn_dark`, `wpn_grip`, `wpn_wood`, `wpn_bottle`, `wpn_rag`, `wpn_grenade`. Loader taguje
+`wpn_` jako `mKind = 6`, `PortModels3D::FindWeapon(variant)`; `frame3d.cpp` wybiera wariant z
+`Ped::mSelectedWeapon->GetWeaponType()` (pistolet/shocker/silence/dual → 0, SMG/strzelba/rakieta/miotacz/pałka → 1,
+molotow → 2, granat → 3) i podaje go jako nowy argument `AddPed(..., int weaponModel)`. Rysowanie
+(`models3d_draw.cpp`): shader ma `uAttach` i `uAttachMatrix` — gałąź `uAttach` kładzie wierzchołki broni macierzą
+kości dłoni (`BuildBones` zwraca `out[Hand.R]`, czyli `pose × inverseBind`, rest → poza w przestrzeni modelu) zamiast
+skinningu, więc broń siedzi w pięści i idzie z ramieniem (carry, celowanie, odrzut, rzut). Ta sama ścieżka rysuje
+broń w cieniach i w przebiegu lamp; leżący (prone) pieszych broń nie dostają. Kolory z materiałów modelu (bez
+tekstur, `uHasTexture = 0`), `wpn_metal` z podbitym `uSpecStrength`. Test: `REG2_3D_GIVEWEAPON=<typ>` (0 pistolet,
+1 SMG, 4 molotow, 5 granat) i zrzuty TPP z boku/celu.
 
 ### Auta: sprite z pamięci gry rzutowany na model w rendererze
 
@@ -503,6 +522,7 @@ Modele powstają w Blenderze i **wrzuca się je do kategorii w `assets/models/`*
 
 | zasada | dlaczego |
 | --- | --- |
+| nazwa `wpn_N.glb` (tura 246) | broń w dłoni pieszego (0 pistolet, 1 broń długa, 2 butelka, 3 granat), autoring w pozie restowej riga (`tools/blender/build_weapon.py`); loader taguje `wpn_` jako `mKind = 6` |
 | nazwa `obj_NNN.glb` | `NNN` = slot obiektu, o który pyta hook sprite'ów w `frame3d.cpp` (`obj_0` = budka telefoniczna, `obj_170`/`obj_255` = sygnalizacja świetlna). Loader taguje po nazwie: `car_` = auto, `ped_` = pieszy, `obj_` = obiekt, `tree_`/`bush_` = roślinność |
 | jednostki: **1 komórka = 1.0**, Z do góry | gra ma X/Y na ziemi, Z w górę; budka to **0,453 szer. × 0,39 głęb. × 0,446** komórki (tura 172: obrót telefonu o 90° zamienia boki sztuki) — obrys nieprzezroczystej sztuki sprite'a (25 × 29 px z kanwy 32 × 30 = 0,50 × 0,47), a pieszy w 3D ma 0,36 komórki wysokości; budka jest o ~1/4 wyższa od postaci i mieści się w kolizji obiektu |
 | origin w środku podstawy | model staje w miejscu sprite'a, więc pivot = punkt kontaktu z ziemią (dolne wierzchołki na `y = 0`) |
@@ -668,11 +688,13 @@ komórek. Dwie rzeczy to zasłaniały:
    także w pełnym ambientcie.
 
 **Sprite'y rzucają i odbierają cień w top-downie (tura 156).** `port/renderer/tdsprites.cpp` przechwytuje sprite'y
-w `HideSprite` (widok z góry), gdy `Sprite::CastsShadow()` jest prawdziwe — piesi, auta, obiekty z `mHasShadows`
-(ogrodzenia, dekoracje). Karta to prostokąt sprite'a z jego `mpVisualShape` i kąta; `DrawShadow` rysuje ją do mapy
+w `HideSprite` (widok z góry), gdy `Sprite::CastsShadow()` jest prawdziwe — obiekty z `mHasShadows` (ogrodzenia,
+dekoracje) oraz piesi i auta bez modelu 3D (tura 245 przeniosła pieszych i auta na modele: `CarShadow`/`PedShadow`). Karta to prostokąt sprite'a z jego `mpVisualShape` i kąta; `DrawShadow` rysuje ją do mapy
 słońca shaderem z **testem alfy tekstury** (`anchor` alfa < 0,5 — wycięcie), więc płot czy krata przepuszczają światło
-w miejscach przezroczystych. Zbiór kart jest hashowany (`Commit()`), a mapa cienia przerysowuje się też, gdy
-sprite'y się zmienią. Odbiorcy (kafle i sprite'y) liczą cień z tego samego przebiegu, bo ścieżka `lit` działa też
+w miejscach przezroczystych. Karta może „patrzeć na słońce" (`Card::mFacesSun`): pieszy bez modelu trzyma wtedy
+jedną sylwetkę niezależnie od obrotu sprite'a. Zbiór kart jest hashowany po polach (`Commit()`), a mapa cienia
+przerysowuje się też, gdy sprite'y się zmienią. W przebiegu lampy karty idą projekcją lampy (`uLampPass > 0.5`) —
+warunek `> 1.5` przepuszczał je projekcją słońca i dawał rozsypane plamki w plamie światła (tura 245). Odbiorcy (kafle i sprite'y) liczą cień z tego samego przebiegu, bo ścieżka `lit` działa też
 dla nich w dzień; `REG2_3D_TDNOSPRITES=1` wyłącza rzucające sprite'y do porównania.
 
 **Auta w top-downie rzucają cień swoim modelem 3D (tura 159).** Sprite auta to widok z góry; postawiony jako
@@ -1867,7 +1889,7 @@ zasłaniała ekran/postac; `models3d_draw.cpp` pomija w przebiegu koloru billboa
 | mapa z klocków — geometria z `MapRenderer` | `port/src/world3d_bake.cpp` + `renderer/world3d.cpp` | zrobione (261 627 trójkąty, 784 959 wierzchołków, 889 kafli) |
 | woda | `port/renderer/scene_shader.cpp` (`SceneWater`, `WaterSpecularMap`) + oba przebiegi | zrobione (izotropowe kłębki fal z mapy szumu, Fresnel + odbicie nieba; w 3D planarny mirror świata na jednostce 9; tylko tryb nowoczesny) |
 | kamera zza pleców + obrót postaci do celownika | `port/src/frame3d.cpp` | zrobione (kadr GTA III, kolizja ze ścianami i podłogą, mysz, `V`, `REG2_3D_NOMOUSE` do testów) |
-| kamera jak w GTA SA | `port/src/frame3d.cpp`, `port/src/twin_stick.cpp` | zrobione: stojąc — mysz **obraca widok wokół postaci** (ciało nie idzie za widokiem, `Aim` celuje tylko przy ataku/klawiszu), w marszu — widok sam wraca za plecy (obrót do `mRotation` z szybkością rosnącą z prędkością) |
+| kamera jak w GTA SA | `port/src/frame3d.cpp`, `port/src/twin_stick.cpp` | zrobione (tura 245): stojąc — mysz **obraca widok wokół postaci** (ciało trzyma `mRotation`, obraca się do celownika tylko przy ataku), w marszu — ciało idzie za kierunkiem klawiszy w ramie kamery |
 | modele obiektów i pickupów (173 sprite'y) | `assets/models/objects/`, `tools/blender/build_*.py` | częściowo: budka (`obj_0`), sygnalizacja (`obj_170` + `obj_255`, tura 240); reszta jako billboardy |
 | HUD nad warstwą 3D w TPP | `port/renderer/pass3d.cpp` (`Compose`) | zrobione |
 | NPC i ruch uliczny jako modele | `Source/sprite.cpp` → `PortFrame3D::HideSprite` | zrobione (cała warstwa sprite'ów, wspólna logika z top-downem) |

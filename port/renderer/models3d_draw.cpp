@@ -83,6 +83,8 @@ GLuint sEffectTex[kEffectSlots];
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
 std::vector<CarShadow> sCarShadowCaptured;
 std::vector<CarShadow> sCarShadowCommitted;
+std::vector<PedShadow> sPedShadowCaptured;
+std::vector<PedShadow> sPedShadowCommitted;
 // True while the top-down view's shadow pass draws the captured car models: those are at the top-down camera's
 // distance and must not take the 3D view's body fade (it would drop every car from that map).
 bool sCarShadowDraw;
@@ -166,6 +168,9 @@ GLint uRimTex, uEndTex, uRimOn, uRimBand;
 GLint uClassTex;
 GLint uBumper, uDetail;
 GLint uBones, uSkinned;
+// A weapon in a body's hand: the weapon model's own vertices are laid onto the hand's joint matrix instead of
+// being skinned (the weapon has no rig of its own) — `uAttachMatrix` is the hand's skinning matrix.
+GLint uAttach, uAttachMatrix;
 GLint uReflectionClipOn, uReflectionClipZ;
 GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
 GLuint sVao;
@@ -180,6 +185,8 @@ const char* kVS =
     "in vec4 aWeights;\n"
     "uniform mat4 uBones[32];\n"
     "uniform float uSkinned;\n"
+    "uniform float uAttach;\n"
+    "uniform mat4 uAttachMatrix;\n"
     "uniform vec3 uOffset;\n"
     "uniform float uScale;\n"
     "uniform float uAngle;\n"
@@ -215,7 +222,13 @@ const char* kVS =
     "  // Skinned: the joints move the vertex in the model's own space before the instance transform.\n"
     "  vec3 local = aPos;\n"
     "  vec3 localNrm = aNrm;\n"
-    "  if (uSkinned > 0.5)\n"
+    "  if (uAttach > 0.5)\n"
+    "  {\n"
+    "    // A weapon held in a hand: the whole model rides the hand joint's own matrix (nothing of it is skinned).\n"
+    "    local = (uAttachMatrix * vec4(aPos, 1.0)).xyz;\n"
+    "    localNrm = mat3(uAttachMatrix) * aNrm;\n"
+    "  }\n"
+    "  else if (uSkinned > 0.5)\n"
     "  {\n"
     "    vec4 p = vec4(0.0);\n"
     "    vec3 np = vec3(0.0);\n"
@@ -1511,6 +1524,7 @@ void Add(int model, float x, float y, float z, float scale, float angle)
     instance.mHair = 0;
     instance.mBeard = 0;
     instance.mFace = 0;
+    instance.mWeaponModel = -1;
     instance.mSpriteWidth = 0.0f;
     instance.mSpriteHeight = 0.0f;
     instance.mFlat = false;
@@ -1564,7 +1578,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
-            int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun)
+            int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
+            int weaponModel)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mWalkRun = walkRun;
@@ -1582,6 +1597,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
     sInstances.back().mBeard = ((beard % 4) + 4) % 4;
     // Three face shapes (tools/blender/build_ped.py): jaw, chin, nose and mouth differ, the eyes and the hair do not.
     sInstances.back().mFace = ((face % 3) + 3) % 3;
+    sInstances.back().mWeaponModel = weaponModel;
 }
 
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
@@ -2092,6 +2108,8 @@ bool Ensure(const GLFuncs& gl)
     uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
     uBones = PortShader::Uniform(gl, sProgram, "uBones");
     uSkinned = PortShader::Uniform(gl, sProgram, "uSkinned");
+    uAttach = PortShader::Uniform(gl, sProgram, "uAttach");
+    uAttachMatrix = PortShader::Uniform(gl, sProgram, "uAttachMatrix");
     uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
     uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
     PortPass3D::LookUpLight(gl, sProgram, &sLight);
@@ -4333,7 +4351,7 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
 // The skinning palette: pose(joint) * inverseBind, the pose built from the rest transforms stored with the model.
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, float smoke,
-                      float out[32 * 16])
+                      float out[32 * 16], float* pHandMatrix)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -4398,6 +4416,22 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     for (int j = 0; j < limit; j++)
     {
         MatMultiply(global[j], pModel->mJoints[static_cast<size_t>(j)].mInverseBind, &out[j * 16]);
+    }
+    if (pHandMatrix)
+    {
+        // The right hand's own matrix, rest model space to posed model space: a weapon authored in the rest pose
+        // goes through the same matrix as the hand's own vertices, so it sits in the fist and moves with it.
+        int hand = -1;
+        for (int j = 0; j < limit; j++)
+        {
+            const char* pName = pModel->mJoints[static_cast<size_t>(j)].mName;
+            if (pName && strcmp(pName, "Hand.R") == 0)
+            {
+                hand = j;
+                break;
+            }
+        }
+        memcpy(pHandMatrix, &out[(hand >= 0 ? hand : 0) * 16], sizeof(float) * 16);
     }
     return limit;
 }
@@ -4782,6 +4816,7 @@ void Draw(const GLFuncs& gl)
         }
         const GpuModel& gpu = sModels[static_cast<size_t>(instance.mModel)];
         const PortModels3D::Model* pModel = PortModels3D::Get(instance.mModel);
+        gl.glUniform1f(uAttach, 0.0f);
         if (casterCull)
         {
             const float dx = instance.mX - cullCentre.mX;
@@ -4955,6 +4990,8 @@ void Draw(const GLFuncs& gl)
         // A pedestrian walks: the joints move with a cycle timed from the clock, and every body is a little out of
         // step with its neighbour.
         float bones[32 * 16];
+        float handMatrix[16];
+        bool haveHand = false;
         int boneCount = 0;
         if (pModel && !pModel->mJoints.empty())
         {
@@ -4964,7 +5001,8 @@ void Draw(const GLFuncs& gl)
             boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                    instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
                                    instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mSmoke, bones);
+                                   instance.mPronePose, instance.mSmoke, bones, handMatrix);
+            haveHand = boneCount > 0;
         }
         gl.glUniform1f(uSkinned, boneCount > 0 ? 1.0f : 0.0f);
         if (boneCount > 0)
@@ -5484,6 +5522,86 @@ void Draw(const GLFuncs& gl)
                 }
             }
         }
+        // The gun in the hand: the weapon model hangs off the right hand's joint, so it follows the arm as the body
+        // carries it, raises it to aim and fires. It goes through the same program as the body, with the hand's own
+        // joint matrix in place of skinning, so it lands in the shadow and lamp passes too.
+        if (pModel && pModel->mKind == 1 && instance.mWeaponModel >= 0 && haveHand && !instance.mProne)
+        {
+            const int weaponModel = PortModels3D::FindWeapon(instance.mWeaponModel);
+            if (weaponModel >= 0)
+            {
+                BuildModel(gl, weaponModel);
+                const PortModels3D::Model* pWeapon = PortModels3D::Get(weaponModel);
+                if (pWeapon && static_cast<size_t>(weaponModel) < sModels.size())
+                {
+                    const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
+                    gl.glUniform1f(uAttach, 1.0f);
+                    gl.glUniformMatrix4fv(uAttachMatrix, 1, GL_FALSE, handMatrix);
+                    gl.glUniform1f(uHasTexture, 0.0f);
+                    gl.glUniform1f(uPlanTex, 0.0f);
+                    gl.glUniform1f(uPlanPaint, 0.0f);
+                    gl.glUniform1f(uCloth, 0.0f);
+                    gl.glUniform1f(uGrime, 0.0f);
+                    gl.glUniform1f(uGlass, 0.0f);
+                    gl.glUniform1f(uGlow, 0.0f);
+                    gl.glUniform1f(uDamage, 0.0f);
+                    gl.glUniform1f(uLampBroken, 0.0f);
+                    gl.glUniform1f(uBumper, 0.0f);
+                    gl.glUniform1f(uMetal, 0.0f);
+                    gl.glUniform1f(uSelfLit, 0.0f);
+                    gl.glUniform1f(uProne, 0.0f);
+                    gl.glUniform4f(uDent, 0.0f, 0.0f, 0.0f, 0.0f);
+                    gl.glUniform1f(uDoorAngle, 0.0f);
+                    gl.glUniform2f(uDoorHinge, 0.0f, 0.0f);
+                    gl.glUniform1f(uDoorLift, 0.0f);
+                    gl.glUniform1f(uTurretAngle, 0.0f);
+                    gl.glUniform2f(uTurretPivot, 0.0f, 0.0f);
+                    for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
+                    {
+                        const GpuMesh& range = weaponGpu.mMeshes[m];
+                        float colour[3] = {0.19f, 0.19f, 0.21f};
+                        float spec = 0.16f;
+                        float shininess = 48.0f;
+                        if (range.mMaterial >= 0 &&
+                            static_cast<size_t>(range.mMaterial) < pWeapon->mMaterials.size())
+                        {
+                            const PortModels3D::Material& material =
+                                pWeapon->mMaterials[static_cast<size_t>(range.mMaterial)];
+                            colour[0] = material.mBaseColor[0];
+                            colour[1] = material.mBaseColor[1];
+                            colour[2] = material.mBaseColor[2];
+                            if (material.mName && strstr(material.mName, "metal") != nullptr)
+                            {
+                                spec = 0.55f;
+                                shininess = 72.0f;
+                            }
+                        }
+                        gl.glUniform3f(uColour, colour[0], colour[1], colour[2]);
+                        gl.glUniform1f(uSpecStrength, spec);
+                        gl.glUniform1f(uShininess, shininess);
+                        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
+                        gl.glEnableVertexAttribArray(0);
+                        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                 reinterpret_cast<const void*>(0));
+                        gl.glEnableVertexAttribArray(1);
+                        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                 reinterpret_cast<const void*>(sizeof(float) * 3));
+                        gl.glEnableVertexAttribArray(2);
+                        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                 reinterpret_cast<const void*>(sizeof(float) * 6));
+                        gl.glEnableVertexAttribArray(3);
+                        gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                 reinterpret_cast<const void*>(sizeof(float) * 8));
+                        gl.glEnableVertexAttribArray(4);
+                        gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                 reinterpret_cast<const void*>(sizeof(float) * 12));
+                        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+                        gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+                    }
+                    gl.glUniform1f(uAttach, 0.0f);
+                }
+            }
+        }
     }
     // The flame stream: the game's own flamethrower particles are drawn after the bodies, additive and unlit, so
     // the overlapping frames join into a continuous jet from the muzzle instead of dark cut-out cards covering the
@@ -5720,10 +5838,99 @@ void DrawCarShadows(const GLFuncs& gl)
     sInstances.swap(saved);
 }
 
+void BeginPedShadowCapture()
+{
+    sPedShadowCaptured.clear();
+}
+
+void CapturePedShadow(const PedShadow& caster)
+{
+    sPedShadowCaptured.push_back(caster);
+}
+
+unsigned int CommitPedShadows()
+{
+    sPedShadowCommitted.swap(sPedShadowCaptured);
+    sPedShadowCaptured.clear();
+    unsigned int hash = 2166136261u;
+    auto mix = [&hash](const void* pData, size_t size)
+    {
+        const unsigned char* pBytes = static_cast<const unsigned char*>(pData);
+        for (size_t i = 0; i < size; i++)
+        {
+            hash ^= pBytes[i];
+            hash *= 16777619u;
+        }
+    };
+    for (size_t i = 0; i < sPedShadowCommitted.size(); i++)
+    {
+        const PedShadow& c = sPedShadowCommitted[i];
+        mix(&c.mModel, sizeof(c.mModel));
+        const float transform[6] = {c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mPhase};
+        mix(transform, sizeof(transform));
+        const float motion[2] = {c.mSwing, c.mRun};
+        mix(motion, sizeof(motion));
+        mix(c.mColours, sizeof(c.mColours));
+        mix(&c.mOutfit, sizeof(c.mOutfit));
+        const unsigned char down = c.mDown ? 1 : 0;
+        mix(&down, sizeof(down));
+        const float fall[3] = {c.mFall, static_cast<float>(c.mFallDir), static_cast<float>(c.mFallPose)};
+        mix(fall, sizeof(fall));
+    }
+    return hash;
+}
+
+void ClearPedShadows()
+{
+    sPedShadowCaptured.clear();
+    sPedShadowCommitted.clear();
+}
+
+int PedShadowCount()
+{
+    return static_cast<int>(sPedShadowCommitted.size());
+}
+
+void DrawPedShadows(const GLFuncs& gl)
+{
+    if (sPedShadowCommitted.empty())
+    {
+        return;
+    }
+    if (!Ensure(gl) || !sReady)
+    {
+        return;
+    }
+    std::vector<Instance> saved;
+    saved.swap(sInstances);
+    sInstances.reserve(sPedShadowCommitted.size());
+    for (size_t i = 0; i < sPedShadowCommitted.size(); i++)
+    {
+        const PedShadow& c = sPedShadowCommitted[i];
+        if (c.mDown)
+        {
+            AddPedLying(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mFall, c.mOutfit,
+                        c.mFallDir, c.mFallPose);
+        }
+        else
+        {
+            AddPed(c.mModel, c.mX, c.mY, c.mZ, c.mScale, c.mAngle, c.mColours, c.mPhase, c.mSwing, 0.0f, false,
+                   0.0f, 0.0f, 0, 0, 0, -1.0f, 0.0f, c.mOutfit, 0.0f, c.mRun);
+        }
+    }
+    const bool savedCarShadowDraw = sCarShadowDraw;
+    sCarShadowDraw = true;
+    Draw(gl);
+    sCarShadowDraw = savedCarShadowDraw;
+    sInstances.swap(saved);
+}
+
 void Shutdown()
 {
     sCarShadowCaptured.clear();
     sCarShadowCommitted.clear();
+    sPedShadowCaptured.clear();
+    sPedShadowCommitted.clear();
     sReady = false;
 }
 } // namespace PortModels3DDraw

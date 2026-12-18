@@ -720,9 +720,10 @@ void PedControls(Player* pPlayer, Ped* pPed)
     const s32 rotation = pChar->mRotation.rValue;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the keys are read in the camera's own frame (W walks where the
     // camera looks, A and D to either side), and the body turns to face where he is walking — so dragging the mouse
-    // while he walks swings the camera round him instead of spinning the both of them together, and he is still seen
-    // from the front while standing. Standing still with nothing pressed, he keeps facing the camera.
-    const s32 facing = tpp ? (moving ? move : tppFacing) : (aiming ? sAim : move);
+    // while he walks swings the camera round him instead of spinning the both of them together. Standing still with
+    // nothing pressed he keeps the facing he has, so the mouse orbits the camera right round him; only an attack
+    // turns him to the crosshair (the camera's own direction), so the shots still follow it.
+    const s32 facing = tpp ? (moving ? move : (aiming ? tppFacing : rotation)) : (aiming ? sAim : move);
     s32 turn = aiming || moving || tpp ? Diff(facing, rotation) : 0;
     turn = sMouse || tpp ? turn : (turn > kTurnStep ? kTurnStep : (turn < -kTurnStep ? -kTurnStep : turn));
     const bool jumping = pChar->GetCharState() == Char_B4_state::Jumping_15;

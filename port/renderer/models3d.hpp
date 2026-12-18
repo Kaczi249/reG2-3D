@@ -93,6 +93,7 @@ int FindPedByOrdinal(int ordinal);
 
 // An object model, authored in Blender and named after the map-object sprite it stands in for.
 int FindObject(int spriteIndex);
+int FindWeapon(int variant);
 // Vegetation: tree_0..2 (broadleaf, conifer, palm) and bush_0..1. -1 when the addons of this district lack them.
 int FindTree(int variant);
 int FindBush(int variant);

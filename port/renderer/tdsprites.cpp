@@ -23,6 +23,7 @@ struct Card
     float mRightX, mRightY;
     float mWidth, mHeight;
     float mU0, mV0, mU1, mV1;
+    bool mFacesSun;
 };
 
 std::vector<Card> sCaptured;  // this frame's sprites (the previous frame's, while the new frame captures)
@@ -46,7 +47,7 @@ const char* kVS =
     "void main()\n"
     "{\n"
     "  vUv = aUv;\n"
-    "  gl_Position = uLampPass > 1.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
+    "  gl_Position = uLampPass > 0.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
     "}\n";
 
 const char* kFS =
@@ -129,7 +130,8 @@ float TakeCarSpriteShadowLift()
     return lift;
 }
 
-void Capture(STexture* pTexture, float x, float y, float z, float angle, float width, float height)
+void Capture(STexture* pTexture, float x, float y, float z, float angle, float width, float height,
+             bool facesSun)
 {
     if (!sCapturing || !pTexture || width <= 0.0f || height <= 0.0f)
     {
@@ -146,7 +148,7 @@ void Capture(STexture* pTexture, float x, float y, float z, float angle, float w
     const float v0 = 0.3f / static_cast<float>(pTex->mHeight);
     const float u1 = (static_cast<float>(pTexture->field_E_width) - 0.3f) / static_cast<float>(pTex->mWidth);
     const float v1 = (static_cast<float>(pTexture->field_10_height) - 0.3f) / static_cast<float>(pTex->mHeight);
-    Card card;
+    Card card = {};
     card.mpTex = pTex;
     card.mX = x;
     card.mY = y;
@@ -160,6 +162,7 @@ void Capture(STexture* pTexture, float x, float y, float z, float angle, float w
     card.mV0 = v0;
     card.mU1 = u1;
     card.mV1 = v1;
+    card.mFacesSun = facesSun;
     sCaptured.push_back(card);
 }
 
@@ -170,14 +173,53 @@ unsigned int Commit()
     unsigned int hash = 2166136261u;
     for (size_t i = 0; i < sCommitted.size(); i++)
     {
-        const unsigned char* b = reinterpret_cast<const unsigned char*>(&sCommitted[i]);
-        for (size_t k = 0; k < sizeof(Card); k++)
+        const Card& c = sCommitted[i];
+        // Field by field: hashing the struct's raw bytes also hashed its padding, which is not initialised.
+        const unsigned char* fields[] = {reinterpret_cast<const unsigned char*>(&c.mpTex),
+                                         reinterpret_cast<const unsigned char*>(&c.mX),
+                                         reinterpret_cast<const unsigned char*>(&c.mY),
+                                         reinterpret_cast<const unsigned char*>(&c.mZ),
+                                         reinterpret_cast<const unsigned char*>(&c.mRightX),
+                                         reinterpret_cast<const unsigned char*>(&c.mRightY),
+                                         reinterpret_cast<const unsigned char*>(&c.mWidth),
+                                         reinterpret_cast<const unsigned char*>(&c.mHeight),
+                                         reinterpret_cast<const unsigned char*>(&c.mU0),
+                                         reinterpret_cast<const unsigned char*>(&c.mV0),
+                                         reinterpret_cast<const unsigned char*>(&c.mU1),
+                                         reinterpret_cast<const unsigned char*>(&c.mV1),
+                                         reinterpret_cast<const unsigned char*>(&c.mFacesSun)};
+        const size_t sizes[] = {sizeof(c.mpTex), sizeof(c.mX), sizeof(c.mY), sizeof(c.mZ), sizeof(c.mRightX),
+                                sizeof(c.mRightY), sizeof(c.mWidth), sizeof(c.mHeight), sizeof(c.mU0), sizeof(c.mV0),
+                                sizeof(c.mU1), sizeof(c.mV1), sizeof(c.mFacesSun)};
+        for (size_t f = 0; f < sizeof(sizes) / sizeof(sizes[0]); f++)
         {
-            hash ^= b[k];
-            hash *= 16777619u;
+            for (size_t k = 0; k < sizes[f]; k++)
+            {
+                hash ^= fields[f][k];
+                hash *= 16777619u;
+            }
         }
     }
     return hash;
+}
+
+// A card's horizontal axis: the sprite's own, unless it faces the light, in which case it is square to the sun's
+// horizontal direction so the silhouette does not depend on how the sprite's art is rotated.
+void CardDirection(const Card& c, float* pDirX, float* pDirY)
+{
+    *pDirX = c.mRightX;
+    *pDirY = c.mRightY;
+    if (!c.mFacesSun || PortPass3D::LampShadowPass())
+    {
+        return;
+    }
+    const PortPass3D::Sun sun = PortPass3D::EffectiveSun();
+    const float len = sqrtf(sun.mToSun.mX * sun.mToSun.mX + sun.mToSun.mY * sun.mToSun.mY);
+    if (len > 1e-4f)
+    {
+        *pDirX = -sun.mToSun.mY / len;
+        *pDirY = sun.mToSun.mX / len;
+    }
 }
 
 void DrawShadow(const GLFuncs& gl)
@@ -211,8 +253,10 @@ void DrawShadow(const GLFuncs& gl)
         {
             const Card& c = *pCard;
             const float hw = c.mWidth * 0.5f;
-            const float lx = c.mX - c.mRightX * hw, ly = c.mY - c.mRightY * hw;
-            const float rx = c.mX + c.mRightX * hw, ry = c.mY + c.mRightY * hw;
+            float dirX, dirY;
+            CardDirection(c, &dirX, &dirY);
+            const float lx = c.mX - dirX * hw, ly = c.mY - dirY * hw;
+            const float rx = c.mX + dirX * hw, ry = c.mY + dirY * hw;
             const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
             // Upright card: bottom edge on the sprite's footprint centre line, top a sprite height above it; the
             // image's first row (v0) is its top, so v increases downwards as on the game's own quad.
@@ -246,8 +290,10 @@ void DrawShadow(const GLFuncs& gl)
         gl.glBindTexture(GL_TEXTURE_2D, bound);
         const Card& c = *pCard;
         const float hw = c.mWidth * 0.5f;
-        const float lx = c.mX - c.mRightX * hw, ly = c.mY - c.mRightY * hw;
-        const float rx = c.mX + c.mRightX * hw, ry = c.mY + c.mRightY * hw;
+        float dirX, dirY;
+        CardDirection(c, &dirX, &dirY);
+        const float lx = c.mX - dirX * hw, ly = c.mY - dirY * hw;
+        const float rx = c.mX + dirX * hw, ry = c.mY + dirY * hw;
         const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
         const Vertex bl = {lx, ly, z0, c.mU0, c.mV1};
         const Vertex br = {rx, ry, z0, c.mU1, c.mV1};

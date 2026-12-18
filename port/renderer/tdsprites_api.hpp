@@ -10,7 +10,11 @@ namespace PortTdSprites
 void BeginCapture();
 void StopCapture();
 bool Capturing();
-void Capture(STexture* pTexture, float x, float y, float z, float angle, float width, float height);
+// facesSun turns the card to face the light (peds): a top-down sprite stood on edge as an oriented panel swung
+// like a vane as the body turned, so its shadow shrank to a sliver and grew back with every step. A card turned
+// square to the light keeps one silhouette however the sprite is drawn.
+void Capture(STexture* pTexture, float x, float y, float z, float angle, float width, float height,
+             bool facesSun = false);
 unsigned int Commit();
 int Count();
 void DrawShadow(const GLFuncs& gl);

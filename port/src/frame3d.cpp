@@ -751,7 +751,10 @@ float PedBlend(float speed, float lo, float hi)
 PedWalk sPedWalk[192];
 float sWalkDt = 1.0f / 60.0f;
 
-void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float* pSwing, float* pRun, float* pSpeed)
+// `animState` is the game's own Char_Anim_state: its walk and run cycles keep playing while the body stands still
+// (walking into a wall, turning on the spot), and the port needs that state to time a step it cannot measure.
+void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float* pSwing, float* pRun, float* pSpeed,
+             int animState)
 {
     if (dt <= 0.0f)
     {
@@ -795,13 +798,32 @@ void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float*
         // body stumble between a walk and a run.
         const float smoothing = Clamp01(dt * 10.0f);
         pSlot->mSpeed += (distance / dt - pSlot->mSpeed) * smoothing;
-        const float amp = Clamp01((pSlot->mSpeed - kPedStandSpeed) / (kPedWalkSpeed - kPedStandSpeed));
-        const float run = PedBlend(pSlot->mSpeed, kPedWalkSpeed, kPedRunSpeed);
+        float amp = Clamp01((pSlot->mSpeed - kPedStandSpeed) / (kPedWalkSpeed - kPedStandSpeed));
+        float run = PedBlend(pSlot->mSpeed, kPedWalkSpeed, kPedRunSpeed);
+        // The game keeps a body in its walk or run cycle when it cannot move — walking into a wall, turning on the
+        // spot, shuffling in a crowd — and its own sprite goes on flicking through those frames. Timed only from the
+        // ground it covers, the 3D body had no cycle at all in that state and stood frozen mid-step, so the game's
+        // own state times the step: a walk is eight of its frames of 0.1 s, a run eight of a 1/15 s.
+        const bool walkCycle = animState == Char_Anim_state::Walking_0 || animState == Char_Anim_state::Running_1;
+        const bool running = animState == Char_Anim_state::Running_1;
+        const bool inPlace = walkCycle && amp < 0.35f;
+        if (inPlace)
+        {
+            amp = running ? 0.80f : 0.45f;
+            run = running ? 1.0f : 0.0f;
+        }
         pSlot->mSwing += (amp - pSlot->mSwing) * smoothing;
         pSlot->mRun += (run - pSlot->mRun) * smoothing;
         const float stride = kPedStrideRest + (kPedWalkStride - kPedStrideRest) * amp +
                              (kPedRunStride - kPedWalkStride) * pSlot->mRun;
-        pSlot->mPhase += distance / stride * 6.2831853f;
+        if (inPlace)
+        {
+            pSlot->mPhase += dt / (running ? 8.0f / 15.0f : 0.8f) * 6.2831853f;
+        }
+        else
+        {
+            pSlot->mPhase += distance / stride * 6.2831853f;
+        }
     }
     *pPhase = pSlot->mPhase;
     *pSwing = pSlot->mSwing;
@@ -4003,15 +4025,55 @@ bool HideSprite(void* pSprite)
                         return false;
                     }
                 }
+                // A pedestrian's 3D model casts the shadow too: the sprite card was the art of the current walk
+                // frame stood on edge, so the shadow jumped with the animation and swung round the body as it
+                // turned. The model follows the same gait the 3D view gives it (and lies down with the body).
+                if (Char* pChar = p->AsCharB4())
+                {
+                    Ped* pPed = pChar->get_ped();
+                    const int model = pPed ? PortModels3D::FindPedByOrdinal(pPed->mGraphicType) : -1;
+                    if (pPed && model >= 0 && !PortModels3DDraw::SpritesInsteadOfModels())
+                    {
+                        PedLook look;
+                        ReadPedLook(p, &look);
+                        PortModels3DDraw::PedShadow caster = {};
+                        caster.mModel = model;
+                        caster.mX = ToF(p->mXy.x);
+                        caster.mY = ToF(p->mXy.y);
+                        caster.mZ = SpriteZ(p);
+                        caster.mScale = look.mScale;
+                        caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                        memcpy(caster.mColours, look.mColours, sizeof(caster.mColours));
+                        caster.mOutfit = look.mOutfit;
+                        if (PedIsDown(pPed))
+                        {
+                            caster.mDown = true;
+                            caster.mFall = 1.0f;
+                            caster.mFallDir = 0;
+                            caster.mFallPose = 0;
+                        }
+                        else
+                        {
+                            float speed = 0.0f;
+                            PedGait(p, caster.mX, caster.mY, sWalkDt, &caster.mPhase, &caster.mSwing, &caster.mRun,
+                                    &speed, pChar->mAnimationState);
+                        }
+                        PortModels3DDraw::CapturePedShadow(caster);
+                        return false;
+                    }
+                }
                 const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(p->mSpriteTypeEnum, p->mTypeSpriteIdx,
                                                                                p->mPaletteType, p->mRemap);
                 if (pTexture)
                 {
                     // The layer the game draws the sprite at (RoundZToLayer in Sprite::Draw).
                     const float z = floorf(ToF(p->mZpos) + 0.5f);
+                    // Any remaining sprite card faces the light: a top-down sprite stood on edge as an oriented
+                    // panel swung round with its rotation, so the shadow shrank and jumped as it turned.
                     PortTdSprites::Capture(const_cast<STexture*>(pTexture), ToF(p->mXy.x), ToF(p->mXy.y), z,
                                            ToF(p->mRotation.rValue) * kAng16ToRadians, ToF(p->mpVisualShape->mWidth),
-                                           ToF(p->mpVisualShape->mHeight));
+                                           ToF(p->mpVisualShape->mHeight),
+                                           p->mSpriteTypeEnum == sprite_types_enum::ped_3);
                 }
             }
         }
@@ -4427,7 +4489,8 @@ bool HideSprite(void* pSprite)
                         }
                     }
                     float phase = 0.0f, swing = 0.0f, run = 0.0f, speed = 0.0f;
-                    PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWalkDt, &phase, &swing, &run, &speed);
+                    PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWalkDt, &phase, &swing, &run, &speed,
+                            pChar->mAnimationState);
                     // The stride comes from the distance the body covered and its length from the speed, so the cadence
                     // follows how fast he is actually going: a slow step takes longer than a fast one, and a body
                     // speeding up passes through the longer strides (and the bending arms and the lean) instead of
@@ -4502,6 +4565,7 @@ bool HideSprite(void* pSprite)
                     float weapon = 0.0f;
                     float attack = 0.0f;
                     float recoil = 0.0f;
+                    int weaponModel = -1;
                     if (pPed->mSelectedWeapon)
                     {
                         const int type = pPed->mSelectedWeapon->GetWeaponType();
@@ -4510,6 +4574,26 @@ bool HideSprite(void* pSprite)
                                                type == weapon_type::rocket || type == weapon_type::flamethrower ||
                                                type == weapon_type::dual_pistol;
                         weapon = throwable ? 3.0f : (twoHanded ? 2.0f : 1.0f);
+                        // The shape in the hand (weapons/wpn_0..3, tools/blender/build_weapon.py): a pistol for the
+                        // one-handed guns, a long gun for the two-handed ones, a bottle for a molotov and a grenade.
+                        if (type == weapon_type::molotov)
+                        {
+                            weaponModel = 2;
+                        }
+                        else if (type == weapon_type::grenade)
+                        {
+                            weaponModel = 3;
+                        }
+                        else if (type == weapon_type::smg || type == weapon_type::shotgun ||
+                                 type == weapon_type::rocket || type == weapon_type::flamethrower ||
+                                 type == weapon_type::electro_batton)
+                        {
+                            weaponModel = 1;
+                        }
+                        else
+                        {
+                            weaponModel = 0;
+                        }
                         attack = pPed->mBf21C.bAttacking ? 1.0f : 0.0f;
                         if (throwable && pPed->mPlayer && pPed->mPlayer->GetThrowCharge() > 0)
                         {
@@ -4640,7 +4724,7 @@ bool HideSprite(void* pSprite)
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f),
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, attack, hair, beard, face, punch, recoil,
-                                             look.mOutfit, smoke, run);
+                                             look.mOutfit, smoke, run, weaponModel);
                 }
                 sInstances++;
                 sSpritesHidden++;
@@ -6921,6 +7005,7 @@ static PortPass3D::Vec3 sTopDownShadowSun;
 static bool sTopDownShadowValid;
 static unsigned int sTopDownShadowSprites;
 static unsigned int sTopDownShadowCars;
+static unsigned int sTopDownShadowPeds;
 
 void TopDownLighting()
 {
@@ -6936,6 +7021,7 @@ void TopDownLighting()
     // Last frame's sprite layer is complete: it becomes the caster set of this frame's sun pass.
     const unsigned int spriteHash = PortTdSprites::Commit();
     const unsigned int carHash = PortModels3DDraw::CommitCarShadows();
+    const unsigned int pedHash = PortModels3DDraw::CommitPedShadows();
     PortTdSprites::StopCapture();
     // The top-down view hears from where the game's own listener is (the character), which is what the 3D provider's
     // default placement does; once the third-person camera has moved that listener, this puts it back.
@@ -6954,6 +7040,7 @@ void TopDownLighting()
         // The 3D pass owns the shadow map while it is on, and in the classic mode nothing lights with it.
         sTopDownShadowValid = false;
         PortModels3DDraw::ClearCarShadows();
+        PortModels3DDraw::ClearPedShadows();
         return;
     }
     Player* pPlayer = gGame_0x40->mDrawPlayer;
@@ -7004,7 +7091,8 @@ void TopDownLighting()
     const bool sunMoved = fabsf(sun.mToSun.mX - sTopDownShadowSun.mX) + fabsf(sun.mToSun.mY - sTopDownShadowSun.mY) +
                               fabsf(sun.mToSun.mZ - sTopDownShadowSun.mZ) >
                           0.002f;
-    const bool castersMoved = spriteHash != sTopDownShadowSprites || carHash != sTopDownShadowCars;
+    const bool castersMoved =
+        spriteHash != sTopDownShadowSprites || carHash != sTopDownShadowCars || pedHash != sTopDownShadowPeds;
     const bool sunShadowsOn = PortPass3D::SunShadowsEnabled();
     if (!sunShadowsOn)
     {
@@ -7038,12 +7126,21 @@ void TopDownLighting()
                 gl.glCullFace(GL_BACK);
                 gl.glDisable(GL_CULL_FACE);
             }
+            {
+                // The bodies' own models: smooth gait and rotation, like the 3D view's shadows.
+                gl.glEnable(GL_CULL_FACE);
+                gl.glCullFace(GL_FRONT);
+                PortModels3DDraw::DrawPedShadows(gl);
+                gl.glCullFace(GL_BACK);
+                gl.glDisable(GL_CULL_FACE);
+            }
             PortPass3D::EndShadow();
             sTopDownShadowBox = box;
             sTopDownShadowSun = sun.mToSun;
             sTopDownShadowValid = true;
             sTopDownShadowSprites = spriteHash;
             sTopDownShadowCars = carHash;
+            sTopDownShadowPeds = pedHash;
             // REG2_3D_TDSHADOWDBG=1: what the top-down shadow map was rendered from — the box, the sun and how many
             // of the level's batches went into it. A map rendered from nothing leaves every tile in the sun's
             // shade (the shader reads cleared depth as an occluder), which is what "no shadows in top-down" is.
@@ -7052,10 +7149,10 @@ void TopDownLighting()
                 const PortWorld3D::Stats stats = PortWorld3D::GetStats();
                 fprintf(stderr,
                         "[tdshadow] box %.0f %.0f sun %.3f %.3f %.3f shadeLo %.3f extent %.0f batches %d shadow %d/%d "
-                        "sprites %d cars %d\n",
+                        "sprites %d cars %d peds %d\n",
                         box.mX, box.mY, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sun.mShadeLo,
                         PortPass3D::ShadowExtent(), stats.mBatches, stats.mShadowDrawn, stats.mShadowDropped,
-                        PortTdSprites::Count(), PortModels3DDraw::CarShadowCount());
+                        PortTdSprites::Count(), PortModels3DDraw::CarShadowCount(), PortModels3DDraw::PedShadowCount());
             }
         }
     }
@@ -7102,6 +7199,13 @@ void TopDownLighting()
                 gl.glCullFace(GL_BACK);
                 gl.glDisable(GL_CULL_FACE);
             }
+            {
+                gl.glEnable(GL_CULL_FACE);
+                gl.glCullFace(GL_FRONT);
+                PortModels3DDraw::DrawPedShadows(gl);
+                gl.glCullFace(GL_BACK);
+                gl.glDisable(GL_CULL_FACE);
+            }
             PortPass3D::EndLampShadowPass();
         }
         if (trees)
@@ -7112,6 +7216,7 @@ void TopDownLighting()
     // The sprite layer that follows belongs to this frame's caster set.
     PortTdSprites::BeginCapture();
     PortModels3DDraw::BeginCarShadowCapture();
+    PortModels3DDraw::BeginPedShadowCapture();
     sTopDownLit = true;
 }
 

@@ -482,6 +482,12 @@ void TagFromFileName(const char* pName, Model* pModel)
         // A shrub: the number picks the shape, and a bush object in the level wears it.
         pModel->mKind = 5;
     }
+    else if (strncmp(pName, "wpn_", 4) == 0)
+    {
+        // A hand weapon: authored in the pedestrian rig's rest pose, hung off the right hand's joint by the 3D
+        // view. The number picks the shape (weapons/wpn_0..3, tools/blender/build_weapon.py).
+        pModel->mKind = 6;
+    }
 }
 
 // True when the mesh's UVs cover an area rather than a single point: a generated ped rig carries one shared UV, and
@@ -1226,6 +1232,11 @@ int FindBush(int variant)
 int FindObject(int spriteIndex)
 {
     return Find(2, spriteIndex);
+}
+
+int FindWeapon(int variant)
+{
+    return Find(6, variant);
 }
 
 int FindPedByOrdinal(int ordinal)

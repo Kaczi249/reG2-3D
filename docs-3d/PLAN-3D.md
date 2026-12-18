@@ -1,4 +1,4 @@
-# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 244
+# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 246
 
 Stan: build `sh tools/build3d.sh` z `reG2-3D` → `reG2-3D/build/reg2` OK, assety zsynchronizowane
 (`build3d.sh --target reg2_assets`), gra zatrzymana. Repo git `reG2-3D` (gałąź `main`, `origin` =
@@ -47,6 +47,15 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   `3rdParty/*` nieinicjalizowane (pliki na dysku są, `.gitmodules` w repo).
 - Czcionka menu głównego: sprawdzona przez użytkownika — OK (pomiar: 163/255 w modern, 191/255 w `REG2_3D_LIGHTING=classic`;
   podejrzana poprawka wycofana, bo `TopDownLit()` jest prawdziwe także dla frontendu).
+- 245: kropki cieni lamp w top-downie — karty sprite'ów w atlasie lamp szły projekcją słońca (`uLampPass > 1.5`
+  nigdy nie było prawdziwe przy 0/1) → `> 0.5`; piesi w mapach cienia to modele 3D (`PedShadow`, jak auta), karty
+  tylko dla obiektów/fallbacku i „patrzą na słońce" (`mFacesSun`), hash kart po polach; kamera TPP krąży wokół
+  stojącej postaci (ciało trzyma `mRotation`, obraca się tylko przy ataku).
+- 246: modele broni w dłoni (`assets/models/weapons/wpn_0..3.glb`, `tools/blender/build_weapon.py`): `wpn_` = `mKind 6`,
+  `FindWeapon`, `AddPed(..., weaponModel)`, shader z `uAttach`/`uAttachMatrix` (broń idzie macierzą kości `Hand.R`
+  zamiast skinningu, także w cieniach/lampach); animacja pieszych w miejscu: `PedGait` dostaje `Char::mAnimationState`
+  i przy `Walking_0`/`Running_1` bez przebytej drogi tyka krok na kadencji klatek gry (chód 0,8 s, bieg 8/15 s),
+  zamiast zastygać w pół kroku.
 
 ## Kolejka (w tej kolejności)
 
