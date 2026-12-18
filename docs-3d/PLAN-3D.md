@@ -1,7 +1,9 @@
-# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 243
+# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 244
 
 Stan: build `sh tools/build3d.sh` z `reG2-3D` → `reG2-3D/build/reg2` OK, assety zsynchronizowane
-(`build3d.sh --target reg2_assets`), gra zatrzymana. Brak gita (zwykły folder). Szczegóły tur: `docs-3d/STATUS-3D.md`.
+(`build3d.sh --target reg2_assets`), gra zatrzymana. Repo git `reG2-3D` (gałąź `main`, `origin` =
+https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re;
+`main` = 2 commity nad `upstream/main`). Szczegóły tur: `docs-3d/STATUS-3D.md`.
 
 ## Zrobione w ostatnich turach (dla kontekstu, nie powtarzać)
 - 235: płytki ozdób na flance idą za karoserią (`add_flank_badge`), filtr rozciągniętych rekordów; `tools/audit_car_models.py`;
@@ -39,6 +41,10 @@ Stan: build `sh tools/build3d.sh` z `reG2-3D` → `reG2-3D/build/reg2` OK, asset
   teksturę i pętlił miliardy razy, gdy prymityw miał 9. światło (przejście na siatkę). `uDetail` → jednostka 11,
   `Flush` wiąże `mLightCellTex`/`mLightIndexTex` na 5/6 przy każdej odbudowie stanu, przywrócona osłona `LightSum`
   (`LIGHT_INDEX_HEIGHT`); 2D dzień/noc na 171.5,114.5 i TPP → 2D bez crasha.
+- 244: repo git w `reG2-3D` (wcześniej sam folder): `main` na `origin/main` (`Kaczi249/reG2-3D`, commit
+  `083a15b10` „reG2-3D: 3D/TPP view..." na wierzchu upstreamu `81d6e0420`), do tego `build-cmake/` w `.gitignore`
+  i remote'y `upstream`/`gta2re`; `core.fileMode=false` (dysk montowany z bitem +x na wszystkim), podmoduły
+  `3rdParty/*` nieinicjalizowane (pliki na dysku są, `.gitmodules` w repo).
 - Czcionka menu głównego: sprawdzona przez użytkownika — OK (pomiar: 163/255 w modern, 191/255 w `REG2_3D_LIGHTING=classic`;
   podejrzana poprawka wycofana, bo `TopDownLit()` jest prawdziwe także dla frontendu).
 

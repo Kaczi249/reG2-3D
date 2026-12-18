@@ -8178,3 +8178,19 @@ TPP → V(2D) też wywalał.
   417–438 noc); spawn 20 s OK; siatka działa (2 prymitywy z 9 światłami liczą 13 świateł komórki, fps spada
   o ~5 % względem wcześniejszego „cichego" zera świateł — teraz są prawidłowo doświetlone). Zrzuty 2D nocy ze
   skrzyżowania i TPP (auto z detalem zderzaka na jednostce 11) bez zmian wizualnych, `94 models ... 0 failed`.
+
+**Tura 244 — repozytorium git z powrotem w `reG2-3D`, synchronizacja z forkiem.** `reG2-3D` było od tury 233
+zwykłym folderem; teraz ma `.git` i śledzi `https://github.com/Kaczi249/reG2-3D`:
+
+- `git init -b main`, `origin` = fork, `git fetch origin` + `git reset origin/main` (drzewo robocze nietknięte) —
+  `main` = `083a15b10` („reG2-3D: 3D/TPP view, models and lighting on top of reG2 main (81d6e04)") na wierzchu
+  upstreamu `81d6e0420`; przywrócone pliki z repo, których folder nie miał (`.github/workflows/*`, `.gitmodules`).
+- `core.fileMode=false` — dysk montowany tak, że każdy plik ma +x (inaczej 659 „zmienionych" plików tylko z trybu);
+  `user.name`/`user.email` w konfiguracji repo (`Kaczi249` + noreply GitHub).
+- `build-cmake/` (drzewo CMake z `tools/build3d.sh`) dopisane do `.gitignore` i wypchnięte — wcześniej `git status`
+  pokazywał je jako nieśledzone; commit `df113358e`.
+- Remote'y jak w `docs-3d/UPSTREAM-DIFF.md`: `upstream` = https://github.com/reG2-project/reG2 (fetch `main`
+  = `81d6e0420`, `main` jest 0 za / 2 przed upstreamem), `gta2re` = https://github.com/CriminalRETeam/gta2_re.
+  Podmoduły (`3rdParty/*`, `Source/3rdParty/*`) zostają nieinicjalizowane: pliki są na dysku i build z nich korzysta,
+  a katalogi nie mają `.git` (`git status` ich nie widzi).
+- Stan: `git status` czysty (`## main...origin/main`), po scommitowaniu tej notatki `git push` na fork.

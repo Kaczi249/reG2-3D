@@ -31,9 +31,15 @@ Jeden worktree (`reG2-3D`), obie gałęzie w tym samym repo.
 już wersja reG2, nowsza. Dlatego sync z `gta2_re` nic nie nadpisuje — wypisuje ścieżki, które się różnią, i pliki,
 które `gta2_re` ma, a my nie (`--apply-gta2re` dodaje tylko te drugie).
 
-> **Bez gita (tura 233):** drzewo nie ma `.git`. `tools/sync_upstream.py` działa teraz na plikach: klonuje upstreamy
-> do katalogu tymczasowego, porównuje i kopiuje tylko to, czego my nie edytowaliśmy (`OURS`); konflikty raportuje i —
-> z `--apply` — zapisuje obok jako `*.upstream`. Opis niżej zostaje jako historia sposobu z gitem.
+> **Bez gita (tura 233–243), git wrócił w turze 244.** Przez ten czas drzewo nie miało `.git` i
+> `tools/sync_upstream.py` działał na plikach (klonuje upstreamy do katalogu tymczasowego, porównuje i kopiuje tylko
+> to, czego my nie edytowaliśmy (`OURS`); konflikty raportuje i — z `--apply` — zapisuje obok jako `*.upstream`).
+> Od tury 244 `reG2-3D` jest znów repozytorium git: `origin` = https://github.com/Kaczi249/reG2-3D (nasz fork),
+> `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re; `main` = upstream `main` + nasze commity
+> (`083a15b10` = cała praca 3D/TPP jako jeden commit, wyżej drobne poprawki). `core.fileMode=false` (dysk daje +x
+> wszystkim plikom). Podmoduły (`3rdParty/*`, `Source/3rdParty/*`) są w `.gitmodules`, ale katalogi na dysku nie mają
+> `.git` — `git status` ich nie rusza, build działa na tych plikach; przy `git submodule update --init` trzeba by je
+> najpierw opróżnić. Opis niżej zostaje jako zasada z gitem.
 
 ## Skrypt: `tools/sync_upstream.py`
 
