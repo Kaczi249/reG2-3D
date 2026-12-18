@@ -10,7 +10,7 @@
 # object's position elevated two cells: TrafficLight::Init puts both objects at zpos + 2 with the head's base there.
 # The signal hangs from the overhead gantry, so the hull model is the housing alone — the old model also carried a
 # post reaching two cells down to the street, and that pole stood in the middle of the road under every gantry
-# signal (tura 247). The housing's origin is the sprite's base (glTF y = 0) and the head rises 0.31 cells above it.
+# signal (turn 247). The housing's origin is the sprite's base (glTF y = 0) and the head rises 0.31 cells above it.
 # In the glTF space every model in the addons is authored in: x is lateral, y is up and z is depth, the front (the
 # side the approaching traffic looks at) on -z. The shader turns that into level (x, -z, y) and the game's rotation
 # turns the front toward the road: -z -> west at 270, east at 90, north at 180 and south at 0.

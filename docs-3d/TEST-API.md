@@ -1,31 +1,31 @@
-# Test API: sterowanie działającą grą z Pythona
+# Test API: controlling the running game from Python
 
-`REG2_3D_API=<port>` otwiera w grze gniazdo TCP na `127.0.0.1:<port>`. Jedna linia = jedno polecenie, jedna linia =
-odpowiedź (`ok ...` albo `err ...`). Polecenia wykonuje kod ramki 3D (`ApiCommand` w `port/src/frame3d.cpp`), transport
-to `port/src/testapi.cpp` — dzięki temu skrypt steruje dokładnie tym, czym steruje gracz: postacią, kamerą i widokiem.
+`REG2_3D_API=<port>` opens a TCP socket in the game at `127.0.0.1:<port>`. One line = one command, one line =
+reply (`ok ...` or `err ...`). Commands are executed by the 3D frame code (`ApiCommand` in `port/src/frame3d.cpp`), the transport
+is `port/src/testapi.cpp` — thanks to this the script drives exactly what the player drives: the character, the camera and the view.
 
-Dzięki temu nie trzeba już planować przebiegu testu z góry przez zmienne środowiskowe (`REG2_3D_CAMAT`, `REG2_3D_YAW`,
-`REG2_3D_FULLSHOT`...): jedno uruchomienie gry obsługuje dowolną liczbę miejsc, ujęć i zrzutów.
+Thanks to this there is no longer any need to plan the test run in advance through environment variables (`REG2_3D_CAMAT`, `REG2_3D_YAW`,
+`REG2_3D_FULLSHOT`...): a single game launch handles any number of places, shots and screenshots.
 
-## Uruchomienie
+## Launching
 
 ```sh
 REG2_3D_API=4599 ../reG2-3D/build/reg2 &
 ```
 
-Gra pisze w log `[testapi] listening on 127.0.0.1:4599`. Gniazdo działa niezależnie od widoku — także w klasycznym
-top-downie (2D), więc `view tpp` można wysłać z dowolnego miejsca.
+The game writes to the log `[testapi] listening on 127.0.0.1:4599`. The socket works independently of the view — also in classic
+top-down (2D), so `view tpp` can be sent from any place.
 
-## Klient w Pythonie
+## Python client
 
 ```python
 import sys; sys.path.insert(0, 'tools')
 from gameapi import Game
 
 with Game(4599) as g:
-    g.tp(84.5, 243.4)          # postać na komórkę
-    g.view('tpp')              # widok zza pleców (bez nurkowania kamery)
-    g.cam(84, 243, 2)          # kamera patrzy na komórkę zamiast na postać
+    g.tp(84.5, 243.4)          # character to the cell
+    g.view('tpp')              # view from behind the back (no camera diving)
+    g.cam(84, 243, 2)          # camera looks at the cell instead of the character
     g.yaw(4.33); g.pitch(0.05); g.dist(4.0)
     print(g.state())
     print(g.cmd('pick 0.45 0.50'))
@@ -33,39 +33,39 @@ with Game(4599) as g:
     g.quit()
 ```
 
-Z linii poleceń:
+From the command line:
 
 ```sh
 python3 tools/gameapi.py state
 python3 tools/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 ```
 
-## Polecenia
+## Commands
 
-| Polecenie | Co robi |
+| Command | What it does |
 |---|---|
-| `state` | `frame`, `view`, pozycja postaci, `yaw`/`pitch`/`dist`, `camfree`, `topdown` |
-| `tp <x> <y> [z]` | stawia postać na komórce (kamera gry idzie za nią); `z` domyślnie 2.0 |
-| `view <2d\|tpp>` | klasyczny top-down albo widok zza pleców — natychmiast, bez nurkowania kamery |
-| `cam <x> <y> <z>` / `cam off` | kamera patrzy na komórkę zamiast na postać / wraca do postaci |
-| `yaw <rad>` / `pitch <rad>` / `dist <komórki>` | orbita kamery trzymana co klatkę (ponad myszą i env) |
-| `camera auto` | oddaje kamerę grze (zdejmuje `yaw`/`pitch`/`dist`) |
-| `camfree <0\|1>` | `1` = kamera może przechodzić przez ściany (bez dosuwania) |
-| `topdown <on\|off> [dist]` | kamera audytowa: prosto z góry na postać, północ u góry; z `dist` dokładnie pionowo |
-| `hour <h>` | godzina cyklu dnia/nocy, którą liczy światło (także top-down) |
-| `key <scancode> <0\|1>` | klawisz wciśnięty/puszczony dla sterowania gry (np. `key 0xC8 1` = gaz) |
-| `pick <u> <v>` | co jest pod punktem ramki (`u` w poziomie, `v` w dół, 0..1): punkt, komórka, poziom, normalna, kafel, cut-out |
-| `shot <plik.png>` | następna złożona ramka; odpowiedź przychodzi po zapisaniu pliku |
-| `quit` | kończy proces |
+| `state` | `frame`, `view`, character position, `yaw`/`pitch`/`dist`, `camfree`, `topdown` |
+| `tp <x> <y> [z]` | places the character on the cell (the game camera follows it); `z` defaults to 2.0 |
+| `view <2d\|tpp>` | classic top-down or view from behind the back — immediately, without camera diving |
+| `cam <x> <y> <z>` / `cam off` | the camera looks at the cell instead of the character / returns to the character |
+| `yaw <rad>` / `pitch <rad>` / `dist <cells>` | camera orbit held every frame (overrides mouse and env) |
+| `camera auto` | gives the camera back to the game (removes `yaw`/`pitch`/`dist`) |
+| `camfree <0\|1>` | `1` = the camera can pass through walls (no pull-in) |
+| `topdown <on\|off> [dist]` | audit camera: straight down at the character, north up; with `dist` exactly vertical |
+| `hour <h>` | hour of the day/night cycle that the lighting computes from (also top-down) |
+| `key <scancode> <0\|1>` | key pressed/released for game controls (e.g. `key 0xC8 1` = throttle) |
+| `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
+| `shot <file.png>` | the next composed frame; the reply comes after the file is written |
+| `quit` | ends the process |
 
-### `pick` — „czym jest ten piksel"
+### `pick` — "what is this pixel"
 
-`pick` czyta tę samą funkcję, której używa celownik debugowy (`PortWorld3D::PickAt`), więc automat może sprawdzić
-zrzut liczbowo: co jest pod danym punktem, w jakiej komórce i na jakim poziomie:
+`pick` reads the same function that the debug crosshair uses (`PortWorld3D::PickAt`), so a bot can check
+a screenshot numerically: what is under a given point, in which cell and at which level:
 
 ```python
 g.cmd('pick 0.45 0.50')   # ok pick 83.00 243.60 2.72 cell 83 243 lvl 2 normal 1.00 0.00 0.00 tile 461 cutout 0
 ```
 
-Skan siatki `pick` po całej ramce daje zgrubną mapę głębi — tak da się automatycznie znaleźć prześwity (skok z 3 na
-10 komórek) i dziury w geometrii, bez oglądania zrzutów.
+A grid scan of `pick` across the whole frame gives a rough depth map — this way gaps (a jump from 3 to
+10 cells) and holes in the geometry can be found automatically, without looking at screenshots.

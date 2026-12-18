@@ -1,143 +1,143 @@
-# reG2-3D wobec upstreamu reG2 — co jest nasze, a co cudze
+# reG2-3D versus upstream reG2 — what is ours and what is theirs
 
-Ten plik jest spisem różnic między naszą gałęzią 3D a upstreamem reG2 i zasad, po których te różnice są trzymane.
-Uzupełnia [UPSTREAM-3D.md](./UPSTREAM-3D.md) (dlaczego i gdzie kod 3D siedzi w drzewie).
+This file is an inventory of the differences between our 3D branch and upstream reG2, and of the rules by which those differences are kept.
+It complements [UPSTREAM-3D.md](./UPSTREAM-3D.md) (why and where the 3D code sits in the tree).
 
-## Jak to jest utrzymane w gicie
+## How it is maintained in git
 
-`reG2-3D` jest repozytorium git, w którym **nasza praca 3D to jeden commit na wierzchu wydania reG2 v0.10.0**:
+`reG2-3D` is a git repository in which **our 3D work is one commit on top of the reG2 v0.10.0 release**:
 
 ```
-814db5c07  reG2-3D: 3D/TPP work on top of reG2 v0.10.0      <- nasze
-93de89380  Merge pull request #163 ... release-0.10-assets  <- upstream (tag v0.10.0 = baza)
+814db5c07  reG2-3D: 3D/TPP work on top of reG2 v0.10.0      <- ours
+93de89380  Merge pull request #163 ... release-0.10-assets  <- upstream (tag v0.10.0 = base)
 ```
 
-Dzięki temu git sam wie, które linie są nasze: `git diff 93de89380a HEAD` to **cała** nasza różnica, a merge upstreamu
-pokazuje konflikt tylko tam, gdzie upstream i my ruszyliśmy tej samej funkcji. Nasz kod nigdy nie jest nadpisywany
-po cichu.
+Thanks to this git itself knows which lines are ours: `git diff 93de89380a HEAD` is **the whole** of our difference, and an upstream merge
+shows a conflict only where upstream and we touched the same function. Our code is never overwritten
+silently.
 
-Zdalne repozytoria:
+Remote repositories:
 
-| remote | co to | jak się synchronizuje |
+| remote | what it is | how it synchronises |
 |---|---|---|
-| `upstream` | https://github.com/reG2-project/reG2 (gałąź `main`) | zwykły `git merge` — jest wspólna historia |
-| `gta2re` | https://github.com/CriminalRETeam/gta2_re (`master`) | **tylko raport** — brak wspólnej historii, reG2 jest do przodu |
+| `upstream` | https://github.com/reG2-project/reG2 (branch `main`) | plain `git merge` — there is shared history |
+| `gta2re` | https://github.com/CriminalRETeam/gta2_re (`master`) | **report only** — no shared history, reG2 is ahead |
 
-Gałęzie (`tura 232`): `main` = upstream `main` z jego rendererem 2D **plus tylko nasze TPP** (dawna `edge`, teraz
-domyślna); `v010-3d` = archiwum linii opartej na v0.10.0 (nasz renderer 2D + shader top-down) — nie rozwija się.
-Jeden worktree (`reG2-3D`), obie gałęzie w tym samym repo.
+Branches (turn 232): `main` = upstream `main` with its 2D renderer **plus only our TPP** (the former `edge`, now
+the default); `v010-3d` = archive of the line based on v0.10.0 (our 2D renderer + top-down shader) — not developed further.
+One worktree (`reG2-3D`), both branches in the same repo.
 
-`gta2_re` nie ma wspólnej historii z reG2 (reG2 przepisał commity), a do tego jest *za* reG2: każdy wspólny plik to
-już wersja reG2, nowsza. Dlatego sync z `gta2_re` nic nie nadpisuje — wypisuje ścieżki, które się różnią, i pliki,
-które `gta2_re` ma, a my nie (`--apply-gta2re` dodaje tylko te drugie).
+`gta2_re` has no shared history with reG2 (reG2 rewrote the commits), and on top of that it is *behind* reG2: every shared file is
+already the reG2 version, the newer one. That is why a sync with `gta2_re` overwrites nothing — it lists the paths that differ and the files
+that `gta2_re` has and we do not (`--apply-gta2re` adds only the latter).
 
-> **Bez gita (tura 233–243), git wrócił w turze 244.** Przez ten czas drzewo nie miało `.git` i
-> `tools/sync_upstream.py` działał na plikach (klonuje upstreamy do katalogu tymczasowego, porównuje i kopiuje tylko
-> to, czego my nie edytowaliśmy (`OURS`); konflikty raportuje i — z `--apply` — zapisuje obok jako `*.upstream`).
-> Od tury 244 `reG2-3D` jest znów repozytorium git: `origin` = https://github.com/Kaczi249/reG2-3D (nasz fork),
-> `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re; `main` = upstream `main` + nasze commity
-> (`083a15b10` = cała praca 3D/TPP jako jeden commit, wyżej drobne poprawki). `core.fileMode=false` (dysk daje +x
-> wszystkim plikom). Podmoduły (`3rdParty/*`, `Source/3rdParty/*`) są w `.gitmodules`, ale katalogi na dysku nie mają
-> `.git` — `git status` ich nie rusza, build działa na tych plikach; przy `git submodule update --init` trzeba by je
-> najpierw opróżnić. Opis niżej zostaje jako zasada z gitem.
+> **No git (turns 233–243), git came back in turn 244.** During that time the tree had no `.git` and
+> `tools/sync_upstream.py` worked on files (it clones the upstreams to a temporary directory, compares and copies only
+> what we have not edited (`OURS`); it reports conflicts and — with `--apply` — saves them alongside as `*.upstream`).
+> Since turn 244 `reG2-3D` is again a git repository: `origin` = https://github.com/Kaczi249/reG2-3D (our fork),
+> `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re; `main` = upstream `main` + our commits
+> (`083a15b10` = all 3D/TPP work as one commit, minor fixes above it). `core.fileMode=false` (the disk gives +x
+> to all files). Submodules (`3rdParty/*`, `Source/3rdParty/*`) are in `.gitmodules`, but the directories on disk have no
+> `.git` — `git status` leaves them alone, the build works on those files; with `git submodule update --init` they would have to be
+> emptied first. The description below remains as the rule with git.
 
-## Skrypt: `tools/sync_upstream.py`
+## Script: `tools/sync_upstream.py`
 
 ```
-python3 tools/sync_upstream.py --check          # co by się stało, niczego nie zmienia
-python3 tools/sync_upstream.py                  # fetch obu + merge reG2 + raport gta2_re
-python3 tools/sync_upstream.py --remote upstream   # tylko reG2 (merge)
-python3 tools/sync_upstream.py --remote gta2re     # tylko raport gta2_re
-python3 tools/sync_upstream.py --no-fetch          # użyj już pobranych refów
+python3 tools/sync_upstream.py --check          # what would happen, changes nothing
+python3 tools/sync_upstream.py                  # fetch both + merge reG2 + gta2_re report
+python3 tools/sync_upstream.py --remote upstream   # only reG2 (merge)
+python3 tools/sync_upstream.py --remote gta2re     # only gta2_re report
+python3 tools/sync_upstream.py --no-fetch          # use already fetched refs
 ```
 
-Przy konflikcie skrypt **nie wybiera strony**: wypisuje pliki i zostawia merge otwarty (`git status`, `git add`,
-`git commit`; `git merge --abort` cofa wszystko). `--check` w trakcie otwartego merge wypisuje nierozwiązane pliki.
+On conflict the script **does not choose a side**: it lists the files and leaves the merge open (`git status`, `git add`,
+`git commit`; `git merge --abort` reverts everything). `--check` during an open merge lists the unresolved files.
 
-Stan na 2026-12-18 (upstream reG2 `a8b995b35`, 48 commitów od v0.10.0):
+Status as of 2026-12-18 (upstream reG2 `a8b995b35`, 48 commits since v0.10.0):
 
-* `upstream/reG2`: **merge przygotowany, nierozwiązany** — 40 plików ruszanych przez upstream, z czego 6 pokrywa się
-  z naszymi (patrz „Konflikt do rozstrzygnięcia" niżej).
-* `gta2re`: 315 ścieżek różni się (wersje reG2, nietknięte), 7 plików tylko w gta2_re (ikony, `appveyor.yml`,
-  `test.rc` — nie bierzemy).
+* `upstream/reG2`: **merge prepared, unresolved** — 40 files touched by upstream, of which 6 overlap
+  with ours (see "Conflict to resolve" below).
+* `gta2re`: 315 paths differ (reG2 versions, untouched), 7 files only in gta2_re (icons, `appveyor.yml`,
+  `test.rc` — we do not take them).
 
-## Konflikt do rozstrzygnięcia (upstream `a8b995b35`)
+## Conflict to resolve (upstream `a8b995b35`)
 
-Upstream zrobił w tym czasie duży remont renderera 2D: **programy sceny nazwane i budowane z jednej listy**
-(`kSceneFaithful/Enhanced/Shadow/Unlit/NoBeam`), **światła per-prymityw** (`RVertex::lights`, `AddLight`), **tekstury
-w tablicach** (`sampler2DArray`, `aLayer`, `aFace`), **partie rysowane per-draw** (`BatchDraw`, `mDraws`, program
-zmieniany w pętli), **uniformy trzymane per program** (`SceneProgram`). To dokładnie ta część, w której my mamy
-wpięty nasz wspólny shader top-downu (`SCENE_CORE`, `SceneLightContribution`, `SceneLampShadow`, `SceneWater`,
-`uModern`) plus `aCarLift` (podniesienie cienia sprite'a auta).
+In the meantime upstream did a big overhaul of the 2D renderer: **scene programs named and built from one list**
+(`kSceneFaithful/Enhanced/Shadow/Unlit/NoBeam`), **per-primitive lights** (`RVertex::lights`, `AddLight`), **textures
+in arrays** (`sampler2DArray`, `aLayer`, `aFace`), **batches drawn per-draw** (`BatchDraw`, `mDraws`, program
+changed in the loop), **uniforms kept per program** (`SceneProgram`). This is exactly the part where we have
+our common top-down shader hooked in (`SCENE_CORE`, `SceneLightContribution`, `SceneLampShadow`, `SceneWater`,
+`uModern`) plus `aCarLift` (lifting the shadow of a car sprite).
 
-Konflikt jest w 5 plikach:
+The conflict is in 5 files:
 
-| plik | nasze | upstreama | jak rozstrzygnąć |
+| file | ours | upstream | how to resolve |
 |---|---|---|---|
-| `port/CMakeLists.txt` | `src/testapi.cpp` w liście źródeł | `src/script_versions*.cpp` | **unia** — obie pozycje |
-| `port/renderer/renderer.hpp` | `RVertex::carLift` | `RVertex::lights[2], layer, face` | **unia** — oba pola |
-| `port/renderer/gl_renderer.hpp` | `GLTexture::mWater` | staging `mStage/DrawId()/DrawLayer()` | **unia** — oba |
-| `port/renderer/gbh_api.cpp` | include'y `tdsprites_api.hpp`, `world3d_capture.hpp`, zerowanie `carLift` | include `<algorithm>`, zerowanie `lights` | **unia** — oba |
-| `port/renderer/gl_renderer.cpp` | `SCENE_CORE` + wspólne światła w shaderze sceny, `aCarLift`, `uWaterTile/uTime/uShapeView`, `LightIndexRows()`, `gSceneLight` | nowa struktura programów, `AddLight`, `LightSum(smoke)`, pętla `mDraws` w `Flush` | **przepisać nasze haki na nową strukturę** (12 hunksów) |
+| `port/CMakeLists.txt` | `src/testapi.cpp` in the source list | `src/script_versions*.cpp` | **union** — both entries |
+| `port/renderer/renderer.hpp` | `RVertex::carLift` | `RVertex::lights[2], layer, face` | **union** — both fields |
+| `port/renderer/gl_renderer.hpp` | `GLTexture::mWater` | staging `mStage/DrawId()/DrawLayer()` | **union** — both |
+| `port/renderer/gbh_api.cpp` | includes of `tdsprites_api.hpp`, `world3d_capture.hpp`, zeroing `carLift` | include `<algorithm>`, zeroing `lights` | **union** — both |
+| `port/renderer/gl_renderer.cpp` | `SCENE_CORE` + shared lights in the scene shader, `aCarLift`, `uWaterTile/uTime/uShapeView`, `LightIndexRows()`, `gSceneLight` | new program structure, `AddLight`, `LightSum(smoke)`, `mDraws` loop in `Flush` | **rewrite our hooks onto the new structure** (12 hunks) |
 
-Przepisanie `gl_renderer.cpp` to nie mechaniczne wybranie strony: `AddLight` upstreama trzeba wypełnić naszym
-`SceneLightContribution` + `SceneLampShadow`, `LightSum` dostać normalną, `LightSum` wołać z `topNormal` (nasze
-`gFacetNormal` z pochodnych `vWorld`), a nasze podnoszenie świateł (`PortPass3D::UploadLight` + tekstury cienia na
-jednostkach 1/4 + `uTime`, `uShapeView`, `uWaterTile` per draw) przenieść z `Flush` do nowej pętli `mDraws`.
-To jest też pierwszy krok wspólnego shadera 2D/3D, o który prosi użytkownik — po scaleniu top-down dostaje ten sam
-rdzeń (`SCENE_CORE`) na nowym, szybszym rendererze upstreama.
+Rewriting `gl_renderer.cpp` is not a mechanical choice of a side: upstream's `AddLight` has to be filled with our
+`SceneLightContribution` + `SceneLampShadow`, `LightSum` has to get a proper normal, `LightSum` has to be called with `topNormal` (our
+`gFacetNormal` from `vWorld` derivatives), and our upload of lights (`PortPass3D::UploadLight` + shadow textures on
+units 1/4 + `uTime`, `uShapeView`, `uWaterTile` per draw) has to be moved from `Flush` to the new `mDraws` loop.
+This is also the first step of the common 2D/3D shader that the user is asking for — after the merge top-down gets the same
+core (`SCENE_CORE`) on upstream's new, faster renderer.
 
-## Nasze zmiany w plikach upstreamu (35 plików, ~1000 linii)
+## Our changes in upstream files (35 files, ~1000 lines)
 
-Wszystko oznaczone komentarzem `reG2-3D (docs-3d/UPSTREAM-3D.md)`. Zasada: **hak w pliku upstreamu jest minimalny**,
-cała logika mieszka w osobnych plikach (`port/src/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
+Everything is marked with the comment `reG2-3D (docs-3d/UPSTREAM-3D.md)`. Rule: **the hook in an upstream file is minimal**,
+all logic lives in separate files (`port/src/frame3d.cpp`, `port/renderer/{pass3d,world3d,models3d*,
 scene_shader,shader_common,tdsprites}.cpp`, `port/cmake3d.cmake`, `tools/*`).
 
-| plik upstreamu | +/− | co tam naszego |
+| upstream file | +/− | what is ours there |
 |---|---:|---|
-| `port/renderer/gl_renderer.cpp` | +205/−30 | `SCENE_CORE` w shaderze sceny (wspólne światła, słońce, cień, woda), `aCarLift`, `uWaterTile/uTime/uShapeView`, `LightIndexRows()`, `gSceneLight` |
-| `port/src/twin_stick.cpp` | +127/−13 | cel i klawisze w TPP (kamera jako rama ruchu, ciało do kierunku ruchu, reticle) |
-| `port/renderer/gbh_api.cpp` | +99/−1 | `carLift` w wierzchołkach, include'y naszych modułów |
-| `port/src/frame_loop.cpp` / `.hpp` | +68/+3 | wpięcie ramki 3D w pętlę, licznik FPS, profil |
-| `port/compat/src/miles3d.cpp` / `.hpp` | +61/+7 | dźwięk pozycyjny 3D |
-| `port/src/menu.cpp` | +49/−32 | pozycje menu 3D |
-| `Source/Hud.cpp` | +47 | HUD w TPP |
-| `port/src/settings.cpp` / `.hpp` | +44/+8 | ustawienia 3D (TPP, światła, woda, rozdzielczość) |
-| `port/renderer/gl_renderer.hpp` | +39 | `mWater`, deklaracje naszych pól |
-| `port/compat/src/pad.cpp` | +37 | pad w TPP (obrót kamery, celowanie) |
-| `port/src/day_night.cpp` / `.hpp` | +31/+25 | doba w 3D |
-| `Source/Light.hpp` | +11 | płaszczyzna światła dla `SceneLampShadow` |
-| `port/src/lights.cpp` / `.hpp` | +17/+5 | światła dla 3D |
-| `port/src/minimap.cpp` | +18 | minimapa w TPP |
-| `port/src/fire_smoke.cpp` | +25 | cząsteczki w 3D |
-| `port/src/settings.cpp` | | patrz wyżej |
-| `Source/MapRenderer.cpp` / `.hpp` | +7/+5 | `SkipsWorld2D()` — kafle 2D pomijane w TPP |
-| `Source/sprite.cpp` | +9 | dostęp do sprite'a dla modeli 3D |
-| `port/CMakeLists.txt` / `cmake3d.cmake` | +7/+92 | `include(cmake3d.cmake)` na końcu — cały build 3D osobno |
-| `Source/TileAnimManager.hpp`, `Source/sound_obj.cpp`, `port/compat/src/{dinput,window,main,port_platform.hpp}`, `port/renderer/{renderer.hpp,gl_funcs.hpp}`, `port/src/frame_loop.hpp`, `port/src/day_night*` | małe | haki 1–20 linii |
+| `port/renderer/gl_renderer.cpp` | +205/−30 | `SCENE_CORE` in the scene shader (shared lights, sun, shadow, water), `aCarLift`, `uWaterTile/uTime/uShapeView`, `LightIndexRows()`, `gSceneLight` |
+| `port/src/twin_stick.cpp` | +127/−13 | aim and keys in TPP (camera as the movement frame, body towards the direction of movement, reticle) |
+| `port/renderer/gbh_api.cpp` | +99/−1 | `carLift` in vertices, includes of our modules |
+| `port/src/frame_loop.cpp` / `.hpp` | +68/+3 | hooking the 3D frame into the loop, FPS counter, profile |
+| `port/compat/src/miles3d.cpp` / `.hpp` | +61/+7 | 3D positional sound |
+| `port/src/menu.cpp` | +49/−32 | 3D menu entries |
+| `Source/Hud.cpp` | +47 | HUD in TPP |
+| `port/src/settings.cpp` / `.hpp` | +44/+8 | 3D settings (TPP, lights, water, resolution) |
+| `port/renderer/gl_renderer.hpp` | +39 | `mWater`, declarations of our fields |
+| `port/compat/src/pad.cpp` | +37 | gamepad in TPP (camera rotation, aiming) |
+| `port/src/day_night.cpp` / `.hpp` | +31/+25 | day cycle in 3D |
+| `Source/Light.hpp` | +11 | light plane for `SceneLampShadow` |
+| `port/src/lights.cpp` / `.hpp` | +17/+5 | lights for 3D |
+| `port/src/minimap.cpp` | +18 | minimap in TPP |
+| `port/src/fire_smoke.cpp` | +25 | particles in 3D |
+| `port/src/settings.cpp` | | see above |
+| `Source/MapRenderer.cpp` / `.hpp` | +7/+5 | `SkipsWorld2D()` — 2D tiles skipped in TPP |
+| `Source/sprite.cpp` | +9 | access to the sprite for 3D models |
+| `port/CMakeLists.txt` / `cmake3d.cmake` | +7/+92 | `include(cmake3d.cmake)` at the end — the whole 3D build separately |
+| `Source/TileAnimManager.hpp`, `Source/sound_obj.cpp`, `port/compat/src/{dinput,window,main,port_platform.hpp}`, `port/renderer/{renderer.hpp,gl_funcs.hpp}`, `port/src/frame_loop.hpp`, `port/src/day_night*` | small | hooks of 1–20 lines |
 
-Pliki **całkiem nasze** (294 dodane): `port/renderer/{pass3d,world3d,world3d_capture.hpp,models3d,models3d_draw,
+Files **entirely ours** (294 added): `port/renderer/{pass3d,world3d,world3d_capture.hpp,models3d,models3d_draw,
 models3d_draw.hpp,scene_shader,shader_common,tdsprites,tdsprites_api.hpp}.*`, `port/src/{frame3d,world3d_bake,
-debug3d,testapi}.cpp` + nagłówki, `port/cmake3d.cmake`, `tools/*` (generator modeli, harness, audyty), `assets/*`,
+debug3d,testapi}.cpp` + headers, `port/cmake3d.cmake`, `tools/*` (model generator, harness, audits), `assets/*`,
 `docs-3d/*`.
 
-## Co da się jeszcze wyprowadzić z plików upstreamu
+## What can still be moved out of upstream files
 
-Kandydaci, gdy będzie na to miejsce (każdy to wycięcie bloku z pliku upstreamu do `*_3d.cpp` i zostawienie wywołania):
+Candidates, when there is room for it (each is cutting a block out of an upstream file into `*_3d.cpp` and leaving a call):
 
-* `port/src/twin_stick.cpp` (+127) → `twin_stick_3d.cpp`: blok `if (PortFrame3D::TppActive())` w `Aim` i `PedControls`
-  to jedna funkcja `PortTwinStick3D::Aim(...)` / `::Move(...)`; w upstreamie zostaje `if (...) { ...; return; }`.
-* `port/src/day_night.cpp` (+31) → `day_night_3d.cpp`: nasz zegar/doba w 3D.
-* `port/src/lights.cpp` (+17), `minimap.cpp` (+18), `fire_smoke.cpp` (+25) → po jednym pliku `*_3d.cpp`.
+* `port/src/twin_stick.cpp` (+127) → `twin_stick_3d.cpp`: the `if (PortFrame3D::TppActive())` block in `Aim` and `PedControls`
+  becomes one function `PortTwinStick3D::Aim(...)` / `::Move(...)`; in upstream `if (...) { ...; return; }` remains.
+* `port/src/day_night.cpp` (+31) → `day_night_3d.cpp`: our clock/day cycle in 3D.
+* `port/src/lights.cpp` (+17), `minimap.cpp` (+18), `fire_smoke.cpp` (+25) → one file `*_3d.cpp` each.
 * `port/compat/src/pad.cpp` (+37) → `pad_3d.cpp`.
-* `port/renderer/gl_renderer.cpp` (+205) — po scaleniu z upstreamem: nasze stałe i funkcje shadera do
-  `renderer/td_modern.cpp` (+ `td_modern.hpp`), w `gl_renderer.cpp` zostaje `SCENE_CORE` w źródle shadera i wołanie
-  `TdModern::Bind(prog, batch)`.
+* `port/renderer/gl_renderer.cpp` (+205) — after merging with upstream: our shader constants and functions go to
+  `renderer/td_modern.cpp` (+ `td_modern.hpp`), in `gl_renderer.cpp` `SCENE_CORE` in the shader source and the call
+  `TdModern::Bind(prog, batch)` remain.
 
-## Zasady na przyszłość
+## Rules for the future
 
-1. Nowy kod 3D → **nowy plik** (`*_3d.cpp`, `port/renderer/...`), w pliku upstreamu tylko hak.
-2. Każdy hak w pliku upstreamu: komentarz `// reG2-3D (docs-3d/UPSTREAM-3D.md): ...` i jedna linia, gdzie się da.
-3. Nie zmieniamy plików, których nie musimy (formatowanie upstreamu zostaje jak jest — brak masowych re-formatów,
-   bo każdy taki plik to przyszły konflikt przy syncu).
-4. Po każdym syncu: `./tools/build3d.sh` i test w grze (`docs-3d/TEST-API.md`).
+1. New 3D code → **new file** (`*_3d.cpp`, `port/renderer/...`), only a hook in the upstream file.
+2. Every hook in an upstream file: a comment `// reG2-3D (docs-3d/UPSTREAM-3D.md): ...` and one line, where possible.
+3. We do not change files we do not have to (upstream formatting stays as it is — no mass reformats,
+   because every such file is a future conflict on sync).
+4. After every sync: `./tools/build3d.sh` and a test in the game (`docs-3d/TEST-API.md`).
