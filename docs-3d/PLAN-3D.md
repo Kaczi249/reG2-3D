@@ -1,4 +1,4 @@
-# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 246
+# Plan / kolejka zadań (reG2-3D) — stan na 2026-12-18, tura 247
 
 Stan: build `sh tools/build3d.sh` z `reG2-3D` → `reG2-3D/build/reg2` OK, assety zsynchronizowane
 (`build3d.sh --target reg2_assets`), gra zatrzymana. Repo git `reG2-3D` (gałąź `main`, `origin` =
@@ -56,6 +56,10 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   zamiast skinningu, także w cieniach/lampach); animacja pieszych w miejscu: `PedGait` dostaje `Char::mAnimationState`
   i przy `Walking_0`/`Running_1` bez przebytej drogi tyka krok na kadencji klatek gry (chód 0,8 s, bieg 8/15 s),
   zamiast zastygać w pół kroku.
+- 247: traffic lights without the post (only the housing, `obj_170.glb` 276 tri) and larger lenses (radius 0.030 →
+  0.042, lit disc 0.74/0.86 R → 0.86/1.02 R); frame pacing when the swap does not wait (hidden/minimised window):
+  `sSwapWaits` in `frame_loop.cpp` paces one frame per refresh instead of two (288 → 144 fps hidden); GPU at 100 %
+  traced to a leftover hidden test instance plus that half-refresh pacing.
 
 ## Kolejka (w tej kolejności)
 

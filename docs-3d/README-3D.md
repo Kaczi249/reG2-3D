@@ -112,10 +112,10 @@ pozycję, kąt i identyfikator z tego samego wywołania, które narysowałoby sp
   mapy tak jak oryginał (`x' = x·cos a − y·sin a`, `y' = −x·sin a − y·cos a` w współrzędnych świata);
 - **budka telefoniczna** (wszystkie stany i kolory telefonów gangu, obiekty 163–191) to teraz model 3D
   `obj_0.glb` zamiast billboardu (tura 164);
-- **sygnalizacja świetlna** (tura 240): `traffic_light_hull_170` → `obj_170.glb` (słup + obudowa z trzema
-  soczewkami) i `traffic_light_lighting_255` → `obj_255.glb` (świecąca soczewka, kolor z sprite'a 549/550/551,
-  pozycja wg offsetu 0/1/2 = czerwona/zielona/bursztynowa); `light_165` to obiekt światła (niewidzialny), nie
-  sygnalizacja;
+- **traffic lights** (turn 240; pole removed and lenses enlarged in turn 247): `traffic_light_hull_170` →
+  `obj_170.glb` (the housing with its three lenses — no post: the signal hangs on the gantry) and
+  `traffic_light_lighting_255` → `obj_255.glb` (the lit lens, colour from sprite 549/550/551, placed by offset
+  0/1/2 = red/green/amber); `light_165` is a light object (invisible), not a signal;
 - **drzewa z mapy** (tura 172): GTA2 buduje drzewo z objętości bloczków — 2×2 komórki płaskich „daszków" z
   cut-outową sztuką gałęzi (np. `bil` kafle 219/220, `wil` 856/849) i slopowanych bloczków korony nad nimi.
   Bake rozpoznaje te bloki (`tileIsFoliage` po samych pikselach: ciemna oliwkowa zieleń, mniej niż połowa
@@ -530,15 +530,20 @@ Modele powstają w Blenderze i **wrzuca się je do kategorii w `assets/models/`*
 | materiały nazwane, `baseColorFactor` ustawiony | shader bierze kolor z materiału; `booth_frame`/`booth_handset` (slot 0/3) i `traffic_lamp` (slot 2) dostają kolor z sprite'a w locie (`AddObject`, `ObjSlot` w `models3d_draw.cpp`) |
 | eksport: **glTF Binary (.glb)**, `export_apply=True` | loader czyta tylko `.glb` z jednym chunk-iem BIN |
 
-Sygnalizacja świetlna: `tools/blender/build_traffic_light.py` — `obj_170.glb` (336 tri: słup 2 komórki w dół od
-bazy, wspornik, obudowa 0,344 × 0,312 z trzema ciemnymi soczewkami; materiały `traffic_body`, `traffic_panel`,
-`traffic_dark`, `traffic_steel`, `traffic_steel_dark`, `traffic_lens_red|amber|green`) i `obj_255.glb` (120 tri:
-soczewka `traffic_lamp`, kolor z instancji i emisja `uGlow`/`uGlowColour`). Obiekty sygnalizacji stoją na
-`zpos + 2`, więc słup modelu sięga dwa kafle w dół do jezdni; obudowa jest na wysokości `y = 0…0,31`, soczewki na
-`y = 0,0625` w trzech slotach `x = −0,09375 / 0 / +0,09375` (czerwona / bursztynowa / zielona — od lewej strony
-kierującego); `obj_255` jest o 0,09375 komórki przed obudową (tak stawia go gra) i hook przesuwa go w `x` do
-soczewki wskazanej offsetem sprite'a (0 czerwona, 1 zielona, 2 bursztynowa), kolor bierze z najbardziej nasyconego
-piksela tekstury (`ReadTrafficLampLook`).
+**Traffic lights** (turn 240, reshaped in turn 247): `tools/blender/build_traffic_light.py` — `obj_170.glb`
+(276 tri: the housing 0.344 × 0.312 × 0.14 with a visor, a lighter inset face panel, a bottom lip and a back
+mounting plate; materials `traffic_body`, `traffic_panel`, `traffic_dark`, `traffic_steel`, `traffic_steel_dark`,
+`traffic_lens_red|amber|green`) and `obj_255.glb` (120 tri: the lit lens, material `traffic_lamp`, colour from the
+instance and emission `uGlow`/`uGlowColour`). Both game objects sit at `zpos + 2`, the sprite's own base, so the
+housing's origin is that base and the head stands `y = 0…0.32`. **No post**: the game's signal hangs on the
+overhead gantry, and the pole the model used to carry (two cells down to the street plus a plinth) stood in the
+middle of the road under every gantry signal — turn 247 dropped it. The three lenses sit at `y = 0.0625` in slots
+`x = −0.09375 / 0 / +0.09375` (red / amber / green from the driver's left) with radius **0.042** instead of the
+sprite's 4-px bars (0.030): at two cells up the old discs read as bare dots. `obj_255` sits 0.09375 cells in front
+of the housing (as the game places it) and the hook shifts it in `x` to the lens the sprite offset names (0 red,
+1 green, 2 amber); its two discs are 0.86 R and 1.02 R (the latter slightly larger than the bezel, so the lit
+lamp reads from across the street). The colour comes from the most saturated pixel of the texture
+(`ReadTrafficLampLook`).
 
 Wzorcowy skrypt: `tools/blender/build_phone.py` — **otwarta** budka-alkowa, **1104 tri**, 9 materiałów
 (`booth_frame`, `booth_dark`, `booth_steel`, `booth_sign`, `booth_handset`, `booth_label`, `booth_ink`,
@@ -913,10 +918,19 @@ wodzie sztuczne ukośne paski: `SceneWater` liczy teraz w komórkach świata:
 - **rysowanie 2D pod widokiem 3D (tura 229)**: w TPP `PortFrame3D::SkipsWorld2D()` pomija w `MapRenderer::Draw`
   rysowanie kafli (obraz i tak jest zamalowany przez `Compose`); sprite'y nadal chodzą po siatce, bo z nich powstają
   modele, a piec (`Capturing()`) nigdy nie jest pomijany. `REG2_3D_DRAW2D=1` przywraca rysowanie 2D (A/B);
-- **pomiar klatki (tura 229)**: `REG2_3D_PROF=1` → `[prof]` (passy 3D z `frame3d.cpp`: period/present/cień
-  daleki/bliski/lampy/odbicie/świat/modele/post/compose) i `[prof-loop]` (swap+wait, rysowanie gry, logika;
-  `frame_loop.cpp`); `GTA2GL_STATS=<n>` daje `gpu wait`; `state` z API ma `fps=`; polecenie API
-  `env <nazwa> [<wartość>]` ustawia/skasowuje przełącznik w trakcie biegu, żeby A/B szło w jednym procesie;
+- **frame timing (turn 229)**: `REG2_3D_PROF=1` → `[prof]` (3D passes from `frame3d.cpp`: period/present/far
+  shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
+  logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
+  `env <name> [<value>]` sets/clears a switch while the game runs, so an A/B fits one process;
+- **frame pacing with a swap that does not wait (turn 247)**: the loop gives a vsync-paced frame `refreshNs / 2` of
+  headroom (`sLastPresent + refreshNs / 2`) so it still reaches the next vblank. A hidden or minimised window
+  swaps at once, and there that half refresh became the pacing itself: two frames per refresh — 288 fps at a
+  144 Hz screen — which pinned the GPU and one core at 100 % while the window was out of sight (measured: 288 fps
+  hidden vs 144 fps on screen, `port_max_fps = 0`). `frame_loop.cpp` now measures the frame from the `kDraw` hand
+  out to the next `Next` call: coming back in less than 3/4 of a refresh period marks the swap as not waiting
+  (`sSwapWaits = false`), and the loop then paces itself at one frame per full refresh period instead of two.
+  Measured after the fix: hidden 144 fps, on screen 144 fps (2560×1440 fullscreen, `port_max_fps = 0`,
+  `port_vsync = 1`), GPU 45–55 % by day and ~70 % at night on an RX 9070 XT;
 - **poprawka ładowania modeli (tura 173)**: wywołanie `PortModels3DDraw::Ensure` w przebiegu cienia top-downu
   (dla cieni drzew) trafiało na pierwszej klatce, zanim `PresentTpp` wczytał addony (`PortModels3D::Count() == 0`),
   i oznaczało `sReady` bez zbudowanego programu modeli — po przełączeniu na TPP **wszystkie modele znikały**.

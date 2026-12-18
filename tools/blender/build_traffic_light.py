@@ -2,17 +2,18 @@
 #
 #   blender -b --factory-startup --python-exit-code 1 --python tools/blender/build_traffic_light.py [-- out_dir]
 #
-#   obj_170.glb   traffic_light_hull_170      the post, bracket and the signal housing with three unlit lenses
+#   obj_170.glb   traffic_light_hull_170      the signal housing with its three unlit lenses
 #   obj_255.glb   traffic_light_lighting_255  the one lit lens; the game swaps its sprite between red/green/amber
 #                                             (sprite index offsets 0/1/2, Source/TrafficLights.cpp)
 #
 # The game's two sprites (code_obj1 548 = 22 x 20 px, 549..551 = 18 x 4 px, at 64 px per cell) are drawn at the
 # object's position elevated two cells: TrafficLight::Init puts both objects at zpos + 2 with the head's base there.
-# So the hull model's origin is the sprite's base (glTF y = 0) with the post reaching down two cells to the street,
-# and the head rising 0.31 cells above it. In the glTF space every model in the addons is authored in: x is lateral,
-# y is up and z is depth, the front (the side the approaching traffic looks at) on -z. The shader turns that into
-# level (x, -z, y) and the game's rotation turns the front toward the road: -z -> west at 270, east at 90, north at
-# 180 and south at 0.
+# The signal hangs from the overhead gantry, so the hull model is the housing alone — the old model also carried a
+# post reaching two cells down to the street, and that pole stood in the middle of the road under every gantry
+# signal (tura 247). The housing's origin is the sprite's base (glTF y = 0) and the head rises 0.31 cells above it.
+# In the glTF space every model in the addons is authored in: x is lateral, y is up and z is depth, the front (the
+# side the approaching traffic looks at) on -z. The shader turns that into level (x, -z, y) and the game's rotation
+# turns the front toward the road: -z -> west at 270, east at 90, north at 180 and south at 0.
 #
 # The lighting object sits 6/64 = 0.09375 cells in front of the hull (kFpThreeThirtySeconds toward the road). A
 # single lens disc modelled at its origin therefore lands on the housing's lens row; the hook (frame3d.cpp
@@ -32,13 +33,18 @@ out_dir = args[0] if args else os.path.join(
 os.makedirs(out_dir, exist_ok=True)
 
 # Sprite-measured proportions (pixels / 64): the housing is 22 x 20 px = 0.34375 x 0.3125 cells; the lens row sits
-# at the bottom of the housing (sprite rows 14..17 = 0.031..0.094 above the base), three lenses across the 18-px
-# lighting strip (centres at 6 px pitch = 0.09375).
+# at the bottom of the housing, three lenses across the 18-px lighting strip (centres at 6 px pitch = 0.09375).
+# The lenses are drawn larger than the sprite's 4-px bars (radius 0.042 instead of 0.030, tura 247): at the head's
+# distance two cells up the 0.03-cell discs read as bare dots, and the lit lamp (obj_255) is a 48-mm glow in front
+# of the bezel instead of a speck.
 HEAD_W = 0.34375
 HEAD_H = 0.3125
 LENS_Y = 0.0625
 LENS_PITCH = 0.09375
-LENS_R = 0.030
+LENS_R = 0.042
+# The recessed dark band the lenses sit in and the visor above it: the band has to hold the larger discs.
+BAND_LO = 0.012
+BAND_HI = 0.112
 
 # Lens slots in the model's own x: red on the driver's left, amber in the middle, green on the right.
 LENS_X = {"red": -LENS_PITCH, "amber": 0.0, "green": LENS_PITCH}
@@ -148,34 +154,25 @@ make_materials(names)
 BODY, PANEL, DARK, STEEL, STEEL_DARK, LENS_RED, LENS_AMBER, LENS_GREEN = range(8)
 
 bm = bmesh.new()
-# Cabinet: the 0.34 x 0.31 head, 0.14 deep, with the lens row in its bottom third.
-add_box(bm, -HEAD_W / 2, HEAD_W / 2, 0.095, HEAD_H - 0.012, -0.070, 0.070, BODY)
+# Cabinet: the 0.34 x 0.31 head, 0.14 deep, standing on the lens band.
+add_box(bm, -HEAD_W / 2, HEAD_W / 2, BAND_HI, HEAD_H - 0.012, -0.070, 0.070, BODY)
 # Top cap, slightly proud and rounded off with a second, narrower step.
 add_box(bm, -HEAD_W / 2 - 0.006, HEAD_W / 2 + 0.006, HEAD_H - 0.014, HEAD_H, -0.078, 0.078, BODY)
 add_box(bm, -HEAD_W / 2 + 0.028, HEAD_W / 2 - 0.028, HEAD_H, HEAD_H + 0.008, -0.058, 0.058, PANEL)
 # Lighter inset panel on the casing's face (the blue-grey rectangle of the sprite).
-add_box(bm, -0.090, 0.090, 0.125, 0.270, -0.076, -0.066, PANEL)
+add_box(bm, -0.090, 0.090, BAND_HI + 0.028, 0.280, -0.076, -0.066, PANEL)
 # Visor/hood over the lens row, projecting toward the road.
-add_box(bm, -HEAD_W / 2, HEAD_W / 2, 0.095, 0.112, -0.105, -0.070, BODY)
-# Lower lens band: recessed dark panel behind the lenses.
-add_box(bm, -HEAD_W / 2, HEAD_W / 2, 0.015, 0.095, -0.080, 0.070, DARK)
+add_box(bm, -HEAD_W / 2, HEAD_W / 2, BAND_HI, BAND_HI + 0.018, -0.105, -0.070, BODY)
+# Lens band: recessed dark panel behind the lenses.
+add_box(bm, -HEAD_W / 2, HEAD_W / 2, BAND_LO, BAND_HI, -0.080, 0.070, DARK)
 # Bottom lip.
-add_box(bm, -HEAD_W / 2 - 0.005, HEAD_W / 2 + 0.005, 0.0, 0.015, -0.086, 0.076, BODY)
-# Back mounting plate.
+add_box(bm, -HEAD_W / 2 - 0.005, HEAD_W / 2 + 0.005, 0.0, BAND_LO, -0.086, 0.076, BODY)
+# Back mounting plate, hung on the gantry beam.
 add_box(bm, -0.070, 0.070, 0.105, 0.265, 0.070, 0.090, STEEL_DARK)
 # Three unlit lenses, a touch proud of the dark band.
 for name, x in (("red", LENS_X["red"]), ("amber", LENS_X["amber"]), ("green", LENS_X["green"])):
     add_disc(bm, x, LENS_Y, -0.088, -0.070, LENS_R,
              {"red": LENS_RED, "amber": LENS_AMBER, "green": LENS_GREEN}[name])
-# Post behind the head, from the street (the head's base is two cells up) to the top of the housing.
-add_box(bm, -0.040, 0.040, -2.0, 0.250, 0.092, 0.170, STEEL)
-# Post cap.
-add_box(bm, -0.048, 0.048, 0.250, 0.264, 0.084, 0.178, STEEL_DARK)
-# Bracket joining the post to the back plate.
-add_box(bm, -0.028, 0.028, 0.185, 0.225, 0.070, 0.096, STEEL)
-# Base plinth on the street.
-add_box(bm, -0.075, 0.075, -2.0, -1.930, 0.055, 0.207, STEEL_DARK)
-add_box(bm, -0.058, 0.058, -1.930, -1.895, 0.072, 0.190, STEEL)
 
 me = bpy.data.meshes.new("TrafficLightHull")
 bm.to_mesh(me)
@@ -187,9 +184,10 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.unit_settings.system = 'METRIC'
 make_materials(["traffic_lamp"])
 bm = bmesh.new()
-# An 18-px wide lamp bar, a little smaller than the housing lens so the housing's lens shows as its bezel ring.
-add_disc(bm, 0.0, LENS_Y, -0.014, -0.001, LENS_R * 0.74, 0)
-add_disc(bm, 0.0, LENS_Y, -0.001, 0.004, LENS_R * 0.86, 0)
+# The lit disc sits in front of the housing's lens and is a little larger than it (1.02 R against the bezel's 1.0),
+# with a wider rim behind it, so the lamp reads as a lit signal from across the street instead of a point.
+add_disc(bm, 0.0, LENS_Y, -0.016, -0.002, LENS_R * 0.86, 0)
+add_disc(bm, 0.0, LENS_Y, -0.002, 0.004, LENS_R * 1.02, 0)
 me = bpy.data.meshes.new("TrafficLightLamp")
 bm.to_mesh(me)
 bm.free()

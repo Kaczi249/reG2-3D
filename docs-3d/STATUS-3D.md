@@ -8254,3 +8254,31 @@ zwykłym folderem; teraz ma `.git` i śledzi `https://github.com/Kaczi249/reG2-3
   bez zmian 163.78,139.79): 4 zrzuty co 0,18 s — ramiona i nogi w ruchu, po puszczeniu klawisza `swing 0.00` i
   postawa stojąca. Top-down 2D bez zmian i bez błędów; analiza 12 pieszych z logu `REG2_3D_PEDSYNC` (2502 klatki):
   żadna postać nie stoi z fazą w miejscu przy `swing > 0.15` poza wygaszaniem `swing` po zatrzymaniu.
+
+**Turn 247 — traffic lights without the post and with larger lenses; GPU pegged at 100%: leftover hidden instance and half-refresh pacing.**
+
+- **Traffic light pole (reported from a screenshot: the signal stands on a pole in the middle of the street).**
+  `TrafficLight::Init` puts the signal objects two cells up (`zpos + 2`) because the game's sprite is a housing
+  hanging on the overhead gantry, but `obj_170.glb` also carried a post reaching two cells down to the street
+  (plus a plinth) — so every gantry signal grew a pole into the road. `tools/blender/build_traffic_light.py` now
+  builds the housing alone: cabinet, top cap, inset panel, visor, lens band, bottom lip, back mounting plate —
+  276 triangles (was 336). The lenses are bigger: radius 0.030 → 0.042 (nearly touching at the sprite's 0.09375
+  pitch), the lens band grew to `y = 0.012…0.112` to hold them, and the lit lamp (`obj_255.glb`) went from
+  0.74 R / 0.86 R to 0.86 R / 1.02 R, its front disc now slightly larger than the bezel. Verified in `wil` at the
+  signal 171,118 (z 4.0): night 21:11 — the box with three large lenses (red lit) on the gantry beam and nothing
+  below it; day 13:00 the same mesh, `98 models, 383159 triangles, 0 failed`.
+- **GPU at 100% (`card1` busy 100% for 95 minutes).** Two causes, both fixed/found:
+  1. A leftover hidden test instance (`reg2` started by the earlier automated test at 20:02, `REG2_3D_HIDDEN=1`,
+     API 4599) was still running: 99% of one CPU core and 99–100% GPU busy. Killed; the card dropped to 18%
+     (desktop) at once. Every measurement in that hour was taken next to it and was wrong for that reason.
+  2. `frame_loop.cpp` paced a frame at `sLastPresent + refreshNs / 2` — half a refresh, the headroom meant for a
+     swap that waits for the vblank. With `port_max_fps = 0` (unlimited, the setting the game is played with) and
+     `port_vsync = 1`, a window that does not wait for vblank (hidden, minimised — `SDL_GL_SwapWindow` returns at
+     once) got two frames per refresh: measured 288 fps hidden against 144 fps on screen. `Next` now measures the
+     frame from handing out `kDraw` to the next call (`sDrawReturnNs`): a frame that comes back in less than 3/4
+     of a refresh period marks the swap as not waiting (`sSwapWaits`), and `due`/`DrawDue` then use a full
+     refresh period. Measured after the fix: hidden 144 fps (day and night), on screen 144 fps (2560×1440
+     fullscreen, the registry the game is played with), GPU 45–55% by day and ~70% at night. A/B on that build
+     (day, GPU busy average): base 45–53%, `gl_msaa = 0` 49% (no difference — not the cost), `NOLAMPSHADOW` 45%,
+     `NOPOST` 47%, `NOSHADOWS` 35%; `[prof]` day: passes 1.03 ms (near shadow 0.27, reflection 0.26, world 0.31,
+     models 0.18), night: passes 2.64 ms (lamp shadows 1.37).

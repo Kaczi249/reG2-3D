@@ -94,6 +94,14 @@ unsigned long long sLastPresent; // vsync pacing
 unsigned long long sDrawDueNs; // when a draw came due that steps still to run were put before; 0: none
 u32 sRepeatsLeft;
 u32 sRefreshesPerFrame;
+// Whether the last swap waited for the screen. A window that is on screen with vsync on swaps at the next vblank,
+// so the loop can give its next frame the half-refresh headroom below and let the swap do the pacing. A hidden or
+// minimised window swaps at once: there the half refresh IS the pacing, and the loop drew two frames per refresh
+// (~290 fps at a 144 Hz screen) and pinned the GPU and one core at 100 % with the window out of sight (turn 247).
+// Every frame whose swap is measured to come back much sooner than a refresh period marks the swap as not waiting,
+// and the loop then paces itself at one frame per refresh.
+bool sSwapWaits = true;
+unsigned long long sDrawReturnNs; // when the last kDraw was handed out; 0 none since
 f32 sAlpha;
 bool sInDraw;
 u32 sDrawSteps;
@@ -256,7 +264,11 @@ bool DrawDue(unsigned long long now)
         return false;
     }
     const unsigned long long refreshNs = port_SwapRefreshNs();
-    return refreshNs ? !sRepeatsLeft && now >= sLastPresent + refreshNs / 2 : now >= sNextDraw;
+    if (!refreshNs)
+    {
+        return now >= sNextDraw;
+    }
+    return !sRepeatsLeft && now >= sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
 }
 
 // Where a draw now sits between the last two steps. One that came due while steps ran shows the moment it came due:
@@ -328,6 +340,8 @@ void Reset()
     sStepsSinceDraw = 0;
     sRepeatsLeft = 0;
     sDrawDueNs = 0;
+    sSwapWaits = true;
+    sDrawReturnNs = 0;
     PortInterp::Clear();
     ApplySettings();
 }
@@ -368,11 +382,18 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     unsigned long long wake = now + (sStepNs - sAccumulated);
     const unsigned long long refreshNs = Original() ? 0 : port_SwapRefreshNs();
     sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
+    if (sDrawReturnNs && refreshNs)
+    {
+        // A swap that waited for the screen takes about a refresh period; one that came back sooner did not wait.
+        sSwapWaits = (now - sDrawReturnNs) * 4 >= refreshNs * 3;
+        sDrawReturnNs = 0;
+    }
     if (Original())
     {
         if (sStepsSinceDraw)
         {
             sAlpha = 1.0f;
+            sDrawReturnNs = now;
             return kDraw;
         }
     }
@@ -380,7 +401,9 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     {
         // Vsync: present on every refresh, since the swap waits for it, so frames follow the screen's clock.
         // A new frame every sRefreshesPerFrame, the last one again in between.
-        const unsigned long long due = sLastPresent + refreshNs / 2; // only binds when the swap does not wait (hidden window)
+        // A waiting swap paces the frames itself; the headroom is only there for the frame to still reach the next
+        // vblank. Without that wait the loop paces on its own: one drawn frame per refresh period.
+        const unsigned long long due = sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
         if (now >= due)
         {
             sLastPresent = now;
@@ -392,6 +415,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
             }
             sRepeatsLeft = sRefreshesPerFrame - 1;
             sAlpha = AlphaNow(now);
+            sDrawReturnNs = now;
             return kDraw;
         }
         if (due < wake)
@@ -407,6 +431,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
             const unsigned long long interval = sMaxFps ? 1000000000ull / sMaxFps : 0;
             sNextDraw = now - sNextDraw > interval ? now + interval : sNextDraw + interval;
             sAlpha = AlphaNow(now);
+            sDrawReturnNs = now;
             return kDraw;
         }
         if (sNextDraw < wake)
