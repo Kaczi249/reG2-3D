@@ -1,9 +1,8 @@
 name: CI
 
+# reG2-3D: started by hand only (workflow_dispatch) — a push or a commit starts nothing.
 on:
-  push:
-    branches-ignore: ['port/**']
-  pull_request:
+  workflow_dispatch:
 
 jobs:
     # ======================================

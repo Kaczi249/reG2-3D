@@ -5,10 +5,8 @@ name: Port
 # and AppImage), Linux aarch64 (tarball), Flatpak, macOS, Android (android.yml), and a dedicated server for Linux
 # x86_64 and Windows x64.
 # A tag v<x.y.z> (pushed, or run on by release.yml) builds that version and drafts its release.
+# reG2-3D: started by hand only (workflow_dispatch) — a push or a commit starts nothing.
 on:
-  push:
-    branches: ['main', 'net', 'port/**']
-    tags: ['v*']
   workflow_dispatch:
 
 concurrency:

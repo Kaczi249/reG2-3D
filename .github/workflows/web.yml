@@ -1,11 +1,10 @@
 name: Web
 
-# The web build (port/web): the game compiled to WebAssembly and its page, published on GitHub Pages under /play/
-# from main, with the landing page (port/web/home) at the root; port/** branches build it without publishing.
+# The web build (port/web): the game compiled to WebAssembly, built by hand (workflow_dispatch) only — no push or
+# pull request starts it, and it publishes nothing: the GitHub Pages deployment this workflow used to end in was
+# removed from the fork (no deploy job, no pages artifact, no Pages environment).
 # No game data is involved.
 on:
-  push:
-    branches: ['main', 'port/**']
   workflow_dispatch:
 
 concurrency:
@@ -52,29 +51,9 @@ jobs:
           [ -f "$W/prefix/.complete" ] || sh port/web/deps.sh "$W/dl" "$W/prefix" "$W/b"
           sh port/web/build.sh "$W/prefix" "$W/build" "$W/site"
 
-      # The landing page (port/web/home) at the root, the game's page under /play/.
-      - name: Site
-        run: |
-          P="$RUNNER_TEMP/pages"
-          mkdir -p "$P"
-          [ -d port/web/home ] && cp -R port/web/home/. "$P/"
-          [ -f port/web/ds.css ] && cp port/web/ds.css "$P/"
-          cp -R "$RUNNER_TEMP/web/site" "$P/play"
-
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-artifact@v4
         with:
-          path: ${{ runner.temp }}/pages
-
-  deploy:
-    if: github.ref == 'refs/heads/main'
-    needs: build
-    runs-on: ubuntu-24.04
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          name: web-site
+          path: ${{ runner.temp }}/web/site
+          if-no-files-found: error
+          retention-days: 3
