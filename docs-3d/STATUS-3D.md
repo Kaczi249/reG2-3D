@@ -8353,3 +8353,59 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   (`upstream_report.py --check`: "every modified upstream file carries the reG2-3D marker on its hunks"). The register
   is 41 modified upstream files + 45 fork files; `UPSTREAM-3D.md` and `README-3D.md` were rewritten around
   `Source/3D/`, and every moved path in `docs-3d/` now points at `Source/3D/`.
+
+**Turn 252 — car dents visible at last, Schmidt raised, paint smoothed, ped gun hold natural, why top-down shadows are sharper.**
+
+- **3D car damage did not show in the game.** The bits were already read right (`mDamagedAreas` → `uDent`), the depth
+  was not: the shader squared the corner strength (`dent *= dent`) and the corner floor was `hit = max(damage, 0.40)`,
+  so a corner the game had flagged moved `0.4² · 0.075 = 0.007` cells — 1.5 % of the car's width, invisible. And
+  `damage` is `mDamage / 16000`, which stays small: `Car::AccumulateDamage` adds `impact · 200` points, so a solid
+  crash is a few hundred of the 16000, while `Car::TryDamageArea` sets the corner flag on the very first one.
+  Now `hit = 0.55 + 0.45 · damage` and the vertex shader uses it straight (`0.085` cells of push plus `0.018` of
+  wrinkle, no square): measured on the model files the hit corner moves `0.043` cells on the Aniston (8.9 % of its
+  0.486-cell width) and `0.036` on the Schmidt for a flagged corner with no damage at all, `0.079` / `0.066` at full
+  damage. The no-flag fallback (a scripted hit that never set a corner) starts at `damage 0.12` instead of 0.30.
+  `REG2_3D_CARDBG=1` logs every hit car's `mDamage` and `mDamagedAreas` so a real crash can be checked against the
+  dent it shows. Verified with `REG2_3D_TESTCAR=2 REG2_3D_TESTLAMPS=4 REG2_3D_TESTDAMAGE=0.2` against the clean car:
+  the front-left corner is visibly folded in, the nose shortened and the flank bulged.
+- **Schmidt (car 36) too low.** Its body shape (`hypercar`) hard-coded `height_frac = 0.66`, and the height is
+  `height_frac × width` — with the sprite's 24 px width (0.375 cells) that gave 0.2475 cells, two thirds of a
+  pedestrian. The hypercar now uses the profile's own height (0.84 → 0.312), keeping its low belt (0.60) and the
+  glass canopy above it, so it still reads as a wedge. Length 0.865 and width 0.394 unchanged against the sprite plan
+  (the width moved 3 mm with the new roof section). Rebuilt with
+  `blender -b --factory-startup --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_036.json
+  assets/models/cars/car_036.glb`; checked in TPP with `REG2_3D_TESTCAR=36 REG2_3D_TESTSKIN=31`.
+- **The lacquer: smoother paint, as the engine-side filter the user asked for.** `AnalyzeCarSpritePaint`
+  (`Source/3D/models3d_draw.cpp`) used a 5×5 box average of the sprite's luminance, and a box average quantises the
+  gradient into kernel-sized steps — on a bonnet magnified eight times those steps are the blocks that were still
+  visible. Now: the paint mask is wider (chroma distance < 0.22, luminance ratio 0.30…2.60, saturation ≥ 0.25 of the
+  paint's), the artist's highlights (bright, desaturated pixels that failed the hue test and stayed raw white blobs)
+  grow the mask by two rings so they join the shade field, the shade is a Gaussian-weighted average (σ 2.2, 9×9), and
+  the pixel is written as `paint · detail` (0.60…1.42) plus a soft sheen where the shade runs over 1.30 — a blur of
+  the shading with a sharpen of its contrast, not a blur of the art. A/B on car 36 with its own sprite
+  (`REG2_3D_TESTSKIN=31`, `REG2_3D_CARPAINT=0` switches it off): the white blobs became soft pink sheen and the
+  flank gradient lost its steps. The remaining blockiness is the sprite's own outline and lamp pixels, which are
+  left raw on purpose.
+- **Ped weapon hold.** The armed branch rotated the whole arm forward to `shoulder + elbow ≈ 2.0` rad: the weapon's
+  rest pose points *down* the hanging arm, so 2.0 rad pointed the barrel up over the shoulder, with the left arm
+  thrown forward too — the "zombie" the user saw. Now the shoulder carries `0.26 + 0.20·aim` (pistol) or
+  `0.34 + 0.24·aim` (long gun) and the elbow `0.62 + 0.66·aim` / `0.72 + 0.52·aim`, so the total lands at 1.74 / 1.82
+  rad — barrel level, forward — while the carry pose (no aim) keeps the muzzle down and forward at the hip. The
+  two-handed support arm rolls `−0.42` across the chest and reaches `0.56 + 0.26·aim` with the elbow at
+  `0.80 + 0.15·aim`, which puts that hand on the gun instead of beside it. New switch `REG2_3D_TESTWEAPONMODEL=<0..3>`
+  puts a weapon model in the test body's hand; verified on the test ped (one hand, two hands, carry) and in game
+  (`REG2_3D_GIVEWEAPON=1` + the attack key: the player fires the smg with the arms in front).
+- **Why top-down shadows are sharper than TPP** (user question; measured from the code, written up in
+  `docs-3d/RE3-NOTES.md`): the two views read the same sun map at very different densities — top-down
+  (`TopDownLighting`, `kTopDownShadowExtent` 26 → 52 cells over 8192 texels) is 0.63 cm a texel, the 3D near cascade
+  (`kNearShadowExtent` 32 → 64 cells over 4096) 1.56 cm, the far cascade 560 cells over 8192 = 6.8 cm; and the 3D
+  view's `ShadowTaps` widens its 5×5 kernel with the distance from the eye (`1 + 1.4·clamp((d − 6)/50)`) to stop
+  striping, which the top-down view keeps fixed at 1 texel. The top-down pass can afford the density because it
+  re-renders only a 52-cell box around the player and only when the box, the sun or a caster changes.
+- **hez-gta-re3, second pass** (`docs-3d/RE3-NOTES.md`): the per-vehicle camera table (`CARCAM_SET`), the camera's own
+  ground and roof queries (never sink into a hill, duck under a bridge), `RotCamIfInFrontCar`'s buffered swing behind
+  the car, `FixCamIfObscured`'s two-position boom test, and GTA III's blob-shadow model (`src/renderer/Shadows.*`) as
+  the reason a top-down view can have a free, razor-sharp shadow. Candidates listed in `PLAN-3D.md`; nothing adopted
+  this turn.
+- Build + checks: `sh tools/build3d.sh` OK, `tools/repo/upstream_report.py --check` still green (no new upstream-file
+  hunks this turn), TPP screenshots of every change above.

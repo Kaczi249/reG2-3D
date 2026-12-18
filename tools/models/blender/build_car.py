@@ -2254,14 +2254,16 @@ def build_threebox():
     # recipe is the plan's own: the sprite paints the roof stripe, the glass shows where the art draws glass).
     shape = (spec.get("shape") or {}).get("body") or ""
     if shape == "hypercar":
-        # 0.58 was a prototype-low wedge: the model came out 0.55 of its width tall where every other sports car is
-        # 0.64, and read as squashed from the side. 0.66 puts the roof at the sports car's own proportion while it
-        # stays a low, wide mid-engine silhouette (the canopy and the duck tail are what make it a hypercar).
-        params = dict(params, height=0.66, belt=0.60, cabin=(0.40, 0.44), overhang=(0.20, 0.22), fins=False,
-                      spear=False, belt_strip=False)
+        # 0.58 was a prototype-low wedge and 0.66 was still too low: the roof height is `height_frac * width`, and
+        # the Schmidt's sprite is only 24 pixels wide, so a fraction that keeps a saloon at its cap left the narrow
+        # car 0.25 of a cell tall (two thirds of a pedestrian) — visibly squat next to every other compact. The
+        # profile's own height is used now (the wedge is the canopy and the tail, not a chopped roof), while the
+        # low belt and the glass all above it keep the hypercar silhouette.
+        params = dict(params, height=spec.get("profile", {}).get("height", params["height"]), belt=0.60,
+                      cabin=(0.40, 0.44), overhang=(0.20, 0.22), fins=False, spear=False, belt_strip=False)
     prof = spec.get("profile") or {}
     global belt_line
-    height_frac = 0.66 if shape == "hypercar" else prof.get("height", params["height"])
+    height_frac = prof.get("height", params["height"])
     belt_frac = 0.60 if shape == "hypercar" else prof.get("belt", params["belt"])
     car_height = clamp(passenger_car_height(width, height_frac), 0.20, 0.38)
     belt = base + (car_height - base) * belt_frac

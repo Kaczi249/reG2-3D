@@ -2267,3 +2267,24 @@ matrix multiplied into the joint animation):
 - `Charred_Corpse_21` → the lying model's colours go to soot (`×0.16 + 0.015`), matching the black sprite.
 - `AddPed(..., int climb, float climbT, float shock)` carries all of it; preview:
   `REG2_3D_TESTMODEL=<ped> REG2_3D_TESTPOSE=1,0.7` (climb in at frame 7/8), `=2,0.3`, `=3,0.6`, `=4` (shock).
+
+## Turn 252: visible car damage, Schmidt height, paint smoothing, gun hold, shadow density
+
+- **Dents you can see** (`models3d_draw.cpp`, `uDent`): the corner strength is now `0.55 + 0.45 · damage` and the
+  vertex shader uses it straight (`0.085` cells along the normal + `0.018` wrinkle) instead of squaring it; a corner
+  the game flagged moves ~0.043 cells (9 % of the car's width) on the first hit, ~0.079 at full damage. The
+  no-flag fallback starts at `damage 0.12`. `REG2_3D_CARDBG=1` logs a hit car's `mDamage` / `mDamagedAreas`.
+- **Schmidt (car 36)**: the `hypercar` shape no longer overrides the height with 0.66; it uses the profile's 0.84
+  (0.2475 → 0.312 cells of roof, length and width matching the sprite plan unchanged; the wedge is kept by the low
+  belt and the glass canopy). Rebuilt from `assets/specs/cars/car_spec_036.json`.
+- **Lacquer** (`AnalyzeCarSpritePaint`): wider paint mask, highlights grown into the paint, Gaussian shade field
+  (σ 2.2, 9×9) instead of the 5×5 box, paint written as `paint · detail` + soft sheen. `REG2_3D_CARPAINT=0` is the
+  A/B switch.
+- **Ped gun hold** (`JointAnim`): shoulder 0.26–0.34 rad + elbow 0.62–1.28 rad so the barrel (which points down the
+  hanging arm in the weapon's rest pose) ends level instead of up over the shoulder; the two-handed left arm rolls
+  −0.42 across onto the gun's fore-end; the carry pose keeps the muzzle low. `REG2_3D_TESTWEAPONMODEL=<0..3>` shows
+  a weapon in the test body's hand.
+- **Shadow sharpness, top-down vs TPP**: the same sun map at different densities — 0.63 cm/texel top-down
+  (52 cells / 8192), 1.56 cm near cascade (64 / 4096), 6.8 cm far cascade (560 / 8192) — plus the 3D view's
+  distance-widened 5×5 kernel (`1 + 1.4·clamp((d − 6)/50)`) that the top-down view keeps at one texel. Numbers and
+  the GTA III comparison (blob shadows) are in `RE3-NOTES.md`.

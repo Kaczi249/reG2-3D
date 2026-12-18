@@ -4469,6 +4469,21 @@ bool HideSprite(void* pSprite)
             const float lampRear = (lampBits & ((1u << 5) | (1u << 22))) != 0u ? 1.0f : 0.0f;
             // A wreck: the game's own `IsMaxDamage()` (mDamage at 32001) — the burnt-out body sits on its springs.
             const float wreck = pCar->IsMaxDamage() ? 1.0f : 0.0f;
+            if (getenv("REG2_3D_CARDBG") && (pCar->mDamagedAreas.GetRaw() != 0u || pCar->mDamage > 0))
+            {
+                // What the model is given for one car: the damage number and the corner flags, so a car that was
+                // hit in the game can be checked against the dent it shows.
+                static unsigned sLastLog[16];
+                static int sCarDbgCount;
+                const unsigned slot = pCar->mCarInfoIdx & 15u;
+                if ((sCarDbgCount++ % 240) == 0 || sLastLog[slot] != (pCar->mDamagedAreas.GetRaw() ^
+                                                                     (static_cast<unsigned>(pCar->mDamage) << 8)))
+                {
+                    sLastLog[slot] = pCar->mDamagedAreas.GetRaw() ^ (static_cast<unsigned>(pCar->mDamage) << 8);
+                    LogLine("[cardbg] car %d damage %d bits 0x%08x dent %.2f\n", static_cast<int>(pCar->mCarInfoIdx),
+                            static_cast<int>(pCar->mDamage), pCar->mDamagedAreas.GetRaw(), damage);
+                }
+            }
             PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), kCarScale,
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
@@ -6804,6 +6819,10 @@ void PresentTpp()
                                                                  : -1.0f;
             const float testRecoil =
                 getenv("REG2_3D_TESTRECOIL") ? static_cast<float>(atof(getenv("REG2_3D_TESTRECOIL"))) : 0.0f;
+            // REG2_3D_TESTWEAPONMODEL=<0..3>: the shape in the test body's hand (a pistol, a long gun, a bottle, a
+            // grenade), so the armed pose can be judged with the weapon the game would put there.
+            const int testWeaponModel =
+                getenv("REG2_3D_TESTWEAPONMODEL") ? atoi(getenv("REG2_3D_TESTWEAPONMODEL")) : -1;
             if (const char* pProne = getenv("REG2_3D_TESTPRONE"))
             {
                 // REG2_3D_TESTPRONE=<fall 0..1>[,<0|1 on his back>[,<0|1 twisted pose>]]: a posed lying body, the same
@@ -6826,7 +6845,8 @@ void PresentTpp()
                 sscanf(pWalk, "%*[^,],%f", &testRun);
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
-                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, 0.0f, testRun);
+                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, 0.0f, testRun,
+                                         testWeaponModel);
             }
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
             {
@@ -6854,7 +6874,7 @@ void PresentTpp()
             {
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil,
-                                         testOutfit);
+                                         testOutfit, 0.0f, 0.0f, testWeaponModel);
             }
         }
         // A ground decal held on the floor in front of the camera: the same quad a skid mark or a blood pool takes,

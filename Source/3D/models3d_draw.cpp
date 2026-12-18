@@ -262,11 +262,13 @@ const char* kVS =
     "               + uDent.y * max(0.0, 1.0 - length(local - vec3(-hw, hy, -hl)) / r)\n"
     "               + uDent.z * max(0.0, 1.0 - length(local - vec3(hw, hy, hl)) / r)\n"
     "               + uDent.w * max(0.0, 1.0 - length(local - vec3(-hw, hy, hl)) / r);\n"
+    // Straight, not squared: the game's own damage numbers stay small for most crashes (a corner flag is set long
+    // before the car is half wrecked), and the squared falloff left a flagged corner three centimetres in — a dent
+    // nobody could see. The strength the CPU side passes is already the visible depth, so this only clamps it.
     "    dent = min(dent, 1.0);\n"
-    "    dent *= dent;\n"
     "    vec3 nrmLocal = normalize(localNrm);\n"
-    "    local -= nrmLocal * dent * 0.075;\n"
-    "    local -= nrmLocal * sin(local.x * 41.0 + local.z * 57.0) * dent * 0.014;\n"
+    "    local -= nrmLocal * dent * 0.085;\n"
+    "    local -= nrmLocal * sin(local.x * 41.0 + local.z * 57.0) * dent * 0.018;\n"
     // The end that took the hit is crushed, not only dented: the body shortens towards the impact and the metal
     // beside it bulges out a little. Read from the same corner flags, so a nose-on crash folds the front and a
     // rear-end hit folds the back (uDent is front-right, front-left, rear-right, rear-left).
@@ -3227,47 +3229,14 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             lum[i] = PixelLum(pixels[i]);
         }
     }
-    std::vector<float> blur(count, 0.0f);
-    for (int y = 0; y < h; y++)
+    // Which pixels are paint at all: the interior of the silhouette, in the paint's own hue family — the shaded
+    // and the lit panels as well as the base colour, since the artist's highlights are the same paint a few
+    // palette steps brighter (they used to fail the bright/dark test and stay as raw pixel blobs on a magnified
+    // bonnet). The mask only decides what the shade below is averaged over and written back to.
+    std::vector<unsigned char> paintish(count, 0);
+    for (int y = 1; y < h - 1; y++)
     {
-        for (int x = 0; x < w; x++)
-        {
-            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-            if ((pixels[at] >> 24) == 0u)
-            {
-                continue;
-            }
-            float sum = 0.0f;
-            int weight = 0;
-            for (int dy = -2; dy <= 2; dy++)
-            {
-                const int ny = y + dy;
-                if (ny < 0 || ny >= h)
-                {
-                    continue;
-                }
-                for (int dx = -2; dx <= 2; dx++)
-                {
-                    const int nx = x + dx;
-                    if (nx < 0 || nx >= w)
-                    {
-                        continue;
-                    }
-                    const size_t n = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
-                    if ((pixels[n] >> 24) == 0u)
-                    {
-                        continue;
-                    }
-                    sum += lum[n];
-                    weight++;
-                }
-            }
-            blur[at] = weight > 0 ? sum / static_cast<float>(weight) : lum[at];
-        }
-    }
-    for (int y = 0; y < h; y++)
-    {
-        for (int x = 0; x < w; x++)
+        for (int x = 1; x < w - 1; x++)
         {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
             const unsigned int colour = pixels[at];
@@ -3275,20 +3244,13 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             {
                 continue;
             }
-            // The outermost ring is the drawn dark outline and the bumpers/lights sitting on it: leave it raw.
             bool nearEdge = false;
             for (int dy = -1; dy <= 1 && !nearEdge; dy++)
             {
-                const int ny = y + dy;
                 for (int dx = -1; dx <= 1; dx++)
                 {
-                    const int nx = x + dx;
-                    if (nx < 0 || nx >= w || ny < 0 || ny >= h)
-                    {
-                        nearEdge = true;
-                        break;
-                    }
-                    const size_t n = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                    const size_t n = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
+                                     static_cast<size_t>(x + dx);
                     if ((pixels[n] >> 24) == 0u)
                     {
                         nearEdge = true;
@@ -3308,17 +3270,130 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             const float maxC = std::max(r, std::max(g, b));
             const float minC = std::min(r, std::min(g, b));
             const float sat = maxC > 1e-4f ? (maxC - minC) / maxC : 0.0f;
-            if (chromaDistance >= 0.13f || ratio <= 0.42f || ratio >= 2.05f || lum[at] <= 0.06f ||
-                sat < baseSat * 0.60f)
+            if (chromaDistance >= 0.22f || ratio <= 0.30f || ratio >= 2.60f || lum[at] <= 0.05f ||
+                sat < baseSat * 0.25f)
             {
                 continue;
             }
-            // A lacquer, not a photograph: the broad shading the artist painted (the 5x5 blur) survives, the pixel
-            // noise does not. The old high-pass detail kept every splotch and halo of the magnified sprite.
-            const float detail = std::max(0.78f, std::min(1.30f,
-                1.0f + (blur[at] - baseLum) / std::max(baseLum, 0.16f) * 0.60f +
-                (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.15f));
-            pixels[at] = PackRGB(base[0] * detail, base[1] * detail, base[2] * detail, colour & 0xFF000000u);
+            paintish[at] = 1;
+        }
+    }
+    // The artist's highlights are the same paint a few palette steps brighter, and usually too desaturated to pass
+    // the hue test above — left raw they stayed hard white pixel blobs on a magnified bonnet. Grow the mask into
+    // bright interior pixels that touch it, so a highlight joins the paint's own shade field and the sheen below
+    // fades it in as a gradient instead of stamping it on. Only the bright side is grown: a window, a tyre or a
+    // dark shut line beside the paint stays exactly the art's own pixels.
+    for (int pass = 0; pass < 2; pass++)
+    {
+        std::vector<unsigned char> grown = paintish;
+        for (int y = 1; y < h - 1; y++)
+        {
+            for (int x = 1; x < w - 1; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (paintish[at] || (pixels[at] >> 24) == 0u || lum[at] < baseLum * 1.12f)
+                {
+                    continue;
+                }
+                bool solid = true;
+                bool touches = false;
+                for (int dy = -1; dy <= 1 && solid; dy++)
+                {
+                    for (int dx = -1; dx <= 1; dx++)
+                    {
+                        const size_t n = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
+                                         static_cast<size_t>(x + dx);
+                        if ((pixels[n] >> 24) == 0u)
+                        {
+                            solid = false;
+                            break;
+                        }
+                        if (paintish[n])
+                        {
+                            touches = true;
+                        }
+                    }
+                }
+                if (solid && touches)
+                {
+                    grown[at] = 1;
+                }
+            }
+        }
+        paintish.swap(grown);
+    }
+    // The shade field: a Gaussian-weighted average of the paint's own luminance over a wider reach than the old
+    // 5x5 box. A box average quantises the gradient into kernel-sized steps, which on a bonnet magnified eight
+    // times is the blocky look the lacquer kept; the smooth weights leave a continuous gradient the light shades.
+    std::vector<float> blur(count, 0.0f);
+    const float kShadeSigma = 2.2f;
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!paintish[at])
+            {
+                continue;
+            }
+            float sum = 0.0f;
+            float weight = 0.0f;
+            for (int dy = -4; dy <= 4; dy++)
+            {
+                const int ny = y + dy;
+                if (ny < 0 || ny >= h)
+                {
+                    continue;
+                }
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    const int nx = x + dx;
+                    if (nx < 0 || nx >= w)
+                    {
+                        continue;
+                    }
+                    const size_t n = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                    if (!paintish[n])
+                    {
+                        continue;
+                    }
+                    const float wgt =
+                        expf(-(static_cast<float>(dx * dx + dy * dy)) / (2.0f * kShadeSigma * kShadeSigma));
+                    sum += lum[n] * wgt;
+                    weight += wgt;
+                }
+            }
+            blur[at] = weight > 0.0f ? sum / weight : lum[at];
+        }
+    }
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const unsigned int colour = pixels[at];
+            if ((colour >> 24) == 0u)
+            {
+                continue;
+            }
+            if (!paintish[at])
+            {
+                continue;
+            }
+            // A lacquer, not a photograph: the smooth shading the artist painted survives, the pixel noise does
+            // not, and a highlight the art drew as a few bright pixels becomes a soft sheen instead of a blob.
+            const float shade = blur[at] / std::max(baseLum, 0.12f);
+            const float detail = std::max(0.60f, std::min(1.42f,
+                1.0f + (shade - 1.0f) * 0.62f + (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.10f));
+            const float highlight = std::max(0.0f, std::min(0.65f, (shade - 1.30f) / 0.50f * 0.65f));
+            float outR = base[0] * detail;
+            float outG = base[1] * detail;
+            float outB = base[2] * detail;
+            const float sheen = std::max(base[0], std::max(base[1], base[2]));
+            outR += (sheen * 1.35f - outR) * highlight;
+            outG += (sheen * 1.35f - outG) * highlight;
+            outB += (sheen * 1.35f - outB) * highlight;
+            pixels[at] = PackRGB(outR, outG, outB, colour & 0xFF000000u);
         }
     }
     return true;
@@ -3876,33 +3951,36 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         }
         if (weapon > 0.0f && throwable < 0.5f)
         {
-            // In his hands and out in front: the right arm carries the weapon and comes up to the aim as he fires.
-            // A two-handed weapon brings the left arm across to its fore-end; a pistol keeps the left arm free,
-            // swinging with the steps and steadying a little when he aims.
+            // The gun's own rest pose points down the hanging arm (weapons/wpn_0..1 are modelled in the fist with the
+            // muzzle below the hand), so the arm's total forward rotation is what lays the barrel level: the
+            // shoulder carries a little and the elbow most of it. Swinging the whole arm out to two radians — which
+            // is what this branch did — pointed the barrel up over his shoulder and read as a zombie walking with
+            // both arms straight out. A two-handed weapon brings the left arm across to its fore-end; a pistol
+            // keeps the left arm free, swinging with the steps and steadying a little when he aims.
             if (left)
             {
                 if (twoHanded > 0.5f)
                 {
-                    MatTwistAndRoll(0.0f, -0.42f, 0.52f + 0.42f * attack + bob, out);
+                    // Across the chest to the fore-end: the support arm reaches further forward than the trigger
+                    // arm, and the roll brings the hand in onto the gun instead of floating beside it.
+                    MatTwistAndRoll(0.0f, -0.42f, 0.56f + 0.26f * attack + bob, out);
                     return;
                 }
                 MatTwistAndRoll(0.0f, away * (1.0f - 0.6f * attack),
-                                armSwing * (1.0f - 0.7f * attack) +
-                                    (0.18f + 0.28f * attack) * (0.5f + 0.5f * attack),
-                                out);
+                                armSwing * (1.0f - 0.7f * attack) + 0.10f * attack, out);
                 return;
             }
             if (twoHanded > 0.5f)
             {
-                MatTwistAndRoll(0.0f, 0.16f, 0.38f + 0.72f * attack + bob + 0.10f * recoilClamped, out);
+                MatTwistAndRoll(0.0f, 0.08f, 0.34f + 0.24f * attack + bob + 0.05f * recoilClamped, out);
             }
             else
             {
-                // A one-handed gun hangs low at his side on the walk and comes up to the aim as he fires: the old
-                // pose held it out at chest height the whole time, which read as a man aiming at nothing.
-                const float carry = 0.16f + 0.10f * amp;
-                MatTwistAndRoll(0.0f, 0.10f + 0.04f * attack,
-                                carry + 1.02f * attack + bob + 0.14f * recoilClamped, out);
+                // A one-handed gun hangs low at his side on the walk (the elbow still folded, the muzzle down and
+                // forward) and comes up to the aim as he fires.
+                const float carry = 0.26f + 0.05f * amp;
+                MatTwistAndRoll(0.0f, 0.10f + 0.03f * attack,
+                                carry + 0.20f * attack + bob + 0.05f * recoilClamped, out);
             }
             return;
         }
@@ -3963,23 +4041,25 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
     {
         if (weapon > 0.0f && throwable < 0.5f)
         {
+            // The elbow: folded for the carry, opening to a level barrel as he aims (shoulder + elbow is the barrel's
+            // angle — about 1.75 radians for the pistol, 1.8 for the long gun), with the shot's kick folding it back.
             if (left)
             {
                 if (twoHanded > 0.5f)
                 {
-                    MatRotationX(0.85f + 0.25f * attack - 0.10f * recoilClamped, out);
+                    MatRotationX(0.80f + 0.15f * attack - 0.05f * recoilClamped, out);
                     return;
                 }
-                MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.20f * attack, out);
+                MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack, out);
                 return;
             }
             if (twoHanded > 0.5f)
             {
-                MatRotationX(0.80f + 0.10f * attack + 0.16f * recoilClamped, out);
+                MatRotationX(0.72f + 0.52f * attack + 0.18f * recoilClamped, out);
             }
             else
             {
-                MatRotationX(0.30f + 0.55f * attack + 0.22f * recoilClamped, out);
+                MatRotationX(0.62f + 0.66f * attack + 0.22f * recoilClamped + 0.10f * amp * (1.0f - attack), out);
             }
             return;
         }
@@ -5243,19 +5323,21 @@ void Draw(const GLFuncs& gl)
         // TopLeftDamage_0 = rear-right) and `damage` is how hard the car has been hit in total. The bits are the
         // game's damage flags, not the lamp bits the first version read: a lamp bit is set while the lamp is on and
         // the corner is whole, so reading those dented the healthy corners of a lit car and left the hit corner
-        // straight (turn 249). A corner the game flagged takes a visible dent even on a light hit. A car that has
-        // taken real damage without its corner flags set (a scripted hit) dents all four corners, less deeply.
+        // straight (turn 249). A corner the game flagged is dented deeply enough to see at once, because the game
+        // sets the flag on the first solid hit while 16000 damage points (where `damage` would read 1.0) is a car
+        // already half wrecked. A car that has taken real damage without its corner flags set (a scripted hit)
+        // dents all four corners, less deeply.
         {
             const unsigned bits = instance.mDamageBits;
             const float dent = instance.mDamage < 0.0f ? 0.0f : (instance.mDamage > 1.0f ? 1.0f : instance.mDamage);
-            const float hit = dent < 0.40f ? 0.40f : dent;
+            const float hit = 0.55f + 0.45f * dent;
             float fr = (bits & (1u << 2)) ? hit : 0.0f; // BottomRightDamage_2: front-left
             float fl = (bits & (1u << 3)) ? hit : 0.0f; // BottomLeftDamage_3: front-right
             float rr = (bits & (1u << 1)) ? hit : 0.0f; // TopRightDamage_1: rear-left
             float rl = (bits & (1u << 0)) ? hit : 0.0f; // TopLeftDamage_0: rear-right
-            if (fr + fl + rr + rl <= 0.0f && dent > 0.30f)
+            if (fr + fl + rr + rl <= 0.0f && dent > 0.12f)
             {
-                const float all = (dent - 0.30f) * 0.55f;
+                const float all = 0.30f + 0.55f * ((dent - 0.12f) / 0.88f);
                 fr = fl = rr = rl = all;
             }
             gl.glUniform4f(uDent, fr, fl, rr, rl);

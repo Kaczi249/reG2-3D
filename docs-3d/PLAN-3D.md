@@ -1,4 +1,4 @@
-# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 251
+# Plan / task queue (reG2-3D) — status as of 2026-12-19, turn 252
 
 Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/build/reg2` OK, assets synchronised
 (`build3d.sh --target reg2_assets`), the game is stopped. Git repo `reG2-3D` (branch `main`, `origin` =
@@ -76,6 +76,16 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   include line); the ten upstream files our fork had reverted restored; `reG2-3D` markers on every hooked hunk
   (`upstream_report.py --check` green, 41 modified upstream files).
 
+- 252: 3D car damage visible at last — the corner flags were read right but the dent was 0.007 cells deep (the shader
+  squared the corner strength and the corner floor was 0.40); corners are `0.55 + 0.45·damage` and the shader uses
+  the strength straight (0.085 + 0.018 wrinkle), so a flagged corner moves ~0.043 cells (9 % of the car's width);
+  `REG2_3D_CARDBG=1` logs a hit car's damage and bits. Schmidt raised from 0.2475 to 0.312 cells (the hypercar's
+  hard-coded 0.66 replaced by the profile's own 0.84 — height is `fraction × width` and its sprite is 24 px wide);
+  car paint smoother (Gaussian shade field σ 2.2 over a wider paint mask, highlights grown into the paint as a soft
+  sheen); ped weapon hold reworked (shoulder + elbow angles put the barrel level instead of swinging the whole arm
+  out — the zombie pose); `REG2_3D_TESTWEAPONMODEL`; why top-down shadows are sharper than TPP explained in
+  `RE3-NOTES.md` (map density 0.63 cm vs 1.56 cm near / 6.8 cm far, plus the distance-widened kernel).
+
 ## Queue (in this order)
 
 ### 1. Traffic lights — DONE (turn 240)
@@ -111,6 +121,14 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   clean-up in `add_glass_panel`/`add_screen_glass_panel`.
 - Open issue: night-time "popping in" of lights — after turn 239 (object billboards) and 236 (256 lights) to be confirmed
   in the game; if still present, check `REG2_3D_LAMPDBG=1` (light list) and `REG2_3D_AIMDBG`.
+- Camera candidates from the second GTA III pass (`docs-3d/RE3-NOTES.md`, turn 252): the two-position boom test of
+  `CCam::FixCamIfObscured` (test the eye at the current yaw and at the heading the view is swinging to, keep the
+  shorter), a vehicle camera that follows the car's own ground pitch, and a rate-limited (`WellBufferMe`-style)
+  follower instead of the exponential smoothing.
+- Shadow density: the top-down box is 52 cells over 8192 texels (0.63 cm), the 3D near cascade 64 cells over 4096
+  (1.56 cm) and the far one 560 over 8192 (6.8 cm). Turning the near cascade tighter (24 instead of 32 cells) would
+  get closer to the top-down look at the cost of an earlier changeover to the far map — not done, the user asked for
+  the reason, not a change.
 
 ## How to test (without windows — the user does not want them)
 ```
