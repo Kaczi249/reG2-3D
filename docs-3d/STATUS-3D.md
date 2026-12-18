@@ -105,7 +105,7 @@ Status as of 2026-12-12. Working document; `README-3D.md` says *how*, this file 
 
 ## Textures from the original atlas (2026-12-12)
 
-- ✅ **UV remap onto the sprite strip** — `tools/blender/atlas_remap.py`. The model gets the atlas texture
+- ✅ **UV remap onto the sprite strip** — `tools/models/blender/atlas_remap.py`. The model gets the atlas texture
   (`atlases/car.png`, `ped.png`) and UVs recalculated into its sprite's rectangle:
   `u' = (x + u·w)/atlasW`, `v' = 1 − (y + (1−v)·h)/atlasH`. These are **original pixels**, not a reconstruction.
 - ✅ The conversion is reversible: `--inverse` undoes it without loss (used on `car_000` when it was
@@ -144,7 +144,7 @@ Instead of "looks good" — a frame screenshot from GPU memory (`REG2_3D_SHOT`) 
    gives ~0.5 cell — the same as the sprite.
 3. **`Fix16`** (described above) — camera at Z = 65536 cells, `SIGFPE` in the HUD.
 4. **Screenshot without an alpha channel.** `glReadPixels` + PPM lost transparency, so the "black background" turned out to be
-   a dump artifact, not a bug. The dump is now RGBA (`tools/rgba_to_png.py`).
+   a dump artifact, not a bug. The dump is now RGBA (`tools/audit/rgba_to_png.py`).
 
 What the audit **did not** confirm, and what is a real limitation: the game has no world geometry, so
 shadows can fall only on models and on water — not on the street (for now there is nothing for them to fall on).
@@ -155,7 +155,7 @@ shadows can fall only on models and on water — not on the street (for now ther
   + light base), `water3d` (water), `models3d_gl` (models + shadow map).
 - ✅ **A real perspective camera** (right/up/fwd basis, `tanHalfFov`, near/far) instead of the trick
   `gl_Position = vec4(px, py, zndc * d, d)`.
-- ✅ **Textures from the atlas**: `addons/atlases/{car,ped}.rgba` (`tools/atlas_to_rgba.py`), mipmaps, trilinear
+- ✅ **Textures from the atlas**: `addons/atlases/{car,ped}.rgba` (`tools/atlas/atlas_to_rgba.py`), mipmaps, trilinear
   filter, UVs from the remap. The fragment is discarded at `alpha < 0.4`, so the sprite silhouette stays.
 - ✅ **Sun from the level clock** (`PortDayNight::Hour()`): sunrise 6:00 orange, noon neutral,
   sunset 18:00 orange, night = moon (0.08, 0.09, 0.14). Measured for 0/3/6/9/12/15/18/21 h.
@@ -239,7 +239,7 @@ done: 160 frames drawn, 160 composites with 3D, 160 model instances, 80 models l
 after moving the presentation to `SwapBuffers`, not from performance.
 
 For viewing: `REG2_3D_HOUR=12` (time of day), `REG2_3D_CAMDIST`/`REG2_3D_PITCH`/`REG2_3D_YAW` (camera),
-`REG2_3D_FULLSHOT=… REG2_3D_FULLSHOT_FRAME=N` (frame screenshot, `tools/rgba_to_png.py`).
+`REG2_3D_FULLSHOT=… REG2_3D_FULLSHOT_FRAME=N` (frame screenshot, `tools/audit/rgba_to_png.py`).
 
 ### Remaining limitations
 
@@ -864,7 +864,7 @@ billboard, **no black shadows**.
 
 - `REG2_3D_DUMPATLAS=<folder>`: at startup **all** game sprites come out, one page per type
   (`car`, `ped`, `object`, `code_obj1`, `code_obj2`, `map_obj`, `user`, `font`) plus JSON manifests with rectangles.
-  Saved in `RGBA` format (magic, w, h, pixels), read by `tools/rgba_to_png.py`.
+  Saved in `RGBA` format (magic, w, h, pixels), read by `tools/audit/rgba_to_png.py`.
 - Checked: `atlas_ped` 1024×419 (peds, weapons, effects), `atlas_car` 1024×876, 512 entries each.
 - This is the input for the model generator: names `typ_indeks_paleta` link a model to a specific top-down view graphic.
 - Model generator (peds + 76 cars, high detail) — next stage, on these atlases.
@@ -872,7 +872,7 @@ billboard, **no black shadows**.
 
 ## Turn 14: ped generator — prototype (2026-12-13)
 
-- `tools/peds.py`: writes a `.glb` with a rig (16 bones, the same names and proportions), weights, `inverseBindMatrices`
+- `tools/models/peds.py`: writes a `.glb` with a rig (16 bones, the same names and proportions), weights, `inverseBindMatrices`
   and six ped materials. The model **loads in the game and animates** (checked: render in TPP).
 - **Not installed**: the procedural geometry came out cruder than the existing hand-made files (763 vertices,
   868 triangles, visible angular hands and simplified head). I left the originals in `addons/models`,
@@ -884,7 +884,7 @@ billboard, **no black shadows**.
 
 ## Turn 15: new ped models — installed (2026-12-13)
 
-- `tools/peds.py` rewritten to use **lofts** (tubes through profiles): torso with 5 cross-sections, arms and legs with 3–4,
+- `tools/models/peds.py` rewritten to use **lofts** (tubes through profiles): torso with 5 cross-sections, arms and legs with 3–4,
   collar, head with jaw/nose/ears/hair cap, hands with thumb, feet with toes.
   `ped_000/158/316.glb` at **1184 triangles** each (was 868), 863 vertices.
 - Render comparison (old vs new, same camera): the new one has a smooth torso, distinct arms with hands, a neck and
@@ -947,7 +947,7 @@ billboard, **no black shadows**.
    so the ray to its centre ended in its own cell and the wall culled itself.
    Result in the log: `culling: 610 batches drawn, 296 dropped by the camera test` (previously 752/154 — less drawing,
    but without vanishing walls).
-2. **Atlases with correct colours, variants, states.** The new `tools/build_atlases.py` takes the dump from the game
+2. **Atlases with correct colours, variants, states.** The new `tools/atlas/build_atlases.py` takes the dump from the game
    (`REG2_3D_DUMPATLAS`, colours as the renderer samples them) and builds a set for `addons/atlases`:
    - **separate runs for states**: `ped_stand` (16 768 entries) and `ped_lie` (8 866) — a lying/dead NPC doesn't mix
      with standing frames, so height and silhouette can be taken from them; `car_body` (3 265), `car_door` (96, open
@@ -1295,7 +1295,7 @@ Condition from turn 35 met: **fixed clock** `REG2_3D_HOUR=12`, `REG2_3D_WEATHER=
   Result: **83 entries**, sprite 0–75 — i.e. **one car = one sprite** (and not 8 rotation frames as the
   plan assumed: 416 entries in the atlas are the same sprite under many palettes/remaps). `num_doors` is read via offset
   (`num_remaps + 0xE`), because in this structure `remap[]` has variable length.
-- **`tools/cars.py`** — generator modelled on `peds.py`, but without a skeleton (a car is one solid):
+- **`tools/cars/cars.py`** — generator modelled on `peds.py`, but without a skeleton (a car is one solid):
   - **silhouette from the atlas**: the car outline is `car_body` (palette 2, remap 0) cropped to the **outline of opaque
     pixels** and stretched to `w × h` from the table (the sheet itself has margins — without cropping the model came out wider
     and IoU dropped from 0,92 to 0,57),
@@ -1319,12 +1319,12 @@ Condition from turn 35 met: **fixed clock** `REG2_3D_HOUR=12`, `REG2_3D_WEATHER=
   (`dumped/car000-restored.png` vs `dumped/car000.png`).
 - **Two sets lie side by side**: `assets-backup/models-cars-rnc2/` (previous state, installed today)
   and `assets-backup/models-cars-regen/` (generated). Installing the generated ones is one `cp car_*.glb` to
-  `addons/models` (or `python3 tools/cars.py … --out "GTA2 DATA/addons/models"`).
+  `addons/models` (or `python3 tools/cars/cars.py … --out "GTA2 DATA/addons/models"`).
 - Next step, if generated cars are to go in permanently: improve wheel readability (rim vs tyre vs black underbody) and give a faster, less “boxy" cabin profile — today they meet the criterion, but look worse.
 
 ## Turn 44: model viewer, “holes" view and telemetry for the agent (2026-12-14)
 
-**1. `tools/modelsheet.py` — models without the game.** Orthographic rasteriser on numpy (no GL, no window): 12 views
+**1. `tools/models/modelsheet.py` — models without the game.** Orthographic rasteriser on numpy (no GL, no window): 12 views
 per model (8 rotations + top/bottom/front/side), contact sheet `views_<model>.png`, `sheet_<set>.png` with one
 view of each model, `report.json` with measurements. Analysis: triangles and vertices, dimensions in cells, material
 share, degenerate triangles, **edges used once** (holes in the surface), edges used >2 times,
@@ -1332,7 +1332,7 @@ share, degenerate triangles, **edges used once** (holes in the surface), edges u
 **silhouette IoU in top-down projection against the sprite**.
 
 ```sh
-python3 tools/modelsheet.py --models "GTA2 DATA/addons/models" --out dumped/model-views/rnc2 \
+python3 tools/models/modelsheet.py --models "GTA2 DATA/addons/models" --out dumped/model-views/rnc2 \
     --cars dumped/cars.json --atlases "GTA2 DATA/addons/atlases"
 ```
 
@@ -1340,7 +1340,7 @@ Results of the first pass (6 cars, both sets): RNC2 `car_000` — 2500 tri, plan
 1668 tri, plan IoU 0,924. **Two defects found immediately by the tool:**
 - `ped_000`: **1076 of 1184 triangles with inverted winding** relative to normals (the renderer does not enable backface
   culling, so it was not visible — but it spoils the shadow and every future pass with culling). To check
-  in `tools/peds.py`.
+  in `tools/models/peds.py`.
 - generated cars: 234 of 1668 triangles with inverted winding (loft bug) → `write_glb` in `cars.py`
   now flips the triangle when the dot product of the geometric normal and the average normal is negative;
   after the pass **0 inverted**. By the way: the wheels were hidden in the solid (car 0 width 0,50 — wheels at the very
@@ -1375,7 +1375,7 @@ counter in `world3d.cpp` (`GetStats()`), panel drawn at the end of `Hud::DrawGui
 
 ## Turn 45: sprite analysis and a model for every car (2026-12-14)
 
-**1. `tools/spritescan.py` — sprite broken down into parts.** Input: car sprite (palette 2, remap 0). Steps:
+**1. `tools/cars/spritescan.py` — sprite broken down into parts.** Input: car sprite (palette 2, remap 0). Steps:
 1. **orientation** — longer side to vertical, so row 0 is the front of the car (one convention for the whole codebase),
 2. **k-means (5 clusters) on pixel colours** → roles **relative** to the sprite's brightness median: much darker =
    dark parts (tyres, window glass, dividing lines), much brighter = chrome/lamps, the rest = paint. Thanks to this, black
@@ -1391,7 +1391,7 @@ counter in `world3d.cpp` (`GetStats()`), panel drawn at the end of `Hud::DrawGui
 7. **debug**: image `sprite | role | parts | relief` per sprite + `parts.json` with measurements.
 
 ```sh
-python3 tools/spritescan.py --atlases "GTA2 DATA/addons/atlases" --cars dumped/cars.json --out dumped/parts
+python3 tools/cars/spritescan.py --atlases "GTA2 DATA/addons/atlases" --cars dumped/cars.json --out dumped/parts
 ```
 
 **2. A model from every sprite.** `cars.py` now builds the solid from the **sprite height field**: the top surface
@@ -1585,7 +1585,7 @@ bias `0.0006 + 0.0020*(1-ndl)` (was `0.0016 + 0.0035*(1-ndl)` up to 0.007), and 
 Measurement on a square with a pedestrian (HOUR=12): in shadow **53.2** vs next to it **65.4** (was 61.1 vs 65.4 with zero difference).
 Full-frame brightness 92.0 (was ~92.5 — unchanged).
 
-**3. Ped head and appearance** (`tools/peds.py`, 1184 → **1620** triangles): skull from 5 rings, jaw, face plate,
+**3. Ped head and appearance** (`tools/models/peds.py`, 1184 → **1620** triangles): skull from 5 rings, jaw, face plate,
 **brows, eyes, nose, mouth** (`ped_hair` material = the darkest of the six sprite colours, so the face
 reads from a distance), ears, **hair only on top and at the back** (the old “visor" wrapped the whole head and looked like a cap
 pulled over the face), belt at the waist and rounded shoulders on the torso (in the original rig the shoulder bones are at
@@ -2042,7 +2042,7 @@ Everything generated in **`reG2-3D/assets/models`** and synced by the build to `
 
 ## Turn 68 — map audit tool and water shader
 
-**1. `tools/audit_map3d.py` — 3D audit of the whole map.** The script generates a grid of waypoints (by default every
+**1. `tools/audit/audit_map3d.py` — 3D audit of the whole map.** The script generates a grid of waypoints (by default every
 32 cells), runs the game in the background with `REG2_3D_SELFTEST` (teleport), `REG2_3D_FULLSHOT_EVERY` (screenshot at
 each stop) and `REG2_3D_HOLEVIEW=1` (sky below the horizon in magenta), then counts pixels: **magenta** = you can see
 through a hole, **dark** = floor of the void. Result: `report.csv` (x, y, magenta, dark, frame) + a list of the worst
@@ -2095,7 +2095,7 @@ height) — `sKerbDrop` = 0 causes `KerbDrop()` to return 0 and the compensation
 **Verification:** clean build; 140 headless frames → `kerb: 32317`, `kerb faces: 10541`,
 `world: 340213 triangles, 9107 batches`, screenshot OK. A/B on the car park by the spawn (player on the pavement,
 camera in the same position): difference 4 717 px in a narrow band **at the road edge** (1 px shift at a distance of
-~10 cells), with no black seams and no artefacts. Audit `tools/audit_map3d.py --step 40 --frames 4` before/after:
+~10 cells), with no black seams and no artefacts. Audit `tools/audit/audit_map3d.py --step 40 --frames 4` before/after:
 magenta 245 985 → 246 135 (+0.06 %), dark 10 293 → 10 669 — the increase is only at stops where the teleport puts the
 camera into geometry (there every geometry change alters how much void is masked), no new hole.
 Top-down untouched: changes only in `renderer/world3d*.cpp`, `src/world3d_bake.cpp`, `src/frame3d.cpp` (3D drawing
@@ -2103,7 +2103,7 @@ path).
 
 ## Turn 70 — NPC heads, skeleton and gait cycle
 
-**1. Head (`tools/peds.py`).** The previous head read like a **mask**: a face plate wider than the skull
+**1. Head (`tools/models/peds.py`).** The previous head read like a **mask**: a face plate wider than the skull
 (`skull_r * 1.42`) and two black boxes instead of eyes, i.e. glasses. Now:
 - **skull vault** with 7 rings (was 5), widest at temple height, closed at the top;
 - **jaw** tapering to the chin (a cone instead of a box) + a small chin;
@@ -2293,7 +2293,7 @@ unanswerable). Now the lower bound grows (`hitT <= lastT` rejects), and pick pri
 
 ## Turn 75 — texture test: 3D from above vs original top-down
 
-Tool `tools/audit_textures.py`: walks the map cell by cell, takes a screenshot **from above in 3D** and **the same stop
+Tool `tools/audit/audit_textures.py`: walks the map cell by cell, takes a screenshot **from above in 3D** and **the same stop
 in the original top-down**, compares crops and prints the worst stops (`report.csv`,
 `pair_NN_x_y.png`). The map and tiles are assumed correct — we're looking for places where the **3D renderer** puts the wrong tile,
 rotates it wrongly or shows a different one.
@@ -2356,7 +2356,7 @@ Median match 0.64, best 0.79 (stops matching tile for tile — e.g. `176,16`: th
 
 Run:
 
-    python3 tools/audit_textures.py --step 32 --out /tmp/texaudit --keep
+    python3 tools/audit/audit_textures.py --step 32 --out /tmp/texaudit --keep
 
 ## Turn 76 — pass over the map: what 3D still dresses itself (missing tiles and their rotation)
 
@@ -2451,7 +2451,7 @@ it and writes nothing — game logic stays untouched.
 **read**, the game knows nothing about it.
 
 * Model shader: `uniform float uLampBroken` — at 1 `albedo *= 0.16`, i.e. glass and lens go dark.
-* Which material is a lamp: **by name** (`car_lamp`, `car_lamp_rear` — that's how `tools/cars.py` writes them) and
+* Which material is a lamp: **by name** (`car_lamp`, `car_lamp_rear` — that's how `tools/cars/cars.py` writes them) and
   by transparency from the file (`mBaseColor[3] < 0.85`). Transparency alone was too little — the test car model
   has no material with alpha, so the first version did nothing; names solved it.
 * Bits: `FrontRightHeadlight_6` (1<<6), `FrontLeftHeadlight_23` (1<<23), `BottomLeftRoofLight_15` (1<<15).
@@ -2462,7 +2462,7 @@ it and writes nothing — game logic stays untouched.
 
 ## Turn 80 — cars: lamps and bumpers in the body, different cabin (regeneration of all 79)
 
-`tools/cars.py`, all `car_NNN.glb` regenerated (79 units, plan IoU min 0.871, mean 0.936):
+`tools/cars/cars.py`, all `car_NNN.glb` regenerated (79 units, plan IoU min 0.871, mean 0.936):
 
 * **Lamps set into the nose.** The lamp box previously stood 8 mm *before* the end of the body (and
   the body narrows at the ends), so from any other angle it looked like a hanging strip. Now the lamp
@@ -2475,7 +2475,7 @@ it and writes nothing — game logic stays untouched.
   beltline (`sin`, 6 stations instead of 4), and the cabin narrows towards the top (0.94 in the
   middle, 0.90 at the ends) — previously it ran just as wide as the hull, which turned every car into a van.
 * Preview:
-  `tools/modelsheet.py --models "GTA2 DATA/addons/models" --out /tmp/mview --only 2 --cars dumped/cars.json` (sheet of 12 views per model: front/rear/sides/top/bottom/oblique).
+  `tools/models/modelsheet.py --models "GTA2 DATA/addons/models" --out /tmp/mview --only 2 --cars dumped/cars.json` (sheet of 12 views per model: front/rear/sides/top/bottom/oblique).
 * The game loads the new models: `[models3d] 90 models, 103703 triangles, 0 failed`.
 
 **Still to do (for the next turns):**
@@ -2569,7 +2569,7 @@ radius 1.10–1.20 R, 5–7 sides), then A/C pillars, chrome strip and fins.
 
 ### Turn 84 — cleanup in the car generator (from external AI review)
 
-1. **Shared module `tools/atlas.py`** — `PIXELS_PER_CELL`, `art_box()`, `load_atlas()` moved out from
+1. **Shared module `tools/atlas/atlas.py`** — `PIXELS_PER_CELL`, `art_box()`, `load_atlas()` moved out from
    `cars.py`; `spritescan.py` no longer imports the generator (the inverted dependency is gone).
    `regen_cars` keeps the `art_box`/`load_atlas` aliases, so the rest of the code is unchanged.
 2. **`BodyProportions` (dataclass) + `PROPORTIONS`** — all body proportions in one place with description
@@ -2664,12 +2664,12 @@ This is the input for the Blender builder (art stays in the atlas — the builde
 Checked on car 002: 4 wheels, 1 front lamp, 2 rear; width band 0.177…0.203 cells in the first stations;
 `sprite 2`, art 74×128 px. `--dump-spec` does not write GLB (0 files), so it doesn't touch models.
 
-**Next step:** `tools/blender/build_car.py` — bmesh from the spec (bridge profiles → wheel arches by boolean → wheels,
+**Next step:** `tools/models/blender/build_car.py` — bmesh from the spec (bridge profiles → wheel arches by boolean → wheels,
 lamps, strips; UV on the sprite plan) + mid-poly stack per the skill (Bevel + Weighted Normal), GLB export.
 
-### Turn 93 — first car builder in Blender (`tools/blender/build_car.py`)
+### Turn 93 — first car builder in Blender (`tools/models/blender/build_car.py`)
 
-    blender -b --factory-startup --python tools/blender/build_car.py -- car_spec_002.json out.glb
+    blender -b --factory-startup --python tools/models/blender/build_car.py -- car_spec_002.json out.glb
 
 What it does (prototype, checked on car 002 — 222 walls, GLB 57 kB):
 
@@ -2701,7 +2701,7 @@ by boolean (cutters collection), lamps/chrome strip/fins, and hooking the output
   to extract details into `car_spec.json`.
 
 **Next step:** `spritescan.py` reads `assets/upscaled/` (if the file exists) instead of the original, so
-stripes/windows/intakes are measured at 4×; then `car_spec.json` → `tools/blender/build_car.py`.
+stripes/windows/intakes are measured at 4×; then `car_spec.json` → `tools/models/blender/build_car.py`.
 
 ### Turn 95 — measurement on 4x sprites: `--upscaled` switch (off by default)
 
@@ -2793,13 +2793,13 @@ Next step: `cars.py` / `build_car.py` take lamp positions from `lamp_px`, not fr
 Checked: 002 `[[1,11,30],[1,-13,30]]`, 005 `[[1,11,27],[1,-12,27]]`, 011 `[[1,12,62],[1,-14,62]]`
 (the longer the car, the further from the centre — 62 px at 2.0 cells).
 
-**Next step:** `tools/blender/build_car.py` places lamps from `lamp_px` (two flat coils/boxes sunk into the nose
+**Next step:** `tools/models/blender/build_car.py` places lamps from `lamp_px` (two flat coils/boxes sunk into the nose
 and tail) instead of any image-based detection — and only then are the lamps in the model exactly where the game draws
 the light cones.
 
 ### Turn 103 — lamps in the Blender builder from `lamp_px`
 
-`tools/blender/build_car.py` now places a headlight on each side for which the game delta has `[found, px, py]`:
+`tools/models/blender/build_car.py` now places a headlight on each side for which the game delta has `[found, px, py]`:
 a cuboid at `(px/64, py/64, 0.86·belt)` with dimensions `(0.16·width, 0.05·width, 0.05·height)`, material
 `car_lamp` (the name the renderer already switches off on `uLampBroken`). Without any brightness threshold — these are the same pixels
 on which top-down draws the light cones.
@@ -2807,7 +2807,7 @@ Run: `blender -b … build_car.py -- car_spec_002.json out.glb` → GLB 60 616 B
 
 ### Turn 104 — windows in the Blender builder (`car_glass`)
 
-`tools/blender/build_car.py` splits the material by which part of the bmesh a wall comes from: the body wall counter
+`tools/models/blender/build_car.py` splits the material by which part of the bmesh a wall comes from: the body wall counter
 (`tub_faces`) before building the cabin and `cabin_end` after it. Walls in that range with a side-facing normal
 (`-0.35 < n.z < 0.55`) get the **`car_glass`** material (a name known to the renderer), the cabin top stays paint
 (`car_paint`), the bottom and floor — `car_trim`. GLB 62 156 B (was 60 616 — a third material added).
@@ -2826,24 +2826,24 @@ Imports and references in the documentation fixed (`car_atlas` → `atlas`, `spr
 `regen_cars` → `cars`). `cars.py --check`: **79 cars, IoU min 0.870 / mean 0.940** — no geometry changes
 (the difference 0.939→0.940 is fins from Turn 90, not the refactor).
 Unchanged: `upscale_sprites.py`, `audit_textures.py`, `audit_map3d.py`, `build_atlases.py`,
-`atlas_to_rgba.py`, `rgba_to_png.py`, `tools/blender/*`.
+`atlas_to_rgba.py`, `rgba_to_png.py`, `tools/models/blender/*`.
 
 **Next step:** `blender/build_ped.py` reproducing the current peds 1:1 (comparing `report.json` before/after),
 then trees and lamps to Blender.
 
 ### Turn 106 — step toward Blender: `peds.py --dump-spec`
 
-`python3 tools/peds.py --dump-spec assets/specs/ped_spec.json` saves the **ped numbers** without geometry:
+`python3 tools/models/peds.py --dump-spec assets/specs/ped_spec.json` saves the **ped numbers** without geometry:
 `rest_pose` (22 bones, name → xyz), `bones`, `builds` (`number/build/girth/height_scale`:
-0 → 1.00/1.00, 158 → 1.16/0.97, 316 → 1.08/1.03). This is the input for `tools/blender/build_ped.py`
+0 → 1.00/1.00, 158 → 1.16/0.97, 316 → 1.08/1.03). This is the input for `tools/models/blender/build_ped.py`
 (the body is to be built from the same primitives: capsules, loft, sphere, boxes — the same as in `peds.py`).
 File in `assets/specs/` (next to `atlases`, `models`, `upscale`).
 
-**Next step:** `tools/blender/build_ped.py` + comparison `modelsheet.py --only 0,158,316` before/after.
+**Next step:** `tools/models/blender/build_ped.py` + comparison `modelsheet.py --only 0,158,316` before/after.
 
-### Turn 107 — first `tools/blender/build_ped.py` (draft, not parity)
+### Turn 107 — first `tools/models/blender/build_ped.py` (draft, not parity)
 
-`blender -b --factory-startup --python tools/blender/build_ped.py -- assets/specs/ped_spec.json out.glb [0|1|2]`
+`blender -b --factory-startup --python tools/models/blender/build_ped.py -- assets/specs/ped_spec.json out.glb [0|1|2]`
 → GLB 64 528 B (ran without errors). What it does: reads `ped_spec.json`, for the selected build scales height
 (`height_scale`) and girth (`girth`), places **a capsule for each of the 16 bone pairs** (Pelvis–Spine–Chest–Neck–Head,
 arms, thighs, calves) in `bmesh`, material by names the renderer knows (`ped_body/skin/shirt/trousers/hair`),
@@ -2858,7 +2858,7 @@ files.
 
 ### Turn 108 — peds in Blender 1:1 with `peds.py`
 
-`tools/blender/build_ped.py` is no longer a draft (16 capsules): it now builds **the same model** as `peds.py` —
+`tools/models/blender/build_ped.py` is no longer a draft (16 capsules): it now builds **the same model** as `peds.py` —
 torso lofts (Spine/Chest/Pelvis), collar and neck, skull, jaw, maxilla, face, eyes (5 boxes per eye),
 nose, mouth, ears, hair with sideburns and back of the head, belt, shoulders (deltoid + loft), forearms, hands with thumb,
 legs and feet. The shared `add_face()` helps: every wall is flipped to an explicit "outward" vector, so the winding
@@ -2877,7 +2877,7 @@ as with the old file; `[models3d] 90 models, 0 failed`.
 
 ### Turn 109 — cars in Blender: full model instead of a draft
 
-`tools/blender/build_car.py` rewritten from the previous draft (tube + cabin + cylinders) into a **complete** port
+`tools/models/blender/build_car.py` rewritten from the previous draft (tube + cabin + cylinders) into a **complete** port
 of `cars.py`: 15-station body loft (`rounded_section`, wheel arch cut-outs), floor, greenhouse with 6 stations and
 materials (roof/pillars/windows), wheels + arch liners, lamps (front from `lamp_px`, rear from sprite blobs), bumpers,
 plates and grille, fins, chrome strip, sill strip, door handles, mirrors, plan UV (exact: error < 1e-7
@@ -2901,11 +2901,11 @@ REG2_3D_TESTSKIN=2` shows the Sprite on the roof and bonnet (plan UV) and headli
 
 ### Turn 110 — trees, bushes and street lamps in Blender + a single driver
 
-- `tools/blender/build_tree.py` — `tree_0/1/2`, `bush_0/1` (trunk pipe with frame, leaf clumps with jitter, fir cones,
+- `tools/models/blender/build_tree.py` — `tree_0/1/2`, `bush_0/1` (trunk pipe with frame, leaf clumps with jitter, fir cones,
   palm leaves); dimensions identical to `trees.py`, 0 degenerate and 0 inconsistent edges.
-- `tools/blender/build_lamp.py` — `lamp_0/1`, `LampMetal` + `LampLens` (alpha 0.8 → `alphaMode: BLEND` in GLB), post
+- `tools/models/blender/build_lamp.py` — `lamp_0/1`, `LampMetal` + `LampLens` (alpha 0.8 → `alphaMode: BLEND` in GLB), post
   with closed caps.
-- **`tools/build_models.py`** — a single driver: `peds.py --dump-spec`, `cars.py --dump-spec`, then 89 Blender builds
+- **`tools/models/build_models.py`** — a single driver: `peds.py --dump-spec`, `cars.py --dump-spec`, then 89 Blender builds
   in parallel (`build_ped.py`, `build_car.py`, `build_tree.py`, `build_lamp.py`) into `assets/models`
   (6–7 s on this machine).
 - Removed `tools/trees.py` and `tools/lamps.py` — their shapes are in the Blender builders; `cars.py` and `peds.py`
@@ -2914,13 +2914,13 @@ REG2_3D_TESTSKIN=2` shows the Sprite on the roof and bonnet (plan UV) and headli
 
 ### Turn 111 — ped heads, vehicle types (83 cars from real types)
 
-**Peds — mismatched heads.** `tools/build_models.py` passed the ped number (0, 158, 316) to `build_ped.py` as the build
+**Peds — mismatched heads.** `tools/models/build_models.py` passed the ped number (0, 158, 316) to `build_ped.py` as the build
 index: `skull_r = 0.0325 * (1 + 0.03 * build)` grew with the sprite number (0.396 / 0.722 instead of 0.16), and
 `info` fell back to build 0. The driver now has `for build_index, number in ((0,"000"),(1,"158"),(2,"316"))`,
 the `--only` filter scans all job arguments, and `build_ped.py` throws an exception on an unknown build. The three peds
 again have reference dimensions (0.158×0.397×0.116 / 0.164×0.387×0.135 / 0.161×0.407×0.125).
 
-**Vehicle types.** `tools/vehicle_types.py`: model id → (name from `nyc.gci`, `kind`, `style`), 83 entries.
+**Vehicle types.** `tools/cars/vehicle_types.py`: model id → (name from `nyc.gci`, `kind`, `style`), 83 entries.
 `kind`: car/sports/compact/limo/wreck/van/bus/apc/buggy/train/truck/tow/pickup/tractor/trailer/tank;
 `style`: saloon, coupe, convertible, race, roadster, muscle, hatch, bug, jeep, micro, limo, van, hotdog,
 hotdog_noprop, icecream, bank, swat, medicar, tv, box, fire, garbage, pickup, tractor, tanker, container,
@@ -2929,7 +2929,7 @@ transporter, tank, apc, buggy, loco, coach, flatbed, boxcar, wreck, taxi, police
 - `frame3d.cpp DumpCarInfo`: loop `0..86` (was `get_number_of_cars()` = 83) — the records 83–86 pulled in
   (Furore GT, Special Agent Car, Hot Dog Dummy 4, Karma Bus), `dumped/cars.json` has 83 entries.
 - `cars.py --dump-spec` adds `name`, `type`, `style`; `assets/models/index.json` +4 entries.
-- `tools/blender/build_car.py` rewritten around types: `build_threebox` (car/sports/compact/limo/wreck), `build_onebox`
+- `tools/models/blender/build_car.py` rewritten around types: `build_threebox` (car/sports/compact/limo/wreck), `build_onebox`
   (van/bus/apc/buggy/train/tractor), `build_cabbox` (truck/tow/pickup/wreck), `build_trailer`
   (container/tanker/transporter), `build_tank`; shared `add_lamps`, `add_simple_bumpers`, `add_wheels`,
   `add_roof_extras` (hot dog bun+sausage, ice cream, taxi sign, police/medic/swat lightbar, fire ladder,
@@ -2989,7 +2989,7 @@ faces separately.
 The user likes the "stretched" look of the textures from sprites, but the model must not expose anything from the original assets
 outwards — so the UV mapping derived from the sprite layout must not be baked into the `.glb`.
 
-- **`tools/blender/build_car.py`**: removed baking of the sprite UV (function `sprite_uv`, loop over walls);
+- **`tools/models/blender/build_car.py`**: removed baking of the sprite UV (function `sprite_uv`, loop over walls);
   all `TEXCOORD_0` are now `(-1,-1)`. Materials get their own base colours (`MATERIAL_COLOURS` in
   `build_car.py`, the same as in `cars.py`: glass window, dark tyre, warm lamp, red rear).
 - **`port/renderer/models3d_draw.cpp`**: sprite mapping in the shader — varyings `vLocal`/`vLocalNrm`
@@ -3017,7 +3017,7 @@ ground floors filled from the ceiling above (0 of them with a neighbour's tile i
 triangles. `REG2_3D_TILEDUMP` has reason 5 = ceiling. Checked in TPP (x=111..113 green roof tile, x=114..119
 road tiles 2f3/2f5 — the tunnel floor is there).
 
-**Tractor (`tools/blender/build_car.py`).** `build_tractor()`: long bonnet (loft), chrome grille with bars and
+**Tractor (`tools/models/blender/build_car.py`).** `build_tractor()`: long bonnet (loft), chrome grille with bars and
 bumper, front fenders, cabin with windows in `extra_levels` bands (door + sleeper window), flat rear wall,
 windscreen, roof lights, two stacks, chassis frame, tanks, fifth wheel, rear fenders and three axles
 (front + tandem at ±0.10·length, twin tyres at the rear). Moved out of `build_onebox`. Car 63/64: 1190 tris,
@@ -3057,8 +3057,8 @@ from `LevelLighting::mLights`. Effect: a lamp, headlight and explosion have the 
 Measurement: 21:00 at (110,153) the game returns 0 lights (top-down is dark too), at (43,94) 7 lamps (colours 0.87/0.62/0.31,
 0.19/0.24/0.85, 0.88/0.15/0.22 — the same as in top-down).
 
-**Street lamp models removed.** `assets/models/lamp_0/1.glb` (and copies in `addons/models`), `tools/blender/build_lamp.py`,
-the job in `tools/build_models.py`, `PortModels3D::FindLamp` and `lamp_` in `models3d.cpp` — deleted. The street lamp post
+**Street lamp models removed.** `assets/models/lamp_0/1.glb` (and copies in `addons/models`), `tools/models/blender/build_lamp.py`,
+the job in `tools/models/build_models.py`, `PortModels3D::FindLamp` and `lamp_` in `models3d.cpp` — deleted. The street lamp post
 is a game sprite (billboard in 3D, `HideSprite` → `addBillboard`), and the light comes from the game's light list at head height
 (from the map: 1.5–4.5 cells). Game: `[models3d] 92 models, 112453 triangles, 0 failed` (was 94).
 
@@ -3088,7 +3088,7 @@ explosions) with duplicates filtered out by position. Thanks to this, a lamp shi
 stands (the selftest teleports the player, so before, the list came from a different part of the map). Night measurement (110,153, 21:00):
 top-down (0.062, 0.133, 0.091), 3D (0.063, 0.120, 0.088); day: 0.277/0.295 vs 0.292/0.261 (brightness/saturation).
 
-**Cars: dimensions closer to sprites (`tools/blender/build_car.py`).** `TUB_NARROW` 0.90 → **0.97**; heights of
+**Cars: dimensions closer to sprites (`tools/models/blender/build_car.py`).** `TUB_NARROW` 0.90 → **0.97**; heights of
 one-box vehicles and trucks lower: van 1.08→0.92, bus 1.08→0.95, apc 1.00→0.88, buggy 0.86→0.80, train/wreck
 1.02–1.05→0.94, truck 1.16→1.00, tow 1.02→0.90, pickup 0.92→0.84, tractor 1.22→1.04, trailer 1.04→0.94,
 tank 0.74→0.70; ice cream on the van roof 2.9·r → 1.95·r. Wheels from our own sprite measurement: radius = `ry·cells_per_px/2`
@@ -3167,7 +3167,7 @@ the bonnet/boot colour, only the flanks were glass. On top of that, **the cabin 
 windows (the game uses them in `Car::SpawnDamageFireEffect` to set fire near windows; compared with the art: B-Type table
 15/−21 → rows 34/106, the art has a window at 10–13 and 81–86, a constant difference of ~20 rows = 10 px of the table).
 
-**2. Window measurement (`tools/spritescan.py`, `_measured_windows`).** Along the sprite's centre line (middle third
+**2. Window measurement (`tools/cars/spritescan.py`, `_measured_windows`).** Along the sprite's centre line (middle third
 of the width, no tyres), brightness and chromaticity are computed for each row. Roof = the longest bright band
 (`L ≥ 0.80·ref`, 16 % of length, 8 % from the ends); window = a band of **a different colour than the paint** (chromaticity
 distance from the paint > `max(0.16; 0.55·max)`, `L < 0.90·ref`), adjacent to the roof at the front/rear (gap ≤ 6 %
@@ -3189,7 +3189,7 @@ B pillar for `doors ≥ 4` in the middle between `front_window` and `rear_window
 pulled down to the dark window colour, because the model's window is longer than the band in the art and stretched onto the bonnet must
 read as glass.
 
-**5. Rebuild and measurement.** 83 cars rebuilt (`tools/build_models.py --only car_`); `modelsheet.py`: 92 models,
+**5. Rebuild and measurement.** 83 cars rebuilt (`tools/models/build_models.py --only car_`); `modelsheet.py`: 92 models,
 125 855 triangles (was 116 545), silhouette IoU min 0.809 (car_036), mean 0.931 (was 0.810 / 0.928), no car
 has inverted walls or degenerate triangles. Game: `92 models … 0 failed`, TPP screenshots without GL errors.
 Checked in the game with `REG2_3D_TESTMODEL=50/2/62` + `REG2_3D_TESTSKIN`: windows dark with reflection, sprite on the roof
@@ -3208,13 +3208,13 @@ Starting point: "some cars still look like boxes; write tools to analyse the spr
 separate sections, compare results with each other, and build models from averaged sections, not pixel by pixel".
 
 **Tools (new).**
-- `tools/spritesections.py` — cuts the art into **sections** along the length: `nose` (bonnet / van cap), `windscreen`,
+- `tools/cars/spritesections.py` — cuts the art into **sections** along the length: `nose` (bonnet / van cap), `windscreen`,
   `roof`, `rear_window`, `tail` (boot/bed); art without measured bands (bus, train, tank) = a single `body`.
   A section has `row0/row1`, `fraction`, `half` + `half_start/half_mid/half_end` (in cells) and `taper`; plus
   `corner` (how many rows from the end to 95 % of the width — rounding radius) and `axles` (wheel offsets from the game table as
   a share of the length). Functions: `sections(parts)`, `layout_of(parts)`, `describe(measured)`; the CLI prints the measurement
   (and `--json`).
-- `tools/sprite_study.py` — a study of the whole list: aggregate per car type (section layout, median + quartiles of each section's
+- `tools/cars/sprite_study.py` — a study of the whole list: aggregate per car type (section layout, median + quartiles of each section's
   share, median `corner` and `axles`), a **list of outliers** (section ±>10 pp from the type median —
   a hint to look at the art, not a verdict), `montage_<type>.png` with sections overlaid on the art and labels,
   `sections.json` / `report.txt` / `outliers.txt`. `--prior-out` saves the median table per type
@@ -3270,13 +3270,13 @@ the van had the window band `belt 0.44 → win_top 0.74` (like a bus) and 44 % o
 `0.46 → 0.80`, the tractor `0.50 → 0.80`, each separately.
 
 **Method ("measure the plan, guess the side, tie one to the other").**
-- `tools/vehicle_profiles.py` — a **single table** `PROFILES` per car type (`van`, `bus`, `apc`, `buggy`, `train`,
+- `tools/cars/vehicle_profiles.py` — a **single table** `PROFILES` per car type (`van`, `bus`, `apc`, `buggy`, `train`,
   `wreck`, `truck`, `tow`, `pickup`, `tractor`, `trailer`, `tank`, `car`, `sports`, `compact`, `limo`) and
   `STYLE_OVERRIDES` (`truck/fire|garbage|box`, `van/hotdog|icecream`). Keys: `height` (×width), `sill`
   (top of the dark sill), `belt` (bottom of the window), `win_top` (top of the window / roof line), `top_scale` (tumblehome),
   `window` (`cab`/`full`/`slit`/`none`), `rake`/`rear_rake` (cabin/rear window slope as a fraction of length),
   plus `cab_top`/`cargo_top`/`cab` for truck/tow/pickup and `hood_top` for the tractor. Rationale for every number in
-  the docstring; `python3 tools/vehicle_profiles.py` prints the table.
+  the docstring; `python3 tools/cars/vehicle_profiles.py` prints the table.
 - `cars.py --dump-spec` puts the profile into the spec (`profile`); `build_onebox`, `build_cabbox`, `build_tractor` and
   `build_threebox` read heights and bands from it (fallback: old literals, so an older spec still builds).
 - New values for vans: `sill 0.11, belt 0.55, win_top 0.80` (window in the upper quarter, not 44–74 %); bus `0.08 /
@@ -3311,7 +3311,7 @@ Question: since the sprite is seen almost from the top, the **last few pixels ne
 (roof and bonnet). Yes, it can: the band has variable depth (wider on the shoulder, narrower on the bonnet) and is
 legible.
 
-**Measurement (`tools/spriterim.py`, new).** For each row of the artwork, the band depth from the left and right:
+**Measurement (`tools/cars/spriterim.py`, new).** For each row of the artwork, the band depth from the left and right:
 the row's base brightness = 85th percentile (the roof is the brightest), we walk from the silhouette edge inward until the
 pixel is darker than 0.8·base; limit 45% of half-width, a fully dark row → 15%, minimum 1 px.
 `rim(parts)` → `{depth_px, half_px, ratio, rows}`; `side_strip()` folds the band into 16 columns (0 = outer
@@ -3329,7 +3329,7 @@ front: t = 0 → the frontmost row of the artwork (bumper), t = 1 → row 15 (fu
 `rimUv.z < 0.5`. Switch `REG2_3D_NORIM=1` (A/B on the old plan sampling). Texture units: 0 sheet,
 1 shadow map, **2 rim, 3 end** (samplers 2 and 3 reset under models).
 
-**Analysis.** `tools/sprite_study.py`: column `rim px/share` per type (median `depth_px` and `ratio`, min/max),
+**Analysis.** `tools/cars/sprite_study.py`: column `rim px/share` per type (median `depth_px` and `ratio`, min/max),
 `rim` in `sections_prior.json` (`--prior-out` pass with no changes to sections), `--render` draws
 `rims_<typ>.png` (artwork + unfolded band next to it). `cars.py --dump-spec` appends `rim: {depth_px, half_px,
 ratio}` to `car_spec_NNN.json` (83/83 specs; geometry unchanged — model 50 still 1690 tri).
@@ -3363,7 +3363,7 @@ is positive toward the front (used in `Car::SpawnDamageFireEffect` as +y local o
 with the rear at the front and the bonnet at the back (that "V" at the bottom of the artwork is the front radiator grille, not the boot).
 
 **Changes.**
-- `tools/spritescan.py`: `SpriteParts.__init__` flips the artwork rows once (`rgb[::-1]`, `mask[::-1]`) — from that
+- `tools/cars/spritescan.py`: `SpriteParts.__init__` flips the artwork rows once (`rgb[::-1]`, `mask[::-1]`) — from that
   point on `row 0` = front everywhere: sections, windows, lamps, `row0/row1` in the spec, `build_car`. `_measured_windows`
   (band before the roof = windscreen), `_table_cabin_rows` (`row = (h/2 - offset)/h`), `_find_lamps`
   (bright spots at the top = headlights) were already written for "row 0 = front", so they worked unchanged.
@@ -3371,7 +3371,7 @@ with the rear at the front and the bonnet at the back (that "V" at the bottom of
   (was `+`), the slope fallback swapped sides (`q.z <= 0` → lower rows of the artwork), and `PlanRimUv` for the front
   takes the second half of the end band (`facing = q.z <= 0.0 ? 1.0 : 0.0`; `BuildEndStrip` has in its first half the band
   under the first row of the artwork = rear). The `u` axis unchanged (u grows with model x on both sides).
-- Smoothing: edge band depth averaged over 5 rows — `_smooth_depths` in `tools/spriterim.py` and
+- Smoothing: edge band depth averaged over 5 rows — `_smooth_depths` in `tools/cars/spriterim.py` and
   `SmoothDepth` in `BuildRimStrip`/`BuildEndStrip` (B + E ran 2 new passes: measuring all rows/columns,
   then resampling with smoothed depths). The per-row sill depth jitters by 1–2 px (seam, highlight, dither) and every
   depth jump was a visible step on the side of the model.
@@ -3416,7 +3416,7 @@ drawn):
   13 / 4 / 2; van 68 — 15 / 4 / 6; tractor 63 — 6 / 21 / 24; bus 11 — 13 / 4 / 4; city cars (2, 70) — 12 / 2 / 2.
   So the end band is usually 2–6 px (bumper), not 16 rows; the tractor has a wide band (tall grille).
 
-**Tools.** `tools/spriterim.py`: `_clamp_depths` + `band_size` (the same rule as `ClampDepth`/`BandSize`),
+**Tools.** `tools/cars/spriterim.py`: `_clamp_depths` + `band_size` (the same rule as `ClampDepth`/`BandSize`),
 `rim()` adds `band_px`, `end_rear_px`, `end_front_px` (measured by the same method on transposed arrays);
 `cars.py --dump-spec` writes them into the spec's `rim`. `_smooth_depths` computes after clamping.
 
@@ -3436,7 +3436,7 @@ remaining change in an upstream file marked and entered in the registry, so that
 - 3D documentation in `reG2-3D/docs-3d/` (`README-3D.md`, `STATUS-3D.md`, `PLAN-3D.md`, `HANDOFF-3D.md`,
   `UPSTREAM-3D.md`, `upstream/*.diff`) — only what upstream has stays in the fork's root.
 - `dumped/` (screenshots + `cars.json`…) moved to `reG2-3D/dumped/`; references in tools and documentation
-  fixed (`../dumped` → `dumped`). `tools/blender/make_phonebooth.py` no longer has an absolute path
+  fixed (`../dumped` → `dumped`). `tools/models/blender/make_phonebooth.py` no longer has an absolute path
   (computes `assets/models/obj_0.glb` from its own location).
 - To `_archive/` (next to the trees) went: the old `README.md` and `CONTEXT.md` (old `Native/`+`Research/` layout), `RNC2/`,
   `atlas-bil.png`, the empty `3rd_tools/`, `reG2-3D/assets-backup/` (72 MB of old models) and `reG2-3D/tools/.venv-upscale`
@@ -3444,7 +3444,7 @@ remaining change in an upstream file marked and entered in the registry, so that
 - **`tools/build3d.sh`** — the whole Linux build in one command (`configure` on first run + `reg2` +
   `reg2_assets`), paths computed from the script location (`--build-dir`, `--clean`, `--target`). Tested from scratch
   in a fresh directory.
-- **`tools/upstream_report.py`** — compares `../reG2` with the fork: table of modified files (how many lines, whether
+- **`tools/repo/upstream_report.py`** — compares `../reG2` with the fork: table of modified files (how many lines, whether
   every hunk has the `reG2-3D` marker), list of added, "missing from the fork" (there must be none),
   `--check` (exit code 1 on a hunk without a marker), `--patches docs-3d/upstream` (one `.diff` per file).
 
@@ -3749,7 +3749,7 @@ To check in game: `A/D` on foot, `W/S` along the view, pad stick in the same dir
 Report: "hips/pants at the waist too wide, arms too close to the torso, 3D ped colours closer to the sprites,
 fix the walk animation, add jump and vehicle-vault animations; cars more faithful, without elements sticking out to the sides".
 
-**1. Ped silhouette (`tools/blender/build_ped.py`).**
+**1. Ped silhouette (`tools/models/blender/build_ped.py`).**
 `loft()` got `width`/`depth` per ring, so torso, pelvis, belt and hips are now quoted directly as half-width (x) and half-depth (z) instead of "radius × something" factors:
 - **torso**: widest at chest height **0.050** (was 0.0695 — `0.057 × 1.22`), waist 0.042, at the bottom 0.045;
 - **pelvis (pants)**: 0.049 at the hip joints (was 0.058), 0.046 at the belt;
@@ -3777,7 +3777,7 @@ Check (`game_wil`/`game_ste`/`game`): `ped look` logs e.g. `shirt 0.72 0.28 0.00
 and blue hair. Preview: `REG2_3D_TESTMODEL=86 REG2_3D_TESTPED=<remap>` (new switch).
 
 **3. Gait: three sign errors (`models3d_draw.cpp JointAnim`).**
-While writing the pose preview (`tools/pedpose.py`, below) it turned out that the walk cycle was **anatomically reversed**:
+While writing the pose preview (`tools/models/pedpose.py`, below) it turned out that the walk cycle was **anatomically reversed**:
 - **knee** and **elbow** bent the other way (`+knee` / `−elbow` with the bone hanging along −Y) — in the preview the leg straightened forward and the arm bent backward; now `−knee`, `+elbow`;
 - **the arm moved in phase with its own leg** (`armPhase = leg + π`, and then another minus before wrapping — the two minuses cancelled); now `armSwing = 0.40·amp·(−sin(leg))` with no extra minus;
 - **the "arms away from torso" roll went the other way**: for the left arm a positive roll moves the hand outward (checked numerically: hand `x` 0.062 → 0.0727 at +0.085), and the code gave −0.085, i.e. **pressed both arms into the torso by ~1.1 cm** — that was half of the report "arms too close to the torso".
@@ -3792,9 +3792,9 @@ separate function (not mixed with the gait) and **enters/exits through `sin(π·
 jump is again a standing body: legs pulled up (thigh 0.95, knee 0.95), feet extended, arms bent forward
 (0.60), torso leaned (~0.3 rad total). In the vault the legs go **to the side** (roll −0.30/−0.12), the body leans more
 (0.20 + 0.18), the leading arm is extended onto the bonnet (1.15, elbow almost straight), the other to the side for balance.
-Verification: `REG2_3D_TESTJUMP=<0..1>` (+ `REG2_3D_TESTVAULT=1`) in game and `tools/pedpose.py … jump|vault`.
+Verification: `REG2_3D_TESTJUMP=<0..1>` (+ `REG2_3D_TESTVAULT=1`) in game and `tools/models/pedpose.py … jump|vault`.
 
-**5. Cars: nothing sticks out to the sides (`tools/blender/build_car.py`).**
+**5. Cars: nothing sticks out to the sides (`tools/models/blender/build_car.py`).**
 Measurement of "what is wider than the body" over all 83 cars: **62 of 83** had elements outside the paint. Sources:
 - **mirrors**: `box` at `station_half_width + 0.010` with width 0.020 → **+2 cm** on each side (the widest
   element of the car, "wings" in side views); now on the cabin side (0.010 × 0.011);
@@ -3813,7 +3813,7 @@ Measurement of "what is wider than the body" over all 83 cars: **62 of 83** had 
 Result: **5 of 83** cars have anything outside the paint (tank: tracks +3 cm, tanker: tank, 63/64: exhaust pipe),
 and plan IoU returned to **0.812 min / 0.927 mean** (was 0.810 / 0.928).
 
-**6. Tool: `tools/pedpose.py`.**
+**6. Tool: `tools/models/pedpose.py`.**
 `modelsheet.py` draws a .glb in the rest pose — enough for a car, not for an animated body. `pedpose.py` skins the model with the same joint math as `models3d_draw.cpp` (`JointAnim`/`JumpAnim` + `BuildBones`) and rasterises
 the result with the modelsheet renderer: a strip of walk, jump or vault frames, without building the game and without a window.
 It is what showed the reversed knees/elbows (turn 133.3).
@@ -3886,7 +3886,7 @@ the fact that the car sprite is a top-down projection, so the sides physically a
 
 Report: (1) cars should stand **on their wheels**, with the chassis above the ground, wheels and wheel arches to improve; (2) peds had a "semicircular patch of skin" instead of hair at the back of the head; (3) walking/running animations **with a weapon**; (4) camera like in GTA San Andreas (standing — orbit around the character, moving — it returns behind the back by itself); (5) characters and cars should have "their own draw range" and **fade in and out smoothly** with distance.
 
-**1. Cars: chassis above the ground, weight on the wheels, round wheel arches** (`tools/blender/build_car.py`, 83 cars).
+**1. Cars: chassis above the ground, weight on the wheels, round wheel arches** (`tools/models/blender/build_car.py`, 83 cars).
 - `BASE_CLEARANCE` 0.025 → **0.048**: the sill/wheel arch sits two pixels higher, and the `underbody` (beam under the engine)
   got a raised floor (`base*0.46` at `base*0.78`) — previously the bumper and tub touched the ground while the tyres did not.
 - wheel: radius `0.085·length` → **`0.062·length`** (limit from width `0.13·width`, min 0.040) — until now the wheel was
@@ -3897,7 +3897,7 @@ Report: (1) cars should stand **on their wheels**, with the chassis above the gr
   and extra levels at 0.34/0.52/0.72 of the sill height, so the arch has a round edge instead of a jagged one.
 - Verification: `modelsheet` (8-sided views) and **plan IoU unchanged**: min 0.811 / mean 0.927.
 
-**2. Ped hair as a "hood" instead of a patch** (`tools/blender/build_ped.py`).
+**2. Ped hair as a "hood" instead of a patch** (`tools/models/blender/build_ped.py`).
 The old version had a cap only on the top of the skull, a box at the back and sideburns — the box and cap **fought for depth**
 with the head (z-fighting), and a bare semicircular patch of skin was left at the back. The new function `hood(rings, material, bone,
 t0, t1, sides)` is an arch lofted along the head profile (`0.79, 0.97, 1.05, 1.03, 0.92, 0.68, 0.34` × `skull_r`)
@@ -3973,7 +3973,7 @@ art says: side windows 25–81 %.
   the sign sits in the middle of the roof, hood = 25 % (was 55 %). Similarly fixed: Taxi Xpress 51 (roof 30–80 %),
   B-Type 50, Wreck 5 77, Wreck 2 74, Miara 37, Furore 83, limousines, vans.
 
-**2. Internal specification: `docs-3d/CARS-3D.md` + `tools/car_anatomy.py`.**
+**2. Internal specification: `docs-3d/CARS-3D.md` + `tools/cars/car_anatomy.py`.**
 The tool measures, for each of the 83 cars, five sections (`nose`, `windscreen`, `roof`, `rear_window`, `tail`) as a fraction
 of length + art rows, compares with the game table (`front_window`..`rear_window`), writes JSON
 (`assets/specs/cars/car_anatomy.json`) and **generates a document** with: the method, a median table per vehicle type, a side-profile
@@ -4030,7 +4030,7 @@ Common GLSL core of both modes: `SceneLightContribution` (falloff, ceiling, radi
   `// reG2-3D (docs-3d/UPSTREAM-3D.md)` — `#include "scene_shader.hpp"`, `SCENE_CORE` substitution in `CompileProgram`
   and `LightSum` calling `SceneLightContribution` on the grid lamp. The grid (per-cell binding) stays.
 
-**Checked:** 83 cars rebuilt (`tools/build_models.py --only car`), `modelsheet` contact sheets (taxi: cabin
+**Checked:** 83 cars rebuilt (`tools/models/build_models.py --only car`), `modelsheet` contact sheets (taxi: cabin
 with roof in the middle), in game taxi doors closed/open (`door0/door1`), damage 0.8 + smashed lamps (`dmg2`),
 car side after smoothing (`side_after`), hairstyles (`hair`), 3D in `wil/ste/bil` unchanged (302 705 / 346 625 /
 364 015 tri), top-down renders correctly after the shared shader (`top_after.png`),
@@ -4240,7 +4240,7 @@ green (23 patches in `docs-3d/upstream`).
 Report: "the 3D render is too dark compared to top-down, first match the TPP colour palette to top-down, e.g. compare
 brightness and colour of textures in the same places at the same time of day".
 
-**Measurement first.** New tool `tools/audit_colour.py`: the same stops in 3D top-down (`REG2_3D_TOPDOWN3D`) and in a
+**Measurement first.** New tool `tools/audit/audit_colour.py`: the same stops in 3D top-down (`REG2_3D_TOPDOWN3D`) and in a
 game frame (`REG2_2D_SHOT`), crops matched by search with `audit_textures.compare`, mean RGB and the 3D/2D ratio
 per channel. On the old code: **0.36–0.50** at every hour (8:00 0.39, 12:00 0.39, 15:00 0.39, 18:00 0.42 —
 ratio identical at every hour, channels equal, so the problem isn't in hue or the sun).
@@ -4267,7 +4267,7 @@ and glass fresnel (`models3d_draw.cpp`).
   buildings, which top-down (flat, without shadows) never shows. Switches for measurement: `REG2_3D_SHADELO`,
   `REG2_3D_SUNZ`, `REG2_3D_LIGHTDBG` (what the shader actually gets).
 
-**Checked** (`tools/audit_colour.py --step 48`, stops matched): 12:00 → **1.01**, 15:00 → 0.93, 8:00 →
+**Checked** (`tools/audit/audit_colour.py --step 48`, stops matched): 12:00 → **1.01**, 15:00 → 0.93, 8:00 →
 0.91, 18:00 → **0.82** (before: 0.36–0.50). With `REG2_3D_SHADELO=1.0` (without sun shape) 18:00 → **1.03–1.04**, i.e.
 the constant matches top-down, and the remaining 18 % is shadow (0.70) over about 30 % of the streets. Shadow in colour is now visible
 (ratio of shaded to lit asphalt 0.53–0.60 in the 18:00 screenshot); `REG2_3D_SHADOWVIEW=1` unchanged. Daytime
@@ -4342,7 +4342,7 @@ brightness); with `REG2_3D_SHADELO=1.0` (without shape) **89.2 vs 88.1** — the
 `REG2_3D_TDSHADOWVIEW=1` at 8:00 channel G (shadow) has a mean of 26.7/255, 50 % of the image in shadow, the building's shadow crosses
 diagonally across the street, and the building's top is in sun; previously (130-cell box) the same preview gave
 blurry patches. TPP without regression: `modern` vs `classic` mean diff 2.48, 90 thousand px > 8 (identical to before this
-turn). `tools/audit_colour.py` (both views modern, 15:00): 3D/2D brightness ratio **1.05** (stops 1.04 /
+turn). `tools/audit/audit_colour.py` (both views modern, 15:00): 3D/2D brightness ratio **1.05** (stops 1.04 /
 1.02) — TPP isn't darker than top-down in the new mode either. Three registries (`game_wil`, `game_ste`, `game`)
 in modern top-down: `exit 0`, zero shader errors, 302 996 / 347 381 / 365 106 triangles. `upstream_report.py
 --check` green (24 patches in `docs-3d/upstream`).
@@ -4360,8 +4360,8 @@ you made a van out of it, fix this model". Model 8 ("Bug", sprite 8, 30×52 px) 
 windscreen 35..41 %, roof 41..84 %, rear window 85..89 %, tail 90..103 %. The plan (15 stations) has 0.201 half-width
 over the wheels and 0.188 in the middle — the wheel arches are already in the sprite silhouette.
 
-**1. New `beetle` type** (`tools/vehicle_types.py`: `8: ("Bug", "beetle", "bug")`, `tools/vehicle_profiles.py`:
-`beetle {height 0.88, belt 0.62, top_scale 0.38, …}`) and `build_beetle()` in `tools/blender/build_car.py`:
+**1. New `beetle` type** (`tools/cars/vehicle_types.py`: `8: ("Bug", "beetle", "bug")`, `tools/cars/vehicle_profiles.py`:
+`beetle {height 0.88, belt 0.62, top_scale 0.38, …}`) and `build_beetle()` in `tools/models/blender/build_car.py`:
 - **one dome** (`loft_dome`) from the hood to the rear bumper — no tub, no separate cabin, no boot; the roof
   line is given by `smooth_profile` (monotonic Fritsch–Carlson cubic) through points from the sprite bands: front
   0.36 → hood → screen 0.63→0.90 → peak 1.00 at 60 % of length → rear window 0.88→0.72 → tail 0.33;
@@ -4375,7 +4375,7 @@ over the wheels and 0.188 in the middle — the wheel arches are already in the 
 Result: `assets/models/car_008.glb` 4098 tri, 0.409 × 0.412 × 0.823, 13 materials, plan IoU **0.950**
 (was: 2726 tri, 0.398 × 0.371 × 0.828, van). Game: `[models3d] 92 models, 197471 triangles, 0 failed`.
 
-**2. `tools/modelsheet.py`: previews with game textures** (`views_<model>_tex.png`). Until now the sheet coloured
+**2. `tools/models/modelsheet.py`: previews with game textures** (`views_<model>_tex.png`). Until now the sheet coloured
 materials (paint red, glass navy…), so the shape was decided "dry". Now from
 `--cars`/`--atlases` a second sheet is produced, in which the model is textured with **the same sprite, by the same plan
 projection the renderer uses** (`models3d_draw.cpp`: `PlanUv`/`PlanRimUv`) — the `SpritePainter` class: the top reads the
@@ -4387,7 +4387,7 @@ passes without errors, min. plan IoU among cars 0.832; for `car_008` 0.950.
 
 Checked: build clean, `upstream_report.py --check` green (no `Source/` or upstream file was touched this turn),
 the game loads 92 models without errors. Further shape iterations are done using only `modelsheet.py` (without launching the game, as noted).
-### Turn 145 — doors from the game code and from its own animation: `tools/doors.py`, `atlas_car_open` cells, hinges in `extras`, panels in vans/buses
+### Turn 145 — doors from the game code and from its own animation: `tools/cars/doors.py`, `atlas_car_open` cells, hinges in `extras`, panels in vans/buses
 
 Report: "check in the code how many doors a given vehicle has and where they are, a bus for example also has flaps at
 the back. every car sprite has a door-opening animation in various frames and every car has it, and in that place I want doors added to the model,
@@ -4409,7 +4409,7 @@ from the sprite you can also determine exactly where the hinges are and how long
 `open_<model>_d<door>_f<frame>` (714 entries): base + delta applied to its pixel side (256-wide, like
 `CopyPixels`), through the base palette (`PlacePaletted`). There is no frame 0 — the closed body is in `atlas_car`.
 
-**3. `tools/doors.py`**: measures from the frames (f4 = fully open): pixels changed inside the silhouette = the
+**3. `tools/cars/doors.py`**: measures from the frames (f4 = fully open): pixels changed inside the silhouette = the
 **door opening** (row range), pixels changed outside the silhouette = the leaf — the end of the opening closest to the leaf is the
 **hinge**. It outputs `assets/specs/cars/doors.json`, which `cars.py --dump-spec` puts into the spec as `door_art`
 (together with `z0`/`z1`/`hinge_z` in cells; `row 0` = rear of the car, because that's how the game draws it).
@@ -4418,14 +4418,14 @@ rear wall. Examples (cells): Bug 8 → −0.094..0.109 hinge at the front; Taxi 
 0.062..0.281, both hinges at the front; Bus 11 → front door −0.620..−0.109 **hinge at the rear**, rear left
 0.139..0.574 hinge at the front; Van 68 → −0.289..−0.122 and 0.106..0.319; Karma Bus 86 → rear door hinge at the rear.
 
-**4. Model**: `door_spans()` in `tools/blender/build_car.py` now takes the opening and hinge from `door_art` (the old
+**4. Model**: `door_spans()` in `tools/models/blender/build_car.py` now takes the opening and hinge from `door_art` (the old
 estimate stays for doors without a delta), and `side = 0` means a door in the rear wall (`REAR_DOORS`). `add_rear_doors()`:
 two leaves `car_paint_door_<n>` on both sides of the axis, just behind the rear wall, each under its outer edge.
 Bug fixed: `build_onebox` **did not set `belt_line`**, so `add_doors()` returned early — vans and buses
 had no doors in the model at all (after the change they do: 068, 011, 004 get door panels and glass).
 
 **5. Hinge in the renderer** (until now `models3d_draw.cpp` always assumed the front edge: `mDoorHinge = mMin[2]`):
-- `tools/blender/build_car.py`: doors from `hinge_rear` get `extras.hinge = "rear"` on the `car_paint_door_<n>` /
+- `tools/models/blender/build_car.py`: doors from `hinge_rear` get `extras.hinge = "rear"` on the `car_paint_door_<n>` /
   `car_glass_door_<n>` materials (export with `export_extras=True`);
 - `models3d.hpp/.cpp`: `Material::mHinge` read from `extras.hinge`;
 - `models3d_draw.cpp`: hinge end from `mHinge` (`mMax[2]` vs `mMin[2]`), and merging panel+glass into one hinge
@@ -4463,7 +4463,7 @@ with doors: 068, 011, 056, 008 have pairs `car_paint_door_n` + `car_glass_door_n
 (54)** (no windows — correct). Cars with no doors at all: 006/061 (trains), 055 (tanker), 065/066 (trailers),
 072–081 (wrecks and dummies) — their sprite has no door-opening frames, so it should stay that way.
 
-**2. `tools/modelsheet.py --doors`** — a preview of open doors **without running the game** (rule: we judge models
+**2. `tools/models/modelsheet.py --doors`** — a preview of open doors **without running the game** (rule: we judge models
 with offline tools). `open_doors()` in modelsheet repeats the renderer's rule: hinge = outer wall of the panel
 (`x` from the edge, `z` from `extras.hinge`), slot by the car's side, rotation `0.72 × 1.30 rad × side`, and it rotates all
 primitives named `*door_<n>*` (paint + glass). Result: `views_<model>_doors.png` (13 views, like the normal sheet).
@@ -4486,12 +4486,12 @@ Bus 11 — 3 leaves (front with hinge at the rear); Bug 8 — 2; Van 68 — 4.
 fitted sections (`half_start/half_mid/half_end`), which smoothed out real silhouette changes: the Jefferson (31) waist
 from 0.144–0.17 cell turned into a straight roof taper (0.76 instead of 0.84 at the front), the flatbed (58) cargo box was
 4% too narrow. Changes:
-- `tools/cars.py sample_rows`: station = **median** of art rows between two neighbours (not a single row — that
+- `tools/cars/cars.py sample_rows`: station = **median** of art rows between two neighbours (not a single row — that
   hit a notch and dented the side; the median keeps the waist and dither drops out); **25** stations instead of 15
   (`STATION_COUNT`), because the silhouette ends narrow in the last two rows;
-- `tools/blender/build_car.py`: the body stands directly on those stations (the fit block from sections and the functions
+- `tools/models/blender/build_car.py`: the body stands directly on those stations (the fit block from sections and the functions
   `section_profile`/`section_half_width` removed, `cuts` only for reading the art). Sections stay in the spec
-  (`tools/spritesections.py`, `tools/sprite_study.py`).
+  (`tools/cars/spritesections.py`, `tools/cars/sprite_study.py`).
 Change measured on 15 cars before rebuilding the whole pool (IoU fitted → 25 stations): 058 0.877 → 0.920,
 017 0.900 → 0.933, 031 0.899 → 0.921, 038 0.889 → 0.925, 055 0.973 → 0.981, 056 0.972 → 0.978, 008 0.949 → 0.954,
 007 0.907 → 0.918, 068 0.913 → 0.923, 035 0.901 → 0.905, 011 0.972 → 0.973; unchanged 003/052/054/064.
@@ -4509,17 +4509,17 @@ sprite has no window texture.
 
 ## Turn 147 — cars: silhouette without "halo", peds: muted colours and 7 haircuts, sound from the TPP camera, stronger shadows
 
-**1. Cars — outline from the silhouette the game really sees (`tools/atlas.py`).** `art_box()` took the bbox of the alpha channel > 0, and
+**1. Cars — outline from the silhouette the game really sees (`tools/atlas/atlas.py`).** `art_box()` took the bbox of the alpha channel > 0, and
 the sprites have their **own soft shadow** around the car (alpha 2..54, RGB 0) — for the game that's transparent (`SpritePixel`:
 < 0x80 = no colour, so `SpriteBounds` counts only the silhouette). The model therefore got ~6% extra length
 from the "halo" and the plan was longer than what top-down draws (red bands on `plan_*.png` — 003, 052, 036, 078).
 - `atlas.art_box`: bbox by alpha **≥ 128** (`ALPHA_SOLID`); `cars.py` recalculates `art_px`/`cells_per_px` from it
   (silhouette → full car outline from the table, just as the renderer does in `FindSpriteTexture`: rect = wrapped
   ≥ 0x80 → `uPlanRect`), so the UV map on the roof matches the model to the texel;
-- `tools/modelsheet.py`: `sprite_art()` with the same threshold, **and the fixed z-axis flip** in `plan_overlay`/
+- `tools/models/modelsheet.py`: `sprite_art()` with the same threshold, **and the fixed z-axis flip** in `plan_overlay`/
   `plan_iou` — the art has **first row = rear of the car**, and the model has the front at −z (renderer: `v = 0.5 − z/length`),
   so the comparison was mirrored along the car (van waist "at the rear" instead of the front). Now consistent with the renderer;
-- `tools/doors.py`: door rows counted from the top of the silhouette (not the canvas) — the doors shifted by ~1–2% (Taxi 56
+- `tools/cars/doors.py`: door rows counted from the top of the silhouette (not the canvas) — the doors shifted by ~1–2% (Taxi 56
   front −0.172..0.047, rear 0.047..0.281; hinge −0.164 and 0.055);
 - 83 cars rebuilt (`cars.py --dump-spec` + `build_models.py --only car`).
 
@@ -4534,7 +4534,7 @@ skin 0.82; hair 0.90) is pulled towards its own grey (luminance) while keeping t
 `REG2_3D_PEDMUTE=<0..1>` (1 = sprite colours unchanged) for comparisons. The sprite palette is poster-like, on a shaded
 body in daylight it screamed.
 
-**3. Peds — 7 haircuts (`tools/blender/build_ped.py`, `ped_hair_0..6`).** There were 3 (short, long, cap), now:
+**3. Peds — 7 haircuts (`tools/models/blender/build_ped.py`, `ped_hair_0..6`).** There were 3 (short, long, cap), now:
 0 short, 1 long, 2 cap with visor, 3 **buzz cut**, 4 **afro** (ball of hair over the crown), 5 **ponytail**
 (tail at the back, loft), 6 **mohawk** (bare sides, crest along the crown). Renderer: `variant <= 6`, `mHair % 7`;
 `frame3d.cpp`: hash `% 7`, player defaults to short hair, `REG2_3D_PLAYERHAIR=<0..6>` selects his style.
@@ -4594,7 +4594,7 @@ have `mSpriteTypeEnum = ped_3` (`sprite_types_enum`), so they all get the same 0
   0.30–0.45 cell (0.422·0.846 = 0.357 ✓ within norm).
 - Screenshot from the game: the player character with dark hair and a hairline, size like the peds around, `scale 0.85`.
 
-**3. Hairline (visible by the way).** `hood()` in `tools/blender/build_ped.py` took **one** start angle for
+**3. Hairline (visible by the way).** `hood()` in `tools/models/blender/build_ped.py` took **one** start angle for
 all rings (0.9 rad from the front), so the crown above the forehead was bare — short hair at the front looked like
 baldness (the player in default haircut 0). Now `t0` can be a per-ring list: the lower rings stay open to
 the face (0.9), the upper ones turn to the hairline above the eyebrows (0.24–0.30); fixed all 6 covering haircuts
@@ -4628,7 +4628,7 @@ distorts a tile**:
 from `PalEntry::mRaw`, offset after `m565`/`mRgba`), `REG2_3D_WALLDBG=<x0,y0,x1,y1>` — for each wall patches: word,
 tile, mode, slope, how much geometry the capture gave and whether the bake adds the wall. Both stay in the build, zero cost without env.
 
-**3. Ped proportions ("bow-legged").** `tools/blender/build_ped.py`: chest wider (half width 0.050 → 0.0545,
+**3. Ped proportions ("bow-legged").** `tools/models/blender/build_ped.py`: chest wider (half width 0.050 → 0.0545,
 and hips narrower 0.0492 → 0.0484), waist more tapered (0.0422 → 0.0412), head smaller (skull radius 0.0325 →
 0.0305 ≈ 1/7 of height, was ~1/5.4). Model: 2102 tri without haircuts, `modelsheet` front/side: clear shoulder outline above
 the hips, visible neck; in the game the player: wider figure, smaller head, same height (0.357 cell, scale
@@ -4686,7 +4686,7 @@ the arch and mosaic run across both cells and both levels. Bake triangle count u
 Report: "fix my character models, fix the faces, skin, add elements to the clothing, the game even has face sprites, you can use them, mix them and make various variants. also work on the haircuts, I really don't like the player's haircut".
 
 **Face.** The old face was a ball with two flat boxes (eye and eyebrow) and a nose made of boxes — from any side other than
-the front it read like a mask, and with a narrow head it came out as a ball anyway. Now (`tools/blender/build_ped.py`):
+the front it read like a mask, and with a narrow head it came out as a ball anyway. Now (`tools/models/blender/build_ped.py`):
 - `head_shell()` — a stack of elliptical cross-sections (height, half width, half depth, forward offset):
   chin pushed forward of the neck, cheekbones widest, forehead, crown; cross-section **narrower than deep**
   (0.80 s × 0.95 s vs 1.00 s × 1.00 s before — the head stopped being a ball). `loft()` isn't suitable for this:
@@ -4706,7 +4706,7 @@ the front it read like a mask, and with a narrow head it came out as a ball anyw
 `MATERIAL_BASE`; in `models3d_draw.cpp` (branch `mKind == 1`) they are **shades of the ped slots**: lip = skin (slot 2)
 pulled towards darkness and towards red (`0.42·luma + 0.52·colour` with corrections), iris = hair (slot 3) × 0.85,
 sole = shoe (slot 4) × 0.45, buttons and buckle = brass. So one face doesn't get another person's lips.
-`tools/modelsheet.py` has these four names in `MATERIAL_COLOURS`.
+`tools/models/modelsheet.py` has these four names in `MATERIAL_COLOURS`.
 
 **Clothing.** Collar: `hood()` (the same arc as hair) around the neck, open at the front (t0 0.66), with two ends
 at the neck (`box(..., tilt=)` — new parameter `box()` rotates the plate vertically); button placket on the chest with four buttons,
@@ -4738,7 +4738,7 @@ left the old `.glb` in `assets/models`, and `build_models.py` reported success (
 `NameError: hair_ring` because the block was inserted before the definition). `build_models.py` now calls Blender with
 `--python-exit-code 1`.
 
-**Verification:** `python3 tools/build_models.py --only ped` (3 builds), `tools/modelsheet.py` sheets with
+**Verification:** `python3 tools/models/build_models.py --only ped` (3 builds), `tools/models/modelsheet.py` sheets with
 `--hide ped_hair_1,...,ped_hair_8` for each style + face close-ups (originally 18, 158, 316 builds), headless
 smoke: `[models3d] 92 models, 274989 triangles, 0 failed`, `upstream_report.py --check`
 green. Ped model: 5084 triangles in the file (9 haircuts + 4 beards, the renderer draws one haircut and one beard),
@@ -4761,7 +4761,7 @@ cut into the square jaw; the mouth line from `face_z(x)` along the jaw's own cro
 skips triangles of shapes the instance doesn't have (`mFace`, like `mHair`/`mBeard`); `frame3d.cpp` computes
 `(hash >> 21) % 3`, player 0, `REG2_3D_PLAYERFACE=<0..2>`.
 
-**Verification:** build of 3 peds, `tools/modelsheet.py` sheets with `--hide ped_skin_f1,ped_lip_f1,...` (three faces in
+**Verification:** build of 3 peds, `tools/models/modelsheet.py` sheets with `--hide ped_skin_f1,ped_lip_f1,...` (three faces in
 front/3-4/side view) and combinations face×haircut×beard (1/8/3, 2/8/3, 1/8/2, 2/0/1) — no hair or beard intersections;
 headless smoke: `[models3d] 92 models, 278673 triangles, 0 failed`; `upstream_report.py --check` green.
 Ped model: 3816 faces, 234 KB.
@@ -4777,9 +4777,9 @@ Report (with a screenshot from the game and an official Zaton B-type render): "t
 edge of the roof. In addition, the whole silhouette base was a three-box sedan, not a 1940s fastback from the reference.
 
 **Fix (let's go back to a rule, not patch one car):**
-- `tools/vehicle_types.py`: table `BODY_SHAPES` (42 A-Type, 70 Z-Type → `fastback`) + `body_shape(model)`;
-  `tools/cars.py` writes `"shape": {"body": ...}` to every car's spec.
-- `tools/blender/build_car.py` (`build_threebox`), when `fastback`:
+- `tools/cars/vehicle_types.py`: table `BODY_SHAPES` (42 A-Type, 70 Z-Type → `fastback`) + `body_shape(model)`;
+  `tools/cars/cars.py` writes `"shape": {"body": ...}` to every car's spec.
+- `tools/models/blender/build_car.py` (`build_threebox`), when `fastback`:
   - roof edge pulled back by 14% of the roof band length — the roof is the **chord of the window arch**, so the arch lands on
     the window slope, not the roof (this is the "shorten the roof" from this report),
   - behind the rear window the cabin doesn't end with a flat boot: 4 extra stations descend from the rear window to the end
@@ -4787,7 +4787,7 @@ edge of the roof. In addition, the whole silhouette base was a three-box sedan, 
   - nose: a high, narrow chrome grille (from the bumper to the bonnet height at the nose — not above it, because in side view
     it stuck out like a plate) with three vertical ribs and two vertical bumper overriders,
   - window sides (pillars) count into `rear_window_base`, not `roof_back` (longer side windows in the sweep).
-- `tools/spritescan.py`: `SpriteParts(..., trust_art=True)` (for cars with a declared shape) — the art is the
+- `tools/cars/spritescan.py`: `SpriteParts(..., trust_art=True)` (for cars with a declared shape) — the art is the
   shape, the game table only adds the missing band. Reason: on A-Type the `front_window` offset from the table lies 16
   rows before the sprite's window; with the default reconcile the model had **a window on the bonnet and roof on half the car**
   (spec: `windscreen [35,39]`, `roof [40,108]`) — now `windscreen [51,55]`, `roof [56,108]`.
@@ -4796,7 +4796,7 @@ edge of the roof. In addition, the whole silhouette base was a three-box sedan, 
   31..36→26..36, Bus 13..25→5..33, Meteor 24..44→12..48) — shadow noise on the bonnet gives "glass" where there is none.
   Therefore the arch correction is a shape feature (roof = chord), not a detector change.
 
-**Verification:** `python3 tools/build_models.py` (91 builds), `tools/modelsheet.py` sheets (with `--plan` and with
+**Verification:** `python3 tools/models/build_models.py` (91 builds), `tools/models/modelsheet.py` sheets (with `--plan` and with
 sprite painting) for 70 and 42: the window arch lies on the window slope, the roof on the `roof` band, the sweep on the rest; the side
 silhouette is a fastback (roof → sweep to the rear); specs of the other cars unchanged (`0, 8, 11, 41` checked); headless
 smoke: `[models3d] 92 models, 279121 triangles, 0 failed`; `upstream_report.py --check` green.
@@ -4809,18 +4809,18 @@ can also be used to improve the remaining models").
 
 **How we know the doors go up.** The game's own art: door-opening frames (`atlas_car_open`, dump
 `REG2_3D_DUMPATLAS=/tmp/lv9/dump`) draw the Schmidt panel as a **flat rectangle moved outwards, with a visible
-bright underside** (9 × 19 px), and on Romero/Bug/Z-Type as a thin line (14 × 6). The measure in `tools/doors.py`
+bright underside** (9 × 19 px), and on Romero/Bug/Z-Type as a thin line (14 × 6). The measure in `tools/cars/doors.py`
 (`measure_door`): step `outside = changed & ~opaque`, rectangle side `out_w`, `out_h`; `lift = out_h > out_w and
 out_w >= 5 and area >= 5 * out_h`. Across the whole list it flags 1, 5, 36, 83 (Wellard, Beamer, Schmidt, Furore GT) —
 `lift` ends up in `doors.json` and `door_art` in the spec as evidence from the measurement, and **which model really lifts its doors** is told by the
-`DOOR_SWINGS` table (`tools/vehicle_types.py`: 36 = Schmidt) saved in the spec as `shape.doors`.
+`DOOR_SWINGS` table (`tools/cars/vehicle_types.py`: 36 = Schmidt) saved in the spec as `shape.doors`.
 
 **Door rendering.** `models3d.hpp`: `Material::mLift`, `models3d.cpp`: reads `extras.swing == "up"`,
 `models3d_draw.cpp`: `GpuMesh::mLift`; for lifting doors `mDoorHinge` is **(x, y)** (outer wall and top of the door = `mesh.mMax[1]`),
 `mDoorSide = 1`; in the vertex shader `uDoorLift > 0.5` → rotation around the z axis
 through `(x, y)` (`local.x = hx + rel.x·dc ∓ side·rel.y·ds`, `local.y = hy + rel.y·dc ± side·rel.x·ds`, normal likewise),
 instead of rotation around the vertical hinge (`uDoorAngle` × side). `build_car.py` puts `swing = "up"` on
-`car_paint_door_<n>` and `car_glass_door_<n>` (glass travels with the panel). `tools/modelsheet.py --doors` does the same rotation
+`car_paint_door_<n>` and `car_glass_door_<n>` (glass travels with the panel). `tools/models/modelsheet.py --doors` does the same rotation
 offline. Checked in the engine: `REG2_3D_TESTCAR=36 REG2_3D_TESTDOORS=1 REG2_3D_YAW=90 REG2_3D_PITCH=-28` → panels
 rise to the sides like wings (`/tmp/lv9/shots/schmidt_crop.png`), Romero (`car 0`) still opens to the sides.
 
@@ -4834,8 +4834,8 @@ subdivision/bevel (export after the game), scale in metres, camera/light.
 **Spoked wheels (all cars).** `wheel()`: rim ring (`RIM`) + 5 spokes + hub instead of a flat
 disc. +19680 triangles across all 79 cars.
 
-**Verification:** `python3 tools/doors.py --dump /tmp/lv9/dump --out assets/specs/cars/doors.json`,
-`python3 tools/build_models.py` (91 builds), `cmake --build build-3d-linux`, Schmidt sheet with `--doors`
+**Verification:** `python3 tools/cars/doors.py --dump /tmp/lv9/dump --out assets/specs/cars/doors.json`,
+`python3 tools/models/build_models.py` (91 builds), `cmake --build build-3d-linux`, Schmidt sheet with `--doors`
 (`views_car_036_doors.png` — panels horizontal), Romero with `--doors` unchanged, screenshot from the engine (doors raised),
 headless smoke: `[models3d] 92 models, 298801 triangles, 0 failed`; `upstream_report.py --check` green.
 
@@ -4853,7 +4853,7 @@ query the map) — so the map isn't empty and isn't misaligned.
 
 So where does the "lack of shadows" come from: the top-down view shows **~6 × 8 cells** (screen centre = `vWorld`, checked with
 `REG2_3D_TDSHADOWVIEW=3`), and in this area the whole street lies in the shadow of buildings. Checked independently of the shader —
-`tools/suncheck.py` (new tool) casts rays from the bake triangles (`REG2_3D_TRIDUMP`) towards the sun:
+`tools/audit/suncheck.py` (new tool) casts rays from the bake triangles (`REG2_3D_TRIDUMP`) towards the sun:
 
 | sun (sin elevation) | 13:00 — street in the field of view | 18:00 |
 | --- | --- | --- |
@@ -4875,7 +4875,7 @@ the position in the map **with an offset along its own normal** (`world + n*0.07
 the surface, not along the light, so shadows don't shorten. Measured: root-mean-square error vs rays drops from 0.058 to 0.052, and in TPP (13:00) the road by the character finally has sun (average frame difference 7.3/255).
 
 **Tools and switches (stay as "why is it dark here" tools):**
-* `tools/suncheck.py --tridump <csv> --level <n> --box x0,x1,y0,y1 --sun x,y,z` — what percentage of the level floor
+* `tools/audit/suncheck.py --tridump <csv> --level <n> --box x0,x1,y0,y1 --sun x,y,z` — what percentage of the level floor
   the sun reaches and how long the shadow is (ray casting into bake triangles; 1.6 s for the whole map);
 * `REG2_3D_TDSHADOWDBG=1` — what the top-down map was made of (box, sun, extent, batches in the map);
 * `REG2_3D_TDSHADOWVIEW=<1|2|3>` — 1: shape/shadow/N·L, **2**: map depth vs receiver depth (whether the map holds
@@ -4916,12 +4916,12 @@ headless smoke: `[models3d] 92 models, 190467 triangles, 0 failed`, `upstream_re
    (`TopDownLighting`) draws **only** `PortWorld3D::Draw`, i.e. world blocks; no decoration sprite/model gets into the map. In TPP tree/bush models go into the map through `PortModels3DDraw::Draw`,
    but top-down draws the game's sprites, so the shadow must come from the **sprite quad with alpha test** (like `uAlphaTest`
    in the world pass) — **light must pass through transparent parts** (fence, grate, crown gaps),
-   i.e. the outline from the art's alpha (`tools/atlas.py`, sprite A channel), not the whole rectangle.
+   i.e. the outline from the art's alpha (`tools/atlas/atlas.py`, sprite A channel), not the whole rectangle.
 3. To check along the way: the receiver sprite should also take shadow (sprite shader in top-down), not just the tile.
 Left for later: peds — 3 models at 6348 triangles each, most of which is 9 haircuts and 4 beards in one mesh.
 ## Turn 156 — shadow in top-down immediately visible, sprites cast shadow with alpha test; weapon, punch, throw, and jump-over-car animations
 
-**1. Shadow in top-down under default conditions (completion of turn 155).** Measured with `tools/suncheck.py` on the box
+**1. Shadow in top-down under default conditions (completion of turn 155).** Measured with `tools/audit/suncheck.py` on the box
 `156,162,136,142` (level 2): with the old floor `sMinSunZ = 0,35`, sunlit road was 18,4 % at noon, 8,0 %
 at 13:00 and **0 %** at 15:00–18:00 — the entire visible street lay in building shadow, so the shader had nothing to show.
 The sun floor in `SunForState` (`frame3d.cpp`) is now **0,78** (still `REG2_3D_SUNZ`): 18,4 % / 13,8 % during the day,
@@ -4972,12 +4972,12 @@ raises the hand); `recoil` from a per-ped jump tracker of `mReloadTimer` (SMG/si
 (the game plays frames 0..8), and **jumping over a car** is `mForceTopLayer || mCollidedEntityType == 1` (car collision)
 — `mJumpOverTimer` removed from the condition, because it also opened a normal jump against a wall/crate. Verified in the engine
 with films `REG2_3D_FULLSHOT_EVERY`: punch (`Punching_4`, arm extended), pistol/shot with recoil, jump
-(`state 15`, `Jumping_5`, frames 1–7), molotov/grenade (throw = `Punching_4`). `tools/pedpose.py` updated to
+(`state 15`, `Jumping_5`, frames 1–7), molotov/grenade (throw = `Punching_4`). `tools/models/pedpose.py` updated to
 the new `JointAnim` and new modes (`punch`, `throw`, `gun1`, `gun2`, `throwwalk`, `recoil`, `run`) — offline strips
 match the prototype; in `frame3d` the model test has `REG2_3D_TESTPUNCH`, `REG2_3D_TESTRECOIL`, `TESTWEAPON=3`.
 
 **Verification:** `cmake --build build-3d-linux`, hidden smoke `[models3d] 92 models, 190467 triangles, 0 failed`,
-`python3 tools/upstream_report.py --check` green (marker `lit` moved closer to the hunk, ledger `gbh_api.cpp`
+`python3 tools/repo/upstream_report.py --check` green (marker `lit` moved closer to the hunk, ledger `gbh_api.cpp`
 69→85 lines, new files `tdsprites.*`, `scene_shader.*`, `lighting3d.*`). Screenshots and strips in `/tmp` (to be cleaned up).
 
 ## Turn 157 — why 3D shadows are blurrier and less detailed than in top-down: near sun cascade + sprites in the 3D depth pass
@@ -5097,7 +5097,7 @@ no acne). 3D top-down view of roofs (`TOPDOWN3D`, distance 12): roofs clean, no 
 **Files:** `port/src/frame3d.cpp`, `port/renderer/pass3d.cpp`, `port/renderer/models3d_draw.cpp`,
 `port/renderer/world3d.cpp`, `port/renderer/gl_renderer.cpp`, `docs-3d/STATUS-3D.md`, `docs-3d/README-3D.md`.
 **Verification:** `cmake --build build-3d-linux`, hidden smoke `[models3d] 92 models, 190467 triangles, 0 failed`,
-`python3 tools/upstream_report.py --check` green (no new upstream hunks). Test files `/tmp/lv3` removed.
+`python3 tools/repo/upstream_report.py --check` green (no new upstream hunks). Test files `/tmp/lv3` removed.
 
 ## Turn 159 — cars in top-down cast shadow with a 3D model instead of a sprite card
 
@@ -5138,7 +5138,7 @@ car's silhouette (visible on the road, because the shadow is long and on a clean
   unchanged (fences, street lamps, pedestrians still as cards); top-down frame time (offscreen, `GTA2_PRESENT_LOG`):
   p50 7,48 ms with car models vs 7,56 ms without — within noise.
 **Files:** `port/renderer/models3d_draw.hpp/.cpp`, `port/src/frame3d.cpp`, `docs-3d/STATUS-3D.md`,
-`docs-3d/README-3D.md`. `python3 tools/upstream_report.py --check` green. Test files `/tmp/lv3` removed.
+`docs-3d/README-3D.md`. `python3 tools/repo/upstream_report.py --check` green. Test files `/tmp/lv3` removed.
 
 ## Turn 160 — camera does not enter walls (collision with wall words, not only with lid)
 
@@ -5218,7 +5218,7 @@ the query from the sprite's position hit the car model above it → the bodywork
 
 ### Turn 162 — lighter and sharper cars, TPP camera does not hide the character or jam into walls, A/D = strafe
 
-**1. Car geometry (−31 % triangles, same outline).** `tools/blender/build_car.py`: `rounded_section` default
+**1. Car geometry (−31 % triangles, same outline).** `tools/models/blender/build_car.py`: `rounded_section` default
 `arc` 6→3, `dome_section` (beetle) 8→5, `wheel` `sides` 10→8, wheel pad `sides` 12→8 and `hub=False`
 (the hub is hidden anyway), pipes 10/12→8, thin exhausts 8→6, `PROFILE_TOLERANCE` 0,004→0,0055. All 83 cars
 rebuilt from the same specs (Blender 5.3): **168 260 → 116 288 triangles (−31 %)**; `modelsheet.py --check`
@@ -5279,7 +5279,7 @@ Added `REG2_3D_STRAFETEST=1` (only A 10–70, then only S 70–130, log `[strafe
 - hidden smoke `[models3d] 92 models, 138495 triangles, 0 failed`, exit 0; `upstream_report.py --check` green
   (twin_stick.cpp 109 lines, markers on new hunks).
 
-**Files:** `tools/blender/build_car.py`, `assets/models/car_*.glb` (83), `port/renderer/models3d_draw.cpp`,
+**Files:** `tools/models/blender/build_car.py`, `assets/models/car_*.glb` (83), `port/renderer/models3d_draw.cpp`,
 `port/src/frame3d.cpp`, `port/src/twin_stick.cpp`, `docs-3d/{STATUS,README,UPSTREAM}-3D.md`,
 `docs-3d/upstream/twin_stick.cpp.diff`. `/tmp/lv3` cleaned up.
 
@@ -5306,7 +5306,7 @@ Now `w = view.z` (without clamping), `clip.xy` without multiplying by z — hard
 in `pass3d.cpp` changed from (0,35, 220) to **(0,05, 220)**, so the camera can approach closer to a wall without
 texture penetration.
 
-**Bushes.** `tools/blender/build_tree.py` → `build_bush()` rewritten: `bush_0` (`objects::bush_11`) is a low
+**Bushes.** `tools/models/blender/build_tree.py` → `build_bush()` rewritten: `bush_0` (`objects::bush_11`) is a low
 bush ~0,34×0,30 cell (bounds x −0,174..0,163, z −0,157..0,158, y −0,002..0,295), 353 tri; `bush_1`
 (`moving_bush_123`) ~0,38×0,44 with trunk and branches, 370 tri. Both have visible stumps/branches and bottom
 vertices on the ground (`y = −0,002`) — they do not float. Models installed in `assets/models/bush_0.glb` and
@@ -5320,11 +5320,11 @@ turn and now works on the correct models.
 - `REG2_3D_TESTBUSH=1`: log `[render3d] test bush: spawned ...`, `[objdbg] object 11 drawn as bush model 0`,
   `[models3d] 92 models, 138176 triangles, 0 failed` (319 tri fewer from the bushes); screenshots from the side and from above — the bush
   stands on the ground by the wall, size like the character;
-- hidden smoke exit 0; `python3 tools/upstream_report.py --check` green (no changes to upstream files in this
+- hidden smoke exit 0; `python3 tools/repo/upstream_report.py --check` green (no changes to upstream files in this
   turn — `twin_stick.cpp` unchanged since turn 162).
 
 **Files:** `port/renderer/shader_common.cpp`, `port/renderer/pass3d.cpp`, `port/src/frame3d.cpp`,
-`tools/blender/build_tree.py`, `assets/models/bush_0.glb`, `assets/models/bush_1.glb`,
+`tools/models/blender/build_tree.py`, `assets/models/bush_0.glb`, `assets/models/bush_1.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv3` cleaned up.
 
 ### Turn 164 — sprite orientation as in the original `Sprite::Draw`, phone booth as a 3D model
@@ -5364,7 +5364,7 @@ The change applies to all billboards (objects, pickups, car/ped fallbacks, `REG2
 in the 3D top-down view (audit) it restores consistency with the game's own frame. In TPP the art stands upright instead of lying down
 at the object's angle; in 2D top-down nothing changes (the game draws its own layer).
 
-**Booth model (`tools/blender/build_phone.py` → `assets/models/obj_0.glb`).** The old `obj_0.glb` (script
+**Booth model (`tools/models/blender/build_phone.py` → `assets/models/obj_0.glb`).** The old `obj_0.glb` (script
 `make_phonebooth.py`, 1008 tri) had its origin at half height, 1,9 cells tall (4,5× the pedestrian, 0,42)
 and was offset 0,58 cells from the centre — once hooked up it would stand like a tower half buried in the ground. New model:
 0,48 × 0,46 × **0,61** cells (footprint within the sprite's 0,50 × 0,47 and the object collision, a head taller than the
@@ -5392,10 +5392,10 @@ the sprite-mode return), so 2D comparisons remain possible.
   (dark housing + steel frame), orange handset on the left post, handle; the booth stands on the ground,
   height ~1,5× the player;
 - `REG2_3D_SPRITES=1` TPP: exit 0, billboards stand upright; `TOPDOWN3D` exit 0;
-- `python3 tools/upstream_report.py --check`: green (no changes in upstream files in this turn).
+- `python3 tools/repo/upstream_report.py --check`: green (no changes in upstream files in this turn).
 
 **Files:** `port/renderer/models3d_draw.cpp`, `port/renderer/models3d_draw.hpp`, `port/renderer/models3d.cpp`,
-`port/src/frame3d.cpp`, `tools/blender/build_phone.py` (new), `tools/blender/make_phonebooth.py` (removed),
+`port/src/frame3d.cpp`, `tools/models/blender/build_phone.py` (new), `tools/models/blender/make_phonebooth.py` (removed),
 `assets/models/obj_0.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv4` cleaned up.
 
 ### Turn 165 — cables over the street do not fall apart in 3D (wire tiles stay flat)
@@ -5474,7 +5474,7 @@ triangles, 0 failed`). `upstream_report.py --check`: green.
 **Report.** Fix the booth model: it should be open, add a handset inside and let only it glow when the
 phone rings.
 
-**Model (`tools/blender/build_phone.py` → `assets/models/obj_0.glb`).** Instead of a glass box with panes
+**Model (`tools/models/blender/build_phone.py` → `assets/models/obj_0.glb`).** Instead of a glass box with panes
 (which in TPP were opaque anyway and read as a closed booth) the booth is now **open**: plinth,
 four posts, a full rear wall and low side panels (down to y=0.20), front and upper parts of the sides open, roof with
 a sign. Inside on the rear wall: apparatus (dark housing), steel keypad with 12 buttons, coin mechanism,
@@ -5499,7 +5499,7 @@ emission.
   emission, whole booth dark; side view (`YAW=1.5708`) shows the open interior and the low side panel;
 - `[models3d] 92 models, 137624 triangles, 0 failed`, exit 0; 2D/top-down unchanged (there the game draws sprites).
 
-**Files:** `tools/blender/build_phone.py`, `assets/models/obj_0.glb`, `port/renderer/models3d_draw.{hpp,cpp}`,
+**Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`, `port/renderer/models3d_draw.{hpp,cpp}`,
 `port/src/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv7` cleaned up.
 
 ## Turn 168 — shimmering cut-out texture takes priority over the wall, taller Schmidt, car textures scaled on the fly, camera on ramps
@@ -5564,13 +5564,13 @@ its surface along the whole length. **Verification (hidden, `wil`):**
   flat ground `146.0 14.4`, `CAMDIST=0.63`: 0.63 (unchanged).
 
 **Other:** `[models3d] 92 models, 137648 triangles, 0 failed` (wil and bil, exit 0), `car models: 83 vehicles,
-0 without a model`; `tools/upstream_report.py --check` green. **Files:** `port/renderer/world3d.cpp`,
+0 without a model`; `tools/repo/upstream_report.py --check` green. **Files:** `port/renderer/world3d.cpp`,
 `port/renderer/gl_funcs.hpp`, `port/renderer/models3d_draw.cpp`, `port/src/frame3d.cpp`,
-`tools/blender/build_car.py`, `assets/models/car_036.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv8` cleaned up.
+`tools/models/blender/build_car.py`, `assets/models/car_036.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv8` cleaned up.
 
 ## Turn 169 — more open phone booth rotated like the sprite; car body details computed from cross-sections
 
-**1. Phone booth (`tools/blender/build_phone.py` → `assets/models/obj_0.glb`).**
+**1. Phone booth (`tools/models/blender/build_phone.py` → `assets/models/obj_0.glb`).**
 Report: "design the booth model more open like the sprite and rotate it accordingly, so it faces the same
 side as the sprite". Comparison with the 2D frame (`REG2_2D_SELFTEST`/`REG2_2D_SHOT` at 158.5,138.5, sprite 510/511):
 from above the sprite is a **U** of blue frame — a thick strip at the back (north), two side strips to the front edge,
@@ -5590,7 +5590,7 @@ keypad, coin mechanism and orange-glowing handset; top view above the booth — 
 and the handset on it; `[models3d] 92 models, … 0 failed`; `REG2_3D_TESTPHONE=1` (non-ringing state) unchanged —
 beige handset, no emission.
 
-**2. Vehicle body details (`tools/blender/build_car.py`, all 83 cars).**
+**2. Vehicle body details (`tools/models/blender/build_car.py`, all 83 cars).**
 Report: "more detail while keeping optimization, without too many protruding and uneven elements —
 work it out properly". A common detail set computed from the **exact cross-section that the loft built**
 (`section_half_at` + `rounded_half_at` / `dome_half_at` with the same `half_width`, `y_bottom`, `y_top`,
@@ -5620,7 +5620,7 @@ Visual verification `modelsheet.py --size 512` on 0/8/23/34/36/41/63/79: strips 
 handles on the door panels, mirrors by the A-pillar, markers and plates at the ends — nothing stands beside the body.
 **Other:** hidden smoke `[models3d] 92 models, 147584 triangles, 0 failed` (`wil`, exit 0),
 `car models: 83 vehicles, 0 without a model`; `upstream_report.py --check` green.
-**Files:** `tools/blender/build_phone.py`, `assets/models/obj_0.glb`, `tools/blender/build_car.py`,
+**Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`, `tools/models/blender/build_car.py`,
 `assets/models/car_*.glb`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv9` cleaned up.
 
 
@@ -5679,13 +5679,13 @@ dense blocks y 0..31, x 32..223; `wil` — 12 textures, 4860 cells (first 54.0 l
   camera at `z = 1`, so city level 1 covers water at level 0 — water itself can't be captured in top-down here without changing camera
   height, but the scene program, lighting and tiles draw correctly);
 - smoke `wil`/`bil`: `[models3d] 92 models, 147584 triangles, 0 failed`, exit 0; `water: 12 tile textures…`;
-  `tools/upstream_report.py --check` green (26 upstream files, all hooks `ok`).
+  `tools/repo/upstream_report.py --check` green (26 upstream files, all hooks `ok`).
 **Files:** `port/renderer/scene_shader.cpp`, `port/renderer/scene_shader.hpp`, `port/renderer/world3d.cpp`,
 `port/renderer/gl_renderer.cpp`, `port/src/world3d_bake.cpp`, `docs-3d/{STATUS,README}-3D.md`.
 
 ## Turn 171 — smaller phone booth, continuous flamethrower stream in TPP, car optimization
 
-**1. Phone booth too large relative to NPC (`tools/blender/build_phone.py` → `assets/models/obj_0.glb`).**
+**1. Phone booth too large relative to NPC (`tools/models/blender/build_phone.py` → `assets/models/obj_0.glb`).**
 Report: "the 3d model is too large relative to npc". Measurements: the phone sprite has a 32 × 30 px canvas (0.50 × 0.47
 cell), but the **opaque artwork** in it is 25 × 29 px = **0.39 × 0.453** cell (alpha bbox from the `code_obj1` atlas,
 frame `510`), and the 3D pedestrian stands **0.36** cell tall (`ReadPedLook`: rig 0.422 × 0.85). The previous booth
@@ -5743,10 +5743,10 @@ Fixes:
 
 **Verification:** hidden smoke `bil`/`wil`: `[models3d] 92 models, 147584 triangles, 0 failed`, `car models: 83
 vehicles in the table, 0 without a model`, exit 0; no shader errors in logs; `REG2_3D_CARTEXSCALE=1` and
-`REG2_3D_SPRITEUPSCALE` work; `tools/upstream_report.py --check` green (0 changes in upstream files in this
+`REG2_3D_SPRITEUPSCALE` work; `tools/repo/upstream_report.py --check` green (0 changes in upstream files in this
 turn); screenshots: booth vs player (`phone_after.png`), flame stream (frames 24..52), test car 36 with plan texture,
-wil after culling. **Files:** `tools/blender/build_phone.py`, `assets/models/obj_0.glb`,
-`tools/blender/build_car.py`, `assets/models/car_*.glb`, `port/src/frame3d.cpp`,
+wil after culling. **Files:** `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
+`tools/models/blender/build_car.py`, `assets/models/car_*.glb`, `port/src/frame3d.cpp`,
 `port/renderer/models3d_draw.cpp`, `port/renderer/models3d_draw.hpp`, `docs-3d/{STATUS,README}-3D.md`.
 `/tmp/lv11` cleaned up.
 
@@ -5780,7 +5780,7 @@ Two causes:
   (`CAMAT=100,8,0 YAW=3.14159 PITCH=-0.35 CAMDIST=5`) — still not blown out, glints and waves readable;
   classic mode still flat.
 
-**3. Phone booth: size like the rotated sprite (`tools/blender/build_phone.py`, `assets/models/obj_0.glb`).**
+**3. Phone booth: size like the rotated sprite (`tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`).**
 Report: "its size should be the same as the sprite". The phone carries rot 360 (90°; `kAng16ToRadians =
 2π/1440`), and the sprite's opaque artwork is 25 × 29 px (0.39 × 0.453 cell): after rotation the 25-pixel side
 (depth from the opening to the wall) goes to **world y**, and the 29-pixel one to **world x**. Turn 171 had these axes
@@ -5817,10 +5817,10 @@ remained.
 `car models: 83 vehicles in the table, 0 without a model`, `world baked: bil 359272 / wil 298557 triangles`
 (~1.6–2.8 thousand fewer tree-block triangles), exit 0; `GTA2GL_STATS=30`: `bil` 66.4 fps / `gpu wait` 10.5 ms,
 `wil` 65.5 fps / 11.8 ms (no regression vs turn 171); modern top-down (`REG2_2D_SELFTEST` on the bridge) — bake
-passes, no shader errors; `tools/upstream_report.py --check` green (26 upstream files, `ok`).
+passes, no shader errors; `tools/repo/upstream_report.py --check` green (26 upstream files, `ok`).
 **Files:** `port/src/world3d_bake.cpp`, `port/renderer/world3d.cpp`, `port/renderer/world3d_capture.hpp`,
 `port/renderer/scene_shader.cpp`, `port/renderer/gbh_api.cpp`, `port/renderer/models3d_draw.cpp`,
-`port/src/frame3d.cpp`, `tools/blender/build_phone.py`, `assets/models/obj_0.glb`,
+`port/src/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv12` cleaned up.
 
 ## Turn 173 — fixing model loading in TPP, water as a rippling sheet with world reflection (no stripes)
@@ -5867,7 +5867,7 @@ Report: "water shader looks striped, more like a rippling sheet — diagonal str
 organic, moving clumps/patches of waves and reflection of wall/sky (harbor), calmer sheet with reflections (bridge);
 no shader errors; `REG2_3D_TPP=1` normal start: models are back; top-down start without errors; smoke
 `bil`/`wil`: `92 models, 147584 triangles, 0 failed`, `car models: 83, 0 without`, exit 0;
-`tools/upstream_report.py --check` green. **Files:** `port/renderer/models3d_draw.cpp`,
+`tools/repo/upstream_report.py --check` green. **Files:** `port/renderer/models3d_draw.cpp`,
 `port/renderer/scene_shader.cpp`, `port/renderer/pass3d.{hpp,cpp}`, `port/renderer/world3d.cpp`,
 `port/renderer/world3d_capture.hpp`, `port/renderer/shader_common.cpp`, `port/src/world3d_bake.cpp`,
 `port/src/frame3d.cpp`, `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv13` cleaned up.
@@ -5908,7 +5908,7 @@ which in the shader looked like a flicker/switch. Now:
 Verification: `wil`, `REG2_3D_HOUR=23 REG2_3D_LAMPDBG=1` — `[lampdbg] lights share 1.00, 32 lights`, full list
 of 32 lights, no shader errors, exit 0, night screenshot correct.
 
-**3. More details and "textures" in the booth model (`tools/blender/build_phone.py`, `assets/models/obj_0.glb`).**
+**3. More details and "textures" in the booth model (`tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`).**
 Report with a blue public payphone proposal: details from the reference added, without changing the outline (0.453 wide × 0.39
 deep × 0.446 high), the front at -x or the open alcove: **1104 tri** (was 408), **9 materials** (new
 `booth_label`, `booth_ink`, `booth_steel_dark`, `booth_key`):
@@ -5927,10 +5927,10 @@ shelf, handset visible; `[models3d] 92 models, 148280 triangles, 0 failed` (+696
 **Final verification:** build `cmake --build build-3d-linux -j16` clean; hidden smoke `bil`/`wil` normal
 TPP start (`REG2_3D_TPP=1 REG2_3D_MAXFRAMES=60`): exit 0, `92 models, 148280 triangles, 0 failed`,
 `car models: 83 vehicles in the table, 0 without a model`, `world baked: bil 358936 / wil 297793`;
-`REG2_2D_SELFTEST` on `wil` — exit 0; top-down 3D on the lamps — flat; `tools/upstream_report.py --check`
+`REG2_2D_SELFTEST` on `wil` — exit 0; top-down 3D on the lamps — flat; `tools/repo/upstream_report.py --check`
 green (26 upstream files, 33 forks). **Files:** `port/src/world3d_bake.cpp`, `port/renderer/world3d.cpp`,
 `port/renderer/world3d_capture.hpp`, `port/renderer/shader_common.cpp`, `port/renderer/pass3d.cpp`,
-`port/src/frame3d.cpp`, `tools/blender/build_phone.py`, `assets/models/obj_0.glb`,
+`port/src/frame3d.cpp`, `tools/models/blender/build_phone.py`, `assets/models/obj_0.glb`,
 `docs-3d/{STATUS,README}-3D.md`. `/tmp/lv14` cleaned up.
 
 ## Turn 175 — assets in sections, SHADERS/3D VIEW options, night shadow and light range, stable 3D audio
@@ -5966,7 +5966,7 @@ state, `AIL_set_3D_sample_info` rejects empty samples; `sound_obj::AddSampleToRe
 
 **Verification:** `tools/build3d.sh` clean; smoke `wil` (without `REG2_3D_TPP`): default TPP starts, 92 models,
 `3D sound: OpenAL Soft`; option `port_3d_shaders=0` → classic mode without error; `port_view_3d=0` +
-`REG2_2D_SELFTEST` → top-down start, screenshot saved; `tools/upstream_report.py --check` green (all hunks
+`REG2_2D_SELFTEST` → top-down start, screenshot saved; `tools/repo/upstream_report.py --check` green (all hunks
 marked); `/tmp/lv15` cleaned up.
 
 ## Turn 176 — clean runtime (binary + libraries + assets), larger shadow range and 64 lights in 3D
@@ -6025,12 +6025,12 @@ no shader errors, night screenshot correct, exit 0. `/tmp/lv16` cleaned up.
   `EndLampShadowPass`).
 **Verification:** `tools/build3d.sh` clean; nightly smoke `wil` (23:00): `[lampshadow] 4 slots active` with four
 different street lamps in the slots, no GL errors (`[modeldbg] err 0`), `REG2_3D_LAMPSHADOWVIEW=1` shows shadows of
-several lamps at once, `FULLSHOT` screenshot correct; 350-frame run down the street without shader errors; `tools/upstream_report.py
+several lamps at once, `FULLSHOT` screenshot correct; 350-frame run down the street without shader errors; `tools/repo/upstream_report.py
 --check` to be checked at the end; `/tmp/lv17` cleaned up.
 
 ## Turn 178 — B-Type roof and generators, coordinate HUD (F5), shadows independent of camera rotation, audit and optimizations
 
-**1. B-Type: roof overlapping the window (`tools/spritescan.py`, `tools/blender/build_car.py`).**
+**1. B-Type: roof overlapping the window (`tools/cars/spritescan.py`, `tools/models/blender/build_car.py`).**
 Cause: `_reconcile_cabin` accepted the window bands measured from the artwork only when the offset from the game table
 (`front_window`/`rear_window`, side-window positions) fell into the band with a tolerance of 3% of the length. For B-Type
 the artwork gives window 41..46, roof 47..113, rear 114..117, while the table gives 34/106 — both bands were rejected and replaced
@@ -6041,7 +6041,7 @@ is now an arc (`0.045·sin` across three stations) with a smooth `smoothstep` on
 and `cabin_station` no longer lets fastbacks (A-Type/Z-Type) flip the cross-section at the rear deck — the audit no longer
 finds a single triangle with a flipped normal (there were 4).
 
-**2. Model generator audit and optimization (`tools/build_models.py`, `tools/blender/build_car.py`).**
+**2. Model generator audit and optimization (`tools/models/build_models.py`, `tools/models/blender/build_car.py`).**
 After the build `build_models.py` counts and prints triangles per family (audit cars/objects/peds/vegetation/total).
 Result after the changes: 92 models, **146,392 triangles** (was 148,280), cars 124,408 (average 1499, max 2766 —
 Bug; Beetle got 7 fender stations instead of 9 and `dome_section arc=5`, threebox windows 4 stations instead of 5).
@@ -6068,12 +6068,12 @@ camera.
   cell (27 neighbouring buckets, because points within tolerance may lie on a bucket boundary).
 
 **Verification:** `tools/build3d.sh` clean, 92 models / 146,392 tri / 0 failed; nightly smoke `wil` with 4 lamp
-slots, no GL errors; `REG2_3D_YAW` 0/90/180 → the same slots; coords 0/1 screenshots; `tools/upstream_report.py
+slots, no GL errors; `REG2_3D_YAW` 0/90/180 → the same slots; coords 0/1 screenshots; `tools/repo/upstream_report.py
 --check` green (checked at the end); `/tmp/lv18` cleaned up.
 
 ## Turn 179 — Z-Type/A-Type roof, beacons, gang logo on the roof, night lamp shadows in top-down
 
-**1. Z-Type / A-Type: "roof too short, whole window on the bonnet" (`tools/blender/build_car.py`).**
+**1. Z-Type / A-Type: "roof too short, whole window on the bonnet" (`tools/models/blender/build_car.py`).**
 Cause: `build_threebox` for `fastback` pulled back the front edge of the roof by 14% of its length (`roof_front +=
 (roof_back - roof_front) * 0.14`) — in Z-Type (70) and A-Type (42) this shortened the roof by 6–7 rows, and stretched
 the entire windscreen band up onto the roof (a dark arc on the roof and glass on the bonnet in the user's screenshots).
@@ -6082,7 +6082,7 @@ the list of cars with the shortest roof / longest window (Beamer/T-Rex/Arachnid/
 Miara, Meteor 47/48, Hachura, Trance-Am, Rumbler) was checked with `modelsheet.py` sheets — apart from the fastbacks none
 had glass on the bonnet; their bands are measured from the artwork and remain.
 
-**2. Beacons on special vehicles (`tools/blender/build_car.py`, `port/renderer/models3d_draw.cpp`).**
+**2. Beacons on special vehicles (`tools/models/blender/build_car.py`, `port/renderer/models3d_draw.cpp`).**
 New materials `car_beacon_red` / `car_beacon_blue` / `car_beacon_amber` and geometry: a bar with a base, two
 lenses and a chrome divider for `police`/`medicar`/`swat`; for `fire` a chrome housing and a domed
 amber lens at the front of the ladder. Renderer: the lenses do not take the paint colour from the sprite (`CarSlot`),
@@ -6117,11 +6117,11 @@ Z-Type/A-Type roof in place, beacon bars visible (red/blue, amber); `build3d.sh`
 nightly TPP `wil` (23:00) Z-Type with TESTSKIN: long roof, short window, no shader error; police frames every 2
 frames: the red/blue lens lights up alternately and turns off in the off phase; top-down `wil` with lamps:
 `4 slots active`, street lamp shadow in the pool (difference with/without `NOLAMPSHADOW` average 9.9/255), no straight cut at
-the map edge; `tools/upstream_report.py --check` green; `/tmp/lv`, `/tmp/rev*` cleaned up.
+the map edge; `tools/repo/upstream_report.py --check` green; `/tmp/lv`, `/tmp/rev*` cleaned up.
 
 ## Turn 180 — sprite paint analysis pixel by pixel, 8 lamp shadow slots
 
-**1. Car paint instead of washed-out reflections (`tools/spritemap.py`, `port/renderer/models3d_draw.cpp`).**
+**1. Car paint instead of washed-out reflections (`tools/cars/spritemap.py`, `port/renderer/models3d_draw.cpp`).**
 `ReadCarLook` took the dominant colour of the body rectangle (`kDominant`), and sprites are dominated by bright reflections —
 Taxi came out white, Z-Type light beige. The new analyser splits pixels with k-means k=5 (initialized with luminance
 quantiles), picks the median of the paint cluster (narrowed by chromaticity), determines the paint mask
@@ -6129,7 +6129,7 @@ quantiles), picks the median of the paint cluster (narrowed by chromaticity), de
 `paintBase * detail`, where the detail is a 5×5 high-pass over opaque pixels (clamp 0.58–1.42); the outline stays raw.
 `SpriteTexture(mPlanKey, carPaint=true)` normalizes `mSource` before building rim/end, `CarPaintSample` returns the paint
 base for `ReadCarLook`, and `EnsureSpriteEntry` can process an entry created earlier as a billboard
-(`mNeedsUpload`). `tools/spritemap.py` does the same analysis offline (class/material maps, normalized
+(`mNeedsUpload`). `tools/cars/spritemap.py` does the same analysis offline (class/material maps, normalized
 albedo, debug PNG per sprite). `REG2_3D_CARPAINT=0` disables normalization (A/B), `REG2_3D_CARPAINTDBG=1` logs
 `[carpaint]`.
 
@@ -6171,7 +6171,7 @@ trusses); no avalanche of new walls.
 `wil` × 2 camera directions (16 screenshots, day 12:00): differences >12/255 only on the HOTEL sign (0.40% of pixels),
 the balcony view (2.64% — the hole filled) and minor animations (<0.4% in the others); no new textures in
 the corners. `156,148` screenshot in TPP: "HOTEL" readable from the north; `155,160` screenshot yaw 90°: wall behind the truss closed.
-`tools/upstream_report.py --check` green; `/tmp/lv2` cleaned up at the end.
+`tools/repo/upstream_report.py --check` green; `/tmp/lv2` cleaned up at the end.
 
 ## Turn 182 — night shadows hug objects, 12 slots, 1024² and no model self-shadow
 
@@ -6198,11 +6198,11 @@ car without stripes, underbody shadow hugs the wheels and extends away from the 
 (waypoint `157 150`) has a shadow starting at the feet; street lamp/pole gives a consistent shadow on the road. Top-down
 (`REG2_3D_TOPDOWN3D=1`) same scene: post and pedestrian shadow renders in both modes. 50 TPP
 headless frames: 11.1 s with 12 maps 1024² (previously 8.0 s with 8 maps 512²), no shader errors.
-`tools/upstream_report.py --check` green; `/tmp/lv3` cleaned up.
+`tools/repo/upstream_report.py --check` green; `/tmp/lv3` cleaned up.
 
 ## Turn 183 — per-pixel car windows, glass/paint class in the renderer, side windows below the roof line
 
-**1. Per-pixel classification in the analyser.** `tools/spritescan.py` now shares `paint_base`/`paint_layers` functions
+**1. Per-pixel classification in the analyser.** `tools/cars/spritescan.py` now shares `paint_base`/`paint_layers` functions
 with `spritemap.py` (k-means k=5 by luminance quantiles, chromaticity + brightness) and additionally requires
 that a paint pixel has at least **60% saturation** of the paint sample — dark, neutral glass (e.g. car 0's windows
 and Schmidt's glass roof) stops being confused with paint. `parts.glass_mask`/`roof_mask` are built from this
@@ -6218,7 +6218,7 @@ as `mClassId` at the sprite's original resolution with `GL_NEAREST` filtering; `
 middle of the bonnet), `R` enables glass on window pixels even outside the rectangular band of the geometry. Texture normalization
 (still `AnalyzeCarSpritePaint`) uses the same saturation threshold, so windows are not repainted as paint.
 
-**3. Geometry: side windows no longer reach the roof (`tools/blender/build_car.py`).** In `build_threebox`
+**3. Geometry: side windows no longer reach the roof (`tools/models/blender/build_car.py`).** In `build_threebox`
 `roof_rail = cabin_top − 0,26·(cabin_top − belt)`; side glass is only on nearly vertical walls
 (`|n.x| > 0,5`, `|n.y| < 0,20`) between `cabin_bottom` and `window_top` (for normal cars `window_top = roof_rail`,
 for `canopy` still `cabin_top`) and in the zone between the A/C pillars (with a cut-out for the B pillar); door windows
@@ -6233,7 +6233,7 @@ material, not geometric), 146,532 total, audit clean; `modelsheet.py` for 000/03
 the roof is paint, only thin strips of side windows on the edge, and 036 (Schmidt) still has a fully glass roof;
 Beetle 008 has visible front/rear and side windows. In the game (`wil`, day 13:00, TPP, `TESTCAR=37/0/36/70` with
 `TESTSKIN`): no shader errors, painted roof, dark windows, 036 with a dark glass roof; test
-`REG2_3D_CARPAINTDBG` with no change to the paint base; `tools/upstream_report.py --check` green.
+`REG2_3D_CARPAINTDBG` with no change to the paint base; `tools/repo/upstream_report.py --check` green.
 
 ## Turn 184 — night without moon shadows, fixed street lamp shadows, smoothed camera on ramps
 
@@ -6309,17 +6309,17 @@ Moon shadow is still disabled at night (turn 184), the sun in daytime is still d
 `NOLAMPSHADOW=1` = 96,576 pixels darker by >8/255 (lamp shadows work), no shader errors in TPP and
 top-down (`REG2_3D_TOPDOWN3D=1`).
 
-**3. Per-pixel car parts analyser (`tools/carparts.py`).** The new module adds a full parts map to `SpriteParts`:
+**3. Per-pixel car parts analyser (`tools/cars/carparts.py`).** The new module adds a full parts map to `SpriteParts`:
 `hood`, `roof`, `trunk`, `glass`, `side_glass`, `door_left/right`, `lamp_front/rear`,
 `bumper_front/rear`, `grille`, `mirror`, `detail`, `trim`, `tyre`, `rim`. The masks are contiguous pixel regions
 (not rectangles), with contour profiles `[z, x_left, x_right]` for lamps, grilles, mirrors and details (vents,
-ornaments/chrome on the bonnet, roof and boot). `tools/cars.py --dump-spec` saves the result as `spec["parts"]`;
-`tools/spritemap.py` adds a `parts` panel to the audit; `tools/carparts.py --atlases ... --cars ... --out ...`
+ornaments/chrome on the bonnet, roof and boot). `tools/cars/cars.py --dump-spec` saves the result as `spec["parts"]`;
+`tools/cars/spritemap.py` adds a `parts` panel to the audit; `tools/cars/carparts.py --atlases ... --cars ... --out ...`
 writes `parts_NNN.png` and `parts.json`. `spritescan._find_wheels` was fixed: a dark strip on the car's side is no longer
 counted as a tyre (on B-Type a 57 px blob ate the roof — now a size/aspect limit + a window around the axle from the
 `front_wheel`/`rear_wheel` table), after deduplication 71 cars have 4 wheels, 9 have 2, 3 have 3, none have 0 (there were 12 zeros).
 
-**4. Generator (`tools/blender/build_car.py`) and textures.** `add_contour_part` builds thin solids with a contour
+**4. Generator (`tools/models/blender/build_car.py`) and textures.** `add_contour_part` builds thin solids with a contour
 from `profile` (lamps, grille, vents, ornaments — not rectangles); `add_lamps` takes lamps from the per-pixel mask (with
 fallback to the old `lamp_px` per end), `add_simple_bumpers`/`build_threebox`/`build_beetle` take width,
 height and chrome/trim from the bumper mask, `add_front_grille` and the Beetle/Tractor/Tank grilles from the grille profile,
@@ -6348,7 +6348,7 @@ tiles with decorations (street lamps, fences, signs) are drawn with alpha test e
 the shadow has the silhouette of the sprite, not the tile rectangle. A night TPP screenshot confirms a thin, correct street lamp shadow on
 the road (without the wedges of the earlier workaround).
 
-**3. Car generator (`tools/blender/build_car.py`) — larger, rounder bodywork.** Patterns from low-poly tutorials
+**3. Car generator (`tools/models/blender/build_car.py`) — larger, rounder bodywork.** Patterns from low-poly tutorials
 (tenitsky.com "Designing a concept car in Blender", WhatMakeArt "Low Poly Car Modeling", Seven gray Cubes
 "Modeling 3D LOW POLY car in Blender"): wheels and proportions first, symmetry, loops/insets around wheel arches, separate
 panels and bumpers, fender arches, underbody tucked above the wheels. Changes introduced:
@@ -6381,7 +6381,7 @@ edges are still deliberately separate elements (spokes, lamp domes); `reg2` and 
 ## Turn 187 — vertical scale correction for passenger cars (height ~ NPC)
 
 After turn 186 passenger cars were getting too tall: e.g. Romero was 0.41 units, Taxi 0.50, while a ped in the street is
-~0.36 (model 0.422 × look scale 0.85). `tools/blender/build_car.py` now has `passenger_car_height(width,
+~0.36 (model 0.422 × look scale 0.85). `tools/models/blender/build_car.py` now has `passenger_car_height(width,
 profile_height)`: passenger car height is the previous profile × width, but **clamped** around NPC height
 (base 0.33, wider bodies up to 0.38, profile factor 0.85–1.02 preserves lower sports silhouettes).
 It does not raise small cars (min with the previous height), does not touch width or length — plan and IoU do
@@ -6456,7 +6456,7 @@ Assets copied by `reg2_assets`.
   instead of a hard box, while the street lamp shadows (perspective) still do the sharp work.
 - **Turrets rotated by camera/crosshair.** The game keeps the turret angle on an attached sprite (`mOffsetRot`
   of objects `tank_cannon_148`, `water_cannon_114`, `248`; `Car::HandleRoofTurretRotation` + `PortTwinStick::AimTurret`).
-  - `tools/blender/build_car.py`: new materials `car_paint_turret` (base = pivot), `car_trim_turret`,
+  - `tools/models/blender/build_car.py`: new materials `car_paint_turret` (base = pivot), `car_trim_turret`,
     `car_chrome_turret`; tank: dome + barrel, fire truck: water cannon on the ladder, Armed Land Roamer
     (`style == "jeep"`): MG on the roof ring.
   - `port/renderer/models3d_draw.cpp`: `GpuMesh::mTurret` + pivot from mesh `car_paint_turret` (shared for the whole
@@ -6478,7 +6478,7 @@ Done in this session: `diagnose-latest-game-crash` (hardening of `textureLod`/`s
 
 ## Turn 191 — rear doors cut from the tailgate (not plates) and straight sides of vans/trucks/trailers
 
-- **Integral rear doors.** `tools/blender/build_car.py` no longer adds `add_rear_doors()` panels (removed):
+- **Integral rear doors.** `tools/models/blender/build_car.py` no longer adds `add_rear_doors()` panels (removed):
   `cap_rear=False` in `loft()` leaves the rear end open, and `rear_door_cap()` builds it from the last
   station's section as two halves (left/right side of the centre line) — the rows between the lower and upper door edges are
   the leaves (`car_paint_door_<n>L` / `...R`, a separate material per leaf, so the renderer computes each from its own
@@ -6488,7 +6488,7 @@ Done in this session: `diagnose-latest-game-crash` (hardening of `textureLod`/`s
   show straight through (the hull is closed and backfaces are culled). Five cars with rear doors: Pacifier
   (car_003), G4 Bank Van (car_004), Box Truck (car_007, doors in the cargo wall: `rear_door_ys`), Medicar (car_034),
   SWAT Van (car_052). Verification: `modelsheet --doors` (leaves swung outwards, dark centre) and preview in
-  `tools/modelviewer.py`.
+  `tools/models/modelviewer.py`.
 - **Straight sides of "boxy" vehicles.** The width profile from the top of a sprite of vans/trucks/trailers varies by
   1–3% along the length (e.g. Van: 0.312, 0.328, 0.297, 0.328 over several stations), which gave a wavy wall.
   `straight_side()` in `build_car.py` (for `BOXY_KINDS`: van, bus, apc, truck, tow, pickup, train, tank, trailer,
@@ -6496,16 +6496,16 @@ Done in this session: `diagnose-latest-game-crash` (hardening of `textureLod`/`s
   measured — the side is a plane, while the nose and tail still taper. Plan IoU holds (Box Truck 0.962,
   Bus 0.990, Container 0.965, Tanker 0.985, Van 0.952).
 - Regeneration of 83 cars: **235,375 triangles** (avg 2835.8, max 4154 `car_008`), 92 models **257,359**. Assets
-  copied `reg2_assets`; `tools/modelviewer.py` restarted (fresh stats directory), browser preview:
+  copied `reg2_assets`; `tools/models/modelviewer.py` restarted (fresh stats directory), browser preview:
   straight sides of the van/truck/bus/tanker/container/tank.
 
 ## Turn 192 — door verification with the atlas, door windows, narrower windows, symmetrical decorations
 
-User note: view models in `tools/modelviewer.py` (not through in-game tests).
-- **"Doors" panel in the viewer (key D)**: `tools/modelviewer.py` now reads per-mesh materials `...door_<n>...`
+User note: view models in `tools/models/modelviewer.py` (not through in-game tests).
+- **"Doors" panel in the viewer (key D)**: `tools/models/modelviewer.py` now reads per-mesh materials `...door_<n>...`
   (with `hinge`/`swing` extras), computes the hinge like the renderer and rotates the doors in the vertex shader — doors can be viewed
   open without the game.
-- **Door vs atlas verification (`REG2_3D_DUMPATLAS` → `atlas_car_open.*`, `tools/doors.py`)**: 83 cars, 172 doors —
+- **Door vs atlas verification (`REG2_3D_DUMPATLAS` → `atlas_car_open.*`, `tools/cars/doors.py`)**: 83 cars, 172 doors —
   every door in the model matches the game table and opening frames (side: right/left/rear, z range, hinge).
   G4 Bank Van (004): game table `door_px = [20,22],[-20,22],[64,-40]` (the third wrapped 64→0 = rear wall),
   frames `open_004_d2_*` change rows 6..18 at the top edge of the sprite (rear) and push the leaf out over the
@@ -6579,17 +6579,17 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   TPP (outside the `TopDownLit` block); (3) a guard in `LightSum`: `if (range.y > uint(MAX_LIGHTS) || range.x + range.y >
   uint(LIGHT_INDEX_HEIGHT) * uint(LIGHT_INDEX_WIDTH)) return vec3(0.0);` — new define
   `LIGHT_INDEX_HEIGHT` (`LightIndexRows()`), so a foreign texel cannot loop the GPU.
-- **Schmidt (car_036) — roof like "quarter sphere → half cylinder → half cone".** `tools/blender/build_car.py`,
+- **Schmidt (car_036) — roof like "quarter sphere → half cylinder → half cone".** `tools/models/blender/build_car.py`,
   `teardrop` block (hypercar): the windscreen is a quarter sphere (`sin(t·π/2)` vertically and the same "plan" width
   `0.40 + 0.60·k`), the middle is a half cylinder (constant height and width), and from `roof_back` to `tail_z` a half cone
   (linear height drop `cabin_top → deck_end` and plan narrowing to 38%). New `arch_section()`
   (half-ellipse from the belt line to the crown + a flat floor) instead of `rounded_section`, built with `loft_dome(...,
   section_of=...)`; the cone above the boot is `PAINT` (glass ends at `rear_window_base`). Regen car_036:
-  3644 tri, plan IoU 0.926 (unchanged). Checked in `tools/modelsheet.py` and in the viewer (http://127.0.0.1:8765/).
+  3644 tri, plan IoU 0.926 (unchanged). Checked in `tools/models/modelsheet.py` and in the viewer (http://127.0.0.1:8765/).
   `reg2_assets` copied.
 ## Turn 195 — Schmidt according to the sprite (dome/cupola → cylinder → cone), door handles only on doors, smoother V
 
-- **Schmidt (car_036) — proportions from the sprite article.** Measured from the sprite's luminance (`tools/spritescan.py` +
+- **Schmidt (car_036) — proportions from the sprite article.** Measured from the sprite's luminance (`tools/cars/spritescan.py` +
   brightness map): the greenhouse body opens at row 25 (windscreen), reaches full width from ~34, holds it to
   ~58 and descends to a point at ~92; at its widest it is 24 px out of 40 px of body, i.e. **0.60** of the half-width
   of the body (an ordinary car's cabin takes 0.86). In `build_car.py` the `teardrop` block now builds:
@@ -6648,7 +6648,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 
 ## Turn 198 — Stinger (cockpit bubble), arched windscreens, door handles only on doors
 
-- **Stinger (car_046) is not Schmidt — its own `bubble` shape** (`tools/vehicle_types.py: BODY_SHAPES[46]`,
+- **Stinger (car_046) is not Schmidt — its own `bubble` shape** (`tools/cars/vehicle_types.py: BODY_SHAPES[46]`,
   `build_car.py` `bubble` block in the greenhouse build). The cockpit is a bubble: a dome above the windscreen (row 45→55),
   a half cylinder over the seats (55→~80) and a half cone descending to a ridge on the boot (~80→88). Plan from sprite
   brightness: the cockpit is 30 px out of 60 px of body (0.50 of the half-width), holds that from row 63 to 82 and narrows
@@ -6657,9 +6657,9 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   `extra_levels=(belt, roof_rail)` (thanks to this `cabin_material` sees the side glass band as in an ordinary body),
   the windscreen "shoulder" threshold `screen_shoulder = 0.86` (the bubble is all glass from the belt upward, the sprite draws the windscreen
   as wide as the roof — in the saloon it stays 0.52). Result: 3524 tri, `inv 0`, plan IoU 0.961.
-- **Arched windscreens (`windscreen_bow`).** `tools/spritescan.py: SpriteParts.windscreen_bow()` measures how far
+- **Arched windscreens (`windscreen_bow`).** `tools/cars/spritescan.py: SpriteParts.windscreen_bow()` measures how far
   the front of the glass band recedes at the outermost columns relative to the centre (and at what half-width it was measured),
-  `tools/cars.py` writes it into `glass.windscreen_bow` (`{px, half_px}` in sprite pixels). Measured for 57 cars,
+  `tools/cars/cars.py` writes it into `glass.windscreen_bow` (`{px, half_px}` in sprite pixels). Measured for 57 cars,
   20 have a distinct arch: Meteor 47 — 5.5 px, Meteor 48 — 5.0, Hachura 49 — 4.75, Michelli 53 — 3.75, Trance-Am 62 —
   3.5, Miara 37 — 2.62, Stinger 46 — 2.38, Z-Type 70 — 2.25, B-Type 50 — 1.75, Benson 35 — 1.62, Beamer 5 — 1.53.
   `loft()` and `loft_dome()` got `warp_z(x, z)`: `build_car.py` computes `windscreen_warp` from it — the arch is
@@ -6700,7 +6700,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   of models). Light unchanged (same positions from the game grid, `SceneLampShadow` still matches the slot by
   `uLampPosA`); `uLampShadowPosA` was added = shadow camera position. Effect: car/cable shadow right under the object, pool
   even under the lamp (diff on/off), no shadow band across the street; car lights (beam) unchanged.
-- **Stinger: wider cockpit.** `panels.roof` from `tools/carparts.py` for car_046 is **0.664 of the body width**
+- **Stinger: wider cockpit.** `panels.roof` from `tools/cars/carparts.py` for car_046 is **0.664 of the body width**
   (`width_max 0.667`), glass 0.588 — the earlier `kFull = 0.50` took the bright highlight in the middle of the roof (30 px out of 60 px) for
   the whole cockpit width. Now `kFull = 0.66`, the dome opens 0.70→1.0, the cylinder to `lerp(roof_front, roof_back,
   0.94)`, the cone narrows to `1 − 0.73·t` (0.18 of the body width — the ridge from the article). Body and boot still
@@ -6719,7 +6719,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   opened holes in the sides of the blocks (user: "the sides already have holes"), and other variants (e.g. "do not
   build walls under a ramp" — 4085 walls) tore facades in 3000 places. Ultimately `gapFace` returns to its state before the turn
   (919 patches): in top-down this wall **is there** (confirmed by the user), so in 3D it must be too.
-- **`REG2_3D_API=<port>`** — a TCP command socket in the game (127.0.0.1) + client `tools/gameapi.py`. One line =
+- **`REG2_3D_API=<port>`** — a TCP command socket in the game (127.0.0.1) + client `tools/audit/gameapi.py`. One line =
   command, one line = response: `tp`, `view`, `cam`, `yaw/pitch/dist`, `camfree`, `topdown`, `hour`, `key`,
   `pick <u> <v>`, `shot <plik>`, `state`, `quit`. Description: `docs-3d/TEST-API.md`. Thanks to this a test is one launch
   of the game and any number of places: teleport, camera, screenshot and a **numeric readout of "what is under the pixel"** (`pick`).
@@ -6727,10 +6727,10 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 
 ## Turn 201 — Big Bug (model 38) as a Beetle, not a van
 
-- **Big Bug was built as a `buggy` (one-box)** — `tools/vehicle_types.py` sent model 38 to
+- **Big Bug was built as a `buggy` (one-box)** — `tools/cars/vehicle_types.py` sent model 38 to
   `build_onebox` (van/bus/APC: flat sides, glass band, `top_scale 0.90`), so it looked like a van, although its
   sprite (33) is a Beetle with wide fenders: 0.60 × 0.89 cells, roof 42–90 out of 114 rows like in the Bug (41–84
-  out of 104). Now `beetle` (`tools/vehicle_types.py`: 38 → `("Big Bug", "beetle", "buggy")`), profile from the
+  out of 104). Now `beetle` (`tools/cars/vehicle_types.py`: 38 → `("Big Bug", "beetle", "buggy")`), profile from the
   `beetle` table, spec and model rebuilt.
 - **Big Bug's fenders are in the sprite's plan, not in separate wheel arches.** The sprite is a "peanut": over both axles
   0.297 of the half-width, in the cabin 0.219 (Bug: 0.234 vs 0.219, only 7 %). `build_beetle` put the wheel arch
@@ -6741,8 +6741,8 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   Bug (7 % flare) unchanged — wheel arches as they were.
 - **Result:** car_038 3026 tri, 0.60 × 0.35 × 0.92, plan IoU 0.944 (was 0.945 as "buggy"), no open
   edges apart from doors/windows (292, Bug 300). Checked in the viewer (Big Bug vs Bug from the same camera) and
-  with the `tools/modelsheet.py` sheet (views from 12 sides + version with the painted sprite). Assets copied
-  (`reg2_assets`), tables in `docs-3d/CARS-3D.md` regenerated (`tools/car_anatomy.py`).
+  with the `tools/models/modelsheet.py` sheet (views from 12 sides + version with the painted sprite). Assets copied
+  (`reg2_assets`), tables in `docs-3d/CARS-3D.md` regenerated (`tools/cars/car_anatomy.py`).
 
 ## Turn 202 — wall rule (top-down as the single source of truth), lights in the shader, sun and moon
 
@@ -6791,7 +6791,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   has the rear window, not at a fixed fraction. Result: car_063 4302 tri 0.647 × 0.733 × 1.013 plan IoU 0.909,
   car_064 4282 tri 0.695 × 0.767 × 1.021 IoU 0.914 (cab ~57 % of the length, then the frame).
 - **Model results.** car_008 (Bug) 4322 tri 0.478 × 0.336 × 0.839 IoU 0.959, car_038 (Big Bug) 4090 tri
-  0.604 × 0.353 × 0.917 IoU 0.918. Assets copied (`reg2_assets`), `tools/modelsheet.py` sheets + `--plan`
+  0.604 × 0.353 × 0.917 IoU 0.918. Assets copied (`reg2_assets`), `tools/models/modelsheet.py` sheets + `--plan`
   (model silhouette on the sprite) reviewed.
 
 ## Turn 204 — 128 lights, specular from lamps, ped face
@@ -6891,9 +6891,9 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   beige plate, and the chrome bonnet details (ornaments from the parts map) lay invisible in that slope. The game table
   (`front_window` 17 at `h` 95) and the sprite (`CARS-3D`: nose 0–32 %, windscreen 32–36 %, roof 36–92 %) say that
   Medicar has a **bonnet**: 0–31 % bonnet, 31–35 % windscreen, from 35 % roof.
-- **Profile.** `tools/vehicle_profiles.py`: `("van", "medicar")` → `{"bonnet": 0.31, "bonnet_top": 0.55,
+- **Profile.** `tools/cars/vehicle_profiles.py`: `("van", "medicar")` → `{"bonnet": 0.31, "bonnet_top": 0.55,
   "rake": 0.35}` (new keys `bonnet`/`bonnet_top`, documented in README-3D).
-- **Builder** (`tools/blender/build_car.py`, `build_onebox`): `body_top` builds a flat bonnet cover at the belt
+- **Builder** (`tools/models/blender/build_car.py`, `build_onebox`): `body_top` builds a flat bonnet cover at the belt
   line (front 5 % lower in height, rounded), the windscreen slope only between `bonnet` and `rake`; `body_material`
   puts `GLASS` only on that slope (previously on the whole front); `is_window` counts the cabin glass band from
   the end of the bonnet (no window on the bonnet); the light-bar strip at the start of the roof (`beacon_share`, because with `roof_z0`
@@ -6907,10 +6907,10 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 ## Turn 210 — atlas + door animation frames from the game, glass in van rear doors
 
 - **Atlas and door animations.** Game dump (`REG2_3D_DUMPATLAS=/tmp/lv280/atlas`): 10 pages + `atlas_car_open`
-  (714 frames). `tools/build_atlases.py` produced identical manifests for all existing types (`car`, `car_body`,
+  (714 frames). `tools/atlas/build_atlases.py` produced identical manifests for all existing types (`car`, `car_body`,
   `car_door`, `ped*`, `code_obj*`, `map_obj`, `user`, `font`, `object`, `damage`) and a **new** `open` page (door
   opening frames, `open.json` 96 entries + `open.png`), which was missing from `addons/atlases` — added.
-  `tools/doors.py --dump` measured 83 cars again: `doors.json` unchanged (0 differences).
+  `tools/cars/doors.py --dump` measured 83 cars again: `doors.json` unchanged (0 differences).
 - **Glass in rear doors.** Vans with rear doors (4 G4 Bank Van, 34 Medicar, 52 SWAT Van) had an
   `is_window` band 0.82–0.93 on the side, i.e. a window on the panel at the rear corner, while the door leaves themselves had no glass.
   Now `is_window` returns `not REAR_DOORS` for that band, and `rear_door_cap` (`build_car.py`) puts on each
@@ -6922,7 +6922,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 
 ## Turn 211 — car atlas for upscaling + Medicar details from the sheets
 
-- **Car atlas sheet** (`tools/atlas_sheet.py`, `dumped/car-atlas/`): `cars_native.png` (83 cars at 1:1 scale, without
+- **Car atlas sheet** (`tools/cars/atlas_sheet.py`, `dumped/car-atlas/`): `cars_native.png` (83 cars at 1:1 scale, without
   labels — for upscaling), `cars_labelled.png` (2× with number and name), `car_doors_native.png` (714 door opening
   frames, one row per car), `manifest.json` (rectangles). Source: `addons/atlases` (`car_body`, `open`), so these are
   native game pixels.
@@ -6933,7 +6933,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 
 ## Turn 212 — vegetation: more detail in trees and bushes
 
-- `tools/blender/build_tree.py`: `tree_0` (deciduous) — 5 branches instead of 3, a crown of 11 clumps of different sizes + 8 small
+- `tools/models/blender/build_tree.py`: `tree_0` (deciduous) — 5 branches instead of 3, a crown of 11 clumps of different sizes + 8 small
   tufts at the edge (the outline stops being a sphere), denser meshes (`rings`/`sides`); `tree_1` (coniferous) — 6 tiers
   with a ring of hanging tufts under each (jagged, stepped outline); `tree_2` (palm) — a second, shorter
   leaf ring in the gaps of the first, more segments per leaf; bushes with no structural changes.
@@ -6945,8 +6945,8 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
 
 ## Turn 213 — vegetation: alpha leaf cards (transparent leaves)
 
-- `tools/veg_atlas.py` → `assets/atlases/veg.rgba` + `veg.png` (128×128, 2×2 leaf clumps, alpha).
-- `tools/blender/build_tree.py`: `leaf_card` (a quad with UV in the atlas tile, drawn from both sides), `foliage`
+- `tools/atlas/veg_atlas.py` → `assets/atlases/veg.rgba` + `veg.png` (128×128, 2×2 leaf clumps, alpha).
+- `tools/models/blender/build_tree.py`: `leaf_card` (a quad with UV in the atlas tile, drawn from both sides), `foliage`
   (cards distributed at the golden angle over the clump), a UV layer in each model; the remaining faces with UV `(-1,-1)`.
   `tree_0` 1241 faces, `tree_1` 1604, `tree_2` 275, `bush_0` 275, `bush_1` 284.
 - `port/renderer/models3d_draw.cpp`: third sheet `veg.rgba` (loaded: log `sheet …/veg.rgba: 128x128`),
@@ -6961,7 +6961,7 @@ User note: view models in `tools/modelviewer.py` (not through in-game tests).
   the ramp's top surface (`MarkStairsRange` from the bake, axis 1=x/2=y) and only for tiles from the list; the same tile on a flat surface
   gets no effect. Batch split by key `(texture, alpha, stairs)`. `REG2_3D_NOSTAIRS` for A/B. Checked in 3D:
   the ramp near spawn (159,140 lvl 2, tile 65) has visible steps. Stair atlas: `dumped/tile-atlas/tiles.png` + generator
-  `tools/tile_atlas.py`.
+  `tools/atlas/tile_atlas.py`.
 - **Ped scale.** Instead of the anticipated "cos 45°", the body length from the frame table is taken (lying frames paint the whole
   character on the ground, ~28 px = 0.44 cells): `PedBodyLength()` in `frame3d.cpp`, `mScale = length / 0.422` → ~1.04
   (height ~0.44 cells instead of 0.354). Camera: `kCameraDistance` 0.63 → 0.78, `kFocusHeight` 0.37 → 0.46; guard
@@ -7180,11 +7180,11 @@ silver rim on the sun side, fade-out at the horizon (smoothstep 0.015..0.10) ins
 car plan landed on a row of the radiator grille and turned paint on there) is gone; the `paint` face takes glass from
 the class map only for dark sprite pixels (`cls.r > 0.5 && texLum < 0.32`). Paint from the mask: 0.55 → **0.85**
 (decals and glass aren't covered, the paint is one clean colour with broad shading). `glass` dropped out of `uPlanPaint`
-(glass doesn't sample the plan). `tools/blender/build_car.py`: valves/ornaments sit on the **real surface** of the
+(glass doesn't sample the plan). `tools/models/blender/build_car.py`: valves/ornaments sit on the **real surface** of the
 panel (`deck_surface` from `tub_height()`, previously on the belt line = 10% above the bonnet → the boxes floated),
 detail heights reduced (valve 0.014 → 0.008, ornament 0.024 → 0.014), skin cross-section `arc` 4 → 6 (smoother
-curves). **All 84 cars** rebuilt (avg. 3370 tris). New tool **`tools/render_model.py`** (Blender headless:
-`python3 tools/render_model.py assets/models/cars/car_062.glb --out /tmp/x`) — preview of the solid from 4 sides
+curves). **All 84 cars** rebuilt (avg. 3370 tris). New tool **`tools/models/render_model.py`** (Blender headless:
+`python3 tools/models/render_model.py assets/models/cars/car_062.glb --out /tmp/x`) — preview of the solid from 4 sides
 without the game.
 
 **5. NPCs: lying and falling.** `models3d_draw.cpp` VS: lift of the lying body 0.13 → **0.052** (real thickness of the
@@ -7223,7 +7223,7 @@ mAnimationFrame`, and the engine rotates the direction (`Sprite::mRotation`); `i
 a group of eights. **The player is remap 25 (`ped_remap_player`)** — the same one verified in-game: `ped_211_..._r25` =
 the player's `Standing_2` frame (158 + 53), and `ReadPedLook` logs its colours (shirt 0.20 0.20 0.20, skin 0.65 0.44
 0.31). Remap 0 is the same character in long sleeves — that's why the first version of the sheet (remap 0) didn't
-match the player's bare arms seen in the game. New tool **`tools/player_atlas.py`** (`--dump <REG2_3D_DUMPATLAS>` =
+match the player's bare arms seen in the game. New tool **`tools/atlas/player_atlas.py`** (`--dump <REG2_3D_DUMPATLAS>` =
 pixels straight from the game, `--atlases` = atlas pages, `--remap`, default 25) produces
 `assets/player-atlas/player_native.png` (158 frames in native size), `player_labelled.png` (×4, index + offset in
 block), `player_anims.png` (row = animation, frames from the left) and `manifest.json`. Animations from the code: walk
@@ -7255,7 +7255,7 @@ sprites & official render"). This is the player model that is to be in the game.
   straps on the back, buckles.
 - **cargo** pants `#2B2D33`, loose, thigh pockets, tucked into the boots.
 - combat boots (dark, laced, high), **fingerless gloves** (black), **belt** with pouches and a **holster** on the
-  thigh, buckle; in the 3/4 view — an **SMG** in the hands (weapon from the `tools/blender/build_ped.py` /
+  thigh, buckle; in the 3/4 view — an **SMG** in the hands (weapon from the `tools/models/blender/build_ped.py` /
   `models3d_draw` model).
 - To decide: whether the player should be faithful to the sprite (remap 25: black T-shirt, bare arms, no vest) or
   "upgraded" as in the render (vest, gloves, belt) — the render is the richer version, 2D sprites (16×18 px) don't
@@ -7284,15 +7284,15 @@ sprites & official render"). This is the player model that is to be in the game.
   vest/belt/boots are), with 2D sampling only as a colour fallback; thanks to this 2D and 3D always agree (the same
   colours as the sprite, the same layers).
 - Tests: `REG2_3D_PEDDBG` + log `[render3d] ped look: ...` (6 colours), `REG2_3D_PEDSYNC` (position/rotation), TPP
-  screenshots (close-up on the player) + top-down, a solid preview in Blender (`tools/render_model.py`).
+  screenshots (close-up on the player) + top-down, a solid preview in Blender (`tools/models/render_model.py`).
 
 **Useful:** the native dump of the atlases from the game is in `/tmp/gta2-atlas` (220 MB, `atlas_ped.*` has all the
-remaps in native pixels; it is regenerated with `REG2_3D_DUMPATLAS=<dir>`); `tools/player_atlas.py` exports the
+remaps in native pixels; it is regenerated with `REG2_3D_DUMPATLAS=<dir>`); `tools/atlas/player_atlas.py` exports the
 player's 158 frames in remap 25 (scale/positions = `assets/player-atlas/`).
 
 ## Turn 223 — hero from the render, ped clothing layers, synchronisation of outfit and colours with 2D
 
-**1. Hero model (peds/ped_158.glb) per `docs-3d/reference/hero-3d-target.png`.** `tools/blender/build_ped.py`:
+**1. Hero model (peds/ped_158.glb) per `docs-3d/reference/hero-3d-target.png`.** `tools/models/blender/build_ped.py`:
 - **tactical vest** (`ped_vest`): a shell on the shirt from the belt to the shoulder line (both ends go into the
   shirt), **straps** (`ped_vest_strap`, flattened tubes over the shoulder front→back), **pouches** (`ped_vest_pouch`:
   3 on the belly + 2 on the chest), **back webbing** (3 horizontal bands — "webbing").
@@ -7306,7 +7306,7 @@ player's 158 frames in remap 25 (scale/positions = `assets/player-atlas/`).
 - **sleeves**: `ped_sleeve_long` (whole arm + cuff) and `ped_sleeve_short` (shoulder frame + half the upper arm + cuff
   above the elbow) plus a **bare arm** (`ped_skin_arm`, always underneath: shoulder sphere + upper arm/forearm/hand) —
   before, the arm existed only as a sleeve, so the "bare" look had nothing to show it with.
-- models 000/158/316 rebuilt (7964 tris, was 6348). Preview: `tools/render_model.py` (fixed: skips the `Icosphere`
+- models 000/158/316 rebuilt (7964 tris, was 6348). Preview: `tools/models/render_model.py` (fixed: skips the `Icosphere`
   that the glTF importer creates as a bone shape — previously it counted toward the bounds and the ped model was
   framed as if it were 2 metres tall).
 
@@ -7341,7 +7341,7 @@ various looks (fireman, medic…), a second pass of colours sampling 2D (the ban
 
 ## Turn 224 — the Beamer blueprint, split windscreen, large vehicle glass
 
-**1. Scan: canopy computed from chroma, not brightness.** `tools/spritescan.py` (`_measured_windows`) took a run of
+**1. Scan: canopy computed from chroma, not brightness.** `tools/cars/spritescan.py` (`_measured_windows`) took a run of
 dark rows with the condition `S <= 0.60 * ref`; on a bright reflection (the roof bubble of the Beamer, Minx, Morton,
 Maurice, Arachnid, T-Rex) the run broke and the canopy came out too short — **Beamer (5) had 63..85 (50..67% of the
 length), while the sprite draws 61..105 (48..83%)**. Now the run follows chroma (`distance > 0.20` from the paint), not
@@ -7349,10 +7349,10 @@ luminance. After the fix (the same 6 cars): Beamer 61..105, Minx 37..84, Morton 
 48..93, T-Rex 45..90 — all matching what you see in the art (the bubble sofa reaches almost to the back of the roof).
 `parts.panels` is computed from the same scan, so the Beamer's roof/glass panel improved too.
 
-**2. `windscreen_split` — split windscreen (41 of 83 cars).** `tools/spritescan.py`: a new
+**2. `windscreen_split` — split windscreen (41 of 83 cars).** `tools/cars/spritescan.py`: a new
 `_windscreen_split(rows, x0, x1)` — looks in the glass band for a brighter centre column (pillar; ≥ 0.12) or a break
-in the glass mask; the result in `parts.cabin["windscreen_split"]`, in the spec `glass.windscreen_split`. `tools/cars.py`
-moves it into the spec (`glass`), `tools/blender/build_car.py`:
+in the glass mask; the result in `parts.cabin["windscreen_split"]`, in the spec `glass.windscreen_split`. `tools/cars/cars.py`
+moves it into the spec (`glass`), `tools/models/blender/build_car.py`:
 - `add_windscreen_split(points, radius, material=PAINT)` — a thin pillar along the windscreen curve (before "shared
   body details"), outlined with discrete points, so it doesn't "float" over the roof curvature;
 - `build_threebox`: pillar from the base of the windscreen to 80% of its length (`ws_glass_end`) — skipped for
@@ -7376,7 +7376,7 @@ single sheet from sill to roof and edge to edge (bus, van, APC, buggy, train):
   rake.
 Cost: +43 tris per car (284,739 tris on 83 cars, average 3431).
 
-**Verified:** `tools/render_model.py` preview: Beamer (sofa at 48..83%), Romero and other threebox cars with the
+**Verified:** `tools/models/render_model.py` preview: Beamer (sofa at 48..83%), Romero and other threebox cars with the
 pillar strips, G4 Bank Van and Bus (glass in frame + pillar, the rear window doesn't wrap onto the side), the van after
 the band change. In-game (harness, `REG2_3D_TESTCAR=5 REG2_3D_TESTSKIN=5`): Beamer with its own sprite texture on the
 roof, dark sofa in the place the sprite draws it. Full run `build_models.py --only build_car` (specs + 83 GLBs).
@@ -7392,7 +7392,7 @@ band with the sloping cabin roof (`band_levels` clamps levels to the station's `
 
 ## Turn 225 — rounded glass, door frames, expanded sprite analyser, NPC textures and animations
 
-**1. Sprite analyser: more measurements (`tools/spritescan.py`, `tools/carparts.py`).**
+**1. Sprite analyser: more measurements (`tools/cars/spritescan.py`, `tools/cars/carparts.py`).**
 - `SpriteParts._split_post` (replaces `_windscreen_split`, the bool stays) — besides "there is a pillar" it computes
   **where** and **how wide**: `x` (pillar centre offset in half-widths) and `w` (share of the body width). Two paths:
   a hole in the glass mask (columns without glass in the middle quarter) or a brighter column (threshold 55% between
@@ -7402,11 +7402,11 @@ band with the sloping cabin roof (`band_levels` clamps levels to the station's `
   body width) and `corner_front` / `corner_rear` (what part of the band length is the corner rounding, i.e. the
   stretch from the end of the band to where the glass reaches 90% of its width). Spec: `glass.windscreen_band` and
   `glass.rear_band`. Median `half` = 0.70, `corner_front` 0.08.
-- `tools/carparts.py`: lamps get `shape` (`round` / `bar` / `rect` from bbox fill and proportions) and `fill`; 14 of
+- `tools/cars/carparts.py`: lamps get `shape` (`round` / `bar` / `rect` from bbox fill and proportions) and `fill`; 14 of
   208 lamps are `round` — for them `build_car.add_lamps` places a dome (`lamp_dome`) instead of an outline of a pixel
   dot.
 
-**2. Rounded glass (`tools/blender/build_car.py`).** `loft()` and `loft_dome()` now pass the wall's **x** to
+**2. Rounded glass (`tools/models/blender/build_car.py`).** `loft()` and `loft_dome()` now pass the wall's **x** to
 `material_of` as well (`material_of(z, y, n, band, x)` — 9 lambdas + inline in the tractor), so glass can be cut out
 by position rather than by normal. New `glass_round_allow(half, radius, edge, span)` (quarter circle: at the end of
 the band the glass is narrower by `radius`, full width starts `radius` inward) and `glass_band_params`.
@@ -7423,7 +7423,7 @@ frame at both door ends and rounded corners in (z, y). `build_onebox`: the same 
 band has a loft station at the end of the rake (`window_edges` from `cab_rake`, the rear quarter 0.82..0.88 instead of
 0.93). The glass is now in a frame, split into doors and pillars (instead of a hole from sill to roof).
 
-**4. NPCs — skeleton.** `tools/peds.py`: a new **Spine2** bone between Spine and Chest (23 bones); `build_ped.py`
+**4. NPCs — skeleton.** `tools/models/peds.py`: a new **Spine2** bone between Spine and Chest (23 bones); `build_ped.py`
 splits the torso into three lofts (Spine / Spine2 / Chest). `models3d_draw.cpp`: bone limit 24 → **32** (`uBones[32]`),
 `JointAnim` has a `Spine2` branch (half the twist and lean of the chest — previously the whole back bent at the waist
 like a plank).
@@ -7602,7 +7602,7 @@ cascade) +12%, models +5%, keeping the 2D image under the 3D view +10%, post/sha
 (`frame3d.cpp`) → `MapRenderer::Draw` skips drawing tiles in TPP (`REG2_3D_DRAW2D=1` restores it, `Capturing()`
 disables skipping during the bake). Sprites still walk the grid, because models are made from them. Gain ~10% FPS.
 
-**5. Models — single-box vehicles (vans, buses, garbage trucks, trains).** `tools/blender/build_car.py`:
+**5. Models — single-box vehicles (vans, buses, garbage trucks, trains).** `tools/models/blender/build_car.py`:
 - **Windscreen not full width.** The glass band measurement (`_glass_band`) for a van/bus is zero (from above the
   windscreen is barely visible, the band from the game table is synthetic) — the "to the end of the wall" rule gave one
   glass sheet from flank to flank with square corners. Now, when there's no measurement, the windscreen gets a pillar
@@ -7658,7 +7658,7 @@ derived from `amp` with a hard 0.45 threshold and a line) and both are clamped; 
 elbow raised in the run (+0.55·`run`), and torso lean spread over `Pelvis`/`Spine`/`Spine2`/`Spine3`/`Chest` (sums
 unchanged: 0.09·`amp` + 0.45·`run` = ~19° in the run).
 
-**4. More bones: 23 → 27 (`tools/peds.py`, `tools/blender/build_ped.py`).** Rest pose of all old bones unchanged (the
+**4. More bones: 23 → 27 (`tools/models/peds.py`, `tools/models/blender/build_ped.py`).** Rest pose of all old bones unchanged (the
 shifted offsets sum to the same coordinates, so the geometry stands where it stood):
 - **`Spine3`** between `Spine2` and `Chest`: the torso is split into four lofts (the upper part of the old `Spine2`
   goes on `Spine3`); `Spine3` takes 1/3 of the torso twist/lean — in `JointAnim`, `JumpAnim` and `ProneAnim`,
@@ -7679,7 +7679,7 @@ At the start: the car model looked like two solids placed one on top of the othe
 with a ledge all around), glass was cut out of the cabin mesh with a vertex test (with sparse loft rings this gave a
 triangle fan on the A-pillars), and the windows of adjacent doors overlapped (double glass on one door).
 
-**1. `greenhouse_section` + `loft(..., section_of=)` (`tools/blender/build_car.py`).** The cabin no longer has its own
+**1. `greenhouse_section` + `loft(..., section_of=)` (`tools/models/blender/build_car.py`).** The cabin no longer has its own
 vertical flank: its cross-section starts at the **body roof edge** (`tub_half(z) · tub_top_scale`, height
 `tub_h(z) − TUB_CROWN·(tub_h(z) − base)` minus 1.2 cm clearance under the surface) and narrows toward the roof along a
 `cos^0.85` curve. The cabin wall is therefore an extension of the body's shoulder line — no ledge, no "two blocks".
@@ -7775,7 +7775,7 @@ the panel had two columns: `±allow` and a straight chord between them. That cho
 (the middle of the roof is ~8 mm higher than the edge), and there is no vertex in the middle of the panel — body paint came out
 through the window as two wedges ("X"). All vans/buses of this family looked the same (068, 052, 053, 062, ...).
 
-**Fix (`tools/blender/build_car.py`, `add_screen_glass_panel`):**
+**Fix (`tools/models/blender/build_car.py`, `add_screen_glass_panel`):**
 - **columns** collected from *all* rows of the panel and kept as **fractions** of the window half-width
   (`shares = {0.34, 0.67, 1.0} ∪ {x/allow}`), so every row has the same number of columns and the middle column (`x = 0`)
   runs along the roof crown; the halves (0.34, 0.67) are there because the body's roof facet is a twisted quad
@@ -7834,7 +7834,7 @@ written by the engine itself appear there.
 (1 GB), `reG2/` (old upstream copy), `build-3d-linux*`, `build-edge-linux*` (old edge branch build), both
 map editors, the `Original` symlink, `.github`. `tools/build3d.sh` now sets up the runtime in `reG2-3D/build` and the CMake tree
 in `reG2-3D/build-cmake` (verified from scratch: 9 s on 32 cores, `reg2` + assets in `build/`). `.git` removed —
-we work on a plain folder (commit history was lost together with `.git`); `tools/sync_upstream.py` /
+we work on a plain folder (commit history was lost together with `.git`); `tools/repo/sync_upstream.py` /
 `docs-3d/UPSTREAM-DIFF.md` describe the state as of before git was removed.
 
 ## Turn 234 — the top-down view has shaders again (sun, shadow, street lamps, water); sync without git
@@ -7867,7 +7867,7 @@ screenshots: 20:32 and 19:4x — a clear building shadow at the junction and lam
 `REG2_3D_WATERDBG=1` confirms `RS_WATER` on water quads (7,750 tiles within a few seconds at the docks), teal
 water with Fresnel. 2D ~870 fps, TPP ~610 fps (hidden, 2560x1440).
 
-**Sync without git (`tools/sync_upstream.py` rewritten).** The tree no longer has `.git`, so the script works on files:
+**Sync without git (`tools/repo/sync_upstream.py` rewritten).** The tree no longer has `.git`, so the script works on files:
 it clones both upstreams into a temporary directory and compares — identical files (1,079), changed only by
 upstream (2), new in upstream (0) and **conflicts** (32 = files from the `OURS` list in `docs-3d/UPSTREAM-DIFF.md`, never
 overwritten; `--apply` writes `*.upstream` next to them for manual merging). `gta2_re` is only reported (308 paths
@@ -7887,7 +7887,7 @@ road next to them; TPP unchanged.
 
 **Turn 235 — car models: elements on the bodywork, own bumper material, paint on the sides, car preview under the crosshair.**
 
-* **Schmidt "moustache" and other floating plates (`tools/blender/build_car.py`, `add_flank_details`).** Decoration plates
+* **Schmidt "moustache" and other floating plates (`tools/models/blender/build_car.py`, `add_flank_details`).** Decoration plates
   took `rec.w`/`rec.h` (fraction of the sprite's width/length) from the parts map and made a `box` of length
   `w * length * 1.6` out of them: a vent record with `w = 0.417` (42% of width) gave a 55 cm plate on the 83-centimetre
   Schmidt, sticking 8 cm past the nose and hanging in the air at the ends (the bodywork narrows toward the front).
@@ -7895,7 +7895,7 @@ road next to them; TPP unchanged.
   gets `add_flank_badge`, i.e. a thin plate *following the flank* (x computed by `flank(z, y)` at 3 points along the
   length and 2 heights), so it adheres along the whole length and never sticks out. This improved 4 models
   (033, 036, 052, 083), including the police van 052 (plate 99 cm past the nose) and 083 (74 cm behind the tail).
-* **Geometry audit: `tools/audit_car_models.py`.** Reads every `assets/models/cars/*.glb` without Blender (numpy),
+* **Geometry audit: `tools/audit/audit_car_models.py`.** Reads every `assets/models/cars/*.glb` without Blender (numpy),
   computes the `car_paint` outline and lists parts protruding beyond it with margins (side 3 cm, front/rear 6 cm, top
   23 cm — antennas, bottom 12 cm — chassis frames). After the fix: 9/83 models with "overhang", all of it structural
   (wagon frames 006/059–061, tanker shafts 055/065/066, tractor fenders 063/064) — the list is the baseline.
@@ -7904,7 +7904,7 @@ road next to them; TPP unchanged.
   plan stretched onto the beam was a smear of a few texels. New material `car_bumper` (`MATERIALS` in the builder;
   `BUMPER`) for the bumper beam and rubber strip (chrome beams stay `car_chrome` — `bumper_finish(rec)`), with
   its own uv per island (`u` along the beam, `v` from bottom to top, 0..1 per beam). The texture is ours:
-  `tools/detail_textures.py` writes `assets/atlases/details.rgba` (128×64: ribs along the beam, channel at
+  `tools/atlas/detail_textures.py` writes `assets/atlases/details.rgba` (128×64: ribs along the beam, channel at
   mid-height, grain, darker underside). Renderer (`models3d_draw.cpp`): `sDetailTex` loaded alongside the sheets
   (`[render3d] detail … details.rgba: 128x64`), uniforms `uBumper`/`uDetail` (unit 5), in the FS a separate branch
   sampling `uDetail` by `vUv` (no plan and no rim strips), `CarSlot` → dark slot, `spec 0.26 / shininess 36`.
@@ -7950,7 +7950,7 @@ the game loads them too late (to check: the range/margin of street lamps in the 
   class map (R glass, G paint); for a sprite that could not be separated (alpha 0 in the map), the panel read the
   raw, upscaled sprite. In `kSceneFS` (model) a fallback was added: without a class map a pixel counts as paint
   when its luminance is within 0.60–1.70 of the `uPaint` luminance; paint is mixed more strongly (0.90 instead of 0.85).
-* **Second pass over geometry (`tools/audit_car_models.py`).** New modes: `--seams` (boundary and
+* **Second pass over geometry (`tools/audit/audit_car_models.py`).** New modes: `--seams` (boundary and
   overlapping edges, after welding vertices) and `--slivers` (needle triangles: area / longest edge² < 0.02).
   Results on 83 models (350,793 tri): degenerate 0, flipped windings 1,091 (about 13/model — harmless,
   the shader flips the normal toward the eye), boundary edges 49,351 (this is structural: panels end at the window,
@@ -7969,7 +7969,7 @@ the game loads them too late (to check: the range/margin of street lamps in the 
   640×480 layout) past the bottom of the list (`hintsY + 30`), i.e. always a large block. In game the panel now hugs the page:
   `ListTop() - kLineStep + 6` at the top and `layout.mBottom + 8` at the bottom (mBottom is already the max of the last row
   and two help lines). Frontend panels unchanged.
-* **Doors: "bar across the whole length" (`tools/blender/build_car.py`, `build_threebox`).** The rocker strip
+* **Doors: "bar across the whole length" (`tools/models/blender/build_car.py`, `build_threebox`).** The rocker strip
   (`add_rocker_strip`) in three-box cars was at height `base + (belt - base) * 0.20` (a fifth of the side
   height — it ran like a crossbar across the doors) and had 8% height. Lowered to the sill: `* 0.045` and thickness `* 0.035`,
   as in single-box cars. 83 models rebuilt.
@@ -7998,7 +7998,7 @@ mouse, the body does not turn until you attack: `twin_stick.cpp` Aim) this was a
 * smoothing constant depending on the difference: up to 0.30 rad `tau` = 0.075 s (as it was), above that 0.032 s — the view catches up
   with fast movement almost immediately, while slow rotation is still smooth.
 
-**Turn 238b — rounded window corners (`tools/blender/build_car.py`, `add_glass_panel`).** Every pane of glass (front,
+**Turn 238b — rounded window corners (`tools/models/blender/build_car.py`, `add_glass_panel`).** Every pane of glass (front,
 rear and side — all go through `add_glass_panel`) had four sharp corners. Now the vertex of each corner
 moves toward both edges of the pane by `kGlassCorner = 0.34` of a mesh cell (the point stays inside the corner cell,
 so it still lies on the surface the window is laid on) — the outline is a chamfer instead of a square, read at game scale
@@ -8030,7 +8030,7 @@ so the page is in the middle of the 640 screen. Frontend font: checked by the us
 (ids: `light_165`, `traffic_light_hull_170`, `traffic_light_lighting_255`), (2) shader/post-pass tuning,
 (3) minor (needles in windows, night light verification).
 
-**Turn 240 — traffic light models (`tools/blender/build_traffic_light.py` → `obj_170.glb`, `obj_255.glb`).**
+**Turn 240 — traffic light models (`tools/models/blender/build_traffic_light.py` → `obj_170.glb`, `obj_255.glb`).**
 The plan from turn 239 pointed at `light_165` as the traffic light — checking `Source/enums.hpp` and `ObjectDefinitions.cpp`
 showed it is a **light object** (behavior `light_11`, `mpAny.pLight`; used by street lamps and police beacons), while
 the traffic light is the pair from `Source/TrafficLights.cpp`: `traffic_light_hull_170` (1 sprite `code_obj1` 548 = 22 × 20 px,
@@ -8043,7 +8043,7 @@ save palette 2 for 548+ (the base loop ended at 512 — in `frame3d.cpp` the loo
 is dark navy (`31,60,71`), and the lamp strips are saturated (`245,11,10` / `118,206,8` / `254,107,21`), not pastel
 like in remap 3171.
 
-- **Model** (`tools/blender/build_traffic_light.py`): `obj_170.glb` — post from the ground (`y = −2`, because the object stands at
+- **Model** (`tools/models/blender/build_traffic_light.py`): `obj_170.glb` — post from the ground (`y = −2`, because the object stands at
   `zpos + 2`), base, bracket and housing 0.344 × 0.312 (sprite dimensions) with three dark lenses
   (centres `y = 0.0625`, pitch 0.09375 in `x`: red −x, amber 0, green +x — from the driver's left;
   materials `traffic_body`, `traffic_panel`, `traffic_dark`, `traffic_steel`, `traffic_steel_dark`,
@@ -8061,7 +8061,7 @@ like in remap 3171.
 - **Test** (`wil`, junction `168,112`: lights `167,114 rot 270` and `171,118 rot 0`, player in the middle): TPP day
   13:00 and night 22:00 — the red/green/amber lens glows according to the phase in its place, the others dark,
   in the evening full emission; the rear view shows the mounting plate and the post under the housing. Log: `[models3d] 94 models,
-  382675 triangles, 0 failed`. Models passed `tools/modelsheet.py` (0 degenerate, 0 flipped, 0 open
+  382675 triangles, 0 failed`. Models passed `tools/models/modelsheet.py` (0 degenerate, 0 flipped, 0 open
   edges).
 
 **Turn 241 — skybox and clouds at night (`port/renderer/pass3d.cpp`, `kSkyFS`).** The cause of "white clouds at night":
@@ -8189,7 +8189,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 
 - **Weapon in hands (report: "characters have an outstretched arm and hold nothing").** Pedestrians with a weapon got
   the arm pose, but there was nothing in the hand. Now there is a 3D model attached to the `Hand.R` bone:
-  - `tools/blender/build_weapon.py` (Blender headless) builds four solids in the pedestrian rig's rest pose (hand at
+  - `tools/models/blender/build_weapon.py` (Blender headless) builds four solids in the pedestrian rig's rest pose (hand at
     `(-0,062, 0,164, 0)` in glTF axes, barrel along `-Y`, character front `-Z`): `assets/models/weapons/wpn_0.glb`
     pistol, `wpn_1.glb` long weapon (SMG/shotgun/rocket/flamethrower), `wpn_2.glb` bottle (molotov), `wpn_3.glb`
     grenade. Materials: `wpn_metal`, `wpn_dark`, `wpn_grip`, `wpn_wood`, `wpn_bottle`, `wpn_rag`, `wpn_grenade`.
@@ -8223,7 +8223,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - **Traffic light pole (reported from a screenshot: the signal stands on a pole in the middle of the street).**
   `TrafficLight::Init` puts the signal objects two cells up (`zpos + 2`) because the game's sprite is a housing
   hanging on the overhead gantry, but `obj_170.glb` also carried a post reaching two cells down to the street
-  (plus a plinth) — so every gantry signal grew a pole into the road. `tools/blender/build_traffic_light.py` now
+  (plus a plinth) — so every gantry signal grew a pole into the road. `tools/models/blender/build_traffic_light.py` now
   builds the housing alone: cabinet, top cap, inset panel, visor, lens band, bottom lip, back mounting plate —
   276 triangles (was 336). The lenses are bigger: radius 0.030 → 0.042 (nearly touching at the sprite's 0.09375
   pitch), the lens band grew to `y = 0.012…0.112` to hold them, and the lit lamp (`obj_255.glb`) went from
@@ -8253,7 +8253,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   and assembled back; structure kept: footnotes/fences, tables, bullet counts and every number unchanged).
   "tura NNN" reads "turn NNN" from now on; the identifiers, file names, flags and code stay as they were.
 - Code comments were already English (`port/`, `tools/`): the only Polish left was the `tura NNN` label in
-  `tools/blender/build_traffic_light.py` (now `turn 247`) and the letter names Ł/Ź in the glyph tables, which are
+  `tools/models/blender/build_traffic_light.py` (now `turn 247`) and the letter names Ł/Ź in the glyph tables, which are
   characters, not prose.
 
 **Turn 249 — car dents from the game's own damage bits and the wreck on its springs; gun effects in 3D; ped car poses, electrocuted body and charred corpse.**

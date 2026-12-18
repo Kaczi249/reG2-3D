@@ -36,8 +36,8 @@ with Game(4599) as g:
 From the command line:
 
 ```sh
-python3 tools/gameapi.py state
-python3 tools/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
+python3 tools/audit/gameapi.py state
+python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 ```
 
 ## Commands

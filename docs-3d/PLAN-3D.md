@@ -6,8 +6,8 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 `main` = 2 commits above `upstream/main`). Turn details: `docs-3d/STATUS-3D.md`.
 
 ## Done in recent turns (for context, do not repeat)
-- 235: ornament plates on the flank follow the bodywork (`add_flank_badge`), filter for stretched records; `tools/audit_car_models.py`;
-  own material + bumper texture (`car_bumper`, `assets/atlases/details.rgba` from `tools/detail_textures.py`);
+- 235: ornament plates on the flank follow the bodywork (`add_flank_badge`), filter for stretched records; `tools/audit/audit_car_models.py`;
+  own material + bumper texture (`car_bumper`, `assets/atlases/details.rgba` from `tools/atlas/detail_textures.py`);
   paint without rim stripes; TPP HUD: car sprite under the crosshair above the radar (`AimCar`, `port/src/tpphud.cpp`).
 - 236: lamps in the models glow like in the sprites (delta bits `mDamagedAreas` → `Instance::mLampFront/mLampRear` → `uGlow`);
   fixed `uLampBroken`; light budget 128→256 + better selection stickiness (`REG2_3D_LIGHTCOUNT` for A/B); paint with fallback
@@ -51,7 +51,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   was never true at 0/1) → `> 0.5`; pedestrians in shadow maps are 3D models (`PedShadow`, like cars), cards
   only for objects/fallback and "facing the sun" (`mFacesSun`), card hash by fields; TPP camera orbits around
   a standing character (the body keeps `mRotation`, turns only when attacking).
-- 246: weapon models in hand (`assets/models/weapons/wpn_0..3.glb`, `tools/blender/build_weapon.py`): `wpn_` = `mKind 6`,
+- 246: weapon models in hand (`assets/models/weapons/wpn_0..3.glb`, `tools/models/blender/build_weapon.py`): `wpn_` = `mKind 6`,
   `FindWeapon`, `AddPed(..., weaponModel)`, shader with `uAttach`/`uAttachMatrix` (the weapon follows the `Hand.R` bone matrix
   instead of skinning, also in shadows/lamps); pedestrian animation in place: `PedGait` gets `Char::mAnimationState`
   and at `Walking_0`/`Running_1` without distance covered ticks a step on the cadence of game frames (walk 0.8 s, run 8/15 s),
@@ -76,7 +76,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   street lamps), not traffic lights. Real traffic light objects from `Source/TrafficLights.cpp`:
   `traffic_light_hull_170` (1 sprite `code_obj1` 548 = 22×20 px) and `traffic_light_lighting_255` (3 sprites
   549/550/551 = 18×4 px, offset 0/1/2 = red/green/amber).
-- `tools/blender/build_traffic_light.py` → `assets/models/objects/obj_170.glb` (post from the ground, bracket, housing
+- `tools/models/blender/build_traffic_light.py` → `assets/models/objects/obj_170.glb` (post from the ground, bracket, housing
   0.34×0.31 with three dark lenses; materials `traffic_body/panel/dark/steel/steel_dark`,
   `traffic_lens_red|amber|green`) and `obj_255.glb` (lens `traffic_lamp`, tinted at runtime).
 - `frame3d.cpp` (`HideSprite`): both objects → models; `ReadTrafficLampLook` takes the most saturated pixel
@@ -100,7 +100,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   236 vs 237 fps — cost ≈ 0 %; the values stay.
 
 ### 3. Minor / open
-- `--slivers` in `tools/audit_car_models.py`: needles in the windows (up to ~478 in car_086) and bodywork (up to ~150) — a candidate for
+- `--slivers` in `tools/audit/audit_car_models.py`: needles in the windows (up to ~478 in car_086) and bodywork (up to ~150) — a candidate for
   clean-up in `add_glass_panel`/`add_screen_glass_panel`.
 - Open issue: night-time "popping in" of lights — after turn 239 (object billboards) and 236 (256 lights) to be confirmed
   in the game; if still present, check `REG2_3D_LAMPDBG=1` (light list) and `REG2_3D_AIMDBG`.
@@ -110,7 +110,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 cd "GTA2 DATA" && DISPLAY=:0 RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
   REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/build/reg2 > /tmp/run.log 2>&1 &
 ```
-~33 s start; `tools/gameapi.py` (`Game(4599)`, `view('tpp')`, `tp x y`, `dist`, `yaw`, `hour`, `key`, `shot path`, `state`).
+~33 s start; `tools/audit/gameapi.py` (`Game(4599)`, `view('tpp')`, `tp x y`, `dist`, `yaw`, `hour`, `key`, `shot path`, `state`).
 `/tmp/adump` = test data (symlinks to `GTA2 DATA/{data,player,test,addons}` + its own `gta2_registry.ini`;
 `skip_frontend=1`, `day_start=12`). One instance at a time; kill with `kill -9 <PID>` (not `pkill`).
 Screenshots only from properly loaded terrain (teleport into an unbaked area gives "under the map" — do not do that).

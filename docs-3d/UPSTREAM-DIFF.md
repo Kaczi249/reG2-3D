@@ -32,7 +32,7 @@ already the reG2 version, the newer one. That is why a sync with `gta2_re` overw
 that `gta2_re` has and we do not (`--apply-gta2re` adds only the latter).
 
 > **No git (turns 233–243), git came back in turn 244.** During that time the tree had no `.git` and
-> `tools/sync_upstream.py` worked on files (it clones the upstreams to a temporary directory, compares and copies only
+> `tools/repo/sync_upstream.py` worked on files (it clones the upstreams to a temporary directory, compares and copies only
 > what we have not edited (`OURS`); it reports conflicts and — with `--apply` — saves them alongside as `*.upstream`).
 > Since turn 244 `reG2-3D` is again a git repository: `origin` = https://github.com/Kaczi249/reG2-3D (our fork),
 > `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re; `main` = upstream `main` + our commits
@@ -41,14 +41,14 @@ that `gta2_re` has and we do not (`--apply-gta2re` adds only the latter).
 > `.git` — `git status` leaves them alone, the build works on those files; with `git submodule update --init` they would have to be
 > emptied first. The description below remains as the rule with git.
 
-## Script: `tools/sync_upstream.py`
+## Script: `tools/repo/sync_upstream.py`
 
 ```
-python3 tools/sync_upstream.py --check          # what would happen, changes nothing
-python3 tools/sync_upstream.py                  # fetch both + merge reG2 + gta2_re report
-python3 tools/sync_upstream.py --remote upstream   # only reG2 (merge)
-python3 tools/sync_upstream.py --remote gta2re     # only gta2_re report
-python3 tools/sync_upstream.py --no-fetch          # use already fetched refs
+python3 tools/repo/sync_upstream.py --check          # what would happen, changes nothing
+python3 tools/repo/sync_upstream.py                  # fetch both + merge reG2 + gta2_re report
+python3 tools/repo/sync_upstream.py --remote upstream   # only reG2 (merge)
+python3 tools/repo/sync_upstream.py --remote gta2re     # only gta2_re report
+python3 tools/repo/sync_upstream.py --no-fetch          # use already fetched refs
 ```
 
 On conflict the script **does not choose a side**: it lists the files and leaves the merge open (`git status`, `git add`,
