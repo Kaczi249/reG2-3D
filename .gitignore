@@ -52,6 +52,7 @@ build.log
 # reG2-3D: local working data, build trees and generated authoring pages
 /dumped/
 /build-3d*/
+/build-cmake/
 /build_vc6/
 *.pyc
 *.pyo
