@@ -1,0 +1,34 @@
+--- a/port/src/minimap.cpp
++++ b/port/src/minimap.cpp
+@@ -23,6 +23,9 @@
+ #include "touch_controls.hpp"
+ #endif
+ #include <math.h>
++// reG2-3D (docs-3d/UPSTREAM-3D.md): sscanf/atof for the waypoint debug switch in Update()
++#include <stdio.h>
++#include <stdlib.h>
+ #include <string.h>
+ #include <vector>
+ #endif
+@@ -720,6 +723,21 @@
+     {
+         PortExplored::Mark(ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), BlocksAcross(pSprite));
+     }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): REG2_3D_WAYPOINT=x,y: a waypoint put there from the environment, so the
++    // arrow that marks it can be looked at
++    // in a run without clicking through the MAP (in the 3D view the arrow goes on the waypoint itself, and only
++    // while the character is near it). Read every frame: while the switch is set nothing else moves the waypoint.
++    if (const char* pWaypoint = getenv("REG2_3D_WAYPOINT"))
++    {
++        f32 wx = 0.0f, wy = 0.0f;
++        if (sscanf(pWaypoint, "%f,%f", &wx, &wy) == 2 &&
++            (!sWaypoint || fabsf(sWaypointX - wx) > 0.01f || fabsf(sWaypointY - wy) > 0.01f))
++        {
++            sWaypointX = wx;
++            sWaypointY = wy;
++            sWaypoint = true;
++        }
++    }
+     Step();
+     StepScreen();
+     Hud_Arrow& arrow = *WaypointArrow();

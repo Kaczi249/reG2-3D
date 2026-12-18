@@ -1,0 +1,7122 @@
+#include "frame3d.hpp"
+#include "frame_loop.hpp"
+#include "lights.hpp"
+#include "Light.hpp"
+
+#include "../renderer/frame_lights.hpp"
+#include "../renderer/models3d_draw.hpp"
+#include "ped_looks.hpp"
+#include "../compat/src/port_platform.hpp"
+#include "debug3d.hpp"
+#include "settings.hpp"
+#include "lighting3d.hpp"
+#include "options3d.hpp"
+
+#include "../renderer/models3d.hpp"
+#include "../renderer/pass3d.hpp"
+#include "../renderer/world3d.hpp"
+#include "../renderer/world3d_capture.hpp"
+#include "../renderer/tdsprites_api.hpp"
+
+#include "world3d_bake.hpp"
+#include "testapi.hpp"
+
+#include "Camera.hpp"
+#include "Game.hpp"
+#include "Player.hpp"
+#include "TextureCache.hpp"
+#include "block_face.hpp"
+#include "gtx_0x106C.hpp"
+#include "day_night.hpp"
+#include "ObjectDefinitions.hpp"
+#include "Object_5C.hpp"
+#include "ObjectPool.hpp"
+#include "enums.hpp"
+#include "char_anim_state_more.hpp"
+#include "objects_more.hpp"
+#include "map_0x370.hpp"
+#include "sprite.hpp"
+#include "Weapon.hpp"
+// reG2-3D: the car door states the 3D doors open on
+#include "car_door_state.hpp"
+#include "winmain.hpp"
+#include "root_sound.hpp"
+
+#include <SDL3/SDL.h>
+
+// The window the port created (settings.cpp): relative mouse mode needs it.
+SDL_Window* port_MainSDLWindow();
+
+// The port's log only exists for a crash report, so this module keeps its own: reG2-3d.log next to the executable
+// (the same place the engine's reG2.log goes), which is where a report of "the 3D view does not work" can be read
+// from after a run started outside a shell. Not in the game's data folder: that folder is read-only to the port, as
+// it is to the game's own install, and the port chdirs into it at start-up.
+FILE* port_3dLogFile();
+
+// The selftest's report is a host path, not a game path: the port's fopen redirect would look for a drive path
+// that does not exist yet under the game's data folder, and a new file has none.
+#undef fopen
+
+#include <math.h>
+#include <stdarg.h>
+#include <stdio.h>
+#include <string.h>
+#include <map>
+#include <vector>
+#include <algorithm>
+#include <stdlib.h>
+#include <string.h>
+
+// The 3D provider's listener is set from here (the TPP camera, see UpdateSoundListener); declared rather than
+// included so the compat header's own typedefs stay out of this translation unit's way.
+void Miles3D_SetListenerPose(bool active, float x, float y, float height, float fx, float fy, float fz, float ux,
+                             float uy, float uz);
+
+namespace PortFrame3D
+{
+// Opened on first use, so a run that never touches the 3D view leaves no file behind.
+FILE* port_3dLogFile()
+{
+    static FILE* sFile;
+    static bool sTried;
+    if (!sTried)
+    {
+        sTried = true;
+        char path[1024];
+        snprintf(path, sizeof(path), "%s", "reG2-3d.log");
+        if (const char* pBase = SDL_GetBasePath())
+        {
+            snprintf(path, sizeof(path), "%sreG2-3d.log", pBase);
+        }
+        sFile = fopen(path, "w");
+        if (!sFile)
+        {
+            // A read-only or missing executable folder: the temporary folder still leaves the report reachable.
+            const char* pTemp = getenv("TMPDIR");
+            snprintf(path, sizeof(path), "%s/reG2-3d.log", pTemp && *pTemp ? pTemp : "/tmp");
+            sFile = fopen(path, "w");
+        }
+    }
+    return sFile;
+}
+
+namespace
+{
+bool sLoaded;
+bool sTried;
+
+// The cars are already in cells; a ped's scale is read from the sprite it stands in for (ReadPedLook).
+const float kCarScale = 1.0f;
+
+// How far from the character the level's own lights are gathered for the 3D view, in cells: the distance a street
+// lamp is drawn at. The sixty-four best of them end up in the shader, so a bigger area costs the shading nothing and
+// only makes the lamps further down the street reach the picture (160 cells covers the whole camera range).
+const s32 kLightReach = 220;
+
+// The sun's box in the top-down view, in cells: the game's own camera shows about a dozen cells, plus a margin for
+// a tall wall that casts its shadow in from just outside. See PortPass3D::SetShadowExtent.
+const float kTopDownShadowExtent = 26.0f;
+
+// Ang16 counts 1440 steps to the turn; the rest of the port works in radians.
+const float kAng16ToRadians = 6.28318530718f / 1440.0f;
+
+// Framed against the reference: the body fills about half the screen, head at the middle and feet near the bottom.
+// The ped is 0.40 cells tall and the vertical field of view is 1.05 rad, so that takes 0.70 of distance and an aim at
+// head height (kFocusHeight 0.40) — measured, not guessed: at 0.70 / -0.10 the head lands at 50 % and the feet at 96 %.
+// Solved against the reference shot (a GTA III frame: head at half the screen, feet at the bottom edge) and then
+// raised the aim so the crosshair — which the game draws at the exact centre of the screen — clears the head: at
+// 0.55 / 0.31 the head sat at 0.49, right under the reticle. 0.63 of distance and an aim at 0.37 put the head at
+// 0.57 and the feet at 0.99: the whole body below the centre, feet on the bottom edge.
+// The player's body is the same size as the pedestrians around him: the game draws its own player sprite at the
+// same 0.25 cells a civilian's is drawn at (PedReferenceHeight), so making the model any smaller only put a man in
+// the street who was a head shorter than the NPCs next to him. kPlayerScale stays as the one place that would make
+// the player a different size, and it is 1.0.
+const float kPlayerScale = 1.0f;
+const float kCameraDistance = 0.78f;
+const float kDefaultPitch = -0.06f;
+const float kMinPitch = -0.95f;
+const float kMaxPitch = 0.85f;
+// Where the camera aims on the body: its head. It was 0.5 — ten centimetres above the head of a 0.40-tall body — and
+// that put the whole figure in the bottom third of the frame.
+// Where the camera aims on the body: the chest. It was 0.5 — well above the head of the 0.315-tall body the renderer
+// actually draws — and that put the whole figure in the bottom third of the frame.
+const float kFocusHeight = 0.46f;
+const float kFieldOfView = 1.05f;  // radians, vertical
+const float kMouseYaw = 0.0032f;
+// How much of the difference to the car's heading the chase camera closes each frame.
+const float kChaseFollow = 0.09f;
+const float kMousePitch = 0.0026f;
+// The gamepad's right stick turns the TPP camera: radians per frame at full deflection, and the landing the gamepad
+// needs before a resting stick stops the turn.
+const float kPadYaw = 0.045f;
+const float kPadPitch = 0.030f;
+const float kPadDead = 0.16f;
+// The tank's camera: its hull and turret fill the frame at the on-foot aim, hiding the crosshair. The eye is raised
+// by the tank lift and looks a little further down over the vehicle.
+const float kTankFocusLift = 0.85f;
+const float kTankPitch = -0.20f;
+bool sInTank;
+// The camera is a spring arm on the requested view ray: it sits behind the character and simply shortens when
+// the level gets in the way (a wall, a slope, a block), down to whatever is clear in front of the obstacle. It
+// does not swing around the character or tilt the view on its own — a wall behind the character only brings the
+// camera closer to his back, the way a third-person camera is expected to behave. The clearance ellipsoid is only
+// the eye's own small margin so it stays outside a wall the player is standing against; the near plane is very
+// short (0.05 cells, pass3d.cpp) and ProjectWorld clips true view depth, so a close eye still shows the body
+// instead of cutting it away or smearing geometry that is behind the eye.
+const float kCameraWallRadius = 0.06f;
+const float kCameraVerticalRadius = 0.08f;
+const float kCameraStep = 0.03f;
+// Below this the eye would sit inside the character's own back; in a corner that tight the pitch is raised just
+// enough to fit the shortest readable boom over his shoulder (no sideways swing — the mouse yaw never changes).
+const float kCameraReadableDistance = 0.25f;
+float sCameraDistanceNow = kCameraDistance;
+
+float sYaw;
+// The view the camera is actually drawn with: `sYaw`/`sPitch` are where the mouse has put it, and these follow them
+// over a fraction of a second (see BuildCamera). The aim and the movement frame read the same smoothed angle, so what
+// the player shoots at is what he sees.
+float sViewYaw, sViewPitch;
+bool sViewReady;
+// REG2_3D_API's own camera overrides: a script that set them keeps them every frame, over the mouse and over the
+// environment, until it clears them. See ApiCommand.
+bool sApiCamera;
+float sApiYaw, sApiPitch, sApiDistance;
+// In a vehicle the mouse orbits the camera around the car instead of turning it: this is that angle from the car's
+// own heading, and it drifts back to zero while driving (the camera settles behind the car as in San Andreas).
+float sOrbit;
+bool sChasing;
+float sPitch = kDefaultPitch;
+// The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
+// to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
+bool sTopDownAudit;
+bool sAngleSet;
+float sDistance = kCameraDistance;
+// In a vehicle the same distance is multiplied: a car is a cell long and the on-foot framing (0.63) puts the camera
+// inside the boot. The chase view sits well back — 2.5x — so the whole car is in frame.
+float sDistanceScale = 1.0f;
+bool sTppOn;
+// The V key's view change dive (BuildCamera's SwoopCamera): 0 the top-down pose, 1 the third-person camera, and
+// which way the clock is running.
+const float kSwoopSeconds = 0.60f;
+// How the top-down picture sits in 3D: straight down (the game's own top-down is a perspective projection from
+// straight above — the "8 - z" in its vertex projection is the height parallax of exactly that camera, not a tilt)
+// and as far above the character as the 2D frame needs: 4.8 cells, found by matching the two pictures over a range
+// of distances and zooms (4, 6, 8 and 10 all point at the same 4.8). 13 read as flying away and 7.5 was still
+// twice the game's own view, which is what made the cut back to the 2D picture jump.
+const float kTopDownPitch = -1.5707963f;
+const float kTopDownDistance = 4.8f;
+// The yaw of that camera that puts the map north up. In this handedness the camera's own yaw 0 looks along +y
+// (south), so the pose that matches the 2D frame (north up, +x to the right) is looking down with yaw = pi — the
+// same angle the generic basis gives a hair off the vertical. Both ends of the swoop are in that convention, so the
+// picture never rolls 180 degrees the moment the camera leaves the straight-down pose.
+const float kTopDownYaw = 3.1415927f;
+float sSwoop = 1.0f;
+int sSwoopDir;
+// Set by the V key: the camera takes the player's own facing the moment the view changes, instead of the angle it
+// was left at by an earlier turn of the mouse or by the chase of a car he no longer drives.
+bool sSnapYaw;
+// Last view choice: the menu option, the V key, or REG2_3D_TPP for a scripted run. -1 before the first poll.
+int sView3DOn = -1;
+bool sToggleInit;
+// The point the camera looks at (the player's position, or the cell REG2_3D_CAMAT named), kept so the
+// debug overlay can show where a screenshot was taken.
+float sFocus[3];
+bool sFocusValid;
+bool sWorldBaked;
+bool sWorldFailed;
+bool sReportedModelFailure;
+
+// The lamp shadow tiles (PortPass3D atlas) are cached across frames: a slot's tile is only redrawn when its light
+// moved or a dynamic caster inside the pool changed (PortModels3DDraw::ShadowCasterHash). The world is static, so
+// a lamp with no moving car or body near it keeps its tile from the frame it was first drawn.
+struct LampShadowTileCache
+{
+    float mX, mY, mZ;
+    unsigned int mHash;
+    bool mValid;
+};
+LampShadowTileCache sLampTileCache[PortPass3D::kLampShadowSlots];
+
+void InvalidateLampShadowTiles()
+{
+    for (int i = 0; i < PortPass3D::kLampShadowSlots; i++)
+    {
+        sLampTileCache[i].mValid = false;
+    }
+}
+
+// The scripted self test: REG2_3D_SELFTEST names a file of "x y [z] [frames]" waypoints; the run ends on the last.
+struct Waypoint
+{
+    float mX, mY, mZ;
+    int mFrames;
+};
+Waypoint sWaypoints[128];
+int sWaypointCount;
+int sWaypoint;
+int sFrameInWaypoint;
+bool sScripted;
+bool sScriptParsed;
+int sFramesDrawn;
+int sComposites;
+int sInstances;
+int sSpritesHidden;
+FILE* sReport;
+
+float ToF(Fix16 v)
+{
+    return v.mValue / 16384.0f;
+}
+
+// Where the 3D view should stand this sprite: the map's own ground, minus the kerb when the sprite is on a road cell
+// (the carriageway is drawn lower, and nobody should float above it). The camera's focus uses the same value, so the
+// camera never drifts away from the feet it frames.
+float SpriteZ(const Sprite* p)
+{
+    const float z = ToF(p->mZpos);
+    const float drop = PortWorldBake::KerbDrop();
+    if (drop <= 0.0f)
+    {
+        return z;
+    }
+    const int cellX = static_cast<int>(floorf(ToF(p->mXy.x)));
+    const int cellY = static_cast<int>(floorf(ToF(p->mXy.y)));
+    const int level = static_cast<int>(lroundf(z)) - 1;
+    return PortWorldBake::RoadCell(cellX, cellY, level) ? z - drop : z;
+}
+
+// The floor under a street lamp, for the lamp's shadow cone (pass3d.cpp): lamps stand at different heights in the
+// map (0.5 to 2.5 cells over the road), and the cone has to cover the whole light pool at that height.
+static float LampGroundZ(float x, float y)
+{
+    if (!gMap_0x370)
+    {
+        return 0.0f;
+    }
+    return gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y)).ToFloat();
+}
+
+// The map's trees: the bake replaced the foliage blocks (canopy lids and sloped crown walls) with these positions,
+// so each one stands on the ground as a tree model instead of a picture. Static, so it carries only a turn and a
+// scale; the draw culls it by its own bounds and the shadow passes let it cast a shadow like every other model.
+void AddMapTreeModels()
+{
+    if (PortModels3DDraw::SpritesInsteadOfModels())
+    {
+        return;
+    }
+    int treeCount = 0;
+    const PortWorld3D::MapTree* pTrees = PortWorld3D::GetMapTrees(&treeCount);
+    if (!pTrees || treeCount <= 0)
+    {
+        return;
+    }
+    const int treeModel = PortModels3D::FindTree(0);
+    if (treeModel < 0)
+    {
+        return;
+    }
+    for (int i = 0; i < treeCount; i++)
+    {
+        PortModels3DDraw::Add(treeModel, pTrees[i].mX, pTrees[i].mY, pTrees[i].mZ, pTrees[i].mScale,
+                              pTrees[i].mAngle);
+    }
+}
+
+// stderr, and the port's log: the lines that explain whether the 3D view came up belong in both.
+void LogLine(const char* pFormat, ...)
+{
+    char text[512];
+    va_list args;
+    va_start(args, pFormat);
+    vsnprintf(text, sizeof(text), pFormat, args);
+    va_end(args);
+    fprintf(stderr, "%s", text);
+    FILE* pFile = port_3dLogFile();
+    if (pFile && text[0])
+    {
+        fputs(text, pFile);
+        fflush(pFile);
+    }
+}
+
+// A game texture's palette: the 565 words the level stores, then the RGBA copy the game's own uploader makes next to
+// them, then the raw values. Only the RGBA copy is read, and the raw one tells "black" from "not expanded yet".
+struct PalEntry
+{
+    u16 m565[512];
+    unsigned int mRgba[2][256];
+    unsigned int mRaw[256];
+};
+
+std::vector<unsigned int> sTilePixels;
+
+// world3d asks for one tile's pixels at a time, and keeps its pointer only until its own glTexImage2D returns. The
+// key is the game's own STexture — the very object the draw would have sampled.
+bool LoadTilePixels(const void* pKey, PortWorld3D::TileSource* pOut)
+{
+    const STexture* pTexture = static_cast<const STexture*>(pKey);
+    if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+    {
+        return false;
+    }
+    const int width = pTexture->field_E_width;
+    const int height = pTexture->field_10_height;
+    if (width <= 0 || height <= 0 || width > 256 || height > 256)
+    {
+        return false;
+    }
+    const PalEntry* pPalette = reinterpret_cast<const PalEntry*>(pTexture->field_18_pPaltData);
+    sTilePixels.assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0xFF000000u);
+    for (int y = 0; y < height; y++)
+    {
+        // A tile page is 256 pixels wide whatever the tile's own width.
+        const u8* pSrc = pTexture->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+        for (int x = 0; x < width; x++)
+        {
+            unsigned int colour = pPalette->mRgba[0][pSrc[x]];
+            if ((colour & 0xFFFFFFu) == 0 && pPalette->mRaw[pSrc[x]] != 0)
+            {
+                const unsigned int raw = pPalette->mRaw[pSrc[x]];
+                const unsigned int r = (raw >> 11) & 0x1F;
+                const unsigned int g = (raw >> 5) & 0x3F;
+                const unsigned int b = raw & 0x1F;
+                colour = 0xFF000000u | ((r * 255 / 31) << 16) | ((g * 255 / 63) << 8) | (b * 255 / 31);
+            }
+            // The palette's own alpha is kept: the shader only reads it for the tiles the game draws with a cut-out
+            // (lamp posts, fences, scaffolding), which used to come out as solid black.
+            sTilePixels[static_cast<size_t>(y) * static_cast<size_t>(width) + x] = colour;
+        }
+    }
+    pOut->mPixels = &sTilePixels[0];
+    pOut->mWidth = width;
+    pOut->mHeight = height;
+    return true;
+}
+
+// A sprite's pixels for the stand-in pass, expanded through its palette: alpha is kept, because a sprite's background
+// is the hole the quad has to leave. Defined next to SpritePixel, which it uses.
+
+void ParseScript()
+{
+    sScriptParsed = true;
+    const char* pPath = getenv("REG2_3D_SELFTEST");
+    if (!pPath)
+    {
+        return;
+    }
+    FILE* pFile = fopen(pPath, "r");
+    if (!pFile)
+    {
+        fprintf(stderr, "[selftest] cannot open %s\n", pPath);
+        return;
+    }
+    char line[256];
+    while (fgets(line, sizeof(line), pFile) && sWaypointCount < 128)
+    {
+        if (line[0] == '#' || line[0] == '\n')
+        {
+            continue;
+        }
+        Waypoint waypoint;
+        waypoint.mZ = 1.0f;
+        waypoint.mFrames = 30;
+        const int got = sscanf(line, "%f %f %f %d", &waypoint.mX, &waypoint.mY, &waypoint.mZ, &waypoint.mFrames);
+        if (got >= 2)
+        {
+            sWaypoints[sWaypointCount++] = waypoint;
+        }
+    }
+    fclose(pFile);
+    char reportPath[512];
+    snprintf(reportPath, sizeof(reportPath), "%s.report.txt", pPath);
+    sReport = fopen(reportPath, "w");
+    sScripted = sWaypointCount > 0;
+    if (sReport)
+    {
+        fprintf(sReport, "reG2-3D self test: %d waypoints\n", sWaypointCount);
+    }
+    fprintf(stderr, "[selftest] %d waypoints from %s\n", sWaypointCount, pPath);
+}
+
+// Puts the drawn player on the current waypoint; the camera follows on its own.
+void ApplyWaypoint(Ped* pPed)
+{
+    if (!pPed || sWaypoint >= sWaypointCount)
+    {
+        return;
+    }
+    Sprite* pSprite = pPed->GetSprite();
+    if (!pSprite)
+    {
+        return;
+    }
+    const Waypoint& waypoint = sWaypoints[sWaypoint];
+    // Fix16(s32) shifts by 14, so it wants whole cells, not raw values.
+    pSprite->set_xyz_lazy(Fix16(waypoint.mX), Fix16(waypoint.mY), Fix16(waypoint.mZ));
+    if (gViewCamera)
+    {
+        // The game's own camera eases towards its target every frame: moving only where it is now leaves the
+        // top-down view behind at the old place for good (and with it the lights the game submits for that view),
+        // so the target and the pending target go with it.
+        const Fix16 x(waypoint.mX);
+        const Fix16 y(waypoint.mY);
+        gViewCamera->mCurPos.mX = x;
+        gViewCamera->mCurPos.mY = y;
+        gViewCamera->mPrevPos.mX = x;
+        gViewCamera->mPrevPos.mY = y;
+        gViewCamera->mTargetPos.mX = x;
+        gViewCamera->mTargetPos.mY = y;
+        gViewCamera->mPendingTargetPos.mX = x;
+        gViewCamera->mPendingTargetPos.mY = y;
+    }
+}
+
+void AdvanceScript(bool bComposite)
+{
+    sFramesDrawn++;
+    if (const char* pMax = getenv("REG2_3D_MAXFRAMES"))
+    {
+        const int maxFrames = atoi(pMax);
+        if (maxFrames > 0 && sFramesDrawn >= maxFrames)
+        {
+            fprintf(stderr, "[selftest] frame limit reached: %d frames, %d composites, %d instances\n", sFramesDrawn,
+                    sComposites, sInstances);
+            exit(0);
+        }
+    }
+    if (bComposite)
+    {
+        sComposites++;
+    }
+    if (!sScripted)
+    {
+        return;
+    }
+    sFrameInWaypoint++;
+    if (sFrameInWaypoint < sWaypoints[sWaypoint].mFrames)
+    {
+        return;
+    }
+    if (sReport)
+    {
+        fprintf(sReport, "waypoint %d (%.1f, %.1f, %.1f): %d frames\n", sWaypoint, sWaypoints[sWaypoint].mX,
+                sWaypoints[sWaypoint].mY, sWaypoints[sWaypoint].mZ, sFrameInWaypoint);
+        fflush(sReport);
+    }
+    sFrameInWaypoint = 0;
+    sWaypoint++;
+    if (sWaypoint >= sWaypointCount)
+    {
+        if (sReport)
+        {
+            fprintf(sReport,
+                    "done: %d frames drawn, %d composites with 3D, %d model instances, %d sprites hidden, "
+                    "%d models loaded, %lld triangles\n",
+                    sFramesDrawn, sComposites, sInstances, sSpritesHidden, PortModels3D::Count(),
+                    PortModels3D::Triangles());
+            fclose(sReport);
+            sReport = nullptr;
+        }
+        fprintf(stderr, "[selftest] done: %d frames, %d composites, %d instances, %d hidden\n", sFramesDrawn, sComposites,
+                sInstances, sSpritesHidden);
+        exit(0);
+    }
+}
+
+int sFrameCounter;
+
+// REG2_3D_PROF=1: each pass of the 3D frame timed and the average over 120 frames printed on stderr. The time is the
+// driver's: a pass costs what its draws take to issue and, on an immediate-mode driver, to raster too, so the line
+// says which pass the frame is spent in rather than guessing from the feature list.
+enum ProfSlot
+{
+    kProfFarShadow,
+    kProfNearShadow,
+    kProfLampShadow,
+    kProfReflection,
+    kProfWorld,
+    kProfModels,
+    kProfPost,
+    kProfCompose,
+    kProfCount,
+};
+const char* const kProfNames[kProfCount] = {"far shadow", "near shadow", "lamp shadows", "reflection", "world",
+                                            "models", "post", "compose"};
+double sProfMs[kProfCount];
+// REG2_3D_FRAMELOG=<file>: one line per 3D frame with that frame's own pass times. The [prof] average says where
+// the frame goes on average; a stutter is in the frames the average hides, and this is the line that shows them.
+FILE* sProfLog;
+double sProfFrameMs[kProfCount];
+double sProfFramePresentMs;
+double sProfFramePeriodMs;
+// The frame's own period and the whole of PresentTpp: the difference to the passes above is what the game's 2D
+// drawing, the logic step and the swap take, and present minus the passes is the bookkeeping around them.
+double sProfPeriodMs;
+double sProfPresentMs;
+Uint64 sProfLastEntry;
+int sProfFrames;
+bool sProfOn;
+bool sProfTiming;
+
+struct ProfScope
+{
+    int mSlot;
+    Uint64 mStart;
+    explicit ProfScope(int slot) : mSlot(slot), mStart(slot >= 0 ? SDL_GetTicksNS() : 0)
+    {
+    }
+    ~ProfScope()
+    {
+        if (mSlot >= 0)
+        {
+            const double ms = static_cast<double>(SDL_GetTicksNS() - mStart) * 1e-6;
+            sProfMs[mSlot] += ms;
+            sProfFrameMs[mSlot] = ms;
+        }
+    }
+};
+
+void ProfLogFrame()
+{
+    double total = 0.0;
+    for (int i = 0; i < kProfCount; i++)
+    {
+        total += sProfFrameMs[i];
+    }
+    char line[384];
+    int len = snprintf(line, sizeof(line),
+                       "[fl] %d period %.2f present %.2f passes %.2f inst %d up %d plan %.2f |", sFrameCounter,
+                       sProfFramePeriodMs, sProfFramePresentMs, total, PortModels3DDraw::Count(),
+                       PortModels3DDraw::DbgUploads(), PortModels3DDraw::DbgPlanMs());
+    for (int i = 0; i < kProfCount && len > 0 && len < static_cast<int>(sizeof(line)); i++)
+    {
+        len += snprintf(line + len, sizeof(line) - static_cast<size_t>(len), " %s %.2f", kProfNames[i],
+                        sProfFrameMs[i]);
+        sProfFrameMs[i] = 0.0;
+    }
+    sProfFramePresentMs = 0.0;
+    fprintf(sProfLog, "%s\n", line);
+    fflush(sProfLog);
+}
+
+void ProfReport()
+{
+    if (sProfLog)
+    {
+        ProfLogFrame();
+    }
+    if (!sProfOn || ++sProfFrames < 120)
+    {
+        return;
+    }
+    double total = 0.0;
+    for (int i = 0; i < kProfCount; i++)
+    {
+        total += sProfMs[i];
+    }
+    char line[512];
+    int len = snprintf(line, sizeof(line), "[prof] period %.2f present %.2f | passes %.2f over 120 frames: ",
+                       sProfPeriodMs / sProfFrames, sProfPresentMs / sProfFrames, total / sProfFrames);
+    for (int i = 0; i < kProfCount && len > 0 && len < static_cast<int>(sizeof(line)); i++)
+    {
+        len += snprintf(line + len, sizeof(line) - static_cast<size_t>(len), "%s%s %.2f", i ? ", " : "",
+                        kProfNames[i], sProfMs[i] / sProfFrames);
+        sProfMs[i] = 0.0;
+    }
+    sProfFrames = 0;
+    sProfPeriodMs = 0.0;
+    sProfPresentMs = 0.0;
+    fprintf(stderr, "%s\n", line);
+}
+
+// V switches the view. Read here rather than through the game's controls: it belongs to the port, and the game's key
+// state is the frontend's only.
+bool PollToggle()
+{
+    static bool sWasDown;
+    if (!sToggleInit)
+    {
+        sToggleInit = true;
+        const char* pEnv = getenv("REG2_3D_TPP");
+        if (pEnv && pEnv[0])
+        {
+            sView3DOn = pEnv[0] == '1' ? 1 : 0;
+        }
+        else if (getenv("REG2_3D_SELFTEST") || getenv("REG2_3D_TOPDOWN3D"))
+        {
+            sView3DOn = 1;
+        }
+        else if (sView3DOn < 0)
+        {
+            sView3DOn = PortOptions3D::View3DEnabled() ? 1 : 0;
+        }
+    }
+    // REG2_3D_NOKEY leaves the key alone: a scripted run that presses other keys would otherwise switch the view too.
+    const bool* pKeys = SDL_GetKeyboardState(nullptr);
+    // REG2_3D_VKEYAT=<frame>[,<frame>...]: a scripted press of V on those frames, so a headless run exercises the
+    // view change (and its camera dive) without a keyboard.
+    static int sPressFrames[16];
+    static int sPressCount = -1;
+    if (sPressCount < 0)
+    {
+        sPressCount = 0;
+        const char* pAt = getenv("REG2_3D_VKEYAT");
+        while (pAt && *pAt && sPressCount < 16)
+        {
+            sPressFrames[sPressCount++] = atoi(pAt);
+            const char* pComma = strchr(pAt, ',');
+            pAt = pComma ? pComma + 1 : pAt + strlen(pAt);
+        }
+    }
+    bool scripted = false;
+    for (int i = 0; i < sPressCount; i++)
+    {
+        scripted = scripted || sPressFrames[i] == sFrameCounter;
+    }
+    const bool down = scripted || (!getenv("REG2_3D_NOKEY") && pKeys && pKeys[SDL_SCANCODE_V]);
+    if (down && !sWasDown && sSwoopDir == 0)
+    {
+        if (sView3DOn)
+        {
+            // The 3D view stays on for the dive back to the top-down pose; its end turns it off (see PresentTpp).
+            sSwoopDir = -1;
+        }
+        else
+        {
+            sView3DOn = 1;
+            PortOptions3D::SetView3DEnabled(true);
+            sSwoop = getenv("REG2_3D_NOSWOOP") ? 1.0f : 0.0f;
+            sSwoopDir = sSwoop < 1.0f ? 1 : 0;
+            sSnapYaw = true;
+            LogLine("[render3d] view: behind the back (3D); models %d, sprite stand-ins %d, world %d, pass %d\n",
+                    PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
+                    PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
+        }
+    }
+    sWasDown = down;
+    sTppOn = sView3DOn == 1;
+    // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
+    // the other way round and every "the steering is inverted" report was that mirror (see BuildCamera).
+    return sTppOn;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// The walking cycle of each body on screen and the map's own light table live here, next to the frame-time and the
+// frame counter they need.
+// ---------------------------------------------------------------------------------------------------------------
+
+// A pedestrian's gait is a function of the ground it has covered, not of the clock: keyed by the game's own sprite, so
+// a body standing still keeps its feet together and one walking swings its legs with the distance it covers. The
+// cadence follows that distance with a stride the body's own speed picks from walk to run, so the feet do not slide
+// over the road: `swing` is how much of the stride shows and `run` how far the run has taken over from the walk.
+struct PedWalk
+{
+    const void* mKey;
+    float mX, mY;
+    float mPhase;
+    float mSwing;
+    float mRun;
+    float mSpeed;
+    int mLastFrame;
+};
+
+// The strides, in cells covered by one full cycle (two steps), and the speeds the blend turns on at. The game's
+// characters move in whole sixty-fourths of a cell per logic tick, which is where the three speeds come from: a slow
+// walk 0.47 cells a second, a walk 0.94 and a run 1.89 (measured on a street with REG2_3D_GAITDBG=1, which logs the
+// speed each body is drawn at). The game's own walk cycle is six sprite frames, one every third tick (33 ms) = 1.67
+// cycles a second, and eight frames every second tick = 1.89 a second for the run: a walk of 0.94 is a 0.56 cell
+// stride and a run of 1.89 a whole cell, so the feet cover the road they are drawn over. A body barely moving takes
+// a short shuffle instead of a long stride on the spot.
+const float kPedStrideRest = 0.30f;
+const float kPedWalkStride = 0.56f;
+const float kPedRunStride = 1.00f;
+const float kPedStandSpeed = 0.10f;
+const float kPedWalkSpeed = 0.94f;
+const float kPedRunSpeed = 1.80f;
+
+float Clamp01(float v)
+{
+    return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+}
+
+// A smoothstep between two speeds: what makes the pose pass through the strides between a walk and a run instead of
+// cutting from one to the other at a threshold.
+float PedBlend(float speed, float lo, float hi)
+{
+    const float t = Clamp01((speed - lo) / (hi - lo));
+    return t * t * (3.0f - 2.0f * t);
+}
+
+PedWalk sPedWalk[192];
+float sWalkDt = 1.0f / 60.0f;
+
+void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float* pSwing, float* pRun, float* pSpeed)
+{
+    if (dt <= 0.0f)
+    {
+        dt = 1.0f / 60.0f;
+    }
+    PedWalk* pSlot = nullptr;
+    int freeSlot = -1;
+    for (int i = 0; i < 192; i++)
+    {
+        if (sPedWalk[i].mKey == pKey && pKey)
+        {
+            pSlot = &sPedWalk[i];
+            break;
+        }
+        if (freeSlot < 0 && (sPedWalk[i].mKey == nullptr || sFrameCounter - sPedWalk[i].mLastFrame > 120))
+        {
+            freeSlot = i;
+        }
+    }
+    if (!pSlot)
+    {
+        const int at = freeSlot >= 0 ? freeSlot : (sFrameCounter % 192);
+        pSlot = &sPedWalk[at];
+        pSlot->mKey = pKey;
+        pSlot->mX = x;
+        pSlot->mY = y;
+        pSlot->mPhase = 0.0f;
+        pSlot->mSwing = 0.0f;
+        pSlot->mRun = 0.0f;
+        pSlot->mSpeed = 0.0f;
+    }
+    const float dx = x - pSlot->mX, dy = y - pSlot->mY;
+    const float distance = sqrtf(dx * dx + dy * dy);
+    pSlot->mX = x;
+    pSlot->mY = y;
+    pSlot->mLastFrame = sFrameCounter;
+    // A body teleports (a respawn, a script) rather than walking: that jump is not a stride.
+    if (distance < 1.5f)
+    {
+        // The speed that drives the blend is smoothed: one slow frame (a turn, a step off a kerb) must not make the
+        // body stumble between a walk and a run.
+        const float smoothing = Clamp01(dt * 10.0f);
+        pSlot->mSpeed += (distance / dt - pSlot->mSpeed) * smoothing;
+        const float amp = Clamp01((pSlot->mSpeed - kPedStandSpeed) / (kPedWalkSpeed - kPedStandSpeed));
+        const float run = PedBlend(pSlot->mSpeed, kPedWalkSpeed, kPedRunSpeed);
+        pSlot->mSwing += (amp - pSlot->mSwing) * smoothing;
+        pSlot->mRun += (run - pSlot->mRun) * smoothing;
+        const float stride = kPedStrideRest + (kPedWalkStride - kPedStrideRest) * amp +
+                             (kPedRunStride - kPedWalkStride) * pSlot->mRun;
+        pSlot->mPhase += distance / stride * 6.2831853f;
+    }
+    *pPhase = pSlot->mPhase;
+    *pSwing = pSlot->mSwing;
+    *pRun = pSlot->mRun;
+    if (pSpeed)
+    {
+        *pSpeed = pSlot->mSpeed;
+    }
+}
+
+// A light kept from frame to frame so it can fade instead of appearing: nothing in a lit street switches on between
+// two frames, and a headlight that pops into existence reads as a rendering bug, not as a car arriving.
+struct SmoothLight
+{
+    float mX, mY, mZ;
+    float mR, mG, mB;
+    float mRange;
+    float mCeiling;
+    float mDirX, mDirY, mWidth, mBeam;
+    float mLevel;
+    int mAge;
+    bool mActive;
+};
+
+const int kSmoothLightCap = 128;
+SmoothLight sSmoothLights[kSmoothLightCap];
+int sSmoothLightCount;
+bool sSmoothReady;
+
+// Eases this frame's lights towards the last frame's: a light that appears starts at zero and rises, one that goes
+// away falls to zero before it is dropped. `dt` is the frame time in seconds. The output keeps every active light
+// first and only gives the remaining slots to lights that are fading out, so a busy street cannot push a lit lamp
+// out of the shader's uniform array for a frame (which read as lights switching on and off).
+void SmoothLights(PortPass3D::DynamicLight* pOut, int* pCount, float dt, int capacity)
+{
+    const int inCount = *pCount;
+    const bool first = !sSmoothReady;
+    sSmoothReady = true;
+    const float rise = dt * 6.0f;
+    const float fall = dt * 4.0f;
+    bool used[kSmoothLightCap] = {false};
+    for (int i = 0; i < inCount && i < capacity; i++)
+    {
+        const PortPass3D::DynamicLight& light = pOut[i];
+        int match = -1;
+        float best = 4.0f; // matched within 2 cells: the same lamp, not a neighbour
+        for (int j = 0; j < sSmoothLightCount; j++)
+        {
+            if (used[j])
+            {
+                continue;
+            }
+            const float dx = sSmoothLights[j].mX - light.mPos.mX;
+            const float dy = sSmoothLights[j].mY - light.mPos.mY;
+            const float dz = sSmoothLights[j].mZ - light.mPos.mZ;
+            const float d = dx * dx + dy * dy + dz * dz;
+            if (d < best)
+            {
+                best = d;
+                match = j;
+            }
+        }
+        if (match < 0)
+        {
+            if (sSmoothLightCount >= kSmoothLightCap)
+            {
+                // Reuse the slot closest to gone: a new light wins the free slot over a nearly faded one.
+                float lowest = 2.0f;
+                for (int j = 0; j < sSmoothLightCount; j++)
+                {
+                    if (!used[j] && sSmoothLights[j].mLevel < lowest)
+                    {
+                        lowest = sSmoothLights[j].mLevel;
+                        match = j;
+                    }
+                }
+                if (match < 0)
+                {
+                    continue;
+                }
+            }
+            else
+            {
+                match = sSmoothLightCount++;
+            }
+            sSmoothLights[match].mLevel = first ? 1.0f : 0.0f;
+            sSmoothLights[match].mAge = 0;
+        }
+        used[match] = true;
+        SmoothLight& kept = sSmoothLights[match];
+        kept.mX = light.mPos.mX;
+        kept.mY = light.mPos.mY;
+        kept.mZ = light.mPos.mZ;
+        kept.mR = light.mColour.mX;
+        kept.mG = light.mColour.mY;
+        kept.mB = light.mColour.mZ;
+        kept.mRange = light.mRange;
+        kept.mCeiling = light.mCeiling;
+        kept.mDirX = light.mDirX, kept.mDirY = light.mDirY;
+        kept.mWidth = light.mWidth, kept.mBeam = light.mBeam;
+        kept.mAge = 0;
+        kept.mActive = true;
+        kept.mLevel = kept.mLevel + (1.0f - kept.mLevel) * (rise > 1.0f ? 1.0f : rise);
+    }
+    for (int j = 0; j < sSmoothLightCount; j++)
+    {
+        SmoothLight& kept = sSmoothLights[j];
+        if (!used[j])
+        {
+            kept.mActive = false;
+            kept.mLevel -= kept.mLevel * (fall > 1.0f ? 1.0f : fall);
+            kept.mAge++;
+        }
+    }
+    for (int j = 0; j < sSmoothLightCount; j++)
+    {
+        if (sSmoothLights[j].mLevel <= 0.02f && sSmoothLights[j].mAge > 2)
+        {
+            sSmoothLights[j] = sSmoothLights[--sSmoothLightCount];
+            j--;
+        }
+    }
+    int out = 0;
+    for (int pass = 0; pass < 2 && out < capacity; pass++)
+    {
+        for (int j = 0; j < sSmoothLightCount && out < capacity; j++)
+        {
+            const SmoothLight& kept = sSmoothLights[j];
+            if ((pass == 0) != kept.mActive)
+            {
+                continue;
+            }
+            PortPass3D::DynamicLight& light = pOut[out++];
+            light.mPos = {kept.mX, kept.mY, kept.mZ};
+            light.mColour = {kept.mR * kept.mLevel, kept.mG * kept.mLevel, kept.mB * kept.mLevel};
+            light.mRange = kept.mRange;
+            light.mCeiling = kept.mCeiling;
+            light.mDirX = kept.mDirX, light.mDirY = kept.mDirY;
+            light.mWidth = kept.mWidth, light.mBeam = kept.mBeam;
+        }
+    }
+    *pCount = out;
+}
+
+// The sun, from the level's own clock — one continuous curve over the whole 24 hours, not a set of branches.
+//
+// There used to be a `if (elevation < -0.08) { ...moon...; return; }` in the middle of this: the moment the sun
+// dipped that low the direction flipped to the moon, the colour jumped from warm to blue and the ambient with it —
+// a visible step at dusk and another at dawn. Everything here is now a blend of three presets (day, dusk, night) by
+// smooth weights, and the direction is a blend of the sun's own and the moon's, so there is nothing left to snap.
+// How much of the light is daylight this frame (0 at night, 1 at noon), as the curve below computed it. The lamps
+// and the headlights are switched by this, not by the light's brightness: at dusk the sun is dim but warm and still
+// bright enough to fool a luma test into keeping the cars dark.
+float sSunDayWeight = 1.0f;
+
+PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light, const PortPass3D::Vec3& centre);
+
+// REG2_3D_POOLDBG=1: every object the level actually holds, walked from the live sprite list rather than from what
+// happens to be in front of the camera. The camera only ever sees a few cells; a bush that is never drawn is still
+// in this list, and this is the only way to tell "the level has no bushes" from "the bush is not drawn".
+void DumpObjectPool()
+{
+    static int sObjectCounts[1024];
+    static int sSpriteTypes[16];
+    memset(sObjectCounts, 0, sizeof(sObjectCounts));
+    memset(sSpriteTypes, 0, sizeof(sSpriteTypes));
+    int total = 0;
+    if (!gObject_5C)
+    {
+        fprintf(stderr, "[pooldbg] no object manager\n");
+        return;
+    }
+    // Every object pool, not the object manager's own list: that one only holds the definitions the game marks as
+    // "listed" (the ones it has to trim), and it was empty in a street full of objects.
+    for (Object* pObject = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : NULL; pObject; pObject = pObject->mpNext)
+    {
+        total++;
+        const int idx = pObject->mModel;
+        if (idx >= 0 && idx < 1024)
+        {
+            sObjectCounts[idx]++;
+        }
+        if (pObject->mSprite)
+        {
+            const int type = static_cast<int>(pObject->mSprite->mSpriteTypeEnum);
+            if (type >= 0 && type < 16)
+            {
+                sSpriteTypes[type]++;
+            }
+        }
+    }
+    fprintf(stderr, "[pooldbg] %d sprites in the list; by sprite type:", total);
+    for (int i = 0; i < 16; i++)
+    {
+        if (sSpriteTypes[i])
+        {
+            fprintf(stderr, " %d:%d", i, sSpriteTypes[i]);
+        }
+    }
+    fprintf(stderr, "\n[pooldbg] by object idx:");
+    for (int i = 0; i < 1024; i++)
+    {
+        if (sObjectCounts[i])
+        {
+            fprintf(stderr, " %d:%d", i, sObjectCounts[i]);
+        }
+    }
+    fprintf(stderr, "\n");
+    // REG2_3D_POOLDUMP=<csv>: the same objects with where they are and which sprite they show, so a spot seen in a
+    // screenshot (a sign, a lamp, a statue) can be found in the level by its sprite instead of walked to.
+    if (const char* pDump = getenv("REG2_3D_POOLDUMP"))
+    {
+        if (*pDump)
+        {
+            FILE* pFile = fopen(pDump, "w");
+            if (pFile)
+            {
+                fprintf(pFile, "x,y,z,object,sprite_type,sprite_idx,palette,remap\n");
+                for (Object* pObject = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : NULL; pObject;
+                     pObject = pObject->mpNext)
+                {
+                    const Sprite* pS = pObject->mSprite;
+                    if (!pS)
+                    {
+                        continue;
+                    }
+                    fprintf(pFile, "%.2f,%.2f,%.2f,%d,%d,%d,%d,%d\n", pS->mXy.x.ToFloat(), pS->mXy.y.ToFloat(),
+                            pS->mZpos.ToFloat(), static_cast<int>(pObject->mModel),
+                            static_cast<int>(pS->mSpriteTypeEnum), static_cast<int>(pS->mTypeSpriteIdx),
+                            static_cast<int>(pS->mPaletteType), static_cast<int>(pS->mRemap));
+                }
+                fclose(pFile);
+                fprintf(stderr, "[pooldbg] %d objects -> %s\n", total, pDump);
+            }
+        }
+    }
+}
+
+// REG2_3D_SUNDBG=1: the whole 24 hours at half-hour steps, so the cycle can be checked for steps by arithmetic
+// instead of by driving around for a day.
+void DumpSunCycle()
+{
+    for (float h = 0.0f; h < 24.0f; h += 0.5f)
+    {
+        const PortDayNight::LevelLighting light = PortDayNight::LightingAtHour(h);
+        const PortPass3D::Sun sun = SunForState(h, light, {0.0f, 0.0f, 0.0f});
+        fprintf(stderr,
+                "[sundbg] %5.1f dir %+.3f %+.3f %+.3f tint %.3f %.3f %.3f shadeLo %.3f strength %.3f sky %.3f %.3f "
+                "%.3f day %.3f ambient %.3f %.3f %.3f lights %.3f\n",
+                h, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ,
+                sun.mShadeLo, sun.mStrength, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ, sSunDayWeight, sun.mAmbient.mX,
+                sun.mAmbient.mY, sun.mAmbient.mZ, light.mLights);
+    }
+}
+// The same weight after the frame-to-frame easing: the lamps follow this one.
+float sSunDayWeightEased = 1.0f;
+
+PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light, const PortPass3D::Vec3& centre)
+{
+    (void)centre;
+    const float pi = 3.14159265f;
+    const float dayAngle = (hour - 6.0f) / 12.0f * pi; // 0 at 06:00, pi at 18:00
+    // The sun's path: the azimuth turns from the east (06:00) through the south to the west (18:00), and the
+    // elevation rises and falls with the hour. The old vector held a constant north-south tilt and let the height
+    // fall off with the sine, so at noon the sun stood at 0.91 and a two-level house threw a shadow shorter than
+    // itself (0.45 of its height), which is why the daytime shadows were a thin dark line under the walls while
+    // the night's lamp shadows — a perspective map from one block up — read as a real shadow. The curve below puts
+    // midday at 0.78 and leaves the afternoon long: 0.80 of the height at 12:00, 1.4 at 15:00, 2.7 at 17:00.
+    const float azimuthLen = sqrtf(cosf(dayAngle) * cosf(dayAngle) + 0.45f * 0.45f);
+    float sunElevation = 0.20f + 0.58f * sinf(dayAngle);
+    sunElevation = sunElevation < 0.02f ? 0.02f : (sunElevation > 0.92f ? 0.92f : sunElevation);
+    const float sunFlat = sqrtf(1.0f - sunElevation * sunElevation);
+    PortPass3D::Vec3 sunDir = {cosf(dayAngle) / azimuthLen * sunFlat, -0.45f / azimuthLen * sunFlat, sunElevation};
+    const float sunLen = sqrtf(sunDir.mX * sunDir.mX + sunDir.mY * sunDir.mY + sunDir.mZ * sunDir.mZ);
+    if (sunLen > 1e-4f)
+    {
+        sunDir.mX /= sunLen;
+        sunDir.mY /= sunLen;
+        sunDir.mZ /= sunLen;
+    }
+
+    // The weights come from the game's own lighting state, not from the sun's elevation: the top-down view is the
+    // authority on what time of day it is (it is the one the clock, the options' fixed NOON/DUSK look and the
+    // cycle all drive), and reading the same numbers is what keeps the two views in step.
+    const float day = light.mDay;
+    const float night = 1.0f - day;
+    const float dusk = 4.0f * day * night;
+    sSunDayWeight = day;
+
+    PortPass3D::Sun sun;
+    // The level's own ambient, untouched: this is the number the top-down view multiplies its tiles by, so the 3D
+    // view multiplies by it too. A tile at NOON comes out as its art (ambient 1), at night as the dim blue-green the
+    // original draws — the same colour in both views, because it is the same number.
+    sun.mAmbient = {light.mAmbientR, light.mAmbientG, light.mAmbientB};
+
+    // The sun is only a shape on top of that light: a flat lit surface keeps all of it (Shade measures the shape
+    // against a flat surface, so a road or a roof comes out exactly the top-down brightness at any hour), a face
+    // turned from the sun and a shadowed face keep `mShadeLo`. It was 0.46 — chosen while the normals were inverted
+    // and the whole level sat at the floor, so lowering it only darkened the picture; with the shape working a
+    // 0.30 dip is a shadow you see, and 0.70 keeps a shaded street within the top-down view's brightness instead of
+    // at half of it. At night, when the level is mostly ambient and lamps, it stays soft so the moon does not carve
+    // the picture into halves the 2D view has not.
+    // 0.50 by day: a shadowed face keeps half its light, which is a shadow you see from a street rather than the
+    // 30 % dip the 0.70 was. Night used to lift the floor to 0.82 with a 0.45 moon on top of it, which left the
+    // moon's shadow at 9 % — invisible; the floor now stays at 0.58 and the moon casts at 0.75-0.95, so a night
+    // street keeps its shadows (the lamps' own perspective maps still do the sharp work around each lamp).
+    sun.mShadeLo = 0.50f + 0.08f * night;
+    // REG2_3D_SHADELO=<0..1>: the shape's floor (a shadowed face, a face turned from the sun), for measuring the
+    // brightness against the top-down view with tools/audit_colour.py instead of rebuilding for every value.
+    if (const char* pShadeLo = getenv("REG2_3D_SHADELO"))
+    {
+        const float value = static_cast<float>(atof(pShadeLo));
+        if (value > 0.0f && value <= 1.0f)
+        {
+            sun.mShadeLo = value;
+        }
+    }
+
+    // The tint of that shape: almost neutral by day, warm at dusk, cold under the moon (luminance about 1, so it
+    // tints the light without dimming or lifting the level).
+    const PortPass3D::Vec3 dayTint = {1.00f, 0.99f, 0.97f};
+    const PortPass3D::Vec3 duskTint = {1.06f, 0.99f, 0.90f};
+    const PortPass3D::Vec3 nightTint = {0.90f, 0.95f, 1.04f};
+    // Only the low sun around dusk is warm. At full night the street lamps are on (mLight and mDay check) and the
+    // light must stay the cold moon tint, not the dusk warmth: the old condition matched midnight too and turned
+    // every night face orange against the top-down view's blue night ambient.
+    const float lowSun = (light.mLights > 0.5f && day > 0.05f && day < 0.5f) ? 1.0f : 0.0f;
+    PortPass3D::Vec3 tint = {nightTint.mX + (dayTint.mX - nightTint.mX) * day,
+                             nightTint.mY + (dayTint.mY - nightTint.mY) * day,
+                             nightTint.mZ + (dayTint.mZ - nightTint.mZ) * day};
+    const float warmMix = dusk * 0.85f + lowSun * 0.55f;
+    sun.mColour = {tint.mX + (duskTint.mX - tint.mX) * warmMix, tint.mY + (duskTint.mY - tint.mY) * warmMix,
+                   tint.mZ + (duskTint.mZ - tint.mZ) * warmMix};
+
+    // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as
+    // an ambient-lit street.
+    const PortPass3D::Vec3 daySky = {0.46f, 0.53f, 0.64f};
+    const PortPass3D::Vec3 duskSky = {0.34f, 0.25f, 0.20f};
+    const PortPass3D::Vec3 nightSky = {0.030f, 0.038f, 0.060f};
+    sun.mSky = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
+                nightSky.mY + (daySky.mY - nightSky.mY) * day,
+                nightSky.mZ + (daySky.mZ - nightSky.mZ) * day};
+    const float skyWarm = dusk * 0.85f + lowSun * 0.45f;
+    sun.mSky = {sun.mSky.mX + (duskSky.mX - sun.mSky.mX) * skyWarm,
+                sun.mSky.mY + (duskSky.mY - sun.mSky.mY) * skyWarm,
+                sun.mSky.mZ + (duskSky.mZ - sun.mSky.mZ) * skyWarm};
+
+    // The direction: the sun while it is the light, the moon at night, blended by the same weight so the shadow
+    // never flips. Neither of them goes under, and the sun does not sink to the horizon either: at 18:00 — where the
+    // game's clock starts — an elevation of 0.10 put a whole street in the shade of its own buildings and the picture
+    // at half the brightness of the top-down view (tools/audit_colour.py). 0.78 is the lowest elevation the sun is
+    // held at: tools/suncheck.py showed that under 0.35 a street between ordinary blocks has no sunlit patch at all
+    // after noon (the top-down view then showed no shadows because there was no lit road for them to sit next to),
+    // while 0.78 leaves 12-18 % of the road in sun at every hour — enough for the building shadow to read against
+    // it instead of the whole street sitting at shadeLo. REG2_3D_SUNZ overrides it for measuring.
+    static const float sMinSunZ = [] {
+        const char* pSwitch = getenv("REG2_3D_SUNZ");
+        const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 0.62f;
+        return value < 0.02f ? 0.02f : (value > 0.9f ? 0.9f : value);
+    }();
+    PortPass3D::Vec3 sunHeld = sunDir;
+    if (sunHeld.mZ < sMinSunZ)
+    {
+        const float flat = sqrtf(sunHeld.mX * sunHeld.mX + sunHeld.mY * sunHeld.mY);
+        if (flat > 1e-4f)
+        {
+            const float k = sqrtf(1.0f - sMinSunZ * sMinSunZ) / flat;
+            sunHeld.mX *= k;
+            sunHeld.mY *= k;
+            sunHeld.mZ = sMinSunZ;
+        }
+    }
+    // The moon rides opposite the sun and its own height follows the night: low at dusk and dawn, highest at
+    // midnight, so its shadow is long in the evening and short at three in the morning.
+    const float moonRise = -sinf(dayAngle) > 0.0f ? -sinf(dayAngle) : 0.0f;
+    const float moonZ = 0.42f + 0.30f * moonRise;
+    PortPass3D::Vec3 moonDir = {-sunDir.mX, -sunDir.mY, moonZ};
+    const float moonLen = sqrtf(moonDir.mX * moonDir.mX + moonDir.mY * moonDir.mY + moonDir.mZ * moonDir.mZ);
+    moonDir.mX /= moonLen;
+    moonDir.mY /= moonLen;
+    moonDir.mZ /= moonLen;
+
+    // How strong the directional light is this hour: the sun climbs from 0.60 of its strength at sunrise (its
+    // elevation 0.20) to full at noon (0.78), and the moon is a colder light a little under it (0.75-0.95 as it
+    // climbs): a weaker moon washed its own shadow out completely.
+    // SceneSunTerm scales its shape by it, so the same uShadeLo reads as a softer shadow under a low sun or the
+    // moon than at midday — the intensity and the shadow's weight both follow the sun's height and the hour.
+    const float elevNorm = sunElevation <= 0.20f ? 0.0f : (sunElevation >= 0.78f ? 1.0f : (sunElevation - 0.20f) / 0.58f);
+    const float sunStrength = 0.60f + 0.40f * elevNorm;
+    const float moonStrength = 0.75f + 0.20f * moonRise;
+    sun.mStrength = moonStrength + (sunStrength - moonStrength) * day;
+    sun.mToSun = {moonDir.mX + (sunHeld.mX - moonDir.mX) * day,
+                  moonDir.mY + (sunHeld.mY - moonDir.mY) * day,
+                  moonDir.mZ + (sunHeld.mZ - moonDir.mZ) * day};
+    const float toSunLen = sqrtf(sun.mToSun.mX * sun.mToSun.mX + sun.mToSun.mY * sun.mToSun.mY +
+                                 sun.mToSun.mZ * sun.mToSun.mZ);
+    if (toSunLen > 1e-4f)
+    {
+        sun.mToSun.mX /= toSunLen;
+        sun.mToSun.mY /= toSunLen;
+        sun.mToSun.mZ /= toSunLen;
+    }
+    return sun;
+}
+
+bool HasLidTile(const gmp_block_info* pBlock)
+{
+    return pBlock && (pBlock->mLid & block_face::tile_idx_mask) != 0;
+}
+
+// A wall face as the 3D bake builds it (world3d_bake.cpp: wordWall = wall bit set and flat bit clear). Words with
+// only a tile index or only the flat bit are not surfaces in this renderer, and treating them as walls made the
+// camera avoid empty cells through walls the player can see straight through; the game's own collision uses the
+// wall bit, so the camera and the body agree on what is a wall.
+bool HasWallTile(u16 word)
+{
+    return (word & block_face::wall) != 0 && (word & block_face::flat) == 0;
+}
+
+// A block the camera may not stand inside: a lid (a solid slab). A gradient slope's solid part is below its
+// surface, a partial block occupies only the strip the map draws it in, and a diagonal wall is handled as a face.
+bool IsSolidBlock(const gmp_block_info* pBlock)
+{
+    return pBlock && HasLidTile(pBlock);
+}
+
+// A partial block's box inside its cell (the strips MapRenderer draws: 3/8 or 5/8 of a side). Treating the whole cell
+// as solid made the camera collapse to the player whenever he stood in one: the game's own collision (GetEffectiveBlock)
+// ignores partial blocks, so a cell can hold both the player and one of these strips.
+bool PartialBlockBox(const gmp_block_info* pBlock, int x, int y, float* pX0, float* pY0, float* pX1, float* pY1)
+{
+    const u8 slope = GET_SLOPE_BITS(pBlock->mSlopeType);
+    const float a = 0.375f;
+    const float b = 0.625f;
+    float x0 = static_cast<float>(x), y0 = static_cast<float>(y);
+    float x1 = x0 + 1.0f, y1 = y0 + 1.0f;
+    switch (slope)
+    {
+    case PARTIAL_BLOCK_LEFT:
+        x1 = x0 + a;
+        break;
+    case PARTIAL_BLOCK_RIGHT:
+        x0 = x0 + b;
+        break;
+    case PARTIAL_BLOCK_TOP:
+        y1 = y0 + a;
+        break;
+    case PARTIAL_BLOCK_BOTTOM:
+        y0 = y0 + b;
+        break;
+    case PARTIAL_TOP_LEFT_CORNER:
+        x1 = x0 + a;
+        y1 = y0 + a;
+        break;
+    case PARTIAL_TOP_RIGHT_CORNER:
+        x0 = x0 + b;
+        y1 = y0 + a;
+        break;
+    case PARTIAL_BOTTOM_RIGHT_CORNER:
+        x0 = x0 + b;
+        y0 = y0 + b;
+        break;
+    case PARTIAL_BOTTOM_LEFT_CORNER:
+        x1 = x0 + a;
+        y0 = y0 + b;
+        break;
+    case PARTIAL_CENTRE_BLOCK:
+        x0 = x0 + a;
+        x1 = static_cast<float>(x) + b;
+        y0 = y0 + a;
+        y1 = static_cast<float>(y) + b;
+        break;
+    default:
+        return false;
+    }
+    *pX0 = x0;
+    *pY0 = y0;
+    *pX1 = x1;
+    *pY1 = y1;
+    return true;
+}
+
+// The height of a gradient slope's surface at a world point in its cell (the same formula as
+// Map_0x370::UpdateZFromSlopeAtCoord, without its scratch globals). The solid part is below this height.
+float GradientHeight(const gmp_block_info* pBlock, int x, int y, int z, float px, float py)
+{
+    const gmp_map_slope* pSlope = &gGmpSlopes[GET_SLOPE_IDX(pBlock->mSlopeType)];
+    float position;
+    switch (pSlope->mGradientDirection)
+    {
+    case NORTH_1:
+        position = 1.0f - (py - static_cast<float>(y));
+        break;
+    case SOUTH_2:
+        position = py - static_cast<float>(y);
+        break;
+    case WEST_3:
+        position = 1.0f - (px - static_cast<float>(x));
+        break;
+    case EAST_4:
+        position = px - static_cast<float>(x);
+        break;
+    default:
+        return static_cast<float>(z + 1);
+    }
+    float scale = 0.0f;
+    if (pSlope->mGradientSize == SIZE_1)
+    {
+        scale = 16384.0f / 16384.0f;
+    }
+    else if (pSlope->mGradientSize == SIZE_2)
+    {
+        scale = 8168.0f / 16384.0f;
+    }
+    else if (pSlope->mGradientSize == SIZE_8)
+    {
+        scale = 2084.0f / 16384.0f;
+    }
+    float height = static_cast<float>(pSlope->mZposLower.mValue) / 16384.0f + position * scale;
+    if (height == 0.0f)
+    {
+        height = 1.0f / 64.0f;
+    }
+    return static_cast<float>(z) + height;
+}
+
+const gmp_block_info* BlockOrNull(int x, int y, int z)
+{
+    if (!gMap_0x370 || x < 0 || y < 0 || x > 255 || y > 255 || z < 0 || z > 7)
+    {
+        return nullptr;
+    }
+    return gMap_0x370->GetBlockOrNull(static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(z));
+}
+
+float ClampTo(float value, float lo, float hi)
+{
+    return value < lo ? lo : (value > hi ? hi : value);
+}
+
+bool EllipsoidTouches(const PortPass3D::Vec3& p, float qx, float qy, float qz, float rh, float rv)
+{
+    const float dx = (p.mX - qx) / rh;
+    const float dy = (p.mY - qy) / rh;
+    const float dz = (p.mZ - qz) / rv;
+    return dx * dx + dy * dy + dz * dz < 1.0f;
+}
+
+bool SphereTouchesBox(const PortPass3D::Vec3& p, float x0, float y0, float z0, float x1, float y1, float z1,
+                      float rh, float rv)
+{
+    return EllipsoidTouches(p, ClampTo(p.mX, x0, x1), ClampTo(p.mY, y0, y1), ClampTo(p.mZ, z0, z1), rh, rv);
+}
+
+bool SphereTouchesWallX(const PortPass3D::Vec3& p, float planeX, float y0, float y1, float z0, float z1, float rh,
+                        float rv)
+{
+    return EllipsoidTouches(p, planeX, ClampTo(p.mY, y0, y1), ClampTo(p.mZ, z0, z1), rh, rv);
+}
+
+bool SphereTouchesWallY(const PortPass3D::Vec3& p, float planeY, float x0, float x1, float z0, float z1, float rh,
+                        float rv)
+{
+    return EllipsoidTouches(p, ClampTo(p.mX, x0, x1), planeY, ClampTo(p.mZ, z0, z1), rh, rv);
+}
+
+bool SphereTouchesDiagonalWall(const PortPass3D::Vec3& p, float x, float y, float z, u8 slope, float rh, float rv)
+{
+    const bool upLeft = slope == DIAGONAL_WALL_UP_LEFT || slope == DIAGONAL_WALL_DOWN_RIGHT ||
+                        slope == TRIANGULAR_SIDES_DIAGONAL_UP_LEFT ||
+                        slope == TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT;
+    const float ax = x;
+    const float ay = upLeft ? y + 1.0f : y;
+    const float bx = x + 1.0f;
+    const float by = upLeft ? y : y + 1.0f;
+    const float vx = bx - ax;
+    const float vy = by - ay;
+    float t = ((p.mX - ax) * vx + (p.mY - ay) * vy) / (vx * vx + vy * vy);
+    t = ClampTo(t, 0.0f, 1.0f);
+    const float qx = ax + vx * t;
+    const float qy = ay + vy * t;
+    return EllipsoidTouches(p, qx, qy, ClampTo(p.mZ, z, z + 1.0f), rh, rv);
+}
+
+// Whether the camera sphere at p touches the level's geometry: a block with a lid is a solid cell, and a wall word is
+// a wall face on the cell's boundary. Walls live on blocks whose lid is empty (a building's walls above the ground
+// level have mLeft/mRight/mTop/mBottom, mLid 0), which is why a test of the lid alone let the eye straight through
+// the walls into the building; both sides of every boundary are tested because the face may be stored on either.
+bool CameraBlocked(const PortPass3D::Vec3& p, float rh, float rv)
+{
+    const int x0 = static_cast<int>(floorf(p.mX - rh)) - 1;
+    const int x1 = static_cast<int>(floorf(p.mX + rh)) + 1;
+    const int y0 = static_cast<int>(floorf(p.mY - rh)) - 1;
+    const int y1 = static_cast<int>(floorf(p.mY + rh)) + 1;
+    const int z0 = static_cast<int>(floorf(p.mZ - rv)) - 1;
+    const int z1 = static_cast<int>(floorf(p.mZ + rv)) + 1;
+    for (int z = z0; z <= z1; z++)
+    {
+        if (z < 0 || z > 7)
+        {
+            continue;
+        }
+        for (int y = y0; y <= y1; y++)
+        {
+            for (int x = x0; x <= x1; x++)
+            {
+                const gmp_block_info* pBlock = BlockOrNull(x, y, z);
+                if (!pBlock)
+                {
+                    continue;
+                }
+                const float fx = static_cast<float>(x);
+                const float fy = static_cast<float>(y);
+                const float fz = static_cast<float>(z);
+                const u8 slope = GET_SLOPE_BITS(pBlock->mSlopeType);
+                // A gradient ramp is solid only below its own surface: its lid tile gives it a tile like a solid
+                // block, and testing the whole cell as a cube made the camera collapse to the player the moment he
+                // drove onto a ramp (the eye sits 0.37 above the surface, still under the cell's top). The slope's
+                // own height field below is the shape that blocks.
+                const bool gradientSlope = IS_GRADIENT_SLOPE(pBlock->mSlopeType) && !IS_AIR_TYPE(pBlock->mSlopeType);
+                if (gradientSlope)
+                {
+                    if (p.mX + rh >= fx && p.mX - rh <= fx + 1.0f && p.mY + rh >= fy && p.mY - rh <= fy + 1.0f)
+                    {
+                        const float qx = ClampTo(p.mX, fx, fx + 1.0f);
+                        const float qy = ClampTo(p.mY, fy, fy + 1.0f);
+                        if (p.mZ - rv < GradientHeight(pBlock, x, y, z, qx, qy) + 0.05f)
+                        {
+                            return true;
+                        }
+                    }
+                    // Its walls (a ramp or a flight of steps between two of them) are still walls: the height field
+                    // alone let the eye slip past the wall tile into the inside of the stairs.
+                }
+                else if (IsSolidBlock(pBlock) &&
+                         SphereTouchesBox(p, fx, fy, fz, fx + 1.0f, fy + 1.0f, fz + 1.0f, rh, rv))
+                {
+                    return true;
+                }
+                if (IS_PARTIAL_BLOCK(slope))
+                {
+                    float x0, y0, x1, y1;
+                    if (PartialBlockBox(pBlock, x, y, &x0, &y0, &x1, &y1) &&
+                        SphereTouchesBox(p, x0, y0, fz, x1, y1, fz + 1.0f, rh, rv))
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                if (slope >= DIAGONAL_WALL_UP_LEFT && slope <= TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT)
+                {
+                    if (SphereTouchesDiagonalWall(p, fx, fy, fz, slope, rh, rv))
+                    {
+                        return true;
+                    }
+                    continue;
+                }
+                if (HasWallTile(pBlock->mLeft) && SphereTouchesWallX(p, fx, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
+                {
+                    return true;
+                }
+                if (HasWallTile(pBlock->mRight) && SphereTouchesWallX(p, fx + 1.0f, fy, fy + 1.0f, fz, fz + 1.0f, rh, rv))
+                {
+                    return true;
+                }
+                if (HasWallTile(pBlock->mTop) && SphereTouchesWallY(p, fy, fx, fx + 1.0f, fz, fz + 1.0f, rh, rv))
+                {
+                    return true;
+                }
+                if (HasWallTile(pBlock->mBottom) &&
+                    SphereTouchesWallY(p, fy + 1.0f, fx, fx + 1.0f, fz, fz + 1.0f, rh, rv))
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    return false;
+}
+
+PortPass3D::Vec3 CameraForward(float yaw, float pitch)
+{
+    const float cp = cosf(pitch);
+    return {sinf(yaw) * cp, cosf(yaw) * cp, sinf(pitch)};
+}
+
+// The camera's three axes out of its view angles.
+void BuildCameraBasis(float yaw, float pitch, PortPass3D::Camera* pCamera)
+{
+    PortPass3D::Vec3 fwd = CameraForward(yaw, pitch);
+    PortPass3D::Vec3 worldUp = {0.0f, 0.0f, 1.0f};
+    // right = worldUp x fwd, not fwd x worldUp. The map is written with +y growing southwards and +x eastwards —
+    // the way the game's own top-down frame draws it, +x to the right and +y down — so the world is left-handed
+    // against a z-up screen and the usual cross product puts the picture together mirrored: in the top-down view the
+    // player drives on the left lane and in the 3D view the same lane is on the right. The audit camera below already
+    // named its basis that way; the orbiting camera had it the other way round, and every "the steering is inverted"
+    // report was that mirror.
+    PortPass3D::Vec3 right = {worldUp.mY * fwd.mZ - worldUp.mZ * fwd.mY, worldUp.mZ * fwd.mX - worldUp.mX * fwd.mZ,
+                              worldUp.mX * fwd.mY - worldUp.mY * fwd.mX};
+    float rightLen = sqrtf(right.mX * right.mX + right.mY * right.mY + right.mZ * right.mZ);
+    if (rightLen > 1e-5f)
+    {
+        right.mX /= rightLen;
+        right.mY /= rightLen;
+        right.mZ /= rightLen;
+    }
+    else
+    {
+        // Straight down: the cross product vanishes and the basis has to be named instead of derived. It is the
+        // *limit* of the cross product as the camera tips towards vertical from above (pitch just above -pi/2), not
+        // the other sign: that limit is (-cos yaw, sin yaw, 0), and naming the opposite one made the picture roll
+        // 180 degrees the instant the camera left the vertical — the jolt the drop from the top-down view started
+        // with. With this sign the top-down pose that puts the map north up (the game's own top-down frame: +x to
+        // the right, +y downwards) is yaw = pi (kTopDownYaw), and it is the same pose whether the pitch is exactly
+        // -pi/2 or a hair off it.
+        right.mX = -cosf(yaw);
+        right.mY = sinf(yaw);
+        right.mZ = 0.0f;
+    }
+    PortPass3D::Vec3 up = {fwd.mY * right.mZ - fwd.mZ * right.mY, fwd.mZ * right.mX - fwd.mX * right.mZ,
+                           fwd.mX * right.mY - fwd.mY * right.mX};
+    if (rightLen <= 1e-5f)
+    {
+        // fwd x right with fwd straight down and the right above: the same north-up pose the generic branch gives
+        // a hair off the vertical, so the two agree through the whole swoop.
+        up.mX = sinf(yaw);
+        up.mY = cosf(yaw);
+        up.mZ = 0.0f;
+    }
+    pCamera->mFwd = fwd;
+    pCamera->mRight = right;
+    pCamera->mUp = up;
+}
+
+// How far the camera may sit from the character before the level gets in the way: the ray back along the view is
+// walked in fine steps with the eye's own small ellipsoid, and the first touch ends it. The answer is never longer
+// than the requested distance and may be very short (the camera then sits right behind the character's shoulder);
+// it never crosses the wall and never gets pushed out past one.
+float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, float wanted)
+{
+    float allowed = 0.02f;
+    const int steps = static_cast<int>(ceilf(wanted / kCameraStep));
+    for (int i = 1; i <= steps; i++)
+    {
+        const float t = i == steps ? wanted : static_cast<float>(i) * kCameraStep;
+        const PortPass3D::Vec3 p = {focus.mX - fwd.mX * t, focus.mY - fwd.mY * t, focus.mZ - fwd.mZ * t};
+        if (CameraBlocked(p, kCameraWallRadius, kCameraVerticalRadius))
+        {
+            break;
+        }
+        allowed = t;
+    }
+    return allowed < wanted ? allowed : wanted;
+}
+
+// How steeply the ramp under the feet rises: cells of height per cell of ground, along +x and +y. Flat ground, a
+// partial block and anything that is not a gradient ramp return false, leaving the camera on the player's pitch.
+bool RampGradientAt(const PortPass3D::Vec3& focus, float* pGradX, float* pGradY)
+{
+    const float feet = focus.mZ - kFocusHeight;
+    const int x = static_cast<int>(floorf(focus.mX));
+    const int y = static_cast<int>(floorf(focus.mY));
+    for (int back = 0; back <= 1; back++)
+    {
+        const int z = static_cast<int>(floorf(feet)) - back;
+        const gmp_block_info* pBlock = BlockOrNull(x, y, z);
+        if (!pBlock || !IS_GRADIENT_SLOPE(pBlock->mSlopeType) || IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            continue;
+        }
+        const float surface = GradientHeight(pBlock, x, y, z, focus.mX, focus.mY);
+        if (surface < feet - 0.35f || surface > feet + 0.35f)
+        {
+            continue;
+        }
+        const float step = 0.25f;
+        *pGradX = (GradientHeight(pBlock, x, y, z, focus.mX + step, focus.mY) - surface) / step;
+        *pGradY = (GradientHeight(pBlock, x, y, z, focus.mX, focus.mY + step) - surface) / step;
+        return true;
+    }
+    return false;
+}
+
+// The camera: behind and above the character, turned by the mouse, with the same yaw as the character's facing.
+// The V key's move between the views: the camera starts where the top-down picture is — straight above the
+// character, north up, far enough to show the same stretch of street — and dives down to his back, and back up
+// again, so the two pictures meet in one move instead of a cut.
+// Blends the camera BuildCamera built towards the top-down pose by t (0: the top-down one, 1: unchanged).
+void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float t)
+{
+    // Smoother than a plain smoothstep: the ease-in and the ease-out are both gentle, so the camera picks up and
+    // puts down its speed without the little jolt the two ends of a shorter curve had.
+    const float s0 = t * t * (3.0f - 2.0f * t);
+    const float e = s0 * s0 * (3.0f - 2.0f * s0) * 0.5f + s0 * 0.5f;
+    const float fwdZ = pCamera->mFwd.mZ > 1.0f ? 1.0f : (pCamera->mFwd.mZ < -1.0f ? -1.0f : pCamera->mFwd.mZ);
+    const float yaw = atan2f(pCamera->mFwd.mX, pCamera->mFwd.mY);
+    const float pitch = asinf(fwdZ);
+    // Blended as a swing round the character (yaw, pitch, distance) instead of a straight line between the two eye
+    // points: the camera keeps the same distance it will end at all the way down and never bulges out past both.
+    const float dx = pCamera->mEye.mX - focus.mX;
+    const float dy = pCamera->mEye.mY - focus.mY;
+    const float dz = pCamera->mEye.mZ - focus.mZ;
+    const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+    // The swing runs with the rest of the move, on the same eased clock: the camera turns while it rises or dives,
+    // so the turn reads as one continuous orbit instead of a spin followed by a zoom. It leaves the top-down pose
+    // (kTopDownYaw, north up — the 2D frame's own orientation) and lands on the camera's own yaw, taking the short
+    // way round; the pose it starts from is the very one the 2D picture has, so the cut into 3D does not turn it.
+    float yawDelta = yaw - kTopDownYaw;
+    while (yawDelta > 3.14159265f)
+    {
+        yawDelta -= 6.28318531f;
+    }
+    while (yawDelta < -3.14159265f)
+    {
+        yawDelta += 6.28318531f;
+    }
+    const float y = kTopDownYaw + yawDelta * e;
+    const float p = kTopDownPitch + (pitch - kTopDownPitch) * e;
+    const float d = kTopDownDistance + (distance - kTopDownDistance) * e;
+    const PortPass3D::Vec3 f = CameraForward(y, p);
+    pCamera->mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
+    BuildCameraBasis(y, p, pCamera);
+    // A little widening of the view mid-dive, which reads as the street opening up under the camera.
+    pCamera->mTanHalfFov *= 1.0f + 0.10f * sinf(3.14159265f * t);
+}
+
+// The shortest way from one yaw to another, both in radians.
+static float YawDelta(float to, float from)
+{
+    float d = to - from;
+    while (d > 3.14159265f)
+    {
+        d -= 6.28318531f;
+    }
+    while (d < -3.14159265f)
+    {
+        d += 6.28318531f;
+    }
+    return d;
+}
+
+void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float aspect)
+{
+    // The view eases towards where the mouse has put it: the raw mouse yaw moved the whole frame at once and the
+    // street swung round in hard steps, which is what made the follow camera read as rough beside the top-down view.
+    // A script's own camera (REG2_3D_API) and the audit view snap instead, so a test gets the frame it asked for; a
+    // jump of more than half a circle is a teleport or a respawn and snaps too, rather than spinning.
+    const float yawGap = fabsf(YawDelta(sYaw, sViewYaw));
+    // Half a turn's gap is a respawn or a script's teleport (snap); a quick mouse flick is not — at 0.6 rad it used to
+    // snap too, so a fast turn of the camera jumped instead of swinging.
+    if (!sViewReady || sApiCamera || sTopDownAudit || yawGap > 2.6f)
+    {
+        sViewYaw = sYaw;
+        sViewPitch = sPitch;
+        sViewReady = true;
+    }
+    else
+    {
+        // A slow move eases like before; a fast one closes quicker so the view follows a swipe instead of trailing it.
+        const float tau = yawGap > 0.30f ? 0.032f : 0.075f;
+        const float k = 1.0f - expf(-sWalkDt / tau);
+        sViewYaw += YawDelta(sYaw, sViewYaw) * k;
+        sViewPitch += (sPitch - sViewPitch) * k;
+    }
+    const float viewYaw = sViewYaw;
+    float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
+    const float wanted = sDistance * sDistanceScale;
+    float distance = wanted;
+    if (!sTopDownAudit && !getenv("REG2_3D_NOCAMCOLLIDE"))
+    {
+        // On a ramp the boom tilts with it. A boom kept level (or still tilted down) behind a car driving down a
+        // 45-degree ramp runs into the ramp surface half a cell back, Clearance() reports that as an obstacle and
+        // pulls the eye into the car. Pitching the boom by the ramp's own gradient keeps the eye the same height
+        // above the surface all the way back, so the camera follows the slope instead of collapsing.
+        float gradX = 0.0f, gradY = 0.0f;
+        float rampPitch = 0.0f;
+        if (RampGradientAt(focus, &gradX, &gradY))
+        {
+            rampPitch = atanf(gradX * sinf(viewYaw) + gradY * cosf(viewYaw));
+            rampPitch = rampPitch > 1.2f ? 1.2f : (rampPitch < -1.2f ? -1.2f : rampPitch);
+        }
+        static float sRampPitch;
+        // Slower on the way in and out than the old snap: entering a ramp now tilts the boom over a few frames
+        // instead of in two, and leaving it eases back rather than dropping the pitch at once.
+        const float rate = fabsf(rampPitch) > fabsf(sRampPitch) ? 0.28f : 0.12f;
+        sRampPitch += (rampPitch - sRampPitch) * rate;
+        if (fabsf(sRampPitch) < 0.002f)
+        {
+            sRampPitch = 0.0f;
+        }
+        pitch += sRampPitch;
+        PortPass3D::Vec3 ray = CameraForward(viewYaw, pitch);
+        distance = Clearance(focus, ray, wanted);
+        if (distance < kCameraReadableDistance)
+        {
+            // The boom hit a wall so close that the eye would be inside the character: raise the pitch a little (same
+            // yaw, same framing around him) until the readable distance fits, or take the best the corner allows.
+            for (float lift = 0.04f; lift <= 1.55f + 1e-4f; lift += 0.04f)
+            {
+                const float candidatePitch = pitch - lift < -1.5707963f ? -1.5707963f : pitch - lift;
+                const float candidateDistance = Clearance(focus, CameraForward(viewYaw, candidatePitch), wanted);
+                if (candidateDistance >= kCameraReadableDistance)
+                {
+                    pitch = candidatePitch;
+                    distance = candidateDistance;
+                    break;
+                }
+            }
+        }
+    }
+    BuildCameraBasis(viewYaw, pitch, pCamera);
+    // The spring arm already shortened `distance` to the first obstacle (or kept the requested one when clear).
+    // Coming back out is eased so a ramp or a kerb the boom grazed does not snap the camera away from the car; a
+    // shortening is applied at once, since a delayed retraction would put the eye through the obstacle.
+    static float sDistanceSmooth;
+    static bool sDistanceSmoothReady;
+    if (!sDistanceSmoothReady || distance < sDistanceSmooth || fabsf(distance - sDistanceSmooth) > 4.0f)
+    {
+        sDistanceSmooth = distance;
+        sDistanceSmoothReady = true;
+    }
+    else
+    {
+        sDistanceSmooth += (distance - sDistanceSmooth) * 0.16f;
+        if (fabsf(distance - sDistanceSmooth) < 0.0015f)
+        {
+            sDistanceSmooth = distance;
+        }
+    }
+    distance = sDistanceSmooth;
+    sCameraDistanceNow = distance;
+    const PortPass3D::Vec3 fwd = pCamera->mFwd;
+    float eyeX = focus.mX - fwd.mX * distance;
+    float eyeY = focus.mY - fwd.mY * distance;
+    float eyeZ = focus.mZ - fwd.mZ * distance;
+    // The floor is already part of the clearance sphere; this only guards the top-down audit camera and a rounding
+    // edge, and it is small enough not to lift the eye into a ceiling or off the line when the camera is squeezed in.
+    const float feet = focus.mZ - kFocusHeight;
+    const float floorZ = feet + 0.06f;
+    if (eyeZ < floorZ)
+    {
+        eyeZ = floorZ;
+    }
+    // Driveways, kerbs and ramps step the character's z by a whole block edge in one frame. The spring arm follows
+    // exactly on the ground, but the eye height is eased: rising faster than falling, so going up a ramp never lets
+    // the camera sink into it, while cresting and coming down does not drop the picture by a step.
+    static float sEyeZSmooth;
+    static bool sEyeZReady;
+    if (!sEyeZReady || fabsf(eyeZ - sEyeZSmooth) > 2.5f)
+    {
+        sEyeZSmooth = eyeZ;
+        sEyeZReady = true;
+    }
+    else
+    {
+        const float rate = eyeZ > sEyeZSmooth ? 0.42f : 0.16f;
+        sEyeZSmooth += (eyeZ - sEyeZSmooth) * rate;
+        if (sEyeZSmooth < floorZ)
+        {
+            sEyeZSmooth = floorZ;
+        }
+    }
+    pCamera->mEye = {eyeX, eyeY, sEyeZSmooth};
+    pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f);
+    pCamera->mAspect = aspect;
+    pCamera->mValid = true;
+}
+
+// Reads the mouse and turns the view. Relative motion: the pointer never leaves the window. REG2_3D_NOMOUSE leaves
+// the view where the environment put it, which is the only way a headless check can aim the camera.
+void PollMouse(SDL_Window* pWindow)
+{
+    // REG2_3D_SPIN=<rad/frame>: a scripted yaw turn for tests, so a headless run exercises every view direction
+    // the mouse can reach instead of only the one the spawn angle happens to face.
+    if (const char* pSpin = getenv("REG2_3D_SPIN"))
+    {
+        sYaw += static_cast<float>(atof(pSpin));
+        while (sYaw > 6.28318530718f)
+        {
+            sYaw -= 6.28318530718f;
+        }
+        while (sYaw < 0.0f)
+        {
+            sYaw += 6.28318530718f;
+        }
+    }
+    if (getenv("REG2_3D_NOMOUSE"))
+    {
+        return;
+    }
+    if (pWindow && !SDL_GetWindowRelativeMouseMode(pWindow))
+    {
+        SDL_SetWindowRelativeMouseMode(pWindow, true);
+    }
+    float dx = 0.0f;
+    float dy = 0.0f;
+    SDL_GetRelativeMouseState(&dx, &dy);
+    // The right stick looks too: in the top-down view the sticks were wired to the reticle only (port_TwinStickInput),
+    // so in TPP — where the aim is the camera's own direction — the pad could not turn the view at all. Its axis is
+    // read on the pad itself so the mouse and the pad add up instead of one swallowing the other.
+    if (SDL_Gamepad* pPad = port_ActivePad())
+    {
+        const float ax = static_cast<float>(SDL_GetGamepadAxis(pPad, SDL_GAMEPAD_AXIS_RIGHTX)) / 32767.0f;
+        const float ay = static_cast<float>(SDL_GetGamepadAxis(pPad, SDL_GAMEPAD_AXIS_RIGHTY)) / 32767.0f;
+        const float mx = fabsf(ax) > kPadDead ? ax : 0.0f;
+        const float my = fabsf(ay) > kPadDead ? ay : 0.0f;
+        if (mx != 0.0f || my != 0.0f)
+        {
+            if (sChasing)
+            {
+                sOrbit -= mx * kPadYaw * 1.5f;
+                sOrbit = sOrbit > 2.8f ? 2.8f : (sOrbit < -2.8f ? -2.8f : sOrbit);
+            }
+            else
+            {
+                sYaw -= mx * kPadYaw;
+            }
+            sPitch -= my * kPadPitch;
+        }
+    }
+    if (dx == 0.0f && dy == 0.0f)
+    {
+        while (sYaw > 6.28318530718f)
+        {
+            sYaw -= 6.28318530718f;
+        }
+        while (sYaw < 0.0f)
+        {
+            sYaw += 6.28318530718f;
+        }
+        sPitch = sPitch < kMinPitch ? kMinPitch : (sPitch > kMaxPitch ? kMaxPitch : sPitch);
+        return;
+    }
+    if (sChasing)
+    {
+        // Orbiting around the car: the same sign as a free look, so dragging right swings the view to the right.
+        sOrbit -= dx * kMouseYaw;
+        sOrbit = sOrbit > 2.8f ? 2.8f : (sOrbit < -2.8f ? -2.8f : sOrbit);
+    }
+    else
+    {
+        // A positive yaw turns the view to the left in this handedness (see BuildCamera), so dragging the mouse to
+        // the right lowers it.
+        sYaw -= dx * kMouseYaw;
+    }
+    sPitch -= dy * kMousePitch;
+    sPitch = sPitch < kMinPitch ? kMinPitch : (sPitch > kMaxPitch ? kMaxPitch : sPitch);
+    while (sYaw > 6.28318530718f)
+    {
+        sYaw -= 6.28318530718f;
+    }
+    while (sYaw < 0.0f)
+    {
+        sYaw += 6.28318530718f;
+    }
+}
+
+
+
+// ---- the pedestrian: its size and its colours come from the sprite the game would have drawn --------------
+
+// The pixels a sprite actually covers, which is what the parts of a body are measured against: the sprite box has a
+// margin of transparent pixels, and its height is not the pedestrian's.
+struct SpriteBox
+{
+    int mX0, mY0, mX1, mY1;
+};
+
+
+bool SpriteBounds(const STexture* pTexture, SpriteBox* pBox);
+
+// How the colour of a part of the body is picked out of its band.
+enum SampleMode
+{
+    kDominant,  // the most frequent colour: clothing
+    kWarmest,   // the warmest colour: skin, never a jacket or a dark outline
+    kDarkest,   // the darkest readable colour: hair
+    kBrightest, // the brightest colour: chrome, lamps
+    kReddest    // the most saturated red: tail lamps
+};
+
+bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const float rect[4], SampleMode mode,
+                        float out[3]);
+
+// A pedestrian's part read out of its sprite as a colour *family*: the art shades one shirt with three or four reds,
+// so the colour a body has to wear is the lightest of the family that covers most of the part, not the single most
+// frequent pixel (which is usually the shadow side). `rect` is a rectangle of the sprite's opaque box.
+bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin, float out[3]);
+
+// A sprite's pixels as RGBA, for the stand-in pass: the alpha is kept, because a sprite's background is the hole the
+// quad has to leave.
+struct PedLook
+{
+    float mScale;
+    float mColours[8][3];  // shirt, pants, skin, hair, shoes, sleeve, vest, gear
+    unsigned int mOutfit;  // PortModels3DDraw::PedOutfitBits: the garment layers the model wears
+    bool mValid;
+};
+
+struct PedLookEntry
+{
+    int mKey;
+    PedLook mLook;
+};
+
+// Every body on screen keeps its own size and colours, so the cache is per type and palette rather than one slot.
+PedLookEntry sPedLooks[32];
+int sPedLookEntries;
+
+// The colour of one sprite pixel, expanded through the palette the renderer would upload it with.
+unsigned int SpritePixel(const STexture* pTexture, int x, int y)
+{
+    const int width = pTexture->field_E_width;
+    const int height = pTexture->field_10_height;
+    if (!pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData || x < 0 || y < 0 || x >= width ||
+        y >= height)
+    {
+        return 0;
+    }
+    const PalEntry* pPalette = reinterpret_cast<const PalEntry*>(pTexture->field_18_pPaltData);
+    const u8 index = pTexture->field_14_original_pixel_data_ptr[static_cast<size_t>(y) * 256 + x];
+    unsigned int colour = pPalette->mRgba[0][index];
+    if ((colour >> 24) < 0x80)
+    {
+        return 0;  // transparent: the sprite's own silhouette
+    }
+    return colour | 0xFF000000u;
+}
+
+// ---- the sprite extractor: every sprite the game holds, packed into one atlas per type ----------------
+//
+// REG2_3D_DUMPATLAS=<folder> writes, once at start, one atlas per sprite type: a page with every sprite the game's
+// cache can hand out, plus a JSON manifest of the rectangles. The pages are the same art the top-down view draws, so
+// a model textured from them matches the sprite it stands in for.
+struct SpriteRect
+{
+    char mName[64];
+    int mX, mY, mW, mH;
+};
+
+// The remap variants of a sprite type live in the type's own set: cars in the car one, peds in the ped one.
+const RemapTextureSet* RemapSetFor(int spriteType)
+{
+    switch (spriteType)
+    {
+        case 2:
+            return &gTextureCache_15D8->mCarRemapTextures;
+        case 3:
+            return &gTextureCache_15D8->mPedRemapTextures;
+        case 4:
+        case 8:
+            return &gTextureCache_15D8->mCodeObjRemapTextures;
+        case 5:
+            return &gTextureCache_15D8->mMapObjRemapTextures;
+        case 6:
+            return &gTextureCache_15D8->mUserRemapTextures;
+        case 7:
+            return &gTextureCache_15D8->mFontRemapTextures;
+        default:
+            return NULL;
+    }
+}
+
+// Puts one sprite on the page, growing it as needed, unless the same texture with the same palette is already there:
+// a remap swaps the palette under a texture, and both together are what a model wants to copy.
+void PlaceSprite(std::vector<unsigned int>* pPage, int* pPageHeight, int* pPenX, int* pPenY, int* pRowHeight,
+                 const STexture* pTexture, std::vector<SpriteRect>& rects,
+                 std::vector<std::pair<const void*, const void*> >& seen, const char* pPrefix, int typeIndex,
+                 int truePalette, int remap)
+{
+    for (size_t k = 0; k < seen.size(); k++)
+    {
+        if (seen[k].first == pTexture && seen[k].second == pTexture->field_18_pPaltData)
+        {
+            return;
+        }
+    }
+    seen.emplace_back(pTexture, pTexture->field_18_pPaltData);
+    const int kPageWidth = 1024;
+    const int kPadding = 2;
+    const int w = pTexture->field_E_width;
+    const int h = pTexture->field_10_height;
+    if (w <= 0 || h <= 0 || w > kPageWidth)
+    {
+        return;
+    }
+    if (*pPenX + w > kPageWidth)
+    {
+        *pPenX = 0;
+        *pPenY += *pRowHeight + kPadding;
+        *pRowHeight = 0;
+    }
+    const int needed = *pPenY + h;
+    if (needed > *pPageHeight)
+    {
+        std::vector<unsigned int> bigger(static_cast<size_t>(kPageWidth) * static_cast<size_t>(needed), 0u);
+        memcpy(&bigger[0], &(*pPage)[0], pPage->size() * sizeof(unsigned int));
+        pPage->swap(bigger);
+        *pPageHeight = needed;
+    }
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            (*pPage)[static_cast<size_t>(*pPenY + y) * kPageWidth + *pPenX + x] = SpritePixel(pTexture, x, y);
+        }
+    }
+    SpriteRect rect;
+    snprintf(rect.mName, sizeof(rect.mName), "%s_%03d_p%d_r%d", pPrefix, typeIndex, truePalette, remap);
+    rect.mX = *pPenX;
+    rect.mY = *pPenY;
+    rect.mW = w;
+    rect.mH = h;
+    rects.push_back(rect);
+    *pPenX += w + kPadding;
+    *pRowHeight = h > *pRowHeight ? h : *pRowHeight;
+}
+
+// Puts a paletted sprite the dump built itself (a body with its door frames patched in) on the page: the same
+// palette expansion SpritePixel does, so the tool reads the art exactly as the sprite cache would give it.
+void PlacePaletted(std::vector<unsigned int>* pPage, int* pPageHeight, int* pPenX, int* pPenY, int* pRowHeight,
+                   const unsigned char* pPixels, const STexture* pBase, int w, int h, std::vector<SpriteRect>& rects,
+                   const char* pName)
+{
+    const int kPageWidth = 1024;
+    const int kPadding = 2;
+    if (w <= 0 || h <= 0 || w > kPageWidth)
+    {
+        return;
+    }
+    if (*pPenX + w > kPageWidth)
+    {
+        *pPenX = 0;
+        *pPenY += *pRowHeight + kPadding;
+        *pRowHeight = 0;
+    }
+    const int needed = *pPenY + h;
+    if (needed > *pPageHeight)
+    {
+        std::vector<unsigned int> bigger(static_cast<size_t>(kPageWidth) * static_cast<size_t>(needed), 0u);
+        memcpy(&bigger[0], &(*pPage)[0], pPage->size() * sizeof(unsigned int));
+        pPage->swap(bigger);
+        *pPageHeight = needed;
+    }
+    const PalEntry* pPalette = reinterpret_cast<const PalEntry*>(pBase->field_18_pPaltData);
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const u8 index = pPixels[static_cast<size_t>(y) * 256 + x];
+            unsigned int colour = pPalette->mRgba[0][index];
+            if ((colour >> 24) < 0x80)
+            {
+                colour = 0;
+            }
+            else
+            {
+                colour |= 0xFF000000u;
+            }
+            (*pPage)[static_cast<size_t>(*pPenY + y) * kPageWidth + *pPenX + x] = colour;
+        }
+    }
+    SpriteRect rect;
+    snprintf(rect.mName, sizeof(rect.mName), "%s", pName);
+    rect.mX = *pPenX;
+    rect.mY = *pPenY;
+    rect.mW = w;
+    rect.mH = h;
+    rects.push_back(rect);
+    *pPenX += w + kPadding;
+    *pRowHeight = h > *pRowHeight ? h : *pRowHeight;
+}
+
+void DumpAtlases(const char* pFolder)
+{
+    if (!gTextureCache_15D8 || !pFolder || !pFolder[0])
+    {
+        return;
+    }
+    static const struct
+    {
+        int mType;
+        const char* pName;
+    } kTypes[] = {
+        // sprite_types_enum: 1 object, 2 car, 3 ped, 4 code_obj1, 5 map_obj, 6 user, 7 font, 8 code_obj2.
+        {1, "object"}, {2, "car"}, {3, "ped"}, {4, "code_obj1"},
+        {5, "map_obj"}, {6, "user"}, {7, "font"}, {8, "code_obj2"},
+    };
+    const int kPageWidth = 1024;
+    const int kPadding = 2;
+    std::vector<unsigned int> page;
+    std::vector<SpriteRect> rects;
+    std::vector<std::pair<const void*, const void*> > seen;
+    int written = 0;
+
+    for (size_t t = 0; t < sizeof(kTypes) / sizeof(kTypes[0]); t++)
+    {
+        page.assign(static_cast<size_t>(kPageWidth) * 64, 0u);
+        rects.clear();
+        seen.clear();
+        int pageHeight = 64;
+        int penX = 0;
+        int penY = 0;
+        int rowHeight = 0;
+        // Palette and remap both make variants: the remap is what gives a pedestrian his clothes and a car its
+        // paint, so a model that wants the same look as the sprite has to know which one it is. The remaps live in
+        // the type's own RemapTextureSet, indexed by the sprite's position within the type and by the variant.
+        {
+            const RemapTextureSet* pSet = RemapSetFor(kTypes[t].mType);
+            // The type's own sprite count (a remap set is allocated with it); 512 was the old cap, which left the
+            // code objects past it (traffic lights — 548+ — among them) out of the base-palette page.
+            const int baseCount =
+                (pSet && pSet->mRemapsPerSprite && pSet->mTextureCount) ? pSet->mTextureCount / pSet->mRemapsPerSprite : 512;
+            for (int index = 0; index < (baseCount > 512 ? baseCount : 512); index++)
+            {
+                const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(
+                    kTypes[t].mType, static_cast<u16>(index), palette_types_enum::sprites_2, 0);
+                if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+                {
+                    continue;
+                }
+                PlaceSprite(&page, &pageHeight, &penX, &penY, &rowHeight, pTexture,
+                            rects, seen, kTypes[t].pName, index, 2, 0);
+            }
+            if (pSet && pSet->mpTextures && pSet->mRemapsPerSprite && pSet->mTextureCount)
+            {
+                const int spriteCount = pSet->mTextureCount / pSet->mRemapsPerSprite;
+                for (int index = 0; index < spriteCount; index++)
+                {
+                    for (int remap = 0; remap < pSet->mRemapsPerSprite; remap++)
+                    {
+                        const STexture* pTexture = pSet->GetRemappedTexture(static_cast<s16>(index),
+                                                                            static_cast<s16>(remap));
+                        if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+                        {
+                            continue;
+                        }
+                        // The true palette is what the game asked for when it built this variant: record it, so the
+                        // tools can tell two remaps apart without comparing pixels.
+                        const int truePalette = gGtx_0x106C
+                                                    ? static_cast<int>(gGtx_0x106C->GetTruePalette(
+                                                          pSet->mPalType, static_cast<s16>(remap)))
+                                                    : -1;
+                        PlaceSprite(&page, &pageHeight, &penX, &penY, &rowHeight, pTexture, rects, seen,
+                                    kTypes[t].pName, index, truePalette, remap);
+                    }
+                }
+            }
+        }
+        if (rects.empty())
+        {
+            continue;
+        }
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/atlas_%s.rgba", pFolder, kTypes[t].pName);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            // "RGBA" little endian, then the page size: the header the atlas tools read.
+            const unsigned int header[3] = {0x41424752u, static_cast<unsigned int>(kPageWidth),
+                                            static_cast<unsigned int>(pageHeight)};
+            fwrite(header, sizeof(unsigned int), 3, pFile);
+            fwrite(&page[0], sizeof(unsigned int), static_cast<size_t>(kPageWidth) * pageHeight, pFile);
+            fclose(pFile);
+        }
+        snprintf(path, sizeof(path), "%s/atlas_%s.json", pFolder, kTypes[t].pName);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            fprintf(pFile, "{\"page\":\"atlas_%s.rgba\",\"width\":%d,\"height\":%d,\"sprites\":[\n",
+                    kTypes[t].pName, kPageWidth, pageHeight);
+            for (size_t r = 0; r < rects.size(); r++)
+            {
+                fprintf(pFile,
+                        "  {\"name\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}%s\n", rects[r].mName,
+                        rects[r].mX, rects[r].mY, rects[r].mW, rects[r].mH, r + 1 == rects.size() ? "" : ",");
+            }
+            fprintf(pFile, "]}\n");
+            fclose(pFile);
+        }
+        written++;
+    }
+    // Car damage: the game builds a mask per damage pattern and swaps the sprite for it, so these are textures of
+    // their own rather than entries of the car page.
+    {
+        page.assign(static_cast<size_t>(kPageWidth) * 64, 0u);
+        rects.clear();
+        int pageHeight = 64;
+        int penX = 0;
+        int penY = 0;
+        int rowHeight = 0;
+        for (int index = 0; index < 512; index++)
+        {
+            const STexture* pTexture = gTextureCache_15D8->GetCarDamageTexture(static_cast<u16>(index));
+            if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+            {
+                continue;
+            }
+            const int w = pTexture->field_E_width;
+            const int h = pTexture->field_10_height;
+            if (w <= 0 || h <= 0 || w > kPageWidth)
+            {
+                continue;
+            }
+            if (penX + w > kPageWidth)
+            {
+                penX = 0;
+                penY += rowHeight + kPadding;
+                rowHeight = 0;
+            }
+            const int needed = penY + h;
+            if (needed > pageHeight)
+            {
+                std::vector<unsigned int> bigger(static_cast<size_t>(kPageWidth) * static_cast<size_t>(needed), 0u);
+                memcpy(&bigger[0], &page[0], page.size() * sizeof(unsigned int));
+                page.swap(bigger);
+                pageHeight = needed;
+            }
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    page[static_cast<size_t>(penY + y) * kPageWidth + penX + x] = SpritePixel(pTexture, x, y);
+                }
+            }
+            SpriteRect rect;
+            snprintf(rect.mName, sizeof(rect.mName), "damage_%03d", index);
+            rect.mX = penX;
+            rect.mY = penY;
+            rect.mW = w;
+            rect.mH = h;
+            rects.push_back(rect);
+            penX += w + kPadding;
+            rowHeight = h > rowHeight ? h : rowHeight;
+        }
+        if (!rects.empty())
+        {
+            char path[1024];
+            snprintf(path, sizeof(path), "%s/atlas_damage.rgba", pFolder);
+            if (FILE* pFile = fopen(path, "wb"))
+            {
+                const unsigned int header[3] = {0x41424752u, static_cast<unsigned int>(kPageWidth),
+                                                static_cast<unsigned int>(pageHeight)};
+                fwrite(header, sizeof(unsigned int), 3, pFile);
+                fwrite(&page[0], sizeof(unsigned int), static_cast<size_t>(kPageWidth) * pageHeight, pFile);
+                fclose(pFile);
+            }
+            snprintf(path, sizeof(path), "%s/atlas_damage.json", pFolder);
+            if (FILE* pFile = fopen(path, "wb"))
+            {
+                fprintf(pFile, "{\"page\":\"atlas_damage.rgba\",\"width\":%d,\"height\":%d,\"sprites\":[\n",
+                        kPageWidth, pageHeight);
+                for (size_t r = 0; r < rects.size(); r++)
+                {
+                    fprintf(pFile,
+                            "  {\"name\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}%s\n", rects[r].mName,
+                            rects[r].mX, rects[r].mY, rects[r].mW, rects[r].mH, r + 1 == rects.size() ? "" : ",");
+                }
+                fprintf(pFile, "]}\n");
+                fclose(pFile);
+            }
+            written++;
+        }
+    }
+    // Car doors: the game opens one as a delta patch over the body sprite — Car_Door::AnimateOpening sets a bit per
+    // frame in the sprite's mask and DamageAreaFlags::ApplyDamageDeltas applies sprite_delta::ApplyToPixels (or
+    // ApplyMirroredToPixels for the doors on the other side, which reuse the same art). That patched picture is the
+    // only art that says where a door is, how long it is and where its hinge sits, so it is dumped as a run of its
+    // own: open_<model>_d<door>_f<frame>, frame 1..4 = the game's own opening frames, frame 0 = the closed body that
+    // atlas_car already carries.
+    {
+        page.assign(static_cast<size_t>(kPageWidth) * 64, 0u);
+        rects.clear();
+        int pageHeight = 64;
+        int penX = 0;
+        int penY = 0;
+        int rowHeight = 0;
+        static const int kFirstDelta[4] = {7, 24, 11, 28}; // Car_10.cpp: kDoorFirstDeltaIdx_61A808
+        for (int model = 0; model < 256; model++)
+        {
+            const car_info* pInfo = gGtx_0x106C ? gGtx_0x106C->get_car_info_5AA3B0(static_cast<u8>(model)) : NULL;
+            if (!pInfo)
+            {
+                continue;
+            }
+            const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::car_2, pInfo->sprite,
+                                                                         palette_types_enum::sprites_2, 0);
+            if (!pBase || !pBase->field_14_original_pixel_data_ptr || !pBase->field_18_pPaltData)
+            {
+                continue;
+            }
+            const int w = pBase->field_E_width;
+            const int h = pBase->field_10_height;
+            if (w <= 0 || h <= 0 || w > kPageWidth || h > 255)
+            {
+                continue;
+            }
+            const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::car_2, pInfo->sprite);
+            for (int door = 0; door < pInfo->num_doors && door < 4; door++)
+            {
+                for (int frame = 1; frame <= 4; frame++)
+                {
+                    const u8 deltaIdx = static_cast<u8>(kFirstDelta[door] + frame - 1);
+                    const bool mirrored = deltaIdx >= 22;
+                    sprite_delta* pDelta =
+                        gGtx_0x106C->get_delta(trueIdx, static_cast<u8>(mirrored ? deltaIdx - 17 : deltaIdx));
+                    if (!pDelta)
+                    {
+                        continue;
+                    }
+                    std::vector<unsigned char> pixels(static_cast<size_t>(256) * static_cast<size_t>(h), 0);
+                    for (int y = 0; y < h; y++)
+                    {
+                        memcpy(&pixels[static_cast<size_t>(y) * 256],
+                               pBase->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256, 256);
+                    }
+                    if (mirrored)
+                    {
+                        pDelta->ApplyMirroredToPixels(&pixels[0], static_cast<u32>(w));
+                    }
+                    else
+                    {
+                        pDelta->ApplyToPixels(&pixels[0]);
+                    }
+                    char name[64];
+                    snprintf(name, sizeof(name), "open_%03d_d%d_f%d", model, door, frame);
+                    PlacePaletted(&page, &pageHeight, &penX, &penY, &rowHeight, &pixels[0], pBase, w, h, rects, name);
+                }
+            }
+        }
+        if (!rects.empty())
+        {
+            char path[1024];
+            snprintf(path, sizeof(path), "%s/atlas_car_open.rgba", pFolder);
+            if (FILE* pFile = fopen(path, "wb"))
+            {
+                const unsigned int header[3] = {0x41424752u, static_cast<unsigned int>(kPageWidth),
+                                                static_cast<unsigned int>(pageHeight)};
+                fwrite(header, sizeof(unsigned int), 3, pFile);
+                fwrite(&page[0], sizeof(unsigned int), static_cast<size_t>(kPageWidth) * pageHeight, pFile);
+                fclose(pFile);
+            }
+            snprintf(path, sizeof(path), "%s/atlas_car_open.json", pFolder);
+            if (FILE* pFile = fopen(path, "wb"))
+            {
+                fprintf(pFile, "{\"page\":\"atlas_car_open.rgba\",\"width\":%d,\"height\":%d,\"sprites\":[\n",
+                        kPageWidth, pageHeight);
+                for (size_t r = 0; r < rects.size(); r++)
+                {
+                    fprintf(pFile,
+                            "  {\"name\":\"%s\",\"x\":%d,\"y\":%d,\"w\":%d,\"h\":%d}%s\n", rects[r].mName,
+                            rects[r].mX, rects[r].mY, rects[r].mW, rects[r].mH,
+                            r + 1 == rects.size() ? "" : ",");
+                }
+                fprintf(pFile, "]}\n");
+                fclose(pFile);
+            }
+            written++;
+            LogLine("[render3d] car door frames: %d entries (atlas_car_open)\n", (int)rects.size());
+        }
+    }
+    LogLine("[render3d] atlases: %d pages written to %s\n", written, pFolder);
+}
+
+bool LoadSpritePixels(const void* pKey, PortModels3DDraw::SpriteSource* pOut)
+{
+    const STexture* pTexture = static_cast<const STexture*>(pKey);
+    if (!pTexture || !pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData)
+    {
+        return false;
+    }
+    const int width = pTexture->field_E_width;
+    const int height = pTexture->field_10_height;
+    if (width <= 0 || height <= 0 || width > 256 || height > 256)
+    {
+        return false;
+    }
+    static std::vector<unsigned int> sPixels;
+    sPixels.assign(static_cast<size_t>(width) * static_cast<size_t>(height), 0);
+    for (int y = 0; y < height; y++)
+    {
+        for (int x = 0; x < width; x++)
+        {
+            sPixels[static_cast<size_t>(y) * static_cast<size_t>(width) + x] = SpritePixel(pTexture, x, y);
+        }
+    }
+    pOut->mPixels = &sPixels[0];
+    pOut->mWidth = width;
+    pOut->mHeight = height;
+    return true;
+}
+
+bool SpriteBounds(const STexture* pTexture, SpriteBox* pBox)
+{
+    pBox->mX0 = pTexture->field_E_width;
+    pBox->mY0 = pTexture->field_10_height;
+    pBox->mX1 = -1;
+    pBox->mY1 = -1;
+    for (int y = 0; y < pTexture->field_10_height; y++)
+    {
+        for (int x = 0; x < pTexture->field_E_width; x++)
+        {
+            if (!SpritePixel(pTexture, x, y))
+            {
+                continue;
+            }
+            if (x < pBox->mX0)
+            {
+                pBox->mX0 = x;
+            }
+            if (y < pBox->mY0)
+            {
+                pBox->mY0 = y;
+            }
+            if (x > pBox->mX1)
+            {
+                pBox->mX1 = x;
+            }
+            if (y > pBox->mY1)
+            {
+                pBox->mY1 = y;
+            }
+        }
+    }
+    return pBox->mX1 >= pBox->mX0 && pBox->mY1 >= pBox->mY0;
+}
+
+float Luminance(unsigned int colour)
+{
+    return 0.299f * ((colour & 0xFF) / 255.0f) + 0.587f * (((colour >> 8) & 0xFF) / 255.0f) +
+           0.114f * (((colour >> 16) & 0xFF) / 255.0f);
+}
+
+bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const float rect[4], SampleMode mode,
+                        float out[3])
+{
+    const float width = static_cast<float>(box.mX1 - box.mX0);
+    const float height = static_cast<float>(box.mY1 - box.mY0);
+    const int x0 = box.mX0 + static_cast<int>(rect[0] * width);
+    const int x1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
+    const int y0 = box.mY0 + static_cast<int>(rect[1] * height);
+    const int y1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
+    unsigned int counts[64];
+    unsigned int colours[64];
+    int n = 0;
+    for (int y = y0; y <= y1; y++)
+    {
+        for (int x = x0; x <= x1; x++)
+        {
+            const unsigned int colour = SpritePixel(pTexture, x, y);
+            if (!colour)
+            {
+                continue;
+            }
+            int slot = -1;
+            for (int i = 0; i < n; i++)
+            {
+                if (colours[i] == colour)
+                {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0 && n < 64)
+            {
+                slot = n++;
+                colours[slot] = colour;
+                counts[slot] = 0;
+            }
+            if (slot >= 0)
+            {
+                counts[slot]++;
+            }
+        }
+    }
+    if (n == 0)
+    {
+        return false;
+    }
+    // A pedestrian is a dozen pixels tall, so a band holds a handful of palette entries rather than a gradient and
+    // the most frequent one is the part's colour; the two other modes exist because the sprite's own outlines, its
+    // hair and its skin share a band.
+    int best = 0;
+    float bestScore = -1e9f;
+    for (int i = 0; i < n; i++)
+    {
+        const float lum = Luminance(colours[i]);
+        const float r = (colours[i] & 0xFF) / 255.0f;
+        const float b = ((colours[i] >> 16) & 0xFF) / 255.0f;
+        float score = static_cast<float>(counts[i]);
+        switch (mode)
+        {
+        case kWarmest:
+            // Skin is the warm, bright part of the band: a dark jacket and a teal shirt both score below it.
+            score = (r - b) * 2.0f + lum * 0.5f + static_cast<float>(counts[i]) * 0.05f;
+            break;
+        case kDarkest:
+            // Hair is the darkest colour that is still a colour, not the near black of the outline.
+            score = lum >= 0.04f ? -lum : -1e6f;
+            break;
+        case kBrightest:
+            score = lum + static_cast<float>(counts[i]) * 0.02f;
+            break;
+        case kReddest:
+            // A tail lamp is the reddest pixel of the rear band: the brighter reds beat the grey bumper and the
+            // dark outline even when they are only a handful of pixels.
+            score = (r - b) * 2.0f + (r - ((colours[i] >> 8) & 0xFF) / 255.0f) * 1.0f + lum * 0.15f;
+            break;
+        case kDominant:
+        default:
+            // The outline is a dark rim around everything and never decides a material while anything readable is in
+            // the band.
+            score = lum >= 0.16f ? static_cast<float>(counts[i]) : -static_cast<float>(counts[i]) * 0.1f;
+            break;
+        }
+        if (score > bestScore)
+        {
+            bestScore = score;
+            best = i;
+        }
+    }
+    // The palette words go to GL as they are: little endian bytes are R, G, B, A, so the word's low byte is red.
+    const unsigned int colour = colours[best];
+    out[0] = (colour & 0xFF) / 255.0f;
+    out[1] = ((colour >> 8) & 0xFF) / 255.0f;
+    out[2] = ((colour >> 16) & 0xFF) / 255.0f;
+    return true;
+}
+
+// Skin, in the sense a pedestrian's sprite uses: a tan — red above green above blue, with the green close enough to
+// the red that it is not a shirt, the blue close enough to the green that it is not a yellow hat, and bright enough
+// that it is not hair. The old test ("the warmest colour of the face band") picked the green hands of half the
+// pedestrians, because on those the face is hidden and green beats tan on the score.
+bool IsSkinColour(unsigned int colour)
+{
+    const float r = (colour & 0xFF) / 255.0f;
+    const float g = ((colour >> 8) & 0xFF) / 255.0f;
+    const float b = ((colour >> 16) & 0xFF) / 255.0f;
+    return r > g && g > b && g >= r * 0.40f && g <= r * 0.88f && b >= g * 0.30f && b <= g * 0.85f && r >= 0.35f;
+}
+
+// The chroma of a colour, squeezed to a coarse bucket: two shades of the same shirt land in the same or a
+// neighbouring bucket, a shirt and the skin beside it never do.
+int ChromaBucket(unsigned int colour)
+{
+    const int r = static_cast<int>(colour & 0xFF);
+    const int g = static_cast<int>((colour >> 8) & 0xFF);
+    const int b = static_cast<int>((colour >> 16) & 0xFF);
+    const int high = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    if (high <= 0)
+    {
+        return 0;
+    }
+    const int qr = (r * 4 + high / 2) / high;
+    const int qg = (g * 4 + high / 2) / high;
+    const int qb = (b * 4 + high / 2) / high;
+    return qr * 25 + qg * 5 + qb;
+}
+
+bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin, float out[3])
+{
+    const float width = static_cast<float>(box.mX1 - box.mX0);
+    const float height = static_cast<float>(box.mY1 - box.mY0);
+    const int x0 = box.mX0 + static_cast<int>(rect[0] * width);
+    const int x1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
+    const int y0 = box.mY0 + static_cast<int>(rect[1] * height);
+    const int y1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
+    // A pedestrian's sprite is a handful of pixels: 96 distinct colours is far more than any of them has, and the
+    // pass gives up on the (hypothetical) sprite that has more.
+    unsigned int colours[96];
+    int counts[96];
+    int buckets[96];
+    int n = 0;
+    for (int y = y0; y <= y1; y++)
+    {
+        for (int x = x0; x <= x1; x++)
+        {
+            const unsigned int colour = SpritePixel(pTexture, x, y);
+            if (!colour || (skipSkin && IsSkinColour(colour)))
+            {
+                continue;
+            }
+            int slot = -1;
+            for (int i = 0; i < n; i++)
+            {
+                if (colours[i] == colour)
+                {
+                    slot = i;
+                    break;
+                }
+            }
+            if (slot < 0)
+            {
+                if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
+                {
+                    continue;
+                }
+                slot = n++;
+                colours[slot] = colour;
+                counts[slot] = 0;
+                buckets[slot] = ChromaBucket(colour);
+            }
+            counts[slot]++;
+        }
+    }
+    if (n == 0)
+    {
+        return false;
+    }
+    // The family that covers the most of the band: every colour of it is the same part of the body.
+    int bestBucket = buckets[0];
+    int bestCount = -1;
+    for (int i = 0; i < n; i++)
+    {
+        int family = 0;
+        for (int j = 0; j < n; j++)
+        {
+            if (buckets[j] == buckets[i])
+            {
+                family += counts[j];
+            }
+        }
+        if (family > bestCount)
+        {
+            bestCount = family;
+            bestBucket = buckets[i];
+        }
+    }
+    // The lightest shade of that family that is still used more than in passing: the art's own lit side, which is
+    // the colour the 3D body wears while its shading draws the darker sides.
+    const int floor = bestCount >= 16 ? bestCount / 8 : 2;
+    unsigned int pick = 0;
+    float pickLum = -1.0f;
+    for (int pass = 0; pass < 2 && pick == 0; pass++)
+    {
+        for (int i = 0; i < n; i++)
+        {
+            if (buckets[i] != bestBucket)
+            {
+                continue;
+            }
+            if (pass == 0 && counts[i] < floor)
+            {
+                continue;
+            }
+            const float lum = Luminance(colours[i]);
+            if (lum > pickLum)
+            {
+                pickLum = lum;
+                pick = colours[i];
+            }
+        }
+    }
+    if (pick == 0)
+    {
+        return false;
+    }
+    out[0] = (pick & 0xFF) / 255.0f;
+    out[1] = ((pick >> 8) & 0xFF) / 255.0f;
+    out[2] = ((pick >> 16) & 0xFF) / 255.0f;
+    return true;
+}
+
+// A vehicle's four colours: the paint of the body, the dark parts, the bright ones and the tail lamps, all read from
+// the car sprite the game would have drawn — the sprite the game recoloured with this car's own remap, so a red car
+// stays red and two cars of the same model can differ.
+void ReadCarLook(const STexture* pTexture, float colours[4][3])
+{
+    for (int i = 0; i < 4; i++)
+    {
+        colours[i][0] = colours[i][1] = colours[i][2] = 0.7f;
+    }
+    colours[3][0] = 0.75f;
+    colours[3][1] = 0.10f;
+    colours[3][2] = 0.08f;
+    SpriteBox box;
+    if (!pTexture || !SpriteBounds(pTexture, &box))
+    {
+        return;
+    }
+    static const float kBody[4] = {0.20f, 0.28f, 0.80f, 0.72f};
+    static const float kAll[4] = {0.05f, 0.05f, 0.95f, 0.95f};
+    static const float kRear[4] = {0.08f, 0.70f, 0.92f, 0.98f};
+    // The body paint comes from the pixel analyzer's chromaticity cluster (the paint without the sprite's baked
+    // reflections); the old dominant-colour sample is the fallback when the sprite cannot be read.
+    if (!PortModels3DDraw::CarPaintSample(pTexture, colours[0]))
+    {
+        SampleSpriteColour(pTexture, box, kBody, kDominant, colours[0]);
+    }
+    // The dark parts are the darkest readable colour, the bright ones the brightest: the lamps of a dark car still
+    // read as lights. The tail lamps come from the sprite's rear band, the reddest pixel there.
+    SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
+    SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
+    SampleSpriteColour(pTexture, box, kRear, kReddest, colours[3]);
+}
+
+// The gang phones: every state of the four colours is the same phone booth object — not ringing, ringing, answered,
+// after answer and the dead one. The model stands in for all of them; the frame colour and the handset colour are
+// read from the sprite the game picked for this state and remap.
+bool IsPhoneObject(int objectIdx)
+{
+    switch (objectIdx)
+    {
+    case objects::blue_phone_not_ringing_163:
+    case objects::blue_phone_164:
+    case objects::dead_phone_174:
+    case objects::red_phone_not_ringing_176:
+    case objects::red_phone_177:
+    case objects::yellow_phone_not_ringing_178:
+    case objects::yellow_phone_179:
+    case objects::green_phone_not_ringing_180:
+    case objects::green_phone_181:
+    case objects::blue_phone_after_answer_184:
+    case objects::blue_phone_answered_185:
+    case objects::red_phone_after_answer_186:
+    case objects::red_phone_answered_187:
+    case objects::yellow_phone_after_answer_188:
+    case objects::yellow_phone_answered_189:
+    case objects::green_phone_after_answer_190:
+    case objects::green_phone_answered_191:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// The phone booth's four colours: the gang colour (the dominant colour of the sprite's opaque box: the frame is
+// most of the art), the dark parts, the bright ones and the handset (the reddest pixel — beige in the idle frame,
+// orange in the ringing one, which is how the game's own sprite draws it).
+void ReadPhoneLook(const STexture* pTexture, float colours[4][3])
+{
+    for (int i = 0; i < 4; i++)
+    {
+        colours[i][0] = colours[i][1] = colours[i][2] = 0.7f;
+    }
+    colours[0][0] = 0.16f;
+    colours[0][1] = 0.42f;
+    colours[0][2] = 0.78f;
+    colours[3][0] = 0.86f;
+    colours[3][1] = 0.24f;
+    colours[3][2] = 0.08f;
+    SpriteBox box;
+    if (!pTexture || !SpriteBounds(pTexture, &box))
+    {
+        return;
+    }
+    static const float kAll[4] = {0.05f, 0.05f, 0.95f, 0.95f};
+    SampleSpriteColour(pTexture, box, kAll, kDominant, colours[0]);
+    SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
+    SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
+    SampleSpriteColour(pTexture, box, kAll, kReddest, colours[3]);
+    // The sprite paints the booth in a flat bright gang colour: a whole wall of it in 3D is a glowing slab. Keep the
+    // hue that identifies the phone's gang, pull the value down to painted metal and let the shader's grain and
+    // streaks (uGrime) break the surface up.
+    for (int c = 0; c < 3; c++)
+    {
+        const float luma = 0.30f * colours[0][0] + 0.59f * colours[0][1] + 0.11f * colours[0][2];
+        colours[0][c] = (colours[0][c] * 0.56f + luma * 0.10f);
+    }
+}
+
+// The traffic light's lit lens: the game swaps the lighting object's sprite between three variants (Source/
+// TrafficLights.cpp sprite offsets 0/1/2 = red, green, amber; 18 x 4 px lamp bars). The bright colour of the bar is
+// what the lens glows with, and the offset names which of the head's three lenses it is — the models' lens pitch is
+// 6 px of that bar, 0.09375 cells (tools/blender/build_traffic_light.py).
+const float kTrafficLensPitch = 0.09375f;
+
+void ReadTrafficLampLook(const STexture* pTexture, float colour[3])
+{
+    colour[0] = 1.0f;
+    colour[1] = 0.45f;
+    colour[2] = 0.14f;
+    SpriteBox box;
+    if (!pTexture || !SpriteBounds(pTexture, &box))
+    {
+        return;
+    }
+    // The lamp bar's art is a gradient from a pale core to a saturated rim; the lamp's own colour is the most
+    // saturated pixel, not the pale core a dominant-colour sample would pick.
+    unsigned int best = 0;
+    float bestScore = -1.0f;
+    for (int y = box.mY0; y <= box.mY1; y++)
+    {
+        for (int x = box.mX0; x <= box.mX1; x++)
+        {
+            const unsigned int c = SpritePixel(pTexture, x, y);
+            if (!c)
+            {
+                continue;
+            }
+            const float r = (c & 0xFF) / 255.0f;
+            const float g = ((c >> 8) & 0xFF) / 255.0f;
+            const float b = ((c >> 16) & 0xFF) / 255.0f;
+            const float hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const float lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            const float score = (hi - lo) + 0.15f * Luminance(c);
+            if (score > bestScore)
+            {
+                bestScore = score;
+                best = c;
+            }
+        }
+    }
+    if (best)
+    {
+        colour[0] = (best & 0xFF) / 255.0f;
+        colour[1] = ((best >> 8) & 0xFF) / 255.0f;
+        colour[2] = ((best >> 16) & 0xFF) / 255.0f;
+    }
+}
+
+// The share of a band's opaque pixels that is skin. The arm band of a pedestrian whose look is a T-shirt with bare
+// arms (the player's own) is all skin; the cloth sampler, which skips skin, has then nothing left to read there but
+// the edge of the shirt and painted his sleeves in the shirt's colour.
+float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float rect[4])
+{
+    const float width = static_cast<float>(box.mX1 - box.mX0);
+    const float height = static_cast<float>(box.mY1 - box.mY0);
+    const int x0 = box.mX0 + static_cast<int>(rect[0] * width);
+    const int x1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
+    const int y0 = box.mY0 + static_cast<int>(rect[1] * height);
+    const int y1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
+    int skin = 0;
+    int total = 0;
+    for (int y = y0; y <= y1; y++)
+    {
+        for (int x = x0; x <= x1; x++)
+        {
+            const unsigned int colour = SpritePixel(pTexture, x, y);
+            if (!colour)
+            {
+                continue;
+            }
+            total++;
+            if (IsSkinColour(colour))
+            {
+                skin++;
+            }
+        }
+    }
+    return total > 0 ? static_cast<float>(skin) / static_cast<float>(total) : 0.0f;
+}
+
+// A pedestrian's six material colours (shirt, pants, skin, hair, shoes, sleeve), read out of the art of the sprite
+// it is drawn with, plus the two the model derives from them (vest, gear: belt, pouches, holster, gloves). The ped's
+// clothes are its palette, but the frames are the same body turned and animated, so the caller has to hand this the
+// base frame of the variant (see ReadPedLook): a band of rows is the head on one frame and the legs on the next.
+// `pBareArms` is set when the arms are skin (the look is a T-shirt, no sleeves to draw).
+int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms = nullptr)
+{
+    // The parts, as rectangles of that frame's opaque box (the head above, the torso, the arms at the sides, the legs
+    // and the shoes below). Each is read as a colour family — the lit shade of the family that covers most of the
+    // band — and a band whose families are all skin (a hand hanging in it) is skipped rather than read as cloth.
+    static const float kParts[5][4] = {
+        {0.15f, 0.28f, 0.85f, 0.66f},  // shirt, the torso
+        {0.05f, 0.68f, 0.95f, 0.86f},  // pants, the legs
+        {0.25f, 0.00f, 0.75f, 0.16f},  // hair, only the top of the head (a wider band reads the shirt collar)
+        {0.15f, 0.86f, 0.95f, 1.00f},  // shoes, the feet
+        {0.00f, 0.30f, 0.25f, 0.80f},  // sleeve, the arm down one side
+    };
+    SpriteBox box;
+    bool haveBox = SpriteBounds(pTexture, &box);
+    if (!haveBox)
+    {
+        pTexture = pTexture;
+        haveBox = SpriteBounds(pTexture, &box);
+    }
+    int found = 0;
+    if (haveBox)
+    {
+        // Skin first: the tan family of the whole figure (the face and the hands are both the ped's skin, wherever
+        // the frame puts them), and it is then kept out of the cloth bands.
+        unsigned int colours[96];
+        int counts[96];
+        int n = 0;
+        for (int y = box.mY0; y <= box.mY1; y++)
+        {
+            for (int x = box.mX0; x <= box.mX1; x++)
+            {
+                const unsigned int colour = SpritePixel(pTexture, x, y);
+                if (!colour || !IsSkinColour(colour))
+                {
+                    continue;
+                }
+                int slot = -1;
+                for (int i = 0; i < n; i++)
+                {
+                    if (colours[i] == colour)
+                    {
+                        slot = i;
+                        break;
+                    }
+                }
+                if (slot < 0)
+                {
+                    if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
+                    {
+                        continue;
+                    }
+                    slot = n++;
+                    colours[slot] = colour;
+                    counts[slot] = 0;
+                }
+                counts[slot]++;
+            }
+        }
+        int skinCount = 0;
+        unsigned int skinColour = 0;
+        for (int i = 0; i < n; i++)
+        {
+            skinCount += counts[i];
+        }
+        for (int i = 0; i < n && skinCount >= 2; i++)
+        {
+            if (counts[i] * 8 >= skinCount && Luminance(colours[i]) > Luminance(skinColour))
+            {
+                skinColour = colours[i];
+            }
+        }
+        if (skinColour)
+        {
+            out[2][0] = (skinColour & 0xFF) / 255.0f;
+            out[2][1] = ((skinColour >> 8) & 0xFF) / 255.0f;
+            out[2][2] = ((skinColour >> 16) & 0xFF) / 255.0f;
+            found++;
+        }
+        else
+        {
+            // No tan family anywhere in the art: a grey sprite (a monochrome or desaturated figure), and the neutral
+            // grey fallback then gave the model a grey face. The skin belongs to the body, not to the clothes the
+            // palette happens to paint, so a sprite with no skin tone in it gets a plain mid tan.
+            out[2][0] = 0.65f;
+            out[2][1] = 0.44f;
+            out[2][2] = 0.31f;
+        }
+        // The five cloth parts: shirt, pants, hair, shoes, sleeve (the material slots in PedLook's order).
+        static const int kSlots[5] = {0, 1, 3, 4, 5};
+        bool have[5];
+        for (int i = 0; i < 5; i++)
+        {
+            have[i] = SamplePedFamily(pTexture, box, kParts[i], true, out[kSlots[i]]);
+            if (have[i])
+            {
+                found++;
+            }
+        }
+        // A part with nothing of its own in its band takes a neighbour's colour instead of the neutral grey: a
+        // pedestrian in one-piece overalls has no trousers to tell from its shirt, and one whose feet are hidden
+        // wears its trousers' colour on its shoes.
+        if (!have[1])
+        {
+            memcpy(out[1], out[0], sizeof(out[1]));
+        }
+        if (!have[3])
+        {
+            memcpy(out[4], out[1], sizeof(out[4]));
+        }
+        if (!have[4])
+        {
+            memcpy(out[5], out[0], sizeof(out[5]));
+        }
+        if (!have[2])
+        {
+            memcpy(out[3], out[4], sizeof(out[3]));
+        }
+        // Bare arms: the arm band is all skin, so the sleeve is the skin too — the model then wears the arm itself
+        // (ped_skin_arm) with no sleeve over it, and the outfit says so (kPedBareArms).
+        if (BandSkinShare(pTexture, box, kParts[4]) >= 0.5f)
+        {
+            memcpy(out[5], out[2], sizeof(out[5]));
+            if (pBareArms)
+            {
+                *pBareArms = true;
+            }
+        }
+    }
+    // The two colours the sprite's six slots do not carry: the vest is the shirt in dark leather, the gear (belt,
+    // pouches, holster, gloves) the shoes' dark. A look with a palette of its own (the player's render) overrides
+    // them in ReadPedLook.
+    for (int c = 0; c < 3; c++)
+    {
+        out[6][c] = out[0][c] * 0.45f;
+        out[7][c] = out[4][c];
+    }
+    return found;
+}
+
+// How tall a pedestrian of this sprite type stands, in cells, from the game's own sprite index table: the height
+// the type's frames take most often. The drawn shape height of a ped frame is a per-frame number in that table
+// (type 3: 0.16 for a body lying on the ground, 0.25 standing, 0.34 mid-jump and in the aim pose), so a model
+// scaled from the frame the game happened to be drawing when the body first appeared stood a third taller or
+// shorter than the next one — the player was seen growing or shrinking between runs because his first frame
+// differed. The colours were already read from frame 0 for the same reason; the size now has its own reference.
+float PedReferenceHeight(int spriteType)
+{
+    if (!gGtx_0x106C)
+    {
+        return 0.0f;
+    }
+    int counts[128] = {0};
+    int best = 0;
+    int bestCount = 0;
+    for (int idx = 0; idx < 64; idx++)
+    {
+        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(spriteType, static_cast<s16>(idx));
+        const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+        if (!pIndex || pIndex->mHeight == 0 || pIndex->mHeight >= 128)
+        {
+            continue;
+        }
+        const int count = ++counts[pIndex->mHeight];
+        if (count > bestCount || (count == bestCount && pIndex->mHeight > best))
+        {
+            best = pIndex->mHeight;
+            bestCount = count;
+        }
+    }
+    return best > 0 ? best / 64.0f : 0.0f;
+}
+
+// How long the body of this sprite type is, in cells, from the same frame table: the lying frames draw the body on
+// the ground at its full length (about 48 px wide in the 64 px cell), while the standing art is foreshortened by the
+// top-down view to some 16x18 px. That length is the person's height, and it is what a standing 3D body is scaled
+// to: the projected standing art is 0.25 cells vertically, but the body itself is roughly three times that.
+float PedBodyLength(int spriteType)
+{
+    if (!gGtx_0x106C)
+    {
+        return 0.0f;
+    }
+    int best = 0;
+    for (int idx = 0; idx < 64; idx++)
+    {
+        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(spriteType, static_cast<s16>(idx));
+        const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+        if (!pIndex)
+        {
+            continue;
+        }
+        int dim = pIndex->mWidth > pIndex->mHeight ? pIndex->mWidth : pIndex->mHeight;
+        if (dim > 0 && dim < 128 && dim > best)
+        {
+            best = dim;
+        }
+    }
+    return best > 0 ? best / 64.0f : 0.0f;
+}
+
+// The rig is authored 0.422 tall; the sprite the game draws is a known number of cells, and the model is scaled so
+// the two agree, which is what keeps the proportions against the map.
+// The sprite block a pedestrian's body is drawn from: the sprite index is the body's base plus the pose's offset,
+// the three bodies being 158 sprites apart (`Char::UpdateAnimState`: civilian_0 = 0, character_1 = 158, cop_2 =
+// 316). A look (remap) is only meaningful on the body it was painted for — the cop block's remap 0 is the blue
+// police uniform and the civilian block's remap 0 a red shirt — so the colours have to be read from the block the
+// body is drawn with, not from sprite 0 of the type (which is the civilian block: every cop came out in the
+// civilians' clothes).
+int PedSpriteBlockBase(int spriteIdx)
+{
+    if (spriteIdx >= 316)
+    {
+        return 316;
+    }
+    if (spriteIdx >= 158)
+    {
+        return 158;
+    }
+    return 0;
+}
+
+void ReadPedLook(Sprite* pSprite, PedLook* pLook)
+{
+    // The sprite index (mTypeSpriteIdx) changes with every animation frame, so it is deliberately not part of the key:
+    // the size and the colours are read once per pedestrian type, and the model keeps them. The body's block is part
+    // of the key: the three blocks have palettes of their own.
+    const int blockBase = PedSpriteBlockBase(static_cast<int>(pSprite->mTypeSpriteIdx));
+    const int key = (static_cast<int>(pSprite->mSpriteTypeEnum) << 20) ^ (blockBase << 10) ^
+                    (static_cast<int>(pSprite->mPaletteType) << 6) ^ ((static_cast<int>(pSprite->mRemap) + 1) & 0x3F);
+    if (getenv("REG2_3D_PEDSCALEDBG"))
+    {
+        // The frame the body happened to be on, against the reference the scale is taken from, plus every frame's own
+        // drawn height of the type so the spread can be checked: the numbers PedReferenceHeight picks the mode of.
+        static bool sDumped;
+        const int type = static_cast<int>(pSprite->mSpriteTypeEnum);
+        if (!sDumped)
+        {
+            sDumped = true;
+            // Every type around a pedestrian, so a run that only ever sees the player still shows the whole spread.
+            LogLine("[pedscale] reference heights by sprite type:");
+            for (int t = 0; t < 12; t++)
+            {
+                LogLine(" %d:%.2f", t, PedReferenceHeight(t));
+            }
+            LogLine("\n[pedscale] type %d: reference %.3f cells, frames", type, PedReferenceHeight(type));
+            for (int idx = 0; idx < 40; idx++)
+            {
+                const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(type, static_cast<s16>(idx));
+                const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+                LogLine(" %d:%.2f", idx, pIndex ? pIndex->mHeight / 64.0f : 0.0f);
+            }
+            LogLine("\n");
+        }
+    }
+    for (int i = 0; i < sPedLookEntries; i++)
+    {
+        if (sPedLooks[i].mKey == key && sPedLooks[i].mLook.mValid)
+        {
+            *pLook = sPedLooks[i].mLook;
+            return;
+        }
+    }
+    pLook->mValid = false;
+    pLook->mOutfit = 0u;
+    // The fallback is a pedestrian-sized body, not a doubled one: a missing visual shape must not make the character
+    // tower over the street.
+    pLook->mScale = 0.6f;
+    for (int i = 0; i < 8; i++)
+    {
+        pLook->mColours[i][0] = 0.72f;
+        pLook->mColours[i][1] = 0.72f;
+        pLook->mColours[i][2] = 0.75f;
+    }
+    if (!gTextureCache_15D8)
+    {
+        return;
+    }
+    const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
+                                                                   pSprite->mPaletteType, pSprite->mRemap);
+    if (!pTexture)
+    {
+        return;
+    }
+    // Size: the body's own length from the frame table (the lying frames draw it flat on the ground, un-foreshortened:
+    // see PedBodyLength). The rig is authored 0.422 tall, so the scale makes the 3D body that many cells tall.
+    {
+        float cells = PedBodyLength(static_cast<int>(pSprite->mSpriteTypeEnum));
+        if (cells <= 0.05f && pSprite->mpVisualShape)
+        {
+            const float w = ToF(pSprite->mpVisualShape->mWidth);
+            const float h = ToF(pSprite->mpVisualShape->mHeight);
+            cells = w > h ? w : h;
+        }
+        if (cells > 0.05f)
+        {
+            pLook->mScale = cells / 0.422f;
+            // The guard: a body stands between 0.35 and 0.55 of a cell in the street (the lying sprite is about
+            // 0.44 cells long: 28 px in the 64 px cell). Anything outside means a wrong reference or a model authored
+            // at another scale.
+            const float world = 0.422f * pLook->mScale;
+            if (world < 0.35f || world > 0.55f)
+            {
+                static bool sWarned;
+                if (!sWarned)
+                {
+                    sWarned = true;
+                    LogLine("[render3d] ped scale off: type %d reference %.3f cells -> %.3f of a cell tall (expected "
+                            "0.35..0.55)\n",
+                            static_cast<int>(pSprite->mSpriteTypeEnum), cells, world);
+                }
+            }
+        }
+    }
+    if (getenv("REG2_3D_PEDDBG"))
+    {
+        // The sprite itself, as a PPM: where the head, the torso and the legs sit in it decides which part of the
+        // sprite each material is coloured from.
+        char ppmName[64];
+        snprintf(ppmName, sizeof(ppmName), "ped_sprite_%dx%d_t%d_%d.ppm", pTexture->field_E_width,
+                 pTexture->field_10_height, static_cast<int>(pSprite->mSpriteTypeEnum),
+                 static_cast<int>(pSprite->mTypeSpriteIdx));
+        if (FILE* pPpm = fopen(ppmName, "wb"))
+        {
+            const int w = pTexture->field_E_width;
+            const int h = pTexture->field_10_height;
+            fprintf(pPpm, "P6\n%d %d\n255\n", w, h);
+            for (int y = 0; y < h; y++)
+            {
+                for (int x = 0; x < w; x++)
+                {
+                    const unsigned int c = SpritePixel(pTexture, x, y);
+                    const unsigned char rgb[3] = {static_cast<unsigned char>(c & 0xFF),
+                                                  static_cast<unsigned char>((c >> 8) & 0xFF),
+                                                  static_cast<unsigned char>((c >> 16) & 0xFF)};
+                    fwrite(rgb, 1, 3, pPpm);
+                }
+            }
+            fclose(pPpm);
+        }
+        const PalEntry* pPal = reinterpret_cast<const PalEntry*>(pTexture->field_18_pPaltData);
+        const u8 centre = pTexture->field_14_original_pixel_data_ptr[(pTexture->field_10_height / 2) * 256 +
+                                                                    pTexture->field_E_width / 2];
+        fprintf(stderr, "[peddbg] idx %d raw %04x rgba0 %08x rgba1 %08x pal0 %08x/%08x pal1 %08x/%08x\n", centre,
+                pPal->mRaw[centre], pPal->mRgba[0][centre], pPal->mRgba[1][centre], pPal->mRgba[0][0], pPal->mRaw[0],
+                pPal->mRgba[0][1], pPal->mRaw[1]);
+    }
+    // Colours: the sprite art is drawn turned with the character (eight directions, eight frames each), so a band of
+    // rows is the head on one frame and the legs on the next — the old sampler read the green hands as skin on a
+    // third of the pedestrians and the outline as hair on another third. Frame 0 **of the body's own block** with
+    // the same palette and remap is always the same body seen from the same side, and the clothes live in the
+    // palette, so the colours are read there once and worn for good; the size still comes from the frame the game is
+    // drawing.
+    const PortPedLooks::Look look = PortPedLooks::Of(blockBase, static_cast<int>(pSprite->mRemap));
+    pLook->mOutfit = look.mOutfit;
+    const STexture* pLookTexture = pTexture;
+    if (const STexture* pBase = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum,
+                                                                   static_cast<u16>(blockBase), pSprite->mPaletteType,
+                                                                   pSprite->mRemap))
+    {
+        pLookTexture = pBase;
+    }
+    bool bareArms = false;
+    const int found = SamplePedColours(pLookTexture, pLook->mColours, &bareArms);
+    if (found <= 0)
+    {
+        SamplePedColours(pTexture, pLook->mColours, &bareArms);
+    }
+    if (bareArms)
+    {
+        pLook->mOutfit |= PortModels3DDraw::kPedBareArms;
+    }
+    if (look.mOwnColours)
+    {
+        // The look's own palette (the player: the official render) rather than the sprite's six colours, which paint
+        // him in a black T-shirt and carry no vest, gloves or belt at all.
+        memcpy(pLook->mColours, PortPedLooks::kPlayerColours, sizeof(pLook->mColours));
+        pLook->mOutfit |= PortModels3DDraw::kPedAuthoredColours;
+    }
+
+    pLook->mValid = found > 0 || look.mOwnColours;
+    if (pLook->mValid)
+    {
+        // Out of entries the newest body simply goes uncached: a repeat costs a few palette reads, never a wrong colour.
+        if (sPedLookEntries < static_cast<int>(sizeof(sPedLooks) / sizeof(sPedLooks[0])))
+        {
+            sPedLooks[sPedLookEntries].mKey = key;
+            sPedLooks[sPedLookEntries].mLook = *pLook;
+            sPedLookEntries++;
+        }
+    }
+    LogLine(
+            "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/6 colours, outfit 0x%x, tex %dx%d; shirt %.2f "
+            "%.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f %.2f hair %.2f %.2f %.2f shoes %.2f %.2f %.2f sleeve %.2f "
+            "%.2f %.2f vest %.2f %.2f %.2f gear %.2f %.2f %.2f\n",
+            blockBase, static_cast<int>(pSprite->mRemap), look.mName[0] ? look.mName : "-", pLook->mScale, found,
+            pLook->mOutfit, pTexture->field_E_width, pTexture->field_10_height, pLook->mColours[0][0],
+            pLook->mColours[0][1], pLook->mColours[0][2], pLook->mColours[1][0], pLook->mColours[1][1],
+            pLook->mColours[1][2], pLook->mColours[2][0], pLook->mColours[2][1], pLook->mColours[2][2],
+            pLook->mColours[3][0], pLook->mColours[3][1], pLook->mColours[3][2], pLook->mColours[4][0],
+            pLook->mColours[4][1], pLook->mColours[4][2], pLook->mColours[5][0], pLook->mColours[5][1],
+            pLook->mColours[5][2], pLook->mColours[6][0], pLook->mColours[6][1], pLook->mColours[6][2],
+            pLook->mColours[7][0], pLook->mColours[7][1], pLook->mColours[7][2]);
+}
+
+// The level's blocks, through MapRenderer itself: every block and every level goes through RenderBlockAt, whose
+// triangles world3d stores instead of drawing. The pass over the blocks lives in world3d_bake.cpp, the one file that
+// can include MapRenderer's headers next to the game's own.
+// REG2_3D_CARDBG=<file>: the game's whole car table as JSON, for tools/regen_cars.py. It holds what a model cannot
+// guess: the sprite its eight rotation frames start at, the footprint in pixels, the wheel and window offsets along
+// the body, and the flags (truck cab, trailer, heavy). Measured from the data the game loaded. `num_doors` sits
+// after the variable-length remap[] list, so it is read through its offset, as the table's loader does.
+void DumpCarInfo(const char* pPath)
+{
+    if (!gGtx_0x106C)
+    {
+        return;
+    }
+    FILE* pFile = fopen(pPath, "w");
+    if (!pFile)
+    {
+        LogLine("[render3d] car info: cannot write %s\n", pPath);
+        return;
+    }
+    // The table is indexed by car_model_enum (0..86, with 9/15/20/43 unused): get_number_of_cars() is the number of
+    // records (83), not the highest model id, so looping to it dropped the last four vehicles (Furore GT 83, Special
+    // Agent Car 84, Hot Dog Dummy 4 85, Karma Bus 86).
+    const int count = gGtx_0x106C->get_number_of_cars();
+    const int modelMax = 87; // car_model_enum::none
+    bool first = true;
+    fprintf(pFile, "{\"cars\":[");
+    for (int i = 0; i < modelMax; i++)
+    {
+        const car_info* pInfo = gGtx_0x106C->get_car_info_4BF1F0(static_cast<u8>(i));
+        if (!pInfo)
+        {
+            continue;
+        }
+        const int doors = *(reinterpret_cast<const unsigned char*>(pInfo) + pInfo->num_remaps + 0xE);
+        // Where the game puts a passenger at this car's doors: [count][door_info{rx, ry}...] right after the door
+        // count, in pixels from the car's centre (x right, y towards the front). The model builder hangs the door
+        // panels there, so a door that opens in the 3D view opens where the game lets a pedestrian in.
+        const unsigned char* pDoorData = gGtx_0x106C->get_car_door_data(static_cast<u8>(i));
+        char doorText[256];
+        doorText[0] = '\0';
+        if (pDoorData)
+        {
+            const int doorCount = pDoorData[0];
+            size_t used = 0;
+            for (int d = 0; d < doorCount && used + 16 < sizeof(doorText); d++)
+            {
+                const s8 rx = static_cast<s8>(pDoorData[1 + d * 2]);
+                const s8 ry = static_cast<s8>(pDoorData[2 + d * 2]);
+                used += static_cast<size_t>(snprintf(doorText + used, sizeof(doorText) - used, "%s[%d,%d]",
+                                                     d ? "," : "", rx, ry));
+            }
+        }
+        // The lamps' pixels, straight from the deltas the game draws them from (delta 6 is the lit headlight, the
+        // second call is its mirrored side).
+        s8 lpx[2] = {0, 0}, lpy[2] = {0, 0};
+        int haveLamp[2] = {0, 0};
+        for (int side = 0; side < 2; side++)
+        {
+            haveLamp[side] = PortLights::LampPixel(pInfo->sprite, 6, side == 1, lpx[side], lpy[side]) ? 1 : 0;
+        }
+        fprintf(pFile,
+                "%s\n {\"lamp_px\": [[%d,%d,%d],[%d,%d,%d]], \"car\": %d, \"sprite\": %d, \"w\": %d, \"h\": %d, "
+                "\"model\": %d, \"passengers\": %d, "
+                "\"wreck\": %d, \"rating\": %d, \"front_wheel\": %d, \"rear_wheel\": %d, "
+                "\"front_window\": %d, \"rear_window\": %d, \"doors\": %d, \"remaps\": %d, "
+                "\"flags\": %d, \"flags2\": %d, \"door_px\": [%s]}",
+                first ? "" : ",", haveLamp[0], lpx[0], lpy[0], haveLamp[1], lpx[1], lpy[1], i, pInfo->sprite,
+                pInfo->w, pInfo->h, pInfo->model, pInfo->passengers,
+                pInfo->wreck, pInfo->rating, pInfo->front_wheel_offset, pInfo->rear_wheel_offset,
+                pInfo->front_window_offset, pInfo->rear_window_offset, doors, pInfo->num_remaps, pInfo->info_flags,
+                pInfo->info_flags_2, doorText);
+        first = false;
+    }
+    fprintf(pFile, "\n]}\n");
+    fclose(pFile);
+    LogLine("[render3d] car info: %d cars written to %s\n", count, pPath);
+}
+
+void BakeWorld()
+{
+    if (sWorldBaked || sWorldFailed)
+    {
+        return;
+    }
+    if (!PortWorldBake::Bake())
+    {
+        return;
+    }
+    sWorldBaked = PortWorld3D::Build(PortPass3D::Funcs(), LoadTilePixels);
+    sWorldFailed = !sWorldBaked;
+    InvalidateLampShadowTiles();
+    LogLine("[render3d] world baked: %d triangles, %d tiles\n", PortWorld3D::Triangles(), PortWorld3D::TileCount());
+}
+} // namespace
+
+void Load(const char* pGameFolder)
+{
+    // The addons are looked for rather than assumed: the game folder (which the port enters), the folders above and
+    // below it, the executable's own folder, and whatever REG2_3D_ADDONS names. A shortcut, a launch from the data
+    // folder and a launch from the per-user folder all have to find them, because the 3D view is the models.
+    int roots = 0;
+    const char* candidates[8];
+    if (const char* pEnv = getenv("REG2_3D_ADDONS"))
+    {
+        candidates[roots++] = pEnv;
+    }
+    candidates[roots++] = ".";
+    candidates[roots++] = "..";
+    candidates[roots++] = "../..";
+    if (pGameFolder && pGameFolder[0])
+    {
+        candidates[roots++] = pGameFolder;
+    }
+    static char base[1024];
+    if (const char* pBase = SDL_GetBasePath())
+    {
+        snprintf(base, sizeof(base), "%s", pBase);
+        candidates[roots++] = base;
+    }
+    for (int i = 0; i < roots && PortModels3D::Count() <= 0; i++)
+    {
+        const int found = PortModels3D::SearchAndLoad(candidates[i], 3);
+        if (found > 0)
+        {
+            LogLine("[render3d] addons found from %s: %d models\n", candidates[i], found);
+        }
+    }
+    sLoaded = PortModels3D::Count() > 0;
+    if (!sLoaded)
+    {
+        // No models at all: the sprites stand in, so the layer still goes away and nothing turns invisible or leaves
+        // its 2D shadow behind. The line is loud on purpose: this is a missing folder, not a mode.
+        PortModels3DDraw::SetSpritesInsteadOfModels(true);
+        LogLine("[render3d] no models under any addons folder: sprite stand-ins (set REG2_3D_ADDONS=<addons folder>)\n");
+    }
+    LogLine("[render3d] models: %d from %s; sprite stand-ins %s\n", PortModels3D::Count(),
+            PortModels3D::AddonsDirectory() ? PortModels3D::AddonsDirectory() : "(none)",
+            PortModels3DDraw::SpritesInsteadOfModels() ? "yes" : "no");
+    // Every vehicle in the game's car table must have its model: a missing file would otherwise only show up as a
+    // sprite billboard in traffic, which is hard to name from a screenshot. The missing ids go in the log.
+    if (sLoaded && gGtx_0x106C)
+    {
+        int inTable = 0;
+        int missing = 0;
+        char missingIds[256];
+        missingIds[0] = 0;
+        for (int i = 0; i < car_model_enum::none; i++)
+        {
+            if (!gGtx_0x106C->get_car_info_4BF1F0(static_cast<u8>(i)))
+            {
+                continue;
+            }
+            inTable++;
+            if (PortModels3D::FindCar(i) < 0)
+            {
+                missing++;
+                if (missing <= 16)
+                {
+                    char one[16];
+                    snprintf(one, sizeof(one), "%s%d", missing == 1 ? "" : ",", i);
+                    strncat(missingIds, one, sizeof(missingIds) - strlen(missingIds) - 1);
+                }
+            }
+        }
+        LogLine("[render3d] car models: %d vehicles in the table, %d without a model%s%s\n", inTable, missing,
+                missing ? ": " : "", missingIds);
+    }
+}
+
+bool Available()
+{
+    return sLoaded;
+}
+
+bool TppActive()
+{
+    return sTppOn;
+}
+
+bool SkipsWorld2D()
+{
+    // The bake's capture reads the tiles the game draws, so it is never skipped; REG2_3D_DRAW2D=1 keeps the 2D
+    // picture for a measurement of what the skip saves (see REG2_3D_PROF in frame_loop.cpp).
+    return sTppOn && !PortWorld3D::Capturing() && !getenv("REG2_3D_DRAW2D");
+}
+
+void SetView3D(bool on)
+{
+    sView3DOn = on ? 1 : 0;
+    sTppOn = on;
+}
+
+bool Focus(float* pX, float* pY, float* pZ)
+{
+    if (!sFocusValid)
+    {
+        return false;
+    }
+    if (pX) *pX = sFocus[0];
+    if (pY) *pY = sFocus[1];
+    if (pZ) *pZ = sFocus[2];
+    return true;
+}
+
+float CameraYaw()
+{
+    // The angle the camera is actually looking along (its own smoothing, see BuildCamera), so the aim and the keys'
+    // frame agree with the picture instead of leading it.
+    return sViewReady ? sViewYaw : sYaw;
+}
+
+namespace
+{
+// The 3D view's projection of a world point into the game's own HUD pixels. Everything the game anchors to a place
+// on the screen (the mission arrow, the score popups) goes through the top-down camera's own projection
+// (ProjectWorldToScreen_Hud_4B90E0 in Hud.cpp); the 3D view's arrow has to land in the same pixels.
+bool ProjectToHud(const PortPass3D::Camera& camera, const float* pWorld, float* pX, float* pY)
+{
+    if (!gViewCamera || !camera.mValid || camera.mTanHalfFov <= 0.0f || camera.mAspect <= 0.0f)
+    {
+        return false;
+    }
+    const float rx = pWorld[0] - camera.mEye.mX;
+    const float ry = pWorld[1] - camera.mEye.mY;
+    const float rz = pWorld[2] - camera.mEye.mZ;
+    const float z = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+    if (z <= 0.05f) // behind the camera, or on it
+    {
+        return false;
+    }
+    const float x = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+    const float y = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+    const float ndcX = x / (z * camera.mTanHalfFov * camera.mAspect);
+    const float ndcY = y / (z * camera.mTanHalfFov);
+    *pX = (ndcX * 0.5f + 0.5f) * static_cast<float>(gViewCamera->mScreenPxWidth);
+    *pY = (0.5f - ndcY * 0.5f) * static_cast<float>(gViewCamera->mScreenPxHeight);
+    return true;
+}
+} // namespace
+
+// The car the crosshair rests on, for the HUD's little picture of it above the radar. Every car the 3D view
+// registers this frame is noted with the sprite the game drew it from and the box its model fills, so the ray
+// through the middle of the screen can be tested against the cars as the picture shows them, not against the
+// game's own top-down aim (which has no z and no notion of looking at a roof from behind).
+namespace
+{
+struct AimCar
+{
+    s32 mType, mSprite, mPalette, mRemap;
+    float mX, mY, mZ, mAngle;
+    // Model bounds in level axes at scale 1: x and y on the map, z up (the glTF y/z turn the model shader makes).
+    float mMin[3], mMax[3];
+};
+// Sprites the game drew this frame (HideSprite handled them): the object pass below must not draw them twice.
+std::vector<const void*> sSpritesSeen;
+const int kAimCars = 64;
+const float kAimCarPad = 0.06f;
+const float kAimCarRange = 28.0f;
+AimCar sAimCars[kAimCars];
+int sAimCarCount;
+AimCar sAimedCar;
+bool sAimedCarValid;
+} // namespace
+
+static void NoteTppCar(const Sprite* pSprite, int model, float x, float y, float z, float angle)
+{
+    if (!pSprite || sAimCarCount >= kAimCars)
+    {
+        return;
+    }
+    const PortModels3D::Model* pModel = PortModels3D::Get(model);
+    if (!pModel || pModel->mMeshes.empty())
+    {
+        return;
+    }
+    float lo[3] = {1e30f, 1e30f, 1e30f};
+    float hi[3] = {-1e30f, -1e30f, -1e30f};
+    for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+    {
+        const PortModels3D::Mesh& mesh = pModel->mMeshes[m];
+        for (int a = 0; a < 3; a++)
+        {
+            if (mesh.mMin[a] < lo[a])
+            {
+                lo[a] = mesh.mMin[a];
+            }
+            if (mesh.mMax[a] > hi[a])
+            {
+                hi[a] = mesh.mMax[a];
+            }
+        }
+    }
+    if (lo[0] > hi[0])
+    {
+        return;
+    }
+    AimCar& car = sAimCars[sAimCarCount++];
+    car.mType = pSprite->mSpriteTypeEnum;
+    car.mSprite = pSprite->mTypeSpriteIdx;
+    car.mPalette = pSprite->mPaletteType;
+    car.mRemap = pSprite->mRemap;
+    car.mX = x, car.mY = y, car.mZ = z;
+    car.mAngle = angle;
+    // glTF is Y up and the level Z up: the shader's (x, -z, y) turn, then the sprite's own scale.
+    car.mMin[0] = lo[0] * kCarScale - kAimCarPad;
+    car.mMax[0] = hi[0] * kCarScale + kAimCarPad;
+    car.mMin[1] = -hi[2] * kCarScale - kAimCarPad;
+    car.mMax[1] = -lo[2] * kCarScale + kAimCarPad;
+    car.mMin[2] = lo[1] * kCarScale - kAimCarPad;
+    car.mMax[2] = hi[1] * kCarScale + kAimCarPad;
+}
+
+// True when the ray from the eye along `pDir` (the middle of the screen) meets the car's box within `pOut` cells.
+static bool RayMeetsAimCar(const AimCar& car, const float* pEye, const float* pDir, float* pOut)
+{
+    // Into the car's own frame: the shader turns the box by its angle about the up axis.
+    const float c = cosf(car.mAngle), s = sinf(car.mAngle);
+    const float ex = pEye[0] - car.mX, ey = pEye[1] - car.mY;
+    const float ox = ex * c - ey * s, oy = ex * s + ey * c, oz = pEye[2] - car.mZ;
+    const float dx = pDir[0] * c - pDir[1] * s, dy = pDir[0] * s + pDir[1] * c, dz = pDir[2];
+    const float o[3] = {ox, oy, oz};
+    const float d[3] = {dx, dy, dz};
+    float t0 = 0.0f, t1 = kAimCarRange;
+    for (int a = 0; a < 3; a++)
+    {
+        if (fabsf(d[a]) < 1e-6f)
+        {
+            if (o[a] < car.mMin[a] || o[a] > car.mMax[a])
+            {
+                return false;
+            }
+            continue;
+        }
+        float near = (car.mMin[a] - o[a]) / d[a];
+        float far = (car.mMax[a] - o[a]) / d[a];
+        if (near > far)
+        {
+            const float swap = near;
+            near = far;
+            far = swap;
+        }
+        if (near > t0)
+        {
+            t0 = near;
+        }
+        if (far < t1)
+        {
+            t1 = far;
+        }
+        if (t0 > t1)
+        {
+            return false;
+        }
+    }
+    *pOut = t0;
+    return true;
+}
+
+// A frame that does not get as far as the camera leaves no aim behind and no notes to pile up in the next one.
+static void ResetAimedCar()
+{
+    sAimCarCount = 0;
+    sAimedCarValid = false;
+    sSpritesSeen.clear();
+}
+
+// Which car the middle of the screen is on, once the game has drawn its sprites and the cars are all noted.
+static void ResolveAimedCar(const PortPass3D::Camera& camera)
+{
+    sAimedCarValid = false;
+    // The note list holds this frame's cars; the next frame starts empty (HideSprite fills it again).
+    if (camera.mValid && sAimCarCount > 0)
+    {
+        const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+        const float dir[3] = {camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ};
+        float best = kAimCarRange;
+        for (int i = 0; i < sAimCarCount; i++)
+        {
+            float t = 0.0f;
+            if (RayMeetsAimCar(sAimCars[i], eye, dir, &t) && t < best)
+            {
+                best = t;
+                sAimedCar = sAimCars[i];
+                sAimedCarValid = true;
+            }
+        }
+    }
+    if (const char* pDbg = getenv("REG2_3D_AIMDBG"))
+    {
+        static int sLast = -1;
+        const int now = sAimedCarValid ? static_cast<int>(sAimedCar.mSprite) : -1;
+        if (now != sLast)
+        {
+            sLast = now;
+            LogLine("[aimdbg] aimed car sprite %d (type %d, palette %d)\n", sAimedCarValid ? sAimedCar.mSprite : -1,
+                    sAimedCarValid ? sAimedCar.mType : -1, sAimedCarValid ? sAimedCar.mPalette : -1);
+        }
+        // The note list is worth reading before it is dropped: it says whether there was anything to aim at at all.
+        static Uint64 sNextDump;
+        const Uint64 nowMs = SDL_GetTicks();
+        if (nowMs >= sNextDump)
+        {
+            sNextDump = nowMs + 1000;
+            LogLine("[aimdbg] %d cars noted\n", sAimCarCount);
+            for (int i = 0; i < sAimCarCount; i++)
+            {
+                LogLine("[aimdbg]   car %d sprite %d at %.2f %.2f %.2f angle %.2f box y %.2f..%.2f z %.2f..%.2f\n", i,
+                        (int)sAimCars[i].mSprite, sAimCars[i].mX, sAimCars[i].mY, sAimCars[i].mZ, sAimCars[i].mAngle,
+                        sAimCars[i].mMin[1], sAimCars[i].mMax[1], sAimCars[i].mMin[2], sAimCars[i].mMax[2]);
+            }
+        }
+    }
+    sAimCarCount = 0;
+}
+
+bool TppAimedCarSprite(int* pType, short* pSprite, int* pPalette, short* pRemap)
+{
+    if (!sAimedCarValid)
+    {
+        return false;
+    }
+    if (pType)
+    {
+        *pType = sAimedCar.mType;
+    }
+    if (pSprite)
+    {
+        *pSprite = static_cast<s16>(sAimedCar.mSprite);
+    }
+    if (pPalette)
+    {
+        *pPalette = sAimedCar.mPalette;
+    }
+    if (pRemap)
+    {
+        *pRemap = static_cast<s16>(sAimedCar.mRemap);
+    }
+    return true;
+}
+
+bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, float* pScreenY, float* pSin,
+              float* pCos)
+{
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!gViewCamera || !camera.mValid || !pTarget || !pCharacter)
+    {
+        return false;
+    }
+    // How close the target has to be: the top-down arrow is a ring around the character that points the way from
+    // anywhere on the map, but this view already shows the street the target stands in, and a marker drawn over a
+    // building two districts away is only something in front of the picture. REG2_3D_ARROW_RANGE sets it in cells.
+    static const float sRange = [] {
+        const char* pSwitch = getenv("REG2_3D_ARROW_RANGE");
+        const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 30.0f;
+        return value > 0.0f ? value : 30.0f;
+    }();
+    const float dx = pTarget[0] - pCharacter[0];
+    const float dy = pTarget[1] - pCharacter[1];
+    const float dz = pTarget[2] - pCharacter[2];
+    const float far = dx * dx + dy * dy + dz * dz;
+    // REG2_3D_ARROWDBG=1: why the arrow is where it is, on every change of state. A marker that does not show up is
+    // out of reach, behind the camera or off the screen, and the three look the same on a screenshot.
+    const auto report = [pTarget](int state, const char* pWhat) {
+        if (!getenv("REG2_3D_ARROWDBG"))
+        {
+            return;
+        }
+        // One line per arrow and state: the frame's arrows are serviced one after the other, so a single "last" slot
+        // would print every one of them on every frame.
+        struct Seen
+        {
+            float mX, mY;
+            int mState;
+        };
+        static Seen sSeen[8];
+        static int sNext;
+        for (int i = 0; i < 8; i++)
+        {
+            if (sSeen[i].mState == state && fabsf(sSeen[i].mX - pTarget[0]) < 0.01f &&
+                fabsf(sSeen[i].mY - pTarget[1]) < 0.01f)
+            {
+                return;
+            }
+        }
+        sSeen[sNext] = {pTarget[0], pTarget[1], state};
+        sNext = (sNext + 1) % 8;
+        fprintf(stderr, "[arrow] target %.2f %.2f %.2f: %s\n", pTarget[0], pTarget[1], pTarget[2], pWhat);
+    };
+    if (far > sRange * sRange)
+    {
+        char text[64];
+        snprintf(text, sizeof(text), "%.1f cells off, over the %.0f of its range: hidden", sqrtf(far), sRange);
+        report(0, text);
+        return false;
+    }
+    float tx = 0.0f, ty = 0.0f;
+    if (!ProjectToHud(camera, pTarget, &tx, &ty))
+    {
+        report(1, "behind the camera: hidden");
+        return false;
+    }
+    if (tx < 0.0f || tx > static_cast<float>(gViewCamera->mScreenPxWidth) || ty < 0.0f ||
+        ty > static_cast<float>(gViewCamera->mScreenPxHeight))
+    {
+        char text[96];
+        snprintf(text, sizeof(text), "off the screen at %.1f,%.1f: hidden", tx, ty);
+        report(2, text);
+        return false;
+    }
+    {
+        char text[96];
+        snprintf(text, sizeof(text), "%.1f cells away, shown at %.1f,%.1f", sqrtf(far), tx, ty);
+        report(3, text);
+    }
+    float cx = static_cast<float>(gViewCamera->mScreenPxWidth) * 0.5f;
+    float cy = static_cast<float>(gViewCamera->mScreenPxHeight) * 0.5f;
+    ProjectToHud(camera, pCharacter, &cx, &cy); // the character is normally on screen; the middle of it will do if not
+    // The arrow's own up axis in screen pixels, the direction the top-down arrow points in as well: from the
+    // character towards the target, so a marker on the target still says which way the target lies.
+    const float sx = tx - cx;
+    const float sy = ty - cy;
+    const float len = sqrtf(sx * sx + sy * sy);
+    if (len < 1.0f)
+    {
+        *pSin = 0.0f;
+        *pCos = 1.0f;
+    }
+    else
+    {
+        // Ang16's rotation maps the sprite's up (0,-1) to (-sin, -cos): the HUD turns these two into its own angle.
+        *pSin = -sx / len;
+        *pCos = -sy / len;
+    }
+    *pScreenX = tx;
+    *pScreenY = ty;
+    return true;
+}
+
+// The sprite layer of the 3D view: every sprite the game draws this frame is replaced by its model and its 2D quad —
+// and the offset shadow the game draws under it — never reaches the screen. The instance is registered here, inside the
+// game's own draw, so the position, the facing and the animation frame are the ones the top-down view would use:
+// the two views share the game's logic and differ only in how the frame is rendered.
+// A pedestrian that is no longer on its feet: killed, knocked down, lying there or on the way down. The game keeps a
+// sprite for the body, so without this the 3D view stood the model back up where it fell.
+bool PedIsDown(Ped* pPed)
+{
+    if (pPed->mPedState1 == ped_state_1::dead_9 || pPed->mPedState1 == ped_state_1::immobilized_8)
+    {
+        return true;
+    }
+    switch (pPed->mPedState2)
+    {
+        case ped_state_2::ped2_dead_15:
+        case ped_state_2::lying_on_floor_22:
+        case ped_state_2::knocked_down_25:
+        case ped_state_2::knocked_fatal_26:
+        case ped_state_2::falling_19:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The flamethrower's stream: Particle_4C state 31 walks its sprite through the fifteen flame frames
+// (mDef112BaseSpriteIdx + 73..88, each a tall thin puff drawn upright in the top-down view). In 3D they are the
+// stream's particles, not ordinary billboards — drawn as lit cut-outs they cover the shooter with a dark wall
+// instead of reading as a jet.
+bool IsFlameStreamSprite(Sprite* pSprite)
+{
+    if (!pSprite || pSprite->mSpriteTypeEnum != sprite_types_enum::code_obj2_8 || !gObjectDefinitions)
+    {
+        return false;
+    }
+    const s32 frame = pSprite->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
+    return frame >= 73 && frame <= 88;
+}
+
+// The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
+// splash (code_obj2 frames 111..123 and 132) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
+// 96). Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water, 4 flash) or -1.
+int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
+{
+    if (!pSprite || pSprite->mSpriteTypeEnum != sprite_types_enum::code_obj2_8 || !gObjectDefinitions)
+    {
+        return -1;
+    }
+    const int frame = pSprite->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
+    if (pFrame)
+    {
+        *pFrame = frame;
+    }
+    if ((frame >= 111 && frame <= 123) || frame == 132)
+    {
+        return 3;
+    }
+    if ((frame >= 20 && frame <= 36) || (frame >= 56 && frame <= 72) || (frame >= 147 && frame <= 163))
+    {
+        return 1;
+    }
+    if (frame >= 37 && frame <= 40)
+    {
+        return 4;
+    }
+    if (frame == 96)
+    {
+        return 1;
+    }
+    return -1;
+}
+
+// A sprite the game lays on the ground rather than standing up: the skid marks a wheel leaves and the blood pools a
+// body bleeds. Both are ordinary objects, so the difference is their own identity — the skid models by object id and
+// the pool by the sprite the particle manager gives it (mDef112BaseSpriteIdx + 191).
+bool IsGroundDecal(Sprite* pSprite)
+{
+    if (!pSprite)
+    {
+        return false;
+    }
+    if (pSprite->mSpriteTypeEnum == sprite_types_enum::code_obj2_8 && gObjectDefinitions)
+    {
+        // The blood pool: ParticleManager::SpawnBlood's particle (Particle_4C::UpdateStaticAnim_state_39) walks its
+        // sprite through six frames as the pool spreads (191 to 196). All six lie on the floor — the first one alone
+        // being the decal is what made a pool flicker between a flat stain and a standing billboard as it grew.
+        const s32 frame = pSprite->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
+        if (frame >= 191 && frame <= 196)
+        {
+            return true;
+        }
+    }
+    Object* pObject = pSprite->AsObject2C();
+    if (!pObject || !pObject->mDefinition)
+    {
+        return false;
+    }
+    switch (pObject->mDefinition->mObjectIdx)
+    {
+        case objects::small_brown_skid_116:
+        case objects::small_grey_skid_117:
+        case objects::small_red_skid_118:
+        case objects::medium_brown_skid_119:
+        case objects::medium_grey_skid_120:
+        case objects::medium_red_skid_121:
+        case objects::big_white_skid_124:
+        case objects::medium_white_skid_125:
+        case objects::small_white_skid_126:
+        case objects::huge_red_skid_144:
+        case objects::huge_white_skid_145:
+        case objects::huge_brown_skid_146:
+        case objects::huge_grey_skid_147:
+        case objects::big_grey_skid_250:
+            return true;
+        default:
+            return false;
+    }
+}
+
+// The car's own doors: the game keeps each door's state and animation frame (Car_Door::mState, mAnimationFrame,
+// animated when a pedestrian gets in or out), so a door is drawn open exactly while the game has it open. Read only.
+void ReadCarDoors(Car* pCar, float doors[4])
+{
+    for (int d = 0; d < 4; d++)
+    {
+        doors[d] = 0.0f;
+        const Car_Door* pDoor = pCar->GetDoor(static_cast<u8>(d));
+        if (!pDoor)
+        {
+            continue;
+        }
+        const int state = pDoor->mState;
+        if (state == car_door_state::open_1)
+        {
+            doors[d] = 1.0f;
+        }
+        else if (state == car_door_state::opening_2 || state == car_door_state::closing_3)
+        {
+            const float frame = static_cast<float>(pDoor->mAnimationFrame) / 4.0f;
+            doors[d] = frame < 0.0f ? 0.0f : (frame > 1.0f ? 1.0f : frame);
+        }
+    }
+}
+
+// The footprint of the car sprite in cells, from the game's own car table (car_info.w/h / 64).
+void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
+{
+    *pWidth = 0.0f;
+    *pLength = 0.0f;
+    if (const car_info* pCarInfo =
+            gGtx_0x106C ? gGtx_0x106C->get_car_info_4BF1F0(static_cast<u8>(pCar->mCarInfoIdx)) : nullptr)
+    {
+        *pWidth = static_cast<float>(pCarInfo->w) / 64.0f;
+        *pLength = static_cast<float>(pCarInfo->h) / 64.0f;
+    }
+}
+
+bool HideSprite(void* pSprite)
+{
+    const bool tpp = PollToggle();
+    if (!tpp)
+    {
+        // Top-down: the game's sprites are the picture. The ones that cast a shadow in its own layer are recorded
+        // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there.
+        PortTdSprites::SetCarSpriteShadowLift(0.0f);
+        if (PortTdSprites::Capturing() && gGame_0x40 && gGame_0x40->mDrawPlayer && gTextureCache_15D8)
+        {
+            Sprite* p = static_cast<Sprite*>(pSprite);
+            if (p && p->mpVisualShape && p->CastsShadow())
+            {
+                // A car's sprite is the car seen from above; stood on edge as a card and thrown at the sun it makes
+                // a stacked, jagged slab (the shadow the game's own top-down layer never had). Its 3D model is in the
+                // addons for every car in the table, so the top-down map casts the car's real silhouette instead.
+                if (Car* pCar = p->AsCar())
+                {
+                    const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
+                    if (model >= 0 && !PortModels3DDraw::SpritesInsteadOfModels())
+                    {
+                        PortModels3DDraw::CarShadow caster = {};
+                        caster.mModel = model;
+                        caster.mX = ToF(p->mXy.x);
+                        caster.mY = ToF(p->mXy.y);
+                        caster.mZ = SpriteZ(p);
+                        caster.mScale = kCarScale;
+                        caster.mAngle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                        ReadCarPlan(pCar, &caster.mPlanWidth, &caster.mPlanHeight);
+                        float damage = static_cast<float>(pCar->mDamage) / 16000.0f;
+                        caster.mDamage = damage < 0.0f ? 0.0f : (damage > 1.0f ? 1.0f : damage);
+                        caster.mDamageBits = pCar->mDamagedAreas.GetRaw();
+                        ReadCarDoors(pCar, caster.mDoors);
+                        PortModels3DDraw::CaptureCarShadow(caster);
+                        // The car's own model is in the shadow map right above its sprite: shade the sprite's sun
+                        // term as if the query were at the roof, so the body is not shadowed by itself. The shadow
+                        // the model casts still falls on the road around the car.
+                        float modelTop = 0.0f;
+                        if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+                        {
+                            for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+                            {
+                                if (pModel->mMeshes[m].mMax[1] > modelTop)
+                                {
+                                    modelTop = pModel->mMeshes[m].mMax[1];
+                                }
+                            }
+                        }
+                        if (modelTop <= 0.01f)
+                        {
+                            modelTop = 0.50f;
+                        }
+                        PortTdSprites::SetCarSpriteShadowLift(modelTop * kCarScale + 0.08f);
+                        return false;
+                    }
+                }
+                const STexture* pTexture = gTextureCache_15D8->GetSpriteTexture(p->mSpriteTypeEnum, p->mTypeSpriteIdx,
+                                                                               p->mPaletteType, p->mRemap);
+                if (pTexture)
+                {
+                    // The layer the game draws the sprite at (RoundZToLayer in Sprite::Draw).
+                    const float z = floorf(ToF(p->mZpos) + 0.5f);
+                    PortTdSprites::Capture(const_cast<STexture*>(pTexture), ToF(p->mXy.x), ToF(p->mXy.y), z,
+                                           ToF(p->mRotation.rValue) * kAng16ToRadians, ToF(p->mpVisualShape->mWidth),
+                                           ToF(p->mpVisualShape->mHeight));
+                }
+            }
+        }
+        return false;
+    }
+    if (!gGame_0x40 || !gGame_0x40->mDrawPlayer)
+    {
+        return false;
+    }
+    // A sprite may only go away when the 3D view is really there to replace it: a baked world, a target and a way to
+    // draw something in its place. Otherwise the 2D layer would vanish under a 3D frame.
+    if (!sWorldBaked || !PortWorld3D::HasGeometry() || !PortPass3D::Ready())
+    {
+        return false;
+    }
+    const bool haveModels = PortModels3DDraw::Ready();
+    if (!haveModels && !PortModels3DDraw::SpritesReady())
+    {
+        return false;
+    }
+
+    Sprite* p = static_cast<Sprite*>(pSprite);
+    sSpritesSeen.push_back(p);
+    const STexture* pSpriteTexture =
+        gTextureCache_15D8
+            ? gTextureCache_15D8->GetSpriteTexture(p->mSpriteTypeEnum, p->mTypeSpriteIdx, p->mPaletteType, p->mRemap)
+            : nullptr;
+
+    // The turret objects the game attaches to a tank, a fire truck or the gun jeep (its own cannon sprites): the car's
+    // model now carries that assembly as geometry the renderer turns by the game's angle, so the attached sprite
+    // would be a second cannon floating over the roof. Hidden wherever the owning car has a 3D model to stand in.
+    if (Object* pAttached = p->AsObject2C())
+    {
+        const s32 attachedModel = pAttached->mDefinition ? pAttached->mDefinition->mObjectIdx : -1;
+        if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 || attachedModel == 248)
+        {
+            Car* pOwner = nullptr;
+            if (gCar_BC_Pool)
+            {
+                for (Car* pCandidate = gCar_BC_Pool->GetFirstCar_420E50(); pCandidate && !pOwner;
+                     pCandidate = pCandidate->mpNext)
+                {
+                    if (!pCandidate->mCarSprite)
+                    {
+                        continue;
+                    }
+                    for (AttachedSprite* a = pCandidate->mAttachments.mP18; a; a = a->mpNext)
+                    {
+                        if (a->mpSprite == p)
+                        {
+                            pOwner = pCandidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (pOwner && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
+            {
+                sSpritesHidden++;
+                return true;
+            }
+        }
+    }
+
+    // The game's own sprite as a billboard: the test build uses it for everything, and it is the fallback for a body
+    // or a vehicle whose model is missing. An object — a lamp post, a pick-up, a decoration — always takes this road:
+    // there are no models for those, and drawing them keeps the street furnished.
+    auto addBillboard = [&]() -> bool {
+        if (!pSpriteTexture || !p->mpVisualShape)
+        {
+            return false;
+        }
+        PortModels3DDraw::AddSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                    ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                    ToF(p->mRotation.rValue) * kAng16ToRadians, p->CastsShadow());
+        sInstances++;
+        return true;
+    };
+
+    // Flamethrower stream particles: additive, unlit, wider than the top-down silhouette so the moving frames
+    // overlap along the jet. The game's particle positions, frames and count stay the source of truth; only the
+    // presentation changes (the same sprite art, drawn the way a stream reads in 3D).
+    if (IsFlameStreamSprite(p) && pSpriteTexture && p->mpVisualShape)
+    {
+        const float h = ToF(p->mpVisualShape->mHeight);
+        const float w = h * 0.45f;
+        PortModels3DDraw::AddFlame(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), w, h * 0.62f,
+                                   ToF(p->mRotation.rValue) * kAng16ToRadians);
+        sInstances++;
+        sSpritesHidden++;
+        return true;
+    }
+    // Cigarette smoke: ParticleManager::SpawnCigaretteSmokePuff walks two tiny sprites — `mDef112BaseSpriteIdx + 3`
+    // (the wisp held where he is smoking) and `+ 17` (the puff that climbs a tick at a time). In the top-down view
+    // that climb is along z, which the 2D picture cannot show, so the art ends up as 2x3 pixel dots at the smoker's
+    // own position; in 3D the same z became a column of hard little dots climbing two and a half cells into the sky.
+    // They are drawn here as soft smoke wisps instead: the game's own positions and timing, kept to a hand's height
+    // over the smoker and thinning out as they rise. The height each puff started from is remembered for its sprite
+    // (the game only ever adds to it), so the lift does not depend on which floor the smoker is standing on.
+    if (p->mSpriteTypeEnum == sprite_types_enum::code_obj2_8 && gObjectDefinitions)
+    {
+        const s32 cigFrame = p->mTypeSpriteIdx - gObjectDefinitions->mDef112BaseSpriteIdx;
+        if (cigFrame == 3 || cigFrame == 17)
+        {
+            struct CigPuff
+            {
+                const Sprite* mpSprite;
+                float mBaseZ;
+                Uint64 mSeenMs;
+            };
+            static CigPuff sPuffs[64];
+            const Uint64 nowMs = SDL_GetTicks();
+            const float z = SpriteZ(p);
+            int slot = -1;
+            int spare = -1;
+            for (int i = 0; i < 64; i++)
+            {
+                if (sPuffs[i].mpSprite == p)
+                {
+                    slot = i;
+                    break;
+                }
+                if (spare < 0 && (sPuffs[i].mpSprite == nullptr || nowMs - sPuffs[i].mSeenMs > 150))
+                {
+                    spare = i;
+                }
+            }
+            if (slot < 0)
+            {
+                slot = spare >= 0 ? spare : (static_cast<int>(nowMs) & 63);
+                sPuffs[slot].mpSprite = p;
+                sPuffs[slot].mBaseZ = z;
+            }
+            else if (nowMs - sPuffs[slot].mSeenMs > 150)
+            {
+                // The pool reused the sprite for a new puff: its own first height is the one to measure from.
+                sPuffs[slot].mBaseZ = z;
+            }
+            else if (z < sPuffs[slot].mBaseZ)
+            {
+                sPuffs[slot].mBaseZ = z;
+            }
+            sPuffs[slot].mSeenMs = nowMs;
+            const float baseZ = sPuffs[slot].mBaseZ;
+            // The puff climbs kFpPoint04 a tick for some sixty ticks (about two and a half cells): 0 that it has just
+            // left the cigarette, 1 the last of it.
+            const float rise = z - baseZ;
+            const float age = rise < 0.0f ? 0.0f : (rise > 2.4f ? 1.0f : rise / 2.4f);
+            float col[4] = {0.80f, 0.80f, 0.83f, 0.0f};
+            float size = 0.0f;
+            float lift = 0.0f;
+            if (cigFrame == 3)
+            {
+                // The smoker's own hand: a small steady wisp at mouth height.
+                size = 0.06f;
+                lift = 0.30f;
+                col[3] = 0.30f;
+            }
+            else
+            {
+                // The puff: starts at the hand, widens and thins out as it climbs a hand's height over his head.
+                size = 0.075f + 0.115f * age;
+                lift = 0.30f + 0.32f * age;
+                col[3] = 0.40f * (1.0f - 0.78f * age);
+            }
+            if (col[3] > 0.004f)
+            {
+                PortModels3DDraw::AddEffect(0, ToF(p->mXy.x), ToF(p->mXy.y), baseZ + lift, size, size, 0.0f, col,
+                                            false);
+                sInstances++;
+            }
+            sSpritesHidden++;
+            return true;
+        }
+    }
+    // The game's particle sprites (fire, explosions, the water cannon) are tiny placeholder frames; in the 3D view
+    // the port's own soft effect quads stand in for them (models3d_draw.cpp: AddEffect).
+    {
+        int particleFrame = -1;
+        const int slot = EffectSlotForParticleSprite(p, &particleFrame);
+        if (slot >= 0 && p->mpVisualShape)
+        {
+            const float sx = ToF(p->mXy.x), sy = ToF(p->mXy.y), sz = SpriteZ(p) + 0.22f;
+            const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
+            const float size = w > h ? w : h;
+            const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+            float col[4] = {1.0f, 0.72f, 0.30f, 0.85f};
+            if (slot == 3)
+            {
+                const float t = (particleFrame >= 111 && particleFrame <= 123) ? (particleFrame - 111) / 12.0f : 0.7f;
+                const float s = particleFrame == 132 ? 0.42f : 0.13f + 0.30f * t;
+                col[0] = 0.70f;
+                col[1] = 0.87f;
+                col[2] = 1.0f;
+                col[3] = particleFrame == 132 ? 0.50f : 0.55f * (1.0f - 0.55f * t);
+                PortModels3DDraw::AddEffect(3, sx, sy, sz, s, s, angle, col, true);
+            }
+            else if (slot == 4)
+            {
+                const float s = (size > 0.10f ? size : 0.25f) * 2.2f;
+                col[0] = 1.0f;
+                col[1] = 0.92f;
+                col[2] = 0.70f;
+                col[3] = 0.85f;
+                PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, 0.0f, col, true);
+            }
+            else
+            {
+                const float s = particleFrame == 96 ? 0.28f : (size > 0.08f ? size : 0.30f) * 1.9f;
+                col[3] = particleFrame == 96 ? 0.60f : 0.85f;
+                PortModels3DDraw::AddEffect(1, sx, sy, sz, s, s, angle, col, true);
+            }
+            sInstances++;
+            sSpritesHidden++;
+            return true;
+        }
+    }
+    if (PortModels3DDraw::SpritesInsteadOfModels() || !haveModels)
+    {
+        const bool drawn = addBillboard();
+        sSpritesHidden++;
+        return drawn || !pSpriteTexture;
+    }
+    if (Car* pCar = p->AsCar())
+    {
+        const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
+        if (model >= 0)
+        {
+            float colours[4][3];
+            ReadCarLook(pSpriteTexture, colours);
+            // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
+            // Read, never written — the model shows what the game's car has taken, the game keeps its own state.
+            float damage = static_cast<float>(pCar->mDamage) / 16000.0f;
+            damage = damage < 0.0f ? 0.0f : (damage > 1.0f ? 1.0f : damage);
+            // The footprint of the car sprite, in cells, from the game's own car table: the renderer projects the
+            // sprite onto the model from this and the sprite texture's own bounds, so no sprite layout is stored in
+            // the model file.
+            float planWidth = 0.0f, planLength = 0.0f;
+            ReadCarPlan(pCar, &planWidth, &planLength);
+            float doors[4];
+            ReadCarDoors(pCar, doors);
+            // The roof turret's own turn: the game keeps the angle on the attached cannon sprite (the tank's cannon,
+            // the fire truck's water cannon, the gun jeep's machine gun), relative to the car's own facing — the
+            // same number the top-down view draws the attached sprite at (Sprite rotation + mOffsetRot).
+            float turret = 0.0f;
+            if (pCar->IsTank() || pCar->IsFireTruck() || pCar->IsGunJeep())
+            {
+                for (AttachedSprite* a = pCar->mAttachments.mP18; a; a = a->mpNext)
+                {
+                    Object* pAttached = a->mpSprite ? a->mpSprite->AsObject2C() : nullptr;
+                    if (!pAttached || !pAttached->mDefinition)
+                    {
+                        continue;
+                    }
+                    const s32 attachedModel = pAttached->mDefinition->mObjectIdx;
+                    if (attachedModel == objects::water_cannon_114 || attachedModel == objects::tank_cannon_148 ||
+                        attachedModel == 248)
+                    {
+                        turret = ToF(a->mOffsetRot.rValue) * kAng16ToRadians;
+                        break;
+                    }
+                }
+            }
+            // The car's own lit lamps, from the same delta bits the game draws its sprite with: headlights
+            // (FrontRightHeadlight_6 / FrontLeftHeadlight_23) and brake lights (BackRightBrakeLight_5 /
+            // BackLeftBrakeLight_22). Damage clears the bit the lamp is on, so a smashed lamp stays dark.
+            const unsigned int lampBits = pCar->mDamagedAreas.GetRaw();
+            const float lampFront = (lampBits & ((1u << 6) | (1u << 23))) != 0u ? 1.0f : 0.0f;
+            const float lampRear = (lampBits & ((1u << 5) | (1u << 22))) != 0u ? 1.0f : 0.0f;
+            PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), kCarScale,
+                                     ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
+                                     pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
+                                     pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear);
+            NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
+            sInstances++;
+            sSpritesHidden++;
+            return true;
+        }
+        // A vehicle with no model: its sprite as a billboard, not a hole. Said once per model in the log, so a
+        // missing file is a line in the log and not a sprite the player has to notice.
+        static unsigned char sMissingLogged[256];
+        const int missingId = static_cast<int>(pCar->mCarInfoIdx);
+        if (missingId >= 0 && missingId < 256 && !sMissingLogged[missingId])
+        {
+            sMissingLogged[missingId] = 1;
+            LogLine("[render3d] car model %d has no 3D model: its sprite stands in\n", missingId);
+        }
+        const bool drawn = addBillboard();
+        sSpritesHidden++;
+        return drawn;
+    }
+    if (Char* pChar = p->AsCharB4())
+    {
+        Ped* pPed = pChar->get_ped();
+        if (pPed)
+        {
+            const int model = PortModels3D::FindPedByOrdinal(pPed->mGraphicType);
+            if (model >= 0)
+            {
+                // The body is sized and painted from the sprite it stands in for, so it keeps the sprite's
+                // proportions against the map and wears the sprite's own colours.
+                PedLook look;
+                ReadPedLook(p, &look);
+                const bool down = PedIsDown(pPed);
+                // The collapse of a body that went down: the sprite that fell and how far through its fall it is.
+                static const Sprite* sFallKey[64];
+                static float sFallT[64];
+                if (down)
+                {
+                    // Run over, shot or knocked off its feet: a body on the ground, not a man still standing at the
+                    // spot where the game laid him down. The collapse is animated over a third of a second (the
+                    // body tips over about its feet) instead of cutting from the standing pose to the lying one,
+                    // so being hit reads as a fall.
+                    int slot = -1;
+                    int spare = -1;
+                    for (int i = 0; i < 64; i++)
+                    {
+                        if (sFallKey[i] == p)
+                        {
+                            slot = i;
+                            break;
+                        }
+                        if (!sFallKey[i] && spare < 0)
+                        {
+                            spare = i;
+                        }
+                    }
+                    if (slot < 0)
+                    {
+                        slot = spare >= 0 ? spare : 0;
+                        sFallKey[slot] = p;
+                        sFallT[slot] = 0.0f;
+                    }
+                    sFallT[slot] += sWalkDt / 0.34f;
+                    if (sFallT[slot] > 1.0f)
+                    {
+                        sFallT[slot] = 1.0f;
+                    }
+                    // Which way he went down and how he lies, read from the very sprite the top-down view would draw:
+                    // the lying poses of the ped block are offsets 72 (on his back, arms up), 80 (on his face), 156
+                    // and 157 (the two twisted ones, 156 face down and 157 on his back). While the game is still
+                    // playing the knock-down or the fall it has no lying pose yet, so the state says which way the
+                    // body goes: hit from the front throws it backwards, hit from behind pushes it onto its face.
+                    int fallDir = 0;
+                    int fallPose = 0;
+                    const int blockBase = PedSpriteBlockBase(static_cast<int>(p->mTypeSpriteIdx));
+                    const int ladder = static_cast<int>(p->mTypeSpriteIdx) - blockBase;
+                    switch (ladder)
+                    {
+                        case 72:
+                            fallDir = 1;
+                            break;
+                        case 80:
+                            fallDir = 0;
+                            break;
+                        case 156:
+                            fallDir = 0;
+                            fallPose = 1;
+                            break;
+                        case 157:
+                            fallDir = 1;
+                            fallPose = 1;
+                            break;
+                        default:
+                            switch (pChar->mAnimationState)
+                            {
+                                case Char_Anim_state::Knocked_Down_Hit_Front_15:
+                                case Char_Anim_state::Electrocuted_17:
+                                    fallDir = 1;
+                                    break;
+                                case Char_Anim_state::Knocked_Down_Hit_Behind_16:
+                                case Char_Anim_state::Normal_Fall_11:
+                                case Char_Anim_state::Lethal_Fall_12:
+                                default:
+                                    fallDir = 0;
+                                    break;
+                            }
+                            break;
+                    }
+                    // The game's own frames drive the collapse where it has them: the knock-down runs eight frames
+                    // (base + 65..72 / 73..80) and the fall seventeen (base + 81..97), so the body tips over in step
+                    // with the sprite it stands in for instead of on a timer of the port's own.
+                    float fall = sFallT[slot];
+                    if (pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Front_15 ||
+                        pChar->mAnimationState == Char_Anim_state::Knocked_Down_Hit_Behind_16)
+                    {
+                        const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 8.0f;
+                        fall = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
+                    }
+                    else if (pChar->mAnimationState == Char_Anim_state::Normal_Fall_11 ||
+                             pChar->mAnimationState == Char_Anim_state::Lethal_Fall_12)
+                    {
+                        const float f = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 17.0f;
+                        fall = f < 0.05f ? 0.05f : (f > 1.0f ? 1.0f : f);
+                    }
+                    else
+                    {
+                        fall = 1.0f;
+                    }
+                    PortModels3DDraw::AddPedLying(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), look.mScale,
+                                                  ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, fall,
+                                                  look.mOutfit, fallDir, fallPose);
+                }
+                else
+                {
+                    // Back on his feet: forget the collapse so a second knock-down falls again instead of snapping.
+                    for (int i = 0; i < 64; i++)
+                    {
+                        if (sFallKey[i] == p)
+                        {
+                            sFallKey[i] = nullptr;
+                            sFallT[i] = 0.0f;
+                        }
+                    }
+                    float phase = 0.0f, swing = 0.0f, run = 0.0f, speed = 0.0f;
+                    PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWalkDt, &phase, &swing, &run, &speed);
+                    // The stride comes from the distance the body covered and its length from the speed, so the cadence
+                    // follows how fast he is actually going: a slow step takes longer than a fast one, and a body
+                    // speeding up passes through the longer strides (and the bending arms and the lean) instead of
+                    // cutting from the game's walk frames to its run frames at a threshold. A body standing in the
+                    // walking state (against a wall, turning on the spot) therefore stays standing, which is right.
+                    if (getenv("REG2_3D_GAITDBG"))
+                    {
+                        static int sStill, sMoving;
+                        if (swing > 0.1f)
+                        {
+                            sMoving++;
+                        }
+                        else
+                        {
+                            sStill++;
+                        }
+                        if (((sMoving + sStill) % 40) == 0)
+                        {
+                            LogLine("[gait] drawn %d moving, %d standing; last at %.2f %.2f phase %.2f swing %.2f run "
+                                    "%.2f speed %.2f cells/s dt %.3f\n",
+                                    sMoving, sStill, ToF(p->mXy.x), ToF(p->mXy.y), phase, swing, run, speed, sWalkDt);
+                            sMoving = sStill = 0;
+                        }
+                    }
+                    // The player's own body: the same size as everyone else's (kPlayerScale is 1.0). It is never
+                    // hidden: when the walls squeeze the boom the camera lifts over the shoulder instead (see
+                    // BuildCamera), so the model stays in view as long as it is drawn by the game at all.
+                    const bool isPlayer = gGame_0x40->mDrawPlayer &&
+                                          pPed == gGame_0x40->mDrawPlayer->GetCameraModePed();
+                    if (isPlayer && getenv("REG2_3D_TESTSMOKE") && pChar->mCharState != Char_B4_state::Smoking_35)
+                    {
+                        // Test switch: the player lights up again and again, so the idle smoking animation and its
+                        // cigarette smoke can be looked at without waiting for the game's own random roll.
+                        pChar->mCharState = Char_B4_state::Smoking_35;
+                        pChar->mAnimationFrame = 0;
+                    }
+                    // A jump (Char::DoJump sets Char_B4_state::Jumping_15 and plays five frames of Jumping_5): the
+                    // body in the air gets its own pose instead of the walk, and the game's own bonus jump over a
+                    // vehicle — the one mJumpOverTimer opens when a pedestrian runs into a car — sweeps the legs to
+                    // one side and puts a hand on the bonnet.
+                    float jump = 0.0f;
+                    bool vault = false;
+                    if (pChar->GetCharState() == Char_B4_state::Jumping_15 ||
+                        pChar->mAnimationState == Char_Anim_state::Jumping_5)
+                    {
+                        // The game's jump plays frames 0..8 (rising 1-4, the hang at 5, landing at 8): the pose
+                        // runs over the whole cycle and is back to standing on the landing frame.
+                        jump = (static_cast<float>(pChar->mAnimationFrame) + 1.0f) / 9.0f;
+                        jump = jump < 0.08f ? 0.08f : (jump > 1.0f ? 1.0f : jump);
+                        // The vault is the same Jumping_5 state while the body is over a vehicle: the game stops the
+                        // jump's arc at its hang frame, keeps the body on the top layer over the car and flags the
+                        // collision as a car one. (mJumpOverTimer is not used here: it also opens an ordinary jump
+                        // when a run is blocked by a wall or a crate.)
+                        vault = pChar->mCollidedEntityType == 1 || pChar->mForceTopLayer;
+                    }
+                    if (getenv("REG2_3D_PEDSYNC"))
+                    {
+                        // The 3D body stands where the game's own sprite stands and faces where it faces: the numbers
+                        // logged here are the ones the sprite itself carries, the same the top-down view draws with.
+                        LogLine("[pedsync] sprite %p at %.2f %.2f z %.2f, facing %.1f deg (%.2f %.2f) = the sprite's "
+                                "own; 3D body scale %.2f gait phase %.2f swing %.2f jump %.2f vault %d\n",
+                                (const void*)p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                ToF(p->mRotation.rValue) * kAng16ToRadians * 57.2958f,
+                                sinf(ToF(p->mRotation.rValue) * kAng16ToRadians),
+                                cosf(ToF(p->mRotation.rValue) * kAng16ToRadians),
+                                look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault ? 1 : 0);
+                    }
+                    // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
+                    // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
+                    // two-handed one — smg, shotgun, rocket launcher, flamethrower, the paired pistols — brings the
+                    // other hand across too; molotov and grenade are thrown (3).
+                    float weapon = 0.0f;
+                    float attack = 0.0f;
+                    float recoil = 0.0f;
+                    if (pPed->mSelectedWeapon)
+                    {
+                        const int type = pPed->mSelectedWeapon->GetWeaponType();
+                        const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
+                        const bool twoHanded = type == weapon_type::smg || type == weapon_type::shotgun ||
+                                               type == weapon_type::rocket || type == weapon_type::flamethrower ||
+                                               type == weapon_type::dual_pistol;
+                        weapon = throwable ? 3.0f : (twoHanded ? 2.0f : 1.0f);
+                        attack = pPed->mBf21C.bAttacking ? 1.0f : 0.0f;
+                        if (throwable && pPed->mPlayer && pPed->mPlayer->GetThrowCharge() > 0)
+                        {
+                            // The throw is being wound up: the arm goes back before the Punching_4 frames release it.
+                            attack = 1.0f;
+                        }
+                        // The kick of a shot: the game's weapons count their reload down and jump back up the
+                        // tick one fires, so an upward jump in mReloadTimer is a shot (the flamethrower and the
+                        // shocker have no timer — they kick while the trigger is held). Purely visual, per body.
+                        struct RecoilState
+                        {
+                            const Ped* mpPed;
+                            int mLastReload;
+                            float mRecoil;
+                            Uint64 mTicks;
+                        };
+                        static RecoilState sStates[32];
+                        static int sStateCount;
+                        RecoilState* pState = nullptr;
+                        for (int i = 0; i < sStateCount; i++)
+                        {
+                            if (sStates[i].mpPed == pPed)
+                            {
+                                pState = &sStates[i];
+                                break;
+                            }
+                        }
+                        const Uint64 now = SDL_GetTicks();
+                        if (!pState)
+                        {
+                            if (sStateCount < 32)
+                            {
+                                pState = &sStates[sStateCount++];
+                            }
+                            else
+                            {
+                                pState = &sStates[0];
+                            }
+                            pState->mpPed = pPed;
+                            pState->mLastReload = pPed->mSelectedWeapon->mReloadTimer;
+                            pState->mRecoil = 0.0f;
+                            pState->mTicks = now;
+                        }
+                        const float dt = now > pState->mTicks ? static_cast<float>(now - pState->mTicks) / 1000.0f : 0.0f;
+                        pState->mTicks = now;
+                        const float decay = dt > 0.2f ? 0.2f : dt;
+                        pState->mRecoil -= decay * 6.5f;
+                        if (pState->mRecoil < 0.0f)
+                        {
+                            pState->mRecoil = 0.0f;
+                        }
+                        const int reload = pPed->mSelectedWeapon->mReloadTimer;
+                        if (!throwable && reload > pState->mLastReload && pState->mLastReload >= 0)
+                        {
+                            const bool rapid = type == weapon_type::smg || type == weapon_type::silence_smg ||
+                                               type == weapon_type::flamethrower;
+                            pState->mRecoil = rapid ? 0.45f : 1.0f;
+                        }
+                        else if (!throwable && attack > 0.5f && (type == weapon_type::flamethrower || type == weapon_type::shocker))
+                        {
+                            // A continuous stream: a small steady shake rather than one kick per shot.
+                            const float phase = static_cast<float>(now) * 0.035f;
+                            pState->mRecoil = 0.38f + 0.14f * sinf(phase);
+                        }
+                        pState->mLastReload = reload;
+                        recoil = pState->mRecoil;
+                    }
+                    // The punch (and a thrown weapon's throw) is the game's own Punching_4 state, frames 0..7.
+                    float punch = -1.0f;
+                    if (pChar->mAnimationState == Char_Anim_state::Punching_4)
+                    {
+                        punch = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
+                        punch = punch > 1.0f ? 1.0f : punch;
+                    }
+                    // The haircut: the ped model carries nine styles (tools/blender/build_ped.py) and a body wears
+                    // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
+                    // down a street and constant for one pedestrian, and it costs no game state (the game has no
+                    // hairstyle of its own). REG2_3D_PLAYERHAIR=<0..8> picks the player's, since his own address
+                    // would give him whichever style the allocator happened to produce.
+                    const unsigned long long hash =
+                        static_cast<unsigned long long>(reinterpret_cast<uintptr_t>(p)) * 2654435761ull;
+                    int hair = static_cast<int>(hash >> 17) % 9;
+                    // The facial hair takes the same hash at another depth: five of every eight men are clean-shaven
+                    // and the rest wear a moustache, a goatee or a full beard, so a street is not a queue of
+                    // identical faces. REG2_3D_PLAYERBEARD=<0..3> picks the player's.
+                    int beard = static_cast<int>((hash >> 29) % 8);
+                    beard = beard >= 5 ? beard - 4 : 0;
+                    // And the face shape: the jaw, the chin, the nose and the mouth differ in the three the model
+                    // carries. REG2_3D_PLAYERFACE=<0..2> picks the player's.
+                    int face = static_cast<int>((hash >> 21) % 3);
+                    if (isPlayer)
+                    {
+                        if (const char* pPlayerHair = getenv("REG2_3D_PLAYERHAIR"))
+                        {
+                            hair = atoi(pPlayerHair);
+                        }
+                        else
+                        {
+                            hair = 0;
+                        }
+                        if (const char* pPlayerBeard = getenv("REG2_3D_PLAYERBEARD"))
+                        {
+                            beard = atoi(pPlayerBeard);
+                        }
+                        else
+                        {
+                            beard = 0;
+                        }
+                        if (const char* pPlayerFace = getenv("REG2_3D_PLAYERFACE"))
+                        {
+                            face = atoi(pPlayerFace);
+                        }
+                        else
+                        {
+                            face = 0;
+                        }
+                    }
+                    // A cigarette in his hand: Char_B4_state::Smoking_35 plays the game's own eight frames of the
+                    // stand-sit-smoke idle, and the hand comes up to the mouth over the first of them, stays for the
+                    // drag (frame 5 is where the game lets the smoke out) and drops again.
+                    float smoke = 0.0f;
+                    if (pChar->mCharState == Char_B4_state::Smoking_35)
+                    {
+                        const int f = static_cast<int>(pChar->mAnimationFrame);
+                        smoke = f <= 1 ? 0.5f * static_cast<float>(f) : (f <= 5 ? 1.0f : 0.5f * (7 - f));
+                    }
+                    PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                             look.mScale * (isPlayer ? kPlayerScale : 1.0f),
+                                             ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
+                                             swing, jump, vault, weapon, attack, hair, beard, face, punch, recoil,
+                                             look.mOutfit, smoke, run);
+                }
+                sInstances++;
+                sSpritesHidden++;
+                return true;
+            }
+        }
+        // No model for this body: the game's own sprite stands in for it, and a body that has gone down is laid on the
+        // ground with the sprite the game would have drawn, instead of a cut-out standing at its feet.
+        const bool drawn = PedIsDown(pPed) && pSpriteTexture && p->mpVisualShape
+                               ? (PortModels3DDraw::AddFlatSprite(
+                                      pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                      ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                      ToF(p->mRotation.rValue) * kAng16ToRadians),
+                                  1)
+                               : addBillboard();
+        sSpritesHidden++;
+        return drawn;
+    }
+    // The gang car's logo: the game attaches a small icon object to the car's roof for its whole life. In the
+    // top-down view it reads as a badge on the roof; stood up as a billboard here it hovered over the car. Draw it
+    // as a flat decal on the model's roof instead, at the same size and angle the top-down view gives it.
+    if (Object* pGang = p->AsObject2C())
+    {
+        if (pGang->IsGangIcon() && pSpriteTexture && p->mpVisualShape)
+        {
+            Car* pOwner = nullptr;
+            if (gCar_BC_Pool)
+            {
+                for (Car* pCandidate = gCar_BC_Pool->GetFirstCar_420E50(); pCandidate && !pOwner;
+                     pCandidate = pCandidate->mpNext)
+                {
+                    if (!pCandidate->mCarSprite)
+                    {
+                        continue;
+                    }
+                    for (AttachedSprite* a = pCandidate->mAttachments.mP18; a; a = a->mpNext)
+                    {
+                        if (a->mpSprite == p)
+                        {
+                            pOwner = pCandidate;
+                            break;
+                        }
+                    }
+                }
+            }
+            if (pOwner)
+            {
+                const int model = PortModels3D::FindCar(pOwner->mCarInfoIdx);
+                if (model >= 0)
+                {
+                    float roofTop = 0.0f;
+                    if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+                    {
+                        for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+                        {
+                            if (pModel->mMeshes[m].mMax[1] > roofTop)
+                            {
+                                roofTop = pModel->mMeshes[m].mMax[1];
+                            }
+                        }
+                    }
+                    if (roofTop <= 0.01f)
+                    {
+                        roofTop = 0.46f;
+                    }
+                    float iconW = ToF(p->mpVisualShape->mWidth);
+                    float iconH = ToF(p->mpVisualShape->mHeight);
+                    float planWidth = 0.0f, planLength = 0.0f;
+                    ReadCarPlan(pOwner, &planWidth, &planLength);
+                    // The icon's sprite cell is bigger than the roof it sits on: cap the decal to the roof's own
+                    // plan so the badge stays on the car instead of sticking out past its flanks.
+                    if (planWidth > 0.05f && iconW > planWidth * 0.88f)
+                    {
+                        const float k = planWidth * 0.88f / iconW;
+                        iconW *= k;
+                        iconH *= k;
+                    }
+                    if (planLength > 0.05f && iconH > planLength * 0.42f)
+                    {
+                        const float k = planLength * 0.42f / iconH;
+                        iconW *= k;
+                        iconH *= k;
+                    }
+                    PortModels3DDraw::AddRoofSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
+                                                    SpriteZ(p) + roofTop * kCarScale + 0.012f, iconW, iconH,
+                                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
+                    sInstances++;
+                    sSpritesHidden++;
+                    return true;
+                }
+            }
+        }
+    }
+    // A decal on the ground: a skid mark, a blood pool, a foot print. It is the one kind of sprite that must not
+    // face the camera — the game draws it flat in its top-down view, and standing it up made a tyre mark into a
+    // billboard hovering in the middle of the street.
+    if (IsGroundDecal(p) && pSpriteTexture && p->mpVisualShape)
+    {
+        PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
+                                        ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                        ToF(p->mRotation.rValue) * kAng16ToRadians);
+        sInstances++;
+        sSpritesHidden++;
+        return true;
+    }
+    // REG2_3D_OBJDBG=1: every kind of object sprite this view is asked to stand up, once per (type, index), with the
+    // size the game gives it. Which sprite a lamp post really is cannot be settled from the art dumped offline — the
+    // atlases carry several runs under one name — but a lamp is one cell wide and three tall, and the sizes say it.
+    {
+        static const bool sObjDbg = getenv("REG2_3D_OBJDBG") != NULL;
+        static unsigned int sSeen[512];
+        static int sSeenCount;
+        if (sObjDbg && p->mpVisualShape)
+        {
+            const unsigned int key = (static_cast<unsigned int>(p->mSpriteTypeEnum) << 24) |
+                                     (static_cast<unsigned int>(p->mTypeSpriteIdx) << 8) |
+                                     static_cast<unsigned int>(p->mPaletteType);
+            bool known = false;
+            for (int i = 0; i < sSeenCount; i++)
+            {
+                if (sSeen[i] == key)
+                {
+                    known = true;
+                    break;
+                }
+            }
+            if (!known && sSeenCount < 512)
+            {
+                sSeen[sSeenCount++] = key;
+                // The object's own id is what a model would be chosen by: a bush is object 11 whichever sprite frame
+                // the game happens to be showing this frame, and a sprite index alone does not say that.
+                int objectIdx = -1;
+                Object* pObject = p->AsObject2C();
+                if (pObject && pObject->mDefinition)
+                {
+                    objectIdx = pObject->mDefinition->mObjectIdx;
+                }
+                fprintf(stderr,
+                        "[objdbg] object %d type %d sprite %d palette %d remap %d: %.2f x %.2f cells at %.1f %.1f z "
+                        "%.1f rot %d\n",
+                        objectIdx, (int)p->mSpriteTypeEnum, (int)p->mTypeSpriteIdx, (int)p->mPaletteType,
+                        (int)p->mRemap, ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight), ToF(p->mXy.x),
+                        ToF(p->mXy.y), ToF(p->mZpos), (int)p->mRotation.rValue);
+            }
+        }
+    }
+    // Vegetation, the gang phones and the traffic lights. A bush the player can be pushed through (`bush_11`) and the
+    // one that moves when something hits it (`moving_bush_123`) become the two shrub shapes; every phone state (all
+    // four gang colours, ringing or not, answered or dead) is the one phone booth model, `obj_0.glb`. A traffic light
+    // is two objects: the post and housing (`traffic_light_hull_170` -> obj_170.glb) and the lit lens hanging 0.094
+    // cells toward the road (`traffic_light_lighting_255` -> obj_255.glb), whose sprite names the lens colour and
+    // which of the head's three lenses is lit. The bush number is the model variant, the phone number the authored
+    // object slot, so the shapes stay interchangeable.
+    if (Object* pObject = p->AsObject2C())
+    {
+        if (pObject->mDefinition)
+        {
+            const int objectIdx = pObject->mDefinition->mObjectIdx;
+            const bool phone = IsPhoneObject(objectIdx);
+            const bool trafficHull = objectIdx == objects::traffic_light_hull_170;
+            const bool trafficLamp = objectIdx == objects::traffic_light_lighting_255;
+            const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
+                              : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
+                              : phone                                 ? PortModels3D::FindObject(0)
+                              : trafficHull                           ? PortModels3D::FindObject(170)
+                              : trafficLamp                           ? PortModels3D::FindObject(255)
+                                                                      : -1;
+            if (model >= 0)
+            {
+                static const bool sVegDbg = getenv("REG2_3D_OBJDBG") != NULL;
+                if (sVegDbg)
+                {
+                    static int sVegLogged;
+                    if (sVegLogged < 8)
+                    {
+                        sVegLogged++;
+                        fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
+                                phone ? "phone" : trafficHull ? "traffic hull" : trafficLamp ? "traffic lamp" : "bush",
+                                model, ToF(p->mXy.x), ToF(p->mXy.y));
+                    }
+                }
+                const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                if (trafficLamp)
+                {
+                    float colours[4][3];
+                    float lamp[3];
+                    ReadTrafficLampLook(pSpriteTexture, lamp);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        colours[i][0] = lamp[0];
+                        colours[i][1] = lamp[1];
+                        colours[i][2] = lamp[2];
+                    }
+                    // The sprite offset is the lens: 0 red, 1 green, 2 amber (TrafficLights.cpp). In the head's own
+                    // frame the lenses run red-amber-green along local x; the game's rotation turns local x into the
+                    // world as (cos, -sin).
+                    const int offset = static_cast<int>(p->mTypeSpriteIdx - pObject->mDefinition->mBaseSpriteIdx);
+                    const float lensX = offset == 0 ? -kTrafficLensPitch : (offset == 1 ? kTrafficLensPitch : 0.0f);
+                    const float day = sSunDayWeight < 0.0f ? 0.0f : (sSunDayWeight > 1.0f ? 1.0f : sSunDayWeight);
+                    // Always lit as the sprite is, and a full lamp after dark.
+                    const float glow = 0.45f + 0.55f * (1.0f - day);
+                    PortModels3DDraw::AddObject(model, ToF(p->mXy.x) + lensX * cosf(angle),
+                                                ToF(p->mXy.y) - lensX * sinf(angle), SpriteZ(p), 1.0f, angle,
+                                                colours, glow);
+                }
+                else if (phone)
+                {
+                    float colours[4][3];
+                    ReadPhoneLook(pSpriteTexture, colours);
+                    // The phone rings in the game's own ringing definitions (the four clones of blue_phone_164, one
+                    // per gang): only the handset lights up then, gently pulsing on the frame clock. Every other
+                    // phone state and every other part of the booth stays unlit.
+                    const bool ringing = objectIdx == objects::blue_phone_164 || objectIdx == objects::red_phone_177 ||
+                                         objectIdx == objects::yellow_phone_179 ||
+                                         objectIdx == objects::green_phone_181;
+                    const float glow =
+                        ringing ? 0.72f + 0.28f * sinf(static_cast<float>(sFramesDrawn) * 0.30f) : 0.0f;
+                    static const bool sPhoneDbg = getenv("REG2_3D_PHONEDBG") != NULL;
+                    if (sPhoneDbg)
+                    {
+                        static unsigned int sPhoneSeen[16];
+                        static int sPhoneSeenCount;
+                        const unsigned int key = (static_cast<unsigned int>(objectIdx) << 24) |
+                                                 (static_cast<unsigned int>(p->mTypeSpriteIdx) << 8) |
+                                                 (static_cast<unsigned int>(p->mPaletteType) << 4) |
+                                                 static_cast<unsigned int>(p->mRemap);
+                        bool seen = false;
+                        for (int i = 0; i < sPhoneSeenCount; i++)
+                        {
+                            if (sPhoneSeen[i] == key)
+                            {
+                                seen = true;
+                                break;
+                            }
+                        }
+                        if (!seen && sPhoneSeenCount < 16)
+                        {
+                            sPhoneSeen[sPhoneSeenCount++] = key;
+                            fprintf(stderr,
+                                    "[phonedbg] object %d at %.2f,%.2f sprite %d palette %d remap %d: frame %.2f %.2f "
+                                    "%.2f, handset %.2f %.2f %.2f, ringing %d glow %.2f\n",
+                                    objectIdx, ToF(p->mXy.x), ToF(p->mXy.y), (int)p->mTypeSpriteIdx,
+                                    (int)p->mPaletteType, (int)p->mRemap, colours[0][0], colours[0][1], colours[0][2],
+                                    colours[3][0], colours[3][1], colours[3][2], ringing ? 1 : 0, glow);
+                        }
+                    }
+                    PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle,
+                                                colours, glow);
+                }
+                else
+                {
+                    PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
+                }
+                sInstances++;
+                sSpritesHidden++;
+                return true;
+            }
+        }
+    }
+    // Objects, pick-ups and decoration: lamps, street lights, bins. No models exist for them, so the sprite itself is
+    // what the 3D view shows, standing upright where the game would have drawn it.
+    const bool drawn = addBillboard();
+    sSpritesHidden++;
+    return drawn;
+}
+
+// The top-down audit walk: the waypoint file the 3D self test takes, walked in the game's own view. It only
+// teleports the player (and with it the game's camera) and dumps the frame the game drew, because a texture the 3D
+// pass puts on the wrong face or turns the wrong way can only be judged against the picture the original renderer
+// makes of the same cells. Files are numbered like the 3D pass's FULLSHOT_EVERY, so the two runs pair up stop by
+// stop: REG2_2D_SELFTEST=<file> REG2_2D_SHOT=<base>.png.
+namespace
+{
+struct AuditWaypoint
+{
+    float mX, mY, mZ;
+    int mFrames;
+};
+AuditWaypoint sAuditWaypoints[256];
+int sAuditCount;
+int sAuditIndex;
+int sAuditFrames;
+int sAuditShots;
+int sAuditDoneFrames;
+bool sAuditParsed;
+
+void ParseTopDownAudit()
+{
+    sAuditParsed = true;
+    const char* pPath = getenv("REG2_2D_SELFTEST");
+    if (!pPath)
+    {
+        return;
+    }
+    FILE* pFile = fopen(pPath, "r");
+    if (!pFile)
+    {
+        fprintf(stderr, "[topdown-audit] cannot open %s\n", pPath);
+        return;
+    }
+    char line[256];
+    while (fgets(line, sizeof(line), pFile) && sAuditCount < 256)
+    {
+        if (line[0] == '#' || line[0] == '\n')
+        {
+            continue;
+        }
+        AuditWaypoint waypoint;
+        waypoint.mZ = 1.0f;
+        waypoint.mFrames = 30;
+        const int got = sscanf(line, "%f %f %f %d", &waypoint.mX, &waypoint.mY, &waypoint.mZ, &waypoint.mFrames);
+        if (got >= 2)
+        {
+            sAuditWaypoints[sAuditCount++] = waypoint;
+        }
+    }
+    fclose(pFile);
+    fprintf(stderr, "[topdown-audit] %d waypoints from %s\n", sAuditCount, pPath);
+}
+
+void DriveTopDownAudit()
+{
+    if (!sAuditParsed)
+    {
+        ParseTopDownAudit();
+    }
+    if (sAuditCount == 0)
+    {
+        return;
+    }
+    if (sAuditIndex >= sAuditCount)
+    {
+        // The walk is over: give the last frame a chance to be presented, then stop like the 3D self test does.
+        if (++sAuditDoneFrames >= 4)
+        {
+            fprintf(stderr, "[topdown-audit] %d stops, %d shots\n", sAuditCount, sAuditShots);
+            exit(0);
+        }
+        return;
+    }
+    const AuditWaypoint& waypoint = sAuditWaypoints[sAuditIndex];
+    Player* pPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+    // Where the game left the character since the last frame: a cell the game will not let a body stand in pushes it
+    // out, and then the game's own view is of somewhere else than the waypoint asked for. Logged so the audit can
+    // drop those stops instead of comparing two different places.
+    static float sLastX = -1.0f;
+    static float sLastY = -1.0f;
+    if (pSprite)
+    {
+        sLastX = ToF(pSprite->mXy.x);
+        sLastY = ToF(pSprite->mXy.y);
+        pSprite->set_xyz_lazy(Fix16(waypoint.mX), Fix16(waypoint.mY), Fix16(waypoint.mZ));
+        if (gViewCamera)
+        {
+            // The game's own camera eases towards its target every frame, so moving only where it is now leaves the
+            // view behind for dozens of frames: the target, the pending target and the last position all have to go
+            // with it, or the picture is of somewhere between two stops.
+            const Fix16 x(waypoint.mX);
+            const Fix16 y(waypoint.mY);
+            gViewCamera->mCurPos.mX = x;
+            gViewCamera->mCurPos.mY = y;
+            gViewCamera->mPrevPos.mX = x;
+            gViewCamera->mPrevPos.mY = y;
+            gViewCamera->mTargetPos.mX = x;
+            gViewCamera->mTargetPos.mY = y;
+            gViewCamera->mPendingTargetPos.mX = x;
+            gViewCamera->mPendingTargetPos.mY = y;
+        }
+    }
+    if (++sAuditFrames < waypoint.mFrames)
+    {
+        return;
+    }
+    sAuditFrames = 0;
+    // The camera the game drew with, and the pixels it gives to one cell: the audit uses both to aim the 3D camera at
+    // the same place and the same zoom, so a difference in the two pictures is a difference in the tiles.
+    fprintf(stderr, "[topdown-audit] stop %d at %.1f %.1f wanted %.1f %.1f cam %.2f %.2f z %.2f zoom %.3f scale %.2f "
+                    "sprz %.2f\n",
+            sAuditIndex, sLastX, sLastY, waypoint.mX, waypoint.mY,
+            gViewCamera ? ToF(gViewCamera->mCurPos.mX) : -1.0f, gViewCamera ? ToF(gViewCamera->mCurPos.mY) : -1.0f,
+            gViewCamera ? ToF(gViewCamera->mCurPos.mZ) : 0.0f,
+            gViewCamera ? static_cast<float>(gViewCamera->mCurPos.mZoom.ToFloat()) : 0.0f,
+            gViewCamera ? static_cast<float>(gViewCamera->mScreenScale.x.ToFloat()) : -1.0f,
+            pSprite ? ToF(pSprite->mZpos) : -1.0f);
+    // The frame the game itself drew, numbered as the 3D pass numbers its own: %04d from the base name.
+    if (const char* pShot = getenv("REG2_2D_SHOT"))
+    {
+        char path[1200];
+        const size_t length = strlen(pShot);
+        const int extension = length > 4 ? static_cast<int>(length) - 4 : 0;
+        snprintf(path, sizeof(path), "%.*s_%04d%s", extension, pShot, sAuditShots, pShot + extension);
+        if (!PortPass3D::SaveLogicalFrame(path))
+        {
+            fprintf(stderr, "[topdown-audit] could not write %s\n", path);
+        }
+    }
+    sAuditShots++;
+    sAuditIndex++;
+}
+
+} // namespace
+
+// The frame's light: the time of day, the sun (or the moon) with its eased direction and tint, the sky and the
+// weather — the same numbers both views draw with. Called once per frame, by the 3D view's own pass or by the
+// top-down view's lighting (TopDownLighting), whichever is drawing.
+// The level lighting of the frame (the game's own: day/dusk/night, its ambient and the share of the lamps), kept
+// from UpdateLighting for the rest of the frame — the dynamic lights the 3D pass gathers next read it.
+static PortDayNight::LevelLighting sLevelLight = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
+
+// The frame's moving lights, from the game's own two sources: the level's light grid around this view (the
+// very Light objects the top-down view lights its tiles with) and the list the top-down pass handed its renderer
+// (the port's lamp glows, the headlights and brake lights, fires and explosions). Both views call this, so the two
+// camera modes and their lamp shadow atlases see the same lights.
+static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight::LevelLighting& levelLight)
+{
+        static const int kFrameLights = 256;
+        static PortPass3D::DynamicLight sLights[kFrameLights];
+        int count = 0;
+        if (levelLight.mLights > 0.001f)
+        {
+            const float share = levelLight.mLights;
+            // Far more than sixty-four lights can be in reach at once (the map alone puts hundreds in a view), so the
+            // ones with the most to say about the picture are kept: reach and brightness over the distance from the
+            // camera. A lamp over the player beats one two streets away, and a headlight in the view beats both.
+            // The area walked is the distance a lamp is drawn at: 160 cells covers the camera's 220-cell far range
+            // with the relevant fog falloff, leaving 64 lights for the shader instead of the old 32.
+            static PortFrameLight frameLights[4096];
+            int frameCount = 0;
+            {
+                static SLight grid[4096];
+                const s32 gridCount = LightGrid::CollectLightsInArea(
+                    static_cast<s32>(focus.mX) - kLightReach, static_cast<s32>(focus.mY) - kLightReach,
+                    static_cast<s32>(focus.mX) + kLightReach, static_cast<s32>(focus.mY) + kLightReach, grid, 4096);
+                for (s32 i = 0; i < gridCount && frameCount < 4096; i++)
+                {
+                    const SLight& g = grid[i];
+                    const float intensity = static_cast<float>(g.field_0 & 0xFF) / 255.0f * share;
+                    if (intensity <= 0.001f)
+                    {
+                        continue;
+                    }
+                    PortFrameLight& l = frameLights[frameCount++];
+                    l.mX = g.field_4_x, l.mY = g.field_8_y, l.mZ = g.field_C_z;
+                    l.mR = static_cast<float>((g.field_10_colour >> 16) & 0xFF) / 255.0f * intensity;
+                    l.mG = static_cast<float>((g.field_10_colour >> 8) & 0xFF) / 255.0f * intensity;
+                    l.mB = static_cast<float>(g.field_10_colour & 0xFF) / 255.0f * intensity;
+                    l.mRadius = static_cast<float>((g.field_0 >> 8) & 0xFF) / 255.0f * 8.0f;
+                    l.mCeiling = 1e6f;
+                    l.mDirX = l.mDirY = l.mWidth = l.mBeam = 0.0f;
+                }
+            }
+            {
+                // Deduplicating the renderer's submitted lamps used to scan every gathered map light for each one
+                // (hundreds x hundreds per frame). A small spatial hash keyed to the 0.05-cell match tolerance makes
+                // the lookup constant time. Coordinates are quantised; every neighbouring bucket is checked because
+                // two points within 0.05 can straddle a bucket edge.
+                constexpr int kHashSize = 8192;
+                struct DupSlot
+                {
+                    int mX, mY, mZ;
+                    int mIndex;
+                };
+                static DupSlot sTable[kHashSize];
+                static int sStamp[kHashSize];
+                static int sCurrentStamp;
+                sCurrentStamp++;
+                if (sCurrentStamp <= 0)
+                {
+                    memset(sStamp, 0, sizeof(sStamp));
+                    sCurrentStamp = 1;
+                }
+                auto cell = [](float v) { return static_cast<int>(floorf(v / 0.05f)); };
+                auto bucket = [](int x, int y, int z) {
+                    return (x * 73856093) ^ (y * 19349663) ^ (z * 83492791);
+                };
+                auto insert = [&](int x, int y, int z, int index) {
+                    int slot = bucket(x, y, z) & (kHashSize - 1);
+                    while (sStamp[slot] == sCurrentStamp)
+                    {
+                        slot = (slot + 1) & (kHashSize - 1);
+                    }
+                    sStamp[slot] = sCurrentStamp;
+                    sTable[slot].mX = x;
+                    sTable[slot].mY = y;
+                    sTable[slot].mZ = z;
+                    sTable[slot].mIndex = index;
+                };
+                auto samePosition = [&](int index, const PortFrameLight& s) {
+                    const PortFrameLight& o = frameLights[index];
+                    return o.mBeam <= 0.0f && fabsf(o.mX - s.mX) < 0.05f && fabsf(o.mY - s.mY) < 0.05f &&
+                           fabsf(o.mZ - s.mZ) < 0.05f;
+                };
+                for (int i = 0; i < frameCount; i++)
+                {
+                    insert(cell(frameLights[i].mX), cell(frameLights[i].mY), cell(frameLights[i].mZ), i);
+                }
+                static PortFrameLight submitted[256];
+                const int submittedCount = port_FrameLights(submitted, 256);
+                for (int i = 0; i < submittedCount && frameCount < 4096; i++)
+                {
+                    const PortFrameLight& s = submitted[i];
+                    // The same lamp comes from both sources (the grid is what the map lights live in; the renderer's
+                    // list is what the 2D pass submitted from it): a light already taken from the grid is skipped.
+                    bool duplicate = false;
+                    if (s.mBeam <= 0.0f)
+                    {
+                        const int cx = cell(s.mX), cy = cell(s.mY), cz = cell(s.mZ);
+                        for (int dz = -1; dz <= 1 && !duplicate; dz++)
+                        {
+                            for (int dy = -1; dy <= 1 && !duplicate; dy++)
+                            {
+                                for (int dx = -1; dx <= 1 && !duplicate; dx++)
+                                {
+                                    int slot = bucket(cx + dx, cy + dy, cz + dz) & (kHashSize - 1);
+                                    while (sStamp[slot] == sCurrentStamp)
+                                    {
+                                        if (sTable[slot].mX == cx + dx && sTable[slot].mY == cy + dy &&
+                                            sTable[slot].mZ == cz + dz && samePosition(sTable[slot].mIndex, s))
+                                        {
+                                            duplicate = true;
+                                            break;
+                                        }
+                                        slot = (slot + 1) & (kHashSize - 1);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!duplicate)
+                    {
+                        const int index = frameCount;
+                        frameLights[frameCount++] = s;
+                        if (s.mBeam <= 0.0f)
+                        {
+                            insert(cell(s.mX), cell(s.mY), cell(s.mZ), index);
+                        }
+                    }
+                }
+            }
+            struct ScoredLight
+            {
+                int mIndex;
+                float mScore;
+            };
+            static ScoredLight candidates[4096];
+            // Lights kept last frame get a solid bonus, so a lamp does not swap places with a similar one at the edge
+            // of the set (its pool would switch on and off as the character moves by a pixel) and turning the camera
+            // does not change the choice at all: the score never looks at the view direction.
+            static float sPrevX[kFrameLights];
+            static float sPrevY[kFrameLights];
+            static int sPrevCount;
+            int n = 0;
+            for (int i = 0; i < frameCount; i++)
+            {
+                const PortFrameLight& l = frameLights[i];
+                const float dx = l.mX - focus.mX;
+                const float dy = l.mY - focus.mY;
+                const float bright = l.mR + l.mG + l.mB;
+                if (dx * dx + dy * dy > static_cast<float>(kLightReach * kLightReach) || bright <= 0.001f)
+                {
+                    continue;
+                }
+                float value = l.mRadius * bright / (sqrtf(dx * dx + dy * dy) + 0.5f);
+                // A headlight is a 1.2-cell beam while a street lamp is a 5-cell ball, so the raw reach ranks the
+                // car light below dozens of distant lamps and it falls out of the 64 the shader can take. The
+                // beam is what the driver actually sees the road by (and what casts the shadow ahead of the car):
+                // weight it so the nearest few stay in the frame light set alongside the street lamps.
+                if (l.mBeam > 0.5f)
+                {
+                    value *= 6.0f;
+                }
+                for (int k = 0; k < sPrevCount; k++)
+                {
+                    const float px = l.mX - sPrevX[k];
+                    const float py = l.mY - sPrevY[k];
+                    if (px * px + py * py < 9.0f)
+                    {
+                        value *= 1.60f;
+                        break;
+                    }
+                }
+                candidates[n].mIndex = i;
+                candidates[n].mScore = value;
+                n++;
+            }
+            // REG2_3D_LIGHTCOUNT: how many of them the shader may have (default and ceiling: kFrameLights). A busy
+            // night street with the full set costs a good part of the frame, so the number has to be measurable.
+            static const int sLightCap = [] {
+                const char* pCap = getenv("REG2_3D_LIGHTCOUNT");
+                const int value = pCap && *pCap ? atoi(pCap) : kFrameLights;
+                return value <= 0 ? kFrameLights : (value > kFrameLights ? kFrameLights : value);
+            }();
+            const int want = n < sLightCap ? n : sLightCap;
+            const int top = n < kFrameLights ? n : kFrameLights;
+            std::partial_sort(candidates, candidates + top, candidates + n,
+                              [](const ScoredLight& a, const ScoredLight& b) { return a.mScore > b.mScore; });
+            sPrevCount = 0;
+            for (int i = 0; i < want && count < kFrameLights; i++)
+            {
+                const PortFrameLight& l = frameLights[candidates[i].mIndex];
+                PortPass3D::DynamicLight& light = sLights[count++];
+                light.mPos = {l.mX, l.mY, l.mZ};
+                light.mColour = {l.mR, l.mG, l.mB};
+                light.mRange = l.mRadius > 0.06f ? l.mRadius : 0.06f;
+                light.mCeiling = l.mCeiling;
+                light.mDirX = l.mDirX, light.mDirY = l.mDirY;
+                light.mWidth = l.mWidth;
+                light.mBeam = l.mBeam;
+                sPrevX[sPrevCount] = l.mX;
+                sPrevY[sPrevCount] = l.mY;
+                sPrevCount++;
+            }
+        }
+        // REG2_3D_LAMPDBG=1: what actually lights this street, once a second. The count alone cannot say whether a
+        // white road comes from the sun or from a lamp three cells away.
+        static const bool sLampDbg = getenv("REG2_3D_LAMPDBG") != NULL;
+        if (sLampDbg)
+        {
+            static int sLampDbgFrame;
+            if ((sLampDbgFrame++ % 30) == 20)
+            {
+                fprintf(stderr, "[lampdbg] lights share %.2f, %d lights\n", levelLight.mLights, count);
+                for (int i = 0; i < count; i++)
+                {
+                    fprintf(stderr,
+                            "[lampdbg]   %d: pos %.2f %.2f %.2f colour %.2f %.2f %.2f range %.1f ceiling %.1f beam %.0f\n",
+                            i, sLights[i].mPos.mX, sLights[i].mPos.mY, sLights[i].mPos.mZ, sLights[i].mColour.mX,
+                            sLights[i].mColour.mY, sLights[i].mColour.mZ, sLights[i].mRange, sLights[i].mCeiling,
+                            sLights[i].mBeam);
+                }
+            }
+        }
+        // REG2_3D_TESTBEAM=<x>,<y>[,<dx>,<dy>]: one car-headlight-style beam at a fixed spot, to exercise the
+        // beam's lamp shadow pass (and its projection) without waiting for a particular traffic car to arrive.
+        static const char* sTestBeam = getenv("REG2_3D_TESTBEAM");
+        if (sTestBeam && count < kFrameLights)
+        {
+            // Semicolon separated entries: x,y,dx,dy[;x,y,dx,dy...].
+            const char* pCursor = sTestBeam;
+            while (pCursor && *pCursor && count < kFrameLights)
+            {
+                float bx = focus.mX, by = focus.mY, bdx = 0.0f, bdy = 1.0f;
+                const int got = sscanf(pCursor, "%f,%f,%f,%f", &bx, &by, &bdx, &bdy);
+                const char* pNext = strchr(pCursor, ';');
+                if (got >= 2)
+                {
+                    PortPass3D::DynamicLight& light = sLights[count++];
+                    light.mPos = {bx, by, 2.0f};
+                    light.mColour = {0.9f, 0.9f, 0.85f};
+                    light.mRange = 1.2f;
+                    light.mCeiling = 2.5f;
+                    light.mDirX = bdx;
+                    light.mDirY = bdy;
+                    light.mWidth = 0.06f;
+                    light.mBeam = 1.0f;
+                }
+                pCursor = pNext ? pNext + 1 : nullptr;
+            }
+        }
+        {
+            static Uint64 sLastLightTick;
+            const Uint64 now = SDL_GetTicks();
+            const float dt = sLastLightTick ? static_cast<float>(now - sLastLightTick) / 1000.0f : 0.016f;
+            sLastLightTick = now;
+            SmoothLights(sLights, &count, dt > 0.2f ? 0.2f : dt, kFrameLights);
+        }
+        PortPass3D::SetDynamicLights(sLights, count, focus);
+}
+
+static void UpdateLighting(const PortPass3D::Vec3& focus)
+{
+    // The time of day belongs to the game: the day/night cycle (its length and start hour in the options), or a
+    // fixed NOON/DUSK look when LIGHTING is not on the cycle. The 3D view reads the same state the top-down tiles
+    // are drawn with instead of keeping a clock and a sun of its own.
+    PortDayNight::LevelLighting levelLight = PortDayNight::Lighting();
+    if (const char* pHour = getenv("REG2_3D_HOUR"))
+    {
+        // Debug override: a fixed hour of the cycle, for looking at the lighting without waiting for the clock.
+        levelLight = PortDayNight::LightingAtHour(static_cast<float>(atof(pHour)));
+    }
+    float hour = PortDayNight::Hour();
+    if (const char* pHour = getenv("REG2_3D_HOUR"))
+    {
+        hour = static_cast<float>(atof(pHour));
+    }
+    else if (!PortSettings::DayNightCycle())
+    {
+        // A fixed look: NOON stands at midday, DUSK at the dusk the sky's own curve knows.
+        hour = levelLight.mDay > 0.5f ? 12.0f : 18.5f;
+    }
+    {
+        static bool sLightLogged;
+        static float sLastDay = -1.0f;
+        if (!sLightLogged || fabsf(levelLight.mDay - sLastDay) > 0.25f)
+        {
+            sLightLogged = true;
+            sLastDay = levelLight.mDay;
+            LogLine("[render3d] lighting: hour %.2f, day %.2f, lights %.2f, ambient %.3f %.3f %.3f (LIGHTING "
+                    "%s, game lighting %d)\n",
+                    hour, levelLight.mDay, levelLight.mLights, levelLight.mAmbientR, levelLight.mAmbientG,
+                    levelLight.mAmbientB, PortSettings::DayNightCycle() ? "CYCLE" : "fixed", gLighting);
+        }
+    }
+    // One more filter on top of the curve: the clock's own ticks can come in bursts (the game advances them on its
+    // own schedule), and the sun is eased towards what the clock says instead of jumping to it. A quarter of the gap
+    // per 60 Hz frame is about a third of a second — invisible as a transition, fatal to a step.
+    PortPass3D::Sun computed = SunForState(hour, levelLight, focus);
+    static PortPass3D::Sun sSun;
+    static bool sSunReady;
+    PortPass3D::Sun sun = computed;
+    if (sSunReady)
+    {
+        const float k = 0.22f;
+        const auto ease = [k](float from, float to) { return from + (to - from) * k; };
+        sun.mToSun = {ease(sSun.mToSun.mX, computed.mToSun.mX), ease(sSun.mToSun.mY, computed.mToSun.mY),
+                      ease(sSun.mToSun.mZ, computed.mToSun.mZ)};
+        sun.mColour = {ease(sSun.mColour.mX, computed.mColour.mX), ease(sSun.mColour.mY, computed.mColour.mY),
+                       ease(sSun.mColour.mZ, computed.mColour.mZ)};
+        sun.mAmbient = {ease(sSun.mAmbient.mX, computed.mAmbient.mX), ease(sSun.mAmbient.mY, computed.mAmbient.mY),
+                        ease(sSun.mAmbient.mZ, computed.mAmbient.mZ)};
+        sun.mShadeLo = ease(sSun.mShadeLo, computed.mShadeLo);
+        sun.mSky = {ease(sSun.mSky.mX, computed.mSky.mX), ease(sSun.mSky.mY, computed.mSky.mY),
+                    ease(sSun.mSky.mZ, computed.mSky.mZ)};
+        const float len = sqrtf(sun.mToSun.mX * sun.mToSun.mX + sun.mToSun.mY * sun.mToSun.mY +
+                                sun.mToSun.mZ * sun.mToSun.mZ);
+        if (len > 1e-4f)
+        {
+            sun.mToSun.mX /= len;
+            sun.mToSun.mY /= len;
+            sun.mToSun.mZ /= len;
+        }
+    }
+    else
+    {
+        sSunDayWeightEased = sSunDayWeight;
+    }
+    sSunDayWeightEased += (sSunDayWeight - sSunDayWeightEased) * 0.22f;
+    sSun = sun;
+    sSunReady = true;
+    PortPass3D::SetSun(sun);
+    // The directional map runs at night too, but under the moon it is rendered with a much wider PCF kernel
+    // (uShadowSoft through SetNight) and the soft uShadeLo: a weak light gives a diffuse shadow instead of the hard
+    // sunset-like box that made it read wrong before. The lamps' own perspective maps still do the sharp work.
+    PortPass3D::SetSunShadowsEnabled(true);
+    PortPass3D::SetNight(1.0f - sSunDayWeightEased);
+    PortPass3D::SetLampGroundQuery(&LampGroundZ);
+
+    // The weather sits on top of the clock: REG2_3D_WEATHER=clear|overcast|fog|rain fixes it, "auto" cycles through
+    // the presets every few minutes. Unset leaves it as it is (clear at start).
+    if (const char* pWeather = getenv("REG2_3D_WEATHER"))
+    {
+        PortPass3D::SetWeather(pWeather);
+    }
+    {
+        static Uint64 sLastTick;
+        const Uint64 now = SDL_GetTicks();
+        const float seconds = sLastTick ? static_cast<float>(now - sLastTick) / 1000.0f : 0.0f;
+        sLastTick = now;
+        PortPass3D::UpdateWeather(seconds);
+    }
+    sLevelLight = levelLight;
+}
+
+// The 3D view is a third-person one: positional sound only makes sense there, and the game's own option (the
+// `do_3d_sound` sound setting) is off on a fresh registry. Turning the view on turns the 3D provider on with it, but
+// leaving the view does not switch it off: Set3DSound reinitialises the sample manager (Terminate/Reset3DSamples) and
+// cuts every voice already playing, which is what made sounds go missing when the view was toggled. The provider
+// stays on once enabled; the top-down view only resets the listener pose (Miles3D_SetListenerPose) and the game's
+// own 3D SOUND option can still switch it off explicitly.
+void UpdateSound3DMode(bool tpp)
+{
+    if (!tpp)
+    {
+        return;
+    }
+    static bool sEnabled;
+    if (sEnabled)
+    {
+        return;
+    }
+    if (gRoot_sound.Get3DSound() || gRoot_sound.Set3DSound(1))
+    {
+        sEnabled = true;
+    }
+}
+
+// Where the 3D view hears from: its own camera. The game's sound listener stays on the character (the sounds are
+// handed to the 3D provider relative to it and the top-down view looks straight down), so only the difference between
+// the two goes over: the camera's place relative to that point and where it looks (see Miles3D_SetListenerPose).
+void UpdateSoundListener(const PortPass3D::Camera& camera, Ped* pPed)
+{
+    if (!pPed)
+    {
+        Miles3D_SetListenerPose(false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f);
+        return;
+    }
+    float baseX = ToF(pPed->get_cam_x());
+    float baseY = ToF(pPed->get_cam_y());
+    if (Car* pCar = pPed->get_car())
+    {
+        Fix16 x = 0, y = 0, z = 0;
+        pCar->GetXYZ(&x, &y, &z);
+        baseX = ToF(x);
+        baseY = ToF(y);
+    }
+    Miles3D_SetListenerPose(true, camera.mEye.mX - baseX, camera.mEye.mY - baseY, camera.mEye.mZ, camera.mFwd.mX,
+                            camera.mFwd.mY, camera.mFwd.mZ, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ);
+    if (getenv("REG2_3D_SOUNDDBG"))
+    {
+        // The listener the 3D provider was given, against the game's own: the camera is behind the character looking
+        // at him, so the offset has to point back along the view and the look direction has to be the camera's.
+        static int sFrame;
+        if ((sFrame++ % 60) == 0)
+        {
+            LogLine("[sound3d] listener at camera: rel %.2f %.2f (height %.2f), fwd %.2f %.2f %.2f, up %.2f %.2f %.2f, "
+                    "3d sound %d\n",
+                    camera.mEye.mX - baseX, camera.mEye.mY - baseY, camera.mEye.mZ, camera.mFwd.mX, camera.mFwd.mY,
+                    camera.mFwd.mZ, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ, gRoot_sound.Get3DSound() ? 1 : 0);
+        }
+    }
+}
+
+// The environment the commands below write: POSIX and Windows spell it differently, and the rest of the port reads
+// it with getenv on both.
+static void ApiSetEnv(const char* pName, const char* pValue)
+{
+#if defined(_WIN32)
+    _putenv_s(pName, pValue ? pValue : "");
+#else
+    if (pValue)
+    {
+        setenv(pName, pValue, 1);
+    }
+    else
+    {
+        unsetenv(pName);
+    }
+#endif
+}
+
+// REG2_3D_API: the commands a test script drives the running game with (see testapi.hpp). One line in, one line
+// out; the camera and the player are the ones the frame is built from, so a script sees what a player would.
+//   state                                the frame, the view, the player and the camera as they are now
+//   tp <x> <y> [z]                       put the player down at a cell, the game's camera with him
+//   view <2d|tpp>                        the classic top-down view or the behind-the-back one, without the dive
+//   cam <x> <y> <z> | cam off            look at a cell instead of the player (the camera orbits that point)
+//   yaw <rad> | pitch <rad> | dist <c>   the orbit the camera is held at, over the mouse and the environment
+//   camfree <0|1>                        the camera may pass through walls (1) or is pulled in by them (0)
+//   topdown <on|off> [dist]              the audit camera: straight above the character, north up
+//   hour <h>                             the hour of the day/night cycle the world is lit at
+//   key <scancode> <0|1>                 a key held down or let go, for the game's own controls
+//   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
+//   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
+//                                        that turns one thing off and on in the same run
+//   shot <file.png>                      the next composed frame, answered once the file is written
+//   quit                                 exit the process
+// The commands that only poke the environment (hour, topdown, cam, camfree) write it, so every path that already
+// reads those variables - the 2D view's lighting included - sees them without a second copy of the logic.
+void ApiCommand(const char* pCommand, char* pReply, int replySize)
+{
+    float a = 0.0f, b = 0.0f, c = 0.0f;
+    Player* pPlayer = gGame_0x40 ? gGame_0x40->mDrawPlayer : nullptr;
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+    if (strcmp(pCommand, "state") == 0)
+    {
+        const float px = pSprite ? ToF(pSprite->mXy.x) : 0.0f;
+        const float py = pSprite ? ToF(pSprite->mXy.y) : 0.0f;
+        const float pz = pSprite ? ToF(pSprite->mZpos) : 0.0f;
+        snprintf(pReply, static_cast<size_t>(replySize),
+                 "ok frame=%d view=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u",
+                 sFrameCounter, sView3DOn ? "tpp" : "2d", px, py, pz, sYaw, sPitch, sDistance,
+                 getenv("REG2_3D_NOCAMCOLLIDE") != nullptr ? 1 : 0,
+                 getenv("REG2_3D_TOPDOWN3D") != nullptr ? 1 : 0, static_cast<unsigned>(PortFrameLoop::Fps()),
+                 static_cast<unsigned>(PortFrameLoop::StepCount()));
+        return;
+    }
+    if (sscanf(pCommand, "tp %f %f %f", &a, &b, &c) >= 2)
+    {
+        if (!pSprite)
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "err no player");
+            return;
+        }
+        float z = 2.0f;
+        if (sscanf(pCommand, "tp %f %f %f", &a, &b, &c) == 3)
+        {
+            z = c;
+        }
+        pSprite->set_xyz_lazy(Fix16(a), Fix16(b), Fix16(z));
+        if (gViewCamera)
+        {
+            const Fix16 fx(a), fy(b);
+            gViewCamera->mCurPos.mX = fx;
+            gViewCamera->mCurPos.mY = fy;
+            gViewCamera->mPrevPos.mX = fx;
+            gViewCamera->mPrevPos.mY = fy;
+            gViewCamera->mTargetPos.mX = fx;
+            gViewCamera->mTargetPos.mY = fy;
+            gViewCamera->mPendingTargetPos.mX = fx;
+            gViewCamera->mPendingTargetPos.mY = fy;
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "ok tp %.2f %.2f %.2f", a, b, z);
+        return;
+    }
+    if (strncmp(pCommand, "view ", 5) == 0)
+    {
+        const char* pView = pCommand + 5;
+        const bool tpp = strncmp(pView, "tpp", 3) == 0 || strncmp(pView, "3d", 2) == 0;
+        // Switched at once: the dive belongs to the V key, a script wants the frame it asked for.
+        sSwoop = 1.0f;
+        sSwoopDir = 0;
+        sView3DOn = tpp ? 1 : 0;
+        PortOptions3D::SetView3DEnabled(tpp);
+        if (tpp)
+        {
+            sSnapYaw = true;
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "ok view %s", tpp ? "tpp" : "2d");
+        return;
+    }
+    if (sscanf(pCommand, "cam %f %f %f", &a, &b, &c) == 3)
+    {
+        char text[96];
+        snprintf(text, sizeof(text), "%g,%g,%g", a, b, c);
+        ApiSetEnv("REG2_3D_CAMAT", text);
+        snprintf(pReply, static_cast<size_t>(replySize), "ok cam %s", text);
+        return;
+    }
+    if (strcmp(pCommand, "cam off") == 0)
+    {
+        ApiSetEnv("REG2_3D_CAMAT", nullptr);
+        snprintf(pReply, static_cast<size_t>(replySize), "ok cam off");
+        return;
+    }
+    if (strncmp(pCommand, "camfree ", 8) == 0)
+    {
+        if (atoi(pCommand + 8) != 0)
+        {
+            ApiSetEnv("REG2_3D_NOCAMCOLLIDE", "1");
+        }
+        else
+        {
+            ApiSetEnv("REG2_3D_NOCAMCOLLIDE", nullptr);
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "ok camfree %d", atoi(pCommand + 8) != 0 ? 1 : 0);
+        return;
+    }
+    if (strncmp(pCommand, "topdown ", 8) == 0)
+    {
+        const char* pRest = pCommand + 8;
+        if (strncmp(pRest, "off", 3) == 0)
+        {
+            ApiSetEnv("REG2_3D_TOPDOWN3D", nullptr);
+            ApiSetEnv("REG2_3D_TOPDOWNDIST", nullptr);
+            snprintf(pReply, static_cast<size_t>(replySize), "ok topdown off");
+            return;
+        }
+        ApiSetEnv("REG2_3D_TOPDOWN3D", "1");
+        float dist = 0.0f;
+        if (sscanf(pRest, "on %f", &dist) == 1 || sscanf(pRest, "%f", &dist) == 1)
+        {
+            char text[32];
+            snprintf(text, sizeof(text), "%g", dist);
+            ApiSetEnv("REG2_3D_TOPDOWNDIST", text);
+        }
+        else
+        {
+            ApiSetEnv("REG2_3D_TOPDOWNDIST", nullptr);
+        }
+        const char* pDown = getenv("REG2_3D_TOPDOWNDIST");
+        snprintf(pReply, static_cast<size_t>(replySize), "ok topdown on %s", pDown ? pDown : "tilted");
+        return;
+    }
+    if (strncmp(pCommand, "hour ", 5) == 0)
+    {
+        ApiSetEnv("REG2_3D_HOUR", pCommand + 5);
+        snprintf(pReply, static_cast<size_t>(replySize), "ok hour %s", pCommand + 5);
+        return;
+    }
+    if (sscanf(pCommand, "yaw %f", &a) == 1 || sscanf(pCommand, "pitch %f", &a) == 1 ||
+        sscanf(pCommand, "dist %f", &a) == 1)
+    {
+        if (!sApiCamera)
+        {
+            sApiCamera = true;
+            sApiYaw = sYaw;
+            sApiPitch = sPitch;
+            sApiDistance = sDistance;
+        }
+        if (pCommand[0] == 'y')
+        {
+            sApiYaw = a;
+        }
+        else if (pCommand[0] == 'p')
+        {
+            sApiPitch = a;
+        }
+        else
+        {
+            sApiDistance = a;
+        }
+        snprintf(pReply, static_cast<size_t>(replySize), "ok camera %.3f %.3f %.2f", sApiYaw, sApiPitch,
+                 sApiDistance);
+        return;
+    }
+    if (strcmp(pCommand, "camera auto") == 0 || strcmp(pCommand, "camera off") == 0)
+    {
+        sApiCamera = false;
+        snprintf(pReply, static_cast<size_t>(replySize), "ok camera auto");
+        return;
+    }
+    {
+        int scanCode = 0, down = 0;
+        if (sscanf(pCommand, "key %i %i", &scanCode, &down) == 2)
+        {
+            port_PushKey(static_cast<unsigned>(scanCode), down != 0);
+            snprintf(pReply, static_cast<size_t>(replySize), "ok key %d %d", scanCode, down);
+            return;
+        }
+    }
+    if (sscanf(pCommand, "pick %f %f", &a, &b) == 2)
+    {
+        // What the 3D view has under a point of the frame: the numbers the debug reticle shows, so a script can ask
+        // "what is this pixel" instead of a screenshot having to be read by eye. u across, v down, both 0..1.
+        PortWorld3D::PickResult hit = {};
+        if (PortWorld3D::PickAt(a, b, &hit) && hit.mHit)
+        {
+            snprintf(pReply, static_cast<size_t>(replySize),
+                     "ok pick %.2f %.2f %.2f cell %.0f %.0f lvl %.0f normal %.2f %.2f %.2f tile %d cutout %d", hit.mPoint[0],
+                     hit.mPoint[1], hit.mPoint[2], floorf(hit.mPoint[0]), floorf(hit.mPoint[1]),
+                     floorf(hit.mPoint[2]), hit.mNormal[0], hit.mNormal[1], hit.mNormal[2], hit.mTileNumber,
+                     hit.mAlpha ? 1 : 0);
+        }
+        else
+        {
+            snprintf(pReply, static_cast<size_t>(replySize), "ok pick none");
+        }
+        return;
+    }
+    if (strncmp(pCommand, "shot ", 5) == 0)
+    {
+        PortTestApi::RequestShot(pCommand + 5);
+        pReply[0] = 0;  // answered when the frame is written (PortPass3D::DumpFullFrame)
+        return;
+    }
+    {
+        char name[64];
+        int consumed = 0;
+        if (sscanf(pCommand, "env %63s%n", name, &consumed) == 1)
+        {
+            const char* pValue = pCommand + consumed;
+            while (*pValue == ' ')
+            {
+                pValue++;
+            }
+            ApiSetEnv(name, *pValue ? pValue : nullptr);
+            snprintf(pReply, static_cast<size_t>(replySize), "ok env %s %s", name, *pValue ? pValue : "(unset)");
+            return;
+        }
+    }
+    if (strcmp(pCommand, "quit") == 0)
+    {
+        fprintf(stderr, "[testapi] quit\n");
+        PortTestApi::Reply("ok quit");
+        SDL_Delay(120);  // the worker thread's turn to write the answer out before the process goes
+        exit(0);
+    }
+    snprintf(pReply, static_cast<size_t>(replySize), "err unknown command: %s", pCommand);
+}
+
+// True when a sphere can touch what the camera sees: in front of the near plane and inside the view cone expanded by
+// the sphere's radius. Conservative on purpose — a light that just misses the test is simply drawn as before.
+bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& centre, float radius)
+{
+    const float dx = centre.mX - cam.mEye.mX;
+    const float dy = centre.mY - cam.mEye.mY;
+    const float dz = centre.mZ - cam.mEye.mZ;
+    const float z = dx * cam.mFwd.mX + dy * cam.mFwd.mY + dz * cam.mFwd.mZ;
+    if (z < -radius)
+    {
+        return false;
+    }
+    const float x = dx * cam.mRight.mX + dy * cam.mRight.mY + dz * cam.mRight.mZ;
+    const float y = dx * cam.mUp.mX + dy * cam.mUp.mY + dz * cam.mUp.mZ;
+    const float halfW = cam.mTanHalfFov * cam.mAspect;
+    const float halfH = cam.mTanHalfFov;
+    const float depth = z + radius > 0.0f ? z + radius : 0.0f;
+    // The cone's cross-section at the sphere's front edge plus the radius either way: a square expansion of it.
+    if (fabsf(x) > depth * halfW * 1.15f + radius)
+    {
+        return false;
+    }
+    if (fabsf(y) > depth * halfH * 1.15f + radius)
+    {
+        return false;
+    }
+    return true;
+}
+
+void PresentTpp()
+{
+    // REG2_3D_API: the command socket, once a frame and before anything else, so a command sent during a 2D frame
+    // is answered there too (the view switch has to work while the 3D view is off).
+    if (getenv("REG2_3D_API"))
+    {
+        static bool sApiStarted;
+        if (!sApiStarted)
+        {
+            sApiStarted = true;
+            PortTestApi::Start(atoi(getenv("REG2_3D_API")));
+        }
+        PortTestApi::Poll(ApiCommand);
+    }
+    {
+        // The frame time, which the gait needs: a body's stride is a distance, and a distance per frame is a speed.
+        // Nanoseconds, not milliseconds: at a few hundred frames a second the millisecond clock reads 0 and the gait
+        // took a made-up 1/60 s for every other frame, which pulled the speed it measured down towards a walk.
+        static Uint64 sLastTickNs;
+        const Uint64 nowNs = SDL_GetTicksNS();
+        sWalkDt = sLastTickNs ? static_cast<float>(nowNs - sLastTickNs) * 1e-9f : 1.0f / 60.0f;
+        sLastTickNs = nowNs;
+        if (sWalkDt <= 0.0f || sWalkDt > 0.25f)
+        {
+            sWalkDt = 1.0f / 60.0f;
+        }
+        const Uint64 now = SDL_GetTicks();
+        sFrameCounter++;
+        PortModels3DDraw::SetClock(static_cast<float>(now) / 1000.0f);
+    }
+    PortDebug3D::BeginFrame();
+    PollToggle();
+    // The view change's camera dive: one clock for both directions, and the top-down view comes back when the
+    // camera has climbed all the way up.
+    if (sSwoopDir != 0)
+    {
+        sSwoop += sSwoopDir * (sWalkDt / kSwoopSeconds);
+        if (sSwoopDir > 0 && sSwoop >= 1.0f)
+        {
+            sSwoop = 1.0f;
+            sSwoopDir = 0;
+        }
+        else if (sSwoopDir < 0 && sSwoop <= 0.0f)
+        {
+            sSwoop = 0.0f;
+            sSwoopDir = 0;
+            sView3DOn = 0;
+            PortOptions3D::SetView3DEnabled(false);
+            LogLine("[render3d] view: top-down (sprites); models %d, sprite stand-ins %d, world %d, pass %d\n",
+                    PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
+                    PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
+        }
+    }
+    // REG2_3D_INPUTDBG: what the game sees of the keys, which is where "A steers right" has to be settled.
+    if (getenv("REG2_3D_INPUTDBG") && gGame_0x40 && gGame_0x40->mDrawPlayer)
+    {
+        Player* pDbg = gGame_0x40->mDrawPlayer;
+        static int sLast;
+        const int bits = (pDbg->mNowForwardPressed ? 1 : 0) | (pDbg->mNowDownPressed ? 2 : 0) |
+                         (pDbg->mNowLeftPressed ? 4 : 0) | (pDbg->mNowRightPressed ? 8 : 0);
+        if (bits != sLast || (sFramesDrawn % 60) == 0)
+        {
+            sLast = bits;
+            LogLine("[input] forward %d back %d left %d right %d\n", (bits & 1) ? 1 : 0, (bits & 2) ? 1 : 0,
+                    (bits & 4) ? 1 : 0, (bits & 8) ? 1 : 0);
+        }
+    }
+    if (!sScriptParsed)
+    {
+        ParseScript();
+    }
+    if (!sTried)
+    {
+        sTried = true;
+        Load(".");
+        // The test build: sprites stand in for the models. REG2_3D_SPRITES switches it on in any build.
+        if (getenv("REG2_3D_SPRITES") || getenv("REG2_3D_TOPDOWN3D"))
+        {
+            PortModels3DDraw::SetSpritesInsteadOfModels(true);
+        }
+        PortModels3DDraw::SetSpriteLoader(LoadSpritePixels);
+        if (const char* pDump = getenv("REG2_3D_DUMPATLAS"))
+        {
+            DumpAtlases(pDump);
+        }
+        if (const char* pCars = getenv("REG2_3D_CARDBG"))
+        {
+            DumpCarInfo(pCars);
+        }
+        LogLine("[render3d] reG2-3D build %s %s\n", __DATE__, __TIME__);
+        // The keys the game itself will read for driving, so "A turns right" can be settled from the log rather than
+        // by guessing: 0 forward, 1 back, 2 left, 3 right (DirectInput codes: 0xC8 up, 0xCB left...).
+        LogLine("[render3d] drive keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
+                static_cast<unsigned>(port_ControlKey(0)), static_cast<unsigned>(port_ControlKey(1)),
+                static_cast<unsigned>(port_ControlKey(2)), static_cast<unsigned>(port_ControlKey(3)));
+        LogLine("[render3d] drive alt keys: forward 0x%02X back 0x%02X left 0x%02X right 0x%02X\n",
+                static_cast<unsigned>(port_AltControlKey(0)), static_cast<unsigned>(port_AltControlKey(1)),
+                static_cast<unsigned>(port_AltControlKey(2)), static_cast<unsigned>(port_AltControlKey(3)));
+
+    }
+    if (!sTppOn || !gGame_0x40)
+    {
+        // The sprites the game has already drawn this frame were hidden for a view that is no longer on: the next
+        // frame must not start with this one's instances.
+        PortModels3DDraw::Clear();
+        ResetAimedCar();
+        AdvanceScript(false);
+        DriveTopDownAudit();
+        return;
+    }
+    Player* pPlayer = gGame_0x40->mDrawPlayer;
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+    if (!pSprite)
+    {
+        PortModels3DDraw::Clear();
+        ResetAimedCar();
+        AdvanceScript(false);
+        return;
+    }
+    if (sScripted)
+    {
+        ApplyWaypoint(pPed);
+    }
+    // REG2_3D_WARP=<x>,<y>: put the player at a cell once and then let the real game loop run from there (unlike
+    // the self-test, which pins the waypoint every frame), so traffic, engine states and headlights behave as in
+    // normal play.
+    if (const char* pWarp = getenv("REG2_3D_WARP"))
+    {
+        static bool sWarped;
+        if (!sWarped && pSprite)
+        {
+            float wx = 0.0f, wy = 0.0f;
+            if (sscanf(pWarp, "%f,%f", &wx, &wy) == 2)
+            {
+                sWarped = true;
+                pSprite->set_xyz_lazy(Fix16(wx), Fix16(wy), Fix16(2.0f));
+                if (gViewCamera)
+                {
+                    const Fix16 fx(wx), fy(wy);
+                    gViewCamera->mCurPos.mX = fx;
+                    gViewCamera->mCurPos.mY = fy;
+                    gViewCamera->mPrevPos.mX = fx;
+                    gViewCamera->mPrevPos.mY = fy;
+                    gViewCamera->mTargetPos.mX = fx;
+                    gViewCamera->mTargetPos.mY = fy;
+                    gViewCamera->mPendingTargetPos.mX = fx;
+                    gViewCamera->mPendingTargetPos.mY = fy;
+                }
+            }
+        }
+    }
+    // Test harness for the on-foot weapons (pure input, the game does the rest): REG2_3D_GIVEWEAPON=<weapon type>
+    // hands the player one weapon with ammo; REG2_3D_FIRETEST=<frame on>:<frame off> holds the attack key between
+    // those frames (for molotov/grenade the release throws it); REG2_3D_WPNTEST=1 logs the weapon state every other
+    // frame so the animation the 3D view is handed can be compared with the game's own.
+    {
+        static int sTestFrame;
+        if (const char* pGive = getenv("REG2_3D_GIVEWEAPON"))
+        {
+            static bool sGiven;
+            if (!sGiven && sTestFrame >= 2 && pPlayer)
+            {
+                sGiven = true;
+                const int kind = atoi(pGive);
+                const bool added = pPlayer->AddWeaponWithAmmo(kind, 255);
+                if (kind >= 0 && kind < 28 && pPlayer->mWeapons[kind])
+                {
+                    pPlayer->mCurrWeaponIdx = kind;
+                }
+                LogLine("[wpntest] give weapon %d: added %d, weapon %p\n", kind, added ? 1 : 0,
+                        kind >= 0 && kind < 28 ? (void*)pPlayer->mWeapons[kind] : nullptr);
+            }
+        }
+        if (const char* pFire = getenv("REG2_3D_FIRETEST"))
+        {
+            int on = 0, off = 1;
+            if (sscanf(pFire, "%d:%d", &on, &off) >= 1)
+            {
+                if (sTestFrame == on)
+                {
+                    port_PushKey(0x1D, true); // DIK_LCONTROL: attack
+                }
+                if (sTestFrame == off)
+                {
+                    port_PushKey(0x1D, false);
+                }
+            }
+        }
+        if (const char* pJump = getenv("REG2_3D_JUMPTEST"))
+        {
+            int on = 0, off = 1;
+            if (sscanf(pJump, "%d:%d", &on, &off) >= 1)
+            {
+                if (sTestFrame == on)
+                {
+                    port_PushKey(0x39, true); // DIK_SPACE: jump
+                }
+                if (sTestFrame == off)
+                {
+                    port_PushKey(0x39, false);
+                }
+            }
+        }
+        if (getenv("REG2_3D_WPNTEST") && pPed)
+        {
+            const int type = pPed->mSelectedWeapon ? pPed->mSelectedWeapon->GetWeaponType() : -1;
+            if ((sTestFrame % 2) == 0 || sTestFrame < 6)
+            {
+                const Char* pCharState = pPed->mGameObject;
+                LogLine("[wpntest] f%d weapon %d attack %d state %d anim %d frame %d reload %d throw %d top %d col %d "
+                        "jumpover %d sprites %d\n",
+                        sTestFrame, type, pPed->mBf21C.bAttacking ? 1 : 0,
+                        pCharState ? pCharState->GetCharState() : -1, pCharState ? pCharState->mAnimationState : -1,
+                        pCharState ? (int)pCharState->mAnimationFrame : -1,
+                        pPed->mSelectedWeapon ? pPed->mSelectedWeapon->mReloadTimer : -1,
+                        pPed->mPlayer ? pPed->mPlayer->GetThrowCharge() : -1,
+                        pCharState ? (pCharState->mForceTopLayer ? 1 : 0) : -1,
+                        pCharState ? (int)pCharState->mCollidedEntityType : -1,
+                        pCharState ? (int)pCharState->mJumpOverTimer : -1, PortModels3DDraw::Count());
+            }
+        }
+        sTestFrame++;
+    }
+    if (!sAngleSet)
+    {
+        sAngleSet = true;
+        if (const char* pPitch = getenv("REG2_3D_PITCH"))
+        {
+            sPitch = static_cast<float>(atof(pPitch));
+        }
+        if (const char* pDistance = getenv("REG2_3D_CAMDIST"))
+        {
+            sDistance = static_cast<float>(atof(pDistance));
+        }
+        const char* pYaw = getenv("REG2_3D_YAW");
+        sYaw = pYaw ? static_cast<float>(atof(pYaw)) : ToF(pSprite->mRotation.rValue) * kAng16ToRadians;
+
+    }
+    // REG2_3D_API: a script's own yaw, pitch and distance, over the mouse and over the environment. Applied here,
+    // after both, so the frame the script asked for is the frame it gets.
+    if (sApiCamera)
+    {
+        sYaw = sApiYaw;
+        sPitch = sApiPitch;
+        sDistance = sApiDistance;
+    }
+    // The test view is a locked camera: straight above the character, north up, and the mouse has nothing to turn.
+    const bool topDown3D = getenv("REG2_3D_TOPDOWN3D") != nullptr;
+    if (topDown3D)
+    {
+        // REG2_3D_TOPDOWNDIST: the camera exactly over the character, looking straight down from that many cells —
+        // what the texture audit needs to put the 3D view on the same footing as the game's own top-down frame.
+        const char* pDownDist = getenv("REG2_3D_TOPDOWNDIST");
+        sPitch = pDownDist ? -1.5707963f : -1.42f;
+        sDistance = pDownDist ? static_cast<float>(atof(pDownDist)) : 7.5f;
+        // The angle that shows the map the way the 2D frame does (north up, +x right): see kTopDownYaw. The old 0
+        // was north up only for the exactly vertical pose — the tilted audit camera drew it turned 180 degrees.
+        sYaw = kTopDownYaw;
+        sTopDownAudit = pDownDist != nullptr;
+    }
+    else
+    {
+        PollMouse(port_MainSDLWindow());
+    }
+
+    GLRenderer* pRenderer = PortPass3D::Renderer();
+    if (!pRenderer || !PortPass3D::Ensure(pRenderer))
+    {
+        AdvanceScript(false);
+        return;
+    }
+    const GLFuncs& gl = PortPass3D::Funcs();
+
+    BakeWorld();
+    PortWorldBake::RefreshWaterTextures();
+    if (!PortWorld3D::HasGeometry())
+    {
+        AdvanceScript(false);
+        return;
+    }
+
+    // Behind the wheel the camera follows the car's own heading. Without it the camera keeps whatever yaw the mouse
+    // left it at, so the moment the car faces a different way than the view the same key turns it the other way on
+    // screen: that is the "steering is inverted" the player kept reporting, and it is a camera problem, not an input
+    // one. The heading comes from the car sprite's own angle, the same number the model is drawn with, so the view is
+    // behind the car's nose whatever it is doing — reversing included.
+    sChasing = false;
+    sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
+    sDistanceScale = sInTank ? 3.0f : (pPed && pPed->get_car() ? 2.5f : 1.0f);
+    if (Car* pCarChase = pPed->get_car(); pCarChase && getenv("REG2_3D_NOCHASE") == NULL && PortSettings::FollowCamera())
+    {
+        if (!topDown3D && pCarChase->mCarSprite)
+        {
+            sChasing = true;
+            const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
+            // How fast the car is going, from the sprite moving: the orbit the mouse left is allowed while parked and
+            // swings back behind the car once it is actually driving.
+            static float sLastCarX, sLastCarY;
+            static bool sHaveLast;
+            const float carX = ToF(pCarChase->mCarSprite->mXy.x);
+            const float carY = ToF(pCarChase->mCarSprite->mXy.y);
+            float speed = 0.0f;
+            if (sHaveLast)
+            {
+                const float dx = carX - sLastCarX, dy = carY - sLastCarY;
+                speed = sqrtf(dx * dx + dy * dy) * 9.0f;
+                speed = speed > 1.0f ? 1.0f : speed;
+            }
+            sLastCarX = carX;
+            sLastCarY = carY;
+            sHaveLast = true;
+            sOrbit *= 1.0f - (0.004f + 0.030f * speed);
+            if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
+            {
+                sOrbit = 0.0f;
+            }
+            const float target = heading + sOrbit;
+            float diff = target - sYaw;
+            while (diff > 3.14159265f)
+            {
+                diff -= 6.28318531f;
+            }
+            while (diff < -3.14159265f)
+            {
+                diff += 6.28318531f;
+            }
+            sYaw += diff * kChaseFollow;
+        }
+    }
+    else
+    {
+        // Out of the car the view is the player's own while he stands: the mouse turns it all the way round him and
+        // — because the 3D aim only turns the body while he is attacking (twin_stick.cpp, Aim) — the body keeps its
+        // facing, so the character can be looked at from the front. The moment he walks the view swings back behind
+        // his shoulders, the way the follow camera of the third-person games this view is modelled on does: the
+        // angle between the view and his own facing is closed at a rate that grows with his speed, and a body that
+        // teleported (a respawn, the scripted test) is not a step to chase.
+        sOrbit = 0.0f;
+        // On foot the view belongs to the mouse and the body turns to face it (twin_stick.cpp), so the view no
+        // longer swings after the character's heading: that follow is what turned A and D into camera rotation
+        // instead of strafing.
+    }
+    // REG2_3D_WALKTEST=1: hold the forward key and log, every ten frames, the camera's yaw against the body's own
+    // facing — the two numbers the follow camera is supposed to bring together while he walks.
+    if (getenv("REG2_3D_WALKTEST"))
+    {
+        static int sWalkFrame;
+        const int frame = sWalkFrame++;
+        if (frame == 10)
+        {
+            port_PushKey(0xC8, true); // DIK_UP
+        }
+        if (frame == 60)
+        {
+            port_PushKey(0xCB, true); // DIK_LEFT: turn while walking
+        }
+        if (frame == 120)
+        {
+            port_PushKey(0xCB, false);
+        }
+        if (frame % 10 == 0 && pPed && pPed->GetSprite())
+        {
+            const float body = ToF(pPed->GetSprite()->mRotation.rValue) * kAng16ToRadians;
+            LogLine("[walktest] frame %d yaw %.3f body %.3f diff %.3f follow %d pos %.2f %.2f\n", frame, sYaw, body,
+                    body - sYaw, PortSettings::FollowCamera() ? 1 : 0, ToF(pPed->GetSprite()->mXy.x),
+                    ToF(pPed->GetSprite()->mXy.y));
+        }
+    }
+    // REG2_3D_STRAFETEST=1: hold only the left key, then only the back key, and log the camera's yaw against the
+    // body's own facing and the position — A and D must side-step and S backpedal without turning the view or body.
+    if (getenv("REG2_3D_STRAFETEST"))
+    {
+        static int sStrafeFrame;
+        const int frame = sStrafeFrame++;
+        if (frame == 10)
+        {
+            port_PushKey(0xCB, true); // DIK_LEFT: strafe left
+        }
+        if (frame == 70)
+        {
+            port_PushKey(0xCB, false);
+            port_PushKey(0xD0, true); // DIK_DOWN: backpedal
+        }
+        if (frame == 130)
+        {
+            port_PushKey(0xD0, false);
+        }
+        if (frame % 10 == 0 && pPed && pPed->GetSprite())
+        {
+            const float body = ToF(pPed->GetSprite()->mRotation.rValue) * kAng16ToRadians;
+            LogLine("[strafe] frame %d yaw %.3f body %.3f pos %.2f %.2f\n", frame, sYaw, body,
+                    ToF(pPed->GetSprite()->mXy.x), ToF(pPed->GetSprite()->mXy.y));
+        }
+    }
+    // REG2_3D_ENTERTEST=1: tap the enter/exit key every second and log whether the player got into a car. The
+    // headless run never boards one by itself, and "the game freezes when boarding" needs the car path exercised.
+    if (getenv("REG2_3D_ENTERTEST"))
+    {
+        static int sEnterFrame;
+        static int sEnterHold;
+        const int f = sEnterFrame++;
+        const bool inCarNow = pPed && pPed->get_car() != nullptr;
+        if ((f % 45) == 5)
+        {
+            port_PushKey(0x1C, true); // DIK_RETURN, the enter/exit binding
+            sEnterHold = 6;
+        }
+        if (sEnterHold > 0 && --sEnterHold == 0)
+        {
+            port_PushKey(0x1C, false);
+        }
+        if ((f % 45) == 0)
+        {
+            LogLine("[entertest] frame %d inCar %d\n", f, inCarNow ? 1 : 0);
+        }
+    }
+    // REG2_3D_STEERTEST: press forward, then forward and left, and log which way the car actually turns against the
+    // camera's own right vector. "Steering is inverted" is a claim about what the screen shows, so it is measured
+    // the same way the player sees it: a turn toward camera-right after pressing left is an inverted steer.
+    if (getenv("REG2_3D_STEERTEST"))
+    {
+        static int sFrame = 0;
+        static float sYawBefore = 0.0f;
+        static bool sWasTurning = false;
+        const bool inCar = pPed->get_car() != nullptr;
+        const int phase = sFrame < 60 ? 0 : (sFrame < 130 ? 1 : (sFrame < 200 ? 2 : 3));
+        if (getenv("REG2_3D_STEERPROBE") && sFrame % 60 == 0)
+        {
+            LogLine("[steerprobe] frame %d inCar %d yaw %.3f\n", sFrame, inCar ? 1 : 0,
+                    ToF(pSprite->mRotation.rValue) * kAng16ToRadians);
+        }
+        if (sFrame == 60)
+        {
+            port_PushKey(0xC8, true);  // DIK_UP
+        }
+        if (sFrame == 130)
+        {
+            port_PushKey(0xCB, true);  // DIK_LEFT
+            sYawBefore = ToF(pSprite->mRotation.rValue) * kAng16ToRadians;
+        }
+        if (sFrame == 200)
+        {
+            port_PushKey(0xCB, false);
+            port_PushKey(0xC8, false);
+        }
+        if (sFrame > 130 && sFrame % 10 == 0 && sFrame <= 200)
+        {
+            const float now = ToF(pSprite->mRotation.rValue) * kAng16ToRadians;
+            float delta = now - sYawBefore;
+            while (delta > 3.14159265f)
+            {
+                delta -= 6.28318531f;
+            }
+            while (delta < -3.14159265f)
+            {
+                delta += 6.28318531f;
+            }
+            LogLine("[steertest] frame %d phase %d inCar %d: yaw %.3f -> %.3f (delta %+.4f rad), pressed %s\n", sFrame,
+                    phase, inCar ? 1 : 0, sYawBefore, now, delta, sFrame >= 130 ? "forward+LEFT" : "forward");
+            sWasTurning = true;
+        }
+        (void)sWasTurning;
+        sFrame++;
+    }
+    PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y),
+                              SpriteZ(pSprite) + kFocusHeight + (sInTank ? kTankFocusLift : 0.0f)};
+    // REG2_3D_CAMAT=x,y,z: the camera looks at a cell instead of the player, so a cell the telemetry named (a wall
+    // with no geometry, a model) can be looked at without walking there.
+    if (const char* pCamAt = getenv("REG2_3D_CAMAT"))
+    {
+        float x = 0.0f, y = 0.0f, z = 0.0f;
+        if (sscanf(pCamAt, "%f,%f,%f", &x, &y, &z) == 3)
+        {
+            focus.mX = x + 0.5f;
+            focus.mY = y + 0.5f;
+            focus.mZ = z + 0.5f;
+        }
+    }
+    sFocus[0] = focus.mX;
+    sFocus[1] = focus.mY;
+    sFocus[2] = focus.mZ;
+    sFocusValid = true;
+    // The view change faces the camera the way the player's sprite is turned: the same angle the body and the car
+    // model are drawn with, so the third-person view starts behind his back whichever way he looks when V is pressed.
+    if (sSnapYaw)
+    {
+        sSnapYaw = false;
+        sYaw = ToF(pSprite->mRotation.rValue) * kAng16ToRadians;
+        sOrbit = 0.0f;
+        LogLine("[render3d] view: camera yaw %.3f, the player's own facing\n", sYaw);
+    }
+    PortPass3D::Camera camera;
+    BuildCamera(focus, &camera, 16.0f / 9.0f);
+    if (sSwoop < 1.0f)
+    {
+        SwoopCamera(focus, &camera, sSwoop);
+    }
+    // REG2_3D_SWOOPDBG=1: the camera of every frame, so the view change can be read frame by frame instead of only
+    // seen — where the eye is, where it looks and how far the swoop clock has run.
+    if (getenv("REG2_3D_SWOOPDBG"))
+    {
+        LogLine("[swoopdbg] f %d tpp %d swoop %.4f dir %d yaw %.4f pitch %.4f eye %.4f %.4f %.4f fwd %.4f %.4f %.4f "
+                "focus %.4f %.4f %.4f\n",
+                sFrameCounter, sView3DOn == 1 ? 1 : 0, sSwoop, sSwoopDir, sYaw, sPitch, camera.mEye.mX, camera.mEye.mY,
+                camera.mEye.mZ, camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ, focus.mX, focus.mY, focus.mZ);
+    }
+    PortPass3D::SetCamera(camera);
+    ResolveAimedCar(camera);
+    // The game draws the sprites only inside its own view; the 3D view sees much further, so a street lamp's post and
+    // glow turned up only when the sprite layer reached them — the "lights pop in" of a night street. Objects the game
+    // has already shaped are drawn here as their own sprite billboards within reach. Nothing is allocated for them:
+    // the shape comes from the game's own pool, which is finite and belongs to it.
+    if (gObject_2C_Pool && gTextureCache_15D8)
+    {
+        const float reach = 46.0f;
+        for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
+        {
+            Sprite* pS = pObject->mSprite;
+            if (!pS || !pS->mpVisualShape)
+            {
+                continue;
+            }
+            bool seen = false;
+            for (size_t i = 0; i < sSpritesSeen.size(); i++)
+            {
+                if (sSpritesSeen[i] == pS)
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (seen)
+            {
+                continue;
+            }
+            const float dx = ToF(pS->mXy.x) - focus.mX;
+            const float dy = ToF(pS->mXy.y) - focus.mY;
+            if (dx * dx + dy * dy > reach * reach)
+            {
+                continue;
+            }
+            const STexture* pTex = gTextureCache_15D8->GetSpriteTexture(pS->mSpriteTypeEnum, pS->mTypeSpriteIdx,
+                                                                       pS->mPaletteType, pS->mRemap);
+            if (!pTex)
+            {
+                continue;
+            }
+            PortModels3DDraw::AddSprite(pTex, ToF(pS->mXy.x), ToF(pS->mXy.y), SpriteZ(pS),
+                                        ToF(pS->mpVisualShape->mWidth), ToF(pS->mpVisualShape->mHeight),
+                                        ToF(pS->mRotation.rValue) * kAng16ToRadians, pS->CastsShadow());
+        }
+    }
+    sSpritesSeen.clear();
+    UpdateSound3DMode(true);
+    UpdateSoundListener(camera, pPed);
+    {
+        static bool sCamLogged;
+        if (!sCamLogged)
+        {
+            sCamLogged = true;
+            LogLine("[render3d] cam: eye %.2f %.2f %.2f focus %.2f %.2f %.2f fwd %.2f %.2f %.2f dist %.2f pitch "
+                    "%.2f\n",
+                    camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, focus.mX, focus.mY, focus.mZ, camera.mFwd.mX,
+                    camera.mFwd.mY, camera.mFwd.mZ, sDistance, sPitch);
+        }
+        if (getenv("REG2_3D_CAMDBG"))
+        {
+            static int sCamDbg;
+            if ((sCamDbg++ % 15) == 0)
+            {
+                LogLine("[camdbg] distance %.2f wanted %.2f eye %.2f %.2f %.2f focus %.2f %.2f %.2f\n",
+                        sCameraDistanceNow, sDistance * sDistanceScale, camera.mEye.mX, camera.mEye.mY,
+                        camera.mEye.mZ, focus.mX, focus.mY, focus.mZ);
+            }
+        }
+    }
+
+    {
+        static bool sDumped = false;
+        if (!sDumped && getenv("REG2_3D_SUNDBG"))
+        {
+            sDumped = true;
+            DumpSunCycle();
+        }
+    }
+    UpdateLighting(focus);
+    const PortDayNight::LevelLighting& levelLight = sLevelLight;
+
+    // The character's facing is the game's own business: the aim hook (PortTwinStick) points it along the camera, so
+    // the body turns at the game's own speed instead of being snapped to the mouse.
+
+    // The bodies and the vehicles were registered by the sprite hook while the game drew its own layer this frame.
+    if (!PortModels3DDraw::Ensure(gl) && !PortModels3DDraw::SpritesInsteadOfModels() && !sReportedModelFailure)
+    {
+        sReportedModelFailure = true;
+        LogLine("[render3d] models program failed to build: the sprites stay (shader error above)\n");
+    }
+    {
+        static bool sDumped;
+        if (!sDumped && getenv("REG2_3D_POOLDBG"))
+        {
+            sDumped = true;
+            DumpObjectPool();
+        }
+    }
+    // REG2_3D_TESTBUSH=1: puts one bush object of the game's own kind in front of the camera, so the model hook can
+    // be checked in a level that has no bushes of its own (this district has none in the object pool at all).
+    if (getenv("REG2_3D_TESTBUSH"))
+    {
+        static bool sSpawned;
+        if (!sSpawned && gObject_5C && gMap_0x370)
+        {
+            sSpawned = true;
+            const float x = focus.mX + camera.mFwd.mX * 1.8f;
+            const float y = focus.mY + camera.mFwd.mY * 1.8f;
+            const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
+            Object* pBush = gObject_5C->NewPhysicsObj(objects::bush_11, Fix16(x), Fix16(y), fz, Ang16(0));
+            LogLine("[render3d] test bush: %s at %.2f %.2f z %.2f\n", pBush ? "spawned" : "refused", x, y, ToF(fz));
+        }
+    }
+    // REG2_3D_TESTPHONE=1: puts one idle phone booth object of the game's own kind in front of the camera, so the
+    // model and its handset glow can be checked where no phone of the level is near (blue_phone_not_ringing_163).
+    if (getenv("REG2_3D_TESTPHONE"))
+    {
+        static bool sSpawnedPhone;
+        if (!sSpawnedPhone && gObject_5C && gMap_0x370)
+        {
+            sSpawnedPhone = true;
+            const float x = focus.mX + camera.mFwd.mX * 1.8f;
+            const float y = focus.mY + camera.mFwd.mY * 1.8f;
+            const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
+            Object* pPhone =
+                gObject_5C->NewPhysicsObj(objects::blue_phone_not_ringing_163, Fix16(x), Fix16(y), fz, Ang16(0));
+            LogLine("[render3d] test phone: %s at %.2f %.2f z %.2f\n", pPhone ? "spawned" : "refused", x, y,
+                    ToF(fz));
+        }
+    }
+    if (getenv("REG2_3D_TESTFX"))
+    {
+        // Five sample effect quads in front of the camera: smoke, fire, spark, water, flash.
+        static const float kFxColours[5][4] = {{0.55f, 0.55f, 0.55f, 0.70f},
+                                               {1.00f, 0.90f, 0.70f, 1.00f},
+                                               {1.00f, 0.80f, 0.40f, 1.00f},
+                                               {0.72f, 0.88f, 1.00f, 0.80f},
+                                               {1.00f, 0.92f, 0.70f, 0.90f}};
+        for (int i = 0; i < 5; i++)
+        {
+            const float off = (static_cast<float>(i) - 2.0f) * 0.45f;
+            PortModels3DDraw::AddEffect(i, focus.mX + camera.mFwd.mX * 1.6f + camera.mRight.mX * off,
+                                        focus.mY + camera.mFwd.mY * 1.6f + camera.mRight.mY * off, focus.mZ + 0.15f,
+                                        0.42f, 0.42f, 0.0f, kFxColours[i], i != 0);
+        }
+    }
+    if (const char* pTest = getenv("REG2_3D_TESTMODEL"))
+    {
+        // A single model held in front of the camera, for checking one file's geometry and colours.
+        // REG2_3D_TESTCAR=<car model> picks the car by its number in the game's table instead of by the addons index:
+        // the index is the directory order on disk, which says nothing about which car it is.
+        const int test = getenv("REG2_3D_TESTCAR") ? PortModels3D::FindCar(atoi(getenv("REG2_3D_TESTCAR")))
+                                                   : atoi(pTest);
+        // REG2_3D_TESTDIST: how far ahead of the camera the test model stands (1.6 cells by default); a wide car is
+        // judged better from a few cells back, where the camera's own FOV does not bend it.
+        static const float sTestDist = getenv("REG2_3D_TESTDIST") ? static_cast<float>(atof(getenv("REG2_3D_TESTDIST")))
+                                                                   : 1.6f;
+        const float testX = focus.mX + camera.mFwd.mX * sTestDist;
+        const float testY = focus.mY + camera.mFwd.mY * sTestDist;
+        const PortModels3D::Model* pTestModel = PortModels3D::Get(test);
+        if (pTestModel && (pTestModel->mKind == 4 || pTestModel->mKind == 5))
+        {
+            // A tree or a shrub: static, so scale and facing are the whole pose.
+            const char* pVegAngle = getenv("REG2_3D_TESTANGLE");
+            PortModels3DDraw::Add(test, testX, testY, focus.mZ - 0.45f, 1.0f,
+                                  pVegAngle ? static_cast<float>(atof(pVegAngle)) : 0.6f);
+        }
+        else if (pTestModel && pTestModel->mKind == 0)
+        {
+            static const float kTestCar[4][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
+                                                 {0.72f, 0.10f, 0.08f}};
+            const char* pAngle = getenv("REG2_3D_TESTANGLE");
+            // The sprite the test car stands in for, so a model can be judged with its own art on its own roof:
+            // REG2_3D_TESTSKIN=<car body sprite index>, palette and remap 0 as the atlas dump uses.
+            const STexture* pSkin = nullptr;
+            if (const char* pSkinIdx = getenv("REG2_3D_TESTSKIN"))
+            {
+                if (gTextureCache_15D8)
+                {
+                    pSkin = gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::car_2, atoi(pSkinIdx),
+                                                                 palette_types_enum::sprites_2, 0);
+                }
+            }
+            // REG2_3D_TESTDAMAGE=0..1 shows the damage shading on the test car without having to crash one first.
+            const char* pDamage = getenv("REG2_3D_TESTDAMAGE");
+            const char* pLamps = getenv("REG2_3D_TESTLAMPS");
+            float planWidth = 0.0f, planLength = 0.0f;
+            if (gGtx_0x106C)
+            {
+                if (const car_info* pCarInfo = gGtx_0x106C->get_car_info_4BF1F0(static_cast<u8>(pTestModel->mNumber)))
+                {
+                    planWidth = static_cast<float>(pCarInfo->w) / 64.0f;
+                    planLength = static_cast<float>(pCarInfo->h) / 64.0f;
+                }
+            }
+            // REG2_3D_TESTDOORS=<0..1> swings the test car's doors open, so a door panel can be judged without
+            // having to get a pedestrian into a car first.
+            float testDoors[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            if (const char* pDoors = getenv("REG2_3D_TESTDOORS"))
+            {
+                const float open = static_cast<float>(atof(pDoors));
+                const int only = getenv("REG2_3D_TESTDOORIDX") ? atoi(getenv("REG2_3D_TESTDOORIDX")) : -1;
+                for (int d = 0; d < 4; d++)
+                {
+                    testDoors[d] = (only < 0 || only == d) ? open : 0.0f;
+                }
+            }
+            // REG2_3D_TESTTURRET=<radians>: turns the test car's roof turret, so the tank's cannon / fire truck's
+            // water cannon can be judged turned without driving one in game.
+            const char* pTurret = getenv("REG2_3D_TESTTURRET");
+            PortModels3DDraw::AddCar(test, testX, testY, focus.mZ - 0.45f, 1.0f,
+                                     pAngle ? static_cast<float>(atof(pAngle)) : 1.2f, kTestCar, pSkin,
+                                     pDamage ? static_cast<float>(atof(pDamage)) : 0.0f,
+                                     pLamps ? static_cast<unsigned int>(strtoul(pLamps, nullptr, 0)) : 0u, planWidth,
+                                     planLength, testDoors, false,
+                                     pTurret ? static_cast<float>(atof(pTurret)) : 0.0f);
+        }
+        else if (pTestModel && pTestModel->mKind == 2)
+        {
+            // An authored street object (the phone booth): held in front of the camera with a phone's own colours,
+            // so the booth's palette and its procedural grime can be judged without finding one on the map.
+            static const float kTestObject[4][3] = {{0.28f, 0.42f, 0.51f}, {0.09f, 0.09f, 0.10f},
+                                                    {0.62f, 0.64f, 0.66f}, {0.86f, 0.24f, 0.08f}};
+            const char* pObjectAngle = getenv("REG2_3D_TESTANGLE");
+            PortModels3DDraw::AddObject(test, testX, testY, focus.mZ - 0.45f, 1.0f,
+                                        pObjectAngle ? static_cast<float>(atof(pObjectAngle)) : 1.2f, kTestObject,
+                                        0.0f);
+        }
+        else
+        {
+            static const float kTestPed[8][3] = {{0.15f, 0.25f, 0.60f}, {0.20f, 0.20f, 0.24f}, {0.66f, 0.46f, 0.34f},
+                                                 {0.16f, 0.10f, 0.06f}, {0.10f, 0.10f, 0.10f}, {0.15f, 0.25f, 0.60f},
+                                                 {0.10f, 0.11f, 0.12f}, {0.09f, 0.09f, 0.10f}};
+            float pedColours[8][3];
+            memcpy(pedColours, kTestPed, sizeof(pedColours));
+            unsigned int testOutfit = 0u;
+            // REG2_3D_TESTPED=<remap>: the body wears the colours and the garments of that pedestrian look on the
+            // character body (the model's own block), sampled from its sprite the way the game's peds are — so a
+            // look can be judged with a real palette and outfit on it. The player's look (25) takes the render's own
+            // palette instead.
+            if (const char* pRemap = getenv("REG2_3D_TESTPED"))
+            {
+                const int remap = atoi(pRemap);
+                // The model's own body block: ped_000 is the civilian block (0), ped_158 the character (158) and
+                // ped_316 the cop (316) — the look is painted for one of them.
+                const int pedBlock = pTestModel && pTestModel->mNumber == 316 ? 316
+                                     : (pTestModel && pTestModel->mNumber == 158 ? 158 : 0);
+                const PortPedLooks::Look lk = PortPedLooks::Of(pedBlock, remap);
+                testOutfit = lk.mOutfit;
+                if (lk.mOwnColours)
+                {
+                    memcpy(pedColours, PortPedLooks::kPlayerColours, sizeof(pedColours));
+                }
+                else if (gTextureCache_15D8)
+                {
+                    const STexture* pPedSprite = gTextureCache_15D8->GetSpriteTexture(
+                        sprite_types_enum::ped_3, static_cast<u16>(pedBlock), palette_types_enum::ped_remaps_4,
+                        remap);
+                    if (pPedSprite)
+                    {
+                        bool bareArms = false;
+                        SamplePedColours(pPedSprite, pedColours, &bareArms);
+                        if (bareArms)
+                        {
+                            testOutfit |= PortModels3DDraw::kPedBareArms;
+                        }
+                    }
+                }
+                LogLine("[testped] remap %d %s: outfit 0x%x shirt %.2f %.2f %.2f pants %.2f %.2f %.2f skin %.2f %.2f "
+                        "%.2f sleeve %.2f %.2f %.2f\n",
+                        remap, lk.mName[0] ? lk.mName : "-", testOutfit, pedColours[0][0], pedColours[0][1],
+                        pedColours[0][2], pedColours[1][0], pedColours[1][1], pedColours[1][2], pedColours[2][0],
+                        pedColours[2][1], pedColours[2][2], pedColours[5][0], pedColours[5][1], pedColours[5][2]);
+            }
+            const char* pPedAngle = getenv("REG2_3D_TESTANGLE");
+            const float testAngle = pPedAngle ? static_cast<float>(atof(pPedAngle)) : 1.2f;
+            const char* pJump = getenv("REG2_3D_TESTJUMP");
+            // REG2_3D_TESTWEAPON=<0|1|2> and REG2_3D_TESTATTACK=1: the armed walk/run pose (one hand, two hands,
+            // raised to the aim) on the test body.
+            const float testWeapon =
+                getenv("REG2_3D_TESTWEAPON") ? static_cast<float>(atof(getenv("REG2_3D_TESTWEAPON"))) : 0.0f;
+            const float testAttack = getenv("REG2_3D_TESTATTACK") ? 1.0f : 0.0f;
+            // REG2_3D_TESTHAIR=<0..8>: which of the ped model's hair styles the test body wears.
+            const int testHair = getenv("REG2_3D_TESTHAIR") ? atoi(getenv("REG2_3D_TESTHAIR")) : 0;
+            // REG2_3D_TESTPUNCH=<0..1>: the Punching_4 frame progress; REG2_3D_TESTRECOIL=<0..1>: the shot's kick.
+            const float testPunch = getenv("REG2_3D_TESTPUNCH") ? static_cast<float>(atof(getenv("REG2_3D_TESTPUNCH")))
+                                                                 : -1.0f;
+            const float testRecoil =
+                getenv("REG2_3D_TESTRECOIL") ? static_cast<float>(atof(getenv("REG2_3D_TESTRECOIL"))) : 0.0f;
+            if (const char* pProne = getenv("REG2_3D_TESTPRONE"))
+            {
+                // REG2_3D_TESTPRONE=<fall 0..1>[,<0|1 on his back>[,<0|1 twisted pose>]]: a posed lying body, the same
+                // way TESTWALK poses a standing one.
+                const float fall = atof(pProne);
+                const char* pComma = strchr(pProne, ',');
+                const int lieDir = pComma ? atoi(pComma + 1) : 0;
+                const char* pComma2 = pComma ? strchr(pComma + 1, ',') : nullptr;
+                const int liePose = pComma2 ? atoi(pComma2 + 1) : 0;
+                PortModels3DDraw::AddPedLying(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
+                                              fall > 0.0f ? fall : 1.0f, testOutfit, lieDir, liePose);
+            }
+            else if (const char* pWalk = getenv("REG2_3D_TESTWALK"))
+            {
+                // A posed body in front of the camera: phase from the switch, full swing. The walk cycle can only be
+                // judged by looking at a pose, and a headless run never has a pedestrian close enough for that.
+                // REG2_3D_TESTWALK=<phase>[,<run>]: the run blend as well, so a running pose can be posed beside a
+                // walking one.
+                float testRun = 0.0f;
+                sscanf(pWalk, "%*[^,],%f", &testRun);
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
+                                         static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
+                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, 0.0f, testRun);
+            }
+            else if (pJump)
+            {
+                // The pose in the air: 0..1 through the game's jump frames, and REG2_3D_TESTVAULT=1 for the jump over
+                // a vehicle instead of a plain one.
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                                         static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
+                                         testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit);
+            }
+            else
+            {
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
+                                         0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil,
+                                         testOutfit);
+            }
+        }
+        // A ground decal held on the floor in front of the camera: the same quad a skid mark or a blood pool takes,
+        // so the flat path can be looked at without having to run someone over first.
+        if (getenv("REG2_3D_TESTDECAL") && gTextureCache_15D8 && pSprite)
+        {
+            const STexture* pDecal = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
+                                                                         pSprite->mPaletteType, pSprite->mRemap);
+            if (pDecal)
+            {
+                const float rightX = camera.mRight.mX, rightY = camera.mRight.mY;
+                PortModels3DDraw::AddFlatSprite(pDecal, testX + rightX * 0.9f, testY + rightY * 0.9f, focus.mZ - 0.45f,
+                                                1.6f, 1.6f, 0.6f);
+            }
+        }
+    }
+    // REG2_3D_GRIDDBG=1: four small flat markers one cell either side of the feet, on the floor. From straight above
+    // they measure the picture's scale directly — the distance from the middle to a marker is one cell — which is
+    // what the top-down audit has to match to the game's own view before the two pictures can be compared.
+    if (getenv("REG2_3D_GRIDDBG") && gTextureCache_15D8 && pSprite)
+    {
+        const STexture* pMark = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
+                                                                    pSprite->mPaletteType, pSprite->mRemap);
+        if (pMark)
+        {
+            // The floor the character stands on, not the focus above the feet, so the markers carry no parallax.
+            const float floorZ = focus.mZ - kFocusHeight + 0.02f;
+            static const float kOffset[4][2] = {{1.0f, 0.0f}, {-1.0f, 0.0f}, {0.0f, 1.0f}, {0.0f, -1.0f}};
+            for (int i = 0; i < 4; i++)
+            {
+                PortModels3DDraw::AddFlatSprite(pMark, focus.mX + kOffset[i][0], focus.mY + kOffset[i][1], floorZ, 0.3f,
+                                                0.3f, 1.0f);
+            }
+        }
+    }
+
+    GatherFrameLights(focus, levelLight);
+    // REG2_3D_MAPLIGHTS=1: the map's own light table, which is where the original put its street lamps — the same
+    // data the game hands to gLight_1D4CC. Counts and a sample, because the table runs to thousands of entries and
+    // the question is what a lamp entry looks like.
+    {
+        static const bool sMapLights = getenv("REG2_3D_MAPLIGHTS") != NULL;
+        static int sMapLightFrame;
+        if (sMapLights && gMap_0x370 && (sMapLightFrame++ % 120) == 0)
+        {
+            fprintf(stderr, "[maplights] %d entries\n", (int)gMap_0x370->mNumLights);
+            int shown = 0;
+            for (int i = 0; i < (int)gMap_0x370->mNumLights && shown < 12; i++)
+            {
+                const gmp_map_light& l = gMap_0x370->mpLightData[i];
+                const float lx = static_cast<float>(l.mX), ly = static_cast<float>(l.mY);
+                const float dx = lx - focus.mX, dy = ly - focus.mY;
+                if (shown < 0)
+                {
+                    continue;
+                }
+                fprintf(stderr, "[maplights] %d: %d %d z %d radius %d argb %08x intensity %d shape %d on %d off %d\n",
+                        i, (int)l.mX, (int)l.mY, (int)l.mZ, (int)l.mRadius, (unsigned)l.mArgb, (int)l.mIntensity,
+                        (int)l.mShape, (int)l.mOnTime, (int)l.mOffTime);
+                shown++;
+            }
+        }
+    }
+
+    sProfOn = getenv("REG2_3D_PROF") != nullptr;
+    static bool sProfLogInit;
+    if (!sProfLogInit)
+    {
+        sProfLogInit = true;
+        const char* pProfLog = getenv("REG2_3D_FRAMELOG");
+        sProfLog = pProfLog && *pProfLog ? fopen(pProfLog, "w") : nullptr;
+    }
+    sProfTiming = sProfOn || sProfLog;
+    const Uint64 profEntry = SDL_GetTicksNS();
+    if (sProfTiming && sProfLastEntry)
+    {
+        sProfFramePeriodMs = static_cast<double>(profEntry - sProfLastEntry) * 1e-6;
+        sProfPeriodMs += sProfFramePeriodMs;
+    }
+    sProfLastEntry = profEntry;
+    AddMapTreeModels();
+    // The sun's pass first: the same blocks and bodies seen from the sun, into a depth map the lighting samples. It
+    // moves with the clock, so a low sun lays long shadows across the street and noon keeps them under the cars.
+    PortPass3D::SetShadowExtent(0.0f);
+    // The far cascade covers 560 cells a side at 8192 texels: it is redrawn only when the box steps on to its next
+    // four-cell position, when the sun has moved, or when the box's extent changes (the top-down view keeps its own
+    // small box and its own cache the same way). Nothing that moves is left out by that: a model or a sprite never
+    // reaches past the game's own ten-cell drawing range, so everything the far map holds beyond the map itself is
+    // static, and the near cascade — seven times smaller, redrawn every frame — covers the bodies. The snapped
+    // centre is the one both cascades sample with (uLightCentre is shared), so the map stays aligned with the shader.
+    static PortPass3D::Vec3 sFarBox = {0.0f, 0.0f, 0.0f};
+    static PortPass3D::Vec3 sFarSun = {0.0f, 0.0f, 0.0f};
+    static float sFarExtent;
+    static bool sFarValid;
+    const PortPass3D::Vec3 farBox = {floorf(focus.mX * 0.25f) * 4.0f + 2.0f, floorf(focus.mY * 0.25f) * 4.0f + 2.0f,
+                                     floorf(focus.mZ * 0.25f) * 4.0f + 2.0f};
+    const PortPass3D::Sun farSun = PortPass3D::EffectiveSun();
+    const bool farSunMoved = fabsf(farSun.mToSun.mX - sFarSun.mX) + fabsf(farSun.mToSun.mY - sFarSun.mY) +
+                                 fabsf(farSun.mToSun.mZ - sFarSun.mZ) >
+                             0.002f;
+    const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
+    const float farExtent = PortPass3D::ShadowExtent();
+    if (!shadowsOn)
+    {
+        sFarValid = false;
+    }
+    if (shadowsOn && (!sFarValid || farBox.mX != sFarBox.mX || farBox.mY != sFarBox.mY || farBox.mZ != sFarBox.mZ ||
+                      farSunMoved || farExtent != sFarExtent) &&
+        PortPass3D::BeginShadow(farBox))
+    {
+        const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
+        PortWorld3D::Draw(gl);
+        // The depth map keeps the far side of every model, as the lamp passes do: with the near side in it, a car or
+        // a body casts its own shadow onto itself — striped acne by day, and under the moon (whose PCF kernel is
+        // several texels wide) blotches of it across the body.
+        gl.glEnable(GL_CULL_FACE);
+        gl.glCullFace(GL_FRONT);
+        PortModels3DDraw::Draw(gl);
+        gl.glCullFace(GL_BACK);
+        gl.glDisable(GL_CULL_FACE);
+        PortPass3D::EndShadow();
+        sFarBox = farBox;
+        sFarSun = farSun.mToSun;
+        sFarExtent = farExtent;
+        sFarValid = true;
+    }
+    // The near cascade: the same sun into a 48-cell box around the character, on a map of its own — the far box
+    // leaves each shadow texel 6.8 cm wide, which is why 3D shadows read soft next to the top-down view's 1 cm.
+    // REG2_3D_NONEARSHADOW=1 skips it (comparison / measurement).
+    if (shadowsOn && !getenv("REG2_3D_NONEARSHADOW") && PortPass3D::BeginShadowNear(farBox))
+    {
+        const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
+        PortWorld3D::Draw(gl);
+        gl.glEnable(GL_CULL_FACE);
+        gl.glCullFace(GL_FRONT);
+        PortModels3DDraw::Draw(gl);
+        gl.glCullFace(GL_BACK);
+        gl.glDisable(GL_CULL_FACE);
+        PortPass3D::EndShadowNear();
+    }
+    // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
+    // the same blocks and bodies: up to kLampShadowSlots lights, so a lamp's pool keeps its shadows before the lamp
+    // becomes the nearest one. Without a light near the view this does nothing, so a daylight street pays nothing.
+    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::BeginLampShadows(focus) > 0)
+    {
+        const ProfScope prof(sProfTiming ? kProfLampShadow : -1);
+        const PortPass3D::Camera& lampShadowCam = PortPass3D::GetCamera();
+        static const bool sNoLampViewCull = getenv("REG2_3D_NOLAMPVIEWCULL") != NULL;
+        int lampsDrawn = 0;
+        int lampsSkipped = 0;
+        for (int slot = 0; slot < PortPass3D::kLampShadowSlots; slot++)
+        {
+            if (!PortPass3D::LampShadowSlotActive(slot))
+            {
+                continue;
+            }
+            PortPass3D::Vec3 lampCentre;
+            float lampReach = 0.0f;
+            PortPass3D::LampShadowSlotSphere(slot, &lampCentre, &lampReach);
+            // A lamp whose pool cannot touch the view (behind the camera, off to the side) is not drawn this frame:
+            // the tile is sampled only by pixels inside the pool, so a stale tile there shows nothing. Every slot
+            // is drawn again in the frame its light comes on screen.
+            if (!sNoLampViewCull && lampShadowCam.mValid &&
+                !SphereInCameraView(lampShadowCam, lampCentre, lampReach + 2.0f))
+            {
+                lampsSkipped++;
+                continue;
+            }
+            // Same light at the same spot with the same casters around it: the tile still holds this frame's
+            // shadows and the pass (world + every model, one per slot) can be skipped.
+            static const bool sNoLampTileCache = getenv("REG2_3D_NOLAMPSHADOWCACHE") != NULL;
+            unsigned int casterHash = 0;
+            if (!sNoLampTileCache)
+            {
+                casterHash = PortModels3DDraw::ShadowCasterHash(lampCentre.mX, lampCentre.mY, lampCentre.mZ,
+                                                                lampReach + 2.0f);
+                const LampShadowTileCache& tile = sLampTileCache[slot];
+                if (tile.mValid && tile.mHash == casterHash && fabsf(tile.mX - lampCentre.mX) < 0.01f &&
+                    fabsf(tile.mY - lampCentre.mY) < 0.01f && fabsf(tile.mZ - lampCentre.mZ) < 0.01f)
+                {
+                    lampsSkipped++;
+                    continue;
+                }
+            }
+            if (!PortPass3D::BeginLampShadowPass(slot))
+            {
+                continue;
+            }
+            PortWorld3D::Draw(gl);
+            // The depth map keeps the far side of every model: with the near side in it, a car or a body casting
+            // its own shadow onto itself came out striped with acne. Culling the faces that look at the lamp leaves
+            // the same silhouette on the ground and puts the stored depth on the side the camera sees.
+            gl.glEnable(GL_CULL_FACE);
+            gl.glCullFace(GL_FRONT);
+            PortModels3DDraw::Draw(gl);
+            gl.glCullFace(GL_BACK);
+            gl.glDisable(GL_CULL_FACE);
+            PortPass3D::EndLampShadowPass();
+            lampsDrawn++;
+            if (!sNoLampTileCache)
+            {
+                LampShadowTileCache& tile = sLampTileCache[slot];
+                tile.mX = lampCentre.mX;
+                tile.mY = lampCentre.mY;
+                tile.mZ = lampCentre.mZ;
+                tile.mHash = casterHash;
+                tile.mValid = true;
+            }
+        }
+        if (getenv("REG2_3D_LAMPVIEWDBG") && (sFrameCounter % 60) == 0)
+        {
+            LogLine("[lampview] slots drawn %d skipped %d\n", lampsDrawn, lampsSkipped);
+        }
+    }
+
+    // The water's planar reflection: the same world, models and sprites seen from the camera mirrored across the
+    // water plane, into a target the water shader samples with its wave normal bending the lookup. Rendered after
+    // the shadow maps (the reflection is lit and shadowed like the rest) and before the sky composited target;
+    // classic lighting has no water shader, so it skips the extra pass entirely.
+    {
+        const ProfScope prof(sProfTiming ? kProfReflection : -1);
+        bool reflected = false;
+        const float waterZ = PortWorld3D::WaterSurfaceZ();
+        // The mirror is a whole second scene — measured at a third of the frame — and the water shader only samples
+        // it where water is drawn, so it is rendered only while there is water in the view
+        // (REG2_3D_WATERREFLECT=1 forces it, for a comparison).
+        const bool waterSeen = PortWorld3D::WaterInView() || getenv("REG2_3D_WATERREFLECT") != nullptr;
+        if (getenv("REG2_3D_WATERDBG") && (sFrameCounter % 60) == 0)
+        {
+            fprintf(stderr, "[waterdbg] frame %d water in view %d\n", sFrameCounter, waterSeen ? 1 : 0);
+        }
+        if (!getenv("REG2_3D_NOWATERREFLECT") && PortLighting::Modern() && waterZ > -100.0f && waterSeen)
+        {
+            const PortPass3D::Camera mainCam = PortPass3D::GetCamera();
+            const float eyeAbove = mainCam.mEye.mZ - waterZ;
+            if (eyeAbove > 0.05f)
+            {
+                PortPass3D::Camera mirror = mainCam;
+                mirror.mEye.mZ = waterZ - eyeAbove;
+                mirror.mFwd.mZ = -mainCam.mFwd.mZ;
+                mirror.mUp.mZ = -mainCam.mUp.mZ;
+                mirror.mRight.mZ = -mainCam.mRight.mZ;
+                PortPass3D::SetCamera(mirror);
+                PortPass3D::SetReflectionClip(true, waterZ + 0.02f);
+                if (PortPass3D::BeginReflection())
+                {
+                    PortWorld3D::Draw(gl);
+                    PortModels3DDraw::Draw(gl);
+                    PortPass3D::EndReflection();
+                    reflected = true;
+                }
+                PortPass3D::SetReflectionClip(false, 0.0f);
+                PortPass3D::SetCamera(mainCam);
+            }
+        }
+        if (!reflected)
+        {
+            PortPass3D::SetReflectionAvailable(false);
+        }
+    }
+
+    // Compose flushes the game's queued triangles into the frame first, then the 3D pass replaces the picture there,
+    // and the HUD the game draws next lands on top of it.
+    PortPass3D::Begin();
+    // REG2_3D_PIXELDBG=u,v: the colour of one pixel after each stage. "The wall is missing" is a claim about a pass,
+    // and this says which pass left the sky there: the sky itself, the world, or nothing at all.
+    static int sProbeFrames = 0;
+    const auto pixelProbe = [&](const char* pStage) {
+        const char* pPixelDbg = getenv("REG2_3D_PIXELDBG");
+        if (!pPixelDbg)
+        {
+            return;
+        }
+        static const int sProbeFrame = getenv("REG2_3D_PICK_FRAME") ? atoi(getenv("REG2_3D_PICK_FRAME")) : 38;
+        if (sProbeFrames != sProbeFrame)
+        {
+            return;
+        }
+        float pu = 0.5f, pv = 0.5f;
+        if (sscanf(pPixelDbg, "%f,%f", &pu, &pv) < 2 || !pRenderer)
+        {
+            return;
+        }
+        GLint viewport[4] = {0, 0, 1, 1};
+        gl.glGetIntegerv(GL_VIEWPORT, viewport);
+        const int w = static_cast<int>(viewport[2]);
+        const int h = static_cast<int>(viewport[3]);
+        unsigned char rgba[4] = {0, 0, 0, 0};
+        gl.glReadPixels(static_cast<int>(pu * static_cast<float>(w)), static_cast<int>((1.0f - pv) * static_cast<float>(h)), 1, 1,
+                        GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+        float depth = -1.0f;
+        gl.glReadPixels(static_cast<int>(pu * static_cast<float>(w)),
+                        static_cast<int>((1.0f - pv) * static_cast<float>(h)), 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
+                        &depth);
+        LogLine("[pixeldbg] %s at %.3f,%.3f on %dx%d: %d %d %d %d depth %.6f\n", pStage, pu, pv, w, h, rgba[0],
+                rgba[1], rgba[2], rgba[3], depth);
+    };
+    pixelProbe("sky");
+    {
+        const ProfScope prof(sProfTiming ? kProfWorld : -1);
+        PortWorld3D::Draw(gl);
+    }
+    pixelProbe("world");
+    if (!getenv("REG2_3D_NOMODELS"))
+    {
+        const ProfScope prof(sProfTiming ? kProfModels : -1);
+        PortModels3DDraw::Draw(gl);
+    }
+    pixelProbe("models");
+    sProbeFrames++;
+    {
+        const ProfScope prof(sProfTiming ? kProfPost : -1);
+        const PortPass3D::Vec3 toFocus = {focus.mX - camera.mEye.mX, focus.mY - camera.mEye.mY,
+                                          focus.mZ - camera.mEye.mZ};
+        const float focusDistance = toFocus.mX * camera.mFwd.mX + toFocus.mY * camera.mFwd.mY +
+                                    toFocus.mZ * camera.mFwd.mZ;
+        PortPass3D::PostProcess(pRenderer, focusDistance);
+    }
+    {
+        const ProfScope prof(sProfTiming ? kProfCompose : -1);
+        PortPass3D::Compose(pRenderer);
+    }
+    if (sProfTiming)
+    {
+        sProfFramePresentMs = static_cast<double>(SDL_GetTicksNS() - profEntry) * 1e-6;
+        sProfPresentMs += sProfFramePresentMs;
+    }
+    ProfReport();
+    // The telemetry line is written after the frame's numbers are final; the hole list once per bake.
+    PortDebug3D::WriteTelemetry();
+    PortDebug3D::WriteHoleCells();
+    // The next frame's instances come from the next frame's sprite draws.
+    PortModels3DDraw::Clear();
+    AdvanceScript(true);
+}
+
+static bool sTopDownLit;
+// What the top-down view's shadow map was last rendered for: the box (snapped to whole cells) and the sun's
+// direction. The map is a picture of the level's static blocks, so it holds until one of those two moves.
+static PortPass3D::Vec3 sTopDownShadowBox;
+static PortPass3D::Vec3 sTopDownShadowSun;
+static bool sTopDownShadowValid;
+static unsigned int sTopDownShadowSprites;
+static unsigned int sTopDownShadowCars;
+
+void TopDownLighting()
+{
+    // The tiles are drawn before the HUD hook PresentTpp runs in, so the sun and its shadow map have to be ready
+    // by then: this is called from the game's own renderer at the start of its scene (gbh_BeginScene). Nothing of
+    // the game's own projection changes — only the numbers the tile shader lights with.
+    sTopDownLit = false;
+    // The top-down water flag is a pointer match against the live tile textures: follow the tile table in case the
+    // district's tile set was reloaded since the last frame.
+    PortWorldBake::RefreshWaterTextures();
+    // A reflection belongs to the 3D frame that drew it; the top-down scene never samples one.
+    PortPass3D::SetReflectionAvailable(false);
+    // Last frame's sprite layer is complete: it becomes the caster set of this frame's sun pass.
+    const unsigned int spriteHash = PortTdSprites::Commit();
+    const unsigned int carHash = PortModels3DDraw::CommitCarShadows();
+    PortTdSprites::StopCapture();
+    // The top-down view hears from where the game's own listener is (the character), which is what the 3D provider's
+    // default placement does; once the third-person camera has moved that listener, this puts it back.
+    static bool sListenerWasCamera;
+    if (sTppOn)
+    {
+        sListenerWasCamera = true;
+    }
+    else if (sListenerWasCamera)
+    {
+        sListenerWasCamera = false;
+        Miles3D_SetListenerPose(false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f);
+    }
+    if (sTppOn || !PortLighting::Modern() || !gGame_0x40)
+    {
+        // The 3D pass owns the shadow map while it is on, and in the classic mode nothing lights with it.
+        sTopDownShadowValid = false;
+        PortModels3DDraw::ClearCarShadows();
+        return;
+    }
+    Player* pPlayer = gGame_0x40->mDrawPlayer;
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : nullptr;
+    Sprite* pSprite = pPed ? pPed->GetSprite() : nullptr;
+    if (!pSprite)
+    {
+        return;
+    }
+    GLRenderer* pRenderer = PortPass3D::Renderer();
+    if (!pRenderer || !PortPass3D::Ensure(pRenderer))
+    {
+        return;
+    }
+    const GLFuncs& gl = PortPass3D::Funcs();
+    const PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), SpriteZ(pSprite) + kFocusHeight};
+    UpdateLighting(focus);
+    GatherFrameLights(focus, sLevelLight);
+    {
+        // The eye this pass samples with (water's Fresnel, the glint's half vector): GTA2's own top-down camera —
+        // south of the character, looking down the map at about 45 degrees, north up the screen.
+        const float c = 0.70710678f;
+        PortPass3D::Camera camera;
+        camera.mEye = {focus.mX, focus.mY + 14.0f, focus.mZ + 14.0f};
+        camera.mFwd = {0.0f, -c, -c};
+        camera.mRight = {1.0f, 0.0f, 0.0f};
+        camera.mUp = {0.0f, -c, c};
+        camera.mTanHalfFov = 0.5f;
+        camera.mAspect = 16.0f / 9.0f;
+        camera.mValid = true;
+        PortPass3D::SetCamera(camera);
+    }
+    BakeWorld();
+    if (!PortWorld3D::HasGeometry())
+    {
+        return;
+    }
+    // The sun's depth map, from the same blocks the 3D view shadows with, plus the casters the game draws as sprites
+    // (objects as upright cards, cars as their own 3D models — a car sprite is a view from above and stood up as a
+    // card it threw a stacked, jagged slab). The box is kTopDownShadowExtent instead of the 3D view's 280 cells (the
+    // game's own view shows about a dozen cells), and it is centred on a whole cell, so the map only has to be
+    // rendered when the character steps to another cell, the sun has moved or a caster has: the blocks do not move,
+    // so the picture is still exactly right while the box stays put. Measured over 240 frames: 3,6 ms a frame for
+    // that pass alone, 6,7 ms the whole top-down frame against 2,4 ms in the classic mode.
+    const PortPass3D::Vec3 box = {floorf(focus.mX), floorf(focus.mY), 0.0f};
+    const PortPass3D::Sun sun = PortPass3D::EffectiveSun();
+    const bool boxMoved = !sTopDownShadowValid || box.mX != sTopDownShadowBox.mX || box.mY != sTopDownShadowBox.mY;
+    const bool sunMoved = fabsf(sun.mToSun.mX - sTopDownShadowSun.mX) + fabsf(sun.mToSun.mY - sTopDownShadowSun.mY) +
+                              fabsf(sun.mToSun.mZ - sTopDownShadowSun.mZ) >
+                          0.002f;
+    const bool castersMoved = spriteHash != sTopDownShadowSprites || carHash != sTopDownShadowCars;
+    const bool sunShadowsOn = PortPass3D::SunShadowsEnabled();
+    if (!sunShadowsOn)
+    {
+        sTopDownShadowValid = false;
+    }
+    if (!getenv("REG2_3D_NOSHADOWS") && sunShadowsOn && (boxMoved || sunMoved || castersMoved))
+    {
+        PortPass3D::SetShadowExtent(kTopDownShadowExtent);
+        if (PortPass3D::BeginShadow(box))
+        {
+            PortWorld3D::Draw(gl);
+            // The trees stand in for the foliage blocks the bake dropped from the world mesh, so the top-down sun
+            // map gets them from the same tree models the 3D view draws: a park keeps the shadows of its trees.
+            if (PortModels3DDraw::Ensure(gl))
+            {
+                AddMapTreeModels();
+                PortModels3DDraw::Draw(gl);
+                PortModels3DDraw::Clear();
+            }
+            if (!getenv("REG2_3D_TDNOSPRITES"))
+            {
+                PortTdSprites::DrawShadow(gl);
+            }
+            if (!getenv("REG2_3D_TDNOCARMODELS"))
+            {
+                // The far side of the car model goes into the map: a sprite query lifted to the roof must not meet
+                // the car's own near surface and shadow the sprite it belongs to.
+                gl.glEnable(GL_CULL_FACE);
+                gl.glCullFace(GL_FRONT);
+                PortModels3DDraw::DrawCarShadows(gl);
+                gl.glCullFace(GL_BACK);
+                gl.glDisable(GL_CULL_FACE);
+            }
+            PortPass3D::EndShadow();
+            sTopDownShadowBox = box;
+            sTopDownShadowSun = sun.mToSun;
+            sTopDownShadowValid = true;
+            sTopDownShadowSprites = spriteHash;
+            sTopDownShadowCars = carHash;
+            // REG2_3D_TDSHADOWDBG=1: what the top-down shadow map was rendered from — the box, the sun and how many
+            // of the level's batches went into it. A map rendered from nothing leaves every tile in the sun's
+            // shade (the shader reads cleared depth as an occluder), which is what "no shadows in top-down" is.
+            if (getenv("REG2_3D_TDSHADOWDBG"))
+            {
+                const PortWorld3D::Stats stats = PortWorld3D::GetStats();
+                fprintf(stderr,
+                        "[tdshadow] box %.0f %.0f sun %.3f %.3f %.3f shadeLo %.3f extent %.0f batches %d shadow %d/%d "
+                        "sprites %d cars %d\n",
+                        box.mX, box.mY, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sun.mShadeLo,
+                        PortPass3D::ShadowExtent(), stats.mBatches, stats.mShadowDrawn, stats.mShadowDropped,
+                        PortTdSprites::Count(), PortModels3DDraw::CarShadowCount());
+            }
+        }
+    }
+    // The nearby lamps' shadows in the top-down view: the same perspective atlas the 3D view uses, redrawn each
+    // frame because a car's headlights move and the street lamps can flicker. The sun map above is cached; this
+    // one is only paid for when the frame actually has a light with a pool near the character (a daylight street
+    // has none, and the classic lighting mode returned long before here).
+    if (!getenv("REG2_3D_NOSHADOWS") && !getenv("REG2_3D_NOLAMPSHADOW") && PortPass3D::BeginLampShadows(focus) > 0)
+    {
+        // This block redraws the tiles from the top-down casters (sprites, tree models), so the 3D view's per-slot
+        // cache no longer describes them.
+        InvalidateLampShadowTiles();
+        // The tree models are the same for every slot: build the instance list once, draw it into each tile, then
+        // drop it, instead of adding and clearing the same trees four times a frame.
+        const bool trees = PortModels3DDraw::Ensure(gl);
+        if (trees)
+        {
+            AddMapTreeModels();
+        }
+        for (int slot = 0; slot < PortPass3D::kLampShadowSlots; slot++)
+        {
+            if (!PortPass3D::LampShadowSlotActive(slot) || !PortPass3D::BeginLampShadowPass(slot))
+            {
+                continue;
+            }
+            PortWorld3D::Draw(gl);
+            if (trees)
+            {
+                gl.glEnable(GL_CULL_FACE);
+                gl.glCullFace(GL_FRONT);
+                PortModels3DDraw::Draw(gl);
+                gl.glCullFace(GL_BACK);
+                gl.glDisable(GL_CULL_FACE);
+            }
+            if (!getenv("REG2_3D_TDNOSPRITES"))
+            {
+                PortTdSprites::DrawShadow(gl);
+            }
+            if (!getenv("REG2_3D_TDNOCARMODELS"))
+            {
+                gl.glEnable(GL_CULL_FACE);
+                gl.glCullFace(GL_FRONT);
+                PortModels3DDraw::DrawCarShadows(gl);
+                gl.glCullFace(GL_BACK);
+                gl.glDisable(GL_CULL_FACE);
+            }
+            PortPass3D::EndLampShadowPass();
+        }
+        if (trees)
+        {
+            PortModels3DDraw::Clear();
+        }
+    }
+    // The sprite layer that follows belongs to this frame's caster set.
+    PortTdSprites::BeginCapture();
+    PortModels3DDraw::BeginCarShadowCapture();
+    sTopDownLit = true;
+}
+
+bool TopDownLit()
+{
+    return sTopDownLit;
+}
+} // namespace PortFrame3D

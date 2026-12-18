@@ -1,0 +1,31 @@
+--- a/port/src/settings.hpp
++++ b/port/src/settings.hpp
+@@ -38,6 +38,8 @@
+     kClock,
+     kControls,
+     kAimCamera,
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
++    kFollowCamera,
+     kStrafeAnimation,
+     kVibration,
+     kBlood,
+@@ -61,6 +63,9 @@
+     kAspectRatio,
+     kGunEffects,
+     kBloodEffects,
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
++    kShaders3D,
++    kView3D,
+     kCount,
+     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
+     kSavesGroup,
+@@ -147,6 +152,9 @@
+ bool TwinStick();
+ // AIM CAMERA: with TWIN STICK, the view leads along the aim.
+ bool AimCamera();
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
++// The 3D view's camera follows the player's vehicle (3D only).
++bool FollowCamera();
+ // STRAFE ANIMATION: with TWIN STICK, the legs follow the walk rather than the aim.
+ bool StrafeAnimation();
+ bool Crosshair();

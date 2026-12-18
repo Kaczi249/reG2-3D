@@ -1,4 +1,8 @@
 #include "sprite.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a body/vehicle with a 3D model is drawn by the model pass
+#if defined(GTA2_PORT)
+#include "../port/src/frame3d.hpp"
+#endif
 #include "explosion_type.hpp"
 #include "car_despawn_status.hpp"
 #include "CarInfoTable.hpp" // for gPixelsToFix16
@@ -1142,6 +1146,11 @@ void Sprite::Draw()
     if (!mpVisualShape)
     {
         return; // not drawn this frame
+    }
+    // reG2-3D: in the behind-the-back view a vehicle or body that has a 3D model is drawn by the model pass.
+    if (PortFrame3D::HideSprite(this))
+    {
+        return;
     }
 #endif
     if (mZoom != 0)

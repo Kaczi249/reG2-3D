@@ -1,0 +1,46 @@
+--- a/port/renderer/gl_renderer.hpp
++++ b/port/renderer/gl_renderer.hpp
+@@ -19,6 +19,9 @@
+     s32 mWidth;
+     s32 mHeight;
+     s32 mLevels; // mip levels uploaded, 1 for the base level only
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the tile the map's own tile set marks as water (PortWorld3D::IsWaterTexture).
++    // The top-down pass ripples a surface drawn with it in the modern lighting mode, the same way the 3D pass does.
++    bool mWater;
+ #if defined(GTA2GL_KEEP_TEXTURES)
+     std::vector<u32> mCopy; // the last upload
+     RMipmaps mMipmaps;
+@@ -39,6 +42,24 @@
+ 
+     void SetLogicalSize(s32 width, s32 height);
+     // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
++    // reG2-3D: the GL function table, so the 3D pass can share it.
++    const GLFuncs& Funcs() const { return gl; }
++
++    // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
++    // gets resolved into the finished image — so a pass of its own composites into the same picture.
++    void BindSceneTarget()
++    {
++        gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
++    }
++
++    // Drops the renderer's cached state: a pass of its own has just changed the program, the vertex array and the
++    // blend mode, so the next queued draw must set them again.
++    void InvalidateState() { mStateValid = false; }
++
++    // Draws whatever the game has queued so far. The 3D pass needs this: it composites into the same frame buffer,
++    // and the game's own triangles are still queued until the frame ends.
++    void FlushPending() { Flush(); }
++
+     void SetSmoothMagnify(bool smooth) { mSmoothMagnify = smooth; }
+     s32 LogicalWidth() const { return mLogicalW; }
+     s32 LogicalHeight() const { return mLogicalH; }
+@@ -103,6 +124,8 @@
+     void SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 strength);
+     void DrawHaze(const RHazeParams& params);
+     void AddHeat(const RVertex* pVerts, s32 count, RTexture* pTex, f32 level);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): only a flag on the texture (RTexture::mWater); the scene shader reads it.
++    void SetTextureWater(RTexture* pTex, bool water) { if (pTex) { pTex->mWater = water; } }
+ 
+   private:
+     void FreeHaze();

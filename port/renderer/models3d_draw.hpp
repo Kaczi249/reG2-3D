@@ -1,0 +1,255 @@
+// Draws the level's models (the player's vehicle or body, from addons/models) in the 3D view's camera.
+//
+// The loader and the sheets are the ones the module already had (models3d.cpp, tex_rgba.cpp): this file is only the
+// per-frame part — which instances exist, and pushing them through one program.
+#pragma once
+
+#include "gl_funcs.hpp"
+
+namespace PortModels3DDraw
+{
+// The garment layers of a pedestrian's body (tools/blender/build_ped.py): the model carries every garment at once
+// — the T-shirt's short sleeve and a jacket's long one, the vest and its pouches, gloves, a duty belt with a
+// holster, boots or low shoes, cargo pockets — and the outfit of the look the body wears picks the ones drawn.
+// The bits are the look's (`port/src/ped_looks.hpp`: what each ped_remap_enum look wears).
+enum PedOutfitBits
+{
+    kPedShortSleeves = 1u << 0,   // ped_sleeve_short instead of the long sleeve
+    kPedBareArms = 1u << 1,       // no sleeve at all: the arm is the skin under it
+    kPedVest = 1u << 2,           // the tactical vest: shell, straps, pouches
+    kPedGloves = 1u << 3,         // fingerless gloves over the wrist and the palm
+    kPedDutyBelt = 1u << 4,       // belt pouches and the drop-leg holster
+    kPedBoots = 1u << 5,          // ped_shoes_boot instead of the low shoes
+    kPedCargoPants = 1u << 6,     // the bellows pockets on the thighs
+    // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
+    // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
+    kPedAuthoredColours = 1u << 31,
+};
+
+// One model placed in the level: a loaded model index, a position in cells, a scale and a facing angle in radians.
+// A pedestrian also carries the eight colours its materials take, in the order shirt, pants, skin, hair, shoes,
+// sleeve, vest, gear (belt, pouches, holster, gloves): the first six are read from the very sprite the game would
+// have drawn, the last two derived from them (or the look's own), and every body on screen keeps its own.
+struct Instance
+{
+    int mModel;
+    float mX, mY, mZ;
+    float mScale;
+    float mAngle;
+    float mColours[8][3];
+    bool mHasColours;
+    // Which garment layers the body wears (PedOutfitBits): 0 is a plain long-sleeved body in low shoes and a belt.
+    unsigned int mOutfit;
+    float mCarColours[4][3];  // paint, dark (tyres, glass, trim), bright (chrome, lamps, rims), tail lamps
+    bool mHasCarColours;
+    // A sprite standing in for a model, for the build that checks the 3D level against the game's own picture: the
+    // sprite's own texture, laid flat where the game would have drawn it.
+    const void* mSpriteKey;
+    float mSpriteWidth, mSpriteHeight;
+    // Whether the sprite casts a shadow (the game's own CastsShadow: peds, cars, objects with mHasShadows) — the
+    // 3D depth pass draws it as an upright alpha-tested card, the same silhouette the top-down view casts.
+    bool mSpriteShadow;
+    // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
+    // up facing the camera, which is how the game's own top-down view shows it.
+    bool mFlat;
+    // A flamethrower flame particle: additive and unlit, drawn after the bodies so the overlapping frames read as
+    // one continuous jet from the muzzle (src = the game's own particle frames).
+    bool mFlame;
+    // A body that has gone down: its model lies on the floor instead of standing at the spot where it fell.
+    // `mFall` runs 0..1 over the collapse — the body tips over about its feet instead of cutting from standing to
+    // lying in one frame, so being hit reads as a fall.
+    bool mProne;
+    float mFall;
+    // Which way the body went down and how it lies: `mProneDir` 0 falls forward onto its face and 1 backwards onto
+    // its back (the game's own knock-down state says which: hit from the front throws the body backwards, hit from
+    // behind pushes it onto its face), `mPronePose` picks the sprawl (0 symmetric, 1 the twisted pose the sprite's
+    // lying poses 19 and 20 draw).
+    int mProneDir;
+    int mPronePose;
+    // How far through the walking cycle this body is, and how much of it to show: phase accumulates with the distance
+    // the body covers, the swing is zero for one standing still. `mWalkRun` is how far the walk has turned into a
+    // run (0 walking, 1 running), taken from the body's own speed.
+    float mWalkPhase;
+    float mWalkSwing;
+    float mWalkRun;
+    // A body in the air: 0 on the road, otherwise how far through the game's own jump frames it is (0..1), and
+    // whether that jump is a vault over a vehicle (the game's own bonus jump: Char::mJumpOverTimer is running).
+    float mJump;
+    bool mVault;
+    // A gun in the hands: 0 unarmed, 1 carried in one hand, 2 in both, 3 a thrown weapon (molotov, grenade);
+    // `mAttack` raises it to the aim. `mPunch` is the game's Punching_4 frame progress (0..1, negative when the
+    // body is not punching or throwing) and `mRecoil` the kick of a shot (0..1, decaying).
+    float mWeapon;
+    float mAttack;
+    float mPunch;
+    float mRecoil;
+    // A cigarette in his hand: 0 no, 1 the hand raised to the mouth (Char_B4_state::Smoking_35 runs 0..1..0 over the
+    // game's own smoking frames, so the arm comes up, stays for the drag and drops again).
+    float mSmoke;
+    // A soft glow on the one material that can light itself (the phone booth's handset while the phone rings):
+    // only the mesh the draw loop finds under the object's handset colour slot gets it, every other mesh gets 0.
+    float mGlow;
+    // The sprite this model stands in for, sampled by the model's own faces: a car's top surfaces then carry the art
+    // of its own sprite — the stripes, the vents, the shading of that model — instead of a flat paint colour.
+    const void* mPlanKey;
+    // The car's footprint in cells (from the game's own car table) — with the sprite's own opaque rectangle and the
+    // model's top, these drive the sprite mapping the shader computes. Nothing of the original sprite layout is
+    // stored in the model file.
+    float mPlanWidth;
+    float mPlanHeight;
+    // How badly the thing this instance draws is damaged, 0 untouched .. 1 wrecked. A car reads it from the car's own
+    // damage, the same number that picks the sprite the game's top-down view shows; the shader turns it into the
+    // scratches and the duller paint of a car that has been hit.
+    float mDamage;
+    // The car's own `mDamagedAreas` bits: front lamps and roof light. A lens the game has already broken is dark
+    // here too, rather than a lamp shining out of a smashed headlight.
+    unsigned int mDamageBits;
+    // The car's emergency lights are switched on this frame (`Car::AreEmergencyLightsOn()`): the roof beacons only
+    // flash while the car actually runs its siren, never on a parked police car.
+    bool mSiren;
+    // Whether the game currently draws the car's lit headlights and brake lights (Car::SetHeadlightDeltas /
+    // UpdateBrakeLights set the sprite's own delta bits): the lens materials on the model light up with them, so a
+    // car at night shows the same lit lamps its sprite does.
+    float mLampFront;
+    float mLampRear;
+    // The roof turret's turn relative to the hull, in radians: the game keeps it on the attached cannon sprite
+    // (tank cannon, water cannon, gun jeep machine gun: `Car::HandleRoofTurretRotation` / `PortTwinStick::AimTurret`).
+    // The shader turns every mesh whose material names a turret about the turret base's own centre.
+    float mTurretAngle;
+    // How far each of the car's doors is open, 0 shut .. 1 swung out, straight from the game's own Car_Door state
+    // (car door states opening_2/open_1/closing_3 and the door's animation frame).
+    float mDoors[4];
+    // Which of the pedestrian model's hair styles this body wears (ped_hair_0..8, tools/blender/build_ped.py): the
+    // model carries all nine and only the chosen one is drawn.
+    int mHair;
+    // And which facial hair: ped_beard_0..3, clean-shaven, a moustache, a goatee, a full beard.
+    int mBeard;
+    // And which of the three face shapes the head is built in (ped_skin_f0..2 / ped_lip_f0..2): jaw, chin, nose and
+    // mouth differ between them; the eyes, the brows, the ears and the hair are shared.
+    int mFace;
+};
+
+// One sprite's pixels, as the game's palette expands them, handed over until the next upload.
+struct SpriteSource
+{
+    const unsigned int* mPixels;
+    int mWidth;
+    int mHeight;
+};
+using SpriteLoader = bool (*)(const void* pKey, SpriteSource* pOut);
+void SetSpriteLoader(SpriteLoader pLoader);
+
+// True when sprites stand in for the models: the test build, and REG2_3D_SPRITES at runtime.
+void SetSpritesInsteadOfModels(bool on);
+bool SpritesInsteadOfModels();
+
+// The car's paint colour sampled by the pixel analyzer from its sprite (the body paint without the baked
+// reflections). False when the sprite cannot be read; the caller then falls back to its own sample.
+bool CarPaintSample(const void* pKey, float out[3]);
+
+// The top-down view's car shadow casters: the car's own 3D model, drawn into the top-down sun map instead of the
+// upright sprite card. A car sprite is a view of the car from above, so standing it up as a card and projecting it
+// at the sun gives a stacked, jagged slab; the model projects the car's real silhouette. Captured during the game's
+// sprite layer, committed and drawn in the next frame's shadow pass, exactly like PortTdSprites.
+struct CarShadow
+{
+    int mModel;
+    float mX, mY, mZ;
+    float mScale;
+    float mAngle;
+    float mPlanWidth;
+    float mPlanHeight;
+    float mDamage;
+    unsigned int mDamageBits;
+    float mDoors[4];
+};
+void BeginCarShadowCapture();
+void CaptureCarShadow(const CarShadow& caster);
+unsigned int CommitCarShadows();
+void ClearCarShadows();
+int CarShadowCount();
+// Draws the committed cars into the bound sun shadow map (inside BeginShadow/EndShadow), with the same model program
+// the 3D view uses for its depth pass.
+void DrawCarShadows(const GLFuncs& gl);
+
+// The renderer's clock, in seconds of wall time: the emergency beacons flash on it.
+void SetClock(float seconds);
+
+void Clear();
+void Add(int model, float x, float y, float z, float scale, float angle);
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3]);
+// The same, with the walking cycle: `phase` in radians, `swing` 0 (standing) to 1 (a full stride), `walkRun` 0 (a
+// walk) to 1 (a run) — the caller takes both from the body's speed.
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+            float walkPhase, float walkSwing);
+// The same, in the air: `jump` 0 on the road, otherwise 0..1 through the game's own jump frames; `vault` marks the
+// jump over a vehicle.
+void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+            float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
+            int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
+            unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f);
+// The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
+// and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
+void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+                 float fall = 1.0f, unsigned int outfit = 0u, int dir = 0, int pose = 0);
+// An authored object (the phone booth): four colours read from the sprite it stands in for — the frame takes the
+// phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
+void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+               float glow = 0.0f);
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3]);
+// The same, with the sprite the model stands in for: its top faces sample that sprite (uv over the car's plan), the
+// rest keep the material colours.
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+            const void* pTexture);
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+            const void* pTexture, float damage);
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+            const void* pTexture, float damage, unsigned int damageBits);
+// The same, with the car's footprint in cells (car_info.w/h / 64) for the sprite projection the shader runs live.
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+            const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
+            const float* pDoors = nullptr, bool siren = false, float turret = 0.0f, float lampFront = 0.0f,
+            float lampRear = 0.0f);
+void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
+               bool castsShadow = true);
+// The same sprite laid flat on the ground: skid marks, blood pools, footprints.
+void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle);
+// A flat sprite decal laid on a horizontal surface at an explicit height, not on the floor: the gang car's logo on
+// the roof of its 3D model, instead of the upright billboard the attached sprite used to become.
+void AddRoofSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle);
+// A flame particle of a continuous stream (the flamethrower's own particles): an additive, unlit billboard drawn
+// after the bodies, without a shadow, sized so consecutive puffs overlap into one jet.
+void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle);
+// A 3D particle effect quad (the port's own emitters: smoke, fire, sparks, water spray, explosion flashes). `slot`
+// picks one of the procedural soft textures the renderer makes itself (0 smoke, 1 fire, 2 spark, 3 water, 4 flash);
+// the quad faces the camera like a billboard, is tinted by `colour` (rgb + alpha) and drawn after the bodies,
+// additive for fire/sparks or alpha-blended for smoke, without writing depth.
+void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
+               bool additive, bool flat = false);
+int Count();
+// Fingerprint of the dynamic casters (models, sprite cards) whose geometry can reach the sphere (x, y, z, reach):
+// two equal values mean nothing inside it moved, appeared or changed pose since the last call. The lamp shadow pass
+// uses it to skip a tile whose light and casters are exactly the ones it was drawn from.
+unsigned int ShadowCasterHash(float x, float y, float z, float reach);
+// Per-frame numbers for the frame log (REG2_3D_FRAMELOG): sprite-texture resamples+uploads and the ms the plan
+// texture step took.
+int DbgUploads();
+double DbgPlanMs();
+
+// The cars placed this frame (a model instance with a car's colours), for whatever needs their position and facing:
+// the headlights the 3D view casts at night read them from here.
+int CarCount();
+bool CarAt(int index, float* pX, float* pY, float* pZ, float* pAngle);
+
+// Builds the program and loads the sprite sheets; false when the addons carry no models.
+bool Ensure(const GLFuncs& gl);
+bool Ready();
+
+// The sprite stand-in program built (it is built before the models, and independently of them): a failed model
+// program can still put the game's own sprites in the 3D view instead of leaving them in the 2D layer.
+bool SpritesReady();
+
+void Draw(const GLFuncs& gl);
+
+void Shutdown();
+} // namespace PortModels3DDraw

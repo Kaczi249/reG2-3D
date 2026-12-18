@@ -1,0 +1,245 @@
+// The 3D pipeline's shared state: one perspective camera, one sun, one off-screen target that the world and the
+// models draw into, and the composite of that target into the game's own frame, under the HUD.
+//
+// Nothing here reads the game's camera: the game keeps drawing its sprites in its own top-down projection, and this
+// is a second, independent view of the same level, built from the level's own blocks and models.
+#pragma once
+
+#include "gl_funcs.hpp"
+#include "shader_common.hpp"
+
+class GLRenderer;
+
+namespace PortPass3D
+{
+// The moving lights that get their own shadow map in a frame: a street lamp, a car's headlights, the one the player
+// is about to walk into. One map was not enough: only the nearest light cast shadows, so the next lamp down the
+// street had a lit pool with no shadows at all until it became the chosen one and its map popped in.
+constexpr int kLampShadowSlots = 16;
+
+// The frame's dynamic lights are grouped by place (16 per group) for the shader's per-pixel loop: each group has a
+// bounding sphere, so a pixel that is out of reach of all 16 lights skips them in one test instead of sixteen.
+constexpr int kDynLightGroup = 16;
+constexpr int kDynGroups = 256 / kDynLightGroup;
+
+struct Vec3
+{
+    float mX, mY, mZ;
+};
+
+// The camera: a basis plus a vertical field of view. `mValid` is false until the frame code has set one.
+struct Camera
+{
+    Vec3 mEye;
+    Vec3 mRight;
+    Vec3 mUp;
+    Vec3 mFwd;
+    float mTanHalfFov;
+    float mAspect;
+    bool mValid;
+};
+
+// The weather on top of the clock: how much of the sun gets through, how thick the fog is, and the sky's two
+// colours. The presets are blended into each other, so a change never snaps.
+enum class Weather
+{
+    Clear,
+    Overcast,
+    Fog,
+    Rain,
+};
+
+struct WeatherState
+{
+    float mSunScale;    // what the sun's colour is multiplied by
+    float mAmbientScale;// the hemispheric ambient
+    float mFogDensity;
+    float mCloudCover;  // 0 clear sky, 1 overcast
+    Vec3 mSkyTop;       // straight up
+    Vec3 mSkyHorizon;   // where the fog fades to
+};
+
+
+// `name` is clear, overcast, fog or rain; unrecognised names leave the weather alone.
+void SetWeather(const char* name);
+// Blends towards the preset that is due, and towards the next one when the automatic cycle asks for it.
+void UpdateWeather(float seconds);
+WeatherState GetWeather();
+
+// The light of the level's clock. `mAmbient` is the level's ambient just as the top-down view multiplies its tiles by
+// it (MapRenderer -> port_SetAmbient, read back through PortDayNight::Lighting), and `mShadeLo` is how much of that
+// light a face turned from the sun keeps. `mColour` is only the sun's tint on the light it shapes (luminance about
+// 1); `mSky` is where the fog fades to. Through all of this the picture keeps the top-down view's own colours, and
+// the top-down view has no sun at all — the direction, the shape and the shadows are the 3D view's one addition.
+struct Sun
+{
+    Vec3 mToSun;
+    Vec3 mColour;
+    Vec3 mAmbient;
+    Vec3 mSky;
+    float mShadeLo;
+    // How strong the directional light is this hour (0..1): high sun strong, low sun weak, the moon weaker still.
+    // SceneSunTerm scales the sun's shape by it, so a weak light casts a shallower shadow.
+    float mStrength = 1.0f;
+};
+
+// Sets the renderer the composite goes through; called from the renderer's own BeginScene.
+void SetRenderer(GLRenderer* pRenderer);
+GLRenderer* Renderer();
+
+// The GL function table of the renderer the passes go through, for the code that has no renderer argument.
+const GLFuncs& Funcs();
+
+void SetCamera(const Camera& camera);
+const Camera& GetCamera();
+void SetSun(const Sun& sun);
+const Sun& GetSun();
+// The sun with the weather applied, which is what the passes upload.
+Sun EffectiveSun();
+
+// Prepares the target and the composite program.
+bool Ensure(GLRenderer* pRenderer);
+bool Ready();
+
+// The sun's shadow map. `BeginShadow` binds a depth-only target and sets the light's basis around `centre` (the
+// character), the geometry passes then project into the light's space, and `EndShadow` puts the camera's target back
+// and arms the sampler. False when the target could not be created: without it the sun simply lights everything.
+// At night the directional light is the moon and its shadow is switched off: only the lamps' perspective maps run.
+void SetSunShadowsEnabled(bool enabled);
+bool SunShadowsEnabled();
+// The clock's night weight (0 day, 1 full night): lights the hemisphere ambient's sky/ground balance and widens the
+// directional shadow's penumbra, so the moon's own shadow is present but soft while the sun's stays crisp.
+void SetNight(float night);
+float Night();
+bool BeginShadow(const Vec3& centre);
+void EndShadow();
+bool ShadowPass();
+GLuint ShadowTexture();
+
+// A second, tight sun map around the character for the 3D view: the same light and basis as the main box (280 cells
+// a side leaves each texel 6 cm wide, so near shadows came out soft next to the top-down view's 1 cm), rendered
+// after the main one with a 48-cell box centred on the same point. The scene shader takes it where it is in range
+// and crossfades back to the far map at its edge. Never rendered in the top-down view: that one already asks for a
+// small box. False when the target could not be created (the far map alone still works).
+bool BeginShadowNear(const Vec3& centre);
+void EndShadowNear();
+bool ShadowNearPass();
+GLuint ShadowNearTexture();
+
+// Up to kLampShadowSlots nearby lamps (street lamps at night, car headlights) get perspective depth maps in a 4x3
+// atlas, all drawn from the same geometry in the same frame: a body can cast a shadow from several lights at once. Selection keeps a light in its slot while it stays in
+// reach, so walking down the street does not make shadows jump from one lamp to the next.
+// BeginLampShadows picks the frame's lights around `centre` (the character, not the camera: rotating the view must
+// not change which lights cast shadows) and returns how many slots are active (0 when none is near); each active
+// slot is then drawn with BeginLampShadowPass / geometry / EndLampShadowPass.
+// Optional floor query for the lamps (set by the 3D view from the map): the perspective cone of a street lamp has
+// to cover the light's whole pool on the floor under it, and a lamp close to the ground needs a much wider cone
+// than a tall one. Without a query the cone falls back to the fixed 6.0.
+void SetLampGroundQuery(float (*pQuery)(float x, float y));
+int BeginLampShadows(const Vec3& centre);
+bool LampShadowSlotActive(int slot);
+// The active slot's light: its position and the reach its pool needs (for deciding whether the pool can be on screen).
+void LampShadowSlotSphere(int slot, Vec3* pCentre, float* pRadius);
+bool BeginLampShadowPass(int slot);
+void EndLampShadowPass();
+bool LampShadowPass();
+int LampShadowPassSlot();
+GLuint LampShadowTexture();
+// Where the current lamp pass is centred and how far its reach goes, for the geometry cull of that pass.
+Vec3 LampShadowCentre();
+float LampShadowReach();
+
+// The water's planar reflection: a colour+depth target the same size as the frame, rendered with the camera the
+// caller has mirrored across the water plane. The geometry passes clip everything below `clipZ` while it is on, and
+// the water shader samples the finished target by screen position. `ReflectionAvailable` is true between a
+// successful Begin/End pair (the reflection target holds this frame's mirror); a pass that is not drawn leaves it
+// false and the water falls back to the analytic sky reflection.
+bool BeginReflection();
+void EndReflection();
+bool ReflectionAvailable();
+void SetReflectionAvailable(bool on);
+GLuint ReflectionTexture();
+// Clip plane for the reflection pass: `on` with the world height under which a fragment is dropped (the water
+// surface itself must not reflect itself into the mirror target).
+void SetReflectionClip(bool on, float z);
+bool ReflectionClipOn();
+float ReflectionClipZ();
+void ScreenSize(int* pWidth, int* pHeight);
+
+// Binds the target, sets the viewport and clears it to the sky. The passes draw between this and Compose.
+void Begin();
+
+// Draws the finished target into the game's own frame with the renderer's own pipeline state dropped, so the HUD
+// the game draws next lands on top of it.
+// The 3D frame's post pass (depth of field, god rays, lens flare) from the completed colour+depth target into its
+// own target, which Compose then copies. `focusDistance` is the eye-to-look-at distance in cells.
+void PostProcess(GLRenderer* pRenderer, float focusDistance);
+void Compose(GLRenderer* pRenderer);
+
+// Debug: writes the window as the player sees it (after the composite) when REG2_3D_FULLSHOT names a file.
+void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height);
+
+// Writes the frame the game itself drew — in the top-down view, the finished logical frame before the HUD — to a
+// PNG. The 3D view can only be judged against the picture the original renderer makes of the same cells.
+bool SaveLogicalFrame(const char* pPath);
+
+// The box the shadow map covers: the sun's pass can skip anything outside it.
+Vec3 ShadowCentre();
+float ShadowExtent();
+// The half-size of that box in cells for the next pass; 0 goes back to the default (280, or
+// REG2_3D_SHADOWEXTENT). The top-down view shows a dozen cells, so it asks for a small box: the same 4096-texel map
+// then has five times the resolution there and the sun's pass has a hundredth of the geometry to draw.
+void SetShadowExtent(float cells);
+
+// The GLSL the world and the model passes share, so the two cannot drift into different tone mapping or fog.
+const char* CameraGlsl();
+const char* LightingGlsl();
+
+// The shared lighting uniforms: looked up once per program, uploaded before its draws.
+struct LightUniforms
+{
+    GLint mEye, mRight, mUp, mFwd, mTanHalf, mAspect, mNearFar;
+    GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mModern;
+    // The cloud layer: its clock (seconds) and the weather state's cloud cover.
+    GLint mCloudTime, mCloudCover;
+    // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.
+    GLint mNight, mShadowSoft, mSunStrength;
+    GLint mLightRight, mLightUp, mLightFwd, mLightDepth, mLightExtent, mLightCentre, mShadowMap, mShadowTexel;
+    GLint mLightNearExtent, mLightNearDepth, mShadowNearMap, mShadowNearTexel;
+    // The lamp atlas and the projection of the pass being drawn (the scalar ones are the vertex stage's ProjectLamp);
+    // the per-slot arrays are what Shade uses to shadow each light that has a slot this frame.
+    GLint mLampPass, mLampShadowMap, mLampShadowTexel;
+    GLint mLampPos, mLampRight, mLampUp, mLampFwd, mLampTan, mLampNearFar;
+    GLint mLampIndexA[kLampShadowSlots];
+    GLint mLampPosA[kLampShadowSlots], mLampShadowPosA[kLampShadowSlots], mLampRightA[kLampShadowSlots];
+    GLint mLampUpA[kLampShadowSlots];
+    GLint mLampFwdA[kLampShadowSlots], mLampTanA[kLampShadowSlots], mLampNearFarA[kLampShadowSlots];
+    GLint mDynCount, mDynPosRange, mDynColourCeil, mDynDir;
+    // Per dynamic light index: the lamp shadow slot that shadows it this frame, or -1. Resolved on the CPU so the
+    // shader looks a slot up directly instead of looping over the slot table for every light.
+    GLint mDynShadowSlot;
+    // One bounding sphere (xyz centre, w radius) per group of kDynLightGroup lights, covering the lights' reach.
+    GLint mDynGroup;
+};
+
+// A light that moves with the frame: the level's own lamps and the light effects the game submitted for this frame
+// (frame_lights.hpp), so the 3D view lights a street the way the top-down view does. `mRange` is in cells and the
+// falloff is linear, as LightSum in gl_renderer.cpp has it; a light with mBeam > 0 spreads along (mDirX, mDirY)
+// instead of lighting a ball, and every light stops above mCeiling.
+struct DynamicLight
+{
+    Vec3 mPos;
+    Vec3 mColour;
+    float mRange;
+    float mCeiling = 1e6f;
+    float mDirX = 0.0f, mDirY = 0.0f, mWidth = 0.0f, mBeam = 0.0f;
+};
+
+// Set once per frame, before the passes draw. Up to kMaxDynamicLights are kept, the ones farthest from `centre` first.
+void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre);
+int DynamicLightCount();
+void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms);
+void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
+
+void Shutdown();
+} // namespace PortPass3D

@@ -1,0 +1,16 @@
+--- a/port/compat/src/window.cpp
++++ b/port/compat/src/window.cpp
+@@ -402,6 +402,13 @@
+     {
+         return FALSE;
+     }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): REG2_3D_HIDDEN: no window for a test run
++    // REG2_3D_HIDDEN: the game keeps its OpenGL window off the desktop, so a test run needs no screen and no one to
++    // close it. The context and the back buffer are real, so renders and frame captures still work.
++    if (getenv("REG2_3D_HIDDEN"))
++    {
++        return TRUE;
++    }
+     SDL_Window* pSdl = W(h)->mSdl;
+     switch (cmd)
+     {

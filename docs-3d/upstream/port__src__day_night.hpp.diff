@@ -1,0 +1,37 @@
+--- a/port/src/day_night.hpp
++++ b/port/src/day_night.hpp
+@@ -12,9 +12,34 @@
+ // CLOCK: the hour on the HUD, by the money.
+ void DrawClock();
+ 
++// reG2-3D: the level's clock as an hour in [0, 24), for the 3D lighting and the water.
++f32 Hour();
++
+ // How much of their light the level's lights give this frame: 0 at NOON, 1 with LIGHTING, 0 to 1 in the cycle.
+ f32 LightsShare();
+ 
+ // gLighting, but false by day in the cycle: cars keep their lights in their sprite, as at NOON.
+ bool Lit();
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting API (day_night3d.cpp)
++
++// The level's lighting as the top-down view has it this frame: the ambient multiplier its tiles are drawn with
++// (already tinted by the cycle), how much of it is daylight (1 noon, 0 night, the DUSK look or an unlit NOON) and
++// how much of the level's own lights shows. The 3D view takes these numbers instead of keeping a clock and a sun
++// of its own, so the two views cannot show different times of day.
++struct LevelLighting
++{
++    f32 mAmbientR;
++    f32 mAmbientG;
++    f32 mAmbientB;
++    f32 mDay;
++    f32 mLights;
++};
++// As of the frame the top-down view last drew.
++LevelLighting Lighting();
++// The level's own ambient as MapRenderer handed it in, and the cycle's daylight at a given hour (0 night, 1 day):
++// the two numbers day_night3d.cpp builds the 3D view's lighting from.
++f32 AmbientLevel();
++f32 DaylightAt(f32 hour);
++// The same for an hour of the cycle, whatever the clock says now (the 3D sun's debug dump reads this).
++LevelLighting LightingAtHour(f32 hour);
+ } // namespace PortDayNight

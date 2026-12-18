@@ -50,4 +50,7 @@ const wchar_t* LegendName(s32 i);
 void DrawLegendIcon(s32 i, f32 x, f32 y, f32 ui);
 // A black panel beside the map, for the page's texts.
 void DrawShade(f32 left, f32 top, f32 right, f32 bottom);
+// One of the game's own sprites, drawn the way the HUD draws them (DrawFigure) with its larger side given in HUD
+// pixels: the 3D view uses it for the picture of the car under the crosshair.
+void DrawHudSprite(s32 type, s16 sprite, s32 paletteType, s16 remap, f32 x, f32 y, f32 width, f32 alpha);
 } // namespace PortMinimap

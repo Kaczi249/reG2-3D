@@ -10,6 +10,7 @@
 #include "../port/src/lights.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/ambient_occlusion.hpp"
+#include "../port/src/frame3d.hpp"
 #endif
 #include "winmain.hpp"
 #include "gbh_graphics.hpp"
@@ -3625,7 +3626,13 @@ void MapRenderer::Draw()
         }
 
         // render blocks
+#if defined(GTA2_PORT)
+        // Port: the behind-the-back view replaces the whole frame with its own, so the tiles under it are drawn for
+        // nothing: skipped while it is on (PortFrame3D::SkipsWorld2D).
+        if (!bSkip_tiles && !PortFrame3D::SkipsWorld2D())
+#else
         if (!bSkip_tiles)
+#endif
         {
             // compute tile rendering boundaries
             Fix16 z_distance = gViewCamera->mCurPos.mZ - Fix16(zLayer) + Fix16(8);

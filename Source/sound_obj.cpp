@@ -4232,7 +4232,9 @@ void sound_obj::AddSampleToRequestedQueue()
 #if defined(GTA2_PORT)
     // Port: 3D sound plays the 2D path's volume, which falls with distance, and only adds the direction: the
     // original's emitting volume is full up to a quarter of the maximum distance, 32 blocks for a train (issue #111)
-    if (mB3dSound && !msQueueSample.mbIs2D && !msQueueSample.mpReleaseSource)
+    // reG2-3D: 2D samples in the 3D provider read mnEmittingVolume too, so sync it for them as well (a 2D request
+    // that only set mnVolume was silent in TPP).
+    if (mB3dSound && !msQueueSample.mpReleaseSource)
     {
         msQueueSample.mnEmittingVolume = msQueueSample.mnVolume;
     }

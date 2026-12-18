@@ -1,9 +1,14 @@
 #include "gl_renderer.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D pass this renderer hands its function table and target to
+#include "pass3d.hpp"
+#include "scene_shader.hpp"
+#include "../src/frame3d.hpp"
 #include <algorithm>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+#include <time.h>
 
 
 namespace
@@ -95,6 +100,7 @@ const char* kSceneVS =
     "layout(location = 8) in uvec2 aLights;\n"
     "layout(location = 9) in float aLayer;\n"
     "layout(location = 10) in float aFace;\n"
+    "layout(location = 11) in float aCarLift;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
     "out vec4 vCol;\n"
@@ -107,6 +113,7 @@ const char* kSceneVS =
     "out float vAo;\n"
     "flat out uvec2 vLights;\n"
     "flat out float vLayer;\n"
+    "out float vCarLift;\n"
     "void main()\n"
     "{\n"
     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
@@ -122,6 +129,7 @@ const char* kSceneVS =
     "    vLights = aLights;\n"
     "    vLayer = aLayer;\n"
     "    vFace = aFace;\n"
+    "    vCarLift = aCarLift;\n"
     "}\n";
 
 // Per pixel lighting is the original's LightVertex formula with a real square root.
@@ -164,6 +172,16 @@ const char* kSceneFS =
     "layout(location = 0) out vec4 oColor;\n"
     "layout(location = 1) out vec4 oBloom;\n"
     "layout(location = 2) out vec4 oShadow;\n"
+    // The shared shader core (port/renderer/scene_shader.cpp): the sun, its shadow map, the lamp shadows, the water
+    // and the glint are the same functions the 3D view runs, so the same street has the same light in both views.
+    "SCENE_CORE\n"
+    // reG2-3D: 1 for a tile the level draws as water (RS_WATER in gbh_api.cpp), and the clock SceneWater's waves run on.
+    "uniform float uWaterTile;\n"
+    "uniform float uTime;\n"
+    // How far the sun's shadow query stands above this fragment's world position (RVertex::carLift): a car's sprite
+    // is drawn over its own 3D model standing in the shadow map, so the query is taken at the roof — the body is not
+    // shaded by itself, while the model's shadow still falls on the road around the car.
+    "in float vCarLift;\n"
     "#ifdef SCENE_UNLIT\n"
     "#define PIXEL_LIT false\n"
     "#else\n"
@@ -182,6 +200,9 @@ const char* kSceneFS =
     "        float att = (r - dist) / max(r, 1e-6);\n"
     // As BelowCeiling in gbh_api.cpp.
     "        float below = smoke > 0.5 ? 1.0 : 1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z);\n"
+    // A lamp's own shadow map (SceneLampShadow in the shared core): the slot is the light at this position, so a
+    // shadow falls only from the lamp whose pool was rendered. 1 everywhere when no lamp map is on.
+    "        float lampShadow = SceneLampShadow(vWorld, gFacetNormal, uLightPos[i].xyz, uLightDir[i].w);\n"
     "        vec4 s = uLightDir[i];\n"
     "#ifndef SCENE_NOBEAM\n"
     "        if (s.w > 0.0)\n"
@@ -194,12 +215,12 @@ const char* kSceneFS =
     "            float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
     "            float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
     // A little of a beam's light is added as haze, on top of lighting the texture.
-    "            spots += uLightCol[i].rgb * beam;\n"
+    "            spots += uLightCol[i].rgb * beam * lampShadow;\n"
     "            gHaze += uLightCol[i].rgb * beam * 0.12;\n"
     "        }\n"
     "        else\n"
     "#endif\n"
-    "        if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
+    "        if (att > 0.0) acc += uLightCol[i].rgb * att * below * lampShadow;\n"
     "    }\n"
     "}\n"
     "vec3 LightSum(float smoke)\n"
@@ -221,6 +242,9 @@ const char* kSceneFS =
     "    ivec2 cell = ivec2(floor((vWorld.xy - uLightGrid.xy) * uLightGrid.zw));\n"
     "    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(LIGHT_GRID)))) return vec3(0.0);\n"
     "    uvec2 range = texelFetch(uLightCell, cell, 0).rg;\n"
+    // A foreign or stale texel on the grid's units must not be able to loop the GPU for billions of turns.
+    "    if (range.y > uint(MAX_LIGHTS) || range.x > uint(LIGHT_INDEX_HEIGHT) * uint(LIGHT_INDEX_WIDTH) ||\n"
+    "        range.y > uint(LIGHT_INDEX_HEIGHT) * uint(LIGHT_INDEX_WIDTH) - range.x) return vec3(0.0);\n"
     "    for (uint k = range.x; k < range.x + range.y; k++)\n"
     "    {\n"
     "        AddLight(int(texelFetch(uLightIndex, ivec2(int(k % uint(LIGHT_INDEX_WIDTH)), int(k / uint(LIGHT_INDEX_WIDTH))), 0).r), smoke, acc, spots);\n"
@@ -301,6 +325,18 @@ const char* kSceneFS =
     "        worldDx = dFdx(vWorld);\n"
     "        worldDy = dFdy(vWorld);\n"
     "    }\n"
+    // The facet's world normal for the sun's shape (SceneSunTerm in the shared core): a tile is a quad in the world,
+    // so a wall's normal is horizontal and a roof's is up. vFace is the triangle's own axis (1..6: +x -x +y -y +z
+    // -z, GLRenderer::DrawTriangles); where it is not set the derivatives give the same plane. Turned to face the
+    // eye — the top-down camera the core's uniforms carry (TopDownLighting) — so the sign of the winding never
+    // matters. gFacetNormal is what the core's shadow lookups take their plane from.
+    "    vec3 wn = vFace > 5.5 ? vec3(0.0, 0.0, -1.0) : vFace > 4.5 ? vec3(0.0, 0.0, 1.0)\n"
+    "            : vFace > 3.5 ? vec3(0.0, -1.0, 0.0) : vFace > 2.5 ? vec3(0.0, 1.0, 0.0)\n"
+    "            : vFace > 1.5 ? vec3(-1.0, 0.0, 0.0) : vFace > 0.5 ? vec3(1.0, 0.0, 0.0) : cross(worldDx, worldDy);\n"
+    "    if (dot(wn, wn) < 1e-18) { wn = vec3(0.0, 0.0, 1.0); }\n"
+    "    wn = normalize(wn);\n"
+    "    if (dot(wn, uEye - vWorld) < 0.0) { wn = -wn; }\n"
+    "    gFacetNormal = wn;\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
     "#ifdef SCENE_SHADOW\n"
     "    {\n"
@@ -334,6 +370,32 @@ const char* kSceneFS =
     "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
     "    }\n"
     "    oColor = t * c;\n"
+    // The sun's shape and its shadow (SceneSunTerm in the shared core): the same numbers the 3D view lights its
+    // world with, so a road or a roof is the same brightness in both views at any hour. 1.0 in the classic mode.
+    "#ifndef SCENE_UNLIT\n"
+    "    if (uModern > 0.5)\n"
+    "    {\n"
+    "        float specTint = 0.0;\n"
+    "        float shininess = 24.0;\n"
+    // Water: the tile's own art stays, the ripples turn the normal (SceneWater in the shared core) and the sun's
+    // glint rides the turned normal — the same surface the 3D view draws for the same tile.
+    "        if (uWaterTile > 0.5)\n"
+    "        {\n"
+    "            vec3 waterN;\n"
+    "            oColor.rgb = SceneWater(oColor.rgb, wn, vWorld, uTime, waterN, specTint, shininess);\n"
+    "            wn = waterN;\n"
+    "        }\n"
+    "        float sunNdl = 0.0;\n"
+    "        float sunShadow = 1.0;\n"
+    "        float shape = SceneSunTerm(wn, vWorld + vec3(0.0, 0.0, vCarLift), sunNdl, sunShadow);\n"
+    "        oColor.rgb *= uSunColour * shape;\n"
+    "        if (uWaterTile > 0.5)\n"
+    "        {\n"
+    "            oColor.rgb += SceneSpecular(wn, vWorld, normalize(uEye - vWorld), vec3(specTint), shininess, sunNdl,\n"
+    "                                        sunShadow) * 0.5;\n"
+    "        }\n"
+    "    }\n"
+    "#endif\n"
     "    if (uAoDebug != 0 && vAo > 0.0) oColor.rgb = vec3(ao) * t.a;\n"
     "    if (PIXEL_LIT) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
     "    oShadow = vec4(0.0, 0.0, 0.0, oColor.a);\n"
@@ -456,6 +518,17 @@ const char* kAoBakeFS =
     "    oUp = vec4(Occlusion(p, z, x, y));\n"
     "}\n";
 
+// The shared shader core's uniforms (the sun, its shadow map, the lamp atlas, the water map) looked up once per
+// scene program: the same block the 3D pass uploads, so the top-down view lights with the same numbers.
+PortPass3D::LightUniforms sSceneCore[8];
+
+// Seconds since the start, the clock SceneWater's waves run on (the 3D world's uTime reads the same).
+f32 WaterClockSeconds()
+{
+    timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return static_cast<f32>(ts.tv_sec) + static_cast<f32>(ts.tv_nsec) * 1e-9f;
+}
 const s32 kMaxBatchVerts = 6 * 4096;
 const s32 kMaxLights = 256;
 // Ambient occlusion textures' units (0 is the batch's texture, 1 the bloom's): the baked sides and up volumes, and
@@ -468,6 +541,11 @@ const s32 kLightGrid = 32;
 const s32 kLightCellUnit = 5;
 const s32 kLightIndexUnit = 6;
 const s32 kLightIndexWidth = 1024;
+s32 LightIndexRows()
+{
+    return kMaxLights * kLightGrid * kLightGrid / kLightIndexWidth;
+}
+
 // The soft shadow mask's unit in the final pass (kComposeFS).
 const s32 kComposeShadowUnit = 7;
 const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
@@ -670,7 +748,8 @@ GLuint GLRenderer::CompileSceneProgram()
     {
         const std::string fs = "#define MAX_LIGHTS " + std::to_string(tries[i]) + "\n#define LIGHT_GRID " +
                                std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
-                               "\n" + kSceneFS;
+                               "\n#define LIGHT_INDEX_HEIGHT " + std::to_string(LightIndexRows()) + "\n" +
+                               PortScene::WithCore(std::string("\n") + kSceneFS);
         const char* pError = "";
         static const char* const kDefines[kSceneCount] = {"",
                                                           "",
@@ -740,6 +819,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mAoGrid = gl.glGetUniformLocation(sp.mId, "uAoGrid");
         sp.mAo = gl.glGetUniformLocation(sp.mId, "uAo");
         sp.mAoDebug = gl.glGetUniformLocation(sp.mId, "uAoDebug");
+        sp.mWaterTile = gl.glGetUniformLocation(sp.mId, "uWaterTile");
+        sp.mTime = gl.glGetUniformLocation(sp.mId, "uTime");
         gl.glUseProgram(sp.mId);
         gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
     }
@@ -762,6 +843,19 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uAoUp"), kAoUpUnit);
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightCell"), kLightCellUnit);
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightIndex"), kLightIndexUnit);
+            // The shared core (the sun, its shadow map, the lamp atlas, the water map): looked up here, uploaded
+            // with the program bound (Flush) from the same block the 3D passes use. The samplers' units are
+            // this view's own: 0 the tiles, 1 the sun's map, 4 the lamp atlas, 7 the near cascade (off here),
+            // 8 the water's specular map, 9 the planar reflection (off here too).
+            PortShader::Program core = {};
+            core.mId = prog;
+            core.mOk = true;
+            PortPass3D::LookUpLight(gl, core, &sSceneCore[i]);
+            gl.glUniform1i(gl.glGetUniformLocation(prog, "uShadowMap"), 1);
+            gl.glUniform1i(gl.glGetUniformLocation(prog, "uLampShadowMap"), 4);
+            gl.glUniform1i(gl.glGetUniformLocation(prog, "uShadowNearMap"), 7);
+            gl.glUniform1i(gl.glGetUniformLocation(prog, "uWaterSpecMap"), PortScene::kWaterSpecMapUnit);
+            gl.glUniform1i(gl.glGetUniformLocation(prog, "uReflectionTex"), 9);
         }
         CreateLightGrid();
     }
@@ -810,6 +904,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
     gl.glEnableVertexAttribArray(10);
     gl.glVertexAttribPointer(10, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, face));
+    gl.glEnableVertexAttribArray(11);
+    gl.glVertexAttribPointer(11, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, carLift));
 
     gl.glGenSamplers(1, &mSamplerNearest);
     gl.glGenSamplers(1, &mSamplerLinear);
@@ -1570,6 +1666,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
 
 void GLRenderer::BeginScene()
 {
+    // reG2-3D: the 3D pass needs the renderer's function table and target, and this side owns them. Without this
+    // the pass never gets a renderer and the behind-the-back view draws nothing at all.
+    PortPass3D::SetRenderer(this);
+    // reG2-3D: the top-down view's own lighting pass — the sun's shape, its shadow map (the level's blocks, the
+    // sprites and the car models as casters) and the lamp atlas — has to be ready before the game draws its first
+    // tile of the frame. It leaves the shadow map's framebuffer, viewport, depth test and culling behind, so the
+    // GPU state is put back for the tiles right after.
+    PortFrame3D::TopDownLighting();
+    if (PortFrame3D::TopDownLit())
+    {
+        gl.glDisable(GL_DEPTH_TEST);
+        gl.glDisable(GL_CULL_FACE);
+        BindTarget();
+    }
     mStateValid = false;
     mHeatVerts.clear();
     mHeatDraws.clear();
@@ -1578,6 +1688,9 @@ void GLRenderer::BeginScene()
 void GLRenderer::EndScene()
 {
     Flush();
+    // reG2-3D: the frame dump the test harness asks for (REG2_3D_API "shot <path>", REG2_3D_FULLSHOT) — the picture
+    // that actually reaches the screen.
+    PortPass3D::DumpFullFrame(this, mFbo, mTargetW, mTargetH);
 }
 
 // Draws after this only inside the rectangle (logical pixels, top left origin, as Clear's), the whole frame again for
@@ -1634,7 +1747,7 @@ void GLRenderer::CreateLightGrid()
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     }
     // Every light in every cell at most.
-    const s32 rows = kMaxLights * kLightGrid * kLightGrid / kLightIndexWidth;
+    const s32 rows = LightIndexRows();
     mLightCells.assign((size_t)kLightGrid * kLightGrid * 2, 0);
     mLightIndices.assign((size_t)kLightIndexWidth * rows, 0);
     gl.glActiveTexture(GL_TEXTURE0 + kLightCellUnit);
@@ -1886,6 +1999,8 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform1f(sp.mAo, mAoStrength);
         gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
         gl.glUniform3f(sp.mAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
+        // The water's clock (SceneWater's waves): the same seconds-since-start the 3D view's world uses.
+        gl.glUniform1f(sp.mTime, WaterClockSeconds());
     }
     if (!fresh && state == sp.mState)
     {
@@ -1896,6 +2011,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
     if (mActiveScene == kSceneEnhanced)
     {
         gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
+        gl.glUniform1f(sp.mWaterTile, (state & RS_WATER) ? 1.0f : 0.0f);
     }
     if (state & RS_PIXEL_EXACT)
     {
@@ -2030,6 +2146,26 @@ void GLRenderer::Flush()
         BindTarget();
         gl.glBindVertexArray(mVao);
         gl.glActiveTexture(GL_TEXTURE0);
+        if (mProgram)
+        {
+            // The shared core's own maps, on this view's units: the sun's shadow map (1, the box TopDownLighting
+            // rendered), the lamp atlas (4), the water's specular map (8). The near cascade (7) and the planar
+            // reflection (9) belong to the 3D view and stay unbound here — the core's own uShadowNearTexel and
+            // uReflectionOn are zero in this view, so nothing samples them. Bound once per frame, whatever program
+            // draws next; the samplers are the textures' own parameters, not a sampler object.
+            // The light grid (BinLights): whatever the 3D passes bound on its units is replaced before the tiles read it
+            // — a foreign texture there gave LightSum a wild count and hung the GPU.
+            const s32 units[7] = {1, 4, 7, PortScene::kWaterSpecMapUnit, 9, kLightCellUnit, kLightIndexUnit};
+            const GLuint textures[7] = {PortPass3D::ShadowTexture(), PortPass3D::LampShadowTexture(), 0,
+                                        PortScene::WaterSpecularMap(gl), 0, mLightCellTex, mLightIndexTex};
+            for (s32 k = 0; k < 7; k++)
+            {
+                gl.glActiveTexture(GL_TEXTURE0 + units[k]);
+                gl.glBindSampler(units[k], 0);
+                gl.glBindTexture(GL_TEXTURE_2D, textures[k]);
+            }
+            gl.glActiveTexture(GL_TEXTURE0);
+        }
         mBoundScene = -1;
         mEpoch++;
     }
@@ -2048,6 +2184,12 @@ void GLRenderer::Flush()
         {
             mBoundScene = program;
             gl.glUseProgram(mScene[program].mId);
+            if (program >= kSceneEnhanced)
+            {
+                // The sun, its shadow map, the lamp atlas and the eye (the top-down camera TopDownLighting sets):
+                // the core's numbers, the same call the 3D view makes for its own programs.
+                PortPass3D::UploadLight(gl, sSceneCore[program]);
+            }
         }
         const int smooth = mSmoothMagnify ? !(d.mState & RS_TEXELS)
                            : mOptions.mTextureFilter == 4 && (d.mState & RS_FILTER_LINEAR) ? 2

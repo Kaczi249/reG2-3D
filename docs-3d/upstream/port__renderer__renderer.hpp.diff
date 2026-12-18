@@ -1,0 +1,24 @@
+--- a/port/renderer/renderer.hpp
++++ b/port/renderer/renderer.hpp
+@@ -18,6 +18,11 @@
+     // Ambient occlusion (SetOcclusion) at the world position, wx, wy, wz: the share of the colour it darkens,
+     // 0 for none. With per pixel lighting, any value above 0 lets the shader split the light itself.
+     f32 ao;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a car's top-down sprite is drawn on the ground, under its own model's shadow
++    // in the sun map; the shadow query is taken this many cells above the sprite (the car's roof) instead of at its
++    // feet, so the car is lit as the roof catches the sun while the model's shadow still falls on the road around
++    // it. 0 for every other draw.
++    f32 carLift;
+ };
+ 
+ // Optional enhancements; all off is the faithful renderer.
+@@ -127,6 +132,9 @@
+     // Triangles just drawn that are hot (flames), level 0..1: their texture's bright, opaque texels go into the heat
+     // mask DrawHaze distorts over.
+     virtual void AddHeat(const RVertex*, s32, RTexture*, f32) {}
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): that texture is a water tile (PortWorld3D::IsWaterTexture) — the modern
++    // lighting mode ripples and reflects a surface drawn with it. A backend without the hint ignores it.
++    virtual void SetTextureWater(RTexture*, bool) {}
+ };
+ 
+ // Lets the render DLL find the backend from the SVideo pointer the game hands to gbh_InitDLL.

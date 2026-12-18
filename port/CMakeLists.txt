@@ -118,7 +118,7 @@ if(WIN32 AND GTA2_PORT_DIRECTX)
     target_compile_definitions(binkw32 PRIVATE BUILD_BINK)
 
     add_executable(gta2 WIN32 ${lib_src} ${ROOT}/test.cpp ${ROOT}/StdAfx.cpp
-        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp net/core/crc32.cpp ${CMAKE_CURRENT_LIST_DIR}/resources.rc)
+        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/testapi.cpp src/script_versions.cpp src/script_versions_data.cpp net/core/crc32.cpp ${CMAKE_CURRENT_LIST_DIR}/resources.rc)
     target_link_libraries(gta2 PRIVATE mss32 binkw32
         ddraw dinput dxguid dplayx winmm ole32 oleaut32 user32 gdi32 advapi32 version shell32 comdlg32)
     target_link_options(gta2 PRIVATE -static -static-libgcc -static-libstdc++ -lpthread)
@@ -132,7 +132,7 @@ else()
     file(GLOB renderer_src ${CMAKE_CURRENT_LIST_DIR}/renderer/*.cpp)
     add_library(gta2gl STATIC ${renderer_src})
     target_link_libraries(gta2gl PRIVATE SDL3::SDL3)
-
+    # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D build additions live in cmake3d.cmake
     # First-start setup (setup/): finds the game folder, or copies the game's data into the per-user
     # one. libarchive reads disc images and archives, unshield InstallShield cabinets: from the system,
     # or from GTA2_SETUP_DEPS_DIR (an install prefix with both built static, and zlib and xz, needed for MinGW).
@@ -219,7 +219,7 @@ else()
 
     list(FILTER lib_src EXCLUDE REGEX "/Source/(NetPlay|NetUi)\\.cpp$")
     set(gta2_src ${lib_src} ${net_game_src} ${ROOT}/test.cpp ${ROOT}/StdAfx.cpp
-        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp src/build_id.cpp ${compat_src})
+        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/testapi.cpp src/script_versions.cpp src/script_versions_data.cpp src/build_id.cpp ${compat_src})
     if(ANDROID)
         # libmain.so, whose SDL_main SDLActivity runs (android/README.md), with the touch controls.
         add_library(gta2 SHARED ${gta2_src} src/touch_controls.cpp)
@@ -346,3 +346,7 @@ else()
         endif()
     endif()
 endif()
+
+# reG2-3D: everything the 3D view adds to the build is in this file (extra sources, zlib, the asset staging), so the
+# port's own build script stays exactly as upstream wrote it. See docs-3d/UPSTREAM-3D.md.
+include("${CMAKE_CURRENT_LIST_DIR}/cmake3d.cmake")

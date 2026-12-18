@@ -120,6 +120,11 @@ class MapRenderer
     EXPORT void DrawGradientSlope();
     EXPORT void RenderFlatBlock();
     EXPORT void RenderBlockAt(s32& xpos, s32& ypos);
+#if defined(GTA2_PORT)
+    // reG2-3D: the per-layer values Draw() sets before it draws a layer's blocks (the block z, its top, the fixed
+    // point copy and the projection's depths), for a bake that runs the blocks itself.
+    void PortBeginLayer(u32 zLayer);
+#endif
     EXPORT void ClearDrawnTileCount();
     EXPORT void Draw();
 

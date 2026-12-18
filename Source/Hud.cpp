@@ -4,12 +4,17 @@
 // Port: AUTOSAVE, RETRY JOBS, the pause menu, the day and night cycle, the frame loop, TWIN STICK and the MINIMAP on
 // the HUD.
 #include "../port/src/autosave.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
+#include "../port/src/debug3d.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/pause_menu.hpp"
 #include "../port/src/day_night.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
+#include "../port/src/frame3d.hpp"
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/minimap.hpp"
+#include "../port/src/tpphud.hpp"
 #endif
 #include "hud_message_priority.hpp"
 #include "hud_brief_priority.hpp"
@@ -213,6 +218,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
 MATCH_FUNC(0x5cf730)
 void Hud_UnderRoofArrowMarker::Update()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): no arrow on the character in the 3D view. In the top-down view it says where
+    // the sprite is when a roof hides it; behind the character the model is drawn under that roof and seen, so the
+    // arrow was only a marker drawn over the character's own back.
+    if (PortFrame3D::TppActive())
+    {
+        mPedUnderSolid = false;
+        return;
+    }
+#endif
     Ped* pPed = gGame_0x40->mLocalPlayer->GetCameraModePed();
 
     if (!pPed || static_cast<u8>(pPed->IsInTrain()))
@@ -813,10 +828,9 @@ bool Hud_Arrow::UpdateTargets()
 
 #if defined(GTA2_PORT)
 // The zoom the port adds to the original's: CAMERA ZOOM, and CAR ZOOM in a car
-bool port_InVehicle();
 static Fix16 PortArrowZoom()
 {
-    return PortCameraZoom(port_InVehicle() ? PortCarCameraZoom(kFpOne_7064C4) : kFpOne_7064C4);
+    return PortCameraZoom(gGame_0x40->mLocalPlayer->mPlayerPed->get_car() ? PortCarCameraZoom(kFpOne_7064C4) : kFpOne_7064C4);
 }
 #endif
 
@@ -942,6 +956,30 @@ void Hud_Arrow::Service()
     if (t.mTargetType == ArrowTargetType::Player_6 && t.mPlayer->GetInUse() && t.mPlayer->IsWaitingToRespawn(t.mPlayer->mPlayerPed))
     {
         mTargets.mGangInfo.mIsVisible = false;
+        return;
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the arrow is pinned to the target and only comes up near it
+    // (TppArrow names the screen position and the heading); the top-down ring around the character, which the rest
+    // of this function places and rotates, has nothing to say from behind the character and is not drawn there.
+    if (PortFrame3D::TppActive())
+    {
+        mTargets.mGangInfo.mIsVisible = false;
+        if (!UpdateTargets() && CheckVisibility())
+        {
+            Fix16 playerX, playerY, playerZ;
+            gGame_0x40->mLocalPlayer->get_pos(&playerX, &playerY, &playerZ);
+            const ArrowTrace& trace = *mTargets.mCurrTarget;
+            const float target[3] = {trace.mAimX.ToFloat(), trace.mAimY.ToFloat(), trace.mAimZ.ToFloat()};
+            const float character[3] = {playerX.ToFloat(), playerY.ToFloat(), playerZ.ToFloat()};
+            float screenX = 0.0f, screenY = 0.0f, sinA = 0.0f, cosA = 0.0f;
+            if (PortFrame3D::TppArrow(target, character, &screenX, &screenY, &sinA, &cosA))
+            {
+                mScreenPosX = Fix16(screenX);
+                mScreenPosY = Fix16(screenY);
+                mRotation = Fix16::atan2_fixed(Fix16(sinA), Fix16(cosA));
+                mTargets.mGangInfo.mIsVisible = true;
+            }
+        }
         return;
     }
 #endif
@@ -3515,6 +3553,11 @@ void Hud_PauseScreen::DrawPause()
 MATCH_FUNC(0x5d6860)
 void Hud::DrawGui()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D: the behind-the-back view draws the whole frame itself here, on top of the world the game has drawn
+    // and under the HUD, which is all this function does.
+    PortFrame3D::PresentTpp();
+#endif
     if (!bSkip_user)
     {
         SetFullAmbient();
@@ -3524,6 +3567,8 @@ void Hud::DrawGui()
         // reticle with the HUD.
         PortMinimap::Draw();
         PortMinimap::DrawWaypointArrow();
+        // reG2-3D: the sprite of the car the crosshair rests on, above the radar (nothing in the top-down view).
+        PortTppHud::DrawAimedCar();
         PortDayNight::DrawClock();
         PortFrameLoop::DrawFps();
         PortAutosave::Draw();
@@ -3556,6 +3601,10 @@ void Hud::DrawGui()
         PortPauseMenu::Draw();
 #endif
     }
+#if defined(GTA2_PORT)
+    // reG2-3D: the agent's panel (REG2_3D_DEBUGMENU), last so nothing covers it.
+    PortDebug3D::DrawOverlay();
+#endif
 }
 
 MATCH_FUNC(0x5d69c0)

@@ -1,0 +1,18 @@
+--- a/port/compat/src/main.cpp
++++ b/port/compat/src/main.cpp
+@@ -10,6 +10,7 @@
+ #include <vector>
+ #include "../../net/net_main.hpp"
+ #include "../../src/net_hooks.hpp" // gPortCrashHook, gPortServer
++#include "crash_report.hpp" // reG2-3D: the crash report (crash_report.cpp)
+ #if defined(__ANDROID__)
+     // SDLActivity runs SDL_main from libmain.so.
+     #include <SDL3/SDL_main.h>
+@@ -219,6 +220,7 @@
+ 
+ int main(int argc, char** argv)
+ {
++    port_InstallWindowsCrashFilter(); // reG2-3D: the Windows half of the crash report (crash_report.cpp)
+     // Wine drops SDL_* variables before a Windows program sees them.
+     if (const char* driver = getenv("GTA2_AUDIO_DRIVER"))
+     {

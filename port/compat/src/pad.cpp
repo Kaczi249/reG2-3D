@@ -62,6 +62,8 @@ bool sMigrated;
 bool sMenuBlocked; // back from a game with a button or W, A, S or D still down: the menus wait for its release
 bool sAccelHeld; // RT held since the player drove or was getting into a vehicle: it attacks once pressed again
 bool sMouseAims; // the mouse was used in game after the pad
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the last mouse-moved frame
+unsigned long long sMouseMovedFrame; // the frame the mouse last moved on, 0 before it ever did
 bool sBackScores; // Back held in a network game's round
 bool sKeyDown[256]; // by DIK code
 unsigned sButtonsDown; // bit n: SDL mouse button n
@@ -342,6 +344,39 @@ void Stick(SDL_GamepadAxis x, SDL_GamepadAxis y, float* pX, float* pY)
     }
 }
 } // namespace
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the control-key helpers the 3D view reads
+// The key the game will see for a control (0 forward, 1 back, 2 left, 3 right): the registry's binding.
+void port_SwapControlKeys(int a, int b)
+{
+    if (a < 0 || b < 0 || a >= kNumBindings || b >= kNumBindings)
+    {
+        return;
+    }
+    const DWORD keyA = ReadControl("%d", a, kDefaultKeys[a] & 0xFF) & 0xFF;
+    const DWORD keyB = ReadControl("%d", b, kDefaultKeys[b] & 0xFF) & 0xFF;
+    WriteControl("%d", a, keyB);
+    WriteControl("%d", b, keyA);
+    // WriteValue bumps the registry generation, and KeyFor re-reads on a new generation.
+}
+
+unsigned long port_ControlKey(int control)
+{
+    return control >= 0 && control < kNumBindings ? KeyFor(control) : 0;
+}
+
+// The second key the port presses for a control (W, S, A, D by default): the one the player actually uses.
+unsigned long port_AltControlKey(int control)
+{
+    return control >= 0 && control < kNumBindings ? static_cast<unsigned long>(port_GetAltBinding(control)) : 0;
+}
+
+// The frame the mouse last moved on: the keyboard aim yields to a mouse that is actually being used, instead of
+// guessing from a cursor position that the game may quantise or pin.
+unsigned long long port_MouseMovedFrame(void)
+{
+    return sMouseMovedFrame;
+}
 
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY)
 {
@@ -676,6 +711,8 @@ void port_PadEvent(const SDL_Event& e)
             {
                 sMode = kMouseMode;
                 sMouseAims = sMouseAims || port_GameRunning();
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): the last mouse-moved frame
+                sMouseMovedFrame = port_FrameCount();
             }
             break;
         case SDL_EVENT_MOUSE_WHEEL:

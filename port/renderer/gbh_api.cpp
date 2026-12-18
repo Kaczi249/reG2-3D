@@ -1,8 +1,13 @@
 // gbh_* render API on top of IRenderer. Logic ported from GTA2Hax d3ddll.cpp; portable C++.
 #include "gbh_api.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
+#include "frame_lights.hpp"
 #include "port_exports.hpp"
 #include "cmdlog.hpp"
 #include "renderer.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
+#include "world3d_capture.hpp"
+#include "tdsprites_api.hpp"
 #include <algorithm>
 #include <float.h>
 #include <math.h>
@@ -699,6 +704,32 @@ void ExpandShadow(Vert* pVerts)
 // pOwn: a texture of the port's own instead of pTexture, its UVs normalised.
 void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 baseColour, RTexture* pOwn = NULL)
 {
+#if defined(GTA2_PORT)
+    // reG2-3D: a bake of the whole level runs through here. The game's own primitives are taken as they are — corners
+    // 0..2/3 are the projected ones, 4..7 the same corners in world coordinates — and nothing is drawn. Before the
+    // culling below on purpose: the bake wants every block, not only those on screen.
+    if (PortWorld3D::Capturing() && pTexture && !pOwn && (count == 3 || count == 4))
+    {
+        const int triangles = count == 4 ? 2 : 1;
+        for (int t = 0; t < triangles; t++)
+        {
+            const int corners[3] = {0, t + 1, t + 2};
+            float world[3][3];
+            float uv[3][2];
+            for (int c = 0; c < 3; c++)
+            {
+                world[c][0] = pVerts[corners[c] + 4].x;
+                world[c][1] = pVerts[corners[c] + 4].y;
+                world[c][2] = pVerts[corners[c] + 4].z;
+                uv[c][0] = pVerts[corners[c]].u;
+                uv[c][1] = pVerts[corners[c]].v;
+            }
+            const bool alphaCut = (flags & (FLAG_BLEND_ALPHA | FLAG_COLOUR_KEY | FLAG_BLEND_ADD)) != 0;
+            PortWorld3D::CaptureTriangle(pTexture, world, uv, alphaCut);
+        }
+        return;
+    }
+#endif
     if (gTraceScene && gSceneCount == gTraceScene)
     {
         Trace("draw", flags, pTexture, pVerts, count, baseColour);
@@ -782,7 +813,11 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     }
     const bool fullAmbient = gAmbient[0] == 255.0f && gAmbient[1] == 255.0f && gAmbient[2] == 255.0f;
     // Particles take the lights even at full ambient, where the smoke's own are the only ones (port_AddSmokeLight).
-    const bool lit = (flags & FLAG_LIGHTING) && (!fullAmbient || ((flags & FLAG_TINTED) && gNumLights));
+    // reG2-3D: with per pixel lighting the shader's own path (the sun, its shadow, the glint) has to run even at full
+    // ambient — at noon the game's ambient is 255 and the lit path used to switch off, which left the top-down view
+    // with no sun and no shadow from sunrise to sunset. The classic mode keeps the original's test unchanged.
+    const bool lit = (flags & FLAG_LIGHTING) &&
+                     (!fullAmbient || gRenderer->Options().mPerPixelLighting || ((flags & FLAG_TINTED) && gNumLights));
     const bool shadowLit = softShadow && !fullAmbient;
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
     // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
@@ -878,8 +913,19 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     {
         state |= RS_SHADOW;
     }
-
+    // reG2-3D: the tile set's own water tiles get the shared water shading (SceneWater in the shader core). The
+    // texture is the level's, and the bake's water list is read live: the top-down view may upload a tile before
+    // the 3D bake has run, and the flag has to be right when it does draw.
+    if (pTexture && PortWorld3D::IsWaterTexture(pTexture))
+    {
+        state |= RS_WATER;
+    }
     LogPrim(pVerts, count, state, pTexture, (flags & FLAG_INTERNAL_BLIT) != 0);
+
+    // reG2-3D: the car sprite's sun-shadow query is lifted to the roof (PortTdSprites::SetCarSpriteShadowLift in
+    // HideSprite, the height of the car's model that stands in the shadow map above it). The soft shadow quad the
+    // game draws just before the sprite keeps the value for the sprite itself: the lift is consumed once per sprite.
+    const f32 carLift = softShadow ? 0.0f : PortTdSprites::TakeCarSpriteShadowLift();
 
     RVertex rv[4];
     for (s32 i = 0; i < count; i++)
@@ -915,6 +961,7 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         rv[i].ao = occluded ? aoShare[i] : 0.0f;
         rv[i].lights[0] = lightList[0];
         rv[i].lights[1] = lightList[1];
+        rv[i].carLift = carLift;
     }
     RVertex tris[6];
     s32 n = 3;
@@ -967,6 +1014,13 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
     gRenderer->DrawTriangles(v, 6, 0, 0);
 }
 } // namespace
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the alpha variant of a sprite's texture, for the top-down shadow casters
+// (renderer/tdsprites.cpp) — the sprite's own silhouette, transparent texels and all.
+RTexture* port_ResolveAlphaTexture(STexture* pTexture)
+{
+    return Resolve(pTexture, kAlpha);
+}
 
 GBH_EXPORT void GTA2_CC ConvertColourBank(void*)
 {
@@ -1398,6 +1452,45 @@ void port_ClearSmokeLights()
     gLightsDirty = gLightsDirty || kept != gNumLights;
     gLightsVersion += kept != gNumLights;
     gNumLights = kept;
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
+// The lights of the frame just drawn: what LightSum adds up for the top-down tiles and sprites, handed to the 3D
+// view (frame_lights.hpp), so both views light the level from one list.
+int port_FrameLights(PortFrameLight* pOut, int max)
+{
+    static const bool sDbg = getenv("REG2_3D_LAMPDBG") != NULL;
+    static int sDbgFrame;
+    if (sDbg && (sDbgFrame++ % 30) == 7)
+    {
+        fprintf(stderr, "[framelights] %u submitted\n", gNumLights);
+        for (u32 i = 0; i < gNumLights && i < 4; i++)
+        {
+            const LightInternal& l = gLights[i];
+            fprintf(stderr, "[framelights] %u: flags %05x bright %.3f pos %.2f %.2f %.2f colour %.2f %.2f %.2f rad %.2f\n",
+                    i, l.mFlags, l.mBrightness, l.mX, l.mY, l.mZ, l.mR, l.mG, l.mB, l.mRadius);
+        }
+    }
+    int n = 0;
+    for (u32 i = 0; i < gNumLights && n < max; i++)
+    {
+        const LightInternal& l = gLights[i];
+        if ((l.mFlags & 0x30000) != 0x10000 || l.mCeiling == kSmokeOnly || l.mBrightness <= 0.0f)
+        {
+            continue;
+        }
+        PortFrameLight& out = pOut[n++];
+        out.mX = l.mX, out.mY = l.mY, out.mZ = l.mZ;
+        out.mR = l.mR * l.mBrightness;
+        out.mG = l.mG * l.mBrightness;
+        out.mB = l.mB * l.mBrightness;
+        out.mRadius = l.mRadius;
+        out.mCeiling = l.mCeiling;
+        out.mDirX = l.mDx, out.mDirY = l.mDy;
+        out.mWidth = l.mWidth;
+        out.mBeam = l.mBeam;
+    }
+    return n;
 }
 
 // HEAT HAZE (port/src/heat_haze.cpp) over the flames drawn so far.

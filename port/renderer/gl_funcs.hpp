@@ -86,7 +86,20 @@
     X(PFNGLUNIFORMBLOCKBINDINGPROC, glUniformBlockBinding)               \
     X(PFNGLFENCESYNCPROC, glFenceSync)                                     \
     X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync)                           \
-    X(PFNGLDELETESYNCPROC, glDeleteSync)
+    X(PFNGLDELETESYNCPROC, glDeleteSync)                                   \
+    /* reG2-3D: the entry points the 3D pass adds on top of upstream's list — depth/cull state, element draws, \
+       mipmaps and the matrix uniform. Appended at the end so the list stays one hunk (docs-3d/UPSTREAM-3D.md). */ \
+    X(PFNGLDEPTHMASKPROC, glDepthMask)                                     \
+    X(PFNGLCOLORMASKPROC, glColorMask)                                     \
+    X(PFNGLDEPTHFUNCPROC, glDepthFunc)                                     \
+    X(PFNGLCULLFACEPROC, glCullFace)                                       \
+    X(PFNGLGETTEXLEVELPARAMETERIVPROC, glGetTexLevelParameteriv)           \
+    X(PFNGLTEXPARAMETERFPROC, glTexParameterf)                             \
+    X(PFNGLGENERATEMIPMAPPROC, glGenerateMipmap)                           \
+    X(PFNGLDRAWELEMENTSPROC, glDrawElements)                               \
+    X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray)       \
+    X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv)                       \
+    X(PFNGLPOLYGONOFFSETPROC, glPolygonOffset)
 
 struct GLFuncs
 {

@@ -1,0 +1,109 @@
+// 3D models for the vehicles, loaded from <game folder>/{addons,assets}/models/**/*.glb, outside the game's own data.
+// Everything here is new: Source/ is untouched, and the game keeps drawing its sprites until a model is
+// found for a sprite, so a missing addons folder is not an error.
+#pragma once
+
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace PortModels3D
+{
+// One draw range: a glTF primitive, already unpacked to floats and to a 32 bit index buffer.
+struct Mesh
+{
+    std::vector<float> mPos;    // xyz
+    std::vector<float> mNrm;    // xyz, empty when the file has none
+    std::vector<float> mUv;     // uv, empty when the file has none
+    std::vector<uint32_t> mIdx;
+    int mMaterial;              // index into Model::mMaterials, -1 for none
+    // Skinning: four joints and four weights per vertex, empty on a rigid mesh (a car).
+    std::vector<int> mJoints;
+    std::vector<float> mWeights;
+    // The bounds the culling uses: computed from mPos, never from the winding order.
+    float mMin[3];
+    float mMax[3];
+};
+
+// A glTF material, reduced to what the renderer needs: a name, a base colour, and the atlas cell its
+// base colour texture is in (-1 when it has no texture or the atlas is not loaded).
+struct Material
+{
+    char mName[48];
+    float mBaseColor[4];
+    int mAtlasCell;
+    // A door panel's hinge end, from the material's glTF `extras.hinge`: 0 (or absent) is the front edge of the
+    // panel, 1 the rear edge. A bus's front door and a van's back doors hang on the rear one.
+    int mHinge;
+    // A door that lifts instead of swinging out on a vertical hinge (material extras `swing = "up"`): the renderer
+    // turns the panel about the roof line, so its underside comes up towards the sky (the Schmidt).
+    int mLift;
+};
+
+// One bone of a skinned model: its name, its parent in the hierarchy, the matrix that takes a vertex from the
+// model's rest pose into the bone's space, and its own rest transform.
+struct Joint
+{
+    char mName[32];
+    int mParent;
+    float mInverseBind[16];
+    float mRest[16];
+};
+
+// A whole model file: the meshes and the materials they name.
+struct Model
+{
+    std::vector<Mesh> mMeshes;
+    std::vector<Material> mMaterials;
+    std::vector<Joint> mJoints;   // empty: not skinned
+    std::string mError;
+    // What the file name says: a car model id or a pedestrian graphic type, and which of the two it is.
+    int mKind;    // 0 car, 1 ped
+    int mNumber;  // the number in the file name
+    // False when every UV in the file is the same point: the model was authored with flat material colours and a
+    // sheet would paint it a single texel's worth of colour (or discard it entirely when that texel is transparent).
+    bool mHasUv;
+};
+
+// Loads one .glb. False leaves *pModel empty and its mError set.
+bool Load(const char* path, Model* pModel);
+
+// Loads every .glb in a folder. Returns how many were loaded; a file that fails is skipped and counted
+// in *pFailed when that is not null.
+int LoadAll(const char* addonsModelsDir, std::vector<Model>* pModels, int* pFailed);
+
+// The one entry point the game calls once, at start: finds <game folder>/{addons,assets}/models next to the given
+// data folder, loads it, and logs a one line summary per model. Safe to call when the folder is absent.
+void LoadAtStartup(const char* dataFolder);
+
+// Walks `root` (up to `maxDepth` folders deep) looking for an "addons" or runtime "assets" folder that holds "models", and loads it.
+// Returns how many models were loaded, so the caller can stop at the first hit. A launch from a shortcut, a data
+// folder one level up and the per-user folder all end up working without the player setting a variable.
+int SearchAndLoad(const char* root, int maxDepth);
+
+// Looks a model up by what it is: a car model id, or a pedestrian graphic type. -1 when this district's
+// addons do not carry it.
+int FindCar(int carModel);
+int FindPed(int graphicType);
+
+// The n-th pedestrian model the addons carry. The game's ped_graphic_type is a per-kind index (0 civilian,
+// 1 character, 2 cop), while the files are named with the sprite-run offset RNC2 uses (0, 158, 316), so the
+// two are matched by order rather than by number.
+int FindPedByOrdinal(int ordinal);
+
+// An object model, authored in Blender and named after the map-object sprite it stands in for.
+int FindObject(int spriteIndex);
+// Vegetation: tree_0..2 (broadleaf, conifer, palm) and bush_0..1. -1 when the addons of this district lack them.
+int FindTree(int variant);
+int FindBush(int variant);
+
+// The addons folder the models were loaded from ("<game>/addons"), or null when there are none.
+const char* AddonsDirectory();
+
+// The model at an index, or null: indices are the order LoadAll produced, which is the file name order.
+const Model* Get(int index);
+
+// How many models are loaded, and the total triangle count, for the log and the debug overlay.
+int Count();
+long long Triangles();
+} // namespace PortModels3D

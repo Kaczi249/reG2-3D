@@ -1,0 +1,27 @@
+// A command socket for driving the running game from a script.
+//
+// REG2_3D_API=<port> listens on 127.0.0.1 and takes one command per line, answering each with one line ("ok ..." or
+// "err ..."). The transport knows nothing about the game: the frame code polls it once a frame (PortTestApi::Poll)
+// and answers the commands itself, so a test script can teleport the player, move the camera and ask for a
+// screenshot without the run being planned in advance through environment variables.
+#pragma once
+
+namespace PortTestApi
+{
+// Opens the listener on `port`. A second call is a no-op. True when the socket is up.
+bool Start(int port);
+// Runs every command waiting in the socket through `handler`, which writes the one-line answer. A handler that
+// leaves the answer empty keeps the command open: the frame code answers it later with Reply (a screenshot is
+// written at the end of the next composed frame).
+void Poll(void (*handler)(const char* pCommand, char* pReply, int replySize));
+// Answers the command being handled.
+void Reply(const char* pReply);
+
+// Asks the renderer to write the next composed frame to `pPath` (PNG). The command's answer waits for the file.
+void RequestShot(const char* pPath);
+// Called by the renderer when it composed a frame: copies the path asked for into `pPath` (empty when there is
+// none) and forgets it.
+void TakeShot(char* pPath, int size);
+// Called by the renderer once the file is written: answers the waiting command.
+void ShotDone(bool ok, const char* pPath);
+} // namespace PortTestApi

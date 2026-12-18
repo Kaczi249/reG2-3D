@@ -110,6 +110,19 @@ bool sWorldMoved;
 u32 sStatsSteps;
 u32 sStatsDraws;
 unsigned long long sStatsStart;
+// REG2_3D_PROF=1: the port's own loop timed as well, in milliseconds per frame over 120 frames - the swap with the
+// pacing wait before the frame, the game's drawing of the frame, the logic steps since the last draw, and how much
+// of the frame is nobody's work but the wait between the two (idle). frame3d.cpp's [prof] line splits the 3D pass
+// itself; the two together say which part of the frame the time is in.
+bool sProfOn;
+unsigned long long sProfStepNs;
+unsigned long long sProfPresentNs;
+unsigned long long sProfGameNs;
+unsigned long long sProfFrameStart;
+unsigned long long sProfTotalNs;
+unsigned long long sProfStepStart;
+unsigned long long sProfDrawStart;
+int sProfFrames;
 // SHOW FPS: the draws since sFpsStart, and sFps, their rate over the last half second.
 u32 sFpsDraws;
 unsigned long long sFpsStart;
@@ -300,6 +313,7 @@ void ApplySettings()
         const char* pTrace = getenv("GTA2_LOOP_TRACE");
         spTrace = pTrace && *pTrace ? fopen(pTrace, "w") : NULL;
         sStats = getenv("GTA2_LOOP_STATS") != NULL;
+        sProfOn = getenv("REG2_3D_PROF") != NULL;
         // Otherwise only the frontend's options menu hands them to the renderer, and skip_frontend never builds it.
         PortSettings::ApplyRenderOptions();
     }
@@ -408,13 +422,46 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     return kIdle;
 }
 
+
+void ProfFrame()
+{
+    const unsigned long long now = port_NowNs();
+    if (sProfFrameStart)
+    {
+        sProfTotalNs += now - sProfFrameStart;
+    }
+    sProfFrameStart = now;
+    if (++sProfFrames < 120)
+    {
+        return;
+    }
+    const double n = static_cast<double>(sProfFrames);
+    fprintf(stderr, "[prof-loop] frame %.2f ms = swap/wait %.2f + game draw %.2f + logic %.2f\n",
+            static_cast<double>(sProfTotalNs) * 1e-6 / n, static_cast<double>(sProfPresentNs) * 1e-6 / n,
+            static_cast<double>(sProfGameNs) * 1e-6 / n, static_cast<double>(sProfStepNs) * 1e-6 / n);
+    sProfFrames = 0;
+    sProfTotalNs = 0;
+    sProfStepNs = 0;
+    sProfPresentNs = 0;
+    sProfGameNs = 0;
+}
+
 void BeforeStep()
 {
+    if (sProfOn)
+    {
+        sProfStepStart = port_NowNs();
+    }
     PortInterp::Snapshot();
 }
 
 void AfterStep()
 {
+    if (sProfOn && sProfStepStart)
+    {
+        sProfStepNs += port_NowNs() - sProfStepStart;
+        sProfStepStart = 0;
+    }
     // GTA2_TEST_SCORE=<step>,...: an exploding score over the local player at those steps (the trace's test)
     static const char* sTestScore = getenv("GTA2_TEST_SCORE");
     for (const char* p = sTestScore; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")
@@ -493,6 +540,10 @@ void AfterStep()
 
 void BeginDraw()
 {
+    if (sProfOn)
+    {
+        sProfDrawStart = port_NowNs();
+    }
     sInDraw = true;
     sDrawSteps = sStepsSinceDraw;
     if (!Original())
@@ -505,12 +556,24 @@ void BeginDraw()
     }
     Trace('D');
     port_PresentContent(static_cast<unsigned long long>((sStepCount + static_cast<f64>(sAlpha)) * sStepNs));
+    if (sProfOn)
+    {
+        const unsigned long long now = port_NowNs();
+        sProfPresentNs += now - sProfDrawStart;
+        sProfDrawStart = now;
+    }
     PortView::BeginDraw();
     port_SetGameFlip(true);
 }
 
 void EndDraw()
 {
+    if (sProfOn)
+    {
+        const unsigned long long now = port_NowNs();
+        sProfGameNs += now - sProfDrawStart;
+        ProfFrame();
+    }
     port_SetGameFlip(false);
     PortInterp::Restore();
     sStepsSinceDraw = 0;
@@ -546,6 +609,11 @@ u32 StepsBeforeDraw()
 u32 StepCount()
 {
     return sStepCount;
+}
+
+u32 Fps()
+{
+    return sFps;
 }
 
 f32 DrawAlpha()

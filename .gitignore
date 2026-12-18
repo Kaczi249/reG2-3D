@@ -48,3 +48,19 @@ Source/_tu_harness_tmp*.cpp
 build.log
 /build_port
 /build_linux
+
+# reG2-3D: local working data, build trees and generated authoring pages
+/dumped/
+/build-3d*/
+/build_vc6/
+*.pyc
+*.pyo
+**/.gradle/
+/tools/.venv-upscale/
+/.venv-upscale/
+/assets/upscale/
+/assets/upscaled/
+# Only the two runtime sheets are part of the repo; the rest is regenerated from the game dump
+/assets/atlases/*
+!/assets/atlases/car.rgba
+!/assets/atlases/ped.rgba

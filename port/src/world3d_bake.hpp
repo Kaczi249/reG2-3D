@@ -1,0 +1,22 @@
+// The bake driver, alone in its own translation unit: MapRenderer's headers and the renderer's mirrored game structs
+// cannot be included side by side (the same DMA structures, defined twice), so the pass over the blocks lives here
+// and frame3d only asks for it.
+#pragma once
+
+namespace PortWorldBake
+{
+// Runs every block and level of the level through MapRenderer::RenderBlockAt with world3d capturing the triangles.
+// False when there is no level to read yet.
+bool Bake();
+
+// The kerb: the carriageway is drawn this far below the pavement so the street reads as a street. The map data knows
+// nothing about it, and nothing is written back. Zero until a bake has lowered the roads.
+float KerbDrop();
+
+// Whether the map's own traffic arrows mark this cell as carriageway: flat blocks only, a ramp keeps its slope.
+bool RoadCell(int x, int y, int level);
+
+// Re-registers the current tile textures that are water (the tile set can be reloaded, which makes the STexture
+// objects new): the top-down water flag compares pointers, so the list has to follow the live tile table.
+void RefreshWaterTextures();
+} // namespace PortWorldBake

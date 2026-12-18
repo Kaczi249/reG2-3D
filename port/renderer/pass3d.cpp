@@ -1,0 +1,2438 @@
+#include "pass3d.hpp"
+
+#include "gl_renderer.hpp"
+#include "../src/lighting3d.hpp"
+#include "../src/testapi.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <algorithm>
+#include <vector>
+#include <cmath>
+#include <zlib.h>
+
+namespace PortPass3D
+{
+namespace
+{
+GLRenderer* sRenderer;
+GLFuncs* sGl;
+Camera sCamera = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.577f, 16.0f / 9.0f, false};
+Sun sSun = {{0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {0.35f, 0.45f, 0.6f}, 0.76f};
+
+GLuint sFbo;
+GLuint sColourTex;
+GLuint sDepthTex;
+int sWidth;
+int sHeight;
+bool sReady;
+bool sFailed;
+bool sEs;
+
+// The sun's shadow map: a depth texture the size of the shadow target, and the box around the character the light
+// renders through. The box is the distance a shadow is drawn at.
+// 60 cells (turn 139) fixed the bias but put the box's own edge a block and a half away: past ~47 cells the shadow
+// faded out, so the far side of a street looked lit while the near side was in shade. 280 cells a side covers the
+// whole camera range (far plane 220, fade starts at 0.78 of the box = 218): the 8192 map gives a texel of 6.8 cm,
+// and the shader's bias follows the texel size (Shadow() in shader_common.cpp), so the larger box cannot bring back
+// the self-shadowing the old 140-cell box had — that one was the flat constant bias, not the extent. Phones keep
+// the 4096 map: the depth target is the largest allocation the pass owns and the phone's tile memory is the one
+// budget that has to hold.
+#if defined(__ANDROID__)
+const int kShadowSize = 4096;
+#else
+const int kShadowSize = 8192;
+#endif
+// The near cascade of the 3D view: the same 4096 map over 32 cells a side around the character — a texel of
+// 1.56 cm, close to the top-down view's density (26 cells), so a fence, a railing or a kerb keeps a sharp shadow
+// well down the street instead of the far box's 6.8 cm blur. The shader crossfades to the far map between 0.80 and
+// 0.96 of this box's edge (25.6 to 30.7 cells). The box was 48 cells: the world it has to draw grows with the
+// square of that, and the last 16 cells of it only held shadows the 8192 far map now draws nearly as finely.
+const float kNearShadowExtent = 32.0f;
+// The near cascade's map is half as wide as the far one on purpose: 4096 texels over 48 cells is 1.17 cm a texel,
+// sharper than the top-down view, while 8192 over that box would spend four times the depth fill for detail no
+// shadow edge can show. The far box needs the larger map (560 cells at 8192 = 6.8 cm); the near one does not.
+#if defined(__ANDROID__)
+const int kNearShadowSize = 2048;
+#else
+const int kNearShadowSize = 4096;
+#endif
+// The sun's box is REG2_3D_SHADOWEXTENT cells to each side (280 by default) with 20 cells of depth either side of
+// that for what casts into it: the extent is the distance a shadow is drawn at, so it is the one number to turn.
+// The box the caller last asked for (SetShadowExtent): 0 means the default from the switch.
+float sExtentOverride = 0.0f;
+bool sShadowNearPass;
+
+float ShadowExtentCells()
+{
+    static const bool sFromSwitch = [] {
+        const char* pSwitch = getenv("REG2_3D_SHADOWEXTENT");
+        return pSwitch && *pSwitch;
+    }();
+    static const float sExtent = [] {
+        const char* pSwitch = getenv("REG2_3D_SHADOWEXTENT");
+        const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 280.0f;
+        return value < 8.0f ? 8.0f : value;
+    }();
+    // During the near pass the geometry is projected and culled through its own box; the far extent is what the
+    // caller asked for in both lit and far passes.
+    if (sShadowNearPass)
+    {
+        return kNearShadowExtent;
+    }
+    // An explicit REG2_3D_SHADOWEXTENT wins over what a view asked for: it is the switch used to measure with.
+    return (!sFromSwitch && sExtentOverride > 0.0f) ? sExtentOverride : sExtent;
+}
+GLuint sShadowFbo;
+GLuint sShadowTex;
+bool sShadowCreated;
+bool sShadowPass;
+// The water's planar reflection target (same size as the frame) and the clip plane the mirror pass draws with.
+GLuint sReflectionFbo;
+GLuint sReflectionTex;
+GLuint sReflectionDepth;
+bool sReflectionCreated;
+bool sReflectionPass;
+bool sReflectionAvailable;
+bool sReflectionClipOn;
+float sReflectionClipZ;
+GLuint sNearShadowFbo;
+GLuint sNearShadowTex;
+bool sNearShadowCreated;
+// The lamps' maps: kLampShadowSlots perspective depth tiles in one 4x4 atlas. Each slot keeps the light it was last
+// drawn for, so the other lamps down the street keep their shadows instead of waiting to become the chosen one.
+// Tura 182 raised the tiles back to 1024 texels (4x3 atlas, 4096x3072) and the budget from 8 to 12 lamps at once,
+// so a close table or body no longer has its silhouette smeared over several shadow texels; the clock-driven
+// culling still only pays for the maps the frame's lights ask for.
+const int kLampShadowSize = 1024;
+const int kLampShadowTilesX = 4;
+const int kLampShadowTilesY = 4;
+const int kLampShadowAtlasW = kLampShadowSize * kLampShadowTilesX;
+const int kLampShadowAtlasH = kLampShadowSize * kLampShadowTilesY;
+GLuint sLampShadowFbo;
+GLuint sLampShadowTex;
+bool sLampShadowCreated;
+bool sLampShadowPass;
+int sLampPassSlot = -1;
+struct LampSlot
+{
+    bool mActive;
+    int mIndex;
+    Vec3 mPos;
+    // Where the depth camera stands for this slot. A beam stands at the light itself and looks along it; a plain lamp
+    // stands far above the light looking straight down (see BeginLampShadows), so mPos stays the light the shader
+    // matches slots by while the projection is the vertical one the game's own pool implies.
+    Vec3 mShadowPos;
+    Vec3 mRight;
+    Vec3 mUp;
+    Vec3 mFwd;
+    float mTan;
+    float mNear;
+    float mFar;
+    // How far from the slot's own centre the shadow pass has to draw casters (the pool's radius, not the far plane:
+    // a vertical lamp has its camera a hundred cells up, and culling by that would draw the whole city).
+    float mReach;
+};
+LampSlot sLampSlots[kLampShadowSlots];
+bool sSunShadowsEnabled = true;
+float sNight = 0.0f;
+float (*sLampGroundQuery)(float, float) = nullptr;
+Vec3 sLightRight = {1.0f, 0.0f, 0.0f};
+Vec3 sLightUp = {0.0f, 1.0f, 0.0f};
+Vec3 sLightFwd = {0.0f, 0.0f, 1.0f};
+Vec3 sLightCentre = {0.0f, 0.0f, 0.0f};
+
+
+PortShader::Program sPresentProgram;
+GLint pImage, pFlip;
+GLuint sVao;
+
+// The 3D view's post pass (depth of field, god rays, lens flare): the frame in sFbo, read through kPostFS and drawn
+// onto the game's own target. The scene shader is right where the surfaces are, this is the one place with the
+// finished picture and its depth.
+PortShader::Program sPostProgram;
+bool sPostActive;
+GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
+GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
+
+const char* kPostFS =
+    "in vec2 vUv;\n"
+    "uniform sampler2D uImage;\n"
+    "uniform sampler2D uDepth;\n"
+    "uniform vec2 uTexel;\n"
+    "uniform float uNear;\n"
+    "uniform float uFar;\n"
+    "uniform float uFocus;\n"
+    "uniform float uDof;\n"
+    "uniform float uRays;\n"
+    "uniform float uFlare;\n"
+    "uniform vec2 uSunUv;\n"
+    "uniform float uSunFront;\n"
+    "uniform vec3 uSunColour;\n"
+    "uniform float uTime;\n"
+    // Camera basis of this frame and of the previous one, for the per-pixel motion vectors of the motion blur: the
+    // world point under the pixel is rebuilt from the depth target and reprojected into the last frame's camera.
+    "uniform vec3 uEye;\n"
+    "uniform vec3 uRight;\n"
+    "uniform vec3 uUp;\n"
+    "uniform vec3 uFwd;\n"
+    "uniform vec2 uTan;\n"
+    "uniform vec3 uPrevEye;\n"
+    "uniform vec3 uPrevRight;\n"
+    "uniform vec3 uPrevUp;\n"
+    "uniform vec3 uPrevFwd;\n"
+    "uniform vec2 uPrevTan;\n"
+    "uniform float uBlur;\n"
+    "out vec4 oColour;\n"
+    "float Lin(float d)\n"
+    "{\n"
+    "  float z = d * 2.0 - 1.0;\n"
+    "  return 2.0 * uNear * uFar / max(uFar + uNear - z * (uFar - uNear), 1e-4);\n"
+    "}\n"
+    "float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }\n"
+    "void main()\n"
+    "{\n"
+    "  vec3 col = texture(uImage, vUv).rgb;\n"
+    "  float z = Lin(texture(uDepth, vUv).r);\n"
+    // Depth of field: the eye's focus is the character (uFocus, cells along the view); a surface off it is blurred
+    // by its circle of confusion with a small golden-angle disc of the scene (depth-aware so an edge does not smear
+    // the foreground across the background).
+    "  if (uDof > 0.001)\n"
+    "  {\n"
+    // The blur is kept off everything the player works with: the character and the street around him stay sharp
+    // (the first version blurred anything past twice the focus distance, so a car across the road and a sign over
+    // the roof came out smeared). Only what is far away softens (from six cells past the focus to forty-five), and
+    // something right against the lens.
+    "    float farCoc = smoothstep(6.0, 45.0, z - uFocus) * 0.60;\n"
+    "    float nearCoc = (1.0 - smoothstep(0.18 * uFocus, 0.55 * uFocus, z)) * 0.50;\n"
+    "    float coc = clamp(farCoc + nearCoc, 0.0, 1.0) * uDof;\n"
+    "    if (coc > 0.02)\n"
+    "    {\n"
+    "      vec2 rad = uTexel * (1.0 + coc * 9.0);\n"
+    "      vec3 acc = col;\n"
+    "      float wsum = 1.0;\n"
+    "      for (int i = 0; i < 10; i++)\n"
+    "      {\n"
+    "        float fi = float(i);\n"
+    "        float a = fi * 2.39996323;\n"
+    "        float r = sqrt((fi + 0.5) / 10.0);\n"
+    "        vec2 p = vUv + vec2(cos(a), sin(a)) * r * rad;\n"
+    "        float zs = Lin(texture(uDepth, p).r);\n"
+    "        float ws = max(1.0 - abs(zs - z) / max(z, 1.0) * 0.7, 0.12);\n"
+    "        acc += texture(uImage, p).rgb * ws;\n"
+    "        wsum += ws;\n"
+    "      }\n"
+    "      col = acc / wsum;\n"
+    "    }\n"
+    "  }\n"
+    // Motion blur: the world point under the pixel is rebuilt from the depth target (view depth from Lin, the ray from
+    // the camera basis) and carried into the previous frame's camera — the difference of the two screen positions is
+    // that point's motion on screen. The colour is the average along that vector (six taps, jittered per pixel so the
+    // banding of a fixed tap pattern does not show). A pixel whose reprojection lands behind the old camera is left
+    // alone; the sky (depth 1) only gets the rotation of the view.
+    "  if (uBlur > 0.001)\n"
+    "  {\n"
+    "    vec2 ndc = vUv * 2.0 - 1.0;\n"
+    "    vec3 world = uEye + uFwd * z + uRight * (ndc.x * uTan.x * z) + uUp * (ndc.y * uTan.y * z);\n"
+    "    vec3 rel = world - uPrevEye;\n"
+    "    float pz = dot(rel, uPrevFwd);\n"
+    "    if (pz > 0.05)\n"
+    "    {\n"
+    "      vec2 puv = vec2(0.5) + 0.5 * vec2(dot(rel, uPrevRight) / (pz * uPrevTan.x),\n"
+    "                                      dot(rel, uPrevUp) / (pz * uPrevTan.y));\n"
+    "      vec2 vel = (vUv - puv) * uBlur;\n"
+    // Clamp the streak by its length: a wall a hand's width from the lens reprojects across half the screen in one
+    // frame, and letting that through smeared the whole picture into one grey (the blur has to stay a streak, not a
+    // wash). 0.012 of the frame is about 30 pixels on a 2560 wide target.
+    "      float vl = length(vel);\n"
+    "      vel *= vl > 0.012 ? 0.012 / vl : 1.0;\n"
+    "      if (vl > 1e-5)\n"
+    "      {\n"
+    "        float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));\n"
+    "        vec3 acc = vec3(0.0);\n"
+    "        for (int i = 0; i < 8; i++)\n"
+    "        {\n"
+    "          float t = (float(i) + jitter) / 8.0 - 0.5;\n"
+    "          acc += texture(uImage, clamp(vUv + vel * t, vec2(0.0), vec2(1.0))).rgb;\n"
+    "        }\n"
+    "        col = acc / 8.0;\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  if (uSunFront > 0.0)\n"
+    "  {\n"
+    "    float inside = (uSunUv.x > -0.3 && uSunUv.x < 1.3 && uSunUv.y > -0.3 && uSunUv.y < 1.3) ? 1.0 : 0.0;\n"
+    "    float occ = texture(uDepth, clamp(uSunUv, vec2(0.0), vec2(1.0))).r;\n"
+    "    float vis = step(0.9995, occ) * inside * clamp(uSunFront, 0.0, 1.0);\n"
+    "    if (vis > 0.001)\n"
+    "    {\n"
+    // God rays: a short radial march toward the sun through the bright sky (the depth mask keeps buildings out of it).
+    "      if (uRays > 0.001)\n"
+    "      {\n"
+    "        vec2 dir = (clamp(uSunUv, vec2(0.0), vec2(1.0)) - vUv) / 12.0;\n"
+    "        vec3 acc = vec3(0.0);\n"
+    "        vec2 p = vUv;\n"
+    "        for (int i = 0; i < 12; i++)\n"
+    "        {\n"
+    "          p += dir;\n"
+    "          vec2 q = clamp(p, vec2(0.0), vec2(1.0));\n"
+    "          vec3 c = texture(uImage, q).rgb;\n"
+    "          float m = max(Luma(c) - 0.86, 0.0) * step(0.9995, texture(uDepth, q).r);\n"
+    "          acc += c * m;\n"
+    "        }\n"
+    "        col += acc / 12.0 * uSunColour * (uRays * vis * 0.45);\n"
+    "      }\n"
+    // Lens flare: a warm halo around the sun and a row of tinted ghosts mirrored through the screen centre, the
+    // classic lens signature; the same visibility as the rays (a sun behind a building has none).
+    "      if (uFlare > 0.001)\n"
+    "      {\n"
+    "        vec2 s = clamp(uSunUv, vec2(0.0), vec2(1.0));\n"
+    "        float d = length(vUv - s);\n"
+    "        float halo = exp(-d * 12.0) * 0.12 + exp(-d * 4.0) * 0.025;\n"
+    "        col += uSunColour * halo * (uFlare * vis);\n"
+    "        vec2 v = s - 0.5;\n"
+    "        for (int i = 0; i < 5; i++)\n"
+    "        {\n"
+    "          float k = 0.35 + 0.42 * float(i);\n"
+    "          vec2 g = 0.5 - v * k;\n"
+    "          float gd = length(vUv - g);\n"
+    "          float disc = smoothstep(0.045 + 0.018 * float(i), 0.0, gd);\n"
+    "          vec3 tint = (i == 1 || i == 3) ? vec3(0.45, 0.72, 1.0) : vec3(1.0, 0.74, 0.42);\n"
+    "          col += tint * disc * (uFlare * vis * 0.045 * (1.0 - 0.12 * float(i)));\n"
+    "        }\n"
+    "      }\n"
+    "    }\n"
+    "  }\n"
+    "  oColour = vec4(clamp(col, 0.0, 1.0), 1.0);\n"
+    "}\n";
+
+
+// The weather: a preset is target state, and what the passes use is a blend towards it, so a change takes a few
+// seconds instead of snapping. The automatic cycle picks a new preset every few minutes.
+struct Preset
+{
+    Weather mKind;
+    WeatherState mState;
+};
+
+// sun, ambient, fog, cloud cover, zenith, horizon
+// The fog densities are the haze the 3D view adds to the distance; the top-down view has none, so clear weather
+// keeps it light enough that the same wall reads the same colour in both views (see SceneFog in scene_shader.cpp).
+const Preset kPresets[] = {
+    {Weather::Clear, {1.00f, 1.00f, 0.0024f, 0.22f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}},
+    {Weather::Overcast, {0.45f, 0.80f, 0.0060f, 0.85f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}},
+    {Weather::Fog, {0.30f, 0.70f, 0.0200f, 0.60f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}},
+    {Weather::Rain, {0.20f, 0.60f, 0.0100f, 1.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}},
+};
+
+const Preset* sTarget = &kPresets[0];
+WeatherState sCurrent = kPresets[0].mState;
+float sChangedAt;
+bool sAutomatic;
+float sSkyTimeValue;
+float sAutoClock;
+int sAutoIndex;
+
+const Preset* FindPreset(const char* pName)
+{
+    if (!pName || !pName[0])
+    {
+        return nullptr;
+    }
+    const char* pNames[] = {"clear", "overcast", "fog", "rain"};
+    for (int i = 0; i < 4; i++)
+    {
+        if (strcmp(pName, pNames[i]) == 0)
+        {
+            return &kPresets[i];
+        }
+    }
+    return nullptr;
+}
+
+float Blend(float from, float to, float t)
+{
+    return from + (to - from) * t;
+}
+
+Vec3 BlendVec(const Vec3& from, const Vec3& to, float t)
+{
+    return {Blend(from.mX, to.mX, t), Blend(from.mY, to.mY, t), Blend(from.mZ, to.mZ, t)};
+}
+
+// The sky: a gradient rather than one flat colour, so the horizon can be what the fog fades into and the zenith stays
+// darker. Drawn first, before the geometry, and with the depth test off.
+const char* kSkyVS =
+    "out vec2 vUv;\n"
+    "void main()\n"
+    "{\n"
+    "  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+    "  vUv = (p + 1.0) * 0.5;\n"
+    "  gl_Position = vec4(p, 0.0, 1.0);\n"
+    "}\n";
+
+// The sky is a gradient with the sun on it and a slow cloud layer, drawn from the camera's own rays so it turns with
+// the view: one full screen triangle, the ray per pixel rebuilt from the camera basis.
+const char* kSkyFS =
+    "in vec2 vUv;\n"
+    "uniform vec3 uTop;\n"
+    "uniform vec3 uHorizon;\n"
+    "uniform vec3 uSunDir;\n"
+    "uniform vec3 uSunColour;\n"
+    "uniform vec3 uRight;\n"
+    "uniform vec3 uUp;\n"
+    "uniform vec3 uFwd;\n"
+    "uniform float uTanHalf;\n"
+    "uniform float uAspect;\n"
+    "uniform float uClouds;\n"
+    "uniform float uTime;\n"
+    "uniform float uDay;\n"
+    "uniform float uHoleView;\n"
+    "uniform vec3 uEye;\n"
+    "out vec4 oColour;\n"
+    "\n"
+    "float Hash(vec2 p)\n"
+    "{\n"
+    "  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);\n"
+    "}\n"
+    "float Noise(vec2 p)\n"
+    "{\n"
+    "  vec2 i = floor(p), f = fract(p);\n"
+    "  f = f * f * (3.0 - 2.0 * f);\n"
+    "  return mix(mix(Hash(i), Hash(i + vec2(1, 0)), f.x), mix(Hash(i + vec2(0, 1)), Hash(i + vec2(1, 1)), f.x),\n"
+    "             f.y);\n"
+    "}\n"
+    "float Fbm(vec2 p)\n"
+    "{\n"
+    "  float v = 0.0, a = 0.5;\n"
+    "  for (int i = 0; i < 5; i++) { v += a * Noise(p); p *= 2.03; a *= 0.5; }\n"
+    "  return v;\n"
+    "}\n"
+    "float Hash3(vec3 p)\n"
+    "{\n"
+    "  return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453);\n"
+    "}\n"
+    // The night sky's stars: one candidate per direction cell on the view sphere. The hash says whether a cell
+    // holds a star and where inside it the star sits, so the field is fixed to the sky, not to the camera, and
+    // every star is a round dot rather than a pixel of a noise sheet.
+    "float Stars(vec3 d, float time)\n"
+    "{\n"
+    "  vec3 g = d * 190.0;\n"
+    "  vec3 c = floor(g);\n"
+    "  vec3 f = fract(g) - 0.5;\n"
+    "  float h = Hash3(c);\n"
+    "  if (h < 0.973)\n"
+    "  {\n"
+    "    return 0.0;\n"
+    "  }\n"
+    "  vec3 off = (vec3(Hash3(c + vec3(1.3, 0.0, 0.0)), Hash3(c + vec3(0.0, 7.1, 0.0)),\n"
+    "                   Hash3(c + vec3(0.0, 0.0, 13.7))) - 0.5) * 0.6;\n"
+    "  vec3 q = f - off;\n"
+    "  float twinkle = 0.62 + 0.38 * sin(time * (1.3 + 2.4 * h) + h * 41.0);\n"
+    "  return smoothstep(0.045, 0.0, dot(q, q)) * twinkle * (0.5 + 0.5 * Hash3(c + vec3(23.0)));\n"
+    "}\n"
+    // The cloud layer: the same field the world's shading samples for the shadows on the ground (scene_shader.cpp,
+    // SceneCloudDensity): same drift, same warp, same scale, so a shadow on a roof lies under the cloud above it.
+    "float CloudDensity(vec2 p, float time, int octaves)\n"
+    "{\n"
+    "  vec2 wind = vec2(time * 0.55, time * 0.18);\n"
+    "  vec2 q = (p + wind) * (1.0 / 150.0);\n"
+    "  q += vec2(sin(time * 0.043), cos(time * 0.037)) * 0.35;\n"
+    "  float v = 0.0, a = 0.5;\n"
+    "  for (int i = 0; i < 5; i++)\n"
+    "  {\n"
+    "    if (i >= octaves) { break; }\n"
+    "    v += a * Noise(q);\n"
+    "    q = q * 2.07 + vec2(17.3, 9.1);\n"
+    "    a *= 0.5;\n"
+    "  }\n"
+    "  float cover = clamp(uClouds, 0.0, 1.0);\n"
+    "  float lo = mix(0.70, 0.26, cover);\n"
+    "  float hi = lo + mix(0.30, 0.16, cover);\n"
+    "  return smoothstep(lo, hi, v);\n"
+    "}\n"
+    "void main()\n"
+    "{\n"
+    "  float day = clamp(uDay, 0.0, 1.0);\n"
+    "  vec2 ndc = vUv * 2.0 - 1.0;\n"
+    "  vec3 ray = normalize(uFwd + uRight * (ndc.x * uTanHalf * uAspect) + uUp * (ndc.y * uTanHalf));\n"
+    "  float up = clamp(ray.z, 0.0, 1.0);\n"
+    "  vec3 colour = mix(uHorizon, uTop, pow(up, 0.70));\n"
+    "  // A low glow on the horizon toward the sun (the moon after dark) so the dome reads as air rather than as a\n"
+    "  // two-colour ramp: strongest at the horizon and vanishing before the zenith.\n"
+    "  vec2 sunFlat = normalize(uSunDir.xy + vec2(1e-4, 0.0));\n"
+    "  vec2 rayFlat = normalize(ray.xy + vec2(1e-4, 0.0));\n"
+    "  float toward = max(dot(rayFlat, sunFlat), 0.0);\n"
+    "  colour += uSunColour * pow(toward, 5.0) * (1.0 - up) * (1.0 - up) * (0.02 + 0.16 * day);\n"
+    "  // Stars: only after dark and above the horizon, added before the cloud march so the cloud's transmittance\n"
+    "  // dims them like the sky behind it.\n"
+    "  if (day < 0.75)\n"
+    "  {\n"
+    "    float starFade = (1.0 - smoothstep(0.0, 0.75, day)) * smoothstep(0.02, 0.24, ray.z);\n"
+    "    colour += vec3(0.82, 0.88, 1.0) * (Stars(normalize(ray), uTime) * starFade);\n"
+    "  }\n"
+    "  // The sun by day, the moon at night: a crisp disc with a soft edge, a tight halo and a wide glow. The night\n"
+    "  // tint is close to 1 (it only cools the colour), so the brightness has to follow uDay, not the tint.\n"
+    "  float sun = max(dot(ray, uSunDir), 0.0);\n"
+    "  float sunFade = smoothstep(-0.05, 0.12, ray.z);\n"
+    "  float disc = smoothstep(0.99990, 0.99997, sun);\n"
+    "  float halo = pow(sun, 110.0) * (0.10 + 0.30 * day);\n"
+    "  float glare = pow(sun, 12.0) * (0.015 + 0.05 * day);\n"
+    "  vec3 sunDiscColour = mix(uSunColour, vec3(1.0, 0.95, 0.84), 0.55 * day);\n"
+    "  colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * sunFade;\n"
+    "  // Clouds: a slab of cloud 120..160 cells above the eye, marched in ten jittered steps. The field is the one\n"
+    "  // the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud; the column has a\n"
+    "  // flat dense base and a top that thins into wisps, so the layer reads as cumulus rather than as one grey sheet.\n"
+    "  // Each sample's density toward the sun is its own little shadow (two distances: the crisp bright edge and the\n"
+    "  // soft body), the sun-facing rim gets a silver lining, and what the march accumulates dims the sky behind it\n"
+    "  // (transmittance) instead of pasting an opaque sprite over it.\n"
+    "  if (ray.z > 0.015 && uClouds > 0.01)\n"
+    "  {\n"
+    "    float h0 = 120.0;\n"
+    "    float thick = 40.0;\n"
+    "    float t0 = h0 / ray.z;\n"
+    "    float t1 = (h0 + thick) / ray.z;\n"
+    "    float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
+    "    float dt = (t1 - t0) / 10.0;\n"
+    "    vec3 accum = vec3(0.0);\n"
+    "    float trans = 1.0;\n"
+    "    vec3 shade = mix(uHorizon * 0.72, uTop * 0.86, 0.42);\n"
+    // A cloud is lit by the sun it stands under and, after dark, only faintly by the moon: the cloud colour follows
+    // the clock's day weight (uDay), never the sun's tint — the tint stays near 1 all night, so a luminance test on
+    // it read the moon as a noon sun and left the whole layer white over a dark street.
+    "    vec3 dayLit = mix(uHorizon, vec3(1.0), 0.35) * 1.12 + uSunColour * 0.06;\n"
+    "    vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);\n"
+    "    vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));\n"
+    "    float fwd = max(dot(normalize(ray), uSunDir), 0.0);\n"
+    "    for (int i = 0; i < 10; i++)\n"
+    "    {\n"
+    "      float t = t0 + dt * (float(i) + jitter);\n"
+    "      float h = clamp((t * ray.z - h0) / thick, 0.0, 1.0);\n"
+    "      vec2 p = uEye.xy + ray.xy * t;\n"
+    "      float profile = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.42, 1.0, h));\n"
+    "      float d = CloudDensity(p, uTime, 5) * profile;\n"
+    "      if (d > 0.01)\n"
+    "      {\n"
+    "        float dl = CloudDensity(p + uSunDir.xy * 10.0, uTime, 4) * profile;\n"
+    "        float dl2 = CloudDensity(p + uSunDir.xy * 34.0, uTime, 3) * 0.6 * profile;\n"
+    "        float lit = exp(-(dl * 1.8 + dl2 * 1.4));\n"
+    "        vec3 c = mix(shade, sunLit, 0.16 + 0.84 * lit);\n"
+    "        c += uSunColour * pow(fwd, 6.0) * (1.0 - lit) * (0.05 + 0.40 * day);\n"
+    "        float a = 1.0 - exp(-d * 0.06 * dt);\n"
+    "        accum += trans * a * c;\n"
+    "        trans *= 1.0 - a;\n"
+    "      }\n"
+    "    }\n"
+    "    // The slab thins into the horizon haze instead of ending on a hard band just above it.\n"
+    "    colour = mix(colour, colour * trans + accum, smoothstep(0.015, 0.10, ray.z));\n"
+    "  }\n"
+    "  // Below the horizon there is no sky: the map's empty cells look down into this, and a sky there read as a bright\n"
+    "  // hole in the ground. The band is narrow and it ends near black, because a cell the map leaves empty is the\n"
+    "  // original view's black void, and a soft horizon colour there read as a wall whose texture never loaded.\n"
+    "  colour *= 1.0 - 0.93 * smoothstep(0.0, 0.06, -ray.z);\n"
+    "  // REG2_3D_HOLEVIEW: below the horizon is where a missing piece of the level shows through, so it is painted\n"
+    "  // magenta and the gaps can be counted instead of hunted for in a screenshot.\n"
+    "  if (uHoleView > 0.5 && ray.z < -0.005) { colour = vec3(1.0, 0.0, 1.0); }\n"
+    "  oColour = vec4(colour, 1.0);\n"
+    "}\n";
+
+PortShader::Program sSkyProgram;
+GLint sSkyTop, sSkyHorizon, sSkySunDir, sSkySunColour, sSkyRight, sSkyUp, sSkyFwd, sSkyTanHalf, sSkyAspect;
+GLint sSkyClouds, sSkyTime, sSkyDay, sSkyHoleView, sSkyEye;
+GLuint sSkyVao;
+
+
+// The composite: one full screen triangle from gl_VertexID. uFlipY is -1 into the game's own target, whose rows are
+// stored the other way round from this pass' (its Present samples them with a flip of its own), and 1 into the window.
+const char* kPresentVS =
+    "out vec2 vUv;\n"
+    "uniform float uFlipY;\n"
+    "void main()\n"
+    "{\n"
+    "  vec2 p = vec2((gl_VertexID == 1) ? 3.0 : -1.0, (gl_VertexID == 2) ? 3.0 : -1.0);\n"
+    "  vUv = (p + 1.0) * 0.5;\n"
+    "  gl_Position = vec4(p.x, p.y * uFlipY, 0.0, 1.0);\n"
+    "}\n";
+
+const char* kPresentFS =
+    "in vec2 vUv;\n"
+    "uniform sampler2D uImage;\n"
+    "out vec4 oColour;\n"
+    "void main()\n"
+    "{\n"
+    "  oColour = texture(uImage, vUv);\n"
+    "}\n";
+
+bool CreateShadowTarget(const GLFuncs& gl)
+{
+    if (sShadowCreated)
+    {
+        return true;
+    }
+    gl.glGenTextures(1, &sShadowTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kShadowSize, kShadowSize, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glGenFramebuffers(1, &sShadowFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sShadowFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sShadowTex, 0);
+    // Depth only: without this the framebuffer is incomplete for want of a colour attachment.
+    const GLenum none = GL_NONE;
+    gl.glDrawBuffers(1, &none);
+    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "[render3d] shadow framebuffer incomplete: 0x%x\n", status);
+        return false;
+    }
+    sShadowCreated = true;
+    return true;
+}
+
+bool CreateNearShadowTarget(const GLFuncs& gl)
+{
+    if (sNearShadowCreated)
+    {
+        return true;
+    }
+    gl.glGenTextures(1, &sNearShadowTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sNearShadowTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kNearShadowSize, kNearShadowSize, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glGenFramebuffers(1, &sNearShadowFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sNearShadowFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sNearShadowTex, 0);
+    const GLenum none = GL_NONE;
+    gl.glDrawBuffers(1, &none);
+    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "[render3d] near shadow framebuffer incomplete: 0x%x\n", status);
+        return false;
+    }
+    sNearShadowCreated = true;
+    return true;
+}
+
+namespace
+{
+// The frame's moving lights, kept here so every program uploads the same set. A street at night has a lamp every
+// few cells, so the budget has to hold the nearest dozen of them and the traffic on top.
+const int kMaxDynamicLights = 256;
+DynamicLight sDynamicLights[kMaxDynamicLights];
+int sDynamicCount;
+// Bounds of each group of kDynLightGroup lights, in the order the shader loops them: xyz centre, w radius. Packed
+// as four floats so UploadLight hands it straight to glUniform4f.
+float sDynamicGroup[kDynGroups][4];
+} // namespace
+
+bool CreateLampTarget(const GLFuncs& gl)
+{
+    if (sLampShadowCreated)
+    {
+        return true;
+    }
+    gl.glGenTextures(1, &sLampShadowTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sLampShadowTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kLampShadowAtlasW, kLampShadowAtlasH, 0,
+                    GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glGenFramebuffers(1, &sLampShadowFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sLampShadowFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sLampShadowTex, 0);
+    const GLenum none = GL_NONE;
+    gl.glDrawBuffers(1, &none);
+    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "[render3d] lamp shadow framebuffer incomplete: 0x%x\n", status);
+        return false;
+    }
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        sLampSlots[slot] = {};
+        sLampSlots[slot].mIndex = -1;
+    }
+    sLampShadowCreated = true;
+    return true;
+}
+
+bool CreateTarget(const GLFuncs& gl)
+{
+    gl.glGenTextures(1, &sColourTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sWidth, sHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+
+    // A depth *texture*: the port's function table has no plain glRenderbufferStorage, and a texture attachment
+    // needs nothing the table does not already have.
+    gl.glGenTextures(1, &sDepthTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, sWidth, sHeight, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+
+    gl.glGenFramebuffers(1, &sFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sColourTex, 0);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sDepthTex, 0);
+    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x\n", status);
+        return false;
+    }
+    return true;
+}
+
+int sReflectionW, sReflectionH;
+
+// The mirror target is half the frame's size: the water samples it through waves that bend the lookup and a blur
+// across three texels, so its own resolution never shows, and the pass costs a quarter of the fill (the mirror was
+// the frame's second scene, measured at a third of the frame with REG2_3D_PROF before the trim).
+int ReflectionWidth()
+{
+    return sWidth / 2 > 0 ? sWidth / 2 : 1;
+}
+
+int ReflectionHeight()
+{
+    return sHeight / 2 > 0 ? sHeight / 2 : 1;
+}
+
+bool CreateReflectionTarget(const GLFuncs& gl)
+{
+    if (sReflectionCreated && sReflectionW == ReflectionWidth() && sReflectionH == ReflectionHeight())
+    {
+        return true;
+    }
+    if (sReflectionCreated)
+    {
+        gl.glDeleteTextures(1, &sReflectionTex);
+        gl.glDeleteTextures(1, &sReflectionDepth);
+        gl.glDeleteFramebuffers(1, &sReflectionFbo);
+        sReflectionCreated = false;
+    }
+    const int reflectW = ReflectionWidth();
+    const int reflectH = ReflectionHeight();
+    gl.glGenTextures(1, &sReflectionTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sReflectionTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, reflectW, reflectH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glGenTextures(1, &sReflectionDepth);
+    gl.glBindTexture(GL_TEXTURE_2D, sReflectionDepth);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, reflectW, reflectH, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glGenFramebuffers(1, &sReflectionFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sReflectionFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sReflectionTex, 0);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sReflectionDepth, 0);
+    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (status != GL_FRAMEBUFFER_COMPLETE)
+    {
+        fprintf(stderr, "[render3d] reflection framebuffer incomplete: 0x%x\n", status);
+        return false;
+    }
+    sReflectionCreated = true;
+    sReflectionW = reflectW;
+    sReflectionH = reflectH;
+    return true;
+}
+
+// Writes whatever is in the back buffer, bottom row first, in the little "RGBA, w, h, rows" form the frame tools read.
+void WriteRgba(const char* pPath, const std::vector<unsigned char>& pixels, int width, int height)
+{
+    FILE* pFile = fopen(pPath, "wb");
+    if (!pFile)
+    {
+        return;
+    }
+    const unsigned int size[2] = {static_cast<unsigned int>(width), static_cast<unsigned int>(height)};
+    fwrite("RGBA", 1, 4, pFile);
+    fwrite(size, sizeof(unsigned int), 2, pFile);
+    for (int y = height - 1; y >= 0; y--)
+    {
+        fwrite(&pixels[static_cast<size_t>(y) * static_cast<size_t>(width) * 4], 1, static_cast<size_t>(width) * 4,
+               pFile);
+    }
+    fclose(pFile);
+}
+
+// Straight 8-bit RGBA PNG: every row filtered with 0 and deflated, so a screenshot comes out of the game ready to look
+// at instead of needing a conversion step.
+bool WritePng(const char* pPath, const std::vector<unsigned char>& pixels, int width, int height, bool flip)
+{
+    if (width <= 0 || height <= 0 || pixels.size() < static_cast<size_t>(width) * static_cast<size_t>(height) * 4)
+    {
+        return false;
+    }
+    const size_t stride = static_cast<size_t>(width) * 4;
+    std::vector<unsigned char> raw((stride + 1) * static_cast<size_t>(height));
+    for (int y = 0; y < height; y++)
+    {
+        unsigned char* pRow = &raw[static_cast<size_t>(y) * (stride + 1)];
+        pRow[0] = 0;
+        // A tall texture reads bottom row first and so comes out upside down: flip it here.
+        memcpy(pRow + 1, &pixels[static_cast<size_t>(flip ? height - 1 - y : y) * stride], stride);
+    }
+    uLongf packedSize = compressBound(static_cast<uLong>(raw.size()));
+    std::vector<unsigned char> packed(packedSize);
+    if (compress2(&packed[0], &packedSize, &raw[0], static_cast<uLong>(raw.size()), 6) != Z_OK)
+    {
+        return false;
+    }
+    FILE* pFile = fopen(pPath, "wb");
+    if (!pFile)
+    {
+        return false;
+    }
+    const auto put32 = [pFile](unsigned int value)
+    {
+        const unsigned char bytes[4] = {static_cast<unsigned char>(value >> 24), static_cast<unsigned char>(value >> 16),
+                                        static_cast<unsigned char>(value >> 8), static_cast<unsigned char>(value)};
+        fwrite(bytes, 1, 4, pFile);
+    };
+    const auto chunk = [&put32, pFile](const char* pType, const unsigned char* pData, unsigned int size)
+    {
+        put32(size);
+        uLong crc = crc32(0, Z_NULL, 0);
+        crc = crc32(crc, reinterpret_cast<const Bytef*>(pType), 4);
+        fwrite(pType, 1, 4, pFile);
+        if (size)
+        {
+            crc = crc32(crc, pData, size);
+            fwrite(pData, 1, size, pFile);
+        }
+        put32(static_cast<unsigned int>(crc));
+    };
+    static const unsigned char kSignature[8] = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    fwrite(kSignature, 1, 8, pFile);
+    unsigned char header[13];
+    header[0] = static_cast<unsigned char>(width >> 24);
+    header[1] = static_cast<unsigned char>(width >> 16);
+    header[2] = static_cast<unsigned char>(width >> 8);
+    header[3] = static_cast<unsigned char>(width);
+    header[4] = static_cast<unsigned char>(height >> 24);
+    header[5] = static_cast<unsigned char>(height >> 16);
+    header[6] = static_cast<unsigned char>(height >> 8);
+    header[7] = static_cast<unsigned char>(height);
+    header[8] = 8;  // bits per channel
+    header[9] = 6;  // colour type: truecolour with alpha
+    header[10] = 0; // deflate
+    header[11] = 0; // adaptive filtering
+    header[12] = 0; // no interlace
+    chunk("IHDR", header, 13);
+    chunk("IDAT", &packed[0], static_cast<unsigned int>(packedSize));
+    chunk("IEND", nullptr, 0);
+    fclose(pFile);
+    return true;
+}
+} // namespace
+
+namespace
+{
+// REG2_3D_SHADOWSHOT / REG2_3D_LAMPSHADOWSHOT: a depth map as a PGM. An ES context cannot read a depth attachment
+// back (glReadPixels takes colour formats only), so the read is checked and reported rather than written out as a
+// blank page that reads as "the pass rendered nothing".
+bool WriteDepthMap(const GLFuncs& gl, GLuint fbo, int size, const char* pPath, bool invert)
+{
+    std::vector<float> depths(static_cast<size_t>(size) * size);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl.glReadBuffer(GL_NONE);
+    gl.glReadPixels(0, 0, size, size, GL_DEPTH_COMPONENT, GL_FLOAT, &depths[0]);
+    const GLenum err = gl.glGetError();
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    if (err != 0)
+    {
+        fprintf(stderr, "[render3d] shadow map readback unsupported on this context (0x%x): no dump\n", err);
+        return false;
+    }
+    FILE* pFile = fopen(pPath, "wb");
+    if (!pFile)
+    {
+        return false;
+    }
+    fprintf(pFile, "P5\n%d %d\n255\n", size, size);
+    for (size_t i = 0; i < depths.size(); i++)
+    {
+        const float d = depths[i] < 0.0f ? 0.0f : (depths[i] > 1.0f ? 1.0f : depths[i]);
+        const unsigned char v = static_cast<unsigned char>((invert ? 1.0f - d : d) * 255.0f);
+        fwrite(&v, 1, 1, pFile);
+    }
+    fclose(pFile);
+    fprintf(stderr, "[render3d] shadow map written to %s\n", pPath);
+    return true;
+}
+} // namespace
+
+void SetRenderer(GLRenderer* pRenderer)
+{
+    sRenderer = pRenderer;
+    sGl = pRenderer ? const_cast<GLFuncs*>(&pRenderer->Funcs()) : nullptr;
+}
+
+GLRenderer* Renderer()
+{
+    return sRenderer;
+}
+
+const GLFuncs& Funcs()
+{
+    static GLFuncs sNone = {};
+    return sGl ? *sGl : sNone;
+}
+
+void SetCamera(const Camera& camera)
+{
+    sCamera = camera;
+}
+
+const Camera& GetCamera()
+{
+    return sCamera;
+}
+
+void SetSun(const Sun& sun)
+{
+    sSun = sun;
+}
+
+const Sun& GetSun()
+{
+    return sSun;
+}
+
+Sun EffectiveSun()
+{
+    Sun sun = sSun;
+    // The weather darkens the sun's shape (a cloudy noon has no crisp sun on a wall) and the level's own ambient,
+    // and never touches the top-down view's: those are the 3D view's own reading of the same level.
+    sun.mShadeLo = 1.0f - (1.0f - sun.mShadeLo) * sCurrent.mSunScale;
+    sun.mAmbient = {sun.mAmbient.mX * sCurrent.mAmbientScale, sun.mAmbient.mY * sCurrent.mAmbientScale,
+                    sun.mAmbient.mZ * sCurrent.mAmbientScale};
+    // The weather owns the sky's tint, the clock owns how much of it there is: without this the sky stayed daylight
+    // bright at midnight and a gap in the map read as a white hole. The clock's own sky brightness is the measure.
+    const float clockSky = (sSun.mSky.mX + sSun.mSky.mY + sSun.mSky.mZ) / 3.0f;
+    float dayness = clockSky / 0.42f;
+    dayness = dayness < 0.0f ? 0.0f : (dayness > 1.0f ? 1.0f : dayness);
+    const float skyScale = 0.05f + 0.95f * dayness;
+    sun.mSky = {sCurrent.mSkyHorizon.mX * skyScale, sCurrent.mSkyHorizon.mY * skyScale,
+                sCurrent.mSkyHorizon.mZ * skyScale};
+    return sun;
+}
+
+void SetWeather(const char* pName)
+{
+    if (strcmp(pName, "auto") == 0)
+    {
+        sAutomatic = true;
+        return;
+    }
+    const Preset* pPreset = FindPreset(pName);
+    if (pPreset && pPreset != sTarget)
+    {
+        sTarget = pPreset;
+        sAutomatic = false;
+        sChangedAt = 0.0f;
+    }
+}
+
+void UpdateWeather(float seconds)
+{
+    sSkyTimeValue += seconds;
+    sChangedAt += seconds;
+    if (sAutomatic)
+    {
+        sAutoClock += seconds;
+        if (sAutoClock > 180.0f)
+        {
+            sAutoClock = 0.0f;
+            sAutoIndex = (sAutoIndex + 1) % 4;
+            sTarget = &kPresets[sAutoIndex];
+        }
+    }
+    // Two and a half seconds to settle onto the new preset.
+    const float t = sChangedAt < 2.5f ? sChangedAt / 2.5f : 1.0f;
+    sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, t * 0.12f);
+    sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, t * 0.12f);
+    sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, t * 0.12f);
+    sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
+    sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
+}
+
+WeatherState GetWeather()
+{
+    return sCurrent;
+}
+
+bool Ensure(GLRenderer* pRenderer)
+{
+    if (sReady)
+    {
+        return true;
+    }
+    if (sFailed || !pRenderer)
+    {
+        return false;
+    }
+    SetRenderer(pRenderer);
+    const GLFuncs& gl = Funcs();
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    sEs = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+
+    sWidth = pRenderer->TargetWidth();
+    sHeight = pRenderer->TargetHeight();
+    if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
+    {
+        sFailed = true;
+        return false;
+    }
+
+    sPresentProgram = PortShader::Build(gl, sEs, kPresentVS, kPresentFS, "render3d/present");
+    if (!sPresentProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    sPostProgram = PortShader::Build(gl, sEs, kPresentVS, kPostFS, "render3d/post");
+    if (!sPostProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    qImage = PortShader::Uniform(gl, sPostProgram, "uImage");
+    qDepth = PortShader::Uniform(gl, sPostProgram, "uDepth");
+    qTexel = PortShader::Uniform(gl, sPostProgram, "uTexel");
+    qNear = PortShader::Uniform(gl, sPostProgram, "uNear");
+    qFar = PortShader::Uniform(gl, sPostProgram, "uFar");
+    qFocus = PortShader::Uniform(gl, sPostProgram, "uFocus");
+    qDof = PortShader::Uniform(gl, sPostProgram, "uDof");
+    qRays = PortShader::Uniform(gl, sPostProgram, "uRays");
+    qFlare = PortShader::Uniform(gl, sPostProgram, "uFlare");
+    qSunUv = PortShader::Uniform(gl, sPostProgram, "uSunUv");
+    qSunFront = PortShader::Uniform(gl, sPostProgram, "uSunFront");
+    qSunColour = PortShader::Uniform(gl, sPostProgram, "uSunColour");
+    qTime = PortShader::Uniform(gl, sPostProgram, "uTime");
+    qFlip = PortShader::Uniform(gl, sPostProgram, "uFlipY");
+    qEye = PortShader::Uniform(gl, sPostProgram, "uEye");
+    qRight = PortShader::Uniform(gl, sPostProgram, "uRight");
+    qUp = PortShader::Uniform(gl, sPostProgram, "uUp");
+    qFwd = PortShader::Uniform(gl, sPostProgram, "uFwd");
+    qTan = PortShader::Uniform(gl, sPostProgram, "uTan");
+    qPrevEye = PortShader::Uniform(gl, sPostProgram, "uPrevEye");
+    qPrevRight = PortShader::Uniform(gl, sPostProgram, "uPrevRight");
+    qPrevUp = PortShader::Uniform(gl, sPostProgram, "uPrevUp");
+    qPrevFwd = PortShader::Uniform(gl, sPostProgram, "uPrevFwd");
+    qPrevTan = PortShader::Uniform(gl, sPostProgram, "uPrevTan");
+    qBlur = PortShader::Uniform(gl, sPostProgram, "uBlur");
+    sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, kSkyFS, "render3d/sky");
+    if (!sSkyProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    sSkyTop = PortShader::Uniform(gl, sSkyProgram, "uTop");
+    sSkyHorizon = PortShader::Uniform(gl, sSkyProgram, "uHorizon");
+    sSkySunDir = PortShader::Uniform(gl, sSkyProgram, "uSunDir");
+    sSkySunColour = PortShader::Uniform(gl, sSkyProgram, "uSunColour");
+    sSkyRight = PortShader::Uniform(gl, sSkyProgram, "uRight");
+    sSkyUp = PortShader::Uniform(gl, sSkyProgram, "uUp");
+    sSkyFwd = PortShader::Uniform(gl, sSkyProgram, "uFwd");
+    sSkyTanHalf = PortShader::Uniform(gl, sSkyProgram, "uTanHalf");
+    sSkyAspect = PortShader::Uniform(gl, sSkyProgram, "uAspect");
+    sSkyClouds = PortShader::Uniform(gl, sSkyProgram, "uClouds");
+    sSkyTime = PortShader::Uniform(gl, sSkyProgram, "uTime");
+    sSkyDay = PortShader::Uniform(gl, sSkyProgram, "uDay");
+    sSkyHoleView = PortShader::Uniform(gl, sSkyProgram, "uHoleView");
+    sSkyEye = PortShader::Uniform(gl, sSkyProgram, "uEye");
+    gl.glGenVertexArrays(1, &sSkyVao);
+    pImage = PortShader::Uniform(gl, sPresentProgram, "uImage");
+    pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
+    gl.glGenVertexArrays(1, &sVao);
+    sReady = true;
+    return true;
+}
+
+bool Ready()
+{
+    return sReady;
+}
+
+void SetShadowLightBasis(const Vec3& centre)
+{
+    // The light looks along the sun, from a box centred on the character: right and up are any pair across that
+    // direction, and the world's own up keeps the map from tumbling as the sun moves.
+    const Sun sun = EffectiveSun();
+    Vec3 fwd = {-sun.mToSun.mX, -sun.mToSun.mY, -sun.mToSun.mZ};
+    const float len = sqrtf(fwd.mX * fwd.mX + fwd.mY * fwd.mY + fwd.mZ * fwd.mZ);
+    if (len > 1e-4f)
+    {
+        fwd.mX /= len;
+        fwd.mY /= len;
+        fwd.mZ /= len;
+    }
+    Vec3 right = {fwd.mY * 1.0f - fwd.mZ * 0.0f, fwd.mZ * 0.0f - fwd.mX * 1.0f, 0.0f};
+    float rightLen = sqrtf(right.mX * right.mX + right.mY * right.mY);
+    if (rightLen < 1e-4f)
+    {
+        right = Vec3{1.0f, 0.0f, 0.0f};
+        rightLen = 1.0f;
+    }
+    right.mX /= rightLen;
+    right.mY /= rightLen;
+    right.mZ /= rightLen;
+    const Vec3 up = {right.mY * fwd.mZ - right.mZ * fwd.mY, right.mZ * fwd.mX - right.mX * fwd.mZ,
+                     right.mX * fwd.mY - right.mY * fwd.mX};
+    sLightRight = right;
+    sLightUp = up;
+    sLightFwd = fwd;
+    sLightCentre = centre;
+}
+
+void BeginShadowState(const GLFuncs& gl, GLuint fbo, int size)
+{
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl.glViewport(0, 0, size, size);
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthFunc(GL_LESS);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    gl.glClear(GL_DEPTH_BUFFER_BIT);
+}
+
+void SetSunShadowsEnabled(bool enabled)
+{
+    sSunShadowsEnabled = enabled;
+}
+
+bool SunShadowsEnabled()
+{
+    return sSunShadowsEnabled;
+}
+
+void SetNight(float night)
+{
+    sNight = night < 0.0f ? 0.0f : (night > 1.0f ? 1.0f : night);
+}
+
+float Night()
+{
+    return sNight;
+}
+
+void SetLampGroundQuery(float (*pQuery)(float x, float y))
+{
+    sLampGroundQuery = pQuery;
+}
+
+bool BeginShadow(const Vec3& centre)
+{
+    if (!sReady || !sSunShadowsEnabled)
+    {
+        return false;
+    }
+    const GLFuncs& gl = Funcs();
+    if (!CreateShadowTarget(gl))
+    {
+        return false;
+    }
+    SetShadowLightBasis(centre);
+    sShadowPass = true;
+    sShadowNearPass = false;
+    BeginShadowState(gl, sShadowFbo, kShadowSize);
+    return true;
+}
+
+void EndShadow()
+{
+    if (!sReady)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    if (const char* pShot = getenv("REG2_3D_SHADOWSHOT"))
+    {
+        // The sun's depth map as a PGM, for checking that the pass rendered the level and not a blank page.
+        static bool sDone;
+        if (!sDone)
+        {
+            sDone = true;
+            WriteDepthMap(gl, sShadowFbo, kShadowSize, pShot, true);
+        }
+    }
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    sShadowPass = false;
+}
+
+bool BeginShadowNear(const Vec3& centre)
+{
+    if (!sReady || !sSunShadowsEnabled)
+    {
+        return false;
+    }
+    const GLFuncs& gl = Funcs();
+    if (!CreateNearShadowTarget(gl))
+    {
+        return false;
+    }
+    // Same sun and same basis as the far map, only the box is the 48 cells around the character: the shader can
+    // use one ProjectLight for both passes with the extent and depth range UploadLight hands it.
+    SetShadowLightBasis(centre);
+    sShadowPass = true;
+    sShadowNearPass = true;
+    BeginShadowState(gl, sNearShadowFbo, kNearShadowSize);
+    return true;
+}
+
+void EndShadowNear()
+{
+    if (!sReady)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    if (const char* pShot = getenv("REG2_3D_NEARSHADOWSHOT"))
+    {
+        static bool sDone;
+        if (!sDone)
+        {
+            sDone = true;
+            WriteDepthMap(gl, sNearShadowFbo, kNearShadowSize, pShot, true);
+        }
+    }
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    sShadowPass = false;
+    sShadowNearPass = false;
+}
+
+bool ShadowNearPass()
+{
+    return sShadowNearPass;
+}
+
+GLuint ShadowNearTexture()
+{
+    return sNearShadowCreated ? sNearShadowTex : 0;
+}
+
+int BeginLampShadows(const Vec3& centre)
+{
+    LampSlot previous[kLampShadowSlots];
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        previous[slot] = sLampSlots[slot];
+        sLampSlots[slot] = {};
+        sLampSlots[slot].mIndex = -1;
+    }
+    sLampShadowPass = false;
+    sLampPassSlot = -1;
+    if (!sReady || sDynamicCount <= 0)
+    {
+        return 0;
+    }
+    const GLFuncs& gl = Funcs();
+    if (!CreateLampTarget(gl))
+    {
+        return 0;
+    }
+    // Which lights: a pool is visible long before its lamp is the nearest one, so several nearby lamps need a map at
+    // once. Score by reach and brightness over distance from the character — never the camera — and give the
+    // previous frame's slots a small bonus so two similar lamps do not trade places every frame. The choice is the
+    // same in every camera direction: a lamp behind the camera keeps its shadow map, so turning the view shows the
+    // shadows that were already there instead of making them appear and disappear.
+    struct Candidate
+    {
+        int mIndex;
+        float mScore;
+    };
+    Candidate candidates[kMaxDynamicLights];
+    int count = 0;
+    for (int i = 0; i < sDynamicCount; i++)
+    {
+        const DynamicLight& light = sDynamicLights[i];
+        // The game's own sources include small ones: a headlight is a 1.2-cell beam, a muzzle flash or a burning
+        // body a 1.2-1.4-cell point light. They were left out by a flat 1.5-cell cut, which is why a car's lights
+        // never threw the shadows of what stood in front of them. Brake lights (0.45) stay out: their pool is
+        // smaller than a shadow texel.
+        const bool beam = light.mBeam > 0.5f;
+        // Headlight cones stay in the lighting pass (where their pools light the road) but do not get their own
+        // shadow tile: a 2.4-tan cone per beam filled six of the twelve slots and the AMD driver hung the whole
+        // lamp-shadow pass (ring gfx timeout) while projecting them. Point lights keep the shadow atlas.
+        if (beam || light.mRange < 1.1f)
+        {
+            continue;
+        }
+        const float dx = light.mPos.mX - centre.mX;
+        const float dy = light.mPos.mY - centre.mY;
+        const float dz = light.mPos.mZ - centre.mZ;
+        const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+        if (distance > light.mRange + (beam ? 9.0f : 18.0f))
+        {
+            continue;
+        }
+        // What the engine actually emits: the colour is already intensity times the day-night share. A dark or
+        // flickering-off lamp must not win a slot over a bright one, and a beam is what the driver sees the road by.
+        const float bright = light.mColour.mX * 0.30f + light.mColour.mY * 0.59f + light.mColour.mZ * 0.11f;
+        float score = (light.mRange / (distance + 1.0f)) * (0.15f + bright) * (beam ? 3.2f : 1.0f);
+        for (int slot = 0; slot < kLampShadowSlots; slot++)
+        {
+            if (!previous[slot].mActive)
+            {
+                continue;
+            }
+            const float px = light.mPos.mX - previous[slot].mPos.mX;
+            const float py = light.mPos.mY - previous[slot].mPos.mY;
+            const float pz = light.mPos.mZ - previous[slot].mPos.mZ;
+            if (px * px + py * py + pz * pz < 1.5f * 1.5f)
+            {
+                score *= 1.35f;
+                break;
+            }
+        }
+        candidates[count].mIndex = i;
+        candidates[count].mScore = score;
+        count++;
+    }
+    for (int i = 0; i < count; i++)
+    {
+        for (int j = i + 1; j < count; j++)
+        {
+            if (candidates[j].mScore > candidates[i].mScore)
+            {
+                const Candidate swap = candidates[i];
+                candidates[i] = candidates[j];
+                candidates[j] = swap;
+            }
+        }
+    }
+    const int active = count < kLampShadowSlots ? count : kLampShadowSlots;
+    bool slotTaken[kLampShadowSlots] = {};
+    for (int k = 0; k < active; k++)
+    {
+        const DynamicLight& light = sDynamicLights[candidates[k].mIndex];
+        int slot = -1;
+        for (int s = 0; s < kLampShadowSlots; s++)
+        {
+            if (previous[s].mActive && !slotTaken[s] && fabsf(light.mPos.mX - previous[s].mPos.mX) < 1.5f &&
+                fabsf(light.mPos.mY - previous[s].mPos.mY) < 1.5f &&
+                fabsf(light.mPos.mZ - previous[s].mPos.mZ) < 1.5f)
+            {
+                slot = s;
+                break;
+            }
+        }
+        if (slot < 0)
+        {
+            for (int s = 0; s < kLampShadowSlots; s++)
+            {
+                if (!slotTaken[s])
+                {
+                    slot = s;
+                    break;
+                }
+            }
+        }
+        if (slot < 0)
+        {
+            continue;
+        }
+        slotTaken[slot] = true;
+        LampSlot& out = sLampSlots[slot];
+        out.mActive = true;
+        out.mIndex = candidates[k].mIndex;
+        out.mPos = light.mPos;
+        out.mShadowPos = light.mPos;
+        // The light's own direction: a beam points along (mDirX, mDirY), tilted down a little so the cone reaches the
+        // road; a plain lamp shines straight down (its pool is under it).
+        Vec3 fwd;
+        if (light.mBeam > 0.5f)
+        {
+            fwd = {light.mDirX, light.mDirY, -0.35f};
+        }
+        else
+        {
+            fwd = {0.0f, 0.0f, -1.0f};
+        }
+        const float len = sqrtf(fwd.mX * fwd.mX + fwd.mY * fwd.mY + fwd.mZ * fwd.mZ);
+        if (len > 1e-4f)
+        {
+            fwd.mX /= len;
+            fwd.mY /= len;
+            fwd.mZ /= len;
+        }
+        Vec3 right = {fwd.mY, -fwd.mX, 0.0f};
+        float rightLen = sqrtf(right.mX * right.mX + right.mY * right.mY);
+        if (rightLen < 1e-4f)
+        {
+            right = {1.0f, 0.0f, 0.0f};
+            rightLen = 1.0f;
+        }
+        right.mX /= rightLen;
+        right.mY /= rightLen;
+        const Vec3 up = {right.mY * fwd.mZ - right.mZ * fwd.mY, right.mZ * fwd.mX - right.mX * fwd.mZ,
+                         right.mX * fwd.mY - right.mY * fwd.mX};
+        out.mRight = right;
+        out.mUp = up;
+        out.mFwd = fwd;
+        // The cone must cover the light's whole pool on the floor below it: a low lamp (0.5 cells over the road)
+        // with a fixed tan 6.0 covered only ~3 cells of a 5-cell pool, so its shadows ended on a straight line in
+        // the middle of the pool. The floor under the lamp comes from the map when available; the cone is the
+        // horizon distance of the light sphere over that height plus a margin for the PCF. A beam keeps its 60°.
+        float height = 1.2f;
+        if (sLampGroundQuery)
+        {
+            height = light.mPos.mZ - sLampGroundQuery(light.mPos.mX, light.mPos.mY);
+        }
+        if (height < 0.25f)
+        {
+            height = 0.25f;
+        }
+        if (light.mBeam > 0.5f)
+        {
+            out.mTan = 2.4f;
+            out.mNear = 0.08f;
+            // Cover the light's own reach and no more: the old 6-cell floor on a 1.2-cell headlight spread 1024
+            // texels over five times the distance the beam lights, wasting four fifths of the map. A small floor
+            // keeps the depth range valid while letting a short beam use the whole tile.
+            const float reach = light.mRange * 1.25f;
+            out.mFar = reach > 0.6f ? reach : 0.6f;
+            out.mReach = out.mFar + 1.0f;
+        }
+        else
+        {
+            // A plain lamp is a flat pool of light on the ground under it: the game's own LightSum has no direction
+            // for it (the light is a point with a reach, tiles inside get lit, tiles outside do not), and the 2D
+            // picture shows a disc under the lamp with no shadow at all. Projecting its depth map from the lamp head
+            // made the shadows point away from the lamp — a wall three cells off, a cable overhead or a car beside
+            // the post threw a shadow a cell or more long across the street — so the light no longer looked like it
+            // fell under the lamp. The camera therefore stands far above the light and looks straight down: the
+            // projection is a perspective so wide it is effectively orthographic, and every shadow sits under its
+            // caster. The tile is sized to the pool (the reach on the ground), which is also where the reach for
+            // culling comes from — not the far plane, a hundred cells up.
+            const float range = light.mRange;
+            const float pool = sqrtf(range * range - height * height > 0.25f ? range * range - height * height : 0.25f);
+            const float extent = pool + 0.9f;
+            const float lift = 120.0f;
+            out.mShadowPos = {light.mPos.mX, light.mPos.mY, (light.mPos.mZ - height) + lift};
+            out.mTan = extent / lift;
+            out.mNear = lift - 48.0f;
+            out.mFar = lift + 4.0f;
+            out.mReach = extent + 1.5f;
+        }
+    }
+    static int sDbgActive = -1;
+    static bool sDbgWasActive[kLampShadowSlots];
+    static Vec3 sDbgPos[kLampShadowSlots];
+    static int sDbgCount;
+    int activeNow = 0;
+    bool dbgChanged = sDbgActive < 0;
+    for (int s = 0; s < kLampShadowSlots; s++)
+    {
+        if (sLampSlots[s].mActive)
+        {
+            activeNow++;
+        }
+        const bool wasActive = sDbgWasActive[s];
+        if (sLampSlots[s].mActive != wasActive ||
+            (sLampSlots[s].mActive && (fabsf(sLampSlots[s].mPos.mX - sDbgPos[s].mX) > 0.05f ||
+                                       fabsf(sLampSlots[s].mPos.mY - sDbgPos[s].mY) > 0.05f ||
+                                       fabsf(sLampSlots[s].mPos.mZ - sDbgPos[s].mZ) > 0.05f)))
+        {
+            dbgChanged = true;
+        }
+    }
+    if (getenv("REG2_3D_LAMPSHADOWDBG") && (dbgChanged || (sDbgCount++ % 60) == 0))
+    {
+        fprintf(stderr, "[lampshadow] %d slots active\n", activeNow);
+        for (int s = 0; s < kLampShadowSlots; s++)
+        {
+            if (sLampSlots[s].mActive)
+            {
+                const DynamicLight& light = sDynamicLights[sLampSlots[s].mIndex];
+                fprintf(stderr, "[lampshadow]   slot %d: light %d at %.2f %.2f %.2f beam %d range %.1f\n", s,
+                        sLampSlots[s].mIndex, light.mPos.mX, light.mPos.mY, light.mPos.mZ,
+                        light.mBeam > 0.5f ? 1 : 0, sLampSlots[s].mFar);
+            }
+        }
+    }
+    sDbgActive = activeNow;
+    for (int s = 0; s < kLampShadowSlots; s++)
+    {
+        sDbgWasActive[s] = sLampSlots[s].mActive;
+        sDbgPos[s] = sLampSlots[s].mActive ? sLampSlots[s].mPos : Vec3{0.0f, 0.0f, 0.0f};
+    }
+    return activeNow;
+}
+
+bool LampShadowSlotActive(int slot)
+{
+    return slot >= 0 && slot < kLampShadowSlots && sLampSlots[slot].mActive;
+}
+
+void LampShadowSlotSphere(int slot, Vec3* pCentre, float* pRadius)
+{
+    if (!LampShadowSlotActive(slot))
+    {
+        if (pCentre)
+        {
+            *pCentre = Vec3{0.0f, 0.0f, 0.0f};
+        }
+        if (pRadius)
+        {
+            *pRadius = 0.0f;
+        }
+        return;
+    }
+    if (pCentre)
+    {
+        *pCentre = sLampSlots[slot].mPos;
+    }
+    if (pRadius)
+    {
+        *pRadius = sLampSlots[slot].mReach;
+    }
+}
+
+bool BeginLampShadowPass(int slot)
+{
+    if (!sReady || !sLampShadowCreated || !LampShadowSlotActive(slot))
+    {
+        return false;
+    }
+    const GLFuncs& gl = Funcs();
+    const int col = slot % kLampShadowTilesX;
+    const int row = slot / kLampShadowTilesX;
+    sLampPassSlot = slot;
+    sLampShadowPass = true;
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sLampShadowFbo);
+    gl.glViewport(col * kLampShadowSize, row * kLampShadowSize, kLampShadowSize, kLampShadowSize);
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthFunc(GL_LESS);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_BLEND);
+    gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
+    // Slope-scaled depth offset in the depth map's own units: the receiving surface then never competes with the
+    // caster side it faces away from, and the world-space bias the lookup applies can stay tiny enough that the
+    // shadow hugs the body instead of peter-panning away from it.
+    gl.glEnable(GL_POLYGON_OFFSET_FILL);
+    gl.glPolygonOffset(2.0f, 2.0f);
+    gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+    // Only this slot's tile: the rest of the atlas still holds the other lamps' maps for this frame.
+    gl.glEnable(GL_SCISSOR_TEST);
+    gl.glScissor(col * kLampShadowSize, row * kLampShadowSize, kLampShadowSize, kLampShadowSize);
+    gl.glClear(GL_DEPTH_BUFFER_BIT);
+    gl.glDisable(GL_SCISSOR_TEST);
+    return true;
+}
+
+void EndLampShadowPass()
+{
+    if (!sReady || !sLampShadowPass)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    if (sLampPassSlot == 0)
+    {
+        if (const char* pShot = getenv("REG2_3D_LAMPSHADOWSHOT"))
+        {
+            static bool sDone;
+            if (!sDone)
+            {
+                sDone = true;
+                WriteDepthMap(gl, sLampShadowFbo, kLampShadowSize, pShot, false);
+            }
+        }
+    }
+    gl.glDisable(GL_POLYGON_OFFSET_FILL);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    sLampShadowPass = false;
+    sLampPassSlot = -1;
+}
+
+bool LampShadowPass()
+{
+    return sLampShadowPass;
+}
+
+int LampShadowPassSlot()
+{
+    return sLampPassSlot;
+}
+
+GLuint LampShadowTexture()
+{
+    return sLampShadowCreated ? sLampShadowTex : 0;
+}
+
+Vec3 LampShadowCentre()
+{
+    return sLampPassSlot >= 0 ? sLampSlots[sLampPassSlot].mPos : Vec3{0.0f, 0.0f, 0.0f};
+}
+
+float LampShadowReach()
+{
+    return sLampPassSlot >= 0 ? sLampSlots[sLampPassSlot].mReach : 0.0f;
+}
+
+bool ShadowPass()
+{
+    return sShadowPass;
+}
+
+GLuint ShadowTexture()
+{
+    return sShadowCreated ? sShadowTex : 0;
+}
+
+bool BeginReflection()
+{
+    if (!sReady)
+    {
+        return false;
+    }
+    const GLFuncs& gl = Funcs();
+    if (!CreateReflectionTarget(gl))
+    {
+        return false;
+    }
+    sReflectionAvailable = false;
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sReflectionFbo);
+    gl.glViewport(0, 0, sReflectionW, sReflectionH);
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthFunc(GL_LESS);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // Transparent black: alpha 0 means "no world geometry reflected here", and the water shader falls back to the
+    // sky reflection built into SceneWater for those pixels.
+    gl.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+    gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    sReflectionPass = true;
+    return true;
+}
+
+void EndReflection()
+{
+    if (!sReflectionPass)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    // REG2_3D_REFLECTIONSHOT=<file.png>: the mirror target as it was rendered, for checking the reflection itself
+    // instead of guessing from the water surface it is sampled through.
+    if (const char* pShot = getenv("REG2_3D_REFLECTIONSHOT"))
+    {
+        static bool sDone;
+        if (!sDone)
+        {
+            sDone = true;
+            std::vector<unsigned char> pixels(static_cast<size_t>(sReflectionW) * sReflectionH * 4);
+            gl.glReadPixels(0, 0, sReflectionW, sReflectionH, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+            WritePng(pShot, pixels, sReflectionW, sReflectionH, true);
+        }
+    }
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    sReflectionPass = false;
+    sReflectionAvailable = true;
+}
+
+bool ReflectionAvailable()
+{
+    return sReflectionAvailable;
+}
+
+void SetReflectionAvailable(bool on)
+{
+    sReflectionAvailable = on && sReflectionCreated;
+}
+
+GLuint ReflectionTexture()
+{
+    return sReflectionAvailable && sReflectionCreated ? sReflectionTex : 0;
+}
+
+void SetReflectionClip(bool on, float z)
+{
+    sReflectionClipOn = on;
+    sReflectionClipZ = z;
+}
+
+bool ReflectionClipOn()
+{
+    return sReflectionClipOn;
+}
+
+float ReflectionClipZ()
+{
+    return sReflectionClipZ;
+}
+
+void ScreenSize(int* pWidth, int* pHeight)
+{
+    if (pWidth)
+    {
+        *pWidth = sWidth;
+    }
+    if (pHeight)
+    {
+        *pHeight = sHeight;
+    }
+}
+
+void Begin()
+{
+    if (!sReady)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
+    gl.glViewport(0, 0, sWidth, sHeight);
+    gl.glEnable(GL_DEPTH_TEST);
+    gl.glDepthFunc(GL_LESS);
+    gl.glDepthMask(GL_TRUE);
+    // Two sided: a block's faces are all drawn, and a winding that disagrees with the normal is fixed in the
+    // shader by flipping it for back faces, so nothing has to be culled away.
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    // The depth is cleared, the colour comes from the gradient: a flat clear could not give the fog a horizon.
+    const Sun clearSun = EffectiveSun();
+    gl.glClearColor(clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ, 1.0f);
+    gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glUseProgram(sSkyProgram.mId);
+    // The gradient is the weather's shape scaled by the clock: sSkyTop and sSkyHorizon keep their ratio, the clock
+    // decides whether the sky is a day one or a night one.
+    const float clearLuma = (sCurrent.mSkyHorizon.mX + sCurrent.mSkyHorizon.mY + sCurrent.mSkyHorizon.mZ) / 3.0f;
+    const float clockLuma = (clearSun.mSky.mX + clearSun.mSky.mY + clearSun.mSky.mZ) / 3.0f;
+    const float gradientScale = clearLuma > 1e-4f ? clockLuma / clearLuma : 0.0f;
+    gl.glUniform3f(sSkyTop, sCurrent.mSkyTop.mX * gradientScale, sCurrent.mSkyTop.mY * gradientScale,
+                   sCurrent.mSkyTop.mZ * gradientScale);
+    gl.glUniform3f(sSkyHorizon, clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ);
+    // The sky follows the camera and the sun of the clock: the disc moves with the hour and the clouds drift.
+    const Sun skySun = EffectiveSun();
+    gl.glUniform3f(sSkySunDir, skySun.mToSun.mX, skySun.mToSun.mY, skySun.mToSun.mZ);
+    gl.glUniform3f(sSkySunColour, skySun.mColour.mX, skySun.mColour.mY, skySun.mColour.mZ);
+    gl.glUniform3f(sSkyRight, sCamera.mRight.mX, sCamera.mRight.mY, sCamera.mRight.mZ);
+    gl.glUniform3f(sSkyUp, sCamera.mUp.mX, sCamera.mUp.mY, sCamera.mUp.mZ);
+    gl.glUniform3f(sSkyFwd, sCamera.mFwd.mX, sCamera.mFwd.mY, sCamera.mFwd.mZ);
+    gl.glUniform3f(sSkyEye, sCamera.mEye.mX, sCamera.mEye.mY, sCamera.mEye.mZ);
+    gl.glUniform1f(sSkyTanHalf, sCamera.mTanHalfFov);
+    gl.glUniform1f(sSkyAspect, sCamera.mAspect);
+    gl.glUniform1f(sSkyClouds, sCurrent.mCloudCover);
+    gl.glUniform1f(sSkyTime, sSkyTimeValue);
+    gl.glUniform1f(sSkyDay, 1.0f - Night());
+    static const bool sHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr;
+    gl.glUniform1f(sSkyHoleView, sHoleView ? 1.0f : 0.0f);
+    gl.glBindVertexArray(sSkyVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glEnable(GL_DEPTH_TEST);
+}
+
+// The 3D frame's post pass: depth of field, god rays and lens flare in one full-screen pass. `focusDistance` is the
+// distance from the eye to the point the view looks at (the character, or the tank's raised aim), so the depth of
+// field keeps the player sharp. Disabled with REG2_3D_NOPOST=1; each effect can be scaled from the environment.
+void PostProcess(GLRenderer* pRenderer, float focusDistance)
+{
+    sPostActive = false;
+    if (!sReady || !pRenderer || getenv("REG2_3D_NOPOST"))
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
+    // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
+    pRenderer->FlushPending();
+    pRenderer->BindSceneTarget();
+    // A pixel centre (0.5, 0.5) of the sun is tested against the depth target to know whether a building hides it.
+    static const float sDof = getenv("REG2_3D_DOF") ? static_cast<float>(atof(getenv("REG2_3D_DOF"))) : 0.75f;
+    static const float sRays = getenv("REG2_3D_GODRAYS") ? static_cast<float>(atof(getenv("REG2_3D_GODRAYS"))) : 0.55f;
+    static const float sFlare = getenv("REG2_3D_FLARE") ? static_cast<float>(atof(getenv("REG2_3D_FLARE"))) : 0.50f;
+    const Sun sun = EffectiveSun();
+    const Camera& cam = sCamera;
+    const float sx = sun.mToSun.mX * cam.mRight.mX + sun.mToSun.mY * cam.mRight.mY + sun.mToSun.mZ * cam.mRight.mZ;
+    const float sy = sun.mToSun.mX * cam.mUp.mX + sun.mToSun.mY * cam.mUp.mY + sun.mToSun.mZ * cam.mUp.mZ;
+    const float sz = sun.mToSun.mX * cam.mFwd.mX + sun.mToSun.mY * cam.mFwd.mY + sun.mToSun.mZ * cam.mFwd.mZ;
+    float sunU = 0.5f, sunV = 0.5f, sunFront = 0.0f;
+    if (cam.mValid && sz > 0.01f)
+    {
+        sunFront = sz > 0.25f ? 1.0f : sz / 0.25f;
+        const float ndcX = sx / (sz * cam.mTanHalfFov * cam.mAspect);
+        const float ndcY = sy / (sz * cam.mTanHalfFov);
+        sunU = ndcX * 0.5f + 0.5f;
+        sunV = ndcY * 0.5f + 0.5f;
+    }
+    gl.glViewport(0, 0, sWidth, sHeight);
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDepthMask(GL_FALSE);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glUseProgram(sPostProgram.mId);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    gl.glActiveTexture(GL_TEXTURE0 + 1);
+    gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glUniform1i(qImage, 0);
+    gl.glUniform1i(qDepth, 1);
+    gl.glUniform1f(qFlip, -1.0f);
+    gl.glUniform2f(qTexel, 1.0f / static_cast<float>(sWidth), 1.0f / static_cast<float>(sHeight));
+    gl.glUniform1f(qNear, 0.05f);
+    gl.glUniform1f(qFar, 220.0f);
+    gl.glUniform1f(qFocus, focusDistance > 0.2f ? focusDistance : 0.2f);
+    gl.glUniform1f(qDof, sDof);
+    gl.glUniform1f(qRays, sRays);
+    gl.glUniform1f(qFlare, sFlare);
+    gl.glUniform2f(qSunUv, sunU, sunV);
+    gl.glUniform1f(qSunFront, sunFront);
+    gl.glUniform3f(qSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
+    gl.glUniform1f(qTime, sSkyTimeValue);
+    // Motion blur: this frame's camera and the previous one. The frame the view first opens has no last camera, so
+    // the previous one starts equal to it (nothing moves yet, and no blur streaks on the first picture).
+    static const bool sNoBlur = getenv("REG2_3D_NOMOTIONBLUR") != nullptr;
+    static const float sBlur = getenv("REG2_3D_MOTIONBLUR") ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR")))
+                                                           : 0.65f;
+    static Camera sPrevCamera;
+    static bool sPrevValid;
+    const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
+    gl.glUniform3f(qEye, cam.mEye.mX, cam.mEye.mY, cam.mEye.mZ);
+    gl.glUniform3f(qRight, cam.mRight.mX, cam.mRight.mY, cam.mRight.mZ);
+    gl.glUniform3f(qUp, cam.mUp.mX, cam.mUp.mY, cam.mUp.mZ);
+    gl.glUniform3f(qFwd, cam.mFwd.mX, cam.mFwd.mY, cam.mFwd.mZ);
+    gl.glUniform2f(qTan, tanX, tanY);
+    if (sPrevValid && !sNoBlur)
+    {
+        const float pTanY = sPrevCamera.mTanHalfFov, pTanX = pTanY * sPrevCamera.mAspect;
+        gl.glUniform3f(qPrevEye, sPrevCamera.mEye.mX, sPrevCamera.mEye.mY, sPrevCamera.mEye.mZ);
+        gl.glUniform3f(qPrevRight, sPrevCamera.mRight.mX, sPrevCamera.mRight.mY, sPrevCamera.mRight.mZ);
+        gl.glUniform3f(qPrevUp, sPrevCamera.mUp.mX, sPrevCamera.mUp.mY, sPrevCamera.mUp.mZ);
+        gl.glUniform3f(qPrevFwd, sPrevCamera.mFwd.mX, sPrevCamera.mFwd.mY, sPrevCamera.mFwd.mZ);
+        gl.glUniform2f(qPrevTan, pTanX, pTanY);
+        gl.glUniform1f(qBlur, sBlur);
+    }
+    else
+    {
+        gl.glUniform3f(qPrevEye, cam.mEye.mX, cam.mEye.mY, cam.mEye.mZ);
+        gl.glUniform3f(qPrevRight, cam.mRight.mX, cam.mRight.mY, cam.mRight.mZ);
+        gl.glUniform3f(qPrevUp, cam.mUp.mX, cam.mUp.mY, cam.mUp.mZ);
+        gl.glUniform3f(qPrevFwd, cam.mFwd.mX, cam.mFwd.mY, cam.mFwd.mZ);
+        gl.glUniform2f(qPrevTan, tanX, tanY);
+        gl.glUniform1f(qBlur, 0.0f);
+    }
+    if (cam.mValid)
+    {
+        sPrevCamera = cam;
+        sPrevValid = true;
+    }
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glDepthMask(GL_TRUE);
+    sPostActive = true;
+}
+
+void Compose(GLRenderer* pRenderer)
+{
+    if (!sReady || !pRenderer)
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    if (sPostActive)
+    {
+        // The post pass already put the frame into the game's target; only its state is left to restore.
+        sPostActive = false;
+        pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
+                               static_cast<f32>(pRenderer->LogicalHeight()));
+        pRenderer->InvalidateState();
+        return;
+    }
+    // The game's own triangles are still queued: they must reach the frame before the overlay does.
+    pRenderer->FlushPending();
+    pRenderer->BindSceneTarget();
+    gl.glViewport(0, 0, sWidth, sHeight);
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDepthMask(GL_FALSE);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glUseProgram(sPresentProgram.mId);
+    gl.glUniform1i(pImage, 0);
+    gl.glUniform1f(pFlip, -1.0f);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    // The composite turned the scissor off outside the renderer's own state: tell it so, or the HUD's next draw that
+    // relied on the previous rectangle would come out unclipped.
+    pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
+                           static_cast<f32>(pRenderer->LogicalHeight()));
+    pRenderer->InvalidateState();
+}
+
+bool SaveLogicalFrame(const char* pPath)
+{
+    GLRenderer* pRenderer = Renderer();
+    if (!pRenderer || !pPath || !pPath[0])
+    {
+        return false;
+    }
+    std::vector<unsigned char> pixels;
+    pRenderer->ReadLogical(pixels);
+    return WritePng(pPath, pixels, pRenderer->TargetWidth(), pRenderer->TargetHeight(), false);
+}
+
+void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height)
+{
+    static int sFrames;
+    static int sShot;
+    // REG2_3D_API's "shot <path>": the frame composed right now, answered to the script once the file is on disk.
+    // Taken before the environment's own dump, which is a planned run's own business.
+    char apiShot[1024];
+    PortTestApi::TakeShot(apiShot, sizeof(apiShot));
+    if (apiShot[0] && pRenderer)
+    {
+        if (width <= 0 || height <= 0)
+        {
+            GLint viewport[4] = {0, 0, 0, 0};
+            pRenderer->Funcs().glGetIntegerv(GL_VIEWPORT, viewport);
+            width = viewport[2];
+            height = viewport[3];
+        }
+        std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 4, 0);
+        if (width > 0 && height > 0)
+        {
+            const GLFuncs& glApi = pRenderer->Funcs();
+            GLint previousFbo = 0;
+            glApi.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
+            glApi.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+            glApi.glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+            glApi.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
+        }
+        const bool ok = width > 0 && height > 0 ? WritePng(apiShot, pixels, width, height, false) : false;
+        fprintf(stderr, "[render3d] api shot %dx%d to %s (%s)\n", width, height, apiShot, ok ? "ok" : "failed");
+        PortTestApi::ShotDone(ok, apiShot);
+    }
+    const char* pPath = getenv("REG2_3D_FULLSHOT");
+    if (!pRenderer || !pPath || !pPath[0])
+    {
+        return;
+    }
+    // A path ending in .png is written as a PNG, anything else in the raw "RGBA" form the frame tools read. Compared
+    // by hand rather than with _stricmp: this file builds on Linux too.
+    const size_t pathLength = strlen(pPath);
+    bool png = false;
+    if (pathLength > 4)
+    {
+        const char* pExt = pPath + pathLength - 4;
+        png = pExt[0] == '.' && (pExt[1] | 0x20) == 'p' && (pExt[2] | 0x20) == 'n' && (pExt[3] | 0x20) == 'g';
+    }
+    const char* pFrameText = getenv("REG2_3D_FULLSHOT_FRAME");
+    const int first = pFrameText ? atoi(pFrameText) : 20;
+    if (sFrames++ < first)
+    {
+        return;
+    }
+    // REG2_3D_FULLSHOT_EVERY=n keeps taking one every n frames, numbered after the base name: a filmstrip of a run
+    // that nobody has to sit in front of.
+    const char* pEveryText = getenv("REG2_3D_FULLSHOT_EVERY");
+    const int every = pEveryText ? atoi(pEveryText) : 0;
+    if (every <= 0 && sShot > 0)
+    {
+        return;
+    }
+    if (every > 0 && sFrames != first + 1 && (sFrames - first - 1) % every != 0)
+    {
+        return;
+    }
+    const GLFuncs& gl = pRenderer->Funcs();
+    // The frame the game composed lives in its own target, not in the window: the window only gets a letterboxed copy
+    // of it when it is presented, and a hidden window never is.
+    if (width <= 0 || height <= 0)
+    {
+        GLint viewport[4] = {0, 0, 0, 0};
+        gl.glGetIntegerv(GL_VIEWPORT, viewport);
+        width = viewport[2];
+        height = viewport[3];
+    }
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+    std::vector<unsigned char> pixels(static_cast<size_t>(width) * static_cast<size_t>(height) * 4);
+    GLint previousFbo = 0;
+    gl.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
+    gl.glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
+    char numbered[1200];
+    const char* pTarget = pPath;
+    if (every > 0)
+    {
+        const int extension = static_cast<int>(pathLength) - (png ? 4 : 5);
+        snprintf(numbered, sizeof(numbered), "%.*s_%04d%s", extension > 0 ? extension : 0, pPath, sShot,
+                 pPath + (extension > 0 ? extension : 0));
+        pTarget = numbered;
+    }
+    ++sShot;
+    const bool ok = png ? WritePng(pTarget, pixels, width, height, false)
+                        : (WriteRgba(pTarget, pixels, width, height), true);
+    fprintf(stderr, "[render3d] dumped frame %dx%d to %s (%s)\n", width, height, pTarget, ok ? "ok" : "failed");
+}
+
+const char* CameraGlsl()
+{
+    return PortShader::kCameraGlsl;
+}
+
+const char* LightingGlsl()
+{
+    return PortShader::kLightingGlsl;
+}
+
+void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms)
+{
+    pUniforms->mEye = PortShader::Uniform(gl, program, "uEye");
+    pUniforms->mRight = PortShader::Uniform(gl, program, "uRight");
+    pUniforms->mUp = PortShader::Uniform(gl, program, "uUp");
+    pUniforms->mFwd = PortShader::Uniform(gl, program, "uFwd");
+    pUniforms->mTanHalf = PortShader::Uniform(gl, program, "uTanHalf");
+    pUniforms->mAspect = PortShader::Uniform(gl, program, "uAspect");
+    pUniforms->mNearFar = PortShader::Uniform(gl, program, "uNearFar");
+    pUniforms->mSunDir = PortShader::Uniform(gl, program, "uSunDir");
+    pUniforms->mCloudTime = PortShader::Uniform(gl, program, "uCloudTime");
+    pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
+    pUniforms->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
+    pUniforms->mAmbientLight = PortShader::Uniform(gl, program, "uAmbientLight");
+    pUniforms->mShadeLo = PortShader::Uniform(gl, program, "uShadeLo");
+    pUniforms->mModern = PortShader::Uniform(gl, program, "uModern");
+    pUniforms->mNight = PortShader::Uniform(gl, program, "uNight");
+    pUniforms->mShadowSoft = PortShader::Uniform(gl, program, "uShadowSoft");
+    pUniforms->mSunStrength = PortShader::Uniform(gl, program, "uSunStrength");
+    pUniforms->mDynCount = PortShader::Uniform(gl, program, "uDynCount");
+    pUniforms->mDynPosRange = PortShader::Uniform(gl, program, "uDynPosRange");
+    pUniforms->mDynColourCeil = PortShader::Uniform(gl, program, "uDynColourCeil");
+    pUniforms->mDynDir = PortShader::Uniform(gl, program, "uDynDir");
+    pUniforms->mDynShadowSlot = PortShader::Uniform(gl, program, "uDynShadowSlot");
+    pUniforms->mDynGroup = PortShader::Uniform(gl, program, "uDynGroup");
+    pUniforms->mSkyColour = PortShader::Uniform(gl, program, "uSkyColour");
+    pUniforms->mFogDensity = PortShader::Uniform(gl, program, "uFogDensity");
+    pUniforms->mLightRight = PortShader::Uniform(gl, program, "uLightRight");
+    pUniforms->mLightUp = PortShader::Uniform(gl, program, "uLightUp");
+    pUniforms->mLightFwd = PortShader::Uniform(gl, program, "uLightFwd");
+    pUniforms->mLightDepth = PortShader::Uniform(gl, program, "uLightDepth");
+    pUniforms->mLightExtent = PortShader::Uniform(gl, program, "uLightExtent");
+    pUniforms->mLightCentre = PortShader::Uniform(gl, program, "uLightCentre");
+    pUniforms->mShadowMap = PortShader::Uniform(gl, program, "uShadowMap");
+    pUniforms->mShadowTexel = PortShader::Uniform(gl, program, "uShadowTexel");
+    pUniforms->mLightNearExtent = PortShader::Uniform(gl, program, "uLightNearExtent");
+    pUniforms->mLightNearDepth = PortShader::Uniform(gl, program, "uLightNearDepth");
+    pUniforms->mShadowNearMap = PortShader::Uniform(gl, program, "uShadowNearMap");
+    pUniforms->mShadowNearTexel = PortShader::Uniform(gl, program, "uShadowNearTexel");
+    pUniforms->mLampPass = PortShader::Uniform(gl, program, "uLampPass");
+    pUniforms->mLampShadowMap = PortShader::Uniform(gl, program, "uLampShadowMap");
+    pUniforms->mLampShadowTexel = PortShader::Uniform(gl, program, "uLampShadowTexel");
+    pUniforms->mLampPos = PortShader::Uniform(gl, program, "uLampPos");
+    pUniforms->mLampRight = PortShader::Uniform(gl, program, "uLampRight");
+    pUniforms->mLampUp = PortShader::Uniform(gl, program, "uLampUp");
+    pUniforms->mLampFwd = PortShader::Uniform(gl, program, "uLampFwd");
+    pUniforms->mLampTan = PortShader::Uniform(gl, program, "uLampTan");
+    pUniforms->mLampNearFar = PortShader::Uniform(gl, program, "uLampNearFar");
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        char name[64];
+        snprintf(name, sizeof(name), "uLampIndexA[%d]", slot);
+        pUniforms->mLampIndexA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampPosA[%d]", slot);
+        pUniforms->mLampPosA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampShadowPosA[%d]", slot);
+        pUniforms->mLampShadowPosA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampRightA[%d]", slot);
+        pUniforms->mLampRightA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampUpA[%d]", slot);
+        pUniforms->mLampUpA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampFwdA[%d]", slot);
+        pUniforms->mLampFwdA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampTanA[%d]", slot);
+        pUniforms->mLampTanA[slot] = PortShader::Uniform(gl, program, name);
+        snprintf(name, sizeof(name), "uLampNearFarA[%d]", slot);
+        pUniforms->mLampNearFarA[slot] = PortShader::Uniform(gl, program, name);
+    }
+}
+
+void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre)
+{
+    sDynamicCount = 0;
+    if (!pLights || count <= 0)
+    {
+        return;
+    }
+    // The lights with the most to say about the view: scored by reach over distance, so the headlights of the car being
+    // driven win over a car two streets away.
+    int order[kMaxDynamicLights];
+    float score[kMaxDynamicLights];
+    int n = count > kMaxDynamicLights ? kMaxDynamicLights : count;
+    for (int i = 0; i < n; i++)
+    {
+        const float dx = pLights[i].mPos.mX - centre.mX;
+        const float dy = pLights[i].mPos.mY - centre.mY;
+        const float dz = pLights[i].mPos.mZ - centre.mZ;
+        const float distance = sqrtf(dx * dx + dy * dy + dz * dz) + 0.5f;
+        order[i] = i;
+        score[i] = pLights[i].mRange / distance;
+    }
+    for (int i = 0; i < n; i++)
+    {
+        for (int j = i + 1; j < n; j++)
+        {
+            if (score[j] > score[i])
+            {
+                const float s = score[i];
+                score[i] = score[j];
+                score[j] = s;
+                const int o = order[i];
+                order[i] = order[j];
+                order[j] = o;
+            }
+        }
+    }
+    for (int i = 0; i < n && sDynamicCount < kMaxDynamicLights; i++)
+    {
+        sDynamicLights[sDynamicCount++] = pLights[order[i]];
+    }
+    // The shader does not read the lights one by one for every pixel: it tests one bounding sphere per group of 16
+    // first. That only pays off if a group's lights are close to each other, so the picked set is reordered by a
+    // Morton code (x and y interleaved bit by bit) — neighbours in the grid, neighbours in the list — and a chunk of
+    // 16 then covers a small patch of the map. The order is otherwise free: the only thing that indexes a light is
+    // the lamp shadow slot table, which is filled afterwards from the same indices.
+    struct MortonLight
+    {
+        unsigned int mKey;
+        int mIndex;
+    };
+    MortonLight morton[kMaxDynamicLights];
+    auto part1by1 = [](unsigned int v) {
+        v &= 0x000003ffu;
+        v = (v | (v << 16)) & 0x030000ffu;
+        v = (v | (v << 8)) & 0x0300f00fu;
+        v = (v | (v << 4)) & 0x030c30c3u;
+        v = (v | (v << 2)) & 0x09249249u;
+        return v;
+    };
+    for (int i = 0; i < sDynamicCount; i++)
+    {
+        const DynamicLight& light = sDynamicLights[i];
+        const int qx = static_cast<int>(floorf((light.mPos.mX - centre.mX) * 0.25f)) + 512;
+        const int qy = static_cast<int>(floorf((light.mPos.mY - centre.mY) * 0.25f)) + 512;
+        const unsigned int ux = static_cast<unsigned int>(qx < 0 ? 0 : (qx > 1023 ? 1023 : qx));
+        const unsigned int uy = static_cast<unsigned int>(qy < 0 ? 0 : (qy > 1023 ? 1023 : qy));
+        morton[i].mKey = part1by1(ux) | (part1by1(uy) << 1);
+        morton[i].mIndex = i;
+    }
+    std::sort(morton, morton + sDynamicCount,
+              [](const MortonLight& a, const MortonLight& b) { return a.mKey < b.mKey; });
+    static DynamicLight sorted[kMaxDynamicLights];
+    for (int i = 0; i < sDynamicCount; i++)
+    {
+        sorted[i] = sDynamicLights[morton[i].mIndex];
+    }
+    memcpy(sDynamicLights, sorted, static_cast<size_t>(sDynamicCount) * sizeof(DynamicLight));
+
+    // Each group's sphere: centred on the mean of its lights, as wide as the farthest light's reach. A group with no
+    // lights gets radius -1 so its test can never pass.
+    for (int g = 0; g < kDynGroups; g++)
+    {
+        const int first = g * kDynLightGroup;
+        const int last = first + kDynLightGroup < sDynamicCount ? first + kDynLightGroup : sDynamicCount;
+        if (first >= last)
+        {
+            sDynamicGroup[g][0] = sDynamicGroup[g][1] = sDynamicGroup[g][2] = 0.0f;
+            sDynamicGroup[g][3] = -1.0f;
+            continue;
+        }
+        float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        for (int i = first; i < last; i++)
+        {
+            cx += sDynamicLights[i].mPos.mX;
+            cy += sDynamicLights[i].mPos.mY;
+            cz += sDynamicLights[i].mPos.mZ;
+        }
+        const float inv = 1.0f / static_cast<float>(last - first);
+        cx *= inv;
+        cy *= inv;
+        cz *= inv;
+        float radius = 0.0f;
+        for (int i = first; i < last; i++)
+        {
+            const DynamicLight& light = sDynamicLights[i];
+            const float dx = light.mPos.mX - cx;
+            const float dy = light.mPos.mY - cy;
+            const float dz = light.mPos.mZ - cz;
+            const float reach = sqrtf(dx * dx + dy * dy + dz * dz) + (light.mRange < 1e-6f ? 1e-6f : light.mRange);
+            if (reach > radius)
+            {
+                radius = reach;
+            }
+        }
+        sDynamicGroup[g][0] = cx;
+        sDynamicGroup[g][1] = cy;
+        sDynamicGroup[g][2] = cz;
+        sDynamicGroup[g][3] = radius;
+    }
+}
+
+int DynamicLightCount()
+{
+    return sDynamicCount;
+}
+
+void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
+{
+    const Camera& camera = sCamera;
+    const Sun sun = EffectiveSun();
+    // REG2_3D_LIGHTDBG=1: what the shader is actually handed, once a second. "The 3D view is darker than the top-down
+    // view" is a statement about these numbers (or about the pictures' own), so they should not have to be guessed.
+    if (getenv("REG2_3D_LIGHTDBG"))
+    {
+        static int sCount;
+        if ((sCount++ % 60) == 0)
+        {
+            fprintf(stderr,
+                    "[lightdbg] sun dir %.3f %.3f %.3f colour %.3f %.3f %.3f ambient %.3f %.3f %.3f shadeLo %.3f "
+                    "sky %.3f %.3f %.3f weather sun %.2f ambient %.2f fog %.4f\n",
+                    sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ,
+                    sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ, sun.mShadeLo, sun.mSky.mX, sun.mSky.mY,
+                    sun.mSky.mZ, sCurrent.mSunScale, sCurrent.mAmbientScale, sCurrent.mFogDensity);
+        }
+    }
+    gl.glUniform3f(uniforms.mEye, camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ);
+    gl.glUniform3f(uniforms.mRight, camera.mRight.mX, camera.mRight.mY, camera.mRight.mZ);
+    gl.glUniform3f(uniforms.mUp, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ);
+    gl.glUniform3f(uniforms.mFwd, camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ);
+    gl.glUniform1f(uniforms.mTanHalf, camera.mTanHalfFov);
+    gl.glUniform1f(uniforms.mAspect, camera.mAspect);
+    // A short near plane (0.05 cells): with true clip-space w in ProjectWorld the hardware clips geometry behind the
+    // eye, and a camera zoomed right up to the character against a wall still keeps his body in front of the near
+    // plane instead of cutting it away.
+    gl.glUniform2f(uniforms.mNearFar, 0.05f, 220.0f);
+    gl.glUniform3f(uniforms.mSunDir, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ);
+    // The clouds in the world's own shading: the same clock and cover the sky draws with, so a roof's shadow is
+    // the shadow of the cloud that is in the sky above it.
+    gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
+    gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
+    gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
+    gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
+    gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
+    gl.glUniform1f(uniforms.mNight, sNight);
+    // The moon's own shadow is the same directional map as the sun's, only wider: a weak light throws a diffuse
+    // penumbra. 1.0 by day keeps the sun's crisp PCF kernel it was tuned with.
+    // The moon's PCF kernel used to widen four times (1 + 3*night): five taps 5 texels apart smeared the 280-cell
+    // map's shadow over metres and no night shadow survived. A slightly wider kernel keeps the moon's edge soft
+    // while the shadow stays where it is.
+    gl.glUniform1f(uniforms.mShadowSoft, 1.0f + 0.6f * sNight);
+    gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
+    // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
+    // water), 0 classic (the original's flat light).
+    gl.glUniform1f(uniforms.mModern, PortLighting::Modern() ? 1.0f : 0.0f);
+    gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
+    gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity);
+    // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: uploading the
+    // 256-light arrays and their shadow slots into the model program sixteen times a frame (one per lamp slot)
+    // was a large part of the lamp-shadow pass's cost.
+    if (!ShadowPass() && !LampShadowPass())
+    {
+        if (uniforms.mDynGroup >= 0)
+        {
+            for (int g = 0; g < kDynGroups; g++)
+            {
+                gl.glUniform4f(uniforms.mDynGroup + g, sDynamicGroup[g][0], sDynamicGroup[g][1], sDynamicGroup[g][2],
+                               sDynamicGroup[g][3]);
+            }
+        }
+        if (uniforms.mDynCount >= 0)
+        {
+            gl.glUniform1i(uniforms.mDynCount, sDynamicCount);
+            for (int i = 0; i < sDynamicCount; i++)
+            {
+                const DynamicLight& light = sDynamicLights[i];
+                if (uniforms.mDynPosRange >= 0)
+                {
+                    gl.glUniform4f(uniforms.mDynPosRange + i, light.mPos.mX, light.mPos.mY, light.mPos.mZ, light.mRange);
+                }
+                if (uniforms.mDynColourCeil >= 0)
+                {
+                    gl.glUniform4f(uniforms.mDynColourCeil + i, light.mColour.mX, light.mColour.mY, light.mColour.mZ,
+                                   light.mCeiling);
+                }
+                if (uniforms.mDynDir >= 0)
+                {
+                    gl.glUniform4f(uniforms.mDynDir + i, light.mDirX, light.mDirY, light.mWidth, light.mBeam);
+                }
+            }
+        }
+        // Which dynamic light is shadowed by which tile: -1 where the light has no shadow slot this frame. The lamp
+        // tables above are already uploaded, so this is a direct lookup for Shade instead of a twelve-iteration search.
+        if (uniforms.mDynShadowSlot >= 0)
+        {
+            for (int i = 0; i < kMaxDynamicLights; i++)
+            {
+                int slotFor = -1;
+                if (i < sDynamicCount && sLampShadowCreated)
+                {
+                    for (int s = 0; s < kLampShadowSlots; s++)
+                    {
+                        if (sLampSlots[s].mActive && sLampSlots[s].mIndex == i)
+                        {
+                            slotFor = s;
+                            break;
+                        }
+                    }
+                }
+                gl.glUniform1i(uniforms.mDynShadowSlot + i, slotFor);
+            }
+        }
+    }
+    // The sun's box, the one the depth pass just rendered through. Without a map the texel size stays zero and the
+    // shader skips the lookup, so the sun lights everything instead of going dark.
+    gl.glUniform3f(uniforms.mLightRight, sLightRight.mX, sLightRight.mY, sLightRight.mZ);
+    gl.glUniform3f(uniforms.mLightUp, sLightUp.mX, sLightUp.mY, sLightUp.mZ);
+    gl.glUniform3f(uniforms.mLightFwd, sLightFwd.mX, sLightFwd.mY, sLightFwd.mZ);
+    const float extent = ShadowExtentCells();
+    gl.glUniform2f(uniforms.mLightDepth, -(extent + 20.0f), extent + 20.0f);
+    gl.glUniform1f(uniforms.mLightExtent, extent);
+    gl.glUniform3f(uniforms.mLightCentre, sLightCentre.mX, sLightCentre.mY, sLightCentre.mZ);
+    gl.glUniform1i(uniforms.mShadowMap, 1);
+    gl.glUniform1f(uniforms.mShadowTexel,
+                   (sShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(kShadowSize) : 0.0f);
+    // The near cascade is sampled only while a wider box is the sun's box (the 3D view): the top-down view already
+    // draws its own 26-cell box, so there the near map is off and the shader reads only uShadowMap.
+    const bool nearUsable = sNearShadowCreated && !sShadowNearPass && ShadowExtentCells() > kNearShadowExtent * 2.0f;
+    gl.glUniform1i(uniforms.mShadowNearMap, 7);
+    gl.glUniform1f(uniforms.mShadowNearTexel,
+                   (nearUsable && sSunShadowsEnabled) ? 1.0f / static_cast<float>(kNearShadowSize) : 0.0f);
+    gl.glUniform1f(uniforms.mLightNearExtent, kNearShadowExtent);
+    gl.glUniform2f(uniforms.mLightNearDepth, -(kNearShadowExtent + 20.0f), kNearShadowExtent + 20.0f);
+    // The lamps' atlas and the projection of the pass being drawn: while a lamp pass is running the geometry is
+    // projected through that slot instead of the camera (uLampPass), and in the lit pass each light with a slot is
+    // shadowed by its own tile in the atlas.
+    int projectionSlot = sLampShadowPass ? sLampPassSlot : -1;
+    if (projectionSlot < 0)
+    {
+        for (int slot = 0; slot < kLampShadowSlots; slot++)
+        {
+            if (sLampSlots[slot].mActive)
+            {
+                projectionSlot = slot;
+                break;
+            }
+        }
+    }
+    const LampSlot* pProjection =
+        projectionSlot >= 0 && sLampSlots[projectionSlot].mActive ? &sLampSlots[projectionSlot] : nullptr;
+    gl.glUniform1f(uniforms.mLampPass, sLampShadowPass ? 1.0f : 0.0f);
+    gl.glUniform1i(uniforms.mLampShadowMap, 4);
+    gl.glUniform1f(uniforms.mLampShadowTexel,
+                   sLampShadowCreated ? 1.0f / static_cast<float>(kLampShadowSize) : 0.0f);
+    gl.glUniform3f(uniforms.mLampPos, pProjection ? pProjection->mShadowPos.mX : 0.0f,
+                   pProjection ? pProjection->mShadowPos.mY : 0.0f, pProjection ? pProjection->mShadowPos.mZ : 0.0f);
+    gl.glUniform3f(uniforms.mLampRight, pProjection ? pProjection->mRight.mX : 1.0f,
+                   pProjection ? pProjection->mRight.mY : 0.0f, pProjection ? pProjection->mRight.mZ : 0.0f);
+    gl.glUniform3f(uniforms.mLampUp, pProjection ? pProjection->mUp.mX : 0.0f,
+                   pProjection ? pProjection->mUp.mY : 1.0f, pProjection ? pProjection->mUp.mZ : 0.0f);
+    gl.glUniform3f(uniforms.mLampFwd, pProjection ? pProjection->mFwd.mX : 0.0f,
+                   pProjection ? pProjection->mFwd.mY : 0.0f, pProjection ? pProjection->mFwd.mZ : -1.0f);
+    gl.glUniform1f(uniforms.mLampTan, pProjection ? pProjection->mTan : 1.0f);
+    gl.glUniform2f(uniforms.mLampNearFar, pProjection ? pProjection->mNear : 0.0f,
+                   pProjection ? pProjection->mFar : 1.0f);
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        const LampSlot& lamp = sLampSlots[slot];
+        const bool active = sLampShadowCreated && lamp.mActive;
+        gl.glUniform1i(uniforms.mLampIndexA[slot], active ? lamp.mIndex : -1);
+        gl.glUniform3f(uniforms.mLampPosA[slot], lamp.mPos.mX, lamp.mPos.mY, lamp.mPos.mZ);
+        gl.glUniform3f(uniforms.mLampShadowPosA[slot], lamp.mShadowPos.mX, lamp.mShadowPos.mY, lamp.mShadowPos.mZ);
+        gl.glUniform3f(uniforms.mLampRightA[slot], lamp.mRight.mX, lamp.mRight.mY, lamp.mRight.mZ);
+        gl.glUniform3f(uniforms.mLampUpA[slot], lamp.mUp.mX, lamp.mUp.mY, lamp.mUp.mZ);
+        gl.glUniform3f(uniforms.mLampFwdA[slot], lamp.mFwd.mX, lamp.mFwd.mY, lamp.mFwd.mZ);
+        gl.glUniform1f(uniforms.mLampTanA[slot], lamp.mTan);
+        gl.glUniform2f(uniforms.mLampNearFarA[slot], lamp.mNear, lamp.mFar);
+    }
+}
+
+void Shutdown()
+{
+    sReady = false;
+    sReflectionPass = false;
+    sReflectionAvailable = false;
+    sRenderer = nullptr;
+    sGl = nullptr;
+}
+} // namespace PortPass3D
+
+
+namespace PortPass3D
+{
+Vec3 ShadowCentre()
+{
+    return sLightCentre;
+}
+
+float ShadowExtent()
+{
+    return ShadowExtentCells();
+}
+
+void SetShadowExtent(float cells)
+{
+    sExtentOverride = cells > 0.0f ? (cells < 8.0f ? 8.0f : cells) : 0.0f;
+}
+} // namespace PortPass3D
+

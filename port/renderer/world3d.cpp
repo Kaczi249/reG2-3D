@@ -1,0 +1,3096 @@
+#include "world3d.hpp"
+// reG2-3D: the shader core both views share (lighting, water, fog)
+#include "scene_shader.hpp"
+#include <SDL3/SDL.h>
+
+#include "world3d_capture.hpp"
+
+#include "pass3d.hpp"
+
+#include <cmath>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <map>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace PortWorld3D
+{
+namespace
+{
+// One vertex as the map shader takes it.
+struct Vertex
+{
+    float mPos[3];
+    float mNrm[3];
+    float mUv[2];
+};
+
+struct RawTriangle
+{
+    const void* mTexture;
+    float mWorld[3][3];
+    float mUv[3][2];
+    bool mAlpha;  // the game draws this tile with a cut-out (its transparent pixels are holes)
+    bool mBake;   // the bake rebuilt this face itself; the game's renderer never drew it
+};
+
+struct Batch
+{
+    GLuint mVbo;
+    int mVertexCount;
+    bool mAlpha;
+    // The cell box the batch covers, for the frustum test, and its centre and radius for the sight test.
+    float mMin[3];
+    float mMax[3];
+    float mCentre[3];
+    float mRadius;
+};
+
+// Solid cells, one bit per cell per level, filled by the bake from the level's own blocks. The sight test walks a line
+// from the camera to a batch: a batch whose line meets a solid cell first is behind a wall and is not drawn.
+std::vector<unsigned char> sSolidBits;
+// Solid cells the bake produced no geometry for: the debug view draws them, so a wall that blocks the player but is
+// not drawn can be pointed at instead of guessed about.
+std::vector<unsigned char> sHoleBits;
+std::vector<unsigned char> sFloorBits;
+int sHoleCount;
+
+bool SolidCell(int x, int y, int z)
+{
+    if (sSolidBits.empty() || x < 0 || y < 0 || z < 0 || x > 255 || y > 255 || z > 7)
+    {
+        return false;
+    }
+    const size_t index = (static_cast<size_t>(z) * 256u + static_cast<size_t>(y)) * 256u + static_cast<size_t>(x);
+    return (sSolidBits[index >> 3] & (1u << (index & 7))) != 0;
+}
+
+// Steps along the line from the eye to the target and reports whether something solid stands in the way before it.
+bool Blocked(const float from[3], const float to[3])
+{
+    float dx = to[0] - from[0];
+    float dy = to[1] - from[1];
+    float dz = to[2] - from[2];
+    const float length = sqrtf(dx * dx + dy * dy + dz * dz);
+    if (length < 0.001f)
+    {
+        return false;
+    }
+    const int steps = static_cast<int>(length * 4.0f) + 1;
+    if (steps > 96)
+    {
+        return false;  // far away: the frustum has already taken care of it
+    }
+    for (int i = 1; i < steps; i++)
+    {
+        const float t = static_cast<float>(i) / static_cast<float>(steps) * 0.94f;
+        const int x = static_cast<int>(from[0] + dx * t);
+        const int y = static_cast<int>(from[1] + dy * t);
+        const int z = static_cast<int>(from[2] + dz * t);
+        if (SolidCell(x, y, z))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The boundary faces the game's own renderer drew, a bit per cell side per level, filled while the bake captures:
+// the neighbour across a boundary often draws the wall this block's own word leaves blank. `axis` 0 names the x
+// planes (a block's left/right side), 1 the y planes (its top/bottom side); `plane` is the boundary coordinate
+// 0..256, `along` the cell coordinate across the plane (0..255).
+const int kBoundaryLevels = 8;
+const int kBoundaryPlanes = 257;
+const int kBoundaryStride = 32;  // 256 cells / 8 bits
+const int kBoundaryBytes = kBoundaryLevels * kBoundaryPlanes * kBoundaryStride;
+unsigned char sDrawnBoundary[2][kBoundaryBytes];
+
+int BoundaryIndex(int plane, int along, int level)
+{
+    return (level * kBoundaryPlanes + plane) * kBoundaryStride + (along >> 3);
+}
+
+void MarkBoundary(int axis, int plane, int along, int level)
+{
+    if (axis < 0 || axis > 1 || level < 0 || level >= kBoundaryLevels || plane < 0 || plane >= kBoundaryPlanes ||
+        along < 0 || along > 255)
+    {
+        return;
+    }
+    sDrawnBoundary[axis][BoundaryIndex(plane, along, level)] |= static_cast<unsigned char>(1u << (along & 7));
+}
+
+// A repair face the bake built for a boundary that may already have been drawn by the game (the neighbour's side of
+// the same wall). Kept only if the boundary is not in the capture once the whole level has been captured.
+struct GapRange
+{
+    int mFrom;
+    int mTo;
+    int mAxis;
+    int mPlane;
+    int mAlong;
+    int mLevel;
+};
+std::vector<GapRange> sGapRanges;
+
+std::vector<RawTriangle> sCaptured;
+// The capture is freed once the batches own the geometry, but REG2_3D_PICK asks its question at draw time, when the
+// camera is known. Keeping a CPU copy is 14 MB, so only a run that asks for a pick pays for it.
+std::vector<RawTriangle> sPickTris;
+// The triangle the last pick landed on, drawn as a marker: a pick that says "this triangle is on that pixel" is only
+// worth anything if the triangle can be seen to be there.
+bool sPickMarkerSet = false;
+// A copy of every batch's vertices, so a pick can name the batch a triangle belongs to instead of guessing from its
+// bounding box. 26 MB, and only a run that asks for a pick pays it.
+std::vector<std::vector<Vertex> > sBatchVerts;
+float sPickMarker[3][3];
+std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
+std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
+std::map<const void*, TileSource> sTileSize;             // texture index -> its pixels' size
+std::map<const void*, bool> sTileHasHoles;               // texture index -> some pixel is transparent
+std::vector<Batch> sBatches;                     // VBO per texture, in map order
+std::vector<const void*> sBatchTexture;
+std::vector<bool> sBatchAlpha;
+// Textures the bake flagged as water, and the per-batch answer to "is this one of them".
+std::vector<const void*> sWaterTextures;
+// The same for grass: the tile set's own `grass_dirt_floor` tiles, which get the grass shader.
+std::vector<const void*> sGrassTextures;
+// And the carriageway: the lids of the cells the map marks with traffic arrows, which get the damp sheen.
+std::vector<const void*> sRoadTextures;
+std::vector<bool> sBatchWater;
+std::vector<bool> sBatchGrass;
+std::vector<bool> sBatchRoad;
+bool sCapturing;
+bool sReady;
+bool sFailed;
+int sTileUploaded, sTileUnresolved, sTileFlat;
+int sFrameDrawn, sFrameDropped, sShadowDrawn, sShadowDropped;
+float sFrameMs, sShadowMs;
+// The debug view's own program (one colour, positions through the camera's projection) and its line list.
+PortShader::Program sDebugProgram;
+PortPass3D::LightUniforms sDebugLight;
+GLint sDebugColour;
+GLuint sDebugVbo[3];
+GLuint sDebugVao[3];
+int sDebugVerts[3];
+int sDebugBuilt;  // 0 not yet, 1 done: the cells only change on a re-bake
+int sDebugMode;   // 0 cells with no geometry, 1 every batch by its state
+// Each batch's last frame: 0 unknown, 1 drawn, 2 dropped by the view, 3 no texture.
+std::vector<unsigned char> sBatchState;
+
+PortShader::Program sProgram;
+PortPass3D::LightUniforms sLight;
+// The depth-only pair the shadow passes draw with (see kDepthVS/kDepthFS).
+PortShader::Program sDepthProgram;
+PortPass3D::LightUniforms sDepthLight;
+GLint uDepthShadowPass, uDepthAlphaTest;
+GLuint sVao;
+GLuint sGroundVbo;
+GLuint sGroundVao;
+int sGroundCount;
+// The tile the empty cells are paved with: the game has no art for them, so the widest road/courtyard tile of the
+// level stands in. Zero when the bake found none, and then the plane falls back to a flat shade.
+GLuint sVoidTexture;
+const GLFuncs* sGl; // the last function table seen, so Reset can free the GPU objects of a bake
+GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime;
+GLint uWaterSpecMap;
+GLint uReflectionTex;
+GLint uReflectionOn;
+GLint uScreenSize;
+GLint uReflectionClipOn;
+GLint uReflectionClipZ;
+int sTriangleCount;
+int TilesUploaded;
+
+// What the build found while it was packing the triangles: the numbers that say whether the geometry can be lit at
+// all. A normal that is not axis aligned, a triangle with no area, a UV outside its tile or a surface between the
+// levels is a fault in the bake, not in the shader.
+struct GeometryReport
+{
+    int mTriangles;
+    int mDegenerate;
+    int mNonFinite;
+    int mOffSlope;
+    int mUvOutside;
+    int mOffLevel;
+};
+GeometryReport sReport;
+
+const char* const kAttributes[3] = {"aPos", "aNrm", "aUv"};
+
+const char* kVS =
+    "in vec3 aPos;\n"
+    "in vec3 aNrm;\n"
+    "in vec2 aUv;\n"
+    "out vec3 vNrm;\n"
+    "out vec3 vWorld;\n"
+    "out vec2 vUv;\n"
+    "uniform float uShadowPass;\n"
+    "CAMERA_GLSL"
+    "LIGHT_GLSL"
+    "void main()\n"
+    "{\n"
+    "  vec3 dir;\n"
+    "  // A depth-only pass from the sun's side shares the geometry and nothing else.\n"
+    "  // It writes the surface where it is, with no push along the normal: that push (0.04 for grazing angles, when\n"
+    "  // the sun could still drop to 0.35) slid every wall sideways off its floor edge and opened a hairline crack at\n"
+    "  // each wall foot and corner, which showed in the top-down shadow mask as a thin lit streak in the shade. The\n"
+    "  // sun stays above 0.78 now, so the push has nothing left to fix.\n"
+    "  vec3 shadowPos = aPos;\n"
+    // 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
+    "  gl_Position = uShadowPass > 1.5 ? ProjectLamp(shadowPos) :\n"
+    "                (uShadowPass > 0.5 ? ProjectLight(shadowPos) : ProjectWorld(aPos, dir));\n"
+    "  vWorld = aPos;\n"
+    "  vNrm = aNrm;\n"
+    "  vUv = aUv;\n"
+    "}\n";
+
+// The depth passes (the sun's/moon's box and every lamp tile) cast silhouettes only: a vertex stage that projects and
+// a fragment stage that writes the tile's alpha test and nothing else. The old path ran the full world shader in
+// those passes — 64 dynamic lights, the water, the reflection, the PCF sampling — with an early return in the fragment
+// stage; as a depth-only pair this is a fraction of the work, and it keeps the derivative-based facet normal out of a
+// pass that has nothing to shade. The GPU wedged in these passes (amdgpu ring gfx timeout, abort in Mesa).
+const char* kDepthVS =
+    "in vec3 aPos;\n"
+    "in vec2 aUv;\n"
+    "out vec2 vUv;\n"
+    "uniform float uShadowPass;\n"
+    "CAMERA_GLSL"
+    "LIGHT_GLSL"
+    "void main()\n"
+    "{\n"
+    // 2 is the lamp's perspective pass, 1 the sun's orthographic one.
+    "  gl_Position = uShadowPass > 1.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
+    "  vUv = aUv;\n"
+    "}\n";
+
+const char* kDepthFS =
+    "in vec2 vUv;\n"
+    "uniform sampler2D uTile;\n"
+    "uniform float uAlphaTest;\n"
+    "out vec4 oColour;\n"
+    "void main()\n"
+    "{\n"
+    // A tile the game draws as a cut-out (fence, railing, scaffolding) must not cast the shadow of a solid block.
+    "  if (uAlphaTest > 0.5 && texture(uTile, vUv).a < 0.5) { discard; }\n"
+    "  oColour = vec4(1.0);\n"
+    "}\n";
+
+const char* kFS =
+    "in vec3 vNrm;\n"
+    "in vec3 vWorld;\n"
+    "in vec2 vUv;\n"
+    "uniform float uReflectionClipOn;\n"
+    "uniform float uReflectionClipZ;\n"
+    "uniform sampler2D uTile;\n"
+    "uniform float uFlat;\n"
+    "uniform vec3 uFlatColour;\n"
+    "uniform float uShadowPass;\n"
+    "uniform float uAlphaTest;\n"
+    "uniform float uWater;\n"
+    "uniform float uCutView;\n"
+    "uniform float uPosView;\n"
+    "uniform float uTime;\n"
+    "uniform float uShadowView;\n"
+    "uniform float uLampShadowView;\n"
+    "out vec4 oColour;\n"
+    "LIGHTING_GLSL"
+    "void main()\n"
+    "{\n"
+    // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
+    "  {\n"
+    "    vec3 gn = cross(dFdx(vWorld), dFdy(vWorld));\n"
+    "    gFacetNormal = dot(gn, gn) > 1e-24 ? normalize(gn) : normalize(vNrm);\n"
+    "  }\n"
+    "  if (uShadowPass > 0.5)\n"
+    "  {\n"
+    "    // A tile the game draws as a cut-out (fence, railing, scaffolding, a lamp with a hole in it) must not cast\n"
+    "    // the shadow of a solid block: the depth pass reads the same alpha the visible pass does and drops the\n"
+    "    // transparent pixels, so the sun passes through the gaps. Opaque tiles take the fast path and never sample.\n"
+    "    if (uAlphaTest > 0.5 && texture(uTile, vUv).a < 0.5) { discard; }\n"
+    "    oColour = vec4(1.0);\n"
+    "    return;\n"
+    "  }\n"
+    "  // Planar reflection pass: everything at or below the water plane (including the water surface itself) is cut,\n"
+    "  // so the mirror target holds only what stands above the water.\n"
+    "  if (uReflectionClipOn > 0.5 && vWorld.z < uReflectionClipZ) { discard; }\n"
+    "  // REG2_3D_SHADOWVIEW: the shadow term itself, white lit and black shadowed. A shadow that never arrives looks\n"
+    "  // exactly like a shadow that was never computed; this tells them apart at a glance.\n"
+    "  if (uShadowView > 0.5) { vec3 sn = normalize(vNrm); if (dot(sn, uEye - vWorld) < 0.0) { sn = -sn; } oColour = vec4(vec3(SceneShadow(vWorld, sn, max(dot(sn, uSunDir), 0.0))), 1.0); return; }\n"
+    // REG2_3D_LAMPSHADOWVIEW: the lamp shadow terms (0 shadowed, 1 lit) — what night shadows are made of.
+    "  if (uLampShadowView > 1.5) { float d = LampShadowDepth(vWorld, 0); oColour = vec4(d < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(d), 1.0); return; }\n"
+    "  if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s)); } } oColour = vec4(vec3(sh), 1.0); return; }\n"
+    "  if (uFlat > 0.5) { float d = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453); oColour = vec4(FogAndFade(uFlatColour * (0.78 + 0.44 * d), vWorld), 1.0); return; }\n"
+    "  vec4 texel = texture(uTile, vUv);\n"
+    "  // A tile the game draws with a cut-out: lamp posts, fences, scaffolding. The rest are opaque even where the\n"
+    "  // palette's entry has no alpha, so the test only runs for the batches the game flagged.\n"
+    "  // REG2_3D_CUTVIEW=2: magenta for every fragment of a cut-out batch, before the alpha test, so a surface that\n"
+    "  // survives the discard can still be told from a batch that is not a cut-out at all.\n"
+    "  if (uCutView > 1.5 && uAlphaTest > 0.5) { oColour = vec4(0.0, 1.0, 1.0, 1.0); return; }\n"
+    "  // REG2_3D_POSVIEW: the world position itself, 1/256 of a cell per step, so a pixel can be asked where it is\n"
+    "  // instead of guessed from the picture.\n"
+    "  if (uPosView > 0.5) { oColour = vec4(fract(vWorld.x), fract(vWorld.y), fract(vWorld.z), 1.0); return; }\n"
+    "  if (uAlphaTest > 0.5 && texel.a < 0.5) { discard; }\n"
+    "  // REG2_3D_CUTVIEW: everything drawn by a tile the game marks as a cut-out comes out magenta. A surface that\n"
+    "  // is in the wrong place can then be told from the batch it came from instead of from its colour.\n"
+    "  if (uCutView > 0.5 && uAlphaTest > 0.5) { oColour = vec4(1.0, 0.0, 1.0, 1.0); return; }\n"
+    // A roof lid is a horizontal face the map draws for the view from above: from the street the camera sits under
+    // it and its art fills the sky over the building (the flat brown "ceiling" over a chamfered corner). The winding
+    // carries the face's own side — the map's lids wind up, the bake's soffits wind down — so an exactly horizontal
+    // opaque face is dropped when the eye is on the wrong side of it. Cut-out art (a hanging lamp, an awning, the
+    // overhead cables) and ramps (their top is the only face the map has) stay two-sided.
+    "  if (uAlphaTest < 0.5 && abs(vNrm.z) > 0.999) { if (vNrm.z * (uEye.z - vWorld.z) < 0.0) { discard; } }\n"
+    // The tile's own art, exactly as the original draws it: no decode, no tonemap, no grade, no procedural layer on
+    // top of it (no invented grain on grass, no damp patches on the road, no relief faked out of the pixels). What
+    // the 3D view adds is the sun's shape and its shadows — in Shade — and the fog.
+    "  vec3 art = texel.rgb;\n"
+    "  vec3 n = normalize(vNrm);\n"
+    // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
+    // stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
+    "  float specTint = SceneSpecularMap(art, 0.035);\n"
+    "  float shininess = 24.0;\n"
+    "  // Water (modern lighting only, like the top-down pass): the tile's art stays, directional wave trains turn\n"
+    "  // the normal, the specular map modulates the sun's glint and a Fresnel term pulls the sky into it at grazing\n"
+    "  // angles — the one surface the map has that reflects. In classic mode (uModern 0) the tile is left flat.\n"
+    "  if (uWater > 0.5 && uModern > 0.5)\n"
+    "  {\n"
+    // The ripple, the Fresnel and the glint are SceneWater in the shared core (port/renderer/scene_shader.cpp).
+    "    vec3 waterN;\n"
+    "    art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);\n"
+    "    n = waterN;\n"
+    "  }\n"
+    "  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, 1.0);\n"
+    "  vec3 outv = FogAndFade(lit, vWorld);\n"
+    "  oColour = vec4(clamp(outv, 0.0, 1.0), 1.0);\n"
+    "}\n";
+
+std::string WithIncludes(const char* body)
+{
+    std::string out(body);
+    const size_t camera = out.find("CAMERA_GLSL");
+    if (camera != std::string::npos)
+    {
+        out.replace(camera, strlen("CAMERA_GLSL"), PortPass3D::CameraGlsl());
+    }
+    const size_t light = out.find("LIGHT_GLSL");
+    if (light != std::string::npos)
+    {
+        out.replace(light, strlen("LIGHT_GLSL"), PortShader::kLightGlsl);
+    }
+    const size_t lighting = out.find("LIGHTING_GLSL");
+    if (lighting != std::string::npos)
+    {
+        out.replace(lighting, strlen("LIGHTING_GLSL"), PortPass3D::LightingGlsl());
+    }
+    // The lighting block carries the SCENE_CORE marker: the shared surface lighting both views run.
+    return PortScene::WithCore(out);
+}
+
+bool EnsureProgram(const GLFuncs& gl)
+{
+    if (sReady)
+    {
+        return true;
+    }
+    if (sFailed)
+    {
+        return false;
+    }
+    const std::string vs = WithIncludes(kVS);
+    const std::string fs = WithIncludes(kFS);
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/world", kAttributes, 3);
+    if (!sProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sProgram, &sLight);
+    {
+        // The shadow passes' own program. Same attribute slots (aPos, aNrm, aUv) so the batch VAO serves both; the
+        // normal attribute is simply unused by the depth pair.
+        const std::string dvs = WithIncludes(kDepthVS);
+        const std::string dfs = WithIncludes(kDepthFS);
+        sDepthProgram =
+            PortShader::BuildWithAttributes(gl, es, dvs.c_str(), dfs.c_str(), "render3d/world depth", kAttributes, 3);
+        if (sDepthProgram.mOk)
+        {
+            PortPass3D::LookUpLight(gl, sDepthProgram, &sDepthLight);
+            uDepthShadowPass = PortShader::Uniform(gl, sDepthProgram, "uShadowPass");
+            uDepthAlphaTest = PortShader::Uniform(gl, sDepthProgram, "uAlphaTest");
+        }
+        else
+        {
+            // No depth program: the shadow passes fall back to the full shader (its early return), as before.
+            sDepthProgram.mOk = false;
+        }
+    }
+    uFlat = PortShader::Uniform(gl, sProgram, "uFlat");
+    uShadowView = PortShader::Uniform(gl, sProgram, "uShadowView");
+    uLampShadowView = PortShader::Uniform(gl, sProgram, "uLampShadowView");
+    uFlatColour = PortShader::Uniform(gl, sProgram, "uFlatColour");
+    uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
+    uAlphaTest = PortShader::Uniform(gl, sProgram, "uAlphaTest");
+    uWater = PortShader::Uniform(gl, sProgram, "uWater");
+    uCutView = PortShader::Uniform(gl, sProgram, "uCutView");
+    uPosView = PortShader::Uniform(gl, sProgram, "uPosView");
+    uTime = PortShader::Uniform(gl, sProgram, "uTime");
+    uWaterSpecMap = PortShader::Uniform(gl, sProgram, "uWaterSpecMap");
+    uReflectionTex = PortShader::Uniform(gl, sProgram, "uReflectionTex");
+    uReflectionOn = PortShader::Uniform(gl, sProgram, "uReflectionOn");
+    uScreenSize = PortShader::Uniform(gl, sProgram, "uScreenSize");
+    uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
+    uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
+
+    // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
+    // (the bake's floor bits), at that level's own height and with one tile per cell.
+    //
+    // It used to be one 256x256 plane per level. That put a plane above the street as well: an open courtyard had a
+    // fake ceiling at every level above it, textured by one tile stretched over the whole city, which read as a wall
+    // with no texture at all. A cell of open air is not a hole — the sky belongs there.
+    std::vector<Vertex> ground;
+    for (int level = 0; level < 8; level++)
+    {
+        const float z = static_cast<float>(level) + 0.94f;
+        for (int y = 0; y < 256; y++)
+        {
+            for (int x = 0; x < 256; x++)
+            {
+                const size_t index = (static_cast<size_t>(level) * 256u + static_cast<size_t>(y)) * 256u +
+                                     static_cast<size_t>(x);
+                if (!(sFloorBits[index >> 3] & (1u << (index & 7))))
+                {
+                    continue;
+                }
+                const float x0 = static_cast<float>(x), x1 = x0 + 1.0f;
+                const float y0 = static_cast<float>(y), y1 = y0 + 1.0f;
+                const Vertex quad[6] = {
+                    {{x0, y0, z}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+                    {{x1, y0, z}, {0.0f, 0.0f, 1.0f}, {1.0f, 0.0f}},
+                    {{x1, y1, z}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
+                    {{x0, y0, z}, {0.0f, 0.0f, 1.0f}, {0.0f, 0.0f}},
+                    {{x1, y1, z}, {0.0f, 0.0f, 1.0f}, {1.0f, 1.0f}},
+                    {{x0, y1, z}, {0.0f, 0.0f, 1.0f}, {0.0f, 1.0f}},
+                };
+                ground.insert(ground.end(), quad, quad + 6);
+            }
+        }
+    }
+    if (!ground.empty())
+    {
+        fprintf(stderr, "[render3d] fallback floor: %d hole cells\n", static_cast<int>(ground.size() / 6));
+    }
+    gl.glGenBuffers(1, &sGroundVbo);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
+                    GL_STATIC_DRAW);
+    sGroundCount = static_cast<int>(ground.size());
+    // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
+    // where our attributes are not enabled, and the quad never reached the screen at all.
+    gl.glGenVertexArrays(1, &sGroundVao);
+    gl.glBindVertexArray(sGroundVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    gl.glEnableVertexAttribArray(1);
+    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glEnableVertexAttribArray(2);
+    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glBindVertexArray(0);
+    gl.glGenVertexArrays(1, &sVao);
+    sReady = true;
+    return true;
+}
+} // namespace
+
+void BeginCapture()
+{
+    sCaptured.clear();
+    sGapRanges.clear();
+    memset(sDrawnBoundary, 0, sizeof(sDrawnBoundary));
+    sCapturing = true;
+}
+
+void ContinueCapture()
+{
+    sCapturing = true;
+}
+
+void EndCapture()
+{
+    sCapturing = false;
+}
+
+int LowerRoadSurfaces(float drop, bool (*isRoad)(int x, int y, int level))
+{
+    int moved = 0;
+    for (size_t t = 0; t < sCaptured.size(); t++)
+    {
+        RawTriangle& tri = sCaptured[t];
+        const float z0 = tri.mWorld[0][2], z1 = tri.mWorld[1][2], z2 = tri.mWorld[2][2];
+        if (fabsf(z0 - z1) > 1e-4f || fabsf(z0 - z2) > 1e-4f)
+        {
+            continue; // not horizontal: a wall, or a sloped block
+        }
+        const int level = static_cast<int>(lroundf(z0 - 1.0f));
+        if (fabsf(z0 - (static_cast<float>(level) + 1.0f)) > 1e-3f)
+        {
+            continue; // horizontal, but not at the top of its cell
+        }
+        const float cx = (tri.mWorld[0][0] + tri.mWorld[1][0] + tri.mWorld[2][0]) / 3.0f;
+        const float cy = (tri.mWorld[0][1] + tri.mWorld[1][1] + tri.mWorld[2][1]) / 3.0f;
+        const int x = static_cast<int>(floorf(cx));
+        const int y = static_cast<int>(floorf(cy));
+        if (!isRoad(x, y, level))
+        {
+            continue;
+        }
+        tri.mWorld[0][2] -= drop;
+        tri.mWorld[1][2] -= drop;
+        tri.mWorld[2][2] -= drop;
+        moved++;
+    }
+    return moved;
+}
+
+void AddRoadTexture(const void* pTexture)
+{
+    if (!pTexture)
+    {
+        return;
+    }
+    for (size_t i = 0; i < sRoadTextures.size(); i++)
+    {
+        if (sRoadTextures[i] == pTexture)
+        {
+            return;
+        }
+    }
+    sRoadTextures.push_back(pTexture);
+}
+
+int RoadTextureCount()
+{
+    return static_cast<int>(sRoadTextures.size());
+}
+
+void AddGrassTexture(const void* pTexture)
+{
+    if (!pTexture)
+    {
+        return;
+    }
+    for (size_t i = 0; i < sGrassTextures.size(); i++)
+    {
+        if (sGrassTextures[i] == pTexture)
+        {
+            return;
+        }
+    }
+    sGrassTextures.push_back(pTexture);
+}
+
+void AddWaterTexture(const void* pTexture)
+{
+    for (size_t i = 0; i < sWaterTextures.size(); i++)
+    {
+        if (sWaterTextures[i] == pTexture)
+        {
+            return;
+        }
+    }
+    sWaterTextures.push_back(pTexture);
+}
+
+void ClearWaterTextures()
+{
+    sWaterTextures.clear();
+}
+
+bool IsWaterTexture(const void* pTexture)
+{
+    for (size_t i = 0; i < sWaterTextures.size(); i++)
+    {
+        if (sWaterTextures[i] == pTexture)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<MapTree> sMapTrees;
+
+float sWaterSurfaceZ = -1000.0f; // the water plane the mirror is taken across; set by the bake
+
+void SetWaterSurfaceZ(float z)
+{
+    sWaterSurfaceZ = z;
+}
+
+float WaterSurfaceZ()
+{
+    return sWaterSurfaceZ;
+}
+
+void SetMapTrees(const MapTree* pTrees, int count)
+{
+    sMapTrees.clear();
+    if (pTrees && count > 0)
+    {
+        sMapTrees.assign(pTrees, pTrees + count);
+    }
+}
+
+const MapTree* GetMapTrees(int* pCount)
+{
+    if (pCount)
+    {
+        *pCount = static_cast<int>(sMapTrees.size());
+    }
+    return sMapTrees.empty() ? NULL : &sMapTrees[0];
+}
+
+void SetSolidBits(const unsigned char* pBits, size_t size)
+{
+    sSolidBits.assign(pBits, pBits + size);
+}
+
+void MarkGeometryCells(unsigned char* pBits, size_t size)
+{
+    memset(pBits, 0, size);
+    for (size_t t = 0; t < sCaptured.size(); t++)
+    {
+        const RawTriangle& tri = sCaptured[t];
+        float loX = tri.mWorld[0][0], hiX = loX;
+        float loY = tri.mWorld[0][1], hiY = loY;
+        float loZ = tri.mWorld[0][2], hiZ = loZ;
+        for (int c = 1; c < 3; c++)
+        {
+            loX = tri.mWorld[c][0] < loX ? tri.mWorld[c][0] : loX;
+            hiX = tri.mWorld[c][0] > hiX ? tri.mWorld[c][0] : hiX;
+            loY = tri.mWorld[c][1] < loY ? tri.mWorld[c][1] : loY;
+            hiY = tri.mWorld[c][1] > hiY ? tri.mWorld[c][1] : hiY;
+            loZ = tri.mWorld[c][2] < loZ ? tri.mWorld[c][2] : loZ;
+            hiZ = tri.mWorld[c][2] > hiZ ? tri.mWorld[c][2] : hiZ;
+        }
+        int x0 = static_cast<int>(floorf(loX)), x1 = static_cast<int>(ceilf(hiX)) - 1;
+        int y0 = static_cast<int>(floorf(loY)), y1 = static_cast<int>(ceilf(hiY)) - 1;
+        if (x0 < 0) x0 = 0;
+        if (y0 < 0) y0 = 0;
+        if (x1 > 255) x1 = 255;
+        if (y1 > 255) y1 = 255;
+        // The triangle sits on one level, or spans two on a slope: both levels count as covered. A lid lies exactly
+        // on the level's top plane (z = level + 1), so the level it belongs to is the one below it: the epsilon keeps
+        // that lid from landing in the empty level above.
+        const float kZ = 0.05f;
+        int z0 = static_cast<int>(floorf(loZ - kZ)), z1 = static_cast<int>(ceilf(hiZ - kZ)) - 1;
+        if (z0 < 0) z0 = 0;
+        if (z1 > 7) z1 = 7;
+        for (int z = z0; z <= z1; z++)
+        {
+            for (int y = y0; y <= y1; y++)
+            {
+                for (int x = x0; x <= x1; x++)
+                {
+                    const size_t cell = (static_cast<size_t>(z) * 256u + static_cast<size_t>(y)) * 256u +
+                                        static_cast<size_t>(x);
+                    pBits[cell >> 3] |= static_cast<unsigned char>(1u << (cell & 7));
+                }
+            }
+        }
+    }
+}
+
+void SetFloorBits(const unsigned char* pBits, size_t size)
+{
+    sFloorBits.assign(pBits, pBits + size);
+}
+
+void SetHoleBits(const unsigned char* pBits, size_t size)
+{
+    sHoleBits.assign(pBits, pBits + size);
+    sHoleCount = 0;
+    for (size_t i = 0; i < sHoleBits.size(); i++)
+    {
+        unsigned char byte = sHoleBits[i];
+        while (byte)
+        {
+            sHoleCount += byte & 1u;
+            byte >>= 1;
+        }
+    }
+}
+
+int Holes()
+{
+    return sHoleCount;
+}
+
+int HoleCells(int* pXYZ, int max)
+{
+    int found = 0;
+    for (size_t level = 0; level < 8; level++)
+    {
+        for (size_t y = 0; y < 256; y++)
+        {
+            for (size_t x = 0; x < 256; x++)
+            {
+                const size_t index = (level * 256u + y) * 256u + x;
+                if (!(sHoleBits[index >> 3] & (1u << (index & 7))) || found >= max || !pXYZ)
+                {
+                    continue;
+                }
+                pXYZ[found * 3 + 0] = static_cast<int>(level);
+                pXYZ[found * 3 + 1] = static_cast<int>(x);
+                pXYZ[found * 3 + 2] = static_cast<int>(y);
+                found++;
+            }
+        }
+    }
+    return found;
+}
+
+Stats GetStats()
+{
+    Stats stats = {};
+    stats.mBatches = static_cast<int>(sBatches.size());
+    stats.mDrawn = sFrameDrawn;
+    stats.mDropped = sFrameDropped;
+    stats.mShadowDrawn = sShadowDrawn;
+    stats.mShadowDropped = sShadowDropped;
+    stats.mTriangles = sTriangleCount;
+    stats.mTiles = static_cast<int>(sTextures.size());
+    stats.mTileUploaded = sTileUploaded;
+    stats.mTileUnresolved = sTileUnresolved;
+    stats.mTileFlat = sTileFlat;
+    stats.mHoles = sHoleCount;
+    stats.mUntexturedBatches = 0;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        if (sTextures.find(sBatchTexture[i]) == sTextures.end())
+        {
+            stats.mUntexturedBatches++;
+        }
+    }
+    stats.mDrawMs = sFrameMs;
+    stats.mShadowMs = sShadowMs;
+    return stats;
+}
+
+int CapturedCount()
+{
+    return static_cast<int>(sCaptured.size());
+}
+
+void TruncateCapture(int count)
+{
+    if (count >= 0 && static_cast<size_t>(count) < sCaptured.size())
+    {
+        sCaptured.resize(static_cast<size_t>(count));
+        // The pick list is the same triangles in the same order: a truncation that missed it left the two lists to
+        // drift apart, and a later compaction of the capture would then read the wrong entries.
+        if (sPickTris.size() > static_cast<size_t>(count))
+        {
+            sPickTris.resize(static_cast<size_t>(count));
+        }
+    }
+}
+
+bool Capturing()
+{
+    return sCapturing;
+}
+
+namespace
+{
+// Two triangles covering the same piece of a plane: parallel, in the same plane, and overlapping (a quad captured
+// from both sides is often split along the other diagonal, so the corners are not the same three points).
+bool CoplanarOverlap(const RawTriangle& a, const RawTriangle& b)
+{
+    float na[3], nb[3];
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const RawTriangle& t = pass == 0 ? a : b;
+        float* n = pass == 0 ? na : nb;
+        const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
+                             t.mWorld[1][2] - t.mWorld[0][2]};
+        const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
+                             t.mWorld[2][2] - t.mWorld[0][2]};
+        n[0] = e1[1] * e2[2] - e1[2] * e2[1];
+        n[1] = e1[2] * e2[0] - e1[0] * e2[2];
+        n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+        const float len = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+        if (len < 1e-8f)
+        {
+            return false;
+        }
+        n[0] /= len;
+        n[1] /= len;
+        n[2] /= len;
+    }
+    if (fabsf(na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2]) < 0.9995f)
+    {
+        return false;
+    }
+    const float ox = b.mWorld[0][0] - a.mWorld[0][0], oy = b.mWorld[0][1] - a.mWorld[0][1],
+                oz = b.mWorld[0][2] - a.mWorld[0][2];
+    if (fabsf(na[0] * ox + na[1] * oy + na[2] * oz) > 0.01f)
+    {
+        return false;
+    }
+    // Drop the axis the plane faces most: the two triangles become 2D and a separating axis test settles the overlap.
+    const float ax = fabsf(na[0]), ay = fabsf(na[1]), az = fabsf(na[2]);
+    const int drop = ax > ay && ax > az ? 0 : (ay > az ? 1 : 2);
+    float pa[3][2], pb[3][2];
+    for (int i = 0; i < 3; i++)
+    {
+        int k = 0;
+        for (int c = 0; c < 3; c++)
+        {
+            if (c == drop)
+            {
+                continue;
+            }
+            pa[i][k] = a.mWorld[i][c];
+            pb[i][k] = b.mWorld[i][c];
+            k++;
+        }
+    }
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const float (*p)[2] = pass == 0 ? pa : pb;
+        const float (*q)[2] = pass == 0 ? pb : pa;
+        for (int e = 0; e < 3; e++)
+        {
+            const float ex = p[(e + 1) % 3][0] - p[e][0], ey = p[(e + 1) % 3][1] - p[e][1];
+            const float nx = -ey, ny = ex;
+            float pMin = 1e30f, pMax = -1e30f, qMin = 1e30f, qMax = -1e30f;
+            for (int i = 0; i < 3; i++)
+            {
+                const float dp = p[i][0] * nx + p[i][1] * ny;
+                const float dq = q[i][0] * nx + q[i][1] * ny;
+                pMin = dp < pMin ? dp : pMin;
+                pMax = dp > pMax ? dp : pMax;
+                qMin = dq < qMin ? dq : qMin;
+                qMax = dq > qMax ? dq : qMax;
+            }
+            if (pMax <= qMin + 1e-4f || qMax <= pMin + 1e-4f)
+            {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+bool SameCornersAndUv(const RawTriangle& a, const RawTriangle& b)
+{
+    int used = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        int found = -1;
+        for (int j = 0; j < 3; j++)
+        {
+            if ((used & (1 << j)) != 0)
+            {
+                continue;
+            }
+            if (fabsf(a.mWorld[i][0] - b.mWorld[j][0]) < 1e-4f && fabsf(a.mWorld[i][1] - b.mWorld[j][1]) < 1e-4f &&
+                fabsf(a.mWorld[i][2] - b.mWorld[j][2]) < 1e-4f && fabsf(a.mUv[i][0] - b.mUv[j][0]) < 1e-3f &&
+                fabsf(a.mUv[i][1] - b.mUv[j][1]) < 1e-3f)
+            {
+                found = j;
+                break;
+            }
+        }
+        if (found < 0)
+        {
+            return false;
+        }
+        used |= 1 << found;
+    }
+    return true;
+}
+
+// How much a capture reads the right way round on a wall: texture v has to fall with world height (v = 0 at the top
+// of the wall) and texture u has to grow towards the viewer's right, which in this map (z up, the screen's own
+// handedness: right = up x view direction) is worldUp x the outward direction of the face. The outward direction is
+// the horizontal one from the block's footprint centre to the face.
+float CaptureReadability(const RawTriangle& t, float cx, float cy)
+{
+    float n[3];
+    const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
+                         t.mWorld[1][2] - t.mWorld[0][2]};
+    const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
+                         t.mWorld[2][2] - t.mWorld[0][2]};
+    n[0] = e1[1] * e2[2] - e1[2] * e2[1];
+    n[1] = e1[2] * e2[0] - e1[0] * e2[2];
+    n[2] = e1[0] * e2[1] - e1[1] * e2[0];
+    const float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
+    if (nl < 1e-8f)
+    {
+        return 0.0f;
+    }
+    n[0] /= nl;
+    n[1] /= nl;
+    n[2] /= nl;
+    const float fx = (t.mWorld[0][0] + t.mWorld[1][0] + t.mWorld[2][0]) / 3.0f;
+    const float fy = (t.mWorld[0][1] + t.mWorld[1][1] + t.mWorld[2][1]) / 3.0f;
+    // The uv gradient over the triangle: d(uv) = G * d(world) in the triangle's plane.
+    const float d1u = t.mUv[1][0] - t.mUv[0][0], d1v = t.mUv[1][1] - t.mUv[0][1];
+    const float d2u = t.mUv[2][0] - t.mUv[0][0], d2v = t.mUv[2][1] - t.mUv[0][1];
+    const float a = e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2];
+    const float b = e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2];
+    const float c = e2[0] * e2[0] + e2[1] * e2[1] + e2[2] * e2[2];
+    const float det = a * c - b * b;
+    if (det < 1e-12f)
+    {
+        return 0.0f;
+    }
+    const float k1u = (c * d1u - b * d2u) / det, k2u = (a * d2u - b * d1u) / det;
+    const float k1v = (c * d1v - b * d2v) / det, k2v = (a * d2v - b * d1v) / det;
+    float gu[3], gv[3];
+    for (int i = 0; i < 3; i++)
+    {
+        gu[i] = k1u * e1[i] + k2u * e2[i];
+        gv[i] = k1v * e1[i] + k2v * e2[i];
+    }
+    float score = 0.0f;
+    if (fabsf(n[2]) < 0.5f)
+    {
+        // A wall: upright means v falls with world z.
+        if (gv[2] < -0.01f)
+        {
+            score += 2.0f;
+        }
+        // The right the viewer reads towards. The viewer stands outside the block looking at the face, along the
+        // negative of its outward direction (outward is the way from the footprint's centre to the face, which for a
+        // partial shape is not the cell's own centre line), and this map's camera takes right = worldUp x forward:
+        // worldUp x (-outward) = (oy, -ox, 0).
+        float ox = fx - cx, oy = fy - cy;
+        const float ol = sqrtf(ox * ox + oy * oy);
+        if (ol > 1e-4f)
+        {
+            ox /= ol;
+            oy /= ol;
+            if (gu[0] * oy - gu[1] * ox > 0.01f)
+            {
+                score += 1.0f;
+            }
+        }
+    }
+    return score;
+}
+} // namespace
+
+int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY)
+{
+    if (from < 0)
+    {
+        from = 0;
+    }
+    const size_t first = static_cast<size_t>(from);
+    if (first >= sCaptured.size())
+    {
+        return 0;
+    }
+    const float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f;
+    std::vector<unsigned char> drop(sCaptured.size() - first, 0);
+    for (size_t i = first; i < sCaptured.size(); i++)
+    {
+        if (drop[i - first])
+        {
+            continue;
+        }
+        for (size_t j = i + 1; j < sCaptured.size(); j++)
+        {
+            if (drop[j - first] || sCaptured[j].mTexture != sCaptured[i].mTexture ||
+                sCaptured[j].mAlpha != sCaptured[i].mAlpha)
+            {
+                continue;
+            }
+            if (!CoplanarOverlap(sCaptured[i], sCaptured[j]))
+            {
+                continue;
+            }
+            if (SameCornersAndUv(sCaptured[i], sCaptured[j]))
+            {
+                drop[j - first] = 1;
+                continue;
+            }
+            // The same slab captured twice with different uv directions (a two-sided sign panel): keep the copy that
+            // reads the right way round; a tie keeps the first one.
+            const float si = CaptureReadability(sCaptured[i], cx, cy);
+            const float sj = CaptureReadability(sCaptured[j], cx, cy);
+            if (sj > si + 0.5f)
+            {
+                drop[i - first] = 1;
+                break;
+            }
+            drop[j - first] = 1;
+        }
+    }
+    size_t keep = first;
+    for (size_t i = first; i < sCaptured.size(); i++)
+    {
+        if (drop[i - first] != 0)
+        {
+            continue;
+        }
+        if (keep != i)
+        {
+            sCaptured[keep] = sCaptured[i];
+            if (i < sPickTris.size())
+            {
+                sPickTris[keep] = sPickTris[i];
+            }
+        }
+        keep++;
+    }
+    const int removed = static_cast<int>(sCaptured.size() - keep);
+    sCaptured.resize(keep);
+    if (sPickTris.size() > keep)
+    {
+        sPickTris.resize(keep);
+    }
+    return removed;
+}
+
+// The size of every tile that was captured, read from the loader once each, so the UVs can be normalised while the
+// vertices are built.
+void CollectTiles(TileLoader loader)
+{
+    sTileSize.clear();
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const void* textureIdx = sCaptured[i].mTexture;
+        if (sTileSize.find(textureIdx) != sTileSize.end())
+        {
+            continue;
+        }
+        TileSource source = {nullptr, 0, 0};
+        if (loader && loader(textureIdx, &source) && source.mWidth > 0 && source.mHeight > 0)
+        {
+            sTileSize[textureIdx] = source;
+        }
+        else
+        {
+            sTileSize[textureIdx] = TileSource{nullptr, 64, 64};
+        }
+    }
+}
+
+namespace
+{
+bool sCaptureFromBake;
+}
+
+void SetCaptureFromBake(bool fromBake)
+{
+    sCaptureFromBake = fromBake;
+}
+
+bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha)
+{
+    if (!sCapturing || !pTexture)
+    {
+        return false;
+    }
+    RawTriangle triangle;
+    triangle.mTexture = pTexture;
+    triangle.mAlpha = alpha;
+    triangle.mBake = sCaptureFromBake;
+    memcpy(triangle.mWorld, world, sizeof(triangle.mWorld));
+    memcpy(triangle.mUv, uv, sizeof(triangle.mUv));
+    sCaptured.push_back(triangle);
+    // Kept for every run, not only the ones that asked for a pick: the debug overlay's reticle readout asks the same
+    // question on whatever frame the camera is on, and a bake that ran before the switch was turned on would leave
+    // the answer empty. It is one copy of the triangles, the same order of memory as the vertex data itself.
+    sPickTris.push_back(triangle);
+    if (!sCaptureFromBake)
+    {
+        // A wall the game's own renderer drew: where it stands, so a repair can tell whether the boundary it is about
+        // to fill is already in the capture.
+        const float e1[3] = {world[1][0] - world[0][0], world[1][1] - world[0][1], world[1][2] - world[0][2]};
+        const float e2[3] = {world[2][0] - world[0][0], world[2][1] - world[0][1], world[2][2] - world[0][2]};
+        const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+        const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+        const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz);
+        if (len > 1e-6f && fabsf(nz) < 0.5f * len)
+        {
+            const float cx = (world[0][0] + world[1][0] + world[2][0]) / 3.0f;
+            const float cy = (world[0][1] + world[1][1] + world[2][1]) / 3.0f;
+            const float cz = (world[0][2] + world[1][2] + world[2][2]) / 3.0f;
+            const int level = static_cast<int>(floorf(cz));
+            if (fabsf(nx) >= fabsf(ny))
+            {
+                MarkBoundary(0, static_cast<int>(lroundf(cx)), static_cast<int>(floorf(cy)), level);
+            }
+            else
+            {
+                MarkBoundary(1, static_cast<int>(lroundf(cy)), static_cast<int>(floorf(cx)), level);
+            }
+        }
+    }
+    return true;
+}
+
+bool WallBoundaryCovered(int axis, int plane, int along, int level)
+{
+    if (axis < 0 || axis > 1 || level < 0 || level >= kBoundaryLevels || plane < 0 || plane >= kBoundaryPlanes ||
+        along < 0 || along > 255)
+    {
+        return false;
+    }
+    return ((sDrawnBoundary[axis][BoundaryIndex(plane, along, level)] >> (along & 7)) & 1u) != 0;
+}
+
+void AddGapRange(int from, int to, int axis, int plane, int along, int level)
+{
+    GapRange range;
+    range.mFrom = from;
+    range.mTo = to;
+    range.mAxis = axis;
+    range.mPlane = plane;
+    range.mAlong = along;
+    range.mLevel = level;
+    sGapRanges.push_back(range);
+}
+
+int FinalizeWallGaps()
+{
+    if (sGapRanges.empty())
+    {
+        return 0;
+    }
+    const size_t count = sCaptured.size();
+    std::vector<unsigned char> drop(count, 0);
+    bool any = false;
+    for (size_t i = 0; i < sGapRanges.size(); i++)
+    {
+        const GapRange& range = sGapRanges[i];
+        if (!WallBoundaryCovered(range.mAxis, range.mPlane, range.mAlong, range.mLevel))
+        {
+            continue;
+        }
+        const int to = range.mTo < static_cast<int>(count) ? range.mTo : static_cast<int>(count);
+        for (int t = range.mFrom; t < to; t++)
+        {
+            drop[static_cast<size_t>(t)] = 1;
+            any = true;
+        }
+    }
+    sGapRanges.clear();
+    if (!any)
+    {
+        return 0;
+    }
+    // Compact both copies in one pass: the ranges were recorded during the bake's own loop, and nothing indexes the
+    // capture by position once it is over.
+    size_t keep = 0;
+    for (size_t i = 0; i < count; i++)
+    {
+        if (drop[i])
+        {
+            continue;
+        }
+        if (keep != i)
+        {
+            sCaptured[keep] = sCaptured[i];
+            if (i < sPickTris.size())
+            {
+                sPickTris[keep] = sPickTris[i];
+            }
+        }
+        keep++;
+    }
+    sCaptured.resize(keep);
+    if (sPickTris.size() > keep)
+    {
+        sPickTris.resize(keep);
+    }
+    return static_cast<int>(count - keep);
+}
+
+// The map's own tile number for a texture. A report from the running game can only name what the camera is looking
+// at, and the tile number is the name the map data and the tile dumps both use.
+namespace
+{
+std::map<const void*, int> sTileNumber;
+}
+
+void RegisterTileNumber(const void* pTexture, int tileNumber)
+{
+    if (!pTexture || tileNumber <= 0)
+    {
+        return;
+    }
+    std::map<const void*, int>::iterator it = sTileNumber.find(pTexture);
+    if (it == sTileNumber.end() || tileNumber < it->second)
+    {
+        sTileNumber[pTexture] = tileNumber;
+    }
+}
+
+bool CoveredBox(int from, int to, float minX, float maxX, float minY, float maxY, float minZ, float maxZ)
+{
+    const int last = to < static_cast<int>(sCaptured.size()) ? to : static_cast<int>(sCaptured.size());
+    for (int i = from; i < last; i++)
+    {
+        const RawTriangle& tri = sCaptured[static_cast<size_t>(i)];
+        float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        for (int c = 0; c < 3; c++)
+        {
+            cx += tri.mWorld[c][0] / 3.0f;
+            cy += tri.mWorld[c][1] / 3.0f;
+            cz += tri.mWorld[c][2] / 3.0f;
+        }
+        if (cx < minX || cx > maxX || cy < minY || cy > maxY || cz < minZ || cz > maxZ)
+        {
+            continue;
+        }
+        // A triangle with no area is dropped when the mesh is built, so it covers nothing. The game's own renderer
+        // produced such lids for the cells its projection collapsed.
+        const float ax = tri.mWorld[1][0] - tri.mWorld[0][0];
+        const float ay = tri.mWorld[1][1] - tri.mWorld[0][1];
+        const float az = tri.mWorld[1][2] - tri.mWorld[0][2];
+        const float bx = tri.mWorld[2][0] - tri.mWorld[0][0];
+        const float by = tri.mWorld[2][1] - tri.mWorld[0][1];
+        const float bz = tri.mWorld[2][2] - tri.mWorld[0][2];
+        const float nx = ay * bz - az * by;
+        const float ny = az * bx - ax * bz;
+        const float nz = ax * by - ay * bx;
+        if (nx * nx + ny * ny + nz * nz < 1e-6f)
+        {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+int CoveredBoxFacing(int from, int to, float minX, float maxX, float minY, float maxY, float minZ, float maxZ,
+                     float nx, float ny, float nz)
+{
+    const int last = to < static_cast<int>(sCaptured.size()) ? to : static_cast<int>(sCaptured.size());
+    int mask = 0;
+    for (int i = from; i < last; i++)
+    {
+        const RawTriangle& tri = sCaptured[static_cast<size_t>(i)];
+        float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        for (int c = 0; c < 3; c++)
+        {
+            cx += tri.mWorld[c][0] / 3.0f;
+            cy += tri.mWorld[c][1] / 3.0f;
+            cz += tri.mWorld[c][2] / 3.0f;
+        }
+        if (cx < minX || cx > maxX || cy < minY || cy > maxY || cz < minZ || cz > maxZ)
+        {
+            continue;
+        }
+        const float ax = tri.mWorld[1][0] - tri.mWorld[0][0];
+        const float ay = tri.mWorld[1][1] - tri.mWorld[0][1];
+        const float az = tri.mWorld[1][2] - tri.mWorld[0][2];
+        const float bx = tri.mWorld[2][0] - tri.mWorld[0][0];
+        const float by = tri.mWorld[2][1] - tri.mWorld[0][1];
+        const float bz = tri.mWorld[2][2] - tri.mWorld[0][2];
+        const float tx = ay * bz - az * by;
+        const float ty = az * bx - ax * bz;
+        const float tz = ax * by - ay * bx;
+        if (tx * tx + ty * ty + tz * tz < 1e-6f)
+        {
+            continue;
+        }
+        const float dot = tx * nx + ty * ny + tz * nz;
+        if (dot > 0.0f)
+        {
+            mask |= 1;
+        }
+        else if (dot < 0.0f)
+        {
+            mask |= 2;
+        }
+        if (mask == 3)
+        {
+            break;
+        }
+    }
+    return mask;
+}
+
+void Reset()
+{
+    sTriangleCount = 0;
+    sCaptured.clear();
+    sPickTris.clear();
+    sByTexture.clear();
+    sTileNumber.clear();
+    // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
+    // left thousands of VBOs and textures behind until the driver gave up on the next bake.
+    if (sGl)
+    {
+        for (size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (sBatches[i].mVbo)
+            {
+                sGl->glDeleteBuffers(1, &sBatches[i].mVbo);
+            }
+        }
+        for (std::map<const void*, GLuint>::iterator t = sTextures.begin(); t != sTextures.end(); ++t)
+        {
+            if (t->second)
+            {
+                sGl->glDeleteTextures(1, &t->second);
+            }
+        }
+    }
+    sTextures.clear();
+    sTileSize.clear();
+    sBatches.clear();
+    sBatchState.clear();
+    sDebugBuilt = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        sDebugVerts[i] = 0;
+    }
+    sBatchTexture.clear();
+    sBatchAlpha.clear();
+    sBatchWater.clear();
+    sBatchGrass.clear();
+    sBatchRoad.clear();
+    // The paving texture went with the rest: leaving the old id behind made the floor pass bind a deleted name, which
+    // is a driver-side crash rather than a stuck texture.
+    sVoidTexture = 0;
+    sReady = false;
+    sFailed = false;
+    TilesUploaded = 0;
+}
+
+bool HasGeometry()
+{
+    return !sBatches.empty();
+}
+
+int Triangles()
+{
+    return sTriangleCount;
+}
+
+int TileCount()
+{
+    return static_cast<int>(sTextures.size());
+}
+
+// REG2_3D_TRIDBG=x,y,z,radius: the captured triangles around a point, with their texture and UV span. For "what is
+// this surface made of": a face sampling a sheet instead of a tile, or a tile whose UVs are a single texel, shows up
+// here as its own numbers.
+void DumpTrianglesNear()
+{
+    const char* pEnv = getenv("REG2_3D_TRIDBG");
+    if (!pEnv)
+    {
+        return;
+    }
+    float px = 0.0f, py = 0.0f, pz = 0.0f, radius = 4.0f;
+    int wallsOnly = 0;
+    if (sscanf(pEnv, "%f,%f,%f,%f,%d", &px, &py, &pz, &radius, &wallsOnly) < 3)
+    {
+        return;
+    }
+    int shown = 0;
+    for (size_t t = 0; t < sCaptured.size() && shown < 24; t++)
+    {
+        const RawTriangle& tri = sCaptured[t];
+        float cx = 0.0f, cy = 0.0f, cz = 0.0f;
+        float u0 = 1e9f, u1 = -1e9f, v0 = 1e9f, v1 = -1e9f;
+        for (int c = 0; c < 3; c++)
+        {
+            cx += tri.mWorld[c][0] / 3.0f;
+            cy += tri.mWorld[c][1] / 3.0f;
+            cz += tri.mWorld[c][2] / 3.0f;
+            u0 = tri.mUv[c][0] < u0 ? tri.mUv[c][0] : u0;
+            u1 = tri.mUv[c][0] > u1 ? tri.mUv[c][0] : u1;
+            v0 = tri.mUv[c][1] < v0 ? tri.mUv[c][1] : v0;
+            v1 = tri.mUv[c][1] > v1 ? tri.mUv[c][1] : v1;
+        }
+        const float dx = cx - px, dy = cy - py, dz = cz - pz;
+        if (dx * dx + dy * dy + dz * dz > radius * radius)
+        {
+            continue;
+        }
+        if (wallsOnly)
+        {
+            const float e1a[3] = {tri.mWorld[1][0] - tri.mWorld[0][0], tri.mWorld[1][1] - tri.mWorld[0][1],
+                                  tri.mWorld[1][2] - tri.mWorld[0][2]};
+            const float e2a[3] = {tri.mWorld[2][0] - tri.mWorld[0][0], tri.mWorld[2][1] - tri.mWorld[0][1],
+                                  tri.mWorld[2][2] - tri.mWorld[0][2]};
+            const float nza = e1a[0] * e2a[1] - e1a[1] * e2a[0];
+            const float lena = sqrtf(nza * nza) + 1e-9f;
+            const float nxa = e1a[1] * e2a[2] - e1a[2] * e2a[1];
+            const float nya = e1a[2] * e2a[0] - e1a[0] * e2a[2];
+            const float full = sqrtf(nxa * nxa + nya * nya + nza * nza) + 1e-9f;
+            (void)lena;
+            if (wallsOnly == 1 && (nza / full > 0.5f || nza / full < -0.5f))
+            {
+                continue;  // a lid, not a wall
+            }
+            if (wallsOnly == 2 && !(nza / full < -0.5f))
+            {
+                continue;  // keep only downward-facing lids
+            }
+        }
+        const float e1[3] = {tri.mWorld[1][0] - tri.mWorld[0][0], tri.mWorld[1][1] - tri.mWorld[0][1],
+                             tri.mWorld[1][2] - tri.mWorld[0][2]};
+        const float e2[3] = {tri.mWorld[2][0] - tri.mWorld[0][0], tri.mWorld[2][1] - tri.mWorld[0][1],
+                             tri.mWorld[2][2] - tri.mWorld[0][2]};
+        const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+        const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+        const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
+        std::map<const void*, int>::const_iterator number = sTileNumber.find(tri.mTexture);
+        fprintf(stderr,
+                "[tridbg] centre %.2f %.2f %.2f  normal %.2f %.2f %.2f  uv u %.1f..%.1f v %.1f..%.1f  tex %p "
+                "(tile %d)  alpha %d\n",
+                cx, cy, cz, nx / len, ny / len, nz / len, u0, u1, v0, v1, tri.mTexture,
+                number == sTileNumber.end() ? 0 : number->second, tri.mAlpha ? 1 : 0);
+        shown++;
+    }
+    fprintf(stderr, "[tridbg] %d triangles near %.1f %.1f %.1f (r %.1f)\n", shown, px, py, pz, radius);
+}
+
+bool Build(const GLFuncs& gl, TileLoader loader)
+{
+    DumpTrianglesNear();
+    sGl = &gl;
+    // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
+    // not be cut, or the map gets holes that are not in the art.
+    sTileHasHoles.clear();
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const std::pair<const void*, bool> key(sCaptured[i].mTexture, sCaptured[i].mAlpha);
+        if (!key.second || sTileHasHoles.count(key.first))
+        {
+            continue;
+        }
+        TileSource source = {nullptr, 0, 0};
+        bool holes = false;
+        if (loader && loader(key.first, &source) && source.mPixels)
+        {
+            const size_t count = static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight);
+            for (size_t p = 0; p < count; p++)
+            {
+                if ((source.mPixels[p] >> 24) < 0x80)
+                {
+                    holes = true;
+                    break;
+                }
+            }
+        }
+        sTileHasHoles[key.first] = holes;
+    }
+
+    if (sCaptured.empty() || !EnsureProgram(gl))
+    {
+        return false;
+    }
+    sTriangleCount = static_cast<int>(sCaptured.size());
+    {
+        float lo[3] = {1e30f, 1e30f, 1e30f};
+        float hi[3] = {-1e30f, -1e30f, -1e30f};
+        for (size_t i = 0; i < sCaptured.size(); i++)
+        {
+            for (int c = 0; c < 3; c++)
+            {
+                for (int a = 0; a < 3; a++)
+                {
+                    lo[a] = sCaptured[i].mWorld[c][a] < lo[a] ? sCaptured[i].mWorld[c][a] : lo[a];
+                    hi[a] = sCaptured[i].mWorld[c][a] > hi[a] ? sCaptured[i].mWorld[c][a] : hi[a];
+                }
+            }
+        }
+        fprintf(stderr, "[render3d] world bounds (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n", lo[0], lo[1], lo[2], hi[0],
+                hi[1], hi[2]);
+    }
+    CollectTiles(loader);
+    // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
+    // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
+    // different places can capture different faces; only a diff of the two lists shows which faces those are.
+    if (const char* pTriDump = getenv("REG2_3D_TRIDUMP"))
+    {
+        if (*pTriDump)
+        {
+            FILE* pFile = fopen(pTriDump, "w");
+            if (pFile)
+            {
+                fprintf(pFile, "vax,vay,vaz,vbx,vby,vbz,vcx,vcy,vcz,ua,va,ub,vb,uc,vc,nx,ny,nz,tile,alpha,bake\n");
+                for (size_t i = 0; i < sCaptured.size(); i++)
+                {
+                    const RawTriangle& t = sCaptured[i];
+                    float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+                    for (int c = 0; c < 3; c++)
+                    {
+                        for (int a = 0; a < 3; a++)
+                        {
+                            lo[a] = t.mWorld[c][a] < lo[a] ? t.mWorld[c][a] : lo[a];
+                            hi[a] = t.mWorld[c][a] > hi[a] ? t.mWorld[c][a] : hi[a];
+                        }
+                    }
+                    const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
+                                         t.mWorld[1][2] - t.mWorld[0][2]};
+                    const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
+                                         t.mWorld[2][2] - t.mWorld[0][2]};
+                    const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+                    const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+                    const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+                    const float len = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
+                    std::map<const void*, int>::const_iterator number = sTileNumber.find(t.mTexture);
+                    (void)lo;
+                    (void)hi;
+                    fprintf(pFile, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%g,%g,%g,%g,%g,%g,%.2f,%.2f,%.2f,"
+                                   "%d,%d,%d\n",
+                            t.mWorld[0][0], t.mWorld[0][1], t.mWorld[0][2], t.mWorld[1][0], t.mWorld[1][1],
+                            t.mWorld[1][2], t.mWorld[2][0], t.mWorld[2][1], t.mWorld[2][2], t.mUv[0][0], t.mUv[0][1],
+                            t.mUv[1][0], t.mUv[1][1], t.mUv[2][0], t.mUv[2][1], nx / len, ny / len, nz / len,
+                            number == sTileNumber.end() ? 0 : number->second, t.mAlpha ? 1 : 0, t.mBake ? 1 : 0);
+                }
+                fclose(pFile);
+                fprintf(stderr, "[render3d] triangle dump: %d to %s\n", static_cast<int>(sCaptured.size()), pTriDump);
+            }
+        }
+    }
+    fprintf(stderr,
+            "[render3d] geometry: %d triangles, %d degenerate, %d normals off every face kind, %d uvs outside their "
+            "tile, %d vertices off the level grid, %d non finite\n",
+            sReport.mTriangles, sReport.mDegenerate, sReport.mOffSlope, sReport.mUvOutside, sReport.mOffLevel,
+            sReport.mNonFinite);
+    sByTexture.clear();
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const RawTriangle& triangle = sCaptured[i];
+        const float w = static_cast<float>(sTileSize[triangle.mTexture].mWidth);
+        const float h = static_cast<float>(sTileSize[triangle.mTexture].mHeight);
+        // The face's normal: the winding tells the two sides apart, and the shader flips it for back faces, so the
+        // sign only has to be consistent within the triangle.
+        const float ax = triangle.mWorld[1][0] - triangle.mWorld[0][0];
+        const float ay = triangle.mWorld[1][1] - triangle.mWorld[0][1];
+        const float az = triangle.mWorld[1][2] - triangle.mWorld[0][2];
+        const float bx = triangle.mWorld[2][0] - triangle.mWorld[0][0];
+        const float by = triangle.mWorld[2][1] - triangle.mWorld[0][1];
+        const float bz = triangle.mWorld[2][2] - triangle.mWorld[0][2];
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz);
+        sReport.mTriangles++;
+        if (!(len == len) || len > 1e20f)
+        {
+            sReport.mNonFinite++;
+        }
+        if (len <= 1e-6f)
+        {
+            // No area, no surface: emitting it would only cost a draw and give the lighting a normal to argue about.
+            sReport.mDegenerate++;
+            continue;
+        }
+        if (len > 1e-6f)
+        {
+            nx /= len;
+            ny /= len;
+            nz /= len;
+            // The level is made of faces along its axes, along the two diagonals or along a slope. A normal that is
+            // none of those (it would need a component that is not 0, 1 or 1/sqrt(2)) says the corners came out in an
+            // order no face of the level produces, and the lighting would be wrong in a way that is hard to see.
+            const float axis = fabsf(nx) > 0.99f || fabsf(ny) > 0.99f || fabsf(nz) > 0.99f;
+            const float diagonal = fabsf(fabsf(nx) - 0.7071f) < 0.01f || fabsf(fabsf(ny) - 0.7071f) < 0.01f ||
+                                   fabsf(fabsf(nz) - 0.7071f) < 0.01f;
+            if (!axis && !diagonal)
+            {
+                sReport.mOffSlope++;
+            }
+        }
+        // Every surface sits on the level's own eighths: a lid on an integer height, a partial block at three or five
+        // eighths, a slope between them. Anything else is a corner the capture got wrong.
+        for (int c = 0; c < 3; c++)
+        {
+            const float z = triangle.mWorld[c][2];
+            if (fabsf(z * 8.0f - floorf(z * 8.0f + 0.5f)) > 0.06f || z < -0.5f || z > 8.5f)
+            {
+                sReport.mOffLevel++;
+                break;
+            }
+        }
+        const bool alpha = triangle.mAlpha && sTileHasHoles[triangle.mTexture];
+        std::vector<Vertex>& out = sByTexture[std::make_tuple(triangle.mTexture, alpha)];
+        for (int v = 0; v < 3; v++)
+        {
+            if (triangle.mUv[v][0] < -1.0f || triangle.mUv[v][1] < -1.0f ||
+                triangle.mUv[v][0] > static_cast<float>(sTileSize[triangle.mTexture].mWidth) + 1.0f ||
+                triangle.mUv[v][1] > static_cast<float>(sTileSize[triangle.mTexture].mHeight) + 1.0f)
+            {
+                sReport.mUvOutside++;
+                break;
+            }
+        }
+        for (int v = 0; v < 3; v++)
+        {
+            Vertex vertex;
+            vertex.mPos[0] = triangle.mWorld[v][0];
+            vertex.mPos[1] = triangle.mWorld[v][1];
+            vertex.mPos[2] = triangle.mWorld[v][2];
+            vertex.mNrm[0] = nx;
+            vertex.mNrm[1] = ny;
+            vertex.mNrm[2] = nz;
+            vertex.mUv[0] = triangle.mUv[v][0] / (w > 0.0f ? w : 64.0f);
+            vertex.mUv[1] = triangle.mUv[v][1] / (h > 0.0f ? h : 64.0f);
+            out.push_back(vertex);
+        }
+    }
+    sCaptured.clear();
+
+    int uploaded = 0;
+    int skipped = 0;
+    float sVoidArea = 0.0f;
+    const void* sVoidKey = nullptr;
+    int flatTiles = 0;
+    int verticalBatches = 0;
+    int debugLines = 0;
+    const bool tileDebug = getenv("REG2_3D_TILEDBG") != nullptr;
+    // One batch per tile AND per 16-cell area: a batch that spans the whole level has a box the size of the map, so
+    // the camera test can never reject it and the sun's pass draws every wall of the city. Small boxes are what make
+    // the culling (and the shadow pass) worth anything.
+    const int kClusterShift = 5;
+    const auto batchOf = [&](const void* pKey, bool alpha, std::vector<Vertex>& verts)
+    {
+        Batch batch;
+        batch.mVertexCount = static_cast<int>(verts.size());
+        batch.mAlpha = alpha;
+        for (int a = 0; a < 3; a++)
+        {
+            batch.mMin[a] = 1e30f;
+            batch.mMax[a] = -1e30f;
+        }
+        for (size_t v = 0; v < verts.size(); v++)
+        {
+            for (int a = 0; a < 3; a++)
+            {
+                batch.mMin[a] = verts[v].mPos[a] < batch.mMin[a] ? verts[v].mPos[a] : batch.mMin[a];
+                batch.mMax[a] = verts[v].mPos[a] > batch.mMax[a] ? verts[v].mPos[a] : batch.mMax[a];
+            }
+        }
+        for (int a = 0; a < 3; a++)
+        {
+            batch.mCentre[a] = (batch.mMin[a] + batch.mMax[a]) * 0.5f;
+        }
+        batch.mRadius = 0.5f * sqrtf((batch.mMax[0] - batch.mMin[0]) * (batch.mMax[0] - batch.mMin[0]) +
+                                     (batch.mMax[1] - batch.mMin[1]) * (batch.mMax[1] - batch.mMin[1]) +
+                                     (batch.mMax[2] - batch.mMin[2]) * (batch.mMax[2] - batch.mMin[2]));
+        if (batch.mMax[2] - batch.mMin[2] > 1.0f)
+        {
+            verticalBatches++;
+        }
+        else
+        {
+            const float area = (batch.mMax[0] - batch.mMin[0]) * (batch.mMax[1] - batch.mMin[1]);
+            if (area > sVoidArea)
+            {
+                sVoidArea = area;
+                sVoidKey = pKey;
+            }
+        }
+        gl.glGenBuffers(1, &batch.mVbo);
+        gl.glBindBuffer(GL_ARRAY_BUFFER, batch.mVbo);
+        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0],
+                        GL_STATIC_DRAW);
+        sBatches.push_back(batch);
+        sBatchTexture.push_back(pKey);
+        sBatchAlpha.push_back(alpha);
+        {
+            bool water = false;
+            for (size_t w = 0; w < sWaterTextures.size(); w++)
+            {
+                if (sWaterTextures[w] == pKey)
+                {
+                    water = true;
+                    break;
+                }
+            }
+            sBatchWater.push_back(water);
+            bool grass = false;
+            for (size_t g = 0; g < sGrassTextures.size(); g++)
+            {
+                if (sGrassTextures[g] == pKey)
+                {
+                    grass = true;
+                    break;
+                }
+            }
+            sBatchGrass.push_back(grass);
+            bool road = false;
+            for (size_t r = 0; r < sRoadTextures.size(); r++)
+            {
+                if (sRoadTextures[r] == pKey)
+                {
+                    road = true;
+                    break;
+                }
+            }
+            sBatchRoad.push_back(road);
+        }
+        if (getenv("REG2_3D_PICK"))
+        {
+            sBatchVerts.push_back(verts);
+        }
+    };
+    for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::iterator it = sByTexture.begin();
+         it != sByTexture.end(); ++it)
+    {
+        const void* pTileKey = std::get<0>(it->first);
+        const bool tileAlpha = std::get<1>(it->first);
+        TileSource source = {nullptr, 0, 0};
+        if (!loader || !loader(pTileKey, &source) || !source.mPixels || source.mWidth <= 0 ||
+            source.mHeight <= 0)
+        {
+            skipped++;
+            continue;
+        }
+        GLuint id = 0;
+        // A tile that comes out one flat colour is the shape of a texture that never reached the GPU: the top-down view
+        // only asks for the tiles it can see from above, so a wall's own tile may arrive as nothing but filler.
+        bool flat = true;
+        const unsigned int* pPixels = reinterpret_cast<const unsigned int*>(source.mPixels);
+        const size_t pixelCount = static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight);
+        for (size_t p = 0; p < pixelCount && flat; p += 7)
+        {
+            flat = pPixels[p] == pPixels[0];
+        }
+        if (flat)
+        {
+            flatTiles++;
+        }
+        if (tileDebug && debugLines < 40)
+        {
+            debugLines++;
+            fprintf(stderr, "[tiledbg] %p %dx%d flat=%d first=%08x\n", pTileKey, source.mWidth,
+                    source.mHeight, flat ? 1 : 0, pPixels[0]);
+        }
+        if (const char* pTexDump = getenv("REG2_3D_DUMPTEX"))
+        {
+            static int dumped = 0;
+            char path[512];
+            snprintf(path, sizeof(path), "%s/tile-%03d-%dx%d-%p.ppm", pTexDump, dumped++, source.mWidth, source.mHeight, pTileKey);
+            if (FILE* pFile = fopen(path, "wb"))
+            {
+                fprintf(pFile, "P6\n%d %d\n255\n", source.mWidth, source.mHeight);
+                for (size_t p = 0; p < pixelCount; p++)
+                {
+                    const unsigned int texel = pPixels[p];
+                    const unsigned char rgb[3] = {static_cast<unsigned char>(texel & 0xFFu),
+                                                  static_cast<unsigned char>((texel >> 8) & 0xFFu),
+                                                  static_cast<unsigned char>((texel >> 16) & 0xFFu)};
+                    fwrite(rgb, 1, 3, pFile);
+                }
+                fclose(pFile);
+            }
+            // The alpha channel as its own PGM: a tile that samples transparent is a hole in the ground, and a dump
+            // without it cannot tell that apart from a missing wall.
+            snprintf(path, sizeof(path), "%s/tile-%03d-alpha.pgm", pTexDump, dumped - 1);
+            if (FILE* pAlpha = fopen(path, "wb"))
+            {
+                fprintf(pAlpha, "P5\n%d %d\n255\n", source.mWidth, source.mHeight);
+                for (size_t p = 0; p < pixelCount; p++)
+                {
+                    const unsigned char a = static_cast<unsigned char>((pPixels[p] >> 24) & 0xFFu);
+                    fwrite(&a, 1, 1, pAlpha);
+                }
+                fclose(pAlpha);
+            }
+        }
+        gl.glGenTextures(1, &id);
+        gl.glBindTexture(GL_TEXTURE_2D, id);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, source.mWidth, source.mHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                        source.mPixels);
+        // Mipmaps and linear filtering: at a distance a 64x64 tile sampled with NEAREST shimmered between frames,
+        // which reads as a texture that never finishes loading. Nearest magnification keeps the pixel art crisp up
+        // close; the mip chain only decides what happens when a tile is smaller than a pixel on screen.
+        gl.glGenerateMipmap(GL_TEXTURE_2D);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        sTextures[pTileKey] = id;
+        TilesUploaded++;
+        // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
+        // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
+        // left one corner in each, and from there every following triple in both areas was shifted by a corner and
+        // drew triangles nobody built. That is what a hole in the street with a wall's texture smeared across the
+        // cell beside it was.
+        std::map<int, std::vector<Vertex> > clusters;
+        for (size_t v = 0; v + 2 < it->second.size(); v += 3)
+        {
+            // The triangle's own cell, not its first corner's, so a face on a cell boundary lands with the cell it
+            // belongs to.
+            float cxPos = 0.0f, cyPos = 0.0f;
+            for (int c = 0; c < 3; c++)
+            {
+                cxPos += it->second[v + c].mPos[0] / 3.0f;
+                cyPos += it->second[v + c].mPos[1] / 3.0f;
+            }
+            const int cx = static_cast<int>(cxPos) >> kClusterShift;
+            const int cy = static_cast<int>(cyPos) >> kClusterShift;
+            std::vector<Vertex>& out = clusters[(cy << 8) | (cx & 0xFF)];
+            out.push_back(it->second[v]);
+            out.push_back(it->second[v + 1]);
+            out.push_back(it->second[v + 2]);
+        }
+        for (std::map<int, std::vector<Vertex> >::iterator c = clusters.begin(); c != clusters.end(); ++c)
+        {
+            if (c->second.empty())
+            {
+                continue;
+            }
+            batchOf(pTileKey, tileAlpha, c->second);
+        }
+        if (tileDebug && debugLines < 40)
+        {
+            debugLines++;
+            fprintf(stderr, "[tiledbg] %p %dx%d flat=%d split into %d areas\n", pTileKey, source.mWidth,
+                    source.mHeight, flat ? 1 : 0, static_cast<int>(clusters.size()));
+        }
+        uploaded++;
+    }
+    // The CPU copy is only needed until the GPU has it.
+    sByTexture.clear();
+    sTileUploaded = uploaded;
+    sTileUnresolved = skipped;
+    sTileFlat = flatTiles;
+    fprintf(stderr, "[render3d] tiles: %d uploaded, %d unresolved, %d flat, %d of %d batches are vertical\n",
+            uploaded, skipped, flatTiles, verticalBatches, uploaded + skipped);
+    sVoidTexture = sVoidKey ? sTextures[sVoidKey] : 0;
+    fprintf(stderr, "[render3d] void paving: %s\n", sVoidTexture ? "a real road tile" : "flat shade, no tile found");
+    int vertices = 0;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        vertices += sBatches[i].mVertexCount;
+    }
+    sBatchState.assign(sBatches.size(), 0);
+    fprintf(stderr, "[render3d] world: %d triangles, %d batches from %d tiles (%d skipped), %d vertices\n",
+            sTriangleCount, static_cast<int>(sBatches.size()), TilesUploaded, skipped, vertices);
+    if (const char* pBatch = getenv("REG2_3D_BATCHDBG"))
+    {
+        const int b = atoi(pBatch);
+        if (b >= 0 && static_cast<size_t>(b) < sBatches.size())
+        {
+            const Batch& batch = sBatches[b];
+            fprintf(stderr,
+                    "[batchdbg] %d: texture %p, tile %ux%u, alpha %d, water %d, grass %d, road %d, %d "
+                    "vertices, box (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n",
+                    b, static_cast<const void*>(sBatchTexture[b]), sTileSize[sBatchTexture[b]].mWidth,
+                    sTileSize[sBatchTexture[b]].mHeight, static_cast<int>(sBatchAlpha[b]),
+                    static_cast<int>(sBatchWater[b]), static_cast<int>(sBatchGrass[b]),
+                    static_cast<int>(sBatchRoad[b]), batch.mVertexCount, batch.mMin[0],
+                    batch.mMin[1], batch.mMin[2], batch.mMax[0], batch.mMax[1], batch.mMax[2]);
+            // The box is what the culling tests; the vertices are what is drawn. Printing both tells a wrong box
+            // from a wrong triangle.
+            if (static_cast<size_t>(b) < sBatchVerts.size())
+            {
+                float lo[3] = {1e30f, 1e30f, 1e30f}, hi[3] = {-1e30f, -1e30f, -1e30f};
+                for (size_t v = 0; v < sBatchVerts[b].size(); v++)
+                {
+                    const Vertex& vert = sBatchVerts[b][v];
+                    for (int a = 0; a < 3; a++)
+                    {
+                        lo[a] = vert.mPos[a] < lo[a] ? vert.mPos[a] : lo[a];
+                        hi[a] = vert.mPos[a] > hi[a] ? vert.mPos[a] : hi[a];
+                    }
+                }
+                fprintf(stderr, "[batchdbg]   actual vertices: (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n", lo[0], lo[1], lo[2],
+                        hi[0], hi[1], hi[2]);
+                for (size_t v = 0; v + 2 < sBatchVerts[b].size() && v < 18; v += 3)
+                {
+                    const Vertex& a = sBatchVerts[b][v];
+                    const Vertex& c = sBatchVerts[b][v + 2];
+                    fprintf(stderr, "[batchdbg]   tri %.0f: (%.2f %.2f %.2f)..(%.2f %.2f %.2f) uv %.1f %.1f\n", v / 3.0,
+                            a.mPos[0], a.mPos[1], a.mPos[2], c.mPos[0], c.mPos[1], c.mPos[2], a.mUv[0], a.mUv[1]);
+                }
+            }
+        }
+    }
+    {
+        // The cut-out batches: the ones whose tile is drawn with holes, and so the only ones the shadow pass has to
+        // test alpha on. Their count and the first box say where to look to see the difference.
+        int cutouts = 0;
+        for (size_t i = 0; i < sBatchAlpha.size(); i++)
+        {
+            if (sBatchAlpha[i])
+            {
+                if (cutouts == 0)
+                {
+                    fprintf(stderr, "[render3d] cut-out batches: first at (%.1f %.1f %.1f)..(%.1f %.1f %.1f)\n",
+                            sBatches[i].mMin[0], sBatches[i].mMin[1], sBatches[i].mMin[2], sBatches[i].mMax[0],
+                            sBatches[i].mMax[1], sBatches[i].mMax[2]);
+                }
+                cutouts++;
+            }
+        }
+        fprintf(stderr, "[render3d] cut-out batches: %d\n", cutouts);
+    }
+    return !sBatches.empty();
+}
+
+// ---- the debug view: collision cells with nothing drawn in them, and batches with no texture ----
+
+namespace
+{
+// One box as 12 triangles, so the debug view can fill it: a flat cell was hard to tell from the ground it sits on.
+void AddBox(std::vector<float>* pVerts, float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    const float c[8][3] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
+                           {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+    static const int kFaces[12][3] = {{0, 1, 2}, {0, 2, 3}, {5, 4, 7}, {5, 7, 6}, {4, 0, 3}, {4, 3, 7},
+                                      {1, 5, 6}, {1, 6, 2}, {3, 2, 6}, {3, 6, 7}, {4, 5, 1}, {4, 1, 0}};
+    for (int f = 0; f < 12; f++)
+    {
+        for (int v = 0; v < 3; v++)
+        {
+            const float* p = c[kFaces[f][v]];
+            pVerts->push_back(p[0]);
+            pVerts->push_back(p[1]);
+            pVerts->push_back(p[2]);
+        }
+    }
+}
+
+void UploadDebugLines(const GLFuncs& gl, int slot, const std::vector<float>& verts)
+{
+    sDebugVerts[slot] = 0;
+    if (verts.empty())
+    {
+        return;
+    }
+    if (sDebugVbo[slot] == 0)
+    {
+        gl.glGenBuffers(1, &sDebugVbo[slot]);
+        gl.glGenVertexArrays(1, &sDebugVao[slot]);
+    }
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sDebugVbo[slot]);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(float)), &verts[0],
+                    GL_DYNAMIC_DRAW);
+    gl.glBindVertexArray(sDebugVao[slot]);
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float) * 3, reinterpret_cast<const void*>(0));
+    gl.glBindVertexArray(0);
+    sDebugVerts[slot] = static_cast<int>(verts.size() / 3);
+}
+
+void BuildDebugGeometry(const GLFuncs& gl)
+{
+    sDebugBuilt = 1;
+    const char* pView = getenv("REG2_3D_DEBUGVIEW");
+    if (!pView || !*pView)
+    {
+        return;
+    }
+    const bool holes = strstr(pView, "holes") != nullptr || strcmp(pView, "all") == 0;
+    const bool untextured = strstr(pView, "untextured") != nullptr || strcmp(pView, "all") == 0;
+    if (holes)
+    {
+        std::vector<float> verts;
+        int drawn = 0;
+        for (size_t level = 0; level < 8; level++)
+        {
+            for (size_t y = 0; y < 256; y++)
+            {
+                for (size_t x = 0; x < 256; x++)
+                {
+                    const size_t index = (level * 256u + y) * 256u + x;
+                    if (!(sHoleBits[index >> 3] & (1u << (index & 7))))
+                    {
+                        continue;
+                    }
+                    if (++drawn > 20000)
+                    {
+                        continue;
+                    }
+                    AddBox(&verts, static_cast<float>(x) + 0.02f, static_cast<float>(y) + 0.02f,
+                           static_cast<float>(level) + 0.02f, static_cast<float>(x) + 0.98f,
+                           static_cast<float>(y) + 0.98f, static_cast<float>(level) + 0.98f);
+                }
+            }
+        }
+        fprintf(stderr, "[debug3d] solid cells without geometry drawn: %d\n", drawn > 20000 ? 20000 : drawn);
+        UploadDebugLines(gl, 0, verts);
+    }
+    if (untextured)
+    {
+        std::vector<float> verts;
+        for (size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (sTextures.find(sBatchTexture[i]) != sTextures.end())
+            {
+                continue;
+            }
+            const Batch& batch = sBatches[i];
+            AddBox(&verts, batch.mMin[0], batch.mMin[1], batch.mMin[2], batch.mMax[0], batch.mMax[1],
+                   batch.mMax[2]);
+        }
+        UploadDebugLines(gl, 2, verts);
+    }
+}
+
+// The batches by their state this frame: green drawn, red dropped by the view, yellow dropped for want of a texture.
+// Rebuilt every frame, because the state is per frame; the boxes are the batches' own bounds.
+void BuildBatchDebug(const GLFuncs& gl)
+{
+    std::vector<float> verts[3];
+    int counts[3] = {0, 0, 0};
+    for (size_t i = 0; i < sBatches.size() && i < sBatchState.size(); i++)
+    {
+        const int state = sBatchState[i];
+        int slot = 0;
+        if (sTextures.find(sBatchTexture[i]) == sTextures.end())
+        {
+            slot = 2;
+        }
+        else if (state == 2)
+        {
+            slot = 1;
+        }
+        const Batch& batch = sBatches[i];
+        AddBox(&verts[slot], batch.mMin[0], batch.mMin[1], batch.mMin[2], batch.mMax[0], batch.mMax[1],
+               batch.mMax[2]);
+        counts[slot]++;
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        UploadDebugLines(gl, i, verts[i]);
+    }
+    fprintf(stderr, "[debug3d] batches: drawn %d, dropped by the view %d, no texture %d\n", counts[0], counts[1],
+            counts[2]);
+}
+
+bool BuildDebugProgram(const GLFuncs& gl)
+{
+    if (sDebugProgram.mId != 0)
+    {
+        return true;
+    }
+    std::string vs = WithIncludes("in vec3 aPos;\nCAMERA_GLSL\nvoid main()\n{\n  vec3 dir;\n"
+                                  "  gl_Position = ProjectWorld(aPos, dir);\n}\n");
+    std::string fs = "uniform vec4 uColour;\nout vec4 oColour;\nvoid main()\n{\n  oColour = uColour;\n}\n";
+    const char* attributes[1] = {"aPos"};
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sDebugProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/debug", attributes, 1);
+    if (!sDebugProgram.mOk)
+    {
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sDebugProgram, &sDebugLight);
+    sDebugColour = PortShader::Uniform(gl, sDebugProgram, "uColour");
+    return true;
+}
+
+// The last pick's triangle, filled and translucent, drawn over the world.
+void DrawPickMarker(const GLFuncs& gl)
+{
+    if (!sPickMarkerSet || !BuildDebugProgram(gl))
+    {
+        return;
+    }
+    float verts[3][3];
+    for (int c = 0; c < 3; c++)
+    {
+        for (int a = 0; a < 3; a++)
+        {
+            verts[c][a] = sPickMarker[c][a];
+        }
+    }
+    UploadDebugLines(gl, 2, std::vector<float>(&verts[0][0], &verts[0][0] + 9));
+    gl.glUseProgram(sDebugProgram.mId);
+    PortPass3D::UploadLight(gl, sDebugLight);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glEnable(GL_BLEND);
+    gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.glDepthMask(GL_FALSE);
+    gl.glUniform4f(sDebugColour, 0.10f, 1.00f, 0.30f, 0.65f);
+    gl.glBindVertexArray(sDebugVao[2]);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_BLEND);
+}
+
+void DrawDebugBoxes(const GLFuncs& gl)
+{
+    const char* pView = getenv("REG2_3D_DEBUGVIEW");
+    if (!pView || !*pView)
+    {
+        return;
+    }
+    if (!BuildDebugProgram(gl))
+    {
+        return;
+    }
+    const bool batches = strstr(pView, "batches") != nullptr || strcmp(pView, "all") == 0;
+    if (batches)
+    {
+        BuildBatchDebug(gl);
+    }
+    else if (!sDebugBuilt)
+    {
+        BuildDebugGeometry(gl);
+    }
+    if (sDebugVerts[0] == 0 && sDebugVerts[1] == 0 && sDebugVerts[2] == 0)
+    {
+        return;
+    }
+    gl.glUseProgram(sDebugProgram.mId);
+    PortPass3D::UploadLight(gl, sDebugLight);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glEnable(GL_BLEND);
+    gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.glDepthMask(GL_FALSE);
+    static const float kColours[3][4] = {
+        {1.00f, 0.10f, 0.80f, 0.22f},  // cells with no geometry, and the batches drawn
+        {1.00f, 0.15f, 0.10f, 0.30f},  // dropped by the view
+        {1.00f, 0.85f, 0.10f, 0.30f},  // no texture
+    };
+    for (int slot = 0; slot < 3; slot++)
+    {
+        if (sDebugVerts[slot] == 0)
+        {
+            continue;
+        }
+        gl.glUniform4f(sDebugColour, kColours[slot][0], kColours[slot][1], kColours[slot][2], kColours[slot][3]);
+        gl.glBindVertexArray(sDebugVao[slot]);
+        gl.glDrawArrays(GL_TRIANGLES, 0, sDebugVerts[slot]);
+    }
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_BLEND);
+}
+} // namespace
+
+// REG2_3D_PICK=u,v: which triangle is on that pixel, and what state it is in. The view can only say "a wall is
+// missing" or "that surface looks wrong"; this says which batch owns the pixel, its texture, and its UVs, so the
+// answer is a fact rather than a guess from a screenshot. u and v are 0..1 across the frame, v from the top.
+void PickScreen(float u, float v)
+{
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!camera.mValid || sPickTris.empty())
+    {
+        return;
+    }
+    const float ndcX = u * 2.0f - 1.0f;
+    const float ndcY = 1.0f - v * 2.0f;
+    const float tanY = camera.mTanHalfFov;
+    const float tanX = tanY * camera.mAspect;
+    float dir[3];
+    for (int a = 0; a < 3; a++)
+    {
+        dir[a] = camera.mFwd.mX * (a == 0) + camera.mFwd.mY * (a == 1) + camera.mFwd.mZ * (a == 2) +
+                 (camera.mRight.mX * (a == 0) + camera.mRight.mY * (a == 1) + camera.mRight.mZ * (a == 2)) *
+                     (ndcX * tanX) +
+                 (camera.mUp.mX * (a == 0) + camera.mUp.mY * (a == 1) + camera.mUp.mZ * (a == 2)) * (ndcY * tanY);
+    }
+    const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]) + 1e-9f;
+    for (int a = 0; a < 3; a++)
+    {
+        dir[a] /= len;
+    }
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    fprintf(stderr, "[pick] ray from %.2f %.2f %.2f dir %.3f %.3f %.3f (u %.3f v %.3f)\n", eye[0], eye[1], eye[2],
+            dir[0], dir[1], dir[2], u, v);
+    int hits = 0;
+    float lastT = 0.05f;
+    // Nearest first: the closest hit is the one the pixel shows, the next few say what sits behind it. The search
+    // needs a lower bound (nothing at or before the previous hit) as well as the upper one it picks the minimum
+    // against: with only the upper bound the pass found the same nearest triangle for ever.
+    for (int pass = 0; pass < 6; pass++)
+    {
+        int best = -1;
+        float bestT = 1e30f;
+        float bestU = 0.0f, bestV = 0.0f;
+        for (size_t t = 0; t < sPickTris.size(); t++)
+        {
+            const RawTriangle& tri = sPickTris[t];
+            float e1[3], e2[3];
+            for (int a = 0; a < 3; a++)
+            {
+                e1[a] = tri.mWorld[1][a] - tri.mWorld[0][a];
+                e2[a] = tri.mWorld[2][a] - tri.mWorld[0][a];
+            }
+            // Moller-Trumbore, both sides: a backface in the pick is as much of a finding as a front one.
+            const float pv[3] = {dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2],
+                                 dir[0] * e2[1] - dir[1] * e2[0]};
+            const float det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+            if (det > -1e-7f && det < 1e-7f)
+            {
+                continue;
+            }
+            const float inv = 1.0f / det;
+            const float tv[3] = {eye[0] - tri.mWorld[0][0], eye[1] - tri.mWorld[0][1], eye[2] - tri.mWorld[0][2]};
+            const float bu = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) * inv;
+            const float qv[3] = {tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2],
+                                 tv[0] * e1[1] - tv[1] * e1[0]};
+            const float bv = (dir[0] * qv[0] + dir[1] * qv[1] + dir[2] * qv[2]) * inv;
+            const float hitT = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) * inv;
+            if (bu < 0.0f || bv < 0.0f || bu + bv > 1.0f || hitT <= lastT || hitT >= bestT)
+            {
+                continue;
+            }
+            best = static_cast<int>(t);
+            bestT = hitT;
+            bestU = bu;
+            bestV = bv;
+        }
+        if (best < 0)
+        {
+            break;
+        }
+        const RawTriangle& tri = sPickTris[static_cast<size_t>(best)];
+        float e1[3], e2[3];
+        for (int a = 0; a < 3; a++)
+        {
+            e1[a] = tri.mWorld[1][a] - tri.mWorld[0][a];
+            e2[a] = tri.mWorld[2][a] - tri.mWorld[0][a];
+        }
+        const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+        const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+        const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+        const float nlen = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
+        const float hu = tri.mUv[0][0] + (tri.mUv[1][0] - tri.mUv[0][0]) * bestU +
+                         (tri.mUv[2][0] - tri.mUv[0][0]) * bestV;
+        const float hv = tri.mUv[0][1] + (tri.mUv[1][1] - tri.mUv[0][1]) * bestU +
+                         (tri.mUv[2][1] - tri.mUv[0][1]) * bestV;
+        fprintf(stderr,
+                "[pick] hit %d tri %d at t %.2f  point %.2f %.2f %.2f  normal %.2f %.2f %.2f  uv %.2f %.2f  "
+                "tex %p alpha %d\n",
+                hits, best, bestT, eye[0] + dir[0] * bestT, eye[1] + dir[1] * bestT, eye[2] + dir[2] * bestT,
+                nx / nlen, ny / nlen, nz / nlen, hu, hv, tri.mTexture, tri.mAlpha ? 1 : 0);
+        fprintf(stderr, "[pick]   verts (%.2f %.2f %.2f) (%.2f %.2f %.2f) (%.2f %.2f %.2f)  uv (%.1f %.1f) (%.1f %.1f) (%.1f %.1f)\n",
+                tri.mWorld[0][0], tri.mWorld[0][1], tri.mWorld[0][2], tri.mWorld[1][0], tri.mWorld[1][1],
+                tri.mWorld[1][2], tri.mWorld[2][0], tri.mWorld[2][1], tri.mWorld[2][2], tri.mUv[0][0], tri.mUv[0][1],
+                tri.mUv[1][0], tri.mUv[1][1], tri.mUv[2][0], tri.mUv[2][1]);
+        // Which batch owns that triangle and whether it was drawn this frame: a triangle can exist, be on the ray,
+        // and still never reach the screen because its batch was dropped or has no texture.
+        for (size_t b = 0; b < sBatches.size(); b++)
+        {
+            const Batch& batch = sBatches[b];
+            const float hx = eye[0] + dir[0] * bestT;
+            const float hy = eye[1] + dir[1] * bestT;
+            const float hz = eye[2] + dir[2] * bestT;
+            if (hx < batch.mMin[0] || hx > batch.mMax[0] || hy < batch.mMin[1] || hy > batch.mMax[1] ||
+                hz < batch.mMin[2] || hz > batch.mMax[2])
+            {
+                continue;
+            }
+            fprintf(stderr, "[pick]   batch %d of %d: state %d, texture %p (%s), tile %ux%u, alphaTest %d, box (%.0f %.0f %.0f)..(%.0f %.0f %.0f)\n",
+                    static_cast<int>(b), static_cast<int>(sBatches.size()),
+                    b < sBatchState.size() ? static_cast<int>(sBatchState[b]) : -1,
+                    static_cast<const void*>(sBatchTexture[b]),
+                    sTextures.find(sBatchTexture[b]) == sTextures.end() ? "NOT UPLOADED" : "uploaded",
+                    // sBatchAlpha is what the draw passes as uAlphaTest; a batch with it set discards texels.
+                    
+                    sTileSize[sBatchTexture[b]].mWidth, sTileSize[sBatchTexture[b]].mHeight,
+                    b < sBatchAlpha.size() ? static_cast<int>(sBatchAlpha[b]) : -1, batch.mMin[0], batch.mMin[1],
+                    batch.mMin[2], batch.mMax[0], batch.mMax[1], batch.mMax[2]);
+        }
+        for (int c = 0; c < 3; c++)
+        {
+            for (int a = 0; a < 3; a++)
+            {
+                sPickMarker[c][a] = tri.mWorld[c][a];
+            }
+        }
+        sPickMarkerSet = true;
+        // The owner batch, from the vertex data itself: a triangle can be on the ray and still never reach the
+        // screen, and the batch is what says why.
+        {
+            const float hx = eye[0] + dir[0] * bestT;
+            const float hy = eye[1] + dir[1] * bestT;
+            const float hz = eye[2] + dir[2] * bestT;
+            int bestBatch = -1;
+            size_t bestVertex = 0;
+            float bestDist = 1e9f;
+            for (size_t b = 0; b < sBatchVerts.size(); b++)
+            {
+                for (size_t v = 0; v < sBatchVerts[b].size(); v++)
+                {
+                    const Vertex& vt = sBatchVerts[b][v];
+                    if (fabsf(vt.mPos[2] - hz) > 0.05f)
+                    {
+                        continue;
+                    }
+                    const float d = fabsf(vt.mPos[0] - hx) + fabsf(vt.mPos[1] - hy);
+                    if (d < bestDist)
+                    {
+                        bestDist = d;
+                        bestBatch = static_cast<int>(b);
+                        bestVertex = v;
+                    }
+                }
+            }
+            if (bestBatch >= 0)
+            {
+                const std::vector<Vertex>& bv = sBatchVerts[static_cast<size_t>(bestBatch)];
+                const size_t base = bestVertex - (bestVertex % 3);
+                fprintf(stderr,
+                        "[pick]   owner batch %d: state %d, alphaTest %d, %d vertices, nearest vertex %.2f %.2f %.2f, "
+                        "triple start %d\n",
+                        bestBatch, bestBatch < static_cast<int>(sBatchState.size()) ? sBatchState[bestBatch] : -1,
+                        bestBatch < static_cast<int>(sBatchAlpha.size()) ? sBatchAlpha[bestBatch] : -1,
+                        static_cast<int>(bv.size()), bv[bestVertex].mPos[0], bv[bestVertex].mPos[1],
+                        bv[bestVertex].mPos[2], static_cast<int>(base));
+                for (size_t v = base; v < base + 3 && v < bv.size(); v++)
+                {
+                    fprintf(stderr, "[pick]     v %d: %.2f %.2f %.2f uv %.2f %.2f\n", static_cast<int>(v), bv[v].mPos[0],
+                            bv[v].mPos[1], bv[v].mPos[2], bv[v].mUv[0], bv[v].mUv[1]);
+                }
+            }
+        }
+        {
+            // The same cell's corners as they ended up in the batches: the lid is either there or it is not, and this
+            // is the number that says which.
+            int nearCell = 0;
+            for (size_t b = 0; b < sBatchVerts.size(); b++)
+            {
+                for (size_t v = 0; v < sBatchVerts[b].size(); v++)
+                {
+                    const Vertex& vt = sBatchVerts[b][v];
+                    if (fabsf(vt.mPos[0] - floorf(eye[0] + dir[0] * bestT)) < 2.0f &&
+                        fabsf(vt.mPos[1] - floorf(eye[1] + dir[1] * bestT)) < 2.0f &&
+                        fabsf(vt.mPos[2] - 2.0f) < 0.05f)
+                    {
+                        nearCell++;
+                    }
+                }
+            }
+            fprintf(stderr, "[pick]   vertices within 2 cells of the hit at z 2.0: %d\n", nearCell);
+        }
+        hits++;
+        // The next pass looks for what is BEHIND this hit.
+        lastT = bestT * 1.001f + 0.0005f;
+    }
+    if (hits == 0)
+    {
+        // Nothing was drawn there: walk the same ray through the solid grid and name the first cell the player would
+        // walk into. A cell that is solid and not drawn is the "wall with collision and no texture" report itself.
+        int reported = 0;
+        for (float t = 0.1f; t < 60.0f && reported < 6; t += 0.05f)
+        {
+            const float px = eye[0] + dir[0] * t;
+            const float py = eye[1] + dir[1] * t;
+            const float pz = eye[2] + dir[2] * t;
+            const int cx = static_cast<int>(floorf(px));
+            const int cy = static_cast<int>(floorf(py));
+            const int level = static_cast<int>(floorf(pz));
+            if (cx < 0 || cy < 0 || cx > 255 || cy > 255 || level < 0 || level > 7)
+            {
+                continue;
+            }
+            const size_t cell = (static_cast<size_t>(level) * 256u + static_cast<size_t>(cy)) * 256u +
+                                static_cast<size_t>(cx);
+            if (!sSolidBits.empty() && (sSolidBits[cell >> 3] & (1u << (cell & 7))))
+            {
+                const bool hole = !sHoleBits.empty() && (sHoleBits[cell >> 3] & (1u << (cell & 7)));
+                fprintf(stderr, "[pick] solid and empty at cell %d,%d level %d (t %.2f)%s\n", cx, cy, level, t,
+                        hole ? ", a known hole" : "");
+                reported++;
+            }
+        }
+        if (reported == 0)
+        {
+            fprintf(stderr, "[pick] no captured triangle and no solid cell on that ray\n");
+        }
+    }
+}
+
+// The same ray as PickScreen, but quiet and reusable: the overlay asks it every frame about the reticle, and a report
+// from the running game needs a face named — cell, level, tile number, whether the tile is a cut-out — rather than a
+// description of a colour on a screenshot.
+bool PickAt(float u, float v, PickResult* pOut)
+{
+    if (!pOut)
+    {
+        return false;
+    }
+    *pOut = PickResult();
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!camera.mValid || sPickTris.empty())
+    {
+        return false;
+    }
+    const float ndcX = u * 2.0f - 1.0f;
+    const float ndcY = 1.0f - v * 2.0f;
+    const float tanY = camera.mTanHalfFov;
+    const float tanX = tanY * camera.mAspect;
+    float dir[3];
+    for (int a = 0; a < 3; a++)
+    {
+        dir[a] = camera.mFwd.mX * (a == 0) + camera.mFwd.mY * (a == 1) + camera.mFwd.mZ * (a == 2) +
+                 (camera.mRight.mX * (a == 0) + camera.mRight.mY * (a == 1) + camera.mRight.mZ * (a == 2)) *
+                     (ndcX * tanX) +
+                 (camera.mUp.mX * (a == 0) + camera.mUp.mY * (a == 1) + camera.mUp.mZ * (a == 2)) * (ndcY * tanY);
+    }
+    const float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]) + 1e-9f;
+    for (int a = 0; a < 3; a++)
+    {
+        dir[a] /= len;
+    }
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    float bestT = 1e30f;
+    const RawTriangle* pBest = NULL;
+    for (size_t t = 0; t < sPickTris.size(); t++)
+    {
+        const RawTriangle& tri = sPickTris[t];
+        float e1[3], e2[3];
+        for (int a = 0; a < 3; a++)
+        {
+            e1[a] = tri.mWorld[1][a] - tri.mWorld[0][a];
+            e2[a] = tri.mWorld[2][a] - tri.mWorld[0][a];
+        }
+        const float pv[3] = {dir[1] * e2[2] - dir[2] * e2[1], dir[2] * e2[0] - dir[0] * e2[2],
+                             dir[0] * e2[1] - dir[1] * e2[0]};
+        const float det = e1[0] * pv[0] + e1[1] * pv[1] + e1[2] * pv[2];
+        if (det > -1e-7f && det < 1e-7f)
+        {
+            continue;
+        }
+        const float inv = 1.0f / det;
+        const float tv[3] = {eye[0] - tri.mWorld[0][0], eye[1] - tri.mWorld[0][1], eye[2] - tri.mWorld[0][2]};
+        const float bu = (tv[0] * pv[0] + tv[1] * pv[1] + tv[2] * pv[2]) * inv;
+        const float qv[3] = {tv[1] * e1[2] - tv[2] * e1[1], tv[2] * e1[0] - tv[0] * e1[2],
+                             tv[0] * e1[1] - tv[1] * e1[0]};
+        const float bv = (dir[0] * qv[0] + dir[1] * qv[1] + dir[2] * qv[2]) * inv;
+        const float hitT = (e2[0] * qv[0] + e2[1] * qv[1] + e2[2] * qv[2]) * inv;
+        if (bu < 0.0f || bv < 0.0f || bu + bv > 1.0f || hitT <= 0.05f || hitT >= bestT)
+        {
+            continue;
+        }
+        bestT = hitT;
+        pBest = &tri;
+    }
+    if (!pBest)
+    {
+        return false;
+    }
+    float e1[3], e2[3];
+    for (int a = 0; a < 3; a++)
+    {
+        e1[a] = pBest->mWorld[1][a] - pBest->mWorld[0][a];
+        e2[a] = pBest->mWorld[2][a] - pBest->mWorld[0][a];
+    }
+    const float nx = e1[1] * e2[2] - e1[2] * e2[1];
+    const float ny = e1[2] * e2[0] - e1[0] * e2[2];
+    const float nz = e1[0] * e2[1] - e1[1] * e2[0];
+    const float nlen = sqrtf(nx * nx + ny * ny + nz * nz) + 1e-9f;
+    pOut->mHit = true;
+    for (int a = 0; a < 3; a++)
+    {
+        pOut->mPoint[a] = eye[a] + dir[a] * bestT;
+    }
+    pOut->mNormal[0] = nx / nlen;
+    pOut->mNormal[1] = ny / nlen;
+    pOut->mNormal[2] = nz / nlen;
+    pOut->mTexture = pBest->mTexture;
+    std::map<const void*, bool>::const_iterator holes = sTileHasHoles.find(pBest->mTexture);
+    pOut->mAlpha = pBest->mAlpha && holes != sTileHasHoles.end() && holes->second;
+    std::map<const void*, int>::const_iterator number = sTileNumber.find(pBest->mTexture);
+    pOut->mTileNumber = number == sTileNumber.end() ? 0 : number->second;
+    return true;
+}
+
+// The level's water cells in blocks of four (a bit each, 64x64): the frame asks this instead of the batches, because
+// a batch holds every triangle of one texture - its box spans the whole map and no view test can ever drop it.
+std::vector<unsigned char> sWaterBits;
+// The blocks (x, y) that hold water, so the question walks only those.
+std::vector<unsigned short> sWaterBlocks;
+
+void SetWaterBits(const unsigned char* pBits, size_t size)
+{
+    sWaterBits.assign(pBits, pBits + size);
+    sWaterBlocks.clear();
+    for (int by = 0; by < 64; by++)
+    {
+        for (int bx = 0; bx < 64; bx++)
+        {
+            const int index = by * 64 + bx;
+            if (index / 8 < static_cast<int>(sWaterBits.size()) && (sWaterBits[index / 8] >> (index % 8)) & 1)
+            {
+                sWaterBlocks.push_back(static_cast<unsigned short>(by * 64 + bx));
+            }
+        }
+    }
+}
+
+// Whether any water cell is inside the view: the water's mirror is a whole second scene - measured at a third of the
+// frame - and the water shader only samples it where water is drawn. A block is dropped only when all eight corners
+// of its box lie beyond one plane of the view, the same conservative test the batch culling uses, so a water surface
+// at the edge of the screen keeps its mirror.
+bool WaterInView()
+{
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!camera.mValid || sWaterBlocks.empty())
+    {
+        return true;
+    }
+    const float waterZ = sWaterSurfaceZ;
+    if (waterZ < -100.0f)
+    {
+        return false;
+    }
+    const float tanX = camera.mTanHalfFov * camera.mAspect;
+    const float tanY = camera.mTanHalfFov;
+    static const float kMargin = 0.08f;
+    // The world is drawn with fog to 220 cells: water past that is not on the screen whatever the frustum says.
+    static const float kReach = 220.0f;
+    for (size_t i = 0; i < sWaterBlocks.size(); i++)
+    {
+        const int bx = sWaterBlocks[i] & 63;
+        const int by = sWaterBlocks[i] >> 6;
+        const float x0 = static_cast<float>(bx * 4), y0 = static_cast<float>(by * 4);
+        float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
+        float closest = 1e30f;
+        for (int corner = 0; corner < 8; corner++)
+        {
+            const float px = (corner & 1) ? x0 + 4.0f : x0;
+            const float py = (corner & 2) ? y0 + 4.0f : y0;
+            const float pz = (corner & 4) ? waterZ + 1.0f : waterZ - 1.0f;
+            const float rx = px - camera.mEye.mX;
+            const float ry = py - camera.mEye.mY;
+            const float rz = pz - camera.mEye.mZ;
+            const float dt = rx * rx + ry * ry + rz * rz;
+            closest = dt < closest ? dt : closest;
+            const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+            const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+            const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+            nearest = forward > nearest ? forward : nearest;
+            rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
+            leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
+            topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
+            bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+        }
+        if (nearest < -1.0f || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
+            bottommost < -kMargin || closest > kReach * kReach)
+        {
+            continue;
+        }
+        return true;
+    }
+    return false;
+}
+
+void Draw(const GLFuncs& gl)
+{
+    if (sBatches.empty() || !sProgram.mOk)
+    {
+        return;
+    }
+    // A depth pass (the sun's/moon's box, a lamp's tile) draws with the tiny depth-only pair when it built: no
+    // shading, no derivative work and none of the full program's uniforms. The full shader's own early return stays
+    // as the fallback.
+    const bool depthProgram = (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) && sDepthProgram.mOk;
+    if (depthProgram)
+    {
+        gl.glUseProgram(sDepthProgram.mId);
+        PortPass3D::UploadLight(gl, sDepthLight);
+        gl.glUniform1f(uDepthShadowPass, PortPass3D::ShadowPass() ? 1.0f : 2.0f);
+        gl.glBindSampler(0, 0);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glBindSampler(1, 0);
+        gl.glBindSampler(4, 0);
+        gl.glBindSampler(7, 0);
+        gl.glBindVertexArray(sVao);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glEnableVertexAttribArray(0);
+        gl.glEnableVertexAttribArray(1);
+        gl.glEnableVertexAttribArray(2);
+        GLuint boundTexture = static_cast<GLuint>(~0u);
+        float alphaTestState = -1.0f;
+        int drawn = 0;
+        int culled = 0;
+        const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+        static const bool sNoCullDepth = getenv("REG2_3D_NOCULL") != nullptr;
+        const bool lampPass = PortPass3D::LampShadowPass();
+        const bool shadowCull = camera.mValid && !sNoCullDepth;
+        const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
+        const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+        for (std::size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (shadowCull)
+            {
+                const Batch& batch = sBatches[i];
+                const float dx = batch.mCentre[0] - shadowCentre.mX;
+                const float dy = batch.mCentre[1] - shadowCentre.mY;
+                const float dz = batch.mCentre[2] - shadowCentre.mZ;
+                const float reach = shadowReach + batch.mRadius;
+                if (dx * dx + dy * dy + dz * dz > reach * reach)
+                {
+                    culled++;
+                    continue;
+                }
+            }
+            drawn++;
+            const GLuint texture = sTextures[sBatchTexture[i]];
+            if (texture != boundTexture)
+            {
+                gl.glBindTexture(GL_TEXTURE_2D, texture);
+                boundTexture = texture;
+            }
+            const float alphaTest = sBatchAlpha[i] ? 1.0f : 0.0f;
+            if (alphaTest != alphaTestState)
+            {
+                gl.glUniform1f(uDepthAlphaTest, alphaTest);
+                alphaTestState = alphaTest;
+            }
+            gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
+            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 6));
+            gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+        }
+        gl.glBindVertexArray(0);
+        if (PortPass3D::ShadowPass())
+        {
+            sShadowDrawn = drawn;
+            sShadowDropped = culled;
+        }
+        return;
+    }
+    gl.glUseProgram(sProgram.mId);
+    PortPass3D::UploadLight(gl, sLight);
+    const bool shadowPass = PortPass3D::ShadowPass();
+    const bool lampPass = PortPass3D::LampShadowPass();
+    const bool reflectionPass = PortPass3D::ReflectionClipOn();
+    gl.glUniform1f(uShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
+    {
+        const char* pCutView = getenv("REG2_3D_CUTVIEW");
+        gl.glUniform1f(uCutView, pCutView ? static_cast<float>(atof(pCutView)) : 0.0f);
+        static const bool sPosView = getenv("REG2_3D_POSVIEW") != NULL;
+        gl.glUniform1f(uPosView, sPosView ? 1.0f : 0.0f);
+    }
+    static const bool sShadowView = getenv("REG2_3D_SHADOWVIEW") != nullptr;
+    // Every switch is read once: getenv walks the whole environment block, and this draw runs two passes a frame.
+    static const bool sNoCull = getenv("REG2_3D_NOCULL") != nullptr;
+    gl.glUniform1f(uShadowView, sShadowView ? 1.0f : 0.0f);
+    static const float sLampShadowView = getenv("REG2_3D_LAMPSHADOWVIEW")
+                                             ? static_cast<float>(atof(getenv("REG2_3D_LAMPSHADOWVIEW")))
+                                             : 0.0f;
+    gl.glUniform1f(uLampShadowView, sLampShadowView);
+    gl.glBindSampler(1, 0);
+    gl.glActiveTexture(GL_TEXTURE1);
+    gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::ShadowPass() ? 0 : PortPass3D::ShadowTexture());
+    // The lamp's map on its own unit (4): the tiles keep 0 for the art, and the models use 1..3.
+    gl.glBindSampler(4, 0);
+    gl.glActiveTexture(GL_TEXTURE4);
+    gl.glBindTexture(GL_TEXTURE_2D,
+                     (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) ? 0 : PortPass3D::LampShadowTexture());
+    // The near sun map (the 3D view's tight cascade) on unit 7.
+    gl.glBindSampler(7, 0);
+    gl.glActiveTexture(GL_TEXTURE7);
+    gl.glBindTexture(GL_TEXTURE_2D,
+                     (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) ? 0 : PortPass3D::ShadowNearTexture());
+    // The water specular map (SceneWater in the shared core) on unit 8, next to the other textures the world shader
+    // reads; the models pass uses 0..3, so 8 is this pass's own.
+    gl.glBindSampler(PortScene::kWaterSpecMapUnit, 0);
+    gl.glActiveTexture(GL_TEXTURE0 + PortScene::kWaterSpecMapUnit);
+    gl.glBindTexture(GL_TEXTURE_2D, PortScene::WaterSpecularMap(gl));
+    gl.glUniform1i(uWaterSpecMap, PortScene::kWaterSpecMapUnit);
+    // The water's planar reflection on unit 9 (the 3D pass renders it from the mirrored camera before this pass).
+    gl.glBindSampler(9, 0);
+    gl.glActiveTexture(GL_TEXTURE9);
+    gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::ReflectionTexture());
+    gl.glUniform1i(uReflectionTex, 9);
+    int screenW = 0, screenH = 0;
+    PortPass3D::ScreenSize(&screenW, &screenH);
+    gl.glUniform2f(uScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
+                   screenH > 0 ? static_cast<float>(screenH) : 1.0f);
+    gl.glUniform1f(uReflectionOn, PortPass3D::ReflectionAvailable() ? 1.0f : 0.0f);
+    gl.glUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+    gl.glUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
+    gl.glActiveTexture(GL_TEXTURE0);
+
+    // The floor first, in the fog's own colour so a hole reads as distance and not as a hole. Both shadow passes
+    // skip it: it is below the level and would only lay a lid over every shadow (under a lamp that is a plane 0.5
+    // cells below the light — it shadowed the whole street at night).
+    if (!PortPass3D::ShadowPass() && !PortPass3D::LampShadowPass())
+    {
+        const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
+        const PortPass3D::Sun floorSun = PortPass3D::EffectiveSun();
+        gl.glUniform1f(uFlat, sVoidTexture ? 0.0f : 1.0f);
+        if (sVoidTexture)
+        {
+            gl.glActiveTexture(GL_TEXTURE0);
+            gl.glBindTexture(GL_TEXTURE_2D, sVoidTexture);
+        }
+        // Dark on purpose: these are the cells whose tiles are empty in the map data, and a bright plane read as a
+        // missing texture. The void should look like the shaded ground it is.
+        gl.glUniform3f(uFlatColour, floorSun.mSky.mX * 0.55f, floorSun.mSky.mY * 0.55f, floorSun.mSky.mZ * 0.55f);
+        static const bool sFloorDbg = getenv("REG2_3D_FLOORDBG") != nullptr;
+        if (sFloorDbg)
+        {
+            gl.glUniform3f(uFlatColour, 1.0f, 0.0f, 0.0f);
+        }
+        gl.glBindVertexArray(sGroundVao);
+        gl.glDrawArrays(GL_TRIANGLES, 0, sGroundCount);
+        static const bool sFlat = getenv("REG2_3D_FLAT") != nullptr;
+        gl.glUniform1f(uFlat, sFlat ? 1.0f : 0.0f);
+        gl.glUniform3f(uFlatColour, 0.75f, 0.75f, 0.75f);
+    }
+    gl.glBindSampler(0, 0);
+    gl.glBindSampler(1, 0);
+    gl.glBindVertexArray(sVao);
+    // The camera's own test: a batch outside the view is dropped, and one behind a wall is dropped by the sight line.
+    // The sun's pass keeps everything: its box is the light's, not the view's.
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    const bool noCull = sNoCull;
+    const bool cull = !shadowPass && !lampPass && camera.mValid && !noCull;
+    // The shadow map covers a box around the camera, so a wall 100 units away cannot cast anything into it. Without
+    // this the sun's pass drew all 16 000 clustered batches every frame.
+    const bool shadowCull = (shadowPass || lampPass) && camera.mValid && !noCull;
+    // The shadow map covers a box around the light's centre, not the whole city: the sun's pass only needs the
+    // geometry inside it, plus a margin for what a tall wall can cast in from just outside.
+    // The lamp's pass covers a ball around the lamp, not the camera's view: the pool of light a street lamp throws is
+    // mostly *below* and beside the camera, outside its frustum — culling the lamp's depth pass by the camera drew
+    // nothing into it and every lamp lit straight through the bodies standing in its light.
+    const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
+    const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+    const float lightEye[3] = {shadowCentre.mX, shadowCentre.mY, shadowCentre.mZ};
+    const float tanX = camera.mTanHalfFov * camera.mAspect;
+    const float tanY = camera.mTanHalfFov;
+    int drawn = 0;
+    int culled = 0;
+    static const bool sStats = getenv("REG2_3D_STATS") != nullptr;
+    const bool stats = sStats;
+    const auto statsStart = std::chrono::steady_clock::now();
+    if (!shadowPass && !sBatchState.empty())
+    {
+        // The debug view reads this frame's answers, not a mix of frames: every batch starts as "dropped" and the
+        // draw below marks what it keeps.
+        std::fill(sBatchState.begin(), sBatchState.end(), static_cast<unsigned char>(2));
+    }
+    // The per-batch state, set once: the vertex array and its three attributes do not change between batches, and
+    // the texture and the alpha-test flag only when the batch's own change. This loop runs for every batch in both
+    // passes — nine and a half thousand times a frame in a busy street — and every call it does not make is a call
+    // the driver does not have to look at.
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glEnableVertexAttribArray(0);
+    gl.glEnableVertexAttribArray(1);
+    gl.glEnableVertexAttribArray(2);
+    // ~0, not 0: the floor pass above leaves the void texture bound on unit 0, so a batch whose texture is 0 (none)
+    // would have taken the cached value for "already bound" and sampled the void plane instead of nothing — which
+    // changed four percent of the picture until it was measured against a same-binary run.
+    GLuint boundTexture = static_cast<GLuint>(~0u);
+    float alphaTestState = -1.0f;
+    float waterState = -1.0f;
+    bool offsetState = false;
+    gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
+    // The water's mirror holds what the water shows: a blurred, wave-warped copy seen only where the surface is in
+    // view, so the far half of the city and the thin cut-out decorations are left out of it. The mirror pass was the
+    // frame's second scene (measured at a third of the frame with REG2_3D_PROF); a reach of sixty cells covers every
+    // reflection the water can still show, and REG2_3D_REFLECTREACH sets another.
+    static const float sReflectReach = getenv("REG2_3D_REFLECTREACH") ? static_cast<float>(atof(getenv("REG2_3D_REFLECTREACH")))
+                                                                     : 60.0f;
+    const float reflectReach2 = sReflectReach * sReflectReach;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        if (reflectionPass)
+        {
+            const Batch& batch = sBatches[i];
+            const float rx = batch.mCentre[0] - eye[0];
+            const float ry = batch.mCentre[1] - eye[1];
+            const float rz = batch.mCentre[2] - eye[2];
+            if (sBatchAlpha[i] || rx * rx + ry * ry + rz * rz > reflectReach2)
+            {
+                culled++;
+                continue;
+            }
+        }
+        if (shadowCull)
+        {
+            const Batch& batch = sBatches[i];
+            float nearest[3];
+            for (int a = 0; a < 3; a++)
+            {
+                const float clamped =
+                    lightEye[a] < batch.mMin[a] ? batch.mMin[a] : (lightEye[a] > batch.mMax[a] ? batch.mMax[a] : lightEye[a]);
+                nearest[a] = clamped - lightEye[a];
+            }
+            if (nearest[0] * nearest[0] + nearest[1] * nearest[1] + nearest[2] * nearest[2] >
+                shadowReach * shadowReach)
+            {
+                culled++;
+                if (i < sBatchState.size() && !shadowPass)
+                {
+                    sBatchState[i] = 2;
+                }
+                continue;
+            }
+        }
+        else if (cull)
+        {
+            const Batch& batch = sBatches[i];
+            // The box against the view, plane by plane: a batch is dropped only when all eight corners of its box are
+            // outside ONE of the view's planes. A wall running along the edge of the screen, a floor the camera stands
+            // on, or a box that contains the eye all keep their corners spread over several planes, so they stay;
+            // testing the centre alone threw exactly those away, which is what left holes where walls should be.
+            float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                const float px = (corner & 1) ? batch.mMax[0] : batch.mMin[0];
+                const float py = (corner & 2) ? batch.mMax[1] : batch.mMin[1];
+                const float pz = (corner & 4) ? batch.mMax[2] : batch.mMin[2];
+                const float rx = px - eye[0];
+                const float ry = py - eye[1];
+                const float rz = pz - eye[2];
+                const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+                const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+                const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+                nearest = forward > nearest ? forward : nearest;
+                rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
+                leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
+                topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
+                bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+            }
+            const float kMargin = 0.05f;
+            if (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
+                bottommost < -kMargin)
+            {
+                culled++;
+                continue;
+            }
+            // The sight line is opt in: a wall panel sits IN a solid cell, so any cell-based test that does not know
+            // the batch's own box can drop the very wall the camera is looking at, and a missing wall is far worse
+            // than the draw calls it saves. REG2_3D_OCCLUDE=1 turns it back on for a comparison.
+            static const bool sOcclude = getenv("REG2_3D_OCCLUDE") != nullptr;
+            if (sOcclude)
+            {
+                const float dx = batch.mCentre[0] - eye[0];
+                const float dy = batch.mCentre[1] - eye[1];
+                const float dz = batch.mCentre[2] - eye[2];
+                const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (distance > batch.mRadius + 0.5f && distance < 90.0f)
+                {
+                    const float reach = 1.0f - batch.mRadius / distance;
+                    const float target[3] = {eye[0] + dx * reach, eye[1] + dy * reach, eye[2] + dz * reach};
+                    if (Blocked(eye, target))
+                    {
+                        culled++;
+                        if (i < sBatchState.size())
+                        {
+                            sBatchState[i] = 2;
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        // REG2_3D_SOLOBATCH=lo:hi draws only that range of batches, so a surface in the wrong place can be found by
+        // halving the range instead of guessing which tile it came from.
+        static const char* pSolo = getenv("REG2_3D_SOLOBATCH");
+        if (pSolo)
+        {
+            int lo = 0, hi = -1;
+            if (sscanf(pSolo, "%d:%d", &lo, &hi) == 2 && (static_cast<int>(i) < lo || static_cast<int>(i) > hi))
+            {
+                continue;
+            }
+        }
+        // REG2_3D_SKIPTILE=<tile>[,<tile>...]: leave one tile's batches out of the pass, so a surface can be asked what
+        // is behind it instead of what is in front (a cut-out awning hides the cell it hangs on).
+        {
+            static const char* pSkip = getenv("REG2_3D_SKIPTILE");
+            static std::vector<int> sSkipTiles;
+            static bool sSkipParsed;
+            if (!sSkipParsed)
+            {
+                sSkipParsed = true;
+                if (pSkip)
+                {
+                    for (const char* p = pSkip; *p;)
+                    {
+                        while (*p == ',' || *p == ' ')
+                        {
+                            p++;
+                        }
+                        if (!*p)
+                        {
+                            break;
+                        }
+                        sSkipTiles.push_back(atoi(p));
+                        while (*p && *p != ',')
+                        {
+                            p++;
+                        }
+                    }
+                }
+            }
+            if (!sSkipTiles.empty())
+            {
+                std::map<const void*, int>::const_iterator number = sTileNumber.find(sBatchTexture[i]);
+                const int tile = number == sTileNumber.end() ? 0 : number->second;
+                bool skip = false;
+                for (size_t s = 0; s < sSkipTiles.size(); s++)
+                {
+                    skip = skip || sSkipTiles[s] == tile;
+                }
+                if (skip)
+                {
+                    continue;
+                }
+            }
+        }
+        // Cut-out batches (fences, railings, lamp posts, signs) cast their own silhouette in the lamp shadow pass:
+        // the alpha test below discards the transparent texels, so a sprite shadow follows the art instead of the
+        // sprite's bounding rectangle. Skipping them here lost every decoration's night shadow.
+        drawn++;
+        if (i < sBatchState.size())
+        {
+            sBatchState[i] = 1;
+        }
+        const GLuint texture = sTextures[sBatchTexture[i]];
+        if (texture != boundTexture)
+        {
+            gl.glBindTexture(GL_TEXTURE_2D, texture);
+            boundTexture = texture;
+        }
+        // REG2_3D_NOCUTSHADOW: the old behaviour in the sun's pass (a cut-out tile shadowing as a full block), so the
+        // change can be compared against what it replaced.
+        static const bool sNoCutShadow = getenv("REG2_3D_NOCUTSHADOW") != NULL;
+        const float alphaTest = (sBatchAlpha[i] && !(shadowPass && sNoCutShadow)) ? 1.0f : 0.0f;
+        if (alphaTest != alphaTestState)
+        {
+            gl.glUniform1f(uAlphaTest, alphaTest);
+            alphaTestState = alphaTest;
+        }
+        const float water = sBatchWater[i] ? 1.0f : 0.0f;
+        if (water != waterState)
+        {
+            gl.glUniform1f(uWater, water);
+            waterState = water;
+        }
+        // A cut-out tile is a decoration the map stores on the air cell's face, in the same plane as the wall the
+        // solid block behind it rebuilt from its own face word: the sign and the wall are coplanar, and with the
+        // depth test set to GL_LESS the two take turns per pixel — the diagonal band of stipple that shimmers as
+        // the camera moves. Pulling the cut-out surface two depth units towards the viewer gives the decoration
+        // the priority it has in the top-down view, where it is simply painted over the wall.
+        const bool cutOut = !shadowPass && !lampPass && sBatchAlpha[i];
+        if (cutOut != offsetState)
+        {
+            if (cutOut)
+            {
+                gl.glEnable(GL_POLYGON_OFFSET_FILL);
+                gl.glPolygonOffset(-1.0f, -2.0f);
+            }
+            else
+            {
+                gl.glDisable(GL_POLYGON_OFFSET_FILL);
+            }
+            offsetState = cutOut;
+        }
+        gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
+        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 3));
+        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 6));
+        gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+    }
+    if (offsetState)
+    {
+        gl.glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+    gl.glBindVertexArray(0);
+    if (!shadowPass)
+    {
+        if (const char* pPick = getenv("REG2_3D_PICK"))
+        {
+            // Frames 8, 38, 68...: the intro move settles by then, and a pick has to answer about the same frame a
+            // screenshot shows. REG2_3D_PICK_FRAME moves it to the frame of REG2_3D_FULLSHOT_FRAME.
+            static int picks = 0;
+            static const int sPickFrame = getenv("REG2_3D_PICK_FRAME") ? atoi(getenv("REG2_3D_PICK_FRAME")) : 38;
+            float pu = 0.5f, pv = 0.5f;
+            if (picks++ == sPickFrame && sscanf(pPick, "%f,%f", &pu, &pv) >= 2)
+            {
+                PickScreen(pu, pv);
+            }
+        }
+    }
+    // The frame's own numbers for the overlay and the telemetry: the sun's pass and the camera's pass are separate
+    // draws, and each one's cost and culling belong to it.
+    {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart)
+                              .count();
+        if (shadowPass)
+        {
+            sShadowDrawn = drawn;
+            sShadowDropped = culled;
+            sShadowMs = static_cast<float>(ms);
+        }
+        else
+        {
+            sFrameDrawn = drawn;
+            sFrameDropped = culled;
+            sFrameMs = static_cast<float>(ms);
+            // The debug view draws over the world, and only in the camera's own pass: the sun's pass is depth-only.
+            DrawDebugBoxes(gl);
+            DrawPickMarker(gl);
+        }
+    }
+    if (stats && !shadowPass)
+    {
+        // What the 3D pass costs per frame, so a change in batching or culling can be judged instead of guessed at.
+        static double sTotalMs;
+        static int sFrames;
+        static int sBatchTotal;
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart).count();
+        sTotalMs += ms;
+        sBatchTotal += drawn;
+        if (++sFrames >= 60)
+        {
+            fprintf(stderr, "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame\n",
+                    sTotalMs / sFrames, static_cast<double>(sBatchTotal) / sFrames);
+            sTotalMs = 0.0;
+            sBatchTotal = 0;
+            sFrames = 0;
+        }
+    }
+    if (cull || shadowCull)
+    {
+        static bool sLogged;
+        if (!sLogged)
+        {
+            sLogged = true;
+            fprintf(stderr, "[render3d] culling%s: %d batches drawn, %d dropped\n", shadowPass ? " (sun)" : "",
+                    drawn, culled);
+        }
+    }
+}
+} // namespace PortWorld3D
+
+
+
+
+
+
+
+
+
+
+

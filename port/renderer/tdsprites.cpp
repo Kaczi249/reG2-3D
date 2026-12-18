@@ -1,0 +1,279 @@
+#include "tdsprites.hpp"
+
+#include "gl_renderer.hpp"
+#include "pass3d.hpp"
+#include "shader_common.hpp"
+
+#include <math.h>
+#include <string.h>
+#include <string>
+#include <vector>
+
+// Resolved by gbh_api.cpp (the texture cache's alpha variant of the game's sprite texture).
+RTexture* port_ResolveAlphaTexture(STexture* pTexture);
+
+namespace PortTdSprites
+{
+namespace
+{
+struct Card
+{
+    RTexture* mpTex;
+    float mX, mY, mZ;
+    float mRightX, mRightY;
+    float mWidth, mHeight;
+    float mU0, mV0, mU1, mV1;
+};
+
+std::vector<Card> sCaptured;  // this frame's sprites (the previous frame's, while the new frame captures)
+std::vector<Card> sCommitted; // what the shadow pass draws
+bool sCapturing;
+float sCarSpriteShadowLift;  // see SetCarSpriteShadowLift
+
+PortShader::Program sProgram;
+PortPass3D::LightUniforms sLight;
+GLuint sVao;
+GLuint sVbo;
+bool sFailed;
+
+const char* const kAttributes[2] = {"aPos", "aUv"};
+
+const char* kVS =
+    "in vec3 aPos;\n"
+    "in vec2 aUv;\n"
+    "out vec2 vUv;\n"
+    "LIGHT_GLSL\n"
+    "void main()\n"
+    "{\n"
+    "  vUv = aUv;\n"
+    "  gl_Position = uLampPass > 1.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
+    "}\n";
+
+const char* kFS =
+    "in vec2 vUv;\n"
+    "uniform sampler2D uTex;\n"
+    "out vec4 oColour;\n"
+    "void main()\n"
+    "{\n"
+    "  // The sprite's own silhouette: transparent texels (a fence's gaps, a grating, a tree's crown) cast nothing.\n"
+    "  if (textureLod(uTex, vUv, 0.0).a < 0.5) { discard; }\n"
+    "  oColour = vec4(1.0);\n"
+    "}\n";
+
+bool EnsureProgram(const GLFuncs& gl)
+{
+    if (sProgram.mOk)
+    {
+        return true;
+    }
+    if (sFailed)
+    {
+        return false;
+    }
+    std::string vs(kVS);
+    const size_t at = vs.find("LIGHT_GLSL");
+    if (at != std::string::npos)
+    {
+        vs.replace(at, strlen("LIGHT_GLSL"), PortShader::kLightGlsl);
+    }
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), kFS, "render3d/tdsprites", kAttributes, 2);
+    if (!sProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sProgram, &sLight);
+    gl.glGenVertexArrays(1, &sVao);
+    gl.glGenBuffers(1, &sVbo);
+    return true;
+}
+
+struct Vertex
+{
+    float x, y, z, u, v;
+};
+} // namespace
+
+int Count()
+{
+    return static_cast<int>(sCommitted.size());
+}
+
+void BeginCapture()
+{
+    sCaptured.clear();
+    sCapturing = true;
+}
+
+void StopCapture()
+{
+    sCapturing = false;
+}
+
+bool Capturing()
+{
+    return sCapturing;
+}
+
+void SetCarSpriteShadowLift(float lift)
+{
+    sCarSpriteShadowLift = lift;
+}
+
+float TakeCarSpriteShadowLift()
+{
+    const float lift = sCarSpriteShadowLift;
+    sCarSpriteShadowLift = 0.0f;
+    return lift;
+}
+
+void Capture(STexture* pTexture, float x, float y, float z, float angle, float width, float height)
+{
+    if (!sCapturing || !pTexture || width <= 0.0f || height <= 0.0f)
+    {
+        return;
+    }
+    RTexture* pTex = port_ResolveAlphaTexture(pTexture);
+    if (!pTex || !pTex->mId || pTex->mWidth <= 0 || pTex->mHeight <= 0)
+    {
+        return;
+    }
+    // Sprite::Draw maps its canvas 0.3 .. (w - 0.3) onto the quad; the renderer's texture is the square slot the
+    // palette-expanded sprite was uploaded to.
+    const float u0 = 0.3f / static_cast<float>(pTex->mWidth);
+    const float v0 = 0.3f / static_cast<float>(pTex->mHeight);
+    const float u1 = (static_cast<float>(pTexture->field_E_width) - 0.3f) / static_cast<float>(pTex->mWidth);
+    const float v1 = (static_cast<float>(pTexture->field_10_height) - 0.3f) / static_cast<float>(pTex->mHeight);
+    Card card;
+    card.mpTex = pTex;
+    card.mX = x;
+    card.mY = y;
+    card.mZ = z;
+    // The game rotates a sprite's corners by RotateByAngle: its local +X becomes (cos, -sin).
+    card.mRightX = cosf(angle);
+    card.mRightY = -sinf(angle);
+    card.mWidth = width;
+    card.mHeight = height;
+    card.mU0 = u0;
+    card.mV0 = v0;
+    card.mU1 = u1;
+    card.mV1 = v1;
+    sCaptured.push_back(card);
+}
+
+unsigned int Commit()
+{
+    sCommitted.swap(sCaptured);
+    sCaptured.clear();
+    unsigned int hash = 2166136261u;
+    for (size_t i = 0; i < sCommitted.size(); i++)
+    {
+        const unsigned char* b = reinterpret_cast<const unsigned char*>(&sCommitted[i]);
+        for (size_t k = 0; k < sizeof(Card); k++)
+        {
+            hash ^= b[k];
+            hash *= 16777619u;
+        }
+    }
+    return hash;
+}
+
+void DrawShadow(const GLFuncs& gl)
+{
+    if (sCommitted.empty() || !EnsureProgram(gl))
+    {
+        return;
+    }
+    gl.glUseProgram(sProgram.mId);
+    PortPass3D::UploadLight(gl, sLight);
+    const GLint uTex = PortShader::Uniform(gl, sProgram, "uTex");
+    gl.glUniform1i(uTex, 0);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindVertexArray(sVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sVbo);
+    gl.glEnableVertexAttribArray(0);
+    gl.glEnableVertexAttribArray(1);
+
+    std::vector<Vertex> batch;
+    batch.reserve(64);
+    GLuint bound = 0;
+    for (size_t i = 0; i <= sCommitted.size(); i++)
+    {
+        const Card* pCard = i < sCommitted.size() ? &sCommitted[i] : nullptr;
+        if (pCard && (!pCard->mpTex || !pCard->mpTex->mId))
+        {
+            pCard = nullptr;
+        }
+        if (pCard && pCard->mpTex->mId == bound)
+        {
+            const Card& c = *pCard;
+            const float hw = c.mWidth * 0.5f;
+            const float lx = c.mX - c.mRightX * hw, ly = c.mY - c.mRightY * hw;
+            const float rx = c.mX + c.mRightX * hw, ry = c.mY + c.mRightY * hw;
+            const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
+            // Upright card: bottom edge on the sprite's footprint centre line, top a sprite height above it; the
+            // image's first row (v0) is its top, so v increases downwards as on the game's own quad.
+            const Vertex bl = {lx, ly, z0, c.mU0, c.mV1};
+            const Vertex br = {rx, ry, z0, c.mU1, c.mV1};
+            const Vertex tr = {rx, ry, z1, c.mU1, c.mV0};
+            const Vertex tl = {lx, ly, z1, c.mU0, c.mV0};
+            batch.push_back(bl);
+            batch.push_back(br);
+            batch.push_back(tr);
+            batch.push_back(bl);
+            batch.push_back(tr);
+            batch.push_back(tl);
+            continue;
+        }
+        if (!batch.empty())
+        {
+            gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(batch.size() * sizeof(Vertex)), &batch[0],
+                            GL_STREAM_DRAW);
+            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+            gl.glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.size()));
+            batch.clear();
+        }
+        if (!pCard)
+        {
+            continue;
+        }
+        bound = pCard->mpTex->mId;
+        gl.glBindTexture(GL_TEXTURE_2D, bound);
+        const Card& c = *pCard;
+        const float hw = c.mWidth * 0.5f;
+        const float lx = c.mX - c.mRightX * hw, ly = c.mY - c.mRightY * hw;
+        const float rx = c.mX + c.mRightX * hw, ry = c.mY + c.mRightY * hw;
+        const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
+        const Vertex bl = {lx, ly, z0, c.mU0, c.mV1};
+        const Vertex br = {rx, ry, z0, c.mU1, c.mV1};
+        const Vertex tr = {rx, ry, z1, c.mU1, c.mV0};
+        const Vertex tl = {lx, ly, z1, c.mU0, c.mV0};
+        batch.push_back(bl);
+        batch.push_back(br);
+        batch.push_back(tr);
+        batch.push_back(bl);
+        batch.push_back(tr);
+        batch.push_back(tl);
+    }
+    gl.glBindVertexArray(0);
+    gl.glActiveTexture(GL_TEXTURE0);
+}
+
+void Shutdown()
+{
+    sCaptured.clear();
+    sCommitted.clear();
+    sCapturing = false;
+    sCarSpriteShadowLift = 0.0f;
+    sProgram.mId = 0;
+    sProgram.mOk = false;
+    sVao = 0;
+    sVbo = 0;
+    sFailed = false;
+}
+} // namespace PortTdSprites

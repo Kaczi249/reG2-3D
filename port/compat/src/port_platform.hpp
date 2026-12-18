@@ -121,6 +121,19 @@ void port_UpdatePad();
 // TWIN STICK on foot: the left stick, d-pad and movement second keys as a move, the right stick as an aim,
 // both screen-relative, y down, 0 within the dead zones. True if the mouse aims (it was used after the pad).
 bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): input helpers the 3D view reads
+
+// The frame the mouse last moved on (0 before it ever did): the keyboard aim only takes over while it is still.
+unsigned long long port_MouseMovedFrame(void);
+
+// The key the game's control `control` reads (0 forward, 1 back, 2 left, 3 right), for the startup log.
+unsigned long port_ControlKey(int control);
+
+// Swaps the two controls' keys in the registry (steering: 2 left, 3 right).
+void port_SwapControlKeys(int a, int b);
+
+// The second key a control answers to (W, S, A, D by default), for the startup log.
+unsigned long port_AltControlKey(int control);
 // AIM CAMERA looks further: left Shift, R3 unless a control is bound to it, or LT on foot (pad.cpp).
 bool port_LookFurther();
 
@@ -151,6 +164,7 @@ void port_MovieSoundClose();
 // Keyboard events for the game (dinput.cpp).
 DWORD port_DikFromScancode(SDL_Scancode sc);
 void port_PushKey(DWORD dik, bool down);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): input helpers the 3D view reads
 bool port_DikHeld(DWORD dik);
 
 // Game state the gamepad needs (port/src/game_hooks.cpp).

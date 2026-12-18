@@ -66,6 +66,9 @@ void Reset();
 // SHOW FPS: the frames drawn per second, at the top right, under the health.
 void DrawFps();
 
+// The frames drawn per second the on-screen counter would show (the rate over the last half second).
+u32 Fps();
+
 // The FRAME LIMIT setting changed.
 void ApplySettings();
 } // namespace PortFrameLoop

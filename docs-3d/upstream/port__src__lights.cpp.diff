@@ -1,0 +1,23 @@
+--- a/port/src/lights.cpp
++++ b/port/src/lights.cpp
+@@ -381,3 +381,20 @@
+     }
+ }
+ } // namespace PortLights
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the car lamp pixel the 3D models place their lamps from
++
++namespace PortLights
++{
++// Outside the anonymous namespace on purpose: the function is part of the header's interface.
++bool LampPixel(s32 spriteIdx, u8 delta, bool mirrored, s8& px, s8& py)
++{
++    if (!gGtx_0x106C)
++    {
++        return false;
++    }
++    const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::car_2, spriteIdx);
++    sprite_delta* pDelta = gGtx_0x106C->get_delta(trueIdx, delta);
++    const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
++    return pDelta && pIndex && FindLampCentre(pDelta, pIndex, mirrored, px, py);
++}
++} // namespace PortLights

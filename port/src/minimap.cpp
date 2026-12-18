@@ -23,6 +23,9 @@
 #include "touch_controls.hpp"
 #endif
 #include <math.h>
+// reG2-3D (docs-3d/UPSTREAM-3D.md): sscanf/atof for the waypoint debug switch in Update()
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <vector>
 #endif
@@ -439,7 +442,7 @@ void DrawMap(const View& v, bool styled)
 
 // A sprite of the player's style as the HUD draws them (DrawFigure), see-through below alpha 1 (CalcQuadFlags' mode 1,
 // 31 steps).
-static void DrawSprite(s32 type, s16 sprite, s32 paletteType, s16 remap, f32 x, f32 y, f32 width, f32 alpha)
+void DrawHudSprite(s32 type, s16 sprite, s32 paletteType, s16 remap, f32 x, f32 y, f32 width, f32 alpha)
 {
     if (sprite < 0 || sprite >= gGtx_0x106C->GetSpriteBaseOfType(type))
     {
@@ -460,7 +463,7 @@ void DrawGangIcon(const View& v, s32 arrowColour, f32 x, f32 y, f32 size)
 {
     // The respect meters' icon: user sprite 63 plus the gang's arrow colour (Hud_GangRespectBars).
     const s16 sprite = static_cast<s16>(63 + arrowColour);
-    DrawSprite(sprite_types_enum::user_6, sprite, palette_types_enum::sprites_2, 0, x, y, v.mUi * size, v.mAlpha);
+    DrawHudSprite(sprite_types_enum::user_6, sprite, palette_types_enum::sprites_2, 0, x, y, v.mUi * size, v.mAlpha);
 }
 
 void DrawPhone(const View& v, s32 arrowColour, f32 x, f32 y, f32 alpha)
@@ -719,6 +722,21 @@ void Update()
     if (pSprite)
     {
         PortExplored::Mark(ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), BlocksAcross(pSprite));
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): REG2_3D_WAYPOINT=x,y: a waypoint put there from the environment, so the
+    // arrow that marks it can be looked at
+    // in a run without clicking through the MAP (in the 3D view the arrow goes on the waypoint itself, and only
+    // while the character is near it). Read every frame: while the switch is set nothing else moves the waypoint.
+    if (const char* pWaypoint = getenv("REG2_3D_WAYPOINT"))
+    {
+        f32 wx = 0.0f, wy = 0.0f;
+        if (sscanf(pWaypoint, "%f,%f", &wx, &wy) == 2 &&
+            (!sWaypoint || fabsf(sWaypointX - wx) > 0.01f || fabsf(sWaypointY - wy) > 0.01f))
+        {
+            sWaypointX = wx;
+            sWaypointY = wy;
+            sWaypoint = true;
+        }
     }
     Step();
     StepScreen();

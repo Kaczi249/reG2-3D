@@ -1,0 +1,38 @@
+// Compiling, linking and uniform location lookups for the port's own shaders, plus the lighting GLSL the model and
+// water passes share, so the two cannot drift into different tone mapping or different shadow filtering.
+#pragma once
+
+#include "gl_funcs.hpp"
+
+#include <cstdio>
+
+namespace PortShader
+{
+// One linked program, with its uniform locations resolved by name on demand.
+struct Program
+{
+    GLuint mId;
+    bool mOk;
+};
+
+// Builds a program from full shader bodies. `es` picks the GLSL ES 3.0 header over 3.3 core, matching the context
+// the port created; a compile or link failure logs under `tag` and returns a program with mOk false.
+Program Build(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag);
+
+// Attribute locations are bound before linking so the VAO layout never changes.
+Program BuildWithAttributes(const GLFuncs& gl, bool es, const char* vs, const char* fs, const char* tag,
+                            const char* const* pNames, int attributeCount);
+
+GLint Uniform(const GLFuncs& gl, const Program& program, const char* name);
+
+// The fragment-side lighting: hemispheric ambient, a sun with shadow-map PCF, a rough specular lobe, filmic tone
+// mapping and a fade to the sky colour with distance. Shared by the model pass and the water pass.
+extern const char* kLightingGlsl;
+
+// The vertex-side camera projection, shared by the same two passes: world position in, clip position out.
+extern const char* kCameraGlsl;
+
+// The vertex-side projection into the sun's shadow map: the same basis and extent the depth pass rendered with, so a
+// sample taken in the fragment stage lands on the surface that wrote the texel.
+extern const char* kLightGlsl;
+} // namespace PortShader

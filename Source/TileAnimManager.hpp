@@ -77,3 +77,5 @@ class TileAnimPool
 };
 
 EXTERN_GLOBAL(TileAnimManager*, gTileAnim_2);
+
+EXTERN_GLOBAL(TileAnimPool*, gTileAnimPool);

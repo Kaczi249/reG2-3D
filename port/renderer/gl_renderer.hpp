@@ -46,6 +46,21 @@ class GLRenderer : public IRenderer
     void RestoreTextures();
 
     void SetLogicalSize(s32 width, s32 height);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
+    // The GL function table, so the 3D pass uses the same loaded entry points.
+    const GLFuncs& Funcs() const { return gl; }
+    // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
+    // gets resolved into the finished image — so a pass of its own composites into the same picture.
+    void BindSceneTarget()
+    {
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
+    }
+    // Drops the renderer's cached state: a pass of its own has just changed the program, the vertex array and the
+    // blend mode, so the next queued draw must set them again.
+    void InvalidateState() { mStateValid = false; }
+    // Draws whatever the game has queued so far: the 3D pass composites into the same frame buffer while the game's
+    // own triangles are still queued until the frame ends.
+    void FlushPending() { Flush(); }
     // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
     void SetSmoothMagnify(bool smooth) { mSmoothMagnify = smooth; }
     s32 LogicalWidth() const { return mLogicalW; }
@@ -192,6 +207,8 @@ class GLRenderer : public IRenderer
         GLuint mId;
         GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
         GLint mLightGrid, mAoGrid, mAo, mAoDebug;
+        // reG2-3D: the shared core's water (this draw is a water tile) and its clock.
+        GLint mWaterTile, mTime;
         // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
         u32 mEpoch;
         u32 mState;

@@ -1,0 +1,11 @@
+--- a/port/src/menu.cpp
++++ b/port/src/menu.cpp
+@@ -315,6 +315,8 @@
+ #if defined(GTA2_PORT_SDL)
+             pItems[n++] = Item{kSetting, PortSettings::kControls, true};
+             pItems[n++] = Item{kSetting, PortSettings::kAimCamera, false};
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option in the menu
++            pItems[n++] = Item{kSetting, PortSettings::kFollowCamera, false};
+             pItems[n++] = Item{kSetting, PortSettings::kStrafeAnimation, false};
+             pItems[n++] = Item{kSetting, PortSettings::kCrosshair, false};
+             pItems[n++] = Item{kSetting, PortSettings::kVibration, false};

@@ -18,6 +18,8 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
+#include "frame3d.hpp"
+#include "../renderer/models3d_draw.hpp"
 void port_ClearSmokeLights();
 bool port_PerPixelLighting();
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
@@ -545,6 +547,21 @@ void BuildPuffs(f64 now, bool trim)
         const bool flip = Hash(p.mSeed, 6) < 0.5f;
         const f32 du = static_cast<f32>(kCell) / kAtlasW, dv = static_cast<f32>(kCell) / kAtlasH;
         const f32 u0 = (frame % kCellsPerRow) * du, v0 = (frame / kCellsPerRow) * dv;
+#if defined(GTA2_PORT_SDL)
+        // In the 3D view the same wisps are soft billboards of the renderer's procedural smoke texture, and a warm
+        // wisp over a fire also gets an additive fire quad so the flame reads bright instead of olive smoke.
+        if (PortFrame3D::TppActive())
+        {
+            const f32 col[4] = {r * (1.0f / 255.0f), g * (1.0f / 255.0f), b * (1.0f / 255.0f), alpha};
+            PortModels3DDraw::AddEffect(0, x, y, z, size * 1.15f, size * 1.15f, spin, col, false);
+            if (warm > 0.03f)
+            {
+                const f32 fire[4] = {1.0f, 0.52f + 0.30f * warm, 0.10f + 0.12f * warm,
+                                     fminf(1.0f, alpha * (0.55f + 1.2f * warm))};
+                PortModels3DDraw::AddEffect(1, x, y, z, size * 1.05f, size * 1.3f, spin * 1.7f, fire, true);
+            }
+        }
+#endif
         // Only the frame's texels that can show, where that changes no pixel: magnified (level 0 of the mip levels, no
         // farther reach) and with the light per pixel (a colour per corner would be spread differently).
         f32 part[4];
@@ -606,6 +623,14 @@ void BuildEmbers(f64 now)
         const u32 colour = kEmberSteps[static_cast<s32>(u * 3.99f)];
         const bool dim = Hash(m.mSeed, static_cast<u32>(t * 15.0f) + 2) < 0.3f;
         const u32 rgb = dim ? (colour >> 1) & 0x7F7F7Fu : colour & 0xFFFFFFu;
+#if defined(GTA2_PORT_SDL)
+        if (PortFrame3D::TppActive())
+        {
+            const f32 col[4] = {((rgb >> 16) & 255) * (1.0f / 255.0f), ((rgb >> 8) & 255) * (1.0f / 255.0f),
+                                (rgb & 255) * (1.0f / 255.0f), 1.0f};
+            PortModels3DDraw::AddEffect(2, x, y, z, 0.085f, 0.085f, 0.0f, col, true);
+        }
+#endif
         Corners(&sEmberCorners[count * 28], left + size * 0.5f, top + size * 0.5f, size * 0.5f, x, y, z, texels / 128.0f, 0.0f, 0.0f, 0.0f,
                 1.0f, 1.0f);
         sEmberColours[count] = 0xFF000000u | rgb;

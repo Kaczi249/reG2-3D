@@ -1,0 +1,217 @@
+{
+ "rest_pose": {
+  "Calf.L": [
+   0.0259,
+   0.0937,
+   0.0
+  ],
+  "Calf.R": [
+   -0.0259,
+   0.0937,
+   0.0
+  ],
+  "Chest": [
+   0.0,
+   0.2356,
+   0.0
+  ],
+  "Foot.L": [
+   0.0259,
+   0.013600000000000001,
+   0.0
+  ],
+  "Foot.R": [
+   -0.0259,
+   0.013600000000000001,
+   0.0
+  ],
+  "ForeArm.L": [
+   0.062,
+   0.2349,
+   0.0
+  ],
+  "ForeArm.R": [
+   -0.062,
+   0.2349,
+   0.0
+  ],
+  "Hand.L": [
+   0.062,
+   0.1799,
+   0.0
+  ],
+  "Hand.R": [
+   -0.062,
+   0.1799,
+   0.0
+  ],
+  "Head": [
+   0.0,
+   0.3487,
+   0.0
+  ],
+  "Hip.L": [
+   0.009,
+   0.1892,
+   0.0
+  ],
+  "Hip.R": [
+   -0.009,
+   0.1892,
+   0.0
+  ],
+  "Neck": [
+   0.0,
+   0.3306,
+   0.0
+  ],
+  "Neck2": [
+   0.0,
+   0.3396,
+   0.0
+  ],
+  "Pelvis": [
+   0.0,
+   0.1932,
+   0.0
+  ],
+  "Root": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "Shoulder.L": [
+   0.03,
+   0.3016,
+   0.0
+  ],
+  "Shoulder.R": [
+   -0.03,
+   0.3016,
+   0.0
+  ],
+  "Spine": [
+   0.0,
+   0.2132,
+   0.0
+  ],
+  "Spine2": [
+   0.0,
+   0.221,
+   0.0
+  ],
+  "Spine3": [
+   0.0,
+   0.2283,
+   0.0
+  ],
+  "Thigh.L": [
+   0.0259,
+   0.1832,
+   0.0
+  ],
+  "Thigh.R": [
+   -0.0259,
+   0.1832,
+   0.0
+  ],
+  "Toe.L": [
+   0.0259,
+   0.0036000000000000008,
+   -0.03
+  ],
+  "Toe.R": [
+   -0.0259,
+   0.0036000000000000008,
+   -0.03
+  ],
+  "UpperArm.L": [
+   0.062,
+   0.3056,
+   0.0
+  ],
+  "UpperArm.R": [
+   -0.062,
+   0.3056,
+   0.0
+  ]
+ },
+ "bones": [
+  "Calf.L",
+  "Calf.R",
+  "Chest",
+  "Foot.L",
+  "Foot.R",
+  "ForeArm.L",
+  "ForeArm.R",
+  "Hand.L",
+  "Hand.R",
+  "Head",
+  "Hip.L",
+  "Hip.R",
+  "Neck",
+  "Neck2",
+  "Pelvis",
+  "Root",
+  "Shoulder.L",
+  "Shoulder.R",
+  "Spine",
+  "Spine2",
+  "Spine3",
+  "Thigh.L",
+  "Thigh.R",
+  "Toe.L",
+  "Toe.R",
+  "UpperArm.L",
+  "UpperArm.R"
+ ],
+ "parents": {
+  "Root": null,
+  "Pelvis": "Root",
+  "Spine": "Pelvis",
+  "Spine2": "Spine",
+  "Spine3": "Spine2",
+  "Chest": "Spine3",
+  "Neck": "Chest",
+  "Neck2": "Neck",
+  "Head": "Neck2",
+  "Shoulder.L": "Chest",
+  "UpperArm.L": "Shoulder.L",
+  "ForeArm.L": "UpperArm.L",
+  "Hand.L": "ForeArm.L",
+  "Shoulder.R": "Chest",
+  "UpperArm.R": "Shoulder.R",
+  "ForeArm.R": "UpperArm.R",
+  "Hand.R": "ForeArm.R",
+  "Hip.L": "Pelvis",
+  "Thigh.L": "Hip.L",
+  "Calf.L": "Thigh.L",
+  "Foot.L": "Calf.L",
+  "Toe.L": "Foot.L",
+  "Hip.R": "Pelvis",
+  "Thigh.R": "Hip.R",
+  "Calf.R": "Thigh.R",
+  "Foot.R": "Calf.R",
+  "Toe.R": "Foot.R"
+ },
+ "builds": [
+  {
+   "number": 0,
+   "build": 0,
+   "girth": 1.0,
+   "height_scale": 1.0
+  },
+  {
+   "number": 158,
+   "build": 1,
+   "girth": 1.16,
+   "height_scale": 0.97
+  },
+  {
+   "number": 316,
+   "build": 2,
+   "girth": 1.08,
+   "height_scale": 1.03
+  }
+ ]
+}

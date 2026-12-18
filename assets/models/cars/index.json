@@ -1,0 +1,336 @@
+{
+ "models": [
+  {
+   "model": 0,
+   "file": "car_000.glb"
+  },
+  {
+   "model": 1,
+   "file": "car_001.glb"
+  },
+  {
+   "model": 2,
+   "file": "car_002.glb"
+  },
+  {
+   "model": 3,
+   "file": "car_003.glb"
+  },
+  {
+   "model": 4,
+   "file": "car_004.glb"
+  },
+  {
+   "model": 5,
+   "file": "car_005.glb"
+  },
+  {
+   "model": 6,
+   "file": "car_006.glb"
+  },
+  {
+   "model": 7,
+   "file": "car_007.glb"
+  },
+  {
+   "model": 8,
+   "file": "car_008.glb"
+  },
+  {
+   "model": 10,
+   "file": "car_010.glb"
+  },
+  {
+   "model": 11,
+   "file": "car_011.glb"
+  },
+  {
+   "model": 12,
+   "file": "car_012.glb"
+  },
+  {
+   "model": 13,
+   "file": "car_013.glb"
+  },
+  {
+   "model": 14,
+   "file": "car_014.glb"
+  },
+  {
+   "model": 16,
+   "file": "car_016.glb"
+  },
+  {
+   "model": 17,
+   "file": "car_017.glb"
+  },
+  {
+   "model": 18,
+   "file": "car_018.glb"
+  },
+  {
+   "model": 19,
+   "file": "car_019.glb"
+  },
+  {
+   "model": 21,
+   "file": "car_021.glb"
+  },
+  {
+   "model": 22,
+   "file": "car_022.glb"
+  },
+  {
+   "model": 23,
+   "file": "car_023.glb"
+  },
+  {
+   "model": 24,
+   "file": "car_024.glb"
+  },
+  {
+   "model": 25,
+   "file": "car_025.glb"
+  },
+  {
+   "model": 26,
+   "file": "car_026.glb"
+  },
+  {
+   "model": 27,
+   "file": "car_027.glb"
+  },
+  {
+   "model": 28,
+   "file": "car_028.glb"
+  },
+  {
+   "model": 29,
+   "file": "car_029.glb"
+  },
+  {
+   "model": 30,
+   "file": "car_030.glb"
+  },
+  {
+   "model": 31,
+   "file": "car_031.glb"
+  },
+  {
+   "model": 32,
+   "file": "car_032.glb"
+  },
+  {
+   "model": 33,
+   "file": "car_033.glb"
+  },
+  {
+   "model": 34,
+   "file": "car_034.glb"
+  },
+  {
+   "model": 35,
+   "file": "car_035.glb"
+  },
+  {
+   "model": 36,
+   "file": "car_036.glb"
+  },
+  {
+   "model": 37,
+   "file": "car_037.glb"
+  },
+  {
+   "model": 38,
+   "file": "car_038.glb"
+  },
+  {
+   "model": 39,
+   "file": "car_039.glb"
+  },
+  {
+   "model": 40,
+   "file": "car_040.glb"
+  },
+  {
+   "model": 41,
+   "file": "car_041.glb"
+  },
+  {
+   "model": 42,
+   "file": "car_042.glb"
+  },
+  {
+   "model": 44,
+   "file": "car_044.glb"
+  },
+  {
+   "model": 45,
+   "file": "car_045.glb"
+  },
+  {
+   "model": 46,
+   "file": "car_046.glb"
+  },
+  {
+   "model": 47,
+   "file": "car_047.glb"
+  },
+  {
+   "model": 48,
+   "file": "car_048.glb"
+  },
+  {
+   "model": 49,
+   "file": "car_049.glb"
+  },
+  {
+   "model": 50,
+   "file": "car_050.glb"
+  },
+  {
+   "model": 51,
+   "file": "car_051.glb"
+  },
+  {
+   "model": 52,
+   "file": "car_052.glb"
+  },
+  {
+   "model": 53,
+   "file": "car_053.glb"
+  },
+  {
+   "model": 54,
+   "file": "car_054.glb"
+  },
+  {
+   "model": 55,
+   "file": "car_055.glb"
+  },
+  {
+   "model": 56,
+   "file": "car_056.glb"
+  },
+  {
+   "model": 57,
+   "file": "car_057.glb"
+  },
+  {
+   "model": 58,
+   "file": "car_058.glb"
+  },
+  {
+   "model": 59,
+   "file": "car_059.glb"
+  },
+  {
+   "model": 60,
+   "file": "car_060.glb"
+  },
+  {
+   "model": 61,
+   "file": "car_061.glb"
+  },
+  {
+   "model": 62,
+   "file": "car_062.glb"
+  },
+  {
+   "model": 63,
+   "file": "car_063.glb"
+  },
+  {
+   "model": 64,
+   "file": "car_064.glb"
+  },
+  {
+   "model": 65,
+   "file": "car_065.glb"
+  },
+  {
+   "model": 66,
+   "file": "car_066.glb"
+  },
+  {
+   "model": 67,
+   "file": "car_067.glb"
+  },
+  {
+   "model": 68,
+   "file": "car_068.glb"
+  },
+  {
+   "model": 69,
+   "file": "car_069.glb"
+  },
+  {
+   "model": 70,
+   "file": "car_070.glb"
+  },
+  {
+   "model": 71,
+   "file": "car_071.glb"
+  },
+  {
+   "model": 72,
+   "file": "car_072.glb"
+  },
+  {
+   "model": 73,
+   "file": "car_073.glb"
+  },
+  {
+   "model": 74,
+   "file": "car_074.glb"
+  },
+  {
+   "model": 75,
+   "file": "car_075.glb"
+  },
+  {
+   "model": 76,
+   "file": "car_076.glb"
+  },
+  {
+   "model": 77,
+   "file": "car_077.glb"
+  },
+  {
+   "model": 78,
+   "file": "car_078.glb"
+  },
+  {
+   "model": 79,
+   "file": "car_079.glb"
+  },
+  {
+   "model": 80,
+   "file": "car_080.glb"
+  },
+  {
+   "model": 81,
+   "file": "car_081.glb"
+  },
+  {
+   "model": 82,
+   "file": "car_082.glb"
+  },
+  {
+   "model": 83,
+   "file": "car_083.glb"
+  },
+  {
+   "model": 84,
+   "file": "car_084.glb"
+  },
+  {
+   "model": 85,
+   "file": "car_085.glb"
+  },
+  {
+   "model": 86,
+   "file": "car_086.glb"
+  }
+ ]
+}

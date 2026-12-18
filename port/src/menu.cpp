@@ -93,7 +93,21 @@ struct Item
     const wchar_t* mTitle; // its group's title above it, in English, NULL if none
 };
 
-const s32 kMaxItems = 21;
+// A page's items: CONTROLS is the longest (the shown bindings, the settings under them, DEFAULT KEYS and BACK), and a
+// page that outgrew the array wrote past it (the pause menu's item list is on the stack, so the count came out as
+// float bits and Draw read garbage labels).
+const s32 kMaxItems = 24;
+
+// One item into the page's array, never past its end: a page that grew past kMaxItems loses its last lines instead of
+// overwriting the layout that follows it.
+void Add(Item* pItems, s32& count, const Item& item)
+{
+    if (count < kMaxItems)
+    {
+        pItems[count++] = item;
+    }
+}
+
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"STATISTICS",
                                            L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
 
@@ -110,6 +124,7 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
 #endif
 };
 const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
+static_assert(kNumShownControls + 8 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
 // As compat/src/pad.cpp's
 const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
@@ -209,11 +224,11 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
         }
         else
         {
-            pItems[n++] = Item{kSetting, pIds[i], false, pTitle};
+            Add(pItems, n, Item{kSetting, pIds[i], false, pTitle});
             pTitle = NULL;
         }
     }
-    pItems[n++] = Item{kBack, 0, true};
+    Add(pItems, n, Item{kBack, 0, true});
     return n;
 }
 
@@ -226,50 +241,50 @@ s32 Items(Page page, Item* pItems)
         case kMainPage:
             if (inGame && sRetry != PortSaves::kNoCheckpoint)
             {
-                pItems[n++] = Item{kRetry, 0, false};
+                Add(pItems, n, Item{kRetry, 0, false});
             }
             if (inGame)
             {
-                pItems[n++] = Item{kResume, 0, sRetry != PortSaves::kNoCheckpoint};
+                Add(pItems, n, Item{kResume, 0, sRetry != PortSaves::kNoCheckpoint});
             }
             if (inGame && sNetwork && sReady)
             {
-                pItems[n++] = Item{kReady, 0, false};
+                Add(pItems, n, Item{kReady, 0, false});
             }
             if (inGame && sNetwork && sVote[0])
             {
-                pItems[n++] = Item{kVoteYes, 0, false, sVote};
-                pItems[n++] = Item{kVoteNo, 0, false};
+                Add(pItems, n, Item{kVoteYes, 0, false, sVote});
+                Add(pItems, n, Item{kVoteNo, 0, false});
             }
             if (inGame && sNetwork)
             {
-                pItems[n++] = Item{kGoTo, kPlayersPage, !!sVote[0]};
+                Add(pItems, n, Item{kGoTo, kPlayersPage, !!sVote[0]});
             }
             if (inGame && sRadio)
             {
-                pItems[n++] = Item{kRadio, 0, false};
+                Add(pItems, n, Item{kRadio, 0, false});
             }
             if (inGame && sMap)
             {
-                pItems[n++] = Item{kGoTo, kMapPage, false};
+                Add(pItems, n, Item{kGoTo, kMapPage, false});
             }
             if (inGame && sStatRows)
             {
-                pItems[n++] = Item{kGoTo, kStatsPage, false};
+                Add(pItems, n, Item{kGoTo, kStatsPage, false});
             }
             if (inGame && sTranscript >= 0)
             {
-                pItems[n++] = Item{kGoTo, kTranscriptPage, false};
+                Add(pItems, n, Item{kGoTo, kTranscriptPage, false});
             }
             if (inGame && sNumSaves)
             {
-                pItems[n++] = Item{kGoTo, kLoadPage, false};
+                Add(pItems, n, Item{kGoTo, kLoadPage, false});
             }
             for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kControlsPage; page++)
             {
-                pItems[n++] = Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))};
+                Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
             }
-            pItems[n++] = Item{inGame ? kQuit : kBack, 0, true};
+            Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
             break;
         case kGamePage:
             return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings);
@@ -283,46 +298,48 @@ s32 Items(Page page, Item* pItems)
         case kTranscriptPage:
         case kPlayersPage:
         case kMapPage:
-            pItems[n++] = Item{kBack, 0, false};
+            Add(pItems, n, Item{kBack, 0, false});
             break;
         case kSavesPage:
             for (s32 i = 0; i < sNumSaves; i++)
             {
                 if (sSaves[i].mMainStage == sTab)
                 {
-                    pItems[n++] = Item{kSave, i, false};
+                    Add(pItems, n, Item{kSave, i, false});
                 }
             }
-            pItems[n++] = Item{kBack, 0, true};
+            Add(pItems, n, Item{kBack, 0, true});
             break;
         case kLoadPage:
-            pItems[n++] = Item{kContinue, 0, false};
-            pItems[n++] = Item{kBack, 1, false};
+            Add(pItems, n, Item{kContinue, 0, false});
+            Add(pItems, n, Item{kBack, 1, false});
             break;
         case kQuitPage:
             if (!sNetwork)
             {
-                pItems[n++] = Item{kSaveAndQuit, 0, false};
+                Add(pItems, n, Item{kSaveAndQuit, 0, false});
             }
-            pItems[n++] = Item{kQuit, 1, false};
-            pItems[n++] = Item{kBack, 1, false};
+            Add(pItems, n, Item{kQuit, 1, false});
+            Add(pItems, n, Item{kBack, 1, false});
             break;
         default:
             for (s32 i = 0; i < kNumShownControls; i++)
             {
-                pItems[n++] = Item{kBinding, kShownControls[i], false};
+                Add(pItems, n, Item{kBinding, kShownControls[i], false});
             }
 #if defined(GTA2_PORT_SDL)
-            pItems[n++] = Item{kSetting, PortSettings::kControls, true};
-            pItems[n++] = Item{kSetting, PortSettings::kAimCamera, false};
-            pItems[n++] = Item{kSetting, PortSettings::kStrafeAnimation, false};
-            pItems[n++] = Item{kSetting, PortSettings::kCrosshair, false};
-            pItems[n++] = Item{kSetting, PortSettings::kVibration, false};
+            Add(pItems, n, Item{kSetting, PortSettings::kControls, true});
+            Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option in the menu
+            Add(pItems, n, Item{kSetting, PortSettings::kFollowCamera, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
 #endif
             // Under the TWIN STICK settings, or set apart from the bindings.
             const bool gap = n == kNumShownControls;
-            pItems[n++] = Item{kDefaultKeys, 0, gap};
-            pItems[n++] = Item{kBack, 0, false};
+            Add(pItems, n, Item{kDefaultKeys, 0, gap});
+            Add(pItems, n, Item{kBack, 0, false});
             break;
     }
     return n;
@@ -1239,8 +1256,33 @@ void GetLayout(Layout* pLayout)
     {
         pLayout->mColumnX[c] = columnX[c] - shift;
     }
-    pLayout->mPanelLeft = pLayout->mX < 60 ? pLayout->mX - 20 : 40;
-    pLayout->mPanelRight = Max(600, right - shift + (controls || saves ? 20 : kArrowGap + 16));
+    const f32 contentRight = right - shift + (controls || saves ? 20 : kArrowGap + 16);
+    if (port_GameRunning())
+    {
+        // In game the panel hugs the page on both sides too: the same margin round the text that the vertical fit
+        // gives it top and bottom, instead of a fixed block that reached from 40 to 600 on every page.
+        const f32 margin = 20;
+        f32 left = pLayout->mX - margin;
+        f32 panelRight = contentRight + margin;
+        left = left < 8 ? 8 : left;
+        panelRight = panelRight > 632 ? 632 : panelRight;
+        pLayout->mPanelLeft = left;
+        pLayout->mPanelRight = panelRight;
+        // Centred on the 640-wide screen: the panel hugs the page, so centring the panel is centring the page.
+        const f32 shiftX = 320.0f - (pLayout->mPanelLeft + pLayout->mPanelRight) * 0.5f;
+        pLayout->mPanelLeft += shiftX;
+        pLayout->mPanelRight += shiftX;
+        pLayout->mX += shiftX;
+        for (s32 c = 0; c < columns; c++)
+        {
+            pLayout->mColumnX[c] += shiftX;
+        }
+    }
+    else
+    {
+        pLayout->mPanelLeft = pLayout->mX < 60 ? pLayout->mX - 20 : 40;
+        pLayout->mPanelRight = Max(600, contentRight);
+    }
     // In game the hints go under the page, on a panel that ends with them, and two lines are kept under the page for
     // a setting's help or requirement.
     bool help = sPage == kQuitPage && !sNetwork;
@@ -1369,6 +1411,12 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
     f32 gap = 40;
     f32 x = kRight - width - gap * (count - 1);
     x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
+    if (port_GameRunning())
+    {
+        // The pause menu's own panel is centred on the screen, so its key hints sit centred under it.
+        x = 320 - (width + gap * (count - 1)) * 0.5f;
+        x = x < kLeft ? kLeft : x;
+    }
     if (count > 1 && x + width + gap > kRight)
     {
         gap = kRight - x - width > 10 ? kRight - x - width : 10;
@@ -2015,7 +2063,11 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
     if (panel)
     {
-        Rect(layout.mPanelLeft, kGamePanelTop, layout.mPanelRight, hintsY + kGameListTop - kGamePanelTop, 0);
+        // In game the black panel hugs the page it belongs to: a strip above the first line and a small margin under
+        // the last row (or its help), instead of the fixed block that ran from under the HUD bars to the bottom.
+        const f32 panelTop = inGame ? ListTop() - kLineStep + 6 : kGamePanelTop;
+        const f32 panelBottom = inGame ? layout.mBottom + 8 : hintsY + kGameListTop - kGamePanelTop;
+        Rect(layout.mPanelLeft, panelTop, layout.mPanelRight, panelBottom, 0);
     }
     if (HidesLogo())
     {

@@ -24,6 +24,9 @@ const u32 kTicksPerMinute = 60000 / 33;
 f32 sDay;
 // The share of their light the lights give, as of the frame's SetAmbient.
 f32 sLights;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting reads the level's clock and ambient
+// The level's own ambient, as MapRenderer hands it in: what the top-down tiles are multiplied by at full darkness.
+f32 sAmbient;
 
 f32 SmoothStep(f32 from, f32 to, f32 x)
 {
@@ -45,10 +48,16 @@ f32 DayFraction(u32* pMinute = NULL)
 }
 
 // Dawn from 5 to 7, dusk from 18 to 20; exactly 1 by day and 0 by night.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting reads the level's clock and ambient
+f32 DaylightAtHour(f32 hour)
+{
+    return SmoothStep(5.0f, 7.0f, hour) - SmoothStep(18.0f, 20.0f, hour);
+}
+
 f32 Daylight()
 {
-    const f32 hour = 24.0f * DayFraction();
-    return SmoothStep(5.0f, 7.0f, hour) - SmoothStep(18.0f, 20.0f, hour);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting reads the level's clock and ambient
+    return DaylightAtHour(24.0f * DayFraction());
 }
 
 // The clock: the money's digits (user sprite 158, rows 9 to 0 under a blank one) at 3/4 of their size,
@@ -81,9 +90,29 @@ void SetDay(f32 day)
 }
 } // namespace
 
+// reG2-3D: the level's clock as an hour in [0, 24), for the 3D lighting and the water.
+f32 Hour()
+{
+    return 24.0f * DayFraction();
+}
+
+// reG2-3D: the level's own ambient and the cycle's daylight curve, for the 3D lighting (day_night3d.cpp), which is
+// computed from these so the two views cannot drift apart.
+f32 AmbientLevel()
+{
+    return sAmbient;
+}
+
+f32 DaylightAt(f32 hour)
+{
+    return DaylightAtHour(hour);
+}
+
 void SetAmbient(f32 ambient)
 {
 #if defined(GTA2_PORT_SDL)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D lighting reads the level's clock and ambient
+    sAmbient = ambient;
     // A network game: the original's lighting, not each player's own cycle (some at night, some by day)
     if (!PortSettings::DayNightCycle() || !gpRng || bStartNetworkGame)
     {

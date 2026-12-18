@@ -1,0 +1,316 @@
+--- a/port/renderer/gl_renderer.cpp
++++ b/port/renderer/gl_renderer.cpp
+@@ -1,4 +1,12 @@
+ #include "gl_renderer.hpp"
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D pass shares the renderer's table and target
++#include "pass3d.hpp"
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the shader core the 3D view and this scene shader both include
++#include "scene_shader.hpp"
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the top-down view's own lighting pass (sun, shadow map) and its clock
++#include "shader_common.hpp"
++#include "../src/frame3d.hpp"
++#include <SDL3/SDL.h>
+ #include <algorithm>
+ #include <math.h>
+ #include <stdlib.h>
+@@ -87,6 +95,8 @@
+     "layout(location = 5) in float aShade;\n"
+     "layout(location = 6) in float aLit;\n"
+     "layout(location = 7) in float aAo;\n"
++    "// reG2-3D (docs-3d/UPSTREAM-3D.md): per-draw car sprite shadow lift\n"
++    "layout(location = 8) in float aCarLift;\n"
+     "uniform vec2 uScale;\n"
+     "uniform vec2 uOffset;\n"
+     "out vec4 vCol;\n"
+@@ -96,6 +106,8 @@
+     "out float vShade;\n"
+     "out float vLit;\n"
+     "out float vAo;\n"
++    "// reG2-3D (docs-3d/UPSTREAM-3D.md): the car sprite shadow lift to the fragment shader\n"
++    "out float vCarLift;\n"
+     "void main()\n"
+     "{\n"
+     "    float w = 1.0 / max(aPos.z, 1e-7);\n"
+@@ -108,10 +120,15 @@
+     "    vShade = aShade;\n"
+     "    vLit = aLit;\n"
+     "    vAo = aAo;\n"
++    "    // reG2-3D (docs-3d/UPSTREAM-3D.md): pass the car sprite shadow lift\n"
++    "    vCarLift = aCarLift;\n"
+     "}\n";
+ 
+ // Per pixel lighting is the original's LightVertex formula with a real square root.
+ const char* kSceneFS =
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the shared surface lighting — the same lamp, ambient, specular, water and
++    // fog functions the 3D view runs (port/renderer/scene_shader.cpp)
++    "SCENE_CORE\n"
+     "uniform sampler2D uTex;\n"
+     SMOOTH_SAMPLE
+     "uniform int uAlphaTest;\n"
+@@ -141,11 +158,23 @@
+     "in float vShade;\n"
+     "in float vLit;\n"
+     "in float vAo;\n"
++    "// reG2-3D (docs-3d/UPSTREAM-3D.md): car sprite shadow lift (0 for every other draw)\n"
++    "in float vCarLift;\n"
+     "uniform sampler3D uAoSides;\n"
+     "uniform sampler3D uAoUp;\n"
+     "uniform vec3 uAoGrid;\n"
+     "uniform float uAo;\n"
+     "uniform int uAoDebug;\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the modern lighting pass (lighting3d.cpp) — 1 when this draw is a water
++    // tile (the tile the map's own tile set marks as water), and the pass's clock for its ripple.
++    "uniform float uWaterTile;\n"
++    "uniform float uTime;\n"
++    // REG2_3D_TDSHADOWVIEW=1: this pass's own answer instead of the picture — red the sun's shape (1 lit, uShadeLo
++    // in shadow), green the shadow term, blue the sun's incidence. "Why is this wall dark" is a question about
++    // those three numbers, and this is the top-down view's own copy of them. 2: red the depth the shadow map holds
++    // at this pixel, green the depth the receiver compares against, blue the map's v — is the map holding the right
++    // surface? 3: the pixel's world position (x/256, y/256, z/16), for tools/suncheck.py to cast the same ray.
++    "uniform float uShapeView;\n"
+     "layout(location = 0) out vec4 oColor;\n"
+     "layout(location = 1) out vec4 oBloom;\n"
+     "layout(location = 2) out vec4 oShadow;\n"
+@@ -161,31 +190,23 @@
+     "    for (uint k = range.x; k < range.x + range.y; k++)\n"
+     "    {\n"
+     "        int i = int(texelFetch(uLightIndex, ivec2(int(k % uint(LIGHT_INDEX_WIDTH)), int(k / uint(LIGHT_INDEX_WIDTH))), 0).r);\n"
+-    "        vec3 d = vWorld - uLightPos[i].xyz;\n"
+-    "        float d2 = dot(d, d);\n"
+-    "        float r = uLightPos[i].w;\n"
+-    "        if (d2 <= r * r)\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): one lamp, from the shared core (the falloff, the ceiling, the beam and its
++    // glow — the same function the 3D view lights with)
++    "        float haze = 0.0;\n"
++    "        vec3 lamp = SceneLightContribution(vWorld, uLightPos[i].xyz, uLightPos[i].w, uLightCol[i].rgb,\n"
++    "                                           uLightCol[i].w, uLightDir[i], smoke, haze);\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a lamp with a shadow slot loses what its own map says is in the way, the
++    // same ShadowLampSlot the 3D view uses — this is what brings the street lamps' shadows to the top-down view.
++    "        lamp *= SceneLampShadow(vWorld, uLightPos[i].xyz, uLightDir[i].w);\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a beam goes into the spots, a plain lamp into the sum, as before
++    "        if (uLightDir[i].w > 0.0)\n"
+     "        {\n"
+-    "            float dist = sqrt(d2);\n"
+-    "            float att = (r - dist) / max(r, 1e-6);\n"
+-    // As BelowCeiling in gbh_api.cpp.
+-    "            float below = max(1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z), smoke);\n"
+-    "            vec4 s = uLightDir[i];\n"
+-    "            if (s.w > 0.0)\n"
+-    "            {\n"
+-    // As Beam in gbh_api.cpp.
+-    "                float along = dot(d.xy, s.xy);\n"
+-    "                float ahead = max(along, 0.0);\n"
+-    "                float sigma = s.z + 0.58 * ahead;\n"
+-    "                float cone = exp(-ahead / (0.33 * r)) * exp(-max(dot(d.xy, d.xy) - along * along, 0.0) / (2.0 * sigma * sigma));\n"
+-    "                float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
+-    "                float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
+-    // A little of a beam's light is added as haze, on top of lighting the texture.
+-    "                spots += uLightCol[i].rgb * beam;\n"
+-    "                gHaze += uLightCol[i].rgb * beam * 0.12;\n"
+-    "            }\n"
+-    "            else if (att > 0.0) acc += uLightCol[i].rgb * att * below;\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a little of a beam's light is added as haze, on top of lighting the texture
++    "            spots += lamp;\n"
++    "            gHaze += lamp * 0.12;\n"
+     "        }\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): every other lamp adds what the shared function returned
++    "        else { acc += lamp; }\n"
+     "    }\n"
+     "    return acc + min(spots, vec3(0.6));\n" // kSpotCap in gbh_api.cpp
+     "}\n"
+@@ -261,13 +282,51 @@
+     // Ambient occlusion takes the ambient light and a quarter of the lights' (kAoOfLights in gbh_api.cpp). A tinted
+     // particle (lit 2, FLAG_TINTED) has its colour multiplied by the ambient light too, takes twice the lights (they
+     // light it through, not only its surface) and may be lit up to 3 times its colour (overbright, as Quake 3's).
+-    "        c = vec4(min((vShade * vUnlit.rgb * 255.0 * LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25) + uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb))) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
++    "        vec3 art = vShade * vUnlit.rgb * 255.0;\n"
++    "        vec3 light = LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25);\n"
++    "        vec3 ambient = uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb));\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the modern lighting pass — the same surface light the 3D view runs, out of
++    // the shared core (port/renderer/scene_shader.cpp): the normal out of the geometry's own derivatives (the map
++    // is drawn as quads and a block's walls are vertical, so a tile has a usable normal here too), the sun's shape
++    // and its shadow, the glint, and the water. uModern 0 is the classic mode: the original's flat light.
++    "        if (uModern > 0.5 && vLit < 1.5)\n"
++    "        {\n"
++    "            vec3 raw = cross(worldDx, worldDy);\n"
++    "            vec3 n = dot(raw, raw) > 1e-24 ? normalize(raw) : vec3(0.0, 0.0, 1.0);\n"
++    "            if (n.z < 0.0) { n = -n; }\n"
++    "            float specTint = 0.02;\n"
++    "            float shininess = 24.0;\n"
++    "            if (uWaterTile > 0.5)\n"
++    "            {\n"
++    "                vec3 waterN;\n"
++    "                art = SceneWater(art / 255.0, n, vWorld, uTime, waterN, specTint, shininess) * 255.0;\n"
++    "                n = waterN;\n"
++    "            }\n"
++    "            float ndl = 0.0;\n"
++    "            float shadow = 1.0;\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a car's sprite sits on the ground directly under the car's own model: the
++    // sun query from the feet is shadowed by the car itself and the body looks permanently in shade. Take the query
++    // at the roof instead — the sun shape, colour and lamps stay the same, and a building's shadow still reaches
++    // the car's roof.
++    "            vec3 sunWorld = vCarLift > 0.0 ? vWorld + vec3(0.0, 0.0, vCarLift) : vWorld;\n"
++    "            // reG2-3D (docs-3d/UPSTREAM-3D.md): sun term at the (possibly lifted) query point\n"
++    "            float shape = SceneSunTerm(n, sunWorld, ndl, shadow);\n"
++    "            art = (art * light + ambient) * uSunColour * shape;\n"
++    "            art += SceneSpecular(n, vWorld, uEye - vWorld, vec3(specTint), shininess, ndl, shadow) * 127.5;\n"
++    "            c = uShapeView > 2.5 ? vec4(vWorld.x / 256.0, vWorld.y / 256.0, vWorld.z / 16.0, 1.0) : (uShapeView > 1.5 ? vec4(gShadowDbg, 1.0) : (uShapeView > 0.5 ? vec4(shape, shadow, ndl, 1.0) : vec4(min(art / 255.0, vec3(1.0)), vUnlit.a)));\n"
++    "        }\n"
++    "        else\n"
++    "        {\n"
++    "            c = vec4(min((art * light + ambient) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
++    "        }\n"
+     "    }\n"
+     "    else\n"
+     "    {\n"
+     "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
+     "    }\n"
+-    "    oColor = t * c;\n"
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the shape view's own numbers go out as they are — multiplied by the tile's
++    // art they were unreadable, and "why is this surface dark" is a question about those numbers.
++    "    oColor = uShapeView > 0.5 ? c : t * c;\n"
+     "    if (uAoDebug != 0 && vAo > 0.0) oColor.rgb = vec3(ao) * t.a;\n"
+     "    if (uPerPixel != 0 && vLit > 0.5) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
+     "    oShadow = vec4(0.0, 0.0, 0.0, oColor.a);\n"
+@@ -470,6 +529,20 @@
+ }
+ } // namespace
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the lighting block of the scene program (the sun, its shadow map, the pass's
++// clock) and the two uniforms the modern pass adds on top of the original's. Kept here because the scene program is
++// built in Init and used in Flush, and the 3D pass's LightUniforms already knows every name.
++namespace
++{
++PortPass3D::LightUniforms gSceneLight;
++bool gSceneLightReady;
++GLint gSceneWaterTile = -1;
++GLint gSceneTime = -1;
++GLint gSceneShapeView = -1;
++int gSceneShapeViewOn = 0;
++bool gSceneModern;
++} // namespace
++
+ GLRenderer::GLRenderer()
+     : mReady(false), mLogicalW(640), mLogicalH(480), mTargetW(640), mTargetH(480), mDrawableW(0), mDrawableH(0), mFbo(0), mFboTex(0), mBloomSrcTex(0), mShadowTex(0), mPostFbo(0), mPostTex(0), mBlurW(0),
+       mBlurH(0), mTargetsTrueColour(false), mTargetsBloom(false), mTargetsShadows(false), mPostValid(false), mFrameFence(0), mMsFbo(0), mTargetsSamples(0), mMaxSamples(0), mProgram(0), mPresentProgram(0),
+@@ -508,7 +581,10 @@
+     for (int i = 0; i < 2; i++)
+     {
+         shaders[i] = gl.glCreateShader(types[i]);
+-        const char* parts[2] = {header, srcs[i]};
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): a fragment shader that carries the SCENE_CORE marker gets the shared
++        // shader core (port/renderer/scene_shader.cpp) in its place — one lighting model for both views.
++        std::string expanded = i == 1 ? PortScene::WithCore(srcs[i]) : std::string(srcs[i]);
++        const char* parts[2] = {header, expanded.c_str()};
+         gl.glShaderSource(shaders[i], 2, parts, NULL);
+         gl.glCompileShader(shaders[i]);
+         GLint ok = 0;
+@@ -637,6 +713,18 @@
+         mUniAoGrid = gl.glGetUniformLocation(mProgram, "uAoGrid");
+         mUniAo = gl.glGetUniformLocation(mProgram, "uAo");
+         mUniAoDebug = gl.glGetUniformLocation(mProgram, "uAoDebug");
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the lighting block the modern pass shares with the 3D view, and the two
++        // uniforms only this scene shader has. The shadow map sits on unit 1, the one the 3D pass puts it on; the
++        // AO volumes are on 2 and 3, the light grid on 5 and 6, so nothing here collides with the original's.
++        const PortShader::Program scene = {mProgram, true};
++        PortPass3D::LookUpLight(gl, scene, &gSceneLight);
++        gSceneWaterTile = gl.glGetUniformLocation(mProgram, "uWaterTile");
++        gSceneTime = gl.glGetUniformLocation(mProgram, "uTime");
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the water specular map SceneWater samples (shared core), on its own unit.
++        gl.glUniform1i(gl.glGetUniformLocation(mProgram, "uWaterSpecMap"), PortScene::kWaterSpecMapUnit);
++        gSceneShapeView = gl.glGetUniformLocation(mProgram, "uShapeView");
++        gSceneShapeViewOn = getenv("REG2_3D_TDSHADOWVIEW") != nullptr ? atoi(getenv("REG2_3D_TDSHADOWVIEW")) : 0;
++        gSceneLightReady = true;
+     }
+     GLuint posts[4] = {mPresentProgram, mDownProgram, mBlurProgram, mComposeProgram};
+     for (int i = 0; i < 4; i++)
+@@ -676,6 +764,9 @@
+     gl.glVertexAttribPointer(6, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, lit));
+     gl.glEnableVertexAttribArray(7);
+     gl.glVertexAttribPointer(7, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, ao));
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the car sprite shadow lift attribute
++    gl.glEnableVertexAttribArray(8);
++    gl.glVertexAttribPointer(8, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, carLift));
+ 
+     gl.glGenSamplers(1, &mSamplerNearest);
+     gl.glGenSamplers(1, &mSamplerLinear);
+@@ -1138,6 +1229,7 @@
+     pTex->mWidth = 0;
+     pTex->mHeight = 0;
+     pTex->mLevels = 1;
++    pTex->mWater = false; // reG2-3D (docs-3d/UPSTREAM-3D.md): set by gbh_api's Resolve from the tile set's water list
+ #if defined(GTA2GL_KEEP_TEXTURES)
+     pTex->mMipmaps = RMIP_NONE;
+     mTextures.insert(pTex);
+@@ -1244,7 +1336,18 @@
+ 
+ void GLRenderer::BeginScene()
+ {
++    // reG2-3D: the 3D pass needs the renderer's function table and target, and this side owns them.
++    PortPass3D::SetRenderer(this);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the top-down view's own lighting pass, before the game draws a tile: the sun
++    // and its shadow map for this frame, from the same shared core the 3D view lights with. It draws nothing into
++    // this target — it renders the sun's depth map and hands the map to the scene program — but it does leave its
++    // own framebuffer, viewport and depth state behind, which is what the four calls below undo.
++    PortFrame3D::TopDownLighting();
+     mStateValid = false;
++    BindTarget(); // reG2-3D (docs-3d/UPSTREAM-3D.md): the lighting pass left another target and its viewport
++    ApplyClip();  // reG2-3D: ... and the scissor off
++    gl.glDisable(GL_DEPTH_TEST); // reG2-3D: ... and the depth test on, which the tile pass never wants
++    gl.glDisable(GL_CULL_FACE);  // reG2-3D: ... and culling off, as the game's own pass has it
+     mHeatVerts.clear();
+     mHeatDraws.clear();
+ }
+@@ -1252,6 +1355,8 @@
+ void GLRenderer::EndScene()
+ {
+     Flush();
++    // reG2-3D: an optional dump of the finished frame, which is what actually reaches the screen.
++    PortPass3D::DumpFullFrame(this, mFbo, mTargetW, mTargetH);
+ }
+ 
+ // Draws after this only inside the rectangle (logical pixels, top left origin, as Clear's), the whole frame again for
+@@ -1600,6 +1705,30 @@
+         gl.glActiveTexture(GL_TEXTURE0);
+         mFlushScale[0] = 0.0f;
+         mFlushSmooth = -1;
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the lighting block the modern pass shares with the 3D view. It comes
++        // from the same PortPass3D::UploadLight the 3D passes call, so the sun, its shape floor and its shadow map
++        // cannot differ between the views. Outside the modern pass the mode is forced to classic for this program,
++        // so a stale block from the 3D view cannot light the map.
++        if (scene == 1 && gSceneLightReady)
++        {
++            if (PortFrame3D::TopDownLit())
++            {
++                PortPass3D::UploadLight(gl, gSceneLight);
++                gl.glActiveTexture(GL_TEXTURE0 + 1);
++                gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::ShadowTexture());
++                gl.glActiveTexture(GL_TEXTURE0 + 4);
++                gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::LampShadowTexture());
++                gl.glActiveTexture(GL_TEXTURE0 + PortScene::kWaterSpecMapUnit);
++                gl.glBindTexture(GL_TEXTURE_2D, PortScene::WaterSpecularMap(gl));
++                gl.glActiveTexture(GL_TEXTURE0);
++                gl.glUniform1f(gSceneTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
++                gl.glUniform1f(gSceneShapeView, static_cast<float>(gSceneShapeViewOn));
++            }
++            else
++            {
++                gl.glUniform1f(gSceneLight.mModern, 0.0f);
++            }
++        }
+     }
+     if (mFlushScale[0] != 2.0f / mLogicalW || mFlushScale[1] != 2.0f / mLogicalH)
+     {
+@@ -1622,6 +1751,12 @@
+     const bool mipmap = mOptions.Mipmaps() && mBatchTex && mBatchTex->mLevels > 1 &&
+                         (state & (RS_FILTER_LINEAR | RS_PIXEL_EXACT)) == RS_FILTER_LINEAR;
+     ApplyState(mipmap ? state | kStateMipmap : state);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a water tile ripples in the modern pass (SceneWater in the shared core). It
++    // is per draw, so it cannot live in the cached state the batch shares.
++    if (scene == 1 && gSceneWaterTile >= 0)
++    {
++        gl.glUniform1f(gSceneWaterTile, mBatchTex && mBatchTex->mWater ? 1.0f : 0.0f);
++    }
+     gl.glDrawArrays(GL_TRIANGLES, 0, (GLsizei)mBatch.size());
+     mDrawCalls++;
+     mVertices += (u32)mBatch.size();

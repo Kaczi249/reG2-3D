@@ -1,0 +1,621 @@
+{
+ "car": 27,
+ "name": "Ice-Cream Van",
+ "type": "van",
+ "style": "icecream",
+ "shape": {
+  "body": "",
+  "doors": ""
+ },
+ "sprite": 21,
+ "size_px": [
+  44,
+  86
+ ],
+ "art_px": [
+  88,
+  172
+ ],
+ "cells_per_px": [
+  0.0078125,
+  0.0078125
+ ],
+ "canvas_px": [
+  116,
+  176
+ ],
+ "art_rect": [
+  9,
+  0,
+  107,
+  176
+ ],
+ "table": {
+  "front_window": 29,
+  "rear_window": -42,
+  "front_wheel": 28,
+  "rear_wheel": -24
+ },
+ "station_half_widths_px": [
+  [
+   0,
+   0.28125
+  ],
+  [
+   1,
+   0.3125
+  ],
+  [
+   2,
+   0.3125
+  ],
+  [
+   3,
+   0.3125
+  ],
+  [
+   4,
+   0.3125
+  ],
+  [
+   5,
+   0.3125
+  ],
+  [
+   6,
+   0.3125
+  ],
+  [
+   7,
+   0.3125
+  ],
+  [
+   8,
+   0.328125
+  ],
+  [
+   9,
+   0.3125
+  ],
+  [
+   10,
+   0.3125
+  ],
+  [
+   11,
+   0.34375
+  ],
+  [
+   12,
+   0.34375
+  ],
+  [
+   13,
+   0.34375
+  ],
+  [
+   14,
+   0.34375
+  ],
+  [
+   15,
+   0.34375
+  ],
+  [
+   16,
+   0.34375
+  ],
+  [
+   17,
+   0.34375
+  ],
+  [
+   18,
+   0.34375
+  ],
+  [
+   19,
+   0.34375
+  ],
+  [
+   20,
+   0.34375
+  ],
+  [
+   21,
+   0.34375
+  ],
+  [
+   22,
+   0.34375
+  ],
+  [
+   23,
+   0.3125
+  ],
+  [
+   24,
+   0.25
+  ]
+ ],
+ "wheels": [
+  {
+   "x": 2.5,
+   "y": 138.5,
+   "rx": 3.0,
+   "ry": 7.0,
+   "area": 37
+  },
+  {
+   "x": 84.5,
+   "y": 138.5,
+   "rx": 3.0,
+   "ry": 7.0,
+   "area": 37
+  }
+ ],
+ "lamp_front": [],
+ "lamp_rear": [
+  {
+   "label": 9,
+   "x": 43.5,
+   "y": 163.24137931034483,
+   "w": 24.0,
+   "h": 3.0,
+   "area": 58
+  }
+ ],
+ "lamp_px": [
+  [
+   1,
+   12,
+   40
+  ],
+  [
+   1,
+   -14,
+   40
+  ]
+ ],
+ "glass": {
+  "roof": [
+   36,
+   161
+  ],
+  "windscreen": [
+   28,
+   35
+  ],
+  "rear_window": [
+   162,
+   170
+  ],
+  "canopy": false,
+  "windscreen_split": false,
+  "windscreen_post": {
+   "present": false,
+   "x": 0.0,
+   "w": 0.0
+  },
+  "windscreen_band": {
+   "half": 0.0,
+   "corner_front": 0.0,
+   "corner_rear": 0.0
+  },
+  "rear_band": {
+   "half": 0.0,
+   "corner_front": 0.0,
+   "corner_rear": 0.0
+  },
+  "windscreen_bow": {
+   "px": 0.0,
+   "half_px": 11.75
+  },
+  "windscreen_measured": false,
+  "rear_window_measured": false
+ },
+ "doors": 2,
+ "seats": 3,
+ "door_px": [
+  [
+   20,
+   22
+  ],
+  [
+   -20,
+   22
+  ]
+ ],
+ "door_art": [
+  {
+   "door": 0,
+   "side": "right",
+   "rx": 20,
+   "ry": 22,
+   "row0": 59,
+   "row1": 69,
+   "hinge_row": 69,
+   "art_h": 88,
+   "art_w": 58,
+   "lift": false,
+   "length_px": 11,
+   "z0": -0.4219,
+   "z1": -0.25,
+   "hinge_z": -0.4141
+  },
+  {
+   "door": 1,
+   "side": "left",
+   "rx": -20,
+   "ry": 22,
+   "row0": 59,
+   "row1": 69,
+   "hinge_row": 69,
+   "art_h": 88,
+   "art_w": 58,
+   "lift": false,
+   "length_px": 11,
+   "z0": -0.4219,
+   "z1": -0.25,
+   "hinge_z": -0.4141
+  }
+ ],
+ "sections": {
+  "layout": "three-box",
+  "sections": [
+   {
+    "name": "nose",
+    "row0": 0,
+    "row1": 27,
+    "fraction": 0.1628,
+    "half": 0.3036,
+    "half_start": 0.2719,
+    "half_mid": 0.3125,
+    "half_end": 0.3125,
+    "half_max": 0.3125,
+    "taper": 0.134
+   },
+   {
+    "name": "windscreen",
+    "row0": 28,
+    "row1": 35,
+    "fraction": 0.0465,
+    "half": 0.3125,
+    "half_start": 0.3125,
+    "half_mid": 0.3125,
+    "half_end": 0.3125,
+    "half_max": 0.3125,
+    "taper": 0.0
+   },
+   {
+    "name": "roof",
+    "row0": 36,
+    "row1": 161,
+    "fraction": 0.7326,
+    "half": 0.3341,
+    "half_start": 0.3169,
+    "half_mid": 0.3438,
+    "half_end": 0.3387,
+    "half_max": 0.3438,
+    "taper": 0.065
+   },
+   {
+    "name": "rear_window",
+    "row0": 162,
+    "row1": 170,
+    "fraction": 0.0523,
+    "half": 0.2812,
+    "half_start": 0.3125,
+    "half_mid": 0.2917,
+    "half_end": 0.2188,
+    "half_max": 0.3125,
+    "taper": -0.333
+   },
+   {
+    "name": "tail",
+    "row0": 171,
+    "row1": 171,
+    "fraction": 0.0058,
+    "half": 0.2188,
+    "half_start": 0.2188,
+    "half_mid": 0.2188,
+    "half_end": 0.2188,
+    "half_max": 0.2188,
+    "taper": 0.0
+   }
+  ],
+  "y_first": 0,
+  "y_last": 171,
+  "length_px": 172,
+  "half_max": 0.3438,
+  "corner": {
+   "front": 0.0233,
+   "rear": 0.0349
+  },
+  "axles": [
+   0.1744,
+   0.7791
+  ],
+  "wheel_rows": [
+   0.8052,
+   0.8052
+  ]
+ },
+ "parts": {
+  "layout": "three-box",
+  "body_px": 14200,
+  "art_px": [
+   88,
+   172
+  ],
+  "classes": {
+   "body": 518,
+   "hood": 1828,
+   "roof": 6956,
+   "glass": 382,
+   "side_glass": 632,
+   "door_left": 1557,
+   "door_right": 1557,
+   "lamp_rear": 10,
+   "bumper_front": 254,
+   "bumper_rear": 222,
+   "detail": 44,
+   "trim": 138,
+   "tyre": 90,
+   "rim": 12
+  },
+  "panels": {
+   "hood": {
+    "z0": 0.012,
+    "z1": 0.158,
+    "x": 0.0,
+    "width": 0.843,
+    "width_max": 0.864,
+    "area": 1828
+   },
+   "roof": {
+    "z0": 0.211,
+    "z1": 0.942,
+    "x": 0.0,
+    "width": 0.679,
+    "width_max": 0.682,
+    "area": 6956
+   },
+   "trunk": null,
+   "glass": {
+    "z0": 0.164,
+    "z1": 0.988,
+    "x": 0.0,
+    "width": 0.413,
+    "width_max": 0.591,
+    "area": 382
+   },
+   "side_glass": {
+    "z0": 0.211,
+    "z1": 0.971,
+    "x": 0.0,
+    "width": 0.432,
+    "width_max": 0.841,
+    "area": 632
+   }
+  },
+  "bumpers": {
+   "front": {
+    "present": true,
+    "rows": [
+     0,
+     18
+    ],
+    "width": 0.909,
+    "height": 0.11,
+    "area": 254,
+    "material": "trim"
+   },
+   "rear": {
+    "present": true,
+    "rows": [
+     153,
+     171
+    ],
+    "width": 1.0,
+    "height": 0.11,
+    "area": 222,
+    "material": "trim"
+   }
+  },
+  "grille": null,
+  "mirrors": null,
+  "lamps": [
+   {
+    "front": false,
+    "x": 0.0,
+    "z": 0.953,
+    "w": 0.273,
+    "h": 0.017,
+    "area": 58,
+    "shape": "bar",
+    "fill": 0.806,
+    "colour": [
+     0.691,
+     0.613,
+     0.584
+    ],
+    "profile": [
+     [
+      0.947,
+      -0.112,
+      0.112
+     ],
+     [
+      0.953,
+      -0.287,
+      0.287
+     ],
+     [
+      0.959,
+      -0.287,
+      0.287
+     ]
+    ]
+   }
+  ],
+  "details": [
+   {
+    "kind": "ornament",
+    "panel": "hood",
+    "x": -0.213,
+    "z": 0.073,
+    "w": 0.034,
+    "h": 0.012,
+    "area": 5,
+    "material": "chrome",
+    "colour": [
+     0.71,
+     0.605,
+     0.544
+    ],
+    "profile": [
+     [
+      0.07,
+      -0.213,
+      -0.188
+     ],
+     [
+      0.076,
+      -0.237,
+      -0.188
+     ]
+    ]
+   },
+   {
+    "kind": "ornament",
+    "panel": "hood",
+    "x": 0.213,
+    "z": 0.073,
+    "w": 0.034,
+    "h": 0.012,
+    "area": 5,
+    "material": "chrome",
+    "colour": [
+     0.71,
+     0.605,
+     0.544
+    ],
+    "profile": [
+     [
+      0.07,
+      0.188,
+      0.213
+     ],
+     [
+      0.076,
+      0.188,
+      0.237
+     ]
+    ]
+   },
+   {
+    "kind": "vent",
+    "panel": "roof",
+    "x": -0.825,
+    "z": 0.365,
+    "w": 0.068,
+    "h": 0.023,
+    "area": 17,
+    "material": "trim",
+    "colour": [
+     0.243,
+     0.195,
+     0.157
+    ],
+    "profile": [
+     [
+      0.357,
+      -0.798,
+      -0.774
+     ],
+     [
+      0.363,
+      -0.863,
+      -0.788
+     ],
+     [
+      0.368,
+      -0.863,
+      -0.762
+     ],
+     [
+      0.374,
+      -0.934,
+      -0.803
+     ]
+    ]
+   },
+   {
+    "kind": "vent",
+    "panel": "roof",
+    "x": 0.825,
+    "z": 0.365,
+    "w": 0.068,
+    "h": 0.023,
+    "area": 17,
+    "material": "trim",
+    "colour": [
+     0.243,
+     0.195,
+     0.157
+    ],
+    "profile": [
+     [
+      0.357,
+      0.774,
+      0.798
+     ],
+     [
+      0.363,
+      0.788,
+      0.863
+     ],
+     [
+      0.368,
+      0.762,
+      0.863
+     ],
+     [
+      0.374,
+      0.803,
+      0.934
+     ]
+    ]
+   }
+  ],
+  "doors": {
+   "left_px": 1557,
+   "right_px": 1557,
+   "rows": [
+    28,
+    170
+   ]
+  }
+ },
+ "rim": {
+  "depth_px": 7.5,
+  "half_px": 42.0,
+  "ratio": 0.179,
+  "band_px": 8,
+  "end_rear_px": 24,
+  "end_front_px": 18
+ },
+ "profile": {
+  "height": 0.92,
+  "sill": 0.11,
+  "belt": 0.55,
+  "win_top": 0.74,
+  "top_scale": 0.92,
+  "window": "cab",
+  "rake": 0.17,
+  "rear_rake": 0.0,
+  "kind": "van",
+  "style": "icecream"
+ }
+}

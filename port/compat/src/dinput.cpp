@@ -362,7 +362,16 @@ class Device : public IDirectInputDevice2A
     std::deque<DIDEVICEOBJECTDATA> mBuffer;
 };
 
-std::vector<Device*> sDevices;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+// The devices the game created. On the heap on purpose, and never freed: the frame limit calls exit() from inside the
+// frame's draw, and glibc then runs static destructors in an order that is not ours — the game's input recorder frees
+// its devices (Device::Release erases from this list) after this vector's own destructor would have run, which read
+// freed memory at exit (the intermittent access violation the frame-limited runs had).
+static std::vector<Device*>& Devices()
+{
+    static std::vector<Device*>* pDevices = new std::vector<Device*>();
+    return *pDevices;
+}
 
 ULONG STDMETHODCALLTYPE Device::Release()
 {
@@ -370,7 +379,9 @@ ULONG STDMETHODCALLTYPE Device::Release()
     {
         return mRefs;
     }
-    sDevices.erase(std::remove(sDevices.begin(), sDevices.end(), this), sDevices.end());
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+    std::vector<Device*>& devices = Devices();
+    devices.erase(std::remove(devices.begin(), devices.end(), this), devices.end());
     delete this;
     return 0;
 }
@@ -404,7 +415,8 @@ class DirectInput : public IDirectInputA
             *ppDevice = NULL;
             return DIERR_DEVICENOTREG;
         }
-        sDevices.push_back(pDev);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+        Devices().push_back(pDev);
         *ppDevice = pDev;
         return DI_OK;
     }
@@ -466,7 +478,8 @@ int port_KeyLetter(int dik)
 // The key held now on a keyboard, for what moves while it is (the pause menu's MAP).
 bool port_DikHeld(DWORD dik)
 {
-    for (Device* pDev : sDevices)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+    for (Device* pDev : Devices())
     {
         if (dik < 256 && pDev->mKeys[dik])
         {
@@ -478,7 +491,8 @@ bool port_DikHeld(DWORD dik)
 
 void port_PushKey(DWORD dik, bool down)
 {
-    for (Device* pDev : sDevices)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+    for (Device* pDev : Devices())
     {
         pDev->Push(dik, down ? 0x80 : 0);
     }
@@ -495,7 +509,8 @@ void port_OnInputEvent(const SDL_Event& e)
     if (e.type == SDL_EVENT_WINDOW_FOCUS_LOST)
     {
         // The releases of the keys held now would go to the next window.
-        for (Device* pDev : sDevices)
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+        for (Device* pDev : Devices())
         {
             for (DWORD dik = 0; dik < 256; dik++)
             {
@@ -526,7 +541,8 @@ void port_OnInputEvent(const SDL_Event& e)
         sTypedChar[dik & 0xFF] = c > ' ' && c < 256 && c != SDLK_DELETE ? static_cast<unsigned short>(c) : 0;
     }
     const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik));
-    for (Device* pDev : sDevices)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
+    for (Device* pDev : Devices())
     {
         if ((pDev->mKeys[dik] != 0) != down)
         {

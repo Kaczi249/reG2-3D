@@ -1,0 +1,121 @@
+--- a/port/compat/src/miles3d.cpp
++++ b/port/compat/src/miles3d.cpp
+@@ -52,6 +52,7 @@
+     X(LPALSOURCESTOP, alSourceStop)                            \
+     X(LPALGETSOURCEI, alGetSourcei)                            \
+     X(LPALLISTENERF, alListenerf)                              \
++    X(LPALLISTENERFV, alListenerfv) /* reG2-3D */              \
+     X(LPALDISTANCEMODEL, alDistanceModel)                      \
+     X(LPALGETERROR, alGetError)
+ 
+@@ -329,12 +330,12 @@
+     return reinterpret_cast<Sample3D*>(h);
+ }
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): split the loop setup so a start always re-arms the buffer.
+ // Loop points and looping are buffer and source state, set while the source is stopped.
+-void ApplyLoop(Sample3D* s)
+-{
+-    ALint state = AL_STOPPED;
+-    al.alGetSourcei(s->mSource, AL_SOURCE_STATE, &state);
+-    if (state == AL_PLAYING || !s->mFrames)
++void SetLoopState(Sample3D* s)
++{
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): an unplayed/empty sample has no loop points to set.
++    if (!s->mFrames)
+     {
+         return;
+     }
+@@ -348,6 +349,18 @@
+     al.alSourcei(s->mSource, AL_LOOPING, s->mLoopCount == 1 ? AL_FALSE : AL_TRUE);
+     s->mPlaysLeft = s->mLoopCount;
+     s->mLastOffset = 0;
++}
++
++// reG2-3D (docs-3d/UPSTREAM-3D.md): only re-apply loops on a stopped source; starts call SetLoopState directly.
++void ApplyLoop(Sample3D* s)
++{
++    ALint state = AL_STOPPED;
++    al.alGetSourcei(s->mSource, AL_SOURCE_STATE, &state);
++    if (state == AL_PLAYING || !s->mFrames)
++    {
++        return;
++    }
++    SetLoopState(s);
+ }
+ 
+ // OpenAL loops forever: a count of N plays stops looping once the last play has begun.
+@@ -416,6 +429,40 @@
+     }
+ }
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md)
++// The listener of the 3D view's camera. GTA2 keeps its own listener on the character in the plane of the map: the
++// sounds are handed over relative to it and the top-down view looks straight down, so a fixed listener facing down
++// the map pans them the way the screen shows them. A third-person camera stands elsewhere and looks elsewhere —
++// the same placement would put a car the screen shows on the left into the right ear. The 3D view therefore hands
++// over where its camera is relative to the game's listener (x, y in the map's plane, `height` above the street) and
++// which way it looks; the volume still comes from the game's own 2D distance, measured from the character, because a
++// player hears what is near his character, not near his lens.
++// `active` false puts the listener back to the game's own default (the top-down placement).
++void Miles3D_SetListenerPose(bool active, float x, float y, float height, float fx, float fy, float fz, float ux,
++                             float uy, float uz)
++{
++    LOCK;
++    if (!sContext)
++    {
++        return;
++    }
++    if (!active)
++    {
++        const float pos[3] = {0.0f, 0.0f, 0.0f};
++        const float orient[6] = {0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f};
++        al.alListenerfv(AL_POSITION, pos);
++        al.alListenerfv(AL_ORIENTATION, orient);
++        return;
++    }
++    // The same axis map the sources go through (game x -> OpenAL x, height -> y, game y -> z) is a reflection, so a
++    // direction has to be mirrored with it: the listener's `at` is minus the mapped look direction and its up the
++    // mapped up, which keeps the camera's right on the listener's right instead of its left.
++    const float pos[3] = {x, height - kListenerHeight, y};
++    const float orient[6] = {-fx, -fz, -fy, ux, uz, uy};
++    al.alListenerfv(AL_POSITION, pos);
++    al.alListenerfv(AL_ORIENTATION, orient);
++}
++
+ DXDEC S32 AILCALL AIL_enumerate_3D_providers(HPROENUM FAR* next, HPROVIDER FAR* dest, C8 FAR* FAR* name)
+ {
+     LOCK;
+@@ -517,7 +564,9 @@
+     LOCK;
+     Sample3D* s = S3(h);
+     al.alSourceStop(s->mSource);
+-    ApplyLoop(s);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): always re-arm the buffer and loop state on start; ApplyLoop's guard must not leave a reused
++    // source playing whatever it held before, and a source with no buffer is silently accepted by alSourcePlay.
++    SetLoopState(s);
+     al.alSourcePlay(s->mSource);
+     if (gPortSampleStartHook)
+     {
+@@ -536,7 +585,9 @@
+ {
+     LOCK;
+     Sample3D* s = S3(h);
+-    if (info->channels != 1 || (info->bits != 8 && info->bits != 16) || !info->rate)
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): reject an empty sample instead of attaching a zero-length buffer.
++    if (!info || !info->data_ptr || info->channels != 1 || (info->bits != 8 && info->bits != 16) || !info->rate ||
++        info->data_len < static_cast<U32>(info->bits / 8))
+     {
+         return 0;
+     }
+@@ -637,6 +688,10 @@
+ {
+ }
+ 
++void Miles3D_SetListenerPose(bool, float, float, float, float, float, float, float, float, float) // reG2-3D
++{
++}
++
+ DXDEC S32 AILCALL AIL_enumerate_3D_providers(HPROENUM FAR*, HPROVIDER FAR*, C8 FAR* FAR*)
+ {
+     return 0;

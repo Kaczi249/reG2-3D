@@ -1,0 +1,12 @@
+--- a/port/src/lights.hpp
++++ b/port/src/lights.hpp
+@@ -12,4 +12,9 @@
+ // FIRE SMOKE's lights: the fires' and blasts' (LIGHT EFFECTS) for the smoke only, their intensity times scale, so
+ // that it is lit by them where the world is not (NOON, the cycle's day).
+ void SmokeLights(f32 scale);
++// reG2-3D (docs-3d/UPSTREAM-3D.md): declaration of LampPixel
++// Where a car sprite's lit lamp sits, in sprite pixels from the sprite's centre, taken from the delta the game itself
++// draws for that lamp (`Car::SetHeadlightDeltas`: delta 6, mirrored for the other side). The same pixels the top-down
++// lights are placed from, so a 3D model can put its lamps exactly where the game has them — no threshold on the art.
++bool LampPixel(s32 spriteIdx, u8 delta, bool mirrored, s8& px, s8& py);
+ } // namespace PortLights

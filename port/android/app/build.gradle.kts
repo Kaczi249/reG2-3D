@@ -34,6 +34,34 @@ val copyLicenses by tasks.registering(Copy::class) {
     into(generatedAssets.map { it.dir("licenses") })
 }
 
+// The 3D view's assets (models and atlases) in the APK, under assets/assets: the desktop build copies them beside
+// the binary, on Android the game reads them from the package through SDL's IO (see LoadAtStartup in
+// port/renderer/models3d.cpp, which probes "assets/assets/models").
+val copy3dAssets by tasks.registering(Copy::class) {
+    from(rootProject.file("../../assets/models")) {
+        into("models")
+        exclude("index.txt")
+    }
+    from(rootProject.file("../../assets/atlases")) { into("atlases") }
+    into(generatedAssets.map { it.dir("assets") })
+}
+
+// The model list the game reads instead of listing the folder: one relative path per line, sorted, LF separated.
+val writeModelIndex by tasks.registering {
+    dependsOn(copy3dAssets)
+    val indexFile = generatedAssets.map { it.file("assets/models/index.txt") }
+    outputs.file(indexFile)
+    doLast {
+        val modelsDir = indexFile.get().asFile.parentFile
+        val relative = modelsDir.walkTopDown()
+            .filter { it.isFile && it.extension == "glb" }
+            .map { it.relativeTo(modelsDir).invariantSeparatorsPath }
+            .sorted()
+            .toList()
+        indexFile.get().asFile.writeText(relative.joinToString("\n") + if (relative.isEmpty()) "" else "\n")
+    }
+}
+
 android {
     namespace = "org.reg2"
     compileSdk = 36
@@ -133,5 +161,5 @@ android {
 }
 
 tasks.named("preBuild") {
-    dependsOn(copySdl, copyLicenses)
+    dependsOn(copySdl, copyLicenses, copy3dAssets, writeModelIndex)
 }

@@ -23,6 +23,9 @@ struct RVertex
     u32 lights[2];
     f32 layer; // set by the backend: the texture's layer in its array
     f32 face;  // set by the backend: the triangle's axis for ambient occlusion (GLRenderer::DrawTriangles)
+    // reG2-3D: how many cells above the sprite its sun-shadow query is taken (the roof of a car whose own 3D model
+    // stands in the shadow map right above the sprite). 0 for everything else; the sun's shadow only, not the light.
+    f32 carLift;
 };
 
 // Optional enhancements; all off is the faithful renderer.
@@ -60,6 +63,9 @@ enum RenderStateBits
     // alpha, into a shadow mask that FinishFrame applies; what is drawn later over it lightens the mask.
     RS_SHADOW = 1 << 6,
     RS_TEXELS = 1 << 7, // magnified as blocks of texels, without the menus' smooth edges
+    // reG2-3D: a tile the level's own tile set draws as water — the scene shader runs SceneWater on it (the shared
+    // core's ripples, Fresnel and glint), the same surface the 3D view's world draws for the same tile.
+    RS_WATER = 1 << 8,
 };
 
 // Mip levels to build for a texture: none, or averaged with or without regard to transparent texels.

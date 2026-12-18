@@ -20,6 +20,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include "winmain.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+#include "../src/frame3d.hpp"
 
 #if defined(GTA2_PORT_SDL)
 #include <SDL3/SDL.h>
@@ -27,6 +29,9 @@ bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAim
 void port_MousePos(float* pX, float* pY);
 void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha);
 bool port_LookFurther();
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+unsigned long long port_MouseMovedFrame();
+unsigned long long port_FrameCount();
 bool port_PadMode();
 SDL_Gamepad* port_ActivePad();
 #endif
@@ -96,6 +101,9 @@ f32 sPadX; // the pad's reticle on screen from the ped, in pixels
 f32 sPadY;
 f32 sAimDirX; // the last aim's direction in the world, zero before any aim
 f32 sAimDirY;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+bool sKeyAim; // the aim came from the movement keys, so the reticle marks where the player is walking
+bool sAimHeld; // the attack key is down this step: the 3D view only turns the body towards the view while it is
 f32 sLookX; // in blocks
 f32 sLookY;
 const Sprite* spTracked; // the player on foot at the last step, where he was and how far he went over it
@@ -154,7 +162,10 @@ Ped* ControlledPed()
 
 Ped* PlayerPed()
 {
-    return PortSettings::TwinStick() ? ControlledPed() : NULL;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    // The 3D view aims and moves through this code whatever the controls setting is: its reticle is the middle of the
+    // screen, and its keys are read in the camera's frame.
+    return (PortSettings::TwinStick() || PortFrame3D::TppActive()) ? ControlledPed() : NULL;
 }
 
 Ped* OnFootPed()
@@ -189,6 +200,29 @@ void SetAim(const Sprite* pSprite, f32 x, f32 y)
 void Aim(const Sprite* pSprite, f32 ax, f32 ay)
 {
 #if defined(GTA2_PORT_SDL)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    if (PortFrame3D::TppActive())
+    {
+        // The reticle sits in the middle of the screen, so while he is attacking the aim is the camera's own
+        // direction: the character turns towards where the view looks, and the shots follow the crosshair. Only
+        // while he is attacking, though. With the body following the view every frame the mouse could never look
+        // at the character from the front — turning the camera turned him with it, because the aim is what turns
+        // him. Standing still he keeps the facing he has and the view orbits right round him; walking, the movement
+        // keys already turn him, so the camera ends up behind his shoulders again (see the follow in frame3d.cpp).
+        if (!sAimHeld && !ax && !ay)
+        {
+            // Not attacking: he keeps his facing and walks where the keys point him. The aim counter has to be
+            // cleared with it: it is decremented only in the top-down branch below, so a single shot left it above
+            // zero for good and the game then turned him towards that old aim instead of his walk direction — the
+            // view followed a body that was no longer heading where it walked.
+            sAimSteps = 0;
+            return;
+        }
+        static const f32 kReach = 4.0f;
+        const f32 yaw = PortFrame3D::CameraYaw();
+        SetAim(pSprite, ToF(pSprite->mXy.x) + sinf(yaw) * kReach, ToF(pSprite->mXy.y) + cosf(yaw) * kReach);
+        return;
+    }
     if (sMouse)
     {
         f32 x, y;
@@ -642,23 +676,65 @@ void PedControls(Player* pPlayer, Ped* pPed)
     // The movement keys too: forward is up the screen.
     mx += pPlayer->mNowRightPressed - pPlayer->mNowLeftPressed;
     my += pPlayer->mNowDownPressed - pPlayer->mNowForwardPressed;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    const bool tpp = PortFrame3D::TppActive();
+    s32 tppFacing = 0;
+    if (tpp)
+    {
+        // Forward is wherever the camera looks, not up the screen: the keys are turned into the view's own frame, and
+        // the body keeps facing the camera so A and D strafe and S backpedals instead of turning the character (and
+        // with him the camera). Everything below (the walk direction, the game's own movement code) stays the game's.
+        // The view's right is worldUp x forward — (-fy, fx) — not (fy, -fx): the map's +y runs southwards, so the
+        // usual cross product puts right and left the wrong way round (the same handedness the camera basis in
+        // BuildCamera has, and the reason A used to walk the character to the right).
+        const f32 yaw = PortFrame3D::CameraYaw();
+        const f32 fx = sinf(yaw);
+        const f32 fy = cosf(yaw);
+        const f32 wx = -mx * fy - my * fx;
+        const f32 wy = mx * fx - my * fy;
+        mx = wx;
+        my = wy;
+        tppFacing = Angle(fx, fy);
+    }
     const bool moving = mx * mx + my * my > 0.01f;
     const s32 move = moving ? Angle(mx, my) : 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    sAimHeld = pPlayer->mNowAttackPressed;
     Aim(pPed->GetSprite(), ax, ay);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    // Walking with the keys while the mouse is still: the aim is the walk's own direction, so W points the character
+    // (and shows a marker on screen) where he is heading. The frame of the last real mouse motion decides, not the
+    // cursor position: a position the game quantises or pins would read as "still" and freeze the reticle.
+    const unsigned long long nowFrame = port_FrameCount();
+    const unsigned long long movedFrame = port_MouseMovedFrame();
+    const bool mouseStill = movedFrame == 0 || nowFrame > movedFrame + 30;
+    sKeyAim = moving && !ax && !ay && mouseStill && !tpp;
+    if (sKeyAim)
+    {
+        static const f32 kKeyReach = 3.0f;
+        const f32 len = sqrtf(mx * mx + my * my);
+        SetAim(pPed->GetSprite(), ToF(pPed->GetSprite()->mXy.x) + mx / len * kKeyReach,
+               ToF(pPed->GetSprite()->mXy.y) + my / len * kKeyReach);
+    }
     const bool aiming = sAimSteps > 0;
     const s32 rotation = pChar->mRotation.rValue;
-    s32 turn = aiming || moving ? Diff(aiming ? sAim : move, rotation) : 0;
-    turn = sMouse ? turn : (turn > kTurnStep ? kTurnStep : (turn < -kTurnStep ? -kTurnStep : turn));
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the keys are read in the camera's own frame (W walks where the
+    // camera looks, A and D to either side), and the body turns to face where he is walking — so dragging the mouse
+    // while he walks swings the camera round him instead of spinning the both of them together, and he is still seen
+    // from the front while standing. Standing still with nothing pressed, he keeps facing the camera.
+    const s32 facing = tpp ? (moving ? move : tppFacing) : (aiming ? sAim : move);
+    s32 turn = aiming || moving || tpp ? Diff(facing, rotation) : 0;
+    turn = sMouse || tpp ? turn : (turn > kTurnStep ? kTurnStep : (turn < -kTurnStep ? -kTurnStep : turn));
     const bool jumping = pChar->GetCharState() == Char_B4_state::Jumping_15;
     if (jumping && moving && pPlayer->mNowHandBrakeOrJumpPressed && pPlayer->mHandBrakeOrJumpChanged)
     {
-        pChar->mRotation = Ang16(static_cast<s16>(move), 0);
+        pChar->mRotation = Ang16(static_cast<s16>(facing), 0); // reG2-3D: face the camera, not the move
     }
     // In a jump the move steers as the original's turn keys do there, without turning past it.
     s32 jumpTurn = 0;
     if (jumping && moving)
     {
-        const s32 diff = Diff(move, pChar->mRotation.rValue);
+        const s32 diff = Diff(facing, pChar->mRotation.rValue); // reG2-3D: camera facing in a jump
         jumpTurn = sJumpTurn + (diff > 0 ? kJumpTurnAccel : -kJumpTurnAccel);
         jumpTurn = jumpTurn > kMaxJumpTurn ? kMaxJumpTurn : (jumpTurn < -kMaxJumpTurn ? -kMaxJumpTurn : jumpTurn);
         jumpTurn = (diff >= 0 && jumpTurn > diff) || (diff <= 0 && jumpTurn < diff) ? diff : jumpTurn;
@@ -809,9 +885,23 @@ void AimTurret(Car* pCar)
     {
         return;
     }
-    f32 mx, my, ax, ay;
-    sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
-    Aim(pCar->mCarSprite, ax, ay);
+    if (PortFrame3D::TppActive())
+    {
+        // The 3D view's crosshair is the middle of the screen, so the roof gun follows the camera's own direction,
+        // exactly as an on-foot character does in Aim() above. Aim() cannot be reused here: its TPP branch only
+        // aims while attacking, and the player on foot drives sAimHeld — nobody sets it in a car, so the turret
+        // stayed where it was and the tank could not be aimed in TPP at all.
+        static const f32 kReach = 4.0f;
+        const f32 yaw = PortFrame3D::CameraYaw();
+        SetAim(pCar->mCarSprite, ToF(pCar->mCarSprite->mXy.x) + sinf(yaw) * kReach,
+               ToF(pCar->mCarSprite->mXy.y) + cosf(yaw) * kReach);
+    }
+    else
+    {
+        f32 mx, my, ax, ay;
+        sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
+        Aim(pCar->mCarSprite, ax, ay);
+    }
     if (sAimSteps > 0)
     {
         // At the original's turn speed. The fire truck's cannon fires backward from its sprite (Weapon.cpp).
@@ -878,22 +968,46 @@ void DrawReticle()
 {
 #if defined(GTA2_PORT_SDL)
     const Sprite* pSprite = AimFrom();
-    if (!pSprite || !gViewCamera || (!sMouse && !sAimSteps) || !PortSettings::Crosshair())
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    const bool tpp = PortFrame3D::TppActive();
+    if (!pSprite || !gViewCamera || !PortSettings::Crosshair())
     {
         return;
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    const f32 size = 18.0f * ToF(gViewCamera->mUiScale);
     f32 x, y;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    if (tpp)
+    {
+        // The 3D view's camera turns with the mouse, so the crosshair never leaves the middle of the screen.
+        port_DrawReticle(static_cast<f32>(gViewCamera->mScreenPxCenterX),
+                         static_cast<f32>(gViewCamera->mScreenPxCenterY), size, 1.0f);
+        return;
+    }
+    // The aim, as the player left it: the mouse, or the right stick.
     if (sMouse)
     {
         port_MousePos(&x, &y);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+        port_DrawReticle(x, y, size, 1.0f);
     }
-    else
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    else if (sAimSteps > 0)
     {
         PortView::GroundToScreen(ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), ToF(pSprite->mZpos), &x, &y);
-        x += sPadX;
-        y += sPadY;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+        port_DrawReticle(x + sPadX, y + sPadY, size, static_cast<f32>(sAimSteps) / kAimSteps);
     }
-    port_DrawReticle(x, y, 18.0f * ToF(gViewCamera->mUiScale), sMouse ? 1.0f : static_cast<f32>(sAimSteps) / kAimSteps);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
+    // Walking with the keys: a smaller marker where the character is heading, next to the aim.
+    if (sKeyAim)
+    {
+        static const f32 kKeyMark = 1.5f;
+        PortView::GroundToScreen(ToF(pSprite->mXy.x) + sAimDirX * kKeyMark,
+                                 ToF(pSprite->mXy.y) + sAimDirY * kKeyMark, ToF(pSprite->mZpos), &x, &y);
+        port_DrawReticle(x, y, size * 0.55f, 0.7f);
+    }
 #endif
 }
 void AimCamera(Camera* pCamera, Ped* pPed, Fix16& x, Fix16& y)
@@ -977,11 +1091,12 @@ void FreeSplits()
 }
 } // namespace PortTwinStick
 
-bool port_InVehicle();
-
 bool port_Driving()
 {
-    return PortTwinStick::ControlledPlayer() && port_InVehicle();
+    // The car under remote control too (REMOTE_CONTROL, TAXI TRAITOR TEST!): its driver is then the camera's ped.
+    Player* pPlayer = PortTwinStick::ControlledPlayer();
+    Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : NULL;
+    return pPed && pPed->get_car();
 }
 
 bool port_EnteringCar()
