@@ -886,6 +886,7 @@ void AimTurret(Car* pCar)
     {
         return;
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (PortFrame3D::TppActive())
     {
         // The 3D view's crosshair is the middle of the screen, so the roof gun follows the camera's own direction,
@@ -1092,8 +1093,10 @@ void FreeSplits()
 }
 } // namespace PortTwinStick
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 bool port_Driving()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // The car under remote control too (REMOTE_CONTROL, TAXI TRAITOR TEST!): its driver is then the camera's ped.
     Player* pPlayer = PortTwinStick::ControlledPlayer();
     Ped* pPed = pPlayer ? pPlayer->GetCameraModePed() : NULL;

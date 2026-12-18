@@ -442,6 +442,7 @@ void DrawMap(const View& v, bool styled)
 
 // A sprite of the player's style as the HUD draws them (DrawFigure), see-through below alpha 1 (CalcQuadFlags' mode 1,
 // 31 steps).
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 void DrawHudSprite(s32 type, s16 sprite, s32 paletteType, s16 remap, f32 x, f32 y, f32 width, f32 alpha)
 {
     if (sprite < 0 || sprite >= gGtx_0x106C->GetSpriteBaseOfType(type))
@@ -463,6 +464,7 @@ void DrawGangIcon(const View& v, s32 arrowColour, f32 x, f32 y, f32 size)
 {
     // The respect meters' icon: user sprite 63 plus the gang's arrow colour (Hud_GangRespectBars).
     const s16 sprite = static_cast<s16>(63 + arrowColour);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     DrawHudSprite(sprite_types_enum::user_6, sprite, palette_types_enum::sprites_2, 0, x, y, v.mUi * size, v.mAlpha);
 }
 

@@ -94,6 +94,7 @@ unsigned long long sLastPresent; // vsync pacing
 unsigned long long sDrawDueNs; // when a draw came due that steps still to run were put before; 0: none
 u32 sRepeatsLeft;
 u32 sRefreshesPerFrame;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // Whether the last swap waited for the screen. A window that is on screen with vsync on swaps at the next vblank,
 // so the loop can give its next frame the half-refresh headroom below and let the swap do the pacing. A hidden or
 // minimised window swaps at once: there the half refresh IS the pacing, and the loop drew two frames per refresh
@@ -118,6 +119,7 @@ bool sWorldMoved;
 u32 sStatsSteps;
 u32 sStatsDraws;
 unsigned long long sStatsStart;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // REG2_3D_PROF=1: the port's own loop timed as well, in milliseconds per frame over 120 frames - the swap with the
 // pacing wait before the frame, the game's drawing of the frame, the logic steps since the last draw, and how much
 // of the frame is nobody's work but the wait between the two (idle). frame3d.cpp's [prof] line splits the 3D pass
@@ -264,6 +266,7 @@ bool DrawDue(unsigned long long now)
         return false;
     }
     const unsigned long long refreshNs = port_SwapRefreshNs();
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (!refreshNs)
     {
         return now >= sNextDraw;
@@ -325,6 +328,7 @@ void ApplySettings()
         const char* pTrace = getenv("GTA2_LOOP_TRACE");
         spTrace = pTrace && *pTrace ? fopen(pTrace, "w") : NULL;
         sStats = getenv("GTA2_LOOP_STATS") != NULL;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         sProfOn = getenv("REG2_3D_PROF") != NULL;
         // Otherwise only the frontend's options menu hands them to the renderer, and skip_frontend never builds it.
         PortSettings::ApplyRenderOptions();
@@ -340,6 +344,7 @@ void Reset()
     sStepsSinceDraw = 0;
     sRepeatsLeft = 0;
     sDrawDueNs = 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     sSwapWaits = true;
     sDrawReturnNs = 0;
     PortInterp::Clear();
@@ -382,6 +387,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     unsigned long long wake = now + (sStepNs - sAccumulated);
     const unsigned long long refreshNs = Original() ? 0 : port_SwapRefreshNs();
     sRefreshesPerFrame = refreshNs ? RefreshesPerFrame(refreshNs) : 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sDrawReturnNs && refreshNs)
     {
         // A swap that waited for the screen takes about a refresh period; one that came back sooner did not wait.
@@ -393,6 +399,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
         if (sStepsSinceDraw)
         {
             sAlpha = 1.0f;
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             sDrawReturnNs = now;
             return kDraw;
         }
@@ -401,6 +408,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     {
         // Vsync: present on every refresh, since the swap waits for it, so frames follow the screen's clock.
         // A new frame every sRefreshesPerFrame, the last one again in between.
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         // A waiting swap paces the frames itself; the headroom is only there for the frame to still reach the next
         // vblank. Without that wait the loop paces on its own: one drawn frame per refresh period.
         const unsigned long long due = sLastPresent + (sSwapWaits ? refreshNs / 2 : refreshNs);
@@ -415,6 +423,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
             }
             sRepeatsLeft = sRefreshesPerFrame - 1;
             sAlpha = AlphaNow(now);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             sDrawReturnNs = now;
             return kDraw;
         }
@@ -431,6 +440,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
             const unsigned long long interval = sMaxFps ? 1000000000ull / sMaxFps : 0;
             sNextDraw = now - sNextDraw > interval ? now + interval : sNextDraw + interval;
             sAlpha = AlphaNow(now);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             sDrawReturnNs = now;
             return kDraw;
         }
@@ -447,6 +457,7 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     return kIdle;
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 
 void ProfFrame()
 {
@@ -473,6 +484,7 @@ void ProfFrame()
 
 void BeforeStep()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn)
     {
         sProfStepStart = port_NowNs();
@@ -482,6 +494,7 @@ void BeforeStep()
 
 void AfterStep()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn && sProfStepStart)
     {
         sProfStepNs += port_NowNs() - sProfStepStart;
@@ -565,6 +578,7 @@ void AfterStep()
 
 void BeginDraw()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn)
     {
         sProfDrawStart = port_NowNs();
@@ -581,6 +595,7 @@ void BeginDraw()
     }
     Trace('D');
     port_PresentContent(static_cast<unsigned long long>((sStepCount + static_cast<f64>(sAlpha)) * sStepNs));
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn)
     {
         const unsigned long long now = port_NowNs();
@@ -593,6 +608,7 @@ void BeginDraw()
 
 void EndDraw()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (sProfOn)
     {
         const unsigned long long now = port_NowNs();
@@ -636,6 +652,7 @@ u32 StepCount()
     return sStepCount;
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 u32 Fps()
 {
     return sFps;

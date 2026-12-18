@@ -77,5 +77,6 @@ class TileAnimPool
 };
 
 EXTERN_GLOBAL(TileAnimManager*, gTileAnim_2);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 
 EXTERN_GLOBAL(TileAnimPool*, gTileAnimPool);

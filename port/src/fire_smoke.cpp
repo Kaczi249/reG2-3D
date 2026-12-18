@@ -18,6 +18,7 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../../Source/3D/frame3d.hpp"
 #include "../../Source/3D/models3d_draw.hpp"
 void port_ClearSmokeLights();
@@ -547,6 +548,7 @@ void BuildPuffs(f64 now, bool trim)
         const bool flip = Hash(p.mSeed, 6) < 0.5f;
         const f32 du = static_cast<f32>(kCell) / kAtlasW, dv = static_cast<f32>(kCell) / kAtlasH;
         const f32 u0 = (frame % kCellsPerRow) * du, v0 = (frame / kCellsPerRow) * dv;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
         // In the 3D view the same wisps are soft billboards of the renderer's procedural smoke texture, and a warm
         // wisp over a fire also gets an additive fire quad so the flame reads bright instead of olive smoke.
@@ -623,6 +625,7 @@ void BuildEmbers(f64 now)
         const u32 colour = kEmberSteps[static_cast<s32>(u * 3.99f)];
         const bool dim = Hash(m.mSeed, static_cast<u32>(t * 15.0f) + 2) < 0.3f;
         const u32 rgb = dim ? (colour >> 1) & 0x7F7F7Fu : colour & 0xFFFFFFu;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
         if (PortFrame3D::TppActive())
         {

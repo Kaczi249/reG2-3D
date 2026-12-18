@@ -14,6 +14,7 @@
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/minimap.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "3D/tpphud.hpp"
 #endif
 #include "hud_message_priority.hpp"

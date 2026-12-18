@@ -66,6 +66,7 @@ void Reset();
 // SHOW FPS: the frames drawn per second, at the top right, under the health.
 void DrawFps();
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // The frames drawn per second the on-screen counter would show (the rate over the last half second).
 u32 Fps();
 

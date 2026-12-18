@@ -4,6 +4,7 @@
 #include "sprite.hpp"
 #include "twin_stick.hpp"
 #include <math.h>
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
 #include "../../Source/3D/frame3d.hpp"
 #include "../../Source/3D/models3d_draw.hpp"
@@ -106,10 +107,13 @@ void DrawLayer(s32 layer)
     for (s32 i = 0; i < sNumFlashes; i++)
     {
         const Flash& f = sFlashes[i];
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         if (LayerOf(f.mpShooter->mZpos) != layer)
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             continue;
         }
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         const s32 sub = 1 + static_cast<s32>(sTick - f.mTick);
 #if defined(GTA2_PORT_SDL)
         // In the 3D view the flash is a warm star at the muzzle of the drawn gun, growing and fading over its three

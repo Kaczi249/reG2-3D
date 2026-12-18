@@ -1,10 +1,12 @@
 name: Web
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
 # The web build (port/web): the game compiled to WebAssembly, built by hand (workflow_dispatch) only — no push or
 # pull request starts it, and it publishes nothing: the GitHub Pages deployment this workflow used to end in was
 # removed from the fork (no deploy job, no pages artifact, no Pages environment).
 # No game data is involved.
 on:
+  // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
   workflow_dispatch:
 
 concurrency:
@@ -51,8 +53,10 @@ jobs:
           [ -f "$W/prefix/.complete" ] || sh port/web/deps.sh "$W/dl" "$W/prefix" "$W/b"
           sh port/web/build.sh "$W/prefix" "$W/build" "$W/site"
 
+      // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
       - uses: actions/upload-artifact@v4
         with:
+          // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
           name: web-site
           path: ${{ runner.temp }}/web/site
           if-no-files-found: error

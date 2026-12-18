@@ -93,6 +93,7 @@ struct Item
     const wchar_t* mTitle; // its group's title above it, in English, NULL if none
 };
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // A page's items: CONTROLS is the longest (the shown bindings, the settings under them, DEFAULT KEYS and BACK), and a
 // page that outgrew the array wrote past it (the pause menu's item list is on the stack, so the count came out as
 // float bits and Draw read garbage labels).
@@ -124,6 +125,7 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
 #endif
 };
 const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 static_assert(kNumShownControls + 8 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
 // As compat/src/pad.cpp's
 const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
@@ -224,10 +226,12 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
         }
         else
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kSetting, pIds[i], false, pTitle});
             pTitle = NULL;
         }
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     Add(pItems, n, Item{kBack, 0, true});
     return n;
 }
@@ -241,49 +245,61 @@ s32 Items(Page page, Item* pItems)
         case kMainPage:
             if (inGame && sRetry != PortSaves::kNoCheckpoint)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kRetry, 0, false});
             }
             if (inGame)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kResume, 0, sRetry != PortSaves::kNoCheckpoint});
             }
             if (inGame && sNetwork && sReady)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kReady, 0, false});
             }
             if (inGame && sNetwork && sVote[0])
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kVoteYes, 0, false, sVote});
                 Add(pItems, n, Item{kVoteNo, 0, false});
             }
             if (inGame && sNetwork)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kPlayersPage, !!sVote[0]});
             }
             if (inGame && sRadio)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kRadio, 0, false});
             }
             if (inGame && sMap)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kMapPage, false});
             }
             if (inGame && sStatRows)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kStatsPage, false});
             }
             if (inGame && sTranscript >= 0)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kTranscriptPage, false});
             }
             if (inGame && sNumSaves)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kLoadPage, false});
             }
             for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kControlsPage; page++)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
             }
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
             break;
         case kGamePage:
@@ -298,6 +314,7 @@ s32 Items(Page page, Item* pItems)
         case kTranscriptPage:
         case kPlayersPage:
         case kMapPage:
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kBack, 0, false});
             break;
         case kSavesPage:
@@ -305,26 +322,32 @@ s32 Items(Page page, Item* pItems)
             {
                 if (sSaves[i].mMainStage == sTab)
                 {
+                    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                     Add(pItems, n, Item{kSave, i, false});
                 }
             }
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kBack, 0, true});
             break;
         case kLoadPage:
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kContinue, 0, false});
             Add(pItems, n, Item{kBack, 1, false});
             break;
         case kQuitPage:
             if (!sNetwork)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kSaveAndQuit, 0, false});
             }
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kQuit, 1, false});
             Add(pItems, n, Item{kBack, 1, false});
             break;
         default:
             for (s32 i = 0; i < kNumShownControls; i++)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kBinding, kShownControls[i], false});
             }
 #if defined(GTA2_PORT_SDL)
@@ -338,6 +361,7 @@ s32 Items(Page page, Item* pItems)
 #endif
             // Under the TWIN STICK settings, or set apart from the bindings.
             const bool gap = n == kNumShownControls;
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kDefaultKeys, 0, gap});
             Add(pItems, n, Item{kBack, 0, false});
             break;
@@ -1256,6 +1280,7 @@ void GetLayout(Layout* pLayout)
     {
         pLayout->mColumnX[c] = columnX[c] - shift;
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     const f32 contentRight = right - shift + (controls || saves ? 20 : kArrowGap + 16);
     if (port_GameRunning())
     {
@@ -1411,6 +1436,7 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
     f32 gap = 40;
     f32 x = kRight - width - gap * (count - 1);
     x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     if (port_GameRunning())
     {
         // The pause menu's own panel is centred on the screen, so its key hints sit centred under it.
@@ -2063,6 +2089,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
     if (panel)
     {
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         // In game the black panel hugs the page it belongs to: a strip above the first line and a small margin under
         // the last row (or its help), instead of the fixed block that ran from under the HUD bars to the bottom.
         const f32 panelTop = inGame ? ListTop() - kLineStep + 6 : kGamePanelTop;

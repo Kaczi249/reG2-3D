@@ -961,6 +961,7 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         rv[i].ao = occluded ? aoShare[i] : 0.0f;
         rv[i].lights[0] = lightList[0];
         rv[i].lights[1] = lightList[1];
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         rv[i].carLift = carLift;
     }
     RVertex tris[6];

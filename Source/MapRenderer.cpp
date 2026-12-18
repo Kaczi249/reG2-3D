@@ -10,6 +10,7 @@
 #include "../port/src/lights.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/ambient_occlusion.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "3D/frame3d.hpp"
 #endif
 #include "winmain.hpp"
@@ -3626,12 +3627,14 @@ void MapRenderer::Draw()
         }
 
         // render blocks
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT)
         // Port: the behind-the-back view replaces the whole frame with its own, so the tiles under it are drawn for
         // nothing: skipped while it is on (PortFrame3D::SkipsWorld2D).
         if (!bSkip_tiles && !PortFrame3D::SkipsWorld2D())
 #else
         if (!bSkip_tiles)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #endif
         {
             // compute tile rendering boundaries

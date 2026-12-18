@@ -8,6 +8,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <string>
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include <time.h>
 
 
@@ -100,6 +101,7 @@ const char* kSceneVS =
     "layout(location = 8) in uvec2 aLights;\n"
     "layout(location = 9) in float aLayer;\n"
     "layout(location = 10) in float aFace;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "layout(location = 11) in float aCarLift;\n"
     "uniform vec2 uScale;\n"
     "uniform vec2 uOffset;\n"
@@ -113,6 +115,7 @@ const char* kSceneVS =
     "out float vAo;\n"
     "flat out uvec2 vLights;\n"
     "flat out float vLayer;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "out float vCarLift;\n"
     "void main()\n"
     "{\n"
@@ -129,6 +132,7 @@ const char* kSceneVS =
     "    vLights = aLights;\n"
     "    vLayer = aLayer;\n"
     "    vFace = aFace;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "    vCarLift = aCarLift;\n"
     "}\n";
 
@@ -200,6 +204,7 @@ const char* kSceneFS =
     "        float att = (r - dist) / max(r, 1e-6);\n"
     // As BelowCeiling in gbh_api.cpp.
     "        float below = smoke > 0.5 ? 1.0 : 1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z);\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // A lamp's own shadow map (SceneLampShadow in the shared core): the slot is the light at this position, so a
     // shadow falls only from the lamp whose pool was rendered. 1 everywhere when no lamp map is on.
     "        float lampShadow = SceneLampShadow(vWorld, gFacetNormal, uLightPos[i].xyz, uLightDir[i].w);\n"
@@ -215,11 +220,13 @@ const char* kSceneFS =
     "            float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
     "            float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
     // A little of a beam's light is added as haze, on top of lighting the texture.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "            spots += uLightCol[i].rgb * beam * lampShadow;\n"
     "            gHaze += uLightCol[i].rgb * beam * 0.12;\n"
     "        }\n"
     "        else\n"
     "#endif\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "        if (att > 0.0) acc += uLightCol[i].rgb * att * below * lampShadow;\n"
     "    }\n"
     "}\n"
@@ -242,6 +249,7 @@ const char* kSceneFS =
     "    ivec2 cell = ivec2(floor((vWorld.xy - uLightGrid.xy) * uLightGrid.zw));\n"
     "    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(LIGHT_GRID)))) return vec3(0.0);\n"
     "    uvec2 range = texelFetch(uLightCell, cell, 0).rg;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // A foreign or stale texel on the grid's units must not be able to loop the GPU for billions of turns.
     "    if (range.y > uint(MAX_LIGHTS) || range.x > uint(LIGHT_INDEX_HEIGHT) * uint(LIGHT_INDEX_WIDTH) ||\n"
     "        range.y > uint(LIGHT_INDEX_HEIGHT) * uint(LIGHT_INDEX_WIDTH) - range.x) return vec3(0.0);\n"
@@ -325,6 +333,7 @@ const char* kSceneFS =
     "        worldDx = dFdx(vWorld);\n"
     "        worldDy = dFdy(vWorld);\n"
     "    }\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // The facet's world normal for the sun's shape (SceneSunTerm in the shared core): a tile is a quad in the world,
     // so a wall's normal is horizontal and a roof's is up. vFace is the triangle's own axis (1..6: +x -x +y -y +z
     // -z, GLRenderer::DrawTriangles); where it is not set the derivatives give the same plane. Turned to face the
@@ -370,6 +379,7 @@ const char* kSceneFS =
     "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
     "    }\n"
     "    oColor = t * c;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // The sun's shape and its shadow (SceneSunTerm in the shared core): the same numbers the 3D view lights its
     // world with, so a road or a roof is the same brightness in both views at any hour. 1.0 in the classic mode.
     "#ifndef SCENE_UNLIT\n"
@@ -518,6 +528,7 @@ const char* kAoBakeFS =
     "    oUp = vec4(Occlusion(p, z, x, y));\n"
     "}\n";
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // The shared shader core's uniforms (the sun, its shadow map, the lamp atlas, the water map) looked up once per
 // scene program: the same block the 3D pass uploads, so the top-down view lights with the same numbers.
 PortPass3D::LightUniforms sSceneCore[8];
@@ -541,6 +552,7 @@ const s32 kLightGrid = 32;
 const s32 kLightCellUnit = 5;
 const s32 kLightIndexUnit = 6;
 const s32 kLightIndexWidth = 1024;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 s32 LightIndexRows()
 {
     return kMaxLights * kLightGrid * kLightGrid / kLightIndexWidth;
@@ -748,6 +760,7 @@ GLuint GLRenderer::CompileSceneProgram()
     {
         const std::string fs = "#define MAX_LIGHTS " + std::to_string(tries[i]) + "\n#define LIGHT_GRID " +
                                std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
+                               // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                                "\n#define LIGHT_INDEX_HEIGHT " + std::to_string(LightIndexRows()) + "\n" +
                                PortScene::WithCore(std::string("\n") + kSceneFS);
         const char* pError = "";
@@ -819,6 +832,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mAoGrid = gl.glGetUniformLocation(sp.mId, "uAoGrid");
         sp.mAo = gl.glGetUniformLocation(sp.mId, "uAo");
         sp.mAoDebug = gl.glGetUniformLocation(sp.mId, "uAoDebug");
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         sp.mWaterTile = gl.glGetUniformLocation(sp.mId, "uWaterTile");
         sp.mTime = gl.glGetUniformLocation(sp.mId, "uTime");
         gl.glUseProgram(sp.mId);
@@ -843,6 +857,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uAoUp"), kAoUpUnit);
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightCell"), kLightCellUnit);
             gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightIndex"), kLightIndexUnit);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             // The shared core (the sun, its shadow map, the lamp atlas, the water map): looked up here, uploaded
             // with the program bound (Flush) from the same block the 3D passes use. The samplers' units are
             // this view's own: 0 the tiles, 1 the sun's map, 4 the lamp atlas, 7 the near cascade (off here),
@@ -904,6 +919,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
     gl.glEnableVertexAttribArray(10);
     gl.glVertexAttribPointer(10, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, face));
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     gl.glEnableVertexAttribArray(11);
     gl.glVertexAttribPointer(11, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, carLift));
 
@@ -1747,6 +1763,7 @@ void GLRenderer::CreateLightGrid()
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
     }
     // Every light in every cell at most.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     const s32 rows = LightIndexRows();
     mLightCells.assign((size_t)kLightGrid * kLightGrid * 2, 0);
     mLightIndices.assign((size_t)kLightIndexWidth * rows, 0);
@@ -1999,6 +2016,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform1f(sp.mAo, mAoStrength);
         gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);
         gl.glUniform3f(sp.mAoGrid, (f32)mAoGrid[0], (f32)mAoGrid[1], (f32)mAoGrid[2]);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         // The water's clock (SceneWater's waves): the same seconds-since-start the 3D view's world uses.
         gl.glUniform1f(sp.mTime, WaterClockSeconds());
     }
@@ -2011,6 +2029,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
     if (mActiveScene == kSceneEnhanced)
     {
         gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         gl.glUniform1f(sp.mWaterTile, (state & RS_WATER) ? 1.0f : 0.0f);
     }
     if (state & RS_PIXEL_EXACT)
@@ -2146,6 +2165,7 @@ void GLRenderer::Flush()
         BindTarget();
         gl.glBindVertexArray(mVao);
         gl.glActiveTexture(GL_TEXTURE0);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         if (mProgram)
         {
             // The shared core's own maps, on this view's units: the sun's shadow map (1, the box TopDownLighting
@@ -2184,6 +2204,7 @@ void GLRenderer::Flush()
         {
             mBoundScene = program;
             gl.glUseProgram(mScene[program].mId);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             if (program >= kSceneEnhanced)
             {
                 // The sun, its shadow map, the lamp atlas and the eye (the top-down camera TopDownLighting sets):

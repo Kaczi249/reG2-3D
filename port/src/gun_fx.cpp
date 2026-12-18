@@ -17,6 +17,7 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "../../Source/3D/frame3d.hpp"
 #include "../../Source/3D/models3d_draw.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
@@ -60,6 +61,7 @@ struct Gun
 struct Puff
 {
     f32 mX, mY, mZ;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     f32 mHeight; // the muzzle's height above the ground: where the 3D view starts the smoke
     Ang16 mAngle; // the gun's when it came out
     f64 mBorn;
@@ -254,6 +256,7 @@ void EmitPuffs(Gun& g, f64 now, f32 dt)
         p.mX = g.mLastX[i] + (m[i].mX - g.mLastX[i]) * along + r * cosf(a);
         p.mY = g.mLastY[i] + (m[i].mY - g.mLastY[i]) * along + r * sinf(a);
         p.mZ = g.mpSprite->mZpos.ToFloat();
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         // A body holds its gun at chest height, a car's guns sit in its front corners: the 3D view starts the smoke
         // there rather than on the road under the shooter.
         p.mHeight = g.mpSprite->mSpriteTypeEnum == sprite_types_enum::car_2 ? 0.30f : 0.32f;
@@ -389,6 +392,7 @@ void DrawPuff(const Puff& p, f64 now)
         x += dx * part, y += dy * part, z += dz * part;
     }
     const f32 kMaxZ = 8.0f - 1.0f / 64.0f;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #if defined(GTA2_PORT_SDL)
     // In the 3D view the same puff is a soft billboard at the muzzle's height, widening and thinning as it drifts:
     // the top-down projection would put it on the road under the shooter.
@@ -526,6 +530,7 @@ s32 BuildCasings(s32 layer, f64 now, bool air)
         const u32 a = static_cast<u32>(Clamp01((kCasingLife - age) / kCasingFade) * 255.0f);
         if (!a)
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             continue;
         }
         if (PortFrame3D::TppActive())
