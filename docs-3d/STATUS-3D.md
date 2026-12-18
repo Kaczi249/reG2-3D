@@ -8292,3 +8292,38 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   `Electrocuted_17` locked straight, arms at the ribs, shaking on a fast clock carried in the stride `phase`
   (`SDL_GetTicks()/1000`), and `Charred_Corpse_21` darkens the lying model's colours to soot (×0.16 + 0.015).
   Preview hook `REG2_3D_TESTPOSE=<1..3>[,<t>]` / `=4`, checked on `ped_000` at frames 0.2/0.7 / 0.3 / 0.6 / shock.
+
+**Turn 250 — camera fit smooth (no first person next to walls, no snapping under an obstacle); tools grouped; GTA III camera study; upstream sync made git-based.**
+
+- **Camera (user: it must not sink or jump, transitions under something must be smooth, it drops into first person
+  next to walls — it should behave like the old GTA games).** `BuildCamera` (`port/src/frame3d.cpp`) no longer runs
+  the discrete ladder of 39 fixed 0.04 rad pitch lifts (first fit wins) that snapped the pitch to an overhead view
+  whenever a wall stood behind the character. New `BestBoomPitch`: the player's own pitch is kept when the clearance
+  leaves a readable boom (`kCameraMinBoom` 0.32 cells); otherwise the nearest pitch that does is found by bisection
+  (6 steps) — first raising the camera over the character (`kCameraLiftMax` 1.60 rad, clamped at −1.50), then
+  flattening it under a ceiling (`kCameraDuckMax` 0.70 rad, never past level). The offset is a state eased in
+  (0.06 s) and out (0.24 s), and the boom is measured again at the pitch actually drawn, so the eye never sits in
+  geometry. The boom length is eased both ways (in 0.05 s, out 0.30 s) and capped at `clearance + kCameraWallRadius`,
+  so a wall arriving neither jerks the view nor gets passed. `REG2_3D_CAMDBG=2` logs every frame (view yaw/pitch,
+  drawn pitch, boom, eye/focus). Measured on the start position with `REG2_3D_SPIN=0.06` (a full sweep of the view
+  round a character squeezed against a wall, then walking into it): before — shortest boom 0.26, 6.3 % of frames
+  under 0.30, a 0.19 jump of the boom in one frame (plus the 1.12 jump of the view-change snap, not the camera's);
+  after — shortest boom 0.29, 2.8 % of frames under 0.30, no discrete pitch step (the fit moves continuously; the
+  largest remaining boom moves are the test's own 0.06 rad/frame spin). `docs-3d/RE3-NOTES.md` records how GTA III's
+  `CCam::Process_FollowPedWithMouse` solves the same problem (line-of-sight clip, near-plane sphere test,
+  `WellBufferMe` rate/acceleration-limited smoothing) and what of it is worth taking next.
+- **tools/ grouped** (user request): `tools/atlas`, `tools/cars`, `tools/models` (with `blender/` inside),
+  `tools/audit`, `tools/repo`; `tools/build3d.sh` stays the entry point, `tools/README.md` indexes everything.
+  `tools/_toolpaths.py` plus a three-line prelude in every script keeps the shared modules importable across folders;
+  `build_models.py`, `sync_upstream.py`, `upstream_report.py` derive the repository root from their new depth; all
+  `tools/...` paths in the docs and in the scripts point at the new places.
+- **Upstream sync tooling made git-based** (`tools/repo/sync_upstream.py`, `tools/repo/upstream_report.py`): the old
+  script kept a hand-written `OURS` list that had gone stale — it reported our own edits (`port/src/gun_fx.cpp`,
+  `Source/ScriptManager.cpp`, …) as "upstream only" and `--apply` would have overwritten them. Now the sync is: fetch
+  `gta2_re` (the base) and copy only files that exist *only* there (never an existing one), then fetch `reG2` and
+  `git merge upstream/main` (a real three-way merge; only files both sides touched become conflicts), and at the end
+  verify from a snapshot taken before that every one of our added/edited files is still present and still differs
+  from upstream. `upstream_report.py` now reads the ledger from git (merge base + HEAD) — its old `../reG2` tree no
+  longer exists on disk. Sync applied: upstream 0e1908148 merged (9 commits: PortEffects::EndGame resets, glyph
+  composer, saves), base `gta2_re` contributed the VC6 resource files reG2 lacks (`test.rc`, the icons,
+  `appveyor.yml`; `CLAUDE.md` and the binary `resources.aps` skipped on purpose).

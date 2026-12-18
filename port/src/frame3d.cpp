@@ -166,9 +166,19 @@ bool sInTank;
 const float kCameraWallRadius = 0.06f;
 const float kCameraVerticalRadius = 0.08f;
 const float kCameraStep = 0.03f;
-// Below this the eye would sit inside the character's own back; in a corner that tight the pitch is raised just
-// enough to fit the shortest readable boom over his shoulder (no sideways swing — the mouse yaw never changes).
-const float kCameraReadableDistance = 0.25f;
+// A boom shorter than this would sit inside the character's own back (the face full of his shoulder, which reads as
+// first person). When the level allows no such boom at the player's own pitch, the camera looks for the nearest
+// pitch that does — up over the character when a wall stands behind him, flatter under a ceiling — the way GTA III's
+// chase camera does (Cam.cpp: Process_FollowPedWithMouse). The search is a bisection, so the answer moves
+// continuously as the obstruction does, and the offset is eased in and out on top of it: no snapping between angles.
+const float kCameraMinBoom = 0.32f;
+const float kCameraLiftMax = 1.60f; // radians the camera may rise over the character (clamped at -1.50)
+const float kCameraDuckMax = 0.70f; // radians it may flatten under a ceiling
+const float kCameraDuckLimit = 0.10f; // ...and it never goes past level: below the chest is the road
+const float kCameraLiftIn = 0.06f;  // seconds, the pitch offset growing (something got in the way)
+const float kCameraLiftOut = 0.24f; // seconds, easing back to the player's own pitch
+const float kCameraBoomIn = 0.05f;  // seconds, the boom shortening
+const float kCameraBoomOut = 0.30f; // seconds, the boom growing back
 float sCameraDistanceNow = kCameraDistance;
 
 float sYaw;
@@ -1579,6 +1589,69 @@ float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, floa
     return allowed < wanted ? allowed : wanted;
 }
 
+// The pitch the boom is drawn at: the player's own when the level lets a readable boom stand at it, else the
+// nearest pitch away from it that does — raised over the character (-, the eye climbs above him: a wall right
+// behind) first, then flattened (+, the eye drops level: a ceiling over him). The distance to the answer is found by
+// bisection, so a wall or a ceiling moving past changes the pitch smoothly instead of stepping between fixed angles.
+// The answer is clamped to the steepest pitch the basis can take (a little short of straight down).
+float BestBoomPitch(const PortPass3D::Vec3& focus, float yaw, float pitch, float wanted)
+{
+    if (Clearance(focus, CameraForward(yaw, pitch), wanted) >= kCameraMinBoom)
+    {
+        return pitch;
+    }
+    float best = pitch;
+    float bestClear = Clearance(focus, CameraForward(yaw, pitch), wanted);
+    for (int pass = 0; pass < 2; pass++)
+    {
+        const float dir = pass == 0 ? -1.0f : 1.0f;
+        const float span = pass == 0 ? kCameraLiftMax : kCameraDuckMax;
+        const bool duck = pass == 1;
+        if (duck && pitch >= kCameraDuckLimit)
+        {
+            continue; // the view is already level or looking up: there is nothing to flatten under the ceiling
+        }
+        auto pitchAt = [&](float offset) {
+            float p = pitch + dir * offset;
+            if (p < -1.50f)
+            {
+                p = -1.50f;
+            }
+            if (duck && p > kCameraDuckLimit)
+            {
+                p = kCameraDuckLimit;
+            }
+            return p;
+        };
+        const float farClear = Clearance(focus, CameraForward(yaw, pitchAt(span)), wanted);
+        if (farClear < kCameraMinBoom)
+        {
+            if (farClear > bestClear)
+            {
+                best = pitchAt(span);
+                bestClear = farClear;
+            }
+            continue;
+        }
+        float lo = 0.0f;
+        float hi = span;
+        for (int i = 0; i < 6; i++)
+        {
+            const float mid = 0.5f * (lo + hi);
+            if (Clearance(focus, CameraForward(yaw, pitchAt(mid)), wanted) >= kCameraMinBoom)
+            {
+                hi = mid;
+            }
+            else
+            {
+                lo = mid;
+            }
+        }
+        return pitchAt(hi);
+    }
+    return best;
+}
+
 // How steeply the ramp under the feet rises: cells of height per cell of ground, along +x and +y. Flat ground, a
 // partial block and anything that is not a gradient ramp return false, leaving the camera on the player's pitch.
 bool RampGradientAt(const PortPass3D::Vec3& focus, float* pGradX, float* pGradY)
@@ -1667,6 +1740,10 @@ static float YawDelta(float to, float from)
 
 void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float aspect)
 {
+    // The pitch offset the boom's fit works with (see BestBoomPitch): kept across frames so the camera eases out of
+    // and back into the player's own view, and dropped when the view snaps (a respawn or a scripted camera).
+    static float sFitOffset;
+    static bool sFitOffsetReady;
     // The view eases towards where the mouse has put it: the raw mouse yaw moved the whole frame at once and the
     // street swung round in hard steps, which is what made the follow camera read as rough beside the top-down view.
     // A script's own camera (REG2_3D_API) and the audit view snap instead, so a test gets the frame it asked for; a
@@ -1679,6 +1756,7 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         sViewYaw = sYaw;
         sViewPitch = sPitch;
         sViewReady = true;
+        sFitOffsetReady = false;
     }
     else
     {
@@ -1715,39 +1793,57 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
             sRampPitch = 0.0f;
         }
         pitch += sRampPitch;
-        PortPass3D::Vec3 ray = CameraForward(viewYaw, pitch);
-        distance = Clearance(focus, ray, wanted);
-        if (distance < kCameraReadableDistance)
+        // The pitch the boom fits at, and the ease between it and the player's own: something that comes between the
+        // eye and the character (a wall behind, a ceiling overhead) swings the camera out of the way quickly, and it
+        // comes back to the view the player chose slowly once the way is clear. Nothing here snaps.
+        const float fitPitch = BestBoomPitch(focus, viewYaw, pitch, wanted);
+        const float fitOffset = fitPitch - pitch;
+        if (!sFitOffsetReady || fabsf(fitOffset - sFitOffset) > 1.2f)
         {
-            // The boom hit a wall so close that the eye would be inside the character: raise the pitch a little (same
-            // yaw, same framing around him) until the readable distance fits, or take the best the corner allows.
-            for (float lift = 0.04f; lift <= 1.55f + 1e-4f; lift += 0.04f)
+            sFitOffset = fitOffset;
+            sFitOffsetReady = true;
+        }
+        else
+        {
+            const float tau = fabsf(fitOffset) > fabsf(sFitOffset) ? kCameraLiftIn : kCameraLiftOut;
+            const float k = 1.0f - expf(-sWalkDt / tau);
+            sFitOffset += (fitOffset - sFitOffset) * k;
+            if (fabsf(fitOffset - sFitOffset) < 0.0008f)
             {
-                const float candidatePitch = pitch - lift < -1.5707963f ? -1.5707963f : pitch - lift;
-                const float candidateDistance = Clearance(focus, CameraForward(viewYaw, candidatePitch), wanted);
-                if (candidateDistance >= kCameraReadableDistance)
-                {
-                    pitch = candidatePitch;
-                    distance = candidateDistance;
-                    break;
-                }
+                sFitOffset = fitOffset;
             }
         }
+        pitch += sFitOffset;
+        if (pitch < -1.50f)
+        {
+            pitch = -1.50f;
+        }
+        // Measured at the pitch actually drawn (the eased offset may still be on its way in), so the eye never sits
+        // inside the level however quickly an obstruction arrives.
+        distance = Clearance(focus, CameraForward(viewYaw, pitch), wanted);
     }
     BuildCameraBasis(viewYaw, pitch, pCamera);
     // The spring arm already shortened `distance` to the first obstacle (or kept the requested one when clear).
-    // Coming back out is eased so a ramp or a kerb the boom grazed does not snap the camera away from the car; a
-    // shortening is applied at once, since a delayed retraction would put the eye through the obstacle.
+    // Coming back out is eased so a ramp or a kerb the boom grazed does not snap the camera away; the shortening is
+    // eased too (fast), and clamped to what is clear plus the eye's own radius, so the boom cannot lag into a wall
+    // but a wall or a ceiling arriving does not jerk the view in one frame either.
     static float sDistanceSmooth;
     static bool sDistanceSmoothReady;
-    if (!sDistanceSmoothReady || distance < sDistanceSmooth || fabsf(distance - sDistanceSmooth) > 4.0f)
+    if (!sDistanceSmoothReady || fabsf(distance - sDistanceSmooth) > 4.0f)
     {
         sDistanceSmooth = distance;
         sDistanceSmoothReady = true;
     }
     else
     {
-        sDistanceSmooth += (distance - sDistanceSmooth) * 0.16f;
+        const bool shortening = distance < sDistanceSmooth;
+        const float tau = shortening ? kCameraBoomIn : kCameraBoomOut;
+        const float k = 1.0f - expf(-sWalkDt / tau);
+        sDistanceSmooth += (distance - sDistanceSmooth) * k;
+        if (shortening && sDistanceSmooth > distance + kCameraWallRadius)
+        {
+            sDistanceSmooth = distance + kCameraWallRadius;
+        }
         if (fabsf(distance - sDistanceSmooth) < 0.0015f)
         {
             sDistanceSmooth = distance;
@@ -6468,14 +6564,19 @@ void PresentTpp()
                     camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, focus.mX, focus.mY, focus.mZ, camera.mFwd.mX,
                     camera.mFwd.mY, camera.mFwd.mZ, sDistance, sPitch);
         }
-        if (getenv("REG2_3D_CAMDBG"))
+        if (const char* pCamDbg = getenv("REG2_3D_CAMDBG"))
         {
             static int sCamDbg;
-            if ((sCamDbg++ % 15) == 0)
+            // 1: every 15th frame; 2: every frame (for a jump measured frame to frame, not only per 15).
+            const int every = atoi(pCamDbg) >= 2 ? 1 : 15;
+            if ((sCamDbg++ % every) == 0)
             {
-                LogLine("[camdbg] distance %.2f wanted %.2f eye %.2f %.2f %.2f focus %.2f %.2f %.2f\n",
-                        sCameraDistanceNow, sDistance * sDistanceScale, camera.mEye.mX, camera.mEye.mY,
-                        camera.mEye.mZ, focus.mX, focus.mY, focus.mZ);
+                const float fz = camera.mFwd.mZ > 1.0f ? 1.0f : (camera.mFwd.mZ < -1.0f ? -1.0f : camera.mFwd.mZ);
+                LogLine("[camdbg] f %d yaw %.4f pitch %.4f view %.4f distance %.3f wanted %.2f eye %.3f %.3f %.3f "
+                        "focus %.3f %.3f %.3f\n",
+                        sFrameCounter, sViewYaw, asinf(fz), sViewPitch, sCameraDistanceNow,
+                        sDistance * sDistanceScale, camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ, focus.mX,
+                        focus.mY, focus.mZ);
             }
         }
     }

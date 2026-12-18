@@ -1,4 +1,4 @@
-# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 249
+# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 250
 
 Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/build/reg2` OK, assets synchronised
 (`build3d.sh --target reg2_assets`), the game is stopped. Git repo `reG2-3D` (branch `main`, `origin` =
@@ -68,6 +68,10 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   quads/ground decals, muzzle flash frames 197..204 as an additive star with the new `noDepth` effect pass);
   `CarPoseAnim` — ped poses for `Entering_Car_6`/`Carjacking_9`/`Exiting_Car_7`/`Getting_pulled_out_of_car_8`/
   `Electrocuted_17`, charred corpse colours; test hooks `REG2_3D_TESTWRECK`, `REG2_3D_TESTPOSE`.
+- 250: TPP camera — `BestBoomPitch` bisection instead of the snapping pitch ladder, eased fit offset and boom
+  length (no first person next to walls, no jump under an obstacle); `tools/` grouped into `atlas/ cars/ models/
+  audit/ repo/`; `docs-3d/RE3-NOTES.md` (GTA III camera study); `sync_upstream.py`/`upstream_report.py` git-based,
+  upstream/main merged, base sync from gta2_re.
 
 ## Queue (in this order)
 
