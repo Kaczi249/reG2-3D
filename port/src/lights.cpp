@@ -380,6 +380,11 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
         }
     }
 }
+
+void Reset()
+{
+    memset(sLampCentres, 0, sizeof(sLampCentres));
+}
 } // namespace PortLights
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the car lamp pixel the 3D models place their lamps from
 
