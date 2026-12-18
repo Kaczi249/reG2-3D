@@ -17,6 +17,8 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
+#include "frame3d.hpp"
+#include "../renderer/models3d_draw.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
                         s32 count, bool additive);
 #endif
@@ -58,6 +60,7 @@ struct Gun
 struct Puff
 {
     f32 mX, mY, mZ;
+    f32 mHeight; // the muzzle's height above the ground: where the 3D view starts the smoke
     Ang16 mAngle; // the gun's when it came out
     f64 mBorn;
     u32 mSeed;
@@ -251,6 +254,9 @@ void EmitPuffs(Gun& g, f64 now, f32 dt)
         p.mX = g.mLastX[i] + (m[i].mX - g.mLastX[i]) * along + r * cosf(a);
         p.mY = g.mLastY[i] + (m[i].mY - g.mLastY[i]) * along + r * sinf(a);
         p.mZ = g.mpSprite->mZpos.ToFloat();
+        // A body holds its gun at chest height, a car's guns sit in its front corners: the 3D view starts the smoke
+        // there rather than on the road under the shooter.
+        p.mHeight = g.mpSprite->mSpriteTypeEnum == sprite_types_enum::car_2 ? 0.30f : 0.32f;
         p.mAngle = g.mpSprite->mRotation;
         p.mBorn = now - g.mPuffs / due * dt;
         p.mSeed = g.mSeed ^ k * 0x27D4EB2Du;
@@ -383,6 +389,21 @@ void DrawPuff(const Puff& p, f64 now)
         x += dx * part, y += dy * part, z += dz * part;
     }
     const f32 kMaxZ = 8.0f - 1.0f / 64.0f;
+#if defined(GTA2_PORT_SDL)
+    // In the 3D view the same puff is a soft billboard at the muzzle's height, widening and thinning as it drifts:
+    // the top-down projection would put it on the road under the shooter.
+    if (PortFrame3D::TppActive())
+    {
+        const f32 age = Clamp01(ticks / static_cast<f32>(kPuffTicks));
+        const f32 size = 0.055f + 0.105f * age;
+        const f32 col[4] = {0.80f, 0.80f, 0.84f, 0.40f * (1.0f - 0.72f * age)};
+        if (col[3] > 0.004f)
+        {
+            PortModels3DDraw::AddEffect(0, x, y, z + p.mHeight, size, size, 0.0f, col, false);
+        }
+        return;
+    }
+#endif
     sSprite.mpVisualShape = &sShape;
     sSprite.mSpriteTypeEnum = sprite_types_enum::code_obj2_8;
     sSprite.mPaletteType = palette_types_enum::sprites_2;
@@ -505,6 +526,23 @@ s32 BuildCasings(s32 layer, f64 now, bool air)
         const u32 a = static_cast<u32>(Clamp01((kCasingLife - age) / kCasingFade) * 255.0f);
         if (!a)
         {
+            continue;
+        }
+        if (PortFrame3D::TppActive())
+        {
+            // The casings are small brass shapes in the world itself: they bounce, tumble and then lie on the road
+            // as ground decals, so the 3D view draws them at their own height and lets them fall — the top-down
+            // projection of the same quads put them under the shooter.
+            const f32 len = c.mShell ? 0.055f : 0.040f;
+            const f32 thick = c.mShell ? 0.018f : 0.013f;
+            const bool inAir = c.mZ > 0.0f;
+            // End over end in the air: it keeps its length but turns its open end to the camera, as the top-down
+            // quad shortened its length for the same reason.
+            const f32 spin = inAir ? fmaxf(fabsf(cosf(c.mTumble)), 0.35f) : 1.0f;
+            const f32 col[4] = {c.mShell ? 0.72f : 0.86f, c.mShell ? 0.20f : 0.70f, c.mShell ? 0.14f : 0.36f,
+                                a * (1.0f / 255.0f)};
+            PortModels3DDraw::AddEffect(5, c.mX, c.mY, c.mGround + (inAir ? c.mZ : 0.006f), len * spin, thick,
+                                        c.mAngle, col, false, !inAir);
             continue;
         }
         f32 sx, sy, ex, ey;

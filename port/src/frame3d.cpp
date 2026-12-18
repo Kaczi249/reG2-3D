@@ -3853,7 +3853,9 @@ bool IsFlameStreamSprite(Sprite* pSprite)
 
 // The game's own particle sprites the 3D view replaces with the port's effect quads: the water cannon's jet and
 // splash (code_obj2 frames 111..123 and 132) and the explosion / flame bursts (20..36, 56..72, 147..163, 37..40,
-// 96). Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water, 4 flash) or -1.
+// 96). Frames 197..204 are the muzzle flash (Particle_4C state 40/41): placeholder squares the top-down view draws at
+// the gun, and the 3D view as a flash at the muzzle. Returns the effect slot (0 smoke, 1 fire, 2 spark, 3 water,
+// 4 flash) or -1.
 int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
 {
     if (!pSprite || pSprite->mSpriteTypeEnum != sprite_types_enum::code_obj2_8 || !gObjectDefinitions)
@@ -3874,6 +3876,12 @@ int EffectSlotForParticleSprite(Sprite* pSprite, int* pFrame)
         return 1;
     }
     if (frame >= 37 && frame <= 40)
+    {
+        return 4;
+    }
+    // The muzzle flash: the shot's particle walks its sprite over four frames (197..200 on a ped, 201..204 on a
+    // car's guns), one game tick each.
+    if (frame >= 197 && frame <= 204)
     {
         return 4;
     }
@@ -4273,12 +4281,32 @@ bool HideSprite(void* pSprite)
             }
             else if (slot == 4)
             {
-                const float s = (size > 0.10f ? size : 0.25f) * 2.2f;
                 col[0] = 1.0f;
                 col[1] = 0.92f;
                 col[2] = 0.70f;
                 col[3] = 0.85f;
-                PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, 0.0f, col, true);
+                if (particleFrame >= 197 && particleFrame <= 204)
+                {
+                    // The muzzle flash: a warm star at the gun, held at the height the body carries it in its hand
+                    // (the game's sprite is placed for the top-down view, where the gun is drawn upright on the
+                    // body), opening and fading over the four frames the shot's particle walks through. It is drawn
+                    // over the shooter: from behind him the gun and the arms hide a depth-tested flash entirely.
+                    const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
+                    const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
+                    const float s = 0.18f + 0.16f * t;
+                    const float lat = -0.07f, ahead = 0.02f, up = 0.06f;
+                    const float fx = sx + lat * cosf(angle) + ahead * sinf(angle);
+                    const float fy = sy + -lat * sinf(angle) + ahead * cosf(angle);
+                    col[1] = 0.94f;
+                    col[2] = 0.62f;
+                    col[3] = 1.0f - 0.55f * t;
+                    PortModels3DDraw::AddEffect(4, fx, fy, sz + 0.10f + up, s, s, 0.0f, col, true, false, true);
+                }
+                else
+                {
+                    const float s = (size > 0.10f ? size : 0.25f) * 2.2f;
+                    PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, 0.0f, col, true);
+                }
             }
             else
             {
@@ -4343,10 +4371,12 @@ bool HideSprite(void* pSprite)
             const unsigned int lampBits = pCar->mDamagedAreas.GetRaw();
             const float lampFront = (lampBits & ((1u << 6) | (1u << 23))) != 0u ? 1.0f : 0.0f;
             const float lampRear = (lampBits & ((1u << 5) | (1u << 22))) != 0u ? 1.0f : 0.0f;
+            // A wreck: the game's own `IsMaxDamage()` (mDamage at 32001) — the burnt-out body sits on its springs.
+            const float wreck = pCar->IsMaxDamage() ? 1.0f : 0.0f;
             PortModels3DDraw::AddCar(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), kCarScale,
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
-                                     pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear);
+                                     pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
             NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
             sInstances++;
             sSpritesHidden++;
@@ -4473,9 +4503,25 @@ bool HideSprite(void* pSprite)
                     {
                         fall = 1.0f;
                     }
+                    // A charred corpse (Char_Anim_state::Charred_Corpse_21) is the blackened body the sprite draws
+                    // burnt: the model's own colours go to soot, with just enough left to read as a body.
+                    float charred[8][3];
+                    if (pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21)
+                    {
+                        for (int i = 0; i < 8; i++)
+                        {
+                            for (int c = 0; c < 3; c++)
+                            {
+                                charred[i][c] = look.mColours[i][c] * 0.16f + 0.015f;
+                            }
+                        }
+                    }
                     PortModels3DDraw::AddPedLying(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), look.mScale,
-                                                  ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, fall,
-                                                  look.mOutfit, fallDir, fallPose);
+                                                  ToF(p->mRotation.rValue) * kAng16ToRadians,
+                                                  pChar->mAnimationState == Char_Anim_state::Charred_Corpse_21
+                                                      ? charred
+                                                      : look.mColours,
+                                                  fall, look.mOutfit, fallDir, fallPose);
                 }
                 else
                 {
@@ -4720,11 +4766,40 @@ bool HideSprite(void* pSprite)
                         const int f = static_cast<int>(pChar->mAnimationFrame);
                         smoke = f <= 1 ? 0.5f * static_cast<float>(f) : (f <= 5 ? 1.0f : 0.5f * (7 - f));
                     }
+                    // The game's own car and current animations: the eight frames of a climb in, a climb out or a
+                    // pull through the window, and the electrocuted body shaking on the spot. The pose the walk
+                    // cannot carry is the renderer's (models3d_draw.cpp: CarPoseAnim); the frames are the game's.
+                    int climb = 0;
+                    float climbT = 0.0f, shock = 0.0f;
+                    switch (pChar->mAnimationState)
+                    {
+                        case Char_Anim_state::Entering_Car_6:
+                        case Char_Anim_state::Carjacking_9:
+                            climb = 1;
+                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
+                            break;
+                        case Char_Anim_state::Exiting_Car_7:
+                            climb = 2;
+                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
+                            break;
+                        case Char_Anim_state::Getting_pulled_out_of_car_8:
+                            climb = 3;
+                            climbT = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
+                            break;
+                        case Char_Anim_state::Electrocuted_17:
+                            shock = 1.0f;
+                            // The shake's clock: a body held by the current stands where it is, so its stride phase is
+                            // free to carry the jitter (the renderer reads it as seconds of shaking).
+                            phase = static_cast<float>(SDL_GetTicks()) * 0.001f;
+                            break;
+                        default:
+                            break;
+                    }
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f),
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, attack, hair, beard, face, punch, recoil,
-                                             look.mOutfit, smoke, run, weaponModel);
+                                             look.mOutfit, smoke, run, weaponModel, climb, climbT, shock);
                 }
                 sInstances++;
                 sSpritesHidden++;
@@ -6467,18 +6542,19 @@ void PresentTpp()
     }
     if (getenv("REG2_3D_TESTFX"))
     {
-        // Five sample effect quads in front of the camera: smoke, fire, spark, water, flash.
-        static const float kFxColours[5][4] = {{0.55f, 0.55f, 0.55f, 0.70f},
+        // Six sample effect quads in front of the camera: smoke, fire, spark, water, flash, spent casing.
+        static const float kFxColours[6][4] = {{0.55f, 0.55f, 0.55f, 0.70f},
                                                {1.00f, 0.90f, 0.70f, 1.00f},
                                                {1.00f, 0.80f, 0.40f, 1.00f},
                                                {0.72f, 0.88f, 1.00f, 0.80f},
-                                               {1.00f, 0.92f, 0.70f, 0.90f}};
-        for (int i = 0; i < 5; i++)
+                                               {1.00f, 0.92f, 0.70f, 0.90f},
+                                               {0.86f, 0.70f, 0.36f, 1.00f}};
+        for (int i = 0; i < 6; i++)
         {
-            const float off = (static_cast<float>(i) - 2.0f) * 0.45f;
+            const float off = (static_cast<float>(i) - 2.5f) * 0.45f;
             PortModels3DDraw::AddEffect(i, focus.mX + camera.mFwd.mX * 1.6f + camera.mRight.mX * off,
                                         focus.mY + camera.mFwd.mY * 1.6f + camera.mRight.mY * off, focus.mZ + 0.15f,
-                                        0.42f, 0.42f, 0.0f, kFxColours[i], i != 0);
+                                        i == 5 ? 0.36f : 0.42f, i == 5 ? 0.12f : 0.42f, 0.0f, kFxColours[i], i != 0);
         }
     }
     if (const char* pTest = getenv("REG2_3D_TESTMODEL"))
@@ -6545,12 +6621,15 @@ void PresentTpp()
             // REG2_3D_TESTTURRET=<radians>: turns the test car's roof turret, so the tank's cannon / fire truck's
             // water cannon can be judged turned without driving one in game.
             const char* pTurret = getenv("REG2_3D_TESTTURRET");
+            // REG2_3D_TESTWRECK=1: the test car shown as a wreck (the burnt-out body dropped on its springs), without
+            // having to burn one in game.
+            const float testWreck = getenv("REG2_3D_TESTWRECK") ? 1.0f : 0.0f;
             PortModels3DDraw::AddCar(test, testX, testY, focus.mZ - 0.45f, 1.0f,
                                      pAngle ? static_cast<float>(atof(pAngle)) : 1.2f, kTestCar, pSkin,
                                      pDamage ? static_cast<float>(atof(pDamage)) : 0.0f,
                                      pLamps ? static_cast<unsigned int>(strtoul(pLamps, nullptr, 0)) : 0u, planWidth,
                                      planLength, testDoors, false,
-                                     pTurret ? static_cast<float>(atof(pTurret)) : 0.0f);
+                                     pTurret ? static_cast<float>(atof(pTurret)) : 0.0f, 0.0f, 0.0f, testWreck);
         }
         else if (pTestModel && pTestModel->mKind == 2)
         {
@@ -6647,6 +6726,20 @@ void PresentTpp()
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
                                          testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, 0.0f, testRun);
+            }
+            else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
+            {
+                // REG2_3D_TESTPOSE=<1..3>[,<t>]: the car poses (1 getting in, 2 getting out, 3 pulled out) at frame
+                // progress t; REG2_3D_TESTPOSE=4: the electrocuted body shaking.
+                const int kind = atoi(pPose);
+                const char* pComma = strchr(pPose, ',');
+                const float t = pComma ? static_cast<float>(atof(pComma + 1)) : 0.5f;
+                const int climb = kind >= 1 && kind <= 3 ? kind : 0;
+                const float shock = kind == 4 ? 1.0f : 0.0f;
+                const float clock = kind == 4 ? static_cast<float>(SDL_GetTicks()) * 0.001f : 0.0f;
+                PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, clock,
+                                         0.0f, 0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch,
+                                         testRecoil, testOutfit, 0.0f, 0.0f, -1, climb, t, shock);
             }
             else if (pJump)
             {

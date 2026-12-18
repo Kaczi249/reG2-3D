@@ -8255,3 +8255,40 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - Code comments were already English (`port/`, `tools/`): the only Polish left was the `tura NNN` label in
   `tools/blender/build_traffic_light.py` (now `turn 247`) and the letter names Ł/Ź in the glyph tables, which are
   characters, not prose.
+
+**Turn 249 — car dents from the game's own damage bits and the wreck on its springs; gun effects in 3D; ped car poses, electrocuted body and charred corpse.**
+
+- **Car damage follows the sprite's bits (user: the model should dent in the corner that was hit, like the sprite).**
+  The dent block in `models3d_draw.cpp` read `mDamagedAreas` **lamp** bits (1<<6, 1<<23, 1<<15), which the game sets
+  only while the lamp is on and the corner is whole — so the wrong corners dented. It now reads the four body bits
+  (`Car::DamageArea`): `BottomRightDamage_2` = front-left, `BottomLeftDamage_3` = front-right,
+  `TopRightDamage_1` = rear-left, `TopLeftDamage_0` = rear-right (the artwork's front is at the bottom of the
+  sprite); a set bit floors that corner's dent at `max(dent, 0.40)` so the corner reads damaged even before
+  `mDamage` climbs, and with no bits and `mDamage > 0.30` all four corners take 0.55×. `WindshieldDamage_4`
+  (1<<4) → new uniform `uCrack`: the glass goes milky with two crossing families of hairline fractures instead of
+  crazing on any `uDamage > 0.35` hit (the first attempt drew bold zebra stripes — the lines are now ~3.5 % of a
+  period wide, broken up by a gap mask). A wreck (`Car::IsMaxDamage()`) passes `uWreck` = 1: the shader squashes
+  the body by `0.17` of its height onto collapsed springs. Verified with the test car: `REG2_3D_TESTDAMAGE=0.7`
+  `REG2_3D_TESTLAMPS=0x04` dents the front-left (screen-right of the nose), `0x08` mirrors it, `0x10` cracks the
+  windscreen, `REG2_3D_TESTWRECK=1` flattens the shell; bits `0x01`/`0x02` the rear corners; `0x0F` all four.
+- **Gun effects in TPP (user: make the effect match the enhanced top-down variant).** `gun_fx.cpp` drew the smoke
+  and the casings as **2D quads projected with the top-down camera** — in the 3D view they came out as oversized
+  brass blobs on the road under the shooter. Now, behind `PortFrame3D::TppActive()`: `DrawPuff` adds a 3D smoke
+  quad at the muzzle's height (`Puff::mHeight` 0.32 body / 0.30 car; 0.055 → 0.16 wide, thinning), `BuildCasings`
+  adds the casings as 3D quads on a new effect slot 5 (brass capsule: billboard in the air, shortening as it turns
+  end over end; `flat` ground decal once it lies), and the game's muzzle flash (particle sprite frames 197..200 a
+  ped, 201..204 a car's guns) is mapped by `EffectSlotForParticleSprite` to slot 4 as a warm additive star at the
+  gun — `s = 0.18 + 0.16·t`, alpha `1 − 0.55·t`, lateral `−0.07` toward the right hand, `z + 0.32`.
+  Effect quads gained `noDepth` (`AddEffect(..., flat, noDepth)`), drawn in a second pass with the depth test off:
+  from behind the shooter his own arms and gun hide a depth-tested flash completely (measured: with the depth test
+  on, no flash was visible in any frame; off, a clear star at the barrel tip). `PortShotFlash::DrawLayer` (network
+  client) does the same in TPP. `kEffectSlots` 5 → 6. Top-down untouched (every branch behind `TppActive()`).
+  Verified in `wil`: flash at the muzzle, casings falling and lying on the road as brass capsules, smoke haze over
+  the gun after a sustained burst; top-down view unchanged; `98 models, 383159 triangles, 0 failed`.
+- **Ped poses for the states that had none (the checklist from the user's Blender notes).** New `CarPoseAnim` in
+  `models3d_draw.cpp` (applied like `ProneAnim`), driven by `AddPed(..., int climb, float climbT, float shock)`:
+  `Entering_Car_6`/`Carjacking_9` climb in (folded torso, a knee up, arms reaching for the wheel),
+  `Exiting_Car_7` the same backwards, `Getting_pulled_out_of_car_8` hauled out upright with arms flung out,
+  `Electrocuted_17` locked straight, arms at the ribs, shaking on a fast clock carried in the stride `phase`
+  (`SDL_GetTicks()/1000`), and `Charred_Corpse_21` darkens the lying model's colours to soot (×0.16 + 0.015).
+  Preview hook `REG2_3D_TESTPOSE=<1..3>[,<t>]` / `=4`, checked on `ped_000` at frames 0.2/0.7 / 0.3 / 0.6 / shock.

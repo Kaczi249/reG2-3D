@@ -101,6 +101,9 @@ struct Instance
     // damage, the same number that picks the sprite the game's top-down view shows; the shader turns it into the
     // scratches and the duller paint of a car that has been hit.
     float mDamage;
+    // A wreck (`Car::IsMaxDamage()`): the burnt-out body sits on its springs — the shader squashes it towards the
+    // ground instead of leaving a car that is only darker and dented (turn 249).
+    float mWreck;
     // The car's own `mDamagedAreas` bits: front lamps and roof light. A lens the game has already broken is dark
     // here too, rather than a lamp shining out of a smashed headlight.
     unsigned int mDamageBits;
@@ -127,10 +130,16 @@ struct Instance
     // And which of the three face shapes the head is built in (ped_skin_f0..2 / ped_lip_f0..2): jaw, chin, nose and
     // mouth differ between them; the eyes, the brows, the ears and the hair are shared.
     int mFace;
-    // The hand weapon this body carries, by its shape (0 pistol, 1 two-handed gun, 2 molotov, 3 grenade;
-    // weapons/wpn_0..3): hung off the right hand's joint so the hand that is raised to aim actually holds
-    // something. -1 keeps the hands empty.
-    int mWeaponModel;
+        // The hand weapon this body carries, by its shape (0 pistol, 1 two-handed gun, 2 molotov, 3 grenade;
+        // weapons/wpn_0..3): hung off the right hand's joint so the hand that is raised to aim actually holds
+        // something. -1 keeps the hands empty.
+        int mWeaponModel;
+        // The game's own car and current animations (Char_Anim_state): `mClimb` 1 getting in or carjacking, 2 getting
+        // out, 3 pulled out, with `mClimbT` how far through its frames the body is; `mShock` is being electrocuted, the
+        // body locked straight and shaking. All three 0 for an ordinary standing or walking body.
+        int mClimb;
+        float mClimbT;
+        float mShock;
 };
 
 // One sprite's pixels, as the game's palette expands them, handed over until the next upload.
@@ -220,7 +229,8 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
-            unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1);
+            unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
+            int climb = 0, float climbT = 0.0f, float shock = 0.0f);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
@@ -242,7 +252,7 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors = nullptr, bool siren = false, float turret = 0.0f, float lampFront = 0.0f,
-            float lampRear = 0.0f);
+            float lampRear = 0.0f, float wreck = 0.0f);
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow = true);
 // The same sprite laid flat on the ground: skid marks, blood pools, footprints.
@@ -254,11 +264,13 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
 // after the bodies, without a shadow, sized so consecutive puffs overlap into one jet.
 void AddFlame(const void* pTexture, float x, float y, float z, float width, float height, float angle);
 // A 3D particle effect quad (the port's own emitters: smoke, fire, sparks, water spray, explosion flashes). `slot`
-// picks one of the procedural soft textures the renderer makes itself (0 smoke, 1 fire, 2 spark, 3 water, 4 flash);
-// the quad faces the camera like a billboard, is tinted by `colour` (rgb + alpha) and drawn after the bodies,
-// additive for fire/sparks or alpha-blended for smoke, without writing depth.
+// picks one of the procedural soft textures the renderer makes itself (0 smoke, 1 fire, 2 spark, 3 water, 4 flash,
+// 5 spent casing); the quad faces the camera like a billboard, is tinted by `colour` (rgb + alpha) and drawn after
+// the bodies, additive for fire/sparks or alpha-blended for smoke, without writing depth. `flat` lays it on the
+// ground instead of standing it up, for something left lying there; `noDepth` draws it over the bodies whatever is
+// in front of it (the muzzle flash, which would otherwise sit behind the shooter's own arms).
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat = false);
+               bool additive, bool flat = false, bool noDepth = false);
 int Count();
 // Fingerprint of the dynamic casters (models, sprite cards) whose geometry can reach the sphere (x, y, z, reach):
 // two equal values mean nothing inside it moved, appeared or changed pose since the last call. The lamp shadow pass

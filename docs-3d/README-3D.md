@@ -1769,6 +1769,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTCAR=<numer>` | with `REG2_3D_TESTMODEL=1`: holds in front of the camera the model of **the car with that number** (the `TESTMODEL` index is `readdir` order, not the car number) |
 | `REG2_3D_TESTDIST=<cells>` | with `REG2_3D_TESTMODEL`: how far in front of the camera the test model stands (default 1,6) |
 | `REG2_3D_TESTDAMAGE=<0..1>` | with `REG2_3D_TESTMODEL=<car>`: dents, soot and cracked glass on the test model |
+| `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
+| `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
 | `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city |
 | `REG2_3D_SPRITEBANDS=1` | prints the sprite size and the measured edge bands (`rim N cols, end rear/front`) — where the shader gets the band height on the side |
@@ -1990,9 +1992,12 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
   depth is shifted by two units (no other geometry is that close).
 * `REG2_3D_TILEDUMP=<csv>` — a pass over the whole map: every surface that 3D supplied by itself, with the map tile,
   flip/rotation mode (`word >> 13`) and reason (borrowed / spare / hole).
-* `REG2_3D_TESTDAMAGE=0..1` — preview of car model damage (scratches, paint dulling; the state comes
+* `REG2_3D_TESTDAMAGE=0..1` — preview of car model damage (scratches, paint dulling, soot; the state comes
   from `Car::mDamage`, read-only).
-* `REG2_3D_TESTLAMPS=<bity>` — preview of damaged lamps on the test car (bits of `mDamagedAreas`: 1<<6, 1<<23, 1<<15).
+* `REG2_3D_TESTLAMPS=<bity>` — preview of damaged lamps and dents on the test car (bits of `mDamagedAreas`:
+  1<<6, 1<<23, 1<<15 lamps; 1<<0..1<<3 the four body corners; 1<<4 the windscreen — see "Car damage on the model").
+* `REG2_3D_TESTWRECK=1` — with `REG2_3D_TESTMODEL=<car>`: the wreck pose (`Car::IsMaxDamage()`), the body sitting
+  down on its springs.
 
 ### 3D sound under the TPP camera (turn 147)
 
@@ -2198,3 +2203,64 @@ are not cut out in shadow.
   `player_anims.png`, `manifest.json`) — 158 frames of the `ped_graphic_type::character_1` block (`ped` indices 158..315)
   in remap 25 (`ped_remap_player`, the player: black T-shirt, bare arms — remap 0 is his dressed version),
   grouped into animations (frames counted by `mAnimationFrame`, direction is the sprite's rotation in the engine).
+
+## Car damage and wreck on the model (turn 249)
+
+The sprite the game draws a damaged car with is its own: each `CarDeltaBitsEnum` bit picks the damaged artwork.
+The model follows the **same bits** (`mDamagedAreas`), so the 3D car takes the damage where the sprite would:
+
+- **Dents in the corner that was hit** (`models3d_draw.cpp`, `uDent` packed vec4). `Car::DamageArea` sets the four
+  body bits: `BottomRightDamage_2` = **front-left**, `BottomLeftDamage_3` = front-right, `TopRightDamage_1` =
+  rear-left, `TopLeftDamage_0` = rear-right (the artwork's front is at the bottom of the sprite). Each bit pushes
+  the matching quadrant of the model inwards along the outward normal, floored at `hit = max(dent, 0.40)` so a
+  bit the game set is visible even before `mDamage` climbs. Without any bit and `mDamage > 0.30` all four corners
+  take 0.55× (an ordinary scrape). The lamp bits (`1<<6`, `1<<23`, `1<<15`) stay lamps — they are set only while a
+  lamp is **on**, so the earlier code read the damage from the wrong bits and dented the corner whose lamp was lit.
+- **Cracked windscreen**: `WindshieldDamage_4` (1<<4) → `uCrack`, the glass material goes milky and carries two
+  crossing families of hairline fractures (broken up, so a crack reads as a crack across the pane and not as
+  stripes). It was previously driven by `uDamage > 0.35`, which crazed the glass on any hard hit.
+- **Scratches, dulling and soot** stay as they were (`uDamage` from `Car::mDamage / 16000`).
+- **Wreck** (`Car::IsMaxDamage()`, `mDamage` at 32001) → `AddCar(..., float wreck)`: the shader squashes the body
+  towards the ground by `0.17` of its height, the burnt-out shell sitting on collapsed springs (`uWreck`).
+- `frame3d.cpp` reads both from the car itself (read-only): `damage`, `damageBits = pCar->mDamagedAreas`, `wreck`.
+  Previews: `REG2_3D_TESTDAMAGE=0.7 REG2_3D_TESTLAMPS=0x04` (front-left dent), `+0x10` (windscreen),
+  `REG2_3D_TESTWRECK=1` (wreck pose).
+
+## Gun effects in TPP (turn 249)
+
+`port/src/gun_fx.cpp` draws the enhanced top-down effects: smoke from a gun after a long burst (heat 20 shots,
+cooling 3/s) and the spent casings (bounce, lie for 12 s), plus the game's own muzzle flash. Until turn 249 they
+were **2D quads projected with the top-down camera** — in the 3D view they landed on the road under the shooter as
+oversized brass blobs. Now:
+
+- `DrawPuff` (`PortGunFx`) checks `PortFrame3D::TppActive()` and adds a 3D smoke quad (`AddEffect(0, ...)`) at the
+  muzzle's own height (`Puff::mHeight`: 0.32 a body's gun, 0.30 a car's), 0.055 → 0.16 wide, thinning out; the 2D
+  sprite path is skipped.
+- `BuildCasings` in TPP emits `AddEffect` on the new **slot 5** (a brass capsule texture, `MakeEffectPixels`):
+  in the air as a billboard that shortens as it turns end over end, on the road as a `flat` decal at
+  `mGround + 0.006` with its own yaw — the 2D shadows-over-the-ground trick is not needed in 3D.
+- The **muzzle flash**: the game's particle walks sprite frames 197..200 (ped) / 201..204 (car guns), one tick
+  each. `EffectSlotForParticleSprite` now maps them to slot 4 and `HideSprite` draws a warm additive star at the
+  gun (`s = 0.18 + 0.16·t`, alpha `1 − 0.55·t`) at `z + 0.32`, shifted to the shooter's right hand (`-0.07`
+  lateral). Effect quads gained `noDepth` (`AddEffect(..., flat, noDepth)`): the flash is drawn over the bodies,
+  because from behind the shooter his own arms and gun hide a depth-tested one completely.
+- `PortShotFlash::DrawLayer` (the network client's late flash) does the same in TPP.
+- Top-down untouched: every branch is behind `PortFrame3D::TppActive()`.
+- `port_DrawParticles` also accepts slot 2 only for the 2D path; `kEffectSlots` is 6 now.
+
+## Ped car poses, electrocuted body, charred corpse (turn 249)
+
+The ped model has poses for walking, running, jumping, punching, throwing, aiming and lying; the remaining
+`Char_Anim_state`s now have one too (`models3d_draw.cpp` `CarPoseAnim`, applied like `ProneAnim` — a local-space
+matrix multiplied into the joint animation):
+
+- `Entering_Car_6` and `Carjacking_9` (frames 0..7) → **climb in**: the torso ducks and folds (`Pelvis` lowered
+  0.16, spine and chest bent), the right knee comes up, the arms reach in for the wheel.
+- `Exiting_Car_7` → the same folded pose **played backwards**, rising onto the feet at the door.
+- `Getting_pulled_out_of_car_8` → upright, hauled backwards with both arms flung out and the legs trailing.
+- `Electrocuted_17` → **shock**: legs locked, arms clamped to the ribs, head tipped back, and a jitter running
+  through every joint on one fast clock (`sin(clock·39)`, `sin(clock·33)`). The clock is the stride `phase`, which
+  `frame3d.cpp` fills with `SDL_GetTicks()/1000` while the current holds him (a standing body has no stride for it).
+- `Charred_Corpse_21` → the lying model's colours go to soot (`×0.16 + 0.015`), matching the black sprite.
+- `AddPed(..., int climb, float climbT, float shock)` carries all of it; preview:
+  `REG2_3D_TESTMODEL=<ped> REG2_3D_TESTPOSE=1,0.7` (climb in at frame 7/8), `=2,0.3`, `=3,0.6`, `=4` (shock).

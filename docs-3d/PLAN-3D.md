@@ -1,4 +1,4 @@
-# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 247
+# Plan / task queue (reG2-3D) — status as of 2026-12-18, turn 249
 
 Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/build/reg2` OK, assets synchronised
 (`build3d.sh --target reg2_assets`), the game is stopped. Git repo `reG2-3D` (branch `main`, `origin` =
@@ -62,6 +62,12 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
   traced to a leftover hidden test instance plus that half-refresh pacing.
 - 248: documentation translated to English (`docs-3d/*.md`); English is the language for docs and comments from now
   on ("tura NNN" -> "turn NNN").
+- 249: car damage from the game's own bits — dents in the corner that was hit (`BottomRightDamage_2` = front-left …,
+  floor 0.40), cracked windscreen on `WindshieldDamage_4` (`uCrack`), wreck squash on `IsMaxDamage()` (`uWreck`);
+  gun effects in 3D (`gun_fx.cpp` behind `TppActive()`: smoke at muzzle height, casings on effect slot 5 as 3D
+  quads/ground decals, muzzle flash frames 197..204 as an additive star with the new `noDepth` effect pass);
+  `CarPoseAnim` — ped poses for `Entering_Car_6`/`Carjacking_9`/`Exiting_Car_7`/`Getting_pulled_out_of_car_8`/
+  `Electrocuted_17`, charred corpse colours; test hooks `REG2_3D_TESTWRECK`, `REG2_3D_TESTPOSE`.
 
 ## Queue (in this order)
 

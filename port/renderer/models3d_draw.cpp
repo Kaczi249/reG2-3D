@@ -75,9 +75,10 @@ struct EffectQuad
     float mColour[4];
     bool mAdditive;
     bool mFlat;
+    bool mNoDepth; // drawn over the bodies: a flash at the shooter's own gun would otherwise hide behind him
 };
 std::vector<EffectQuad> sEffects;
-const int kEffectSlots = 5;
+const int kEffectSlots = 6;
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
@@ -160,6 +161,8 @@ PortShader::Program sProgram;
 PortPass3D::LightUniforms sLight;
 GLint uOffset, uScale, uAngle, uColour, uHasTexture, uSpecStrength, uShininess, uSheet, uEye, uShadowPass, uProne;
 GLint uDamage, uLampBroken, uGlass, uDent, uSelfLit, uFade, uMetal, uGlow, uGlowColour, uDoorAngle, uDoorHinge, uDoorLift;
+// uWreck: a burnt-out wreck sagging on its springs. uCrack: the windscreen the game's own damage bit has smashed.
+GLint uWreck, uCrack;
 GLint uTurretAngle, uTurretPivot;
 float sClock;
 GLint uPlanTex;
@@ -194,6 +197,7 @@ const char* kVS =
     "uniform float uShadowPass;\n"
     "uniform float uDamage;\n"
     "uniform float uLampBroken;\n"
+    "uniform float uWreck;\n"
     "// Damage on the body: the four corners the game's own damage flags mark, pushed in (front-right, front-left,\n"
     "// rear-right, rear-left), and the plan size of the model they are measured against.\n"
     "uniform vec4 uDent;\n"
@@ -325,6 +329,9 @@ const char* kVS =
     "  // pavement; the old constant 0.13 (the torso's width, not its thickness) left every body lying in the air.\n"
     "  vec3 base = vec3(local.x, -local.z, local.y);\n"
     "  vec3 baseNrm = vec3(localNrm.x, -localNrm.z, localNrm.y);\n"
+    // A wreck has burnt out and dropped on its suspension: the body is flattened towards the road instead of
+    // standing on its wheels as tall as a running car.
+    "  base.z *= 1.0 - 0.17 * uWreck;\n"
     "  if (uProne > 0.001)\n"
     "  {\n"
     "    float cs = cos(uProne), sn = sin(uProne);\n"
@@ -357,6 +364,7 @@ const char* kFS =
     "uniform float uReflectionClipOn;\n"
     "uniform float uReflectionClipZ;\n"
     "uniform vec3 uColour;\n"
+    "uniform float uCrack;\n"
     "uniform float uHasTexture;\n"
     "uniform float uPlanTex;\n"
     "uniform vec4 uPlanRect;\n"
@@ -732,12 +740,19 @@ const char* kFS =
     "      float soot = smoothstep(0.35, 0.75, sin(b.x) * 0.5 + 0.5) * (0.6 + 0.4 * sin(b.y * 1.7));\n"
     "      albedo = mix(albedo, vec3(0.075, 0.070, 0.066), clamp(soot * burn * 0.85, 0.0, 0.85));\n"
     "    }\n"
-    "    // Cracked glass: a damaged window goes pale and crazed instead of staying a clean sheet.\n"
-    "    if (uGlass > 0.5 && uDamage > 0.35)\n"
+    "    // Cracked glass: the game's own `WindshieldDamage_4` bit (uCrack) smashes the windscreen — the sprite swaps to\n"
+    "    // its broken-glass frame on that bit, so the model crazes the glass on the same hit and not on every dent.\n"
+    "    if (uGlass > 0.5 && uCrack > 0.5)\n"
     "    {\n"
-    "      float crack = abs(sin(vLocal.x * 61.0 + sin(vLocal.z * 43.0) * 2.0));\n"
-    "      crack = smoothstep(0.86, 0.99, crack + 0.35 * fract(vLocal.z * 17.0));\n"
-    "      albedo = mix(albedo, vec3(0.58, 0.60, 0.62), crack * min(1.0, (uDamage - 0.35) * 1.6));\n"
+    // Two crossing families of thin fractures, each broken up so a line reads as a crack across the pane and not
+    // as stripes painted over it; the glass underneath goes milky where it has been smashed.
+    "      float ca = abs(sin(vLocal.x * 89.0 + sin(vLocal.z * 53.0) * 2.2 + vLocal.z * 23.0));\n"
+    "      float cb = abs(sin(vLocal.z * 103.0 + sin(vLocal.x * 61.0) * 1.8 - vLocal.x * 31.0));\n"
+    "      float gap = step(0.20, fract(vLocal.x * 9.0 + vLocal.z * 13.0));\n"
+    "      float crack = max(smoothstep(0.9982, 0.9998, ca), smoothstep(0.9986, 0.9999, cb)) * gap;\n"
+    "      float milk = 0.07 + 0.12 * (sin(vLocal.x * 19.0 + vLocal.z * 23.0) * 0.5 + 0.5);\n"
+    "      albedo = mix(albedo, vec3(0.58, 0.61, 0.64), milk);\n"
+    "      albedo = mix(albedo, vec3(0.84, 0.87, 0.90), crack * 0.85);\n"
     "    }\n"
     "  }\n"
     // The specular strength comes from the art: the bright pixels of the sprite (chrome, a lamp lens, a highlight the
@@ -1362,7 +1377,7 @@ void Clear()
 }
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
-               bool additive, bool flat)
+               bool additive, bool flat, bool noDepth)
 {
     if (slot < 0 || slot >= kEffectSlots || sEffects.size() >= 4096u)
     {
@@ -1382,14 +1397,15 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
     }
     e.mAdditive = additive;
     e.mFlat = flat;
+    e.mNoDepth = noDepth;
     sEffects.push_back(e);
 }
 
 namespace
 {
 // Procedural soft particle textures (RGBA, top row first), one per effect slot: 0 smoke puff, 1 fire blob,
-// 2 spark, 3 water spray, 4 explosion flash. The art is the shape and the alpha ramp; the colour comes from the
-// quad's own tint.
+// 2 spark, 3 water spray, 4 explosion flash, 5 spent casing. The art is the shape and the alpha ramp; the colour
+// comes from the quad's own tint.
 unsigned int EffectHash(unsigned int x, unsigned int y)
 {
     unsigned int h = x * 374761393u + y * 668265263u;
@@ -1456,7 +1472,7 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 a = powf(c01(1.0f - r * 1.02f), 1.25f) * (0.62f + 0.42f * n);
                 rgb[2] = 1.0f;
             }
-            else
+            else if (slot == 4)
             {
                 // Flash: a bright core with six soft rays.
                 const float ang = atan2f(ny, nx);
@@ -1465,6 +1481,29 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 a = powf(t, 1.4f) * rays;
                 rgb[1] = 0.72f + 0.28f * t;
                 rgb[2] = 0.35f + 0.55f * t * t;
+            }
+            else
+            {
+                // A spent casing: a capsule along x, shaded top to bottom, its mouth open and dark at the +x end.
+                const float ax = fabsf(nx);
+                float radius = 0.52f;
+                if (ax > 0.46f)
+                {
+                    const float d = (ax - 0.46f) / 0.54f;
+                    radius = 0.52f * sqrtf(c01(1.0f - d * d));
+                }
+                const float lit = 0.26f + 0.80f * sqrtf(c01(1.0f - (ny / 0.52f) * (ny / 0.52f))) - 0.38f * ny;
+                float shade = c01(lit);
+                if (nx > 0.70f && fabsf(ny) < 0.26f)
+                {
+                    shade *= 0.35f; // the open end
+                }
+                else if (ax > 0.86f)
+                {
+                    shade *= 0.80f; // the rim
+                }
+                rgb[0] = rgb[1] = rgb[2] = shade;
+                a = c01((radius - fabsf(ny)) * 10.0f) * c01((1.0f - ax) * 24.0f);
             }
             a = c01(a);
             const unsigned int alpha = static_cast<unsigned int>(a * 255.0f + 0.5f);
@@ -1537,6 +1576,7 @@ void Add(int model, float x, float y, float z, float scale, float angle)
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
     instance.mDamage = 0.0f;
+    instance.mWreck = 0.0f;
     instance.mDamageBits = 0u;
     for (int d = 0; d < 4; d++)
     {
@@ -1554,6 +1594,9 @@ void Add(int model, float x, float y, float z, float scale, float angle)
     instance.mRecoil = 0.0f;
     instance.mSmoke = 0.0f;
     instance.mGlow = 0.0f;
+    instance.mClimb = 0;
+    instance.mClimbT = 0.0f;
+    instance.mShock = 0.0f;
     instance.mSiren = false;
     instance.mLampFront = 0.0f;
     instance.mLampRear = 0.0f;
@@ -1579,10 +1622,13 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
-            int weaponModel)
+            int weaponModel, int climb, float climbT, float shock)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
     sInstances.back().mWalkRun = walkRun;
+    sInstances.back().mClimb = climb;
+    sInstances.back().mClimbT = climbT < 0.0f ? 0.0f : (climbT > 1.0f ? 1.0f : climbT);
+    sInstances.back().mShock = shock < 0.0f ? 0.0f : (shock > 1.0f ? 1.0f : shock);
     sInstances.back().mOutfit = outfit;
     sInstances.back().mSmoke = smoke < 0.0f ? 0.0f : (smoke > 1.0f ? 1.0f : smoke);
     sInstances.back().mJump = jump > 0.0f ? jump : 0.0f;
@@ -1656,10 +1702,11 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 
 void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
-            const float* pDoors, bool siren, float turret, float lampFront, float lampRear)
+            const float* pDoors, bool siren, float turret, float lampFront, float lampRear, float wreck)
 {
     AddCar(model, x, y, z, scale, angle, colours, pTexture, damage, damageBits);
     sInstances.back().mPlanWidth = planWidth;
+    sInstances.back().mWreck = wreck < 0.0f ? 0.0f : (wreck > 1.0f ? 1.0f : wreck);
     sInstances.back().mPlanHeight = planHeight;
     sInstances.back().mSiren = siren;
     sInstances.back().mTurretAngle = turret;
@@ -1714,6 +1761,7 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
     instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mDamage = 0.0f;
+    instance.mWreck = 0.0f;
     instance.mDamageBits = 0u;
     for (int d = 0; d < 4; d++)
     {
@@ -1757,6 +1805,7 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mPronePose = 0;
     instance.mPlanKey = nullptr;
     instance.mDamage = 0.0f;
+    instance.mWreck = 0.0f;
     instance.mDamageBits = 0u;
     for (int d = 0; d < 4; d++)
     {
@@ -1802,6 +1851,7 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
     instance.mDamage = 0.0f;
+    instance.mWreck = 0.0f;
     instance.mDamageBits = 0u;
     for (int d = 0; d < 4; d++)
     {
@@ -1849,6 +1899,7 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
     instance.mPlanWidth = 0.0f;
     instance.mPlanHeight = 0.0f;
     instance.mDamage = 0.0f;
+    instance.mWreck = 0.0f;
     instance.mDamageBits = 0u;
     for (int d = 0; d < 4; d++)
     {
@@ -2100,6 +2151,8 @@ bool Ensure(const GLFuncs& gl)
     uSpecStrength = PortShader::Uniform(gl, sProgram, "uSpecStrength");
     uShininess = PortShader::Uniform(gl, sProgram, "uShininess");
     uDamage = PortShader::Uniform(gl, sProgram, "uDamage");
+    uWreck = PortShader::Uniform(gl, sProgram, "uWreck");
+    uCrack = PortShader::Uniform(gl, sProgram, "uCrack");
     uGlass = PortShader::Uniform(gl, sProgram, "uGlass");
     uDent = PortShader::Uniform(gl, sProgram, "uDent");
     uLampBroken = PortShader::Uniform(gl, sProgram, "uLampBroken");
@@ -4349,9 +4402,229 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
 
 
 // The skinning palette: pose(joint) * inverseBind, the pose built from the rest transforms stored with the model.
+// The poses the game's own animation states play that the walk cannot carry: getting into a car or dragging its
+// driver out (Char_Anim_state Entering_Car_6 / Exiting_Car_7 / Getting_pulled_out_of_car_8 / Carjacking_9, frames
+// 0..7) and being electrocuted (Electrocuted_17). `climb` picks which of the three car poses, `t` how far through
+// its frames, and `shock` how far the body is locked by the current, which shakes on `clock`. Like ProneAnim it
+// returns a local-space animation matrix the caller multiplies into the joint's own animation.
+static void CarPoseAnim(const char* pName, int climb, float t, float shock, float clock, float out[16])
+{
+    MatIdentity(out);
+    if (climb <= 0 && shock <= 0.01f)
+    {
+        return;
+    }
+    const bool left = strstr(pName, ".L") != NULL;
+    if (shock > 0.01f)
+    {
+        // The body locks: legs straight and together, arms pinned to the sides with the hands curled in, the head
+        // tipped back, and the whole pose quivering — the jitter runs through every joint on the same fast clock so
+        // the frame reads as one body shaking and not as a dance.
+        const float s = shock;
+        const float j1 = sinf(clock * 39.0f) * 0.07f * s;
+        const float j2 = sinf(clock * 33.0f + 1.1f) * 0.06f * s;
+        if (strstr(pName, "Hip"))
+        {
+            MatTwistAndRoll(j1, (left ? -0.02f : 0.02f) * s, -0.06f * s + j2, out);
+            return;
+        }
+        if (strstr(pName, "Thigh"))
+        {
+            MatTwistAndRoll(0.0f, (left ? -0.03f : 0.03f) * s, 0.05f * s + j2 * 0.6f, out);
+            return;
+        }
+        if (strstr(pName, "Calf"))
+        {
+            MatRotationX(-0.05f * s - 0.03f * s * (j1 / 0.07f), out);
+            return;
+        }
+        if (strstr(pName, "UpperArm"))
+        {
+            // Arms clamped to the ribs, elbows out: the current pulls them back against the body.
+            MatTwistAndRoll(0.0f, (left ? -0.16f : 0.16f) * s, -0.18f * s + j1, out);
+            return;
+        }
+        if (strstr(pName, "ForeArm"))
+        {
+            MatRotationX(0.45f * s + j2, out);
+            return;
+        }
+        if (strstr(pName, "Hand"))
+        {
+            MatRotationX(0.30f * s, out);
+            return;
+        }
+        if (strstr(pName, "Spine"))
+        {
+            // The back arches and the frame shakes side to side.
+            MatTwistAndRoll(j1 * 0.8f, j2 * 0.5f, 0.05f * s, out);
+            return;
+        }
+        if (strstr(pName, "Chest"))
+        {
+            MatTwistAndRoll(j1 * 0.6f, j2 * 0.4f, 0.08f * s, out);
+            return;
+        }
+        if (strstr(pName, "Neck") || strstr(pName, "Head"))
+        {
+            MatTwistAndRoll(-j1, 0.0f, 0.14f * s, out);
+            return;
+        }
+        return;
+    }
+    // The car poses run over the sprite's eight frames: `t` 0 the standing body at the door, 1 folded into the seat.
+    const float k = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    if (climb == 2)
+    {
+        // Getting out is the same climb backwards, with the body rising onto its feet at the door.
+        const float in = 1.0f - k;
+        if (strstr(pName, "Pelvis"))
+        {
+            MatTwistAndRoll(0.0f, 0.0f, -0.42f * in, out);
+            out[13] -= 0.14f * in;
+            return;
+        }
+        if (strstr(pName, "Hip"))
+        {
+            MatTwistAndRoll(0.0f, left ? -0.10f * in : 0.10f * in, (left ? 0.30f : 0.62f) * in, out);
+            return;
+        }
+        if (strstr(pName, "Thigh"))
+        {
+            MatTwistAndRoll(0.0f, left ? -0.06f * in : 0.06f * in, (left ? 0.14f : 0.26f) * in, out);
+            return;
+        }
+        if (strstr(pName, "Calf"))
+        {
+            MatRotationX(-(left ? 0.55f : 0.95f) * in, out);
+            return;
+        }
+        if (strstr(pName, "UpperArm"))
+        {
+            MatTwistAndRoll(0.0f, (left ? -0.12f : 0.12f) * in, (left ? 0.95f : 0.80f) * in, out);
+            return;
+        }
+        if (strstr(pName, "ForeArm"))
+        {
+            MatRotationX(0.75f * in, out);
+            return;
+        }
+        if (strstr(pName, "Spine"))
+        {
+            MatTwistAndRoll(0.0f, 0.0f, -0.10f * in, out);
+            return;
+        }
+        if (strstr(pName, "Chest"))
+        {
+            MatTwistAndRoll(0.0f, 0.0f, -0.12f * in, out);
+            return;
+        }
+        return;
+    }
+    if (climb == 3)
+    {
+        // Pulled out through the window (Getting_pulled_out_of_car_8): upright, hauled backwards off his feet with
+        // both arms flung out and the legs trailing.
+        if (strstr(pName, "Pelvis"))
+        {
+            MatTwistAndRoll(0.0f, 0.0f, 0.16f * k, out);
+            return;
+        }
+        if (strstr(pName, "Hip"))
+        {
+            MatTwistAndRoll(0.0f, left ? -0.16f * k : 0.16f * k, (left ? -0.24f : -0.10f) * k, out);
+            return;
+        }
+        if (strstr(pName, "Thigh"))
+        {
+            MatTwistAndRoll(0.0f, left ? -0.10f * k : 0.10f * k, (left ? -0.10f : -0.04f) * k, out);
+            return;
+        }
+        if (strstr(pName, "Calf"))
+        {
+            MatRotationX(-(left ? 0.45f : 0.75f) * k, out);
+            return;
+        }
+        if (strstr(pName, "UpperArm"))
+        {
+            MatTwistAndRoll(0.0f, (left ? -0.55f : 0.55f) * k, (left ? 1.35f : 1.15f) * k, out);
+            return;
+        }
+        if (strstr(pName, "ForeArm"))
+        {
+            MatRotationX((left ? 0.55f : 0.35f) * k, out);
+            return;
+        }
+        if (strstr(pName, "Chest"))
+        {
+            MatTwistAndRoll(0.0f, 0.0f, 0.10f * k, out);
+            return;
+        }
+        return;
+    }
+    if (climb != 1)
+    {
+        return;
+    }
+    // Getting in, and a carjacking through the same eight frames: the head and shoulders duck into the doorway,
+    // one knee comes up onto the sill, the arms reach in for the wheel, and the body folds down into the seat.
+    const float fold = SmoothStep01(0.05f, 0.85f, k);
+    if (strstr(pName, "Pelvis"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, -0.50f * fold, out);
+        out[13] -= 0.16f * fold;
+        return;
+    }
+    if (strstr(pName, "Hip"))
+    {
+        MatTwistAndRoll(0.0f, left ? -0.08f * fold : 0.08f * fold, (left ? 0.26f : 0.70f) * fold, out);
+        return;
+    }
+    if (strstr(pName, "Thigh"))
+    {
+        MatTwistAndRoll(0.0f, left ? -0.05f * fold : 0.05f * fold, (left ? 0.12f : 0.34f) * fold, out);
+        return;
+    }
+    if (strstr(pName, "Calf"))
+    {
+        MatRotationX(-(left ? 0.40f : 1.10f) * fold, out);
+        return;
+    }
+    if (strstr(pName, "Foot"))
+    {
+        MatRotationX((left ? 0.10f : 0.24f) * fold, out);
+        return;
+    }
+    if (strstr(pName, "UpperArm"))
+    {
+        MatTwistAndRoll(0.0f, (left ? -0.10f : 0.10f) * fold, (left ? 0.90f : 0.78f) * fold, out);
+        return;
+    }
+    if (strstr(pName, "ForeArm"))
+    {
+        MatRotationX(0.65f * fold, out);
+        return;
+    }
+    if (strstr(pName, "Spine"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, -0.12f * fold, out);
+        return;
+    }
+    if (strstr(pName, "Chest"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, -0.14f * fold, out);
+        return;
+    }
+    if (strstr(pName, "Neck") || strstr(pName, "Head"))
+    {
+        MatTwistAndRoll(0.0f, 0.0f, 0.10f * fold, out);
+        return;
+    }
+}
+
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, float smoke,
-                      float out[32 * 16], float* pHandMatrix)
+                      float out[32 * 16], float* pHandMatrix, int climb, float climbT, float shock)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -4392,6 +4665,14 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             {
                 JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, phase, amp, run, weapon, attack, punch,
                           recoil, smoke, anim);
+                if (climb > 0 || shock > 0.01f)
+                {
+                    // `phase` is the clock the electrocuted body shakes on (the caller adds to it while the current
+                    // holds him): a standing body has no stride for it to drive.
+                    float pose[16];
+                    CarPoseAnim(pModel->mJoints[static_cast<size_t>(j)].mName, climb, climbT, shock, phase, pose);
+                    MatMultiply(pose, anim, anim);
+                }
                 if (prone > 0.01f)
                 {
                     // Going down: the limbs fold into the sprawl of the sprite's own lying poses over the fall.
@@ -4957,22 +5238,29 @@ void Draw(const GLFuncs& gl)
         gl.glUniform2f(uPlanTexel, planTexel[0], planTexel[1]);
         gl.glUniform3f(uPlanSize, instance.mPlanWidth, instance.mPlanHeight, modelTop);
         gl.glUniform3f(uPaint, instance.mCarColours[0][0], instance.mCarColours[0][1], instance.mCarColours[0][2]);
-        // The body's dents: the game's own damage bits name the corner (FrontRightHeadlight_6, FrontLeftHeadlight_23,
-        // BackRightBrakeLight_5, BackLeftBrakeLight_22) and the damage is how hard it is hit. A car that has taken
-        // real damage without its flags set (a wreck, a scripted hit) dents all four corners, less deeply.
+        // The body's dents: the game's own damage bits name the corner that was hit (CarDeltaBitsEnum:
+        // BottomRightDamage_2 = front-left, BottomLeftDamage_3 = front-right, TopRightDamage_1 = rear-left,
+        // TopLeftDamage_0 = rear-right) and `damage` is how hard the car has been hit in total. The bits are the
+        // game's damage flags, not the lamp bits the first version read: a lamp bit is set while the lamp is on and
+        // the corner is whole, so reading those dented the healthy corners of a lit car and left the hit corner
+        // straight (turn 249). A corner the game flagged takes a visible dent even on a light hit. A car that has
+        // taken real damage without its corner flags set (a scripted hit) dents all four corners, less deeply.
         {
             const unsigned bits = instance.mDamageBits;
             const float dent = instance.mDamage < 0.0f ? 0.0f : (instance.mDamage > 1.0f ? 1.0f : instance.mDamage);
-            float fr = (bits & (1u << 6)) ? dent : 0.0f;
-            float fl = (bits & (1u << 23)) ? dent : 0.0f;
-            float rr = (bits & (1u << 5)) ? dent : 0.0f;
-            float rl = (bits & (1u << 22)) ? dent : 0.0f;
+            const float hit = dent < 0.40f ? 0.40f : dent;
+            float fr = (bits & (1u << 2)) ? hit : 0.0f; // BottomRightDamage_2: front-left
+            float fl = (bits & (1u << 3)) ? hit : 0.0f; // BottomLeftDamage_3: front-right
+            float rr = (bits & (1u << 1)) ? hit : 0.0f; // TopRightDamage_1: rear-left
+            float rl = (bits & (1u << 0)) ? hit : 0.0f; // TopLeftDamage_0: rear-right
             if (fr + fl + rr + rl <= 0.0f && dent > 0.30f)
             {
                 const float all = (dent - 0.30f) * 0.55f;
                 fr = fl = rr = rl = all;
             }
             gl.glUniform4f(uDent, fr, fl, rr, rl);
+            gl.glUniform1f(uWreck, instance.mWreck);
+            gl.glUniform1f(uCrack, (pModel && pModel->mKind == 0 && (bits & (1u << 4))) ? 1.0f : 0.0f);
         }
         if (sprite)
         {
@@ -5001,7 +5289,8 @@ void Draw(const GLFuncs& gl)
             boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                    instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
                                    instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mSmoke, bones, handMatrix);
+                                   instance.mPronePose, instance.mSmoke, bones, handMatrix, instance.mClimb,
+                                   instance.mClimbT, instance.mShock);
             haveHand = boneCount > 0;
         }
         gl.glUniform1f(uSkinned, boneCount > 0 ? 1.0f : 0.0f);
@@ -5551,6 +5840,8 @@ void Draw(const GLFuncs& gl)
                     gl.glUniform1f(uSelfLit, 0.0f);
                     gl.glUniform1f(uProne, 0.0f);
                     gl.glUniform4f(uDent, 0.0f, 0.0f, 0.0f, 0.0f);
+                    gl.glUniform1f(uWreck, 0.0f);
+                    gl.glUniform1f(uCrack, 0.0f);
                     gl.glUniform1f(uDoorAngle, 0.0f);
                     gl.glUniform2f(uDoorHinge, 0.0f, 0.0f);
                     gl.glUniform1f(uDoorLift, 0.0f);
@@ -5696,31 +5987,44 @@ void Draw(const GLFuncs& gl)
             gl.glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
             gl.glUniform1f(sSpriteEmissive, additive ? 1.0f : 0.0f);
             GLuint bound = 0;
-            for (size_t i = 0; i < sEffects.size(); i++)
+            for (int over = 0; over < 2; over++)
             {
-                const EffectQuad& e = sEffects[i];
-                if (e.mAdditive != additive)
+                // The quads that keep the depth test first, then the ones drawn over the bodies without it.
+                if (over == 0)
                 {
-                    continue;
+                    gl.glEnable(GL_DEPTH_TEST);
                 }
-                const GLuint texture = sEffectTex[e.mSlot];
-                if (!texture)
+                else
                 {
-                    continue;
+                    gl.glDisable(GL_DEPTH_TEST);
                 }
-                if (texture != bound)
+                for (size_t i = 0; i < sEffects.size(); i++)
                 {
-                    gl.glBindTexture(GL_TEXTURE_2D, texture);
-                    bound = texture;
+                    const EffectQuad& e = sEffects[i];
+                    if (e.mAdditive != additive || e.mNoDepth != (over == 1))
+                    {
+                        continue;
+                    }
+                    const GLuint texture = sEffectTex[e.mSlot];
+                    if (!texture)
+                    {
+                        continue;
+                    }
+                    if (texture != bound)
+                    {
+                        gl.glBindTexture(GL_TEXTURE_2D, texture);
+                        bound = texture;
+                    }
+                    gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
+                    gl.glUniform2f(sSpriteSize, e.mW, e.mH);
+                    gl.glUniform1f(sSpriteAngle, e.mAngle);
+                    gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
+                    gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
+                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
                 }
-                gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
-                gl.glUniform2f(sSpriteSize, e.mW, e.mH);
-                gl.glUniform1f(sSpriteAngle, e.mAngle);
-                gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
-                gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
-                gl.glDrawArrays(GL_TRIANGLES, 0, 6);
             }
         }
+        gl.glEnable(GL_DEPTH_TEST);
         gl.glDepthMask(GL_TRUE);
         gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
         gl.glUniform1f(sSpriteSoft, 0.0f);
