@@ -1,8 +1,8 @@
 #include "pass3d.hpp"
 
 #include "gl_renderer.hpp"
-#include "../src/lighting3d.hpp"
-#include "../src/testapi.hpp"
+#include "lighting3d.hpp"
+#include "testapi.hpp"
 
 #include <cstdio>
 #include <cstdlib>

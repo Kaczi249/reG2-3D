@@ -7,7 +7,7 @@
 
 #include "Camera.hpp"
 
-#include "../renderer/world3d_capture.hpp"
+#include "world3d_capture.hpp"
 
 #include "block_face.hpp"
 #include "gtx_0x106C.hpp"

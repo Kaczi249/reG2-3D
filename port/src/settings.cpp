@@ -13,7 +13,7 @@
 #include "map_0x370.hpp"
 #include "languages.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
-#include "options3d.hpp"
+#include "../../Source/3D/options3d.hpp"
 #include "registry.hpp"
 #include "root_sound.hpp"
 #include "saves.hpp"

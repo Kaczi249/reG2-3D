@@ -1,9 +1,9 @@
 #include "debug3d.hpp"
 
-#include "../renderer/models3d_draw.hpp"
-#include "../renderer/pass3d.hpp"
-#include "../renderer/world3d.hpp"
-#include "../renderer/world3d_capture.hpp"
+#include "models3d_draw.hpp"
+#include "pass3d.hpp"
+#include "world3d.hpp"
+#include "world3d_capture.hpp"
 
 #include "Draw.hpp"
 #include "Frontend.hpp"

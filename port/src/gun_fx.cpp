@@ -17,8 +17,8 @@
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
-#include "frame3d.hpp"
-#include "../renderer/models3d_draw.hpp"
+#include "../../Source/3D/frame3d.hpp"
+#include "../../Source/3D/models3d_draw.hpp"
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners, const u32* pColours,
                         s32 count, bool additive);
 #endif

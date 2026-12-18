@@ -5,8 +5,8 @@
 #include "twin_stick.hpp"
 #include <math.h>
 #if defined(GTA2_PORT_SDL)
-#include "frame3d.hpp"
-#include "../renderer/models3d_draw.hpp"
+#include "../../Source/3D/frame3d.hpp"
+#include "../../Source/3D/models3d_draw.hpp"
 #endif
 
 namespace PortShotFlash

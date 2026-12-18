@@ -10,7 +10,7 @@
 #include "../port/src/lights.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/ambient_occlusion.hpp"
-#include "../port/src/frame3d.hpp"
+#include "3D/frame3d.hpp"
 #endif
 #include "winmain.hpp"
 #include "gbh_graphics.hpp"

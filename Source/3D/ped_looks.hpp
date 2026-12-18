@@ -8,7 +8,7 @@
 // wears the clothes the 2D sprite shows.
 #pragma once
 
-#include "../renderer/models3d_draw.hpp"
+#include "models3d_draw.hpp"
 
 namespace PortPedLooks
 {

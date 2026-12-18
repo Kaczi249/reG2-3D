@@ -5,16 +5,16 @@
 // the HUD.
 #include "../port/src/autosave.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-#include "../port/src/debug3d.hpp"
+#include "3D/debug3d.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/pause_menu.hpp"
 #include "../port/src/day_night.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-#include "../port/src/frame3d.hpp"
+#include "3D/frame3d.hpp"
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/minimap.hpp"
-#include "../port/src/tpphud.hpp"
+#include "3D/tpphud.hpp"
 #endif
 #include "hud_message_priority.hpp"
 #include "hud_brief_priority.hpp"
@@ -828,9 +828,10 @@ bool Hud_Arrow::UpdateTargets()
 
 #if defined(GTA2_PORT)
 // The zoom the port adds to the original's: CAMERA ZOOM, and CAR ZOOM in a car
+bool port_InVehicle();
 static Fix16 PortArrowZoom()
 {
-    return PortCameraZoom(gGame_0x40->mLocalPlayer->mPlayerPed->get_car() ? PortCarCameraZoom(kFpOne_7064C4) : kFpOne_7064C4);
+    return PortCameraZoom(port_InVehicle() ? PortCarCameraZoom(kFpOne_7064C4) : kFpOne_7064C4);
 }
 #endif
 

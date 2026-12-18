@@ -6,8 +6,8 @@
 // (Source/Light.hpp, guarded by GTA2_PORT) — see docs-3d/UPSTREAM-3D.md. Same Light objects as the top-down view
 // uses, so the same flicker, radius and colour.
 
-#include "../Source/Light.hpp"
-#include "../renderer/gta2_api.hpp"
+#include "../Light.hpp"
+#include "gta2_api.hpp"
 
 // Light.cpp defines the grid with DEFINE_GLOBAL and exports nothing else; in the static (port) build that is a
 // plain `Light** gLightGrid`.

@@ -4,21 +4,32 @@
 # the fork's apart from that line (the ledger is docs-3d/UPSTREAM-3D.md). Nothing here is needed for the 2D game:
 # drop this file and the include line and upstream builds unchanged.
 
-# The sources of the 3D layer: the frame, the bake of the level, the agent's panel and the 3D-only helpers. They are
-# added with target_sources() instead of listing them in upstream's add_executable calls, so those lines stay as
-# upstream wrote them. The renderer side (port/renderer/models3d*.cpp, world3d*.cpp, pass3d.cpp, ...) is picked up
-# by the file(GLOB renderer_src ...) the port already has.
+# All of our own source files live in Source/3D (docs-3d/UPSTREAM-3D.md): the frame, the bake of the level, the
+# renderer side (models, world, passes, shaders, sprites) and the 3D-only helpers. They are added with
+# target_sources() instead of listing them in upstream's add_executable calls, so those lines stay as upstream wrote
+# them.
 set(RE_G2_3D_SOURCES
-    ${CMAKE_CURRENT_LIST_DIR}/src/frame3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/world3d_bake.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/debug3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/lights3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/maprenderer3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/day_night3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/lighting3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/options3d.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/src/tpphud.cpp
+    ${ROOT}/Source/3D/frame3d.cpp
+    ${ROOT}/Source/3D/world3d_bake.cpp
+    ${ROOT}/Source/3D/debug3d.cpp
+    ${ROOT}/Source/3D/lights3d.cpp
+    ${ROOT}/Source/3D/maprenderer3d.cpp
+    ${ROOT}/Source/3D/day_night3d.cpp
+    ${ROOT}/Source/3D/lighting3d.cpp
+    ${ROOT}/Source/3D/options3d.cpp
+    ${ROOT}/Source/3D/tpphud.cpp
+    ${ROOT}/Source/3D/testapi.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/src/crash_report.cpp)
+# The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).
+set(RE_G2_3D_RENDER_SOURCES
+    ${ROOT}/Source/3D/models3d.cpp
+    ${ROOT}/Source/3D/models3d_draw.cpp
+    ${ROOT}/Source/3D/pass3d.cpp
+    ${ROOT}/Source/3D/scene_shader.cpp
+    ${ROOT}/Source/3D/shader_common.cpp
+    ${ROOT}/Source/3D/tdsprites.cpp
+    ${ROOT}/Source/3D/tex_rgba.cpp
+    ${ROOT}/Source/3D/world3d.cpp)
 
 if(TARGET gta2)
     foreach(src IN LISTS RE_G2_3D_SOURCES)
@@ -26,6 +37,19 @@ if(TARGET gta2)
             target_sources(gta2 PRIVATE "${src}")
         endif()
     endforeach()
+    # Source/3D includes the port's own headers by their bare names (settings.hpp, gl_funcs.hpp, ...), the way the
+    # folders they came from did.
+    target_include_directories(gta2 PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/src
+                                            ${CMAKE_CURRENT_LIST_DIR}/renderer)
+endif()
+if(TARGET gta2gl)
+    foreach(src IN LISTS RE_G2_3D_RENDER_SOURCES)
+        if(EXISTS "${src}")
+            target_sources(gta2gl PRIVATE "${src}")
+        endif()
+    endforeach()
+    target_include_directories(gta2gl PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
+                                              ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 
 # The 3D pass writes its PNG captures with zlib (pass3d.cpp). Windows takes it from the linker's default libraries
