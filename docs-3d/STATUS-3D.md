@@ -8824,6 +8824,11 @@ The user's list from the end of turn 259 with what the sessions since then found
 17. **OPEN — Windows build with MinGW.** `port/toolchain-mingw64-clang.cmake`, which external libraries need
     fetching/building (SDL3, Enet, zlib, libarchive, unshield, bink?), try a cross build and document what is missing.
 18. **OPEN — code review, propose further improvements** for the 3D layer.
+19. **[DONE — turns 268-270]** The billboard props the user pointed at: car crusher pistons and housings
+    (`crusher_piston_142` → `obj_142.glb`, `crusher_piston_base_150` → `obj_150.glb`) and the stair roadblock
+    (`roadblock_21` → `obj_21.glb`), built by `tools/models/blender/build_props.py`, mapped in the sprite hook, with
+    `REG2_3D_TESTOBJ=<idx>[,<idx>…]` to spawn them for a check; `build_models.py` rebuilds the object props too.
+    The rest of the 173 object sprites are still billboards — more will be modelled as the user finds them.
 
 ### Notes carried over (turn 259 and later)
 
