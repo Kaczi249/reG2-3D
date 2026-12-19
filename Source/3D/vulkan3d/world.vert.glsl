@@ -1,0 +1,30 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The world pass's vertex stage in Vulkan (V1 of docs-3d/VULKAN-3D.md). The body is the GL program's own main
+// (Source/3D/shader/world_vert_main.glsl) with the camera and light projections from Source/3D/shader; only the
+// declarations differ: the frame values come from the WorldFrame block, the per-batch flags from push constants, and
+// the clip position is converted from GL's conventions at the end of the shared body (REG2_CLIP_FIX: the depth range
+// [-w, w] to Vulkan's [0, w] and the clip Y negated, so the picture is the GL picture row for row).
+#define REG2_VK_UNIFORMS 1
+#define REG2_CLIP_FIX gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; gl_Position.y = -gl_Position.y;
+#include "vulkan3d/world_frame.glsl"
+
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec2 aUv;
+layout(location = 0) out vec3 vNrm;
+layout(location = 1) out vec3 vWorld;
+layout(location = 2) out vec2 vUv;
+
+layout(push_constant) uniform WorldBatch
+{
+    float alphaTest;
+    float water;
+    float flatShade;
+    float shadowPass;
+} pc;
+#define uShadowPass (pc.shadowPass)
+
+#include "shader/camera.glsl"
+#include "shader/light.glsl"
+#include "shader/world_vert_main.glsl"

@@ -59,6 +59,38 @@ if(TARGET gta2gl AND NOT WIN32)
     target_link_libraries(gta2gl PRIVATE ZLIB::ZLIB)
 endif()
 
+# --- the shared 3D GLSL as C++ strings (task 0 of docs-3d/VULKAN-3D.md, turn 280) ----------------------------
+# The shader core, the camera and the light projections, the lighting and the world program's main bodies live in
+# Source/3D/shader/*.glsl and are compiled twice: as GLSL embedded here for the GL path, and as SPIR-V by the Vulkan
+# block below. One source, two compilers, so the two renderers cannot drift into different lights or fog.
+set(REG2_SHADER_TEXT_GEN_DIR "${CMAKE_BINARY_DIR}/reg2_shaders")
+file(MAKE_DIRECTORY "${REG2_SHADER_TEXT_GEN_DIR}")
+set(REG2_SHADER_TEXT_HEADER "${REG2_SHADER_TEXT_GEN_DIR}/reg2_shaders_text.hpp")
+set(REG2_SHADER_TEXT_DIR "${ROOT}/Source/3D/shader")
+set(REG2_SHADER_TEXT_ENTRIES
+    Core=${REG2_SHADER_TEXT_DIR}/core.glsl
+    Camera=${REG2_SHADER_TEXT_DIR}/camera.glsl
+    Light=${REG2_SHADER_TEXT_DIR}/light.glsl
+    Lighting=${REG2_SHADER_TEXT_DIR}/lighting.glsl
+    WorldVertMain=${REG2_SHADER_TEXT_DIR}/world_vert_main.glsl
+    WorldFragMain=${REG2_SHADER_TEXT_DIR}/world_frag_main.glsl)
+set(REG2_SHADER_TEXT_DEPS)
+foreach(entry IN LISTS REG2_SHADER_TEXT_ENTRIES)
+    string(FIND "${entry}" "=" eq)
+    math(EXPR after "${eq} + 1")
+    string(SUBSTRING "${entry}" ${after} -1 depPath)
+    list(APPEND REG2_SHADER_TEXT_DEPS "${depPath}")
+endforeach()
+add_custom_command(OUTPUT "${REG2_SHADER_TEXT_HEADER}"
+    COMMAND ${CMAKE_COMMAND} "-DOUT=${REG2_SHADER_TEXT_HEADER}" "-DFILES=${REG2_SHADER_TEXT_ENTRIES}"
+            -P "${ROOT}/tools/vulkan/text-to-header.cmake"
+    DEPENDS ${REG2_SHADER_TEXT_DEPS} "${ROOT}/tools/vulkan/text-to-header.cmake"
+    VERBATIM COMMENT "embedding the shared 3D GLSL")
+if(TARGET gta2gl)
+    target_sources(gta2gl PRIVATE "${REG2_SHADER_TEXT_HEADER}")
+    target_include_directories(gta2gl PRIVATE "${REG2_SHADER_TEXT_GEN_DIR}")
+endif()
+
 # --- the Vulkan 3D backend (docs-3d/VULKAN-3D.md, turn 278) ------------------------------------------------
 # The 3D view's Vulkan path: vk3d.cpp, plus the shaders in Source/3D/vulkan3d compiled to SPIR-V at build time and
 # embedded in the binary (tools/vulkan/spv-to-header.cmake) — nothing to lose next to the executable or inside an
@@ -90,7 +122,12 @@ if(TARGET gta2gl)
         file(MAKE_DIRECTORY "${REG2_VK_GENERATED_DIR}")
         set(REG2_VK_SPV_LIST)
         set(REG2_VK_HEADER_ENTRIES)
-        foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag)
+        # The Vulkan programs include the shared GLSL in Source/3D/shader (camera, light, core, lighting, the world
+        # main bodies), the same files the GL path embeds as strings: the include root is Source/3D and every shared
+        # file is a dependency of every SPIR-V output. world_frame.glsl holds the Vulkan frame block and is included by
+        # the world stages.
+        set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl")
+        foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag)
             string(REPLACE ":" ";" parts "${shader}")
             list(GET parts 0 name)
             list(GET parts 1 file)
@@ -102,12 +139,14 @@ if(TARGET gta2gl)
                 string(REPLACE "." ";" stageParts "${file}")
                 list(GET stageParts 1 stage)
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -fshader-stage=${stage} "${src}" -o "${spv}"
-                    DEPENDS "${src}" VERBATIM COMMENT "glslc ${file}.glsl")
+                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -I "${ROOT}/Source/3D" -fshader-stage=${stage}
+                            "${src}" -o "${spv}"
+                    DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 -S ${file} "${src}" -o "${spv}"
-                    DEPENDS "${src}" VERBATIM COMMENT "glslangValidator ${file}.glsl")
+                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 "-I${ROOT}/Source/3D" -S ${file} "${src}"
+                            -o "${spv}"
+                    DEPENDS "${src}" ${REG2_VK_SHADER_DEPS} VERBATIM COMMENT "glslangValidator ${file}.glsl")
             endif()
             list(APPEND REG2_VK_SPV_LIST "${spv}")
             list(APPEND REG2_VK_HEADER_ENTRIES "${name}=${spv}")

@@ -6262,6 +6262,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //                                        that turns one thing off and on in the same run
 //   shot <file.png>                      the next composed frame, answered once the file is written
 //   vksky <file.png>                     the next 3D sky from the Vulkan backend (vk3d.cpp), same camera and values
+//   vkworld <file.png>                   the next 3D world pass from the Vulkan backend (V1, docs-3d/VULKAN-3D.md)
+//   glworld <file.png>                   the GL 3D target right after the world draw, the vkworld comparison picture
 //   quit                                 exit the process
 // The commands that only poke the environment (hour, topdown, cam, camfree) write it, so every path that already
 // reads those variables - the 2D view's lighting included - sees them without a second copy of the logic.
@@ -6463,6 +6465,24 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
 #else
         snprintf(pReply, static_cast<size_t>(replySize), "err vksky: this build has no Vulkan backend");
 #endif
+        return;
+    }
+    if (strncmp(pCommand, "vkworld ", 8) == 0)
+    {
+#if defined(REG2_VK3D)
+        // The Vulkan world pass (V1): the same camera, sky and lighting the GL world draw is handed this frame.
+        PortTestApi::RequestVkWorld(pCommand + 8);
+        pReply[0] = 0;  // answered when the Vulkan world is written
+#else
+        snprintf(pReply, static_cast<size_t>(replySize), "err vkworld: this build has no Vulkan backend");
+#endif
+        return;
+    }
+    if (strncmp(pCommand, "glworld ", 8) == 0)
+    {
+        // The GL 3D target right after the world draw: the reference the Vulkan world pass is compared against.
+        PortTestApi::RequestGlWorld(pCommand + 8);
+        pReply[0] = 0;  // answered when the picture is written
         return;
     }
     {
@@ -7816,6 +7836,9 @@ void PresentTpp()
         const ProfScope prof(sProfTiming ? kProfWorld : -1);
         PortWorld3D::Draw(gl);
     }
+    // The world-only shots of the Vulkan migration's V1 check (vkworld, glworld): answered right after the world draw,
+    // before the models, the post pass and the HUD change the target.
+    PortPass3D::PumpWorldShots();
     pixelProbe("world");
     if (!getenv("REG2_3D_NOMODELS"))
     {

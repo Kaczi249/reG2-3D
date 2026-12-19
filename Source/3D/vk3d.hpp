@@ -7,6 +7,8 @@
 // Android builds all work without an import library and a machine without a Vulkan driver simply keeps the GL path.
 #pragma once
 
+#include <vector>
+
 namespace PortVk3D
 {
 // The sky pass's inputs: the camera's basis, the sun, the sky gradient and the cloud layer — the very numbers the GL
@@ -29,6 +31,10 @@ struct SkyParams
     float mHoleView;
     int mSteps;   // the cloud march: steps through the slab
     int mOctaves; // noise octaves per step
+    // The target's pixel height: the sky's per-pixel dither is hashed from gl_FragCoord, which Vulkan numbers from
+    // the top row and GL from the bottom, so the shader rebuilds the GL coordinate from this (a frame dimension,
+    // not a camera value). Zero in callers that only pass it to MakeSkyPush: SkyShot fills its own height.
+    int mPixelHeight;
 };
 
 // Creates the Vulkan instance, device and queue on first use. False (with the reason in the log) when this machine
@@ -40,4 +46,17 @@ void Shutdown();
 // Renders the sky into a Vulkan image of its own, reads it back and writes it as a PNG: the check of the Vulkan
 // path against the GL one (same camera, same sky values, so the pictures can be compared).
 bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPath);
+
+// V1 (docs-3d/VULKAN-3D.md): the world pass. The frame block is the std140 WorldFrame of
+// Source/3D/vulkan3d/world_frame.glsl (23 rows, from PortPass3D::GetWorldFrameValues); the two light tables are the
+// std140 DynLights and LampSlots blocks the GL path uploads. The sky is drawn first with the sky pipeline, then the
+// world geometry (PortWorld3D's retained batches and tiles), and the picture is read back to a PNG.
+struct WorldParams
+{
+    SkyParams mSky;
+    float mFrame[23][4];
+    std::vector<unsigned char> mDynLights;
+    std::vector<unsigned char> mLampSlots;
+};
+bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
 } // namespace PortVk3D

@@ -8,6 +8,8 @@
 #include "lighting3d.hpp"
 #include "testapi.hpp"
 
+#include <SDL3/SDL.h>
+
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -898,15 +900,13 @@ void UploadBlock(const GLFuncs& gl, GLuint* pBuffer, int* pBytes, const unsigned
     gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(binding), *pBuffer);
 }
 
-void UploadDynLights(const GLFuncs& gl)
+void BuildDynLightTable(int count, std::vector<unsigned char>& out)
 {
-    const int count = DynLightCount();
     const int groups = count / kDynLightGroup;
     // posRange 16N, colourCeil 16N, dir 16N, shadowSlot 16N, group 16G (= N bytes), count 4 rounded to 16.
     const int bytes = 65 * count + 16;
-    static std::vector<unsigned char> sBytes;
-    sBytes.assign(static_cast<size_t>(bytes), 0);
-    unsigned char* pRaw = &sBytes[0];
+    out.assign(static_cast<size_t>(bytes), 0);
+    unsigned char* pRaw = &out[0];
     const int lights = sDynamicCount < count ? sDynamicCount : count;
     for (int i = 0; i < lights; i++)
     {
@@ -951,66 +951,80 @@ void UploadDynLights(const GLFuncs& gl)
         pGroup[3] = sDynamicGroup[g][3];
     }
     *reinterpret_cast<int*>(pRaw + 65 * count) = lights;
+}
+
+void UploadDynLights(const GLFuncs& gl)
+{
+    static std::vector<unsigned char> sBytes;
+    BuildDynLightTable(DynLightCount(), sBytes);
     // The same table as last time is the common case: a pass uploads it once per program and the lights of a
     // frame do not change between its own passes, so the buffer is only refilled when something actually moved.
     if (sDynTableValid && sDynTable.size() == sBytes.size() &&
-        memcmp(&sDynTable[0], pRaw, static_cast<size_t>(bytes)) == 0)
+        memcmp(&sDynTable[0], &sBytes[0], sBytes.size()) == 0)
     {
         gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(kDynLightBinding), sDynLightBuffer);
         return;
     }
-    sDynTable.assign(pRaw, pRaw + bytes);
+    sDynTable.assign(sBytes.begin(), sBytes.end());
     sDynTableValid = true;
-    UploadBlock(gl, &sDynLightBuffer, &sDynLightBufferBytes, pRaw, bytes, kDynLightBinding);
+    UploadBlock(gl, &sDynLightBuffer, &sDynLightBufferBytes, &sBytes[0], static_cast<int>(sBytes.size()),
+                kDynLightBinding);
 }
 
-void UploadLampSlots(const GLFuncs& gl)
+void BuildLampSlotTable(std::vector<unsigned char>& out)
 {
     // LampSlots (scene_shader.cpp): kLampShadowSlots rows of 16 bytes for each of the eight arrays, in the order the
     // block declares them: index, pos, shadowPos, right, up, fwd, tan, nearFar.
     const int arrayBytes = kLampShadowSlots * 16;
-    static unsigned char sBytes[kLampShadowSlots * 8 * 16];
-    memset(sBytes, 0, sizeof(sBytes));
+    out.assign(static_cast<size_t>(kLampShadowSlots) * 8u * 16u, 0);
+    unsigned char* pRaw = &out[0];
     for (int slot = 0; slot < kLampShadowSlots; slot++)
     {
         const LampSlot& lamp = sLampSlots[slot];
         const bool active = sLampShadowCreated && lamp.mActive;
         const int row = slot * 16;
-        *reinterpret_cast<int*>(sBytes + row) = active ? lamp.mIndex : -1;
-        float* pPos = reinterpret_cast<float*>(sBytes + arrayBytes + row);
+        *reinterpret_cast<int*>(pRaw + row) = active ? lamp.mIndex : -1;
+        float* pPos = reinterpret_cast<float*>(pRaw + arrayBytes + row);
         pPos[0] = lamp.mPos.mX;
         pPos[1] = lamp.mPos.mY;
         pPos[2] = lamp.mPos.mZ;
-        float* pShadowPos = reinterpret_cast<float*>(sBytes + 2 * arrayBytes + row);
+        float* pShadowPos = reinterpret_cast<float*>(pRaw + 2 * arrayBytes + row);
         pShadowPos[0] = lamp.mShadowPos.mX;
         pShadowPos[1] = lamp.mShadowPos.mY;
         pShadowPos[2] = lamp.mShadowPos.mZ;
-        float* pRight = reinterpret_cast<float*>(sBytes + 3 * arrayBytes + row);
+        float* pRight = reinterpret_cast<float*>(pRaw + 3 * arrayBytes + row);
         pRight[0] = lamp.mRight.mX;
         pRight[1] = lamp.mRight.mY;
         pRight[2] = lamp.mRight.mZ;
-        float* pUp = reinterpret_cast<float*>(sBytes + 4 * arrayBytes + row);
+        float* pUp = reinterpret_cast<float*>(pRaw + 4 * arrayBytes + row);
         pUp[0] = lamp.mUp.mX;
         pUp[1] = lamp.mUp.mY;
         pUp[2] = lamp.mUp.mZ;
-        float* pFwd = reinterpret_cast<float*>(sBytes + 5 * arrayBytes + row);
+        float* pFwd = reinterpret_cast<float*>(pRaw + 5 * arrayBytes + row);
         pFwd[0] = lamp.mFwd.mX;
         pFwd[1] = lamp.mFwd.mY;
         pFwd[2] = lamp.mFwd.mZ;
-        reinterpret_cast<float*>(sBytes + 6 * arrayBytes + row)[0] = lamp.mTan;
-        float* pNearFar = reinterpret_cast<float*>(sBytes + 7 * arrayBytes + row);
+        reinterpret_cast<float*>(pRaw + 6 * arrayBytes + row)[0] = lamp.mTan;
+        float* pNearFar = reinterpret_cast<float*>(pRaw + 7 * arrayBytes + row);
         pNearFar[0] = lamp.mNear;
         pNearFar[1] = lamp.mFar;
     }
-    const int bytes = static_cast<int>(sizeof(sBytes));
-    if (sLampTableValid && sLampTable.size() == sizeof(sBytes) && memcmp(&sLampTable[0], sBytes, sizeof(sBytes)) == 0)
+}
+
+void UploadLampSlots(const GLFuncs& gl)
+{
+    static std::vector<unsigned char> sBytes;
+    BuildLampSlotTable(sBytes);
+    if (sLampTableValid && sLampTable.size() == sBytes.size() &&
+        memcmp(&sLampTable[0], &sBytes[0], sBytes.size()) == 0)
     {
         gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(kLampSlotBinding), sLampSlotBuffer);
         return;
     }
-    sLampTable.assign(sBytes, sBytes + bytes);
+    sLampTable.assign(sBytes.begin(), sBytes.end());
     sLampTableValid = true;
-    UploadBlock(gl, &sLampSlotBuffer, &sLampSlotBufferBytes, sBytes, bytes, kLampSlotBinding);
+    UploadBlock(gl, &sLampSlotBuffer, &sLampSlotBufferBytes, &sBytes[0], static_cast<int>(sBytes.size()),
+                kLampSlotBinding);
 }
 } // namespace
 
@@ -2155,6 +2169,56 @@ void ScreenSize(int* pWidth, int* pHeight)
     }
 }
 
+#if defined(REG2_VK3D)
+namespace
+{
+// The sky values the GL sky draw is handed this frame: the Vulkan backends (vksky, vkworld) render the same sky from
+// the same numbers so the two paths can be compared pixel by pixel.
+PortVk3D::SkyParams CurrentSkyParams()
+{
+    PortVk3D::SkyParams vk = {};
+    const Sun clearSun = EffectiveSun();
+    const float clearLuma = (sCurrent.mSkyHorizon.mX + sCurrent.mSkyHorizon.mY + sCurrent.mSkyHorizon.mZ) / 3.0f;
+    const float clockLuma = (clearSun.mSky.mX + clearSun.mSky.mY + clearSun.mSky.mZ) / 3.0f;
+    const float gradientScale = clearLuma > 1e-4f ? clockLuma / clearLuma : 0.0f;
+    vk.mTop[0] = sCurrent.mSkyTop.mX * gradientScale;
+    vk.mTop[1] = sCurrent.mSkyTop.mY * gradientScale;
+    vk.mTop[2] = sCurrent.mSkyTop.mZ * gradientScale;
+    vk.mHorizon[0] = clearSun.mSky.mX;
+    vk.mHorizon[1] = clearSun.mSky.mY;
+    vk.mHorizon[2] = clearSun.mSky.mZ;
+    vk.mSunDir[0] = clearSun.mToSun.mX;
+    vk.mSunDir[1] = clearSun.mToSun.mY;
+    vk.mSunDir[2] = clearSun.mToSun.mZ;
+    vk.mSunColour[0] = clearSun.mColour.mX;
+    vk.mSunColour[1] = clearSun.mColour.mY;
+    vk.mSunColour[2] = clearSun.mColour.mZ;
+    vk.mRight[0] = sCamera.mRight.mX;
+    vk.mRight[1] = sCamera.mRight.mY;
+    vk.mRight[2] = sCamera.mRight.mZ;
+    vk.mUp[0] = sCamera.mUp.mX;
+    vk.mUp[1] = sCamera.mUp.mY;
+    vk.mUp[2] = sCamera.mUp.mZ;
+    vk.mFwd[0] = sCamera.mFwd.mX;
+    vk.mFwd[1] = sCamera.mFwd.mY;
+    vk.mFwd[2] = sCamera.mFwd.mZ;
+    vk.mEye[0] = sCamera.mEye.mX;
+    vk.mEye[1] = sCamera.mEye.mY;
+    vk.mEye[2] = sCamera.mEye.mZ;
+    vk.mTanHalf = sCamera.mTanHalfFov;
+    vk.mAspect = sCamera.mAspect;
+    vk.mClouds = sCurrent.mCloudCover;
+    vk.mTime = sSkyTimeValue;
+    vk.mDay = 1.0f - Night();
+    vk.mHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr ? 1.0f : 0.0f;
+    vk.mSteps = SkySteps();
+    vk.mOctaves = SkyOctaves();
+    vk.mPixelHeight = sHeight;
+    return vk;
+}
+} // namespace
+#endif
+
 void Begin()
 {
     if (!sReady)
@@ -2214,39 +2278,7 @@ void Begin()
         PortTestApi::TakeVkSky(vkPath, sizeof(vkPath));
         if (vkPath[0])
         {
-            PortVk3D::SkyParams vk = {};
-            vk.mTop[0] = sCurrent.mSkyTop.mX * gradientScale;
-            vk.mTop[1] = sCurrent.mSkyTop.mY * gradientScale;
-            vk.mTop[2] = sCurrent.mSkyTop.mZ * gradientScale;
-            vk.mHorizon[0] = clearSun.mSky.mX;
-            vk.mHorizon[1] = clearSun.mSky.mY;
-            vk.mHorizon[2] = clearSun.mSky.mZ;
-            vk.mSunDir[0] = skySun.mToSun.mX;
-            vk.mSunDir[1] = skySun.mToSun.mY;
-            vk.mSunDir[2] = skySun.mToSun.mZ;
-            vk.mSunColour[0] = skySun.mColour.mX;
-            vk.mSunColour[1] = skySun.mColour.mY;
-            vk.mSunColour[2] = skySun.mColour.mZ;
-            vk.mRight[0] = sCamera.mRight.mX;
-            vk.mRight[1] = sCamera.mRight.mY;
-            vk.mRight[2] = sCamera.mRight.mZ;
-            vk.mUp[0] = sCamera.mUp.mX;
-            vk.mUp[1] = sCamera.mUp.mY;
-            vk.mUp[2] = sCamera.mUp.mZ;
-            vk.mFwd[0] = sCamera.mFwd.mX;
-            vk.mFwd[1] = sCamera.mFwd.mY;
-            vk.mFwd[2] = sCamera.mFwd.mZ;
-            vk.mEye[0] = sCamera.mEye.mX;
-            vk.mEye[1] = sCamera.mEye.mY;
-            vk.mEye[2] = sCamera.mEye.mZ;
-            vk.mTanHalf = sCamera.mTanHalfFov;
-            vk.mAspect = sCamera.mAspect;
-            vk.mClouds = sCurrent.mCloudCover;
-            vk.mTime = sSkyTimeValue;
-            vk.mDay = 1.0f - Night();
-            vk.mHoleView = sHoleView ? 1.0f : 0.0f;
-            vk.mSteps = SkySteps();
-            vk.mOctaves = SkyOctaves();
+            const PortVk3D::SkyParams vk = CurrentSkyParams();
             PortTestApi::VkSkyDone(PortVk3D::SkyShot(vk, sWidth, sHeight, vkPath), vkPath);
         }
     }
@@ -2531,7 +2563,11 @@ std::string LightingGlsl()
     static std::string sText;
     if (sText.empty())
     {
-        sText = PortShader::kLightingGlsl;
+        // The lighting block carries the SCENE_CORE marker: the shared surface lighting both views run. The shared
+        // text itself (Source/3D/shader/lighting.glsl) no longer has the marker, so it can also be included by the
+        // Vulkan shader right after the core file.
+        sText = "SCENE_CORE\n";
+        sText += PortShader::kLightingGlsl;
         // Every occurrence: the marker is in the comment above the #define as well as in the #define itself.
         const std::string marker = "REG2_DYN_LIGHT_COUNT";
         const std::string count = std::to_string(DynLightCount());
@@ -2730,10 +2766,213 @@ int DynamicLightCount()
     return sDynamicCount;
 }
 
+namespace
+{
+// The frame values the world, model and top-down programs receive, computed once for UploadLight and once for the
+// Vulkan world pass's frame block (GetWorldFrameValues): one source, so the two renderers cannot drift.
+struct FrameValues
+{
+    Camera mCamera;
+    Sun mSun;
+    float mNearFar[2];
+    float mShadowSoft;
+    float mModern;
+    Vec3 mLightRight, mLightUp, mLightFwd, mLightCentre;
+    float mLightDepth[2];
+    float mLightExtent;
+    float mShadowTexel;
+    float mShadowNearTexel;
+    float mLightNearExtent;
+    float mLightNearDepth[2];
+    const LampSlot* mpProjection;
+    float mLampPass;
+    float mLampShadowTexel;
+};
+
+// REG2_3D_NOSHADOWMAPS=1: the shading samples no shadow map (the sun's and the lamps' texel sizes are zero). A
+// measurement switch: the Vulkan world pass has no depth passes until V3 (docs-3d/VULKAN-3D.md), so the GL picture
+// it is compared against has to be rendered without the maps too.
+bool NoShadowMaps()
+{
+    static const bool sOn = getenv("REG2_3D_NOSHADOWMAPS") != nullptr;
+    return sOn;
+}
+
+void FillFrameValues(FrameValues* p)
+{
+    p->mCamera = sCamera;
+    p->mSun = EffectiveSun();
+    // A short near plane (0.05 cells): with true clip-space w in ProjectWorld the hardware clips geometry behind the
+    // eye, and a camera zoomed right up to the character against a wall still keeps his body in front of the near
+    // plane instead of cutting it away.
+    p->mNearFar[0] = 0.05f;
+    p->mNearFar[1] = 220.0f;
+    // The moon's own shadow is the same directional map as the sun's, only much wider: a faint light throws a
+    // diffuse penumbra, so the 5x5 PCF kernel spreads over 3.4x the texels at midnight.
+    p->mShadowSoft = 1.0f + 2.4f * sNight;
+    // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
+    // water), 0 classic (the original's flat light).
+    p->mModern = PortLighting::Modern() ? 1.0f : 0.0f;
+    p->mLightRight = sLightRight;
+    p->mLightUp = sLightUp;
+    p->mLightFwd = sLightFwd;
+    p->mLightCentre = sLightCentre;
+    const float extent = ShadowExtentCells();
+    p->mLightDepth[0] = -(extent + 20.0f);
+    p->mLightDepth[1] = extent + 20.0f;
+    p->mLightExtent = extent;
+    p->mShadowTexel =
+        (!NoShadowMaps() && sShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(ShadowSize()) : 0.0f;
+    // The near cascade is sampled only while a wider box is the sun's box (the 3D view): the top-down view already
+    // draws its own 26-cell box, so there the near map is off and the shader reads only uShadowMap.
+    const bool nearUsable = sNearShadowCreated && !sShadowNearPass && extent > kNearShadowExtent * 2.0f;
+    p->mShadowNearTexel = (!NoShadowMaps() && nearUsable && sSunShadowsEnabled)
+                              ? 1.0f / static_cast<float>(NearShadowSize())
+                              : 0.0f;
+    p->mLightNearExtent = kNearShadowExtent;
+    p->mLightNearDepth[0] = -(kNearShadowExtent + 20.0f);
+    p->mLightNearDepth[1] = kNearShadowExtent + 20.0f;
+    // The lamps' atlas and the projection of the pass being drawn: while a lamp pass is running the geometry is
+    // projected through that slot instead of the camera (uLampPass), and in the lit pass each light with a slot is
+    // shadowed by its own tile in the atlas.
+    int projectionSlot = sLampShadowPass ? sLampPassSlot : -1;
+    if (projectionSlot < 0)
+    {
+        for (int slot = 0; slot < kLampShadowSlots; slot++)
+        {
+            if (sLampSlots[slot].mActive)
+            {
+                projectionSlot = slot;
+                break;
+            }
+        }
+    }
+    p->mpProjection =
+        projectionSlot >= 0 && sLampSlots[projectionSlot].mActive ? &sLampSlots[projectionSlot] : nullptr;
+    p->mLampPass = sLampShadowPass ? 1.0f : 0.0f;
+    p->mLampShadowTexel =
+        (!NoShadowMaps() && sLampShadowCreated) ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f;
+}
+} // namespace
+
+void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
+{
+    memset(pRows, 0, sizeof(float) * kWorldFrameRows * 4);
+    FrameValues v;
+    FillFrameValues(&v);
+    const Camera& camera = v.mCamera;
+    const Sun& sun = v.mSun;
+    const LampSlot* pProjection = v.mpProjection;
+    // The rows of the WorldFrame block in Source/3D/vulkan3d/world_frame.glsl, in order.
+    pRows[0][0] = camera.mEye.mX;
+    pRows[0][1] = camera.mEye.mY;
+    pRows[0][2] = camera.mEye.mZ;
+    pRows[0][3] = v.mNearFar[0];
+    pRows[1][0] = camera.mRight.mX;
+    pRows[1][1] = camera.mRight.mY;
+    pRows[1][2] = camera.mRight.mZ;
+    pRows[1][3] = camera.mTanHalfFov;
+    pRows[2][0] = camera.mUp.mX;
+    pRows[2][1] = camera.mUp.mY;
+    pRows[2][2] = camera.mUp.mZ;
+    pRows[2][3] = camera.mAspect;
+    pRows[3][0] = camera.mFwd.mX;
+    pRows[3][1] = camera.mFwd.mY;
+    pRows[3][2] = camera.mFwd.mZ;
+    pRows[3][3] = v.mNearFar[1];
+    pRows[4][0] = sun.mToSun.mX;
+    pRows[4][1] = sun.mToSun.mY;
+    pRows[4][2] = sun.mToSun.mZ;
+    pRows[4][3] = sun.mStrength;
+    pRows[5][0] = sun.mColour.mX;
+    pRows[5][1] = sun.mColour.mY;
+    pRows[5][2] = sun.mColour.mZ;
+    pRows[5][3] = sun.mShadeLo;
+    pRows[6][0] = sun.mAmbient.mX;
+    pRows[6][1] = sun.mAmbient.mY;
+    pRows[6][2] = sun.mAmbient.mZ;
+    pRows[6][3] = sNight;
+    pRows[7][0] = sun.mSky.mX;
+    pRows[7][1] = sun.mSky.mY;
+    pRows[7][2] = sun.mSky.mZ;
+    pRows[7][3] = sCurrent.mFogDensity;
+    pRows[8][0] = v.mModern;
+    pRows[8][1] = v.mShadowSoft;
+    pRows[8][2] = sSkyTimeValue;
+    pRows[8][3] = sCurrent.mCloudCover;
+    pRows[9][0] = v.mLightRight.mX;
+    pRows[9][1] = v.mLightRight.mY;
+    pRows[9][2] = v.mLightRight.mZ;
+    pRows[9][3] = v.mLightExtent;
+    pRows[10][0] = v.mLightUp.mX;
+    pRows[10][1] = v.mLightUp.mY;
+    pRows[10][2] = v.mLightUp.mZ;
+    pRows[10][3] = v.mShadowTexel;
+    pRows[11][0] = v.mLightFwd.mX;
+    pRows[11][1] = v.mLightFwd.mY;
+    pRows[11][2] = v.mLightFwd.mZ;
+    pRows[12][0] = v.mLightCentre.mX;
+    pRows[12][1] = v.mLightCentre.mY;
+    pRows[12][2] = v.mLightCentre.mZ;
+    pRows[12][3] = v.mLightNearExtent;
+    pRows[13][0] = v.mLightDepth[0];
+    pRows[13][1] = v.mLightDepth[1];
+    pRows[13][2] = v.mLightNearDepth[0];
+    pRows[13][3] = v.mLightNearDepth[1];
+    pRows[14][0] = v.mShadowNearTexel;
+    pRows[14][1] = sReflectionClipOn ? 1.0f : 0.0f;
+    pRows[14][2] = sReflectionClipZ;
+    pRows[14][3] = ReflectionAvailable() ? 1.0f : 0.0f;
+    pRows[15][0] = pProjection ? pProjection->mShadowPos.mX : 0.0f;
+    pRows[15][1] = pProjection ? pProjection->mShadowPos.mY : 0.0f;
+    pRows[15][2] = pProjection ? pProjection->mShadowPos.mZ : 0.0f;
+    pRows[15][3] = v.mLampPass;
+    pRows[16][0] = pProjection ? pProjection->mRight.mX : 1.0f;
+    pRows[16][1] = pProjection ? pProjection->mRight.mY : 0.0f;
+    pRows[16][2] = pProjection ? pProjection->mRight.mZ : 0.0f;
+    pRows[17][0] = pProjection ? pProjection->mUp.mX : 0.0f;
+    pRows[17][1] = pProjection ? pProjection->mUp.mY : 1.0f;
+    pRows[17][2] = pProjection ? pProjection->mUp.mZ : 0.0f;
+    pRows[18][0] = pProjection ? pProjection->mFwd.mX : 0.0f;
+    pRows[18][1] = pProjection ? pProjection->mFwd.mY : 0.0f;
+    pRows[18][2] = pProjection ? pProjection->mFwd.mZ : -1.0f;
+    pRows[18][3] = v.mLampShadowTexel;
+    pRows[19][0] = pProjection ? pProjection->mNear : 0.0f;
+    pRows[19][1] = pProjection ? pProjection->mFar : 1.0f;
+    pRows[19][2] = pProjection ? pProjection->mTan : 1.0f;
+    pRows[20][0] = static_cast<float>(sWidth);
+    pRows[20][1] = static_cast<float>(sHeight);
+    // The water's clock: the GL world draw sets uTime to SDL_GetTicks()/1000 at its own draw.
+    pRows[20][2] = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+    // The fallback floor's flat colour (world3d.cpp Draw: the sun's sky times 0.55).
+    pRows[21][0] = sun.mSky.mX * 0.55f;
+    pRows[21][1] = sun.mSky.mY * 0.55f;
+    pRows[21][2] = sun.mSky.mZ * 0.55f;
+    // Row 22: the GL debug views (uCutView, uPosView, uShadowView, uLampShadowView): zero on the Vulkan path.
+}
+
+void DynLightTable(std::vector<unsigned char>* pOut)
+{
+    if (pOut)
+    {
+        BuildDynLightTable(kMaxDynLights, *pOut);
+    }
+}
+
+void LampSlotTable(std::vector<unsigned char>* pOut)
+{
+    if (pOut)
+    {
+        BuildLampSlotTable(*pOut);
+    }
+}
+
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
 {
-    const Camera& camera = sCamera;
-    const Sun sun = EffectiveSun();
+    FrameValues v;
+    FillFrameValues(&v);
+    const Camera& camera = v.mCamera;
+    const Sun& sun = v.mSun;
     // REG2_3D_LIGHTDBG=1: what the shader is actually handed, once a second. "The 3D view is darker than the top-down
     // view" is a statement about these numbers (or about the pictures' own), so they should not have to be guessed.
     if (getenv("REG2_3D_LIGHTDBG"))
@@ -2755,10 +2994,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform3f(uniforms.mFwd, camera.mFwd.mX, camera.mFwd.mY, camera.mFwd.mZ);
     gl.glUniform1f(uniforms.mTanHalf, camera.mTanHalfFov);
     gl.glUniform1f(uniforms.mAspect, camera.mAspect);
-    // A short near plane (0.05 cells): with true clip-space w in ProjectWorld the hardware clips geometry behind the
-    // eye, and a camera zoomed right up to the character against a wall still keeps his body in front of the near
-    // plane instead of cutting it away.
-    gl.glUniform2f(uniforms.mNearFar, 0.05f, 220.0f);
+    gl.glUniform2f(uniforms.mNearFar, v.mNearFar[0], v.mNearFar[1]);
     gl.glUniform3f(uniforms.mSunDir, sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ);
     // The clouds in the world's own shading: the same clock and cover the sky draws with, so a roof's shadow is
     // the shadow of the cloud that is in the sky above it.
@@ -2768,17 +3004,9 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
     gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
     gl.glUniform1f(uniforms.mNight, sNight);
-    // The moon's own shadow is the same directional map as the sun's, only much wider: a faint light throws a
-    // diffuse penumbra, so the 5x5 PCF kernel spreads over 3.4x the texels at midnight — 3 cm on the near cascade
-    // (0.39 cm texels), ~27 cm on the far box (3.4 cm texels), which is what a moonlit edge looks like. 1.0 by day
-    // keeps the sun's crisp kernel it was tuned with, and the moon's strength (frame3d.cpp, 0.28-0.42) keeps the
-    // shadow itself a soft dip instead of the noon-shaped one. (The shot of a 4x kernel that once smeared the whole
-    // 280-cell map was with the old full-strength moon: only the light's contrast, now a third of that, remains.)
-    gl.glUniform1f(uniforms.mShadowSoft, 1.0f + 2.4f * sNight);
+    gl.glUniform1f(uniforms.mShadowSoft, v.mShadowSoft);
     gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
-    // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
-    // water), 0 classic (the original's flat light).
-    gl.glUniform1f(uniforms.mModern, PortLighting::Modern() ? 1.0f : 0.0f);
+    gl.glUniform1f(uniforms.mModern, v.mModern);
     gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
     gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity);
     // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: refilling the
@@ -2789,45 +3017,22 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     }
     // The sun's box, the one the depth pass just rendered through. Without a map the texel size stays zero and the
     // shader skips the lookup, so the sun lights everything instead of going dark.
-    gl.glUniform3f(uniforms.mLightRight, sLightRight.mX, sLightRight.mY, sLightRight.mZ);
-    gl.glUniform3f(uniforms.mLightUp, sLightUp.mX, sLightUp.mY, sLightUp.mZ);
-    gl.glUniform3f(uniforms.mLightFwd, sLightFwd.mX, sLightFwd.mY, sLightFwd.mZ);
-    const float extent = ShadowExtentCells();
-    gl.glUniform2f(uniforms.mLightDepth, -(extent + 20.0f), extent + 20.0f);
-    gl.glUniform1f(uniforms.mLightExtent, extent);
-    gl.glUniform3f(uniforms.mLightCentre, sLightCentre.mX, sLightCentre.mY, sLightCentre.mZ);
+    gl.glUniform3f(uniforms.mLightRight, v.mLightRight.mX, v.mLightRight.mY, v.mLightRight.mZ);
+    gl.glUniform3f(uniforms.mLightUp, v.mLightUp.mX, v.mLightUp.mY, v.mLightUp.mZ);
+    gl.glUniform3f(uniforms.mLightFwd, v.mLightFwd.mX, v.mLightFwd.mY, v.mLightFwd.mZ);
+    gl.glUniform2f(uniforms.mLightDepth, v.mLightDepth[0], v.mLightDepth[1]);
+    gl.glUniform1f(uniforms.mLightExtent, v.mLightExtent);
+    gl.glUniform3f(uniforms.mLightCentre, v.mLightCentre.mX, v.mLightCentre.mY, v.mLightCentre.mZ);
     gl.glUniform1i(uniforms.mShadowMap, 1);
-    gl.glUniform1f(uniforms.mShadowTexel,
-                   (sShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(ShadowSize()) : 0.0f);
-    // The near cascade is sampled only while a wider box is the sun's box (the 3D view): the top-down view already
-    // draws its own 26-cell box, so there the near map is off and the shader reads only uShadowMap.
-    const bool nearUsable = sNearShadowCreated && !sShadowNearPass && ShadowExtentCells() > kNearShadowExtent * 2.0f;
+    gl.glUniform1f(uniforms.mShadowTexel, v.mShadowTexel);
     gl.glUniform1i(uniforms.mShadowNearMap, 7);
-    gl.glUniform1f(uniforms.mShadowNearTexel,
-                   (nearUsable && sSunShadowsEnabled) ? 1.0f / static_cast<float>(NearShadowSize()) : 0.0f);
-    gl.glUniform1f(uniforms.mLightNearExtent, kNearShadowExtent);
-    gl.glUniform2f(uniforms.mLightNearDepth, -(kNearShadowExtent + 20.0f), kNearShadowExtent + 20.0f);
-    // The lamps' atlas and the projection of the pass being drawn: while a lamp pass is running the geometry is
-    // projected through that slot instead of the camera (uLampPass), and in the lit pass each light with a slot is
-    // shadowed by its own tile in the atlas.
-    int projectionSlot = sLampShadowPass ? sLampPassSlot : -1;
-    if (projectionSlot < 0)
-    {
-        for (int slot = 0; slot < kLampShadowSlots; slot++)
-        {
-            if (sLampSlots[slot].mActive)
-            {
-                projectionSlot = slot;
-                break;
-            }
-        }
-    }
-    const LampSlot* pProjection =
-        projectionSlot >= 0 && sLampSlots[projectionSlot].mActive ? &sLampSlots[projectionSlot] : nullptr;
-    gl.glUniform1f(uniforms.mLampPass, sLampShadowPass ? 1.0f : 0.0f);
+    gl.glUniform1f(uniforms.mShadowNearTexel, v.mShadowNearTexel);
+    gl.glUniform1f(uniforms.mLightNearExtent, v.mLightNearExtent);
+    gl.glUniform2f(uniforms.mLightNearDepth, v.mLightNearDepth[0], v.mLightNearDepth[1]);
+    const LampSlot* pProjection = v.mpProjection;
+    gl.glUniform1f(uniforms.mLampPass, v.mLampPass);
     gl.glUniform1i(uniforms.mLampShadowMap, 4);
-    gl.glUniform1f(uniforms.mLampShadowTexel,
-                   sLampShadowCreated ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f);
+    gl.glUniform1f(uniforms.mLampShadowTexel, v.mLampShadowTexel);
     gl.glUniform3f(uniforms.mLampPos, pProjection ? pProjection->mShadowPos.mX : 0.0f,
                    pProjection ? pProjection->mShadowPos.mY : 0.0f, pProjection ? pProjection->mShadowPos.mZ : 0.0f);
     gl.glUniform3f(uniforms.mLampRight, pProjection ? pProjection->mRight.mX : 1.0f,
@@ -2843,6 +3048,70 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     if (uniforms.mLampBlock >= 0)
     {
         UploadLampSlots(gl);
+    }
+}
+
+namespace
+{
+// Writes the 3D colour target as it stands (RGBA PNG, top-down): the reference picture the Vulkan world pass is
+// compared with in the V1 check (glworld).
+bool DumpWorldTarget(const char* pPath)
+{
+    if (!sReady || !pPath || !*pPath)
+    {
+        return false;
+    }
+    const GLFuncs& gl = Funcs();
+    std::vector<unsigned char> pixels(static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
+    GLint previousFbo = 0;
+    gl.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
+    gl.glReadBuffer(GL_COLOR_ATTACHMENT0);
+    gl.glReadPixels(0, 0, sWidth, sHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
+    return WritePng(pPath, pixels, sWidth, sHeight, true);
+}
+} // namespace
+
+void PumpWorldShots()
+{
+    char path[1024];
+    // vkworld: the Vulkan world pass with this frame's camera, sky and lighting.
+    PortTestApi::TakeVkWorld(path, sizeof(path));
+    if (path[0])
+    {
+#if defined(REG2_VK3D)
+        PortVk3D::WorldParams vk = {};
+        vk.mSky = CurrentSkyParams();
+        GetWorldFrameValues(vk.mFrame);
+        // V1 has no depth passes and no reflection target yet (V3/V4 of docs-3d/VULKAN-3D.md): the same state the GL
+        // comparison is rendered in with REG2_3D_NOSHADOWMAPS and REG2_3D_NOWATERREFLECT.
+        vk.mFrame[10][3] = 0.0f; // uShadowTexel
+        vk.mFrame[14][0] = 0.0f; // uShadowNearTexel
+        vk.mFrame[14][1] = 0.0f; // uReflectionClipOn
+        vk.mFrame[14][2] = 0.0f; // uReflectionClipZ
+        vk.mFrame[14][3] = 0.0f; // uReflectionOn
+        vk.mFrame[15][3] = 0.0f; // uLampPass
+        vk.mFrame[18][3] = 0.0f; // uLampShadowTexel
+        vk.mFrame[22][0] = 0.0f; // uCutView
+        vk.mFrame[22][1] = 0.0f; // uPosView
+        vk.mFrame[22][2] = 0.0f; // uShadowView
+        vk.mFrame[22][3] = 0.0f; // uLampShadowView
+        DynLightTable(&vk.mDynLights);
+        LampSlotTable(&vk.mLampSlots);
+        const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
+        fprintf(stderr, "[vk3d] world %dx%d -> %s (%s)\n", sWidth, sHeight, path, ok ? "ok" : "failed");
+        PortTestApi::VkWorldDone(ok, path);
+#else
+        PortTestApi::VkWorldDone(false, path);
+#endif
+    }
+    // glworld: the GL 3D target right after the world draw (before the models, the post pass and the HUD).
+    PortTestApi::TakeGlWorld(path, sizeof(path));
+    if (path[0])
+    {
+        const bool ok = DumpWorldTarget(path);
+        PortTestApi::GlWorldDone(ok, path);
     }
 }
 

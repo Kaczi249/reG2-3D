@@ -1,4 +1,6 @@
 #include "world3d.hpp"
+
+#include "reg2_shaders_text.hpp"
 // reG2-3D: the shader core both views share (lighting, water, fog)
 #include "scene_shader.hpp"
 #include <SDL3/SDL.h>
@@ -147,6 +149,17 @@ bool sPickMarkerSet = false;
 // A copy of every batch's vertices, so a pick can name the batch a triangle belongs to instead of guessing from its
 // bounding box. 26 MB, and only a run that asks for a pick pays it.
 std::vector<std::vector<Vertex> > sBatchVerts;
+// The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the CPU copy of the level's vertices (shared with the pick path)
+// and the tile pixels, kept only when the run starts with REG2_3D_VULKAN.
+bool sVulkanData;
+std::map<const void*, int> sVulkanTileIndex;
+std::vector<std::vector<unsigned int> > sVulkanTilePixels;
+std::vector<int> sVulkanTileWidth;
+std::vector<int> sVulkanTileHeight;
+std::vector<VulkanVertex> sVulkanGround;
+std::vector<VulkanVertex> sVulkanOcean;
+const void* sVulkanVoidKey;
+int sVoidTileIndex = -1;
 float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
 std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
@@ -228,7 +241,7 @@ GeometryReport sReport;
 
 const char* const kAttributes[3] = {"aPos", "aNrm", "aUv"};
 
-const char* kVS =
+const std::string kVS = std::string(
     "in vec3 aPos;\n"
     "in vec3 aNrm;\n"
     "in vec2 aUv;\n"
@@ -237,23 +250,7 @@ const char* kVS =
     "out vec2 vUv;\n"
     "uniform float uShadowPass;\n"
     "CAMERA_GLSL"
-    "LIGHT_GLSL"
-    "void main()\n"
-    "{\n"
-    "  vec3 dir;\n"
-    "  // A depth-only pass from the sun's side shares the geometry and nothing else.\n"
-    "  // It writes the surface where it is, with no push along the normal: that push (0.04 for grazing angles, when\n"
-    "  // the sun could still drop to 0.35) slid every wall sideways off its floor edge and opened a hairline crack at\n"
-    "  // each wall foot and corner, which showed in the top-down shadow mask as a thin lit streak in the shade. The\n"
-    "  // sun stays above 0.78 now, so the push has nothing left to fix.\n"
-    "  vec3 shadowPos = aPos;\n"
-    // 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
-    "  gl_Position = uShadowPass > 1.5 ? ProjectLamp(shadowPos) :\n"
-    "                (uShadowPass > 0.5 ? ProjectLight(shadowPos) : ProjectWorld(aPos, dir));\n"
-    "  vWorld = aPos;\n"
-    "  vNrm = aNrm;\n"
-    "  vUv = aUv;\n"
-    "}\n";
+    "LIGHT_GLSL") + PortShaderText::kWorldVertMain;
 
 // The depth passes (the sun's/moon's box and every lamp tile) cast silhouettes only: a vertex stage that projects and
 // a fragment stage that writes the tile's alpha test and nothing else. The old path ran the full world shader in
@@ -286,7 +283,7 @@ const char* kDepthFS =
     "  oColour = vec4(1.0);\n"
     "}\n";
 
-const char* kFS =
+const std::string kFS = std::string(
     "in vec3 vNrm;\n"
     "in vec3 vWorld;\n"
     "in vec2 vUv;\n"
@@ -304,77 +301,9 @@ const char* kFS =
     "uniform float uShadowView;\n"
     "uniform float uLampShadowView;\n"
     "out vec4 oColour;\n"
-    "LIGHTING_GLSL"
-    "void main()\n"
-    "{\n"
-    // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
-    "  {\n"
-    "    vec3 gn = cross(dFdx(vWorld), dFdy(vWorld));\n"
-    "    gFacetNormal = dot(gn, gn) > 1e-24 ? normalize(gn) : normalize(vNrm);\n"
-    "  }\n"
-    "  if (uShadowPass > 0.5)\n"
-    "  {\n"
-    "    // A tile the game draws as a cut-out (fence, railing, scaffolding, a lamp with a hole in it) must not cast\n"
-    "    // the shadow of a solid block: the depth pass reads the same alpha the visible pass does and drops the\n"
-    "    // transparent pixels, so the sun passes through the gaps. Opaque tiles take the fast path and never sample.\n"
-    "    if (uAlphaTest > 0.5 && texture(uTile, vUv).a < 0.5) { discard; }\n"
-    "    oColour = vec4(1.0);\n"
-    "    return;\n"
-    "  }\n"
-    "  // Planar reflection pass: everything at or below the water plane (including the water surface itself) is cut,\n"
-    "  // so the mirror target holds only what stands above the water.\n"
-    "  if (uReflectionClipOn > 0.5 && vWorld.z < uReflectionClipZ) { discard; }\n"
-    "  // REG2_3D_SHADOWVIEW: the shadow term itself, white lit and black shadowed. A shadow that never arrives looks\n"
-    "  // exactly like a shadow that was never computed; this tells them apart at a glance.\n"
-    "  if (uShadowView > 0.5) { vec3 sn = normalize(vNrm); if (dot(sn, uEye - vWorld) < 0.0) { sn = -sn; } oColour = vec4(vec3(SceneShadow(vWorld, sn, max(dot(sn, uSunDir), 0.0))), 1.0); return; }\n"
-    // REG2_3D_LAMPSHADOWVIEW: the lamp shadow terms (0 shadowed, 1 lit) — what night shadows are made of.
-    "  if (uLampShadowView > 1.5) { float d = LampShadowDepth(vWorld, 0); oColour = vec4(d < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(d), 1.0); return; }\n"
-    "  if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s)); } } oColour = vec4(vec3(sh), 1.0); return; }\n"
-    "  if (uFlat > 0.5) { float d = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453); oColour = vec4(FogAndFade(uFlatColour * (0.78 + 0.44 * d), vWorld), 1.0); return; }\n"
-    "  vec4 texel = texture(uTile, vUv);\n"
-    "  // A tile the game draws with a cut-out: lamp posts, fences, scaffolding. The rest are opaque even where the\n"
-    "  // palette's entry has no alpha, so the test only runs for the batches the game flagged.\n"
-    "  // REG2_3D_CUTVIEW=2: magenta for every fragment of a cut-out batch, before the alpha test, so a surface that\n"
-    "  // survives the discard can still be told from a batch that is not a cut-out at all.\n"
-    "  if (uCutView > 1.5 && uAlphaTest > 0.5) { oColour = vec4(0.0, 1.0, 1.0, 1.0); return; }\n"
-    "  // REG2_3D_POSVIEW: the world position itself, 1/256 of a cell per step, so a pixel can be asked where it is\n"
-    "  // instead of guessed from the picture.\n"
-    "  if (uPosView > 0.5) { oColour = vec4(fract(vWorld.x), fract(vWorld.y), fract(vWorld.z), 1.0); return; }\n"
-    "  if (uAlphaTest > 0.5 && texel.a < 0.5) { discard; }\n"
-    "  // REG2_3D_CUTVIEW: everything drawn by a tile the game marks as a cut-out comes out magenta. A surface that\n"
-    "  // is in the wrong place can then be told from the batch it came from instead of from its colour.\n"
-    "  if (uCutView > 0.5 && uAlphaTest > 0.5) { oColour = vec4(1.0, 0.0, 1.0, 1.0); return; }\n"
-    // A roof lid is a horizontal face the map draws for the view from above: from the street the camera sits under
-    // it and its art fills the sky over the building (the flat brown "ceiling" over a chamfered corner). The winding
-    // carries the face's own side — the map's lids wind up, the bake's soffits wind down — so an exactly horizontal
-    // opaque face is dropped when the eye is on the wrong side of it. Cut-out art (a hanging lamp, an awning, the
-    // overhead cables) and ramps (their top is the only face the map has) stay two-sided.
-    "  if (uAlphaTest < 0.5 && abs(vNrm.z) > 0.999) { if (vNrm.z * (uEye.z - vWorld.z) < 0.0) { discard; } }\n"
-    // The tile's own art, exactly as the original draws it: no decode, no tonemap, no grade, no procedural layer on
-    // top of it (no invented grain on grass, no damp patches on the road, no relief faked out of the pixels). What
-    // the 3D view adds is the sun's shape and its shadows — in Shade — and the fog.
-    "  vec3 art = texel.rgb;\n"
-    "  vec3 n = normalize(vNrm);\n"
-    // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
-    // stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
-    "  float specTint = SceneSpecularMap(art, 0.035);\n"
-    "  float shininess = 24.0;\n"
-    "  // Water (modern lighting only, like the top-down pass): the tile's art stays, directional wave trains turn\n"
-    "  // the normal, the specular map modulates the sun's glint and a Fresnel term pulls the sky into it at grazing\n"
-    "  // angles — the one surface the map has that reflects. In classic mode (uModern 0) the tile is left flat.\n"
-    "  if (uWater > 0.5 && uModern > 0.5)\n"
-    "  {\n"
-    // The ripple, the Fresnel and the glint are SceneWater in the shared core (port/renderer/scene_shader.cpp).
-    "    vec3 waterN;\n"
-    "    art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);\n"
-    "    n = waterN;\n"
-    "  }\n"
-    "  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, 1.0);\n"
-    "  vec3 outv = FogAndFade(lit, vWorld);\n"
-    "  oColour = vec4(clamp(outv, 0.0, 1.0), 1.0);\n"
-    "}\n";
+    "LIGHTING_GLSL") + PortShaderText::kWorldFragMain;
 
-std::string WithIncludes(const char* body)
+std::string WithIncludes(const std::string& body)
 {
     std::string out(body);
     const size_t camera = out.find("CAMERA_GLSL");
@@ -406,6 +335,8 @@ bool EnsureProgram(const GLFuncs& gl)
     {
         return false;
     }
+    sVulkanData = getenv("REG2_3D_VULKAN") != nullptr;
+    sVulkanGround.clear();
     const std::string vs = WithIncludes(kVS);
     const std::string fs = WithIncludes(kFS);
     const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
@@ -496,6 +427,14 @@ bool EnsureProgram(const GLFuncs& gl)
     gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
                     GL_STATIC_DRAW);
     sGroundCount = static_cast<int>(ground.size());
+    if (sVulkanData)
+    {
+        sVulkanGround.resize(ground.size());
+        for (size_t v = 0; v < ground.size(); v++)
+        {
+            memcpy(&sVulkanGround[v].mPos[0], ground[v].mPos, sizeof(float) * 8);
+        }
+    }
     // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
     // where our attributes are not enabled, and the quad never reached the screen at all.
     gl.glGenVertexArrays(1, &sGroundVao);
@@ -557,6 +496,14 @@ static void EnsureOcean(const GLFuncs& gl, float z)
         };
         const Vertex quad[6] = {v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y0), v(x1, y1), v(x0, y1)};
         verts.insert(verts.end(), quad, quad + 6);
+    }
+    if (sVulkanData)
+    {
+        sVulkanOcean.resize(verts.size());
+        for (size_t v = 0; v < verts.size(); v++)
+        {
+            memcpy(&sVulkanOcean[v].mPos[0], verts[v].mPos, sizeof(float) * 8);
+        }
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
     gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0], GL_DYNAMIC_DRAW);
@@ -1436,6 +1383,14 @@ void Reset()
     sBatchWater.clear();
     sBatchGrass.clear();
     sBatchRoad.clear();
+    sBatchVerts.clear();
+    sVulkanTileIndex.clear();
+    sVulkanTilePixels.clear();
+    sVulkanTileWidth.clear();
+    sVulkanTileHeight.clear();
+    sVulkanGround.clear();
+    sVulkanOcean.clear();
+    sVoidTileIndex = -1;
     // The paving texture went with the rest: leaving the old id behind made the floor pass bind a deleted name, which
     // is a driver-side crash rather than a stuck texture.
     sVoidTexture = 0;
@@ -1548,6 +1503,13 @@ bool Build(const GLFuncs& gl, TileLoader loader)
 {
     DumpTrianglesNear();
     sGl = &gl;
+    // REG2_3D_VULKAN (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
+    sVulkanData = sVulkanData || getenv("REG2_3D_VULKAN") != nullptr;
+    sVulkanTileIndex.clear();
+    sVulkanTilePixels.clear();
+    sVulkanTileWidth.clear();
+    sVulkanTileHeight.clear();
+    sVoidTileIndex = -1;
     // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
     // not be cut, or the map gets holes that are not in the art.
     sTileHasHoles.clear();
@@ -1736,7 +1698,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     int uploaded = 0;
     int skipped = 0;
     float sVoidArea = 0.0f;
-    const void* sVoidKey = nullptr;
+    sVulkanVoidKey = nullptr;
     int flatTiles = 0;
     int verticalBatches = 0;
     int debugLines = 0;
@@ -1780,7 +1742,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             if (area > sVoidArea)
             {
                 sVoidArea = area;
-                sVoidKey = pKey;
+                sVulkanVoidKey = pKey;
             }
         }
         gl.glGenBuffers(1, &batch.mVbo);
@@ -1822,7 +1784,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             }
             sBatchRoad.push_back(road);
         }
-        if (getenv("REG2_3D_PICK"))
+        if (getenv("REG2_3D_PICK") || sVulkanData)
         {
             sBatchVerts.push_back(verts);
         }
@@ -1906,6 +1868,13 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         sTextures[pTileKey] = id;
         TilesUploaded++;
+        if (sVulkanData)
+        {
+            sVulkanTileIndex[pTileKey] = static_cast<int>(sVulkanTilePixels.size());
+            sVulkanTilePixels.push_back(std::vector<unsigned int>(pPixels, pPixels + pixelCount));
+            sVulkanTileWidth.push_back(source.mWidth);
+            sVulkanTileHeight.push_back(source.mHeight);
+        }
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
         // left one corner in each, and from there every following triple in both areas was shifted by a corner and
@@ -1952,8 +1921,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     sTileFlat = flatTiles;
     fprintf(stderr, "[render3d] tiles: %d uploaded, %d unresolved, %d flat, %d of %d batches are vertical\n",
             uploaded, skipped, flatTiles, verticalBatches, uploaded + skipped);
-    sVoidTexture = sVoidKey ? sTextures[sVoidKey] : 0;
+    sVoidTexture = sVulkanVoidKey ? sTextures[sVulkanVoidKey] : 0;
     fprintf(stderr, "[render3d] void paving: %s\n", sVoidTexture ? "a real road tile" : "flat shade, no tile found");
+    {
+        std::map<const void*, int>::const_iterator voidTile = sVulkanTileIndex.find(sVulkanVoidKey);
+        sVoidTileIndex = voidTile == sVulkanTileIndex.end() ? -1 : voidTile->second;
+    }
     int vertices = 0;
     for (size_t i = 0; i < sBatches.size(); i++)
     {
@@ -3186,15 +3159,99 @@ void Draw(const GLFuncs& gl)
         }
     }
 }
+
+int VulkanBatchCount()
+{
+    if (!sVulkanData || sBatchVerts.size() != sBatches.size())
+    {
+        return 0;
+    }
+    return static_cast<int>(sBatches.size());
+}
+
+bool VulkanBatchAt(int index, VulkanBatch* pOut)
+{
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sBatches.size() ||
+        static_cast<size_t>(index) >= sBatchVerts.size())
+    {
+        return false;
+    }
+    const Batch& batch = sBatches[static_cast<size_t>(index)];
+    const std::vector<Vertex>& verts = sBatchVerts[static_cast<size_t>(index)];
+    pOut->mVertices = verts.empty() ? nullptr : reinterpret_cast<const VulkanVertex*>(&verts[0]);
+    pOut->mVertexCount = batch.mVertexCount;
+    std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sBatchTexture[static_cast<size_t>(index)]);
+    pOut->mTexture = tile == sVulkanTileIndex.end() ? -1 : tile->second;
+    pOut->mAlpha = sBatchAlpha[static_cast<size_t>(index)];
+    pOut->mWater = sBatchWater[static_cast<size_t>(index)];
+    pOut->mFlat = false;
+    memcpy(pOut->mMin, batch.mMin, sizeof(float) * 3);
+    memcpy(pOut->mMax, batch.mMax, sizeof(float) * 3);
+    memcpy(pOut->mCentre, batch.mCentre, sizeof(float) * 3);
+    pOut->mRadius = batch.mRadius;
+    return true;
+}
+
+int VulkanTileCount()
+{
+    return static_cast<int>(sVulkanTilePixels.size());
+}
+
+bool VulkanTileAt(int index, VulkanTile* pOut)
+{
+    if (!pOut || index < 0 || static_cast<size_t>(index) >= sVulkanTilePixels.size())
+    {
+        return false;
+    }
+    pOut->mPixels = &sVulkanTilePixels[static_cast<size_t>(index)][0];
+    pOut->mWidth = sVulkanTileWidth[static_cast<size_t>(index)];
+    pOut->mHeight = sVulkanTileHeight[static_cast<size_t>(index)];
+    return true;
+}
+
+bool VulkanGround(VulkanBatch* pOut)
+{
+    if (!pOut || sVulkanGround.empty())
+    {
+        return false;
+    }
+    memset(pOut, 0, sizeof(VulkanBatch));
+    pOut->mVertices = &sVulkanGround[0];
+    pOut->mVertexCount = static_cast<int>(sVulkanGround.size());
+    pOut->mTexture = sVoidTileIndex;
+    pOut->mFlat = sVoidTileIndex < 0 || sVoidTexture == 0;
+    return true;
+}
+
+bool VulkanOcean(VulkanBatch* pOut)
+{
+    if (!pOut || sVulkanOcean.empty())
+    {
+        return false;
+    }
+    int waterTile = -1;
+    for (size_t i = 0; i < sBatchWater.size() && i < sBatchTexture.size(); i++)
+    {
+        if (!sBatchWater[i])
+        {
+            continue;
+        }
+        std::map<const void*, int>::const_iterator tile = sVulkanTileIndex.find(sBatchTexture[i]);
+        if (tile != sVulkanTileIndex.end())
+        {
+            waterTile = tile->second;
+            break;
+        }
+    }
+    if (waterTile < 0)
+    {
+        return false;
+    }
+    memset(pOut, 0, sizeof(VulkanBatch));
+    pOut->mVertices = &sVulkanOcean[0];
+    pOut->mVertexCount = static_cast<int>(sVulkanOcean.size());
+    pOut->mTexture = waterTile;
+    pOut->mWater = true;
+    return true;
+}
 } // namespace PortWorld3D
-
-
-
-
-
-
-
-
-
-
-

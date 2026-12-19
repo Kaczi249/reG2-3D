@@ -58,7 +58,7 @@ frame to the GL frame.
 | stage | content | state |
 |---|---|---|
 | V0 | instance/device/queue, SPIR-V build + embed, off-screen colour target, the sky pipeline, read-back, the `vksky` test command | **done (turn 278)** |
-| V1 | the world pass: batches as `VkBuffer`s, the world shader in Vulkan flavour (`kCameraGlsl` + core + lighting tables), the camera/light uniform buffers | next |
+| V1 | the world pass: batches as `VkBuffer`s, the world shader in Vulkan flavour (`kCameraGlsl` + core + lighting tables), the camera/light uniform buffers | **done (turn 280)** — `vkworld` / `glworld` |
 | V2 | the model pass: the GLB meshes and instances (per-instance push constants), skinning (`uBones`), materials, sprites | |
 | V3 | the depth passes: sun far/near maps and the lamp shadow atlas | |
 | V4 | post pass + composite into the GL frame; `REG2_3D_VULKAN=1` chooses the backend per pass, GL stays the fallback | |
@@ -86,6 +86,111 @@ Verified on this machine (RX 9070 XT, RADV 1.4.363 vs the game's GLES 3.2 path t
 of the Vulkan sky agree to a mean absolute difference of **0.55/255** (the means per channel within 1.1), the
 remaining pixels being cloud drift between the two frames (the cloud clock advances) and the building silhouettes
 that only the GL frame has: the Vulkan path renders the same sky with the same numbers.
+
+## V1 — what turn 280 ships
+
+The first half of task 0 and the whole world pass, verified against the GL 3D target with the `vkworld` / `glworld`
+commands.
+
+### Task 0, part 1 — the shared GLSL lives in `Source/3D/shader/`
+
+The shared text moved out of the C++ string literals into files both compilers read:
+
+| file | content | used by |
+|---|---|---|
+| `shader/core.glsl` | the lighting core: `SceneLightContribution`, `SceneAmbient`, `SceneSpecular`, `SceneSpecularMap`, `SceneWater`, `SceneFog`, the shadow taps, the cloud layer, the lamp slots (`LampSlots` block) | GL top-down scene shader, GL world/models/tdsprites, Vulkan world |
+| `shader/camera.glsl` | `ProjectWorld` | GL vertex shaders, Vulkan world |
+| `shader/light.glsl` | `ProjectLamp`, `ProjectLight` | GL vertex shaders, Vulkan world (and its depth variant when V3 arrives) |
+| `shader/lighting.glsl` | `kMaxDynLights`/`kDynGroups`, the `DynLights` block, `Shade`, `FogAndFade` | GL world/models, Vulkan world |
+| `shader/world_vert_main.glsl` | the world vertex `main` | GL `render3d/world` (`kVS`), Vulkan `world.vert.glsl` |
+| `shader/world_frag_main.glsl` | the world fragment `main` (with the `REG2_3D_*VIEW` debug branches) | GL `render3d/world` (`kFS`), Vulkan `world.frag.glsl` |
+
+* The GL path embeds the files as strings through `tools/vulkan/text-to-header.cmake` →
+  `${CMAKE_BINARY_DIR}/reg2_shaders/reg2_shaders_text.hpp` (`namespace PortShaderText`, one `char[]` per file); the
+  shader-construction code in `scene_shader.cpp`, `shader_common.cpp` and `world3d.cpp` stays as it was — the
+  `SCENE_CORE`/`CAMERA_GLSL`/`LIGHT_GLSL`/`LIGHTING_GLSL` markers and the `WithCore` substitutions are unchanged.
+  `PortPass3D::LightingGlsl()` now prepends the `SCENE_CORE` marker itself (the shared `lighting.glsl` has none, so the
+  Vulkan fragment stage can include the core and the lighting files side by side).
+* The uniform declarations in the shared files sit inside `#ifndef REG2_VK_UNIFORMS … #endif`. The GL path leaves the
+  macro undefined and gets the plain uniforms it always had. The Vulkan shaders define it, declare their own
+  `WorldFrame` std140 block (`vulkan3d/world_frame.glsl`) and alias every uniform name to a block member with `#define`
+  (members carry an `m` prefix and the block instance is `wf`, because `f` is also a local variable inside
+  `ShadowLampSlot`).
+* The two std140 blocks are shared as they are: `REG2_LAMP_BLOCK_LAYOUT` / `REG2_DYN_BLOCK_LAYOUT` default to
+  `layout(std140)` for GL and are `layout(set = 0, binding = 8/7, std140)` on Vulkan; `REG2_DYN_LIGHT_COUNT` is 256
+  (the Vulkan desktop count), `REG2_PCF_RADIUS` 2 and `REG2_CLOUD_SHADOW` 1 are the constants the SPIR-V module is
+  compiled with (the GL path still substitutes the device values at run time).
+* The world vertex body ends with `REG2_CLIP_FIX`: empty on GL, and on Vulkan
+  `gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; gl_Position.y = -gl_Position.y;` — the GL clip volume's
+  depth range `[-w, w]` remapped to Vulkan's `[0, w]` plus the clip-Y convention of *Design*.
+* Build: `port/cmake3d.cmake` generates the text header unconditionally (the GL path needs it even without Vulkan) and
+  compiles `vulkan3d/world.vert.glsl` / `world.frag.glsl` next to the sky, with `-I Source/3D` and every shared file
+  as a dependency (plus `vulkan3d/world_frame.glsl`, which is not in `Source/3D/shader` — its dependency had to be
+  added explicitly after a rename of its block instance went unnoticed by the build).
+
+Still in C++ strings (the rest of task 0, to do with the stage that moves each program): the model shaders
+(`models3d_draw.cpp`), `tdsprites.cpp`, the sky (`pass3d.cpp kSkyVS/kSkyFS` — already copied in
+`vulkan3d/sky.*.glsl`), the depth pair (`world3d.cpp kDepthVS/kDepthFS`) and `kPostFS`/`kPresentFS`.
+
+### The world pass (V1)
+
+* **Values.** `PortPass3D::FillFrameValues` computes the per-frame numbers once; `UploadLight` pushes them through
+  `glUniform` and `GetWorldFrameValues` (new in `pass3d.hpp`) packs the same numbers into the 23 rows of the
+  `WorldFrame` block in the order `vulkan3d/world_frame.glsl` declares:
+  eye/near, right/tanHalf, up/aspect, fwd/far, sunDir/sunStrength, sunColour/shadeLo, ambient/night, sky/fog,
+  modern/shadowSoft/cloudTime/cloudCover, lightRight/extent, lightUp/shadowTexel, lightFwd, lightCentre/nearExtent,
+  lightDepth+nearDepth, shadowNearTexel/reflectionClip/flags, lampPos/lampPass, lampRight, lampUp,
+  lampFwd/lampShadowTexel, lampNearFar/lampTan, screenSize/waterTime, flatColour, cutView/posView/shadowView/lampShadowView.
+  The two light tables are exposed as `DynLightTable` / `LampSlotTable` (the exact std140 bytes the GL blocks hold).
+  `REG2_3D_NOSHADOWMAPS=1` forces the three shadow texel sizes to 0 (a measurement switch: V1 has no depth maps; V3
+  removes the need).
+* **Geometry.** `Source/3D/world3d.cpp` keeps the CPU copy of the batches and the tile pixels when the run starts with
+  `REG2_3D_VULKAN=1` (`sBatchVerts` — already the pick path's 26 MB copy — and the tile pixel arrays) and exposes
+  `VulkanBatchCount/VulkanBatchAt`, `VulkanTileCount/VulkanTileAt`, `VulkanGround` (the fallback floor) and
+  `VulkanOcean` (the sea ring). `vk3d.cpp`'s `WorldShot` uploads one vertex buffer for the visible draws and one
+  texture per tile with a blit-built mip chain (mag NEAREST / min LINEAR / mip LINEAR / repeat, the GL sampler's
+  settings), draws the sky first with the existing sky pipeline (push-constant block unchanged, see below) and then the
+  world: ground, ocean, then every batch the same 8-corner box test as `PortWorld3D::Draw` keeps, in the same order.
+  Two pipelines share the world layout: opaque, and cut-out with static `depthBiasConstantFactor = -2`,
+  `depthBiasSlopeFactor = -1` (the GL `glPolygonOffset(-1, -2)`).
+* **Descriptors.** Set 0: binding 0 = `WorldFrame` UBO, 1 = `uTile` (a descriptor set per tile, plus one sampling a
+  dummy 1x1 texture), 2 = `uShadowMap`, 3 = `uShadowNearMap`, 4 = `uLampShadowMap`, 5 = `uWaterSpecMap`
+  (`PortScene::WaterSpecularPixels`, the same generator the GL texture uses), 6 = `uReflectionTex` (all four dummies in
+  V1), 7 = `DynLights`, 8 = `LampSlots`. Push constants (vertex + fragment): `alphaTest`, `water`, `flatShade`,
+  `shadowPass` (always 0 in V1).
+* **Commands.** `vkworld <png>` renders the Vulkan world pass from the next frame's camera, sky and lighting;
+  `glworld <png>` dumps the GL 3D colour target right after the world draw (`PortPass3D::PumpWorldShots`, called from
+  `frame3d.cpp` between the world and the models). `vkworld` answers `err` when the build has no Vulkan backend.
+* **Sky dither and `gl_FragCoord`.** Vulkan's `gl_FragCoord` is top-down; GL's is bottom-up, and the sky's cloud march
+  dither hashes `gl_FragCoord`. The push block's last float (`k[29]`, formerly the hole-debug flag) now carries the
+  target's pixel height (negative when `REG2_3D_HOLEVIEW` is on), and `sky.frag.glsl` rebuilds the GL coordinate
+  `vec2(gl_FragCoord.x, height - gl_FragCoord.y)` before hashing.
+* **Bugs found while verifying.** (1) `uNearFar` was aliased to `(wf.mEyeNearFar.zw)` — the near plane is in row 0's
+  `w`, the far plane in row 3's `w`, so `.zw` was `(eye.z, near)`: the world was drawn with a broken projection and
+  everything beyond a few cells disappeared. Fixed with `vec2(wf.mEyeNearFar.w, wf.mFwdFar.w)`. (2) The CMake shader
+  dependency list did not name `vulkan3d/world_frame.glsl`, so a `#define` change in it did not rebuild the SPIR-V.
+  (3) `flat` as a push-constant member is a GLSL keyword — renamed `flatShade`. (4) The `WorldFrame` block instance
+  renamed `f` → `wf` because `ShadowLampSlot` has a local `vec3 f`.
+
+### Verification (turn 280, Linux, RX 9070 XT RADV, 2560x1440)
+
+Run: `REG2_3D_VULKAN=1 REG2_3D_NOSHADOWMAPS=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`, TPP at (100,240), `hour 12`,
+`yaw 0`, `pitch 0.15`, `dist 8`. `glworld` dumps the GL 3D target after the world draw, `vkworld` the Vulkan world pass.
+
+* Overall mean absolute difference **0.85/255** (1.08 % of pixels above 24/255, all of them in the sky clouds).
+* World geometry: mean **0.002/255** on the walls, concrete, poster and ground regions (0.007 on the chain-link fence);
+  the cut-out edges differ on **20 pixels** of the near fence (coplanar depth-bias tie broken the other way).
+* Clear-sky pixels: mean **0.0026/255** — the gradient, sun and fog are the GL picture.
+* Cloud pixels: mean absolute **3.5/255** (signed mean ~+1.9 on clouds, 0 on clear sky). The cloud noise field uses
+  `fract(sin(dot(...)) * 43758.5453)` with arguments in the hundreds; the GL (Mesa GLSL) and SPIR-V compilers round
+  `sin` differently at that magnitude, so the noise lattice is not bit-identical. Deterministic and visually identical
+  (the clouds are in the same places, lit the same way); not a bug in the pass.
+* Repeatability: two `vkworld` shots differ by 0.095/255; two `glworld` shots by 0.05/255 — the dither fix made the
+  Vulkan sky stable frame to frame. `REG2_3D_VKNOCULL=1` (all 9061 batches drawn instead of 73) produces the same
+  picture, so the culling matches the GL test.
+* `vksky` still works after `MakeSkyPush` was shared with the world pass; `glworld`/`vkworld` answered in three frames.
+* Windows (`llvm-mingw`) and the Android APKs rebuilt green; the Android build has `REG2_VK3D` with the world shaders
+  embedded (the world pass is not run on the phone yet — `REG2_3D_VULKAN` is the switch).
 
 ## Open questions for the next stage
 

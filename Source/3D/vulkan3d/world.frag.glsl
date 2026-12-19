@@ -1,0 +1,44 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The world pass's fragment stage in Vulkan (V1 of docs-3d/VULKAN-3D.md). The lighting core, the lamp slots and the
+// world program's own main are the same files the GL path compiles (Source/3D/shader/core.glsl, lighting.glsl,
+// world_frag_main.glsl). The GL declarations become descriptor bindings here: the frame block, the eight samplers
+// (the tile at 1, the shadow maps at 2..4, the water specular map at 5, the reflection at 6) and the two std140
+// light tables (DynLights at 7, LampSlots at 8). The per-batch flags are push constants, shared with the vertex stage.
+#define REG2_VK_UNIFORMS 1
+#define REG2_DYN_LIGHT_COUNT 256
+// The shared core's PCF radius and cloud-shadow switch are device numbers on the GL path (turn 277); a SPIR-V module
+// is compiled once, so the Vulkan desktop values are the constants.
+#define REG2_PCF_RADIUS 2
+#define REG2_CLOUD_SHADOW 1
+#define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
+#define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
+#include "vulkan3d/world_frame.glsl"
+
+layout(location = 0) in vec3 vNrm;
+layout(location = 1) in vec3 vWorld;
+layout(location = 2) in vec2 vUv;
+layout(location = 0) out vec4 oColour;
+
+layout(set = 0, binding = 1) uniform sampler2D uTile;
+layout(set = 0, binding = 2) uniform sampler2D uShadowMap;
+layout(set = 0, binding = 3) uniform sampler2D uShadowNearMap;
+layout(set = 0, binding = 4) uniform sampler2D uLampShadowMap;
+layout(set = 0, binding = 5) uniform sampler2D uWaterSpecMap;
+layout(set = 0, binding = 6) uniform sampler2D uReflectionTex;
+
+layout(push_constant) uniform WorldBatch
+{
+    float alphaTest;
+    float water;
+    float flatShade;
+    float shadowPass;
+} pc;
+#define uShadowPass (pc.shadowPass)
+#define uAlphaTest (pc.alphaTest)
+#define uWater (pc.water)
+#define uFlat (pc.flatShade)
+
+#include "shader/core.glsl"
+#include "shader/lighting.glsl"
+#include "shader/world_frag_main.glsl"

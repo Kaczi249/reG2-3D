@@ -1,0 +1,135 @@
+// The shared core (port/renderer/scene_shader.cpp): uEye, uSunDir, uSunColour, uAmbientLight, uSkyColour,
+// uFogDensity and the surface lighting itself — the same functions the top-down view's scene shader includes.
+// The sun's box, its shadow map and its shape (ShadowCoord, SceneShadow, SceneSunTerm, uShadeLo, uModern) are
+// the shared core's now: the top-down view samples the same map with the same functions.
+// The frame's moving lights: the level's lamps and the game's light effects, the same list the top-down view adds
+// up (LightSum in gl_renderer.cpp). The 3D view keeps the strongest candidates around the character (256 on a
+// desktop): at 128 a busy night street cut off lamps about twenty cells away, so their pools popped in as the
+// player walked. How many this program holds is the count PortPass3D::DynLightCount() chose for the driver and
+// substituted for REG2_DYN_LIGHT_COUNT below (pass3d.cpp, LightingGlsl).
+#define kMaxDynLights REG2_DYN_LIGHT_COUNT
+// The grouping the CPU side fills (pass3d.hpp kDynLightGroup / kDynGroups): 16 lights per bounding sphere.
+#define kDynLightGroup 16
+#define kDynGroups (kMaxDynLights / kDynLightGroup)
+// The arrays are a std140 uniform block, not plain uniforms. As plain uniforms 256 lights were 1024 fragment
+// uniform vectors on their own (three vec4 per light plus its shadow-slot row), and a GLES 3.0 fragment stage may
+// report as few as 224 for everything: the world and model programs failed to link on the phone, which is why the
+// 3D view drew nothing there while the top-down view (a block already) kept working. A block is sized by
+// GL_MAX_UNIFORM_BLOCK_SIZE instead, and one glBufferData replaces the thousand glUniform calls of a pass.
+//
+// std140, in this order (UploadDynLights in pass3d.cpp writes exactly these offsets, 16 bytes an element):
+//   vec4 uDynPosRange[kMaxDynLights]    xyz the light, w its reach in cells
+//   vec4 uDynColourCeil[kMaxDynLights]  rgb the light, w the height it stops at
+//   vec4 uDynDir[kMaxDynLights]         xy a beam's direction, z its half width, w 1 for a beam
+//   int  uDynShadowSlot[kMaxDynLights]  the lamp shadow slot that shadows this light, or -1
+//   vec4 uDynGroup[kDynGroups]          one bounding sphere (xyz centre, w radius) per 16 lights
+//   int  uDynCount                      how many of the arrays are filled this frame
+#ifndef REG2_DYN_BLOCK_LAYOUT
+#define REG2_DYN_BLOCK_LAYOUT layout(std140)
+#endif
+REG2_DYN_BLOCK_LAYOUT uniform DynLights {
+  vec4 uDynPosRange[kMaxDynLights];
+  vec4 uDynColourCeil[kMaxDynLights];
+  vec4 uDynDir[kMaxDynLights];
+  int uDynShadowSlot[kMaxDynLights];
+  vec4 uDynGroup[kDynGroups];
+  int uDynCount;
+};
+// The original's own arithmetic: art times the level's ambient plus the lights that reach the pixel (LightSum in
+// gl_renderer.cpp), in the colours the art is drawn in. On top of it, what the top-down view has not got: the sun
+// shapes that light and a specular lobe for paint, glass, chrome and water.
+//
+// The shape is measured against a flat, sunlit surface, not against the sun's own incidence: 1.0 there, so the
+// 3D view draws a road or a roof exactly as bright as the top-down view draws the same tile at any hour (with the
+// sun at 0.1 the old ndl put the whole level at half the top-down brightness). A face turned from the sun and a
+// shadow both fall to uShadeLo; a wall facing a low sun goes a little above 1.
+vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao)
+{
+  vec3 n = normalize(normal);
+// Facing the eye, not gl_FrontFacing: the world's triangles carry a winding-derived normal whose sign is whatever
+// the block capture produced (world3d.cpp), and this camera's basis is mirrored on purpose (right = up x fwd, see
+// BuildCamera), so gl_FrontFacing says the opposite of "towards the camera" in the 3D view — it turned every
+// normal away from the eye, which made ndl 0 on every surface and the whole level uShadeLo dark (measured: the
+// 3D view drew 0.45 of the top-down brightness, at any hour, with no sun on any face).
+  if (dot(n, uEye - world) < 0.0) { n = -n; }
+// The level's ambient as a surface sees it (SceneAmbient in the shared core): roofs take the sky's light, walls
+// a little less, the undersides the bounce off the street.
+  vec3 light = SceneAmbient(n);
+  // The moving lights, with the very falloff, ceiling and beam the top-down renderer gives them (LightSum in
+  // gl_renderer.cpp): the same numbers, so a lamp lights a street the same way in both views.
+  vec3 spots = vec3(0.0);
+// The lights' own specular lobe (wet road under a street lamp, chrome and paint at night): a Blinn-Phong
+// half vector per light against the view, tinted after the loop by the material's own specular map, so a
+// matte tile stays matte and a lamp only glints where the art says the surface is shiny.
+  vec3 viewDir = normalize(uEye - world);
+  vec3 lampSpec = vec3(0.0);
+  float shadowTexelOn = uLampShadowTexel > 0.0 ? 1.0 : 0.0;
+  int lightCount = uDynCount < kMaxDynLights ? uDynCount : kMaxDynLights;
+  int groupCount = (lightCount + kDynLightGroup - 1) / kDynLightGroup;
+  for (int g = 0; g < groupCount; g++)
+  {
+// The group's bounding sphere first: the set is sorted spatially (SetDynamicLights in pass3d.cpp), so most
+// groups are nowhere near the pixel and cost one dot product instead of sixteen light tests.
+    vec4 groupBounds = uDynGroup[g];
+    vec3 toGroup = world - groupBounds.xyz;
+    if (dot(toGroup, toGroup) > groupBounds.w * groupBounds.w) { continue; }
+    int first = g * kDynLightGroup;
+    int last = first + kDynLightGroup < lightCount ? first + kDynLightGroup : lightCount;
+    for (int i = first; i < last; i++)
+    {
+// The reach test, reading only the light's position and radius: a pixel is out of reach of most of the lights,
+// and fetching their colour, ceiling, beam and shadow slot (or calling the contribution with its sqrt and
+// ceiling test) only to get a zero back was the per-pixel cost of every night frame.
+      vec4 posRange = uDynPosRange[i];
+      vec3 toLamp = posRange.xyz - world;
+      float r = max(posRange.w, 1e-6);
+      float len2 = dot(toLamp, toLamp);
+      if (len2 > r * r) { continue; }
+// The lamp itself is SceneLightContribution in the shared core — the same function the top-down scene shader
+// calls, so a street lamp lights the street identically in both views.
+      vec4 colourCeil = uDynColourCeil[i];
+      vec4 beamDir = uDynDir[i];
+      float haze = 0.0;
+      vec3 lamp = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
+                                         0.0, haze);
+// Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
+// keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
+// already resolved per light index by UploadLight, so there is no loop over the slot table here.
+      if (shadowTexelOn > 0.5)
+      {
+        int shadowSlot = uDynShadowSlot[i];
+        if (shadowSlot >= 0) { lamp *= ShadowLampSlot(world, n, shadowSlot); }
+      }
+      if (beamDir.w > 0.0) { spots += lamp; }
+      else { light += lamp; }
+      if (lamp.r + lamp.g + lamp.b > 0.002)
+      {
+        if (len2 > 1e-4)
+        {
+          vec3 hv = normalize(toLamp * inversesqrt(len2) + viewDir);
+          lampSpec += lamp * pow(max(dot(n, hv), 0.0), shininess);
+        }
+      }
+    }
+  }
+  // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
+  light += min(spots, vec3(0.6));
+// The sun's shape on this surface, and the shadow that goes with it (SceneSunTerm in the shared core): 1.0 on a
+// flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
+  float ndl = 0.0;
+  float shadow = 1.0;
+  float shape = SceneSunTerm(n, world, ndl, shadow);
+  vec3 colour = art * light * uSunColour * shape;
+  // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
+  colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
+// The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away
+// gives a glint on wet tarmac and on chrome that the flat diffuse sum never shows; a matte tile's
+// specular is near zero, so the street stays as the original paints it.
+  colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
+  return colour;
+}
+
+vec3 FogAndFade(vec3 colour, vec3 world)
+{
+  return SceneFog(colour, world);
+}

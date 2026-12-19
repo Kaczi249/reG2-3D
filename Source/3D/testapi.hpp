@@ -30,4 +30,13 @@ void ShotDone(bool ok, const char* pPath);
 void RequestVkSky(const char* pPath);
 void TakeVkSky(char* pPath, int size);
 void VkSkyDone(bool ok, const char* pPath);
+
+// `vkworld <path>` (docs-3d/VULKAN-3D.md, V1): the Vulkan world pass rendered from the next frame's camera, sky and
+// lighting, and `glworld <path>`: the GL 3D target right after the world draw, the picture it is compared against.
+void RequestVkWorld(const char* pPath);
+void TakeVkWorld(char* pPath, int size);
+void VkWorldDone(bool ok, const char* pPath);
+void RequestGlWorld(const char* pPath);
+void TakeGlWorld(char* pPath, int size);
+void GlWorldDone(bool ok, const char* pPath);
 } // namespace PortTestApi

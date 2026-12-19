@@ -699,8 +699,8 @@ longer. Both tables are std140 blocks now:
 
 | block | declared in | layout (16 bytes an element, std140) | filled by |
 |---|---|---|---|
-| `DynLights` | `Source/3D/shader_common.cpp` (`kLightingGlsl`) | 3 vec4 per light (pos+reach, colour+ceiling, beam) , then `int uDynShadowSlot[]`, then one `vec4` group sphere per 16 lights, then `int uDynCount` | `UploadDynLights` in `pass3d.cpp`, one `glBufferData` instead of ~1000 `glUniform` calls a pass |
-| `LampSlots` | `Source/3D/scene_shader.cpp` (the shared core) | 8 rows per slot: index, pos, shadowPos, right, up, fwd, tan, nearFar | `UploadLampSlots` in `pass3d.cpp` |
+| `DynLights` | `Source/3D/shader/lighting.glsl` (turn 280; was `shader_common.cpp`) | 3 vec4 per light (pos+reach, colour+ceiling, beam) , then `int uDynShadowSlot[]`, then one `vec4` group sphere per 16 lights, then `int uDynCount` | `UploadDynLights` in `pass3d.cpp`, one `glBufferData` instead of ~1000 `glUniform` calls a pass |
+| `LampSlots` | `Source/3D/shader/core.glsl` (turn 280; was `scene_shader.cpp`) | 8 rows per slot: index, pos, shadowPos, right, up, fwd, tan, nearFar | `UploadLampSlots` in `pass3d.cpp` |
 
 Both are bound per program in `PortPass3D::LookUpLight` (binding 1 and 2; the top-down renderer's own `Lights` block
 stays at 0) and are **skipped when the table did not change** since the last upload — a frame uploads its lights once
@@ -747,6 +747,23 @@ Measured on this machine (Linux, GLES 3.2 through Mesa, same code path, night TP
 tiles, vsync off, 2560x1440): desktop defaults **270 fps**, the Android profile with the same switches set by hand
 **1085 fps** — 4x less GPU time. The desktop defaults were verified pixel-identical before and after (night and day
 TPP shots, 0 pixels differing by more than 8/255).
+
+### Shared GLSL files and the Vulkan world pass (turn 280)
+
+The lighting core, the camera and light projections, the lighting/`Shade` and the world program's vertex/fragment
+`main` live in `Source/3D/shader/*.glsl` and are compiled twice: as GLSL embedded in the binary through
+`tools/vulkan/text-to-header.cmake` (`reg2_shaders_text.hpp`) for the GL path, and as SPIR-V for the Vulkan backend
+(`port/cmake3d.cmake`, `-I Source/3D`). The marker composition of the GL path (`SCENE_CORE`, `CAMERA_GLSL`,
+`LIGHT_GLSL`, `LIGHTING_GLSL`) is unchanged; the uniform declarations in the shared files are skipped on Vulkan
+(`#ifndef REG2_VK_UNIFORMS`) where `vulkan3d/world_frame.glsl` aliases the same names to its `WorldFrame` std140
+block. Models, tdsprites, the sky, the depth pair and the post/present programs are still C++ strings (see
+[VULKAN-3D.md](./VULKAN-3D.md)).
+
+The world pass (V1) is reachable through the API: `vkworld <png>` renders the world (sky + ground/ocean + batches) by
+Vulkan from the next frame's camera and lighting, `glworld <png>` dumps the GL 3D target right after the world draw —
+the two agree to 0.002/255 mean on the world geometry (see VULKAN-3D.md for the details, the cloud-hash note and the
+remaining V2–V5 work). Run it with `REG2_3D_VULKAN=1` (retains the CPU geometry) and, for the comparison,
+`REG2_3D_NOSHADOWMAPS=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
@@ -1963,6 +1980,9 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
+| `REG2_3D_VULKAN=1` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): at startup it retains the CPU copy of the world's batches and tile pixels (26 MB) so the `vkworld` API command can render the Vulkan world pass; the game frame still renders on GL (V4/V5 turn this into the per-frame backend switch) |
+| `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the GL picture the V1 Vulkan world pass (no depth maps until V3) is compared against |
+| `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |
 | `REG2_3D_LIGHTDBG=1` | prints every second what the 3D shader really gets: sun direction and colour, ambient, `shadeLo`, sky, weather |

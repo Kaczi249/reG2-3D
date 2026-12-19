@@ -9,6 +9,7 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "gl_funcs.hpp"
 
@@ -25,6 +26,10 @@ const int kWaterSpecMapUnit = 8;
 // Generated procedurally once (no game art is copied into it) and left bound on the current texture unit; 0 when the
 // GL context could not make it.
 GLuint WaterSpecularMap(const GLFuncs& gl);
+
+// The same map's pixels (RGBA8, size x size), for a renderer that needs the texels without GL (the Vulkan world
+// pass, Source/3D/vk3d.cpp): generated once, the same noise and the same encoding the GL texture holds.
+void WaterSpecularPixels(int* pSize, std::vector<unsigned char>* pPixels);
 
 // `body` with the SCENE_CORE marker replaced by the core (unchanged when the marker is absent).
 std::string WithCore(const std::string& body);

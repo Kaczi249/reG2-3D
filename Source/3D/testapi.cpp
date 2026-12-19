@@ -39,6 +39,8 @@ bool sCommandOpen;  // a command is being handled and has not answered yet
 bool sStarted;
 char sShotPath[1024];
 char sVkSkyPath[1024];
+char sVkWorldPath[1024];
+char sGlWorldPath[1024];
 
 void Send(ApiSocket client, const std::string& text)
 {
@@ -236,6 +238,56 @@ void VkSkyDone(bool ok, const char* pPath)
 {
     char answer[1200];
     snprintf(answer, sizeof(answer), ok ? "ok vksky %s" : "err vksky %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestVkWorld(const char* pPath)
+{
+    snprintf(sVkWorldPath, sizeof(sVkWorldPath), "%s", pPath ? pPath : "");
+}
+
+void TakeVkWorld(char* pPath, int size)
+{
+    if (sVkWorldPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sVkWorldPath);
+        sVkWorldPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void VkWorldDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok vkworld %s" : "err vkworld %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestGlWorld(const char* pPath)
+{
+    snprintf(sGlWorldPath, sizeof(sGlWorldPath), "%s", pPath ? pPath : "");
+}
+
+void TakeGlWorld(char* pPath, int size)
+{
+    if (sGlWorldPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sGlWorldPath);
+        sGlWorldPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void GlWorldDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok glworld %s" : "err glworld %s", pPath ? pPath : "");
     Reply(answer);
 }
 }  // namespace PortTestApi

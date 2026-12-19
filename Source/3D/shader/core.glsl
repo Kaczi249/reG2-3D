@@ -1,0 +1,529 @@
+#ifndef REG2_VK_UNIFORMS
+// The uniforms every pass that includes the core must have (the 3D pass's LIGHTING block and the top-down scene
+// shader both feed them): where the eye is, the sun's direction and its colour-scaled strength, the level's
+// ambient, the sky the fog fades to, and how thick that fog is.
+uniform vec3 uEye;
+uniform vec3 uSunDir;
+uniform vec3 uSunColour;
+uniform vec3 uAmbientLight;
+uniform vec3 uSkyColour;
+uniform float uFogDensity;
+uniform float uShadeLo;
+uniform float uModern;
+// How diffuse the directional (sun/moon) shadow is: 1 by day, wider under the moon, where a weak light throws a
+// soft penumbra instead of a hard box. `uNight` is the clock's own night weight (0 day, 1 full night).
+uniform float uShadowSoft;
+uniform float uNight;
+// How strong the directional light (the sun by day, the moon at night) is right now, 0..1: from the sun's own
+// elevation and the hour. A shadow can only take away what the light brought, so the same uShadeLo is a softer
+// shadow under a low sun or a weak moon than under a noon sun.
+uniform float uSunStrength;
+// The cloud layer's clock (seconds, the same clock the sky draws its clouds with) and how much of the sky it
+// covers right now (the weather state's cloud cover, 0..1).
+uniform float uCloudTime;
+uniform float uCloudCover;
+uniform vec3 uLightRight;
+uniform vec3 uLightUp;
+uniform vec3 uLightFwd;
+uniform vec2 uLightDepth;
+uniform float uLightExtent;
+uniform vec3 uLightCentre;
+uniform sampler2D uShadowMap;
+uniform float uShadowTexel;
+// The water specular map (PortScene::WaterSpecularMap): RG ripple normal, B specular intensity, A crest mask.
+uniform sampler2D uWaterSpecMap;
+// The planar reflection of the world in the water plane (the 3D pass renders it from the mirrored camera; alpha
+// is the coverage so a pixel with no world behind it falls back to the analytic sky reflection). uReflectionOn is
+// 0 whenever no mirror target was drawn (the top-down view, classic lighting, a frame without water).
+uniform sampler2D uReflectionTex;
+uniform float uReflectionOn;
+uniform vec2 uScreenSize;
+uniform sampler2D uShadowNearMap;
+uniform float uShadowNearTexel;
+uniform float uLightNearExtent;
+uniform vec2 uLightNearDepth;
+#endif
+// One lamp: the falloff, the height it stops at (a headlight does not light a bridge over it), and — for a lamp
+// that throws a beam — the cone plus the glow at its source, nothing behind it. This is the arithmetic the
+// top-down renderer's LightSum has always used, moved here so the 3D view cannot differ from it.
+// `haze` is the beam's own brightness: the top-down pass adds a little of it on top of the light (as a haze in
+// the air), the 3D pass lets the fog do that.
+vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, float ceiling, vec4 dir, float smoke,
+                            out float haze)
+{
+  haze = 0.0;
+  vec3 d = world - pos;
+  float d2 = dot(d, d);
+  float r = max(radius, 1e-6);
+  if (d2 > r * r) { return vec3(0.0); }
+  float dist = sqrt(d2);
+  float att = (r - dist) / r;
+  // Above the light's ceiling it fades out over 0.4 of a cell.
+  float below = max(1.0 - smoothstep(ceiling, ceiling + 0.4, world.z), smoke);
+  if (dir.w > 0.0)
+  {
+    float along = dot(d.xy, dir.xy);
+    float ahead = max(along, 0.0);
+    float sigma = max(dir.z + 0.58 * ahead, 0.05);
+    float across = max(dot(d.xy, d.xy) - along * along, 0.0);
+    float cone = exp(-ahead / (0.33 * r)) * exp(-across / (2.0 * sigma * sigma));
+    float glow = exp(-dot(d.xy, d.xy) / 0.0288);
+    float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;
+    haze = beam;
+    return colour * beam;
+  }
+  if (att > 0.0 && below > 0.0) { return colour * att * below; }
+  return vec3(0.0);
+}
+
+// The level's ambient as a surface sees it: the ambient value itself on an upward face, a little less on one
+// that faces sideways, the ground bounce on one that faces down. The top-down view is flat and takes the ambient
+// as it is (normal = up); the 3D view lets a wall and a roof read differently — but a roof takes it exactly, so a
+// road or a rooftop comes out the brightness the top-down view draws it at (tools/audit_colour.py measures it).
+vec3 SceneAmbient(vec3 normal)
+{
+  vec3 n = normalize(normal);
+// Three-way hemisphere: the sky's own colour on an upward face, a slightly dimmer horizon on a wall, and the
+// street's warm bounce on an underside — by day the bounce is the tarmac's brown, at night the cool wash of the
+// lamps. A roof still takes the level's ambient exactly (up = 1 -> sky), which is what keeps the 3D view's
+// brightness equal to the top-down draw at any hour (tools/audit_colour.py).
+  vec3 sky = uAmbientLight;
+  vec3 side = uAmbientLight * mix(vec3(0.95, 0.95, 0.97), vec3(0.90, 0.93, 1.02), uNight);
+  vec3 ground = uAmbientLight * mix(vec3(1.03, 0.95, 0.87), vec3(0.84, 0.89, 1.00), uNight);
+  float t = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
+  vec3 lower = mix(ground, side, clamp(t * 2.0, 0.0, 1.0));
+  return mix(lower, sky, clamp(t * 2.0 - 1.0, 0.0, 1.0));
+}
+
+// A Blinn-Phong lobe standing in for the sun's specular on one surface: enough for paint, glass and water.
+// `tint` is the surface's specular colour, `shininess` its roughness, `strength` how much of the sun it throws
+// back. `ndl` is the sun's own incidence and `shadow` the shadow term, so a face turned from the sun or in
+// shadow does not glint.
+vec3 SceneSpecular(vec3 normal, vec3 world, vec3 viewDir, vec3 tint, float shininess, float ndl, float shadow)
+{
+  vec3 n = normalize(normal);
+  vec3 halfDir = normalize(uSunDir + normalize(viewDir));
+  float spec = pow(max(dot(n, halfDir), 0.0), shininess) * (shininess + 8.0) / 25.0;
+// The glint belongs to the sun, so the classic mode (no sun) has none.
+  return tint * uSunColour * spec * ndl * shadow * uModern;
+}
+
+// A specular map made from the art itself: the brightness of the pixel says how shiny that bit of surface is.
+// The game's sprites and tiles are drawn already shaded — a chrome strip and a lamp lens are pale, rubber and
+// matte paint are dark — so the luminance is the specular map, with no second texture to author. `base` is the
+// material's own strength (a car's paint, a lamp lens, a tile).
+float SceneSpecularMap(vec3 art, float base)
+{
+  float luma = dot(art, vec3(0.299, 0.587, 0.114));
+  return base * (0.30 + 1.35 * smoothstep(0.30, 0.85, luma));
+}
+
+// Water: the tile's own art stays, a slow two-way swell and three warped layers of the isotropic ripple map turn
+// the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes across the
+// whole surface), the specular map modulates the sun's glint per texel, and a Schlick Fresnel pulls the sky and
+// the planar mirror pass into it at grazing angles. Returns the lit colour of the surface (the caller still runs
+// it through the fog). `time` is the pass's clock in seconds; the waves and the map are in world cells, the same
+// scale in both views. `specTint` and `shininess` come out of the specular map so the caller's SceneSpecular lobe
+// is strong and tight on the glinting cells, soft and dim elsewhere.
+vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNormal, out float specTint,
+                out float shininess)
+{
+  vec2 p = world.xy;
+  vec3 n = normalize(normal);
+  // Two slow, nearly opposite swells: the large undulation only, too long and too broad to band the surface.
+  float ph1 = dot(p, vec2(0.71, 0.70)) * 0.78 + time * 0.48;
+  float ph2 = dot(p, vec2(-0.62, 0.78)) * 0.96 - time * 0.61;
+  float hs = 0.045 * sin(ph1) + 0.032 * sin(ph2);
+  vec2 gs = 0.045 * 0.78 * cos(ph1) * vec2(0.71, 0.70) + 0.032 * 0.96 * cos(ph2) * vec2(-0.62, 0.78);
+  // Three drifting layers of the tileable ripple map at different scales; each layer is slid in its own
+  // direction and bent by the previous layer's normal, so crests meet and break into a choppy sheet rather than
+  // running in parallel lines.
+  vec4 w1 = texture(uWaterSpecMap, p * 0.105 + time * vec2(0.012, 0.007));
+  vec2 uv2 = p * 0.245 + vec2(0.37, 0.61) - time * vec2(0.021, 0.012);
+  uv2 += (w1.rg - 0.5) * 0.075;
+  vec4 w2 = texture(uWaterSpecMap, uv2);
+  vec2 uv3 = p * 0.56 + vec2(0.13, 0.29) + time * vec2(0.034, -0.022);
+  uv3 += (w2.rg - 0.5) * 0.060;
+  vec4 w3 = texture(uWaterSpecMap, uv3);
+  vec2 micro = (w1.rg * 2.0 - 1.0) * 0.85 + (w2.rg * 2.0 - 1.0) * 0.65 + (w3.rg * 2.0 - 1.0) * 0.45;
+  outNormal = normalize(n + vec3(-gs.x * 0.40, -gs.y * 0.40, 0.0) + vec3(micro.x * 0.46, micro.y * 0.46, 0.0));
+  // Crest height from the same noise layers plus the slow swell: organic patches rather than stripe fronts.
+  float hn = clamp((w1.a + w2.a * 0.8 + w3.a * 0.6) / 2.4 * 2.0 - 1.0 + hs / 0.16, -1.0, 1.0);
+  // The specular map value: the map's own bright cells plus the tile's bright pixels (the game drew whitecaps
+  // there, and a painted crest should glint more than open dark water).
+  float artLuma = dot(art, vec3(0.299, 0.587, 0.114));
+  float specMap = clamp(0.30 + 0.50 * w2.b + 0.25 * (w3.b - 0.5) + 0.30 * smoothstep(0.35, 0.85, artLuma),
+                        0.0, 1.15);
+  // The tile's art stays (a touch bluer), with deeper troughs and lighter crests; only the strongest crests get
+  // a thin whitecap, since the art already carries the foam. The swing between crest and trough is wide enough
+  // to read from a steep or top-down view, where the sun glint itself lands elsewhere.
+  vec3 deep = vec3(0.050, 0.125, 0.165);
+  vec3 shallow = vec3(0.140, 0.280, 0.320);
+  vec3 colour = art * vec3(0.86, 0.94, 1.00) * (0.94 + 0.10 * hn);
+  colour = mix(colour, deep, clamp(0.20 + 0.14 * (0.5 - 0.5 * hn), 0.0, 1.0));
+  colour += shallow * (0.03 + 0.05 * max(hn, 0.0));
+  float whitecap = smoothstep(0.74, 0.99, hn * 0.5 + 0.5 + (w2.a - 0.55) * 0.30);
+  colour = mix(colour, vec3(0.68, 0.76, 0.78), whitecap * 0.06);
+  // Schlick Fresnel and a sky reflection that brightens towards the horizon and turns bluer towards the zenith,
+  // using the reflected direction: even looking down, the wave normals bend the reflection between those two
+  // colours, so the ripples show as moving sky patches on water that the sun glint does not reach.
+  vec3 viewW = normalize(uEye - world);
+  float ndv = max(dot(outNormal, viewW), 0.0);
+  float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);
+// Without a planar mirror (the top-down view: uReflectionOn 0) the analytic sky is the only reflection the surface
+// has, and the top-down camera looks at the water from well above, where Schlick's Fresnel is a few percent: the
+// swell showed no sky on it at all there. Lifted to where the reflection reads, the ripples are visible from above.
+  if (uReflectionOn < 0.5) { fres = max(fres, 0.30); }
+  vec3 refl = reflect(-viewW, outNormal);
+  vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
+  vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
+  vec3 skyRefl = mix(horizon, zenith, clamp(refl.z * 0.90, 0.0, 1.0));
+  // The world reflected by the mirror pass: the target is the scene seen from the camera mirrored through the
+  // water plane, so a water pixel samples it at its own screen position with the wave normal bending the lookup.
+  // Alpha is coverage (geometry wrote 1, the cleared background 0), so open water still reflects the sky.
+  vec3 reflection = skyRefl;
+  if (uReflectionOn > 0.5)
+  {
+    vec2 suv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
+    vec2 warp = vec2(outNormal.x, outNormal.y) * (0.022 + 0.016 * fres);
+    vec2 uvR = clamp(suv + warp, vec2(0.002), vec2(0.998));
+    // A small blur along the screen axes: a rippled surface softens the mirror instead of giving a sharp
+    // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise.
+    vec2 blur = vec2(0.0014 / max(uScreenSize.x, 1.0) * 1024.0, 0.0020 / max(uScreenSize.y, 1.0) * 1024.0);
+    vec4 s0 = texture(uReflectionTex, uvR);
+    vec4 s1 = texture(uReflectionTex, clamp(uvR + vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
+    vec4 s2 = texture(uReflectionTex, clamp(uvR - vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
+    // Averaged premultiplied: the target's background is transparent black, so blurring straight rgb would draw
+    // a dark fringe along every reflected edge.
+    vec3 premul = s0.rgb * s0.a * 0.50 + s1.rgb * s1.a * 0.25 + s2.rgb * s2.a * 0.25;
+    float cover = clamp(s0.a * 0.50 + s1.a * 0.25 + s2.a * 0.25, 0.0, 1.0);
+    vec3 worldRefl = (cover > 1e-4 ? premul / cover : skyRefl) * vec3(0.92, 0.97, 1.03);
+    reflection = mix(skyRefl, worldRefl, cover);
+  }
+  colour = mix(colour, reflection, clamp(0.16 + fres * 0.70, 0.0, 0.82));
+  specTint = 0.12 + 0.20 * specMap;
+  shininess = mix(36.0, 110.0, clamp(specMap, 0.0, 1.0));
+  return colour;
+}
+
+// Distance fade to the sky: the same fog in every pass so a model and the tiles behind it disappear into the
+// same colour at the same distance. The top-down view has no fog at all, so the haze keeps most of the surface's
+// own colour (the sky only tints it) and starts a few cells out: the 3D view then shows the same colour the map
+// paints the tiles with, and the haze only carries the far distance instead of washing every wall it can see.
+vec3 SceneFog(vec3 colour, vec3 world)
+{
+  float dist = length(world - uEye);
+  float fog = 1.0 - exp(-max(dist - 6.0, 0.0) * uFogDensity);
+  vec3 tint = mix(uSkyColour, colour, 0.55);
+  return mix(colour, tint, clamp(fog, 0.0, 1.0));
+}
+
+// --- the sun: one shadow map, one shape, one direction — the same in both views -------------------------
+// What the sun does to a surface: it multiplies the level's own light (ambient + lamps) by a shape, and shadows
+// the part of it the shadow map says is behind something. The top-down view and the 3D view both run this, so
+// the same street has the same sun at the same hour in both.
+// uModern 0 is the classic mode: no sun, no shadows, no glint — the original's flat light.
+// Light-space position to a shadow map's 0..1 range, same basis the depth pass used.
+float ShadowCoordAt(vec3 world, vec3 centre, float extent, vec2 depthRange, out vec2 uv)
+{
+  vec3 rel = world - centre;
+  vec3 view = vec3(dot(rel, uLightRight), dot(rel, uLightUp), dot(rel, uLightFwd));
+  uv = vec2(view.x, view.y) / (2.0 * extent) + 0.5;
+  return (view.z - depthRange.x) / (depthRange.y - depthRange.x);
+}
+// 5x5 PCF. The depth a tap is compared against is the receiver's own plane, moved along the light the way the tap
+// moves across it, not the fragment's depth with a bias wide enough for the worst case: on a plane with the normal n,
+// moving across the light by du (across) and dv (up) changes the light-space depth by -(du*n.R + dv*n.U)/(n.F). A
+// flat road seen at a low sun therefore still compares against the road, and the bias can stay a couple of centimetres
+// - the old slope-scaled one grew to half a block at the sun's 0.35 elevation and swallowed every shadow shorter
+// than that (a kerb, a fence, a low wall, a person's legs). One function for both maps: the near cascade of the
+// 3D view runs it with its own extent, depth range and texel size.
+vec3 gShadowDbg = vec3(0.0);
+// The rasterised facet normal, taken once per fragment in uniform control flow by each shader's main(). The
+// lamp bias needs the triangle's own plane (smoothed body normals lie about it), but computing dFdx/dFdy inside
+// the conditional/looped shadow lookup is undefined and wedged the AMD driver. Every main sets this before any
+// branch, discard or Shade call.
+vec3 gFacetNormal = vec3(0.0, 0.0, 1.0);
+float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl, float extent, vec2 depthRange,
+                 float texel, float widen, out float edge)
+{
+  edge = max(abs(uv.x - 0.5), abs(uv.y - 0.5)) * 2.0;
+  if (uv.x < 0.002 || uv.x > 0.998 || uv.y < 0.002 || uv.y > 0.998 || z > 0.999) { return 1.0; }
+  float range = max(depthRange.y - depthRange.x, 1e-4);
+  float facing = dot(nn, uLightFwd);
+  // A face almost parallel to the light has no usable plane slope; there the slope-scaled bias is the safer one.
+  bool plane = abs(facing) > 0.06;
+  // The depth it is compared in is the map's own 0..1 range, so the slope goes through the same range.
+  float kx = plane ? -dot(nn, uLightRight) * 2.0 * extent / (facing * range) : 0.0;
+  float ky = plane ? -dot(nn, uLightUp) * 2.0 * extent / (facing * range) : 0.0;
+// The bias is the shadow's second displacement: a caster has to stand bias / sin(elevation) above the receiver
+// before it shades anything, so 0.045 left a body's feet lit and pulled every shadow another 5 cm off its
+// caster. The plane-slope term already follows the receiving surface, so 0.020 (a 3 cm gap) is enough; the
+// grazing case keeps the slope-scaled fallback.
+  float biasWorld = plane ? 0.020 : 0.020 + 0.30 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);
+  float bias = biasWorld / range + 0.00003;
+  // A 5x5 kernel, turned by a per-pixel hash and spaced a texel and a quarter: the taps then land on different
+  // texels of the map for every pixel, which turns the regular stripes an aligned grid leaves on a flat road into
+  // slight grain the eye reads as softness.
+  float ang = fract(sin(dot(world.xy, vec2(12.9898, 78.233))) * 43758.5453) * 6.2831853;
+  float ca = cos(ang), sa = sin(ang);
+  // The kernel widens under the moon (uShadowSoft): the moon is a weak, broad light, so its shadow reads as a
+  // diffuse penumbra rather than the sun's crisp edge.
+  // The kernel widens only for the far box (widen, from the distance to the eye): far down the street the same
+  // shadow is spread over the far box's 6.8 cm texels and a one-texel kernel breaks into stripes, while a real
+  // penumbra grows with the distance between the blocker and what it shades. The close box — the 3D view's near
+  // cascade and the top-down view's own map, which are one box at one map size — is always sampled with the same
+  // fixed kernel, so the same shadow has the same edge in both views.
+  float spacing = max(uShadowSoft, 1.0) * (1.0 + 1.4 * widen);
+  float lit = 0.0;
+// The kernel's radius is the device's (WithCore substitutes REG2_PCF_RADIUS): 2 is the 5x5 desktop kernel, 1 the
+// 3x3 a phone takes (9 taps instead of 25, twice per pixel for the two cascades).
+  for (int y = -REG2_PCF_RADIUS; y <= REG2_PCF_RADIUS; y++)
+  {
+    for (int x = -REG2_PCF_RADIUS; x <= REG2_PCF_RADIUS; x++)
+    {
+      vec2 g = vec2(float(x), float(y)) * spacing;
+      vec2 offset = vec2(g.x * ca - g.y * sa, g.x * sa + g.y * ca) * texel;
+      float depth = textureLod(map, uv + offset, 0.0).r;
+// REG2_3D_TDSHADOWVIEW=2 reads the map's own depth at the centre tap against the depth the receiver compares
+// with: "is the map holding the wrong surface here" (a shifted map, or a neighbour read as an occluder).
+      if (x == 0 && y == 0) { gShadowDbg.r = depth; gShadowDbg.g = z; }
+      lit += step(z + offset.x * kx + offset.y * ky - bias, depth);
+    }
+  }
+  return lit / float((2 * REG2_PCF_RADIUS + 1) * (2 * REG2_PCF_RADIUS + 1));
+}
+float SceneShadow(vec3 world, vec3 n, float ndl)
+{
+  vec3 nn = normalize(n);
+// The receiver is lifted along its own normal before the lookup, to clear the acne the level's own kerbs make
+// (0.1 cells high, so a road pixel compared its plane against the kerb beside it and read it as an occluder: at
+// 13:00 six percent of the street the sun reaches was reported in shade, found by casting the bake's own
+// triangles at the sun, tools/suncheck.py). The lift is across the surface, not along the light, so it does not
+// shorten a shadow — but it does slide every shadow away from its caster by lift / tan(elevation): 0.07 cells
+// left a 10 cm gap between a post and its own shadow, which is what the user saw on the crane mast and on the
+// sprite cards beside it (turn 265). 0.02 leaves 3 cm and still clears the kerbs.
+  vec3 lifted = world + nn * 0.02;
+  vec2 uv;
+  float z = ShadowCoordAt(lifted, uLightCentre, uLightExtent, uLightDepth, uv);
+  gShadowDbg = vec3(z, uv.x, uv.y);
+  float edge;
+  float widen = uShadowNearTexel > 0.0 ? clamp((length(world - uEye) - 6.0) / 50.0, 0.0, 1.0) : 0.0;
+  float lit = ShadowTaps(uShadowMap, world, uv, z, nn, ndl, uLightExtent, uLightDepth, uShadowTexel, widen, edge);
+  // Shadows fade out towards the edge of the sun's box instead of stopping on a line: a hard edge reads as
+  // "the light ends here", which is what a short box looked like from a car at speed.
+  float shadow = mix(lit, 1.0, smoothstep(0.78, 1.0, edge));
+// The 3D view's near cascade: a tight 48-cell map with the same 4096 texels as the far box (which covers 280
+// cells a side). Inside it the shadow is close to the top-down view's sharpness; at its edge it crossfades to the far
+// map instead of stopping on a line. Off in the top-down view (uShadowNearTexel is zero there).
+  if (uShadowNearTexel > 0.0)
+  {
+    vec2 uvNear;
+    float zNear = ShadowCoordAt(lifted, uLightCentre, uLightNearExtent, uLightNearDepth, uvNear);
+    float edgeNear;
+    float litNear = ShadowTaps(uShadowNearMap, world, uvNear, zNear, nn, ndl, uLightNearExtent, uLightNearDepth,
+                               uShadowNearTexel, 0.0, edgeNear);
+    float weight = 1.0 - smoothstep(0.80, 0.96, edgeNear);
+    shadow = mix(shadow, litNear, weight);
+  }
+  return shadow;
+}
+// ---- the cloud layer -----------------------------------------------------------------------------------------
+// One noise field for the sky and for the shadows it throws on the ground: the sky raymarches the same density
+// through a slab of air, the ground projects the point along the sun onto the same plane, so the shadow a roof
+// stands in sits exactly under the cloud the sky draws. The layer drifts on the wind and slowly thickens and
+// thins, so the sky keeps changing through the day.
+float SceneCloudHash(vec2 p)
+{
+  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+float SceneCloudNoise(vec2 p)
+{
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(SceneCloudHash(i), SceneCloudHash(i + vec2(1.0, 0.0)), f.x),
+             mix(SceneCloudHash(i + vec2(0.0, 1.0)), SceneCloudHash(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+float SceneCloudDensity(vec2 p, float time, int octaves)
+{
+  vec2 wind = vec2(time * 0.55, time * 0.18);
+  vec2 q = (p + wind) * (1.0 / 150.0);
+// A slow warp makes the masses change shape as they drift instead of sliding as a frozen picture.
+  q += vec2(sin(time * 0.043), cos(time * 0.037)) * 0.35;
+  float v = 0.0, a = 0.5;
+  for (int i = 0; i < 5; i++)
+  {
+    if (i >= octaves) { break; }
+    v += a * SceneCloudNoise(q);
+    q = q * 2.07 + vec2(17.3, 9.1);
+    a *= 0.5;
+  }
+  float cover = clamp(uCloudCover, 0.0, 1.0);
+  float lo = mix(0.70, 0.26, cover);
+  float hi = lo + mix(0.30, 0.16, cover);
+  return smoothstep(lo, hi, v);
+}
+// How much of the sun a cloud takes away at a world point: 1 = full sun. The point is carried along the sun's
+// own direction up to the cloud plane (120 cells up), and the density there is the shadow.
+// The cloud's own shadow on the ground costs three octaves of noise (twelve sin/fract pairs) for every pixel the
+// sun reaches; a phone skips it (WithCore substitutes REG2_CLOUD_SHADOW 0) and the cloud stays in the sky.
+#if REG2_CLOUD_SHADOW
+float SceneCloudShadow(vec3 world, vec3 sunDir, float time)
+{
+  if (sunDir.z < 0.06 || uCloudCover < 0.03) { return 1.0; }
+  float t = (120.0 - world.z) / sunDir.z;
+  if (t < 0.0) { return 1.0; }
+  float d = SceneCloudDensity(world.xy + sunDir.xy * t, time, 3);
+  return 1.0 - 0.70 * d;
+}
+#else
+float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return 1.0; }
+#endif
+// The sun's shape on a surface, measured against a flat, sunlit face: 1.0 there (so a road or a roof comes out
+// the brightness the top-down view draws the same tile at, at any hour of the day), uShadeLo in shadow or turned
+// away from the sun, a little above 1 on a wall facing a low sun. `ndl` and `shadow` come back for the glint.
+float SceneSunTerm(vec3 n, vec3 world, out float ndl, out float shadow)
+{
+  ndl = max(dot(n, uSunDir), 0.0);
+  shadow = 1.0;
+  if (uModern < 0.5) { return 1.0; }
+  if (ndl > 0.0 && uShadowTexel > 0.0) { shadow = SceneShadow(world, n, ndl); }
+// A cloud between the sun and this point dims the direct light (the ambient key stays: the sky, not the sun,
+// is what a cloud leaves).
+  if (ndl > 0.0) { shadow *= SceneCloudShadow(world, uSunDir, uCloudTime); }
+// The sun's own elevation divides out: without it the same road was half as bright at 18:00 as at noon.
+  float sunShape = ndl * shadow / max(uSunDir.z, 0.02);
+  float shape = uShadeLo + (1.0 - uShadeLo) * clamp(sunShape, 0.0, 1.2);
+// The top-down view additionally darkens with the game's own soft shadow mask (GLRenderer's oShadow pass), so its
+// shadowed patches come out about a tenth deeper than the sun's shape alone; the 3D view has no such mask and
+// looked lighter next to it. uShadowNearTexel is the 3D view's near cascade (zero in the top-down view), so the
+// last step is taken here for the 3D only.
+  if (uShadowNearTexel > 0.0 && shadow < 1.0) { shape *= 1.0 - 0.10 * (1.0 - shadow); }
+// The directional light's strength (uSunStrength, from the sun's elevation and the hour) scales the shape's
+// contrast: a flat sunlit face stays at 1 (so the 3D and the top-down view keep the same brightness at any
+// hour), while the shadow floor rises under a low sun or the moon — the same shadow takes away less of a
+// weaker light — and a wall facing a low sun is boosted less.
+  return 1.0 + (shape - 1.0) * uSunStrength;
+}
+// The lamps' atlas: up to kLampShadowSlots perspective maps in a 4x4 grid, each looked along its own light.
+// The scalar lamp uniforms are the vertex stage's projection of the pass being drawn; the arrays below are the
+// slots the fragment stage shadows with.
+#ifndef REG2_VK_UNIFORMS
+uniform sampler2D uLampShadowMap;
+uniform float uLampShadowTexel;
+uniform vec3 uLampPos;
+uniform vec3 uLampRight;
+uniform vec3 uLampUp;
+uniform vec3 uLampFwd;
+uniform float uLampTan;
+uniform vec2 uLampNearFar;
+#endif
+#define kLampShadowSlots 16
+// The slot tables in a std140 block, not plain uniforms: sixteen slots of eight plain arrays were 128 fragment
+// uniform vectors, a third of what a GLES 3.0 fragment stage is allowed to have (224 at its lowest). The block is
+// 2 KB and costs the fragment uniform budget nothing. Declared here, in the shared core, because the top-down
+// view shadows its own lights with the same tables (SceneLampShadow). Layout, 16 bytes an element, written by
+// UploadLampSlots in pass3d.cpp: index, pos, shadowPos, right, up, fwd, tan, nearFar (each its own vec4 row).
+#ifndef REG2_LAMP_BLOCK_LAYOUT
+#define REG2_LAMP_BLOCK_LAYOUT layout(std140)
+#endif
+REG2_LAMP_BLOCK_LAYOUT uniform LampSlots {
+  int uLampIndexA[kLampShadowSlots];
+// Where the light is (that is what picks this slot for a light), and where its depth camera stands: the same
+// point for a beam, far above a plain lamp looking straight down.
+  vec4 uLampPosA[kLampShadowSlots];
+  vec4 uLampShadowPosA[kLampShadowSlots];
+  vec4 uLampRightA[kLampShadowSlots];
+  vec4 uLampUpA[kLampShadowSlots];
+  vec4 uLampFwdA[kLampShadowSlots];
+  vec4 uLampTanA[kLampShadowSlots];
+  vec4 uLampNearFarA[kLampShadowSlots];
+};
+// How much of that lamp reaches this point: 0 in its shadow, 1 in its light. The map is small and the light is
+// close, so a 3x3 kernel and a small slope-free bias are enough to keep the lit side clean.
+float ShadowLampSlot(vec3 world, vec3 normal, int slot)
+{
+  vec3 p = uLampShadowPosA[slot].xyz;
+  vec3 r = uLampRightA[slot].xyz;
+  vec3 u = uLampUpA[slot].xyz;
+  vec3 f = uLampFwdA[slot].xyz;
+  float tanHalf = uLampTanA[slot].x;
+  vec2 nearFar = uLampNearFarA[slot].xy;
+  vec3 rel = world - p;
+  vec3 v = vec3(dot(rel, r), dot(rel, u), dot(rel, f));
+  if (v.z <= nearFar.x || v.z >= nearFar.y) { return 1.0; }
+  vec2 uv = v.xy / (tanHalf * v.z) * 0.5 + 0.5;
+  float edge = min(min(uv.x, 1.0 - uv.x), min(uv.y, 1.0 - uv.y));
+  if (edge < 0.004) { return 1.0; }
+  float range = max(nearFar.y - nearFar.x, 1e-4);
+  float z = (v.z - nearFar.x) / range;
+// Plane-aware bias, the same idea as the sun's ShadowTaps: a tap moved across the light changes the depth the
+// receiver's own plane sits at, so a flat road compares against the road instead of a fixed offset that has to
+// cover the worst slope. The old constant bias was ~0.13 cells in world units at 512 tiles — larger than a
+// pedestrian's limb, which is what pulled every shadow away from its caster.
+// The receiver plane has to be the triangle actually rasterised, not the shaded normal: car and body meshes
+// carry smoothed normals that can turn far from the facet, and a plane-aware bias driven by them lands on the
+// wrong depth and covers the body in its own shadow. gFacetNormal was derived from the world position once, in
+// uniform control flow (see above); falling back to the passed normal keeps callers without derivatives valid.
+  vec3 nn = dot(gFacetNormal, gFacetNormal) > 0.5 ? gFacetNormal : normalize(normal);
+  float nR = dot(nn, r), nU = dot(nn, u), nF = dot(nn, f);
+  bool plane = abs(nF) > 0.06;
+  float kx = plane ? -nR * 2.0 * tanHalf * v.z / (nF * range) : 0.0;
+  float ky = plane ? -nU * 2.0 * tanHalf * v.z / (nF * range) : 0.0;
+  float ndl = abs(dot(nn, f));
+  float biasWorld = plane ? 0.024 : 0.024 + 0.20 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);
+  float bias = biasWorld / range + 0.00004;
+// The atlas is 4x4 tiles (sixteen lights): the tile is a quarter of the texture across and a quarter down, so the
+// sampling offset and the atlas texel are scaled by the same counts; the bias stays in the tile's own texels.
+  vec2 tileCount = vec2(4.0, 4.0);
+  vec2 tile = vec2(float(slot % 4), float(slot / 4));
+  vec2 atlasUv = (tile + uv) / tileCount;
+  vec2 atlasTexel = uLampShadowTexel / tileCount;
+  float lit = 0.0;
+  for (int y = -1; y <= 1; y++)
+  {
+    for (int x = -1; x <= 1; x++)
+    {
+      vec2 off = vec2(float(x), float(y)) * uLampShadowTexel;
+      lit += step(z + off.x * kx + off.y * ky - bias,
+                 textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r);
+    }
+  }
+// Fade the shadow out over the last rings of the tile instead of dropping it on a hard line: a lamp that sits
+// close to the road lights far past its shadow cone, and the cutoff inside the pool read as the shadow being
+// cut off halfway across the street.
+  float fade = smoothstep(0.004, 0.05, edge);
+  return mix(1.0, lit / 9.0, fade);
+}
+// The depth one tile holds at this point (1 where nothing was drawn). Only for the debug view.
+float LampShadowDepth(vec3 world, int slot)
+{
+  vec3 rel = world - uLampShadowPosA[slot].xyz;
+  vec3 v = vec3(dot(rel, uLampRightA[slot].xyz), dot(rel, uLampUpA[slot].xyz), dot(rel, uLampFwdA[slot].xyz));
+  vec2 nearFar = uLampNearFarA[slot].xy;
+  if (v.z <= nearFar.x || v.z >= nearFar.y) { return -1.0; }
+  vec2 uv = v.xy / (uLampTanA[slot].x * v.z) * 0.5 + 0.5;
+  if (uv.x < 0.004 || uv.x > 0.996 || uv.y < 0.004 || uv.y > 0.996) { return -1.0; }
+  vec2 tile = vec2(float(slot % 4), float(slot / 4));
+  return textureLod(uLampShadowMap, (tile + uv) / vec2(4.0, 4.0), 0.0).r;
+}
+// The top-down view's lamps were authored by the game's own LightSum: each light is separate, so to put a
+// lamp's shadow on its own light the shader finds the one that matches a shadow slot by its position (the
+// slot was chosen from the same frame light list), and multiplies only that light by the slot's map.
+float SceneLampShadow(vec3 world, vec3 normal, vec3 lightPos, float beam)
+{
+  if (uLampShadowTexel <= 0.0) { return 1.0; }
+// The slot was chosen from the same frame light list, but the 3D light set is eased between frames while the
+// top-down LightSum keeps the game's own un-eased positions: a moving headlight can be a couple of cells behind
+// its smoothed slot, so a beam matches within two cells and a static street lamp within 0.7.
+  float bestDist = beam > 0.5 ? 4.0 : 0.49;
+  int best = -1;
+  for (int s = 0; s < kLampShadowSlots; s++)
+  {
+    if (uLampIndexA[s] < 0) { continue; }
+    vec3 e = lightPos - uLampPosA[s].xyz;
+    float d = dot(e, e);
+    if (d < bestDist) { bestDist = d; best = s; }
+  }
+  return best >= 0 ? ShadowLampSlot(world, normal, best) : 1.0;
+}

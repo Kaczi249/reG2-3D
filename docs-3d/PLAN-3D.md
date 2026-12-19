@@ -185,3 +185,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 279: audit of the Vulkan stage 0 — clip-Y flip moved into the vertex shaders (no more double inversion), Shutdown
   latch, `vksky` guard without a backend, glslc target-env; VULKAN-3D.md carries the audit table and the full V1–V5
   work list with the inventory (programs, vertex formats, targets, pass order, per-instance data, textures).
+- 280: Vulkan V1 — shared GLSL moved to `Source/3D/shader/` (embedded for GL, included by the SPIR-V) and the world
+  pass in `vk3d.cpp` (`WorldShot`, `vulkan3d/world.*.glsl` + `world_frame.glsl`), frame block `GetWorldFrameValues`
+  shared with `UploadLight`, two light tables as UBOs, mips, cut-out depth bias; `vkworld`/`glworld` API commands and
+  `REG2_3D_VULKAN` (retains the CPU geometry). World geometry vs the GL target: 0.002/255 mean; clouds differ 3.5/255
+  (the `sin` noise hash rounds differently in the two compilers).

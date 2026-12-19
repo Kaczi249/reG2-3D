@@ -257,5 +257,20 @@ int DynamicLightCount();
 void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms);
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 
+// The frame's values as the world shaders see them: 23 vec4 rows in the order of the WorldFrame block in
+// Source/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
+// numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
+constexpr int kWorldFrameRows = 23;
+void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
+
+// The two std140 light tables exactly as UploadLight writes them into the GL blocks (DynLights, LampSlots), for the
+// Vulkan world pass's descriptor buffers.
+void DynLightTable(std::vector<unsigned char>* pOut);
+void LampSlotTable(std::vector<unsigned char>* pOut);
+
+// The world-only shots of the Vulkan migration's V1 check: `vkworld` renders the Vulkan world pass and `glworld`
+// dumps the GL 3D target right after the world draw. Called once a frame right after PortWorld3D::Draw.
+void PumpWorldShots();
+
 void Shutdown();
 } // namespace PortPass3D

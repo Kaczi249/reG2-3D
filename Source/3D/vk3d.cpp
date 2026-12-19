@@ -5,6 +5,8 @@
 // vertex buffer, no texture) — rendered from SPIR-V and read back as a PNG, so the Vulkan path can be checked
 // against the GL one before the world and the models move over.
 #include "pass3d.hpp"
+#include "world3d.hpp"
+#include "scene_shader.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
@@ -57,6 +59,18 @@ namespace
     X(PFN_vkCmdDraw, vkCmdDraw)                            \
     X(PFN_vkCmdPipelineBarrier, vkCmdPipelineBarrier)      \
     X(PFN_vkCmdCopyImageToBuffer, vkCmdCopyImageToBuffer)  \
+    X(PFN_vkCmdCopyBufferToImage, vkCmdCopyBufferToImage)  \
+    X(PFN_vkCmdBlitImage, vkCmdBlitImage)                  \
+    X(PFN_vkCmdBindDescriptorSets, vkCmdBindDescriptorSets) \
+    X(PFN_vkCmdBindVertexBuffers, vkCmdBindVertexBuffers)  \
+    X(PFN_vkUpdateDescriptorSets, vkUpdateDescriptorSets)  \
+    X(PFN_vkCreateDescriptorSetLayout, vkCreateDescriptorSetLayout) \
+    X(PFN_vkDestroyDescriptorSetLayout, vkDestroyDescriptorSetLayout) \
+    X(PFN_vkCreateDescriptorPool, vkCreateDescriptorPool)  \
+    X(PFN_vkDestroyDescriptorPool, vkDestroyDescriptorPool) \
+    X(PFN_vkAllocateDescriptorSets, vkAllocateDescriptorSets) \
+    X(PFN_vkCreateSampler, vkCreateSampler)                \
+    X(PFN_vkDestroySampler, vkDestroySampler)              \
     X(PFN_vkCreateImage, vkCreateImage)                    \
     X(PFN_vkDestroyImage, vkDestroyImage)                  \
     X(PFN_vkGetImageMemoryRequirements, vkGetImageMemoryRequirements) \
@@ -206,6 +220,270 @@ VkShaderModule ShaderModule(const SpvCode& code)
     }
     return module;
 }
+
+// The sky's push constant block (30 floats and the two cloud march counts): the same for SkyShot and for the world
+// pass, which draws the sky first into its colour target.
+struct SkyPush
+{
+    float mK[30];
+    int mSteps;
+    int mOctaves;
+};
+
+SkyPush MakeSkyPush(const SkyParams& params)
+{
+    SkyPush push = {};
+    memcpy(&push.mK[0], params.mTop, 3 * sizeof(float));
+    memcpy(&push.mK[3], params.mHorizon, 3 * sizeof(float));
+    memcpy(&push.mK[6], params.mSunDir, 3 * sizeof(float));
+    memcpy(&push.mK[9], params.mSunColour, 3 * sizeof(float));
+    memcpy(&push.mK[12], params.mRight, 3 * sizeof(float));
+    memcpy(&push.mK[15], params.mUp, 3 * sizeof(float));
+    memcpy(&push.mK[18], params.mFwd, 3 * sizeof(float));
+    memcpy(&push.mK[21], params.mEye, 3 * sizeof(float));
+    push.mK[24] = params.mTanHalf;
+    push.mK[25] = params.mAspect;
+    push.mK[26] = params.mClouds;
+    push.mK[27] = params.mTime;
+    push.mK[28] = params.mDay;
+    // k[29] carries the target height for the dither coordinate, negative when the hole debug view is on.
+    push.mK[29] = params.mHoleView > 0.5f ? -static_cast<float>(params.mPixelHeight)
+                                           : static_cast<float>(params.mPixelHeight);
+    push.mSteps = params.mSteps;
+    push.mOctaves = params.mOctaves;
+    return push;
+}
+
+bool CreateHostBuffer(unsigned int bytes, VkBufferUsageFlags usage, VkBuffer* pBuffer, VkDeviceMemory* pMemory)
+{
+    VkBufferCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
+    info.size = bytes > 0 ? bytes : 16u;
+    info.usage = usage;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    if (sVk.vkCreateBuffer(sDevice, &info, nullptr, pBuffer) != VK_SUCCESS)
+    {
+        return false;
+    }
+    VkMemoryRequirements requirements = {};
+    sVk.vkGetBufferMemoryRequirements(sDevice, *pBuffer, &requirements);
+    VkMemoryAllocateInfo allocate = {};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex =
+        MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
+        sVk.vkAllocateMemory(sDevice, &allocate, nullptr, pMemory) != VK_SUCCESS)
+    {
+        sVk.vkDestroyBuffer(sDevice, *pBuffer, nullptr);
+        *pBuffer = VK_NULL_HANDLE;
+        return false;
+    }
+    if (sVk.vkBindBufferMemory(sDevice, *pBuffer, *pMemory, 0) != VK_SUCCESS)
+    {
+        sVk.vkFreeMemory(sDevice, *pMemory, nullptr);
+        sVk.vkDestroyBuffer(sDevice, *pBuffer, nullptr);
+        *pBuffer = VK_NULL_HANDLE;
+        *pMemory = VK_NULL_HANDLE;
+        return false;
+    }
+    return true;
+}
+
+bool UploadBuffer(VkBuffer buffer, VkDeviceMemory memory, const void* pData, unsigned int bytes)
+{
+    void* pMapped = nullptr;
+    if (sVk.vkMapMemory(sDevice, memory, 0, bytes, 0, &pMapped) != VK_SUCCESS)
+    {
+        return false;
+    }
+    memcpy(pMapped, pData, bytes);
+    sVk.vkUnmapMemory(sDevice, memory);
+    return true;
+}
+
+void CmdTransition(VkCommandBuffer cmd, VkImage image, VkImageAspectFlags aspect, unsigned int baseMip,
+                   unsigned int levelCount, VkImageLayout oldLayout, VkImageLayout newLayout,
+                   VkPipelineStageFlags srcStage, VkAccessFlags srcAccess, VkPipelineStageFlags dstStage,
+                   VkAccessFlags dstAccess)
+{
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = srcAccess;
+    barrier.dstAccessMask = dstAccess;
+    barrier.oldLayout = oldLayout;
+    barrier.newLayout = newLayout;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = image;
+    barrier.subresourceRange.aspectMask = aspect;
+    barrier.subresourceRange.baseMipLevel = baseMip;
+    barrier.subresourceRange.levelCount = levelCount;
+    barrier.subresourceRange.baseArrayLayer = 0;
+    barrier.subresourceRange.layerCount = 1;
+    sVk.vkCmdPipelineBarrier(cmd, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+}
+
+// One sampled RGBA8 texture of the world pass, with its staging buffer (freed after the upload was submitted).
+struct WorldTexture
+{
+    VkImage mImage = VK_NULL_HANDLE;
+    VkDeviceMemory mMemory = VK_NULL_HANDLE;
+    VkImageView mView = VK_NULL_HANDLE;
+    VkBuffer mStaging = VK_NULL_HANDLE;
+    VkDeviceMemory mStagingMemory = VK_NULL_HANDLE;
+    unsigned int mWidth = 0;
+    unsigned int mHeight = 0;
+    unsigned int mMips = 1;
+};
+
+bool CreateWorldTexture(const unsigned char* pPixels, int width, int height, WorldTexture* pOut)
+{
+    pOut->mWidth = static_cast<unsigned int>(width);
+    pOut->mHeight = static_cast<unsigned int>(height);
+    unsigned int mips = 1;
+    for (unsigned int m = static_cast<unsigned int>(width > height ? width : height); m > 1; m >>= 1)
+    {
+        mips++;
+    }
+    pOut->mMips = mips;
+    VkImageCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.extent.width = pOut->mWidth;
+    info.extent.height = pOut->mHeight;
+    info.extent.depth = 1;
+    info.mipLevels = mips;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (sVk.vkCreateImage(sDevice, &info, nullptr, &pOut->mImage) != VK_SUCCESS)
+    {
+        return false;
+    }
+    VkMemoryRequirements requirements = {};
+    sVk.vkGetImageMemoryRequirements(sDevice, pOut->mImage, &requirements);
+    VkMemoryAllocateInfo allocate = {};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
+        sVk.vkAllocateMemory(sDevice, &allocate, nullptr, &pOut->mMemory) != VK_SUCCESS ||
+        sVk.vkBindImageMemory(sDevice, pOut->mImage, pOut->mMemory, 0) != VK_SUCCESS)
+    {
+        return false;
+    }
+    VkImageViewCreateInfo view = {};
+    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view.image = pOut->mImage;
+    view.viewType = VK_IMAGE_VIEW_TYPE_2D;
+    view.format = VK_FORMAT_R8G8B8A8_UNORM;
+    view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view.subresourceRange.levelCount = mips;
+    view.subresourceRange.layerCount = 1;
+    if (sVk.vkCreateImageView(sDevice, &view, nullptr, &pOut->mView) != VK_SUCCESS)
+    {
+        return false;
+    }
+    const unsigned int bytes = pOut->mWidth * pOut->mHeight * 4u;
+    if (!CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &pOut->mStaging, &pOut->mStagingMemory))
+    {
+        return false;
+    }
+    return UploadBuffer(pOut->mStaging, pOut->mStagingMemory, pPixels, bytes);
+}
+
+void DestroyWorldTexture(WorldTexture* pTex)
+{
+    if (pTex->mStaging)
+    {
+        sVk.vkDestroyBuffer(sDevice, pTex->mStaging, nullptr);
+    }
+    if (pTex->mStagingMemory)
+    {
+        sVk.vkFreeMemory(sDevice, pTex->mStagingMemory, nullptr);
+    }
+    if (pTex->mView)
+    {
+        sVk.vkDestroyImageView(sDevice, pTex->mView, nullptr);
+    }
+    if (pTex->mImage)
+    {
+        sVk.vkDestroyImage(sDevice, pTex->mImage, nullptr);
+    }
+    if (pTex->mMemory)
+    {
+        sVk.vkFreeMemory(sDevice, pTex->mMemory, nullptr);
+    }
+    *pTex = WorldTexture();
+}
+
+// Records the staging copy and the mip chain (a linear blit per level, the same chain the GL side builds with
+// glGenerateMipmap). The image is left SHADER_READ_ONLY_OPTIMAL.
+void RecordWorldTextureUpload(VkCommandBuffer cmd, WorldTexture* pTex)
+{
+    CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, pTex->mMips, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = pTex->mWidth;
+    region.imageExtent.height = pTex->mHeight;
+    region.imageExtent.depth = 1;
+    sVk.vkCmdCopyBufferToImage(cmd, pTex->mStaging, pTex->mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &region);
+    if (pTex->mMips <= 1)
+    {
+        CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        return;
+    }
+    CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    for (unsigned int level = 1; level < pTex->mMips; level++)
+    {
+        int srcW = static_cast<int>(pTex->mWidth >> (level - 1));
+        int srcH = static_cast<int>(pTex->mHeight >> (level - 1));
+        int dstW = static_cast<int>(pTex->mWidth >> level);
+        int dstH = static_cast<int>(pTex->mHeight >> level);
+        if (srcW < 1) { srcW = 1; }
+        if (srcH < 1) { srcH = 1; }
+        if (dstW < 1) { dstW = 1; }
+        if (dstH < 1) { dstH = 1; }
+        VkImageBlit blit = {};
+        blit.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit.srcSubresource.mipLevel = level - 1;
+        blit.srcSubresource.layerCount = 1;
+        blit.srcOffsets[1].x = srcW;
+        blit.srcOffsets[1].y = srcH;
+        blit.srcOffsets[1].z = 1;
+        blit.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit.dstSubresource.mipLevel = level;
+        blit.dstSubresource.layerCount = 1;
+        blit.dstOffsets[1].x = dstW;
+        blit.dstOffsets[1].y = dstH;
+        blit.dstOffsets[1].z = 1;
+        sVk.vkCmdBlitImage(cmd, pTex->mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, pTex->mImage,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
+        CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, level - 1, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, level, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT);
+    }
+    CmdTransition(cmd, pTex->mImage, VK_IMAGE_ASPECT_COLOR_BIT, pTex->mMips - 1, 1,
+                  VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_READ_BIT,
+                  VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+}
+
 } // namespace
 
 bool Init()
@@ -442,34 +720,18 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
         return false;
     }
     // The sky's values in one push constant block, the layout the fragment shader declares: 30 floats in the order
-    // SkyParams holds them, then the two cloud march counts.
-    struct Push
+    // SkyParams holds them (the last is the target height, signed by the hole view), then the two cloud march counts.
+    SkyParams sky = params;
+    if (sky.mPixelHeight <= 0)
     {
-        float mK[30];
-        int mSteps;
-        int mOctaves;
-    } push = {};
-    memcpy(&push.mK[0], params.mTop, 3 * sizeof(float));
-    memcpy(&push.mK[3], params.mHorizon, 3 * sizeof(float));
-    memcpy(&push.mK[6], params.mSunDir, 3 * sizeof(float));
-    memcpy(&push.mK[9], params.mSunColour, 3 * sizeof(float));
-    memcpy(&push.mK[12], params.mRight, 3 * sizeof(float));
-    memcpy(&push.mK[15], params.mUp, 3 * sizeof(float));
-    memcpy(&push.mK[18], params.mFwd, 3 * sizeof(float));
-    memcpy(&push.mK[21], params.mEye, 3 * sizeof(float));
-    push.mK[24] = params.mTanHalf;
-    push.mK[25] = params.mAspect;
-    push.mK[26] = params.mClouds;
-    push.mK[27] = params.mTime;
-    push.mK[28] = params.mDay;
-    push.mK[29] = params.mHoleView;
-    push.mSteps = params.mSteps;
-    push.mOctaves = params.mOctaves;
+        sky.mPixelHeight = height;
+    }
+    const SkyPush push = MakeSkyPush(sky);
 
     VkPushConstantRange range = {};
     range.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     range.offset = 0;
-    range.size = sizeof(Push);
+    range.size = sizeof(SkyPush);
     VkPipelineLayoutCreateInfo layoutInfo = {};
     layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
     layoutInfo.pushConstantRangeCount = 1;
@@ -590,7 +852,7 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
     scissor.extent.width = static_cast<unsigned int>(width);
     scissor.extent.height = static_cast<unsigned int>(height);
     sVk.vkCmdSetScissor(commands, 0, 1, &scissor);
-    sVk.vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(Push), &push);
+    sVk.vkCmdPushConstants(commands, layout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(SkyPush), &push);
     sVk.vkCmdDraw(commands, 3, 1, 0, 0);
     sVk.vkCmdEndRenderPass(commands);
     // The render pass left the image in TRANSFER_SRC_OPTIMAL; the barrier is for the visibility of the attachment
@@ -657,4 +919,840 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
     sVk.vkFreeMemory(sDevice, imageMemory, nullptr);
     return ok;
 }
+namespace
+{
+// The per-batch push block of the world pipeline: the same four floats world.vert.glsl / world.frag.glsl declare.
+struct WorldPush
+{
+    float mAlphaTest;
+    float mWater;
+    float mFlatShade;
+    float mShadowPass;
+};
+
+struct WorldDraw
+{
+    const PortWorld3D::VulkanVertex* mVertices;
+    int mVertexCount;
+    int mTexture;
+    bool mAlpha;
+    bool mWater;
+    bool mFlat;
+};
+
+// Owns every Vulkan object WorldShot creates. The V1 world pass is still a test path invoked once per API request
+// (docs-3d/VULKAN-3D.md), so per-call objects are acceptable here; V4/V5 turn the pass into the frame's persistent
+// path, where these objects live with the device.
+struct WorldObjects
+{
+    VkImage mColour = VK_NULL_HANDLE;
+    VkImage mDepth = VK_NULL_HANDLE;
+    VkDeviceMemory mColourMemory = VK_NULL_HANDLE;
+    VkDeviceMemory mDepthMemory = VK_NULL_HANDLE;
+    VkImageView mColourView = VK_NULL_HANDLE;
+    VkImageView mDepthView = VK_NULL_HANDLE;
+    VkRenderPass mRenderPass = VK_NULL_HANDLE;
+    VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
+    VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
+    VkDescriptorPool mDescriptorPool = VK_NULL_HANDLE;
+    VkPipelineLayout mWorldLayout = VK_NULL_HANDLE;
+    VkPipelineLayout mSkyLayout = VK_NULL_HANDLE;
+    VkPipeline mWorldOpaque = VK_NULL_HANDLE;
+    VkPipeline mWorldCutOut = VK_NULL_HANDLE;
+    VkPipeline mSkyPipeline = VK_NULL_HANDLE;
+    VkShaderModule mVert = VK_NULL_HANDLE;
+    VkShaderModule mFrag = VK_NULL_HANDLE;
+    VkShaderModule mSkyVert = VK_NULL_HANDLE;
+    VkShaderModule mSkyFrag = VK_NULL_HANDLE;
+    VkSampler mTileSampler = VK_NULL_HANDLE;
+    VkSampler mWaterSampler = VK_NULL_HANDLE;
+    VkBuffer mVertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
+    VkBuffer mFrameBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mFrameMemory = VK_NULL_HANDLE;
+    VkBuffer mDynBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mDynMemory = VK_NULL_HANDLE;
+    VkBuffer mLampBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mLampMemory = VK_NULL_HANDLE;
+    VkBuffer mReadback = VK_NULL_HANDLE;
+    VkDeviceMemory mReadbackMemory = VK_NULL_HANDLE;
+    VkCommandBuffer mCommands = VK_NULL_HANDLE;
+    WorldTexture mWaterSpec;
+    WorldTexture mDummy;
+    std::vector<WorldTexture> mTiles;
+
+    ~WorldObjects()
+    {
+        if (!sDevice)
+        {
+            return;
+        }
+        sVk.vkDeviceWaitIdle(sDevice);
+        if (mCommands && sPool)
+        {
+            sVk.vkFreeCommandBuffers(sDevice, sPool, 1, &mCommands);
+        }
+        DestroyWorldTexture(&mWaterSpec);
+        DestroyWorldTexture(&mDummy);
+        for (size_t i = 0; i < mTiles.size(); i++)
+        {
+            DestroyWorldTexture(&mTiles[i]);
+        }
+        if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
+        if (mVertexMemory) { sVk.vkFreeMemory(sDevice, mVertexMemory, nullptr); }
+        if (mFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mFrameBuffer, nullptr); }
+        if (mFrameMemory) { sVk.vkFreeMemory(sDevice, mFrameMemory, nullptr); }
+        if (mDynBuffer) { sVk.vkDestroyBuffer(sDevice, mDynBuffer, nullptr); }
+        if (mDynMemory) { sVk.vkFreeMemory(sDevice, mDynMemory, nullptr); }
+        if (mLampBuffer) { sVk.vkDestroyBuffer(sDevice, mLampBuffer, nullptr); }
+        if (mLampMemory) { sVk.vkFreeMemory(sDevice, mLampMemory, nullptr); }
+        if (mReadback) { sVk.vkDestroyBuffer(sDevice, mReadback, nullptr); }
+        if (mReadbackMemory) { sVk.vkFreeMemory(sDevice, mReadbackMemory, nullptr); }
+        if (mTileSampler) { sVk.vkDestroySampler(sDevice, mTileSampler, nullptr); }
+        if (mWaterSampler) { sVk.vkDestroySampler(sDevice, mWaterSampler, nullptr); }
+        if (mWorldOpaque) { sVk.vkDestroyPipeline(sDevice, mWorldOpaque, nullptr); }
+        if (mWorldCutOut) { sVk.vkDestroyPipeline(sDevice, mWorldCutOut, nullptr); }
+        if (mSkyPipeline) { sVk.vkDestroyPipeline(sDevice, mSkyPipeline, nullptr); }
+        if (mVert) { sVk.vkDestroyShaderModule(sDevice, mVert, nullptr); }
+        if (mFrag) { sVk.vkDestroyShaderModule(sDevice, mFrag, nullptr); }
+        if (mSkyVert) { sVk.vkDestroyShaderModule(sDevice, mSkyVert, nullptr); }
+        if (mSkyFrag) { sVk.vkDestroyShaderModule(sDevice, mSkyFrag, nullptr); }
+        if (mDescriptorPool) { sVk.vkDestroyDescriptorPool(sDevice, mDescriptorPool, nullptr); }
+        if (mSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mSetLayout, nullptr); }
+        if (mWorldLayout) { sVk.vkDestroyPipelineLayout(sDevice, mWorldLayout, nullptr); }
+        if (mSkyLayout) { sVk.vkDestroyPipelineLayout(sDevice, mSkyLayout, nullptr); }
+        if (mFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mFramebuffer, nullptr); }
+        if (mRenderPass) { sVk.vkDestroyRenderPass(sDevice, mRenderPass, nullptr); }
+        if (mDepthView) { sVk.vkDestroyImageView(sDevice, mDepthView, nullptr); }
+        if (mDepth) { sVk.vkDestroyImage(sDevice, mDepth, nullptr); }
+        if (mDepthMemory) { sVk.vkFreeMemory(sDevice, mDepthMemory, nullptr); }
+        if (mColourView) { sVk.vkDestroyImageView(sDevice, mColourView, nullptr); }
+        if (mColour) { sVk.vkDestroyImage(sDevice, mColour, nullptr); }
+        if (mColourMemory) { sVk.vkFreeMemory(sDevice, mColourMemory, nullptr); }
+    }
+};
+
+bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
+{
+    VkSamplerCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = magFilter;
+    info.minFilter = VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.anisotropyEnable = VK_FALSE;
+    info.compareEnable = VK_FALSE;
+    info.minLod = 0.0f;
+    info.maxLod = VK_LOD_CLAMP_NONE;
+    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
+}
+
+VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
+                              bool cutOut)
+{
+    VkPipelineShaderStageCreateInfo stages[2] = {};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+    VkVertexInputBindingDescription binding = {};
+    binding.binding = 0;
+    binding.stride = sizeof(PortWorld3D::VulkanVertex);
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription attributes[3] = {};
+    attributes[0].location = 0;
+    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset = offsetof(PortWorld3D::VulkanVertex, mPos);
+    attributes[1].location = 1;
+    attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[1].offset = offsetof(PortWorld3D::VulkanVertex, mNrm);
+    attributes[2].location = 2;
+    attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
+    attributes[2].offset = offsetof(PortWorld3D::VulkanVertex, mUv);
+    VkPipelineVertexInputStateCreateInfo vertexInput = {};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 3;
+    vertexInput.pVertexAttributeDescriptions = attributes;
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState = {};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster = {};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    // Two sided like the GL program (GL_CULL_FACE off): the shader flips the normal towards the eye.
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    // A cut-out tile is coplanar with the wall behind it: the GL path pulls it forward with glPolygonOffset(-1, -2),
+    // the Vulkan pipeline does the same with its static depth bias.
+    raster.depthBiasEnable = cutOut ? VK_TRUE : VK_FALSE;
+    raster.depthBiasConstantFactor = -2.0f;
+    raster.depthBiasSlopeFactor = -1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample = {};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_TRUE;
+    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    VkPipelineColorBlendAttachmentState blendAttachment = {};
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend = {};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendAttachment;
+    const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic = {};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkGraphicsPipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.pDynamicState = &dynamic;
+    pipelineInfo.layout = layout;
+    pipelineInfo.renderPass = renderPass;
+    pipelineInfo.subpass = 0;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    {
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
+}
+
+VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert,
+                                 VkShaderModule frag)
+{
+    VkPipelineShaderStageCreateInfo stages[2] = {};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+    VkPipelineVertexInputStateCreateInfo vertexInput = {};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState = {};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster = {};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample = {};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    // The sky fills the frame and writes no depth: the world draws over it with GL_LESS from a cleared 1.0.
+    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    VkPipelineColorBlendAttachmentState blendAttachment = {};
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend = {};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendAttachment;
+    const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic = {};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkGraphicsPipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.pDynamicState = &dynamic;
+    pipelineInfo.layout = layout;
+    pipelineInfo.renderPass = renderPass;
+    pipelineInfo.subpass = 0;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    {
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
+}
+} // namespace
+
+bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath)
+{
+    if (!Init() || width <= 0 || height <= 0)
+    {
+        return false;
+    }
+    const int tileCount = PortWorld3D::VulkanTileCount();
+    const int batchCount = PortWorld3D::VulkanBatchCount();
+    if (batchCount <= 0)
+    {
+        Log("no retained world geometry (start the run with REG2_3D_VULKAN=1)");
+        return false;
+    }
+    WorldObjects o;
+
+    // Textures: every tile the level uses, the water specular map, and a 1x1 dummy standing in for every sampler the
+    // V1 pass does not read (the shadow maps and the reflection) and for a flat-colour draw.
+    o.mTiles.resize(static_cast<size_t>(tileCount));
+    for (int i = 0; i < tileCount; i++)
+    {
+        PortWorld3D::VulkanTile tile = {};
+        if (!PortWorld3D::VulkanTileAt(i, &tile) ||
+            !CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mPixels), tile.mWidth, tile.mHeight,
+                                &o.mTiles[static_cast<size_t>(i)]))
+        {
+            Log("world tile texture failed");
+            return false;
+        }
+    }
+    const unsigned char dummyPixel[4] = {255, 255, 255, 255};
+    if (!CreateWorldTexture(dummyPixel, 1, 1, &o.mDummy))
+    {
+        Log("dummy texture failed");
+        return false;
+    }
+    int waterSize = 0;
+    std::vector<unsigned char> waterPixels;
+    PortScene::WaterSpecularPixels(&waterSize, &waterPixels);
+    if (waterSize <= 0 || !CreateWorldTexture(&waterPixels[0], waterSize, waterSize, &o.mWaterSpec))
+    {
+        Log("water specular map failed");
+        return false;
+    }
+    if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
+        !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler))
+    {
+        Log("world sampler failed");
+        return false;
+    }
+
+    // Colour and depth targets, the same size as the GL 3D target the frame hands this shot.
+    if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
+                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
+                     &o.mColour, &o.mColourMemory, &o.mColourView) ||
+        !CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth,
+                     &o.mDepthMemory, &o.mDepthView))
+    {
+        Log("world targets failed");
+        return false;
+    }
+
+    VkAttachmentDescription attachments[2] = {};
+    attachments[0].format = VK_FORMAT_R8G8B8A8_UNORM;
+    attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[0].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachments[0].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[0].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    attachments[1].format = VK_FORMAT_D32_SFLOAT;
+    attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
+    attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+    attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference colourRef = {};
+    colourRef.attachment = 0;
+    colourRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+    VkAttachmentReference depthRef = {};
+    depthRef.attachment = 1;
+    depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+    VkSubpassDescription subpass = {};
+    subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+    subpass.colorAttachmentCount = 1;
+    subpass.pColorAttachments = &colourRef;
+    subpass.pDepthStencilAttachment = &depthRef;
+    VkSubpassDependency dependencies[2] = {};
+    dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[0].dstSubpass = 0;
+    dependencies[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+    dependencies[0].dstStageMask =
+        VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT | VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT;
+    dependencies[0].dstAccessMask =
+        VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT | VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+    dependencies[1].srcSubpass = 0;
+    dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+    dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+    dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+    dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    VkRenderPassCreateInfo passInfo = {};
+    passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+    passInfo.attachmentCount = 2;
+    passInfo.pAttachments = attachments;
+    passInfo.subpassCount = 1;
+    passInfo.pSubpasses = &subpass;
+    passInfo.dependencyCount = 2;
+    passInfo.pDependencies = dependencies;
+    if (sVk.vkCreateRenderPass(sDevice, &passInfo, nullptr, &o.mRenderPass) != VK_SUCCESS)
+    {
+        Log("world render pass failed");
+        return false;
+    }
+    VkFramebufferCreateInfo framebufferInfo = {};
+    framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+    framebufferInfo.renderPass = o.mRenderPass;
+    framebufferInfo.attachmentCount = 2;
+    VkImageView views[2] = {o.mColourView, o.mDepthView};
+    framebufferInfo.pAttachments = views;
+    framebufferInfo.width = static_cast<unsigned int>(width);
+    framebufferInfo.height = static_cast<unsigned int>(height);
+    framebufferInfo.layers = 1;
+    if (sVk.vkCreateFramebuffer(sDevice, &framebufferInfo, nullptr, &o.mFramebuffer) != VK_SUCCESS)
+    {
+        Log("world framebuffer failed");
+        return false;
+    }
+
+    // Descriptor set layout: set 0 = frame UBO, six samplers, the two light tables (world_frame.glsl, world.frag.glsl).
+    VkDescriptorSetLayoutBinding bindings[9] = {};
+    bindings[0].binding = 0;
+    bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[0].descriptorCount = 1;
+    bindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    for (int i = 1; i <= 6; i++)
+    {
+        bindings[i].binding = static_cast<unsigned int>(i);
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
+    bindings[7].binding = 7;
+    bindings[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[7].descriptorCount = 1;
+    bindings[7].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    bindings[8].binding = 8;
+    bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    bindings[8].descriptorCount = 1;
+    bindings[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    VkDescriptorSetLayoutCreateInfo setLayoutInfo = {};
+    setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+    setLayoutInfo.bindingCount = 9;
+    setLayoutInfo.pBindings = bindings;
+    if (sVk.vkCreateDescriptorSetLayout(sDevice, &setLayoutInfo, nullptr, &o.mSetLayout) != VK_SUCCESS)
+    {
+        Log("world descriptor set layout failed");
+        return false;
+    }
+    VkPushConstantRange worldRange = {};
+    worldRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+    worldRange.offset = 0;
+    worldRange.size = sizeof(WorldPush);
+    VkPipelineLayoutCreateInfo layoutInfo = {};
+    layoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    layoutInfo.setLayoutCount = 1;
+    layoutInfo.pSetLayouts = &o.mSetLayout;
+    layoutInfo.pushConstantRangeCount = 1;
+    layoutInfo.pPushConstantRanges = &worldRange;
+    if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &o.mWorldLayout) != VK_SUCCESS)
+    {
+        Log("world pipeline layout failed");
+        return false;
+    }
+    VkPushConstantRange skyRange = {};
+    skyRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    skyRange.offset = 0;
+    skyRange.size = sizeof(SkyPush);
+    VkPipelineLayoutCreateInfo skyLayoutInfo = {};
+    skyLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+    skyLayoutInfo.pushConstantRangeCount = 1;
+    skyLayoutInfo.pPushConstantRanges = &skyRange;
+    if (sVk.vkCreatePipelineLayout(sDevice, &skyLayoutInfo, nullptr, &o.mSkyLayout) != VK_SUCCESS)
+    {
+        Log("sky pipeline layout failed");
+        return false;
+    }
+    o.mVert = ShaderModule(kWorldVertSpv);
+    o.mFrag = ShaderModule(kWorldFragSpv);
+    o.mSkyVert = ShaderModule(kSkyVertSpv);
+    o.mSkyFrag = ShaderModule(kSkyFragSpv);
+    if (!o.mVert || !o.mFrag || !o.mSkyVert || !o.mSkyFrag)
+    {
+        Log("world shader module failed");
+        return false;
+    }
+    o.mWorldOpaque = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, false);
+    o.mWorldCutOut = BuildWorldPipeline(o.mRenderPass, o.mWorldLayout, o.mVert, o.mFrag, true);
+    o.mSkyPipeline = BuildWorldSkyPipeline(o.mRenderPass, o.mSkyLayout, o.mSkyVert, o.mSkyFrag);
+    if (!o.mWorldOpaque || !o.mWorldCutOut || !o.mSkyPipeline)
+    {
+        Log("world pipeline failed");
+        return false;
+    }
+
+    // The frame block and the two light tables as uniform buffers.
+    const unsigned int frameBytes = static_cast<unsigned int>(sizeof(params.mFrame));
+    const unsigned int dynBytes =
+        params.mDynLights.size() >= 16 ? static_cast<unsigned int>(params.mDynLights.size()) : 16u;
+    const unsigned int lampBytes =
+        params.mLampSlots.size() >= 16 ? static_cast<unsigned int>(params.mLampSlots.size()) : 16u;
+    if (!CreateHostBuffer(frameBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mFrameBuffer, &o.mFrameMemory) ||
+        !CreateHostBuffer(dynBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mDynBuffer, &o.mDynMemory) ||
+        !CreateHostBuffer(lampBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mLampBuffer, &o.mLampMemory))
+    {
+        Log("world uniform buffers failed");
+        return false;
+    }
+    std::vector<unsigned char> zeroBytes(dynBytes > lampBytes ? dynBytes : lampBytes, 0);
+    if (!UploadBuffer(o.mFrameBuffer, o.mFrameMemory, params.mFrame, frameBytes) ||
+        !UploadBuffer(o.mDynBuffer, o.mDynMemory,
+                      params.mDynLights.empty() ? &zeroBytes[0] : &params.mDynLights[0], dynBytes) ||
+        !UploadBuffer(o.mLampBuffer, o.mLampMemory,
+                      params.mLampSlots.empty() ? &zeroBytes[0] : &params.mLampSlots[0], lampBytes))
+    {
+        Log("world uniform upload failed");
+        return false;
+    }
+
+    // The draw list: the fallback floor and the sea ring first, then every batch the camera's box test keeps (the
+    // same 8-corner test world3d.cpp Draw runs), in the same order and with the same flags.
+    std::vector<WorldDraw> draws;
+    PortWorld3D::VulkanBatch special = {};
+    if (PortWorld3D::VulkanGround(&special) && special.mVertexCount > 0 && special.mVertices)
+    {
+        WorldDraw draw = {special.mVertices, special.mVertexCount, special.mTexture, false, false, special.mFlat};
+        draws.push_back(draw);
+    }
+    if (PortWorld3D::VulkanOcean(&special) && special.mVertexCount > 0 && special.mVertices)
+    {
+        WorldDraw draw = {special.mVertices, special.mVertexCount, special.mTexture, false, true, false};
+        draws.push_back(draw);
+    }
+    const float eye[3] = {params.mFrame[0][0], params.mFrame[0][1], params.mFrame[0][2]};
+    const float right[3] = {params.mFrame[1][0], params.mFrame[1][1], params.mFrame[1][2]};
+    const float up[3] = {params.mFrame[2][0], params.mFrame[2][1], params.mFrame[2][2]};
+    const float fwd[3] = {params.mFrame[3][0], params.mFrame[3][1], params.mFrame[3][2]};
+    const float tanX = params.mFrame[1][3] * params.mFrame[2][3];
+    const float tanY = params.mFrame[1][3];
+    int visibleBatches = 0;
+    for (int i = 0; i < batchCount; i++)
+    {
+        PortWorld3D::VulkanBatch batch = {};
+        if (!PortWorld3D::VulkanBatchAt(i, &batch))
+        {
+            continue;
+        }
+        float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
+        for (int corner = 0; corner < 8; corner++)
+        {
+            const float px = (corner & 1) ? batch.mMax[0] : batch.mMin[0];
+            const float py = (corner & 2) ? batch.mMax[1] : batch.mMin[1];
+            const float pz = (corner & 4) ? batch.mMax[2] : batch.mMin[2];
+            const float rx = px - eye[0];
+            const float ry = py - eye[1];
+            const float rz = pz - eye[2];
+            const float forward = rx * fwd[0] + ry * fwd[1] + rz * fwd[2];
+            const float side = rx * right[0] + ry * right[1] + rz * right[2];
+            const float above = rx * up[0] + ry * up[1] + rz * up[2];
+            nearest = forward > nearest ? forward : nearest;
+            rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
+            leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
+            topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
+            bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+        }
+        const float kMargin = 0.05f;
+        static const bool sNoCull = getenv("REG2_3D_VKNOCULL") != nullptr;
+        if (!sNoCull && (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
+                         bottommost < -kMargin))
+        {
+            continue;
+        }
+        if (!batch.mVertices || batch.mVertexCount <= 0)
+        {
+            continue;
+        }
+        WorldDraw draw = {batch.mVertices, batch.mVertexCount, batch.mTexture, batch.mAlpha, batch.mWater, false};
+        draws.push_back(draw);
+        visibleBatches++;
+    }
+    unsigned int totalVertices = 0;
+    for (size_t i = 0; i < draws.size(); i++)
+    {
+        totalVertices += static_cast<unsigned int>(draws[i].mVertexCount);
+    }
+    std::vector<unsigned int> firstVertex(draws.size(), 0);
+    if (totalVertices > 0)
+    {
+        const unsigned int vertexBytes = totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+        if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mVertexBuffer, &o.mVertexMemory))
+        {
+            Log("world vertex buffer failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mVertexMemory, 0, vertexBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("world vertex map failed");
+            return false;
+        }
+        unsigned int next = 0;
+        for (size_t i = 0; i < draws.size(); i++)
+        {
+            firstVertex[i] = next;
+            const unsigned int bytes =
+                static_cast<unsigned int>(draws[i].mVertexCount) * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+            memcpy(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(next) * sizeof(PortWorld3D::VulkanVertex),
+                   draws[i].mVertices, bytes);
+            next += static_cast<unsigned int>(draws[i].mVertexCount);
+        }
+        sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
+    }
+
+    // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
+    const int setCount = tileCount + 1;
+    VkDescriptorPoolSize poolSizes[2] = {};
+    poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+    poolSizes[0].descriptorCount = static_cast<unsigned int>(3 * setCount);
+    poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    poolSizes[1].descriptorCount = static_cast<unsigned int>(6 * setCount);
+    VkDescriptorPoolCreateInfo poolInfo = {};
+    poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+    poolInfo.maxSets = static_cast<unsigned int>(setCount);
+    poolInfo.poolSizeCount = 2;
+    poolInfo.pPoolSizes = poolSizes;
+    if (sVk.vkCreateDescriptorPool(sDevice, &poolInfo, nullptr, &o.mDescriptorPool) != VK_SUCCESS)
+    {
+        Log("world descriptor pool failed");
+        return false;
+    }
+    std::vector<VkDescriptorSet> sets(static_cast<size_t>(setCount), VK_NULL_HANDLE);
+    for (int s = 0; s < setCount; s++)
+    {
+        VkDescriptorSetAllocateInfo allocateInfo = {};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocateInfo.descriptorPool = o.mDescriptorPool;
+        allocateInfo.descriptorSetCount = 1;
+        allocateInfo.pSetLayouts = &o.mSetLayout;
+        if (sVk.vkAllocateDescriptorSets(sDevice, &allocateInfo, &sets[static_cast<size_t>(s)]) != VK_SUCCESS)
+        {
+            Log("world descriptor set failed");
+            return false;
+        }
+    }
+    VkDescriptorBufferInfo frameInfo = {o.mFrameBuffer, 0, frameBytes};
+    VkDescriptorBufferInfo dynInfo = {o.mDynBuffer, 0, dynBytes};
+    VkDescriptorBufferInfo lampInfo = {o.mLampBuffer, 0, lampBytes};
+    for (int s = 0; s < setCount; s++)
+    {
+        const VkImageView tileView = s < tileCount ? o.mTiles[static_cast<size_t>(s)].mView : o.mDummy.mView;
+        VkDescriptorImageInfo tileInfo = {o.mTileSampler, tileView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo dummyInfo = {o.mTileSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
+                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[9] = {};
+        writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[0].dstSet = sets[static_cast<size_t>(s)];
+        writes[0].dstBinding = 0;
+        writes[0].descriptorCount = 1;
+        writes[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[0].pBufferInfo = &frameInfo;
+        for (int b = 1; b <= 6; b++)
+        {
+            writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[b].dstSet = sets[static_cast<size_t>(s)];
+            writes[b].dstBinding = static_cast<unsigned int>(b);
+            writes[b].descriptorCount = 1;
+            writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[b].pImageInfo = b == 1 ? &tileInfo : (b == 5 ? &waterInfo : &dummyInfo);
+        }
+        writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[7].dstSet = sets[static_cast<size_t>(s)];
+        writes[7].dstBinding = 7;
+        writes[7].descriptorCount = 1;
+        writes[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[7].pBufferInfo = &dynInfo;
+        writes[8].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[8].dstSet = sets[static_cast<size_t>(s)];
+        writes[8].dstBinding = 8;
+        writes[8].descriptorCount = 1;
+        writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        writes[8].pBufferInfo = &lampInfo;
+        sVk.vkUpdateDescriptorSets(sDevice, 9, writes, 0, nullptr);
+    }
+
+    const unsigned int readbackBytes = static_cast<unsigned int>(width) * static_cast<unsigned int>(height) * 4u;
+    if (!CreateReadback(readbackBytes, &o.mReadback, &o.mReadbackMemory))
+    {
+        Log("world readback buffer failed");
+        return false;
+    }
+    VkCommandBufferAllocateInfo commandInfo = {};
+    commandInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_ALLOCATE_INFO;
+    commandInfo.commandPool = sPool;
+    commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
+    commandInfo.commandBufferCount = 1;
+    if (sVk.vkAllocateCommandBuffers(sDevice, &commandInfo, &o.mCommands) != VK_SUCCESS)
+    {
+        Log("world command buffer failed");
+        return false;
+    }
+    VkCommandBufferBeginInfo beginInfo = {};
+    beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
+    beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    sVk.vkBeginCommandBuffer(o.mCommands, &beginInfo);
+
+    // Upload the textures first (staging copy + mip chain), then render.
+    for (int i = 0; i < tileCount; i++)
+    {
+        RecordWorldTextureUpload(o.mCommands, &o.mTiles[static_cast<size_t>(i)]);
+    }
+    RecordWorldTextureUpload(o.mCommands, &o.mDummy);
+    RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
+
+    VkClearValue clear[2] = {};
+    clear[0].color.float32[0] = params.mSky.mHorizon[0];
+    clear[0].color.float32[1] = params.mSky.mHorizon[1];
+    clear[0].color.float32[2] = params.mSky.mHorizon[2];
+    clear[0].color.float32[3] = 1.0f;
+    clear[1].depthStencil.depth = 1.0f;
+    VkRenderPassBeginInfo passBegin = {};
+    passBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+    passBegin.renderPass = o.mRenderPass;
+    passBegin.framebuffer = o.mFramebuffer;
+    passBegin.renderArea.extent.width = static_cast<unsigned int>(width);
+    passBegin.renderArea.extent.height = static_cast<unsigned int>(height);
+    passBegin.clearValueCount = 2;
+    passBegin.pClearValues = clear;
+    sVk.vkCmdBeginRenderPass(o.mCommands, &passBegin, VK_SUBPASS_CONTENTS_INLINE);
+    VkViewport viewport = {};
+    viewport.width = static_cast<float>(width);
+    viewport.height = static_cast<float>(height);
+    viewport.maxDepth = 1.0f;
+    sVk.vkCmdSetViewport(o.mCommands, 0, 1, &viewport);
+    VkRect2D scissor = {};
+    scissor.extent.width = static_cast<unsigned int>(width);
+    scissor.extent.height = static_cast<unsigned int>(height);
+    sVk.vkCmdSetScissor(o.mCommands, 0, 1, &scissor);
+
+    // The sky first (the GL Begin draws the same sky before the world), then the geometry over it.
+    sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
+    const SkyPush skyPush = MakeSkyPush(params.mSky);
+    sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
+    sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
+
+    if (o.mVertexBuffer)
+    {
+        VkDeviceSize vertexOffset = 0;
+        sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mVertexBuffer, &vertexOffset);
+    }
+    VkPipeline boundPipeline = VK_NULL_HANDLE;
+    for (size_t i = 0; i < draws.size(); i++)
+    {
+        const WorldDraw& draw = draws[i];
+        VkPipeline pipeline = draw.mAlpha ? o.mWorldCutOut : o.mWorldOpaque;
+        if (pipeline != boundPipeline)
+        {
+            boundPipeline = pipeline;
+            sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+        }
+        VkDescriptorSet set = sets[static_cast<size_t>(
+            draw.mTexture >= 0 && draw.mTexture < tileCount ? draw.mTexture : tileCount)];
+        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 0, 1, &set, 0,
+                                    nullptr);
+        WorldPush push = {};
+        push.mAlphaTest = draw.mAlpha ? 1.0f : 0.0f;
+        push.mWater = draw.mWater ? 1.0f : 0.0f;
+        push.mFlatShade = draw.mFlat ? 1.0f : 0.0f;
+        push.mShadowPass = 0.0f;
+        sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
+                               0, sizeof(push), &push);
+        sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, firstVertex[i], 0);
+    }
+    sVk.vkCmdEndRenderPass(o.mCommands);
+
+    VkImageMemoryBarrier barrier = {};
+    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+    barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+    barrier.image = o.mColour;
+    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    barrier.subresourceRange.levelCount = 1;
+    barrier.subresourceRange.layerCount = 1;
+    sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                             0, 0, nullptr, 0, nullptr, 1, &barrier);
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = static_cast<unsigned int>(width);
+    region.imageExtent.height = static_cast<unsigned int>(height);
+    region.imageExtent.depth = 1;
+    sVk.vkCmdCopyImageToBuffer(o.mCommands, o.mColour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1, &region);
+    sVk.vkEndCommandBuffer(o.mCommands);
+    VkSubmitInfo submit = {};
+    submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+    submit.commandBufferCount = 1;
+    submit.pCommandBuffers = &o.mCommands;
+    if (sVk.vkQueueSubmit(sQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
+        sVk.vkQueueWaitIdle(sQueue) != VK_SUCCESS)
+    {
+        Log("world submit failed");
+        return false;
+    }
+    void* pMapped = nullptr;
+    if (sVk.vkMapMemory(sDevice, o.mReadbackMemory, 0, readbackBytes, 0, &pMapped) != VK_SUCCESS)
+    {
+        Log("world readback map failed");
+        return false;
+    }
+    std::vector<unsigned char> pixels(static_cast<size_t>(readbackBytes));
+    memcpy(&pixels[0], pMapped, readbackBytes);
+    sVk.vkUnmapMemory(sDevice, o.mReadbackMemory);
+    fprintf(stderr, "[vk3d] world: %d draws (%d batches in view of %d), %d tiles\n", static_cast<int>(draws.size()),
+            visibleBatches, batchCount, tileCount);
+    bool ok = false;
+    if (pPngPath && *pPngPath)
+    {
+        // The vertex shader negates the clip Y (REG2_CLIP_FIX), so the readback is the GL picture row for row.
+        ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
+    }
+    return ok;
+}
+
 } // namespace PortVk3D

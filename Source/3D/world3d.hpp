@@ -92,4 +92,42 @@ Stats GetStats();
 // How many triangles have been captured so far: the bake uses the difference across one block to tell whether the
 // block produced any geometry at all.
 int CapturedCount();
+
+// The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the level's batches and tile pixels as the CPU copy retained when
+// the run is started with REG2_3D_VULKAN — the GL path frees its CPU copy once the VBOs hold the geometry. A vertex is
+// the world's own 8-float format (position, normal, uv); a tile is RGBA8 exactly as the game's tile cache holds it.
+struct VulkanVertex
+{
+    float mPos[3];
+    float mNrm[3];
+    float mUv[2];
+};
+struct VulkanBatch
+{
+    const VulkanVertex* mVertices;
+    int mVertexCount;
+    int mTexture;  // index into the tile list, -1 for a flat-colour draw
+    bool mAlpha;
+    bool mWater;
+    bool mFlat;    // drawn with the flat colour instead of the tile
+    float mMin[3];
+    float mMax[3];
+    float mCentre[3];
+    float mRadius;
+};
+struct VulkanTile
+{
+    const unsigned int* mPixels;
+    int mWidth;
+    int mHeight;
+};
+// The batches and tiles, in the order the GL draw uses. Zero batches when the run did not retain the CPU copy.
+int VulkanBatchCount();
+bool VulkanBatchAt(int index, VulkanBatch* pOut);
+int VulkanTileCount();
+bool VulkanTileAt(int index, VulkanTile* pOut);
+// The fallback floor (holes' lid quads, drawn before the ocean and the batches) and the sea ring round the level:
+// the two special draws of the GL world pass, in that order. False when there is none.
+bool VulkanGround(VulkanBatch* pOut);
+bool VulkanOcean(VulkanBatch* pOut);
 } // namespace PortWorld3D

@@ -24,7 +24,9 @@ layout(location = 0) out vec4 oColour;
 #define uClouds pc.k[26]
 #define uTime pc.k[27]
 #define uDay pc.k[28]
-#define uHoleView pc.k[29]
+// k[29] carries the target height so the dither can use the GL bottom-up gl_FragCoord (Vulkan numbers it from the top
+// row); its sign carries the hole debug view.
+#define uHoleView (pc.k[29] < 0.0 ? 1.0 : 0.0)
 
 float Hash(vec2 p)
 {
@@ -122,7 +124,8 @@ void main()
     float thick = 40.0;
     float t0 = h0 / ray.z;
     float t1 = (h0 + thick) / ray.z;
-    float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);
+    vec2 glCoord = vec2(gl_FragCoord.x, abs(pc.k[29]) - gl_FragCoord.y);
+    float jitter = fract(sin(dot(glCoord, vec2(12.9898, 78.233))) * 43758.5453);
     float dt = (t1 - t0) / float(pc.steps);
     vec3 accum = vec3(0.0);
     float trans = 1.0;
