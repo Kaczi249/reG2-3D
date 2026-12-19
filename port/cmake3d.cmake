@@ -73,7 +73,20 @@ set(REG2_SHADER_TEXT_ENTRIES
     Light=${REG2_SHADER_TEXT_DIR}/light.glsl
     Lighting=${REG2_SHADER_TEXT_DIR}/lighting.glsl
     WorldVertMain=${REG2_SHADER_TEXT_DIR}/world_vert_main.glsl
-    WorldFragMain=${REG2_SHADER_TEXT_DIR}/world_frag_main.glsl)
+    WorldFragMain=${REG2_SHADER_TEXT_DIR}/world_frag_main.glsl
+    ModelsVert=${REG2_SHADER_TEXT_DIR}/models.vert.glsl
+    ModelsFrag=${REG2_SHADER_TEXT_DIR}/models.frag.glsl
+    ModelsSpriteVert=${REG2_SHADER_TEXT_DIR}/models_sprite.vert.glsl
+    ModelsSpriteFrag=${REG2_SHADER_TEXT_DIR}/models_sprite.frag.glsl
+    SkyVert=${REG2_SHADER_TEXT_DIR}/sky.vert.glsl
+    SkyFrag=${REG2_SHADER_TEXT_DIR}/sky.frag.glsl
+    PostFrag=${REG2_SHADER_TEXT_DIR}/post.frag.glsl
+    PresentVert=${REG2_SHADER_TEXT_DIR}/present.vert.glsl
+    PresentFrag=${REG2_SHADER_TEXT_DIR}/present.frag.glsl
+    TdSpritesVert=${REG2_SHADER_TEXT_DIR}/tdsprites.vert.glsl
+    TdSpritesFrag=${REG2_SHADER_TEXT_DIR}/tdsprites.frag.glsl
+    WorldDepthVert=${REG2_SHADER_TEXT_DIR}/world_depth.vert.glsl
+    WorldDepthFrag=${REG2_SHADER_TEXT_DIR}/world_depth.frag.glsl)
 set(REG2_SHADER_TEXT_DEPS)
 foreach(entry IN LISTS REG2_SHADER_TEXT_ENTRIES)
     string(FIND "${entry}" "=" eq)

@@ -759,6 +759,10 @@ The lighting core, the camera and light projections, the lighting/`Shade` and th
 block. Models, tdsprites, the sky, the depth pair and the post/present programs are still C++ strings (see
 [VULKAN-3D.md](./VULKAN-3D.md)).
 
+Every GL 3D program (models, model sprites, tdsprites, sky, world depth, post, present) is a file in
+`Source/3D/shader/` since turn 281; the Vulkan sky wrappers `vulkan3d/sky.*.glsl` include the shared sky body (the
+model/sprite/depth/post files keep their GL declarations and get their Vulkan wrappers with V2–V4).
+
 The world pass (V1) is reachable through the API: `vkworld <png>` renders the world (sky + ground/ocean + batches) by
 Vulkan from the next frame's camera and lighting, `glworld <png>` dumps the GL 3D target right after the world draw —
 the two agree to 0.002/255 mean on the world geometry (see VULKAN-3D.md for the details, the cloud-hash note and the

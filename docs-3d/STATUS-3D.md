@@ -8779,7 +8779,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 ## Open items (merged from NEXT-PLAN.md, turn 264)
 
 The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
-`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 280.
+`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 281.
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
    in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
@@ -8833,7 +8833,9 @@ The user's list from the end of turn 259 with what the sessions since then found
 20. **[DONE — turn 277]** Android TPP on the phone: the fill-rate profile (`REG2_3D_RENDERSCALE` 0.5, shadow map sizes
     and snap, PCF radius, cloud shadow, sky cloud march, post and reflection off by default on Android), verified
     pixel-identical on the desktop defaults and 270 -> 1085 fps on this machine.
-21. **OPEN — the 3D view to Vulkan (turn 278–280).** Stage 0 (turn 278, audit 279) and **V1 (turn 280)** are in:
+21. **OPEN — the 3D view to Vulkan (turn 278–281).** Stage 0 (turn 278, audit 279), **V1 (turn 280)** and the
+    rest of task 0 (turn 281: every GL 3D program now lives in `Source/3D/shader/`, the Vulkan sky wrappers include
+    the shared sky body) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8841,11 +8843,10 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: the rest of task 0 (models, tdsprites, sky, depth pair, post/present still C++ strings), **V2** models
-    and sprites, **V3** the shadow depth passes (then drop `REG2_3D_NOSHADOWMAPS` from the comparison), **V4** post +
-    composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects instead of
-    `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default. Details and the inventory are in
-    [VULKAN-3D.md](./VULKAN-3D.md).
+    Remaining: **V2** models and sprites, **V3** the shadow depth passes (then drop `REG2_3D_NOSHADOWMAPS` from the
+    comparison), **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame
+    pipeline objects instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
+    Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -9375,3 +9376,27 @@ Asked to continue the unfinished work; the open item was the Vulkan migration (s
   rounded differently by the Mesa GLSL and SPIR-V compilers at its argument magnitudes). Repeat shots 0.05–0.1/255;
   `REG2_3D_VKNOCULL` (9061 draws vs 73) gives the same image; `vksky` still works; Windows and both Android APKs
   rebuilt green.
+
+## Turn 281 — task 0 finished: every GL 3D program is a file in `Source/3D/shader/`
+
+The remaining C++ shader literals moved to the shared folder, so one source feeds both compilers for all 3D programs:
+
+- New files: `models.vert.glsl`, `models.frag.glsl`, `models_sprite.vert.glsl`, `models_sprite.frag.glsl`,
+  `sky.vert.glsl`, `sky.frag.glsl`, `post.frag.glsl`, `present.vert.glsl`, `present.frag.glsl`,
+  `tdsprites.vert.glsl`, `tdsprites.frag.glsl`, `world_depth.vert.glsl`, `world_depth.frag.glsl` — added to the
+  `REG2_SHADER_TEXT_ENTRIES` list of `port/cmake3d.cmake` (embedded as strings for GL via
+  `tools/vulkan/text-to-header.cmake`). The sources only keep pointers: `models3d_draw.cpp`
+  (`kVS/kFS/kSpriteVS/kSpriteFS`), `tdsprites.cpp` (`kVS/kFS`), `world3d.cpp` (`kDepthVS/kDepthFS`) and `pass3d.cpp`
+  (`kSkyVS/kSkyFS/kPostFS/kPresentVS/kPresentFS`). The marker composition (`SCENE_CORE`, `CAMERA_GLSL`,
+  `LIGHT_GLSL`, `LIGHTING_GLSL`) and `SkySource`'s `REG2_SKY_STEPS/REG2_SKY_OCT` substitution are unchanged; the
+  debug-overlay program is the only inline shader left.
+- **Vulkan sky is no longer a copy.** `vulkan3d/sky.vert.glsl` and `vulkan3d/sky.frag.glsl` are thin wrappers that
+  define `REG2_VERTEX_INDEX` (`gl_VertexIndex`), `REG2_CLIP_Y_FLIP`, `REG2_SKY_STEPS pc.steps`, `REG2_SKY_OCT pc.octs`,
+  `REG2_SKY_FRAGCOORD` (`vec2(gl_FragCoord.x, abs(pc.k[29]) - gl_FragCoord.y)`) and the uniform aliases over
+  `SkyConstants`, then include `shader/sky.vert.glsl` / `shader/sky.frag.glsl` — the same text the GL sky program
+  compiles (debt item 9 closed for the sky). The shared sky fragment keeps its GL declarations under
+  `#ifndef REG2_VK_UNIFORMS`.
+- Verified: Linux release built and the windowless run (2560x1440 TPP at 100,240 with `REG2_3D_VULKAN=1`) compiled
+  every GL program (world, models, sprites, sky, post, present, tdsprites, world depth) with no shader/link errors,
+  and `shot`, `glworld`, `vkworld`, `vksky` all answered ok; the Vulkan SPIR-V rebuilt for all four stages; Windows
+  (`llvm-mingw`) and both Android APKs rebuilt green.

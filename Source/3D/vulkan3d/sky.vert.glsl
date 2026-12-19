@@ -1,15 +1,9 @@
 #version 450
-// One full screen triangle: the same mapping the GL sky vertex shader builds (kSkyVS in pass3d.cpp), with the one
-// difference Vulkan needs — the Y of the clip position is negated.
-//
-// Vulkan's framebuffer origin is the top-left corner, so clip-space +Y is the *bottom* of the picture (GL: the top).
-// The port's camera maths (kCameraGlsl, ProjWorld and the world's own matrices) is the GL one, y up, and it stays
-// that way: every Vulkan shader in this folder flips the clip Y at the very end, which makes the rendered picture
-// the GL picture row for row — vUv keeps its GL meaning (y = 1 at the top), and a readback comes out top-down.
+#extension GL_GOOGLE_include_directive : require
+// The Vulkan sky vertex stage (turn 278, shared body since turn 281): the GL sky's full screen triangle
+// (Source/3D/shader/sky.vert.glsl) with Vulkan's vertex index and the clip-Y flip (VULKAN-3D.md, Design).
+#define REG2_VERTEX_INDEX gl_VertexIndex
+#define REG2_CLIP_Y_FLIP gl_Position.y = -gl_Position.y;
+#define REG2_VK_UNIFORMS 1
 layout(location = 0) out vec2 vUv;
-void main()
-{
-    vec2 p = vec2((gl_VertexIndex == 1) ? 3.0 : -1.0, (gl_VertexIndex == 2) ? 3.0 : -1.0);
-    vUv = (p + 1.0) * 0.5;
-    gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
-}
+#include "shader/sky.vert.glsl"

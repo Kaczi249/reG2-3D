@@ -1,0 +1,54 @@
+in vec2 aCorner;
+in vec2 aUv;
+uniform vec3 uCentre;
+uniform vec2 uSize;
+uniform float uAngle;
+uniform float uShadowPass;
+uniform float uDamage;
+uniform float uLampBroken;
+uniform float uFlat;
+out vec2 vUv;
+out vec3 vWorld;
+CAMERA_GLSL
+LIGHT_GLSL
+void main()
+{
+  float c = cos(uAngle), s = sin(uAngle);
+  // The quad's +x is the art's right and +y its top (the UVs carry v=0 at the top row).
+  vec2 corner = vec2(aCorner.x * uSize.x, aCorner.y * uSize.y);
+  vec3 w;
+// A card laid flat lies in the map plane in the depth passes too: a flat picture lifted off the floor (the crane's
+// art) has to throw the shadow of its own silhouette onto the ground, not the shadow of an upright card.
+  vec2 onGround = vec2(corner.x * c - corner.y * s, -corner.x * s - corner.y * c);
+  if (uShadowPass > 0.5)
+  {
+    // A depth pass draws the card the colour pass shows: the camera-facing billboard, stood up in the camera's
+    // own right/up axes. It used to be an upright card at the sprite's own rotation (the card the top-down view
+    // casts), and the shadow then belonged to a picture standing at another angle than the one on screen: turned
+    // a quarter of a turn the shadow slid away from the object it was meant to be under (turn 265). A flat card
+    // (the crane's art, a decal) still lies on the ground and throws its silhouette straight down.
+    w = uFlat > 0.5 ? uCentre + vec3(onGround.x, onGround.y, 0.0)
+                    : uCentre + uRight * corner.x + uUp * corner.y;
+  }
+  else
+  {
+    // A decal on the ground: the game's own Sprite::Draw quad, turned in the map plane by the sprite's angle
+    // (x' = x cos + y sin, y' = -x sin - y cos in world xy — the map's y grows south, the art's top is -y).
+    // A billboard: the quad faces the camera, so the sprite is readable from wherever the view is. Straight
+    // above, the billboard plane IS the ground plane and the art turns in it exactly as the game's own sprite
+    // turns (Sprite::Draw / UpdateRotatedBoundingBox, world y down, so the screen-space angle is opposite).
+    // From the side the art stays upright: rolling it by the object's ground angle turned a phone booth
+    // standing 90 degrees in the map onto its side and its 180 into an upside-down card.
+    vec2 spun = vec2(corner.x * c - corner.y * s, corner.x * s + corner.y * c);
+    float down = clamp(-uFwd.z, 0.0, 1.0);
+    vec2 turn = mix(corner, spun, smoothstep(0.80, 0.95, down));
+    w = uFlat > 0.5 ? uCentre + vec3(onGround.x, onGround.y, 0.0)
+                    : uCentre + uRight * turn.x + uUp * turn.y;
+  }
+  vUv = aUv;
+  vWorld = w;
+  vec3 dir;
+  // The stand-in is a flat cut-out: it only has to be in the depth map, not to shade itself.
+  gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :
+                (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
+}

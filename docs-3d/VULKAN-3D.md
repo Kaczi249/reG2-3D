@@ -128,9 +128,19 @@ The shared text moved out of the C++ string literals into files both compilers r
   as a dependency (plus `vulkan3d/world_frame.glsl`, which is not in `Source/3D/shader` — its dependency had to be
   added explicitly after a rename of its block instance went unnoticed by the build).
 
-Still in C++ strings (the rest of task 0, to do with the stage that moves each program): the model shaders
-(`models3d_draw.cpp`), `tdsprites.cpp`, the sky (`pass3d.cpp kSkyVS/kSkyFS` — already copied in
-`vulkan3d/sky.*.glsl`), the depth pair (`world3d.cpp kDepthVS/kDepthFS`) and `kPostFS`/`kPresentFS`.
+**Task 0 completed in turn 281.** The rest of the GL 3D programs moved out of the C++ literals into the same
+folder: `models.vert.glsl` / `models.frag.glsl`, `models_sprite.vert.glsl` / `models_sprite.frag.glsl`,
+`sky.vert.glsl` / `sky.frag.glsl`, `post.frag.glsl`, `present.vert.glsl` / `present.frag.glsl`,
+`tdsprites.vert.glsl` / `tdsprites.frag.glsl` and `world_depth.vert.glsl` / `world_depth.frag.glsl`. The GL sources
+only hold the generated-text pointers now (`PortShaderText::kModelsVert` …), the marker composition is unchanged; the
+only program still built from an inline string is the debug overlay (`world3d.cpp` `BuildDebugProgram`, two lines).
+The Vulkan sky pipeline is the first consumer of the moved sky file: `vulkan3d/sky.vert.glsl` and
+`vulkan3d/sky.frag.glsl` are now thin wrappers (`#define REG2_VERTEX_INDEX gl_VertexIndex`, `REG2_CLIP_Y_FLIP`,
+`REG2_SKY_STEPS pc.steps`, `REG2_SKY_OCT pc.octs`, `REG2_SKY_FRAGCOORD` for the bottom-up dither coordinate and the
+uniform aliases over `SkyConstants`) that `#include "shader/sky.vert.glsl"` / `"shader/sky.frag.glsl"` — the copy
+of the sky body is gone (audit item 9 closed for the sky). The model, sprite, tdsprites, depth and post/present files
+still carry their GL uniform declarations and markers; each gets its `#ifndef REG2_VK_UNIFORMS` wrapper and Vulkan
+preamble with the stage that moves it (V2/V3/V4).
 
 ### The world pass (V1)
 

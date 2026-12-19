@@ -1,0 +1,197 @@
+in vec3 aPos;
+in vec3 aNrm;
+in vec2 aUv;
+in vec4 aJoints;
+in vec4 aWeights;
+uniform mat4 uBones[32];
+uniform float uSkinned;
+uniform float uAttach;
+uniform mat4 uAttachMatrix;
+uniform vec3 uOffset;
+uniform float uScale;
+uniform float uAngle;
+uniform float uProne;
+// A car on a ramp leans with it: x is the pitch about the car's own lateral axis (nose up), y the roll about
+// its length (right flank up). Applied in the car's own frame, before the facing turn, so the body follows
+// the road whichever way it is pointed.
+uniform vec2 uTilt;
+uniform float uShadowPass;
+// Depth passes only: a glass pane is pushed in towards the body it sits on, so the pane's own depth never
+// reaches the sun/lamp map above the paint under it (the pale bars along the roof rails and the bonnet), while
+// a canopy that IS the body's own surface still casts its silhouette.
+uniform float uShadowPush;
+uniform float uDamage;
+uniform float uLampBroken;
+uniform float uWreck;
+// Damage on the body: the four corners the game's own damage flags mark, pushed in (front-right, front-left,
+// rear-right, rear-left), and the plan size of the model they are measured against.
+uniform vec4 uDent;
+uniform vec3 uPlanSize;
+// A door panel swinging open about its hinge (model space); zero on every mesh that is not a door.
+uniform float uDoorAngle;
+uniform vec2 uDoorHinge;
+uniform float uDoorLift;
+// A turret (tank cannon, water cannon, machine gun): turned about its own pivot in model space by the game's
+// attached-sprite angle; zero on every mesh that is not part of a turret.
+uniform float uTurretAngle;
+uniform vec2 uTurretPivot;
+out vec3 vNrm;
+out vec3 vWorld;
+out vec2 vUv;
+out vec3 vLocal;
+out vec3 vLocalNrm;
+// The vertex in the model's space *before* the door rotation: the sprite projection reads this, so a door panel
+// carries the same pixels it hides when it is shut while it swings open.
+out vec3 vPaintLocal;
+CAMERA_GLSL
+LIGHT_GLSL
+void main()
+{
+  float c = cos(uAngle), s = sin(uAngle);
+  // Skinned: the joints move the vertex in the model's own space before the instance transform.
+  vec3 local = aPos;
+  vec3 localNrm = aNrm;
+  if (uAttach > 0.5)
+  {
+    // A weapon held in a hand: the whole model rides the hand joint's own matrix (nothing of it is skinned).
+    local = (uAttachMatrix * vec4(aPos, 1.0)).xyz;
+    localNrm = mat3(uAttachMatrix) * aNrm;
+  }
+  else if (uSkinned > 0.5)
+  {
+    vec4 p = vec4(0.0);
+    vec3 np = vec3(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+      int joint = int(aJoints[i] + 0.5);
+      float w = aWeights[i];
+      if (joint >= 0 && w > 0.0)
+      {
+        p += (uBones[joint] * vec4(aPos, 1.0)) * w;
+        np += (mat3(uBones[joint]) * aNrm) * w;
+      }
+    }
+    local = p.xyz;
+    localNrm = np;
+  }
+  // A crushed corner: the block the game flagged is pushed in along the car's own axes, and the displacement
+  // depends only on where the vertex stands — the body, the doors, the bumper and the lamps are separate meshes,
+  // and pushing along the surface normal moved two surfaces that share a seam in different directions, which
+  // tore the corner open and left pieces of bumper hanging in the air (turn 253). A model with no damage gets
+  // none of this.
+  if (uDent.x + uDent.y + uDent.z + uDent.w > 0.01 && dot(uPlanSize, uPlanSize) > 0.0)
+  {
+    float hw = uPlanSize.x * 0.5;
+    float hl = uPlanSize.y * 0.5;
+    float top = uPlanSize.z;
+// Above the sill only: the tyres and the arches keep their shape while the wing above them folds in.
+    float up = clamp((local.y - top * 0.16) / max(top * 0.55, 1e-4), 0.0, 1.0);
+    up = up * up * (3.0 - 2.0 * up);
+    vec2 push = vec2(0.0);
+    float dent = 0.0;
+    for (int c = 0; c < 4; c++)
+    {
+      float d = c == 0 ? uDent.x : (c == 1 ? uDent.y : (c == 2 ? uDent.z : uDent.w));
+      if (d <= 0.001) { continue; }
+      // uDent is front-right, front-left, rear-right, rear-left: the sides alternate in x, the ends in z.
+      float sx = (c == 0 || c == 2) ? 1.0 : -1.0;
+      float sz = c < 2 ? -1.0 : 1.0;
+      float fx = clamp(local.x * sx / max(hw, 1e-4), -1.0, 1.0);
+      float fz = clamp(local.z * sz / max(hl, 1e-4), -1.0, 1.0);
+      float wx = smoothstep(0.30, 1.0, fx);
+      float wz = smoothstep(0.25, 1.0, fz);
+      float w = wx * wz * up * d;
+      dent += w;
+      push += vec2(sx * wx, sz * wz) * w;
+    }
+    dent = min(dent, 1.35);
+    local.x -= push.x * hw * 0.62;
+    local.z -= push.y * hl * 0.34;
+    local.y -= dent * top * 0.14;
+// The folded metal buckles: a wave across the crush that follows the body's own axes, so two surfaces at the
+// same place still move together.
+    local.y += sin(local.z * 52.0 + local.x * 31.0) * dent * top * 0.055;
+    local.x += sin(local.z * 44.0) * dent * hw * 0.040;
+  }
+// A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
+// animation frame), the instance carries the open fraction and this turns the panel in the model's own space.
+  vPaintLocal = local;
+  if (uDoorAngle != 0.0 && (uDoorAngle > 0.0005 || uDoorAngle < -0.0005))
+  {
+    float dc = cos(uDoorAngle), ds = sin(uDoorAngle);
+    if (uDoorLift > 0.5)
+    {
+      // A door that lifts: it turns about the roof line, along the car (the z axis), so its underside comes up
+      // towards the sky and the panel stands out of the flank the way the sprite's own opening frames draw it.
+      // The hinge is (x, y) here: the outer face of the panel and the top of the door (its glass's own top).
+      float side = uDoorHinge.x < 0.0 ? -1.0 : 1.0;
+      vec2 rel = vec2(local.x - uDoorHinge.x, local.y - uDoorHinge.y);
+      local.x = uDoorHinge.x + rel.x * dc - side * rel.y * ds;
+      local.y = uDoorHinge.y + rel.y * dc + side * rel.x * ds;
+      localNrm = vec3(localNrm.x * dc - side * localNrm.y * ds, localNrm.y * dc + side * localNrm.x * ds,
+                      localNrm.z);
+    }
+    else
+    {
+      vec2 rel = vec2(local.x, local.z) - uDoorHinge;
+      local.x = uDoorHinge.x + rel.x * dc + rel.y * ds;
+      local.z = uDoorHinge.y - rel.x * ds + rel.y * dc;
+      localNrm = vec3(localNrm.x * dc + localNrm.z * ds, localNrm.y, -localNrm.x * ds + localNrm.z * dc);
+    }
+  }
+// A turret turns about its pivot: the game's attached-sprite angle is the turret's yaw relative to the hull in
+// the sprite's own sense. The model's local z runs the other way through the glTF-to-level turn below, so the
+// rotation is by the negative angle — with the positive one the mesh and the gun's shots (which use the game's
+// angle) turned in opposite directions: the turret swung left while the shells flew at the crosshair to the right.
+  if (uTurretAngle > 0.0005 || uTurretAngle < -0.0005)
+  {
+    float tc = cos(uTurretAngle), ts = sin(uTurretAngle);
+    vec2 rel = vec2(local.x, local.z) - uTurretPivot;
+    local.x = uTurretPivot.x + rel.x * tc - rel.y * ts;
+    local.z = uTurretPivot.y + rel.x * ts + rel.y * tc;
+    localNrm = vec3(localNrm.x * tc - localNrm.z * ts, localNrm.y, localNrm.x * ts + localNrm.z * tc);
+  }
+  // glTF is Y up and the level is Z up, so the file turns a quarter turn about X on the way in.
+  // A body that has gone down tips over about its feet: uProne is the angle (0 standing, a quarter turn lying),
+  // so the collapse is an animation instead of a cut from one pose to the other. The lift is the model's own
+  // thickness — the deepest of the three rigs reaches z -0.0535 in the rest pose, so 0.052 puts the back on the
+  // pavement; the old constant 0.13 (the torso's width, not its thickness) left every body lying in the air.
+  vec3 base = vec3(local.x, -local.z, local.y);
+  vec3 baseNrm = vec3(localNrm.x, -localNrm.z, localNrm.y);
+  if (uTilt.x != 0.0 || uTilt.y != 0.0)
+  {
+    float ct = cos(uTilt.x), st = sin(uTilt.x);
+    float cr = cos(uTilt.y), sr = sin(uTilt.y);
+    base.yz = vec2(base.y * ct - base.z * st, base.y * st + base.z * ct);
+    baseNrm.yz = vec2(baseNrm.y * ct - baseNrm.z * st, baseNrm.y * st + baseNrm.z * ct);
+    base.xz = vec2(base.x * cr + base.z * sr, -base.x * sr + base.z * cr);
+    baseNrm.xz = vec2(baseNrm.x * cr + baseNrm.z * sr, -baseNrm.x * sr + baseNrm.z * cr);
+  }
+// A wreck has burnt out and dropped on its suspension: the body is flattened towards the road instead of
+// standing on its wheels as tall as a running car.
+  base.z *= 1.0 - 0.17 * uWreck;
+  if (uProne > 0.001)
+  {
+    float cs = cos(uProne), sn = sin(uProne);
+    float lift = 0.052 * abs(sn);
+    base = vec3(base.x, base.y * cs + base.z * sn, -base.y * sn + base.z * cs + lift);
+    baseNrm = vec3(baseNrm.x, baseNrm.y * cs + baseNrm.z * sn, -baseNrm.y * sn + baseNrm.z * cs);
+  }
+  vec3 src = base * uScale;
+  vec3 w = vec3(src.x * c + src.y * s, -src.x * s + src.y * c, src.z) + uOffset;
+  vec3 srcNrm = baseNrm;
+  vec3 nrm = normalize(vec3(srcNrm.x * c + srcNrm.y * s, -srcNrm.x * s + srcNrm.y * c, srcNrm.z));
+  vNrm = nrm;
+  vWorld = w;
+  vUv = aUv;
+  vLocal = local;
+  vLocalNrm = localNrm;
+  vec3 dir;
+  if (uShadowPush != 0.0)
+  {
+    w += nrm * uShadowPush;
+  }
+// 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
+  gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :
+                (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
+}

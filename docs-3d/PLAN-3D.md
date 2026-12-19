@@ -190,3 +190,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   shared with `UploadLight`, two light tables as UBOs, mips, cut-out depth bias; `vkworld`/`glworld` API commands and
   `REG2_3D_VULKAN` (retains the CPU geometry). World geometry vs the GL target: 0.002/255 mean; clouds differ 3.5/255
   (the `sin` noise hash rounds differently in the two compilers).
+- 281: task 0 finished — the remaining GL programs (models, sprites, tdsprites, sky, world depth, post, present) moved
+  to `Source/3D/shader/` (embedded for GL, `PortShaderText::*`), and the Vulkan sky wrappers now include the shared
+  sky body instead of carrying a copy; Vulkan SPIR-V, Linux run (`shot`/`glworld`/`vkworld`/`vksky`), Windows and
+  Android builds green.

@@ -1,5 +1,7 @@
 #include "tdsprites.hpp"
 
+#include "reg2_shaders_text.hpp"
+
 #include "gl_renderer.hpp"
 #include "pass3d.hpp"
 #include "shader_common.hpp"
@@ -39,27 +41,9 @@ bool sFailed;
 
 const char* const kAttributes[2] = {"aPos", "aUv"};
 
-const char* kVS =
-    "in vec3 aPos;\n"
-    "in vec2 aUv;\n"
-    "out vec2 vUv;\n"
-    "LIGHT_GLSL\n"
-    "void main()\n"
-    "{\n"
-    "  vUv = aUv;\n"
-    "  gl_Position = uLampPass > 0.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
-    "}\n";
+const char* kVS = PortShaderText::kTdSpritesVert;
 
-const char* kFS =
-    "in vec2 vUv;\n"
-    "uniform sampler2D uTex;\n"
-    "out vec4 oColour;\n"
-    "void main()\n"
-    "{\n"
-    "  // The sprite's own silhouette: transparent texels (a fence's gaps, a grating, a tree's crown) cast nothing.\n"
-    "  if (textureLod(uTex, vUv, 0.0).a < 0.5) { discard; }\n"
-    "  oColour = vec4(1.0);\n"
-    "}\n";
+const char* kFS = PortShaderText::kTdSpritesFrag;
 
 bool EnsureProgram(const GLFuncs& gl)
 {

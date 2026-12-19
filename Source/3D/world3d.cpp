@@ -257,31 +257,9 @@ const std::string kVS = std::string(
 // those passes — 64 dynamic lights, the water, the reflection, the PCF sampling — with an early return in the fragment
 // stage; as a depth-only pair this is a fraction of the work, and it keeps the derivative-based facet normal out of a
 // pass that has nothing to shade. The GPU wedged in these passes (amdgpu ring gfx timeout, abort in Mesa).
-const char* kDepthVS =
-    "in vec3 aPos;\n"
-    "in vec2 aUv;\n"
-    "out vec2 vUv;\n"
-    "uniform float uShadowPass;\n"
-    "CAMERA_GLSL"
-    "LIGHT_GLSL"
-    "void main()\n"
-    "{\n"
-    // 2 is the lamp's perspective pass, 1 the sun's orthographic one.
-    "  gl_Position = uShadowPass > 1.5 ? ProjectLamp(aPos) : ProjectLight(aPos);\n"
-    "  vUv = aUv;\n"
-    "}\n";
+const char* kDepthVS = PortShaderText::kWorldDepthVert;
 
-const char* kDepthFS =
-    "in vec2 vUv;\n"
-    "uniform sampler2D uTile;\n"
-    "uniform float uAlphaTest;\n"
-    "out vec4 oColour;\n"
-    "void main()\n"
-    "{\n"
-    // A tile the game draws as a cut-out (fence, railing, scaffolding) must not cast the shadow of a solid block.
-    "  if (uAlphaTest > 0.5 && texture(uTile, vUv).a < 0.5) { discard; }\n"
-    "  oColour = vec4(1.0);\n"
-    "}\n";
+const char* kDepthFS = PortShaderText::kWorldDepthFrag;
 
 const std::string kFS = std::string(
     "in vec3 vNrm;\n"
