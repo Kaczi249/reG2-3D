@@ -672,6 +672,45 @@ Test script: `x y [z] [frames]` per line, result in `/tmp/selftest.txt.report.tx
 
 ## Shaders, lighting and water
 
+### The light tables are uniform blocks, not plain uniforms (turn 276)
+
+A GLES 3.0 fragment stage guarantees only **224 uniform vectors**; a desktop GL 3.3 one has 1024 to 4096. The 3D
+world/model shaders had their two light tables as *plain uniform arrays*:
+
+* `uDynPosRange/uDynColourCeil/uDynDir/uDynShadowSlot[256]` (256 dynamic lights) — that alone is 1024 vectors,
+* `uLampIndexA/uLampPosA/uLampShadowPosA/uLampRightA/uLampUpA/uLampFwdA/uLampTanA/uLampNearFarA[16]` (lamp shadow
+  slots of the shared core) — another 128.
+
+On the phone the world and model programs therefore **did not link** (the 3D view drew sky and HUD only, which is the
+"TPP is glitched" report), while the top-down view kept working because its own light table has been a std140 block for
+longer. Both tables are std140 blocks now:
+
+| block | declared in | layout (16 bytes an element, std140) | filled by |
+|---|---|---|---|
+| `DynLights` | `Source/3D/shader_common.cpp` (`kLightingGlsl`) | 3 vec4 per light (pos+reach, colour+ceiling, beam) , then `int uDynShadowSlot[]`, then one `vec4` group sphere per 16 lights, then `int uDynCount` | `UploadDynLights` in `pass3d.cpp`, one `glBufferData` instead of ~1000 `glUniform` calls a pass |
+| `LampSlots` | `Source/3D/scene_shader.cpp` (the shared core) | 8 rows per slot: index, pos, shadowPos, right, up, fwd, tan, nearFar | `UploadLampSlots` in `pass3d.cpp` |
+
+Both are bound per program in `PortPass3D::LookUpLight` (binding 1 and 2; the top-down renderer's own `Lights` block
+stays at 0) and are **skipped when the table did not change** since the last upload — a frame uploads its lights once
+per program, and the same content went to every pass before. The block index is found with
+`glGetUniformBlockIndex`, so a program without the block (a depth pass) simply uploads nothing.
+
+The count of dynamic lights is therefore a **device** number, not a constant: `PortPass3D::DynLightCount()` computes
+it in `ProbeLightBudget` from `GL_MAX_UNIFORM_BLOCK_SIZE` ((block − 16) / 65 lights, rounded down to a group of 16,
+capped at 256), the platform default (256 desktop, **96** Android) and `REG2_3D_DYNLIGHTS`. The count is baked into the
+shader source (`REG2_DYN_LIGHT_COUNT` marker, `PortPass3D::LightingGlsl()`), so CPU and GLSL cannot disagree, and
+`SetDynamicLights` only keeps that many lights. `LampSlotCount()` does the same for the lamp slots (16 desktop, 8
+Android, `REG2_3D_LAMPSLOTS`): every active slot is a depth pass over the world and the models, so a phone fills half
+the table. `[render3d] light budget: N dynamic lights (block B bytes, V fragment uniform vectors), M lamp slots` is
+printed once at startup — the first line to read from a phone's `adb logcat` when the 3D view misbehaves.
+
+Also fixed there: the GLES header now declares `precision highp int`. The fragment stage's default int precision is
+mediump (16 bits) on phones, and the lighting indexes its arrays with ints.
+
+Verified on Linux (same GLES 3.2 path Mesa exposes): the night TPP frame with 16 lamp shadows is **pixel-identical**
+to the build before the change (max 8/255 on the fence, mean 0.02) and the frame changes when the light count does
+(`REG2_3D_DYNLIGHTS=16` vs 256: the lit ground differs, so the block is really read).
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file
@@ -1875,6 +1914,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOLAMPVIEWCULL=1` | A/B: without skipping lamp slots outside the camera view |
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
+| `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
+| `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |
 | `REG2_3D_LIGHTDBG=1` | prints every second what the 3D shader really gets: sun direction and colour, ambient, `shadeLo`, sky, weather |

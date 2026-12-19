@@ -8,9 +8,13 @@ namespace PortShader
 namespace
 {
 // The GLSL version header the context needs: the port asks for GLES 3.2 on a GLES driver and for 3.3 core elsewhere.
+// The int precision is spelled out on the GLES side as well: the fragment stage's default int precision is mediump
+// (16 bits), and the lighting indexes its arrays and bit-tests its group counters with ints. Desktop drivers default
+// to highp, phones do not, and a 16-bit index into a 256-light table is how a light loop reads the wrong light.
 const char* VersionHeader(bool es)
 {
-    return es ? "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n" : "#version 330 core\n";
+    return es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+              : "#version 330 core\n";
 }
 
 GLuint Compile(const GLFuncs& gl, GLenum type, const char* body, bool es, const char* tag)
@@ -163,23 +167,35 @@ const char* kLightingGlsl =
     // The sun's box, its shadow map and its shape (ShadowCoord, SceneShadow, SceneSunTerm, uShadeLo, uModern) are
     // the shared core's now: the top-down view samples the same map with the same functions.
     "// The frame's moving lights: the level's lamps and the game's light effects, the same list the top-down view adds\n"
-    "// up (LightSum in gl_renderer.cpp). The 3D view keeps the strongest candidates around the character (256): at 128 a\n"
-    "// busy night street cut off lamps about twenty cells away, so their pools popped in as the player walked.\n"
-    "#define kMaxDynLights 256\n"
+    "// up (LightSum in gl_renderer.cpp). The 3D view keeps the strongest candidates around the character (256 on a\n"
+    "// desktop): at 128 a busy night street cut off lamps about twenty cells away, so their pools popped in as the\n"
+    "// player walked. How many this program holds is the count PortPass3D::DynLightCount() chose for the driver and\n"
+    "// substituted for REG2_DYN_LIGHT_COUNT below (pass3d.cpp, LightingGlsl).\n"
+    "#define kMaxDynLights REG2_DYN_LIGHT_COUNT\n"
     // The grouping the CPU side fills (pass3d.hpp kDynLightGroup / kDynGroups): 16 lights per bounding sphere.
     "#define kDynLightGroup 16\n"
-    "#define kDynGroups 16\n"
-    "uniform int uDynCount;\n"
-    "// Packed to keep the uniform footprint at three vec4 per light (xyz + range, rgb + ceiling, beam direction).\n"
-    "uniform vec4 uDynPosRange[kMaxDynLights];\n"
-    "uniform vec4 uDynColourCeil[kMaxDynLights];\n"
-    "// xy: a beam's direction, z: its half width at the source, w: 1 for a beam\n"
-    "uniform vec4 uDynDir[kMaxDynLights];\n"
-    "// Per dynamic light index: its lamp shadow slot this frame, or -1 (filled by UploadLight on the CPU).\n"
-    "uniform int uDynShadowSlot[kMaxDynLights];\n"
-    "// One bounding sphere per group of 16 lights (xyz centre, w radius): the sphere holds every light's reach, so a\n"
-    "// pixel outside it cannot be touched by any of the group's lights and skips all sixteen in one test.\n"
-    "uniform vec4 uDynGroup[kDynGroups];\n"
+    "#define kDynGroups (kMaxDynLights / kDynLightGroup)\n"
+    // The arrays are a std140 uniform block, not plain uniforms. As plain uniforms 256 lights were 1024 fragment\n"
+    "// uniform vectors on their own (three vec4 per light plus its shadow-slot row), and a GLES 3.0 fragment stage may\n"
+    "// report as few as 224 for everything: the world and model programs failed to link on the phone, which is why the\n"
+    "// 3D view drew nothing there while the top-down view (a block already) kept working. A block is sized by\n"
+    "// GL_MAX_UNIFORM_BLOCK_SIZE instead, and one glBufferData replaces the thousand glUniform calls of a pass.\n"
+    "//\n"
+    "// std140, in this order (UploadDynLights in pass3d.cpp writes exactly these offsets, 16 bytes an element):\n"
+    "//   vec4 uDynPosRange[kMaxDynLights]    xyz the light, w its reach in cells\n"
+    "//   vec4 uDynColourCeil[kMaxDynLights]  rgb the light, w the height it stops at\n"
+    "//   vec4 uDynDir[kMaxDynLights]         xy a beam's direction, z its half width, w 1 for a beam\n"
+    "//   int  uDynShadowSlot[kMaxDynLights]  the lamp shadow slot that shadows this light, or -1\n"
+    "//   vec4 uDynGroup[kDynGroups]          one bounding sphere (xyz centre, w radius) per 16 lights\n"
+    "//   int  uDynCount                      how many of the arrays are filled this frame\n"
+    "layout(std140) uniform DynLights {\n"
+    "  vec4 uDynPosRange[kMaxDynLights];\n"
+    "  vec4 uDynColourCeil[kMaxDynLights];\n"
+    "  vec4 uDynDir[kMaxDynLights];\n"
+    "  int uDynShadowSlot[kMaxDynLights];\n"
+    "  vec4 uDynGroup[kDynGroups];\n"
+    "  int uDynCount;\n"
+    "};\n"
     "// The original's own arithmetic: art times the level's ambient plus the lights that reach the pixel (LightSum in\n"
     "// gl_renderer.cpp), in the colours the art is drawn in. On top of it, what the top-down view has not got: the sun\n"
     "// shapes that light and a specular lobe for paint, glass, chrome and water.\n"

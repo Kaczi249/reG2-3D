@@ -8830,6 +8830,13 @@ The user's list from the end of turn 259 with what the sessions since then found
     (`roadblock_21` → `obj_21.glb`), built by `tools/models/blender/build_props.py`, mapped in the sprite hook, with
     `REG2_3D_TESTOBJ=<idx>[,<idx>…]` to spawn them for a check; `build_models.py` rebuilds the object props too.
     The rest of the 173 object sprites are still billboards — more will be modelled as the user finds them.
+20. **OPEN — Android TPP on the device.** Turn 276 made the light tables uniform blocks (the world/model shaders did
+    not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
+    96 dynamic lights + 8 lamp shadow slots. Still to check on a phone: `adb logcat | grep render3d` for the
+    `light budget` line and any `link error`; `REG2_3D_PROF=1` for the per-pass timings if the frame rate is still
+    low (switches to try: `REG2_3D_DYNLIGHTS=48`, `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); and if it is still
+    too slow, rendering the 3D target at a fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`,
+    the post pass reads `sWidth`/`sHeight` already) is the next lever — not done yet, it trades sharpness.
 
 ### Notes carried over (turn 259 and later)
 
@@ -9162,3 +9169,44 @@ The user's list from the end of turn 259 with what the sessions since then found
   outputs; new `tools/android-build-dir.gradle` redirects Gradle's build dir out of `port/android/app/build`.
   Verified: Linux release binary loads the 103 models from `release/release-linux/assets` (hidden run, API answers,
   quit); the script's three targets run green (incremental).
+
+## Turn 276 — the light tables become uniform blocks (Android TPP: no shaders, black 3D view)
+
+User report: on Android the TPP view "glitches" (the whole picture), "the shaders do not work" and the frame rate is
+very low. Cause found by reading the shader sources against the GLES 3.0 minimums.
+
+- **What was wrong.** The 3D world and model fragment shaders kept the frame's lights in *plain uniform arrays*:
+  `uDynPosRange/uDynColourCeil/uDynDir/uDynShadowSlot[256]` = **1024 fragment uniform vectors**, plus the shared
+  core's lamp-slot tables `uLamp*A[16]` = **128 more**. A GLES 3.0 fragment stage guarantees only **224** (desktop GL
+  3.3: up to 4096). Mesa on this machine reports 4096, so the desktop and the Linux GLES path linked; a phone rejects
+  the program, `[render3d/world] shader error/link error` goes to logcat and the 3D view draws sky + HUD only, which
+  is exactly the "glitched TPP" picture. The top-down view already had its own lights in a std140 block, which is why
+  the game itself kept running.
+- **Fix — both tables are std140 uniform blocks** (`layout(std140) uniform DynLights` in
+  `Source/3D/shader_common.cpp`, `layout(std140) uniform LampSlots` in `Source/3D/scene_shader.cpp`), filled by
+  `UploadDynLights`/`UploadLampSlots` + `UploadBlock` in `Source/3D/pass3d.cpp` with one `glBufferData` per pass
+  instead of ~1150 `glUniform` calls, bound per program in `PortPass3D::LookUpLight` (`glGetUniformBlockIndex` +
+  `glUniformBlockBinding`, bindings 1 and 2; the top-down renderer's `Lights` block stays at 0). A block member is
+  16 bytes in std140 whatever its type, so the int shadow-slot array costs a vec4 row; the layout comment in each
+  shader and the offset arithmetic in the two upload functions are the contract between them.
+- **The dynamic light count is a device number now.** `ProbeLightBudget` (called from `Ensure`) reads
+  `GL_MAX_UNIFORM_BLOCK_SIZE` and gives `(block - 16) / 65` lights rounded down to a group of 16, capped at 256, and
+  takes the lower of that, the platform default (256 desktop, **96** Android) and `REG2_3D_DYNLIGHTS`. The count is
+  substituted into the shader source for the `REG2_DYN_LIGHT_COUNT` marker by `PortPass3D::LightingGlsl()` (now
+  returning `std::string`), so CPU (`SetDynamicLights` keeps at most that many lights, group spheres only for them)
+  and GLSL cannot disagree. `LampSlotCount()` does the same for the lamp slots (16 desktop, **8** Android,
+  `REG2_3D_LAMPSLOTS`), capping `BeginLampShadows`' active slots: each active slot is a depth pass over the world and
+  the models, so that is the night frame's cost on a phone. One log line at startup, for `adb logcat`:
+  `[render3d] light budget: 256 dynamic lights (block 2147483647 bytes, 4096 fragment uniform vectors), 16 lamp slots`.
+- **GLES header: `precision highp int`** (`VersionHeader` in `shader_common.cpp`). The fragment stage's default int
+  precision is mediump (16 bits) on phones and the lighting indexes its arrays with ints.
+- **No redundant uploads**: the packed tables are compared with what the buffers hold and the GL call is skipped when
+  nothing changed (a frame uploads its lights once per program); `Shutdown` clears the flag and deletes the buffers.
+- **Verified on Linux (the same GLES 3.2 path)**: night TPP frame at the lamp-heavy spot (100,240), 10 lamp shadow
+  tiles drawn — the fence region is pixel-identical to the build before the change (max 8/255, mean 0.02, the ground
+  region only differs where the intro banner text overlaps), the 2D view links and draws, and `REG2_3D_DYNLIGHTS=16`
+  changes the lit ground (max 196 on the ground) — the block is really read, not zeroed. Windows (`llvm-mingw`) and
+  both Android APKs rebuilt green with the change.
+- **Not measurable here**: a phone. Next step on the device is `adb logcat | grep render3d` for the budget line and
+  any `link error`, then `REG2_3D_PROF=1` for the per-pass timings if the frame rate is still low; the switches to try
+  first are `REG2_3D_DYNLIGHTS=48`, `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`.

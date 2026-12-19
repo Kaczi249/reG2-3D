@@ -8,6 +8,8 @@
 #include "gl_funcs.hpp"
 #include "shader_common.hpp"
 
+#include <string>
+
 class GLRenderer;
 
 namespace PortPass3D
@@ -15,12 +17,25 @@ namespace PortPass3D
 // The moving lights that get their own shadow map in a frame: a street lamp, a car's headlights, the one the player
 // is about to walk into. One map was not enough: only the nearest light cast shadows, so the next lamp down the
 // street had a lit pool with no shadows at all until it became the chosen one and its map popped in.
+// This is how many the shader's slot block holds; how many a frame fills is LampSlotCount() below.
 constexpr int kLampShadowSlots = 16;
 
 // The frame's dynamic lights are grouped by place (16 per group) for the shader's per-pixel loop: each group has a
 // bounding sphere, so a pixel that is out of reach of all 16 lights skips them in one test instead of sixteen.
 constexpr int kDynLightGroup = 16;
-constexpr int kDynGroups = 256 / kDynLightGroup;
+// The most lights any device is asked for (the CPU keeps at most this many; the shader holds DynLightCount()).
+constexpr int kMaxDynLights = 256;
+constexpr int kDynGroups = kMaxDynLights / kDynLightGroup;
+
+// How many dynamic lights the shaders are compiled for on this driver. The light arrays are a std140 uniform block,
+// so what limits them is GL_MAX_UNIFORM_BLOCK_SIZE ((block - 16) / 65 lights, rounded down to a group) and not the
+// 224 fragment uniform vectors a GLES 3.0 phone may report: as plain uniforms 256 lights were 1024 of those and the
+// world and model programs did not link on the phone at all. REG2_3D_DYNLIGHTS overrides the count; an Android build
+// asks for fewer than a desktop because the per-pixel loop over the lights is the night frame's own cost there.
+int DynLightCount();
+// How many lamp shadow slots a frame fills: the block holds kLampShadowSlots, and a phone fills fewer, since every
+// active slot is a depth pass over the world and the models. REG2_3D_LAMPSLOTS overrides it.
+int LampSlotCount();
 
 struct Vec3
 {
@@ -193,7 +208,9 @@ void SetShadowExtent(float cells);
 
 // The GLSL the world and the model passes share, so the two cannot drift into different tone mapping or fog.
 const char* CameraGlsl();
-const char* LightingGlsl();
+// The lighting GLSL with this driver's dynamic light count substituted for the REG2_DYN_LIGHT_COUNT marker: the
+// light block's arrays are sized by it, so the shader a phone compiles holds as many lights as its block can take.
+std::string LightingGlsl();
 
 // The shared lighting uniforms: looked up once per program, uploaded before its draws.
 struct LightUniforms
@@ -206,20 +223,14 @@ struct LightUniforms
     GLint mNight, mShadowSoft, mSunStrength;
     GLint mLightRight, mLightUp, mLightFwd, mLightDepth, mLightExtent, mLightCentre, mShadowMap, mShadowTexel;
     GLint mLightNearExtent, mLightNearDepth, mShadowNearMap, mShadowNearTexel;
-    // The lamp atlas and the projection of the pass being drawn (the scalar ones are the vertex stage's ProjectLamp);
-    // the per-slot arrays are what Shade uses to shadow each light that has a slot this frame.
+    // The lamp atlas and the projection of the pass being drawn (the scalar ones are the vertex stage's ProjectLamp).
     GLint mLampPass, mLampShadowMap, mLampShadowTexel;
     GLint mLampPos, mLampRight, mLampUp, mLampFwd, mLampTan, mLampNearFar;
-    GLint mLampIndexA[kLampShadowSlots];
-    GLint mLampPosA[kLampShadowSlots], mLampShadowPosA[kLampShadowSlots], mLampRightA[kLampShadowSlots];
-    GLint mLampUpA[kLampShadowSlots];
-    GLint mLampFwdA[kLampShadowSlots], mLampTanA[kLampShadowSlots], mLampNearFarA[kLampShadowSlots];
-    GLint mDynCount, mDynPosRange, mDynColourCeil, mDynDir;
-    // Per dynamic light index: the lamp shadow slot that shadows it this frame, or -1. Resolved on the CPU so the
-    // shader looks a slot up directly instead of looping over the slot table for every light.
-    GLint mDynShadowSlot;
-    // One bounding sphere (xyz centre, w radius) per group of kDynLightGroup lights, covering the lights' reach.
-    GLint mDynGroup;
+    // The two std140 blocks the light arrays live in (DynLights in shader_common.cpp, LampSlots in scene_shader.cpp),
+    // as the program's own block indices — -1 when the program has no such block, a depth pass for instance. The
+    // arrays behind them are filled by one glBufferData in UploadLight instead of a glUniform per element.
+    GLint mDynBlock;
+    GLint mLampBlock;
 };
 
 // A light that moves with the frame: the level's own lamps and the light effects the game submitted for this frame

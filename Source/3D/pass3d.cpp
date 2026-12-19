@@ -627,12 +627,239 @@ namespace
 {
 // The frame's moving lights, kept here so every program uploads the same set. A street at night has a lamp every
 // few cells, so the budget has to hold the nearest dozen of them and the traffic on top.
-const int kMaxDynamicLights = 256;
+const int kMaxDynamicLights = kMaxDynLights;
 DynamicLight sDynamicLights[kMaxDynamicLights];
 int sDynamicCount;
-// Bounds of each group of kDynLightGroup lights, in the order the shader loops them: xyz centre, w radius. Packed
-// as four floats so UploadLight hands it straight to glUniform4f.
+// Bounds of each group of kDynLightGroup lights, in the order the shader loops them: xyz centre, w radius.
 float sDynamicGroup[kDynGroups][4];
+
+// The two light tables as std140 uniform blocks (DynLights in shader_common.cpp, LampSlots in scene_shader.cpp):
+// one buffer each, refilled with one glBufferData per pass instead of a glUniform per array element, and no
+// fragment uniform vector spent on them at all. The block bindings are per program and set in LookUpLight.
+const int kDynLightBinding = 1;
+const int kLampSlotBinding = 2;
+GLuint sDynLightBuffer;
+GLuint sLampSlotBuffer;
+int sDynLightBufferBytes;
+int sLampSlotBufferBytes;
+// What those two buffers were last filled with: UploadDynLights/UploadLampSlots skip the refill when the table has
+// not changed (a frame uploads its lights once per program), and Shutdown clears the flag so a new buffer is filled.
+std::vector<unsigned char> sDynTable;
+std::vector<unsigned char> sLampTable;
+bool sDynTableValid;
+bool sLampTableValid;
+// How many dynamic lights the shaders are compiled for, and how many lamp slots a frame fills. Probed from the
+// driver once and then fixed for the run: the count is baked into the shaders at compile time.
+int sDynLightCount = -1;
+int sLampSlotCount = -1;
+
+int EnvCount(const char* pName, int fallback)
+{
+    const char* pText = getenv(pName);
+    if (!pText || !*pText)
+    {
+        return fallback;
+    }
+    const int value = atoi(pText);
+    return value > 0 ? value : fallback;
+}
+
+// What the driver can hold, and what this platform asks for. A GLES 3.0 fragment stage may report as few as 224
+// uniform vectors; the dynamic lights are a block (so GL_MAX_UNIFORM_BLOCK_SIZE is the limit, 64 bytes a light plus
+// 16 for the count and one 16-byte sphere per group of 16), and the lamp slots are a 2 KB block of their own.
+void ProbeLightBudget(const GLFuncs& gl)
+{
+    if (sDynLightCount >= 0)
+    {
+        return;
+    }
+    GLint blockBytes = 16384;
+    GLint fragmentVectors = 224;
+    gl.glGetIntegerv(GL_MAX_UNIFORM_BLOCK_SIZE, &blockBytes);
+    gl.glGetIntegerv(GL_MAX_FRAGMENT_UNIFORM_VECTORS, &fragmentVectors);
+    // A driver that answers nothing useful (0, a negative, or less than the 16 KB a GLES 3.0 context guarantees) is
+    // taken as the guaranteed minimum rather than as a reason to shrink the light set to nothing.
+    if (blockBytes < 16384)
+    {
+        blockBytes = 16384;
+    }
+    int byBlock = (blockBytes - 16) / 65;
+    byBlock -= byBlock % kDynLightGroup;
+    if (byBlock < kDynLightGroup)
+    {
+        byBlock = kDynLightGroup;
+    }
+    if (byBlock > kMaxDynLights)
+    {
+        byBlock = kMaxDynLights;
+    }
+#if defined(__ANDROID__)
+    // A phone's frame is fill-rate bound: the per-pixel loop over the lights is the night's own cost there, and the
+    // strongest 96 lights around the character are the ones a street actually shows.
+    int wanted = 96;
+#else
+    int wanted = kMaxDynLights;
+#endif
+    wanted = EnvCount("REG2_3D_DYNLIGHTS", wanted);
+    wanted -= wanted % kDynLightGroup;
+    if (wanted < kDynLightGroup)
+    {
+        wanted = kDynLightGroup;
+    }
+    sDynLightCount = wanted < byBlock ? wanted : byBlock;
+#if defined(__ANDROID__)
+    // Every active lamp slot is a depth pass over the world and the models, so a phone fills half of the table.
+    int slotsWanted = kLampShadowSlots / 2;
+#else
+    int slotsWanted = kLampShadowSlots;
+#endif
+    slotsWanted = EnvCount("REG2_3D_LAMPSLOTS", slotsWanted);
+    sLampSlotCount = slotsWanted < 1 ? 1 : (slotsWanted > kLampShadowSlots ? kLampShadowSlots : slotsWanted);
+    fprintf(stderr,
+            "[render3d] light budget: %d dynamic lights (block %d bytes, %d fragment uniform vectors), %d lamp slots\n",
+            sDynLightCount, static_cast<int>(blockBytes), static_cast<int>(fragmentVectors), sLampSlotCount);
+}
+} // namespace
+
+namespace
+{
+// One buffer, refilled in place: the std140 offsets are the ones the shader's DynLights block declares (64 bytes a
+// light plus a 16-byte sphere per group of 16, then the count). A standard block element is 16 bytes whatever its
+// type, which is why the int shadow-slot array costs as much as a vec4 array here.
+void UploadBlock(const GLFuncs& gl, GLuint* pBuffer, int* pBytes, const unsigned char* pData, int bytes, int binding)
+{
+    if (!*pBuffer)
+    {
+        gl.glGenBuffers(1, pBuffer);
+        *pBytes = 0;
+    }
+    gl.glBindBuffer(GL_UNIFORM_BUFFER, *pBuffer);
+    if (*pBytes != bytes)
+    {
+        gl.glBufferData(GL_UNIFORM_BUFFER, bytes, pData, GL_DYNAMIC_DRAW);
+        *pBytes = bytes;
+    }
+    else
+    {
+        gl.glBufferSubData(GL_UNIFORM_BUFFER, 0, bytes, pData);
+    }
+    gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(binding), *pBuffer);
+}
+
+void UploadDynLights(const GLFuncs& gl)
+{
+    const int count = DynLightCount();
+    const int groups = count / kDynLightGroup;
+    // posRange 16N, colourCeil 16N, dir 16N, shadowSlot 16N, group 16G (= N bytes), count 4 rounded to 16.
+    const int bytes = 65 * count + 16;
+    static std::vector<unsigned char> sBytes;
+    sBytes.assign(static_cast<size_t>(bytes), 0);
+    unsigned char* pRaw = &sBytes[0];
+    const int lights = sDynamicCount < count ? sDynamicCount : count;
+    for (int i = 0; i < lights; i++)
+    {
+        const DynamicLight& light = sDynamicLights[i];
+        float* pPos = reinterpret_cast<float*>(pRaw + i * 16);
+        pPos[0] = light.mPos.mX;
+        pPos[1] = light.mPos.mY;
+        pPos[2] = light.mPos.mZ;
+        pPos[3] = light.mRange;
+        float* pColour = reinterpret_cast<float*>(pRaw + (count + i) * 16);
+        pColour[0] = light.mColour.mX;
+        pColour[1] = light.mColour.mY;
+        pColour[2] = light.mColour.mZ;
+        pColour[3] = light.mCeiling;
+        float* pDir = reinterpret_cast<float*>(pRaw + (2 * count + i) * 16);
+        pDir[0] = light.mDirX;
+        pDir[1] = light.mDirY;
+        pDir[2] = light.mWidth;
+        pDir[3] = light.mBeam;
+        // Which tile in the lamp atlas shadows this light this frame, -1 for none: resolved here so the shader looks
+        // the slot up directly instead of searching the table for every light of every pixel.
+        int slotFor = -1;
+        if (sLampShadowCreated)
+        {
+            for (int s = 0; s < kLampShadowSlots; s++)
+            {
+                if (sLampSlots[s].mActive && sLampSlots[s].mIndex == i)
+                {
+                    slotFor = s;
+                    break;
+                }
+            }
+        }
+        *reinterpret_cast<int*>(pRaw + (3 * count + i) * 16) = slotFor;
+    }
+    for (int g = 0; g < groups; g++)
+    {
+        float* pGroup = reinterpret_cast<float*>(pRaw + (4 * count + g) * 16);
+        pGroup[0] = sDynamicGroup[g][0];
+        pGroup[1] = sDynamicGroup[g][1];
+        pGroup[2] = sDynamicGroup[g][2];
+        pGroup[3] = sDynamicGroup[g][3];
+    }
+    *reinterpret_cast<int*>(pRaw + 65 * count) = lights;
+    // The same table as last time is the common case: a pass uploads it once per program and the lights of a
+    // frame do not change between its own passes, so the buffer is only refilled when something actually moved.
+    if (sDynTableValid && sDynTable.size() == sBytes.size() &&
+        memcmp(&sDynTable[0], pRaw, static_cast<size_t>(bytes)) == 0)
+    {
+        gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(kDynLightBinding), sDynLightBuffer);
+        return;
+    }
+    sDynTable.assign(pRaw, pRaw + bytes);
+    sDynTableValid = true;
+    UploadBlock(gl, &sDynLightBuffer, &sDynLightBufferBytes, pRaw, bytes, kDynLightBinding);
+}
+
+void UploadLampSlots(const GLFuncs& gl)
+{
+    // LampSlots (scene_shader.cpp): kLampShadowSlots rows of 16 bytes for each of the eight arrays, in the order the
+    // block declares them: index, pos, shadowPos, right, up, fwd, tan, nearFar.
+    const int arrayBytes = kLampShadowSlots * 16;
+    static unsigned char sBytes[kLampShadowSlots * 8 * 16];
+    memset(sBytes, 0, sizeof(sBytes));
+    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    {
+        const LampSlot& lamp = sLampSlots[slot];
+        const bool active = sLampShadowCreated && lamp.mActive;
+        const int row = slot * 16;
+        *reinterpret_cast<int*>(sBytes + row) = active ? lamp.mIndex : -1;
+        float* pPos = reinterpret_cast<float*>(sBytes + arrayBytes + row);
+        pPos[0] = lamp.mPos.mX;
+        pPos[1] = lamp.mPos.mY;
+        pPos[2] = lamp.mPos.mZ;
+        float* pShadowPos = reinterpret_cast<float*>(sBytes + 2 * arrayBytes + row);
+        pShadowPos[0] = lamp.mShadowPos.mX;
+        pShadowPos[1] = lamp.mShadowPos.mY;
+        pShadowPos[2] = lamp.mShadowPos.mZ;
+        float* pRight = reinterpret_cast<float*>(sBytes + 3 * arrayBytes + row);
+        pRight[0] = lamp.mRight.mX;
+        pRight[1] = lamp.mRight.mY;
+        pRight[2] = lamp.mRight.mZ;
+        float* pUp = reinterpret_cast<float*>(sBytes + 4 * arrayBytes + row);
+        pUp[0] = lamp.mUp.mX;
+        pUp[1] = lamp.mUp.mY;
+        pUp[2] = lamp.mUp.mZ;
+        float* pFwd = reinterpret_cast<float*>(sBytes + 5 * arrayBytes + row);
+        pFwd[0] = lamp.mFwd.mX;
+        pFwd[1] = lamp.mFwd.mY;
+        pFwd[2] = lamp.mFwd.mZ;
+        reinterpret_cast<float*>(sBytes + 6 * arrayBytes + row)[0] = lamp.mTan;
+        float* pNearFar = reinterpret_cast<float*>(sBytes + 7 * arrayBytes + row);
+        pNearFar[0] = lamp.mNear;
+        pNearFar[1] = lamp.mFar;
+    }
+    const int bytes = static_cast<int>(sizeof(sBytes));
+    if (sLampTableValid && sLampTable.size() == sizeof(sBytes) && memcmp(&sLampTable[0], sBytes, sizeof(sBytes)) == 0)
+    {
+        gl.glBindBufferBase(GL_UNIFORM_BUFFER, static_cast<GLuint>(kLampSlotBinding), sLampSlotBuffer);
+        return;
+    }
+    sLampTable.assign(sBytes, sBytes + bytes);
+    sLampTableValid = true;
+    UploadBlock(gl, &sLampSlotBuffer, &sLampSlotBufferBytes, sBytes, bytes, kLampSlotBinding);
+}
 } // namespace
 
 bool CreateLampTarget(const GLFuncs& gl)
@@ -889,6 +1116,24 @@ bool WriteDepthMap(const GLFuncs& gl, GLuint fbo, int size, const char* pPath, b
 }
 } // namespace
 
+int DynLightCount()
+{
+    if (sDynLightCount < 0 && sGl)
+    {
+        ProbeLightBudget(*sGl);
+    }
+    return sDynLightCount >= 0 ? sDynLightCount : kDynLightGroup;
+}
+
+int LampSlotCount()
+{
+    if (sLampSlotCount < 0 && sGl)
+    {
+        ProbeLightBudget(*sGl);
+    }
+    return sLampSlotCount >= 0 ? sLampSlotCount : kLampShadowSlots;
+}
+
 void SetRenderer(GLRenderer* pRenderer)
 {
     sRenderer = pRenderer;
@@ -1003,6 +1248,8 @@ bool Ensure(GLRenderer* pRenderer)
     const GLFuncs& gl = Funcs();
     const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
     sEs = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    // The light tables' budget has to be known before the first shader is compiled: the count is part of the source.
+    ProbeLightBudget(gl);
 
     sWidth = pRenderer->TargetWidth();
     sHeight = pRenderer->TargetHeight();
@@ -1335,13 +1582,16 @@ int BeginLampShadows(const Vec3& centre)
             }
         }
     }
-    const int active = count < kLampShadowSlots ? count : kLampShadowSlots;
+    // The table holds kLampShadowSlots, and a frame fills LampSlotCount() of them (fewer on a phone: every active
+    // slot is a depth pass over the world and the models).
+    const int slotsGiven = LampSlotCount();
+    const int active = count < slotsGiven ? count : slotsGiven;
     bool slotTaken[kLampShadowSlots] = {};
     for (int k = 0; k < active; k++)
     {
         const DynamicLight& light = sDynamicLights[candidates[k].mIndex];
         int slot = -1;
-        for (int s = 0; s < kLampShadowSlots; s++)
+        for (int s = 0; s < slotsGiven; s++)
         {
             if (previous[s].mActive && !slotTaken[s] && fabsf(light.mPos.mX - previous[s].mPos.mX) < 1.5f &&
                 fabsf(light.mPos.mY - previous[s].mPos.mY) < 1.5f &&
@@ -1353,7 +1603,7 @@ int BeginLampShadows(const Vec3& centre)
         }
         if (slot < 0)
         {
-            for (int s = 0; s < kLampShadowSlots; s++)
+            for (int s = 0; s < slotsGiven; s++)
             {
                 if (!slotTaken[s])
                 {
@@ -2031,9 +2281,21 @@ const char* CameraGlsl()
     return PortShader::kCameraGlsl;
 }
 
-const char* LightingGlsl()
+std::string LightingGlsl()
 {
-    return PortShader::kLightingGlsl;
+    static std::string sText;
+    if (sText.empty())
+    {
+        sText = PortShader::kLightingGlsl;
+        // Every occurrence: the marker is in the comment above the #define as well as in the #define itself.
+        const std::string marker = "REG2_DYN_LIGHT_COUNT";
+        const std::string count = std::to_string(DynLightCount());
+        for (size_t at = sText.find(marker); at != std::string::npos; at = sText.find(marker, at + count.size()))
+        {
+            sText.replace(at, marker.size(), count);
+        }
+    }
+    return sText;
 }
 
 void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms)
@@ -2055,12 +2317,21 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mNight = PortShader::Uniform(gl, program, "uNight");
     pUniforms->mShadowSoft = PortShader::Uniform(gl, program, "uShadowSoft");
     pUniforms->mSunStrength = PortShader::Uniform(gl, program, "uSunStrength");
-    pUniforms->mDynCount = PortShader::Uniform(gl, program, "uDynCount");
-    pUniforms->mDynPosRange = PortShader::Uniform(gl, program, "uDynPosRange");
-    pUniforms->mDynColourCeil = PortShader::Uniform(gl, program, "uDynColourCeil");
-    pUniforms->mDynDir = PortShader::Uniform(gl, program, "uDynDir");
-    pUniforms->mDynShadowSlot = PortShader::Uniform(gl, program, "uDynShadowSlot");
-    pUniforms->mDynGroup = PortShader::Uniform(gl, program, "uDynGroup");
+    // The light tables are uniform blocks (DynLights, LampSlots): the program's block indices, bound to the buffers
+    // UploadLight refills. GL_INVALID_INDEX (kept as -1) means this program draws nothing lit, which the depth
+    // programs do not.
+    const GLuint dynBlock = gl.glGetUniformBlockIndex(program.mId, "DynLights");
+    pUniforms->mDynBlock = dynBlock == GL_INVALID_INDEX ? -1 : static_cast<GLint>(dynBlock);
+    if (pUniforms->mDynBlock >= 0)
+    {
+        gl.glUniformBlockBinding(program.mId, dynBlock, static_cast<GLuint>(kDynLightBinding));
+    }
+    const GLuint lampBlock = gl.glGetUniformBlockIndex(program.mId, "LampSlots");
+    pUniforms->mLampBlock = lampBlock == GL_INVALID_INDEX ? -1 : static_cast<GLint>(lampBlock);
+    if (pUniforms->mLampBlock >= 0)
+    {
+        gl.glUniformBlockBinding(program.mId, lampBlock, static_cast<GLuint>(kLampSlotBinding));
+    }
     pUniforms->mSkyColour = PortShader::Uniform(gl, program, "uSkyColour");
     pUniforms->mFogDensity = PortShader::Uniform(gl, program, "uFogDensity");
     pUniforms->mLightRight = PortShader::Uniform(gl, program, "uLightRight");
@@ -2084,26 +2355,6 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mLampFwd = PortShader::Uniform(gl, program, "uLampFwd");
     pUniforms->mLampTan = PortShader::Uniform(gl, program, "uLampTan");
     pUniforms->mLampNearFar = PortShader::Uniform(gl, program, "uLampNearFar");
-    for (int slot = 0; slot < kLampShadowSlots; slot++)
-    {
-        char name[64];
-        snprintf(name, sizeof(name), "uLampIndexA[%d]", slot);
-        pUniforms->mLampIndexA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampPosA[%d]", slot);
-        pUniforms->mLampPosA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampShadowPosA[%d]", slot);
-        pUniforms->mLampShadowPosA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampRightA[%d]", slot);
-        pUniforms->mLampRightA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampUpA[%d]", slot);
-        pUniforms->mLampUpA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampFwdA[%d]", slot);
-        pUniforms->mLampFwdA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampTanA[%d]", slot);
-        pUniforms->mLampTanA[slot] = PortShader::Uniform(gl, program, name);
-        snprintf(name, sizeof(name), "uLampNearFarA[%d]", slot);
-        pUniforms->mLampNearFarA[slot] = PortShader::Uniform(gl, program, name);
-    }
 }
 
 void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre)
@@ -2142,7 +2393,9 @@ void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre
             }
         }
     }
-    for (int i = 0; i < n && sDynamicCount < kMaxDynamicLights; i++)
+    // Only as many as the shader's block holds on this driver: the rest would be uploaded into nothing.
+    const int budget = DynLightCount();
+    for (int i = 0; i < n && sDynamicCount < budget; i++)
     {
         sDynamicLights[sDynamicCount++] = pLights[order[i]];
     }
@@ -2186,7 +2439,7 @@ void SetDynamicLights(const DynamicLight* pLights, int count, const Vec3& centre
 
     // Each group's sphere: centred on the mean of its lights, as wide as the farthest light's reach. A group with no
     // lights gets radius -1 so its test can never pass.
-    for (int g = 0; g < kDynGroups; g++)
+    for (int g = 0; g < budget / kDynLightGroup; g++)
     {
         const int first = g * kDynLightGroup;
         const int last = first + kDynLightGroup < sDynamicCount ? first + kDynLightGroup : sDynamicCount;
@@ -2283,61 +2536,11 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mModern, PortLighting::Modern() ? 1.0f : 0.0f);
     gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
     gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity);
-    // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: uploading the
-    // 256-light arrays and their shadow slots into the model program sixteen times a frame (one per lamp slot)
-    // was a large part of the lamp-shadow pass's cost.
-    if (!ShadowPass() && !LampShadowPass())
+    // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: refilling the
+    // light blocks into the program sixteen times a frame (one per lamp slot) was a large part of that pass's cost.
+    if (!ShadowPass() && !LampShadowPass() && uniforms.mDynBlock >= 0)
     {
-        if (uniforms.mDynGroup >= 0)
-        {
-            for (int g = 0; g < kDynGroups; g++)
-            {
-                gl.glUniform4f(uniforms.mDynGroup + g, sDynamicGroup[g][0], sDynamicGroup[g][1], sDynamicGroup[g][2],
-                               sDynamicGroup[g][3]);
-            }
-        }
-        if (uniforms.mDynCount >= 0)
-        {
-            gl.glUniform1i(uniforms.mDynCount, sDynamicCount);
-            for (int i = 0; i < sDynamicCount; i++)
-            {
-                const DynamicLight& light = sDynamicLights[i];
-                if (uniforms.mDynPosRange >= 0)
-                {
-                    gl.glUniform4f(uniforms.mDynPosRange + i, light.mPos.mX, light.mPos.mY, light.mPos.mZ, light.mRange);
-                }
-                if (uniforms.mDynColourCeil >= 0)
-                {
-                    gl.glUniform4f(uniforms.mDynColourCeil + i, light.mColour.mX, light.mColour.mY, light.mColour.mZ,
-                                   light.mCeiling);
-                }
-                if (uniforms.mDynDir >= 0)
-                {
-                    gl.glUniform4f(uniforms.mDynDir + i, light.mDirX, light.mDirY, light.mWidth, light.mBeam);
-                }
-            }
-        }
-        // Which dynamic light is shadowed by which tile: -1 where the light has no shadow slot this frame. The lamp
-        // tables above are already uploaded, so this is a direct lookup for Shade instead of a twelve-iteration search.
-        if (uniforms.mDynShadowSlot >= 0)
-        {
-            for (int i = 0; i < kMaxDynamicLights; i++)
-            {
-                int slotFor = -1;
-                if (i < sDynamicCount && sLampShadowCreated)
-                {
-                    for (int s = 0; s < kLampShadowSlots; s++)
-                    {
-                        if (sLampSlots[s].mActive && sLampSlots[s].mIndex == i)
-                        {
-                            slotFor = s;
-                            break;
-                        }
-                    }
-                }
-                gl.glUniform1i(uniforms.mDynShadowSlot + i, slotFor);
-            }
-        }
+        UploadDynLights(gl);
     }
     // The sun's box, the one the depth pass just rendered through. Without a map the texel size stays zero and the
     // shader skips the lookup, so the sun lights everything instead of going dark.
@@ -2391,23 +2594,29 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mLampTan, pProjection ? pProjection->mTan : 1.0f);
     gl.glUniform2f(uniforms.mLampNearFar, pProjection ? pProjection->mNear : 0.0f,
                    pProjection ? pProjection->mFar : 1.0f);
-    for (int slot = 0; slot < kLampShadowSlots; slot++)
+    // The slot tables are a block of their own (LampSlots): refilled once per pass instead of 128 glUniform calls.
+    if (uniforms.mLampBlock >= 0)
     {
-        const LampSlot& lamp = sLampSlots[slot];
-        const bool active = sLampShadowCreated && lamp.mActive;
-        gl.glUniform1i(uniforms.mLampIndexA[slot], active ? lamp.mIndex : -1);
-        gl.glUniform3f(uniforms.mLampPosA[slot], lamp.mPos.mX, lamp.mPos.mY, lamp.mPos.mZ);
-        gl.glUniform3f(uniforms.mLampShadowPosA[slot], lamp.mShadowPos.mX, lamp.mShadowPos.mY, lamp.mShadowPos.mZ);
-        gl.glUniform3f(uniforms.mLampRightA[slot], lamp.mRight.mX, lamp.mRight.mY, lamp.mRight.mZ);
-        gl.glUniform3f(uniforms.mLampUpA[slot], lamp.mUp.mX, lamp.mUp.mY, lamp.mUp.mZ);
-        gl.glUniform3f(uniforms.mLampFwdA[slot], lamp.mFwd.mX, lamp.mFwd.mY, lamp.mFwd.mZ);
-        gl.glUniform1f(uniforms.mLampTanA[slot], lamp.mTan);
-        gl.glUniform2f(uniforms.mLampNearFarA[slot], lamp.mNear, lamp.mFar);
+        UploadLampSlots(gl);
     }
 }
 
 void Shutdown()
 {
+    if (sGl && sDynLightBuffer)
+    {
+        sGl->glDeleteBuffers(1, &sDynLightBuffer);
+    }
+    if (sGl && sLampSlotBuffer)
+    {
+        sGl->glDeleteBuffers(1, &sLampSlotBuffer);
+    }
+    sDynLightBuffer = 0;
+    sLampSlotBuffer = 0;
+    sDynLightBufferBytes = 0;
+    sLampSlotBufferBytes = 0;
+    sDynTableValid = false;
+    sLampTableValid = false;
     sReady = false;
     sReflectionPass = false;
     sReflectionAvailable = false;

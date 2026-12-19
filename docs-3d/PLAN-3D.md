@@ -172,3 +172,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `-ffile-prefix-map` flags in the Android Gradle file; build trees in `build/build-<target>`, runnable outputs in
   `release/release-<target>`, toolchains in `build/tools/`, `tools/build-release.sh <target>`; `build/` and
   `release/` ignored by git.
+- 276: Android TPP fixed — the 3D light tables (256 dynamic lights + 16 lamp slots) are std140 uniform blocks instead
+  of plain uniforms, so the world/model shaders link on a GLES 3.0 phone again; the light count and the lamp slots a
+  frame fills are device numbers (`REG2_3D_DYNLIGHTS`, `REG2_3D_LAMPSLOTS`, Android defaults 96/8); `precision highp
+  int` in the GLES header.
