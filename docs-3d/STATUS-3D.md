@@ -8857,11 +8857,14 @@ The user's list from the end of turn 259 with what the sessions since then found
     **V5 world cache** (turn 290: tiles, water map, dummy texel and the world vertex buffer kept across shots, keyed by
     the bake generation; per-frame path 259 → 646 frames in 60 s) and the **shadow map cache** (turn 291: the two sun
     maps, the lamp atlas, their render pass, framebuffers and sampler kept across shots; 658 frames in 60 s, without
-    shadow maps 783 — the passes themselves, not their allocation, are the cost) are in:
+    shadow maps 783 — the passes themselves, not their allocation, are the cost) and the **AO volumes** (turn 292: the
+    top-down view's baked ambient occlusion reaches the Vulkan world pass as two 3D images at bindings 9/10 with row 23
+    of the frame block; `vkmodels`/`glmodels` 0.09/255, `vkpost`/`glpost` 0.081 — the GL 3D world got the same AO the
+    same turn) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
-    `world_frame.glsl`) with the frame block `GetWorldFrameValues` (23 rows, shared with `UploadLight`), the two
+    `world_frame.glsl`) with the frame block `GetWorldFrameValues` (24 rows since turn 292, shared with `UploadLight`), the two
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
@@ -9738,5 +9741,54 @@ the shadow sampler — half a gigabyte of images per shot, twice a frame with th
   `vkpost`/`glpost` 0.081/255, 0.14 % > 8.
 - Next: persistent pipelines and descriptor sets, and rendering the shadow maps once per frame instead of once per
   shot; then the shared-image hand-off.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 292 — the ENHANCED top-down look in the 3D shaders (ambient occlusion), and its Vulkan twin
+
+The user asked what the port's **ENHANCED** preset adds to the top-down renderer, to have the same look in the 3D view
+(only the 3D shaders touched), and to verify his impression that top-down walls are darker than the 3D walls.
+
+**What ENHANCED adds (`port/src/settings.cpp`, `kPresetValues` Classic → Enhanced):** `gl_true_colour` 0→1,
+`gl_bloom` 0→2, `gl_pixel_lighting` 0→1, `gl_texture_filter` 0→2 (anisotropic), `gl_msaa` 0→4 (0 on Android/Emscripten),
+`gl_shadows` 0→1, and — the ones the 3D view did not have at all — `gl_headlights`, `gl_light_effects`,
+`gl_ambient_occlusion` 0→1, `gl_fire_effects`, `gl_gun_effects`, `gl_blood_effects`. The lighting-relevant part of the
+top-down scene shader was already shared with the 3D view (`SceneLightContribution`, `SceneSunTerm`, `SceneWater`,
+`SceneSpecular` — turns 136/277), so the one thing left was the baked **ambient occlusion**, which the 3D `Shade` only
+had as an unused parameter.
+
+**Verified (top-down, ENHANCED, hour 12, spawn, `shot`):** with `gl_ambient_occlusion = 1` mean brightness **37.56**,
+with it switched off **40.22** — 345,981 px darker by >8, **0 px brighter**. So yes: the top-down walls are darker
+because of the AO volumes (no blur — a baked 8-tap ring per half block, `kAoBakeFS` in `gl_renderer.cpp`,
+`kStrength = 0.6`, applied as `ambient × ao` and `lamps × mix(1, ao, 0.25)`; `FaceOcclusion`/`Occlusion` there).
+
+**3D, GL path.** `Source/3D/shader/lighting.glsl` gained `SceneOcclusion(normal, world)` — the top-down lookup driven
+by the 3D surface normal: the same half-block grid `(floor(world*64)+0.5)/64`, the same axis-facing weights
+(`w = |n|⁴` normalised), the same volumes (sides RGBA = +x,-x,+y,-y, up = R) and strength — and `Shade` now splits
+`ambient` from `lamps` (`ambient * ao + lamps * mix(1.0, ao, 0.25)`, no AO on the sun term, as in top-down).
+`world_frag_main.glsl` computes `ao = SceneOcclusion(n, vWorld)` once and hands it to `Shade`;
+`Pass3D::AoVolumes` reads the renderer's textures/grid/strength and `world3d.cpp` binds them on units 10/11
+(`sampler3D`, 0 when AO is off → the shader early-outs). `shader_common.cpp` declares `precision highp sampler3D` in
+the GLES header (GLSL ES has no default precision for a 3D sampler; without it the world shader failed to compile —
+`0:600(1) error: No precision specified in this scope for type sampler3D`).
+**Measured** (GL 3D world+models, hour 12, spawn): mean brightness **45.25 → 41.36** (0.914), 695,955 px darker >8 on
+`glmodels` — the corners where the top-down view also darkens, and nothing else. Classic preset: AO off, unchanged.
+
+**3D, Vulkan path.** The AO volumes now reach the Vulkan world pass as two 3D images, so both renderers darken with one
+set of texels: `GLRenderer::AoGeneration`/`AoVolumeRead` (upstream file, marked hunks — the *up* volume is RGBA8 as
+well so a plain RGBA readback works on GL and GLES), `Pass3D::AoVolumeGeneration`/`AoVolumePixels`, `ShotAOCache` in
+`vk3d.cpp` (two 3D images + sampler linear/clamp + a 1×1×1 zero stand-in, rebuilt only when the generation moves,
+uploaded by the shot that built them), bindings 9/10 of the world set layout (`uAoSides`/`uAoUp` in
+`vulkan3d/world.frag.glsl`, `REG2_VK_AO`), descriptor pool sampler count 12 → 16 per set, and row **23** of
+`world_frame.glsl`/`GetWorldFrameValues` (`uAoGrid` xyz, `uAo` w; 24 rows now, the reflection frame rows widened with
+it). `SceneOcclusion` is the same code on both compilers (the GL uniform declarations are gone from the Vulkan path;
+the `#ifdef REG2_VK_UNIFORMS` stub is deleted).
+**Measured** (hour 12, spawn, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1`): `vkmodels`/`glmodels` **0.09/255** mean
+(0.234 % > 8), `vkpost`/`glpost` **0.081/255** (0.167 %) — the two paths now agree to the same figure as before AO
+(they were 0.31 before it, and would be 3.92 with AO only on GL). Per-frame composite (`REG2_3D_VULKANFRAME=1`):
+554 frames in a 30 s steady-state window against 556 with `gl_ambient_occlusion = 0` — the two 3D samples per texel
+cost nothing measurable here. Top-down picture unchanged by the RGBA8 up volume: 0.028/255 mean, brightness 37.56 on
+both sides.
+- Next (Vulkan): persistent pipelines/descriptor sets, the shadow passes once per frame instead of once per shot, the
+  shared-image hand-off, then Vulkan by default with the GL 3D passes retired.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 

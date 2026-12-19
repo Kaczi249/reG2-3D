@@ -15,7 +15,10 @@ namespace
 // to highp, phones do not, and a 16-bit index into a 256-light table is how a light loop reads the wrong light.
 const char* VersionHeader(bool es)
 {
+    // sampler3D too: the 3D view's ambient occlusion (SceneOcclusion in lighting.glsl) samples the top-down view's
+    // baked AO volumes, and GLSL ES has no default precision for a 3D sampler.
     return es ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+                "precision highp sampler3D;\n"
               : "#version 330 core\n";
 }
 

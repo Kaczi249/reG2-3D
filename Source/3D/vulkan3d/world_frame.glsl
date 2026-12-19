@@ -28,6 +28,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mScreenTime;            // xy screen size, z water time, w unused
     vec4 mFlatColourPad;         // xyz flat colour, w unused
     vec4 mCutViewFlags;          // x cut view, y pos view, z shadow view, w lamp shadow view
+    vec4 mAoGridStrength;        // xyz AO volume grid, w AO strength (0 = no AO)
 } wf;
 
 #define uEye (wf.mEyeNearFar.xyz)
@@ -77,3 +78,5 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uPosView (wf.mCutViewFlags.y)
 #define uShadowView (wf.mCutViewFlags.z)
 #define uLampShadowView (wf.mCutViewFlags.w)
+#define uAoGrid (wf.mAoGridStrength.xyz)
+#define uAo (wf.mAoGridStrength.w)

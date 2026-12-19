@@ -26,6 +26,11 @@ layout(set = 0, binding = 3) uniform sampler2D uShadowNearMap;
 layout(set = 0, binding = 4) uniform sampler2D uLampShadowMap;
 layout(set = 0, binding = 5) uniform sampler2D uWaterSpecMap;
 layout(set = 0, binding = 6) uniform sampler2D uReflectionTex;
+// Turn 292: the top-down view's baked ambient occlusion volumes (the four wall facings and up), the same 3D
+// textures the GL 3D world samples on units 10/11.
+layout(set = 0, binding = 9) uniform sampler3D uAoSides;
+layout(set = 0, binding = 10) uniform sampler3D uAoUp;
+#define REG2_VK_AO 1
 
 layout(push_constant) uniform WorldBatch
 {

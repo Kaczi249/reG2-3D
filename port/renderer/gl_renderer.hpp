@@ -49,6 +49,22 @@ class GLRenderer : public IRenderer
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
     // The GL function table, so the 3D pass uses the same loaded entry points.
     const GLFuncs& Funcs() const { return gl; }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the baked ambient occlusion volumes the top-down scene shader samples (0 the
+    // four wall facings, 1 up), their grid and the strength (0 when off) — read by the 3D view's own shading
+    // (SceneOcclusion in Source/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
+    GLuint AoVolume(int index) const { return index == 0 ? mAoTex[0] : mAoTex[1]; }
+    void AoVolumeGrid(s32* pGrid) const
+    {
+        pGrid[0] = mAoGrid[0];
+        pGrid[1] = mAoGrid[1];
+        pGrid[2] = mAoGrid[2];
+    }
+    f32 AoVolumeStrength() const { return mAoStrength; }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The baked volumes' generation (bumped whenever SetOcclusion rebuilds them) and a readback of one of them, for the
+    // Vulkan 3D backend: it uploads the same two volumes as 3D images instead of sampling the GL ones.
+    s32 AoGeneration() const { return mAoGeneration; }
+    void AoVolumeRead(int index, unsigned char* pDst);
     // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
     // gets resolved into the finished image — so a pass of its own composites into the same picture.
     void BindSceneTarget()
@@ -340,6 +356,8 @@ class GLRenderer : public IRenderer
     GLuint mAoFbo;
     s32 mAoGrid[3];
     f32 mAoStrength;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    s32 mAoGeneration;
     GLuint mAoBakeProgram;
     GLint mUniBakeOccScale;
     GLint mUniBakeZ;

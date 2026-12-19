@@ -229,3 +229,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `PortWorld3D::VulkanGeneration()`); per-frame path 259 → 646 frames / 60 s, picture unchanged (vkpost 0.245, vkmodels 0.31).
 - 291: Vulkan V5 part 2 — shadow map cache (`ShotShadowCache`: far/near maps, lamp atlas, render pass, framebuffers,
   sampler across shots); 658 frames / 60 s (646 before, 783 without shadow maps); night post 0.081.
+- 292: 3D ambient occlusion — the ENHANCED top-down preset's baked AO volumes now light the 3D view too, through one
+  shared `SceneOcclusion` (GL units 10/11, Vulkan bindings 9/10 + frame row 23); GL 3D 45.25 → 41.36 mean brightness,
+  `vkmodels`/`glmodels` 0.09/255, top-down unchanged.

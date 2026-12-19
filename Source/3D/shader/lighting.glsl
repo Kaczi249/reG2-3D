@@ -43,6 +43,55 @@ REG2_DYN_BLOCK_LAYOUT uniform DynLights {
 // 3D view draws a road or a roof exactly as bright as the top-down view draws the same tile at any hour (with the
 // sun at 0.1 the old ndl put the whole level at half the top-down brightness). A face turned from the sun and a
 // shadow both fall to uShadeLo; a wall facing a low sun goes a little above 1.
+#ifndef REG2_VK_UNIFORMS
+// The baked ambient occlusion volumes the top-down scene shader samples (GLRenderer::SetOcclusion: the four wall
+// facings in RGBA and up in R, on a grid of half blocks), their grid and the strength — 0 when AO is off.
+uniform sampler3D uAoSides;
+uniform sampler3D uAoUp;
+uniform vec3 uAoGrid;
+uniform float uAo;
+#endif
+
+// The ambient occlusion at a surface, the top-down view's own lookup (FaceOcclusion / Occlusion in
+// port/renderer/gl_renderer.cpp) driven by the 3D surface normal instead of the triangle's axis: the same half-block
+// grid, the same weights over the axis facings, the same strength — so a wall gets the same darkening in the 3D view
+// as in the top-down one. 1.0 (no AO) in the classic mode and wherever no volume is bound.
+// Compiled wherever the AO volumes are declared: the GL programs (the uniform declarations above) and the Vulkan
+// world program (bindings 9/10, REG2_VK_AO in vulkan3d/world.frag.glsl). The Vulkan model and sprite programs do
+// not call it — they shade with ao = 1.
+#if !defined(REG2_VK_UNIFORMS) || defined(REG2_VK_AO)
+float SceneOcclusion(vec3 normal, vec3 world)
+{
+  if (uAo <= 0.0) { return 1.0; }
+  vec3 n = normalize(normal);
+  if (dot(n, uEye - world) < 0.0) { n = -n; }
+  vec3 a = abs(n);
+  vec3 w = a * a;
+  w *= w;
+  w *= w;
+  float ws = w.x + w.y + w.z;
+  if (ws < 1e-6) { return 1.0; }
+  w /= ws;
+  vec3 p = (floor(world * 64.0) + 0.5) / 64.0;
+  float occ = 0.0;
+  if (w.z > 0.01 && n.z > 0.0)
+  {
+    occ += w.z * textureLod(uAoUp, (vec3(p.xy, world.z) * 2.0 + 0.5) / uAoGrid, 0.0).r;
+  }
+  if (w.x > 0.01)
+  {
+    vec4 s = textureLod(uAoSides, (vec3(world.x, p.yz) * 2.0 + 0.5) / uAoGrid, 0.0);
+    occ += w.x * (n.x > 0.0 ? s.r : s.g);
+  }
+  if (w.y > 0.01)
+  {
+    vec4 s = textureLod(uAoSides, (vec3(p.x, world.y, p.z) * 2.0 + 0.5) / uAoGrid, 0.0);
+    occ += w.y * (n.y > 0.0 ? s.b : s.a);
+  }
+  return 1.0 - uAo * occ;
+}
+#endif
+
 vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao)
 {
   vec3 n = normalize(normal);
@@ -54,7 +103,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   if (dot(n, uEye - world) < 0.0) { n = -n; }
 // The level's ambient as a surface sees it (SceneAmbient in the shared core): roofs take the sky's light, walls
 // a little less, the undersides the bounce off the street.
-  vec3 light = SceneAmbient(n);
+  vec3 ambient = SceneAmbient(n);
+  vec3 lamps = vec3(0.0);
   // The moving lights, with the very falloff, ceiling and beam the top-down renderer gives them (LightSum in
   // gl_renderer.cpp): the same numbers, so a lamp lights a street the same way in both views.
   vec3 spots = vec3(0.0);
@@ -101,7 +151,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
         if (shadowSlot >= 0) { lamp *= ShadowLampSlot(world, n, shadowSlot); }
       }
       if (beamDir.w > 0.0) { spots += lamp; }
-      else { light += lamp; }
+      else { lamps += lamp; }
       if (lamp.r + lamp.g + lamp.b > 0.002)
       {
         if (len2 > 1e-4)
@@ -113,7 +163,10 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
     }
   }
   // The beams together add no more than this (kSpotCap in gbh_api.cpp): a row of cars must not light a junction.
-  light += min(spots, vec3(0.6));
+  lamps += min(spots, vec3(0.6));
+  // Ambient occlusion with the top-down scene shader's own weights: the ambient takes all of it, the moving lights a
+  // quarter (kAoOfLights in gbh_api.cpp), the sun none.
+  vec3 light = ambient * ao + lamps * mix(1.0, ao, 0.25);
 // The sun's shape on this surface, and the shadow that goes with it (SceneSunTerm in the shared core): 1.0 on a
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;

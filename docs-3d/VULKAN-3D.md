@@ -542,6 +542,19 @@ depth-only render pass, the three framebuffers and the sampler across shots (key
 renders into them again. 658 frames in 60 s against 646, and 783 with `REG2_3D_NOSHADOWMAPS=1` — the passes, not the
 allocation, are the cost.
 
+**AO volumes (turn 292).** The top-down renderer's baked ambient occlusion (the ENHANCED preset) is uploaded as two
+3D images so the Vulkan world pass darkens with the same texels the top-down scene shader and the GL 3D world sample
+(`SceneOcclusion` in `Source/3D/shader/lighting.glsl`). The source is the renderer itself: `GLRenderer::AoGeneration`
+(bumped by every `SetOcclusion` bake) and `AoVolumeRead` (layer-by-layer `glReadPixels` from the bake FBO, both volumes
+RGBA8 so the readback is GL/GLES-portable) → `PortPass3D::AoVolumeGeneration`/`AoVolumePixels` → `ShotAOCache` in
+`vk3d.cpp` (two `VK_IMAGE_TYPE_3D` RGBA8 images, a linear/clamp sampler and a 1×1×1 zero stand-in, rebuilt only when
+the generation moves, uploaded by the shot that built them). World set bindings **9** (`uAoSides`) and **10**
+(`uAoUp`; `REG2_VK_AO` in `vulkan3d/world.frag.glsl`), descriptor pool samplers 12 → 16 per set, and row **23** of
+`world_frame.glsl` / `GetWorldFrameValues`: `mAoGridStrength` xyz grid, w strength (0 = no AO → the shader returns 1.0
+without sampling). The frame block is 24 rows now (`kWorldFrameRows`, `WorldParams::mFrame`, the reflection frame rows).
+Measured: `vkmodels`/`glmodels` 0.09/255 mean (0.234 % > 8), `vkpost`/`glpost` 0.081/255 (0.167 %); per-frame path 554
+frames in a 30 s window against 556 with AO off (no measurable cost); the top-down picture is unchanged (0.028/255).
+
 **Next:** persistent pipelines and descriptor sets, the shadow passes rendered once per frame instead of once per
 shot; then the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
 Android `AHardwareBuffer`, Windows NT handle; readback fallback) and Vulkan by default with the GL 3D passes retired.

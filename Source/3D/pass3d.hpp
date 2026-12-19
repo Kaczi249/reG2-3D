@@ -263,11 +263,21 @@ int DynamicLightCount();
 void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms);
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 
-// The frame's values as the world shaders see them: 23 vec4 rows in the order of the WorldFrame block in
+// The frame's values as the world shaders see them: 24 vec4 rows in the order of the WorldFrame block in
 // Source/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
-constexpr int kWorldFrameRows = 23;
+constexpr int kWorldFrameRows = 24;
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
+
+// The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own
+// AO (SceneOcclusion in Source/3D/shader/lighting.glsl): the same volumes the top-down scene shader samples. False
+// when the renderer has none (classic mode, AO off).
+bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float pGrid[3]);
+// Turn 292: the same two volumes for the Vulkan backend, which uploads them as 3D images (it cannot sample the GL
+// textures): a generation that changes when the renderer re-bakes them, and the volume's RGBA8 texels. The Vulkan
+// cache reads again only when the generation moves.
+unsigned int AoVolumeGeneration();
+bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3]);
 
 // The two std140 light tables exactly as UploadLight writes them into the GL blocks (DynLights, LampSlots), for the
 // Vulkan world pass's descriptor buffers.

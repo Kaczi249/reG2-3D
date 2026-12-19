@@ -672,6 +672,8 @@ GLRenderer::GLRenderer()
       mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
       mOffsetX(0.5f - 1.0f / 2048.0f), mOffsetY(0.5f - 1.0f / 2048.0f), mSampleShift(1.0f / 1024.0f), mNumLights(0),
       mAmbient{255.0f, 255.0f, 255.0f}, mUnlitAmbient(0.0f), mOccTex(0), mAoTex{0, 0}, mAoFbo(0), mAoGrid{1, 1, 1}, mAoStrength(0.0f),
+      // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+      mAoGeneration(0),
       mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mDrawCalls(0), mUploads(0), mVertices(0)
 {
     memset(mScene, 0, sizeof(mScene));
@@ -1932,8 +1934,11 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
     // The baked volumes: a point every half block, the map's edges and the top of its levels included.
     const s32 grid[3] = {width * 2 + 1, height * 2 + 1, depth + 1};
     const bool resized = grid[0] != mAoGrid[0] || grid[1] != mAoGrid[1] || grid[2] != mAoGrid[2];
-    const GLenum formats[2] = {GL_RGBA8, GL_R8};
-    const GLenum layouts[2] = {GL_RGBA, GL_RED};
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The up volume is RGBA8 as well (its occlusion in every channel of the bake's vec4): AoVolumeRead hands both
+    // volumes to the Vulkan 3D view, and an RGBA readback is the one format every GL and GLES driver returns.
+    const GLenum formats[2] = {GL_RGBA8, GL_RGBA8};
+    const GLenum layouts[2] = {GL_RGBA, GL_RGBA};
     const s32 units[2] = {kAoSidesUnit, kAoUpUnit};
     for (s32 i = 0; i < 2; i++)
     {
@@ -1962,6 +1967,35 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
         gl.glUniform1f(mUniBakeZ, (f32)z);
         DrawFullscreen();
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    mAoGeneration++;
+    BindTarget();
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+// Reads one baked volume out, a layer at a time (the FBO the bake just used, GL_RGBA + GL_UNSIGNED_BYTE, which is
+// the readback every GL and GLES driver has to support). pDst holds grid[0] * grid[1] * grid[2] RGBA8 texels.
+void GLRenderer::AoVolumeRead(int index, unsigned char* pDst)
+{
+    if (!mReady || !mAoTex[0] || !mAoTex[1] || mAoGrid[0] <= 1 || mAoGrid[1] <= 1 || mAoGrid[2] <= 1)
+    {
+        return;
+    }
+    const GLenum attachment = index == 0 ? GL_COLOR_ATTACHMENT0 : GL_COLOR_ATTACHMENT1;
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, mAoFbo);
+    gl.glDrawBuffers(1, &attachment);
+    gl.glReadBuffer(attachment);
+    gl.glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    const size_t layer = static_cast<size_t>(mAoGrid[0]) * static_cast<size_t>(mAoGrid[1]) * 4;
+    for (s32 z = 0; z < mAoGrid[2]; z++)
+    {
+        gl.glFramebufferTextureLayer(GL_FRAMEBUFFER, attachment, mAoTex[index], 0, z);
+        gl.glReadPixels(0, 0, mAoGrid[0], mAoGrid[1], GL_RGBA, GL_UNSIGNED_BYTE,
+                        pDst + static_cast<size_t>(z) * layer);
+    }
+    gl.glPixelStorei(GL_PACK_ALIGNMENT, 4);
+    const GLenum two[2] = {GL_COLOR_ATTACHMENT0, GL_COLOR_ATTACHMENT1};
+    gl.glDrawBuffers(2, two);
     BindTarget();
 }
 

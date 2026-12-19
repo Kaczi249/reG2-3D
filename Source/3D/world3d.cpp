@@ -224,6 +224,11 @@ GLint uReflectionOn;
 GLint uScreenSize;
 GLint uReflectionClipOn;
 GLint uReflectionClipZ;
+// The baked ambient occlusion volumes (SceneOcclusion in Source/3D/shader/lighting.glsl), the top-down view's.
+GLint uAoSides;
+GLint uAoUp;
+GLint uAoGrid;
+GLint uAo;
 int sTriangleCount;
 int TilesUploaded;
 
@@ -363,6 +368,10 @@ bool EnsureProgram(const GLFuncs& gl)
     uScreenSize = PortShader::Uniform(gl, sProgram, "uScreenSize");
     uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
     uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
+    uAoSides = PortShader::Uniform(gl, sProgram, "uAoSides");
+    uAoUp = PortShader::Uniform(gl, sProgram, "uAoUp");
+    uAoGrid = PortShader::Uniform(gl, sProgram, "uAoGrid");
+    uAo = PortShader::Uniform(gl, sProgram, "uAo");
 
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
@@ -2755,6 +2764,25 @@ void Draw(const GLFuncs& gl)
     gl.glUniform1f(uReflectionOn, PortPass3D::ReflectionAvailable() ? 1.0f : 0.0f);
     gl.glUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
     gl.glUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
+    // The baked ambient occlusion volumes the top-down view samples (GLRenderer::SetOcclusion), on units 10 and 11:
+    // the 3D world's own AO (SceneOcclusion in Source/3D/shader/lighting.glsl) reads the very same volumes.
+    {
+        unsigned int aoSides = 0;
+        unsigned int aoUp = 0;
+        float aoStrength = 0.0f;
+        float aoGrid[3] = {1.0f, 1.0f, 1.0f};
+        PortPass3D::AoVolumes(&aoSides, &aoUp, &aoStrength, aoGrid);
+        gl.glBindSampler(10, 0);
+        gl.glActiveTexture(GL_TEXTURE10);
+        gl.glBindTexture(GL_TEXTURE_3D, aoSides);
+        gl.glBindSampler(11, 0);
+        gl.glActiveTexture(GL_TEXTURE11);
+        gl.glBindTexture(GL_TEXTURE_3D, aoUp);
+        gl.glUniform1i(uAoSides, 10);
+        gl.glUniform1i(uAoUp, 11);
+        gl.glUniform3f(uAoGrid, aoGrid[0], aoGrid[1], aoGrid[2]);
+        gl.glUniform1f(uAo, aoStrength);
+    }
     gl.glActiveTexture(GL_TEXTURE0);
 
     // The floor first, in the fog's own colour so a hole reads as distance and not as a hole. Both shadow passes

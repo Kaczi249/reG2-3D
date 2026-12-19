@@ -1002,6 +1002,71 @@ GLRenderer* Renderer()
     return sRenderer;
 }
 
+bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float pGrid[3])
+{
+    GLRenderer* pRenderer = Renderer();
+    if (!pRenderer)
+    {
+        return false;
+    }
+    s32 grid[3] = {1, 1, 1};
+    pRenderer->AoVolumeGrid(grid);
+    const float strength = pRenderer->AoVolumeStrength();
+    if (pGrid)
+    {
+        pGrid[0] = static_cast<float>(grid[0]);
+        pGrid[1] = static_cast<float>(grid[1]);
+        pGrid[2] = static_cast<float>(grid[2]);
+    }
+    if (pSides)
+    {
+        *pSides = pRenderer->AoVolume(0);
+    }
+    if (pUp)
+    {
+        *pUp = pRenderer->AoVolume(1);
+    }
+    if (pStrength)
+    {
+        *pStrength = strength;
+    }
+    return strength > 0.0f && grid[0] > 1 && grid[1] > 1 && grid[2] > 1;
+}
+
+unsigned int AoVolumeGeneration()
+{
+    GLRenderer* pRenderer = Renderer();
+    return pRenderer ? static_cast<unsigned int>(pRenderer->AoGeneration()) : 0u;
+}
+
+bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3])
+{
+    GLRenderer* pRenderer = Renderer();
+    if (!pRenderer || index < 0 || index > 1)
+    {
+        return false;
+    }
+    s32 grid[3] = {1, 1, 1};
+    pRenderer->AoVolumeGrid(grid);
+    if (grid[0] <= 1 || grid[1] <= 1 || grid[2] <= 1 || pRenderer->AoVolumeStrength() <= 0.0f)
+    {
+        return false;
+    }
+    if (pGrid)
+    {
+        pGrid[0] = grid[0];
+        pGrid[1] = grid[1];
+        pGrid[2] = grid[2];
+    }
+    if (pPixels)
+    {
+        pPixels->resize(static_cast<size_t>(grid[0]) * static_cast<size_t>(grid[1]) *
+                        static_cast<size_t>(grid[2]) * 4u);
+        pRenderer->AoVolumeRead(index, &(*pPixels)[0]);
+    }
+    return true;
+}
+
 const GLFuncs& Funcs()
 {
     static GLFuncs sNone = {};
@@ -2778,6 +2843,15 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[21][1] = sun.mSky.mY * 0.55f;
     pRows[21][2] = sun.mSky.mZ * 0.55f;
     // Row 22: the GL debug views (uCutView, uPosView, uShadowView, uLampShadowView): zero on the Vulkan path.
+    // Row 23: the baked AO volumes' grid and strength (SceneOcclusion in lighting.glsl). Zero strength (classic
+    // mode, AO off, no renderer yet) is no AO: the shader returns 1.0 without sampling.
+    float aoGrid[3] = {1.0f, 1.0f, 1.0f};
+    float aoStrength = 0.0f;
+    AoVolumes(nullptr, nullptr, &aoStrength, aoGrid);
+    pRows[23][0] = aoGrid[0];
+    pRows[23][1] = aoGrid[1];
+    pRows[23][2] = aoGrid[2];
+    pRows[23][3] = aoStrength;
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)

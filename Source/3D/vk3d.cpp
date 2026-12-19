@@ -719,6 +719,226 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
     return true;
 }
 
+// Turn 292: the top-down view's baked ambient occlusion volumes, uploaded as 3D images so the Vulkan world pass
+// darkens with the very volumes the GL 3D world and the top-down scene shader sample (SceneOcclusion in
+// lighting.glsl). The renderer re-bakes them only when the map's blocks change (PortPass3D::AoVolumeGeneration), so
+// the images are kept across shots; a 1x1x1 zero volume stands in for a missing volume (AO off, classic mode).
+struct AoVolume
+{
+    VkImage mImage = VK_NULL_HANDLE;
+    VkDeviceMemory mMemory = VK_NULL_HANDLE;
+    VkImageView mView = VK_NULL_HANDLE;
+    VkBuffer mStaging = VK_NULL_HANDLE;
+    VkDeviceMemory mStagingMemory = VK_NULL_HANDLE;
+    unsigned int mWidth = 0;
+    unsigned int mHeight = 0;
+    unsigned int mDepth = 0;
+};
+
+struct ShotAOCache
+{
+    bool mValid = false;
+    bool mHasVolumes = false;
+    unsigned int mGeneration = 0;
+    int mGrid[3] = {0, 0, 0};
+    AoVolume mSides;
+    AoVolume mUp;
+    AoVolume mDummy;
+    VkSampler mSampler = VK_NULL_HANDLE;
+    bool mFresh = false;
+};
+ShotAOCache sAoCache;
+
+void FreeAoVolumeStaging(AoVolume* pVolume)
+{
+    if (pVolume->mStaging)
+    {
+        sVk.vkDestroyBuffer(sDevice, pVolume->mStaging, nullptr);
+        pVolume->mStaging = VK_NULL_HANDLE;
+    }
+    if (pVolume->mStagingMemory)
+    {
+        sVk.vkFreeMemory(sDevice, pVolume->mStagingMemory, nullptr);
+        pVolume->mStagingMemory = VK_NULL_HANDLE;
+    }
+}
+
+void DestroyAoVolume(AoVolume* pVolume)
+{
+    FreeAoVolumeStaging(pVolume);
+    if (pVolume->mView)
+    {
+        sVk.vkDestroyImageView(sDevice, pVolume->mView, nullptr);
+    }
+    if (pVolume->mImage)
+    {
+        sVk.vkDestroyImage(sDevice, pVolume->mImage, nullptr);
+    }
+    if (pVolume->mMemory)
+    {
+        sVk.vkFreeMemory(sDevice, pVolume->mMemory, nullptr);
+    }
+    *pVolume = AoVolume();
+}
+
+void DestroyAOCache()
+{
+    if (!sDevice)
+    {
+        return;
+    }
+    DestroyAoVolume(&sAoCache.mDummy);
+    DestroyAoVolume(&sAoCache.mUp);
+    DestroyAoVolume(&sAoCache.mSides);
+    if (sAoCache.mSampler)
+    {
+        sVk.vkDestroySampler(sDevice, sAoCache.mSampler, nullptr);
+    }
+    sAoCache = ShotAOCache();
+}
+
+bool CreateAoVolume(const unsigned char* pPixels, unsigned int width, unsigned int height, unsigned int depth,
+                    AoVolume* pOut)
+{
+    pOut->mWidth = width;
+    pOut->mHeight = height;
+    pOut->mDepth = depth;
+    VkImageCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.imageType = VK_IMAGE_TYPE_3D;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.extent.width = width;
+    info.extent.height = height;
+    info.extent.depth = depth;
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    info.tiling = VK_IMAGE_TILING_OPTIMAL;
+    info.usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (sVk.vkCreateImage(sDevice, &info, nullptr, &pOut->mImage) != VK_SUCCESS)
+    {
+        return false;
+    }
+    VkMemoryRequirements requirements = {};
+    sVk.vkGetImageMemoryRequirements(sDevice, pOut->mImage, &requirements);
+    VkMemoryAllocateInfo allocate = {};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
+        sVk.vkAllocateMemory(sDevice, &allocate, nullptr, &pOut->mMemory) != VK_SUCCESS ||
+        sVk.vkBindImageMemory(sDevice, pOut->mImage, pOut->mMemory, 0) != VK_SUCCESS)
+    {
+        return false;
+    }
+    VkImageViewCreateInfo view = {};
+    view.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+    view.image = pOut->mImage;
+    view.viewType = VK_IMAGE_VIEW_TYPE_3D;
+    view.format = VK_FORMAT_R8G8B8A8_UNORM;
+    view.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    view.subresourceRange.levelCount = 1;
+    view.subresourceRange.layerCount = 1;
+    if (sVk.vkCreateImageView(sDevice, &view, nullptr, &pOut->mView) != VK_SUCCESS)
+    {
+        return false;
+    }
+    const unsigned int bytes = width * height * depth * 4u;
+    if (!CreateHostBuffer(bytes, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, &pOut->mStaging, &pOut->mStagingMemory))
+    {
+        return false;
+    }
+    if (pPixels)
+    {
+        return UploadBuffer(pOut->mStaging, pOut->mStagingMemory, pPixels, bytes);
+    }
+    // A volume that was asked for without pixels (the stand-in): zeroed, so an unexpected sample darkens nothing.
+    void* pMapped = nullptr;
+    if (sVk.vkMapMemory(sDevice, pOut->mStagingMemory, 0, bytes, 0, &pMapped) != VK_SUCCESS)
+    {
+        return false;
+    }
+    memset(pMapped, 0, bytes);
+    sVk.vkUnmapMemory(sDevice, pOut->mStagingMemory);
+    return true;
+}
+
+bool CreateAoVolumeSampler(VkSampler* pSampler)
+{
+    VkSamplerCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = VK_FILTER_LINEAR;
+    info.minFilter = VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.maxLod = 0.0f;
+    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
+}
+
+// Keeps the AO volumes in step with the renderer: rebuilt when it re-bakes them (the generation moves), uploaded by
+// the shot that asked for them (*pFresh).
+bool EnsureAOTextures(bool* pFresh)
+{
+    *pFresh = false;
+    const unsigned int generation = PortPass3D::AoVolumeGeneration();
+    if (sAoCache.mValid && sAoCache.mGeneration == generation)
+    {
+        return true;
+    }
+    DestroyAOCache();
+    if (!CreateAoVolume(nullptr, 1, 1, 1, &sAoCache.mDummy) || !CreateAoVolumeSampler(&sAoCache.mSampler))
+    {
+        Log("AO dummy volume failed");
+        DestroyAOCache();
+        return false;
+    }
+    int sidesGrid[3] = {0, 0, 0};
+    int upGrid[3] = {0, 0, 0};
+    std::vector<unsigned char> sidesPixels;
+    std::vector<unsigned char> upPixels;
+    if (PortPass3D::AoVolumePixels(0, &sidesPixels, sidesGrid) &&
+        PortPass3D::AoVolumePixels(1, &upPixels, upGrid) && sidesGrid[0] == upGrid[0] &&
+        sidesGrid[1] == upGrid[1] && sidesGrid[2] == upGrid[2] &&
+        CreateAoVolume(&sidesPixels[0], static_cast<unsigned int>(sidesGrid[0]),
+                       static_cast<unsigned int>(sidesGrid[1]), static_cast<unsigned int>(sidesGrid[2]),
+                       &sAoCache.mSides) &&
+        CreateAoVolume(&upPixels[0], static_cast<unsigned int>(upGrid[0]), static_cast<unsigned int>(upGrid[1]),
+                       static_cast<unsigned int>(upGrid[2]), &sAoCache.mUp))
+    {
+        sAoCache.mHasVolumes = true;
+        sAoCache.mGrid[0] = sidesGrid[0];
+        sAoCache.mGrid[1] = sidesGrid[1];
+        sAoCache.mGrid[2] = sidesGrid[2];
+    }
+    sAoCache.mGeneration = generation;
+    sAoCache.mValid = true;
+    sAoCache.mFresh = true;
+    *pFresh = true;
+    return true;
+}
+
+void RecordAoVolumeUpload(VkCommandBuffer cmd, AoVolume* pVolume)
+{
+    CmdTransition(cmd, pVolume->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                  VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT);
+    VkBufferImageCopy region = {};
+    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    region.imageSubresource.layerCount = 1;
+    region.imageExtent.width = pVolume->mWidth;
+    region.imageExtent.height = pVolume->mHeight;
+    region.imageExtent.depth = pVolume->mDepth;
+    sVk.vkCmdCopyBufferToImage(cmd, pVolume->mStaging, pVolume->mImage, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1,
+                               &region);
+    CmdTransition(cmd, pVolume->mImage, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                  VK_ACCESS_TRANSFER_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+}
+
 // V5 part 2: the shadow maps (the sun's far and near maps and the 4x4 lamp atlas), their render pass, framebuffers
 // and sampler — allocated once per (far, near, lamp) size triple and kept across shots; each shot renders into them
 // again (the passes clear), WorldObjects borrows the handles.
@@ -1035,6 +1255,7 @@ void Shutdown()
         DestroyReflectTarget();
         DestroyWorldCache();
         DestroyShadowCache();
+        DestroyAOCache();
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -2122,6 +2343,11 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     o.mWaterSpec = sWorldCache.mWaterSpec;
     o.mWorldCacheBorrowed = true;
     const bool freshTiles = sWorldCache.mFreshTiles;
+    // Turn 292: the ambient occlusion volumes (read back from the top-down renderer's baked ones).
+    if (!EnsureAOTextures(&sAoCache.mFresh))
+    {
+        return false;
+    }
     if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
         !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler))
     {
@@ -2398,8 +2624,9 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const bool haveCasterModels = casterModelCount > 0 && o.mShadowRenderPass != VK_NULL_HANDLE;
     const bool haveCasterSprites = casterSpriteCount > 0 && o.mShadowRenderPass != VK_NULL_HANDLE;
 
-    // Descriptor set layout: set 0 = frame UBO, six samplers, the two light tables (world_frame.glsl, world.frag.glsl).
-    VkDescriptorSetLayoutBinding bindings[9] = {};
+    // Descriptor set layout: set 0 = frame UBO, six samplers, the two light tables (world_frame.glsl, world.frag.glsl)
+    // and (turn 292) the two ambient occlusion volumes at 9 and 10.
+    VkDescriptorSetLayoutBinding bindings[11] = {};
     bindings[0].binding = 0;
     bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[0].descriptorCount = 1;
@@ -2419,9 +2646,16 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     bindings[8].descriptorCount = 1;
     bindings[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    for (int i = 9; i <= 10; i++)
+    {
+        bindings[i].binding = static_cast<unsigned int>(i);
+        bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        bindings[i].descriptorCount = 1;
+        bindings[i].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+    }
     VkDescriptorSetLayoutCreateInfo setLayoutInfo = {};
     setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-    setLayoutInfo.bindingCount = 9;
+    setLayoutInfo.bindingCount = 11;
     setLayoutInfo.pBindings = bindings;
     if (sVk.vkCreateDescriptorSetLayout(sDevice, &setLayoutInfo, nullptr, &o.mSetLayout) != VK_SUCCESS)
     {
@@ -2430,7 +2664,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     // The shadow pass uses the same bindings, except the frame block is a dynamic uniform buffer so one buffer holds
     // a slice per pass and the dynamic offset picks the drawn light's projection.
-    VkDescriptorSetLayoutBinding shadowBindings[9];
+    VkDescriptorSetLayoutBinding shadowBindings[11];
     memcpy(shadowBindings, bindings, sizeof(shadowBindings));
     shadowBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     VkDescriptorSetLayoutCreateInfo shadowSetLayoutInfo = setLayoutInfo;
@@ -3428,7 +3662,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
     poolSizes[0].descriptorCount = static_cast<unsigned int>(5 * setCount + 3 * passSetCount);
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = static_cast<unsigned int>(12 * setCount + 10 * passSetCount);
+    // Turn 292: the world and shadow sets carry two more samplers (the AO volumes at 9/10).
+    poolSizes[1].descriptorCount = static_cast<unsigned int>(16 * setCount + 10 * passSetCount);
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
     poolSizes[2].descriptorCount = static_cast<unsigned int>(setCount + passSetCount);
     VkDescriptorPoolCreateInfo poolInfo = {};
@@ -3551,7 +3786,14 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         {
             reflectionInfo = {sReflectSampler, sReflectView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         }
-        VkWriteDescriptorSet writes[9] = {};
+        // Turn 292: the ambient occlusion volumes, with the 1x1x1 zero volume standing in when AO is off.
+        VkDescriptorImageInfo aoSidesInfo = {sAoCache.mSampler,
+                                             sAoCache.mHasVolumes ? sAoCache.mSides.mView : sAoCache.mDummy.mView,
+                                             VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo aoUpInfo = {sAoCache.mSampler,
+                                          sAoCache.mHasVolumes ? sAoCache.mUp.mView : sAoCache.mDummy.mView,
+                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[11] = {};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = sets[static_cast<size_t>(s)];
         writes[0].dstBinding = 0;
@@ -3604,14 +3846,23 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         writes[8].descriptorCount = 1;
         writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         writes[8].pBufferInfo = &lampInfo;
-        sVk.vkUpdateDescriptorSets(sDevice, 9, writes, 0, nullptr);
+        for (int b = 9; b <= 10; b++)
+        {
+            writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[b].dstSet = sets[static_cast<size_t>(s)];
+            writes[b].dstBinding = static_cast<unsigned int>(b);
+            writes[b].descriptorCount = 1;
+            writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[b].pImageInfo = b == 9 ? &aoSidesInfo : &aoUpInfo;
+        }
+        sVk.vkUpdateDescriptorSets(sDevice, 11, writes, 0, nullptr);
         if (!shadowSets[static_cast<size_t>(s)])
         {
             continue;
         }
         // The shadow pass reads the frame block through the dynamic descriptor and only samples the tile (alpha
         // test); the maps and the reflection are never read in a depth pass, so they bind the dummy.
-        VkWriteDescriptorSet shadowWrites[9] = {};
+        VkWriteDescriptorSet shadowWrites[11] = {};
         shadowWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         shadowWrites[0].dstSet = shadowSets[static_cast<size_t>(s)];
         shadowWrites[0].dstBinding = 0;
@@ -3639,7 +3890,16 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         shadowWrites[8].descriptorCount = 1;
         shadowWrites[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         shadowWrites[8].pBufferInfo = &lampInfo;
-        sVk.vkUpdateDescriptorSets(sDevice, 9, shadowWrites, 0, nullptr);
+        for (int b = 9; b <= 10; b++)
+        {
+            shadowWrites[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            shadowWrites[b].dstSet = shadowSets[static_cast<size_t>(s)];
+            shadowWrites[b].dstBinding = static_cast<unsigned int>(b);
+            shadowWrites[b].descriptorCount = 1;
+            shadowWrites[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            shadowWrites[b].pImageInfo = b == 9 ? &aoSidesInfo : &aoUpInfo;
+        }
+        sVk.vkUpdateDescriptorSets(sDevice, 11, shadowWrites, 0, nullptr);
     }
     for (int s = 0; s < modelSetCount; s++)
     {
@@ -3902,6 +4162,15 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
         RecordWorldTextureUpload(o.mCommands, &o.mDummy);
         RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
+    }
+    if (sAoCache.mFresh)
+    {
+        RecordAoVolumeUpload(o.mCommands, &sAoCache.mDummy);
+        if (sAoCache.mHasVolumes)
+        {
+            RecordAoVolumeUpload(o.mCommands, &sAoCache.mSides);
+            RecordAoVolumeUpload(o.mCommands, &sAoCache.mUp);
+        }
     }
     for (size_t i = 0; i < o.mModelTextures.size(); i++)
     {
@@ -4370,6 +4639,16 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         FreeWorldTextureStaging(&sWorldCache.mDummy);
         FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
         sWorldCache.mFreshTiles = false;
+    }
+    if (sAoCache.mFresh)
+    {
+        FreeAoVolumeStaging(&sAoCache.mDummy);
+        if (sAoCache.mHasVolumes)
+        {
+            FreeAoVolumeStaging(&sAoCache.mSides);
+            FreeAoVolumeStaging(&sAoCache.mUp);
+        }
+        sAoCache.mFresh = false;
     }
     sWorldCache.mFreshVertices = false;
     fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",

@@ -48,6 +48,9 @@ void main()
 // the 3D view adds is the sun's shape and its shadows — in Shade — and the fog.
   vec3 art = texel.rgb;
   vec3 n = normalize(vNrm);
+// The baked ambient occlusion from the surface's own normal, before the water's ripples turn it: the top-down
+// view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
+  float ao = SceneOcclusion(n, vWorld);
 // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
 // stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
   float specTint = SceneSpecularMap(art, 0.035);
@@ -62,7 +65,7 @@ void main()
     art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
     n = waterN;
   }
-  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, 1.0);
+  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao);
   vec3 outv = FogAndFade(lit, vWorld);
   oColour = vec4(clamp(outv, 0.0, 1.0), 1.0);
 }
