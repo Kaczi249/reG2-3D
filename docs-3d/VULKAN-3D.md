@@ -60,7 +60,7 @@ frame to the GL frame.
 | V0 | instance/device/queue, SPIR-V build + embed, off-screen colour target, the sky pipeline, read-back, the `vksky` test command | **done (turn 278)** |
 | V1 | the world pass: batches as `VkBuffer`s, the world shader in Vulkan flavour (`kCameraGlsl` + core + lighting tables), the camera/light uniform buffers | **done (turn 280)** — `vkworld` / `glworld` |
 | V2 | the model pass: the GLB meshes and instances, skinning (`uBones`), materials, sprites | **done (turns 283–284)**: the model program's meshes and the sprite program's quads (cards, flames, effects), both captured from the GL draw loop; the models as shadow casters remain (V3) |
-| V3 | the depth passes: sun far/near maps and the lamp shadow atlas | **world casters done (turn 282)** — models as casters with V2 |
+| V3 | the depth passes: sun far/near maps and the lamp shadow atlas | **done (turns 282 + 285)** — the world (turn 282) and the models + sprite cards (turn 285) as casters |
 | V4 | post pass + composite into the GL frame; `REG2_3D_VULKAN=1` chooses the backend per pass, GL stays the fallback | |
 | V5 | zero-copy hand-off, then Vulkan by default on all three platforms | |
 
@@ -339,6 +339,47 @@ Run: `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_
 * `glworld` vs `vkworld` unchanged: **0.028/255**.
 * Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 
+## V3 follow-up — what turn 285 ships (the models and sprites as casters)
+
+The V3 depth passes of turn 282 drew only the world batches. The GL depth passes also draw the models and the sprite
+cards (the GL depth pass's own instance set — every caster within the shadow box/lamp pool, not only what the camera
+sees — with the depth-pass uniform values). This turn captures those draws and replays them into the Vulkan shadow
+maps.
+
+* **Capture (`vk_models.cpp`, `models3d_draw.cpp`).** `Draw` and `SpriteDraw` carry `mPass`: -1 the colour pass, 0
+  the far sun map, 1 the near sun map, 2 + slot a lamp tile (`CurrentLightPass` reads `PortPass3D::ShadowPass` /
+  `ShadowNearPass` / `LampShadowPass` / `LampShadowPassSlot`). The capture is armed at the top of the 3D frame
+  (`frame3d.cpp` → `PortPass3D::BeginModelCapture`, before the shadow passes) so it holds the depth passes' casters
+  and then the colour pass; a capture frame forces the far-map and lamp-tile caches to redraw
+  (`PortPass3D::ModelCaptureArmed`). The model depth-pass block already carries the GL values the depth pass sets
+  (`uShadowPass` 1/2, `uShadowPush` for glass, `uFade` for the fade dither). `vk_models` keeps the colour lists
+  (`DrawCount`/`GetDraw`, `SpriteDrawCount`/`GetSpriteDraw`) apart from the caster lists
+  (`CasterDrawCount`/`GetCasterDraw`, `CasterSpriteDrawCount`/`GetCasterSpriteDraw`).
+* **The pass (`vk3d.cpp`).** `BuildModelPipeline`/`BuildSpritePipeline` gained `depthOnly` (no colour attachment) and
+  the model pipeline a `lampBias` option (the lamp pass's `glPolygonOffset(2, 2)`); new pipelines:
+  `mCasterModelSunPipeline` (far and near maps), `mCasterModelLampPipeline`, `mCasterSpritePipeline`. Caster
+  geometry/blocks/textures go into their own buffers (`mCasterModel*`, `mCasterSprite*`); the depth-pass fragment
+  only samples binding 1 (the foliage cut-out / sprite silhouette), so a caster descriptor set is one per distinct
+  sheet texture. In each shadow pass the world batches are followed by `recordCasters(pass)`: the sprite cards first,
+  then the models, as the GL depth pass draws them; `recordCasters` selects the captured draws whose `mPass` is that
+  pass.
+* **Comparison runs.** `vkmodels`/`glmodels` now compare with the shadow maps *with* casters — run **without**
+  `REG2_3D_NOMODELSHADOW` (that switch still leaves both sides world-only). `vkworld`/`glworld` stay the world-only
+  comparison and still need `REG2_3D_NOMODELSHADOW=1`.
+
+### Verification (turn 285, Linux RX 9070 XT RADV, 2560x1440)
+
+Run: `REG2_3D_VULKAN=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1` (no `NOMODELSHADOW`), TPP at (44.5,102), with
+`REG2_3D_MODELSHOTDBG=1` showing the capture: e.g. 130 colour draws, 1135 caster models, 123 colour / 98 caster
+sprites at (44.5,102) with `TESTCAR 46`.
+
+* `glmodels` vs `vkmodels`: ped at hour 12 **0.13/255** (0.34 % > 8); bubble car (46) **0.085/255** (0.18 %);
+  night hour 22 with 16 lamp slots (2391 caster models, 101 caster sprites) **0.13/255** (0.27 %); hour 15.5 with
+  `TESTCAR 1` **0.17/255** (0.45 %, the residue the swaying tree card and the ped's arm animation). Consecutive
+  frames of one backend differ by 0.23–0.25 mean from that animation alone.
+* `REG2_3D_NOMODELSHADOW=1` still gives the earlier world-only agreement on both commands.
+* Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
 ## Open questions for the next stage
 
 * The world pass needs the same `#define`-alias approach for its ~40 uniforms: a `WorldUniforms` std140 block
@@ -457,10 +498,11 @@ profile.
 
 ### V3 — the depth passes
 
-**World casters done (turn 282)** — see the V3 section above (depth-only render pass, per-pass frame slices through
-a dynamic uniform buffer, the world shaders with `shadowPass` 1/2, `REG2_3D_NOMODELSHADOW` for the comparison).
-**Still to do:** the models (and sprites) as casters, once V2 has their vertex/instance buffers in Vulkan; the GL
-depth programs (`shader/world_depth.*.glsl`, `models.vert/frag` depth branch) then become Vulkan wrapper pairs.
+**Done** — the world (turn 282: depth-only render pass, per-pass frame slices through a dynamic uniform buffer, the
+world shaders with `shadowPass` 1/2) and the models + sprite cards as casters (turn 285: the depth passes' draws
+captured from the GL shadow passes and replayed into the Vulkan maps). The GL depth program
+(`shader/world_depth.*.glsl`) is the only 3D GL program with no Vulkan wrapper left, and the world pass keeps using
+its own vertex format directly.
 
 ### V4 — post, composite, switches
 

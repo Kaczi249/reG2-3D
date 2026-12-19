@@ -59,7 +59,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |
 | `vkworld <file.png>` | the next 3D world pass rendered by the Vulkan backend (V1, turn 280, [VULKAN-3D.md](./VULKAN-3D.md)) — sky, ground/ocean and the visible batches from the same camera/light values; needs the run started with `REG2_3D_VULKAN=1` |
 | `glworld <file.png>` | the GL 3D target right after the world draw (before the models, post and HUD) — the reference picture `vkworld` is compared against |
-| `vkmodels <file.png>` | the next 3D world + model pass rendered by the Vulkan backend (V2 part 1, turn 283): the same model meshes, materials, bones and textures the GL model pass draws (the model draw loop captures each draw's uniforms and textures for this one frame) |
+| `vkmodels <file.png>` | the next 3D world + model pass rendered by the Vulkan backend (V2, turns 283–284: the model meshes and the sprite program's quads captured from the GL draw loops; turn 285: the models and sprite cards of the GL shadow passes as casters) — compare with `glmodels` without `REG2_3D_NOMODELSHADOW` |
 | `glmodels <file.png>` | the GL 3D target right after the model draw (before the post pass and the HUD) — the reference picture `vkmodels` is compared against |
 | `quit` | ends the process |
 

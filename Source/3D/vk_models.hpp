@@ -28,6 +28,8 @@ struct Block
 struct Draw
 {
     int mSeq;
+    // Which light pass drew this: -1 the colour pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile.
+    int mPass;
     int mModel;
     int mMesh;
     int mIndexCount;
@@ -40,6 +42,8 @@ struct Draw
 struct SpriteDraw
 {
     int mSeq;
+    // -1 the colour pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile (the casters of V3).
+    int mPass;
     int mTexture;  // index into the texture snapshot; -1 when the unit was unbound
     float mCentre[3];
     float mSize[2];
@@ -75,11 +79,16 @@ void SetCapture(bool on);
 // Drops the previous frame's draws; the texture registry stays (GL texture ids survive across frames).
 void BeginFrame();
 void AddDraw(const Draw& draw);
+// The colour pass's draws and the depth-pass casters are kept apart: DrawCount/GetDraw is the colour pass.
 int DrawCount();
 const Draw* GetDraw(int index);
+int CasterDrawCount();
+const Draw* GetCasterDraw(int index);
 void AddSpriteDraw(const SpriteDraw& draw);
 int SpriteDrawCount();
 const SpriteDraw* GetSpriteDraw(int index);
+int CasterSpriteDrawCount();
+const SpriteDraw* GetCasterSpriteDraw(int index);
 
 // The GL textures the model pass samples, with the exact pixels the GL path uploaded.
 void RegisterTexture(unsigned int glId, const void* pPixels, int width, int height, int filter);

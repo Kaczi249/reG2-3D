@@ -274,6 +274,9 @@ void PumpWorldShots();
 // The model shots of V2: BeginModelCapture arms the capture (when `vkmodels` is pending) before the model draw,
 // PumpModelShots renders the Vulkan world + model pass and dumps `glmodels` right after the model draw.
 void BeginModelCapture();
+// True while a vkmodels capture is armed: the shadow passes' caches have to redraw on that frame so the capture
+// sees their caster draws.
+bool ModelCaptureArmed();
 void PumpModelShots();
 
 void Shutdown();

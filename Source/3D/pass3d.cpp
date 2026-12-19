@@ -2775,12 +2775,17 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
 void BeginModelCapture()
 {
 #if defined(REG2_VK3D)
-    // vkmodels: the model draw loop snapshots every draw of this frame's model pass for the Vulkan model pass.
+    // vkmodels: called at the top of the 3D frame (before the shadow passes), so the capture holds the depth passes'
+    // casters and the colour pass's draws of one frame.
     const bool pending = PortTestApi::VkModelsPending();
-    PortVkModels::SetCapture(pending);
-    if (pending)
+    if (pending && !PortVkModels::Capturing())
     {
+        PortVkModels::SetCapture(true);
         PortVkModels::BeginFrame();
+    }
+    else if (!pending)
+    {
+        PortVkModels::SetCapture(false);
     }
 #endif
 }
@@ -2809,6 +2814,15 @@ void PumpWorldShots()
         const bool ok = DumpWorldTarget(path);
         PortTestApi::GlWorldDone(ok, path);
     }
+}
+
+bool ModelCaptureArmed()
+{
+#if defined(REG2_VK3D)
+    return PortVkModels::Capturing();
+#else
+    return false;
+#endif
 }
 
 void PumpModelShots()
@@ -2841,8 +2855,11 @@ void PumpModelShots()
                     skinned++;
                 }
             }
-            fprintf(stderr, "[vk3d] model capture: %d draws (%d skinned), %d textures\n", PortVkModels::DrawCount(),
-                    skinned, PortVkModels::TextureCount());
+            fprintf(stderr, "[vk3d] model capture: %d colour draws (%d skinned), %d caster models, %d colour / %d "
+                            "caster sprites, %d textures\n",
+                    PortVkModels::DrawCount(), skinned, PortVkModels::CasterDrawCount(),
+                    PortVkModels::SpriteDrawCount(), PortVkModels::CasterSpriteDrawCount(),
+                    PortVkModels::TextureCount());
         }
         PortTestApi::VkModelsDone(ok, path);
 #else

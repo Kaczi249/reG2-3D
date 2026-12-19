@@ -8842,7 +8842,10 @@ The user's list from the end of turn 259 with what the sessions since then found
     read back with `glGetUniformfv`, five texture units, a dynamic `ModelFrame` block, shared `shader/models.*.glsl`
     with Vulkan wrappers; `vkmodels`/`glmodels`; ped 0.25/255, car 0.11/255) and **V2 part 2** (turn 284: the sprite
     program's quads — cards, flames, effect quads — captured with a shared sequence number so they replay in the GL
-    order, five blend/depth pipelines, `SpriteFrame` block; ped + sprites 0.19/255, effect quads 0.083/255) are in:
+    order, five blend/depth pipelines, `SpriteFrame` block; ped + sprites 0.19/255, effect quads 0.083/255) and the
+    **V3 casters** (turn 285: the models and sprite cards captured from the GL depth passes and replayed into the
+    Vulkan shadow maps, `mPass` per far/near/lamp-slot, depth-only model/sprite pipelines; full-picture
+    `vkmodels`/`glmodels` 0.085–0.17/255 without `NOMODELSHADOW`) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8850,8 +8853,7 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: the models and sprites as **V3** casters in Vulkan (the world-only depth passes are done), the
-    reflection pass's own models/sprites,
+    Remaining: the reflection pass's own models/sprites (and its shadow sampling),
     **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
@@ -9530,4 +9532,40 @@ particles and the port's soft effect quads. They are captured and replayed the s
   mean, 0.44 % >8; `TESTCAR 1`: **0.13/255**; bubble (46): **0.064/255** (was 0.36 with the tree card missing);
   night hour 22 with 16 lamp slots: **0.017–0.034/255**; `REG2_3D_TESTFX=1` six sample effect quads: **0.083/255**
   (0.24 %). `glworld`/`vkworld` unchanged **0.028/255**.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 285 — Vulkan V3: the models and sprite cards as shadow casters
+
+The V3 depth passes of turn 282 drew only the world batches, while the GL depth passes also draw every model and
+sprite card as a caster (their own instance set — everything inside the shadow box or a lamp's pool, not only the
+camera's view — with the depth-pass uniforms: `uShadowPass` 1/2, the glass `uShadowPush`, the fade dither). This
+turn captures those passes and replays them into the Vulkan shadow maps; the models/sprites in the colour pass are
+drawn with the maps that now contain them.
+
+- **Capture split by pass.** `vk_models.hpp/.cpp`: `Draw` and `SpriteDraw` carry `mPass` (-1 colour, 0 far sun, 1
+  near sun, 2 + slot a lamp tile); `models3d_draw.cpp` `CurrentLightPass()` reads `PortPass3D::ShadowPass` /
+  `ShadowNearPass` / `LampShadowPass` / `LampShadowPassSlot`, and the model/sprite capture calls now run in every
+  pass. The capture is armed at the top of the 3D frame (`frame3d.cpp` → `PortPass3D::BeginModelCapture`, before the
+  shadow passes) instead of just before the colour model draw; `PortPass3D::ModelCaptureArmed()` forces the far-map
+  and lamp-tile caches to redraw on that frame so the capture always sees fresh caster passes. `vk_models` exposes
+  the colour lists (`DrawCount`/`GetDraw`, `SpriteDrawCount`/`GetSpriteDraw`) and the caster lists
+  (`CasterDrawCount`/`GetCasterDraw`, `CasterSpriteDrawCount`/`GetCasterSpriteDraw`) separately.
+- **Depth-only model/sprite pipelines and pass.** `vk3d.cpp`: `BuildModelPipeline`/`BuildSpritePipeline` gained
+  `depthOnly` (no colour attachment), the model pipeline a lamp bias (`glPolygonOffset(2, 2)`); new
+  `mCasterModelSunPipeline` (far and near), `mCasterModelLampPipeline`, `mCasterSpritePipeline`. The caster's
+  geometry, frame blocks and textures go into their own buffers (`mCasterModel*`, `mCasterSprite*`); the depth-pass
+  fragment only samples binding 1 (foliage cut-out / sprite silhouette), so a caster set is one per distinct sheet
+  texture (`writeTexturePassSet`). In each shadow pass the world batches are followed by `recordCasters(pass)` —
+  sprite cards first, then the models, as the GL depth pass draws them. The sprite caster's `SpriteFrame` row 1.w is
+  `uShadowPass` (1 sun, 2 lamp), so the shared sprite vertex body builds the camera-facing billboard and projects
+  through `ProjectLight`/`ProjectLamp`.
+- **Comparison runs.** `vkmodels`/`glmodels` now compare the full picture — shadow maps with casters — so run them
+  **without** `REG2_3D_NOMODELSHADOW`; `vkworld`/`glworld` remain the world-only comparison with
+  `REG2_3D_NOMODELSHADOW=1`. `REG2_3D_MODELSHOTDBG=1` now logs the colour/caster split.
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`, TPP
+  at (44.5,102)): capture at `TESTCAR 46` — 130 colour draws, 1135 caster models, 123 colour / 98 caster sprites;
+  night hour 22 with 16 lamp slots — 2391 caster models, 101 caster sprites. `glmodels` vs `vkmodels`: ped hour 12
+  **0.13/255** (0.34 % > 8); bubble car **0.085/255** (0.18 %); night **0.13/255** (0.27 %); hour 15.5 with
+  `TESTCAR 1` **0.17/255** (0.45 %; the residue is the swaying tree card and the ped's arm animation — consecutive
+  frames of one backend differ by 0.23–0.25 mean).
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.

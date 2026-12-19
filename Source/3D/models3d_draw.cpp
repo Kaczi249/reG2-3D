@@ -4297,6 +4297,21 @@ static const float kNearFadeEnd = 0.86f;
 #if defined(REG2_VK3D)
 namespace
 {
+// Which light pass the renderer is in: -1 the colour pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp
+// tile (the Vulkan V3 depth passes' casters are captured from these).
+int CurrentLightPass()
+{
+    if (PortPass3D::ShadowPass())
+    {
+        return PortPass3D::ShadowNearPass() ? 1 : 0;
+    }
+    if (PortPass3D::LampShadowPass())
+    {
+        return 2 + PortPass3D::LampShadowPassSlot();
+    }
+    return -1;
+}
+
 // V2 of docs-3d/VULKAN-3D.md: snapshot one model draw for the Vulkan model pass. Everything the GL program has is
 // read back from the program itself (so the Vulkan pass sees the same material colour, bones, door hinge, plan
 // rectangle… the GL path computed) and the five texture units' bound ids are looked up in the registry.
@@ -4304,6 +4319,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
 {
     PortVkModels::Draw draw;
     memset(&draw, 0, sizeof(draw));
+    draw.mPass = CurrentLightPass();
     draw.mModel = model;
     draw.mMesh = mesh;
     draw.mIndexCount = indexCount;
@@ -4388,6 +4404,7 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
 {
     PortVkModels::SpriteDraw draw;
     memset(&draw, 0, sizeof(draw));
+    draw.mPass = CurrentLightPass();
     draw.mTexture = PortVkModels::FindTexture(texture);
     draw.mCentre[0] = cx;
     draw.mCentre[1] = cy;
@@ -4591,7 +4608,7 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
 #if defined(REG2_VK3D)
-                if (!depthPass && PortVkModels::Capturing())
+                if (PortVkModels::Capturing())
                 {
                     const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
@@ -5532,7 +5549,7 @@ void Draw(const GLFuncs& gl)
                                      reinterpret_cast<const void*>(sizeof(float) * 12));
             gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
 #if defined(REG2_VK3D)
-            if (colorPass && PortVkModels::Capturing())
+            if (PortVkModels::Capturing())
             {
                 CaptureModelDraw(gl, instance.mModel, static_cast<int>(m), range.mIndexCount);
             }
@@ -5626,7 +5643,7 @@ void Draw(const GLFuncs& gl)
                                                  reinterpret_cast<const void*>(sizeof(float) * 12));
                         gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
 #if defined(REG2_VK3D)
-                        if (colorPass && PortVkModels::Capturing())
+                        if (PortVkModels::Capturing())
                         {
                             CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
                         }

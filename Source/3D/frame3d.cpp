@@ -7625,6 +7625,9 @@ void PresentTpp()
     sProfLastEntry = profEntry;
     AddMapTreeModels();
     AddCraneArt();
+    // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
+    // this frame's shadow depth passes (the casters) and then its colour pass.
+    PortPass3D::BeginModelCapture();
     // REG2_3D_NOMODELSHADOW=1: comparison switch for the Vulkan V3 world-only shadow passes — the depth maps hold the
     // world alone (models and sprite cards are skipped as casters), the same content the Vulkan world pass renders.
     static const bool sNoModelShadow = getenv("REG2_3D_NOMODELSHADOW") != nullptr;
@@ -7657,8 +7660,11 @@ void PresentTpp()
     {
         sFarValid = false;
     }
-    if (shadowsOn && (!sFarValid || farBox.mX != sFarBox.mX || farBox.mY != sFarBox.mY || farBox.mZ != sFarBox.mZ ||
-                      farSunMoved || farExtent != sFarExtent) &&
+    // A vkmodels capture frame redraws the far map even when its cache would skip it: the capture needs this frame's
+    // caster draws (PortPass3D::ModelCaptureArmed).
+    if (shadowsOn &&
+        (!sFarValid || farBox.mX != sFarBox.mX || farBox.mY != sFarBox.mY || farBox.mZ != sFarBox.mZ ||
+         farSunMoved || farExtent != sFarExtent || PortPass3D::ModelCaptureArmed()) &&
         PortPass3D::BeginShadow(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
@@ -7722,7 +7728,7 @@ void PresentTpp()
             // shadows and the pass (world + every model, one per slot) can be skipped.
             static const bool sNoLampTileCache = getenv("REG2_3D_NOLAMPSHADOWCACHE") != NULL;
             unsigned int casterHash = 0;
-            if (!sNoLampTileCache)
+            if (!sNoLampTileCache && !PortPass3D::ModelCaptureArmed())
             {
                 casterHash = PortModels3DDraw::ShadowCasterHash(lampCentre.mX, lampCentre.mY, lampCentre.mZ,
                                                                 lampReach + 2.0f);
@@ -7872,9 +7878,8 @@ void PresentTpp()
     // before the models, the post pass and the HUD change the target.
     PortPass3D::PumpWorldShots();
     pixelProbe("world");
-    // The model pass's shot for the Vulkan migration's V2 check (vkmodels, glmodels): the capture is armed here (only
-    // when a vkmodels request is pending) and answered right after the model draw.
-    PortPass3D::BeginModelCapture();
+    // The model pass's shot for the Vulkan migration's V2 check (vkmodels, glmodels): answered right after the model
+    // draw (the capture itself is armed at the top of the frame, before the shadow passes).
     if (!getenv("REG2_3D_NOMODELS"))
     {
         const ProfScope prof(sProfTiming ? kProfModels : -1);

@@ -17,7 +17,9 @@ struct TextureEntry
 };
 std::vector<TextureEntry> sTextures;
 std::vector<Draw> sDraws;
+std::vector<Draw> sCasterDraws;
 std::vector<SpriteDraw> sSpriteDraws;
+std::vector<SpriteDraw> sCasterSpriteDraws;
 int sSeq;
 bool sCapturing;
 } // namespace
@@ -33,7 +35,9 @@ void SetCapture(bool on)
     if (on)
     {
         sDraws.clear();
+        sCasterDraws.clear();
         sSpriteDraws.clear();
+        sCasterSpriteDraws.clear();
         sSeq = 0;
     }
 }
@@ -41,7 +45,9 @@ void SetCapture(bool on)
 void BeginFrame()
 {
     sDraws.clear();
+    sCasterDraws.clear();
     sSpriteDraws.clear();
+    sCasterSpriteDraws.clear();
     sSeq = 0;
 }
 
@@ -49,14 +55,42 @@ void AddDraw(const Draw& draw)
 {
     Draw copy = draw;
     copy.mSeq = sSeq++;
-    sDraws.push_back(copy);
+    if (copy.mPass < 0)
+    {
+        sDraws.push_back(copy);
+    }
+    else
+    {
+        sCasterDraws.push_back(copy);
+    }
+}
+
+int CasterDrawCount()
+{
+    return static_cast<int>(sCasterDraws.size());
+}
+
+const Draw* GetCasterDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sCasterDraws.size()))
+    {
+        return nullptr;
+    }
+    return &sCasterDraws[static_cast<size_t>(index)];
 }
 
 void AddSpriteDraw(const SpriteDraw& draw)
 {
     SpriteDraw copy = draw;
     copy.mSeq = sSeq++;
-    sSpriteDraws.push_back(copy);
+    if (copy.mPass < 0)
+    {
+        sSpriteDraws.push_back(copy);
+    }
+    else
+    {
+        sCasterSpriteDraws.push_back(copy);
+    }
 }
 
 int SpriteDrawCount()
@@ -71,6 +105,20 @@ const SpriteDraw* GetSpriteDraw(int index)
         return nullptr;
     }
     return &sSpriteDraws[static_cast<size_t>(index)];
+}
+
+int CasterSpriteDrawCount()
+{
+    return static_cast<int>(sCasterSpriteDraws.size());
+}
+
+const SpriteDraw* GetCasterSpriteDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sCasterSpriteDraws.size()))
+    {
+        return nullptr;
+    }
+    return &sCasterSpriteDraws[static_cast<size_t>(index)];
 }
 
 int DrawCount()

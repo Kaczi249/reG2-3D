@@ -209,3 +209,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   a shared `mSeq` ordering the whole model/sprite pass like the GL frame, `shader/models_sprite.*.glsl` made
   dual-compiler, `vulkan3d/sprite.vert/frag.glsl` + `sprite_frame.glsl`, five blend/depth pipelines, effect
   textures at `kLinear`; ped+sprites 0.19/255, bubble 0.064, night 0.017–0.034, `TESTFX` 0.083.
+- 285: Vulkan V3 casters — the models and sprite cards of the GL shadow passes captured (`mPass` far/near/lamp slot,
+  capture armed at the top of the frame, shadow caches forced on the capture frame) and replayed into the Vulkan
+  shadow maps (depth-only model/sprite pipelines, lamp bias, caster buffers and sets); `vkmodels`/`glmodels` now
+  compared without `REG2_3D_NOMODELSHADOW`; ped 0.13/255, bubble 0.085, night (16 lamps, 2391 caster models) 0.13.

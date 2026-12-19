@@ -785,7 +785,10 @@ draws the same meshes through `vulkan3d/model.vert.glsl` / `model.frag.glsl`, wh
 the sprite program's quads the same way — the game's sprite cards, the flame particles and the port's effect quads
 (`vulkan3d/sprite.vert/frag.glsl` + `sprite_frame.glsl`, one pipeline per blend/depth state, every draw sequenced
 into the GL frame's own order: cards → models → flames → effects). Measured: ped 0.19/255 mean, car 0.13/255,
-`REG2_3D_TESTFX=1` effect quads 0.083/255.
+`REG2_3D_TESTFX=1` effect quads 0.083/255. Turn 285 adds the models and sprite cards to the Vulkan **shadow depth
+passes** (the casters are captured from the GL shadow passes on the capture frame — `mPass` tags far/near/lamp slot;
+`vkmodels`/`glmodels` are then compared *without* `REG2_3D_NOMODELSHADOW`, while `vkworld`/`glworld` still need it):
+ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
