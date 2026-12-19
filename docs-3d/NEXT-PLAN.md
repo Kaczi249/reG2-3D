@@ -1,4 +1,4 @@
-# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260, item 5 in turn 261)
+# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260, item 5 in turn 261, item 8 in turn 262)
 
 The user's list for tomorrow, in their order, with what this session already found about each item and the notes
 that will save time in a fresh context. Everything here is still **open**; the 3D docs (`STATUS-3D.md`,
@@ -55,7 +55,7 @@ Upscale the car sprite texture as far as possible, then apply a **stronger blur*
 texture, so single pixels are blended away. Code: `PortModels3DDraw`'s car texture planning (`PlanTiers`,
 `UploadSpriteTextures`, `CarTextureScale`/`CarTextureTier`) plus `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
 
-## 8. Camera through narrow passages
+## 8. [DONE — done turn 262: `BestBoomPitch` takes the smaller of the lift/duck turns (no lift-first hand-over), the fit offset always eases, new `BestBoomYaw` slides the boom up to 0.12 rad along a grazing wall (`CameraYaw()` includes it), switches `REG2_3D_DISTSCALE` / `REG2_3D_NOYAWFIT` / `REG2_3D_FITYAW`] Camera through narrow passages
 
 The camera still jumps in narrow gaps. `frame3d.cpp` has the bisection-based duck/distance search
 (`kCameraDuckMax`, pitch bisection around line 1639) and the easing added in turn 258 — look at the per-frame target

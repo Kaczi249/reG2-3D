@@ -8679,3 +8679,35 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): per-car sprite detail pass (6), camera in narrow passages (8),
   NPC down states (9), player vest (10), weapon skeleton (11), Vulkan/stack answers (14, 15), docs review (16), MinGW
   build (17) and the code-review recommendations (18).
+
+## Turn 262 — camera: smaller pitch turn, boom slide along a grazing wall
+
+- **The pitch fit takes the smaller turn.** `BestBoomPitch` (`Source/3D/frame3d.cpp`) used to return the first
+  passing branch: the lift over the character whenever it found any pitch that cleared (up to 1.60 rad), and only
+  fell back to flattening under a ceiling otherwise. In a passage tight on both sides the lift's offset grew past
+  the duck's and the answer stepped across from one branch to the other. Both branches are now solved by the same
+  bisection and the **smaller offset wins**, so the hand-over happens where the two offsets are equal and the
+  pitch moves continuously; the `fabsf(fitOffset - sFitOffset) > 1.2f` instant snap is gone (the offset is always
+  eased: 0.06 s in, 0.24 s out), while `Clearance()` at the pitch actually drawn still keeps the eye out of the
+  level.
+- **The boom slides along a wall it grazes.** New `BestBoomYaw`: when the clearance at the player's own yaw comes
+  up short of the boom length kept so far, it bisects ±`kCameraYawNudgeMax` (0.12 rad) for the nearest yaw that
+  restores that length and eases the boom's yaw there (0.06 s / 0.24 s back). This is the grazing case: a boom
+  nearly parallel to a wall face changes its clearance as `1/sin` of the angle, so a hair of a mouse turn used to
+  cut the camera in by half a cell. `sYawFit` is added to the view yaw in `BuildCamera` and returned by
+  `CameraYaw()`, so the aim and the movement frame agree with the picture; the slide is off in the 2D view and for
+  the script camera (`yaw`/`pitch`/`dist`), and can be forced or disabled with `REG2_3D_FITYAW` /
+  `REG2_3D_NOYAWFIT` (A/B measurement).
+- **Measured** (windowless runs, `REG2_3D_CAMDBG=2`, hidden instance in `/tmp/adump` — the test folder with its own
+  `skip_frontend` registry, so no window appears on the desktop):
+  - a slow spin in place (0.008 rad/frame) on the docks road at cells 160,17 / 154,17 / 150,18 / 145,18 with the
+    vehicle-length boom (`REG2_3D_DISTSCALE=2.5`): always clear (1.95) except 0.83 at the quay corner, frame-to-
+    frame boom move ≤ 0.025;
+  - a fast spin (0.05 rad/frame, 10 spots incl. the dock corners 158,21 / 161,22 / 163,21 / 147,24 / 155,23):
+    max frame-to-frame boom move 0.150 with and without the slide, the slide engaged up to 0.049 rad with no
+    new moves (yawfit delta ≤ 0.013 rad); the spots that pin the boom at 0.02 are closed corners where no yaw
+    within the cap clears;
+  - the 12 s walk-and-spin drive: the one large move (0.78 → 0.08 in a frame) is the hard clamp when the character
+    drops off the quay (the focus z falls a cell a frame) — a genuine clearance loss, identical in both runs.
+- **New test switch**: `REG2_3D_DISTSCALE=<f>` sets the boom length multiplier (1 on foot, 2.5 in a car, 3 in a
+  tank) so a script can sweep the vehicle-length boom against walls without getting into a car.

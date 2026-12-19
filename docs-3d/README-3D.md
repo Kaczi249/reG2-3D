@@ -1090,6 +1090,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|auto` | weather: sun, fog, sky (auto switches every 3 min) |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
+| `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
+| `REG2_3D_NOYAWFIT=1`, `REG2_3D_FITYAW=1` | turns the boom's wall slide off everywhere / lets the script camera (`yaw`/`pitch`/`dist`) use it — A/B of the camera |
 | `REG2_3D_SPRITEUPSCALE=<1..4>` | fixed sprite upscale factor (Lanczos-3 + light unsharp) — disables on-the-fly selection for cars; default 4, `1` = native upload with `GL_NEAREST` (A/B) |
 | `REG2_3D_CARTEXSCALE=<1..8>` | fixed car texture scale (Lanczos-3 + unsharp) — overrides the on-the-fly `CarTextureTier` selection (one scale per sprite per frame); `1` = native artwork pixels, for A/B |
 | `REG2_3D_CARTEXDBG=1` | `[cartex]` log on every car texture scale change (source size, old → new scale) |
@@ -1918,7 +1920,17 @@ centre). The tilt applies to any gradient ramp (also 7° uphill slopes); on flat
 with the `block_face::wall` bit **without** `flat` — exactly the same condition with which `world3d_bake.cpp` builds walls
 (`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit or with `flat` are not
 surfaces in this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells).
-The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance/wanted/eye/focus` every 15 frames.
+The lower eye limit is `feet + 0,06`. `REG2_3D_CAMDBG=1` logs `[camdbg] distance/wanted/eye/focus` every 15 frames
+(`=2`: every frame, with the fitted yaw offset `yawfit`).
+
+**Turn 262** — the boom no longer snaps in tight geometry:
+- `BestBoomPitch` solves both ways out of an obstruction (lift over the character, duck under a ceiling) and takes the
+  **smaller turn** instead of always the lift when it finds anything, so the two hand over continuously where a
+  passage is tight on both sides; the fit offset is always eased (the `> 1.2 rad` instant snap is gone).
+- `BestBoomYaw` slides the boom's yaw up to `kCameraYawNudgeMax` (0.12 rad) off the player's along a wall that grazes
+  it — the grazing angle changes the clearance as `1/sin`, so a hair of a turn used to cut the boom by half a cell —
+  and `CameraYaw()` includes that offset, so the aim and the movement frame still agree with the picture. The slide
+  is off for the script camera (`yaw`/`pitch`/`dist`) and eases in/out (0.06 s / 0.24 s).
 `REG2_3D_NOCAMCOLLIDE=1` disables all camera collision and pitch raising (requested `YAW`/`PITCH`/`CAMDIST` directly;
 only for A/B when debugging). The floor is
 the character's feet level — **not** `FindGroundZForCoord`, because that query returns the roof of the building the camera stands in,
