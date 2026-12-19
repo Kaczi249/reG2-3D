@@ -1964,24 +1964,36 @@ void Begin()
 // The 3D frame's post pass: depth of field, god rays and lens flare in one full-screen pass. `focusDistance` is the
 // distance from the eye to the point the view looks at (the character, or the tank's raised aim), so the depth of
 // field keeps the player sharp. Disabled with REG2_3D_NOPOST=1; each effect can be scaled from the environment.
-void PostProcess(GLRenderer* pRenderer, float focusDistance)
+namespace
 {
-    sPostActive = false;
-    if (!sReady || !pRenderer || !PostEnabled())
-    {
-        return;
-    }
-    const GLFuncs& gl = Funcs();
-    // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
-    // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
-    pRenderer->FlushPending();
-    pRenderer->BindSceneTarget();
-    // A pixel centre (0.5, 0.5) of the sun is tested against the depth target to know whether a building hides it.
+// The post pass's values — the one source PostProcess (GL uniforms) and GetPostFrameValues (the Vulkan PostFrame
+// block) both read. `pAdvancePrev` moves the motion blur's previous camera forward after the values were taken: the
+// GL pass does it once per frame; the Vulkan shot (taken before the GL pass in the same frame) reads the previous
+// frame's camera so both pictures average along the same vectors.
+struct PostValues
+{
+    float mTexelX, mTexelY;
+    float mNear, mFar;
+    float mFocus, mDof, mRays, mFlare;
+    float mSunU[2];
+    float mSunFront;
+    float mSunColour[3];
+    float mTime;
+    float mEye[3], mRight[3], mUp[3], mFwd[3];
+    float mTan[2];
+    float mPrevEye[3], mPrevRight[3], mPrevUp[3], mPrevFwd[3];
+    float mPrevTan[2];
+    float mBlur;
+};
+
+void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
+{
     static const float sDof = getenv("REG2_3D_DOF") ? static_cast<float>(atof(getenv("REG2_3D_DOF"))) : 0.75f;
     static const float sRays = getenv("REG2_3D_GODRAYS") ? static_cast<float>(atof(getenv("REG2_3D_GODRAYS"))) : 0.55f;
     static const float sFlare = getenv("REG2_3D_FLARE") ? static_cast<float>(atof(getenv("REG2_3D_FLARE"))) : 0.50f;
     const Sun sun = EffectiveSun();
     const Camera& cam = sCamera;
+    // A pixel centre (0.5, 0.5) of the sun is tested against the depth target to know whether a building hides it.
     const float sx = sun.mToSun.mX * cam.mRight.mX + sun.mToSun.mY * cam.mRight.mY + sun.mToSun.mZ * cam.mRight.mZ;
     const float sy = sun.mToSun.mX * cam.mUp.mX + sun.mToSun.mY * cam.mUp.mY + sun.mToSun.mZ * cam.mUp.mZ;
     const float sz = sun.mToSun.mX * cam.mFwd.mX + sun.mToSun.mY * cam.mFwd.mY + sun.mToSun.mZ * cam.mFwd.mZ;
@@ -1994,6 +2006,129 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
         sunU = ndcX * 0.5f + 0.5f;
         sunV = ndcY * 0.5f + 0.5f;
     }
+    // A frame pixel, not a 3D target texel: the post pass covers the frame while the target may be smaller, so the
+    // blur radii stay the same size on screen whatever RenderScale is.
+    p->mTexelX = 1.0f / static_cast<float>(sFrameWidth);
+    p->mTexelY = 1.0f / static_cast<float>(sFrameHeight);
+    p->mNear = 0.05f;
+    p->mFar = 220.0f;
+    p->mFocus = focusDistance > 0.2f ? focusDistance : 0.2f;
+    p->mDof = sDof;
+    p->mRays = sRays;
+    p->mFlare = sFlare;
+    p->mSunU[0] = sunU;
+    p->mSunU[1] = sunV;
+    p->mSunFront = sunFront;
+    p->mSunColour[0] = sun.mColour.mX;
+    p->mSunColour[1] = sun.mColour.mY;
+    p->mSunColour[2] = sun.mColour.mZ;
+    p->mTime = sSkyTimeValue;
+    // Motion blur: this frame's camera and the previous one. The frame the view first opens has no last camera, so
+    // the previous one starts equal to it (nothing moves yet, and no blur streaks on the first picture).
+    static const bool sNoBlur = getenv("REG2_3D_NOMOTIONBLUR") != nullptr;
+    static const float sBlur = getenv("REG2_3D_MOTIONBLUR") ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR")))
+                                                           : 0.65f;
+    static Camera sPrevCamera;
+    static bool sPrevValid;
+    const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
+    p->mEye[0] = cam.mEye.mX;
+    p->mEye[1] = cam.mEye.mY;
+    p->mEye[2] = cam.mEye.mZ;
+    p->mRight[0] = cam.mRight.mX;
+    p->mRight[1] = cam.mRight.mY;
+    p->mRight[2] = cam.mRight.mZ;
+    p->mUp[0] = cam.mUp.mX;
+    p->mUp[1] = cam.mUp.mY;
+    p->mUp[2] = cam.mUp.mZ;
+    p->mFwd[0] = cam.mFwd.mX;
+    p->mFwd[1] = cam.mFwd.mY;
+    p->mFwd[2] = cam.mFwd.mZ;
+    p->mTan[0] = tanX;
+    p->mTan[1] = tanY;
+    const bool blur = sPrevValid && !sNoBlur;
+    const Camera& prev = blur ? sPrevCamera : cam;
+    const float pTanY = blur ? prev.mTanHalfFov : tanY;
+    const float pTanX = blur ? pTanY * prev.mAspect : tanX;
+    p->mPrevEye[0] = prev.mEye.mX;
+    p->mPrevEye[1] = prev.mEye.mY;
+    p->mPrevEye[2] = prev.mEye.mZ;
+    p->mPrevRight[0] = prev.mRight.mX;
+    p->mPrevRight[1] = prev.mRight.mY;
+    p->mPrevRight[2] = prev.mRight.mZ;
+    p->mPrevUp[0] = prev.mUp.mX;
+    p->mPrevUp[1] = prev.mUp.mY;
+    p->mPrevUp[2] = prev.mUp.mZ;
+    p->mPrevFwd[0] = prev.mFwd.mX;
+    p->mPrevFwd[1] = prev.mFwd.mY;
+    p->mPrevFwd[2] = prev.mFwd.mZ;
+    p->mPrevTan[0] = pTanX;
+    p->mPrevTan[1] = pTanY;
+    p->mBlur = blur ? sBlur : 0.0f;
+    if (pAdvancePrev && cam.mValid)
+    {
+        sPrevCamera = cam;
+        sPrevValid = true;
+    }
+}
+} // namespace
+
+float sPostFocus = 12.0f;
+
+void SetPostFocus(float focusDistance)
+{
+    sPostFocus = focusDistance;
+}
+
+void GetPostFrameValues(float pRows[kPostFrameRows][4])
+{
+    memset(pRows, 0, sizeof(float) * kPostFrameRows * 4);
+    PostValues pv;
+    FillPostValues(sPostFocus, &pv, false);
+    // The rows of the PostFrame block in Source/3D/vulkan3d/post_frame.glsl, in order.
+    pRows[0][0] = pv.mTexelX;
+    pRows[0][1] = pv.mTexelY;
+    pRows[0][2] = pv.mNear;
+    pRows[0][3] = pv.mFar;
+    pRows[1][0] = pv.mFocus;
+    pRows[1][1] = pv.mDof;
+    pRows[1][2] = pv.mRays;
+    pRows[1][3] = pv.mFlare;
+    pRows[2][0] = pv.mSunU[0];
+    pRows[2][1] = pv.mSunU[1];
+    pRows[2][2] = pv.mSunFront;
+    pRows[2][3] = pv.mTime;
+    pRows[3][0] = pv.mSunColour[0];
+    pRows[3][1] = pv.mSunColour[1];
+    pRows[3][2] = pv.mSunColour[2];
+    pRows[3][3] = pv.mBlur;
+    memcpy(pRows[4], pv.mEye, sizeof(float) * 3);
+    memcpy(pRows[5], pv.mRight, sizeof(float) * 3);
+    memcpy(pRows[6], pv.mUp, sizeof(float) * 3);
+    memcpy(pRows[7], pv.mFwd, sizeof(float) * 3);
+    pRows[8][0] = pv.mTan[0];
+    pRows[8][1] = pv.mTan[1];
+    memcpy(pRows[9], pv.mPrevEye, sizeof(float) * 3);
+    memcpy(pRows[10], pv.mPrevRight, sizeof(float) * 3);
+    memcpy(pRows[11], pv.mPrevUp, sizeof(float) * 3);
+    memcpy(pRows[12], pv.mPrevFwd, sizeof(float) * 3);
+    pRows[13][0] = pv.mPrevTan[0];
+    pRows[13][1] = pv.mPrevTan[1];
+}
+
+void PostProcess(GLRenderer* pRenderer, float focusDistance)
+{
+    sPostActive = false;
+    if (!sReady || !pRenderer || !PostEnabled())
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
+    // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
+    pRenderer->FlushPending();
+    pRenderer->BindSceneTarget();
+    PostValues pv;
+    FillPostValues(focusDistance, &pv, true);
     gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_BLEND);
@@ -2011,58 +2146,62 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1i(qImage, 0);
     gl.glUniform1i(qDepth, 1);
     gl.glUniform1f(qFlip, -1.0f);
-    // A frame pixel, not a 3D target texel: the post pass covers the frame while the target may be smaller, so the
-    // blur radii stay the same size on screen whatever RenderScale is.
-    gl.glUniform2f(qTexel, 1.0f / static_cast<float>(sFrameWidth), 1.0f / static_cast<float>(sFrameHeight));
-    gl.glUniform1f(qNear, 0.05f);
-    gl.glUniform1f(qFar, 220.0f);
-    gl.glUniform1f(qFocus, focusDistance > 0.2f ? focusDistance : 0.2f);
-    gl.glUniform1f(qDof, sDof);
-    gl.glUniform1f(qRays, sRays);
-    gl.glUniform1f(qFlare, sFlare);
-    gl.glUniform2f(qSunUv, sunU, sunV);
-    gl.glUniform1f(qSunFront, sunFront);
-    gl.glUniform3f(qSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
-    gl.glUniform1f(qTime, sSkyTimeValue);
-    // Motion blur: this frame's camera and the previous one. The frame the view first opens has no last camera, so
-    // the previous one starts equal to it (nothing moves yet, and no blur streaks on the first picture).
-    static const bool sNoBlur = getenv("REG2_3D_NOMOTIONBLUR") != nullptr;
-    static const float sBlur = getenv("REG2_3D_MOTIONBLUR") ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR")))
-                                                           : 0.65f;
-    static Camera sPrevCamera;
-    static bool sPrevValid;
-    const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
-    gl.glUniform3f(qEye, cam.mEye.mX, cam.mEye.mY, cam.mEye.mZ);
-    gl.glUniform3f(qRight, cam.mRight.mX, cam.mRight.mY, cam.mRight.mZ);
-    gl.glUniform3f(qUp, cam.mUp.mX, cam.mUp.mY, cam.mUp.mZ);
-    gl.glUniform3f(qFwd, cam.mFwd.mX, cam.mFwd.mY, cam.mFwd.mZ);
-    gl.glUniform2f(qTan, tanX, tanY);
-    if (sPrevValid && !sNoBlur)
-    {
-        const float pTanY = sPrevCamera.mTanHalfFov, pTanX = pTanY * sPrevCamera.mAspect;
-        gl.glUniform3f(qPrevEye, sPrevCamera.mEye.mX, sPrevCamera.mEye.mY, sPrevCamera.mEye.mZ);
-        gl.glUniform3f(qPrevRight, sPrevCamera.mRight.mX, sPrevCamera.mRight.mY, sPrevCamera.mRight.mZ);
-        gl.glUniform3f(qPrevUp, sPrevCamera.mUp.mX, sPrevCamera.mUp.mY, sPrevCamera.mUp.mZ);
-        gl.glUniform3f(qPrevFwd, sPrevCamera.mFwd.mX, sPrevCamera.mFwd.mY, sPrevCamera.mFwd.mZ);
-        gl.glUniform2f(qPrevTan, pTanX, pTanY);
-        gl.glUniform1f(qBlur, sBlur);
-    }
-    else
-    {
-        gl.glUniform3f(qPrevEye, cam.mEye.mX, cam.mEye.mY, cam.mEye.mZ);
-        gl.glUniform3f(qPrevRight, cam.mRight.mX, cam.mRight.mY, cam.mRight.mZ);
-        gl.glUniform3f(qPrevUp, cam.mUp.mX, cam.mUp.mY, cam.mUp.mZ);
-        gl.glUniform3f(qPrevFwd, cam.mFwd.mX, cam.mFwd.mY, cam.mFwd.mZ);
-        gl.glUniform2f(qPrevTan, tanX, tanY);
-        gl.glUniform1f(qBlur, 0.0f);
-    }
-    if (cam.mValid)
-    {
-        sPrevCamera = cam;
-        sPrevValid = true;
-    }
+    gl.glUniform2f(qTexel, pv.mTexelX, pv.mTexelY);
+    gl.glUniform1f(qNear, pv.mNear);
+    gl.glUniform1f(qFar, pv.mFar);
+    gl.glUniform1f(qFocus, pv.mFocus);
+    gl.glUniform1f(qDof, pv.mDof);
+    gl.glUniform1f(qRays, pv.mRays);
+    gl.glUniform1f(qFlare, pv.mFlare);
+    gl.glUniform2f(qSunUv, pv.mSunU[0], pv.mSunU[1]);
+    gl.glUniform1f(qSunFront, pv.mSunFront);
+    gl.glUniform3f(qSunColour, pv.mSunColour[0], pv.mSunColour[1], pv.mSunColour[2]);
+    gl.glUniform1f(qTime, pv.mTime);
+    gl.glUniform3f(qEye, pv.mEye[0], pv.mEye[1], pv.mEye[2]);
+    gl.glUniform3f(qRight, pv.mRight[0], pv.mRight[1], pv.mRight[2]);
+    gl.glUniform3f(qUp, pv.mUp[0], pv.mUp[1], pv.mUp[2]);
+    gl.glUniform3f(qFwd, pv.mFwd[0], pv.mFwd[1], pv.mFwd[2]);
+    gl.glUniform2f(qTan, pv.mTan[0], pv.mTan[1]);
+    gl.glUniform3f(qPrevEye, pv.mPrevEye[0], pv.mPrevEye[1], pv.mPrevEye[2]);
+    gl.glUniform3f(qPrevRight, pv.mPrevRight[0], pv.mPrevRight[1], pv.mPrevRight[2]);
+    gl.glUniform3f(qPrevUp, pv.mPrevUp[0], pv.mPrevUp[1], pv.mPrevUp[2]);
+    gl.glUniform3f(qPrevFwd, pv.mPrevFwd[0], pv.mPrevFwd[1], pv.mPrevFwd[2]);
+    gl.glUniform2f(qPrevTan, pv.mPrevTan[0], pv.mPrevTan[1]);
+    gl.glUniform1f(qBlur, pv.mBlur);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared
+    // against). The scene target may be multisampled and is not readable, so the same post draw is repeated into a
+    // single-sample target of our own — the program, uniforms and vertex array are still set.
+    char glPostPath[1024];
+    PortTestApi::TakeGlPost(glPostPath, sizeof(glPostPath));
+    if (glPostPath[0])
+    {
+        static unsigned int sPostDumpFbo;
+        static unsigned int sPostDumpTex;
+        if (!sPostDumpFbo)
+        {
+            gl.glGenFramebuffers(1, &sPostDumpFbo);
+            gl.glGenTextures(1, &sPostDumpTex);
+        }
+        // Unit 2: units 0 and 1 are the pass's own inputs and must stay bound to the 3D target.
+        gl.glActiveTexture(GL_TEXTURE0 + 2);
+        gl.glBindTexture(GL_TEXTURE_2D, sPostDumpTex);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sFrameWidth, sFrameHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                        nullptr);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glBindFramebuffer(GL_FRAMEBUFFER, sPostDumpFbo);
+        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sPostDumpTex, 0);
+        gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+        std::vector<unsigned char> pixels(static_cast<size_t>(sFrameWidth) * static_cast<size_t>(sFrameHeight) * 4);
+        gl.glReadBuffer(GL_COLOR_ATTACHMENT0);
+        gl.glReadPixels(0, 0, sFrameWidth, sFrameHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+        const bool ok = WritePng(glPostPath, pixels, sFrameWidth, sFrameHeight, false);
+        fprintf(stderr, "[render3d] glpost %dx%d -> %s (%s)\n", sFrameWidth, sFrameHeight, glPostPath,
+                ok ? "ok" : "failed");
+        PortTestApi::GlPostDone(ok, glPostPath);
+        pRenderer->BindSceneTarget();
+    }
     gl.glBindVertexArray(0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glDepthMask(GL_TRUE);
@@ -2786,7 +2925,8 @@ void BeginModelCapture()
 #if defined(REG2_VK3D)
     // vkmodels: called at the top of the 3D frame (before the shadow passes), so the capture holds the depth passes'
     // casters and the colour pass's draws of one frame.
-    const bool pending = PortTestApi::VkModelsPending() || PortTestApi::VkReflectPending();
+    const bool pending =
+        PortTestApi::VkModelsPending() || PortTestApi::VkReflectPending() || PortTestApi::VkPostPending();
     if (pending && !PortVkModels::Capturing())
     {
         PortVkModels::SetCapture(true);
@@ -2945,6 +3085,34 @@ void PumpModelShots()
     {
         const bool ok = DumpWorldTarget(path);
         PortTestApi::GlModelsDone(ok, path);
+    }
+    // vkpost: the Vulkan world + models + post pass (V4), compared with the GL post picture (glpost).
+    PortTestApi::TakeVkPost(path, sizeof(path));
+    if (path[0])
+    {
+#if defined(REG2_VK3D)
+        PortVk3D::WorldParams vk;
+        FillWorldParams(&vk);
+        vk.mWithModels = true;
+        if (vk.mWithReflection)
+        {
+            PortVk3D::WorldParams refl;
+            const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
+            const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
+            if (!(BuildReflectionParams(&refl) && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
+            {
+                vk.mWithReflection = false;
+                vk.mFrame[14][3] = 0.0f;
+            }
+        }
+        GetPostFrameValues(vk.mPost.mRows);
+        vk.mWithPost = true;
+        const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
+        fprintf(stderr, "[vk3d] post %dx%d -> %s (%s)\n", sWidth, sHeight, path, ok ? "ok" : "failed");
+        PortTestApi::VkPostDone(ok, path);
+#else
+        PortTestApi::VkPostDone(false, path);
+#endif
     }
     // vkreflect: the water mirror target rendered by Vulkan from the captured reflection pass (the GL reference is
     // REG2_3D_REFLECTIONSHOT).

@@ -520,8 +520,14 @@ turns `uReflectionOn` (row 14.w) on. The `vkmodels` shot renders the reflection 
 reflection on and off; in one frame `vkmodels` vs `glmodels` at the sea is 1.44/255 mean, dominated by the sky's
 cloud hash.
 
-**Next:** V4 — post (DOF, motion blur, god rays, lens flare), composite into the GL frame, `REG2_3D_VULKAN` per-frame
-switch.
+**Post pass (turn 288).** The post program (`shader/post.frag.glsl`, now dual-compiler) runs in Vulkan with
+`vulkan3d/post.vert.glsl` / `post.frag.glsl` and the `PostFrame` block (`post_frame.glsl`, 14 rows from
+`pass3d.cpp GetPostFrameValues` — the same values `PostProcess` sends GL). `WorldParams::mWithPost` adds the pass to
+`WorldShot` after the colour pass (colour + depth images to `SHADER_READ_ONLY`, a second colour target, read back
+instead of the raw colour). Commands `vkpost <png>` / `glpost <png>`: 0.21–0.37/255 mean.
+
+**Next:** V4's composite into the GL frame (a shared image where the driver has the extension instead of the
+readback), then `REG2_3D_VULKAN=1` as the per-frame switch.
 
 ### V4 — post, composite, switches
 

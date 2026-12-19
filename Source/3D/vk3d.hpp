@@ -51,6 +51,13 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
 // Source/3D/vulkan3d/world_frame.glsl (23 rows, from PortPass3D::GetWorldFrameValues); the two light tables are the
 // std140 DynLights and LampSlots blocks the GL path uploads. The sky is drawn first with the sky pipeline, then the
 // world geometry (PortWorld3D's retained batches and tiles), and the picture is read back to a PNG.
+// V4 (docs-3d/VULKAN-3D.md): the post pass's inputs — the fourteen std140 rows of vulkan3d/post_frame.glsl, filled
+// from the values the GL post program is handed (pass3d.cpp GetPostFrameValues) so the two pictures can be compared.
+struct PostParams
+{
+    float mRows[14][4];
+};
+
 struct WorldParams
 {
     SkyParams mSky;
@@ -67,6 +74,10 @@ struct WorldParams
     // must be 1 in mFrame — the caller sets it with this flag). Off: binding 6 is the dummy and the water falls
     // back to its analytic sky reflection.
     bool mWithReflection;
+    // V4: run the post pass (depth of field, motion blur, god rays, lens flare) over the colour and depth targets and
+    // read that back instead of the raw colour image (the `vkpost` command).
+    bool mWithPost;
+    PostParams mPost;
 };
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
 } // namespace PortVk3D

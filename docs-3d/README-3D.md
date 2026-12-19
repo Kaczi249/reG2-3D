@@ -790,7 +790,9 @@ passes** (the casters are captured from the GL shadow passes on the capture fram
 `vkmodels`/`glmodels` are then compared *without* `REG2_3D_NOMODELSHADOW`, while `vkworld`/`glworld` still need it;
 `vkreflect <png>` (turn 286) renders the water reflection target alone and is compared with the GL
 `REG2_3D_REFLECTIONSHOT=<png>`; since turn 287 the `vkmodels` shot renders that mirror target first and its colour
-pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `REG2_3D_NOWATERREFLECT`):
+pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `REG2_3D_NOWATERREFLECT`;
+`vkpost <png>` / `glpost <png>` (turn 288) compare the Vulkan post-processed picture — depth of field, motion blur,
+god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`):
 ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)

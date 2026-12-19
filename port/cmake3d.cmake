@@ -141,9 +141,11 @@ if(TARGET gta2gl)
         # file is a dependency of every SPIR-V output. world_frame.glsl holds the Vulkan frame block and is included by
         # the world stages.
         set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl"
-            "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sprite_frame.glsl")
+            "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl" "${REG2_VK_SHADER_SOURCE_DIR}/sprite_frame.glsl"
+            "${REG2_VK_SHADER_SOURCE_DIR}/post_frame.glsl")
         foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
-                ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag)
+                ModelVert:model.vert ModelFrag:model.frag SpriteVert:sprite.vert SpriteFrag:sprite.frag
+                PostVert:post.vert PostFrag:post.frag)
             string(REPLACE ":" ";" parts "${shader}")
             list(GET parts 0 name)
             list(GET parts 1 file)

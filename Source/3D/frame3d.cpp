@@ -6267,6 +6267,8 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   vkmodels <file.png>                  the next 3D world + model pass from the Vulkan backend (V2)
 //   glmodels <file.png>                  the GL 3D target right after the model draw, the vkmodels comparison picture
 //   vkreflect <file.png>                 the next water reflection target rendered by the Vulkan backend
+//   vkpost <file.png>                    the next 3D world + models + post pass from the Vulkan backend (V4)
+//   glpost <file.png>                    the GL post-processed picture right after the post draw, the vkpost reference
 //   quit                                 exit the process
 // The commands that only poke the environment (hour, topdown, cam, camfree) write it, so every path that already
 // reads those variables - the 2D view's lighting included - sees them without a second copy of the logic.
@@ -6515,6 +6517,24 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
 #else
         snprintf(pReply, static_cast<size_t>(replySize), "err vkreflect: this build has no Vulkan backend");
 #endif
+        return;
+    }
+    if (strncmp(pCommand, "vkpost ", 7) == 0)
+    {
+#if defined(REG2_VK3D)
+        // The Vulkan world + models + post pass (V4); the reference is the GL post target (`glpost`).
+        PortTestApi::RequestVkPost(pCommand + 7);
+        pReply[0] = 0;  // answered when the Vulkan picture is written
+#else
+        snprintf(pReply, static_cast<size_t>(replySize), "err vkpost: this build has no Vulkan backend");
+#endif
+        return;
+    }
+    if (strncmp(pCommand, "glpost ", 7) == 0)
+    {
+        // The GL post-processed picture (the game's own target right after the post draw, before the HUD).
+        PortTestApi::RequestGlPost(pCommand + 7);
+        pReply[0] = 0;  // answered when the picture is written
         return;
     }
     {
@@ -7900,15 +7920,17 @@ void PresentTpp()
         const ProfScope prof(sProfTiming ? kProfModels : -1);
         PortModels3DDraw::Draw(gl);
     }
+    const PortPass3D::Vec3 toFocus = {focus.mX - camera.mEye.mX, focus.mY - camera.mEye.mY,
+                                      focus.mZ - camera.mEye.mZ};
+    const float focusDistance =
+        toFocus.mX * camera.mFwd.mX + toFocus.mY * camera.mFwd.mY + toFocus.mZ * camera.mFwd.mZ;
+    // The Vulkan post shot (vkpost) reads the same focus distance this frame's GL post pass gets.
+    PortPass3D::SetPostFocus(focusDistance);
     PortPass3D::PumpModelShots();
     pixelProbe("models");
     sProbeFrames++;
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
-        const PortPass3D::Vec3 toFocus = {focus.mX - camera.mEye.mX, focus.mY - camera.mEye.mY,
-                                          focus.mZ - camera.mEye.mZ};
-        const float focusDistance = toFocus.mX * camera.mFwd.mX + toFocus.mY * camera.mFwd.mY +
-                                    toFocus.mZ * camera.mFwd.mZ;
         PortPass3D::PostProcess(pRenderer, focusDistance);
     }
     {

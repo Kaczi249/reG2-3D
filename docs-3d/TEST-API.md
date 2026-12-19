@@ -62,6 +62,8 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `vkmodels <file.png>` | the next 3D world + model pass rendered by the Vulkan backend (V2, turns 283–284: the model meshes and the sprite program's quads captured from the GL draw loops; turn 285: the models and sprite cards of the GL shadow passes as casters) — compare with `glmodels` without `REG2_3D_NOMODELSHADOW` |
 | `glmodels <file.png>` | the GL 3D target right after the model draw (before the post pass and the HUD) — the reference picture `vkmodels` is compared against |
 | `vkreflect <file.png>` | the water reflection target (`sWidth/2 × sHeight/2`) rendered by the Vulkan backend (turn 286: `WorldShot` in reflection mode with the GL reflection world cull and the reflection pass's model/sprite draws) — compare with the GL `REG2_3D_REFLECTIONSHOT` picture |
+| `vkpost <file.png>` | the Vulkan world + models + post pass (V4, turn 288: depth of field, motion blur, god rays, lens flare over the colour and depth images) — compare with `glpost` (run without `REG2_3D_NOPOST`) |
+| `glpost <file.png>` | the GL post-processed picture (the post draw repeated into a single-sample target) — the reference picture `vkpost` is compared against |
 | `quit` | ends the process |
 
 ### `pick` — "what is this pixel"

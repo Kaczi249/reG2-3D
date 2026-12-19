@@ -219,3 +219,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 287: Vulkan colour pass samples the water mirror — persistent half-frame target (`EnsureReflectTarget`), binding 6
   in the world sets with `uReflectionOn` (row 14.w), the `vkmodels` shot's reflection pre-pass; sea view 959k px
   change on/off, same-frame `vkmodels` vs `glmodels` 1.44/255 (clouds).
+- 288: Vulkan post pass — `shader/post.frag.glsl` dual-compiler + `vulkan3d/post.vert/frag.glsl` + `post_frame.glsl`
+  (14 rows from `FillPostValues`/`GetPostFrameValues`), `WorldParams::mWithPost`, second colour target + readback;
+  `vkpost`/`glpost`: 0.21–0.37/255 mean, pre-post vs post 0.38.

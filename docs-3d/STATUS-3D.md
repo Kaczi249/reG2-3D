@@ -8850,7 +8850,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     GL reflection cull of the world batches, the reflection's own model/sprite draws; command `vkreflect <png>` vs
     GL `REG2_3D_REFLECTIONSHOT`; 0.071/255 mean, 0.12 % > 8) and the **mirror in the colour pass** (turn 287: the
     persistent half-size target the Vulkan colour shot samples at binding 6, rendered first inside the `vkmodels`
-    shot; `row14.w` on; a water view changes 959k px between reflection on and off) are in:
+    shot; `row14.w` on; a water view changes 959k px between reflection on and off) and the **V4 post pass** (turn 288:
+    depth of field, motion blur, god rays and lens flare over the Vulkan colour and depth images; `vkpost`/`glpost`,
+    0.21–0.37/255 mean) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8858,7 +8860,7 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
+    Remaining: **V4** composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
@@ -9630,4 +9632,38 @@ zeroed `uReflectionOn`, so its water looked flat against the GL picture. This tu
 - Next: V4 — the post pass (DOF, motion blur, god rays, lens flare) on the colour and depth images, then the
   composite into the GL frame and `REG2_3D_VULKAN` as the per-frame switch.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 288 — Vulkan V4 part 2: the post pass
+
+The Vulkan colour shot ended at the raw 3D target: depth of field, motion blur, god rays and the lens flare were
+missing. This turn renders the GL post program's picture with Vulkan and compares the two.
+
+- **Shared shader.** `shader/post.frag.glsl` is dual-compiler like the other shared programs: the GL declarations sit
+  under `#ifndef REG2_VK_UNIFORMS`; the Vulkan wrapper `vulkan3d/post.frag.glsl` binds the colour image at 0 and the
+  depth image at 1 and includes `vulkan3d/post_frame.glsl` (14 std140 rows with macros for `uTexel`, `uNear`/`uFar`,
+  `uFocus`/`uDof`/`uRays`/`uFlare`, the sun uv/colour, the time, this frame's and the previous frame's camera and the
+  blur strength). `vulkan3d/post.vert.glsl` is the full-screen triangle from `gl_VertexIndex` without the GL Y flip
+  (the Vulkan image is top-down); both are compiled by `port/cmake3d.cmake` (`PostVert`, `PostFrag`).
+- **One source of the values (`pass3d.cpp`).** `FillPostValues` now computes everything `PostProcess` used to
+  compute inline (dof/rays/flare scales, the sun's screen position and visibility, the camera basis, the motion
+  blur's previous camera, the texel size); `PostProcess` sends its GL uniforms from it and `GetPostFrameValues`
+  writes its 14 rows for Vulkan (`SetPostFocus` carries the frame's focus distance — frame3d now computes it before
+  `PumpModelShots`). The previous camera is advanced by the GL pass once per frame, so the Vulkan shot taken before
+  it averages along the same vectors.
+- **The pass (`vk3d.cpp`).** `WorldParams::mWithPost` + `PostParams mPost`: the depth image is created with
+  `VK_IMAGE_USAGE_SAMPLED_BIT`, the post target with a dependant render pass and framebuffer, the set (colour 0,
+  depth 1, `PostFrame` 2) with a linear-clamp and a nearest sampler, and `BuildPostPipeline` draws the triangle. In
+  `WorldShot`, after the colour pass the colour and depth images move to `SHADER_READ_ONLY_OPTIMAL`, the post pass
+  runs into the second target, and the readback copies that image instead of the raw colour one.
+- **Commands.** `vkpost <png>` (Vulkan world + models + post over the captured frame; `BeginModelCapture` now also
+  arms on `VkPostPending`) and `glpost <png>` (the GL post draw repeated into a single-sample target of the port's
+  own, because the game's scene target can be multisampled and not readable).
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1`, TPP): `vkpost` vs
+  `glpost` **0.21–0.37/255** mean, 0.6–1.5 % > 8 at the spawn alley, centre and hour 9; `vkmodels` (pre-post) vs
+  `vkpost` 0.38/255 mean — the depth of field is visibly applied.
+- Next: V4's composite — hand the finished Vulkan image to the GL frame without the PNG readback, then
+  `REG2_3D_VULKAN` as the per-frame switch.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green. (A `SIGSEGV` in the audio callback
+  `Miles3D_Render` during the test API's `exit()` is an existing exit-path race of the headless test run, unrelated
+  to the 3D pass.)
 

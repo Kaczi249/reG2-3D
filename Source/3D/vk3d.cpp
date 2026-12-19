@@ -1121,6 +1121,24 @@ struct WorldObjects
     VkDeviceMemory mCasterModelIndexMemory = VK_NULL_HANDLE;
     VkBuffer mCasterSpriteBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mCasterSpriteMemory = VK_NULL_HANDLE;
+    // V4: the post pass (docs-3d/VULKAN-3D.md) — its colour target, render pass, set (colour at 0, depth at 1, the
+    // PostFrame block at 2), the two samplers and the pipeline.
+    VkImage mPostColour = VK_NULL_HANDLE;
+    VkDeviceMemory mPostMemory = VK_NULL_HANDLE;
+    VkImageView mPostView = VK_NULL_HANDLE;
+    VkRenderPass mPostRenderPass = VK_NULL_HANDLE;
+    VkFramebuffer mPostFramebuffer = VK_NULL_HANDLE;
+    VkDescriptorPool mPostPool = VK_NULL_HANDLE;
+    VkDescriptorSetLayout mPostSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout mPostLayout = VK_NULL_HANDLE;
+    VkPipeline mPostPipeline = VK_NULL_HANDLE;
+    VkShaderModule mPostVert = VK_NULL_HANDLE;
+    VkShaderModule mPostFrag = VK_NULL_HANDLE;
+    VkSampler mPostColourSampler = VK_NULL_HANDLE;
+    VkSampler mPostDepthSampler = VK_NULL_HANDLE;
+    VkBuffer mPostParamsBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mPostParamsMemory = VK_NULL_HANDLE;
+    VkDescriptorSet mPostSet = VK_NULL_HANDLE;
 
     ~WorldObjects()
     {
@@ -1160,6 +1178,21 @@ struct WorldObjects
         if (mCasterModelIndexMemory) { sVk.vkFreeMemory(sDevice, mCasterModelIndexMemory, nullptr); }
         if (mCasterSpriteBuffer) { sVk.vkDestroyBuffer(sDevice, mCasterSpriteBuffer, nullptr); }
         if (mCasterSpriteMemory) { sVk.vkFreeMemory(sDevice, mCasterSpriteMemory, nullptr); }
+        if (mPostPipeline) { sVk.vkDestroyPipeline(sDevice, mPostPipeline, nullptr); }
+        if (mPostVert) { sVk.vkDestroyShaderModule(sDevice, mPostVert, nullptr); }
+        if (mPostFrag) { sVk.vkDestroyShaderModule(sDevice, mPostFrag, nullptr); }
+        if (mPostColourSampler) { sVk.vkDestroySampler(sDevice, mPostColourSampler, nullptr); }
+        if (mPostDepthSampler) { sVk.vkDestroySampler(sDevice, mPostDepthSampler, nullptr); }
+        if (mPostParamsBuffer) { sVk.vkDestroyBuffer(sDevice, mPostParamsBuffer, nullptr); }
+        if (mPostParamsMemory) { sVk.vkFreeMemory(sDevice, mPostParamsMemory, nullptr); }
+        if (mPostPool) { sVk.vkDestroyDescriptorPool(sDevice, mPostPool, nullptr); }
+        if (mPostLayout) { sVk.vkDestroyPipelineLayout(sDevice, mPostLayout, nullptr); }
+        if (mPostSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mPostSetLayout, nullptr); }
+        if (mPostFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mPostFramebuffer, nullptr); }
+        if (mPostRenderPass) { sVk.vkDestroyRenderPass(sDevice, mPostRenderPass, nullptr); }
+        if (mPostView) { sVk.vkDestroyImageView(sDevice, mPostView, nullptr); }
+        if (mPostColour) { sVk.vkDestroyImage(sDevice, mPostColour, nullptr); }
+        if (mPostMemory) { sVk.vkFreeMemory(sDevice, mPostMemory, nullptr); }
         if (mModelPipeline) { sVk.vkDestroyPipeline(sDevice, mModelPipeline, nullptr); }
         if (mModelVert) { sVk.vkDestroyShaderModule(sDevice, mModelVert, nullptr); }
         if (mModelFrag) { sVk.vkDestroyShaderModule(sDevice, mModelFrag, nullptr); }
@@ -1658,6 +1691,76 @@ VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layou
     }
     return pipeline;
 }
+
+// The post pass's pipeline (V4): a full-screen triangle from gl_VertexID, no vertex buffer, no depth, no blend.
+VkPipeline BuildPostPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag)
+{
+    VkPipelineShaderStageCreateInfo stages[2] = {};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+    VkPipelineVertexInputStateCreateInfo vertexInput = {};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState = {};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster = {};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample = {};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_FALSE;
+    depthStencil.depthWriteEnable = VK_FALSE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_ALWAYS;
+    VkPipelineColorBlendAttachmentState blendAttachment = {};
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend = {};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendAttachment;
+    const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic = {};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkGraphicsPipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.pDynamicState = &dynamic;
+    pipelineInfo.layout = layout;
+    pipelineInfo.renderPass = renderPass;
+    pipelineInfo.subpass = 0;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    {
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
+}
 } // namespace
 
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath)
@@ -1920,8 +2023,9 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
-                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth,
-                     &o.mDepthMemory, &o.mDepthView))
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
+                         (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
+                     VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth, &o.mDepthMemory, &o.mDepthView))
     {
         Log("world targets failed");
         return false;
@@ -2215,6 +2319,196 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             Log("shadow pipeline failed");
             return false;
         }
+    }
+    // V4: the post pass. Its inputs are the colour image the world pass wrote and the depth image; its target is a
+    // second colour image that is then read back (the `vkpost` command).
+    if (params.mWithPost)
+    {
+        if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT, &o.mPostColour, &o.mPostMemory, &o.mPostView))
+        {
+            Log("post target failed");
+            return false;
+        }
+        VkAttachmentDescription postAttachment = {};
+        postAttachment.format = VK_FORMAT_R8G8B8A8_UNORM;
+        postAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        postAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        postAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        postAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        postAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        postAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        postAttachment.finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        VkAttachmentReference postRef = {};
+        postRef.attachment = 0;
+        postRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        VkSubpassDescription postSubpass = {};
+        postSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        postSubpass.colorAttachmentCount = 1;
+        postSubpass.pColorAttachments = &postRef;
+        VkSubpassDependency postDependencies[2] = {};
+        postDependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+        postDependencies[0].dstSubpass = 0;
+        postDependencies[0].srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        postDependencies[0].dstStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        postDependencies[0].dstAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        postDependencies[1].srcSubpass = 0;
+        postDependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+        postDependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
+        postDependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        postDependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
+        postDependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        VkRenderPassCreateInfo postPassInfo = {};
+        postPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        postPassInfo.attachmentCount = 1;
+        postPassInfo.pAttachments = &postAttachment;
+        postPassInfo.subpassCount = 1;
+        postPassInfo.pSubpasses = &postSubpass;
+        postPassInfo.dependencyCount = 2;
+        postPassInfo.pDependencies = postDependencies;
+        if (sVk.vkCreateRenderPass(sDevice, &postPassInfo, nullptr, &o.mPostRenderPass) != VK_SUCCESS)
+        {
+            Log("post render pass failed");
+            return false;
+        }
+        VkFramebufferCreateInfo postFramebufferInfo = {};
+        postFramebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+        postFramebufferInfo.renderPass = o.mPostRenderPass;
+        postFramebufferInfo.attachmentCount = 1;
+        postFramebufferInfo.pAttachments = &o.mPostView;
+        postFramebufferInfo.width = static_cast<unsigned int>(width);
+        postFramebufferInfo.height = static_cast<unsigned int>(height);
+        postFramebufferInfo.layers = 1;
+        if (sVk.vkCreateFramebuffer(sDevice, &postFramebufferInfo, nullptr, &o.mPostFramebuffer) != VK_SUCCESS)
+        {
+            Log("post framebuffer failed");
+            return false;
+        }
+        // The colour image is sampled with the GL target's settings (linear, clamp to edge), the depth image nearest.
+        VkSamplerCreateInfo samplerInfo = {};
+        samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+        samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+        samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+        samplerInfo.maxLod = 0.0f;
+        samplerInfo.magFilter = VK_FILTER_LINEAR;
+        samplerInfo.minFilter = VK_FILTER_LINEAR;
+        if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &o.mPostColourSampler) != VK_SUCCESS)
+        {
+            Log("post colour sampler failed");
+            return false;
+        }
+        samplerInfo.magFilter = VK_FILTER_NEAREST;
+        samplerInfo.minFilter = VK_FILTER_NEAREST;
+        if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &o.mPostDepthSampler) != VK_SUCCESS)
+        {
+            Log("post depth sampler failed");
+            return false;
+        }
+        VkDescriptorSetLayoutBinding postBindings[3] = {};
+        postBindings[0].binding = 0;
+        postBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postBindings[0].descriptorCount = 1;
+        postBindings[0].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        postBindings[1].binding = 1;
+        postBindings[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postBindings[1].descriptorCount = 1;
+        postBindings[1].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        postBindings[2].binding = 2;
+        postBindings[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        postBindings[2].descriptorCount = 1;
+        postBindings[2].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo postSetInfo = {};
+        postSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        postSetInfo.bindingCount = 3;
+        postSetInfo.pBindings = postBindings;
+        if (sVk.vkCreateDescriptorSetLayout(sDevice, &postSetInfo, nullptr, &o.mPostSetLayout) != VK_SUCCESS)
+        {
+            Log("post set layout failed");
+            return false;
+        }
+        VkPipelineLayoutCreateInfo postLayoutInfo = {};
+        postLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        postLayoutInfo.setLayoutCount = 1;
+        postLayoutInfo.pSetLayouts = &o.mPostSetLayout;
+        if (sVk.vkCreatePipelineLayout(sDevice, &postLayoutInfo, nullptr, &o.mPostLayout) != VK_SUCCESS)
+        {
+            Log("post pipeline layout failed");
+            return false;
+        }
+        o.mPostVert = ShaderModule(kPostVertSpv);
+        o.mPostFrag = ShaderModule(kPostFragSpv);
+        if (!o.mPostVert || !o.mPostFrag)
+        {
+            Log("post shader module failed");
+            return false;
+        }
+        o.mPostPipeline = BuildPostPipeline(o.mPostRenderPass, o.mPostLayout, o.mPostVert, o.mPostFrag);
+        if (!o.mPostPipeline)
+        {
+            Log("post pipeline failed");
+            return false;
+        }
+        VkDescriptorPoolSize postPoolSizes[3] = {};
+        postPoolSizes[0].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postPoolSizes[0].descriptorCount = 2;
+        postPoolSizes[1].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        postPoolSizes[1].descriptorCount = 1;
+        VkDescriptorPoolCreateInfo postPoolInfo = {};
+        postPoolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
+        postPoolInfo.maxSets = 1;
+        postPoolInfo.poolSizeCount = 2;
+        postPoolInfo.pPoolSizes = postPoolSizes;
+        if (sVk.vkCreateDescriptorPool(sDevice, &postPoolInfo, nullptr, &o.mPostPool) != VK_SUCCESS)
+        {
+            Log("post descriptor pool failed");
+            return false;
+        }
+        VkDescriptorSetAllocateInfo postAllocate = {};
+        postAllocate.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        postAllocate.descriptorPool = o.mPostPool;
+        postAllocate.descriptorSetCount = 1;
+        postAllocate.pSetLayouts = &o.mPostSetLayout;
+        if (sVk.vkAllocateDescriptorSets(sDevice, &postAllocate, &o.mPostSet) != VK_SUCCESS)
+        {
+            Log("post descriptor set failed");
+            return false;
+        }
+        const unsigned int postBytes = static_cast<unsigned int>(sizeof(params.mPost.mRows));
+        if (!CreateHostBuffer(postBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mPostParamsBuffer,
+                              &o.mPostParamsMemory) ||
+            !UploadBuffer(o.mPostParamsBuffer, o.mPostParamsMemory, params.mPost.mRows, postBytes))
+        {
+            Log("post params buffer failed");
+            return false;
+        }
+        VkDescriptorImageInfo imageInfo = {o.mPostColourSampler, o.mColourView,
+                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo depthInfo = {o.mPostDepthSampler, o.mDepthView,
+                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorBufferInfo postParamsInfo = {o.mPostParamsBuffer, 0, postBytes};
+        VkWriteDescriptorSet postWrites[3] = {};
+        postWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        postWrites[0].dstSet = o.mPostSet;
+        postWrites[0].dstBinding = 0;
+        postWrites[0].descriptorCount = 1;
+        postWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postWrites[0].pImageInfo = &imageInfo;
+        postWrites[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        postWrites[1].dstSet = o.mPostSet;
+        postWrites[1].dstBinding = 1;
+        postWrites[1].descriptorCount = 1;
+        postWrites[1].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        postWrites[1].pImageInfo = &depthInfo;
+        postWrites[2].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        postWrites[2].dstSet = o.mPostSet;
+        postWrites[2].dstBinding = 2;
+        postWrites[2].descriptorCount = 1;
+        postWrites[2].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        postWrites[2].pBufferInfo = &postParamsInfo;
+        sVk.vkUpdateDescriptorSets(sDevice, 3, postWrites, 0, nullptr);
     }
     if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
     {
@@ -3737,6 +4031,44 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
 
+    if (params.mWithPost && o.mPostPipeline)
+    {
+        // V4: the post pass samples the colour image the world pass just wrote and the depth image, both now moved
+        // to SHADER_READ_ONLY, and writes the finished picture into its own target.
+        CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                      VK_ACCESS_SHADER_READ_BIT);
+        CmdTransition(o.mCommands, o.mDepth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1,
+                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+        VkClearValue postClear = {};
+        VkRenderPassBeginInfo postBegin = {};
+        postBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+        postBegin.renderPass = o.mPostRenderPass;
+        postBegin.framebuffer = o.mPostFramebuffer;
+        postBegin.renderArea.extent.width = static_cast<unsigned int>(width);
+        postBegin.renderArea.extent.height = static_cast<unsigned int>(height);
+        postBegin.clearValueCount = 1;
+        postBegin.pClearValues = &postClear;
+        sVk.vkCmdBeginRenderPass(o.mCommands, &postBegin, VK_SUBPASS_CONTENTS_INLINE);
+        VkViewport postViewport = {};
+        postViewport.width = static_cast<float>(width);
+        postViewport.height = static_cast<float>(height);
+        postViewport.maxDepth = 1.0f;
+        sVk.vkCmdSetViewport(o.mCommands, 0, 1, &postViewport);
+        VkRect2D postScissor = {};
+        postScissor.extent.width = static_cast<unsigned int>(width);
+        postScissor.extent.height = static_cast<unsigned int>(height);
+        sVk.vkCmdSetScissor(o.mCommands, 0, 1, &postScissor);
+        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostPipeline);
+        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mPostLayout, 0, 1, &o.mPostSet,
+                                    0, nullptr);
+        sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
+        sVk.vkCmdEndRenderPass(o.mCommands);
+    }
+
     const bool wantPng = pPngPath && *pPngPath;
     if (wantPng || !params.mReflectionMode)
     {
@@ -3748,7 +4080,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
         barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-        barrier.image = o.mColour;
+        const VkImage readImage = params.mWithPost ? o.mPostColour : o.mColour;
+        barrier.image = readImage;
         barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
         barrier.subresourceRange.levelCount = 1;
         barrier.subresourceRange.layerCount = 1;
@@ -3760,7 +4093,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         region.imageExtent.width = static_cast<unsigned int>(width);
         region.imageExtent.height = static_cast<unsigned int>(height);
         region.imageExtent.depth = 1;
-        sVk.vkCmdCopyImageToBuffer(o.mCommands, o.mColour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
+        sVk.vkCmdCopyImageToBuffer(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
                                    &region);
     }
     if (params.mReflectionMode)

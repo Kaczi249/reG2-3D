@@ -53,4 +53,13 @@ void RequestVkReflect(const char* pPath);
 bool VkReflectPending();
 void TakeVkReflect(char* pPath, int size);
 void VkReflectDone(bool ok, const char* pPath);
+// `vkpost <path>` (V4): the Vulkan world + models + post pass over the next captured frame; `glpost <path>`: the GL
+// post-processed picture (the game's target right after the post draw, before the HUD).
+void RequestVkPost(const char* pPath);
+bool VkPostPending();
+void TakeVkPost(char* pPath, int size);
+void VkPostDone(bool ok, const char* pPath);
+void RequestGlPost(const char* pPath);
+void TakeGlPost(char* pPath, int size);
+void GlPostDone(bool ok, const char* pPath);
 } // namespace PortTestApi

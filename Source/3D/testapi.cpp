@@ -44,6 +44,8 @@ char sGlWorldPath[1024];
 char sVkModelsPath[1024];
 char sGlModelsPath[1024];
 char sVkReflectPath[1024];
+char sVkPostPath[1024];
+char sGlPostPath[1024];
 
 void Send(ApiSocket client, const std::string& text)
 {
@@ -376,6 +378,61 @@ void VkReflectDone(bool ok, const char* pPath)
 {
     char answer[1200];
     snprintf(answer, sizeof(answer), ok ? "ok vkreflect %s" : "err vkreflect %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestVkPost(const char* pPath)
+{
+    snprintf(sVkPostPath, sizeof(sVkPostPath), "%s", pPath ? pPath : "");
+}
+
+bool VkPostPending()
+{
+    return sVkPostPath[0] != 0;
+}
+
+void TakeVkPost(char* pPath, int size)
+{
+    if (sVkPostPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sVkPostPath);
+        sVkPostPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void VkPostDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok vkpost %s" : "err vkpost %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestGlPost(const char* pPath)
+{
+    snprintf(sGlPostPath, sizeof(sGlPostPath), "%s", pPath ? pPath : "");
+}
+
+void TakeGlPost(char* pPath, int size)
+{
+    if (sGlPostPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sGlPostPath);
+        sGlPostPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void GlPostDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok glpost %s" : "err glpost %s", pPath ? pPath : "");
     Reply(answer);
 }
 }  // namespace PortTestApi

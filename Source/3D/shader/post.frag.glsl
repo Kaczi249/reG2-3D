@@ -1,3 +1,7 @@
+// The post pass (depth of field, motion blur, god rays, lens flare). The GL path declares the inputs as plain
+// uniforms; the Vulkan path (vulkan3d/post.frag.glsl) declares them in the PostFrame block (vulkan3d/post_frame.glsl)
+// and binds the colour and depth images as samplers, so the body below is compiled by both.
+#ifndef REG2_VK_UNIFORMS
 in vec2 vUv;
 uniform sampler2D uImage;
 uniform sampler2D uDepth;
@@ -26,6 +30,7 @@ uniform vec3 uPrevFwd;
 uniform vec2 uPrevTan;
 uniform float uBlur;
 out vec4 oColour;
+#endif
 float Lin(float d)
 {
   float z = d * 2.0 - 1.0;
