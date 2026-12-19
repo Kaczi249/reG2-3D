@@ -243,3 +243,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 295: top-down side walls — the face-normal flip takes the real top-down camera (`uFaceEye`, not the core's fake
   14-cell-south `uEye`) and the 3D world applies the game's per-face tile shade (`SceneFaceShade`, frame rows 24/25),
   so a wall measures 0.999 between the 2D and 3D frames (was 1.61); frame diff 9.83 → 5.76.
+- 296: `build_car.py` — `screen_bow_warp` on the one-box/cab/tractor windscreens (`add_screen_glass_panel(..., follow=True)`),
+  door-span overlap split at the midpoint / measured wins (cars 12, 18, 33, 42, 63, 69, 76 rebuilt); `carcheck.py`
+  `door` column + `DOOR_SPAN_TOL = 0.030` (83 cars, 0 flagged).

@@ -8885,6 +8885,10 @@ The user's list from the end of turn 259 with what the sessions since then found
     `PROFILE`, no shipped model comes from it) and the Blender jobs then overwrite every one of them. The specs
     (`--dump-spec`) are what the build needs; `--out` should go from the call (or the simple `build_car`/`PROFILE`
     from `cars.py`). Left in place this turn.
+24. **OPEN — three-box nose grille from `parts.grille.profile`** (turn 296): 21 three-box cars (car/sports/compact/
+    limo/wreck) carry a measured grille contour, but `build_threebox` still draws its hardcoded trim box; the
+    one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
+    (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
 
 ### Notes carried over (turn 259 and later)
 
@@ -9946,3 +9950,39 @@ from its dominant axis). Vulkan parity kept: `vkmodels`/`glmodels` 0.008/255, `v
 moved to 26 on both sides). Debug: `REG2_3D_SHADEDBG=1` logs the game's tile base colours.
 - Linux, Windows and Android rebuilt.
 
+
+## Turn 296 — car builder: the windscreen bow reaches the one-box / cab / tractor screens, door seams at the overlap, a door-span gate
+
+Second review of `tools/models/blender/build_car.py`. Checked against the tree: lamps from `parts.lamps` profiles
+(`add_lamps` → `add_contour_part_sym` / `round_lamp`), the grille contour in the one-box, cab and beetle/tractor
+builders (`add_front_grille`, `add_measured_details`), the `fastback` / `bubble` / `hypercar` branches in
+`build_threebox`, `parts.panels` for the roof/glass bands and the measured door art were already in. Two gaps were
+real:
+
+- **`windscreen_bow` only in the three-box path.** The one-box (van, bus, train), cab (truck, pickup, tow) and
+  tractor windscreens come from `add_screen_glass_panel` with no warp — the measured bow of the sprite was dropped.
+  The bow is now `screen_bow_warp(z0, z1)` (the same quartic the three-box cabin used) and passed at those three
+  call sites. A body whose loft was warped with the same function (the three-box cabin, `warp_z`) moves the screen
+  with it, but these bodies are not warped, so `add_screen_glass_panel(..., follow=True)` re-reads the wall at the
+  moved z for the vertex's height — without it the moved corners kept the height of the z they left and sank
+  15–23 mm under the raked paint (checked on 63/69/76: min clearance against the old screen plane −0.001 before
+  `follow`, −0.0001 after). Cars changed: **63 Truck Cab** (front edge corners set back up to 4.6 mm), **69 U-Jerk
+  Truck** (6.1 mm), **76 Wreck 4** (7.4 mm); 60 Train Cab has a 0.39 px bow but its train profile has `rake` 0 (no
+  raked screen), unchanged.
+- **Overlapping door spans went wholly to the front door.** The delta art of the Cop Car (12) overlaps its own
+  doors by 0.047 cells and the Shark (18) by 0.031; `door_at` takes the first span that covers a face, so the
+  front door kept the whole overlap and the rear one lost it (Cop Car door 2/3 `0.113..0.285` against the
+  measured `0.070..0.289`, 0.043 off). `door_spans()` now resolves the overlap: a measured doorway keeps its span
+  against one estimated from the table, and two measured (or two estimated) split it at the midpoint — the edge
+  the flank windows already split at. Cop Car doors `0/1 −0.113..0.094`, `2/3 0.094..0.285` (worst end
+  0.043 → **0.023**), Shark 0.027 → **0.015**; Sports Limousine (33) and A-Type (42), an unmeasured rear door
+  riding over a measured front one, 0.035 / 0.048 → **0.004**.
+- **`carcheck.py` door gate.** New `door` column (`door_span_off`): the worst end of every `car_paint_door_<n>`
+  against the doorway its opening frames measured (spec `door_art` z0/z1), a lifting door (`shape.doors == "up"`,
+  whose art rows are the panel's landing place) skipped; flagged above `DOOR_SPAN_TOL = 0.030` (exit 1).
+  **Measured** after rebuilding 7 models (012, 018, 033, 042 door spans; 063, 069, 076 bow): 83 cars, **0 flagged**,
+  door max 0.023, plan IoU unchanged 0.909–0.990 (mean 0.958); `audit_car_models.py` still the 8 pre-existing
+  trailer overhangs.
+- **Left open**: the three-box nose grille is still the hardcoded trim box — 21 three-box cars carry
+  `parts.grille.profile`, but on some sprites the measured grille is one-sided (Romero's spans −0.08..0.45 of the
+  half width) and wants symmetrising before it can drive the nose.

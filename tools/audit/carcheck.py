@@ -23,6 +23,10 @@ The numbers:
     plan  how closely the model's own footprint follows the sprite silhouette: the widest x of the mesh's
           cross-section at each of the sprite's 25 stations (spec `station_half_widths_px`, placed at the
           sprite's length) against the station's half width, sum(min) / sum(max); flagged below PLAN_IOU_MIN.
+    door  the worst end of a door panel (`car_paint_door_<n>`) against the doorway the sprite's own opening
+          frames measured (spec `door_art` z0/z1), in cells; flagged above DOOR_SPAN_TOL. A lifting door
+          (shape `doors = "up"`) is skipped: its frames draw the panel lying over the bonnet, so the builder
+          takes the table's span for it.
 """
 
 import os
@@ -48,6 +52,7 @@ GLASS_REQUIRED_FOR_KINDS = ("car", "sports", "compact", "van", "truck", "pickup"
 TYRE_PROUD_MAX = 0.020     # a tyre may sit this far (cells) outside the flank the sprite's own body gives
 BOW_FLAT = 0.004           # below this the screen reads as flat (cells)
 PLAN_IOU_MIN = 0.90        # the model's half width against the sprite's own stations, per car (fleet: 0.909-0.990)
+DOOR_SPAN_TOL = 0.030      # a door panel's end against the doorway its opening frames measured (cells)
 
 
 def read_glb(path):
@@ -136,6 +141,28 @@ def plan_iou(model, spec):
     return round(float(np.minimum(sprite, half).sum()) / union, 4) if union > 0.0 else None
 
 
+def door_span_off(model, spec):
+    """The worst end (cells) of a side door panel against the doorway its opening frames measured, or None when
+    nothing was measured to compare a door with. A lifting door's art rows are its landing place on the bonnet,
+    not the doorway, so the builder spans it from the table and it is left out of the comparison."""
+    if (spec.get("shape") or {}).get("doors") == "up":
+        return None
+    art = {int(entry.get("door", -1)): entry for entry in (spec.get("door_art") or [])}
+    worst = None
+    for name, (pos, _tris) in model.items():
+        if not name.startswith("car_paint_door_"):
+            continue
+        suffix = name.rsplit("_", 1)[1]
+        if not suffix.isdigit():
+            continue
+        rec = art.get(int(suffix)) or {}
+        if rec.get("z0") is None or rec.get("z1") is None or rec.get("lift"):
+            continue
+        off = max(abs(float(pos[:, 2].min()) - float(rec["z0"])), abs(float(pos[:, 2].max()) - float(rec["z1"])))
+        worst = off if worst is None else max(worst, off)
+    return None if worst is None else round(worst, 4)
+
+
 def measure(model, spec):
     """The numbers this audit is about, from one built model and its spec."""
     parts = {}
@@ -161,8 +188,8 @@ def measure(model, spec):
     art_rows = float((spec.get("art_px") or spec["size_px"])[1])
     native_rows = float(spec["size_px"][1])
     out = {"bow": None, "bow_sprite": None, "post": None, "post_sprite": bool(g.get("windscreen_split")),
-           "tyre_proud": None, "plan": plan_iou(model, spec), "materials": sorted(parts),
-           "length": round(length, 4)}
+           "tyre_proud": None, "plan": plan_iou(model, spec), "door_span": door_span_off(model, spec),
+           "materials": sorted(parts), "length": round(length, 4)}
     if len(glass_pos):
         # The front screen: the front part of the model's own glass. Its front edge half way out to the side against
         # the middle tells a bowed screen from a flat one; the spec's own rows are not used for the sampling because
@@ -240,16 +267,19 @@ def main():
             flags.append("tyre proud %.3f" % m["tyre_proud"])
         if m["plan"] is not None and m["plan"] < PLAN_IOU_MIN:
             flags.append("plan %.3f" % m["plan"])
+        if m["door_span"] is not None and m["door_span"] > DOOR_SPAN_TOL:
+            flags.append("door span %.3f" % m["door_span"])
         rows.append({"car": car, "name": spec.get("name"), "type": spec.get("type"), **m, "flags": flags})
         if flags:
             flagged.append(rows[-1])
 
-    hdr = "%-4s %-22s %-8s %5s %6s %7s %5s %5s %6s %5s  %s"
-    print(hdr % ("#", "car", "type", "plan", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
+    hdr = "%-4s %-22s %-8s %5s %5s %6s %7s %5s %5s %6s %5s  %s"
+    print(hdr % ("#", "car", "type", "plan", "door", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
     for r in (rows if args.all else flagged):
         tris = 0
         print(hdr % (r["car"], (r["name"] or "")[:22], r["type"] or "-",
                      "-" if r["plan"] is None else "%.3f" % r["plan"],
+                     "-" if r["door_span"] is None else "%.3f" % r["door_span"],
                      "-" if r["bow"] is None else "%.3f" % r["bow"],
                      "-" if r["bow_sprite"] is None else "%.3f" % r["bow_sprite"],
                      "-" if r["post"] is None else ("yes" if r["post"] else "no"),

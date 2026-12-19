@@ -2628,6 +2628,10 @@ matrix multiplied into the joint animation):
   Since turn 295 the `plan` column is the model's footprint against the sprite's own 25 stations (half width at
   the station's z, sum(min)/sum(max)); `PLAN_IOU_MIN = 0.90` flags a car under it — the fleet sits at 0.909–0.990,
   mean 0.958, 0 flagged.
+  Since turn 296 the `door` column is the worst end of a door panel (`car_paint_door_<n>`) against the doorway
+  `door_art` measured (lifting doors skipped), `DOOR_SPAN_TOL = 0.030` — the fleet sits at ≤ 0.023, 0 flagged; the
+  builder's `screen_bow_warp` now also bows the one-box/cab/tractor windscreens and `door_spans()` splits an
+  overlap between two doors at its midpoint (measured door against estimated: the measured one keeps its span).
 - `build_car.py`: the `car_tyre` material is no longer merged into `car_trim` (the underbody still is, the rim still
   folds into chrome), so the renderer's per-material shading reaches the rubber.
 

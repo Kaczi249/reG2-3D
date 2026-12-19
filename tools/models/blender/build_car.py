@@ -212,7 +212,8 @@ def door_spans():
             # A lifting door's frames draw the panel lying over the bonnet, so the rows the art marks there are the
             # panel's landing place and not the doorway: the table's entry points are the better span for those.
             lifting = bool(measured.get("lift")) and door_swing == "up"
-            if "z0" in measured and "z1" in measured and not lifting:
+            art_span = "z0" in measured and "z1" in measured and not lifting
+            if art_span:
                 # The sprite measured the doorway itself: the span is the art's own rows, not a spacing guess.
                 z0, z1 = float(measured["z0"]), float(measured["z1"])
                 hinge = float(measured.get("hinge_z", z0))
@@ -231,21 +232,28 @@ def door_spans():
             if z1 - z0 >= 0.04:
                 spans.append({"index": index, "side": side, "z0": z0, "z1": z1, "hinge_z": hinge,
                               "hinge_rear": abs(hinge - z1) < abs(hinge - z0), "measured": bool(measured),
+                              "art_span": art_span,
                               # A door the game's own frames draw lying flat (tools/doors.py) lifts about the roof
                               # line — where the car's shape says its doors lift (vehicle_types.DOOR_SWINGS).
                               "lift": lifting})
     # The game's own door frames overlap by a few centimetres on some bodies (the delta art of one door bleeds
     # across the shared pillar into the next). `door_at` takes the first span that covers a face, which gave the
-    # whole overlap to the door earlier in the table: the seam is put at the middle of the overlap instead, the
-    # edge the flank windows already split at (build_threebox `door_window_bounds`).
+    # whole overlap to the door earlier in the table: a doorway the art measured keeps its own span against one
+    # that was only estimated from the table, and two measured (or two estimated) ones split the overlap at its
+    # middle — the edge the flank windows already split at (build_threebox `door_window_bounds`).
     for side in (1.0, -1.0):
         side_spans = sorted([span for span in spans if span.get("side") == side and not span.get("rear")],
                             key=lambda span: span["z0"])
         for a, b in zip(side_spans, side_spans[1:]):
             if b["z0"] < a["z1"]:
-                edge = (b["z0"] + min(a["z1"], b["z1"])) * 0.5
-                a["z1"] = edge
-                b["z0"] = edge
+                if a.get("art_span") and not b.get("art_span"):
+                    b["z0"] = a["z1"]
+                elif b.get("art_span") and not a.get("art_span"):
+                    a["z1"] = b["z0"]
+                else:
+                    edge = (b["z0"] + min(a["z1"], b["z1"])) * 0.5
+                    a["z1"] = edge
+                    b["z0"] = edge
     return spans
 
 
@@ -950,9 +958,14 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
         add_glass_panel(grid, material, (side, 0.0, 0.0))
 
 
-def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None):
+def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
-    the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner."""
+    the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
+
+    `warp(x, z)` sets a row back along z (the windscreen's bowed front edge). `follow` re-reads the body at the
+    moved z for the vertex's height: a body whose loft was warped with the same function (build_threebox) arrives
+    there with the screen, but a screen laid on an unwarped body would otherwise keep the height of the z it left
+    and sink a centimetre under the raked paint near its corners."""
     span = max(1e-4, z1 - z0)
     # The rows stand on the loft's own stations inside the screen as well as on the fixed shares: the body's rake
     # bends at every station, and a row that straddles a bend is a chord under the body's own surface.
@@ -980,16 +993,18 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         vals = [f * allow for f in shares]
         row = []
         for x in [-v for v in reversed(vals)] + [0.0] + vals:
-            y = wall_y_at(pts, x)
+            zz = z + (warp(x, z) if warp is not None else 0.0)
+            here = wall_polyline(stations, section_of, zz) if follow and zz != z else pts
+            y = wall_y_at(here, x)
             # A screen can be no wider at a row's own height than the cabin is there. The planned half width is the
             # *body's*, and the cabin tumbles in above the belt, so the top corners of a screen reached past the roof
             # rails and stood out of the roof as thin glass blades — the "sticking-out beams" on the Aniston and
             # every other saloon (turn 253). The point is pulled back onto the cabin's own flank at that height.
-            xmax = max(1e-4, wall_x_at(pts, y))
+            xmax = max(1e-4, wall_x_at(here, y))
             if abs(x) > xmax:
                 x = math.copysign(xmax, x)
-                y = wall_y_at(pts, x)
-            row.append((x, y, z + (warp(x, z) if warp is not None else 0.0)))
+                y = wall_y_at(here, x)
+            row.append((x, y, zz))
         grid.append(row)
     add_glass_panel(grid, material, (0.0, 1.0, 0.0))
 
@@ -3730,7 +3745,8 @@ def build_onebox(bus_style=True):
                                    -length * 0.5 + ws_t1 * length,
                                    lambda z: screen_allow(z, ws_t0, ws_t1, ws_half_frac, ws_corner_f, ws_corner_r),
                                    GLASS,
-                                   screen_bow_warp(-length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length))
+                                   screen_bow_warp(-length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length),
+                                   follow=True)
         if tail_rake > 0.0:
             add_screen_glass_panel(stations, box_section_of, -length * 0.5 + rw_t0 * length,
                                    -length * 0.5 + rw_t1 * length,
@@ -4025,7 +4041,7 @@ def build_cabbox():
 
     add_screen_glass_panel(cab_stations, cab_section_of, ws_z0, ws_z1,
                            lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r),
-                           GLASS, screen_bow_warp(ws_z0, ws_z1))
+                           GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
@@ -4405,7 +4421,7 @@ def build_tractor():
         return allow
 
     add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS,
-                           screen_bow_warp(ws_z0, ws_z1))
+                           screen_bow_warp(ws_z0, ws_z1), follow=True)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
