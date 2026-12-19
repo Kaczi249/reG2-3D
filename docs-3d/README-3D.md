@@ -2333,8 +2333,8 @@ matrix multiplied into the joint animation):
   `EnsureVisualShape` is called first (the objects are created through the pool and the part is not measured until
   something draws it). The parts stay at the game's own z — only the base is lifted, from two cells under the quay
   onto it — and the arm, with the rotor, ropes, counterweight, trolley and hook, one cell above the quay
-  (`kCraneArmLift = 1.0`), enough for a car to pass under it, with one more course of the mast art at the quay so the
-  tower is filled up to the jib. Drawn from `gCranePool_D9C` every frame (`AddCraneArt`), not through `HideSprite`,
+  (`kCraneArmLift = 1.0`), enough for a car to pass under it, held by one upright post — the mast's own art stood up
+  from the quay to the jib on the crane's centre. Drawn from `gCranePool_D9C` every frame (`AddCraneArt`), not through `HideSprite`,
   whose sprites are only seen inside the game's ten-cell drawing range; flat cards now cast their own silhouette in
   the shadow passes too (`uFlat` kept in the depth branch of the sprite vertex shader).
 - **Heights**: tractor 1.04 -> 0.96, truck 1.00 -> 0.94, bus 0.95 -> 0.90, builder caps 0.80/0.94/0.90 -> 0.74/0.86/0.82;

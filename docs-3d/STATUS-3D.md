@@ -8540,9 +8540,11 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   top-down view does not shadow the crane either. `AddFlatSprite(..., castsShadow)` stays in the API for a flat card
   that is raised off the floor.
   One cell of clearance (user: at ground level a car drove through the arm): the arm and everything on it
-  (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay, and
-  the mast art (`crane_cables_134`) is laid a second time at the quay — the tower filled one level from the ground up
-  to the raised jib, so the gap under the arm is closed.
+  (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay,
+  and one **post** holds the raised arm: the mast's own art (the truss with the pipes, `crane_cables_134`'s sprite)
+  stood up as a single column from the quay to the jib on the crane's centre (`AddSprite`, one cell tall). The first
+  try — the same art laid flat a second time at the quay — put four loose strips in the air (the user counted three
+  of them and asked for a post instead); the four cable pieces stay flat where the game puts them, along the arm.
 - **The crane is drawn from the crane pool, not through the sprite hook.** The user saw the arm render in full only
   from right next to it: `HideSprite` only sees a part while the game's own renderer is drawing that sprite, and it
   draws the sprites inside about ten cells of the player, one part at a time, so the crane appeared piece by piece

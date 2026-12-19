@@ -3104,11 +3104,29 @@ void AddCraneArt()
             const float angle = ToF(pS->mRotation.rValue) * kAng16ToRadians;
             PortModels3DDraw::AddFlatSprite(pTex, x, y, z + lift, w, h, angle, true);
             sInstances++;
-            if (objectIdx == objects::crane_cables_134)
+        }
+        // The post that holds the raised arm: the mast's own art (the truss with the pipes, the piece the crane's
+        // cables sprite carries) stood up as one column from the quay to the jib, on the crane's own centre. The four
+        // cable pieces stay flat where the game puts them along the arm; repeated flat at the quay they read as loose
+        // strips in the air.
+        if (crane.mPartObj0 && crane.mPartObj0->mSprite && crane.mCraneBaseObj && crane.mCraneBaseObj->mSprite)
+        {
+            Sprite* pMast = crane.mPartObj0->mSprite;
+            if (!pMast->mpVisualShape)
             {
-                // The mast's second course: the same art at the quay, so the tower is filled from the ground up to
-                // the raised jib instead of the arm hanging a block over the tower's top.
-                PortModels3DDraw::AddFlatSprite(pTex, x, y, z, w, h, angle, true);
+                pMast->EnsureVisualShape();
+            }
+            const STexture* pMastTex =
+                gTextureCache_15D8->GetSpriteTexture(pMast->mSpriteTypeEnum, pMast->mTypeSpriteIdx,
+                                                     pMast->mPaletteType, pMast->mRemap);
+            if (pMastTex && pMast->mpVisualShape)
+            {
+                const float x = ToF(crane.mCraneBaseObj->mSprite->mXy.x);
+                const float y = ToF(crane.mCraneBaseObj->mSprite->mXy.y);
+                const float quay = SpriteZ(pMast);
+                PortModels3DDraw::AddSprite(pMastTex, x, y, quay + kCraneArmLift * 0.5f,
+                                            ToF(pMast->mpVisualShape->mWidth), kCraneArmLift,
+                                            ToF(crane.mCraneBaseObj->mSprite->mRotation.rValue) * kAng16ToRadians, true);
                 sInstances++;
             }
         }

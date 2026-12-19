@@ -149,8 +149,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   rebuilt; `REG2_BUILD_SKIP` added.
 - 259: border collision wall no longer dressed as a facade; pickups (41, 69) get a recessed cargo bed with rim walls,
   headboard, tailgate and ribs; the invented crane models dropped — `HideSprite` lays the game's own crane art flat at
-  the crane's own z, lifted one cell (`kCraneArmLift`) so cars pass under the arm, with a second course of the mast
-  art at the quay to fill the tower up to the jib, drawn from the crane pool every frame (`AddCraneArt` — the sprite
+  the crane's own z, lifted one cell (`kCraneArmLift`) so cars pass under the arm, held by one upright mast post from
+  the quay to the jib, drawn from the crane pool every frame (`AddCraneArt` — the sprite
   hook only sees parts inside the game's ten-cell drawing range), turning with the crane and casting its shadow
   (flat cards keep their plane in the depth passes now); truck-cab height complaint: the arm is no longer raised to
   an invented 1.8 jib plane;
