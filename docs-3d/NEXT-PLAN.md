@@ -1,4 +1,4 @@
-# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260, item 5 in turn 261, item 8 in turn 262)
+# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260, item 5 in turn 261, items 8 and 10 in turn 262-263)
 
 The user's list for tomorrow, in their order, with what this session already found about each item and the notes
 that will save time in a fresh context. Everything here is still **open**; the 3D docs (`STATUS-3D.md`,
@@ -69,7 +69,7 @@ raising). Remaining: trigger the prone pose from every knockdown source (death, 
 arms still detaching from the body in that pose. Test switches: `REG2_3D_TESTPEDMODEL=<ped>`,
 `REG2_3D_TESTPRONE=<fall>[,<dir>[,<pose>]]`.
 
-## 10. Player model and the vest
+## 10. [DONE — done turn 263: vest, placket and buttons weighted per spine bone (like the shirt), placket recessed to ~1.5 mm, vest hem 2 mm deeper; measured shirt-outside-vest verts 16/27 → 0/1] Player model and the vest
 
 The hoodie/sweater shows through the vest while walking (mesh interpenetration between the torso layers). Check the
 ped rig (`tools/models/blender/build_ped.py`) and the vest geometry / offsets, or the walk animation's spine bend.

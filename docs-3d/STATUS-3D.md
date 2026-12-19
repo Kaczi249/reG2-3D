@@ -8711,3 +8711,26 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
     drops off the quay (the focus z falls a cell a frame) — a genuine clearance loss, identical in both runs.
 - **New test switch**: `REG2_3D_DISTSCALE=<f>` sets the boom length multiplier (1 on foot, 2.5 in a car, 3 in a
   tank) so a script can sweep the vehicle-length boom against walls without getting into a car.
+
+## Turn 263 — the player's shirt under the vest (walk twist)
+
+- **Cause.** The tactical vest (`ped_vest`), the shirt placket and its buttons were all weighted to the `Chest` bone
+  while the shirt torso under them is split across `Spine`, `Spine2`, `Spine3` and `Chest` (a loft per bone). On a
+  walk the waist twists by the chain (Pelvis `+0.10`, Spine `−0.05`, Spine2 `−0.04`, Spine3 `−0.04`, Chest `−0.10`
+  rad × `amp·stride`, `JointAnim`), so the chest-rigid vest and placket rotated up to ~0.2 rad against the shirt
+  at the waist and the shirt's front came out through the vest.
+- **Geometry.** The placket also stood 5–8 mm proud of the shirt front (the vest sits only 2–5 mm off it, and at
+  its hem just 0.4 mm), so it poked through the vest even standing still.
+- **Fix** (`tools/models/blender/build_ped.py`):
+  - `loft()` takes a per-profile bone (fifth element of a profile) and `body()` a per-ring bone (fourth element of a
+    ring); the caps follow their ring.
+  - `vest_rings` carry the bone the shirt wears at each height (`Spine` at the hem, `Spine2`, `Spine3`, `Chest`) with
+    extra rings at the shirt's own bone seams (waist, waist + 0.014), so the vest bends where the shirt bends; the
+    belly pouches moved to `Spine3`, the back webbing takes `Spine2` below the waist seam and `Chest` above it.
+  - The placket's rings and buttons take the same bones by height, and the placket lies ~1.5 mm off the shirt
+    (was 5–8 mm), the buttons ~2.5 mm; the vest hem ring is 2 mm deeper (0.0350 → 0.0372) so the placket passes
+    inside it.
+- **Measured** (Blender, shirt vertices outside the vest shell, by ray from the posed spine axis): old model —
+  16 at rest (worst 4.3 mm), 27 in the walk twist (5.1 mm), 25 at twice the walk twist (15.6 mm); new model —
+  0 at rest, 1 at the walk twist (0.4 mm), 6 at twice (6.7 mm). All three ped models (000/158/316) rebuilt and
+  staged; the pose render shows the chest clear of the shirt strip.

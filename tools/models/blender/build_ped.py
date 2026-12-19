@@ -158,6 +158,9 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
         point, radius = profile[0], profile[1]
         ring_width = profile[2] if len(profile) > 2 else width
         ring_depth = profile[3] if len(profile) > 3 else depth
+        # A profile may name its own bone (a fifth element): a layer that spans several spine bones — the vest over
+        # the shirt — has to bend with the shirt at each height, or the shirt turns out through it.
+        ring_bone = profile[4] if len(profile) > 4 else bone
         u, v, _d = frames[i]
         pts, vs = [], []
         for s in range(sides):
@@ -165,7 +168,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             off = (u * math.cos(ang) + v * math.sin(ang)) * radius
             gp = Vector(point) + Vector((off.x * ring_width, off.y, off.z * ring_depth))
             pts.append(gp)
-            vs.append(vert(gp, bone))
+            vs.append(vert(gp, ring_bone))
         rings.append((pts, vs))
     for i in range(count - 1):
         mid = (Vector(profiles[i][0]) + Vector(profiles[i + 1][0])) * 0.5
@@ -179,7 +182,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
         for end, sign in ((0, -1.0), (count - 1, 1.0)):
             point = profiles[end][0]
             outward = frames[end][2] * sign
-            centre = vert(Vector(point), bone)
+            centre = vert(Vector(point), profiles[end][4] if len(profiles[end]) > 4 else bone)
             vs = rings[end][1]
             for s in range(sides):
                 j = (s + 1) % sides
@@ -301,8 +304,13 @@ head = p("Head")
 # the narrowest ring of the whole body and the hips under it are only as wide as the thighs need: the belt used to
 # be the widest thing on a pedestrian.
 def body(rings, material, bone, sides=14, cap=True):
-    """A loft of (half_x, y, half_z) rings about the body's centre line."""
-    profiles = [(Vector((0.0, y, 0.0)), 1.0, half_x * girth, half_z * girth) for half_x, y, half_z in rings]
+    """A loft of (half_x, y, half_z[, bone]) rings about the body's centre line; a ring without a bone follows the
+    loft's own."""
+    profiles = []
+    for ring in rings:
+        half_x, y, half_z = ring[0], ring[1], ring[2]
+        profiles.append((Vector((0.0, y, 0.0)), 1.0, half_x * girth, half_z * girth,
+                         ring[3] if len(ring) > 3 else bone))
     loft(profiles, material, bone, sides=sides, cap=cap)
 
 
@@ -693,16 +701,21 @@ hood([
 for sx in (1.0, -1.0):
     box((sx * 0.0148 * girth, 0.3010, -(0.0292 * girth)), (0.0200, 0.0165, 0.0040), SHIRT, "Chest",
         tilt=sx * 0.35)
-# The placket: a strip down the shirt front, following its curve, with buttons down it.
-loft([
-    (Vector((0.0, 0.2940, -0.0392 * girth)), 0.0068 * girth),
-    (Vector((0.0, 0.2770, -0.0432 * girth)), 0.0070 * girth),
-    (Vector((0.0, 0.2470, -0.0402 * girth)), 0.0070 * girth),
-    (Vector((0.0, 0.2332, -0.0366 * girth)), 0.0068 * girth),
-    (Vector((0.0, 0.2165, -0.0400 * girth)), 0.0064 * girth),
-], SHIRT, "Chest", sides=8, width=1.55, depth=0.42)
-for button in ((0.2865, 0.0416), (0.2700, 0.0436), (0.2535, 0.0408), (0.2380, 0.0384)):
-    sphere((0.0, button[0], -button[1] * girth), 0.0052, BUCKLE, "Chest", rings=3, sides=8,
+# The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
+# millimetre and a half off the shirt, and wears the same spine bone as the shirt at each height, so it travels with
+# the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the chest).
+placket = [
+    (0.2940, 0.0361, 0.0068, "Chest"),
+    (0.2770, 0.0390, 0.0070, "Chest"),
+    (0.2470, 0.0363, 0.0070, "Spine2"),
+    (0.2332, 0.0324, 0.0068, "Spine2"),
+    (0.2165, 0.0334, 0.0064, "Spine"),
+]
+loft([(Vector((0.0, y, -z * girth)), r * girth, 1.55, 0.42, bone) for y, z, r, bone in placket],
+     SHIRT, "Chest", sides=8)
+for button in ((0.2865, 0.0392, "Chest"), (0.2700, 0.0404, "Chest"), (0.2535, 0.0387, "Spine3"),
+               (0.2380, 0.0356, "Spine2")):
+    sphere((0.0, button[0], -button[1] * girth), 0.0052, BUCKLE, button[2], rings=3, sides=8,
            scale=(1.0, 1.0, 0.40))
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
@@ -822,14 +835,20 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the shoulder line: both ends tuck into the shirt, so
 # the hem and the throat stay the shirt's and the vest reads as a layer on the body and not as a second torso.
+# Every ring carries the bone the shirt wears at that height (Spine at the waist, Spine2, Spine3, Chest above the
+# shoulder line): the vest then twists and leans with the shirt under it instead of staying rigid on the chest while
+# the shirt turns out through it on a walk. The extra rings at the shirt's own bone seams (waist, waist + 0.014)
+# keep the vest's surface bending where the shirt's does.
 vest_rings = [
-    (0.0430, waist - 0.016, 0.0350),
-    (0.0468, waist - 0.013, 0.0390),
-    (0.0500, waist + 0.006, 0.0412),
-    (0.0560, waist + 0.030, 0.0442),
-    (0.0588, waist + 0.046, 0.0452),
-    (0.0552, torso[1] + 0.056, 0.0412),
-    (0.0470, torso[1] + 0.060, 0.0338),
+    (0.0430, waist - 0.016, 0.0372, "Spine"),
+    (0.0468, waist - 0.013, 0.0390, "Spine"),
+    (0.0490, waist, 0.0405, "Spine2"),
+    (0.0500, waist + 0.006, 0.0412, "Spine2"),
+    (0.0520, waist + 0.014, 0.0422, "Spine3"),
+    (0.0560, waist + 0.030, 0.0442, "Chest"),
+    (0.0588, waist + 0.046, 0.0452, "Chest"),
+    (0.0552, torso[1] + 0.056, 0.0412, "Chest"),
+    (0.0470, torso[1] + 0.060, 0.0338, "Chest"),
 ]
 body(vest_rings, VEST, "Chest", cap=False)
 # The shoulder straps: a flattened tube from the chest, over the shoulder, down the back.
@@ -842,12 +861,13 @@ for sx in (1.0, -1.0):
     ], VEST_STRAP, "Chest", sides=8, width=1.9, depth=0.50)
 # The magazine pouches across the belly and the two chest pouches, standing proud of the vest's front.
 for px_ in (-0.023, 0.0, 0.023):
-    box((px_ * girth, waist + 0.014, -(0.0427 * girth + 0.0045)), (0.019, 0.034, 0.010), VEST_POUCH, "Chest")
+    box((px_ * girth, waist + 0.014, -(0.0427 * girth + 0.0045)), (0.019, 0.034, 0.010), VEST_POUCH, "Spine3")
 for px_ in (-0.030, 0.030):
     box((px_ * girth, waist + 0.040, -(0.0448 * girth + 0.0045)), (0.024, 0.022, 0.010), VEST_POUCH, "Chest")
-# The webbing on the back: three horizontal bands the straps cross.
+# The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height.
 for wy in (0.245, 0.262, 0.279):
-    box((0.0, wy, 0.0446 * girth + 0.0006), (0.052 * girth, 0.009, 0.004), VEST_STRAP, "Chest")
+    box((0.0, wy, 0.0446 * girth + 0.0006), (0.052 * girth, 0.009, 0.004), VEST_STRAP,
+        "Spine2" if wy < waist + 0.014 else "Chest")
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
 for px_ in (-0.022, 0.022):
