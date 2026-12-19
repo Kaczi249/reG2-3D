@@ -193,6 +193,10 @@ void Begin();
 // own target, which Compose then copies. `focusDistance` is the eye-to-look-at distance in cells.
 void PostProcess(GLRenderer* pRenderer, float focusDistance);
 void Compose(GLRenderer* pRenderer);
+// V4's per-frame composite (REG2_3D_VULKANFRAME=1 with REG2_3D_VULKAN=1): the Vulkan picture of this frame is
+// drawn into the game's target over the GL one, with the same present draw Compose uses. No-op when the frame was
+// not rendered by the Vulkan backend.
+void CompositeVulkanFrame(GLRenderer* pRenderer);
 
 // Debug: writes the window as the player sees it (after the composite) when REG2_3D_FULLSHOT names a file.
 void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height);

@@ -222,3 +222,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 288: Vulkan post pass — `shader/post.frag.glsl` dual-compiler + `vulkan3d/post.vert/frag.glsl` + `post_frame.glsl`
   (14 rows from `FillPostValues`/`GetPostFrameValues`), `WorldParams::mWithPost`, second colour target + readback;
   `vkpost`/`glpost`: 0.21–0.37/255 mean, pre-post vs post 0.38.
+- 289: Vulkan per-frame composite — `WorldShot` pixel output, `RenderFullFrame` (world+models+mirror+post),
+  `REG2_3D_VULKANFRAME=1` → `CompositeVulkanFrame` draws the Vulkan picture into the game's target with the present
+  program; composed `shot` vs GL 0.53/255 mean.

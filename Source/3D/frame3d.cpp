@@ -7937,6 +7937,9 @@ void PresentTpp()
         const ProfScope prof(sProfTiming ? kProfCompose : -1);
         PortPass3D::Compose(pRenderer);
     }
+    // V4's per-frame composite (REG2_3D_VULKANFRAME=1): the Vulkan picture of this frame replaces the GL 3D picture
+    // in the game's target, before the game draws the HUD over it.
+    PortPass3D::CompositeVulkanFrame(pRenderer);
     if (sProfTiming)
     {
         sProfFramePresentMs = static_cast<double>(SDL_GetTicksNS() - profEntry) * 1e-6;

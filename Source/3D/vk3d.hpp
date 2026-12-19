@@ -79,5 +79,8 @@ struct WorldParams
     bool mWithPost;
     PostParams mPost;
 };
-bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
+// Renders the shot and reads the colour image back: to a PNG when pPngPath names one, and/or as raw RGBA8 rows
+// (top-down, the Vulkan orientation) into pPixels — the per-frame path uploads those into a GL texture.
+bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,
+               std::vector<unsigned char>* pPixels = nullptr);
 } // namespace PortVk3D

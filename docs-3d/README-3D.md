@@ -792,7 +792,10 @@ passes** (the casters are captured from the GL shadow passes on the capture fram
 `REG2_3D_REFLECTIONSHOT=<png>`; since turn 287 the `vkmodels` shot renders that mirror target first and its colour
 pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `REG2_3D_NOWATERREFLECT`;
 `vkpost <png>` / `glpost <png>` (turn 288) compare the Vulkan post-processed picture — depth of field, motion blur,
-god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`):
+god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; `REG2_3D_VULKANFRAME=1`
+(turn 289, with `REG2_3D_VULKAN=1`) renders the Vulkan picture every frame and composites it into the game's target in
+place of the GL 3D picture — the composed `shot` then shows the Vulkan frame, and `REG2_3D_VULKANFRAMEDBG=1` logs
+each frame's result):
 ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)

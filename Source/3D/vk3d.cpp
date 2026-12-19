@@ -1763,7 +1763,8 @@ VkPipeline BuildPostPipeline(VkRenderPass renderPass, VkPipelineLayout layout, V
 }
 } // namespace
 
-bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath)
+bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,
+               std::vector<unsigned char>* pPixels)
 {
     if (!Init() || width <= 0 || height <= 0)
     {
@@ -4070,7 +4071,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
 
     const bool wantPng = pPngPath && *pPngPath;
-    if (wantPng || !params.mReflectionMode)
+    const bool wantReadback = wantPng || pPixels != nullptr;
+    if (wantReadback || !params.mReflectionMode)
     {
         VkImageMemoryBarrier barrier = {};
         barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -4101,8 +4103,8 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         // The mirror stays in the persistent target for the colour pass to sample at binding 6.
         CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
                       VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                      wantPng ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
-                      wantPng ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      wantReadback ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      wantReadback ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
     sVk.vkEndCommandBuffer(o.mCommands);
@@ -4120,7 +4122,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
             batchCount, tileCount);
     bool ok = true;
-    if (wantPng)
+    if (wantReadback)
     {
         void* pMapped = nullptr;
         if (sVk.vkMapMemory(sDevice, o.mReadbackMemory, 0, readbackBytes, 0, &pMapped) != VK_SUCCESS)
@@ -4132,7 +4134,14 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         memcpy(&pixels[0], pMapped, readbackBytes);
         sVk.vkUnmapMemory(sDevice, o.mReadbackMemory);
         // The vertex shader negates the clip Y (REG2_CLIP_FIX), so the readback is the GL picture row for row.
-        ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
+        if (wantPng)
+        {
+            ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
+        }
+        if (pPixels)
+        {
+            *pPixels = pixels;
+        }
     }
     return ok;
 }

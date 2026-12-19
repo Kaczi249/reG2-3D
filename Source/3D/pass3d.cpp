@@ -117,6 +117,15 @@ bool PostEnabled()
     return sOn;
 }
 
+// V4's per-frame composite (REG2_3D_VULKANFRAME=1): every 3D frame is rendered by the Vulkan backend and its picture
+// is put into the GL frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and
+// shadow capture the Vulkan shot replays (V5 retires them). Needs REG2_3D_VULKAN=1 too, which retains the world data.
+bool VulkanFramePath()
+{
+    static const bool sOn = getenv("REG2_3D_VULKANFRAME") != nullptr && getenv("REG2_3D_VULKAN") != nullptr;
+    return sOn;
+}
+
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
 // cloud is dense, two more densities for its own shading — up to ~120 noise evaluations (480 hashes) per sky pixel,
 // the most expensive thing the 3D view draws. A phone marches 4 steps of a 3-octave field instead
@@ -308,6 +317,11 @@ GLuint sVao;
 // finished picture and its depth.
 PortShader::Program sPostProgram;
 bool sPostActive;
+// V4's per-frame Vulkan picture: the readback WorldShot produced for this frame, kept for CompositeVulkanFrame.
+std::vector<unsigned char> sVkFramePixels;
+bool sVkFrameValid;
+unsigned int sVkFrameTex;
+int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
 GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
 
@@ -2925,8 +2939,8 @@ void BeginModelCapture()
 #if defined(REG2_VK3D)
     // vkmodels: called at the top of the 3D frame (before the shadow passes), so the capture holds the depth passes'
     // casters and the colour pass's draws of one frame.
-    const bool pending =
-        PortTestApi::VkModelsPending() || PortTestApi::VkReflectPending() || PortTestApi::VkPostPending();
+    const bool pending = PortTestApi::VkModelsPending() || PortTestApi::VkReflectPending() ||
+                         PortTestApi::VkPostPending() || VulkanFramePath();
     if (pending && !PortVkModels::Capturing())
     {
         PortVkModels::SetCapture(true);
@@ -3018,6 +3032,29 @@ bool BuildReflectionParams(PortVk3D::WorldParams* pVk)
     pVk->mReflectionMode = true;
     return true;
 }
+
+// The Vulkan picture of this frame (V4): the world, the captured models and sprites, the water mirror and the post
+// pass — what `vkpost` renders and what the per-frame path (REG2_3D_VULKANFRAME) composites into the GL frame.
+bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
+{
+    PortVk3D::WorldParams vk;
+    FillWorldParams(&vk);
+    vk.mWithModels = true;
+    if (vk.mWithReflection)
+    {
+        PortVk3D::WorldParams refl;
+        const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
+        const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
+        if (!(BuildReflectionParams(&refl) && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
+        {
+            vk.mWithReflection = false;
+            vk.mFrame[14][3] = 0.0f;
+        }
+    }
+    GetPostFrameValues(vk.mPost.mRows);
+    vk.mWithPost = true;
+    return PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
+}
 } // namespace
 #endif
 
@@ -3091,23 +3128,7 @@ void PumpModelShots()
     if (path[0])
     {
 #if defined(REG2_VK3D)
-        PortVk3D::WorldParams vk;
-        FillWorldParams(&vk);
-        vk.mWithModels = true;
-        if (vk.mWithReflection)
-        {
-            PortVk3D::WorldParams refl;
-            const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
-            const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
-            if (!(BuildReflectionParams(&refl) && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
-            {
-                vk.mWithReflection = false;
-                vk.mFrame[14][3] = 0.0f;
-            }
-        }
-        GetPostFrameValues(vk.mPost.mRows);
-        vk.mWithPost = true;
-        const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
+        const bool ok = RenderFullFrame(path, nullptr);
         fprintf(stderr, "[vk3d] post %dx%d -> %s (%s)\n", sWidth, sHeight, path, ok ? "ok" : "failed");
         PortTestApi::VkPostDone(ok, path);
 #else
@@ -3140,6 +3161,85 @@ void PumpModelShots()
         PortTestApi::VkReflectDone(false, path);
 #endif
     }
+    // V4's per-frame picture (REG2_3D_VULKANFRAME=1): the shot `vkpost` renders, kept for CompositeVulkanFrame to
+    // draw into the game's target in place of the GL 3D one.
+    sVkFrameValid = false;
+#if defined(REG2_VK3D)
+    if (VulkanFramePath())
+    {
+        sVkFramePixels.clear();
+        const bool ok = RenderFullFrame(nullptr, &sVkFramePixels);
+        sVkFrameValid =
+            ok && sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4;
+        if (getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
+        }
+    }
+#endif
+}
+
+void CompositeVulkanFrame(GLRenderer* pRenderer)
+{
+#if defined(REG2_VK3D)
+    if (!sReady || !pRenderer || !sVkFrameValid || sVkFramePixels.empty())
+    {
+        return;
+    }
+    const GLFuncs& gl = Funcs();
+    const int w = sWidth;
+    const int h = sHeight;
+    const size_t stride = static_cast<size_t>(w) * 4;
+    if (!sVkFrameTex)
+    {
+        gl.glGenTextures(1, &sVkFrameTex);
+    }
+    gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
+    if (sVkFrameTexW != w || sVkFrameTexH != h)
+    {
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        sVkFrameTexW = w;
+        sVkFrameTexH = h;
+    }
+    // The readback is top-down (the Vulkan image's own row order); the GL 3D target this replaces is bottom-up, so
+    // the upload is flipped row for row and the present draw below then treats the two targets alike.
+    std::vector<unsigned char> flipped(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
+    for (int y = 0; y < h; y++)
+    {
+        memcpy(&flipped[static_cast<size_t>(y) * stride],
+               &sVkFramePixels[static_cast<size_t>(h - 1 - y) * stride], stride);
+    }
+    gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &flipped[0]);
+    // The frame the game draws into, drawn the way Compose draws the GL 3D target.
+    pRenderer->FlushPending();
+    pRenderer->BindSceneTarget();
+    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
+    gl.glDisable(GL_DEPTH_TEST);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glDisable(GL_SCISSOR_TEST);
+    gl.glDisable(GL_BLEND);
+    gl.glDepthMask(GL_FALSE);
+    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    gl.glUseProgram(sPresentProgram.mId);
+    gl.glUniform1i(pImage, 0);
+    gl.glUniform1f(pFlip, -1.0f);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
+    gl.glBindVertexArray(sVao);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    // Put the GL 3D target back on unit 0 so the next frame's passes find their own texture there.
+    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
+                           static_cast<f32>(pRenderer->LogicalHeight()));
+    pRenderer->InvalidateState();
+#endif
 }
 
 void Shutdown()
@@ -3161,6 +3261,8 @@ void Shutdown()
     sReady = false;
     sReflectionPass = false;
     sReflectionAvailable = false;
+    sVkFrameValid = false;
+    sVkFramePixels.clear();
     sRenderer = nullptr;
     sGl = nullptr;
 }

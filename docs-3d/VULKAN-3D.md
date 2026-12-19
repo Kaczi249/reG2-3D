@@ -526,8 +526,15 @@ cloud hash.
 `WorldShot` after the colour pass (colour + depth images to `SHADER_READ_ONLY`, a second colour target, read back
 instead of the raw colour). Commands `vkpost <png>` / `glpost <png>`: 0.21–0.37/255 mean.
 
-**Next:** V4's composite into the GL frame (a shared image where the driver has the extension instead of the
-readback), then `REG2_3D_VULKAN=1` as the per-frame switch.
+**Per-frame composite (turn 289).** `REG2_3D_VULKANFRAME=1` (with `REG2_3D_VULKAN=1`) renders the full Vulkan
+picture every frame (`RenderFullFrame`: world + models + mirror + post) through `WorldShot`'s new pixel output and
+`CompositeVulkanFrame` draws it into the game's target with the present program `Compose` uses, right after
+`Compose`. The GL passes still run underneath: they feed the capture the Vulkan shot replays. Composed `shot` vs GL:
+0.53/255 mean. `WorldShot` still rebuilds its objects per call, so the frame rate is the test path's.
+
+**Next:** V5 — the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
+Android `AHardwareBuffer`, Windows NT handle; readback fallback), persistent per-frame Vulkan objects (shadow maps,
+descriptor sets, pipelines), then Vulkan by default and the GL 3D passes retired.
 
 ### V4 — post, composite, switches
 

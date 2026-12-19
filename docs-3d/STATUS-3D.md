@@ -8852,7 +8852,8 @@ The user's list from the end of turn 259 with what the sessions since then found
     persistent half-size target the Vulkan colour shot samples at binding 6, rendered first inside the `vkmodels`
     shot; `row14.w` on; a water view changes 959k px between reflection on and off) and the **V4 post pass** (turn 288:
     depth of field, motion blur, god rays and lens flare over the Vulkan colour and depth images; `vkpost`/`glpost`,
-    0.21–0.37/255 mean) are in:
+    0.21–0.37/255 mean) and the **per-frame composite** (turn 289: `REG2_3D_VULKANFRAME=1` renders the Vulkan picture
+    every frame and draws it into the game's target in place of the GL one; composed `shot` 0.53/255 mean) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8860,8 +8861,8 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: **V4** composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
-    instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
+    Remaining: persistent per-frame pipeline objects instead of `WorldShot`'s per-call ones, **V5** zero-copy
+    hand-off (shared image instead of the readback) and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -9666,4 +9667,30 @@ missing. This turn renders the GL post program's picture with Vulkan and compare
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green. (A `SIGSEGV` in the audio callback
   `Miles3D_Render` during the test API's `exit()` is an existing exit-path race of the headless test run, unrelated
   to the 3D pass.)
+
+## Turn 289 — Vulkan V4 part 3: the Vulkan picture in the game frame
+
+So far the Vulkan backend only answered test commands (`vkworld`, `vkmodels`, `vkpost`, `vkreflect`). This turn makes
+it render the actual 3D frame: `REG2_3D_VULKANFRAME=1` (with `REG2_3D_VULKAN=1`) runs the full Vulkan picture every
+frame and draws it into the game's target in place of the GL 3D target.
+
+- **`WorldShot` returns pixels (`vk3d.hpp/.cpp`).** New optional `std::vector<unsigned char>* pPixels`: the same
+  readback that writes the PNG (top-down RGBA8) is handed to the caller; the readback copy and the mirror's layout
+  transition now key on "PNG or pixels wanted".
+- **The frame shot (`pass3d.cpp`).** `RenderFullFrame` is the one place the full picture is built (world, captured
+  models and sprites, the water mirror, the post pass) — `vkpost` and the per-frame path both call it.
+  `VulkanFramePath()` (the switch) makes `BeginModelCapture` arm every frame; at the end of `PumpModelShots` the
+  frame shot runs and keeps its pixels in `sVkFramePixels` (`REG2_3D_VULKANFRAMEDBG=1` logs each frame's result).
+- **Composite.** `CompositeVulkanFrame` uploads the readback into a GL texture (flipped row for row, so it has the
+  GL 3D target's orientation) and draws it into the scene target with the same present program `Compose` uses —
+  called from `frame3d.cpp` right after `Compose`, before the game draws the HUD. `Shutdown` drops the buffer; the
+  switch off leaves the GL path untouched.
+- **Cost.** `WorldShot` still builds its Vulkan objects per call (the persistent objects are V5): the hidden test run
+  reached ~260 frames in 60 s with the switch on and a `shot` request answered in 0.4 s.
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1`, TPP at the spawn, hour
+  12): the composed `shot` with `REG2_3D_VULKANFRAME=1` vs the GL frame **0.53/255** mean, 1.46 % > 8 — the residue is
+  the HUD clock (13:07 vs 13:32) and the tree/smoke sprite pair of the alley view.
+- Next: V5 — the shared-image hand-off (no readback), persistent per-frame Vulkan objects (shadow maps, descriptor
+  sets, pipelines), then the GL 3D passes retire behind the Vulkan backend.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 
