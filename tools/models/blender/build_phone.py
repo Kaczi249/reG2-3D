@@ -27,7 +27,7 @@ from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_glb = args[0] if args else os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "models", "objects", "obj_0.glb")
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "assets", "models", "objects", "obj_0.glb")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene

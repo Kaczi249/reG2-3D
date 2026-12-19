@@ -9012,3 +9012,15 @@ The user's list from the end of turn 259 with what the sessions since then found
   in one, so this is a code-level fix on the same path the turn 265 shots were verified along (the sprite rotation
   the fire sites read). A `REG2_3D_TESTDRIVECAR` style hook (CarManager::SpawnCarAt + `Ped::SpawnPedInCar`) would be
   the way to take the measurement.
+
+## Turn 270 — one command rebuilds the street props too
+
+- `tools/models/build_models.py` now also runs the four hand-authored prop builders into
+  `assets/models/objects/` (`build_phone.py` → `obj_0.glb`, and `build_traffic_light.py`, `build_crane_mast.py`,
+  `build_props.py` with the objects folder as their argument). Before, the props were rebuilt by hand and a full
+  rebuild left the object models behind; `--only props` / `--only obj_142` selects them like any other job.
+- **Default output path fixed in the three older prop scripts**: `build_phone.py`, `build_traffic_light.py` and
+  `build_crane_mast.py` resolved their default folder one `dirname` short, so running one without an argument wrote
+  to `tools/assets/models/objects` (a stray folder in the tool tree) instead of `assets/models/objects`. Checked:
+  all four builders run both ways, and the seven objects they write (`obj_0`, `137`, `142`, `150`, `170`, `255`,
+  `21`) come out byte-identical to the committed models.

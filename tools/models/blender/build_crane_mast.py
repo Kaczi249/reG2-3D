@@ -22,7 +22,7 @@ from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_dir = args[0] if args else os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "models", "objects")
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "assets", "models", "objects")
 os.makedirs(out_dir, exist_ok=True)
 
 # One map block: the tower runs from the quay (0) to the plane the arm is drawn at (kCraneArmLift in frame3d.cpp).

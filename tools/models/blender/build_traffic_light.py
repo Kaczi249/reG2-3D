@@ -29,7 +29,7 @@ from mathutils import Vector
 
 args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 out_dir = args[0] if args else os.path.join(
-    os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "assets", "models", "objects")
+    os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))), "assets", "models", "objects")
 os.makedirs(out_dir, exist_ok=True)
 
 # Sprite-measured proportions (pixels / 64): the housing is 22 x 20 px = 0.34375 x 0.3125 cells; the lens row sits

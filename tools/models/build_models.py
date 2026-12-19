@@ -7,7 +7,9 @@ What it runs, in order:
   1. `tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json` — the rig's rest pose and the three builds;
   2. `tools/cars/cars.py --dump-spec assets/specs/cars` — one `car_spec_NNN.json` per car from the sprite measurements;
   3. `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` — the models themselves, into
-     `assets/models/{cars,peds,vegetation}`. `make`-less parallelism: Blender runs several builds at once.
+     `assets/models/{cars,peds,vegetation}`, and the hand-authored street props of `assets/models/objects`
+     (`build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py` — no spec, the art is in
+     the script). `make`-less parallelism: Blender runs several builds at once.
 
 The asset folder is the only place models are edited; a build copies what changed into `<runtime>/assets` next to the binary and the game
 data folder's `addons` (`reg2_assets` target in port/cmake3d.cmake).
@@ -116,7 +118,8 @@ def main():
     models_cars = os.path.join(args.out, "cars")
     models_peds = os.path.join(args.out, "peds")
     models_veg = os.path.join(args.out, "vegetation")
-    for folder in (args.out, car_specs, ped_specs, models_cars, models_peds, models_veg):
+    models_objects = os.path.join(args.out, "objects")
+    for folder in (args.out, car_specs, ped_specs, models_cars, models_peds, models_veg, models_objects):
         os.makedirs(folder, exist_ok=True)
     ped_spec = os.path.join(ped_specs, "ped_spec.json")
 
@@ -136,6 +139,13 @@ def main():
     for name in ("tree_0", "tree_1", "tree_2", "bush_0", "bush_1"):
         jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python", os.path.join(BLENDER, "build_tree.py"),
                      "--", name, os.path.join(models_veg, name + ".glb")])
+    # The authored street props: no spec, each script carries its own measurements. One takes the output file, the
+    # rest the models folder they write their object numbers into.
+    jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                 os.path.join(BLENDER, "build_phone.py"), "--", os.path.join(models_objects, "obj_0.glb")])
+    for script in ("build_traffic_light.py", "build_crane_mast.py", "build_props.py"):
+        jobs.append([args.blender, "-b", "--factory-startup", "--python-exit-code", "1", "--python",
+                     os.path.join(BLENDER, script), "--", models_objects])
 
     if args.only:
         wanted = {v.strip() for v in args.only.split(",") if v.strip()}

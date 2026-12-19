@@ -419,7 +419,9 @@ pages).
 The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
 `tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite), then in parallel
 `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
-builds). `tools/cars/cars.py --check` still measures the IoU of the model's silhouette and the sprite; `tools/trees.py`
+builds), plus the hand-authored street props of `assets/models/objects/` (`build_phone.py`, `build_traffic_light.py`,
+`build_crane_mast.py`, `build_props.py` — these take no spec, the art is in the script; `--only obj_142` or `--only
+props` picks one of them out). `tools/cars/cars.py --check` still measures the IoU of the model's silhouette and the sprite; `tools/trees.py`
 and `tools/lamps.py` no longer exist — tree and bush shapes live in `build_tree.py`, and street lamps are game
 sprites (they have no models). Cut-out object lids (wall lamps, awnings, signs, cables) are in 3D **flat like in
 top-down** (turn 174 removed `StandUpObjectLids`; the earlier rule stood them upright on the wall and rotated them
