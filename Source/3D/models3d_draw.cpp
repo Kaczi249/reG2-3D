@@ -4962,9 +4962,9 @@ void Draw(const GLFuncs& gl)
     // angle (alpha-tested in the fragment shader) so a fence, a lamp post, a bin or a pick-up casts its own shape
     // into the sun's map the way the top-down view does — the 3D depth pass used to skip sprites entirely, which
     // is why 3D shadows lost every decoration shadow the top-down view has. Ground decals (mFlat) and sprites the
-    // game does not shadow (mSpriteShadow false) stay out — unless a flat card asks for a shadow of its own (a crane's
-    // jib art on its plane, which is a flat picture lifted into the air). It runs before the models, which is how the
-    // game's own layer is ordered too.
+    // game does not shadow (mSpriteShadow false) stay out — unless a flat card asks for a shadow of its own
+    // (AddFlatSprite's castsShadow: a picture laid flat that is still meant to be seen, raised off the floor). It
+    // runs before the models, which is how the game's own layer is ordered too.
     if (sSpriteProgram != 0)
     {
         const bool depthPass = shadowPass || lampPass;

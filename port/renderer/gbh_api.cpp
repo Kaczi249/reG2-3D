@@ -9,6 +9,7 @@
 #include "../../Source/3D/world3d_capture.hpp"
 #include "../../Source/3D/tdsprites_api.hpp"
 #include <algorithm>
+// reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 #include <ctime>
 #include <float.h>
 #include <math.h>

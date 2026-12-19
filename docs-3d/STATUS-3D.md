@@ -8529,7 +8529,16 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   the way the top-down art draws them. The rim height (`cargo_top`) is unchanged, so flank values, roof extras and
   the sprite-facing proportions do not move. Rendered offline with `tools/models/render_model.py`: both models show
   a deep open bed (`/tmp/pk41_2.png`, `/tmp/pk69_2.png`).
-- **The crane is the game's own art again, standing in the world.** Turn 258 replaced the crane's sprite objects
+- **The crane is the game's own art again, on the ground the game draws it at.** (`CranePartLift`: the tower base
+  is the only part moved, from the two cells under the quay `Crane::InitCrane` creates it at up onto the quay; every
+  other part returns 0, i.e. the sprite's own z.) The user spotted the arm flying over the rooftops: the 1.8 "jib
+  plane" was ours, not the game's — `Crane::InitCrane` gives every part the same ground z and only
+  `Crane::UpdateCraneSprites` moves them along the jib, and the 2D view raises the arm by its own two-cell draw
+  offset, not by a real height. Laid flat at that z the crane in the 3D view is the picture the top-down view draws.
+  It casts no shadow, which is the game's own answer to the earlier question: every crane object (base, rotor,
+  cables, arm segments, counterweight, hook) carries `shadows` off in its object definition, so the original's
+  top-down view does not shadow the crane either. `AddFlatSprite(..., castsShadow)` stays in the API for a flat card
+  that is raised off the floor. Turn 258 replaced the crane's sprite objects
   with models (`build_crane.py`, `AddCraneModels`) because a top-down picture of a crane stood up as a billboard is
   a row of lattice fences. The user's answer was "do not invent the crane: the arm is a sprite, fix its display".
   So the models and the script are gone (the 11 `obj_*.glb` files removed, `AddCraneModels`, `CraneHookDepth`,
@@ -8540,9 +8549,10 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   arm therefore sweeps with the crane exactly as the game's own art does, and there is no machine the game never
   had. The part's `mpVisualShape` is now forced (`EnsureVisualShape`) before it is measured — the crane's objects
   are created through the object pool and the top-down view only measures a sprite when it draws it.
-- **The crane art casts a shadow** (the user asked why it does not: not because it moves). `AddFlatSprite` took a
-  `castsShadow` flag; a flat card with it set is drawn in the sun's depth pass like any other sprite card, alpha
-  tested, so the jib's silhouette lands on the quay. Ground decals (skid marks, blood) still pass `false`.
+- **Why the crane sprite has no shadow** (the user asked: not because it moves): the crane objects' definitions are
+  `shadows = 0`, so the game never shadows them. `AddFlatSprite` gained a `castsShadow` flag for a flat card that
+  should cast (drawn in the sun's depth pass, alpha tested); the crane, now lying at the game's own height, leaves
+  it off.
 - **Truck Cab, truck and bus heights lowered.** Measured in the models: the tractor cab was 0.73 of a cell
   (Truck Cab) and 0.77 (SX), the Bus 0.81, the Fire Truck 0.76 — the tallest vehicles a roadway carries, and the
   ones that clipped into the underside of a footbridge or an overpass deck. The kind profiles drop (`tractor`

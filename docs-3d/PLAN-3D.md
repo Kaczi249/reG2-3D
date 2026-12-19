@@ -149,7 +149,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   rebuilt; `REG2_BUILD_SKIP` added.
 - 259: border collision wall no longer dressed as a facade; pickups (41, 69) get a recessed cargo bed with rim walls,
   headboard, tailgate and ribs; the invented crane models dropped — `HideSprite` lays the game's own crane art flat at
-  the jib plane, turning with the crane and casting its shadow (`AddFlatSprite(..., castsShadow)`); tractor/truck/bus
+  the crane's own z (only the base lifted onto the quay) and turning with the crane; no shadow, since the game's crane
+  objects are `shadows = 0`; truck-cab height complaint: the arm is no longer raised to an invented jib plane;
+  tractor/truck/bus
   heights lowered (Truck Cab 0.68, Bus 0.78 of a cell), all 83 cars rebuilt; top-down water flagged by tile number
   (`kGbhFlagWater`) after the texture pointer match was measured to never hit, and the no-mirror Fresnel floor lifted.
 - 258: crane parts as models (`build_crane.py`, `AddCraneModels`, `HideSprite` skips their billboards); lying arms as a

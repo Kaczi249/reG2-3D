@@ -2331,8 +2331,9 @@ matrix multiplied into the joint animation):
   sprite art through `AddFlatSprite` — flat, where `Crane::UpdateCraneSprites` puts it, lifted by `CranePartLift`
   (base onto the quay, jib to `kCraneJibHeight` 1.8, hook at its depth) and turned by the crane angle.
   `EnsureVisualShape` is called first (the objects are created through the pool and the part is not measured until
-  something draws it). `AddFlatSprite(..., castsShadow)` puts the art into the sun's depth pass: the jib's shadow
-  lands on the quay again.
+  something draws it). The parts stay at the game's own z — only the base is lifted, from two cells under the quay
+  onto it — so the arm is exactly as high as the top-down view draws it (the 1.8 "jib plane" was ours and made it fly).
+  No shadow: the crane objects are `shadows = 0` in the game's definitions, as in the original view.
 - **Heights**: tractor 1.04 -> 0.96, truck 1.00 -> 0.94, bus 0.95 -> 0.90, builder caps 0.80/0.94/0.90 -> 0.74/0.86/0.82;
   all 83 cars rebuilt (Truck Cab 0.68, SX 0.71, Fire Truck 0.70, Bus 0.77 of a cell).
 - **Top-down water**: the pointer match never hit (`[waterdbg] 2D prims` = 116k textured, 0 water): the map renderer

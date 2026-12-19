@@ -261,8 +261,8 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 void AddCarTilt(float pitch, float roll);
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow = true);
-// The same sprite laid flat on the ground: skid marks, blood pools, footprints. A flat card lifted off the floor —
-// the crane's own art on the jib plane — casts its art's silhouette into the sun's map (`castsShadow`).
+// The same sprite laid flat on the ground: skid marks, blood pools, footprints, the crane's own art. `castsShadow`
+// puts a card that is meant to be seen (a flat picture raised off the floor) into the sun's map as well.
 void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                    bool castsShadow = false);
 // A flat sprite decal laid on a horizontal surface at an explicit height, not on the floor: the gang car's logo on

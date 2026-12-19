@@ -3017,17 +3017,16 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
 }
 
 // The dock crane: Source/Cranes.cpp InitCrane builds one out of sprite objects — a tower base, a rotor, four jib
-// segments with their hoist ropes, the counterweight, the trolley and the hook. Its art is a picture of a crane seen
-// from above, drawn by the game's own 2D view as those sprites lie (Crane::UpdateCraneSprites places each part along
-// the jib and gives it the crane angle, so the arm sweeps as the crane turns). The 3D view keeps the game's art and
-// lays it in the world where the game puts it, lifted to the jib plane: a crane the game already drew, turning as it
-// turns, and casting its silhouette into the sun's map. Standing the art up as billboards was a row of lattice
-// fences, and a model of the crane was a machine the game never had; the sprites are the crane.
-const float kCraneJibHeight = 1.8f;
-
-// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. The base is
-// created two cells under the quay (Crane::InitCrane) and is laid back on it; everything that rides the jib at the
-// jib plane; the hook, which the game places at groundZ - depth, keeps its own depth below it.
+// segments with their hoist ropes, the counterweight, the trolley and the hook. Its art is a picture of a crane drawn
+// by the game's own top-down view as those sprites lie: Crane::InitCrane creates every part at the same ground z and
+// Crane::UpdateCraneSprites only places each one along the jib and turns it by the crane angle. So the 3D view keeps
+// the game's art at exactly that height, on the ground: an arm lifted to a "jib plane" of our own was higher than
+// the top-down picture has it (the 2D view raises the arm by its own two-cell draw offset, not by a real height).
+// Standing the art up as billboards was a row of lattice fences and a model of the crane was a machine the game never
+// had; the sprites are the crane.
+//
+// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. Only the tower
+// base is moved: the game creates it two cells under the quay (Crane::InitCrane), so it is laid back on it.
 float CranePartLift(int objectIdx)
 {
     switch (objectIdx)
@@ -3043,7 +3042,7 @@ float CranePartLift(int objectIdx)
     case 262:
     case 263:
     case objects::crane_hook_136:
-        return kCraneJibHeight;
+        return 0.0f;
     default:
         return -1.0f;
     }
@@ -5339,9 +5338,10 @@ bool HideSprite(void* pSprite)
             if (craneLift >= 0.0f)
             {
                 // A crane part: the game's own art, where Crane::UpdateCraneSprites has put it (each jib segment at
-                // its own radius along the arm, all of them at the crane's angle) and lifted to its height in the
-                // crane. Flat, not stood up: the picture is the crane seen from above, and the shadow of the arm
-                // falls on the quay the way the art's own silhouette says.
+                // its own radius along the arm, all of them at the crane's angle), on the ground the game gives it —
+                // the top-down view draws the same art at the same height. Flat, not stood up: the picture is the
+                // crane seen from above. No shadow: the game marks every crane object shadows-off (the hull, the
+                // arm, the hook and the base all carry the flag), which is why the crane has none in its own view.
                 if (!p->mpVisualShape)
                 {
                     // The part's sprite may not have been measured yet: Crane::InitCrane creates them through the
@@ -5353,7 +5353,7 @@ bool HideSprite(void* pSprite)
                     PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
                                                     SpriteZ(p) + craneLift, ToF(p->mpVisualShape->mWidth),
                                                     ToF(p->mpVisualShape->mHeight),
-                                                    ToF(p->mRotation.rValue) * kAng16ToRadians, true);
+                                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
                     sInstances++;
                 }
                 sSpritesHidden++;
