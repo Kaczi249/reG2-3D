@@ -8995,3 +8995,20 @@ The user's list from the end of turn 259 with what the sessions since then found
   and the top-down 3D shot shows the three props sitting on the map and casting their shadows.
 - `tools/models/modelsheet.py --models assets/models/objects` renders the new props next to the older ones (7
   models, sizes above); the rest of the 173 object sprites stay billboards.
+
+## Turn 269 — the roof gun sits on the crosshair the frame the crosshair moves
+
+- The follow-up of the turn 265 shot fix: on foot the shot already leaves along the camera, but a **vehicle's roof gun**
+  (tank cannon, gun jeep, fire truck's water cannon) fires along its attached sprite's own `mRotation`
+  (`Weapon.cpp`, `GetSpriteForModel(248)`), which is the car's rotation plus `AttachedSprite::mOffsetRot` — and
+  `PortTwinStick::AimTurret` only turned that offset by `kTurretStep` (0x14) per step, the original's top-down turn
+  rate. Swinging the camera faster than the gun turned put every round where the crosshair had been.
+- `port/src/twin_stick.cpp` (`AimTurret`): while `PortFrame3D::TppActive()` the turret's offset is assigned the aim
+  straight (`mOffsetRot = sAim - carRotation - back`, the same `back` 720 the fire truck's backward-firing cannon
+  keeps), so the sprite the shot is read from and the drawn gun are on the crosshair in the frame of the input. The
+  top-down view still runs the original's `kTurretStep` turn; `mTurretRotated` is still set from the difference, so
+  the turret's own sound (sound_obj.cpp:1796) keeps playing while the gun tracks the camera.
+- **Not measured in game**: the starting district has no tank/gun jeep and there is no test hook that puts the player
+  in one, so this is a code-level fix on the same path the turn 265 shots were verified along (the sprite rotation
+  the fire sites read). A `REG2_3D_TESTDRIVECAR` style hook (CarManager::SpawnCarAt + `Ped::SpawnPedInCar`) would be
+  the way to take the measurement.

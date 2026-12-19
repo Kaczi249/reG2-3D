@@ -2147,7 +2147,9 @@ are not cut out in shadow.
   are unshaped, ~28 px = 0,44 cells); `mScale = length / 0,422` (~1,04). TPP camera: `kCameraDistance 0.78`,
   `kFocusHeight 0.46`.
 - **Turret in TPP**: `PortTwinStick::AimTurret` (`port/src/twin_stick.cpp`) aims in the camera direction (`CameraYaw`), like
-  a character on foot; the shot goes from the turret's rotation (`mOffsetRot`).
+  a character on foot; the shot goes from the turret's rotation (`mOffsetRot`). In the 3D view the offset is set
+  straight to the aim every frame (turn 269): a round leaves along the turret's own rotation, so a gun turning at the
+  original's `kTurretStep` fired where the crosshair had been. The top-down view keeps the original turn rate.
 - **3D particle effects**: `PortModels3DDraw::AddEffect(slot, x, y, z, w, h, angle, rgba, additive)` — slot 0 smoke,
   1 fire, 2 spark, 3 water, 4 flash; procedural 64×64 textures, pass over bodies/flames (`uSpriteSoft`,
   `uSpriteTint` in the sprite shader). Emitters: `fire_smoke.cpp` (smoke/flames/sparks/explosions from the game's existing emitters)

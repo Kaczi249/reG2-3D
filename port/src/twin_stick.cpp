@@ -908,8 +908,21 @@ void AimTurret(Car* pCar)
     {
         // At the original's turn speed. The fire truck's cannon fires backward from its sprite (Weapon.cpp).
         const s32 back = pCar->IsFireTruck() ? 720 : 0;
-        const s32 turn = Diff(sAim - pCar->mCarSprite->mRotation.rValue - back, pTurret->mOffsetRot.rValue);
-        pTurret->mOffsetRot += Ang16(turn > kTurretStep ? kTurretStep : (turn < -kTurretStep ? -kTurretStep : turn));
+        const s32 aim = sAim - pCar->mCarSprite->mRotation.rValue - back;
+        const s32 turn = Diff(aim, pTurret->mOffsetRot.rValue);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the gun is on the crosshair the same frame it moves — a
+        // round leaves along the turret's own rotation (Weapon.cpp reads the attached sprite's mRotation), so a gun
+        // still turning at the original's step was firing at where the crosshair had been. Outside the 3D view the
+        // original's turn rate is untouched.
+        if (PortFrame3D::TppActive())
+        {
+            pTurret->mOffsetRot = Ang16(aim);
+        }
+        else
+        {
+            pTurret->mOffsetRot +=
+                Ang16(turn > kTurretStep ? kTurretStep : (turn < -kTurretStep ? -kTurretStep : turn));
+        }
         pCar->mTurretRotated = turn != 0;
     }
 #endif
