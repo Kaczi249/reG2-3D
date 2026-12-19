@@ -9986,3 +9986,31 @@ real:
 - **Left open**: the three-box nose grille is still the hardcoded trim box — 21 three-box cars carry
   `parts.grille.profile`, but on some sprites the measured grille is one-sided (Romero's spans −0.08..0.45 of the
   half width) and wants symmetrising before it can drive the nose.
+
+## Turn 297 — the car tools consolidated into five files, by topic
+
+The twelve scripts in `tools/cars/` were merged by topic into five files (the user ships them to another agent, which
+takes a limited number of files). Every function, constant and output is unchanged; the commands of the merged
+files take the old tool name as their first argument with the same flags, and the bare `spritescan.py` /
+`carparts.py` / `sprite_study.py` call is the default command (the old command line).
+
+- **`spritescan.py`** = `spritescan.py` + `spritesections.py` + `spriterim.py` + `doors.py`: `SpriteParts` and the
+  coarse masks; `sections(parts)`; `rim(parts)` / `side_strip` / `strip_image`; `measure_door` /
+  `door_side_from_table` and the door-frame `Atlas`. Commands: none (scan, `parts.json`), `sections`, `rim`,
+  `doors`.
+- **`carparts.py`** = `carparts.py` + `spritemap.py`: the per-pixel part labels (`analyse`) and the pixel-level
+  paint/detail map (`analyze`, `map_debug_image`). Commands: none (part map), `map`. The unused duplicates
+  `_chromaticity` / `_median_rgb` / `_kmeans_quantile` / `_paint_base` of `spritemap.py` were dropped (`spritescan.py`
+  has the ones in use).
+- **`vehicle_types.py`** = `vehicle_types.py` + `vehicle_profiles.py`: roster, `BODY_SHAPES`, `DOOR_SWINGS`, and
+  `PROFILES` / `STYLE_OVERRIDES` / `profile(kind, style)`. Commands: none (roster + profile table), `types`,
+  `profiles`.
+- **`sprite_study.py`** = `sprite_study.py` + `car_anatomy.py` + `atlas_sheet.py`: the section study (`study`,
+  default), the anatomy document (`anatomy`), the contact sheets (`sheet`); `car_anatomy.measure` → `measure_anatomy`.
+- **`cars.py`** unchanged apart from its imports (`spritescan.sections`, `spritescan.rim`, `vehicle_types.profile`).
+  The generated anatomy document (`CARS-3D.md`) and the comments in `build_car.py` name the new commands.
+- **Verified bit-identical** against the old scripts (copies kept in `/tmp/oldtools`): `spritescan` (2 cars),
+  `sections`, `rim`, `doors --spec/--out`, `carparts`, `spritemap`, `sprite_study` (`--only car,sports`, `--render`,
+  `--prior-out`), `car_anatomy`, `atlas_sheet` — `diff -rq` clean on every output file; `cars.py --dump-spec`
+  regenerated all 83 `car_spec_NNN.json` equal to the committed ones (`doors.json` beside them). `python3 -m
+  compileall tools/cars`, `carcheck.py` and `audit_car_models.py`: unchanged.

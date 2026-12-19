@@ -1,4 +1,4 @@
-"""Per-pixel part map of a car sprite, for the model builder.
+"""Per-pixel part map of a car sprite, for the model builder — and the pixel-level paint/detail map.
 
 The sprite is the only view of a car the game has, and a car is not just paint, glass and a roof: the art draws the
 bonnet, the boot lid, the doors, the bumpers, the grille, the mirrors, the lamps, vents, a roof sign or a bonnet
@@ -11,11 +11,20 @@ summary written to the car spec carries measured extents, lateral/longitudinal p
 the body, plus a short list of the small details (ornaments, vents, mirrors, grille, lamps) the builder can turn into
 geometry or material.
 
-    python3 tools/cars/carparts.py --atlases ... --cars assets/specs/cars/cars.json --out /tmp/carparts [--only 50]
+`analyze(parts)` is the pixel-level paint and detail map: the sprite is drawn already lit (brighter on the roof, darker
+in the shade, chrome/glass/lamps baked into the same pixels), so this separates the layers for the renderer — it
+estimates the body paint from the largest chromaticity cluster in the body interior, marks a pixel as paint when its
+chromaticity matches the paint and its brightness is a plausible shaded/brightened variant of it, keeps the small
+paint details (a vent, a panel line) with a local high-pass luminance, and leaves every non-paint pixel (livery,
+chrome, glass, lamps, tyres) as its own art. The same rules are in the runtime C++ analyser.
 
-The audit PNG paints every label in its own colour next to the sprite, so the segmentation can be inspected instead
-of trusted.
+    python3 tools/cars/carparts.py --atlases ... --cars assets/specs/cars/cars.json --out /tmp/carparts [--only 50]
+    python3 tools/cars/carparts.py map --atlases ... --cars assets/specs/cars/cars.json --out /tmp/carmaps --only 70,12,37
+
+The audit PNG of either command paints every class/label in its own colour next to the sprite, so the segmentation can
+be inspected instead of trusted.
 """
+
 
 import os
 import sys
@@ -29,10 +38,12 @@ import sys
 import numpy as np
 from PIL import Image, ImageDraw
 
+import atlas
 import spritescan
-import spritesections
 import vehicle_types
 
+
+# ---- The per-pixel part labels ----
 # Labels. 0 is body paint; -1 is background.
 BODY = 0
 HOOD = 1
@@ -184,7 +195,7 @@ def analyse(parts, with_labels=False):
         }
 
     # The sections the sprite is built from (bonnet, screens, roof, boot/tail).
-    cut = spritesections.sections(parts) or {}
+    cut = spritescan.sections(parts) or {}
     bands = {s["name"]: (int(s["row0"]), int(s["row1"])) for s in cut.get("sections", [])}
     layout = cut.get("layout", "plain")
     nose_rows = _span_rows(bands.get("nose"))
@@ -547,18 +558,128 @@ def debug_image(parts, result, labels, scale=4):
         draw.text((x + 1, 2), name, fill=(240, 240, 240))
     return canvas
 
+# ---- The pixel-level paint / detail map ----
+def _masked_blur(values, mask, radius=2):
+    """A 3x3/5x5 box blur over opaque pixels only (the transparent outside must not pull the edges down)."""
+    area = np.where(mask, values, 0.0).astype(np.float32)
+    weight = mask.astype(np.float32)
+    for _ in range(radius):
+        out = np.zeros_like(area)
+        wout = np.zeros_like(weight)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                out += np.roll(np.roll(area, dy, axis=0), dx, axis=1)
+                wout += np.roll(np.roll(weight, dy, axis=0), dx, axis=1)
+        area = out
+        weight = np.maximum(wout, 1e-6)
+        area = np.where(mask, area / weight, 0.0)
+        weight = mask.astype(np.float32)
+    return area
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+
+def _edge_distance(mask):
+    """1 for the outermost opaque ring, 0 inside: the silhouette outline is trim, not paint."""
+    inside = spritescan.distance_inside(mask)
+    return inside <= 1.01
+
+
+def analyze(parts):
+    """Return the pixel-level layers for a `SpriteParts` instance (same rules as the runtime C++ analyzer)."""
+    rgb = np.clip(parts.rgb, 0.0, 1.0).astype(np.float32)
+    mask = parts.mask & parts.body_mask
+    outline = _edge_distance(parts.mask)
+    # The shared per-pixel classifier: paint keeps its saturation (so neutral glass/trim is never overwritten as
+    # paint) and the same picture drives the runtime class mask, the model sections and this audit.
+    layers = spritescan.paint_layers(rgb, mask, outline)
+    paint_base, paint_lum = layers["paint_base"], layers["paint_lum"]
+    paint_like = layers["paint_like"]
+    glass_like = layers["glass_like"]
+    lum = spritescan.luminance(rgb)
+
+    # Local high-pass: keep vents/lines/dither detail, remove the broad baked light gradient.
+    blur = _masked_blur(lum, mask, 2)
+    detail = np.clip(1.0 + (lum - blur) / max(paint_lum, 0.16) * 0.85, 0.58, 1.42)
+    normalized = rgb.copy()
+    for c in range(3):
+        normalized[..., c] = np.where(paint_like, paint_base[c] * detail, rgb[..., c])
+
+    # The material map: R = paint, G = bright/chrome/lamp, B = glass/dark, A = opaque mask. It is the audit layer
+    # for the per-pixel classification; the renderer currently uses the normalised colour layer directly.
+    mat = np.zeros((*rgb.shape[:2], 4), np.float32)
+    mat[..., 0] = paint_like.astype(np.float32)
+    mat[..., 1] = (parts.bright_mask | parts.lamp_mask).astype(np.float32)
+    mat[..., 2] = (parts.dark_mask | parts.glass_mask | parts.tyre_mask).astype(np.float32)
+    mat[..., 3] = mask.astype(np.float32)
+
+    # Classes for the audit image: paint (red), paint detail (yellow), livery/other (green), glass (blue),
+    # dark/trim (black), bright/chrome/lamp (white).
+    classes = np.zeros((*rgb.shape[:2], 3), np.float32) + 0.08
+    classes[mask] = (0.34, 0.62, 0.36)
+    classes[paint_like] = (0.78, 0.24, 0.18)
+    classes[paint_like & (np.abs(lum - blur) > 0.06)] = (0.95, 0.78, 0.25)
+    classes[(parts.glass_mask | glass_like) & mask] = (0.16, 0.36, 0.86)
+    classes[(parts.dark_mask | parts.tyre_mask) & mask] = (0.08, 0.08, 0.10)
+    classes[(parts.bright_mask | parts.lamp_mask) & mask] = (0.95, 0.94, 0.88)
+
+    # The per-pixel part labels (bonnet, roof, boot, doors, bumpers, lamps, details) in the same audit: this is
+    # what tools/cars/cars.py writes into the spec and build_car.py builds the model's details from.
+    parts_result = analyse(parts, with_labels=True)
+    part_labels = parts_result.pop("labels")
+    return {
+        "paint_base": paint_base,
+        "paint_lum": paint_lum,
+        "paint_like": paint_like,
+        "detail": detail,
+        "normalized": normalized,
+        "material": mat,
+        "classes": classes,
+        "mask": mask,
+        "part_labels": part_labels,
+        "part_counts": parts_result.get("classes", {}),
+    }
+
+
+def map_debug_image(parts, result, scale=4):
+    rgb = np.clip(parts.rgb, 0.0, 1.0) * 255.0
+    sprite = Image.fromarray(rgb.astype(np.uint8))
+    sprite.putalpha(Image.fromarray((parts.mask * 255).astype(np.uint8)))
+    norm = np.clip(result["normalized"], 0.0, 1.0) * 255.0
+    norm_img = Image.fromarray(norm.astype(np.uint8))
+    norm_img.putalpha(Image.fromarray((parts.mask * 255).astype(np.uint8)))
+    cls = Image.fromarray((result["classes"] * 255).astype(np.uint8))
+    mat = Image.fromarray((np.clip(result["material"], 0, 1) * 255).astype(np.uint8))
+    detail = np.clip(result["detail"], 0.0, 1.6) / 1.6
+    detail_img = Image.fromarray(np.repeat((detail * 255.0)[..., None], 3, axis=2).astype(np.uint8))
+    parts_rgb = np.zeros((*parts.mask.shape, 3), np.float32) + 0.08
+    labels = result["part_labels"]
+    for value, colour in COLOURS.items():
+        parts_rgb[labels == value] = colour
+    parts_rgb[~parts.mask] = 0.03
+    parts_img = Image.fromarray((np.clip(parts_rgb, 0, 1) * 255).astype(np.uint8))
+    panels = [("sprite", sprite), ("classes", cls), ("parts", parts_img), ("normalized", norm_img),
+              ("detail", detail_img), ("material", mat.convert("RGB"))]
+    height, width = parts.mask.shape
+    out = Image.new("RGB", (len(panels) * (width * scale + 6), height * scale + 16), (22, 22, 26))
+    draw = ImageDraw.Draw(out)
+    for i, (name, image) in enumerate(panels):
+        big = image.resize((width * scale, height * scale), Image.NEAREST)
+        x = i * (width * scale + 6)
+        if big.mode == "RGBA":
+            out.paste(big, (x, 14), big)
+        else:
+            out.paste(big, (x, 14))
+        draw.text((x + 1, 2), name, fill=(240, 240, 240))
+    return out
+
+def main_parts(argv=None):
+    parser = argparse.ArgumentParser(prog="carparts.py", description="Per-pixel part map of a car sprite.")
     parser.add_argument("--atlases", required=True)
     parser.add_argument("--cars", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--only", default="")
     parser.add_argument("--scale", type=int, default=4)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import atlas
 
     table = {int(car["car"]): car for car in json.load(open(args.cars, encoding="utf-8"))["cars"]}
     sprites = atlas.load_atlas(args.atlases)
@@ -585,5 +706,56 @@ def main():
     print("%d cars analysed" % len(report))
 
 
+def main_map(argv=None):
+    parser = argparse.ArgumentParser(prog="carparts.py map", description="Pixel-level paint and detail map of a car sprite.")
+    parser.add_argument("--atlases", required=True)
+    parser.add_argument("--cars", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--only", default="")
+    parser.add_argument("--scale", type=int, default=4)
+    args = parser.parse_args(argv)
+    os.makedirs(args.out, exist_ok=True)
+
+    table = {int(car["car"]): car for car in json.load(open(args.cars, encoding="utf-8"))["cars"]}
+    sprites = atlas.load_atlas(args.atlases)
+    wanted = {int(v) for v in args.only.split(",") if v.strip()} if args.only else None
+    report = {}
+    for number in sorted(table):
+        if wanted is not None and number not in wanted:
+            continue
+        info = table[number]
+        sprite = sprites.get(info["sprite"])
+        if sprite is None:
+            continue
+        art, _w, _h = atlas.art_box(sprite)
+        parts = spritescan.SpriteParts(art, info, trust_art=bool(vehicle_types.body_shape(number)))
+        result = analyze(parts)
+        map_debug_image(parts, result, args.scale).save(os.path.join(args.out, "map_%03d.png" % number))
+        paint = [round(float(v), 3) for v in result["paint_base"]]
+        report[number] = {
+            "paint": paint,
+            "paint_lum": round(result["paint_lum"], 3),
+            "paint_pixels": int(result["paint_like"].sum()),
+            "body_pixels": int(result["mask"].sum()),
+            "parts": result["part_counts"],
+        }
+        print("%3d sprite %2d paint %s  paint px %d/%d" % (
+            number, info["sprite"], paint, int(result["paint_like"].sum()), int(result["mask"].sum())))
+    with open(os.path.join(args.out, "maps.json"), "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=1)
+    print("%d maps in %s" % (len(report), args.out))
+
+
+COMMANDS = {"parts": main_parts, "map": main_map}
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[0] if argv and argv[0] in COMMANDS else "parts"
+    if argv and argv[0] in COMMANDS:
+        argv = argv[1:]
+    return COMMANDS[command](argv)
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

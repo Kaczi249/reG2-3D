@@ -247,10 +247,10 @@ Rendering (`models3d_draw.cpp`):
   bounds.
 - **per-pixel paint analysis (turn 180)**: car sprites have baked-in reflections, so the dominant colour of the
   body rectangle was often white/beige instead of paint. `AnalyzeCarSpritePaint` in `models3d_draw.cpp` (and the
-  matching tool `tools/cars/spritemap.py`) splits pixels into k-means k=5 (initialised with luminance quantiles),
+  matching tool `tools/cars/carparts.py map`) splits pixels into k-means k=5 (initialised with luminance quantiles),
   picks the median of the paint cluster and normalises the plan/side/front texture to the paint base with detail
   high-pass preserved; `CarPaintSample` gives the same colour to `ReadCarLook`. **Turn 183**: the per-pixel
-  classification (also in `tools/spritescan.paint_layers`) additionally requires at least 60% paint saturation, so
+  classification (also in `tools/cars/spritescan.py` `paint_layers`) additionally requires at least 60% paint saturation, so
   dark, neutral glass is no longer confused with paint and does not get repainted to the body colour; the same
   analysis builds the class map (R = glass, G = paint) uploaded as a `GL_NEAREST` texture at the art's original
   resolution. `REG2_3D_CARPAINT=0` leaves the raw pixels for A/B, `REG2_3D_CARPAINTDBG=1` logs `[carpaint]` (size,
@@ -1373,6 +1373,23 @@ python tools\build_atlases.py --dump "D:\Games\GTA 2\dumped\atlas" --out "…\ad
 **Note:** `addons/atlases/user.png` in the old set has **wrong colours** (faces in sepia, white lettering) — the new
 `atlas_user` from the extractor is correct (verified: the same faces, weapons and fonts in true colours).
 
+### Car tool files (`tools/cars/`, turn 297)
+
+The car tooling is five files, grouped by topic. Each merged file takes the old tool name as its first
+argument and otherwise the same flags; with no command it runs the main one.
+
+| file | what it does | commands |
+|---|---|---|
+| `spritescan.py` | the sprite measurement: `SpriteParts` (masks, cabin, wheels, lamps), `sections`, `rim`, the
+door spans from the game's opening frames | `scan` (default), `sections`, `rim`, `doors` |
+| `carparts.py` | per-pixel part labels and the pixel-level paint/detail map | `parts` (default), `map` |
+| `vehicle_types.py` | roster (`VEHICLES`, body shapes, door swings) and the side-profile table
+(`PROFILES`, `STYLE_OVERRIDES`, `profile`) | `types`, `profiles` (both by default) |
+| `sprite_study.py` | the section study, the anatomy document and the atlas contact sheets | `study` (default),
+`anatomy`, `sheet` |
+| `cars.py` | the generator: `--dump-spec` writes `car_spec_NNN.json`, `--check` measures the simple
+silhouette against the sprite | — |
+
 ### Car sprite analysis (`tools/cars/spritescan.py`)
 
 Before a model is made, the sprite is broken down into parts — and it is a picture to look at, not to trust:
@@ -1462,17 +1479,17 @@ shape (`add_contour_part`), not boxes.
 The analyser also finds small elements on the upper panels: bright/chrome **ornaments** (decorations, signboards) and
 dark **vents** (wide patches on the bonnet/roof/boot). `tools/cars/cars.py --dump-spec` saves the result in
 `spec["parts"]`; `build_car.py` uses it for lamps (outline from the mask instead of default boxes), bumpers (width,
-height and chrome/trim from the mask), the grille (contour and material) and ornaments/vents. `tools/cars/spritemap.py` draws the
+height and chrome/trim from the mask), the grille (contour and material) and ornaments/vents. `tools/cars/carparts.py map` draws the
 same map as the `parts` panel in the audit. The wheels (`spritescan._find_wheels`) now have size and
 shape limits — a dark strip along the car's side is no longer a "tyre" (on the B-Type a blob 57 px tall ate the roof), and for cars
 from the `front_wheel`/`rear_wheel` table the missing wheel is picked in a window around the axle. All 83 cars:
 `build_models.py --only car_` = **145 860 triangles** (on average 1757 per car, max 3082) — the increase from 124 548 is
 the geometry of measured details/lamps/ornaments, not a denser body mesh.
 
-### Car sprite sections (`tools/cars/spritesections.py` + `tools/cars/sprite_study.py`)
+### Car sprite sections (`tools/cars/spritescan.py` + `tools/cars/sprite_study.py`)
 
 The model is not made pixel by pixel from the silhouette: the sprite is cut into **sections** along the length of the car and it is their
-averaged dimensions that go to Blender. Sections (`tools/cars/spritesections.py`): `nose` (bonnet or van cab-over),
+averaged dimensions that go to Blender. Sections (`tools/cars/spritescan.py` `sections`): `nose` (bonnet or van cab-over),
 `windscreen`, `roof`, `rear_window`, `tail` (boot/bed); a car without measured bands (bus, train, tank) is
 one `body`. Each section has: `row0`/`row1` (range of artwork rows), `fraction` (share of length), `half`,
 `half_start/half_mid/half_end` (half-width in cells: start / middle / end of the section) and `taper`. Plus
@@ -1481,7 +1498,7 @@ one `body`. Each section has: `row0`/`row1` (range of artwork rows), `fraction` 
 
 ```sh
 # one sprite
-python3 tools/cars/spritesections.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --only 50
+python3 tools/cars/spritescan.py sections --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --only 50
 # study of the whole list: aggregates per car type, outliers, montages and the median table (prior) per type
 python3 tools/cars/sprite_study.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
     --out dumped/sprite-study --render --prior-out assets/specs/cars/sections_prior.json
@@ -1504,7 +1521,7 @@ types: `car` 12/14, `sports` 21/22, `compact` 8/9, `van` 11/12, `truck` 4/5, `li
 All rows below (`row0`, `row1`, `sections`, `glass`) are in the **flipped artwork**: `SpriteParts` reverses
 the rows so that `row 0` is the front of the car (in the game buffer the first row is the rear — see "Car sprite orientation").
 
-### Side profile: heights that the top view does not show (`tools/cars/vehicle_profiles.py`)
+### Side profile: heights that the top view does not show (`tools/cars/vehicle_types.py`)
 
 The car sprite is a photograph of the **roof**. Everything that can be measured from it — length, width, sections along the car,
 window pass, wheels — lies in plan. **The artwork contains not a single pixel of height**: there is no side view, so
@@ -1520,8 +1537,8 @@ gets only the true end of the solid (`insideZ`, the same test as in `PlanRimUv`)
 
 The method is "measure the plan, guess the side and keep the two linked":
 
-- **plan** — from `tools/cars/spritesections.py`: sections, widths, window pass, cabin rake, end radii;
-- **side** — the `PROFILES` table in `tools/cars/vehicle_profiles.py`, per car type (`van`, `bus`, `truck`, `pickup`, `tractor`,
+- **plan** — from `tools/cars/spritescan.py` (`sections`): sections, widths, window pass, cabin rake, end radii;
+- **side** — the `PROFILES` table in `tools/cars/vehicle_types.py`, per car type (`van`, `bus`, `truck`, `pickup`, `tractor`,
   `apc`, `buggy`, `train`, `wreck`, …) with a few style exceptions (`STYLE_OVERRIDES`: `truck/fire`,
   `truck/garbage`, …);
 - **link** — the body height still scales with the sprite width (`height`, the same heuristic as
@@ -1544,7 +1561,7 @@ What each number means (fractions of body height from the ground):
 
 The table goes into the spec (`profile` in `car_spec_NNN.json`, `cars.py --dump-spec`), and `build_onebox` /
 `build_cabbox` / `build_tractor` / `build_threebox` read from it the heights, `sill` (an extra level in the section:
-sill band → `TRIM`), `belt`/`win_top` (glass band) and `top_scale`. `python3 tools/cars/vehicle_profiles.py` prints the
+sill band → `TRIM`), `belt`/`win_top` (glass band) and `top_scale`. `python3 tools/cars/vehicle_types.py profiles` prints the
 table.
 
 **`beetle` (model 8, "Bug", turn 144)** is a separate type: one dome from bonnet through cabin to the rear (no separate
@@ -1565,7 +1582,7 @@ Three sources, none guessed:
   (4 frames per door), `DamageAreaFlags::ApplyDamageDeltas` applies `sprite_delta::ApplyToPixels` (or
   `ApplyMirroredToPixels` for doors 1 and 3 — the same graphic mirrored). Dump: `atlas_car_open.*`
   (`open_<model>_d<door>_f<frame>`), written by `REG2_3D_DUMPATLAS`;
-* **measurement** — `python3 tools/cars/doors.py --dump <folder atlasu> --out assets/specs/cars/doors.json`: pixels changed
+* **measurement** — `python3 tools/cars/spritescan.py doors --dump <folder atlasu> --out assets/specs/cars/doors.json`: pixels changed
   inside the silhouette = the door opening (row range → `z0`/`z1` in cells), changed outside the silhouette = the leaf,
   so the end of the opening nearest the leaf is the **hinge** (`hinge_z`). `cars.py --dump-spec` puts this into the spec as
   `door_art`.
@@ -1587,7 +1604,7 @@ The car sprite is not a flat plan: the artist drew the body seen almost from abo
 pixels at the silhouette edge are the visible side of the car** — shoulder shadow, door cut, bumper at the ends. Until this turn
 the model's side took its sample from the middle of the plan (from centre to edge), i.e. smeared the roof and bonnet onto the side.
 
-- `tools/cars/spriterim.py` — measurement: for each artwork row the **edge band depth** from the left and right:
+- `tools/cars/spritescan.py` (`rim`) — measurement: for each artwork row the **edge band depth** from the left and right:
   the row's base brightness is the 85th percentile (the roof is the brightest), we walk from the silhouette inwards while the pixel is
   darker than 0.8·base (limit 45 % of half-width, a completely dark row → 15 %), minimum 1 px.
   `rim(parts)` → `{depth_px, half_px, ratio, rows}`; `side_strip(parts, side=)` rolls the band into an image
@@ -1610,7 +1627,7 @@ the model's side took its sample from the middle of the plan (from centre to edg
   The band widths go as `uRimBand = (rimColumns, endRear, endFront)`, so the shader does not assume a constant 16:
   `u = (side*band + t*(band-1) + 0.5) / (2*band)`, and for the end `v = (base + t*(bandEnd-1) + 0.5)/(rear+front)`.
   Sharpening (unsharp mask) only for `rimUv.z < 0.5`, because the band is narrow and resampled.
-- **smoothing**: the band depth is averaged over 5 rows (`_smooth_depths` in `spriterim.py`, `SmoothDepth`
+- **smoothing**: the band depth is averaged over 5 rows (`_smooth_depths` in `spritescan.py`, `SmoothDepth`
   in `BuildRimStrip`/`BuildEndStrip`) — the threshold per row jitters by a pixel or two (seam, highlight, artwork dither) and
   every depth jump is a visible step on the model's side.
 
@@ -1698,10 +1715,10 @@ front sat the rear with the "V" as a "boot".
 ### Car anatomy: internal specification (`docs-3d/CARS-3D.md`, turn 136)
 
 Where in the sprite of each of the 83 cars lies the bonnet, windscreen, roof, rear window and boot — in one document
-generated from the measurement (`tools/cars/car_anatomy.py`), not scattered across the code:
+generated from the measurement (`tools/cars/sprite_study.py anatomy`), not scattered across the code:
 
 ```sh
-python3 tools/cars/car_anatomy.py --atlases "../GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
+python3 tools/cars/sprite_study.py anatomy --atlases "../GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
     --out assets/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
 ```
 
@@ -1743,9 +1760,9 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
   `half_start/half_mid/half_end` clipped between the ends), but that smoothed out real changes of width: the Jefferson (31) waist
   became a straight roof taper, and the flatbed (58) bed was 4 % too narrow — after switching to the silhouette
   the average plan IoU of cars 0.937 → **0.941** (best 0.98, weakest 0.886). The sections stay in the spec for reading the artwork
-  (`tools/cars/spritesections.py`, `tools/cars/sprite_study.py`), not for the solid. The "tube" has 0.56 of height, a rounded section
+  (`tools/cars/spritescan.py`, `tools/cars/sprite_study.py`), not for the solid. The "tube" has 0.56 of height, a rounded section
   with a narrowed roof,
-- **heights and side bands** from the side profile (`tools/cars/vehicle_profiles.py`, above) — `sill`, `belt`, `win_top`
+- **heights and side bands** from the side profile (`tools/cars/vehicle_types.py`, above) — `sill`, `belt`, `win_top`
   are levels in the section (`extra_levels`), and the materials follow the bands: sill `TRIM`, body `PAINT`, glass `GLASS`,
 - **`hypercar` shape** (`BODY_SHAPES[36]`, Schmidt): a low solid (0.58 of width, `belt` band 0.58) with **the whole
   cabin as a glass canyon** (`canopy` forced, `cabin_top_scale` 0.52 → a teardrop roof, `tub_top_scale` 0.88),
@@ -1789,7 +1806,7 @@ offset (`t0`/`t1`) — which is safe for most cars, but on the A-Type the table 
 length) in front of** the windscreen that the sprite draws: the model had the glass on the bonnet and the roof on half the car. For cars with a
 declared shape (`body_shape(number)` → `SpriteParts(..., trust_art=True)`) the artwork is the shape, and the table only adds what the sprite does not paint (e.g. a missing rear window band).
 
-**Lifting doors (`swing = "up"`).** The door opening frame in the game (`atlas_car_open`, `tools/cars/doors.py`) draws the panel
+**Lifting doors (`swing = "up"`).** The door opening frame in the game (`atlas_car_open`, `tools/cars/spritescan.py doors`) draws the panel
 either as a **thin line** sticking out of the side (doors on a vertical hinge — Romero, Bug, Z-Type), or as a **flat
 rectangle moved outwards, with the underside visible** (lifting doors — Schmidt, Furore GT): in top view it is a
 rectangle longer along the car than sticking out to the sides (`out_h > out_w`, width ≥ 5 px, fill ≥ 5·`out_h`).

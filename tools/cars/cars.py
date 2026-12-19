@@ -41,9 +41,6 @@ from PIL import Image
 import atlas
 import carparts
 import spritescan
-import spriterim
-import spritesections
-import vehicle_profiles
 import vehicle_types
 
 # The game's sprites are 64 pixels to a cell; the car table's sizes, offsets and the atlas rects are in those.
@@ -785,14 +782,14 @@ def main():
             art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)
             name, kind, style = vehicle_types.vehicle(number)
             cabin = parts.cabin
-            # The body as sections (tools/cars/spritesections.py): the average shape of the bonnet, the windscreen, the
+            # The body as sections (tools/cars/spritescan.py sections): the average shape of the bonnet, the windscreen, the
             # roof, the rear window and the tail, instead of the silhouette pixel by pixel. The builder lofts through
             # these numbers, so the dither of the art does not end up in the model.
-            cut = spritesections.sections(parts)
+            cut = spritescan.sections(parts)
             # The rim: the band of pixels just inside the silhouette, which is the visible side of the body (doors,
             # bumpers). The renderer rebuilds it from the sprite at load and puts it on the flanks; the study reads
             # the same measurement here, so the two can be compared.
-            rim = spriterim.rim(parts)
+            rim = spritescan.rim(parts)
             spec = {
                 "car": number,
                 "name": name,
@@ -860,7 +857,7 @@ def main():
                 # Where the game puts a pedestrian at this car's doors (car_info::doors, rx/ry in sprite pixels):
                 # the Blender builder hangs the door panels there (build_car.py: add_doors).
                 "door_px": info.get("door_px") or [],
-                # The doors as the sprite's own opening frames show them (tools/cars/doors.py --out doors.json beside the
+                # The doors as the sprite's own opening frames show them (tools/cars/spritescan.py doors --out doors.json beside the
                 # specs): the doorway's span along the body and the end the open door stays attached to. Absent for a
                 # door the game has no delta art for — the builder then falls back to the table's door positions.
                 "door_art": doors_measured.get(number, []),
@@ -872,9 +869,9 @@ def main():
                 "rim": {"depth_px": rim["depth_px"], "half_px": rim["half_px"], "ratio": rim["ratio"],
                         "band_px": rim["band_px"], "end_rear_px": rim["end_rear_px"],
                         "end_front_px": rim["end_front_px"]} if rim else None,
-                # The side elevation (tools/cars/vehicle_profiles.py): the heights a top-down sprite cannot show, guessed
+                # The side elevation (tools/cars/vehicle_types.py): the heights a top-down sprite cannot show, guessed
                 # per kind in one documented table, so the vertical layout is tunable instead of scattered literals.
-                "profile": vehicle_profiles.profile(kind, style),
+                "profile": vehicle_types.profile(kind, style),
             }
             with open(os.path.join(args.dump_spec, "car_spec_%03d.json" % number), "w", encoding="utf-8") as handle:
                 json.dump(spec, handle, indent=1)

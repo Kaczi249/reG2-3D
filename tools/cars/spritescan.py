@@ -1,4 +1,5 @@
-"""Splits a top-down car sprite into its parts: paint, glass, roof, tyres, lamps, chrome.
+"""Splits a top-down car sprite into its parts: paint, glass, roof, tyres, lamps, chrome — and measures the sections,
+the rim band and the door spans of the same sprite.
 
 The sprites are the only ground truth for the cars' shapes, so the model builder needs more than an outline: it needs to
 know where the cabin is, where the glass sits inside it, where the wheels are, and how tall the body reads at every
@@ -19,9 +20,38 @@ point. None of that is labelled in the data, so this module recovers it from the
    is sunk a little, which is what makes the windscreen read as a windscreen and not as a stripe.
 
 Everything is returned in the sprite's own pixels, plus masks a debug image can be drawn from, so the segmentation can
-be looked at instead of trusted. `python3 tools/cars/spritescan.py --cars ... --atlases ... --out ...` writes, for each
-car, the sprite next to its parts and a `parts.json` with the measurements.
+be looked at instead of trusted.
+
+`SpriteParts` is the coarse measurement; built on it, in this same module, are:
+
+* **sections** (`sections(parts)`) — the sprite as an ordered stack of sections along its length: the bonnet, the
+  windscreen, the roof, the rear window and the boot (a van has a nose, a roof and a tail, a bus is one long box), each
+  with its own extent and width profile — how wide it is at its ends and in the middle, how much it tapers, how round
+  the section's ends are — instead of one station per row of art (which copies the dither into the silhouette).
+* **rim** (`rim(parts)`, `side_strip`, `strip_image`) — the band of pixels just inside the silhouette, the visible
+  *side* of the car: shoulder shading, the door cut, the bumpers at the ends. The depth is measured per row from the
+  left and right edge (walking inwards to where the row reaches 8/10 of its bright level), clamped against its
+  neighbours and smoothed, then unwrapped into a strip the renderer puts on the model's flanks (`models3d_draw.cpp`,
+  `RimTexture`).
+* **doors** (`doors` command, `measure_door`, `door_side_from_table`) — where a car's doors are and what they hang on,
+  measured from the game's own door-opening frames. The game opens a door as a delta patch over the body sprite
+  (`Car_Door::AnimateOpening`, `atlas_car_open.*` written by `REG2_3D_DUMPATLAS`): pixels changed inside the silhouette
+  are the doorway (its row range gives `z0`/`z1`), pixels changed outside are the leaf, so the end of the opening
+  nearest the leaf is the **hinge** (`hinge_z`); a panel lying flat out from the flank is a lift door (`lift`). The
+  game's table (`car_info.num_doors`, `door_info {rx, ry}`) says how many doors a model has and where a pedestrian
+  enters; `rx` wraps by one cell, so `rx` = 64 is a door in the rear face and `rx` = 84 the side of a 40-pixel bus.
+
+Commands:
+
+    python3 tools/cars/spritescan.py --atlases ... --cars assets/specs/cars/cars.json --out dumped/parts
+    python3 tools/cars/spritescan.py sections --atlases ... --cars ... --only 50 [--json sections.json]
+    python3 tools/cars/spritescan.py rim --atlases ... --cars ... --out dumped/rim [--only 50]
+    python3 tools/cars/spritescan.py doors --dump /tmp/atlas --out assets/specs/cars/doors.json
+    python3 tools/cars/spritescan.py doors --spec assets/specs/cars          # print the table only
+
+The study that runs `sections` and `rim` over the whole roster is `tools/cars/sprite_study.py`.
 """
+
 
 import os
 import sys
@@ -31,12 +61,18 @@ import argparse
 import json
 import math
 import os
+import struct
 import sys
 from collections import deque
 
 import numpy as np
 from PIL import Image, ImageDraw
 
+import atlas
+import vehicle_types
+
+
+# ---- SpriteParts: the coarse masks and measurements of one sprite ----
 PAINT, DARK, BRIGHT, OTHER = 0, 1, 2, 3
 ROLE_COLOURS = [(0.80, 0.25, 0.20), (0.10, 0.10, 0.12), (0.95, 0.90, 0.45), (0.35, 0.45, 0.75)]
 
@@ -80,7 +116,7 @@ def _kmeans_quantile(points, k=5, iterations=12):
 def paint_base(rgb, mask):
     """The body paint without the baked light: k-means separates bright highlights and dark glass/tyres from the
     paint cluster; its chromaticity median is the colour the model should wear. One implementation shared by the
-    model specs (cars.py) and the per-pixel analyser (spritemap.py)."""
+    model specs (cars.py) and the per-pixel analyser (carparts.py)."""
     points = rgb[mask].astype(np.float32)
     if len(points) < 16:
         return np.array([0.7, 0.7, 0.7], np.float32), 0.7
@@ -1216,18 +1252,396 @@ class SpriteParts:
             "peak_height": round(self.peak_height, 3),
         }
 
+# ---- Sections along the length ----
+# The sections in the order they sit along a car, front (row 0) first. `nose` and `tail` are whatever is outside the
+# cabin: a bonnet, a boot, a flat bed, the end cap of a van.
+NAMES = ("nose", "windscreen", "roof", "rear_window", "tail", "body")
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+
+def row_spans(mask):
+    """For every row the art's first and last painted column (None where the row is empty)."""
+    height = mask.shape[0]
+    spans = [None] * height
+    for y in range(height):
+        xs = np.nonzero(mask[y])[0]
+        if len(xs):
+            spans[y] = (int(xs.min()), int(xs.max()))
+    return spans
+
+
+def _half(spans, y):
+    return 0.0 if spans[y] is None else (spans[y][1] - spans[y][0] + 1) * 0.5
+
+
+def _mean_half(spans, rows):
+    values = [_half(spans, y) for y in rows if 0 <= y < len(spans) and spans[y] is not None]
+    return float(np.mean(values)) if values else 0.0
+
+
+def layout_of(parts):
+    """Which shape family the measured bands make: a saloon has a windscreen *and* a rear window, a van or a truck
+    cab has a windscreen only, a box (a bus, a train, a tank) has neither: one long roof."""
+    cabin = parts.cabin or {}
+    roof, windscreen, rear = cabin.get("roof"), cabin.get("windscreen"), cabin.get("rear_window")
+    if not roof:
+        return "plain"
+    if cabin.get("canopy"):
+        return "canopy"
+    if windscreen and rear:
+        return "three-box"
+    if windscreen or rear:
+        return "cab-box"
+    return "box"
+
+
+def sections(parts):
+    """The sprite cut into sections along its length. Returns a dict:
+
+    `layout`   as `layout_of`: three-box / cab-box / box / canopy / plain
+    `sections` a list of {name, row0, row1, fraction, half (cells, mean), half_start/mid/end, half_max, taper},
+               in order from the front
+    `y_first`, `y_last`, `length_px`, `half_max` (cells) — the body's own extent
+    `axles`    the game's wheel offsets from the car table as fractions of the length, `wheel_rows` the tyre blobs
+               the scan found (a cross-check only: the blobs go missing on light tyres)
+    `corner`   how long the silhouette takes to reach its full width from each end (a fraction of the length): the
+               radius a modeller has to round the nose and the tail with
+    """
+    body = parts.body_mask
+    spans = row_spans(body)
+    ys = np.nonzero(body.any(axis=1))[0]
+    if not len(ys):
+        return None
+    y_first, y_last = int(ys.min()), int(ys.max())
+    length = y_last - y_first + 1
+    cell_x = float(parts.info["w"]) / 64.0 / parts.width if parts.info else 1.0
+    cabin = parts.cabin or {}
+    roof = cabin.get("roof")
+    windscreen = cabin.get("windscreen")
+    rear = cabin.get("rear_window")
+
+    # The row bands: whatever the centre line gave; a car with no measured band is one section.
+    bands = {}
+    if roof:
+        before = windscreen[0] if windscreen else roof[0]
+        bands["nose"] = (y_first, before - 1)
+        if windscreen:
+            bands["windscreen"] = tuple(windscreen)
+        bands["roof"] = tuple(roof)
+        if rear:
+            bands["rear_window"] = tuple(rear)
+        after = rear[1] if rear else roof[1]
+        bands["tail"] = (after + 1, y_last)
+    else:
+        # Nothing measured along the centre line (a bus, a train, a tank): the body is one section, not a guess.
+        bands["body"] = (y_first, y_last)
+
+    out = []
+    for name in NAMES:
+        band = bands.get(name)
+        if band is None:
+            continue
+        row0, row1 = max(y_first, band[0]), min(y_last, band[1])
+        if row1 < row0:
+            continue
+        rows = list(range(row0, row1 + 1))
+        start = _mean_half(spans, rows[:max(1, len(rows) // 5)])
+        end = _mean_half(spans, rows[-max(1, len(rows) // 5):])
+        middle = _mean_half(spans, rows[len(rows) // 3:max(len(rows) // 3 + 1, 2 * len(rows) // 3)])
+        out.append({
+            "name": name,
+            "row0": int(row0),
+            "row1": int(row1),
+            "fraction": round(len(rows) / float(length), 4),
+            "half": round(_mean_half(spans, rows) * cell_x, 4),
+            "half_start": round(start * cell_x, 4),
+            "half_mid": round(middle * cell_x, 4),
+            "half_end": round(end * cell_x, 4),
+            "half_max": round(max(_half(spans, y) for y in rows) * cell_x, 4),
+            "taper": round((end - start) / max(1.0, _mean_half(spans, rows)), 3),
+        })
+
+    half_max = max(_half(spans, y) for y in range(y_first, y_last + 1)) * cell_x
+    # The corner of the plan: how many rows in from the end the silhouette takes to reach 95 % of the width the body
+    # has a sixth of the way in. A pointed nose (a sports car) needs a long radius, a van's a short one.
+    body_half = _half(spans, y_first + max(1, int(length / 6.0))) * cell_x
+    corner = {}
+    for label, rows in (("front", range(y_first, y_last + 1)), ("rear", range(y_last, y_first - 1, -1))):
+        reach = None
+        for step, y in enumerate(rows):
+            if _half(spans, y) * cell_x >= 0.95 * max(body_half, 1e-6):
+                reach = step
+                break
+        corner[label] = round((reach if reach is not None else 0) / float(length), 4)
+
+    # The axles: the game's own wheel offsets from the table, as fractions of the body's length (they are the ones
+    # the physics and the model's wheels use; the tyre blobs the scan finds are only a cross-check).
+    axles = []
+    if parts.info and parts.info.get("h"):
+        scale_rows = parts.height / float(parts.info["h"])
+        for key in ("front_wheel", "rear_wheel"):
+            if key in parts.info:
+                row = parts.height * 0.5 - parts.info[key] * scale_rows
+                axles.append(round((row - y_first) / float(length), 4))
+    wheel_rows = sorted(round((w["y"] - y_first) / float(length), 4) for w in parts.wheels)
+    return {
+        "layout": layout_of(parts),
+        "sections": out,
+        "y_first": y_first,
+        "y_last": y_last,
+        "length_px": length,
+        "half_max": round(half_max, 4),
+        "corner": corner,
+        "axles": sorted(axles),
+        "wheel_rows": wheel_rows,
+    }
+
+
+def section_at(measured, row):
+    """The section a sprite row falls in (None outside the body)."""
+    for s in measured["sections"]:
+        if s["row0"] <= row <= s["row1"]:
+            return s
+    return None
+
+
+def describe(measured):
+    """One line of text, for the study's report: the sections and their fractions of the length."""
+    return "  ".join("%s %.0f%%" % (s["name"][:5], 100.0 * s["fraction"]) for s in measured["sections"])
+
+# ---- The rim band just inside the silhouette ----
+# How many columns a preview strip has by default. The renderer does not use a constant: its strip is as wide as the
+# band the sprite was measured to have (`band_px`, clamped to BAND_MIN..BAND_MAX), and this is the same rule.
+STRIP_COLUMNS = 16
+BAND_MIN = 2
+BAND_MAX = 24
+
+
+def band_size(depths):
+    """The band's width in pixels: the median of the measured depths, clamped to BAND_MIN..BAND_MAX. A few odd rows
+    must not set the strip's width for the whole sprite (the renderer's BandSize)."""
+    values = sorted(int(v) for v in depths if v > 0)
+    if not values:
+        return 0
+    return max(BAND_MIN, min(BAND_MAX, values[len(values) // 2]))
+
+
+def rim_depths(parts):
+    """For every body row the depth of the rim band from the left and the right silhouette edge, in pixels.
+
+    The band ends where the row becomes as bright as the top (the roof/bonnet surface): walking inward from the
+    edge, the first pixel that reaches 8/10 of the row's own bright level is the top surface. The bright level is a
+    high percentile of the row (the roof is the brightest part), and a row that is dark all the way across (a night
+    sprite, a black car, the truck's radiator) has no contrast to walk against: there the band is taken as a
+    fixed share of the row's half width, which is what the cars average out to."""
+    lum = luminance(parts.rgb)
+    mask = parts.body_mask
+    height = mask.shape[0]
+    left = np.zeros(height, int)
+    right = np.zeros(height, int)
+    for y in range(height):
+        xs = np.nonzero(mask[y])[0]
+        if len(xs) < 6:
+            continue
+        x0, x1 = int(xs.min()), int(xs.max())
+        row = lum[y, x0:x1 + 1]
+        top = float(np.percentile(row, 85))
+        span = len(row)
+        if top < 0.16:
+            fixed = int(round(span * 0.15))
+            left[y] = right[y] = fixed
+            continue
+        limit = max(2, int(span * 0.45))
+        k = 0
+        while k < limit and row[k] < 0.8 * top:
+            k += 1
+        j = 0
+        while j < limit and row[span - 1 - j] < 0.8 * top:
+            j += 1
+        left[y] = max(1, k)
+        right[y] = max(1, j)
+    return _smooth_depths(_clamp_depths(left)), _smooth_depths(_clamp_depths(right))
+
+
+def _clamp_depths(depths, window=11, factor=2):
+    """A depth that jumps away from its neighbours is the measure slipping (a seam, a highlight, a corner where the
+    row is short): it is clamped to `factor` times the local median, so only the pixels worth stretching make it into
+    the band. The renderer's ClampDepth does the same."""
+    out = depths.copy()
+    half = window // 2
+    for y in range(len(depths)):
+        if depths[y] <= 0:
+            continue
+        near = [depths[j] for j in range(max(0, y - half), min(len(depths), y + half + 1)) if depths[j] > 0]
+        if not near:
+            continue
+        limit = max(BAND_MIN, int(sorted(near)[len(near) // 2]) * factor)
+        out[y] = min(max(1, int(out[y])), limit)
+    return out
+
+
+def _smooth_depths(depths, window=5):
+    """The depth averaged along the length. The per-row threshold is noisy — a seam, a highlight or the dither of
+    the art moves it by a pixel or two from row to row — and a jump in the depth is a visible step in the flank
+    texture, so the band the model samples is a smoothed one (the renderer's BuildRimStrip does the same)."""
+    out = depths.copy()
+    half = window // 2
+    for y in range(len(depths)):
+        if depths[y] <= 0:
+            continue
+        near = [depths[j] for j in range(max(0, y - half), min(len(depths), y + half + 1)) if depths[j] > 0]
+        out[y] = int(round(sum(near) / float(len(near))))
+    return out
+
+
+def rim(parts):
+    """The rim measurement of one sprite: per-row depth, its median and the median share of the half width."""
+    left, right = rim_depths(parts)
+    mask = parts.body_mask
+    rows = []
+    for y in range(mask.shape[0]):
+        xs = np.nonzero(mask[y])[0]
+        if len(xs) < 6:
+            continue
+        rows.append((y, int(xs.min()), int(xs.max()), int(left[y]), int(right[y])))
+    if not rows:
+        return None
+    depths = [max(a, b) for _y, _x0, _x1, a, b in rows]
+    halves = [(x1 - x0 + 1) * 0.5 for _y, x0, x1, _a, _b in rows]
+    median_depth = float(np.median(depths))
+    median_half = float(np.median(halves))
+    # The ends are the same measure taken down the columns: the band just inside the first row of the art (the rear)
+    # and just inside its last row (the front). Transposing the arrays lets the row measure do it.
+    class _Columns:
+        pass
+    columns = _Columns()
+    columns.rgb = np.ascontiguousarray(parts.rgb.transpose(1, 0, 2))
+    columns.body_mask = np.ascontiguousarray(parts.body_mask.T)
+    rear_depths, front_depths = rim_depths(columns)
+    return {
+        "depth_px": round(median_depth, 2),
+        "half_px": round(median_half, 2),
+        "ratio": round(median_depth / max(1.0, median_half), 3),
+        "band_px": band_size(depths),
+        "end_rear_px": band_size(rear_depths),
+        "end_front_px": band_size(front_depths),
+        "rows": rows,
+    }
+
+
+def side_strip(parts, measured, columns=STRIP_COLUMNS, side="left"):
+    """The rim band unwrapped into an image: `columns` wide (0 = the outermost pixel, columns-1 = where the top
+    starts) and one row per sprite row. This is what the flank of the model samples."""
+    mask = parts.body_mask
+    rgba = np.clip(parts.rgb * 255.0, 0, 255).astype(np.uint8)
+    height = mask.shape[0]
+    strip = np.zeros((height, columns, 3), np.uint8)
+    for y, x0, x1, dl, dr in measured["rows"]:
+        depth = dl if side == "left" else dr
+        for k in range(columns):
+            t = k / float(columns - 1)
+            if side == "left":
+                x = int(round(x0 + t * max(0, depth - 1)))
+            else:
+                x = int(round(x1 - t * max(0, depth - 1)))
+            strip[y, k] = rgba[y, min(x1, max(x0, x))]
+    return strip
+
+
+def strip_image(parts, measured, scale=4):
+    """Both sides of the rim side by side, as a picture to look at: bottom of the picture = the outer edge."""
+    left = side_strip(parts, measured, side="left")
+    right = side_strip(parts, measured, side="right")
+    h, w, _ = left.shape
+    strip = np.zeros((h, w * 2 + 2, 3), np.uint8)
+    strip[:, :w] = left
+    strip[:, w + 2:] = right
+    # Bottom-up: the outer edge of the body at the bottom of the image (where a flank's sill sits).
+    img = Image.fromarray(strip[::-1]).resize(((w * 2 + 2) * scale, h * scale), Image.NEAREST)
+    return img
+
+# ---- Door spans from the game's own opening frames ----
+PIXELS_PER_CELL = 64.0
+
+
+def read_page(path):
+    with open(path, "rb") as handle:
+        magic = handle.read(4)
+        if magic != b"RGBA":
+            raise ValueError("%s: not an RGBA page" % path)
+        width, height = struct.unpack("<II", handle.read(8))
+        return Image.frombytes("RGBA", (width, height), handle.read(width * height * 4))
+
+
+class Atlas:
+    def __init__(self, folder, name):
+        self.image = read_page(os.path.join(folder, "atlas_%s.rgba" % name))
+        with open(os.path.join(folder, "atlas_%s.json" % name), "r", encoding="utf-8") as handle:
+            self.rects = {entry["name"]: entry for entry in json.load(handle)["sprites"]}
+
+    def crop(self, name):
+        entry = self.rects.get(name)
+        if not entry:
+            return None
+        return np.asarray(self.image.crop((entry["x"], entry["y"], entry["x"] + entry["w"],
+                                           entry["y"] + entry["h"]))).astype(np.int16)
+
+
+def measure_door(base, opened):
+    """(rows, hinge_row, side) of one door from the closed and the fully open picture of the same body."""
+    if base is None or opened is None or base.shape != opened.shape:
+        return None
+    changed = np.abs(opened - base).sum(2) > 30
+    if not changed.any():
+        return None
+    height, width = changed.shape
+    opaque = base[:, :, 3] > 0
+    inside = changed & opaque
+    outside = changed & ~opaque
+    if not inside.any():
+        return None
+    rows = np.where(inside.any(axis=1))[0]
+    cols = np.where(inside.any(axis=0))[0]
+    side = "right" if cols.mean() > width * 0.5 else "left"
+    lift = False
+    if outside.any():
+        swing_rows = np.where(outside.any(axis=1))[0]
+        swing = (swing_rows.min() + swing_rows.max()) * 0.5
+        hinge = int(rows.max()) if abs(swing - rows.max()) < abs(swing - rows.min()) else int(rows.min())
+        # A door that lifts instead of swinging out on a vertical hinge: the frames draw the panel lying flat, out
+        # from the flank, with its underside towards the camera (the Schmidt's cream panel). In plan that is a
+        # rectangle longer along the body than it stands out of it, wide enough to be a panel and not the door's own
+        # edge. A hinged door at the same frame shows its edge: a long, thin line. Measured on the outermost frame,
+        # so the flag comes from the art and not from a list of models.
+        swing_cols = np.where(outside.any(axis=0))[0]
+        out_w = int(swing_cols.max() - swing_cols.min() + 1)
+        out_h = int(swing_rows.max() - swing_rows.min() + 1)
+        lift = bool(out_h > out_w and out_w >= 5 and int(outside.sum()) >= 5 * out_h)
+    else:
+        hinge = int(rows.max())
+    return {"row0": int(rows.min()), "row1": int(rows.max()), "hinge_row": hinge, "side": side,
+            "art_h": int(height), "art_w": int(width), "lift": lift}
+
+
+def door_side_from_table(entry, sprite_width_px):
+    """The side the game's own door_info says: `rx` is the side coordinate, wrapped by one cell."""
+    rx, ry = entry
+    while rx >= 64:
+        rx -= 64
+    while rx <= -64:
+        rx += 64
+    if rx == 0:
+        return "rear", rx, ry
+    return ("right" if rx > 0 else "left"), rx, ry
+
+def main_scan(argv=None):
+    parser = argparse.ArgumentParser(prog="spritescan.py", description="Splits a top-down car sprite into its parts.")
     parser.add_argument("--atlases", required=True)
     parser.add_argument("--cars", required=True)
     parser.add_argument("--out", required=True)
     parser.add_argument("--only", default="")
     parser.add_argument("--scale", type=int, default=4)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     os.makedirs(args.out, exist_ok=True)
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-    import atlas
 
     table = {int(car["car"]): car for car in json.load(open(args.cars, encoding="utf-8"))["cars"]}
     sprites = atlas.load_atlas(args.atlases)
@@ -1259,5 +1673,155 @@ def main():
     print("%d sprites analysed" % len(report))
 
 
+def main_sections(argv=None):
+    parser = argparse.ArgumentParser(prog="spritescan.py sections", description="The sprite as sections along its length.")
+    parser.add_argument("--atlases", required=True)
+    parser.add_argument("--cars", required=True)
+    parser.add_argument("--only", default="")
+    parser.add_argument("--json", default="", help="write the measurement of every car into this file")
+    args = parser.parse_args(argv)
+
+    table = {int(car["car"]): car for car in json.load(open(args.cars, encoding="utf-8"))["cars"]}
+    sprites = atlas.load_atlas(args.atlases)
+    wanted = {int(v) for v in args.only.split(",") if v.strip()} if args.only else None
+    report = {}
+    for number in sorted(table):
+        if wanted is not None and number not in wanted:
+            continue
+        info = table[number]
+        sprite = sprites.get(info["sprite"])
+        if sprite is None:
+            continue
+        art, _w, _h = atlas.art_box(sprite)
+        parts = SpriteParts(art, info)
+        measured = sections(parts)
+        name, kind, style = vehicle_types.vehicle(number)
+        report[number] = measured
+        print("%3d %-20s %-8s %-9s %s  corner %.2f/%.2f  axles %s" % (
+            number, name[:20], kind, style, describe(measured),
+            measured["corner"]["front"], measured["corner"]["rear"],
+            ",".join("%.2f" % r for r in measured["axles"])))
+    if args.json:
+        os.makedirs(os.path.dirname(os.path.abspath(args.json)), exist_ok=True)
+        with open(args.json, "w", encoding="utf-8") as handle:
+            json.dump(report, handle, indent=1)
+        print("%d cars -> %s" % (len(report), args.json))
+
+
+def main_rim(argv=None):
+    parser = argparse.ArgumentParser(prog="spritescan.py rim", description="The rim band just inside the silhouette.")
+    parser.add_argument("--atlases", required=True)
+    parser.add_argument("--cars", required=True)
+    parser.add_argument("--out", required=True)
+    parser.add_argument("--only", default="")
+    args = parser.parse_args(argv)
+    os.makedirs(args.out, exist_ok=True)
+    table = {int(car["car"]): car for car in json.load(open(args.cars, encoding="utf-8"))["cars"]}
+    sprites = atlas.load_atlas(args.atlases)
+    wanted = {int(v) for v in args.only.split(",") if v.strip()} if args.only else None
+    report = {}
+    for number in sorted(table):
+        if wanted is not None and number not in wanted:
+            continue
+        info = table[number]
+        sprite = sprites.get(info["sprite"])
+        if sprite is None:
+            continue
+        art, _w, _h = atlas.art_box(sprite)
+        parts = SpriteParts(art, info)
+        measured = rim(parts)
+        if measured is None:
+            continue
+        strip_image(parts, measured).save(os.path.join(args.out, "rim_%03d.png" % number))
+        report[number] = {k: v for k, v in measured.items() if k != "rows"}
+        print("%3d rim %5.1f px of half %5.1f px (%.2f)" % (number, measured["depth_px"], measured["half_px"],
+                                                              measured["ratio"]))
+    with open(os.path.join(args.out, "rim.json"), "w", encoding="utf-8") as handle:
+        json.dump(report, handle, indent=1)
+    print("%d sprites -> %s" % (len(report), args.out))
+
+
+def main_doors(argv=None):
+    parser = argparse.ArgumentParser(prog="spritescan.py doors", description="Door spans measured from the opening frames.")
+    parser.add_argument("--dump", default="", help="folder with atlas_car.* and atlas_car_open.* (the game's dump)")
+    parser.add_argument("--cars", default="assets/specs/cars/cars.json", help="cars.json from REG2_3D_CARDBG")
+    parser.add_argument("--spec", default="", help="folder of car_spec_NNN.json (prints the table, no dump needed)")
+    parser.add_argument("--out", default="", help="write the measurements to this JSON")
+    args = parser.parse_args(argv)
+
+    table = {}
+    if os.path.exists(args.cars):
+        with open(args.cars, "r", encoding="utf-8") as handle:
+            table = {int(car["car"]): car for car in json.load(handle)["cars"]}
+
+    if args.dump:
+        base_atlas = Atlas(args.dump, "car")
+        open_atlas = Atlas(args.dump, "car_open")
+    else:
+        base_atlas = open_atlas = None
+
+    out = {}
+    for number in sorted(table):
+        car = table[number]
+        doors = car.get("doors", 0)
+        entries = car.get("door_px") or []
+        rows = []
+        for index in range(min(doors, 4)):
+            entry = entries[index] if index < len(entries) else (0, 0)
+            side, rx, ry = door_side_from_table(entry, car["w"])
+            record = {"door": index, "side": side, "rx": rx, "ry": ry}
+            if base_atlas is not None and side in ("left", "right"):
+                base = base_atlas.crop("car_%03d_p2_r0" % car["sprite"])
+                opened = open_atlas.crop("open_%03d_d%d_f4" % (number, index))
+                measured = measure_door(base, opened)
+                if measured:
+                    record.update(measured)
+                    # Sprite row 0 is the car's rear (Draw::DrawFigure puts uv (0,0) at the left-rear corner), and the
+                    # model's length runs along z with the front at -z: z = +length/2 at row 0.
+                    # The model's length spans the sprite's *solid* silhouette (tools/atlas/atlas.py art_box: a texel below
+                    # alpha 0x80 is transparent to the renderer, so the faint halo of the sprite's own drop shadow is
+                    # not part of the car). Rows are therefore measured from the top of that box, not of the canvas.
+                    base_rows = np.where((base[:, :, 3] >= 128).any(axis=1))[0]
+                    box_y0 = int(base_rows.min()) if len(base_rows) else 0
+                    height = int(base_rows.max() - box_y0 + 1) if len(base_rows) else measured["art_h"]
+                    length = car["h"] / PIXELS_PER_CELL
+                    span_rows = measured["row1"] - measured["row0"] + 1
+                    record["length_px"] = span_rows
+                    record["z0"] = round(length * 0.5 - (measured["row1"] - box_y0 + 1) / height * length, 4)
+                    record["z1"] = round(length * 0.5 - (measured["row0"] - box_y0) / height * length, 4)
+                    record["hinge_z"] = round(length * 0.5 - (measured["hinge_row"] - box_y0 + 0.5) / height * length, 4)
+            rows.append(record)
+        out[number] = rows
+
+    if args.spec or not args.dump:
+        print("%-4s %-18s %-4s %-6s %-9s %-9s %s" % ("car", "name", "door", "side", "rows", "hinge", "length"))
+        for number in sorted(out):
+            for record in out[number]:
+                print("%-4d %-18s %-4d %-6s %-9s %-9s %s" % (
+                    number, "", record["door"], record["side"],
+                    "%d..%d" % (record["row0"], record["row1"]) if "row0" in record else "-",
+                    record.get("hinge_row", "-"),
+                    ("%d px / %.2f cells" % (record["length_px"], record["length_px"] * (out and 1 or 1)))
+                    if "length_px" in record else "-"))
+
+    if args.out:
+        os.makedirs(os.path.dirname(args.out) or ".", exist_ok=True)
+        with open(args.out, "w", encoding="utf-8") as handle:
+            json.dump({"doors": {str(k): v for k, v in sorted(out.items())}}, handle, indent=1)
+        print("%d cars measured -> %s" % (len(out), args.out))
+    return 0
+
+
+COMMANDS = {"scan": main_scan, "sections": main_sections, "rim": main_rim, "doors": main_doors}
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    command = argv[0] if argv and argv[0] in COMMANDS else "scan"
+    if argv and argv[0] in COMMANDS:
+        argv = argv[1:]
+    return COMMANDS[command](argv)
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

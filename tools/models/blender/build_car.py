@@ -167,7 +167,7 @@ door_swing = (spec.get("shape") or {}).get("doors") or ""
 def door_spans():
     """Where this car's doors are: the game's own door table (`door_px` = `door_info {rx, ry}` in sprite pixels from
     the car's centre) says how many there are and where a pedestrian stands to enter; the sprite's own opening
-    frames — `door_art`, measured by `tools/doors.py` from the game's door deltas — say where the doorway begins and
+    frames — `door_art`, measured by `tools/cars/spritescan.py doors` from the game's door deltas — say where the doorway begins and
     ends along the body and which end the door hangs on.
 
     `side` is +1 (the car's right), -1 (its left) or 0 for a door in the rear face (a van's or a truck's back doors:
@@ -233,7 +233,7 @@ def door_spans():
                 spans.append({"index": index, "side": side, "z0": z0, "z1": z1, "hinge_z": hinge,
                               "hinge_rear": abs(hinge - z1) < abs(hinge - z0), "measured": bool(measured),
                               "art_span": art_span,
-                              # A door the game's own frames draw lying flat (tools/doors.py) lifts about the roof
+                              # A door the game's own frames draw lying flat (tools/cars/spritescan.py doors) lifts about the roof
                               # line — where the car's shape says its doors lift (vehicle_types.DOOR_SWINGS).
                               "lift": lifting})
     # The game's own door frames overlap by a few centimetres on some bodies (the delta art of one door bleeds
@@ -413,7 +413,7 @@ def clamp(v, lo, hi):
 # The stations are the sprite's half widths, each the median of the art rows between its two neighbours (see
 # tools/cars.py sample_rows), so the body keeps the outline the artist drew — the waist of a coupe, the taper of a
 # nose — while a one-row dither or a notch (a wheel arch, a door handle) cannot dent it. The fitted sections the
-# spec also carries (tools/spritesections.py) are for reading the art, not for the body: they flattened a third of
+# spec also carries (tools/cars/spritescan.py sections) are for reading the art, not for the body: they flattened a third of
 # the sprite's width changes away (a coupe's waist turned into the roof's straight taper, Jefferson 31 lost 4 % IoU,
 # the tow truck's bed 3 %).
 # The measured outline is one station per measured row — 25 for a coupe — and every station is a ring of the loft
@@ -2185,7 +2185,7 @@ def build_beetle():
     standing proud over the wheels and a round headlight on each front fender.
 
     The sprite is the plan only. Its rows give the top line's own stations (bonnet, windscreen, roof, rear window,
-    tail — tools/spritesections.py), and the dome is what a Beetle's side elevation is: no separate boot, no flat
+    tail — tools/cars/spritescan.py sections), and the dome is what a Beetle's side elevation is: no separate boot, no flat
     roof slab, no upright greenhouse on a tube. The three-quarter view is where the old three-box body read as a
     van, so the roof and the tail are the whole point of that profile."""
     prof = spec.get("profile") or {}
@@ -3361,7 +3361,7 @@ def build_onebox(bus_style=True):
         params["window"] = "none"
     if style in ("hotdog_noprop",) and kind == "van":
         params = dict(params)
-    # The side elevation comes from the kind's profile (tools/vehicle_profiles.py, carried by the spec): the heights
+    # The side elevation comes from the kind's profile (tools/cars/vehicle_types.py, carried by the spec): the heights
     # are guesses the art cannot give, written down in one table per kind — the heights, the sill, the belt line,
     # the window band and the cab's rake. Older specs without a profile fall back on the kind's own defaults.
     prof = spec.get("profile") or {}
@@ -3901,10 +3901,10 @@ def build_cabbox():
     cab_frac_front, cab_frac_back = setup["cab"]
     if style_cab is not None:
         cab_frac_back = style_cab + 0.02
-    # The cab's side elevation comes from the kind's profile (tools/vehicle_profiles.py): the belt line and the
+    # The cab's side elevation comes from the kind's profile (tools/cars/vehicle_types.py): the belt line and the
     # window band are guesses the top-down art cannot give, written down per kind instead of as literals here.
     prof = spec.get("profile") or {}
-    # The kind's profile carries the height (tools/vehicle_profiles.py): a truck that comes out too tall clips into the
+    # The kind's profile carries the height (tools/cars/vehicle_types.py): a truck that comes out too tall clips into the
     # underside of a footbridge or an overpass deck, so the whole kind is lowered in one place, not per car.
     car_height = clamp(prof.get("height", setup["height"]) * width * 1.05, 0.28, 0.86)
     cab_top = base + (car_height - base) * setup["cab_top"]
@@ -4299,7 +4299,7 @@ def build_tractor():
     z_nose = stations_z[0]
     z_tail = stations_z[-1]
 
-    # The sprite's own measured screens (tools/spritesections): the windscreen band is the front of the cab and the
+    # The sprite's own measured screens (tools/cars/spritescan.py sections): the windscreen band is the front of the cab and the
     # rear window band its back, so the cab stands where the art draws it and the bonnet ends where it starts.
     glass = spec.get("glass") or {}
     art_rows = float(art_h)
@@ -4648,7 +4648,7 @@ def add_doors():
 
 
 # A door whose art hangs on the rear edge of its panel (a bus's front door, a van's back doors): the renderer reads
-# the hinge end from the material's `extras`, so the model says which end the panel swings about (tools/doors.py
+# the hinge end from the material's `extras`, so the model says which end the panel swings about (tools/cars/spritescan.py doors
 # measured it from the sprite's own opening frames).
 for span in DOORS:
     if not span.get("hinge_rear"):

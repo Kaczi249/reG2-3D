@@ -246,3 +246,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 296: `build_car.py` — `screen_bow_warp` on the one-box/cab/tractor windscreens (`add_screen_glass_panel(..., follow=True)`),
   door-span overlap split at the midpoint / measured wins (cars 12, 18, 33, 42, 63, 69, 76 rebuilt); `carcheck.py`
   `door` column + `DOOR_SPAN_TOL = 0.030` (83 cars, 0 flagged).
+- 297: `tools/cars/` consolidated 12 → 5 files by topic (`spritescan.py` = parts + sections + rim + doors; `carparts.py` =
+  parts + paint map; `vehicle_types.py` = roster + profiles; `sprite_study.py` = study + anatomy + sheet; `cars.py`);
+  old commands become subcommands, outputs verified bit-identical, 83 specs regenerate equal.
