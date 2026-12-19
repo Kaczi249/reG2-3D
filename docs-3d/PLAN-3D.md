@@ -249,3 +249,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 297: `tools/cars/` consolidated 12 → 5 files by topic (`spritescan.py` = parts + sections + rim + doors; `carparts.py` =
   parts + paint map; `vehicle_types.py` = roster + profiles; `sprite_study.py` = study + anatomy + sheet; `cars.py`);
   old commands become subcommands, outputs verified bit-identical, 83 specs regenerate equal.
+- 298: `build_car.py` hardened — `validate_spec` (required fields, finite/positive numbers, >= 2 stations, known
+  kind, table numbers), ragged glass grid raises, `check_mesh` (abort on empty/non-finite/bad material slot; log
+  zero-area/boundary/non-manifold), export mkdir + result/file check; 10 negative spec tests exit 1 with the field;
+  all 83 rebuilt byte-identical, carcheck 0 flagged.

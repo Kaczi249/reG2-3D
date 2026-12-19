@@ -8890,6 +8890,12 @@ The user's list from the end of turn 259 with what the sessions since then found
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
     (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
 
+25. **OPEN — `build_car.py` follow-ups from the turn 298 review**: the module globals (`kind`, `style`, `width`,
+    `length`, `base`, `belt_line`, `window_top`, `cabin_half`, `DOORS`, `WHEEL_RADIUS`) still make the builders
+    order-dependent; a `CarBuilder` holding the spec/state is the gradual refactor the review asks for (not a rewrite
+    of the algorithms). Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
+    for the geometry helpers (the negative spec tests of turn 298 are a Blender-script run, not committed tests).
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -10014,3 +10020,36 @@ files take the old tool name as their first argument with the same flags, and th
   `--prior-out`), `car_anatomy`, `atlas_sheet` — `diff -rq` clean on every output file; `cars.py --dump-spec`
   regenerated all 83 `car_spec_NNN.json` equal to the committed ones (`doors.json` beside them). `python3 -m
   compileall tools/cars`, `carcheck.py` and `audit_car_models.py`: unchanged.
+
+## Turn 298 — `build_car.py` hardening: spec validation, glass-grid check, mesh check and a safe export
+
+The second review of `tools/models/blender/build_car.py` (input robustness 5/10, "hardening the generator first") was
+checked against the tree. Its P1/P2 items were real: the spec fields were read bare (`spec["size_px"]` → KeyError),
+`stations_count - 1` divided by zero for a one-station spec, `add_glass_panel` indexed `grid[0]` without checking the
+rows, nothing checked the finished mesh, and the export neither created the folder nor checked its result.
+
+- **`validate_spec()`** (right after the spec is loaded, before `read_factory_settings`): required
+  `size_px`/`art_px`/`cells_per_px`/`station_half_widths_px`; both entries of the pairs finite and positive; at least
+  two stations (this is what kept `stations_count - 1` safe); every station `[row, half_width]` a finite pair, half
+  width > 0, rows strictly increasing; `type` one of the 17 known kinds (`KNOWN_KINDS`); `table` an object whose
+  `front_window`/`rear_window`/`front_wheel`/`rear_wheel`, when present, are finite. Errors are `SystemExit` with the
+  spec path and field name. **Negative tests** (10 mutated copies of `car_spec_000.json`, Blender
+  `--python-exit-code 1`): missing field, 1 station, 0 stations, zero width, unknown type, negative half width, string
+  half width, zero `cells_per_px`, NaN `front_wheel`, equal consecutive rows — all exit **1** with the named field, no
+  traceback.
+- **`add_glass_panel`**: returns on an empty grid and raises `ValueError` on a ragged one (row lengths differ) rather
+  than silently letting the loops index short rows.
+- **`check_mesh()`** (on the finished bmesh, before `to_mesh`): aborts on an empty mesh, non-finite vertex
+  coordinates or a face whose material index is not a real slot; counts zero-area faces, boundary edges and
+  non-manifold edges (>2 faces; boundary edges are normal, the glass panes are open sheets). The `built …` line now
+  prints them: 83 cars, **0 zero-area, 0 non-manifold, 79 671 boundary edges**, faces 854–3299.
+- **Export**: `os.path.abspath(glb_out)`, creates the output folder (clean message on `OSError`), wraps the glTF
+  operator in try/except and fails when the operator did not return `FINISHED` or the file is missing/empty. Tested:
+  a nonexistent output folder is created and the file written; `/proc/nope/...` exits 1 with the folder in the message.
+- **`add_doors()`** (a no-op wrapper; doors are cut from the loft faces in the builders) removed; its explanation is
+  now a comment over the hinge/swing extras.
+- **Verified**: all 83 models rebuilt with `--python-exit-code 1` — all succeed, **every `.glb` byte-identical** to the
+  committed one (no geometry change); `carcheck.py` 83 cars 0 flagged; `audit_car_models.py` the same 8 trailer
+  overhangs.
+- **Not done from the review (open, item 25)**: the `CarBuilder` class to replace the module globals, generation
+  timings, and a Python unit-test file for the geometry functions.

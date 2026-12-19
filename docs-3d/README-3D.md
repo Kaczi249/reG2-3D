@@ -1746,6 +1746,15 @@ blender -b --factory-startup --python tools/models/blender/build_car.py -- \
     assets/specs/cars/car_spec_002.json assets/models/cars/car_002.glb
 ```
 
+- **input validation and the build log (turn 298).** `validate_spec()` runs before any geometry and names the bad
+  field: a missing `size_px` / `art_px` / `cells_per_px` / `station_half_widths_px`, a non-positive or non-finite
+  value, a station half width ≤ 0 or rows not increasing, fewer than two stations (which also keeps
+  `stations_count - 1` in the station z formula safe), an unknown `type`, a malformed `table`. The finished bmesh
+  is checked before export (`check_mesh()`): an empty mesh, non-finite vertex coordinates or a face on a material
+  slot that does not exist abort the build; zero-area faces, boundary edges and non-manifold edges are counted in
+  the `built …` line (fleet: 0 zero-area, 0 non-manifold, ~80k boundary edges from the open glass panes).
+  `add_glass_panel` raises on a ragged grid instead of indexing off the first row. The export makes the output
+  folder, catches an exporter failure and verifies the file was written and is non-empty.
 - **body = loft through silhouette stations** (turn 155: **thinned to what the outline needs** —
   `simplify_profile()`, Ramer–Douglas–Peucker on (z, half-width) with a tolerance of 0.004 cell ≈ half a pixel of the
   sprite, leaves 44 % of the 25 measured stations; `dense_z()` then densifies **only** within the wheel arch extent, and

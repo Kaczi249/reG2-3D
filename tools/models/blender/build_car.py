@@ -26,6 +26,60 @@ spec_path, glb_out = args[0], args[1]
 with open(spec_path, "r", encoding="utf-8") as handle:
     spec = json.load(handle)
 
+# The vehicle kinds the builders know: `build_tank`/`build_trailer`/`build_tractor`/`build_cabbox`/`build_onebox`/
+# `build_beetle` and the three-box builders for the rest (`tools/cars/vehicle_types.py` VEHICLES).
+KNOWN_KINDS = ("car", "sports", "compact", "limo", "beetle", "van", "bus", "apc", "buggy", "train", "wreck",
+               "truck", "tow", "pickup", "tractor", "trailer", "tank")
+
+
+def _finite(value, what):
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value):
+        raise SystemExit("%s: %s must be a finite number, got %r" % (spec_path, what, value))
+    return float(value)
+
+
+def validate_spec(vehicle):
+    """Checks the fields every builder reads before any geometry is made: a missing or malformed field is named in
+    the error instead of surfacing as a KeyError or a division by zero deep inside a builder."""
+    for key in ("size_px", "art_px", "cells_per_px", "station_half_widths_px"):
+        if key not in vehicle:
+            raise SystemExit("%s: missing spec field %r" % (spec_path, key))
+    kind_name = vehicle.get("type", "car")
+    if kind_name not in KNOWN_KINDS:
+        raise SystemExit("%s: unknown vehicle type %r (known: %s)" % (spec_path, kind_name, ", ".join(KNOWN_KINDS)))
+    for key in ("size_px", "art_px", "cells_per_px"):
+        pair = vehicle[key]
+        if not isinstance(pair, (list, tuple)) or len(pair) != 2:
+            raise SystemExit("%s: %s must be a pair [a, b], got %r" % (spec_path, key, pair))
+        for i in (0, 1):
+            if _finite(pair[i], "%s[%d]" % (key, i)) <= 0.0:
+                raise SystemExit("%s: %s[%d] must be positive, got %r" % (spec_path, key, i, pair[i]))
+    stations = vehicle["station_half_widths_px"]
+    if not isinstance(stations, (list, tuple)) or len(stations) < 2:
+        raise SystemExit("%s: station_half_widths_px needs at least two stations, got %s" % (
+            spec_path, len(stations) if isinstance(stations, (list, tuple)) else type(stations).__name__))
+    last_row = None
+    for i, station in enumerate(stations):
+        if not isinstance(station, (list, tuple)) or len(station) != 2:
+            raise SystemExit("%s: station %d must be [row, half_width], got %r" % (spec_path, i, station))
+        row = _finite(station[0], "station %d row" % i)
+        half = _finite(station[1], "station %d half width" % i)
+        if half <= 0.0:
+            raise SystemExit("%s: station %d half width must be positive, got %r" % (spec_path, i, station[1]))
+        if last_row is not None and row <= last_row:
+            raise SystemExit("%s: station rows must increase (station %d row %r after %r)" % (
+                spec_path, i, row, last_row))
+        last_row = row
+    table = vehicle.get("table") or {}
+    if not isinstance(table, dict):
+        raise SystemExit("%s: table must be an object, got %s" % (spec_path, type(table).__name__))
+    for key in ("front_window", "rear_window", "front_wheel", "rear_wheel"):
+        if key in table:
+            _finite(table[key], "table.%s" % key)
+
+
+validate_spec(spec)
+
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
@@ -870,7 +924,11 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022):
     """One glass panel: a grid of rows of points (x, y, z) lying on the body's own wall, lifted `offset` off it along
     the surface's normal so the paint underneath never shows through. Every row keeps the wall's own vertices, so
     the panel's chords are the mesh's chords and the two surfaces stay a hair apart over their whole area."""
+    if not grid or not grid[0]:
+        return
     rows_n, cols_n = len(grid), len(grid[0])
+    if any(len(row) != cols_n for row in grid):
+        raise ValueError("glass panel grid is ragged: row lengths %s" % sorted({len(row) for row in grid}))
     hints = Vector(out_hint)
     nrm = [[None] * cols_n for _ in range(rows_n)]
     for i in range(rows_n):
@@ -4639,14 +4697,10 @@ def flank_panel(z0, z1, side, y0, y1, material, inner, outer, half=None):
     quad(lo[1], lo[2], hi[2], hi[1], material, (0.0, 0.0, 1.0))
 
 
-def add_doors():
-    """Every door is cut directly out of the body's own loft faces: the side doors in build_threebox, build_beetle,
-    build_onebox, build_cabbox, build_tractor and build_tank carry `car_paint_door_<n>` / `car_glass_door_<n>`, and
-    the rear-face leaves are the rear cap faces themselves (`rear_cap_material`, one material per leaf). Nothing is
-    hung on the body any more."""
-    return
-
-
+# Every door is cut directly out of the body's own loft faces: the side doors in build_threebox, build_beetle,
+# build_onebox, build_cabbox, build_tractor and build_tank carry `car_paint_door_<n>` / `car_glass_door_<n>`, and
+# the rear-face leaves are the rear cap faces themselves (`rear_cap_material`, one material per leaf); nothing is
+# hung on the body. What is left to set here is the two material extras the renderer reads:
 # A door whose art hangs on the rear edge of its panel (a bus's front door, a van's back doors): the renderer reads
 # the hinge end from the material's `extras`, so the model says which end the panel swings about (tools/cars/spritescan.py doors
 # measured it from the sprite's own opening frames).
@@ -4680,7 +4734,6 @@ elif kind in ("van", "bus", "apc", "buggy", "train"):
     roof_top = build_onebox(kind == "bus")
 else:
     roof_top = build_threebox()
-add_doors()
 add_measured_details(roof_top)
 
 # ---- fewer materials, same look ----
@@ -4736,6 +4789,24 @@ for island in bumper_islands:
             v = (loop.vert.co.z - z0) / max(1e-4, z1 - z0)
             loop[uv_layer].uv = (u, v)
 
+def check_mesh():
+    """The finished mesh against the invariants the exporter and the renderer rely on. Raises on what would corrupt
+    the file or the draw ranges (an empty mesh, non-finite coordinates, a face on a material slot that does not
+    exist) and returns the counts the build log prints. Zero-area faces and non-manifold edges (shared by more than
+    two faces; boundary edges are normal — the glass panes are open sheets) are reported, not raised: the audit
+    tools (`tools/audit/audit_car_models.py`, `carcheck.py`) judge the model itself."""
+    bad_verts = sum(1 for v in bm.verts if not all(math.isfinite(c) for c in v.co))
+    bad_mats = sum(1 for f in bm.faces if not 0 <= f.material_index < len(MATERIALS))
+    if not bm.faces or bad_verts or bad_mats:
+        raise SystemExit("%s: mesh check failed: %d faces, %d non-finite vertices, %d faces on a bad material slot" % (
+            spec_path, len(bm.faces), bad_verts, bad_mats))
+    zero_area = sum(1 for f in bm.faces if f.calc_area() < 1e-12)
+    boundary = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+    non_manifold = sum(1 for e in bm.edges if len(e.link_faces) > 2)
+    return len(bm.verts), len(bm.faces), zero_area, boundary, non_manifold
+
+
+verts_n, faces_n, zero_area, boundary, non_manifold = check_mesh()
 me = bpy.data.meshes.new("Car")
 bm.to_mesh(me)
 bm.free()
@@ -4744,8 +4815,18 @@ for name in MATERIALS:
 body = bpy.data.objects.new("Car", me)
 scene.collection.objects.link(body)
 
+glb_out = os.path.abspath(glb_out)
+try:
+    os.makedirs(os.path.dirname(glb_out), exist_ok=True)
+except OSError as error:
+    raise SystemExit("%s: cannot create the output folder for %s: %s" % (spec_path, glb_out, error))
 bpy.ops.object.select_all(action='SELECT')
-bpy.ops.export_scene.gltf(filepath=glb_out, export_format='GLB', use_selection=True,
-                          export_yup=True, export_apply=True, export_animations=False, export_extras=True)
-print("built %s (%s/%s, %s) -> %s (%d faces)" % (spec_path, kind, style, spec.get("name", ""), glb_out,
-                                                len(me.polygons)))
+try:
+    result = bpy.ops.export_scene.gltf(filepath=glb_out, export_format='GLB', use_selection=True,
+                                       export_yup=True, export_apply=True, export_animations=False, export_extras=True)
+except Exception as error:
+    raise SystemExit("%s: glTF export failed: %s" % (spec_path, error))
+if "FINISHED" not in (result or ()) or not os.path.isfile(glb_out) or os.path.getsize(glb_out) == 0:
+    raise SystemExit("%s: glTF export wrote nothing to %s (%s)" % (spec_path, glb_out, result))
+print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d)" % (
+    spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold))
