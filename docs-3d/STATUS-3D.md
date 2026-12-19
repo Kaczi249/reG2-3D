@@ -8540,9 +8540,20 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   top-down view does not shadow the crane either. `AddFlatSprite(..., castsShadow)` stays in the API for a flat card
   that is raised off the floor.
   One cell of clearance (user: at ground level a car drove through the arm): the arm and everything on it
-  (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay and
-  the tower is carried up with them — the base art is laid a second time at the arm's height, so the raised jib
-  stands on the tower instead of hanging a block above it. Turn 258 replaced the crane's sprite objects
+  (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay, and
+  the mast art (`crane_cables_134`) is laid a second time at the quay — the tower filled one level from the ground up
+  to the raised jib, so the gap under the arm is closed.
+- **The crane is drawn from the crane pool, not through the sprite hook.** The user saw the arm render in full only
+  from right next to it: `HideSprite` only sees a part while the game's own renderer is drawing that sprite, and it
+  draws the sprites inside about ten cells of the player, one part at a time, so the crane appeared piece by piece
+  and only up close. New `AddCraneArt()` (frame3d.cpp, called at the start of `PresentTpp` beside `AddMapTreeModels`)
+  walks `gCranePool_D9C` every frame: each part's own art at its own xy, z and crane angle, lifted by `CranePartLift`,
+  flat, so the whole crane is there from any distance. `HideSprite` now only hides the crane's sprites.
+- **The crane casts a shadow after all** (as the user asked: like the other objects). Two things stood in the way:
+  the flat card was never put in the depth pass, and the sprite vertex shader ignored `uFlat` in the shadow passes —
+  a flat card was drawn there as an upright panel, and the crane's arm would have cast the shadow of a wall instead
+  of its own silhouette. The depth branch now keeps a flat card in the map plane, so the arm's silhouette lands on
+  the quay like every other object's shadow. Turn 258 replaced the crane's sprite objects
   with models (`build_crane.py`, `AddCraneModels`) because a top-down picture of a crane stood up as a billboard is
   a row of lattice fences. The user's answer was "do not invent the crane: the arm is a sprite, fix its display".
   So the models and the script are gone (the 11 `obj_*.glb` files removed, `AddCraneModels`, `CraneHookDepth`,

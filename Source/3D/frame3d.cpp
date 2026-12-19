@@ -3050,6 +3050,71 @@ float CranePartLift(int objectIdx)
     }
 }
 
+// The crane's art, drawn from the crane pool every frame. The sprite hook only sees a part while the game's own
+// renderer is drawing it, and it draws the sprites inside about ten cells of the player, one part at a time: the arm
+// appeared a segment at a time and in full only from right next to it. Walking the pool gives every part every frame,
+// wherever the camera stands. The parts keep the game's own xy, z and crane angle (Crane::UpdateCraneSprites writes
+// them), lifted by CranePartLift, drawn flat (the art is the crane seen from above) and they cast their silhouette
+// into the sun's map like the rest of the street.
+void AddCraneArt()
+{
+    if (!gCranePool_D9C || !gTextureCache_15D8)
+    {
+        return;
+    }
+    for (s32 i = 0; i < gCranePool_D9C->mCount && i < 10; i++)
+    {
+        Crane& crane = gCranePool_D9C->mCranes[i];
+        Object* parts[13] = {crane.mCraneBaseObj, crane.mRotorObj,    crane.mPartObj0, crane.mPartObj1,
+                             crane.mPartObj2,    crane.mPartObj3,     crane.mPartObj4, crane.mPartObj5,
+                             crane.mPartObj6,    crane.mPartObj7,     crane.mPartObj8, crane.mCounterweightObj,
+                             crane.mHookObj};
+        for (int k = 0; k < 13; k++)
+        {
+            Object* pPart = parts[k];
+            if (!pPart || !pPart->mSprite || !pPart->mDefinition)
+            {
+                continue;
+            }
+            Sprite* pS = pPart->mSprite;
+            const int objectIdx = pPart->mDefinition->mObjectIdx;
+            const float lift = CranePartLift(objectIdx);
+            if (lift < 0.0f)
+            {
+                continue;
+            }
+            if (!pS->mpVisualShape)
+            {
+                // Crane::InitCrane creates the parts through the object pool and a sprite is only measured when the
+                // game draws it, which it may not have done yet.
+                pS->EnsureVisualShape();
+                if (!pS->mpVisualShape)
+                {
+                    continue;
+                }
+            }
+            const STexture* pTex = gTextureCache_15D8->GetSpriteTexture(pS->mSpriteTypeEnum, pS->mTypeSpriteIdx,
+                                                                        pS->mPaletteType, pS->mRemap);
+            if (!pTex)
+            {
+                continue;
+            }
+            const float x = ToF(pS->mXy.x), y = ToF(pS->mXy.y), z = SpriteZ(pS);
+            const float w = ToF(pS->mpVisualShape->mWidth), h = ToF(pS->mpVisualShape->mHeight);
+            const float angle = ToF(pS->mRotation.rValue) * kAng16ToRadians;
+            PortModels3DDraw::AddFlatSprite(pTex, x, y, z + lift, w, h, angle, true);
+            sInstances++;
+            if (objectIdx == objects::crane_cables_134)
+            {
+                // The mast's second course: the same art at the quay, so the tower is filled from the ground up to
+                // the raised jib instead of the arm hanging a block over the tower's top.
+                PortModels3DDraw::AddFlatSprite(pTex, x, y, z, w, h, angle, true);
+                sInstances++;
+            }
+        }
+    }
+}
+
 // The gang phones: every state of the four colours is the same phone booth object — not ringing, ringing, answered,
 // after answer and the dead one. The model stands in for all of them; the frame colour and the handset colour are
 // read from the sprite the game picked for this state and remap.
@@ -5339,33 +5404,9 @@ bool HideSprite(void* pSprite)
             const float craneLift = CranePartLift(objectIdx);
             if (craneLift >= 0.0f)
             {
-                // A crane part: the game's own art, where Crane::UpdateCraneSprites has put it (each jib segment at
-                // its own radius along the arm, all of them at the crane's angle) and lifted to its height in the
-                // crane (arm and turntable one block up, the tower base on the quay). Flat, not stood up: the picture
-                // is the crane seen from above. No shadow: the game marks every crane object shadows-off (the hull,
-                // the arm, the hook and the base all carry the flag), which is why the crane has none in its own view.
-                if (!p->mpVisualShape)
-                {
-                    // The part's sprite may not have been measured yet: Crane::InitCrane creates them through the
-                    // object pool and the top-down view only measures a sprite when it draws it.
-                    p->EnsureVisualShape();
-                }
-                if (pSpriteTexture && p->mpVisualShape)
-                {
-                    const float x = ToF(p->mXy.x), y = ToF(p->mXy.y);
-                    const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
-                    const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
-                    PortModels3DDraw::AddFlatSprite(pSpriteTexture, x, y, SpriteZ(p) + craneLift, w, h, angle);
-                    sInstances++;
-                    if (objectIdx == objects::crane_base_137)
-                    {
-                        // The tower carried up to the arm: a second course of the base art under the jib plane, so the
-                        // raised arm stands on the tower instead of floating a block above it.
-                        PortModels3DDraw::AddFlatSprite(pSpriteTexture, x, y, SpriteZ(p) + craneLift + kCraneArmLift,
-                                                        w, h, angle);
-                        sInstances++;
-                    }
-                }
+                // A crane part: its sprite is only the top-down picture of the part, drawn by AddCraneArt from the crane
+                // pool. Not drawn here (nor seen by this hook at all beyond the drawing range, which is what made the
+                // crane appear piece by piece and only up close).
                 sSpritesHidden++;
                 return true;
             }
@@ -7339,6 +7380,7 @@ void PresentTpp()
     }
     sProfLastEntry = profEntry;
     AddMapTreeModels();
+    AddCraneArt();
     // The sun's pass first: the same blocks and bodies seen from the sun, into a depth map the lighting samples. It
     // moves with the clock, so a low sun lays long shadows across the street and noon keeps them under the cars.
     PortPass3D::SetShadowExtent(0.0f);
