@@ -1,0 +1,9 @@
+// reG2-3D: puts the Android Gradle build tree under <repo>/build/build-android instead of port/android/app/build.
+//   ./gradlew -I <repo>/tools/android-build-dir.gradle ...    with REG2_ANDROID_BUILD_DIR=<repo>/build/build-android
+// Without the environment variable the script does nothing (the project's own layout, as upstream).
+def out = System.getenv("REG2_ANDROID_BUILD_DIR")
+if (out) {
+    allprojects {
+        layout.buildDirectory.set(new File(out, project.path == ":" ? "root" : project.path.replace(":", "_")))
+    }
+}

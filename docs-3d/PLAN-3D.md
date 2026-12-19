@@ -168,3 +168,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   and tint), the mirrored texture on the gantry-mounted box near cell 147,18 level 3 (TPP shows the art from the other
   side, top-down is right), the next step of the lacquer work, and a check that the lowered trucks really clear a deck
   in game (the model heights are measured; the drive-under was not reproduced).
+- 275: Windows (llvm-mingw) and Android builds — `near`/`far` MinGW macro fix in the 3D sources, quoted
+  `-ffile-prefix-map` flags in the Android Gradle file; build trees in `build/build-<target>`, runnable outputs in
+  `release/release-<target>`, toolchains in `build/tools/`, `tools/build-release.sh <target>`; `build/` and
+  `release/` ignored by git.

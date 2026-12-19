@@ -8821,8 +8821,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     libarchive, unshield); check `port/CMakeLists.txt` and `3rdParty/` for pinned versions and list the bumps.
 16. **OPEN — 3D documentation review.** Re-read `STATUS-3D.md`, `README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, update
     them and check which status lines are still open.
-17. **OPEN — Windows build with MinGW.** `port/toolchain-mingw64-clang.cmake`, which external libraries need
-    fetching/building (SDL3, Enet, zlib, libarchive, unshield, bink?), try a cross build and document what is missing.
+17. **[DONE — turn 275]** Windows (llvm-mingw) and Android cross builds: `reg2.exe` (stripped, with OpenAL32,
+    ANGLE and the 3D assets) and both APKs built into `release/release-windows` / `release/release-android`; the
+    toolchains and libraries live in `build/tools`. Details in the turn 275 section and README-3D.
 18. **OPEN — code review, propose further improvements** for the 3D layer.
 19. **[DONE — turns 268-270]** The billboard props the user pointed at: car crusher pistons and housings
     (`crusher_piston_142` → `obj_142.glb`, `crusher_piston_base_150` → `obj_150.glb`) and the stair roadblock
@@ -9130,3 +9131,34 @@ The user's list from the end of turn 259 with what the sessions since then found
   details, but they are not the game's art and the final sprites stay the measurement source (we already follow
   them). The page also confirms the Tanker 55 as an unused towable trailer and the green law-enforcement palettes —
   nothing that changes the roster.
+
+## Turn 275 — Windows and Android builds, build/ and release/ in the fork
+
+- **Windows cross build works** (llvm-mingw 20261020 UCRT, as `port/packaging` pins) after **two compile fixes in
+  the 3D layer**: MinGW's `minwindef.h` defines `near` and `far` as empty macros, and the fork's code used both as
+  locals — `ClampDepth`'s window in `Source/3D/models3d_draw.cpp` (now `nearby`) and `RayMeetsAimCar`'s slab bounds
+  plus the arrow's distance in `Source/3D/frame3d.cpp` (`tNear`/`tFar`, `distSq`). With that the whole tree builds
+  with the packaging flags (`-Wshorten-64-to-32`, gate clean: the only two hits are `size_t`/`__ptrdiff_t`, which
+  the gate filters). `reg2.exe` is 13 MB stripped (61 MB with debug info; the unstripped copy stays in
+  `build/build-windows/reg2-x64-symbols.exe`), imports only system DLLs (kernel32, user32, gdi32, ws2_32, winhttp,
+  dxgi, bcrypt…), SDL3 linked static. Started under a throwaway wine prefix it loaded the 103 models and the API
+  answered — **run once only**; the user asked to stop running the exe, so it is not launched in later turns.
+- **Android**: the upstream project builds with the pinned SDK/NDK (platform 36, build-tools 36.0.0, NDK
+  29.0.14206865, cmake 3.31.6) and JDK 21 — the system's JDK 27 is too new for Gradle 8.14.8 ("Unsupported class
+  file major version 71"). Installed into `build/tools/android-sdk` and `build/tools/jdk21`; `ANDROID_SDK_ROOT`
+  from the machine environment had to be unset because it pointed at /opt/android-sdk.
+- **A folder with a space ("GTA 2") broke three things**, all worked around: `port/packaging/deps.sh` and
+  `port/android/deps.sh` expand a `$C` string unquoted (built from a space-free temp path and the result copied into
+  `build/tools/`), and the Android Gradle file's `-ffile-prefix-map=<repo>=.` goes into `CMAKE_C_FLAGS`, a
+  space-separated string — the flags are now quoted when the path has a space
+  (`port/android/app/build.gradle.kts`, marked reG2-3D).
+- **New layout, both folders ignored by git** (`/build/`, `/release/` in `.gitignore`, plus the
+  `port/android/app/.cxx` link): `build/build-linux`, `build/build-windows`, `build/build-android` for the build
+  trees, `release/release-<target>` for what runs (Linux: `reg2` + `assets/`; Windows: `reg2.exe`, `OpenAL32.dll`,
+  ANGLE's two DLLs, `assets/`, README, licenses; Android: the debug APK and the unsigned release APK with the models
+  inside `assets/assets/`), and `build/tools/` for the toolchains/libraries (llvm-mingw, deps-mingw64, android-sdk,
+  deps-android, jdk21, gradle-home, dl). `tools/build3d.sh` now defaults to `build/build-linux` +
+  `release/release-linux`; new `tools/build-release.sh linux|windows|android|all` drives all three and stages the
+  outputs; new `tools/android-build-dir.gradle` redirects Gradle's build dir out of `port/android/app/build`.
+  Verified: Linux release binary loads the 103 models from `release/release-linux/assets` (hidden run, API answers,
+  quit); the script's three targets run green (incremental).

@@ -88,9 +88,14 @@ android {
                     "-DGTA2_VERSION=$reg2Version",
                 )
                 // Reproducible: no checkout or library path in the binaries.
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): a folder with a space in its name ("GTA 2") broke the flags —
+                // CMAKE_C_FLAGS is a space-separated string, so a mapped path with a space is quoted here and stays
+                // one argument for the compiler.
+                fun prefixMap(from: String, to: String): String =
+                    "-ffile-prefix-map=" + (if (from.contains(' ')) "\"$from\"" else from) + "=$to"
                 val prefixMaps = listOf(
-                    "-ffile-prefix-map=${rootProject.file("../..").canonicalPath}=.",
-                    "-ffile-prefix-map=${File(deps).canonicalPath}=/deps",
+                    prefixMap(rootProject.file("../..").canonicalPath, "."),
+                    prefixMap(File(deps).canonicalPath, "/deps"),
                 )
                 cFlags += prefixMaps
                 cppFlags += prefixMaps

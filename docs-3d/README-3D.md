@@ -367,25 +367,60 @@ night).
 
 ```sh
 sudo pacman -S unshield            # required by gta2setup
-tools/build3d.sh                   # CMake -> reG2-3D/build-cmake, runtime -> reG2-3D/build
-cd "../GTA2 DATA" && ../reG2-3D/build/reg2
+tools/build3d.sh                   # CMake -> reG2-3D/build/build-linux, runtime -> reG2-3D/release/release-linux
+cd "../GTA2 DATA" && ../reG2-3D/release/release-linux/reg2
 ```
 
 `tools/build3d.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
-CMake directory (`build-cmake`: cache, generated headers, static libraries, objects) and builds `reg2` and
-`reg2_assets`. The runtime `build` directory contains only the minimum: `reg2`, runtime libraries (if the build
-copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/`, so the folder above the
-fork has only code and game data. The build (**and the game**) writes nothing to `GTA2 DATA/` — the game data is
-only read. The same change for a manual CMake:
+CMake directory (`build/build-linux`: cache, generated headers, static libraries, objects) and builds `reg2` and
+`reg2_assets`. The runtime `release/release-linux` directory contains only the minimum: `reg2`, runtime libraries
+(if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/`, so the folder
+above the fork has only code and game data. The build (**and the game**) writes nothing to `GTA2 DATA/` — the game
+data is only read. The same change for a manual CMake:
 
 ```sh
-cmake -S port -B build-cmake -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake -S port -B build/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
       -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake -DGTA2_UPDATE_CHECK=OFF \
-      -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/build \
-      -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$PWD/build \
-      -DREG2_RUNTIME_DIR=$PWD/build
-cmake --build build-cmake -j$(nproc)
+      -DCMAKE_RUNTIME_OUTPUT_DIRECTORY=$PWD/release/release-linux \
+      -DCMAKE_LIBRARY_OUTPUT_DIRECTORY=$PWD/release/release-linux \
+      -DREG2_RUNTIME_DIR=$PWD/release/release-linux
+cmake --build build/build-linux -j$(nproc)
 ```
+
+### Releases for Linux, Windows and Android
+
+The fork keeps its build trees in `build/` and its runnable outputs in `release/` (both ignored by git):
+
+| folder | what |
+|---|---|
+| `build/build-linux`, `build/build-windows`, `build/build-android` | the CMake / Gradle build trees |
+| `release/release-linux` | `reg2` + `assets/` |
+| `release/release-windows` | `reg2.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
+| `release/release-android` | `reG2-android-debug.apk` and `reG2-android-release-unsigned.apk` (the 3D models and atlases are inside the APK, under `assets/assets/`) |
+| `build/tools/` | the toolchains and libraries used for them: `llvm-mingw`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `dl` (the downloaded sources) |
+
+```sh
+tools/build-release.sh linux      # tools/build3d.sh
+tools/build-release.sh windows    # llvm-mingw cross build (port/toolchain-mingw64-clang.cmake)
+tools/build-release.sh android    # Gradle: -Preg2.deps=build/tools/deps-android
+tools/build-release.sh all
+```
+
+- **Windows**: the [reG2 packaging scripts](../port/packaging/) pin the toolchain and the libraries:
+  `port/packaging/fetch.sh` downloads llvm-mingw 20261020 (UCRT), SDL3 3.4.18, zlib, xz, unshield, libarchive and
+  ANGLE into `build/tools/dl`; `port/packaging/deps.sh mingw64 <dl> build/tools/deps-mingw64 <build dir>` builds the
+  libraries (SDL3 static, OpenAL Soft DLL); `port/packaging/build.sh mingw64` is the equivalent of what
+  `tools/build-release.sh windows` does (the reverse: it checks `-Wshorten-64-to-32` for 64-bit values narrowed into
+  a `long`; the same gate passes on this tree). OpenAL Soft needs GCC (`x86_64-w64-mingw32-gcc`, Arch's mingw-w64);
+  the rest builds with llvm-mingw. **A checkout under a path with a space (`GTA 2`) broke the packaging shell scripts**
+  (`$C` expanded unquoted, `-ffile-prefix-map` in `CMAKE_C_FLAGS`): the deps were built from a space-free temp path
+  and copied into `build/tools/deps-mingw64`, and the Android Gradle file's prefix-map flags were quoted (see below).
+- **Android**: the SDK (platform 36, build-tools 36.0.0, NDK 29.0.14206865, cmake 3.31.6) sits in
+  `build/tools/android-sdk` (installed with `sdkmanager` from `cmdline-tools`), JDK 21 in `build/tools/jdk21`
+  (Gradle 8.14.8 does not run on the system's JDK 27), the per-ABI libraries in `build/tools/deps-android`
+  (`port/android/deps.sh`, built from a space-free temp prefix). `unset ANDROID_SDK_ROOT` is needed when it points at
+  another SDK. Gradle's build tree is redirected out of `port/android/app/build` by `tools/android-build-dir.gradle`
+  (`REG2_ANDROID_BUILD_DIR`), and `port/android/app/.cxx` is a link to `build/build-android/cxx`.
 
 Our part of the build (3D sources, `find_package(ZLIB)`, asset copying) is in `port/cmake3d.cmake`, pulled in by
 one line from `port/CMakeLists.txt` — the upstream file stays unchanged apart from that line.

@@ -2,9 +2,9 @@
 # Builds reG2-3D on Linux (clang + lld + Ninja) with no paths baked in: everything is derived from where this script
 # sits, so the checkout can be moved.
 #
-#   reG2-3D/tools/build3d.sh                # build in reG2-3D/build-cmake, stage runtime in reG2-3D/build
-#   reG2-3D/tools/build3d.sh --build-dir D  # another runtime folder (default: reG2-3D/build)
-#   reG2-3D/tools/build3d.sh --cmake-dir D  # another CMake build tree (default: <runtime>-cmake)
+#   reG2-3D/tools/build3d.sh                # build tree reG2-3D/build/build-linux, runtime reG2-3D/release/release-linux
+#   reG2-3D/tools/build3d.sh --build-dir D  # another runtime folder (default: reG2-3D/release/release-linux)
+#   reG2-3D/tools/build3d.sh --cmake-dir D  # another CMake build tree (default: reG2-3D/build/build-linux)
 #   reG2-3D/tools/build3d.sh --clean        # remove both the CMake tree and the runtime folder first
 #   reG2-3D/tools/build3d.sh --target reg2  # a single target instead of the default set
 #
@@ -17,8 +17,8 @@ set -e
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 FORK=$(dirname "$SCRIPT_DIR")
 ROOT=$(dirname "$FORK")
-RUNTIME_DIR="$FORK/build"
-CMAKE_DIR=""
+RUNTIME_DIR="$FORK/release/release-linux"
+CMAKE_DIR="$FORK/build/build-linux"
 TARGETS="reg2 reg2_assets"
 CLEAN=0
 
@@ -28,14 +28,10 @@ while [ $# -gt 0 ]; do
         --cmake-dir) CMAKE_DIR="$2"; shift 2 ;;
         --target) TARGETS="$2"; shift 2 ;;
         --clean) CLEAN=1; shift ;;
-        -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+        -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
         *) echo "unknown option: $1" >&2; exit 2 ;;
     esac
 done
-
-if [ -z "$CMAKE_DIR" ]; then
-    CMAKE_DIR="${RUNTIME_DIR}-cmake"
-fi
 
 if [ "$CLEAN" = "1" ]; then
     rm -rf "$CMAKE_DIR" "$RUNTIME_DIR"

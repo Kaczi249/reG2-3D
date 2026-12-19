@@ -4130,21 +4130,23 @@ static bool RayMeetsAimCar(const AimCar& car, const float* pEye, const float* pD
             }
             continue;
         }
-        float near = (car.mMin[a] - o[a]) / d[a];
-        float far = (car.mMax[a] - o[a]) / d[a];
-        if (near > far)
+        // `near`/`far` are empty macros in MinGW's minwindef.h (reachable through the Win32 headers this file pulls
+        // in on Windows), so the slab bounds are `tNear`/`tFar`.
+        float tNear = (car.mMin[a] - o[a]) / d[a];
+        float tFar = (car.mMax[a] - o[a]) / d[a];
+        if (tNear > tFar)
         {
-            const float swap = near;
-            near = far;
-            far = swap;
+            const float swap = tNear;
+            tNear = tFar;
+            tFar = swap;
         }
-        if (near > t0)
+        if (tNear > t0)
         {
-            t0 = near;
+            t0 = tNear;
         }
-        if (far < t1)
+        if (tFar < t1)
         {
-            t1 = far;
+            t1 = tFar;
         }
         if (t0 > t1)
         {
@@ -4256,7 +4258,7 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
     const float dx = pTarget[0] - pCharacter[0];
     const float dy = pTarget[1] - pCharacter[1];
     const float dz = pTarget[2] - pCharacter[2];
-    const float far = dx * dx + dy * dy + dz * dz;
+    const float distSq = dx * dx + dy * dy + dz * dz; // not `far`: a Win32 macro (minwindef.h) on Windows
     // REG2_3D_ARROWDBG=1: why the arrow is where it is, on every change of state. A marker that does not show up is
     // out of reach, behind the camera or off the screen, and the three look the same on a screenshot.
     const auto report = [pTarget](int state, const char* pWhat) {
@@ -4285,10 +4287,10 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
         sNext = (sNext + 1) % 8;
         fprintf(stderr, "[arrow] target %.2f %.2f %.2f: %s\n", pTarget[0], pTarget[1], pTarget[2], pWhat);
     };
-    if (far > sRange * sRange)
+    if (distSq > sRange * sRange)
     {
         char text[64];
-        snprintf(text, sizeof(text), "%.1f cells off, over the %.0f of its range: hidden", sqrtf(far), sRange);
+        snprintf(text, sizeof(text), "%.1f cells off, over the %.0f of its range: hidden", sqrtf(distSq), sRange);
         report(0, text);
         return false;
     }
@@ -4308,7 +4310,7 @@ bool TppArrow(const float* pTarget, const float* pCharacter, float* pScreenX, fl
     }
     {
         char text[96];
-        snprintf(text, sizeof(text), "%.1f cells away, shown at %.1f,%.1f", sqrtf(far), tx, ty);
+        snprintf(text, sizeof(text), "%.1f cells away, shown at %.1f,%.1f", sqrtf(distSq), tx, ty);
         report(3, text);
     }
     float cx = static_cast<float>(gViewCamera->mScreenPxWidth) * 0.5f;

@@ -34,14 +34,17 @@ background, from the test folder that has its own registry with `skip_frontend`:
 
 ```
 cd "GTA 2/GTA2 DATA" && RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
-  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/build/reg2 > log 2>&1 &
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reg2 > log 2>&1 &
 ```
 
 Wait ~40 s for the API, then drive it with `tools/audit/gameapi.py` (`state`, `tp x,y`, `view tpp`, `yaw`,
 `pitch`, `dist`, `hour h`, `shot <png>`, `env NAME VALUE`, `quit`). Never `pkill` — stop the game by its PID or with
 `gameapi.py quit`.
 
-Build: `ninja -C build-cmake reg2` (binary `build/reg2`, assets staged into `build/assets`).
+Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reg2` and `assets/`);
+`tools/build-release.sh linux|windows|android|all` builds the releases into `release/release-<target>` —
+Windows is a llvm-mingw cross build in `build/tools/`, Android a Gradle build with the SDK/NDK in `build/tools/`.
+`build/` and `release/` are ignored by git.
 Car models: `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py --
 assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
 "popraw model X" meaning one car's generator, not the .glb).

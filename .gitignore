@@ -53,6 +53,11 @@ build.log
 /dumped/
 /build-3d*/
 /build-cmake/
+# reG2-3D: local build outputs and toolchains (build/build-<target> trees, release/release-<target> packages)
+/build/
+/release/
+# reG2-3D: the Android native build tree, a link into build/build-android so it stays out of the source folder
+/port/android/app/.cxx
 # reG2-3D: CodeGraph's local index (codegraph init)
 /.codegraph/
 /build_vc6/

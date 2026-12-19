@@ -2419,14 +2419,15 @@ static void ClampDepth(std::vector<int>* pDepths)
 {
     const int n = static_cast<int>(pDepths->size());
     std::vector<int> out = *pDepths;
-    std::vector<int> near;
+    // `near`/`far` are empty macros in MinGW's minwindef.h (the Win32 headers), so the window is named `nearby`.
+    std::vector<int> nearby;
     for (int i = 0; i < n; i++)
     {
         if ((*pDepths)[static_cast<size_t>(i)] <= 0)
         {
             continue;
         }
-        near.clear();
+        nearby.clear();
         for (int j = i - 5; j <= i + 5; j++)
         {
             if (j < 0 || j >= n)
@@ -2436,15 +2437,15 @@ static void ClampDepth(std::vector<int>* pDepths)
             const int value = (*pDepths)[static_cast<size_t>(j)];
             if (value > 0)
             {
-                near.push_back(value);
+                nearby.push_back(value);
             }
         }
-        if (near.empty())
+        if (nearby.empty())
         {
             continue;
         }
-        std::sort(near.begin(), near.end());
-        const int median = near[near.size() / 2];
+        std::sort(nearby.begin(), nearby.end());
+        const int median = nearby[nearby.size() / 2];
         const int limit = median * 2 > kBandMin ? median * 2 : kBandMin;
         int value = out[static_cast<size_t>(i)];
         if (value > limit)
