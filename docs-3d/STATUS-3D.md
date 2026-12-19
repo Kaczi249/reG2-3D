@@ -9073,3 +9073,43 @@ The user's list from the end of turn 259 with what the sessions since then found
   as the art draws them, the two round roof hatches and the two deck hatch plates, and the vision slit on the front
   plate. 3043 → 3327 tri; plan IoU unchanged at **0.954**.
 - Both rebuilt (`build_car.py`), `carcheck --only 3,54`: 0 flagged, assets restaged.
+
+## Turn 273 — the vehicle sheet read against the roster, and the front/back question
+
+- **The user's sheet** (61 vehicles, one card each: a 3/4 render, front/side/rear views and the sprite) compared
+  with the game's own roster (`GTA2 DATA/data/nyc.gci`, 83 `{Name}` blocks, extracted again for this turn):
+  - it covers **61** of the 83 model ids — no trains (Box Car 6, Train 59, Train Cab 60, Train FB 61), no trailers
+    (Tanker 55, Container 65, Transporter 66), no Tow Truck 58, none of the ten Wrecks (72–81), none of the four Hot
+    Dog Dummies (24–26, 85) and one of the two Meteors (47/48);
+  - it lists **REDNECK**, which is not in the game's roster at all (the game's pickups are Pickup 41 and U-Jerk
+    Truck 69, both on the sheet) — so the sheet is a fan re-drawing, not the game's data;
+  - its body styles disagree with our `tools/cars/vehicle_types.py` on twelve vehicles: Romero 0 (sheet: hearse —
+    ours: coupé), Aniston BD4 2 (wagon — coupé), Beamer 5 (sedan — convertible), Bulwark 10 (armoured van —
+    saloon), Shark 18 (sports — saloon), Jefferson 31 (sedan — coupé), Benson 35 (sedan — coupé), Morton 39
+    (vintage sedan — coupé), Schmidt 36 (hot rod — hypercar with a glass canopy), T-Rex 57 (dump truck — coupé),
+    Rumbler 71 (vintage sedan — coupé), Z-Type 70 (vintage limousine — fastback coupé).
+  - **Checked against the sprites** (enlarged art, `art_box`): Wellard 1 — the sprite's roof sits at rows 83–107 of
+    128 with a 3-row band at 76–80 and a long 0–75 stretch (a long-nosed body, not the sheet's 1950s saloon);
+    Benson 35 — roof 56–94, a dip at 96–102; T-Rex 57 — one big glass canopy at rows 32–78 (`layout: canopy` in its
+    spec); Bulwark 10 — a bright roof 16–95 (62 % of the length) with one band at 96–102. The sheet's drawings are
+    the illustrator's own reading of the names, so nothing in `vehicle_types.py` was changed on its word alone.
+- **A real inconsistency found while reading the sprites: front and back.** Three pieces of the engine disagree on
+  which end of the sprite art is the car's nose:
+  - `Draw::DrawFigure` (`Source/Draw.cpp`) puts uv (0,0) at the top-left of the quad at rotation 0, and a car at
+    rotation 0 moves along **+y** (`char.cpp:4936`, `ny = y + cosine(rot)·v`) while the screen's up is −y — so the
+    art's **first row is the car's rear**;
+  - the same convention is in the game's own car table: `car_info::front_window_offset` and the door `ry` are
+    "pixels from the centre, positive towards the front" (`GetDoorWorldPos`, `LampPixel` at `port/src/lights.cpp`
+    returns py positive for higher rows), and `PlanUv` in `models3d_draw.cpp` states it outright: "the sprite art has
+    the car's *rear* on its first row … the art's v runs backwards along the body, hence (0.5 - p.z / uPlanSize.y)";
+  - but `z_of_row(row) = -length/2 + row/art_h·length` in `tools/models/blender/build_car.py` (and the scanner's
+    names: `lamp_front` at the low rows, the band *before* the roof called the `windscreen`) treat **row 0 as the
+    front**.
+  - So the model's geometry is the mirror of the sprite painted on it: on the cop car 12 the sprite's light bar
+    (rows 28–52, painted at the model's rear by `PlanUv`) sits behind the model's own beacon geometry, which the
+    builder puts at the front (`views_car_012_tex.png` in a modelsheet run shows both). The same mirror applies to
+    every detail measured from a row: the cabin's place on the body, the split post, the bow, the lamps, the
+    windows' damage areas.
+  - **Not changed this turn**: swapping the row end is a pipeline change (tools/cars/spritescan.py names +
+    build_car.py `z_of_row` + every row consumer) that rebuilds all 83 cars, and the sheet's own drawings are not
+    clear enough to arbitrate the orientation without that rework — it is the first item of the next car turn.
