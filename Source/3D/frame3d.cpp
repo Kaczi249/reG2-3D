@@ -3093,42 +3093,29 @@ void AddCraneArt()
                     continue;
                 }
             }
+            // The mast the raised arm stands on is a model one block tall (tools/models/blender/build_crane_mast.py):
+            // the art's own tower, brought back once the flat post read as a stray billboard at the jib. The rest of
+            // the crane stays the game's sprite art, laid flat.
+            const int mast =
+                objectIdx == objects::crane_base_137 ? PortModels3D::FindObject(objects::crane_base_137) : -1;
             const STexture* pTex = gTextureCache_15D8->GetSpriteTexture(pS->mSpriteTypeEnum, pS->mTypeSpriteIdx,
                                                                         pS->mPaletteType, pS->mRemap);
-            if (!pTex)
+            if (mast < 0 && !pTex)
             {
                 continue;
             }
             const float x = ToF(pS->mXy.x), y = ToF(pS->mXy.y), z = SpriteZ(pS);
             const float w = ToF(pS->mpVisualShape->mWidth), h = ToF(pS->mpVisualShape->mHeight);
             const float angle = ToF(pS->mRotation.rValue) * kAng16ToRadians;
-            PortModels3DDraw::AddFlatSprite(pTex, x, y, z + lift, w, h, angle, true);
+            if (mast >= 0)
+            {
+                PortModels3DDraw::Add(mast, x, y, z + lift, 1.0f, angle);
+            }
+            else
+            {
+                PortModels3DDraw::AddFlatSprite(pTex, x, y, z + lift, w, h, angle, true);
+            }
             sInstances++;
-        }
-        // The post that holds the raised arm: the mast's own art (the truss with the pipes, the piece the crane's
-        // cables sprite carries) stood up as one column from the quay to the jib, on the crane's own centre. The four
-        // cable pieces stay flat where the game puts them along the arm; repeated flat at the quay they read as loose
-        // strips in the air.
-        if (crane.mPartObj0 && crane.mPartObj0->mSprite && crane.mCraneBaseObj && crane.mCraneBaseObj->mSprite)
-        {
-            Sprite* pMast = crane.mPartObj0->mSprite;
-            if (!pMast->mpVisualShape)
-            {
-                pMast->EnsureVisualShape();
-            }
-            const STexture* pMastTex =
-                gTextureCache_15D8->GetSpriteTexture(pMast->mSpriteTypeEnum, pMast->mTypeSpriteIdx,
-                                                     pMast->mPaletteType, pMast->mRemap);
-            if (pMastTex && pMast->mpVisualShape)
-            {
-                const float x = ToF(crane.mCraneBaseObj->mSprite->mXy.x);
-                const float y = ToF(crane.mCraneBaseObj->mSprite->mXy.y);
-                const float quay = SpriteZ(pMast);
-                PortModels3DDraw::AddSprite(pMastTex, x, y, quay + kCraneArmLift * 0.5f,
-                                            ToF(pMast->mpVisualShape->mWidth), kCraneArmLift,
-                                            ToF(crane.mCraneBaseObj->mSprite->mRotation.rValue) * kAng16ToRadians, true);
-                sInstances++;
-            }
         }
     }
 }

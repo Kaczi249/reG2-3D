@@ -8541,10 +8541,12 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   that is raised off the floor.
   One cell of clearance (user: at ground level a car drove through the arm): the arm and everything on it
   (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay,
-  and one **post** holds the raised arm: the mast's own art (the truss with the pipes, `crane_cables_134`'s sprite)
-  stood up as a single column from the quay to the jib on the crane's centre (`AddSprite`, one cell tall). The first
-  try — the same art laid flat a second time at the quay — put four loose strips in the air (the user counted three
-  of them and asked for a post instead); the four cable pieces stay flat where the game puts them, along the arm.
+  and the **mast** holds the raised arm: the tower model of turn 258 is back (`tools/models/blender/build_crane_mast.py`
+  -> `obj_137.glb`, lattice legs, frames, bracing, footing and the turntable platform, 0.97 of a cell: one map block)
+  and `AddCraneArt` draws it for `crane_base_137` instead of the flat art — the user asked for the tower they had seen,
+  only shorter. Two tries came first and both went: the same art laid flat a second time at the quay read as three
+  loose strips in the air, and the single upright `AddSprite` post read as a stray black billboard. The rest of the
+  crane is still the game's own sprite art laid flat at the game's own height.
 - **The crane is drawn from the crane pool, not through the sprite hook.** The user saw the arm render in full only
   from right next to it: `HideSprite` only sees a part while the game's own renderer is drawing that sprite, and it
   draws the sprites inside about ten cells of the player, one part at a time, so the crane appeared piece by piece
