@@ -9055,3 +9055,21 @@ The user's list from the end of turn 259 with what the sessions since then found
   flat paint colour (`CarPaintSample`) are now scaled by `sPaintShade` (0.80, `REG2_3D_PAINTSHADE=<f>` to tune,
   clamped 0.2-1.5). The highlight keeps its own brightness relative to the darkened base.
 - `tools/audit/carcheck.py` untouched; `build_models.py` still rebuilds all the props (obj_2 included).
+
+## Turn 272 — the tank and the Pacifier get the detail their renders show
+
+- **Tank (car 54, `build_tank`)** — the model was a bare hull, a small turret and a plain barrel. Now, from the
+  user's render and the sprite's own top-down art (the gun up the middle, the tread blocks, the engine deck at the
+  tail): six road wheels per side on the track's outer face (dark disc + bright hub, 1.2 mm proud, so the flank
+  reads as wheels in a track rather than one beam), four side-skirt armour blocks per side inside the track's own
+  width (the sprite's outline is the track, so the plan does not grow), front mudguards and two tow hooks, a mantlet
+  block at the turret front, a bore evacuator and a muzzle brake on the barrel, the commander's cupola and loader's
+  hatch on the turret roof, three smoke discharger tubes per turret cheek and a stowage basket behind, three engine
+  deck grilles over the hull's own top line and the two exhaust pipes at the tail. 2286 → 3690 tri; plan IoU
+  unchanged at **0.944**; `carcheck` 0 flagged.
+- **Pacifier (car 3, `build_onebox` `kind == "apc"`)** — its sprite (96 × 170 px) paints the twin guns of a turret
+  over the front of the roof, two round hatches behind it and two oval deck hatches at the tail, and the model was
+  a plain van. Added: the turret drum on the roof front, the twin barrels with their muzzle rings reaching forward
+  as the art draws them, the two round roof hatches and the two deck hatch plates, and the vision slit on the front
+  plate. 3043 → 3327 tri; plan IoU unchanged at **0.954**.
+- Both rebuilt (`build_car.py`), `carcheck --only 3,54`: 0 flagged, assets restaged.

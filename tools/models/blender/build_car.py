@@ -3812,6 +3812,27 @@ def build_onebox(bus_style=True):
     add_roof_extras(car_height, stations_z[0] + length * (cab_rake if bonnet > 0.0 else 0.15),
                     stations_z[-1] - length * 0.10, roof_half_local,
                     beacon_share=0.06 if bonnet > 0.0 else 0.20)
+    if kind == "apc":
+        # The Pacifier: an armoured carrier. Its sprite paints the turret's twin guns on the front of the roof (the
+        # two dark barrels at rows 10-40 of the 96 x 170 art), two round hatches behind the turret and two oval
+        # deck hatches at the tail. The onebox body underneath is the sprite's own plan; the turret is the shape
+        # the sprite draws on top of it, and the twin guns stick out over the front as the art shows.
+        gun_y = car_height + (car_height - base) * 0.10
+        tube((0.0, car_height - 0.012, -length * 0.17), (0.0, car_height + (car_height - base) * 0.17, -length * 0.17),
+             min(roof_half_local * 0.62, width * 0.21), PAINT, sides=10,
+             radius_end=min(roof_half_local * 0.50, width * 0.16))
+        for sx in (-1.0, 1.0):
+            tube((sx * width * 0.075, gun_y, -length * 0.19), (sx * width * 0.075, gun_y, -length * 0.45),
+                 width * 0.030, TRIM, sides=8)
+            tube((sx * width * 0.075, gun_y, -length * 0.42), (sx * width * 0.075, gun_y, -length * 0.455),
+                 width * 0.042, TRIM, sides=8)
+            tube((sx * roof_half_local * 0.55, car_height - 0.006, length * 0.035),
+                 (sx * roof_half_local * 0.55, car_height + 0.014, length * 0.035),
+                 min(roof_half_local * 0.34, width * 0.09), PAINT, sides=10)
+            box((sx * roof_half_local * 0.46, car_height + 0.004, length * 0.19),
+                (roof_half_local * 0.62, 0.010, length * 0.085), TRIM)
+        # A vision slit and the lifting eyes on the front plate (the sprite's two dark lamps sit either side).
+        box((0.0, base + (car_height - base) * 0.62, -length * 0.5 - 0.004), (width * 0.30, 0.022, 0.012), TRIM)
     return car_height
 
 
@@ -4495,8 +4516,56 @@ def build_tank():
     turret_y = car_height
     tube((0.0, turret_y - 0.012, 0.0), (0.0, turret_y + car_height * 0.26, 0.0), width * 0.20, TURRET_PAINT, sides=10,
          radius_end=width * 0.15)
-    tube((0.0, turret_y + car_height * 0.13, -width * 0.08), (0.0, turret_y + car_height * 0.13, -length * 0.46),
-         width * 0.045, TURRET_TRIM, sides=8)
+    # The gun: a wider mantlet where it leaves the turret, a bore evacuator a third of the way out and the muzzle
+    # brake the render shows — the barrel itself used to be one plain tube of even thickness.
+    barrel_y = turret_y + car_height * 0.13
+    tube((0.0, barrel_y, -width * 0.08), (0.0, barrel_y, -length * 0.46), width * 0.045, TURRET_TRIM, sides=8)
+    box((0.0, barrel_y, -width * 0.085), (width * 0.17, car_height * 0.17, length * 0.055), TURRET_TRIM)
+    tube((0.0, barrel_y, -length * 0.27), (0.0, barrel_y, -length * 0.31), width * 0.062, TURRET_TRIM, sides=8)
+    tube((0.0, barrel_y, -length * 0.425), (0.0, barrel_y, -length * 0.465), width * 0.068, TURRET_TRIM, sides=8)
+    # The commander's hatch and its cupola on the turret roof, the loader's hatch beside it; the two smoke
+    # discharger banks at the turret cheeks and the stowage basket behind it.
+    tube((width * 0.055, turret_y + car_height * 0.235, width * 0.01),
+         (width * 0.055, turret_y + car_height * 0.275, width * 0.01), width * 0.062, TURRET_PAINT, sides=8)
+    tube((-width * 0.070, turret_y + car_height * 0.20, width * 0.02),
+         (-width * 0.070, turret_y + car_height * 0.225, width * 0.02), width * 0.048, TURRET_PAINT, sides=8)
+    for side in (-1.0, 1.0):
+        for k in (-1, 0, 1):
+            tube((side * width * 0.135, turret_y + car_height * 0.16, -width * 0.03 + k * width * 0.035),
+                 (side * width * 0.165, turret_y + car_height * 0.20, -width * 0.09 + k * width * 0.035),
+                 width * 0.017, TURRET_TRIM, sides=6)
+    box((0.0, turret_y + car_height * 0.10, width * 0.18), (width * 0.26, car_height * 0.12, length * 0.07), TURRET_TRIM)
+    # Road wheels on the track's own outer face (six per side, the sprite's tread blocks): thin discs a millimetre
+    # proud of the band, so the side of the tank reads as wheels in a track and not as one dark beam.
+    for side in (-1.0, 1.0):
+        for i in range(6):
+            wz = -length * 0.36 + i * length * 0.144
+            tube((side * (width * 0.5 - 0.006), base + track_h * 0.50, wz),
+                 (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TRIM, sides=10)
+            tube((side * (width * 0.5 + 0.0004), base + track_h * 0.50, wz),
+                 (side * (width * 0.5 + 0.0024), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
+    # Side skirts: four armour blocks per side over the upper track, the gap between them the panel seams the
+    # render draws (they sit INSIDE the track's own width — the sprite's outline is the track).
+    for side in (-1.0, 1.0):
+        for i in range(4):
+            z0 = -length * 0.44 + i * length * 0.225
+            z1 = z0 + length * 0.195
+            box((side * (width * 0.5 - 0.006), base + track_h * 1.12, (z0 + z1) * 0.5),
+                (0.014, track_h * 0.52, z1 - z0), PAINT)
+    # Front mudguards over the track ends and the two tow hooks on the glacis.
+    for side in (-1.0, 1.0):
+        box((side * width * 0.365, base + track_h * 1.02, -length * 0.465),
+            (track_half * 1.35, 0.012, length * 0.055), TRIM)
+        box((side * width * 0.16, base + car_height * 0.52, -length * 0.482), (0.026, 0.026, 0.030), TRIM)
+    # The engine deck: three grille plates behind the turret, over the hull's own top line, and the two exhaust
+    # pipes at the tail.
+    for i in range(3):
+        gz = length * (0.20 + i * 0.085)
+        gy = hull_top((gz + length * 0.5) / length)
+        box((0.0, gy + 0.004, gz), (width * 0.46, 0.010, length * 0.062), TRIM)
+    for side in (-1.0, 1.0):
+        tube((side * width * 0.26, hull_top(0.88) + 0.006, length * 0.36),
+             (side * width * 0.26, hull_top(0.92) + 0.006, length * 0.50), width * 0.035, TRIM, sides=8)
     add_lamps(base + car_height * 0.45, size_frac=0.10)
     add_simple_bumpers(car_height, 0.10)
     return car_height
