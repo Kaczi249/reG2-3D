@@ -9210,3 +9210,36 @@ very low. Cause found by reading the shader sources against the GLES 3.0 minimum
 - **Not measurable here**: a phone. Next step on the device is `adb logcat | grep render3d` for the budget line and
   any `link error`, then `REG2_3D_PROF=1` for the per-pass timings if the frame rate is still low; the switches to try
   first are `REG2_3D_DYNLIGHTS=48`, `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`.
+
+## Turn 277 — Android quality profile (fill-rate knobs, desktop defaults unchanged)
+
+After turn 276 made the 3D view work on the phone at all, the user reported the frame rate on a Mi 9 Lite as
+"tragic". The frame is fill-rate bound: the 3D pass rasterises the world and model fragments with 50 PCF taps, a
+per-pixel light loop, the lamp shadow taps, a cloud-noise term — and then a full-frame post pass on top. The sky's
+cloud march alone is up to ~120 noise evaluations (480 hashes) per sky pixel, which is the most expensive shader in
+the view.
+
+What changed (`Source/3D/pass3d.cpp`, `scene_shader.cpp`, `frame3d.cpp`): every fill cost became a device number
+with a switch, desktop value unchanged:
+
+- **3D target scale** (`RenderScale()`): the pass target (colour + depth + reflection) is `RenderScale()` of the game
+  frame — 1.0 desktop, **0.5 Android**; Compose and the post pass now use the frame's own viewport (`sFrameWidth`/
+  `sFrameHeight`), the HUD and the 2D view stay full size. `REG2_3D_RENDERSCALE`.
+- **shadow maps** are runtime sizes instead of `const int`: `ShadowSize()` 8192/2048, `NearShadowSize()` 8192/1024,
+  `LampShadowSize()` 1024/512 (`REG2_3D_SHADOWSIZE`, `REG2_3D_NEARSHADOWSIZE`, `REG2_3D_LAMPSHADOWSIZE`), and the far
+  box's snap step is `ShadowSnap()` 4/8 cells (`REG2_3D_SHADOWSNAP`) — half the redraws while moving.
+- **the shared core** is parameterised like the light block was in turn 276: `WithCore` substitutes
+  `REG2_PCF_RADIUS` (kernel radius 2/1 -> 25/9 taps, both views, so the shadow edge stays the same in 2D and 3D) and
+  `REG2_CLOUD_SHADOW` (1/0, wraps `SceneCloudShadow`). `REG2_3D_PCF`, `REG2_3D_CLOUDSHADOW`.
+- **sky cloud march**: `REG2_SKY_STEPS` / `REG2_SKY_OCT` markers in `kSkyFS` (10/5 desktop, 4/3 Android) via
+  `SkySource()`; `REG2_3D_SKYSTEPS`, `REG2_3D_SKYOCT`.
+- **post pass** off on Android (`PostEnabled()`, `REG2_3D_POST=1` turns it on there, `NOPOST` still works) and the
+  **water reflection** off on Android (`REG2_3D_WATERREFLECT`), both a second full-frame/'second scene' cost.
+
+Measured (Linux, GLES 3.2 Mesa, night TPP at 100,240 with 10 lamp shadow tiles, vsync off in the test registry,
+2560x1440): desktop defaults **270 fps**, the Android profile by hand (all the switches above) **1085 fps**. Desktop
+defaults verified pixel-identical before/after the change (night and day TPP shots: 0 pixels differing by >8/255;
+the 2D shot differs only in the animated ped portrait). The mobile profile was also looked at: shadows, lamps and the
+HUD all correct at 0.5 scale, visibly softer as expected.
+
+Note for the user: a phone's `am start ... --es env.REG2_3D_RENDERSCALE 0.75` sets any switch in a debug build.

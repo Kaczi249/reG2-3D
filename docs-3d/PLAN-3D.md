@@ -176,3 +176,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   of plain uniforms, so the world/model shaders link on a GLES 3.0 phone again; the light count and the lamp slots a
   frame fills are device numbers (`REG2_3D_DYNLIGHTS`, `REG2_3D_LAMPSLOTS`, Android defaults 96/8); `precision highp
   int` in the GLES header.
+- 277: Android quality profile — 3D target scale, shadow map sizes and snap, sun PCF kernel radius, cloud shadow,
+  sky cloud march steps/octaves, post and water reflection: all device defaults (Android smaller/off) with switches,
+  desktop values unchanged and verified pixel-identical; 270 -> 1085 fps on this machine with the Android profile.

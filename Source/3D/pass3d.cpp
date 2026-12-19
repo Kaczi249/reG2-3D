@@ -26,6 +26,10 @@ GLuint sColourTex;
 GLuint sDepthTex;
 int sWidth;
 int sHeight;
+// The game frame's own size (the target the 2D view and the HUD draw into): Compose and the post pass cover this,
+// the 3D target above is RenderScale() of it.
+int sFrameWidth;
+int sFrameHeight;
 bool sReady;
 bool sFailed;
 bool sEs;
@@ -36,14 +40,131 @@ bool sEs;
 // faded out, so the far side of a street looked lit while the near side was in shade. 280 cells a side covers the
 // whole camera range (far plane 220, fade starts at 0.78 of the box = 218): the 8192 map gives a texel of 6.8 cm,
 // and the shader's bias follows the texel size (Shadow() in shader_common.cpp), so the larger box cannot bring back
-// the self-shadowing the old 140-cell box had — that one was the flat constant bias, not the extent. Phones keep
-// the 4096 map: the depth target is the largest allocation the pass owns and the phone's tile memory is the one
-// budget that has to hold.
+// the self-shadowing the old 140-cell box had — that one was the flat constant bias, not the extent.
+//
+// The map sizes are the frame's largest fill costs on a phone (turn 277): every depth texel is rasterised by the
+// whole world, the far map is 67 MB at 4096 and is redrawn whenever the character crosses the box's 4-cell snap.
+// Phones therefore take 2048 for the far box and 1024 for the near cascade; REG2_3D_SHADOWSIZE and
+// REG2_3D_NEARSHADOWSIZE override either.
+int ShadowSize()
+{
+    static const int sSize = [] {
+        int size = 8192;
 #if defined(__ANDROID__)
-const int kShadowSize = 4096;
-#else
-const int kShadowSize = 8192;
+        size = 2048;
 #endif
+        const char* pSwitch = getenv("REG2_3D_SHADOWSIZE");
+        if (pSwitch && *pSwitch)
+        {
+            size = atoi(pSwitch);
+        }
+        return size < 512 ? 512 : (size > 8192 ? 8192 : size);
+    }();
+    return sSize;
+}
+
+// The 3D target's size as a fraction of the game frame (turn 277). The world and model fragments are the pass's own
+// fill cost (sun shadow taps, the light loop, the lamps' shadow taps) and a phone's GPU is 10x weaker than a
+// desktop's: 0.5 turns 1440x1080 into 720x540 — a quarter of the fragments. REG2_3D_RENDERSCALE overrides it
+// (0.25..1); 1 keeps the desktop rendering pixel for pixel.
+float RenderScale()
+{
+    static const float sScale = [] {
+        float scale = 1.0f;
+#if defined(__ANDROID__)
+        scale = 0.5f;
+#endif
+        const char* pSwitch = getenv("REG2_3D_RENDERSCALE");
+        if (pSwitch && *pSwitch)
+        {
+            scale = static_cast<float>(atof(pSwitch));
+        }
+        return scale < 0.25f ? 0.25f : (scale > 1.0f ? 1.0f : scale);
+    }();
+    return sScale;
+}
+
+// Whether the post pass (depth of field, motion blur, god rays, lens flare) runs: on by default on a desktop, off on
+// a phone (turn 277), where it is a second full-frame pass with tens of texture taps per pixel. REG2_3D_POST=1
+// turns it on there, REG2_3D_NOPOST=1 off anywhere.
+bool PostEnabled()
+{
+    static const bool sOn = [] {
+        if (getenv("REG2_3D_NOPOST"))
+        {
+            return false;
+        }
+        const char* pSwitch = getenv("REG2_3D_POST");
+        if (pSwitch && *pSwitch)
+        {
+            return atoi(pSwitch) != 0;
+        }
+#if defined(__ANDROID__)
+        return false;
+#else
+        return true;
+#endif
+    }();
+    return sOn;
+}
+
+// The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
+// cloud is dense, two more densities for its own shading — up to ~120 noise evaluations (480 hashes) per sky pixel,
+// the most expensive thing the 3D view draws. A phone marches 4 steps of a 3-octave field instead
+// (REG2_3D_SKYSTEPS, REG2_3D_SKYOCT).
+int SkySteps()
+{
+    static const int sSteps = [] {
+        int steps = 10;
+#if defined(__ANDROID__)
+        steps = 4;
+#endif
+        const char* pSwitch = getenv("REG2_3D_SKYSTEPS");
+        if (pSwitch && *pSwitch)
+        {
+            steps = atoi(pSwitch);
+        }
+        return steps < 1 ? 1 : (steps > 16 ? 16 : steps);
+    }();
+    return sSteps;
+}
+
+int SkyOctaves()
+{
+    static const int sOctaves = [] {
+        int octaves = 5;
+#if defined(__ANDROID__)
+        octaves = 3;
+#endif
+        const char* pSwitch = getenv("REG2_3D_SKYOCT");
+        if (pSwitch && *pSwitch)
+        {
+            octaves = atoi(pSwitch);
+        }
+        return octaves < 1 ? 1 : (octaves > 5 ? 5 : octaves);
+    }();
+    return sOctaves;
+}
+
+// How many cells the far box moves before it is redrawn: the box is snapped to this grid so a walk does not redraw
+// the whole map every frame. A phone snaps twice as coarsely (turn 277) — it still has the near cascade for the
+// shadows that show the snap.
+int ShadowSnapCells()
+{
+    static const int sSnap = [] {
+        int snap = 4;
+#if defined(__ANDROID__)
+        snap = 8;
+#endif
+        const char* pSwitch = getenv("REG2_3D_SHADOWSNAP");
+        if (pSwitch && *pSwitch)
+        {
+            snap = atoi(pSwitch);
+        }
+        return snap < 1 ? 1 : snap;
+    }();
+    return sSnap;
+}
 // The near box: the one box both views shadow their close surroundings with (turn 253). The 3D view draws it as its
 // near cascade (a fence, a railing or a kerb keeps a sharp shadow well down the street instead of the far box's
 // 6.8 cm blur); the top-down view draws the very same box as its only map (kTopDownShadowExtent in frame3d.cpp is
@@ -51,11 +172,23 @@ const int kShadowSize = 8192;
 // use the same pair: 64 cells over 8192 texels is 0.78 cm a texel in the top-down frame and in the 3D view. The
 // shader crossfades the 3D view to the far map between 0.80 and 0.96 of this box's edge (25.6 to 30.7 cells).
 const float kNearShadowExtent = 32.0f;
+
+int NearShadowSize()
+{
+    static const int sSize = [] {
+        int size = 8192;
 #if defined(__ANDROID__)
-const int kNearShadowSize = 2048;
-#else
-const int kNearShadowSize = 8192;
+        size = 1024;
 #endif
+        const char* pSwitch = getenv("REG2_3D_NEARSHADOWSIZE");
+        if (pSwitch && *pSwitch)
+        {
+            size = atoi(pSwitch);
+        }
+        return size < 256 ? 256 : (size > 8192 ? 8192 : size);
+    }();
+    return sSize;
+}
 // The sun's box is REG2_3D_SHADOWEXTENT cells to each side (280 by default) with 20 cells of depth either side of
 // that for what casts into it: the extent is the distance a shadow is drawn at, so it is the one number to turn.
 // The box the caller last asked for (SetShadowExtent): 0 means the default from the switch.
@@ -103,11 +236,26 @@ bool sNearShadowCreated;
 // Tura 182 raised the tiles back to 1024 texels (4x3 atlas, 4096x3072) and the budget from 8 to 12 lamps at once,
 // so a close table or body no longer has its silhouette smeared over several shadow texels; the clock-driven
 // culling still only pays for the maps the frame's lights ask for.
-const int kLampShadowSize = 1024;
+// A phone takes 512-texel tiles (a 2048 atlas instead of 4096): the atlas is a quarter of the depth fill and a
+// quarter of the memory, and the shader reads its tile size from uLampShadowTexel (REG2_3D_LAMPSHADOWSIZE overrides).
+int LampShadowSize()
+{
+    static const int sSize = [] {
+        int size = 1024;
+#if defined(__ANDROID__)
+        size = 512;
+#endif
+        const char* pSwitch = getenv("REG2_3D_LAMPSHADOWSIZE");
+        if (pSwitch && *pSwitch)
+        {
+            size = atoi(pSwitch);
+        }
+        return size < 128 ? 128 : (size > 2048 ? 2048 : size);
+    }();
+    return sSize;
+}
 const int kLampShadowTilesX = 4;
 const int kLampShadowTilesY = 4;
-const int kLampShadowAtlasW = kLampShadowSize * kLampShadowTilesX;
-const int kLampShadowAtlasH = kLampShadowSize * kLampShadowTilesY;
 GLuint sLampShadowFbo;
 GLuint sLampShadowTex;
 bool sLampShadowCreated;
@@ -492,7 +640,7 @@ const char* kSkyFS =
     "    float t0 = h0 / ray.z;\n"
     "    float t1 = (h0 + thick) / ray.z;\n"
     "    float jitter = fract(sin(dot(gl_FragCoord.xy, vec2(12.9898, 78.233))) * 43758.5453);\n"
-    "    float dt = (t1 - t0) / 10.0;\n"
+    "    float dt = (t1 - t0) / float(REG2_SKY_STEPS);\n"
     "    vec3 accum = vec3(0.0);\n"
     "    float trans = 1.0;\n"
     "    vec3 shade = mix(uHorizon * 0.72, uTop * 0.86, 0.42);\n"
@@ -503,17 +651,17 @@ const char* kSkyFS =
     "    vec3 nightLit = mix(uHorizon * 1.10, vec3(0.16, 0.20, 0.30), 0.55);\n"
     "    vec3 sunLit = mix(nightLit, dayLit, smoothstep(0.0, 1.0, day));\n"
     "    float fwd = max(dot(normalize(ray), uSunDir), 0.0);\n"
-    "    for (int i = 0; i < 10; i++)\n"
+    "    for (int i = 0; i < REG2_SKY_STEPS; i++)\n"
     "    {\n"
     "      float t = t0 + dt * (float(i) + jitter);\n"
     "      float h = clamp((t * ray.z - h0) / thick, 0.0, 1.0);\n"
     "      vec2 p = uEye.xy + ray.xy * t;\n"
     "      float profile = smoothstep(0.0, 0.18, h) * (1.0 - smoothstep(0.42, 1.0, h));\n"
-    "      float d = CloudDensity(p, uTime, 5) * profile;\n"
+    "      float d = CloudDensity(p, uTime, REG2_SKY_OCT) * profile;\n"
     "      if (d > 0.01)\n"
     "      {\n"
-    "        float dl = CloudDensity(p + uSunDir.xy * 10.0, uTime, 4) * profile;\n"
-    "        float dl2 = CloudDensity(p + uSunDir.xy * 34.0, uTime, 3) * 0.6 * profile;\n"
+    "        float dl = CloudDensity(p + uSunDir.xy * 10.0, uTime, REG2_SKY_OCT - 1) * profile;\n"
+    "        float dl2 = CloudDensity(p + uSunDir.xy * 34.0, uTime, REG2_SKY_OCT - 2) * 0.6 * profile;\n"
     "        float lit = exp(-(dl * 1.8 + dl2 * 1.4));\n"
     "        vec3 c = mix(shade, sunLit, 0.16 + 0.84 * lit);\n"
     "        c += uSunColour * pow(fwd, 6.0) * (1.0 - lit) * (0.05 + 0.40 * day);\n"
@@ -570,7 +718,7 @@ bool CreateShadowTarget(const GLFuncs& gl)
     }
     gl.glGenTextures(1, &sShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kShadowSize, kShadowSize, 0, GL_DEPTH_COMPONENT,
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, ShadowSize(), ShadowSize(), 0, GL_DEPTH_COMPONENT,
                     GL_UNSIGNED_INT, nullptr);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -601,7 +749,7 @@ bool CreateNearShadowTarget(const GLFuncs& gl)
     }
     gl.glGenTextures(1, &sNearShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sNearShadowTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kNearShadowSize, kNearShadowSize, 0, GL_DEPTH_COMPONENT,
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, NearShadowSize(), NearShadowSize(), 0, GL_DEPTH_COMPONENT,
                     GL_UNSIGNED_INT, nullptr);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -870,7 +1018,8 @@ bool CreateLampTarget(const GLFuncs& gl)
     }
     gl.glGenTextures(1, &sLampShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sLampShadowTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, kLampShadowAtlasW, kLampShadowAtlasH, 0,
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, LampShadowSize() * kLampShadowTilesX,
+                    LampShadowSize() * kLampShadowTilesY, 0,
                     GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, nullptr);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -1134,6 +1283,11 @@ int LampSlotCount()
     return sLampSlotCount >= 0 ? sLampSlotCount : kLampShadowSlots;
 }
 
+int ShadowSnap()
+{
+    return ShadowSnapCells();
+}
+
 void SetRenderer(GLRenderer* pRenderer)
 {
     sRenderer = pRenderer;
@@ -1234,6 +1388,24 @@ WeatherState GetWeather()
     return sCurrent;
 }
 
+void ReplaceMarker(std::string& text, const char* pMarker, const std::string& value)
+{
+    const std::string marker(pMarker);
+    for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + value.size()))
+    {
+        text.replace(at, marker.size(), value);
+    }
+}
+
+// The sky's fragment source with this device's cloud march in it.
+std::string SkySource()
+{
+    std::string out(kSkyFS);
+    ReplaceMarker(out, "REG2_SKY_STEPS", std::to_string(SkySteps()));
+    ReplaceMarker(out, "REG2_SKY_OCT", std::to_string(SkyOctaves()));
+    return out;
+}
+
 bool Ensure(GLRenderer* pRenderer)
 {
     if (sReady)
@@ -1251,8 +1423,22 @@ bool Ensure(GLRenderer* pRenderer)
     // The light tables' budget has to be known before the first shader is compiled: the count is part of the source.
     ProbeLightBudget(gl);
 
-    sWidth = pRenderer->TargetWidth();
-    sHeight = pRenderer->TargetHeight();
+    sFrameWidth = pRenderer->TargetWidth();
+    sFrameHeight = pRenderer->TargetHeight();
+    // The 3D target is the frame's size times RenderScale: the pass is fill-rate bound (the world and model
+    // fragments, the post pass), so a phone renders it smaller and Compose stretches it into the frame the game
+    // draws its HUD over. The 2D view is untouched — it draws into the game's own target at full size.
+    const float scale = RenderScale();
+    sWidth = static_cast<int>(static_cast<float>(sFrameWidth) * scale + 0.5f);
+    sHeight = static_cast<int>(static_cast<float>(sFrameHeight) * scale + 0.5f);
+    if (sWidth < 64)
+    {
+        sWidth = 64;
+    }
+    if (sHeight < 64)
+    {
+        sHeight = 64;
+    }
     if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
     {
         sFailed = true;
@@ -1296,7 +1482,8 @@ bool Ensure(GLRenderer* pRenderer)
     qPrevFwd = PortShader::Uniform(gl, sPostProgram, "uPrevFwd");
     qPrevTan = PortShader::Uniform(gl, sPostProgram, "uPrevTan");
     qBlur = PortShader::Uniform(gl, sPostProgram, "uBlur");
-    sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, kSkyFS, "render3d/sky");
+    const std::string skyFs = SkySource();
+    sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
     if (!sSkyProgram.mOk)
     {
         sFailed = true;
@@ -1414,7 +1601,7 @@ bool BeginShadow(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = false;
-    BeginShadowState(gl, sShadowFbo, kShadowSize);
+    BeginShadowState(gl, sShadowFbo, ShadowSize());
     return true;
 }
 
@@ -1432,7 +1619,7 @@ void EndShadow()
         if (!sDone)
         {
             sDone = true;
-            WriteDepthMap(gl, sShadowFbo, kShadowSize, pShot, true);
+            WriteDepthMap(gl, sShadowFbo, ShadowSize(), pShot, true);
         }
     }
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1456,7 +1643,7 @@ bool BeginShadowNear(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = true;
-    BeginShadowState(gl, sNearShadowFbo, kNearShadowSize);
+    BeginShadowState(gl, sNearShadowFbo, NearShadowSize());
     return true;
 }
 
@@ -1473,7 +1660,7 @@ void EndShadowNear()
         if (!sDone)
         {
             sDone = true;
-            WriteDepthMap(gl, sNearShadowFbo, kNearShadowSize, pShot, true);
+            WriteDepthMap(gl, sNearShadowFbo, NearShadowSize(), pShot, true);
         }
     }
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
@@ -1785,7 +1972,7 @@ bool BeginLampShadowPass(int slot)
     sLampPassSlot = slot;
     sLampShadowPass = true;
     gl.glBindFramebuffer(GL_FRAMEBUFFER, sLampShadowFbo);
-    gl.glViewport(col * kLampShadowSize, row * kLampShadowSize, kLampShadowSize, kLampShadowSize);
+    gl.glViewport(col * LampShadowSize(), row * LampShadowSize(), LampShadowSize(), LampShadowSize());
     gl.glEnable(GL_DEPTH_TEST);
     gl.glDepthFunc(GL_LESS);
     gl.glDepthMask(GL_TRUE);
@@ -1800,7 +1987,7 @@ bool BeginLampShadowPass(int slot)
     gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
     // Only this slot's tile: the rest of the atlas still holds the other lamps' maps for this frame.
     gl.glEnable(GL_SCISSOR_TEST);
-    gl.glScissor(col * kLampShadowSize, row * kLampShadowSize, kLampShadowSize, kLampShadowSize);
+    gl.glScissor(col * LampShadowSize(), row * LampShadowSize(), LampShadowSize(), LampShadowSize());
     gl.glClear(GL_DEPTH_BUFFER_BIT);
     gl.glDisable(GL_SCISSOR_TEST);
     return true;
@@ -1821,7 +2008,7 @@ void EndLampShadowPass()
             if (!sDone)
             {
                 sDone = true;
-                WriteDepthMap(gl, sLampShadowFbo, kLampShadowSize, pShot, false);
+                WriteDepthMap(gl, sLampShadowFbo, LampShadowSize(), pShot, false);
             }
         }
     }
@@ -2023,7 +2210,7 @@ void Begin()
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
 {
     sPostActive = false;
-    if (!sReady || !pRenderer || getenv("REG2_3D_NOPOST"))
+    if (!sReady || !pRenderer || !PostEnabled())
     {
         return;
     }
@@ -2050,7 +2237,7 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
         sunU = ndcX * 0.5f + 0.5f;
         sunV = ndcY * 0.5f + 0.5f;
     }
-    gl.glViewport(0, 0, sWidth, sHeight);
+    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_BLEND);
     gl.glDisable(GL_CULL_FACE);
@@ -2067,7 +2254,9 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform1i(qImage, 0);
     gl.glUniform1i(qDepth, 1);
     gl.glUniform1f(qFlip, -1.0f);
-    gl.glUniform2f(qTexel, 1.0f / static_cast<float>(sWidth), 1.0f / static_cast<float>(sHeight));
+    // A frame pixel, not a 3D target texel: the post pass covers the frame while the target may be smaller, so the
+    // blur radii stay the same size on screen whatever RenderScale is.
+    gl.glUniform2f(qTexel, 1.0f / static_cast<float>(sFrameWidth), 1.0f / static_cast<float>(sFrameHeight));
     gl.glUniform1f(qNear, 0.05f);
     gl.glUniform1f(qFar, 220.0f);
     gl.glUniform1f(qFocus, focusDistance > 0.2f ? focusDistance : 0.2f);
@@ -2142,7 +2331,8 @@ void Compose(GLRenderer* pRenderer)
     // The game's own triangles are still queued: they must reach the frame before the overlay does.
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
-    gl.glViewport(0, 0, sWidth, sHeight);
+    // The frame's own viewport: the 3D target is sampled across all of it (linear, so a smaller target is stretched).
+    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
     gl.glDisable(GL_DEPTH_TEST);
     gl.glDisable(GL_CULL_FACE);
     gl.glDisable(GL_SCISSOR_TEST);
@@ -2553,13 +2743,13 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform3f(uniforms.mLightCentre, sLightCentre.mX, sLightCentre.mY, sLightCentre.mZ);
     gl.glUniform1i(uniforms.mShadowMap, 1);
     gl.glUniform1f(uniforms.mShadowTexel,
-                   (sShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(kShadowSize) : 0.0f);
+                   (sShadowCreated && sSunShadowsEnabled) ? 1.0f / static_cast<float>(ShadowSize()) : 0.0f);
     // The near cascade is sampled only while a wider box is the sun's box (the 3D view): the top-down view already
     // draws its own 26-cell box, so there the near map is off and the shader reads only uShadowMap.
     const bool nearUsable = sNearShadowCreated && !sShadowNearPass && ShadowExtentCells() > kNearShadowExtent * 2.0f;
     gl.glUniform1i(uniforms.mShadowNearMap, 7);
     gl.glUniform1f(uniforms.mShadowNearTexel,
-                   (nearUsable && sSunShadowsEnabled) ? 1.0f / static_cast<float>(kNearShadowSize) : 0.0f);
+                   (nearUsable && sSunShadowsEnabled) ? 1.0f / static_cast<float>(NearShadowSize()) : 0.0f);
     gl.glUniform1f(uniforms.mLightNearExtent, kNearShadowExtent);
     gl.glUniform2f(uniforms.mLightNearDepth, -(kNearShadowExtent + 20.0f), kNearShadowExtent + 20.0f);
     // The lamps' atlas and the projection of the pass being drawn: while a lamp pass is running the geometry is
@@ -2582,7 +2772,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mLampPass, sLampShadowPass ? 1.0f : 0.0f);
     gl.glUniform1i(uniforms.mLampShadowMap, 4);
     gl.glUniform1f(uniforms.mLampShadowTexel,
-                   sLampShadowCreated ? 1.0f / static_cast<float>(kLampShadowSize) : 0.0f);
+                   sLampShadowCreated ? 1.0f / static_cast<float>(LampShadowSize()) : 0.0f);
     gl.glUniform3f(uniforms.mLampPos, pProjection ? pProjection->mShadowPos.mX : 0.0f,
                    pProjection ? pProjection->mShadowPos.mY : 0.0f, pProjection ? pProjection->mShadowPos.mZ : 0.0f);
     gl.glUniform3f(uniforms.mLampRight, pProjection ? pProjection->mRight.mX : 1.0f,

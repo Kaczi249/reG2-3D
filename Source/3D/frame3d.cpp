@@ -7585,8 +7585,12 @@ void PresentTpp()
     static PortPass3D::Vec3 sFarSun = {0.0f, 0.0f, 0.0f};
     static float sFarExtent;
     static bool sFarValid;
-    const PortPass3D::Vec3 farBox = {floorf(focus.mX * 0.25f) * 4.0f + 2.0f, floorf(focus.mY * 0.25f) * 4.0f + 2.0f,
-                                     floorf(focus.mZ * 0.25f) * 4.0f + 2.0f};
+    // The snap step is the desktop's 4 cells, a phone's 8 (PortPass3D::ShadowSnap): the box is redrawn only when the
+    // character crosses a cell of this grid, and a phone pays for that redraw with a slower map.
+    const float snap = static_cast<float>(PortPass3D::ShadowSnap());
+    const PortPass3D::Vec3 farBox = {floorf(focus.mX / snap) * snap + snap * 0.5f,
+                                     floorf(focus.mY / snap) * snap + snap * 0.5f,
+                                     floorf(focus.mZ / snap) * snap + snap * 0.5f};
     const PortPass3D::Sun farSun = PortPass3D::EffectiveSun();
     const bool farSunMoved = fabsf(farSun.mToSun.mX - sFarSun.mX) + fabsf(farSun.mToSun.mY - sFarSun.mY) +
                                  fabsf(farSun.mToSun.mZ - sFarSun.mZ) >
@@ -7707,11 +7711,28 @@ void PresentTpp()
         // it where water is drawn, so it is rendered only while there is water in the view
         // (REG2_3D_WATERREFLECT=1 forces it, for a comparison).
         const bool waterSeen = PortWorld3D::WaterInView() || getenv("REG2_3D_WATERREFLECT") != nullptr;
+        // The mirror is a whole second scene. A phone skips it unless REG2_3D_WATERREFLECT asks for it (turn 277);
+        // REG2_3D_NOWATERREFLECT turns it off anywhere; the water then falls back to its analytic sky reflection.
+        static const bool sReflectAllowed = [] {
+            if (getenv("REG2_3D_NOWATERREFLECT"))
+            {
+                return false;
+            }
+            if (getenv("REG2_3D_WATERREFLECT"))
+            {
+                return true;
+            }
+#if defined(__ANDROID__)
+            return false;
+#else
+            return true;
+#endif
+        }();
         if (getenv("REG2_3D_WATERDBG") && (sFrameCounter % 60) == 0)
         {
             fprintf(stderr, "[waterdbg] frame %d water in view %d\n", sFrameCounter, waterSeen ? 1 : 0);
         }
-        if (!getenv("REG2_3D_NOWATERREFLECT") && PortLighting::Modern() && waterZ > -100.0f && waterSeen)
+        if (sReflectAllowed && PortLighting::Modern() && waterZ > -100.0f && waterSeen)
         {
             const PortPass3D::Camera mainCam = PortPass3D::GetCamera();
             const float eyeAbove = mainCam.mEye.mZ - waterZ;

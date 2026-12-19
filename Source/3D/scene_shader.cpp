@@ -1,7 +1,9 @@
 #include "scene_shader.hpp"
 
 #include <cmath>
+#include <cstdlib>
 #include <cstring>
+#include <string>
 #include <vector>
 
 namespace PortScene
@@ -293,9 +295,11 @@ const char* kCoreGlsl =
     "  // fixed kernel, so the same shadow has the same edge in both views.\n"
     "  float spacing = max(uShadowSoft, 1.0) * (1.0 + 1.4 * widen);\n"
     "  float lit = 0.0;\n"
-    "  for (int y = -2; y <= 2; y++)\n"
+    // The kernel's radius is the device's (WithCore substitutes REG2_PCF_RADIUS): 2 is the 5x5 desktop kernel, 1 the
+    // 3x3 a phone takes (9 taps instead of 25, twice per pixel for the two cascades).
+    "  for (int y = -REG2_PCF_RADIUS; y <= REG2_PCF_RADIUS; y++)\n"
     "  {\n"
-    "    for (int x = -2; x <= 2; x++)\n"
+    "    for (int x = -REG2_PCF_RADIUS; x <= REG2_PCF_RADIUS; x++)\n"
     "    {\n"
     "      vec2 g = vec2(float(x), float(y)) * spacing;\n"
     "      vec2 offset = vec2(g.x * ca - g.y * sa, g.x * sa + g.y * ca) * texel;\n"
@@ -306,7 +310,7 @@ const char* kCoreGlsl =
     "      lit += step(z + offset.x * kx + offset.y * ky - bias, depth);\n"
     "    }\n"
     "  }\n"
-    "  return lit / 25.0;\n"
+    "  return lit / float((2 * REG2_PCF_RADIUS + 1) * (2 * REG2_PCF_RADIUS + 1));\n"
     "}\n"
     "float SceneShadow(vec3 world, vec3 n, float ndl)\n"
     "{\n"
@@ -380,6 +384,9 @@ const char* kCoreGlsl =
     "}\n"
     // How much of the sun a cloud takes away at a world point: 1 = full sun. The point is carried along the sun's
     // own direction up to the cloud plane (120 cells up), and the density there is the shadow.
+    // The cloud's own shadow on the ground costs three octaves of noise (twelve sin/fract pairs) for every pixel the
+    // sun reaches; a phone skips it (WithCore substitutes REG2_CLOUD_SHADOW 0) and the cloud stays in the sky.
+    "#if REG2_CLOUD_SHADOW\n"
     "float SceneCloudShadow(vec3 world, vec3 sunDir, float time)\n"
     "{\n"
     "  if (sunDir.z < 0.06 || uCloudCover < 0.03) { return 1.0; }\n"
@@ -388,6 +395,9 @@ const char* kCoreGlsl =
     "  float d = SceneCloudDensity(world.xy + sunDir.xy * t, time, 3);\n"
     "  return 1.0 - 0.70 * d;\n"
     "}\n"
+    "#else\n"
+    "float SceneCloudShadow(vec3 world, vec3 sunDir, float time) { return 1.0; }\n"
+    "#endif\n"
     "// The sun's shape on a surface, measured against a flat, sunlit face: 1.0 there (so a road or a roof comes out\n"
     "// the brightness the top-down view draws the same tile at, at any hour of the day), uShadeLo in shadow or turned\n"
     "// away from the sun, a little above 1 on a wall facing a low sun. `ndl` and `shadow` come back for the glint.\n"
@@ -635,6 +645,56 @@ GLuint WaterSpecularMap(const GLFuncs& gl)
     return sTexture;
 }
 
+namespace
+{
+// The shadow kernel's radius (2 -> 5x5 taps, 1 -> 3x3) and whether the clouds throw their shadow on the ground: the
+// device's defaults live here so both views compile the same core (the same shadow must have the same edge in the
+// top-down view and the 3D view). Phones take the 3x3 kernel and no cloud shadow (turn 277); REG2_3D_PCF and
+// REG2_3D_CLOUDSHADOW override either.
+int PcfRadius()
+{
+    static const int sRadius = [] {
+        int radius = 2;
+#if defined(__ANDROID__)
+        radius = 1;
+#endif
+        const char* pSwitch = getenv("REG2_3D_PCF");
+        if (pSwitch && *pSwitch)
+        {
+            radius = atoi(pSwitch);
+        }
+        return radius < 1 ? 1 : (radius > 3 ? 3 : radius);
+    }();
+    return sRadius;
+}
+
+int CloudShadowOn()
+{
+    static const int sOn = [] {
+        int on = 1;
+#if defined(__ANDROID__)
+        on = 0;
+#endif
+        const char* pSwitch = getenv("REG2_3D_CLOUDSHADOW");
+        if (pSwitch && *pSwitch)
+        {
+            on = atoi(pSwitch) ? 1 : 0;
+        }
+        return on;
+    }();
+    return sOn;
+}
+
+void ReplaceAll(std::string& text, const char* pMarker, const std::string& value)
+{
+    const std::string marker(pMarker);
+    for (size_t at = text.find(marker); at != std::string::npos; at = text.find(marker, at + value.size()))
+    {
+        text.replace(at, marker.size(), value);
+    }
+}
+} // namespace
+
 std::string WithCore(const std::string& body)
 {
     const size_t at = body.find("SCENE_CORE");
@@ -642,8 +702,15 @@ std::string WithCore(const std::string& body)
     {
         return body;
     }
+    // The core with this device's kernel radius and cloud switch: built once, the values are fixed for the run.
+    static const std::string sCore = [] {
+        std::string core(kCoreGlsl);
+        ReplaceAll(core, "REG2_PCF_RADIUS", std::to_string(PcfRadius()));
+        ReplaceAll(core, "REG2_CLOUD_SHADOW", std::to_string(CloudShadowOn()));
+        return core;
+    }();
     std::string out(body);
-    out.replace(at, strlen("SCENE_CORE"), kCoreGlsl);
+    out.replace(at, strlen("SCENE_CORE"), sCore);
     return out;
 }
 } // namespace PortScene

@@ -201,6 +201,8 @@ bool SaveLogicalFrame(const char* pPath);
 // The box the shadow map covers: the sun's pass can skip anything outside it.
 Vec3 ShadowCentre();
 float ShadowExtent();
+// How many cells the far shadow box moves before it is redrawn (4 desktop, 8 Android, REG2_3D_SHADOWSNAP).
+int ShadowSnap();
 // The half-size of that box in cells for the next pass; 0 goes back to the default (280, or
 // REG2_3D_SHADOWEXTENT). The top-down view shows a dozen cells, so it asks for a small box: the same 4096-texel map
 // then has five times the resolution there and the sun's pass has a hundredth of the geometry to draw.

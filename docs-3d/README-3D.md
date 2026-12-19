@@ -711,6 +711,31 @@ Verified on Linux (same GLES 3.2 path Mesa exposes): the night TPP frame with 16
 to the build before the change (max 8/255 on the fence, mean 0.02) and the frame changes when the light count does
 (`REG2_3D_DYNLIGHTS=16` vs 256: the lit ground differs, so the block is really read).
 
+### Android quality profile (turn 277)
+
+The phone frame was fill-rate bound long before its shaders were even linking (turn 276). The 3D pass now has a set
+of device-sized knobs, all with the desktop value unchanged and every one overridable by a switch (table above):
+
+| knob | desktop | Android | why |
+|---|---|---|---|
+| 3D target scale | 1.0 | 0.5 | 1440x1080 -> 720x540: a quarter of the world/model/post fragments |
+| sun far shadow map | 8192 | 2048 | 16.7M depth texels a redraw -> 4.2M; 67 MB -> 17 MB |
+| far box snap | 4 cells | 8 cells | half the redraws while running or driving |
+| near cascade map | 8192 | 1024 | drawn every frame |
+| lamp shadow tile | 1024 | 512 | 8 active slots: 8.4M depth texels -> 2.1M, atlas 67 MB -> 17 MB |
+| lamp slots | 16 | 8 | each active slot is a depth pass over the world and the models (turn 276) |
+| dynamic lights | 256 | 96 | the per-pixel light loop (turn 276) |
+| sun PCF kernel | 5x5 | 3x3 | twice per pixel (far + near cascade) |
+| cloud shadow | on | off | 3 octaves of noise (12 hashes) per sunlit pixel |
+| sky cloud march | 10 steps x 5 octaves | 4 x 3 | up to ~120 noise evaluations per sky pixel |
+| post pass | on | off | a second full-frame pass, ~35 texture taps a pixel |
+| water reflection | on | off | the whole scene a second time from the mirrored camera |
+
+Measured on this machine (Linux, GLES 3.2 through Mesa, same code path, night TPP at 100,240 with 10 lamp shadow
+tiles, vsync off, 2560x1440): desktop defaults **270 fps**, the Android profile with the same switches set by hand
+**1085 fps** — 4x less GPU time. The desktop defaults were verified pixel-identical before and after (night and day
+TPP shots, 0 pixels differing by more than 8/255).
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file
@@ -1914,6 +1939,16 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOLAMPVIEWCULL=1` | A/B: without skipping lamp slots outside the camera view |
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
+| `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.5**): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size |
+| `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **2048**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it) |
+| `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **1024**) |
+| `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **512**) |
+| `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **8**) |
+| `REG2_3D_PCF=<1..3>` | the sun shadow's kernel radius: 2 = 5x5 taps (default desktop), 1 = 3x3 (Android); both views use the same kernel (`PortScene::WithCore`) |
+| `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
+| `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **10 / 5**, Android **4 / 3**) — the most expensive shader in the 3D view |
+| `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
+| `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
