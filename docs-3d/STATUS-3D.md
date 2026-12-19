@@ -8880,6 +8880,11 @@ The user's list from the end of turn 259 with what the sessions since then found
     low (switches to try: `REG2_3D_DYNLIGHTS=48`, `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); and if it is still
     too slow, rendering the 3D target at a fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`,
     the post pass reads `sWidth`/`sHeight` already) is the next lever — not done yet, it trades sharpness.
+23. **OPEN — drop the simple car path from the build** (turn 295): `tools/models/build_models.py` runs
+    `tools/cars/cars.py --out <models>/cars`, which writes a simple GLB per car (`cars.build_car`, the global
+    `PROFILE`, no shipped model comes from it) and the Blender jobs then overwrite every one of them. The specs
+    (`--dump-spec`) are what the build needs; `--out` should go from the call (or the simple `build_car`/`PROFILE`
+    from `cars.py`). Left in place this turn.
 
 ### Notes carried over (turn 259 and later)
 
@@ -9855,3 +9860,45 @@ player is not at the waypoint in the 3D run (the game moves him at the start), s
 where both views are certainly the same place. Recorded as the next colour item.
 - Linux, Windows and Android rebuilt.
 
+
+## Turn 295 — the car pipeline review checked against the shipped builder; a plan-fidelity gate in carcheck
+
+A review of the car-model scripts (`tools/cars/`) listed the body's side elevation, the measured part contours, the
+doors, the fastback/bubble shapes and the bowed screens as missing from the generator. Checked against the tree: it
+audited **`tools/cars/cars.py`'s own simple `build_car`**, the old `--out` path. The fleet the game ships comes from
+`tools/models/blender/build_car.py` driven by the specs, and every point on the list is already in it:
+
+- **Side elevation per kind/style** — `tools/cars/vehicle_profiles.py` (`PROFILES`, `STYLE_OVERRIDES`, e.g. the
+  Medicar's bonnet, the garbage truck's cargo top) goes into the spec as `profile`; the Blender builders read it
+  (`build_threebox`, `build_onebox`, `build_cabbox`, `build_tractor`, `build_trailer`, `build_tank`). The named body
+  shapes add their own: `vehicle_types.BODY_SHAPES` — fastback (A-Type 42, Z-Type 70), bubble (Stinger 46), hypercar
+  (Schmidt 36) — with the fastback tail sink and the bubble canopy as branches in `build_threebox` (`fastback`,
+  `bubble`, `tail_sink`), and the Beetle's `build_beetle` dome.
+- **Measured contours in the geometry** — `carparts.analyse` → spec `parts`; `build_car.py` `add_measured_details`,
+  `add_contour_part`, `add_lamps` (each lamp from its `profile`), `add_front_grille`, `add_flank_details` place the
+  grille, lamps, vents and trim from those row-span profiles instead of boxes.
+- **Doors from the opening art** — `doors.py` → spec `door_art` → `build_car.py` `DOORS` / `door_spans()`: each door
+  is cut out of the body's own loft faces (`car_paint_door_<n>`), and the measured `hinge_rear` / `lift` become the
+  material's `hinge`/`swing` extras (the Schmidt's lift doors turn about the roof line in the shader).
+- **Windscreen bow, split post, bands** — `spritescan` `windscreen_bow` / `_split_post` / `_glass_band` → spec
+  `glass.*` → `add_screen_glass_panel` (bow), `add_windscreen_split` (post), `glass_round_allow` (rounded corners).
+- **Rim strip and paint** — done at runtime, not baked into the mesh: `models3d_draw.cpp` `PlanUv` samples the sprite
+  on the top surfaces and the `kRimColumns` rim strip on the flanks; `frame3d.cpp` / `models3d_draw.cpp` take the
+  body paint from the sprite's own chromaticity cluster (the C++ twin of `spritemap.py`).
+- **Wheel arches** — `arch_section`, `arch_liner`, `add_arch_lips` (geometry, not only the flank cut).
+
+What was genuinely missing from the list is the last item: **a plan-fidelity gate on the built models** (`carcheck.py`
+checked materials, bow, post and tyres, never the footprint). Added to `tools/audit/carcheck.py`:
+
+- `plan_iou(model, spec)` — the mesh's cross-section (the widest x the triangles, and the polyline crossing the
+  plane, reach at each z) at the sprite's own 25 stations (`spec.station_half_widths_px`, placed at the sprite's
+  length), against the station's half width: `sum(min) / sum(max)`. `measure()` reports it as `plan`, the table has
+  its own column, `PLAN_IOU_MIN = 0.90` flags a car below it (exit code 1).
+- **Measured** (83 cars, 0.7 s): plan IoU **0.909–0.990, mean 0.958**, 83 cars, **0 flagged**. The lowest are the
+  long vehicles whose bumpers stand proud of the sprite (Fire Truck 0.909, the trains 0.917–0.920), the highest the
+  trailers and the Medicar (0.985–0.990). The gate is a regression net: the lowest car sits 0.009 above the line, so
+  a model that drifts more than about a percent in its plan profile flags.
+- The old simple path in `tools/cars/cars.py` (`build_car`, global `PROFILE`) still runs inside
+  `tools/models/build_models.py` and writes GLBs the Blender pass then overwrites; it is dead weight in the pipeline
+  and its `PROFILE` is the one global height curve the review described. Left alone this turn (nothing reads the
+  output); dropping `--out` from the build is the cleanup to do next.

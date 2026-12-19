@@ -20,6 +20,9 @@ The numbers:
     post  a paint strip through the middle of the windscreen (a split screen): measured as a gap in the glass at
           the centre line; `sprite` is the art's own `windscreen_split`.
     tyre  the tyre's outer face against the body's flank at the axle (positive = the tyre stands proud).
+    plan  how closely the model's own footprint follows the sprite silhouette: the widest x of the mesh's
+          cross-section at each of the sprite's 25 stations (spec `station_half_widths_px`, placed at the
+          sprite's length) against the station's half width, sum(min) / sum(max); flagged below PLAN_IOU_MIN.
 """
 
 import os
@@ -44,6 +47,7 @@ OPTIONAL = ("car_chrome", "car_lamp", "car_lamp_rear")   # a trailer has no lamp
 GLASS_REQUIRED_FOR_KINDS = ("car", "sports", "compact", "van", "truck", "pickup", "limo", "bus", "tractor")
 TYRE_PROUD_MAX = 0.020     # a tyre may sit this far (cells) outside the flank the sprite's own body gives
 BOW_FLAT = 0.004           # below this the screen reads as flat (cells)
+PLAN_IOU_MIN = 0.90        # the model's half width against the sprite's own stations, per car (fleet: 0.909-0.990)
 
 
 def read_glb(path):
@@ -99,6 +103,39 @@ def triangle_area(pos, tris):
     return 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
 
 
+def plan_iou(model, spec):
+    """The model's footprint against the sprite silhouette, as an overlap of half widths at the sprite's own
+    stations (`station_half_widths_px`, sampled by tools/cars/cars.py): the cross-section of the mesh at each
+    station's z is the widest x the triangles reach there, the polyline crossing the plane included."""
+    stations = spec.get("station_half_widths_px") or []
+    if len(stations) < 2:
+        return None
+    length = float(spec["size_px"][1]) / 64.0
+    last = float(stations[-1][0]) or 1.0
+    zs = np.array([-length * 0.5 + length * float(s[0]) / last for s in stations])
+    sprite = np.array([float(s[1]) for s in stations])
+    half = np.zeros(len(zs))
+    for name, (pos, tris) in model.items():
+        if "impostor" in name:
+            continue
+        a, b, c = pos[tris[:, 0]], pos[tris[:, 1]], pos[tris[:, 2]]
+        for i, z in enumerate(zs):
+            parts = []
+            for p, q in ((a, b), (b, c), (c, a)):
+                m = (p[:, 2] - z) * (q[:, 2] - z) < 0.0
+                if m.any():
+                    t = (z - p[m, 2]) / (q[m, 2] - p[m, 2])
+                    parts.append(np.abs(p[m, 0] + (q[m, 0] - p[m, 0]) * t))
+            inside = ((np.minimum(np.minimum(a[:, 2], b[:, 2]), c[:, 2]) <= z) &
+                      (np.maximum(np.maximum(a[:, 2], b[:, 2]), c[:, 2]) >= z))
+            if inside.any():
+                parts.append(np.abs(np.concatenate([a[inside, 0], b[inside, 0], c[inside, 0]])))
+            if parts:
+                half[i] = max(half[i], float(np.concatenate(parts).max()))
+    union = float(np.maximum(sprite, half).sum())
+    return round(float(np.minimum(sprite, half).sum()) / union, 4) if union > 0.0 else None
+
+
 def measure(model, spec):
     """The numbers this audit is about, from one built model and its spec."""
     parts = {}
@@ -124,7 +161,8 @@ def measure(model, spec):
     art_rows = float((spec.get("art_px") or spec["size_px"])[1])
     native_rows = float(spec["size_px"][1])
     out = {"bow": None, "bow_sprite": None, "post": None, "post_sprite": bool(g.get("windscreen_split")),
-           "tyre_proud": None, "materials": sorted(parts), "length": round(length, 4)}
+           "tyre_proud": None, "plan": plan_iou(model, spec), "materials": sorted(parts),
+           "length": round(length, 4)}
     if len(glass_pos):
         # The front screen: the front part of the model's own glass. Its front edge half way out to the side against
         # the middle tells a bowed screen from a flat one; the spec's own rows are not used for the sampling because
@@ -200,15 +238,18 @@ def main():
             flags.append("split post missing")
         if m["tyre_proud"] is not None and m["tyre_proud"] > TYRE_PROUD_MAX:
             flags.append("tyre proud %.3f" % m["tyre_proud"])
+        if m["plan"] is not None and m["plan"] < PLAN_IOU_MIN:
+            flags.append("plan %.3f" % m["plan"])
         rows.append({"car": car, "name": spec.get("name"), "type": spec.get("type"), **m, "flags": flags})
         if flags:
             flagged.append(rows[-1])
 
-    hdr = "%-4s %-22s %-8s %6s %7s %7s %5s %5s %6s  %s"
-    print(hdr % ("#", "car", "type", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
+    hdr = "%-4s %-22s %-8s %5s %6s %7s %5s %5s %6s %5s  %s"
+    print(hdr % ("#", "car", "type", "plan", "bow", "sprite", "post", "postS", "tyre", "tris", "flags"))
     for r in (rows if args.all else flagged):
         tris = 0
         print(hdr % (r["car"], (r["name"] or "")[:22], r["type"] or "-",
+                     "-" if r["plan"] is None else "%.3f" % r["plan"],
                      "-" if r["bow"] is None else "%.3f" % r["bow"],
                      "-" if r["bow_sprite"] is None else "%.3f" % r["bow_sprite"],
                      "-" if r["post"] is None else ("yes" if r["post"] else "no"),

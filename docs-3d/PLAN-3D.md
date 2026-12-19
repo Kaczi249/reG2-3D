@@ -237,3 +237,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 294: 3D top-down pose taken from the game's own camera (`CurrentTopDownPose`: camZ+8 cells high, focal
   `mScreenScale.x`) — the old 4.8-cell pose at the 60° lens leaned walls 3.3x more than the 2D frame; swoop and the
   `REG2_3D_TOPDOWN3D` audit view use it; 2D/3D pair correlates 0.77 at scale 1.00.
+- 295: car pipeline review checked against `build_car.py` (side profiles, contour parts, door art, fastback/bubble/
+  hypercar, bow/post all already there); new plan-fidelity column `plan` in `carcheck.py` (`plan_iou`, 0.909–0.990,
+  mean 0.958, gate 0.90, 83 cars 0 flagged).

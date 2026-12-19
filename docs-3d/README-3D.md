@@ -2622,6 +2622,9 @@ matrix multiplied into the joint animation):
   `assets/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and split post measured on the mesh,
   the tyres against the body's flank. Flags missing materials, a missing split post, a proud tyre; `--json`,
   `--only`, `--all`.
+  Since turn 295 the `plan` column is the model's footprint against the sprite's own 25 stations (half width at
+  the station's z, sum(min)/sum(max)); `PLAN_IOU_MIN = 0.90` flags a car under it — the fleet sits at 0.909–0.990,
+  mean 0.958, 0 flagged.
 - `build_car.py`: the `car_tyre` material is no longer merged into `car_trim` (the underbody still is, the rim still
   folds into chrome), so the renderer's per-material shading reaches the rubber.
 
