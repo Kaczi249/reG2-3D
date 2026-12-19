@@ -193,12 +193,12 @@
  ],
  "glass": {
   "roof": [
-   81,
+   78,
    220
   ],
   "windscreen": [
-   72,
-   80
+   70,
+   77
   ],
   "rear_window": [
    221,
@@ -208,13 +208,13 @@
   "windscreen_split": true,
   "windscreen_post": {
    "present": true,
-   "x": 0.0,
-   "w": 0.101
+   "x": 0.013,
+   "w": 0.089
   },
   "windscreen_band": {
-   "half": 0.0,
-   "corner_front": 0.0,
-   "corner_rear": 0.0
+   "half": 0.617,
+   "corner_front": 0.5,
+   "corner_rear": 0.25
   },
   "rear_band": {
    "half": 0.0,
@@ -222,10 +222,10 @@
    "corner_rear": 0.0
   },
   "windscreen_bow": {
-   "px": 1.97,
-   "half_px": 8.66
+   "px": 0.39,
+   "half_px": 7.09
   },
-  "windscreen_measured": false,
+  "windscreen_measured": true,
   "rear_window_measured": false
  },
  "doors": 2,
@@ -280,35 +280,35 @@
    {
     "name": "nose",
     "row0": 0,
-    "row1": 71,
-    "fraction": 0.2812,
-    "half": 0.3115,
+    "row1": 69,
+    "fraction": 0.2734,
+    "half": 0.311,
     "half_start": 0.2707,
-    "half_mid": 0.3199,
+    "half_mid": 0.3189,
     "half_end": 0.3281,
     "half_max": 0.3281,
-    "taper": 0.184
+    "taper": 0.185
    },
    {
     "name": "windscreen",
-    "row0": 72,
-    "row1": 80,
-    "fraction": 0.0352,
-    "half": 0.3272,
+    "row0": 70,
+    "row1": 77,
+    "fraction": 0.0312,
+    "half": 0.3281,
     "half_start": 0.3281,
     "half_mid": 0.3281,
-    "half_end": 0.3199,
+    "half_end": 0.3281,
     "half_max": 0.3281,
-    "taper": -0.025
+    "taper": 0.0
    },
    {
     "name": "roof",
-    "row0": 81,
+    "row0": 78,
     "row1": 220,
-    "fraction": 0.5469,
-    "half": 0.323,
-    "half_start": 0.3231,
-    "half_mid": 0.319,
+    "fraction": 0.5586,
+    "half": 0.3231,
+    "half_start": 0.3234,
+    "half_mid": 0.3196,
     "half_end": 0.3281,
     "half_max": 0.3281,
     "taper": 0.015
@@ -365,39 +365,39 @@
    256
   ],
   "classes": {
-   "body": 503,
-   "hood": 2819,
-   "roof": 5808,
+   "body": 563,
+   "hood": 2666,
+   "roof": 5931,
    "trunk": 616,
-   "glass": 141,
-   "side_glass": 1329,
-   "door_left": 1300,
-   "door_right": 1287,
+   "glass": 111,
+   "side_glass": 1360,
+   "door_left": 1308,
+   "door_right": 1298,
    "lamp_front": 309,
    "bumper_front": 951,
    "bumper_rear": 816,
    "grille": 286,
-   "detail": 761,
-   "trim": 161,
+   "detail": 697,
+   "trim": 175,
    "tyre": 2144,
    "rim": 89
   },
   "panels": {
    "hood": {
     "z0": 0.024,
-    "z1": 0.278,
+    "z1": 0.271,
     "x": 0.0,
-    "width": 0.777,
+    "width": 0.779,
     "width_max": 0.95,
-    "area": 2819
+    "area": 2666
    },
    "roof": {
-    "z0": 0.318,
+    "z0": 0.306,
     "z1": 0.863,
     "x": 0.0,
     "width": 0.633,
     "width_max": 0.675,
-    "area": 5808
+    "area": 5931
    },
    "trunk": {
     "z0": 0.906,
@@ -408,20 +408,20 @@
     "area": 616
    },
    "glass": {
-    "z0": 0.282,
+    "z0": 0.275,
     "z1": 0.902,
-    "x": 0.0,
-    "width": 0.38,
-    "width_max": 0.55,
-    "area": 141
+    "x": -0.013,
+    "width": 0.339,
+    "width_max": 0.537,
+    "area": 111
    },
    "side_glass": {
-    "z0": 0.318,
+    "z0": 0.306,
     "z1": 0.863,
     "x": -0.075,
-    "width": 0.425,
+    "width": 0.427,
     "width_max": 0.65,
-    "area": 1329
+    "area": 1360
    }
   },
   "bumpers": {
@@ -830,62 +830,52 @@
    },
    {
     "kind": "ornament",
-    "panel": "body",
+    "panel": "hood",
     "x": 0.0,
-    "z": 0.304,
-    "w": 0.275,
-    "h": 0.023,
-    "area": 74,
+    "z": 0.163,
+    "w": 0.175,
+    "h": 0.016,
+    "area": 39,
     "material": "chrome",
     "colour": [
-     0.754,
-     0.694,
-     0.619
+     0.68,
+     0.619,
+     0.541
     ],
     "profile": [
      [
-      0.294,
-      -0.062,
-      -0.062
-     ],
-     [
-      0.298,
-      -0.087,
-      0.062
-     ],
-     [
-      0.302,
-      -0.138,
-      0.138
-     ],
-     [
-      0.306,
+      0.157,
       -0.162,
+      -0.162
+     ],
+     [
+      0.161,
+      -0.162,
+      0.162
+     ],
+     [
+      0.165,
+      -0.138,
+      0.162
+     ],
+     [
+      0.169,
+      -0.112,
       0.138
-     ],
-     [
-      0.31,
-      -0.237,
-      0.237
-     ],
-     [
-      0.314,
-      -0.269,
-      0.269
      ]
     ]
    },
    {
     "kind": "vent",
     "panel": "body",
-    "x": -0.325,
-    "z": 0.298,
-    "w": 0.225,
-    "h": 0.035,
-    "area": 63,
+    "x": -0.275,
+    "z": 0.292,
+    "w": 0.175,
+    "h": 0.023,
+    "area": 48,
     "material": "trim",
     "colour": [
-     0.133,
+     0.137,
      0.103,
      0.089
     ],
@@ -919,37 +909,22 @@
       0.302,
       -0.438,
       -0.312
-     ],
-     [
-      0.306,
-      -0.463,
-      -0.338
-     ],
-     [
-      0.31,
-      -0.538,
-      -0.363
-     ],
-     [
-      0.314,
-      -0.474,
-      -0.423
      ]
     ]
    },
    {
     "kind": "vent",
     "panel": "body",
-    "x": 0.312,
-    "z": 0.298,
-    "w": 0.212,
-    "h": 0.035,
-    "area": 61,
+    "x": 0.275,
+    "z": 0.292,
+    "w": 0.175,
+    "h": 0.023,
+    "area": 47,
     "material": "trim",
     "colour": [
-     0.131,
-     0.102,
-     0.091
+     0.13,
+     0.099,
+     0.09
     ],
     "profile": [
      [
@@ -981,21 +956,6 @@
       0.302,
       0.312,
       0.438
-     ],
-     [
-      0.306,
-      0.338,
-      0.488
-     ],
-     [
-      0.31,
-      0.363,
-      0.512
-     ],
-     [
-      0.314,
-      0.423,
-      0.474
      ]
     ]
    },
@@ -1077,10 +1037,10 @@
    }
   ],
   "doors": {
-   "left_px": 1300,
-   "right_px": 1287,
+   "left_px": 1308,
+   "right_px": 1298,
    "rows": [
-    72,
+    70,
     230
    ]
   }

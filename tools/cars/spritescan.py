@@ -793,6 +793,22 @@ class SpriteParts:
         after = [r for r in joined if r[0] >= roof[1] and r[0] - roof[1] <= gap
                  and r[1] - r[0] + 1 <= longest]
         windscreen = max(before, key=lambda r: r[1]) if before else None
+        if windscreen is None:
+            # A windscreen the art paints dark but neutral (no hue shift against the paint) is invisible to the
+            # chromaticity test above: fall back on the row's own darkness, in the same gap before the roof. The
+            # band still has to look like a screen (a share of the body's length a windscreen can be — the measured
+            # ones run 2-16 %, a dark run of 23 % is a bonnet shadow) and to agree with the game's table offset,
+            # which is the only other thing that says where the cabin is. That rejects the bonnet shadows the
+            # darkness alone would take (Shark 11-34 %, Pickup 14-27 % against table 32-35 % and 25-28 %).
+            dark = np.isfinite(S) & (S < 0.60 * ref)
+            dark_runs = [(a, b) for a, b in row_runs(dark, y0, y1) if 0.02 * n <= b - a + 1 <= 0.16 * n]
+            dark_before = [r for r in dark_runs
+                           if r[1] <= roof[0] and roof[0] - r[1] <= gap and r[0] - y0 >= 0.02 * n]
+            if dark_before:
+                pick = max(dark_before, key=lambda r: r[1])
+                table = self._table_cabin_rows()
+                if table is None or abs((pick[0] + pick[1]) * 0.5 - table[0]) <= 0.045 * n:
+                    windscreen = pick
         rear = min(after, key=lambda r: r[0]) if after else None
         # The roof runs from one window to the other: the bright run stops where the glass starts, and the couple of
         # shaded rows between them are the roof's edge, not a gap in the layout.
@@ -905,6 +921,22 @@ class SpriteParts:
         layers = paint_layers(self.rgb, self.mask & self.body_mask, distance_inside(self.mask) <= 1.01)
         glass_like = layers["glass_like"] & body
         if measured is not None:
+            # A measured windscreen the classifier finds no glass in is not a screen (the dark-band fallback in
+            # _measured_windows can land on a bonnet's shadow): put the game table's band back for it. The rest of
+            # the cabin — the roof the art gave, the rear window — stays as measured.
+            ws = measured.get("windscreen")
+            if ws and not measured.get("canopy") and "windscreen" not in (measured.get("synthetic") or []):
+                band_rows = np.zeros(self.height, bool)
+                band_rows[ws[0]:ws[1] + 1] = True
+                mask_try = band_rows[:, None] & band_body & glass_like
+                if int((mask_try.sum(axis=0) >= 2).sum()) < 5:
+                    table_rows = self._table_cabin_rows()
+                    if table_rows is not None:
+                        t0, t1 = table_rows
+                        depth = max(2.0, 0.055 * float(t1 - t0))
+                        measured = dict(measured)
+                        measured["windscreen"] = (int(t0), int(min(t1 - 1, t0 + depth)))
+                        measured["synthetic"] = list(measured.get("synthetic") or []) + ["windscreen"]
             rows = np.zeros(self.height, bool)
             for key in ("windscreen", "rear_window"):
                 span = measured[key]

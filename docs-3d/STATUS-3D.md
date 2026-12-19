@@ -8953,3 +8953,20 @@ The user's list from the end of turn 259 with what the sessions since then found
   right for at least the Taxi Xpress (its taxi sign reads as glass), so the fix is per car, not a wider tolerance.
   A wider `gap` (0.06 → 0.12 of the body) gained only 2 cars (Schmidt, Wreck 3) and the Schmidt's band came out with
   no glass in the mask at all (`windscreen_band` 0, `bow` null), so it was reverted.
+
+### Turn 267 addendum — the windscreen band found where the art is dark but neutral
+
+- `spritescan._measured_windows` (`tools/cars/spritescan.py`): when the chromaticity test finds the roof but no band
+  of another colour in front of it, a second reading on the row's own darkness takes over (`S < 0.60 * ref`, in the
+  same gap before the roof) — a windscreen painted dark grey has no hue shift against the paint, so the first test
+  never saw it. The fallback is bounded: the band must be 2-16 % of the body's length (the measured screens run
+  2-16 %) and its centre within 4.5 % of the game table's front offset (the only other witness of where the cabin
+  is). And in `_find_glass_rows` a measured windscreen the pixel classifier finds no glass in is put back on the
+  table band — a dark band with no glass is a shadow, not a screen.
+- Measured over the fleet: **7 cars gain a measured windscreen, none loses one, no other glass field moves** except
+  Jefferson's split post (its band now covers the screen the sprite draws a post on): Wellard 1, Aniston BD4 2,
+  Cop Car 12, Jefferson 31, Schmidt 36, Train Cab 60, Truck Cab 63. Rebuilt and staged; plan IoU unchanged
+  (0.961 / 0.971 / 0.985 / 0.955 / 0.944 / 0.966 / 0.909), `carcheck.py` still 83 cars, 0 flagged.
+- Rejected by the guards and left on the table band: Shark 18 and Pickup 41 (their dark runs are bonnet shadows —
+  23 % and 13 % of the body, and 6 % and 5 % away from the table offset), Panto 16 and Wreck 1 73 (bands with no
+  glass the classifier agrees with).
