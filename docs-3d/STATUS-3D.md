@@ -8845,7 +8845,10 @@ The user's list from the end of turn 259 with what the sessions since then found
     order, five blend/depth pipelines, `SpriteFrame` block; ped + sprites 0.19/255, effect quads 0.083/255) and the
     **V3 casters** (turn 285: the models and sprite cards captured from the GL depth passes and replayed into the
     Vulkan shadow maps, `mPass` per far/near/lamp-slot, depth-only model/sprite pipelines; full-picture
-    `vkmodels`/`glmodels` 0.085–0.17/255 without `NOMODELSHADOW`) are in:
+    `vkmodels`/`glmodels` 0.085–0.17/255 without `NOMODELSHADOW`) and the **reflection target** (turn 286: the water
+    mirror rendered by Vulkan's `WorldShot` in `mReflectionMode` — colour clear transparent black, sky skipped, the
+    GL reflection cull of the world batches, the reflection's own model/sprite draws; command `vkreflect <png>` vs
+    GL `REG2_3D_REFLECTIONSHOT`; 0.071/255 mean, 0.12 % > 8) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8853,8 +8856,7 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: the reflection pass's own models/sprites (and its shadow sampling),
-    **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
+    Remaining: sampling the reflection image in the Vulkan colour pass (binding 6 + `row14[3]`), **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
@@ -9569,3 +9571,33 @@ drawn with the maps that now contain them.
   `TESTCAR 1` **0.17/255** (0.45 %; the residue is the swaying tree card and the ped's arm animation — consecutive
   frames of one backend differ by 0.23–0.25 mean).
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 286 — Vulkan V4 part 0: the water reflection target
+
+The Vulkan colour pass had no water mirror: the GL path renders a half-resolution reflection target before the world
+draw (`BeginReflection` → `PortWorld3D::Draw` + `PortModels3DDraw::Draw` with the mirrored camera and the water clip
+plane → `EndReflection`), and the world shader samples it. This turn makes `WorldShot` able to render that target
+itself and compares it against the GL one.
+
+- **Capture.** `vk_models.hpp/.cpp`: `mPass` gained -2 for the reflection pass (`models3d_draw.cpp`
+  `CurrentLightPass()` returns it when `PortPass3D::ReflectionPass()`), with their own lists
+  `ReflectDrawCount/GetReflectDraw`, `ReflectSpriteDrawCount/GetReflectSpriteDraw`; `SetReflectionFrame`/
+  `HasReflectionFrame`/`GetReflectionFrame` keep the 23 world rows and the two light tables of the reflection draw
+  (`pass3d.cpp` `CaptureReflectionFrame`, called in `frame3d.cpp` right after `SetReflectionClip(true, waterZ+0.02f)`).
+  `BeginModelCapture` arms on `VkModelsPending() || VkReflectPending()`.
+- **The pass (`vk3d.cpp`).** `WorldParams` gained `mReflectionMode`: the colour pass clears to transparent black,
+  skips the sky and sky-colour clear path, and draws the reflection's model/sprite lists; the shadow passes, casters
+  and pipelines are the ordinary ones (the rows already carry the mirrored camera and the reflection clip). The world
+  draw list replicates the GL reflection branch of `world3d.cpp` `Draw`: the sea ring is left out, alpha-tested
+  batches are dropped and batches farther than `REG2_3D_REFLECTREACH` cells (60) from the eye are culled.
+- **Command.** `vkreflect <png>` (`testapi.cpp` `RequestVkReflect/VkReflectPending/TakeVkReflect/VkReflectDone`,
+  handled in `pass3d.cpp` `PumpModelShots` after `glmodels`; sizes the target to `sWidth/2 × sHeight/2` like the GL
+  FBO). The GL reference is `REG2_3D_REFLECTIONSHOT=<png>` (from turn 280).
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1 REG2_3D_NOPOST=1`, TPP,
+  hour 12): 93 model / 137 sprite draws; GL vs Vulkan reflection: **0.071/255** mean, 0.12 % > 8, alpha mean
+  102.05 both (before the reflection cull the far skyline band and the cut-out batches gave 3.45/255, 4.0 % > 8).
+  Night hour 22 captures as well (97 sprite draws).
+- Next: bind that colour image at binding 6 in the world/model/sprite colour sets and set `row14[3]` in the main
+  pass, then V4 (post, composite, per-frame `REG2_3D_VULKAN`).
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+

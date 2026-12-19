@@ -5,6 +5,7 @@
 
 namespace PortVkModels
 {
+void BeginFrame();
 namespace
 {
 struct TextureEntry
@@ -18,10 +19,16 @@ struct TextureEntry
 std::vector<TextureEntry> sTextures;
 std::vector<Draw> sDraws;
 std::vector<Draw> sCasterDraws;
+std::vector<Draw> sReflectDraws;
 std::vector<SpriteDraw> sSpriteDraws;
 std::vector<SpriteDraw> sCasterSpriteDraws;
+std::vector<SpriteDraw> sReflectSpriteDraws;
 int sSeq;
 bool sCapturing;
+bool sHasReflectionFrame;
+float sReflectRows[23][4];
+std::vector<unsigned char> sReflectDynLights;
+std::vector<unsigned char> sReflectLampSlots;
 } // namespace
 
 bool Capturing()
@@ -34,11 +41,7 @@ void SetCapture(bool on)
     sCapturing = on;
     if (on)
     {
-        sDraws.clear();
-        sCasterDraws.clear();
-        sSpriteDraws.clear();
-        sCasterSpriteDraws.clear();
-        sSeq = 0;
+        BeginFrame();
     }
 }
 
@@ -46,23 +49,46 @@ void BeginFrame()
 {
     sDraws.clear();
     sCasterDraws.clear();
+    sReflectDraws.clear();
     sSpriteDraws.clear();
     sCasterSpriteDraws.clear();
+    sReflectSpriteDraws.clear();
     sSeq = 0;
+    sHasReflectionFrame = false;
+    sReflectDynLights.clear();
+    sReflectLampSlots.clear();
 }
 
 void AddDraw(const Draw& draw)
 {
     Draw copy = draw;
     copy.mSeq = sSeq++;
-    if (copy.mPass < 0)
+    if (copy.mPass == -1)
     {
         sDraws.push_back(copy);
+    }
+    else if (copy.mPass <= -2)
+    {
+        sReflectDraws.push_back(copy);
     }
     else
     {
         sCasterDraws.push_back(copy);
     }
+}
+
+int ReflectDrawCount()
+{
+    return static_cast<int>(sReflectDraws.size());
+}
+
+const Draw* GetReflectDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sReflectDraws.size()))
+    {
+        return nullptr;
+    }
+    return &sReflectDraws[static_cast<size_t>(index)];
 }
 
 int CasterDrawCount()
@@ -83,14 +109,32 @@ void AddSpriteDraw(const SpriteDraw& draw)
 {
     SpriteDraw copy = draw;
     copy.mSeq = sSeq++;
-    if (copy.mPass < 0)
+    if (copy.mPass == -1)
     {
         sSpriteDraws.push_back(copy);
+    }
+    else if (copy.mPass <= -2)
+    {
+        sReflectSpriteDraws.push_back(copy);
     }
     else
     {
         sCasterSpriteDraws.push_back(copy);
     }
+}
+
+int ReflectSpriteDrawCount()
+{
+    return static_cast<int>(sReflectSpriteDraws.size());
+}
+
+const SpriteDraw* GetReflectSpriteDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sReflectSpriteDraws.size()))
+    {
+        return nullptr;
+    }
+    return &sReflectSpriteDraws[static_cast<size_t>(index)];
 }
 
 int SpriteDrawCount()
@@ -200,4 +244,32 @@ TextureView GetTexture(int index)
     view.mFilter = entry.mFilter;
     return view;
 }
+void SetReflectionFrame(const float rows[23][4], const std::vector<unsigned char>& dynLights,
+                        const std::vector<unsigned char>& lampSlots)
+{
+    memcpy(sReflectRows, rows, sizeof(sReflectRows));
+    sReflectDynLights = dynLights;
+    sReflectLampSlots = lampSlots;
+    sHasReflectionFrame = true;
+}
+
+bool HasReflectionFrame()
+{
+    return sHasReflectionFrame;
+}
+
+void GetReflectionFrame(float rows[23][4], std::vector<unsigned char>* pDynLights,
+                        std::vector<unsigned char>* pLampSlots)
+{
+    memcpy(rows, sReflectRows, sizeof(sReflectRows));
+    if (pDynLights)
+    {
+        *pDynLights = sReflectDynLights;
+    }
+    if (pLampSlots)
+    {
+        *pLampSlots = sReflectLampSlots;
+    }
+}
+
 } // namespace PortVkModels

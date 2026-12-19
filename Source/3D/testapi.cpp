@@ -43,6 +43,7 @@ char sVkWorldPath[1024];
 char sGlWorldPath[1024];
 char sVkModelsPath[1024];
 char sGlModelsPath[1024];
+char sVkReflectPath[1024];
 
 void Send(ApiSocket client, const std::string& text)
 {
@@ -345,6 +346,36 @@ void GlModelsDone(bool ok, const char* pPath)
 {
     char answer[1200];
     snprintf(answer, sizeof(answer), ok ? "ok glmodels %s" : "err glmodels %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestVkReflect(const char* pPath)
+{
+    snprintf(sVkReflectPath, sizeof(sVkReflectPath), "%s", pPath ? pPath : "");
+}
+
+bool VkReflectPending()
+{
+    return sVkReflectPath[0] != 0;
+}
+
+void TakeVkReflect(char* pPath, int size)
+{
+    if (sVkReflectPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sVkReflectPath);
+        sVkReflectPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void VkReflectDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok vkreflect %s" : "err vkreflect %s", pPath ? pPath : "");
     Reply(answer);
 }
 }  // namespace PortTestApi

@@ -213,3 +213,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   capture armed at the top of the frame, shadow caches forced on the capture frame) and replayed into the Vulkan
   shadow maps (depth-only model/sprite pipelines, lamp bias, caster buffers and sets); `vkmodels`/`glmodels` now
   compared without `REG2_3D_NOMODELSHADOW`; ped 0.13/255, bubble 0.085, night (16 lamps, 2391 caster models) 0.13.
+- 286: Vulkan reflection target — `vkreflect <png>`: the water mirror rendered by `WorldShot` in reflection mode
+  (transparent clear, no sky, the GL reflection world cull — no sea ring, no alpha batches, 60-cell reach — and the
+  reflection pass's own model/sprite lists), 0.071/255 mean, 0.12 % > 8 vs `REG2_3D_REFLECTIONSHOT`.

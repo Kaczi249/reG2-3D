@@ -492,9 +492,8 @@ vertex buffer with offsets).
 **Done (turns 283–284)** — the model program's meshes and the sprite program's quads through a capture of the GL
 draw loop (see the V2 sections above): skinned bodies, materials, plan sprite mapping, five textures per draw, one
 dynamic `ModelFrame` buffer; sprite cards, flames and effect quads with their blend/depth states.
-**Still to do:** the reflection pass's own models/sprites (the water mirror is off in the test run), the models and
-sprites as shadow casters in Vulkan (V3), instancing/storage buffers if the per-draw UBO ever shows up in a
-profile.
+**Still to do:** the reflection image sampled in the Vulkan colour pass (the target itself renders — turn 286),
+instancing/storage buffers if the per-draw UBO ever shows up in a profile.
 
 ### V3 — the depth passes
 
@@ -503,6 +502,19 @@ world shaders with `shadowPass` 1/2) and the models + sprite cards as casters (t
 captured from the GL shadow passes and replayed into the Vulkan maps). The GL depth program
 (`shader/world_depth.*.glsl`) is the only 3D GL program with no Vulkan wrapper left, and the world pass keeps using
 its own vertex format directly.
+
+### The water reflection target (turn 286)
+
+`vkreflect <png>` renders the water mirror with `WorldShot` in `mReflectionMode`: the colour pass clears to
+transparent black and skips the sky, the world draw list applies the GL reflection cull (`world3d.cpp` `Draw`'s
+reflection branch: no sea ring, no alpha-tested batches, batches within `REG2_3D_REFLECTREACH` cells — 60 — of the
+eye), and the models/sprites of the reflection pass are drawn from their own captured lists (`mPass == -2`). The
+frame rows come from `PortPass3D::CaptureReflectionFrame` (the same 23 rows the GL reflection draw is given, mirrored
+camera and clip plane included), so the shadow passes and pipelines are unchanged. Compared with
+`REG2_3D_REFLECTIONSHOT`: 0.071/255 mean, 0.12 % > 8.
+
+**Next:** draw that image before the world in the colour pass and sample it at binding 6 (`row14[3]` = 1, linear/clamp)
+in the world, model and sprite sets.
 
 ### V4 — post, composite, switches
 

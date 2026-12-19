@@ -6266,6 +6266,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   glworld <file.png>                   the GL 3D target right after the world draw, the vkworld comparison picture
 //   vkmodels <file.png>                  the next 3D world + model pass from the Vulkan backend (V2)
 //   glmodels <file.png>                  the GL 3D target right after the model draw, the vkmodels comparison picture
+//   vkreflect <file.png>                 the next water reflection target rendered by the Vulkan backend
 //   quit                                 exit the process
 // The commands that only poke the environment (hour, topdown, cam, camfree) write it, so every path that already
 // reads those variables - the 2D view's lighting included - sees them without a second copy of the logic.
@@ -6503,6 +6504,17 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         // The GL 3D target right after the model draw: the reference the Vulkan model pass is compared against.
         PortTestApi::RequestGlModels(pCommand + 9);
         pReply[0] = 0;  // answered when the picture is written
+        return;
+    }
+    if (strncmp(pCommand, "vkreflect ", 10) == 0)
+    {
+#if defined(REG2_VK3D)
+        // The water mirror target through the Vulkan backend (the reference is REG2_3D_REFLECTIONSHOT).
+        PortTestApi::RequestVkReflect(pCommand + 10);
+        pReply[0] = 0;  // answered when the Vulkan picture is written
+#else
+        snprintf(pReply, static_cast<size_t>(replySize), "err vkreflect: this build has no Vulkan backend");
+#endif
         return;
     }
     {
@@ -7816,6 +7828,9 @@ void PresentTpp()
                 mirror.mRight.mZ = -mainCam.mRight.mZ;
                 PortPass3D::SetCamera(mirror);
                 PortPass3D::SetReflectionClip(true, waterZ + 0.02f);
+                // The reflection pass's frame values (mirrored camera + clip), captured for the Vulkan reflection
+                // shot (vkreflect) while a model capture is armed.
+                PortPass3D::CaptureReflectionFrame();
                 if (PortPass3D::BeginReflection())
                 {
                     PortWorld3D::Draw(gl);

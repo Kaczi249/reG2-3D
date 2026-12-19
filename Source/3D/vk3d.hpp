@@ -59,6 +59,9 @@ struct WorldParams
     std::vector<unsigned char> mLampSlots;
     // V2: draw the captured GL model draws (PortVkModels, vk_models.cpp) after the world (the `vkmodels` command).
     bool mWithModels;
+    // The water reflection shot (`vkreflect`): the colour pass clears to transparent black, draws no sky, and uses
+    // the reflection pass's captured draws and (already in mFrame) its mirrored-camera frame rows.
+    bool mReflectionMode;
 };
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
 } // namespace PortVk3D

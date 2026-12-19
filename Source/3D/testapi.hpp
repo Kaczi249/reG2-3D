@@ -48,4 +48,9 @@ void VkModelsDone(bool ok, const char* pPath);
 void RequestGlModels(const char* pPath);
 void TakeGlModels(char* pPath, int size);
 void GlModelsDone(bool ok, const char* pPath);
+// `vkreflect <path>`: the water reflection target rendered by Vulkan from the captured reflection pass.
+void RequestVkReflect(const char* pPath);
+bool VkReflectPending();
+void TakeVkReflect(char* pPath, int size);
+void VkReflectDone(bool ok, const char* pPath);
 } // namespace PortTestApi

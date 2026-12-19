@@ -1797,6 +1797,11 @@ void EndReflection()
     sReflectionAvailable = true;
 }
 
+bool ReflectionPass()
+{
+    return sReflectionPass;
+}
+
 bool ReflectionAvailable()
 {
     return sReflectionAvailable;
@@ -2777,7 +2782,7 @@ void BeginModelCapture()
 #if defined(REG2_VK3D)
     // vkmodels: called at the top of the 3D frame (before the shadow passes), so the capture holds the depth passes'
     // casters and the colour pass's draws of one frame.
-    const bool pending = PortTestApi::VkModelsPending();
+    const bool pending = PortTestApi::VkModelsPending() || PortTestApi::VkReflectPending();
     if (pending && !PortVkModels::Capturing())
     {
         PortVkModels::SetCapture(true);
@@ -2822,6 +2827,23 @@ bool ModelCaptureArmed()
     return PortVkModels::Capturing();
 #else
     return false;
+#endif
+}
+
+void CaptureReflectionFrame()
+{
+#if defined(REG2_VK3D)
+    if (!PortVkModels::Capturing())
+    {
+        return;
+    }
+    float rows[kWorldFrameRows][4];
+    GetWorldFrameValues(rows);
+    std::vector<unsigned char> dyn;
+    std::vector<unsigned char> lamp;
+    DynLightTable(&dyn);
+    LampSlotTable(&lamp);
+    PortVkModels::SetReflectionFrame(rows, dyn, lamp);
 #endif
 }
 
@@ -2872,6 +2894,43 @@ void PumpModelShots()
     {
         const bool ok = DumpWorldTarget(path);
         PortTestApi::GlModelsDone(ok, path);
+    }
+    // vkreflect: the water mirror target rendered by Vulkan from the captured reflection pass (the GL reference is
+    // REG2_3D_REFLECTIONSHOT).
+    PortTestApi::TakeVkReflect(path, sizeof(path));
+    if (path[0])
+    {
+#if defined(REG2_VK3D)
+        if (PortVkModels::HasReflectionFrame())
+        {
+            PortVk3D::WorldParams vk;
+            vk.mSky = CurrentSkyParams();
+            PortVkModels::GetReflectionFrame(vk.mFrame, &vk.mDynLights, &vk.mLampSlots);
+            // The captured rows already carry the mirrored camera and the reflection clip; the lamp-pass flag and
+            // the GL debug views are cleared as in the colour shot.
+            vk.mFrame[15][3] = 0.0f;
+            vk.mFrame[22][0] = 0.0f;
+            vk.mFrame[22][1] = 0.0f;
+            vk.mFrame[22][2] = 0.0f;
+            vk.mFrame[22][3] = 0.0f;
+            vk.mWithModels = true;
+            vk.mReflectionMode = true;
+            const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
+            const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
+            const bool ok = PortVk3D::WorldShot(vk, rw, rh, path);
+            fprintf(stderr, "[vk3d] reflection %dx%d, %d model / %d sprite draws -> %s (%s)\n", rw, rh,
+                    PortVkModels::ReflectDrawCount(), PortVkModels::ReflectSpriteDrawCount(), path,
+                    ok ? "ok" : "failed");
+            PortTestApi::VkReflectDone(ok, path);
+        }
+        else
+        {
+            fprintf(stderr, "[vk3d] vkreflect: no reflection pass was captured this frame\n");
+            PortTestApi::VkReflectDone(false, path);
+        }
+#else
+        PortTestApi::VkReflectDone(false, path);
+#endif
     }
 }
 

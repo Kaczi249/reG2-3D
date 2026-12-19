@@ -1593,8 +1593,19 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     WorldObjects o;
     // V2: the captured GL model draws and sprite quads (vk_models.cpp) drawn after the world in the colour pass.
-    const int modelDrawCount = params.mWithModels ? PortVkModels::DrawCount() : 0;
-    const int spriteDrawCount = params.mWithModels ? PortVkModels::SpriteDrawCount() : 0;
+    const int modelDrawCount =
+        params.mWithModels ? (params.mReflectionMode ? PortVkModels::ReflectDrawCount() : PortVkModels::DrawCount())
+                           : 0;
+    const int spriteDrawCount =
+        params.mWithModels
+            ? (params.mReflectionMode ? PortVkModels::ReflectSpriteDrawCount() : PortVkModels::SpriteDrawCount())
+            : 0;
+    auto colourDrawAt = [&](int index) {
+        return params.mReflectionMode ? PortVkModels::GetReflectDraw(index) : PortVkModels::GetDraw(index);
+    };
+    auto colourSpriteAt = [&](int index) {
+        return params.mReflectionMode ? PortVkModels::GetReflectSpriteDraw(index) : PortVkModels::GetSpriteDraw(index);
+    };
     const bool haveModels = modelDrawCount > 0;
     const bool haveSprites = spriteDrawCount > 0;
     // V3: the model and sprite draws captured from the GL depth passes (the shadow maps' casters).
@@ -2298,7 +2309,13 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         draws.push_back({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat});
     }
-    if (hasOcean)
+    // The water's mirror holds what the water shows (world3d.cpp Draw's reflection branch): the sea ring is skipped
+    // there, alpha-tested batches are left out and the batches are culled to REG2_3D_REFLECTREACH cells (60) around
+    // the eye.
+    static const float sReflectReach =
+        getenv("REG2_3D_REFLECTREACH") ? static_cast<float>(atof(getenv("REG2_3D_REFLECTREACH"))) : 60.0f;
+    const float reflectReach2 = sReflectReach * sReflectReach;
+    if (hasOcean && !params.mReflectionMode)
     {
         draws.push_back({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false});
     }
@@ -2312,6 +2329,16 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     for (int i = 0; i < batchCount; i++)
     {
         const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
+        if (params.mReflectionMode)
+        {
+            const float rx = batch.mCentre[0] - eye[0];
+            const float ry = batch.mCentre[1] - eye[1];
+            const float rz = batch.mCentre[2] - eye[2];
+            if (batch.mAlpha || rx * rx + ry * ry + rz * rz > reflectReach2)
+            {
+                continue;
+            }
+        }
         float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
         for (int corner = 0; corner < 8; corner++)
         {
@@ -2372,7 +2399,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         {
             modelRanges[static_cast<size_t>(i)].mFirstIndex = 0;
             modelRanges[static_cast<size_t>(i)].mGroup = -1;
-            const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(i);
+            const PortVkModels::Draw* pDraw = colourDrawAt(i);
             if (!pDraw)
             {
                 continue;
@@ -2517,7 +2544,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         std::map<int, int> spriteGroupIndex;
         for (int i = 0; i < spriteDrawCount; i++)
         {
-            const PortVkModels::SpriteDraw* pDraw = PortVkModels::GetSpriteDraw(i);
+            const PortVkModels::SpriteDraw* pDraw = colourSpriteAt(i);
             if (!pDraw)
             {
                 continue;
@@ -3440,10 +3467,22 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
 
     VkClearValue clear[2] = {};
-    clear[0].color.float32[0] = params.mSky.mHorizon[0];
-    clear[0].color.float32[1] = params.mSky.mHorizon[1];
-    clear[0].color.float32[2] = params.mSky.mHorizon[2];
-    clear[0].color.float32[3] = 1.0f;
+    if (params.mReflectionMode)
+    {
+        // The GL reflection target is cleared to transparent black: alpha 0 tells the water shader there is no
+        // reflected geometry at that pixel and it falls back to its analytic sky reflection.
+        clear[0].color.float32[0] = 0.0f;
+        clear[0].color.float32[1] = 0.0f;
+        clear[0].color.float32[2] = 0.0f;
+        clear[0].color.float32[3] = 0.0f;
+    }
+    else
+    {
+        clear[0].color.float32[0] = params.mSky.mHorizon[0];
+        clear[0].color.float32[1] = params.mSky.mHorizon[1];
+        clear[0].color.float32[2] = params.mSky.mHorizon[2];
+        clear[0].color.float32[3] = 1.0f;
+    }
     clear[1].depthStencil.depth = 1.0f;
     VkRenderPassBeginInfo passBegin = {};
     passBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
@@ -3464,11 +3503,15 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     scissor.extent.height = static_cast<unsigned int>(height);
     sVk.vkCmdSetScissor(o.mCommands, 0, 1, &scissor);
 
-    // The sky first (the GL Begin draws the same sky before the world), then the geometry over it.
-    sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
-    const SkyPush skyPush = MakeSkyPush(params.mSky);
-    sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
-    sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
+    // The sky first (the GL Begin draws the same sky before the world), then the geometry over it. The reflection
+    // target has no sky: the water shader paints its own sky where the mirror holds no geometry.
+    if (!params.mReflectionMode)
+    {
+        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mSkyPipeline);
+        const SkyPush skyPush = MakeSkyPush(params.mSky);
+        sVk.vkCmdPushConstants(o.mCommands, o.mSkyLayout, VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(skyPush), &skyPush);
+        sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
+    }
 
     if (o.mVertexBuffer)
     {
@@ -3510,7 +3553,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     passItems.reserve(static_cast<size_t>(modelDrawCount + spriteDrawCount));
     for (int i = 0; i < modelDrawCount; i++)
     {
-        const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(i);
+        const PortVkModels::Draw* pDraw = colourDrawAt(i);
         if (pDraw)
         {
             passItems.push_back({pDraw->mSeq, false, i});
@@ -3518,7 +3561,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     for (int i = 0; i < spriteDrawCount; i++)
     {
-        const PortVkModels::SpriteDraw* pDraw = PortVkModels::GetSpriteDraw(i);
+        const PortVkModels::SpriteDraw* pDraw = colourSpriteAt(i);
         if (pDraw)
         {
             passItems.push_back({pDraw->mSeq, true, i});
@@ -3533,7 +3576,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         if (!item.mSprite)
         {
             const ModelDrawRange& range = modelRanges[static_cast<size_t>(item.mIndex)];
-            const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(item.mIndex);
+            const PortVkModels::Draw* pDraw = colourDrawAt(item.mIndex);
             if (!o.mModelPipeline || !pDraw || range.mGroup < 0)
             {
                 continue;
@@ -3555,7 +3598,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
         else
         {
-            const PortVkModels::SpriteDraw* pDraw = PortVkModels::GetSpriteDraw(item.mIndex);
+            const PortVkModels::SpriteDraw* pDraw = colourSpriteAt(item.mIndex);
             if (!pDraw || !o.mSpriteVertexBuffer ||
                 spriteGroupOfDraw[static_cast<size_t>(item.mIndex)] < 0)
             {

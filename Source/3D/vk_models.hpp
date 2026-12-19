@@ -7,6 +7,7 @@
 #pragma once
 
 #include <cstdint>
+#include <vector>
 
 namespace PortVkModels
 {
@@ -28,7 +29,8 @@ struct Block
 struct Draw
 {
     int mSeq;
-    // Which light pass drew this: -1 the colour pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile.
+    // Which pass drew this: -1 the colour pass, -2 the water reflection pass, 0 the far sun map, 1 the near sun
+    // map, 2 + slot a lamp tile.
     int mPass;
     int mModel;
     int mMesh;
@@ -42,7 +44,7 @@ struct Draw
 struct SpriteDraw
 {
     int mSeq;
-    // -1 the colour pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile (the casters of V3).
+    // -1 the colour pass, -2 the reflection pass, 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile.
     int mPass;
     int mTexture;  // index into the texture snapshot; -1 when the unit was unbound
     float mCentre[3];
@@ -84,11 +86,23 @@ int DrawCount();
 const Draw* GetDraw(int index);
 int CasterDrawCount();
 const Draw* GetCasterDraw(int index);
+int ReflectDrawCount();
+const Draw* GetReflectDraw(int index);
 void AddSpriteDraw(const SpriteDraw& draw);
 int SpriteDrawCount();
 const SpriteDraw* GetSpriteDraw(int index);
 int CasterSpriteDrawCount();
 const SpriteDraw* GetCasterSpriteDraw(int index);
+int ReflectSpriteDrawCount();
+const SpriteDraw* GetReflectSpriteDraw(int index);
+
+// The reflection pass's frame values (the mirrored camera, the reflection clip): the same 23 rows as the colour
+// pass, captured while the GL reflection pass runs.
+void SetReflectionFrame(const float rows[23][4], const std::vector<unsigned char>& dynLights,
+                        const std::vector<unsigned char>& lampSlots);
+bool HasReflectionFrame();
+void GetReflectionFrame(float rows[23][4], std::vector<unsigned char>* pDynLights,
+                        std::vector<unsigned char>* pLampSlots);
 
 // The GL textures the model pass samples, with the exact pixels the GL path uploaded.
 void RegisterTexture(unsigned int glId, const void* pPixels, int width, int height, int filter);

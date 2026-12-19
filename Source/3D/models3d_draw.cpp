@@ -4301,6 +4301,10 @@ namespace
 // tile (the Vulkan V3 depth passes' casters are captured from these).
 int CurrentLightPass()
 {
+    if (PortPass3D::ReflectionPass())
+    {
+        return -2;
+    }
     if (PortPass3D::ShadowPass())
     {
         return PortPass3D::ShadowNearPass() ? 1 : 0;

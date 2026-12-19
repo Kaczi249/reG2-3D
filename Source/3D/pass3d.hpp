@@ -172,6 +172,8 @@ float LampShadowReach();
 // false and the water falls back to the analytic sky reflection.
 bool BeginReflection();
 void EndReflection();
+// True while the water mirror pass runs (the models/sprites drawn then are its capture, mPass -2).
+bool ReflectionPass();
 bool ReflectionAvailable();
 void SetReflectionAvailable(bool on);
 GLuint ReflectionTexture();
@@ -277,6 +279,9 @@ void BeginModelCapture();
 // True while a vkmodels capture is armed: the shadow passes' caches have to redraw on that frame so the capture
 // sees their caster draws.
 bool ModelCaptureArmed();
+// Snapshot of the reflection pass's frame rows and light tables (when a capture is armed), for the Vulkan reflection
+// shot.
+void CaptureReflectionFrame();
 void PumpModelShots();
 
 void Shutdown();
