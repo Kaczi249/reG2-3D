@@ -421,7 +421,7 @@ def simplify_profile(points, tolerance):
     return simplify_profile(points[:index + 1], tolerance)[:-1] + simplify_profile(points[index:], tolerance)
 
 
-def dense_z(sub=2, top_of=None):
+def dense_z(sub=2, top_of=None, reach_scale=1.0):
     """The body's z stations: the measured outline thinned to what it needs, then subdivided where a wheel arch is
     cut out of the flank — a wheel arch is a circle tested per face midpoint, and on the measured stations the sprite
     was measured along a circle is two quads and a corner. The widths are interpolated between the measured ones
@@ -429,13 +429,15 @@ def dense_z(sub=2, top_of=None):
 
     `top_of(z)` is the height of the body's top at that station, for a builder whose top is a curve of z (a one-box
     van's cab, the tub's crown): that curve needs its own stations, or the windscreen ramp comes out as one long
-    wedge (Ambulance 34 lost its rounded screen that way). Both profiles are thinned separately and kept together."""
+    wedge (Ambulance 34 lost its rounded screen that way). Both profiles are thinned separately and kept together.
+    `reach_scale` is the builder's wheel radius scale (a van's arch is 1.3x a car's, so the finer stations have to
+    cover a wider stretch of the flank there)."""
     kept = [z for z, _half in simplify_profile([(stations_z[i], smoothed[i]) for i in range(stations_count)],
                                               PROFILE_TOLERANCE)]
     if top_of is not None:
         kept = sorted(set(kept) | {z for z, _top in
                                    simplify_profile([(z, top_of(z)) for z in stations_z], PROFILE_TOLERANCE)})
-    reach = WHEEL_RADIUS * ARCH_RADIUS
+    reach = WHEEL_RADIUS * ARCH_RADIUS * max(1.0, reach_scale)
     for arch_z in (z_front_wheel, z_rear_wheel):
         extra = []
         for i in range(len(kept) - 1):
@@ -1151,9 +1153,12 @@ def arch_liner(x, z, radius, width, sides=12):
     hw = width * 0.5
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
+
+    def ring(xx):
+        return [V((xx, max(0.002, radius + math.cos(a) * radius), z + math.sin(a) * radius)) for a in angles]
+
     xo, xi = x + sign * hw, x - sign * hw
-    ro = [V((xo, radius + math.cos(a) * radius, z + math.sin(a) * radius)) for a in angles]
-    ri = [V((xi, radius + math.cos(a) * radius, z + math.sin(a) * radius)) for a in angles]
+    ro, ri = ring(xo), ring(xi)
     for i in range(sides):
         j = (i + 1) % sides
         mid = 2.0 * math.pi * (i + 0.5) / sides
@@ -1312,7 +1317,7 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
                      half_scale=half_scale, surface=surface, half_at_y=half_at_y)
 
 
-def add_lamps(lamp_y, size_frac=0.16, rear_hook=None):
+def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None):
     if skipped("lamps"):
         return
     measured_lamps = PART_INFO.get("lamps") or []
@@ -1331,7 +1336,10 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None):
         lamp_dome((cx, lamp_y, cz), w, w * 0.9, depth, material, face=face)
 
     front_done = False
-    for rec in front_parts:
+    if front_hook is not None:
+        front_hook()
+        front_done = True
+    for rec in ([] if front_hook is not None else front_parts):
         profile = rec.get("profile") or []
         if rec.get("shape") == "round":
             round_lamp(rec, LAMP, -1.0)
@@ -1390,21 +1398,37 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material):
     inside the bar's own outer face (the bar's front is what the model's bounding box already reaches), so the
     sprite's plan projection is not squeezed onto a longer box."""
     z_bar = z_sign * (length * 0.5 - 0.028 * 0.34)
-    z_face = z_bar + z_sign * 0.006
-    # The rubber strip: thin, dark, running most of the bar's length.
-    box((0.0, y, z_face), (max(0.03, half * 1.62), max(0.008, bar_h * 0.26), 0.008), BUMPER)
+    # The bar is curved (curved_bumper sweeps its ends back), so every piece on it is placed at the bar's own z for
+    # its x — a straight strip and straight indicators stood in the air at the ends and poked through in the middle.
+    sweep = min(length * 0.075, max(0.025, half) * 0.22)
+
+    def z_at(x, proud=0.0):
+        s = clamp(x / max(0.025, half), -1.0, 1.0)
+        return z_bar - z_sign * sweep * (abs(s) ** 2.2) + z_sign * proud
+
+    # The rubber strip: thin, dark, running most of the bar's length, following the sweep in segments.
+    strip_w = max(0.03, half * 1.62)
+    strip_h = max(0.008, bar_h * 0.26)
+    segs = 6
+    for k in range(segs):
+        xa = -strip_w * 0.5 + strip_w * k / float(segs)
+        xb = xa + strip_w / float(segs)
+        xm = (xa + xb) * 0.5
+        box((xm, y, z_at(xm, 0.010)), (strip_w / float(segs) + 0.002, strip_h, 0.008), BUMPER)
     # Guards: two chrome overriders on a passenger car's chrome bar. A van's, a truck's or a tank's bar stays plain.
     plain = ("van", "bus", "truck", "train", "tank", "trailer", "tractor", "apc", "buggy", "wreck", "tow", "pickup")
     if material == CHROME and kind not in plain:
         guard_r = max(0.008, min(0.010, bar_h * 0.22))
         for side in (-1.0, 1.0):
             gx = side * half * 0.46
-            tube((gx, y - bar_h * 0.30, z_face), (gx, y + bar_h * 0.95, z_face), guard_r, CHROME, sides=8,
+            gz = z_at(gx, 0.010)
+            tube((gx, y - bar_h * 0.30, gz), (gx, y + bar_h * 0.95, gz), guard_r, CHROME, sides=8,
                  radius_end=guard_r * 0.55)
     # Indicators at the outer ends, on the top edge of the bar.
     ind_w = max(0.012, min(half * 0.15, 0.045))
     for side in (-1.0, 1.0):
-        lamp_dome((side * half * 0.80, y + bar_h * 0.50, z_face), ind_w, ind_w * 0.60, 0.006, LAMP, face=z_sign)
+        ix = side * half * 0.80
+        lamp_dome((ix, y + bar_h * 0.50, z_at(ix, 0.004)), ind_w, ind_w * 0.60, 0.006, LAMP, face=z_sign)
 
 
 def add_simple_bumpers(car_height, bar_frac=0.14):
@@ -1591,6 +1615,10 @@ def add_measured_details(roof_height):
             continue
         if panel == "roof" and decorated_roof:
             continue
+        if panel == "trunk" and (spec.get("shape") or {}).get("body") == "hypercar":
+            # The hypercar's tail is the sinking teardrop cone, not a flat boot: the measured boot ornament hung
+            # in the air over the tail deck, which has already dropped several centimetres by those rows.
+            continue
         profile = rec.get("profile") or []
         if len(profile) < 2:
             continue
@@ -1622,6 +1650,10 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
     radius = car_wheel_radius(radius_scale)
     base_radius = car_wheel_radius()
     arch_radius = base_radius * ARCH_RADIUS if arch is None else arch
+    # The wheel-well drum has to reach past the arch opening in the flank: the hole is cut per face midpoint, so its
+    # jagged edge reaches up to half a face beyond the nominal circle — the old 0.96 * arch_radius drum left a ring
+    # of see-through black between the tyre and the arch lip on every car.
+    liner_radius = arch_radius + max(0.018, width * 0.050)
     for axle_z in (axles or (z_front_wheel, z_rear_wheel)):
         # The flank at the axle itself, interpolated between the stations: the nearest station can be a wider one
         # (a short car has its axles between two stations), and a wheel cut to that stands out of the body.
@@ -1632,7 +1664,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         for side in (-1.0, 1.0):
             wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=12)
             if with_liner:
-                arch_liner(side * (half - tyre_width * 0.42), axle_z, arch_radius * 0.96, tyre_width * 0.55, sides=12)
+                arch_liner(side * (half - tyre_width * 0.42), axle_z, liner_radius, tyre_width * 0.70, sides=14)
     return radius
 
 
@@ -1830,12 +1862,14 @@ def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
             else:
                 hz = z1 - margin - handle_len * 0.5
             hz = clamp(hz, z0 + handle_len * 0.5 + 0.004, z1 - handle_len * 0.5 - 0.004)
-            x = flank(hz, y) + door_offset + 0.004
+            x = flank(hz, y) + door_offset
             box((side * (x + 0.0035), y, hz), (0.007, 0.014, handle_len), material)
 
 
-def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025):
-    """Amber side markers behind the front wheel and red ones behind the rear wheel, flush on the flank."""
+def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
+    """Amber side markers behind the front wheel and red ones behind the rear wheel, flush on the flank.
+    `top_of(z)` is the body's top height there: a body whose tail sinks (the hypercar) keeps its marker below the
+    deck instead of hanging in the air above it."""
     if skipped("markers"):
         return
     m_len = clamp(length * 0.034, 0.022, 0.044)
@@ -1845,8 +1879,11 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025):
     zr = tail_z - length * 0.085
     for side in (-1.0, 1.0):
         for z, mat in ((zf, LAMP), (zr, LAMP_REAR)):
-            x = flank(z, y) + offset
-            box((side * (x + 0.003), y, z), (0.006, m_h, m_len), mat)
+            my = y if top_of is None else min(y, top_of(z) - max(0.012, m_h * 1.4))
+            if my - base < 0.008:
+                continue
+            x = flank(z, my) + offset
+            box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
 
 
 def add_mirrors(flank, z, y, material=TRIM):
@@ -2433,6 +2470,49 @@ def build_threebox():
         tub_zs = sorted(set(tub_zs) | {lerp(tail_body0, spine_end, i / 10.0) for i in range(1, 10)})
     tub = [(z, tub_half(z), base, tub_h(z)) for z in tub_zs]
 
+    def tub_lid_y(x, z):
+        """Height of the tub's lid at (x, z) as the loft actually builds it. Over the sinking tail the loft's band
+        levels clamp to the tail's top (they are not crowned), so the mesh lid there is flat at the top height; on
+        the bonnet and body it is the crowned lid, sagging TUB_CROWN of the body height towards its edges."""
+        lid_level = base + (belt - base) * 0.72 + 0.010
+        if tub_h(z) <= lid_level:
+            return tub_h(z)
+        half = max(1e-4, tub_half(z))
+        top_w = max(1e-4, half * tub_top_scale)
+        ax = min(abs(x), top_w)
+        return tub_h(z) - TUB_CROWN * max(1e-5, tub_h(z) - base) * (ax / top_w) ** 2
+
+    def lid_patch(x0f, x1f, z0, z1, side, material, raise_top=0.006, depth=0.010, rows=6):
+        """A small lens laid on the crowned lid between x fractions of the half width over z0..z1. It follows the
+        surface row by row and across the crown, so it is embedded everywhere and never floats above the narrowing
+        tail; only its top stands `raise_top` proud of the paint."""
+        cols = (x0f, (x0f + x1f) * 0.5, x1f)
+        rows_pts = []
+        for i in range(rows + 1):
+            z = lerp(z0, z1, i / float(rows))
+            half_z = tub_half(z)
+            row = []
+            for xf in cols:
+                x = side * xf * half_z
+                row.append((x, tub_lid_y(x, z), z))
+            rows_pts.append(row)
+        for i in range(rows):
+            a, b = rows_pts[i], rows_pts[i + 1]
+            for k in range(len(cols) - 1):
+                quad((a[k][0], a[k][1] + raise_top, a[k][2]), (a[k + 1][0], a[k + 1][1] + raise_top, a[k + 1][2]),
+                     (b[k + 1][0], b[k + 1][1] + raise_top, b[k + 1][2]),
+                     (b[k][0], b[k][1] + raise_top, b[k][2]), material, (0.0, 1.0, 0.0))
+            for k, outward in ((0, -side), (len(cols) - 1, side)):
+                quad((a[k][0], a[k][1] - depth, a[k][2]), (a[k][0], a[k][1] + raise_top, a[k][2]),
+                     (b[k][0], b[k][1] + raise_top, b[k][2]), (b[k][0], b[k][1] - depth, b[k][2]),
+                     material, (outward, 0.0, 0.0))
+        for row, outward in ((rows_pts[0], -1.0), (rows_pts[-1], 1.0)):
+            for k in range(len(cols) - 1):
+                quad((row[k][0], row[k][1] - depth, row[k][2]),
+                     (row[k + 1][0], row[k + 1][1] - depth, row[k + 1][2]),
+                     (row[k + 1][0], row[k + 1][1] + raise_top, row[k + 1][2]),
+                     (row[k][0], row[k][1] + raise_top, row[k][2]), material, (0.0, 0.0, outward))
+
 
     wheel_radius = car_wheel_radius()
     arch_radius = wheel_radius * ARCH_RADIUS
@@ -2464,9 +2544,21 @@ def build_threebox():
     if DOORS:
         door_z0 = min(span["z0"] for span in DOORS)
         door_z1 = max(span["z1"] for span in DOORS)
-        inner_half = max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80
-        box((0.0, base + (belt - base) * 0.50, (door_z0 + door_z1) * 0.5),
-            (inner_half * 2.0, max(0.03, (belt - base) * 0.86), max(0.05, door_z1 - door_z0)), TRIM)
+        if shape == "hypercar":
+            # The hypercar's tail sinks away under the cabin, so an interior box cut to the belt height stood out
+            # above the tail as a grey slab around the cockpit. Follow the tub's own width and its crowned lid (a
+            # hair inside both) instead, so the dark inside is only ever seen through an open door.
+            samples = [lerp(door_z0, door_z1, i / 8.0) for i in range(9)]
+            top_lim = min(tub_h(z) - TUB_CROWN * (tub_h(z) - base) for z in samples) - 0.006
+            half_lim = min(tub_half(z) for z in samples) * 0.74
+            bottom = base + 0.012
+            box_top = max(bottom + 0.02, top_lim)
+            box((0.0, (bottom + box_top) * 0.5, (door_z0 + door_z1) * 0.5),
+                (max(0.04, half_lim * 2.0), box_top - bottom, max(0.05, door_z1 - door_z0)), TRIM)
+        else:
+            inner_half = max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80
+            box((0.0, base + (belt - base) * 0.50, (door_z0 + door_z1) * 0.5),
+                (inner_half * 2.0, max(0.03, (belt - base) * 0.86), max(0.05, door_z1 - door_z0)), TRIM)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76)
 
@@ -2589,19 +2681,22 @@ def build_threebox():
     if teardrop:
         # The sprite is the plan and the shaded rows are the shape (tools/spritescan, the luminance map of the art):
         # the glasshouse opens at row 25 with the windscreen, reaches its full width by row 34, keeps it to row 58 and
-        # comes to a point at row 92; at its widest it is 24 px over a 40 px body — 0.60 of the body's half width,
-        # where a saloon's cabin takes 0.86.
+        # comes to a point at row 92. The user asked for the dome widened to the sides: 0.82 of the body's half width
+        # at the belt (was 0.60, the luminance reading before), so the canopy meets the body's shoulder and the car
+        # no longer carries a narrow pod on a wide deck.
         canopy_front = z_of_row(25)
         dome_top = z_of_row(34)
         barrel_end = z_of_row(58)
         canopy_rear = z_of_row(92)
-        kFull = 0.60
+        kFull = 0.82
 
         def canopy_station(z, top, frac):
             bottom = min(cabin_bottom, max(base + 0.002, top - 0.004))
             # The cone stands on the sunk tail, not on the belt: its underside follows the body it sits on, so the
             # tip stays a solid wedge instead of a 4 mm sliver (which the winding audit flagged as inverted faces).
-            bottom = min(bottom, max(base + 0.002, min(top - 0.006, tub_h(z) - 0.004)))
+            # It goes down to the lid's edge height (the crown drops the lid towards its sides), so the canopy wall
+            # is embedded along its whole footprint instead of ending above the lid at the outer edges.
+            bottom = min(bottom, max(base + 0.002, min(top - 0.006, tub_h(z) - TUB_CROWN * (tub_h(z) - base) - 0.004)))
             # The plan of the greenhouse follows the sunk tail as well, so the cone stays inside the body it stands on.
             return (z, min(cabin_width, max(0.008, tail_plan_base(z) * frac * tail_sink(z)[0])), bottom,
                     max(top, bottom + 0.004))
@@ -2943,6 +3038,29 @@ def build_threebox():
                 r = max(0.010, (glass_hi_y - glass_lo_y) * 0.55)
                 pane_stations += [zed, zed + r, zed - r]
     greenhouse = with_stations(greenhouse, door_edges + pane_stations)
+
+    def canopy_half_at(z, y):
+        """The teardrop canopy's own half width at (z, y), read from the arch stations the loft built: a part hung
+        on the canopy (the door mirror) rests on its wall instead of floating beside the narrow dome."""
+        lo = hi = greenhouse[0]
+        for st in greenhouse:
+            if st[0] <= z:
+                lo = hi = st
+            else:
+                hi = st
+                break
+        if lo[0] == hi[0]:
+            half_z, top_z = lo[1], lo[3]
+        else:
+            u = clamp((z - lo[0]) / (hi[0] - lo[0]), 0.0, 1.0)
+            half_z, top_z = lerp(lo[1], hi[1], u), lerp(lo[3], hi[3], u)
+        if y <= belt:
+            return half_z * 0.93
+        if top_z <= belt + 1e-4:
+            return half_z * 0.10
+        t = clamp((y - belt) / (top_z - belt), 0.0, 0.999)
+        return half_z * math.sqrt(max(0.0, 1.0 - t * t))
+
     if teardrop:
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
                   section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt))
@@ -2986,19 +3104,24 @@ def build_threebox():
     # Down on the flank: at the belt the nose has already rounded inwards, and a lamp set at the top of the curve
     # hangs in the air beside the corner.
     lamp_y = belt - (belt - base) * 0.38
+    front_lamp = None
     tail_lamp = None
     if shape == "hypercar":
-        def tail_lamp():
-            # The tail lamps sit on the sunk tail itself (the generic contour lamps would float over the cone at
-            # the belt height the tail has already dropped below).
-            z_l = spine_end - length * 0.055
-            half_l = tub_half(z_l)
-            deck_l = tub_h(z_l)
-            lamp_h = max(0.016, (belt - base) * 0.16)
+        def front_lamp():
+            # Headlights as lens strips on the hood's front corners, where the sprite draws them (its measured
+            # front-lamp outline: 31-56 % of the half width, 8-15 % along the body). The generic contour lamps were
+            # scaled to the nose width and ended up buried inside the bonnet.
             for side in (-1.0, 1.0):
-                box((side * max(0.012, half_l - 0.006), base + (deck_l - base) * 0.52, z_l),
-                    (max(0.016, half_l * 0.32), lamp_h, max(0.024, length * 0.045)), LAMP_REAR)
-    add_lamps(lamp_y, rear_hook=tail_lamp)
+                lid_patch(0.32, 0.57, -length * 0.5 + length * 0.088, -length * 0.5 + length * 0.142,
+                          side, LAMP, raise_top=0.005, depth=0.010, rows=8)
+
+        def tail_lamp():
+            # Tail lamps as lens strips along the outer edges of the sunk tail deck, following the lid's own taper
+            # (the generic contour lamps and the old boxes floated over the tail the belt height had already left).
+            for side in (-1.0, 1.0):
+                lid_patch(0.46, 0.84, spine_end - length * 0.090, spine_end - length * 0.022,
+                          side, LAMP_REAR, raise_top=0.005, depth=0.010, rows=8)
+    add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=front_lamp)
 
     # Bumpers, plates and grille. The bumper's width, height and finish come from the sprite's own bumper mask
     # (tools/carparts.py) when it has one, so a narrow chrome bumper on a wide body stays narrow and chrome.
@@ -3013,15 +3136,22 @@ def build_threebox():
             bar_h = clamp(rec["height"] * length, 0.03, max(0.036, (belt - base) * 0.32))
         material = bumper_finish(rec)
         bar_y = base + (belt - base) * 0.22
+        if shape == "hypercar" and end == 1:
+            # The hypercar's tail narrows to a point, so a bumper bar cut to the last plan station stood rounded
+            # around the tip far wider than the tail itself. The diffuser below wraps the tail instead.
+            continue
         curved_bumper(z_sign, bumper_half, bar_y, bar_h, 0.028, material)
         if end == 0:
             add_front_bumper_details(bumper_half, bar_y, bar_h, z_sign, material)
-    box((0.0, base + (belt - base) * 0.30, -(length * 0.5 - 0.004)),
-        (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
-    box((0.0, base + (belt - base) * 0.52, -(length * 0.5 - 0.004)),
-        (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
-    box((0.0, base + (belt - base) * 0.26, (length * 0.5 - 0.004)),
-        (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
+    if shape != "hypercar":
+        # The nose and tail lamp bars are for the saloons whose sprites paint a lamp strip across the end cap; on the
+        # hypercar the nose has its own headlights and tail lamps, and its tail tip is too low and narrow for them.
+        box((0.0, base + (belt - base) * 0.30, -(length * 0.5 - 0.004)),
+            (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
+        box((0.0, base + (belt - base) * 0.52, -(length * 0.5 - 0.004)),
+            (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
+        box((0.0, base + (belt - base) * 0.26, (length * 0.5 - 0.004)),
+            (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
         # twin exhausts, and two fins standing on the tail. All of it at the game's scale — the sprite paints the
@@ -3052,43 +3182,17 @@ def build_threebox():
              (-xe, base + 0.002, diff_z1), TRIM, (0.0, 0.0, 1.0))
         mid_dz = lerp(diff_z0, diff_z1, 0.5)
         mid_span = max(0.02, tub_half(mid_dz) * 0.72)
+        # The strakes hang under the diffuser but stay above the road plane (they used to poke below z 0).
         for strake in (-0.60, -0.20, 0.20, 0.60):
-            box((strake * mid_span, diff_bottom - 0.012, mid_dz),
-                (max(0.006, width * 0.020), 0.020, (diff_z1 - diff_z0) * 0.70), TRIM)
+            box((strake * mid_span, diff_bottom - 0.002, mid_dz),
+                (max(0.006, width * 0.020), 0.012, (diff_z1 - diff_z0) * 0.70), TRIM)
         # Twin exhausts tucked under the tail deck (below the sunk surface, not sticking up through it).
         ex_z = tail_z - length * 0.030
-        ex_y = base + max(0.012, (tub_h(ex_z) - base) * 0.40)
+        ex_y = base + max(0.010, (tub_h(ex_z) - base) * 0.28)
         ex_half = max(0.02, tub_half(ex_z))
         for side in (-1.0, 1.0):
             tube((side * ex_half * 0.42, ex_y, ex_z - 0.012), (side * ex_half * 0.42, ex_y, tail_z - 0.002),
                  max(0.008, width * 0.022), CHROME, sides=6)
-        # Rear fins: thin plates that follow the sloping deck (their base sits on tub_h at every station) and rise
-        # gently to a point at the tail instead of a flat plate stuck through the body.
-        for side in (-1.0, 1.0):
-            steps = 7
-            fin_z0 = tail_z - length * 0.22
-            fin_z1 = tail_z - 0.006
-            fin_thick = 0.006
-            fin_rise = (belt - base) * 0.26
-            prev = None
-            for i in range(steps + 1):
-                t = i / steps
-                z = lerp(fin_z0, fin_z1, t)
-                deck = tub_h(z)
-                base_y = deck - 0.010
-                top_y = deck + 0.003 + fin_rise * (t ** 1.6)
-                x = side * max(0.012, tub_half(z) * 0.58)
-                if prev is not None:
-                    px, pb, pt, pz = prev
-                    ox, opx = x + side * fin_thick, px + side * fin_thick
-                    quad((px, pb, pz), (x, base_y, z), (x, top_y, z), (px, pt, pz), TRIM, (side, 0.0, 0.0))
-                    quad((opx, pb, pz), (ox, base_y, z), (ox, top_y, z), (opx, pt, pz), TRIM, (-side, 0.0, 0.0))
-                    quad((px, pt, pz), (opx, pt, pz), (ox, top_y, z), (x, top_y, z), TRIM,
-                         (side * 0.3, 1.0, 0.0))
-                prev = (x, base_y, top_y, z)
-            x, base_y, top_y, z = prev
-            quad((x, base_y, z), (x + side * fin_thick, base_y, z), (x + side * fin_thick, top_y, z),
-                 (x, top_y, z), TRIM, (0.0, 0.0, 1.0))
     if fastback:
         # The Zaton nose: a tall, narrow chrome grille standing proud of the bonnet between the headlamps, and a pair
         # of vertical bumper guards. It is what reads as "1940s saloon" at the game's scale, where a grille is three
@@ -3158,9 +3262,16 @@ def build_threebox():
     # The mirror head sits at the front corner of the side glass, just above the belt (a mirror box at the belt half
     # way along the door read as a black square stuck to the door panel). It is small and tall, the way the sprite
     # draws the mirror: a hair of body width, a finger's height.
-    mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
-    mirror_y = belt + (cabin_top - belt) * 0.10
-    mirror_x = rounded_half_at(cabin_width, belt, cabin_top, cabin_top_scale, mirror_y)
+    if teardrop:
+        # The teardrop canopy is narrow at its nose, so the mirror hangs on the canopy's own wall where the dome has
+        # reached its full width (further forward it floated well inboard of where a mirror could sit).
+        mirror_z = dome_top + length * 0.025
+        mirror_y = belt + (cabin_top - belt) * 0.16
+        mirror_x = canopy_half_at(mirror_z, mirror_y)
+    else:
+        mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
+        mirror_y = belt + (cabin_top - belt) * 0.10
+        mirror_x = rounded_half_at(cabin_width, belt, cabin_top, cabin_top_scale, mirror_y)
     for side in (-1.0, 1.0):
         box((side * (mirror_x + 0.003), mirror_y, mirror_z), (0.006, 0.007, 0.008), TRIM)
 
@@ -3171,7 +3282,7 @@ def build_threebox():
     add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
                      max(0.012, (belt - base) * 0.035))
     add_arch_lips(tub_flank, arches, width)
-    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1])
+    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_h)
     if shape != "hypercar":
         add_exhaust(tub_flank, stations_z[-1], side=1.0)
     # The panel gaps down the flanks at every door's two ends, and the wipers resting on the windscreen's rake.
@@ -3512,8 +3623,13 @@ def build_onebox(bus_style=True):
         tail = tail * tail * (3.0 - 2.0 * tail)
         return 1.0 - max(0.11 * nose, 0.10 * tail)
 
+    wheel_scale = 1.0 if kind == "train" else 1.45 if kind == "buggy" else 1.30 if kind == "van" else 1.15
+    wheel_radius = car_wheel_radius(wheel_scale)
+    arch_radius = wheel_radius * ARCH_RADIUS
+    arches = [] if kind in ("train",) else [(z_front_wheel, wheel_radius, arch_radius),
+                                            (z_rear_wheel, wheel_radius, arch_radius)]
     stations = [(z, max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z))
-                for z in dense_z(top_of=body_top)]
+                for z in dense_z(top_of=body_top, reach_scale=wheel_scale)]
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
                   for edge in (span["z0"], span["z1"])]
     # The window band ends where is_window(z) turns over: a station line there keeps the glass edge straight instead
@@ -3532,11 +3648,6 @@ def build_onebox(bus_style=True):
         # rake down towards the bonnet) from stepping across the whole pane.
         window_edges.append(cab_rake)
     stations = with_stations(stations, door_edges + [-length * 0.5 + t * length for t in window_edges])
-    wheel_scale = 1.0 if kind == "train" else 1.45 if kind == "buggy" else 1.30 if kind == "van" else 1.15
-    wheel_radius = car_wheel_radius(wheel_scale)
-    arch_radius = wheel_radius * ARCH_RADIUS
-    arches = [] if kind in ("train",) else [(z_front_wheel, wheel_radius, arch_radius),
-                                            (z_rear_wheel, wheel_radius, arch_radius)]
     band_rows = () if glass_panels else (band_m1, band_m2, band_m3, band_m4)
     levels = (((sill, belt, band_lo) + band_rows + (band_hi, win_top)) if has_sill
               else ((belt, band_lo) + band_rows + (band_hi, win_top)))
@@ -3818,6 +3929,12 @@ def build_cabbox():
     zs = {cab_start, hood_end, (hood_end + screen_end) * 0.5, screen_end, cab_end}
     for i in range(9):
         zs.add(lerp(cab_start, cab_end, i / 8.0))
+    # Station lines along the front wheel's arch: the cut is a circle tested per face midpoint, so the finer the
+    # stations there, the rounder the arch opening in the cab flank.
+    for k in range(9):
+        z = z_front_wheel + arch_radius * math.cos(math.pi * k / 8.0)
+        if cab_start < z < cab_end:
+            zs.add(z)
     for span in side_doors:
         for edge in (span["z0"], span["z1"]):
             if cab_start < edge < cab_end:
@@ -3907,15 +4024,20 @@ def build_cabbox():
 
     cargo_stations = []
     steps = 8
-    for i in range(steps + 1):
-        t = i / steps
-        z = lerp(cargo_start, cargo_end, t)
+    cargo_zs = set(lerp(cargo_start, cargo_end, i / steps) for i in range(steps + 1))
+    # The pickups' and tow truck's cargo body sits over the rear wheels too: station lines along the arch keep the
+    # opening a round cutout instead of a jagged notch in the bed side.
+    for k in range(9):
+        z = z_rear_wheel + arch_radius * math.cos(math.pi * k / 8.0)
+        if cargo_start < z < cargo_end:
+            cargo_zs.add(z)
+    for z in sorted(cargo_zs):
         if kind == "pickup" or kind == "tow":
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
         else:
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
         cargo_stations.append((z, cw, cargo_bottom, pickup_bed_floor if kind == "pickup" else cargo_top))
-    cargo_arches = [] if kind in ("pickup", "tow") else arches
+    cargo_arches = arches
     cargo_scale = 0.94 if kind == "truck" else 0.90
     global rear_door_ys
     if kind == "truck" and REAR_DOORS:
@@ -3951,18 +4073,36 @@ def build_cabbox():
         def bed_half(z):
             return max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
 
+        def bed_bottom(z):
+            # The bed side is cut over the rear wheel by the arch circle, the same opening the flank gets.
+            dz = z - z_rear_wheel
+            if abs(dz) < arch_radius:
+                return max(pickup_bed_floor,
+                           wheel_radius + math.sqrt(max(0.0, arch_radius * arch_radius - dz * dz)))
+            return pickup_bed_floor
+
+        bed_zs = set(lerp(bed_z0, bed_z1, i / side_steps) for i in range(side_steps + 1))
+        for k in range(9):
+            z = z_rear_wheel + arch_radius * math.cos(math.pi * k / 8.0)
+            if bed_z0 < z < bed_z1:
+                bed_zs.add(z)
+        bed_zs = sorted(bed_zs)
         for side in (-1.0, 1.0):
-            for i in range(side_steps):
-                za = lerp(bed_z0, bed_z1, i / side_steps)
-                zb = lerp(bed_z0, bed_z1, (i + 1) / side_steps)
+            for i in range(len(bed_zs) - 1):
+                za, zb = bed_zs[i], bed_zs[i + 1]
+                ya, yb = bed_bottom(za), bed_bottom(zb)
                 ha, hb = bed_half(za), bed_half(zb)
-                quad((side * ha, pickup_bed_floor, za), (side * hb, pickup_bed_floor, zb),
+                quad((side * ha, ya, za), (side * hb, yb, zb),
                      (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (side, 0.0, 0.0))
-                quad((side * (ha - rim_t), pickup_bed_floor, za), (side * (hb - rim_t), pickup_bed_floor, zb),
+                quad((side * (ha - rim_t), ya, za), (side * (hb - rim_t), yb, zb),
                      (side * (hb - rim_t), cargo_top, zb), (side * (ha - rim_t), cargo_top, za), TRIM,
                      (-side, 0.0, 0.0))
                 quad((side * (ha - rim_t), cargo_top, za), (side * (hb - rim_t), cargo_top, zb),
                      (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (0.0, 1.0, 0.0))
+                if ya > pickup_bed_floor + 1e-4 or yb > pickup_bed_floor + 1e-4:
+                    # The cut edge of the panel over the wheel: close the lip between its outer and inner face.
+                    quad((side * ha, ya, za), (side * hb, yb, zb), (side * (hb - rim_t), yb, zb),
+                         (side * (ha - rim_t), ya, za), TRIM, (0.0, -1.0, 0.0))
         hw_f = bed_half(bed_z0)
         quad((-hw_f, pickup_bed_floor, bed_z0), (hw_f, pickup_bed_floor, bed_z0), (hw_f, cargo_top, bed_z0),
              (-hw_f, cargo_top, bed_z0), PAINT, (0.0, 0.0, -1.0))

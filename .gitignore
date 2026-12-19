@@ -53,6 +53,8 @@ build.log
 /dumped/
 /build-3d*/
 /build-cmake/
+# reG2-3D: CodeGraph's local index (codegraph init)
+/.codegraph/
 /build_vc6/
 *.pyc
 *.pyo

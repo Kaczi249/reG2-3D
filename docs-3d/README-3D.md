@@ -1740,6 +1740,24 @@ and the sprite has its own soft shadow around the car (alpha 2..54, RGB 0). The 
 the first row = rear of the car, the model has the front at −z (renderer: `v = 0.5 − z/length`), so `plan_overlay` draws z from the bottom
 — without that the comparison was mirrored along the car and the van's waist "was at the back".
 
+### CodeGraph — symbol index for finding code without grepping
+
+`codegraph` (https://github.com/colbymchenry/codegraph) indexes the C++ and Python sources into a local knowledge
+graph (`.codegraph/`, git-ignored; built once with `codegraph init`, kept fresh by the watcher or `codegraph sync`).
+The workspace MCP server entry is in `.vscode/mcp.json`, so Copilot Chat in VS Code gets `codegraph_explore` /
+`codegraph_node` / `codegraph_callers` automatically after a restart; the same questions work from a shell:
+
+```sh
+codegraph explore "AddCraneArt crane mast"      # relevant symbols, call paths and source in one shot
+codegraph query build_cabbox                     # find a symbol by name
+codegraph callers AddCraneArt                    # who calls it
+codegraph node AnalyzeCarSpritePaint             # one symbol's source plus its callers/callees
+codegraph impact Source/3D/models3d_draw.cpp     # what a change touches
+codegraph status                                 # index stats (files, nodes, edges)
+```
+
+If the index is stale or the `.codegraph/` folder was removed, run `codegraph index` in the repo root.
+
 ### Windowless tests and in-game screenshots
 
 The game can take **its own frame screenshot** — no need to take a desktop print-screen:

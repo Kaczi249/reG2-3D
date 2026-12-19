@@ -1,4 +1,4 @@
-# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260)
+# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260, item 5 in turn 261)
 
 The user's list for tomorrow, in their order, with what this session already found about each item and the notes
 that will save time in a fresh context. Everything here is still **open**; the 3D docs (`STATUS-3D.md`,
@@ -37,7 +37,7 @@ The crane art (flat sprites, `AddFlatSprite`) is not affected, so only the model
 
 The tail needs completing and smoothing (the user's words: "trzeba uzupełnić i wygładzić").
 
-## 5. Wheels and wheel arches on every vehicle
+## 5. [DONE — done turn 261: `arch_liner` radius `arch_radius + max(18 mm, 5 % width)` clamped above ground, `dense_z(reach_scale=wheel_scale)` in onebox, arch stations + bed-side arch cut (`bed_bottom`) and cargo arches in cabbox; 8 pre-existing trailer overhangs only] Wheels and wheel arches on every vehicle
 
 Lots of cars have wheels sinking into / overlapping the arches. Audit all 83: `arch_radius`, `wheel_scale`,
 `wheel_radius = car_wheel_radius(...)` and the arch lip (`add_arch_lips`) — the builder computes the arch from the

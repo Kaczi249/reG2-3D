@@ -8639,3 +8639,43 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): wheels/arches audit, per-car sprite detail pass, camera in
   narrow passages, NPC down states, player vest, weapon skeleton, Vulkan/stack review answers, MinGW build, docs
   review and the code-review recommendations.
+
+## Turn 261 — Schmidt clean-up, CodeGraph index, wheel arches on every vehicle
+
+- **Schmidt (36): the grey rectangle under the cockpit is gone.** That box was the three-box interior box (`build_threebox`
+  `shape=="hypercar"` block), which stuck out above the tail as the tail sank. For the hypercar it is now clamped
+  inside the tub (`tub_h - crown`, `0.74 ×` the half width, floor 12 mm above the base), so it never pokes through.
+- **Schmidt canopy widened sideways and seated on the lid.** The greenhouse's full-width factor `kFull` went 0.60 → 0.82
+  and its bottom now follows the crowned tub lid (`tub_h - TUB_CROWN*(tub_h-base) - 0.004`) so the dome wall is
+  embedded across the crown instead of hovering on a chord.
+- **Nothing floats on the Schmidt any more.**
+  - New `tub_lid_y(x, z)` (crowned parabola on the hood, flat `tub_h(z)` on the sunk tail) plus `lid_patch(...)` place
+    the headlights on the hood and the tail lamps on the tail deck as curved `LAMP`/`LAMP_REAR` patches
+    (`add_lamps(..., front_hook, rear_hook)`), instead of ledge boxes.
+  - The trunk ornament in `add_measured_details` is skipped for the hypercar (it hovered over the sunk tail); the
+    nose/tail hydraulic boxes and the rear bumper slab are skipped for the hypercar too.
+  - Side markers take an optional `top_of` surface and clamp into the flank (`min(y, top_of(z) - 1.4·h)`, skipped below
+    `base + 8 mm`); the mirrors of the teardrop are placed against the greenhouse arch via the new
+    `canopy_half_at(z, y)`; door handles sit flush on the flank.
+  - Diffuser strakes and exhausts are measured off the tail surface (`diff_bottom`, `tub_h(ex_z)`); the turn-260 rear
+    fins were removed (they read wrong on the sunk tail); the front bumper strip, guards and indicators follow the
+    curved bumper sweep (`z_at(x, proud)`) in six segments instead of standing off the nose.
+- **CodeGraph wired into the repo.** `codegraph init` indexed the tree (838 files, 24 445 nodes, 72 605 edges in
+  `.codegraph/`, the folder is git-ignored); `.vscode/mcp.json` starts `codegraph serve --mcp` for Copilot Chat and
+  `docs-3d/README-3D.md` has a new "CodeGraph" section with the `explore` / `query` / `callers` / `node` recipes.
+- **Wheel arches on every vehicle (NEXT-PLAN 5).**
+  - `arch_liner` ring is clamped at `2 mm` above the ground so the drum never dips below the wheel centre line's plane;
+    its radius grew to `arch_radius + max(18 mm, 5 % of the wheel width)`, which closes the black ring that showed
+    between tyre and body on every model (the loft cut is per face midpoint, so the hole reaches about half a face past
+    the circle).
+  - `dense_z(..., reach_scale)` now stretches the extra station band by the vehicle's `wheel_scale`; `build_onebox`
+    computes the wheel/arch sizes before its station list so the vans (1.30) get stations over their larger arch.
+  - The cab box (`build_cabbox`) adds arch stations to the cab loft and to the cargo loft, and pickups / tow trucks keep
+    their cargo arches: the bed side panel is cut by the arch circle (`bed_bottom(z)`), with extra stations along the
+    arc and a TRIM lip closing the cut edge between the outer and inner face, so the rear wheel no longer overlaps the
+    bed side.
+- All 83 car models rebuilt; `tools/audit/audit_car_models.py` reports the same 8 pre-existing trailer/coupling
+  overhangs (006, 055, 059, 060, 061, 064, 065, 066), no new ones; assets staged (`reg2_assets`).
+- **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): per-car sprite detail pass (6), camera in narrow passages (8),
+  NPC down states (9), player vest (10), weapon skeleton (11), Vulkan/stack answers (14, 15), docs review (16), MinGW
+  build (17) and the code-review recommendations (18).
