@@ -8590,3 +8590,9 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   lifts its Fresnel floor to 0.30 when `uReflectionOn` is 0: the top-down view has no planar mirror, and looking
   down at 45 degrees Schlick's term was a few percent, so the sky had no share on the swell at all. Diagnostics stay
   behind `REG2_3D_WATERDBG=1` (one `[waterdbg] 2D prims: N textured, M water (list holds K)` line a second).
+
+- **Next session**: the plan for the next run is [NEXT-PLAN.md](./NEXT-PLAN.md) (the user's list: crane mast draw
+  range, pickups' tailgate/screens/cockpit, rounded screens on every car, Schmidt's tail, wheels and arches, sprite
+  detail pass, lacquer, camera in narrow passages, NPC knockdown poses, player vest, weapon skeleton, the void at the
+  map edge, the HUD vehicle sprite, a Vulkan assessment, the top-down engine's stack, docs review, a MinGW Windows
+  build and a code-review list of further improvements).
