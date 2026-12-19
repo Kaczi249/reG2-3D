@@ -1141,6 +1141,42 @@ class SpriteParts:
             draw.text((x + 1, 2), name, fill=(240, 240, 240))
         return out
 
+    def roof_beacon(self):
+        """Where along the roof the sprite paints an emergency light bar: the middle row of the saturated red/blue
+        band inside the roof's own rows, as a share of the roof's length from its front (0 = at the windscreen,
+        1 = at the rear window). None when the roof carries no such colour — a taxi's lit sign, the hot-dog bun and
+        a plain roof all read None.
+
+        The art is read in the orientation SpriteParts works in (row 0 the front of the car), so a rising share
+        moves towards the tail. The builder puts the model's light bar at this share instead of a fixed fifth of
+        the roof: the Cop Car's sprite paints its bar well behind the middle of the roof, so the modelled bar used
+        to stand at the windscreen while the sprite's own paint sat at the back."""
+        if not self.cabin or not self.cabin.get("roof"):
+            return None
+        r0, r1 = self.cabin["roof"]
+        r1 = min(int(r1), self.height - 1)
+        if r1 - r0 < 4:
+            return None
+        band = self.rgb[r0:r1 + 1]
+        mask = self.mask[r0:r1 + 1]
+        r, g, b = band[..., 0], band[..., 1], band[..., 2]
+        hi = np.maximum(np.maximum(r, g), b)
+        lo = np.minimum(np.minimum(r, g), b)
+        sat = (hi - lo) / np.maximum(hi, 1e-4)
+        red = mask & (sat > 0.55) & (r > 0.45) & (r > g * 1.5) & (r > b * 1.5)
+        blue = mask & (sat > 0.55) & (b > 0.40) & (b > r * 1.4) & (b > g * 1.05)
+        lit = red | blue
+        need = max(4, int(round(8 * self.scale)))
+        rows_lit = lit.any(axis=1)
+        runs = [(a, b2) for a, b2 in row_runs(rows_lit, 0, len(rows_lit) - 1)
+                if int(lit[a:b2 + 1].sum()) >= need]
+        if not runs:
+            return None
+        best = max(runs, key=lambda run: int(lit[run[0]:run[1] + 1].sum()))
+        centre = (best[0] + best[1]) * 0.5
+        return {"row": round(float(r0 + centre), 2), "share": round(centre / max(1.0, float(r1 - r0)), 3),
+                "area": int(lit[best[0]:best[1] + 1].sum())}
+
     def windscreen_bow(self):
         """How far the windscreen's front edge sits back at its outer columns than at the centre, in the sprite's own
         pixels, with the half width it was measured at (same pixels). A top-down sprite is a picture of the car from
@@ -1173,6 +1209,7 @@ class SpriteParts:
             "lamp_front": [{k: round(v, 2) for k, v in b.items()} for b in self.lamp_front],
             "lamp_rear": [{k: round(v, 2) for k, v in b.items()} for b in self.lamp_rear],
             "windscreen_bow": self.windscreen_bow(),
+            "roof_beacon": self.roof_beacon(),
             "glass_pixels": int(self.glass_mask.sum()),
             "roof_pixels": int(self.roof_mask.sum()),
             "tyre_pixels": int(self.tyre_mask.sum()),

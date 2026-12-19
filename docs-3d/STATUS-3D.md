@@ -9093,23 +9093,40 @@ The user's list from the end of turn 259 with what the sessions since then found
     Benson 35 — roof 56–94, a dip at 96–102; T-Rex 57 — one big glass canopy at rows 32–78 (`layout: canopy` in its
     spec); Bulwark 10 — a bright roof 16–95 (62 % of the length) with one band at 96–102. The sheet's drawings are
     the illustrator's own reading of the names, so nothing in `vehicle_types.py` was changed on its word alone.
-- **A real inconsistency found while reading the sprites: front and back.** Three pieces of the engine disagree on
-  which end of the sprite art is the car's nose:
-  - `Draw::DrawFigure` (`Source/Draw.cpp`) puts uv (0,0) at the top-left of the quad at rotation 0, and a car at
-    rotation 0 moves along **+y** (`char.cpp:4936`, `ny = y + cosine(rot)·v`) while the screen's up is −y — so the
-    art's **first row is the car's rear**;
-  - the same convention is in the game's own car table: `car_info::front_window_offset` and the door `ry` are
-    "pixels from the centre, positive towards the front" (`GetDoorWorldPos`, `LampPixel` at `port/src/lights.cpp`
-    returns py positive for higher rows), and `PlanUv` in `models3d_draw.cpp` states it outright: "the sprite art has
-    the car's *rear* on its first row … the art's v runs backwards along the body, hence (0.5 - p.z / uPlanSize.y)";
-  - but `z_of_row(row) = -length/2 + row/art_h·length` in `tools/models/blender/build_car.py` (and the scanner's
-    names: `lamp_front` at the low rows, the band *before* the roof called the `windscreen`) treat **row 0 as the
-    front**.
-  - So the model's geometry is the mirror of the sprite painted on it: on the cop car 12 the sprite's light bar
-    (rows 28–52, painted at the model's rear by `PlanUv`) sits behind the model's own beacon geometry, which the
-    builder puts at the front (`views_car_012_tex.png` in a modelsheet run shows both). The same mirror applies to
-    every detail measured from a row: the cabin's place on the body, the split post, the bow, the lamps, the
-    windows' damage areas.
-  - **Not changed this turn**: swapping the row end is a pipeline change (tools/cars/spritescan.py names +
-    build_car.py `z_of_row` + every row consumer) that rebuilds all 83 cars, and the sheet's own drawings are not
-    clear enough to arbitrate the orientation without that rework — it is the first item of the next car turn.
+- **Front and back: correct after all — the light bar was what was misplaced.** Reading the sprites raised the
+  question of which end of the art is the car's nose: `Draw::DrawFigure` puts uv (0,0) at the top-left of the quad
+  at rotation 0 and a car at rotation 0 drives along +y (`char.cpp:4936`), so the art's first row is the car's
+  **rear**; the game's own table agrees (`front_window_offset` and the door `ry` are positive towards the front,
+  `port/src/lights.cpp`'s `LampPixel` returns py positive for the lower rows) and so does `PlanUv`
+  (`models3d_draw.cpp`: "the sprite art has the car's *rear* on its first row … hence (0.5 - p.z / uPlanSize.y)").
+  `spritescan.SpriteParts.__init__` already turns the art over once (`rgb = rgb[::-1]`, with that same comment), so
+  the spec's row 0 is the front and the builder's `z_of_row` is right. What did not match was one detail: the
+  model's emergency light bar stood at a fixed fifth of the roof while the sprite paints it further back.
+
+
+## Turn 274 — the light bar stands where the sprite paints it; the beta concepts read
+
+- **Correction to turn 273**: the car pipeline is not mirrored. `spritescan.SpriteParts.__init__` turns the art over
+  once (`rgb = rgb[::-1]`) with the comment on `Draw::DrawFigure`, so the spec's row 0 is the front and `z_of_row`
+  in `build_car.py` is right; the t273 note was written before that line was seen. (Verified end to end on the cop
+  car: with the sprite painted on the model, the windscreen band sits on the sprite's windscreen.)
+- **The light bar was what did not match.** `add_roof_extras` stood the emergency bar at a fixed 20 % of the roof
+  while the Cop Car's sprite paints its red/blue band well behind the middle. New measurement
+  `spritescan.SpriteParts.roof_beacon()`: the middle row of the saturated red/blue band inside the roof's own rows,
+  as a share of the roof's length from its front; the spec carries it as `"beacon": {row, share, area}` (None for a
+  roof with no such colour). The builder uses it for the `police` and `swat` styles only — the ambulance's roof
+  carries a red cross the same colour test would take for a bar (it read 0.400 on the Medicar, 0.043 on the Fire
+  Truck and 0.5 on the Hot Dog van, all left on the default).
+  - Cop Car 12: share 0.789 (its sprite's bar is at rows 73–97 of the roof's 45–102), SWAT Van 52: 0.668.
+    Rebuilt both; in the modelsheet view with the sprite painted on the model the bar now sits on the sprite's own
+    light bar instead of at the windscreen. `carcheck --only 12,52,16,73`: 0 flagged; plan IoU 0.985 / 0.955.
+  - The whole spec set was regenerated to add the field (83 files; only `beacon` differs, apart from Panto 16 and
+    Wreck 1 73 whose roof row the current scanner places one band differently than the committed spec had it — both
+    rebuilt).
+- **The GTA2 beta page** (gta.fandom.com, `Beta Content in GTA 2` → Vehicles → Ray Larabie's Original Concepts): the
+  images are Larabie's early designs that were **never used** — the wiki says they "look much more futuristic than
+  the final versions". They are still top-down pixel sprites (the Cop Car concept is 207 × 108: light bar at the
+  middle of the roof, pinched bonnet, split side windows), so they are a useful cross-check for body style and
+  details, but they are not the game's art and the final sprites stay the measurement source (we already follow
+  them). The page also confirms the Tanker 55 as an unused towable trailer and the green law-enforcement palettes —
+  nothing that changes the roster.

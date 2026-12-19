@@ -242,6 +242,7 @@
   "windscreen_measured": false,
   "rear_window_measured": false
  },
+ "beacon": null,
  "doors": 0,
  "seats": 1,
  "door_px": [],

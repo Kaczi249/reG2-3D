@@ -234,6 +234,7 @@
   "windscreen_measured": false,
   "rear_window_measured": false
  },
+ "beacon": null,
  "doors": 4,
  "seats": 31,
  "door_px": [

@@ -214,6 +214,11 @@
   "windscreen_measured": false,
   "rear_window_measured": false
  },
+ "beacon": {
+  "row": 126.0,
+  "share": 0.72,
+  "area": 1416
+ },
  "doors": 2,
  "seats": 3,
  "door_px": [

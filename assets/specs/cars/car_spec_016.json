@@ -218,7 +218,7 @@
  ],
  "glass": {
   "roof": [
-   30,
+   25,
    93
   ],
   "windscreen": [
@@ -253,6 +253,7 @@
   "windscreen_measured": false,
   "rear_window_measured": false
  },
+ "beacon": null,
  "doors": 2,
  "seats": 4,
  "door_px": [
@@ -328,15 +329,15 @@
    },
    {
     "name": "roof",
-    "row0": 30,
+    "row0": 25,
     "row1": 93,
-    "fraction": 0.5714,
-    "half": 0.241,
-    "half_start": 0.2422,
+    "fraction": 0.6161,
+    "half": 0.2416,
+    "half_start": 0.2476,
     "half_mid": 0.2344,
     "half_end": 0.25,
     "half_max": 0.25,
-    "taper": 0.032
+    "taper": 0.01
    },
    {
     "name": "rear_window",
@@ -390,38 +391,38 @@
    112
   ],
   "classes": {
-   "body": 240,
-   "hood": 843,
-   "roof": 2679,
+   "body": 215,
+   "hood": 808,
+   "roof": 2799,
    "trunk": 361,
    "glass": 102,
    "side_glass": 102,
-   "door_left": 313,
-   "door_right": 303,
+   "door_left": 294,
+   "door_right": 283,
    "lamp_front": 166,
    "lamp_rear": 270,
    "bumper_front": 128,
    "bumper_rear": 105,
-   "detail": 40,
+   "detail": 19,
    "trim": 95,
    "tyre": 929
   },
   "panels": {
    "hood": {
     "z0": 0.036,
-    "z1": 0.225,
+    "z1": 0.216,
     "x": 0.0,
-    "width": 0.694,
+    "width": 0.701,
     "width_max": 0.938,
-    "area": 843
+    "area": 808
    },
    "roof": {
-    "z0": 0.27,
+    "z0": 0.225,
     "z1": 0.838,
     "x": 0.0,
-    "width": 0.656,
+    "width": 0.651,
     "width_max": 0.688,
-    "area": 2679
+    "area": 2799
    },
    "trunk": {
     "z0": 0.892,
@@ -673,43 +674,6 @@
    {
     "kind": "ornament",
     "panel": "body",
-    "x": 0.0,
-    "z": 0.248,
-    "w": 0.094,
-    "h": 0.036,
-    "area": 16,
-    "material": "chrome",
-    "colour": [
-     0.841,
-     0.735,
-     0.69
-    ],
-    "profile": [
-     [
-      0.234,
-      -0.078,
-      0.078
-     ],
-     [
-      0.243,
-      -0.047,
-      0.047
-     ],
-     [
-      0.252,
-      -0.016,
-      0.016
-     ],
-     [
-      0.261,
-      -0.047,
-      0.047
-     ]
-    ]
-   },
-   {
-    "kind": "ornament",
-    "panel": "body",
     "x": 0.031,
     "z": 0.86,
     "w": 0.125,
@@ -777,57 +741,13 @@
       0.917
      ]
     ]
-   },
-   {
-    "kind": "vent",
-    "panel": "body",
-    "x": -0.422,
-    "z": 0.261,
-    "w": 0.047,
-    "h": 0.009,
-    "area": 3,
-    "material": "trim",
-    "colour": [
-     0.243,
-     0.217,
-     0.162
-    ],
-    "profile": [
-     [
-      0.261,
-      -0.453,
-      -0.391
-     ]
-    ]
-   },
-   {
-    "kind": "vent",
-    "panel": "body",
-    "x": 0.438,
-    "z": 0.261,
-    "w": 0.031,
-    "h": 0.009,
-    "area": 2,
-    "material": "trim",
-    "colour": [
-     0.267,
-     0.245,
-     0.192
-    ],
-    "profile": [
-     [
-      0.261,
-      0.422,
-      0.453
-     ]
-    ]
    }
   ],
   "doors": {
-   "left_px": 313,
-   "right_px": 303,
+   "left_px": 294,
+   "right_px": 283,
    "rows": [
-    26,
+    25,
     98
    ]
   }

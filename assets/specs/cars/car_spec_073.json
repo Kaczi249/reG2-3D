@@ -204,7 +204,7 @@
  ],
  "glass": {
   "roof": [
-   35,
+   36,
    106
   ],
   "windscreen": [
@@ -239,6 +239,7 @@
   "windscreen_measured": false,
   "rear_window_measured": false
  },
+ "beacon": null,
  "doors": 0,
  "seats": 1,
  "door_px": [],
@@ -272,10 +273,10 @@
    },
    {
     "name": "roof",
-    "row0": 35,
+    "row0": 36,
     "row1": 106,
-    "fraction": 0.5714,
-    "half": 0.303,
+    "fraction": 0.5635,
+    "half": 0.3028,
     "half_start": 0.3125,
     "half_mid": 0.2946,
     "half_end": 0.3125,
@@ -332,20 +333,20 @@
    126
   ],
   "classes": {
-   "body": 469,
+   "body": 542,
    "hood": 1554,
-   "roof": 3362,
+   "roof": 3309,
    "trunk": 268,
    "glass": 175,
-   "side_glass": 467,
-   "door_left": 843,
-   "door_right": 700,
+   "side_glass": 466,
+   "door_left": 832,
+   "door_right": 691,
    "lamp_front": 79,
    "lamp_rear": 103,
    "bumper_front": 484,
    "bumper_rear": 532,
    "detail": 94,
-   "trim": 205,
+   "trim": 206,
    "tyre": 207,
    "rim": 55
   },
@@ -359,12 +360,12 @@
     "area": 1554
    },
    "roof": {
-    "z0": 0.28,
+    "z0": 0.288,
     "z1": 0.848,
     "x": 0.0,
     "width": 0.649,
     "width_max": 0.675,
-    "area": 3362
+    "area": 3309
    },
    "trunk": {
     "z0": 0.904,
@@ -383,12 +384,12 @@
     "area": 175
    },
    "side_glass": {
-    "z0": 0.28,
+    "z0": 0.288,
     "z1": 0.88,
     "x": -0.013,
-    "width": 0.338,
+    "width": 0.345,
     "width_max": 0.775,
-    "area": 467
+    "area": 466
    }
   },
   "bumpers": {
@@ -900,8 +901,8 @@
    }
   ],
   "doors": {
-   "left_px": 843,
-   "right_px": 700,
+   "left_px": 832,
+   "right_px": 691,
    "rows": [
     30,
     112

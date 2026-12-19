@@ -1700,6 +1700,13 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
     if style in ("police", "medicar", "swat"):
         # A real lightbar, not one grey block: a dark mounting bar across the roof with a red and a blue lens on
         # top. Each lens has its own material, so the renderer can flash them alternately and light them at night.
+        # On the police car and the SWAT van the bar stands where the sprite paints its red/blue band (spec
+        # "beacon", measured in spritescan.SpriteParts.roof_beacon); the ambulance keeps the default — its roof
+        # carries a red cross, which the same colour test would take for a bar.
+        if style in ("police", "swat"):
+            measured = (spec.get("beacon") or {}).get("share")
+            if measured is not None:
+                beacon_share = clamp(float(measured), 0.06, 0.92)
         bar_z = roof_z0 + (roof_z1 - roof_z0) * beacon_share
         bar_half = max(0.03, roof_half * 0.92)
         bar_len = max(0.045, length * 0.055)
