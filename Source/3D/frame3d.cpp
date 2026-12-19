@@ -3019,14 +3019,16 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
 // The dock crane: Source/Cranes.cpp InitCrane builds one out of sprite objects — a tower base, a rotor, four jib
 // segments with their hoist ropes, the counterweight, the trolley and the hook. Its art is a picture of a crane drawn
 // by the game's own top-down view as those sprites lie: Crane::InitCrane creates every part at the same ground z and
-// Crane::UpdateCraneSprites only places each one along the jib and turns it by the crane angle. So the 3D view keeps
-// the game's art at exactly that height, on the ground: an arm lifted to a "jib plane" of our own was higher than
-// the top-down picture has it (the 2D view raises the arm by its own two-cell draw offset, not by a real height).
-// Standing the art up as billboards was a row of lattice fences and a model of the crane was a machine the game never
-// had; the sprites are the crane.
-//
-// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. Only the tower
-// base is moved: the game creates it two cells under the quay (Crane::InitCrane), so it is laid back on it.
+// Crane::UpdateCraneSprites only places each one along the jib and turns it by the crane angle. The 3D view keeps the
+// game's art laid flat (standing it up as billboards was a row of lattice fences; a model of it was a machine the game
+// never had), with one block of clearance under the arm so a car does not drive through it: the arm rides one cell up
+// (kCraneArmLift) and the tower is carried that extra cell — the base art is laid at the arm's height as well, or the
+// jib would hang in the air with nothing under it.
+const float kCraneArmLift = 1.0f;
+
+// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. The tower base
+// is the one part the game creates off the ground (two cells under the quay, Crane::InitCrane), so it is laid back on
+// the quay; the arm and everything that rides it are created on the ground and lifted one cell from there.
 float CranePartLift(int objectIdx)
 {
     switch (objectIdx)
@@ -3042,7 +3044,7 @@ float CranePartLift(int objectIdx)
     case 262:
     case 263:
     case objects::crane_hook_136:
-        return 0.0f;
+        return kCraneArmLift;
     default:
         return -1.0f;
     }
@@ -5338,10 +5340,10 @@ bool HideSprite(void* pSprite)
             if (craneLift >= 0.0f)
             {
                 // A crane part: the game's own art, where Crane::UpdateCraneSprites has put it (each jib segment at
-                // its own radius along the arm, all of them at the crane's angle), on the ground the game gives it —
-                // the top-down view draws the same art at the same height. Flat, not stood up: the picture is the
-                // crane seen from above. No shadow: the game marks every crane object shadows-off (the hull, the
-                // arm, the hook and the base all carry the flag), which is why the crane has none in its own view.
+                // its own radius along the arm, all of them at the crane's angle) and lifted to its height in the
+                // crane (arm and turntable one block up, the tower base on the quay). Flat, not stood up: the picture
+                // is the crane seen from above. No shadow: the game marks every crane object shadows-off (the hull,
+                // the arm, the hook and the base all carry the flag), which is why the crane has none in its own view.
                 if (!p->mpVisualShape)
                 {
                     // The part's sprite may not have been measured yet: Crane::InitCrane creates them through the
@@ -5350,11 +5352,19 @@ bool HideSprite(void* pSprite)
                 }
                 if (pSpriteTexture && p->mpVisualShape)
                 {
-                    PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
-                                                    SpriteZ(p) + craneLift, ToF(p->mpVisualShape->mWidth),
-                                                    ToF(p->mpVisualShape->mHeight),
-                                                    ToF(p->mRotation.rValue) * kAng16ToRadians);
+                    const float x = ToF(p->mXy.x), y = ToF(p->mXy.y);
+                    const float w = ToF(p->mpVisualShape->mWidth), h = ToF(p->mpVisualShape->mHeight);
+                    const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+                    PortModels3DDraw::AddFlatSprite(pSpriteTexture, x, y, SpriteZ(p) + craneLift, w, h, angle);
                     sInstances++;
+                    if (objectIdx == objects::crane_base_137)
+                    {
+                        // The tower carried up to the arm: a second course of the base art under the jib plane, so the
+                        // raised arm stands on the tower instead of floating a block above it.
+                        PortModels3DDraw::AddFlatSprite(pSpriteTexture, x, y, SpriteZ(p) + craneLift + kCraneArmLift,
+                                                        w, h, angle);
+                        sInstances++;
+                    }
                 }
                 sSpritesHidden++;
                 return true;

@@ -8538,7 +8538,11 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   It casts no shadow, which is the game's own answer to the earlier question: every crane object (base, rotor,
   cables, arm segments, counterweight, hook) carries `shadows` off in its object definition, so the original's
   top-down view does not shadow the crane either. `AddFlatSprite(..., castsShadow)` stays in the API for a flat card
-  that is raised off the floor. Turn 258 replaced the crane's sprite objects
+  that is raised off the floor.
+  One cell of clearance (user: at ground level a car drove through the arm): the arm and everything on it
+  (`kCraneArmLift = 1.0`: rotor, cables, counterweight, jib segments, trolley, hook) ride one block above the quay and
+  the tower is carried up with them — the base art is laid a second time at the arm's height, so the raised jib
+  stands on the tower instead of hanging a block above it. Turn 258 replaced the crane's sprite objects
   with models (`build_crane.py`, `AddCraneModels`) because a top-down picture of a crane stood up as a billboard is
   a row of lattice fences. The user's answer was "do not invent the crane: the arm is a sprite, fix its display".
   So the models and the script are gone (the 11 `obj_*.glb` files removed, `AddCraneModels`, `CraneHookDepth`,
