@@ -21,6 +21,7 @@
 #include "world3d_bake.hpp"
 #include "testapi.hpp"
 
+#include "../port/src/pause_menu.hpp"
 #include "Camera.hpp"
 #include "Game.hpp"
 #include "Player.hpp"
@@ -2204,6 +2205,16 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
 // the view where the environment put it, which is the only way a headless check can aim the camera.
 void PollMouse(SDL_Window* pWindow)
 {
+    // The pause menu owns the mouse while it is open: the relative mode is still on, so dragging over the menu turned
+    // the view behind it (and the pad's right stick did the same). The motion is drained rather than left to pile up,
+    // or the first frame after RESUME would snap the camera round by everything the mouse moved in the menu.
+    if (PortPauseMenu::IsOpen())
+    {
+        float drainX = 0.0f;
+        float drainY = 0.0f;
+        SDL_GetRelativeMouseState(&drainX, &drainY);
+        return;
+    }
     // REG2_3D_SPIN=<rad/frame>: a scripted yaw turn for tests, so a headless run exercises every view direction
     // the mouse can reach instead of only the one the spawn angle happens to face.
     if (const char* pSpin = getenv("REG2_3D_SPIN"))

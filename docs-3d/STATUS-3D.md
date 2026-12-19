@@ -8929,3 +8929,27 @@ The user's list from the end of turn 259 with what the sessions since then found
 - The sprite atlas was rebuilt from the game for this work (`REG2_3D_DUMPATLAS` -> `tools/atlas/build_atlases.py`,
   into a scratch folder): the car tools and `modelsheet` need it to compare a model with its art. It is not
   committed — the dump lives with the game data.
+
+## Turn 267 — the pause menu keeps the view still, car audit tuned
+
+- **The camera no longer turns behind the pause menu.** `PollMouse` (`Source/3D/frame3d.cpp`) now returns early
+  while `PortPauseMenu::IsOpen()`: the window keeps the relative mouse mode while the menu is up, so dragging the
+  mouse over it turned the view behind the panel (and the pad's right stick did the same). The motion is drained
+  (`SDL_GetRelativeMouseState` into throw-away locals) rather than left to accumulate, or the first frame after
+  RESUME would snap the camera round by everything the mouse moved while the menu was open.
+- **`tools/audit/carcheck.py`**: the tyre check now measures the tyre against the **whole model's** silhouette at
+  that axle, not the paint alone — a truck's wheels are its widest part in the sprite (the tractor units 63/64 were
+  flagged at 2.2 cm "proud" when their 0.639 cells of width is exactly the sprite's). The fleet audits clean:
+  83 cars, 0 flagged.
+- **Pedestrian shadows: closed as working.** The turn-265 note measured no shadow around the player and a test ped
+  in `REG2_3D_SHADOWVIEW=1`; the user sees peds casting in both the top-down and the 3D view in game, so the mask
+  measurement is what was off, not the rendering (the same thing that made the turn-264 "hollow car shadow": a body
+  whose depth write is dithered by `FadeAt` is invisible in the mask before it is invisible on screen). Left alone.
+- **Windscreen measurement, mapped for the next pass** (63 of 83 cars still take the windscreen band from the game
+  table, `glass.windscreen_measured` false). Why the sprite scan misses it, measured on the art (atlas rebuilt from
+  `REG2_3D_DUMPATLAS` for this work): 36 cars find the roof but no band of another colour in front of it; 9 have no
+  usable centre profile at all (flat-nosed vans, trains, the tank); 7 *do* find a band but `_reconcile_cabin` rejects
+  it against the game table (Wellard, Pacifier, Bulwark, Pickup, Taxi Xpress, SWAT Van, Wreck 5) — the rejection is
+  right for at least the Taxi Xpress (its taxi sign reads as glass), so the fix is per car, not a wider tolerance.
+  A wider `gap` (0.06 → 0.12 of the body) gained only 2 cars (Schmidt, Wreck 3) and the Schmidt's band came out with
+  no glass in the mask at all (`windscreen_band` 0, `bow` null), so it was reverted.

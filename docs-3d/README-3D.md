@@ -2423,3 +2423,10 @@ matrix multiplied into the joint animation):
   `--only`, `--all`.
 - `build_car.py`: the `car_tyre` material is no longer merged into `car_trim` (the underbody still is, the rim still
   folds into chrome), so the renderer's per-material shading reaches the rubber.
+
+## Turn 267: pause menu camera, car audit reference
+
+- The camera input (`PollMouse` in `Source/3D/frame3d.cpp`) is ignored while `PortPauseMenu::IsOpen()`; the mouse
+  motion is drained so the view does not jump on RESUME.
+- `tools/audit/carcheck.py` measures a tyre against the whole model's silhouette at the axle (not the paint alone):
+  the fleet is clean (83 cars, 0 flagged).

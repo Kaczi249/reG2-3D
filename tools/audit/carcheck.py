@@ -148,10 +148,11 @@ def measure(model, spec):
     if bow.get("px") is not None and g.get("windscreen_measured"):
         out["bow_sprite"] = round(float(bow["px"]) / native_rows * length, 4)
 
-    # Tyres: the outer face of each wheel against the body's flank at the same z.
+    # Tyres: the outer face of each wheel against the body's own flank at the same z. The silhouette of the whole
+    # model is the reference (a truck's wheels ARE its widest part in the sprite), not the paint alone.
     if "car_tyre" in parts and body in parts:
         tyres = parts["car_tyre"]["pos"]
-        flank_pos = parts[body]["pos"]
+        flank_pos = np.concatenate([p["pos"] for n, p in parts.items() if "impostor" not in n and "tyre" not in n])
         proud = []
         for side in (1.0, -1.0):
             for front in (True, False):
