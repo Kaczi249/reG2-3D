@@ -915,6 +915,28 @@ void AimTurret(Car* pCar)
 #endif
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's shots and its crosshair
+Ang16 FreeAimAngle(Ang16 facing)
+{
+#if defined(GTA2_PORT_SDL)
+    // The reticle sits in the middle of the screen, so the shot goes where the camera looks — also while the body is
+    // still turning towards it (the turn the aim asked for takes the game's own time, and a bullet that waited for it
+    // left along the old facing: every shot of a fast swing missed where the crosshair was).
+    if (PortFrame3D::TppActive())
+    {
+        const f32 yaw = PortFrame3D::CameraYaw();
+        return Ang16(static_cast<s16>(Angle(sinf(yaw), cosf(yaw))));
+    }
+#endif
+    return facing;
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's shots and its crosshair
+Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation)
+{
+    return pPed == OnFootPed() ? FreeAimAngle(bodyRotation) : bodyRotation;
+}
+
 bool FreeAim(const Ped* pPed)
 {
 #if defined(GTA2_PORT_SDL)

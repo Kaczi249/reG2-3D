@@ -1170,11 +1170,13 @@ const char* kSpriteVS =
     "  vec2 onGround = vec2(corner.x * c - corner.y * s, -corner.x * s - corner.y * c);\n"
     "  if (uShadowPass > 0.5)\n"
     "  {\n"
-    "    // In a depth pass the sprite is an upright card at its own angle (local +X = (cos, -sin), as the game's\n"
-    "    // RotateByAngle turns a sprite): the sun sees the silhouette of the art, the same card the top-down view\n"
-    "    // casts, not the camera-facing billboard.\n"
+    "    // A depth pass draws the card the colour pass shows: the camera-facing billboard, stood up in the camera's\n"
+    "    // own right/up axes. It used to be an upright card at the sprite's own rotation (the card the top-down view\n"
+    "    // casts), and the shadow then belonged to a picture standing at another angle than the one on screen: turned\n"
+    "    // a quarter of a turn the shadow slid away from the object it was meant to be under (turn 265). A flat card\n"
+    "    // (the crane's art, a decal) still lies on the ground and throws its silhouette straight down.\n"
     "    w = uFlat > 0.5 ? uCentre + vec3(onGround.x, onGround.y, 0.0)\n"
-    "                    : uCentre + vec3(c, -s, 0.0) * corner.x + vec3(0.0, 0.0, 1.0) * corner.y;\n"
+    "                    : uCentre + uRight * corner.x + uUp * corner.y;\n"
     "  }\n"
     "  else\n"
     "  {\n"
@@ -5858,6 +5860,41 @@ void Draw(const GLFuncs& gl)
                     shininess = 36.0f;
                     bumperMat = true;
                 }
+                // The materials the car builder already splits the model into (tools/models/blender/build_car.py
+                // MATERIALS) each get their own look here: the file names the part, the renderer gives it the
+                // surface. Rubber is matte and broad, the metals mirror the street, the lamp lenses are glossy glass,
+                // the trim and the underbody are matte plastic (turn 265).
+                if (pModel->mKind == 0 && material.mName)
+                {
+                    const char* pMat = material.mName;
+                    if (strstr(pMat, "tyre") != nullptr)
+                    {
+                        // Rubber: hardly any highlight and a very broad one — a tyre is the one part of a car that
+                        // must never sparkle, and at spec 0.10 / shininess 48 it did under the street lamps.
+                        spec = 0.025f;
+                        shininess = 10.0f;
+                    }
+                    else if (strstr(pMat, "chrome") != nullptr || strstr(pMat, "rim") != nullptr)
+                    {
+                        // Steel, chrome and the wheel rims: a tight, bright highlight (a dielectric-like 0.10 / 48
+                        // read as painted plastic) and the mirrored street the metal branch adds below.
+                        spec = 0.62f;
+                        shininess = 190.0f;
+                    }
+                    else if (strstr(pMat, "lamp") != nullptr)
+                    {
+                        // The lenses: polished glass over the reflector — glossy, and the mesh's own glow still wins
+                        // when the game lights it.
+                        spec = 0.46f;
+                        shininess = 150.0f;
+                    }
+                    else if (strstr(pMat, "trim") != nullptr || strstr(pMat, "underbody") != nullptr)
+                    {
+                        // Matte black plastic, the grille recess and the shade under the car: a small, wide sheen.
+                        spec = 0.07f;
+                        shininess = 26.0f;
+                    }
+                }
             }
             gl.glUniform3f(uColour, colour[0], colour[1], colour[2]);
             // The glow belongs to the object's handset material only (slot 3), never to its frame, body or sign.
@@ -6043,12 +6080,26 @@ void Draw(const GLFuncs& gl)
             // different branch of the shader, and rubber, chrome and lamps keep their own looks.
             {
                 static const bool sNoMetal = getenv("REG2_3D_NOMETAL") != nullptr;
-                const bool paintMat =
+                const char* pMetalName =
                     pModel && pModel->mKind == 0 && !carGlass && !lampGlass && range.mMaterial >= 0 &&
-                    static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
-                    pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName &&
-                    strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "paint") != nullptr;
-                gl.glUniform1f(uMetal, paintMat && !sNoMetal ? 1.0f : 0.0f);
+                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                        ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                        : nullptr;
+                // The lacquer reflects the street at 1.0; chrome and the rims are a real metal and reflect it harder
+                // (the shader's mirror term is multiplied by this); everything else is a dielectric and takes none.
+                float metal = 0.0f;
+                if (pMetalName)
+                {
+                    if (strstr(pMetalName, "paint") != nullptr)
+                    {
+                        metal = 1.0f;
+                    }
+                    else if (strstr(pMetalName, "chrome") != nullptr || strstr(pMetalName, "rim") != nullptr)
+                    {
+                        metal = 1.9f;
+                    }
+                }
+                gl.glUniform1f(uMetal, sNoMetal ? 0.0f : metal);
             }
             // A door panel: swung out by the open fraction the game's own Car_Door keeps. The hinge and the side are
             // the mesh's own (BuildModel), so the same code opens every door of every model.

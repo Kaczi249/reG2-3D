@@ -36,7 +36,17 @@ bool DrawLegs(const Sprite* pSprite, STexture* pTexture, u32 flags, const Vert* 
 void AimTurret(Car* pCar);
 // In Ped::ComputeAimAngle: true if the player's machine guns fire where he faces, without the original's
 // lock on a ped in front or on a nearby shooter (Ped::ComputeAimAngle); the lock stays when aiming by touch.
+// reG2-3D (docs-3d/UPSTREAM-3D.md)
 bool FreeAim(const Ped* pPed);
+// In Ped::ComputeAimAngle, the angle the bullets leave at: in the 3D view the camera's own direction (the reticle
+// is the middle of the screen), elsewhere the body's facing. The body still turns at the game's own rate — this is
+// the shot, and a shot that waited for the turn landed behind the crosshair whenever the view was swung.
+// reG2-3D (docs-3d/UPSTREAM-3D.md)
+Ang16 FreeAimAngle(Ang16 facing);
+// A shot's own direction (Weapon.cpp): the angle the bullet leaves at — the crosshair's in the 3D view, the body's
+// facing everywhere else. The body's rotation is what the original fires along, and it turns at the game's own speed.
+// reG2-3D (docs-3d/UPSTREAM-3D.md)
+Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation);
 // In Ped::UpdateFacingAngle, a ped standing to shoot: its aim at the player walking on foot leads him, a part of the
 // way his bullets need, as he can walk off his own aim to sidestep them.
 void LeadAim(Ped* pShooter);

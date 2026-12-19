@@ -273,7 +273,11 @@ const char* kCoreGlsl =
     "  // The depth it is compared in is the map's own 0..1 range, so the slope goes through the same range.\n"
     "  float kx = plane ? -dot(nn, uLightRight) * 2.0 * extent / (facing * range) : 0.0;\n"
     "  float ky = plane ? -dot(nn, uLightUp) * 2.0 * extent / (facing * range) : 0.0;\n"
-    "  float biasWorld = plane ? 0.045 : 0.045 + 0.30 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);\n"
+    // The bias is the shadow's second displacement: a caster has to stand bias / sin(elevation) above the receiver
+    // before it shades anything, so 0.045 left a body's feet lit and pulled every shadow another 5 cm off its
+    // caster. The plane-slope term already follows the receiving surface, so 0.020 (a 3 cm gap) is enough; the
+    // grazing case keeps the slope-scaled fallback.
+    "  float biasWorld = plane ? 0.020 : 0.020 + 0.30 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);\n"
     "  float bias = biasWorld / range + 0.00003;\n"
     "  // A 5x5 kernel, turned by a per-pixel hash and spaced a texel and a quarter: the taps then land on different\n"
     "  // texels of the map for every pixel, which turns the regular stripes an aligned grid leaves on a flat road into\n"
@@ -307,12 +311,14 @@ const char* kCoreGlsl =
     "float SceneShadow(vec3 world, vec3 n, float ndl)\n"
     "{\n"
     "  vec3 nn = normalize(n);\n"
-    // The receiver is lifted along its own normal before the lookup. The depth pass pushes its geometry only 0.04
-    // cells along the normal and the level's own kerbs are 0.1 cells high, so a road pixel compared its plane against
-    // the kerb beside it and read it as an occluder: at 13:00 six percent of the street that the sun reaches was
-    // reported in shade (found by casting the bake's own triangles at the sun, tools/suncheck.py). The lift is across
-    // the surface, not along the light, so it clears the acne without making the shadows any shorter.
-    "  vec3 lifted = world + nn * 0.07;\n"
+    // The receiver is lifted along its own normal before the lookup, to clear the acne the level's own kerbs make
+    // (0.1 cells high, so a road pixel compared its plane against the kerb beside it and read it as an occluder: at
+    // 13:00 six percent of the street the sun reaches was reported in shade, found by casting the bake's own
+    // triangles at the sun, tools/suncheck.py). The lift is across the surface, not along the light, so it does not
+    // shorten a shadow — but it does slide every shadow away from its caster by lift / tan(elevation): 0.07 cells
+    // left a 10 cm gap between a post and its own shadow, which is what the user saw on the crane mast and on the
+    // sprite cards beside it (turn 265). 0.02 leaves 3 cm and still clears the kerbs.
+    "  vec3 lifted = world + nn * 0.02;\n"
     "  vec2 uv;\n"
     "  float z = ShadowCoordAt(lifted, uLightCentre, uLightExtent, uLightDepth, uv);\n"
     "  gShadowDbg = vec3(z, uv.x, uv.y);\n"

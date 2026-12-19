@@ -2396,3 +2396,21 @@ matrix multiplied into the joint animation):
   `git config core.hooksPath tools/repo/git-hooks`) pushes every `main` commit in the background, and
   `.github/copilot-instructions.md` now tells a session to commit *and* push each turn, run the ledger check after
   the commit, and how to run the game windowless.
+
+## Turn 265: shadows reach their casters, shots follow the crosshair, car materials
+
+- **Bias and receiver lift** (`scene_shader.cpp`, `SceneShadow` / `ShadowTaps`): 0.07 + 0.045 → 0.02 + 0.020 cells.
+  Both slide a shadow away from its caster by (lift + bias) / tan(elevation); the old numbers left a ~17 cm gap
+  between a post and its own shadow.
+- **Sprite shadow card** (`models3d_draw.cpp`, `kSpriteVS`): in a depth pass the card is built from the camera's
+  right/up axes (`uRight`, `uUp`) — the same billboard the colour pass shows — instead of standing at the object's
+  rotation; flat cards (crane art, decals) stay on the ground.
+- **TPP shots** (`port/src/twin_stick.cpp` `FreeAimAngle` / `ShotAngle`, `Weapon.cpp`, `Ped::ComputeAimAngle`): in
+  the 3D view a shot leaves along `CameraYaw()` (the reticle's own direction), not the body's facing, so it lands
+  where the crosshair is even while the body is still turning.
+- **Car materials** (`models3d_draw.cpp`): `car_tyre` 0.025/10 (rubber), `car_chrome`/`car_rim` 0.62/190 with
+  `uMetal` 1.9, `car_lamp*` 0.46/150, `car_trim`/`car_underbody` 0.07/26, `car_paint` 0.34/64 + `uMetal` 1.0,
+  `car_bumper` 0.26/36, glass 0.18/96 — the model already splits these materials in `build_car.py` `MATERIALS`.
+- **Where the 3D layer lives**: `Source/3D` (the fork's 48 files) and `assets/models` stay where they are; the
+  upstream tree (`Source/` outside `3D/`, `port/`, `3rdParty/`) is untouched. Moving the 3D sources would rewrite
+  include paths in five upstream `port/` files and 18 doc/script references for no functional gain.

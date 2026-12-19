@@ -1596,7 +1596,9 @@ Ang16 Ped::ComputeAimAngle()
         if (PortTwinStick::FreeAim(this))
         {
             mTargetFacingAngle = mFacingAngle;
-            return mTargetFacingAngle;
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot itself goes along the view — the body turns to the aim at the
+            // game's own speed, and returning the facing here is what made a swung view miss (turn 265).
+            return PortTwinStick::FreeAimAngle(mFacingAngle);
         }
 #endif
         Ped* best = gThreateningPedsList.FindClosestPedInViewCone(this->mCam.x,

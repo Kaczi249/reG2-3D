@@ -8847,3 +8847,54 @@ The user's list from the end of turn 259 with what the sessions since then found
   (loop over all 83, then copy to `build/assets/models/cars/`).
 - **Hidden runs only**: the user does not want a game window on his desktop — `REG2_3D_HIDDEN=1` with
   `RECOMPLAUNCHER_DATA=/tmp/adump` (its own registry, `skip_frontend`), driven by `tools/audit/gameapi.py`.
+
+## Turn 265 — shadows reach their casters, shots follow the crosshair, car materials
+
+- **The "hollow vehicle shadow" of turn 264 was a measurement artefact.** The test car stood about 10.6 cells from
+  the camera eye (`dist 9` + `TESTDIST 1.6`), which is where `FadeAt` has already faded the body: the depth pass
+  dithers its writes by `uFade` (the colour pass blends the same fade), so the map received a quarter of the car and
+  the shadow read as a ring. With the car beside the player the shadow is one solid blob under the rear of the body
+  (`REG2_3D_SHADOWVIEW=1`, hour 15.5, near cascade). Nothing in the depth path was broken; the earlier note is kept
+  here so nobody chases it again.
+- **Shadows no longer stand off their casters.** `SceneShadow`/`ShadowTaps` (`scene_shader.cpp`) lifted the receiver
+  0.07 cells along its normal and compared with `biasWorld` 0.045; both slide a shadow away from what casts it by
+  (lift + bias) / tan(elevation) — 0.115 world at the 15:30 sun, about 17 cm. That is the gap the user saw between
+  the crane mast and its shadow, and the same gap on every sprite card. Now 0.02 + 0.020 (~3 cm). Measured with the
+  street mask, hour 15.5: the open road stays clean in both builds (mean 0.99977, 0.06 % of the sampled ground below
+  0.95 — no acne back), while a car's shadow covers 9.6 % of the sampled street instead of 5.9 %.
+- **A sprite's shadow is the card you see.** The depth pass stood the sprite card at the object's own rotation while
+  the colour pass draws a billboard facing the camera: turned a quarter of a turn, the shadow belonged to a card at
+  another angle, so it slid off the object. The sprite vertex shader's depth branch now builds the card in the
+  camera's own right/up axes (`uRight`/`uUp`) — a flat card (the crane's art, a decal) still lies on the ground.
+- **Pedestrians cast no shadow — still open.** Measured at hours 15.5, 17.3 and 12 with `REG2_3D_SHADOWVIEW=1`: the
+  ground around the player, and around a test ped, stays fully lit (`REG2_3D_TESTPEDMODEL=0`). The depth pass does
+  draw them (logged: 15-22 meshes per ped instance, fade 1.000, 27 bones), it is not the skinning (forcing
+  `uSkinned` 0 in the depth pass gave identical pixels) and it is not the caster cull. Next: find where a kind-1
+  model's depth write goes.
+- **TPP shots leave along the crosshair.** Every weapon read its direction from the body's facing
+  (`Weapon.cpp`: `mpPed->GetRotation()`, and `Ped::ComputeAimAngle` returning `mFacingAngle`), and the body turns
+  towards the aim at the game's own turn rate — so a swung view missed: the shot left along the facing the body was
+  still turning away from. New `PortTwinStick::FreeAimAngle` / `ShotAngle` (`port/src/twin_stick.cpp`) return the
+  camera yaw as the game's Ang16 (the same convention `SetAim` uses), and the four fire sites — flamethrower,
+  shotgun, pistol/generic and the smg (through `ComputeAimAngle`) — use it. The body still turns at the game's rate.
+  The car's roof gun (`AimTurret`) still turns at `kTurretStep`; not measured yet.
+- **Car materials get their own surface.** The model already carries the split (`tools/models/blender/build_car.py`
+  `MATERIALS`: `car_paint`, `car_glass`, `car_trim`, `car_chrome`, `car_lamp`, `car_lamp_rear`, `car_underbody`,
+  `car_tyre`, `car_rim`, `car_bumper`, the door and turret variants); the renderer was shading tyre, rim, chrome and
+  trim with the same defaults (spec 0.10, shininess 48). Now (`models3d_draw.cpp`, per material name): rubber
+  `car_tyre` 0.025 / 10 (broad, never sparkles), `car_chrome` + `car_rim` 0.62 / 190 with the metal mirror term at
+  `uMetal` 1.9 (lacquer stays 1.0), lamp lenses 0.46 / 150, `car_trim` + `car_underbody` 0.07 / 26.
+- **Windscreens, checked rather than changed**: the sprite scan flags a split front screen on 41 of the 83 cars
+  (`windscreen_split`) and every body builder adds the post (`build_beetle`, `build_threebox`, `build_onebox`,
+  `build_cabbox`, `build_tractor`); the bowed screen comes from the sprite's own `windscreen_bow` and is applied as
+  `windscreen_warp` (measured for 31 specs, 15 of the 17 coupes). What is left is the cars the scan could not
+  measure — a per-car pass with the sprites at hand, not a blanket change.
+- **Where the 3D layer lives: decided to stay.** `Source/3D` (the fork's own 48 files) and `assets/models` keep
+  their place: moving them would rewrite include paths inside five upstream `port/` files (the ledger's marked
+  hunks) plus 18 doc and script references, for no functional gain. `docs-3d/README-3D.md` now has a short "where
+  the 3D layer lives" note so the layout is written down.
+- **Still open from the user's list**: 3D models for the sprite objects that are billboards today — the car
+  crusher's pistons and centre spot (`crusher_piston_142`, `crusher_central_spot_143`, `crusher_piston_base_150`),
+  `roadblock_21` by the stairs, and the crane's own parts. `PortModels3D::FindObject` already has the pattern (the
+  crane mast, the phone, the traffic light): build the GLB under `tools/models/blender/build_*.py`, return it from
+  the sprite hook and hide the sprite.
