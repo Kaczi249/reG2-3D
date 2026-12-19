@@ -2414,3 +2414,12 @@ matrix multiplied into the joint animation):
 - **Where the 3D layer lives**: `Source/3D` (the fork's 48 files) and `assets/models` stay where they are; the
   upstream tree (`Source/` outside `3D/`, `port/`, `3rdParty/`) is untouched. Moving the 3D sources would rewrite
   include paths in five upstream `port/` files and 18 doc/script references for no functional gain.
+
+## Turn 266: car model audit and the rubber material
+
+- `tools/audit/carcheck.py` — fleet-wide consistency audit of `assets/models/cars/*.glb` against
+  `assets/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and split post measured on the mesh,
+  the tyres against the body's flank. Flags missing materials, a missing split post, a proud tyre; `--json`,
+  `--only`, `--all`.
+- `build_car.py`: the `car_tyre` material is no longer merged into `car_trim` (the underbody still is, the rim still
+  folds into chrome), so the renderer's per-material shading reaches the rubber.

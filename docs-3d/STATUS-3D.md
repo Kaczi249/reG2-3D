@@ -8898,3 +8898,34 @@ The user's list from the end of turn 259 with what the sessions since then found
   `roadblock_21` by the stairs, and the crane's own parts. `PortModels3D::FindObject` already has the pattern (the
   crane mast, the phone, the traffic light): build the GLB under `tools/models/blender/build_*.py`, return it from
   the sprite hook and hide the sprite.
+
+## Turn 266 — the car fleet gets an audit, rubber gets its own material
+
+- **The tyre material was being merged away.** `build_car.py` ends with a "fewer materials, same look" pass that
+  folded `car_tyre` + `car_underbody` into `car_trim` and `car_rim` into `car_chrome` — so the renderer's rubber
+  branch added in turn 265 had nothing to match: the models carried no `car_tyre` at all (0 of 83). The merge now
+  keeps the tyre (`car_tyre`), still folds the underbody into trim and the rim into chrome. All 83 models rebuilt
+  and staged; every model now has `car_tyre` (480-1200 triangles).
+- **New tool: `tools/audit/carcheck.py`** — the fleet-wide consistency audit the geometry audit is not. Per car it
+  reads the GLB and reports the materials it carries, the windscreen's own bow (sampled on the model's front glass),
+  whether a split-screen post stands proud of that glass, and how far the tyres sit outside the body's flank;
+  flags missing materials, a missing post where the sprite has one, a tyre outside the flank. `--json` for the
+  numbers, `--only` for single cars, `--all` for the whole table. The bow column is a screening number (the model is
+  sampled half way out, the sprite at its outermost column, and the builder's screen is a quartic), not a verdict.
+- **What it says about the fleet (83 cars, 2 flagged)**:
+  - materials: paint, trim, glass, chrome, lamps and rubber on every car that has them (a trailer has no head lamp,
+    the tank no bright trim — those are `OPTIONAL`);
+  - split screens: the post is in the model for every car the sprite scan marked `windscreen_split` (41 of 83);
+  - tyres: inside the flank on 81 of 83; the two tractor units (63 `Truck Cab`, 64 `SX`) stand 2.2-2.3 cm proud;
+  - windscreens: the bow the sprite measured (31 cars, 15 of the 17 coupes) is in the mesh — e.g. Meteor 47/48
+    0.20/0.20 cells of centre-to-corner set-back at 85 % of the glass half width, Hachura 0.09, Miara 0.09.
+- **The flat screens that are left are the ones the scan never measured** (63 of 83 carry a *synthetic* windscreen
+  band from the game's `car_info` table instead of the art, `glass.windscreen_measured` false). The builder cannot
+  bow a screen whose position came from the table: the fix is in `tools/cars/spritescan.py` (`_measured_windows` /
+  `_reconcile_cabin`), then a re-scan and a rebuild — the next step for the cars.
+- **Worst plan silhouettes** (`tools/models/modelsheet.py --cars --atlases`, IoU against the top-down sprite):
+  trailers 006/061 0.904, tractor 063 0.909, fire truck 017 0.911, tractor 064 0.912 — the tractor overlay shows a
+  wider middle band in the sprite and the model standing out at the front corners. Median of the fleet 0.958.
+- The sprite atlas was rebuilt from the game for this work (`REG2_3D_DUMPATLAS` -> `tools/atlas/build_atlases.py`,
+  into a scratch folder): the car tools and `modelsheet` need it to compare a model with its art. It is not
+  committed — the dump lives with the game data.

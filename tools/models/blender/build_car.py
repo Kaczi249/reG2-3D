@@ -4567,13 +4567,14 @@ add_measured_details(roof_top)
 
 # ---- fewer materials, same look ----
 # The renderer derives each car material's uniform state from its name and takes the colour from the sprite's own
-# slots (CarSlot in models3d_draw.cpp): trim, tyres and the underbody are all the dark slot with the same spec, and
-# rim/chrome are both the bright slot. Separate materials with identical state only add draw calls — a car had 13-17
-# of them, over a thousand draw calls a frame across the traffic and the shadow passes. Merge those two groups
-# (the doors stay per-door because each swings about its own hinge, and the lamps keep their own materials because a
-# broken lamp has to dim).
+# slots (CarSlot in models3d_draw.cpp): the underbody is the same dark slot and the same matte plastic as the trim,
+# and rim/chrome are both the bright metal. Separate materials with identical state only add draw calls — a car had
+# 13-17 of them, over a thousand draw calls a frame across the traffic and the shadow passes.
+# The tyre keeps its own material (turn 266): rubber is matte and broad where the trim is a plastic with a small
+# sheen, and merging the two is what left every tyre in the game shading like the grille. The doors stay per-door
+# because each swings about its own hinge, and the lamps keep their own materials because a broken lamp has to dim.
 for face in bm.faces:
-    if face.material_index in (UNDERBODY, TYRE):
+    if face.material_index == UNDERBODY:
         face.material_index = TRIM
     elif face.material_index == RIM:
         face.material_index = CHROME
