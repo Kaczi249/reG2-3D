@@ -6261,6 +6261,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
 //                                        that turns one thing off and on in the same run
 //   shot <file.png>                      the next composed frame, answered once the file is written
+//   vksky <file.png>                     the next 3D sky from the Vulkan backend (vk3d.cpp), same camera and values
 //   quit                                 exit the process
 // The commands that only poke the environment (hour, topdown, cam, camfree) write it, so every path that already
 // reads those variables - the 2D view's lighting included - sees them without a second copy of the logic.
@@ -6450,6 +6451,14 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     {
         PortTestApi::RequestShot(pCommand + 5);
         pReply[0] = 0;  // answered when the frame is written (PortPass3D::DumpFullFrame)
+        return;
+    }
+    if (strncmp(pCommand, "vksky ", 6) == 0)
+    {
+        // The 3D view's sky through the Vulkan backend (vk3d.cpp): the same camera and values as the GL sky, so the
+        // two pictures can be compared (docs-3d/VULKAN-3D.md).
+        PortTestApi::RequestVkSky(pCommand + 6);
+        pReply[0] = 0;  // answered when the Vulkan sky is written
         return;
     }
     {

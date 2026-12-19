@@ -9243,3 +9243,39 @@ the 2D shot differs only in the animated ped portrait). The mobile profile was a
 HUD all correct at 0.5 scale, visibly softer as expected.
 
 Note for the user: a phone's `am start ... --es env.REG2_3D_RENDERSCALE 0.75` sets any switch in a debug build.
+
+## Turn 278 — the Vulkan backend for the 3D view: stage 0 (sky), plan and hooks
+
+The user redirected after the Android fill-rate work of turn 277: *"inaczej, zrób migrację warstwy naszego shadera
+i kamery tpp na vulkan, top-down zostaje jak dotychczas"* — the fork's own shader layer and the TPP camera move to
+Vulkan, the top-down game view, the HUD and the window stay on the port's OpenGL renderer.
+
+This turn lays the foundation and proves it end to end; the full plan is in [VULKAN-3D.md](./VULKAN-3D.md).
+
+- **`Source/3D/vk3d.hpp/.cpp`** — the backend: `Init()` loads Vulkan through SDL (`SDL_Vulkan_LoadLibrary`,
+  `SDL_Vulkan_GetVkGetInstanceProcAddr`; no import library, no link dependency, so Windows/Linux/Android all build
+  and a machine without a driver simply keeps the GL path), creates an instance (API 1.1, no surface — Vulkan renders
+  off-screen), picks the first physical device with a graphics queue, creates the logical device + queue + command
+  pool; helpers `CreateImage` / `CreateReadback` / `ShaderModule`. `SkyShot` renders the 3D sky into a
+  `R8G8B8A8_UNORM` image through one render pass and one pipeline (one triangle from `gl_VertexIndex`, no vertex
+  buffer), copies it to a host buffer and writes a PNG with `PortPass3D::SavePng`.
+- **`Source/3D/vulkan3d/sky.vert.glsl` / `sky.frag.glsl`** — the GL sky (pass3d.cpp `kSkyVS`/`kSkyFS`) in Vulkan
+  form: the camera and sky values in one push-constant block (30 floats + the two cloud-march counts = 128 bytes),
+  the fragment body unchanged behind `#define uTop …` aliases.
+- **Build**: `port/cmake3d.cmake` finds the Khronos headers (system, NDK, or `build/tools/vulkan-headers` staged
+  from the NDK) and `glslc`/`glslangValidator`, compiles the `.glsl` files to SPIR-V and embeds them in the binary
+  (`tools/vulkan/spv-to-header.cmake` → `vk3d_shaders.hpp`); without either it defines nothing and the tree builds
+  the GL path alone. Everything new is behind `REG2_VK3D`.
+- **`vksky <file.png>`** — new API command (also in TEST-API.md and the command list in frame3d.cpp): renders the
+  next 3D sky with the Vulkan backend using *the same* camera and sky values the GL sky draw is handed.
+
+Verified here (RX 9070 XT, RADV 1.4.363 against the game's GLES 3.2 path): night TPP at (100,240), `pitch 0.55`,
+`REG2_3D_NOPOST=1`, 2560x1440 — the plain sky band of the GL screenshot and of the Vulkan sky agree to a mean
+absolute difference of **0.55/255** (per-channel means within 1.1); the rest of the difference is the cloud clock
+advancing between the two frames and the buildings that only the GL frame draws. Windows (`llvm-mingw`) and both
+Android APKs rebuilt with the backend in them (APK debug 32.29 MB, release 24.78 MB).
+
+Stages V1..V5 (world, models, shadow maps, post + composite with the GL frame, zero-copy hand-off, Vulkan by
+default) are listed in VULKAN-3D.md. Note there: Vulkan does not make a 25-tap shadow cheaper — the fill-rate
+budget of turn 277 stays what decides the frame cost; Vulkan buys explicit passes, no GLES uniform limits and the
+base for compute-based light culling.

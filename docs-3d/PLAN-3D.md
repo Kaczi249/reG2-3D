@@ -179,3 +179,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 277: Android quality profile — 3D target scale, shadow map sizes and snap, sun PCF kernel radius, cloud shadow,
   sky cloud march steps/octaves, post and water reflection: all device defaults (Android smaller/off) with switches,
   desktop values unchanged and verified pixel-identical; 270 -> 1085 fps on this machine with the Android profile.
+- 278: Vulkan backend for the 3D view, stage 0 — vk3d (SDL-loaded Vulkan, off-screen target, SPIR-V embedded at build
+  time) with the sky pass verified against the GL sky (mean diff 0.55/255), `vksky` API command, plan in
+  docs-3d/VULKAN-3D.md; top-down view, HUD and window untouched on OpenGL.

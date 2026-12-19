@@ -24,4 +24,10 @@ void RequestShot(const char* pPath);
 void TakeShot(char* pPath, int size);
 // Called by the renderer once the file is written: answers the waiting command.
 void ShotDone(bool ok, const char* pPath);
+
+// Asks the Vulkan backend to render the next 3D sky into `pPath` (the `vksky` command, docs-3d/VULKAN-3D.md): the
+// same camera and sky values as the GL sky, so the two paths can be compared.
+void RequestVkSky(const char* pPath);
+void TakeVkSky(char* pPath, int size);
+void VkSkyDone(bool ok, const char* pPath);
 } // namespace PortTestApi

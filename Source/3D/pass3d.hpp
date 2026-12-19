@@ -9,6 +9,7 @@
 #include "shader_common.hpp"
 
 #include <string>
+#include <vector>
 
 class GLRenderer;
 
@@ -197,6 +198,8 @@ void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int heigh
 // Writes the frame the game itself drew — in the top-down view, the finished logical frame before the HUD — to a
 // PNG. The 3D view can only be judged against the picture the original renderer makes of the same cells.
 bool SaveLogicalFrame(const char* pPath);
+// A PNG from RGBA pixels, with the fork's own writer (the Vulkan backend dumps its own frames with it).
+bool SavePng(const char* pPath, const std::vector<unsigned char>& pixels, int width, int height, bool flip);
 
 // The box the shadow map covers: the sun's pass can skip anything outside it.
 Vec3 ShadowCentre();

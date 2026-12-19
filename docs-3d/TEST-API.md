@@ -56,6 +56,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `key <scancode> <0\|1>` | key pressed/released for game controls (e.g. `key 0xC8 1` = throttle) |
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
+| `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |
 | `quit` | ends the process |
 
 ### `pick` — "what is this pixel"

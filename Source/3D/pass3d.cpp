@@ -1,5 +1,9 @@
 #include "pass3d.hpp"
 
+#if defined(REG2_VK3D)
+#include "vk3d.hpp"
+#endif
+
 #include "gl_renderer.hpp"
 #include "lighting3d.hpp"
 #include "testapi.hpp"
@@ -2202,6 +2206,51 @@ void Begin()
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
     gl.glEnable(GL_DEPTH_TEST);
+#if defined(REG2_VK3D)
+    // The API's "vksky <file.png>": the same sky, with the same camera and the same values, rendered by the Vulkan
+    // backend (vk3d.cpp, docs-3d/VULKAN-3D.md) so the two paths can be compared pixel by pixel.
+    {
+        char vkPath[1024];
+        PortTestApi::TakeVkSky(vkPath, sizeof(vkPath));
+        if (vkPath[0])
+        {
+            PortVk3D::SkyParams vk = {};
+            vk.mTop[0] = sCurrent.mSkyTop.mX * gradientScale;
+            vk.mTop[1] = sCurrent.mSkyTop.mY * gradientScale;
+            vk.mTop[2] = sCurrent.mSkyTop.mZ * gradientScale;
+            vk.mHorizon[0] = clearSun.mSky.mX;
+            vk.mHorizon[1] = clearSun.mSky.mY;
+            vk.mHorizon[2] = clearSun.mSky.mZ;
+            vk.mSunDir[0] = skySun.mToSun.mX;
+            vk.mSunDir[1] = skySun.mToSun.mY;
+            vk.mSunDir[2] = skySun.mToSun.mZ;
+            vk.mSunColour[0] = skySun.mColour.mX;
+            vk.mSunColour[1] = skySun.mColour.mY;
+            vk.mSunColour[2] = skySun.mColour.mZ;
+            vk.mRight[0] = sCamera.mRight.mX;
+            vk.mRight[1] = sCamera.mRight.mY;
+            vk.mRight[2] = sCamera.mRight.mZ;
+            vk.mUp[0] = sCamera.mUp.mX;
+            vk.mUp[1] = sCamera.mUp.mY;
+            vk.mUp[2] = sCamera.mUp.mZ;
+            vk.mFwd[0] = sCamera.mFwd.mX;
+            vk.mFwd[1] = sCamera.mFwd.mY;
+            vk.mFwd[2] = sCamera.mFwd.mZ;
+            vk.mEye[0] = sCamera.mEye.mX;
+            vk.mEye[1] = sCamera.mEye.mY;
+            vk.mEye[2] = sCamera.mEye.mZ;
+            vk.mTanHalf = sCamera.mTanHalfFov;
+            vk.mAspect = sCamera.mAspect;
+            vk.mClouds = sCurrent.mCloudCover;
+            vk.mTime = sSkyTimeValue;
+            vk.mDay = 1.0f - Night();
+            vk.mHoleView = sHoleView ? 1.0f : 0.0f;
+            vk.mSteps = SkySteps();
+            vk.mOctaves = SkyOctaves();
+            PortTestApi::VkSkyDone(PortVk3D::SkyShot(vk, sWidth, sHeight, vkPath), vkPath);
+        }
+    }
+#endif
 }
 
 // The 3D frame's post pass: depth of field, god rays and lens flare in one full-screen pass. `focusDistance` is the
@@ -2354,6 +2403,12 @@ void Compose(GLRenderer* pRenderer)
     pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
                            static_cast<f32>(pRenderer->LogicalHeight()));
     pRenderer->InvalidateState();
+}
+
+// The PNG writer, for the Vulkan backend's own dumps (docs-3d/VULKAN-3D.md).
+bool SavePng(const char* pPath, const std::vector<unsigned char>& pixels, int width, int height, bool flip)
+{
+    return WritePng(pPath, pixels, width, height, flip);
 }
 
 bool SaveLogicalFrame(const char* pPath)

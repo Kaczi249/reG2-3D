@@ -672,6 +672,9 @@ Test script: `x y [z] [frames]` per line, result in `/tmp/selftest.txt.report.tx
 
 ## Shaders, lighting and water
 
+> The 3D view is being moved to its own Vulkan backend (the top-down view stays on OpenGL): see
+> [VULKAN-3D.md](./VULKAN-3D.md) for the plan, the stages and what is already there (turn 278).
+
 ### The light tables are uniform blocks, not plain uniforms (turn 276)
 
 A GLES 3.0 fragment stage guarantees only **224 uniform vectors**; a desktop GL 3.3 one has 1024 to 4096. The 3D

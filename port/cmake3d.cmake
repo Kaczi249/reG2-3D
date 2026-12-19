@@ -59,6 +59,76 @@ if(TARGET gta2gl AND NOT WIN32)
     target_link_libraries(gta2gl PRIVATE ZLIB::ZLIB)
 endif()
 
+# --- the Vulkan 3D backend (docs-3d/VULKAN-3D.md, turn 278) ------------------------------------------------
+# The 3D view's Vulkan path: vk3d.cpp, plus the shaders in Source/3D/vulkan3d compiled to SPIR-V at build time and
+# embedded in the binary (tools/vulkan/spv-to-header.cmake) — nothing to lose next to the executable or inside an
+# APK. The Vulkan entry points are loaded through SDL at run time, so no Vulkan library is linked; only the
+# Khronos headers are needed to compile. They come from the system, from the NDK (Android) or from a copy staged
+# in build/tools/vulkan-headers (the Windows cross build takes it from the NDK, see below).
+if(TARGET gta2gl)
+    set(REG2_VK_HEADERS "")
+    foreach(candidate "${ROOT}/build/tools/vulkan-headers/include" "${CMAKE_SYSROOT}/usr/include")
+        if(candidate AND EXISTS "${candidate}/vulkan/vulkan.h")
+            set(REG2_VK_HEADERS "${candidate}")
+            break()
+        endif()
+    endforeach()
+    # No copy staged yet: take the headers from the NDK (the same Khronos files) so a fresh tree builds.
+    if(NOT REG2_VK_HEADERS)
+        file(GLOB REG2_VK_NDK_HEADER "${ROOT}/build/tools/android-sdk/ndk/*/toolchains/llvm/prebuilt/*/sysroot/usr/include/vulkan/vulkan.h")
+        if(REG2_VK_NDK_HEADER)
+            list(GET REG2_VK_NDK_HEADER 0 REG2_VK_NDK_FILE)
+            get_filename_component(REG2_VK_NDK_INCLUDE "${REG2_VK_NDK_FILE}" DIRECTORY)
+            get_filename_component(REG2_VK_NDK_INCLUDE "${REG2_VK_NDK_INCLUDE}" DIRECTORY)
+            set(REG2_VK_HEADERS "${REG2_VK_NDK_INCLUDE}")
+        endif()
+    endif()
+    find_program(REG2_GLSLC NAMES glslc glslangValidator HINTS "$ENV{VULKAN_SDK}/bin")
+    if(REG2_VK_HEADERS AND REG2_GLSLC)
+        set(REG2_VK_SHADER_SOURCE_DIR "${ROOT}/Source/3D/vulkan3d")
+        set(REG2_VK_GENERATED_DIR "${CMAKE_BINARY_DIR}/reg2_vk3d")
+        file(MAKE_DIRECTORY "${REG2_VK_GENERATED_DIR}")
+        set(REG2_VK_SPV_LIST)
+        set(REG2_VK_HEADER_ENTRIES)
+        foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag)
+            string(REPLACE ":" ";" parts "${shader}")
+            list(GET parts 0 name)
+            list(GET parts 1 file)
+            set(src "${REG2_VK_SHADER_SOURCE_DIR}/${file}.glsl")
+            set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
+            if(REG2_GLSLC MATCHES "glslc$")
+                # glslc infers the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
+                # explicitly (vert or frag, not sky.vert).
+                string(REPLACE "." ";" stageParts "${file}")
+                list(GET stageParts 1 stage)
+                add_custom_command(OUTPUT "${spv}"
+                    COMMAND "${REG2_GLSLC}" -fshader-stage=${stage} "${src}" -o "${spv}"
+                    DEPENDS "${src}" VERBATIM COMMENT "glslc ${file}.glsl")
+            else()
+                add_custom_command(OUTPUT "${spv}"
+                    COMMAND "${REG2_GLSLC}" -V --target-env vulkan1.1 -S ${file} "${src}" -o "${spv}"
+                    DEPENDS "${src}" VERBATIM COMMENT "glslangValidator ${file}.glsl")
+            endif()
+            list(APPEND REG2_VK_SPV_LIST "${spv}")
+            list(APPEND REG2_VK_HEADER_ENTRIES "${name}=${spv}")
+        endforeach()
+        set(REG2_VK_HEADER "${REG2_VK_GENERATED_DIR}/vk3d_shaders.hpp")
+        add_custom_command(OUTPUT "${REG2_VK_HEADER}"
+            COMMAND ${CMAKE_COMMAND} "-DOUT=${REG2_VK_HEADER}" "-DSHADERS=${REG2_VK_HEADER_ENTRIES}"
+                    -P "${ROOT}/tools/vulkan/spv-to-header.cmake"
+            DEPENDS ${REG2_VK_SPV_LIST} "${ROOT}/tools/vulkan/spv-to-header.cmake"
+            VERBATIM COMMENT "embedding the Vulkan 3D shaders")
+        add_custom_target(reg2_vk3d_shaders DEPENDS "${REG2_VK_HEADER}")
+        target_sources(gta2gl PRIVATE "${ROOT}/Source/3D/vk3d.cpp")
+        target_include_directories(gta2gl PRIVATE "${REG2_VK_HEADERS}" "${REG2_VK_GENERATED_DIR}")
+        target_compile_definitions(gta2gl PRIVATE REG2_VK3D=1)
+        add_dependencies(gta2gl reg2_vk3d_shaders)
+        message(STATUS "reG2-3D: Vulkan 3D backend enabled (headers ${REG2_VK_HEADERS}, shaders with ${REG2_GLSLC})")
+    else()
+        message(STATUS "reG2-3D: Vulkan 3D backend off (headers '${REG2_VK_HEADERS}', glslc '${REG2_GLSLC}')")
+    endif()
+endif()
+
 # --- the 3D view's assets, from one place ---------------------------------------------------------------
 # Everything the 3D view generates lives in reG2-3D/assets, in sections: models/{cars,peds,objects,vegetation}
 # and atlases/{car,ped}.rgba, plus specs/ for the model builders. That folder is the only place the assets are edited;

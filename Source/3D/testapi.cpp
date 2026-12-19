@@ -38,6 +38,7 @@ bool sReplyReady;
 bool sCommandOpen;  // a command is being handled and has not answered yet
 bool sStarted;
 char sShotPath[1024];
+char sVkSkyPath[1024];
 
 void Send(ApiSocket client, const std::string& text)
 {
@@ -210,6 +211,31 @@ void ShotDone(bool ok, const char* pPath)
 {
     char answer[1200];
     snprintf(answer, sizeof(answer), ok ? "ok shot %s" : "err shot %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestVkSky(const char* pPath)
+{
+    snprintf(sVkSkyPath, sizeof(sVkSkyPath), "%s", pPath ? pPath : "");
+}
+
+void TakeVkSky(char* pPath, int size)
+{
+    if (sVkSkyPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sVkSkyPath);
+        sVkSkyPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void VkSkyDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok vksky %s" : "err vksky %s", pPath ? pPath : "");
     Reply(answer);
 }
 }  // namespace PortTestApi
