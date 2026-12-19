@@ -60,8 +60,13 @@ struct WorldParams
     // V2: draw the captured GL model draws (PortVkModels, vk_models.cpp) after the world (the `vkmodels` command).
     bool mWithModels;
     // The water reflection shot (`vkreflect`): the colour pass clears to transparent black, draws no sky, and uses
-    // the reflection pass's captured draws and (already in mFrame) its mirrored-camera frame rows.
+    // the reflection pass's captured draws and (already in mFrame) its mirrored-camera frame rows. The image goes
+    // into the persistent mirror target the next colour pass samples at binding 6.
     bool mReflectionMode;
+    // V4 part 0: the colour pass samples the persistent reflection target at binding 6 (uReflectionOn, row 14.w,
+    // must be 1 in mFrame — the caller sets it with this flag). Off: binding 6 is the dummy and the water falls
+    // back to its analytic sky reflection.
+    bool mWithReflection;
 };
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
 } // namespace PortVk3D

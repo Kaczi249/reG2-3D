@@ -216,6 +216,82 @@ bool CreateReadback(unsigned int bytes, VkBuffer* pBuffer, VkDeviceMemory* pMemo
     return sVk.vkBindBufferMemory(sDevice, *pBuffer, *pMemory, 0) == VK_SUCCESS;
 }
 
+// The water mirror target (V4 part 0): half the frame size, RGBA8, sampled with linear clamp — the GL reflection
+// FBO's own settings. The reflection shot (WorldShot in mReflectionMode) renders into it and leaves it in
+// SHADER_READ_ONLY_OPTIMAL; the colour pass samples it at binding 6 when WorldParams::mWithReflection is set. It
+// lives with the device rather than with a shot so the two shots need not share their per-call objects.
+VkImage sReflectImage = VK_NULL_HANDLE;
+VkDeviceMemory sReflectMemory = VK_NULL_HANDLE;
+VkImageView sReflectView = VK_NULL_HANDLE;
+VkSampler sReflectSampler = VK_NULL_HANDLE;
+int sReflectWidth = 0;
+int sReflectHeight = 0;
+
+void DestroyReflectTarget()
+{
+    if (!sDevice)
+    {
+        return;
+    }
+    if (sReflectSampler)
+    {
+        sVk.vkDestroySampler(sDevice, sReflectSampler, nullptr);
+    }
+    if (sReflectView)
+    {
+        sVk.vkDestroyImageView(sDevice, sReflectView, nullptr);
+    }
+    if (sReflectImage)
+    {
+        sVk.vkDestroyImage(sDevice, sReflectImage, nullptr);
+    }
+    if (sReflectMemory)
+    {
+        sVk.vkFreeMemory(sDevice, sReflectMemory, nullptr);
+    }
+    sReflectSampler = VK_NULL_HANDLE;
+    sReflectView = VK_NULL_HANDLE;
+    sReflectImage = VK_NULL_HANDLE;
+    sReflectMemory = VK_NULL_HANDLE;
+    sReflectWidth = 0;
+    sReflectHeight = 0;
+}
+
+bool EnsureReflectTarget(int width, int height)
+{
+    if (sReflectImage && sReflectWidth == width && sReflectHeight == height)
+    {
+        return true;
+    }
+    DestroyReflectTarget();
+    if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
+                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_COLOR_BIT, &sReflectImage, &sReflectMemory, &sReflectView))
+    {
+        Log("reflection target failed");
+        DestroyReflectTarget();
+        return false;
+    }
+    VkSamplerCreateInfo samplerInfo = {};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_LINEAR;
+    samplerInfo.minFilter = VK_FILTER_LINEAR;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.maxLod = 0.0f;
+    if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &sReflectSampler) != VK_SUCCESS)
+    {
+        Log("reflection sampler failed");
+        DestroyReflectTarget();
+        return false;
+    }
+    sReflectWidth = width;
+    sReflectHeight = height;
+    return true;
+}
+
 VkShaderModule ShaderModule(const SpvCode& code)
 {
     VkShaderModuleCreateInfo info = {};
@@ -641,6 +717,7 @@ void Shutdown()
     if (sDevice)
     {
         sVk.vkDeviceWaitIdle(sDevice);
+        DestroyReflectTarget();
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -964,6 +1041,8 @@ struct WorldObjects
     VkDeviceMemory mDepthMemory = VK_NULL_HANDLE;
     VkImageView mColourView = VK_NULL_HANDLE;
     VkImageView mDepthView = VK_NULL_HANDLE;
+    // The reflection shot draws into the persistent mirror target: its colour image and view are not this shot's.
+    bool mColourExternal = false;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
@@ -1143,9 +1222,12 @@ struct WorldObjects
         if (mDepthView) { sVk.vkDestroyImageView(sDevice, mDepthView, nullptr); }
         if (mDepth) { sVk.vkDestroyImage(sDevice, mDepth, nullptr); }
         if (mDepthMemory) { sVk.vkFreeMemory(sDevice, mDepthMemory, nullptr); }
-        if (mColourView) { sVk.vkDestroyImageView(sDevice, mColourView, nullptr); }
-        if (mColour) { sVk.vkDestroyImage(sDevice, mColour, nullptr); }
-        if (mColourMemory) { sVk.vkFreeMemory(sDevice, mColourMemory, nullptr); }
+        if (!mColourExternal)
+        {
+            if (mColourView) { sVk.vkDestroyImageView(sDevice, mColourView, nullptr); }
+            if (mColour) { sVk.vkDestroyImage(sDevice, mColour, nullptr); }
+            if (mColourMemory) { sVk.vkFreeMemory(sDevice, mColourMemory, nullptr); }
+        }
     }
 };
 
@@ -1818,11 +1900,26 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
     }
 
-    // Colour and depth targets, the same size as the GL 3D target the frame hands this shot.
-    if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R8G8B8A8_UNORM,
-                     VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT, VK_IMAGE_ASPECT_COLOR_BIT,
-                     &o.mColour, &o.mColourMemory, &o.mColourView) ||
-        !CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
+    // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. The reflection shot
+    // draws into the persistent mirror image the colour pass samples at binding 6.
+    if (params.mReflectionMode)
+    {
+        if (!EnsureReflectTarget(width, height))
+        {
+            return false;
+        }
+        o.mColour = sReflectImage;
+        o.mColourView = sReflectView;
+        o.mColourExternal = true;
+    }
+    else if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height),
+                          VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                          VK_IMAGE_ASPECT_COLOR_BIT, &o.mColour, &o.mColourMemory, &o.mColourView))
+    {
+        Log("world targets failed");
+        return false;
+    }
+    if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
                      VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth,
                      &o.mDepthMemory, &o.mDepthView))
     {
@@ -2914,6 +3011,13 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo shadowDummyInfo = {o.mShadowSampler, o.mDummy.mView,
                                                  VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        // V4 part 0: the water mirror the reflection shot left in the persistent target.
+        VkDescriptorImageInfo reflectionInfo = {o.mShadowSampler, o.mDummy.mView,
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        if (params.mWithReflection && !params.mReflectionMode && sReflectView)
+        {
+            reflectionInfo = {sReflectSampler, sReflectView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        }
         VkWriteDescriptorSet writes[9] = {};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = sets[static_cast<size_t>(s)];
@@ -2948,6 +3052,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             else if (b == 5)
             {
                 pImageInfo = &waterInfo;
+            }
+            else if (b == 6)
+            {
+                pImageInfo = &reflectionInfo;
             }
             writes[b].pImageInfo = pImageInfo;
         }
@@ -3629,27 +3737,41 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
 
-    VkImageMemoryBarrier barrier = {};
-    barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
-    barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-    barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-    barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-    barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-    barrier.image = o.mColour;
-    barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    barrier.subresourceRange.levelCount = 1;
-    barrier.subresourceRange.layerCount = 1;
-    sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
-                             0, 0, nullptr, 0, nullptr, 1, &barrier);
-    VkBufferImageCopy region = {};
-    region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-    region.imageSubresource.layerCount = 1;
-    region.imageExtent.width = static_cast<unsigned int>(width);
-    region.imageExtent.height = static_cast<unsigned int>(height);
-    region.imageExtent.depth = 1;
-    sVk.vkCmdCopyImageToBuffer(o.mCommands, o.mColour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1, &region);
+    const bool wantPng = pPngPath && *pPngPath;
+    if (wantPng || !params.mReflectionMode)
+    {
+        VkImageMemoryBarrier barrier = {};
+        barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+        barrier.srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
+        barrier.dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        barrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
+        barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+        barrier.image = o.mColour;
+        barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        barrier.subresourceRange.levelCount = 1;
+        barrier.subresourceRange.layerCount = 1;
+        sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                                 VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        VkBufferImageCopy region = {};
+        region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        region.imageSubresource.layerCount = 1;
+        region.imageExtent.width = static_cast<unsigned int>(width);
+        region.imageExtent.height = static_cast<unsigned int>(height);
+        region.imageExtent.depth = 1;
+        sVk.vkCmdCopyImageToBuffer(o.mCommands, o.mColour, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
+                                   &region);
+    }
+    if (params.mReflectionMode)
+    {
+        // The mirror stays in the persistent target for the colour pass to sample at binding 6.
+        CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                      VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      wantPng ? VK_PIPELINE_STAGE_TRANSFER_BIT : VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
+                      wantPng ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
     sVk.vkEndCommandBuffer(o.mCommands);
     VkSubmitInfo submit = {};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
@@ -3661,20 +3783,21 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("world submit failed");
         return false;
     }
-    void* pMapped = nullptr;
-    if (sVk.vkMapMemory(sDevice, o.mReadbackMemory, 0, readbackBytes, 0, &pMapped) != VK_SUCCESS)
+    fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
+            params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
+            batchCount, tileCount);
+    bool ok = true;
+    if (wantPng)
     {
-        Log("world readback map failed");
-        return false;
-    }
-    std::vector<unsigned char> pixels(static_cast<size_t>(readbackBytes));
-    memcpy(&pixels[0], pMapped, readbackBytes);
-    sVk.vkUnmapMemory(sDevice, o.mReadbackMemory);
-    fprintf(stderr, "[vk3d] world: %d draws (%d batches in view of %d), %d tiles\n", static_cast<int>(draws.size()),
-            visibleBatches, batchCount, tileCount);
-    bool ok = false;
-    if (pPngPath && *pPngPath)
-    {
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mReadbackMemory, 0, readbackBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("world readback map failed");
+            return false;
+        }
+        std::vector<unsigned char> pixels(static_cast<size_t>(readbackBytes));
+        memcpy(&pixels[0], pMapped, readbackBytes);
+        sVk.vkUnmapMemory(sDevice, o.mReadbackMemory);
         // The vertex shader negates the clip Y (REG2_CLIP_FIX), so the readback is the GL picture row for row.
         ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
     }

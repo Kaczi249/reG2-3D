@@ -8848,7 +8848,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     `vkmodels`/`glmodels` 0.085–0.17/255 without `NOMODELSHADOW`) and the **reflection target** (turn 286: the water
     mirror rendered by Vulkan's `WorldShot` in `mReflectionMode` — colour clear transparent black, sky skipped, the
     GL reflection cull of the world batches, the reflection's own model/sprite draws; command `vkreflect <png>` vs
-    GL `REG2_3D_REFLECTIONSHOT`; 0.071/255 mean, 0.12 % > 8) are in:
+    GL `REG2_3D_REFLECTIONSHOT`; 0.071/255 mean, 0.12 % > 8) and the **mirror in the colour pass** (turn 287: the
+    persistent half-size target the Vulkan colour shot samples at binding 6, rendered first inside the `vkmodels`
+    shot; `row14.w` on; a water view changes 959k px between reflection on and off) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8856,7 +8858,7 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: sampling the reflection image in the Vulkan colour pass (binding 6 + `row14[3]`), **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
+    Remaining: **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
@@ -9599,5 +9601,33 @@ itself and compares it against the GL one.
   Night hour 22 captures as well (97 sprite draws).
 - Next: bind that colour image at binding 6 in the world/model/sprite colour sets and set `row14[3]` in the main
   pass, then V4 (post, composite, per-frame `REG2_3D_VULKAN`).
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 287 — Vulkan V4 part 1: the colour pass samples the water mirror
+
+Turn 286 could render the water reflection target; the Vulkan colour pass still bound the dummy at binding 6 and
+zeroed `uReflectionOn`, so its water looked flat against the GL picture. This turn connects the two.
+
+- **Persistent mirror target (`vk3d.cpp`).** `sReflectImage/Memory/View/Sampler` (half the frame, RGBA8, linear
+  clamp — the GL reflection FBO's settings) live with the device, not with a shot (`EnsureReflectTarget`,
+  `DestroyReflectTarget`, freed in `Shutdown`). The reflection shot (`WorldShot` in `mReflectionMode`) renders into
+  it (`WorldObjects::mColourExternal` keeps the destructor off it) and leaves it in `SHADER_READ_ONLY_OPTIMAL`; the
+  readback copy happens only when a PNG path was given, so the same shot serves `vkreflect <png>` and the colour
+  pass's pre-pass.
+- **Sampling.** `WorldParams::mWithReflection`: the world descriptor sets bind the mirror at binding 6 (the
+  model/sprite sets keep the dummy); `pass3d.cpp` `FillWorldParams` sets the flag from
+  `PortVkModels::HasReflectionFrame()` and `uReflectionOn` (row 14.w) with it. `BuildReflectionParams` (one source
+  for the `vkmodels` pre-pass and `vkreflect`) builds the reflection shot from the captured mirrored-camera rows;
+  `PumpModelShots` renders it before the colour shot, half the frame, and falls back to `uReflectionOn` 0 if it
+  fails. `BeginModelCapture` clears the captured reflection frame on frames with no shot, so a stale mirror frame
+  cannot leak into a later `vkworld`.
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1 REG2_3D_NOPOST=1`): at the
+  sea (`tp 250 250`) reflection on vs off changes **959k px**, 14.1/255 mean in Vulkan (GL 751k px, 7.2/255); in one
+  frame `vkmodels` vs `glmodels` there is **1.44/255** mean, and almost all of it is the known cloud-hash difference
+  in the sky rows (240–540: 3–5.5/255) — the water band matches. At the spawn alley the water is a small puddle and
+  the diff is the tree/smoke sprite pair (0.31/255 with the mirror on or off alike). `vkreflect` vs
+  `REG2_3D_REFLECTIONSHOT` unchanged at 0.071/255.
+- Next: V4 — the post pass (DOF, motion blur, god rays, lens flare) on the colour and depth images, then the
+  composite into the GL frame and `REG2_3D_VULKAN` as the per-frame switch.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 

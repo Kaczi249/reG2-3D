@@ -101,6 +101,7 @@ const SpriteDraw* GetReflectSpriteDraw(int index);
 void SetReflectionFrame(const float rows[23][4], const std::vector<unsigned char>& dynLights,
                         const std::vector<unsigned char>& lampSlots);
 bool HasReflectionFrame();
+void ClearReflectionFrame();
 void GetReflectionFrame(float rows[23][4], std::vector<unsigned char>* pDynLights,
                         std::vector<unsigned char>* pLampSlots);
 

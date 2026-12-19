@@ -258,6 +258,13 @@ bool HasReflectionFrame()
     return sHasReflectionFrame;
 }
 
+void ClearReflectionFrame()
+{
+    sHasReflectionFrame = false;
+    sReflectDynLights.clear();
+    sReflectLampSlots.clear();
+}
+
 void GetReflectionFrame(float rows[23][4], std::vector<unsigned char>* pDynLights,
                         std::vector<unsigned char>* pLampSlots)
 {

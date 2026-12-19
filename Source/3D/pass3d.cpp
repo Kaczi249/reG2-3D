@@ -2760,11 +2760,10 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
     pVk->mSky = CurrentSkyParams();
     GetWorldFrameValues(pVk->mFrame);
     // The shadow texels stay as the frame's values: V3 renders the sun's far/near maps and the lamp atlas from them
-    // (zero when REG2_3D_NOSHADOWMAPS or the maps are off). No reflection target until V4, and the GL debug views
-    // (cut/pos/shadow/lampShadow) off.
+    // (zero when REG2_3D_NOSHADOWMAPS or the maps are off). The clip plane is off in the colour pass and the GL debug
+    // views (cut/pos/shadow/lampShadow) too.
     pVk->mFrame[14][1] = 0.0f; // uReflectionClipOn
     pVk->mFrame[14][2] = 0.0f; // uReflectionClipZ
-    pVk->mFrame[14][3] = 0.0f; // uReflectionOn
     pVk->mFrame[15][3] = 0.0f; // uLampPass (the colour pass)
     pVk->mFrame[22][0] = 0.0f; // uCutView
     pVk->mFrame[22][1] = 0.0f; // uPosView
@@ -2773,6 +2772,11 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
     DynLightTable(&pVk->mDynLights);
     LampSlotTable(&pVk->mLampSlots);
     pVk->mWithModels = false;
+    // V4 part 0: the water mirror. When this frame's GL reflection pass was captured (CaptureReflectionFrame), the
+    // colour pass samples the persistent reflection target at binding 6; PumpModelShots renders that target before
+    // this shot (the vkreflect path renders it on its own).
+    pVk->mWithReflection = PortVkModels::HasReflectionFrame();
+    pVk->mFrame[14][3] = pVk->mWithReflection ? 1.0f : 0.0f; // uReflectionOn
 }
 } // namespace
 #endif
@@ -2790,7 +2794,9 @@ void BeginModelCapture()
     }
     else if (!pending)
     {
+        // No shot this frame: the previous capture's reflection frame must not leak into a later vkworld shot.
         PortVkModels::SetCapture(false);
+        PortVkModels::ClearReflectionFrame();
     }
 #endif
 }
@@ -2847,6 +2853,34 @@ void CaptureReflectionFrame()
 #endif
 }
 
+#if defined(REG2_VK3D)
+namespace
+{
+// The reflection pass's shot inputs from the frame the capture armed: the mirrored-camera rows and the reflection
+// pass's own model/sprite lists, exactly what the GL reflection draw was given.
+bool BuildReflectionParams(PortVk3D::WorldParams* pVk)
+{
+    if (!PortVkModels::HasReflectionFrame())
+    {
+        return false;
+    }
+    *pVk = PortVk3D::WorldParams();
+    pVk->mSky = CurrentSkyParams();
+    PortVkModels::GetReflectionFrame(pVk->mFrame, &pVk->mDynLights, &pVk->mLampSlots);
+    // The captured rows already carry the mirrored camera and the reflection clip; the lamp-pass flag and the GL
+    // debug views are cleared as in the colour shot.
+    pVk->mFrame[15][3] = 0.0f;
+    pVk->mFrame[22][0] = 0.0f;
+    pVk->mFrame[22][1] = 0.0f;
+    pVk->mFrame[22][2] = 0.0f;
+    pVk->mFrame[22][3] = 0.0f;
+    pVk->mWithModels = true;
+    pVk->mReflectionMode = true;
+    return true;
+}
+} // namespace
+#endif
+
 void PumpModelShots()
 {
 #if defined(REG2_VK3D)
@@ -2861,6 +2895,23 @@ void PumpModelShots()
         PortVk3D::WorldParams vk;
         FillWorldParams(&vk);
         vk.mWithModels = true;
+        // V4 part 0: the water mirror the colour pass samples — rendered first when the GL reflection pass was
+        // captured this frame, half the frame as the GL FBO it replaces.
+        if (vk.mWithReflection)
+        {
+            PortVk3D::WorldParams refl;
+            const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
+            const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
+            const bool reflOk = BuildReflectionParams(&refl) && PortVk3D::WorldShot(refl, rw, rh, nullptr);
+            fprintf(stderr, "[vk3d] reflection target %dx%d, %d model / %d sprite draws (%s)\n", rw, rh,
+                    PortVkModels::ReflectDrawCount(), PortVkModels::ReflectSpriteDrawCount(),
+                    reflOk ? "ok" : "failed");
+            if (!reflOk)
+            {
+                vk.mWithReflection = false;
+                vk.mFrame[14][3] = 0.0f;
+            }
+        }
         const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
         fprintf(stderr, "[vk3d] models %d draws %dx%d -> %s (%s)\n", PortVkModels::DrawCount(), sWidth, sHeight,
                 path, ok ? "ok" : "failed");
@@ -2901,20 +2952,9 @@ void PumpModelShots()
     if (path[0])
     {
 #if defined(REG2_VK3D)
-        if (PortVkModels::HasReflectionFrame())
+        PortVk3D::WorldParams vk;
+        if (BuildReflectionParams(&vk))
         {
-            PortVk3D::WorldParams vk;
-            vk.mSky = CurrentSkyParams();
-            PortVkModels::GetReflectionFrame(vk.mFrame, &vk.mDynLights, &vk.mLampSlots);
-            // The captured rows already carry the mirrored camera and the reflection clip; the lamp-pass flag and
-            // the GL debug views are cleared as in the colour shot.
-            vk.mFrame[15][3] = 0.0f;
-            vk.mFrame[22][0] = 0.0f;
-            vk.mFrame[22][1] = 0.0f;
-            vk.mFrame[22][2] = 0.0f;
-            vk.mFrame[22][3] = 0.0f;
-            vk.mWithModels = true;
-            vk.mReflectionMode = true;
             const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
             const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
             const bool ok = PortVk3D::WorldShot(vk, rw, rh, path);

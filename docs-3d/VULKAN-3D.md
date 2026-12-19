@@ -513,8 +513,15 @@ frame rows come from `PortPass3D::CaptureReflectionFrame` (the same 23 rows the 
 camera and clip plane included), so the shadow passes and pipelines are unchanged. Compared with
 `REG2_3D_REFLECTIONSHOT`: 0.071/255 mean, 0.12 % > 8.
 
-**Next:** draw that image before the world in the colour pass and sample it at binding 6 (`row14[3]` = 1, linear/clamp)
-in the world, model and sprite sets.
+**Sampled by the colour pass (turn 287).** The target is persistent (`EnsureReflectTarget`, half the frame, linear
+clamp, kept in `SHADER_READ_ONLY_OPTIMAL`); `WorldParams::mWithReflection` binds it at binding 6 of the world sets and
+turns `uReflectionOn` (row 14.w) on. The `vkmodels` shot renders the reflection shot first (`BuildReflectionParams`
+→ `WorldShot` in reflection mode, no PNG) and then the colour shot samples it. A water view changes 959k px between
+reflection on and off; in one frame `vkmodels` vs `glmodels` at the sea is 1.44/255 mean, dominated by the sky's
+cloud hash.
+
+**Next:** V4 — post (DOF, motion blur, god rays, lens flare), composite into the GL frame, `REG2_3D_VULKAN` per-frame
+switch.
 
 ### V4 — post, composite, switches
 

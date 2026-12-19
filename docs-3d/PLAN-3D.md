@@ -216,3 +216,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 286: Vulkan reflection target — `vkreflect <png>`: the water mirror rendered by `WorldShot` in reflection mode
   (transparent clear, no sky, the GL reflection world cull — no sea ring, no alpha batches, 60-cell reach — and the
   reflection pass's own model/sprite lists), 0.071/255 mean, 0.12 % > 8 vs `REG2_3D_REFLECTIONSHOT`.
+- 287: Vulkan colour pass samples the water mirror — persistent half-frame target (`EnsureReflectTarget`), binding 6
+  in the world sets with `uReflectionOn` (row 14.w), the `vkmodels` shot's reflection pre-pass; sea view 959k px
+  change on/off, same-frame `vkmodels` vs `glmodels` 1.44/255 (clouds).
