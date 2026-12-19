@@ -121,6 +121,8 @@ struct VulkanTile
     int mWidth;
     int mHeight;
 };
+// Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
+unsigned int VulkanGeneration();
 // The batches and tiles, in the order the GL draw uses. Zero batches when the run did not retain the CPU copy.
 int VulkanBatchCount();
 bool VulkanBatchAt(int index, VulkanBatch* pOut);

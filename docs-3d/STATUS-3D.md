@@ -8853,7 +8853,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     shot; `row14.w` on; a water view changes 959k px between reflection on and off) and the **V4 post pass** (turn 288:
     depth of field, motion blur, god rays and lens flare over the Vulkan colour and depth images; `vkpost`/`glpost`,
     0.21–0.37/255 mean) and the **per-frame composite** (turn 289: `REG2_3D_VULKANFRAME=1` renders the Vulkan picture
-    every frame and draws it into the game's target in place of the GL one; composed `shot` 0.53/255 mean) are in:
+    every frame and draws it into the game's target in place of the GL one; composed `shot` 0.53/255 mean) and the
+    **V5 world cache** (turn 290: tiles, water map, dummy texel and the world vertex buffer kept across shots, keyed by
+    the bake generation; per-frame path 259 → 646 frames in 60 s) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8861,8 +8863,8 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: persistent per-frame pipeline objects instead of `WorldShot`'s per-call ones, **V5** zero-copy
-    hand-off (shared image instead of the readback) and Vulkan by default.
+    Remaining: the rest of the per-shot objects (shadow map images, pipelines, descriptor sets, the reflection
+    target) made persistent, the shared-image hand-off instead of the readback, then Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -9692,5 +9694,26 @@ frame and draws it into the game's target in place of the GL 3D target.
   the HUD clock (13:07 vs 13:32) and the tree/smoke sprite pair of the alley view.
 - Next: V5 — the shared-image hand-off (no readback), persistent per-frame Vulkan objects (shadow maps, descriptor
   sets, pipelines), then the GL 3D passes retire behind the Vulkan backend.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 290 — Vulkan V5 part 1: the static world cache
+
+`WorldShot` still built everything from scratch for every call: the 928 tile textures (image + memory + staging),
+the 1×1 dummy, the water map and the 31 MB world vertex buffer were created, uploaded and destroyed on every shot —
+twice a frame with the per-frame path on (the reflection shot and the colour shot).
+
+- **A bake generation (`world3d.cpp`).** `sVulkanGeneration` is bumped at the end of every `Build` that retained the
+  Vulkan data; `PortWorld3D::VulkanGeneration()` exposes it.
+- **The cache (`vk3d.cpp`).** `ShotWorldCache` holds the tile textures, the dummy texel, the water specular map and
+  the world vertex buffer across shots (`EnsureWorldTextures`, `EnsureWorldVertexBuffer`, `DestroyWorldCache`,
+  freed in `Shutdown`). They are rebuilt when the generation or the vertex count changes. `WorldObjects` borrows them
+  (`mWorldCacheBorrowed`, its destructor leaves them alone); only the shot that built them records `RecordWorldTextureUpload`
+  and frees the staging buffers after its submit (`FreeWorldTextureStaging`).
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1 REG2_3D_WATERREFLECT=1`,
+  hidden run): **646 frames in 60 s** against 259 before (≈2.5x), a `shot` request answered in 0.2 s against 0.4 s.
+  The picture is unchanged: the composed Vulkan frame vs GL 0.40/255 mean, `vkpost`/`glpost` 0.245, `vkmodels`/`glmodels`
+  0.31 — same as before the cache.
+- Next: the per-shot shadow map images (two 8192² D32 maps and the lamp atlas, now allocated every shot), the
+  pipelines and descriptor sets, then the shared-image hand-off.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 

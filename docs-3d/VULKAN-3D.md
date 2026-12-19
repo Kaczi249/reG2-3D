@@ -532,9 +532,14 @@ picture every frame (`RenderFullFrame`: world + models + mirror + post) through 
 `Compose`. The GL passes still run underneath: they feed the capture the Vulkan shot replays. Composed `shot` vs GL:
 0.53/255 mean. `WorldShot` still rebuilds its objects per call, so the frame rate is the test path's.
 
-**Next:** V5 — the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
-Android `AHardwareBuffer`, Windows NT handle; readback fallback), persistent per-frame Vulkan objects (shadow maps,
-descriptor sets, pipelines), then Vulkan by default and the GL 3D passes retired.
+**V5 part 1 — the static world cache (turn 290).** The tiles, the dummy texel, the water specular map and the world
+vertex buffer live in `ShotWorldCache` across shots, keyed by `PortWorld3D::VulkanGeneration()` (bumped by every bake)
+and the vertex count; shots borrow them and only the shot that built them uploads and frees the staging. The
+per-frame path went from 259 to 646 frames in 60 s with an identical picture.
+
+**Next:** cache the per-shot shadow map images (two 8192² D32 maps and the lamp atlas), pipelines and descriptor sets;
+then the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
+Android `AHardwareBuffer`, Windows NT handle; readback fallback) and Vulkan by default with the GL 3D passes retired.
 
 ### V4 — post, composite, switches
 

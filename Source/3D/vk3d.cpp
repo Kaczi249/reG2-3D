@@ -573,6 +573,152 @@ void RecordWorldTextureUpload(VkCommandBuffer cmd, WorldTexture* pTex)
                   VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
 }
 
+// V5: the world pass's GPU copy of the static level data — the tile textures, the water specular map, the dummy texel
+// and the whole vertex buffer of the batches, the fallback floor and the sea ring. They are the same in every shot of
+// a bake, so they are built once and kept across shots; a shot borrows them (WorldObjects copies the handles and does
+// not destroy them). The cache is rebuilt when the world is baked again (PortWorld3D::VulkanGeneration) or the
+// vertex count changes, and is freed in Shutdown.
+struct ShotWorldCache
+{
+    bool mValid = false;
+    unsigned int mGeneration = 0;
+    unsigned int mVertexCount = 0;
+    VkBuffer mVertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
+    std::vector<WorldTexture> mTiles;
+    WorldTexture mWaterSpec;
+    WorldTexture mDummy;
+    bool mFreshTiles = false;
+    bool mFreshVertices = false;
+};
+ShotWorldCache sWorldCache;
+
+void FreeWorldTextureStaging(WorldTexture* pTex)
+{
+    if (pTex->mStaging)
+    {
+        sVk.vkDestroyBuffer(sDevice, pTex->mStaging, nullptr);
+        pTex->mStaging = VK_NULL_HANDLE;
+    }
+    if (pTex->mStagingMemory)
+    {
+        sVk.vkFreeMemory(sDevice, pTex->mStagingMemory, nullptr);
+        pTex->mStagingMemory = VK_NULL_HANDLE;
+    }
+}
+
+void DestroyWorldCache()
+{
+    if (!sDevice)
+    {
+        return;
+    }
+    FreeWorldTextureStaging(&sWorldCache.mDummy);
+    FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
+    DestroyWorldTexture(&sWorldCache.mDummy);
+    DestroyWorldTexture(&sWorldCache.mWaterSpec);
+    for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
+    {
+        DestroyWorldTexture(&sWorldCache.mTiles[i]);
+    }
+    sWorldCache.mTiles.clear();
+    if (sWorldCache.mVertexBuffer)
+    {
+        sVk.vkDestroyBuffer(sDevice, sWorldCache.mVertexBuffer, nullptr);
+    }
+    if (sWorldCache.mVertexMemory)
+    {
+        sVk.vkFreeMemory(sDevice, sWorldCache.mVertexMemory, nullptr);
+    }
+    sWorldCache = ShotWorldCache();
+}
+
+// Builds (or reuses) the tile textures, the dummy texel and the water specular map. *pFresh says this call built
+// them: the shot then records their uploads and frees the staging buffers after the submit.
+bool EnsureWorldTextures(int tileCount, bool* pFresh)
+{
+    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    if (sWorldCache.mValid && sWorldCache.mGeneration == generation &&
+        static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty())
+    {
+        *pFresh = false;
+        return true;
+    }
+    DestroyWorldCache();
+    sWorldCache.mTiles.resize(static_cast<size_t>(tileCount));
+    for (int i = 0; i < tileCount; i++)
+    {
+        PortWorld3D::VulkanTile tile = {};
+        if (!PortWorld3D::VulkanTileAt(i, &tile) ||
+            !CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mPixels), tile.mWidth, tile.mHeight,
+                                &sWorldCache.mTiles[static_cast<size_t>(i)], true))
+        {
+            Log("world tile texture failed");
+            DestroyWorldCache();
+            return false;
+        }
+    }
+    const unsigned char dummyPixel[4] = {255, 255, 255, 255};
+    if (!CreateWorldTexture(dummyPixel, 1, 1, &sWorldCache.mDummy, true))
+    {
+        Log("dummy texture failed");
+        DestroyWorldCache();
+        return false;
+    }
+    int waterSize = 0;
+    std::vector<unsigned char> waterPixels;
+    PortScene::WaterSpecularPixels(&waterSize, &waterPixels);
+    if (waterSize <= 0 || !CreateWorldTexture(&waterPixels[0], waterSize, waterSize, &sWorldCache.mWaterSpec, true))
+    {
+        Log("water specular map failed");
+        DestroyWorldCache();
+        return false;
+    }
+    sWorldCache.mGeneration = generation;
+    sWorldCache.mValid = true;
+    sWorldCache.mFreshTiles = true;
+    *pFresh = true;
+    return true;
+}
+
+// Builds (or reuses) the world vertex buffer; the caller fills it when *pFresh is true.
+bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
+{
+    if (sWorldCache.mVertexBuffer && sWorldCache.mVertexCount == totalVertices)
+    {
+        *pFresh = false;
+        return true;
+    }
+    if (sWorldCache.mVertexBuffer)
+    {
+        sVk.vkDestroyBuffer(sDevice, sWorldCache.mVertexBuffer, nullptr);
+        sWorldCache.mVertexBuffer = VK_NULL_HANDLE;
+    }
+    if (sWorldCache.mVertexMemory)
+    {
+        sVk.vkFreeMemory(sDevice, sWorldCache.mVertexMemory, nullptr);
+        sWorldCache.mVertexMemory = VK_NULL_HANDLE;
+    }
+    sWorldCache.mVertexCount = 0;
+    if (totalVertices == 0)
+    {
+        *pFresh = false;
+        return true;
+    }
+    const unsigned int vertexBytes =
+        totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+    if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &sWorldCache.mVertexBuffer,
+                          &sWorldCache.mVertexMemory))
+    {
+        Log("world vertex buffer failed");
+        return false;
+    }
+    sWorldCache.mVertexCount = totalVertices;
+    sWorldCache.mFreshVertices = true;
+    *pFresh = true;
+    return true;
+}
+
 } // namespace
 
 bool Init()
@@ -718,6 +864,7 @@ void Shutdown()
     {
         sVk.vkDeviceWaitIdle(sDevice);
         DestroyReflectTarget();
+        DestroyWorldCache();
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -1043,6 +1190,8 @@ struct WorldObjects
     VkImageView mDepthView = VK_NULL_HANDLE;
     // The reflection shot draws into the persistent mirror target: its colour image and view are not this shot's.
     bool mColourExternal = false;
+    // V5: the tiles, dummy texel, water map and world vertex buffer belong to the shot cache, not to this shot.
+    bool mWorldCacheBorrowed = false;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
@@ -1151,11 +1300,14 @@ struct WorldObjects
         {
             sVk.vkFreeCommandBuffers(sDevice, sPool, 1, &mCommands);
         }
-        DestroyWorldTexture(&mWaterSpec);
-        DestroyWorldTexture(&mDummy);
-        for (size_t i = 0; i < mTiles.size(); i++)
+        if (!mWorldCacheBorrowed)
         {
-            DestroyWorldTexture(&mTiles[i]);
+            DestroyWorldTexture(&mWaterSpec);
+            DestroyWorldTexture(&mDummy);
+            for (size_t i = 0; i < mTiles.size(); i++)
+            {
+                DestroyWorldTexture(&mTiles[i]);
+            }
         }
         for (int i = 0; i < 5; i++)
         {
@@ -1227,8 +1379,11 @@ struct WorldObjects
         if (mLampShadowView) { sVk.vkDestroyImageView(sDevice, mLampShadowView, nullptr); }
         if (mLampShadowImage) { sVk.vkDestroyImage(sDevice, mLampShadowImage, nullptr); }
         if (mLampShadowMemory) { sVk.vkFreeMemory(sDevice, mLampShadowMemory, nullptr); }
-        if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
-        if (mVertexMemory) { sVk.vkFreeMemory(sDevice, mVertexMemory, nullptr); }
+        if (!mWorldCacheBorrowed)
+        {
+            if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
+            if (mVertexMemory) { sVk.vkFreeMemory(sDevice, mVertexMemory, nullptr); }
+        }
         if (mFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mFrameBuffer, nullptr); }
         if (mFrameMemory) { sVk.vkFreeMemory(sDevice, mFrameMemory, nullptr); }
         if (mDynBuffer) { sVk.vkDestroyBuffer(sDevice, mDynBuffer, nullptr); }
@@ -1799,33 +1954,17 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const int casterSpriteCount = params.mWithModels ? PortVkModels::CasterSpriteDrawCount() : 0;
 
     // Textures: every tile the level uses, the water specular map, and a 1x1 dummy standing in for every sampler the
-    // V1 pass does not read (the shadow maps and the reflection) and for a flat-colour draw.
-    o.mTiles.resize(static_cast<size_t>(tileCount));
-    for (int i = 0; i < tileCount; i++)
+    // V1 pass does not read (the shadow maps and the reflection) and for a flat-colour draw. V5: they (and the world
+    // vertex buffer below) are the same in every shot of a bake and live in the shot cache; the shot borrows them.
+    if (!EnsureWorldTextures(tileCount, &sWorldCache.mFreshTiles))
     {
-        PortWorld3D::VulkanTile tile = {};
-        if (!PortWorld3D::VulkanTileAt(i, &tile) ||
-            !CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mPixels), tile.mWidth, tile.mHeight,
-                                &o.mTiles[static_cast<size_t>(i)]))
-        {
-            Log("world tile texture failed");
-            return false;
-        }
-    }
-    const unsigned char dummyPixel[4] = {255, 255, 255, 255};
-    if (!CreateWorldTexture(dummyPixel, 1, 1, &o.mDummy))
-    {
-        Log("dummy texture failed");
         return false;
     }
-    int waterSize = 0;
-    std::vector<unsigned char> waterPixels;
-    PortScene::WaterSpecularPixels(&waterSize, &waterPixels);
-    if (waterSize <= 0 || !CreateWorldTexture(&waterPixels[0], waterSize, waterSize, &o.mWaterSpec))
-    {
-        Log("water specular map failed");
-        return false;
-    }
+    o.mTiles = sWorldCache.mTiles;
+    o.mDummy = sWorldCache.mDummy;
+    o.mWaterSpec = sWorldCache.mWaterSpec;
+    o.mWorldCacheBorrowed = true;
+    const bool freshTiles = sWorldCache.mFreshTiles;
     if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
         !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler) || !CreateShadowSampler(&o.mShadowSampler))
     {
@@ -2656,42 +2795,47 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     if (totalVertices > 0)
     {
-        const unsigned int vertexBytes = totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
-        if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mVertexBuffer, &o.mVertexMemory))
+        if (!EnsureWorldVertexBuffer(totalVertices, &sWorldCache.mFreshVertices))
         {
-            Log("world vertex buffer failed");
             return false;
         }
-        void* pMapped = nullptr;
-        if (sVk.vkMapMemory(sDevice, o.mVertexMemory, 0, vertexBytes, 0, &pMapped) != VK_SUCCESS)
+        o.mVertexBuffer = sWorldCache.mVertexBuffer;
+        o.mVertexMemory = sWorldCache.mVertexMemory;
+        if (sWorldCache.mFreshVertices)
         {
-            Log("world vertex map failed");
-            return false;
-        }
-        auto copyVertices = [&](unsigned int first, const PortWorld3D::VulkanBatch& batch) {
-            if (batch.mVertexCount <= 0 || !batch.mVertices)
+            const unsigned int vertexBytes =
+                totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+            void* pMapped = nullptr;
+            if (sVk.vkMapMemory(sDevice, o.mVertexMemory, 0, vertexBytes, 0, &pMapped) != VK_SUCCESS)
             {
-                return;
+                Log("world vertex map failed");
+                return false;
             }
-            const unsigned int bytes = static_cast<unsigned int>(batch.mVertexCount) *
-                                       static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
-            memcpy(static_cast<unsigned char*>(pMapped) +
-                       static_cast<size_t>(first) * sizeof(PortWorld3D::VulkanVertex),
-                   batch.mVertices, bytes);
-        };
-        for (int i = 0; i < batchCount; i++)
-        {
-            copyVertices(batchFirst[static_cast<size_t>(i)], batches[static_cast<size_t>(i)]);
+            auto copyVertices = [&](unsigned int first, const PortWorld3D::VulkanBatch& batch) {
+                if (batch.mVertexCount <= 0 || !batch.mVertices)
+                {
+                    return;
+                }
+                const unsigned int bytes = static_cast<unsigned int>(batch.mVertexCount) *
+                                           static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+                memcpy(static_cast<unsigned char*>(pMapped) +
+                           static_cast<size_t>(first) * sizeof(PortWorld3D::VulkanVertex),
+                       batch.mVertices, bytes);
+            };
+            for (int i = 0; i < batchCount; i++)
+            {
+                copyVertices(batchFirst[static_cast<size_t>(i)], batches[static_cast<size_t>(i)]);
+            }
+            if (hasGround)
+            {
+                copyVertices(groundFirst, groundBatch);
+            }
+            if (hasOcean)
+            {
+                copyVertices(oceanFirst, oceanBatch);
+            }
+            sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
         }
-        if (hasGround)
-        {
-            copyVertices(groundFirst, groundBatch);
-        }
-        if (hasOcean)
-        {
-            copyVertices(oceanFirst, oceanBatch);
-        }
-        sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
     }
 
     // The colour pass's draw list: the fallback floor and the sea ring first, then every batch the camera's box test
@@ -3654,13 +3798,17 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
     sVk.vkBeginCommandBuffer(o.mCommands, &beginInfo);
 
-    // Upload the textures first (staging copy + mip chain), then render.
-    for (int i = 0; i < tileCount; i++)
+    // Upload the textures first (staging copy + mip chain), then render. The cached world textures were uploaded by
+    // the shot that built them; their staging buffers are freed once it finished.
+    if (freshTiles)
     {
-        RecordWorldTextureUpload(o.mCommands, &o.mTiles[static_cast<size_t>(i)]);
+        for (int i = 0; i < tileCount; i++)
+        {
+            RecordWorldTextureUpload(o.mCommands, &o.mTiles[static_cast<size_t>(i)]);
+        }
+        RecordWorldTextureUpload(o.mCommands, &o.mDummy);
+        RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
     }
-    RecordWorldTextureUpload(o.mCommands, &o.mDummy);
-    RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
     for (size_t i = 0; i < o.mModelTextures.size(); i++)
     {
         RecordWorldTextureUpload(o.mCommands, &o.mModelTextures[i]);
@@ -4118,6 +4266,18 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("world submit failed");
         return false;
     }
+    if (freshTiles)
+    {
+        // The uploads were submitted: the cached textures no longer need their staging buffers.
+        for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
+        {
+            FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
+        }
+        FreeWorldTextureStaging(&sWorldCache.mDummy);
+        FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
+        sWorldCache.mFreshTiles = false;
+    }
+    sWorldCache.mFreshVertices = false;
     fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
             params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
             batchCount, tileCount);

@@ -158,6 +158,8 @@ std::vector<int> sVulkanTileWidth;
 std::vector<int> sVulkanTileHeight;
 std::vector<VulkanVertex> sVulkanGround;
 std::vector<VulkanVertex> sVulkanOcean;
+// Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches and tiles against it.
+unsigned int sVulkanGeneration;
 const void* sVulkanVoidKey;
 int sVoidTileIndex = -1;
 float sPickMarker[3][3];
@@ -1972,6 +1974,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         fprintf(stderr, "[render3d] cut-out batches: %d\n", cutouts);
     }
+    if (sVulkanData)
+    {
+        sVulkanGeneration++;
+    }
     return !sBatches.empty();
 }
 
@@ -3136,6 +3142,11 @@ void Draw(const GLFuncs& gl)
                     drawn, culled);
         }
     }
+}
+
+unsigned int VulkanGeneration()
+{
+    return sVulkanGeneration;
 }
 
 int VulkanBatchCount()

@@ -225,3 +225,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 289: Vulkan per-frame composite — `WorldShot` pixel output, `RenderFullFrame` (world+models+mirror+post),
   `REG2_3D_VULKANFRAME=1` → `CompositeVulkanFrame` draws the Vulkan picture into the game's target with the present
   program; composed `shot` vs GL 0.53/255 mean.
+- 290: Vulkan V5 part 1 — static world cache (tiles, dummy, water map, world vertex buffer across shots, keyed by
+  `PortWorld3D::VulkanGeneration()`); per-frame path 259 → 646 frames / 60 s, picture unchanged (vkpost 0.245, vkmodels 0.31).
