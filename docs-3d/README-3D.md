@@ -777,6 +777,13 @@ lamp slots active (the remaining differences are the cloud-hash rounding and cut
 and the comparison is like for like. The shadow maps are rendered with GL's own Y orientation (only the clip Z is
 remapped to Vulkan's [0, 1]): the projections in `shader/light.glsl` address the map rows as GL does.
 
+V2 part 1 (turn 283) adds the model meshes to the Vulkan pass behind `vkmodels <png>` / `glmodels <png>`: with a
+`vkmodels` request pending the GL model draw loop snapshots each draw (its mesh, the program's uniform values read
+back with `glGetUniformfv`, and the five texture units' bound images) into `vk_models.cpp`; the Vulkan shot then
+draws the same meshes through `vulkan3d/model.vert.glsl` / `model.frag.glsl`, which include the shared
+`shader/models.*.glsl` with a per-draw `ModelFrame` block (`vulkan3d/model_frame.glsl`). Measured: ped 0.25/255 mean,
+car 0.11/255. The sprite stand-in cards, flames and effect quads (the sprite program) are still GL until V2 part 2.
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file
@@ -1996,6 +2003,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
 | `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
+| `REG2_3D_MODELSHOTDBG=1` | debug: logs what the V2 model capture held (draws, skinned draws, textures) on every `vkmodels` |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |
 | `REG2_3D_LIGHTDBG=1` | prints every second what the 3D shader really gets: sun direction and colour, ambient, `shadeLo`, sky, weather |

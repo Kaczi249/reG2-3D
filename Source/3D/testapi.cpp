@@ -41,6 +41,8 @@ char sShotPath[1024];
 char sVkSkyPath[1024];
 char sVkWorldPath[1024];
 char sGlWorldPath[1024];
+char sVkModelsPath[1024];
+char sGlModelsPath[1024];
 
 void Send(ApiSocket client, const std::string& text)
 {
@@ -288,6 +290,61 @@ void GlWorldDone(bool ok, const char* pPath)
 {
     char answer[1200];
     snprintf(answer, sizeof(answer), ok ? "ok glworld %s" : "err glworld %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestVkModels(const char* pPath)
+{
+    snprintf(sVkModelsPath, sizeof(sVkModelsPath), "%s", pPath ? pPath : "");
+}
+
+bool VkModelsPending()
+{
+    return sVkModelsPath[0] != 0;
+}
+
+void TakeVkModels(char* pPath, int size)
+{
+    if (sVkModelsPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sVkModelsPath);
+        sVkModelsPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void VkModelsDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok vkmodels %s" : "err vkmodels %s", pPath ? pPath : "");
+    Reply(answer);
+}
+
+void RequestGlModels(const char* pPath)
+{
+    snprintf(sGlModelsPath, sizeof(sGlModelsPath), "%s", pPath ? pPath : "");
+}
+
+void TakeGlModels(char* pPath, int size)
+{
+    if (sGlModelsPath[0] && pPath && size > 0)
+    {
+        snprintf(pPath, static_cast<size_t>(size), "%s", sGlModelsPath);
+        sGlModelsPath[0] = 0;
+    }
+    else if (pPath && size > 0)
+    {
+        pPath[0] = 0;
+    }
+}
+
+void GlModelsDone(bool ok, const char* pPath)
+{
+    char answer[1200];
+    snprintf(answer, sizeof(answer), ok ? "ok glmodels %s" : "err glmodels %s", pPath ? pPath : "");
     Reply(answer);
 }
 }  // namespace PortTestApi

@@ -39,4 +39,13 @@ void VkWorldDone(bool ok, const char* pPath);
 void RequestGlWorld(const char* pPath);
 void TakeGlWorld(char* pPath, int size);
 void GlWorldDone(bool ok, const char* pPath);
+// `vkmodels <path>` (V2): the Vulkan world + model pass over the next frame's models, and `glmodels <path>`: the GL
+// 3D target right after the model draw. VkModelsPending is true from the request until the capture is taken.
+void RequestVkModels(const char* pPath);
+bool VkModelsPending();
+void TakeVkModels(char* pPath, int size);
+void VkModelsDone(bool ok, const char* pPath);
+void RequestGlModels(const char* pPath);
+void TakeGlModels(char* pPath, int size);
+void GlModelsDone(bool ok, const char* pPath);
 } // namespace PortTestApi

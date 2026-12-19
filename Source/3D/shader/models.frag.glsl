@@ -1,42 +1,91 @@
+#ifndef REG2_VK_UNIFORMS
 in vec3 vNrm;
 in vec3 vWorld;
 in vec2 vUv;
 in vec3 vLocal;
 in vec3 vLocalNrm;
 in vec3 vPaintLocal;
+#else
+layout(location = 0) in vec3 vNrm;
+layout(location = 1) in vec3 vWorld;
+layout(location = 2) in vec2 vUv;
+layout(location = 3) in vec3 vLocal;
+layout(location = 4) in vec3 vLocalNrm;
+layout(location = 5) in vec3 vPaintLocal;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uReflectionClipOn;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uReflectionClipZ;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uColour;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uCrack;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uHasTexture;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uPlanTex;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec4 uPlanRect;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uPlanSize;
+#endif
 // The paint cluster of the car sprite (AnalyzeCarSpritePaint): a clean, averaged lacquer for the body panels, so a
 // flat panel is one colour the light can shade instead of a magnified photograph of the artist's pixels.
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uPaint;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uGrime;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uCloth;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uPlanPaint;
+#endif
 // One texel of the sprite texture in uv. With the sprite's own texels being the map's texel density, this is
 // what tells the shader how tall a rim band really is in the world (see PlanRimUv).
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uPlanTexel;
+#endif
 // The rim textures (built at sprite load): 32-column strips of the band just inside the silhouette — the left
 // and right flank rims (uRimTex) and the front and rear rims over the width (uEndTex). When a sprite has them,
 // the flanks and the ends read those bands; the fallback below still stretches the plan the old way.
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uRimTex;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uEndTex;
+#endif
 // Per-pixel class map of the sprite (R glass, G paint): the top faces read it so a screen is glass only where
 // the art drew glass, not across the whole rectangular band the mesh was built from.
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uClassTex;
+#endif
 // A bumper bar: 1 on the car_bumper material, 0 everywhere else. Its face has no sprite art (a top-down sprite
 // never drew the bar's front), so it reads our own generated texture through the model's own uv instead.
+#ifndef REG2_VK_UNIFORMS
 uniform float uBumper;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uDetail;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uRimOn;
+#endif
 // How many texels the bands were measured to be: x = the rim columns per side, y = the rear band's rows, z = the
 // front band's. Every sprite has its own band size, so the uv cannot assume a constant.
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uRimBand;
+#endif
 // The sprite's art projected onto the model at draw time: the top faces read the sprite as a plan, the flanks
 // read half of its width from the sill up to the roof line, and the two ends read the sprite's front/rear band.
 // The model carries no sprite uv, so none of the game's own art layout is copied into a model file.
@@ -126,33 +175,67 @@ vec4 PlanRimUv(vec3 p, vec3 n)
   float above = clamp((t - span) / max(1e-4, 1.0 - span), 0.0, 1.0);
   return vec4(u, (base + tb * (band - 1.0) + 0.5) / (rearBand + frontBand), 2.0, above);
 }
+#ifndef REG2_VK_UNIFORMS
 uniform float uSpecStrength;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uShininess;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uSheet;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uShadowPass;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uDamage;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uGlass;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uLampBroken;
+#endif
 // How much of the material's own colour is kept under the level's light: a pedestrian's body is painted with
 // the sprite's own (already lit) colours and has to keep them, a car is lit entirely by the street.
+#ifndef REG2_VK_UNIFORMS
 uniform float uSelfLit;
+#endif
 // How opaque the body is drawn this frame: 1 well inside the game's own view, towards 0 at the edge of it, so a
 // pedestrian or a car comes and goes as the game's sprite of it comes into and leaves its drawing range instead
 // of popping. The pass blends, so this goes into the alpha of the pixel.
+#ifndef REG2_VK_UNIFORMS
 uniform float uFade;
+#endif
 // Metallic paint: 1 on a car's painted panels, 0 elsewhere. The lacquer's own sheen comes on top of Shade: a
 // metal reflects its surroundings (the sky above, the road below, the sun itself) tinted by its own colour, and
 // it does so mostly at the grazing angles - which is what makes paint read as metal instead of as flat enamel.
+#ifndef REG2_VK_UNIFORMS
 uniform float uMetal;
+#endif
 // A ringing phone's handset glows (the object hook sets mGlow on the handset slot only); every other mesh is 0.
+#ifndef REG2_VK_UNIFORMS
 uniform float uGlow;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uGlowColour;
+#endif
 // A door panel that is swinging open: the angle about the car's up axis and the hinge it turns on (model
 // space). Zero for every mesh that is not a door.
+#ifndef REG2_VK_UNIFORMS
 uniform float uDoorAngle;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uDoorHinge;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec4 oColour;
 LIGHTING_GLSL
+#else
+layout(location = 0) out vec4 oColour;
+#include "shader/core.glsl"
+#include "shader/lighting.glsl"
+#endif
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.

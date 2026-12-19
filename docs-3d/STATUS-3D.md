@@ -8833,12 +8833,14 @@ The user's list from the end of turn 259 with what the sessions since then found
 20. **[DONE — turn 277]** Android TPP on the phone: the fill-rate profile (`REG2_3D_RENDERSCALE` 0.5, shadow map sizes
     and snap, PCF radius, cloud shadow, sky cloud march, post and reflection off by default on Android), verified
     pixel-identical on the desktop defaults and 270 -> 1085 fps on this machine.
-21. **OPEN — the 3D view to Vulkan (turn 278–282).** Stage 0 (turn 278, audit 279), **V1 (turn 280)**, the
+21. **OPEN — the 3D view to Vulkan (turn 278–283).** Stage 0 (turn 278, audit 279), **V1 (turn 280)**, the
     rest of task 0 (turn 281: every GL 3D program now lives in `Source/3D/shader/`, the Vulkan sky wrappers include
-    the shared sky body) and **V3 world-only** (turn 282: the sun far/near maps and the 4x4 lamp atlas rendered as
+    the shared sky body), **V3 world-only** (turn 282: the sun far/near maps and the 4x4 lamp atlas rendered as
     depth-only passes of the world batches and sampled by the colour pass; `REG2_3D_NOMODELSHADOW=1` makes the GL
-    maps world-only for the comparison; maps 0.04–0.15/255 mean by day/night, lamp shadows within an edge texel)
-    are in:
+    maps world-only for the comparison; maps 0.04–0.15/255 mean by day/night, lamp shadows within an edge texel) and
+    **V2 part 1** (turn 283: the model program's meshes in Vulkan through a capture of the GL draw loop — uniforms
+    read back with `glGetUniformfv`, five texture units, a dynamic `ModelFrame` block, shared `shader/models.*.glsl`
+    with Vulkan wrappers; `vkmodels`/`glmodels`; ped 0.25/255, car 0.11/255) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8846,7 +8848,8 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: **V2** models and sprites, then the models as **V3** casters (the world-only depth passes are done),
+    Remaining: **V2 part 2** (the sprite program's billboards: sprites standing in for models, flames, effects), the
+    models as **V3** casters (the world-only depth passes are done),
     **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
@@ -9451,3 +9454,47 @@ only caster**; models join the depth passes with V2.
   change 3.5 % (GL) / 2.7 % (Vulkan) of the pixels, and the Vulkan shadow ratio map matches the GL one outside the
   cloud blobs. No-shadow baseline for reference: 0.17/255.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 283 — Vulkan V2 part 1: the model meshes (captured from the GL draw loop)
+
+The next stage after V3 was V2 (the model pass), the largest GL program of the 3D layer. This turn ports the model
+program's meshes — skinned bodies, cars, static props — and leaves the sprite program's billboards (game sprite
+stand-ins, flames, effect quads) for V2 part 2.
+
+- **Capture instead of a second implementation.** The GL draw loop already computes everything a model draw needs
+  (material colour, plan sprite mapping, bones, doors, turret, damage, dents, colours per ped look). New
+  `Source/3D/vk_models.hpp/.cpp` holds the snapshot: one `Draw` per `glDrawElements` of the model program in the
+  colour pass — `{model, mesh, indexCount}`, a `Block` (17 vec4 rows + `mat4 mBones[32]` + `mat4 mAttachMatrix`)
+  and five texture indices. `models3d_draw.cpp` `CaptureModelDraw` fills it right before each draw from the program's
+  own uniform values (`glGetUniformfv` — new entry in `glFuncs`; the bone array read per element because the GLES
+  path returns only part of a matrix array from the array's location) and from the texture ids bound on units
+  0/2/3/10/11, looked up in a registry of the uploaded pixels (`RegisterTexture` in `UploadSpriteTextures` for the
+  sprite plan/rim/end/class textures and in `Ensure` for the sheets and the detail texture; `tex_rgba.cpp` keeps the
+  decoded pixels). Capture is armed only when a `vkmodels` request is pending (`Pass3D::BeginModelCapture`).
+- **One shader source, both compilers.** `shader/models.vert.glsl` / `models.frag.glsl` now carry their GL
+  declarations under `#ifndef REG2_VK_UNIFORMS`, with a Vulkan branch giving the attributes/outs their
+  `layout(location = …)` and the `CAMERA_GLSL`/`LIGHT_GLSL`/`LIGHTING_GLSL` markers become `#include`s; the vertex body
+  ends with the clip fix (`gl_Position.z` remap + Y flip). New `vulkan3d/model.vert.glsl`, `model.frag.glsl` and
+  `model_frame.glsl` (the `ModelFrame` block with every model uniform as a `#define`, the sheet at binding 1, the rim/
+  end/class strips and detail at 9..12, the shadow maps at 2..4 like the world pass, `ModelFrame` dynamic at 13);
+  `port/cmake3d.cmake` compiles and embeds `ModelVert`/`ModelFrag`.
+- **The Vulkan model pass** (`vk3d.cpp` `WorldShot`, `WorldParams::mWithModels`): model set layout + pipeline
+  (`BuildModelPipeline`: 16-float vertex format, culling off, depth test LESS + write, the colour pass's
+  SRC_ALPHA/ONE_MINUS_SRC_ALPHA blend), meshes built from the retained `PortModels3D::Get` data with the conversion
+  `BuildModel` uses, one vertex/index buffer for the pass (deduplicated per `(model, mesh)`), a 512-byte-strided
+  `ModelFrame` slice per draw, a descriptor set per distinct five-texture tuple, and the draws recorded after the
+  world in the colour render pass in the captured order. Model samplers: linear+mips clamp for sheets/detail,
+  NEAREST mag + linear mips for upscaled sprite plans, the shadow sampler (nearest, no mips) for rim/end/class.
+- **Commands**: `vkmodels <png>` (Vulkan world + models) and `glmodels <png>` (the GL target right after the model
+  draw), plus debug switch `REG2_3D_MODELSHOTDBG=1`.
+- **Bugs found bringing it up**: the model textures were created but their uploads were not recorded in the command
+  buffer, so they stayed UNDEFINED and the fragment shader discarded everything (no model appeared until
+  `RecordWorldTextureUpload` was called for them); `glGetUniformfv` on the `uBones` array location returned only part
+  of the array on this GLES path, which collapsed every skinned body to a point — per-element locations fixed it.
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1
+  REG2_3D_NOPOST=1`, TPP at (44.5,102)): `glmodels` vs `vkmodels` — player's pedestrian (99 draws, skinned): mean
+  absolute **0.25/255**, 0.71 % of pixels above 8 (consecutive frames of the same backend differ by 0.28–0.47 mean,
+  the idle animation moves the arms between captures); `TESTCAR 1`: **0.11/255**; bubble (46): **0.36/255**; night
+  hour 22 with 16 lamp slots: **0.09/255** (0.54 %). `glworld` vs `vkworld` unchanged (**0.03/255**). The one visible
+  difference is a green tree *sprite card* — the sprite program's quad pass is V2 part 2. Windows (`llvm-mingw`) and
+  both Android APKs rebuilt green.

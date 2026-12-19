@@ -57,6 +57,8 @@ struct WorldParams
     float mFrame[23][4];
     std::vector<unsigned char> mDynLights;
     std::vector<unsigned char> mLampSlots;
+    // V2: draw the captured GL model draws (PortVkModels, vk_models.cpp) after the world (the `vkmodels` command).
+    bool mWithModels;
 };
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath);
 } // namespace PortVk3D

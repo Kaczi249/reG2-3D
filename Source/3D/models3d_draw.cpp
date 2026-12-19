@@ -2,6 +2,9 @@
 
 #include "reg2_shaders_text.hpp"
 #include "scene_shader.hpp"
+#if defined(REG2_VK3D)
+#include "vk_models.hpp"
+#endif
 
 #include "models3d.hpp"
 #include "pass3d.hpp"
@@ -176,6 +179,9 @@ GLint uRimTex, uEndTex, uRimOn, uRimBand;
 GLint uClassTex;
 GLint uBumper, uDetail;
 GLint uBones, uSkinned;
+// V2: the model program's bone array, one location per element. The Vulkan capture reads each matrix with its
+// own location: glGetUniformfv on the array's location returns only part of the array on the GLES path here.
+GLint uBoneLocs[32];
 // A weapon in a body's hand: the weapon model's own vertices are laid onto the hand's joint matrix instead of
 // being skinned (the weapon has no rig of its own) — `uAttachMatrix` is the hand's skinning matrix.
 GLint uAttach, uAttachMatrix;
@@ -1459,6 +1465,12 @@ bool Ensure(const GLFuncs& gl)
     uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
     uShadowPush = PortShader::Uniform(gl, sProgram, "uShadowPush");
     uBones = PortShader::Uniform(gl, sProgram, "uBones");
+    for (int i = 0; i < 32; i++)
+    {
+        char boneName[32];
+        snprintf(boneName, sizeof(boneName), "uBones[%d]", i);
+        uBoneLocs[i] = PortShader::Uniform(gl, sProgram, boneName);
+    }
     uSkinned = PortShader::Uniform(gl, sProgram, "uSkinned");
     uAttach = PortShader::Uniform(gl, sProgram, "uAttach");
     uAttachMatrix = PortShader::Uniform(gl, sProgram, "uAttachMatrix");
@@ -1473,6 +1485,13 @@ bool Ensure(const GLFuncs& gl)
         if (sSheets[i].mLoaded)
         {
             fprintf(stderr, "[render3d] sheet %s: %dx%d\n", sheetPaths[i], sSheets[i].mWidth, sSheets[i].mHeight);
+#if defined(REG2_VK3D)
+            if (!sSheets[i].mPixels.empty())
+            {
+                PortVkModels::RegisterTexture(sSheets[i].mId, &sSheets[i].mPixels[0], sSheets[i].mWidth,
+                                              sSheets[i].mHeight, PortVkModels::kLinearMips);
+            }
+#endif
         }
     }
     {
@@ -1482,6 +1501,13 @@ bool Ensure(const GLFuncs& gl)
         if (sDetailTex.mLoaded)
         {
             fprintf(stderr, "[render3d] detail %s: %dx%d\n", detailPath, sDetailTex.mWidth, sDetailTex.mHeight);
+#if defined(REG2_VK3D)
+            if (!sDetailTex.mPixels.empty())
+            {
+                PortVkModels::RegisterTexture(sDetailTex.mId, &sDetailTex.mPixels[0], sDetailTex.mWidth,
+                                              sDetailTex.mHeight, PortVkModels::kLinearMips);
+            }
+#endif
         }
     }
     gl.glGenVertexArrays(1, &sVao);
@@ -2880,6 +2906,11 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pPixels);
         gl.glGenerateMipmap(GL_TEXTURE_2D);
         SetSpriteTexParams(gl, upscaled);
+#if defined(REG2_VK3D)
+        // The Vulkan model pass (V2) samples the same bytes with the same filter.
+        PortVkModels::RegisterTexture(*pId, pPixels, uploadW, uploadH,
+                                      upscaled ? PortVkModels::kSpriteMips : PortVkModels::kNearest);
+#endif
     };
     upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId, true);
     if (!pEntry->mRimSource.empty() && pEntry->mRimW > 0)
@@ -2902,6 +2933,10 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+#if defined(REG2_VK3D)
+        PortVkModels::RegisterTexture(pEntry->mClassId, &pEntry->mClassSource[0], pEntry->mSourceW,
+                                      pEntry->mSourceH, PortVkModels::kNearest);
+#endif
     }
     pEntry->mScale = scaleUsed;
     if (getenv("REG2_3D_CARTEXDBG"))
@@ -4256,6 +4291,94 @@ static const float kNearFadeEnd = 0.86f;
 // few car lengths ahead while the trees and the crane mast stood at the end of the street. There is no far fade now:
 // the far plane and the frustum are what bounds the view, like the level's own tiles.
 
+#if defined(REG2_VK3D)
+namespace
+{
+// V2 of docs-3d/VULKAN-3D.md: snapshot one model draw for the Vulkan model pass. Everything the GL program has is
+// read back from the program itself (so the Vulkan pass sees the same material colour, bones, door hinge, plan
+// rectangle… the GL path computed) and the five texture units' bound ids are looked up in the registry.
+void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
+{
+    PortVkModels::Draw draw;
+    memset(&draw, 0, sizeof(draw));
+    draw.mModel = model;
+    draw.mMesh = mesh;
+    draw.mIndexCount = indexCount;
+    const GLuint program = sProgram.mId;
+    auto read = [&](GLint loc, int count, float* pDst) {
+        for (int i = 0; i < count; i++)
+        {
+            pDst[i] = 0.0f;
+        }
+        if (loc >= 0)
+        {
+            gl.glGetUniformfv(program, loc, pDst);
+        }
+    };
+    float* pRows = &draw.mBlock.mRows[0][0];
+    read(uOffset, 3, pRows + 0 * 4 + 0);
+    read(uScale, 1, pRows + 0 * 4 + 3);
+    read(uAngle, 1, pRows + 1 * 4 + 0);
+    read(uProne, 1, pRows + 1 * 4 + 1);
+    read(uShadowPass, 1, pRows + 1 * 4 + 2);
+    read(uShadowPush, 1, pRows + 1 * 4 + 3);
+    read(uTilt, 2, pRows + 2 * 4 + 0);
+    read(uDoorLift, 1, pRows + 2 * 4 + 2);
+    read(uSkinned, 1, pRows + 2 * 4 + 3);
+    read(uAttach, 1, pRows + 3 * 4 + 0);
+    read(uDoorAngle, 1, pRows + 3 * 4 + 1);
+    read(uTurretAngle, 1, pRows + 3 * 4 + 2);
+    read(uFade, 1, pRows + 3 * 4 + 3);
+    read(uDent, 4, pRows + 4 * 4 + 0);
+    read(uPlanSize, 3, pRows + 5 * 4 + 0);
+    read(uPlanPaint, 1, pRows + 5 * 4 + 3);
+    read(uDoorHinge, 2, pRows + 6 * 4 + 0);
+    read(uTurretPivot, 2, pRows + 6 * 4 + 2);
+    read(uColour, 3, pRows + 7 * 4 + 0);
+    read(uCrack, 1, pRows + 7 * 4 + 3);
+    read(uHasTexture, 1, pRows + 8 * 4 + 0);
+    read(uPlanTex, 1, pRows + 8 * 4 + 1);
+    read(uDamage, 1, pRows + 8 * 4 + 2);
+    read(uLampBroken, 1, pRows + 8 * 4 + 3);
+    read(uWreck, 1, pRows + 9 * 4 + 0);
+    read(uGlass, 1, pRows + 9 * 4 + 1);
+    read(uSelfLit, 1, pRows + 9 * 4 + 2);
+    read(uMetal, 1, pRows + 9 * 4 + 3);
+    read(uGrime, 1, pRows + 10 * 4 + 0);
+    read(uCloth, 1, pRows + 10 * 4 + 1);
+    read(uGlow, 1, pRows + 10 * 4 + 2);
+    read(uSpecStrength, 1, pRows + 10 * 4 + 3);
+    read(uShininess, 1, pRows + 11 * 4 + 0);
+    read(uBumper, 1, pRows + 11 * 4 + 1);
+    read(uRimOn, 1, pRows + 11 * 4 + 2);
+    read(uGlowColour, 3, pRows + 12 * 4 + 0);
+    read(uPaint, 3, pRows + 13 * 4 + 0);
+    read(uPlanRect, 4, pRows + 14 * 4 + 0);
+    read(uPlanTexel, 2, pRows + 15 * 4 + 0);
+    read(uRimBand, 3, pRows + 16 * 4 + 0);
+    for (int b = 0; b < PortVkModels::kMaxBones; b++)
+    {
+        read(uBoneLocs[b], 16, &draw.mBlock.mBones[b][0]);
+    }
+    read(uAttachMatrix, 16, draw.mBlock.mAttachMatrix);
+    // The texture units the model program samples: 0 = sheet or plan sprite, 2 = rim strip, 3 = end strip,
+    // 10 = class map, 11 = detail.
+    GLint previousActive = 0;
+    gl.glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActive);
+    static const int sUnits[PortVkModels::kTextureSlots] = {0, 2, 3, 10, 11};
+    for (int i = 0; i < PortVkModels::kTextureSlots; i++)
+    {
+        gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + sUnits[i]));
+        GLint bound = 0;
+        gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
+        draw.mTextures[i] = PortVkModels::FindTexture(static_cast<unsigned int>(bound));
+    }
+    gl.glActiveTexture(static_cast<GLenum>(previousActive));
+    PortVkModels::AddDraw(draw);
+}
+} // namespace
+#endif
+
 void Draw(const GLFuncs& gl)
 {
     if (!sReady || sInstances.empty())
@@ -5368,6 +5491,12 @@ void Draw(const GLFuncs& gl)
             gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                                      reinterpret_cast<const void*>(sizeof(float) * 12));
             gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+#if defined(REG2_VK3D)
+            if (colorPass && PortVkModels::Capturing())
+            {
+                CaptureModelDraw(gl, instance.mModel, static_cast<int>(m), range.mIndexCount);
+            }
+#endif
             const int before = dbg ? (int)gl.glGetError() : 0;
             gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
             if (dbg)
@@ -5456,6 +5585,12 @@ void Draw(const GLFuncs& gl)
                         gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                                                  reinterpret_cast<const void*>(sizeof(float) * 12));
                         gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+#if defined(REG2_VK3D)
+                        if (colorPass && PortVkModels::Capturing())
+                        {
+                            CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
+                        }
+#endif
                         gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
                     }
                     gl.glUniform1f(uAttach, 0.0f);

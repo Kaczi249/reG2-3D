@@ -14,7 +14,7 @@ namespace PortMipTexture
 {
 Texture Load(const GLFuncs& gl, const char* path)
 {
-    Texture texture = {0, 0, 0, false};
+    Texture texture = {0, 0, 0, false, {}};
     // SDL's IO so the sheets load from the APK's assets on Android, where stdio cannot reach them.
     SDL_IOStream* pIo = SDL_IOFromFile(path, "rb");
     if (!pIo)
@@ -59,6 +59,7 @@ Texture Load(const GLFuncs& gl, const char* path)
     texture.mWidth = static_cast<int>(size[0]);
     texture.mHeight = static_cast<int>(size[1]);
     texture.mLoaded = true;
+    texture.mPixels.swap(pixels);
     fprintf(stderr, "[atlas] %s: %dx%d\n", path, texture.mWidth, texture.mHeight);
     return texture;
 }

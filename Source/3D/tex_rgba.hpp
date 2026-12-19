@@ -7,6 +7,8 @@
 
 #include "gl_funcs.hpp"
 
+#include <vector>
+
 namespace PortMipTexture
 {
 struct Texture
@@ -15,6 +17,8 @@ struct Texture
     int mWidth;
     int mHeight;
     bool mLoaded;
+    // The decoded pixels (RGBA, top row first): the Vulkan model pass (vk_models.cpp) uploads the same bytes.
+    std::vector<unsigned char> mPixels;
 };
 
 // Loads `path` and uploads it as a mipmapped texture. A missing or malformed file leaves mLoaded false and the id 0,

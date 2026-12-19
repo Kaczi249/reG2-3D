@@ -4,6 +4,7 @@
 
 #if defined(REG2_VK3D)
 #include "vk3d.hpp"
+#include "vk_models.hpp"
 #endif
 
 #include "gl_renderer.hpp"
@@ -2743,6 +2744,47 @@ bool DumpWorldTarget(const char* pPath)
 }
 } // namespace
 
+#if defined(REG2_VK3D)
+namespace
+{
+// The Vulkan shot's inputs for this frame: the same camera, sky and lighting the GL draws are handed (vksky,
+// vkworld, vkmodels).
+void FillWorldParams(PortVk3D::WorldParams* pVk)
+{
+    *pVk = PortVk3D::WorldParams();
+    pVk->mSky = CurrentSkyParams();
+    GetWorldFrameValues(pVk->mFrame);
+    // The shadow texels stay as the frame's values: V3 renders the sun's far/near maps and the lamp atlas from them
+    // (zero when REG2_3D_NOSHADOWMAPS or the maps are off). No reflection target until V4, and the GL debug views
+    // (cut/pos/shadow/lampShadow) off.
+    pVk->mFrame[14][1] = 0.0f; // uReflectionClipOn
+    pVk->mFrame[14][2] = 0.0f; // uReflectionClipZ
+    pVk->mFrame[14][3] = 0.0f; // uReflectionOn
+    pVk->mFrame[15][3] = 0.0f; // uLampPass (the colour pass)
+    pVk->mFrame[22][0] = 0.0f; // uCutView
+    pVk->mFrame[22][1] = 0.0f; // uPosView
+    pVk->mFrame[22][2] = 0.0f; // uShadowView
+    pVk->mFrame[22][3] = 0.0f; // uLampShadowView
+    DynLightTable(&pVk->mDynLights);
+    LampSlotTable(&pVk->mLampSlots);
+    pVk->mWithModels = false;
+}
+} // namespace
+#endif
+
+void BeginModelCapture()
+{
+#if defined(REG2_VK3D)
+    // vkmodels: the model draw loop snapshots every draw of this frame's model pass for the Vulkan model pass.
+    const bool pending = PortTestApi::VkModelsPending();
+    PortVkModels::SetCapture(pending);
+    if (pending)
+    {
+        PortVkModels::BeginFrame();
+    }
+#endif
+}
+
 void PumpWorldShots()
 {
     char path[1024];
@@ -2751,22 +2793,8 @@ void PumpWorldShots()
     if (path[0])
     {
 #if defined(REG2_VK3D)
-        PortVk3D::WorldParams vk = {};
-        vk.mSky = CurrentSkyParams();
-        GetWorldFrameValues(vk.mFrame);
-        // The shadow texels stay as the frame's values: V3 renders the sun's far/near maps and the lamp atlas from
-        // them (zero when REG2_3D_NOSHADOWMAPS or the maps are off). No reflection target until V4, and the GL debug
-        // views (cut/pos/shadow/lampShadow) off.
-        vk.mFrame[14][1] = 0.0f; // uReflectionClipOn
-        vk.mFrame[14][2] = 0.0f; // uReflectionClipZ
-        vk.mFrame[14][3] = 0.0f; // uReflectionOn
-        vk.mFrame[15][3] = 0.0f; // uLampPass (the colour pass)
-        vk.mFrame[22][0] = 0.0f; // uCutView
-        vk.mFrame[22][1] = 0.0f; // uPosView
-        vk.mFrame[22][2] = 0.0f; // uShadowView
-        vk.mFrame[22][3] = 0.0f; // uLampShadowView
-        DynLightTable(&vk.mDynLights);
-        LampSlotTable(&vk.mLampSlots);
+        PortVk3D::WorldParams vk;
+        FillWorldParams(&vk);
         const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
         fprintf(stderr, "[vk3d] world %dx%d -> %s (%s)\n", sWidth, sHeight, path, ok ? "ok" : "failed");
         PortTestApi::VkWorldDone(ok, path);
@@ -2780,6 +2808,53 @@ void PumpWorldShots()
     {
         const bool ok = DumpWorldTarget(path);
         PortTestApi::GlWorldDone(ok, path);
+    }
+}
+
+void PumpModelShots()
+{
+#if defined(REG2_VK3D)
+    PortVkModels::SetCapture(false);
+#endif
+    char path[1024];
+    PortTestApi::TakeVkModels(path, sizeof(path));
+    if (path[0])
+    {
+#if defined(REG2_VK3D)
+        // vkmodels: the Vulkan world + model pass over the draws captured in this frame's model draw loop.
+        PortVk3D::WorldParams vk;
+        FillWorldParams(&vk);
+        vk.mWithModels = true;
+        const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, path);
+        fprintf(stderr, "[vk3d] models %d draws %dx%d -> %s (%s)\n", PortVkModels::DrawCount(), sWidth, sHeight,
+                path, ok ? "ok" : "failed");
+        if (getenv("REG2_3D_MODELSHOTDBG"))
+        {
+            // What the capture held: the draws, the screenshots' texture table and the first skinned draw's bones
+            // (the default of a rigid mesh is 0; a skinned body must carry its own joint matrices).
+            int skinned = 0;
+            for (int d = 0; d < PortVkModels::DrawCount(); d++)
+            {
+                const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(d);
+                if (pDraw && pDraw->mBlock.mRows[2][3] > 0.5f)
+                {
+                    skinned++;
+                }
+            }
+            fprintf(stderr, "[vk3d] model capture: %d draws (%d skinned), %d textures\n", PortVkModels::DrawCount(),
+                    skinned, PortVkModels::TextureCount());
+        }
+        PortTestApi::VkModelsDone(ok, path);
+#else
+        PortTestApi::VkModelsDone(false, path);
+#endif
+    }
+    // glmodels: the GL 3D target right after the model draw (before the post pass and the HUD).
+    PortTestApi::TakeGlModels(path, sizeof(path));
+    if (path[0])
+    {
+        const bool ok = DumpWorldTarget(path);
+        PortTestApi::GlModelsDone(ok, path);
     }
 }
 

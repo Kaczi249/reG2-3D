@@ -200,3 +200,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   by the colour pass; shadow maps keep GL's clip Y (only Z remapped); `REG2_3D_NOMODELSHADOW=1` makes the GL depth
   passes skip models for the comparison; `glworld` vs `vkworld` 0.15/255 day, 0.04/255 night, 0.48/255 with 16 lamp
   slots active (edges only).
+- 283: Vulkan V2 part 1 — the model program's meshes: capture of the GL model draw loop (`vk_models.cpp`: uniforms
+  via `glGetUniformfv` per bone element, five texture units + registry of uploaded pixels), `shader/models.*.glsl`
+  made dual-compiler, `vulkan3d/model.vert/frag.glsl` + `model_frame.glsl` (dynamic `ModelFrame` block),
+  `BuildModelPipeline` and the model draws after the world in `WorldShot`; commands `vkmodels`/`glmodels`; ped
+  0.25/255, car 0.11/255, night 0.09/255 mean; sprite cards/flames/effects remain for V2 part 2.

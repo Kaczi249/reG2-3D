@@ -1,0 +1,54 @@
+// The model pass's per-draw block (V2 of docs-3d/VULKAN-3D.md): every uniform the GL model program sets for one
+// draw (models3d_draw.cpp), packed into 17 vec4 rows plus the bones and the attach matrix. The rows are filled by
+// the capture in vk_models.cpp from the values the GL path had at its glDrawElements; the members carry an `m`
+// prefix so no macro name can collide with a member. The camera, sun and shadow uniforms come from the same
+// WorldFrame block the world pass reads (world_frame.glsl, included first).
+layout(set = 0, binding = 13, std140) uniform ModelFrame
+{
+    vec4 mRows[17];
+    mat4 mBones[32];
+    mat4 mAttachMatrix;
+} mf;
+
+#define uOffset (mf.mRows[0].xyz)
+#define uScale (mf.mRows[0].w)
+#define uAngle (mf.mRows[1].x)
+#define uProne (mf.mRows[1].y)
+#define uShadowPass (mf.mRows[1].z)
+#define uShadowPush (mf.mRows[1].w)
+#define uTilt (mf.mRows[2].xy)
+#define uDoorLift (mf.mRows[2].z)
+#define uSkinned (mf.mRows[2].w)
+#define uAttach (mf.mRows[3].x)
+#define uDoorAngle (mf.mRows[3].y)
+#define uTurretAngle (mf.mRows[3].z)
+#define uFade (mf.mRows[3].w)
+#define uDent (mf.mRows[4])
+#define uPlanSize (mf.mRows[5].xyz)
+#define uPlanPaint (mf.mRows[5].w)
+#define uDoorHinge (mf.mRows[6].xy)
+#define uTurretPivot (mf.mRows[6].zw)
+#define uColour (mf.mRows[7].xyz)
+#define uCrack (mf.mRows[7].w)
+#define uHasTexture (mf.mRows[8].x)
+#define uPlanTex (mf.mRows[8].y)
+#define uDamage (mf.mRows[8].z)
+#define uLampBroken (mf.mRows[8].w)
+#define uWreck (mf.mRows[9].x)
+#define uGlass (mf.mRows[9].y)
+#define uSelfLit (mf.mRows[9].z)
+#define uMetal (mf.mRows[9].w)
+#define uGrime (mf.mRows[10].x)
+#define uCloth (mf.mRows[10].y)
+#define uGlow (mf.mRows[10].z)
+#define uSpecStrength (mf.mRows[10].w)
+#define uShininess (mf.mRows[11].x)
+#define uBumper (mf.mRows[11].y)
+#define uRimOn (mf.mRows[11].z)
+#define uGlowColour (mf.mRows[12].xyz)
+#define uPaint (mf.mRows[13].xyz)
+#define uPlanRect (mf.mRows[14])
+#define uPlanTexel (mf.mRows[15].xy)
+#define uRimBand (mf.mRows[16].xyz)
+#define uBones (mf.mBones)
+#define uAttachMatrix (mf.mAttachMatrix)

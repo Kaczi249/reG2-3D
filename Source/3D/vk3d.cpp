@@ -7,13 +7,19 @@
 #include "pass3d.hpp"
 #include "world3d.hpp"
 #include "scene_shader.hpp"
+// V2 (docs-3d/VULKAN-3D.md): the captured model draws and the retained model meshes they name.
+#include "models3d.hpp"
+#include "vk_models.hpp"
 
 #include <SDL3/SDL.h>
 #include <SDL3/SDL_vulkan.h>
 
+#include <array>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <utility>
 #include <vector>
 
 // The entry points are all loaded through SDL's Vulkan support (SDL_Vulkan_LoadLibrary): no import library, no
@@ -63,6 +69,8 @@ namespace
     X(PFN_vkCmdBlitImage, vkCmdBlitImage)                  \
     X(PFN_vkCmdBindDescriptorSets, vkCmdBindDescriptorSets) \
     X(PFN_vkCmdBindVertexBuffers, vkCmdBindVertexBuffers)  \
+    X(PFN_vkCmdBindIndexBuffer, vkCmdBindIndexBuffer)      \
+    X(PFN_vkCmdDrawIndexed, vkCmdDrawIndexed)              \
     X(PFN_vkUpdateDescriptorSets, vkUpdateDescriptorSets)  \
     X(PFN_vkCreateDescriptorSetLayout, vkCreateDescriptorSetLayout) \
     X(PFN_vkDestroyDescriptorSetLayout, vkDestroyDescriptorSetLayout) \
@@ -337,14 +345,18 @@ struct WorldTexture
     unsigned int mMips = 1;
 };
 
-bool CreateWorldTexture(const unsigned char* pPixels, int width, int height, WorldTexture* pOut)
+bool CreateWorldTexture(const unsigned char* pPixels, int width, int height, WorldTexture* pOut,
+                        bool mipMapped = true)
 {
     pOut->mWidth = static_cast<unsigned int>(width);
     pOut->mHeight = static_cast<unsigned int>(height);
     unsigned int mips = 1;
-    for (unsigned int m = static_cast<unsigned int>(width > height ? width : height); m > 1; m >>= 1)
+    if (mipMapped)
     {
-        mips++;
+        for (unsigned int m = static_cast<unsigned int>(width > height ? width : height); m > 1; m >>= 1)
+        {
+            mips++;
+        }
     }
     pOut->mMips = mips;
     VkImageCreateInfo info = {};
@@ -993,6 +1005,22 @@ struct WorldObjects
     VkSampler mShadowSampler = VK_NULL_HANDLE;
     VkBuffer mShadowFrameBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mShadowFrameMemory = VK_NULL_HANDLE;
+    // V2: the model pass — the captured GL model draws (vk_models.cpp) with their own set layout, pipeline and
+    // per-draw frame slices.
+    VkDescriptorSetLayout mModelSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout mModelLayout = VK_NULL_HANDLE;
+    VkPipeline mModelPipeline = VK_NULL_HANDLE;
+    VkShaderModule mModelVert = VK_NULL_HANDLE;
+    VkShaderModule mModelFrag = VK_NULL_HANDLE;
+    VkSampler mModelLinearSampler = VK_NULL_HANDLE;
+    VkSampler mModelSpriteSampler = VK_NULL_HANDLE;
+    VkBuffer mModelBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mModelMemory = VK_NULL_HANDLE;
+    VkBuffer mModelVertexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mModelVertexMemory = VK_NULL_HANDLE;
+    VkBuffer mModelIndexBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mModelIndexMemory = VK_NULL_HANDLE;
+    std::vector<WorldTexture> mModelTextures;
 
     ~WorldObjects()
     {
@@ -1011,6 +1039,20 @@ struct WorldObjects
         {
             DestroyWorldTexture(&mTiles[i]);
         }
+        if (mModelPipeline) { sVk.vkDestroyPipeline(sDevice, mModelPipeline, nullptr); }
+        if (mModelVert) { sVk.vkDestroyShaderModule(sDevice, mModelVert, nullptr); }
+        if (mModelFrag) { sVk.vkDestroyShaderModule(sDevice, mModelFrag, nullptr); }
+        if (mModelLinearSampler) { sVk.vkDestroySampler(sDevice, mModelLinearSampler, nullptr); }
+        if (mModelSpriteSampler) { sVk.vkDestroySampler(sDevice, mModelSpriteSampler, nullptr); }
+        if (mModelBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBuffer, nullptr); }
+        if (mModelMemory) { sVk.vkFreeMemory(sDevice, mModelMemory, nullptr); }
+        if (mModelVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mModelVertexBuffer, nullptr); }
+        if (mModelVertexMemory) { sVk.vkFreeMemory(sDevice, mModelVertexMemory, nullptr); }
+        if (mModelIndexBuffer) { sVk.vkDestroyBuffer(sDevice, mModelIndexBuffer, nullptr); }
+        if (mModelIndexMemory) { sVk.vkFreeMemory(sDevice, mModelIndexMemory, nullptr); }
+        for (size_t i = 0; i < mModelTextures.size(); i++) { DestroyWorldTexture(&mModelTextures[i]); }
+        if (mModelLayout) { sVk.vkDestroyPipelineLayout(sDevice, mModelLayout, nullptr); }
+        if (mModelSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mModelSetLayout, nullptr); }
         if (mShadowSunPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowSunPipeline, nullptr); }
         if (mShadowLampPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowLampPipeline, nullptr); }
         if (mShadowSampler) { sVk.vkDestroySampler(sDevice, mShadowSampler, nullptr); }
@@ -1197,6 +1239,129 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     return pipeline;
 }
 
+// The model pass's samplers: clamp to edge, no anisotropy. Linear mag/min with trilinear mips for the sheets and
+// the detail texture, NEAREST mag with linear mips for the upscaled sprite plan (the GL path's own two settings);
+// the rim, end and class strips use the shadow sampler (nearest, no mips, clamp).
+bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler)
+{
+    VkSamplerCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = magFilter;
+    info.minFilter = VK_FILTER_LINEAR;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.anisotropyEnable = VK_FALSE;
+    info.compareEnable = VK_FALSE;
+    info.minLod = 0.0f;
+    info.maxLod = VK_LOD_CLAMP_NONE;
+    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
+}
+
+// The model program's pipeline (shader/models.vert.glsl + models.frag.glsl in Vulkan flavour): the GL vertex format
+// (pos, nrm, uv, 4 joints, 4 weights = 16 floats), culling off like the GL pass, depth test LESS + write, and the
+// colour pass's blend (SRC_ALPHA / ONE_MINUS_SRC_ALPHA, alpha ONE / ONE_MINUS_SRC_ALPHA) for the body fade.
+VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag)
+{
+    VkPipelineShaderStageCreateInfo stages[2] = {};
+    stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+    stages[0].module = vert;
+    stages[0].pName = "main";
+    stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+    stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+    stages[1].module = frag;
+    stages[1].pName = "main";
+    VkVertexInputBindingDescription binding = {};
+    binding.binding = 0;
+    binding.stride = sizeof(float) * 16;
+    binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+    VkVertexInputAttributeDescription attributes[5] = {};
+    attributes[0].location = 0;
+    attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[0].offset = 0;
+    attributes[1].location = 1;
+    attributes[1].format = VK_FORMAT_R32G32B32_SFLOAT;
+    attributes[1].offset = sizeof(float) * 3;
+    attributes[2].location = 2;
+    attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
+    attributes[2].offset = sizeof(float) * 6;
+    attributes[3].location = 3;
+    attributes[3].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[3].offset = sizeof(float) * 8;
+    attributes[4].location = 4;
+    attributes[4].format = VK_FORMAT_R32G32B32A32_SFLOAT;
+    attributes[4].offset = sizeof(float) * 12;
+    VkPipelineVertexInputStateCreateInfo vertexInput = {};
+    vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+    vertexInput.vertexBindingDescriptionCount = 1;
+    vertexInput.pVertexBindingDescriptions = &binding;
+    vertexInput.vertexAttributeDescriptionCount = 5;
+    vertexInput.pVertexAttributeDescriptions = attributes;
+    VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
+    inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+    inputAssembly.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+    VkPipelineViewportStateCreateInfo viewportState = {};
+    viewportState.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+    viewportState.viewportCount = 1;
+    viewportState.scissorCount = 1;
+    VkPipelineRasterizationStateCreateInfo raster = {};
+    raster.sType = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+    raster.polygonMode = VK_POLYGON_MODE_FILL;
+    raster.cullMode = VK_CULL_MODE_NONE;
+    raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+    raster.lineWidth = 1.0f;
+    VkPipelineMultisampleStateCreateInfo multisample = {};
+    multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+    multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
+    VkPipelineDepthStencilStateCreateInfo depthStencil = {};
+    depthStencil.sType = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+    depthStencil.depthTestEnable = VK_TRUE;
+    depthStencil.depthWriteEnable = VK_TRUE;
+    depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
+    VkPipelineColorBlendAttachmentState blendAttachment = {};
+    blendAttachment.blendEnable = VK_TRUE;
+    blendAttachment.srcColorBlendFactor = VK_BLEND_FACTOR_SRC_ALPHA;
+    blendAttachment.dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAttachment.colorBlendOp = VK_BLEND_OP_ADD;
+    blendAttachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+    blendAttachment.dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA;
+    blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
+    blendAttachment.colorWriteMask =
+        VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendStateCreateInfo blend = {};
+    blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+    blend.attachmentCount = 1;
+    blend.pAttachments = &blendAttachment;
+    const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
+    VkPipelineDynamicStateCreateInfo dynamic = {};
+    dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+    dynamic.dynamicStateCount = 2;
+    dynamic.pDynamicStates = dynamicStates;
+    VkGraphicsPipelineCreateInfo pipelineInfo = {};
+    pipelineInfo.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+    pipelineInfo.stageCount = 2;
+    pipelineInfo.pStages = stages;
+    pipelineInfo.pVertexInputState = &vertexInput;
+    pipelineInfo.pInputAssemblyState = &inputAssembly;
+    pipelineInfo.pViewportState = &viewportState;
+    pipelineInfo.pRasterizationState = &raster;
+    pipelineInfo.pMultisampleState = &multisample;
+    pipelineInfo.pDepthStencilState = &depthStencil;
+    pipelineInfo.pColorBlendState = &blend;
+    pipelineInfo.pDynamicState = &dynamic;
+    pipelineInfo.layout = layout;
+    pipelineInfo.renderPass = renderPass;
+    pipelineInfo.subpass = 0;
+    VkPipeline pipeline = VK_NULL_HANDLE;
+    if (sVk.vkCreateGraphicsPipelines(sDevice, VK_NULL_HANDLE, 1, &pipelineInfo, nullptr, &pipeline) != VK_SUCCESS)
+    {
+        return VK_NULL_HANDLE;
+    }
+    return pipeline;
+}
+
 VkPipeline BuildWorldSkyPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert,
                                  VkShaderModule frag)
 {
@@ -1283,6 +1448,9 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     WorldObjects o;
+    // V2: the captured GL model draws (vk_models.cpp) drawn after the world in the colour pass.
+    const int modelDrawCount = params.mWithModels ? PortVkModels::DrawCount() : 0;
+    const bool haveModels = modelDrawCount > 0;
 
     // Textures: every tile the level uses, the water specular map, and a 1x1 dummy standing in for every sampler the
     // V1 pass does not read (the shadow maps and the reflection) and for a flat-colour draw.
@@ -1695,6 +1863,54 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("shadow pipeline layout failed");
         return false;
     }
+    if (haveModels)
+    {
+        // V2 model set: 0 WorldFrame, 1 sheet/plan, 2..4 the shadow maps, 5 water spec, 6 reflection, 7 DynLights,
+        // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
+        VkDescriptorSetLayoutBinding modelBindings[14] = {};
+        modelBindings[0].binding = 0;
+        modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        modelBindings[0].descriptorCount = 1;
+        modelBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        static const int sSamplerBindings[10] = {1, 2, 3, 4, 5, 6, 9, 10, 11, 12};
+        for (int i = 0; i < 10; i++)
+        {
+            modelBindings[sSamplerBindings[i]].binding = static_cast<unsigned int>(sSamplerBindings[i]);
+            modelBindings[sSamplerBindings[i]].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            modelBindings[sSamplerBindings[i]].descriptorCount = 1;
+            modelBindings[sSamplerBindings[i]].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        for (int b = 0; b < 2; b++)
+        {
+            const int binding = 7 + b;
+            modelBindings[binding].binding = static_cast<unsigned int>(binding);
+            modelBindings[binding].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+            modelBindings[binding].descriptorCount = 1;
+            modelBindings[binding].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
+        }
+        modelBindings[13].binding = 13;
+        modelBindings[13].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        modelBindings[13].descriptorCount = 1;
+        modelBindings[13].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
+        VkDescriptorSetLayoutCreateInfo modelSetInfo = {};
+        modelSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
+        modelSetInfo.bindingCount = 14;
+        modelSetInfo.pBindings = modelBindings;
+        if (sVk.vkCreateDescriptorSetLayout(sDevice, &modelSetInfo, nullptr, &o.mModelSetLayout) != VK_SUCCESS)
+        {
+            Log("model descriptor set layout failed");
+            return false;
+        }
+        VkPipelineLayoutCreateInfo modelLayoutInfo = {};
+        modelLayoutInfo.sType = VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+        modelLayoutInfo.setLayoutCount = 1;
+        modelLayoutInfo.pSetLayouts = &o.mModelSetLayout;
+        if (sVk.vkCreatePipelineLayout(sDevice, &modelLayoutInfo, nullptr, &o.mModelLayout) != VK_SUCCESS)
+        {
+            Log("model pipeline layout failed");
+            return false;
+        }
+    }
     VkPushConstantRange skyRange = {};
     skyRange.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     skyRange.offset = 0;
@@ -1736,6 +1952,23 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         if (!o.mShadowSunPipeline || !o.mShadowLampPipeline)
         {
             Log("shadow pipeline failed");
+            return false;
+        }
+    }
+    if (haveModels)
+    {
+        o.mModelVert = ShaderModule(kModelVertSpv);
+        o.mModelFrag = ShaderModule(kModelFragSpv);
+        if (!o.mModelVert || !o.mModelFrag || !CreateModelSampler(VK_FILTER_LINEAR, &o.mModelLinearSampler) ||
+            !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler))
+        {
+            Log("model shader/sampler failed");
+            return false;
+        }
+        o.mModelPipeline = BuildModelPipeline(o.mRenderPass, o.mModelLayout, o.mModelVert, o.mModelFrag);
+        if (!o.mModelPipeline)
+        {
+            Log("model pipeline failed");
             return false;
         }
     }
@@ -1894,20 +2127,177 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         visibleBatches++;
     }
 
+    // V2: the model pass over the captured GL model draws. The meshes come from the retained model data
+    // (PortModels3D, the same conversion BuildModel does), every draw's ModelFrame block goes into one slice of a
+    // dynamic uniform buffer, and the textures are the bytes the GL path uploaded (vk_models.cpp).
+    struct ModelDrawRange
+    {
+        unsigned int mFirstIndex;
+        int mGroup;
+    };
+    std::vector<ModelDrawRange> modelRanges(static_cast<size_t>(modelDrawCount));
+    std::vector<std::array<int, PortVkModels::kTextureSlots>> modelGroupKeys;
+    const unsigned int kModelSlice = 512;
+    const unsigned int kModelBlockBytes = static_cast<unsigned int>(sizeof(PortVkModels::Block));
+    const unsigned int kModelStride = ((kModelBlockBytes + kModelSlice - 1u) / kModelSlice) * kModelSlice;
+    int modelSetCount = 0;
+    if (haveModels)
+    {
+        std::map<std::pair<int, int>, std::pair<unsigned int, unsigned int>> meshRanges;
+        std::map<std::array<int, PortVkModels::kTextureSlots>, int> groupIndex;
+        std::vector<unsigned int> indices;
+        std::vector<float> vertices;
+        std::vector<unsigned char> blocks(static_cast<size_t>(modelDrawCount) * kModelStride, 0);
+        int usable = 0;
+        for (int i = 0; i < modelDrawCount; i++)
+        {
+            modelRanges[static_cast<size_t>(i)].mFirstIndex = 0;
+            modelRanges[static_cast<size_t>(i)].mGroup = -1;
+            const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(i);
+            if (!pDraw)
+            {
+                continue;
+            }
+            const PortModels3D::Model* pModel = PortModels3D::Get(pDraw->mModel);
+            if (!pModel || pDraw->mMesh < 0 || static_cast<size_t>(pDraw->mMesh) >= pModel->mMeshes.size())
+            {
+                continue;
+            }
+            const PortModels3D::Mesh& mesh = pModel->mMeshes[static_cast<size_t>(pDraw->mMesh)];
+            if (mesh.mPos.empty() || mesh.mIdx.empty() || pDraw->mIndexCount <= 0)
+            {
+                continue;
+            }
+            memcpy(&blocks[static_cast<size_t>(i) * kModelStride], &pDraw->mBlock, kModelBlockBytes);
+            const std::pair<int, int> meshKey(pDraw->mModel, pDraw->mMesh);
+            auto meshIt = meshRanges.find(meshKey);
+            if (meshIt == meshRanges.end())
+            {
+                const unsigned int vertexBase = static_cast<unsigned int>(vertices.size() / 16u);
+                const size_t vertexCount = mesh.mPos.size() / 3u;
+                vertices.reserve(vertices.size() + vertexCount * 16u);
+                for (size_t v = 0; v < vertexCount; v++)
+                {
+                    const float px = mesh.mPos[v * 3 + 0];
+                    const float py = mesh.mPos[v * 3 + 1];
+                    const float pz = mesh.mPos[v * 3 + 2];
+                    const bool haveNrm = mesh.mNrm.size() > v * 3 + 2;
+                    const float nx = haveNrm ? mesh.mNrm[v * 3 + 0] : 0.0f;
+                    const float ny = haveNrm ? mesh.mNrm[v * 3 + 1] : 0.0f;
+                    const float nz = haveNrm ? mesh.mNrm[v * 3 + 2] : 1.0f;
+                    const bool haveUv = mesh.mUv.size() > v * 2 + 1;
+                    const float u = haveUv ? mesh.mUv[v * 2 + 0] : 0.0f;
+                    const float w = haveUv ? mesh.mUv[v * 2 + 1] : 0.0f;
+                    const float values[16] = {px,
+                                              py,
+                                              pz,
+                                              nx,
+                                              ny,
+                                              nz,
+                                              u,
+                                              w,
+                                              mesh.mJoints.size() > v * 4 + 0
+                                                  ? static_cast<float>(mesh.mJoints[v * 4 + 0])
+                                                  : -1.0f,
+                                              mesh.mJoints.size() > v * 4 + 1
+                                                  ? static_cast<float>(mesh.mJoints[v * 4 + 1])
+                                                  : -1.0f,
+                                              mesh.mJoints.size() > v * 4 + 2
+                                                  ? static_cast<float>(mesh.mJoints[v * 4 + 2])
+                                                  : -1.0f,
+                                              mesh.mJoints.size() > v * 4 + 3
+                                                  ? static_cast<float>(mesh.mJoints[v * 4 + 3])
+                                                  : -1.0f,
+                                              mesh.mWeights.size() > v * 4 + 0 ? mesh.mWeights[v * 4 + 0] : 0.0f,
+                                              mesh.mWeights.size() > v * 4 + 1 ? mesh.mWeights[v * 4 + 1] : 0.0f,
+                                              mesh.mWeights.size() > v * 4 + 2 ? mesh.mWeights[v * 4 + 2] : 0.0f,
+                                              mesh.mWeights.size() > v * 4 + 3 ? mesh.mWeights[v * 4 + 3] : 0.0f};
+                    vertices.insert(vertices.end(), values, values + 16);
+                }
+                const unsigned int firstIndex = static_cast<unsigned int>(indices.size());
+                indices.reserve(indices.size() + mesh.mIdx.size());
+                for (size_t k = 0; k < mesh.mIdx.size(); k++)
+                {
+                    indices.push_back(vertexBase + mesh.mIdx[k]);
+                }
+                meshIt = meshRanges
+                             .emplace(meshKey, std::make_pair(firstIndex, static_cast<unsigned int>(mesh.mIdx.size())))
+                             .first;
+            }
+            modelRanges[static_cast<size_t>(i)].mFirstIndex = meshIt->second.first;
+            std::array<int, PortVkModels::kTextureSlots> texKey;
+            for (int t = 0; t < PortVkModels::kTextureSlots; t++)
+            {
+                texKey[static_cast<size_t>(t)] = pDraw->mTextures[t];
+            }
+            auto groupIt = groupIndex.find(texKey);
+            if (groupIt == groupIndex.end())
+            {
+                const int group = static_cast<int>(modelGroupKeys.size());
+                groupIndex.emplace(texKey, group);
+                modelGroupKeys.push_back(texKey);
+                modelRanges[static_cast<size_t>(i)].mGroup = group;
+            }
+            else
+            {
+                modelRanges[static_cast<size_t>(i)].mGroup = groupIt->second;
+            }
+            usable++;
+        }
+        modelSetCount = static_cast<int>(modelGroupKeys.size());
+        if (usable > 0 && !vertices.empty() && !indices.empty())
+        {
+            const unsigned int vertexBytes = static_cast<unsigned int>(vertices.size() * sizeof(float));
+            const unsigned int indexBytes = static_cast<unsigned int>(indices.size() * sizeof(unsigned int));
+            const unsigned int blockBytes = static_cast<unsigned int>(blocks.size());
+            if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mModelVertexBuffer,
+                                  &o.mModelVertexMemory) ||
+                !UploadBuffer(o.mModelVertexBuffer, o.mModelVertexMemory, &vertices[0], vertexBytes) ||
+                !CreateHostBuffer(indexBytes, VK_BUFFER_USAGE_INDEX_BUFFER_BIT, &o.mModelIndexBuffer,
+                                  &o.mModelIndexMemory) ||
+                !UploadBuffer(o.mModelIndexBuffer, o.mModelIndexMemory, &indices[0], indexBytes) ||
+                !CreateHostBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mModelBuffer,
+                                  &o.mModelMemory) ||
+                !UploadBuffer(o.mModelBuffer, o.mModelMemory, &blocks[0], blockBytes))
+            {
+                Log("model buffers failed");
+                return false;
+            }
+            const int textureCount = PortVkModels::TextureCount();
+            o.mModelTextures.resize(static_cast<size_t>(textureCount));
+            for (int t = 0; t < textureCount; t++)
+            {
+                const PortVkModels::TextureView view = PortVkModels::GetTexture(t);
+                if (!view.mPixels ||
+                    !CreateWorldTexture(view.mPixels, view.mWidth, view.mHeight,
+                                        &o.mModelTextures[static_cast<size_t>(t)],
+                                        view.mFilter != PortVkModels::kNearest))
+                {
+                    Log("model texture failed");
+                    return false;
+                }
+            }
+        }
+        else
+        {
+            modelSetCount = 0;
+        }
+    }
+
     // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
-    // The shadow pass has the same number of sets under its own layout (dynamic frame buffer), so the pool holds
-    // both families.
+    // The shadow pass has the same number of sets under its own layout (dynamic frame buffer), and the model pass
+    // one set per distinct five-texture tuple, so the pool holds all three families.
     const int setCount = tileCount + 1;
     VkDescriptorPoolSize poolSizes[3] = {};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = static_cast<unsigned int>(5 * setCount);
+    poolSizes[0].descriptorCount = static_cast<unsigned int>(5 * setCount + 3 * modelSetCount);
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = static_cast<unsigned int>(12 * setCount);
+    poolSizes[1].descriptorCount = static_cast<unsigned int>(12 * setCount + 10 * modelSetCount);
     poolSizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
-    poolSizes[2].descriptorCount = static_cast<unsigned int>(setCount);
+    poolSizes[2].descriptorCount = static_cast<unsigned int>(setCount + modelSetCount);
     VkDescriptorPoolCreateInfo poolInfo = {};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.maxSets = static_cast<unsigned int>(2 * setCount);
+    poolInfo.maxSets = static_cast<unsigned int>(2 * setCount + modelSetCount);
     poolInfo.poolSizeCount = 3;
     poolInfo.pPoolSizes = poolSizes;
     if (sVk.vkCreateDescriptorPool(sDevice, &poolInfo, nullptr, &o.mDescriptorPool) != VK_SUCCESS)
@@ -1940,10 +2330,25 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             }
         }
     }
+    std::vector<VkDescriptorSet> modelSets(static_cast<size_t>(modelSetCount), VK_NULL_HANDLE);
+    for (int s = 0; s < modelSetCount; s++)
+    {
+        VkDescriptorSetAllocateInfo allocateInfo = {};
+        allocateInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO;
+        allocateInfo.descriptorPool = o.mDescriptorPool;
+        allocateInfo.descriptorSetCount = 1;
+        allocateInfo.pSetLayouts = &o.mModelSetLayout;
+        if (sVk.vkAllocateDescriptorSets(sDevice, &allocateInfo, &modelSets[static_cast<size_t>(s)]) != VK_SUCCESS)
+        {
+            Log("model descriptor set failed");
+            return false;
+        }
+    }
     VkDescriptorBufferInfo frameInfo = {o.mFrameBuffer, 0, frameBytes};
     VkDescriptorBufferInfo dynInfo = {o.mDynBuffer, 0, dynBytes};
     VkDescriptorBufferInfo lampInfo = {o.mLampBuffer, 0, lampBytes};
     VkDescriptorBufferInfo shadowFrameInfo = {o.mShadowFrameBuffer, 0, static_cast<unsigned int>(sizeof(params.mFrame))};
+    VkDescriptorBufferInfo modelFrameInfo = {o.mModelBuffer, 0, static_cast<unsigned int>(sizeof(PortVkModels::Block))};
     for (int s = 0; s < setCount; s++)
     {
         const VkImageView tileView = s < tileCount ? o.mTiles[static_cast<size_t>(s)].mView : o.mDummy.mView;
@@ -2045,6 +2450,82 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         shadowWrites[8].pBufferInfo = &lampInfo;
         sVk.vkUpdateDescriptorSets(sDevice, 9, shadowWrites, 0, nullptr);
     }
+    for (int s = 0; s < modelSetCount; s++)
+    {
+        const std::array<int, PortVkModels::kTextureSlots>& texKey = modelGroupKeys[static_cast<size_t>(s)];
+        VkDescriptorImageInfo sheetInfo = {o.mShadowSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        auto modelTextureInfo = [&](int textureIndex, VkSampler defaultSampler) {
+            VkDescriptorImageInfo info = {defaultSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            if (textureIndex >= 0 && static_cast<size_t>(textureIndex) < o.mModelTextures.size())
+            {
+                const PortVkModels::TextureView view = PortVkModels::GetTexture(textureIndex);
+                VkSampler sampler = o.mShadowSampler;
+                if (view.mFilter == PortVkModels::kLinearMips)
+                {
+                    sampler = o.mModelLinearSampler;
+                }
+                else if (view.mFilter == PortVkModels::kSpriteMips)
+                {
+                    sampler = o.mModelSpriteSampler;
+                }
+                info = {sampler, o.mModelTextures[static_cast<size_t>(textureIndex)].mView,
+                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            }
+            return info;
+        };
+        VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
+                                           VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo nearInfo = {o.mShadowSampler, o.mNearView ? o.mNearView : o.mDummy.mView,
+                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo lampShadowInfo = {o.mShadowSampler,
+                                                o.mLampShadowView ? o.mLampShadowView : o.mDummy.mView,
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo reflectionInfo = {o.mShadowSampler, o.mDummy.mView,
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        const VkImageView sheetView =
+            texKey[0] >= 0 && static_cast<size_t>(texKey[0]) < o.mModelTextures.size()
+                ? o.mModelTextures[static_cast<size_t>(texKey[0])].mView
+                : o.mDummy.mView;
+        sheetInfo.imageView = sheetView;
+        VkWriteDescriptorSet writes[14] = {};
+        auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
+            writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[index].dstSet = modelSets[static_cast<size_t>(s)];
+            writes[index].dstBinding = static_cast<unsigned int>(binding);
+            writes[index].descriptorCount = 1;
+            writes[index].descriptorType = type;
+            writes[index].pBufferInfo = pInfo;
+        };
+        auto addImage = [&](int index, int binding, const VkDescriptorImageInfo* pInfo) {
+            writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[index].dstSet = modelSets[static_cast<size_t>(s)];
+            writes[index].dstBinding = static_cast<unsigned int>(binding);
+            writes[index].descriptorCount = 1;
+            writes[index].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[index].pImageInfo = pInfo;
+        };
+        addBuffer(0, 0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &frameInfo);
+        addImage(1, 1, &sheetInfo);
+        addImage(2, 2, &farInfo);
+        addImage(3, 3, &nearInfo);
+        addImage(4, 4, &lampShadowInfo);
+        addImage(5, 5, &waterInfo);
+        addImage(6, 6, &reflectionInfo);
+        addBuffer(7, 7, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &dynInfo);
+        addBuffer(8, 8, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, &lampInfo);
+        const VkDescriptorImageInfo rimInfo = modelTextureInfo(texKey[1], o.mShadowSampler);
+        const VkDescriptorImageInfo endInfo = modelTextureInfo(texKey[2], o.mShadowSampler);
+        const VkDescriptorImageInfo classInfo = modelTextureInfo(texKey[3], o.mShadowSampler);
+        const VkDescriptorImageInfo detailInfo = modelTextureInfo(texKey[4], o.mShadowSampler);
+        addImage(9, 9, &rimInfo);
+        addImage(10, 10, &endInfo);
+        addImage(11, 11, &classInfo);
+        addImage(12, 12, &detailInfo);
+        addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &modelFrameInfo);
+        sVk.vkUpdateDescriptorSets(sDevice, 14, writes, 0, nullptr);
+    }
 
     const unsigned int readbackBytes = static_cast<unsigned int>(width) * static_cast<unsigned int>(height) * 4u;
     if (!CreateReadback(readbackBytes, &o.mReadback, &o.mReadbackMemory))
@@ -2074,6 +2555,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     RecordWorldTextureUpload(o.mCommands, &o.mDummy);
     RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
+    for (size_t i = 0; i < o.mModelTextures.size(); i++)
+    {
+        RecordWorldTextureUpload(o.mCommands, &o.mModelTextures[i]);
+    }
 
     // V3: the shadow maps before the colour pass — depth-only draws of the same world batches: the sun's far and
     // near maps and each active lamp's atlas tile. Only the world casts; models join with the model pass.
@@ -2276,6 +2761,29 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(push), &push);
         sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
+    }
+    // V2: the models after the world, the same order the GL frame draws them in.
+    if (o.mModelPipeline && modelSetCount > 0 && o.mModelVertexBuffer && o.mModelIndexBuffer)
+    {
+        sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelPipeline);
+        VkDeviceSize modelVertexOffset = 0;
+        sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mModelVertexBuffer, &modelVertexOffset);
+        sVk.vkCmdBindIndexBuffer(o.mCommands, o.mModelIndexBuffer, 0, VK_INDEX_TYPE_UINT32);
+        for (int i = 0; i < modelDrawCount; i++)
+        {
+            const ModelDrawRange& range = modelRanges[static_cast<size_t>(i)];
+            const PortVkModels::Draw* pDraw = PortVkModels::GetDraw(i);
+            if (!pDraw || range.mGroup < 0)
+            {
+                continue;
+            }
+            VkDescriptorSet set = modelSets[static_cast<size_t>(range.mGroup)];
+            const uint32_t dynamicOffset = static_cast<uint32_t>(i) * kModelStride;
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mModelLayout, 0, 1, &set, 1,
+                                        &dynamicOffset);
+            sVk.vkCmdDrawIndexed(o.mCommands, static_cast<unsigned int>(pDraw->mIndexCount), 1, range.mFirstIndex, 0,
+                                 0);
+        }
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
 

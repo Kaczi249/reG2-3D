@@ -27,6 +27,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${ROOT}/Source/3D/pass3d.cpp
     ${ROOT}/Source/3D/scene_shader.cpp
     ${ROOT}/Source/3D/shader_common.cpp
+    ${ROOT}/Source/3D/vk_models.cpp
     ${ROOT}/Source/3D/tdsprites.cpp
     ${ROOT}/Source/3D/tex_rgba.cpp
     ${ROOT}/Source/3D/world3d.cpp)
@@ -139,8 +140,10 @@ if(TARGET gta2gl)
         # main bodies), the same files the GL path embeds as strings: the include root is Source/3D and every shared
         # file is a dependency of every SPIR-V output. world_frame.glsl holds the Vulkan frame block and is included by
         # the world stages.
-        set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl")
-        foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag)
+        set(REG2_VK_SHADER_DEPS ${REG2_SHADER_TEXT_DEPS} "${REG2_VK_SHADER_SOURCE_DIR}/world_frame.glsl"
+            "${REG2_VK_SHADER_SOURCE_DIR}/model_frame.glsl")
+        foreach(shader IN ITEMS SkyVert:sky.vert SkyFrag:sky.frag WorldVert:world.vert WorldFrag:world.frag
+                ModelVert:model.vert ModelFrag:model.frag)
             string(REPLACE ":" ";" parts "${shader}")
             list(GET parts 0 name)
             list(GET parts 1 file)

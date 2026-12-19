@@ -1,40 +1,91 @@
+#ifndef REG2_VK_UNIFORMS
 in vec3 aPos;
 in vec3 aNrm;
 in vec2 aUv;
 in vec4 aJoints;
 in vec4 aWeights;
+#else
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNrm;
+layout(location = 2) in vec2 aUv;
+layout(location = 3) in vec4 aJoints;
+layout(location = 4) in vec4 aWeights;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform mat4 uBones[32];
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uSkinned;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uAttach;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform mat4 uAttachMatrix;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uOffset;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uScale;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uAngle;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uProne;
+#endif
 // A car on a ramp leans with it: x is the pitch about the car's own lateral axis (nose up), y the roll about
 // its length (right flank up). Applied in the car's own frame, before the facing turn, so the body follows
 // the road whichever way it is pointed.
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uTilt;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uShadowPass;
+#endif
 // Depth passes only: a glass pane is pushed in towards the body it sits on, so the pane's own depth never
 // reaches the sun/lamp map above the paint under it (the pale bars along the roof rails and the bonnet), while
 // a canopy that IS the body's own surface still casts its silhouette.
+#ifndef REG2_VK_UNIFORMS
 uniform float uShadowPush;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uDamage;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uLampBroken;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uWreck;
+#endif
 // Damage on the body: the four corners the game's own damage flags mark, pushed in (front-right, front-left,
 // rear-right, rear-left), and the plan size of the model they are measured against.
+#ifndef REG2_VK_UNIFORMS
 uniform vec4 uDent;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uPlanSize;
+#endif
 // A door panel swinging open about its hinge (model space); zero on every mesh that is not a door.
+#ifndef REG2_VK_UNIFORMS
 uniform float uDoorAngle;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uDoorHinge;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uDoorLift;
+#endif
 // A turret (tank cannon, water cannon, machine gun): turned about its own pivot in model space by the game's
 // attached-sprite angle; zero on every mesh that is not part of a turret.
+#ifndef REG2_VK_UNIFORMS
 uniform float uTurretAngle;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uTurretPivot;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec3 vNrm;
 out vec3 vWorld;
 out vec2 vUv;
@@ -45,6 +96,16 @@ out vec3 vLocalNrm;
 out vec3 vPaintLocal;
 CAMERA_GLSL
 LIGHT_GLSL
+#else
+layout(location = 0) out vec3 vNrm;
+layout(location = 1) out vec3 vWorld;
+layout(location = 2) out vec2 vUv;
+layout(location = 3) out vec3 vLocal;
+layout(location = 4) out vec3 vLocalNrm;
+layout(location = 5) out vec3 vPaintLocal;
+#include "shader/camera.glsl"
+#include "shader/light.glsl"
+#endif
 void main()
 {
   float c = cos(uAngle), s = sin(uAngle);
@@ -194,4 +255,9 @@ void main()
 // 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
   gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :
                 (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
+#ifdef REG2_VK_UNIFORMS
+// The GL clip volume's depth range [-w, w] to Vulkan's [0, w] and the clip-Y convention (docs-3d/VULKAN-3D.md).
+  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+  gl_Position.y = -gl_Position.y;
+#endif
 }

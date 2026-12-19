@@ -271,6 +271,10 @@ void LampSlotTable(std::vector<unsigned char>* pOut);
 // The world-only shots of the Vulkan migration's V1 check: `vkworld` renders the Vulkan world pass and `glworld`
 // dumps the GL 3D target right after the world draw. Called once a frame right after PortWorld3D::Draw.
 void PumpWorldShots();
+// The model shots of V2: BeginModelCapture arms the capture (when `vkmodels` is pending) before the model draw,
+// PumpModelShots renders the Vulkan world + model pass and dumps `glmodels` right after the model draw.
+void BeginModelCapture();
+void PumpModelShots();
 
 void Shutdown();
 } // namespace PortPass3D
