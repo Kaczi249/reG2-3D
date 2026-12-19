@@ -64,7 +64,7 @@ void main()
     if (a < 0.004) { discard; }
     vec3 rgb = texel.rgb * uSpriteTint.rgb;
     if (uEmissive > 0.5) { oColour = vec4(rgb, a); return; }
-    vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0);
+    vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
     oColour = vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), a);
     return;
   }
@@ -78,6 +78,6 @@ void main()
   }
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same
   // picture as the ground it stands on, without any grade of its own.
-  vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0);
+  vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
   oColour = vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), 1.0);
 }

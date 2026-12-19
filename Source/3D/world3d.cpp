@@ -229,6 +229,9 @@ GLint uAoSides;
 GLint uAoUp;
 GLint uAoGrid;
 GLint uAo;
+// The game's per-face tile shade (SceneFaceShade in lighting.glsl): the top-down view's own face colours.
+GLint uFaceShades;
+GLint uFaceShadeRoof;
 int sTriangleCount;
 int TilesUploaded;
 
@@ -372,6 +375,8 @@ bool EnsureProgram(const GLFuncs& gl)
     uAoUp = PortShader::Uniform(gl, sProgram, "uAoUp");
     uAoGrid = PortShader::Uniform(gl, sProgram, "uAoGrid");
     uAo = PortShader::Uniform(gl, sProgram, "uAo");
+    uFaceShades = PortShader::Uniform(gl, sProgram, "uFaceShades");
+    uFaceShadeRoof = PortShader::Uniform(gl, sProgram, "uFaceShadeRoof");
 
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
@@ -2782,6 +2787,11 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1i(uAoUp, 11);
         gl.glUniform3f(uAoGrid, aoGrid[0], aoGrid[1], aoGrid[2]);
         gl.glUniform1f(uAo, aoStrength);
+        float faceShades[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+        float roofShade = 1.0f;
+        PortPass3D::FaceShades(faceShades, &roofShade);
+        gl.glUniform4f(uFaceShades, faceShades[0], faceShades[1], faceShades[2], faceShades[3]);
+        gl.glUniform1f(uFaceShadeRoof, roofShade);
     }
     gl.glActiveTexture(GL_TEXTURE0);
 

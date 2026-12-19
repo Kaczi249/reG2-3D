@@ -10,6 +10,40 @@
 #include "world3d_capture.hpp"
 
 #include "block_face.hpp"
+
+// Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev) — the top-down view's own face colours,
+// read here where MapRenderer.hpp is already the first include.
+namespace PortPass3D
+{
+bool FaceShades(float pSides[4], float* pRoof)
+{
+    const float unity[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    if (pSides)
+    {
+        memcpy(pSides, unity, sizeof(unity));
+    }
+    if (pRoof)
+    {
+        *pRoof = 1.0f;
+    }
+    if (!gpMapRenderer)
+    {
+        return false;
+    }
+    if (pSides)
+    {
+        pSides[0] = gpMapRenderer->mColourT1 / 255.0f;    // the -x (left on screen) face
+        pSides[1] = gpMapRenderer->mRightColour / 255.0f; // the +x face
+        pSides[2] = gpMapRenderer->mColourT3 / 255.0f;    // the -y (top) face
+        pSides[3] = gpMapRenderer->mColourT2 / 255.0f;    // the +y (bottom) face
+    }
+    if (pRoof)
+    {
+        *pRoof = gpMapRenderer->mDcolour / 255.0f;
+    }
+    return true;
+}
+} // namespace PortPass3D
 #include "gtx_0x106C.hpp"
 #include "map_0x370.hpp"
 #include "TileAnimManager.hpp"

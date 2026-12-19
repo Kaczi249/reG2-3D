@@ -805,6 +805,16 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     }
 
     const u8 shade = (u8)baseColour;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // REG2_3D_SHADEDBG: what shade the game gives its tiles (the face colours of MapRenderer::set_shading_lev).
+    if (getenv("REG2_3D_SHADEDBG"))
+    {
+        static int sShadeCount;
+        if ((sShadeCount++ % 500) == 0)
+        {
+            fprintf(stderr, "[shadedbg] flags %x shade %u\n", flags, (unsigned)shade);
+        }
+    }
     if (!(flags & FLAG_VERTEX_DIFFUSE))
     {
         const u32 diffuse = shade | (shade << 8) | (shade << 16) | 0xFF000000u;

@@ -26,7 +26,7 @@ std::vector<SpriteDraw> sReflectSpriteDraws;
 int sSeq;
 bool sCapturing;
 bool sHasReflectionFrame;
-float sReflectRows[24][4];
+float sReflectRows[26][4];
 std::vector<unsigned char> sReflectDynLights;
 std::vector<unsigned char> sReflectLampSlots;
 } // namespace
@@ -244,7 +244,7 @@ TextureView GetTexture(int index)
     view.mFilter = entry.mFilter;
     return view;
 }
-void SetReflectionFrame(const float rows[24][4], const std::vector<unsigned char>& dynLights,
+void SetReflectionFrame(const float rows[26][4], const std::vector<unsigned char>& dynLights,
                         const std::vector<unsigned char>& lampSlots)
 {
     memcpy(sReflectRows, rows, sizeof(sReflectRows));
@@ -265,7 +265,7 @@ void ClearReflectionFrame()
     sReflectLampSlots.clear();
 }
 
-void GetReflectionFrame(float rows[24][4], std::vector<unsigned char>* pDynLights,
+void GetReflectionFrame(float rows[26][4], std::vector<unsigned char>* pDynLights,
                         std::vector<unsigned char>* pLampSlots)
 {
     memcpy(rows, sReflectRows, sizeof(sReflectRows));

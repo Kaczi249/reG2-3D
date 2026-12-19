@@ -9902,3 +9902,44 @@ checked materials, bow, post and tyres, never the footprint). Added to `tools/au
   `tools/models/build_models.py` and writes GLBs the Blender pass then overwrites; it is dead weight in the pipeline
   and its `PROFILE` is the one global height curve the review described. Left alone this turn (nothing reads the
   output); dropping `--out` from the build is the cleanup to do next.
+
+## Turn 295 — the top-down side walls: the sun's face normal taken from the real top-down camera, and the game's face shade in the 3D
+
+After turn 294's height fix the user reported the remaining colour difference: **in the top-down view all the side
+walls are darker / shaded**. Measured with a settled pair (2D `shot` vs 3D `glmodels` at the same cell, hour 12, the
+2D game camera checked to be on the spot with `REG2_3D_CAMDBG=1`): the road and the pavements matched to **1.00**
+but the walls of a building south of the character were **2.02× brighter in the 3D** (2D 39.8 against 3D 80.3).
+
+**Cause 1 — the normal flip used a fake camera (`port/renderer/gl_renderer.cpp` kSceneFS).** The shared core's
+`uEye` in the top-down pass is deliberately not the real camera: `TopDownLighting` sets it 14 cells south and 14 up
+(`focus + (0, 14, 14)`, what the water's Fresnel and sky reflection were tuned with). The shader's "turn the face's
+normal towards the eye" step used that `uEye`, so **every wall within 14 cells of the character got flipped to face
+south**. At an afternoon sun (the sun in the north-west: `dir -0.604 -0.446 +0.660` at 14:30) every wall of the 2D
+frame was then shaded by `SceneSunTerm` (`uShadeLo` 0.50) while the 3D view — whose camera really is above — lit them
+(ndl 0.45 → shape 0.84).
+Fix: the scene shader takes its own `uFaceEye` uniform (`GLRenderer::SetFaceEye`, `PortPass3D::SetTopDownFaceEye`,
+called each top-down frame from `TopDownLighting` with the game camera's own position and `CurrentTopDownPose()`'s
+height: `mCurPos.mZ + 8` above the ground — the same straight-above camera turn 294 reads). `uEye` itself is left to
+the water and the fog. Wall measured: 39.8 → 48.6 (+22 %).
+
+**Cause 2 — the game's per-face tile shade is in the top-down view only.** `MapRenderer::set_shading_lev` (default
+15) gives every tile face a colour the 2D multiplies its art by: `mColourT1` (the −x face) 215, `mRightColour` (+x)
+150, `mColourT3` (−y) 170, `mColourT2` (+y) 195, `mDcolour` (lid) 205; the 2D's PIXEL_LIT formula then does
+`ambient × ao × s` in daylight (`uUnlitAmbient = 1`), `lamps × s²`, and no `s` on the ambient at night
+(`uUnlitAmbient = 0`). In the scene measured the **ground tiles are drawn 255 (unshaded) and only the vertical
+faces carry the shade** (the sampled base colours: 255 dominates, 150/205 for the faces). The 3D world had none of
+it, so its walls were 1/0.59–1/0.84 too bright.
+Fix: `PortPass3D::FaceShades` (in `world3d_bake.cpp`, next to the `MapRenderer.hpp` include) reads the five values
+back (`/255`) → frame rows **24** (`x −x, y +x, z −y, w +y`) and **25** (`x` the lid) of `world_frame.glsl`
+(`kWorldFrameRows` 26, `WorldParams::mFrame[26][4]`, the reflection rows with it) and the GL world's own
+`uFaceShades` / `uFaceShadeRoof`; `SceneFaceShade(n)` in `lighting.glsl` picks the face by the normal (horizontal
+faces 1.0 — the ground and the roofs are unshaded in the 2D), and `Shade(..., float shade)` applies it exactly as the
+2D does: `ambient × ao × mix(shade, 1, uNight) + lamps × mix(1, ao, 0.25) × shade²`. Models and sprites pass 1.0.
+
+**Measured after both fixes** (hour 12, cell 122,122, 2560×1440, 2D `shot` vs 3D `glmodels`): the wall 2D 49.1 / 3D
+49.0 (**0.999**), the pavement 1.02, the road 1.00, mean abs diff over the frame 9.83 → **5.76** (what is left is the
+HUD, the sprites, and one diagonal hazard-striped wall at 1.31 whose 2D colour is a diagonal shade the 3D takes
+from its dominant axis). Vulkan parity kept: `vkmodels`/`glmodels` 0.008/255, `vkpost`/`glpost` 0.03 (the frame rows
+moved to 26 on both sides). Debug: `REG2_3D_SHADEDBG=1` logs the game's tile base colours.
+- Linux, Windows and Android rebuilt.
+

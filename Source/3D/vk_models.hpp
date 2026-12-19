@@ -96,13 +96,13 @@ const SpriteDraw* GetCasterSpriteDraw(int index);
 int ReflectSpriteDrawCount();
 const SpriteDraw* GetReflectSpriteDraw(int index);
 
-// The reflection pass's frame values (the mirrored camera, the reflection clip): the same 24 rows as the colour
+// The reflection pass's frame values (the mirrored camera, the reflection clip): the same 26 rows as the colour
 // pass, captured while the GL reflection pass runs.
-void SetReflectionFrame(const float rows[24][4], const std::vector<unsigned char>& dynLights,
+void SetReflectionFrame(const float rows[26][4], const std::vector<unsigned char>& dynLights,
                         const std::vector<unsigned char>& lampSlots);
 bool HasReflectionFrame();
 void ClearReflectionFrame();
-void GetReflectionFrame(float rows[24][4], std::vector<unsigned char>* pDynLights,
+void GetReflectionFrame(float rows[26][4], std::vector<unsigned char>* pDynLights,
                         std::vector<unsigned char>* pLampSlots);
 
 // The GL textures the model pass samples, with the exact pixels the GL path uploaded.

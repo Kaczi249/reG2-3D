@@ -486,7 +486,7 @@ void main()
 // artist painted) throw the sun back, the dark ones (rubber, the shade under the car) do not. A specular map
 // built from the sprite's own luminance — SceneSpecularMap in the shared shader core.
   float shine = SceneSpecularMap(texel.rgb, uSpecStrength);
-  vec3 lit = Shade(albedo, vNrm, vWorld, vec3(shine), uShininess, 1.0);
+  vec3 lit = Shade(albedo, vNrm, vWorld, vec3(shine), uShininess, 1.0, 1.0);
 // The metallic sheen of a car's lacquer: the paint reflects the street it stands in — the sky above, the road
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the
 // colour of the metal) and strongest at a grazing view, which is the Fresnel a metal shows. It is added to the

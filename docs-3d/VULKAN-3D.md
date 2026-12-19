@@ -551,9 +551,14 @@ RGBA8 so the readback is GL/GLES-portable) → `PortPass3D::AoVolumeGeneration`/
 the generation moves, uploaded by the shot that built them). World set bindings **9** (`uAoSides`) and **10**
 (`uAoUp`; `REG2_VK_AO` in `vulkan3d/world.frag.glsl`), descriptor pool samplers 12 → 16 per set, and row **23** of
 `world_frame.glsl` / `GetWorldFrameValues`: `mAoGridStrength` xyz grid, w strength (0 = no AO → the shader returns 1.0
-without sampling). The frame block is 24 rows now (`kWorldFrameRows`, `WorldParams::mFrame`, the reflection frame rows).
+without sampling). The frame block grew to 24 rows then (26 after turn 295; `kWorldFrameRows`, `WorldParams::mFrame`, the reflection frame rows).
 Measured: `vkmodels`/`glmodels` 0.09/255 mean (0.234 % > 8), `vkpost`/`glpost` 0.081/255 (0.167 %); per-frame path 554
 frames in a 30 s window against 556 with AO off (no measurable cost); the top-down picture is unchanged (0.028/255).
+
+**Face shades (turn 295).** Rows **24** (`mFaceShades`: the game's per-face tile shade −x, +x, −y, +y) and **25**
+(`mFaceShadeRoof`) of `world_frame.glsl`, filled from `PortPass3D::FaceShades`; `SceneFaceShade` in `lighting.glsl`
+selects by the normal exactly as the top-down scene shader's `set_shading_lev` colours do (the frame block is 26 rows
+now). `vkmodels`/`glmodels` 0.008/255, `vkpost`/`glpost` 0.03.
 
 **Next:** persistent pipelines and descriptor sets, the shadow passes rendered once per frame instead of once per
 shot; then the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,

@@ -11,6 +11,7 @@
 #include "lighting3d.hpp"
 #include "testapi.hpp"
 
+
 #include <SDL3/SDL.h>
 
 #include <cstdio>
@@ -1031,6 +1032,15 @@ bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float 
         *pStrength = strength;
     }
     return strength > 0.0f && grid[0] > 1 && grid[1] > 1 && grid[2] > 1;
+}
+
+void SetTopDownFaceEye(float x, float y, float z)
+{
+    GLRenderer* pRenderer = Renderer();
+    if (pRenderer)
+    {
+        pRenderer->SetFaceEye(x, y, z);
+    }
 }
 
 unsigned int AoVolumeGeneration()
@@ -2852,6 +2862,16 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[23][1] = aoGrid[1];
     pRows[23][2] = aoGrid[2];
     pRows[23][3] = aoStrength;
+    // Row 24: the game's per-face tile shade (the top-down view's own face colours, MapRenderer::set_shading_lev) —
+    // x the -x face, y the +x, z the -y, w the +y; row 25: the lid's.
+    float shades[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+    float roofShade = 1.0f;
+    FaceShades(shades, &roofShade);
+    pRows[24][0] = shades[0];
+    pRows[24][1] = shades[1];
+    pRows[24][2] = shades[2];
+    pRows[24][3] = shades[3];
+    pRows[25][0] = roofShade;
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)

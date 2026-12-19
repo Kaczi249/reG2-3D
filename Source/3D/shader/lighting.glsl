@@ -50,7 +50,24 @@ uniform sampler3D uAoSides;
 uniform sampler3D uAoUp;
 uniform vec3 uAoGrid;
 uniform float uAo;
+// The game's per-face tile shade (MapRenderer::set_shading_lev): the top-down view multiplies every tile's art by
+// it, so the 3D world does too (SceneFaceShade below).
+uniform vec4 uFaceShades;
+uniform float uFaceShadeRoof;
 #endif
+
+// Turn 295: the shade the top-down view gives a tile face, from the same numbers (MapRenderer::set_shading_lev,
+// read back into uFaceShades / uFaceShadeRoof): the -x face mColourT1, +x mRightColour, -y mColourT3, +y mColourT2,
+// the lid mDcolour. A slope or a diagonal wall takes the face of its dominant axis. 1.0 without a map renderer.
+float SceneFaceShade(vec3 normal)
+{
+  vec3 a = abs(normal);
+// Horizontal surfaces are unshaded in the top-down view: the ground and the roofs are drawn 255, only the sides take
+// the face colours of set_shading_lev (measured: the road 1.00 in both views, the walls 0.59-0.84 in the 2D only).
+  if (a.z >= 0.75) { return 1.0; }
+  if (a.x >= a.y) { return normal.x > 0.0 ? uFaceShades.y : uFaceShades.x; }
+  return normal.y > 0.0 ? uFaceShades.w : uFaceShades.z;
+}
 
 // The ambient occlusion at a surface, the top-down view's own lookup (FaceOcclusion / Occlusion in
 // port/renderer/gl_renderer.cpp) driven by the 3D surface normal instead of the triangle's axis: the same half-block
@@ -92,7 +109,7 @@ float SceneOcclusion(vec3 normal, vec3 world)
 }
 #endif
 
-vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao)
+vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao, float shade)
 {
   vec3 n = normalize(normal);
 // Facing the eye, not gl_FrontFacing: the world's triangles carry a winding-derived normal whose sign is whatever
@@ -169,7 +186,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   lamps += min(spots, vec3(0.6));
   // Ambient occlusion with the top-down scene shader's own weights: the ambient takes all of it, the moving lights a
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.
-  vec3 light = ambient * ao + lamps * mix(1.0, ao, 0.25);
+// The top-down view's own face shade (SceneFaceShade), applied as that shader applies it: the ambient takes it in
+// daylight and not at night (unlitAmbient = 1 - uNight, the game's light scale), the lamps take it squared.
+  vec3 light = ambient * ao * mix(shade, 1.0, uNight) + lamps * mix(1.0, ao, 0.25) * shade * shade;
 // The sun's shape on this surface, and the shadow that goes with it (SceneSunTerm in the shared core): 1.0 on a
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;

@@ -148,6 +148,7 @@ const char* kSceneFS =
     "uniform vec3 uAmbient;\n"
     "vec3 gHaze;\n"
     "uniform float uUnlitAmbient;\n"
+    "uniform vec3 uFaceEye;\n"
     "layout(std140) uniform Lights\n"
     "{\n"
     "    vec4 uLightPos[MAX_LIGHTS];\n" // xyz, radius
@@ -344,7 +345,7 @@ const char* kSceneFS =
     "            : vFace > 1.5 ? vec3(-1.0, 0.0, 0.0) : vFace > 0.5 ? vec3(1.0, 0.0, 0.0) : cross(worldDx, worldDy);\n"
     "    if (dot(wn, wn) < 1e-18) { wn = vec3(0.0, 0.0, 1.0); }\n"
     "    wn = normalize(wn);\n"
-    "    if (dot(wn, uEye - vWorld) < 0.0) { wn = -wn; }\n"
+    "    if (dot(wn, uFaceEye - vWorld) < 0.0) { wn = -wn; }\n"
     "    gFacetNormal = wn;\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
     "#ifdef SCENE_SHADOW\n"
@@ -671,7 +672,9 @@ GLRenderer::GLRenderer()
       mDownProgram(0), mBlurProgram(0), mComposeProgram(0), mVao(0), mVbo(0), mLightUbo(0), mSamplerNearest(0), mSamplerLinear(0),
       mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
       mOffsetX(0.5f - 1.0f / 2048.0f), mOffsetY(0.5f - 1.0f / 2048.0f), mSampleShift(1.0f / 1024.0f), mNumLights(0),
-      mAmbient{255.0f, 255.0f, 255.0f}, mUnlitAmbient(0.0f), mOccTex(0), mAoTex{0, 0}, mAoFbo(0), mAoGrid{1, 1, 1}, mAoStrength(0.0f),
+      mAmbient{255.0f, 255.0f, 255.0f}, mUnlitAmbient(0.0f),
+      // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+      mFaceEye{0.0f, 0.0f, 1000.0f}, mOccTex(0), mAoTex{0, 0}, mAoFbo(0), mAoGrid{1, 1, 1}, mAoStrength(0.0f),
       // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
       mAoGeneration(0),
       mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mDrawCalls(0), mUploads(0), mVertices(0)
@@ -830,6 +833,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mNumLights = gl.glGetUniformLocation(sp.mId, "uNumLights");
         sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
         sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
+        sp.mFaceEye = gl.glGetUniformLocation(sp.mId, "uFaceEye");
         sp.mLightGrid = gl.glGetUniformLocation(sp.mId, "uLightGrid");
         sp.mAoGrid = gl.glGetUniformLocation(sp.mId, "uAoGrid");
         sp.mAo = gl.glGetUniformLocation(sp.mId, "uAo");
@@ -2046,6 +2050,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform4f(sp.mLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
         gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
         gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
+        gl.glUniform3f(sp.mFaceEye, mFaceEye[0], mFaceEye[1], mFaceEye[2]);
         static const char* sAoDebug = getenv("GTA2_AO_DEBUG");
         gl.glUniform1f(sp.mAo, mAoStrength);
         gl.glUniform1i(sp.mAoDebug, sAoDebug && atoi(sAoDebug) ? 1 : 0);

@@ -8092,6 +8092,26 @@ void TopDownLighting()
     }
     const GLFuncs& gl = PortPass3D::Funcs();
     const PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), SpriteZ(pSprite) + kFocusHeight};
+    // Turn 295: the eye the tile shader turns a face's normal towards is the game's own top-down camera — straight
+    // above the screen's centre, mCurPos.mZ + 8 above the ground (CurrentTopDownPose). It used to be the shared
+    // core's uEye, a fake camera 14 cells south and up, which turned every wall within 14 cells of the character to
+    // face south: with the sun in the north (an afternoon) every wall of the 2D view came out in shade while the 3D
+    // view, whose camera really is above, lit them. uEye itself stays the fake one for the water's sky reflection.
+    {
+        const TopDownPose pose = CurrentTopDownPose();
+        const float faceX = gViewCamera ? gViewCamera->mCurPos.mX.ToFloat() : focus.mX;
+        const float faceY = gViewCamera ? gViewCamera->mCurPos.mY.ToFloat() : focus.mY;
+        PortPass3D::SetTopDownFaceEye(faceX, faceY, pose.mHeight);
+        if (getenv("REG2_3D_CAMDBG"))
+        {
+            static int sFaceCount;
+            if ((sFaceCount++ % 60) == 0)
+            {
+                fprintf(stderr, "[faceeye] %.2f %.2f %.2f (focus %.2f %.2f)\n", faceX, faceY, pose.mHeight, focus.mX,
+                        focus.mY);
+            }
+        }
+    }
     UpdateLighting(focus);
     GatherFrameLights(focus, sLevelLight);
     {

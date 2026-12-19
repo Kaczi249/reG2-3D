@@ -240,3 +240,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 295: car pipeline review checked against `build_car.py` (side profiles, contour parts, door art, fastback/bubble/
   hypercar, bow/post all already there); new plan-fidelity column `plan` in `carcheck.py` (`plan_iou`, 0.909–0.990,
   mean 0.958, gate 0.90, 83 cars 0 flagged).
+- 295: top-down side walls — the face-normal flip takes the real top-down camera (`uFaceEye`, not the core's fake
+  14-cell-south `uEye`) and the 3D world applies the game's per-face tile shade (`SceneFaceShade`, frame rows 24/25),
+  so a wall measures 0.999 between the 2D and 3D frames (was 1.61); frame diff 9.83 → 5.76.

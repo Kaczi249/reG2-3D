@@ -266,7 +266,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 // The frame's values as the world shaders see them: 24 vec4 rows in the order of the WorldFrame block in
 // Source/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
-constexpr int kWorldFrameRows = 24;
+constexpr int kWorldFrameRows = 26;
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
 
 // The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own
@@ -277,6 +277,13 @@ bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float 
 // textures): a generation that changes when the renderer re-bakes them, and the volume's RGBA8 texels. The Vulkan
 // cache reads again only when the generation moves.
 unsigned int AoVolumeGeneration();
+// Turn 295: the eye the top-down scene shader turns a surface's normal towards (kSceneFS's wn): the game's own
+// top-down camera (CurrentTopDownPose), not the shared core's fake uEye.
+void SetTopDownFaceEye(float x, float y, float z);
+// Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev): the top-down view multiplies its tile art
+// by it (pSides: x the -x face, y the +x, z the -y, w the +y; *pRoof the lid), so the 3D world does too. 0..1.
+// False (all 1) when there is no map renderer yet.
+bool FaceShades(float pSides[4], float* pRoof);
 bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3]);
 
 // The two std140 light tables exactly as UploadLight writes them into the GL blocks (DynLights, LampSlots), for the

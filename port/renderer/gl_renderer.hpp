@@ -61,6 +61,20 @@ class GLRenderer : public IRenderer
     }
     f32 AoVolumeStrength() const { return mAoStrength; }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The eye the scene shader turns a surface's normal towards (kSceneFS's wn): the top-down camera, straight above
+    // the screen's centre (the game's own top-down camera). It used to be the shared core's uEye — a fake camera 14
+    // cells south and up — which turned every wall within 14 cells south of the character to face south, so at an
+    // afternoon sun (in the north) every wall in the 2D view came out in shade (turn 295).
+    void SetFaceEye(f32 x, f32 y, f32 z)
+    {
+        if (mFaceEye[0] == x && mFaceEye[1] == y && mFaceEye[2] == z)
+        {
+            return;
+        }
+        mFaceEye[0] = x, mFaceEye[1] = y, mFaceEye[2] = z;
+        mStateValid = false;
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // The baked volumes' generation (bumped whenever SetOcclusion rebuilds them) and a readback of one of them, for the
     // Vulkan 3D backend: it uploads the same two volumes as 3D images instead of sampling the GL ones.
     s32 AoGeneration() const { return mAoGeneration; }
@@ -223,6 +237,9 @@ class GLRenderer : public IRenderer
         GLuint mId;
         GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
         GLint mLightGrid, mAoGrid, mAo, mAoDebug;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+        // Where the top-down view's faces are turned to (SetFaceEye): the true top-down camera, straight above.
+        GLint mFaceEye;
         // reG2-3D: the shared core's water (this draw is a water tile) and its clock.
         GLint mWaterTile, mTime;
         // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
@@ -349,6 +366,7 @@ class GLRenderer : public IRenderer
     s32 mNumLights;
     f32 mAmbient[3];
     f32 mUnlitAmbient;
+    f32 mFaceEye[3];
     // Ambient occlusion (SetOcclusion): the map's blocks as a 3D texture, the occlusion baked from them for the four
     // sides and for up (kAoBakeFS), the grid of the baked volumes, and the strength, 0 when off.
     GLuint mOccTex;
