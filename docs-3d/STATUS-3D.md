@@ -8855,7 +8855,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     0.21–0.37/255 mean) and the **per-frame composite** (turn 289: `REG2_3D_VULKANFRAME=1` renders the Vulkan picture
     every frame and draws it into the game's target in place of the GL one; composed `shot` 0.53/255 mean) and the
     **V5 world cache** (turn 290: tiles, water map, dummy texel and the world vertex buffer kept across shots, keyed by
-    the bake generation; per-frame path 259 → 646 frames in 60 s) are in:
+    the bake generation; per-frame path 259 → 646 frames in 60 s) and the **shadow map cache** (turn 291: the two sun
+    maps, the lamp atlas, their render pass, framebuffers and sampler kept across shots; 658 frames in 60 s, without
+    shadow maps 783 — the passes themselves, not their allocation, are the cost) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8863,8 +8865,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: the rest of the per-shot objects (shadow map images, pipelines, descriptor sets, the reflection
-    target) made persistent, the shared-image hand-off instead of the readback, then Vulkan by default.
+    Remaining: the per-shot pipelines and descriptor sets made persistent (and the shadow passes rendered once per
+    frame rather than once per shot), the shared-image hand-off instead of the readback, then Vulkan by default with
+    the GL passes retired.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -9715,5 +9718,25 @@ twice a frame with the per-frame path on (the reflection shot and the colour sho
   0.31 — same as before the cache.
 - Next: the per-shot shadow map images (two 8192² D32 maps and the lamp atlas, now allocated every shot), the
   pipelines and descriptor sets, then the shared-image hand-off.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 291 — Vulkan V5 part 2: the shadow map cache
+
+Every shot still allocated the two 8192² D32 sun maps, the 4×4 lamp atlas, their render pass, three framebuffers and
+the shadow sampler — half a gigabyte of images per shot, twice a frame with the per-frame path on.
+
+- **The cache (`vk3d.cpp`).** `ShotShadowCache` (`EnsureShadowMaps`, `DestroyShadowCache`, freed in `Shutdown`) holds
+  the far/near sun maps, the lamp atlas, the depth-only render pass, the three framebuffers and the sampler, keyed by
+  the (far, near, lamp) size triple the frame rows ask for (0 = off). Each shot renders into them again (the passes
+  clear; the maps' `initialLayout` is `UNDEFINED` so the reused image needs no transition back). `WorldObjects`
+  borrows them (`mShadowCacheBorrowed`); the shadow sampler is the cache's own (the old `CreateShadowSampler` helper
+  is gone).
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1 REG2_3D_WATERREFLECT=1`,
+  hidden run): 658 frames in 60 s (646 before). With `REG2_3D_NOSHADOWMAPS=1` the same run does 783 — so the shadow
+  passes themselves (rendered twice per frame: the reflection shot and the colour shot) cost ~16 %, their allocation
+  almost nothing. Night (hour 22, 16 lamp slots): `vkmodels`/`glmodels` 0.44–1.4/255 (lamp flicker between frames),
+  `vkpost`/`glpost` 0.081/255, 0.14 % > 8.
+- Next: persistent pipelines and descriptor sets, and rendering the shadow maps once per frame instead of once per
+  shot; then the shared-image hand-off.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 

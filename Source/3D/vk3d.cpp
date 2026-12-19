@@ -719,6 +719,175 @@ bool EnsureWorldVertexBuffer(unsigned int totalVertices, bool* pFresh)
     return true;
 }
 
+// V5 part 2: the shadow maps (the sun's far and near maps and the 4x4 lamp atlas), their render pass, framebuffers
+// and sampler — allocated once per (far, near, lamp) size triple and kept across shots; each shot renders into them
+// again (the passes clear), WorldObjects borrows the handles.
+struct ShotShadowCache
+{
+    bool mValid = false;
+    int mFarSize = 0;
+    int mNearSize = 0;
+    int mLampSize = 0;
+    VkImage mFarImage = VK_NULL_HANDLE;
+    VkImage mNearImage = VK_NULL_HANDLE;
+    VkImage mLampImage = VK_NULL_HANDLE;
+    VkDeviceMemory mFarMemory = VK_NULL_HANDLE;
+    VkDeviceMemory mNearMemory = VK_NULL_HANDLE;
+    VkDeviceMemory mLampMemory = VK_NULL_HANDLE;
+    VkImageView mFarView = VK_NULL_HANDLE;
+    VkImageView mNearView = VK_NULL_HANDLE;
+    VkImageView mLampView = VK_NULL_HANDLE;
+    VkFramebuffer mFarFramebuffer = VK_NULL_HANDLE;
+    VkFramebuffer mNearFramebuffer = VK_NULL_HANDLE;
+    VkFramebuffer mLampFramebuffer = VK_NULL_HANDLE;
+    VkRenderPass mRenderPass = VK_NULL_HANDLE;
+    VkSampler mSampler = VK_NULL_HANDLE;
+};
+ShotShadowCache sShadowCache;
+
+void DestroyShadowCache()
+{
+    if (!sDevice)
+    {
+        return;
+    }
+    if (sShadowCache.mFarFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mFarFramebuffer, nullptr); }
+    if (sShadowCache.mNearFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mNearFramebuffer, nullptr); }
+    if (sShadowCache.mLampFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, sShadowCache.mLampFramebuffer, nullptr); }
+    if (sShadowCache.mRenderPass) { sVk.vkDestroyRenderPass(sDevice, sShadowCache.mRenderPass, nullptr); }
+    if (sShadowCache.mFarView) { sVk.vkDestroyImageView(sDevice, sShadowCache.mFarView, nullptr); }
+    if (sShadowCache.mFarImage) { sVk.vkDestroyImage(sDevice, sShadowCache.mFarImage, nullptr); }
+    if (sShadowCache.mFarMemory) { sVk.vkFreeMemory(sDevice, sShadowCache.mFarMemory, nullptr); }
+    if (sShadowCache.mNearView) { sVk.vkDestroyImageView(sDevice, sShadowCache.mNearView, nullptr); }
+    if (sShadowCache.mNearImage) { sVk.vkDestroyImage(sDevice, sShadowCache.mNearImage, nullptr); }
+    if (sShadowCache.mNearMemory) { sVk.vkFreeMemory(sDevice, sShadowCache.mNearMemory, nullptr); }
+    if (sShadowCache.mLampView) { sVk.vkDestroyImageView(sDevice, sShadowCache.mLampView, nullptr); }
+    if (sShadowCache.mLampImage) { sVk.vkDestroyImage(sDevice, sShadowCache.mLampImage, nullptr); }
+    if (sShadowCache.mLampMemory) { sVk.vkFreeMemory(sDevice, sShadowCache.mLampMemory, nullptr); }
+    if (sShadowCache.mSampler) { sVk.vkDestroySampler(sDevice, sShadowCache.mSampler, nullptr); }
+    sShadowCache = ShotShadowCache();
+}
+
+// farSize/nearSize/lampSize: 0 when that map is off this frame.
+bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
+{
+    if (sShadowCache.mValid && sShadowCache.mFarSize == farSize && sShadowCache.mNearSize == nearSize &&
+        sShadowCache.mLampSize == lampSize)
+    {
+        return true;
+    }
+    DestroyShadowCache();
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    if (farSize > 0 &&
+        !CreateImage(static_cast<unsigned int>(farSize), static_cast<unsigned int>(farSize), VK_FORMAT_D32_SFLOAT,
+                     usage, VK_IMAGE_ASPECT_DEPTH_BIT, &sShadowCache.mFarImage, &sShadowCache.mFarMemory,
+                     &sShadowCache.mFarView))
+    {
+        Log("far shadow map failed");
+        DestroyShadowCache();
+        return false;
+    }
+    if (nearSize > 0 &&
+        !CreateImage(static_cast<unsigned int>(nearSize), static_cast<unsigned int>(nearSize), VK_FORMAT_D32_SFLOAT,
+                     usage, VK_IMAGE_ASPECT_DEPTH_BIT, &sShadowCache.mNearImage, &sShadowCache.mNearMemory,
+                     &sShadowCache.mNearView))
+    {
+        Log("near shadow map failed");
+        DestroyShadowCache();
+        return false;
+    }
+    if (lampSize > 0 &&
+        !CreateImage(static_cast<unsigned int>(lampSize * 4), static_cast<unsigned int>(lampSize * 4),
+                     VK_FORMAT_D32_SFLOAT, usage, VK_IMAGE_ASPECT_DEPTH_BIT, &sShadowCache.mLampImage,
+                     &sShadowCache.mLampMemory, &sShadowCache.mLampView))
+    {
+        Log("lamp shadow atlas failed");
+        DestroyShadowCache();
+        return false;
+    }
+    if (farSize > 0 || nearSize > 0 || lampSize > 0)
+    {
+        VkAttachmentDescription shadowAttachment = {};
+        shadowAttachment.format = VK_FORMAT_D32_SFLOAT;
+        shadowAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        shadowAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        shadowAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        shadowAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        shadowAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        shadowAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference shadowDepthRef = {};
+        shadowDepthRef.attachment = 0;
+        shadowDepthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkSubpassDescription shadowSubpass = {};
+        shadowSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        shadowSubpass.pDepthStencilAttachment = &shadowDepthRef;
+        VkSubpassDependency shadowDependency = {};
+        shadowDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        shadowDependency.dstSubpass = 0;
+        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        shadowDependency.dstStageMask =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        shadowDependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        VkRenderPassCreateInfo shadowPassInfo = {};
+        shadowPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        shadowPassInfo.attachmentCount = 1;
+        shadowPassInfo.pAttachments = &shadowAttachment;
+        shadowPassInfo.subpassCount = 1;
+        shadowPassInfo.pSubpasses = &shadowSubpass;
+        shadowPassInfo.dependencyCount = 1;
+        shadowPassInfo.pDependencies = &shadowDependency;
+        if (sVk.vkCreateRenderPass(sDevice, &shadowPassInfo, nullptr, &sShadowCache.mRenderPass) != VK_SUCCESS)
+        {
+            Log("shadow render pass failed");
+            DestroyShadowCache();
+            return false;
+        }
+        auto makeShadowFramebuffer = [&](VkImageView view, int size, VkFramebuffer* pFramebuffer) {
+            VkFramebufferCreateInfo shadowFramebufferInfo = {};
+            shadowFramebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            shadowFramebufferInfo.renderPass = sShadowCache.mRenderPass;
+            shadowFramebufferInfo.attachmentCount = 1;
+            shadowFramebufferInfo.pAttachments = &view;
+            shadowFramebufferInfo.width = static_cast<unsigned int>(size);
+            shadowFramebufferInfo.height = static_cast<unsigned int>(size);
+            shadowFramebufferInfo.layers = 1;
+            return sVk.vkCreateFramebuffer(sDevice, &shadowFramebufferInfo, nullptr, pFramebuffer) == VK_SUCCESS;
+        };
+        if ((sShadowCache.mFarView &&
+             !makeShadowFramebuffer(sShadowCache.mFarView, farSize, &sShadowCache.mFarFramebuffer)) ||
+            (sShadowCache.mNearView &&
+             !makeShadowFramebuffer(sShadowCache.mNearView, nearSize, &sShadowCache.mNearFramebuffer)) ||
+            (sShadowCache.mLampView &&
+             !makeShadowFramebuffer(sShadowCache.mLampView, lampSize * 4, &sShadowCache.mLampFramebuffer)))
+        {
+            Log("shadow framebuffer failed");
+            DestroyShadowCache();
+            return false;
+        }
+    }
+    VkSamplerCreateInfo samplerInfo = {};
+    samplerInfo.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    samplerInfo.magFilter = VK_FILTER_NEAREST;
+    samplerInfo.minFilter = VK_FILTER_NEAREST;
+    samplerInfo.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    samplerInfo.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    samplerInfo.maxLod = 0.0f;
+    if (sVk.vkCreateSampler(sDevice, &samplerInfo, nullptr, &sShadowCache.mSampler) != VK_SUCCESS)
+    {
+        Log("shadow sampler failed");
+        DestroyShadowCache();
+        return false;
+    }
+    sShadowCache.mFarSize = farSize;
+    sShadowCache.mNearSize = nearSize;
+    sShadowCache.mLampSize = lampSize;
+    sShadowCache.mValid = true;
+    return true;
+}
+
 } // namespace
 
 bool Init()
@@ -865,6 +1034,7 @@ void Shutdown()
         sVk.vkDeviceWaitIdle(sDevice);
         DestroyReflectTarget();
         DestroyWorldCache();
+        DestroyShadowCache();
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -1192,6 +1362,8 @@ struct WorldObjects
     bool mColourExternal = false;
     // V5: the tiles, dummy texel, water map and world vertex buffer belong to the shot cache, not to this shot.
     bool mWorldCacheBorrowed = false;
+    // V5 part 2: the shadow maps, their render pass, framebuffers and sampler belong to the shadow cache.
+    bool mShadowCacheBorrowed = false;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkFramebuffer mFramebuffer = VK_NULL_HANDLE;
     VkDescriptorSetLayout mSetLayout = VK_NULL_HANDLE;
@@ -1361,24 +1533,27 @@ struct WorldObjects
         if (mModelSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mModelSetLayout, nullptr); }
         if (mShadowSunPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowSunPipeline, nullptr); }
         if (mShadowLampPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowLampPipeline, nullptr); }
-        if (mShadowSampler) { sVk.vkDestroySampler(sDevice, mShadowSampler, nullptr); }
+        if (!mShadowCacheBorrowed)
+        {
+            if (mShadowSampler) { sVk.vkDestroySampler(sDevice, mShadowSampler, nullptr); }
+            if (mFarFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mFarFramebuffer, nullptr); }
+            if (mNearFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mNearFramebuffer, nullptr); }
+            if (mLampShadowFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mLampShadowFramebuffer, nullptr); }
+            if (mShadowRenderPass) { sVk.vkDestroyRenderPass(sDevice, mShadowRenderPass, nullptr); }
+            if (mFarView) { sVk.vkDestroyImageView(sDevice, mFarView, nullptr); }
+            if (mFarImage) { sVk.vkDestroyImage(sDevice, mFarImage, nullptr); }
+            if (mFarMemory) { sVk.vkFreeMemory(sDevice, mFarMemory, nullptr); }
+            if (mNearView) { sVk.vkDestroyImageView(sDevice, mNearView, nullptr); }
+            if (mNearImage) { sVk.vkDestroyImage(sDevice, mNearImage, nullptr); }
+            if (mNearMemory) { sVk.vkFreeMemory(sDevice, mNearMemory, nullptr); }
+            if (mLampShadowView) { sVk.vkDestroyImageView(sDevice, mLampShadowView, nullptr); }
+            if (mLampShadowImage) { sVk.vkDestroyImage(sDevice, mLampShadowImage, nullptr); }
+            if (mLampShadowMemory) { sVk.vkFreeMemory(sDevice, mLampShadowMemory, nullptr); }
+        }
         if (mShadowFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mShadowFrameBuffer, nullptr); }
         if (mShadowFrameMemory) { sVk.vkFreeMemory(sDevice, mShadowFrameMemory, nullptr); }
-        if (mFarFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mFarFramebuffer, nullptr); }
-        if (mNearFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mNearFramebuffer, nullptr); }
-        if (mLampShadowFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mLampShadowFramebuffer, nullptr); }
-        if (mShadowRenderPass) { sVk.vkDestroyRenderPass(sDevice, mShadowRenderPass, nullptr); }
         if (mShadowLayout) { sVk.vkDestroyPipelineLayout(sDevice, mShadowLayout, nullptr); }
         if (mShadowSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mShadowSetLayout, nullptr); }
-        if (mFarView) { sVk.vkDestroyImageView(sDevice, mFarView, nullptr); }
-        if (mFarImage) { sVk.vkDestroyImage(sDevice, mFarImage, nullptr); }
-        if (mFarMemory) { sVk.vkFreeMemory(sDevice, mFarMemory, nullptr); }
-        if (mNearView) { sVk.vkDestroyImageView(sDevice, mNearView, nullptr); }
-        if (mNearImage) { sVk.vkDestroyImage(sDevice, mNearImage, nullptr); }
-        if (mNearMemory) { sVk.vkFreeMemory(sDevice, mNearMemory, nullptr); }
-        if (mLampShadowView) { sVk.vkDestroyImageView(sDevice, mLampShadowView, nullptr); }
-        if (mLampShadowImage) { sVk.vkDestroyImage(sDevice, mLampShadowImage, nullptr); }
-        if (mLampShadowMemory) { sVk.vkFreeMemory(sDevice, mLampShadowMemory, nullptr); }
         if (!mWorldCacheBorrowed)
         {
             if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
@@ -1436,24 +1611,6 @@ bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
     return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
 }
 
-// The shadow maps' sampler: nearest, clamp to edge, the GL depth texture's own settings (the shader reads them with
-// textureLod at level 0).
-bool CreateShadowSampler(VkSampler* pSampler)
-{
-    VkSamplerCreateInfo info = {};
-    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
-    info.magFilter = VK_FILTER_NEAREST;
-    info.minFilter = VK_FILTER_NEAREST;
-    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.anisotropyEnable = VK_FALSE;
-    info.compareEnable = VK_FALSE;
-    info.minLod = 0.0f;
-    info.maxLod = 0.0f;
-    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
-}
 
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
                               bool cutOut, bool depthOnly = false, bool lampBias = false)
@@ -1966,7 +2123,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     o.mWorldCacheBorrowed = true;
     const bool freshTiles = sWorldCache.mFreshTiles;
     if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
-        !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler) || !CreateShadowSampler(&o.mShadowSampler))
+        !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler))
     {
         Log("world sampler failed");
         return false;
@@ -1980,22 +2137,6 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const int farSize = wantFar ? static_cast<int>(1.0f / params.mFrame[10][3] + 0.5f) : 0;
     const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
     const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
-    if (wantFar && !CreateImage(static_cast<unsigned int>(farSize), static_cast<unsigned int>(farSize),
-                                VK_FORMAT_D32_SFLOAT,
-                                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                VK_IMAGE_ASPECT_DEPTH_BIT, &o.mFarImage, &o.mFarMemory, &o.mFarView))
-    {
-        Log("far shadow map failed");
-        return false;
-    }
-    if (wantNear && !CreateImage(static_cast<unsigned int>(nearSize), static_cast<unsigned int>(nearSize),
-                                 VK_FORMAT_D32_SFLOAT,
-                                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                                 VK_IMAGE_ASPECT_DEPTH_BIT, &o.mNearImage, &o.mNearMemory, &o.mNearView))
-    {
-        Log("near shadow map failed");
-        return false;
-    }
     // The lamp shadow slots: the same eight arrays of sixteen 16-byte rows BuildLampSlotTable fills (index, pos,
     // shadowPos, right, up, fwd, tan, nearFar); a slot with index >= 0 is one the GL path draws this frame.
     struct ShadowLampSlot
@@ -2043,15 +2184,27 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
     }
     const bool haveLampAtlas = wantLamp && activeLampSlots > 0;
-    if (haveLampAtlas &&
-        !CreateImage(static_cast<unsigned int>(lampSize * 4), static_cast<unsigned int>(lampSize * 4),
-                     VK_FORMAT_D32_SFLOAT,
-                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
-                     VK_IMAGE_ASPECT_DEPTH_BIT, &o.mLampShadowImage, &o.mLampShadowMemory, &o.mLampShadowView))
+    // V5 part 2: the shadow maps, their render pass, framebuffers and sampler are allocated once per size triple and
+    // borrowed from the shadow cache; the passes below render into them again each shot.
+    if (!EnsureShadowMaps(wantFar ? farSize : 0, wantNear ? nearSize : 0, haveLampAtlas ? lampSize : 0))
     {
-        Log("lamp shadow atlas failed");
         return false;
     }
+    o.mFarImage = sShadowCache.mFarImage;
+    o.mFarMemory = sShadowCache.mFarMemory;
+    o.mFarView = sShadowCache.mFarView;
+    o.mNearImage = sShadowCache.mNearImage;
+    o.mNearMemory = sShadowCache.mNearMemory;
+    o.mNearView = sShadowCache.mNearView;
+    o.mLampShadowImage = sShadowCache.mLampImage;
+    o.mLampShadowMemory = sShadowCache.mLampMemory;
+    o.mLampShadowView = sShadowCache.mLampView;
+    o.mFarFramebuffer = sShadowCache.mFarFramebuffer;
+    o.mNearFramebuffer = sShadowCache.mNearFramebuffer;
+    o.mLampShadowFramebuffer = sShadowCache.mLampFramebuffer;
+    o.mShadowRenderPass = sShadowCache.mRenderPass;
+    o.mShadowSampler = sShadowCache.mSampler;
+    o.mShadowCacheBorrowed = true;
 
     // One slice of the shadow pass's frame block per pass: the far sun map, the near sun map and one per active lamp
     // slot. The slice carries the same 23 rows as the colour pass with the drawn light's projection in rows 9..13
@@ -2239,65 +2392,6 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         Log("world framebuffer failed");
         return false;
-    }
-
-    // The shadow passes' own render pass: one depth attachment, cleared, depth attachment only, final layout
-    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL so a barrier after the passes can move each map to SHADER_READ_ONLY.
-    if (wantFar || wantNear || haveLampAtlas)
-    {
-        VkAttachmentDescription shadowAttachment = {};
-        shadowAttachment.format = VK_FORMAT_D32_SFLOAT;
-        shadowAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
-        shadowAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        shadowAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
-        shadowAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
-        shadowAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
-        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        shadowAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        VkAttachmentReference shadowDepthRef = {};
-        shadowDepthRef.attachment = 0;
-        shadowDepthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        VkSubpassDescription shadowSubpass = {};
-        shadowSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        shadowSubpass.pDepthStencilAttachment = &shadowDepthRef;
-        VkSubpassDependency shadowDependency = {};
-        shadowDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
-        shadowDependency.dstSubpass = 0;
-        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
-        shadowDependency.dstStageMask =
-            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
-        shadowDependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
-        VkRenderPassCreateInfo shadowPassInfo = {};
-        shadowPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        shadowPassInfo.attachmentCount = 1;
-        shadowPassInfo.pAttachments = &shadowAttachment;
-        shadowPassInfo.subpassCount = 1;
-        shadowPassInfo.pSubpasses = &shadowSubpass;
-        shadowPassInfo.dependencyCount = 1;
-        shadowPassInfo.pDependencies = &shadowDependency;
-        if (sVk.vkCreateRenderPass(sDevice, &shadowPassInfo, nullptr, &o.mShadowRenderPass) != VK_SUCCESS)
-        {
-            Log("shadow render pass failed");
-            return false;
-        }
-        auto makeShadowFramebuffer = [&](VkImageView view, int size, VkFramebuffer* pFramebuffer) {
-            VkFramebufferCreateInfo shadowFramebufferInfo = {};
-            shadowFramebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
-            shadowFramebufferInfo.renderPass = o.mShadowRenderPass;
-            shadowFramebufferInfo.attachmentCount = 1;
-            shadowFramebufferInfo.pAttachments = &view;
-            shadowFramebufferInfo.width = static_cast<unsigned int>(size);
-            shadowFramebufferInfo.height = static_cast<unsigned int>(size);
-            shadowFramebufferInfo.layers = 1;
-            return sVk.vkCreateFramebuffer(sDevice, &shadowFramebufferInfo, nullptr, pFramebuffer) == VK_SUCCESS;
-        };
-        if ((o.mFarView && !makeShadowFramebuffer(o.mFarView, farSize, &o.mFarFramebuffer)) ||
-            (o.mNearView && !makeShadowFramebuffer(o.mNearView, nearSize, &o.mNearFramebuffer)) ||
-            (o.mLampShadowView && !makeShadowFramebuffer(o.mLampShadowView, lampSize * 4, &o.mLampShadowFramebuffer)))
-        {
-            Log("shadow framebuffer failed");
-            return false;
-        }
     }
 
     // The captured casters need the depth-only render pass (no shadow maps, nothing to cast into).

@@ -227,3 +227,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   program; composed `shot` vs GL 0.53/255 mean.
 - 290: Vulkan V5 part 1 — static world cache (tiles, dummy, water map, world vertex buffer across shots, keyed by
   `PortWorld3D::VulkanGeneration()`); per-frame path 259 → 646 frames / 60 s, picture unchanged (vkpost 0.245, vkmodels 0.31).
+- 291: Vulkan V5 part 2 — shadow map cache (`ShotShadowCache`: far/near maps, lamp atlas, render pass, framebuffers,
+  sampler across shots); 658 frames / 60 s (646 before, 783 without shadow maps); night post 0.081.

@@ -537,8 +537,13 @@ vertex buffer live in `ShotWorldCache` across shots, keyed by `PortWorld3D::Vulk
 and the vertex count; shots borrow them and only the shot that built them uploads and frees the staging. The
 per-frame path went from 259 to 646 frames in 60 s with an identical picture.
 
-**Next:** cache the per-shot shadow map images (two 8192² D32 maps and the lamp atlas), pipelines and descriptor sets;
-then the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
+**V5 part 2 — the shadow map cache (turn 291).** `ShotShadowCache` keeps the two sun maps, the lamp atlas, the
+depth-only render pass, the three framebuffers and the sampler across shots (keyed by the size triple); each shot
+renders into them again. 658 frames in 60 s against 646, and 783 with `REG2_3D_NOSHADOWMAPS=1` — the passes, not the
+allocation, are the cost.
+
+**Next:** persistent pipelines and descriptor sets, the shadow passes rendered once per frame instead of once per
+shot; then the shared-image hand-off instead of the readback (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`,
 Android `AHardwareBuffer`, Windows NT handle; readback fallback) and Vulkan by default with the GL 3D passes retired.
 
 ### V4 — post, composite, switches
