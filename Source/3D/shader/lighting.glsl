@@ -101,9 +101,12 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
 // normal away from the eye, which made ndl 0 on every surface and the whole level uShadeLo dark (measured: the
 // 3D view drew 0.45 of the top-down brightness, at any hour, with no sun on any face).
   if (dot(n, uEye - world) < 0.0) { n = -n; }
-// The level's ambient as a surface sees it (SceneAmbient in the shared core): roofs take the sky's light, walls
-// a little less, the undersides the bounce off the street.
-  vec3 ambient = SceneAmbient(n);
+// Turn 293: the level's ambient flat, the very number the top-down scene shader lights a tile with (uAmbientLight,
+// times the AO below) — the base picture of the 3D view is the top-down one 1:1. The hemispherical ambient
+// (SceneAmbient, gone now) gave a wall 5 % less light than the floor beside it by day and 10 % at night, so a wall
+// read darker in 3D than the same tiles read from above. Everything the top-down view has not got — the sun's
+// shape, the sun's and the lamps' specular — is added on top of this base, in the shaders.
+  vec3 ambient = uAmbientLight;
   vec3 lamps = vec3(0.0);
   // The moving lights, with the very falloff, ceiling and beam the top-down renderer gives them (LightSum in
   // gl_renderer.cpp): the same numbers, so a lamp lights a street the same way in both views.

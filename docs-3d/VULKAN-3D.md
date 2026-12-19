@@ -98,7 +98,7 @@ The shared text moved out of the C++ string literals into files both compilers r
 
 | file | content | used by |
 |---|---|---|
-| `shader/core.glsl` | the lighting core: `SceneLightContribution`, `SceneAmbient`, `SceneSpecular`, `SceneSpecularMap`, `SceneWater`, `SceneFog`, the shadow taps, the cloud layer, the lamp slots (`LampSlots` block) | GL top-down scene shader, GL world/models/tdsprites, Vulkan world |
+| `shader/core.glsl` | the lighting core: `SceneLightContribution`, `SceneSpecular`, `SceneSpecularMap`, `SceneWater`, `SceneFog`, the shadow taps, the cloud layer, the lamp slots (`LampSlots` block) | GL top-down scene shader, GL world/models/tdsprites, Vulkan world |
 | `shader/camera.glsl` | `ProjectWorld` | GL vertex shaders, Vulkan world |
 | `shader/light.glsl` | `ProjectLamp`, `ProjectLight` | GL vertex shaders, Vulkan world (and its depth variant when V3 arrives) |
 | `shader/lighting.glsl` | `kMaxDynLights`/`kDynGroups`, the `DynLights` block, `Shade`, `FogAndFade` | GL world/models, Vulkan world |

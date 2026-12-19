@@ -9792,3 +9792,27 @@ both sides.
   shared-image hand-off, then Vulkan by default with the GL 3D passes retired.
 - Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 
+## Turn 293 — the 3D view lights with the top-down's flat ambient
+
+The user: the 3D view must take the level's ambient **flat**, the base picture 1:1 like the top-down view, the rest
+(the sun, the specular lobes) added by the shaders on top.
+
+- **What changed.** `Shade` (Source/3D/shader/lighting.glsl) took the ambient through the hemispherical
+  `SceneAmbient(n)`: a roof got `uAmbientLight` exactly, a wall 0.95 by day / 0.90 by night, an underside the street
+  bounce. Now it is `vec3 ambient = uAmbientLight;` — the very number the top-down scene shader lights a tile with —
+  so the base term of the 3D view is the top-down one on every face: `art × (ambient × ao + lamps × mix(1, ao, 0.25))
+  × uSunColour × SceneSunTerm(n)` (top-down: the same with the surface normal = up). `SceneAmbient` is deleted from
+  `shader/core.glsl` (it had no other caller; the top-down view never used it) and its mentions in
+  `scene_shader.cpp/.hpp` are gone. `uNight` stays declared (the shared clock value) though this was its last reader.
+- **Measured** (Linux, hidden run, ENHANCED, `REG2_3D_VULKAN=1 REG2_3D_WATERREFLECT=1`, hour 12, spawn, `glmodels`):
+  mean brightness **41.37 → 42.35** (+2.4 %); the wall band of the frame 31.22 → 32.71 (**+4.8 %**, which is the 0.95
+  hemisphere factor going away), the road band 53.67 → 53.72 (unchanged, 1.001 — a roof/road already took the ambient
+  exactly, which is why the earlier colour audits measured 1.01 at noon). `vkmodels`/`glmodels` 0.085/255,
+  `vkpost`/`glpost` 0.086 — both backends still agree; the top-down frame is untouched.
+- **Audit tool.** `tools/audit/audit_colour.py` over cells 120,120 / 150,150 / 180,180 could not line the two views up
+  (match −0.05 / 0.38 / 0.21, all under its 0.45 threshold) so its ratio (1.02) is not a usable number this turn; the
+  parity is verified by the formula identity above and by the two bands' measured deltas. (The 2D stop of the tool
+  also needs `port_view_3d = 0` in the registry, otherwise the game starts in the 3D view and the top-down walk never
+  runs — the tool strips `REG2_3D_TPP` from the child.)
+- Linux, Windows and Android rebuilt.
+

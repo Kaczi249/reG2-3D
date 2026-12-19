@@ -76,25 +76,6 @@ vec3 SceneLightContribution(vec3 world, vec3 pos, float radius, vec3 colour, flo
   return vec3(0.0);
 }
 
-// The level's ambient as a surface sees it: the ambient value itself on an upward face, a little less on one
-// that faces sideways, the ground bounce on one that faces down. The top-down view is flat and takes the ambient
-// as it is (normal = up); the 3D view lets a wall and a roof read differently — but a roof takes it exactly, so a
-// road or a rooftop comes out the brightness the top-down view draws it at (tools/audit_colour.py measures it).
-vec3 SceneAmbient(vec3 normal)
-{
-  vec3 n = normalize(normal);
-// Three-way hemisphere: the sky's own colour on an upward face, a slightly dimmer horizon on a wall, and the
-// street's warm bounce on an underside — by day the bounce is the tarmac's brown, at night the cool wash of the
-// lamps. A roof still takes the level's ambient exactly (up = 1 -> sky), which is what keeps the 3D view's
-// brightness equal to the top-down draw at any hour (tools/audit_colour.py).
-  vec3 sky = uAmbientLight;
-  vec3 side = uAmbientLight * mix(vec3(0.95, 0.95, 0.97), vec3(0.90, 0.93, 1.02), uNight);
-  vec3 ground = uAmbientLight * mix(vec3(1.03, 0.95, 0.87), vec3(0.84, 0.89, 1.00), uNight);
-  float t = clamp(n.z * 0.5 + 0.5, 0.0, 1.0);
-  vec3 lower = mix(ground, side, clamp(t * 2.0, 0.0, 1.0));
-  return mix(lower, sky, clamp(t * 2.0 - 1.0, 0.0, 1.0));
-}
-
 // A Blinn-Phong lobe standing in for the sun's specular on one surface: enough for paint, glass and water.
 // `tint` is the surface's specular colour, `shininess` its roughness, `strength` how much of the sun it throws
 // back. `ndl` is the sun's own incidence and `shadow` the shadow term, so a face turned from the sun or in

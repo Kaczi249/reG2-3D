@@ -232,3 +232,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 292: 3D ambient occlusion — the ENHANCED top-down preset's baked AO volumes now light the 3D view too, through one
   shared `SceneOcclusion` (GL units 10/11, Vulkan bindings 9/10 + frame row 23); GL 3D 45.25 → 41.36 mean brightness,
   `vkmodels`/`glmodels` 0.09/255, top-down unchanged.
+- 293: 3D flat ambient — `Shade` takes `uAmbientLight` as the top-down shader does (hemispherical `SceneAmbient`
+  deleted), so the 3D base = top-down 1:1 on walls too; walls +4.8 % (the 0.95 factor), road unchanged, vk/gl 0.085.

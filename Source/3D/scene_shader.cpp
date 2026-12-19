@@ -16,7 +16,6 @@ namespace PortScene
 //
 // What the functions may read (uniforms the including shader declares):
 //   SceneLightContribution  nothing — every number is an argument
-//   SceneAmbient           uAmbientLight (the level's ambient, the very value port_SetAmbient hands the tile shader)
 //   SceneSpecular          uEye (the eye position) and the sun's own uniforms uSunDir / uSunColour
 //   SceneWater             uEye, uSkyColour, uSunDir
 //   SceneFog               uEye, uSkyColour, uFogDensity

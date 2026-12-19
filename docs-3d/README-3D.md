@@ -314,8 +314,8 @@ compositions, 0 instances, sprites in place).
 `frame3d.cpp` keeps the directional map enabled at night too (`SetSunShadowsEnabled(true)` and
 `SetNight(1 - sSunDayWeightEased)`); `uShadowSoft = 1 + 3*night` widens the PCF kernel `ShadowTaps`, and the
 night `uShadeLo` (0.82) keeps the shadow shallow — the moon casts a diffuse shadow, while street lamps still have
-their own crisp perspective maps. `uNight` also enters `SceneAmbient` (a cooler reflection from the street at
-night).
+their own crisp perspective maps. `uNight` is handed to the shaders still (the hemispherical ambient that
+used it, `SceneAmbient`, is gone since turn 293 — the 3D view lights with the top-down's flat ambient).
 
 ### Shadow passes without the lighting shader, map lights in top-down, V animation (turn 193)
 
@@ -809,7 +809,7 @@ What is in the core (`PortScene::CoreGlsl()`):
 | function | what it computes |
 |---|---|
 | `SceneLightContribution(world, pos, radius, colour, ceiling, dir, smoke, out haze)` | one lamp: linear falloff, ceiling (fade-out 0,4 cells above the lamp), beam (cone + glow at the source, nothing behind the lamp). This is the previous `LightSum` arithmetic from top-down moved here |
-| `SceneAmbient(normal)` | level ambient as hemispherical light: sky on top (roof = exactly `uAmbientLight`, so 3D brightness = top-down), horizon on walls, reflection from the road at the bottom (warm by day, cool at night — `uNight`) |
+| level ambient (turn 293) | **flat**: `Shade` takes `uAmbientLight` exactly as the top-down scene shader does (`art × (ambient × ao + lamps × mix(1, ao, 0.25)) × sun`), so the base picture of the 3D view is the top-down one 1:1 on every face. The hemispherical `SceneAmbient` (roofs = ambient, walls 0.95/0.90, undersides the street bounce) is gone; everything top-down has not got — the sun's shape, the sun's and the lamps' specular — is added by the shaders on top |
 | `SceneOcclusion(normal, world)` (turn 292) | the top-down view's baked ambient occlusion driven by the 3D normal: the same half-block volumes (`GLRenderer::SetOcclusion`, GL units 10/11, Vulkan bindings 9/10), the same axis weights and strength; `Shade` applies it as the top-down shader does — `ambient × ao`, lamps `× mix(1, ao, 0.25)`, the sun term untouched. 1.0 with AO off (classic preset) |
 | `SceneSpecular(normal, world, viewDir, tint, shininess, ndl, shadow)` | Blinn-Phong sun highlight (paint, glass, water) |
 | `SceneSpecularMap(art, base)` | specular map from artwork brightness: a bright pixel (chrome, lens, painted highlight) reflects the sun, a dark one almost not at all — used by car and pedestrian models |

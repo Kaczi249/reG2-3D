@@ -15,7 +15,7 @@
 
 namespace PortScene
 {
-// The shared GLSL: SceneAmbient, SceneLightContribution, SceneSpecular, SceneWater, SceneFog.
+// The shared GLSL: SceneLightContribution, SceneSpecular, SceneWater, SceneSunTerm, SceneFog.
 const char* CoreGlsl();
 
 // The texture unit the water specular map is bound to in both programs that run SceneWater (the 3D world shader and
