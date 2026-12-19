@@ -8833,9 +8833,12 @@ The user's list from the end of turn 259 with what the sessions since then found
 20. **[DONE — turn 277]** Android TPP on the phone: the fill-rate profile (`REG2_3D_RENDERSCALE` 0.5, shadow map sizes
     and snap, PCF radius, cloud shadow, sky cloud march, post and reflection off by default on Android), verified
     pixel-identical on the desktop defaults and 270 -> 1085 fps on this machine.
-21. **OPEN — the 3D view to Vulkan (turn 278–281).** Stage 0 (turn 278, audit 279), **V1 (turn 280)** and the
+21. **OPEN — the 3D view to Vulkan (turn 278–282).** Stage 0 (turn 278, audit 279), **V1 (turn 280)**, the
     rest of task 0 (turn 281: every GL 3D program now lives in `Source/3D/shader/`, the Vulkan sky wrappers include
-    the shared sky body) are in:
+    the shared sky body) and **V3 world-only** (turn 282: the sun far/near maps and the 4x4 lamp atlas rendered as
+    depth-only passes of the world batches and sampled by the colour pass; `REG2_3D_NOMODELSHADOW=1` makes the GL
+    maps world-only for the comparison; maps 0.04–0.15/255 mean by day/night, lamp shadows within an edge texel)
+    are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8843,9 +8846,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: **V2** models and sprites, **V3** the shadow depth passes (then drop `REG2_3D_NOSHADOWMAPS` from the
-    comparison), **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame
-    pipeline objects instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
+    Remaining: **V2** models and sprites, then the models as **V3** casters (the world-only depth passes are done),
+    **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
+    instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -9400,3 +9403,51 @@ The remaining C++ shader literals moved to the shared folder, so one source feed
   every GL program (world, models, sprites, sky, post, present, tdsprites, world depth) with no shader/link errors,
   and `shot`, `glworld`, `vkworld`, `vksky` all answered ok; the Vulkan SPIR-V rebuilt for all four stages; Windows
   (`llvm-mingw`) and both Android APKs rebuilt green.
+
+## Turn 282 — Vulkan V3: the shadow depth passes (world casters)
+
+Asked to continue the unfinished Vulkan migration; the next stage after V1 was V3 (the cheapest to port — the depth
+passes need no fragment lighting). Full V2 (models/sprites) is much bigger, so V3 comes first with the **world as the
+only caster**; models join the depth passes with V2.
+
+- **The three depth passes in `vk3d.cpp` `WorldShot`** (all from the colour pass's own data):
+  - Shadow maps created from the frame rows the GL path samples by: `farSize = 1 / row10[3]` (8192), `nearSize =
+    1 / row14[0]` (8192), `lampSize = 1 / row18[3]` (1024, 4x4 atlas), zero when the texel is 0, so
+    `REG2_3D_NOSHADOWMAPS` and a disabled sun/lamp leave them unbuilt. A new depth-only `mShadowRenderPass` (D32, clear
+    to 1.0, store, final DEPTH_STENCIL_ATTACHMENT_OPTIMAL), per-map framebuffers, a nearest/clamp `mShadowSampler`.
+  - **One frame-buffer slice per pass**: the 23-row `WorldFrame` block is uploaded into one buffer with a 512-byte
+    stride and a *dynamic* uniform buffer in the shadow set (binding 0). The far slice is the frame itself; the near
+    slice copies it with `row9[3] = row12[3]` (near extent 32) and `row13[0..1] = row13[2..3]` (near depth ±52); each
+    active lamp slot gets a slice with rows 15..19 = the slot's shadow position, right/up/fwd, near/far/tan parsed from
+    the `LampSlotTable` bytes (index >= 0 = active). The shadow descriptor set layout is the colour one with binding 0
+    `UNIFORM_BUFFER_DYNAMIC`; every other binding is the same (tile at 1 for the cut-out alpha test, dummy elsewhere).
+  - **Pipelines**: the world shaders reused with the push flag `shadowPass = 1` (sun, `ProjectLight`) or `2` (lamp,
+    `ProjectLamp`); `BuildWorldPipeline` gained `depthOnly` (no colour attachment) and `lampBias`
+    (`glPolygonOffset(2,2)` in GL → constant 2 / slope 2; the sun pass has no bias). Cut-out batches still alpha-test
+    through the same tile texture (push `alphaTest`), so fences cast through their gaps.
+  - **Casters**: every batch is uploaded to the vertex buffer once (a caster outside the camera's view can still shade
+    inside it; the colour pass keeps its 8-corner box test), the ground/ocean specials follow the batches and are not
+    drawn in a depth pass. The sun maps cull like the GL `Draw` depth branch: nearest point of the batch box to the
+    light centre within extent + 8 cells (far extent `row9[3]`, near `row12[3]`); the lamp pass draws all batches.
+  - **Colour pass**: bindings 2/3/4 now carry the far/near/lamp views with `mShadowSampler` (dummy when a map is off);
+    after the depth passes a barrier moves each map to SHADER_READ_ONLY_OPTIMAL.
+  - Log line: `[vk3d] world shadows: far 8192, near 8192, lamp 1024 (16 active slots), 18 passes`.
+- **The Y convention of a depth map** — the one real trap. `world.vert.glsl`'s `REG2_CLIP_FIX` now flips the clip Y
+  only for the view pass (`uShadowPass < 0.5`): a depth pass keeps GL's Y and only remaps Z to `[0, w]`. With the Y
+  flipped too, the map was stored mirrored against the `ProjectLight`/`ProjectLamp` uv the fragment stage samples it
+  with (the first comparison showed the far tower shaded in Vulkan and lit in GL); keeping GL's orientation makes the
+  stored depth land on exactly the rows `ShadowCoordAt`/`ProjectLamp` address. The colour view is unchanged.
+- **GL comparison switch `REG2_3D_NOMODELSHADOW=1`** (`frame3d.cpp`): the three `PortModels3DDraw::Draw` calls inside
+  the far/near/lamp shadow blocks are skipped, so the GL maps hold world casters only — the same casters Vulkan draws
+  until V2. `PortPass3D::PumpWorldShots` no longer zeroes the shadow texel rows (only the reflection/debug flags), so
+  the GL world target keeps its shadows.
+- **Measured** (Linux, RX 9070 XT RADV, 2560x1440, TPP `pitch 0.15` `dist 8`, `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1
+  REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`, shadow maps ON): `glworld` vs `vkworld` at (100,240), hour 12 —
+  mean absolute **0.147/255**, 0.33 % of pixels above 8 (the cloud-hash rounding and the cut-out edge pixels); hour
+  17.5 — **0.150/255** (0.31 %); hour 22 (night) — **0.040/255** (0.06 %). Night TPP at (84.5,243.4), hour 22, all
+  **16 lamp slots active** (18 depth passes): mean **0.48/255**, 1.54 % above 8 and that only on the lamp shadow
+  edges (a blurred shadow map of the two backends aligns at offset 0,0 and differs by less than a texel of edge —
+  GL DEPTH24 + `glPolygonOffset(2,2)` against Vulkan D32 + the static depth bias). Shadows on vs off at that view
+  change 3.5 % (GL) / 2.7 % (Vulkan) of the pixels, and the Vulkan shadow ratio map matches the GL one outside the
+  cloud blobs. No-shadow baseline for reference: 0.17/255.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.

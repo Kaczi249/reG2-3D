@@ -60,7 +60,7 @@ frame to the GL frame.
 | V0 | instance/device/queue, SPIR-V build + embed, off-screen colour target, the sky pipeline, read-back, the `vksky` test command | **done (turn 278)** |
 | V1 | the world pass: batches as `VkBuffer`s, the world shader in Vulkan flavour (`kCameraGlsl` + core + lighting tables), the camera/light uniform buffers | **done (turn 280)** — `vkworld` / `glworld` |
 | V2 | the model pass: the GLB meshes and instances (per-instance push constants), skinning (`uBones`), materials, sprites | |
-| V3 | the depth passes: sun far/near maps and the lamp shadow atlas | |
+| V3 | the depth passes: sun far/near maps and the lamp shadow atlas | **world casters done (turn 282)** — models as casters with V2 |
 | V4 | post pass + composite into the GL frame; `REG2_3D_VULKAN=1` chooses the backend per pass, GL stays the fallback | |
 | V5 | zero-copy hand-off, then Vulkan by default on all three platforms | |
 
@@ -202,6 +202,53 @@ Run: `REG2_3D_VULKAN=1 REG2_3D_NOSHADOWMAPS=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_N
 * Windows (`llvm-mingw`) and the Android APKs rebuilt green; the Android build has `REG2_VK3D` with the world shaders
   embedded (the world pass is not run on the phone yet — `REG2_3D_VULKAN` is the switch).
 
+## V3 — what turn 282 ships (the shadow depth passes, world casters only)
+
+V3 came before V2 because a depth pass needs no fragment lighting: the same world shaders draw the shadow maps with
+the push flag `shadowPass` (`1` = sun `ProjectLight`, `2` = lamp `ProjectLamp`), and only the world casts (the model
+meshes join the passes with V2).
+
+* **Maps from the frame rows.** `WorldShot` decides each map from the texel size the GL path samples by: `row10[3]`
+  → far size (8192), `row14[0]` → near size (8192), `row18[3]` → lamp tile (1024, 4x4 atlas). A zero leaves that map
+  unbuilt (`REG2_3D_NOSHADOWMAPS`). New objects in `WorldObjects`: D32 images/views for the three maps, a depth-only
+  render pass (clear 1.0, store, final DEPTH_STENCIL_ATTACHMENT_OPTIMAL), the framebuffers, `mShadowSampler`
+  (nearest/clamp) and `mShadowSetLayout`/`mShadowLayout` — the colour set layout with binding 0 as a *dynamic*
+  uniform buffer.
+* **One frame slice per pass.** The 23-row `WorldFrame` block is copied once per pass into a buffer with a 512-byte
+  stride: far = the frame itself; near = the frame with `row9[3] = row12[3]` (extent 32) and `row13[0..1] =
+  row13[2..3]` (depth ±52); lamp slot = the frame with rows 15..19 = shadow position, right/up/fwd, near/far/tan
+  from the `LampSlotTable` bytes. The depth pass binds the set with a dynamic offset selecting the slice.
+* **Pipelines.** `BuildWorldPipeline(renderPass, layout, vert, frag, cutOut, depthOnly, lampBias)`: `depthOnly` drops
+  the colour attachment; `lampBias` turns the GL lamp pass's `glPolygonOffset(2, 2)` into the static Vulkan bias
+  (the sun passes have none). The cut-out alpha test still runs through the tile texture, so fences cast through
+  their openings.
+* **Casters and draws.** All batches are uploaded to the vertex buffer once (the colour pass keeps its 8-corner view
+  test and the fallback floor/ocean draws). The sun maps cull like the GL depth branch — nearest point of the batch's
+  box to the light centre within extent + 8 cells; the lamp pass draws every batch. After the depth passes a barrier
+  moves the maps to SHADER_READ_ONLY_OPTIMAL and the colour pass binds them at 2..4 with the nearest sampler.
+* **Clip Y in a depth map.** `REG2_CLIP_FIX` (in `vulkan3d/world.vert.glsl`) negates the clip Y only for the view
+  pass (`uShadowPass < 0.5`); a depth pass keeps GL's Y and only remaps Z to `[0, w]`. `ShadowCoordAt` /
+  `ProjectLamp` address the map rows the way GL's framebuffer does, so a Y-flipped depth map was stored mirrored
+  against the uv that samples it (first run: the far tower shaded in Vulkan, lit in GL). With GL's Y the stored
+  depth lands on the sampled rows; the colour picture is unchanged.
+* **Comparison.** `REG2_3D_NOMODELSHADOW=1` makes the GL far/near/lamp depth passes skip the three
+  `PortModels3DDraw::Draw` calls, so both backends' maps hold world casters only; `PumpWorldShots` no longer zeroes
+  the shadow texel rows. A log line: `[vk3d] world shadows: far …, near …, lamp … (… active slots), … passes`.
+
+### Verification (turn 282, Linux RX 9070 XT RADV, 2560x1440)
+
+Run: `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1` (shadow maps ON), TPP
+`pitch 0.15` `dist 8`:
+
+* Sun maps only (day), (100,240): hour 12 — mean absolute **0.147/255**, 0.33 % of pixels above 8/255; hour 17.5 —
+  **0.150/255** (0.31 %). The remaining pixels are the cloud-hash rounding (as in V1) and cut-out edge pixels.
+* Night (hour 22): (100,240) — **0.040/255**; (84.5,243.4) with all **16 lamp slots active** (18 depth passes) —
+  **0.48/255**, 1.54 % above 8/255, all on lamp shadow edges: a blurred map of the backends' shadow-on-minus-off
+  difference aligns at offset (0,0) and differs by less than a texel of edge (GL DEPTH24 + `glPolygonOffset(2,2)`
+  against D32 + the static bias). Shadow-on vs shadow-off changes 3.5 % (GL) / 2.7 % (Vulkan) of the pixels there.
+* Shadow-less reference (`REG2_3D_NOSHADOWMAPS=1`): 0.17/255 — the same as V1's world pass.
+* Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
 ## Open questions for the next stage
 
 * The world pass needs the same `#define`-alias approach for its ~40 uniforms: a `WorldUniforms` std140 block
@@ -321,10 +368,10 @@ vertex buffer with offsets).
 
 ### V3 — the depth passes
 
-Far/near/lamp shadow maps: depth-only render passes over the same vertex buffers with the depth pipelines
-(`world depth`, the models' shadow variant, alpha-test cut-outs). The `uLampPass`/`uShadowPass` uniforms select the
-projection (`ProjectLamp`/`ProjectLight` in `kLightGlsl`). Acceptance: `REG2_3D_SHADOWSHOT`/`LAMPSHADOWSHOT` dumps
-compared with the GL maps (they are depth textures — the Vulkan side can dump them the same way).
+**World casters done (turn 282)** — see the V3 section above (depth-only render pass, per-pass frame slices through
+a dynamic uniform buffer, the world shaders with `shadowPass` 1/2, `REG2_3D_NOMODELSHADOW` for the comparison).
+**Still to do:** the models (and sprites) as casters, once V2 has their vertex/instance buffers in Vulkan; the GL
+depth programs (`shader/world_depth.*.glsl`, `models.vert/frag` depth branch) then become Vulkan wrapper pairs.
 
 ### V4 — post, composite, switches
 

@@ -2754,15 +2754,13 @@ void PumpWorldShots()
         PortVk3D::WorldParams vk = {};
         vk.mSky = CurrentSkyParams();
         GetWorldFrameValues(vk.mFrame);
-        // V1 has no depth passes and no reflection target yet (V3/V4 of docs-3d/VULKAN-3D.md): the same state the GL
-        // comparison is rendered in with REG2_3D_NOSHADOWMAPS and REG2_3D_NOWATERREFLECT.
-        vk.mFrame[10][3] = 0.0f; // uShadowTexel
-        vk.mFrame[14][0] = 0.0f; // uShadowNearTexel
+        // The shadow texels stay as the frame's values: V3 renders the sun's far/near maps and the lamp atlas from
+        // them (zero when REG2_3D_NOSHADOWMAPS or the maps are off). No reflection target until V4, and the GL debug
+        // views (cut/pos/shadow/lampShadow) off.
         vk.mFrame[14][1] = 0.0f; // uReflectionClipOn
         vk.mFrame[14][2] = 0.0f; // uReflectionClipZ
         vk.mFrame[14][3] = 0.0f; // uReflectionOn
-        vk.mFrame[15][3] = 0.0f; // uLampPass
-        vk.mFrame[18][3] = 0.0f; // uLampShadowTexel
+        vk.mFrame[15][3] = 0.0f; // uLampPass (the colour pass)
         vk.mFrame[22][0] = 0.0f; // uCutView
         vk.mFrame[22][1] = 0.0f; // uPosView
         vk.mFrame[22][2] = 0.0f; // uShadowView

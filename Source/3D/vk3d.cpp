@@ -932,7 +932,7 @@ struct WorldPush
 
 struct WorldDraw
 {
-    const PortWorld3D::VulkanVertex* mVertices;
+    unsigned int mFirstVertex;
     int mVertexCount;
     int mTexture;
     bool mAlpha;
@@ -980,6 +980,19 @@ struct WorldObjects
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
     std::vector<WorldTexture> mTiles;
+    // V3: the shadow maps (sun far/near maps and the 4x4 lamp atlas), the depth-only render pass they share and the
+    // shadow pass's own descriptor sets (binding 0 is a dynamic uniform buffer over the pass slices).
+    VkImage mFarImage = VK_NULL_HANDLE, mNearImage = VK_NULL_HANDLE, mLampShadowImage = VK_NULL_HANDLE;
+    VkDeviceMemory mFarMemory = VK_NULL_HANDLE, mNearMemory = VK_NULL_HANDLE, mLampShadowMemory = VK_NULL_HANDLE;
+    VkImageView mFarView = VK_NULL_HANDLE, mNearView = VK_NULL_HANDLE, mLampShadowView = VK_NULL_HANDLE;
+    VkFramebuffer mFarFramebuffer = VK_NULL_HANDLE, mNearFramebuffer = VK_NULL_HANDLE, mLampShadowFramebuffer = VK_NULL_HANDLE;
+    VkRenderPass mShadowRenderPass = VK_NULL_HANDLE;
+    VkDescriptorSetLayout mShadowSetLayout = VK_NULL_HANDLE;
+    VkPipelineLayout mShadowLayout = VK_NULL_HANDLE;
+    VkPipeline mShadowSunPipeline = VK_NULL_HANDLE, mShadowLampPipeline = VK_NULL_HANDLE;
+    VkSampler mShadowSampler = VK_NULL_HANDLE;
+    VkBuffer mShadowFrameBuffer = VK_NULL_HANDLE;
+    VkDeviceMemory mShadowFrameMemory = VK_NULL_HANDLE;
 
     ~WorldObjects()
     {
@@ -998,6 +1011,26 @@ struct WorldObjects
         {
             DestroyWorldTexture(&mTiles[i]);
         }
+        if (mShadowSunPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowSunPipeline, nullptr); }
+        if (mShadowLampPipeline) { sVk.vkDestroyPipeline(sDevice, mShadowLampPipeline, nullptr); }
+        if (mShadowSampler) { sVk.vkDestroySampler(sDevice, mShadowSampler, nullptr); }
+        if (mShadowFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mShadowFrameBuffer, nullptr); }
+        if (mShadowFrameMemory) { sVk.vkFreeMemory(sDevice, mShadowFrameMemory, nullptr); }
+        if (mFarFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mFarFramebuffer, nullptr); }
+        if (mNearFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mNearFramebuffer, nullptr); }
+        if (mLampShadowFramebuffer) { sVk.vkDestroyFramebuffer(sDevice, mLampShadowFramebuffer, nullptr); }
+        if (mShadowRenderPass) { sVk.vkDestroyRenderPass(sDevice, mShadowRenderPass, nullptr); }
+        if (mShadowLayout) { sVk.vkDestroyPipelineLayout(sDevice, mShadowLayout, nullptr); }
+        if (mShadowSetLayout) { sVk.vkDestroyDescriptorSetLayout(sDevice, mShadowSetLayout, nullptr); }
+        if (mFarView) { sVk.vkDestroyImageView(sDevice, mFarView, nullptr); }
+        if (mFarImage) { sVk.vkDestroyImage(sDevice, mFarImage, nullptr); }
+        if (mFarMemory) { sVk.vkFreeMemory(sDevice, mFarMemory, nullptr); }
+        if (mNearView) { sVk.vkDestroyImageView(sDevice, mNearView, nullptr); }
+        if (mNearImage) { sVk.vkDestroyImage(sDevice, mNearImage, nullptr); }
+        if (mNearMemory) { sVk.vkFreeMemory(sDevice, mNearMemory, nullptr); }
+        if (mLampShadowView) { sVk.vkDestroyImageView(sDevice, mLampShadowView, nullptr); }
+        if (mLampShadowImage) { sVk.vkDestroyImage(sDevice, mLampShadowImage, nullptr); }
+        if (mLampShadowMemory) { sVk.vkFreeMemory(sDevice, mLampShadowMemory, nullptr); }
         if (mVertexBuffer) { sVk.vkDestroyBuffer(sDevice, mVertexBuffer, nullptr); }
         if (mVertexMemory) { sVk.vkFreeMemory(sDevice, mVertexMemory, nullptr); }
         if (mFrameBuffer) { sVk.vkDestroyBuffer(sDevice, mFrameBuffer, nullptr); }
@@ -1049,8 +1082,27 @@ bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
     return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
 }
 
+// The shadow maps' sampler: nearest, clamp to edge, the GL depth texture's own settings (the shader reads them with
+// textureLod at level 0).
+bool CreateShadowSampler(VkSampler* pSampler)
+{
+    VkSamplerCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    info.magFilter = VK_FILTER_NEAREST;
+    info.minFilter = VK_FILTER_NEAREST;
+    info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.anisotropyEnable = VK_FALSE;
+    info.compareEnable = VK_FALSE;
+    info.minLod = 0.0f;
+    info.maxLod = 0.0f;
+    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
+}
+
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                              bool cutOut)
+                              bool cutOut, bool depthOnly = false, bool lampBias = false)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -1096,10 +1148,11 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     raster.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
     raster.lineWidth = 1.0f;
     // A cut-out tile is coplanar with the wall behind it: the GL path pulls it forward with glPolygonOffset(-1, -2),
-    // the Vulkan pipeline does the same with its static depth bias.
-    raster.depthBiasEnable = cutOut ? VK_TRUE : VK_FALSE;
-    raster.depthBiasConstantFactor = -2.0f;
-    raster.depthBiasSlopeFactor = -1.0f;
+    // the Vulkan pipeline does the same with its static depth bias. A lamp depth pass uses the GL path's
+    // glPolygonOffset(2, 2) the same way.
+    raster.depthBiasEnable = (cutOut || lampBias) ? VK_TRUE : VK_FALSE;
+    raster.depthBiasConstantFactor = lampBias ? 2.0f : -2.0f;
+    raster.depthBiasSlopeFactor = lampBias ? 2.0f : -1.0f;
     VkPipelineMultisampleStateCreateInfo multisample = {};
     multisample.sType = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
     multisample.rasterizationSamples = VK_SAMPLE_COUNT_1_BIT;
@@ -1113,8 +1166,9 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = 1;
-    blend.pAttachments = &blendAttachment;
+    // A depth-only shadow pass has no colour attachment at all.
+    blend.attachmentCount = depthOnly ? 0u : 1u;
+    blend.pAttachments = depthOnly ? nullptr : &blendAttachment;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -1259,10 +1313,181 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
-        !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler))
+        !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler) || !CreateShadowSampler(&o.mShadowSampler))
     {
         Log("world sampler failed");
         return false;
+    }
+
+    // V3: the shadow maps. Whether each exists and how big it is comes from the frame rows the GL path samples by
+    // (rows 10/14/18 carry 1/size, zero when the map is off), so NOSHADOWMAPS or a disabled sun leaves it unbuilt.
+    const bool wantFar = params.mFrame[10][3] > 0.0f;
+    const bool wantNear = params.mFrame[14][0] > 0.0f;
+    const bool wantLamp = params.mFrame[18][3] > 0.0f;
+    const int farSize = wantFar ? static_cast<int>(1.0f / params.mFrame[10][3] + 0.5f) : 0;
+    const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
+    const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
+    if (wantFar && !CreateImage(static_cast<unsigned int>(farSize), static_cast<unsigned int>(farSize),
+                                VK_FORMAT_D32_SFLOAT,
+                                VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                VK_IMAGE_ASPECT_DEPTH_BIT, &o.mFarImage, &o.mFarMemory, &o.mFarView))
+    {
+        Log("far shadow map failed");
+        return false;
+    }
+    if (wantNear && !CreateImage(static_cast<unsigned int>(nearSize), static_cast<unsigned int>(nearSize),
+                                 VK_FORMAT_D32_SFLOAT,
+                                 VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                                 VK_IMAGE_ASPECT_DEPTH_BIT, &o.mNearImage, &o.mNearMemory, &o.mNearView))
+    {
+        Log("near shadow map failed");
+        return false;
+    }
+    // The lamp shadow slots: the same eight arrays of sixteen 16-byte rows BuildLampSlotTable fills (index, pos,
+    // shadowPos, right, up, fwd, tan, nearFar); a slot with index >= 0 is one the GL path draws this frame.
+    struct ShadowLampSlot
+    {
+        float mPos[3];
+        float mRight[3];
+        float mUp[3];
+        float mFwd[3];
+        float mTan;
+        float mNear;
+        float mFar;
+    };
+    ShadowLampSlot lampSlots[16] = {};
+    bool lampSlotActive[16] = {};
+    int activeLampSlots = 0;
+    if (wantLamp && params.mLampSlots.size() >= 16u * 8u * 16u)
+    {
+        const size_t arrayBytes = 16u * 16u;
+        const unsigned char* pRaw = &params.mLampSlots[0];
+        for (int slot = 0; slot < 16; slot++)
+        {
+            const size_t row = static_cast<size_t>(slot) * 16u;
+            int index = 0;
+            memcpy(&index, pRaw + row, sizeof(index));
+            if (index < 0)
+            {
+                continue;
+            }
+            float values[3] = {};
+            // Array 1 is the light's own position; the projection reads the shadow position (array 2), the basis
+            // (arrays 3..5), tan (6) and near/far (7).
+            memcpy(values, pRaw + 2u * arrayBytes + row, sizeof(values));
+            memcpy(lampSlots[slot].mPos, values, sizeof(values));
+            memcpy(values, pRaw + 3u * arrayBytes + row, sizeof(values));
+            memcpy(lampSlots[slot].mRight, values, sizeof(values));
+            memcpy(values, pRaw + 4u * arrayBytes + row, sizeof(values));
+            memcpy(lampSlots[slot].mUp, values, sizeof(values));
+            memcpy(values, pRaw + 5u * arrayBytes + row, sizeof(values));
+            memcpy(lampSlots[slot].mFwd, values, sizeof(values));
+            memcpy(&lampSlots[slot].mTan, pRaw + 6u * arrayBytes + row, sizeof(float));
+            memcpy(&lampSlots[slot].mNear, pRaw + 7u * arrayBytes + row, sizeof(float));
+            memcpy(&lampSlots[slot].mFar, pRaw + 7u * arrayBytes + row + 4u, sizeof(float));
+            lampSlotActive[slot] = true;
+            activeLampSlots++;
+        }
+    }
+    const bool haveLampAtlas = wantLamp && activeLampSlots > 0;
+    if (haveLampAtlas &&
+        !CreateImage(static_cast<unsigned int>(lampSize * 4), static_cast<unsigned int>(lampSize * 4),
+                     VK_FORMAT_D32_SFLOAT,
+                     VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                     VK_IMAGE_ASPECT_DEPTH_BIT, &o.mLampShadowImage, &o.mLampShadowMemory, &o.mLampShadowView))
+    {
+        Log("lamp shadow atlas failed");
+        return false;
+    }
+
+    // One slice of the shadow pass's frame block per pass: the far sun map, the near sun map and one per active lamp
+    // slot. The slice carries the same 23 rows as the colour pass with the drawn light's projection in rows 9..13
+    // (sun) or 15..19 (lamp); a 512-byte stride keeps every dynamic offset aligned.
+    const unsigned int kShadowSlice = 512;
+    std::vector<unsigned char> shadowSlices;
+    int farSlice = -1;
+    int nearSlice = -1;
+    int lampSlice[16];
+    for (int slot = 0; slot < 16; slot++)
+    {
+        lampSlice[slot] = -1;
+    }
+    int shadowPassCount = 0;
+    if (wantFar)
+    {
+        farSlice = shadowPassCount++;
+    }
+    if (wantNear)
+    {
+        nearSlice = shadowPassCount++;
+    }
+    if (haveLampAtlas)
+    {
+        for (int slot = 0; slot < 16; slot++)
+        {
+            if (lampSlotActive[slot])
+            {
+                lampSlice[slot] = shadowPassCount++;
+            }
+        }
+    }
+    fprintf(stderr, "[vk3d] world shadows: far %d, near %d, lamp %d (%d active slots), %d passes\n", farSize,
+            nearSize, lampSize, activeLampSlots, shadowPassCount);
+    if (shadowPassCount > 0)
+    {
+        const size_t sliceBytes = sizeof(params.mFrame);
+        shadowSlices.assign(static_cast<size_t>(shadowPassCount) * kShadowSlice, 0);
+        auto putRows = [&](int slice, const float pRows[23][4]) {
+            memcpy(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice], pRows, sliceBytes);
+        };
+        if (farSlice >= 0)
+        {
+            putRows(farSlice, params.mFrame);
+        }
+        if (nearSlice >= 0)
+        {
+            float rows[23][4];
+            memcpy(rows, params.mFrame, sizeof(rows));
+            rows[9][3] = rows[12][3];
+            rows[13][0] = rows[13][2];
+            rows[13][1] = rows[13][3];
+            putRows(nearSlice, rows);
+        }
+        if (haveLampAtlas)
+        {
+            for (int slot = 0; slot < 16; slot++)
+            {
+                if (lampSlice[slot] < 0)
+                {
+                    continue;
+                }
+                float rows[23][4];
+                memcpy(rows, params.mFrame, sizeof(rows));
+                for (int c = 0; c < 3; c++)
+                {
+                    rows[15][c] = lampSlots[slot].mPos[c];
+                    rows[16][c] = lampSlots[slot].mRight[c];
+                    rows[17][c] = lampSlots[slot].mUp[c];
+                    rows[18][c] = lampSlots[slot].mFwd[c];
+                }
+                rows[15][3] = 1.0f;
+                rows[16][3] = 0.0f;
+                rows[17][3] = 0.0f;
+                rows[19][0] = lampSlots[slot].mNear;
+                rows[19][1] = lampSlots[slot].mFar;
+                rows[19][2] = lampSlots[slot].mTan;
+                rows[19][3] = 0.0f;
+                putRows(lampSlice[slot], rows);
+            }
+        }
+        const unsigned int shadowFrameBytes = static_cast<unsigned int>(shadowSlices.size());
+        if (!CreateHostBuffer(shadowFrameBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
+                              &o.mShadowFrameMemory) ||
+            !UploadBuffer(o.mShadowFrameBuffer, o.mShadowFrameMemory, &shadowSlices[0], shadowFrameBytes))
+        {
+            Log("shadow frame buffer failed");
+            return false;
+        }
     }
 
     // Colour and depth targets, the same size as the GL 3D target the frame hands this shot.
@@ -1347,6 +1572,65 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
 
+    // The shadow passes' own render pass: one depth attachment, cleared, depth attachment only, final layout
+    // DEPTH_STENCIL_ATTACHMENT_OPTIMAL so a barrier after the passes can move each map to SHADER_READ_ONLY.
+    if (wantFar || wantNear || haveLampAtlas)
+    {
+        VkAttachmentDescription shadowAttachment = {};
+        shadowAttachment.format = VK_FORMAT_D32_SFLOAT;
+        shadowAttachment.samples = VK_SAMPLE_COUNT_1_BIT;
+        shadowAttachment.loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        shadowAttachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+        shadowAttachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        shadowAttachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        shadowAttachment.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        shadowAttachment.finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference shadowDepthRef = {};
+        shadowDepthRef.attachment = 0;
+        shadowDepthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkSubpassDescription shadowSubpass = {};
+        shadowSubpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+        shadowSubpass.pDepthStencilAttachment = &shadowDepthRef;
+        VkSubpassDependency shadowDependency = {};
+        shadowDependency.srcSubpass = VK_SUBPASS_EXTERNAL;
+        shadowDependency.dstSubpass = 0;
+        shadowDependency.srcStageMask = VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT;
+        shadowDependency.dstStageMask =
+            VK_PIPELINE_STAGE_EARLY_FRAGMENT_TESTS_BIT | VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT;
+        shadowDependency.dstAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+        VkRenderPassCreateInfo shadowPassInfo = {};
+        shadowPassInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+        shadowPassInfo.attachmentCount = 1;
+        shadowPassInfo.pAttachments = &shadowAttachment;
+        shadowPassInfo.subpassCount = 1;
+        shadowPassInfo.pSubpasses = &shadowSubpass;
+        shadowPassInfo.dependencyCount = 1;
+        shadowPassInfo.pDependencies = &shadowDependency;
+        if (sVk.vkCreateRenderPass(sDevice, &shadowPassInfo, nullptr, &o.mShadowRenderPass) != VK_SUCCESS)
+        {
+            Log("shadow render pass failed");
+            return false;
+        }
+        auto makeShadowFramebuffer = [&](VkImageView view, int size, VkFramebuffer* pFramebuffer) {
+            VkFramebufferCreateInfo shadowFramebufferInfo = {};
+            shadowFramebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+            shadowFramebufferInfo.renderPass = o.mShadowRenderPass;
+            shadowFramebufferInfo.attachmentCount = 1;
+            shadowFramebufferInfo.pAttachments = &view;
+            shadowFramebufferInfo.width = static_cast<unsigned int>(size);
+            shadowFramebufferInfo.height = static_cast<unsigned int>(size);
+            shadowFramebufferInfo.layers = 1;
+            return sVk.vkCreateFramebuffer(sDevice, &shadowFramebufferInfo, nullptr, pFramebuffer) == VK_SUCCESS;
+        };
+        if ((o.mFarView && !makeShadowFramebuffer(o.mFarView, farSize, &o.mFarFramebuffer)) ||
+            (o.mNearView && !makeShadowFramebuffer(o.mNearView, nearSize, &o.mNearFramebuffer)) ||
+            (o.mLampShadowView && !makeShadowFramebuffer(o.mLampShadowView, lampSize * 4, &o.mLampShadowFramebuffer)))
+        {
+            Log("shadow framebuffer failed");
+            return false;
+        }
+    }
+
     // Descriptor set layout: set 0 = frame UBO, six samplers, the two light tables (world_frame.glsl, world.frag.glsl).
     VkDescriptorSetLayoutBinding bindings[9] = {};
     bindings[0].binding = 0;
@@ -1377,6 +1661,18 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("world descriptor set layout failed");
         return false;
     }
+    // The shadow pass uses the same bindings, except the frame block is a dynamic uniform buffer so one buffer holds
+    // a slice per pass and the dynamic offset picks the drawn light's projection.
+    VkDescriptorSetLayoutBinding shadowBindings[9];
+    memcpy(shadowBindings, bindings, sizeof(shadowBindings));
+    shadowBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    VkDescriptorSetLayoutCreateInfo shadowSetLayoutInfo = setLayoutInfo;
+    shadowSetLayoutInfo.pBindings = shadowBindings;
+    if (sVk.vkCreateDescriptorSetLayout(sDevice, &shadowSetLayoutInfo, nullptr, &o.mShadowSetLayout) != VK_SUCCESS)
+    {
+        Log("shadow descriptor set layout failed");
+        return false;
+    }
     VkPushConstantRange worldRange = {};
     worldRange.stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
     worldRange.offset = 0;
@@ -1390,6 +1686,13 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     if (sVk.vkCreatePipelineLayout(sDevice, &layoutInfo, nullptr, &o.mWorldLayout) != VK_SUCCESS)
     {
         Log("world pipeline layout failed");
+        return false;
+    }
+    VkPipelineLayoutCreateInfo shadowLayoutInfo = layoutInfo;
+    shadowLayoutInfo.pSetLayouts = &o.mShadowSetLayout;
+    if (sVk.vkCreatePipelineLayout(sDevice, &shadowLayoutInfo, nullptr, &o.mShadowLayout) != VK_SUCCESS)
+    {
+        Log("shadow pipeline layout failed");
         return false;
     }
     VkPushConstantRange skyRange = {};
@@ -1422,6 +1725,20 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("world pipeline failed");
         return false;
     }
+    // The shadow passes reuse the world shaders with the shadow-pass push flag, depth only: the sun's orthographic
+    // projection (no bias, like the GL depth program) and the lamp's perspective one (glPolygonOffset(2, 2) in GL).
+    if (o.mShadowRenderPass)
+    {
+        o.mShadowSunPipeline =
+            BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, true, false);
+        o.mShadowLampPipeline =
+            BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, true, true);
+        if (!o.mShadowSunPipeline || !o.mShadowLampPipeline)
+        {
+            Log("shadow pipeline failed");
+            return false;
+        }
+    }
 
     // The frame block and the two light tables as uniform buffers.
     const unsigned int frameBytes = static_cast<unsigned int>(sizeof(params.mFrame));
@@ -1447,19 +1764,91 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
 
-    // The draw list: the fallback floor and the sea ring first, then every batch the camera's box test keeps (the
-    // same 8-corner test world3d.cpp Draw runs), in the same order and with the same flags.
-    std::vector<WorldDraw> draws;
-    PortWorld3D::VulkanBatch special = {};
-    if (PortWorld3D::VulkanGround(&special) && special.mVertexCount > 0 && special.mVertices)
+    // Upload every batch once: the colour pass and the shadow passes index the same vertex buffer (a caster
+    // outside the camera's view still throws a shadow into it). The fallback floor and the sea ring follow them and
+    // are drawn only by the colour pass, like the GL path.
+    PortWorld3D::VulkanBatch groundBatch = {};
+    PortWorld3D::VulkanBatch oceanBatch = {};
+    const bool hasGround =
+        PortWorld3D::VulkanGround(&groundBatch) && groundBatch.mVertexCount > 0 && groundBatch.mVertices;
+    const bool hasOcean =
+        PortWorld3D::VulkanOcean(&oceanBatch) && oceanBatch.mVertexCount > 0 && oceanBatch.mVertices;
+    std::vector<PortWorld3D::VulkanBatch> batches(static_cast<size_t>(batchCount));
+    std::vector<unsigned int> batchFirst(static_cast<size_t>(batchCount), 0);
+    unsigned int totalVertices = 0;
+    for (int i = 0; i < batchCount; i++)
     {
-        WorldDraw draw = {special.mVertices, special.mVertexCount, special.mTexture, false, false, special.mFlat};
-        draws.push_back(draw);
+        PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
+        if (!PortWorld3D::VulkanBatchAt(i, &batch))
+        {
+            batch = PortWorld3D::VulkanBatch();
+        }
+        batchFirst[static_cast<size_t>(i)] = totalVertices;
+        if (batch.mVertexCount > 0)
+        {
+            totalVertices += static_cast<unsigned int>(batch.mVertexCount);
+        }
     }
-    if (PortWorld3D::VulkanOcean(&special) && special.mVertexCount > 0 && special.mVertices)
+    const unsigned int groundFirst = totalVertices;
+    if (hasGround)
     {
-        WorldDraw draw = {special.mVertices, special.mVertexCount, special.mTexture, false, true, false};
-        draws.push_back(draw);
+        totalVertices += static_cast<unsigned int>(groundBatch.mVertexCount);
+    }
+    const unsigned int oceanFirst = totalVertices;
+    if (hasOcean)
+    {
+        totalVertices += static_cast<unsigned int>(oceanBatch.mVertexCount);
+    }
+    if (totalVertices > 0)
+    {
+        const unsigned int vertexBytes = totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+        if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mVertexBuffer, &o.mVertexMemory))
+        {
+            Log("world vertex buffer failed");
+            return false;
+        }
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mVertexMemory, 0, vertexBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("world vertex map failed");
+            return false;
+        }
+        auto copyVertices = [&](unsigned int first, const PortWorld3D::VulkanBatch& batch) {
+            if (batch.mVertexCount <= 0 || !batch.mVertices)
+            {
+                return;
+            }
+            const unsigned int bytes = static_cast<unsigned int>(batch.mVertexCount) *
+                                       static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
+            memcpy(static_cast<unsigned char*>(pMapped) +
+                       static_cast<size_t>(first) * sizeof(PortWorld3D::VulkanVertex),
+                   batch.mVertices, bytes);
+        };
+        for (int i = 0; i < batchCount; i++)
+        {
+            copyVertices(batchFirst[static_cast<size_t>(i)], batches[static_cast<size_t>(i)]);
+        }
+        if (hasGround)
+        {
+            copyVertices(groundFirst, groundBatch);
+        }
+        if (hasOcean)
+        {
+            copyVertices(oceanFirst, oceanBatch);
+        }
+        sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
+    }
+
+    // The colour pass's draw list: the fallback floor and the sea ring first, then every batch the camera's box test
+    // keeps (the same 8-corner test world3d.cpp Draw runs), in the same order and with the same flags.
+    std::vector<WorldDraw> draws;
+    if (hasGround)
+    {
+        draws.push_back({groundFirst, groundBatch.mVertexCount, groundBatch.mTexture, false, false, groundBatch.mFlat});
+    }
+    if (hasOcean)
+    {
+        draws.push_back({oceanFirst, oceanBatch.mVertexCount, oceanBatch.mTexture, false, true, false});
     }
     const float eye[3] = {params.mFrame[0][0], params.mFrame[0][1], params.mFrame[0][2]};
     const float right[3] = {params.mFrame[1][0], params.mFrame[1][1], params.mFrame[1][2]};
@@ -1470,11 +1859,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     int visibleBatches = 0;
     for (int i = 0; i < batchCount; i++)
     {
-        PortWorld3D::VulkanBatch batch = {};
-        if (!PortWorld3D::VulkanBatchAt(i, &batch))
-        {
-            continue;
-        }
+        const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
         float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
         for (int corner = 0; corner < 8; corner++)
         {
@@ -1504,54 +1889,26 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         {
             continue;
         }
-        WorldDraw draw = {batch.mVertices, batch.mVertexCount, batch.mTexture, batch.mAlpha, batch.mWater, false};
-        draws.push_back(draw);
+        draws.push_back({batchFirst[static_cast<size_t>(i)], batch.mVertexCount, batch.mTexture, batch.mAlpha,
+                         batch.mWater, false});
         visibleBatches++;
-    }
-    unsigned int totalVertices = 0;
-    for (size_t i = 0; i < draws.size(); i++)
-    {
-        totalVertices += static_cast<unsigned int>(draws[i].mVertexCount);
-    }
-    std::vector<unsigned int> firstVertex(draws.size(), 0);
-    if (totalVertices > 0)
-    {
-        const unsigned int vertexBytes = totalVertices * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
-        if (!CreateHostBuffer(vertexBytes, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT, &o.mVertexBuffer, &o.mVertexMemory))
-        {
-            Log("world vertex buffer failed");
-            return false;
-        }
-        void* pMapped = nullptr;
-        if (sVk.vkMapMemory(sDevice, o.mVertexMemory, 0, vertexBytes, 0, &pMapped) != VK_SUCCESS)
-        {
-            Log("world vertex map failed");
-            return false;
-        }
-        unsigned int next = 0;
-        for (size_t i = 0; i < draws.size(); i++)
-        {
-            firstVertex[i] = next;
-            const unsigned int bytes =
-                static_cast<unsigned int>(draws[i].mVertexCount) * static_cast<unsigned int>(sizeof(PortWorld3D::VulkanVertex));
-            memcpy(static_cast<unsigned char*>(pMapped) + static_cast<size_t>(next) * sizeof(PortWorld3D::VulkanVertex),
-                   draws[i].mVertices, bytes);
-            next += static_cast<unsigned int>(draws[i].mVertexCount);
-        }
-        sVk.vkUnmapMemory(sDevice, o.mVertexMemory);
     }
 
     // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
+    // The shadow pass has the same number of sets under its own layout (dynamic frame buffer), so the pool holds
+    // both families.
     const int setCount = tileCount + 1;
-    VkDescriptorPoolSize poolSizes[2] = {};
+    VkDescriptorPoolSize poolSizes[3] = {};
     poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
-    poolSizes[0].descriptorCount = static_cast<unsigned int>(3 * setCount);
+    poolSizes[0].descriptorCount = static_cast<unsigned int>(5 * setCount);
     poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-    poolSizes[1].descriptorCount = static_cast<unsigned int>(6 * setCount);
+    poolSizes[1].descriptorCount = static_cast<unsigned int>(12 * setCount);
+    poolSizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+    poolSizes[2].descriptorCount = static_cast<unsigned int>(setCount);
     VkDescriptorPoolCreateInfo poolInfo = {};
     poolInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
-    poolInfo.maxSets = static_cast<unsigned int>(setCount);
-    poolInfo.poolSizeCount = 2;
+    poolInfo.maxSets = static_cast<unsigned int>(2 * setCount);
+    poolInfo.poolSizeCount = 3;
     poolInfo.pPoolSizes = poolSizes;
     if (sVk.vkCreateDescriptorPool(sDevice, &poolInfo, nullptr, &o.mDescriptorPool) != VK_SUCCESS)
     {
@@ -1559,6 +1916,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
     std::vector<VkDescriptorSet> sets(static_cast<size_t>(setCount), VK_NULL_HANDLE);
+    std::vector<VkDescriptorSet> shadowSets(static_cast<size_t>(setCount), VK_NULL_HANDLE);
     for (int s = 0; s < setCount; s++)
     {
         VkDescriptorSetAllocateInfo allocateInfo = {};
@@ -1571,10 +1929,21 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             Log("world descriptor set failed");
             return false;
         }
+        if (o.mShadowSetLayout)
+        {
+            allocateInfo.pSetLayouts = &o.mShadowSetLayout;
+            if (sVk.vkAllocateDescriptorSets(sDevice, &allocateInfo, &shadowSets[static_cast<size_t>(s)]) !=
+                VK_SUCCESS)
+            {
+                Log("shadow descriptor set failed");
+                return false;
+            }
+        }
     }
     VkDescriptorBufferInfo frameInfo = {o.mFrameBuffer, 0, frameBytes};
     VkDescriptorBufferInfo dynInfo = {o.mDynBuffer, 0, dynBytes};
     VkDescriptorBufferInfo lampInfo = {o.mLampBuffer, 0, lampBytes};
+    VkDescriptorBufferInfo shadowFrameInfo = {o.mShadowFrameBuffer, 0, static_cast<unsigned int>(sizeof(params.mFrame))};
     for (int s = 0; s < setCount; s++)
     {
         const VkImageView tileView = s < tileCount ? o.mTiles[static_cast<size_t>(s)].mView : o.mDummy.mView;
@@ -1582,6 +1951,14 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         VkDescriptorImageInfo dummyInfo = {o.mTileSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo farInfo = {o.mShadowSampler, o.mFarView ? o.mFarView : o.mDummy.mView,
+                                        VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo nearInfo = {o.mShadowSampler, o.mNearView ? o.mNearView : o.mDummy.mView,
+                                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo lampShadowInfo = {o.mShadowSampler, o.mLampShadowView ? o.mLampShadowView : o.mDummy.mView,
+                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkDescriptorImageInfo shadowDummyInfo = {o.mShadowSampler, o.mDummy.mView,
+                                                 VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkWriteDescriptorSet writes[9] = {};
         writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[0].dstSet = sets[static_cast<size_t>(s)];
@@ -1596,7 +1973,28 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             writes[b].dstBinding = static_cast<unsigned int>(b);
             writes[b].descriptorCount = 1;
             writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-            writes[b].pImageInfo = b == 1 ? &tileInfo : (b == 5 ? &waterInfo : &dummyInfo);
+            const VkDescriptorImageInfo* pImageInfo = &dummyInfo;
+            if (b == 1)
+            {
+                pImageInfo = &tileInfo;
+            }
+            else if (b == 2)
+            {
+                pImageInfo = &farInfo;
+            }
+            else if (b == 3)
+            {
+                pImageInfo = &nearInfo;
+            }
+            else if (b == 4)
+            {
+                pImageInfo = &lampShadowInfo;
+            }
+            else if (b == 5)
+            {
+                pImageInfo = &waterInfo;
+            }
+            writes[b].pImageInfo = pImageInfo;
         }
         writes[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
         writes[7].dstSet = sets[static_cast<size_t>(s)];
@@ -1611,6 +2009,41 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         writes[8].pBufferInfo = &lampInfo;
         sVk.vkUpdateDescriptorSets(sDevice, 9, writes, 0, nullptr);
+        if (!shadowSets[static_cast<size_t>(s)])
+        {
+            continue;
+        }
+        // The shadow pass reads the frame block through the dynamic descriptor and only samples the tile (alpha
+        // test); the maps and the reflection are never read in a depth pass, so they bind the dummy.
+        VkWriteDescriptorSet shadowWrites[9] = {};
+        shadowWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        shadowWrites[0].dstSet = shadowSets[static_cast<size_t>(s)];
+        shadowWrites[0].dstBinding = 0;
+        shadowWrites[0].descriptorCount = 1;
+        shadowWrites[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        shadowWrites[0].pBufferInfo = &shadowFrameInfo;
+        for (int b = 1; b <= 6; b++)
+        {
+            shadowWrites[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            shadowWrites[b].dstSet = shadowSets[static_cast<size_t>(s)];
+            shadowWrites[b].dstBinding = static_cast<unsigned int>(b);
+            shadowWrites[b].descriptorCount = 1;
+            shadowWrites[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            shadowWrites[b].pImageInfo = b == 1 ? &tileInfo : &shadowDummyInfo;
+        }
+        shadowWrites[7].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        shadowWrites[7].dstSet = shadowSets[static_cast<size_t>(s)];
+        shadowWrites[7].dstBinding = 7;
+        shadowWrites[7].descriptorCount = 1;
+        shadowWrites[7].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        shadowWrites[7].pBufferInfo = &dynInfo;
+        shadowWrites[8].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        shadowWrites[8].dstSet = shadowSets[static_cast<size_t>(s)];
+        shadowWrites[8].dstBinding = 8;
+        shadowWrites[8].descriptorCount = 1;
+        shadowWrites[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
+        shadowWrites[8].pBufferInfo = &lampInfo;
+        sVk.vkUpdateDescriptorSets(sDevice, 9, shadowWrites, 0, nullptr);
     }
 
     const unsigned int readbackBytes = static_cast<unsigned int>(width) * static_cast<unsigned int>(height) * 4u;
@@ -1641,6 +2074,149 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
     RecordWorldTextureUpload(o.mCommands, &o.mDummy);
     RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
+
+    // V3: the shadow maps before the colour pass — depth-only draws of the same world batches: the sun's far and
+    // near maps and each active lamp's atlas tile. Only the world casts; models join with the model pass.
+    if (o.mShadowRenderPass)
+    {
+        auto recordShadowDraws = [&](VkPipeline pipeline, int slice, float shadowPassValue, const float* pCentre,
+                                     float reach, bool cull) {
+            sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
+            if (o.mVertexBuffer)
+            {
+                VkDeviceSize vertexOffset = 0;
+                sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mVertexBuffer, &vertexOffset);
+            }
+            for (int i = 0; i < batchCount; i++)
+            {
+                const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
+                if (batch.mVertexCount <= 0 || !batch.mVertices)
+                {
+                    continue;
+                }
+                if (cull)
+                {
+                    // The GL path's own cull: the nearest point of the batch's box to the light's centre must lie
+                    // inside the map's box plus the 8-cell margin.
+                    float delta[3] = {};
+                    for (int axis = 0; axis < 3; axis++)
+                    {
+                        delta[axis] = pCentre[axis] < batch.mMin[axis]
+                                          ? batch.mMin[axis] - pCentre[axis]
+                                          : (pCentre[axis] > batch.mMax[axis] ? pCentre[axis] - batch.mMax[axis]
+                                                                              : 0.0f);
+                    }
+                    if (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2] > reach * reach)
+                    {
+                        continue;
+                    }
+                }
+                // A flat-colour draw (the fallback floor) has no tile; the dummy stands in.
+                VkDescriptorSet set = shadowSets[static_cast<size_t>(
+                    batch.mTexture >= 0 && batch.mTexture < tileCount ? batch.mTexture : tileCount)];
+                if (!set)
+                {
+                    continue;
+                }
+                const uint32_t dynamicOffset = static_cast<uint32_t>(slice) * kShadowSlice;
+                sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mShadowLayout, 0, 1, &set,
+                                            1, &dynamicOffset);
+                WorldPush push = {};
+                push.mAlphaTest = batch.mAlpha ? 1.0f : 0.0f;
+                push.mShadowPass = shadowPassValue;
+                sVk.vkCmdPushConstants(o.mCommands, o.mShadowLayout,
+                                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
+                                       &push);
+                sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(batch.mVertexCount), 1,
+                              batchFirst[static_cast<size_t>(i)], 0);
+            }
+        };
+        auto beginShadowPass = [&](VkFramebuffer framebuffer, int rx, int ry, int rw, int rh) {
+            VkClearValue depthClear = {};
+            depthClear.depthStencil.depth = 1.0f;
+            VkRenderPassBeginInfo pass = {};
+            pass.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
+            pass.renderPass = o.mShadowRenderPass;
+            pass.framebuffer = framebuffer;
+            pass.renderArea.offset.x = rx;
+            pass.renderArea.offset.y = ry;
+            pass.renderArea.extent.width = static_cast<unsigned int>(rw);
+            pass.renderArea.extent.height = static_cast<unsigned int>(rh);
+            pass.clearValueCount = 1;
+            pass.pClearValues = &depthClear;
+            sVk.vkCmdBeginRenderPass(o.mCommands, &pass, VK_SUBPASS_CONTENTS_INLINE);
+            VkViewport shadowViewport = {};
+            shadowViewport.x = static_cast<float>(rx);
+            shadowViewport.y = static_cast<float>(ry);
+            shadowViewport.width = static_cast<float>(rw);
+            shadowViewport.height = static_cast<float>(rh);
+            shadowViewport.maxDepth = 1.0f;
+            sVk.vkCmdSetViewport(o.mCommands, 0, 1, &shadowViewport);
+            VkRect2D shadowScissor = {};
+            shadowScissor.offset.x = rx;
+            shadowScissor.offset.y = ry;
+            shadowScissor.extent.width = static_cast<unsigned int>(rw);
+            shadowScissor.extent.height = static_cast<unsigned int>(rh);
+            sVk.vkCmdSetScissor(o.mCommands, 0, 1, &shadowScissor);
+        };
+        auto barrierToSampled = [&](VkImage image) {
+            VkImageMemoryBarrier imageBarrier = {};
+            imageBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            imageBarrier.srcAccessMask = VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT;
+            imageBarrier.dstAccessMask = VK_ACCESS_SHADER_READ_BIT;
+            imageBarrier.oldLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+            imageBarrier.newLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+            imageBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            imageBarrier.image = image;
+            imageBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            imageBarrier.subresourceRange.levelCount = 1;
+            imageBarrier.subresourceRange.layerCount = 1;
+            sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT,
+                                     VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                                     &imageBarrier);
+        };
+        if (farSlice >= 0 && o.mFarFramebuffer)
+        {
+            beginShadowPass(o.mFarFramebuffer, 0, 0, farSize, farSize);
+            recordShadowDraws(o.mShadowSunPipeline, farSlice, 1.0f, params.mFrame[12],
+                              params.mFrame[9][3] + 8.0f, true);
+            sVk.vkCmdEndRenderPass(o.mCommands);
+        }
+        if (nearSlice >= 0 && o.mNearFramebuffer)
+        {
+            beginShadowPass(o.mNearFramebuffer, 0, 0, nearSize, nearSize);
+            recordShadowDraws(o.mShadowSunPipeline, nearSlice, 1.0f, params.mFrame[12],
+                              params.mFrame[12][3] + 8.0f, true);
+            sVk.vkCmdEndRenderPass(o.mCommands);
+        }
+        if (o.mLampShadowFramebuffer)
+        {
+            for (int slot = 0; slot < 16; slot++)
+            {
+                if (lampSlice[slot] < 0)
+                {
+                    continue;
+                }
+                beginShadowPass(o.mLampShadowFramebuffer, (slot % 4) * lampSize, (slot / 4) * lampSize, lampSize,
+                                lampSize);
+                recordShadowDraws(o.mShadowLampPipeline, lampSlice[slot], 2.0f, nullptr, 0.0f, false);
+                sVk.vkCmdEndRenderPass(o.mCommands);
+            }
+        }
+        if (o.mFarImage)
+        {
+            barrierToSampled(o.mFarImage);
+        }
+        if (o.mNearImage)
+        {
+            barrierToSampled(o.mNearImage);
+        }
+        if (o.mLampShadowImage)
+        {
+            barrierToSampled(o.mLampShadowImage);
+        }
+    }
 
     VkClearValue clear[2] = {};
     clear[0].color.float32[0] = params.mSky.mHorizon[0];
@@ -1699,7 +2275,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         push.mShadowPass = 0.0f;
         sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0, sizeof(push), &push);
-        sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, firstVertex[i], 0);
+        sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
 

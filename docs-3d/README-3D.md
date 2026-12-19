@@ -769,6 +769,14 @@ the two agree to 0.002/255 mean on the world geometry (see VULKAN-3D.md for the 
 remaining V2–V5 work). Run it with `REG2_3D_VULKAN=1` (retains the CPU geometry) and, for the comparison,
 `REG2_3D_NOSHADOWMAPS=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`.
 
+Since turn 282 the Vulkan world pass also renders the sun far/near shadow maps and the 4x4 lamp shadow atlas (V3,
+world casters only — the models become casters with V2) and samples them in its colour pass, so `vkworld` compared with
+`glworld` now runs with the shadow maps ON: the two agree to 0.15/255 mean by day and 0.08/255 at night with all 16
+lamp slots active (the remaining differences are the cloud-hash rounding and cut-out edge pixels).
+`REG2_3D_NOMODELSHADOW=1` makes the GL depth passes skip the models, so the GL maps hold the same world-only casters
+and the comparison is like for like. The shadow maps are rendered with GL's own Y orientation (only the clip Z is
+remapped to Vulkan's [0, 1]): the projections in `shader/light.glsl` address the map rows as GL does.
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file
@@ -1985,7 +1993,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_VULKAN=1` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): at startup it retains the CPU copy of the world's batches and tile pixels (26 MB) so the `vkworld` API command can render the Vulkan world pass; the game frame still renders on GL (V4/V5 turn this into the per-frame backend switch) |
-| `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the GL picture the V1 Vulkan world pass (no depth maps until V3) is compared against |
+| `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
+| `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |

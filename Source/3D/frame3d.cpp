@@ -7605,6 +7605,9 @@ void PresentTpp()
     sProfLastEntry = profEntry;
     AddMapTreeModels();
     AddCraneArt();
+    // REG2_3D_NOMODELSHADOW=1: comparison switch for the Vulkan V3 world-only shadow passes — the depth maps hold the
+    // world alone (models and sprite cards are skipped as casters), the same content the Vulkan world pass renders.
+    static const bool sNoModelShadow = getenv("REG2_3D_NOMODELSHADOW") != nullptr;
     // The sun's pass first: the same blocks and bodies seen from the sun, into a depth map the lighting samples. It
     // moves with the clock, so a low sun lays long shadows across the street and noon keeps them under the cars.
     PortPass3D::SetShadowExtent(0.0f);
@@ -7644,7 +7647,10 @@ void PresentTpp()
         // a car's shadow is its whole body and a glass canopy (the bubble, the teardrop) is in the map too. The
         // far side only — what the front-face culling left there — stored a depth a car's height below the roof
         // and shortened every vehicle shadow to a stub. Self-shadowing is what the lookup's bias is for.
-        PortModels3DDraw::Draw(gl);
+        if (!sNoModelShadow)
+        {
+            PortModels3DDraw::Draw(gl);
+        }
         PortPass3D::EndShadow();
         sFarBox = farBox;
         sFarSun = farSun.mToSun;
@@ -7658,7 +7664,10 @@ void PresentTpp()
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
         PortWorld3D::Draw(gl);
-        PortModels3DDraw::Draw(gl);
+        if (!sNoModelShadow)
+        {
+            PortModels3DDraw::Draw(gl);
+        }
         PortPass3D::EndShadowNear();
     }
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
@@ -7713,7 +7722,10 @@ void PresentTpp()
             // Same as the sun's passes: no culling, so the map keeps the surface facing the lamp (the top of a
             // roof, the shoulder of a body) and the shadow a car or a body throws under a street lamp is its whole
             // silhouette.
-            PortModels3DDraw::Draw(gl);
+            if (!sNoModelShadow)
+            {
+                PortModels3DDraw::Draw(gl);
+            }
             PortPass3D::EndLampShadowPass();
             lampsDrawn++;
             if (!sNoLampTileCache)

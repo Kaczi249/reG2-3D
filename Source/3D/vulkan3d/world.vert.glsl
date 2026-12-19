@@ -6,7 +6,12 @@
 // the clip position is converted from GL's conventions at the end of the shared body (REG2_CLIP_FIX: the depth range
 // [-w, w] to Vulkan's [0, w] and the clip Y negated, so the picture is the GL picture row for row).
 #define REG2_VK_UNIFORMS 1
-#define REG2_CLIP_FIX gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; gl_Position.y = -gl_Position.y;
+// The view pass flips Y like every Vulkan colour pass (the picture is the GL picture row for row). The depth passes
+// keep GL's Y: the shadow maps are sampled with the projection's own uv (ShadowCoordAt, ProjectLamp), which in GL
+// addresses the row ndc.y + 1 maps to, so the map has to be stored in GL's orientation.
+#define REG2_CLIP_FIX \
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5; \
+    if (uShadowPass < 0.5) { gl_Position.y = -gl_Position.y; }
 #include "vulkan3d/world_frame.glsl"
 
 layout(location = 0) in vec3 aPos;

@@ -194,3 +194,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   to `Source/3D/shader/` (embedded for GL, `PortShaderText::*`), and the Vulkan sky wrappers now include the shared
   sky body instead of carrying a copy; Vulkan SPIR-V, Linux run (`shot`/`glworld`/`vkworld`/`vksky`), Windows and
   Android builds green.
+- 282: Vulkan V3 (world-only) — sun far/near shadow maps and the 4x4 lamp atlas rendered by `WorldShot` as depth-only
+  passes of the world batches (reusing the world shaders with push `shadowPass` 1/2, per-pass frame-buffer slices
+  through a dynamic uniform buffer, D32 targets, nearest/clamp sampler, cut-out alpha test, lamp polygon bias), sampled
+  by the colour pass; shadow maps keep GL's clip Y (only Z remapped); `REG2_3D_NOMODELSHADOW=1` makes the GL depth
+  passes skip models for the comparison; `glworld` vs `vkworld` 0.15/255 day, 0.04/255 night, 0.48/255 with 16 lamp
+  slots active (edges only).
