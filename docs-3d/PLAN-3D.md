@@ -182,3 +182,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 278: Vulkan backend for the 3D view, stage 0 — vk3d (SDL-loaded Vulkan, off-screen target, SPIR-V embedded at build
   time) with the sky pass verified against the GL sky (mean diff 0.55/255), `vksky` API command, plan in
   docs-3d/VULKAN-3D.md; top-down view, HUD and window untouched on OpenGL.
+- 279: audit of the Vulkan stage 0 — clip-Y flip moved into the vertex shaders (no more double inversion), Shutdown
+  latch, `vksky` guard without a backend, glslc target-env; VULKAN-3D.md carries the audit table and the full V1–V5
+  work list with the inventory (programs, vertex formats, targets, pass order, per-instance data, textures).

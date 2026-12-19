@@ -102,7 +102,7 @@ if(TARGET gta2gl)
                 string(REPLACE "." ";" stageParts "${file}")
                 list(GET stageParts 1 stage)
                 add_custom_command(OUTPUT "${spv}"
-                    COMMAND "${REG2_GLSLC}" -fshader-stage=${stage} "${src}" -o "${spv}"
+                    COMMAND "${REG2_GLSLC}" --target-env=vulkan1.1 -fshader-stage=${stage} "${src}" -o "${spv}"
                     DEPENDS "${src}" VERBATIM COMMENT "glslc ${file}.glsl")
             else()
                 add_custom_command(OUTPUT "${spv}"
@@ -123,6 +123,11 @@ if(TARGET gta2gl)
         target_include_directories(gta2gl PRIVATE "${REG2_VK_HEADERS}" "${REG2_VK_GENERATED_DIR}")
         target_compile_definitions(gta2gl PRIVATE REG2_VK3D=1)
         add_dependencies(gta2gl reg2_vk3d_shaders)
+        # The frame code (gta2) has to know whether the backend exists: its `vksky` command must answer "err" rather
+        # than wait for a sky render that no build will ask for.
+        if(TARGET gta2)
+            target_compile_definitions(gta2 PRIVATE REG2_VK3D=1)
+        endif()
         message(STATUS "reG2-3D: Vulkan 3D backend enabled (headers ${REG2_VK_HEADERS}, shaders with ${REG2_GLSLC})")
     else()
         message(STATUS "reG2-3D: Vulkan 3D backend off (headers '${REG2_VK_HEADERS}', glslc '${REG2_GLSLC}')")

@@ -8779,7 +8779,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 ## Open items (merged from NEXT-PLAN.md, turn 264)
 
 The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
-`README-3D.md`, `PLAN-3D.md`) are up to date through turn 264.
+`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 279.
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
    in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
@@ -8830,7 +8830,17 @@ The user's list from the end of turn 259 with what the sessions since then found
     (`roadblock_21` → `obj_21.glb`), built by `tools/models/blender/build_props.py`, mapped in the sprite hook, with
     `REG2_3D_TESTOBJ=<idx>[,<idx>…]` to spawn them for a check; `build_models.py` rebuilds the object props too.
     The rest of the 173 object sprites are still billboards — more will be modelled as the user finds them.
-20. **OPEN — Android TPP on the device.** Turn 276 made the light tables uniform blocks (the world/model shaders did
+20. **[DONE — turn 277]** Android TPP on the phone: the fill-rate profile (`REG2_3D_RENDERSCALE` 0.5, shadow map sizes
+    and snap, PCF radius, cloud shadow, sky cloud march, post and reflection off by default on Android), verified
+    pixel-identical on the desktop defaults and 270 -> 1085 fps on this machine.
+21. **OPEN — the 3D view to Vulkan (turn 278–279).** Stage 0 is in: `Source/3D/vk3d.hpp/.cpp` (Vulkan through SDL,
+    no link dependency), the sky pipeline with embedded SPIR-V built by `glslc`, the `vksky` API command, desktop
+    parity verified (sky band 0.55/255). The whole remaining work — task 0 (one shader source for GL and Vulkan),
+    V1 world, V2 models/sprites (instanced, std430 instance buffer), V3 shadow depth passes, V4 post + composite +
+    `REG2_3D_VULKAN=1`, V5 zero-copy hand-off and Vulkan by default — is spelled out with the code inventory in
+    [VULKAN-3D.md](./VULKAN-3D.md), section "The work list for the next session (V1–V5 in detail)". Start there.
+22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
+    any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
     96 dynamic lights + 8 lamp shadow slots. Still to check on a phone: `adb logcat | grep render3d` for the
     `light budget` line and any `link error`; `REG2_3D_PROF=1` for the per-pass timings if the frame rate is still
@@ -9279,3 +9289,41 @@ Stages V1..V5 (world, models, shadow maps, post + composite with the GL frame, z
 default) are listed in VULKAN-3D.md. Note there: Vulkan does not make a 25-tap shadow cheaper — the fill-rate
 budget of turn 277 stays what decides the frame cost; Vulkan buys explicit passes, no GLES uniform limits and the
 base for compute-based light culling.
+
+## Turn 279 — audit of the Vulkan stage 0 and the work list for the next session
+
+Asked for: write the Vulkan work into the status, audit the stage-0 code (`sky.vert.glsl` in particular) against the
+GL implementation, say what is still to do, and complete the documentation so the next session can do the whole
+migration in one go.
+
+### Audit — found and fixed
+
+- **The Y convention was a double inversion.** `sky.vert.glsl` kept the GL clip position (no Y flip), which on Vulkan
+  renders the picture vertically mirrored, and `SkyShot` wrote the PNG with `flip=true`, cancelling it. It looked
+  right by accident. Now the vertex shader negates the clip Y (`gl_Position = vec4(p.x, -p.y, 0, 1)`) and the readback
+  is written with `flip=false`: the rule is written down in VULKAN-3D.md (*Design*) as the convention every Vulkan
+  vertex shader follows — the port's camera maths stays the GL one and the picture is the GL picture row for row.
+  Re-verified after the change: sky band mean absolute difference **0.55/255** (identical to before), means within
+  1.1/255.
+- **`Shutdown()` left the `sTried` latch set** — a second `Init()` (Android activity restart, renderer re-init) would
+  never have created a device again. Cleared along with the handles.
+- **`vksky` in a build without the Vulkan backend would hang the API client** (the request has no consumer when the
+  targets are compiled without `REG2_VK3D`). `REG2_VK3D` is now defined on `gta2` too and the command answers
+  `err vksky: this build has no Vulkan backend`.
+- **glslc ran without `--target-env`** while the glslangValidator fallback asked for vulkan1.1 — same SPIR-V
+  version from both now.
+- Accepted for the test path and noted as V4 work: `SkyShot` creates and leaks its objects on failure; the sky's
+  `gl_FragCoord` jitter now has Vulkan's top-down y (dither only); the `.frag.glsl` comments still name the GL
+  macros.
+- The real debt the audit names: the GL shaders are C++ strings and the Vulkan sky is a separate `.glsl` copy — task 0
+  of the work list moves the shared GLSL into files both compilers read.
+
+### Documentation
+
+[VULKAN-3D.md](./VULKAN-3D.md) now carries: the audit table above, the design rules (clip-Y flip, push constants,
+std140 blocks, the hand-off), the **full work list for V1–V5** with the inventory the port has to cover — the 9 GL
+programs, the vertex formats (world 8 floats, models 16 floats with joints/weights, tdsprites pos+uv), the render
+targets and their sizes, the per-frame pass order (`frame3d.cpp` ~7580–7830), what is uploaded per frame vs per
+batch vs per instance (~27 uniforms + instance matrices + `uBones[32]` per model instance), the texture set, the GL
+state with no Vulkan equivalent (`glPolygonOffset` for cut-out tiles), and what stays GL untouched. Open items in this
+file point at it.

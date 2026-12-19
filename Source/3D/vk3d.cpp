@@ -364,7 +364,11 @@ void Shutdown()
     sDevice = VK_NULL_HANDLE;
     sPhysical = VK_NULL_HANDLE;
     sInstance = VK_NULL_HANDLE;
+    sQueue = VK_NULL_HANDLE;
     sReady = false;
+    // Shutdown is a full teardown: a later Init() may create everything again (an Android activity restart, a
+    // renderer re-init), so the "already tried" latch is cleared with the handles.
+    sTried = false;
 }
 
 bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPath)
@@ -634,8 +638,9 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
     bool ok = false;
     if (pPngPath && *pPngPath)
     {
-        // Vulkan's image row 0 is the top of the frame; the PNG writer's flip=true takes rows top-down.
-        ok = PortPass3D::SavePng(pPngPath, pixels, width, height, true);
+        // The shaders negate the clip Y (sky.vert.glsl has the rule), so the image is the GL picture row for row and
+        // the readback is already top-down: the writer takes it with flip=false.
+        ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
         fprintf(stderr, "[vk3d] sky %dx%d -> %s (%s)\n", width, height, pPngPath, ok ? "ok" : "failed");
     }
     sVk.vkFreeCommandBuffers(sDevice, sPool, 1, &commands);

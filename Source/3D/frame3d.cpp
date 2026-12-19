@@ -6455,10 +6455,14 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     }
     if (strncmp(pCommand, "vksky ", 6) == 0)
     {
+#if defined(REG2_VK3D)
         // The 3D view's sky through the Vulkan backend (vk3d.cpp): the same camera and values as the GL sky, so the
         // two pictures can be compared (docs-3d/VULKAN-3D.md).
         PortTestApi::RequestVkSky(pCommand + 6);
         pReply[0] = 0;  // answered when the Vulkan sky is written
+#else
+        snprintf(pReply, static_cast<size_t>(replySize), "err vksky: this build has no Vulkan backend");
+#endif
         return;
     }
     {

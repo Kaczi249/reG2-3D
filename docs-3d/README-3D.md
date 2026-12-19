@@ -373,7 +373,16 @@ cd "../GTA2 DATA" && ../reG2-3D/release/release-linux/reg2
 
 `tools/build3d.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
 CMake directory (`build/build-linux`: cache, generated headers, static libraries, objects) and builds `reg2` and
-`reg2_assets`. The runtime `release/release-linux` directory contains only the minimum: `reg2`, runtime libraries
+`reg2_assets`.
+
+The 3D view's Vulkan backend (`Source/3D/vk3d.cpp`, [VULKAN-3D.md](./VULKAN-3D.md)) is built when the configure
+finds two things: the Khronos Vulkan headers and a shader compiler (`glslc`, else `glslangValidator`). The headers
+come from the system, from the NDK on Android, or from `build/tools/vulkan-headers` — `port/cmake3d.cmake` stages
+that copy from the NDK (`build/tools/android-sdk/ndk/*`) when nothing else is found. Nothing links against a Vulkan
+library (the entry points are loaded through SDL at run time, so the same sources build for Windows with llvm-mingw
+and for Android). Without the headers or the compiler the configure prints
+`reG2-3D: Vulkan 3D backend off (...)` and the tree builds the GL path alone; `CONFIGURE_DEPENDS`/re-running cmake
+picks the backend up once the tools are there. The runtime `release/release-linux` directory contains only the minimum: `reg2`, runtime libraries
 (if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/`, so the folder
 above the fork has only code and game data. The build (**and the game**) writes nothing to `GTA2 DATA/` — the game
 data is only read. The same change for a manual CMake:

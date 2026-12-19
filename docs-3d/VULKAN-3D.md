@@ -31,6 +31,12 @@ frame to the GL frame.
   system's, the NDK's for Android, or `build/tools/vulkan-headers`, which `port/cmake3d.cmake` stages from the NDK
   when it has to) and a shader compiler. Without either, `REG2_VK3D` is not defined and the tree builds the GL path
   alone — `frame3d.cpp`'s call site is behind that macro.
+* **The clip Y is negated in every Vulkan vertex shader** (`gl_Position.y = -y`). Vulkan's framebuffer origin is
+  the top-left corner, so clip +Y is the *bottom* of the picture where GL puts it at the top. The port's camera maths
+  (`kCameraGlsl`/`ProjWorld`, the world's own matrices) is the GL one and stays that way; the flip is the last line
+  of each vertex shader, which leaves `vUv` with its GL meaning (y = 1 at the top) and makes the rendered picture the
+  GL picture row for row, so a readback is top-down (`SavePng(..., flip=false)`). The sky had this as a double
+  inversion (unflipped clip + `flip=true` in the writer) until the turn 279 audit; `sky.vert.glsl` is the reference.
 * **One push-constant block per program** where it fits (the sky: 30 floats + 2 ints = 128 bytes, the guaranteed
   size). What does not fit (the camera and lighting tables) goes to descriptor-set uniform buffers, std140, filled
   from the same CPU structures the GL path uploads — the blocks of turn 276 (`DynLights`, `LampSlots`) are already
@@ -90,3 +96,134 @@ that only the GL frame has: the Vulkan path renders the same sky with the same n
   as strings through the same generated header the SPIR-V uses).
 * Shadow comparison: the depth-only passes need no fragment work at all, so they are the cheapest to port and can
   land right after V1.
+
+## Audit of stage 0 (turn 279)
+
+`sky.vert.glsl` and the rest of the V0 code were read against the GL implementation and against the GLES path the
+game actually runs on the dev box. Findings, with what was fixed this turn:
+
+| # | finding | verdict |
+|---|---|---|
+| 1 | `sky.vert.glsl` did not negate the clip Y: the Vulkan picture came out vertically mirrored and only matched the GL one because `SkyShot` wrote the PNG with `flip=true`, cancelling the mirror | **fixed**: the Y flip is in the vertex shader now, `SkyShot` writes with `flip=false`; the rule is written down in *Design* above. Re-verified: sky band mean difference 0.55/255, identical to before the change |
+| 2 | `Shutdown()` left the `sTried` latch set, so a second `Init()` (an activity restart on Android, a renderer re-init) would never create a device again | **fixed**: `Shutdown()` clears `sTried`, `sQueue`, `sReady` |
+| 3 | the `vksky` command is in `frame3d.cpp` (`gta2`) but the backend is compiled into `gta2gl`: in a build without Vulkan the command set a request no code would ever consume and the API client hung | **fixed**: `REG2_VK3D` is defined on both targets and the command answers `err vksky: this build has no Vulkan backend` when the backend is absent |
+| 4 | `glslc` was called without `--target-env` while the `glslangValidator` fallback used `vulkan1.1`: the two fallbacks produced different SPIR-V versions | **fixed**: `glslc --target-env=vulkan1.1` |
+| 5 | `SkyShot` creates its image, render pass, pipeline and readback buffer per call and returns early on failure without destroying what it made | **accepted for a test path** (it runs once per request, the process is about to own these anyway); the production path (V4) must own persistent objects and a real teardown — see the work list |
+| 6 | the sky's `gl_FragCoord` jitter hash now has Vulkan's y (top-down) instead of GL's | **accepted**: it is per-pixel dithering only; the cloud shapes come from `ray`, not from the fragment position |
+| 7 | the sky's cloud march counts are read from the same `SkySteps()`/`SkyOctaves()` as the GL shader (`REG2_3D_SKYSTEPS`/`SKYOCT`), but baked into the push constant block per call | **correct**, and the pump is already there: any device-sized shader value has to travel as a uniform/push constant in Vulkan (GLSL is no longer compiled per device) |
+| 8 | `sky.frag.glsl` was produced by stripping the GL string literals: the comment block above the cloud march still names `REG2_SKY_STEPS`/`REG2_SKY_OCT` | cosmetic; the code uses `pc.steps`/`pc.octs` |
+| 9 | the GL sky's shader source is a C++ string (`kSkyVS`/`kSkyFS`) and the Vulkan sky is a copy of it in `.glsl`: two files that can drift | **the main debt of V1**: the shared part (core, camera, lighting) must move to `.glsl` files that both compilers read (see the work list, task 0) |
+
+Verified after the fixes: Linux release binary rebuilt, `vksky` and `shot` in the same frame at night with
+`pitch 0.55`, `REG2_3D_NOPOST=1`, 2560x1440 → sky band mean absolute difference **0.55/255**, per-channel means
+within 1.1/255. Windows (`llvm-mingw`) and both Android APKs were rebuilt with the backend in turn 278 and the
+Windows/Android builds of this turn's edits are unchanged in shape (the edits are shared sources).
+
+## The work list for the next session (V1–V5 in detail)
+
+Everything below is what the next session needs to push the whole migration at once. Read the numbers as the
+inventory the port has to cover, gathered from the GL code.
+
+### Task 0 — one source for the shaders (do this first)
+
+Today the GL programs are C++ string literals and the Vulkan sky is a `.glsl` copy. As soon as the world moves, the
+same GLSL must compile two ways (GLES 300 es / GL 330 for GL, SPIR-V for Vulkan). Move the shared text into
+`Source/3D/shader/*.glsl` and embed it as strings for the GL path exactly the way the SPIR-V is embedded today
+(`tools/vulkan/spv-to-header.cmake` has the pattern; add a text variant). The pieces, in dependency order:
+
+* `scene_shader.cpp` `kCoreGlsl` (the shared core: ambient, lamp, specular, water, fog, sun shadow, cloud, lamp
+  slots) — the largest and the one both views use;
+* `shader_common.cpp` `kCameraGlsl`, `kLightGlsl`, `kLightingGlsl` (with the `REG2_DYN_LIGHT_COUNT` marker of turn
+  276 and the `REG2_PCF_RADIUS` / `REG2_CLOUD_SHADOW` markers of turn 277 — they become Vulkan `const`/macro values
+  from the uniform block instead);
+* the per-program bodies: `world3d.cpp` `kVS`/`kFS`/`kDepthVS`/`kDepthFS`, `models3d_draw.cpp` `kVS`/`kFS`
+  (`kSpriteVS`/`kSpriteFS`), `tdsprites.cpp` `kFS`, `pass3d.cpp` `kSkyVS`/`kSkyFS`/`kPostFS`/`kPresentFS`.
+
+The Vulkan flavour then needs only a preamble per program (bindings, push-constant block, `#define` aliases like
+`sky.frag.glsl` does) — not a copy of the body.
+
+### Inventory — what the GL 3D layer consists of
+
+**Programs (9).** `render3d/world` (+ its `world depth` pair), `render3d/models` (attributes `aPos,aNrm,aUv,aJoints,
+aWeights`), `render3d/models` sprites (`kSpriteVS/kSpriteFS`), `render3d/tdsprites` (`aPos,aUv`), `render3d/debug`
+(overlay lines, `aPos`), `render3d/sky` (**done**), `render3d/post`, `render3d/present`.
+
+**Vertex formats.** world: 8 floats = pos3, nrm3, uv2 (`world3d.cpp` `Vertex`, `sBatches[i].mVbo`, one VBO per
+batch). models: 16 floats = the same + joints4 + weights4 (`models3d_draw.cpp` `Vertex`, `range.mVbo`/`range.mIbo`,
+uint32 indices). tdsprites: pos3, uv2.
+
+**Render targets.** main colour `RGBA8` + depth24 at `sWidth×sHeight` (= frame × `RenderScale()`); sun far shadow
+depth `ShadowSize()`; near cascade depth `NearShadowSize()`; lamp atlas `4×4` tiles of `LampShadowSize()` depth
+(`LampSlotCount()` slots used per frame); water reflection colour+depth at half the main size (`ReflectionWidth()`/
+`ReflectionHeight()`).
+
+**Passes per frame** (`frame3d.cpp`, ~7580–7830): (1) far sun shadow [world+models], cached until the box moves
+`ShadowSnap()` cells; (2) near cascade [world+models] every frame; (3) lamp shadow tiles [world+models] per active
+slot, with a caster hash cache; (4) water reflection [world+models] from the mirrored camera; (5) the 3D frame —
+`Begin()` (bind target, sky), world, models, sprites, ground/ocean/void; (6) post; (7) compose into the GL frame.
+
+**Uniforms per program.** per frame: camera (`kCameraGlsl`), sun/ambient/weather (`kLightingGlsl` + core), the two
+std140 blocks of turn 276 (`DynLights`, `LampSlots`) — these are already in the layout a Vulkan UBO wants. Per
+batch (world): texture, `uAlphaTest`, `uWater`, polygon offset for cut-outs, and the camera/lighting state. Per
+instance (models): ~27 values (`uColour`, `uGlow`+`uGlowColour`, `uPlanPaint`, `uDamage`, `uDent`, `uGlass`,
+`uGrime`, `uCloth`, `uLampBroken`, `uSpecStrength`, `uShininess`, `uBumper`, `uMetal`, `uDoorAngle`/`uDoorHinge`/
+`uDoorLift`, `uTurretAngle`/`uTurretPivot`, …) plus the vertex-stage instance values (`uOffset`, `uScale`,
+`uAngle`, `uProne`, `uAttach`, `uAttachMatrix` mat4, `uTilt`, `uShadowPass`, `uShadowPush`, `uPlanSize`) and
+`uBones[32]` mat4 (2 KB). One indexed draw per mesh range per instance today.
+
+**Textures.** world: `sTextures[sBatchTexture[i]]` — one 2D texture per batch group (the tile artwork, cut-out
+alpha on the same draw); models: the model's sheet plus the rim/end/class/detail maps (`uSheet`, `uRimTex`,
+`uEndTex`, `uClassTex`, `uDetail`); shared: shadow map, near shadow, lamp atlas, water specular map, reflection
+colour.
+
+**GL state that has no direct Vulkan equivalent.** `glPolygonOffset(-1,-2)` for cut-out tiles (Vulkan: depth bias in
+the pipeline/rasterization state, or a depth offset in the shader); `GL_LESS` depth with two-sided lighting fixed by
+the shader (no culling); `glDrawArrays` with per-batch VBOs (Vulkan: `vkCmdBindVertexBuffers` per batch, or one big
+vertex buffer with offsets).
+
+### V1 — the world pass (do with task 0)
+
+1. `vk3d`: persistent objects (device-owned buffers, the main target, samplers, descriptor pool) instead of
+   `SkyShot`'s per-call objects; one `Render3D` entry point that takes the camera + sun + the light blocks.
+2. Vertex/index upload the way `world3d.cpp` does it: a `VkBuffer` per batch (device-local, uploaded once — the
+   batches are the baked level, they change only on a rebuild), `vkCmdBindVertexBuffers` + `vkCmdDraw` per batch,
+   culling by the batch sphere before the draw (same test as today).
+3. Descriptors: set 0 = frame (camera/sun/ambient UBO + `DynLights` + `LampSlots` + the tile texture), push
+   constants = per-batch (`uAlphaTest`, `uWater`, depth-bias flag). Bind a texture only when it changes (as GL does).
+4. Depth attachment + render pass with colour and depth (clear to the sky colour, load-op as in `Begin()`).
+5. Acceptance: `vksky`-style command (`vkworld <png>`) wth the same camera, compare against the GL world-only shot
+   (the `REG2_3D_NOMODELS=1` frame) — the same band/tolerance check the sky used.
+
+### V2 — the models (and sprites)
+
+* Per-instance data in an std430 **storage buffer** indexed by `gl_InstanceIndex`, filled once per frame for all
+  instances, and **one instanced draw per mesh range** — the GL path's ~27 `glUniform` calls per instance and one
+  draw per instance are the thing Vulkan should not copy.
+* Bones (`uBones[32]` mat4): the same storage buffer, offset per instance.
+* Textures: 5 samplers per material (sheet + rim/end/class/detail) — a descriptor set per material or per model.
+* Sprites (`kSpriteVS/kSpriteFS`, `tdsprites`): position/uv quads, same instance buffer.
+* Acceptance: a car/ped shot vs the GL one.
+
+### V3 — the depth passes
+
+Far/near/lamp shadow maps: depth-only render passes over the same vertex buffers with the depth pipelines
+(`world depth`, the models' shadow variant, alpha-test cut-outs). The `uLampPass`/`uShadowPass` uniforms select the
+projection (`ProjectLamp`/`ProjectLight` in `kLightGlsl`). Acceptance: `REG2_3D_SHADOWSHOT`/`LAMPSHADOWSHOT` dumps
+compared with the GL maps (they are depth textures — the Vulkan side can dump them the same way).
+
+### V4 — post, composite, switches
+
+* Post: `kPostFS` (DOF 10 taps, motion blur 6, god rays, lens flare) into the game frame — it samples the main
+  colour + depth images.
+* Composite: replace the readback with a shared image when the driver has the extension (Linux
+  `VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`; Android `AHardwareBuffer` + EGL image; Windows NT handle),
+  keep readback + `glTexSubImage2D` as the fallback.
+* `REG2_3D_VULKAN=1`: the switch that routes the passes to Vulkan; GL stays the fallback and both paths must honour
+  the same environment switches (`REG2_3D_NOPOST`, `REG2_3D_NOSHADOWS`, `REG2_3D_NOWATERREFLECT`, `REG2_3D_NOMODELS`,
+  `REG2_3D_RENDERSCALE`, `REG2_3D_SHADOWSIZE`…, the `REG2_3D_*DBG` logs) until V5 retires the GL 3D path.
+
+### Things that stay GL and must keep working untouched
+
+the 2D game frame, the HUD, the minimap, the 2D view's own scene program (it shares the core with the 3D view —
+task 0 keeps that shared), `PortPass3D::SaveLogicalFrame`, the `shot` command (the composed GL frame), the pause
+menu and the settings screen.
