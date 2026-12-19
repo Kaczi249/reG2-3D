@@ -9816,3 +9816,42 @@ The user: the 3D view must take the level's ambient **flat**, the base picture 1
   runs — the tool strips `REG2_3D_TPP` from the child.)
 - Linux, Windows and Android rebuilt.
 
+## Turn 294 — why the 3D buildings read taller than the top-down ones, and the 3D top-down pose taken from the game
+
+The user noticed that buildings in the 3D view look taller / more stretched than in the top-down view, visible when
+changing the camera, and asked where the difference comes from (and to carry on with the colour work).
+
+**Where the difference comes from.** The game's own top-down view is not an orthographic plan — it is a **pinhole
+camera straight above at `mCurPos.mZ + 8` cells** with the focal `mScreenScale.x`: `MapRenderer.cpp`'s `ProjectVert`
+is `w = 1/(mCurPos.mZ + 8 - z)`, `screen = world * mScreenScale.x * w + centre`. At runtime that logs as
+`z 1.00 zoom 0.887 scale 1703.91`, i.e. the eye is **9 cells above the ground** (z = camZ + 8 = 9) and the focal is
+1703.9 px in the 2560-wide frame → 189 px per cell on the ground at z = 0, 243 at z = 2, and so on. Height is
+therefore *foreshortened*: a wall `h` levels tall, `r` cells off the screen's centre, leans out by
+`r * (1/(H - h) - 1/H)` on screen — for H = 9 and a two-level wall 5 cells off-centre that is **0.16 cells**, while
+the 3D view's own top-down pose (this fork's `kTopDownDistance = 4.8`, at the 3D's 60° lens) gave **0.53 cells** —
+**3.3x the lean**. That pose was the mismatch: the TPP camera (an eye ~1.5 cells above the street, 2-3 cells behind
+the character) is ordinary perspective and looks tall for the same reason any street-level view does.
+
+**The fix (`frame3d.cpp`).** `CurrentTopDownPose()` reads the game's camera instead of guessing: `mHeight =
+mCurPos.mZ + 8`, `mTanHalfFov = (mScreenPxHeight / 2) / mScreenScale.x` (the on-foot fallbacks 9.0 / 0.4225 for the
+frame before the camera exists). Used in three places:
+- `SwoopCamera` (the V-key dive): the distance end is `mHeight - focus.mZ` and the FOV blends from the game's own
+  lens (45.8° vertical, tan 0.4226) to the 3D's 60° — so the dive starts at the very picture the 2D view left and
+  zooms in as it goes; `kTopDownDistance` is gone.
+- `REG2_3D_TOPDOWN3D=1` without `REG2_3D_TOPDOWNDIST`: the audit camera is the game's camera outright (straight down
+  at `mHeight`, `mTanHalfFov`); with `TOPDOWNDIST` it stays the old fixed-distance 60° camera.
+- `REG2_3D_POSEDBG=1` / `REG2_3D_CAMDBG=1` log the pose and the 2D camera (`[posedbg] screen 2560x1440 z 1.000 scale
+  1703.906 zoom 0.887 -> height 9.00 tan 0.4226`, `[camdbg] 2d cam ...`).
+**Verified**: the 3D top-down ground scale is now the 2D one (189.3 vs 189.3 px per cell at z = 0); a 2D/3D pair of
+the same spot (both at 150,150, hour 12, same session) correlates **0.77 at scale 1.00**, the only residue an offset
+of ~2 cells (the 2D camera's own lag — `[camdbg]` shows `mCurPos` easing towards the player at ~2.4 cells/s after a
+teleport); the swoop log with `REG2_3D_VKEYAT=40 REG2_3D_SWOOPDBG=1` starts at `eye ... 8.9988` and dives to the
+TPP pose.
+**Colour tool**: `tools/audit/audit_colour.py` no longer computes a camera distance from the 2D pixel scale (that
+assumed the 3D's 60° lens) — `run_3d` drops `REG2_3D_TOPDOWNDIST` and lets the 3D take the game's own pose. The two
+stops it ran (150,150 and 100,100, hour 12) still did not line up for the crop comparison (match 0.07 / 0.08): the
+2D stop shows the level-start building roof while the 3D frame of the same waypoint shows the road beside it — the
+player is not at the waypoint in the 3D run (the game moves him at the start), so the stop pairs still need a cell
+where both views are certainly the same place. Recorded as the next colour item.
+- Linux, Windows and Android rebuilt.
+

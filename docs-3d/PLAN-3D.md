@@ -234,3 +234,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `vkmodels`/`glmodels` 0.09/255, top-down unchanged.
 - 293: 3D flat ambient — `Shade` takes `uAmbientLight` as the top-down shader does (hemispherical `SceneAmbient`
   deleted), so the 3D base = top-down 1:1 on walls too; walls +4.8 % (the 0.95 factor), road unchanged, vk/gl 0.085.
+- 294: 3D top-down pose taken from the game's own camera (`CurrentTopDownPose`: camZ+8 cells high, focal
+  `mScreenScale.x`) — the old 4.8-cell pose at the 60° lens leaned walls 3.3x more than the 2D frame; swoop and the
+  `REG2_3D_TOPDOWN3D` audit view use it; 2D/3D pair correlates 0.77 at scale 1.00.

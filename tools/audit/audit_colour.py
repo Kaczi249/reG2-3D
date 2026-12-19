@@ -70,8 +70,13 @@ def run_2d(args, cell, out, index):
     return record
 
 
-def run_3d(args, cell, out, index, distance):
-    """The same stop from straight above in the 3D view, one frame, full shot (HUD and all, cropped out below)."""
+def run_3d(args, cell, out, index):
+    """The same stop from straight above in the 3D view, one frame, full shot (HUD and all, cropped out below).
+
+    Turn 294: no camera distance is passed. REG2_3D_TOPDOWN3D without REG2_3D_TOPDOWNDIST puts the 3D camera where
+    the game's own top-down camera is (CurrentTopDownPose in frame3d.cpp: mCurPos.mZ + 8 cells above the ground and
+    the focal mScreenScale.x), so the 3D frame of the stop is the game's own frame of it, the resolution apart —
+    the same ground scale and the same wall lean."""
     waypoints = os.path.join(out, "stop301.txt")
     with open(waypoints, "w", encoding="utf-8") as handle:
         handle.write("%d %d %.1f %d\n" % (cell[0], cell[1], args.z, args.frames))
@@ -83,7 +88,6 @@ def run_3d(args, cell, out, index, distance):
     env.update({
         "REG2_3D_TPP": "1",
         "REG2_3D_TOPDOWN3D": "1",
-        "REG2_3D_TOPDOWNDIST": "%.3f" % distance,
         "REG2_3D_HIDDEN": "1",
         "REG2_3D_NOKEY": "1",
         "REG2_3D_HOUR": args.hour,
@@ -156,10 +160,7 @@ def main():
         if not two["ok"]:
             print("stop %d at %d,%d: the game did not settle there" % (index, cell[0], cell[1]))
             continue
-        pixels = audit.pixels_per_cell(two, args.z)
-        height = float(Image.open(two["shot"]).size[1]) if os.path.exists(two["shot"]) else 768.0
-        distance = audit.distance_for_pixels(pixels, height)
-        three = run_3d(args, cell, args.out, index, distance)
+        three = run_3d(args, cell, args.out, index)
         if not three:
             print("stop %d at %d,%d: no 3D frame" % (index, cell[0], cell[1]))
             continue

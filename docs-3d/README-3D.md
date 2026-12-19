@@ -348,10 +348,13 @@ used it, `SceneAmbient`, is gone since turn 293 — the 3D view lights with the 
   far side), like the lamp passes: a model no longer casts a shadow on itself (at night the wide PCF turned that
   into blotches).
 * **V transition animation.** `BuildCameraBasis()` (split out of `BuildCamera`) + `SwoopCamera()` in
-  `frame3d.cpp`: the camera starts in the top-down view pose (13 cells above the character, looking down, north at
-  the top — 2D orientation) and in 0.60 s dives to the TPP camera (top-down pose = vertically from 4.8 cells —
-  matched to the 2D image; rotation takes the short way together with the rest of the movement, on the same eased
-  clock; yaw/pitch/distance blend, double smoothstep, slight FOV pulse).
+  `frame3d.cpp`: the camera starts in the top-down view pose (looking down, north at the top — 2D orientation) and
+  in 0.60 s dives to the TPP camera. Since turn 294 that pose is the game's own top-down camera (`CurrentTopDownPose`):
+  `mCurPos.mZ + 8` cells above the ground and the focal `mScreenScale.x` (the 2D's projection in `Camera.cpp`
+  ProjectVert is a pinhole at that height with that focal), so the dive starts at the very picture the 2D view left —
+  height and lens both, not just a guessed 4.8-cell distance at the 3D lens (which made walls lean ~3x more than the
+  2D frame: see the turn 294 note in STATUS-3D.md). Rotation takes the short way together with the rest of the
+  movement, on the same eased clock; yaw/pitch/distance/FOV blend, double smoothstep, slight FOV pulse.
   Return: the 3D camera first moves up, and only then does the view switch to top-down. Switches:
   `REG2_3D_NOSWOOP=1` (no animation), `REG2_3D_VKEYAT=<frame>[,...]` (scripted V press),
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
@@ -2173,7 +2176,11 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
   15:00 → 0,93, 8:00 → 0,91 (before the fix 0,36–0,50 at any time).
 * `REG2_3D_OPENSTEP=<krok>` — list of cells with pavement and nothing above it (`[opencell] x y`).
 * `REG2_3D_TOPDOWN3D=1` — vertical 3D camera; `REG2_3D_TOPDOWNDIST=<ogniwa>` — its height above the feet
-  (without `Clearance`).
+  (without `Clearance`). Since turn 294, `REG2_3D_TOPDOWN3D=1` **without** `TOPDOWNDIST` puts the 3D camera on the
+  game's own top-down camera (its height and its focal, `CurrentTopDownPose`) — that is the view the colour audit
+  compares with the 2D frame.
+* `REG2_3D_POSEDBG=1` — the top-down pose read from the game camera (`[posedbg] screen WxH z scale zoom -> height
+  tan`); `REG2_3D_CAMDBG=1` — the game's own top-down camera once a second (`[camdbg] 2d cam x y z scale screen`).
 * `REG2_3D_GRIDDBG=1` — four flat markers one link from the feet (a ruler for measuring the scale of the 3D image).
 * `REG2_3D_TOPDOWN3D=1` + `REG2_3D_TOPDOWNDIST=<ogniwa>` — a vertical 3D camera at the given height above the feet.
 * **gaps in the elevation** (`gap` in `REG2_3D_WALLCHECK`, turn 125): the side of a block that has a roof (the building mass is there), but

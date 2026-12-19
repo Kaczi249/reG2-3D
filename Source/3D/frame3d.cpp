@@ -210,6 +210,9 @@ float sPitch = kDefaultPitch;
 // The texture audit's top-down camera: straight above, and not pulled in by the walls around the character — it has
 // to see the same roofs the game's own top-down frame shows, even when the character stands indoors.
 bool sTopDownAudit;
+// The REG2_3D_TOPDOWN3D audit view with no explicit distance: straight down from the game's own top-down camera
+// height, with its focal (CurrentTopDownPose) instead of the 3D lens.
+bool sTopDownGamePose;
 bool sAngleSet;
 float sDistance = kCameraDistance;
 // In a vehicle the same distance is multiplied: a car is a cell long and the on-foot framing (0.63) puts the camera
@@ -220,12 +223,49 @@ bool sTppOn;
 // which way the clock is running.
 const float kSwoopSeconds = 0.60f;
 // How the top-down picture sits in 3D: straight down (the game's own top-down is a perspective projection from
-// straight above — the "8 - z" in its vertex projection is the height parallax of exactly that camera, not a tilt)
-// and as far above the character as the 2D frame needs: 4.8 cells, found by matching the two pictures over a range
-// of distances and zooms (4, 6, 8 and 10 all point at the same 4.8). 13 read as flying away and 7.5 was still
-// twice the game's own view, which is what made the cut back to the 2D picture jump.
+// straight above — the "8 - z" in its vertex projection is the height parallax of exactly that camera, not a tilt).
 const float kTopDownPitch = -1.5707963f;
-const float kTopDownDistance = 4.8f;
+// Turn 294: the pose the game's own top-down frame is drawn from, read from the game's camera instead of guessed.
+// Camera.cpp's ProjectVert is `w = 1/(mCurPos.mZ + 8 - z)`, `screen = world * mScreenScale.x * w`: a pinhole camera
+// `mCurPos.mZ + 8` cells above the ground (z = 0) with the focal `mScreenScale.x` in logical pixels. The height is
+// what makes the two pictures the same: a wall h levels tall, r cells off the screen's centre, leans out by
+// `r * (1/(H - h) - 1/H)` — with the game's H = 9 that is 0.032 r for a two-level wall, with the 4.8 cells this fork
+// used (and no FOV to go with it) 0.106 r, three times the lean of the 2D frame, which is where the "buildings are
+// taller in 3D" came from. With H and the focal both taken from the game, a 3D camera straight above draws the 2D
+// picture exactly, only the resolution apart.
+struct TopDownPose
+{
+    float mHeight;      // the eye above world z = 0
+    float mTanHalfFov;  // tan of half the vertical field of view: (screen height / 2) / focal
+};
+
+TopDownPose CurrentTopDownPose()
+{
+    // The on-foot numbers a hidden run logs as "z 1.00 zoom 0.887 scale 908.75" on a 768-high logical screen, kept
+    // for the frame before the game's camera exists.
+    TopDownPose pose = {9.0f, 0.4225f};
+    if (gViewCamera && gViewCamera->mScreenPxHeight > 0)
+    {
+        const float scale = gViewCamera->mScreenScale.x.ToFloat();
+        const float z = gViewCamera->mCurPos.mZ.ToFloat();
+        if (scale > 1.0f && z >= 0.0f)
+        {
+            pose.mHeight = z + 8.0f;
+            pose.mTanHalfFov = static_cast<float>(gViewCamera->mScreenPxHeight) * 0.5f / scale;
+        }
+        if (getenv("REG2_3D_POSEDBG"))
+        {
+            static int sCount;
+            if ((sCount++ % 60) == 0)
+            {
+                fprintf(stderr, "[posedbg] screen %dx%d z %.3f scale %.3f zoom %.3f -> height %.2f tan %.4f\n",
+                        gViewCamera->mScreenPxWidth, gViewCamera->mScreenPxHeight, z, scale,
+                        gViewCamera->mCurPos.mZoom.ToFloat(), pose.mHeight, pose.mTanHalfFov);
+            }
+        }
+    }
+    return pose;
+}
 // The yaw of that camera that puts the map north up. In this handedness the camera's own yaw 0 looks along +y
 // (south), so the pose that matches the 2D frame (north up, +x to the right) is looking down with yaw = pi — the
 // same angle the generic basis gives a hair off the vertical. Both ends of the swoop are in that convention, so the
@@ -1971,7 +2011,7 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
 // character, north up, far enough to show the same stretch of street — and dives down to his back, and back up
 // again, so the two pictures meet in one move instead of a cut.
 // Blends the camera BuildCamera built towards the top-down pose by t (0: the top-down one, 1: unchanged).
-void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float t)
+void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float t, const TopDownPose& top)
 {
     // Smoother than a plain smoothstep: the ease-in and the ease-out are both gentle, so the camera picks up and
     // puts down its speed without the little jolt the two ends of a shorter curve had.
@@ -2001,10 +2041,15 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     }
     const float y = kTopDownYaw + yawDelta * e;
     const float p = kTopDownPitch + (pitch - kTopDownPitch) * e;
-    const float d = kTopDownDistance + (distance - kTopDownDistance) * e;
+    // The top-down end is the game's own camera (CurrentTopDownPose): its height above the character and its lens,
+    // so the dive starts at the very picture the 2D view left (turn 294).
+    const float topDistance = top.mHeight - focus.mZ > 0.5f ? top.mHeight - focus.mZ : 0.5f;
+    const float d = topDistance + (distance - topDistance) * e;
     const PortPass3D::Vec3 f = CameraForward(y, p);
     pCamera->mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
     BuildCameraBasis(y, p, pCamera);
+    const float baseTan = tanf(kFieldOfView * 0.5f);
+    pCamera->mTanHalfFov = top.mTanHalfFov + (baseTan - top.mTanHalfFov) * e;
     // A little widening of the view mid-dive, which reads as the street opening up under the camera.
     pCamera->mTanHalfFov *= 1.0f + 0.10f * sinf(3.14159265f * t);
 }
@@ -6699,6 +6744,19 @@ void PresentTpp()
         ResetAimedCar();
         AdvanceScript(false);
         DriveTopDownAudit();
+        // REG2_3D_CAMDBG=1: the game's own top-down camera, once a second — the numbers the 3D view's top-down pose
+        // is read from (CurrentTopDownPose).
+        if (getenv("REG2_3D_CAMDBG") && gViewCamera)
+        {
+            static int sCamCount;
+            if ((sCamCount++ % 60) == 0)
+            {
+                fprintf(stderr, "[camdbg] 2d cam %.3f %.3f z %.3f scale %.3f screen %dx%d\n",
+                        gViewCamera->mCurPos.mX.ToFloat(), gViewCamera->mCurPos.mY.ToFloat(),
+                        gViewCamera->mCurPos.mZ.ToFloat(), gViewCamera->mScreenScale.x.ToFloat(),
+                        gViewCamera->mScreenPxWidth, gViewCamera->mScreenPxHeight);
+            }
+        }
         return;
     }
     Player* pPlayer = gGame_0x40->mDrawPlayer;
@@ -6840,10 +6898,13 @@ void PresentTpp()
     }
     // The test view is a locked camera: straight above the character, north up, and the mouse has nothing to turn.
     const bool topDown3D = getenv("REG2_3D_TOPDOWN3D") != nullptr;
+    sTopDownGamePose = false;
     if (topDown3D)
     {
         // REG2_3D_TOPDOWNDIST: the camera exactly over the character, looking straight down from that many cells —
-        // what the texture audit needs to put the 3D view on the same footing as the game's own top-down frame.
+        // the old audit camera, the game's lens left at the 3D one. Without it the audit view borrows the game's
+        // own top-down camera outright (CurrentTopDownPose: its height and its focal), so the 2D and 3D pictures
+        // of the same cells are the same picture (turn 294).
         const char* pDownDist = getenv("REG2_3D_TOPDOWNDIST");
         sPitch = pDownDist ? -1.5707963f : -1.42f;
         sDistance = pDownDist ? static_cast<float>(atof(pDownDist)) : 7.5f;
@@ -6851,6 +6912,12 @@ void PresentTpp()
         // was north up only for the exactly vertical pose — the tilted audit camera drew it turned 180 degrees.
         sYaw = kTopDownYaw;
         sTopDownAudit = pDownDist != nullptr;
+        sTopDownGamePose = pDownDist == nullptr;
+        if (sTopDownGamePose)
+        {
+            sPitch = kTopDownPitch;
+            sTopDownAudit = true;
+        }
     }
     else
     {
@@ -7091,9 +7158,20 @@ void PresentTpp()
     }
     PortPass3D::Camera camera;
     BuildCamera(focus, &camera, 16.0f / 9.0f);
+    if (sTopDownGamePose)
+    {
+        // Turn 294: the audit's 3D top-down frame drawn from the game's own camera — its height above the ground
+        // and its focal — so the crop the audit compares against the 2D frame is the same picture, wall lean and all.
+        const TopDownPose top = CurrentTopDownPose();
+        const float d = top.mHeight - focus.mZ > 0.5f ? top.mHeight - focus.mZ : 0.5f;
+        const PortPass3D::Vec3 f = CameraForward(kTopDownYaw, kTopDownPitch);
+        camera.mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
+        BuildCameraBasis(kTopDownYaw, kTopDownPitch, &camera);
+        camera.mTanHalfFov = top.mTanHalfFov;
+    }
     if (sSwoop < 1.0f)
     {
-        SwoopCamera(focus, &camera, sSwoop);
+        SwoopCamera(focus, &camera, sSwoop, CurrentTopDownPose());
     }
     // REG2_3D_SWOOPDBG=1: the camera of every frame, so the view change can be read frame by frame instead of only
     // seen — where the eye is, where it looks and how far the swoop clock has run.
