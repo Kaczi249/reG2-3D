@@ -366,6 +366,7 @@ class GLRenderer : public IRenderer
     s32 mNumLights;
     f32 mAmbient[3];
     f32 mUnlitAmbient;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     f32 mFaceEye[3];
     // Ambient occlusion (SetOcclusion): the map's blocks as a 3D texture, the occlusion baked from them for the four
     // sides and for up (kAoBakeFS), the grid of the baked volumes, and the strength, 0 when off.

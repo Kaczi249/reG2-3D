@@ -148,6 +148,7 @@ const char* kSceneFS =
     "uniform vec3 uAmbient;\n"
     "vec3 gHaze;\n"
     "uniform float uUnlitAmbient;\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "uniform vec3 uFaceEye;\n"
     "layout(std140) uniform Lights\n"
     "{\n"
@@ -345,6 +346,7 @@ const char* kSceneFS =
     "            : vFace > 1.5 ? vec3(-1.0, 0.0, 0.0) : vFace > 0.5 ? vec3(1.0, 0.0, 0.0) : cross(worldDx, worldDy);\n"
     "    if (dot(wn, wn) < 1e-18) { wn = vec3(0.0, 0.0, 1.0); }\n"
     "    wn = normalize(wn);\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     "    if (dot(wn, uFaceEye - vWorld) < 0.0) { wn = -wn; }\n"
     "    gFacetNormal = wn;\n"
     "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
@@ -833,6 +835,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         sp.mNumLights = gl.glGetUniformLocation(sp.mId, "uNumLights");
         sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
         sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         sp.mFaceEye = gl.glGetUniformLocation(sp.mId, "uFaceEye");
         sp.mLightGrid = gl.glGetUniformLocation(sp.mId, "uLightGrid");
         sp.mAoGrid = gl.glGetUniformLocation(sp.mId, "uAoGrid");
@@ -2050,6 +2053,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform4f(sp.mLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
         gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
         gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         gl.glUniform3f(sp.mFaceEye, mFaceEye[0], mFaceEye[1], mFaceEye[2]);
         static const char* sAoDebug = getenv("GTA2_AO_DEBUG");
         gl.glUniform1f(sp.mAo, mAoStrength);
