@@ -2308,10 +2308,8 @@ matrix multiplied into the joint animation):
 
 ## Turn 258: crane, lying arms, car trim, road tilt, tools
 
-- **Crane**: the parts of `Source/Cranes.cpp`'s crane (tower, rotor, four jib segments, ropes, counterweight,
-  trolley, hook) are models now (`tools/models/blender/build_crane.py`, `obj_134/135/136/137/140/252/260/261/262/263`
-  and the port's own rope slot `obj_299`); `AddCraneModels` draws them from the crane pool lifted to the jib plane and
-  turned by the crane angle, `HideSprite` stops drawing them as billboards. `REG2_3D_TESTCRANE=<angle>|<x>,<y>,<a>`.
+- **Crane**: turn 258 built models for the parts of `Source/Cranes.cpp`'s crane; turn 259 dropped them again (the
+  arm is a sprite, not a machine the game ever had) — see the turn 259 section below. `REG2_3D_TESTCRANE=<angle>|<x>,<y>,<a>`.
 - **Lying arms**: the prone sprawl is a roll in the body's coronal plane (arms lie on the ground), not a 2.3 rad X
   raise that pointed out of the pavement once `uProne` tipped the body over.
 - **Car trim**: belt strip, measured vent plates and the belt-height mirror box removed from `build_car.py`; door
@@ -2321,3 +2319,22 @@ matrix multiplied into the joint animation):
 - **Ramp lean**: `CarSlopeTilt` samples the road at the four corners of the car's footprint and eases pitch/roll
   into `mTilt` (`uTilt` in the model shader); zero on flat road (`REG2_3D_TILTDBG=1`).
 - **Tools**: English everywhere, `ROOT` fixed in `modelviewer.py`, `detail_textures.py`, `audit_car_models.py`.
+
+## Turn 259: map border, pickup beds, crane as its own art, lower trucks, top-down water
+
+- **Map border**: the wall the 3D view put around the level was the map's invisible border collision word
+  (`0x0c00`, tile 0) dressed with a neighbour's facade tile; a wall word with no tile on the border is skipped and the
+  hole dressing treats out-of-range x/y as solid. `pick` at the old wall returns water (608) now.
+- **Pickups** (41, 69): the cargo box is lofted only to the bed floor, whose lid faces are the floor (`TRIM`), with
+  rim walls, headboard, tailgate and five floor ribs up to `cargo_top`.
+- **Crane**: `build_crane.py` and the crane `obj_*.glb` files removed; `HideSprite` draws each crane part with its own
+  sprite art through `AddFlatSprite` — flat, where `Crane::UpdateCraneSprites` puts it, lifted by `CranePartLift`
+  (base onto the quay, jib to `kCraneJibHeight` 1.8, hook at its depth) and turned by the crane angle.
+  `EnsureVisualShape` is called first (the objects are created through the pool and the part is not measured until
+  something draws it). `AddFlatSprite(..., castsShadow)` puts the art into the sun's depth pass: the jib's shadow
+  lands on the quay again.
+- **Heights**: tractor 1.04 -> 0.96, truck 1.00 -> 0.94, bus 0.95 -> 0.90, builder caps 0.80/0.94/0.90 -> 0.74/0.86/0.82;
+  all 83 cars rebuilt (Truck Cab 0.68, SX 0.71, Fire Truck 0.70, Bus 0.77 of a cell).
+- **Top-down water**: the pointer match never hit (`[waterdbg] 2D prims` = 116k textured, 0 water): the map renderer
+  flags its water by tile number now (`PortWorld3D::IsWaterLidTile` -> `kGbhFlagWater` -> `RS_WATER`), and
+  `SceneWater` lifts its Fresnel floor to 0.30 when there is no planar mirror (`uReflectionOn` 0).

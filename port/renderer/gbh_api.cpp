@@ -9,6 +9,7 @@
 #include "../../Source/3D/world3d_capture.hpp"
 #include "../../Source/3D/tdsprites_api.hpp"
 #include <algorithm>
+#include <ctime>
 #include <float.h>
 #include <math.h>
 #include <stdio.h>
@@ -924,9 +925,41 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     // reG2-3D: the tile set's own water tiles get the shared water shading (SceneWater in the shader core). The
     // texture is the level's, and the bake's water list is read live: the top-down view may upload a tile before
     // the 3D bake has run, and the flag has to be right when it does draw.
-    if (pTexture && PortWorld3D::IsWaterTexture(pTexture))
+    // REG2_3D_WATERDBG: once a second, how many textured prims this view drew and how many of them matched the water
+    // list. A water tile whose texture is not in the list draws as flat art however good the shader is, and the two
+    // look the same in a screenshot: the counters are what says which of the two is happening.
+    static bool sWaterDbg = getenv("REG2_3D_WATERDBG") != nullptr;
+    static unsigned int sTexturedPrims, sWaterPrims, sWaterLastMs;
+    if (pTexture)
+    {
+        sTexturedPrims++;
+    }
+    if ((flags & PortWorld3D::kGbhFlagWater) != 0)
+    {
+        // The map renderer knows the tile number, so this is the one path that reaches a water cell for certain.
+        state |= RS_WATER;
+        sWaterPrims++;
+    }
+    else if (pTexture && PortWorld3D::IsWaterTexture(pTexture))
     {
         state |= RS_WATER;
+        sWaterPrims++;
+    }
+    if (sWaterDbg && pTexture)
+    {
+        const unsigned int now = static_cast<unsigned int>(clock() / (CLOCKS_PER_SEC / 1000));
+        if (sWaterLastMs == 0)
+        {
+            sWaterLastMs = now;
+        }
+        else if (now - sWaterLastMs >= 1000)
+        {
+            fprintf(stderr, "[waterdbg] 2D prims: %u textured, %u water (list holds %d)\n", sTexturedPrims,
+                    sWaterPrims, PortWorld3D::WaterTextureCount());
+            sTexturedPrims = 0;
+            sWaterPrims = 0;
+            sWaterLastMs = now;
+        }
     }
     LogPrim(pVerts, count, state, pTexture, (flags & FLAG_INTERNAL_BLIT) != 0);
 

@@ -3017,17 +3017,17 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
 }
 
 // The dock crane: Source/Cranes.cpp InitCrane builds one out of sprite objects — a tower base, a rotor, four jib
-// segments with their hoist ropes, the counterweight, the trolley and the hook. The game draws them from above, which
-// is a picture of a crane; stood up as billboards in 3D they were a row of floating lattice panels (turn 258). Each
-// part is a model here (tools/models/blender/build_crane.py), lifted to the jib plane and drawn at the crane angle the
-// game puts on the sprite, so the jib turns with the crane.
-const float kCraneJibHeight = 5.0f;
-const int kCraneRopeModel = 299;  // obj_299.glb: one cell of hoist rope, stretched to the hook's own depth
+// segments with their hoist ropes, the counterweight, the trolley and the hook. Its art is a picture of a crane seen
+// from above, drawn by the game's own 2D view as those sprites lie (Crane::UpdateCraneSprites places each part along
+// the jib and gives it the crane angle, so the arm sweeps as the crane turns). The 3D view keeps the game's art and
+// lays it in the world where the game puts it, lifted to the jib plane: a crane the game already drew, turning as it
+// turns, and casting its silhouette into the sun's map. Standing the art up as billboards was a row of lattice
+// fences, and a model of the crane was a machine the game never had; the sprites are the crane.
+const float kCraneJibHeight = 1.8f;
 
-// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. The tower is
-// modelled from the ground up and the game creates it two cells below the ground (Crane::InitCrane), so it is lifted
-// by exactly those two; everything that rides the jib is lifted to the jib plane; the hook the game places at
-// groundZ - depth is lifted the same way, which leaves it hanging from the trolley and lowered by its own depth.
+// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. The base is
+// created two cells under the quay (Crane::InitCrane) and is laid back on it; everything that rides the jib at the
+// jib plane; the hook, which the game places at groundZ - depth, keeps its own depth below it.
 float CranePartLift(int objectIdx)
 {
     switch (objectIdx)
@@ -3046,113 +3046,6 @@ float CranePartLift(int objectIdx)
         return kCraneJibHeight;
     default:
         return -1.0f;
-    }
-}
-
-// The ground a crane stands on, recorded while its tower is drawn: the tower's own z is two cells under it. The hook
-// is the only part whose height changes (the game lowers it by mHookDepth), so it is the only one that needs the
-// quay's own height to know how much rope to draw.
-struct CraneBasePos
-{
-    float mX, mY, mGround;
-    int mFrame;
-};
-CraneBasePos sCraneBases[8];
-
-float CraneHookDepth(float x, float y, float hookZ)
-{
-    float best = 0.0f;
-    float bestDist = 8.0f * 8.0f;
-    for (int i = 0; i < 8; i++)
-    {
-        if (sCraneBases[i].mFrame == 0 || sFrameCounter - sCraneBases[i].mFrame > 120)
-        {
-            continue;
-        }
-        const float dx = x - sCraneBases[i].mX, dy = y - sCraneBases[i].mY;
-        const float d = dx * dx + dy * dy;
-        if (d < bestDist)
-        {
-            bestDist = d;
-            best = sCraneBases[i].mGround - hookZ;
-        }
-    }
-    return best < 0.0f ? 0.0f : (best > 5.0f ? 5.0f : best);
-}
-
-void NoteCraneBase(float x, float y, float ground)
-{
-    int slot = -1;
-    int spare = -1;
-    for (int i = 0; i < 8; i++)
-    {
-        if (sCraneBases[i].mFrame != 0 && sFrameCounter - sCraneBases[i].mFrame <= 120 &&
-            sCraneBases[i].mX == x && sCraneBases[i].mY == y)
-        {
-            slot = i;
-            break;
-        }
-        if (spare < 0 && (sCraneBases[i].mFrame == 0 || sFrameCounter - sCraneBases[i].mFrame > 120))
-        {
-            spare = i;
-        }
-    }
-    if (slot < 0)
-    {
-        slot = spare >= 0 ? spare : (sFrameCounter % 8);
-    }
-    sCraneBases[slot].mX = x;
-    sCraneBases[slot].mY = y;
-    sCraneBases[slot].mGround = ground;
-    sCraneBases[slot].mFrame = sFrameCounter;
-}
-
-// The cranes themselves: every part the game placed (Crane::UpdateCraneSprites keeps each one's own xy, z and crane
-// angle) drawn as its model, lifted to its height in the crane. Walked from the crane pool rather than from the
-// sprite hook because the parts are not billboards — the hook is also the one part whose height the game changes.
-void AddCraneModels()
-{
-    if (!gCranePool_D9C)
-    {
-        return;
-    }
-    for (s32 i = 0; i < gCranePool_D9C->mCount && i < 10; i++)
-    {
-        Crane& crane = gCranePool_D9C->mCranes[i];
-        Object* parts[12] = {crane.mCraneBaseObj, crane.mRotorObj,      crane.mPartObj0, crane.mPartObj1,
-                             crane.mPartObj2,    crane.mPartObj3,       crane.mPartObj4, crane.mPartObj5,
-                             crane.mPartObj6,    crane.mPartObj7,       crane.mPartObj8, crane.mCounterweightObj};
-        for (int k = 0; k < 13; k++)
-        {
-            Object* pPart = k < 12 ? parts[k] : crane.mHookObj;
-            if (!pPart || !pPart->mSprite || !pPart->mDefinition)
-            {
-                continue;
-            }
-            const int objectIdx = pPart->mDefinition->mObjectIdx;
-            const float lift = CranePartLift(objectIdx);
-            const int model = lift >= 0.0f ? PortModels3D::FindObject(objectIdx) : -1;
-            if (model < 0)
-            {
-                continue;
-            }
-            const Sprite* pS = pPart->mSprite;
-            const float x = ToF(pS->mXy.x), y = ToF(pS->mXy.y), z = SpriteZ(pS) + lift;
-            PortModels3DDraw::Add(model, x, y, z, 1.0f, ToF(pS->mRotation.rValue) * kAng16ToRadians);
-            if (objectIdx == objects::crane_base_137)
-            {
-                NoteCraneBase(x, y, z);
-            }
-            else if (objectIdx == objects::crane_hook_136)
-            {
-                const float depth = CraneHookDepth(x, y, SpriteZ(pS));
-                const int rope = PortModels3D::FindObject(kCraneRopeModel);
-                if (rope >= 0 && depth > 0.04f)
-                {
-                    PortModels3DDraw::Add(rope, x, y, z, depth, 0.0f);
-                }
-            }
-        }
     }
 }
 
@@ -5442,24 +5335,38 @@ bool HideSprite(void* pSprite)
         if (pObject->mDefinition)
         {
             const int objectIdx = pObject->mDefinition->mObjectIdx;
-            if (CranePartLift(objectIdx) >= 0.0f)
+            const float craneLift = CranePartLift(objectIdx);
+            if (craneLift >= 0.0f)
             {
-                // A crane part is drawn from the crane pool itself (AddCraneModels): its place in the crane — radius
-                // along the jib, height of the jib plane — is the crane's own business, and its sprite is a top-down
-                // picture of the whole crane that cannot be stood up as a billboard.
+                // A crane part: the game's own art, where Crane::UpdateCraneSprites has put it (each jib segment at
+                // its own radius along the arm, all of them at the crane's angle) and lifted to its height in the
+                // crane. Flat, not stood up: the picture is the crane seen from above, and the shadow of the arm
+                // falls on the quay the way the art's own silhouette says.
+                if (!p->mpVisualShape)
+                {
+                    // The part's sprite may not have been measured yet: Crane::InitCrane creates them through the
+                    // object pool and the top-down view only measures a sprite when it draws it.
+                    p->EnsureVisualShape();
+                }
+                if (pSpriteTexture && p->mpVisualShape)
+                {
+                    PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y),
+                                                    SpriteZ(p) + craneLift, ToF(p->mpVisualShape->mWidth),
+                                                    ToF(p->mpVisualShape->mHeight),
+                                                    ToF(p->mRotation.rValue) * kAng16ToRadians, true);
+                    sInstances++;
+                }
                 sSpritesHidden++;
                 return true;
             }
             const bool phone = IsPhoneObject(objectIdx);
             const bool trafficHull = objectIdx == objects::traffic_light_hull_170;
             const bool trafficLamp = objectIdx == objects::traffic_light_lighting_255;
-            const float craneLift = CranePartLift(objectIdx);
             const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
                               : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
                               : phone                                 ? PortModels3D::FindObject(0)
                               : trafficHull                           ? PortModels3D::FindObject(170)
                               : trafficLamp                           ? PortModels3D::FindObject(255)
-                              : craneLift >= 0.0f                     ? PortModels3D::FindObject(objectIdx)
                                                                       : -1;
             if (model >= 0)
             {
@@ -5471,11 +5378,10 @@ bool HideSprite(void* pSprite)
                     {
                         sVegLogged++;
                         fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
-                                phone              ? "phone"
-                                : trafficHull      ? "traffic hull"
-                                : trafficLamp      ? "traffic lamp"
-                                : craneLift >= 0.0f ? "crane"
-                                                   : "bush",
+                                phone         ? "phone"
+                                : trafficHull ? "traffic hull"
+                                : trafficLamp ? "traffic lamp"
+                                              : "bush",
                                 model, ToF(p->mXy.x), ToF(p->mXy.y));
                     }
                 }
@@ -5546,28 +5452,6 @@ bool HideSprite(void* pSprite)
                     }
                     PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle,
                                                 colours, glow);
-                }
-                else if (craneLift >= 0.0f)
-                {
-                    // A crane part: lifted to its own height in the crane (the tower to the quay, the jib to the jib
-                    // plane) and drawn at the game's crane angle, which is what turns the whole arm with the crane.
-                    const float craneZ = SpriteZ(p) + craneLift;
-                    PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), craneZ, 1.0f, angle);
-                    if (objectIdx == objects::crane_base_137)
-                    {
-                        NoteCraneBase(ToF(p->mXy.x), ToF(p->mXy.y), craneZ);
-                    }
-                    else if (objectIdx == objects::crane_hook_136)
-                    {
-                        // The hoist rope: the hook hangs from the trolley by however deep the game has lowered it.
-                        const float depth = CraneHookDepth(ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p));
-                        const int rope = PortModels3D::FindObject(kCraneRopeModel);
-                        if (rope >= 0 && depth > 0.04f)
-                        {
-                            PortModels3DDraw::Add(rope, ToF(p->mXy.x), ToF(p->mXy.y), craneZ, depth, 0.0f);
-                            sInstances++;
-                        }
-                    }
                 }
                 else
                 {
@@ -7670,7 +7554,6 @@ void PresentTpp()
     if (!getenv("REG2_3D_NOMODELS"))
     {
         const ProfScope prof(sProfTiming ? kProfModels : -1);
-        AddCraneModels();
         PortModels3DDraw::Draw(gl);
     }
     pixelProbe("models");

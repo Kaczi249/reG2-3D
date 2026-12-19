@@ -187,6 +187,10 @@ const char* kCoreGlsl =
     "  vec3 viewW = normalize(uEye - world);\n"
     "  float ndv = max(dot(outNormal, viewW), 0.0);\n"
     "  float fres = 0.06 + 0.94 * pow(1.0 - ndv, 4.0);\n"
+    // Without a planar mirror (the top-down view: uReflectionOn 0) the analytic sky is the only reflection the surface
+    // has, and the top-down camera looks at the water from well above, where Schlick's Fresnel is a few percent: the
+    // swell showed no sky on it at all there. Lifted to where the reflection reads, the ripples are visible from above.
+    "  if (uReflectionOn < 0.5) { fres = max(fres, 0.30); }\n"
     "  vec3 refl = reflect(-viewW, outNormal);\n"
     "  vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);\n"
     "  vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);\n"

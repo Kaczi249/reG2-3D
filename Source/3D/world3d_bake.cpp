@@ -1654,6 +1654,16 @@ bool Bake()
                     // way that neighbour put it.
                     int faceMode = (word & block_face::tile_idx_mask) != 0 ? ((word >> 13) & 7) : 0;
                     const STexture* pFace = (word & block_face::tile_idx_mask) != 0 ? faceTexture(word) : NULL;
+                    // A wall word with no tile is the map's invisible collision wall: the original draws nothing
+                    // there (a top-down view never sees a wall face anyway), and the fill below borrows a tile for
+                    // it so the 3D camera does not look through a hole. Along the outermost ring of the map that
+                    // fill builds a wall right round the world, which the top-down view never had: the border cells
+                    // (water, a cell wide) carry exactly such a wall word all the way round (turn 259). Beyond the
+                    // ring there is nothing to see through, so these stay invisible.
+                    if (!pFace && (x == 0 || y == 0 || x == 255 || y == 255))
+                    {
+                        continue;
+                    }
                     // A ramp side the ramp itself has no word for is stored on the cell beside it, as that cell's
                     // face pointing back at the ramp: same plane, and the tile and its rotation come from there.
                     if (!pFace)
@@ -2278,7 +2288,15 @@ bool Bake()
                 return true;
             };
             const auto solidCell = [&](int cx, int cy, int cz) -> bool {
-                if (cx < 0 || cy < 0 || cx > 255 || cy > 255 || cz < 0 || cz > 7)
+                // Beyond the map is not air: the cells along the border had their outer faces dressed as if it were,
+                // which put a wall right round the map that the top-down view never had (turn 259). Out of range in
+                // height is different: a cell below the lowest or above the highest level really has nothing on it,
+                // so it still gets its top or its underside.
+                if (cx < 0 || cy < 0 || cx > 255 || cy > 255)
+                {
+                    return true;
+                }
+                if (cz < 0 || cz > 7)
                 {
                     return false;
                 }
@@ -2288,6 +2306,7 @@ bool Bake()
             };
             int cellsFilled = 0;
             int facesFilled = 0;
+            static const bool sHoleDbg = getenv("REG2_3D_HOLEDBG") != NULL;
             for (size_t cell = 0; cell < 256u * 256u * 8u; cell++)
             {
                 if (!(sHoleBits[cell >> 3] & (1u << (cell & 7))))
@@ -2297,6 +2316,10 @@ bool Bake()
                 const int level = static_cast<int>(cell / (256u * 256u));
                 const int y = static_cast<int>((cell / 256u) % 256u);
                 const int x = static_cast<int>(cell % 256u);
+                if (sHoleDbg && cellsFilled < 40)
+                {
+                    fprintf(stderr, "[holedbg] hole %d,%d lvl %d\n", x, y, level);
+                }
                 const float fx = static_cast<float>(x), fy = static_cast<float>(y);
                 const float z0 = static_cast<float>(level), z1 = z0 + 1.0f;
                 // The hole cell's own block: its lid and its four side words are what the map says belongs on this
@@ -2754,4 +2777,53 @@ void RefreshWaterTextures()
     CollectWaterTextures(false);
 }
 
+bool IsWaterTileNumber(unsigned short tile);
+
+// The tile as the map stores it (the lid word's own number, before any animation remap): the same question the bake
+// asks to find the level's water cells, and the one the 2D view can answer for the tile it is about to draw.
+bool IsWaterLidTile(unsigned short storedTile)
+{
+    if (!storedTile || !gGtx_0x106C)
+    {
+        return false;
+    }
+    if (gGtx_0x106C->IsWaterTile(storedTile))
+    {
+        return true;
+    }
+    return IsWaterTileNumber(static_cast<unsigned short>(gGtx_0x106C->GetTile(storedTile)));
+}
+
+// The tile number of a water tile: the index gTextureCache_15D8->GetTexture takes, as RefreshWaterTextures resolves it.
+bool IsWaterTileNumber(unsigned short tile)
+{
+    if (sWaterNumbers.empty())
+    {
+        CollectWaterTextures(false);
+    }
+    for (size_t i = 0; i < sWaterNumbers.size(); i++)
+    {
+        if (sWaterNumbers[i] == tile)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 } // namespace PortWorldBake
+
+namespace PortWorld3D
+{
+// The top-down view draws a cell by its tile number (MapRenderer) rather than by the texture the 3D bake saw, and the
+// STexture objects the two hand out are not the same ones: this is the number-based answer for that view.
+bool IsWaterTileNumber(unsigned short tile)
+{
+    return PortWorldBake::IsWaterTileNumber(tile);
+}
+
+bool IsWaterLidTile(unsigned short storedTile)
+{
+    return PortWorldBake::IsWaterLidTile(storedTile);
+}
+} // namespace PortWorld3D

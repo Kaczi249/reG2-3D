@@ -19,4 +19,9 @@ bool RoadCell(int x, int y, int level);
 // Re-registers the current tile textures that are water (the tile set can be reloaded, which makes the STexture
 // objects new): the top-down water flag compares pointers, so the list has to follow the live tile table.
 void RefreshWaterTextures();
+
+// True when a resolved tile number (the index gTextureCache_15D8->GetTexture takes) is one of those water tiles.
+// MapRenderer knows the number where the renderer only gets the texture, and the STexture objects the two hand
+// out turned out not to be the same ones, so the top-down view flags its water by number (kGbhFlagWater).
+bool IsWaterTileNumber(unsigned short tile);
 } // namespace PortWorldBake

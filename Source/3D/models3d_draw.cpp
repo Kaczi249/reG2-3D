@@ -1812,7 +1812,8 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
     sInstances.push_back(instance);
 }
 
-void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle)
+void AddFlatSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
+                   bool castsShadow)
 {
     Instance instance;
     instance.mModel = -1;
@@ -1827,7 +1828,7 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
     instance.mSpriteKey = pTexture;
     instance.mSpriteWidth = width;
     instance.mSpriteHeight = height;
-    instance.mSpriteShadow = false;
+    instance.mSpriteShadow = castsShadow;
     instance.mFlat = true;
     instance.mFlame = false;
     instance.mProne = false;
@@ -4961,8 +4962,9 @@ void Draw(const GLFuncs& gl)
     // angle (alpha-tested in the fragment shader) so a fence, a lamp post, a bin or a pick-up casts its own shape
     // into the sun's map the way the top-down view does — the 3D depth pass used to skip sprites entirely, which
     // is why 3D shadows lost every decoration shadow the top-down view has. Ground decals (mFlat) and sprites the
-    // game does not shadow (mSpriteShadow false) stay out. It runs before the models, which is how the game's own
-    // layer is ordered too.
+    // game does not shadow (mSpriteShadow false) stay out — unless a flat card asks for a shadow of its own (a crane's
+    // jib art on its plane, which is a flat picture lifted into the air). It runs before the models, which is how the
+    // game's own layer is ordered too.
     if (sSpriteProgram != 0)
     {
         const bool depthPass = shadowPass || lampPass;
@@ -4975,7 +4977,7 @@ void Draw(const GLFuncs& gl)
         {
             const Instance& instance = sInstances[i];
             if (instance.mSpriteKey && !instance.mFlame &&
-                (!depthPass || (spriteCasters && instance.mSpriteShadow && !instance.mFlat)))
+                (!depthPass || (spriteCasters && instance.mSpriteShadow)))
             {
                 any = true;
                 break;
@@ -5024,7 +5026,7 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                if (depthPass && (!spriteCasters || !instance.mSpriteShadow || instance.mFlat))
+                if (depthPass && (!spriteCasters || !instance.mSpriteShadow))
                 {
                     continue;
                 }

@@ -8510,3 +8510,54 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   `tools/models/blender/build_ped.py` translated; `ROOT` in `modelviewer.py`, `detail_textures.py` and
   `audit_car_models.py` was one directory short after the `tools/` regrouping (it pointed at `tools/assets`), so the
   viewer could not start at all — `python3 tools/models/modelviewer.py` now lists 94 models in 4 groups.
+
+## Turn 259: map border, pickup beds, crane as its own art, lower trucks, top-down water
+
+- **The wall around the map is gone.** The edge of the level looked like a brick wall in the 3D view that the
+  top-down view does not have: it was the map's own invisible collision wall (block word `0x0c00` = wall + bullet
+  wall, tile 0) on the border cells (x/y 0 or 255), which the bake dressed with a neighbour's facade tile
+  (`neighbourFaceTexture` / `pFallbackWall`) because a face without a tile "must borrow one". A wall word with no
+  tile on the border is now skipped, and the hole dressing treats out-of-range x/y as solid (so a border cell does
+  not get a borrowed lid either). Verified with `pick` at the old wall: it now returns the water tile (608, normal
+  up) instead of tile 418 at level 3, and a screenshot of the map edge has no border wall. `REG2_3D_HOLEDBG=1` logs
+  the hole pass for cells that still look empty.
+- **Pickups (41 Pickup, 69 U-Jerk Truck): the cargo bed is a real well.** The cargo box was lofted up to the bed
+  rim and a thin `TRIM` slab laid on top, so the "bed" was a closed box with a dark lid. Now the cargo loft stops at
+  the bed floor (28 % of the body height, `pickup_bed_floor`), its lid faces are the floor (`cargo_material`
+  returns `TRIM` for up-facing faces at the floor), and the sides, the headboard and the tailgate stand on it up to
+  the rim (40 mm thick: `PAINT` outside, `TRIM` inside, `PAINT` rim), with five raised `TRIM` ribs across the floor
+  the way the top-down art draws them. The rim height (`cargo_top`) is unchanged, so flank values, roof extras and
+  the sprite-facing proportions do not move. Rendered offline with `tools/models/render_model.py`: both models show
+  a deep open bed (`/tmp/pk41_2.png`, `/tmp/pk69_2.png`).
+- **The crane is the game's own art again, standing in the world.** Turn 258 replaced the crane's sprite objects
+  with models (`build_crane.py`, `AddCraneModels`) because a top-down picture of a crane stood up as a billboard is
+  a row of lattice fences. The user's answer was "do not invent the crane: the arm is a sprite, fix its display".
+  So the models and the script are gone (the 11 `obj_*.glb` files removed, `AddCraneModels`, `CraneHookDepth`,
+  `NoteCraneBase`, `kCraneRopeModel` deleted) and `HideSprite` draws each crane part with the part's **own sprite
+  art** through `PortModels3DDraw::AddFlatSprite`: the art laid flat where `Crane::UpdateCraneSprites` put it (each
+  jib segment at its own radius along the arm, all at the crane's angle) and lifted by `CranePartLift` (the base
+  from two cells under the quay up onto it, the arm to `kCraneJibHeight` = 1.8, the hook at its own depth). The
+  arm therefore sweeps with the crane exactly as the game's own art does, and there is no machine the game never
+  had. The part's `mpVisualShape` is now forced (`EnsureVisualShape`) before it is measured — the crane's objects
+  are created through the object pool and the top-down view only measures a sprite when it draws it.
+- **The crane art casts a shadow** (the user asked why it does not: not because it moves). `AddFlatSprite` took a
+  `castsShadow` flag; a flat card with it set is drawn in the sun's depth pass like any other sprite card, alpha
+  tested, so the jib's silhouette lands on the quay. Ground decals (skid marks, blood) still pass `false`.
+- **Truck Cab, truck and bus heights lowered.** Measured in the models: the tractor cab was 0.73 of a cell
+  (Truck Cab) and 0.77 (SX), the Bus 0.81, the Fire Truck 0.76 — the tallest vehicles a roadway carries, and the
+  ones that clipped into the underside of a footbridge or an overpass deck. The kind profiles drop (`tractor`
+  1.04 -> 0.96, `truck` 1.00 -> 0.94, `bus` 0.95 -> 0.90) and the builders' caps with them (tractor 0.80 -> 0.74,
+  cab box 0.94 -> 0.86, one box 0.90 -> 0.82); the cab box builder now reads the profile's height like the others
+  (it had its own literal table, so a spec change to a truck did nothing). All 83 car models rebuilt and staged:
+  Truck Cab 0.68, Truck Cab SX 0.71, Fire Truck 0.72, Bus 0.78, Karma Bus 0.74, Box Truck 0.52, Garbage 0.59. The
+  tallest models left in the set are the Hot Dog vans (0.91), whose extra height is the roof prop, not the body.
+- **Top-down water: the flag never reached the tile.** `[waterdbg] 2D prims` counted 116 000 textured primitives
+  per second and **zero** water ones while the water list held 11 textures, so `SceneWater` never ran in the
+  top-down view — the flat look was not a shader limit. The 2D map renderer draws a cell from its tile number, and
+  the `STexture` object that lookup hands out turned out not to be the object the water list captured, so
+  `IsWaterTexture(pTexture)` never matched there. New `PortWorldBake::IsWaterLidTile(storedTile)` (the bake's own
+  water test: the tile spec first, then the resolved number) is asked by `MapRenderer::DrawLeftSide`, which sets
+  the spare flag bit `kGbhFlagWater` on the primitive; `RenderVerts` turns it into `RS_WATER`. `SceneWater` also
+  lifts its Fresnel floor to 0.30 when `uReflectionOn` is 0: the top-down view has no planar mirror, and looking
+  down at 45 degrees Schlick's term was a few percent, so the sky had no share on the swell at all. Diagnostics stay
+  behind `REG2_3D_WATERDBG=1` (one `[waterdbg] 2D prims: N textured, M water (list holds K)` line a second).

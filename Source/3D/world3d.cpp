@@ -615,6 +615,11 @@ void ClearWaterTextures()
     sWaterTextures.clear();
 }
 
+int WaterTextureCount()
+{
+    return static_cast<int>(sWaterTextures.size());
+}
+
 bool IsWaterTexture(const void* pTexture)
 {
     for (size_t i = 0; i < sWaterTextures.size(); i++)

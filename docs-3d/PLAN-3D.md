@@ -147,9 +147,16 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   HUD/menus unlit in the modern scene (`DrawPrim` screen quad); `PedIsDown` reads the animation state so knocked-down
   bodies lie; spear/belt strips follow the flank, mirror and screens sit on the cabin's own section; all 83 cars
   rebuilt; `REG2_BUILD_SKIP` added.
+- 259: border collision wall no longer dressed as a facade; pickups (41, 69) get a recessed cargo bed with rim walls,
+  headboard, tailgate and ribs; the invented crane models dropped — `HideSprite` lays the game's own crane art flat at
+  the jib plane, turning with the crane and casting its shadow (`AddFlatSprite(..., castsShadow)`); tractor/truck/bus
+  heights lowered (Truck Cab 0.68, Bus 0.78 of a cell), all 83 cars rebuilt; top-down water flagged by tile number
+  (`kGbhFlagWater`) after the texture pointer match was measured to never hit, and the no-mirror Fresnel floor lifted.
 - 258: crane parts as models (`build_crane.py`, `AddCraneModels`, `HideSprite` skips their billboards); lying arms as a
   roll in the body's plane (no more arms out of the pavement); belt strip / vent plates / belt mirror box dropped, door
   seams per side, screens rounded by default (corner share 0.22), all 83 cars rebuilt; cars lean on ramps
   (`CarSlopeTilt` + `uTilt`, zero on flat road); tools in English and `ROOT` fixed.
-- **Still open**: top-down water shader pass, colour parity measurement (`tools/audit/audit_colour.py`), the purple
-  mission arrow in 3D space, the next step of the lacquer work.
+- **Still open**: colour parity measurement (`tools/audit/audit_colour.py` — the two views still differ in brightness
+  and tint), the mirrored texture on the gantry-mounted box near cell 147,18 level 3 (TPP shows the art from the other
+  side, top-down is right), the next step of the lacquer work, and a check that the lowered trucks really clear a deck
+  in game (the model heights are measured; the drive-under was not reproduced).

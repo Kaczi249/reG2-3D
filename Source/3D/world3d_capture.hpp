@@ -12,6 +12,19 @@ void BeginCapture();
 void AddWaterTexture(const void* pTexture);
 void ClearWaterTextures();
 bool IsWaterTexture(const void* pTexture);
+// How many water textures the list holds right now (a debug count: the top-down view prints it with its prims).
+int WaterTextureCount();
+// True when a resolved tile number (the index gTextureCache_15D8->GetTexture takes) names one of those water tiles.
+// The 2D map renderer knows the number where the renderer only gets the texture, and the two do not always meet:
+// the tile set's STexture for a tile is not the object the water list captured, so a water cell's own tile reached
+// the shader without the flag and the top-down view drew it flat.
+bool IsWaterTileNumber(unsigned short tile);
+// The same question for the tile as the map stores it (the lid/face word's own number, before the animation remap):
+// the bake's own water test, which is what the 2D view has in hand where it draws a block.
+bool IsWaterLidTile(unsigned short storedTile);
+// A spare bit of the primitive flags: gbh_DrawTile draws a water tile with it (MapRenderer.cpp sets it from the tile
+// number) and RenderVerts turns it into RS_WATER for the scene shader's water block.
+const unsigned int kGbhFlagWater = 0x40000u;
 // The world height of the water surface the level paints (the top of the water cells). The planar reflection mirrors
 // the camera across this plane; a level without water leaves it very low so no mirror is drawn.
 void SetWaterSurfaceZ(float z);

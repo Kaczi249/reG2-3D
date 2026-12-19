@@ -22,6 +22,8 @@
 #include "map_0x370.hpp"
 #include "SpriteRenderer.hpp"
 #include "TextureCache.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+#include "3D/world3d_capture.hpp"
 #include "winmain.hpp"
 #include "block_face.hpp"
 
@@ -739,7 +741,14 @@ void MapRenderer::DrawLeftSide(u16& left_word)
             {
                 sTileDrawFlags = sTileDrawFlags | 0x80;
             }
-            pgbh_DrawTile(sTileDrawFlags | gLightingDrawFlag,
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+            // A water tile is named here, by the tile the block stores: the renderer's water list is a list of texture
+            // objects and the STexture the map draws a cell with is not the object that list holds, so the flag comes
+            // from the tile number instead — the same test the bake uses to find the level's water cells.
+            const u32 waterFlag = PortWorld3D::IsWaterLidTile(static_cast<u16>(left_word & block_face::tile_idx_mask))
+                                      ? PortWorld3D::kGbhFlagWater
+                                      : 0u;
+            pgbh_DrawTile(sTileDrawFlags | gLightingDrawFlag | waterFlag,
                           gTextureCache_15D8->GetTexture(texture_idx),
                           gTileVerts,
                           mColourT1);

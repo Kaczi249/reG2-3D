@@ -3124,7 +3124,7 @@ def build_onebox(bus_style=True):
     if kind == "buggy":
         car_height = clamp(passenger_car_height(width, params["height"]), 0.20, 0.38)
     else:
-        car_height = clamp(params["height"] * width * 1.05, 0.28, 0.90)
+        car_height = clamp(params["height"] * width * 1.05, 0.28, 0.82)
     sill = base + (car_height - base) * prof.get("sill", 0.0)
     belt = base + (car_height - base) * params["belt"]
     win_top = base + (car_height - base) * params["win_top"]
@@ -3628,7 +3628,9 @@ def build_cabbox():
     # The cab's side elevation comes from the kind's profile (tools/vehicle_profiles.py): the belt line and the
     # window band are guesses the top-down art cannot give, written down per kind instead of as literals here.
     prof = spec.get("profile") or {}
-    car_height = clamp(setup["height"] * width * 1.05, 0.28, 0.94)
+    # The kind's profile carries the height (tools/vehicle_profiles.py): a truck that comes out too tall clips into the
+    # underside of a footbridge or an overpass deck, so the whole kind is lowered in one place, not per car.
+    car_height = clamp(prof.get("height", setup["height"]) * width * 1.05, 0.28, 0.86)
     cab_top = base + (car_height - base) * setup["cab_top"]
     cab_sill = base + (cab_top - base) * prof.get("sill", 0.0)
     global belt_line
@@ -3735,9 +3737,15 @@ def build_cabbox():
     cargo_bottom = base + (car_height - base) * (0.10 if kind != "pickup" else 0.22)
     if kind == "tow":
         cargo_bottom = base + (car_height - base) * 0.22
+    # The pickup's bed is a well, not a lid (user: "wymodeluj głębszy bagażnik"): the cargo box is lofted only up to
+    # the bed's own floor — whose lid is then the floor — and the sides, the headboard and the tailgate stand on it
+    # up to the rim, with ribs across the floor the way the sprite draws them. The rim stays at cargo_top.
+    pickup_bed_floor = base + (car_height - base) * 0.28 if kind == "pickup" else cargo_top
 
     def cargo_material(z, y, n, band, x=0.0):
-        if kind == "pickup" or kind == "tow":
+        if kind == "pickup":
+            return TRIM if n.y > 0.55 and y > pickup_bed_floor - 0.02 else PAINT
+        if kind == "tow":
             return PAINT
         if y <= cargo_bottom + (cargo_top - cargo_bottom) * 0.10:
             return TRIM
@@ -3752,7 +3760,7 @@ def build_cabbox():
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
         else:
             cw = max(0.02, half_width_at(z) * TUB_NARROW * 1.02)
-        cargo_stations.append((z, cw, cargo_bottom, cargo_top))
+        cargo_stations.append((z, cw, cargo_bottom, pickup_bed_floor if kind == "pickup" else cargo_top))
     cargo_arches = [] if kind in ("pickup", "tow") else arches
     cargo_scale = 0.94 if kind == "truck" else 0.90
     global rear_door_ys
@@ -3779,10 +3787,43 @@ def build_cabbox():
         door_interior(sz0, sz1, cab_inner, base + 0.02, cab_belt + (cab_win_top - cab_belt) * 0.6)
 
     if kind == "pickup":
-        # Open bed: an inset dark floor just under the bed rim.
-        bed_half = max(0.02, half_width_at((cargo_start + cargo_end) * 0.5) * TUB_NARROW * 0.72)
-        box((0.0, cargo_top - 0.004, (cargo_start + cargo_end) * 0.5),
-            (bed_half * 2.0, 0.012, (cargo_end - cargo_start) * 0.86), TRIM)
+        # The bed's sides, headboard and tailgate, standing on the lowered cargo box (its lid is the floor now), so
+        # the bed is a recess the height of the body's flank below the rim instead of a slab laid on a closed box.
+        rim_t = 0.040
+        bed_z0 = cargo_start + length * 0.015
+        bed_z1 = cargo_end - length * 0.010
+        side_steps = 8
+
+        def bed_half(z):
+            return max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
+
+        for side in (-1.0, 1.0):
+            for i in range(side_steps):
+                za = lerp(bed_z0, bed_z1, i / side_steps)
+                zb = lerp(bed_z0, bed_z1, (i + 1) / side_steps)
+                ha, hb = bed_half(za), bed_half(zb)
+                quad((side * ha, pickup_bed_floor, za), (side * hb, pickup_bed_floor, zb),
+                     (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (side, 0.0, 0.0))
+                quad((side * (ha - rim_t), pickup_bed_floor, za), (side * (hb - rim_t), pickup_bed_floor, zb),
+                     (side * (hb - rim_t), cargo_top, zb), (side * (ha - rim_t), cargo_top, za), TRIM,
+                     (-side, 0.0, 0.0))
+                quad((side * (ha - rim_t), cargo_top, za), (side * (hb - rim_t), cargo_top, zb),
+                     (side * hb, cargo_top, zb), (side * ha, cargo_top, za), PAINT, (0.0, 1.0, 0.0))
+        for z_end, facing in ((bed_z0, -1.0), (bed_z1, 1.0)):
+            hw = bed_half(z_end)
+            quad((-hw, pickup_bed_floor, z_end), (hw, pickup_bed_floor, z_end), (hw, cargo_top, z_end),
+                 (-hw, cargo_top, z_end), PAINT, (0.0, 0.0, facing))
+            quad((-hw + rim_t, pickup_bed_floor, z_end), (hw - rim_t, pickup_bed_floor, z_end),
+                 (hw - rim_t, cargo_top, z_end), (-hw + rim_t, cargo_top, z_end), TRIM, (0.0, 0.0, -facing))
+            quad((-hw + rim_t, cargo_top, z_end), (hw - rim_t, cargo_top, z_end), (hw, cargo_top, z_end),
+                 (-hw, cargo_top, z_end), PAINT, (0.0, 1.0, 0.0))
+        # The floor's ribs: thin raised strips across the bed, the dark lines the top-down sprite draws.
+        rib_z0 = bed_z0 + (bed_z1 - bed_z0) * 0.10
+        rib_z1 = bed_z1 - (bed_z1 - bed_z0) * 0.08
+        for k in range(5):
+            z = lerp(rib_z0, rib_z1, k / 4.0)
+            rig_half = max(0.02, bed_half(z) - rim_t)
+            box((0.0, pickup_bed_floor + 0.007, z), (rig_half * 2.0, 0.014, 0.034), TRIM)
     if kind == "tow":
         # The boom: a wedge rising from the bed towards the rear.
         z_front = cargo_start + length * 0.10
@@ -3854,7 +3895,9 @@ def build_tractor():
     sleeper behind it, and the bare chassis over the twin rear axles with the fifth wheel on top. The trailer is a
     separate car in the game (Container/Tanker/Transporter), so the back of this one is flat and empty."""
     prof = spec.get("profile") or {}
-    car_height = clamp(prof.get("height", 1.04) * width * 1.05, 0.28, 0.80)
+    # The cap keeps the tallest cabs under one map block (a storey is 1.0 cell): a truck cab that reaches it clips
+    # into the underside of a footbridge or an overpass deck.
+    car_height = clamp(prof.get("height", 1.04) * width * 1.05, 0.28, 0.74)
     wheel_radius = car_wheel_radius(1.10)
     tire = max(0.035, width * 0.085)
     sill = base + (car_height - base) * prof.get("sill", 0.0)
