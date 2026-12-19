@@ -9905,6 +9905,9 @@ checked materials, bow, post and tyres, never the footprint). Added to `tools/au
 
 ## Turn 295 — the top-down side walls: the sun's face normal taken from the real top-down camera, and the game's face shade in the 3D
 
+(A parallel session landed its own turn 295 the same evening — the car review / `carcheck.py` commit `4d640e33d`; the
+two are unrelated, and this section is the shading one.)
+
 After turn 294's height fix the user reported the remaining colour difference: **in the top-down view all the side
 walls are darker / shaded**. Measured with a settled pair (2D `shot` vs 3D `glmodels` at the same cell, hour 12, the
 2D game camera checked to be on the spot with `REG2_3D_CAMDBG=1`): the road and the pavements matched to **1.00**
