@@ -7,6 +7,7 @@
 #                                          cells of sprite art, see the definitions dump: 1.00 x 0.88 x 0.25)
 #   obj_150.glb   crusher_piston_base_150  the housing behind each ram (0.66 x 0.72 cells)
 #   obj_21.glb    roadblock_21             the red-and-white barrier on its two legs (0.50 x 0.28 cells)
+#   obj_2.glb     bollard_2                the low concrete wall block at the foot of the stairs (0.56 x 0.19 cells)
 #
 # The sprite of each object was read from the game's own atlas dump (`REG2_3D_DUMPATLAS` -> tools/atlas): the crusher
 # ram is a dark teal machine with two pinkish guide rails either side of the ram and a yellow hazard chevron on its
@@ -33,8 +34,9 @@ bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 scene.unit_settings.system = 'METRIC'
 
-MATERIALS = ["prop_steel_dark", "prop_steel", "prop_rail", "prop_hazard", "prop_red", "prop_white", "prop_grey"]
-DARK, STEEL, RAIL, HAZARD, RED, WHITE, GREY = range(len(MATERIALS))
+MATERIALS = ["prop_steel_dark", "prop_steel", "prop_rail", "prop_hazard", "prop_red", "prop_white", "prop_grey",
+             "prop_concrete", "prop_concrete_light", "prop_concrete_dark"]
+DARK, STEEL, RAIL, HAZARD, RED, WHITE, GREY, CONCRETE, CONCRETE_LIGHT, CONCRETE_DARK = range(len(MATERIALS))
 BASE_COLOUR = {
     "prop_steel_dark": (0.085, 0.160, 0.145),   # the crusher's painted teal-green machine body
     "prop_steel": (0.330, 0.380, 0.385),
@@ -43,8 +45,12 @@ BASE_COLOUR = {
     "prop_red": (0.700, 0.115, 0.095),
     "prop_white": (0.860, 0.860, 0.820),
     "prop_grey": (0.520, 0.530, 0.530),
+    "prop_concrete": (0.180, 0.165, 0.155),          # the bollard's grey face (sprite 21: 117,109,102 -> linear)
+    "prop_concrete_light": (0.330, 0.345, 0.275),    # its sunlit top (sprite row 0-1: 154,157,142)
+    "prop_concrete_dark": (0.042, 0.032, 0.038),     # the shadow-cast base course (sprite row 9-11: 58,50,57)
 }
-ROUGHNESS = {"prop_steel": 0.38, "prop_rail": 0.42, "prop_hazard": 0.55, "prop_white": 0.55}
+ROUGHNESS = {"prop_steel": 0.38, "prop_rail": 0.42, "prop_hazard": 0.55, "prop_white": 0.55,
+             "prop_concrete": 0.85, "prop_concrete_light": 0.85, "prop_concrete_dark": 0.85}
 for name in MATERIALS:
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -178,3 +184,18 @@ for sx in (-0.190, 0.190):                                          # the legs: 
     add_box(sx - 0.030, sx + 0.030, 0.000, 0.040, -0.130, -0.030, GREY)
     add_box(sx - 0.030, sx + 0.030, 0.000, 0.040, 0.030, 0.130, GREY)
 export("RoadBlock", os.path.join(OUT, "obj_21.glb"))
+
+# ---- obj_2: the low concrete wall block at the foot of the stairs (0.5625 x 0.1875 footprint, 0.30 tall) -------
+# The sprite is 36 x 12 pixels: a light top course across the full width (rows 0-1), the grey face below it (rows
+# 3-8) and a dark base course in its own shadow (rows 9-11). That is a wall block seen from above and in front: a
+# long, low concrete barrier a pedestrian is stopped by, not a bollard post.
+bm = bmesh.new()
+HALF_W = 0.5625 * 0.5
+HALF_D = 0.1875 * 0.5
+add_box(-HALF_W, HALF_W, 0.000, 0.055, -HALF_D, HALF_D, CONCRETE_DARK)       # the base course
+add_box(-HALF_W, HALF_W, 0.055, 0.245, -HALF_D + 0.006, HALF_D - 0.006, CONCRETE)  # the face
+add_box(-HALF_W + 0.004, HALF_W - 0.004, 0.245, 0.278, -HALF_D + 0.010, HALF_D - 0.010, CONCRETE_LIGHT)
+add_box(-HALF_W + 0.020, HALF_W - 0.020, 0.278, 0.300, -HALF_D + 0.026, HALF_D - 0.026, CONCRETE_LIGHT)
+for sx in (-HALF_W + 0.030, HALF_W - 0.030):                                 # the two end posts the sprite draws proud
+    add_box(sx - 0.028, sx + 0.028, 0.300, 0.315, -HALF_D + 0.040, HALF_D - 0.040, CONCRETE_LIGHT)
+export("Bollard", os.path.join(OUT, "obj_2.glb"))

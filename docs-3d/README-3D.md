@@ -129,6 +129,9 @@ its position, angle and identifier from the same call that would have drawn the 
   `obj_150.glb` (the arched housing with its warning-bar plate and a foot at each side), `roadblock_21` →
   `obj_21.glb` (the red/white striped bar on two legs). Top-down art only, one fixed shape each, so the sprite is
   replaced outright rather than stood up as a billboard;
+- **the concrete wall block by the stairs** (turn 271): `bollard_2` → `obj_2.glb`, a low concrete barrier (0.56 ×
+  0.19 × 0.30 cells): light top course, grey face, dark base course, exactly the three bands its 36 × 12 px sprite
+  paints;
 - **trees from the map** (turn 172): GTA2 builds a tree from block volumes — 2×2 cells of flat "caps" with
   cut-out branch art (e.g. `bil` tiles 219/220, `wil` 856/849) and sloped crown blocks above them.
   The bake recognises those blocks (`tileIsFoliage` from the pixels alone: dark olive green, less than half of
@@ -251,7 +254,8 @@ Rendering (`models3d_draw.cpp`):
   dark, neutral glass is no longer confused with paint and does not get repainted to the body colour; the same
   analysis builds the class map (R = glass, G = paint) uploaded as a `GL_NEAREST` texture at the art's original
   resolution. `REG2_3D_CARPAINT=0` leaves the raw pixels for A/B, `REG2_3D_CARPAINTDBG=1` logs `[carpaint]` (size,
-  base, normalisation).
+  base, normalisation). The normalised paint is drawn at `REG2_3D_PAINTSHADE` (0.80 by default, turn 271): the 3D
+  body under the sun and the sky's sheen came out brighter than the sprite the top-down view draws.
 - **material colours** when the sprite does not cover a fragment: four colours from the same sprite — paint /
   dark (tyres, windows, trim) / bright (chrome, lamps, rims) / tail-lamp red (`kReddest` from the rear band).
   Mapping by material name (`CarSlot`).
@@ -485,7 +489,7 @@ reG2-3D/assets/models/cars/              83 cars (car_NNN.glb) + index.json (too
 reG2-3D/assets/models/peds/              3 peds (ped_000/158/316.glb) + ped_index.json
 reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_137.glb (crane mast),
                                          obj_142.glb + obj_150.glb (crusher), obj_21.glb (roadblock),
-                                         obj_170.glb + obj_255.glb (traffic lights)
+                                         obj_2.glb (concrete wall block), obj_170.glb + obj_255.glb (traffic lights)
 reG2-3D/assets/models/vegetation/        3 trees (tree_0..2.glb), 2 bushes (bush_0..1.glb)
 reG2-3D/assets/atlases/car.rgba          car sprite sheet read directly by the 3D renderer
 reG2-3D/assets/atlases/ped.rgba          pedestrian sprite sheet read directly by the 3D renderer
@@ -1816,7 +1820,6 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTATTACK=1` | with `REG2_3D_TESTWEAPON`: arms stretched out to fire (what the game does in `bAttacking`) |
 | `REG2_3D_TESTPUNCH=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: punch/throw frame progress (`Punching_4`), `-1` = no punch |
 | `REG2_3D_TESTRECOIL=<0..1>` | with `REG2_3D_TESTWEAPON`: shot recoil (bends the elbows and pulls the shoulder back) |
-| `REG2_3D_FADEDIST=<cells>` | width of the model fade band at the edge of the game's range (default 1,6) |
 | `REG2_3D_TESTDOORS=<0..1>` | with `REG2_3D_TESTCAR`: opens the test model's doors by that fraction (0 — closed, 1 — fully open) |
 | `REG2_3D_TESTDOORIDX=<0..3>` | with `REG2_3D_TESTDOORS`: opens only that one door (preview of a single leaf) |
 | `REG2_3D_TESTHAIR=<0..8>` | with `REG2_3D_TESTMODEL=<ped>`: which model hairstyle (0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 watch cap, 8 fringe) |
@@ -1850,7 +1853,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_FIRETEST=<on>:<off>` | harness: holds attack (DIK_LCONTROL) from frame `on` to `off` (for molotov/grenade, releasing throws) |
 | `REG2_3D_JUMPTEST=<on>:<off>` | harness: presses jump (DIK_SPACE) from frame `on` to `off` |
 | `REG2_3D_WPNTEST=1` | `[wpntest]` log every 2 frames: weapon, `attack`, character state/animation/frame, `reload`, `throwCharge`, `top`/`col`/`jumpover`, instance count |
-| `REG2_3D_FADEDBG=1` | prints every 40 bodies the instance distance range (`0.8 .. 10.3 cells`) — where the fade edge came from |
+| `REG2_3D_FADEDBG=1` | prints every 40 bodies the instance distance range (`0.9 .. 210.9 cells`); every model is drawn at that full range since turn 271 |
 | `REG2_3D_SUNDBG=1` | prints the whole day cycle (0–23.5 every 0.5 h): sun direction, colour, ambient and day weight — checking curve continuity |
 | `REG2_3D_GAITDBG=1` | counts walking and standing pedestrians in a sample of draws (phase, swing, dt) — checking the gait cycle |
 | `REG2_3D_ENTERTEST=1` | taps ENTER every second and logs `inCar` — an attempt at entering a car in a keyless run |

@@ -3157,6 +3157,22 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         const char* pText = getenv("REG2_3D_CARPAINT");
         return pText && pText[0] == '0';
     }();
+    // The lacquer is painted darker than the sprite's own pixels (REG2_3D_PAINTSHADE, 0.80 by default): the sprite is
+    // the flat top-down art, drawn with the game's own light in it, and the 3D body under the sun, the sky's sheen
+    // and the street's reflection came out a fifth brighter than the car the top-down view draws.
+    static const float sPaintShade = [] {
+        float value = 0.80f;
+        if (const char* pText = getenv("REG2_3D_PAINTSHADE"))
+        {
+            const float parsed = static_cast<float>(atof(pText));
+            if (parsed > 0.2f && parsed <= 1.5f)
+            {
+                value = parsed;
+            }
+        }
+        return value;
+    }();
+    const float shade = sPaintShade;
     const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
     std::vector<CarSample> all;
     all.reserve(count);
@@ -3307,9 +3323,9 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         }
     };
     refinePaint(base);
-    paintOut[0] = base[0];
-    paintOut[1] = base[1];
-    paintOut[2] = base[2];
+    paintOut[0] = base[0] * shade;
+    paintOut[1] = base[1] * shade;
+    paintOut[2] = base[2] * shade;
     if (getenv("REG2_3D_CARPAINTDBG"))
     {
         fprintf(stderr, "[carpaint] %dx%d paint %.3f %.3f %.3f (lum %.3f) opaque %zu, %s\n", w, h, base[0], base[1],
@@ -3540,14 +3556,14 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             }
             // A lacquer, not a photograph: the smooth shading the artist painted survives, the pixel noise does
             // not, and a highlight the art drew as a few bright pixels becomes a soft sheen instead of a blob.
-            const float shade = blur[at] / std::max(baseLum, 0.12f);
+            const float ratio = blur[at] / std::max(baseLum, 0.12f);
             const float detail = std::max(0.60f, std::min(1.42f,
-                1.0f + (shade - 1.0f) * 0.62f + (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.10f));
-            const float highlight = std::max(0.0f, std::min(0.65f, (shade - 1.30f) / 0.50f * 0.65f));
-            float outR = base[0] * detail;
-            float outG = base[1] * detail;
-            float outB = base[2] * detail;
-            const float sheen = std::max(base[0], std::max(base[1], base[2]));
+                1.0f + (ratio - 1.0f) * 0.62f + (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.10f));
+            const float highlight = std::max(0.0f, std::min(0.65f, (ratio - 1.30f) / 0.50f * 0.65f));
+            float outR = base[0] * detail * shade;
+            float outG = base[1] * detail * shade;
+            float outB = base[2] * detail * shade;
+            const float sheen = std::max(base[0], std::max(base[1], base[2])) * shade;
             outR += (sheen * 1.35f - outR) * highlight;
             outG += (sheen * 1.35f - outG) * highlight;
             outB += (sheen * 1.35f - outB) * highlight;
@@ -4981,46 +4997,16 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     return limit;
 }
 
-// How opaque a body at this distance from the eye is drawn. The game draws a pedestrian's or a car's sprite only
-// while it is inside its own drawing range, and the 3D model used to appear and vanish on exactly that frame — a body
-// popping into the street a few metres ahead. The last couple of cells of that range fade instead: 1 inside, 0 at
-// the edge. The range is the top-down view's own (about twenty cells of screen around the player, +REG2_3D_FADEDIST
-// changes the width of the fade band).
 // The band over which a body close to the eye fades out of the way: nothing is drawn inside the inner edge, and the
 // body is fully there again a little under a cell away (the player's own model is what the boom pushes through).
 static const float kNearFadeStart = 0.22f;
 static const float kNearFadeEnd = 0.86f;
 
-static float FadeAt(float distance)
-{
-    static const float sFade = [] {
-        float fade = 1.6f;
-        if (const char* pWidth = getenv("REG2_3D_FADEDIST"))
-        {
-            fade = static_cast<float>(atof(pWidth));
-            if (fade < 0.2f)
-            {
-                fade = 0.2f;
-            }
-        }
-        return fade;
-    }();
-    const float fade = sFade;
-    // The game's own drawing range, in cells, measured from the bodies it hands the 3D view: it draws the sprites
-    // within about ten and a half cells of the player (REG2_3D_FADEDBG prints the range it is seeing). The model of a
-    // pedestrian or a car is drawn exactly as long as its sprite is, so the fade sits just inside that edge.
-    const float edge = 10.6f;
-    if (distance <= edge - fade)
-    {
-        return 1.0f;
-    }
-    if (distance >= edge)
-    {
-        return 0.0f;
-    }
-    const float t = (edge - distance) / fade;
-    return t * t * (3.0f - 2.0f * t);
-}
+// The far range of every model, one rule for all of them: a body is drawn wherever the game handed its sprite to the
+// pass. The game's sprite range reaches across the district (bodies 200 cells off come through), but the model pass
+// used to cut every car and pedestrian off at the top-down view's own 10.6-cell edge with a fade — they vanished a
+// few car lengths ahead while the trees and the crane mast stood at the end of the street. There is no far fade now:
+// the far plane and the frustum are what bounds the view, like the level's own tiles.
 
 void Draw(const GLFuncs& gl)
 {
@@ -5250,9 +5236,9 @@ void Draw(const GLFuncs& gl)
     {
         fprintf(stderr, "[modeldbg] after use/upload: err %d\n", (int)gl.glGetError());
     }
-    // The bodies fade out at the edge of the game's own drawing range (FadeAt) instead of vanishing in one frame.
-    // That needs the pass to blend — the shader hands the fade out as the pixel's alpha — and the sun's depth pass,
-    // which writes no colour at all, stays opaque.
+    // A body close to the eye fades out of the way (uFade) instead of vanishing in one frame. That needs the pass to
+    // blend — the shader hands the fade out as the pixel's alpha — and the sun's depth pass, which writes no colour
+    // at all, stays opaque.
     if (!shadowPass)
     {
         gl.glEnable(GL_BLEND);
@@ -5376,23 +5362,16 @@ void Draw(const GLFuncs& gl)
                 continue;
             }
         }
-        // The color pass draws only what is inside the game's drawing range and inside the view: every mesh of an
-        // instance behind the camera was still going to the driver (a car is a dozen draw calls every pass).
+        // The distance to the eye is only the near fade's input now: the far range of every model is one rule (see
+        // kNearFadeStart above), drawn as far as the view reaches — a tree, the crane mast, a car and a pedestrian
+        // alike.
         float viewDist = 0.0f;
-        float fade = 1.0f;
         if ((colorPass || shadowPass || lampPass) && !sCarShadowDraw)
         {
             const float dx = instance.mX - viewCam.mEye.mX;
             const float dy = instance.mY - viewCam.mEye.mY;
             const float dz = instance.mZ - viewCam.mEye.mZ;
             viewDist = sqrtf(dx * dx + dy * dy + dz * dz);
-            // A map tree stands where a world tile did, so it keeps the world's drawing range instead of the game's
-            // body-sprite fade: trees at the far side of a park must not disappear a few cells from the player.
-            fade = (pModel && (pModel->mKind == 4 || instance.mAlwaysDrawn)) ? 1.0f : FadeAt(viewDist);
-            if (fade <= 0.001f)
-            {
-                continue;
-            }
         }
         if (colorPass)
         {
@@ -5591,7 +5570,7 @@ void Draw(const GLFuncs& gl)
             nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
-        gl.glUniform1f(uFade, fade * nearFade);
+        gl.glUniform1f(uFade, nearFade);
         if (colorPass && sFadeDbg)
         {
             static float sMin = 1e9f, sMax;

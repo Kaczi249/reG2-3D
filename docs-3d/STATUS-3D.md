@@ -9029,3 +9029,29 @@ The user's list from the end of turn 259 with what the sessions since then found
   to `tools/assets/models/objects` (a stray folder in the tool tree) instead of `assets/models/objects`. Checked:
   all four builders run both ways, and the seven objects they write (`obj_0`, `137`, `142`, `150`, `170`, `255`,
   `21`) come out byte-identical to the committed models.
+
+## Turn 271 — one draw range for every model, the stair wall block modelled, darker lacquer
+
+- **One range for all models.** `Source/3D/models3d_draw.cpp` (`Draw`): the far fade is gone. `FadeAt` cut every
+  car and pedestrian off at the top-down view's own 10.6-cell edge (`edge = 10.6f`, the game's sprite range), while
+  a map tree (`mKind == 4`) and the crane (`mAlwaysDrawn`) were exempt — so a street of parked cars emptied a few
+  car lengths ahead of the camera and a pedestrian popped in and out, with the trees and the crane mast standing at
+  the far end of the road. `REG2_3D_FADEDBG` shows the bodies the game hands the pass reach 210 cells already; the
+  fade was the only limit. Now `uFade` is just the near fade (the boom's own body), the distance cull is the shadow
+  cascade's reach, and the frustum/far plane bound the view for every model alike (the trees and the crane included).
+  `REG2_3D_FADEDIST` and `FadeAt` are removed with it. Checked: `fps` stays 144 at the spawn in TPP and at `topdown
+  on 30`, where the cars 20-30 cells away are now drawn as models with their shadows (they were faded out before).
+- **The wall block by the stairs is `bollard_2`.** The user's screenshot marks a grey slab at the foot of a
+  staircase; the map-object table (`REG2_3D_DEFDBG`) gives object 2 = `bollard_2`: sprite type 5, base sprite 21,
+  one frame, 0.56 × 0.19 cells — and map_obj sprite 21 is that slab (36 × 12 px: a light top course, a grey face and
+  a dark base course). `tools/models/blender/build_props.py` now also writes `obj_2.glb` (36 quads, 0.562 × 0.188 ×
+  0.315 cells: base course, face, two-step light top and two end posts), three new materials (`prop_concrete`,
+  `prop_concrete_light`, `prop_concrete_dark`, colours sampled from the sprite rows). Registered in the sprite hook
+  (`bollard_2` → `FindObject(2)`), checked with `REG2_3D_TESTOBJ=2,21,142 REG2_3D_OBJDBG=1`: `[objdbg] object 2 drawn
+  as bollard model 88`, and the top-down 3D shot shows the slab next to the barrier and the crusher.
+- **Lacquer darker (`REG2_3D_PAINTSHADE`, 0.80).** `AnalyzeCarSpritePaint` normalises the sprite's paint pixels into
+  a clean lacquer; the 3D body then takes the sun, the sky's sheen (`uMetal` 1.0 on paint) and the street's
+  reflection, and came out brighter than the flat top-down sprite. Both the per-pixel plan texture's paint and the
+  flat paint colour (`CarPaintSample`) are now scaled by `sPaintShade` (0.80, `REG2_3D_PAINTSHADE=<f>` to tune,
+  clamped 0.2-1.5). The highlight keeps its own brightness relative to the darkened base.
+- `tools/audit/carcheck.py` untouched; `build_models.py` still rebuilds all the props (obj_2 included).

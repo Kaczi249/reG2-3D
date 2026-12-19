@@ -5551,6 +5551,7 @@ bool HideSprite(void* pSprite)
             const bool crusherPiston = objectIdx == objects::crusher_piston_142;
             const bool crusherBase = objectIdx == objects::crusher_piston_base_150;
             const bool roadblock = objectIdx == objects::roadblock_21;
+            const bool bollard = objectIdx == objects::bollard_2;
             const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
                               : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
                               : phone                                 ? PortModels3D::FindObject(0)
@@ -5559,6 +5560,7 @@ bool HideSprite(void* pSprite)
                               : crusherPiston                         ? PortModels3D::FindObject(142)
                               : crusherBase                           ? PortModels3D::FindObject(150)
                               : roadblock                             ? PortModels3D::FindObject(21)
+                              : bollard                               ? PortModels3D::FindObject(2)
                                                                       : -1;
             if (model >= 0)
             {
@@ -5576,6 +5578,7 @@ bool HideSprite(void* pSprite)
                                 : crusherPiston ? "crusher piston"
                                 : crusherBase ? "crusher base"
                                 : roadblock ? "roadblock"
+                                : bollard ? "bollard"
                                               : "bush",
                                 model, ToF(p->mXy.x), ToF(p->mXy.y));
                     }
