@@ -309,8 +309,8 @@ def body(rings, material, bone, sides=14, cap=True):
 waist = spine[1] + 0.020
 # The torso is a man's, not a sack: the chest is the widest ring of the body (a shoulder's breadth, 0.109 of a
 # height of 0.422 against a head 0.061 wide), the waist pinches in under it and the hips carry the legs. A chest no
-# wider than the hips made every pedestrian (the player included) read as a block with a head on it — the "żul" the
-# player was called; the arms hang at x = 0.062, so the chest can come out to 0.0545 and still leave them clear.
+# wider than the hips made every pedestrian (the player included) read as a block with a head on it — the "slob" the player
+# was called; the arms hang at x = 0.062, so the chest can come out to 0.0545 and still leave them clear.
 body([
     (0.0440, pelvis[1] - 0.005, 0.0365),
     (0.0422, pelvis[1] + 0.018, 0.0348),

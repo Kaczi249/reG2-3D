@@ -8458,3 +8458,55 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   triangles, 0 failed`, `upstream_report.py --check` green, 2D + TPP sanity screenshots after the model rebuild.
 - **Still open from the same request**: the top-down water shader pass, the colour parity measurement between the
   views (`tools/audit/audit_colour.py`), the purple mission arrow in 3D space, and the next step of the lacquer work.
+
+## Turn 258: crane, lying arms, car trim, road tilt, tools
+
+- **The dock crane** (user: the crane is broken in TPP, its jib turns so the 3D one has to turn too). The crane is not
+  a map tile and not one sprite: `Crane::InitCrane` builds it from sprite objects — a tower base (137, created two
+  cells under the ground), a rotor (135), four one-cell jib segments (`crane_arm_252`, 260, 261, 262) with their
+  hoist ropes (`crane_cables_134`), a counterweight (140), a trolley (263) and the hook (136) — and
+  `Crane::UpdateCraneSprites` puts segment k at radius k + 0.5 cells along the crane angle with that angle on its
+  sprite, the counterweight at −0.5, the hook at the hook radius and `groundZ − mHookDepth`. From above the game
+  draws a picture of a crane; stood up as billboards in 3D the parts were a row of floating lattice panels.
+  New `tools/models/blender/build_crane.py` builds one model per part (tower 5 cells to the jib plane, turntable
+  with cab and A-frame stays, four truss segments, counterweight, trolley, hook, plus `obj_299.glb` — a port-only
+  slot — one cell of hoist rope the port scales to the hook's depth). `frame3d.cpp` draws them from the crane pool
+  (`AddCraneModels`, lifted to the jib plane and turned by the game's crane angle, the tower by the two cells the
+  game offsets it), hides the crane's sprite billboards in `HideSprite`, and records each tower's quay height so the
+  hook knows how much rope hangs it. Verified with the new `REG2_3D_TESTCRANE=<angle>|<x>,<y>[,<angle>]` at 0°, 120°
+  and 250°: the jib turns with the crane, the tower stands on the road, the stays stay on the apex.
+- **Lying bodies' arms** (user: the arms are detached from the body). `ProneAnim` raised the arms 2.3 rad about X in
+  the body's own frame; the whole body is tipped over by `uProne`, so on a body on its back that pointed straight up
+  out of the pavement (and on its face, into it), with the shoulder torn open at that angle. The sprawl is now the
+  roll about the body's front-back axis (left +1.05, right −1.05 rad, the side's own sign as in `JointAnim`), the
+  twisted pose throws the left arm up beside the head (1.50) and folds the right across the chest (0.45), and the
+  elbows bend over the ground instead of up off it. `REG2_3D_TESTPEDMODEL=<ped>` added to pose a ped on the test
+  stand.
+- **Black bars on the car models** (user screenshot of a saloon: a long black beam under the side glass, bars on the
+  bonnet, a black square on the door). Three geometry pieces, all dropped: the **belt strip** (`flank_strip` along
+  the cabin at the belt — it ran on in a straight line past the rear window across the boot), the measured **vent**
+  plates (an 8 mm `TRIM` plate on the bonnet or roof; the sprite's own pixels already carry the dark patch) and the
+  **mirror** box at the belt half way along the door, now a small head at the front corner of the side glass. All 83
+  cars rebuilt; checked on the Romero (0), the Van (68) and the Bus (11).
+- **Doors**: the door data was audited against the game's own art for every car — the sprite's opening frames
+  (`door_art`) and the door table (`door_px`) agree on the side, count and span for all 83, so the Van really does
+  have two side doors per side (cab + cargo, table `rx ±20 ry 17` and `rx ±19 ry −11`). What was wrong was the
+  *seam*: `add_door_seams` mirrored every span onto both sides, so the Bus (two doors left, one right), the Medicar
+  (one per side at different points plus back doors) and the Bulwark got a gap where the flank is solid. Seams now
+  follow the span's own side, and the box/beetle/cab/tractor builders draw seams too (the Van had handles and no
+  door at all).
+- **Front and rear screens rounded** (`glass_band_params`): the corner rounding came only from the sprite
+  measurement, which most cars do not have (58 of 83 have no measured windscreen corner at all). A band without a
+  measurement now defaults to the same corner share the clamp allows (0.22 of the band's length), and the unmeasured
+  bands (a screen that runs out to the lid's edge) round their corners too.
+- **Cars lean with a ramp**: the game puts a car's z on the ramp's own height field
+  (`Map_0x370::UpdateZFromSlopeAtCoord`) but a top-down sprite has no attitude, so the 3D body drove up a ramp level
+  on its bumper. New `GroundSurfaceAt`/`GroundGradientAt`/`CarSlopeTilt` (frame3d.cpp) sample the road under the
+  nose, tail and both flanks — a car half on the ramp tilts by the share of its wheelbase on it — and ease the pitch
+  and roll over ~0.14 s per car (`mTilt` on the instance, `uTilt` in the model shader, applied in the car's own
+  frame before the facing turn). On flat road the four samples read the same height and the tilt is exactly 0
+  (`REG2_3D_TILTDBG=1`).
+- **Tools in English and runnable again**: `tools/models/modelviewer.py`, `tools/cars/car_anatomy.py`,
+  `tools/models/blender/build_ped.py` translated; `ROOT` in `modelviewer.py`, `detail_textures.py` and
+  `audit_car_models.py` was one directory short after the `tools/` regrouping (it pointed at `tools/assets`), so the
+  viewer could not start at all — `python3 tools/models/modelviewer.py` now lists 94 models in 4 groups.

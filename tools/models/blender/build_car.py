@@ -631,12 +631,27 @@ def panel_window_ok(z, y, z0, z1, y0, y1, margin, radius):
     return ax * ax + ay * ay <= r * r
 
 
+# A rounded screen corner is at most this share of the band's length (the clamp every builder applies, so the loft's
+# own stations cannot cut a long staircase out of the pane). A band the sprite drew square — or one the sprite scan
+# could not read at all, which is most vans and buses — still gets the rounded corner the art draws on the cars it
+# could read, so every screen is a rounded rectangle in plan and not a sheet cut off square.
+GLASS_CORNER_DEFAULT = 0.22
+
+
 def glass_band_params(glass, key):
     """The measured width and corner rounding of one screen band (spritescan.SpriteParts._glass_band), as the
     fraction of the body's half width the glass reaches and the share of the band's length its corners round over.
-    Returns (0, 0) when the sprite did not measure the band."""
+    A band the sprite did not measure keeps `half` at 0 (the caller then takes the band's own width from the body)
+    but its corners still default to a rounded one."""
     rec = (glass or {}).get(key) or {}
-    return float(rec.get("half") or 0.0), float(rec.get("corner_front") or 0.0), float(rec.get("corner_rear") or 0.0)
+    half = float(rec.get("half") or 0.0)
+    corner_front = float(rec.get("corner_front") or 0.0)
+    corner_rear = float(rec.get("corner_rear") or 0.0)
+    if corner_front <= 0.0:
+        corner_front = GLASS_CORNER_DEFAULT
+    if corner_rear <= 0.0:
+        corner_rear = GLASS_CORNER_DEFAULT
+    return half, corner_front, corner_rear
 
 
 def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra_levels=(), barrel=True, crown=0.0,
@@ -1569,17 +1584,10 @@ def add_measured_details(roof_height):
             add_contour_part_sym(profile, y + height * 0.25, height, material, half_scale=scale, surface=surface,
                                  half_at_y=panel_half if panel != "roof" else None)
             added += 1
-        elif rec.get("kind") == "vent":
-            if panel == "roof":
-                y = roof_height
-                scale = roof_scale
-            else:
-                y = deck_y
-                scale = 0.94
-            surface = panel_surface if panel != "roof" else None
-            add_contour_part_sym(profile, y + 0.002, 0.008, TRIM, half_scale=scale, surface=surface,
-                                 half_at_y=panel_half if panel != "roof" else None)
-            added += 1
+        # A "vent" of the part map is a dark patch the top-down art draws on the bonnet or the roof. As geometry it
+        # came out as an 8 mm black plate lying on the body, which in the 3D view read as a bar stuck to the paint
+        # rather than a vent: the sprite's own pixels already carry the dark patch on the model's top faces, so the
+        # measured vent adds nothing (turn 258).
 
 
 def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn=None):
@@ -1901,15 +1909,18 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
     for span in DOORS:
         if span.get("rear") or not span.get("side"):
             continue
+        # The seam goes on the side the game's own table puts the door on: the Bus has two doors on its left and one
+        # on its right, the Medicar one per side at different points and a pair of back doors — mirroring every span
+        # would draw a gap where the sprite has a plain flank.
+        side = span["side"]
         for z in (span["z0"], span["z1"]):
-            for side in (-1.0, 1.0):
-                for k in range(steps):
-                    ya = lerp(y0, y1, k / steps)
-                    yb = lerp(y0, y1, (k + 1) / steps)
-                    xa = flank(z, ya) + offset
-                    xb = flank(z, yb) + offset
-                    quad((side * xa, ya, z), (side * xb, yb, z), (side * xb, yb, z + seam_w),
-                         (side * xa, ya, z + seam_w), material, (side, 0.0, 0.0))
+            for k in range(steps):
+                ya = lerp(y0, y1, k / steps)
+                yb = lerp(y0, y1, (k + 1) / steps)
+                xa = flank(z, ya) + offset
+                xb = flank(z, yb) + offset
+                quad((side * xa, ya, z), (side * xb, yb, z), (side * xb, yb, z + seam_w),
+                     (side * xa, ya, z + seam_w), material, (side, 0.0, 0.0))
 
 
 def add_mud_flaps(flank, axle_z, radius, material=TRIM):
@@ -2144,13 +2155,12 @@ def build_beetle():
     b_win_low = belt + (beetle_roof_rail - belt) * 0.12
 
     def beetle_screen_ok(x, z, z0, z1, half_frac, cf, cr):
-        """A screen on the dome as the sprite draws it: its measured half width and rounded corners."""
+        """A screen on the dome as the sprite draws it: its measured half width and rounded corners. An unmeasured
+        band keeps the dome's own width but still rounds its corners in plan."""
         if not (z0 <= z <= z1):
             return False
-        if half_frac <= 0.0:
-            return True
         span = max(1e-4, z1 - z0)
-        half_x = half_frac * 0.92 * half_at(z)
+        half_x = (half_frac * 0.92 * half_at(z) if half_frac > 0.0 else half_at(z))
         allow = half_x
         if cf > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(cf * span, span * 0.22, half_x * 0.45), z - z0, span))
@@ -2284,6 +2294,9 @@ def build_beetle():
         return dome_half_at(half_at(z), base + end_lift, top_at(z), top_scale, y)
 
     add_door_handles(flank, belt - body_h * 0.16)
+    # The panel gaps at each side door's two ends: the handle alone marked the door and the body read as a smooth
+    # shell with a handle on it.
+    add_door_seams(flank, base + body_h * 0.24, belt - body_h * 0.04)
     add_mirrors(flank, z_of_frac(ws_base) + length * 0.02, belt + (window_top - belt) * 0.08)
     add_plate(length * 0.5, base + body_h * 0.18, face=1.0)
     add_plate(-length * 0.5, base + body_h * 0.18, face=-1.0)
@@ -2752,18 +2765,17 @@ def build_threebox():
             span = max(1e-4, z1 - z0)
 
             def allow_at(z):
-                if half_frac > 0.0:
-                    half_x = half_frac * body_half_at(z)
-                    allow = half_x
-                    if corner_f > 0.001:
-                        allow = min(allow, glass_round_allow(half_x, min(corner_f * span, span * 0.22, half_x * 0.45),
-                                                             z - z0, span))
-                    if corner_r > 0.001:
-                        allow = min(allow, glass_round_allow(half_x, min(corner_r * span, span * 0.22, half_x * 0.45),
-                                                             z1 - z, span))
-                    return allow
                 # Unmeasured: the screen runs out to the lid's own edge, where the cabin turns down into its flank.
-                return max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0])
+                half_x = (half_frac * body_half_at(z) if half_frac > 0.0
+                          else max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0]))
+                allow = half_x
+                if corner_f > 0.001:
+                    allow = min(allow, glass_round_allow(half_x, min(corner_f * span, span * 0.22, half_x * 0.45),
+                                                         z - z0, span))
+                if corner_r > 0.001:
+                    allow = min(allow, glass_round_allow(half_x, min(corner_r * span, span * 0.22, half_x * 0.45),
+                                                         z1 - z, span))
+                return max(1e-4, allow)
 
             add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp)
 
@@ -3039,19 +3051,22 @@ def build_threebox():
 
     if params["spear"] and not skipped("spear"):
         flank_strip(-length * 0.26, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME)
-    if params["belt_strip"] and not skipped("belt"):
-        flank_strip(cabin_front + 0.012, cabin_rear - 0.012, belt - 0.016,
-                    max(0.008, (cabin_top - belt) * 0.08), TRIM)
+    # No belt strip: the trim bar along the bottom of the side glass stood 2.5 mm off the flank from the A pillar to
+    # the tail and ran on past the rear window across the boot in a straight line, where the body has already dropped
+    # away - it read as a black beam bolted to the doors instead of a line in the paint (turn 258).
 
     add_door_handles(tub_flank, belt - (belt - base) * 0.20)
     # The mirrors hang on the cabin's flanks: a mirror cut to the body's width stood out past the widest station of
     # the whole car (2 cm of trim on either side, the "wing" the side views showed). They sit on the cabin's own
     # surface at their own height, not on a box at the widest half-width (which floated beside the glass).
-    mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.10
-    mirror_y = belt + (cabin_top - belt) * 0.18
+    # The mirror head sits at the front corner of the side glass, just above the belt (a mirror box at the belt half
+    # way along the door read as a black square stuck to the door panel). It is small and tall, the way the sprite
+    # draws the mirror: a hair of body width, a finger's height.
+    mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
+    mirror_y = belt + (cabin_top - belt) * 0.10
     mirror_x = rounded_half_at(cabin_width, belt, cabin_top, cabin_top_scale, mirror_y)
     for side in (-1.0, 1.0):
-        box((side * (mirror_x + 0.004), mirror_y, mirror_z), (0.010, 0.011, 0.012), TRIM)
+        box((side * (mirror_x + 0.003), mirror_y, mirror_z), (0.006, 0.007, 0.008), TRIM)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
@@ -3550,6 +3565,9 @@ def build_onebox(bus_style=True):
             add_arch_lips(flank, arches, width)
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
+        # The gap at each door's ends, on the body's own flank: a van or a bus carried handles with no line saying
+        # where the door was, which read as a handle bolted to a plain panel.
+        add_door_seams(flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04, offset=0.0012)
         # The panel gaps at each door's ends, the wipers on the cab's rake and the mud flaps behind the rear arch:
         # the flat flank of a van or a bus carries none of the ornaments a saloon has, and these are what make one
         # read as a vehicle and not as a box.
@@ -3803,6 +3821,7 @@ def build_cabbox():
     add_arch_lips(flank, arches if cargo_arches else arches[:1], width)
     door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
+    add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0012)
     mirror_z = hood_end + (screen_end - hood_end) * 0.25
     add_mirrors(lambda z, y: mirror_base(flank, z, y), mirror_z,
                 cab_belt + (cab_win_top - cab_belt) * 0.12)
@@ -3977,6 +3996,8 @@ def build_tractor():
 
     door_flank = lambda z, y: max(cab_flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, belt - (belt - cab_bottom) * 0.16)
+    add_door_seams(cab_flank, cab_bottom + (belt - cab_bottom) * 0.24, belt - (belt - cab_bottom) * 0.04,
+                   offset=0.0012)
     add_mirrors(lambda z, y: mirror_base(cab_flank, z, y),
                 screen_end + cab_span * 0.04, belt + (win_top - belt) * 0.12)
     add_plate(z_nose - 0.016, frame_y + 0.035, face=-1.0)

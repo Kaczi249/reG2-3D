@@ -25,7 +25,7 @@ import sys
 
 import numpy as np
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the reG2-3D folder
 CARS = os.path.join(ROOT, "assets", "models", "cars")
 
 # How far a part may legitimately reach outside the painted shell (metres).

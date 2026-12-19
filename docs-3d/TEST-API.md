@@ -69,3 +69,14 @@ g.cmd('pick 0.45 0.50')   # ok pick 83.00 243.60 2.72 cell 83 243 lvl 2 normal 1
 
 A grid scan of `pick` across the whole frame gives a rough depth map — this way gaps (a jump from 3 to
 10 cells) and holes in the geometry can be found automatically, without looking at screenshots.
+
+### Model test switches added in turn 258
+
+| switch | what it does |
+|---|---|
+| `REG2_3D_TESTPEDMODEL=<ped>` | the test stand shows a pedestrian model by its graphic type (`0` civilian, `158` the character, `316` the cop) instead of the model index `REG2_3D_TESTMODEL` |
+| `REG2_3D_TESTCRANE=<angle>` | spawns one of the game's own dock cranes beside the player (not a script crane), jib at that angle |
+| `REG2_3D_TESTCRANE=<x>,<y>[,<angle>]` | the same at a cell |
+| `REG2_3D_DEFDBG=<ids>` | dumps the object table's entry for those object ids (sprite type, base index, frames, size) — the only way to find an object the level holds no instance of |
+| `REG2_3D_CRANEDBG=1` | prints each crane part's sprite, position and rotation right after the test crane is created |
+| `REG2_3D_TILTDBG=1` | prints what `CarSlopeTilt` sampled under a car (nose, tail, right, left) and the pitch/roll it eased to |

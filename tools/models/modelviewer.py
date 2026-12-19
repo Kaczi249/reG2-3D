@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
-"""Interaktywny podgląd modeli 3D (GLB) bez zewnętrznych zależności.
+"""Interactive 3D model (GLB) viewer with no external dependencies.
 
-Uruchomienie:
+Run:
 
     python3 tools/models/modelviewer.py
     python3 tools/models/modelviewer.py --port 8765 --no-open
 
-Serwer HTTP podaje stronę z własnym mini-rendererem WebGL (czysty JS, bez CDN) oraz pliki z
-`assets/models`. W przeglądarce: lista modeli z wyszukiwaniem, obrót/zoom/pan, widok siatki
-wszystkich modeli z grupy, tryb drutowy, kolory lakieru, znacznik wzrostu NPC (model peda
-przeskalowany do ~0.36 jednostki, czyli wzrostu postaci w ulicy) i obrys planu sprite'u auta.
+The HTTP server serves a page with a self-contained WebGL mini renderer (plain JS, no CDN) plus the files under
+`assets/models`. In the browser: a searchable model list, orbit/zoom/pan, a grid of every model in a group, a
+wireframe mode, paint colours, an NPC height marker (the ped model scaled to ~0.36 units, the height a character
+stands at in the street) and an outline of the car sprite's plan.
 """
 
 import os
@@ -27,17 +27,17 @@ import urllib.parse
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the reG2-3D folder
 DEFAULT_MODELS = os.path.join(ROOT, "assets", "models")
 DEFAULT_SPECS = os.path.join(ROOT, "assets", "specs")
 PIXELS_PER_CELL = 64.0
 NPC_HEIGHT = 0.359  # 0.422 model ped height * 0.85 look scale used by frame3d.cpp
 
 GROUP_LABELS = [
-    ("cars", "Auta"),
-    ("peds", "Pedy"),
-    ("vegetation", "Roślinność"),
-    ("objects", "Obiekty"),
+    ("cars", "Cars"),
+    ("peds", "Peds"),
+    ("vegetation", "Vegetation"),
+    ("objects", "Objects"),
 ]
 
 
@@ -180,11 +180,11 @@ def build_catalog(models_root, specs_root):
 
 
 HTML_PAGE = r'''<!doctype html>
-<html lang="pl">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>reG2-3D — podgląd modeli</title>
+<title>reG2-3D — model viewer</title>
 <style>
   :root { color-scheme: dark; --bg:#111419; --panel:#181d25; --line:#2a323e; --text:#e6ebf2; --muted:#8d98a8; --accent:#ffb347; }
   * { box-sizing: border-box; }
@@ -242,24 +242,24 @@ HTML_PAGE = r'''<!doctype html>
   <aside id="side">
     <h1>reG2<span>-3D</span> · model viewer</h1>
     <div id="groups"></div>
-    <input id="search" type="search" placeholder="Szukaj modelu / typu…" autocomplete="off">
+    <input id="search" type="search" placeholder="Search model / type…" autocomplete="off">
     <div id="list"></div>
   </aside>
   <main id="main">
     <canvas id="view"></canvas>
     <div id="info"><div class="title">—</div><div class="sub"></div><div class="stats"></div></div>
     <div id="toolbar">
-      <button class="btn" id="btnGrid" title="Siatka wszystkich modeli z grupy (G)">Siatka</button>
-      <button class="btn" id="btnAuto" title="Automatyczny obrót (A)">Auto</button>
-      <button class="btn" id="btnWire" title="Siatka drutowa (W)">Drut</button>
-      <button class="btn" id="btnNpc" title="Postać NPC obok modelu (N)">NPC</button>
-      <button class="btn" id="btnSprite" title="Obrys planu sprite'u (S)">Sprite</button>
-      <button class="btn" id="btnDoors" title="Otwórz drzwi (D)">Drzwi</button>
-      <button class="btn" id="btnReset" title="Reset kamery (R)">Reset</button>
+      <button class="btn" id="btnGrid" title="Grid of every model in the group (G)">Grid</button>
+      <button class="btn" id="btnAuto" title="Automatic rotation (A)">Auto</button>
+      <button class="btn" id="btnWire" title="Wireframe (W)">Wire</button>
+      <button class="btn" id="btnNpc" title="NPC figure beside the model (N)">NPC</button>
+      <button class="btn" id="btnSprite" title="Sprite plan outline (S)">Sprite</button>
+      <button class="btn" id="btnDoors" title="Open the doors (D)">Doors</button>
+      <button class="btn" id="btnReset" title="Reset the camera (R)">Reset</button>
     </div>
-    <div id="paint"><span class="label">Lakier</span></div>
-    <div id="hint">LPM obrót · PPM / Shift przesuwanie · kółko zoom · dwuklik reset · ←/→ poprzedni/następny · D drzwi</div>
-    <div id="loading">Ładowanie…</div>
+    <div id="paint"><span class="label">Paint</span></div>
+    <div id="hint">LMB rotate · RMB / Shift pan · wheel zoom · double click reset · ←/→ previous/next · D doors</div>
+    <div id="loading">Loading…</div>
     <div id="error"></div>
   </main>
 </div>
@@ -377,7 +377,7 @@ async function parseGlb(url) {
     }
     offset += 8 + length;
   }
-  if (!gltf || !binStart) throw new Error('Brak chunków glTF/BIN: ' + url);
+  if (!gltf || !binStart) throw new Error('Missing glTF/BIN chunk: ' + url);
 
   const pos = [], nrm = [], col = [], paint = [], idx = [];
   let vertBase = 0;
@@ -543,7 +543,7 @@ let floorGridBuf = null, floorGridVerts = 0, footprintBuf = null;
 function initWebGL() {
   gl = canvas.getContext('webgl', { antialias: true, alpha: false }) ||
        canvas.getContext('experimental-webgl');
-  if (!gl) throw new Error('Brak WebGL w tej przeglądarce.');
+  if (!gl) throw new Error('No WebGL in this browser.');
   gl.getExtension('OES_element_index_uint');
 
   const vs = `
@@ -839,7 +839,7 @@ async function enterGrid() {
   const loading = document.getElementById('loading');
   loading.style.display = 'flex';
   let done = 0;
-  loading.textContent = 'Ładowanie siatki… 0/' + models.length;
+  loading.textContent = 'Loading grid… 0/' + models.length;
   state.grid = [];
   try {
     const chunk = 8;
@@ -848,7 +848,7 @@ async function enterGrid() {
       const batch = models.slice(i, i + chunk);
       await Promise.all(batch.map((m) => ensureGpu(m.id)));
       done += batch.length;
-      loading.textContent = 'Ładowanie siatki… ' + done + '/' + models.length;
+      loading.textContent = 'Loading grid… ' + done + '/' + models.length;
     }
     if (request !== gridRequest || state.mode !== 'grid') return;
     layoutGrid(models);
@@ -998,9 +998,9 @@ function animate(now) {
 // ---------- UI ----------
 let listEl, groupsEl, searchEl;
 const PAINT_COLOURS = [
-  ['czerwony', [0.72, 0.16, 0.14]], ['niebieski', [0.14, 0.30, 0.62]], ['zielony', [0.16, 0.48, 0.24]],
-  ['żółty', [0.82, 0.66, 0.12]], ['pomarańczowy', [0.80, 0.36, 0.10]], ['biały', [0.82, 0.82, 0.84]],
-  ['czarny', [0.08, 0.08, 0.09]], ['szary', [0.42, 0.44, 0.48]],
+  ['red', [0.72, 0.16, 0.14]], ['blue', [0.14, 0.30, 0.62]], ['green', [0.16, 0.48, 0.24]],
+  ['yellow', [0.82, 0.66, 0.12]], ['orange', [0.80, 0.36, 0.10]], ['white', [0.82, 0.82, 0.84]],
+  ['black', [0.08, 0.08, 0.09]], ['grey', [0.42, 0.44, 0.48]],
 ];
 
 function filteredModels() {
@@ -1048,7 +1048,7 @@ function renderList() {
   }
   if (!models.length) {
     const empty = document.createElement('div');
-    empty.className = 'meta'; empty.style.padding = '10px'; empty.textContent = 'Brak modeli.';
+    empty.className = 'meta'; empty.style.padding = '10px'; empty.textContent = 'No models.';
     listEl.appendChild(empty);
   }
 }
@@ -1069,10 +1069,10 @@ function updateInfo() {
   const sub = document.querySelector('#info .sub');
   const stats = document.querySelector('#info .stats');
   if (state.mode === 'grid') {
-    title.textContent = 'Siatka · ' + state.grid.length + ' modeli';
+    title.textContent = 'Grid · ' + state.grid.length + ' models';
     sub.textContent = (state.catalog.groups.find((g) => g.id === state.group) || {}).label || '';
-    stats.innerHTML = 'Kliknij model na liście, aby wrócić do widoku pojedynczego.<br>' +
-      'Skala 1:1, przód modeli skierowany w stronę kamery.';
+    stats.innerHTML = 'Click a model in the list to go back to the single view.<br>' +
+      'Scale 1:1, the models face the camera.';
     return;
   }
   const m = currentModel();
@@ -1082,9 +1082,9 @@ function updateInfo() {
   const [w, h, l] = m.size;
   const ratio = (h / (state.catalog.npcHeight || 0.359) * 100).toFixed(0);
   stats.innerHTML =
-    '<b>' + w.toFixed(2) + '</b> szer. × <b>' + h.toFixed(2) + '</b> wys. × <b>' + l.toFixed(2) + '</b> dł.' +
-    ' &nbsp;·&nbsp; <b>' + m.tris + '</b> trójkątów<br>' +
-    'Wysokość = <b>' + ratio + '%</b> wzrostu NPC (' + (state.catalog.npcHeight || 0.359).toFixed(2) + ')' +
+    '<b>' + w.toFixed(2) + '</b> w × <b>' + h.toFixed(2) + '</b> h × <b>' + l.toFixed(2) + '</b> l' +
+    ' &nbsp;·&nbsp; <b>' + m.tris + '</b> triangles<br>' +
+    'Height = <b>' + ratio + '%</b> of the NPC height (' + (state.catalog.npcHeight || 0.359).toFixed(2) + ')' +
     (m.sprite ? '<br>Sprite plan: <b>' + m.sprite[0].toFixed(2) + ' × ' + m.sprite[1].toFixed(2) + '</b>' : '');
 }
 
@@ -1097,7 +1097,7 @@ function updateHash() {
 
 function showError(err) {
   const box = document.getElementById('error');
-  box.textContent = 'Błąd: ' + (err && err.message ? err.message : err);
+  box.textContent = 'Error: ' + (err && err.message ? err.message : err);
   box.style.display = 'block';
   console.error(err);
 }
@@ -1227,7 +1227,7 @@ async function boot() {
     groupsEl = document.getElementById('groups');
     searchEl = document.getElementById('search');
     const response = await fetch('/api/models');
-    if (!response.ok) throw new Error('Nie udało się pobrać listy modeli.');
+    if (!response.ok) throw new Error('Could not fetch the model list.');
     state.catalog = await response.json();
     buildPaintSwatches();
     wireEvents();
@@ -1304,33 +1304,33 @@ def bind_server(host, port):
             return httpd, candidate
         except OSError as exc:
             last = exc
-    raise SystemExit("Nie mogę zajmować portu %d..%d: %s" % (port, port + 19, last))
+    raise SystemExit("Cannot bind a port in %d..%d: %s" % (port, port + 19, last))
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Interaktywny podgląd modeli GLB reG2-3D")
-    parser.add_argument("--models", default=DEFAULT_MODELS, help="katalog assets/models")
-    parser.add_argument("--specs", default=DEFAULT_SPECS, help="katalog assets/specs")
+    parser = argparse.ArgumentParser(description="Interactive GLB model viewer for reG2-3D")
+    parser.add_argument("--models", default=DEFAULT_MODELS, help="folder of the models (assets/models)")
+    parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (assets/specs)")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
-    parser.add_argument("--no-open", action="store_true", help="nie otwieraj przeglądarki automatycznie")
+    parser.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     args = parser.parse_args()
 
     models_root = os.path.abspath(args.models)
     specs_root = os.path.abspath(args.specs)
     if not os.path.isdir(models_root):
-        raise SystemExit("Brak katalogu modeli: " + models_root)
+        raise SystemExit("No such models folder: " + models_root)
     catalog = build_catalog(models_root, specs_root)
     if not catalog["models"]:
-        raise SystemExit("Nie znaleziono modeli .glb w " + models_root)
+        raise SystemExit("No .glb models found under " + models_root)
 
     httpd, port = bind_server(args.host, args.port)
     httpd.models_root = models_root
     httpd.catalog = catalog
     url = "http://%s:%d/" % (args.host, port)
     total = len(catalog["models"])
-    print("reG2-3D model viewer: %d modeli w %d grupach" % (total, len(catalog["groups"])))
-    print("Otwórz: %s   (Ctrl+C kończy)" % url)
+    print("reG2-3D model viewer: %d models in %d groups" % (total, len(catalog["groups"])))
+    print("Open: %s   (Ctrl+C stops)" % url)
     sys.stdout.flush()
 
     if not args.no_open:
@@ -1345,7 +1345,7 @@ def main():
     try:
         httpd.serve_forever()
     except KeyboardInterrupt:
-        print("\nZamykanie podglądu.")
+        print("\nClosing the viewer.")
     finally:
         httpd.server_close()
 

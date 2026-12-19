@@ -160,6 +160,8 @@ bool sFailed;
 PortShader::Program sProgram;
 PortPass3D::LightUniforms sLight;
 GLint uOffset, uScale, uAngle, uColour, uHasTexture, uSpecStrength, uShininess, uSheet, uEye, uShadowPass, uProne;
+// The car's lean on a slope (pitch, roll in radians): set by AddCarTilt, zero for everything else.
+GLint uTilt;
 GLint uDamage, uLampBroken, uGlass, uDent, uSelfLit, uFade, uMetal, uGlow, uGlowColour, uDoorAngle, uDoorHinge, uDoorLift;
 // uWreck: a burnt-out wreck sagging on its springs. uCrack: the windscreen the game's own damage bit has smashed.
 GLint uWreck, uCrack;
@@ -194,6 +196,10 @@ const char* kVS =
     "uniform float uScale;\n"
     "uniform float uAngle;\n"
     "uniform float uProne;\n"
+    "// A car on a ramp leans with it: x is the pitch about the car's own lateral axis (nose up), y the roll about\n"
+    "// its length (right flank up). Applied in the car's own frame, before the facing turn, so the body follows\n"
+    "// the road whichever way it is pointed.\n"
+    "uniform vec2 uTilt;\n"
     "uniform float uShadowPass;\n"
     "uniform float uDamage;\n"
     "uniform float uLampBroken;\n"
@@ -333,6 +339,15 @@ const char* kVS =
     "  // pavement; the old constant 0.13 (the torso's width, not its thickness) left every body lying in the air.\n"
     "  vec3 base = vec3(local.x, -local.z, local.y);\n"
     "  vec3 baseNrm = vec3(localNrm.x, -localNrm.z, localNrm.y);\n"
+    "  if (uTilt.x != 0.0 || uTilt.y != 0.0)\n"
+    "  {\n"
+    "    float ct = cos(uTilt.x), st = sin(uTilt.x);\n"
+    "    float cr = cos(uTilt.y), sr = sin(uTilt.y);\n"
+    "    base.yz = vec2(base.y * ct - base.z * st, base.y * st + base.z * ct);\n"
+    "    baseNrm.yz = vec2(baseNrm.y * ct - baseNrm.z * st, baseNrm.y * st + baseNrm.z * ct);\n"
+    "    base.xz = vec2(base.x * cr + base.z * sr, -base.x * sr + base.z * cr);\n"
+    "    baseNrm.xz = vec2(baseNrm.x * cr + baseNrm.z * sr, -baseNrm.x * sr + baseNrm.z * cr);\n"
+    "  }\n"
     // A wreck has burnt out and dropped on its suspension: the body is flattened towards the road instead of
     // standing on its wheels as tall as a running car.
     "  base.z *= 1.0 - 0.17 * uWreck;\n"
@@ -1605,6 +1620,8 @@ void Add(int model, float x, float y, float z, float scale, float angle)
     instance.mLampFront = 0.0f;
     instance.mLampRear = 0.0f;
     instance.mTurretAngle = 0.0f;
+    instance.mTilt[0] = 0.0f;
+    instance.mTilt[1] = 0.0f;
     sInstances.push_back(instance);
 }
 
@@ -1724,6 +1741,16 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
             sInstances.back().mDoors[d] = open < 0.0f ? 0.0f : (open > 1.0f ? 1.0f : open);
         }
     }
+}
+
+void AddCarTilt(float pitch, float roll)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mTilt[0] = pitch;
+    sInstances.back().mTilt[1] = roll;
 }
 
 void SetSpriteLoader(SpriteLoader pLoader)
@@ -2125,6 +2152,7 @@ bool Ensure(const GLFuncs& gl)
     uScale = PortShader::Uniform(gl, sProgram, "uScale");
     uAngle = PortShader::Uniform(gl, sProgram, "uAngle");
     uProne = PortShader::Uniform(gl, sProgram, "uProne");
+    uTilt = PortShader::Uniform(gl, sProgram, "uTilt");
     uSelfLit = PortShader::Uniform(gl, sProgram, "uSelfLit");
     uFade = PortShader::Uniform(gl, sProgram, "uFade");
     uMetal = PortShader::Uniform(gl, sProgram, "uMetal");
@@ -4304,11 +4332,30 @@ static void ProneAnim(const char* pName, float t, int pose, float out[16])
     }
     if (strstr(pName, "UpperArm"))
     {
-        // Up beside the head: the arm swings up over the shoulder (a large positive X) and rolls outwards.
-        const float across = (twist > 0.5f && !left) ? 0.55f : 0.0f;
-        const float up = (left ? 2.35f + 0.25f * twist : 2.25f - 0.55f * twist) * k;
-        const float roll = (left ? -0.52f : 0.52f) * k - across * k;
-        MatTwistAndRoll(0.0f, roll, up, out);
+        // A lying body's arms lie on the ground with it. The sprawl is sideways — the roll about the body's own
+        // front-back axis — because the whole body is tipped over by uProne: an arm raised about X in the body's own
+        // frame (the old 2.3 radians, "up beside the head") pointed straight up out of the pavement on a body lying
+        // on its back, and straight down through it on a body on its face, with the shoulder torn open where the
+        // upper arm had swung that far. Roll moves the hand away from the body on the left, and in on the right
+        // (JointAnim's own sign), so the sprawl takes the side's own sign.
+        float roll = (left ? 1.05f : -1.05f);
+        float lean = 0.0f;
+        if (twist > 0.5f)
+        {
+            if (left)
+            {
+                // The left arm is thrown up beside the head (still in the ground's plane).
+                roll = 1.50f;
+                lean = -0.30f;
+            }
+            else
+            {
+                // The right arm folds in across the chest.
+                roll = 0.45f;
+                lean = 0.35f;
+            }
+        }
+        MatTwistAndRoll(0.0f, roll * k, lean * k, out);
         return;
     }
     if (strstr(pName, "Shoulder"))
@@ -4318,7 +4365,9 @@ static void ProneAnim(const char* pName, float t, int pose, float out[16])
     }
     if (strstr(pName, "ForeArm"))
     {
-        const float elbow = (left ? 1.15f + 0.25f * twist : 1.00f - 0.35f * twist) * k;
+        // The elbow folds over the ground, not up off it: a modest bend, a little more on the arm drawn across the
+        // chest in the twisted pose.
+        const float elbow = (left ? 0.55f + 0.45f * twist : 0.85f + 0.55f * twist) * k;
         MatRotationX(elbow, out);
         return;
     }
@@ -5390,6 +5439,7 @@ void Draw(const GLFuncs& gl)
         gl.glUniform3f(uOffset, instance.mX, instance.mY, instance.mZ);
         gl.glUniform1f(uScale, instance.mScale);
         gl.glUniform1f(uAngle, instance.mAngle);
+        gl.glUniform2f(uTilt, instance.mTilt[0], instance.mTilt[1]);
         gl.glUniform1f(uProne, instance.mProne ? instance.mFall * 1.5707963f * (instance.mProneDir ? -1.0f : 1.0f)
                                                 : 0.0f);
         // A pedestrian wears its sprite's own (already lit) palette; a car and the props are lit by the street.

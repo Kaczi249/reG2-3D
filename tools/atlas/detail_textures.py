@@ -24,7 +24,7 @@ import math
 import os
 import struct
 
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # the reG2-3D folder
 OUT = os.path.join(ROOT, "assets", "atlases", "details.rgba")
 WIDTH, HEIGHT = 128, 64
 

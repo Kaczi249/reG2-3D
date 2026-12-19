@@ -2305,3 +2305,19 @@ matrix multiplied into the joint animation):
 - **Models** (`tools/models/blender/build_car.py`): spear/belt strips follow the flank, mirror on the cabin's own
   section, screens clamped to the cabin width, `REG2_BUILD_SKIP=wipers,seams,...` to leave a detail out; all 83 cars
   rebuilt.
+
+## Turn 258: crane, lying arms, car trim, road tilt, tools
+
+- **Crane**: the parts of `Source/Cranes.cpp`'s crane (tower, rotor, four jib segments, ropes, counterweight,
+  trolley, hook) are models now (`tools/models/blender/build_crane.py`, `obj_134/135/136/137/140/252/260/261/262/263`
+  and the port's own rope slot `obj_299`); `AddCraneModels` draws them from the crane pool lifted to the jib plane and
+  turned by the crane angle, `HideSprite` stops drawing them as billboards. `REG2_3D_TESTCRANE=<angle>|<x>,<y>,<a>`.
+- **Lying arms**: the prone sprawl is a roll in the body's coronal plane (arms lie on the ground), not a 2.3 rad X
+  raise that pointed out of the pavement once `uProne` tipped the body over.
+- **Car trim**: belt strip, measured vent plates and the belt-height mirror box removed from `build_car.py`; door
+  seams now on the span's own side and present in every builder; all 83 cars rebuilt.
+- **Rounded screens**: `glass_band_params` defaults a missing corner measurement to the clamp's own share (0.22),
+  and unmeasured screens round too.
+- **Ramp lean**: `CarSlopeTilt` samples the road at the four corners of the car's footprint and eases pitch/roll
+  into `mTilt` (`uTilt` in the model shader); zero on flat road (`REG2_3D_TILTDBG=1`).
+- **Tools**: English everywhere, `ROOT` fixed in `modelviewer.py`, `detail_textures.py`, `audit_car_models.py`.

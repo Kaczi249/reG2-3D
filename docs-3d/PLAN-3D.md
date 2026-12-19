@@ -147,3 +147,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   HUD/menus unlit in the modern scene (`DrawPrim` screen quad); `PedIsDown` reads the animation state so knocked-down
   bodies lie; spear/belt strips follow the flank, mirror and screens sit on the cabin's own section; all 83 cars
   rebuilt; `REG2_BUILD_SKIP` added.
+- 258: crane parts as models (`build_crane.py`, `AddCraneModels`, `HideSprite` skips their billboards); lying arms as a
+  roll in the body's plane (no more arms out of the pavement); belt strip / vent plates / belt mirror box dropped, door
+  seams per side, screens rounded by default (corner share 0.22), all 83 cars rebuilt; cars lean on ramps
+  (`CarSlopeTilt` + `uTilt`, zero on flat road); tools in English and `ROOT` fixed.
+- **Still open**: top-down water shader pass, colour parity measurement (`tools/audit/audit_colour.py`), the purple
+  mission arrow in 3D space, the next step of the lacquer work.

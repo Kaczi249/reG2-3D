@@ -122,6 +122,9 @@ struct Instance
     // How far each of the car's doors is open, 0 shut .. 1 swung out, straight from the game's own Car_Door state
     // (car door states opening_2/open_1/closing_3 and the door's animation frame).
     float mDoors[4];
+    // The car's lean on a slope, in radians: pitch about its own lateral axis (nose up positive) and roll about its
+    // length (the right flank up positive). Set by the caller from the map's ramp height field under the wheels.
+    float mTilt[2];
     // Which of the pedestrian model's hair styles this body wears (ped_hair_0..8, tools/blender/build_ped.py): the
     // model carries all nine and only the chosen one is drawn.
     int mHair;
@@ -253,6 +256,9 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors = nullptr, bool siren = false, float turret = 0.0f, float lampFront = 0.0f,
             float lampRear = 0.0f, float wreck = 0.0f);
+// The car just added leans with the road it stands on: `pitch` (radians, nose up positive) about its own lateral
+// axis and `roll` (right flank up positive) about its length. Both zero on level ground.
+void AddCarTilt(float pitch, float roll);
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow = true);
 // The same sprite laid flat on the ground: skid marks, blood pools, footprints.

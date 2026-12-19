@@ -30,6 +30,7 @@
 #include "day_night.hpp"
 #include "ObjectDefinitions.hpp"
 #include "Object_5C.hpp"
+#include "Cranes.hpp"
 #include "ObjectPool.hpp"
 #include "enums.hpp"
 #include "char_anim_state_more.hpp"
@@ -993,6 +994,48 @@ float sSunDayWeight = 1.0f;
 
 PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light, const PortPass3D::Vec3& centre);
 
+// REG2_3D_DEFDBG=<comma separated object ids>: what the game's own object table says about those models — the sprite
+// type and base index, how many frames it has and how large the game thinks it is. An object the level holds no
+// instance of (the script crane's parts) exists only in that table, so this is the way to find its art.
+void DumpObjectDefinitions()
+{
+    const char* pList = getenv("REG2_3D_DEFDBG");
+    if (!pList || !*pList || !gObjectDefinitions || !gGtx_0x106C)
+    {
+        return;
+    }
+    const char* p = pList;
+    while (*p)
+    {
+        char* pEnd = nullptr;
+        const long id = strtol(p, &pEnd, 10);
+        if (pEnd == p)
+        {
+            break;
+        }
+        p = pEnd;
+        while (*p == ',' || *p == ' ')
+        {
+            p++;
+        }
+        const ObjectDefinition* pDef = gObjectDefinitions->GetObjectDefinition(static_cast<s32>(id));
+        if (!pDef)
+        {
+            fprintf(stderr, "[defdbg] object %ld: no definition\n", id);
+            continue;
+        }
+        const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(pDef->mSpriteType, pDef->mBaseSpriteIdx);
+        fprintf(stderr,
+                "[defdbg] object %ld: sprite type %d base %d true %d frames %d palette %d remap %d, %.2f x %.2f x %.2f "
+                "cells, shadows %d\n",
+                id, static_cast<int>(pDef->mSpriteType), static_cast<int>(pDef->mBaseSpriteIdx),
+                static_cast<int>(trueIdx), static_cast<int>(pDef->mNumFrames) & 0xFF,
+                static_cast<int>(pDef->mPaletteType), static_cast<int>(pDef->mRemap),
+                ToF(pDef->mWidth), ToF(pDef->mHeight), ToF(pDef->mDepth),
+                static_cast<int>(pDef->mHasShadows));
+    }
+}
+
 // REG2_3D_POOLDBG=1: every object the level actually holds, walked from the live sprite list rather than from what
 // happens to be in front of the camera. The camera only ever sees a few cells; a bush that is never drawn is still
 // in this list, and this is the only way to tell "the level has no bushes" from "the bush is not drawn".
@@ -1680,6 +1723,163 @@ bool RampGradientAt(const PortPass3D::Vec3& focus, float* pGradX, float* pGradY)
         return true;
     }
     return false;
+}
+
+// The surface height under one point, near a reference height: a gradient ramp's own height field, or the lid of a
+// flat block at its level. False where the point is not over a solid surface at that height (a hole, a wall face
+// above, the far side of a kerb) — the car then keeps the tilt of the ramp it is actually standing on.
+bool GroundSurfaceAt(float wx, float wy, float zRef, float* pHeight)
+{
+    const int x = static_cast<int>(floorf(wx));
+    const int y = static_cast<int>(floorf(wy));
+    const int base = static_cast<int>(floorf(zRef));
+    for (int z = base + 1; z >= base - 1; z--)
+    {
+        const gmp_block_info* pBlock = BlockOrNull(x, y, z);
+        if (!pBlock)
+        {
+            continue;
+        }
+        float surface;
+        if (IS_GRADIENT_SLOPE(pBlock->mSlopeType) && !IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            surface = GradientHeight(pBlock, x, y, z, wx, wy);
+        }
+        else if (IsSolidBlock(pBlock))
+        {
+            surface = static_cast<float>(z + 1);
+        }
+        else
+        {
+            continue;
+        }
+        if (surface < zRef - 0.85f || surface > zRef + 0.85f)
+        {
+            continue;
+        }
+        *pHeight = surface;
+        return true;
+    }
+    return false;
+}
+
+// The slope of the ground a body stands on, in cells of height per cell of ground along +x and +y: read from the
+// same height field by finite differences. False on flat ground and where the height field has no answer.
+bool GroundGradientAt(float x, float y, float z, float* pGradX, float* pGradY)
+{
+    float centre;
+    if (!GroundSurfaceAt(x, y, z, &centre))
+    {
+        return false;
+    }
+    const float step = 0.25f;
+    float hx, hy;
+    const bool okX = GroundSurfaceAt(x + step, y, centre, &hx);
+    const bool okY = GroundSurfaceAt(x, y + step, centre, &hy);
+    if (!okX && !okY)
+    {
+        return false;
+    }
+    *pGradX = okX ? (hx - centre) / step : 0.0f;
+    *pGradY = okY ? (hy - centre) / step : 0.0f;
+    return okX || okY;
+}
+
+// A car leans with the road it stands on. The game keeps a car's z on the ramp's own height field
+// (Car::Create sets it through Map_0x370::UpdateZFromSlopeAtCoord), but a sprite is drawn from above and has no angle
+// to tilt, so the 3D body used to keep its level attitude on a ramp and drove up it on its bumper. The lean is the
+// plane through the road under the nose, the tail and both flanks — a car half on the ramp and half on the flat street
+// therefore tilts by the share of its wheelbase that is on the slope — eased over a few frames so the change of slope
+// is a lean and not a step.
+struct CarTiltSlot
+{
+    const void* mKey;
+    float mPitch;
+    float mRoll;
+    int mLastFrame;
+};
+CarTiltSlot sCarTilt[64];
+
+void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, float halfLength, float halfWidth,
+                  float* pPitch, float* pRoll)
+{
+    float pitch = 0.0f;
+    float roll = 0.0f;
+    const float fx = sinf(angle), fy = cosf(angle);
+    const float rx = cosf(angle), ry = -sinf(angle);
+    float hn = 0.0f, ht = 0.0f, hr = 0.0f, hl = 0.0f;
+    const bool okNose = GroundSurfaceAt(x + fx * halfLength, y + fy * halfLength, z, &hn);
+    const bool okTail = GroundSurfaceAt(x - fx * halfLength, y - fy * halfLength, z, &ht);
+    const bool okRight = GroundSurfaceAt(x + rx * halfWidth, y + ry * halfWidth, z, &hr);
+    const bool okLeft = GroundSurfaceAt(x - rx * halfWidth, y - ry * halfWidth, z, &hl);
+    if (okNose && okTail)
+    {
+        pitch = atan2f(hn - ht, 2.0f * halfLength);
+    }
+    if (okRight && okLeft)
+    {
+        // The right flank rising is a negative turn about the car's length (the model's own axes, see above).
+        roll = -atan2f(hr - hl, 2.0f * halfWidth);
+    }
+    if (!okNose || !okTail || !okRight || !okLeft)
+    {
+        // A wheel off the ramp or past its end: the ramp's own gradient at the body fills the half that could not be
+        // read from the wheels.
+        float gx, gy;
+        if (GroundGradientAt(x, y, z, &gx, &gy))
+        {
+            if (!okNose || !okTail)
+            {
+                pitch = atanf(gx * fx + gy * fy);
+            }
+            if (!okRight || !okLeft)
+            {
+                roll = -atanf(gx * rx + gy * ry);
+            }
+        }
+    }
+    CarTiltSlot* pSlot = nullptr;
+    int freeSlot = -1;
+    for (int i = 0; i < 64; i++)
+    {
+        if (sCarTilt[i].mKey == pKey && pKey)
+        {
+            pSlot = &sCarTilt[i];
+            break;
+        }
+        if (freeSlot < 0 && (sCarTilt[i].mKey == nullptr || sFrameCounter - sCarTilt[i].mLastFrame > 120))
+        {
+            freeSlot = i;
+        }
+    }
+    if (!pSlot)
+    {
+        pSlot = &sCarTilt[freeSlot >= 0 ? freeSlot : (sFrameCounter % 64)];
+        pSlot->mKey = pKey;
+        pSlot->mPitch = pitch;
+        pSlot->mRoll = roll;
+    }
+    pSlot->mLastFrame = sFrameCounter;
+    // Eased towards the road's own angle: fast enough that a ramp is followed (a fraction of a second), slow enough
+    // that the change at a cell boundary does not read as a jolt. Rising tilts ease in at the same rate as falling
+    // ones: a ramp is entered and left at the same speed.
+    const float k = 1.0f - expf(-sWalkDt / 0.14f);
+    pSlot->mPitch += (pitch - pSlot->mPitch) * k;
+    pSlot->mRoll += (roll - pSlot->mRoll) * k;
+    if (getenv("REG2_3D_TILTDBG"))
+    {
+        static int sTiltLogs;
+        if (sTiltLogs < 40 && (sFrameCounter % 30) == 0)
+        {
+            sTiltLogs++;
+            LogLine("[tiltdbg] f %d at %.2f %.2f z %.2f: nose %d %.3f tail %d %.3f right %d %.3f left %d %.3f -> "
+                    "pitch %.3f roll %.3f (smoothed %.3f %.3f)\n",
+                    sFrameCounter, x, y, z, okNose ? 1 : 0, hn, okTail ? 1 : 0, ht, okRight ? 1 : 0, hr,
+                    okLeft ? 1 : 0, hl, pitch, roll, pSlot->mPitch, pSlot->mRoll);
+        }
+    }
+    *pPitch = pSlot->mPitch;
+    *pRoll = pSlot->mRoll;
 }
 
 // The camera: behind and above the character, turned by the mouse, with the same yaw as the character's facing.
@@ -2814,6 +3014,146 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
     SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
     SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
     SampleSpriteColour(pTexture, box, kRear, kReddest, colours[3]);
+}
+
+// The dock crane: Source/Cranes.cpp InitCrane builds one out of sprite objects — a tower base, a rotor, four jib
+// segments with their hoist ropes, the counterweight, the trolley and the hook. The game draws them from above, which
+// is a picture of a crane; stood up as billboards in 3D they were a row of floating lattice panels (turn 258). Each
+// part is a model here (tools/models/blender/build_crane.py), lifted to the jib plane and drawn at the crane angle the
+// game puts on the sprite, so the jib turns with the crane.
+const float kCraneJibHeight = 5.0f;
+const int kCraneRopeModel = 299;  // obj_299.glb: one cell of hoist rope, stretched to the hook's own depth
+
+// How far above its object's own z a crane part is drawn, or -1 when the object is not part of a crane. The tower is
+// modelled from the ground up and the game creates it two cells below the ground (Crane::InitCrane), so it is lifted
+// by exactly those two; everything that rides the jib is lifted to the jib plane; the hook the game places at
+// groundZ - depth is lifted the same way, which leaves it hanging from the trolley and lowered by its own depth.
+float CranePartLift(int objectIdx)
+{
+    switch (objectIdx)
+    {
+    case objects::crane_base_137:
+        return 2.0f;
+    case objects::crane_rotor_135:
+    case objects::crane_cables_134:
+    case objects::crane_counterweight_140:
+    case objects::crane_arm_252:
+    case 260:
+    case 261:
+    case 262:
+    case 263:
+    case objects::crane_hook_136:
+        return kCraneJibHeight;
+    default:
+        return -1.0f;
+    }
+}
+
+// The ground a crane stands on, recorded while its tower is drawn: the tower's own z is two cells under it. The hook
+// is the only part whose height changes (the game lowers it by mHookDepth), so it is the only one that needs the
+// quay's own height to know how much rope to draw.
+struct CraneBasePos
+{
+    float mX, mY, mGround;
+    int mFrame;
+};
+CraneBasePos sCraneBases[8];
+
+float CraneHookDepth(float x, float y, float hookZ)
+{
+    float best = 0.0f;
+    float bestDist = 8.0f * 8.0f;
+    for (int i = 0; i < 8; i++)
+    {
+        if (sCraneBases[i].mFrame == 0 || sFrameCounter - sCraneBases[i].mFrame > 120)
+        {
+            continue;
+        }
+        const float dx = x - sCraneBases[i].mX, dy = y - sCraneBases[i].mY;
+        const float d = dx * dx + dy * dy;
+        if (d < bestDist)
+        {
+            bestDist = d;
+            best = sCraneBases[i].mGround - hookZ;
+        }
+    }
+    return best < 0.0f ? 0.0f : (best > 5.0f ? 5.0f : best);
+}
+
+void NoteCraneBase(float x, float y, float ground)
+{
+    int slot = -1;
+    int spare = -1;
+    for (int i = 0; i < 8; i++)
+    {
+        if (sCraneBases[i].mFrame != 0 && sFrameCounter - sCraneBases[i].mFrame <= 120 &&
+            sCraneBases[i].mX == x && sCraneBases[i].mY == y)
+        {
+            slot = i;
+            break;
+        }
+        if (spare < 0 && (sCraneBases[i].mFrame == 0 || sFrameCounter - sCraneBases[i].mFrame > 120))
+        {
+            spare = i;
+        }
+    }
+    if (slot < 0)
+    {
+        slot = spare >= 0 ? spare : (sFrameCounter % 8);
+    }
+    sCraneBases[slot].mX = x;
+    sCraneBases[slot].mY = y;
+    sCraneBases[slot].mGround = ground;
+    sCraneBases[slot].mFrame = sFrameCounter;
+}
+
+// The cranes themselves: every part the game placed (Crane::UpdateCraneSprites keeps each one's own xy, z and crane
+// angle) drawn as its model, lifted to its height in the crane. Walked from the crane pool rather than from the
+// sprite hook because the parts are not billboards — the hook is also the one part whose height the game changes.
+void AddCraneModels()
+{
+    if (!gCranePool_D9C)
+    {
+        return;
+    }
+    for (s32 i = 0; i < gCranePool_D9C->mCount && i < 10; i++)
+    {
+        Crane& crane = gCranePool_D9C->mCranes[i];
+        Object* parts[12] = {crane.mCraneBaseObj, crane.mRotorObj,      crane.mPartObj0, crane.mPartObj1,
+                             crane.mPartObj2,    crane.mPartObj3,       crane.mPartObj4, crane.mPartObj5,
+                             crane.mPartObj6,    crane.mPartObj7,       crane.mPartObj8, crane.mCounterweightObj};
+        for (int k = 0; k < 13; k++)
+        {
+            Object* pPart = k < 12 ? parts[k] : crane.mHookObj;
+            if (!pPart || !pPart->mSprite || !pPart->mDefinition)
+            {
+                continue;
+            }
+            const int objectIdx = pPart->mDefinition->mObjectIdx;
+            const float lift = CranePartLift(objectIdx);
+            const int model = lift >= 0.0f ? PortModels3D::FindObject(objectIdx) : -1;
+            if (model < 0)
+            {
+                continue;
+            }
+            const Sprite* pS = pPart->mSprite;
+            const float x = ToF(pS->mXy.x), y = ToF(pS->mXy.y), z = SpriteZ(pS) + lift;
+            PortModels3DDraw::Add(model, x, y, z, 1.0f, ToF(pS->mRotation.rValue) * kAng16ToRadians);
+            if (objectIdx == objects::crane_base_137)
+            {
+                NoteCraneBase(x, y, z);
+            }
+            else if (objectIdx == objects::crane_hook_136)
+            {
+                const float depth = CraneHookDepth(x, y, SpriteZ(pS));
+                const int rope = PortModels3D::FindObject(kCraneRopeModel);
+                if (rope >= 0 && depth > 0.04f)
+                {
+                    PortModels3DDraw::Add(rope, x, y, z, depth, 0.0f);
+                }
+            }
+        }
+    }
 }
 
 // The gang phones: every state of the four colours is the same phone booth object — not ringing, ringing, answered,
@@ -4511,6 +4851,16 @@ bool HideSprite(void* pSprite)
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
+            // The body leans with the ramp under it: the game keeps a car's z on the ramp's height field but the
+            // sprite it draws is a picture from above with no attitude, so the 3D car drove up a ramp level on its
+            // bumper. See CarSlopeTilt for the sampling and the easing.
+            if (planWidth > 0.0f && planLength > 0.0f)
+            {
+                float tiltPitch = 0.0f, tiltRoll = 0.0f;
+                CarSlopeTilt(p, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians,
+                             planLength * kCarScale * 0.5f, planWidth * kCarScale * 0.5f, &tiltPitch, &tiltRoll);
+                PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
+            }
             NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
             sInstances++;
             sSpritesHidden++;
@@ -5092,14 +5442,24 @@ bool HideSprite(void* pSprite)
         if (pObject->mDefinition)
         {
             const int objectIdx = pObject->mDefinition->mObjectIdx;
+            if (CranePartLift(objectIdx) >= 0.0f)
+            {
+                // A crane part is drawn from the crane pool itself (AddCraneModels): its place in the crane — radius
+                // along the jib, height of the jib plane — is the crane's own business, and its sprite is a top-down
+                // picture of the whole crane that cannot be stood up as a billboard.
+                sSpritesHidden++;
+                return true;
+            }
             const bool phone = IsPhoneObject(objectIdx);
             const bool trafficHull = objectIdx == objects::traffic_light_hull_170;
             const bool trafficLamp = objectIdx == objects::traffic_light_lighting_255;
+            const float craneLift = CranePartLift(objectIdx);
             const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
                               : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
                               : phone                                 ? PortModels3D::FindObject(0)
                               : trafficHull                           ? PortModels3D::FindObject(170)
                               : trafficLamp                           ? PortModels3D::FindObject(255)
+                              : craneLift >= 0.0f                     ? PortModels3D::FindObject(objectIdx)
                                                                       : -1;
             if (model >= 0)
             {
@@ -5111,7 +5471,11 @@ bool HideSprite(void* pSprite)
                     {
                         sVegLogged++;
                         fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
-                                phone ? "phone" : trafficHull ? "traffic hull" : trafficLamp ? "traffic lamp" : "bush",
+                                phone              ? "phone"
+                                : trafficHull      ? "traffic hull"
+                                : trafficLamp      ? "traffic lamp"
+                                : craneLift >= 0.0f ? "crane"
+                                                   : "bush",
                                 model, ToF(p->mXy.x), ToF(p->mXy.y));
                     }
                 }
@@ -5182,6 +5546,28 @@ bool HideSprite(void* pSprite)
                     }
                     PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle,
                                                 colours, glow);
+                }
+                else if (craneLift >= 0.0f)
+                {
+                    // A crane part: lifted to its own height in the crane (the tower to the quay, the jib to the jib
+                    // plane) and drawn at the game's crane angle, which is what turns the whole arm with the crane.
+                    const float craneZ = SpriteZ(p) + craneLift;
+                    PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), craneZ, 1.0f, angle);
+                    if (objectIdx == objects::crane_base_137)
+                    {
+                        NoteCraneBase(ToF(p->mXy.x), ToF(p->mXy.y), craneZ);
+                    }
+                    else if (objectIdx == objects::crane_hook_136)
+                    {
+                        // The hoist rope: the hook hangs from the trolley by however deep the game has lowered it.
+                        const float depth = CraneHookDepth(ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p));
+                        const int rope = PortModels3D::FindObject(kCraneRopeModel);
+                        if (rope >= 0 && depth > 0.04f)
+                        {
+                            PortModels3DDraw::Add(rope, ToF(p->mXy.x), ToF(p->mXy.y), craneZ, depth, 0.0f);
+                            sInstances++;
+                        }
+                    }
                 }
                 else
                 {
@@ -6646,6 +7032,10 @@ void PresentTpp()
             sDumped = true;
             DumpObjectPool();
         }
+        if (!sDumped && getenv("REG2_3D_DEFDBG"))
+        {
+            DumpObjectDefinitions();
+        }
     }
     // REG2_3D_TESTBUSH=1: puts one bush object of the game's own kind in front of the camera, so the model hook can
     // be checked in a level that has no bushes of its own (this district has none in the object pool at all).
@@ -6660,6 +7050,81 @@ void PresentTpp()
             const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
             Object* pBush = gObject_5C->NewPhysicsObj(objects::bush_11, Fix16(x), Fix16(y), fz, Ang16(0));
             LogLine("[render3d] test bush: %s at %.2f %.2f z %.2f\n", pBush ? "spawned" : "refused", x, y, ToF(fz));
+        }
+    }
+    // REG2_3D_TESTCRANE=<angle> | <x>,<y>[,<angle>]: puts one of the game's own dock cranes in the level, so the crane
+    // models can be checked where the script has not created one (a district whose crane has not been set up yet).
+    // The angle swings the jib, exactly as the script's crane does when it moves a car; a cell puts the crane there
+    // instead of beside the player.
+    if (const char* pTestCrane = getenv("REG2_3D_TESTCRANE"))
+    {
+        static bool sSpawnedCrane;
+        if (!sSpawnedCrane && gCranePool_D9C && gMap_0x370 && gObject_5C)
+        {
+            sSpawnedCrane = true;
+            float cx = focus.mX + camera.mRight.mX * 5.0f + camera.mFwd.mX * 1.0f;
+            float cy = focus.mY + camera.mRight.mY * 5.0f + camera.mFwd.mY * 1.0f;
+            float deg = static_cast<float>(atof(pTestCrane));
+            if (strchr(pTestCrane, ',') != nullptr)
+            {
+                deg = 0.0f;
+                if (sscanf(pTestCrane, "%f , %f , %f", &cx, &cy, &deg) < 2)
+                {
+                    cx = focus.mX + camera.mRight.mX * 5.0f + camera.mFwd.mX * 1.0f;
+                    cy = focus.mY + camera.mRight.mY * 5.0f + camera.mFwd.mY * 1.0f;
+                }
+            }
+            Crane* pCrane = gCranePool_D9C->NewCrane(Fix16(cx), Fix16(cy));
+            if (pCrane)
+            {
+                const Ang16 angle(static_cast<s16>(deg * 65536.0f / 360.0f));
+                pCrane->mCraneAngle = Ang16::Ang16_to_Fix16(angle);
+                pCrane->mCraneAngleTarget = pCrane->mCraneAngle;
+                // The crane's own service swings an idle crane back to its home angle: hold the jib where the test put
+                // it, so a jib angle can be checked by running the game twice.
+                pCrane->mHomeAngle = pCrane->mCraneAngle;
+                pCrane->mHookRadius = Crane::kHomeHookRadius;
+                pCrane->mHookRadiusTarget = pCrane->mHookRadius;
+                pCrane->UpdateCraneSprites();
+                LogLine("[render3d] test crane: spawned at %.1f %.1f, jib %.0f deg\n", cx, cy, deg);
+                if (getenv("REG2_3D_CRANEDBG"))
+                {
+                    Object* parts[11] = {pCrane->mRotorObj, pCrane->mPartObj0, pCrane->mPartObj1, pCrane->mPartObj2,
+                                         pCrane->mPartObj3, pCrane->mPartObj4, pCrane->mPartObj5, pCrane->mPartObj6,
+                                         pCrane->mPartObj7, pCrane->mPartObj8, pCrane->mCounterweightObj};
+                    for (int i = 0; i < 11; i++)
+                    {
+                        if (!parts[i] || !parts[i]->mSprite)
+                        {
+                            LogLine("[cranedbg] part %d: none\n", i);
+                            continue;
+                        }
+                        Sprite* pS = parts[i]->mSprite;
+                        LogLine("[cranedbg] part %d: obj %d sprite %d at %.2f %.2f z %.2f rot %d shape %d\n", i,
+                                parts[i]->mDefinition ? parts[i]->mDefinition->mObjectIdx : -1,
+                                static_cast<int>(pS->mTypeSpriteIdx), ToF(pS->mXy.x), ToF(pS->mXy.y), ToF(pS->mZpos),
+                                static_cast<int>(pS->mRotation.rValue), pS->mpVisualShape ? 1 : 0);
+                    }
+                    LogLine("[cranedbg] angle %.3f hook %.2f %.2f z %.2f; base %.2f %.2f z %.2f\n",
+                            pCrane->mCraneAngle.ToFloat(),
+                            pCrane->mHookObj && pCrane->mHookObj->mSprite ? ToF(pCrane->mHookObj->mSprite->mXy.x) : -1.f,
+                            pCrane->mHookObj && pCrane->mHookObj->mSprite ? ToF(pCrane->mHookObj->mSprite->mXy.y) : -1.f,
+                            pCrane->mHookObj && pCrane->mHookObj->mSprite ? ToF(pCrane->mHookObj->mSprite->mZpos) : -1.f,
+                            pCrane->mCraneBaseObj && pCrane->mCraneBaseObj->mSprite
+                                ? ToF(pCrane->mCraneBaseObj->mSprite->mXy.x)
+                                : -1.f,
+                            pCrane->mCraneBaseObj && pCrane->mCraneBaseObj->mSprite
+                                ? ToF(pCrane->mCraneBaseObj->mSprite->mXy.y)
+                                : -1.f,
+                            pCrane->mCraneBaseObj && pCrane->mCraneBaseObj->mSprite
+                                ? ToF(pCrane->mCraneBaseObj->mSprite->mZpos)
+                                : -1.f);
+                }
+            }
+            else
+            {
+                LogLine("[render3d] test crane: refused\n");
+            }
         }
     }
     // REG2_3D_TESTPHONE=1: puts one idle phone booth object of the game's own kind in front of the camera, so the
@@ -6701,8 +7166,9 @@ void PresentTpp()
         // A single model held in front of the camera, for checking one file's geometry and colours.
         // REG2_3D_TESTCAR=<car model> picks the car by its number in the game's table instead of by the addons index:
         // the index is the directory order on disk, which says nothing about which car it is.
-        const int test = getenv("REG2_3D_TESTCAR") ? PortModels3D::FindCar(atoi(getenv("REG2_3D_TESTCAR")))
-                                                   : atoi(pTest);
+        const int test = getenv("REG2_3D_TESTPEDMODEL") ? PortModels3D::FindPed(atoi(getenv("REG2_3D_TESTPEDMODEL")))
+                         : getenv("REG2_3D_TESTCAR") ? PortModels3D::FindCar(atoi(getenv("REG2_3D_TESTCAR")))
+                                                     : atoi(pTest);
         // REG2_3D_TESTDIST: how far ahead of the camera the test model stands (1.6 cells by default); a wide car is
         // judged better from a few cells back, where the camera's own FOV does not bend it.
         static const float sTestDist = getenv("REG2_3D_TESTDIST") ? static_cast<float>(atof(getenv("REG2_3D_TESTDIST")))
@@ -7204,6 +7670,7 @@ void PresentTpp()
     if (!getenv("REG2_3D_NOMODELS"))
     {
         const ProfScope prof(sProfTiming ? kProfModels : -1);
+        AddCraneModels();
         PortModels3DDraw::Draw(gl);
     }
     pixelProbe("models");
