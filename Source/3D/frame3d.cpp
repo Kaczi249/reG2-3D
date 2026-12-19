@@ -1189,10 +1189,10 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     // at half of it. At night, when the level is mostly ambient and lamps, it stays soft so the moon does not carve
     // the picture into halves the 2D view has not.
     // 0.50 by day: a shadowed face keeps half its light, which is a shadow you see from a street rather than the
-    // 30 % dip the 0.70 was. Night used to lift the floor to 0.82 with a 0.45 moon on top of it, which left the
-    // moon's shadow at 9 % — invisible; the floor now stays at 0.58 and the moon casts at 0.75-0.95, so a night
-    // street keeps its shadows (the lamps' own perspective maps still do the sharp work around each lamp).
-    sun.mShadeLo = 0.50f + 0.08f * night;
+    // 30 % dip the 0.70 was. At night the floor lifts further (0.66) — with the moon at 0.28-0.42 the moon shadow
+    // is a soft 14 % dip, not the noon-shaped shadow the 0.75-0.95 moon drew; the lamps' own perspective maps still
+    // do the sharp work around each lamp.
+    sun.mShadeLo = 0.50f + 0.16f * night;
     // REG2_3D_SHADELO=<0..1>: the shape's floor (a shadowed face, a face turned from the sun), for measuring the
     // brightness against the top-down view with tools/audit_colour.py instead of rebuilding for every value.
     if (const char* pShadeLo = getenv("REG2_3D_SHADELO"))
@@ -1269,13 +1269,15 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     moonDir.mZ /= moonLen;
 
     // How strong the directional light is this hour: the sun climbs from 0.60 of its strength at sunrise (its
-    // elevation 0.20) to full at noon (0.78), and the moon is a colder light a little under it (0.75-0.95 as it
-    // climbs): a weaker moon washed its own shadow out completely.
+    // elevation 0.20) to full at noon (0.78). The moon is a faint light: at 0.75-0.95 a night street carried the
+    // same hard shadows as noon — a clear night with a full moon has nothing like the sun's contrast, so its shape
+    // stays at 0.28-0.42 and the wider PCF kernel (uShadowSoft, pass3d.cpp) turns what is left into a soft
+    // penumbra. The street lamps' own maps still do the sharp work around each lamp.
     // SceneSunTerm scales its shape by it, so the same uShadeLo reads as a softer shadow under a low sun or the
     // moon than at midday — the intensity and the shadow's weight both follow the sun's height and the hour.
     const float elevNorm = sunElevation <= 0.20f ? 0.0f : (sunElevation >= 0.78f ? 1.0f : (sunElevation - 0.20f) / 0.58f);
     const float sunStrength = 0.60f + 0.40f * elevNorm;
-    const float moonStrength = 0.75f + 0.20f * moonRise;
+    const float moonStrength = 0.28f + 0.14f * moonRise;
     sun.mStrength = moonStrength + (sunStrength - moonStrength) * day;
     sun.mToSun = {moonDir.mX + (sunHeld.mX - moonDir.mX) * day,
                   moonDir.mY + (sunHeld.mY - moonDir.mY) * day,
@@ -7538,14 +7540,11 @@ void PresentTpp()
     {
         const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
         PortWorld3D::Draw(gl);
-        // The depth map keeps the far side of every model, as the lamp passes do: with the near side in it, a car or
-        // a body casts its own shadow onto itself — striped acne by day, and under the moon (whose PCF kernel is
-        // several texels wide) blotches of it across the body.
-        gl.glEnable(GL_CULL_FACE);
-        gl.glCullFace(GL_FRONT);
+        // The depth map keeps the side of every model that faces the sun: that is the silhouette the sun sees, so
+        // a car's shadow is its whole body and a glass canopy (the bubble, the teardrop) is in the map too. The
+        // far side only — what the front-face culling left there — stored a depth a car's height below the roof
+        // and shortened every vehicle shadow to a stub. Self-shadowing is what the lookup's bias is for.
         PortModels3DDraw::Draw(gl);
-        gl.glCullFace(GL_BACK);
-        gl.glDisable(GL_CULL_FACE);
         PortPass3D::EndShadow();
         sFarBox = farBox;
         sFarSun = farSun.mToSun;
@@ -7559,11 +7558,7 @@ void PresentTpp()
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
         PortWorld3D::Draw(gl);
-        gl.glEnable(GL_CULL_FACE);
-        gl.glCullFace(GL_FRONT);
         PortModels3DDraw::Draw(gl);
-        gl.glCullFace(GL_BACK);
-        gl.glDisable(GL_CULL_FACE);
         PortPass3D::EndShadowNear();
     }
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
@@ -7615,14 +7610,10 @@ void PresentTpp()
                 continue;
             }
             PortWorld3D::Draw(gl);
-            // The depth map keeps the far side of every model: with the near side in it, a car or a body casting
-            // its own shadow onto itself came out striped with acne. Culling the faces that look at the lamp leaves
-            // the same silhouette on the ground and puts the stored depth on the side the camera sees.
-            gl.glEnable(GL_CULL_FACE);
-            gl.glCullFace(GL_FRONT);
+            // Same as the sun's passes: no culling, so the map keeps the surface facing the lamp (the top of a
+            // roof, the shoulder of a body) and the shadow a car or a body throws under a street lamp is its whole
+            // silhouette.
             PortModels3DDraw::Draw(gl);
-            gl.glCullFace(GL_BACK);
-            gl.glDisable(GL_CULL_FACE);
             PortPass3D::EndLampShadowPass();
             lampsDrawn++;
             if (!sNoLampTileCache)

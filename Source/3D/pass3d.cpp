@@ -2270,12 +2270,13 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
     gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
     gl.glUniform1f(uniforms.mNight, sNight);
-    // The moon's own shadow is the same directional map as the sun's, only wider: a weak light throws a diffuse
-    // penumbra. 1.0 by day keeps the sun's crisp PCF kernel it was tuned with.
-    // The moon's PCF kernel used to widen four times (1 + 3*night): five taps 5 texels apart smeared the 280-cell
-    // map's shadow over metres and no night shadow survived. A slightly wider kernel keeps the moon's edge soft
-    // while the shadow stays where it is.
-    gl.glUniform1f(uniforms.mShadowSoft, 1.0f + 0.6f * sNight);
+    // The moon's own shadow is the same directional map as the sun's, only much wider: a faint light throws a
+    // diffuse penumbra, so the 5x5 PCF kernel spreads over 3.4x the texels at midnight — 3 cm on the near cascade
+    // (0.39 cm texels), ~27 cm on the far box (3.4 cm texels), which is what a moonlit edge looks like. 1.0 by day
+    // keeps the sun's crisp kernel it was tuned with, and the moon's strength (frame3d.cpp, 0.28-0.42) keeps the
+    // shadow itself a soft dip instead of the noon-shaped one. (The shot of a 4x kernel that once smeared the whole
+    // 280-cell map was with the old full-strength moon: only the light's contrast, now a third of that, remains.)
+    gl.glUniform1f(uniforms.mShadowSoft, 1.0f + 2.4f * sNight);
     gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
     // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
     // water), 0 classic (the original's flat light).

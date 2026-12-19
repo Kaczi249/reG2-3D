@@ -1,0 +1,47 @@
+# reG2-3D — how a session works on this repo
+
+The user writes in Polish and works on the 3D layer of this GTA2 port (C++ in `Source/3D/` + the Blender car/ped
+builders in `tools/models/blender/`). The 3D work log lives in `docs-3d/`.
+
+## Every turn ends with a commit **and a push**
+
+The user watches `https://github.com/Kaczi249/reG2-3D` (`origin`, branch `main`). In turn 264 four commits
+(t260–t263) were found sitting on the local disk for seven hours because the workflow scripted `git commit` and
+never `git push`.
+
+1. Commit the turn as `t<N>: <what changed>` (one line, no body needed) with the trailer
+   `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
+2. **Push right after**: `git push origin main`. `git config core.hooksPath tools/repo/git-hooks` is set in this
+   clone, so `tools/repo/git-hooks/post-commit` also pushes every `main` commit in the background
+   (`REG2_NO_AUTOPUSH=1` turns it off). A session that finds no hook installed should re-run that `git config`.
+3. Then run `python3 tools/repo/upstream_report.py --check` — the ledger reads the committed state
+   (`git diff <merge-base> HEAD`), so it has to be run **after** the commit.
+4. If the push fails (offline), say so and push at the start of the next turn instead of leaving it silent.
+
+## Docs per turn
+
+- `docs-3d/STATUS-3D.md` — append a `## Turn <N> — <title>` section: what was wrong, the fix with file/function
+  names, the measured numbers. The standing task list is the "Open items" section at the end of that file (the old
+  `docs-3d/NEXT-PLAN.md` was merged there and deleted in turn 264 — do not recreate a separate notebook).
+- `docs-3d/README-3D.md` — the switch/behaviour reference; add a line for every new `REG2_3D_*` switch or changed
+  behaviour.
+- `docs-3d/PLAN-3D.md` — the short turn-by-turn outline.
+
+## Running the game while working
+
+The user does **not** want a game window popping up on his desktop: run the game hidden and windowless, in the
+background, from the test folder that has its own registry with `skip_frontend`:
+
+```
+cd "GTA 2/GTA2 DATA" && RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/build/reg2 > log 2>&1 &
+```
+
+Wait ~40 s for the API, then drive it with `tools/audit/gameapi.py` (`state`, `tp x,y`, `view tpp`, `yaw`,
+`pitch`, `dist`, `hour h`, `shot <png>`, `env NAME VALUE`, `quit`). Never `pkill` — stop the game by its PID or with
+`gameapi.py quit`.
+
+Build: `ninja -C build-cmake reg2` (binary `build/reg2`, assets staged into `build/assets`).
+Car models: `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py --
+assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
+"popraw model X" meaning one car's generator, not the .glb).

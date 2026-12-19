@@ -1,0 +1,10 @@
+#!/bin/sh
+# Push every commit to the checkpoint remote, so the work cannot sit on the local disk for hours: turn 264 found
+# four commits (t260-t263) that had never left the machine because the workflow scripted `git commit` and never
+# `git push`. Installed by `git config core.hooksPath tools/repo/git-hooks`.
+[ -n "$REG2_NO_AUTOPUSH" ] && exit 0
+branch=$(git symbolic-ref --short -q HEAD) || exit 0
+[ "$branch" = "main" ] || exit 0
+# Non-blocking and never fatal: a commit that is already made must stay made, even offline.
+( git push --quiet origin main >/dev/null 2>&1 || true ) &
+exit 0

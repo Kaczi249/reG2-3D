@@ -8591,7 +8591,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   down at 45 degrees Schlick's term was a few percent, so the sky had no share on the swell at all. Diagnostics stay
   behind `REG2_3D_WATERDBG=1` (one `[waterdbg] 2D prims: N textured, M water (list holds K)` line a second).
 
-- **Next session**: the plan for the next run is [NEXT-PLAN.md](./NEXT-PLAN.md) (the user's list: crane mast draw
+- **Next session**: the plan for the next run is the "Open items" section at the end of this file (the user's list: crane mast draw
   range, pickups' tailgate/screens/cockpit, rounded screens on every car, Schmidt's tail, wheels and arches, sprite
   detail pass, lacquer, camera in narrow passages, NPC knockdown poses, player vest, weapon skeleton, the void at the
   map edge, the HUD vehicle sprite, a Vulkan assessment, the top-down engine's stack, docs review, a MinGW Windows
@@ -8636,7 +8636,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   own `sWaterSurfaceZ` (rebuilt when a level changes, freed in `Reset`), textured with a water tile of that level and
   drawn through the same water shader/reflection as the ponds, reaching 600 cells so the fog dissolves it into the
   horizon — the void left by the removed border wall now reads as water.
-- **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): wheels/arches audit, per-car sprite detail pass, camera in
+- **Still open** (see "Open items" at the end of this file): wheels/arches audit, per-car sprite detail pass, camera in
   narrow passages, NPC down states, player vest, weapon skeleton, Vulkan/stack review answers, MinGW build, docs
   review and the code-review recommendations.
 
@@ -8663,7 +8663,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 - **CodeGraph wired into the repo.** `codegraph init` indexed the tree (838 files, 24 445 nodes, 72 605 edges in
   `.codegraph/`, the folder is git-ignored); `.vscode/mcp.json` starts `codegraph serve --mcp` for Copilot Chat and
   `docs-3d/README-3D.md` has a new "CodeGraph" section with the `explore` / `query` / `callers` / `node` recipes.
-- **Wheel arches on every vehicle (NEXT-PLAN 5).**
+- **Wheel arches on every vehicle (open-items item 5).**
   - `arch_liner` ring is clamped at `2 mm` above the ground so the drum never dips below the wheel centre line's plane;
     its radius grew to `arch_radius + max(18 mm, 5 % of the wheel width)`, which closes the black ring that showed
     between tyre and body on every model (the loft cut is per face midpoint, so the hole reaches about half a face past
@@ -8676,7 +8676,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
     bed side.
 - All 83 car models rebuilt; `tools/audit/audit_car_models.py` reports the same 8 pre-existing trailer/coupling
   overhangs (006, 055, 059, 060, 061, 064, 065, 066), no new ones; assets staged (`reg2_assets`).
-- **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): per-car sprite detail pass (6), camera in narrow passages (8),
+- **Still open** (see "Open items" at the end of this file): per-car sprite detail pass (6), camera in narrow passages (8),
   NPC down states (9), player vest (10), weapon skeleton (11), Vulkan/stack answers (14, 15), docs review (16), MinGW
   build (17) and the code-review recommendations (18).
 
@@ -8734,3 +8734,116 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   16 at rest (worst 4.3 mm), 27 in the walk twist (5.1 mm), 25 at twice the walk twist (15.6 mm); new model —
   0 at rest, 1 at the walk twist (0.4 mm), 6 at twice (6.7 mm). All three ped models (000/158/316) rebuilt and
   staged; the pose render shows the chest clear of the shirt strip.
+
+## Turn 264 — vehicle shadows, soft moon shadows, NEXT-PLAN merged, push made automatic
+
+- **The 3D sun/lamp depth maps keep the side that faces the light.** `frame3d.cpp` drew the models in the far sun
+  pass and in every lamp tile with `glCullFace(GL_FRONT)`, so the map stored the *far* side of every body — a depth
+  a car's height below its roof — and a vehicle's shadow came out a short stub that did not touch the car. Both
+  passes now draw the models with culling **off**; the model drawer sets that state itself
+  (`models3d_draw.cpp` `Draw`: `if (shadowPass || lampPass) glDisable(GL_CULL_FACE)` before `glUseProgram`) instead
+  of inheriting it from the caller, which is also what the sprite cards in the depth pass need.
+- **Glass casts a shadow again.** Turn 253 skipped glass meshes in the depth passes (the 2 mm-off panes laid a bar of
+  shadow along every pane edge on the roof rails and the bonnet). New uniform `uShadowPush` in the model vertex
+  shader (`w += nrm * uShadowPush`) with `glassPush = -0.020f`: a glass mesh is drawn in the depth passes like the
+  rest but pushed 2 cm into the body, so a pane over paint never reaches the map ahead of the paint while a canopy
+  that *is* the body's surface — the bubble (046), the teardrop (036), the canopy cars, the beetle domes — casts its
+  own silhouette.
+- **The moon's shadow is a penumbra.** `BuildSun` (`frame3d.cpp`): `moonStrength` 0.75 + 0.20·`moonRise` →
+  `0.28 + 0.14·moonRise`, the shadow floor `sun.mShadeLo` 0.50 + 0.16·night (0.66 at full night);
+  `UploadLight` (`pass3d.cpp`): `mShadowSoft` (the 5×5 kernel's tap spacing in texels) 1.0 + 2.4·night = 3.4.
+  Verified with hidden runs at hour 1.5 and 2.5 (`gameapi.py hour`, `shot`): the shadow is a faint, wide smudge
+  instead of the sun's crisp shape; the street-lamp shadows are untouched (their own pass and bias).
+- **Vehicle shadow still hollow — open.** With `REG2_3D_SHADOWVIEW=1` (mask, `REG2_3D_NOMODELS=1` so the body does
+  not hide its own footprint) the shadow of a car comes out as a **ring**: the two flanks of the saloon (car 1) cast
+  two bands, the bubble (046) a frame, and the middle of the footprint stays lit. Measured with a temporary debug
+  (`uShadowView` 2 printed the map depth against the receiver's at the centre tap): the map holds the *ground* there,
+  i.e. only the car's lower body is in the depth map, not its roof/cabin. It is not the culling and not the glass
+  push (the same ring with culling on, with culling off, and with `glassPush` 0), and not the world occluding it
+  (the same ring with `PortWorld3D::Draw` skipped in the near pass). A **pedestrian casts nothing at all** in the
+  same mask (hour 15.5, the body at the focus, `REG2_3D_NOMODELS=1`: the ground around it stays white), so the whole
+  model depth path only carries the lowest few centimetres of a body — as if the height were lost there. The world's
+  own geometry casts a complete shadow in the same map, so the difference is inside `PortModels3DDraw::Draw` under
+  `uShadowPass`; the next step is to find where a model's height drops out of that pass.
+  **The user's request for complete vehicle shadows is therefore only half done.**
+- **`docs-3d/NEXT-PLAN.md` merged and deleted.** All 18 items now live in the "Open items (merged from NEXT-PLAN.md,
+  turn 264)" section at the end of this file, with their DONE notes kept; the pointers in `STATUS-3D.md`
+  (turns 259, 260, 261) and `PLAN-3D.md` were rewritten to that section.
+- **The repo now pushes itself.** Four commits (t260–t263) had been sitting on the local disk for seven hours: the
+  workflow scripted `git commit` and never `git push`. `tools/repo/git-hooks/post-commit` pushes `main` in the
+  background after every commit (`REG2_NO_AUTOPUSH=1` disables it) and is installed with
+  `git config core.hooksPath tools/repo/git-hooks`; `.github/copilot-instructions.md` states the per-turn rule
+  (commit, push, then `python3 tools/repo/upstream_report.py --check`), the docs to update and how to run the game
+  windowless.
+
+## Open items (merged from NEXT-PLAN.md, turn 264)
+
+The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
+`README-3D.md`, `PLAN-3D.md`) are up to date through turn 264.
+
+1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
+   in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
+2. **[DONE — turn 260]** Pickups (41 Pickup, 69 U-Jerk Truck): tailgate panel with lip/hinges/handle/ribs, split
+   rounded front and rear screens (centre pillar), pickup height lowered (`build_cabbox`, `build_car.py`).
+3. **[DONE — turn 260]** Rounded screens on every car: cabbox/tractor screens via `add_screen_glass_panel`, split
+   posts for truck/tractor/beetle/buggy, band cap 0.90, all 83 models rebuilt.
+4. **[DONE — turn 260]** Schmidt (36) tail: `tail_sink` smooth taper + rounded tip, fins/diffuser/exhausts follow
+   the tail surface, tail lamps on the sunk tail. (Turn 261 also removed the grey interior box under its cockpit.)
+5. **[DONE — turn 261]** Wheels and wheel arches on every vehicle: `arch_liner` clamped 2 mm above the ground and
+   grown to `arch_radius + max(18 mm, 5 % width)`, `dense_z(reach_scale=wheel_scale)`, arch stations + bed-side arch
+   cut (`bed_bottom`) and cargo arches in the cabbox; `audit_car_models.py` reports only the 8 pre-existing trailer
+   overhangs (006, 055, 059, 060, 061, 064, 065, 066).
+6. **OPEN — another sprite pass: details and ornaments per car.** Focus on the bonnets/grilles ("maski"), extract
+   what the sprite draws and give each car its own features. The details must sit on the body (no floating trim) —
+   turn 258 removed the belt strip, the measured vent plates and the belt-height mirror box for exactly that reason.
+7. **[DONE — turn 260]** Lacquer: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels × scale,
+   `REG2_3D_CARBLUR`) on top of `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
+8. **[DONE — turn 262]** Camera through narrow passages: `BestBoomPitch` takes the smaller of the lift/duck turns,
+   the fit offset always eases, new `BestBoomYaw` slides the boom up to 0.12 rad along a grazing wall (`CameraYaw()`
+   includes it); switches `REG2_3D_DISTSCALE`, `REG2_3D_NOYAWFIT`, `REG2_3D_FITYAW`.
+9. **OPEN — NPC down states.** NPCs still stand after being shot, thrown out of a car or hit; the top-down sprite
+   falls. `PedIsDown` reads the animation state and `ProneAnim` (turn 258: arms roll in the body's plane) exists.
+   Remaining: trigger the prone pose from every knockdown source (death, car-exit throw, collisions) and fix arms
+   still detaching from the body in that pose. Switches: `REG2_3D_TESTPEDMODEL=<ped>`,
+   `REG2_3D_TESTPRONE=<fall>[,<dir>[,<pose>]]`.
+10. **[DONE — turn 263]** Player model and the vest: vest, placket and buttons weighted per spine bone, placket
+    recessed to ~1.5 mm, vest hem 2 mm deeper (shirt-outside-vest vertices 16/27 → 0/1).
+11. **OPEN — weapon hold and walk animation — more bones.** The body is still stiff: add skeleton joints (spine,
+    shoulder/upper-arm twist, wrists) in `BuildBones` / `JointAnim` (`Source/3D/models3d_draw.cpp`, ~3900–4800).
+12. **[DONE — turn 260]** TPP map edge: `EnsureOcean` water ring at the level's water height, drawn with the water
+    material.
+13. **[DONE — turn 260]** Vehicle sprite above the radar: `NoteTppCar` is skipped for the car the player ped is in.
+14. **OPEN — optimisation and a Vulkan migration assessment.** Plain answer wanted: would Vulkan break the work so
+    far, what would it gain? Renderer is `port/renderer/gl_renderer.cpp` + `Source/3D/pass3d.cpp` (OpenGL 3.3 core
+    through the function table `gl_funcs.hpp`), already batched and shader-driven.
+15. **OPEN — what is the top-down engine written in, which libraries can be upgraded?** Game logic is the original
+    GTA2 C++ (reG2 decompilation), the port layer is `port/` (SDL3, OpenGL, Enet, SDL3_image, bzip2, zlib,
+    libarchive, unshield); check `port/CMakeLists.txt` and `3rdParty/` for pinned versions and list the bumps.
+16. **OPEN — 3D documentation review.** Re-read `STATUS-3D.md`, `README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, update
+    them and check which status lines are still open.
+17. **OPEN — Windows build with MinGW.** `port/toolchain-mingw64-clang.cmake`, which external libraries need
+    fetching/building (SDL3, Enet, zlib, libarchive, unshield, bink?), try a cross build and document what is missing.
+18. **OPEN — code review, propose further improvements** for the 3D layer.
+
+### Notes carried over (turn 259 and later)
+
+- **Top-down water still needs a real verification**: the water flag now comes from the tile number
+  (`PortWorld3D::IsWaterLidTile` → `kGbhFlagWater` → `RS_WATER`, `MapRenderer.cpp` + `port/renderer/gbh_api.cpp`)
+  and `SceneWater` lifts its Fresnel floor when `uReflectionOn` is 0. `REG2_3D_WATERDBG=1` printed `0 water` for the
+  pond at Ukita (its tiles are 600..660, none in the water list 608..619) — find a spot where the 2D view really
+  shows the sea and confirm the counter.
+- **Mirrored texture**: the gantry-mounted box near cell 147,18 level 3 — TPP shows the art from the other side,
+  top-down is right. Look for an object sprite drawn as a flipped quad (or a model with mirrored UVs).
+- **Colour parity 2D ↔ TPP**: `tools/audit/audit_colour.py` still cannot match the two views (match < 0.45); 3D is
+  about 1.2 × brighter and bluer. Fix the matcher first, then the colour.
+- **Bridge/overpass clearance is exactly one cell**: the bake puts the deck's underside at the road top of the level
+  below. Trucks were lowered in turn 259 (Truck Cab 0.68, Bus 0.78 of a cell). If a truck still clips, thin the deck
+  slab, do not lower the truck further.
+- **Ledger check reads committed state** (`git diff <merge-base> HEAD`) — run
+  `python3 tools/repo/upstream_report.py --check` **after** committing.
+- **Build**: `ninja -C build-cmake reg2` (binary `build/reg2`, assets staged into `build/assets`);
+  `tools/models/blender/build_crane_mast.py` builds `obj_137.glb`; car models are rebuilt with
+  `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb`
+  (loop over all 83, then copy to `build/assets/models/cars/`).
+- **Hidden runs only**: the user does not want a game window on his desktop — `REG2_3D_HIDDEN=1` with
+  `RECOMPLAUNCHER_DATA=/tmp/adump` (its own registry, `skip_frontend`), driven by `tools/audit/gameapi.py`.

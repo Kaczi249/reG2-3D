@@ -161,8 +161,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   roll in the body's plane (no more arms out of the pavement); belt strip / vent plates / belt mirror box dropped, door
   seams per side, screens rounded by default (corner share 0.22), all 83 cars rebuilt; cars lean on ramps
   (`CarSlopeTilt` + `uTilt`, zero on flat road); tools in English and `ROOT` fixed.
-- **Next session**: the ordered task list for the next run (user's list + what turn 259 left behind, with the
-  findings that will save time) is [NEXT-PLAN.md](./NEXT-PLAN.md).
+- **Open items**: the ordered task list (the user's list of turn 259's end + what that session left behind, with the
+  findings that save time) lives in [STATUS-3D.md](./STATUS-3D.md), section "Open items (merged from NEXT-PLAN.md,
+  turn 264)" — the separate NEXT-PLAN.md notebook was merged there and deleted.
 - **Still open**: colour parity measurement (`tools/audit/audit_colour.py` — the two views still differ in brightness
   and tint), the mirrored texture on the gantry-mounted box near cell 147,18 level 3 (TPP shows the art from the other
   side, top-down is right), the next step of the lacquer work, and a check that the lowered trucks really clear a deck

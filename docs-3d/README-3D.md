@@ -2323,7 +2323,8 @@ matrix multiplied into the joint animation):
 
 - **No shadow from glass** (`models3d_draw.cpp`): the panes are 2 mm off the cabin and their back faces in the depth
   pass threw a thin bar of shadow onto the body along every pane edge — the dark "beams" standing out of the cars.
-  Glass meshes are skipped in the sun and lamp passes.
+  Glass meshes were skipped in the sun and lamp passes here; turn 264 replaced the skip with a push (`uShadowPush`,
+  `glassPush = -0.020`), so a window casts again while a pane over paint still cannot write ahead of the paint.
 - **Corner crush** (`uDent`, vertex shader): a position-only displacement along the car's own axes (0.62 × half
   width, 0.34 × half length, 14 % sag, a buckle wave), so every mesh at a seam moves together; tyres and rims get a
   zero `uDent` (per-mesh uniform). The CPU strength is `0.55 + 0.45 · damage` from the game's corner bits.
@@ -2373,3 +2374,25 @@ matrix multiplied into the joint animation):
 - **Top-down water**: the pointer match never hit (`[waterdbg] 2D prims` = 116k textured, 0 water): the map renderer
   flags its water by tile number now (`PortWorld3D::IsWaterLidTile` -> `kGbhFlagWater` -> `RS_WATER`), and
   `SceneWater` lifts its Fresnel floor to 0.30 when there is no planar mirror (`uReflectionOn` 0).
+
+## Turn 264: complete vehicle shadows, soft moon shadows, docs merge, automatic push
+
+- **The depth passes keep the side that faces the light** (`frame3d.cpp` far sun pass, lamp pass; state set in
+  `models3d_draw.cpp` `Draw`): the sun and lamp maps were drawn with `glCullFace(GL_FRONT)`, which stored the far
+  side of every model — a depth a car's height below its roof — and shortened every vehicle shadow to a stub. The
+  models now draw in a depth pass with culling **off** (`if (shadowPass || lampPass) glDisable(GL_CULL_FACE)`),
+  which is also what the sprite cards needed, so the model drawer fixes the state itself instead of inheriting it.
+- **Glass casts again** (`models3d_draw.cpp`): the glass meshes are drawn in the depth passes like any other mesh and
+  pushed into the body by a new vertex-shader uniform `uShadowPush` (`glassPush = -0.020` cells) instead of being
+  skipped — a canopy that *is* the body's surface (bubble 046, teardrop 036, the canopy cars, the beetles) is back
+  in the map, while a pane laid 2 mm off a painted cabin cannot write ahead of the paint.
+- **The moon's shadow is a penumbra, not a daytime shadow** (`BuildSun` in `frame3d.cpp`, `UploadLight` in
+  `pass3d.cpp`): `moonStrength` 0.75+0.20·`moonRise` → `0.28+0.14·moonRise`, the shadow floor `mShadeLo` +0.16·night
+  (0.66 at full night), and `mShadowSoft` (the 5×5 kernel's spacing in texels) 1.0 + 2.4·night. Measured at hour 1.5
+  and 2.5 (`gameapi.py hour`, hidden run): the shadow is a faint, wide smudge instead of the sun's crisp outline.
+- `docs-3d/NEXT-PLAN.md` was merged into the "Open items" section of `docs-3d/STATUS-3D.md` and deleted; the
+  pointers in `STATUS-3D.md` and `PLAN-3D.md` were updated.
+- **Pushing is automatic**: `tools/repo/git-hooks/post-commit` (installed with
+  `git config core.hooksPath tools/repo/git-hooks`) pushes every `main` commit in the background, and
+  `.github/copilot-instructions.md` now tells a session to commit *and* push each turn, run the ledger check after
+  the commit, and how to run the game windowless.

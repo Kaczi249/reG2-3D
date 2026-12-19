@@ -165,6 +165,7 @@ GLint uTilt;
 GLint uDamage, uLampBroken, uGlass, uDent, uSelfLit, uFade, uMetal, uGlow, uGlowColour, uDoorAngle, uDoorHinge, uDoorLift;
 // uWreck: a burnt-out wreck sagging on its springs. uCrack: the windscreen the game's own damage bit has smashed.
 GLint uWreck, uCrack;
+GLint uShadowPush;
 GLint uTurretAngle, uTurretPivot;
 float sClock;
 GLint uPlanTex;
@@ -180,6 +181,9 @@ GLint uReflectionClipOn, uReflectionClipZ;
 GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
 GLuint sVao;
 
+// How far a glass pane is pushed into the body in the depth passes (cells): well over the 2 mm a pane is laid
+// off the surface, small against a cabin.
+const float glassPush = -0.020f;
 const char* const kAttributes[5] = {"aPos", "aNrm", "aUv", "aJoints", "aWeights"};
 
 const char* kVS =
@@ -201,6 +205,10 @@ const char* kVS =
     "// the road whichever way it is pointed.\n"
     "uniform vec2 uTilt;\n"
     "uniform float uShadowPass;\n"
+    // Depth passes only: a glass pane is pushed in towards the body it sits on, so the pane's own depth never
+    // reaches the sun/lamp map above the paint under it (the pale bars along the roof rails and the bonnet), while
+    // a canopy that IS the body's own surface still casts its silhouette.
+    "uniform float uShadowPush;\n"
     "uniform float uDamage;\n"
     "uniform float uLampBroken;\n"
     "uniform float uWreck;\n"
@@ -368,6 +376,10 @@ const char* kVS =
     "  vLocal = local;\n"
     "  vLocalNrm = localNrm;\n"
     "  vec3 dir;\n"
+    "  if (uShadowPush != 0.0)\n"
+    "  {\n"
+    "    w += nrm * uShadowPush;\n"
+    "  }\n"
     // 2 is the lamp's perspective pass, 1 the sun's orthographic one, 0 the view itself.
     "  gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :\n"
     "                (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));\n"
@@ -2196,6 +2208,7 @@ bool Ensure(const GLFuncs& gl)
     uSheet = PortShader::Uniform(gl, sProgram, "uSheet");
     uEye = PortShader::Uniform(gl, sProgram, "uEye");
     uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
+    uShadowPush = PortShader::Uniform(gl, sProgram, "uShadowPush");
     uBones = PortShader::Uniform(gl, sProgram, "uBones");
     uSkinned = PortShader::Uniform(gl, sProgram, "uSkinned");
     uAttach = PortShader::Uniform(gl, sProgram, "uAttach");
@@ -5102,10 +5115,9 @@ void Draw(const GLFuncs& gl)
         }
         if (any)
         {
-            // The depth passes cull the front faces of the closed models, so the far side is what lands in the map;
-            // a sprite card is one quad with one winding and that culling threw every one of them away — a fence, a
-            // sign or a pick-up cast no shadow at all. The cards draw with culling off; the models that follow turn
-            // it back on.
+            // A sprite card is one quad with one winding: any culling the depth pass arrived with threw every one of
+            // them away, so a fence, a sign or a pick-up cast no shadow at all. The cards and the models that follow
+            // both draw with culling off in a depth pass.
             if (depthPass)
             {
                 gl.glDisable(GL_CULL_FACE);
@@ -5191,12 +5203,15 @@ void Draw(const GLFuncs& gl)
                 gl.glDrawArrays(GL_TRIANGLES, 0, 6);
             }
             gl.glBindVertexArray(0);
-            if (depthPass)
-            {
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-            }
         }
+    }
+    if (shadowPass || lampPass)
+    {
+        // A depth pass draws the models with culling off, so the map keeps the side that faces the light — the
+        // roof of a car, the shoulders of a body. Keeping the far side instead (what the front-face culling the
+        // sprite cards needed left behind) stored a depth a car's own height below its top, which shortened every
+        // vehicle shadow to a stub and dropped the greenhouse of a glass-canopy car out of the map entirely.
+        gl.glDisable(GL_CULL_FACE);
     }
     gl.glUseProgram(sProgram.mId);
     PortPass3D::UploadLight(gl, sLight);
@@ -5821,15 +5836,13 @@ void Draw(const GLFuncs& gl)
                     spec = 0.18f;
                     shininess = 96.0f;
                 }
-                // A window does not cast a shadow. The panes are panels laid a couple of millimetres off the cabin,
-                // and in the depth pass the pane's own back faces went into the sun map just above the paint: the
-                // depth bias, which is tuned for a wall or a wheel, could not tell them apart, and the body under
-                // every pane picked up the pane's shadow as a thin bar along its edge — the dark sticks standing
-                // out of the roof rails and the bonnet (turned out by REG2_3D_NOSHADOWS, turn 253).
-                if (carGlass && (shadowPass || lampPass))
-                {
-                    continue;
-                }
+                // A window's glass still casts its shadow, but it is pushed `glassPush` into the body in the depth
+                // passes: the panes are laid a couple of millimetres off the cabin, and with their own depth the
+                // paint under them picked up the pane's shadow as a thin bar along its edge (the dark sticks
+                // standing out of the roof rails and the bonnet, turn 253). Pushed inside the body, a pane over
+                // paint never reaches the map ahead of the paint, while a canopy that IS the body's surface — the
+                // bubble, the teardrop/Schmidt, the beetle dome — casts its own silhouette.
+                gl.glUniform1f(uShadowPush, (carGlass && (shadowPass || lampPass)) ? glassPush : 0.0f);
                 if (pModel->mKind == 0 && material.mName && strstr(material.mName, "paint") != nullptr)
                 {
                     // Lacquer: a glossier, tighter highlight than a matte surface, on top of the metallic sheen the
