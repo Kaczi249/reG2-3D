@@ -59,7 +59,7 @@ frame to the GL frame.
 |---|---|---|
 | V0 | instance/device/queue, SPIR-V build + embed, off-screen colour target, the sky pipeline, read-back, the `vksky` test command | **done (turn 278)** |
 | V1 | the world pass: batches as `VkBuffer`s, the world shader in Vulkan flavour (`kCameraGlsl` + core + lighting tables), the camera/light uniform buffers | **done (turn 280)** — `vkworld` / `glworld` |
-| V2 | the model pass: the GLB meshes and instances, skinning (`uBones`), materials, sprites | **part 1 done (turn 283)**: the model program's meshes (skinning, materials, plan sprite mapping), captured from the GL draw loop; sprite cards/flames/effects and casters remain |
+| V2 | the model pass: the GLB meshes and instances, skinning (`uBones`), materials, sprites | **done (turns 283–284)**: the model program's meshes and the sprite program's quads (cards, flames, effects), both captured from the GL draw loop; the models as shadow casters remain (V3) |
 | V3 | the depth passes: sun far/near maps and the lamp shadow atlas | **world casters done (turn 282)** — models as casters with V2 |
 | V4 | post pass + composite into the GL frame; `REG2_3D_VULKAN=1` chooses the backend per pass, GL stays the fallback | |
 | V5 | zero-copy hand-off, then Vulkan by default on all three platforms | |
@@ -300,6 +300,45 @@ Run: `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_
   partial data (per-element `glGetUniformfv` fixed the skinned bodies).
 * Windows (`llvm-mingw`) and both Android APKs rebuilt green.
 
+## V2 part 2 — what turn 284 ships (the sprite program's quads)
+
+The second half of V2: the sprite program (`shader/models_sprite.*.glsl`, `sSpriteProgram` in `models3d_draw.cpp`)
+draws one quad per instance — the game's own sprite cards (posters, lamps, pick-ups, the sprite stand-ins for
+models), the flamethrower's flame particles and the port's soft effect quads. Like the models they are captured at
+their `glDrawArrays`, in the order the GL frame draws them.
+
+* **Capture (`vk_models.cpp`).** New `SpriteDraw`: `{texture, centre, size, angle, flat, emissive, soft, tint[4],
+  blend, depthWrite, depthTest}`. Every captured draw — model and sprite — gets a `mSeq` from one counter, so the
+  Vulkan recording merges the two lists into the GL draw order: sprite cards → models → flames → effect quads.
+  Effect textures (`sEffectTex`, the six procedural 64×64 quads) are registered in `EnsureEffectTextures` with a new
+  filter mode `kLinear` (linear min/mag, no mips) and upload as single-level images.
+* **Shaders.** `shader/models_sprite.vert.glsl` / `.frag.glsl` are dual-compiler like the model program: GL
+  declarations under `#ifndef REG2_VK_UNIFORMS`, the Vulkan branch gives `aCorner`/`aUv` and the outs their
+  `layout(location = …)`, the markers become `#include`s and the vertex body ends with the clip fix. New
+  `vulkan3d/sprite.vert.glsl` / `sprite.frag.glsl` include `world_frame.glsl` and a new `vulkan3d/sprite_frame.glsl`
+  (`SpriteFrame` block: 4 rows — centre + flat, size + angle + shadow pass, tint rgba, emissive + soft). The
+  fragment declares the shared core's samplers at 2..6 (the sun maps are real, the rest dummy) and the quad's
+  texture is binding 1; `port/cmake3d.cmake` compiles and embeds `SpriteVert`/`SpriteFrag`.
+* **The pass (`vk3d.cpp`).** `BuildSpritePipeline` with the model set layout: one pipeline per blend/depth state the
+  GL loop sets (alpha cards with depth write, alpha effects with and without the depth test, additive flames and
+  additive effect quads with and without the depth test — five in all). The quad is the GL path's own 6-vertex
+  buffer; every draw gets a 512-byte slice of a `SpriteFrame` buffer and every distinct texture a descriptor set.
+  A single merged pass loop records models (`vkCmdDrawIndexed`) and sprites (`vkCmdDraw` 6) by `mSeq`, rebinding the
+  pipeline and vertex buffer only when they change.
+
+### Verification (turn 284, Linux RX 9070 XT RADV, 2560x1440)
+
+Run: `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1 REG2_3D_NOPOST=1`, TPP at (44.5,102):
+
+* `glmodels` vs `vkmodels`: player's pedestrian + the tree sprite card + the village props — **0.19/255** mean,
+  0.44 % of pixels above 8; `TESTCAR 1` **0.13/255**; bubble (46) **0.064/255**; night (hour 22, 16 lamp slots)
+  **0.017–0.034/255**. The sprites' capture fixed the green tree card the part-1 shots were missing (bubble went
+  from 0.36 to 0.064).
+* `REG2_3D_TESTFX=1` (the six sample effect quads: smoke, fire, spark, water, flash, casing): **0.083/255**, 0.24 %
+  above 8 — the soft additive/alpha quads, their tints and textures match.
+* `glworld` vs `vkworld` unchanged: **0.028/255**.
+* Windows (`llvm-mingw`) and both Android APKs rebuilt green.
+
 ## Open questions for the next stage
 
 * The world pass needs the same `#define`-alias approach for its ~40 uniforms: a `WorldUniforms` std140 block
@@ -409,11 +448,12 @@ vertex buffer with offsets).
 
 ### V2 — the models (and sprites)
 
-**Part 1 done (turn 283)** — the model program's meshes through a capture of the GL draw loop (see the V2 section
-above): skinned bodies, materials, plan sprite mapping, five textures per draw, one dynamic `ModelFrame` buffer.
-**Still to do:** the sprite program's billboards (`kSpriteVS/kSpriteFS`: sprites standing in for models, flames,
-effect quads) — a capture of its `glDrawArrays` calls; the water reflection's own model pass; instancing/storage
-buffers if the per-draw UBO ever shows up in a profile.
+**Done (turns 283–284)** — the model program's meshes and the sprite program's quads through a capture of the GL
+draw loop (see the V2 sections above): skinned bodies, materials, plan sprite mapping, five textures per draw, one
+dynamic `ModelFrame` buffer; sprite cards, flames and effect quads with their blend/depth states.
+**Still to do:** the reflection pass's own models/sprites (the water mirror is off in the test run), the models and
+sprites as shadow casters in Vulkan (V3), instancing/storage buffers if the per-draw UBO ever shows up in a
+profile.
 
 ### V3 — the depth passes
 

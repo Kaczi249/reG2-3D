@@ -781,8 +781,11 @@ V2 part 1 (turn 283) adds the model meshes to the Vulkan pass behind `vkmodels <
 `vkmodels` request pending the GL model draw loop snapshots each draw (its mesh, the program's uniform values read
 back with `glGetUniformfv`, and the five texture units' bound images) into `vk_models.cpp`; the Vulkan shot then
 draws the same meshes through `vulkan3d/model.vert.glsl` / `model.frag.glsl`, which include the shared
-`shader/models.*.glsl` with a per-draw `ModelFrame` block (`vulkan3d/model_frame.glsl`). Measured: ped 0.25/255 mean,
-car 0.11/255. The sprite stand-in cards, flames and effect quads (the sprite program) are still GL until V2 part 2.
+`shader/models.*.glsl` with a per-draw `ModelFrame` block (`vulkan3d/model_frame.glsl`). V2 part 2 (turn 284) adds
+the sprite program's quads the same way — the game's sprite cards, the flame particles and the port's effect quads
+(`vulkan3d/sprite.vert/frag.glsl` + `sprite_frame.glsl`, one pipeline per blend/depth state, every draw sequenced
+into the GL frame's own order: cards → models → flames → effects). Measured: ped 0.19/255 mean, car 0.13/255,
+`REG2_3D_TESTFX=1` effect quads 0.083/255.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 

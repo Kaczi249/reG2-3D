@@ -17,6 +17,8 @@ struct TextureEntry
 };
 std::vector<TextureEntry> sTextures;
 std::vector<Draw> sDraws;
+std::vector<SpriteDraw> sSpriteDraws;
+int sSeq;
 bool sCapturing;
 } // namespace
 
@@ -31,17 +33,44 @@ void SetCapture(bool on)
     if (on)
     {
         sDraws.clear();
+        sSpriteDraws.clear();
+        sSeq = 0;
     }
 }
 
 void BeginFrame()
 {
     sDraws.clear();
+    sSpriteDraws.clear();
+    sSeq = 0;
 }
 
 void AddDraw(const Draw& draw)
 {
-    sDraws.push_back(draw);
+    Draw copy = draw;
+    copy.mSeq = sSeq++;
+    sDraws.push_back(copy);
+}
+
+void AddSpriteDraw(const SpriteDraw& draw)
+{
+    SpriteDraw copy = draw;
+    copy.mSeq = sSeq++;
+    sSpriteDraws.push_back(copy);
+}
+
+int SpriteDrawCount()
+{
+    return static_cast<int>(sSpriteDraws.size());
+}
+
+const SpriteDraw* GetSpriteDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sSpriteDraws.size()))
+    {
+        return nullptr;
+    }
+    return &sSpriteDraws[static_cast<size_t>(index)];
 }
 
 int DrawCount()

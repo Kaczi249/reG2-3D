@@ -205,3 +205,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   made dual-compiler, `vulkan3d/model.vert/frag.glsl` + `model_frame.glsl` (dynamic `ModelFrame` block),
   `BuildModelPipeline` and the model draws after the world in `WorldShot`; commands `vkmodels`/`glmodels`; ped
   0.25/255, car 0.11/255, night 0.09/255 mean; sprite cards/flames/effects remain for V2 part 2.
+- 284: Vulkan V2 part 2 — the sprite program's quads (sprite cards, flames, effect quads): `SpriteDraw` capture with
+  a shared `mSeq` ordering the whole model/sprite pass like the GL frame, `shader/models_sprite.*.glsl` made
+  dual-compiler, `vulkan3d/sprite.vert/frag.glsl` + `sprite_frame.glsl`, five blend/depth pipelines, effect
+  textures at `kLinear`; ped+sprites 0.19/255, bubble 0.064, night 0.017–0.034, `TESTFX` 0.083.

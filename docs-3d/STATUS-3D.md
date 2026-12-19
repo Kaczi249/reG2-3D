@@ -8840,7 +8840,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     maps world-only for the comparison; maps 0.04–0.15/255 mean by day/night, lamp shadows within an edge texel) and
     **V2 part 1** (turn 283: the model program's meshes in Vulkan through a capture of the GL draw loop — uniforms
     read back with `glGetUniformfv`, five texture units, a dynamic `ModelFrame` block, shared `shader/models.*.glsl`
-    with Vulkan wrappers; `vkmodels`/`glmodels`; ped 0.25/255, car 0.11/255) are in:
+    with Vulkan wrappers; `vkmodels`/`glmodels`; ped 0.25/255, car 0.11/255) and **V2 part 2** (turn 284: the sprite
+    program's quads — cards, flames, effect quads — captured with a shared sequence number so they replay in the GL
+    order, five blend/depth pipelines, `SpriteFrame` block; ped + sprites 0.19/255, effect quads 0.083/255) are in:
     task 0 part 1 — the shared GLSL (core, camera, light, lighting, world vertex/fragment main bodies) moved to
     `Source/3D/shader/*.glsl`, embedded as strings for GL (`tools/vulkan/text-to-header.cmake`) and included by the
     Vulkan SPIR-V; the Vulkan world pass (`Source/3D/vk3d.cpp` `WorldShot`, `vulkan3d/world.vert.glsl/.frag.glsl` +
@@ -8848,8 +8850,8 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: **V2 part 2** (the sprite program's billboards: sprites standing in for models, flames, effects), the
-    models as **V3** casters (the world-only depth passes are done),
+    Remaining: the models and sprites as **V3** casters in Vulkan (the world-only depth passes are done), the
+    reflection pass's own models/sprites,
     **V4** post + composite + `REG2_3D_VULKAN` as the per-frame switch (and persistent per-frame pipeline objects
     instead of `WorldShot`'s per-call ones), **V5** zero-copy hand-off and Vulkan by default.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
@@ -9498,3 +9500,34 @@ stand-ins, flames, effect quads) for V2 part 2.
   hour 22 with 16 lamp slots: **0.09/255** (0.54 %). `glworld` vs `vkworld` unchanged (**0.03/255**). The one visible
   difference is a green tree *sprite card* — the sprite program's quad pass is V2 part 2. Windows (`llvm-mingw`) and
   both Android APKs rebuilt green.
+
+## Turn 284 — Vulkan V2 part 2: the sprite program's quads
+
+The rest of V2: the sprite program (`sSpriteProgram`, `shader/models_sprite.*.glsl`) draws one quad per instance —
+the game's own sprite cards (posters, lamps, pick-ups, the sprite stand-ins for models), the flamethrower's flame
+particles and the port's soft effect quads. They are captured and replayed the same way the models are.
+
+- **Capture (`vk_models.cpp`).** New `SpriteDraw` `{texture, centre, size, angle, flat, emissive, soft, tint[4],
+  blend, depthWrite, depthTest}`; every captured draw (model or sprite) gets `mSeq` from one counter, so the Vulkan
+  recording merges the two lists into the GL frame's own draw order: sprite cards → models → flames → effect quads
+  (models3d_draw.cpp `CaptureSpriteDraw` at the three `glDrawArrays` sites). Effect textures (`sEffectTex`, the six
+  procedural 64×64 quads) are registered in `EnsureEffectTextures` with the new filter mode `kLinear` (linear
+  min/mag, no mips) and upload as single-level images.
+- **Shaders.** `shader/models_sprite.vert.glsl` / `.frag.glsl` are dual-compiler like the model program (GL
+  declarations under `#ifndef REG2_VK_UNIFORMS`, Vulkan branch with `layout(location = …)`, markers as `#include`s,
+  clip fix at the end of the vertex body). New `vulkan3d/sprite.vert.glsl`, `sprite.frag.glsl` and
+  `sprite_frame.glsl` (the `SpriteFrame` block: centre + flat, size + angle + shadow pass, tint rgba, emissive +
+  soft), the shared core samplers at 2..6 (sun maps real, rest dummy) and the quad texture at binding 1;
+  `port/cmake3d.cmake` compiles and embeds `SpriteVert`/`SpriteFrag`.
+- **The pass (`vk3d.cpp`).** `BuildSpritePipeline` over the model set layout: five pipelines for the blend/depth
+  states the GL loop sets (alpha cards with depth write; alpha effect quads with and without depth test; additive
+  flames/effects with and without depth test). The quad is the GL path's own 6-vertex buffer; each draw gets a
+  512-byte slice of a `SpriteFrame` buffer and each distinct texture a descriptor set. One merged recording loop
+  dispatches model draws (`vkCmdDrawIndexed`) and sprite quads (`vkCmdDraw` 6) by `mSeq`, rebinding pipeline and
+  vertex buffer only on change.
+- **Measured** (Linux RX 9070 XT RADV, 2560x1440, `REG2_3D_VULKAN=1 REG2_3D_NOMODELSHADOW=1 REG2_3D_NOWATERREFLECT=1
+  REG2_3D_NOPOST=1`, TPP at (44.5,102)): `glmodels` vs `vkmodels` — ped + tree sprite card + props: **0.19/255**
+  mean, 0.44 % >8; `TESTCAR 1`: **0.13/255**; bubble (46): **0.064/255** (was 0.36 with the tree card missing);
+  night hour 22 with 16 lamp slots: **0.017–0.034/255**; `REG2_3D_TESTFX=1` six sample effect quads: **0.083/255**
+  (0.24 %). `glworld`/`vkworld` unchanged **0.028/255**.
+- Linux, Windows (`llvm-mingw`) and both Android APKs rebuilt green.

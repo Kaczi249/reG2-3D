@@ -1,16 +1,42 @@
+#ifndef REG2_VK_UNIFORMS
 in vec2 aCorner;
 in vec2 aUv;
+#else
+layout(location = 0) in vec2 aCorner;
+layout(location = 1) in vec2 aUv;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec3 uCentre;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec2 uSize;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uAngle;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uShadowPass;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uDamage;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uLampBroken;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uFlat;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec2 vUv;
 out vec3 vWorld;
 CAMERA_GLSL
 LIGHT_GLSL
+#else
+layout(location = 0) out vec2 vUv;
+layout(location = 1) out vec3 vWorld;
+#include "shader/camera.glsl"
+#include "shader/light.glsl"
+#endif
 void main()
 {
   float c = cos(uAngle), s = sin(uAngle);
@@ -51,4 +77,8 @@ void main()
   // The stand-in is a flat cut-out: it only has to be in the depth map, not to shade itself.
   gl_Position = uShadowPass > 1.5 ? ProjectLamp(w) :
                 (uShadowPass > 0.5 ? ProjectLight(w) : ProjectWorld(w, dir));
+#ifdef REG2_VK_UNIFORMS
+  gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+  gl_Position.y = -gl_Position.y;
+#endif
 }

@@ -827,6 +827,9 @@ void EnsureEffectTextures(const GLFuncs& gl)
         gl.glGenTextures(1, &sEffectTex[slot]);
         gl.glBindTexture(GL_TEXTURE_2D, sEffectTex[slot]);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, sPixels);
+#if defined(REG2_VK3D)
+        PortVkModels::RegisterTexture(sEffectTex[slot], sPixels, kSize, kSize, PortVkModels::kLinear);
+#endif
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
@@ -4376,6 +4379,34 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     gl.glActiveTexture(static_cast<GLenum>(previousActive));
     PortVkModels::AddDraw(draw);
 }
+
+// The same for one sprite-program quad: its vertex-stage values, the fragment-stage tint/emissive/soft and the blend
+// and depth state of the draw (alpha or additive, depth write, depth test).
+void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float width, float height, float angle,
+                       bool flat, float emissive, float soft, const float* pTint, int blend, int depthWrite,
+                       int depthTest)
+{
+    PortVkModels::SpriteDraw draw;
+    memset(&draw, 0, sizeof(draw));
+    draw.mTexture = PortVkModels::FindTexture(texture);
+    draw.mCentre[0] = cx;
+    draw.mCentre[1] = cy;
+    draw.mCentre[2] = cz;
+    draw.mSize[0] = width;
+    draw.mSize[1] = height;
+    draw.mAngle = angle;
+    draw.mFlat = flat ? 1.0f : 0.0f;
+    draw.mEmissive = emissive;
+    draw.mSoft = soft;
+    for (int i = 0; i < 4; i++)
+    {
+        draw.mTint[i] = pTint[i];
+    }
+    draw.mBlend = blend;
+    draw.mDepthWrite = depthWrite;
+    draw.mDepthTest = depthTest;
+    PortVkModels::AddSpriteDraw(draw);
+}
 } // namespace
 #endif
 
@@ -4559,6 +4590,15 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
+#if defined(REG2_VK3D)
+                if (!depthPass && PortVkModels::Capturing())
+                {
+                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
+                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f, white,
+                                      0, 1, 1);
+                }
+#endif
                 gl.glDrawArrays(GL_TRIANGLES, 0, 6);
             }
             gl.glBindVertexArray(0);
@@ -5653,6 +5693,15 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
                 gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
+#if defined(REG2_VK3D)
+                if (PortVkModels::Capturing())
+                {
+                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
+                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 1.0f, 0.0f, white, 1,
+                                      0, 1);
+                }
+#endif
                 gl.glDrawArrays(GL_TRIANGLES, 0, 6);
             }
             gl.glDepthMask(GL_TRUE);
@@ -5724,6 +5773,13 @@ void Draw(const GLFuncs& gl)
                     gl.glUniform1f(sSpriteAngle, e.mAngle);
                     gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
                     gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
+#if defined(REG2_VK3D)
+                    if (PortVkModels::Capturing())
+                    {
+                        CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, e.mW, e.mH, e.mAngle, e.mFlat,
+                                          additive ? 1.0f : 0.0f, 1.0f, e.mColour, additive ? 1 : 0, 0, over == 0 ? 1 : 0);
+                    }
+#endif
                     gl.glDrawArrays(GL_TRIANGLES, 0, 6);
                 }
             }

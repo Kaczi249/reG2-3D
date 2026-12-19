@@ -22,14 +22,35 @@ struct Block
     float mAttachMatrix[16];
 };
 
-// One captured draw: a (model, mesh) pair and the state the GL program had when it drew it.
+// One captured draw: a (model, mesh) pair and the state the GL program had when it drew it. `mSeq` is the position
+// in the frame's GL draw order across both programs (the sprite cards come before the models, the flames and the
+// effect quads after them).
 struct Draw
 {
+    int mSeq;
     int mModel;
     int mMesh;
     int mIndexCount;
     int mTextures[kTextureSlots];  // indices into the texture snapshot; -1 when the unit was unbound
     Block mBlock;
+};
+
+// One captured sprite-program quad (the game's sprite cards, the flame particles, the effect quads): the five
+// values of the vertex stage, the tint/emissive/soft of the fragment stage and the blend/depth state of the draw.
+struct SpriteDraw
+{
+    int mSeq;
+    int mTexture;  // index into the texture snapshot; -1 when the unit was unbound
+    float mCentre[3];
+    float mSize[2];
+    float mAngle;
+    float mFlat;
+    float mEmissive;
+    float mSoft;
+    float mTint[4];
+    int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
+    int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)
+    int mDepthTest;   // 1 = on, 0 = off (the effect quads drawn over the bodies)
 };
 
 // How the GL path sampled the texture (the filter and mip chain of the uploaded image).
@@ -38,6 +59,7 @@ enum TexFilter
     kLinearMips = 0,  // sheets, detail: linear mag/min, trilinear, clamp
     kSpriteMips = 1,  // upscaled sprite plan: NEAREST mag, linear min with mips, clamp
     kNearest = 2,     // rim/end strips, class map: NEAREST, no mips, clamp
+    kLinear = 3,      // effect quads: linear min/mag, no mips, clamp
 };
 struct TextureView
 {
@@ -55,6 +77,9 @@ void BeginFrame();
 void AddDraw(const Draw& draw);
 int DrawCount();
 const Draw* GetDraw(int index);
+void AddSpriteDraw(const SpriteDraw& draw);
+int SpriteDrawCount();
+const SpriteDraw* GetSpriteDraw(int index);
 
 // The GL textures the model pass samples, with the exact pixels the GL path uploaded.
 void RegisterTexture(unsigned int glId, const void* pPixels, int width, int height, int filter);

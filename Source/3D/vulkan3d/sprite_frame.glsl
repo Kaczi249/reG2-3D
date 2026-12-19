@@ -1,0 +1,16 @@
+// The sprite program's per-quad block (V2 part 2 of docs-3d/VULKAN-3D.md): the uniforms the GL path sets for one
+// sprite card, flame or effect quad (models3d_draw.cpp). Four rows; the camera, sun and shadow uniforms come from
+// the WorldFrame block the world pass reads (world_frame.glsl, included first).
+layout(set = 0, binding = 13, std140) uniform SpriteFrame
+{
+    vec4 mRows[4];
+} sf;
+
+#define uCentre (sf.mRows[0].xyz)
+#define uFlat (sf.mRows[0].w)
+#define uSize (sf.mRows[1].xy)
+#define uAngle (sf.mRows[1].z)
+#define uShadowPass (sf.mRows[1].w)
+#define uSpriteTint (sf.mRows[2])
+#define uEmissive (sf.mRows[3].x)
+#define uSpriteSoft (sf.mRows[3].y)

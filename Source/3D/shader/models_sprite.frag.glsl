@@ -1,16 +1,45 @@
+#ifndef REG2_VK_UNIFORMS
 in vec2 vUv;
 in vec3 vWorld;
+#else
+layout(location = 0) in vec2 vUv;
+layout(location = 1) in vec3 vWorld;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uReflectionClipOn;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uReflectionClipZ;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform sampler2D uSheet;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uShadowPass;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uEmissive;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uDamage;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uLampBroken;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform vec4 uSpriteTint;
+#endif
+#ifndef REG2_VK_UNIFORMS
 uniform float uSpriteSoft;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec4 oColour;
 LIGHTING_GLSL
+#else
+layout(location = 0) out vec4 oColour;
+#include "shader/core.glsl"
+#include "shader/lighting.glsl"
+#endif
 void main()
 {
   {

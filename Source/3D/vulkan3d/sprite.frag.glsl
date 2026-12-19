@@ -1,0 +1,24 @@
+#version 450
+#extension GL_GOOGLE_include_directive : require
+// The sprite program's fragment stage in Vulkan (V2 part 2 of docs-3d/VULKAN-3D.md). The lighting core and the
+// sprite fragment body are the files the GL path compiles (Source/3D/shader/core.glsl, lighting.glsl,
+// models_sprite.frag.glsl); the quad's own texture is binding 1, the shadow maps sit at 2/3 like the world pass.
+#define REG2_VK_UNIFORMS 1
+#define REG2_DYN_LIGHT_COUNT 256
+#define REG2_PCF_RADIUS 2
+#define REG2_CLOUD_SHADOW 1
+#define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
+#define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
+#include "vulkan3d/world_frame.glsl"
+#include "vulkan3d/sprite_frame.glsl"
+
+layout(set = 0, binding = 1) uniform sampler2D uSheet;
+layout(set = 0, binding = 2) uniform sampler2D uShadowMap;
+layout(set = 0, binding = 3) uniform sampler2D uShadowNearMap;
+// The shared core declares its lamp, water and reflection samplers in every program; the sprite fragment uses only
+// the sun maps, so these bind the dummy.
+layout(set = 0, binding = 4) uniform sampler2D uLampShadowMap;
+layout(set = 0, binding = 5) uniform sampler2D uWaterSpecMap;
+layout(set = 0, binding = 6) uniform sampler2D uReflectionTex;
+
+#include "shader/models_sprite.frag.glsl"
