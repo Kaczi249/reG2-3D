@@ -49,6 +49,8 @@ struct Instance
     // Whether the sprite casts a shadow (the game's own CastsShadow: peds, cars, objects with mHasShadows) — the
     // 3D depth pass draws it as an upright alpha-tested card, the same silhouette the top-down view casts.
     bool mSpriteShadow;
+    // A static map piece (the crane mast): never faded out by the game's body drawing range.
+    bool mAlwaysDrawn;
     // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
     // up facing the camera, which is how the game's own top-down view shows it.
     bool mFlat;
@@ -221,7 +223,9 @@ void DrawPedShadows(const GLFuncs& gl);
 void SetClock(float seconds);
 
 void Clear();
-void Add(int model, float x, float y, float z, float scale, float angle);
+// `alwaysDrawn` keeps a static piece of the level (a map decor model placed from the pool, not from the game's own
+// drawing hook) outside the body-sprite drawing range: it stays drawn at any distance instead of fading at 10 cells.
+void Add(int model, float x, float y, float z, float scale, float angle, bool alwaysDrawn = false);
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3]);
 // The same, with the walking cycle: `phase` in radians, `swing` 0 (standing) to 1 (a full stride), `walkRun` 0 (a
 // walk) to 1 (a run) — the caller takes both from the body's speed.

@@ -3109,7 +3109,7 @@ void AddCraneArt()
             const float angle = ToF(pS->mRotation.rValue) * kAng16ToRadians;
             if (mast >= 0)
             {
-                PortModels3DDraw::Add(mast, x, y, z + lift, 1.0f, angle);
+                PortModels3DDraw::Add(mast, x, y, z + lift, 1.0f, angle, true);
             }
             else
             {
@@ -4825,7 +4825,14 @@ bool HideSprite(void* pSprite)
                              planLength * kCarScale * 0.5f, planWidth * kCarScale * 0.5f, &tiltPitch, &tiltRoll);
                 PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
             }
-            NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
+            // The HUD preview above the radar must not show the car the player is sitting in: when the camera rests
+            // on their own ride it would draw the very car they are driving as a "vehicle ahead" card.
+            Ped* pPlayerPed = (gGame_0x40 && gGame_0x40->mDrawPlayer) ? gGame_0x40->mDrawPlayer->GetCameraModePed()
+                                                                      : nullptr;
+            if (!(pPlayerPed && pPlayerPed->get_car() == pCar))
+            {
+                NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
+            }
             sInstances++;
             sSpritesHidden++;
             return true;

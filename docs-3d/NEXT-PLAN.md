@@ -1,10 +1,10 @@
-# Next session plan (written at the end of turn 259f, 2026-12-19)
+# Next session plan (written at the end of turn 259f, 2026-12-19; items 1,2,3,4,7,12,13 done in turn 260)
 
 The user's list for tomorrow, in their order, with what this session already found about each item and the notes
 that will save time in a fresh context. Everything here is still **open**; the 3D docs (`STATUS-3D.md`,
 `README-3D.md`, `PLAN-3D.md`) are up to date through turn 259f (commit `893e520eb`).
 
-## 1. Crane mast drawn only from close (draw range)
+## 1. [DONE — done turn 260: `Instance::mAlwaysDrawn` + `Add(..., true)` for the crane mast] Crane mast drawn only from close (draw range)
 
 The mast model (`obj_137.glb`, drawn by `AddCraneArt` in `Source/3D/frame3d.cpp`) appears only when the player walks
 right up to it. Cause to check first: the model pass in `Source/3D/models3d_draw.cpp` fades/culls every instance by
@@ -14,7 +14,7 @@ The crane art (flat sprites, `AddFlatSprite`) is not affected, so only the model
 (and any future static map decor model) an exemption, e.g. a `Model::mKind` for objects or a per-instance
 `alwaysDrawn` flag set by `AddCraneArt`. Verify with the test crane from ~10–20 cells (`REG2_3D_TESTCRANE=<x>,<y>,<a>`).
 
-## 2. Pickups (41 Pickup, 69 U-Jerk Truck) — body work
+## 2. [DONE — done turn 260: tailgate panel with lip/hinges/handle/ribs, split rounded front and rear screens, pickup height 0.72] Pickups (41 Pickup, 69 U-Jerk Truck) — body work
 
 - **Tailgate**: it is a flat `TRIM`/`PAINT` face now (`build_cabbox` in `tools/models/blender/build_car.py`, the pickup
   block added in turn 259). Build a real tailgate: a hinged panel with thickness, a top lip, hinges and a handle,
@@ -24,7 +24,7 @@ The crane art (flat sprites, `AddFlatSprite`) is not affected, so only the model
 - **Cockpit too tall**: lower the cab of both pickups (`cab_top` / `setup["height"]` in `build_cabbox`); the user
   dislikes the current proportion.
 
-## 3. Rounded screens on every car (asked more than once)
+## 3. [DONE — done turn 260: cabbox/tractor screens via `add_screen_glass_panel`, split posts for truck/tractor/beetle/buggy, band cap 0.90, all 83 rebuilt] Rounded screens on every car (asked more than once)
 
 - Round **all** screens on **all** 83 models — the box/cab/tractor builders still square off (the turn 258 default of
   `GLASS_CORNER_DEFAULT = 0.22` only covers what goes through `glass_band_params`).
@@ -33,7 +33,7 @@ The crane art (flat sprites, `AddFlatSprite`) is not affected, so only the model
 - Do a full pass over the roster with `tools/models/modelviewer.py` / `tools/models/render_model.py` and
   `tools/cars/car_anatomy.py --doors`; `tools/audit/audit_car_models.py` is the offline check.
 
-## 4. Schmidt (which car number — look it up in `tools/cars/vehicle_types.py`) — finish and smooth the tail
+## 4. [DONE — done turn 260: `tail_sink` smooth taper + rounded tip, fins/diffuser/exhausts follow the tail surface, tail lamps on the sunk tail] Schmidt (which car number — look it up in `tools/cars/vehicle_types.py`) — finish and smooth the tail
 
 The tail needs completing and smoothing (the user's words: "trzeba uzupełnić i wygładzić").
 
@@ -49,7 +49,7 @@ Focus on the bonnets/grilles ("maski"), extract what the sprite draws and give e
 must sit on the body (no floating trim) — remember turn 258 removed the belt strip, the measured vent plates and the
 belt-height mirror box for exactly that reason; do not reintroduce detached pieces.
 
-## 7. Lacquer (paint) — next step
+## 7. [DONE — done turn 260: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels x scale, `REG2_3D_CARBLUR`)] Lacquer (paint) — next step
 
 Upscale the car sprite texture as far as possible, then apply a **stronger blur**, then use that as the paint
 texture, so single pixels are blended away. Code: `PortModels3DDraw`'s car texture planning (`PlanTiers`,
@@ -80,13 +80,13 @@ One pass was not enough; the body is too stiff. Add more skeleton joints (spine,
 in `BuildBones`/`JointAnim` (`Source/3D/models3d_draw.cpp`, around lines 3900–4800) so the arms and torso bend
 instead of the whole body swinging as one block.
 
-## 12. TPP map edge — the void where the border wall was
+## 12. [DONE — done turn 260: `EnsureOcean` water ring at the level water height drawn with the water material] TPP map edge — the void where the border wall was
 
 The border collision wall was removed in turn 259 (user request). Now the edge shows empty space; the user suggests
 an endless water plane to the horizon. The level already has water (tile 608..619) and a water mirror plane
 (`SetWaterSurfaceZ`); an "ocean" quad at the map edge (or a horizon ring) in front of the sky pass is the way to go.
 
-## 13. Vehicle sprite above the radar
+## 13. [DONE — done turn 260: `NoteTppCar` skipped for the player ped's `get_car()`] Vehicle sprite above the radar
 
 Do not draw the "car you are in" sprite in that HUD preview, even when the camera looks at the car — find where the
 HUD vehicle sprite is chosen (`Source/3D/tpphud.cpp`).

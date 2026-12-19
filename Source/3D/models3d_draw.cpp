@@ -1568,7 +1568,7 @@ void EnsureEffectTextures(const GLFuncs& gl)
 }
 } // namespace
 
-void Add(int model, float x, float y, float z, float scale, float angle)
+void Add(int model, float x, float y, float z, float scale, float angle, bool alwaysDrawn)
 {
     Instance instance;
     instance.mModel = model;
@@ -1577,6 +1577,7 @@ void Add(int model, float x, float y, float z, float scale, float angle)
     instance.mZ = z;
     instance.mScale = scale;
     instance.mAngle = angle;
+    instance.mAlwaysDrawn = alwaysDrawn;
     instance.mHasColours = false;
     instance.mOutfit = 0u;
     instance.mHasCarColours = false;
@@ -2898,6 +2899,114 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
     pOut->swap(sharp);
 }
 
+// The lacquer: after the art has been upscaled as far as its tier allows, a Gaussian blur in source-texel units
+// blends the magnified single texels into one smooth shade gradient — the paint is a lacquer, not the pixel grid of
+// a top-down sprite. The radius follows the upload scale, so the strength is the same at every tier.
+// REG2_3D_CARBLUR overrides the sigma (in source texels; 0 turns the blur off).
+static float PaintBlurSigma()
+{
+    static const float sSigma = [] {
+        const char* pText = getenv("REG2_3D_CARBLUR");
+        if (pText && pText[0])
+        {
+            const float v = static_cast<float>(atof(pText));
+            return v < 0.0f ? 0.0f : v;
+        }
+        return 0.55f;
+    }();
+    return sSigma;
+}
+
+static void BlurPaintTexture(std::vector<unsigned int>& px, int w, int h, float sigma)
+{
+    if (sigma < 0.25f || w < 3 || h < 3 || px.empty())
+    {
+        return;
+    }
+    const int radius = static_cast<int>(ceilf(sigma * 2.2f));
+    if (radius < 1)
+    {
+        return;
+    }
+    std::vector<float> kernel(static_cast<size_t>(radius * 2 + 1));
+    float total = 0.0f;
+    for (int i = -radius; i <= radius; i++)
+    {
+        const float v = expf(-static_cast<float>(i * i) / (2.0f * sigma * sigma));
+        kernel[static_cast<size_t>(i + radius)] = v;
+        total += v;
+    }
+    for (float& v : kernel)
+    {
+        v /= total;
+    }
+    const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+    std::vector<float> a(count * 4u, 0.0f);
+    std::vector<float> b(count * 4u, 0.0f);
+    for (size_t i = 0; i < count; i++)
+    {
+        const unsigned int p = px[i];
+        const float alpha = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
+        a[i * 4 + 0] = static_cast<float>(p & 255u) * alpha;
+        a[i * 4 + 1] = static_cast<float>((p >> 8) & 255u) * alpha;
+        a[i * 4 + 2] = static_cast<float>((p >> 16) & 255u) * alpha;
+        a[i * 4 + 3] = static_cast<float>(p >> 24);
+    }
+    const auto clampIndex = [](int v, int hi) { return v < 0 ? 0 : (v >= hi ? hi - 1 : v); };
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            for (int k = -radius; k <= radius; k++)
+            {
+                const int sx = clampIndex(x + k, w);
+                const float* sp = &a[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4u];
+                const float wt = kernel[static_cast<size_t>(k + radius)];
+                for (int c = 0; c < 4; c++)
+                {
+                    acc[c] += wt * sp[c];
+                }
+            }
+            float* dp = &b[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u];
+            for (int c = 0; c < 4; c++)
+            {
+                dp[c] = acc[c];
+            }
+        }
+    }
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            for (int k = -radius; k <= radius; k++)
+            {
+                const int sy = clampIndex(y + k, h);
+                const float* sp = &b[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u];
+                const float wt = kernel[static_cast<size_t>(k + radius)];
+                for (int c = 0; c < 4; c++)
+                {
+                    acc[c] += wt * sp[c];
+                }
+            }
+            const float alpha = acc[3] * (1.0f / 255.0f);
+            float rgb[3];
+            for (int c = 0; c < 3; c++)
+            {
+                const float v = alpha > 0.001f ? (acc[c] / alpha) / 255.0f : 0.0f;
+                rgb[c] = v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v);
+            }
+            const float alphaClamped = acc[3] < 0.0f ? 0.0f : (acc[3] > 255.0f ? 255.0f : acc[3]);
+            px[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                (static_cast<unsigned int>(alphaClamped + 0.5f) << 24) |
+                (static_cast<unsigned int>(rgb[2] * 255.0f + 0.5f) << 16) |
+                (static_cast<unsigned int>(rgb[1] * 255.0f + 0.5f) << 8) |
+                static_cast<unsigned int>(rgb[0] * 255.0f + 0.5f);
+        }
+    }
+}
+
 // How many times the art's own pixels a car texture wants right now, from how big the car is on screen: the
 // sprite is 64 texels to the cell and a car seen from a cell and a half fills several hundred screen pixels, so
 // a fixed 4x either stretches the bonnet or wastes memory on a bus across the street. Tiers of 2, 4 and 8, with
@@ -3467,7 +3576,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     const int scaleUsed = scale < 1 ? 1 : scale;
     const bool upscaled = scaleUsed > 1;
     std::vector<unsigned int> scaled;
-    const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId) {
+    const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId, bool paintBlur) {
         if (src.empty() || w <= 0 || h <= 0)
         {
             return;
@@ -3478,6 +3587,11 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         if (upscaled)
         {
             UpscaleLanczos(&src[0], w, h, scaleUsed, &scaled);
+            if (paintBlur)
+            {
+                BlurPaintTexture(scaled, w * scaleUsed, h * scaleUsed,
+                                 PaintBlurSigma() * static_cast<float>(scaleUsed));
+            }
             pPixels = &scaled[0];
             uploadW = w * scaleUsed;
             uploadH = h * scaleUsed;
@@ -3488,14 +3602,14 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         gl.glGenerateMipmap(GL_TEXTURE_2D);
         SetSpriteTexParams(gl, upscaled);
     };
-    upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
+    upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId, true);
     if (!pEntry->mRimSource.empty() && pEntry->mRimW > 0)
     {
-        upload(pEntry->mRimSource, pEntry->mRimW, pEntry->mSourceH, &pEntry->mRimId);
+        upload(pEntry->mRimSource, pEntry->mRimW, pEntry->mSourceH, &pEntry->mRimId, false);
     }
     if (!pEntry->mEndSource.empty() && pEntry->mEndH > 0)
     {
-        upload(pEntry->mEndSource, pEntry->mSourceW, pEntry->mEndH, &pEntry->mEndId);
+        upload(pEntry->mEndSource, pEntry->mSourceW, pEntry->mEndH, &pEntry->mEndId, false);
     }
     if (!pEntry->mClassSource.empty())
     {
@@ -5257,7 +5371,7 @@ void Draw(const GLFuncs& gl)
             viewDist = sqrtf(dx * dx + dy * dy + dz * dz);
             // A map tree stands where a world tile did, so it keeps the world's drawing range instead of the game's
             // body-sprite fade: trees at the far side of a park must not disappear a few cells from the player.
-            fade = (pModel && pModel->mKind == 4) ? 1.0f : FadeAt(viewDist);
+            fade = (pModel && (pModel->mKind == 4 || instance.mAlwaysDrawn)) ? 1.0f : FadeAt(viewDist);
             if (fade <= 0.001f)
             {
                 continue;

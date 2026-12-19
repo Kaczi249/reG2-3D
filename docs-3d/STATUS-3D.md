@@ -8596,3 +8596,46 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
   detail pass, lacquer, camera in narrow passages, NPC knockdown poses, player vest, weapon skeleton, the void at the
   map edge, the HUD vehicle sprite, a Vulkan assessment, the top-down engine's stack, docs review, a MinGW Windows
   build and a code-review list of further improvements).
+
+## Turn 260 — crane mast range, pickup body, rounded screens, Schmidt tail, lacquer blur, map-edge sea, HUD car sprite
+
+- **Crane mast no longer fades at the body draw range.** The mast model (`obj_137.glb`, drawn by `AddCraneArt`) faded
+  out with `FadeAt(viewDist)` at the game's ~10.6-cell body range because the model pass fades every instance except
+  trees. `Instance` gained `mAlwaysDrawn` (new optional `Add(..., alwaysDrawn)` parameter, default false); `AddCraneArt`
+  passes true for the mast, which is placed from the crane pool rather than from the game's own sprite hook, so it
+  stays drawn at any distance. Test: `REG2_3D_TESTCRANE=<x>,<y>[,<a>]` and walk 10–20 cells away.
+- **Pickups (41 Pickup, 69 U-Jerk Truck) finished.** `build_car.py` `build_cabbox`:
+  - **Tailgate**: the flat rear wall is now a real hinged panel — a thick `PAINT` slab standing proud of the bed's
+    inner wall with a wider top lip, two `CHROME` hinges at the bottom corners, a `CHROME` handle at the top and two
+    pressed `TRIM` ribs; the inner wall stays `TRIM`.
+  - **Screens**: the cab windscreen is a rounded pane laid with `add_screen_glass_panel` (measured band, fallback
+    0.82, `glass_band_params` corners) with the sprite's centre post (`add_windscreen_split`) when
+    `windscreen_split`; the pickup's rear screen is new — two rounded panes (`add_flat_glass_pane`) split by a centre
+    pillar above the bed headboard.
+  - **Cockpit lowered**: pickup profile `height` 0.84 → 0.72 (both pickup specs and `tools/cars/vehicle_profiles.py`);
+    the cab roof drops from 0.469 to 0.402 cells, the bed rim scales with it.
+- **Rounded screens on every car.** `glass_band_params` caps a measured band at 0.90 of the half width (29, 39, 47,
+  48 had bands ≥ 1.0 that ran the glass over the roof edge). The cab-box (truck/tow/pickup/wreck-truck) and tractor
+  builders now lay their windscreens as `add_screen_glass_panel` panes with `glass_band_params` widths and rounded
+  corners instead of painting the whole raked face glass, and add the split post from `windscreen_post` (trucks, the
+  SX tractor, the Beetles, the Buggy); one-box, three-box and beetle already used the rounded panel path. All 83 car
+  models rebuilt and staged.
+- **Schmidt (36) tail finished and smoothed.** `tail_sink()` now tapers the plan smoothly from the sprite's own tail
+  section (row 87) to the tip and rounds the last centimetres in both plan and height (no flat chop, no double
+  shrink of the already-narrow last station); the teardrop cone closes onto the sunk tail. The diffuser, strakes,
+  twin exhausts and rear fins are measured off the actual tail surface (`tub_half`/`tub_h` at each station) instead
+  of one `tail_w` factor: the fins follow the sloping deck, the exhausts sit under it, and the rear lamps are placed
+  on the sunk tail through `add_lamps(..., rear_hook)` instead of floating at belt height.
+- **Lacquer paint receives a stronger blur.** `BlurPaintTexture` (models3d_draw.cpp) runs after `UpscaleLanczos` on
+  the car plan texture (not rim/end or the class map): a separable Gaussian with sigma 0.55 source texels × upload
+  scale (so the strength is identical at 2×/4×/8×), premultiplied so the silhouette stays clean. `REG2_3D_CARBLUR`
+  overrides the sigma (0 disables). This blends the magnified single sprite texels into a smooth shade gradient.
+- **HUD car preview skips the car the player is in.** `frame3d.cpp` no longer calls `NoteTppCar` for the car matching
+  the player ped's `get_car()`, so aiming the TPP camera at your own ride does not draw its sprite above the radar.
+- **Map edge: open sea.** `world3d.cpp` `EnsureOcean` builds a flat water ring around the 256×256 level at the level's
+  own `sWaterSurfaceZ` (rebuilt when a level changes, freed in `Reset`), textured with a water tile of that level and
+  drawn through the same water shader/reflection as the ponds, reaching 600 cells so the fog dissolves it into the
+  horizon — the void left by the removed border wall now reads as water.
+- **Still open** (see [NEXT-PLAN.md](./NEXT-PLAN.md)): wheels/arches audit, per-car sprite detail pass, camera in
+  narrow passages, NPC down states, player vest, weapon skeleton, Vulkan/stack review answers, MinGW build, docs
+  review and the code-review recommendations.

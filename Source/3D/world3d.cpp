@@ -192,6 +192,12 @@ GLuint sVao;
 GLuint sGroundVbo;
 GLuint sGroundVao;
 int sGroundCount;
+// The sea beyond the level's edge: one flat water ring at the level's water height, so the void where the border
+// wall used to stand reads as open water to the horizon.
+GLuint sOceanVbo;
+GLuint sOceanVao;
+int sOceanCount;
+float sOceanBuiltZ = -2000.0f;
 // The tile the empty cells are paved with: the game has no art for them, so the widest road/courtyard tile of the
 // level stands in. Zero when the bake found none, and then the plane falls back to a flat shade.
 GLuint sVoidTexture;
@@ -509,7 +515,64 @@ bool EnsureProgram(const GLFuncs& gl)
     sReady = true;
     return true;
 }
+
 } // namespace
+
+// Builds (or rebuilds, after a level change) the sea ring at height z: the four rectangles around the 256x256
+// level, reaching 600 cells out so the fog takes the edge into the horizon. Tiles repeat every four cells.
+static void EnsureOcean(const GLFuncs& gl, float z)
+{
+    if (sOceanVao && sOceanBuiltZ == z)
+    {
+        return;
+    }
+    if (!sOceanVao)
+    {
+        gl.glGenVertexArrays(1, &sOceanVao);
+        gl.glGenBuffers(1, &sOceanVbo);
+    }
+    const float lo = -600.0f;
+    const float hi = 856.0f;
+    const float rects[4][4] = {
+        {lo, lo, 0.0f, hi},     // west of the city
+        {256.0f, lo, hi, hi},   // east
+        {0.0f, lo, 256.0f, 0.0f}, // south
+        {0.0f, 256.0f, 256.0f, hi}, // north
+    };
+    std::vector<Vertex> verts;
+    for (int r = 0; r < 4; r++)
+    {
+        const float x0 = rects[r][0], y0 = rects[r][1], x1 = rects[r][2], y1 = rects[r][3];
+        const auto v = [&](float x, float y) {
+            Vertex out;
+            out.mPos[0] = x;
+            out.mPos[1] = y;
+            out.mPos[2] = z;
+            out.mNrm[0] = 0.0f;
+            out.mNrm[1] = 0.0f;
+            out.mNrm[2] = 1.0f;
+            out.mUv[0] = x * 0.25f;
+            out.mUv[1] = y * 0.25f;
+            return out;
+        };
+        const Vertex quad[6] = {v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y0), v(x1, y1), v(x0, y1)};
+        verts.insert(verts.end(), quad, quad + 6);
+    }
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0], GL_DYNAMIC_DRAW);
+    sOceanCount = static_cast<int>(verts.size());
+    gl.glBindVertexArray(sOceanVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    gl.glEnableVertexAttribArray(1);
+    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glEnableVertexAttribArray(2);
+    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glBindVertexArray(0);
+    sOceanBuiltZ = z;
+}
 
 void BeginCapture()
 {
@@ -1376,6 +1439,14 @@ void Reset()
     // The paving texture went with the rest: leaving the old id behind made the floor pass bind a deleted name, which
     // is a driver-side crash rather than a stuck texture.
     sVoidTexture = 0;
+    if (sGl && sOceanVao)
+    {
+        sGl->glDeleteBuffers(1, &sOceanVbo);
+        sGl->glDeleteVertexArrays(1, &sOceanVao);
+    }
+    sOceanVao = 0;
+    sOceanVbo = 0;
+    sOceanBuiltZ = -2000.0f;
     sReady = false;
     sFailed = false;
     TilesUploaded = 0;
@@ -2805,6 +2876,34 @@ void Draw(const GLFuncs& gl)
     float waterState = -1.0f;
     bool offsetState = false;
     gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
+    // The open sea beyond the map edge: a flat water ring at the level's own water surface height, drawn with the
+    // same water material and tile as the ponds, so the edge of the city reads as water to the horizon instead of
+    // the void the removed border wall left behind.
+    if (!shadowPass && !lampPass && !reflectionPass && sWaterSurfaceZ > -100.0f)
+    {
+        const void* pWaterKey = nullptr;
+        for (size_t i = 0; i < sBatchWater.size(); i++)
+        {
+            if (sBatchWater[i] && sTextures.find(sBatchTexture[i]) != sTextures.end())
+            {
+                pWaterKey = sBatchTexture[i];
+                break;
+            }
+        }
+        if (pWaterKey)
+        {
+            EnsureOcean(gl, sWaterSurfaceZ);
+            gl.glUniform1f(uAlphaTest, 0.0f);
+            gl.glUniform1f(uWater, 1.0f);
+            gl.glBindTexture(GL_TEXTURE_2D, sTextures[pWaterKey]);
+            gl.glBindVertexArray(sOceanVao);
+            gl.glDrawArrays(GL_TRIANGLES, 0, sOceanCount);
+            gl.glBindVertexArray(sVao);
+            boundTexture = static_cast<GLuint>(~0u);
+            alphaTestState = -1.0f;
+            waterState = -1.0f;
+        }
+    }
     // The water's mirror holds what the water shows: a blurred, wave-warped copy seen only where the surface is in
     // view, so the far half of the city and the thin cut-out decorations are left out of it. The mirror pass was the
     // frame's second scene (measured at a third of the frame with REG2_3D_PROF); a reach of sixty cells covers every
