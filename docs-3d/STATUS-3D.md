@@ -8970,3 +8970,28 @@ The user's list from the end of turn 259 with what the sessions since then found
 - Rejected by the guards and left on the table band: Shark 18 and Pickup 41 (their dark runs are bonnet shadows —
   23 % and 13 % of the body, and 6 % and 5 % away from the table offset), Panto 16 and Wreck 1 73 (bands with no
   glass the classifier agrees with).
+
+## Turn 268 — the car crusher and the stair roadblock get their own models
+
+- **What the user still saw as billboards** near the crane: the car crusher's press and housing
+  (`crusher_piston_142`, `crusher_piston_base_150`) and the roadblock by the stairs (`roadblock_21`). Their art is
+  top-down only (one fixed frame each: piston 1.00 × 0.88 cells, housing 0.66 × 0.72, roadblock 0.50 × 0.28), so
+  standing the card up was never going to read as a press or a barrier.
+- **New builder: `tools/models/blender/build_props.py`** — one run writes all three, taken from the dumped atlases
+  (`REG2_3D_DUMPATLAS` → `tools/atlas/build_atlases.py`):
+  - `obj_142.glb` (252 tri, 1.00 × 0.51 × 0.91 cells): dark teal body, the two pinkish guide rails the sprite
+    draws along the sides, a grey ram face at the front and the yellow hazard chevron on the far end;
+  - `obj_150.glb` (132 tri, 0.66 × 0.42 × 0.81): the arched housing with the warning-bar plate (grey plate, three
+    yellow bars) on its open side and a grey foot at each flank;
+  - `obj_21.glb` (168 tri, 0.50 × 0.33 × 0.26): red/white striped bar 5 stripes wide on two white legs with grey
+    feet, the bar sitting in the game's own 0.28-cell footprint.
+- **The sprite hook gives them the models** (`Source/3D/frame3d.cpp`, the same place the phone and the traffic
+  light are mapped): `FindObject(142)` / `FindObject(150)` / `FindObject(21)`; the sprite is hidden and the model
+  drawn at the object's own rotation. `[objdbg]` names them (`crusher piston`, `crusher base`, `roadblock`).
+- **New test hook `REG2_3D_TESTOBJ=<idx>[,<idx>…]`** (up to 8): spawns those game objects in a row in front of the
+  camera, because the starting district has none of them in its pool (its `REG2_3D_POOLDBG` list carries 139/141
+  crane parts only). Verified with `REG2_3D_TESTOBJ=142,150,21 REG2_3D_OBJDBG=1` in a hidden run: all three spawn,
+  `[objdbg] object 142 drawn as crusher piston model 85`, `150 → crusher base model 86`, `21 → roadblock model 88`,
+  and the top-down 3D shot shows the three props sitting on the map and casting their shadows.
+- `tools/models/modelsheet.py --models assets/models/objects` renders the new props next to the older ones (7
+  models, sizes above); the rest of the 173 object sprites stay billboards.

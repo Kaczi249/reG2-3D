@@ -124,6 +124,11 @@ its position, angle and identifier from the same call that would have drawn the 
   `obj_170.glb` (the housing with its three lenses — no post: the signal hangs on the gantry) and
   `traffic_light_lighting_255` → `obj_255.glb` (the lit lens, colour from sprite 549/550/551, placed by offset
   0/1/2 = red/green/amber); `light_165` is a light object (invisible), not a signal;
+- **the car crusher and the stair roadblock** (turn 268): `crusher_piston_142` → `obj_142.glb` (the press: two
+  guide rails, the ram face and the yellow hazard chevron the sprite paints), `crusher_piston_base_150` →
+  `obj_150.glb` (the arched housing with its warning-bar plate and a foot at each side), `roadblock_21` →
+  `obj_21.glb` (the red/white striped bar on two legs). Top-down art only, one fixed shape each, so the sprite is
+  replaced outright rather than stood up as a billboard;
 - **trees from the map** (turn 172): GTA2 builds a tree from block volumes — 2×2 cells of flat "caps" with
   cut-out branch art (e.g. `bil` tiles 219/220, `wil` 856/849) and sloped crown blocks above them.
   The bake recognises those blocks (`tileIsFoliage` from the pixels alone: dark olive green, less than half of
@@ -476,7 +481,9 @@ the project must be configured from scratch.
 ```
 reG2-3D/assets/models/cars/              83 cars (car_NNN.glb) + index.json (tool mapping)
 reG2-3D/assets/models/peds/              3 peds (ped_000/158/316.glb) + ped_index.json
-reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_170.glb + obj_255.glb (traffic lights)
+reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_137.glb (crane mast),
+                                         obj_142.glb + obj_150.glb (crusher), obj_21.glb (roadblock),
+                                         obj_170.glb + obj_255.glb (traffic lights)
 reG2-3D/assets/models/vegetation/        3 trees (tree_0..2.glb), 2 bushes (bush_0..1.glb)
 reG2-3D/assets/atlases/car.rgba          car sprite sheet read directly by the 3D renderer
 reG2-3D/assets/atlases/ped.rgba          pedestrian sprite sheet read directly by the 3D renderer
@@ -1134,6 +1141,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_POOLDBG=1` | the whole level object pool (`gObject_2C_Pool`): count per sprite type and per `object idx` |
 | `REG2_3D_TESTBUSH=1` | creates a `bush_11` object in front of the camera — checking the bush-to-model replacement |
 | `REG2_3D_TESTPHONE=1` | creates a `blue_phone_not_ringing_163` object in front of the camera — checking the booth model and that the handset does not glow in the non-ringing state |
+| `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |
 | `REG2_3D_PHONEDBG=1` | prints once per unique combination (object, sprite, palette, remap) the booth colours sampled from the sprite (`frame`, `handset`) and the `ringing`/`glow` state |
 | `REG2_3D_MAPOBJS=1` | list of map objects (`mpMapObjects`) and map object definitions (`mapobjinfo`: sprite, frames, size in cells) |
 | `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground) |
@@ -1951,7 +1959,7 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
 | water | `Source/3D/scene_shader.cpp` (`SceneWater`, `WaterSpecularMap`) + both passes | done (isotropic wave puffs from a noise map, Fresnel + sky reflection; in 3D a planar mirror of the world on unit 9; modern mode only) |
 | over-the-shoulder camera + turning the character to the crosshair | `Source/3D/frame3d.cpp` | done (GTA III framing, wall and floor collision, mouse, `V`, `REG2_3D_NOMOUSE` for tests) |
 | camera like in GTA SA | `Source/3D/frame3d.cpp`, `port/src/twin_stick.cpp` | done (turn 245): standing — the mouse **rotates the view around the character** (the body keeps `mRotation`, turns to the crosshair only when attacking), walking — the body follows the key direction in the camera frame |
-| object and pickup models (173 sprites) | `assets/models/objects/`, `tools/models/blender/build_*.py` | partially: phone booth (`obj_0`), traffic lights (`obj_170` + `obj_255`, turn 240); the rest as billboards |
+| object and pickup models (173 sprites) | `assets/models/objects/`, `tools/models/blender/build_*.py` | partially: phone booth (`obj_0`), traffic lights (`obj_170` + `obj_255`, turn 240), crane mast (`obj_137`), crusher pistons and housings (`obj_142` + `obj_150`) and the roadblock (`obj_21`), turn 268; the rest as billboards |
 | HUD over the 3D layer in TPP | `Source/3D/pass3d.cpp` (`Compose`) | done |
 | NPCs and street traffic as models | `Source/sprite.cpp` → `PortFrame3D::HideSprite` | done (the whole sprite layer, logic shared with top-down) |
 | shadows under models | none | to do (shadow map in the new pipeline) |

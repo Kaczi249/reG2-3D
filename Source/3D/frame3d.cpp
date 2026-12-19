@@ -5546,11 +5546,19 @@ bool HideSprite(void* pSprite)
             const bool phone = IsPhoneObject(objectIdx);
             const bool trafficHull = objectIdx == objects::traffic_light_hull_170;
             const bool trafficLamp = objectIdx == objects::traffic_light_lighting_255;
+            // The car crusher's four pistons and their housings, and the roadblock at the stairs: top-down art only,
+            // the same shape in every frame, so a 3D prop stands in for the sprite.
+            const bool crusherPiston = objectIdx == objects::crusher_piston_142;
+            const bool crusherBase = objectIdx == objects::crusher_piston_base_150;
+            const bool roadblock = objectIdx == objects::roadblock_21;
             const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
                               : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
                               : phone                                 ? PortModels3D::FindObject(0)
                               : trafficHull                           ? PortModels3D::FindObject(170)
                               : trafficLamp                           ? PortModels3D::FindObject(255)
+                              : crusherPiston                         ? PortModels3D::FindObject(142)
+                              : crusherBase                           ? PortModels3D::FindObject(150)
+                              : roadblock                             ? PortModels3D::FindObject(21)
                                                                       : -1;
             if (model >= 0)
             {
@@ -5565,6 +5573,9 @@ bool HideSprite(void* pSprite)
                                 phone         ? "phone"
                                 : trafficHull ? "traffic hull"
                                 : trafficLamp ? "traffic lamp"
+                                : crusherPiston ? "crusher piston"
+                                : crusherBase ? "crusher base"
+                                : roadblock ? "roadblock"
                                               : "bush",
                                 model, ToF(p->mXy.x), ToF(p->mXy.y));
                     }
@@ -7216,6 +7227,42 @@ void PresentTpp()
                 gObject_5C->NewPhysicsObj(objects::blue_phone_not_ringing_163, Fix16(x), Fix16(y), fz, Ang16(0));
             LogLine("[render3d] test phone: %s at %.2f %.2f z %.2f\n", pPhone ? "spawned" : "refused", x, y,
                     ToF(fz));
+        }
+    }
+    // REG2_3D_TESTOBJ=<idx>[,<idx>...]: puts those game objects in a row in front of the camera, so a prop model
+    // can be checked where its own level does not have it in the pool (the crusher's pistons, the stair roadblock).
+    if (const char* pTestObj = getenv("REG2_3D_TESTOBJ"))
+    {
+        static bool sSpawnedObj;
+        if (!sSpawnedObj && gObject_5C && gMap_0x370 && *pTestObj)
+        {
+            sSpawnedObj = true;
+            int slot = 0;
+            const char* p = pTestObj;
+            while (*p && slot < 8)
+            {
+                const int idx = atoi(p);
+                while (*p && *p != ',')
+                {
+                    p++;
+                }
+                if (*p == ',')
+                {
+                    p++;
+                }
+                if (idx <= 0)
+                {
+                    continue;
+                }
+                const float off = (static_cast<float>(slot) - 0.5f) * 1.6f;
+                const float x = focus.mX + camera.mFwd.mX * 2.2f + camera.mRight.mX * off;
+                const float y = focus.mY + camera.mFwd.mY * 2.2f + camera.mRight.mY * off;
+                const Fix16 fz = gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y));
+                Object* pObj = gObject_5C->NewPhysicsObj(idx, Fix16(x), Fix16(y), fz, Ang16(0));
+                LogLine("[render3d] test obj %d: %s at %.2f %.2f z %.2f\n", idx, pObj ? "spawned" : "refused", x, y,
+                        ToF(fz));
+                slot++;
+            }
         }
     }
     if (getenv("REG2_3D_TESTFX"))
