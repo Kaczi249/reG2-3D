@@ -7908,7 +7908,7 @@ void PresentTpp()
     // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
     // this frame's shadow depth passes (the casters) and then its colour pass.
     PortPass3D::BeginModelCapture();
-    // Turn 306: in Vulkan-only mode (REG2_3D_VULKANFRAME=1, the default once the Vulkan path is finished) the GL 3D
+    // Turn 306: in Vulkan-only mode (the default since turn 341, REG2_3D_VULKANFRAME=0 turns it off) the GL 3D
     // passes only feed the capture — the world, the model and sprite cards, the sky and the GL post pass are not
     // rasterised, and the Vulkan picture is the 3D frame. Sampled once, so every pass of this frame agrees.
     const bool vkOnly = PortPass3D::VulkanOnly();
@@ -8214,7 +8214,7 @@ void PresentTpp()
         const ProfScope prof(sProfTiming ? kProfCompose : -1);
         PortPass3D::Compose(pRenderer);
     }
-    // V4's per-frame composite (REG2_3D_VULKANFRAME=1): the Vulkan picture of this frame replaces the GL 3D picture
+    // V4's per-frame composite (default since turn 341): the Vulkan picture of this frame replaces the GL 3D picture
     // in the game's target, before the game draws the HUD over it.
     PortPass3D::CompositeVulkanFrame(pRenderer);
     if (sProfTiming)

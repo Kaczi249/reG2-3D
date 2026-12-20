@@ -202,11 +202,11 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance);
 // Turn 306: advances the motion blur's previous camera without drawing the GL post pass (Vulkan-only mode).
 void AdvancePostCamera();
 void Compose(GLRenderer* pRenderer);
-// V4's per-frame composite (REG2_3D_VULKANFRAME=1 with REG2_3D_VULKAN=1): the Vulkan picture of this frame is
-// drawn into the game's target over the GL one, with the same present draw Compose uses. No-op when the frame was
-// not rendered by the Vulkan backend.
+// V4's per-frame composite (on by default on a desktop since turn 341; REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0
+// turns it off): the Vulkan picture of this frame is drawn into the game's target over the GL one, with the same
+// present draw Compose uses. No-op when the frame was not rendered by the Vulkan backend.
 void CompositeVulkanFrame(GLRenderer* pRenderer);
-// Turn 306: one renderer at a time. With the per-frame Vulkan path on (REG2_3D_VULKANFRAME=1) only the Vulkan
+// Turn 306: one renderer at a time. With the per-frame Vulkan path on only the Vulkan
 // backend draws the 3D picture: the GL passes still walk this frame's world, models and sprites to feed the capture
 // the Vulkan shot replays, but nothing is rasterised on GL — no world, no models, no sky, no GL post pass. True from
 // the frame after the Vulkan shot first produced a valid picture, so a first frame (or one after a Vulkan failure)

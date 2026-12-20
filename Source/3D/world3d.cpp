@@ -153,8 +153,28 @@ bool sPickMarkerSet = false;
 // A copy of every batch's vertices, so a pick can name the batch a triangle belongs to instead of guessing from its
 // bounding box. 26 MB, and only a run that asks for a pick pays it.
 std::vector<std::vector<Vertex> > sBatchVerts;
+// Whether the CPU copies of the level's vertices and tile pixels are kept for the Vulkan world pass. Turn 341: kept
+// by default on a desktop — the per-frame Vulkan path is the default and draws from them; REG2_3D_VULKAN=0 (or a
+// phone, or a build without the Vulkan backend) keeps the GL path's behaviour and frees them once the VBOs hold the
+// geometry.
+bool VulkanRetainOn()
+{
+    static const bool sOn = [] {
+        const char* pSwitch = getenv("REG2_3D_VULKAN");
+        if (pSwitch && *pSwitch)
+        {
+            return atoi(pSwitch) != 0;
+        }
+#if defined(__ANDROID__) || !defined(REG2_VK3D)
+        return false;
+#else
+        return true;
+#endif
+    }();
+    return sOn;
+}
 // The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the CPU copy of the level's vertices (shared with the pick path)
-// and the tile pixels, kept only when the run starts with REG2_3D_VULKAN.
+// and the tile pixels (VulkanRetainOn).
 bool sVulkanData;
 std::map<const void*, int> sVulkanTileIndex;
 std::vector<std::vector<unsigned int> > sVulkanTilePixels;
@@ -369,7 +389,7 @@ bool EnsureProgram(const GLFuncs& gl)
     {
         return false;
     }
-    sVulkanData = getenv("REG2_3D_VULKAN") != nullptr;
+    sVulkanData = VulkanRetainOn();
     sVulkanGround.clear();
     const std::string vs = WithIncludes(kVS);
     const std::string fs = WithIncludes(kFS);
@@ -1549,8 +1569,8 @@ bool Build(const GLFuncs& gl, TileLoader loader)
 {
     DumpTrianglesNear();
     sGl = &gl;
-    // REG2_3D_VULKAN (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
-    sVulkanData = sVulkanData || getenv("REG2_3D_VULKAN") != nullptr;
+    // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
+    sVulkanData = sVulkanData || VulkanRetainOn();
     sVulkanTileIndex.clear();
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();

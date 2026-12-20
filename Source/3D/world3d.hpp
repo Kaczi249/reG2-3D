@@ -94,7 +94,8 @@ Stats GetStats();
 int CapturedCount();
 
 // The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the level's batches and tile pixels as the CPU copy retained when
-// the run is started with REG2_3D_VULKAN — the GL path frees its CPU copy once the VBOs hold the geometry. A vertex is
+// the Vulkan path is on (default on a desktop since turn 341; REG2_3D_VULKAN=0 turns it off) — the GL path frees its
+// CPU copy once the VBOs hold the geometry. A vertex is
 // the world's own 8-float format (position, normal, uv); a tile is RGBA8 exactly as the game's tile cache holds it.
 struct VulkanVertex
 {

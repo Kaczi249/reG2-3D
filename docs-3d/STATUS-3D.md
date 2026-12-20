@@ -8896,8 +8896,9 @@ The user's list from the end of turn 259 with what the sessions since then found
     attachment written with `gl_FragCoord.z`); **turn 340** implemented it (the world pass writes attachment 1 with
     `gl_FragCoord.z` through `REG2_OUT_COLOUR`, the post samples that at binding 1) and found the real noise source —
     the world colour image had no `VK_IMAGE_USAGE_SAMPLED_BIT`: `vkpost`/`glpost` 2.74/255 instead of 105.9 noise;
-    Vulkan-by-default on Windows is no longer blocked by the picture, only by the default switch itself (queue item 4
-    in [VULKAN-3D.md](./VULKAN-3D.md)).
+    **turn 341** made the Vulkan per-frame path the default on desktop (`VulkanFramePath()` + `VulkanRetainOn()`
+    default on, `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` revert, `PortVk3D::Init()` failure keeps GL). Left on
+    the queue: the GL 3D passes retired (queue item 4 in [VULKAN-3D.md](./VULKAN-3D.md)).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -11527,3 +11528,24 @@ documentation up to date with the code.
   no regression from the change itself.
 - **Docs**: `VULKAN-3D.md` (turn 340 paragraph, queue item 4 unblocked, handoff state), `README-3D.md`
   (`REG2_3D_VKPOSTFLAT` now an A/B on the R32 path, the post pass's depth source), `PLAN-3D.md`, open item 21.
+
+## Turn 341 — the Vulkan per-frame path is the default on desktop (`REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` default on)
+
+- **What changed**: turn 340 fixed the Windows frame picture, so the default switch followed. `PortPass3D::VulkanFramePath()`
+  ([pass3d.cpp](../Source/3D/pass3d.cpp)) and the `sVulkanData` CPU-copy retention (`VulkanRetainOn()`,
+  [world3d.cpp](../Source/3D/world3d.cpp)) now default **on** for desktop builds with `REG2_VK3D` and **off** on
+  Android / a build without the backend. A set switch always wins (`REG2_3D_VULKAN=0`, `REG2_3D_VULKANFRAME=0`),
+  unset falls back to the platform default. `VulkanFramePath()` also returns `PortVk3D::Init()`'s cached answer, so a
+  machine with no Vulkan device keeps the GL path and pays nothing for the capture feed the Vulkan shot replays.
+  `REG2_3D_VULKAN=0` = the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake);
+  `REG2_3D_VULKANFRAME=0` = Vulkan data retained (`vkworld`/`vkpost` commands work) but the frame drawn on GL.
+- **Handoff comments/logs**: `frame3d.cpp`, `pass3d.hpp`, `world3d.hpp`, the "no retained world geometry" log in
+  `vk3d.cpp` now name the default and the switches that turn it off.
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, environment with only `REG2_3D_HIDDEN/NOKEY/API`):
+  the frame path is the one rendering — TPP `shot` = the Vulkan post picture under the HUD, `vkpost` answers without
+  any `REG2_3D_VULKAN*=1`, `vkpost`/`glpost` **0.64–2.83/255**, TPP 18–20 fps on the CPU-loaded box (GL path 93–133 fps
+  the same hour), top-down view 140 fps (upstream GL, unaffected). `REG2_3D_VULKAN=0`: GL path 93–95 fps, `vkpost`
+  answers `err vkpost`. `REG2_3D_VULKANFRAME=0`: GL frame 89–133 fps, `vkpost` still works. Note: the frame path is
+  still slower than the GL path on Windows until the GL 3D passes are retired / the shared frame works.
+- **Docs**: `VULKAN-3D.md` (turn 341 paragraph, queue item 4, handoff state), `README-3D.md`
+  (`REG2_3D_VULKAN`, `REG2_3D_VULKANFRAME`, the vk* comparison note), `PLAN-3D.md`, open item 21.

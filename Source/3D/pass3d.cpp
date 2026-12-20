@@ -131,12 +131,36 @@ bool PostEnabled()
     return sOn;
 }
 
-// V4's per-frame composite (REG2_3D_VULKANFRAME=1): every 3D frame is rendered by the Vulkan backend and its picture
-// is put into the GL frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and
-// shadow capture the Vulkan shot replays (V5 retires them). Needs REG2_3D_VULKAN=1 too, which retains the world data.
+// V4's per-frame composite: every 3D frame is rendered by the Vulkan backend and its picture is put into the GL
+// frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and shadow capture
+// the Vulkan shot replays (V5 retires them). Turn 341: on by default on a desktop (both switches default on there,
+// REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0 keeps the GL 3D passes); a phone opts in with REG2_3D_VULKANFRAME=1 and
+// REG2_3D_VULKAN=1, which also retains the world data the backend draws from. False when the machine has no Vulkan
+// device (PortVk3D::Init) or the build has no Vulkan backend, so the GL path runs without the capture feed.
 bool VulkanFramePath()
 {
-    static const bool sOn = getenv("REG2_3D_VULKANFRAME") != nullptr && getenv("REG2_3D_VULKAN") != nullptr;
+    static const bool sOn = [] {
+#if defined(__ANDROID__) || !defined(REG2_VK3D)
+        const bool sDefaultOn = false;
+#else
+        const bool sDefaultOn = true;
+#endif
+        const char* pFrame = getenv("REG2_3D_VULKANFRAME");
+        const char* pVulkan = getenv("REG2_3D_VULKAN");
+        const bool frameOn = (pFrame && *pFrame) ? atoi(pFrame) != 0 : sDefaultOn;
+        const bool vulkanOn = (pVulkan && *pVulkan) ? atoi(pVulkan) != 0 : sDefaultOn;
+        if (!(frameOn && vulkanOn))
+        {
+            return false;
+        }
+        // A machine with no Vulkan device keeps the GL path without paying for the capture feed the Vulkan shot
+        // replays: Init is tried once and its answer cached.
+#if defined(REG2_VK3D)
+        return PortVk3D::Init();
+#else
+        return false;
+#endif
+    }();
     return sOn;
 }
 

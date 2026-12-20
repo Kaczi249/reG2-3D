@@ -2994,7 +2994,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const int batchCount = PortWorld3D::VulkanBatchCount();
     if (batchCount <= 0)
     {
-        Log("no retained world geometry (start the run with REG2_3D_VULKAN=1)");
+        Log("no retained world geometry (the Vulkan path is off: REG2_3D_VULKAN=0 or a phone)");
         return false;
     }
     // V2: the captured GL model draws and sprite quads (vk_models.cpp) drawn after the world in the colour pass.
@@ -5480,7 +5480,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const int tileCount = PortWorld3D::VulkanTileCount();
     if (PortWorld3D::VulkanBatchCount() <= 0)
     {
-        Log("no retained world geometry (start the run with REG2_3D_VULKAN=1)");
+        Log("no retained world geometry (the Vulkan path is off: REG2_3D_VULKAN=0 or a phone)");
         return false;
     }
     const bool wantFar = params.mFrame[10][3] > 0.0f;
