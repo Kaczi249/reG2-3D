@@ -3664,7 +3664,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorImageInfo imageInfo = {o.mPostColourSampler, o.mColourView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkDescriptorImageInfo depthInfo = {o.mPostDepthSampler, o.mDepthView,
+            // Turn 336: REG2_3D_VKPOSTFLAT=1 binds the colour image in place of the depth image — the A/B that says
+            // whether the Windows vkpost noise is the depth sample (the depth maps sample fine in the world pass),
+            // it is the plain sampler2D read of a D32_SFLOAT image in this driver.
+            VkDescriptorImageInfo depthInfo = {o.mPostDepthSampler,
+                                               getenv("REG2_3D_VKPOSTFLAT") ? o.mColourView : o.mDepthView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorBufferInfo postParamsInfo = {o.mPostParamsBuffer, 0, postBytes};
             VkWriteDescriptorSet postWrites[3] = {};

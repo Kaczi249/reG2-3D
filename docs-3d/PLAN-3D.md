@@ -426,3 +426,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 335: capture's texture-binding queries — ModelActiveTexture/ModelBindTexture track the active unit and each unit's
   binding in models3d_draw.cpp, CaptureModelDraw reads the tracked array (no GL calls in the capture any more);
   capture 2.0 → 1.0 ms, [prof] passes 5.0-5.6 → 3.2-3.7 ms, fps 42-45 → 47-50.
+- 336: Windows vkpost noise pinned on the D32_SFLOAT depth sample — REG2_3D_VKPOSTFLAT=1 (colour view as depth) gives a
+  coherent picture with no noise; blocks Vulkan-by-default on Windows; next: sample a colour-format linear depth
+  written by the world pass instead of the depth attachment.

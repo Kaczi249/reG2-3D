@@ -11419,3 +11419,19 @@ documentation up to date with the code.
   (1–3/255, the sprite/timing residue), no failures.
 - **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`, open item 21.
 
+## Turn 336 — the Windows `vkpost` noise pinned on the depth sample (blocks Vulkan-by-default on Windows)
+
+- **What.** `vkpost` (the V4 post pass, the frame path's picture) is noise on Windows while `vkworld`/`vkmodels` are
+  1.2–1.4/255 against GL. New switch `REG2_3D_VKPOSTFLAT=1` binds the colour view in place of the depth view in the
+  post set. **Result**: the output becomes a coherent (blown-out, flare-like) picture with **no noise** — the colour
+  sample and the post pass itself are fine, and the noise is the plain `sampler2D` read of the `D32_SFLOAT` depth
+  image in AMD's Windows driver. (The depth maps sample fine inside the world pass; the post pass's depth view,
+  `VK_IMAGE_USAGE_SAMPLED_BIT`, `DEPTH` aspect, NEAREST sampler and the `DEPTH_STENCIL_ATTACHMENT_OPTIMAL →
+  SHADER_READ_ONLY_OPTIMAL` barrier all look right for RADV.)
+- **Next step for it**: stop sampling the depth format — write linear view depth into a second `R32_SFLOAT` colour
+  attachment (or a `R8G8B8A8`-encoded depth) in the world pass and sample that as colour; the post shader only reads
+  `texture(uDepth, uv).r`.
+- **Why it matters now**: the per-frame Vulkan picture is the post target, so making Vulkan the default on Windows
+  needs this fixed first (the readback composite shows the same noise).
+- **Docs**: `README-3D.md` (`REG2_3D_VKPOSTFLAT`), `VULKAN-3D.md`, `PLAN-3D.md`.
+

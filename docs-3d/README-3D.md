@@ -2219,6 +2219,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_VKCASTDBG=1` | debug (turn 315): prints how many of the captured sprite cards and model draws each Vulkan shadow pass draws (0 of 1173 models was the pre-turn-315 bug: the caster group was never set) |
 | `REG2_3D_VKCAPDBG=1` | debug (turn 333): per captured frame, the model draws and the milliseconds spent in the capture (`[vkcapture] frame N: D draws, T ms`) — the GL capture loop the frame path feeds in Vulkan-only mode |
 | `REG2_3D_GLEXT=1` | debug (turn 334): prints the GL version/renderer and whether the cross-API extensions the Vulkan shared frame needs exist (`GL_EXT_memory_object`, `…_fd`, `…_win32`, `GL_EXT_semaphore…`) |
+| `REG2_3D_VKPOSTFLAT=1` | debug (turn 336): the Vulkan post set binds the colour image instead of the depth image — the A/B that showed the Windows `vkpost` noise is the `D32_SFLOAT` sample in AMD's driver |
 | `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
 | `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
