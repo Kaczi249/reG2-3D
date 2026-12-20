@@ -1687,6 +1687,16 @@ and along the car, and for lamps, grilles, mirrors and details also the **contou
 normalized to the car width in that row; the generator (`build_car.py`) turns this into thin solids of that
 shape (`add_contour_part`), not boxes.
 
+**Measured lamps and grille on the body (turn 352).** The outlines now sit on the car's surface, not at the sprite row's
+own height: `add_lamps(..., surface=tub_height)` passes the bonnet/boot centre-line (`tub_height(z) = belt·(0.86 +
+0.14·sin πt)`) into `add_contour_part_sym`, which lays the lens at `surface(z) − h/4 .. +3h/4` with `lens_h =
+min(lamp_h, 0.018)`. Before, the measured lamps used `lamp_y` straight from the sprite and were buried inside the
+nose/boot panels, so a three-box car only ever showed the generic LAMP/TRIM boxes. `build_threebox` now draws that nose
+LAMP bar and the tail LAMP box only when the car has no measured lamps at that end (`measured_parts(front)`: the two
+biggest lamp contours with a profile), replaces the TRIM grille box with the measured `parts.grille.profile` contour on
+the surface (chrome/trim, `not fastback` — A-Type 42 and Z-Type 70 keep the Zaton nose), and adds a rear number plate
+(`add_plate` at the tail) where the removed cream tail box used to read as one. Hypercars keep their own nose.
+
 The analyser also finds small elements on the upper panels: bright/chrome **ornaments** (decorations, signboards) and
 dark **vents** (wide patches on the bonnet/roof/boot). `tools/cars/cars.py --dump-spec` saves the result in
 `spec["parts"]`; `build_car.py` uses it for lamps (outline from the mask instead of default boxes), bumpers (width,

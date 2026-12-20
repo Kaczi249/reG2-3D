@@ -1744,13 +1744,22 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
                      half_scale=half_scale, surface=surface, half_at_y=half_at_y)
 
 
-def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None):
+def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None):
+    """`surface(z)` is the body's own top at z (a bonnet/boot/tail lid). Given, a measured lamp is laid where the
+    sprite paints it, resting on that surface — a lens lying on the bonnet's front corner instead of a plate at one
+    fixed height (which the body's own lid covered: the measured corner headlights of the saloons never showed).
+    Without it the measured lamps keep the old placement at `lamp_y`, for the boxy bodies whose measured lamp is
+    already on their flat bonnet."""
     if skipped("lamps"):
         return
     measured_lamps = PART_INFO.get("lamps") or []
     front_parts = sorted([l for l in measured_lamps if l.get("front")], key=lambda l: -l.get("area", 0))[:2]
     rear_parts = sorted([l for l in measured_lamps if not l.get("front")], key=lambda l: -l.get("area", 0))[:2]
     lamp_h = max(0.022, width * 0.05)
+    # On a surface the lens stands a touch proud of the paint: the sprite already paints the bright lamp there, the
+    # geometry only has to catch the light.
+    lens_h = min(lamp_h, 0.018)
+
     def round_lamp(rec, material, face):
         """A round lamp the sprite draws as a disc (carparts: lamps[].shape == "round"): a dome at the measured spot
         instead of a contour of a pixelated circle, which reads as a small blocky square on the nose."""
@@ -1762,29 +1771,34 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None):
         cz = -(length * 0.5 - depth * 1.15) if face < 0.0 else (length * 0.5 - depth * 1.15)
         lamp_dome((cx, lamp_y, cz), w, w * 0.9, depth, material, face=face)
 
+    def measured_lamp(rec, material, half_override):
+        profile = rec.get("profile") or []
+        if surface is not None:
+            if len(profile) >= 2:
+                add_contour_part_sym(profile, lamp_y, lens_h, material, half_override=half_override, surface=surface)
+                return True
+            return False
+        if rec.get("shape") == "round":
+            round_lamp(rec, material, -1.0 if material == LAMP else 1.0)
+            return True
+        if len(profile) >= 2:
+            add_contour_part_sym(profile, lamp_y, lamp_h, material, half_override=half_override)
+            return True
+        return False
+
     front_done = False
     if front_hook is not None:
         front_hook()
         front_done = True
     for rec in ([] if front_hook is not None else front_parts):
-        profile = rec.get("profile") or []
-        if rec.get("shape") == "round":
-            round_lamp(rec, LAMP, -1.0)
-            front_done = True
-        elif len(profile) >= 2:
-            add_contour_part_sym(profile, lamp_y, lamp_h, LAMP, half_override=end_half_front * 0.95)
+        if measured_lamp(rec, LAMP, end_half_front * 0.95):
             front_done = True
     rear_done = False
     if rear_hook is not None:
         rear_hook()
         rear_done = True
     for rec in ([] if rear_hook is not None else rear_parts):
-        profile = rec.get("profile") or []
-        if rec.get("shape") == "round":
-            round_lamp(rec, LAMP_REAR, 1.0)
-            rear_done = True
-        elif len(profile) >= 2:
-            add_contour_part_sym(profile, lamp_y, lamp_h, LAMP_REAR, half_override=end_half_rear * 0.95)
+        if measured_lamp(rec, LAMP_REAR, end_half_rear * 0.95):
             rear_done = True
     lamp_px = spec.get("lamp_px", [])
     if not front_done:
@@ -3780,7 +3794,8 @@ def build_threebox():
             for side in (-1.0, 1.0):
                 lid_patch(0.46, 0.84, spine_end - length * 0.090, spine_end - length * 0.022,
                           side, LAMP_REAR, raise_top=0.005, depth=0.010, rows=8)
-    add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=front_lamp)
+    add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=front_lamp,
+              surface=None if shape == "hypercar" else tub_height)
 
     # Bumpers, plates and grille. The bumper's width, height and finish come from the sprite's own bumper mask
     # (tools/carparts.py) when it has one, so a narrow chrome bumper on a wide body stays narrow and chrome.
@@ -3805,12 +3820,30 @@ def build_threebox():
     if shape != "hypercar":
         # The nose and tail lamp bars are for the saloons whose sprites paint a lamp strip across the end cap; on the
         # hypercar the nose has its own headlights and tail lamps, and its tail tip is too low and narrow for them.
-        box((0.0, base + (belt - base) * 0.30, -(length * 0.5 - 0.004)),
-            (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
-        box((0.0, base + (belt - base) * 0.52, -(length * 0.5 - 0.004)),
-            (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
-        box((0.0, base + (belt - base) * 0.26, (length * 0.5 - 0.004)),
-            (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
+        # Where the sprite did measure the lamps (add_lamps laid them on the bonnet/boot where the art draws them) the
+        # bar would only be a second set of lamps under the real ones — the same for the grille: the measured outline
+        # (parts.grille, the dark/chrome band the top-down art draws across the nose) sits on the bonnet's front lip.
+        def measured_parts(front):
+            parts = sorted([l for l in (PART_INFO.get("lamps") or []) if bool(l.get("front")) == front],
+                           key=lambda l: -l.get("area", 0))[:2]
+            return any(len(p.get("profile") or []) >= 2 for p in parts)
+
+        if not measured_parts(True):
+            box((0.0, base + (belt - base) * 0.30, -(length * 0.5 - 0.004)),
+                (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
+        grec = PART_INFO.get("grille") or {}
+        # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
+        if len(grec.get("profile") or []) >= 2 and not fastback:
+            gh = clamp((grec.get("z1", 0.05) - grec.get("z0", 0.0)) * length, 0.020, 0.10)
+            gm = CHROME if grec.get("material") == "chrome" else TRIM
+            add_contour_part_sym(grec["profile"], base + (belt - base) * 0.42, gh, gm,
+                                 half_override=end_half_front * 0.95, surface=tub_height)
+        else:
+            box((0.0, base + (belt - base) * 0.52, -(length * 0.5 - 0.004)),
+                (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
+        if not measured_parts(False):
+            box((0.0, base + (belt - base) * 0.26, (length * 0.5 - 0.004)),
+                (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
         # twin exhausts, and two fins standing on the tail. All of it at the game's scale — the sprite paints the
@@ -3946,6 +3979,9 @@ def build_threebox():
     add_arch_lips(tub_flank, arches, width)
     add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_h)
     if shape != "hypercar":
+        # The number plate on the tail face: the one-box, cab and tractor bodies all carry one, and the three-box
+        # tail used to have none of its own (its cream bar was the generic lamp box).
+        add_plate(stations_z[-1], base + (belt - base) * 0.26, face=1.0)
         add_exhaust(tub_flank, stations_z[-1], side=1.0)
     # The panel gaps down the flanks at every door's two ends, and the wipers resting on the windscreen's rake.
     add_door_seams(tub_flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04)

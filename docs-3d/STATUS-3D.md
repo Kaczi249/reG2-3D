@@ -11920,3 +11920,33 @@ logo in the top-right corner, and a look for any remaining technical issue in th
   logo pixel box measured 546..629.7 × 19.3..41.3 canvas.
 - **Docs**: `README-3D.md` (pause paragraph: centred tabs, the 0.7 footer legend, the logo and its source region),
   `PLAN-3D.md`.
+
+## Turn 352 — measured lamps and grille now lie on the three-box bonnet/boot, tail number plate
+
+What was wrong: every three-box car (`build_threebox`) had the same generic nose — a LAMP bar box and a TRIM grille box
+laid on the nose face, and a cream LAMP box on the tail — while the measured contours that `tools/cars/carparts.py`
+already extracts per car (`parts.lamps[].profile`, `parts.grille.profile`) were either unused (grille) or built at the
+sprite row's own height (`add_lamps` → `add_contour_part_sym(profile, lamp_y, lamp_h, ...)`). Measured on the
+Jefferson (31) corner lamps at y 0.135 against a bonnet lid at ~0.166: the contours were buried a couple of centimetres
+inside the bodywork, so the sprite's headlight/tail-light layout never showed.
+
+- `add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None)` (`tools/models/blender/
+  build_car.py`): with `surface` the measured lamps (round or bar-shaped) go through the new inner `measured_lamp`
+  → `add_contour_part_sym(profile, lamp_y, lens_h, material, half_override=…, surface=surface)` with
+  `lens_h = min(lamp_h, 0.018)`; the contour's rows then sit at `surface(z) − h/4 .. +3h/4`. Without `surface` the
+  old behaviour is kept (round → `round_lamp` dome, else contour at `lamp_y`).
+- `build_threebox` passes `surface=tub_height` (the bonnet/boot centre-line `belt·(0.86 + 0.14·sin πt)`) for every
+  shape except `hypercar`.
+- `build_threebox` nose/tail block: inner `measured_parts(front)` picks the two biggest measured lamp contours of that
+  end (profiles with ≥ 2 rows); the nose LAMP bar is drawn only when `not measured_parts(True)`, the tail LAMP box only
+  when `not measured_parts(False)`; the TRIM grille box is replaced by the measured grille
+  (`add_contour_part_sym(grec["profile"], base + (belt−base)·0.42, gh, clamp((z1−z0)·length, 0.020, 0.10),
+  CHROME/TRIM, half_override=end_half_front·0.95, surface=tub_height)`) when the car has a grille profile and is not a
+  fastback (A-Type 42 / Z-Type 70 keep the Zaton nose block).
+- Tail number plate added to `build_threebox` details (`add_plate(stations_z[-1], base + (belt−base)·0.26, face=1.0)`)
+  — the removed cream tail box had been standing in for it (onebox / cabbox / tractor already called `add_plate`).
+- Verified: all 83 models rebuilt (0 failures, 47 `.glb` changed — the three-box fleet), `tools/audit/carcheck.py --all`
+  83 cars 0 flagged, `tools/audit/audit_car_models.py` 8/83 overhangs (trailers/trains couplers, pre-existing);
+  modelsheet front/back renders of 0, 1, 10, 29, 31, 45 show per-car lamp bands on the bonnet lip and plates on the
+  tail, spritzer/dementia wide bar lamps read as the sprite's bright bands; in-game hidden shots (`TESTANGLE 3.14`,
+  `PITCH -0.42`) show the lamp detail on the bonnet at game camera height.
