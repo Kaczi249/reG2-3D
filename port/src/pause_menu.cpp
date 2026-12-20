@@ -503,6 +503,7 @@ bool HandleKey(s32 action, Player* pPlayer)
         {
             PortMenu::ShowMap();
         }
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the fullscreen MAP tab selected after leaving its page.
         else
         {
             PortMenu::SelectPauseTab(PortMenu::kMapTab);
@@ -554,9 +555,9 @@ static bool Navigate(s32 action)
     {
         return true;
     }
-    // On the MAP the arrows, WASD and the sticks move it while held (PortMinimap::DrawCityBase); Page Up and Down, Q and E,
-    // - and + zoom; Enter (the pad's A) sets or clears the waypoint at its middle; Space, C or Delete (X) goes back to the
-    // player.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): WASD/sticks move the map; arrows switch fullscreen pause tabs.
+    // Page Up/Down, Q/E and +/- zoom; Enter (pad A) sets or clears the waypoint; Space, C or Delete (X) centres the map.
+    // WASD and the sticks move it while held (PortMinimap::DrawCityBase).
     if (PortMenu::PauseTabContent() && (action == DIK_LEFT || action == DIK_RIGHT))
     {
         Apply(PortMenu::HandleInput(action == DIK_LEFT ? PortMenu::kLeft : PortMenu::kRight));
@@ -783,6 +784,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
 #else
     const s32 hints = stylus ? 3 : PortMenu::PadMode();
 #endif
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): size the map legend and hints for the fullscreen pause layout.
     const bool pauseFont = PortMenu::PauseTabsActive();
     const s32 kNumHints = 5;
     // Q, E and M work by position: labelled as this keyboard has them.
@@ -790,6 +792,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     PortSettings::Format(zoom, GTA2_COUNTOF(zoom), PortSettings::Translate(L"WHEEL OR %lc AND %lc - ZOOM"), PortMenu::KeyCap(DIK_Q),
                          PortMenu::KeyCap(DIK_E));
     PortSettings::Format(back, GTA2_COUNTOF(back), PortSettings::Translate(L"ESC OR %lc - BACK"), PortMenu::KeyCap(DIK_M));
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): WASD remain map movement while left/right navigate pause tabs.
     const wchar_t* const kHints[4][kNumHints] = {
         {L"WASD OR DRAG - MOVE", zoom, L"ENTER OR CLICK - WAYPOINT", L"SPACE - BACK TO YOU", back},
         {L"LEFT STICK - MOVE", L"RIGHT STICK - ZOOM", L"A - WAYPOINT", L"X - BACK TO YOU", L"B - BACK"},
@@ -805,15 +808,19 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     // under their font's own size.
     const f32 mapScale = scale;
     scale = fmaxf(scale, 1.0f);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): keep pause-map hints compact enough for the right column.
     f32 hintScale = scale * (pauseFont ? 0.75f : 1.0f);
     const f32 maxInner = width * (1 - 2 * margin) * 0.26f;
     UseFrontendStyle(false);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the fullscreen header already supplies the MAP title.
     const bool showMapTitle = !pauseFont;
     f32 inner = showMapTitle ? PortMenu::ScreenText(L"MAP", 0, 0, scale, false, false) : 0;
     for (s32 i = 0; PortMinimap::LegendName(i); i++)
     {
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): use the main-menu font for the pause-map legend.
         inner = fmaxf(inner, 27 * scale + PortMenu::ScreenText(PortMinimap::LegendName(i), 0, 0, scale, !pauseFont, false));
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): measure hints at their compact draw scale.
     for (s32 i = 0; i < numHints; i++)
     {
         inner = fmaxf(inner, PortMenu::ScreenText(kHints[hints][i], 0, 0, hintScale, true, false));
@@ -827,9 +834,11 @@ static void DrawMapPage(f32 scale, const f32* pPage)
             return;
         }
         scale *= maxInner / inner;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): keep hint and legend scales synchronized after fitting.
         hintScale = scale * (pauseFont ? 0.75f : 1.0f);
         inner = maxInner;
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): fit the key and hint rows inside the map viewport.
     const f32 pad = 6 * scale, iconColumn = 27 * scale, lineHeight = 14 * hintScale,
               buttonHeight = fmaxf(22 * scale, kMinButtonHeight);
     const f32 keyRight = pageLeft + width * (1 - margin) - 8 * scale, keyLeft = keyRight - inner;
@@ -837,6 +846,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     const f32 columnTop = pageTop + height * margin + 8 * scale, columnBottom = pageTop + height * (1 - margin) - 8 * scale;
     const f32 hintsTop = columnBottom - numHints * lineHeight;
     const f32 buttons[4] = {keyLeft, hintsTop - pad - buttonHeight, keyRight, hintsTop - pad};
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): omit the duplicate MAP title in the pause legend.
     const f32 keyTop = columnTop + (showMapTitle ? 24 : 4) * scale;
 
     if (PortMinimap::DrawCityBase(pageLeft, pageTop, columnLeft, pPage[3], mapScale * 1.5f, buttons) && !stylus)
@@ -861,15 +871,18 @@ static void DrawMapPage(f32 scale, const f32* pPage)
         PortMinimap::DrawLegendIcon(i, keyLeft + iconColumn / 2, keyTop + i * row + row / 2, scale * 1.25f);
     }
     UseFrontendStyle(false);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the legacy map title only outside the pause tabs.
     if (showMapTitle)
     {
         PortMenu::ScreenText(L"MAP", keyLeft, columnTop, scale, false);
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): draw pause-map legend labels in the main-menu font.
     for (s32 i = 0; i < rows; i++)
     {
         PortMenu::ScreenText(PortMinimap::LegendName(i), keyLeft + iconColumn, keyTop + i * row + row / 2 - 5 * scale,
                              scale, !pauseFont);
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): keep controls secondary and compact.
     for (s32 i = 0; i < numHints; i++)
     {
         PortMenu::ScreenText(kHints[hints][i], keyLeft, hintsTop + i * lineHeight, hintScale, true);
@@ -877,6 +890,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     UseGameStyle();
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): reserve the fullscreen header and bottom tabs around the map viewport.
 static void DrawPauseMapContent(f32 scale, f32 top)
 {
     const f32 page[4] = {0, top + 36 * scale, static_cast<f32>(gViewCamera->mScreenPxWidth),

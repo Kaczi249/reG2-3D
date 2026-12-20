@@ -759,6 +759,7 @@ void GoTo(Page page)
 // In game the saves page goes back to the pause menu.
 Result Back()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): direct-content tabs resume on Escape.
     if (PauseTabContent())
     {
         return kClosed;
@@ -2356,6 +2357,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     for (s32 i = 0; i < layout.mCount; i++)
     {
         const Item& item = layout.mItems[i];
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): direct tabs render content without a redundant BACK row.
         if (sPauseTabsActive && PauseTabContent() && item.mKind == kBack)
         {
             continue;

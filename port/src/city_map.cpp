@@ -39,6 +39,7 @@ f32 sCityX, sCityY;
 f32 sCityRect[4];
 f32 sCityAcross;
 bool sCityFit;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): retain clicks outside the map for the fullscreen pause tabs.
 bool sCityOutsideClick;
 f32 sCityClickX, sCityClickY;
 const f32 kCityMinAcross = 20.0f;
@@ -178,6 +179,7 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
         down = port_MouseLeftDown();
     }
     const bool inside = mouseX >= left && mouseX < right && mouseY >= top && mouseY < bottom;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): forward tab-bar clicks without stealing map interactions.
     if (leftClicks && !inside)
     {
         sCityOutsideClick = true;
@@ -431,6 +433,7 @@ void OpenCityMap()
     sCityAcross = kMapBlocks;
     sCityDragging = false;
     sCityTicks = 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): discard clicks from before the map opened.
     sCityOutsideClick = false;
     // The clicks and wheel turns from before it opened are not the MAP's.
     int left, right, wheel;
@@ -439,6 +442,7 @@ void OpenCityMap()
 #endif
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): hand a click outside the map to the fullscreen pause tabs.
 bool TakeCityOutsideClick(f32* pX, f32* pY)
 {
 #if defined(GTA2_PORT_SDL)
