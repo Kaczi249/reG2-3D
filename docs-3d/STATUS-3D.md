@@ -12095,3 +12095,15 @@ Two complaints from the same car (the Minx, 13):
   options (GAME > 3D VIEW, GRAPHICS > SHADERS / RENDERER, CONTROLS > CHASE CAMERA), controls, what stays the
   same, installing, status, credits.
 - No code or behaviour changes in this turn.
+
+## Turn 358 — the README section moved into the repo and shortened (`docs-3d/README-GITHUB.md`)
+
+- **What was asked**: a shorter version, kept in the project folder so it is not lost, meant to be prepended at
+  the top of the original reG2 `README.md` — so no repeat of what the reG2 README already covers (install,
+  downloads, saves, multiplayer, file locations, credits, license).
+- **The file**: `docs-3d/README-GITHUB.md` — hero line, the 3D view, top-down on Vulkan, the pause menu, the
+  new options table (GAME > 3D VIEW, GRAPHICS > SHADERS, GRAPHICS > RENDERER, CONTROLS > CHASE CAMERA), a
+  short controls table, five screenshot placeholders (`docs/images/3d/01-hero.png` … `05-pause-menu.png`, each
+  with a `<!-- SCREENSHOT -->` note); the repository `README.md` itself is not touched.
+- The long draft in the session files folder was removed; `docs-3d/README-3D.md` lists the new file.
+- No code or behaviour changes in this turn.

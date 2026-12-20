@@ -12,6 +12,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 | file | what it contains |
 | --- | --- |
 | `README-3D.md` | **how** — modules, `REG2_3D_*` switches, model pipeline, shaders |
+| `README-GITHUB.md` | user-facing section to prepend to the repository `README.md` (short, screenshot placeholders) |
 | `STATUS-3D.md` | **what and when** — turn log with numbers and verification |
 | `UPSTREAM-3D.md` + `upstream/*.diff` | **register of changes in upstream files** and the version bump procedure |
 
