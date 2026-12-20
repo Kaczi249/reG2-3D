@@ -12079,3 +12079,19 @@ Two complaints from the same car (the Minx, 13):
 - **Shadows in the Vulkan top-down view**: the world is drawn by the Vulkan colour shot which renders and samples
   its own shadow maps (8192 near cascade) — the 1024-texel readback map (suspected flicker source) is not used there.
 - Not done yet: Vulkan shader-constant unification, SPIR-V beside the binary, further Vulkan frame-time work.
+
+## Turn 357 — user-facing GitHub README draft (kept outside the repo)
+
+- **What was asked**: a user-facing description and summary of reG2-3D for the GitHub README — what it is,
+  what it changes and adds, the new features, the new pause menu and the 3D mode, with room for screenshots.
+  The user pastes it into the repository README himself, so the draft stays **outside** the checkout and the
+  repo's `README.md` is not touched.
+- **Where it is**: `README-3D-github-draft.md` in the session files folder (persistent session storage, not
+  under the working tree). Screenshot placeholders point at `docs/images/3d/01-hero.png` … `09-options.png`
+  with a comment describing each shot to take.
+- **Content**: overview (fork of reG2, 3D presentation layer, game logic untouched), what's new (3D view,
+  camera, city geometry, 83 car models, peds, objects, car damage, lighting/shadows, sky/water, effects),
+  the Vulkan top-down view, the pause menu (six tabs: LOAD, BRIEF, MAP, STATS, OPTIONS, GAME), the new
+  options (GAME > 3D VIEW, GRAPHICS > SHADERS / RENDERER, CONTROLS > CHASE CAMERA), controls, what stays the
+  same, installing, status, credits.
+- No code or behaviour changes in this turn.
