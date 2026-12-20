@@ -11799,3 +11799,24 @@ documentation up to date with the code.
   `REG2_3D_TDGL`).
 - **Also in this commit**: the other session's pause-menu mouse WIP in `frame3d.cpp` (`PollMouse`: relative mouse
   off while the pause is open) was riding in the working tree and went in with the revert.
+
+## Turn 349 — the pause menu's cursor: relative mouse mode is left while paused
+
+- **What was wrong**: in the 3D view the frame's mouse look (`PollMouse`, [frame3d.cpp](../Source/3D/frame3d.cpp)) put
+  the SDL window in relative mouse mode (`SDL_SetWindowRelativeMouseMode(true)`) and never left it while the pause
+  menu was open — the early return only drained the motion. In relative mode SDL locks the pointer to the window and
+  keeps it hidden, and the absolute motion the menus read stays at the lock point, so the pause menu could not be
+  driven with the mouse at all: no cursor, no tab hover, no row click, no map drag — while in the frontend (main
+  menu, no relative mode) the same `PortMenu::HandleMouse` / `OriginalPageMouse` paths worked. Only the 2D top-down
+  view worked, as it never calls `PollMouse`.
+- **Fix** (`PollMouse`): while `PortPauseMenu::IsOpen()` the window's relative mode is switched off, so the cursor
+  shows and moves over the menu as it does in the frontend (`port_MouseEndFrame`'s
+  `port_MouseMode() && port_MenuUsesMouse()`); the relative motion is still drained so the view does not jump on
+  RESUME, and when the mode is turned back on for the resumed view the warp's own relative delta is discarded so the
+  camera does not snap. The temporary `REG2_3D_MOUSEDBG` prints the t348 sweep picked up are removed.
+- **Verified on Windows** (hidden API run, 2560×1440, TPP view at 44.5,102): relative mode transitions logged as
+  configured — pause opened → relative off, pause closed → relative on; with the pause open in TPP the mouse walks
+  the whole menu (hover switches tabs, click `OPTIONS` opens its page, click `GRAPHICS` opens the settings page, the
+  right button backs out level by level, `GAME` tab → `RESUME` click resumes, map `LEGEND`/zoom buttons work); after
+  a pause with mouse motion in it the TPP yaw/pitch are unchanged on RESUME (0.000 / -0.060).
+- **Docs**: `README-3D.md` (pause paragraph, Turn 267 note), `PLAN-3D.md`.

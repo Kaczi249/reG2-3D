@@ -2297,10 +2297,6 @@ void PollMouse(SDL_Window* pWindow)
         if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow))
         {
             SDL_SetWindowRelativeMouseMode(pWindow, false);
-            if (getenv("REG2_3D_MOUSEDBG"))
-            {
-                fprintf(stderr, "[pollmouse] pause: relative off\n");
-            }
         }
         float drainX = 0.0f;
         float drainY = 0.0f;
@@ -2328,10 +2324,6 @@ void PollMouse(SDL_Window* pWindow)
     if (pWindow && !SDL_GetWindowRelativeMouseMode(pWindow))
     {
         SDL_SetWindowRelativeMouseMode(pWindow, true);
-        if (getenv("REG2_3D_MOUSEDBG"))
-        {
-            fprintf(stderr, "[pollmouse] relative on\n");
-        }
         // Coming back from the pause, the switch warps the pointer into the window: that jump is not the player's look.
         float warpX = 0.0f;
         float warpY = 0.0f;

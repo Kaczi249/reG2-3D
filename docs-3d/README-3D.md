@@ -61,7 +61,9 @@ tab bar moves its highlight while the bar has the input, a click on a tab opens 
 and a tab with nothing to show keeps the input on the bar; on a page a row takes the click on its letters (the row
 nearest the pointer), a slider takes a click and a drag, the wheel changes a setting, the right button goes back a
 level; on the map the pointer drags and the wheel zooms, the zoom/centre and `LEGEND` buttons are clickable and a
-click on the map sets the waypoint. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
+click on the map sets the waypoint. The cursor works in the 3D view too: while the pause is open `PollMouse` leaves
+SDL's relative mouse mode, so the window's cursor shows and moves over the menu as in the frontend (the mouse look
+takes the window back on RESUME, with the switch's own warp discarded). The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
 pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
 games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
@@ -2889,6 +2891,9 @@ matrix multiplied into the joint animation):
 
 - The camera input (`PollMouse` in `Source/3D/frame3d.cpp`) is ignored while `PortPauseMenu::IsOpen()`; the mouse
   motion is drained so the view does not jump on RESUME.
+- Turn 349: relative mouse mode is left while the pause is open (it used to stay on, so the cursor stayed hidden and
+  locked and the pause could not be driven with the mouse in the 3D view); the warp into relative mode on RESUME is
+  discarded so the camera does not snap.
 - `tools/audit/carcheck.py` measures a tyre against the whole model's silhouette at the axle (not the paint alone):
   the fleet is clean (83 cars, 0 flagged).
 
