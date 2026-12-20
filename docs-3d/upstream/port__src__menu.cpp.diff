@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..9f4dcc944 100644
+index 0c4f51a81..673b19e55 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
 @@ -1,4 +1,7 @@
@@ -10,7 +10,18 @@ index 0c4f51a81..9f4dcc944 100644
  #include "Draw.hpp"
  #include "Frontend.hpp"
  #include "Function.hpp"
-@@ -83,6 +86,8 @@ enum Kind
+@@ -38,6 +41,10 @@ int port_CapturedPad();
+ bool port_MouseMode();
+ bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel);
+ bool port_MouseLeftDown();
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the pointer's place and whether it moved this frame, for the tab bar's hover.
++void port_MousePos(float* pX, float* pY);
++unsigned long long port_MouseMovedFrame();
++unsigned port_FrameCount();
+ void port_DeferRegistrySaves(bool defer);
+ #endif
+ 
+@@ -83,6 +90,8 @@ enum Kind
      kReady,
      kVoteYes,
      kVoteNo,
@@ -19,7 +30,7 @@ index 0c4f51a81..9f4dcc944 100644
  };
  
  struct Item
-@@ -93,7 +98,22 @@ struct Item
+@@ -93,7 +102,22 @@ struct Item
      const wchar_t* mTitle; // its group's title above it, in English, NULL if none
  };
  
@@ -43,7 +54,7 @@ index 0c4f51a81..9f4dcc944 100644
  const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"STATISTICS",
                                             L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
  
-@@ -110,6 +130,8 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
+@@ -110,6 +134,8 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
  #endif
  };
  const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
@@ -52,7 +63,7 @@ index 0c4f51a81..9f4dcc944 100644
  // As compat/src/pad.cpp's
  const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                              DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
-@@ -157,6 +179,12 @@ const s16 kArrowSprite = 38;
+@@ -157,6 +183,12 @@ const s16 kArrowSprite = 38;
  
  Page sPage;
  s32 sSelected[kNumPages];
@@ -65,7 +76,7 @@ index 0c4f51a81..9f4dcc944 100644
  PortSaves::Entry sSaves[PortSaves::kMaxSaves];
  s32 sNumSaves;
  // The saves page's city tab, the one under the mouse, and the cities that can be chosen.
-@@ -209,11 +237,13 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
+@@ -209,11 +241,13 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
          }
          else
          {
@@ -81,7 +92,7 @@ index 0c4f51a81..9f4dcc944 100644
      return n;
  }
  
-@@ -224,52 +254,120 @@ s32 Items(Page page, Item* pItems)
+@@ -224,52 +258,120 @@ s32 Items(Page page, Item* pItems)
      switch (page)
      {
          case kMainPage:
@@ -215,7 +226,7 @@ index 0c4f51a81..9f4dcc944 100644
              break;
          case kGamePage:
              return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings);
-@@ -283,46 +381,56 @@ s32 Items(Page page, Item* pItems)
+@@ -283,46 +385,56 @@ s32 Items(Page page, Item* pItems)
          case kTranscriptPage:
          case kPlayersPage:
          case kMapPage:
@@ -288,7 +299,7 @@ index 0c4f51a81..9f4dcc944 100644
              break;
      }
      return n;
-@@ -376,6 +484,19 @@ const wchar_t* EnglishName(const Item& item)
+@@ -376,6 +488,19 @@ const wchar_t* EnglishName(const Item& item)
              return L"VOTE YES";
          case kVoteNo:
              return L"VOTE NO";
@@ -308,7 +319,7 @@ index 0c4f51a81..9f4dcc944 100644
          default:
              return item.mArg ? L"CANCEL" : L"BACK";
      }
-@@ -622,8 +743,31 @@ s32 FrontendKeyPressed()
+@@ -622,8 +747,31 @@ s32 FrontendKeyPressed()
  }
  #endif
  
@@ -340,7 +351,7 @@ index 0c4f51a81..9f4dcc944 100644
      if (page == kControlsPage)
      {
          sColumn = PadMode() ? kPadColumn : kKeyColumn;
-@@ -636,6 +780,23 @@ void GoTo(Page page)
+@@ -636,6 +784,23 @@ void GoTo(Page page)
  // In game the saves page goes back to the pause menu.
  Result Back()
  {
@@ -364,7 +375,7 @@ index 0c4f51a81..9f4dcc944 100644
      if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
      {
          return kClosed;
-@@ -796,15 +957,23 @@ bool IsEnabled(const Item& item)
+@@ -796,15 +961,23 @@ bool IsEnabled(const Item& item)
      {
          return !sQuitBlocked;
      }
@@ -390,7 +401,7 @@ index 0c4f51a81..9f4dcc944 100644
          return;
      }
      const PortSettings::Id requirement = PortSettings::Requirement(static_cast<PortSettings::Id>(item.mArg));
-@@ -812,7 +981,8 @@ void DrawRequirement(const Item& item, f32 x, f32 y)
+@@ -812,7 +985,8 @@ void DrawRequirement(const Item& item, f32 x, f32 y)
      const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
                                                                    : (requirement == PortSettings::kControls ? L"TWIN STICK" : PortSettings::Name(requirement));
      PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
@@ -400,7 +411,7 @@ index 0c4f51a81..9f4dcc944 100644
  }
  
  // The value under the mouse on a slider's track, or nearest to it.
-@@ -1064,6 +1234,11 @@ struct Layout
+@@ -1064,6 +1238,11 @@ struct Layout
      f32 mPanelRight;
      f32 mUnderPage; // the help's or requirement's first line
      f32 mBottom; // the page's, with the two lines of help it has room for
@@ -412,7 +423,17 @@ index 0c4f51a81..9f4dcc944 100644
  };
  
  // The first line's top: under the frontend's logo, under its title bar on the pages that hide the logo, or near the
-@@ -1138,22 +1313,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
+@@ -1080,6 +1259,9 @@ const f32 kGta2LogoBottom = 144;
+ // The statistics' rows, from one's top to the next.
+ const f32 kStatStep = 24;
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): where a pause row's letters sit below the row's top, in canvas units.
++const f32 kPauseTextMiddle = 10;
++
+ // The frontend's settings and CONTROLS pages cover the logo, for room.
+ bool HidesLogo()
+ {
+@@ -1138,22 +1320,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
  }
  
  // Dim unless asked, on two lines of about the same length if it is wider than right - x; further left, down to left, if a line
@@ -450,7 +471,7 @@ index 0c4f51a81..9f4dcc944 100644
      Text(first, x, y, font, false, dim);
      Text(pSecond, x, y + kLineStep, font, false, dim);
  }
-@@ -1169,6 +1355,10 @@ void GetLayout(Layout* pLayout)
+@@ -1169,6 +1362,10 @@ void GetLayout(Layout* pLayout)
      const bool controls = sPage == kControlsPage;
      const bool saves = sPage == kSavesPage;
      const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
@@ -461,7 +482,7 @@ index 0c4f51a81..9f4dcc944 100644
  
      // The first column at its place, or further right for longer names, each a gap after the longest
      // text of the one before.
-@@ -1213,34 +1403,89 @@ void GetLayout(Layout* pLayout)
+@@ -1213,34 +1410,89 @@ void GetLayout(Layout* pLayout)
      const f32 x = controls ? 80.0f : (saves ? 40.0f : (centred ? 320 - Width(ItemName(pItems[0]), normal) / 2 : 140.0f));
      f32 columnX[kNumColumns];
      f32 right;
@@ -566,7 +587,7 @@ index 0c4f51a81..9f4dcc944 100644
      // In game the hints go under the page, on a panel that ends with them, and two lines are kept under the page for
      // a setting's help or requirement.
      bool help = sPage == kQuitPage && !sNetwork;
-@@ -1249,7 +1494,8 @@ void GetLayout(Layout* pLayout)
+@@ -1249,7 +1501,8 @@ void GetLayout(Layout* pLayout)
          const PortSettings::Id id = static_cast<PortSettings::Id>(pItems[i].mArg);
          help = help || (pItems[i].mKind == kSetting && (PortSettings::Help(id) || PortSettings::Requirement(id) != PortSettings::kCount));
      }
@@ -576,7 +597,7 @@ index 0c4f51a81..9f4dcc944 100644
      // The controls page closer, its last line above the frontend's left logo.
      for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
      {
-@@ -1276,6 +1522,24 @@ void GetLayout(Layout* pLayout)
+@@ -1276,6 +1529,24 @@ void GetLayout(Layout* pLayout)
              break;
          }
      }
@@ -601,7 +622,31 @@ index 0c4f51a81..9f4dcc944 100644
  }
  
  // The line under that layout position, -1 if none.
-@@ -1369,6 +1633,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1285,6 +1556,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
+     {
+         return -1;
+     }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): a pause page's rows are close, and their letters start below the row's top by
++    // the font's leading: the row whose letters the pointer is nearest to takes the click, none out in the margins.
++    if (sPauseTabsActive)
++    {
++        s32 nearest = -1;
++        f32 nearestDistance = 0.0f;
++        for (s32 i = 0; i < layout.mCount; i++)
++        {
++            const f32 distance = fabsf(y - (layout.mY[i] + kPauseTextMiddle));
++            if (nearest < 0 || distance < nearestDistance)
++            {
++                nearest = i;
++                nearestDistance = distance;
++            }
++        }
++        return nearestDistance <= layout.mLineStep + 2.0f ? nearest : -1;
++    }
+     for (s32 i = 0; i < layout.mCount; i++)
+     {
+         if (y >= layout.mY[i] - 3 && y < layout.mY[i] + Height(layout.mItems[i], layout.mLineStep) - 3)
+@@ -1369,6 +1657,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -615,7 +660,7 @@ index 0c4f51a81..9f4dcc944 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1444,7 +1715,8 @@ void DrawTabs(const Layout& layout)
+@@ -1444,7 +1739,8 @@ void DrawTabs(const Layout& layout)
      f32 x[PortSaves::kNumCities];
      f32 widths[PortSaves::kNumCities];
      TabsLayout(x, widths);
@@ -625,7 +670,7 @@ index 0c4f51a81..9f4dcc944 100644
      const f32 left = x[0] - kTabMarkerGap;
      const f32 right = x[PortSaves::kNumCities - 1] + widths[PortSaves::kNumCities - 1] + kTabMarkerGap;
      if (PadMode())
-@@ -1471,17 +1743,23 @@ void DrawTabs(const Layout& layout)
+@@ -1471,17 +1767,23 @@ void DrawTabs(const Layout& layout)
      }
      if (layout.mCount == 1)
      {
@@ -652,7 +697,7 @@ index 0c4f51a81..9f4dcc944 100644
      {
          return -1;
      }
-@@ -1561,6 +1839,13 @@ void Open()
+@@ -1561,6 +1863,13 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -666,7 +711,7 @@ index 0c4f51a81..9f4dcc944 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1872,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +1896,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -688,7 +733,7 @@ index 0c4f51a81..9f4dcc944 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,18 +1903,74 @@ bool OnMap()
+@@ -1605,18 +1927,74 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -765,7 +810,7 @@ index 0c4f51a81..9f4dcc944 100644
      sLeft = left;
      sTop = top;
      sScale = oldScale;
-@@ -1734,6 +2088,9 @@ const PortSaves::Entry& SelectedSave()
+@@ -1734,6 +2112,9 @@ const PortSaves::Entry& SelectedSave()
  
  void Close()
  {
@@ -775,7 +820,7 @@ index 0c4f51a81..9f4dcc944 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1741,9 +2098,52 @@ void Close()
+@@ -1741,9 +2122,52 @@ void Close()
  
  Result HandleInput(Input input)
  {
@@ -828,7 +873,7 @@ index 0c4f51a81..9f4dcc944 100644
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2219,9 @@ Result HandleInput(Input input)
+@@ -1819,6 +2243,9 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -838,7 +883,68 @@ index 0c4f51a81..9f4dcc944 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1930,15 +2333,33 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1903,6 +2330,60 @@ Result UpdateCapture()
+     return kEntered;
+ }
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): a click on a pause tab shows that tab's page with the input in it, as Enter on the
++// bar does; a tab with nothing to show leaves the input on the bar.
++Result ClickTab(s32 tab)
++{
++    const s32 previous = static_cast<s32>(sPauseTab);
++    if (tab != previous)
++    {
++        SelectPauseTab(static_cast<PauseTab>(tab));
++    }
++    Item items[kMaxItems];
++    const s32 count = Items(sPage, items);
++    const bool empty = count <= 0 || (count == 1 && items[0].mKind == kUnavailable);
++    sPauseTabBar = empty;
++    if (empty && tab == previous)
++    {
++        return kNothing;
++    }
++    return tab == previous ? kEntered : (tab < previous ? kLowered : kRaised);
++}
++
++Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y)
++{
++    const s32 tab = PortPauseMenuGta2::PauseTabAt((x - left) / scale, (y - top) / scale);
++    return tab >= 0 ? ClickTab(tab) : kNothing;
++}
++
++Result HoverPauseTab(f32 scale, f32 left, f32 top)
++{
++#if defined(GTA2_PORT_SDL)
++    // The page that takes the mouse itself (the MAP) has already taken this frame's moves: the pointer's place and
++    // whether it moved this frame are still to be had.
++    if (!sPauseTabsActive || !sPauseTabBar || port_MouseMovedFrame() != port_FrameCount())
++    {
++        return kNothing;
++    }
++    float frameX = 0.0f;
++    float frameY = 0.0f;
++    port_MousePos(&frameX, &frameY);
++    const s32 tab = PortPauseMenuGta2::PauseTabAt((frameX - left) / scale, (frameY - top) / scale);
++    if (tab < 0 || tab == static_cast<s32>(sPauseTab))
++    {
++        return kNothing;
++    }
++    const PauseTab previous = sPauseTab;
++    SelectPauseTab(static_cast<PauseTab>(tab));
++    return tab < static_cast<s32>(previous) ? kLowered : kRaised;
++#else
++    (void)scale;
++    (void)left;
++    (void)top;
++    return kNothing;
++#endif
++}
++
+ Result HandleMouse(f32 scale, f32 left, f32 top)
+ {
+ #if defined(GTA2_PORT_SDL)
+@@ -1930,15 +2411,38 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
@@ -850,11 +956,16 @@ index 0c4f51a81..9f4dcc944 100644
 +        const s32 hitTab = PortPauseMenuGta2::PauseTabAt(x, y);
 +        if (hitTab >= 0)
 +        {
-+            if (leftClicks && hitTab != sPauseTab)
++            if (leftClicks)
++            {
++                return ClickTab(hitTab);
++            }
++            // Pointing over the bar moves its highlight silently, as over the rows, so Enter opens the tab pointed at.
++            if (moved && sPauseTabBar && hitTab != static_cast<s32>(sPauseTab))
 +            {
 +                const PauseTab previous = sPauseTab;
 +                SelectPauseTab(static_cast<PauseTab>(hitTab));
-+                return hitTab < previous ? kLowered : kRaised;
++                return hitTab < static_cast<s32>(previous) ? kLowered : kRaised;
 +            }
 +            return kNothing;
 +        }
@@ -875,7 +986,7 @@ index 0c4f51a81..9f4dcc944 100644
      s32& selected = sSelected[sPage];
      sDragging = sDragging && port_MouseLeftDown();
      if (sDragging)
-@@ -1984,6 +2405,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1984,6 +2488,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      if (leftClicks)
      {
@@ -884,7 +995,7 @@ index 0c4f51a81..9f4dcc944 100644
          return HandleInput(kSelect);
      }
      return kNothing;
-@@ -2015,7 +2438,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2015,7 +2521,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -908,7 +1019,7 @@ index 0c4f51a81..9f4dcc944 100644
      }
      if (HidesLogo())
      {
-@@ -2023,7 +2461,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2023,7 +2544,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      for (s32 c = 0; c < layout.mColumns && layout.mControls; c++)
      {
@@ -918,7 +1029,7 @@ index 0c4f51a81..9f4dcc944 100644
      }
      if (sPage == kSavesPage)
      {
-@@ -2036,41 +2475,93 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2036,41 +2558,93 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      if (sPage == kLoadPage)
      {
@@ -1018,7 +1129,7 @@ index 0c4f51a81..9f4dcc944 100644
          }
          const wchar_t* pHelp = item.mKind == kSetting ? PortSettings::Help(static_cast<PortSettings::Id>(item.mArg)) : NULL;
          // QUIT GAME's choices: why SAVE AND QUIT is greyed, what QUIT loses.
-@@ -2078,7 +2569,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2078,7 +2652,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          pHelp = item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp);
          if (selected && (!dim || item.mKind != kSetting) && pHelp)
          {
@@ -1028,7 +1139,7 @@ index 0c4f51a81..9f4dcc944 100644
          }
          for (s32 c = 1; c < layout.mColumns && (item.mKind == kBinding || item.mKind == kSave); c++)
          {
-@@ -2097,14 +2589,185 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2097,14 +2672,185 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          {
              Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
          }

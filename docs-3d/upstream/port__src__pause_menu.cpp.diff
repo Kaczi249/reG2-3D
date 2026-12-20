@@ -1,5 +1,5 @@
 diff --git a/port/src/pause_menu.cpp b/port/src/pause_menu.cpp
-index 0340c3283..f13db9a00 100644
+index 0340c3283..b1094fd05 100644
 --- a/port/src/pause_menu.cpp
 +++ b/port/src/pause_menu.cpp
 @@ -27,6 +27,8 @@
@@ -173,7 +173,7 @@ index 0340c3283..f13db9a00 100644
      }
      UseGameStyle();
  }
-@@ -903,8 +911,25 @@ void Draw()
+@@ -903,8 +911,40 @@ void Draw()
      }
      else if (sOnMap)
      {
@@ -183,10 +183,25 @@ index 0340c3283..f13db9a00 100644
 +        // behind its own button, the header, the tabs and the hints, all drawn by the pause menu's own module.
 +        PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
 +        const bool back = PortPauseMenuGta2::DrawMapBase(scale, left, menuTop);
++        UseFrontendStyle(false);
++        Apply(PortMenu::HoverPauseTab(scale, left, menuTop));
++        UseGameStyle();
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): a click outside the map toggles the legend or opens the tab it is on, with
++        // the click's sound; the tabs are measured in the frontend's style, as when they are drawn.
 +        f32 clickX, clickY;
 +        if (PortMinimap::TakeCityOutsideClick(&clickX, &clickY))
 +        {
-+            PortPauseMenuGta2::MapOutsideClick(scale, left, menuTop, clickX, clickY);
++            if (PortPauseMenuGta2::LegendButtonAt((clickX - left) / scale, (clickY - menuTop) / scale))
++            {
++                PortPauseMenuGta2::ToggleMapLegend();
++                Apply(PortMenu::kRaised);
++            }
++            else
++            {
++                UseFrontendStyle(false);
++                Apply(PortMenu::ClickPauseTab(scale, left, menuTop, clickX, clickY));
++                UseGameStyle();
++            }
 +        }
 +        UseFrontendStyle(false);
 +        PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
@@ -201,7 +216,7 @@ index 0340c3283..f13db9a00 100644
          return;
      }
      f32 briefRight;
-@@ -924,8 +949,14 @@ void Draw()
+@@ -924,8 +964,14 @@ void Draw()
          UseGameStyle(); // the netcode's scoreboard is the page (Game::Draw's overlay, after the HUD)
          return;
      }
@@ -217,7 +232,7 @@ index 0340c3283..f13db9a00 100644
      {
          DrawPosition(scale, briefRight, briefTop); // a network game has the ping there
      }
-@@ -941,5 +972,12 @@ void Draw()
+@@ -941,5 +987,12 @@ void Draw()
      {
          Transcript(rowTop, room, scale, left, menuTop);
      }

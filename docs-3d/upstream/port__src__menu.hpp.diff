@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.hpp b/port/src/menu.hpp
-index 63d0907b3..e96e1a0fc 100644
+index 63d0907b3..d6eab6153 100644
 --- a/port/src/menu.hpp
 +++ b/port/src/menu.hpp
 @@ -40,6 +40,27 @@ enum Result
@@ -40,7 +40,20 @@ index 63d0907b3..e96e1a0fc 100644
  // After Open in game: MISSION TRANSCRIPT under STATISTICS, a page with briefs of that height (0: NO MESSAGES YET).
  void OfferTranscript(f32 height);
  // On that page: true; either way the layout's top of the briefs and the height they may take.
-@@ -110,6 +132,8 @@ const wchar_t* Title();
+@@ -103,6 +125,12 @@ Result UpdateCapture();
+ // The mouse's moves, clicks and wheel since the last call, with the layout placed as Draw places it.
+ // Needs the frontend's style.
+ Result HandleMouse(f32 scale, f32 left, f32 top);
++// reG2-3D (docs-3d/UPSTREAM-3D.md): a click at a screen point on the pause tab bar, for the pages that take the mouse
++// themselves (the MAP): the tab under it opens with the input in it, kNothing where no tab is.
++Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y);
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the bar's highlight follows the pointer while the bar has the input, for the page
++// that takes the mouse itself (the MAP); kNothing unless the pointer moved onto another tab this frame.
++Result HoverPauseTab(f32 scale, f32 left, f32 top);
+ 
+ const wchar_t* Title();
+ 
+@@ -110,6 +138,8 @@ const wchar_t* Title();
  // Needs the frontend's style.
  void Draw(f32 scale, f32 left, f32 top, bool panel);
  
