@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..4ab58eee7 100644
+index 0c4f51a81..da2412af9 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
 @@ -1,4 +1,7 @@
@@ -317,19 +317,15 @@ index 0c4f51a81..4ab58eee7 100644
      if (page == kControlsPage)
      {
          sColumn = PadMode() ? kPadColumn : kKeyColumn;
-@@ -636,6 +759,11 @@ void GoTo(Page page)
+@@ -636,6 +759,7 @@ void GoTo(Page page)
  // In game the saves page goes back to the pause menu.
  Result Back()
  {
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): direct-content tabs resume on Escape.
-+    if (PauseTabContent())
-+    {
-+        return kClosed;
-+    }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): Escape backs out of a pause tab's page to the tabs; only the tabs resume the game.
      if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
      {
          return kClosed;
-@@ -796,6 +924,11 @@ bool IsEnabled(const Item& item)
+@@ -796,6 +920,11 @@ bool IsEnabled(const Item& item)
      {
          return !sQuitBlocked;
      }
@@ -341,7 +337,7 @@ index 0c4f51a81..4ab58eee7 100644
      return item.mKind != kSetting || PortSettings::Enabled(static_cast<PortSettings::Id>(item.mArg));
  }
  
-@@ -1278,6 +1411,25 @@ void GetLayout(Layout* pLayout)
+@@ -1278,6 +1407,25 @@ void GetLayout(Layout* pLayout)
      }
  }
  
@@ -367,7 +363,7 @@ index 0c4f51a81..4ab58eee7 100644
  // The line under that layout position, -1 if none.
  s32 LineAt(const Layout& layout, f32 x, f32 y)
  {
-@@ -1369,6 +1521,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1369,6 +1517,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -381,7 +377,7 @@ index 0c4f51a81..4ab58eee7 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1561,6 +1720,10 @@ void Open()
+@@ -1561,6 +1716,10 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -392,7 +388,7 @@ index 0c4f51a81..4ab58eee7 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1750,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +1746,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -414,7 +410,7 @@ index 0c4f51a81..4ab58eee7 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,18 +1781,64 @@ bool OnMap()
+@@ -1605,18 +1777,64 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -481,7 +477,7 @@ index 0c4f51a81..4ab58eee7 100644
      sLeft = left;
      sTop = top;
      sScale = oldScale;
-@@ -1734,6 +1956,8 @@ const PortSaves::Entry& SelectedSave()
+@@ -1734,6 +1952,8 @@ const PortSaves::Entry& SelectedSave()
  
  void Close()
  {
@@ -490,7 +486,7 @@ index 0c4f51a81..4ab58eee7 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1744,6 +1968,27 @@ Result HandleInput(Input input)
+@@ -1744,6 +1964,27 @@ Result HandleInput(Input input)
      Item items[kMaxItems];
      const s32 count = Items(sPage, items);
      s32& selected = sSelected[sPage];
@@ -518,7 +514,7 @@ index 0c4f51a81..4ab58eee7 100644
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2064,9 @@ Result HandleInput(Input input)
+@@ -1819,6 +2060,9 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -528,7 +524,7 @@ index 0c4f51a81..4ab58eee7 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1930,6 +2178,22 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1930,6 +2174,22 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
@@ -551,7 +547,7 @@ index 0c4f51a81..4ab58eee7 100644
      const s32 tab = sPage == kSavesPage ? TabAt(x, y) : -1;
      sTabHover = moved ? (tab < PortSaves::kNumCities ? tab : -1) : sTabHover;
      if (tab >= 0 && leftClicks)
-@@ -1939,6 +2203,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1939,6 +2199,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      Layout layout;
      GetLayout(&layout);
@@ -560,7 +556,7 @@ index 0c4f51a81..4ab58eee7 100644
      s32& selected = sSelected[sPage];
      sDragging = sDragging && port_MouseLeftDown();
      if (sDragging)
-@@ -2005,6 +2271,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2005,6 +2267,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      sTop = top;
      Layout layout;
      GetLayout(&layout);
@@ -569,7 +565,7 @@ index 0c4f51a81..4ab58eee7 100644
      const s16 normal = MenuFont();
      const f32 underPage = layout.mUnderPage;
      const bool inGame = port_GameRunning();
-@@ -2015,7 +2283,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2015,7 +2279,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -593,7 +589,7 @@ index 0c4f51a81..4ab58eee7 100644
      }
      if (HidesLogo())
      {
-@@ -2043,30 +2326,79 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2043,30 +2322,79 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      for (s32 i = 0; i < layout.mCount; i++)
      {
          const Item& item = layout.mItems[i];
@@ -677,7 +673,7 @@ index 0c4f51a81..4ab58eee7 100644
          Text(texts[0], valueX, y, normal, selected, dim);
          if (selected && dim && item.mKind == kSetting)
          {
-@@ -2097,14 +2429,112 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2097,14 +2425,114 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          {
              Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
          }
@@ -707,70 +703,72 @@ index 0c4f51a81..4ab58eee7 100644
 +    using PortPrompts::kNoGlyph;
 +    const bool pad = PadMode();
 +    const bool touch = TouchHints();
-+    const Hint rootKeyboard[] = {
-+        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"ITEM"},
++    static const Hint rootKeyboard[] = {
++        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"ITEM"},
 +        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
 +        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
 +        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
 +    };
-+    const Hint rootPad[] = {
-+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"ITEM"},
-+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
++    static const Hint rootPad[] = {
++        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"ITEM"},
++        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
 +        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
 +        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
 +    };
-+    const Hint rootTouch[] = {
++    static const Hint rootTouch[] = {
 +        {{kNoGlyph, kNoGlyph}, L"TAP", L"OPEN"},
 +        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"SWITCH"},
 +        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
 +    };
-+    const Hint optionsKeyboard[] = {
-+        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
++    static const Hint optionsKeyboard[] = {
++        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"SELECT"},
 +        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"CHANGE"},
 +        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"SELECT"},
 +        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
 +    };
-+    const Hint optionsPad[] = {
-+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"SELECT"},
-+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"CHANGE"},
++    static const Hint optionsPad[] = {
++        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"SELECT"},
++        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"CHANGE"},
 +        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"SELECT"},
 +        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
 +    };
-+    const Hint optionsTouch[] = {
++    static const Hint optionsTouch[] = {
 +        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
 +        {{kNoGlyph, kNoGlyph}, L"LEFT/RIGHT", L"CHANGE"},
 +        {{kNoGlyph, kNoGlyph}, L"OK", L"SELECT"},
 +        {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
 +    };
-+    const Hint directKeyboard[] = {
++    static const Hint directKeyboard[] = {
 +        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
-+        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
++        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
 +    };
-+    const Hint directPad[] = {
-+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
-+        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
++    static const Hint directPad[] = {
++        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
++        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
 +    };
-+    const Hint directTouch[] = {
++    static const Hint directTouch[] = {
 +        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"TABS"},
-+        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
++        {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
 +    };
 +
 +    const Hint* hints;
 +    s32 count;
-+    if (PauseTabRoot())
-+    {
-+        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
-+        count = touch ? GTA2_COUNTOF_S(rootTouch) : GTA2_COUNTOF_S(rootKeyboard);
-+    }
-+    else if (PauseTabContent())
++    if (PauseTabContent())
 +    {
 +        hints = touch ? directTouch : (pad ? directPad : directKeyboard);
-+        count = touch ? GTA2_COUNTOF_S(directTouch) : GTA2_COUNTOF_S(directKeyboard);
++        count = touch ? GTA2_COUNTOF_S(directTouch)
++                      : (pad ? GTA2_COUNTOF_S(directPad) : GTA2_COUNTOF_S(directKeyboard));
++    }
++    else if (PauseTabRoot())
++    {
++        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
++        count = touch ? GTA2_COUNTOF_S(rootTouch) : (pad ? GTA2_COUNTOF_S(rootPad) : GTA2_COUNTOF_S(rootKeyboard));
 +    }
 +    else
 +    {
 +        hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
-+        count = touch ? GTA2_COUNTOF_S(optionsTouch) : GTA2_COUNTOF_S(optionsKeyboard);
++        count = touch ? GTA2_COUNTOF_S(optionsTouch)
++                      : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
 +    }
 +
 +    const f32 oldScale = sScale;
