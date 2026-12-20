@@ -240,7 +240,11 @@
    "corner_rear": 0.0,
    "half_front": 0.297,
    "half_rear": 0.591,
-   "apex": 0.0
+   "apex": 0.0,
+   "glass_rows": [
+    41,
+    46
+   ]
   },
   "rear_band": {
    "half": 0.412,
@@ -248,7 +252,11 @@
    "corner_rear": 0.25,
    "half_front": 0.412,
    "half_rear": 0.412,
-   "apex": 0.0
+   "apex": 0.0,
+   "glass_rows": [
+    114,
+    117
+   ]
   },
   "windscreen_bow": {
    "px": 1.75,

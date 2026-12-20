@@ -248,7 +248,11 @@
    "corner_rear": 0.167,
    "half_front": 0.607,
    "half_rear": 0.607,
-   "apex": 0.0
+   "apex": 0.0,
+   "glass_rows": [
+    35,
+    40
+   ]
   },
   "rear_band": {
    "half": 0.0,

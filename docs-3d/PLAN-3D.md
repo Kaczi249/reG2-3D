@@ -331,3 +331,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   maps and lamp atlas (key: sizes, caster counts, world generation, light rows 9..13/15..19; `FrameSerial` keeps the
   reuse inside one captured frame). Colour shot gpu 5.5 -> 2.3 ms, frame 16.0 ms / 61 fps idle; shared vs per-shot
   (`REG2_3D_VKSHADOWEACH=1`) 0.001/255.
+- 318: nose/tail panels — `BuildCarSheet` takes the sprite's own end rows (10 % of the art height, read 1:1 from the
+  sharp upscale) over the bottom of the face with the car's paint above, instead of stretching the 2-row end band
+  over the whole tail (`EndTexel` removed); truck cab windscreen — `build_tractor` reads the band against the body
+  half (0.59 of the width, was 0.44), stands the rake on the new `glass_rows` measurement and stops the screen under
+  the roof (24 % of the cab height, was 42 %). 83 specs, 63/64 rebuilt, carcheck 83/0.

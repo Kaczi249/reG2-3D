@@ -2791,3 +2791,14 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   → 0 at the apex), drops the screen's top to the belt there, and lays the glass pane out to the apex as well.
 - Fleet: 0 Romero (115.0), 5 Beamer (107.0), 13 Minx (86.0), 35 Benson (105.0), 48 Meteor (102.0),
   62 Trance-Am (108.0), 70 Z-Type (107.0).
+
+## Turn 318: the end panels of the car sheet, and the truck cab's windscreen
+
+- `BuildCarSheet` (`Source/3D/models3d_draw.cpp`): the nose/tail panels are the sprite's own end rows — 10 % of the
+  art height inwards from each column's silhouette edge, read from the unblurred upscale — placed over the bottom
+  `spanEnd` of the face at their own scale, with the car's flat paint above. (Before: the 2-row shaded end band was
+  stretched over half the face in the bumper's dark colour, which read as vertical stripes.)
+- `_glass_band` also reports `glass_rows` (the first and last rows of the band that carry glass): a truck cab's band
+  opens on the cowl while the pane is only its rear rows.
+- `build_tractor`: the windscreen's half width is measured against the sprite's half width (capped inside the cab),
+  the rake stands on `glass_rows`, and the screen's top sits at `ws_top = win_top * 1.04` under a rounded roof front.

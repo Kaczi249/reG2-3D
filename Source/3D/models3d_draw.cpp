@@ -3397,32 +3397,6 @@ static unsigned int FlankTexel(const SpriteTex& e, int side, int row, float t, f
     return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
 }
 
-// One texel of a nose/tail panel: the end band at the sill (the strip's rows by the height fraction, one column per
-// sprite column), above it the deepest band row averaged over 7 columns — the shader's end smoothing.
-static unsigned int EndTexel(const SpriteTex& e, int front, int col, float t, float span, unsigned int panelColour,
-                             unsigned int paint)
-{
-    const int band = front ? e.mEndFront : e.mEndRear;
-    const int base = front ? e.mEndRear : 0;
-    if (band <= 0 || e.mEndH <= 0 || e.mEndSource.empty())
-    {
-        return paint;
-    }
-    const size_t stride = static_cast<size_t>(e.mSourceW);
-    const float tb = SheetClamp(t / span, 0.0f, 1.0f);
-    const int k = ClampInt(static_cast<int>(tb * static_cast<float>(band - 1) + 0.5f), 0, band - 1);
-    unsigned int c = e.mEndSource[static_cast<size_t>(base + k) * stride + static_cast<size_t>(col)];
-    c = (c & 0x00FFFFFFu) | 0xFF000000u;
-    if (t <= span)
-    {
-        return c;
-    }
-    // Above the band one panel colour for the whole nose or tail (the mean of the band's deepest row across the
-    // width): the 7-tap average kept the stripe of the band row all the way up the wall.
-    const float above = SheetClamp((t - span) / (1.0f - span > 1e-4f ? 1.0f - span : 1e-4f), 0.0f, 1.0f);
-    return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
-}
-
 static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, float planH, float modelTop,
                                                int scale, int* pW, int* pH)
 {
@@ -3467,6 +3441,7 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
 
     std::vector<unsigned int> scaled;
     UpscaleLanczos(&e.mSource[0], e.mSourceW, e.mSourceH, scaleUsed, &scaled);
+    const std::vector<unsigned int> sharp = scaled;
     BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
                      PaintBlurSigma() * static_cast<float>(scaleUsed));
     const int sw = e.mSourceW * scaleUsed;
@@ -3491,8 +3466,6 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const float texelX = planW > 0.0f ? planW / aw : 0.0f;
     const float texelZ = planH > 0.0f ? planH / ah : 0.0f;
     const float spanFlank = SheetClamp(static_cast<float>(e.mRimColumns) * texelX / height * 3.0f, 0.20f, 1.0f);
-    const float spanRear = SheetClamp(static_cast<float>(e.mEndRear) * texelZ / height * 3.0f, 0.20f, 1.0f);
-    const float spanFront = SheetClamp(static_cast<float>(e.mEndFront) * texelZ / height * 3.0f, 0.20f, 1.0f);
     const int row0 = ClampInt(static_cast<int>(ay0 + 0.5f), 0, e.mSourceH - 1);
     const int row1 = ClampInt(static_cast<int>(ay0 + ah + 0.5f), row0 + 1, e.mSourceH);
     const int col0 = ClampInt(static_cast<int>(ax0 + 0.5f), 0, e.mSourceW - 1);
@@ -3613,46 +3586,66 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             }
         }
     }
-    // The tail in u [0, .5] and the nose in u [.5, 1] of the bottom quarter, each with its own panel colour: the
-    // mean of the end band's deepest row across the width.
+    // The tail in u [0, .5] and the nose in u [.5, 1] of the bottom quarter: the sprite's own end rows across the
+    // width, at their own height (ten rows' worth of the model's depth) with the flat paint above them. The old
+    // panel stretched the shaded end band — two rows on a saloon — over the whole face, which came out as a wall
+    // of vertical stripes.
+    std::vector<int> colEndTop(static_cast<size_t>(e.mSourceW), 0);
+    std::vector<int> colEndBottom(static_cast<size_t>(e.mSourceW), -1);
+    for (int c = 0; c < e.mSourceW; c++)
+    {
+        int top = e.mSourceH;
+        int bottom = -1;
+        for (int r = 0; r < e.mSourceH; r++)
+        {
+            const unsigned int p =
+                e.mSource[static_cast<size_t>(r) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(c)];
+            if (((p >> 24) & 0xFFu) != 0u)
+            {
+                if (r < top)
+                {
+                    top = r;
+                }
+                if (r > bottom)
+                {
+                    bottom = r;
+                }
+            }
+        }
+        colEndTop[static_cast<size_t>(c)] = top < e.mSourceH ? top : 0;
+        colEndBottom[static_cast<size_t>(c)] = bottom;
+    }
+    const int panelRows = ClampInt(static_cast<int>(ah * 0.10f + 0.5f), 4, 24);
+    const float spanEnd = SheetClamp(static_cast<float>(panelRows) * texelZ / height, 0.06f, 0.90f);
     for (int front = 0; front < 2; front++)
     {
         const float u0 = front ? 0.5f : 0.0f;
         const float u1 = front ? 1.0f : 0.5f;
-        const float span = front ? spanFront : spanRear;
-        const int band = front ? e.mEndFront : e.mEndRear;
-        const int base = front ? e.mEndRear : 0;
-        unsigned int panel = paint;
-        if (band > 0 && e.mEndH > 0 && !e.mEndSource.empty())
-        {
-            float acc[3] = {0.0f, 0.0f, 0.0f};
-            float total = 0.0f;
-            for (int c = col0; c < col1; c++)
-            {
-                const unsigned int p = e.mEndSource[static_cast<size_t>(base + band - 1) *
-                                                        static_cast<size_t>(e.mSourceW) + static_cast<size_t>(c)];
-                for (int ch = 0; ch < 3; ch++)
-                {
-                    acc[ch] += static_cast<float>(SheetChannel(p, ch));
-                }
-                total += 1.0f;
-            }
-            if (total > 0.0f)
-            {
-                float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
-                panel = SheetPack(rgb);
-            }
-        }
         SheetRect(u0, kSheetPlan, u1, 1.0f, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {
             const float t = SheetFv(y, h, kSheetPlan, 1.0f);
+            const float tb = SheetClamp(t / spanEnd, 0.0f, 1.0f);
+            const float above = SheetClamp((t - spanEnd) / (1.0f - spanEnd > 1e-4f ? 1.0f - spanEnd : 1e-4f),
+                                           0.0f, 1.0f);
             for (int x = x0; x < x1; x++)
             {
                 const float fu = SheetFu(x, w, u0, u1);
                 const int col = ClampInt(static_cast<int>(ax0 + fu * aw), col0, col1 - 1);
-                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
-                    EndTexel(e, front, col, t, span, panel, paint);
+                const int edge = front ? (colEndBottom[col] >= 0 ? colEndBottom[col] : e.mSourceH - 1)
+                                       : colEndTop[col];
+                const int step = static_cast<int>(tb * static_cast<float>(panelRows - 1) + 0.5f);
+                const int row = ClampInt(front ? edge - step : edge + step, 0, e.mSourceH - 1);
+                const int sx = ClampInt(col * scaleUsed + scaleUsed / 2, 0, sw - 1);
+                const int sy = ClampInt(row * scaleUsed + scaleUsed / 2, 0, sh - 1);
+                const unsigned int texel = sharp[static_cast<size_t>(sy) * static_cast<size_t>(sw) +
+                                                 static_cast<size_t>(sx)];
+                unsigned int c = ((texel >> 24) & 0xFFu) != 0u ? ((texel & 0x00FFFFFFu) | 0xFF000000u) : paint;
+                if (t > spanEnd)
+                {
+                    c = SheetMix(c, paint, SheetSmooth(0.10f, 0.78f, above));
+                }
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = c;
             }
         }
     }

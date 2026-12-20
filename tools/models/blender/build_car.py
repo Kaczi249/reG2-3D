@@ -4495,7 +4495,13 @@ def build_tractor():
     art_rows = float(art_h)
     ws_rows = glass.get("windscreen") or []
     rw_rows = glass.get("rear_window") or []
-    hood_end_z = z_nose + length * (ws_rows[0] / art_rows if ws_rows else 0.36)
+    # The band can open on the cowl rows before the pane: a truck cab's band is 12 rows tall while the glass is only
+    # its rear 5 (spritescan._glass_band glass_rows). The rake stands on the pane's own rows, or the bonnet stops a
+    # hand's width too early and the screen sits on the cowl.
+    ws_glass_rows = (glass.get("windscreen_band") or {}).get("glass_rows") or [0, 0]
+    ws_pane0 = ws_glass_rows[0] if ws_glass_rows[1] > ws_glass_rows[0] else (ws_rows[0] if ws_rows else 0)
+    ws_pane1 = ws_glass_rows[1] if ws_glass_rows[1] > ws_glass_rows[0] else None
+    hood_end_z = z_nose + length * (ws_pane0 / art_rows if ws_rows else 0.36)
 
     # Chassis rails the whole length: behind the cab nothing else hides them.
     for side in (-1.0, 1.0):
@@ -4535,21 +4541,30 @@ def build_tractor():
         cab_back = max(cab_back, max(span["z1"] for span in side_doors) + length * 0.018)
     cab_span = max(0.05, cab_back - cab_front)
     cab_bottom = frame_y + 0.01
-    # Conventional truck cab: the windscreen rakes up from the bonnet over the first ~14% of the cab footprint;
-    # the roof and sleeper are full height behind it.
-    screen_end = cab_front + cab_span * 0.14
+    # Conventional truck cab: the windscreen rakes up from the bonnet to the top of the screen, and the roof (with
+    # its own rounded front) stands a little higher behind it. The screen's own rows are the sprite's pane rows, so
+    # the bonnet ends where the art ends it; the top sits under the roof instead of reaching it, or the screen is a
+    # wall from the bonnet to the roof (the user: the truck's screen was too tall and too narrow).
+    screen_end = ((z_nose + length * (ws_pane1 / art_rows)) if ws_pane1 is not None
+                  else cab_front + cab_span * 0.14)
+    screen_end = clamp(screen_end, cab_front + cab_span * 0.06, cab_back - cab_span * 0.10)
+    ws_top = base + (car_height - base) * prof.get("win_top", 0.82) * 1.04
+    roof_front = min(cab_back, screen_end + cab_span * 0.16)
     cowl_top = hood_top - 0.01
 
     def cab_top_at(z):
         if z <= screen_end:
             t = clamp((z - cab_front) / max(1e-6, screen_end - cab_front), 0.0, 1.0)
-            return lerp(cowl_top, car_height, t * t * (3.0 - 2.0 * t))
+            return lerp(cowl_top, ws_top, t * t * (3.0 - 2.0 * t))
+        if z <= roof_front:
+            t = clamp((z - screen_end) / max(1e-6, roof_front - screen_end), 0.0, 1.0)
+            return lerp(ws_top, car_height, t * t * (3.0 - 2.0 * t))
         return car_height
 
     def cab_factor(t):
         return 0.42 + 0.03 * min(1.0, t / 0.12) - 0.02 * max(0.0, (t - 0.88) / 0.12)
 
-    zs = {cab_front, screen_end, cab_back}
+    zs = {cab_front, screen_end, roof_front, cab_back}
     for i in range(9):
         zs.add(lerp(cab_front, cab_back, i / 8.0))
     for span in side_doors:
@@ -4602,7 +4617,12 @@ def build_tractor():
 
     def tractor_screen_allow(z):
         span = max(1e-4, ws_z1 - ws_z0)
-        half_x = band_half_at(ws_half_frac, ws_half_f, ws_half_r, (z - ws_z0) / span) * 0.90 * cab_half_at(z)
+        # The band's half is a fraction of the *sprite's* half width (the silhouette the stations are measured
+        # from), not of the cab's: the cab is narrower than the body over the fenders, and reading the fraction
+        # against the cab made the truck's screen two thirds of the width the art draws (a narrow slot on a tall
+        # face). It is still capped just inside the cab, so the pane never reaches past the pillars.
+        half_x = min(band_half_at(ws_half_frac, ws_half_f, ws_half_r, (z - ws_z0) / span) * 0.5 * width,
+                     cab_half_at(z) * 0.94)
         allow = half_x
         if ws_corner_f > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(ws_corner_f * span, half_x * 0.60), z - ws_z0, span))

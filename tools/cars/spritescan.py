@@ -722,7 +722,7 @@ class SpriteParts:
         where that narrowing reaches zero past the band (a V-shaped rear window closing on the tail), 0 when the
         screen does not close inside the sprite."""
         out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0,
-               "apex": 0.0}
+               "apex": 0.0, "glass_rows": [0, 0]}
         if not rows or self.glass_mask is None or self.glass_mask.size == 0:
             return out
         r0, r1 = int(rows[0]), int(rows[1])
@@ -768,7 +768,11 @@ class SpriteParts:
         if wide < 0.30:
             return out
         out = {"half": round(wide, 3), "corner_front": 0.0, "corner_rear": 0.0, "half_front": round(wide, 3),
-               "half_rear": round(wide, 3), "apex": 0.0}
+               "half_rear": round(wide, 3), "apex": 0.0,
+               # The rows the glass itself covers in the band: the band can start rows before the pane (a truck cab's
+               # band opens on the cowl and the glass is only its rear half), so the builder places the rake on the
+               # pane's own rows.
+               "glass_rows": [int(r0 + valid[0][0]), int(r0 + valid[-1][0])]}
         # The taper is fitted only where the band is mostly glass: a band whose glass covers half its rows is a
         # mis-detected band (a train coach's speckled screen), and a line through it is a triangle out of nothing.
         if n >= 5 and len(valid) >= 4 and len(valid) >= 0.6 * n:

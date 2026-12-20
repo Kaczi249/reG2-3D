@@ -843,10 +843,10 @@ def main():
                     # lays the glass pane out with these and ends a tapering cabin at the apex.
                     "windscreen_band": ((cabin.get("glass_band") or {}).get("windscreen") if cabin else None) or
                                        {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0,
-                                        "half_rear": 0.0, "apex": 0.0},
+                                        "half_rear": 0.0, "apex": 0.0, "glass_rows": [0, 0]},
                     "rear_band": ((cabin.get("glass_band") or {}).get("rear_window") if cabin else None) or
                                  {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0,
-                                  "half_rear": 0.0, "apex": 0.0},
+                                  "half_rear": 0.0, "apex": 0.0, "glass_rows": [0, 0]},
                     # The bow of the windscreen's front edge (spritescan.SpriteParts.windscreen_bow): how much the
                     # corners of the screen sit back from its middle, and the half width that was measured at. A
                     # screen that curves round into the pillars measures several pixels; a flat one measures zero.

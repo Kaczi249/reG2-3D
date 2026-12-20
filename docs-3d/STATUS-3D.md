@@ -10743,3 +10743,43 @@ persistent pipelines/descriptor sets/buffers keyed by the shot's configuration);
 readback is 2 ms plus the 14.7 MB `glTexSubImage2D` in the composite — now the largest single term together with the
 GL capture loop, `far shadow` 1.75–1.9 ms a frame in `REG2_3D_PROF=1`); then Vulkan by default on the desktop with the
 GL 3D passes retired.
+
+## Turn 318 — the nose and tail read the sprite's own end rows, and the truck cab's screen stands on the glass rows at the art's width
+
+The user's list of what still looked wrong on the models: the nose and the tail (a blurred texture), the lacquer colour
+against the sprite, the wheels, and the truck's windscreen (too tall and too narrow). This turn does the two the
+evidence pinned down; the wheels and the lacquer colour are left on the open items.
+
+**Nose and tail panels (`Source/3D/models3d_draw.cpp`, `BuildCarSheet`).** `EndTexel` stretched the *shaded end band*
+of the sprite (`mEndRear` / `mEndFront` rows — 2 rows on the Romero) over `span = clamp(band * texelZ / height * 3,
+0.20, 1.0)` = 57 % of the face's height, and painted what was left above it with the mean colour of the band's
+deepest row — the *bumper's* dark outline. The tail therefore came out a dark grey wall of vertical stripes
+(median 68,62,61 on the Romero's sheet).
+
+- The panel now takes the sprite's own end rows at their own scale: `panelRows = clamp(0.10 * art height, 4, 24)`
+  rows inwards from each column's silhouette end (`colEndTop` / `colEndBottom`, read from `mSource`), mapped over
+  `spanEnd = clamp(panelRows * texelZ / height, 0.06, 0.90)` of the face's height — one sprite row to its own depth,
+  no stretch — and the flat paint above (`paint`, the car's own colour) instead of the bumper's mean. The rows are
+  sampled from `sharp` (the Lanczos upscale taken before `BlurPaintTexture`), so the art's steps stay crisp.
+  `EndTexel` and `spanRear` / `spanFront` are gone.
+- Romero's tail panel median: 68,62,61 → 101,71,58 (the car's paint), with the art's second-to-last rows in the
+  bottom quarter of the face.
+
+**Truck cab windscreen (`tools/models/blender/build_car.py`, `build_tractor`).**
+- Width: the band's half is a fraction of the *sprite's* half width, but it was read against the cab's own half
+  (`cab_factor` 0.42..0.45 of the full width = 84..90 % of the body half) with an extra 0.90 — the truck's measured
+  0.60 came out 0.44 of the body width. Now `min(band_half * 0.5 * width, cab_half * 0.94)`: 0.59 of the width on
+  the Truck Cab (the sprite draws 0.60).
+- Placement: the band [25,36] opens on the cowl — rows 25..30 are paint, the glass is rows 31..35. `_glass_band` now
+  reports `glass_rows` (the band's first and last rows that carry glass) and the tractor's bonnet end and rake stand
+  on those rows instead of the band's start.
+- Height: the top of the screen sits at `ws_top` (`win_top * 1.04`, 0.86 of the cab height) with the roof's own
+  rounded front behind it over the next 16 % of the cab, instead of the screen rising all the way to the roof.
+  Car 63: 42 % of the cab's height → 24 %; 0.44 of the width → 0.59.
+- `tools/cars/spritescan.py` / `cars.py`: `glass_rows` in both band records (fallback `[0, 0]`).
+
+Verification: 83 specs regenerated (the two new fields), all 83 models rebuilt (only car_063 / car_064 changed),
+`carcheck.py` 83 cars 0 flagged; `modelsheet.py` views of 63/64 (a wide screen in the upper cab, roof above it) and
+the Romero in the hidden game (API 4606, `REG2_3D_TESTCAR=0`): the tail is the car's paint with one crisp strip of
+the sprite's end rows at the bottom, the nose likewise — no stripes; the sheet dump (`REG2_3D_CARSHEETDBG=1`) shows
+the end regions as paint plus the art strip.
