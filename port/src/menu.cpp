@@ -1818,6 +1818,7 @@ f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, boo
     sLeft = x;
     sTop = y;
     sScale = scale;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): measure and draw tab labels with the same selected-state rendering as menu rows.
     const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), selected, false, draw);
     sLeft = left;
     sTop = top;
