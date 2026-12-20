@@ -12318,3 +12318,31 @@ podwozia, tutaj koła są oddzielne". Two separate faults, both in `tools/models
 `audit_car_models.py` 8/83 overhangs (unchanged, trailers/trains). In game (hidden API run): side shots of the
 U-Jerk, Pickup, Tow Truck, Box Truck, G4 Bank Van and Romero — the U-Jerk's rear wheel now sits inside a real arch
 in the bed side, the tow truck's wheel likewise, no grey dome outside any flank, tyres black and part of the chassis.
+
+## Turn 366 — OpenGL top-down uses its shaders again at LIGHTING = NOON (NPC shadows back), OPENGL is the default RENDERER
+
+- **What was wrong (user report: the classic OpenGL top-down stopped handling shaders at all, no NPC shadows):** the
+  game clears `gLightingDrawFlag` when its LIGHTING option is NOON (`Init_FrameRateLightingAndExplodingScores` in
+  `Source/winmain.cpp`: NOON = 0), so `MapRenderer` draws every tile and sprite without `FLAG_LIGHTING`. In
+  `RenderVerts` (`port/renderer/gbh_api.cpp`) the modern per-pixel path (`lit`) required `flags & FLAG_LIGHTING`; at
+  NOON the flag is absent, `rv.lit` stayed 0, `GLRenderer::EnhancedVariant` picked `kSceneUnlit` (the variant without
+  the sun/shadow block) and the top-down view rendered with no sun, no cast shadows and no NPC shadows — modern and
+  classic top-down screenshots were pixel-identical (mean 0.005/255, only the crosshair differed). The 3D view was
+  unaffected because its shaders do not depend on the game's draw flag.
+- **Fix** (`RenderVerts`, `gbh_api.cpp`): with `PortLighting::Modern()` and `mPerPixelLighting` on, world draws are
+  taken as lit without requiring `FLAG_LIGHTING` (`modernWorld = PortLighting::Modern() && perPixelOn`); the HUD and
+  menus remain unlit through the existing `screenQuad` test, and the classic mode (`SHADERS` off) keeps the game's
+  original flag test. The shadow pass now runs the enhanced variant (`kSceneNoBeam`/`kSceneEnhanced`): at spawn the
+  modern top-down differs from classic by mean 18.5/255 and from `REG2_3D_NOSHADOWMAPS=1` by 12.4/255 (5% of pixels
+  at the 0.55 shadow ratio), and the shadow-term debug view at the 49.5,102 pedestrian cluster shows the pedestrians'
+  cast shadow blobs on the sidewalk.
+- **RENDERER default** (`Source/3D/options3d.cpp` `DefaultRenderer`): OPENGL again (the restored classic back-end:
+  GL top-down + GL 3D, GL shadow maps); VULKAN remains the independent option the GRAPHICS menu selects, and the
+  Vulkan implementation is untouched. `ComputeState` now makes `REG2_3D_VULKAN=1` force the Vulkan path even while
+  RENDERER is OPENGL (the frame switch follows `REG2_3D_VULKAN` unless `REG2_3D_VULKANFRAME` says otherwise), as the
+  switch table documents. Docs updated (`README-3D.md`).
+- **Verified on Windows** (hidden API run, 2560×1440, RX 9070 XT, `port_3d_renderer = 0`, LIGHTING = NOON, SHADERS on):
+  `state` reports `renderer=opengl view=2d`, 2D 54–82 fps at the test spots, no shader compile/link errors; the
+  existing 1024-texel top-down shadow map and the shared core stay as in t363/t364 (an 8192 experiment was measured at
+  21 fps and dropped — the missing NPC shadows were the unlit variant, not the map size). Temporary instrumentation
+  used for the diagnosis was removed; only `gbh_api.cpp`, the renderer default and docs are committed.

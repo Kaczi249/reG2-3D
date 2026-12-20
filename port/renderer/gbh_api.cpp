@@ -8,6 +8,7 @@
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
 #include "../../Source/3D/world3d_capture.hpp"
 #include "../../Source/3D/tdsprites_api.hpp"
+#include "../../Source/3D/lighting3d.hpp"
 #include <algorithm>
 // reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 #include <ctime>
@@ -840,8 +841,14 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     // night in the 3D view (measured: hearts 94 against 193 in the classic mode) and a little in the top-down view.
     // A screen quad is never world-lit: the sun does not reach the score, the clock or the menus.
     const bool screenQuad = pVerts[0].z > 0.0f && pVerts[0].z < 0.001f;
-    const bool lit = !screenQuad && (flags & FLAG_LIGHTING) &&
-                     (!fullAmbient || gRenderer->Options().mPerPixelLighting || ((flags & FLAG_TINTED) && gNumLights));
+    // reG2-3D: at NOON the game clears gLightingDrawFlag (Source/winmain.cpp
+    // Init_FrameRateLightingAndExplodingScores), so FLAG_LIGHTING is absent from every tile and sprite even though
+    // the level is lit by the sun — the modern top-down pass (the sun, its shadows, the glint) never ran there.
+    // With SHADERS on the per-pixel path takes world draws as lit without the game's own flag; classic keeps it.
+    const bool perPixelOn = gRenderer->Options().mPerPixelLighting;
+    const bool modernWorld = PortLighting::Modern() && perPixelOn;
+    const bool lit = !screenQuad && ((flags & FLAG_LIGHTING) || modernWorld) &&
+                     (!fullAmbient || perPixelOn || ((flags & FLAG_TINTED) && gNumLights));
     const bool shadowLit = softShadow && !fullAmbient;
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
     // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.

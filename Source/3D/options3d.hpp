@@ -17,8 +17,8 @@ bool View3DEnabled();
 // Keep the registry in step with the V key's view toggle.
 void SetView3DEnabled(bool enabled);
 
-// RENDERER: 0 OPENGL, 1 VULKAN. A value never saved reads the default: VULKAN on a desktop when the machine can run
-// it (PortVk3D::Init), OPENGL elsewhere (and on Android, where the Vulkan path is opt-in).
+// RENDERER: 0 OPENGL, 1 VULKAN. A value never saved reads the default: OPENGL (the restored classic back-end; turn
+// 366), VULKAN is an independent option the menu selects (only when the machine can run it).
 int Renderer();
 int DefaultRenderer();
 // Whether the Vulkan backend draws the 3D view and renders the top-down shadow maps: RENDERER is VULKAN and the

@@ -51,7 +51,9 @@ void ComputeState()
     static const int sEnvFrame = EnvSwitch("REG2_3D_VULKANFRAME");
     const bool selected = Renderer() != 0;
     const bool vulkanOn = sEnvVulkan >= 0 ? sEnvVulkan != 0 : selected;
-    const bool frameOn = sEnvFrame >= 0 ? sEnvFrame != 0 : selected;
+    // REG2_3D_VULKAN=1 forces the Vulkan path even while RENDERER is OPENGL — the frame switch follows it unless
+    // REG2_3D_VULKANFRAME says otherwise.
+    const bool frameOn = sEnvFrame >= 0 ? sEnvFrame != 0 : vulkanOn;
 #if defined(REG2_VK3D)
     sVulkanFrame = vulkanOn && frameOn && PortVk3D::Init();
     // Turn 353: the CPU world copies are kept on a desktop whenever the backend exists and REG2_3D_VULKAN=0 does
@@ -103,11 +105,9 @@ void SetView3DEnabled(bool enabled)
 
 int DefaultRenderer()
 {
-#if defined(REG2_VK3D) && !defined(__ANDROID__) && !defined(__EMSCRIPTEN__)
-    return PortVk3D::Init() ? 1 : 0;
-#else
+    // Turn 366: OPENGL is the default again — the classic GL top-down and 3D view are the restored base; VULKAN is
+    // an independent back-end the RENDERER option selects once the player asks for it.
     return 0;
-#endif
 }
 
 int Renderer()

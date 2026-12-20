@@ -467,3 +467,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
           same seat); `build_cabbox` pickup/tow `cargo_bottom = base` so the bed side reaches the sill and the arch
           circle cuts the wheel opening (U-Jerk 69, Pickup 41, Tow Truck 58: rear wheels no longer hang under the
           bed); 83 rebuilt, wheel check clean (19/45 fixed by the height-sampled flank), carcheck 83/0.
+- 366: OpenGL top-down shaders back at LIGHTING = NOON — `RenderVerts` (`gbh_api.cpp`) treats world draws as lit for the modern per-pixel path when the game clears `gLightingDrawFlag` (NOON), restoring the sun, cast shadows and NPC shadows in the classic OpenGL top-down; OPENGL is the default RENDERER again (Vulkan stays as the independent menu option, untouched).
