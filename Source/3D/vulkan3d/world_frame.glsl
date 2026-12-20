@@ -31,6 +31,8 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mAoGridStrength;        // xyz AO volume grid, w AO strength (0 = no AO)
     vec4 mFaceShadeA;            // the game's face-shade groups 0..3 (-x, +x, +y, -y)
     vec4 mFaceShadeB;            // groups 4..7 (lid, diag up-right, slope south, slope east)
+    vec4 mAmbientHemiSky;        // xyz global ambient sky colour, w the hemisphere weight (0 by day, 1 at night)
+    vec4 mAmbientGroundPad;      // xyz global ambient ground bounce, w unused
 } wf;
 
 #define uEye (wf.mEyeNearFar.xyz)
@@ -45,6 +47,9 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uSunColour (wf.mSunColourShade.xyz)
 #define uShadeLo (wf.mSunColourShade.w)
 #define uAmbientLight (wf.mAmbientNight.xyz)
+#define uAmbientSky (wf.mAmbientHemiSky.xyz)
+#define uAmbientHemi (wf.mAmbientHemiSky.w)
+#define uAmbientGround (wf.mAmbientGroundPad.xyz)
 #define uNight (wf.mAmbientNight.w)
 #define uSkyColour (wf.mSkyFog.xyz)
 #define uFogDensity (wf.mSkyFog.w)

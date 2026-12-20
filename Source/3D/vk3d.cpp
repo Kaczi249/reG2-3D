@@ -2902,7 +2902,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         const size_t sliceBytes = sizeof(params.mFrame);
         shadowSlices.assign(static_cast<size_t>(shadowPassCount) * kShadowSlice, 0);
-        auto putRows = [&](int slice, const float pRows[23][4]) {
+        auto putRows = [&](int slice, const float pRows[PortPass3D::kWorldFrameRows][4]) {
             memcpy(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice], pRows, sliceBytes);
         };
         if (farSlice >= 0)
@@ -2911,7 +2911,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
         if (nearSlice >= 0)
         {
-            float rows[23][4];
+            float rows[PortPass3D::kWorldFrameRows][4];
             memcpy(rows, params.mFrame, sizeof(rows));
             rows[9][3] = rows[12][3];
             rows[13][0] = rows[13][2];
@@ -2926,7 +2926,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
                 {
                     continue;
                 }
-                float rows[23][4];
+                float rows[PortPass3D::kWorldFrameRows][4];
                 memcpy(rows, params.mFrame, sizeof(rows));
                 for (int c = 0; c < 3; c++)
                 {

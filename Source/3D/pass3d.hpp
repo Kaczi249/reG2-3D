@@ -97,6 +97,13 @@ struct Sun
     // How strong the directional light is this hour (0..1): high sun strong, low sun weak, the moon weaker still.
     // SceneSunTerm scales the sun's shape by it, so a weak light casts a shallower shadow.
     float mStrength = 1.0f;
+    // Turn 329: the global ambient illumination — a sky/ground hemisphere added on top of the flat `mAmbient`.
+    // An up-facing surface takes `mAmbientSky`, a wall or an underside `mAmbientGround` (ground bounce), times
+    // `mAmbientHemi`: 0 in full daylight (the by-day 3D <-> top-down parity is the flat number alone) and 1 at
+    // night/dusk. `Shade` multiplies the sum by the AO, as it does the flat ambient.
+    Vec3 mAmbientSky;
+    Vec3 mAmbientGround;
+    float mAmbientHemi = 0.0f;
 };
 
 // Sets the renderer the composite goes through; called from the renderer's own BeginScene.
@@ -238,6 +245,8 @@ struct LightUniforms
     GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mModern;
     // The cloud layer: its clock (seconds) and the weather state's cloud cover.
     GLint mCloudTime, mCloudCover;
+    // Turn 329: the global ambient hemisphere (sky colour, ground bounce, weight).
+    GLint mAmbientSky, mAmbientGround, mAmbientHemi;
     // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.
     GLint mNight, mShadowSoft, mSunStrength;
     GLint mLightRight, mLightUp, mLightFwd, mLightDepth, mLightExtent, mLightCentre, mShadowMap, mShadowTexel;
@@ -271,10 +280,10 @@ int DynamicLightCount();
 void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUniforms* pUniforms);
 void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms);
 
-// The frame's values as the world shaders see them: 24 vec4 rows in the order of the WorldFrame block in
+// The frame's values as the world shaders see them: 28 vec4 rows in the order of the WorldFrame block in
 // Source/3D/vulkan3d/world_frame.glsl (the Vulkan world pass uploads these into its UBO; UploadLight pushes the same
 // numbers through glUniform, so the GL and Vulkan pictures are lit by one set of values).
-constexpr int kWorldFrameRows = 26;
+constexpr int kWorldFrameRows = 28;
 void GetWorldFrameValues(float pRows[kWorldFrameRows][4]);
 
 // The renderer's baked ambient occlusion volumes (sides, up), their grid and the strength, for the 3D view's own

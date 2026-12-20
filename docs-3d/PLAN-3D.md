@@ -390,3 +390,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 328: one checkout for Linux and Windows — `build/tools/llvm-mingw-linux`/`-win` selected by host (unpacked on
   demand from `dl`), build-release `all`/guards host-aware, `same_dir` tree check; `.vscode/settings.json` OS-neutral
   with `port/CMakePresets.json` (`windows`/`linux` presets by `${hostSystemName}`).
+- 329: global ambient illumination — `Shade` adds a sky/ground hemisphere (sky on up faces, ground bounce on walls
+  and undersides, weight `night`, 0 by day) on top of the flat `uAmbientLight`, AO-scaled; values per hour in
+  `SunForState`, eased and weather-scaled; GL uniforms + Vulkan frame rows 26/27 (`kWorldFrameRows` 28, fixed the
+  23-row shadow-slice copies); `REG2_3D_AMBIENTHEMI`; measured night +25.9 %, midnight +18.1 %, noon unchanged,
+  top-down untouched; Vulkan SPIR-V not buildable on Windows (no glslc).

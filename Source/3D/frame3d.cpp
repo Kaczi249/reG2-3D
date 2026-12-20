@@ -1261,6 +1261,43 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     sun.mColour = {tint.mX + (duskTint.mX - tint.mX) * warmMix, tint.mY + (duskTint.mY - tint.mY) * warmMix,
                    tint.mZ + (duskTint.mZ - tint.mZ) * warmMix};
 
+    // Global ambient illumination (turn 329): a sky/ground hemisphere added to the flat ambient. Its weight is 0 in
+    // full daylight — by day the flat number alone must stay the top-down view's 1:1 base (turn 293) — and rises
+    // with the night, so a wall or an underside keeps a hue and a shape instead of going flat dark. The sky colour
+    // follows the hour (moonlit blue at night, afterglow while the sun is low, cool blue by day), the ground bounce
+    // is the warm light coming back off the road; both take the sun's tint. AO multiplies the sum in Shade().
+    {
+        const PortPass3D::Vec3 nightSky = {0.070f, 0.090f, 0.140f};
+        const PortPass3D::Vec3 duskSky = {0.330f, 0.215f, 0.135f};
+        const PortPass3D::Vec3 daySky = {0.240f, 0.280f, 0.350f};
+        const PortPass3D::Vec3 nightGround = {0.095f, 0.075f, 0.055f};
+        const PortPass3D::Vec3 duskGround = {0.300f, 0.205f, 0.120f};
+        const PortPass3D::Vec3 dayGround = {0.190f, 0.175f, 0.150f};
+        const float skyWarmMix = dusk * 0.85f + lowSun * 0.45f;
+        const PortPass3D::Vec3 skyBase = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
+                                          nightSky.mY + (daySky.mY - nightSky.mY) * day,
+                                          nightSky.mZ + (daySky.mZ - nightSky.mZ) * day};
+        const PortPass3D::Vec3 groundBase = {nightGround.mX + (dayGround.mX - nightGround.mX) * day,
+                                             nightGround.mY + (dayGround.mY - nightGround.mY) * day,
+                                             nightGround.mZ + (dayGround.mZ - nightGround.mZ) * day};
+        const PortPass3D::Vec3 sky = {skyBase.mX + (duskSky.mX - skyBase.mX) * skyWarmMix,
+                                      skyBase.mY + (duskSky.mY - skyBase.mY) * skyWarmMix,
+                                      skyBase.mZ + (duskSky.mZ - skyBase.mZ) * skyWarmMix};
+        const PortPass3D::Vec3 ground = {groundBase.mX + (duskGround.mX - groundBase.mX) * warmMix,
+                                         groundBase.mY + (duskGround.mY - groundBase.mY) * warmMix,
+                                         groundBase.mZ + (duskGround.mZ - groundBase.mZ) * warmMix};
+        sun.mAmbientSky = {sky.mX * sun.mColour.mX, sky.mY * sun.mColour.mY, sky.mZ * sun.mColour.mZ};
+        sun.mAmbientGround = {ground.mX * sun.mColour.mX, ground.mY * sun.mColour.mY, ground.mZ * sun.mColour.mZ};
+        // REG2_3D_AMBIENTHEMI=<scale>: multiplies the hemisphere weight (0 turns it off) to measure it against the
+        // top-down view and the previous flat ambient without a rebuild.
+        static const float sHemiScale = [] {
+            const char* pSwitch = getenv("REG2_3D_AMBIENTHEMI");
+            const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 1.0f;
+            return value < 0.0f ? 0.0f : (value > 3.0f ? 3.0f : value);
+        }();
+        sun.mAmbientHemi = night * sHemiScale;
+    }
+
     // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as
     // an ambient-lit street.
     const PortPass3D::Vec3 daySky = {0.46f, 0.53f, 0.64f};
@@ -6171,6 +6208,13 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
                        ease(sSun.mColour.mZ, computed.mColour.mZ)};
         sun.mAmbient = {ease(sSun.mAmbient.mX, computed.mAmbient.mX), ease(sSun.mAmbient.mY, computed.mAmbient.mY),
                         ease(sSun.mAmbient.mZ, computed.mAmbient.mZ)};
+        sun.mAmbientSky = {ease(sSun.mAmbientSky.mX, computed.mAmbientSky.mX),
+                           ease(sSun.mAmbientSky.mY, computed.mAmbientSky.mY),
+                           ease(sSun.mAmbientSky.mZ, computed.mAmbientSky.mZ)};
+        sun.mAmbientGround = {ease(sSun.mAmbientGround.mX, computed.mAmbientGround.mX),
+                              ease(sSun.mAmbientGround.mY, computed.mAmbientGround.mY),
+                              ease(sSun.mAmbientGround.mZ, computed.mAmbientGround.mZ)};
+        sun.mAmbientHemi = ease(sSun.mAmbientHemi, computed.mAmbientHemi);
         sun.mShadeLo = ease(sSun.mShadeLo, computed.mShadeLo);
         sun.mSky = {ease(sSun.mSky.mX, computed.mSky.mX), ease(sSun.mSky.mY, computed.mSky.mY),
                     ease(sSun.mSky.mZ, computed.mSky.mZ)};

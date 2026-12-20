@@ -1128,6 +1128,12 @@ Sun EffectiveSun()
     sun.mShadeLo = 1.0f - (1.0f - sun.mShadeLo) * sCurrent.mSunScale;
     sun.mAmbient = {sun.mAmbient.mX * sCurrent.mAmbientScale, sun.mAmbient.mY * sCurrent.mAmbientScale,
                     sun.mAmbient.mZ * sCurrent.mAmbientScale};
+    // The hemisphere is ambient too: the weather dims it with the same scale.
+    sun.mAmbientSky = {sun.mAmbientSky.mX * sCurrent.mAmbientScale, sun.mAmbientSky.mY * sCurrent.mAmbientScale,
+                       sun.mAmbientSky.mZ * sCurrent.mAmbientScale};
+    sun.mAmbientGround = {sun.mAmbientGround.mX * sCurrent.mAmbientScale,
+                          sun.mAmbientGround.mY * sCurrent.mAmbientScale,
+                          sun.mAmbientGround.mZ * sCurrent.mAmbientScale};
     // The weather owns the sky's tint, the clock owns how much of it there is: without this the sky stayed daylight
     // bright at midnight and a gap in the map read as a white hole. The clock's own sky brightness is the measure.
     const float clockSky = (sSun.mSky.mX + sSun.mSky.mY + sSun.mSky.mZ) / 3.0f;
@@ -2533,6 +2539,9 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
     pUniforms->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
     pUniforms->mAmbientLight = PortShader::Uniform(gl, program, "uAmbientLight");
+    pUniforms->mAmbientSky = PortShader::Uniform(gl, program, "uAmbientSky");
+    pUniforms->mAmbientGround = PortShader::Uniform(gl, program, "uAmbientGround");
+    pUniforms->mAmbientHemi = PortShader::Uniform(gl, program, "uAmbientHemi");
     pUniforms->mShadeLo = PortShader::Uniform(gl, program, "uShadeLo");
     pUniforms->mModern = PortShader::Uniform(gl, program, "uModern");
     pUniforms->mNight = PortShader::Uniform(gl, program, "uNight");
@@ -2907,6 +2916,14 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
         pRows[24][i] = shadeGroups[i];
         pRows[25][i] = shadeGroups[4 + i];
     }
+    // Rows 26/27: the global ambient hemisphere (turn 329): xyz the sky colour, w the weight; xyz the ground bounce.
+    pRows[26][0] = sun.mAmbientSky.mX;
+    pRows[26][1] = sun.mAmbientSky.mY;
+    pRows[26][2] = sun.mAmbientSky.mZ;
+    pRows[26][3] = sun.mAmbientHemi;
+    pRows[27][0] = sun.mAmbientGround.mX;
+    pRows[27][1] = sun.mAmbientGround.mY;
+    pRows[27][2] = sun.mAmbientGround.mZ;
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)
@@ -2960,6 +2977,9 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
     gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
+    gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);
+    gl.glUniform3f(uniforms.mAmbientGround, sun.mAmbientGround.mX, sun.mAmbientGround.mY, sun.mAmbientGround.mZ);
+    gl.glUniform1f(uniforms.mAmbientHemi, sun.mAmbientHemi);
     gl.glUniform1f(uniforms.mShadeLo, sun.mShadeLo);
     gl.glUniform1f(uniforms.mNight, sNight);
     gl.glUniform1f(uniforms.mShadowSoft, v.mShadowSoft);

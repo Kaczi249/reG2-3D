@@ -8927,27 +8927,18 @@ The user's list from the end of turn 259 with what the sessions since then found
     `models.frag.glsl`/`models3d_draw.cpp` behind `REG2_3D_CARSHEET=0` — drop it once the sheet look is accepted, and
     stop `UploadSpriteTextures` uploading the four old textures in sheet mode (it still does).
 
-28. **NEXT — shader work: global ambient (illuminating) light (turn 322, the user's next call).** The 3D base today is
-    flat ambient (`Shade()` in `Source/3D/shader/lighting.glsl`: `vec3 ambient = uAmbientLight;`, turn 293) times the
-    top-down AO `SceneOcclusion` times the captured per-face shade groups `SceneFaceShade`, with the sun's shape and
-    the sun's/lamp specular added on top. The job: **ambient light with no single direction** — a sky/ground
-    hemisphere (a face looking up takes the sky colour, a face looking down or a wall takes the ground bounce, tinted
-    by the sun and the sky of the hour), scaled by the AO so corners stay dark, and rising at dusk/night where flat
-    ambient leaves surfaces black. Where:
-    - the 3D shaders are shared by both backends: `Source/3D/shader/*.glsl` → GL programs (`reg2_shaders_text.cpp`)
-      and, with `REG2_VK_UNIFORMS`, included by the Vulkan wrappers `Source/3D/vulkan3d/world.vert/frag.glsl`
-      (`vulkan3d/world_frame.glsl`, 26 rows). A term added to `lighting.glsl` therefore lands in GL and Vulkan alike —
-      the cleanest place; the AO volumes are already sampled there on both paths (`uAoGrid`/`uAo` row 23, Vulkan
-      bindings 9/10, `REG2_VK_AO` in `world.frag.glsl`);
-    - values needed are already in the frame block: row 5 `uSunColour`/`uShadeLo`, row 6 `uAmbientLight`/`uNight`,
-      row 7 `uSkyColour`/`uFogDensity`; anything new is one more row on both sides (`GetWorldFrameValues` in
-      `pass3d.cpp` + `world_frame.glsl`, `kWorldFrameRows`);
-    - the Vulkan side can also carry a variant on its own (`vulkan3d/world.frag.glsl`, `REG2_VK_*`), but keeping one
-      source is the goal so the two backends match;
-    - guard rails: the 2D (top-down) renderer is not touched; re-measure the by-day 3D ↔ top-down parity (inner frame
-      mean 2.60/255 at turn 299, the tools in `tools/audit/audit_colour.py`) — the hemispherical `SceneAmbient` was
-      removed in turn 293 because it made a wall read 5 % darker by day than the floor beside it; the AO and
-      `SceneFaceShade` weights stay.
+28. **DONE (turn 329) — global ambient (illuminating) light.** `Shade()` in `Source/3D/shader/lighting.glsl` adds a
+    sky/ground hemisphere on top of the flat `uAmbientLight`: `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky,
+    clamp(n.z, 0, 1)) × uAmbientHemi`, multiplied by AO with the rest of the ambient. The weight is `night` (0 in full
+    day, so the by-day top-down parity is untouched; 1 at night, 0,5 at dusk), the colours follow the hour (`SunForState`
+    in `frame3d.cpp`: night sky blue, dusk afterglow, ground bounce following the sun's tint; `EffectiveSun` scales them
+    by the weather's `mAmbientScale`). GL uniforms `uAmbientSky/uAmbientGround/uAmbientHemi`; Vulkan `world_frame.glsl`
+    rows 26/27 (`mAmbientHemiSky`, `mAmbientGroundPad`), `kWorldFrameRows` 28. `REG2_3D_AMBIENTHEMI=<0..3>` scales/zeroes
+    the weight. Measured on Windows (hidden, 2560×1440, hour overrides, spawn): night (22 h) 24.70 → 31.09 (+25.9 %),
+    midnight (2 h) 24.55 → 28.99 (+18.1 %), dusk (18.5 h) 48.69 → 50.04 (+2.8 %), noon identical (weight 0); walls warm
+    bounce, road cool sky; top-down frames unchanged. The Vulkan SPIR-V build was not verified on Windows (no `glslc` /
+    Vulkan loader there — the backend is compiled out); the shared shader and the two frame rows are the only Vulkan
+    change.
 
 29. **OPEN — lacquer colour and wheel proportions (turn 323, the user's earlier list).** The paint is still lighter and
     less shaded than the sprite (`REG2_3D_PAINTSHADE` 0.80 measured in sunlight), and the tyre/rim proportions are
@@ -11195,4 +11186,51 @@ documentation up to date with the code.
   the `linux` preset follow the same variables as `tools/build3d.sh`; the Linux-host llvm-mingw is unpacked on
   first use there (an earlier attempt to pre-unpack it on Windows lost the symlinks in `bin/`, so the Linux host
   unpacks its own).
+
+## Turn 329 — global ambient illumination (sky/ground hemisphere), the turn 322 shader plan
+
+- **What was wrong.** The 3D view's ambient was one flat number (`uAmbientLight`, turn 293): at night the
+  top-down's ambient (0.285, 0.294, 0.318) times the face shade and the AO left walls and undersides almost black
+  (night walls sampled (15, 12, 11)). The turn 322 plan (Open item 28) asked for ambient with no single direction.
+- **The term** ([lighting.glsl](../Source/3D/shader/lighting.glsl), `Shade`):
+  `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, clamp(n.z, 0, 1)) * uAmbientHemi` — an up-facing
+  surface takes the sky colour, a wall (n.z = 0) or an underside the ground bounce; the sum is multiplied by the AO
+  and the face-shade weight exactly as the flat ambient was, so corners stay dark and the top-down weights are
+  untouched. Weight 0 in full day (by day the flat number alone is the 3D ↔ top-down 1:1 base the turn 293
+  `SceneAmbient` broke) and `night` otherwise: 0,5 at dusk, 1 at night.
+- **Values** (`frame3d.cpp SunForState`, after the sun tint): sky `nightSky (0.070, 0.090, 0.140)` → `daySky
+  (0.240, 0.280, 0.350)` by day, mixed to `duskSky (0.330, 0.215, 0.135)` by the same warm weight the sky gradient
+  uses; ground `(0.095, 0.075, 0.055)` → `(0.190, 0.175, 0.150)` → `duskGround (0.300, 0.205, 0.120)`; both
+  multiplied by `sun.mColour` (the sun's tint: cold at night, warm at dusk); `EffectiveSun` (pass3d.cpp) scales both
+  by the weather's `mAmbientScale` as it does the flat ambient; the frame-to-frame easing (frame3d.cpp) eases the
+  new fields too. `Sun` gained `mAmbientSky`, `mAmbientGround`, `mAmbientHemi` (pass3d.hpp).
+- **Plumbing**: GL uniforms `uAmbientSky`, `uAmbientGround`, `uAmbientHemi` declared in `core.glsl`
+  (`#ifndef REG2_VK_UNIFORMS`), looked up in `LookUpLight`, uploaded in `UploadLight` (world, models, sprites — the
+  top-down scene programs get the names too but never call `Shade`, so they stay unused). Vulkan:
+  `vulkan3d/world_frame.glsl` rows **26** (`mAmbientHemiSky` xyz sky, w weight) and **27** (`mAmbientGroundPad` xyz
+  ground) with macros `uAmbientSky/uAmbientHemi/uAmbientGround`; `kWorldFrameRows` 26 → 28 and the fixed `[26][4]`
+  sizes in `vk3d.hpp` (`WorldParams::mFrame`), `vk_models.hpp/.cpp` (`SetReflectionFrame`/`GetReflectionFrame`,
+  `sReflectRows`) updated. While there, the shadow-slice copies in `vk3d.cpp` made their local `float rows[23][4]`
+  copies from a 26-row frame and copied `sizeof(params.mFrame)` back out (read past the array); they are now
+  `PortPass3D::kWorldFrameRows` rows.
+- **Switch**: `REG2_3D_AMBIENTHEMI=<0..3>` scales the weight (`0` = old flat ambient), like `REG2_3D_SHADELO`.
+- **Measured** (Windows, hidden run, 2560×1440, OpenGL 3D, spawn 44.5 102, `hour` overrides, 8 horizontal bands;
+  control run with `REG2_3D_AMBIENTHEMI=0` against the default):
+
+  | hour | mean luma control → hemi | rgb control → hemi |
+  |---|---|---|
+  | 12 | 30.82 → 31.04 (traffic noise; walls bands 20.3/16.0/18.4 both) | 32.2,30.7,27.6 → 32.4,31.0,27.8 |
+  | 18.5 | 48.69 → 50.04 (+2.8 %) | 54.1,47.9,40.4 → 54.9,49.3,41.5 |
+  | 22 | 24.70 → 31.09 (+25.9 %) | 27.6,23.8,25.2 → 36.0,29.4,32.5 |
+  | 2 | 24.55 → 28.99 (+18.1 %) | 27.4,23.7,25.0 → 29.0,28.9,31.2 |
+
+  Pixel samples at 22 h: wall (15,12,11) → (19,15,13) (ground bounce, warm), road (31,30,35) → (42,40,52)
+  (sky colour, blue strongest). Top-down frames identical between control and hemi (`noon_2d` 25.92 both,
+  `night_2d` 31.77 vs 31.75). No shader compile errors in the log (`models: 103 models, 462947 triangles, 0 failed`).
+- **Not verified here**: the Vulkan SPIR-V build and the `vkmodels`/`glmodels` parity — the Windows build has no
+  `glslc` and no `vulkan-1.dll` (`Vulkan 3D backend off`), so `REG2_VK3D` is compiled out. The change lives in the
+  shared `lighting.glsl` (compiled by GL) plus two block rows and three macros; build it on Linux/Android to
+  confirm the SPIR-V path.
+- **Docs**: `README-3D.md` (level ambient row, `REG2_3D_AMBIENTHEMI` switch, moon-shadow note), `VULKAN-3D.md`
+  (28 rows, rows 26/27), Open item 28 marked done, `PLAN-3D.md`.
 

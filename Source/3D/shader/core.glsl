@@ -6,6 +6,12 @@ uniform vec3 uEye;
 uniform vec3 uSunDir;
 uniform vec3 uSunColour;
 uniform vec3 uAmbientLight;
+// Turn 329: the global ambient hemisphere added to the flat ambient — sky colour for up-facing surfaces, ground
+// bounce for walls and undersides, and the weight (0 in full day, 1 at night). Declared here so the GL programs
+// carry them; the Vulkan block (world_frame.glsl) maps the same names onto rows 26/27.
+uniform vec3 uAmbientSky;
+uniform vec3 uAmbientGround;
+uniform float uAmbientHemi;
 uniform vec3 uSkyColour;
 uniform float uFogDensity;
 uniform float uShadeLo;
