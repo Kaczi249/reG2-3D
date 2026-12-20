@@ -10872,3 +10872,36 @@ Verification: the server started and served `/api/models` (103 models, 5 groups,
 `/sprite/cars/car_000.png` (272×512, HTTP 200; a missing id gives 404); the page script was syntax-checked with
 `node --check` and run in a Node harness with DOM/WebGL stubs — the boot reaches `title = Romero`,
 `spriteimg.src = /sprite/cars/car_000.png`, `#spritebox` displayed, no error box.
+
+## Turn 321 — shared image instead of the readback: built end to end, GL does not see the pixels yet (opt-in)
+
+The readback (turn 309, 2–2.7 ms) plus the composite's 14.7 MB `glTexSubImage2D` was the largest single term left in a
+3D frame. This turn built the whole hand-off and found where it stops on this machine.
+
+**Vulkan side (in):** `VK_KHR_external_memory_fd` (+ `VK_EXT_external_memory_dma_buf` when the device has it — the
+handle type GL/EGL imports) is enabled at device creation with `vkGetMemoryFdKHR` loaded on its own (a device without
+it keeps the readback). `EnsureSharedFrame` creates one **linear** RGBA8 image (`TRANSFER_DST` only — linear tiling is
+the only layout GL can sample from an imported memory object), allocates its memory dedicated + exportable and exports
+the fd; `WorldShot` copies the finished picture into it with `vkCmdCopyImage` and a full barrier instead of
+`vkCmdCopyImageToBuffer`. Measured with `REG2_3D_VKSHARED=1` (hidden game, 2560×1440): colour shot 3.7–3.9 ms with
+**readback 0.00** against 5.9–6.3 ms with it, frame period 11.0 → 13.8 ms (**84 vs 76 fps**).
+
+**GL side (in):** `SharedFrameTexture` in `pass3d.cpp` checks `GL_EXT_memory_object` / `GL_EXT_memory_object_fd`, imports
+a duplicate of the fd with `glImportMemoryFdEXT` and puts a `glTextureStorageMem2DEXT` texture on the memory; the
+composite then draws that texture instead of uploading `sVkFramePixels`. `sVkFrameShared` now comes from
+`PortVk3D::SharedFrameWritten()` so a shot that fell back to the readback never draws an unwritten image, and
+`REG2_3D_VKSHARED` is **off by default**.
+
+**Where it stops:** the import reports no error and the texture exists, but it samples empty — `glGetTexImage` on it
+sums to 0 while a Vulkan-side copy back from the same image shows the picture is there (334 555 over the probe
+stride); the draw then raises GL errors (0x502 / 0x500). The GL context here is **OpenGL ES 3.2 on EGL/Wayland**
+(Mesa 26.3.2, radeonsi, same gfx1201 as Vulkan), and `GL_EXT_memory_object_fd` on EGL goes through a dma-buf import
+that wants the DRM format **and modifier**; a Vulkan image exported without `VK_EXT_image_drm_format_modifier` carries
+no modifier the EGL import can match, which is the likely reason the import yields an empty texture. Both the
+dma-buf and the opaque-fd handle types behave the same. The next step is the EGLImage route
+(`eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with the queried modifier + `glEGLImageTargetTexture2DOES`), which the
+Vulkan side already has everything for; the readback stays the shipped path until then.
+
+Default path unchanged and verified: hidden game, 2560×1440 — composed `shot` mean 67.0 (a real picture, not the black
+one the broken import produced), `vkmodels`/`glmodels` 0.228/255, 266 px > 40 (cloud band), frame ~16 ms / 65 fps on a
+busy machine.

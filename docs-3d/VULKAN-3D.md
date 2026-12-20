@@ -643,9 +643,11 @@ Where the remaining time is, in order:
    configuration (size, reflection/post flags, shadow sizes, which passes have draws) and only their buffer contents
    be re-uploaded;
 2. **the shared-image hand-off** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
-   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — the readback (2 ms) plus the composite's 14.7 MB
-   `glTexSubImage2D`; on Linux GL cannot import a tiled Vulkan image, so the route is a GPU copy into a linear
-   external image that GL imports as a texture;
+   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — the readback (2–2.7 ms) plus the composite's
+   14.7 MB `glTexSubImage2D`. Turn 321 built it end to end (`REG2_3D_VKSHARED=1`: linear exportable image, GPU copy,
+   GL import — 84 vs 76 fps) but on this Mesa EGL/GLES context the imported texture samples empty, likely because the
+   exported dma-buf carries no DRM modifier the EGL import can match; the next step is `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`
+   + `glEGLImageTargetTexture2DOES` with the queried modifier. The readback stays the shipped path;
 3. **the GL capture loop** — `REG2_3D_PROF=1` shows `far shadow` 1.75–1.9 ms a frame: in Vulkan-only mode the GL
    shadow passes rasterise nothing, only the model caster capture (781 model draws × ~50 `glGetUniformfv` reads) runs,
    and that is the last piece of GL the 3D view needs;

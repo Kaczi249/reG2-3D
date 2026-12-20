@@ -346,3 +346,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   a group (weapons added: 103 models in 5 groups), and the original game sprites shown: `find_atlas`/`--atlases` reads
   the atlas packed from the game dump (`car_body.json`), `/sprite/<group>/<id>.png` serves the cropped art (4× nearest)
   and the info panel shows it as a card.
+- 321: shared image instead of the readback, built end to end: Vulkan exports a linear RGBA8 image as a dma-buf
+  (VK_KHR_external_memory_fd + VK_EXT_external_memory_dma_buf), the shot copies the picture into it (colour shot
+  readback 2.7 -> 0 ms, 84 vs 76 fps with REG2_3D_VKSHARED=1), GL imports it with GL_EXT_memory_object_fd — but the
+  imported texture samples empty on this Mesa EGL/GLES context (no DRM modifier on the exported image); the switch is
+  off by default, the readback stays shipped, next step is the EGLImage route.

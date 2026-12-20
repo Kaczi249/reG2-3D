@@ -13,6 +13,9 @@
 
 
 #include <SDL3/SDL.h>
+#if defined(__linux__)
+#include <unistd.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -321,6 +324,12 @@ bool sPostActive;
 // V4's per-frame Vulkan picture: the readback WorldShot produced for this frame, kept for CompositeVulkanFrame.
 std::vector<unsigned char> sVkFramePixels;
 bool sVkFrameValid;
+// Turn 321: this frame went into the Vulkan backend's shared image — the composite samples an imported texture
+// instead of uploading pixels.
+bool sVkFrameShared;
+// Turn 321: set once GL has shown it cannot import the shared frame (no GL_EXT_memory_object_fd, or an import that
+// failed); the backend then reads the pixels back again instead of leaving frames with no picture.
+bool sVkSharedBlocked;
 // Turn 306: the previous frame was a valid Vulkan picture, so this frame's GL 3D passes may skip rasterising.
 bool sVkFrameLastOk;
 unsigned int sVkFrameTex;
@@ -3166,6 +3175,13 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     PortVk3D::WorldParams vk;
     FillWorldParams(&vk);
     vk.mWithModels = true;
+    // Turn 321: the per-frame picture goes into the shared frame when the backend can export one (the GL composite
+    // imports its fd); the backend falls back to the readback on its own when it cannot, and this stays off when GL
+    // has shown it cannot import one.
+    // Off by default: on this machine (Mesa 26.3.2, EGL/GLES, RADV) the imported texture samples empty and the draw
+    // raises GL errors (see docs-3d/VULKAN-3D.md, turn 318), so the readback stays the shipped path and the shared
+    // frame is opt-in with REG2_3D_VKSHARED=1 for the work on it.
+    vk.mSharedFrame = !(pPngPath && *pPngPath) && !sVkSharedBlocked && getenv("REG2_3D_VKSHARED") != nullptr;
     if (vk.mWithReflection)
     {
         PortVk3D::WorldParams refl;
@@ -3294,9 +3310,12 @@ void PumpModelShots()
     if (VulkanFramePath())
     {
         sVkFramePixels.clear();
+        sVkFrameShared = false;
         const bool ok = RenderFullFrame(nullptr, &sVkFramePixels);
-        sVkFrameValid =
-            ok && sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4;
+        // The shared frame (turn 318) leaves the pixels on the GPU: valid when the backend exported it for this size.
+        sVkFrameShared = ok && PortVk3D::SharedFrameWritten();
+        sVkFrameValid = ok && (sVkFrameShared ||
+                               sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
         // A failed shot hands the next frame back to the GL 3D passes instead of leaving the picture without a 3D
         // view (VulkanOnly reads this frame's result on the next frame).
         sVkFrameLastOk = sVkFrameValid;
@@ -3308,35 +3327,175 @@ void PumpModelShots()
 #endif
 }
 
+#if defined(REG2_VK3D)
+// Turn 321: the GL texture that samples the Vulkan backend's shared frame. The exported file descriptor is imported
+// once per (fd, size) as a memory object (GL_EXT_memory_object_fd) and a 2D texture is put on that memory with
+// glTextureStorageMem2DEXT, so the finished picture is sampled where Vulkan wrote it — no readback, no 14.7 MB
+// upload. 0 when GL lacks the extension, the import fails, or the backend has no shared frame for this size; the
+// composite then falls back to the readback upload.
+GLuint sVkSharedTex;
+GLuint sVkSharedMem;
+int sVkSharedFd = -1;
+int sVkSharedW, sVkSharedH;
+unsigned int SharedFrameTexture(int w, int h)
+{
+#if defined(__linux__)
+    // The EXT_external_objects entry points and the handle type are not in glcorearb.h, so they are declared and
+    // loaded here (SDL's loader) rather than added to the renderer's GL table.
+    typedef void (*CreateMemoryObjectsFn)(GLsizei, GLuint*);
+    typedef void (*ImportMemoryFdFn)(GLuint, GLuint64, GLuint, GLint);
+    typedef void (*TextureStorageMem2DFn)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLuint, GLuint64);
+    typedef void (*DeleteMemoryObjectsFn)(GLsizei, const GLuint*);
+    const GLenum kHandleTypeOpaqueFd = 0x9586;  // GL_HANDLE_TYPE_OPAQUE_FD_EXT
+    static bool sProbed;
+    static CreateMemoryObjectsFn sCreateMemoryObjects;
+    static ImportMemoryFdFn sImportMemoryFd;
+    static TextureStorageMem2DFn sTextureStorageMem2D;
+    static DeleteMemoryObjectsFn sDeleteMemoryObjects;
+    if (!sProbed)
+    {
+        sProbed = true;
+        if (SDL_GL_ExtensionSupported("GL_EXT_memory_object") &&
+            SDL_GL_ExtensionSupported("GL_EXT_memory_object_fd"))
+        {
+            sCreateMemoryObjects =
+                reinterpret_cast<CreateMemoryObjectsFn>(SDL_GL_GetProcAddress("glCreateMemoryObjectsEXT"));
+            sImportMemoryFd = reinterpret_cast<ImportMemoryFdFn>(SDL_GL_GetProcAddress("glImportMemoryFdEXT"));
+            sTextureStorageMem2D =
+                reinterpret_cast<TextureStorageMem2DFn>(SDL_GL_GetProcAddress("glTextureStorageMem2DEXT"));
+            sDeleteMemoryObjects =
+                reinterpret_cast<DeleteMemoryObjectsFn>(SDL_GL_GetProcAddress("glDeleteMemoryObjectsEXT"));
+        }
+        if (!sCreateMemoryObjects || !sImportMemoryFd || !sTextureStorageMem2D)
+        {
+            fprintf(stderr, "[render3d] shared frame: GL_EXT_memory_object_fd not available, frames come back by "
+                            "readback\n");
+            sVkSharedBlocked = true;
+            return 0;
+        }
+    }
+    if (!sCreateMemoryObjects)
+    {
+        return 0;
+    }
+    const PortVk3D::SharedFrame* pFrame = PortVk3D::SharedFrameFor(w, h);
+    if (!pFrame)
+    {
+        return 0;
+    }
+    if (sVkSharedTex && sVkSharedFd == pFrame->mFd && sVkSharedW == w && sVkSharedH == h)
+    {
+        return sVkSharedTex;
+    }
+    const GLFuncs& gl = Funcs();
+    if (sVkSharedTex)
+    {
+        gl.glDeleteTextures(1, &sVkSharedTex);
+        sVkSharedTex = 0;
+    }
+    if (sVkSharedMem)
+    {
+        sDeleteMemoryObjects(1, &sVkSharedMem);
+        sVkSharedMem = 0;
+    }
+    // GL takes ownership of the descriptor it is given (closing it on delete), so it imports a duplicate and the
+    // backend keeps its own.
+    const int fd = dup(pFrame->mFd);
+    if (fd < 0)
+    {
+        return 0;
+    }
+    // Errors left by earlier passes would make the calls below look like failures, so the queue starts clean.
+    while (gl.glGetError() != GL_NO_ERROR)
+    {
+    }
+    sCreateMemoryObjects(1, &sVkSharedMem);
+    sImportMemoryFd(sVkSharedMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueFd, fd);
+    if (gl.glGetError() != GL_NO_ERROR)
+    {
+        fprintf(stderr, "[render3d] shared frame: glImportMemoryFdEXT failed, using the readback\n");
+        sDeleteMemoryObjects(1, &sVkSharedMem);
+        sVkSharedMem = 0;
+        sVkSharedBlocked = true;
+        return 0;
+    }
+    gl.glGenTextures(1, &sVkSharedTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sVkSharedTex);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    sTextureStorageMem2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, sVkSharedMem, 0);
+    {
+        typedef void (*MemoryBarrierFn)(GLbitfield);
+        MemoryBarrierFn memoryBarrier = reinterpret_cast<MemoryBarrierFn>(SDL_GL_GetProcAddress("glMemoryBarrier"));
+        if (memoryBarrier)
+        {
+            memoryBarrier(0xFFFFFFFFu);  // GL_ALL_BARRIER_BITS: the memory was written by another API
+        }
+    }
+    if (gl.glGetError() != GL_NO_ERROR)
+    {
+        fprintf(stderr, "[render3d] shared frame: glTextureStorageMem2DEXT failed, using the readback\n");
+        gl.glDeleteTextures(1, &sVkSharedTex);
+        sVkSharedTex = 0;
+        sDeleteMemoryObjects(1, &sVkSharedMem);
+        sVkSharedMem = 0;
+        sVkSharedBlocked = true;
+        return 0;
+    }
+    sVkSharedFd = pFrame->mFd;
+    sVkSharedW = w;
+    sVkSharedH = h;
+    fprintf(stderr, "[render3d] shared frame: %dx%d sampled straight from Vulkan (%llu bytes, fd %d)\n", w, h,
+            pFrame->mSize, pFrame->mFd);
+    return sVkSharedTex;
+#else
+    (void)w;
+    (void)h;
+    return 0;
+#endif
+}
+#endif
+
 void CompositeVulkanFrame(GLRenderer* pRenderer)
 {
 #if defined(REG2_VK3D)
-    if (!sReady || !pRenderer || !sVkFrameValid || sVkFramePixels.empty())
+    if (!sReady || !pRenderer || !sVkFrameValid)
     {
         return;
     }
     const GLFuncs& gl = Funcs();
     const int w = sWidth;
     const int h = sHeight;
-    if (!sVkFrameTex)
+    // Turn 321: the shared frame first — GL samples the texture the Vulkan picture was copied into.
+    const unsigned int sharedTex = sVkFrameShared ? SharedFrameTexture(w, h) : 0u;
+    if (!sharedTex)
     {
-        gl.glGenTextures(1, &sVkFrameTex);
+        if (sVkFramePixels.empty())
+        {
+            return;
+        }
+        if (!sVkFrameTex)
+        {
+            gl.glGenTextures(1, &sVkFrameTex);
+        }
+        gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
+        if (sVkFrameTexW != w || sVkFrameTexH != h)
+        {
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            sVkFrameTexW = w;
+            sVkFrameTexH = h;
+        }
+        // Turn 307: the readback is the GL picture row for row (the world vertex shader negates the clip Y), so the
+        // upload goes straight from it and the present draw mirrors the quad (uFlipY +1) instead of a flipped copy of
+        // the whole frame being built every frame (14.7 MB at 2560x1440).
+        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &sVkFramePixels[0]);
     }
-    gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
-    if (sVkFrameTexW != w || sVkFrameTexH != h)
-    {
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        sVkFrameTexW = w;
-        sVkFrameTexH = h;
-    }
-    // Turn 307: the readback is the GL picture row for row (the world vertex shader negates the clip Y), so the upload
-    // goes straight from it and the present draw mirrors the quad (uFlipY +1) instead of a flipped copy of the whole
-    // frame being built every frame (14.7 MB at 2560x1440).
-    gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &sVkFramePixels[0]);
     // The frame the game draws into, drawn the way Compose draws the GL 3D target.
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
@@ -3353,7 +3512,7 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     gl.glUniform1f(pFlip, 1.0f);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sharedTex ? sharedTex : sVkFrameTex);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
@@ -3387,6 +3546,8 @@ void Shutdown()
     sReflectionAvailable = false;
     sVkFrameValid = false;
     sVkFrameLastOk = false;
+    sVkFrameShared = false;
+    sVkSharedBlocked = false;
     sVkFramePixels.clear();
     sRenderer = nullptr;
     sGl = nullptr;

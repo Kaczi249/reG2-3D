@@ -78,7 +78,26 @@ struct WorldParams
     // read that back instead of the raw colour image (the `vkpost` command).
     bool mWithPost;
     PostParams mPost;
+    // Turn 321: the finished picture goes into the shared frame (SharedFrameFor) instead of the readback buffer — the
+    // GL composite imports its file descriptor as a texture. Ignored when the device cannot export one or when a PNG
+    // was asked for.
+    bool mSharedFrame;
 };
+
+// Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file
+// descriptor the GL composite imports as a texture (GL_EXT_memory_object_fd), so a 3D frame never comes back through
+// the CPU (no readback, no 14.7 MB glTexSubImage2D). The descriptor is owned by the backend: a caller imports a
+// duplicate of it. Null when the device lacks VK_KHR_external_memory_fd or the size could not be created.
+struct SharedFrame
+{
+    int mFd;
+    unsigned long long mSize;
+    int mWidth;
+    int mHeight;
+};
+const SharedFrame* SharedFrameFor(int width, int height);
+// True when the last shot wrote its picture into the shared frame (WorldParams::mSharedFrame and no PNG asked for).
+bool SharedFrameWritten();
 // Renders the shot and reads the colour image back: to a PNG when pPngPath names one, and/or as raw RGBA8 rows
 // (top-down, the Vulkan orientation) into pPixels — the per-frame path uploads those into a GL texture.
 bool WorldShot(const WorldParams& params, int width, int height, const char* pPngPath,

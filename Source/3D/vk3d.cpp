@@ -42,6 +42,7 @@ namespace
     X(PFN_vkGetPhysicalDeviceMemoryProperties, vkGetPhysicalDeviceMemoryProperties) \
     X(PFN_vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceFeatures) \
     X(PFN_vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceQueueFamilyProperties) \
+    X(PFN_vkEnumerateDeviceExtensionProperties, vkEnumerateDeviceExtensionProperties) \
     X(PFN_vkCreateDevice, vkCreateDevice)                  \
     X(PFN_vkDestroyInstance, vkDestroyInstance)            \
     X(PFN_vkGetDeviceProcAddr, vkGetDeviceProcAddr)
@@ -68,6 +69,7 @@ namespace
     X(PFN_vkCmdDraw, vkCmdDraw)                            \
     X(PFN_vkCmdPipelineBarrier, vkCmdPipelineBarrier)      \
     X(PFN_vkCmdCopyImageToBuffer, vkCmdCopyImageToBuffer)  \
+    X(PFN_vkCmdCopyImage, vkCmdCopyImage)                  \
     X(PFN_vkCmdCopyBufferToImage, vkCmdCopyBufferToImage)  \
     X(PFN_vkCmdBlitImage, vkCmdBlitImage)                  \
     X(PFN_vkCmdBindDescriptorSets, vkCmdBindDescriptorSets) \
@@ -116,6 +118,15 @@ struct Funcs
 };
 
 Funcs sVk;
+// Turn 321: the shared frame's export entry point (VK_KHR_external_memory_fd) — optional, loaded on its own so a
+// device without the extension still runs the readback path.
+PFN_vkGetMemoryFdKHR sVkGetMemoryFd = nullptr;
+// VK_KHR_external_memory_fd was enabled on the device and its export entry point was found.
+bool sExternalMemoryFd = false;
+// VK_EXT_external_memory_dma_buf as well: the export then hands GL a dma-buf (what EGL imports), not an opaque fd.
+bool sExternalMemoryDmaBuf = false;
+// The last shot copied its picture into the shared frame (as opposed to the readback buffer).
+bool sSharedFrameWritten = false;
 VkInstance sInstance = VK_NULL_HANDLE;
 VkPhysicalDevice sPhysical = VK_NULL_HANDLE;
 VkDevice sDevice = VK_NULL_HANDLE;
@@ -233,6 +244,123 @@ bool CreateReadback(unsigned int bytes, VkBuffer* pBuffer, VkDeviceMemory* pMemo
         return false;
     }
     return sVk.vkBindBufferMemory(sDevice, *pBuffer, *pMemory, 0) == VK_SUCCESS;
+}
+
+// Turn 321: the shared frame — one linear RGBA8 image exported as an opaque fd, into which a shot copies its finished
+// picture; the GL composite imports that fd as a texture (GL_EXT_memory_object_fd) instead of the CPU reading the
+// pixels back and uploading them again. Rebuilt when the frame size changes, freed in Shutdown.
+struct SharedFrameState
+{
+    bool mValid = false;
+    int mWidth = 0;
+    int mHeight = 0;
+    int mFd = -1;
+    unsigned long long mSize = 0;
+    VkImage mImage = VK_NULL_HANDLE;
+    VkDeviceMemory mMemory = VK_NULL_HANDLE;
+};
+SharedFrameState sSharedFrame;
+
+void DestroySharedFrame()
+{
+    if (!sDevice)
+    {
+        return;
+    }
+    if (sSharedFrame.mImage)
+    {
+        sVk.vkDestroyImage(sDevice, sSharedFrame.mImage, nullptr);
+    }
+    if (sSharedFrame.mMemory)
+    {
+        sVk.vkFreeMemory(sDevice, sSharedFrame.mMemory, nullptr);
+    }
+    sSharedFrame = SharedFrameState();
+}
+
+// Builds the shared image for a frame size. False when the device has no VK_KHR_external_memory_fd, the driver
+// refuses a linear image with those usages, or the export fails — the caller then reads the pixels back.
+bool EnsureSharedFrame(int width, int height)
+{
+    if (sSharedFrame.mValid && sSharedFrame.mWidth == width && sSharedFrame.mHeight == height)
+    {
+        return true;
+    }
+    DestroySharedFrame();
+    if (!sExternalMemoryFd || !sVkGetMemoryFd || width <= 0 || height <= 0)
+    {
+        return false;
+    }
+    const VkExternalMemoryHandleTypeFlagBits handleType =
+        sExternalMemoryDmaBuf ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
+                              : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+    VkExternalMemoryImageCreateInfo externalInfo = {};
+    externalInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
+    externalInfo.handleTypes = handleType;
+    VkImageCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+    info.pNext = &externalInfo;
+    info.imageType = VK_IMAGE_TYPE_2D;
+    info.format = VK_FORMAT_R8G8B8A8_UNORM;
+    info.extent.width = static_cast<unsigned int>(width);
+    info.extent.height = static_cast<unsigned int>(height);
+    info.extent.depth = 1;
+    info.mipLevels = 1;
+    info.arrayLayers = 1;
+    info.samples = VK_SAMPLE_COUNT_1_BIT;
+    // Linear tiling: it is the only layout GL can sample from an imported memory object (GL has no tiling concept),
+    // and the image is only ever a copy destination here.
+    info.tiling = VK_IMAGE_TILING_LINEAR;
+    info.usage = VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+    info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+    info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+    if (sVk.vkCreateImage(sDevice, &info, nullptr, &sSharedFrame.mImage) != VK_SUCCESS)
+    {
+        Log("shared frame image failed (linear external image refused)");
+        DestroySharedFrame();
+        return false;
+    }
+    VkMemoryRequirements requirements = {};
+    sVk.vkGetImageMemoryRequirements(sDevice, sSharedFrame.mImage, &requirements);
+    VkMemoryDedicatedAllocateInfo dedicated = {};
+    dedicated.sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_ALLOCATE_INFO;
+    dedicated.image = sSharedFrame.mImage;
+    VkExportMemoryAllocateInfo exportInfo = {};
+    exportInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
+    exportInfo.pNext = &dedicated;
+    exportInfo.handleTypes = handleType;
+    VkMemoryAllocateInfo allocate = {};
+    allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
+    allocate.pNext = &exportInfo;
+    allocate.allocationSize = requirements.size;
+    allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_DEVICE_LOCAL_BIT);
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
+        sVk.vkAllocateMemory(sDevice, &allocate, nullptr, &sSharedFrame.mMemory) != VK_SUCCESS ||
+        sVk.vkBindImageMemory(sDevice, sSharedFrame.mImage, sSharedFrame.mMemory, 0) != VK_SUCCESS)
+    {
+        Log("shared frame memory failed");
+        DestroySharedFrame();
+        return false;
+    }
+    VkMemoryGetFdInfoKHR fdInfo = {};
+    fdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
+    fdInfo.memory = sSharedFrame.mMemory;
+    fdInfo.handleType = handleType;
+    int fd = -1;
+    if (sVkGetMemoryFd(sDevice, &fdInfo, &fd) != VK_SUCCESS || fd < 0)
+    {
+        Log("shared frame fd export failed");
+        DestroySharedFrame();
+        return false;
+    }
+    sSharedFrame.mFd = fd;
+    sSharedFrame.mSize = static_cast<unsigned long long>(requirements.size);
+    sSharedFrame.mWidth = width;
+    sSharedFrame.mHeight = height;
+    sSharedFrame.mValid = true;
+    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, fd %d (%s)\n", width, height, sSharedFrame.mSize, fd,
+            sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
+    return true;
 }
 
 // The water mirror target (V4 part 0): half the frame size, RGBA8, sampled with linear clamp — the GL reflection
@@ -1227,11 +1355,50 @@ bool Init()
         VkPhysicalDeviceFeatures features = {};
         sAnisoAvailable = supported.samplerAnisotropy == VK_TRUE;
         features.samplerAnisotropy = sAnisoAvailable ? VK_TRUE : VK_FALSE;
+        // Turn 321: the shared frame (Linux) needs VK_KHR_external_memory_fd; VK_EXT_external_memory_dma_buf is the
+        // handle type GL/EGL imports (the opaque fd stays the fallback). A device with neither keeps the readback.
+        bool externalMemoryFd = false;
+        bool externalMemoryDmaBuf = false;
+        const char* enabledExtensions[2] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
+                                            VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME};
+        unsigned int enabledExtensionCount = 0;
+        {
+            unsigned int extCount = 0;
+            if (sVk.vkEnumerateDeviceExtensionProperties(devices[d], nullptr, &extCount, nullptr) == VK_SUCCESS &&
+                extCount > 0)
+            {
+                std::vector<VkExtensionProperties> exts(extCount);
+                if (sVk.vkEnumerateDeviceExtensionProperties(devices[d], nullptr, &extCount, &exts[0]) == VK_SUCCESS)
+                {
+                    for (unsigned int e = 0; e < extCount; e++)
+                    {
+                        if (strcmp(exts[e].extensionName, VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME) == 0)
+                        {
+                            externalMemoryFd = true;
+                        }
+                        if (strcmp(exts[e].extensionName, VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME) == 0)
+                        {
+                            externalMemoryDmaBuf = true;
+                        }
+                    }
+                }
+            }
+            if (externalMemoryFd && externalMemoryDmaBuf)
+            {
+                enabledExtensionCount = 2;
+            }
+            else if (externalMemoryFd)
+            {
+                enabledExtensionCount = 1;
+            }
+        }
         VkDeviceCreateInfo deviceInfo = {};
         deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
         deviceInfo.pEnabledFeatures = &features;
+        deviceInfo.enabledExtensionCount = enabledExtensionCount;
+        deviceInfo.ppEnabledExtensionNames = enabledExtensionCount ? enabledExtensions : nullptr;
         if (sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice) != VK_SUCCESS)
         {
             sDevice = VK_NULL_HANDLE;
@@ -1239,6 +1406,16 @@ bool Init()
         }
         sPhysical = devices[d];
         sQueueFamily = family;
+        sExternalMemoryFd = externalMemoryFd;
+        sExternalMemoryDmaBuf = externalMemoryDmaBuf && enabledExtensionCount == 2;
+        if (externalMemoryFd)
+        {
+            sVkGetMemoryFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(sVk.vkGetDeviceProcAddr(sDevice, "vkGetMemoryFdKHR"));
+            if (!sVkGetMemoryFd)
+            {
+                sExternalMemoryFd = false;
+            }
+        }
     }
     if (!sDevice)
     {
@@ -1284,6 +1461,26 @@ bool Ready()
     return sReady;
 }
 
+// Turn 321: the shared frame for a size, created on first use (see EnsureSharedFrame).
+bool SharedFrameWritten()
+{
+    return sSharedFrameWritten;
+}
+
+const SharedFrame* SharedFrameFor(int width, int height)
+{
+    static SharedFrame sOut;
+    if (!sReady || !EnsureSharedFrame(width, height))
+    {
+        return nullptr;
+    }
+    sOut.mFd = sSharedFrame.mFd;
+    sOut.mSize = sSharedFrame.mSize;
+    sOut.mWidth = sSharedFrame.mWidth;
+    sOut.mHeight = sSharedFrame.mHeight;
+    return &sOut;
+}
+
 void DestroyShotMeshes();
 void DestroyModelTextureCache();
 
@@ -1298,6 +1495,7 @@ void Shutdown()
         DestroyAOCache();
         DestroyShotMeshes();
         DestroyModelTextureCache();
+        DestroySharedFrame();
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -4760,8 +4958,13 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     }
 
     const bool wantPng = pPngPath && *pPngPath;
-    const bool wantReadback = wantPng || pPixels != nullptr;
-    if (wantReadback || !params.mReflectionMode)
+    // Turn 321: a frame-path shot writes the finished picture into the shared frame when the device can export one;
+    // the readback stays for the PNG shots (vkworld/vkmodels/vkpost) and when the export is unavailable.
+    sSharedFrameWritten = false;
+    const bool wantShared = params.mSharedFrame && !params.mReflectionMode && !wantPng &&
+                            EnsureSharedFrame(width, height);
+    const bool wantReadback = (wantPng || pPixels != nullptr) && !wantShared;
+    if (wantReadback || wantShared || !params.mReflectionMode)
     {
         VkImageMemoryBarrier barrier = {};
         barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
@@ -4784,8 +4987,48 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         region.imageExtent.width = static_cast<unsigned int>(width);
         region.imageExtent.height = static_cast<unsigned int>(height);
         region.imageExtent.depth = 1;
-        sVk.vkCmdCopyImageToBuffer(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
-                                   &region);
+        if (wantReadback)
+        {
+            sVk.vkCmdCopyImageToBuffer(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mReadback, 1,
+                                       &region);
+        }
+        if (wantShared)
+        {
+            sSharedFrameWritten = true;
+            // The GPU copies the picture into the linear exportable image; a full barrier then makes the write
+            // visible to the GL context that imports it (the queue is idle before anyone reads).
+            VkImageMemoryBarrier inBarrier = {};
+            inBarrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            inBarrier.srcAccessMask = 0;
+            inBarrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            inBarrier.oldLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+            inBarrier.newLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            inBarrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            inBarrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            inBarrier.image = sSharedFrame.mImage;
+            inBarrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            inBarrier.subresourceRange.levelCount = 1;
+            inBarrier.subresourceRange.layerCount = 1;
+            sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                     0, 0, nullptr, 0, nullptr, 1, &inBarrier);
+            VkImageCopy imageCopy = {};
+            imageCopy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            imageCopy.srcSubresource.layerCount = 1;
+            imageCopy.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+            imageCopy.dstSubresource.layerCount = 1;
+            imageCopy.extent.width = static_cast<unsigned int>(width);
+            imageCopy.extent.height = static_cast<unsigned int>(height);
+            imageCopy.extent.depth = 1;
+            sVk.vkCmdCopyImage(o.mCommands, readImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, sSharedFrame.mImage,
+                               VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &imageCopy);
+            inBarrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+            inBarrier.dstAccessMask = VK_ACCESS_MEMORY_READ_BIT | VK_ACCESS_MEMORY_WRITE_BIT;
+            inBarrier.oldLayout = VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL;
+            inBarrier.newLayout = VK_IMAGE_LAYOUT_GENERAL;
+            sVk.vkCmdPipelineBarrier(o.mCommands, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                                     VK_PIPELINE_STAGE_ALL_COMMANDS_BIT, 0, 0, nullptr, 0, nullptr, 1,
+                                     &inBarrier);
+        }
     }
     if (params.mReflectionMode)
     {
