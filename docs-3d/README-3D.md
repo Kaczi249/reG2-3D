@@ -47,8 +47,8 @@ y 19..41, right edge on the hints' 630): its art is the game's own, cut from the
 `data/frontend/LevelComplete.tga` (the same region `menu.cpp` keys the frontend logo pad on), its black keyed out; drawn
 through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The full-screen pages draw the
 embedded backdrop art (`port/resources/pause_backdrop.png`, 851×400) filling the screen, centred and aspect-preserving
-(`DrawBackdrop`, `port_DrawPicture` slot 8, the overflow cropped), at 75 % brightness so the text stays readable; the
-picture scales with the resolution. The pause has two focus levels: the **tab bar** takes all four arrows over
+(`DrawBackdrop`, `port_DrawPicture` slot 8, the overflow cropped), at 19 % brightness (`kBackdropShade` 0x30) so the
+art is barely visible and the text stays clear; the picture scales with the resolution. The pause has two focus levels: the **tab bar** takes all four arrows over
 the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page) and Escape resumes
 the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
 saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
@@ -65,7 +65,9 @@ line at y 448, so it stays clear of the centred tabs. `BRIEF`, `MAP`, `STATS` an
 LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
 page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
 in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
-the legend (icons and names in the menu font) opens on the right of the map only while that button is on; the map's
+the legend (icons and names in the menu font) opens on the right of the map only while that button is on; a light grey
+2-unit frame (`kMapFrameColour` 0xC0C0C0, opaque ARGB) surrounds the whole map area, legend panel included
+(`DrawMapBase`); the map's
 navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
 keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). Mouse and touch (touch taps are synthetic mouse events, the same paths): pointing over the
 tab bar moves its highlight while the bar has the input, a click on a tab opens that tab's page with the input in it

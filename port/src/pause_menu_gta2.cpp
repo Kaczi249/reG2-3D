@@ -126,10 +126,10 @@ void DrawLogo(f32 scale, f32 left, f32 menuTop)
     port_DrawPicture(kLogoSlot, sLogoW, sLogoH, sLogoPixels.data(), xyuv, colours, 6, false);
 }
 
-// The pause screen's backdrop art, filling the screen (aspect preserved, the overflow cropped) and darkened a little
-// so the menu text stays clear.
+// The pause screen's backdrop art, filling the screen (aspect preserved, the overflow cropped) and darkened to a
+// fifth so it reads only as a faint backdrop under the menu.
 const s32 kBackdropSlot = 8;
-const u32 kBackdropShade = 0xFFC0C0C0u;
+const u32 kBackdropShade = 0xFF303030u;
 const unsigned char kBackdropPng[] = {
 #embed "../resources/pause_backdrop.png"
 };
@@ -187,6 +187,8 @@ const f32 kMapButtonWidth = 30;
 const f32 kMapLegendButtonLeft = 120;
 const f32 kMapLegendButtonRight = 210;
 const f32 kMapLegendPadding = 6;
+const f32 kMapFrameThickness = 2;
+const s32 kMapFrameColour = 0xFFC0C0C0; // light grey frame round the whole map area (opaque ARGB)
 bool sMapLegendOpen;
 
 // Rows of the legend panel fitted inside it: how many, the row's height and the text and icon scales.
@@ -430,6 +432,12 @@ bool DrawMapBase(f32 scale, f32 left, f32 top)
             PortMinimap::DrawLegendIcon(i, x, y, scale * rows.mIcon);
         }
     }
+    const f32 frameRight = left + kMapPageRight * scale;
+    const f32 frame = kMapFrameThickness * scale;
+    Rect(mapLeft, mapTop, frameRight, mapTop + frame, kMapFrameColour);
+    Rect(mapLeft, mapBottom - frame, frameRight, mapBottom, kMapFrameColour);
+    Rect(mapLeft, mapTop + frame, mapLeft + frame, mapBottom - frame, kMapFrameColour);
+    Rect(frameRight - frame, mapTop + frame, frameRight, mapBottom - frame, kMapFrameColour);
     return back;
 }
 

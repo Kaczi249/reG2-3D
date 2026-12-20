@@ -12367,3 +12367,9 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
 - **User correction:** "chodziło mi o fill" — the backdrop should fill the screen, not letterbox the whole picture.
 - **Fix** (`DrawBackdrop`, `port/src/pause_menu_gta2.cpp`): the scale is `max(screen width / image width, screen height / image height)` instead of `min`, so the 851×400 picture covers the full screen with the aspect ratio kept, centred and the overflow cropped; black backdrop remains only as the fallback if the decode fails.
 - **Verified on Windows** (hidden API run, 2560×1440, OPTIONS page, private build): the picture covers all 2560×1440 (scale 3.6, 3064×1440, 252 px cropped each side), no bars, 75 % brightness unchanged, header, rows, tabs, hints and logo readable.
+
+## Turn 370 — backdrop barely visible (19 %) and a light grey frame round the whole map area
+
+- **Backdrop:** user wanted it "ledwo widoczne" — `kBackdropShade` in `port/src/pause_menu_gta2.cpp` lowered from `0xFFC0C0C0` (75 %) to `0xFF303030` (48/255 ≈ 19 %); cover scale and 0xFFC0C0C0 unchanged otherwise. Source picture mean luma 49.8/255, the left background strip of the 2560×1440 OPTIONS frame 10.3/255 (whole frame with text 12.6, was 40.2 at 75 %); the art reads as a faint silhouette under the menu.
+- **Map frame:** `DrawMapBase` draws four `Rect` bars in `kMapFrameColour = 0xFFC0C0C0` (opaque ARGB light grey, 192,192,192), 2 canvas units thick (6 px at 2560×1440), around `kMapPageLeft..kMapPageRight` × `kMapPageTop..kMapPageBottom` — the whole map area including the legend panel when it is open. The first attempt with 0x00C0C0C0 drew black (alpha 0 in the composited frame), fixed by the opaque alpha byte.
+- **Verified on Windows** (hidden API run, 2560×1440, private build): MAP page with the legend closed and open (frame pixels `(192,192,192)` at x 380..385 and 2174..2179, encloses map + legend) and OPTIONS page (faint backdrop, header/rows/tabs/hints readable).
