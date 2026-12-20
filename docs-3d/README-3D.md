@@ -1715,6 +1715,21 @@ biggest lamp contours with a profile), replaces the TRIM grille box with the mea
 the surface (chrome/trim, `not fastback` — A-Type 42 and Z-Type 70 keep the Zaton nose), and adds a rear number plate
 (`add_plate` at the tail) where the removed cream tail box used to read as one. Hypercars keep their own nose.
 
+**A measured lamp must be lamp-shaped (turn 354).** The part map takes the sprite's brightest blob at an end, and on
+many cars that is the lit bumper bar or the glare painted across the boot (the Minx's rear blob is 0.833 of the body
+width) — laid on the boot lid it read as a pale plate sticking out of the tail like a spoiler. `LAMP_MAX_WIDTH = 0.40`
+and `measured_lamp_like(rec)` in `build_car.py` drop such a blob from `add_lamps` (and from `build_threebox`'s
+`measured_parts(front)`, so the generic nose/tail boxes return for that end); the sprite-scan fallback blobs
+(`spec["lamp_front"]` / `spec["lamp_rear"]`) are filtered by the same share of the width, and the end falls back to
+the standard pair of corner lamps (`lamp_dome`, red for the tail).
+
+**Roofs keep the sprite's own pixels (turn 354).** `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) used to flatten every
+paint-family pixel to the flat lacquer, so a sprite that paints its whole cabin dark (the Minx's canopy) came out as a
+darkened body-coloured roof. It now computes the **greenhouse band** — from the topmost to the bottommost sprite row
+whose middle third the class map calls glass — and leaves its pixels alone: the roof and the pillars between the
+screens wear the sprite's own palette steps (dark roof on a canopy car, a light roof where the art paints one), while
+bonnet and boot keep the flat lacquer.
+
 The analyser also finds small elements on the upper panels: bright/chrome **ornaments** (decorations, signboards) and
 dark **vents** (wide patches on the bonnet/roof/boot). `tools/cars/cars.py --dump-spec` saves the result in
 `spec["parts"]`; `build_car.py` uses it for lamps (outline from the mask instead of default boxes), bumpers (width,

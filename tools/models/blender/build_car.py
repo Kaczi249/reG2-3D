@@ -1744,6 +1744,18 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
                      half_scale=half_scale, surface=surface, half_at_y=half_at_y)
 
 
+# A measured "lamp" wider than this share of the body is not a lamp: the part map takes the sprite's brightest
+# blob at an end, and on many cars that is the lit bumper bar or the glare the artist painted across the boot or
+# the bonnet. Laid on the deck it read as a pale slab sticking out of the tail like a spoiler (the Minx's boot).
+# Such an end falls back to the standard pair of corner lamps.
+LAMP_MAX_WIDTH = 0.40
+
+
+def measured_lamp_like(rec):
+    """Whether a measured lamp blob is lamp-shaped (small enough to be a lamp, not the sprite's bright band)."""
+    return rec.get("w", 1.0) <= LAMP_MAX_WIDTH
+
+
 def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None):
     """`surface(z)` is the body's own top at z (a bonnet/boot/tail lid). Given, a measured lamp is laid where the
     sprite paints it, resting on that surface — a lens lying on the bonnet's front corner instead of a plate at one
@@ -1752,7 +1764,7 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
     already on their flat bonnet."""
     if skipped("lamps"):
         return
-    measured_lamps = PART_INFO.get("lamps") or []
+    measured_lamps = [l for l in (PART_INFO.get("lamps") or []) if measured_lamp_like(l)]
     front_parts = sorted([l for l in measured_lamps if l.get("front")], key=lambda l: -l.get("area", 0))[:2]
     rear_parts = sorted([l for l in measured_lamps if not l.get("front")], key=lambda l: -l.get("area", 0))[:2]
     lamp_h = max(0.022, width * 0.05)
@@ -1814,13 +1826,13 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
                 cz = -(length * 0.5 + 0.012 - 0.016)
                 lamp_dome((cx, lamp_y, cz), w, lamp_h, 0.024, LAMP, face=-1.0)
         else:
-            for item in spec.get("lamp_front", [])[:2]:
+            for item in [b for b in spec.get("lamp_front", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]:
                 w = max(0.02, min(end_half_front * 0.60, item["w"] * cell_x))
                 cx = clamp(-width * 0.5 + item["x"] * cell_x, -(end_half_front * 0.80 - w * 0.5),
                            end_half_front * 0.80 - w * 0.5)
                 lamp_dome((cx, lamp_y, -(length * 0.5 - 0.004)), w, lamp_h, 0.020, LAMP, face=-1.0)
     if not rear_done:
-        rear_lamps = spec.get("lamp_rear", [])[:2]
+        rear_lamps = [b for b in spec.get("lamp_rear", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]
         if rear_lamps:
             for item in rear_lamps:
                 w = max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x))
@@ -3824,7 +3836,8 @@ def build_threebox():
         # bar would only be a second set of lamps under the real ones — the same for the grille: the measured outline
         # (parts.grille, the dark/chrome band the top-down art draws across the nose) sits on the bonnet's front lip.
         def measured_parts(front):
-            parts = sorted([l for l in (PART_INFO.get("lamps") or []) if bool(l.get("front")) == front],
+            parts = sorted([l for l in (PART_INFO.get("lamps") or [])
+                            if bool(l.get("front")) == front and measured_lamp_like(l)],
                            key=lambda l: -l.get("area", 0))[:2]
             return any(len(p.get("profile") or []) >= 2 for p in parts)
 

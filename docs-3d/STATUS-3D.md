@@ -12003,3 +12003,30 @@ inside the bodywork, so the sprite's headlight/tail-light layout never showed.
   effect at the next level bake).
 - **Docs**: `README-3D.md` (the RENDERER subsection under the top-down shadow paragraph + the switch table rows),
   `TEST-API.md` (`state`'s `renderer`), `VULKAN-3D.md` (turn 353), `PLAN-3D.md`.
+
+## Turn 354 — a measured "lamp" wider than the body is the sprite's glare, not a lamp; the greenhouse keeps the art's own pixels (the Minx's dark roof)
+
+Two complaints from the same car (the Minx, 13):
+
+- **The pale slab on the boot (the "spoiler").** Turn 352 laid the measured lamp contours on the body surface
+  (`add_lamps(surface=tub_height)`), which is right for a corner headlight but wrong for the part map's biggest blob:
+  on many cars that blob is the lit bumper bar or the glare the artist painted across the boot (the Minx's rear blob
+  is 0.833 of the body width and 0.14 of its length — `parts.lamps`), and lying on the boot lid it read as a pale
+  plate sticking out of the tail. `build_car.py`: `LAMP_MAX_WIDTH = 0.40` + `measured_lamp_like(rec)` — a measured
+  lamp wider than 40 % of the body is dropped from `add_lamps` (and `build_threebox`'s `measured_parts(front)`, so
+  the generic nose/tail boxes come back for that end), and the sprite-scan fallback blobs (`spec["lamp_front"]`,
+  `spec["lamp_rear"]`) are filtered by the same share of the width. Such an end falls back to the standard pair of
+  corner lamps (`lamp_dome`, red for the tail) and, on the three-box cars, the tail plate of turn 352.
+- **A darker roof lost its colour.** `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) flattened every paint-family
+  pixel to the flat lacquer with the blurred shade field, so a sprite that paints its whole cabin dark (the Minx's
+  canopy: RGB ≈ 59,58,67 against the copper paint) came out as a *darkened body-coloured* roof — measured in game
+  (62,43,35) against the body's (83,62,52). The analyser now takes the **greenhouse band** (from the topmost to the
+  bottommost sprite row whose middle third its own class map calls glass) out of the flattening: those rows keep
+  the sprite's own pixels — its windows and the roof and pillars the artist drew between them, with their own
+  palette steps. The Minx's roof is now the sprite's slate canopy (dark roof), and a car whose art paints its roof
+  lighter (the Cop Car's white roof, the Taxi's) keeps that tone; the flats on bonnet and boot are unchanged.
+- Verified: all 83 models rebuilt (0 failures, 39 `.glb` changed), `carcheck.py --all` 83 cars 0 flagged,
+  `audit_car_models.py` 8/83 overhangs (trailers/trains couplers, pre-existing). Hidden in-game shots
+  (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<n> REG2_3D_TESTSKIN=<sprite>`): Minx's boot clean with two corner lamps +
+  plate and its roof dark slate; 0, 2, 29, 31, 50 rears clean (no slab), fronts intact; 12, 36, 46, 47, 56 roofs
+  keep their own sprite tone, no noise.

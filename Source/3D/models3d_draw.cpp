@@ -2813,6 +2813,43 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     {
         return true;
     }
+    // The greenhouse band: from the topmost to the bottommost sprite row whose middle third the analyser calls
+    // glass. Inside it the sprite's own pixels are left alone by the flat lacquer below — the windows, and the
+    // roof and pillars the artist drew between them in their own palette steps. A car whose sprite paints the
+    // whole cabin dark (the Minx's canopy) then wears that dark roof in 3D instead of a darkened body-coloured
+    // one, and a roof the art paints lighter keeps the art's tone as well (turn 352).
+    int cabinTop = h;
+    int cabinBottom = -1;
+    if (pClass && pClass->size() == count)
+    {
+        const int x0 = w / 3;
+        const int x1 = w - w / 3;
+        const int need = std::max(2, (x1 - x0 + 5) / 6);
+        for (int y = 1; y < h - 1; y++)
+        {
+            int glass = 0;
+            for (int x = x0; x < x1; x++)
+            {
+                const unsigned int cls = (*pClass)[static_cast<size_t>(y) * static_cast<size_t>(w) +
+                                                   static_cast<size_t>(x)];
+                if ((cls >> 24) != 0u && (cls & 0xFFu) > 127u)
+                {
+                    glass++;
+                }
+            }
+            if (glass >= need)
+            {
+                if (y < cabinTop)
+                {
+                    cabinTop = y;
+                }
+                if (y > cabinBottom)
+                {
+                    cabinBottom = y;
+                }
+            }
+        }
+    }
     std::vector<float> lum(count, 0.0f);
     for (size_t i = 0; i < count; i++)
     {
@@ -2828,6 +2865,11 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     std::vector<unsigned char> paintish(count, 0);
     for (int y = 1; y < h - 1; y++)
     {
+        if (y >= cabinTop && y <= cabinBottom)
+        {
+            // The greenhouse keeps the art's own pixels (see cabinTop above).
+            continue;
+        }
         for (int x = 1; x < w - 1; x++)
         {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
