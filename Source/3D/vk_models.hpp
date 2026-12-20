@@ -73,6 +73,9 @@ struct TextureView
     int mWidth;
     int mHeight;
     int mFilter;  // TexFilter
+    // Turn 315: changes whenever RegisterTexture writes the entry's pixels (the Vulkan side caches one image per
+    // entry and re-uploads only on a new version).
+    unsigned int mVersion;
 };
 
 // True while the frame is under capture (the next frame after a `vkmodels` request).

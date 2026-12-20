@@ -15,6 +15,9 @@ struct TextureEntry
     int mWidth;
     int mHeight;
     int mFilter;
+    // Turn 315: bumped whenever the pixels are written, so the Vulkan side can keep one image per entry and re-upload
+    // it only when the GL path really changed the texture.
+    unsigned int mVersion;
 };
 std::vector<TextureEntry> sTextures;
 std::vector<Draw> sDraws;
@@ -186,6 +189,7 @@ void RegisterTexture(unsigned int glId, const void* pPixels, int width, int heig
         return;
     }
     const size_t bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
+    static unsigned int sVersion;
     for (size_t i = 0; i < sTextures.size(); i++)
     {
         if (sTextures[i].mGlId == glId)
@@ -196,11 +200,13 @@ void RegisterTexture(unsigned int glId, const void* pPixels, int width, int heig
             entry.mFilter = filter;
             entry.mPixels.resize(bytes);
             memcpy(&entry.mPixels[0], pPixels, bytes);
+            entry.mVersion = ++sVersion;
             return;
         }
     }
     TextureEntry entry;
     entry.mGlId = glId;
+    entry.mVersion = ++sVersion;
     entry.mWidth = width;
     entry.mHeight = height;
     entry.mFilter = filter;
@@ -232,7 +238,7 @@ int TextureCount()
 
 TextureView GetTexture(int index)
 {
-    TextureView view = {nullptr, 0, 0, 0};
+    TextureView view = {nullptr, 0, 0, 0, 0};
     if (index < 0 || index >= static_cast<int>(sTextures.size()))
     {
         return view;
@@ -242,6 +248,7 @@ TextureView GetTexture(int index)
     view.mWidth = entry.mWidth;
     view.mHeight = entry.mHeight;
     view.mFilter = entry.mFilter;
+    view.mVersion = entry.mVersion;
     return view;
 }
 void SetReflectionFrame(const float rows[26][4], const std::vector<unsigned char>& dynLights,

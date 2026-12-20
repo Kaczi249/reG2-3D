@@ -10618,3 +10618,43 @@ when rebuilt; `carcheck.py` 83 cars 0 flagged; `audit_car_models.py` the same 8 
 `modelsheet.py` top views of the 7 (the wedge is the dark V converging to the tail) and the hidden game (API 4604,
 `REG2_3D_TESTCAR=0`, `REG2_3D_TESTANGLE=3.14`): the Romero's rear window is the dark chevron converging to the
 bumper with the rear wings on either side.
+
+## Turn 315 — the Vulkan shot's build: one image per captured texture, one buffer per model mesh, 50 → 60 fps
+
+After the readback was fixed (turn 309) the shot's *build* (everything before the command buffer is recorded) was the
+largest term: ~10 ms a shot, twice a frame. `REG2_3D_VULKANFRAMEDBG=1` splits it into steps (`build targets / world
+pipelines / model+sprite ppl / buffers / model textures / sets+textures`); the pipelines were 1 ms of it, the rest was
+the captured assets being rebuilt and re-uploaded every shot.
+
+**One Vulkan image per captured texture** (`vk3d.cpp` `EnsureModelTexture` / `sModelTextures`, `DestroyModelTextureCache`).
+`PortVkModels::RegisterTexture` only runs when the GL path uploads a texture, so the registry is stable in steady
+state; `TextureEntry`/`TextureView` now carry a `mVersion` (bumped on every write) and the cache re-creates an image
+only when that version, the size or the filter changes. The shot borrows the handles (`WorldObjects::mModelTextures` +
+`mModelTexturesBorrowed`) and records an upload only for the entries it created (`mStaging` non-null), freeing those
+staging buffers after the submit. `REG2_3D_VKNOTEXCACHE=1` forces the old per-shot creation for an A/B.
+Model textures step: **~2–10 ms → 0.01 ms** a shot.
+
+**One vertex/index buffer per (model, mesh)** (`ShotMeshFor` / `sShotMeshes`, `DestroyShotMeshes`). The captured model
+draws and the depth-pass casters name the same retained meshes, which never change after startup; the shot no longer
+concatenates every visible mesh into one 16-float-per-vertex buffer and uploads it (once for the colour pass, once for
+the casters). Each draw binds its own mesh's buffers when it changes (`vkCmdBindVertexBuffers` +
+`vkCmdBindIndexBuffer`), the mesh's indices used verbatim. Buffers step: **2.5–7 ms → 1.3–1.8 ms** a shot.
+
+**A real bug found on the way: the model casters never reached the Vulkan shadow maps.** The caster build filled
+`casterModelGroupOfDraw[i]` and the recording read `casterModelRanges[i].mGroup`, which stayed -1, so every caster
+model draw was skipped (0 of 1173 drawn; `REG2_3D_VKCASTDBG=1` prints the per-pass counts). Now 781 far + 392 near of
+1173, the same models the GL depth passes put in those maps.
+
+Measured (hidden game, 2560×1440, `tp 84.5 243.4 yaw 4.33 dist 4.0`, `REG2_3D_HOUR=13.5`):
+- per shot: `build` 10.4–13.9 → **1.8–2.0 ms**, `gpu` 9.4–10.7 → 2.6–3.8 ms; colour shot 21.3–24.6 → **7.4–7.9 ms**
+  (readback 1.9–2.3), reflection shot ~20 → **4.5–5.3 ms**;
+- frame period 54–57 → **16.5–16.8 ms** (17–18 → **~60 fps**); for scale the GL 3D path runs the same view at 144 fps
+  (6.9 ms), the 2D view at 95 fps;
+- picture: `vkmodels`/`glmodels` **0.270/255 mean**, 381 px > 40 — all of them the cloud band (y 22–557; the two
+  compilers' `sin` noise hash), the same as before the caches; composed `shot` of the Vulkan-only frame vs
+  `REG2_3D_VULKANBOTH=1` 0.001/255.
+
+What is left in Vulkan, in order: the shadow maps rendered once per frame instead of once per shot (the reflection
+shot re-renders the sun maps and the lamp atlas), the per-shot pipelines/descriptor sets/shadow framebuffers kept
+across frames (1 ms), the shared-image hand-off (now worth ~2 ms of readback plus the 14.7 MB upload), then Vulkan by
+default on the desktop with the GL 3D passes retired.

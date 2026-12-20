@@ -315,3 +315,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `apex` (walking the pane tips past the band), spec `glass.rear_band.apex`, `build_threebox` ends the cabin at the
   apex (plan tapered with the sprite's own line) and lays the pane to it (`screen_panel(..., taper_fn=...)`); 7 cars
   (0 Romero, 5 Beamer, 13 Minx, 35 Benson, 48 Meteor, 62 Trance-Am, 70 Z-Type); 83 specs, 7 GLBs, carcheck 83/0.
+- 315: the Vulkan shot's build was the captured assets, not the pipelines: one image per captured texture keyed by a
+  registry version (vk_models `mVersion`, `EnsureModelTexture`) and one vertex/index buffer per model mesh
+  (`ShotMeshFor`) shared by the colour pass and the casters; also fixes the caster model group that kept every model
+  caster out of the Vulkan shadow maps (0 -> 781 far / 392 near of 1173). Build 10.4-13.9 -> 1.8-2.0 ms a shot, frame
+  54-57 -> 16.5-16.8 ms (17-18 -> ~60 fps); vkmodels/glmodels 0.270/255 (cloud band only).

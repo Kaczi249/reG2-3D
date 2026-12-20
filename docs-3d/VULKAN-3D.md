@@ -619,18 +619,26 @@ with `uFlipY = +1` instead of building a flipped 14.7 MB copy. One 3D frame at 2
 (12 → 17–18 fps): colour shot 21.3–24.6 ms (build ~10, gpu ~10, readback 2–2.9), reflection shot ~20 ms (build ~10.6,
 gpu ~9.4). The GL 3D path runs the same scene at 144 fps (6.9 ms).
 
+**Turn 315 took the build out of the frame.** The build's cost was the captured assets, not the pipelines: every
+shot re-created and re-uploaded all captured textures and re-converted every visible model mesh into one concatenated
+vertex/index buffer (twice a frame: colour pass and casters). Now `EnsureModelTexture` keeps one Vulkan image per
+captured texture keyed by a version on the `vk_models` registry entry, and `ShotMeshFor` keeps one vertex/index buffer
+per (model, mesh) that the colour pass and the casters both bind when the draw's mesh changes. Found on the way: the
+caster model group was never assigned (`casterModelGroupOfDraw` was filled, `casterModelRanges[i].mGroup` read), so
+**no model caster ever reached the Vulkan shadow maps** — now 781 far + 392 near of 1173, `REG2_3D_VKCASTDBG=1` prints
+the counts. Per shot: build 10.4–13.9 → 1.8–2.0 ms, colour shot 21.3–24.6 → 7.4–7.9 ms, reflection shot ~20 →
+4.5–5.3 ms; frame period 54–57 → **16.5–16.8 ms (17–18 → ~60 fps)**; `vkmodels`/`glmodels` 0.270/255, all of it the
+cloud band.
+
 Where the remaining time is, in order:
 
-1. **the build, ~10 ms a shot (≈ 20 ms a frame)** — not the pipelines (targets 0.1, world pipelines 0.3, model+sprite
-   pipelines 0.6 ms) but the captured assets: the model meshes re-converted into one concatenated vertex/index buffer
-   every shot, the caster lists, the UBO slices (buffers ~2.5–7 ms) and every captured texture created and uploaded as
-   a Vulkan image again (model textures ~2–6 ms), descriptor sets 0.5 ms. Fix: one Vulkan image per captured texture
-   keyed by its registry entry in `vk_models.cpp`, one vertex/index buffer per (model, mesh) instead of the per-shot
-   concatenation, persistent UBOs re-filled per shot;
-2. **shadow maps once per frame** — the reflection shot re-renders the far and near sun maps and the lamp atlas the
-   colour shot renders again (`REG2_3D_NOSHADOWMAPS=1`: colour shot 45.5 → 39.7 ms, reflection 19.5 → 15.7 ms);
+1. **shadow maps once per frame** — the reflection shot re-renders the far and near sun maps and the lamp atlas the
+   colour shot renders again (`REG2_3D_NOSHADOWMAPS=1` took the colour shot 45.5 → 39.7 ms and the reflection shot
+   19.5 → 15.7 ms when the shadows were most of the frame; now that the shots are ~5–8 ms it is worth ~1–2 ms);
+2. **persistent pipelines, descriptor sets and shadow framebuffers** across shots (the build's remaining ~1.8 ms mostly
+   `targets` + pipelines + descriptor pool);
 3. **shared image instead of readback** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
-   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — now worth ~2 ms of readback plus the 14.7 MB
-   `glTexSubImage2D`;
+   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — ~2 ms of readback plus the 14.7 MB
+   `glTexSubImage2D` a frame;
 4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired — the capture's GL draw loop (models,
    sprites, casters) is the last piece of GL the 3D view still needs.
