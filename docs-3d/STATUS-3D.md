@@ -8893,8 +8893,11 @@ The user's list from the end of turn 259 with what the sessions since then found
     work, AMD's `GL_EXT_memory_object` has zero tiling types → opt-in path blocks itself), **turn 335** tracked the
     capture's texture bindings on the CPU (capture 2.0 → 1.0 ms, fps 47–50), **turn 336** pinned the Windows `vkpost`
     noise on the `D32_SFLOAT` sample (`REG2_3D_VKPOSTFLAT=1` A/B) and **turn 337** scoped its fix (R32_SFLOAT colour
-    attachment written with `gl_FragCoord.z`); that fix is the next job before Vulkan-by-default on Windows — the
-    handoff state and the exact steps are at the end of [VULKAN-3D.md](./VULKAN-3D.md).
+    attachment written with `gl_FragCoord.z`); **turn 340** implemented it (the world pass writes attachment 1 with
+    `gl_FragCoord.z` through `REG2_OUT_COLOUR`, the post samples that at binding 1) and found the real noise source —
+    the world colour image had no `VK_IMAGE_USAGE_SAMPLED_BIT`: `vkpost`/`glpost` 2.74/255 instead of 105.9 noise;
+    Vulkan-by-default on Windows is no longer blocked by the picture, only by the default switch itself (queue item 4
+    in [VULKAN-3D.md](./VULKAN-3D.md)).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -11488,3 +11491,39 @@ documentation up to date with the code.
   (unchanged); `modelsheet.py` contact sheet of 11 fixed bodies (34/36/41/63/64/68/67/58/7/69/23) shows the restored
   windscreens; GLB glass audit finds no collapsed front panes.
 - **Docs**: `README-3D.md` (Schmidt roof + windshield geometry notes), `PLAN-3D.md`.
+
+## Turn 340 — the post pass's depth becomes a colour sample (R32_SFLOAT attachment) and the colour image gets SAMPLED usage (Vulkan-by-default on Windows unblocked)
+
+- **What was wrong**: on Windows the Vulkan frame path's picture (`vkpost`) was noise (turn 336 pinned it on the
+  `D32_SFLOAT` sample; turn 337 scoped the R32_SFLOAT replacement). Implementing it turned up a second, bigger bug:
+  the world colour image was created `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT`, **no
+  `VK_IMAGE_USAGE_SAMPLED_BIT`** — sampling it at the post set's binding 0 was undefined and AMD's driver returned a
+  screen-space coordinate gradient (R≈v, G≈v/2, B≈u) that the post pass turned into noise. The post set's binding 1
+  (the depth) sampled fine once it was a colour-format image with the SAMPLED usage.
+- **World render pass** ([vk3d.cpp](../Source/3D/vk3d.cpp) `WorldShotBody`): three attachments — 0 RGBA8 colour,
+  1 `R32_SFLOAT` scene depth (clear 1.0, store, `finalLayout` `SHADER_READ_ONLY_OPTIMAL`), 2 `D32_SFLOAT` depth;
+  framebuffer 3 views. `WorldObjects` gains `mSceneDepth / mSceneDepthMemory / mSceneDepthView` (destroyed in the
+  destructor); the colour image gets `VK_IMAGE_USAGE_SAMPLED_BIT` when `mWithPost`; the D32 image is no longer
+  created with SAMPLED and is never sampled.
+- **Shaders**: `REG2_OUT_COLOUR(v)` in the shared fragment mains ([world_frag_main.glsl](../Source/3D/shader/world_frag_main.glsl),
+  [models.frag.glsl](../Source/3D/shader/models.frag.glsl), [models_sprite.frag.glsl](../Source/3D/shader/models_sprite.frag.glsl)) —
+  under `REG2_VK_UNIFORMS` ([vulkan3d/world.frag.glsl](../Source/3D/vulkan3d/world.frag.glsl) and the VK branch of the
+  two model files) it writes `oColour` and `oSceneDepth = vec4(gl_FragCoord.z, 0, 0, 0)` at location 1; the GL path
+  keeps the identity macro. `gl_FragCoord.z` after `REG2_CLIP_FIX` is exactly the value the GL depth texture holds,
+  so `Lin()` in `shader/post.frag.glsl` reads the same depth.
+- **Pipelines**: `BuildWorldPipeline` / `BuildModelPipeline` / `BuildSpritePipeline` take `colourCount` (2 in the
+  world pass, 0 in the depth-only shadow passes); attachment 1 writes only R, no blend; the four sprite pipelines
+  without depth write mask attachment 1 off (write mask 0), the sprite cards write it like the depth buffer; the sky
+  pipeline keeps one attachment (location 1 stays at the 1.0 clear).
+- **Post set**: binding 1 is `mSceneDepthView` (nearest sampler), `REG2_3D_VKPOSTFLAT=1` still binds the colour view
+  there for the old A/B; the post pass's barrier now makes the R32 attachment visible (SHADER_READ_ONLY → same,
+  `COLOR_ATTACHMENT_OUTPUT/COLOR_ATTACHMENT_WRITE` → `FRAGMENT_SHADER/SHADER_READ`), the D32 transition is gone.
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, frame path `REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`,
+  TPP at 44.5, 102): `vkpost` vs `glpost` mean **2.74 / 255** (1.57 in a second capture) — before: **105.9 / 255** of
+  noise; `vkworld`/`glworld` 0.28–0.33, `vkmodels`/`glmodels` 0.31–1.61; the composed `shot` shows the Vulkan post
+  picture under the HUD; GL-only path unchanged (glpost identical, 122–136 fps). The frame-path timings of the hour
+  (build 21–26 ms, colour gpu 4–9 ms, reflection gpu 8–13 ms, fps 10–20) matched the HEAD baseline measured the same
+  hour by stashing the change (build 22–29 ms, gpu 4–10 ms, fps 12) — the machine was CPU-loaded (editor processes),
+  no regression from the change itself.
+- **Docs**: `VULKAN-3D.md` (turn 340 paragraph, queue item 4 unblocked, handoff state), `README-3D.md`
+  (`REG2_3D_VKPOSTFLAT` now an A/B on the R32 path, the post pass's depth source), `PLAN-3D.md`, open item 21.

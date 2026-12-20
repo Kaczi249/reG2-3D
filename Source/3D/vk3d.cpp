@@ -1921,6 +1921,12 @@ struct WorldObjects
     VkDeviceMemory mDepthMemory = VK_NULL_HANDLE;
     VkImageView mColourView = VK_NULL_HANDLE;
     VkImageView mDepthView = VK_NULL_HANDLE;
+    // Turn 339: the scene depth as a colour attachment (R32_SFLOAT, written with gl_FragCoord.z by the world, model
+    // and sprite shaders) — the post pass samples this at binding 1 instead of the D32_SFLOAT depth image, whose
+    // sampler2D read came out as noise on AMD's Windows driver (turn 336).
+    VkImage mSceneDepth = VK_NULL_HANDLE;
+    VkDeviceMemory mSceneDepthMemory = VK_NULL_HANDLE;
+    VkImageView mSceneDepthView = VK_NULL_HANDLE;
     // The reflection shot draws into the persistent mirror target: its colour image and view are not this shot's.
     bool mColourExternal = false;
     // V5: the tiles, dummy texel, water map and world vertex buffer belong to the shot cache, not to this shot.
@@ -1999,8 +2005,8 @@ struct WorldObjects
     VkDeviceMemory mCasterModelMemory = VK_NULL_HANDLE;
     VkBuffer mCasterSpriteBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mCasterSpriteMemory = VK_NULL_HANDLE;
-    // V4: the post pass (docs-3d/VULKAN-3D.md) — its colour target, render pass, set (colour at 0, depth at 1, the
-    // PostFrame block at 2), the two samplers and the pipeline.
+    // V4: the post pass (docs-3d/VULKAN-3D.md) — its colour target, render pass, set (colour at 0, the R32 scene
+    // depth at 1 since turn 339, the PostFrame block at 2), the two samplers and the pipeline.
     VkImage mPostColour = VK_NULL_HANDLE;
     VkDeviceMemory mPostMemory = VK_NULL_HANDLE;
     VkImageView mPostView = VK_NULL_HANDLE;
@@ -2162,6 +2168,9 @@ struct WorldObjects
         if (mDepthView) { sVk.vkDestroyImageView(sDevice, mDepthView, nullptr); }
         if (mDepth) { sVk.vkDestroyImage(sDevice, mDepth, nullptr); }
         if (mDepthMemory) { sVk.vkFreeMemory(sDevice, mDepthMemory, nullptr); }
+        if (mSceneDepthView) { sVk.vkDestroyImageView(sDevice, mSceneDepthView, nullptr); }
+        if (mSceneDepth) { sVk.vkDestroyImage(sDevice, mSceneDepth, nullptr); }
+        if (mSceneDepthMemory) { sVk.vkFreeMemory(sDevice, mSceneDepthMemory, nullptr); }
         if (!mColourExternal)
         {
             if (mColourView) { sVk.vkDestroyImageView(sDevice, mColourView, nullptr); }
@@ -2212,7 +2221,7 @@ bool CreateTileSampler(int filter, VkSampler* pSampler)
 
 
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                              bool cutOut, bool depthOnly = false, bool lampBias = false)
+                              bool cutOut, unsigned int colourCount = 2, bool lampBias = false)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -2275,14 +2284,16 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     depthStencil.depthTestEnable = VK_TRUE;
     depthStencil.depthWriteEnable = VK_TRUE;
     depthStencil.depthCompareOp = VK_COMPARE_OP_LESS;
-    VkPipelineColorBlendAttachmentState blendAttachment = {};
-    blendAttachment.colorWriteMask =
+    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    blendAttachments[0].colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); written straight, no blend.
+    blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    // A depth-only shadow pass has no colour attachment at all.
-    blend.attachmentCount = depthOnly ? 0u : 1u;
-    blend.pAttachments = depthOnly ? nullptr : &blendAttachment;
+    // Two in the world pass (colour + scene depth), none in the depth-only shadow passes.
+    blend.attachmentCount = colourCount;
+    blend.pAttachments = colourCount > 0 ? blendAttachments : nullptr;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -2335,7 +2346,7 @@ bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler)
 // (pos, nrm, uv, 4 joints, 4 weights = 16 floats), culling off like the GL pass, depth test LESS + write, and the
 // colour pass's blend (SRC_ALPHA / ONE_MINUS_SRC_ALPHA, alpha ONE / ONE_MINUS_SRC_ALPHA) for the body fade.
 VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                              bool depthOnly = false, bool lampBias = false)
+                              unsigned int colourCount = 2, bool lampBias = false)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -2408,10 +2419,14 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     blendAttachment.colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    blendAttachments[0] = blendAttachment;
+    // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z), written straight, no blend.
+    blendAttachments[1].colorWriteMask = VK_COLOR_COMPONENT_R_BIT;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = depthOnly ? 0u : 1u;
-    blend.pAttachments = depthOnly ? nullptr : &blendAttachment;
+    blend.attachmentCount = colourCount;
+    blend.pAttachments = colourCount > 0 ? blendAttachments : nullptr;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -2445,7 +2460,7 @@ VkPipeline BuildModelPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
 // (SRC_ALPHA / ONE_MINUS_SRC_ALPHA, one / one_minus_src_alpha) or additive (SRC_ALPHA / ONE), depth write on for
 // the sprite cards and off for the flames and the effect quads, depth test off for the quads drawn over the bodies.
 VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
-                               bool additive, bool depthWrite, bool depthTest, bool depthOnly = false)
+                               bool additive, bool depthWrite, bool depthTest, unsigned int colourCount = 2)
 {
     VkPipelineShaderStageCreateInfo stages[2] = {};
     stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
@@ -2504,10 +2519,15 @@ VkPipeline BuildSpritePipeline(VkRenderPass renderPass, VkPipelineLayout layout,
     blendAttachment.alphaBlendOp = VK_BLEND_OP_ADD;
     blendAttachment.colorWriteMask =
         VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT | VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT;
+    VkPipelineColorBlendAttachmentState blendAttachments[2] = {};
+    blendAttachments[0] = blendAttachment;
+    // Turn 339: attachment 1 is the scene depth (R32_SFLOAT, gl_FragCoord.z); only a depth-writing quad (the sprite
+    // cards) writes it, the flames and effect quads leave the depth behind them alone like they do in GL.
+    blendAttachments[1].colorWriteMask = depthWrite ? VK_COLOR_COMPONENT_R_BIT : 0u;
     VkPipelineColorBlendStateCreateInfo blend = {};
     blend.sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
-    blend.attachmentCount = depthOnly ? 0u : 1u;
-    blend.pAttachments = depthOnly ? nullptr : &blendAttachment;
+    blend.attachmentCount = colourCount;
+    blend.pAttachments = colourCount > 0 ? blendAttachments : nullptr;
     const VkDynamicState dynamicStates[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo dynamic = {};
     dynamic.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
@@ -3216,8 +3236,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                              sShadowCache.mKey == shadowKey &&
                              sShadowCache.mFrame == PortVkModels::FrameSerial();
 
-    // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. The reflection shot
-    // draws into the persistent mirror image the colour pass samples at binding 6.
+    // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. Attachment 1 is the
+    // scene depth as a colour sample (R32_SFLOAT, turn 339) and the D32 depth buffer is attachment 2. The reflection
+    // shot draws into the persistent mirror image the colour pass samples at binding 6.
     if (!reuse)
     {
         if (params.mReflectionMode)
@@ -3231,22 +3252,30 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             o.mColourExternal = true;
         }
         else if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height),
-                              VK_FORMAT_R8G8B8A8_UNORM, VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                          VK_FORMAT_R8G8B8A8_UNORM,
+                          VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT |
+                              (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
                               VK_IMAGE_ASPECT_COLOR_BIT, &o.mColour, &o.mColourMemory, &o.mColourView))
         {
             Log("world targets failed");
             return false;
         }
         if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
-                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT |
-                             (params.mWithPost ? VK_IMAGE_USAGE_SAMPLED_BIT : 0u),
-                         VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth, &o.mDepthMemory, &o.mDepthView))
+                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth,
+                         &o.mDepthMemory, &o.mDepthView))
         {
             Log("world targets failed");
             return false;
         }
+        if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R32_SFLOAT,
+                         VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+                         VK_IMAGE_ASPECT_COLOR_BIT, &o.mSceneDepth, &o.mSceneDepthMemory, &o.mSceneDepthView))
+        {
+            Log("world scene depth target failed");
+            return false;
+        }
 
-        VkAttachmentDescription attachments[2] = {};
+        VkAttachmentDescription attachments[3] = {};
         attachments[0].format = VK_FORMAT_R8G8B8A8_UNORM;
         attachments[0].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[0].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
@@ -3255,24 +3284,34 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         attachments[0].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[0].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
         attachments[0].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
-        attachments[1].format = VK_FORMAT_D32_SFLOAT;
+        attachments[1].format = VK_FORMAT_R32_SFLOAT;
         attachments[1].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[1].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[1].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[1].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[1].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[1].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[1].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
-        VkAttachmentReference colourRef = {};
-        colourRef.attachment = 0;
-        colourRef.layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        attachments[1].finalLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+        attachments[2].format = VK_FORMAT_D32_SFLOAT;
+        attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
+        attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
+        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+        attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        VkAttachmentReference colourRefs[2] = {};
+        colourRefs[0].attachment = 0;
+        colourRefs[0].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+        colourRefs[1].attachment = 1;
+        colourRefs[1].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
         VkAttachmentReference depthRef = {};
-        depthRef.attachment = 1;
+        depthRef.attachment = 2;
         depthRef.layout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
         VkSubpassDescription subpass = {};
         subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
-        subpass.colorAttachmentCount = 1;
-        subpass.pColorAttachments = &colourRef;
+        subpass.colorAttachmentCount = 2;
+        subpass.pColorAttachments = colourRefs;
         subpass.pDepthStencilAttachment = &depthRef;
         VkSubpassDependency dependencies[2] = {};
         dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
@@ -3286,11 +3325,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
         dependencies[1].srcStageMask = VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT;
         dependencies[1].srcAccessMask = VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT;
-        dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT;
-        dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
+        dependencies[1].dstStageMask = VK_PIPELINE_STAGE_TRANSFER_BIT | VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+        dependencies[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT | VK_ACCESS_SHADER_READ_BIT;
         VkRenderPassCreateInfo passInfo = {};
         passInfo.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
-        passInfo.attachmentCount = 2;
+        passInfo.attachmentCount = 3;
         passInfo.pAttachments = attachments;
         passInfo.subpassCount = 1;
         passInfo.pSubpasses = &subpass;
@@ -3304,8 +3343,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         VkFramebufferCreateInfo framebufferInfo = {};
         framebufferInfo.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
         framebufferInfo.renderPass = o.mRenderPass;
-        framebufferInfo.attachmentCount = 2;
-        VkImageView views[2] = {o.mColourView, o.mDepthView};
+        framebufferInfo.attachmentCount = 3;
+        VkImageView views[3] = {o.mColourView, o.mSceneDepthView, o.mDepthView};
         framebufferInfo.pAttachments = views;
         framebufferInfo.width = static_cast<unsigned int>(width);
         framebufferInfo.height = static_cast<unsigned int>(height);
@@ -3484,9 +3523,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (o.mShadowRenderPass)
         {
             o.mShadowSunPipeline =
-                BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, true, false);
+                BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, 0, false);
             o.mShadowLampPipeline =
-                BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, true, true);
+                BuildWorldPipeline(o.mShadowRenderPass, o.mShadowLayout, o.mVert, o.mFrag, false, 0, true);
             if (!o.mShadowSunPipeline || !o.mShadowLampPipeline)
             {
                 Log("shadow pipeline failed");
@@ -3664,11 +3703,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             VkDescriptorImageInfo imageInfo = {o.mPostColourSampler, o.mColourView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            // Turn 336: REG2_3D_VKPOSTFLAT=1 binds the colour image in place of the depth image — the A/B that says
-            // whether the Windows vkpost noise is the depth sample (the depth maps sample fine in the world pass),
-            // it is the plain sampler2D read of a D32_SFLOAT image in this driver.
+            // Turn 339: binding 1 is the scene depth as a colour sample (mSceneDepthView, R32_SFLOAT); the D32_SFLOAT
+            // depth image is never sampled (turn 336: its read came out as noise on AMD's Windows driver).
+            // REG2_3D_VKPOSTFLAT=1 still binds the colour image there for the old A/B.
             VkDescriptorImageInfo depthInfo = {o.mPostDepthSampler,
-                                               getenv("REG2_3D_VKPOSTFLAT") ? o.mColourView : o.mDepthView,
+                                               getenv("REG2_3D_VKPOSTFLAT") ? o.mColourView : o.mSceneDepthView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorBufferInfo postParamsInfo = {o.mPostParamsBuffer, 0, postBytes};
             VkWriteDescriptorSet postWrites[3] = {};
@@ -3735,9 +3774,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                     // The depth passes: sun casters have no bias (the far and near maps share a pipeline), the lamp's
                     // carry the GL path's glPolygonOffset(2, 2).
                     o.mCasterModelSunPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                   o.mModelFrag, true, false);
+                                                                   o.mModelFrag, 0, false);
                     o.mCasterModelLampPipeline = BuildModelPipeline(o.mShadowRenderPass, o.mModelLayout, o.mModelVert,
-                                                                    o.mModelFrag, true, true);
+                                                                    o.mModelFrag, 0, true);
                     if (!o.mCasterModelSunPipeline || !o.mCasterModelLampPipeline)
                     {
                         Log("caster model pipeline failed");
@@ -3757,7 +3796,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 if (haveCasterSprites)
                 {
                     o.mCasterSpritePipeline = BuildSpritePipeline(o.mShadowRenderPass, o.mModelLayout, o.mSpriteVert,
-                                                                  o.mSpriteFrag, false, true, true, true);
+                                                                  o.mSpriteFrag, false, true, true, 0);
                     if (!o.mCasterSpritePipeline)
                     {
                         Log("caster sprite pipeline failed");
@@ -5057,7 +5096,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sShadowCache.mFrame = PortVkModels::FrameSerial();
     }
 
-    VkClearValue clear[2] = {};
+    VkClearValue clear[3] = {};
     if (params.mReflectionMode)
     {
         // The GL reflection target is cleared to transparent black: alpha 0 tells the water shader there is no
@@ -5074,14 +5113,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         clear[0].color.float32[2] = params.mSky.mHorizon[2];
         clear[0].color.float32[3] = 1.0f;
     }
-    clear[1].depthStencil.depth = 1.0f;
+    clear[1].color.float32[0] = 1.0f;
+    clear[2].depthStencil.depth = 1.0f;
     VkRenderPassBeginInfo passBegin = {};
     passBegin.sType = VK_STRUCTURE_TYPE_RENDER_PASS_BEGIN_INFO;
     passBegin.renderPass = o.mRenderPass;
     passBegin.framebuffer = o.mFramebuffer;
     passBegin.renderArea.extent.width = static_cast<unsigned int>(width);
     passBegin.renderArea.extent.height = static_cast<unsigned int>(height);
-    passBegin.clearValueCount = 2;
+    passBegin.clearValueCount = 3;
     passBegin.pClearValues = clear;
     sVk.vkCmdBeginRenderPass(o.mCommands, &passBegin, VK_SUBPASS_CONTENTS_INLINE);
     VkViewport viewport = {};
@@ -5227,15 +5267,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 
     if (params.mWithPost && o.mPostPipeline)
     {
-        // V4: the post pass samples the colour image the world pass just wrote and the depth image, both now moved
-        // to SHADER_READ_ONLY, and writes the finished picture into its own target.
+        // V4: the post pass samples the colour image the world pass just wrote and the scene depth (turn 339: the
+        // R32_SFLOAT colour attachment, which the render pass already left in SHADER_READ_ONLY), and writes the
+        // finished picture into its own target.
         CmdTransition(o.mCommands, o.mColour, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                       VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT,
                       VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
                       VK_ACCESS_SHADER_READ_BIT);
-        CmdTransition(o.mCommands, o.mDepth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1,
-                      VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
-                      VK_PIPELINE_STAGE_LATE_FRAGMENT_TESTS_BIT, VK_ACCESS_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT,
+        CmdTransition(o.mCommands, o.mSceneDepth, VK_IMAGE_ASPECT_COLOR_BIT, 0, 1,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_PIPELINE_STAGE_COLOR_ATTACHMENT_OUTPUT_BIT, VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
         VkClearValue postClear = {};
         VkRenderPassBeginInfo postBegin = {};

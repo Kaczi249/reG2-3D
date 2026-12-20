@@ -723,6 +723,28 @@ samples (0, 2, 3, 10, 11) from the tracked array — the capture makes no GL cal
   (only under `REG2_VK_UNIFORMS`), the post set's binding 1 sampling that view; pipelines keep one blend attachment.
   Then `vkpost`/`glpost` parity on Windows and **Vulkan by default**.
 
+**Turn 340: the post pass's depth is a colour sample, and the colour image gets its SAMPLED usage (the real noise).**
+- Implemented the t337 plan: the world render pass has three attachments — 0 RGBA8 colour, 1 `R32_SFLOAT` scene depth
+  (clear 1.0, store, `finalLayout` `SHADER_READ_ONLY_OPTIMAL`), 2 `D32_SFLOAT` depth; `WorldObjects` keeps
+  `mSceneDepth/mSceneDepthMemory/mSceneDepthView`. `REG2_OUT_COLOUR(v)` in the shared fragment mains
+  (`shader/world_frag_main.glsl`, `shader/models.frag.glsl`, `shader/models_sprite.frag.glsl`) writes `oColour` and
+  (Vulkan only) `oSceneDepth = vec4(gl_FragCoord.z, 0, 0, 0)` at location 1; the GL path keeps the identity macro.
+  `BuildWorldPipeline`/`BuildModelPipeline`/`BuildSpritePipeline` take `colourCount` (2 world pass, 0 shadow passes),
+  attachment 1 writes R only with no blend, the non-depth-writing sprite pipelines mask it off; the sky pipeline keeps
+  one attachment and leaves the 1.0 clear. The post set's binding 1 is `mSceneDepthView`; the D32 image is never
+  sampled and no longer created with SAMPLED.
+- **The noise was not (only) the depth format**: the world colour image was created with
+  `COLOR_ATTACHMENT | TRANSFER_SRC` and **no `VK_IMAGE_USAGE_SAMPLED_BIT`**. Sampling it at the post's binding 0 is
+  undefined, and on AMD's Windows driver it returned a screen-space coordinate gradient (R≈v, G≈v/2, B≈u) that the
+  post pass smeared into noise. Adding `VK_IMAGE_USAGE_SAMPLED_BIT` (when `mWithPost`) to the colour image is what
+  made `vkpost` coherent; the R32 scene depth sampled cleanly all along once it had the flag.
+- Measured on Windows 2560×1440 (hidden API run, RX 9070 XT, frame path, TPP at 44.5, 102): `vkpost`/`glpost`
+  mean **2.74/255** (1.57 in a second capture) — was **105.9/255** noise; `vkworld`/`glworld` 0.28–0.33,
+  `vkmodels`/`glmodels` 0.31–1.61; the composed `shot` shows the Vulkan post picture under the HUD; GL-only path
+  unchanged (122–136 fps, glpost identical). Frame-path timings this session matched the HEAD baseline measured by
+  stashing the change on the same (CPU-loaded) machine: build 21–26 vs 22–29 ms, fps 10–20 vs 12 — no regression.
+  `REG2_3D_VKPOSTFLAT=1` still binds the colour view in place of the scene depth for the old A/B.
+
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
 in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
@@ -744,12 +766,12 @@ Where the remaining time is, in order:
    (`ModelUniform*` wrappers), capture 2.0–2.1 ms, `[prof] passes` 28.3 → 5.0–5.6 ms, frame 47–50 → 23–25 ms, fps
    18–20 → 40–43. Left in the capture: the 6 texture-binding queries per draw (~2 ms); the GL shadow passes still run
    the model loop (no rasterisation) to feed the caster capture;
-4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired. **Blocked on Windows by the post depth
-   sample** (turns 336–337): fix the `D32_SFLOAT` sampling with the R32_SFLOAT colour attachment described above
-   before switching the default (the frame path's picture is the post target). The default switch is
-   `PortPass3D::VulkanFramePath()` (`REG2_3D_VULKANFRAME` + `REG2_3D_VULKAN`, `port/src/pass3d.cpp`) plus the
-   `REG2_3D_VULKAN` retention of the CPU world copy — both read `getenv` once; the fallback to GL on a failed shot
-   already exists (`sVkFrameLastOk`, `VulkanOnly()`).
+4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired. **Unblocked in turn 340** — the post
+   picture on Windows is now the correct scene (`vkpost`/`glpost` 2.74/255 instead of noise); the Windows shared
+   frame stays opt-in (AMD's zero tiling types, turn 334), so the default path still pays the readback + upload. The
+   default switch is `PortPass3D::VulkanFramePath()` (`REG2_3D_VULKANFRAME` + `REG2_3D_VULKAN`, `Source/3D/pass3d.cpp`)
+   plus the `REG2_3D_VULKAN` retention of the CPU world copy — both read `getenv` once; the fallback to GL on a failed
+   shot already exists (`sVkFrameLastOk`, `VulkanOnly()`).
 
 **Handoff state for a fresh session (after turn 337).** Frame path on Windows 2560×1440, hidden API run, RX 9070 XT:
 frame ~20–22 ms — GL capture passes 3.2–3.7 ms (`[prof] passes`; capture itself 1.0 ms) + Vulkan colour shot 8–10 ms
@@ -761,3 +783,10 @@ junctions `data`/`player` to `%APPDATA%\reG2` and its own `gta2_registry.ini` (`
 `REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 GTA2_DIR=<profile>
 REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`; the release exe is locked while the game runs — `gameapi.py quit` before
 rebuilding.
+
+**Handoff state after turn 340.** The Windows frame path's picture is correct (`vkpost`/`glpost` 1.6–2.7/255; the
+composed frame = the Vulkan post picture). Next: flip the default (`VulkanFramePath()` and the `REG2_3D_VULKAN`
+retention — note `VulkanFramePath()` reads `getenv("REG2_3D_VULKANFRAME") != nullptr && getenv("REG2_3D_VULKAN") !=
+nullptr`), then the GL 3D passes retired; `REG2_3D_VKSHARED=1` is still blocked on Windows by AMD's zero tiling types
+(turn 334), so the default frame still reads back (3–4 ms) + uploads 14.7 MB. Do not regress: `vkworld`/`glworld`
+≤0.4/255, `vkmodels`/`glmodels` ≤1.6/255, `vkpost`/`glpost` ≤3/255.

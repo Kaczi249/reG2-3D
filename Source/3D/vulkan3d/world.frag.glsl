@@ -20,6 +20,10 @@ layout(location = 1) in vec3 vWorld;
 layout(location = 2) in vec2 vUv;
 layout(location = 3) in float vShade;
 layout(location = 0) out vec4 oColour;
+// Turn 339: the post pass reads the scene depth as a colour sample (R32_SFLOAT attachment 1, gl_FragCoord.z is
+// the depth-buffer value the GL depth texture holds), written by every colour path of the shared main.
+layout(location = 1) out vec4 oSceneDepth;
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
 
 layout(set = 0, binding = 1) uniform sampler2D uTile;
 layout(set = 0, binding = 2) uniform sampler2D uShadowMap;

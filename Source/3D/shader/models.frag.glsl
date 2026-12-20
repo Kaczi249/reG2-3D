@@ -233,8 +233,14 @@ out vec4 oColour;
 LIGHTING_GLSL
 #else
 layout(location = 0) out vec4 oColour;
+// Turn 339: the second colour attachment (R32_SFLOAT) carries gl_FragCoord.z, the depth the post pass samples.
+layout(location = 1) out vec4 oSceneDepth;
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
 #include "shader/core.glsl"
 #include "shader/lighting.glsl"
+#endif
+#ifndef REG2_OUT_COLOUR
+#define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
 void main()
 {
@@ -257,7 +263,7 @@ void main()
 // of its leaves instead of the shadow of a rectangle. Cars and peds keep their sheet at 1: their sheets are
 // sprite pages and a transparent texel there is not a hole in the body.
     if (uHasTexture > 1.5 && vUv.x >= 0.0 && texture(uSheet, vUv).a < 0.4) { discard; }
-    oColour = vec4(1.0); return;
+    REG2_OUT_COLOUR(vec4(1.0)); return;
   }
   if (uReflectionClipOn > 0.5 && vWorld.z < uReflectionClipZ) { discard; }
   vec4 texel = vec4(0.0);
@@ -536,5 +542,5 @@ void main()
     float g = clamp(uGlow, 0.0, 1.0);
     lit += uGlowColour * (0.55 + 0.45 * g) * g;
   }
-  oColour = vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uFade);
+  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uFade));
 }

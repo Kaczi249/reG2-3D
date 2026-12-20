@@ -37,8 +37,14 @@ out vec4 oColour;
 LIGHTING_GLSL
 #else
 layout(location = 0) out vec4 oColour;
+// Turn 339: the second colour attachment (R32_SFLOAT) carries gl_FragCoord.z, the depth the post pass samples.
+layout(location = 1) out vec4 oSceneDepth;
+#define REG2_OUT_COLOUR(v) do { oColour = (v); oSceneDepth = vec4(gl_FragCoord.z, 0.0, 0.0, 0.0); } while (false)
 #include "shader/core.glsl"
 #include "shader/lighting.glsl"
+#endif
+#ifndef REG2_OUT_COLOUR
+#define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
 void main()
 {
@@ -51,7 +57,7 @@ void main()
     // The same cut-out the visible pass uses: a sprite shadow is the sprite's own silhouette, not the rectangle
     // of its quad — a lamp post, a bin or a pick-up otherwise threw a solid box across the pavement.
     if (texture(uSheet, vUv).a < 0.4) { discard; }
-    oColour = vec4(1.0);
+    REG2_OUT_COLOUR(vec4(1.0));
     return;
   }
   if (uReflectionClipOn > 0.5 && vWorld.z < uReflectionClipZ) { discard; }
@@ -63,9 +69,9 @@ void main()
     float a = texel.a * uSpriteTint.a;
     if (a < 0.004) { discard; }
     vec3 rgb = texel.rgb * uSpriteTint.rgb;
-    if (uEmissive > 0.5) { oColour = vec4(rgb, a); return; }
+    if (uEmissive > 0.5) { REG2_OUT_COLOUR(vec4(rgb, a)); return; }
     vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
-    oColour = vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), a);
+    REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), a));
     return;
   }
   if (texel.a < 0.4) { discard; }
@@ -73,11 +79,11 @@ void main()
   // frames behind it is what joins the particles into one stream instead of dark cut-out cards.
   if (uEmissive > 0.5)
   {
-    oColour = vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0);
+    REG2_OUT_COLOUR(vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0));
     return;
   }
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same
   // picture as the ground it stands on, without any grade of its own.
   vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
-  oColour = vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), 1.0);
+  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), 1.0));
 }

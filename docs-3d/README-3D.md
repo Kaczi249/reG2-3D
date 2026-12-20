@@ -932,7 +932,11 @@ passes** (the casters are captured from the GL shadow passes on the capture fram
 `REG2_3D_REFLECTIONSHOT=<png>`; since turn 287 the `vkmodels` shot renders that mirror target first and its colour
 pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `REG2_3D_NOWATERREFLECT`;
 `vkpost <png>` / `glpost <png>` (turn 288) compare the Vulkan post-processed picture — depth of field, motion blur,
-god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; `REG2_3D_VULKANFRAME=1`
+god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; since turn 340 the Vulkan post
+pass reads the scene depth from a second colour attachment (`R32_SFLOAT`, the world/model/sprite shaders write
+`gl_FragCoord.z` there through the `REG2_OUT_COLOUR` macro), never from the `D32_SFLOAT` depth image, and the world
+colour image carries `VK_IMAGE_USAGE_SAMPLED_BIT` — that pair is what fixed the Windows `vkpost` noise;
+`REG2_3D_VULKANFRAME=1`
 (turn 289, with `REG2_3D_VULKAN=1`) renders the Vulkan picture every frame and composites it into the game's target in
 place of the GL 3D picture — the composed `shot` then shows the Vulkan frame, and `REG2_3D_VULKANFRAMEDBG=1` logs
 each frame's result and each shot's time (`shot WxH … ms (build …, gpu …, readback …)`, plus the build's steps — the
@@ -2227,7 +2231,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_VKCASTDBG=1` | debug (turn 315): prints how many of the captured sprite cards and model draws each Vulkan shadow pass draws (0 of 1173 models was the pre-turn-315 bug: the caster group was never set) |
 | `REG2_3D_VKCAPDBG=1` | debug (turn 333): per captured frame, the model draws and the milliseconds spent in the capture (`[vkcapture] frame N: D draws, T ms`) — the GL capture loop the frame path feeds in Vulkan-only mode |
 | `REG2_3D_GLEXT=1` | debug (turn 334): prints the GL version/renderer and whether the cross-API extensions the Vulkan shared frame needs exist (`GL_EXT_memory_object`, `…_fd`, `…_win32`, `GL_EXT_semaphore…`) |
-| `REG2_3D_VKPOSTFLAT=1` | debug (turn 336): the Vulkan post set binds the colour image instead of the depth image — the A/B that showed the Windows `vkpost` noise is the `D32_SFLOAT` sample in AMD's driver |
+| `REG2_3D_VKPOSTFLAT=1` | debug (turn 336, kept for the A/B): the Vulkan post set binds the colour image in place of the scene depth (since turn 340 binding 1 is the `R32_SFLOAT` colour attachment written with `gl_FragCoord.z`; the `D32_SFLOAT` depth image is not sampled) |
 | `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
 | `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
