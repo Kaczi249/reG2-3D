@@ -11820,3 +11820,72 @@ documentation up to date with the code.
   right button backs out level by level, `GAME` tab → `RESUME` click resumes, map `LEGEND`/zoom buttons work); after
   a pause with mouse motion in it the TPP yaw/pitch are unchanged on RESUME (0.000 / -0.060).
 - **Docs**: `README-3D.md` (pause paragraph, Turn 267 note), `PLAN-3D.md`.
+
+## Handoff — state after turn 348 (new session starts here)
+
+### Where the tree is
+
+- **HEAD = t348** (`7758a07c3`, docs) on top of `f56bb5751` (revert of t346+t347). The tree is the **t345 state**: the
+  GL 3D renderer and the Vulkan renderer **coexist**. Everything from t340–t345 (Vulkan frame path, top-down shadow
+  maps from Vulkan, sprite cards in the Vulkan shadow maps, per-shot log gating) is in; the GL strip of t346/t347 is
+  reverted. Commits t346/t347 still exist in history if anything from them is wanted (they were a pure deletion).
+- **Uncommitted**: nothing of mine. Note: an uncommitted WIP of the parallel car-models session may appear in
+  `Source/3D/frame3d.cpp`, `Source/3D/models3d_draw.cpp`, `tools/models/blender/build_car.py`,
+  `assets/models/cars/*.glb` — do not commit or revert those. (The pause-menu mouse change in `PollMouse` already went
+  in with `f56bb5751`.)
+- **Build (Windows)**: `& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`. It fails with
+  "failed to write output … reG23D.exe: Permission denied" while a `reG23D.exe` from another session/test is running —
+  check `Get-Process reG23D` first; do not kill a live test run of the other session.
+
+### What works right now (verified in t343–t345)
+
+- 3D view (TPP) on Vulkan: `vkpost`/`glpost` 0.06–0.65/255, TPP ~40–48 fps (loaded box).
+- 2D top-down view's shadow maps rendered by Vulkan and uploaded into the GL depth textures the 2D GL shader samples:
+  bit-identical to the GL path (`REG2_3D_TDSHADOWDUMP` vs `REG2_3D_SHADOWSHOT`, 1024², mean 0.00), incl. the
+  `PortTdSprites` cards (`[vk3d] casters pass 0: 1 of 1 cards`); shot ≈ 3.5 ms (build 0.57, gpu 2.2, upload 0.24);
+  2D view 123 fps at noon, 33 fps at night with 16 lamp slots.
+- The old switches still work: `REG2_3D_TDGL=1` = top-down shadow maps from the GL depth passes,
+  `REG2_3D_VULKANFRAME=0`/`REG2_3D_VULKAN=0` = GL 3D frame, `REG2_3D_VKLOG=1` = per-shot vk3d logs.
+
+### The user's decisions / next steps (in priority order)
+
+1. **Two independent back-ends with an API switch in the menu** (user's decision, turn 348):
+   - **OpenGL**: classic top-down (GL shadow maps) + GL 3D view.
+   - **Vulkan**: top-down shadow maps from Vulkan + 3D view from Vulkan.
+   - Menu item (Settings) writes the choice to the port's options; drive the existing switches from it
+     (`VulkanFramePath()`, `VulkanRetainOn()`, `TopDownShadowsVulkan()`, `REG2_3D_TDGL`) instead of env only.
+     Default suggestion: whatever the user's machine supports (Vulkan when `PortVk3D::Init()` succeeds).
+2. **One shared shader for top-down and 3D** (user: "obraz się różni"): the core IS shared
+   (`Source/3D/shader/core.glsl` + `lighting.glsl`; Vulkan includes them via `vulkan3d/world.frag.glsl`, the 2D GL
+   shader via `PortShaderText::kCore` + `PortPass3D::LightingGlsl()`). Differences to remove: the Vulkan module is
+   compiled with fixed desktop constants (`REG2_PCF_RADIUS 2`, `REG2_CLOUD_SHADOW 1`, `REG2_DYN_LIGHT_COUNT 256`)
+   while the 2D GL shader gets device values injected (`ProbeLightBudget`, PCF radius) — unify; then compare the same
+   frame rendered both ways.
+3. **Dark flickering blotches on the road** (user, not yet reproduced in a still): most likely my t343 change —
+   the top-down shadow map is now 1024 texels for the 32-cell box (64 cells → 6.25 cm/texel) instead of 8192
+   (0.78 cm). The shader derives bias and the 5×5 PCF step from `uShadowTexel`, so an 8× bigger texel can give acne
+   / visible PCF pattern on flat road, made worse by the map being redrawn each frame when casters move. Check: A/B
+   the 2D view with the map at 8192 (`ShadowSize()` in pass3d.cpp — the t343 scaling), `REG2_3D_NOSHADOWS=1`, and
+   the 3D view's near/far cascades. Fix options: raise the top-down map (2048/4096) or compute bias/PCF in cell
+   units rather than texels.
+
+### Useful numbers / diagnostics
+
+- `REG2_3D_VKSHADOWDUMP=<dir>` (Vulkan shadow maps as PGM), `REG2_3D_TDSHADOWDUMP=<pgm>` (the uploaded top-down map),
+  `REG2_3D_SHADOWSHOT=<pgm>` / `REG2_3D_LAMPSHADOWSHOT=<pgm>` (GL path dumps; the GL dump is `1 - depth`),
+  `REG2_3D_TDSHADOWDBG=1`, `REG2_3D_VKCASTDBG=1`, `REG2_3D_VULKANFRAMEDBG=1` (per-shot build steps; note: a log line
+  per shot costs ~7 ms on Windows with stderr redirected, which is why t344 gated the per-shot logs), averaged
+  summaries every 120 shots in `[vk3d] shadow-only shots:` / `[render3d] top-down shadow maps:`.
+- Hidden test profile: `%TEMP%\reg2-test-win` (junctions `data`/`player` → `%APPDATA%\reG2`, own
+  `gta2_registry.ini` with `skip_frontend`), launch with
+  `GTA2_DIR=… SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599`, drive
+  with `python tools/audit/gameapi.py state|view tpp|view 2d|hour N|shot <png>|vkpost <png>|glpost <png>|quit`.
+  The game boots into the last view (`view 2d` persists in the options).
+- Key files: `Source/3D/vk3d.cpp` (WorldParams, WorldShotBody, shadow-only shot + readback, card pipeline use),
+  `Source/3D/pass3d.cpp` (`VulkanFramePath`, `TopDownShadowsVulkan`, `VulkanShadowMaps`, `FillWorldParams`,
+  `RenderFullFrame`, `CompositeVulkanFrame`, `LookUpLight`/`UploadLight`, `ShadowSize`), `Source/3D/frame3d.cpp`
+  (`PresentTpp`, `TopDownLighting`), `Source/3D/vk_models.*` (capture: Draw/SpriteDraw/CardDraw/RegisterTexture),
+  `Source/3D/tdsprites.*` (`CaptureVulkanCards`), `port/renderer/gbh_api.cpp` (`port_ExpandAlphaTexture`),
+  `port/renderer/gl_renderer.cpp` + `Source/3D/scene_shader.cpp` (2D GL shader).
+- Saved session patch with the t346 GL strip: `gl3d-strip-wip.patch` in the session files folder (only useful if
+  the deletion is ever redone).
