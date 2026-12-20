@@ -1633,7 +1633,7 @@ struct Hint
     PortPrompts::Glyph mGlyphs[2];
     const wchar_t* mKeys;
     const wchar_t* mLabel;
-    PortPrompts::Glyph mMoreGlyphs[2] = {PortPrompts::kNoGlyph, PortPrompts::kNoGlyph};
+    PortPrompts::Glyph mMoreGlyphs[2] = {PortPrompts::kNoGlyph, PortPrompts::kNoGlyph}; // reG2-3D (docs-3d/UPSTREAM-3D.md): second arrow pair
 };
 
 // The touch controls' OK and BACK named in the hints while they are shown.
