@@ -12819,3 +12819,22 @@ and the rest of the body), and hand the results to the agent for evaluation.
   0.781 0.521 0.248 -> lacquer 0.386 0.245 0.119) converted, the canopies (0.220 0.207 0.254, 0.342 0.477 0.718)
   kept; `[models3d] 103 models, 0 failed`-class load, no shader errors.
 
+## Turn 389 — docs only: sync check and the notes for the next (Linux) session
+
+- **Sync check**: `git fetch origin` — `HEAD` = `origin/main` = `f2f54f7e2` (t388: car look from the sprite), working
+  tree clean (86 files of t388 committed, 83 of them `assets/models/cars/car_*.glb`), no stashes, only the tracked
+  remotes (`origin`, `upstream`, `gta2re`); `tools/repo/upstream_report.py --check` exit 0 (83 modified upstream files,
+  every hunk carries the reG2-3D marker). The Windows test profile (`%LOCALAPPDATA%\Temp\reg2-t385` with its
+  `data`/`player` junctions) and the Blender view renders were removed; the game processes are stopped.
+- **Docs added for the next session** (`README-3D.md`, "All models are built by Blender"): `build_models.py` also
+  re-dumps the specs and that dump is not a no-op — with an atlas folder carrying the car door frames
+  (`car_door.json`) it fills `door_art` in 68 specs (the committed specs have it empty), so the models would then
+  use the measured door ways instead of the table spacing. To rebuild models without touching the specs, call
+  Blender per spec (the loop is in the README); turn 388 rebuilt the 83 `.glb` that way.
+- **Linux**: nothing in t388 is Windows-only — the runtime changes are standard C++ in `Source/3D/models3d_draw.cpp`,
+  `models3d_draw.hpp`, `frame3d.cpp`, the builder is Python + Blender (`tools/models/blender/build_car.py`), and the
+  rebuilt `.glb` files are committed, so a Linux checkout only needs `tools/build3d.sh` (build/build-linux,
+  release/release-linux). The Blender view renders and the temp atlas dump (`REG2_3D_DUMPATLAS` →
+  `tools/atlas/build_atlases.py`) are per-host working data and have to be regenerated there if the specs are dumped
+  again.
+

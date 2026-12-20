@@ -615,6 +615,24 @@ the repo, so a single model can be rebuilt directly with Blender (`build_car.py`
 while `build_models.py` is for recomputing specifications from sprites (requires previously generated atlas
 pages).
 
+**Turn 388 note — `build_models.py` also re-dumps the specs, and that dump is not a no-op.** With an atlas folder
+that carries the car door frames (`car_door.json`, `REG2_3D_DUMPATLAS` → `tools/atlas/build_atlases.py`) the dump
+fills `door_art` in 68 specs (measured door spans, `spritescan.py doors`), which were empty in the committed specs —
+so a plain `build_models.py` run rewrites 68 spec files and the models then use the measured doorways instead of the
+table's spacing. To rebuild the models *without* touching the specs (what turn 388 did), call Blender on each spec
+directly:
+
+```sh
+for s in assets/specs/cars/car_spec_*.json; do
+  n=$(basename "$s" .json | sed 's/car_spec_/car_/')
+  blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- "$s" "assets/models/cars/$n.glb"
+done
+```
+
+The model builders are plain Python + Blender (no Windows-only code); the runtime changes of turn 388
+(`models3d_draw.cpp`/`frame3d.cpp`) are standard C++, so a Linux checkout needs only `tools/build3d.sh` — the
+rebuilt `.glb` files are committed and are not rebuilt per host.
+
 The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
 `tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite), then in parallel
 `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
