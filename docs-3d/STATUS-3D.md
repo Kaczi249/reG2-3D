@@ -12525,3 +12525,24 @@ and the rest of the body), and hand the results to the agent for evaluation.
   `audit_car_models.py` **7/83 overhangs** (was 8/83); `cars.py --check` plan IoU min **0.885**, mean **0.938**
   (unchanged from turn 377).
 - **Docs:** `README-3D.md` (car parts section + tool table), `PLAN-3D.md`.
+
+## Turn 380 — pause menu: main-menu font, smaller one-line footer hints, raised tabs
+
+- **Font (`port/src/menu.cpp`):** `MenuFont()` returned the frontend score font (`gFrontendScoreFont`, 16-px glyphs,
+  selected `gFrontendPlayMenuScoreFont` reddened by palette remap). It now returns the main menu's own
+  `gFrontendNormalFont` with the selected line in `gFrontendSelectedFont` (its own red art, no remap) — the thinner,
+  brighter main-menu look. The main font's glyphs are 21 px high against the score font's 16, so `TextAt` draws and
+  advances menu-font text at `kMenuFontScale = 16.0f / 21.0f` (0.7619): glyph height, line steps and column widths stay
+  as before (measured "OPTIONS" 250 px wide, tab ink 25 px high at 2560×1440 with scale 3); white text pixels measure
+  (246,246,246) against the main menu screenshot's (248,244,248).
+- **Footer hints (`DrawPauseHints`):** scale 0.7 → 0.55 (smaller text and icons: label cap height 14 px, key icon
+  24×26 px at 2560×1440) and the stack of rows became horizontal rows, right-aligned at canvas x 630 with the bottom
+  line at y 448, gap 24 hint units, wrapping upwards when a row would pass the left limit. Tab-bar hints (four
+  icons/actions) and page hints are one row; the MAP page's six hints also fit one row (canvas x 458..630).
+- **Tabs (`port/src/pause_menu_gta2.cpp`, `menu.cpp`):** `kPauseTabRowY` 424 → 400 (`kPauseTabRowStep` 22 → rows 400
+  and 422; `PauseTabAt` hit boxes follow), 26 canvas units up: row-2 ink now at y 1310..1334 px (was 1388..1410), 106 px
+  from the bottom edge, with a 45 px gap above the hint row. Page fit bounds follow: `lowest` 410 → 386, vertical
+  centring bottom 408 → 384.
+- **Verified on Windows** (hidden API run, 2560×1440, private build): tab bar hints, MAP page with its six hints in
+  one row, OPTIONS root, GRAPHICS settings page (two columns, sliders, dim rows), GAME root and BRIEF transcript —
+  no overlaps, all text readable, GTA2 logo intact.

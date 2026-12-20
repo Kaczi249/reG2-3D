@@ -40,9 +40,10 @@ Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with captu
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
 The gameplay pause menu replaces the old panel with a full-screen layout and six tabs in a 3×2 grid packed to
-their labels (`MeasureTabs`, the block centred on the 640-wide canvas, bottom rows y 424/446): `LOAD`, `BRIEF`, `MAP`,
-`STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the header and tabs have no
-surrounding frames or decorative rules. The small GTA2 logo sits in the header's top-right corner (canvas x 546..630,
+their labels (`MeasureTabs`, the block centred on the 640-wide canvas, bottom rows y 400/422): `LOAD`, `BRIEF`, `MAP`,
+`STATS`, `OPTIONS`, and `GAME`. The pages use the main menu's own fonts (`gFrontendNormalFont`, selected
+`gFrontendSelectedFont` — its red art, no palette remap) drawn at `kMenuFontScale` 16/21 so the rows, line steps and
+column widths stay where they were; the header and tabs have no surrounding frames or decorative rules. The small GTA2 logo sits in the header's top-right corner (canvas x 546..630,
 y 19..41, right edge on the hints' 630): its art is the game's own, cut from the frontend background
 `data/frontend/LevelComplete.tga` (the same region `menu.cpp` keys the frontend logo pad on), its black keyed out; drawn
 through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The full-screen pages draw the
@@ -54,13 +55,14 @@ the game; inside a **page** up/down picks its rows, left/right changes a setting
 saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
 pages are centred on the 640-wide canvas: a list centres each row, an options/saves/controls page centres its columns
 as one block with the group titles' rules ending at the block's right edge, and every page is centred vertically
-between the header (y 66) and the tab grid (y 408). A bottom-right legend follows the focus and the last input device,
+between the header (y 66) and the tab grid (y 384). A bottom-right legend follows the focus and the last input device,
 showing keyboard keys, controller glyphs, or touch controls: the tab bar has arrows/Enter/Escape, the map its own
 controls (`WASD` move, `Q`/`E` zoom, Enter waypoint, Space centre, `L` legend, Escape tabs; pad sticks/A/X/Y/B), and a
 page its item/change/select/back keys; the up/down and left/right directions use key or d-pad arrow pictures (the
 prompt atlas has cells for all four arms, the up/down ones turned from the left one). The footer legend is drawn at
-0.7 of the canvas scale (`DrawPauseHints`: pictures, text and gaps), right-aligned at canvas x 630 with the bottom
-line at y 448, so it stays clear of the centred tabs. `BRIEF`, `MAP`, `STATS` and the
+0.55 of the canvas scale (`DrawPauseHints`: pictures, text and gaps) in horizontal rows — one row when the hints fit
+(the tab bar's and page hints' four icons in one line, the map's six too), wrapping upwards otherwise — right-aligned
+at canvas x 630 with the bottom line at y 448, clear of the raised tabs. `BRIEF`, `MAP`, `STATS` and the
 `LOAD` warning show their content directly when their tab is selected — the `LOAD` tab opens the "PROGRESS SINCE YOUR
 LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
 page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom

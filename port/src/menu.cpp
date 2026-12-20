@@ -838,11 +838,14 @@ s32 TextColour(bool selected, bool dim)
     return dim ? (selected ? 0x5C1212 : 0x707070) : (selected ? 0xB72323 : 0xFFFFFF);
 }
 
-// The pages' text: the frontend's plain white score font, smaller than its menus'; a selected line in its
-// red-rimmed one, reddened by a remap. Neither has a '-', drawn as a bar.
+// The pages' text uses the frontend menu's own fonts (gFrontendNormalFont, selected gFrontendSelectedFont): the look
+// of the main menu, thinner and brighter than the score font. They are taller (21 px against the score font's 16), so
+// the pages draw them at kMenuFontScale to keep the line steps and rows where they were. Neither font has a '-', drawn
+// as a bar.
+const f32 kMenuFontScale = 16.0f / 21.0f;
 s16 MenuFont()
 {
-    return gFrontendScoreFont;
+    return gFrontendNormalFont;
 }
 
 const u16 kRedRemap = 4;
@@ -852,8 +855,15 @@ const f32 kDashY = 8;
 // Draws the text if asked; its width. Dim: half transparent, grey on the panel or the frontend's black.
 f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim, bool draw)
 {
+    const bool menuFont = font == MenuFont();
+    const f32 fontScale = menuFont ? kMenuFontScale : 1.0f;
     const bool bars = GetCharWidthFromFontType(font, L'-') < 3;
-    font = selected && font == MenuFont() ? gFrontendPlayMenuScoreFont : font;
+    // The main menu's selected font carries its own red art; the score font's selection is reddened by a palette remap.
+    if (selected && menuFont)
+    {
+        font = gFrontendSelectedFont;
+    }
+    const bool remap = selected && !menuFont;
     f32 width = 0;
     while (*pText)
     {
@@ -867,8 +877,8 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
         pText += n;
         if (n && draw)
         {
-            DrawString(run, Fx(sLeft + (x + width) * sScale), Fx(sTop + y * sScale), font, Fx(sScale),
-                       selected ? palette_types_enum::font_remaps_8 : palette_types_enum::sprites_2, selected ? kRedRemap : 0,
+            DrawString(run, Fx(sLeft + (x + width * fontScale) * sScale), Fx(sTop + y * sScale), font, Fx(sScale * fontScale),
+                       remap ? palette_types_enum::font_remaps_8 : palette_types_enum::sprites_2, remap ? kRedRemap : 0,
                        dim ? 1 : 0, dim ? 12 : 0);
         }
         width += n ? Frontend::GetMaxTextWidth(run, font) : 0;
@@ -876,13 +886,14 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
         {
             if (draw)
             {
-                Rect(x + width + 1, y + kDashY, x + width + kDashWidth - 1, y + kDashY + 2, TextColour(selected, dim));
+                Rect(x + (width + 1) * fontScale, y + kDashY * fontScale, x + (width + kDashWidth - 1) * fontScale,
+                     y + (kDashY + 2) * fontScale, TextColour(selected, dim));
             }
             width += kDashWidth;
             pText++;
         }
     }
-    return width;
+    return width * fontScale;
 }
 
 f32 Width(const wchar_t* pText, s16 font)
@@ -1502,7 +1513,7 @@ void GetLayout(Layout* pLayout)
         help = help || (pItems[i].mKind == kSetting && (PortSettings::Help(id) || PortSettings::Requirement(id) != PortSettings::kCount));
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): pause pages fit above the tab grid.
-    const f32 lowest = sPauseTabsActive ? 410.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
+    const f32 lowest = sPauseTabsActive ? 386.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
     // The controls page closer, its last line above the frontend's left logo.
     for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
     {
@@ -1535,7 +1546,7 @@ void GetLayout(Layout* pLayout)
     if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage)
     {
         const f32 top = 66;
-        const f32 bottom = 408;
+        const f32 bottom = 384;
         const f32 first = pLayout->mY[0] - (sPage == kLoadPage ? kLineStep + kGapStep : 0);
         const f32 height = pLayout->mBottom - first;
         const f32 offset = height >= bottom - top ? top - first : (top + bottom - first - pLayout->mBottom) / 2;
@@ -2834,24 +2845,65 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         shown[count - 1].mLabel = Translate(L"BACK");
     }
 
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small so it stays clear of the centred tabs: the key
-    // pictures, the text and the gaps at 0.7, the right edge and the bottom line where they were. Positions are in
-    // the hint's own units (canvas / kHintScale), as sScale carries the shrink on the screen.
-    const f32 kHintScale = 0.7f;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small and runs horizontally along the bottom right — one
+    // row when the hints fit (the tab bar and page hints' four icons in one line), wrapping upwards for longer sets
+    // (the map's six) or translations. The key pictures, the text and the gaps are scaled by kHintScale; positions are
+    // in the hint's own units (canvas / kHintScale), as sScale carries the shrink on the screen, with the right edge at
+    // x 630 and the bottom line at y 448 as before.
+    const f32 kHintScale = 0.55f;
     const f32 oldScale = sScale;
     const f32 oldLeft = sLeft;
     const f32 oldTop = sTop;
     sScale = scale * kHintScale;
     sLeft = left;
     sTop = top;
+    const f32 gap = 24;
     const f32 lineStep = 17;
-    const f32 firstY = 448 / kHintScale - (count - 1) * lineStep;
     const f32 right = 630 / kHintScale;
+    const f32 leftLimit = 10 / kHintScale;
+    const f32 bottomY = 448 / kHintScale;
+    f32 widths[8];
     for (s32 i = 0; i < count; i++)
     {
-        const f32 y = firstY + i * lineStep;
-        const f32 width = HintAt(shown[i], 0, y, false);
-        HintAt(shown[i], right - width, y, true);
+        widths[i] = HintAt(shown[i], 0, 0, false);
+    }
+    s32 rowStart[8];
+    s32 rowEnd[8];
+    s32 rows = 0;
+    for (s32 i = 0; i < count;)
+    {
+        f32 rowWidth = 0;
+        s32 end = i;
+        while (end < count)
+        {
+            const f32 next = rowWidth + (end > i ? gap : 0) + widths[end];
+            if (end > i && next > right - leftLimit)
+            {
+                break;
+            }
+            rowWidth = next;
+            end++;
+        }
+        rowStart[rows] = i;
+        rowEnd[rows] = end;
+        rows++;
+        i = end;
+    }
+    const f32 firstY = bottomY - (rows - 1) * lineStep;
+    for (s32 r = 0; r < rows; r++)
+    {
+        f32 rowWidth = 0;
+        for (s32 i = rowStart[r]; i < rowEnd[r]; i++)
+        {
+            rowWidth += widths[i] + (i > rowStart[r] ? gap : 0);
+        }
+        f32 x = right - rowWidth;
+        const f32 y = firstY + r * lineStep;
+        for (s32 i = rowStart[r]; i < rowEnd[r]; i++)
+        {
+            HintAt(shown[i], x, y, true);
+            x += widths[i] + gap;
+        }
     }
     sScale = oldScale;
     sLeft = oldLeft;
