@@ -7488,6 +7488,15 @@ void PresentTpp()
                                                                  palette_types_enum::sprites_2, 0);
                 }
             }
+            // With a skin the colours come from that sprite the way a live car's do (ReadCarLook: the paint from the
+            // pixel analyser's cluster, the dark, the bright and the rear-lamp colours), so the test model's lacquer
+            // matches the art it wears instead of the fixed red of kTestCar; without a skin the fixed colours stand.
+            float testColours[4][3];
+            memcpy(testColours, kTestCar, sizeof(testColours));
+            if (pSkin)
+            {
+                ReadCarLook(pSkin, testColours);
+            }
             // REG2_3D_TESTDAMAGE=0..1 shows the damage shading on the test car without having to crash one first.
             const char* pDamage = getenv("REG2_3D_TESTDAMAGE");
             const char* pLamps = getenv("REG2_3D_TESTLAMPS");
@@ -7519,7 +7528,7 @@ void PresentTpp()
             // having to burn one in game.
             const float testWreck = getenv("REG2_3D_TESTWRECK") ? 1.0f : 0.0f;
             PortModels3DDraw::AddCar(test, testX, testY, focus.mZ - 0.45f, 1.0f,
-                                     pAngle ? static_cast<float>(atof(pAngle)) : 1.2f, kTestCar, pSkin,
+                                     pAngle ? static_cast<float>(atof(pAngle)) : 1.2f, testColours, pSkin,
                                      pDamage ? static_cast<float>(atof(pDamage)) : 0.0f,
                                      pLamps ? static_cast<unsigned int>(strtoul(pLamps, nullptr, 0)) : 0u, planWidth,
                                      planLength, testDoors, false,

@@ -8895,6 +8895,18 @@ The user's list from the end of turn 259 with what the sessions since then found
     order-dependent; a `CarBuilder` holding the spec/state is the gradual refactor the review asks for (not a rewrite
     of the algorithms). Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
     for the geometry helpers (the negative spec tests of turn 298 are a Blender-script run, not committed tests).
+26. **OPEN — the plan texture on the wrong surfaces and the flat lacquer** (turn 301; the fragment is in
+    `docs-3d/car-texturing-fragment.md`, the measurements in the Turn 301 section):
+    a. arch lips (`add_arch_lips`) and the Beetle fender domes stand over the sprite's wheel pixels and get painted
+       with the sprite's tyre/arch colours (measured 2–3× darker than the paint) — give them a material or a plan uv
+       that skips the wheel rows, or force the paint lacquer there;
+    b. the nose/tail caps sample `uEndTex` with `u` across the width and only a few sprite rows in `v` → vertical
+       stripes; taper the caps or paint them from the flank band (`PlanUv`'s `0.26` cap fallback goes with it);
+    c. the lacquer (`mix(texel, lacquer, 0.90)`) and the 25-tap above-band average erase the sprite's own shading,
+       stripes and vents on the bonnet/roof — lower the lacquer inside a panel (or bring back the analyser's
+       high-pass detail the pass comment still mentions);
+    d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
+       glass band on the dome, paint the rest.
 
 ### Notes carried over (turn 259 and later)
 
@@ -10116,3 +10128,68 @@ a red GTA2-style page header without replacing the upstream menu's navigation or
 `tools/build3d.sh` and a hidden game run at 2560x1440: the pause page rendered, the background spans the upstream
 menu area, and the game exited through the test API.
 
+
+## Turn 301 — the car texturing path extracted for review; the honest re-check of "the models are still poor"
+
+The user asked (turn 301): the models are still poor after the last fixes, re-investigate, and copy the function
+that puts the textures onto the vehicles into a file for an external review.
+
+**1. Found a real reason why the in-game test shots looked worse than the models are — the test car's own colours.**
+The `REG2_3D_TESTMODEL` car in `Source/3D/frame3d.cpp` always passed the fixed red `kTestCar`
+(paint `0.62, 0.13, 0.12`) as `colours[4][3]`, while `REG2_3D_TESTSKIN=<sprite>` put a *different* car's sprite on
+its roof. The paint lacquer (`models.frag.glsl`, `texel.rgb = mix(texel.rgb, lacquer, 0.90)` with `lacquer` from
+`uPaint`) therefore painted a brown/tan sprite over red, and every model judged in the hidden game so far was judged
+with the wrong paint. Fix: with a skin the test car now reads its four colours from that sprite the way a live car
+does — `ReadCarLook(pSkin, testColours)` (paint from the pixel analyser's cluster via `CarPaintSample`, darkest,
+brightest, reddest in the rear band); without a skin the fixed `kTestCar` colours stay. `reg2` rebuilt, hidden game
+on API port 4601 re-shot: Romero (0) is now brown/tan like its sprite, the van (68) and Stinger (36) like theirs.
+What still looks wrong in those corrected shots is listed below, and it is not the colours any more.
+
+**2. The extraction** — `docs-3d/car-texturing-fragment.md` (2631 lines, 40 code blocks, every one with its file and
+line range, verbatim from the tree):
+- `Source/3D/shader/models.frag.glsl` — the plan-mapping uniforms, `PlanUv`, `PlanRimUv`, the `main()` block that
+  samples sprite/rim/end, smooths the area above the band, applies the paint lacquer and the glass tint;
+- `Source/3D/models3d_draw.hpp` — the `Instance` fields that carry the plan;
+- `Source/3D/models3d_draw.cpp` — `SpriteTex`, `CarSlot`, the `AddCar` overloads, `FindSpriteTexture/Class/Rim`,
+  `RimRow`/`BandSize`/`ClampDepth`/`SmoothDepth`/`BuildRimStrip`/`EndRow`/`BuildEndStrip`,
+  `SpriteUpscale`/`Lanczos3`/`LanczosTable`/`UpscaleLanczos`/`BlurPaintTexture`/`SetSpriteTexParams`,
+  `AnalyzeCarSpritePaint`, `UploadSpriteTextures`, `CartexScaleOverride`/`CarTextureExact`/`CarTextureTier`,
+  `EnsureSpriteEntry`, `SpriteTexture`, `CarPaintSample`, the three `Draw` blocks (tier choice, per-instance uniforms,
+  per-material `uPlanPaint`/`uGlass`) and the glass-name check;
+- `Source/3D/frame3d.cpp` — `ReadCarLook`, `ReadCarPlan`, the live car's `AddCar` call.
+The file ends with the short list of weak points to look at first.
+
+**3. What the corrected screenshots and the code say is still wrong** (screenshots taken with the test car in the
+hidden game at `REG2_3D_TESTDIST=2.2`, skins 0/11/36/42/46/68; sprites from `/tmp/atlases`):
+
+a. **Arch lips and the Beetle's fender domes are painted with the sprite's wheel pixels.** `add_arch_lips`
+   (`build_car.py`) puts a flare ring proud of the flank around each wheel opening, and the fender domes
+   (`loft_dome`) sit over the wheel too; in plan both land on the sprite's tyre/arch rows. The top branch of
+   `PlanUv` samples the sprite there (the pixel is not paint-class, so the lacquer pass skips it) and the
+   `PlanRimUv` flank branch samples the rim strip's outermost column on the same rows. Measured on the sprite's own
+   outer pixel at `front_wheel`/`rear_wheel`: car 0 `0.24/0.19/0.18` vs paint `0.46/0.33/0.26`, car 46
+   `0.24/0.12/0.10` vs `0.46/0.32/0.26`, car 11 (bus) `0.18/0.23/0.20` vs `0.59/0.67/0.77` — a 2–3× darker ring on
+   every wheel arch, which is exactly the brown/grey blobs around the wheels in the shots.
+b. **Nose and tail caps are "curtains".** `PlanRimUv`'s end branch (`z = 2`) maps `u` across the car's width in
+   sprite columns and `v` over only the sprite's first/last `uRimBand` rows; over a tall cap every column of the end
+   row is stretched over the whole wall → the vertical stripes on the van's and Romero's nose/tail (in the shots the
+   front of 68 and both ends of 0). `PlanUv`'s fallback for an end face outside the band hard-codes `0.26` of the
+   length as the cap.
+c. **The lacquer and the panel average erase the sprite from the top surfaces.** On a top face where the class map
+   says paint, the sample is 90 % `uPaint * shade(0.86..1.10)` — the sprite's own shading, creases, stripes and vents
+   on bonnet/roof are gone (`sheet_r0` bonnet is a nearly uniform tan slab), and above the rim band a 25-tap average
+   along the strip turns the upper flank into one flat panel.
+d. **Glass is only a tint.** `glassFace` takes `uColour` plus a small fresnel; the plan never goes on glass, so the
+   side windows are flat black rectangles and the Stinger's (36) / Schmidt's glass dome is one black balloon.
+e. **Geometry, not texture:** the body is still a straight-sided tub (`rounded_section` + `loft`, constant
+   `top_scale`, no shoulder crease), the wheel arches are holes with a proud ring rather than formed arches, the
+   fins/spoiler of the three-box cars are thin flat plates standing off the body, and the bubble/teardrop greenhouse
+   is a quarter-sphere over the windscreen + barrel + cone (`build_threebox`, `bubble`/`teardrop` branches).
+   Wheel/arch/lamps/bumpers are placed from the spec's numbers, not from the `parts` contours (`parts.grille.profile`
+   is still unused in `build_threebox`, open item 24).
+
+**ROI order for the next turn:** (a) then (c) then (b) then (d) then (e) — (a) and (c) are pure shader/material
+changes in the extracted fragment and change every model at once; (b) needs a geometry decision (taper the cap or
+paint it from the flank band); (e) is the large `build_car.py` work the earlier reviews listed.
+
+The extraction is for the review; no rendering behaviour was changed this turn beyond the test car's colours.

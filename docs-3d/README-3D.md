@@ -1657,6 +1657,12 @@ Native upload with `GL_NEAREST` (turn 134) gave hard blocks several pixels in si
 - `REG2_3D_SPRITEUPSCALE=1` returns to native upload with `GL_NEAREST` (A/B); default is 4. `textureSize` in
   `kSceneFS` panel smoothing is no longer used; `GL_LINEAR` + anisotropy are the only GL state changes.
 
+**The whole texturing path in one file (turn 301):** [car-texturing-fragment.md](./car-texturing-fragment.md) — the
+shader (`PlanUv`/`PlanRimUv` + the `main()` sampling/lacquer/glass block), the per-sprite texture builders, the draw
+uniforms and the `frame3d.cpp` calls, verbatim with line ranges, plus the list of known weak points (arch lips sampling
+the sprite's wheel pixels, striped nose/tail caps from `uEndTex`, the lacquer flattening top surfaces, glass as a tint
+only).
+
 ### Car geometry: fewer triangles for the same outline (turn 162)
 
 `tools/models/blender/build_car.py`: the default `arc` of the `rounded_section` 6→**3** (roof/shoulders: 6→3 segments
@@ -2006,7 +2012,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTWRECK=1` | with `REG2_3D_TESTMODEL=<car>`: the wreck pose — the burnt-out body sits on its springs |
 | `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
-| `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city |
+| `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city. The four colours come from that sprite the way a live car's do (`ReadCarLook`, turn 301), so the lacquer matches the art; without a skin the fixed `kTestCar` colours are used |
 | `REG2_3D_SPRITEBANDS=1` | prints the sprite size and the measured edge bands (`rim N cols, end rear/front`) — where the shader gets the band height on the side |
 | `REG2_3D_PEDSYNC=1` | logs the numbers the pedestrian model is drawn from (position, `mRotation` in degrees and as `sin/cos`, scale, walk phase and amplitude) — comparison with what top-down draws |
 | `REG2_3D_TESTWALK=<faza>` | with `REG2_3D_TESTMODEL=<ped>`: holds the model at the given walk phase (full amplitude) — cycle preview |

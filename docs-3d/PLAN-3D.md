@@ -261,3 +261,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 300: pause-menu black-panel geometry restored to upstream `menu.cpp` bounds, retaining `SHADERS` and `3D VIEW`;
   a separate GTA2-colour page header is drawn from `Hud::DrawGui` (`pause_menu_gta2.cpp`). Linux build and hidden
   2560x1440 pause-screen screenshot verified.
+- 301: car texturing extracted to `docs-3d/car-texturing-fragment.md` (shader `PlanUv`/`PlanRimUv` + sampling/lacquer,
+  the rim/end/class texture builders, the draw uniforms, `frame3d.cpp`); the test car now takes its colours from
+  `REG2_3D_TESTSKIN` via `ReadCarLook` (was the fixed red `kTestCar`). Re-check after the fix: arch lips/fender domes
+  sample the sprite's wheel pixels (2-3x darker than paint), nose/tail caps are `uEndTex` stripes, the 0.90 lacquer and
+  the 25-tap average flatten the top surfaces, glass is a tint only.
