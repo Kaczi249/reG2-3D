@@ -636,6 +636,11 @@ let the colour shot reuse the sun far/near maps and the lamp atlas the reflectio
 (`REG2_3D_VKSHADOWEACH=1` for the A/B, 0.001/255). Colour shot gpu 5.5 → 2.3 ms; frame ~16 ms (61 fps) on an idle
 machine.
 
+Next after this list (turn 322): **shader work — global ambient (illuminating) light**, which lives in the shared
+3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with `REG2_VK_UNIFORMS`), so the
+two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`, `uNight`, `uSkyColour`) are
+already in `world_frame.glsl`, and the AO volumes are bound at 9/10 for a direction-weighted ambient.
+
 Where the remaining time is, in order:
 
 1. **the per-shot build, ~1.7–2 ms** — pipelines 0.9 ms, buffers ~1.0 ms, targets 0.1 ms: the shot objects (render

@@ -351,3 +351,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   readback 2.7 -> 0 ms, 84 vs 76 fps with REG2_3D_VKSHARED=1), GL imports it with GL_EXT_memory_object_fd — but the
   imported texture samples empty on this Mesa EGL/GLES context (no DRM modifier on the exported image); the switch is
   off by default, the readback stays shipped, next step is the EGLImage route.
+- 322: session close — Vulkan summary (t306 one renderer, t309 readback cache, t315 asset caches + model casters, t317
+  shadow maps once per frame, t321 shared-image hand-off opt-in) and the next job written down: shader work, global
+  ambient (illuminating) light — hemisphere sky/ground ambient weighted by the AO, built in the shared
+  Source/3D/shader/lighting.glsl so GL and Vulkan get it alike (see STATUS turn 322 and the Open items).

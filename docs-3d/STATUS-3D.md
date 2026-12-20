@@ -8871,10 +8871,14 @@ The user's list from the end of turn 259 with what the sessions since then found
     **One renderer at a time** (turn 306: `PortPass3D::VulkanOnly()` — with `REG2_3D_VULKANFRAME=1` the GL 3D passes only
     feed the capture and nothing is rasterised on GL; picture identical to the both-renderers mode to 0.004/255; GL
     passes 8.6 → 3.8 ms/frame; `REG2_3D_VULKANBOTH=1` keeps both).
-    Remaining: the shared-image hand-off instead of the readback (measured 24.6–32.5 ms of the 44.7–55.9 ms main shot
-    and all of the 14.7 MB upload), the shadow maps rendered once per frame rather than once per shot (the 21 ms
-    reflection shot re-renders them), the per-shot pipelines and descriptor sets made persistent, then Vulkan by
-    default with the GL passes retired (the capture's GL draw loop is the last piece of GL the 3D view needs).
+    **This session (t309–t321):** readback in cached host memory (24.6–32.5 ms → 2.0–2.7 ms) and no flipped copy;
+    one Vulkan image per captured texture + one vertex/index buffer per (model, mesh) (build 10.4–13.9 → 1.8–2.0 ms a
+    shot), plus the model-caster group bug that kept every model caster out of the Vulkan shadow maps; the shadow maps
+    drawn once per frame instead of once per shot; the shared-image hand-off built end to end and left **opt-in**
+    (`REG2_3D_VKSHARED=1`, 84 vs 76 fps) because the GL import samples empty on this Mesa EGL/GLES context — the
+    EGLImage route with a DRM modifier is the next step there. Frame 81–85 ms / 12 fps → 16 ms / ~61 fps (idle).
+    Remaining: the EGLImage route for the shared frame, the per-shot build (~2 ms: shot objects kept across frames),
+    the GL capture loop (`far shadow` 1.6–1.9 ms a frame), then Vulkan by default with the GL passes retired.
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -8919,6 +8923,28 @@ The user's list from the end of turn 259 with what the sessions since then found
     untouched. Also: the old plan path (`PlanUv`/`PlanRimUv`, the rim/end/class textures, `uPlanPaint`) is still in
     `models.frag.glsl`/`models3d_draw.cpp` behind `REG2_3D_CARSHEET=0` — drop it once the sheet look is accepted, and
     stop `UploadSpriteTextures` uploading the four old textures in sheet mode (it still does).
+
+28. **NEXT — shader work: global ambient (illuminating) light (turn 322, the user's next call).** The 3D base today is
+    flat ambient (`Shade()` in `Source/3D/shader/lighting.glsl`: `vec3 ambient = uAmbientLight;`, turn 293) times the
+    top-down AO `SceneOcclusion` times the captured per-face shade groups `SceneFaceShade`, with the sun's shape and
+    the sun's/lamp specular added on top. The job: **ambient light with no single direction** — a sky/ground
+    hemisphere (a face looking up takes the sky colour, a face looking down or a wall takes the ground bounce, tinted
+    by the sun and the sky of the hour), scaled by the AO so corners stay dark, and rising at dusk/night where flat
+    ambient leaves surfaces black. Where:
+    - the 3D shaders are shared by both backends: `Source/3D/shader/*.glsl` → GL programs (`reg2_shaders_text.cpp`)
+      and, with `REG2_VK_UNIFORMS`, included by the Vulkan wrappers `Source/3D/vulkan3d/world.vert/frag.glsl`
+      (`vulkan3d/world_frame.glsl`, 26 rows). A term added to `lighting.glsl` therefore lands in GL and Vulkan alike —
+      the cleanest place; the AO volumes are already sampled there on both paths (`uAoGrid`/`uAo` row 23, Vulkan
+      bindings 9/10, `REG2_VK_AO` in `world.frag.glsl`);
+    - values needed are already in the frame block: row 5 `uSunColour`/`uShadeLo`, row 6 `uAmbientLight`/`uNight`,
+      row 7 `uSkyColour`/`uFogDensity`; anything new is one more row on both sides (`GetWorldFrameValues` in
+      `pass3d.cpp` + `world_frame.glsl`, `kWorldFrameRows`);
+    - the Vulkan side can also carry a variant on its own (`vulkan3d/world.frag.glsl`, `REG2_VK_*`), but keeping one
+      source is the goal so the two backends match;
+    - guard rails: the 2D (top-down) renderer is not touched; re-measure the by-day 3D ↔ top-down parity (inner frame
+      mean 2.60/255 at turn 299, the tools in `tools/audit/audit_colour.py`) — the hemispherical `SceneAmbient` was
+      removed in turn 293 because it made a wall read 5 % darker by day than the floor beside it; the AO and
+      `SceneFaceShade` weights stay.
 
 ### Notes carried over (turn 259 and later)
 
@@ -10905,3 +10931,47 @@ Vulkan side already has everything for; the readback stays the shipped path unti
 Default path unchanged and verified: hidden game, 2560×1440 — composed `shot` mean 67.0 (a real picture, not the black
 one the broken import produced), `vkmodels`/`glmodels` 0.228/255, 266 px > 40 (cloud band), frame ~16 ms / 65 fps on a
 busy machine.
+
+## Turn 322 — session close: where the Vulkan work stands, and the next job (shaders: global ambient illumination)
+
+This session moved the 3D view from "both renderers draw every frame" to "Vulkan draws it alone, at ~60–85 fps":
+
+| turn | change | frame (2560×1440, idle) |
+|---|---|---|
+| t306 | `PortPass3D::VulkanOnly()` — one renderer at a time: the GL 3D passes only feed the capture, nothing is rasterised on GL (`REG2_3D_VULKANBOTH=1` for the A/B); `AdvancePostCamera()` keeps the motion blur's previous camera moving | 81–85 ms / 12 fps |
+| t309 | readback in cached host memory (`HOST_VISIBLE\|HOST_CACHED\|HOST_COHERENT`), composite uploads it straight (`uFlipY +1`, no 14.7 MB flip copy) | 54–57 ms / 17–18 fps |
+| t315 | one Vulkan image per captured texture (registry `mVersion`), one vertex/index buffer per (model, mesh); model casters finally reach the Vulkan shadow maps (group was never assigned) | 16.5 ms / ~60 fps |
+| t317 | the shadow maps are drawn once per frame (the colour shot reuses the reflection shot's) | 16.0 ms / 61 fps |
+| t321 | shared-image hand-off built end to end (Vulkan side works: 84 vs 76 fps with `REG2_3D_VKSHARED=1`); GL import samples empty on this Mesa EGL/GLES context — opt-in, readback stays shipped | ~16 ms / 65 fps (busy machine) |
+
+The 2D view is untouched upstream GL, the 3D view is Vulkan when `REG2_3D_VULKANFRAME=1` with `REG2_3D_VULKAN=1`, and the
+picture matches the both-renderers mode to 0.004/255 (`vkmodels`/`glmodels` 0.23–0.27/255, all of it the cloud band).
+
+Vulkan queue, in order (details in [VULKAN-3D.md](./VULKAN-3D.md)):
+1. the EGLImage route for the shared frame (`eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with the queried DRM modifier +
+   `glEGLImageTargetTexture2DOES`) — worth ~2.7 ms and 76 → 84 fps;
+2. the per-shot build (~2 ms): shot objects (render passes, layouts, pipelines, samplers, descriptor sets, buffers) kept
+   across frames keyed by the shot's configuration, only their contents re-uploaded;
+3. the GL capture loop (`REG2_3D_PROF=1` `far shadow` 1.6–1.9 ms a frame) — the last piece of GL the 3D view needs;
+4. then Vulkan by default on the desktop and the GL 3D passes retired.
+
+**Next up (the user's call): shader work — global ambient (illuminating) light.** Today the 3D base is flat ambient
+(`Shade()` in `Source/3D/shader/lighting.glsl`: `vec3 ambient = uAmbientLight;` since turn 293, the very number the
+top-down scene shader lights a tile with, times the top-down AO `SceneOcclusion` and the captured per-face shade
+groups `SceneFaceShade`), with the sun's shape, the sun's and the lamps' specular added on top. The hemispherical
+`SceneAmbient` that used to be there was removed in turn 293 because it made a wall read 5 % darker by day than the
+floor beside it, breaking the 1:1 top-down base. A **global ambient illumination** is the next step: ambient that does
+not come from one direction — a sky/ground hemisphere (up-facing gets the sky colour, down-facing and walls the ground
+bounce, tinted by the sun and the sky of the hour), scaled by AO so corners stay dark, and rising at dusk/night when
+the flat ambient alone leaves surfaces black.
+
+Where to build it: the 3D shaders are **shared** by both backends — `Source/3D/shader/*.glsl` is compiled into GL
+programs (`reg2_shaders_text.cpp`) and included by the Vulkan wrappers `vulkan3d/world.vert/frag.glsl` with
+`REG2_VK_UNIFORMS` mapping the uniforms onto the `WorldFrame` block (`vulkan3d/world_frame.glsl`, 26 rows) — so an
+ambient term written in `lighting.glsl` lands identically in GL and Vulkan. On Vulkan it can also be done at the
+shader layer only (e.g. sampling the AO volumes at bindings 9/10 per direction, or a hemisphere from the world
+normal, which `world.frag.glsl` already has), and the values needed are already in the frame block: row 5
+`uSunColour`/`uShadeLo`, row 6 `uAmbientLight`/`uNight`, row 7 `uSkyColour`/`uFogDensity`; a new value would be one
+more row on both sides (`GetWorldFrameValues` + `world_frame.glsl`). Watch the guard rails from the colour turns:
+the top-down view must stay as it is (the 2D renderer is untouched), the by-day 3D ↔ top-down parity (mean 2.6/255
+inner frame since turn 299) has to be re-measured after the change, and the AO/shade-group weights stay as they are.
