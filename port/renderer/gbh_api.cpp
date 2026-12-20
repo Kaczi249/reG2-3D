@@ -9,6 +9,7 @@
 #include "../../Source/3D/world3d_capture.hpp"
 #include "../../Source/3D/tdsprites_api.hpp"
 #include "../../Source/3D/lighting3d.hpp"
+#include "../../Source/winmain.hpp"
 #include <algorithm>
 // reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 #include <ctime>
@@ -368,7 +369,12 @@ void UploadLights()
         o.r = l.mR * l.mBrightness, o.g = l.mG * l.mBrightness, o.b = l.mB * l.mBrightness;
         o.dx = l.mDx, o.dy = l.mDy, o.width = l.mWidth, o.beam = l.mBeam;
     }
-    gRenderer->SetLights(sLights, n, gAmbient, 1.0f - gLightScale);
+    // Turn 371: the scene shader's unlitAmbient is the day weight (1 at noon, 0 at night). At LIGHTING = NOON the
+    // game's MapRenderer skips SetAmbient, so gAmbient sits at full white and gLightScale at its initial 1: the
+    // modern top-down pass read that as night and dropped the tile's face shade from its ambient (2D brighter than
+    // 3D by the face shade, bridge 0.57x on the roof). NOON is full day, matching PortDayNight::LightingAtHour.
+    const f32 unlitAmbient = gLighting ? (1.0f - gLightScale) : 1.0f;
+    gRenderer->SetLights(sLights, n, gAmbient, unlitAmbient);
     gLightsDirty = false;
 }
 
@@ -1456,7 +1462,9 @@ GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
     LightInternal& l = gLights[idx];
     const f32 k = 1.0f / 255.0f;
     l.mFlags = pLight->field_0;
-    l.mBrightness = (pLight->field_0 & 0xFF) * k * gLightScale;
+    // Turn 371: LIGHTING = NOON leaves gLighting off and gLightScale at its initial 1 (MapRenderer skips SetAmbient):
+    // the street lamps must not stay lit over the day's flat ambient while the 3D view has no lamps at noon.
+    l.mBrightness = (pLight->field_0 & 0xFF) * k * (gLighting ? gLightScale : 0.0f);
     l.mX = pLight->field_4_x;
     l.mY = pLight->field_8_y;
     l.mZ = pLight->field_C_z;

@@ -128,8 +128,14 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
 // on top of the flat ambient: an up-facing surface takes the sky colour, a wall or an underside the ground bounce.
 // uAmbientHemi is 0 in full day (the by-day parity with the top-down view is the flat number alone) and rises at
 // dusk/night; the AO below scales the sum, so the corners of the hemisphere stay dark.
+// Turn 371: the hemisphere is Vulkan-only (REG2_VK_UNIFORMS); OPENGL keeps the turn-293 flat ambient on every face,
+// the very number the top-down shader lights a tile with, so the two views and the two back-ends are independent.
+#ifdef REG2_VK_UNIFORMS
   float hemiUp = clamp(n.z, 0.0, 1.0);
   vec3 ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, hemiUp) * uAmbientHemi;
+#else
+  vec3 ambient = uAmbientLight;
+#endif
   vec3 lamps = vec3(0.0);
   // Turn 359: the lights' single bounce — what a light sends out comes back scattered off the surfaces it lights, so
   // the lamps (and the sun, below) fill the scene beyond their own direct contribution. kLampBounce is the share of

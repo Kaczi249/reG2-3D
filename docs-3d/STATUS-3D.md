@@ -12368,6 +12368,39 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
 - **Fix** (`DrawBackdrop`, `port/src/pause_menu_gta2.cpp`): the scale is `max(screen width / image width, screen height / image height)` instead of `min`, so the 851×400 picture covers the full screen with the aspect ratio kept, centred and the overflow cropped; black backdrop remains only as the fallback if the decode fails.
 - **Verified on Windows** (hidden API run, 2560×1440, OPTIONS page, private build): the picture covers all 2560×1440 (scale 3.6, 3064×1440, 252 px cropped each side), no bars, 75 % brightness unchanged, header, rows, tabs, hints and logo readable.
 
+## Turn 371 — OPENGL back to the pre-Vulkan look: flat ambient, one shadow map size in both views, NOON top-down face shade
+
+- **What was still different from the pre-Vulkan OpenGL build.** Four post-t323 edits were visible in OPENGL:
+  (1) the turn 329 sky/ground hemisphere was added to `Shade` for GL as well, so the 3D view took a night/dusk
+  ambient the top-down shader never has; (2) turn 343 made `ShadowSize()` shrink the top-down box to 1024 texels
+  while the 3D near cascade stayed 8192, so the same 32-cell box had two different shadow sharpnesses/bias;
+  (3) at LIGHTING = NOON the game leaves `gLighting = 0`, `gAmbient = 255` and `gLightScale` at its initial 1
+  (`MapRenderer::Draw` skips `SetAmbient`), so the modern top-down path read `unlitAmbient = 0` and dropped the
+  tile's face shade from its ambient; (4) the same stale `gLightScale` kept the top-down street lamps lit while
+  the 3D view had `lights = 0` at noon.
+- **Fixes.**
+  - [lighting.glsl](../Source/3D/shader/lighting.glsl) `Shade`: the hemisphere term is now inside
+    `#ifdef REG2_VK_UNIFORMS`; OPENGL uses the turn 293 flat `vec3 ambient = uAmbientLight;` on every face at
+    every hour, the exact number the top-down shader lights a tile with. Vulkan keeps its hemisphere.
+  - [pass3d.cpp](../Source/3D/pass3d.cpp) `ShadowSize()`: when `!PortOptions3D::VulkanRenderer()` it returns the
+    configured `sSize` (8192 desktop) for the top-down box too — the 2D view and the 3D near cascade now render
+    the same 32-cell box into the same size map (same texel size, bias and PCF edge). The Vulkan top-down
+    capture (which reads the map back each frame) keeps the turn 343 scaled 1024 map.
+  - [gbh_api.cpp](../port/renderer/gbh_api.cpp) `UploadLights()`: `unlitAmbient` is the day weight — `1.0` when
+    `!gLighting` (NOON) instead of `1 - gLightScale` (= 0 from the stale initial value). `gbh_AddLight()` scales
+    brightness by `gLighting ? gLightScale : 0` so no lamp lights the top-down view at NOON while the 3D view has
+    no lamps (`PortDayNight::LightingAtHour` returns `mLights = 0`).
+  - [day_night.cpp](../port/src/day_night.cpp) `SetAmbient()` fixed-look branch: `sLights` is `0` at NOON
+    (`gLighting` off) and `1` at DUSK.
+- **Measured on Windows** (isolated hidden profile, 2560×1440, RX 9070 XT, OPENGL, SHADERS on, AO on,
+  LIGHTING = NOON, hour 12, spawn 44.5,102): top-down 2D vs 3D straight-down camera (same pose):
+  centre mean RGB 2D (38.3, 39.4, 35.8), 3D (35.3, 36.3, 33.0), ratio **0.92** / MAD **4.65**/255 (the uniform
+  10 % floor is the 3D near-cascade `SceneSunTerm` shadow floor that pairs the top-down soft-shadow mask, kept
+  from the pre-Vulkan code); AO off gives the same 0.92 ratio. 2D top-down runs **135–144 fps** with the full
+  8192 GL depth map; no shader compile/link errors. Vulkan RENDERER still selects and runs
+  (`renderer=vulkan`, 2D 107 fps, Vulkan device RX 9070 XT, 103 models 0 failed).
+- **Docs**: this section, `README-3D.md` (OPENGL pre-Vulkan parity note, ambient row), `PLAN-3D.md`.
+
 ## Turn 370 — backdrop barely visible (19 %) and a light grey frame round the whole map area
 
 - **Backdrop:** user wanted it "ledwo widoczne" — `kBackdropShade` in `port/src/pause_menu_gta2.cpp` lowered from `0xFFC0C0C0` (75 %) to `0xFF303030` (48/255 ≈ 19 %); cover scale and 0xFFC0C0C0 unchanged otherwise. Source picture mean luma 49.8/255, the left background strip of the 2560×1440 OPTIONS frame 10.3/255 (whole frame with text 12.6, was 40.2 at 75 %); the art reads as a faint silhouette under the menu.

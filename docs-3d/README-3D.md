@@ -1018,7 +1018,7 @@ What is in the core (`PortScene::CoreGlsl()`):
 |---|---|
 | `SceneLightContribution(world, pos, radius, colour, ceiling, dir, smoke, out haze)` | one lamp: linear falloff, ceiling (fade-out 0,4 cells above the lamp), beam (cone + glow at the source, nothing behind the lamp). This is the previous `LightSum` arithmetic from top-down moved here |
 | `SceneFaceShade(code)` (turn 295, reworked 299) | the game's per-face tile shade (`MapRenderer::set_shading_lev`): the top-down view multiplies a tile's art by it, so the 3D world does too — `Shade` applies `ambient × ao × mix(shade, 1, uNight) + lamps × mix(1, ao, 0.25) × shade²`. The `code` is the per-vertex `aShade`: >= 0 a raw shade (1 = unshaded, the ground and the roofs), < 0 an index into the eight live shade groups (`PortPass3D::FaceShadeGroups`: mColourT1, mRightColour, mColourT2, mColourT3, mDcolour, mDiagUpRightColour, mSlopeSouthColour, mSlopeEastColour — GL uniforms `uFaceShadeA`/`uFaceShadeB`, Vulkan frame rows 24/25). The capture stored the base colour the game's own draw call passed (`CaptureTriangle(..., shade)`), so a diagonal wall, a corner cut or a slope carries its own face colour and a script's `SET_SHADING_LEV` moves the 3D faces with the top-down ones |
-| level ambient (turns 293, 329) | **flat base + global ambient hemisphere**: `Shade` takes `uAmbientLight` exactly as the top-down scene shader does (`art × (ambient × ao + lamps × mix(1, ao, 0.25)) × sun`), so the base picture of the 3D view is the top-down one 1:1 on every face. On top of it, **global ambient illumination** (turn 329): `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, clamp(n.z, 0, 1)) × uAmbientHemi` — an up-facing surface gets the sky colour, a wall or an underside the ground bounce — multiplied by the AO with the rest of the ambient, so corners stay dark. The weight is 0 in full day (by day the flat number alone is the top-down parity; the old `SceneAmbient` of turn 293 that subtracted 5 % from walls is not coming back) and 1 at night (`uNight`); the colours follow the hour (moonlit blue sky, warm afterglow at dusk, ground bounce following the sun's tint), are scaled by the weather and take the sun's tint. Values come from `Sun.mAmbientSky/mAmbientGround/mAmbientHemi` (`frame3d.cpp SunForState`, `pass3d.cpp EffectiveSun`), GL uniforms `uAmbientSky/uAmbientGround/uAmbientHemi` (`LookUpLight`/`UploadLight`) and Vulkan frame rows 26/27 (`mAmbientHemiSky`, `mAmbientGroundPad`, `world_frame.glsl`, `kWorldFrameRows` = 28). `REG2_3D_AMBIENTHEMI` scales the weight (0 = flat ambient only) |
+| level ambient (turns 293, 329, 371) | **OPENGL: flat base only; VULKAN: flat base + global ambient hemisphere**: `Shade` takes `uAmbientLight` exactly as the top-down scene shader does (`art × (ambient × ao + lamps × mix(1, ao, 0.25)) × sun`), so the base picture of the 3D view is the top-down one 1:1 on every face. On top of it, **global ambient illumination** (turn 329, Vulkan only `#ifdef REG2_VK_UNIFORMS` since turn 371): `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, clamp(n.z, 0, 1)) × uAmbientHemi` — an up-facing surface gets the sky colour, a wall or an underside the ground bounce — multiplied by the AO with the rest of the ambient, so corners stay dark. The weight is 0 in full day and 1 at night (`uNight`); the colours follow the hour (moonlit blue sky, warm afterglow at dusk, ground bounce following the sun's tint), are scaled by the weather and take the sun's tint. Values come from `Sun.mAmbientSky/mAmbientGround/mAmbientHemi` (`frame3d.cpp SunForState`, `pass3d.cpp EffectiveSun`), GL uniforms `uAmbientSky/uAmbientGround/uAmbientHemi` (`LookUpLight`/`UploadLight`) and Vulkan frame rows 26/27 (`mAmbientHemiSky`, `mAmbientGroundPad`, `world_frame.glsl`, `kWorldFrameRows` = 28). `REG2_3D_AMBIENTHEMI` scales the weight (0 = flat ambient only) |
 | `SceneOcclusion(normal, world)` (turn 292) | the top-down view's baked ambient occlusion driven by the 3D normal: the same half-block volumes (`GLRenderer::SetOcclusion`, GL units 10/11, Vulkan bindings 9/10), the same axis weights and strength; `Shade` applies it as the top-down shader does — `ambient × ao`, lamps `× mix(1, ao, 0.25)`, the sun term untouched. 1.0 with AO off (classic preset) |
 | `SceneSpecular(normal, world, viewDir, tint, shininess, ndl, shadow)` | Blinn-Phong sun highlight (paint, glass, water) |
 | `SceneSpecularMap(art, base)` | specular map from artwork brightness: a bright pixel (chrome, lens, painted highlight) reflects the sun, a dark one almost not at all — used by car and pedestrian models |
@@ -1150,6 +1150,25 @@ flag and therefore never ran from sunrise to sunset in the fixed-noon mode: the 
 the original renderer with no shaders and no NPC shadows. `RenderVerts` (`port/renderer/gbh_api.cpp`) now treats world
 draws as lit when SHADERS is on and the per-pixel path is enabled (`PortLighting::Modern() && mPerPixelLighting`),
 even without the game's flag; classic mode keeps the original's test. Screen quads (HUD/menus) stay unlit.
+
+**OPENGL pre-Vulkan parity (turn 371).** Three more pieces were restored so the classic back-end matches the
+pre-Vulkan look in both views, while Vulkan keeps its own path:
+
+- `Source/3D/shader/lighting.glsl` `Shade`: the global ambient hemisphere (turn 329) is inside
+  `#ifdef REG2_VK_UNIFORMS`; OPENGL lights every face with the turn 293 flat `uAmbientLight`, the top-down tile
+  ambient, at every hour.
+- `Source/3D/pass3d.cpp` `ShadowSize()`: in OPENGL (`!PortOptions3D::VulkanRenderer()`) the top-down 32-cell box
+  renders into the configured 8192-texel map, the same box, size, texel size, bias and PCF edge as the 3D view's
+  near cascade (turn 253 parity). Only the Vulkan top-down capture, which reads the map back, keeps the turn 343
+  scaled map (1024 for the 32-cell box).
+- `port/renderer/gbh_api.cpp` `UploadLights()` `unlitAmbient`: NOON (`!gLighting`) is full day, so the modern
+  top-down pass takes `unlitAmbient = 1` and multiplies the ambient by the tile's own face shade exactly as the 3D
+  `Shade` does; `gbh_AddLight()` scales brightness by `gLighting ? gLightScale : 0` so the street lamps stay off
+  at NOON (the 3D view's `PortDayNight::LightingAtHour` has `mLights = 0` there). `port/src/day_night.cpp`
+  `SetAmbient()` fixed-look branch sets `sLights = gLighting ? 1 : 0`.
+- Measured (OPENGL, SHADERS on, AO on, NOON, hour 12, spawn 44.5,102, 2560×1440): top-down 2D vs 3D straight-down
+  ratio 0.92, MAD 4.65/255; 2D 135–144 fps with the 8192 GL map; Vulkan RENDERER still works (`renderer=vulkan`,
+  107 fps 2D).
 
 **Cars in top-down cast shadows with their 3D model (turn 159).** A car's sprite is a top-down view; stood up as a
 vertical card and cast toward the sun it produced a jagged, "pieced-together" rectangle (visible especially on the road).

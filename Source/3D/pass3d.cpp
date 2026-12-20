@@ -88,10 +88,17 @@ int ShadowSize()
         }
         return size < 512 ? 512 : (size > 8192 ? 8192 : size);
     }();
+    // Turn 371: OPENGL keeps the pre-Vulkan map size for the top-down view too — its 64-cell near box is rendered
+    // into the same 8192-texel depth map the 3D view's near cascade uses (same texel size, bias and PCF edge), so a
+    // shadow looks the same from above and from the street. Only the Vulkan top-down capture, which reads the map
+    // back every frame the casters move (8192 was 268 MB a frame), shrinks it with the box.
+    if (!PortOptions3D::VulkanRenderer())
+    {
+        return sSize;
+    }
     // Turn 343: the map covers the box SetShadowExtent asked for (280 cells for the 3D view, 32 for the top-down one).
     // The 3D view's size is the configured one; a smaller box keeps that view's texel density and shrinks the map to
-    // the next power of two (the top-down view's 32-cell box gets 1024 — its shadow map is read back and uploaded
-    // every frame the casters move, and 8192 was 268 MB a frame), never below 1024.
+    // the next power of two (the top-down view's 32-cell box gets 1024), never below 1024.
     const float extent = sExtentOverride > 0.0f ? sExtentOverride : 280.0f;
     if (extent >= 140.0f)
     {
