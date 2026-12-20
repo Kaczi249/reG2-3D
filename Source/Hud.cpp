@@ -8,8 +8,6 @@
 #include "3D/debug3d.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/pause_menu.hpp"
-// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause page's separate GTA2-style header.
-#include "../port/src/pause_menu_gta2.hpp"
 #include "../port/src/day_night.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
 #include "3D/frame3d.hpp"
@@ -3603,8 +3601,6 @@ void Hud::DrawGui()
 #if defined(GTA2_PORT)
         // Port: the in-game pause menu that Escape or the pad's Start opens.
         PortPauseMenu::Draw();
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): the GTA2-styled page header is a separate layer over the original pause menu.
-        PortPauseMenuGta2::Draw();
 #endif
     }
 #if defined(GTA2_PORT)

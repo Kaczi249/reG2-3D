@@ -259,10 +259,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   2D's anisotropic linear). Inner-frame diff 5.45 → 2.60 / 3.80 → 2.63 / 3.90 → 1.65, grazing wall 1.43 → 1.055,
   vk/gl 0.011.
 - 300: pause-menu black-panel geometry restored to upstream `menu.cpp` bounds, retaining `SHADERS` and `3D VIEW`;
-  a separate GTA2-colour page header is drawn from `Hud::DrawGui` (`pause_menu_gta2.cpp`). Linux build and hidden
-  2560x1440 pause-screen screenshot verified.
+  a separate GTA2-colour header is added by `PortMenu::Draw` (`pause_menu_gta2.cpp`).
 - 301: car texturing extracted to `docs-3d/car-texturing-fragment.md` (shader `PlanUv`/`PlanRimUv` + sampling/lacquer,
   the rim/end/class texture builders, the draw uniforms, `frame3d.cpp`); the test car now takes its colours from
   `REG2_3D_TESTSKIN` via `ReadCarLook` (was the fixed red `kTestCar`). Re-check after the fix: arch lips/fender domes
   sample the sprite's wheel pixels (2-3x darker than paint), nose/tail caps are `uEndTex` stripes, the 0.90 lacquer and
   the 25-tap average flatten the top surfaces, glass is a tint only.
+- 302: pause menu now says `PAUSE MENU` on its root page and shows the selected action plus a contextual details card
+  in the unused right column (`PortMenu::Draw` → `pause_menu_gta2.cpp`); original panel bounds and actions are
+  unchanged. Linux build and hidden 2560x1440 screenshots verified `RESUME`/`MAP (M)` navigation and descriptions.

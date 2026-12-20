@@ -10193,3 +10193,17 @@ changes in the extracted fragment and change every model at once; (b) needs a ge
 paint it from the flank band); (e) is the large `build_car.py` work the earlier reviews listed.
 
 The extraction is for the review; no rendering behaviour was changed this turn beyond the test car's colours.
+
+## Turn 302 — make the pause menu read as a complete GTA2-style screen
+
+The initial separate pause-menu layer only added a page header and selected-row treatment, which left the right
+side of the panel unused and made the main pause page inherit the generic `OPTIONS` title. `PortMenu::Draw`
+(`port/src/menu.cpp`) now supplies the explicit `PAUSE MENU` title on the in-game root page and passes the current
+selection plus an action-specific description to `PortPauseMenuGta2::DrawMainDetails`
+(`port/src/pause_menu_gta2.cpp`). The card uses the free right column; the original panel bounds, list layout,
+navigation, and actions are unchanged.
+
+Verified with `tools/build3d.sh` and a hidden 2560x1440 game run. Screenshots of `RESUME` and `MAP (M)` show the
+pause-specific header, selected-row treatment, and matching contextual descriptions; the full-width upstream black
+panel is unchanged. The test API moved the selection from `RESUME` to `MAP (M)` and accepted `quit`; the game process
+then exited with code 139, as in the earlier hidden run (post-quit behavior not investigated).

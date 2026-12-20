@@ -1,4 +1,6 @@
 #include "menu.hpp"
+#include "pause_menu_gta2.hpp"
+#include "pause_menu.hpp"
 #include "Draw.hpp"
 #include "Frontend.hpp"
 #include "Function.hpp"
@@ -2064,6 +2066,15 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     if (panel)
     {
         Rect(layout.mPanelLeft, kGamePanelTop, layout.mPanelRight, hintsY + kGameListTop - kGamePanelTop, 0);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): name the in-game root page as the pause menu.
+        const wchar_t* pageTitle = Title();
+        if (inGame && PortPauseMenu::IsOpen() && sPage == kMainPage)
+        {
+            pageTitle = Translate(L"PAUSE MENU");
+        }
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): GTA2-colour pause header, aligned with the live page list.
+        PortPauseMenuGta2::DrawPageHeader(scale, left, top, layout.mPanelLeft, kGamePanelTop, layout.mPanelRight,
+                                         layout.mX + 4, pageTitle);
     }
     if (HidesLogo())
     {
@@ -2087,6 +2098,62 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const wchar_t* pQuestion = Translate(L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST");
         DrawHelp(pQuestion, layout.mX, ListTop(), layout.mX, layout.mPanelRight - 10, false);
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): SA-style selection details in the pause menu's unused right column.
+    if (inGame && PortPauseMenu::IsOpen() && sPage == kMainPage && sSelected[sPage] >= 0 &&
+        sSelected[sPage] < layout.mCount)
+    {
+        const Item& selected = layout.mItems[sSelected[sPage]];
+        const wchar_t* line1 = L"CHOOSE AN OPTION";
+        const wchar_t* line2 = L"";
+        if (selected.mKind == kResume)
+        {
+            line1 = L"RETURN TO THE";
+            line2 = L"CURRENT GAME";
+        }
+        else if (selected.mKind == kRetry)
+        {
+            line1 = L"RESTART FROM THE";
+            line2 = L"LAST CHECKPOINT";
+        }
+        else if (selected.mKind == kQuit)
+        {
+            line1 = L"LEAVE THIS";
+            line2 = L"CURRENT GAME";
+        }
+        else if (selected.mKind == kRadio)
+        {
+            line1 = L"CHANGE THE";
+            line2 = L"RADIO STATION";
+        }
+        else if (selected.mKind == kGoTo)
+        {
+            switch (selected.mArg)
+            {
+                case kMapPage:
+                    line1 = L"VIEW THE CITY";
+                    line2 = L"AND SET A WAYPOINT";
+                    break;
+                case kStatsPage:
+                    line1 = L"REVIEW YOUR";
+                    line2 = L"GAME PROGRESS";
+                    break;
+                case kTranscriptPage:
+                    line1 = L"READ YOUR";
+                    line2 = L"MISSION MESSAGES";
+                    break;
+                case kLoadPage:
+                    line1 = L"LOAD A SAVED";
+                    line2 = L"GAME";
+                    break;
+                default:
+                    line1 = L"CHANGE YOUR";
+                    line2 = L"GAME SETTINGS";
+                    break;
+            }
+        }
+        PortPauseMenuGta2::DrawMainDetails(scale, sLeft, sTop, layout.mPanelRight, ListTop() + 18,
+                                            Translate(ItemName(selected)), Translate(line1), Translate(line2));
+    }
     wchar_t texts[kMaxTexts][kTextLength];
     for (s32 i = 0; i < layout.mCount; i++)
     {
@@ -2095,6 +2162,27 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const bool selected = i == sSelected[sPage];
         const bool dim = !IsEnabled(item);
         ItemValues(item, texts);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): frame the active pause-menu choice without changing its input/layout.
+        if (selected)
+        {
+            f32 rowRight = layout.mX + TextAt(ItemName(item), 0, 0, normal, true, false, false) + 14;
+            Slider slider;
+            if (GetSlider(item, &slider))
+            {
+                rowRight = Max(rowRight, layout.mColumnX[0] + kSliderWidth + 8);
+            }
+            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kBinding || item.mKind == kSave)
+            {
+                rowRight = Max(rowRight, layout.mColumnX[0] + TextOffset(item) + Width(texts[0], normal) + 12);
+            }
+            for (s32 c = 1; c < layout.mColumns && (item.mKind == kBinding || item.mKind == kSave); c++)
+            {
+                rowRight = Max(rowRight, layout.mColumnX[c] + Width(texts[c], normal) + 10);
+            }
+            const f32 rowHeight = item.mKind == kRetry ? RetryRows(texts) * layout.mLineStep : layout.mLineStep;
+            PortPauseMenuGta2::DrawSelectedRow(scale, sLeft, sTop, layout.mX - 10, y - 2,
+                                               rowRight - layout.mX + 10, rowHeight);
+        }
         if (item.mTitle)
         {
             DrawTitle(Translate(item.mTitle), layout.mX, y - kTitleStep, layout.mPanelRight - 30);

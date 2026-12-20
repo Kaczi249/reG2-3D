@@ -27,7 +27,7 @@ Summary by area:
 
 | area | upstream files | what was added |
 | --- | --- | --- |
-| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp` | 3 calls in `Hud::DrawGui` (TPP frame, pause-menu header, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`) |
+| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp` | 2 calls in `Hud::DrawGui` (TPP frame, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`) |
 | build | `port/CMakeLists.txt` | `include(port/cmake3d.cmake)` for the 3D build, plus both platform source lists for `pause_menu_gta2.cpp` |
 | renderer | `gbh_api.cpp`, `gl_renderer.hpp/.cpp`, `gl_funcs.hpp` | capture of bake triangles and the frame light list, 4 accessors + 2 `PortPass3D` calls, 10 GL entry points at the end of the list |
 | port | `day_night.cpp/.hpp`, `lights.cpp/.hpp`, `settings.cpp/.hpp`, `menu.cpp`, `twin_stick.cpp` | source of time-of-day numbers for 3D (`Hour`, `AmbientLevel`, `DaylightAt`, `Lighting*` in `day_night3d.cpp`), `LampPixel`, CHASE CAMERA option, crosshair/movement in 3D |
@@ -37,8 +37,8 @@ Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with captu
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
 The pause screen keeps the upstream black-panel geometry and existing navigation/actions; its separate
-`port/src/pause_menu_gta2.cpp` adds a GTA2-colour page header from `Hud::DrawGui`. The `SHADERS` and `3D VIEW`
-settings remain in their existing settings pages.
+`port/src/pause_menu_gta2.cpp` draws a pause-specific header, selected-row treatment, and a contextual details card
+from the menu renderer's live layout. The `SHADERS` and `3D VIEW` settings remain in their existing settings pages.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
