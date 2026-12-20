@@ -8968,6 +8968,11 @@ The user's list from the end of turn 259 with what the sessions since then found
     keep the formula — the tanker and Spritzer failed `check_wheels` otherwise), rim radius 0.47 → 0.50 R, rim
     material no longer merged into `car_chrome`, new colour slots 4 (rubber `kRubber`, art's neutral grey ~0.17)
     and 5 (rim steel from the bright colour). All 83 cars rebuilt, 0 wheel-check failures, carcheck 83/0.
+30. **OPEN — pause menu cursor does not work.** User report (turn 372): the cursor in the pause menu stopped working
+    ("kursor w menu pauzy nie działa"); the user had a rendering problem and is restoring it, so the pause/mouse code
+    is left untouched for now. Turn 349's fix (`PollMouse` leaves SDL's relative mouse mode while
+    `PortPauseMenu::IsOpen()`) was verified then — re-check that path and the restored renderer before changing
+    anything.
 
 ### Notes carried over (turn 259 and later)
 
@@ -12406,3 +12411,11 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
 - **Backdrop:** user wanted it "ledwo widoczne" — `kBackdropShade` in `port/src/pause_menu_gta2.cpp` lowered from `0xFFC0C0C0` (75 %) to `0xFF303030` (48/255 ≈ 19 %); cover scale and 0xFFC0C0C0 unchanged otherwise. Source picture mean luma 49.8/255, the left background strip of the 2560×1440 OPTIONS frame 10.3/255 (whole frame with text 12.6, was 40.2 at 75 %); the art reads as a faint silhouette under the menu.
 - **Map frame:** `DrawMapBase` draws four `Rect` bars in `kMapFrameColour = 0xFFC0C0C0` (opaque ARGB light grey, 192,192,192), 2 canvas units thick (6 px at 2560×1440), around `kMapPageLeft..kMapPageRight` × `kMapPageTop..kMapPageBottom` — the whole map area including the legend panel when it is open. The first attempt with 0x00C0C0C0 drew black (alpha 0 in the composited frame), fixed by the opaque alpha byte.
 - **Verified on Windows** (hidden API run, 2560×1440, private build): MAP page with the legend closed and open (frame pixels `(192,192,192)` at x 380..385 and 2174..2179, encloses map + legend) and OPTIONS page (faint backdrop, header/rows/tabs/hints readable).
+
+## Turn 372 — pause-menu cursor logged as an OPEN item
+
+- **User report:** the cursor in the pause menu does not work; it broke along with a rendering problem the user is
+  restoring, and the pause/mouse code should be left alone for now.
+- **Status list checked:** no existing Open item covered the pause-menu cursor (the turn 349 note says the cursor was
+  fixed then, in the 3D view, via `PollMouse` leaving SDL relative mouse mode while `PortPauseMenu::IsOpen()`).
+  Added as **item 30 (OPEN)** in the Open items list above. No code touched.

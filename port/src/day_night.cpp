@@ -116,7 +116,7 @@ void SetAmbient(f32 ambient)
     // A network game: the original's lighting, not each player's own cycle (some at night, some by day)
     if (!PortSettings::DayNightCycle() || !gpRng || bStartNetworkGame)
     {
-        // Turn 371: NOON (gLighting off) is full day, not full night: its tile shader takes the face shade through
+        // reG2-3D (turn 371): NOON (gLighting off) is full day, not full night: its tile shader takes the face shade through
         // the unlit ambient term (1 - lights), the same way the cycle's midday does (night = 0), so the modern
         // top-down pass matches the 3D view's flat ambient. DUSK keeps its lights at full strength.
         SetDay(0.0f);
