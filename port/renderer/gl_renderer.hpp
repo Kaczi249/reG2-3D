@@ -242,6 +242,8 @@ class GLRenderer : public IRenderer
         GLint mFaceEye;
         // reG2-3D: the shared core's water (this draw is a water tile) and its clock.
         GLint mWaterTile, mTime;
+        // reG2-3D: interface draw (RS_UI): no bloom output.
+        GLint mUi;
         // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
         u32 mEpoch;
         u32 mState;

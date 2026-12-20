@@ -144,6 +144,7 @@ const char* kSceneFS =
     "uniform int uUseTex;\n"
     "uniform float uSampleShift;\n"
     "uniform int uAdditive;\n"
+    "uniform int uUi;\n" // reG2-3D: an interface draw (RS_UI) contributes nothing to the bloom
     "uniform int uPerPixel;\n"
     "uniform vec3 uAmbient;\n"
     "vec3 gHaze;\n"
@@ -419,7 +420,8 @@ const char* kSceneFS =
     "        oShadow.a = max(oColor.r, max(oColor.g, oColor.b));\n"
     "        oColor.a = 0.0;\n"
     "    }\n"
-    "    oBloom = uAdditive != 0 ? oColor : vec4(0.0, 0.0, 0.0, oColor.a);\n"
+    // reG2-3D: interface draws (RS_UI) write no bloom.
+    "    oBloom = uAdditive != 0 && uUi == 0 ? oColor : vec4(0.0, 0.0, 0.0, oColor.a);\n"
     "#endif\n"
     "}\n";
 
@@ -844,6 +846,8 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         sp.mWaterTile = gl.glGetUniformLocation(sp.mId, "uWaterTile");
         sp.mTime = gl.glGetUniformLocation(sp.mId, "uTime");
+        // reG2-3D: the interface draws' bloom gate.
+        sp.mUi = gl.glGetUniformLocation(sp.mId, "uUi");
         gl.glUseProgram(sp.mId);
         gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
     }
@@ -2074,6 +2078,7 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
         gl.glUniform1f(sp.mWaterTile, (state & RS_WATER) ? 1.0f : 0.0f);
+        gl.glUniform1i(sp.mUi, (state & RS_UI) ? 1 : 0);
     }
     if (state & RS_PIXEL_EXACT)
     {
@@ -2125,6 +2130,11 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
     {
         state |= RS_NO_TEXTURE;
         pTex = 0;
+    }
+    // reG2-3D: interface draws never take the lit variant, whatever the vertices carry.
+    if (state & RS_UI)
+    {
+        state |= kStateUnlit;
     }
     if (pVerts[0].lit <= 0.5f)
     {

@@ -66,6 +66,8 @@ enum RenderStateBits
     // reG2-3D: a tile the level's own tile set draws as water — the scene shader runs SceneWater on it (the shared
     // core's ripples, Fresnel and glint), the same surface the 3D view's world draws for the same tile.
     RS_WATER = 1 << 8,
+    // reG2-3D: interface (frontend, HUD, menus): never world-lit and never written to the bloom source.
+    RS_UI = 1 << 9,
 };
 
 // Mip levels to build for a texture: none, or averaged with or without regard to transparent texels.

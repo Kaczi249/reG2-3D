@@ -110,6 +110,9 @@ f32 gAoStrength;
 const void* gpGameVerts[2];
 // The HUD's quad (port_SetGameVerts): FLAG_LIGHTING on it, but nothing after its corners.
 const void* gpScreenVerts;
+// reG2-3D: the frontend is presenting its menus (port_SetFrontendRendering): every primitive it draws is interface
+// and stays off the world's lighting, shadows, occlusion and bloom.
+bool gFrontendRendering;
 // The last blocks port_SetOcclusion gave, sent again to a new renderer (gbh_InitDLL) at its first scene.
 const u8* gpAoCells;
 s32 gAoSize[3];
@@ -848,18 +851,22 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     // night in the 3D view (measured: hearts 94 against 193 in the classic mode) and a little in the top-down view.
     // A screen quad is never world-lit: the sun does not reach the score, the clock or the menus.
     const bool screenQuad = pVerts[0].z > 0.0f && pVerts[0].z < 0.001f;
+    // reG2-3D: the interface — the frontend's pictures (FLAG_INTERNAL_BLIT), the HUD's and the frontend's screen
+    // quads, and everything drawn while the frontend presents — is never world geometry: no shader over it.
+    const bool ui = screenQuad || (flags & FLAG_INTERNAL_BLIT) != 0 || pVerts == gpScreenVerts || gFrontendRendering;
     // reG2-3D: at NOON the game clears gLightingDrawFlag (Source/winmain.cpp
     // Init_FrameRateLightingAndExplodingScores), so FLAG_LIGHTING is absent from every tile and sprite even though
     // the level is lit by the sun — the modern top-down pass (the sun, its shadows, the glint) never ran there.
     // With SHADERS on the per-pixel path takes world draws as lit without the game's own flag; classic keeps it.
     const bool perPixelOn = gRenderer->Options().mPerPixelLighting;
     const bool modernWorld = PortLighting::Modern() && perPixelOn;
-    const bool lit = !screenQuad && ((flags & FLAG_LIGHTING) || modernWorld) &&
+    const bool lit = !ui && ((flags & FLAG_LIGHTING) || modernWorld) &&
                      (!fullAmbient || perPixelOn || ((flags & FLAG_TINTED) && gNumLights));
-    const bool shadowLit = softShadow && !fullAmbient;
+    const bool shadowLit = softShadow && !fullAmbient && !ui;
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
     // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
-    const bool occluded = gAoStrength > 0.0f && ((flags & FLAG_LIGHTING) || pVerts == gpGameVerts[0] || pVerts == gpGameVerts[1]) &&
+    const bool occluded = !ui && gAoStrength > 0.0f &&
+                          ((flags & FLAG_LIGHTING) || pVerts == gpGameVerts[0] || pVerts == gpGameVerts[1]) &&
                           !softShadow && !(flags & FLAG_INTERNAL_BLIT) && pVerts != gpScreenVerts;
     f32 aoShare[4] = {1.0f, 1.0f, 1.0f, 1.0f};
     u32 unlit[4];
@@ -950,6 +957,11 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
     if (softShadow)
     {
         state |= RS_SHADOW;
+    }
+    // reG2-3D: an interface draw takes the unlit variant and contributes nothing to the bloom.
+    if (ui)
+    {
+        state |= RS_UI;
     }
     // reG2-3D: the tile set's own water tiles get the shared water shading (SceneWater in the shader core). The
     // texture is the level's, and the bake's water list is read live: the top-down view may upload a tile before
@@ -1082,7 +1094,8 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
         v[i].ao = 0.0f;
         v[i].lights[0] = v[i].lights[1] = 0;
     }
-    gRenderer->DrawTriangles(v, 6, 0, 0);
+    // reG2-3D: interface flat rect, never lit nor bloomed.
+    gRenderer->DrawTriangles(v, 6, 0, RS_UI);
 }
 } // namespace
 
@@ -1537,6 +1550,12 @@ void port_SetGameVerts(const void* pTileVerts, const void* pSpriteVerts, const v
     gpScreenVerts = pScreenVerts;
 }
 
+// reG2-3D: the frontend's own scene (Frontend::Render): its draws are interface, not world geometry.
+void port_SetFrontendRendering(bool on)
+{
+    gFrontendRendering = on;
+}
+
 // The level's ambient light in colour, and the scale of the lights added after it.
 void port_SetAmbient(f32 r, f32 g, f32 b, f32 lights)
 {
@@ -1721,12 +1740,15 @@ void port_DrawReticle(f32 x, f32 y, f32 size, f32 alpha)
         v[i].v = corners[i][1] > 0 ? 1.0f : 0.0f;
     }
     const RVertex tris[6] = {v[0], v[1], v[2], v[0], v[2], v[3]};
-    gRenderer->DrawTriangles(tris, 6, spTex, RS_BLEND_ALPHA | RS_FILTER_LINEAR);
+    // reG2-3D: interface reticle, never lit nor bloomed.
+    gRenderer->DrawTriangles(tris, 6, spTex, RS_BLEND_ALPHA | RS_FILTER_LINEAR | RS_UI);
 }
 
 // Triangles from x, y, u, v in pXyuv and a colour (bytes r, g, b, a) per vertex, in batches of whole triangles.
 static void DrawXyuv(RTexture* pTex, u32 state, const f32* pXyuv, const u32* pColours, s32 count)
 {
+    // reG2-3D: every caller is interface (pictures, minimap, pause screen, touch controls).
+    state |= RS_UI;
     const s32 kBatch = 96;
     RVertex v[kBatch];
     for (s32 start = 0; start < count; start += kBatch)

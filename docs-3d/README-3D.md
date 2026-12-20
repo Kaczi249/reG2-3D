@@ -1151,6 +1151,17 @@ the original renderer with no shaders and no NPC shadows. `RenderVerts` (`port/r
 draws as lit when SHADERS is on and the per-pixel path is enabled (`PortLighting::Modern() && mPerPixelLighting`),
 even without the game's flag; classic mode keeps the original's test. Screen quads (HUD/menus) stay unlit.
 
+**Interface bypasses the shaders (turn 378).** The frontend background art is drawn by `gbh_BlitImage` as an exact
+`FLAG_INTERNAL_BLIT` quad at z 1.0, so the modern per-pixel path (`modernWorld`, turn 366) treated it as world
+geometry and sometimes shaded it with the sun's `uShadeLo` (the main-menu GTA2 logo at half brightness after quitting).
+`port/renderer/gbh_api.cpp` `RenderVerts` now classifies `FLAG_INTERNAL_BLIT`, the screen quads and every draw of a
+frontend frame (`port_SetFrontendRendering`, set by `Frontend::Render`) as interface, and the port's own pictures,
+minimap, reticle and flat rects pass `RS_UI`; `GLRenderer::DrawTriangles` forces them to the unlit shader variant and
+`uUi` keeps them out of the bloom source. HUD/menus/frontend therefore carry no sun, shadows, AO or bloom; world tiles,
+sprites and 3D models are unchanged. Verified hidden 2560×1440 through frontend → game → quit → Back to Main Menu:
+the lit menu logo (user screenshot: white 255 → 128, red 189,8,24 → 94,4,12) reads raw TGA again (white 255,251,255 after
+GBH's 565 conversion, red 189,8,24); top-down in-game shadows, HUD and pause screen unchanged.
+
 **OPENGL pre-Vulkan parity (turn 371).** Three more pieces were restored so the classic back-end matches the
 pre-Vulkan look in both views, while Vulkan keeps its own path:
 
@@ -1669,7 +1680,7 @@ argument and otherwise the same flags; with no command it runs the main one.
 |---|---|---|
 | `spritescan.py` | the sprite measurement: `SpriteParts` (masks, cabin, wheels, lamps), `sections`, `rim`, the
 door spans from the game's opening frames | `scan` (default), `sections`, `rim`, `doors` |
-| `carparts.py` | per-pixel part labels and the pixel-level paint/detail map | `parts` (default), `map` |
+| `carparts.py` | per-pixel part labels, the pixel-level paint/detail map and the analysis review report | `parts` (default), `map`, `review` |
 | `vehicle_types.py` | roster (`VEHICLES`, body shapes, door swings) and the side-profile table
 (`PROFILES`, `STYLE_OVERRIDES`, `profile`) | `types`, `profiles` (both by default) |
 | `sprite_study.py` | the section study, the anatomy document and the atlas contact sheets | `study` (default),
@@ -1762,6 +1773,25 @@ writes `parts_<NNN>.png` and `parts.json`). For each class it computes the recta
 and along the car, and for lamps, grilles, mirrors and details also the **contour** `profile` = rows `[z, x_lewy, x_prawy]`
 normalized to the car width in that row; the generator (`build_car.py`) turns this into thin solids of that
 shape (`add_contour_part`), not boxes.
+
+**Per-pixel soft materials + region evaluation (turn 378).** `carparts.analyse` now labels a sprite in two stages.
+`spriteanalysis.material_posterior(parts)` scores every opaque pixel for eight materials (`paint`, `glass`, `chrome`,
+`trim`, `dark`, `lamp_white`, `lamp_warm`, `lamp_cool`) from its colour against the paint model, local contrast,
+local texture/smoothness and position (the cabin rows give a soft screen/roof-flank glass prior and the ends a soft
+lamp prior), then runs four bilateral mean-field iterations: the eight neighbours of a pixel vote for their material,
+weighted by colour similarity (`exp(-|Δrgb|²/2σ²)`, σ = 0.16), and the neighbour share is added to the pixel's log
+weights. A dithered speckle joins the material around it while a real colour edge keeps sharp. `key_components` then
+groups equal-key pixels (material × panel zone: bonnet / roof / trunk / door left, door right / body / front and rear
+end zones; side glass on the roof flank) into connected regions. Each region is evaluated from its mean material
+weights, z/x position, size, fill, contrast and wheel closeness: every part hypothesis is scored, the winner is the
+region's label and its score (`weight`) plus the runner-up margin (`margin`) are kept. A large piece of another
+material inside a panel zone (a pickup bed, a two-tone flank, a dark roof) stays that panel; a small non-paint piece on
+a top surface is evaluated as an ornament/vent (top 5 of each, the rest reverts to its panel). The `find_lamps` blobs,
+`parts.tyre_mask` and the rims in the wheel boxes stay authoritative. `analyse` also returns `materials` (pixel class
+counts), `material_confidence` and, with `with_regions=True`, the evaluated region list. `carparts.py review --atlases
+... --cars ... --out <dir> [--render]` writes `sprite_review.json` (regions with weight/conf/margin/material/geometry
+and notes per car), `sprite_review.md` (compact tables) and with `--render` `audit_<NNN>.png` (sprite | materials |
+parts) — the report handed to the agent for evaluation.
 
 **Measured lamps and grille on the body (turn 352).** The outlines now sit on the car's surface, not at the sprite row's
 own height: `add_lamps(..., surface=tub_height)` passes the bonnet/boot centre-line (`tub_height(z) = belt·(0.86 +

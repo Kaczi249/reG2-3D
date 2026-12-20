@@ -12460,3 +12460,68 @@ lowered slightly, and the sprite analysis should be rebuilt — it works, but di
 - **Verified:** Blender renders of 69/41 (U-Jerk: cab-over nose, 4 lamps on the front, lower roof; Pickup: long bonnet,
   2 lamps) and of 7/17/21/58 (Box Truck/Fire Truck/Garbage/Tow unchanged or closer to their screens); hidden in-game
   TPP test shots (`REG2_3D_TESTCAR=69/41`, `TESTSKIN=62/36`) show the new fronts.
+
+## Turn 378 — interface bypasses the shaders (main-menu GTA2 logo darkened after quitting)
+
+- **User report:** when exiting the game to the main menu the GTA2 logo gets a strange shadow / darker; it looks like
+  the shaders are drawn over the menu and GUI too. Shaders should only affect the game world; the interface should
+  bypass them completely.
+- **Cause:** the top-down modern-light path added in turn 366 (`modernWorld` in `RenderVerts`, `port/renderer/gbh_api.cpp`)
+  lights every primitive without `FLAG_LIGHTING` while SHADERS is on. The frontend's background TGA is blitted by
+  `gbh_BlitImage` as a `FLAG_INTERNAL_BLIT` quad at z 1.0 (not a z-0.0001 screen quad), so it went through the
+  enhanced shader with world position 0. After a game session the leftover sun/shadow state multiplied the whole menu
+  picture by `uShadeLo` (0.5 at fixed NOON): the user's screenshot has the logo white 255 → 128 and red 189,8,24 →
+  94,4,12, while the menu text (screen quads) stayed 255,255,255.
+- **Fix:**
+  - `port/renderer/gbh_api.cpp`: `RenderVerts` takes `ui = screenQuad || (flags & FLAG_INTERNAL_BLIT) || pVerts == gpScreenVerts || gFrontendRendering`;
+    `lit`, `shadowLit` and `occluded` are false for it and the draw gets `RS_UI`. `port_SetFrontendRendering` (set true/false
+    around `pgbh_BeginScene`/`pgbh_EndScene` in `Frontend::Render`, `Source/Frontend.cpp`) marks every frontend draw as
+    interface. `DrawColouredQuad`, `port_DrawReticle`, `DrawXyuv` (port pictures, minimap, pause backdrop/logo, touch
+    controls) also pass `RS_UI`.
+  - `port/renderer/renderer.hpp`: new state bit `RS_UI`. `port/renderer/gl_renderer.cpp` `DrawTriangles` forces `RS_UI`
+    draws to `kStateUnlit`; `kSceneFS` has a `uUi` uniform and writes the bloom source only when `uAdditive != 0 && uUi == 0`
+    (`GLRenderer::Init`/`ApplyState` set it). Interface therefore gets no sun, shadow, AO or bloom; world draws unchanged.
+- **Verified** (Windows hidden run, `GTA2_INPUT` through the frontend, fixed NOON, 1280×960 full-frame dumps):
+  frontend → game (top-down shadows + HUD unchanged, no shader compile/link errors) → quit → results → Back to Main
+  Menu; the menu logo now reads raw TGA colours (red 189,8,24; white 255,251,255 after the GBH 565 conversion) instead
+  of the halved values in the user's screenshot; pause screen and in-game HUD unchanged.
+
+## Turn 378 — per-pixel soft material analysis with neighbour weights + region evaluation; specs/models rebuilt
+
+**User request:** make the sprite analyser per-pixel with neighbour analysis and weights of which class fits which pixel
+better, then group the pixels and evaluate what they represent (bonnet/roof/glass/doors/boot/lamps/bumpers/decorations
+and the rest of the body), and hand the results to the agent for evaluation.
+
+- **Stage 1 — soft pixel weights + neighbours** (`tools/cars/spriteanalysis.py`): `material_posterior(parts)` scores
+  every opaque pixel for eight materials (`paint`, `glass`, `chrome`, `trim`, `dark`, `lamp_white`, `lamp_warm`,
+  `lamp_cool`) from the paint model, local contrast, texture/smoothness and geometry (cabin rows → glass prior,
+  screen rows → reflection prior, roof flanks → side glass, end zones → lamp prior, silhouette ring → never glass),
+  then runs four bilateral mean-field iterations: the eight neighbours vote for their material weighted by colour
+  similarity (`exp(-|Δrgb|²/2σ²)`, σ=0.16) and spatial kernel; the unary posterior, the relaxed posterior (`probs`),
+  labels, confidence and margin are returned. `key_components(keys)` groups pixels into connected regions of equal
+  material × panel-zone key.
+- **Stage 2 — grouping and region evaluation** (`tools/cars/carparts.py` `analyse`, 590 lines): regions split by
+  panel zone (bonnet / roof / trunk / doors / body / end zones; glass flank = side glass). Each region is scored on
+  every part hypothesis from its mean material weights, z/x position, width/height fraction, fill, contrast, edge and
+  wheel closeness (tyre/rim, lamp front/rear, bumper front/rear, grille, mirror, ornament/vent, panel of another
+  material, trim fallback); winner = label, score = `weight`, runner-up margin = `margin`. Singleton/tiny pieces
+  (<0.12 % body) merge into the majority neighbour; lamps (`find_lamps` blobs), tyres (`tyre_mask`) and rims in the
+  wheel boxes stay authoritative; details keep the builder's filters (top 5 ornaments + top 5 vents; rejected ones
+  revert to their panel). Result adds `materials`, `material_confidence`; `with_regions=True` adds the region list.
+- **Agent report:** `carparts.py review --atlases ... --cars ... --out <dir> [--render]` writes `sprite_review.json`
+  (every region: part, detail, weight, confidence, margin, material distribution, colour, contrast, wheel/edge
+  fraction, geometry, notes), `sprite_review.md` (compact per-car tables) and `audit_<NNN>.png` (sprite | materials |
+  parts) with `--render`.
+- **Measured over all 83 cars:** material pixels after relaxation: paint 611 548, dark 131 648, trim 45 940, glass
+  42 959, chrome 26 462, lamps 7 282 (white 5 270 / warm 1 471 / cool 541); region evaluation produced 4 193 regions
+  (median 48/car, range 19–123); part classes changed materially from the old row-band labels: glass 26 013 → 35 059,
+  side_glass 28 882 → 3 698, roof 263 767 → 186 417, trunk 95 662 → 88 201, trim 15 692 → 58 048, detail 11 635 →
+  20 319. Flags raised by the review notes for the agent: 9 cars with no glass (`1,4,30,59,65,67,68,79,85`), 7 with
+  large glass (>20 % body: 5,13,39,40,71,83,84 — canopy cars), 6 trim-heavy, 1 car with no rear bumper (17 Fire Truck),
+  6 with lamp material but no `find_lamps` blob. Checked visually: 0 Romero, 41 Pickup (cream roof/ribbed bed and
+  windscreen now split correctly), 69 U-Jerk, 12 Cop Car, 52 SWAT Van, 17 Fire Truck, 36 Schmidt, 83 Furore GT.
+- **Rebuilt:** all 83 `assets/specs/cars/car_spec_*.json` (car parts block from the new analyser) and all 83
+  `assets/models/cars/car_*.glb` (Blender 5.3, 83 built, 0 failed). `carcheck.py` **83 cars, 0 flagged**;
+  `audit_car_models.py` **7/83 overhangs** (was 8/83); `cars.py --check` plan IoU min **0.885**, mean **0.938**
+  (unchanged from turn 377).
+- **Docs:** `README-3D.md` (car parts section + tool table), `PLAN-3D.md`.
