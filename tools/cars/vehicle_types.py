@@ -154,6 +154,20 @@ DOOR_SWINGS = {
     36: "up",   # Schmidt
 }
 
+# Cars whose split windscreen the measurement cannot be trusted on: the art does not paint their screens dark enough
+# for the glass rows to be measured, so the band the split is read from comes from the game's car table instead
+# (`synthetic` in the spec) and the brightness test can fire on whatever the sprite draws there — a grille, a bonnet
+# or the cargo. The sprites were checked one by one: these have no pillar down the middle of the screen.
+# Keyed by model id; `split_screen` returns None for the cars whose measurement stands.
+SPLIT_SCREENS = {
+    6: False,    # Box Car: a box car has no windscreen; the band is the box's side panel
+    17: False,   # Fire Truck: the band is the grille between the headlamps
+    34: False,   # Medicar: the band is the bonnet front, not a screen
+    65: False,   # Container: a container on a chassis has no cab
+    66: False,   # Transporter: the band is the car deck, not a cab screen
+    85: False,   # Hot Dog Dummy 4: the band is the hot dog on the roof
+}
+
 
 def body_shape(model):
     """The named body shape of a model id, or "" for the default three-box body."""
@@ -163,6 +177,11 @@ def body_shape(model):
 def door_swing(model):
     """How the doors of a model open: "up" for a lift, "" for a hinge on the flank."""
     return DOOR_SWINGS.get(int(model), "")
+
+
+def split_screen(model):
+    """(True/False) where the measured split windscreen has to be overridden, None where the measurement stands."""
+    return SPLIT_SCREENS.get(int(model))
 
 
 def vehicle(model):

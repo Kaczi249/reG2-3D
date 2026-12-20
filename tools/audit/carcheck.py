@@ -168,8 +168,11 @@ def measure(model, spec):
     parts = {}
     for name, (pos, tris) in model.items():
         area = triangle_area(pos, tris)
+        corners = pos[tris]
         parts[name] = {"verts": len(pos), "tris": len(tris), "degenerate": int((area < 1e-10).sum()),
-                       "min": pos.min(0), "max": pos.max(0), "pos": pos}
+                       "min": pos.min(0), "max": pos.max(0), "pos": pos,
+                       # Per triangle: its centre and its widest |x| — the split post's triangles are all narrow.
+                       "centres": corners.mean(axis=1), "xmax": np.abs(corners[:, :, 0]).max(axis=1)}
 
     body = "car_paint" if "car_paint" in parts else next(iter(parts), None)
     bmin = min(p["min"][2] for p in parts.values())
@@ -202,13 +205,28 @@ def measure(model, spec):
         outer = band[(xs >= 0.42 * half) & (xs <= 0.58 * half)]
         if len(centre) and len(outer):
             out["bow"] = round(float(outer[:, 2].min() - centre[:, 2].min()), 4)
-        # A split screen: paint (or chrome) standing proud of the glass on the centre line of that front screen.
-        paint = [parts[n]["pos"] for n in parts if "paint" in n or "chrome" in n]
-        gmid = band[np.abs(band[:, 0]) < 0.030]
-        if paint and len(gmid):
-            pp = np.concatenate(paint)
-            mid = pp[(np.abs(pp[:, 0]) < 0.030) & (pp[:, 2] >= gz0 - 0.05) & (pp[:, 2] <= float(band[:, 2].max()) + 0.02)]
-            out["post"] = bool(len(mid) and mid[:, 1].max() > gmid[:, 1].max() - 0.004)
+        # A split screen: a narrow strip of paint (or chrome) on the centre line of the front screen, running down
+        # the screen's height. The old test only asked for paint above the glass at the centre — the roof's front
+        # edge satisfied it on every car, and a painted dome under a glass canopy did too. A post is a thin strip
+        # (every vertex of its triangles within 2.1 cm of the centre plane) whose triangles sit between the screen's
+        # bottom and top and cover a good share of its height.
+        lo, hi = float(band[:, 1].min()), float(band[:, 1].max())
+        ys = []
+        for n, p in parts.items():
+            if "door" in n or not ("paint" in n or "chrome" in n):
+                continue
+            c = p["centres"]
+            sel = ((p["xmax"] <= 0.021) & (np.abs(c[:, 0]) < 0.022) & (c[:, 2] >= band[:, 2].min()) &
+                   (c[:, 2] <= band[:, 2].max()) & (c[:, 1] > lo + 0.18 * (hi - lo)) &
+                   (c[:, 1] < hi - 0.18 * (hi - lo)))
+            if sel.any():
+                ys.append(c[sel][:, 1])
+        if ys:
+            y = np.concatenate(ys)
+            span = float(y.max() - y.min()) / max(1e-6, hi - lo)
+            out["post"] = bool(len(y) >= 4 and span >= 0.30)
+        else:
+            out["post"] = False
     bow = g.get("windscreen_bow") or {}
     if bow.get("px") is not None and g.get("windscreen_measured"):
         out["bow_sprite"] = round(float(bow["px"]) / native_rows * length, 4)

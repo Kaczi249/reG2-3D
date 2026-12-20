@@ -153,6 +153,9 @@ struct SpriteTex
     bool mPaintDone;
     bool mNeedsUpload;
     float mPaintColour[3];
+    // The roof's flat colour (AnalyzeCarSpritePaint): a small patch of the sprite's own roof band, sampled once per
+    // sprite. All zeros when the band was not found (the sheet's roof region then wears the lacquer).
+    float mRoofColour[3];
     // The car sheet (BuildCarSheet): the sprite's picture, its rim band and its end band composed into the atlas
     // the car models' uv address (tools/models/blender/build_car.py: PLAN_UV_REGIONS). One texture for the whole
     // body; the shader samples it at vUv like any textured model.
@@ -2567,9 +2570,11 @@ static int NearestCentre(const CarSample centres[5], const CarSample& sample)
 }
 
 // Processes the sprite's pixels in place and returns the sampled paint base. `REG2_3D_CARPAINT=0` leaves the pixels
-// as the game drew them (A/B switch) but still returns the sampled paint colour.
+// as the game drew them (A/B switch) but still returns the sampled paint colour. `roofOut` (optional) is the flat
+// roof colour: the mean of a small patch in the middle of the sprite's own roof band (all zeros when the band was
+// not found: the sheet then paints the roof with the body's lacquer).
 static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int h, float paintOut[3],
-                                  std::vector<unsigned int>* pClass = nullptr)
+                                  std::vector<unsigned int>* pClass = nullptr, float roofOut[3] = nullptr)
 {
     static const bool sPaintOff = [] {
         const char* pText = getenv("REG2_3D_CARPAINT");
@@ -2813,22 +2818,25 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     {
         return true;
     }
-    // The greenhouse band: from the topmost to the bottommost sprite row whose middle third the analyser calls
-    // glass. Inside it the sprite's own pixels are left alone by the flat lacquer below — the windows, and the
-    // roof and pillars the artist drew between them in their own palette steps. A car whose sprite paints the
-    // whole cabin dark (the Minx's canopy) then wears that dark roof in 3D instead of a darkened body-coloured
-    // one, and a roof the art paints lighter keeps the art's tone as well (turn 352).
-    int cabinTop = h;
-    int cabinBottom = -1;
+    // The roof's own colour: one flat colour for the roof faces (the sheet's roof region), sampled from a small
+    // patch in the middle of the sprite's roof band. The sprite draws the roof across the whole body width with the
+    // artist's shading, highlights and stripes; stretched over the 3D roof that picture read as patches (and on a
+    // dark canopy the flattened lacquer turned the roof body-coloured). One colour out of the roof band's middle —
+    // the same lacquer shade as the flat paint — wears as a clean panel under the level's light. The roof rows are
+    // the gap between the runs of glass rows in the middle third of the class map: the first run is the windscreen,
+    // the last the rear window; a canopy (one run for the whole cabin: the Minx, the Stinger) gives its middle.
+    float roofRgb[3] = {0.0f, 0.0f, 0.0f};
+    int roofDbg[5] = {0, 0, 0, 0, 0};
     if (pClass && pClass->size() == count)
     {
-        const int x0 = w / 3;
-        const int x1 = w - w / 3;
-        const int need = std::max(2, (x1 - x0 + 5) / 6);
+        std::vector<unsigned char> rowGlass(static_cast<size_t>(h), 0);
+        const int gx0 = w / 3;
+        const int gx1 = w - w / 3;
+        const int need = std::max(2, (gx1 - gx0 + 5) / 6);
         for (int y = 1; y < h - 1; y++)
         {
             int glass = 0;
-            for (int x = x0; x < x1; x++)
+            for (int x = gx0; x < gx1; x++)
             {
                 const unsigned int cls = (*pClass)[static_cast<size_t>(y) * static_cast<size_t>(w) +
                                                    static_cast<size_t>(x)];
@@ -2837,18 +2845,116 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
                     glass++;
                 }
             }
-            if (glass >= need)
+            rowGlass[static_cast<size_t>(y)] = glass >= need ? 1 : 0;
+        }
+        // A glass run has to be a screen's worth of rows: a single stray glass-classified row at the canvas edge
+        // (the Minx's bright bumper line) is not a window and would cut the canopy's one run in two.
+        const int runMin = std::max(2, h / 16);
+        int firstEnd = -1, lastStart = -1, runStart = -1, runs = 0, spanStart = -1, spanEnd = -1;
+        for (int y = 1; y <= h; y++)
+        {
+            const bool on = y < h - 1 && rowGlass[static_cast<size_t>(y)] != 0;
+            if (on && runStart < 0)
             {
-                if (y < cabinTop)
+                runStart = y;
+            }
+            else if (!on && runStart >= 0)
+            {
+                const int runEnd = y - 1;
+                if (runEnd - runStart + 1 >= runMin)
                 {
-                    cabinTop = y;
+                    if (runs == 0)
+                    {
+                        firstEnd = runEnd;
+                        spanStart = runStart;
+                    }
+                    lastStart = runStart;
+                    spanEnd = runEnd;
+                    runs++;
                 }
-                if (y > cabinBottom)
+                runStart = -1;
+            }
+        }
+        int roofTop = -1, roofBottom = -1;
+        if (runs >= 2 && lastStart - firstEnd >= 2)
+        {
+            roofTop = firstEnd + 1;
+            roofBottom = lastStart - 1;
+        }
+        else if (runs >= 1 && spanEnd - spanStart >= 7)
+        {
+            const int span = spanEnd - spanStart + 1;
+            roofTop = spanStart + static_cast<int>(static_cast<float>(span) * 0.28f);
+            roofBottom = spanEnd - static_cast<int>(static_cast<float>(span) * 0.28f);
+        }
+        roofDbg[2] = runs;
+        if (roofTop >= 0 && roofBottom > roofTop)
+        {
+            roofDbg[0] = roofTop;
+            roofDbg[1] = roofBottom;
+            const int band = roofBottom - roofTop + 1;
+            const int r0 = roofTop + band / 4;
+            const int r1 = roofBottom - band / 4;
+            int left = w, right = -1;
+            for (int y = r0; y <= r1; y++)
+            {
+                for (int x = 0; x < w; x++)
                 {
-                    cabinBottom = y;
+                    if ((pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] >> 24) != 0u)
+                    {
+                        if (x < left) left = x;
+                        if (x > right) right = x;
+                    }
+                }
+            }
+            roofDbg[3] = left;
+            roofDbg[4] = right;
+            if (right > left)
+            {
+                // A fifth of the body's width either side of its centre line: a patch, not the whole roof.
+                const float centre = 0.5f * static_cast<float>(left + right);
+                const float reach = std::max(1.0f, 0.20f * static_cast<float>(right - left + 1));
+                float acc[3] = {0.0f, 0.0f, 0.0f};
+                float total = 0.0f;
+                for (int y = r0; y <= r1; y++)
+                {
+                    for (int x = 0; x < w; x++)
+                    {
+                        if (std::fabs(static_cast<float>(x) - centre) > reach)
+                        {
+                            continue;
+                        }
+                        const unsigned int colour =
+                            pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)];
+                        if ((colour >> 24) == 0u)
+                        {
+                            continue;
+                        }
+                        acc[0] += PixelR(colour);
+                        acc[1] += PixelG(colour);
+                        acc[2] += PixelB(colour);
+                        total += 1.0f;
+                    }
+                }
+                if (total >= 4.0f)
+                {
+                    roofRgb[0] = acc[0] / total * shade;
+                    roofRgb[1] = acc[1] / total * shade;
+                    roofRgb[2] = acc[2] / total * shade;
                 }
             }
         }
+    }
+    if (roofOut)
+    {
+        roofOut[0] = roofRgb[0];
+        roofOut[1] = roofRgb[1];
+        roofOut[2] = roofRgb[2];
+    }
+    if (getenv("REG2_3D_CARPAINTDBG"))
+    {
+        fprintf(stderr, "[carpaint] roof %.3f %.3f %.3f (band rows %d..%d, %d glass runs, cols %d..%d of %dx%d)\n",
+                roofRgb[0], roofRgb[1], roofRgb[2], roofDbg[0], roofDbg[1], roofDbg[2], roofDbg[3], roofDbg[4], w, h);
     }
     std::vector<float> lum(count, 0.0f);
     for (size_t i = 0; i < count; i++)
@@ -2865,11 +2971,6 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     std::vector<unsigned char> paintish(count, 0);
     for (int y = 1; y < h - 1; y++)
     {
-        if (y >= cabinTop && y <= cabinBottom)
-        {
-            // The greenhouse keeps the art's own pixels (see cabinTop above).
-            continue;
-        }
         for (int x = 1; x < w - 1; x++)
         {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
@@ -3242,7 +3343,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
             pExisting->mSheetStale = true;
             float paint[3];
             if (AnalyzeCarSpritePaint(pExisting->mSource, pExisting->mSourceW, pExisting->mSourceH, paint,
-                                      &pExisting->mClassSource))
+                                      &pExisting->mClassSource, pExisting->mRoofColour))
             {
                 memcpy(pExisting->mPaintColour, paint, sizeof(paint));
                 int rimW = 0, rimColumns = 0;
@@ -3289,6 +3390,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         failed.mPaintDone = false;
         failed.mNeedsUpload = false;
         failed.mPaintColour[0] = failed.mPaintColour[1] = failed.mPaintColour[2] = 0.0f;
+        failed.mRoofColour[0] = failed.mRoofColour[1] = failed.mRoofColour[2] = 0.0f;
         failed.mSheetId = 0;
         failed.mSheetScale = 0;
         failed.mSheetStale = false;
@@ -3312,6 +3414,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     entry.mPaintDone = false;
     entry.mNeedsUpload = false;
     entry.mPaintColour[0] = entry.mPaintColour[1] = entry.mPaintColour[2] = 0.0f;
+    entry.mRoofColour[0] = entry.mRoofColour[1] = entry.mRoofColour[2] = 0.0f;
     entry.mSheetId = 0;
     entry.mSheetScale = 0;
     entry.mSheetStale = false;
@@ -3319,7 +3422,8 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     if (carPaint)
     {
         float paint[3];
-        if (AnalyzeCarSpritePaint(entry.mSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource))
+        if (AnalyzeCarSpritePaint(entry.mSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
+                                  entry.mRoofColour))
         {
             memcpy(entry.mPaintColour, paint, sizeof(paint));
             entry.mPaintDone = true;
@@ -3434,8 +3538,9 @@ bool CarPaintSample(const void* pKey, float out[3])
 //   plan   u [0, .75]      v [0, .75)    the sprite's picture seen from above
 //   flank  u [.75, .875]   v [0, .75)    the left side:  u = the height fraction (sill 0 .. roof 1), v = along
 //          u [.875, 1]     v [0, .75)    the right side: the same
-//   rear   u [0, .5]       v [.75, 1]    the tail:      u = across the width,  v = the height fraction
-//   front  u [.5, 1]       v [.75, 1]    the nose:      the same
+//   rear   u [0, .45]      v [.75, 1]    the tail:      u = across the width,  v = the height fraction
+//   front  u [.45, .90]    v [.75, 1]    the nose:      the same
+//   roof   u [.90, 1]      v [.75, 1]    one flat colour: the middle of the sprite's roof band (AnalyzeCarSpritePaint)
 // Every region is inset by kSheetPad so a bilinear tap on an edge never reads the next region. The flank and end
 // panels carry the rim band at the sill (the art's own pixels, sharp) and above it the band's innermost pixel
 // averaged along the strip — the panel colour — placed at the band's share of the height the shader used (the
@@ -3890,10 +3995,28 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             }
         }
     }
+    // The roof in u [.90, 1] of the bottom quarter: one flat colour — the small patch of the sprite's roof band the
+    // analyser sampled (mRoofColour), or the lacquer when the band was not found. The builder's roof faces
+    // (build_car.py: bake_plan_uv, role "roof") all address the middle of this region.
+    {
+        const bool haveRoof = e.mRoofColour[0] + e.mRoofColour[1] + e.mRoofColour[2] > 1e-4f;
+        const float roofRgb[3] = {SheetClamp(e.mRoofColour[0], 0.0f, 1.0f) * 255.0f,
+                                  SheetClamp(e.mRoofColour[1], 0.0f, 1.0f) * 255.0f,
+                                  SheetClamp(e.mRoofColour[2], 0.0f, 1.0f) * 255.0f};
+        const unsigned int roofColour = haveRoof ? SheetPack(roofRgb) : paint;
+        SheetRect(0.90f, kSheetPlan, 1.0f, 1.0f, w, h, &x0, &y0, &x1, &y1);
+        for (int y = y0; y < y1; y++)
+        {
+            for (int x = x0; x < x1; x++)
+            {
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = roofColour;
+            }
+        }
+    }
     for (int front = 0; front < 2; front++)
     {
-        const float u0 = front ? 0.5f : 0.0f;
-        const float u1 = front ? 1.0f : 0.5f;
+        const float u0 = front ? 0.45f : 0.0f;
+        const float u1 = front ? 0.90f : 0.45f;
         SheetRect(u0, kSheetPlan, u1, 1.0f, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {

@@ -12107,3 +12107,50 @@ Two complaints from the same car (the Minx, 13):
   with a `<!-- SCREENSHOT -->` note); the repository `README.md` itself is not touched.
 - The long draft in the session files folder was removed; `docs-3d/README-3D.md` lists the new file.
 - No code or behaviour changes in this turn.
+
+## Turn 359 — split windscreens audited against the sprites (Stinger and Train Cab get one, six false ones dropped) and the roof is one flat colour from a small patch of the sprite's roof band
+
+**Split windscreens.** The audit found the `carcheck` `post` column was a stub: the test only asked for paint above the
+glass at the centre, which the roof's front edge satisfies on every car — it read "yes" on the Minx, the Pacifier and
+the Schmidt too. Measured properly (narrow paint/chrome triangles within 2.1 cm of the centre plane, between 18 and
+82 % of the screen's height, spanning ≥ 30 % of it) the fleet has **36** split windscreens out of the 42 the spec
+claimed and the gaps were:
+
+- **The Stinger (46, the bubble canopy)** had no post: `build_threebox` skipped the split for `bubble` and `teardrop`
+  both. The sprite draws the pillar (`glass.windscreen_split`, w 0.136), so the post now runs along the dome's roof
+  line (`bubble_top_at(z)` over the cockpit stations, from the cowl to `ws_glass_end`); only `teardrop` (the Schmidt,
+  which has no split) stays out.
+- **The Train Cab (60)** had a plain upright windscreen box and no post: `build_onebox` only placed the split where the
+  cab has a rake (`cab_rake > 0`), and the train's profile has `rake: 0`. The upright screen (`cab_rake <= 0`) now
+  gets the post too (three points down the glass, `glass.windscreen_post` width) — the in-game front shows the two
+  panes and the pillar between them.
+- **Six measured "splits" were the art's own furniture, not screens**: the sprite scan reads the split off the game's
+  table band when it cannot measure the glass rows, and the brightness test fired on the Fire Truck's grille (17), the
+  Medicar's bonnet front (34), the Hot Dog Dummy 4's hot dog (85), the Box Car's side panel (6), the Container (65) and
+  the Transporter deck (66). `tools/cars/vehicle_types.py` gets `SPLIT_SCREENS` (+ `split_screen(model)`), applied by
+  `cars.py --dump-spec` (and clearing `windscreen_post`), so the specs of those six now say no and the builder draws no
+  post there.
+- Verified: `carcheck.py --all` with the new post test is 83 cars, 0 flagged, and the column reads yes for every spec
+  split car and no for every other; the borderline non-split cars were checked against their sprites (Rumbler dl 0.12,
+  Truck Cab 0.11, Eddy/Special Agent 0.11, Taxi/Z-Type 0.10 are windscreen glints, not pillars).
+
+**The roof is one flat colour.** The roof faces used to sample the sprite's plan rows — the top-down art across the
+whole body width: the artist's roof gradient, highlights and stripes, which stretched over the 3D roof read as
+patches (and a new sheet region was needed once the band kept the art's own pixels for the dark canopy in turn 354):
+
+- `models3d_draw.cpp` `AnalyzeCarSpritePaint`: finds the roof band in the class map (the gap between the runs of glass
+  rows in the middle third — the windscreen and the rear window; a canopy's single run gives its middle), then takes
+  one colour from a **small patch** of it: the middle half of the band's rows, the columns within a fifth of the body
+  width either side of its centre (`mRoofColour`, × the lacquer shade). Runs shorter than h/16 rows are ignored (the
+  Minx's 1-row bright bumper line split its canopy run and put the sample on the copper bonnet — 0.529/0.400/0.293
+  instead of the canopy's 0.192/0.188/0.218). No band found (vans, the van body's screen-only run, the Cop Car's
+  1-row roof gap): the roof wears the lacquer, as the flanks do.
+- `BuildCarSheet`: the bottom quarter is now rear u [0, .45], front u [.45, .90] and **roof u [.90, 1]** (a flat
+  colour). `build_car.py` `PLAN_UV_REGIONS` carries the same layout; `bake_plan_uv` gives a face the `roof` role when
+  it is top-facing, inside a roof plate (top y + z range recorded by `add_roof_extras`, and by `build_beetle` for its
+  dome) and at the roof's own height — the deck beside the cabin (same z, belt height) stays on the plan as before.
+- Measured in game (`REG2_3D_CARPAINTDBG=1` + hidden shots): Minx roof 0.192/0.188/0.218 (the sprite's slate canopy,
+  uniform), Romero 0.650/0.494/0.338, Taxi 0.599/0.516/0.308, Jefferson 0.373/0.261/0.201, Karma Bus 0.781/0.595/0.186;
+  the roofs read as one clean panel from above (`13`, `0`, `56`, `11`, `12` shots).
+- All 83 models rebuilt (0 failures, 83 `.glb` changed by the roof uv), `carcheck.py --all` 83 cars 0 flagged,
+  `audit_car_models.py` 8/83 overhangs (trailers/trains couplers, pre-existing).

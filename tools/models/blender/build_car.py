@@ -484,6 +484,9 @@ deck_surface = None
 # as it does on a van or a truck cab). The door panels read both for their windows.
 window_top = None
 cabin_half = None
+# The roofs the body carries as (top y, z0, z1): the cabin's flat top and a box body's, recorded by add_roof_extras
+# (and by build_beetle for its dome) so bake_plan_uv can give the roof faces their own flat-colour uv region.
+roof_plates = []
 
 
 def lerp(a, b, t):
@@ -2134,6 +2137,7 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
 
     `beacon_share` is where along the roof the emergency bar stands: a fifth of the way down a cab-over roof, and
     right behind the windscreen on a bonneted van, whose sprite draws it at the very front of the roof."""
+    roof_plates.append((roof_top, roof_z0, roof_z1))
     if skipped("roof"):
         return
     centre_z = (roof_z0 + roof_z1) * 0.5
@@ -2712,6 +2716,8 @@ def build_beetle():
     beetle_roof_rail = belt + (car_height - belt) * 0.72
     z_ws0, z_wf = z_of_frac(ws_base), z_of_frac(roof_front)
     z_rb, z_rw1 = z_of_frac(roof_back), z_of_frac(rw_base)
+    # The dome's flat top (the roof between the two screens) is the roof plate bake_plan_uv gives the roof colour.
+    roof_plates.append((car_height, z_wf, z_rb))
     # The dome's glass from the sprite's own measured plan (tools/spritescan.SpriteParts._glass_band): how wide each
     # screen is and how far its corners round, and the door windows framed inside the cabin.
     b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr = glass_band_params(glass, "windscreen_band")
@@ -3197,6 +3203,7 @@ def build_threebox():
     # screens, crowned roof and flat deck behind the rear screen read as a slab with rounded ends on this car.
     teardrop = shape == "hypercar"
     bubble = shape == "bubble"
+    bubble_top_at = None
     if teardrop:
         # The sprite is the plan and the shaded rows are the shape (tools/spritescan, the luminance map of the art):
         # the glasshouse opens at row 25 with the windscreen, reaches its full width by row 34, keeps it to row 58 and
@@ -3685,6 +3692,19 @@ def build_threebox():
         def bubble_section_of(station):
             return arch_section(station[1], station[2], station[3], belt)
 
+        def bubble_top_at(z):
+            """The dome's roof line at z (the cockpit stations it was lofted through), for a part that has to lie on
+            the canopy: the split windscreen's post runs along the dome over the glass."""
+            pts = sorted((st[0], st[3]) for st in greenhouse)
+            if z <= pts[0][0]:
+                return pts[0][1]
+            if z >= pts[-1][0]:
+                return pts[-1][1]
+            for (z0, y0), (z1, y1) in zip(pts, pts[1:]):
+                if z0 <= z <= z1:
+                    return lerp(y0, y1, (z - z0) / max(1e-9, z1 - z0))
+            return pts[-1][1]
+
         # The bubble's glass is a layer of its own over the painted cockpit: screens and side windows as panels
         # (the body faces stay paint and wear the sprite), the door panes hung on the doors.
         def bubble_screen_allow(z, z0, z1, half_frac, cf, cr, hf, hr, band_z):
@@ -3746,7 +3766,7 @@ def build_threebox():
             build_glass_panels(cabin_crown)
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
     # one), lying on the screen's own rake from the cowl to where the glass stops.
-    if glass.get("windscreen_split") and not (teardrop or bubble):
+    if glass.get("windscreen_split") and not teardrop:
         # The post's own width and offset come from the sprite (glass.windscreen_post): the width is the share of the
         # body the sprite paints the post with, the offset shifts it off the centre line on a car whose pillar is not
         # centred.
@@ -3754,10 +3774,19 @@ def build_threebox():
         post_x = clamp(float(post.get("x") or 0.0) * cabin_width * 0.5, -cabin_width * 0.25, cabin_width * 0.25)
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.006, 0.016)
-        add_windscreen_split(
-            [(post_x, belt + rise * rake(t) + 0.004, lerp(windscreen_base, roof_front, t))
-             for t in (0.03, 0.28, 0.52, 0.76, 0.86)],
-            max(0.006, min(post_r, 0.018)))
+        if bubble:
+            # The Stinger's bubble canopy lays its windscreen on the dome from the cowl to where the glass stops:
+            # the post follows that arc (the dome's own top line), not a cabin rake.
+            add_windscreen_split(
+                [(post_x, bubble_top_at(lerp(windscreen_base, ws_glass_end, u)) + 0.004,
+                  lerp(windscreen_base, ws_glass_end, u))
+                 for u in (0.03, 0.28, 0.52, 0.76, 0.86)],
+                max(0.006, min(post_r, 0.018)))
+        else:
+            add_windscreen_split(
+                [(post_x, belt + rise * rake(t) + 0.004, lerp(windscreen_base, roof_front, t))
+                 for t in (0.03, 0.28, 0.52, 0.76, 0.86)],
+                max(0.006, min(post_r, 0.018)))
     # The split rear window: the same slim post down the middle of the back glass (glass.rear_window_split — the
     # Romero's two-pane V, the Benson's, the A-Type's, the Trance-Am's), lying on the rear screen's own rake from
     # where the glass starts behind the roof to the boot line. The sprite's pillar is the hole between the two
@@ -4478,6 +4507,16 @@ def build_onebox(bus_style=True):
         front_w = width * 0.74
         box((0.0, glass_y, -(length * 0.5 + 0.002)), (front_w, glass_h, 0.010), GLASS)
         box((0.0, glass_y, (length * 0.5 + 0.002)), (end_half_rear * 1.30, glass_h * 0.85, 0.010), GLASS)
+        if (spec.get("glass") or {}).get("windscreen_split"):
+            # The split windscreen's post on the upright screen (the train cab's: the sprite draws two panes with a
+            # pillar between them, and the cab has no rake for the raked-screen post below to follow).
+            post = (spec.get("glass") or {}).get("windscreen_post") or {}
+            post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.12, width * 0.12)
+            post_w = float(post.get("w") or 0.0)
+            post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
+            add_windscreen_split(
+                [(post_x, glass_y + glass_h * (u - 0.5) * 0.92, -(length * 0.5 + 0.008)) for u in (0.04, 0.5, 0.96)],
+                max(0.006, min(post_r, 0.018)))
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
     add_lamps(lamp_y)
@@ -5539,8 +5578,9 @@ for island in bumper_islands:
 #   plan   u [0, .75]     v [0, .75]   the sprite's picture seen from above:  x / width + .5,  along
 #   flank  u [.75, .875]  v [0, .75]   the left side:  the height fraction (sill 0 .. roof 1),  along
 #          u [.875, 1]    v [0, .75]   the right side: the same
-#   rear   u [0, .5]      v [.75, 1]   the tail:  x / width + .5,  the height fraction
-#   front  u [.5, 1]      v [.75, 1]   the nose:  the same
+#   rear   u [0, .45]     v [.75, 1]   the tail:  x / width + .5,  the height fraction
+#   front  u [.45, .90]   v [.75, 1]   the nose:  the same
+#   roof   u [.90, 1]     v [.75, 1]   the roof:  one flat colour, the middle of the sprite's roof band
 # where along = .5 - z / length. Each region is inset by PLAN_UV_PAD so a bilinear tap on an edge stays inside it.
 # The region choice is the shader's rule read once per face instead of once per fragment: top faces (normal mostly
 # up) and faces well inside the outline read the plan; a flank face inside the silhouette's rim band reads its side's
@@ -5550,8 +5590,12 @@ PLAN_UV_REGIONS = {
     "plan": (0.0, 0.0, 0.75, 0.75),
     "flank_l": (0.75, 0.0, 0.875, 0.75),
     "flank_r": (0.875, 0.0, 1.0, 0.75),
-    "rear": (0.0, 0.75, 0.5, 1.0),
-    "front": (0.5, 0.75, 1.0, 1.0),
+    "rear": (0.0, 0.75, 0.45, 1.0),
+    "front": (0.45, 0.75, 0.90, 1.0),
+    # The roof is one flat colour the renderer samples from a small central patch of the sprite's own roof band
+    # (models3d_draw.cpp: BuildCarSheet) — the sprite's roof is drawn across the whole body width with its own
+    # shading and highlights, and stretched over the 3D roof those read as patches, not lacquer.
+    "roof": (0.90, 0.75, 1.0, 1.0),
 }
 
 
@@ -5588,6 +5632,7 @@ def bake_plan_uv():
         nx, ny, nz = n.x, n.z, -n.y
         centre = face.calc_center_median()
         cx, cz = centre.x, -centre.y
+        cy = centre.z
         # A face near the silhouette's own edge in x: the sprite's plan there is not roof or bonnet but the outline
         # ring the art draws around the body (dark, anti-aliased). Those faces wear the flank band/panel, whatever
         # their normal says: a box body's whole top arc (a van's roof turning down into its flank) is that close to
@@ -5599,8 +5644,19 @@ def bake_plan_uv():
         band_z = (end_front_z if front_side else end_rear_z) + 0.5 * cell_z
         near_end = 0.5 * length - abs(cz) <= band_z
         end_role = "front" if front_side else "rear"
+        # A top face on the roof itself (inside a roof plate's z range, at its own height): the roof wears one flat
+        # colour sampled from a small central patch of the sprite's roof band, not the top-down art stretched across
+        # it. The upper edge of the y window keeps the deck beside the cabin (at the belt line, in the same z) out.
+        on_roof = False
+        if ny > 0.7:
+            for roof_y, roof_z0, roof_z1 in roof_plates:
+                if roof_z0 - 1e-3 <= cz <= roof_z1 + 1e-3 and cy >= roof_y - max(0.02, (roof_y - base) * 0.30):
+                    on_roof = True
+                    break
         if face[uv_role_layer] == 1:
             role = "panel"
+        elif on_roof:
+            role = "roof"
         elif ny > 0.7:
             if near_edge:
                 role = "flank"
@@ -5636,6 +5692,8 @@ def bake_plan_uv():
                 loop[uv_layer].uv = plan_uv(side_region, t, along)
             elif role == "panel":
                 loop[uv_layer].uv = plan_uv(side_region, 1.0, along)
+            elif role == "roof":
+                loop[uv_layer].uv = plan_uv("roof", 0.5, 0.5)
             else:
                 loop[uv_layer].uv = plan_uv(role, fx, t)
 
@@ -5663,6 +5721,7 @@ verts_n, faces_n, zero_area, boundary, non_manifold = check_mesh()
 me = bpy.data.meshes.new("Car")
 bm.to_mesh(me)
 bm.free()
+
 for name in MATERIALS:
     me.materials.append(bpy.data.materials[name])
 body = bpy.data.objects.new("Car", me)

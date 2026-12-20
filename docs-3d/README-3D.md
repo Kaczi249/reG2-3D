@@ -1724,12 +1724,28 @@ and `measured_lamp_like(rec)` in `build_car.py` drop such a blob from `add_lamps
 (`spec["lamp_front"]` / `spec["lamp_rear"]`) are filtered by the same share of the width, and the end falls back to
 the standard pair of corner lamps (`lamp_dome`, red for the tail).
 
-**Roofs keep the sprite's own pixels (turn 354).** `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) used to flatten every
-paint-family pixel to the flat lacquer, so a sprite that paints its whole cabin dark (the Minx's canopy) came out as a
-darkened body-coloured roof. It now computes the **greenhouse band** — from the topmost to the bottommost sprite row
-whose middle third the class map calls glass — and leaves its pixels alone: the roof and the pillars between the
-screens wear the sprite's own palette steps (dark roof on a canopy car, a light roof where the art paints one), while
-bonnet and boot keep the flat lacquer.
+**Split windscreens audited against the sprites (turn 359).** `carcheck.py`'s `post` column now measures the pillar
+for real: narrow paint/chrome triangles (every vertex within 2.1 cm of the centre plane) between 18 % and 82 % of the
+front screen's height whose triangles span ≥ 30 % of it — the old test only asked for paint above the glass at the
+centre, which the roof's front edge satisfies on every car. 36 of the 83 cars have a split: the Stinger (46, bubble
+canopy) now lays the post along its dome (`bubble_top_at` over the cockpit stations), the Train Cab (60) gets one on
+its upright screen (the one-box split used to need a raked cab), and six measured splits that were the art's own
+furniture — Fire Truck 17's grille, Medicar 34's bonnet front, Hot Dog Dummy 4's hot dog, Box Car 6's side panel,
+Container 65, Transporter 66 — are switched off by `vehicle_types.SPLIT_SCREENS` (`split_screen(model)`, applied by
+`cars.py --dump-spec`, which also clears `windscreen_post`): the sprite scan reads the split off the game's table band
+when it cannot measure the glass rows, so those readings are overridden.
+
+**The roof is one flat colour from a small patch of the sprite's roof band (turn 359; supersedes the turn 354
+greenhouse pixels).** The sprite draws its roof across the whole body width with the artist's shading, highlights and
+stripes — stretched over the 3D roof that picture read as patches, and flattening it to the body lacquer lost a canopy
+car's dark roof. `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) finds the roof band in its own class map: the gap
+between the runs of glass rows in the middle third (the windscreen and the rear window; a canopy's single run gives its
+middle), runs shorter than h/16 rows ignored. From it one colour is taken — the **middle half of its rows, the columns
+within a fifth of the body width either side of the centre** (`mRoofColour`, times the lacquer shade). `BuildCarSheet`
+fills the sheet's **roof region** (bottom quarter: rear u [0, .45], front u [.45, .90], roof u [.90, 1], v [.75, 1])
+with it; with no band found the region is the lacquer. `build_car.py` `PLAN_UV_REGIONS` carries the same layout and
+`bake_plan_uv` gives a face the `roof` role when it is top-facing, inside a roof plate (top y + z range that
+`add_roof_extras` and `build_beetle` record) and at the roof's own height — the deck beside the cabin stays on the plan.
 
 The analyser also finds small elements on the upper panels: bright/chrome **ornaments** (decorations, signboards) and
 dark **vents** (wide patches on the bonnet/roof/boot). `tools/cars/cars.py --dump-spec` saves the result in

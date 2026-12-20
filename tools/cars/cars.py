@@ -782,6 +782,11 @@ def main():
             art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)
             name, kind, style = vehicle_types.vehicle(number)
             cabin = parts.cabin
+            # A split windscreen: the measured pillar between the panes, unless `vehicle_types.split_screen` knows
+            # the measurement misread this car's art (see SPLIT_SCREENS there).
+            split_override = vehicle_types.split_screen(number)
+            windscreen_split = (split_override if split_override is not None
+                                else (bool(cabin.get("windscreen_split")) if cabin else False))
             # The body as sections (tools/cars/spritescan.py sections): the average shape of the bonnet, the windscreen, the
             # roof, the rear window and the tail, instead of the silhouette pixel by pixel. The builder lofts through
             # these numbers, so the dither of the art does not end up in the model.
@@ -826,8 +831,10 @@ def main():
                     # Two panes with a pillar between them: the sprite paints a strip down the middle of the glass
                     # (spritescan.SpriteParts._split_post). The builder hangs a slim post there; `windscreen_post`
                     # carries where the post stands (offset in half-widths) and how wide it is (share of the body).
-                    "windscreen_split": bool(cabin.get("windscreen_split")) if cabin else False,
-                    "windscreen_post": (cabin.get("windscreen_post") if cabin else None) or
+                    # `vehicle_types.split_screen` overrides the measurement on the cars whose art cannot be read
+                    # that way (a grille, a hot dog or a container top sitting in the band).
+                    "windscreen_split": windscreen_split,
+                    "windscreen_post": (cabin.get("windscreen_post") if cabin and windscreen_split else None) or
                                        {"present": False, "x": 0.0, "w": 0.0},
                     # A split rear window (spritescan.SpriteParts._rear_split): the two panes of the art's V with a
                     # pillar between them — a hole in the glass mask down the middle of the band, with glass either
