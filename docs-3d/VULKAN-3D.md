@@ -873,3 +873,13 @@ buffer in the world vertex format (`alphaTest = 1`, `shadowPass = 1/2`, the pass
 offset), with one shadow-layout descriptor set per card texture. `RegisterTexture` no longer bumps its version when
 the pixels are identical (a card registers its texture every frame). The Vulkan map is bit-identical to the GL one
 again (mean 0.00, 1024²), the shot 3.5–3.8 ms, the 2D view 124 fps; at night with 16 lamp slots 8.1 ms / 33 fps.
+
+**Turn 346 — the GL 3D draw code is deleted.** The strip patch landed (world3d/models3d_draw/tex_rgba: no GL buffers,
+textures, VAOs or programs; `PortWorld3D::Build(TileLoader)`, `PortMipTexture::Load` registers with `PortVkModels`),
+`frame3d.cpp` no longer calls any GL 3D draw (the passes only feed the capture; `Begin()`/`PostProcess`/`Compose` and
+the GL world draws are gone, `AdvancePostCamera()` + `CompositeVulkanFrame()` remain as the frame), `tdsprites.cpp`
+lost its GL shadow program, the `glworld`/`glmodels`/`glpost` test commands answer an error, and
+`REG2_3D_VULKAN`/`REG2_3D_VULKANFRAME`/`REG2_3D_VULKANBOTH`/`REG2_3D_TDGL` are dead (`VulkanFramePath()` =
+`PortVk3D::Init()`, `VulkanRetainOn()` = true). Left in the tree, called by nobody: pass3d's GL 3D programs, targets
+and passes (sky, post, compose, the 3D world target, the shadow/reflection FBO state) and the GL 3D shader texts in
+`port/cmake3d.cmake`.

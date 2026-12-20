@@ -1,18 +1,16 @@
 #include "tex_rgba.hpp"
 
+#include "vk_models.hpp"
+
 #include <SDL3/SDL.h>
 
 #include <cstdio>
 #include <cstring>
 #include <vector>
 
-#ifndef GL_TEXTURE_MAX_ANISOTROPY_EXT
-#define GL_TEXTURE_MAX_ANISOTROPY_EXT 0x84FE
-#endif
-
 namespace PortMipTexture
 {
-Texture Load(const GLFuncs& gl, const char* path)
+Texture Load(const char* path)
 {
     Texture texture = {0, 0, 0, false, {}};
     // SDL's IO so the sheets load from the APK's assets on Android, where stdio cannot reach them.
@@ -42,24 +40,15 @@ Texture Load(const GLFuncs& gl, const char* path)
         return texture;
     }
 
-    gl.glGenTextures(1, &texture.mId);
-    gl.glBindTexture(GL_TEXTURE_2D, texture.mId);
-    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, static_cast<GLsizei>(size[0]), static_cast<GLsizei>(size[1]), 0,
-                    GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-    // Mipmaps and anisotropic filtering: the sheets are sampled at wildly different scales on the same car, and
-    // without them the bodywork crawls with aliasing as the camera moves.
-    gl.glGenerateMipmap(GL_TEXTURE_2D);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
-
+    // Turn 342: the 3D view is Vulkan-only — no GL texture, only the registry entry the Vulkan model pass uploads.
+    static unsigned int sNextId = 0x20000000u;
+    texture.mId = ++sNextId;
     texture.mWidth = static_cast<int>(size[0]);
     texture.mHeight = static_cast<int>(size[1]);
     texture.mLoaded = true;
     texture.mPixels.swap(pixels);
+    PortVkModels::RegisterTexture(texture.mId, &texture.mPixels[0], texture.mWidth, texture.mHeight,
+                                  PortVkModels::kLinearMips);
     fprintf(stderr, "[atlas] %s: %dx%d\n", path, texture.mWidth, texture.mHeight);
     return texture;
 }

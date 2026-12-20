@@ -150,37 +150,18 @@ bool PostEnabled()
     return sOn;
 }
 
-// V4's per-frame composite: every 3D frame is rendered by the Vulkan backend and its picture is put into the GL
-// frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and shadow capture
-// the Vulkan shot replays (V5 retires them). Turn 341: on by default on a desktop (both switches default on there,
-// REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0 keeps the GL 3D passes); a phone opts in with REG2_3D_VULKANFRAME=1 and
-// REG2_3D_VULKAN=1, which also retains the world data the backend draws from. False when the machine has no Vulkan
-// device (PortVk3D::Init) or the build has no Vulkan backend, so the GL path runs without the capture feed.
+// Turn 346: the 3D frame is Vulkan only — the GL 3D passes (world, models, sprites, sky, post, compose) are deleted,
+// so there is no GL frame to fall back to and the old switches stop meaning anything: the answer is whether the build
+// has the backend and the machine has a Vulkan device (PortVk3D::Init, tried once and cached). REG2_3D_VULKAN /
+// REG2_3D_VULKANFRAME / REG2_3D_VULKANBOTH are dead and ignored.
 bool VulkanFramePath()
 {
-    static const bool sOn = [] {
-#if defined(__ANDROID__) || !defined(REG2_VK3D)
-        const bool sDefaultOn = false;
-#else
-        const bool sDefaultOn = true;
-#endif
-        const char* pFrame = getenv("REG2_3D_VULKANFRAME");
-        const char* pVulkan = getenv("REG2_3D_VULKAN");
-        const bool frameOn = (pFrame && *pFrame) ? atoi(pFrame) != 0 : sDefaultOn;
-        const bool vulkanOn = (pVulkan && *pVulkan) ? atoi(pVulkan) != 0 : sDefaultOn;
-        if (!(frameOn && vulkanOn))
-        {
-            return false;
-        }
-        // A machine with no Vulkan device keeps the GL path without paying for the capture feed the Vulkan shot
-        // replays: Init is tried once and its answer cached.
 #if defined(REG2_VK3D)
-        return PortVk3D::Init();
-#else
-        return false;
-#endif
-    }();
+    static const bool sOn = PortVk3D::Init();
     return sOn;
+#else
+    return false;
+#endif
 }
 
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
@@ -3315,13 +3296,6 @@ void PumpWorldShots()
         PortTestApi::VkWorldDone(false, path);
 #endif
     }
-    // glworld: the GL 3D target right after the world draw (before the models, the post pass and the HUD).
-    PortTestApi::TakeGlWorld(path, sizeof(path));
-    if (path[0])
-    {
-        const bool ok = DumpWorldTarget(path);
-        PortTestApi::GlWorldDone(ok, path);
-    }
 }
 
 bool ModelCaptureArmed()
@@ -3527,13 +3501,6 @@ void PumpModelShots()
 #else
         PortTestApi::VkModelsDone(false, path);
 #endif
-    }
-    // glmodels: the GL 3D target right after the model draw (before the post pass and the HUD).
-    PortTestApi::TakeGlModels(path, sizeof(path));
-    if (path[0])
-    {
-        const bool ok = DumpWorldTarget(path);
-        PortTestApi::GlModelsDone(ok, path);
     }
     // vkpost: the Vulkan world + models + post pass (V4), compared with the GL post picture (glpost).
     PortTestApi::TakeVkPost(path, sizeof(path));

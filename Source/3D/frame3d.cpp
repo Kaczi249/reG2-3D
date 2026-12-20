@@ -4026,7 +4026,7 @@ void BakeWorld()
     {
         return;
     }
-    sWorldBaked = PortWorld3D::Build(PortPass3D::Funcs(), LoadTilePixels);
+    sWorldBaked = PortWorld3D::Build(LoadTilePixels);
     sWorldFailed = !sWorldBaked;
     InvalidateLampShadowTiles();
     LogLine("[render3d] world baked: %d triangles, %d tiles\n", PortWorld3D::Triangles(), PortWorld3D::TileCount());
@@ -6706,9 +6706,8 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     }
     if (strncmp(pCommand, "glworld ", 8) == 0)
     {
-        // The GL 3D target right after the world draw: the reference the Vulkan world pass is compared against.
-        PortTestApi::RequestGlWorld(pCommand + 8);
-        pReply[0] = 0;  // answered when the picture is written
+        // Turn 346: there is no GL 3D picture any more (the 3D frame is Vulkan only).
+        snprintf(pReply, static_cast<size_t>(replySize), "err glworld: Vulkan only, no GL 3D picture");
         return;
     }
     if (strncmp(pCommand, "vkmodels ", 9) == 0)
@@ -6724,9 +6723,7 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     }
     if (strncmp(pCommand, "glmodels ", 9) == 0)
     {
-        // The GL 3D target right after the model draw: the reference the Vulkan model pass is compared against.
-        PortTestApi::RequestGlModels(pCommand + 9);
-        pReply[0] = 0;  // answered when the picture is written
+        snprintf(pReply, static_cast<size_t>(replySize), "err glmodels: Vulkan only, no GL 3D picture");
         return;
     }
     if (strncmp(pCommand, "vkreflect ", 10) == 0)
@@ -6753,9 +6750,7 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
     }
     if (strncmp(pCommand, "glpost ", 7) == 0)
     {
-        // The GL post-processed picture (the game's own target right after the post draw, before the HUD).
-        PortTestApi::RequestGlPost(pCommand + 7);
-        pReply[0] = 0;  // answered when the picture is written
+        snprintf(pReply, static_cast<size_t>(replySize), "err glpost: Vulkan only, no GL 3D picture");
         return;
     }
     {
@@ -7106,7 +7101,6 @@ void PresentTpp()
         AdvanceScript(false);
         return;
     }
-    const GLFuncs& gl = PortPass3D::Funcs();
 
     BakeWorld();
     PortWorldBake::RefreshWaterTextures();
@@ -7449,7 +7443,7 @@ void PresentTpp()
     // the body turns at the game's own speed instead of being snapped to the mouse.
 
     // The bodies and the vehicles were registered by the sprite hook while the game drew its own layer this frame.
-    if (!PortModels3DDraw::Ensure(gl) && !PortModels3DDraw::SpritesInsteadOfModels() && !sReportedModelFailure)
+    if (!PortModels3DDraw::Ensure() && !PortModels3DDraw::SpritesInsteadOfModels() && !sReportedModelFailure)
     {
         sReportedModelFailure = true;
         LogLine("[render3d] models program failed to build: the sprites stay (shader error above)\n");
@@ -7923,10 +7917,9 @@ void PresentTpp()
     // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
     // this frame's shadow depth passes (the casters) and then its colour pass.
     PortPass3D::BeginModelCapture();
-    // Turn 306: in Vulkan-only mode (the default since turn 341, REG2_3D_VULKANFRAME=0 turns it off) the GL 3D
-    // passes only feed the capture — the world, the model and sprite cards, the sky and the GL post pass are not
-    // rasterised, and the Vulkan picture is the 3D frame. Sampled once, so every pass of this frame agrees.
-    const bool vkOnly = PortPass3D::VulkanOnly();
+    // Turn 346: the 3D frame is Vulkan only. The passes below no longer rasterise anything on GL — the shadow passes
+    // and the colour pass only walk the world's models and sprites into the capture (PortVkModels) the Vulkan shot
+    // replays.
     // REG2_3D_NOMODELSHADOW=1: comparison switch for the Vulkan V3 world-only shadow passes — the depth maps hold the
     // world alone (models and sprite cards are skipped as casters), the same content the Vulkan world pass renders.
     static const bool sNoModelShadow = getenv("REG2_3D_NOMODELSHADOW") != nullptr;
@@ -7967,17 +7960,13 @@ void PresentTpp()
         PortPass3D::BeginShadow(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
-        if (!vkOnly)
-        {
-            PortWorld3D::Draw(gl);
-        }
         // The depth map keeps the side of every model that faces the sun: that is the silhouette the sun sees, so
         // a car's shadow is its whole body and a glass canopy (the bubble, the teardrop) is in the map too. The
         // far side only — what the front-face culling left there — stored a depth a car's height below the roof
         // and shortened every vehicle shadow to a stub. Self-shadowing is what the lookup's bias is for.
         if (!sNoModelShadow)
         {
-            PortModels3DDraw::Draw(gl);
+            PortModels3DDraw::Draw();
         }
         PortPass3D::EndShadow();
         sFarBox = farBox;
@@ -7991,13 +7980,9 @@ void PresentTpp()
     if (shadowsOn && !getenv("REG2_3D_NONEARSHADOW") && PortPass3D::BeginShadowNear(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
-        if (!vkOnly)
-        {
-            PortWorld3D::Draw(gl);
-        }
         if (!sNoModelShadow)
         {
-            PortModels3DDraw::Draw(gl);
+            PortModels3DDraw::Draw();
         }
         PortPass3D::EndShadowNear();
     }
@@ -8049,16 +8034,12 @@ void PresentTpp()
             {
                 continue;
             }
-            if (!vkOnly)
-            {
-                PortWorld3D::Draw(gl);
-            }
             // Same as the sun's passes: no culling, so the map keeps the surface facing the lamp (the top of a
             // roof, the shoulder of a body) and the shadow a car or a body throws under a street lamp is its whole
             // silhouette.
             if (!sNoModelShadow)
             {
-                PortModels3DDraw::Draw(gl);
+                PortModels3DDraw::Draw();
             }
             PortPass3D::EndLampShadowPass();
             lampsDrawn++;
@@ -8129,11 +8110,7 @@ void PresentTpp()
                 PortPass3D::CaptureReflectionFrame();
                 if (PortPass3D::BeginReflection())
                 {
-                    if (!vkOnly)
-                    {
-                        PortWorld3D::Draw(gl);
-                    }
-                    PortModels3DDraw::Draw(gl);
+                    PortModels3DDraw::Draw();
                     PortPass3D::EndReflection();
                     reflected = true;
                 }
@@ -8147,60 +8124,15 @@ void PresentTpp()
         }
     }
 
-    // Compose flushes the game's queued triangles into the frame first, then the 3D pass replaces the picture there,
-    // and the HUD the game draws next lands on top of it.
-    PortPass3D::Begin();
-    // REG2_3D_PIXELDBG=u,v: the colour of one pixel after each stage. "The wall is missing" is a claim about a pass,
-    // and this says which pass left the sky there: the sky itself, the world, or nothing at all.
-    static int sProbeFrames = 0;
-    const auto pixelProbe = [&](const char* pStage) {
-        const char* pPixelDbg = getenv("REG2_3D_PIXELDBG");
-        if (!pPixelDbg)
-        {
-            return;
-        }
-        static const int sProbeFrame = getenv("REG2_3D_PICK_FRAME") ? atoi(getenv("REG2_3D_PICK_FRAME")) : 38;
-        if (sProbeFrames != sProbeFrame)
-        {
-            return;
-        }
-        float pu = 0.5f, pv = 0.5f;
-        if (sscanf(pPixelDbg, "%f,%f", &pu, &pv) < 2 || !pRenderer)
-        {
-            return;
-        }
-        GLint viewport[4] = {0, 0, 1, 1};
-        gl.glGetIntegerv(GL_VIEWPORT, viewport);
-        const int w = static_cast<int>(viewport[2]);
-        const int h = static_cast<int>(viewport[3]);
-        unsigned char rgba[4] = {0, 0, 0, 0};
-        gl.glReadPixels(static_cast<int>(pu * static_cast<float>(w)), static_cast<int>((1.0f - pv) * static_cast<float>(h)), 1, 1,
-                        GL_RGBA, GL_UNSIGNED_BYTE, rgba);
-        float depth = -1.0f;
-        gl.glReadPixels(static_cast<int>(pu * static_cast<float>(w)),
-                        static_cast<int>((1.0f - pv) * static_cast<float>(h)), 1, 1, GL_DEPTH_COMPONENT, GL_FLOAT,
-                        &depth);
-        LogLine("[pixeldbg] %s at %.3f,%.3f on %dx%d: %d %d %d %d depth %.6f\n", pStage, pu, pv, w, h, rgba[0],
-                rgba[1], rgba[2], rgba[3], depth);
-    };
-    pixelProbe("sky");
-    {
-        const ProfScope prof(sProfTiming ? kProfWorld : -1);
-        if (!vkOnly)
-        {
-            PortWorld3D::Draw(gl);
-        }
-    }
     // The world-only shots of the Vulkan migration's V1 check (vkworld, glworld): answered right after the world draw,
     // before the models, the post pass and the HUD change the target.
     PortPass3D::PumpWorldShots();
-    pixelProbe("world");
     // The model pass's shot for the Vulkan migration's V2 check (vkmodels, glmodels): answered right after the model
     // draw (the capture itself is armed at the top of the frame, before the shadow passes).
     if (!getenv("REG2_3D_NOMODELS"))
     {
         const ProfScope prof(sProfTiming ? kProfModels : -1);
-        PortModels3DDraw::Draw(gl);
+        PortModels3DDraw::Draw();
     }
     const PortPass3D::Vec3 toFocus = {focus.mX - camera.mEye.mX, focus.mY - camera.mEye.mY,
                                       focus.mZ - camera.mEye.mZ};
@@ -8209,28 +8141,10 @@ void PresentTpp()
     // The Vulkan post shot (vkpost) reads the same focus distance this frame's GL post pass gets.
     PortPass3D::SetPostFocus(focusDistance);
     PortPass3D::PumpModelShots();
-    pixelProbe("models");
-    sProbeFrames++;
-    // Turn 306: in Vulkan-only mode the GL post pass and Compose have nothing to show — the Vulkan picture below is
-    // the 3D frame. A Vulkan frame that fails drops the next frame back to the GL passes (VulkanOnly), so the player
-    // sees the 2D picture for that one frame and the 3D view comes back.
-    if (!vkOnly)
-    {
-        const ProfScope prof(sProfTiming ? kProfPost : -1);
-        PortPass3D::PostProcess(pRenderer, focusDistance);
-    }
-    else
-    {
-        // The post pass's one piece of per-frame state the Vulkan post also reads: the motion blur's previous camera.
-        PortPass3D::AdvancePostCamera();
-    }
-    if (!vkOnly)
-    {
-        const ProfScope prof(sProfTiming ? kProfCompose : -1);
-        PortPass3D::Compose(pRenderer);
-    }
-    // V4's per-frame composite (default since turn 341): the Vulkan picture of this frame replaces the GL 3D picture
-    // in the game's target, before the game draws the HUD over it.
+    // Turn 346: the 3D frame is Vulkan only — no GL post pass, no GL compose. The post pass's one piece of per-frame
+    // state the Vulkan post reads (the motion blur's previous camera) is advanced here, then the Vulkan picture is
+    // drawn into the game's target before the game draws the HUD over it.
+    PortPass3D::AdvancePostCamera();
     PortPass3D::CompositeVulkanFrame(pRenderer);
     if (sProfTiming)
     {
@@ -8304,7 +8218,6 @@ void TopDownLighting()
     {
         return;
     }
-    const GLFuncs& gl = PortPass3D::Funcs();
     const PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), SpriteZ(pSprite) + kFocusHeight};
     // Turn 295: the eye the tile shader turns a face's normal towards is the game's own top-down camera — straight
     // above the screen's centre, mCurPos.mZ + 8 above the ground (CurrentTopDownPose). It used to be the shared
@@ -8363,9 +8276,6 @@ void TopDownLighting()
     const bool castersMoved =
         spriteHash != sTopDownShadowSprites || carHash != sTopDownShadowCars || pedHash != sTopDownShadowPeds;
     const bool sunShadowsOn = PortPass3D::SunShadowsEnabled();
-    // Turn 343: the top-down view's shadow maps come from the Vulkan backend; the original GL depth passes stay in
-    // the code behind REG2_3D_TDGL=1 (and on a machine without the backend).
-    const bool vkShadows = PortPass3D::TopDownShadowsVulkan();
     if (!sunShadowsOn)
     {
         sTopDownShadowValid = false;
@@ -8375,53 +8285,35 @@ void TopDownLighting()
         PortPass3D::SetShadowExtent(kTopDownShadowExtent);
         if (PortPass3D::BeginShadow(box))
         {
-            if (vkShadows)
-            {
-                // The caster draws below feed the Vulkan shot; the GL depth target is left alone.
-                PortPass3D::BeginVulkanShadowCapture();
-            }
-            else
-            {
-                PortWorld3D::Draw(gl);
-            }
+            // The caster draws below feed the Vulkan shot (turn 343; there is no GL depth pass any more).
+            PortPass3D::BeginVulkanShadowCapture();
             // The trees stand in for the foliage blocks the bake dropped from the world mesh, so the top-down sun
             // map gets them from the same tree models the 3D view draws: a park keeps the shadows of its trees.
-            if (PortModels3DDraw::Ensure(gl))
+            if (PortModels3DDraw::Ensure())
             {
                 AddMapTreeModels();
-                PortModels3DDraw::Draw(gl);
+                PortModels3DDraw::Draw();
                 PortModels3DDraw::Clear();
             }
             if (!getenv("REG2_3D_TDNOSPRITES"))
             {
                 // Turn 345: with the Vulkan capture armed this records the cards as quads (the GL program is not run);
                 // the Vulkan shadow passes draw them with the world's depth pipeline.
-                PortTdSprites::DrawShadow(gl);
+                PortTdSprites::DrawShadow();
             }
             if (!getenv("REG2_3D_TDNOCARMODELS"))
             {
                 // The far side of the car model goes into the map: a sprite query lifted to the roof must not meet
                 // the car's own near surface and shadow the sprite it belongs to.
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-                PortModels3DDraw::DrawCarShadows(gl);
-                gl.glCullFace(GL_BACK);
-                gl.glDisable(GL_CULL_FACE);
+                PortModels3DDraw::DrawCarShadows();
             }
             {
                 // The bodies' own models: smooth gait and rotation, like the 3D view's shadows.
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-                PortModels3DDraw::DrawPedShadows(gl);
-                gl.glCullFace(GL_BACK);
-                gl.glDisable(GL_CULL_FACE);
+                PortModels3DDraw::DrawPedShadows();
             }
             PortPass3D::EndShadow();
-            if (vkShadows)
-            {
-                // The sun's map only: the lamp atlas is redrawn by the block below every frame.
-                PortPass3D::VulkanShadowMaps(1);
-            }
+            // The sun's map only: the lamp atlas is redrawn by the block below every frame.
+            PortPass3D::VulkanShadowMaps(1);
             sTopDownShadowBox = box;
             sTopDownShadowSun = sun.mToSun;
             sTopDownShadowValid = true;
@@ -8454,53 +8346,34 @@ void TopDownLighting()
         InvalidateLampShadowTiles();
         // The tree models are the same for every slot: build the instance list once, draw it into each tile, then
         // drop it, instead of adding and clearing the same trees four times a frame.
-        const bool trees = PortModels3DDraw::Ensure(gl);
+        const bool trees = PortModels3DDraw::Ensure();
         if (trees)
         {
             AddMapTreeModels();
         }
-        if (vkShadows)
-        {
-            PortPass3D::BeginVulkanShadowCapture();
-        }
+        PortPass3D::BeginVulkanShadowCapture();
         for (int slot = 0; slot < PortPass3D::kLampShadowSlots; slot++)
         {
             if (!PortPass3D::LampShadowSlotActive(slot) || !PortPass3D::BeginLampShadowPass(slot))
             {
                 continue;
             }
-            if (!vkShadows)
-            {
-                PortWorld3D::Draw(gl);
-            }
             if (trees)
             {
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-                PortModels3DDraw::Draw(gl);
-                gl.glCullFace(GL_BACK);
-                gl.glDisable(GL_CULL_FACE);
+                PortModels3DDraw::Draw();
             }
             if (!getenv("REG2_3D_TDNOSPRITES"))
             {
                 // Turn 345: with the Vulkan capture armed this records the cards as quads (the GL program is not run);
                 // the Vulkan shadow passes draw them with the world's depth pipeline.
-                PortTdSprites::DrawShadow(gl);
+                PortTdSprites::DrawShadow();
             }
             if (!getenv("REG2_3D_TDNOCARMODELS"))
             {
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-                PortModels3DDraw::DrawCarShadows(gl);
-                gl.glCullFace(GL_BACK);
-                gl.glDisable(GL_CULL_FACE);
+                PortModels3DDraw::DrawCarShadows();
             }
             {
-                gl.glEnable(GL_CULL_FACE);
-                gl.glCullFace(GL_FRONT);
-                PortModels3DDraw::DrawPedShadows(gl);
-                gl.glCullFace(GL_BACK);
-                gl.glDisable(GL_CULL_FACE);
+                PortModels3DDraw::DrawPedShadows();
             }
             PortPass3D::EndLampShadowPass();
         }
@@ -8508,10 +8381,7 @@ void TopDownLighting()
         {
             PortModels3DDraw::Clear();
         }
-        if (vkShadows)
-        {
-            PortPass3D::VulkanShadowMaps(4);
-        }
+        PortPass3D::VulkanShadowMaps(4);
     }
     // The sprite layer that follows belongs to this frame's caster set.
     PortTdSprites::BeginCapture();

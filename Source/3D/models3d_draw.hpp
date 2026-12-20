@@ -188,7 +188,7 @@ void ClearCarShadows();
 int CarShadowCount();
 // Draws the committed cars into the bound sun shadow map (inside BeginShadow/EndShadow), with the same model program
 // the 3D view uses for its depth pass.
-void DrawCarShadows(const GLFuncs& gl);
+void DrawCarShadows();
 
 // The top-down view's pedestrian shadow casters: like the cars, a body casts its 3D model into the sun/lamp maps
 // instead of its sprite card. The card was the sprite art of the current walk frame stood on edge, so the shadow
@@ -217,7 +217,7 @@ void ClearPedShadows();
 int PedShadowCount();
 // Draws the committed pedestrians into the bound shadow map (inside BeginShadow/EndShadow or a lamp slot), with the
 // same model program the 3D view uses for its depth pass.
-void DrawPedShadows(const GLFuncs& gl);
+void DrawPedShadows();
 
 // The renderer's clock, in seconds of wall time: the emergency beacons flash on it.
 void SetClock(float seconds);
@@ -299,14 +299,14 @@ int CarCount();
 bool CarAt(int index, float* pX, float* pY, float* pZ, float* pAngle);
 
 // Builds the program and loads the sprite sheets; false when the addons carry no models.
-bool Ensure(const GLFuncs& gl);
+bool Ensure();
 bool Ready();
 
 // The sprite stand-in program built (it is built before the models, and independently of them): a failed model
 // program can still put the game's own sprites in the 3D view instead of leaving them in the 2D layer.
 bool SpritesReady();
 
-void Draw(const GLFuncs& gl);
+void Draw();
 
 void Shutdown();
 } // namespace PortModels3DDraw

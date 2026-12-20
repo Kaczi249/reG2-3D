@@ -1,10 +1,6 @@
 #include "models3d_draw.hpp"
 
-#include "reg2_shaders_text.hpp"
-#include "scene_shader.hpp"
-#if defined(REG2_VK3D)
 #include "vk_models.hpp"
-#endif
 
 #include "models3d.hpp"
 #include "pass3d.hpp"
@@ -109,11 +105,7 @@ double NowMs()
 }
 SpriteLoader sSpriteLoader;
 bool sSpritesInstead;
-GLuint sSpriteProgram;
-GLint sSpriteCentre, sSpriteSize, sSpriteAngle, sSpriteSheet, sSpriteShadowPass, sSpriteFlat, sSpriteEmissive;
-GLint sSpriteTint, sSpriteSoft;
-PortPass3D::LightUniforms sSpriteLight;
-GLuint sSpriteVao, sSpriteVbo;
+bool sSpriteReady;
 struct SpriteTex
 {
     const void* mKey;
@@ -171,8 +163,6 @@ PortMipTexture::Texture sDetailTex;
 bool sReady;
 bool sFailed;
 
-PortShader::Program sProgram;
-PortPass3D::LightUniforms sLight;
 GLint uOffset, uScale, uAngle, uColour, uHasTexture, uSpecStrength, uShininess, uSheet, uEye, uShadowPass, uProne;
 // The car's lean on a slope (pitch, roll in radians): set by AddCarTilt, zero for everything else.
 GLint uTilt;
@@ -188,15 +178,12 @@ GLint uRimTex, uEndTex, uRimOn, uRimBand;
 GLint uClassTex;
 GLint uBumper, uDetail;
 GLint uBones, uSkinned;
-// V2: the model program's bone array, one location per element. The Vulkan capture reads each matrix with its
-// own location: glGetUniformfv on the array's location returns only part of the array on the GLES path here.
+// The bone array's record slots, one per element: the draw loop records each matrix at its own slot.
 GLint uBoneLocs[32];
 // A weapon in a body's hand: the weapon model's own vertices are laid onto the hand's joint matrix instead of
 // being skinned (the weapon has no rig of its own) — `uAttachMatrix` is the hand's skinning matrix.
 GLint uAttach, uAttachMatrix;
 GLint uReflectionClipOn, uReflectionClipZ;
-GLint sSpriteReflectionClipOn, sSpriteReflectionClipZ;
-GLuint sVao;
 
 // Turn 333: the Vulkan model capture used to read every model uniform back from the GL program (glGetUniformfv —
 // about 75 driver round trips per captured draw; 2 200–2 700 draws a frame cost 27–33 ms in the AMD WGL driver, the
@@ -204,22 +191,15 @@ GLuint sVao;
 // below, so the values are recorded on the CPU as they are set and CaptureModelDraw copies the record instead of
 // asking the driver. A location the program does not have (loc < 0) records nothing and reads back as zero, which
 // is what the zero-filled glGetUniformfv default gave; a program relink clears the record.
-#if defined(REG2_VK3D)
 namespace
 {
 std::map<GLint, std::vector<float>> sUniformRecord;
-GLuint sUniformRecordProgram = 0;
 
 void RecordUniform(GLint loc, int count, const float* pValues)
 {
     if (loc < 0)
     {
         return;
-    }
-    if (sUniformRecordProgram != sProgram.mId)
-    {
-        sUniformRecord.clear();
-        sUniformRecordProgram = sProgram.mId;
     }
     std::vector<float>& slot = sUniformRecord[loc];
     if (static_cast<int>(slot.size()) < count)
@@ -229,49 +209,43 @@ void RecordUniform(GLint loc, int count, const float* pValues)
     memcpy(&slot[0], pValues, sizeof(float) * static_cast<size_t>(count));
 }
 } // namespace
-#endif
 
-void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
+// Turn 342: the 3D view is Vulkan-only — these are no GL program's uniform locations but unique slots in the
+// CPU-side uniform record the draw loop fills (CaptureModelDraw copies the record into the Vulkan draw).
+GLint NextUniformSlot()
 {
-    gl.glUniform1f(loc, a);
-#if defined(REG2_VK3D)
-    RecordUniform(loc, 1, &a);
-#endif
+    static GLint sNext;
+    return ++sNext;
 }
 
-void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
+void ModelUniform1f(GLint loc, float a)
 {
-    gl.glUniform2f(loc, a, b);
-#if defined(REG2_VK3D)
+    RecordUniform(loc, 1, &a);
+}
+
+void ModelUniform2f(GLint loc, float a, float b)
+{
     const float values[2] = {a, b};
     RecordUniform(loc, 2, values);
-#endif
 }
 
-void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
+void ModelUniform3f(GLint loc, float a, float b, float c)
 {
-    gl.glUniform3f(loc, a, b, c);
-#if defined(REG2_VK3D)
     const float values[3] = {a, b, c};
     RecordUniform(loc, 3, values);
-#endif
 }
 
-void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, float d)
+void ModelUniform4f(GLint loc, float a, float b, float c, float d)
 {
-    gl.glUniform4f(loc, a, b, c, d);
-#if defined(REG2_VK3D)
     const float values[4] = {a, b, c, d};
     RecordUniform(loc, 4, values);
-#endif
 }
 
 // The only two matrix uploads are the bone array (one location per element: uBoneLocs) and the weapon's attach
 // matrix; the bones past `count` keep the values of an earlier draw, exactly as the GL program's state does.
-void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolean transpose, const float* pValues)
+void ModelUniformMatrix4fv(GLint loc, GLsizei count, GLboolean transpose, const float* pValues)
 {
-    gl.glUniformMatrix4fv(loc, count, transpose, pValues);
-#if defined(REG2_VK3D)
+    (void)transpose;
     if (loc < 0)
     {
         return;
@@ -287,71 +261,33 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
     {
         RecordUniform(loc, 16, pValues);
     }
-#endif
 }
 
 // Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
 // capture read with glGetIntegerv after switching units (6 queries + 6 switches a draw, ~2 ms a frame). This file's
 // own texture binds are routed through these two, so the capture copies the tracked state instead.
-#if defined(REG2_VK3D)
 namespace
 {
 GLint sModelActiveUnit = 0;
 unsigned int sModelTexBinding[16] = {};
 } // namespace
-#endif
 
-void ModelActiveTexture(const GLFuncs& gl, GLint unit)
+void ModelActiveTexture(GLint unit)
 {
-    gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
-#if defined(REG2_VK3D)
     sModelActiveUnit = unit;
-#endif
 }
 
-void ModelBindTexture(const GLFuncs& gl, GLuint texture)
+void ModelBindTexture(GLuint texture)
 {
-    gl.glBindTexture(GL_TEXTURE_2D, texture);
-#if defined(REG2_VK3D)
     if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
     {
         sModelTexBinding[sModelActiveUnit] = texture;
     }
-#endif
 }
 
 // How far a glass pane is pushed into the body in the depth passes (cells): well over the 2 mm a pane is laid
 // off the surface, small against a cabin.
 const float glassPush = -0.020f;
-const char* const kAttributes[5] = {"aPos", "aNrm", "aUv", "aJoints", "aWeights"};
-
-const char* kVS = PortShaderText::kModelsVert;
-
-const char* kFS = PortShaderText::kModelsFrag;
-
-std::string WithIncludes(const char* body)
-{
-    std::string out(body);
-    const size_t camera = out.find("CAMERA_GLSL");
-    if (camera != std::string::npos)
-    {
-        out.replace(camera, strlen("CAMERA_GLSL"), PortPass3D::CameraGlsl());
-    }
-    const size_t light = out.find("LIGHT_GLSL");
-    if (light != std::string::npos)
-    {
-        out.replace(light, strlen("LIGHT_GLSL"), PortShader::kLightGlsl);
-    }
-    const size_t lighting = out.find("LIGHTING_GLSL");
-    if (lighting != std::string::npos)
-    {
-        out.replace(lighting, strlen("LIGHTING_GLSL"), PortPass3D::LightingGlsl());
-    }
-    // The lighting block's SCENE_CORE marker: the shared surface lighting both views run.
-    out = PortScene::WithCore(out);
-    return out;
-}
-
 // The sheet a model samples: cars and peds have one each; anything else is drawn with its material colour.
 int SheetOf(int model)
 {
@@ -377,7 +313,7 @@ int SheetOf(int model)
     return -1;
 }
 
-void BuildModel(const GLFuncs& gl, int model)
+void BuildModel(int model)
 {
     if (model < 0 || static_cast<size_t>(model) >= sModels.size())
     {
@@ -488,14 +424,6 @@ void BuildModel(const GLFuncs& gl, int model)
                 }
             }
         }
-        gl.glGenBuffers(1, &range.mVbo);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)), &vertices[0],
-                        GL_STATIC_DRAW);
-        gl.glGenBuffers(1, &range.mIbo);
-        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
-        gl.glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(mesh.mIdx.size() * sizeof(uint32_t)),
-                        &mesh.mIdx[0], GL_STATIC_DRAW);
         gpu.mMeshes.push_back(range);
     }
     // A door is several meshes (the painted panel and its window): they have to swing about ONE hinge — the outer
@@ -634,12 +562,6 @@ void DetailPath(char path[1024])
         snprintf(path, 1024, "./addons/atlases/details.rgba");
     }
 }
-
-const char* const kSpriteAttributes[2] = {"aCorner", "aUv"};
-
-const char* kSpriteVS = PortShaderText::kModelsSpriteVert;
-
-const char* kSpriteFS = PortShaderText::kModelsSpriteFrag;
 
 // A car's materials are painted from three colours read off the car sprite: the paint, the dark parts (tyres, glass,
 // trim, the underbody) and the bright ones (chrome, the lamps, the rims).
@@ -944,18 +866,15 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
     }
 }
 
-void EnsureEffectTextures(const GLFuncs& gl)
+// Turn 342: no GL texture objects — an id is a key the Vulkan texture registry indexes the pixels by.
+unsigned int NewSyntheticTextureId()
 {
-    // A fresh function table means a new GPU context (a level change): the old names are gone with it.
-    static const GLFuncs* sOwner;
-    if (sOwner != &gl)
-    {
-        sOwner = &gl;
-        for (int i = 0; i < kEffectSlots; i++)
-        {
-            sEffectTex[i] = 0;
-        }
-    }
+    static unsigned int sNext = 0x10000000u;
+    return ++sNext;
+}
+
+void EnsureEffectTextures()
+{
     const int kSize = 64;
     static unsigned int sPixels[kSize * kSize];
     for (int slot = 0; slot < kEffectSlots; slot++)
@@ -965,16 +884,8 @@ void EnsureEffectTextures(const GLFuncs& gl)
             continue;
         }
         MakeEffectPixels(slot, sPixels, kSize, kSize);
-        gl.glGenTextures(1, &sEffectTex[slot]);
-        ModelBindTexture(gl, sEffectTex[slot]);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, sPixels);
-#if defined(REG2_VK3D)
+        sEffectTex[slot] = NewSyntheticTextureId();
         PortVkModels::RegisterTexture(sEffectTex[slot], sPixels, kSize, kSize, PortVkModels::kLinear);
-#endif
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     }
 }
 } // namespace
@@ -1492,10 +1403,14 @@ bool Ready()
 
 bool SpritesReady()
 {
-    return sSpriteProgram != 0;
+    return sSpriteReady;
 }
 
-bool Ensure(const GLFuncs& gl)
+// Turn 342: the 3D view is Vulkan-only — there is no GL program to build. The model loop records each draw's
+// uniforms and texture bindings on the CPU (ModelUniform*, ModelBindTexture) and vk3d.cpp draws them with the
+// shared shader/models.*.glsl compiled to SPIR-V. Ensure loads the sprite sheets and the detail texture into the
+// Vulkan texture registry and marks the draw ready once any model exists.
+bool Ensure()
 {
     if (sReady)
     {
@@ -1505,158 +1420,88 @@ bool Ensure(const GLFuncs& gl)
     {
         return false;
     }
-    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
-    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
-
-    // The sprites are built first and on their own: without a model in the addons they are what stands in for the
-    // game's sprite layer, so a missing model must not take the stand-ins down with it. Built once: Ensure may be
-    // called again when the addons arrive later (the top-down sun pass asks for the draw before the first PresentTpp
-    // has read the model folder, and that call must not mark the whole draw ready without a model program).
-    if (sSpriteProgram == 0)
-    {
-        const std::string spriteVs = WithIncludes(kSpriteVS);
-        const std::string spriteFs = WithIncludes(kSpriteFS);
-        const PortShader::Program sprites = PortShader::BuildWithAttributes(
-            gl, es, spriteVs.c_str(), spriteFs.c_str(), "render3d/sprites", kSpriteAttributes, 2);
-        if (!sprites.mOk)
-        {
-            sFailed = true;
-            return false;
-        }
-        sSpriteProgram = sprites.mId;
-        sSpriteCentre = PortShader::Uniform(gl, sprites, "uCentre");
-        sSpriteSize = PortShader::Uniform(gl, sprites, "uSize");
-        sSpriteAngle = PortShader::Uniform(gl, sprites, "uAngle");
-        sSpriteFlat = PortShader::Uniform(gl, sprites, "uFlat");
-        sSpriteSheet = PortShader::Uniform(gl, sprites, "uSheet");
-        sSpriteShadowPass = PortShader::Uniform(gl, sprites, "uShadowPass");
-        sSpriteEmissive = PortShader::Uniform(gl, sprites, "uEmissive");
-        sSpriteTint = PortShader::Uniform(gl, sprites, "uSpriteTint");
-        sSpriteSoft = PortShader::Uniform(gl, sprites, "uSpriteSoft");
-        sSpriteReflectionClipOn = PortShader::Uniform(gl, sprites, "uReflectionClipOn");
-        sSpriteReflectionClipZ = PortShader::Uniform(gl, sprites, "uReflectionClipZ");
-        PortPass3D::LookUpLight(gl, sprites, &sSpriteLight);
-        // The sprite pages are stored top row first and uploaded as they are, so row 0 is v=0: the top of the quad
-        // (aCorner.y=+0.5) has to carry v=0 or the art is drawn upside down (the old v=0 at the bottom row turned a
-        // top-down sprite into a vertically mirrored billboard).
-        const float quad[24] = {-0.5f, -0.5f, 0.0f, 1.0f, 0.5f, -0.5f, 1.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f,
-                                -0.5f, -0.5f, 0.0f, 1.0f, 0.5f, 0.5f, 1.0f, 0.0f, -0.5f, 0.5f, 0.0f, 0.0f};
-        gl.glGenBuffers(1, &sSpriteVbo);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-        gl.glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
-        gl.glGenVertexArrays(1, &sSpriteVao);
-    }
-
-    if (PortModels3D::Count() > 0)
-    {
-        const std::string vs = WithIncludes(kVS);
-        const std::string fs = WithIncludes(kFS);
-        sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/models", kAttributes, 5);
-        if (!sProgram.mOk)
-        {
-            sFailed = true;
-            return false;
-        }
-    }
+    sSpriteReady = true;
     if (PortModels3D::Count() <= 0)
     {
-        // No addons yet (or at all): the sprite program is ready, and Ensure is called again once the models are
-        // loaded. Marking sReady here would leave sProgram empty and silently drop every model for the whole run.
+        // No addons yet (or at all): Ensure is called again once the models are loaded. Marking sReady here would
+        // drop every model for the whole run.
         return true;
     }
-    uOffset = PortShader::Uniform(gl, sProgram, "uOffset");
-    uScale = PortShader::Uniform(gl, sProgram, "uScale");
-    uAngle = PortShader::Uniform(gl, sProgram, "uAngle");
-    uProne = PortShader::Uniform(gl, sProgram, "uProne");
-    uTilt = PortShader::Uniform(gl, sProgram, "uTilt");
-    uSelfLit = PortShader::Uniform(gl, sProgram, "uSelfLit");
-    uFade = PortShader::Uniform(gl, sProgram, "uFade");
-    uMetal = PortShader::Uniform(gl, sProgram, "uMetal");
-    uGlow = PortShader::Uniform(gl, sProgram, "uGlow");
-    uGlowColour = PortShader::Uniform(gl, sProgram, "uGlowColour");
-    uDoorAngle = PortShader::Uniform(gl, sProgram, "uDoorAngle");
-    uDoorHinge = PortShader::Uniform(gl, sProgram, "uDoorHinge");
-    uDoorLift = PortShader::Uniform(gl, sProgram, "uDoorLift");
-    uTurretAngle = PortShader::Uniform(gl, sProgram, "uTurretAngle");
-    uTurretPivot = PortShader::Uniform(gl, sProgram, "uTurretPivot");
-    uPlanTex = PortShader::Uniform(gl, sProgram, "uPlanTex");
-    uPlanRect = PortShader::Uniform(gl, sProgram, "uPlanRect");
-    uPlanSize = PortShader::Uniform(gl, sProgram, "uPlanSize");
-    uPlanPaint = PortShader::Uniform(gl, sProgram, "uPlanPaint");
-    uPaint = PortShader::Uniform(gl, sProgram, "uPaint");
-    uGrime = PortShader::Uniform(gl, sProgram, "uGrime");
-    uCloth = PortShader::Uniform(gl, sProgram, "uCloth");
-    uPlanTexel = PortShader::Uniform(gl, sProgram, "uPlanTexel");
-    uRimTex = PortShader::Uniform(gl, sProgram, "uRimTex");
-    uEndTex = PortShader::Uniform(gl, sProgram, "uEndTex");
-    uRimOn = PortShader::Uniform(gl, sProgram, "uRimOn");
-    uRimBand = PortShader::Uniform(gl, sProgram, "uRimBand");
-    uClassTex = PortShader::Uniform(gl, sProgram, "uClassTex");
-    uBumper = PortShader::Uniform(gl, sProgram, "uBumper");
-    uDetail = PortShader::Uniform(gl, sProgram, "uDetail");
-    uColour = PortShader::Uniform(gl, sProgram, "uColour");
-    uHasTexture = PortShader::Uniform(gl, sProgram, "uHasTexture");
-    uSpecStrength = PortShader::Uniform(gl, sProgram, "uSpecStrength");
-    uShininess = PortShader::Uniform(gl, sProgram, "uShininess");
-    uDamage = PortShader::Uniform(gl, sProgram, "uDamage");
-    uWreck = PortShader::Uniform(gl, sProgram, "uWreck");
-    uCrack = PortShader::Uniform(gl, sProgram, "uCrack");
-    uGlass = PortShader::Uniform(gl, sProgram, "uGlass");
-    uDent = PortShader::Uniform(gl, sProgram, "uDent");
-    uLampBroken = PortShader::Uniform(gl, sProgram, "uLampBroken");
-    uSheet = PortShader::Uniform(gl, sProgram, "uSheet");
-    uEye = PortShader::Uniform(gl, sProgram, "uEye");
-    uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
-    uShadowPush = PortShader::Uniform(gl, sProgram, "uShadowPush");
-    uBones = PortShader::Uniform(gl, sProgram, "uBones");
+    // One record slot per uniform name: the draw loop fills the record, CaptureModelDraw copies it.
+    uOffset = NextUniformSlot();
+    uScale = NextUniformSlot();
+    uAngle = NextUniformSlot();
+    uProne = NextUniformSlot();
+    uTilt = NextUniformSlot();
+    uSelfLit = NextUniformSlot();
+    uFade = NextUniformSlot();
+    uMetal = NextUniformSlot();
+    uGlow = NextUniformSlot();
+    uGlowColour = NextUniformSlot();
+    uDoorAngle = NextUniformSlot();
+    uDoorHinge = NextUniformSlot();
+    uDoorLift = NextUniformSlot();
+    uTurretAngle = NextUniformSlot();
+    uTurretPivot = NextUniformSlot();
+    uPlanTex = NextUniformSlot();
+    uPlanRect = NextUniformSlot();
+    uPlanSize = NextUniformSlot();
+    uPlanPaint = NextUniformSlot();
+    uPaint = NextUniformSlot();
+    uGrime = NextUniformSlot();
+    uCloth = NextUniformSlot();
+    uPlanTexel = NextUniformSlot();
+    uRimTex = NextUniformSlot();
+    uEndTex = NextUniformSlot();
+    uRimOn = NextUniformSlot();
+    uRimBand = NextUniformSlot();
+    uClassTex = NextUniformSlot();
+    uBumper = NextUniformSlot();
+    uDetail = NextUniformSlot();
+    uColour = NextUniformSlot();
+    uHasTexture = NextUniformSlot();
+    uSpecStrength = NextUniformSlot();
+    uShininess = NextUniformSlot();
+    uDamage = NextUniformSlot();
+    uWreck = NextUniformSlot();
+    uCrack = NextUniformSlot();
+    uGlass = NextUniformSlot();
+    uDent = NextUniformSlot();
+    uLampBroken = NextUniformSlot();
+    uSheet = NextUniformSlot();
+    uEye = NextUniformSlot();
+    uShadowPass = NextUniformSlot();
+    uShadowPush = NextUniformSlot();
+    uBones = NextUniformSlot();
+    uSkinned = NextUniformSlot();
+    uAttach = NextUniformSlot();
+    uAttachMatrix = NextUniformSlot();
+    uReflectionClipOn = NextUniformSlot();
+    uReflectionClipZ = NextUniformSlot();
     for (int i = 0; i < 32; i++)
     {
-        char boneName[32];
-        snprintf(boneName, sizeof(boneName), "uBones[%d]", i);
-        uBoneLocs[i] = PortShader::Uniform(gl, sProgram, boneName);
+        uBoneLocs[i] = NextUniformSlot();
     }
-    uSkinned = PortShader::Uniform(gl, sProgram, "uSkinned");
-    uAttach = PortShader::Uniform(gl, sProgram, "uAttach");
-    uAttachMatrix = PortShader::Uniform(gl, sProgram, "uAttachMatrix");
-    uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
-    uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
-    PortPass3D::LookUpLight(gl, sProgram, &sLight);
     char sheetPaths[3][1024];
     SheetPaths(sheetPaths);
     for (int i = 0; i < 3; i++)
     {
-        sSheets[i] = PortMipTexture::Load(gl, sheetPaths[i]);
+        sSheets[i] = PortMipTexture::Load(sheetPaths[i]);
         if (sSheets[i].mLoaded)
         {
             fprintf(stderr, "[render3d] sheet %s: %dx%d\n", sheetPaths[i], sSheets[i].mWidth, sSheets[i].mHeight);
-#if defined(REG2_VK3D)
-            if (!sSheets[i].mPixels.empty())
-            {
-                PortVkModels::RegisterTexture(sSheets[i].mId, &sSheets[i].mPixels[0], sSheets[i].mWidth,
-                                              sSheets[i].mHeight, PortVkModels::kLinearMips);
-            }
-#endif
         }
     }
     {
         char detailPath[1024];
         DetailPath(detailPath);
-        sDetailTex = PortMipTexture::Load(gl, detailPath);
+        sDetailTex = PortMipTexture::Load(detailPath);
         if (sDetailTex.mLoaded)
         {
             fprintf(stderr, "[render3d] detail %s: %dx%d\n", detailPath, sDetailTex.mWidth, sDetailTex.mHeight);
-#if defined(REG2_VK3D)
-            if (!sDetailTex.mPixels.empty())
-            {
-                PortVkModels::RegisterTexture(sDetailTex.mId, &sDetailTex.mPixels[0], sDetailTex.mWidth,
-                                              sDetailTex.mHeight, PortVkModels::kLinearMips);
-            }
-#endif
         }
     }
-    gl.glGenVertexArrays(1, &sVao);
     sModels.resize(static_cast<size_t>(PortModels3D::Count()));
-
     sReady = true;
     return true;
 }
@@ -2445,51 +2290,6 @@ static void BlurPaintTexture(std::vector<unsigned int>& px, int w, int h, float 
 // a fixed 4x either stretches the bonnet or wastes memory on a bus across the street. Tiers of 2, 4 and 8, with
 // hysteresis at the boundaries so a car driving past does not rebuild its texture every frame. 0 means "leave the
 // sprite at the fixed scale" (REG2_3D_SPRITEUPSCALE=1 A/B, or no source dimensions yet).
-// Filtering of an uploaded sprite texture: the upscaled one is magnified linearly and mipmapped (the 4x/8x texel is
-// already smaller than a screen pixel), with anisotropy where the context has it so the flank and the roof stay
-// sharp at grazing angles; the native upload is the A/B path and stays pixel-exact.
-static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
-{
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, upscaled ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    if (upscaled)
-    {
-        // The upscaled texture is sampled at nearly 1:1 on a close car (its tier is chosen for that). The
-        // trilinear mip blend pulled in the next level as soon as the car was a few percent smaller than the
-        // upload, which is what softened the art; a half-level bias keeps the top level in use a little longer
-        // without aliasing, while distant cars still filter down the mip chain.
-        gl.glTexParameterf(GL_TEXTURE_2D, 0x8501, -0.5f); // GL_TEXTURE_LOD_BIAS
-    }
-    static bool sProbed;
-    static bool sAniso;
-    static float sMax = 1.0f;
-    if (!sProbed)
-    {
-        sProbed = true;
-        GLint numExtensions = 0;
-        gl.glGetIntegerv(GL_NUM_EXTENSIONS, &numExtensions);
-        for (GLint i = 0; i < numExtensions; i++)
-        {
-            const char* pName = reinterpret_cast<const char*>(gl.glGetStringi(GL_EXTENSIONS, i));
-            if (pName && (!strcmp(pName, "GL_EXT_texture_filter_anisotropic") ||
-                          !strcmp(pName, "GL_ARB_texture_filter_anisotropic")))
-            {
-                sAniso = true;
-                GLint maxAniso = 1;
-                gl.glGetIntegerv(0x84FF, &maxAniso); // GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT
-                sMax = static_cast<float>(maxAniso < 16 ? maxAniso : 16);
-                break;
-            }
-        }
-    }
-    if (sAniso && sMax > 1.0f && upscaled)
-    {
-        gl.glTexParameterf(GL_TEXTURE_2D, 0x84FE, sMax < 8.0f ? sMax : 8.0f); // GL_TEXTURE_MAX_ANISOTROPY_EXT
-    }
-}
-
 static SpriteTex* FindSpriteEntry(const void* pKey)
 {
     for (size_t i = 0; i < sSpriteTextures.size(); i++)
@@ -2998,7 +2798,7 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
 // Uploads one sprite's plan, rim and end textures from its stored original pixels at `scale` times the art's own
 // resolution (1 = the game's own pixels as they are). Called for the first upload and again whenever a car's
 // texture is resampled on the fly; the previous GL names are deleted first so the sprite slot stays one entry.
-static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale)
+static void UploadSpriteTextures(SpriteTex* pEntry, int scale)
 {
     if (!pEntry || pEntry->mSource.empty())
     {
@@ -3006,26 +2806,6 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     }
     sDbgUploads++;
     const int previousScale = pEntry->mScale;
-    if (pEntry->mId)
-    {
-        gl.glDeleteTextures(1, &pEntry->mId);
-        pEntry->mId = 0;
-    }
-    if (pEntry->mRimId)
-    {
-        gl.glDeleteTextures(1, &pEntry->mRimId);
-        pEntry->mRimId = 0;
-    }
-    if (pEntry->mEndId)
-    {
-        gl.glDeleteTextures(1, &pEntry->mEndId);
-        pEntry->mEndId = 0;
-    }
-    if (pEntry->mClassId)
-    {
-        gl.glDeleteTextures(1, &pEntry->mClassId);
-        pEntry->mClassId = 0;
-    }
     const int scaleUsed = scale < 1 ? 1 : scale;
     const bool upscaled = scaleUsed > 1;
     std::vector<unsigned int> scaled;
@@ -3049,16 +2829,14 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
             uploadW = w * scaleUsed;
             uploadH = h * scaleUsed;
         }
-        gl.glGenTextures(1, pId);
-        ModelBindTexture(gl, *pId);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pPixels);
-        gl.glGenerateMipmap(GL_TEXTURE_2D);
-        SetSpriteTexParams(gl, upscaled);
-#if defined(REG2_VK3D)
-        // The Vulkan model pass (V2) samples the same bytes with the same filter.
+        if (*pId == 0)
+        {
+            *pId = NewSyntheticTextureId();
+        }
+        // Turn 342: the Vulkan model pass samples the same bytes with the same filter (the entry keeps its key, so
+        // a resample at another tier replaces the pixels of the one registry entry).
         PortVkModels::RegisterTexture(*pId, pPixels, uploadW, uploadH,
                                       upscaled ? PortVkModels::kSpriteMips : PortVkModels::kNearest);
-#endif
     };
     upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId, true);
     if (!pEntry->mRimSource.empty() && pEntry->mRimW > 0)
@@ -3073,18 +2851,12 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     {
         // The class map stays at the art's own resolution: the shader samples it with NEAREST so a pixel's class
         // never bleeds into its neighbour.
-        gl.glGenTextures(1, &pEntry->mClassId);
-        ModelBindTexture(gl, pEntry->mClassId);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
-                        GL_UNSIGNED_BYTE, &pEntry->mClassSource[0]);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-#if defined(REG2_VK3D)
+        if (pEntry->mClassId == 0)
+        {
+            pEntry->mClassId = NewSyntheticTextureId();
+        }
         PortVkModels::RegisterTexture(pEntry->mClassId, &pEntry->mClassSource[0], pEntry->mSourceW,
                                       pEntry->mSourceH, PortVkModels::kNearest);
-#endif
     }
     pEntry->mScale = scaleUsed;
     if (getenv("REG2_3D_CARTEXDBG"))
@@ -3348,7 +3120,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     return pEntry;
 }
 
-GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, bool carPaint = false)
+GLuint SpriteTexture(const void* pKey, int wantedScale = 0, bool carPaint = false)
 {
     SpriteTex* pEntry = EnsureSpriteEntry(pKey, carPaint);
     if (!pEntry || pEntry->mSource.empty())
@@ -3359,7 +3131,7 @@ GLuint SpriteTexture(const GLFuncs& gl, const void* pKey, int wantedScale = 0, b
     const int target = wantedScale > 0 ? wantedScale : (needsUpload ? SpriteUpscale() : 0);
     if (target > 0 && (target != pEntry->mScale || pEntry->mNeedsUpload))
     {
-        UploadSpriteTextures(gl, pEntry, target);
+        UploadSpriteTextures(pEntry, target);
         pEntry->mNeedsUpload = false;
     }
     return pEntry->mId;
@@ -3877,16 +3649,11 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     return out;
 }
 
-static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
+static void UploadCarSheet(SpriteTex* pEntry, int scale)
 {
     if (!pEntry)
     {
         return;
-    }
-    if (pEntry->mSheetId)
-    {
-        gl.glDeleteTextures(1, &pEntry->mSheetId);
-        pEntry->mSheetId = 0;
     }
     int w = 0, h = 0;
     std::vector<unsigned int> pixels = BuildCarSheet(*pEntry, pEntry->mSheetPlanW, pEntry->mSheetPlanH,
@@ -3895,14 +3662,11 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
     {
         return;
     }
-    gl.glGenTextures(1, &pEntry->mSheetId);
-    ModelBindTexture(gl, pEntry->mSheetId);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-    gl.glGenerateMipmap(GL_TEXTURE_2D);
-    SetSpriteTexParams(gl, true);
-#if defined(REG2_VK3D)
+    if (pEntry->mSheetId == 0)
+    {
+        pEntry->mSheetId = NewSyntheticTextureId();
+    }
     PortVkModels::RegisterTexture(pEntry->mSheetId, &pixels[0], w, h, PortVkModels::kSpriteMips);
-#endif
     pEntry->mSheetScale = scale < 1 ? 1 : scale;
     pEntry->mSheetStale = false;
     if (getenv("REG2_3D_CARSHEETDBG"))
@@ -3929,7 +3693,7 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
 
 // The car's sheet texture: built once per sprite (and rebuilt when the tier or the car's footprint changes). Null
 // when the sprite cannot be read, and the caller falls back on the old plan path.
-static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, float planH, float modelTop)
+static GLuint CarSheetTexture(const void* pKey, float planW, float planH, float modelTop)
 {
     SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
     if (!pEntry || pEntry->mSource.empty())
@@ -3946,7 +3710,7 @@ static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, 
     const int scale = pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale();
     if (pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale)
     {
-        UploadCarSheet(gl, pEntry, scale);
+        UploadCarSheet(pEntry, scale);
     }
     return pEntry->mSheetId;
 }
@@ -5042,7 +4806,7 @@ int CurrentLightPass()
 // V2 of docs-3d/VULKAN-3D.md: snapshot one model draw for the Vulkan model pass. Everything the GL program has is
 // read back from the program itself (so the Vulkan pass sees the same material colour, bones, door hinge, plan
 // rectangle… the GL path computed) and the five texture units' bound ids are looked up in the registry.
-void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
+void CaptureModelDraw(int model, int mesh, int indexCount)
 {
     // REG2_3D_VKCAPDBG: how much of the capture is the driver round trips (the uniform readbacks and the texture
     // binding queries) — the frame path's GL capture loop is the frame's biggest cost on Windows (turn 332).
@@ -5178,7 +4942,7 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
 } // namespace
 #endif
 
-void Draw(const GLFuncs& gl)
+void Draw()
 {
     if (!sReady || sInstances.empty())
     {
@@ -5186,15 +4950,8 @@ void Draw(const GLFuncs& gl)
     }
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
-    if (dbg)
-    {
-        fprintf(stderr, "[modeldbg] start: err %d, program %u ok %d\n", (int)gl.glGetError(), sProgram.mId,
-                sProgram.mOk ? 1 : 0);
-    }
-    gl.glUseProgram(sProgram.mId);
-    PortPass3D::UploadLight(gl, sLight);
-    ModelUniform1f(gl, uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-    ModelUniform1f(gl, uReflectionClipZ, PortPass3D::ReflectionClipZ());
+    ModelUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+    ModelUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
     static bool sDbgLogged;
     if (!sDbgLogged && getenv("REG2_3D_MODELDBG"))
     {
@@ -5202,7 +4959,7 @@ void Draw(const GLFuncs& gl)
         for (size_t i = 0; i < sInstances.size(); i++)
         {
             const Instance& instance = sInstances[i];
-            BuildModel(gl, instance.mModel);
+            BuildModel(instance.mModel);
             const PortModels3D::Model* pModel = PortModels3D::Get(instance.mModel);
             size_t meshes = pModel ? pModel->mMeshes.size() : 0;
             size_t indices = 0;
@@ -5212,11 +4969,11 @@ void Draw(const GLFuncs& gl)
             }
             fprintf(stderr,
                     "[modeldbg] instance %zu: model %d at %.2f %.2f %.2f scale %.3f angle %.3f; meshes %zu gpu %zu, "
-                    "indices %zu, uv %d; uniforms off %.0f/%.0f/%.0f/%.0f/%.0f err %d\n",
+                    "indices %zu, uv %d; uniforms off %.0f/%.0f/%.0f/%.0f/%.0f\n",
                     i, instance.mModel, instance.mX, instance.mY, instance.mZ, instance.mScale, instance.mAngle, meshes,
                     sModels[static_cast<size_t>(instance.mModel)].mMeshes.size(), indices,
                     pModel ? (pModel->mHasUv ? 1 : 0) : -1, (float)uOffset, (float)uScale, (float)uAngle,
-                    (float)uColour, (float)uHasTexture, (int)gl.glGetError());
+                    (float)uColour, (float)uHasTexture);
             if (meshes > 0)
             {
                 const PortModels3D::Mesh& mesh0 = pModel->mMeshes[0];
@@ -5253,7 +5010,7 @@ void Draw(const GLFuncs& gl)
     // game does not shadow (mSpriteShadow false) stay out — unless a flat card asks for a shadow of its own
     // (AddFlatSprite's castsShadow: a picture laid flat that is still meant to be seen, raised off the floor). It
     // runs before the models, which is how the game's own layer is ordered too.
-    if (sSpriteProgram != 0)
+    if (sSpriteReady)
     {
         const bool depthPass = shadowPass || lampPass;
         // REG2_3D_NOSPRITECASTERS=1: comparison switch — the depth pass draws no sprite cards (what the 3D view did
@@ -5273,38 +5030,6 @@ void Draw(const GLFuncs& gl)
         }
         if (any)
         {
-            // A sprite card is one quad with one winding: any culling the depth pass arrived with threw every one of
-            // them away, so a fence, a sign or a pick-up cast no shadow at all. The cards and the models that follow
-            // both draw with culling off in a depth pass.
-            if (depthPass)
-            {
-                gl.glDisable(GL_CULL_FACE);
-            }
-            gl.glUseProgram(sSpriteProgram);
-            PortPass3D::UploadLight(gl, sSpriteLight);
-            gl.glUniform1f(sSpriteShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
-            gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-            gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
-            gl.glUniform1f(sSpriteEmissive, 0.0f);
-            gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
-            gl.glUniform1f(sSpriteSoft, 0.0f);
-            gl.glUniform1i(sSpriteSheet, 0);
-            gl.glBindSampler(0, 0);
-            gl.glBindSampler(1, 0);
-            gl.glBindSampler(7, 0);
-            ModelActiveTexture(gl, 0);
-            gl.glBindVertexArray(sSpriteVao);
-            gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-            gl.glEnableVertexAttribArray(0);
-            gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-            gl.glEnableVertexAttribArray(1);
-            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                     reinterpret_cast<const void*>(sizeof(float) * 2));
-            gl.glActiveTexture(GL_TEXTURE1);
-            ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowTexture());
-            gl.glActiveTexture(GL_TEXTURE7);
-            ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowNearTexture());
-            ModelActiveTexture(gl, 0);
             const PortPass3D::Camera& spriteCam = PortPass3D::GetCamera();
             for (size_t i = 0; i < sInstances.size(); i++)
             {
@@ -5347,91 +5072,34 @@ void Draw(const GLFuncs& gl)
                         continue;
                     }
                 }
-                const GLuint texture = SpriteTexture(gl, instance.mSpriteKey);
+                const GLuint texture = SpriteTexture(instance.mSpriteKey);
                 if (!texture)
                 {
                     continue;
                 }
-                ModelActiveTexture(gl, 0);
-                ModelBindTexture(gl, texture);
-                gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
-                gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
-                gl.glUniform1f(sSpriteAngle, instance.mAngle);
-                gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
-#if defined(REG2_VK3D)
-                if (PortVkModels::Capturing())
-                {
-                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                    CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
-                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f, white,
-                                      0, 1, 1);
-                }
-#endif
-                if (!PortPass3D::VulkanOnly())
-                {
-                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
-                }
+                ModelActiveTexture(0);
+                ModelBindTexture(texture);
+                const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
+                                  instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f, white,
+                                  0, 1, 1);
             }
-            gl.glBindVertexArray(0);
         }
     }
-    if (shadowPass || lampPass)
-    {
-        // A depth pass draws the models with culling off, so the map keeps the side that faces the light — the
-        // roof of a car, the shoulders of a body. Keeping the far side instead (what the front-face culling the
-        // sprite cards needed left behind) stored a depth a car's own height below its top, which shortened every
-        // vehicle shadow to a stub and dropped the greenhouse of a glass-canopy car out of the map entirely.
-        gl.glDisable(GL_CULL_FACE);
-    }
-    gl.glUseProgram(sProgram.mId);
-    PortPass3D::UploadLight(gl, sLight);
-    ModelUniform1f(gl, uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-    ModelUniform1f(gl, uReflectionClipZ, PortPass3D::ReflectionClipZ());
-    ModelUniform1f(gl, uShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
-    // Unit 1 is the sun's depth map for the lit pass; the sun's own pass must not have its target bound as a sampler.
-    // Units 2 and 3 are the rim textures (the flank and end bands of the sprite, bound per instance below).
-    gl.glUniform1i(uRimTex, 2);
-    gl.glUniform1i(uEndTex, 3);
-    // Unit 11, not 5: the top-down scene shader's light grid is on units 5 and 6 (kLightCellUnit/Unit in
-    // gl_renderer.cpp) and a texture left there fed the grid's texelFetch wild light counts — the detail texture on
-    // unit 5 hung the GPU the first time the top-down view took its grid path (nine lights on one primitive).
-    gl.glUniform1i(uDetail, 11);
-    // Unit 10, not 5: the class texture used to sit on the light grid's unit too.
-    gl.glUniform1i(uClassTex, 10);
-    gl.glBindSampler(5, 0);
-    gl.glBindSampler(1, 0);
-    gl.glBindSampler(2, 0);
-    gl.glBindSampler(3, 0);
-    gl.glActiveTexture(GL_TEXTURE1);
-    ModelBindTexture(gl, shadowPass ? 0 : PortPass3D::ShadowTexture());
-    // Unit 4: the lamp's own depth map (unit 1 is the sun's, 2 and 3 the sprite bands).
-    gl.glBindSampler(4, 0);
-    gl.glActiveTexture(GL_TEXTURE4);
-    ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::LampShadowTexture());
-    // Unit 7: the near sun map (the 3D view's tight cascade; zero in the depth passes and top-down).
-    gl.glBindSampler(7, 0);
-    gl.glActiveTexture(GL_TEXTURE7);
-    ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::ShadowNearTexture());
-    ModelActiveTexture(gl, 0);
-    gl.glBindSampler(0, 0);
-    if (dbg)
-    {
-        fprintf(stderr, "[modeldbg] after use/upload: err %d\n", (int)gl.glGetError());
-    }
-    // A body close to the eye fades out of the way (uFade) instead of vanishing in one frame. That needs the pass to
-    // blend — the shader hands the fade out as the pixel's alpha — and the sun's depth pass, which writes no colour
-    // at all, stays opaque.
-    if (!shadowPass)
-    {
-        gl.glEnable(GL_BLEND);
-        gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
-    }
-    gl.glBindVertexArray(sVao);
+    // A depth pass draws the models with culling off, so the map keeps the side that faces the light — the roof of a
+    // car, the shoulders of a body (the Vulkan depth pipelines carry that state: BuildModelPipeline and the sprite
+    // pipelines).
+    ModelUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+    ModelUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
+    ModelUniform1f(uShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
+    // The texture units the model program samples: 0 the sheet or plan sprite (bound per instance below), 2 and 3
+    // the rim and end strips, 10 the class map, 11 the detail texture (bound once per frame below).
+    ModelActiveTexture(0);
     // The viewport height feeds the on-the-fly car texture scale (CarTextureScale): how many screen pixels a cell
     // spans at the car's distance is what decides how much texel density its sprite needs.
-    GLint viewport[4] = {0, 0, 0, 0};
-    gl.glGetIntegerv(GL_VIEWPORT, viewport);
-    const int viewportH = viewport[3] > 0 ? viewport[3] : 0;
+    int viewportW = 0;
+    int viewportH = 0;
+    PortPass3D::ScreenSize(&viewportW, &viewportH);
     const bool colorPass = !shadowPass && !lampPass;
     static const bool sSpriteTexture = getenv("REG2_3D_SPRITETEX") != NULL;
     static const bool sPlanTexture = getenv("REG2_3D_NOPLANTEX") == NULL;
@@ -5513,7 +5181,7 @@ void Draw(const GLFuncs& gl)
             }
             if (tier > 0 && (pEntry->mId == 0 || tier != pEntry->mScale))
             {
-                UploadSpriteTextures(gl, pEntry, tier);
+                UploadSpriteTextures(pEntry, tier);
             }
         }
     }
@@ -5525,14 +5193,14 @@ void Draw(const GLFuncs& gl)
     for (size_t i = 0; i < sInstances.size(); i++)
     {
         const Instance& instance = sInstances[i];
-        BuildModel(gl, instance.mModel);
+        BuildModel(instance.mModel);
         if (instance.mModel < 0 || static_cast<size_t>(instance.mModel) >= sModels.size())
         {
             continue;
         }
         const GpuModel& gpu = sModels[static_cast<size_t>(instance.mModel)];
         const PortModels3D::Model* pModel = PortModels3D::Get(instance.mModel);
-        ModelUniform1f(gl, uAttach, 0.0f);
+        ModelUniform1f(uAttach, 0.0f);
         if (casterCull)
         {
             const float dx = instance.mX - cullCentre.mX;
@@ -5631,26 +5299,26 @@ void Draw(const GLFuncs& gl)
                     // the body's, so the model's top is capped at its own width (build_car.py does the same).
                     const float sheetTop =
                         instance.mPlanWidth > 0.0f && modelTop > instance.mPlanWidth ? instance.mPlanWidth : modelTop;
-                    sprite = CarSheetTexture(gl, instance.mPlanKey, instance.mPlanWidth, instance.mPlanHeight,
+                    sprite = CarSheetTexture(instance.mPlanKey, instance.mPlanWidth, instance.mPlanHeight,
                                              sheetTop);
                     carSheet = sprite != 0;
                 }
                 if (!carSheet)
                 {
-                    sprite = SpriteTexture(gl, instance.mPlanKey, 0, true);
+                    sprite = SpriteTexture(instance.mPlanKey, 0, true);
                 }
             }
             else if (sSpriteTexture && instance.mSpriteKey)
             {
-                sprite = SpriteTexture(gl, instance.mSpriteKey);
+                sprite = SpriteTexture(instance.mSpriteKey);
             }
         }
         const bool planActive = sprite && instance.mPlanKey && !carSheet;
-        ModelUniform1f(gl, uPlanTex, planActive ? 1.0f : 0.0f);
+        ModelUniform1f(uPlanTex, planActive ? 1.0f : 0.0f);
         const GLuint classTex = planActive ? FindSpriteClass(instance.mPlanKey) : 0;
-        ModelActiveTexture(gl, 10);
-        ModelBindTexture(gl, classTex);
-        ModelActiveTexture(gl, 0);
+        ModelActiveTexture(10);
+        ModelBindTexture(classTex);
+        ModelActiveTexture(0);
         // The rim textures of the same sprite (the bands just inside its silhouette): the flanks and the ends of
         // the model sample them instead of the plan. Texture units 2 and 3; unit 0 is the sprite, unit 1 the shadow.
         static const bool sRimOn = getenv("REG2_3D_NORIM") == NULL;
@@ -5661,17 +5329,17 @@ void Draw(const GLFuncs& gl)
         }
         const bool rimReady = bands.mRim && bands.mEnd && bands.mRimColumns > 0.0f && bands.mEndRear > 0.0f &&
                               bands.mEndFront > 0.0f;
-        ModelUniform1f(gl, uRimOn, rimReady ? 1.0f : 0.0f);
-        ModelUniform3f(gl, uRimBand, rimReady ? bands.mRimColumns : 1.0f, rimReady ? bands.mEndRear : 1.0f,
+        ModelUniform1f(uRimOn, rimReady ? 1.0f : 0.0f);
+        ModelUniform3f(uRimBand, rimReady ? bands.mRimColumns : 1.0f, rimReady ? bands.mEndRear : 1.0f,
                        rimReady ? bands.mEndFront : 1.0f);
-        gl.glActiveTexture(GL_TEXTURE2);
-        ModelBindTexture(gl, rimReady ? bands.mRim : 0);
-        gl.glActiveTexture(GL_TEXTURE3);
-        ModelBindTexture(gl, rimReady ? bands.mEnd : 0);
+        ModelActiveTexture(2);
+        ModelBindTexture(rimReady ? bands.mRim : 0);
+        ModelActiveTexture(3);
+        ModelBindTexture(rimReady ? bands.mEnd : 0);
         // Our own detail texture (the bumper bar's rubber): unit 11 keeps clear of the top-down light grid's units.
-        ModelActiveTexture(gl, 11);
-        ModelBindTexture(gl, sDetailTex.mLoaded ? sDetailTex.mId : 0);
-        ModelActiveTexture(gl, 0);
+        ModelActiveTexture(11);
+        ModelBindTexture(sDetailTex.mLoaded ? sDetailTex.mId : 0);
+        ModelActiveTexture(0);
         // The sprite mapping the shader runs: the sprite's own opaque rectangle (from its pixels) and the car's
         // footprint and height (from the game's car table and the model's bounds). Set per instance, before the
         // material loop picks which materials are paint.
@@ -5681,18 +5349,18 @@ void Draw(const GLFuncs& gl)
         {
             FindSpriteTexture(instance.mPlanKey, nullptr, planRect, planTexel);
         }
-        ModelUniform4f(gl, uPlanRect, planRect[0], planRect[1], planRect[2], planRect[3]);
-        ModelUniform2f(gl, uPlanTexel, planTexel[0], planTexel[1]);
-        ModelUniform3f(gl, uPlanSize, instance.mPlanWidth, instance.mPlanHeight, modelTop);
+        ModelUniform4f(uPlanRect, planRect[0], planRect[1], planRect[2], planRect[3]);
+        ModelUniform2f(uPlanTexel, planTexel[0], planTexel[1]);
+        ModelUniform3f(uPlanSize, instance.mPlanWidth, instance.mPlanHeight, modelTop);
         // With the sheet the paint is in the texture (AnalyzeCarSpritePaint flattened the sprite's paint already):
         // uPaint stays zero so neither the old no-band mix nor the shader lacquer touches the sampled texel.
         if (carSheet)
         {
-            ModelUniform3f(gl, uPaint, 0.0f, 0.0f, 0.0f);
+            ModelUniform3f(uPaint, 0.0f, 0.0f, 0.0f);
         }
         else
         {
-            ModelUniform3f(gl, uPaint, instance.mCarColours[0][0], instance.mCarColours[0][1], instance.mCarColours[0][2]);
+            ModelUniform3f(uPaint, instance.mCarColours[0][0], instance.mCarColours[0][1], instance.mCarColours[0][2]);
         }
         // The body's dents: the game's own damage bits name the corner that was hit (CarDeltaBitsEnum:
         // BottomRightDamage_2 = front-left, BottomLeftDamage_3 = front-right, TopRightDamage_1 = rear-left,
@@ -5722,22 +5390,22 @@ void Draw(const GLFuncs& gl)
             dentFL = fl;
             dentRR = rr;
             dentRL = rl;
-            ModelUniform1f(gl, uWreck, instance.mWreck);
-            ModelUniform1f(gl, uCrack, (pModel && pModel->mKind == 0 && (bits & (1u << 4))) ? 1.0f : 0.0f);
+            ModelUniform1f(uWreck, instance.mWreck);
+            ModelUniform1f(uCrack, (pModel && pModel->mKind == 0 && (bits & (1u << 4))) ? 1.0f : 0.0f);
         }
         if (sprite)
         {
-            ModelActiveTexture(gl, 0);
-            ModelBindTexture(gl, sprite);
+            ModelActiveTexture(0);
+            ModelBindTexture(sprite);
         }
         const bool textured = sprite != 0 || hasSheet;
         if (hasSheet && !sprite)
         {
-            ModelActiveTexture(gl, 0);
-            ModelBindTexture(gl, sSheets[sheet].mId);
+            ModelActiveTexture(0);
+            ModelBindTexture(sSheets[sheet].mId);
         }
         // 2 = the leaf atlas: the shader cuts foliage cards by alpha in the depth pass as well as the colour pass.
-        ModelUniform1f(gl, uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
+        ModelUniform1f(uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
         // A pedestrian walks: the joints move with a cycle timed from the clock, and every body is a little out of
         // step with its neighbour.
         float bones[32 * 16];
@@ -5756,19 +5424,19 @@ void Draw(const GLFuncs& gl)
                                    instance.mClimbT, instance.mShock);
             haveHand = boneCount > 0;
         }
-        ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
+        ModelUniform1f(uSkinned, boneCount > 0 ? 1.0f : 0.0f);
         if (boneCount > 0)
         {
-            ModelUniformMatrix4fv(gl, uBones, boneCount, GL_FALSE, bones);
+            ModelUniformMatrix4fv(uBones, boneCount, GL_FALSE, bones);
         }
-        ModelUniform3f(gl, uOffset, instance.mX, instance.mY, instance.mZ);
-        ModelUniform1f(gl, uScale, instance.mScale);
-        ModelUniform1f(gl, uAngle, instance.mAngle);
-        ModelUniform2f(gl, uTilt, instance.mTilt[0], instance.mTilt[1]);
-        ModelUniform1f(gl, uProne, instance.mProne ? instance.mFall * 1.5707963f * (instance.mProneDir ? -1.0f : 1.0f)
+        ModelUniform3f(uOffset, instance.mX, instance.mY, instance.mZ);
+        ModelUniform1f(uScale, instance.mScale);
+        ModelUniform1f(uAngle, instance.mAngle);
+        ModelUniform2f(uTilt, instance.mTilt[0], instance.mTilt[1]);
+        ModelUniform1f(uProne, instance.mProne ? instance.mFall * 1.5707963f * (instance.mProneDir ? -1.0f : 1.0f)
                                                 : 0.0f);
         // A pedestrian wears its sprite's own (already lit) palette; a car and the props are lit by the street.
-        ModelUniform1f(gl, uSelfLit, pModel && pModel->mKind == 1 ? 0.62f : 0.0f);
+        ModelUniform1f(uSelfLit, pModel && pModel->mKind == 1 ? 0.62f : 0.0f);
         // How far out into the game's own drawing range this body stands: 1 at the near end, 0 at the far edge, where
         // the game stops drawing its sprite and the model would otherwise vanish in one frame. Close in, a body also
         // fades out of the way: with the boom squeezed against a wall the camera ends up inside the character and he
@@ -5780,7 +5448,7 @@ void Draw(const GLFuncs& gl)
             nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
-        ModelUniform1f(gl, uFade, nearFade);
+        ModelUniform1f(uFade, nearFade);
         if (colorPass && sFadeDbg)
         {
             static float sMin = 1e9f, sMax;
@@ -6033,7 +5701,7 @@ void Draw(const GLFuncs& gl)
                 // standing out of the roof rails and the bonnet, turn 253). Pushed inside the body, a pane over
                 // paint never reaches the map ahead of the paint, while a canopy that IS the body's surface — the
                 // bubble, the teardrop/Schmidt, the beetle dome — casts its own silhouette.
-                ModelUniform1f(gl, uShadowPush, (carGlass && (shadowPass || lampPass)) ? glassPush : 0.0f);
+                ModelUniform1f(uShadowPush, (carGlass && (shadowPass || lampPass)) ? glassPush : 0.0f);
                 if (pModel->mKind == 0 && material.mName && strstr(material.mName, "paint") != nullptr)
                 {
                     // Lacquer: a glossier, tighter highlight than a matte surface, on top of the metallic sheen the
@@ -6085,7 +5753,7 @@ void Draw(const GLFuncs& gl)
                     }
                 }
             }
-            ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
+            ModelUniform3f(uColour, colour[0], colour[1], colour[2]);
             // The glow belongs to the object's handset material only (slot 3), never to its frame, body or sign.
             float glow = 0.0f;
             float glowColour[3] = {1.0f, 0.45f, 0.14f};
@@ -6139,7 +5807,7 @@ void Draw(const GLFuncs& gl)
                 {
                     colour[c] *= 0.42f;
                 }
-                ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
+                ModelUniform3f(uColour, colour[0], colour[1], colour[2]);
             }
             else if (beaconMat)
             {
@@ -6178,21 +5846,21 @@ void Draw(const GLFuncs& gl)
                 {
                     colour[c] *= 0.14f + 0.86f * glow;
                 }
-                ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
+                ModelUniform3f(uColour, colour[0], colour[1], colour[2]);
             }
-            ModelUniform1f(gl, uGlow, glow);
-            ModelUniform3f(gl, uGlowColour, glowColour[0], glowColour[1], glowColour[2]);
+            ModelUniform1f(uGlow, glow);
+            ModelUniform3f(uGlowColour, glowColour[0], glowColour[1], glowColour[2]);
             // The painted panels wear the sprite's plan (the mask in the shader decides which pixels are lacquer);
             // the glass is the material's own tint and reads nothing of the picture. The tyres, rims, chrome and
             // lamps keep their own materials, painted from the sprite's dark and bright palette entries.
-            ModelUniform1f(gl, uPlanPaint,
+            ModelUniform1f(uPlanPaint,
                            (pModel && pModel->mKind == 0 && planActive && range.mMaterial >= 0 &&
                             static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
                             pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName[0] &&
                             strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "paint") != nullptr)
                                ? 1.0f
                                : 0.0f);
-            ModelUniform1f(gl, uDamage, instance.mDamage);
+            ModelUniform1f(uDamage, instance.mDamage);
             // The crush belongs to the bodywork: a tyre or a rim inside the crushed corner would be pulled away from
             // its own wheel arch, so the wheels keep their shape and the wing folds around them.
             const bool wheelMat = pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
@@ -6202,10 +5870,10 @@ void Draw(const GLFuncs& gl)
                                        nullptr ||
                                    strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "rim") !=
                                        nullptr);
-            ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
+            ModelUniform4f(uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
-            ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
-            ModelUniform1f(gl, uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
+            ModelUniform1f(uGlass, carGlass ? 1.0f : 0.0f);
+            ModelUniform1f(uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
             // Cloth detail: the fabric slots of a pedestrian (shirt, pants, sleeve, vest, gear) at full strength, the
             // shoes a little, and nothing on skin, hair or the eyes.
             {
@@ -6234,7 +5902,7 @@ void Draw(const GLFuncs& gl)
                         cloth = 0.22f;
                     }
                 }
-                ModelUniform1f(gl, uCloth, cloth);
+                ModelUniform1f(uCloth, cloth);
             }
             // The game's own lamp bits (FrontRightHeadlight_6, FrontLeftHeadlight_23, BottomLeftRoofLight_15) on the
             // translucent materials — the glass and the lenses.
@@ -6258,13 +5926,13 @@ void Draw(const GLFuncs& gl)
                         lampBroken = (instance.mDamageBits & ((1u << 2) | (1u << 3))) != 0u;
                     }
                 }
-                ModelUniform1f(gl, uLampBroken, lampBroken ? 1.0f : 0.0f);
+                ModelUniform1f(uLampBroken, lampBroken ? 1.0f : 0.0f);
             }
-            ModelUniform1f(gl, uSpecStrength, spec);
-            ModelUniform1f(gl, uShininess, shininess);
+            ModelUniform1f(uSpecStrength, spec);
+            ModelUniform1f(uShininess, shininess);
             // A bumper bar reads our own rubber texture through the model's own uv (nothing of the sprite), and only
             // while that texture loaded: without it the bar falls back to the plan like the rest of the body.
-            ModelUniform1f(gl, uBumper, bumperMat && sDetailTex.mLoaded ? 1.0f : 0.0f);
+            ModelUniform1f(uBumper, bumperMat && sDetailTex.mLoaded ? 1.0f : 0.0f);
             // Metallic lacquer on a car's painted panels only (the body, the doors, the turret): glass is already a
             // different branch of the shader, and rubber, chrome and lamps keep their own looks.
             {
@@ -6288,68 +5956,33 @@ void Draw(const GLFuncs& gl)
                         metal = 1.9f;
                     }
                 }
-                ModelUniform1f(gl, uMetal, sNoMetal ? 0.0f : metal);
+                ModelUniform1f(uMetal, sNoMetal ? 0.0f : metal);
             }
             // A door panel: swung out by the open fraction the game's own Car_Door keeps. The hinge and the side are
             // the mesh's own (BuildModel), so the same code opens every door of every model.
             if (range.mDoor >= 0)
             {
-                ModelUniform1f(gl, uDoorAngle, instance.mDoors[range.mDoor & 3] * range.mDoorSide * 1.30f);
-                ModelUniform2f(gl, uDoorHinge, range.mDoorHinge[0], range.mDoorHinge[1]);
-                ModelUniform1f(gl, uDoorLift, range.mLift ? 1.0f : 0.0f);
+                ModelUniform1f(uDoorAngle, instance.mDoors[range.mDoor & 3] * range.mDoorSide * 1.30f);
+                ModelUniform2f(uDoorHinge, range.mDoorHinge[0], range.mDoorHinge[1]);
+                ModelUniform1f(uDoorLift, range.mLift ? 1.0f : 0.0f);
             }
             else
             {
-                ModelUniform1f(gl, uDoorAngle, 0.0f);
-                ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
-                ModelUniform1f(gl, uDoorLift, 0.0f);
+                ModelUniform1f(uDoorAngle, 0.0f);
+                ModelUniform2f(uDoorHinge, 0.0f, 0.0f);
+                ModelUniform1f(uDoorLift, 0.0f);
             }
             if (range.mTurret)
             {
-                ModelUniform1f(gl, uTurretAngle, instance.mTurretAngle);
-                ModelUniform2f(gl, uTurretPivot, range.mTurretPivot[0], range.mTurretPivot[1]);
+                ModelUniform1f(uTurretAngle, instance.mTurretAngle);
+                ModelUniform2f(uTurretPivot, range.mTurretPivot[0], range.mTurretPivot[1]);
             }
             else
             {
-                ModelUniform1f(gl, uTurretAngle, 0.0f);
-                ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
+                ModelUniform1f(uTurretAngle, 0.0f);
+                ModelUniform2f(uTurretPivot, 0.0f, 0.0f);
             }
-            gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-            gl.glEnableVertexAttribArray(0);
-            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-            gl.glEnableVertexAttribArray(1);
-            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 3));
-            gl.glEnableVertexAttribArray(2);
-            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 6));
-            gl.glEnableVertexAttribArray(3);
-            gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 8));
-            gl.glEnableVertexAttribArray(4);
-            gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 12));
-            gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
-#if defined(REG2_VK3D)
-            if (PortVkModels::Capturing())
-            {
-                CaptureModelDraw(gl, instance.mModel, static_cast<int>(m), range.mIndexCount);
-            }
-#endif
-            const int before = dbg ? (int)gl.glGetError() : 0;
-            if (!PortPass3D::VulkanOnly())
-            {
-                gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
-            }
-            if (dbg)
-            {
-                const int after = (int)gl.glGetError();
-                if (before || after)
-                {
-                    fprintf(stderr, "[modeldbg] mesh %zu: count %d err before %d after %d\n", m, range.mIndexCount,
-                            before, after);
-                }
-            }
+            CaptureModelDraw(instance.mModel, static_cast<int>(m), range.mIndexCount);
         }
         // The gun in the hand: the weapon model hangs off the right hand's joint, so it follows the arm as the body
         // carries it, raises it to aim and fires. It goes through the same program as the body, with the hand's own
@@ -6359,34 +5992,34 @@ void Draw(const GLFuncs& gl)
             const int weaponModel = PortModels3D::FindWeapon(instance.mWeaponModel);
             if (weaponModel >= 0)
             {
-                BuildModel(gl, weaponModel);
+                BuildModel(weaponModel);
                 const PortModels3D::Model* pWeapon = PortModels3D::Get(weaponModel);
                 if (pWeapon && static_cast<size_t>(weaponModel) < sModels.size())
                 {
                     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
-                    ModelUniform1f(gl, uAttach, 1.0f);
-                    ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE, handMatrix);
-                    ModelUniform1f(gl, uHasTexture, 0.0f);
-                    ModelUniform1f(gl, uPlanTex, 0.0f);
-                    ModelUniform1f(gl, uPlanPaint, 0.0f);
-                    ModelUniform1f(gl, uCloth, 0.0f);
-                    ModelUniform1f(gl, uGrime, 0.0f);
-                    ModelUniform1f(gl, uGlass, 0.0f);
-                    ModelUniform1f(gl, uGlow, 0.0f);
-                    ModelUniform1f(gl, uDamage, 0.0f);
-                    ModelUniform1f(gl, uLampBroken, 0.0f);
-                    ModelUniform1f(gl, uBumper, 0.0f);
-                    ModelUniform1f(gl, uMetal, 0.0f);
-                    ModelUniform1f(gl, uSelfLit, 0.0f);
-                    ModelUniform1f(gl, uProne, 0.0f);
-                    ModelUniform4f(gl, uDent, 0.0f, 0.0f, 0.0f, 0.0f);
-                    ModelUniform1f(gl, uWreck, 0.0f);
-                    ModelUniform1f(gl, uCrack, 0.0f);
-                    ModelUniform1f(gl, uDoorAngle, 0.0f);
-                    ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
-                    ModelUniform1f(gl, uDoorLift, 0.0f);
-                    ModelUniform1f(gl, uTurretAngle, 0.0f);
-                    ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
+                    ModelUniform1f(uAttach, 1.0f);
+                    ModelUniformMatrix4fv(uAttachMatrix, 1, GL_FALSE, handMatrix);
+                    ModelUniform1f(uHasTexture, 0.0f);
+                    ModelUniform1f(uPlanTex, 0.0f);
+                    ModelUniform1f(uPlanPaint, 0.0f);
+                    ModelUniform1f(uCloth, 0.0f);
+                    ModelUniform1f(uGrime, 0.0f);
+                    ModelUniform1f(uGlass, 0.0f);
+                    ModelUniform1f(uGlow, 0.0f);
+                    ModelUniform1f(uDamage, 0.0f);
+                    ModelUniform1f(uLampBroken, 0.0f);
+                    ModelUniform1f(uBumper, 0.0f);
+                    ModelUniform1f(uMetal, 0.0f);
+                    ModelUniform1f(uSelfLit, 0.0f);
+                    ModelUniform1f(uProne, 0.0f);
+                    ModelUniform4f(uDent, 0.0f, 0.0f, 0.0f, 0.0f);
+                    ModelUniform1f(uWreck, 0.0f);
+                    ModelUniform1f(uCrack, 0.0f);
+                    ModelUniform1f(uDoorAngle, 0.0f);
+                    ModelUniform2f(uDoorHinge, 0.0f, 0.0f);
+                    ModelUniform1f(uDoorLift, 0.0f);
+                    ModelUniform1f(uTurretAngle, 0.0f);
+                    ModelUniform2f(uTurretPivot, 0.0f, 0.0f);
                     for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
                     {
                         const GpuMesh& range = weaponGpu.mMeshes[m];
@@ -6407,38 +6040,12 @@ void Draw(const GLFuncs& gl)
                                 shininess = 72.0f;
                             }
                         }
-                        ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
-                        ModelUniform1f(gl, uSpecStrength, spec);
-                        ModelUniform1f(gl, uShininess, shininess);
-                        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                        gl.glEnableVertexAttribArray(0);
-                        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(0));
-                        gl.glEnableVertexAttribArray(1);
-                        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 3));
-                        gl.glEnableVertexAttribArray(2);
-                        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 6));
-                        gl.glEnableVertexAttribArray(3);
-                        gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 8));
-                        gl.glEnableVertexAttribArray(4);
-                        gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 12));
-                        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
-#if defined(REG2_VK3D)
-                        if (PortVkModels::Capturing())
-                        {
-                            CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
-                        }
-#endif
-                        if (!PortPass3D::VulkanOnly())
-                        {
-                            gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
-                        }
+                        ModelUniform3f(uColour, colour[0], colour[1], colour[2]);
+                        ModelUniform1f(uSpecStrength, spec);
+                        ModelUniform1f(uShininess, shininess);
+                        CaptureModelDraw(weaponModel, static_cast<int>(m), range.mIndexCount);
                     }
-                    ModelUniform1f(gl, uAttach, 0.0f);
+                    ModelUniform1f(uAttach, 0.0f);
                 }
             }
         }
@@ -6447,7 +6054,7 @@ void Draw(const GLFuncs& gl)
     // the overlapping frames join into a continuous jet from the muzzle instead of dark cut-out cards covering the
     // shooter. Depth test keeps them behind walls and bodies in front of them; they write no depth so the puffs
     // add up instead of occluding each other.
-    if (!shadowPass && !lampPass && sSpriteProgram != 0)
+    if (!shadowPass && !lampPass && sSpriteReady)
     {
         bool anyFlame = false;
         for (size_t i = 0; i < sInstances.size(); i++)
@@ -6460,26 +6067,7 @@ void Draw(const GLFuncs& gl)
         }
         if (anyFlame)
         {
-            gl.glUseProgram(sSpriteProgram);
-            PortPass3D::UploadLight(gl, sSpriteLight);
-            gl.glUniform1f(sSpriteShadowPass, 0.0f);
-            gl.glUniform1f(sSpriteEmissive, 1.0f);
-            gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
-            gl.glUniform1f(sSpriteSoft, 0.0f);
-            gl.glUniform1i(sSpriteSheet, 0);
-            gl.glBindSampler(0, 0);
-            ModelActiveTexture(gl, 0);
-            gl.glBindVertexArray(sSpriteVao);
-            gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-            gl.glEnableVertexAttribArray(0);
-            gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-            gl.glEnableVertexAttribArray(1);
-            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                     reinterpret_cast<const void*>(sizeof(float) * 2));
-            gl.glEnable(GL_DEPTH_TEST);
-            gl.glDepthMask(GL_FALSE);
-            gl.glEnable(GL_BLEND);
-            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE);
+            ModelActiveTexture(0);
             for (size_t i = 0; i < sInstances.size(); i++)
             {
                 const Instance& instance = sInstances[i];
@@ -6487,77 +6075,39 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                const GLuint texture = SpriteTexture(gl, instance.mSpriteKey);
+                const GLuint texture = SpriteTexture(instance.mSpriteKey);
                 if (!texture)
                 {
                     continue;
                 }
-                ModelActiveTexture(gl, 0);
-                ModelBindTexture(gl, texture);
-                gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
-                gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
-                gl.glUniform1f(sSpriteAngle, instance.mAngle);
-                gl.glUniform1f(sSpriteFlat, instance.mFlat ? 1.0f : 0.0f);
-#if defined(REG2_VK3D)
-                if (PortVkModels::Capturing())
-                {
-                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-                    CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
-                                      instance.mSpriteHeight, instance.mAngle, instance.mFlat, 1.0f, 0.0f, white, 1,
-                                      0, 1);
-                }
-#endif
-                if (!PortPass3D::VulkanOnly())
-                {
-                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
-                }
+                ModelActiveTexture(0);
+                ModelBindTexture(texture);
+                const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
+                                  instance.mSpriteHeight, instance.mAngle, instance.mFlat, 1.0f, 0.0f, white, 1,
+                                  0, 1);
             }
-            gl.glDepthMask(GL_TRUE);
-            gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-            gl.glUniform1f(sSpriteEmissive, 0.0f);
         }
     }
     // The port's own 3D particle effects (smoke, fire, sparks, water spray, flashes): soft tinted billboards with
     // procedural textures, alpha-blended smoke first and the additive fire/sparks over it, neither writing depth.
-    if (!shadowPass && !lampPass && sSpriteProgram != 0 && !sEffects.empty())
+    if (!shadowPass && !lampPass && sSpriteReady && !sEffects.empty())
     {
-        EnsureEffectTextures(gl);
-        gl.glUseProgram(sSpriteProgram);
-        PortPass3D::UploadLight(gl, sSpriteLight);
-        gl.glUniform1f(sSpriteShadowPass, 0.0f);
-        gl.glUniform1f(sSpriteReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
-        gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
-        gl.glUniform1i(sSpriteSheet, 0);
-        gl.glUniform1f(sSpriteSoft, 1.0f);
-        gl.glBindSampler(0, 0);
-        ModelActiveTexture(gl, 0);
-        gl.glBindVertexArray(sSpriteVao);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
-        gl.glEnableVertexAttribArray(0);
-        gl.glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<const void*>(0));
-        gl.glEnableVertexAttribArray(1);
-        gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
-                                 reinterpret_cast<const void*>(sizeof(float) * 2));
-        gl.glEnable(GL_DEPTH_TEST);
-        gl.glDepthMask(GL_FALSE);
-        gl.glEnable(GL_BLEND);
+        EnsureEffectTextures();
+        ModelActiveTexture(0);
         static const bool sNoEffects = getenv("REG2_3D_NOFX") != NULL;
         for (int pass = 0; pass < 2 && !sNoEffects; pass++)
         {
             const bool additive = pass == 1;
-            gl.glBlendFunc(GL_SRC_ALPHA, additive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
-            gl.glUniform1f(sSpriteEmissive, additive ? 1.0f : 0.0f);
             GLuint bound = 0;
             for (int over = 0; over < 2; over++)
             {
                 // The quads that keep the depth test first, then the ones drawn over the bodies without it.
                 if (over == 0)
                 {
-                    gl.glEnable(GL_DEPTH_TEST);
                 }
                 else
                 {
-                    gl.glDisable(GL_DEPTH_TEST);
                 }
                 for (size_t i = 0; i < sEffects.size(); i++)
                 {
@@ -6573,41 +6123,17 @@ void Draw(const GLFuncs& gl)
                     }
                     if (texture != bound)
                     {
-                        ModelBindTexture(gl, texture);
+                        ModelBindTexture(texture);
                         bound = texture;
                     }
-                    gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);
-                    gl.glUniform2f(sSpriteSize, e.mW, e.mH);
-                    gl.glUniform1f(sSpriteAngle, e.mAngle);
-                    gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
-                    gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
-#if defined(REG2_VK3D)
-                    if (PortVkModels::Capturing())
-                    {
-                        CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, e.mW, e.mH, e.mAngle, e.mFlat,
-                                          additive ? 1.0f : 0.0f, 1.0f, e.mColour, additive ? 1 : 0, 0, over == 0 ? 1 : 0);
-                    }
-#endif
-                    if (!PortPass3D::VulkanOnly())
-                    {
-                        gl.glDrawArrays(GL_TRIANGLES, 0, 6);
-                    }
+                    CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, e.mW, e.mH, e.mAngle, e.mFlat,
+                                      additive ? 1.0f : 0.0f, 1.0f, e.mColour, additive ? 1 : 0, 0, over == 0 ? 1 : 0);
                 }
             }
         }
-        gl.glEnable(GL_DEPTH_TEST);
-        gl.glDepthMask(GL_TRUE);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-        gl.glUniform1f(sSpriteSoft, 0.0f);
-        gl.glUniform1f(sSpriteEmissive, 0.0f);
-        gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
     }
-    gl.glBindVertexArray(0);
-    gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, 0);
     if (!shadowPass)
     {
-        gl.glDisable(GL_BLEND);
-        gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     }
 }
 
@@ -6660,13 +6186,13 @@ int CarShadowCount()
     return static_cast<int>(sCarShadowCommitted.size());
 }
 
-void DrawCarShadows(const GLFuncs& gl)
+void DrawCarShadows()
 {
     if (sCarShadowCommitted.empty())
     {
         return;
     }
-    if (!Ensure(gl) || !sReady)
+    if (!Ensure() || !sReady)
     {
         return;
     }
@@ -6708,7 +6234,7 @@ void DrawCarShadows(const GLFuncs& gl)
     }
     const bool savedCarShadowDraw = sCarShadowDraw;
     sCarShadowDraw = true;
-    Draw(gl);
+    Draw();
     sCarShadowDraw = savedCarShadowDraw;
     sInstances.swap(saved);
 }
@@ -6766,13 +6292,13 @@ int PedShadowCount()
     return static_cast<int>(sPedShadowCommitted.size());
 }
 
-void DrawPedShadows(const GLFuncs& gl)
+void DrawPedShadows()
 {
     if (sPedShadowCommitted.empty())
     {
         return;
     }
-    if (!Ensure(gl) || !sReady)
+    if (!Ensure() || !sReady)
     {
         return;
     }
@@ -6795,7 +6321,7 @@ void DrawPedShadows(const GLFuncs& gl)
     }
     const bool savedCarShadowDraw = sCarShadowDraw;
     sCarShadowDraw = true;
-    Draw(gl);
+    Draw();
     sCarShadowDraw = savedCarShadowDraw;
     sInstances.swap(saved);
 }

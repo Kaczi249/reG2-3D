@@ -3035,3 +3035,9 @@ python3 tools/models/modelviewer.py --atlases "<reG2>/data/addons/atlases"
 - The cabin's roof is paint, never glass, except on the bubble-canopy bodies (`shape == "hypercar"`, the Schmidt):
   `glass.canopy` from the classifier no longer decides the cabin's material, so a saloon's/coupe's/convertible's roof
   takes the sprite's own pixels through the plan uv and the panes come from the measured glass bands.
+
+**The 3D engine is Vulkan only (turn 346).** The GL 3D passes (world, models, sprites, sky, post, compose) are
+deleted; `REG2_3D_VULKAN`, `REG2_3D_VULKANFRAME`, `REG2_3D_VULKANBOTH` and `REG2_3D_TDGL` no longer do anything (a
+machine without a Vulkan device cannot draw the 3D view), and the `glworld`, `glmodels`, `glpost` test commands answer
+`err …: Vulkan only, no GL 3D picture`. What still runs on GL is upstream's 2D game frame (tiles, sprites, the HUD)
+and the composite that puts the Vulkan picture into the game's target.
