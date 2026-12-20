@@ -1,8 +1,8 @@
 diff --git a/port/renderer/gbh_api.cpp b/port/renderer/gbh_api.cpp
-index c7ac41cec..23e01500e 100644
+index c7ac41cec..511905a93 100644
 --- a/port/renderer/gbh_api.cpp
 +++ b/port/renderer/gbh_api.cpp
-@@ -1,9 +1,16 @@
+@@ -1,9 +1,18 @@
  // gbh_* render API on top of IRenderer. Logic ported from GTA2Hax d3ddll.cpp; portable C++.
  #include "gbh_api.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
@@ -13,13 +13,29 @@ index c7ac41cec..23e01500e 100644
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
 +#include "../../Source/3D/world3d_capture.hpp"
 +#include "../../Source/3D/tdsprites_api.hpp"
++#include "../../Source/3D/lighting3d.hpp"
++#include "../../Source/winmain.hpp"
  #include <algorithm>
 +// reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 +#include <ctime>
  #include <float.h>
  #include <math.h>
  #include <stdio.h>
-@@ -699,6 +706,36 @@ void ExpandShadow(Vert* pVerts)
+@@ -360,7 +369,12 @@ void UploadLights()
+         o.r = l.mR * l.mBrightness, o.g = l.mG * l.mBrightness, o.b = l.mB * l.mBrightness;
+         o.dx = l.mDx, o.dy = l.mDy, o.width = l.mWidth, o.beam = l.mBeam;
+     }
+-    gRenderer->SetLights(sLights, n, gAmbient, 1.0f - gLightScale);
++    // Turn 371: the scene shader's unlitAmbient is the day weight (1 at noon, 0 at night). At LIGHTING = NOON the
++    // game's MapRenderer skips SetAmbient, so gAmbient sits at full white and gLightScale at its initial 1: the
++    // modern top-down pass read that as night and dropped the tile's face shade from its ambient (2D brighter than
++    // 3D by the face shade, bridge 0.57x on the roof). NOON is full day, matching PortDayNight::LightingAtHour.
++    const f32 unlitAmbient = gLighting ? (1.0f - gLightScale) : 1.0f;
++    gRenderer->SetLights(sLights, n, gAmbient, unlitAmbient);
+     gLightsDirty = false;
+ }
+ 
+@@ -699,6 +713,36 @@ void ExpandShadow(Vert* pVerts)
  // pOwn: a texture of the port's own instead of pTexture, its UVs normalised.
  void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 baseColour, RTexture* pOwn = NULL)
  {
@@ -56,7 +72,7 @@ index c7ac41cec..23e01500e 100644
      if (gTraceScene && gSceneCount == gTraceScene)
      {
          Trace("draw", flags, pTexture, pVerts, count, baseColour);
-@@ -772,6 +809,16 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+@@ -772,6 +816,16 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
      }
  
      const u8 shade = (u8)baseColour;
@@ -73,7 +89,7 @@ index c7ac41cec..23e01500e 100644
      if (!(flags & FLAG_VERTEX_DIFFUSE))
      {
          const u32 diffuse = shade | (shade << 8) | (shade << 16) | 0xFF000000u;
-@@ -782,7 +829,19 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+@@ -782,7 +836,25 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
      }
      const bool fullAmbient = gAmbient[0] == 255.0f && gAmbient[1] == 255.0f && gAmbient[2] == 255.0f;
      // Particles take the lights even at full ambient, where the smoke's own are the only ones (port_AddSmokeLight).
@@ -89,12 +105,18 @@ index c7ac41cec..23e01500e 100644
 +    // night in the 3D view (measured: hearts 94 against 193 in the classic mode) and a little in the top-down view.
 +    // A screen quad is never world-lit: the sun does not reach the score, the clock or the menus.
 +    const bool screenQuad = pVerts[0].z > 0.0f && pVerts[0].z < 0.001f;
-+    const bool lit = !screenQuad && (flags & FLAG_LIGHTING) &&
-+                     (!fullAmbient || gRenderer->Options().mPerPixelLighting || ((flags & FLAG_TINTED) && gNumLights));
++    // reG2-3D: at NOON the game clears gLightingDrawFlag (Source/winmain.cpp
++    // Init_FrameRateLightingAndExplodingScores), so FLAG_LIGHTING is absent from every tile and sprite even though
++    // the level is lit by the sun — the modern top-down pass (the sun, its shadows, the glint) never ran there.
++    // With SHADERS on the per-pixel path takes world draws as lit without the game's own flag; classic keeps it.
++    const bool perPixelOn = gRenderer->Options().mPerPixelLighting;
++    const bool modernWorld = PortLighting::Modern() && perPixelOn;
++    const bool lit = !screenQuad && ((flags & FLAG_LIGHTING) || modernWorld) &&
++                     (!fullAmbient || perPixelOn || ((flags & FLAG_TINTED) && gNumLights));
      const bool shadowLit = softShadow && !fullAmbient;
      const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
      // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
-@@ -878,9 +937,52 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+@@ -878,9 +950,52 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
      {
          state |= RS_SHADOW;
      }
@@ -148,7 +170,7 @@ index c7ac41cec..23e01500e 100644
      RVertex rv[4];
      for (s32 i = 0; i < count; i++)
      {
-@@ -915,6 +1017,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+@@ -915,6 +1030,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
          rv[i].ao = occluded ? aoShare[i] : 0.0f;
          rv[i].lights[0] = lightList[0];
          rv[i].lights[1] = lightList[1];
@@ -157,7 +179,7 @@ index c7ac41cec..23e01500e 100644
      }
      RVertex tris[6];
      s32 n = 3;
-@@ -968,6 +1072,13 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
+@@ -968,6 +1085,74 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
  }
  } // namespace
  
@@ -168,10 +190,82 @@ index c7ac41cec..23e01500e 100644
 +    return Resolve(pTexture, kAlpha);
 +}
 +
++// reG2-3D (turn 345): the alpha variant's pixels for the Vulkan top-down shadow maps (renderer/tdsprites.cpp) — the
++// same RGBA the GL upload above carries: the palette-expanded silhouette in its square slot, or the image's own
++// pixels. False when the texture has no pixels yet.
++bool port_ExpandAlphaTexture(STexture* pTexture, std::vector<unsigned int>* pOut, int* pWidth, int* pHeight)
++{
++    if (!pTexture || !pOut || !pWidth || !pHeight)
++    {
++        return false;
++    }
++    if (!Resolve(pTexture, kAlpha))
++    {
++        return false;
++    }
++    TexData* pData = Data(pTexture);
++    if (!pData)
++    {
++        return false;
++    }
++    if (pData->mImage)
++    {
++        if (pData->mPixels.empty())
++        {
++            return false;
++        }
++        *pOut = pData->mPixels;
++        *pWidth = pTexture->field_E_width;
++        *pHeight = pTexture->field_10_height;
++        return true;
++    }
++    const s32 w = pTexture->field_E_width;
++    const s32 h = pTexture->field_10_height;
++    if (!pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData || w <= 0 || h <= 0)
++    {
++        return false;
++    }
++    const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[kAlpha];
++    const s32 slot = SlotSize(w, h);
++    pOut->assign(static_cast<size_t>(slot) * static_cast<size_t>(slot), 0u);
++    for (s32 y = 0; y < h; y++)
++    {
++        const u8* src = pTexture->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
++        u32* dst = &(*pOut)[static_cast<size_t>(y) * static_cast<size_t>(slot)];
++        for (s32 x = 0; x < w; x++)
++        {
++            dst[x] = pal[src[x]];
++        }
++        if (w < slot)
++        {
++            dst[w] = dst[w - 1];
++        }
++    }
++    if (h < slot)
++    {
++        memcpy(&(*pOut)[static_cast<size_t>(h) * static_cast<size_t>(slot)],
++               &(*pOut)[static_cast<size_t>(h - 1) * static_cast<size_t>(slot)], static_cast<size_t>(slot) * 4u);
++    }
++    *pWidth = slot;
++    *pHeight = slot;
++    return true;
++}
++
  GBH_EXPORT void GTA2_CC ConvertColourBank(void*)
  {
  }
-@@ -1400,6 +1511,45 @@ void port_ClearSmokeLights()
+@@ -1277,7 +1462,9 @@ GBH_EXPORT s32 GTA2_CC gbh_AddLight(SLight* pLight)
+     LightInternal& l = gLights[idx];
+     const f32 k = 1.0f / 255.0f;
+     l.mFlags = pLight->field_0;
+-    l.mBrightness = (pLight->field_0 & 0xFF) * k * gLightScale;
++    // Turn 371: LIGHTING = NOON leaves gLighting off and gLightScale at its initial 1 (MapRenderer skips SetAmbient):
++    // the street lamps must not stay lit over the day's flat ambient while the 3D view has no lamps at noon.
++    l.mBrightness = (pLight->field_0 & 0xFF) * k * (gLighting ? gLightScale : 0.0f);
+     l.mX = pLight->field_4_x;
+     l.mY = pLight->field_8_y;
+     l.mZ = pLight->field_C_z;
+@@ -1400,6 +1587,45 @@ void port_ClearSmokeLights()
      gNumLights = kept;
  }
  
@@ -217,3 +311,14 @@ index c7ac41cec..23e01500e 100644
  // HEAT HAZE (port/src/heat_haze.cpp) over the flames drawn so far.
  void port_Haze(f32 texel, f32 worldX, f32 worldY, f32 time, f32 amplitude, f32 ripple, f32 speed, f32 rise)
  {
+@@ -1525,7 +1751,9 @@ namespace
+ // The port's own pictures: first those of port/src/welcome.cpp, port/src/prompts.cpp and port/src/touch_controls.cpp
+ // (port_DrawPicture), then the MINIMAP's (port_DrawMinimap, two per PortMinimap slot, one per scale). A texture is
+ // uploaded from its pixels the first time and again when their version changes.
+-const s32 kNumPictures = 7;
++// reG2-3D (docs-3d/UPSTREAM-3D.md): slot 7 is the pause screen's GTA2 logo and slot 8 its backdrop
++// (pause_menu_gta2.cpp).
++const s32 kNumPictures = 9;
+ const s32 kNumMinimapTextures = 64;
+ RTexture* gPictures[kNumPictures + kNumMinimapTextures];
+ u32 gPictureVersions[kNumPictures + kNumMinimapTextures];

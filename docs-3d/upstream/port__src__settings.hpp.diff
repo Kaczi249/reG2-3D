@@ -1,5 +1,5 @@
 diff --git a/port/src/settings.hpp b/port/src/settings.hpp
-index e383bbd48..79ff038a0 100644
+index e383bbd48..9be53604b 100644
 --- a/port/src/settings.hpp
 +++ b/port/src/settings.hpp
 @@ -38,6 +38,8 @@ enum Id
@@ -11,17 +11,18 @@ index e383bbd48..79ff038a0 100644
      kStrafeAnimation,
      kVibration,
      kBlood,
-@@ -61,6 +63,9 @@ enum Id
+@@ -61,6 +63,10 @@ enum Id
      kAspectRatio,
      kGunEffects,
      kBloodEffects,
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, RENDERER and 3D VIEW options
 +    kShaders3D,
 +    kView3D,
++    kRenderer3D,
      kCount,
      // Group titles in the pages' lists: the settings after one, up to the next, are under it.
      kSavesGroup,
-@@ -147,6 +152,9 @@ s32 MinimapSkin();
+@@ -147,6 +153,9 @@ s32 MinimapSkin();
  bool TwinStick();
  // AIM CAMERA: with TWIN STICK, the view leads along the aim.
  bool AimCamera();

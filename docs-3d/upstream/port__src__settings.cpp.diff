@@ -1,5 +1,5 @@
 diff --git a/port/src/settings.cpp b/port/src/settings.cpp
-index e9533e1a6..0ec953168 100644
+index e9533e1a6..9a6438ec7 100644
 --- a/port/src/settings.cpp
 +++ b/port/src/settings.cpp
 @@ -12,6 +12,8 @@
@@ -23,8 +23,8 @@ index e9533e1a6..0ec953168 100644
  const Id kGraphicsSettings[] = {kPreset,
 -                                kLightingGroup, kPerPixelLighting, kShadows, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
 +                                kLightingGroup, kPerPixelLighting, kShadows,
-+                                // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS in the GRAPHICS page
-+                                kShaders3D, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
++                                // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
++                                kShaders3D, kRenderer3D, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
                                  kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
  // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
  // there is no OpenAL for 3D sound.
@@ -33,8 +33,8 @@ index e9533e1a6..0ec953168 100644
  #endif
  #else
 -const Id kGraphicsSettings[] = {kHeadlights, kLightEffects};
-+// reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS in the GRAPHICS page
-+const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D};
++// reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
++const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
  const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale,
                                 kSafeArea};
  #endif
@@ -45,8 +45,8 @@ index e9533e1a6..0ec953168 100644
 -                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS"};
 +                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
 +                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
-+                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and 3D VIEW
-+                                       L"SHADERS", L"3D VIEW"};
++                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
++                                       L"SHADERS", L"3D VIEW", L"RENDERER"};
  const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
  
  struct Language
@@ -71,29 +71,36 @@ index e9533e1a6..0ec953168 100644
          case kCrosshair:
              return "port_crosshair";
          case kVibration:
-@@ -725,6 +742,11 @@ const char* ScreenName(Id id)
+@@ -725,6 +742,13 @@ const char* ScreenName(Id id)
              return "port_car_zoom";
          case kAspectRatio:
              return "port_aspect_ratio";
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, 3D VIEW and RENDERER options
 +        case kShaders3D:
 +            return "port_3d_shaders";
 +        case kView3D:
 +            return "port_view_3d";
++        case kRenderer3D:
++            return "port_3d_renderer";
          default:
              return "car_headlights";
      }
-@@ -778,7 +800,8 @@ s32 ScreenDefault(Id id)
+@@ -778,7 +802,13 @@ s32 ScreenDefault(Id id)
      {
          return 1;
      }
 -    return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kBlood || id == kUpdateCheck ? 1 : 0;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
++    if (id == kRenderer3D)
++    {
++        return PortOptions3D::DefaultRenderer();
++    }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
 +    return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ? 1 : 0;
  }
  
  s32 Screen(Id id)
-@@ -1381,7 +1404,8 @@ Id Requirement(Id id)
+@@ -1381,7 +1411,8 @@ Id Requirement(Id id)
      {
          return kBlood;
      }
@@ -103,7 +110,7 @@ index e9533e1a6..0ec953168 100644
  }
  
  bool Enabled(Id id)
-@@ -1425,6 +1449,11 @@ bool TwinStick()
+@@ -1425,6 +1456,11 @@ bool TwinStick()
  bool AimCamera()
  {
      return TwinStick() && Screen(kAimCamera) != 0;
@@ -115,22 +122,24 @@ index e9533e1a6..0ec953168 100644
  }
  bool StrafeAnimation()
  {
-@@ -1531,6 +1560,14 @@ const wchar_t* Help(Id id)
+@@ -1531,6 +1567,16 @@ const wchar_t* Help(Id id)
          case kStrafeAnimation:
              return Screen(id) ? L"EXPERIMENTAL: THE LEGS FOLLOW YOUR MOVE, NOT YOUR AIM"
                                : L"THE ORIGINAL'S RUN, THE LEGS FACING THE AIM";
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
 +        case kFollowCamera:
 +            return L"THE 3D CAMERA TURNS WITH THE VEHICLE";
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, 3D VIEW and RENDERER options
 +        case kShaders3D:
 +            return PortOptions3D::ShaderHelp();
 +        case kView3D:
 +            return PortOptions3D::View3DHelp();
++        case kRenderer3D:
++            return PortOptions3D::RendererHelp();
          case kCrosshair:
              return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
          case kVibration:
-@@ -1722,6 +1759,8 @@ void ApplyRenderOptions()
+@@ -1722,6 +1768,8 @@ void ApplyRenderOptions()
      port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), Screen(kPerPixelLighting) != 0,
                            kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
  #endif
@@ -139,3 +148,14 @@ index e9533e1a6..0ec953168 100644
  }
  
  void ApplyStyle(Style style)
+@@ -1863,6 +1911,10 @@ void Value(Id id, wchar_t* pOut)
+                 Format(pOut, kValueLength, L"%ls", Translate(L"UNLIMITED"));
+             }
+             break;
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER option
++        case kRenderer3D:
++            Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"VULKAN" : L"OPENGL"));
++            break;
+ #if defined(GTA2_PORT_SDL)
+         case kTextureFilter:
+             if (TextureFilterIndex() == 0)
