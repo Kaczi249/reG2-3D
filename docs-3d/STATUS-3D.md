@@ -10451,3 +10451,21 @@ entry, one vertex/index buffer per model mesh instead of the per-shot concatenat
 once per frame (measured: turning the Vulkan shadow maps off with `REG2_3D_NOSHADOWMAPS=1` takes the colour shot
 45.5 → 39.7 ms and the reflection shot 19.5 → 15.7 ms), then the shared-image hand-off (now worth ~2 ms of readback
 plus the 14.7 MB upload, so it has dropped down the list).
+
+## Turn 310 — centre the pause root and split the tabs into two rows
+
+The six tabs were still in one row, and the GAME page's menu items remained left-aligned at the old x=140 layout.
+The single-row footer also left no consistent corner for device-specific controls. The 640×480 pause canvas now has:
+
+- a centered `PAUSE MENU` header and root content, vertically centred in y=66..408; RADIO's label, station and arrows
+  are positioned as one centered group. The layout shift is shared with mouse hit testing and only applies to the pause
+  root, so frontend and settings-page layouts are unchanged;
+- three tab columns over two rows at x=10..430 and y=422/447. Labels use the main-menu font at scale 1.0 (was 0.72),
+  and `PauseTabAt` uses the same cells and row bounds for mouse selection;
+- a bottom-right legend in the existing menu font. It changes between keyboard glyphs, controller glyphs, and touch
+  prompts using `PadMode()`/`TouchHints()`. The map keeps its own waypoint instructions above this footer.
+
+Verification: `tools/build3d.sh --target reg2` passes. Hidden keyboard screenshots at 2560×1440 were checked on MAP,
+OPTIONS, and GAME: the 3×2 tabs and their selected state render correctly, root content is centered, and the final
+legend row stays inside the bottom edge. The tab grid, content and legend use the existing scaled 640×480 canvas.
+No physical controller was available; its prompt path uses the existing active-pad glyph mapping and input handling.

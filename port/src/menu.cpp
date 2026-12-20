@@ -1411,6 +1411,25 @@ void GetLayout(Layout* pLayout)
     }
 }
 
+// reG2-3D: Keep the pause root's list centred in the space above its two-row tab footer.
+void CenterPauseRootLayout(Layout* pLayout)
+{
+    if (!sPauseTabsActive || sPage != kMainPage || !pLayout->mCount)
+    {
+        return;
+    }
+
+    const f32 top = 66;
+    const f32 bottom = 408;
+    const f32 offset = (top + bottom - pLayout->mY[0] - pLayout->mBottom) / 2;
+    for (s32 i = 0; i < pLayout->mCount; i++)
+    {
+        pLayout->mY[i] += offset;
+    }
+    pLayout->mUnderPage += offset;
+    pLayout->mBottom += offset;
+}
+
 // The line under that layout position, -1 if none.
 s32 LineAt(const Layout& layout, f32 x, f32 y)
 {
@@ -2162,7 +2181,7 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the bottom category bar is clickable while pause tabs are active.
     if (sPauseTabsActive)
     {
-        const s32 tab = PortPauseMenuGta2::PauseTabAt(scale, left, x, y);
+        const s32 tab = PortPauseMenuGta2::PauseTabAt(x, y);
         if (tab >= 0)
         {
             if (leftClicks && tab != sPauseTab)
@@ -2183,6 +2202,7 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     }
     Layout layout;
     GetLayout(&layout);
+    CenterPauseRootLayout(&layout);
     s32& selected = sSelected[sPage];
     sDragging = sDragging && port_MouseLeftDown();
     if (sDragging)
@@ -2249,6 +2269,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     sTop = top;
     Layout layout;
     GetLayout(&layout);
+    CenterPauseRootLayout(&layout);
     const s16 normal = MenuFont();
     const f32 underPage = layout.mUnderPage;
     const bool inGame = port_GameRunning();
@@ -2334,24 +2355,42 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         }
         if (item.mTitle)
         {
-            DrawTitle(Translate(item.mTitle), layout.mX, y - kTitleStep, layout.mPanelRight - 30);
+            const wchar_t* title = Translate(item.mTitle);
+            const f32 titleX = sPauseTabsActive && sPage == kMainPage
+                ? (640 - Width(title, normal) * 4.0f / 3.0f) / 2
+                : layout.mX;
+            DrawTitle(title, titleX, y - kTitleStep, layout.mPanelRight - 30);
         }
         if (item.mKind == kRetry)
         {
             const s32 rows = RetryRows(texts);
             for (s32 r = 0; r < rows; r++)
             {
-                Text(texts[r], layout.mX, y + r * layout.mLineStep, normal, selected, r == rows - 1 && !selected);
+                const bool dimText = r == rows - 1 && !selected;
+                const f32 rowX = sPauseTabsActive && sPage == kMainPage
+                    ? (640 - TextAt(texts[r], 0, 0, normal, selected, dimText, false)) / 2
+                    : layout.mX;
+                Text(texts[r], rowX, y + r * layout.mLineStep, normal, selected, dimText);
             }
             continue;
         }
-        Text(ItemName(item), layout.mX, y, normal, selected, dim);
+        // reG2-3D: Centre pause-root labels and keep RADIO's value attached to its label.
+        const f32 nameWidth = TextAt(ItemName(item), 0, 0, normal, selected, dim, false);
+        f32 itemX = sPauseTabsActive && sPage == kMainPage ? (640 - nameWidth) / 2 : layout.mX;
+        f32 valueX = layout.mColumnX[0] + TextOffset(item);
+        if (sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio)
+        {
+            const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
+            const f32 gap = 18;
+            itemX = (640 - nameWidth - gap - TextOffset(item) - valueWidth) / 2;
+            valueX = itemX + nameWidth + gap + TextOffset(item);
+        }
+        Text(ItemName(item), itemX, y, normal, selected, dim);
         Slider slider;
         if (GetSlider(item, &slider))
         {
             DrawSlider(slider, layout.mColumnX[0], y, selected, dim);
         }
-        const f32 valueX = layout.mColumnX[0] + TextOffset(item);
         Text(texts[0], valueX, y, normal, selected, dim);
         if (selected && dim && item.mKind == kSetting)
         {
@@ -2385,7 +2424,10 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         // RADIO's arrows whatever the input, as its previous and next.
         if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
         {
-            Sprite(kLeftArrowSprite, layout.mColumnX[0] - kArrowGap, y + 6);
+            const f32 arrowX = sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio
+                ? valueX
+                : layout.mColumnX[0];
+            Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }
     }
@@ -2394,6 +2436,97 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     {
         DrawHints(hintsY);
     }
+}
+
+// reG2-3D: The full-screen pause footer uses the same translated keyboard/pad prompts as the original menu.
+void DrawPauseHints(f32 scale, f32 left, f32 top)
+{
+    using PortPrompts::kNoGlyph;
+    const bool pad = PadMode();
+    const bool touch = TouchHints();
+    const Hint rootKeyboard[] = {
+        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"ITEM"},
+        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
+        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
+        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
+    };
+    const Hint rootPad[] = {
+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"ITEM"},
+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
+        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
+        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
+    };
+    const Hint rootTouch[] = {
+        {{kNoGlyph, kNoGlyph}, L"TAP", L"OPEN"},
+        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"SWITCH"},
+        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
+    };
+    const Hint optionsKeyboard[] = {
+        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
+        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"CHANGE"},
+        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"SELECT"},
+        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
+    };
+    const Hint optionsPad[] = {
+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"SELECT"},
+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"CHANGE"},
+        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"SELECT"},
+        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
+    };
+    const Hint optionsTouch[] = {
+        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
+        {{kNoGlyph, kNoGlyph}, L"LEFT/RIGHT", L"CHANGE"},
+        {{kNoGlyph, kNoGlyph}, L"OK", L"SELECT"},
+        {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
+    };
+    const Hint directKeyboard[] = {
+        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
+        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
+    };
+    const Hint directPad[] = {
+        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
+        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
+    };
+    const Hint directTouch[] = {
+        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"TABS"},
+        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
+    };
+
+    const Hint* hints;
+    s32 count;
+    if (PauseTabRoot())
+    {
+        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
+        count = touch ? GTA2_COUNTOF_S(rootTouch) : GTA2_COUNTOF_S(rootKeyboard);
+    }
+    else if (PauseTabContent())
+    {
+        hints = touch ? directTouch : (pad ? directPad : directKeyboard);
+        count = touch ? GTA2_COUNTOF_S(directTouch) : GTA2_COUNTOF_S(directKeyboard);
+    }
+    else
+    {
+        hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
+        count = touch ? GTA2_COUNTOF_S(optionsTouch) : GTA2_COUNTOF_S(optionsKeyboard);
+    }
+
+    const f32 oldScale = sScale;
+    const f32 oldLeft = sLeft;
+    const f32 oldTop = sTop;
+    sScale = scale;
+    sLeft = left;
+    sTop = top;
+    const f32 lineStep = 17;
+    const f32 firstY = 448 - (count - 1) * lineStep;
+    for (s32 i = 0; i < count; i++)
+    {
+        const f32 y = firstY + i * lineStep;
+        const f32 width = HintAt(hints[i], 0, y, false);
+        HintAt(hints[i], 630 - width, y, true);
+    }
+    sScale = oldScale;
+    sLeft = oldLeft;
+    sTop = oldTop;
 }
 
 void DrawChoiceHints()

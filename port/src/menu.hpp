@@ -129,6 +129,8 @@ const wchar_t* Title();
 // Needs the frontend's style.
 void Draw(f32 scale, f32 left, f32 top, bool panel);
 
+// reG2-3D: Draw device-aware controls in the full-screen pause footer.
+void DrawPauseHints(f32 scale, f32 left, f32 top);
 // The frontend's hints for a question's choices, SELECT and BACK, where its pages have theirs.
 void DrawChoiceHints();
 // A key's or button's picture in the frontend at a list's size, for the original pages' smaller hints, at x with its
