@@ -407,3 +407,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   epoch drops entries when a borrowed cache changed; `DestroyShotEntries` in `Shutdown`). Windows: build 35–42 →
   2.1–2.7 ms, colour shot 47–54 → 8–11 ms, fps 7 → 15–17; `vkworld`/`glworld` 1.24/255, `vkmodels`/`glmodels`
   2.09/255; `vkpost` on Windows is noise against `glpost` in the baseline too (left open).
+- 332: Vulkan lamp shadow passes cull their world casters — LampSlots table gets a ninth row array with
+  `LampSlot::mReach` (CPU only, `BuildLampSlotTable`), `vk3d.cpp` reads array 1 (own position) + array 8 (reach) and
+  lamp passes call `recordShadowDraws(..., true)` like GL; shadow passes 11 386 batches in 18 passes instead of ~148k,
+  reflection shot gpu 21–33 → 4.8–6.9 ms, fps 15–17 → 19–20, `vkmodels`/`glmodels` 1.56/255, GL path unchanged;
+  `REG2_3D_PROF=1` then shows the GL capture loop at 30 of 50 ms on Windows (queue item 3 next).

@@ -11321,3 +11321,29 @@ documentation up to date with the code.
 - **Docs**: `VULKAN-3D.md` (turn 331 section, queue item 1 closed), `README-3D.md` (`glslc` staging on Windows, the
   shot cache), `PLAN-3D.md`, open item 21 progress.
 
+## Turn 332 — the Vulkan lamp shadow passes cull their casters by the lamp's reach
+
+- **What was wrong.** With the build cached (turn 331) the frame path (`REG2_3D_VULKANFRAME=1`) still ran the
+  reflection shot at gpu **21–33 ms** on Windows while the colour shot was 2.5–6 ms. `REG2_3D_NOSHADOWMAPS=1` in a
+  fresh run dropped it to 0.4–2.8 ms — the 18 depth passes, which the frame's *first* shot renders for the whole frame
+  (the colour shot reuses them). The cause: `recordShadowDraws` drew the lamp passes with `cull = false`, i.e. all 9 061
+  world batches for each of the 16 active lamp slots (≈ 145k batch draws + descriptor binds a frame), where the GL
+  path's `Draw` (`world3d.cpp`, `shadowCull`) culls every depth pass — sun and lamp — by the nearest point of the
+  batch box to the light's centre against the light's reach.
+- **Fix.** The LampSlots table (`pass3d.cpp` `BuildLampSlotTable`) carries a ninth 16-byte row array with
+  `LampSlot::mReach` (CPU only: no shader block change, it is the last array and the GL block stays 8 rows on a larger
+  buffer; the comment in `core.glsl` says so). `vk3d.cpp`: the slot parse reads array 1 (the light's own position, the
+  cull centre GL uses) into `ShadowLampSlot::mPos` and array 8 into `mReach`, keeps array 2 as `mShadowPos` for rows
+  15..19 of the shadow slice, guards `>= 16 * 9 * 16` bytes, and the lamp passes now call
+  `recordShadowDraws(o.mShadowLampPipeline, lampSlice[slot], 2.0f, lampSlots[slot].mPos, lampSlots[slot].mReach,
+  true)`. `REG2_3D_VULKANFRAMEDBG=1` now prints the world batches drawn across all shadow passes.
+- **Measured on Windows** (hidden API run, frame path, RX 9070 XT): shadow passes draw **11 386** world batches in 18
+  passes instead of ~148k; reflection shot gpu **21–33 → 4.8–6.9 ms** (whole shot 24–35 → 7–10 ms), colour shot
+  unchanged (8–9 ms, gpu 2.5–3.8, readback 3.4); reported fps 15–17 → **19–20**; `vkmodels`/`glmodels` 1.56/255;
+  GL path unaffected (fps 99, frame mean 53.0, no GL errors). `REG2_3D_PROF=1` on the frame path now reads: frame
+  **50 ms** = the GL capture passes **30 ms** (`far shadow` 10.5, `near shadow` 5.5, `lamp shadows` 11, `reflection`
+  1.5, `models` 2 — `glGetUniformfv` round trips in the AMD WGL driver; Linux was 1.75–1.9 ms for `far shadow`) + the
+  two Vulkan shots ≈ 18 ms + the composite — the capture loop (queue item 3) is the next cost.
+- **Docs**: `VULKAN-3D.md` (turn 332 paragraph, queue item 3 numbers), `README-3D.md` (LampSlots row),
+  `PLAN-3D.md`, open item 21.
+

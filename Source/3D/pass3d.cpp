@@ -670,10 +670,12 @@ void UploadDynLights(const GLFuncs& gl)
 
 void BuildLampSlotTable(std::vector<unsigned char>& out)
 {
-    // LampSlots (scene_shader.cpp): kLampShadowSlots rows of 16 bytes for each of the eight arrays, in the order the
-    // block declares them: index, pos, shadowPos, right, up, fwd, tan, nearFar.
+    // LampSlots (core.glsl): kLampShadowSlots rows of 16 bytes for each of the eight arrays the shader block declares,
+    // in the order it declares them: index, pos, shadowPos, right, up, fwd, tan, nearFar. Turn 332: a ninth array
+    // follows them with the slot's cull reach (LampSlot::mReach), which no shader reads: the Vulkan depth passes cull
+    // their world batches by it the way the GL lamp pass does.
     const int arrayBytes = kLampShadowSlots * 16;
-    out.assign(static_cast<size_t>(kLampShadowSlots) * 8u * 16u, 0);
+    out.assign(static_cast<size_t>(kLampShadowSlots) * 9u * 16u, 0);
     unsigned char* pRaw = &out[0];
     for (int slot = 0; slot < kLampShadowSlots; slot++)
     {
@@ -705,6 +707,9 @@ void BuildLampSlotTable(std::vector<unsigned char>& out)
         float* pNearFar = reinterpret_cast<float*>(pRaw + 7 * arrayBytes + row);
         pNearFar[0] = lamp.mNear;
         pNearFar[1] = lamp.mFar;
+        // Turn 332: the depth-pass cull radius (LampShadowReach), read from the table by the Vulkan backend; not part
+        // of the shader block.
+        reinterpret_cast<float*>(pRaw + 8 * arrayBytes + row)[0] = lamp.mReach;
     }
 }
 

@@ -410,7 +410,9 @@ uniform vec2 uLampNearFar;
 // uniform vectors, a third of what a GLES 3.0 fragment stage is allowed to have (224 at its lowest). The block is
 // 2 KB and costs the fragment uniform budget nothing. Declared here, in the shared core, because the top-down
 // view shadows its own lights with the same tables (SceneLampShadow). Layout, 16 bytes an element, written by
-// UploadLampSlots in pass3d.cpp: index, pos, shadowPos, right, up, fwd, tan, nearFar (each its own vec4 row).
+// UploadLampSlots in pass3d.cpp: index, pos, shadowPos, right, up, fwd, tan, nearFar (each its own vec4 row). Turn
+// 332 appends a ninth row array with the slot's cull reach, which only the CPU (the Vulkan depth passes) reads, so
+// the block below stays as it was.
 #ifndef REG2_LAMP_BLOCK_LAYOUT
 #define REG2_LAMP_BLOCK_LAYOUT layout(std140)
 #endif

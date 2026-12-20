@@ -832,7 +832,7 @@ longer. Both tables are std140 blocks now:
 | block | declared in | layout (16 bytes an element, std140) | filled by |
 |---|---|---|---|
 | `DynLights` | `Source/3D/shader/lighting.glsl` (turn 280; was `shader_common.cpp`) | 3 vec4 per light (pos+reach, colour+ceiling, beam) , then `int uDynShadowSlot[]`, then one `vec4` group sphere per 16 lights, then `int uDynCount` | `UploadDynLights` in `pass3d.cpp`, one `glBufferData` instead of ~1000 `glUniform` calls a pass |
-| `LampSlots` | `Source/3D/shader/core.glsl` (turn 280; was `scene_shader.cpp`) | 8 rows per slot: index, pos, shadowPos, right, up, fwd, tan, nearFar | `UploadLampSlots` in `pass3d.cpp` |
+| `LampSlots` | `Source/3D/shader/core.glsl` (turn 280; was `scene_shader.cpp`) | 8 rows per slot: index, pos, shadowPos, right, up, fwd, tan, nearFar (the buffer carries a 9th row array with the slot's cull reach, `LampSlot::mReach` — CPU only, turn 332) | `UploadLampSlots` in `pass3d.cpp` |
 
 Both are bound per program in `PortPass3D::LookUpLight` (binding 1 and 2; the top-down renderer's own `Lights` block
 stays at 0) and are **skipped when the table did not change** since the last upload — a frame uploads its lights once

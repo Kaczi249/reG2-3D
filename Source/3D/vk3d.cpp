@@ -2924,22 +2924,25 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const int farSize = wantFar ? static_cast<int>(1.0f / params.mFrame[10][3] + 0.5f) : 0;
     const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
     const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
-    // The lamp shadow slots: the same eight arrays of sixteen 16-byte rows BuildLampSlotTable fills (index, pos,
-    // shadowPos, right, up, fwd, tan, nearFar); a slot with index >= 0 is one the GL path draws this frame.
+    // The lamp shadow slots: the same nine arrays of sixteen 16-byte rows BuildLampSlotTable fills (index, pos,
+    // shadowPos, right, up, fwd, tan, nearFar, and the cull reach the shader block does not declare); a slot with
+    // index >= 0 is one the GL path draws this frame.
     struct ShadowLampSlot
     {
         float mPos[3];
+        float mShadowPos[3];
         float mRight[3];
         float mUp[3];
         float mFwd[3];
         float mTan;
         float mNear;
         float mFar;
+        float mReach;
     };
     ShadowLampSlot lampSlots[16] = {};
     bool lampSlotActive[16] = {};
     int activeLampSlots = 0;
-    if (wantLamp && params.mLampSlots.size() >= 16u * 8u * 16u)
+    if (wantLamp && params.mLampSlots.size() >= 16u * 9u * 16u)
     {
         const size_t arrayBytes = 16u * 16u;
         const unsigned char* pRaw = &params.mLampSlots[0];
@@ -2953,10 +2956,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 continue;
             }
             float values[3] = {};
-            // Array 1 is the light's own position; the projection reads the shadow position (array 2), the basis
-            // (arrays 3..5), tan (6) and near/far (7).
-            memcpy(values, pRaw + 2u * arrayBytes + row, sizeof(values));
+            // Array 1 is the light's own position (the depth pass's cull centre, as in the GL lamp pass); the
+            // projection reads the shadow position (array 2), the basis (arrays 3..5), tan (6) and near/far (7); the
+            // cull reach is array 8 (turn 332).
+            memcpy(values, pRaw + 1u * arrayBytes + row, sizeof(values));
             memcpy(lampSlots[slot].mPos, values, sizeof(values));
+            memcpy(values, pRaw + 2u * arrayBytes + row, sizeof(values));
+            memcpy(lampSlots[slot].mShadowPos, values, sizeof(values));
             memcpy(values, pRaw + 3u * arrayBytes + row, sizeof(values));
             memcpy(lampSlots[slot].mRight, values, sizeof(values));
             memcpy(values, pRaw + 4u * arrayBytes + row, sizeof(values));
@@ -2966,6 +2972,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             memcpy(&lampSlots[slot].mTan, pRaw + 6u * arrayBytes + row, sizeof(float));
             memcpy(&lampSlots[slot].mNear, pRaw + 7u * arrayBytes + row, sizeof(float));
             memcpy(&lampSlots[slot].mFar, pRaw + 7u * arrayBytes + row + 4u, sizeof(float));
+            memcpy(&lampSlots[slot].mReach, pRaw + 8u * arrayBytes + row, sizeof(float));
             lampSlotActive[slot] = true;
             activeLampSlots++;
         }
@@ -3055,7 +3062,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 memcpy(rows, params.mFrame, sizeof(rows));
                 for (int c = 0; c < 3; c++)
                 {
-                    rows[15][c] = lampSlots[slot].mPos[c];
+                    rows[15][c] = lampSlots[slot].mShadowPos[c];
                     rows[16][c] = lampSlots[slot].mRight[c];
                     rows[17][c] = lampSlots[slot].mUp[c];
                     rows[18][c] = lampSlots[slot].mFwd[c];
@@ -4710,9 +4717,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
 
     // V3: the shadow maps before the colour pass — depth-only draws of the same world batches: the sun's far and
-    // near maps and each active lamp's atlas tile. Only the world casts; models join with the model pass.
+    // near maps and each active lamp's atlas tile. Only the world casts; models join with the model pass. The batches
+    // drawn across all passes are counted for REG2_3D_VULKANFRAMEDBG (turn 332: the lamp cull took this from 16 × the
+    // whole level to the batches each pool reaches).
     if (o.mShadowRenderPass && !shadowReuse)
     {
+        int shadowBatches = 0;
         auto recordShadowDraws = [&](VkPipeline pipeline, int slice, float shadowPassValue, const float* pCentre,
                                      float reach, bool cull) {
             sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
@@ -4763,6 +4773,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                        &push);
                 sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(batch.mVertexCount), 1,
                               batchFirst[static_cast<size_t>(i)], 0);
+                shadowBatches++;
             }
         };
         auto beginShadowPass = [&](VkFramebuffer framebuffer, int rx, int ry, int rw, int rh) {
@@ -4911,10 +4922,20 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
                 beginShadowPass(o.mLampShadowFramebuffer, (slot % 4) * lampSize, (slot / 4) * lampSize, lampSize,
                                 lampSize);
-                recordShadowDraws(o.mShadowLampPipeline, lampSlice[slot], 2.0f, nullptr, 0.0f, false);
+                // Turn 332: cull the lamp's casters by its own reach, the GL lamp pass's test (nearest point of the
+                // batch box to the light position within the pool's reach). Without it every active lamp slot drew
+                // the whole level — 16 slots × 9 061 batches on the test map — and that was 25–30 ms of GPU time in
+                // the frame's first shot.
+                recordShadowDraws(o.mShadowLampPipeline, lampSlice[slot], 2.0f, lampSlots[slot].mPos,
+                                  lampSlots[slot].mReach, true);
                 recordCasters(2 + slot);
                 sVk.vkCmdEndRenderPass(o.mCommands);
             }
+        }
+        if (getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            fprintf(stderr, "[vk3d] shadow passes drew %d world batches in %d passes\n", shadowBatches,
+                    shadowPassCount);
         }
         if (o.mFarImage)
         {
@@ -5326,7 +5347,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
     const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
     bool lampAtlasUsed = false;
-    if (wantLamp && params.mLampSlots.size() >= 16u * 8u * 16u)
+    if (wantLamp && params.mLampSlots.size() >= 16u * 9u * 16u)
     {
         for (int slot = 0; slot < 16 && !lampAtlasUsed; slot++)
         {

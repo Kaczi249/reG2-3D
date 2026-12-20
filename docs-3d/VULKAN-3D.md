@@ -667,6 +667,22 @@ together because the second one needed the first measured on the new host:
   — the baseline build (before the cache) produces the same picture, so it is a Windows-only problem in the V4 post
   path, not a cache regression; the Vulkan-only frame path shows it too (the composite is that post image).
 
+**Turn 332: the lamp shadow passes cull their casters (the frame-path bottleneck after turn 331).** With the shot cache
+in, the frame path's `REG2_3D_VULKANFRAMEDBG` lines showed the reflection shot at gpu 21–33 ms on Windows (vs 2–4 on
+RADV) while the colour shot was 2.5–6 ms, and `REG2_3D_NOSHADOWMAPS=1` (fresh run: the switch is read once) dropped the
+reflection shot to 0.4–2.8 ms — so the cost was the 18 depth passes, which the frame's first shot renders. The 16 lamp
+passes drew **every** world batch (cull off in `recordShadowDraws`: ≈ 16 × 9 061 = 145k batch draws), where the GL lamp
+pass culls by `LampShadowCentre()` (= the slot's own light position) and `LampShadowReach()`. The LampSlots table grew a
+ninth 16-byte row array with `LampSlot::mReach` (`BuildLampSlotTable`, no shader block change — it is the last array;
+the GL block stays 8 rows and binds the larger buffer fine), the Vulkan slot parse reads array 1 (own position) and
+array 8 (reach), and lamp passes now call `recordShadowDraws(..., lampSlots[slot].mPos, lampSlots[slot].mReach, true)`.
+**Measured**: 11 386 world batches in 18 passes instead of ~148k; reflection shot gpu 21–33 → 4.8–6.9 ms (total 24–35 →
+7–10 ms); colour shot unchanged (8–9 ms); reported fps 15–17 → 19–20; `vkmodels`/`glmodels` 1.56/255; GL path
+unaffected (fps 99–120, no GL errors). `REG2_3D_VULKANFRAMEDBG=1` now also prints the batches drawn across the passes.
+`REG2_3D_PROF=1` on the frame path then reads: frame 50 ms = GL capture passes 30 ms (`far shadow` 10.5, `near` 5.5,
+`lamp shadows` 11, `reflection` 1.5, `models` 2 — `glGetUniformfv` round trips on the AMD WGL driver, the Linux figure
+was 1.75–1.9 ms for `far shadow`) + the two Vulkan shots ≈ 18 ms + the composite; that capture loop is queue item 3.
+
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
 in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
@@ -683,7 +699,9 @@ Where the remaining time is, in order:
    GL import — 84 vs 76 fps) but on this Mesa EGL/GLES context the imported texture samples empty, likely because the
    exported dma-buf carries no DRM modifier the EGL import can match; the next step is `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`
    + `glEGLImageTargetTexture2DOES` with the queried modifier. The readback stays the shipped path;
-3. **the GL capture loop** — `REG2_3D_PROF=1` shows `far shadow` 1.75–1.9 ms a frame: in Vulkan-only mode the GL
-   shadow passes rasterise nothing, only the model caster capture (781 model draws × ~50 `glGetUniformfv` reads) runs,
-   and that is the last piece of GL the 3D view needs;
+3. **the GL capture loop** — `REG2_3D_PROF=1` shows `far shadow` 1.75–1.9 ms a frame on Linux, but **30 ms of a 50 ms
+   frame on Windows** (turn 332: `far shadow` 10.5, `near shadow` 5.5, `lamp shadows` 11, `reflection` 1.5, `models`
+   2): in Vulkan-only mode the GL shadow passes rasterise nothing, only the model caster capture (781 model draws ×
+   ~50 `glGetUniformfv` reads, each a round trip into the AMD WGL driver) runs, and that is the last piece of GL the
+   3D view needs;
 4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired.
