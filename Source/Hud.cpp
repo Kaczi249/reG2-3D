@@ -8,6 +8,7 @@
 #include "3D/debug3d.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/pause_menu.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause page's separate GTA2-style header.
 #include "../port/src/pause_menu_gta2.hpp"
 #include "../port/src/day_night.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
