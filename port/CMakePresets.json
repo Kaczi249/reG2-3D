@@ -1,0 +1,64 @@
+{
+    "version": 6,
+    "cmakeMinimumRequired": {
+        "major": 3,
+        "minor": 25,
+        "patch": 0
+    },
+    "configurePresets": [
+        {
+            "name": "windows",
+            "displayName": "Windows (llvm-mingw, Ninja)",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Windows"
+            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/../build/build-windows",
+            "environment": {
+                "PATH": "${sourceDir}/../build/tools/llvm-mingw-win/bin;$penv{PATH}"
+            },
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/toolchain-mingw64-clang.cmake",
+                "SDL3_DIR": "${sourceDir}/../build/tools/deps-mingw64/lib/cmake/SDL3",
+                "GTA2_SETUP_DEPS_DIR": "${sourceDir}/../build/tools/deps-mingw64",
+                "GTA2_OPENAL_DIR": "${sourceDir}/../build/tools/deps-mingw64",
+                "GTA2_WARN_SHORTEN": "ON",
+                "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/../release/release-windows",
+                "CMAKE_LIBRARY_OUTPUT_DIRECTORY": "${sourceDir}/../release/release-windows",
+                "REG2_RUNTIME_DIR": "${sourceDir}/../release/release-windows"
+            }
+        },
+        {
+            "name": "linux",
+            "displayName": "Linux (clang/lld, Ninja)",
+            "condition": {
+                "type": "equals",
+                "lhs": "${hostSystemName}",
+                "rhs": "Linux"
+            },
+            "generator": "Ninja",
+            "binaryDir": "${sourceDir}/../build/build-linux",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/toolchain-linux64-clang.cmake",
+                "GTA2_UPDATE_CHECK": "OFF",
+                "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${sourceDir}/../release/release-linux",
+                "CMAKE_LIBRARY_OUTPUT_DIRECTORY": "${sourceDir}/../release/release-linux",
+                "REG2_RUNTIME_DIR": "${sourceDir}/../release/release-linux"
+            }
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "windows",
+            "configurePreset": "windows"
+        },
+        {
+            "name": "linux",
+            "configurePreset": "linux"
+        }
+    ]
+}

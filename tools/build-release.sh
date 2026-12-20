@@ -5,9 +5,9 @@
 #   release/release-<target> the runnable output: the binary (or the APKs) with the runtime libraries and the
 #                            3D assets (models/ + atlases/) next to it
 #   build/tools/             the toolchains and the libraries built for them (not committed, like build/ itself):
-#                              llvm-mingw, deps-mingw64                 Windows (port/packaging/deps.sh mingw64)
-#                              android-sdk, deps-android, jdk21          Android (port/android/deps.sh, JDK 21)
-#                              gradle-home, dl                           Gradle's cache and the downloaded sources
+#                              llvm-mingw-linux, llvm-mingw-win, deps-mingw64   Windows (port/packaging/deps.sh mingw64)
+#                              android-sdk, deps-android, jdk21                  Android (port/android/deps.sh, JDK 21)
+#                              gradle-home, dl                                   Gradle's cache and the downloaded sources
 #
 #   tools/build-release.sh linux|windows|android|all
 #
@@ -20,7 +20,71 @@ TOOLS="$FORK/build/tools"
 J=$(getconf _NPROCESSORS_ONLN)
 TARGET=${1:-all}
 
+# One checkout is used from both Linux and Windows: the llvm-mingw toolchain directory carries the host in its name
+# (llvm-mingw-linux, llvm-mingw-win) and the one for the running host is unpacked on demand from build/tools/dl.
+host_is_windows() {
+    case "$(uname -s)" in
+        MINGW*|MSYS*|CYGWIN*) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+LLVM_ARCHIVE_LINUX=llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz
+LLVM_ARCHIVE_WIN=llvm-mingw-20261020-ucrt-x86_64.zip
+
+llvm_mingw_dir() {
+    if host_is_windows; then
+        echo "$TOOLS/llvm-mingw-win"
+    else
+        echo "$TOOLS/llvm-mingw-linux"
+    fi
+}
+
+ensure_llvm_mingw() {
+    DIR=$(llvm_mingw_dir)
+    if [ -x "$DIR/bin/clang" ] || [ -x "$DIR/bin/clang.exe" ]; then
+        return 0
+    fi
+    TMP="$TOOLS/.llvm-mingw-unpack"
+    rm -rf "$TMP"
+    mkdir -p "$TMP"
+    if host_is_windows; then
+        echo "[build-release] llvm-mingw for the Windows host -> $DIR"
+        sh "$FORK/port/packaging/fetch.sh" "$TOOLS/dl" "$LLVM_ARCHIVE_WIN"
+        PY=python
+        command -v python > /dev/null || PY=python3
+        "$PY" -c 'import sys, zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' \
+            "$TOOLS/dl/$LLVM_ARCHIVE_WIN" "$TMP"
+    else
+        echo "[build-release] llvm-mingw for the Linux host -> $DIR"
+        sh "$FORK/port/packaging/fetch.sh" "$TOOLS/dl" "$LLVM_ARCHIVE_LINUX"
+        tar -xf "$TOOLS/dl/$LLVM_ARCHIVE_LINUX" -C "$TMP" --strip-components=1
+    fi
+    INNER=$(ls "$TMP")
+    rm -rf "$DIR"
+    mv "$TMP/$INNER" "$DIR"
+    rmdir "$TMP" 2>/dev/null || true
+}
+
+dir_key() {
+    (cd "$1" 2>/dev/null && (pwd -W 2>/dev/null || pwd -P)) || echo ""
+}
+
+# CMake writes CMAKE_HOME_DIRECTORY as a native path (D:/...) while the shell has /d/... under Git Bash.
+same_dir() {
+    A=$(dir_key "$1")
+    B=$(dir_key "$2")
+    [ -n "$A" ] && [ -n "$B" ] || return 1
+    [ "$A" = "$B" ] && return 0
+    host_is_windows || return 1
+    [ "$(echo "$A" | tr 'A-Z' 'a-z')" = "$(echo "$B" | tr 'A-Z' 'a-z')" ]
+}
+
 build_linux() {
+    if host_is_windows; then
+        echo "[build-release] the linux target needs a Linux host (on Windows use: build-release.sh windows)" >&2
+        return 1
+    fi
     echo "[build-release] linux -> $FORK/build/build-linux, $FORK/release/release-linux"
     sh "$FORK/tools/build3d.sh"
 }
@@ -30,11 +94,21 @@ build_windows() {
     DEPS="$TOOLS/deps-mingw64"
     RUNTIME="$FORK/release/release-windows"
     TREE="$FORK/build/build-windows"
-    PATH="$TOOLS/llvm-mingw/bin:$PATH"
+    ensure_llvm_mingw
+    PATH="$(llvm_mingw_dir)/bin:$PATH"
     export PATH
-    if [ -f "$TREE/CMakeCache.txt" ] && ! grep -Fqx "CMAKE_HOME_DIRECTORY:INTERNAL=$FORK/port" "$TREE/CMakeCache.txt"; then
-        echo "[build-release] $TREE was configured for another checkout; removing it"
-        rm -rf "$TREE"
+    # The tree is dropped when it belonged to another checkout or to the old, host-less toolchain directory:
+    # CMake caches the absolute compiler path and would keep pointing at the missing binary.
+    if [ -f "$TREE/CMakeCache.txt" ]; then
+        CACHED_HOME=$(sed -n 's/^CMAKE_HOME_DIRECTORY:INTERNAL=//p' "$TREE/CMakeCache.txt")
+        CACHED_CC=$(sed -n 's/^CMAKE_C_COMPILER:FILEPATH=//p' "$TREE/CMakeCache.txt")
+        if ! same_dir "$CACHED_HOME" "$FORK/port"; then
+            echo "[build-release] $TREE was configured for another checkout; removing it"
+            rm -rf "$TREE"
+        elif [ -n "$CACHED_CC" ] && [ ! -x "$CACHED_CC" ]; then
+            echo "[build-release] $TREE points at a missing compiler ($CACHED_CC); removing it"
+            rm -rf "$TREE"
+        fi
     fi
     if [ ! -f "$TREE/CMakeCache.txt" ]; then
         cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
@@ -57,6 +131,10 @@ build_windows() {
 }
 
 build_android() {
+    if host_is_windows; then
+        echo "[build-release] the android target needs a Linux host" >&2
+        return 1
+    fi
     echo "[build-release] android -> $FORK/build/build-android, $FORK/release/release-android"
     NDK="$TOOLS/android-sdk/ndk/29.0.14206865"
     unset ANDROID_SDK_ROOT ANDROID_NDK_ROOT || true
@@ -78,9 +156,13 @@ case "$TARGET" in
     windows) build_windows ;;
     android) build_android ;;
     all)
-        build_linux
-        build_windows
-        build_android
+        if host_is_windows; then
+            build_windows
+        else
+            build_linux
+            build_windows
+            build_android
+        fi
         ;;
     *)
         echo "usage: tools/build-release.sh linux|windows|android|all" >&2

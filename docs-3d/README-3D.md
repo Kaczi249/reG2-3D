@@ -441,7 +441,7 @@ The fork keeps its build trees in `build/` and its runnable outputs in `release/
 | `release/release-linux` | `reG23D` + `assets/` |
 | `release/release-windows` | `reG23D.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
 | `release/release-android` | `reG2-android-debug.apk` and `reG2-android-release-unsigned.apk` (the 3D models and atlases are inside the APK, under `assets/assets/`) |
-| `build/tools/` | the toolchains and libraries used for them: `llvm-mingw`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `dl` (the downloaded sources) |
+| `build/tools/` | the toolchains and libraries used for them: `llvm-mingw-linux`, `llvm-mingw-win`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `dl` (the downloaded sources) |
 
 ```sh
 tools/build-release.sh linux      # tools/build3d.sh
@@ -460,14 +460,22 @@ tools/build-release.sh all
   (`$C` expanded unquoted, `-ffile-prefix-map` in `CMAKE_C_FLAGS`): the deps were built from a space-free temp path
   and copied into `build/tools/deps-mingw64`, and the Android Gradle file's prefix-map flags were quoted (see below).
 - **Windows host (no WSL, no MSYS shell needed for the build)**: `cmake` and `ninja` come from `pip` (both land in
-  the Python `Scripts` folder on `PATH`), the toolchain is the Windows-host llvm-mingw archive
-  `llvm-mingw-20261020-ucrt-x86_64.zip` from `port/packaging/versions.sh` unpacked into `build/tools/llvm-mingw`
-  (replace the Linux `tar.xz` one), and `build/tools/deps-mingw64` is reused unchanged (its libraries target mingw).
-  Run the shell scripts from Git Bash:
-  `"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows`. The build itself is plain CMake/Ninja — a
-  checkout with a space in the path (`D:\Games\GTA 2\reG2-3D`) configures and builds, the CMake line is the one in
-  `tools/build-release.sh` (`build_windows`). The result is `release/release-windows/reG23D.exe`, stripped, with the
-  symbols in `build/build-windows/reG23D-x64-symbols.exe`.
+  the Python `Scripts` folder on `PATH`); `build/tools/deps-mingw64` is reused unchanged (its libraries target mingw);
+  the llvm-mingw directory carries the host in its name — `llvm-mingw-win` (Windows-host `.zip` from
+  `port/packaging/versions.sh`) or `llvm-mingw-linux` (Linux-host `.tar.xz`) — and `tools/build-release.sh windows`
+  picks the one for the running host and unpacks it from `build/tools/dl` when it is missing. Run the shell scripts
+  from Git Bash: `"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows` (on a Windows host `all` builds
+  just the Windows target; `linux`/`android` refuse). The build itself is plain CMake/Ninja — a checkout with a
+  space in the path (`D:\Games\GTA 2\reG2-3D`) configures and builds. The result is
+  `release/release-windows/reG23D.exe`, stripped, with the symbols in `build/build-windows/reG23D-x64-symbols.exe`.
+- **One checkout for both systems**: `build/build-linux` and `build/build-windows`, `release/release-linux` and
+  `release/release-windows`, the per-host llvm-mingw directories and `deps-mingw64` sit side by side, so the same
+  clone is built from Linux and from Windows in turn without deleting anything. VS Code reads the same
+  `.vscode/settings.json` on both: it only says `"cmake.useCMakePresets": "always"` and
+  [`port/CMakePresets.json`](../port/CMakePresets.json) has a `windows` and a `linux` configure/build preset, each
+  guarded by `condition` on `${hostSystemName}`, with its own binaryDir, toolchain and runtime directory (the
+  Windows preset puts `build/tools/llvm-mingw-win/bin` on `PATH`). The CMake line in `tools/build-release.sh`
+  (`build_windows`) stays the same variables as the preset.
 - **Android**: the SDK (platform 36, build-tools 36.0.0, NDK 29.0.14206865, cmake 3.31.6) sits in
   `build/tools/android-sdk` (installed with `sdkmanager` from `cmdline-tools`), JDK 21 in `build/tools/jdk21`
   (Gradle 8.14.8 does not run on the system's JDK 27), the per-ABI libraries in `build/tools/deps-android`
@@ -579,10 +587,12 @@ the project must be configured from scratch.
 
 - `.gitattributes` keeps LF line endings for scripts, sources and docs; `.gitignore` no longer hides the tracked
   runtime sheets. `build/`, `release/` and `.codegraph/` are local build/index trees and are not tracked.
-- Delete `build/` and `release/` when moving between machines/OSes: CMake caches contain absolute paths (and
-  `build/tools/` holds host-built cross toolchains — `llvm-mingw` is ELF on Linux and PE on Windows). The
-  `deps-mingw64` target libraries do not depend on the host. `tools/build3d.sh` and `tools/build-release.sh` notice
-  a CMake cache configured for another checkout and reconfigure from scratch.
+- A tree shared by Windows and Linux keeps both sides: `build/build-<target>`, `release/release-<target>`,
+  `build/tools/llvm-mingw-linux` and `build/tools/llvm-mingw-win` are separate, and the toolchain for the running
+  host is unpacked on demand. Delete `build/` and `release/` only when moving to another machine/folder: CMake caches
+  contain absolute paths. `tools/build3d.sh` and `tools/build-release.sh` notice a CMake cache configured for
+  another checkout (or a cached compiler that is gone) and reconfigure from scratch. `deps-mingw64` target libraries
+  do not depend on the host.
 - Required tools: `cmake`, `ninja`, `clang`/`lld` (the repo toolchain), SDL3 ≥ 3.4, `zlib`, `libarchive`, `unshield`,
   Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
   On a Windows host `python -m pip install cmake ninja` provides both build tools and the `.sh` scripts run from
@@ -603,8 +613,9 @@ the project must be configured from scratch.
   (`tools/_gamedata.py`).
 - VS Code: `.vscode/settings.json`, `.vscode/mcp.json` (CodeGraph server), `.vscode/extensions.json` and
   `.github/copilot-instructions.md` travel with the repository; paths in the settings are `${workspaceFolder}`
-  relative. The per-user VS Code profile (extensions, Copilot login) is not part of the repo and has to be installed
-  on the other machine.
+  relative and the CMake configuration is OS-neutral (`"cmake.useCMakePresets": "always"` → `port/CMakePresets.json`,
+  one unconditioned preset per host). The per-user VS Code profile (extensions, Copilot login) is not part of the
+  repo and has to be installed on the other machine.
 
 ## Game data folder
 

@@ -3,8 +3,10 @@
 The build entry points are [`build3d.sh`](./build3d.sh) (Linux/desktop build into `build/build-linux` +
 `release/release-linux/reG23D`) and [`build-release.sh`](./build-release.sh) (Linux / Windows / Android releases into
 `release/release-<target>`). Both are POSIX shell scripts: on a Windows host run them from Git Bash
-(`"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows`), with `cmake`/`ninja` from `pip` and the
-Windows-host llvm-mingw in `build/tools/llvm-mingw` (see `docs-3d/README-3D.md`, "building a release").
+(`"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows`), with `cmake`/`ninja` from `pip`; the llvm-mingw
+toolchain lives in `build/tools/llvm-mingw-<host>` (`linux`/`win`) and is unpacked on demand from `build/tools/dl`
+(see `docs-3d/README-3D.md`, "building a release"). The same checkout builds on both systems; VS Code picks the
+right host preset from [`port/CMakePresets.json`](../port/CMakePresets.json).
 Everything else is in a folder named after what it works on:
 
 | folder | what it is for |

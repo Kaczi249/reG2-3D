@@ -387,3 +387,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   isolated `GTA2_DIR` profile (junctions + registry Debug block); `.vscode/settings.json` switched to the mingw
   toolchain/build-windows, `.gitattributes` keeps the legacy CRLF `ida_dump_func_data.py` verbatim, Blender added to
   user PATH; `codegraph` and `glslc` noted as optional missing.
+- 328: one checkout for Linux and Windows — `build/tools/llvm-mingw-linux`/`-win` selected by host (unpacked on
+  demand from `dl`), build-release `all`/guards host-aware, `same_dir` tree check; `.vscode/settings.json` OS-neutral
+  with `port/CMakePresets.json` (`windows`/`linux` presets by `${hostSystemName}`).

@@ -11169,3 +11169,30 @@ documentation up to date with the code.
   the `.diff` files with `newline="\n"` (on Windows the default text mode turned them into CRLF and marked all 82
   patches modified), and the two changed patches were regenerated in `docs-3d/upstream/`.
 
+## Turn 328 — one checkout for Linux and Windows: host-suffixed toolchains and CMake presets
+
+- **The same folder is used from both systems**, so nothing may be configured for one host only. The llvm-mingw
+  toolchain moved into per-host directories: `build/tools/llvm-mingw-win` (Windows-host `.zip`) and
+  `build/tools/llvm-mingw-linux` (Linux-host `.tar.xz`); `tools/build-release.sh` picks the one matching `uname -s`
+  and, when missing, unpacks it from `build/tools/dl` via `port/packaging/fetch.sh` (zip through Python's
+  `zipfile`, tar.xz through `tar --strip-components=1`). The script's `all` target on a Windows host builds only
+  `windows`; `linux`/`android` targets refuse on Windows. The tree check now compares the cached
+  `CMAKE_HOME_DIRECTORY` through `pwd -W`/case folding (`same_dir`) — CMake stores `D:/...` while Git Bash has
+  `/d/...`, which made every run delete its own build tree — and drops a tree whose cached `CMAKE_C_COMPILER` is
+  gone (the old host-less `llvm-mingw` directory). `deps-mingw64`, `build/build-<target>` and
+  `release/release-<target>` were already host-neutral or separate.
+- **VS Code**: `.vscode/settings.json` is OS-neutral (`cmake.sourceDirectory`, `"cmake.useCMakePresets": "always"`,
+  `files.eol`); the configuration lives in `port/CMakePresets.json` — configure/build presets `windows` and `linux`,
+  each enabled by `condition` on `${hostSystemName}`, with its own binaryDir (`build/build-windows` /
+  `build/build-linux`), toolchain, runtime directory and cache variables identical to the scripts; the `windows`
+  preset prepends `build/tools/llvm-mingw-win/bin` to `PATH`. The parent workspace settings use the same preset
+  mode.
+- **Verified on Windows**: `cmake --list-presets` in `port/` lists only `windows`; `cmake --preset windows` +
+  `cmake --build --preset windows --target gta2 reg2_assets` produce `release/release-windows/reG23D.exe`;
+  `tools/build-release.sh windows` from Git Bash unpacks a deleted `llvm-mingw-win` from `dl` automatically and
+  builds, and a second run reuses the tree (no reconfigure, no "another checkout" message). `sh -n` on
+  `build-release.sh`, JSON parse of the presets and the settings. The Linux path of `ensure_llvm_mingw` (tar.xz) and
+  the `linux` preset follow the same variables as `tools/build3d.sh`; the Linux-host llvm-mingw is unpacked on
+  first use there (an earlier attempt to pre-unpack it on Windows lost the symlinks in `bin/`, so the Linux host
+  unpacks its own).
+

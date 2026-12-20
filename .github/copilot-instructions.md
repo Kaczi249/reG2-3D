@@ -47,12 +47,15 @@ existing files; otherwise the first start asks for the game folder and installs 
 Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reG23D` and `assets/`);
 `tools/build-release.sh linux|windows|android|all` builds the releases into `release/release-<target>` —
 Windows is a llvm-mingw build in `build/tools/`, Android a Gradle build with the SDK/NDK in `build/tools/`.
-`build/` and `release/` are ignored by git. On a Windows host (the user's current machine, checkout
+`build/` and `release/` are ignored by git. One checkout is used on both Linux and Windows: the per-host trees sit
+side by side (`build/build-linux`/`build-windows`, `release/release-linux`/`release-windows`,
+`build/tools/llvm-mingw-linux`/`llvm-mingw-win`; the script unpacks the toolchain for the running host from
+`build/tools/dl`), and `.vscode/settings.json` uses the host-guarded presets in `port/CMakePresets.json` — do not
+switch the settings to one OS. On a Windows host (the user's current machine, checkout
 `D:\Games\GTA 2\reG2-3D`, a path with a space) the scripts run from Git Bash
-(`& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`), `cmake`/`ninja` come from `pip`, the
-Windows-host llvm-mingw is in `build/tools/llvm-mingw`, and the runtime is `release/release-windows/reG23D.exe`
-(hidden run: isolate a game folder via `GTA2_DIR` with junctions to `%APPDATA%\reG2` and its own registry —
-`docs-3d/README-3D.md`, "Moving the checkout"). Blender on Windows is
+(`& 'C:\Program Files\Git\bin\sh.exe' tools/build-release.sh windows`), `cmake`/`ninja` come from `pip`, and the
+runtime is `release/release-windows/reG23D.exe` (hidden run: isolate a game folder via `GTA2_DIR` with junctions to
+`%APPDATA%\reG2` and its own registry — `docs-3d/README-3D.md`, "Moving the checkout"). Blender on Windows is
 `C:\Program Files\Blender Foundation\Blender 5.3\blender.exe` (on the user `PATH` since turn 327).
 Car models: `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py --
 assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb` (83 of them; the user often says
