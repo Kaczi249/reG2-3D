@@ -177,6 +177,16 @@ unsigned int MemoryType(unsigned int typeBits, VkMemoryPropertyFlags required)
 }
 
 // A device-local image with a view of it: the target every pass renders into.
+// Turn 344: the per-shot lines ("world shadows: ...", "world: N draws ...") are off by default — a log line per shot
+// costs more than the shot's own build on Windows with stderr redirected (measured ~7 ms a line here, which is what
+// the "build" step timings of turns 331-343 were mostly made of). REG2_3D_VKLOG=1 (or REG2_3D_VULKANFRAMEDBG) turns
+// them back on.
+bool PerShotLog()
+{
+    static const bool sOn = getenv("REG2_3D_VKLOG") != nullptr || getenv("REG2_3D_VULKANFRAMEDBG") != nullptr;
+    return sOn;
+}
+
 bool CreateImage(unsigned int width, unsigned int height, VkFormat format, VkImageUsageFlags usage,
                  VkImageAspectFlags aspect, VkImage* pImage, VkDeviceMemory* pMemory, VkImageView* pView)
 {
@@ -2993,14 +3003,55 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const auto shotStart = std::chrono::steady_clock::now();
     // Under REG2_3D_VULKANFRAMEDBG each step of the build logs its running total, so the next cache is picked from
     // numbers.
-    auto stamp = [&](const char* pName) {
-        if (!getenv("REG2_3D_VULKANFRAMEDBG"))
+    // Turn 344: the build steps are timed into accumulators and printed as an average with the shadow-only summary
+    // (a log line per step costs milliseconds on Windows when stderr is piped — more than the step itself), and
+    // printed per shot only under REG2_3D_VULKANFRAMEDBG.
+    struct BuildSteps
+    {
+        const char* mName[16] = {};
+        double mMs[16] = {};
+        int mIndex;
+        int mShots;
+        std::chrono::steady_clock::time_point mLast;
+        void Reset()
         {
-            return;
+            mIndex = 0;
+            mShots++;
+            mLast = std::chrono::steady_clock::now();
         }
-        fprintf(stderr, "[vk3d]   build %-16s %.2f ms\n", pName,
-                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shotStart).count());
     };
+    static BuildSteps sSteps;
+    if (++sSteps.mShots == 1)
+    {
+        sSteps.mIndex = 0;
+        sSteps.mLast = std::chrono::steady_clock::now();
+    }
+    auto stamp = [&](const char* pName) {
+        const auto now = std::chrono::steady_clock::now();
+        if (strcmp(pName, "start") == 0)
+        {
+            sSteps.mIndex = 0;
+            sSteps.mLast = now;
+        }
+        if (sSteps.mIndex < 16)
+        {
+            sSteps.mName[sSteps.mIndex] = pName;
+            sSteps.mMs[sSteps.mIndex] += std::chrono::duration<double, std::milli>(now - sSteps.mLast).count();
+            sSteps.mLast = now;
+        }
+        sSteps.mIndex++;
+        if (getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            fprintf(stderr, "[vk3d]   build %-16s %.2f ms\n", pName,
+                    std::chrono::duration<double, std::milli>(now - shotStart).count());
+        }
+    };
+    auto resetSteps = [&]() {
+        sSteps.mIndex = 0;
+        sSteps.mLast = std::chrono::steady_clock::now();
+    };
+    (void)resetSteps;
+
     stamp("start");
     const int tileCount = PortWorld3D::VulkanTileCount();
     const int batchCount = PortWorld3D::VulkanBatchCount();
@@ -3039,6 +3090,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     o.mWaterSpec = sWorldCache.mWaterSpec;
     o.mWorldCacheBorrowed = true;
     const bool freshTiles = sWorldCache.mFreshTiles;
+    stamp("borrow");
     if (!reuse && (!CreateTileSampler(PortPass3D::TileTextureFilter(), &o.mTileSampler) ||
                    !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler)))
     {
@@ -3059,6 +3111,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const int farSize = wantFar ? static_cast<int>(1.0f / params.mFrame[10][3] + 0.5f) : 0;
     const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
     const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
+    stamp("sizes");
     // The lamp shadow slots: the same nine arrays of sixteen 16-byte rows BuildLampSlotTable fills (index, pos,
     // shadowPos, right, up, fwd, tan, nearFar, and the cull reach the shader block does not declare); a slot with
     // index >= 0 is one the GL path draws this frame.
@@ -3112,6 +3165,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             activeLampSlots++;
         }
     }
+    stamp("lampparse");
     const bool haveLampAtlas = wantLamp && activeLampSlots > 0;
     // V5 part 2: the shadow maps, their render pass, framebuffers and sampler are allocated once per size triple and
     // borrowed from the shadow cache (WorldShot has already called EnsureShadowMaps); the passes below render into
@@ -3163,8 +3217,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
         }
     }
-    fprintf(stderr, "[vk3d] world shadows: far %d, near %d, lamp %d (%d active slots), %d passes\n", farSize,
-            nearSize, lampSize, activeLampSlots, shadowPassCount);
+    if (PerShotLog())
+    {
+        fprintf(stderr, "[vk3d] world shadows: far %d, near %d, lamp %d (%d active slots), %d passes\n", farSize,
+                nearSize, lampSize, activeLampSlots, shadowPassCount);
+    }
     if (shadowPassCount > 0)
     {
         const size_t sliceBytes = sizeof(params.mFrame);
@@ -3212,6 +3269,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 putRows(lampSlice[slot], rows);
             }
         }
+        stamp("slicefill");
         const unsigned int shadowFrameBytes = static_cast<unsigned int>(shadowSlices.size());
         if (!EnsureBuffer(shadowFrameBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mShadowFrameBuffer,
                           &o.mShadowFrameMemory, &o.mShadowFrameCapacity) ||
@@ -3222,6 +3280,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
+    stamp("sliceupload");
     // Turn 317: the shadow maps are drawn once per frame. The reflection shot and the colour shot of one captured frame
     // name the same casters (captured once), the same sun box and the same lamps, so the second shot samples what the
     // first rendered; the key covers the map sizes, the caster counts and the light rows each pass draws with (9..13
@@ -5199,6 +5258,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("shadow-only submit failed");
             return false;
         }
+        const auto shadowGpuDone = std::chrono::steady_clock::now();
         if (freshTiles)
         {
             for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
@@ -5258,10 +5318,42 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             fprintf(stderr, "[vk3d] shadow-only shot %.2f ms (build %.2f, %u kB read back)\n", ms,
                     std::chrono::duration<double, std::milli>(buildDone - shotStart).count(), totalBytes / 1024u);
         }
-        else
+        if (getenv("REG2_3D_VKSHADOWLOG"))
         {
             fprintf(stderr, "[vk3d] shadow maps read back: far %d, near %d, lamp atlas %d%s\n", farSize, nearSize,
                     lampAtlas, shadowReuse ? " (reused)" : "");
+        }
+        // Turn 344: the shot's average cost and its build steps, one line every 120 shadow-only shots.
+        {
+            static double sTotalMs;
+            static double sBuildMs;
+            static double sGpuMs;
+            static int sShots;
+            const auto now = std::chrono::steady_clock::now();
+            sTotalMs += std::chrono::duration<double, std::milli>(now - shotStart).count();
+            sBuildMs += std::chrono::duration<double, std::milli>(buildDone - shotStart).count();
+            sGpuMs += std::chrono::duration<double, std::milli>(shadowGpuDone - buildDone).count();
+            if (++sShots >= 120)
+            {
+                fprintf(stderr, "[vk3d] shadow-only shots: %d, avg total %.2f ms (build %.2f, gpu %.2f, %u kB):",
+                        sShots, sTotalMs / sShots, sBuildMs / sShots, sGpuMs / sShots, totalBytes / 1024u);
+                for (int i = 0; i < sSteps.mIndex && i < 16; i++)
+                {
+                    if (sSteps.mName[i])
+                    {
+                        fprintf(stderr, " %s %.2f", sSteps.mName[i], sSteps.mMs[i] / sShots);
+                    }
+                }
+                fprintf(stderr, "\n");
+                sTotalMs = 0.0;
+                sBuildMs = 0.0;
+                sGpuMs = 0.0;
+                sShots = 0;
+                for (int i = 0; i < 16; i++)
+                {
+                    sSteps.mMs[i] = 0.0;
+                }
+            }
         }
         return true;
     }
@@ -5597,9 +5689,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sAoCache.mFresh = false;
     }
     sWorldCache.mFreshVertices = false;
-    fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
-            params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
-            batchCount, tileCount);
+    if (PerShotLog())
+    {
+        fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
+                params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
+                batchCount, tileCount);
+    }
     bool ok = true;
     const auto readbackStart = std::chrono::steady_clock::now();
     if (wantReadback)

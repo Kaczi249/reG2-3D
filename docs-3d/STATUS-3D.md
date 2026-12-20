@@ -11702,3 +11702,21 @@ documentation up to date with the code.
   glass large and continuous across the seam.
 - **Docs**: `README-3D.md` (car sheet section: flank/end profiles, plan highlight clamp, glass-band keep threshold,
   Schmidt stripe share, the new glass panel end flags), `PLAN-3D.md`.
+
+## Turn 344 — the per-shot Vulkan log lines were the "build" cost (gated behind `REG2_3D_VKLOG`)
+
+- **What was wrong**: turn 343 measured the shadow-only shot's build at 26–35 ms and the TPP colour shot at 28 ms in
+  the same build. Timing the build steps into accumulators (printed as an average every 120 shots instead of a log
+  line per step) showed the whole build is **0.05–0.6 ms** — the 7–11 ms went to a *single* `fprintf` per shot:
+  `[vk3d] world shadows: far … near … lamp … passes` (and `[vk3d] world: N draws …`), with stderr redirected through
+  the test harness. On Windows a log line per shot costs more than the shot.
+- **Fix** ([vk3d.cpp](../Source/3D/vk3d.cpp)): `PerShotLog()` — the per-shot lines (`world shadows: …`,
+  `world/reflection: N draws …`) print only under `REG2_3D_VKLOG=1` or `REG2_3D_VULKANFRAMEDBG=1`. The shadow-only
+  shot prints one averaged line every 120 shots (`total / build / gpu / kB` plus the build steps:
+  borrow, sizes, lampparse, slicefill, sliceupload, buffers, model textures, sets+textures);
+  [pass3d.cpp](../Source/3D/pass3d.cpp) `VulkanShadowMaps` prints the average shot + upload every 120 shots.
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, top-down view at 44.5,102, hour 12): the shadow-only
+  shot is **2.8–3.2 ms** (build **0.57 ms**, gpu 1.7–1.9 ms, 4 MB read back, upload 0.22 ms) — before: 20–50 ms;
+  2D top-down view **123 fps** (GL depth passes `REG2_3D_TDGL=1`: 143 fps the same hour; before: 15 fps);
+  3D TPP view **48 fps** (before: 7–20 fps in the same harness); `vkpost`/`glpost` **0.06/255**.
+- **Docs**: `README-3D.md` (`REG2_3D_VKLOG`), `PLAN-3D.md`, `VULKAN-3D.md`, open item 21.

@@ -858,3 +858,9 @@ this machine — it also costs the TPP colour shot 28 ms), and then the GL 3D st
 `gl3d-strip-wip.patch`: models3d_draw/tex_rgba/world3d GL-free; `frame3d` still calls the GL draw signatures for the
 `REG2_3D_TDGL` path). Do not regress: `vkpost`/`glpost` ≤1/255, `vkworld`/`glworld` ≤0.5/255, top-down map vs
 `REG2_3D_SHADOWSHOT` 0.00/255.
+
+**Turn 344 — the log lines were the "build".** `PerShotLog()` in `vk3d.cpp` gates the per-shot lines (`world shadows:
+…`, `world: N draws …`) behind `REG2_3D_VKLOG=1` / `REG2_3D_VULKANFRAMEDBG=1`; the build steps are accumulated and
+printed as an average with a summary line every 120 shadow-only shots. The build is **0.5–0.6 ms**, the shadow-only
+shot 2.8–3.2 ms total (gpu 1.7–1.9, 4 MB read back, upload 0.22 ms); the top-down view goes 15 → **123 fps** (GL depth
+passes 143 fps), the TPP view 7–20 → **48 fps** in the same harness, `vkpost`/`glpost` 0.06/255.

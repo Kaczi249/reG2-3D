@@ -3248,10 +3248,27 @@ bool VulkanShadowMaps(int mask)
         uploaded = true;
     }
     gl.glBindTexture(GL_TEXTURE_2D, 0);
-    if (dbg)
+    // Turn 344: the average cost of the top-down shadow maps, logged once every 120 shots (a per-frame log line on a
+    // piped stderr costs milliseconds on Windows, so the numbers only mean something averaged like this).
     {
-        fprintf(stderr, "[render3d] top-down shadow maps %d: shot %.2f ms, upload %.2f ms\n", mask,
-                (uploadStart - shotStart) * 1e-6, (SDL_GetTicksNS() - uploadStart) * 1e-6);
+        static double sShotMs;
+        static double sUploadMs;
+        static int sShots;
+        sShotMs += (uploadStart - shotStart) * 1e-6;
+        sUploadMs += (SDL_GetTicksNS() - uploadStart) * 1e-6;
+        if (++sShots >= 120)
+        {
+            fprintf(stderr, "[render3d] top-down shadow maps: %d shots, avg shot %.2f ms, avg upload %.2f ms (mask %d)\n",
+                    sShots, sShotMs / sShots, sUploadMs / sShots, mask);
+            sShotMs = 0.0;
+            sUploadMs = 0.0;
+            sShots = 0;
+        }
+        if (dbg)
+        {
+            fprintf(stderr, "[render3d] top-down shadow maps %d: shot %.2f ms, upload %.2f ms\n", mask,
+                    (uploadStart - shotStart) * 1e-6, (SDL_GetTicksNS() - uploadStart) * 1e-6);
+        }
     }
     return uploaded;
 #else
