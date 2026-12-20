@@ -159,6 +159,9 @@ bool BeginShadowNear(const Vec3& centre);
 void EndShadowNear();
 bool ShadowNearPass();
 GLuint ShadowNearTexture();
+// Turn 382: the near box's half extent in cells (kNearShadowExtent, 32): the caster cache of the near cascade asks
+// which instances can reach the box with it.
+float NearShadowExtent();
 
 // Up to kLampShadowSlots nearby lamps (street lamps at night, car headlights) get perspective depth maps in a 4x3
 // atlas, all drawn from the same geometry in the same frame: a body can cast a shadow from several lights at once. Selection keeps a light in its slot while it stays in

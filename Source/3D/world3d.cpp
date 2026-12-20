@@ -48,7 +48,9 @@ struct RawTriangle
 
 struct Batch
 {
-    GLuint mVbo;
+    // Turn 382: the first vertex of the batch in the level's one packed VBO (sPackedVbo). Every batch used to carry a
+    // VBO of its own, so every draw bound a buffer and set four attribute pointers again.
+    int mFirst;
     int mVertexCount;
     bool mAlpha;
     // The cell box the batch covers, for the frustum test, and its centre and radius for the sight test.
@@ -181,7 +183,8 @@ std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on
 std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
 std::map<const void*, TileSource> sTileSize;             // texture index -> its pixels' size
 std::map<const void*, bool> sTileHasHoles;               // texture index -> some pixel is transparent
-std::vector<Batch> sBatches;                     // VBO per texture, in map order
+std::vector<Batch> sBatches;                     // one range of sPackedVbo per texture area, in map order
+GLuint sPackedVbo;                               // the level's vertices in one buffer (turn 382)
 std::vector<const void*> sBatchTexture;
 std::vector<bool> sBatchAlpha;
 // Textures the bake flagged as water, and the per-batch answer to "is this one of them".
@@ -287,6 +290,29 @@ GLint uFaceShadeA;
 GLint uFaceShadeB;
 int sTriangleCount;
 int TilesUploaded;
+
+// The batch VAO's attributes, pointed at the packed buffer once: a draw then binds sVao and issues one
+// glDrawArrays per batch with its first vertex, none of the per-batch buffer binds and four attribute pointers the
+// shadow passes, the mirror and the world pass used to pay for every batch (turn 382).
+void SetupBatchVao(const GLFuncs& gl)
+{
+    if (!sVao || !sPackedVbo)
+    {
+        return;
+    }
+    gl.glBindVertexArray(sVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sPackedVbo);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    gl.glEnableVertexAttribArray(1);
+    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glEnableVertexAttribArray(2);
+    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glEnableVertexAttribArray(3);
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 8));
+    gl.glBindVertexArray(0);
+}
 
 // What the build found while it was packing the triangles: the numbers that say whether the geometry can be lit at
 // all. A normal that is not axis aligned, a triangle with no area, a UV outside its tile or a surface between the
@@ -504,6 +530,7 @@ bool EnsureProgram(const GLFuncs& gl)
                              reinterpret_cast<const void*>(sizeof(float) * 8));
     gl.glBindVertexArray(0);
     gl.glGenVertexArrays(1, &sVao);
+    SetupBatchVao(gl);
     sReady = true;
     return true;
 }
@@ -1410,12 +1437,10 @@ void Reset()
     // left thousands of VBOs and textures behind until the driver gave up on the next bake.
     if (sGl)
     {
-        for (size_t i = 0; i < sBatches.size(); i++)
+        if (sPackedVbo)
         {
-            if (sBatches[i].mVbo)
-            {
-                sGl->glDeleteBuffers(1, &sBatches[i].mVbo);
-            }
+            sGl->glDeleteBuffers(1, &sPackedVbo);
+            sPackedVbo = 0;
         }
         for (std::map<const void*, GLuint>::iterator t = sTextures.begin(); t != sTextures.end(); ++t)
         {
@@ -1813,10 +1838,22 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     // the camera test can never reject it and the sun's pass draws every wall of the city. Small boxes are what make
     // the culling (and the shadow pass) worth anything.
     const int kClusterShift = 5;
+    std::vector<Vertex> packed;
+    {
+        size_t total = 0;
+        for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::const_iterator it = sByTexture.begin();
+             it != sByTexture.end(); ++it)
+        {
+            total += it->second.size();
+        }
+        packed.reserve(total);
+    }
     const auto batchOf = [&](const void* pKey, bool alpha, std::vector<Vertex>& verts)
     {
         Batch batch;
+        batch.mFirst = static_cast<int>(packed.size());
         batch.mVertexCount = static_cast<int>(verts.size());
+        packed.insert(packed.end(), verts.begin(), verts.end());
         batch.mAlpha = alpha;
         for (int a = 0; a < 3; a++)
         {
@@ -1851,10 +1888,6 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 sVulkanVoidKey = pKey;
             }
         }
-        gl.glGenBuffers(1, &batch.mVbo);
-        gl.glBindBuffer(GL_ARRAY_BUFFER, batch.mVbo);
-        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0],
-                        GL_STATIC_DRAW);
         sBatches.push_back(batch);
         sBatchTexture.push_back(pKey);
         sBatchAlpha.push_back(alpha);
@@ -2022,6 +2055,20 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     }
     // The CPU copy is only needed until the GPU has it.
     sByTexture.clear();
+    // Turn 382: the whole level's vertices in one buffer; a batch is a range of it (mFirst, mVertexCount).
+    if (!packed.empty())
+    {
+        if (sPackedVbo)
+        {
+            gl.glDeleteBuffers(1, &sPackedVbo);
+            sPackedVbo = 0;
+        }
+        gl.glGenBuffers(1, &sPackedVbo);
+        gl.glBindBuffer(GL_ARRAY_BUFFER, sPackedVbo);
+        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(packed.size() * sizeof(Vertex)), &packed[0],
+                        GL_STATIC_DRAW);
+        SetupBatchVao(gl);
+    }
     sTileUploaded = uploaded;
     sTileUnresolved = skipped;
     sTileFlat = flatTiles;
@@ -2816,15 +2863,7 @@ void Draw(const GLFuncs& gl)
                 gl.glUniform1f(uDepthAlphaTest, alphaTest);
                 alphaTestState = alphaTest;
             }
-            gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
-            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 3));
-            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 6));
-            gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                     reinterpret_cast<const void*>(sizeof(float) * 8));
-            gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+            gl.glDrawArrays(GL_TRIANGLES, sBatches[i].mFirst, sBatches[i].mVertexCount);
         }
         gl.glBindVertexArray(0);
         if (PortPass3D::ShadowPass())
@@ -3219,15 +3258,7 @@ void Draw(const GLFuncs& gl)
             }
             offsetState = cutOut;
         }
-        gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
-        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                 reinterpret_cast<const void*>(sizeof(float) * 3));
-        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                 reinterpret_cast<const void*>(sizeof(float) * 6));
-        gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                 reinterpret_cast<const void*>(sizeof(float) * 8));
-        gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+        gl.glDrawArrays(GL_TRIANGLES, sBatches[i].mFirst, sBatches[i].mVertexCount);
     }
     if (offsetState)
     {

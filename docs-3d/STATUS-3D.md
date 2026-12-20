@@ -12632,3 +12632,43 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified:** incremental Windows build (`ninja -C build/build-windows`) links clean; the sync script's own
   check reports all 92 fork-added files still present and every modified upstream file keeps our changes
   (`upstream_report.py --check` clean after the merge).
+
+
+## Turn 386 — renderer pass optimisation: one packed world VBO, half the shadow taps, near cascade cache
+
+- **What was slow.** `[prof]` (2560x1440, OPENGL, SHADERS+AO, NOON, spawn 44.5,102, hidden API run, vsync off,
+  RX 9070 XT) showed the frame's CPU time is the driver's draw-issue cost, not the GPU: the shadow sampling measured
+  nearly free (2D with `REG2_3D_NOSHADOWMAPS=1` the same fps), while every pass that drew the world paid per batch.
+- **One packed VBO for the level** ([world3d.cpp](../Source/3D/world3d.cpp)): `Batch` carried a VBO per batch
+  (9061 buffers), so every batch in every pass bound its buffer and set four attribute pointers again. `Build` now
+  packs all vertices into one `sPackedVbo`, `Batch::mFirst` is the first vertex, `SetupBatchVao` points the four
+  attributes at it once, and both draw paths (the depth-only program of the shadow/lamp passes and the full world
+  program) issue `glDrawArrays(GL_TRIANGLES, mFirst, mVertexCount)` with no per-batch state; `Reset` deletes the
+  single buffer. Same vertices, same draw order, bit-identical picture.
+- **Half the shadow taps in the 3D view** ([core.glsl](../Source/3D/shader/core.glsl) `SceneShadow`): the shader
+  sampled the far map (25 taps) and then the near cascade (25 taps) and mixed them; inside the near box the weight
+  is exactly 1 (the far taps were multiplied by zero) and outside its fade it is 0 (the near taps were). The near
+  cascade is now sampled first and its weight decides whether the far map is read at all; a mix with weight 1 or 0
+  returns the other operand exactly, so the pixels are unchanged. Applies to the Vulkan programs too (one shared
+  core). `uShadowNearTexel == 0` in top-down: unchanged there.
+- **Near cascade cache** ([frame3d.cpp](../Source/3D/frame3d.cpp) `PresentTpp`, `pass3d.cpp/.hpp`
+  `NearShadowExtent()`): the near map is the static world plus the frame's instances, so a frame where the box, the
+  sun and the casters (`PortModels3DDraw::ShadowCasterHash` over the pass's own caster reach) are the ones the map
+  already holds skips the pass entirely — the map then holds exactly what a redraw would have written.
+  `REG2_3D_NONEARCACHE=1` forces the redraw (A/B).
+- **Measured on Windows** (isolated hidden profile, 2560x1440, OPENGL, NOON, spawn 44.5,102, vsync off). Old and new
+  exes built from the same tree (old = these five files at HEAD), run back to back:
+  - TPP `fps` medians old/new: 226/355 and 326/430 in the interleaved A/B pairs (median of six `state` reads each).
+  - `[prof]` right after one another: old period **5.21 ms** (190 fps), world **1.07**, near shadow **0.89**,
+    reflection **0.46**, models **0.27**; new period **1.99–2.09 ms** (496 fps), world **0.29**, near shadow
+    **0.44**, reflection **0.25**, models **0.16**.
+  - 2D top-down: the shadow pass is ~0.72–0.76 ms of a 1.59 ms frame (A/B `REG2_3D_NOSHADOWS=1`: 630 vs 1210 fps
+    before the change); after packing its world draw is one call per batch (2D `fps` 604/789 old vs 678/796 new,
+    too noisy for a tighter number on the loaded box).
+  - **Quality check**: screenshots of the same cell/hour, 2D mean abs diff **0.000–0.001**/255 (bit-identical),
+    3D old-vs-new **0.15–0.22**/255 against the same-build animation noise floor of **0.19**/255 (clouds, water,
+    pedestrians); cache vs no-cache 3D **0.001**/255.
+  - Vulkan RENDERER still runs with the new SPIR-V (compiled from the same `core.glsl`; RX 9070 XT, `renderer=vulkan`,
+    46 fps TPP / 80 fps 2D on the loaded box, no shader errors), 103 models 617 825 triangles 0 failed.
+- **Docs**: this section, `README-3D.md` (packed batch buffer, near cascade early-out and cache, `REG2_3D_NONEARCACHE`),
+  `PLAN-3D.md`.

@@ -8135,10 +8135,37 @@ void PresentTpp()
         sFarExtent = farExtent;
         sFarValid = true;
     }
-    // The near cascade: the same sun into a 48-cell box around the character, on a map of its own — the far box
+    // The near cascade: the same sun into a 32-cell box around the character, on a map of its own — the far box
     // leaves each shadow texel 6.8 cm wide, which is why 3D shadows read soft next to the top-down view's 1 cm.
     // REG2_3D_NONEARSHADOW=1 skips it (comparison / measurement).
-    if (shadowsOn && !getenv("REG2_3D_NONEARSHADOW") && PortPass3D::BeginShadowNear(farBox))
+    // Turn 382: the near map is the static world plus the frame's instances, so a frame where the box, the sun and
+    // the casters are the ones the map already holds needs no redraw at all — standing still, the pause menu, a quiet
+    // street. The caster hash is the one the lamp tiles cache by (PortModels3DDraw::ShadowCasterHash: position, pose,
+    // gait, doors, sprite cards), taken over the reach the models pass culls its casters with. The map then holds
+    // exactly what a redraw would have written.
+    static PortPass3D::Vec3 sNearBox = {0.0f, 0.0f, 0.0f};
+    static PortPass3D::Vec3 sNearSun = {0.0f, 0.0f, 0.0001f};
+    static unsigned int sNearCasters;
+    static bool sNearValid;
+    const bool nearOn = shadowsOn && !getenv("REG2_3D_NONEARSHADOW");
+    if (!nearOn)
+    {
+        sNearValid = false;
+    }
+    unsigned int nearCasters = 0;
+    if (nearOn && !sNoModelShadow)
+    {
+        nearCasters = PortModels3DDraw::ShadowCasterHash(farBox.mX, farBox.mY, farBox.mZ,
+                                                         PortPass3D::NearShadowExtent() * 1.42f + 8.0f);
+    }
+    static const bool sNoNearCache = getenv("REG2_3D_NONEARCACHE") != nullptr;
+    const bool nearStale = sNoNearCache || !sNearValid || farBox.mX != sNearBox.mX || farBox.mY != sNearBox.mY ||
+                           farBox.mZ != sNearBox.mZ ||
+                           fabsf(farSun.mToSun.mX - sNearSun.mX) + fabsf(farSun.mToSun.mY - sNearSun.mY) +
+                                   fabsf(farSun.mToSun.mZ - sNearSun.mZ) >
+                               0.002f ||
+                           nearCasters != sNearCasters || PortPass3D::ModelCaptureArmed();
+    if (nearOn && nearStale && PortPass3D::BeginShadowNear(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
         if (!vkOnly)
@@ -8150,6 +8177,10 @@ void PresentTpp()
             PortModels3DDraw::Draw(gl);
         }
         PortPass3D::EndShadowNear();
+        sNearBox = farBox;
+        sNearSun = farSun.mToSun;
+        sNearCasters = nearCasters;
+        sNearValid = true;
     }
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
     // the same blocks and bodies: up to kLampShadowSlots lights, so a lamp's pool keeps its shadows before the lamp

@@ -1279,7 +1279,8 @@ Fixes:
   `CastsShadow()` do not cast. As a result decorations have the same shadows in 3D as in top-down.
 
 Switches: `REG2_3D_NONEARSHADOW=1` (without the near cascade — for comparison), `REG2_3D_NOSPRITECASTERS=1` (without
-sprite cards in the 3D depth pass), `REG2_3D_NEARSHADOWSHOT=<pgm>` (screenshot of the near map, desktop GL only).
+sprite cards in the 3D depth pass), `REG2_3D_NEARSHADOWSHOT=<pgm>` (screenshot of the near map, desktop GL only),
+`REG2_3D_NONEARCACHE=1` (near cascade redrawn every frame — turn 386 cache A/B).
 
 ### Lighting comes from the game (turn 114, rewritten in 115)
 
@@ -1423,6 +1424,24 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
   shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
   logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
   `env <name> [<value>]` sets/clears a switch while the game runs, so an A/B fits one process;
+- **renderer pass optimisation (turn 386)**: the frame's CPU time is the GL driver's draw-issue cost (`[prof]`
+  pass times), so the per-batch state is gone and redundant cascade work is skipped:
+  - **one packed world VBO** ([world3d.cpp](../Source/3D/world3d.cpp)): the level's vertices live in a single
+    buffer (`sPackedVbo`), `Batch::mFirst` is a batch's first vertex and `SetupBatchVao` sets the four attribute
+    pointers once; both world draw paths (the depth-only program of the sun/lamp passes and the full world
+    program) issue `glDrawArrays(GL_TRIANGLES, mFirst, mVertexCount)` — no `glBindBuffer`/`glVertexAttribPointer`
+    per batch (was 9061 VBOs, 6 driver calls per batch in every pass: world, near/far shadow, lamp, reflection,
+    top-down shadow). Measured world pass 1.07 → 0.29 ms, TPP frame 5.21 → 2.0 ms (190 → 496 fps, 2560×1440,
+    spawn, RX 9070 XT, vsync off); the picture is bit-identical (same vertices, same order);
+  - **near cascade early-out** ([core.glsl](../Source/3D/shader/core.glsl) `SceneShadow`): the near cascade is
+    sampled first and its crossfade weight decides which maps are read — weight 1 (inside the near box) returns
+    the near result without sampling the far map's 25 taps, weight 0 (outside the fade) skips the near taps; a mix
+    with weight 1 or 0 returned the other operand exactly, so the pixels are unchanged. Top-down
+    (`uShadowNearTexel` 0) is unaffected; the Vulkan programs share the core;
+  - **near cascade cache** ([frame3d.cpp](../Source/3D/frame3d.cpp) `PresentTpp`): the near map is the static
+    world plus the frame's instances, so the pass is skipped when the box, the sun and the casters
+    (`PortModels3DDraw::ShadowCasterHash` over `PortPass3D::NearShadowExtent() * 1.42 + 8`) are the ones the map
+    already holds. `REG2_3D_NONEARCACHE=1` forces the redraw (A/B);
 - **frame pacing with a swap that does not wait (turn 247)**: the loop gives a vsync-paced frame `refreshNs / 2` of
   headroom (`sLastPresent + refreshNs / 2`) so it still reaches the next vblank. A hidden or minimised window
   swaps at once, and there that half refresh became the pacing itself: two frames per refresh — 288 fps at a
@@ -1556,6 +1575,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_TDNOSPRITES=1` | top-down without sprites in the shadow map (diagnostics: comparison with/without casting sprites) |
 | `REG2_3D_TDNOCARMODELS=1` | top-down without car models in the shadow map (sprite cards remain for everything else; cars then cast no shadow) |
 | `REG2_3D_NONEARSHADOW=1` | 3D without the near shadow cascade (only the far map ±280 cells remains — sharpness comparison) |
+| `REG2_3D_NONEARCACHE=1` | 3D near cascade redrawn every frame (turns off the turn 386 cache that skips the pass when box, sun and casters are unchanged) |
 | `REG2_3D_NOSPRITECASTERS=1` | 3D without sprite cards in the depth pass (only the world and models cast shadows) |
 | `REG2_3D_NEARSHADOWSHOT=<file.pgm>` | screenshot of the sun's near-cascade depth map (desktop GL only — depth readback does not work on OpenGL ES) |
 | `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |

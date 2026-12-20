@@ -1493,6 +1493,11 @@ void EndShadow()
     sShadowPass = false;
 }
 
+float NearShadowExtent()
+{
+    return kNearShadowExtent;
+}
+
 bool BeginShadowNear(const Vec3& centre)
 {
     if (!sReady || !sSunShadowsEnabled)

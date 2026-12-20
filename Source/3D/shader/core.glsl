@@ -308,22 +308,39 @@ float SceneShadow(vec3 world, vec3 n, float ndl)
   gShadowDbg = vec3(z, uv.x, uv.y);
   float edge;
   float widen = uShadowNearTexel > 0.0 ? clamp((length(world - uEye) - 6.0) / 50.0, 0.0, 1.0) : 0.0;
-  float lit = ShadowTaps(uShadowMap, world, uv, z, nn, ndl, uLightExtent, uLightDepth, uShadowTexel, widen, edge);
-  // Shadows fade out towards the edge of the sun's box instead of stopping on a line: a hard edge reads as
-  // "the light ends here", which is what a short box looked like from a car at speed.
-  float shadow = mix(lit, 1.0, smoothstep(0.78, 1.0, edge));
-// The 3D view's near cascade: a tight 48-cell map with the same 4096 texels as the far box (which covers 280
-// cells a side). Inside it the shadow is close to the top-down view's sharpness; at its edge it crossfades to the far
-// map instead of stopping on a line. Off in the top-down view (uShadowNearTexel is zero there).
+// The 3D view's near cascade: a tight 32-cell map over the character. Inside it the shadow is the top-down view's
+// sharpness; at its edge it crossfades to the far map instead of stopping on a line. Off in the top-down view
+// (uShadowNearTexel is zero there). Turn 382: the near cascade is sampled first and its crossfade weight decides
+// whether the far map is read at all — inside the near box the weight is 1 (the far map's 25 taps were thrown away
+// by the mix) and outside its fade the weight is 0 (the near map's taps were), so half of the shadow sampling every
+// pixel of the 3D view paid for was buying nothing. The pixels stay the same: a mix with weight 1 or 0 returns the
+// other operand exactly.
+  float litNear = 1.0;
+  float weightNear = 0.0;
   if (uShadowNearTexel > 0.0)
   {
     vec2 uvNear;
     float zNear = ShadowCoordAt(lifted, uLightCentre, uLightNearExtent, uLightNearDepth, uvNear);
-    float edgeNear;
-    float litNear = ShadowTaps(uShadowNearMap, world, uvNear, zNear, nn, ndl, uLightNearExtent, uLightNearDepth,
-                               uShadowNearTexel, 0.0, edgeNear);
-    float weight = 1.0 - smoothstep(0.80, 0.96, edgeNear);
-    shadow = mix(shadow, litNear, weight);
+    float edgeNear = max(abs(uvNear.x - 0.5), abs(uvNear.y - 0.5)) * 2.0;
+    weightNear = 1.0 - smoothstep(0.80, 0.96, edgeNear);
+    if (weightNear > 0.0)
+    {
+      float edgeOut;
+      litNear = ShadowTaps(uShadowNearMap, world, uvNear, zNear, nn, ndl, uLightNearExtent, uLightNearDepth,
+                           uShadowNearTexel, 0.0, edgeOut);
+    }
+    if (weightNear >= 1.0)
+    {
+      return litNear;
+    }
+  }
+  float lit = ShadowTaps(uShadowMap, world, uv, z, nn, ndl, uLightExtent, uLightDepth, uShadowTexel, widen, edge);
+  // Shadows fade out towards the edge of the sun's box instead of stopping on a line: a hard edge reads as
+  // "the light ends here", which is what a short box looked like from a car at speed.
+  float shadow = mix(lit, 1.0, smoothstep(0.78, 1.0, edge));
+  if (weightNear > 0.0)
+  {
+    shadow = mix(shadow, litNear, weightNear);
   }
   return shadow;
 }
