@@ -1,6 +1,6 @@
 <!--
   reG2-3D — the section to prepend at the top of the repository README.md (above the reG2 text).
-  Screenshot placeholders use docs/images/3d/*.png: replace them with real screenshots or delete.
+  Screenshots: docs-3d/screenshots/ (screenshot-1.png, screenshot-2.png, menu-map.png, menu-settings.png).
 -->
 
 # reG2-3D
@@ -10,8 +10,7 @@ camera behind the character, 3D models of the city, cars and people, modern ligh
 water. The game itself is untouched — same missions, physics and timing. Press **V** to switch between the
 classic top-down view and 3D at any time.
 
-<!-- SCREENSHOT: hero — 3D view, car at dusk/night -->
-![reG2-3D — the 3D view at dusk](docs/images/3d/01-hero.png)
+![Driving in the 3D view](docs-3d/screenshots/screenshot-1.png)
 
 ## The 3D view
 
@@ -31,20 +30,13 @@ classic top-down view and 3D at any time.
 - **Effects** — muzzle flashes, smoke, casings, a flamethrower stream; god rays, lens flare, depth of field
   and motion blur.
 
-<!-- SCREENSHOT: 3D view on foot in daylight -->
-![The 3D view in daylight](docs/images/3d/02-day.png)
-
-<!-- SCREENSHOT: night with street lamps and headlights -->
-![Night in the 3D view](docs/images/3d/03-night.png)
+![On foot in the 3D view](docs-3d/screenshots/screenshot-2.png)
 
 ## Top-down view on Vulkan
 
 With **RENDERER = VULKAN** the classic top-down view is drawn by the same 3D renderer, from above: real
 map geometry and shadows, with the game's original sprites in place of the models. Gameplay and HUD stay the
 same. **RENDERER = OPENGL** keeps the classic renderer. Both switch live.
-
-<!-- SCREENSHOT: top-down view rendered by Vulkan -->
-![The top-down view on Vulkan](docs/images/3d/04-topdown-vulkan.png)
 
 ## The new pause menu
 
@@ -53,8 +45,7 @@ with keyboard, mouse, gamepad and touch — the hints follow the device you use,
 too. **MAP** shows the city with districts, gangs, legend, zoom and your waypoint; **LOAD** opens your saves
 behind a warning.
 
-<!-- SCREENSHOT: pause menu — tabs, GTA2 logo, hints -->
-![The new pause menu](docs/images/3d/05-pause-menu.png)
+![The MAP tab — districts, gang territories, legend and zoom](docs-3d/screenshots/menu-map.png)
 
 ## New options
 
@@ -64,6 +55,8 @@ behind a warning.
 | **GRAPHICS** | **SHADERS** | Modern lighting (sun and moon, shadows, highlights, water) or the classic look. |
 | **GRAPHICS** | **RENDERER** | **VULKAN** (default where available) or **OPENGL** — draws the 3D view, the top-down view and the top-down shadows. Switches live. |
 | **CONTROLS** | **CHASE CAMERA** | The 3D camera turns with your vehicle. |
+
+![OPTIONS > GRAPHICS — the new SHADERS and RENDERER options](docs-3d/screenshots/menu-settings.png)
 
 ## Controls in 3D
 

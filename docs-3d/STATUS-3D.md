@@ -12108,6 +12108,17 @@ Two complaints from the same car (the Minx, 13):
 - The long draft in the session files folder was removed; `docs-3d/README-3D.md` lists the new file.
 - No code or behaviour changes in this turn.
 
+## Turn 360 — the four screenshots wired into the README section (`docs-3d/screenshots/`)
+
+- The user added four screenshots under `docs-3d/screenshots/`: `screenshot-1.png` (driving in the 3D view,
+  daylight traffic, game HUD and minimap), `screenshot-2.png` (on foot in the 3D view, industrial street),
+  `menu-map.png` (pause menu, MAP tab with districts/gangs/legend) and `menu-settings.png` (OPTIONS >
+  GRAPHICS with the new SHADERS and RENDERER rows).
+- `docs-3d/README-GITHUB.md`: the five placeholders replaced by those four images — `screenshot-1.png` as
+  the hero, `screenshot-2.png` in the 3D view section, `menu-map.png` under the pause menu, `menu-settings.png`
+  under the new options table — each with a real caption; no placeholder left.
+- No code or behaviour changes in this turn.
+
 ## Turn 359 — split windscreens audited against the sprites (Stinger and Train Cab get one, six false ones dropped) and the roof is one flat colour from a small patch of the sprite's roof band
 
 **Split windscreens.** The audit found the `carcheck` `post` column was a stub: the test only asked for paint above the
