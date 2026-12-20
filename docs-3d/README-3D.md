@@ -1774,7 +1774,7 @@ and along the car, and for lamps, grilles, mirrors and details also the **contou
 normalized to the car width in that row; the generator (`build_car.py`) turns this into thin solids of that
 shape (`add_contour_part`), not boxes.
 
-**Per-pixel soft materials + region evaluation (turn 378).** `carparts.analyse` now labels a sprite in two stages.
+**Per-pixel soft materials + region evaluation (turn 379).** `carparts.analyse` now labels a sprite in two stages.
 `spriteanalysis.material_posterior(parts)` scores every opaque pixel for eight materials (`paint`, `glass`, `chrome`,
 `trim`, `dark`, `lamp_white`, `lamp_warm`, `lamp_cool`) from its colour against the paint model, local contrast,
 local texture/smoothness and position (the cabin rows give a soft screen/roof-flank glass prior and the ends a soft

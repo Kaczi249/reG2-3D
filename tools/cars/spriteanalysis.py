@@ -25,6 +25,12 @@ This module reads the sprite the way the parts actually appear:
 3. `lamp_mask` returned by `find_lamps` holds exactly the kept lamp pixels, so the per-pixel part map
    (`carparts.analyse`) can label them without re-guessing which bright blob is a lamp.
 
+Turn 379 adds the per-pixel soft model used by the part map: `material_posterior(parts)` scores every pixel for the
+eight materials (`MATERIAL_NAMES`) from its colour against the paint model, local contrast, texture and position, then
+lets its eight neighbours vote in four bilateral mean-field iterations (weighted by colour similarity) — so a pixel's
+weight for a material reflects both what it looks like and what its neighbourhood agrees it is. `key_components(keys)`
+groups equal-key pixels into connected regions (material x panel zone) for `carparts.analyse`.
+
 All arrays are in the orientation `SpriteParts` works in: row 0 is the front of the car.
 """
 
@@ -366,3 +372,278 @@ def find_lamps(palette, mask, tyres=None, outline=None, scale=1.0):
             result["front" if front else "rear"].append(rec)
     result["mask"] = lamp_mask
     return result
+
+
+# ---- the per-pixel soft material classifier (turn 379) ----
+
+MATERIAL_NAMES = ("paint", "glass", "chrome", "trim", "dark", "lamp_white", "lamp_warm", "lamp_cool")
+M_PAINT, M_GLASS, M_CHROME, M_TRIM, M_DARK, M_LAMP_WHITE, M_LAMP_WARM, M_LAMP_COOL = range(8)
+
+
+def _ramp(value, lo, hi):
+    return np.clip((value - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
+
+
+def _window(value, lo, hi, soft_lo, soft_hi):
+    return _ramp(value, lo - soft_lo, lo) * (1.0 - _ramp(value, hi, hi + soft_hi))
+
+
+def _shift(values, dy, dx):
+    """`values` moved by (dy, dx) with zero fill (no wrap-around like np.roll)."""
+    out = np.zeros_like(values)
+    height, width = values.shape[:2]
+    ys0, ys1 = max(0, dy), min(height, height + dy)
+    xs0, xs1 = max(0, dx), min(width, width + dx)
+    yd0, yd1 = max(0, -dy), min(height, height - dy)
+    xd0, xd1 = max(0, -dx), min(width, width - dx)
+    if ys1 > ys0 and xs1 > xs0:
+        out[ys0:ys1, xs0:xs1] = values[yd0:yd1, xd0:xd1]
+    return out
+
+
+def _masked_blur(values, mask, radius=1):
+    """A 3x3 box blur over opaque pixels only (the transparent outside must not pull the edges down)."""
+    area = np.where(mask, values, 0.0).astype(np.float32)
+    weight = mask.astype(np.float32)
+    for _ in range(radius):
+        out = np.zeros_like(area)
+        wout = np.zeros_like(weight)
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                out += _shift(area, dy, dx)
+                wout += _shift(weight, dy, dx)
+        area = np.where(mask, out / np.maximum(wout, 1e-6), 0.0)
+        weight = mask.astype(np.float32)
+    return area
+
+
+def key_components(keys):
+    """Connected components of equal non-zero integer keys (four-neighbour): (labels, count), 0 = background.
+
+    One flood fill over the foreground pixels where `spritescan.components` walks a boolean mask; the region
+    grouper uses it to split a sprite into the connected pieces of a material and a panel zone at once."""
+    height, width = keys.shape
+    labels = np.zeros(keys.shape, np.int32)
+    count = 0
+    for y in range(height):
+        row = keys[y]
+        for x in range(width):
+            key = row[x]
+            if key == 0 or labels[y, x]:
+                continue
+            count += 1
+            labels[y, x] = count
+            queue = deque([(y, x)])
+            while queue:
+                cy, cx = queue.popleft()
+                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
+                    if 0 <= ny < height and 0 <= nx < width and keys[ny, nx] == key and not labels[ny, nx]:
+                        labels[ny, nx] = count
+                        queue.append((ny, nx))
+    return labels, count
+
+
+def material_posterior(parts, iterations=4, beta=2.2, sigma_colour=0.16):
+    """Per-pixel weights of the eight materials, with neighbour context and a bilateral mean-field relaxation.
+
+    Every opaque pixel gets a score for each material (`MATERIAL_NAMES`) from its own colour against the paint
+    model (`Palette`): luminance relative to the paint, relative saturation, chromaticity distance, local contrast
+    (`lum - local_min`), local texture/smoothness and the position along the body. The scores are the raw pixel
+    unary terms; the neighbourhood then decides which one fits better:
+
+      the eight nearest neighbours of a pixel vote for their classes, weighted by colour similarity
+      (`exp(-|rgb_p - rgb_q|^2 / 2 sigma^2)`) and a spatial kernel, and `beta` times that neighbour share is added
+      to the pixel's log scores. Four mean-field iterations pull a dithered speckle into the material around it
+      while a genuine colour edge (a white lamp on brown paint, glass beside a chrome strip) stays sharp because
+      the bilateral weight across the edge is small.
+
+    Geometry enters as soft priors: a windscreen/roof/rear-window row prior (the measured cabin, falling off over
+    7.5 % of the body length) makes dark neutral glass inside the cabin win over dark trim/tyre, and a soft end
+    zone (17 % of the length each) lets bright white/warm components there be lamps rather than chrome or paint.
+    `lamp_cool` is the blue/cyan emergency light bar (`b - r`, saturated, lit on its own contrast).
+
+    Returns {"names", "probs" (H, W, 8 float32 posterior), "data" (the unary posterior before the relaxation),
+    "labels" (argmax of probs), "confidence" (max prob), "margin" (top1 - top2), "features" (contrast, smooth)}."""
+    pal = parts.palette
+    mask = parts.mask & parts.body_mask
+    outline = np.zeros_like(mask) if getattr(pal, "outline", None) is None else (pal.outline & mask)
+    rgb = np.clip(parts.rgb, 0.0, 1.0).astype(np.float32)
+    lum = pal.lum
+    sat = pal.sat
+    r, g, b = rgb[..., 0], rgb[..., 1], rgb[..., 2]
+    paint_lum = max(0.05, float(pal.paint_lum))
+    base_sat = max(0.08, float(pal.paint_sat))
+    cdist = pal.chroma_dist
+    rel = pal.ratio
+    nsat = sat / base_sat
+    contrast = pal.contrast
+    height, width = mask.shape
+    ys, _xs = np.nonzero(mask)
+    if not len(ys):
+        empty = np.zeros((height, width, len(MATERIAL_NAMES)), np.float32)
+        return {"names": MATERIAL_NAMES, "probs": empty, "data": empty,
+                "labels": np.zeros((height, width), np.int32), "confidence": np.zeros((height, width), np.float32),
+                "margin": np.zeros((height, width), np.float32), "features": {}}
+    y0, y1 = int(ys.min()), int(ys.max())
+    length = y1 - y0 + 1
+    rows = np.arange(height)[:, None]
+    end_band = max(3, int(round(0.17 * length)))
+    end_zone = ((rows < y0 + end_band) | (rows > y1 - end_band)).astype(np.float32) * np.ones((height, width), np.float32)
+
+    # Cabin row prior: 1 inside the measured windscreen / roof / rear-window rows, falling off softly outside.
+    cabin = parts.cabin or {}
+    cab_rows = np.zeros(height, bool)
+    for key in ("windscreen", "rear_window", "roof"):
+        span = cabin.get(key)
+        if span:
+            cab_rows[max(0, span[0]):min(height, span[1] + 1)] = True
+    if cab_rows.any():
+        cabin_rows = np.nonzero(cab_rows)[0]
+        dist = np.min(np.abs(np.arange(height)[:, None] - cabin_rows[None, :]), axis=1).astype(np.float32)
+        soft = np.exp(-(dist / (0.075 * length)) ** 2)
+        cabin_prior = np.maximum(soft, 0.25)[:, None] * np.ones((height, width), np.float32)
+    else:
+        cabin_prior = np.full((height, width), 0.55, np.float32)
+    # a glass reflection is a windscreen/rear-window phenomenon; a neutral bright panel on the roof (a racing
+    # stripe, a fire truck's silver locker, a bus roof) is not glass however flat and bright it is
+    screen_rows = np.zeros(height, bool)
+    for key in ("windscreen", "rear_window"):
+        span = cabin.get(key)
+        if span:
+            screen_rows[max(0, span[0]):min(height, span[1] + 1)] = True
+    if screen_rows.any():
+        screen_index = np.nonzero(screen_rows)[0]
+        dist_s = np.min(np.abs(np.arange(height)[:, None] - screen_index[None, :]), axis=1).astype(np.float32)
+        screen_prior = np.maximum(np.exp(-(dist_s / (0.055 * length)) ** 2), 0.10)[:, None] * \
+            np.ones((height, width), np.float32)
+    else:
+        screen_prior = cabin_prior
+    # Glass lives in the screen rows and down the roof band's flanks (the side windows); the roof band's middle
+    # is the roof itself — on a bus, train or fire truck that band is huge and full of lockers/ladder, not glass.
+    # A canopy car is the exception: its whole roof band is one glass pane.
+    x_first = int(_xs.min())
+    x_last = int(_xs.max())
+    centre_x = (x_first + x_last) * 0.5
+    row_half = np.ones(height, np.float32)
+    for y in range(y0, y1 + 1):
+        rx = np.nonzero(mask[y])[0]
+        if len(rx):
+            row_half[y] = max(1.0, (int(rx.max()) - int(rx.min()) + 2) * 0.5)
+    abs_x = np.abs((np.arange(width)[None, :] - centre_x) / row_half[:, None])
+    roof_rows_vec = np.zeros(height, bool)
+    roof_span = cabin.get("roof")
+    if roof_span:
+        roof_rows_vec[max(0, roof_span[0]):min(height, roof_span[1] + 1)] = True
+    flank = _ramp(abs_x, 0.45, 0.62) * (1.0 - _ramp(abs_x, 0.80, 0.95))
+    flank_prior = (roof_rows_vec[:, None] * flank).astype(np.float32)
+    glass_prior = np.maximum(screen_prior, flank_prior)
+    if cabin.get("canopy"):
+        glass_prior = np.maximum(glass_prior, cabin_prior)
+
+    # Texture: a smooth panel (glass, a painted roof) vs a ribbed bed or a dithered edge.
+    lm = _masked_blur(lum, mask, 1)
+    lv = _masked_blur(lum * lum, mask, 1) - lm * lm
+    lstd = np.sqrt(np.maximum(lv, 0.0))
+    gx = _shift(lum, 0, 1) - _shift(lum, 0, -1)
+    gy = _shift(lum, 1, 0) - _shift(lum, -1, 0)
+    grad = np.sqrt(gx * gx + gy * gy)
+    smooth = np.exp(-(lstd / 0.12) ** 2) * np.exp(-(grad / 0.22) ** 2)
+
+    # paint: a neutral paint (white / silver, base saturation below 0.30) is told by chroma alone — its shade can
+    # be a blue-grey dramatically more saturated than the lit paint.
+    sp = np.exp(-(cdist / 0.11) ** 2)
+    sp *= _window(rel, 0.42, 2.60, 0.12, 0.8)
+    sp *= 1.0 if base_sat < 0.30 else _ramp(nsat, 0.45, 0.75)
+    sp *= _ramp(lum, 0.04, 0.10)
+
+    # glass: neutral and dark (relative to the paint), or cooler than the paint (a blue reflection), or a bright
+    # neutral reflection inside the cabin rows.
+    neutral_g = 1.0 - 0.85 * _ramp(nsat, 0.68, 1.02)
+    base_b = float(pal.paint_base[2] / max(float(pal.paint_base.sum()), 1e-4))
+    base_r = float(pal.paint_base[0] / max(float(pal.paint_base.sum()), 1e-4))
+    cool = _ramp((b - r) - max(0.0, base_b - base_r), 0.0, 0.08)
+    dark_gl = neutral_g * _window(rel, 0.12, 0.95, 0.08, 0.30) * glass_prior
+    cool_gl = (cool * (1.0 - 0.9 * _ramp(sat, 0.30, 0.45))
+               * _window(rel, 0.15, 2.70, 0.08, 0.50) * (0.35 + 0.65 * screen_prior))
+    bright_gl = neutral_g * _window(rel, 0.50, 2.50, 0.20, 0.70) * screen_prior * 0.85
+    # on a saturated paint the hue says what is not the paint: a shade of the paint itself is not glass
+    not_paint_hue = 1.0 if base_sat < 0.30 else (1.0 - 0.85 * np.exp(-(cdist / 0.12) ** 2))
+    gl = np.clip(np.maximum(np.maximum(dark_gl, cool_gl), bright_gl) * (1.0 - 0.65 * sp) * not_paint_hue,
+                 0.0, 1.0)
+    gl *= 0.25 + 0.75 * smooth
+    gl *= 1.0 + 0.7 * glass_prior * neutral_g
+
+    # chrome / trim / dark
+    ch = np.exp(-(sat / 0.20) ** 2)
+    ch *= _ramp(rel, 1.05, 1.55)
+    ch *= 1.0 - 0.85 * sp
+    ch *= _ramp(lum, 0.42, 0.62)
+    ch *= 1.0 - 0.35 * glass_prior
+
+    tr = np.exp(-(sat / 0.28) ** 2)
+    tr *= _window(rel, 0.25, 1.15, 0.15, 0.4)
+    tr *= 1.0 - 0.85 * sp
+    tr *= 1.0 - 0.45 * glass_prior
+
+    dk = 1.0 - _ramp(rel, 0.45, 0.72)
+    dk = np.maximum(dk, 1.0 - _ramp(lum, 0.07, 0.14))
+    dk *= 1.0 - 0.5 * _ramp(sp, 0.3, 0.8)
+    dk *= 1.0 - 0.45 * glass_prior * neutral_g
+
+    # lamps: a white/cream lens (neutral and bright), a warm amber/red lens, and the cool blue emergency bar
+    lw = _ramp(lum, 0.55, 0.78) * (1.0 - _ramp(sat, 0.20, 0.35)) * _ramp(contrast, 0.12, 0.34)
+    lw *= (1.0 - 0.95 * sp) * (0.15 + 0.85 * end_zone)
+    warm_base = _ramp(sat, 0.28, 0.45) * _ramp(r - b, 0.10, 0.22)
+    lww = warm_base * _ramp(lum, 0.40, 0.60) * _ramp(contrast, 0.08, 0.28)
+    lww *= (1.0 - 0.95 * sp) * (0.15 + 0.85 * end_zone)
+    lc = _ramp(b - r, 0.16, 0.32) * _ramp(sat, 0.32, 0.50) * _ramp(lum, 0.25, 0.45)
+    lc *= _ramp(contrast, 0.08, 0.25) * (1.0 - 0.85 * sp) * (0.4 + 0.6 * end_zone)
+
+    # the silhouette outline ring is trim/dark, never glass or a lamp
+    edge = outline.astype(np.float32)
+    gl *= 1.0 - 0.95 * edge
+    lw *= 1.0 - 0.95 * edge
+    lww *= 1.0 - 0.95 * edge
+    lc *= 1.0 - 0.95 * edge
+
+    scores = np.stack([np.clip(s, 0.0, 1.0) for s in (sp, gl, ch, tr, dk, lw, lww, lc)], axis=-1).astype(np.float32)
+    scores[~mask] = 0.0
+    total = scores.sum(-1, keepdims=True)
+    data = np.where(total > 1e-5, scores / np.maximum(total, 1e-5), 1.0 / len(MATERIAL_NAMES)).astype(np.float32)
+    data[~mask] = 0.0
+
+    # Bilateral mean-field relaxation: neighbours vote for their class with a weight from their colour similarity.
+    offsets = []
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            if dy == 0 and dx == 0:
+                continue
+            offsets.append((dy, dx, float(np.exp(-(dy * dy + dx * dx) / (2.0 * 1.15 ** 2)))))
+    probs = data
+    log_data = np.log(np.maximum(data, 1e-4))
+    mask_f = mask.astype(np.float32)
+    for _ in range(iterations):
+        numerator = np.zeros_like(probs)
+        denominator = np.zeros(mask.shape, np.float32)
+        for dy, dx, spatial in offsets:
+            shifted_p = _shift(probs, dy, dx)
+            shifted_rgb = _shift(rgb, dy, dx)
+            shifted_mask = _shift(mask_f, dy, dx)
+            diff = ((rgb - shifted_rgb) ** 2).sum(-1)
+            weight = spatial * np.exp(-diff / (2.0 * sigma_colour ** 2)) * shifted_mask
+            numerator += weight[..., None] * shifted_p
+            denominator += weight
+        share = numerator / np.maximum(denominator, 1e-6)[..., None]
+        logits = log_data + beta * share
+        logits -= logits.max(-1, keepdims=True)
+        probs = np.exp(logits)
+        probs /= np.maximum(probs.sum(-1, keepdims=True), 1e-6)
+        probs[~mask] = 0.0
+
+    labels = probs.argmax(-1).astype(np.int32)
+    labels[~mask] = -1
+    sorted_p = np.sort(probs, axis=-1)
+    confidence = sorted_p[..., -1]
+    margin = sorted_p[..., -1] - sorted_p[..., -2]
+    return {"names": MATERIAL_NAMES, "probs": probs, "data": data, "labels": labels,
+            "confidence": confidence, "margin": margin, "features": {"smooth": smooth, "contrast": contrast}}

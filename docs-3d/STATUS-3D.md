@@ -12486,7 +12486,7 @@ lowered slightly, and the sprite analysis should be rebuilt — it works, but di
   Menu; the menu logo now reads raw TGA colours (red 189,8,24; white 255,251,255 after the GBH 565 conversion) instead
   of the halved values in the user's screenshot; pause screen and in-game HUD unchanged.
 
-## Turn 378 — per-pixel soft material analysis with neighbour weights + region evaluation; specs/models rebuilt
+## Turn 379 — per-pixel soft material analysis with neighbour weights + region evaluation; specs/models rebuilt
 
 **User request:** make the sprite analyser per-pixel with neighbour analysis and weights of which class fits which pixel
 better, then group the pixels and evaluate what they represent (bonnet/roof/glass/doors/boot/lamps/bumpers/decorations
