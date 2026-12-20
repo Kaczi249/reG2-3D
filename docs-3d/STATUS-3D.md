@@ -12346,3 +12346,18 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
   existing 1024-texel top-down shadow map and the shared core stay as in t363/t364 (an 8192 experiment was measured at
   21 fps and dropped — the missing NPC shadows were the unlit variant, not the map size). Temporary instrumentation
   used for the diagnosis was removed; only `gbh_api.cpp`, the renderer default and docs are committed.
+
+## Turn 368 — pause screen backdrop: embedded city art fitted to the screen and darkened
+
+- **What was wrong:** the fullscreen pause pages (all six tabs and the MAP page) drew only a flat near-black
+  `0x070707` rectangle in `DrawFullscreenBackdrop` (`port/src/pause_menu_gta2.cpp`); there was no background art.
+- **Fix:** the supplied 851×400 city picture is embedded as `port/resources/pause_backdrop.png` (`#embed` in
+  `pause_menu_gta2.cpp`, decoded once through `PortPng::Decode` to RGBA) and drawn over the black backdrop through
+  `port_DrawPicture` slot 8 (`kNumPictures` 8 → 9 in `port/renderer/gbh_api.cpp`). `DrawBackdrop` uses a fit scale
+  (`min(screen width / image width, screen height / image height)`), centred: the whole picture stays visible, keeps
+  its aspect ratio and scales with the resolution; the black backdrop fills the bars above and below it. The image is
+  drawn at `0xFFC0C0C0` (75 % brightness) so the menu text stays readable; a failed decode keeps the plain black
+  backdrop.
+- **Verified on Windows** (hidden API run, 2560×1440, 2D view, private build): the MAP and OPTIONS pages drew the
+  picture full width at 2560×1203 with 118-px dark bars top/bottom; mean luma of the picture area 49.8 → 38.8 / 255
+  (with the text), header, rows, tabs and hints readable; the tab switch and logo still work.

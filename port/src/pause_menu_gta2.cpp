@@ -4,6 +4,7 @@
 #include "menu.hpp"
 #include "minimap.hpp"
 #include "pause_menu.hpp"
+#include "png.hpp"
 #include "settings.hpp"
 #include <dinput.h>
 #include <math.h>
@@ -123,6 +124,51 @@ void DrawLogo(f32 scale, f32 left, f32 menuTop)
     const u32 white = 0xFFFFFFFFu;
     const u32 colours[6] = {white, white, white, white, white, white};
     port_DrawPicture(kLogoSlot, sLogoW, sLogoH, sLogoPixels.data(), xyuv, colours, 6, false);
+}
+
+// The pause screen's backdrop art, fitted whole into the screen and darkened a little so the menu text stays clear.
+const s32 kBackdropSlot = 8;
+const u32 kBackdropShade = 0xFFC0C0C0u;
+const unsigned char kBackdropPng[] = {
+#embed "../resources/pause_backdrop.png"
+};
+std::vector<u32> sBackdropPixels;
+s32 sBackdropW;
+s32 sBackdropH;
+bool sBackdropTried;
+
+bool LoadBackdrop()
+{
+    if (!sBackdropTried)
+    {
+        sBackdropTried = true;
+        if (!PortPng::Decode(kBackdropPng, sizeof(kBackdropPng), &sBackdropPixels, &sBackdropW, &sBackdropH))
+        {
+            sBackdropPixels.clear();
+            sBackdropW = 0;
+            sBackdropH = 0;
+        }
+    }
+    return sBackdropW > 0 && sBackdropH > 0 && !sBackdropPixels.empty();
+}
+
+void DrawBackdrop(f32 width, f32 height)
+{
+    if (!LoadBackdrop())
+    {
+        return;
+    }
+    const f32 fit = fminf(width / static_cast<f32>(sBackdropW), height / static_cast<f32>(sBackdropH));
+    const f32 drawW = sBackdropW * fit;
+    const f32 drawH = sBackdropH * fit;
+    const f32 x0 = (width - drawW) * 0.5f;
+    const f32 y0 = (height - drawH) * 0.5f;
+    const f32 x1 = x0 + drawW;
+    const f32 y1 = y0 + drawH;
+    const f32 xyuv[24] = {x0, y0, 0, 0, x1, y0, 1, 0, x1, y1, 1, 1, x0, y0, 0, 0, x1, y1, 1, 1, x0, y1, 0, 1};
+    const u32 colours[6] = {kBackdropShade, kBackdropShade, kBackdropShade,
+                            kBackdropShade, kBackdropShade, kBackdropShade};
+    port_DrawPicture(kBackdropSlot, sBackdropW, sBackdropH, sBackdropPixels.data(), xyuv, colours, 6, false);
 }
 #endif
 
@@ -246,6 +292,9 @@ void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top)
     }
 
     Rect(0, 0, width, height, 0x070707);
+#if defined(GTA2_PORT_SDL)
+    DrawBackdrop(width, height);
+#endif
 }
 
 void DrawPageHeader(f32 scale, f32 left, f32 top, f32 panelTop, f32 titleX, const wchar_t* title)

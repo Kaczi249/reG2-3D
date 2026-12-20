@@ -39,13 +39,16 @@ Summary by area:
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
-The gameplay pause menu replaces the old panel with a full-screen black layout and six tabs in a 3×2 grid packed to
+The gameplay pause menu replaces the old panel with a full-screen layout and six tabs in a 3×2 grid packed to
 their labels (`MeasureTabs`, the block centred on the 640-wide canvas, bottom rows y 424/446): `LOAD`, `BRIEF`, `MAP`,
 `STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the header and tabs have no
 surrounding frames or decorative rules. The small GTA2 logo sits in the header's top-right corner (canvas x 546..630,
 y 19..41, right edge on the hints' 630): its art is the game's own, cut from the frontend background
 `data/frontend/LevelComplete.tga` (the same region `menu.cpp` keys the frontend logo pad on), its black keyed out; drawn
-through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The pause has two focus levels: the **tab bar** takes all four arrows over
+through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The full-screen pages draw the
+embedded backdrop art (`port/resources/pause_backdrop.png`, 851×400) fitted whole into the screen, centred and
+aspect-preserving (`DrawBackdrop`, `port_DrawPicture` slot 8), at 75 % brightness so the text stays readable; the
+picture scales with the resolution and the black backdrop fills any bars. The pause has two focus levels: the **tab bar** takes all four arrows over
 the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page) and Escape resumes
 the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
 saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
