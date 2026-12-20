@@ -10716,3 +10716,30 @@ Not verified live: held-key map panning (the API's `key` command only queues pre
 `port_DikHeld` reads), the `LOAD` warning and saves pages (the test profile lists no saves), a physical pad, the touch
 legend button and mouse clicks on the tabs/legend button; those paths share the code checked here (the warning is a
 centred item page like the quit page, the legend button uses the same `MapOutsideClick` hit test as a tab click).
+
+## Turn 317 — the Vulkan shadow maps are drawn once per frame, not once per shot
+
+With the shot cache in (turn 315) the frame is two Vulkan shots: the reflection shot (1280×720) and the colour shot
+(2560×1440). Both rendered the sun's far and near maps and the lamp atlas, because `WorldShot` renders the shadow
+passes whenever they are requested — the same 8192² × 2 depth maps twice a frame. The reflection shot and the colour
+shot of one captured frame name the same casters (captured once per frame), the same sun box and the same lamps, so
+the second shot now samples what the first rendered.
+
+- `vk_models.cpp`: `FrameSerial()` (bumped by `BeginFrame`) tells the Vulkan side that two shots belong to one frame.
+- `vk3d.cpp`: `ShotShadowCache` carries `mRendered` / `mKey` / `mFrame`. The key is an FNV hash of the map sizes, the
+  caster counts, the world generation and the light rows every pass draws with (rows 9..13 the sun projection,
+  15..19 the lamps) taken from the shadow slices; the shadow render passes are recorded only when the key or the frame
+  serial differs. The shadow frame UBO is still created (its descriptors must stay valid), only the passes are skipped.
+  `REG2_3D_VKSHADOWEACH=1` restores the per-shot rendering for an A/B.
+
+Verified (hidden game, 2560×1440, `tp 84.5 243.4 yaw 4.33 dist 4.0`, `REG2_3D_HOUR=13.5`):
+- colour shot GPU time 5.5 → **2.3 ms** (a clean run: 5.8 ms total, build 1.7, gpu 2.3, readback 1.8; the reflection
+  shot still does the shadow passes at 3.4 ms gpu); frame period 16.0 ms / 61 fps on an idle machine;
+- picture: shared vs per-shot shadows (`REG2_3D_VKSHADOWEACH=1`) **0.001/255 mean, max 1 level**;
+  `vkmodels`/`glmodels` 0.228/255, 260–263 px > 40, all in the cloud band.
+
+Remaining in Vulkan, in order: the per-shot build still at ~1.7–2 ms (pipelines 0.9, buffers ~1.0, targets 0.1 — i.e.
+persistent pipelines/descriptor sets/buffers keyed by the shot's configuration); the shared-image hand-off (the
+readback is 2 ms plus the 14.7 MB `glTexSubImage2D` in the composite — now the largest single term together with the
+GL capture loop, `far shadow` 1.75–1.9 ms a frame in `REG2_3D_PROF=1`); then Vulkan by default on the desktop with the
+GL 3D passes retired.

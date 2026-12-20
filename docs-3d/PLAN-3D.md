@@ -327,3 +327,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   separate LEGEND button (L / pad Y, legend panel on the right), navigation hints in the pause legend and held map
   keys gated by page focus (`PortMinimap::SetCityMapKeys`). Build + hidden 2560×1440 checks on MAP, STATS, OPTIONS,
   GAME, quit page.
+- 317: the Vulkan shadow maps are rendered once per frame — the colour shot reuses the reflection shot's sun far/near
+  maps and lamp atlas (key: sizes, caster counts, world generation, light rows 9..13/15..19; `FrameSerial` keeps the
+  reuse inside one captured frame). Colour shot gpu 5.5 -> 2.3 ms, frame 16.0 ms / 61 fps idle; shared vs per-shot
+  (`REG2_3D_VKSHADOWEACH=1`) 0.001/255.

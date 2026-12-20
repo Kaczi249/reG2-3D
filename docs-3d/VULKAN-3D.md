@@ -630,15 +630,23 @@ the counts. Per shot: build 10.4–13.9 → 1.8–2.0 ms, colour shot 21.3–24.
 4.5–5.3 ms; frame period 54–57 → **16.5–16.8 ms (17–18 → ~60 fps)**; `vkmodels`/`glmodels` 0.270/255, all of it the
 cloud band.
 
+**Turn 317 made the shadow maps once per frame**: `PortVkModels::FrameSerial()` (bumped by `BeginFrame`) plus a key on
+`ShotShadowCache` (map sizes, caster counts, world generation and the light rows 9..13 / 15..19 of every shadow slice)
+let the colour shot reuse the sun far/near maps and the lamp atlas the reflection shot rendered for the same frame
+(`REG2_3D_VKSHADOWEACH=1` for the A/B, 0.001/255). Colour shot gpu 5.5 → 2.3 ms; frame ~16 ms (61 fps) on an idle
+machine.
+
 Where the remaining time is, in order:
 
-1. **shadow maps once per frame** — the reflection shot re-renders the far and near sun maps and the lamp atlas the
-   colour shot renders again (`REG2_3D_NOSHADOWMAPS=1` took the colour shot 45.5 → 39.7 ms and the reflection shot
-   19.5 → 15.7 ms when the shadows were most of the frame; now that the shots are ~5–8 ms it is worth ~1–2 ms);
-2. **persistent pipelines, descriptor sets and shadow framebuffers** across shots (the build's remaining ~1.8 ms mostly
-   `targets` + pipelines + descriptor pool);
-3. **shared image instead of readback** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
-   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — ~2 ms of readback plus the 14.7 MB
-   `glTexSubImage2D` a frame;
-4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired — the capture's GL draw loop (models,
-   sprites, casters) is the last piece of GL the 3D view still needs.
+1. **the per-shot build, ~1.7–2 ms** — pipelines 0.9 ms, buffers ~1.0 ms, targets 0.1 ms: the shot objects (render
+   passes, layouts, pipelines, samplers, descriptor sets, UBO/vertex buffers) should persist keyed by the shot's
+   configuration (size, reflection/post flags, shadow sizes, which passes have draws) and only their buffer contents
+   be re-uploaded;
+2. **the shared-image hand-off** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
+   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — the readback (2 ms) plus the composite's 14.7 MB
+   `glTexSubImage2D`; on Linux GL cannot import a tiled Vulkan image, so the route is a GPU copy into a linear
+   external image that GL imports as a texture;
+3. **the GL capture loop** — `REG2_3D_PROF=1` shows `far shadow` 1.75–1.9 ms a frame: in Vulkan-only mode the GL
+   shadow passes rasterise nothing, only the model caster capture (781 model draws × ~50 `glGetUniformfv` reads) runs,
+   and that is the last piece of GL the 3D view needs;
+4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired.

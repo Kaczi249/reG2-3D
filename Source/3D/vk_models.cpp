@@ -27,6 +27,7 @@ std::vector<SpriteDraw> sSpriteDraws;
 std::vector<SpriteDraw> sCasterSpriteDraws;
 std::vector<SpriteDraw> sReflectSpriteDraws;
 int sSeq;
+unsigned int sFrameSerial;
 bool sCapturing;
 bool sHasReflectionFrame;
 float sReflectRows[26][4];
@@ -50,6 +51,9 @@ void SetCapture(bool on)
 
 void BeginFrame()
 {
+    // Turn 317: a serial per captured frame, so the Vulkan side can tell that two shots belong to the same frame (the
+    // shadow maps are drawn by the first and reused by the second).
+    sFrameSerial++;
     sDraws.clear();
     sCasterDraws.clear();
     sReflectDraws.clear();
@@ -78,6 +82,11 @@ void AddDraw(const Draw& draw)
     {
         sCasterDraws.push_back(copy);
     }
+}
+
+unsigned int FrameSerial()
+{
+    return sFrameSerial;
 }
 
 int ReflectDrawCount()

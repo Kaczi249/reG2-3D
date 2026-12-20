@@ -981,6 +981,11 @@ struct ShotShadowCache
     VkFramebuffer mLampFramebuffer = VK_NULL_HANDLE;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkSampler mSampler = VK_NULL_HANDLE;
+    // Turn 317: the shadow inputs of the shot that last rendered the maps, so the other shot of the same frame can
+    // reuse them instead of drawing the far sun map and the near cascade a second time.
+    bool mRendered = false;
+    unsigned long long mKey = 0;
+    unsigned int mFrame = 0;
 };
 ShotShadowCache sShadowCache;
 
@@ -2752,6 +2757,37 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
     }
 
+    // Turn 317: the shadow maps are drawn once per frame. The reflection shot and the colour shot of one captured frame
+    // name the same casters (captured once), the same sun box and the same lamps, so the second shot samples what the
+    // first rendered; the key covers the map sizes, the caster counts and the light rows each pass draws with (9..13
+    // the sun, 15..19 the lamps), and the frame serial keeps the reuse inside one frame. REG2_3D_VKSHADOWEACH=1
+    // restores the per-shot rendering for an A/B.
+    unsigned long long shadowKey = 1469598103934665603ULL;
+    auto hashShadow = [&](const void* pData, size_t count) {
+        const unsigned char* p = static_cast<const unsigned char*>(pData);
+        for (size_t i = 0; i < count; i++)
+        {
+            shadowKey ^= p[i];
+            shadowKey *= 1099511628211ULL;
+        }
+    };
+    hashShadow(&farSize, sizeof(farSize));
+    hashShadow(&nearSize, sizeof(nearSize));
+    hashShadow(&lampSize, sizeof(lampSize));
+    hashShadow(&casterModelCount, sizeof(casterModelCount));
+    hashShadow(&casterSpriteCount, sizeof(casterSpriteCount));
+    const unsigned int worldGeneration = PortWorld3D::VulkanGeneration();
+    hashShadow(&worldGeneration, sizeof(worldGeneration));
+    for (size_t slice = 0; slice < shadowSlices.size(); slice += kShadowSlice)
+    {
+        const float* pRows = reinterpret_cast<const float*>(&shadowSlices[slice]);
+        hashShadow(pRows + 9 * 4, 5 * 4 * sizeof(float));
+        hashShadow(pRows + 15 * 4, 5 * 4 * sizeof(float));
+    }
+    const bool shadowReuse = !getenv("REG2_3D_VKSHADOWEACH") && sShadowCache.mRendered &&
+                             sShadowCache.mKey == shadowKey &&
+                             sShadowCache.mFrame == PortVkModels::FrameSerial();
+
     // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. The reflection shot
     // draws into the persistent mirror image the colour pass samples at binding 6.
     if (params.mReflectionMode)
@@ -4294,7 +4330,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
 
     // V3: the shadow maps before the colour pass — depth-only draws of the same world batches: the sun's far and
     // near maps and each active lamp's atlas tile. Only the world casts; models join with the model pass.
-    if (o.mShadowRenderPass)
+    if (o.mShadowRenderPass && !shadowReuse)
     {
         auto recordShadowDraws = [&](VkPipeline pipeline, int slice, float shadowPassValue, const float* pCentre,
                                      float reach, bool cull) {
@@ -4511,6 +4547,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         {
             barrierToSampled(o.mLampShadowImage);
         }
+        // The maps are ready for this frame's other shot to sample.
+        sShadowCache.mRendered = true;
+        sShadowCache.mKey = shadowKey;
+        sShadowCache.mFrame = PortVkModels::FrameSerial();
     }
 
     VkClearValue clear[2] = {};

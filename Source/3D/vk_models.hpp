@@ -83,6 +83,8 @@ bool Capturing();
 void SetCapture(bool on);
 // Drops the previous frame's draws; the texture registry stays (GL texture ids survive across frames).
 void BeginFrame();
+// Turn 317: bumped by BeginFrame — two shots that report the same serial belong to one captured frame.
+unsigned int FrameSerial();
 void AddDraw(const Draw& draw);
 // The colour pass's draws and the depth-pass casters are kept apart: DrawCount/GetDraw is the colour pass.
 int DrawCount();
