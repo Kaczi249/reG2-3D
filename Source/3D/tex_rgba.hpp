@@ -5,15 +5,15 @@
 // Format: "RGBA", uint32 width, uint32 height, then height rows of width RGBA bytes, top row first.
 #pragma once
 
+#include "gl_funcs.hpp"
+
 #include <vector>
 
 namespace PortMipTexture
 {
 struct Texture
 {
-    // Turn 342: the Vulkan-only 3D view has no GL texture object — the id is the key the Vulkan texture registry
-    // indexes this sheet's pixels by (PortVkModels::RegisterTexture).
-    unsigned int mId;
+    GLuint mId;
     int mWidth;
     int mHeight;
     bool mLoaded;
@@ -21,7 +21,7 @@ struct Texture
     std::vector<unsigned char> mPixels;
 };
 
-// Loads `path` and registers its pixels with the Vulkan texture registry. A missing or malformed file leaves
-// mLoaded false and the id 0, and the passes then draw their material colour alone.
-Texture Load(const char* path);
+// Loads `path` and uploads it as a mipmapped texture. A missing or malformed file leaves mLoaded false and the id 0,
+// and the passes then draw their material colour alone.
+Texture Load(const GLFuncs& gl, const char* path);
 } // namespace PortMipTexture

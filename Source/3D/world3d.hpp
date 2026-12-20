@@ -38,10 +38,10 @@ struct TileSource
 // duration of the call.
 typedef bool (*TileLoader)(const void* pTexture, TileSource* pOut);
 
-// Hands the captured mesh and the tiles' pixels to the Vulkan world pass (turn 342: no GL path). False when nothing
-// was captured.
-bool Build(TileLoader loader);
+// Uploads the captured mesh and the tiles' pixels. False when nothing was captured.
+bool Build(const GLFuncs& gl, TileLoader loader);
 bool HasGeometry();
+void Draw(const GLFuncs& gl);
 
 // Whether any water cell is inside the view: the reflection pass is a whole second scene, and with no water on the
 // screen it was drawn for nothing (measured at a third of the frame). Its data comes from world3d_capture.hpp.

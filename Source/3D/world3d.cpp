@@ -1,5 +1,8 @@
 #include "world3d.hpp"
 
+#include "reg2_shaders_text.hpp"
+// reG2-3D: the shader core both views share (lighting, water, fog)
+#include "scene_shader.hpp"
 #include <SDL3/SDL.h>
 
 #include "world3d_capture.hpp"
@@ -12,7 +15,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
-#include <set>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -44,6 +46,7 @@ struct RawTriangle
 
 struct Batch
 {
+    GLuint mVbo;
     int mVertexCount;
     bool mAlpha;
     // The cell box the batch covers, for the frustum test, and its centre and radius for the sight test.
@@ -154,16 +157,25 @@ std::vector<std::vector<Vertex> > sBatchVerts;
 // by default on a desktop — the per-frame Vulkan path is the default and draws from them; REG2_3D_VULKAN=0 (or a
 // phone, or a build without the Vulkan backend) keeps the GL path's behaviour and frees them once the VBOs hold the
 // geometry.
-// Turn 346: the 3D world has no GL path any more — the CPU copies (the Vulkan batches and tile pixels) are always
-// retained; REG2_3D_VULKAN is dead and ignored.
 bool VulkanRetainOn()
 {
-#if defined(REG2_VK3D)
-    return true;
+    static const bool sOn = [] {
+        const char* pSwitch = getenv("REG2_3D_VULKAN");
+        if (pSwitch && *pSwitch)
+        {
+            return atoi(pSwitch) != 0;
+        }
+#if defined(__ANDROID__) || !defined(REG2_VK3D)
+        return false;
 #else
-    return false;
+        return true;
 #endif
+    }();
+    return sOn;
 }
+// The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the CPU copy of the level's vertices (shared with the pick path)
+// and the tile pixels (VulkanRetainOn).
+bool sVulkanData;
 std::map<const void*, int> sVulkanTileIndex;
 std::vector<std::vector<unsigned int> > sVulkanTilePixels;
 std::vector<int> sVulkanTileWidth;
@@ -176,7 +188,7 @@ const void* sVulkanVoidKey;
 int sVoidTileIndex = -1;
 float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
-std::set<const void*> sTileKeys;                 // texture indices that produced a batch
+std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
 std::map<const void*, TileSource> sTileSize;             // texture index -> its pixels' size
 std::map<const void*, bool> sTileHasHoles;               // texture index -> some pixel is transparent
 std::vector<Batch> sBatches;                     // VBO per texture, in map order
@@ -189,6 +201,40 @@ std::vector<const void*> sWaterTextures;
 // the option's own mips and anisotropy. The 3D used NEAREST magnification before, which kept the pixel art blocky
 // where the 2D frame blurs it (measured on a grazing wall: the 3D 1.43x the 2D's brightness, 1.05 with the same
 // filter the 2D uses). REPEAT wrapping because the sea ring's UVs run past one tile; a tile's own UVs stay inside it.
+GLuint sTileSampler;
+int sTileSamplerFilter = -1;
+
+void EnsureTileSampler(const GLFuncs& gl)
+{
+    const int filter = PortPass3D::TileTextureFilter();
+    if (sTileSampler && sTileSamplerFilter == filter)
+    {
+        return;
+    }
+    if (sTileSampler)
+    {
+        gl.glDeleteSamplers(1, &sTileSampler);
+        sTileSampler = 0;
+    }
+    gl.glGenSamplers(1, &sTileSampler);
+    const bool nearest = filter == 3;
+    const bool mip = filter == 1 || filter == 2;
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MIN_FILTER,
+                           nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    float anisotropy = 1.0f;
+    if (filter == 2)
+    {
+        GLint maxAnisotropy = 1;
+        gl.glGetIntegerv(0x84FF, &maxAnisotropy);
+        anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
+    }
+    gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
+    sTileSamplerFilter = filter;
+}
+
 // The same for grass: the tile set's own `grass_dirt_floor` tiles, which get the grass shader.
 std::vector<const void*> sGrassTextures;
 // And the carriageway: the lids of the cells the map marks with traffic arrows, which get the damp sheen.
@@ -202,17 +248,53 @@ bool sFailed;
 int sTileUploaded, sTileUnresolved, sTileFlat;
 int sFrameDrawn, sFrameDropped, sShadowDrawn, sShadowDropped;
 float sFrameMs, sShadowMs;
+// The debug view's own program (one colour, positions through the camera's projection) and its line list.
+PortShader::Program sDebugProgram;
+PortPass3D::LightUniforms sDebugLight;
+GLint sDebugColour;
+GLuint sDebugVbo[3];
+GLuint sDebugVao[3];
+int sDebugVerts[3];
+int sDebugBuilt;  // 0 not yet, 1 done: the cells only change on a re-bake
+int sDebugMode;   // 0 cells with no geometry, 1 every batch by its state
 // Each batch's last frame: 0 unknown, 1 drawn, 2 dropped by the view, 3 no texture.
 std::vector<unsigned char> sBatchState;
 
+PortShader::Program sProgram;
+PortPass3D::LightUniforms sLight;
+// The depth-only pair the shadow passes draw with (see kDepthVS/kDepthFS).
+PortShader::Program sDepthProgram;
+PortPass3D::LightUniforms sDepthLight;
+GLint uDepthShadowPass, uDepthAlphaTest;
+GLuint sVao;
+GLuint sGroundVbo;
+GLuint sGroundVao;
 int sGroundCount;
 // The sea beyond the level's edge: one flat water ring at the level's water height, so the void where the border
 // wall used to stand reads as open water to the horizon.
+GLuint sOceanVbo;
+GLuint sOceanVao;
 int sOceanCount;
 float sOceanBuiltZ = -2000.0f;
-bool sOceanBuilt;
-// The tile the empty cells are paved with: 1 when the bake found one, 0 for the flat shade fallback.
-int sVoidTexture;
+// The tile the empty cells are paved with: the game has no art for them, so the widest road/courtyard tile of the
+// level stands in. Zero when the bake found none, and then the plane falls back to a flat shade.
+GLuint sVoidTexture;
+const GLFuncs* sGl; // the last function table seen, so Reset can free the GPU objects of a bake
+GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime;
+GLint uWaterSpecMap;
+GLint uReflectionTex;
+GLint uReflectionOn;
+GLint uScreenSize;
+GLint uReflectionClipOn;
+GLint uReflectionClipZ;
+// The baked ambient occlusion volumes (SceneOcclusion in Source/3D/shader/lighting.glsl), the top-down view's.
+GLint uAoSides;
+GLint uAoUp;
+GLint uAoGrid;
+GLint uAo;
+// The game's face-shade groups (SceneFaceShade in lighting.glsl): the top-down view's own face colours.
+GLint uFaceShadeA;
+GLint uFaceShadeB;
 int sTriangleCount;
 int TilesUploaded;
 
@@ -230,10 +312,74 @@ struct GeometryReport
 };
 GeometryReport sReport;
 
-// Builds the fallback floor once per bake: one quad per cell that is solid, produced no geometry at all, and whose
-// lid the map paints (the bake's floor bits), at that level's own height. Its vertices go straight into the Vulkan
-// world's ground batch (turn 342: the 3D world has no GL path).
-bool EnsureGround()
+const char* const kAttributes[4] = {"aPos", "aNrm", "aUv", "aShade"};
+
+const std::string kVS = std::string(
+    "in vec3 aPos;\n"
+    "in vec3 aNrm;\n"
+    "in vec2 aUv;\n"
+    "in float aShade;\n"
+    "out vec3 vNrm;\n"
+    "out vec3 vWorld;\n"
+    "out vec2 vUv;\n"
+    "out float vShade;\n"
+    "uniform float uShadowPass;\n"
+    "CAMERA_GLSL"
+    "LIGHT_GLSL") + PortShaderText::kWorldVertMain;
+
+// The depth passes (the sun's/moon's box and every lamp tile) cast silhouettes only: a vertex stage that projects and
+// a fragment stage that writes the tile's alpha test and nothing else. The old path ran the full world shader in
+// those passes — 64 dynamic lights, the water, the reflection, the PCF sampling — with an early return in the fragment
+// stage; as a depth-only pair this is a fraction of the work, and it keeps the derivative-based facet normal out of a
+// pass that has nothing to shade. The GPU wedged in these passes (amdgpu ring gfx timeout, abort in Mesa).
+const char* kDepthVS = PortShaderText::kWorldDepthVert;
+
+const char* kDepthFS = PortShaderText::kWorldDepthFrag;
+
+const std::string kFS = std::string(
+    "in vec3 vNrm;\n"
+    "in vec3 vWorld;\n"
+    "in vec2 vUv;\n"
+    "in float vShade;\n"
+    "uniform float uReflectionClipOn;\n"
+    "uniform float uReflectionClipZ;\n"
+    "uniform sampler2D uTile;\n"
+    "uniform float uFlat;\n"
+    "uniform vec3 uFlatColour;\n"
+    "uniform float uShadowPass;\n"
+    "uniform float uAlphaTest;\n"
+    "uniform float uWater;\n"
+    "uniform float uCutView;\n"
+    "uniform float uPosView;\n"
+    "uniform float uTime;\n"
+    "uniform float uShadowView;\n"
+    "uniform float uLampShadowView;\n"
+    "out vec4 oColour;\n"
+    "LIGHTING_GLSL") + PortShaderText::kWorldFragMain;
+
+std::string WithIncludes(const std::string& body)
+{
+    std::string out(body);
+    const size_t camera = out.find("CAMERA_GLSL");
+    if (camera != std::string::npos)
+    {
+        out.replace(camera, strlen("CAMERA_GLSL"), PortPass3D::CameraGlsl());
+    }
+    const size_t light = out.find("LIGHT_GLSL");
+    if (light != std::string::npos)
+    {
+        out.replace(light, strlen("LIGHT_GLSL"), PortShader::kLightGlsl);
+    }
+    const size_t lighting = out.find("LIGHTING_GLSL");
+    if (lighting != std::string::npos)
+    {
+        out.replace(lighting, strlen("LIGHTING_GLSL"), PortPass3D::LightingGlsl());
+    }
+    // The lighting block carries the SCENE_CORE marker: the shared surface lighting both views run.
+    return PortScene::WithCore(out);
+}
+
+bool EnsureProgram(const GLFuncs& gl)
 {
     if (sReady)
     {
@@ -243,7 +389,67 @@ bool EnsureGround()
     {
         return false;
     }
+    sVulkanData = VulkanRetainOn();
     sVulkanGround.clear();
+    const std::string vs = WithIncludes(kVS);
+    const std::string fs = WithIncludes(kFS);
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/world", kAttributes, 4);
+    if (!sProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sProgram, &sLight);
+    {
+        // The shadow passes' own program. Same attribute slots (aPos, aNrm, aUv) so the batch VAO serves both; the
+        // normal attribute is simply unused by the depth pair.
+        const std::string dvs = WithIncludes(kDepthVS);
+        const std::string dfs = WithIncludes(kDepthFS);
+        sDepthProgram =
+            PortShader::BuildWithAttributes(gl, es, dvs.c_str(), dfs.c_str(), "render3d/world depth", kAttributes, 4);
+        if (sDepthProgram.mOk)
+        {
+            PortPass3D::LookUpLight(gl, sDepthProgram, &sDepthLight);
+            uDepthShadowPass = PortShader::Uniform(gl, sDepthProgram, "uShadowPass");
+            uDepthAlphaTest = PortShader::Uniform(gl, sDepthProgram, "uAlphaTest");
+        }
+        else
+        {
+            // No depth program: the shadow passes fall back to the full shader (its early return), as before.
+            sDepthProgram.mOk = false;
+        }
+    }
+    uFlat = PortShader::Uniform(gl, sProgram, "uFlat");
+    uShadowView = PortShader::Uniform(gl, sProgram, "uShadowView");
+    uLampShadowView = PortShader::Uniform(gl, sProgram, "uLampShadowView");
+    uFlatColour = PortShader::Uniform(gl, sProgram, "uFlatColour");
+    uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
+    uAlphaTest = PortShader::Uniform(gl, sProgram, "uAlphaTest");
+    uWater = PortShader::Uniform(gl, sProgram, "uWater");
+    uCutView = PortShader::Uniform(gl, sProgram, "uCutView");
+    uPosView = PortShader::Uniform(gl, sProgram, "uPosView");
+    uTime = PortShader::Uniform(gl, sProgram, "uTime");
+    uWaterSpecMap = PortShader::Uniform(gl, sProgram, "uWaterSpecMap");
+    uReflectionTex = PortShader::Uniform(gl, sProgram, "uReflectionTex");
+    uReflectionOn = PortShader::Uniform(gl, sProgram, "uReflectionOn");
+    uScreenSize = PortShader::Uniform(gl, sProgram, "uScreenSize");
+    uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
+    uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
+    uAoSides = PortShader::Uniform(gl, sProgram, "uAoSides");
+    uAoUp = PortShader::Uniform(gl, sProgram, "uAoUp");
+    uAoGrid = PortShader::Uniform(gl, sProgram, "uAoGrid");
+    uAo = PortShader::Uniform(gl, sProgram, "uAo");
+    uFaceShadeA = PortShader::Uniform(gl, sProgram, "uFaceShadeA");
+    uFaceShadeB = PortShader::Uniform(gl, sProgram, "uFaceShadeB");
+
+    // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
+    // (the bake's floor bits), at that level's own height and with one tile per cell.
+    //
+    // It used to be one 256x256 plane per level. That put a plane above the street as well: an open courtyard had a
+    // fake ceiling at every level above it, textured by one tile stretched over the whole city, which read as a wall
+    // with no texture at all. A cell of open air is not a hole — the sky belongs there.
     std::vector<Vertex> ground;
     for (int level = 0; level < 8; level++)
     {
@@ -272,12 +478,42 @@ bool EnsureGround()
             }
         }
     }
-    sGroundCount = static_cast<int>(ground.size());
-    sVulkanGround.resize(ground.size());
-    for (size_t v = 0; v < ground.size(); v++)
+    if (!ground.empty())
     {
-        memcpy(&sVulkanGround[v].mPos[0], ground[v].mPos, sizeof(float) * 9);
+        fprintf(stderr, "[render3d] fallback floor: %d hole cells\n", static_cast<int>(ground.size() / 6));
     }
+    gl.glGenBuffers(1, &sGroundVbo);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(ground.size() * sizeof(Vertex)), &ground[0],
+                    GL_STATIC_DRAW);
+    sGroundCount = static_cast<int>(ground.size());
+    if (sVulkanData)
+    {
+        sVulkanGround.resize(ground.size());
+        for (size_t v = 0; v < ground.size(); v++)
+        {
+            memcpy(&sVulkanGround[v].mPos[0], ground[v].mPos, sizeof(float) * 9);
+        }
+    }
+    // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
+    // where our attributes are not enabled, and the quad never reached the screen at all.
+    gl.glGenVertexArrays(1, &sGroundVao);
+    gl.glBindVertexArray(sGroundVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sGroundVbo);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    gl.glEnableVertexAttribArray(1);
+    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glEnableVertexAttribArray(2);
+    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glEnableVertexAttribArray(3);
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 8));
+    gl.glBindVertexArray(0);
+    gl.glGenVertexArrays(1, &sVao);
     sReady = true;
     return true;
 }
@@ -286,11 +522,16 @@ bool EnsureGround()
 
 // Builds (or rebuilds, after a level change) the sea ring at height z: the four rectangles around the 256x256
 // level, reaching 600 cells out so the fog takes the edge into the horizon. Tiles repeat every four cells.
-static void EnsureOcean(float z)
+static void EnsureOcean(const GLFuncs& gl, float z)
 {
-    if (sOceanBuilt && sOceanBuiltZ == z)
+    if (sOceanVao && sOceanBuiltZ == z)
     {
         return;
+    }
+    if (!sOceanVao)
+    {
+        gl.glGenVertexArrays(1, &sOceanVao);
+        gl.glGenBuffers(1, &sOceanVbo);
     }
     const float lo = -600.0f;
     const float hi = 856.0f;
@@ -319,13 +560,29 @@ static void EnsureOcean(float z)
         const Vertex quad[6] = {v(x0, y0), v(x1, y0), v(x1, y1), v(x0, y0), v(x1, y1), v(x0, y1)};
         verts.insert(verts.end(), quad, quad + 6);
     }
-    sVulkanOcean.resize(verts.size());
-    for (size_t v = 0; v < verts.size(); v++)
+    if (sVulkanData)
     {
-        memcpy(&sVulkanOcean[v].mPos[0], verts[v].mPos, sizeof(float) * 9);
+        sVulkanOcean.resize(verts.size());
+        for (size_t v = 0; v < verts.size(); v++)
+        {
+            memcpy(&sVulkanOcean[v].mPos[0], verts[v].mPos, sizeof(float) * 9);
+        }
     }
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0], GL_DYNAMIC_DRAW);
     sOceanCount = static_cast<int>(verts.size());
-    sOceanBuilt = true;
+    gl.glBindVertexArray(sOceanVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
+    const GLsizei stride = static_cast<GLsizei>(sizeof(Vertex));
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(0));
+    gl.glEnableVertexAttribArray(1);
+    gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 3));
+    gl.glEnableVertexAttribArray(2);
+    gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glEnableVertexAttribArray(3);
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 8));
+    gl.glBindVertexArray(0);
     sOceanBuiltZ = z;
 }
 
@@ -457,19 +714,6 @@ float sWaterSurfaceZ = -1000.0f; // the water plane the mirror is taken across; 
 void SetWaterSurfaceZ(float z)
 {
     sWaterSurfaceZ = z;
-    if (sReady)
-    {
-        if (z > -100.0f)
-        {
-            EnsureOcean(z);
-        }
-        else
-        {
-            sVulkanOcean.clear();
-            sOceanBuilt = false;
-            sOceanBuiltZ = -2000.0f;
-        }
-    }
 }
 
 float WaterSurfaceZ()
@@ -604,7 +848,7 @@ Stats GetStats()
     stats.mShadowDrawn = sShadowDrawn;
     stats.mShadowDropped = sShadowDropped;
     stats.mTriangles = sTriangleCount;
-    stats.mTiles = static_cast<int>(sTileKeys.size());
+    stats.mTiles = static_cast<int>(sTextures.size());
     stats.mTileUploaded = sTileUploaded;
     stats.mTileUnresolved = sTileUnresolved;
     stats.mTileFlat = sTileFlat;
@@ -612,7 +856,7 @@ Stats GetStats()
     stats.mUntexturedBatches = 0;
     for (size_t i = 0; i < sBatches.size(); i++)
     {
-        if (sTileKeys.find(sBatchTexture[i]) == sTileKeys.end())
+        if (sTextures.find(sBatchTexture[i]) == sTextures.end())
         {
             stats.mUntexturedBatches++;
         }
@@ -1172,10 +1416,34 @@ void Reset()
     sPickTris.clear();
     sByTexture.clear();
     sTileNumber.clear();
-    sTileKeys.clear();
+    // The GPU objects of the previous bake go with it: a level change bakes again, and without this each map change
+    // left thousands of VBOs and textures behind until the driver gave up on the next bake.
+    if (sGl)
+    {
+        for (size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (sBatches[i].mVbo)
+            {
+                sGl->glDeleteBuffers(1, &sBatches[i].mVbo);
+            }
+        }
+        for (std::map<const void*, GLuint>::iterator t = sTextures.begin(); t != sTextures.end(); ++t)
+        {
+            if (t->second)
+            {
+                sGl->glDeleteTextures(1, &t->second);
+            }
+        }
+    }
+    sTextures.clear();
     sTileSize.clear();
     sBatches.clear();
     sBatchState.clear();
+    sDebugBuilt = 0;
+    for (int i = 0; i < 3; i++)
+    {
+        sDebugVerts[i] = 0;
+    }
     sBatchTexture.clear();
     sBatchAlpha.clear();
     sBatchWater.clear();
@@ -1189,8 +1457,16 @@ void Reset()
     sVulkanGround.clear();
     sVulkanOcean.clear();
     sVoidTileIndex = -1;
+    // The paving texture went with the rest: leaving the old id behind made the floor pass bind a deleted name, which
+    // is a driver-side crash rather than a stuck texture.
     sVoidTexture = 0;
-    sOceanBuilt = false;
+    if (sGl && sOceanVao)
+    {
+        sGl->glDeleteBuffers(1, &sOceanVbo);
+        sGl->glDeleteVertexArrays(1, &sOceanVao);
+    }
+    sOceanVao = 0;
+    sOceanVbo = 0;
     sOceanBuiltZ = -2000.0f;
     sReady = false;
     sFailed = false;
@@ -1209,7 +1485,7 @@ int Triangles()
 
 int TileCount()
 {
-    return static_cast<int>(sTileKeys.size());
+    return static_cast<int>(sTextures.size());
 }
 
 // REG2_3D_TRIDBG=x,y,z,radius: the captured triangles around a point, with their texture and UV span. For "what is
@@ -1289,9 +1565,12 @@ void DumpTrianglesNear()
     fprintf(stderr, "[tridbg] %d triangles near %.1f %.1f %.1f (r %.1f)\n", shown, px, py, pz, radius);
 }
 
-bool Build(TileLoader loader)
+bool Build(const GLFuncs& gl, TileLoader loader)
 {
     DumpTrianglesNear();
+    sGl = &gl;
+    // VulkanRetainOn (read here as well as in EnsureProgram): retain the CPU copies the Vulkan world pass needs.
+    sVulkanData = sVulkanData || VulkanRetainOn();
     sVulkanTileIndex.clear();
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();
@@ -1324,7 +1603,7 @@ bool Build(TileLoader loader)
         sTileHasHoles[key.first] = holes;
     }
 
-    if (sCaptured.empty() || !EnsureGround())
+    if (sCaptured.empty() || !EnsureProgram(gl))
     {
         return false;
     }
@@ -1582,6 +1861,10 @@ bool Build(TileLoader loader)
                 sVulkanVoidKey = pKey;
             }
         }
+        gl.glGenBuffers(1, &batch.mVbo);
+        gl.glBindBuffer(GL_ARRAY_BUFFER, batch.mVbo);
+        gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(Vertex)), &verts[0],
+                        GL_STATIC_DRAW);
         sBatches.push_back(batch);
         sBatchTexture.push_back(pKey);
         sBatchAlpha.push_back(alpha);
@@ -1617,7 +1900,10 @@ bool Build(TileLoader loader)
             }
             sBatchRoad.push_back(road);
         }
-        sBatchVerts.push_back(verts);
+        if (getenv("REG2_3D_PICK") || sVulkanData)
+        {
+            sBatchVerts.push_back(verts);
+        }
     };
     for (std::map<std::tuple<const void*, bool>, std::vector<Vertex> >::iterator it = sByTexture.begin();
          it != sByTexture.end(); ++it)
@@ -1631,6 +1917,7 @@ bool Build(TileLoader loader)
             skipped++;
             continue;
         }
+        GLuint id = 0;
         // A tile that comes out one flat colour is the shape of a texture that never reached the GPU: the top-down view
         // only asks for the tiles it can see from above, so a wall's own tile may arrive as nothing but filler.
         bool flat = true;
@@ -1682,12 +1969,28 @@ bool Build(TileLoader loader)
                 fclose(pAlpha);
             }
         }
-        sTileKeys.insert(pTileKey);
+        gl.glGenTextures(1, &id);
+        gl.glBindTexture(GL_TEXTURE_2D, id);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, source.mWidth, source.mHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                        source.mPixels);
+        // Mipmaps and linear filtering: at a distance a 64x64 tile sampled with NEAREST shimmered between frames,
+        // which reads as a texture that never finishes loading. Nearest magnification keeps the pixel art crisp up
+        // close; the mip chain only decides what happens when a tile is smaller than a pixel on screen.
+        gl.glGenerateMipmap(GL_TEXTURE_2D);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        sTextures[pTileKey] = id;
         TilesUploaded++;
-        sVulkanTileIndex[pTileKey] = static_cast<int>(sVulkanTilePixels.size());
-        sVulkanTilePixels.push_back(std::vector<unsigned int>(pPixels, pPixels + pixelCount));
-        sVulkanTileWidth.push_back(source.mWidth);
-        sVulkanTileHeight.push_back(source.mHeight);
+        if (sVulkanData)
+        {
+            sVulkanTileIndex[pTileKey] = static_cast<int>(sVulkanTilePixels.size());
+            sVulkanTilePixels.push_back(std::vector<unsigned int>(pPixels, pPixels + pixelCount));
+            sVulkanTileWidth.push_back(source.mWidth);
+            sVulkanTileHeight.push_back(source.mHeight);
+        }
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
         // left one corner in each, and from there every following triple in both areas was shifted by a corner and
@@ -1734,7 +2037,7 @@ bool Build(TileLoader loader)
     sTileFlat = flatTiles;
     fprintf(stderr, "[render3d] tiles: %d uploaded, %d unresolved, %d flat, %d of %d batches are vertical\n",
             uploaded, skipped, flatTiles, verticalBatches, uploaded + skipped);
-    sVoidTexture = sVulkanVoidKey ? 1 : 0;
+    sVoidTexture = sVulkanVoidKey ? sTextures[sVulkanVoidKey] : 0;
     fprintf(stderr, "[render3d] void paving: %s\n", sVoidTexture ? "a real road tile" : "flat shade, no tile found");
     {
         std::map<const void*, int>::const_iterator voidTile = sVulkanTileIndex.find(sVulkanVoidKey);
@@ -1807,13 +2110,246 @@ bool Build(TileLoader loader)
         }
         fprintf(stderr, "[render3d] cut-out batches: %d\n", cutouts);
     }
-    sVulkanGeneration++;
-    if (sWaterSurfaceZ > -100.0f)
+    if (sVulkanData)
     {
-        EnsureOcean(sWaterSurfaceZ);
+        sVulkanGeneration++;
     }
     return !sBatches.empty();
 }
+
+// ---- the debug view: collision cells with nothing drawn in them, and batches with no texture ----
+
+namespace
+{
+// One box as 12 triangles, so the debug view can fill it: a flat cell was hard to tell from the ground it sits on.
+void AddBox(std::vector<float>* pVerts, float x0, float y0, float z0, float x1, float y1, float z1)
+{
+    const float c[8][3] = {{x0, y0, z0}, {x1, y0, z0}, {x1, y1, z0}, {x0, y1, z0},
+                           {x0, y0, z1}, {x1, y0, z1}, {x1, y1, z1}, {x0, y1, z1}};
+    static const int kFaces[12][3] = {{0, 1, 2}, {0, 2, 3}, {5, 4, 7}, {5, 7, 6}, {4, 0, 3}, {4, 3, 7},
+                                      {1, 5, 6}, {1, 6, 2}, {3, 2, 6}, {3, 6, 7}, {4, 5, 1}, {4, 1, 0}};
+    for (int f = 0; f < 12; f++)
+    {
+        for (int v = 0; v < 3; v++)
+        {
+            const float* p = c[kFaces[f][v]];
+            pVerts->push_back(p[0]);
+            pVerts->push_back(p[1]);
+            pVerts->push_back(p[2]);
+        }
+    }
+}
+
+void UploadDebugLines(const GLFuncs& gl, int slot, const std::vector<float>& verts)
+{
+    sDebugVerts[slot] = 0;
+    if (verts.empty())
+    {
+        return;
+    }
+    if (sDebugVbo[slot] == 0)
+    {
+        gl.glGenBuffers(1, &sDebugVbo[slot]);
+        gl.glGenVertexArrays(1, &sDebugVao[slot]);
+    }
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sDebugVbo[slot]);
+    gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(verts.size() * sizeof(float)), &verts[0],
+                    GL_DYNAMIC_DRAW);
+    gl.glBindVertexArray(sDebugVao[slot]);
+    gl.glEnableVertexAttribArray(0);
+    gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(float) * 3, reinterpret_cast<const void*>(0));
+    gl.glBindVertexArray(0);
+    sDebugVerts[slot] = static_cast<int>(verts.size() / 3);
+}
+
+void BuildDebugGeometry(const GLFuncs& gl)
+{
+    sDebugBuilt = 1;
+    const char* pView = getenv("REG2_3D_DEBUGVIEW");
+    if (!pView || !*pView)
+    {
+        return;
+    }
+    const bool holes = strstr(pView, "holes") != nullptr || strcmp(pView, "all") == 0;
+    const bool untextured = strstr(pView, "untextured") != nullptr || strcmp(pView, "all") == 0;
+    if (holes)
+    {
+        std::vector<float> verts;
+        int drawn = 0;
+        for (size_t level = 0; level < 8; level++)
+        {
+            for (size_t y = 0; y < 256; y++)
+            {
+                for (size_t x = 0; x < 256; x++)
+                {
+                    const size_t index = (level * 256u + y) * 256u + x;
+                    if (!(sHoleBits[index >> 3] & (1u << (index & 7))))
+                    {
+                        continue;
+                    }
+                    if (++drawn > 20000)
+                    {
+                        continue;
+                    }
+                    AddBox(&verts, static_cast<float>(x) + 0.02f, static_cast<float>(y) + 0.02f,
+                           static_cast<float>(level) + 0.02f, static_cast<float>(x) + 0.98f,
+                           static_cast<float>(y) + 0.98f, static_cast<float>(level) + 0.98f);
+                }
+            }
+        }
+        fprintf(stderr, "[debug3d] solid cells without geometry drawn: %d\n", drawn > 20000 ? 20000 : drawn);
+        UploadDebugLines(gl, 0, verts);
+    }
+    if (untextured)
+    {
+        std::vector<float> verts;
+        for (size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (sTextures.find(sBatchTexture[i]) != sTextures.end())
+            {
+                continue;
+            }
+            const Batch& batch = sBatches[i];
+            AddBox(&verts, batch.mMin[0], batch.mMin[1], batch.mMin[2], batch.mMax[0], batch.mMax[1],
+                   batch.mMax[2]);
+        }
+        UploadDebugLines(gl, 2, verts);
+    }
+}
+
+// The batches by their state this frame: green drawn, red dropped by the view, yellow dropped for want of a texture.
+// Rebuilt every frame, because the state is per frame; the boxes are the batches' own bounds.
+void BuildBatchDebug(const GLFuncs& gl)
+{
+    std::vector<float> verts[3];
+    int counts[3] = {0, 0, 0};
+    for (size_t i = 0; i < sBatches.size() && i < sBatchState.size(); i++)
+    {
+        const int state = sBatchState[i];
+        int slot = 0;
+        if (sTextures.find(sBatchTexture[i]) == sTextures.end())
+        {
+            slot = 2;
+        }
+        else if (state == 2)
+        {
+            slot = 1;
+        }
+        const Batch& batch = sBatches[i];
+        AddBox(&verts[slot], batch.mMin[0], batch.mMin[1], batch.mMin[2], batch.mMax[0], batch.mMax[1],
+               batch.mMax[2]);
+        counts[slot]++;
+    }
+    for (int i = 0; i < 3; i++)
+    {
+        UploadDebugLines(gl, i, verts[i]);
+    }
+    fprintf(stderr, "[debug3d] batches: drawn %d, dropped by the view %d, no texture %d\n", counts[0], counts[1],
+            counts[2]);
+}
+
+bool BuildDebugProgram(const GLFuncs& gl)
+{
+    if (sDebugProgram.mId != 0)
+    {
+        return true;
+    }
+    std::string vs = WithIncludes("in vec3 aPos;\nCAMERA_GLSL\nvoid main()\n{\n  vec3 dir;\n"
+                                  "  gl_Position = ProjectWorld(aPos, dir);\n}\n");
+    std::string fs = "uniform vec4 uColour;\nout vec4 oColour;\nvoid main()\n{\n  oColour = uColour;\n}\n";
+    const char* attributes[1] = {"aPos"};
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sDebugProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/debug", attributes, 1);
+    if (!sDebugProgram.mOk)
+    {
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sDebugProgram, &sDebugLight);
+    sDebugColour = PortShader::Uniform(gl, sDebugProgram, "uColour");
+    return true;
+}
+
+// The last pick's triangle, filled and translucent, drawn over the world.
+void DrawPickMarker(const GLFuncs& gl)
+{
+    if (!sPickMarkerSet || !BuildDebugProgram(gl))
+    {
+        return;
+    }
+    float verts[3][3];
+    for (int c = 0; c < 3; c++)
+    {
+        for (int a = 0; a < 3; a++)
+        {
+            verts[c][a] = sPickMarker[c][a];
+        }
+    }
+    UploadDebugLines(gl, 2, std::vector<float>(&verts[0][0], &verts[0][0] + 9));
+    gl.glUseProgram(sDebugProgram.mId);
+    PortPass3D::UploadLight(gl, sDebugLight);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glEnable(GL_BLEND);
+    gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.glDepthMask(GL_FALSE);
+    gl.glUniform4f(sDebugColour, 0.10f, 1.00f, 0.30f, 0.65f);
+    gl.glBindVertexArray(sDebugVao[2]);
+    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_BLEND);
+}
+
+void DrawDebugBoxes(const GLFuncs& gl)
+{
+    const char* pView = getenv("REG2_3D_DEBUGVIEW");
+    if (!pView || !*pView)
+    {
+        return;
+    }
+    if (!BuildDebugProgram(gl))
+    {
+        return;
+    }
+    const bool batches = strstr(pView, "batches") != nullptr || strcmp(pView, "all") == 0;
+    if (batches)
+    {
+        BuildBatchDebug(gl);
+    }
+    else if (!sDebugBuilt)
+    {
+        BuildDebugGeometry(gl);
+    }
+    if (sDebugVerts[0] == 0 && sDebugVerts[1] == 0 && sDebugVerts[2] == 0)
+    {
+        return;
+    }
+    gl.glUseProgram(sDebugProgram.mId);
+    PortPass3D::UploadLight(gl, sDebugLight);
+    gl.glDisable(GL_CULL_FACE);
+    gl.glEnable(GL_BLEND);
+    gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    gl.glDepthMask(GL_FALSE);
+    static const float kColours[3][4] = {
+        {1.00f, 0.10f, 0.80f, 0.22f},  // cells with no geometry, and the batches drawn
+        {1.00f, 0.15f, 0.10f, 0.30f},  // dropped by the view
+        {1.00f, 0.85f, 0.10f, 0.30f},  // no texture
+    };
+    for (int slot = 0; slot < 3; slot++)
+    {
+        if (sDebugVerts[slot] == 0)
+        {
+            continue;
+        }
+        gl.glUniform4f(sDebugColour, kColours[slot][0], kColours[slot][1], kColours[slot][2], kColours[slot][3]);
+        gl.glBindVertexArray(sDebugVao[slot]);
+        gl.glDrawArrays(GL_TRIANGLES, 0, sDebugVerts[slot]);
+    }
+    gl.glBindVertexArray(0);
+    gl.glDepthMask(GL_TRUE);
+    gl.glDisable(GL_BLEND);
+}
+} // namespace
 
 // REG2_3D_PICK=u,v: which triangle is on that pixel, and what state it is in. The view can only say "a wall is
 // missing" or "that surface looks wrong"; this says which batch owns the pixel, its texture, and its UVs, so the
@@ -1933,7 +2469,7 @@ void PickScreen(float u, float v)
                     static_cast<int>(b), static_cast<int>(sBatches.size()),
                     b < sBatchState.size() ? static_cast<int>(sBatchState[b]) : -1,
                     static_cast<const void*>(sBatchTexture[b]),
-                    sTileKeys.find(sBatchTexture[b]) == sTileKeys.end() ? "NOT UPLOADED" : "uploaded",
+                    sTextures.find(sBatchTexture[b]) == sTextures.end() ? "NOT UPLOADED" : "uploaded",
                     // sBatchAlpha is what the draw passes as uAlphaTest; a batch with it set discards texels.
                     
                     sTileSize[sBatchTexture[b]].mWidth, sTileSize[sBatchTexture[b]].mHeight,
@@ -2225,6 +2761,556 @@ bool WaterInView()
     return false;
 }
 
+void Draw(const GLFuncs& gl)
+{
+    if (sBatches.empty() || !sProgram.mOk)
+    {
+        return;
+    }
+    // A depth pass (the sun's/moon's box, a lamp's tile) draws with the tiny depth-only pair when it built: no
+    // shading, no derivative work and none of the full program's uniforms. The full shader's own early return stays
+    // as the fallback.
+    const bool depthProgram = (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) && sDepthProgram.mOk;
+    if (depthProgram)
+    {
+        gl.glUseProgram(sDepthProgram.mId);
+        PortPass3D::UploadLight(gl, sDepthLight);
+        gl.glUniform1f(uDepthShadowPass, PortPass3D::ShadowPass() ? 1.0f : 2.0f);
+        EnsureTileSampler(gl);
+        gl.glBindSampler(0, sTileSampler);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glBindSampler(1, 0);
+        gl.glBindSampler(4, 0);
+        gl.glBindSampler(7, 0);
+        gl.glBindVertexArray(sVao);
+        gl.glActiveTexture(GL_TEXTURE0);
+        gl.glEnableVertexAttribArray(0);
+        gl.glEnableVertexAttribArray(1);
+        gl.glEnableVertexAttribArray(2);
+        gl.glEnableVertexAttribArray(3);
+        GLuint boundTexture = static_cast<GLuint>(~0u);
+        float alphaTestState = -1.0f;
+        int drawn = 0;
+        int culled = 0;
+        const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+        static const bool sNoCullDepth = getenv("REG2_3D_NOCULL") != nullptr;
+        const bool lampPass = PortPass3D::LampShadowPass();
+        const bool shadowCull = camera.mValid && !sNoCullDepth;
+        const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
+        const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+        for (std::size_t i = 0; i < sBatches.size(); i++)
+        {
+            if (shadowCull)
+            {
+                const Batch& batch = sBatches[i];
+                const float dx = batch.mCentre[0] - shadowCentre.mX;
+                const float dy = batch.mCentre[1] - shadowCentre.mY;
+                const float dz = batch.mCentre[2] - shadowCentre.mZ;
+                const float reach = shadowReach + batch.mRadius;
+                if (dx * dx + dy * dy + dz * dz > reach * reach)
+                {
+                    culled++;
+                    continue;
+                }
+            }
+            drawn++;
+            const GLuint texture = sTextures[sBatchTexture[i]];
+            if (texture != boundTexture)
+            {
+                gl.glBindTexture(GL_TEXTURE_2D, texture);
+                boundTexture = texture;
+            }
+            const float alphaTest = sBatchAlpha[i] ? 1.0f : 0.0f;
+            if (alphaTest != alphaTestState)
+            {
+                gl.glUniform1f(uDepthAlphaTest, alphaTest);
+                alphaTestState = alphaTest;
+            }
+            gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
+            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 6));
+            gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 8));
+            gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+        }
+        gl.glBindVertexArray(0);
+        if (PortPass3D::ShadowPass())
+        {
+            sShadowDrawn = drawn;
+            sShadowDropped = culled;
+        }
+        return;
+    }
+    gl.glUseProgram(sProgram.mId);
+    PortPass3D::UploadLight(gl, sLight);
+    const bool shadowPass = PortPass3D::ShadowPass();
+    const bool lampPass = PortPass3D::LampShadowPass();
+    const bool reflectionPass = PortPass3D::ReflectionClipOn();
+    gl.glUniform1f(uShadowPass, shadowPass ? 1.0f : (lampPass ? 2.0f : 0.0f));
+    {
+        const char* pCutView = getenv("REG2_3D_CUTVIEW");
+        gl.glUniform1f(uCutView, pCutView ? static_cast<float>(atof(pCutView)) : 0.0f);
+        static const bool sPosView = getenv("REG2_3D_POSVIEW") != NULL;
+        gl.glUniform1f(uPosView, sPosView ? 1.0f : 0.0f);
+    }
+    static const bool sShadowView = getenv("REG2_3D_SHADOWVIEW") != nullptr;
+    // Every switch is read once: getenv walks the whole environment block, and this draw runs two passes a frame.
+    static const bool sNoCull = getenv("REG2_3D_NOCULL") != nullptr;
+    gl.glUniform1f(uShadowView, sShadowView ? 1.0f : 0.0f);
+    static const float sLampShadowView = getenv("REG2_3D_LAMPSHADOWVIEW")
+                                             ? static_cast<float>(atof(getenv("REG2_3D_LAMPSHADOWVIEW")))
+                                             : 0.0f;
+    gl.glUniform1f(uLampShadowView, sLampShadowView);
+    gl.glBindSampler(1, 0);
+    gl.glActiveTexture(GL_TEXTURE1);
+    gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::ShadowPass() ? 0 : PortPass3D::ShadowTexture());
+    // The lamp's map on its own unit (4): the tiles keep 0 for the art, and the models use 1..3.
+    gl.glBindSampler(4, 0);
+    gl.glActiveTexture(GL_TEXTURE4);
+    gl.glBindTexture(GL_TEXTURE_2D,
+                     (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) ? 0 : PortPass3D::LampShadowTexture());
+    // The near sun map (the 3D view's tight cascade) on unit 7.
+    gl.glBindSampler(7, 0);
+    gl.glActiveTexture(GL_TEXTURE7);
+    gl.glBindTexture(GL_TEXTURE_2D,
+                     (PortPass3D::ShadowPass() || PortPass3D::LampShadowPass()) ? 0 : PortPass3D::ShadowNearTexture());
+    // The water specular map (SceneWater in the shared core) on unit 8, next to the other textures the world shader
+    // reads; the models pass uses 0..3, so 8 is this pass's own.
+    gl.glBindSampler(PortScene::kWaterSpecMapUnit, 0);
+    gl.glActiveTexture(GL_TEXTURE0 + PortScene::kWaterSpecMapUnit);
+    gl.glBindTexture(GL_TEXTURE_2D, PortScene::WaterSpecularMap(gl));
+    gl.glUniform1i(uWaterSpecMap, PortScene::kWaterSpecMapUnit);
+    // The water's planar reflection on unit 9 (the 3D pass renders it from the mirrored camera before this pass).
+    gl.glBindSampler(9, 0);
+    gl.glActiveTexture(GL_TEXTURE9);
+    gl.glBindTexture(GL_TEXTURE_2D, PortPass3D::ReflectionTexture());
+    gl.glUniform1i(uReflectionTex, 9);
+    int screenW = 0, screenH = 0;
+    PortPass3D::ScreenSize(&screenW, &screenH);
+    gl.glUniform2f(uScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
+                   screenH > 0 ? static_cast<float>(screenH) : 1.0f);
+    gl.glUniform1f(uReflectionOn, PortPass3D::ReflectionAvailable() ? 1.0f : 0.0f);
+    gl.glUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
+    gl.glUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
+    // The baked ambient occlusion volumes the top-down view samples (GLRenderer::SetOcclusion), on units 10 and 11:
+    // the 3D world's own AO (SceneOcclusion in Source/3D/shader/lighting.glsl) reads the very same volumes.
+    {
+        unsigned int aoSides = 0;
+        unsigned int aoUp = 0;
+        float aoStrength = 0.0f;
+        float aoGrid[3] = {1.0f, 1.0f, 1.0f};
+        PortPass3D::AoVolumes(&aoSides, &aoUp, &aoStrength, aoGrid);
+        gl.glBindSampler(10, 0);
+        gl.glActiveTexture(GL_TEXTURE10);
+        gl.glBindTexture(GL_TEXTURE_3D, aoSides);
+        gl.glBindSampler(11, 0);
+        gl.glActiveTexture(GL_TEXTURE11);
+        gl.glBindTexture(GL_TEXTURE_3D, aoUp);
+        gl.glUniform1i(uAoSides, 10);
+        gl.glUniform1i(uAoUp, 11);
+        gl.glUniform3f(uAoGrid, aoGrid[0], aoGrid[1], aoGrid[2]);
+        gl.glUniform1f(uAo, aoStrength);
+        float shadeGroups[8];
+        PortPass3D::FaceShadeGroups(shadeGroups);
+        gl.glUniform4f(uFaceShadeA, shadeGroups[0], shadeGroups[1], shadeGroups[2], shadeGroups[3]);
+        gl.glUniform4f(uFaceShadeB, shadeGroups[4], shadeGroups[5], shadeGroups[6], shadeGroups[7]);
+    }
+    gl.glActiveTexture(GL_TEXTURE0);
+
+    // The floor first, in the fog's own colour so a hole reads as distance and not as a hole. Both shadow passes
+    // skip it: it is below the level and would only lay a lid over every shadow (under a lamp that is a plane 0.5
+    // cells below the light — it shadowed the whole street at night).
+    if (!PortPass3D::ShadowPass() && !PortPass3D::LampShadowPass())
+    {
+        const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
+        const PortPass3D::Sun floorSun = PortPass3D::EffectiveSun();
+        gl.glUniform1f(uFlat, sVoidTexture ? 0.0f : 1.0f);
+        if (sVoidTexture)
+        {
+            gl.glActiveTexture(GL_TEXTURE0);
+            gl.glBindTexture(GL_TEXTURE_2D, sVoidTexture);
+        }
+        // Dark on purpose: these are the cells whose tiles are empty in the map data, and a bright plane read as a
+        // missing texture. The void should look like the shaded ground it is.
+        gl.glUniform3f(uFlatColour, floorSun.mSky.mX * 0.55f, floorSun.mSky.mY * 0.55f, floorSun.mSky.mZ * 0.55f);
+        static const bool sFloorDbg = getenv("REG2_3D_FLOORDBG") != nullptr;
+        if (sFloorDbg)
+        {
+            gl.glUniform3f(uFlatColour, 1.0f, 0.0f, 0.0f);
+        }
+        gl.glBindVertexArray(sGroundVao);
+        gl.glDrawArrays(GL_TRIANGLES, 0, sGroundCount);
+        static const bool sFlat = getenv("REG2_3D_FLAT") != nullptr;
+        gl.glUniform1f(uFlat, sFlat ? 1.0f : 0.0f);
+        gl.glUniform3f(uFlatColour, 0.75f, 0.75f, 0.75f);
+    }
+    EnsureTileSampler(gl);
+    gl.glBindSampler(0, sTileSampler);
+    gl.glBindSampler(1, 0);
+    gl.glBindVertexArray(sVao);
+    // The camera's own test: a batch outside the view is dropped, and one behind a wall is dropped by the sight line.
+    // The sun's pass keeps everything: its box is the light's, not the view's.
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    const float eye[3] = {camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ};
+    const bool noCull = sNoCull;
+    const bool cull = !shadowPass && !lampPass && camera.mValid && !noCull;
+    // The shadow map covers a box around the camera, so a wall 100 units away cannot cast anything into it. Without
+    // this the sun's pass drew all 16 000 clustered batches every frame.
+    const bool shadowCull = (shadowPass || lampPass) && camera.mValid && !noCull;
+    // The shadow map covers a box around the light's centre, not the whole city: the sun's pass only needs the
+    // geometry inside it, plus a margin for what a tall wall can cast in from just outside.
+    // The lamp's pass covers a ball around the lamp, not the camera's view: the pool of light a street lamp throws is
+    // mostly *below* and beside the camera, outside its frustum — culling the lamp's depth pass by the camera drew
+    // nothing into it and every lamp lit straight through the bodies standing in its light.
+    const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
+    const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+    const float lightEye[3] = {shadowCentre.mX, shadowCentre.mY, shadowCentre.mZ};
+    const float tanX = camera.mTanHalfFov * camera.mAspect;
+    const float tanY = camera.mTanHalfFov;
+    int drawn = 0;
+    int culled = 0;
+    static const bool sStats = getenv("REG2_3D_STATS") != nullptr;
+    const bool stats = sStats;
+    const auto statsStart = std::chrono::steady_clock::now();
+    if (!shadowPass && !sBatchState.empty())
+    {
+        // The debug view reads this frame's answers, not a mix of frames: every batch starts as "dropped" and the
+        // draw below marks what it keeps.
+        std::fill(sBatchState.begin(), sBatchState.end(), static_cast<unsigned char>(2));
+    }
+    // The per-batch state, set once: the vertex array and its three attributes do not change between batches, and
+    // the texture and the alpha-test flag only when the batch's own change. This loop runs for every batch in both
+    // passes — nine and a half thousand times a frame in a busy street — and every call it does not make is a call
+    // the driver does not have to look at.
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glEnableVertexAttribArray(0);
+    gl.glEnableVertexAttribArray(1);
+    gl.glEnableVertexAttribArray(2);
+    gl.glEnableVertexAttribArray(3);
+    // ~0, not 0: the floor pass above leaves the void texture bound on unit 0, so a batch whose texture is 0 (none)
+    // would have taken the cached value for "already bound" and sampled the void plane instead of nothing — which
+    // changed four percent of the picture until it was measured against a same-binary run.
+    GLuint boundTexture = static_cast<GLuint>(~0u);
+    float alphaTestState = -1.0f;
+    float waterState = -1.0f;
+    bool offsetState = false;
+    gl.glUniform1f(uTime, static_cast<float>(SDL_GetTicks()) / 1000.0f);
+    // The open sea beyond the map edge: a flat water ring at the level's own water surface height, drawn with the
+    // same water material and tile as the ponds, so the edge of the city reads as water to the horizon instead of
+    // the void the removed border wall left behind.
+    if (!shadowPass && !lampPass && !reflectionPass && sWaterSurfaceZ > -100.0f)
+    {
+        const void* pWaterKey = nullptr;
+        for (size_t i = 0; i < sBatchWater.size(); i++)
+        {
+            if (sBatchWater[i] && sTextures.find(sBatchTexture[i]) != sTextures.end())
+            {
+                pWaterKey = sBatchTexture[i];
+                break;
+            }
+        }
+        if (pWaterKey)
+        {
+            EnsureOcean(gl, sWaterSurfaceZ);
+            gl.glUniform1f(uAlphaTest, 0.0f);
+            gl.glUniform1f(uWater, 1.0f);
+            gl.glBindTexture(GL_TEXTURE_2D, sTextures[pWaterKey]);
+            gl.glBindVertexArray(sOceanVao);
+            gl.glDrawArrays(GL_TRIANGLES, 0, sOceanCount);
+            gl.glBindVertexArray(sVao);
+            boundTexture = static_cast<GLuint>(~0u);
+            alphaTestState = -1.0f;
+            waterState = -1.0f;
+        }
+    }
+    // The water's mirror holds what the water shows: a blurred, wave-warped copy seen only where the surface is in
+    // view, so the far half of the city and the thin cut-out decorations are left out of it. The mirror pass was the
+    // frame's second scene (measured at a third of the frame with REG2_3D_PROF); a reach of sixty cells covers every
+    // reflection the water can still show, and REG2_3D_REFLECTREACH sets another.
+    static const float sReflectReach = getenv("REG2_3D_REFLECTREACH") ? static_cast<float>(atof(getenv("REG2_3D_REFLECTREACH")))
+                                                                     : 60.0f;
+    const float reflectReach2 = sReflectReach * sReflectReach;
+    for (size_t i = 0; i < sBatches.size(); i++)
+    {
+        if (reflectionPass)
+        {
+            const Batch& batch = sBatches[i];
+            const float rx = batch.mCentre[0] - eye[0];
+            const float ry = batch.mCentre[1] - eye[1];
+            const float rz = batch.mCentre[2] - eye[2];
+            if (sBatchAlpha[i] || rx * rx + ry * ry + rz * rz > reflectReach2)
+            {
+                culled++;
+                continue;
+            }
+        }
+        if (shadowCull)
+        {
+            const Batch& batch = sBatches[i];
+            float nearest[3];
+            for (int a = 0; a < 3; a++)
+            {
+                const float clamped =
+                    lightEye[a] < batch.mMin[a] ? batch.mMin[a] : (lightEye[a] > batch.mMax[a] ? batch.mMax[a] : lightEye[a]);
+                nearest[a] = clamped - lightEye[a];
+            }
+            if (nearest[0] * nearest[0] + nearest[1] * nearest[1] + nearest[2] * nearest[2] >
+                shadowReach * shadowReach)
+            {
+                culled++;
+                if (i < sBatchState.size() && !shadowPass)
+                {
+                    sBatchState[i] = 2;
+                }
+                continue;
+            }
+        }
+        else if (cull)
+        {
+            const Batch& batch = sBatches[i];
+            // The box against the view, plane by plane: a batch is dropped only when all eight corners of its box are
+            // outside ONE of the view's planes. A wall running along the edge of the screen, a floor the camera stands
+            // on, or a box that contains the eye all keep their corners spread over several planes, so they stay;
+            // testing the centre alone threw exactly those away, which is what left holes where walls should be.
+            float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
+            for (int corner = 0; corner < 8; corner++)
+            {
+                const float px = (corner & 1) ? batch.mMax[0] : batch.mMin[0];
+                const float py = (corner & 2) ? batch.mMax[1] : batch.mMin[1];
+                const float pz = (corner & 4) ? batch.mMax[2] : batch.mMin[2];
+                const float rx = px - eye[0];
+                const float ry = py - eye[1];
+                const float rz = pz - eye[2];
+                const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+                const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+                const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+                nearest = forward > nearest ? forward : nearest;
+                rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
+                leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
+                topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
+                bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+            }
+            const float kMargin = 0.05f;
+            if (nearest < -batch.mRadius || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
+                bottommost < -kMargin)
+            {
+                culled++;
+                continue;
+            }
+            // The sight line is opt in: a wall panel sits IN a solid cell, so any cell-based test that does not know
+            // the batch's own box can drop the very wall the camera is looking at, and a missing wall is far worse
+            // than the draw calls it saves. REG2_3D_OCCLUDE=1 turns it back on for a comparison.
+            static const bool sOcclude = getenv("REG2_3D_OCCLUDE") != nullptr;
+            if (sOcclude)
+            {
+                const float dx = batch.mCentre[0] - eye[0];
+                const float dy = batch.mCentre[1] - eye[1];
+                const float dz = batch.mCentre[2] - eye[2];
+                const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
+                if (distance > batch.mRadius + 0.5f && distance < 90.0f)
+                {
+                    const float reach = 1.0f - batch.mRadius / distance;
+                    const float target[3] = {eye[0] + dx * reach, eye[1] + dy * reach, eye[2] + dz * reach};
+                    if (Blocked(eye, target))
+                    {
+                        culled++;
+                        if (i < sBatchState.size())
+                        {
+                            sBatchState[i] = 2;
+                        }
+                        continue;
+                    }
+                }
+            }
+        }
+        // REG2_3D_SOLOBATCH=lo:hi draws only that range of batches, so a surface in the wrong place can be found by
+        // halving the range instead of guessing which tile it came from.
+        static const char* pSolo = getenv("REG2_3D_SOLOBATCH");
+        if (pSolo)
+        {
+            int lo = 0, hi = -1;
+            if (sscanf(pSolo, "%d:%d", &lo, &hi) == 2 && (static_cast<int>(i) < lo || static_cast<int>(i) > hi))
+            {
+                continue;
+            }
+        }
+        // REG2_3D_SKIPTILE=<tile>[,<tile>...]: leave one tile's batches out of the pass, so a surface can be asked what
+        // is behind it instead of what is in front (a cut-out awning hides the cell it hangs on).
+        {
+            static const char* pSkip = getenv("REG2_3D_SKIPTILE");
+            static std::vector<int> sSkipTiles;
+            static bool sSkipParsed;
+            if (!sSkipParsed)
+            {
+                sSkipParsed = true;
+                if (pSkip)
+                {
+                    for (const char* p = pSkip; *p;)
+                    {
+                        while (*p == ',' || *p == ' ')
+                        {
+                            p++;
+                        }
+                        if (!*p)
+                        {
+                            break;
+                        }
+                        sSkipTiles.push_back(atoi(p));
+                        while (*p && *p != ',')
+                        {
+                            p++;
+                        }
+                    }
+                }
+            }
+            if (!sSkipTiles.empty())
+            {
+                std::map<const void*, int>::const_iterator number = sTileNumber.find(sBatchTexture[i]);
+                const int tile = number == sTileNumber.end() ? 0 : number->second;
+                bool skip = false;
+                for (size_t s = 0; s < sSkipTiles.size(); s++)
+                {
+                    skip = skip || sSkipTiles[s] == tile;
+                }
+                if (skip)
+                {
+                    continue;
+                }
+            }
+        }
+        // Cut-out batches (fences, railings, lamp posts, signs) cast their own silhouette in the lamp shadow pass:
+        // the alpha test below discards the transparent texels, so a sprite shadow follows the art instead of the
+        // sprite's bounding rectangle. Skipping them here lost every decoration's night shadow.
+        drawn++;
+        if (i < sBatchState.size())
+        {
+            sBatchState[i] = 1;
+        }
+        const GLuint texture = sTextures[sBatchTexture[i]];
+        if (texture != boundTexture)
+        {
+            gl.glBindTexture(GL_TEXTURE_2D, texture);
+            boundTexture = texture;
+        }
+        // REG2_3D_NOCUTSHADOW: the old behaviour in the sun's pass (a cut-out tile shadowing as a full block), so the
+        // change can be compared against what it replaced.
+        static const bool sNoCutShadow = getenv("REG2_3D_NOCUTSHADOW") != NULL;
+        const float alphaTest = (sBatchAlpha[i] && !(shadowPass && sNoCutShadow)) ? 1.0f : 0.0f;
+        if (alphaTest != alphaTestState)
+        {
+            gl.glUniform1f(uAlphaTest, alphaTest);
+            alphaTestState = alphaTest;
+        }
+        const float water = sBatchWater[i] ? 1.0f : 0.0f;
+        if (water != waterState)
+        {
+            gl.glUniform1f(uWater, water);
+            waterState = water;
+        }
+        // A cut-out tile is a decoration the map stores on the air cell's face, in the same plane as the wall the
+        // solid block behind it rebuilt from its own face word: the sign and the wall are coplanar, and with the
+        // depth test set to GL_LESS the two take turns per pixel — the diagonal band of stipple that shimmers as
+        // the camera moves. Pulling the cut-out surface two depth units towards the viewer gives the decoration
+        // the priority it has in the top-down view, where it is simply painted over the wall.
+        const bool cutOut = !shadowPass && !lampPass && sBatchAlpha[i];
+        if (cutOut != offsetState)
+        {
+            if (cutOut)
+            {
+                gl.glEnable(GL_POLYGON_OFFSET_FILL);
+                gl.glPolygonOffset(-1.0f, -2.0f);
+            }
+            else
+            {
+                gl.glDisable(GL_POLYGON_OFFSET_FILL);
+            }
+            offsetState = cutOut;
+        }
+        gl.glBindBuffer(GL_ARRAY_BUFFER, sBatches[i].mVbo);
+        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 3));
+        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 6));
+        gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 8));
+        gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
+    }
+    if (offsetState)
+    {
+        gl.glDisable(GL_POLYGON_OFFSET_FILL);
+    }
+    gl.glBindVertexArray(0);
+    if (!shadowPass)
+    {
+        if (const char* pPick = getenv("REG2_3D_PICK"))
+        {
+            // Frames 8, 38, 68...: the intro move settles by then, and a pick has to answer about the same frame a
+            // screenshot shows. REG2_3D_PICK_FRAME moves it to the frame of REG2_3D_FULLSHOT_FRAME.
+            static int picks = 0;
+            static const int sPickFrame = getenv("REG2_3D_PICK_FRAME") ? atoi(getenv("REG2_3D_PICK_FRAME")) : 38;
+            float pu = 0.5f, pv = 0.5f;
+            if (picks++ == sPickFrame && sscanf(pPick, "%f,%f", &pu, &pv) >= 2)
+            {
+                PickScreen(pu, pv);
+            }
+        }
+    }
+    // The frame's own numbers for the overlay and the telemetry: the sun's pass and the camera's pass are separate
+    // draws, and each one's cost and culling belong to it.
+    {
+        const double ms = std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart)
+                              .count();
+        if (shadowPass)
+        {
+            sShadowDrawn = drawn;
+            sShadowDropped = culled;
+            sShadowMs = static_cast<float>(ms);
+        }
+        else
+        {
+            sFrameDrawn = drawn;
+            sFrameDropped = culled;
+            sFrameMs = static_cast<float>(ms);
+            // The debug view draws over the world, and only in the camera's own pass: the sun's pass is depth-only.
+            DrawDebugBoxes(gl);
+            DrawPickMarker(gl);
+        }
+    }
+    if (stats && !shadowPass)
+    {
+        // What the 3D pass costs per frame, so a change in batching or culling can be judged instead of guessed at.
+        static double sTotalMs;
+        static int sFrames;
+        static int sBatchTotal;
+        const double ms =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - statsStart).count();
+        sTotalMs += ms;
+        sBatchTotal += drawn;
+        if (++sFrames >= 60)
+        {
+            fprintf(stderr, "[render3d] stats: world draw %.2f ms/frame, %.0f batches/frame\n",
+                    sTotalMs / sFrames, static_cast<double>(sBatchTotal) / sFrames);
+            sTotalMs = 0.0;
+            sBatchTotal = 0;
+            sFrames = 0;
+        }
+    }
+    if (cull || shadowCull)
+    {
+        static bool sLogged;
+        if (!sLogged)
+        {
+            sLogged = true;
+            fprintf(stderr, "[render3d] culling%s: %d batches drawn, %d dropped\n", shadowPass ? " (sun)" : "",
+                    drawn, culled);
+        }
+    }
+}
+
 unsigned int VulkanGeneration()
 {
     return sVulkanGeneration;
@@ -2232,7 +3318,7 @@ unsigned int VulkanGeneration()
 
 int VulkanBatchCount()
 {
-    if (sBatchVerts.size() != sBatches.size())
+    if (!sVulkanData || sBatchVerts.size() != sBatches.size())
     {
         return 0;
     }

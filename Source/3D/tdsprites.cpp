@@ -1,7 +1,10 @@
 #include "tdsprites.hpp"
 
+#include "reg2_shaders_text.hpp"
+
 #include "gl_renderer.hpp"
 #include "pass3d.hpp"
+#include "shader_common.hpp"
 #include "vk_models.hpp"
 
 #include <math.h>
@@ -34,6 +37,52 @@ std::vector<Card> sCommitted; // what the shadow pass draws
 bool sCapturing;
 float sCarSpriteShadowLift;  // see SetCarSpriteShadowLift
 
+PortShader::Program sProgram;
+PortPass3D::LightUniforms sLight;
+GLuint sVao;
+GLuint sVbo;
+bool sFailed;
+
+const char* const kAttributes[2] = {"aPos", "aUv"};
+
+const char* kVS = PortShaderText::kTdSpritesVert;
+
+const char* kFS = PortShaderText::kTdSpritesFrag;
+
+bool EnsureProgram(const GLFuncs& gl)
+{
+    if (sProgram.mOk)
+    {
+        return true;
+    }
+    if (sFailed)
+    {
+        return false;
+    }
+    std::string vs(kVS);
+    const size_t at = vs.find("LIGHT_GLSL");
+    if (at != std::string::npos)
+    {
+        vs.replace(at, strlen("LIGHT_GLSL"), PortShader::kLightGlsl);
+    }
+    const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
+    const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
+    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), kFS, "render3d/tdsprites", kAttributes, 2);
+    if (!sProgram.mOk)
+    {
+        sFailed = true;
+        return false;
+    }
+    PortPass3D::LookUpLight(gl, sProgram, &sLight);
+    gl.glGenVertexArrays(1, &sVao);
+    gl.glGenBuffers(1, &sVbo);
+    return true;
+}
+
+struct Vertex
+{
+    float x, y, z, u, v;
+};
 } // namespace
 
 int Count()
@@ -226,18 +275,103 @@ void CaptureVulkanCards()
     }
 }
 
-void DrawShadow()
+void DrawShadow(const GLFuncs& gl)
 {
     if (sCommitted.empty())
     {
         return;
     }
-    // Turn 345/346: the cards are shadow casters of the Vulkan shadow passes only (the GL depth passes are gone);
-    // CaptureVulkanCards records the quads the passes draw with the world's depth pipeline.
+    // Turn 345: the Vulkan shadow passes take the cards as quads; the GL program only runs when the GL path owns the
+    // maps (REG2_3D_TDGL=1 or a machine without the backend).
     if (PortVkModels::Capturing())
     {
         CaptureVulkanCards();
+        return;
     }
+    if (!EnsureProgram(gl))
+    {
+        return;
+    }
+    gl.glUseProgram(sProgram.mId);
+    PortPass3D::UploadLight(gl, sLight);
+    const GLint uTex = PortShader::Uniform(gl, sProgram, "uTex");
+    gl.glUniform1i(uTex, 0);
+    gl.glBindSampler(0, 0);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glBindVertexArray(sVao);
+    gl.glBindBuffer(GL_ARRAY_BUFFER, sVbo);
+    gl.glEnableVertexAttribArray(0);
+    gl.glEnableVertexAttribArray(1);
+
+    std::vector<Vertex> batch;
+    batch.reserve(64);
+    GLuint bound = 0;
+    for (size_t i = 0; i <= sCommitted.size(); i++)
+    {
+        const Card* pCard = i < sCommitted.size() ? &sCommitted[i] : nullptr;
+        if (pCard && (!pCard->mpTex || !pCard->mpTex->mId))
+        {
+            pCard = nullptr;
+        }
+        if (pCard && pCard->mpTex->mId == bound)
+        {
+            const Card& c = *pCard;
+            const float hw = c.mWidth * 0.5f;
+            float dirX, dirY;
+            CardDirection(c, &dirX, &dirY);
+            const float lx = c.mX - dirX * hw, ly = c.mY - dirY * hw;
+            const float rx = c.mX + dirX * hw, ry = c.mY + dirY * hw;
+            const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
+            // Upright card: bottom edge on the sprite's footprint centre line, top a sprite height above it; the
+            // image's first row (v0) is its top, so v increases downwards as on the game's own quad.
+            const Vertex bl = {lx, ly, z0, c.mU0, c.mV1};
+            const Vertex br = {rx, ry, z0, c.mU1, c.mV1};
+            const Vertex tr = {rx, ry, z1, c.mU1, c.mV0};
+            const Vertex tl = {lx, ly, z1, c.mU0, c.mV0};
+            batch.push_back(bl);
+            batch.push_back(br);
+            batch.push_back(tr);
+            batch.push_back(bl);
+            batch.push_back(tr);
+            batch.push_back(tl);
+            continue;
+        }
+        if (!batch.empty())
+        {
+            gl.glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(batch.size() * sizeof(Vertex)), &batch[0],
+                            GL_STREAM_DRAW);
+            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+            gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+            gl.glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(batch.size()));
+            batch.clear();
+        }
+        if (!pCard)
+        {
+            continue;
+        }
+        bound = pCard->mpTex->mId;
+        gl.glBindTexture(GL_TEXTURE_2D, bound);
+        const Card& c = *pCard;
+        const float hw = c.mWidth * 0.5f;
+        float dirX, dirY;
+        CardDirection(c, &dirX, &dirY);
+        const float lx = c.mX - dirX * hw, ly = c.mY - dirY * hw;
+        const float rx = c.mX + dirX * hw, ry = c.mY + dirY * hw;
+        const float z0 = c.mZ, z1 = c.mZ + c.mHeight;
+        const Vertex bl = {lx, ly, z0, c.mU0, c.mV1};
+        const Vertex br = {rx, ry, z0, c.mU1, c.mV1};
+        const Vertex tr = {rx, ry, z1, c.mU1, c.mV0};
+        const Vertex tl = {lx, ly, z1, c.mU0, c.mV0};
+        batch.push_back(bl);
+        batch.push_back(br);
+        batch.push_back(tr);
+        batch.push_back(bl);
+        batch.push_back(tr);
+        batch.push_back(tl);
+    }
+    gl.glBindVertexArray(0);
+    gl.glActiveTexture(GL_TEXTURE0);
 }
 
 void Shutdown()
@@ -246,5 +380,10 @@ void Shutdown()
     sCommitted.clear();
     sCapturing = false;
     sCarSpriteShadowLift = 0.0f;
+    sProgram.mId = 0;
+    sProgram.mOk = false;
+    sVao = 0;
+    sVbo = 0;
+    sFailed = false;
 }
 } // namespace PortTdSprites

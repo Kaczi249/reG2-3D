@@ -10,9 +10,9 @@
 
 namespace PortTdSprites
 {
-// Hands the committed sprites to the armed Vulkan capture as upright card quads (turn 345): the Vulkan shadow passes
-// draw them with the world's depth pipeline, the sprite's alpha tested so transparent artwork casts no shadow.
-void DrawShadow();
+// Draws the committed sprites into the bound shadow map (the sun's pass): upright cards projected through the
+// light's own basis, the sprite's alpha tested so transparent artwork casts no shadow.
+void DrawShadow(const GLFuncs& gl);
 
 void Shutdown();
 } // namespace PortTdSprites
