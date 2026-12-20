@@ -1,8 +1,18 @@
 diff --git a/port/src/minimap.hpp b/port/src/minimap.hpp
-index a92a832ea..7454ac02a 100644
+index a92a832ea..0d529f034 100644
 --- a/port/src/minimap.hpp
 +++ b/port/src/minimap.hpp
-@@ -43,6 +43,8 @@ bool MinimapRect(f32* pRect);
+@@ -28,6 +28,9 @@ Hud_Arrow* WaypointArrow();
+ // d-pad are held or the mouse drags it, zoomed by the wheel and the right stick; ZoomCityMap by steps (in above 0),
+ // CentreCityMap back on the player; a click (not a drag) sets the waypoint, moves it, or clears it on it.
+ void OpenCityMap();
++// reG2-3D (docs-3d/UPSTREAM-3D.md): held keys and sticks move or zoom the MAP only while the pause menu's map page has
++// the input (the mouse and touch always do).
++void SetCityMapKeys(bool enabled);
+ void CentreCityMap();
+ void ZoomCityMap(s32 steps);
+ // The waypoint at the MAP's middle, moved there, or cleared if it is there; both maps show it until the player reaches it.
+@@ -43,6 +46,8 @@ bool MinimapRect(f32* pRect);
  // in, zoom out and back to the player (pButtons: their row's left, top, right, bottom, for touch). True when the right
  // button asks to go back.
  bool DrawCityBase(f32 left, f32 top, f32 right, f32 bottom, f32 ui, const f32* pButtons);
@@ -11,7 +21,7 @@ index a92a832ea..7454ac02a 100644
  void DrawCityMarkers();
  // The MAP's key, what the level has: entry i's name in English (a gang's in the game's language), NULL past the last,
  // and its icon centred at (x, y). Built as the MAP opens.
-@@ -50,4 +52,8 @@ const wchar_t* LegendName(s32 i);
+@@ -50,4 +55,8 @@ const wchar_t* LegendName(s32 i);
  void DrawLegendIcon(s32 i, f32 x, f32 y, f32 ui);
  // A black panel beside the map, for the page's texts.
  void DrawShade(f32 left, f32 top, f32 right, f32 bottom);
