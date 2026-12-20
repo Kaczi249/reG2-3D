@@ -1305,7 +1305,10 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
             const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 1.0f;
             return value < 0.0f ? 0.0f : (value > 3.0f ? 3.0f : value);
         }();
-        sun.mAmbientHemi = night * sHemiScale;
+        // Turn 356: a soft sky/ground fill by day too (0.16 of the hemisphere), not only under the moon: a real
+        // sky dome lights every surface, which is what softens the sun's hard light/shade contrast on walls and
+        // roofs. 0 turns it off as before (REG2_3D_AMBIENTHEMI=0 is the flat top-down parity).
+        sun.mAmbientHemi = (0.16f + 0.84f * night) * sHemiScale;
     }
 
     // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as
@@ -7096,25 +7099,38 @@ void PresentTpp()
     }
     // The test view is a locked camera: straight above the character, north up, and the mouse has nothing to turn.
     // Turn 355: the Vulkan top-down view takes the same pose, from the game's own camera (sVkTopDown).
-    const bool topDown3D = getenv("REG2_3D_TOPDOWN3D") != nullptr || sVkTopDown;
+    const bool topDownAuditEnv = getenv("REG2_3D_TOPDOWN3D") != nullptr;
+    const bool topDown3D = topDownAuditEnv || sVkTopDown;
     sTopDownGamePose = false;
     if (topDown3D)
     {
-        // REG2_3D_TOPDOWNDIST: the camera exactly over the character, looking straight down from that many cells —
-        // the old audit camera, the game's lens left at the 3D one. Without it the audit view borrows the game's
-        // own top-down camera outright (CurrentTopDownPose: its height and its focal), so the 2D and 3D pictures
-        // of the same cells are the same picture (turn 294).
-        const char* pDownDist = getenv("REG2_3D_TOPDOWNDIST");
-        sPitch = pDownDist ? -1.5707963f : -1.42f;
-        sDistance = pDownDist ? static_cast<float>(atof(pDownDist)) : 7.5f;
-        // The angle that shows the map the way the 2D frame does (north up, +x right): see kTopDownYaw. The old 0
-        // was north up only for the exactly vertical pose — the tilted audit camera drew it turned 180 degrees.
-        sYaw = kTopDownYaw;
-        sTopDownAudit = pDownDist != nullptr;
-        sTopDownGamePose = pDownDist == nullptr;
-        if (sTopDownGamePose)
+        if (topDownAuditEnv)
         {
-            sPitch = kTopDownPitch;
+            // REG2_3D_TOPDOWNDIST: the camera exactly over the character, looking straight down from that many cells —
+            // the old audit camera, the game's lens left at the 3D one. Without it the audit view borrows the game's
+            // own top-down camera outright (CurrentTopDownPose: its height and its focal), so the 2D and 3D pictures
+            // of the same cells are the same picture (turn 294).
+            const char* pDownDist = getenv("REG2_3D_TOPDOWNDIST");
+            sPitch = pDownDist ? -1.5707963f : -1.42f;
+            sDistance = pDownDist ? static_cast<float>(atof(pDownDist)) : 7.5f;
+            // The angle that shows the map the way the 2D frame does (north up, +x right): see kTopDownYaw. The old 0
+            // was north up only for the exactly vertical pose — the tilted audit camera drew it turned 180 degrees.
+            sYaw = kTopDownYaw;
+            sTopDownAudit = pDownDist != nullptr;
+            sTopDownGamePose = pDownDist == nullptr;
+            if (sTopDownGamePose)
+            {
+                sPitch = kTopDownPitch;
+                sTopDownAudit = true;
+            }
+        }
+        else
+        {
+            // Turn 356: the Vulkan top-down view borrows the game's 2D camera below (sTopDownGamePose), but leaves
+            // the 3D view's own camera state (sYaw, sPitch, sDistance) alone: the audit branch above overwrote them
+            // and switching back to the 3D view kept its camera at pitch -90 and 7.5 cells out instead of returning
+            // to where the player had it.
+            sTopDownGamePose = true;
             sTopDownAudit = true;
         }
     }

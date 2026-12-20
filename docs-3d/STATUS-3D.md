@@ -12057,3 +12057,25 @@ Two complaints from the same car (the Minx, 13):
   in VULKAN top-down (the 1024-texel readback map was the suspected source of the flickering road shadows); the
   shader-constant unification (Vulkan fixed 2/1/256 vs GL probed values), SPIR-V next to the binary instead of
   embedded, and the Vulkan render-time optimisation are still open.
+
+## Turn 356 — camera back from the Vulkan top-down view, soft PCF penumbra, day sky/ground hemisphere fill
+
+- **Camera bug (user report)**: leaving the Vulkan top-down view the 3D camera stayed at the top-down pose
+  (`state` after `view tpp`: yaw 3.142, pitch −0.95 easing, dist 7.50 instead of 0 / −0.060 / 0.78). Cause: the
+  `REG2_3D_TOPDOWN3D` audit branch in `PresentTpp` (`frame3d.cpp`) overwrote `sYaw`, `sPitch`, `sDistance` for the
+  audit camera, and turn 355 ran the Vulkan top-down through that branch. **Fix**: the branch now only writes those
+  for the env audit (`REG2_3D_TOPDOWN3D`); the Vulkan top-down sets `sTopDownGamePose`/`sTopDownAudit` alone and
+  leaves the 3D view's camera state untouched. Verified (2D → `view tpp` → 2D): `yaw=0.000 pitch=-0.060 dist=0.78`
+  unchanged through both switches; TPP 44 fps, Vulkan 2D 36–44 fps (loaded machine).
+- **Soft shadows** (`Source/3D/shader/core.glsl`, `ShadowTaps` — shared by both views, models and the Vulkan/GL
+  programs): the tap compare is no longer a hard `step` but ramps across the world width of one map texel
+  (`soft = 2·extent·texel·spacing·1.6 / range`), so the 5×5 rotated kernel makes a soft penumbra instead of a
+  stippled 1-bit edge (the grain that read as fixed noise on the road); the ramp widens with `uShadowSoft`/`widen`
+  as the kernel spacing does (moon penumbra, far cascade).
+- **Soft global light by day** (`SunForState`, `frame3d.cpp`): the sky/ground ambient hemisphere weight is
+  `(0.16 + 0.84·night)·REG2_3D_AMBIENTHEMI` instead of night-only — a real sky dome lights every up-facing
+  surface and the ground bounce the walls at noon too, softening the sun's hard light/shade contrast
+  (`REG2_3D_AMBIENTHEMI=0` restores the flat top-down parity).
+- **Shadows in the Vulkan top-down view**: the world is drawn by the Vulkan colour shot which renders and samples
+  its own shadow maps (8192 near cascade) — the 1024-texel readback map (suspected flicker source) is not used there.
+- Not done yet: Vulkan shader-constant unification, SPIR-V beside the binary, further Vulkan frame-time work.

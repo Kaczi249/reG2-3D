@@ -3098,3 +3098,4 @@ same world/model/sprite pipelines and shared GLSL as the 3D view. The game's til
 (`PortFrame3D::SkipsWorld2D`), the GL 2D shadow-map path (`TopDownLighting`) and the post pass are off, the 2D
 gameplay/HUD/sound listener stay the game's (`TppActive()` is still false in 2D). RENDERER = OPENGL keeps the classic
 GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|opengl` with `view=2d|tpp`.
+- **Turn 356**: soft PCF edges in the shared core (ShadowTaps filters each tap over one texel's world width); the ambient sky/ground hemisphere is 0.16 by day too (REG2_3D_AMBIENTHEMI scales it, 0 = flat).
