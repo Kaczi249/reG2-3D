@@ -194,7 +194,7 @@ endif()
 # --- the 3D view's assets, from one place ---------------------------------------------------------------
 # Everything the 3D view generates lives in reG2-3D/assets, in sections: models/{cars,peds,objects,vegetation}
 # and atlases/{car,ped}.rgba, plus specs/ for the model builders. That folder is the only place the assets are edited;
-# every build copies what changed into <runtime>/assets (next to the reg2 binary; assets/models and assets/atlases).
+# every build copies what changed into <runtime>/assets (next to the reG23D binary; assets/models and assets/atlases).
 # Nothing is ever written into the game's data folder: the port reads that folder and keeps the rest in memory.
 if(NOT REG2_ASSETS_DIR)
     set(REG2_ASSETS_DIR "${CMAKE_CURRENT_LIST_DIR}/../assets")

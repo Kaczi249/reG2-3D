@@ -13,7 +13,7 @@ never `git push`.
    `Co-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>`.
 2. **Push right after**: `git push origin main`. `git config core.hooksPath tools/repo/git-hooks` is set in this
    clone, so `tools/repo/git-hooks/post-commit` also pushes every `main` commit in the background
-   (`REG2_NO_AUTOPUSH=1` turns it off). A session that finds no hook installed should re-run that `git config`.
+   (`REG2_NO_AUTOPUSH=1` turns it off). A session that finds no hook installed should re-run that `git config` (or `sh tools/repo/setup_checkout.sh`, which also adds the upstream remotes).
 3. Then run `python3 tools/repo/upstream_report.py --check` — the ledger reads the committed state
    (`git diff <merge-base> HEAD`), so it has to be run **after** the commit.
 4. If the push fails (offline), say so and push at the start of the next turn instead of leaving it silent.
@@ -34,14 +34,14 @@ background, from the test folder that has its own registry with `skip_frontend`:
 
 ```
 cd "GTA 2/GTA2 DATA" && RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
-  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reg2 > log 2>&1 &
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reG23D > log 2>&1 &
 ```
 
 Wait ~40 s for the API, then drive it with `tools/audit/gameapi.py` (`state`, `tp x,y`, `view tpp`, `yaw`,
 `pitch`, `dist`, `hour h`, `shot <png>`, `env NAME VALUE`, `quit`). Never `pkill` — stop the game by its PID or with
 `gameapi.py quit`.
 
-Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reg2` and `assets/`);
+Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reG23D` and `assets/`);
 `tools/build-release.sh linux|windows|android|all` builds the releases into `release/release-<target>` —
 Windows is a llvm-mingw cross build in `build/tools/`, Android a Gradle build with the SDK/NDK in `build/tools/`.
 `build/` and `release/` are ignored by git.

@@ -16,9 +16,10 @@ case $PKG in *i686*) I386=1 ;; *) I386= ;; esac
 case $PKG in *-server-*)
     tar -xzf "$PKG" -C "$T"
     S=$(echo "$T"/reG2-server-*)
-    "$S/reg2-server" --help | grep -q -- --server
+    # reG2-3D: the server start script and the game binary are reG23D
+    "$S/reG23D-server" --help | grep -q -- --server
     rc=0
-    "$S/reg2-server" 2> "$T/server.err" || rc=$?
+    "$S/reG23D-server" 2> "$T/server.err" || rc=$?
     cat "$T/server.err"
     [ $rc = 1 ]
     grep -q "Server: no data/fstyle.sty in $S" "$T/server.err"
@@ -48,7 +49,8 @@ case $PKG in
         ;;
     *)
         tar -xzf "$PKG" -C "$T"
-        GTA2=$(echo "$T"/reG2-*/reg2)
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+        GTA2=$(echo "$T"/reG2-*/reG23D)
         ;;
 esac
 if [ -n "$I386" ]; then

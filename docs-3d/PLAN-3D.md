@@ -1,6 +1,6 @@
 # Plan / task queue (reG2-3D) — status as of 2026-12-20, turn 324
 
-Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/release/release-linux/reg2` OK, assets copied to
+Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/release/release-linux/reG23D` OK, assets copied to
 `release/release-linux/assets` by `reg2_assets`, `git` on `origin/main` (turn 323 was the last pushed commit), the game is stopped.
 The living task list is the "Open items" section at the end of `docs-3d/STATUS-3D.md`. Git repo `reG2-3D` (branch `main`, `origin` =
 https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re;
@@ -134,7 +134,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 ## How to test (without windows — the user does not want them)
 ```
 cd "GTA2 DATA" && DISPLAY=:0 RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
-  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reg2 > /tmp/run.log 2>&1 &
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reG23D > /tmp/run.log 2>&1 &
 ```
 ~33 s start; `tools/audit/gameapi.py` (`Game(4599)`, `view('tpp')`, `tp x y`, `dist`, `yaw`, `hour`, `key`, `shot path`, `state`).
 `/tmp/adump` = test data (symlinks to `GTA2 DATA/{data,player,test,addons}` + its own `gta2_registry.ini`;
@@ -371,3 +371,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `build-release.sh` reconfigure a CMake tree moved from another checkout, copied the 3D `assets/` into the Linux,
   Windows, AppImage, macOS and Flatpak packages, made the VS Code settings/MCP config portable, and updated the
   model viewer to serve models from source `assets/models` and sprites from the reG2 data folder.
+- 325: desktop binary renamed to `reG23D` (`reG23D.exe` on Windows, `reG23D.app` / `reG23D` in the macOS bundle);
+  CMake `OUTPUT_NAME` is conditional (Android `libmain.so`, web `reg2.js`/`reg2.wasm` unchanged), `build3d.sh`
+  builds target `gta2` and prints `release/release-linux/reG23D`, `build-release.sh` strips `reG23D.exe`; packaging
+  scripts and launchers mirror the name (`reG23D`, `reG23D-server`), docs/scripts updated; `tools/repo/setup_checkout.sh`
+  added for fresh-clone local git settings. Verified Linux + Windows builds, JSON/YAML/shell syntax, upstream ledger.
+

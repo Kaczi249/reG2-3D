@@ -273,10 +273,17 @@ else()
         target_compile_definitions(gta2 PRIVATE GTA2_UPDATE_CHECK)
         target_link_libraries(gta2 PRIVATE naett)
     endif()
-    # reg2, not gta2: unpacked into a GTA2 folder, it must not replace the original's gta2.exe.
-    set_target_properties(gta2 PROPERTIES OUTPUT_NAME reg2)
+    # reG2-3D (docs-3d/UPSTREAM-3D.md): the desktop binary is reG23D (upstream called it reg2); Android keeps
+    # libmain.so for SDLActivity and the web build keeps reg2.js/reg2.wasm for the page.
     if(ANDROID)
         set_target_properties(gta2 PROPERTIES OUTPUT_NAME main)
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+    elseif(EMSCRIPTEN)
+        set_target_properties(gta2 PROPERTIES OUTPUT_NAME reg2)
+    else()
+        set_target_properties(gta2 PROPERTIES OUTPUT_NAME reG23D)
+    endif()
+    if(ANDROID)
         target_link_libraries(gta2 PRIVATE android log)
         # The Khronos header the renderer declares its OpenGL entry points with; the NDK has the ES ones only.
         target_include_directories(gta2 PRIVATE ${CMAKE_CURRENT_LIST_DIR}/renderer/khronos)
@@ -330,7 +337,8 @@ else()
         target_include_directories(gta2 PRIVATE
             ${compat}/include ${CMAKE_CURRENT_LIST_DIR}/include ${ROOT}/Source ${ROOT})
         if(APPLE)
-            # reg2.app (reG2.app in the .zip), with SDL3 and OpenAL Soft in Contents/Frameworks.
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+            # reG23D.app (copied as reG2.app in the .zip), with SDL3 and OpenAL Soft in Contents/Frameworks.
             set_target_properties(gta2 PROPERTIES MACOSX_BUNDLE ON
                 MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_LIST_DIR}/packaging/macos/Info.plist.in
                 MACOSX_BUNDLE_GUI_IDENTIFIER ${app_id} MACOSX_BUNDLE_BUNDLE_NAME reG2

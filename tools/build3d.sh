@@ -6,9 +6,9 @@
 #   reG2-3D/tools/build3d.sh --build-dir D  # another runtime folder (default: reG2-3D/release/release-linux)
 #   reG2-3D/tools/build3d.sh --cmake-dir D  # another CMake build tree (default: reG2-3D/build/build-linux)
 #   reG2-3D/tools/build3d.sh --clean        # remove both the CMake tree and the runtime folder first
-#   reG2-3D/tools/build3d.sh --target reg2  # a single target instead of the default set
+#   reG2-3D/tools/build3d.sh --target gta2  # a single target instead of the default set
 #
-# The runtime folder holds only what the game needs: reg2, any runtime libraries the build copies beside it, and the
+# The runtime folder holds only what the game needs: reG23D, any runtime libraries the build copies beside it, and the
 # assets folder (models/ + atlases/). CMake's cache, headers, static libraries and object files stay in the separate
 # CMake tree. Both live inside reG2-3D, so the folder above the fork holds nothing but the code and the game's data;
 # nothing is written into the game's data folder at any point.
@@ -19,7 +19,7 @@ FORK=$(dirname "$SCRIPT_DIR")
 ROOT=$(dirname "$FORK")
 RUNTIME_DIR="$FORK/release/release-linux"
 CMAKE_DIR="$FORK/build/build-linux"
-TARGETS="reg2 reg2_assets"
+TARGETS="gta2 reg2_assets"
 CLEAN=0
 
 while [ $# -gt 0 ]; do
@@ -69,4 +69,4 @@ if [ -d "$RUNTIME_DIR" ]; then
     fi
 fi
 
-echo "[build3d] $RUNTIME_DIR/reg2"
+echo "[build3d] $RUNTIME_DIR/reG23D"

@@ -1,7 +1,7 @@
 # tools/ — helper scripts
 
 The build entry points are [`build3d.sh`](./build3d.sh) (Linux/desktop build into `build/build-linux` +
-`release/release-linux`) and [`build-release.sh`](./build-release.sh) (Linux / Windows / Android releases into
+`release/release-linux/reG23D`) and [`build-release.sh`](./build-release.sh) (Linux / Windows / Android releases into
 `release/release-<target>`). Everything else is in a folder named after what it works on:
 
 | folder | what it is for |
@@ -10,7 +10,7 @@ The build entry points are [`build3d.sh`](./build3d.sh) (Linux/desktop build int
 | [`cars/`](./cars) | the car sprites and the car models' specs: measuring a sprite (`spritescan.py` — scan/sections/rim/doors, with `sprite_study.py` for the study), the roster (`vehicle_types.py`), pixel parts (`carparts.py`) and `cars.py` that writes `car_spec_*.json`, `cars.json` and the simple `.glb` output |
 | [`models/`](./models) | building and looking at the models: `build_models.py` (runs the whole pipeline with Blender), the pedestrians' generator `peds.py`, the Blender builders in [`blender/`](./models/blender) (`build_car.py`, `build_ped.py`, `build_tree.py`, `build_weapon.py`, `build_phone.py`, `build_traffic_light.py`, `build_crane_mast.py`, `build_props.py`), the offline renderers/reviewers (`modelsheet.py`, `render_model.py`, `modelviewer.py`, `pedpose.py`) |
 | [`audit/`](./audit) | checks that compare the 3D view with the game's own top-down frame (they start the game binary headless): `audit_textures.py`, `audit_colour.py`, `audit_map3d.py`, `suncheck.py`, the car model geometry audits `audit_car_models.py` and `carcheck.py`, the game's command-socket client `gameapi.py` and the `rgba_to_png.py` dump converter |
-| [`repo/`](./repo) | the repository itself: `sync_upstream.py` (fetch `gta2_re` + reG2 and merge, verifying none of our changes is lost), `upstream_report.py` (the ledger of the files we change in upstream) and `git-hooks/post-commit` (auto-push, enabled with `git config core.hooksPath tools/repo/git-hooks`) |
+| [`repo/`](./repo) | the repository itself: `setup_checkout.sh` (local git config for a fresh clone: remotes + hook), `sync_upstream.py` (fetch `gta2_re` + reG2 and merge, verifying none of our changes is lost), `upstream_report.py` (the ledger of the files we change in upstream) and `git-hooks/post-commit` (auto-push, enabled with `git config core.hooksPath tools/repo/git-hooks`) |
 | [`vulkan/`](./vulkan) | the CMake scripts that embed the shared GLSL and the Vulkan SPIR-V shaders into C++ headers (`text-to-header.cmake`, `spv-to-header.cmake`) |
 
 `tools/android-build-dir.gradle` redirects Gradle's build tree to `build/build-android`. The scripts share modules

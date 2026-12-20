@@ -1,11 +1,13 @@
 #!/bin/sh
-# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos-universal.zip, with the build's universal reg2.app as reG2.app
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+# macos_app.sh <build dir> <deps prefix> <out dir>: reG2-macos-universal.zip, with the build's universal reG23D.app as reG2.app
 # (SDL3 and OpenAL Soft in Contents/Frameworks), recomplauncher.json, the port's README and the libraries' licences
 # at its top. The app is signed ad hoc only: not notarized, so Gatekeeper asks before the first start.
 set -eu
 B=$1; P=$2; OUT=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
-APP=$B/reg2.app
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+APP=$B/reG23D.app
 T=$(mktemp -d)
 
 # The icon, from the 1024 px master.
@@ -20,8 +22,8 @@ iconutil -c icns -o "$APP/Contents/Resources/reG2.icns" "$I"
 # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets next to the executable inside the bundle
 [ -d "$B/assets" ] && cp -R "$B/assets" "$APP/Contents/MacOS/assets"
 
-otool -L "$APP/Contents/MacOS/reg2" "$APP"/Contents/Frameworks/*.dylib
-for f in "$APP/Contents/MacOS/reg2" "$APP"/Contents/Frameworks/*.dylib; do
+otool -L "$APP/Contents/MacOS/reG23D" "$APP"/Contents/Frameworks/*.dylib
+for f in "$APP/Contents/MacOS/reG23D" "$APP"/Contents/Frameworks/*.dylib; do
     lipo -info "$f"
     lipo "$f" -verify_arch arm64 x86_64
 done

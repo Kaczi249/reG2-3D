@@ -17,6 +17,6 @@ set HERE=%HERE:~0,-1%
 if not defined DATA set DATA=%HERE%
 set MAPSOPT=
 if defined MAPS set MAPSOPT=--maps %MAPS%
-"%HERE%\reg2-server.exe" --server --data "%DATA%" --port %PORT% %MAPSOPT% --players %PLAYERS% --bots %BOTS% %OPTIONS% %*
+"%HERE%\reG23D-server.exe" --server --data "%DATA%" --port %PORT% %MAPSOPT% --players %PLAYERS% --bots %BOTS% %OPTIONS% %*
 rem Keeps the window open after an error, to read it
 if errorlevel 1 pause

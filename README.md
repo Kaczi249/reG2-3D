@@ -55,9 +55,9 @@ All releases are on the [releases page](https://github.com/reG2-project/reG2/rel
 
 [![Get it on RecompLauncher](https://recomplauncher.com/assets/press/launcher/badge-dark.svg)](https://recomplauncher.com/game/reg2)
 
-- **Windows:** unzip anywhere and run `reg2.exe`.
+- **Windows:** unzip anywhere and run `reG23D.exe` (the reG2-3D build).
 - **Linux:** the AppImage is the simplest: make it executable and run it. For the Flatpak,
-  `flatpak install --user reG2-linux-x86_64.flatpak` (needs Flathub set up). The tarball runs with `./reg2`. On 64-bit ARM (a Raspberry Pi 4 or 5, Asahi Linux), take the aarch64 tarball.
+  `flatpak install --user reG2-linux-x86_64.flatpak` (needs Flathub set up). The tarball runs with `./reG23D` (the reG2-3D build). On 64-bit ARM (a Raspberry Pi 4 or 5, Asahi Linux), take the aarch64 tarball.
   Nothing else to install: reG2 brings its own libraries and only uses the graphics, display and sound
   libraries every Linux desktop already has.
 - **macOS:** the app isn't signed by Apple, so the first time, right-click it and choose Open.

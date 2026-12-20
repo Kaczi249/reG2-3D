@@ -36,12 +36,13 @@ Order of priority, if something has to be dropped during a difficult merge: firs
 `include` line), then the hooks in `Source/` (2–4 lines each), and last `settings.cpp`/`menu.cpp`/`twin_stick.cpp`
 (the CHASE CAMERA option and the 3D crosshair — these are ordinary port functions, not game code).
 
-## Changed upstream files (56)
+## Changed upstream files (79)
 
 The table below describes the hooks; the authoritative list with current line counts is always
-`python3 tools/repo/upstream_report.py` (56 files at turn 324: the `Source/` hooks, the port renderer/compat hooks,
-the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick/minimap/pause-menu hooks, the workflow triggers and the
-packaging scripts that now carry the 3D assets). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
+`python3 tools/repo/upstream_report.py` (79 files at turn 325: the `Source/` hooks, the port renderer/compat hooks,
+the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick/minimap/pause-menu hooks, the workflow triggers, the
+packaging scripts that carry the 3D assets and the `reG23D` binary name, and the upstream docs/netcode helper scripts
+that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
 `src/testapi.cpp` entry our fork had added to upstream's source lists moved out again with `Source/3D/`.
 
 | file | lines | what our change does |
@@ -103,6 +104,29 @@ packaging scripts that now carry the 3D assets). `port/CMakeLists.txt` is down t
 | `port/src/prompts.hpp` | 8 | declarations for the prompt atlas entries. |
 | `port/src/shot_flash.cpp` | 37 | 3D shot-flash hooks. |
 | `port/src/twin_stick.hpp` | 10 | declarations of the 3D twin-stick/aim functions. |
+
+| `README.md` | 4 | fork edits: packaged executable is `reG23D.exe` / `./reG23D`. |
+| `port/README.md` | 39 | binary name documented as `reG23D` (build, packages, server, netcode examples). |
+| `port/docs/netcode.md` | 16 | netcode examples use `./reG23D` / `reG23D.app`. |
+| `port/net/scripts/bot_bench.sh` | 5 | default `BIN` is `build_linux/reG23D`. |
+| `port/net/scripts/comfort.sh` | 5 | default `BIN` is `build_linux/reG23D`. |
+| `port/net/scripts/fuzz.sh` | 9 | default client binary is `reG23D`. |
+| `port/net/scripts/net_check.sh` | 5 | default client binary is `reG23D` / `reG23D.app`. |
+| `port/net/scripts/rl_bots.py` | 5 | default binary is `reG23D`. |
+| `port/net/scripts/stress.sh` | 17 | default/copy binary is `reG23D`; crash grep matches `reG23D`. |
+| `port/packaging/build.sh` | 2 | comment: macOS bundle is `reG23D.app`. |
+| `port/packaging/linux/README.md` | 15 | package launcher/binary are `reG23D`. |
+| `port/packaging/linux/README-x86_64.md` | 15 | package launcher/binary are `reG23D`. |
+| `port/packaging/linux/README-aarch64.md` | 15 | package launcher/binary are `reG23D`. |
+| `port/packaging/linux/reG2.desktop` | 3 | `Exec=reG23D`. |
+| `port/packaging/linux/reG2.metainfo.xml` | 3 | `<binary>reG23D</binary>`. |
+| `port/packaging/linux/reg2` | 18 | launcher starts `bin/reG23D`. |
+| `port/packaging/recomplauncher.json` | 13 | program names are `reG23D.exe` / `reG23D` (fork name/repo). |
+| `port/packaging/server/README.md` | 29 | server package names `reG23D-server*`. |
+| `port/packaging/server/reg2-server` | 4 | server wrapper starts `bin/reG23D`. |
+| `port/packaging/server/reg2-server.bat` | 2 | server batch starts `reG23D-server.exe`. |
+| `port/packaging/smoke_test.sh` | 8 | smoke test runs the `reG23D` launcher and `reG23D-server`. |
+| `port/web/home/index.html` | 4 | download text names `reG23D.exe` / `./reG23D`. |
 
 Each of these files has a comment `reG2-3D (docs-3d/UPSTREAM-3D.md): …` at the change site — `--check` ensures that
 no hunk is left without a marker.

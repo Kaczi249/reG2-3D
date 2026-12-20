@@ -1,5 +1,5 @@
 #!/bin/sh
-# Starts the dedicated server with the settings below. Options given to this script go after them, and win.
+# reG2-3D: starts the dedicated server with the settings below. Options given to this script go after them, and win.
 HERE=$(dirname "$(readlink -f "$0")")
 
 # The folder that holds the game's data/ folder. Empty: this one. For example: DATA=$HOME/.local/share/reG2
@@ -12,4 +12,4 @@ PLAYERS=6
 BOTS=0
 # Any other options, for example: OPTIONS="--gametype 2 --timelimit 10 --police"
 OPTIONS=""
-exec "$HERE/bin/reg2" --server --data "${DATA:-$HERE}" --port "$PORT" ${MAPS:+--maps "$MAPS"} --players "$PLAYERS" --bots "$BOTS" $OPTIONS "$@"
+exec "$HERE/bin/reG23D" --server --data "${DATA:-$HERE}" --port "$PORT" ${MAPS:+--maps "$MAPS"} --players "$PLAYERS" --bots "$BOTS" $OPTIONS "$@"

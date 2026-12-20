@@ -216,7 +216,7 @@ def compare(shot3d, shot2d, size=96, window_size=128, scales=ZOOM_RANGE):
 
 def main():
     parser = argparse.ArgumentParser(description="Compare the 3D top-down view with the game's own at the same cells.")
-    parser.add_argument("--game", default="../build/reg2", help="the game binary")
+    parser.add_argument("--game", default="../release/release-linux/reG23D", help="the game binary")
     parser.add_argument("--data", default="../GTA2 DATA", help="working directory (the game data folder)")
     parser.add_argument("--step", type=int, default=32, help="cells between stops")
     parser.add_argument("--frames", type=int, default=30, help="frames per stop")

@@ -127,7 +127,7 @@ def matched_means(shot3d, shot2d):
 
 def main():
     parser = argparse.ArgumentParser(description="Compare the colour of the 3D view with the game's top-down view.")
-    parser.add_argument("--game", default="../build/reg2", help="the game binary")
+    parser.add_argument("--game", default="../release/release-linux/reG23D", help="the game binary")
     parser.add_argument("--data", default="../GTA2 DATA", help="working directory (the game data folder)")
     parser.add_argument("--step", type=int, default=32, help="cells between stops when no --cells are given")
     parser.add_argument("--cells", nargs="*", default=None, help="explicit stops as x,y (overrides --step)")

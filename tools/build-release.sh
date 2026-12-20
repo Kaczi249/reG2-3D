@@ -45,8 +45,8 @@ build_windows() {
     fi
     ninja -C "$TREE" -j"$J" gta2 reg2_assets
     # The debug symbols stay in the build tree; the release exe is the stripped one, as in the zip package.
-    cp "$RUNTIME/reg2.exe" "$TREE/reg2-x64-symbols.exe"
-    llvm-strip --strip-debug -o "$RUNTIME/reg2.exe" "$TREE/reg2-x64-symbols.exe"
+    cp "$RUNTIME/reG23D.exe" "$TREE/reG23D-x64-symbols.exe"
+    llvm-strip --strip-debug -o "$RUNTIME/reG23D.exe" "$TREE/reG23D-x64-symbols.exe"
     cp "$DEPS/bin/OpenAL32.dll" "$RUNTIME/OpenAL32.dll"
     if [ -f "$DEPS/bin/libEGL.dll" ]; then
         cp "$DEPS/bin/libEGL.dll" "$DEPS/bin/libGLESv2.dll" "$RUNTIME/"

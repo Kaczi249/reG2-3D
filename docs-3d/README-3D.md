@@ -17,7 +17,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 
 ## Hooks: what reG2-3D changes in existing upstream files
 
-The full register (56 modified upstream files at turn 324 — `python3 tools/repo/upstream_report.py` prints the current list — every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
+The full register (79 modified upstream files at turn 325 — `python3 tools/repo/upstream_report.py` prints the current list — every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
 [`UPSTREAM-3D.md`](UPSTREAM-3D.md); it is guarded by `python3 tools/repo/upstream_report.py --check`. The rule: **new
 code = a file in `Source/3D/`**; we touch an upstream file only where a hook must be in the middle (and then the
 change is usually 1–4 lines). A full tour of GTA III's camera (hez-gta-re3) and what of it would fit here is in
@@ -401,11 +401,11 @@ used it, `SceneAmbient`, is gone since turn 293 — the 3D view lights with the 
 ```sh
 sudo pacman -S unshield            # required by gta2setup
 tools/build3d.sh                   # CMake -> reG2-3D/build/build-linux, runtime -> reG2-3D/release/release-linux
-cd "../GTA2 DATA" && ../reG2-3D/release/release-linux/reg2
+cd "../GTA2 DATA" && ../reG2-3D/release/release-linux/reG23D   # desktop binary: reG23D (upstream: reg2)
 ```
 
 `tools/build3d.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
-CMake directory (`build/build-linux`: cache, generated headers, static libraries, objects) and builds `reg2` and
+CMake directory (`build/build-linux`: cache, generated headers, static libraries, objects) and builds `gta2` (output `reG23D`) and
 `reg2_assets`.
 
 The 3D view's Vulkan backend (`Source/3D/vk3d.cpp`, [VULKAN-3D.md](./VULKAN-3D.md)) is built when the configure
@@ -415,7 +415,8 @@ that copy from the NDK (`build/tools/android-sdk/ndk/*`) when nothing else is fo
 library (the entry points are loaded through SDL at run time, so the same sources build for Windows with llvm-mingw
 and for Android). Without the headers or the compiler the configure prints
 `reG2-3D: Vulkan 3D backend off (...)` and the tree builds the GL path alone; `CONFIGURE_DEPENDS`/re-running cmake
-picks the backend up once the tools are there. The runtime `release/release-linux` directory contains only the minimum: `reg2`, runtime libraries
+picks the backend up once the tools are there. The desktop binary is **`reG23D`** (`reG23D.exe` on Windows, `reG23D.app` in the macOS build); Android keeps
+`libmain.so` for SDLActivity and the web build keeps `reg2.js`/`reg2.wasm` for the page. The runtime `release/release-linux` directory contains only the minimum: `reG23D`, runtime libraries
 (if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/`, so the folder
 above the fork has only code and game data. The build (**and the game**) writes nothing to `GTA2 DATA/` — the game
 data is only read. The same change for a manual CMake:
@@ -436,8 +437,8 @@ The fork keeps its build trees in `build/` and its runnable outputs in `release/
 | folder | what |
 |---|---|
 | `build/build-linux`, `build/build-windows`, `build/build-android` | the CMake / Gradle build trees |
-| `release/release-linux` | `reg2` + `assets/` |
-| `release/release-windows` | `reg2.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
+| `release/release-linux` | `reG23D` + `assets/` |
+| `release/release-windows` | `reG23D.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
 | `release/release-android` | `reG2-android-debug.apk` and `reG2-android-release-unsigned.apk` (the 3D models and atlases are inside the APK, under `assets/assets/`) |
 | `build/tools/` | the toolchains and libraries used for them: `llvm-mingw`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `dl` (the downloaded sources) |
 
@@ -479,7 +480,7 @@ toolchain must be clang: gcc does not know `-fasm-blocks` / `-fno-autolink`.
 `assets/models/{cars,peds,objects,vegetation,weapons}/*.glb`, the runtime sheets `assets/atlases/{details,veg}.rgba`
 and specs in `assets/specs/{cars,peds}/`. This is the only place where they are edited and (for models, runtime
 sheets and specs) they are tracked by git; `cmake --build` (`reg2_assets`) copies what changed to `<runtime>/assets`
-(next to the `reg2` binary; `assets/models` and `assets/atlases`). The loader reads `assets/models` next to the
+(next to the `reG23D` binary; `assets/models` and `assets/atlases`). The loader reads `assets/models` next to the
 binary, or `<game folder>/addons/models` (and `<data folder>/addons/models` / `assets/models`) recursively, so
 category subdirectories are transparent; copying `assets/` to `<game>/addons` is optional, the release packages
 already carry it beside the binary.
@@ -557,11 +558,11 @@ dependencies `libunshield.a` and `IID_IUnknown`. Running and results: `STATUS-3D
 **You build the `port/` directory, not the repository root.** The main `CMakeLists.txt` is the decompilation
 project for Visual Studio (`add_subdirectory(3rdParty/GTA2Hax)`, MSVC targets, `ENABLE_LANGUAGE(ASM_MASM)`) —
 configured with clang it will fail on `3rdParty/GTA2Hax` and on `${MSVC_VERSION}`, and **does not contain this
-port**. A symptom of the mistake: `reg2.exe` unchanged in behaviour despite the rebuild.
+port**. A symptom of the mistake: `reG23D.exe` unchanged in behaviour despite the rebuild.
 
-The distribution set (what is in `build-3d-win` after cleanup): `reg2.exe`, `SDL3.dll`, `libarchive-13.dll` and
+The distribution set (what is in `build-3d-win` after cleanup): `reG23D.exe`, `SDL3.dll`, `libarchive-13.dll` and
 its dependencies (`libb2-1`, `libbz2-1`, `libiconv-2`, `liblz4`, `liblzma-5`, `libz-1`, `libzstd`) and
-`NOTES.txt` with the rebuild command. The directory contains no intermediate files — after copying `reg2.exe`
+`NOTES.txt` with the rebuild command. The directory contains no intermediate files — after copying `reG23D.exe`
 the project must be configured from scratch.
 
 ### Moving the checkout to another system / fresh clone
@@ -573,8 +574,9 @@ the project must be configured from scratch.
   CMake cache configured for another checkout and reconfigure from scratch.
 - Required tools: `cmake`, `ninja`, `clang`/`lld` (the repo toolchain), SDL3 ≥ 3.4, `zlib`, `libarchive`, `unshield`,
   Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
-- After cloning run `git config core.hooksPath tools/repo/git-hooks` (the auto-push post-commit hook is not copied by
-  git) and set `user.name`/`user.email`. The game data (`GTA2 DATA/`) is not in git: copy it, or let the reG2 setup
+- After cloning run `sh tools/repo/setup_checkout.sh`: it sets `core.hooksPath tools/repo/git-hooks` (the auto-push
+  hook is not copied by git), adds the `upstream`/`gta2re` remotes and fetches them. It also prints a reminder when
+  `user.name`/`user.email` still have to be set locally (GitHub auth is per machine too). The game data (`GTA2 DATA/`) is not in git: copy it, or let the reG2 setup
   install it into its own `data` folder (`~/.local/share/reG2/data` on Linux, `%APPDATA%\reG2\data` on Windows,
   `~/Library/Application Support/reG2/data` on macOS) and run with `--data`.
 - VS Code: `.vscode/settings.json`, `.vscode/mcp.json` (CodeGraph server), `.vscode/extensions.json` and
@@ -626,7 +628,7 @@ from an existing spec does not require atlases; to re-measure sprites (`tools/ca
 you need to generate the authoring pages with the command:
 
 ```sh
-REG2_3D_DUMPATLAS=/tmp/gta2-atlas ./reg2          # dump the pages from the game
+REG2_3D_DUMPATLAS=/tmp/gta2-atlas ./reG23D          # dump the pages from the game
 python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "GTA2 DATA/addons/atlases"
 ```
 
@@ -723,16 +725,16 @@ frame, sign and housing remain ordinary surfaces. The old model (1008 tri, 1.9 c
 
 ```sh
 # normally, in a window
-./reg2 --data "/path/to/GTA2 DATA"
+./reG23D --data "/path/to/GTA2 DATA"
 
 # dump a 3D frame to a file (RGBA, convert to PNG in tools/audit/rgba_to_png.py)
-REG2_3D_SHOT=/tmp/frame.rgba REG2_3D_SHOT_FRAME=8 ./reg2 --data "…"
+REG2_3D_SHOT=/tmp/frame.rgba REG2_3D_SHOT_FRAME=8 ./reG23D --data "…"
 python3 tools/audit/rgba_to_png.py /tmp/frame.rgba /tmp/frame.png
 
 # in the background: no window and no sound, with a test script (exits by itself and writes a report)
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
 REG2_3D_SELFTEST=/tmp/selftest.txt \
-./reg2 --data "/path/to/GTA2 DATA"
+./reG23D --data "/path/to/GTA2 DATA"
 ```
 
 `SDL_AUDIODRIVER=dummy` is necessary — without it SDL keeps pipewire and the game tries to play to the speakers.
@@ -1828,7 +1830,7 @@ Car models are made from **game data + sprite analysis**: measurements from the 
 
 ```sh
 # 1. car table (once, any TPP pass)
-REG2_3D_CARDBG=cars.json ./reg2            # ...or $env:REG2_3D_CARDBG="cars.json"; .\reg2.exe
+REG2_3D_CARDBG=cars.json ./reG23D            # ...or $env:REG2_3D_CARDBG="cars.json"; .\reG23D.exe
 # 2. measurement without saving: IoU of the model silhouette (from cars.py) and the sprite
 python3 tools/cars/cars.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars --check
 # 3. spec for Blender + build (or the whole set: tools/models/build_models.py)
@@ -2066,7 +2068,7 @@ The game can take **its own frame screenshot** — no need to take a desktop pri
 $env:REG2_3D_TPP="1"; $env:REG2_3D_HIDDEN="1"; $env:REG2_3D_MAXFRAMES="240"
 $env:REG2_3D_FULLSHOT="D:\zrzuty\tpp.png"; $env:REG2_3D_FULLSHOT_FRAME="120"
 $env:SDL_AUDIODRIVER="dummy"; $env:GTA2_NO_MESSAGEBOX="1"
-.\reg2.exe
+.\reG23D.exe
 ```
 
 The screenshot is read from **the renderer's own target** (`mFbo`, `mTargetW×mTargetH`) right after `EndScene`, i.e. it contains

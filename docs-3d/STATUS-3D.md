@@ -11080,3 +11080,24 @@ documentation up to date with the code.
   resolves `assets/models` and lists 103 models/5 groups; `python3 tools/repo/upstream_report.py --check` passes on the
   committed state (diffs refreshed in `docs-3d/upstream/`). Moving to another system is documented in the parent
   `README.md` and `README-3D.md` (copy `GTA2 DATA/`, remove `build/` and `release/`, re-run the hook config).
+
+## Turn 325 — desktop binaries named `reG23D`, and a fresh-clone setup check
+
+- **Binary name**: `port/CMakeLists.txt` now sets `OUTPUT_NAME reG23D` for desktop builds (previously `reg2`); the
+  condition leaves Android on `libmain.so` (SDLActivity) and the web build on `reg2.js`/`reg2.wasm`. Linux
+  `tools/build3d.sh` builds the real target `gta2` and prints `release/release-linux/reG23D`; `tools/build-release.sh`
+  strips/copies `reG23D.exe`; `port/packaging/{linux_packages,appimage,macos_app,windows_zip,server_package}.sh`,
+  the Linux launcher (`bin/reG23D`), desktop/metainfo, Flatpak command, `recomplauncher.json`, server wrapper names
+  (`reG23D-server*`), workflows, netcode scripts and docs were updated to match. The macOS bundle is still copied
+  as `reG2.app` for the package/launcher, with `Contents/MacOS/reG23D` inside.
+- **Portability / GitHub**: the tracked files already carry VS Code settings/MCP/extensions and the GitHub workflow
+  definitions; a fresh clone still needs per-clone local git state. `tools/repo/setup_checkout.sh` sets
+  `core.hooksPath tools/repo/git-hooks`, adds the `upstream`/`gta2re` remotes and fetches them, and reminds about
+  missing `user.name`/`user.email`; GitHub authentication remains per-machine (`gh auth login` / credential helper).
+  `GTA2 DATA/` is not in git and must be copied or installed into reG2's own `data` folder; `build/` and `release/`
+  are regenerated locally, and cross toolchains in `build/tools/` are Linux-built.
+- **Verified**: `sh tools/build3d.sh` produced `release/release-linux/reG23D`; `sh tools/build-release.sh windows`
+  produced `release/release-windows/reG23D.exe`; shell/JSON/YAML syntax checks pass; `modelviewer` path resolution
+  unchanged; `python3 tools/repo/upstream_report.py --check` passes with 79 modified upstream files (90 fork-added
+  upstream files), no upstream file missing.
+

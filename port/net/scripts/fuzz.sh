@@ -1,9 +1,11 @@
 #!/bin/bash
 # The snapshot fuzz test (port/docs/netcode.md, "Security"): a server and a bot client per seed, the client turning a part
 # of each snapshot's fields into random values of their width (GTA2_NET_FUZZ), as a hostile server could send them.
-# Best with the client built with AddressSanitizer (CLIENT=<its reg2>, below). Nothing may crash.
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+# Best with the client built with AddressSanitizer (CLIENT=<its reG23D>, below). Nothing may crash.
 # usage: port/net/scripts/fuzz.sh [-s seconds (60)] [-r per mille of fields (20)] [-p map (downtown-6p)] seed...
-#   BUILD=<cmake build folder> (build_linux by default), CLIENT=<the client's reg2> (that build's), GAME=<a game folder>
+# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
+#   BUILD=<cmake build folder> (build_linux by default), CLIENT=<the client's reG23D> (that build's), GAME=<a game folder>
 # An AddressSanitizer build: cmake -S port -B build_asan -G Ninja <the usual toolchain> -DCMAKE_BUILD_TYPE=RelWithDebInfo
 #   "-DCMAKE_CXX_FLAGS=-fsanitize=address -fno-omit-frame-pointer -mllvm -asan-globals=0" "-DCMAKE_C_FLAGS=-fsanitize=address"
 #   "-DCMAKE_EXE_LINKER_FLAGS=-fuse-ld=lld -fsanitize=address" (the game's globals overlap by design: not checked)
@@ -14,7 +16,8 @@ for v in BUILD GAME CLIENT; do
 done
 cd "$(dirname "$0")/../../.."
 BUILD=${BUILD:-$PWD/build_linux}
-BIN=$BUILD/reg2
+# reG2-3D: the binary is reG23D
+BIN=$BUILD/reG23D
 CLIENT=${CLIENT:-$BIN}
 GAME=${GAME:-$BUILD/game}
 SECONDS_EACH=60 RATE=20 MAP=downtown-6p
