@@ -9,6 +9,7 @@ command -v sha256sum > /dev/null || sha256sum() { shasum -a 256 "$@"; }
 mkdir -p "$DL"
 echo "$SOURCES" | while read -r name url sum; do
     [ -n "$name" ] || continue
+    case "$name" in '#'*) continue ;; esac  # reG2-3D: comment lines in SOURCES (the Windows-host llvm-mingw note)
     if [ $# -gt 0 ]; then
         case " $* " in *" $name "*) ;; *) continue ;; esac
     fi
