@@ -1,8 +1,8 @@
 diff --git a/port/src/settings.cpp b/port/src/settings.cpp
-index e9533e1a6..9a6438ec7 100644
+index cccef9265..56a4041f0 100644
 --- a/port/src/settings.cpp
 +++ b/port/src/settings.cpp
-@@ -12,6 +12,8 @@
+@@ -13,6 +13,8 @@
  #include "debug.hpp"
  #include "map_0x370.hpp"
  #include "languages.hpp"
@@ -11,7 +11,7 @@ index e9533e1a6..9a6438ec7 100644
  #include "registry.hpp"
  #include "root_sound.hpp"
  #include "saves.hpp"
-@@ -62,11 +64,15 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
+@@ -63,11 +65,15 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
  #if defined(GTA2_PORT_SDL)
                              kDayLength, kStartTime, kClock,
  #endif
@@ -28,7 +28,7 @@ index e9533e1a6..9a6438ec7 100644
                                  kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
  // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
  // there is no OpenAL for 3D sound.
-@@ -84,7 +90,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
+@@ -85,7 +91,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                 kMinimapOnly};
  #endif
  #else
@@ -38,7 +38,7 @@ index e9533e1a6..9a6438ec7 100644
  const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale,
                                 kSafeArea};
  #endif
-@@ -102,7 +109,10 @@ namespace
+@@ -103,7 +110,10 @@ namespace
  const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", L"TEXT SPEED", L"LANGUAGE",
                                         L"FULL SCREEN", L"BRIGHTNESS", L"LIGHTING", L"EXPLODING SCORES", L"FRAME LIMIT",
                                         L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
@@ -50,7 +50,7 @@ index e9533e1a6..9a6438ec7 100644
  const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
  
  struct Language
-@@ -454,6 +464,8 @@ const Translation kTranslations[] = {
+@@ -455,6 +465,8 @@ const Translation kTranslations[] = {
      {L"CONTROLS", NULL, "r2_239", {L"COMMANDES", L"STEUERUNG", L"COMANDI", L"CONTROLES"}},
      {L"AIM CAMERA", NULL, "r2_240", {L"CAMERA DE VISEE", L"ZIELKAMERA", L"CAMERA DI MIRA", L"CÁMARA DE MIRA"}},
      {L"STRAFE ANIMATION", NULL, "r2_241", {L"ANIMATION DE STRAFE", L"STRAFE-ANIMATION", L"ANIMAZIONE STRAFE", L"ANIMACIÓN DE STRAFE"}},
@@ -59,7 +59,7 @@ index e9533e1a6..9a6438ec7 100644
      {L"CROSSHAIR", NULL, "r2_242", {L"VISEUR", L"FADENKREUZ", L"MIRINO", L"PUNTO DE MIRA"}},
      {L"MINIMAP", NULL, "r2_243", {L"MINI-CARTE", L"MINIKARTE", L"MINIMAPPA", L"MINIMAPA"}},
      {L"A MAP OF THE STREETS AROUND YOU, WITH JOBS AND TARGETS", NULL, "r2_244",
-@@ -687,6 +699,11 @@ const char* ScreenName(Id id)
+@@ -688,6 +700,11 @@ const char* ScreenName(Id id)
              return "port_aim_camera";
          case kStrafeAnimation:
              return "port_strafe_animation";
@@ -71,7 +71,7 @@ index e9533e1a6..9a6438ec7 100644
          case kCrosshair:
              return "port_crosshair";
          case kVibration:
-@@ -725,6 +742,13 @@ const char* ScreenName(Id id)
+@@ -726,6 +743,13 @@ const char* ScreenName(Id id)
              return "port_car_zoom";
          case kAspectRatio:
              return "port_aspect_ratio";
@@ -85,7 +85,7 @@ index e9533e1a6..9a6438ec7 100644
          default:
              return "car_headlights";
      }
-@@ -778,7 +802,13 @@ s32 ScreenDefault(Id id)
+@@ -779,7 +803,13 @@ s32 ScreenDefault(Id id)
      {
          return 1;
      }
@@ -100,7 +100,7 @@ index e9533e1a6..9a6438ec7 100644
  }
  
  s32 Screen(Id id)
-@@ -1381,7 +1411,8 @@ Id Requirement(Id id)
+@@ -1382,7 +1412,8 @@ Id Requirement(Id id)
      {
          return kBlood;
      }
@@ -110,7 +110,7 @@ index e9533e1a6..9a6438ec7 100644
  }
  
  bool Enabled(Id id)
-@@ -1425,6 +1456,11 @@ bool TwinStick()
+@@ -1426,6 +1457,11 @@ bool TwinStick()
  bool AimCamera()
  {
      return TwinStick() && Screen(kAimCamera) != 0;
@@ -122,7 +122,7 @@ index e9533e1a6..9a6438ec7 100644
  }
  bool StrafeAnimation()
  {
-@@ -1531,6 +1567,16 @@ const wchar_t* Help(Id id)
+@@ -1532,6 +1568,16 @@ const wchar_t* Help(Id id)
          case kStrafeAnimation:
              return Screen(id) ? L"EXPERIMENTAL: THE LEGS FOLLOW YOUR MOVE, NOT YOUR AIM"
                                : L"THE ORIGINAL'S RUN, THE LEGS FACING THE AIM";
@@ -139,7 +139,7 @@ index e9533e1a6..9a6438ec7 100644
          case kCrosshair:
              return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
          case kVibration:
-@@ -1722,6 +1768,8 @@ void ApplyRenderOptions()
+@@ -1723,6 +1769,8 @@ void ApplyRenderOptions()
      port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), Screen(kPerPixelLighting) != 0,
                            kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
  #endif
@@ -148,7 +148,7 @@ index e9533e1a6..9a6438ec7 100644
  }
  
  void ApplyStyle(Style style)
-@@ -1863,6 +1911,10 @@ void Value(Id id, wchar_t* pOut)
+@@ -1864,6 +1912,10 @@ void Value(Id id, wchar_t* pOut)
                  Format(pOut, kValueLength, L"%ls", Translate(L"UNLIMITED"));
              }
              break;

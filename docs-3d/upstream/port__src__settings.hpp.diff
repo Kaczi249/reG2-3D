@@ -1,5 +1,5 @@
 diff --git a/port/src/settings.hpp b/port/src/settings.hpp
-index e383bbd48..9be53604b 100644
+index 83814363b..31976f6c6 100644
 --- a/port/src/settings.hpp
 +++ b/port/src/settings.hpp
 @@ -38,6 +38,8 @@ enum Id

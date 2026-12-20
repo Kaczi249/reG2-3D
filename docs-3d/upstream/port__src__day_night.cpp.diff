@@ -1,8 +1,8 @@
 diff --git a/port/src/day_night.cpp b/port/src/day_night.cpp
-index c4090651c..50d99e34b 100644
+index c5d5581da..2eb80a711 100644
 --- a/port/src/day_night.cpp
 +++ b/port/src/day_night.cpp
-@@ -24,6 +24,9 @@ const u32 kTicksPerMinute = 60000 / 33;
+@@ -26,6 +26,9 @@ const u32 kTicksPerMinute = 60000 / 33;
  f32 sDay;
  // The share of their light the lights give, as of the frame's SetAmbient.
  f32 sLights;
@@ -12,7 +12,7 @@ index c4090651c..50d99e34b 100644
  
  f32 SmoothStep(f32 from, f32 to, f32 x)
  {
-@@ -45,12 +48,18 @@ f32 DayFraction(u32* pMinute = NULL)
+@@ -51,12 +54,18 @@ f32 DayFraction(u32* pMinute = NULL)
  }
  
  // Dawn from 5 to 7, dusk from 18 to 20; exactly 1 by day and 0 by night.
@@ -33,7 +33,7 @@ index c4090651c..50d99e34b 100644
  // The clock: the money's digits (user sprite 158, rows 9 to 0 under a blank one) at 3/4 of their size,
  // left of the money, its colon two squares cut from the 0's left side.
  const s16 kMoneyDigits = 158;
-@@ -81,15 +90,38 @@ void SetDay(f32 day)
+@@ -87,6 +96,24 @@ void SetDay(f32 day)
  }
  } // namespace
  
@@ -55,6 +55,10 @@ index c4090651c..50d99e34b 100644
 +    return DaylightAtHour(hour);
 +}
 +
+ void Start(const char_type* pSaveName)
+ {
+     sSavedMinute = -1;
+@@ -123,12 +150,17 @@ u16 Minute()
  void SetAmbient(f32 ambient)
  {
  #if defined(GTA2_PORT_SDL)

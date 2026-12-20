@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..babc3dd45 100644
+index 0c4f51a81..013c67e08 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
 @@ -1,4 +1,7 @@
@@ -375,7 +375,77 @@ index 0c4f51a81..babc3dd45 100644
      if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
      {
          return kClosed;
-@@ -796,15 +961,23 @@ bool IsEnabled(const Item& item)
+@@ -673,11 +838,15 @@ s32 TextColour(bool selected, bool dim)
+     return dim ? (selected ? 0x5C1212 : 0x707070) : (selected ? 0xB72323 : 0xFFFFFF);
+ }
+ 
+-// The pages' text: the frontend's plain white score font, smaller than its menus'; a selected line in its
+-// red-rimmed one, reddened by a remap. Neither has a '-', drawn as a bar.
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the pages' text uses the frontend menu's own fonts (gFrontendNormalFont,
++// selected gFrontendSelectedFont): the look of the main menu, thinner and brighter than the score font. They are
++// taller (21 px against the score font's 16), so the pages draw them at kMenuFontScale to keep the line steps and
++// rows where they were. Neither font has a '-', drawn as a bar.
++const f32 kMenuFontScale = 16.0f / 21.0f;
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the main menu's own font; TextAt scales it to the page format's height.
+ s16 MenuFont()
+ {
+-    return gFrontendScoreFont;
++    return gFrontendNormalFont;
+ }
+ 
+ const u16 kRedRemap = 4;
+@@ -687,8 +856,18 @@ const f32 kDashY = 8;
+ // Draws the text if asked; its width. Dim: half transparent, grey on the panel or the frontend's black.
+ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim, bool draw)
+ {
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the main-menu font is drawn and measured at kMenuFontScale; the other
++    // pages' fonts keep their size.
++    const bool menuFont = font == MenuFont();
++    const f32 fontScale = menuFont ? kMenuFontScale : 1.0f;
+     const bool bars = GetCharWidthFromFontType(font, L'-') < 3;
+-    font = selected && font == MenuFont() ? gFrontendPlayMenuScoreFont : font;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the main menu's selected font carries its own red art; the score font's
++    // selection is reddened by a palette remap instead.
++    if (selected && menuFont)
++    {
++        font = gFrontendSelectedFont;
++    }
++    const bool remap = selected && !menuFont;
+     f32 width = 0;
+     while (*pText)
+     {
+@@ -702,8 +881,9 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
+         pText += n;
+         if (n && draw)
+         {
+-            DrawString(run, Fx(sLeft + (x + width) * sScale), Fx(sTop + y * sScale), font, Fx(sScale),
+-                       selected ? palette_types_enum::font_remaps_8 : palette_types_enum::sprites_2, selected ? kRedRemap : 0,
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): scaled glyph and advance for the main-menu font.
++            DrawString(run, Fx(sLeft + (x + width * fontScale) * sScale), Fx(sTop + y * sScale), font, Fx(sScale * fontScale),
++                       remap ? palette_types_enum::font_remaps_8 : palette_types_enum::sprites_2, remap ? kRedRemap : 0,
+                        dim ? 1 : 0, dim ? 12 : 0);
+         }
+         width += n ? Frontend::GetMaxTextWidth(run, font) : 0;
+@@ -711,13 +891,16 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
+         {
+             if (draw)
+             {
+-                Rect(x + width + 1, y + kDashY, x + width + kDashWidth - 1, y + kDashY + 2, TextColour(selected, dim));
++                // reG2-3D (docs-3d/UPSTREAM-3D.md): the '-' bar follows the same scale.
++                Rect(x + (width + 1) * fontScale, y + kDashY * fontScale, x + (width + kDashWidth - 1) * fontScale,
++                     y + (kDashY + 2) * fontScale, TextColour(selected, dim));
+             }
+             width += kDashWidth;
+             pText++;
+         }
+     }
+-    return width;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the width is returned at the same scale the glyphs were drawn at.
++    return width * fontScale;
+ }
+ 
+ f32 Width(const wchar_t* pText, s16 font)
+@@ -796,15 +979,23 @@ bool IsEnabled(const Item& item)
      {
          return !sQuitBlocked;
      }
@@ -401,7 +471,7 @@ index 0c4f51a81..babc3dd45 100644
          return;
      }
      const PortSettings::Id requirement = PortSettings::Requirement(static_cast<PortSettings::Id>(item.mArg));
-@@ -812,7 +985,8 @@ void DrawRequirement(const Item& item, f32 x, f32 y)
+@@ -812,7 +1003,8 @@ void DrawRequirement(const Item& item, f32 x, f32 y)
      const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
                                                                    : (requirement == PortSettings::kControls ? L"TWIN STICK" : PortSettings::Name(requirement));
      PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
@@ -411,7 +481,7 @@ index 0c4f51a81..babc3dd45 100644
  }
  
  // The value under the mouse on a slider's track, or nearest to it.
-@@ -1064,6 +1238,11 @@ struct Layout
+@@ -1064,6 +1256,11 @@ struct Layout
      f32 mPanelRight;
      f32 mUnderPage; // the help's or requirement's first line
      f32 mBottom; // the page's, with the two lines of help it has room for
@@ -423,7 +493,7 @@ index 0c4f51a81..babc3dd45 100644
  };
  
  // The first line's top: under the frontend's logo, under its title bar on the pages that hide the logo, or near the
-@@ -1080,6 +1259,9 @@ const f32 kGta2LogoBottom = 144;
+@@ -1080,6 +1277,9 @@ const f32 kGta2LogoBottom = 144;
  // The statistics' rows, from one's top to the next.
  const f32 kStatStep = 24;
  
@@ -433,7 +503,7 @@ index 0c4f51a81..babc3dd45 100644
  // The frontend's settings and CONTROLS pages cover the logo, for room.
  bool HidesLogo()
  {
-@@ -1138,22 +1320,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
+@@ -1138,22 +1338,33 @@ void DrawTitle(const wchar_t* pTitle, f32 x, f32 y, f32 right)
  }
  
  // Dim unless asked, on two lines of about the same length if it is wider than right - x; further left, down to left, if a line
@@ -471,7 +541,7 @@ index 0c4f51a81..babc3dd45 100644
      Text(first, x, y, font, false, dim);
      Text(pSecond, x, y + kLineStep, font, false, dim);
  }
-@@ -1169,6 +1362,10 @@ void GetLayout(Layout* pLayout)
+@@ -1169,6 +1380,10 @@ void GetLayout(Layout* pLayout)
      const bool controls = sPage == kControlsPage;
      const bool saves = sPage == kSavesPage;
      const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
@@ -482,7 +552,7 @@ index 0c4f51a81..babc3dd45 100644
  
      // The first column at its place, or further right for longer names, each a gap after the longest
      // text of the one before.
-@@ -1213,34 +1410,89 @@ void GetLayout(Layout* pLayout)
+@@ -1213,34 +1428,89 @@ void GetLayout(Layout* pLayout)
      const f32 x = controls ? 80.0f : (saves ? 40.0f : (centred ? 320 - Width(ItemName(pItems[0]), normal) / 2 : 140.0f));
      f32 columnX[kNumColumns];
      f32 right;
@@ -587,17 +657,17 @@ index 0c4f51a81..babc3dd45 100644
      // In game the hints go under the page, on a panel that ends with them, and two lines are kept under the page for
      // a setting's help or requirement.
      bool help = sPage == kQuitPage && !sNetwork;
-@@ -1249,7 +1501,8 @@ void GetLayout(Layout* pLayout)
+@@ -1249,7 +1519,8 @@ void GetLayout(Layout* pLayout)
          const PortSettings::Id id = static_cast<PortSettings::Id>(pItems[i].mArg);
          help = help || (pItems[i].mKind == kSetting && (PortSettings::Help(id) || PortSettings::Requirement(id) != PortSettings::kCount));
      }
 -    const f32 lowest = port_GameRunning() ? kHintsY - kLineStep : kHintsY;
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): pause pages fit above the tab grid.
-+    const f32 lowest = sPauseTabsActive ? 410.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
++    const f32 lowest = sPauseTabsActive ? 378.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
      // The controls page closer, its last line above the frontend's left logo.
      for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
      {
-@@ -1276,6 +1529,24 @@ void GetLayout(Layout* pLayout)
+@@ -1276,6 +1547,24 @@ void GetLayout(Layout* pLayout)
              break;
          }
      }
@@ -607,7 +677,7 @@ index 0c4f51a81..babc3dd45 100644
 +    if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage)
 +    {
 +        const f32 top = 66;
-+        const f32 bottom = 408;
++        const f32 bottom = 376;
 +        const f32 first = pLayout->mY[0] - (sPage == kLoadPage ? kLineStep + kGapStep : 0);
 +        const f32 height = pLayout->mBottom - first;
 +        const f32 offset = height >= bottom - top ? top - first : (top + bottom - first - pLayout->mBottom) / 2;
@@ -622,7 +692,7 @@ index 0c4f51a81..babc3dd45 100644
  }
  
  // The line under that layout position, -1 if none.
-@@ -1285,6 +1556,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
+@@ -1285,6 +1574,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
      {
          return -1;
      }
@@ -646,7 +716,44 @@ index 0c4f51a81..babc3dd45 100644
      for (s32 i = 0; i < layout.mCount; i++)
      {
          if (y >= layout.mY[i] - 3 && y < layout.mY[i] + Height(layout.mItems[i], layout.mLineStep) - 3)
-@@ -1369,6 +1657,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1320,11 +1626,14 @@ f32 GlyphAt(PortPrompts::Glyph glyph, f32 x, f32 y, bool draw, bool selected = f
+ }
+ 
+ // The pictures of one or two keys or buttons, or the keys' names without them, then what they do.
++// reG2-3D (docs-3d/UPSTREAM-3D.md): mMoreGlyphs carries up to two more pictures drawn in the same row before the
++// label — the tab bar's four arrows; the other hints leave it empty (kNoGlyph).
+ struct Hint
+ {
+     PortPrompts::Glyph mGlyphs[2];
+     const wchar_t* mKeys;
+     const wchar_t* mLabel;
++    PortPrompts::Glyph mMoreGlyphs[2] = {PortPrompts::kNoGlyph, PortPrompts::kNoGlyph}; // reG2-3D (docs-3d/UPSTREAM-3D.md): second arrow pair
+ };
+ 
+ // The touch controls' OK and BACK named in the hints while they are shown.
+@@ -1344,8 +1653,19 @@ f32 HintAt(const Hint& hint, f32 x, f32 y, bool draw)
+     const f32 start = x;
+     if (hint.mGlyphs[0] != PortPrompts::kNoGlyph && PortPrompts::Available())
+     {
+-        x += GlyphAt(hint.mGlyphs[0], x, y, draw);
+-        x += hint.mGlyphs[1] != PortPrompts::kNoGlyph ? 2 + GlyphAt(hint.mGlyphs[1], x + 2, y, draw) : 0;
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): every picture the hint carries — mGlyphs, then mMoreGlyphs — side by side
++        // with a 2 unit gap, then the label.
++        PortPrompts::Glyph all[4] = {hint.mGlyphs[0], hint.mGlyphs[1], hint.mMoreGlyphs[0], hint.mMoreGlyphs[1]};
++        bool first = true;
++        for (s32 g = 0; g < 4 && all[g] != PortPrompts::kNoGlyph; g++)
++        {
++            if (!first)
++            {
++                x += 2;
++            }
++            x += GlyphAt(all[g], x, y, draw);
++            first = false;
++        }
+         x += 6;
+     }
+     else
+@@ -1369,6 +1689,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -660,7 +767,7 @@ index 0c4f51a81..babc3dd45 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1444,7 +1739,8 @@ void DrawTabs(const Layout& layout)
+@@ -1444,7 +1771,8 @@ void DrawTabs(const Layout& layout)
      f32 x[PortSaves::kNumCities];
      f32 widths[PortSaves::kNumCities];
      TabsLayout(x, widths);
@@ -670,7 +777,7 @@ index 0c4f51a81..babc3dd45 100644
      const f32 left = x[0] - kTabMarkerGap;
      const f32 right = x[PortSaves::kNumCities - 1] + widths[PortSaves::kNumCities - 1] + kTabMarkerGap;
      if (PadMode())
-@@ -1471,17 +1767,23 @@ void DrawTabs(const Layout& layout)
+@@ -1471,17 +1799,23 @@ void DrawTabs(const Layout& layout)
      }
      if (layout.mCount == 1)
      {
@@ -697,7 +804,7 @@ index 0c4f51a81..babc3dd45 100644
      {
          return -1;
      }
-@@ -1561,6 +1863,13 @@ void Open()
+@@ -1561,6 +1895,13 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -711,7 +818,7 @@ index 0c4f51a81..babc3dd45 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1896,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +1928,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -733,7 +840,7 @@ index 0c4f51a81..babc3dd45 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,18 +1927,74 @@ bool OnMap()
+@@ -1605,18 +1959,74 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -810,7 +917,7 @@ index 0c4f51a81..babc3dd45 100644
      sLeft = left;
      sTop = top;
      sScale = oldScale;
-@@ -1734,6 +2112,9 @@ const PortSaves::Entry& SelectedSave()
+@@ -1734,6 +2144,9 @@ const PortSaves::Entry& SelectedSave()
  
  void Close()
  {
@@ -820,7 +927,7 @@ index 0c4f51a81..babc3dd45 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1741,9 +2122,52 @@ void Close()
+@@ -1741,9 +2154,52 @@ void Close()
  
  Result HandleInput(Input input)
  {
@@ -873,7 +980,7 @@ index 0c4f51a81..babc3dd45 100644
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2243,9 @@ Result HandleInput(Input input)
+@@ -1819,6 +2275,9 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -883,7 +990,7 @@ index 0c4f51a81..babc3dd45 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1903,6 +2330,60 @@ Result UpdateCapture()
+@@ -1903,6 +2362,60 @@ Result UpdateCapture()
      return kEntered;
  }
  
@@ -944,7 +1051,7 @@ index 0c4f51a81..babc3dd45 100644
  Result HandleMouse(f32 scale, f32 left, f32 top)
  {
  #if defined(GTA2_PORT_SDL)
-@@ -1930,15 +2411,38 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1930,15 +2443,38 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
@@ -986,7 +1093,7 @@ index 0c4f51a81..babc3dd45 100644
      s32& selected = sSelected[sPage];
      sDragging = sDragging && port_MouseLeftDown();
      if (sDragging)
-@@ -1984,6 +2488,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1984,6 +2520,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      if (leftClicks)
      {
@@ -995,7 +1102,7 @@ index 0c4f51a81..babc3dd45 100644
          return HandleInput(kSelect);
      }
      return kNothing;
-@@ -2015,7 +2521,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2015,7 +2553,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -1019,7 +1126,7 @@ index 0c4f51a81..babc3dd45 100644
      }
      if (HidesLogo())
      {
-@@ -2023,7 +2544,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2023,7 +2576,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      for (s32 c = 0; c < layout.mColumns && layout.mControls; c++)
      {
@@ -1029,7 +1136,7 @@ index 0c4f51a81..babc3dd45 100644
      }
      if (sPage == kSavesPage)
      {
-@@ -2036,41 +2558,93 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2036,41 +2590,93 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      }
      if (sPage == kLoadPage)
      {
@@ -1129,7 +1236,7 @@ index 0c4f51a81..babc3dd45 100644
          }
          const wchar_t* pHelp = item.mKind == kSetting ? PortSettings::Help(static_cast<PortSettings::Id>(item.mArg)) : NULL;
          // QUIT GAME's choices: why SAVE AND QUIT is greyed, what QUIT loses.
-@@ -2078,7 +2652,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2078,7 +2684,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          pHelp = item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp);
          if (selected && (!dim || item.mKind != kSetting) && pHelp)
          {
@@ -1139,7 +1246,7 @@ index 0c4f51a81..babc3dd45 100644
          }
          for (s32 c = 1; c < layout.mColumns && (item.mKind == kBinding || item.mKind == kSave); c++)
          {
-@@ -2097,14 +2672,190 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2097,14 +2704,233 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          {
              Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
          }
@@ -1169,15 +1276,17 @@ index 0c4f51a81..babc3dd45 100644
 +    const bool touch = TouchHints();
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the legend follows the pause focus: the tab bar, the map's own controls, an
 +    // options or saves page, a list of actions, or a direct page with only Escape left.
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the tab bar's four arrows in one row before the one TABS label, not two
++    // arrow pairs with a TABS label each.
 +    static const Hint barKeyboard[] = {
-+        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
-+        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"TABS"},
++        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"ARROWS", L"TABS",
++         {PortPrompts::kKeyUp, PortPrompts::kKeyDown}},
 +        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
 +        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
 +    };
 +    static const Hint barPad[] = {
-+        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
-+        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"TABS"},
++        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS",
++         {PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}},
 +        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
 +        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
 +    };
@@ -1308,24 +1417,65 @@ index 0c4f51a81..babc3dd45 100644
 +        shown[count - 1].mLabel = Translate(L"BACK");
 +    }
 +
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small so it stays clear of the centred tabs: the key
-+    // pictures, the text and the gaps at 0.7, the right edge and the bottom line where they were. Positions are in
-+    // the hint's own units (canvas / kHintScale), as sScale carries the shrink on the screen.
-+    const f32 kHintScale = 0.7f;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small and runs horizontally in the bottom strip under the
++    // tab grid — one row when the hints fit, wrapping upwards for longer sets or translations. The key pictures, the
++    // text and the gaps are scaled by kHintScale; positions are in the hint's own units (canvas / kHintScale), as
++    // sScale carries the shrink on the screen, with the right edge at x 630 and the bottom line at y 452, below the
++    // raised tabs (row 2 ends at y 436).
++    const f32 kHintScale = 0.55f;
 +    const f32 oldScale = sScale;
 +    const f32 oldLeft = sLeft;
 +    const f32 oldTop = sTop;
 +    sScale = scale * kHintScale;
 +    sLeft = left;
 +    sTop = top;
++    const f32 gap = 24;
 +    const f32 lineStep = 17;
-+    const f32 firstY = 448 / kHintScale - (count - 1) * lineStep;
 +    const f32 right = 630 / kHintScale;
++    const f32 leftLimit = 10 / kHintScale;
++    const f32 bottomY = 452 / kHintScale;
++    f32 widths[8];
 +    for (s32 i = 0; i < count; i++)
 +    {
-+        const f32 y = firstY + i * lineStep;
-+        const f32 width = HintAt(shown[i], 0, y, false);
-+        HintAt(shown[i], right - width, y, true);
++        widths[i] = HintAt(shown[i], 0, 0, false);
++    }
++    s32 rowStart[8];
++    s32 rowEnd[8];
++    s32 rows = 0;
++    for (s32 i = 0; i < count;)
++    {
++        f32 rowWidth = 0;
++        s32 end = i;
++        while (end < count)
++        {
++            const f32 next = rowWidth + (end > i ? gap : 0) + widths[end];
++            if (end > i && next > right - leftLimit)
++            {
++                break;
++            }
++            rowWidth = next;
++            end++;
++        }
++        rowStart[rows] = i;
++        rowEnd[rows] = end;
++        rows++;
++        i = end;
++    }
++    const f32 firstY = bottomY - (rows - 1) * lineStep;
++    for (s32 r = 0; r < rows; r++)
++    {
++        f32 rowWidth = 0;
++        for (s32 i = rowStart[r]; i < rowEnd[r]; i++)
++        {
++            rowWidth += widths[i] + (i > rowStart[r] ? gap : 0);
++        }
++        f32 x = right - rowWidth;
++        const f32 y = firstY + r * lineStep;
++        for (s32 i = rowStart[r]; i < rowEnd[r]; i++)
++        {
++            HintAt(shown[i], x, y, true);
++            x += widths[i] + gap;
++        }
 +    }
 +    sScale = oldScale;
 +    sLeft = oldLeft;
