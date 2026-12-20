@@ -47,6 +47,8 @@ const f32 kCityMinAcross = 20.0f;
 const f32 kCityOpenPixelsPerBlock = 2.0f;
 const f32 kCityZoomStep = 1.25f;
 f32 sCityMaxAcross = kMapBlocks * 1.05f;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): held keys and sticks move the MAP while the pause menu's map page has the input.
+bool sCityKeys = true;
 // The mouse: dragging the map since its button went down, and how far it moved (a click if little).
 bool sCityDragging;
 f32 sCityMouseX, sCityMouseY;
@@ -163,17 +165,23 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
     }
     else
     {
-        f32 moveX, moveY, aimX, aimY;
-        port_TwinStickInput(&moveX, &moveY, &aimX, &aimY);
-        moveX += (port_DikHeld(DIK_RIGHT) || port_DikHeld(DIK_D)) - (port_DikHeld(DIK_LEFT) || port_DikHeld(DIK_A));
-        moveY += (port_DikHeld(DIK_DOWN) || port_DikHeld(DIK_S)) - (port_DikHeld(DIK_UP) || port_DikHeld(DIK_W));
-        moveX = fminf(fmaxf(moveX, -1.0f), 1.0f);
-        moveY = fminf(fmaxf(moveY, -1.0f), 1.0f);
-        sCityX += moveX * sCityAcross * 0.75f * dt;
-        sCityY += moveY * sCityAcross * 0.75f * dt;
-        if (fabsf(aimY) > 0.2f)
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the arrows, WASD and the sticks move the map only while the pause map page
+        // has the input; on the tab bar they belong to the tabs.
+        if (sCityKeys)
         {
-            ZoomCity(-aimY * 4.0f * dt);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): the map's held keys and sticks, only while its page has the input.
+            f32 moveX, moveY, aimX, aimY;
+            port_TwinStickInput(&moveX, &moveY, &aimX, &aimY);
+            moveX += (port_DikHeld(DIK_RIGHT) || port_DikHeld(DIK_D)) - (port_DikHeld(DIK_LEFT) || port_DikHeld(DIK_A));
+            moveY += (port_DikHeld(DIK_DOWN) || port_DikHeld(DIK_S)) - (port_DikHeld(DIK_UP) || port_DikHeld(DIK_W));
+            moveX = fminf(fmaxf(moveX, -1.0f), 1.0f);
+            moveY = fminf(fmaxf(moveY, -1.0f), 1.0f);
+            sCityX += moveX * sCityAcross * 0.75f * dt;
+            sCityY += moveY * sCityAcross * 0.75f * dt;
+            if (fabsf(aimY) > 0.2f)
+            {
+                ZoomCity(-aimY * 4.0f * dt);
+            }
         }
         port_TakeMouse(&mouseX, &mouseY, &leftClicks, &rightClicks, &wheel);
         down = port_MouseLeftDown();
@@ -458,6 +466,16 @@ bool TakeCityOutsideClick(f32* pX, f32* pY)
     (void)pX;
     (void)pY;
     return false;
+#endif
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause map page turns the map's held keys and sticks on while it has the input.
+void SetCityMapKeys(bool enabled)
+{
+#if defined(GTA2_PORT_SDL)
+    sCityKeys = enabled;
+#else
+    (void)enabled;
 #endif
 }
 

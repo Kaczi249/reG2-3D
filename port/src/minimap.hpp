@@ -28,6 +28,9 @@ Hud_Arrow* WaypointArrow();
 // d-pad are held or the mouse drags it, zoomed by the wheel and the right stick; ZoomCityMap by steps (in above 0),
 // CentreCityMap back on the player; a click (not a drag) sets the waypoint, moves it, or clears it on it.
 void OpenCityMap();
+// reG2-3D (docs-3d/UPSTREAM-3D.md): held keys and sticks move or zoom the MAP only while the pause menu's map page has
+// the input (the mouse and touch always do).
+void SetCityMapKeys(bool enabled);
 void CentreCityMap();
 void ZoomCityMap(s32 steps);
 // The waypoint at the MAP's middle, moved there, or cleared if it is there; both maps show it until the player reaches it.

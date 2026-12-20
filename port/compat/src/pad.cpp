@@ -791,11 +791,15 @@ void port_UpdatePad()
     const bool a = Button(SDL_GAMEPAD_BUTTON_SOUTH);
     const bool b = Button(SDL_GAMEPAD_BUTTON_EAST);
     const bool padX = Button(SDL_GAMEPAD_BUTTON_WEST);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): Y opens the MAP's legend.
+    const bool padY = Button(SDL_GAMEPAD_BUTTON_NORTH);
     const bool back = Button(SDL_GAMEPAD_BUTTON_BACK);
     static bool sPrevStart;
     static bool sPrevA;
     static bool sPrevB;
     static bool sPrevX;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the pad Y press's last state.
+    static bool sPrevY;
     static bool sPrevBack;
 
     const bool inGame = port_GameRunning();
@@ -893,6 +897,11 @@ void port_UpdatePad()
         {
             Tap(DIK_DELETE); // the MAP's back to the player
         }
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): Y shows or hides the MAP's legend.
+        if (menuTaps && padY && !sPrevY)
+        {
+            Tap(DIK_L);
+        }
         // The pause menu's navigation; LB and RB change LOAD GAME's city.
         static bool sPrevDir[6];
         const int dirs[6] = {kPadUp, kPadDown, kPadLeft, kPadRight, 4, 5};
@@ -912,5 +921,7 @@ void port_UpdatePad()
     sPrevA = a;
     sPrevB = b;
     sPrevX = padX;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the pad Y press's last state.
+    sPrevY = padY;
     sPrevBack = back;
 }

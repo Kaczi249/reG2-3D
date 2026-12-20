@@ -555,43 +555,14 @@ static bool Navigate(s32 action)
     {
         return true;
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): WASD/sticks move the map; arrows switch fullscreen pause tabs.
-    // Page Up/Down, Q/E and +/- zoom; Enter (pad A) sets or clears the waypoint; Space, C or Delete (X) centres the map.
-    // WASD and the sticks move it while held (PortMinimap::DrawCityBase).
-    if (PortMenu::PauseTabContent() && (action == DIK_LEFT || action == DIK_RIGHT))
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page is part of the pause menu (pause_menu_gta2.cpp): its own keys
+    // belong to the map while the page has the input, and on the tab bar the arrows pick tabs as on every tab.
+    if (PortMenu::OnMap() && !PortMenu::PauseTabBar())
     {
-        Apply(PortMenu::HandleInput(action == DIK_LEFT ? PortMenu::kLeft : PortMenu::kRight));
-        return true;
-    }
-    if (PortMenu::OnMap())
-    {
-        switch (action)
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the map keys are the pause map page's (pause_menu_gta2.cpp).
+        if (PortPauseMenuGta2::HandleMapKey(action) == PortPauseMenuGta2::kMapKeyBack)
         {
-            case DIK_ESCAPE:
-            case DIK_BACK:
-            case DIK_M:
-                LeaveMap();
-                break;
-            case DIK_RETURN:
-                PortMinimap::ToggleCityWaypoint();
-                break;
-            case DIK_SPACE:
-            case DIK_C:
-            case DIK_DELETE:
-                PortMinimap::CentreCityMap();
-                break;
-            case DIK_PRIOR:
-            case DIK_Q:
-            case DIK_MINUS:
-            case DIK_SUBTRACT:
-                PortMinimap::ZoomCityMap(-1);
-                break;
-            case DIK_NEXT:
-            case DIK_E:
-            case DIK_EQUALS:
-            case DIK_ADD:
-                PortMinimap::ZoomCityMap(1);
-                break;
+            LeaveMap();
         }
         return true;
     }
@@ -766,6 +737,8 @@ static void DrawMapAlone(f32 scale, const f32* pPage)
     const f32 buttonHeight = fmaxf(22 * fmaxf(scale, 1.0f), kMinButtonHeight), buttonWidth = buttonHeight * 30 / 22 + 2 * ui;
     const f32 right = pPage[0] + width * (1 - margin) - inset, bottom = pPage[1] + height * (1 - margin) - inset;
     const f32 buttons[4] = {right - 3 * buttonWidth, bottom - buttonHeight, right, bottom};
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the HUD screen's map page keeps the held keys and sticks moving the map.
+    PortMinimap::SetCityMapKeys(true);
     if (PortMinimap::DrawCityBase(pPage[0], pPage[1], pPage[2], pPage[3], ui, buttons) && !PortHudScreen::LayoutPixels())
     {
         LeaveMap();
@@ -849,6 +822,8 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): omit the duplicate MAP title in the pause legend.
     const f32 keyTop = columnTop + (showMapTitle ? 24 : 4) * scale;
 
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the HUD screen's map page keeps the held keys and sticks moving the map.
+    PortMinimap::SetCityMapKeys(true);
     if (PortMinimap::DrawCityBase(pageLeft, pageTop, columnLeft, pPage[3], mapScale * 1.5f, buttons) && !stylus)
     {
         LeaveMap();
@@ -888,14 +863,6 @@ static void DrawMapPage(f32 scale, const f32* pPage)
         PortMenu::ScreenText(kHints[hints][i], keyLeft, hintsTop + i * lineHeight, hintScale, true);
     }
     UseGameStyle();
-}
-
-// reG2-3D (docs-3d/UPSTREAM-3D.md): reserve the fullscreen header and bottom tabs around the map viewport.
-static void DrawPauseMapContent(f32 scale, f32 top)
-{
-    const f32 page[4] = {0, top + 36 * scale, static_cast<f32>(gViewCamera->mScreenPxWidth),
-                         top + 422 * scale};
-    DrawMapPage(scale, page);
 }
 
 void Draw()
@@ -944,20 +911,25 @@ void Draw()
     }
     else if (sOnMap)
     {
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause-map backdrop and tabs replace the old in-game menu frame.
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the integrated fullscreen MAP page: the map, its buttons, the legend
+        // behind its own button, the header, the tabs and the hints, all drawn by the pause menu's own module.
         PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
-        DrawPauseMapContent(scale, menuTop);
+        const bool back = PortPauseMenuGta2::DrawMapBase(scale, left, menuTop);
         f32 clickX, clickY;
         if (PortMinimap::TakeCityOutsideClick(&clickX, &clickY))
         {
-            PortPauseMenuGta2::SelectPauseTabAt(scale, left, menuTop, clickX, clickY);
+            PortPauseMenuGta2::MapOutsideClick(scale, left, menuTop, clickX, clickY);
         }
         UseFrontendStyle(false);
+        PortPauseMenuGta2::DrawMapText(scale, left, menuTop);
         const f32 panelLeft = -left / scale;
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the map title without a surrounding header frame.
         PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, 0, panelLeft + 20, PortMenu::Title());
         PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
         UseGameStyle();
+        if (back)
+        {
+            LeaveMap();
+        }
         return;
     }
     f32 briefRight;

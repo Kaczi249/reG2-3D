@@ -10658,3 +10658,61 @@ What is left in Vulkan, in order: the shadow maps rendered once per frame instea
 shot re-renders the sun maps and the lamp atlas), the per-shot pipelines/descriptor sets/shadow framebuffers kept
 across frames (1 ms), the shared-image hand-off (now worth ~2 ms of readback plus the 14.7 MB upload), then Vulkan by
 default on the desktop with the GL 3D passes retired.
+
+## Turn 316 — pause focus model, centred subpages, LOAD straight to its warning and the MAP page inside the pause menu
+
+The pause tabs had one input level: left/right switched tabs on the root, up/down moved whichever rows the tab root
+showed (so up/down never picked a tab), Enter on `OPTIONS`/`GAME` acted on items that doubled as the tab root, and
+Escape from a direct page returned to the tab bar while Escape inside the same page's key handling resumed the game.
+Only the tab root was centred (the options, controls, saves and quit pages stayed left-aligned around x 140); `LOAD`
+showed a "LOAD GAME" row before the overwrite warning; and the map page lived in `pause_menu.cpp` as an independent
+right-column layout with its own text hints, which collided with the pause footer legend.
+
+- **Two focus levels** (`menu.cpp`): `sPauseTabBar` (exposed as `PortMenu::PauseTabBar()`, replacing `PauseTabRoot`)
+  starts true on `Open()` in game. `HandleInput()` on the tab bar moves over the 3×2 grid with all four arrows
+  (left/right wrap within a row, up/down toggle the row keeping the column) and `Enter` checks the page has content
+  (`Items`, an `kUnavailable`-only page is refused) then hands the input to it (`sPauseTabBar = false`). `Back()` in a
+  pause climbs one level: a subpage → its tab's page (`TabRootPage(tab)`: `kLoadPage` for `LOAD` with saves,
+  `kMapPage`/`kStatsPage`/`kTranscriptPage` for their tabs, else `kMainPage`), the tab's page → the tab bar, the tab bar
+  → `kClosed`. `ShowMap()` (the `M` key) opens on the map page with the map's controls active. Clicking a row in
+  `HandleMouse()` takes the page's focus before selecting, and clicking a tab keeps the current focus level.
+- **All pause pages centred**: `GetLayout()` grows `mBlockRight`, `mOffsetY` and `mCentredRows`. On a pause options,
+  controls or saves (with saves) page the columns form a block centred on 640 (`rel[0] = nameWidth + gap`, gaps 24/16
+  shrinking to 8 if wider than 600, `startX = max(20, (640 - blockWidth) / 2)`); plain lists centre each row in
+  `Draw()`; every pause page except the map/statistics/transcript content is centred vertically between y 66 and 408 in
+  `GetLayout()` (the old `CenterPauseRootLayout()` is gone, heading rows, the saves city tabs' drawing and hit test
+  (`DrawTabs`, `TabAt`), the load warning's question, help lines and requirement lines follow the same offset/centre).
+- **LOAD direct to the warning**: `TabRootPage(kLoadTab)` shows `kLoadPage` whenever saves exist; the `LOAD GAME` root
+  item is removed from `Items(kMainPage)`'s pause `LOAD` tab (only the disabled `NO SAVED GAMES` remains when there
+  is none). `kLoadPage`'s question and CONTINUE/CANCEL rows are centred with the page (the warning counts as its
+  first line in the vertical centre).
+- **MAP page in the pause menu** (`pause_menu_gta2.cpp`/`.hpp`): the pause map page is drawn and controlled by
+  `PortPauseMenuGta2::DrawMapBase` / `DrawMapText` / `MapOutsideClick` / `HandleMapKey`; `pause_menu.cpp`'s map branch
+  only switches the styles and calls them (the old `DrawPauseMapContent` is removed; `DrawMapPage`/`DrawMapAlone`
+  remain for the HUD-screen map of the 3DS build). Layout in the 640×480 canvas: map `x 20..620`, `y 34..360`; the
+  map's zoom-in/zoom-out/centre buttons at `x 20..110`, `y 366..392`; a separate `LEGEND` button at `x 120..210`,
+  `y 366..392`. The legend is closed on `Open()` (`ResetMapPage()`), toggled by the button (click outside the map goes
+  through `TakeCityOutsideClick` → `MapOutsideClick`), by `L`, or by the pad's `Y` (`pad.cpp` maps Y to `DIK_L` while
+  the pause menu is shown) and draws the icons and names in the menu font in a black panel on the right; the map narrows
+  to `x 20..426` while it is open. The map page's hints are the pause menu's bottom-right legend (keyboard
+  `WASD MOVE`, `[Q][E] ZOOM`, `[Enter] WAYPOINT`, `SPACE CENTRE`, `[L] LEGEND`, `[Esc] TABS`; pad sticks, A, X, Y, B;
+  touch drag/pinch/tap/back); the old in-map text column is not drawn on the pause map. `HandleMapKey()` owns the map's
+  keys (Escape/Back/M → leave, Enter waypoint, Space/C/Delete centre, Q/E/Prior/Next +/- zoom, L legend) while the map
+  page has the input; arrows and WASD are left to the held-key panning, gated by `PortMinimap::SetCityMapKeys()` so the
+  tab bar's arrow navigation no longer pans the map (`minimap.hpp`/`city_map.cpp`, marked; the HUD-screen map keeps
+  the keys on).
+
+Verified: `tools/build3d.sh --target reg2` passes. Hidden game at 2560×1440 (API 4599): `M` opens the pause straight
+on the map page with the map hints (its controls active); Escape then resumes; a pause opened with Escape starts on the
+`MAP` tab bar with `TABS/TABS/OPEN/RESUME` hints (both arrow rows drawn as key pictures); Down/Up switch the tab rows
+and Left/Right the columns; Enter enters the map page (`WASD MOVE`/`[Q][E] ZOOM`/`[Enter] WAYPOINT`/`SPACE CENTRE`/
+`[L] LEGEND`/`[Esc] TABS`), arrows no longer switch tabs there, `L` opens and closes the legend panel, Escape returns to
+the tab bar and Escape again resumes; on `LOAD` (no saves) Enter stays on the tab bar and the disabled `NO SAVED GAMES`
+is centred; in `OPTIONS` Enter focuses the list, Enter opens `GAME` (block centred, titles with rules to the block's
+right edge, BACK and help in the block), Escape returns to the list then the tab bar; `CONTROLS` block centred; `GAME`
+tab Down → `QUIT GAME` → Enter opens the centred quit page with ITEM/SELECT/BACK hints, Escape back to the list.
+Measured horizontal centres of the GAME settings, quit, STATS and options pages: 1277–1279.5 px on the 2560 screen.
+Not verified live: held-key map panning (the API's `key` command only queues press/release events, not the held state
+`port_DikHeld` reads), the `LOAD` warning and saves pages (the test profile lists no saves), a physical pad, the touch
+legend button and mouse clicks on the tabs/legend button; those paths share the code checked here (the warning is a
+centred item page like the quit page, the legend button uses the same `MapOutsideClick` hit test as a tab click).

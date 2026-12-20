@@ -53,7 +53,10 @@ enum PauseTab
 };
 
 bool PauseTabsActive();
-bool PauseTabRoot();
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tab bar has the input: the arrows pick a tab and Enter opens its page;
+// otherwise the page itself (its items, or the map's controls) does.
+bool PauseTabBar();
+// The focused page is a tab's direct content (map, statistics, brief): it has no item rows of its own.
 bool PauseTabContent();
 PauseTab ActivePauseTab();
 void SelectPauseTab(PauseTab tab);

@@ -320,3 +320,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`ShotMeshFor`) shared by the colour pass and the casters; also fixes the caster model group that kept every model
   caster out of the Vulkan shadow maps (0 -> 781 far / 392 near of 1173). Build 10.4-13.9 -> 1.8-2.0 ms a shot, frame
   54-57 -> 16.5-16.8 ms (17-18 -> ~60 fps); vkmodels/glmodels 0.270/255 (cloud band only).
+- 316: pause focus model — the tab bar takes all four arrows over the 3×2 grid and Enter hands the input to the tab's
+  page (map controls, items, or the load warning); Escape climbs one level and resumes only from the tab bar. All pause
+  pages centred (blocks for options/controls/saves, rows for lists, vertical centre 66..408); LOAD tab opens the load
+  warning directly (no LOAD GAME row); MAP page moved into `pause_menu_gta2.cpp` with its zoom/centre buttons and a
+  separate LEGEND button (L / pad Y, legend panel on the right), navigation hints in the pause legend and held map
+  keys gated by page focus (`PortMinimap::SetCityMapKeys`). Build + hidden 2560×1440 checks on MAP, STATS, OPTIONS,
+  GAME, quit page.

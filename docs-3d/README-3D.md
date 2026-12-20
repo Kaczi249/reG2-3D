@@ -38,15 +38,27 @@ the game still draws its own frames in its own projection. The 3D view replaces 
 
 The gameplay pause menu replaces the old panel with a full-screen black layout and six tabs in a centred 3×2 grid:
 `LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the
-header and tabs have no surrounding frames or decorative rules. The root page's actions are centred in the open area
-above the tabs. Left/right switches tabs, up/down moves within a tab, Enter opens the selected page, and Escape backs
-out of a page to its tab and resumes the game only from the tab root. A bottom-right legend follows the last input
-device, showing keyboard keys, controller glyphs, or touch controls; the up/down and left/right directions use key or
-d-pad arrow pictures (the prompt atlas has cells for all four arms, the up/down ones turned from the left one).
-`BRIEF`, `MAP`, and `STATS` show their content directly without an extra Enter; the map is constrained
-to the area above the tab grid. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
-pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
-games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
+header and tabs have no surrounding frames or decorative rules. The pause has two focus levels: the **tab bar** takes
+all four arrows over the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page)
+and Escape resumes the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
+saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
+pages are centred on the 640-wide canvas: a list centres each row, an options/saves/controls page centres its columns
+as one block with the group titles' rules ending at the block's right edge, and every page is centred vertically
+between the header (y 66) and the tab grid (y 408). A bottom-right legend follows the focus and the last input device,
+showing keyboard keys, controller glyphs, or touch controls: the tab bar has arrows/Enter/Escape, the map its own
+controls (`WASD` move, `Q`/`E` zoom, Enter waypoint, Space centre, `L` legend, Escape tabs; pad sticks/A/X/Y/B), and a
+page its item/change/select/back keys; the up/down and left/right directions use key or d-pad arrow pictures (the
+prompt atlas has cells for all four arms, the up/down ones turned from the left one). `BRIEF`, `MAP`, `STATS` and the
+`LOAD` warning show their content directly when their tab is selected — the `LOAD` tab opens the "PROGRESS SINCE YOUR
+LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
+page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
+in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
+the legend (icons and names in the menu font) opens on the right of the map only while that button is on; the map's
+navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
+keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). The 640×480 layout
+scales with the viewport and safe area. The menu uses reG2's own pages and actions, without an overlapping
+selection-details card. Unavailable content (such as `LOAD` with no saved games) is shown disabled. Existing options
+pages, including `SHADERS` and `3D VIEW`, remain intact.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
