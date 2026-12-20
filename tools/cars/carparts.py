@@ -11,6 +11,12 @@ summary written to the car spec carries measured extents, lateral/longitudinal p
 the body, plus a short list of the small details (ornaments, vents, mirrors, grille, lamps) the builder can turn into
 geometry or material.
 
+Turn 377: the pixel roles and the lamps come from the rebuilt analysis in `spriteanalysis.py` (`SpriteParts.palette` —
+the paint-model palette plus local contrast; `parts.lamp_mask` — the lamp components `find_lamps` kept, split and
+colour-classified). The details' ornaments are the lit elements of that palette that stand out from their panel
+(`Palette.contrast`), so a flat lit roof is not ornamented; the bumper and grille finish is chrome when the palette
+calls most of their pixels chrome.
+
 `analyze(parts)` is the pixel-level paint and detail map: the sprite is drawn already lit (brighter on the roof, darker
 in the shade, chrome/glass/lamps baked into the same pixels), so this separates the layers for the renderer — it
 estimates the body paint from the largest chromaticity cluster in the body interior, marks a pixel as paint when its
@@ -111,7 +117,12 @@ def _mean_colour(rgb, mask):
 
 
 def analyse(parts, with_labels=False):
-    """Label every opaque pixel of `parts` with the car part it draws and return a JSON-safe summary."""
+    """Label every opaque pixel of `parts` with the car part it draws and return a JSON-safe summary.
+
+    The pixel roles come from the rebuilt palette model (`parts.palette`, tools/cars/spriteanalysis.py): the paint's
+    own model, the glass / chrome / warm / dark / trim masks and the local-contrast map. The lamps are the blobs the
+    rebuilt recogniser kept (`parts.lamp_mask`): split, measured and colour-classified components. A lamp is labelled
+    from the end it sits on (not the half-way line) so a lamp on a long bonnet stays a headlamp."""
     rgb = np.clip(parts.rgb, 0.0, 1.0).astype(np.float32)
     mask = parts.mask & parts.body_mask
     height, width = mask.shape
@@ -132,12 +143,12 @@ def analyse(parts, with_labels=False):
 
     dist = spritescan.distance_inside(parts.mask)
     outline = dist <= 1.01
-    layers = spritescan.paint_layers(rgb, mask, outline)
-    paint_like = layers["paint_like"] & mask
-    glass_like = layers["glass_like"] & mask
-    paint_lum = max(0.08, float(layers["paint_lum"]))
-    lum = spritescan.luminance(rgb)
-    sat = spritescan.saturation(rgb)
+    pal = getattr(parts, "palette", None) or spritescan.Palette(rgb, mask, outline)
+    paint_like = pal.paint & mask
+    glass_like = pal.glass_like & mask
+    paint_lum = max(0.08, float(pal.paint_lum))
+    lum = pal.lum
+    sat = pal.sat
 
     # The body's half width on every row, so a part's x can be normalised against the body it sits on.
     row_half = np.ones(height, np.float32)
@@ -255,6 +266,7 @@ def analyse(parts, with_labels=False):
             shape = "bar"
         else:
             shape = "rect"
+        colour = _mean_colour(rgb, comp)
         lamps.append({
             "front": bool(front),
             "x": round(x_norm((bx0 + bx1) * 0.5, cy), 3),
@@ -264,7 +276,11 @@ def analyse(parts, with_labels=False):
             "area": int(comp.sum()),
             "shape": shape,
             "fill": round(fill, 3),
-            "colour": _mean_colour(rgb, comp),
+            # What the lens is: a white/cream light, an amber/yellow one or a red tail lamp — from the blob's own
+            # mean colour (the sprite paints the lens; the model only has to place it).
+            "kind": ("red" if colour[0] - colour[2] > 0.20 and colour[1] < 0.62 * colour[0]
+                     else "amber" if colour[0] - colour[2] > 0.08 and colour[1] > colour[2] else "white"),
+            "colour": colour,
             "profile": profile_of(comp),
         })
     lamps.sort(key=lambda item: (-item["front"], -item["area"]))
@@ -346,6 +362,7 @@ def analyse(parts, with_labels=False):
         return z
 
     bumper_metrics = {}
+    bright_ref = parts.bright_mask | pal.chrome
     for front, name, typ in ((True, "front", BUMPER_FRONT), (False, "rear", BUMPER_REAR)):
         zone = end_zone(front)
         # Trim/chrome/dark pixels of the end, excluding lamps, tyres and glass; the outline is the outer ring of
@@ -378,7 +395,7 @@ def analyse(parts, with_labels=False):
             "width": round((bb[2] - bb[0] + 1) / float(body_width), 3) if bb else 0.0,
             "height": round((bb[3] - bb[1] + 1) / float(length), 3) if bb else 0.0,
             "area": int(chosen.sum()),
-            "material": "chrome" if (chosen & parts.bright_mask).sum() > chosen.sum() * 0.35 else "trim",
+            "material": "chrome" if (chosen & bright_ref).sum() > chosen.sum() * 0.35 else "trim",
         }
 
     # Grille: the dark/chrome bar in the centre of the front end, in front of the bonnet.
@@ -403,7 +420,7 @@ def analyse(parts, with_labels=False):
     label[grille] = GRILLE
     grille_record = panel_record(grille) if grille.any() else None
     if grille_record is not None:
-        grille_record["material"] = "chrome" if (grille & parts.bright_mask).sum() > grille.sum() * 0.35 else "trim"
+        grille_record["material"] = "chrome" if (grille & bright_ref).sum() > grille.sum() * 0.35 else "trim"
         grille_record["profile"] = profile_of(grille)
 
     # Mirrors: small blobs at the sides of the windscreen, close to the silhouette, not lamps/glass/tyres.
@@ -492,10 +509,14 @@ def analyse(parts, with_labels=False):
             return "trunk"
         return "body"
 
-    bright_detail = top_mask & (
-        (parts.bright_mask & ~paint_like) | ((lum > paint_lum * 1.35) & (sat < 0.32)))
+    # The rebuilt palette model separates a lit ornament from the panel it lies on: a chrome or warm badge has
+    # local contrast against its surroundings; a flat lit roof panel does not (`Palette.contrast`).
+    bright_detail = top_mask & ~paint_like & (
+        (pal.chrome & (pal.contrast >= 0.10))
+        | (pal.warm & (pal.contrast >= 0.10))
+        | ((lum > paint_lum * 1.35) & (sat < 0.32) & (pal.contrast >= 0.08)))
     add_details(bright_detail, "ornament", "chrome", panel_of)
-    dark_detail = top_mask & (parts.dark_mask | ((lum < paint_lum * 0.55) & (sat < 0.45))) & ~bright_detail
+    dark_detail = top_mask & ~bright_detail & (pal.dark | ((lum < paint_lum * 0.55) & (sat < 0.45)))
     add_details(dark_detail, "vent", "trim", panel_of)
 
     # Anything still unpainted/neutral that is not a painted panel is trim.

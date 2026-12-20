@@ -1886,6 +1886,7 @@ What each number means (fractions of body height from the ground):
 | `window` | where the side has glass: `cab` (cabin window) · `full` (band with posts) · `slit` (slits) · `none` |
 | `rake`, `rear_rake` | where the cabin roof / rear window begins (fraction of length; 0 = no rake) |
 | `bonnet`, `bonnet_top` | length and height of the **bonnet** in front of the windscreen (fraction of length / body height) — only the Medicar (34), the only van with a bonnet (turn 209) |
+| `cab_top`, `cargo_top`, `cab` | the cab-and-box kinds (`truck`, `pickup`, `tow`): the cab roof and the cargo rim heights (fraction of body height) and where the cab ends along the car. `build_cabbox` now reads `cab_top`/`cargo_top` from the profile (turn 377: `pickup` `cab_top` 1.00 → 0.90, the U-Jerk's and the Pickup's cab read too tall) |
 
 The table goes into the spec (`profile` in `car_spec_NNN.json`, `cars.py --dump-spec`), and `build_onebox` /
 `build_cabbox` / `build_tractor` / `build_threebox` read from it the heights, `sill` (an extra level in the section:
@@ -2062,6 +2063,44 @@ lies at that end (tolerance 3 % of length). Why this was needed: the artwork was
 the horizontal bonnet), the Taxi Xpress (chequerboard), buses and vans (the whole body is one bright box). A band matched in from
 the table is marked (`synthetic` in the JSON, `glass.windscreen_measured`/`rear_window_measured` in the spec), so
 a van does not get a rear window because of it.
+
+### Sprite analysis, rebuilt (`tools/cars/spriteanalysis.py`, turn 377)
+
+The first scan (`spritescan.SpriteParts`) measures the **body** on row profiles — outline, sections, rim band, cabin rows
+— and that part is what the builder lofts through. The **small parts** read off the old pixel roles were distorted:
+k-means clusters in plain RGB against the whole sprite's median luminance made a white lamp on a cream-roofed truck
+"paint" (the U-Jerk's `lamp_front` was empty) and fused a whole bright nose into one 56-px wide "lamp" bar (the
+Pickup), while a bonnet gloss or a crease highlight was named a lamp as readily as a real one.
+
+The rebuilt analysis is `tools/cars/spriteanalysis.py`:
+
+* **Palette model** (`Palette`) — the paint's own colour (`paint_base`, chroma/saturation/luminance) plus one mask per
+  material, all relative to that paint: `paint` (chromaticity matches, keeps 60 % of the paint's saturation, brightness
+  0.42–2.05×), `glass` (neutral and darker than the paint, or cool-tinted), `chrome` (neutral, brighter than the paint),
+  `warm` (saturated yellow/amber/red that is not the paint), `dark` (tyres, shut lines, shadows) and `trim` (neutral
+  mid-tone). `contrast` is luminance minus the darkest pixel in a 9×9 window: a lamp lit on darker paint scores
+  0.25–0.6, a lit roof panel ~0.
+* **Lamps are connected components** (`find_lamps`) of the lit white/warm elements in the two end zones (17 % of the
+  length from each end): split at the column valleys when two lamps were painted touching (`split_columns`), filtered
+  by size (0.08 %–3 % of the body), shape (not wider than 42 % of the body, not taller than 16 % of the length, not a
+  thin highlight line), classified `round`/`rect`/`bar` and `white`/`amber`/`red`; up to two per side and four per end.
+  `SpriteParts.lamp_mask` holds exactly the kept pixels.
+* `carparts.analyse` now builds the pixel labels on `parts.palette` (glass/chrome/warm/dark/trim, the details' local
+  contrast) and labels the lamps and the bumper/grille finish from the rebuilt masks, keeping its output schema
+  (`parts.lamps[].kind`, `.shape`, `.fill`, `.profile`, …).
+* `build_car.py` (`measured_side_lamps`) builds one contour per physical lamp (the mirror twin is put back by
+  `add_contour_part_sym`) up to two per side — the U-Jerk gets its four headlamps (2 round outer + 2 smaller inner) and
+  the Pickup its two amber lamps; `add_flank_details` skips a measured badge that falls inside a wheel arch, and the
+  cab-and-box lamps rest on the body's own top (`body_top_at`) instead of a fixed level in front of the nose.
+* **The cab-and-box front follows the measured windscreen** (`build_cabbox`): `hood_end`/`screen_end` come from
+  `glass.windscreen` rows (reversed art, row 0 = front) as a fraction of the length, the generic 40 %/15 % of the cab
+  footprint only when the sprite has no measured screen (tow truck). The U-Jerk (cab-over: 10-row nose, 5-row screen,
+  32-row roof) and the Pickup (32-row bonnet, 3-row screen) now read like their sprites.
+
+Regenerated with the rebuilt analysis: all 83 specs and models. Lamp blobs 208 → 216, blobs wider than 42 % of the body
+47 → 3 (and those three are dropped by the builder's `LAMP_MAX_WIDTH`), detail candidates 624 → 568 (flat lit panels no
+longer ornamented). `carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 8/83 overhangs (unchanged trailers/trains),
+`cars.py --check` plan IoU min 0.885 mean 0.938.
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

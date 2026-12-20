@@ -50,6 +50,11 @@ Commands:
     python3 tools/cars/spritescan.py doors --spec assets/specs/cars          # print the table only
 
 The study that runs `sections` and `rim` over the whole roster is `tools/cars/sprite_study.py`.
+
+Turn 377: the pixel roles and the part recognisers were rebuilt in `spriteanalysis.py` (the paint-model `Palette` and
+the component lamp recogniser `find_lamps`); `SpriteParts.palette` is built beside the coarse k-means roles (still used
+by the wheel finder), and `SpriteParts.lamp_front`/`lamp_rear`/`lamp_mask` come from `find_lamps`. This module
+re-exports the shared helpers (`paint_base`, `paint_layers`, `components`, `luminance`, ...) from there.
 """
 
 
@@ -69,7 +74,13 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 import atlas
+import spriteanalysis
 import vehicle_types
+# The pixel-level analysis lives in spriteanalysis.py (rebuilt): the paint model, the per-pixel roles and the
+# component-based part recognisers (lamps). Re-exported here because this module is the sprite tool's entry point
+# and the older callers read them off `spritescan`.
+from spriteanalysis import (Palette, box_blur, components, find_lamps, luminance, paint_base, paint_layers,
+                            row_runs, saturation)
 
 
 # ---- SpriteParts: the coarse masks and measurements of one sprite ----
@@ -80,107 +91,6 @@ ROLE_COLOURS = [(0.80, 0.25, 0.20), (0.10, 0.10, 0.12), (0.95, 0.90, 0.45), (0.3
 def rgb_of(art):
     rgba = np.asarray(art.convert("RGBA"), dtype=np.float32) / 255.0
     return rgba[..., :3], rgba[..., 3] >= 0.5
-
-
-def luminance(rgb):
-    return 0.299 * rgb[..., 0] + 0.587 * rgb[..., 1] + 0.114 * rgb[..., 2]
-
-
-def saturation(rgb):
-    hi = rgb.max(axis=2)
-    lo = rgb.min(axis=2)
-    return (hi - lo) / np.maximum(hi, 1e-6)
-
-
-def _chromaticity(rgb):
-    total = np.maximum(rgb.sum(axis=2, keepdims=True), 1e-4)
-    return rgb / total
-
-
-def _kmeans_quantile(points, k=5, iterations=12):
-    """Deterministic k-means seeded at luminance quantiles (the same seeding the runtime C++ analyzer uses)."""
-    lum = luminance(points[:, None, :])[:, 0]
-    order = np.argsort(lum)
-    centres = np.array([points[order[(len(order) * (2 * i + 1)) // (2 * k)]] for i in range(k)], np.float32)
-    labels = np.zeros(len(points), np.int32)
-    for _ in range(iterations):
-        distances = ((points[:, None, :] - centres[None, :, :]) ** 2).sum(axis=2)
-        labels = distances.argmin(axis=1)
-        for i in range(k):
-            group = points[labels == i]
-            if len(group):
-                centres[i] = group.mean(axis=0)
-    return centres, labels
-
-
-def paint_base(rgb, mask):
-    """The body paint without the baked light: k-means separates bright highlights and dark glass/tyres from the
-    paint cluster; its chromaticity median is the colour the model should wear. One implementation shared by the
-    model specs (cars.py) and the per-pixel analyser (carparts.py)."""
-    points = rgb[mask].astype(np.float32)
-    if len(points) < 16:
-        return np.array([0.7, 0.7, 0.7], np.float32), 0.7
-    centres, labels = _kmeans_quantile(points, 5)
-    counts = np.bincount(labels, minlength=len(centres)).astype(np.float32)
-    share = counts / max(1.0, counts.sum())
-    lum = luminance(rgb)
-    median_lum = float(np.median(lum[mask])) if mask.any() else 0.7
-    centre_lum = np.array([float(luminance(c[None, None, :])[0, 0]) for c in centres], np.float32)
-    paint_sel = np.zeros(len(labels), bool)
-    for i in range(len(centres)):
-        if share[i] < 0.02:
-            continue
-        if not (centre_lum[i] < median_lum * 0.62 or centre_lum[i] > median_lum * 1.45):
-            paint_sel |= labels == i
-    if not paint_sel.any():
-        paint_sel = labels == counts.argmax()
-    colour = np.median(points[paint_sel], axis=0).astype(np.float32)
-    chroma = points / np.maximum(points.sum(axis=1, keepdims=True), 1e-4)
-    base = colour / max(1e-4, float(colour.sum()))
-    dist = np.linalg.norm(chroma - base[None, :], axis=1)
-    refined = dist < 0.10
-    if refined.sum() >= 8:
-        colour = np.median(points[refined], axis=0).astype(np.float32)
-    return colour, float(luminance(colour[None, None, :])[0, 0])
-
-
-def paint_layers(rgb, mask, outline=None):
-    """Per-pixel classification of a sprite (same rules as the runtime analyser in models3d_draw.cpp).
-
-    Returns the sampled paint base, the per-pixel `paint_like` mask and the `glass_like` mask. The old classifier
-    used chromaticity and brightness alone: dark neutral glass next to a dark paint came out as paint, and the glass
-    bands were then painted as rectangles. A paint pixel keeps at least 60 % of the paint's own saturation (shaded
-    and lit paint scales all three channels), so neutral glass/trim cannot pass as paint whatever its brightness;
-    everything low-saturation that is not paint and not chrome is glass."""
-    rgb = np.clip(rgb, 0.0, 1.0).astype(np.float32)
-    base, base_lum = paint_base(rgb, mask)
-    if outline is None:
-        outline = np.zeros_like(mask)
-    lum = luminance(rgb)
-    sat = saturation(rgb)
-    base_sat = float((base.max() - base.min()) / max(float(base.max()), 1e-4))
-    chroma = _chromaticity(rgb)
-    base_chroma = base / max(1e-4, float(base.sum()))
-    chroma_dist = np.linalg.norm(chroma - base_chroma[None, None, :], axis=2)
-    ratio = lum / max(base_lum, 0.08)
-    paint_like = (
-        mask
-        & ~outline
-        & (chroma_dist < 0.13)
-        & (ratio > 0.42)
-        & (ratio < 2.05)
-        & (lum > 0.06)
-        & (sat >= base_sat * 0.60)
-    )
-    glass_like = (
-        mask
-        & ~outline
-        & ~paint_like
-        & (lum < base_lum * 1.60)
-        & (sat < base_sat * 0.65)
-    )
-    return {"paint_base": base, "paint_lum": base_lum, "paint_like": paint_like, "glass_like": glass_like,
-            "outline": outline, "chroma_dist": chroma_dist, "ratio": ratio, "sat": sat}
 
 
 def kmeans(points, k, iterations=25, seed=7):
@@ -207,27 +117,6 @@ def kmeans(points, k, iterations=25, seed=7):
     return centres, labels
 
 
-def components(mask):
-    """Connected components of a bool mask, four-neighbour; returns (labels, count) with 0 as the background."""
-    height, width = mask.shape
-    labels = np.zeros(mask.shape, np.int32)
-    count = 0
-    for y in range(height):
-        for x in range(width):
-            if not mask[y, x] or labels[y, x]:
-                continue
-            count += 1
-            queue = deque([(y, x)])
-            labels[y, x] = count
-            while queue:
-                cy, cx = queue.popleft()
-                for ny, nx in ((cy - 1, cx), (cy + 1, cx), (cy, cx - 1), (cy, cx + 1)):
-                    if 0 <= ny < height and 0 <= nx < width and mask[ny, nx] and not labels[ny, nx]:
-                        labels[ny, nx] = count
-                        queue.append((ny, nx))
-    return labels, count
-
-
 def distance_inside(mask):
     """Distance in pixels from each inside pixel to the nearest outside pixel (the silhouette's edge)."""
     height, width = mask.shape
@@ -252,29 +141,6 @@ def distance_inside(mask):
                 dist[ny, nx] = dist[cy, cx] + 1.0
                 queue.append((ny, nx))
     return np.where(mask, dist, 0.0)
-
-
-def box_blur(values, radius=1):
-    out = np.array(values, dtype=np.float32, copy=True)
-    for _ in range(radius):
-        out = (np.roll(out, 1, axis=0) + out * 2.0 + np.roll(out, -1, axis=0)) / 4.0
-        if out.ndim > 1:
-            out = (np.roll(out, 1, axis=1) + out * 2.0 + np.roll(out, -1, axis=1)) / 4.0
-    return out
-
-
-def row_runs(values, y0, y1):
-    """The runs of True in `values[y0..y1]` as inclusive (first, last) row pairs."""
-    runs = []
-    start = None
-    for y in range(y0, y1 + 2):
-        here = y <= y1 and bool(values[y])
-        if here and start is None:
-            start = y
-        elif not here and start is not None:
-            runs.append((start, y - 1))
-            start = None
-    return runs
 
 
 def smooth_rows(values, y0, y1, radius=1):
@@ -388,9 +254,10 @@ class SpriteParts:
         centre_lum = np.array([float(luminance(c[None, None, :])[0, 0]) for c in centres], np.float32)
         median_lum = float(np.median(lum[self.mask]))
 
-        # The roles are relative to the sprite's own median brightness, so a black car and a white one are split the
-        # same way: much darker than the body is the dark parts (tyres, glass, shut lines), much brighter is chrome
-        # and lamps, and everything between is paint. A cluster must hold a real area to be named.
+        # The coarse roles (wheels, relief) are the k-means split against the sprite's own median brightness: much
+        # darker than the body is the dark parts (tyres, glass, shut lines), much brighter is chrome and lamps, the
+        # rest is paint. The rebuilt pixel model (spriteanalysis.Palette: paint model + local contrast) is built
+        # beside them and drives the part recognisers — lamps, bumpers, details — where the coarse split was wrong.
         self.dark_mask = np.zeros(self.mask.shape, bool)
         self.bright_mask = np.zeros(self.mask.shape, bool)
         self.paint_mask = np.zeros(self.mask.shape, bool)
@@ -420,6 +287,11 @@ class SpriteParts:
         self.role[self.paint_mask] = PAINT
         self.role[self.dark_mask] = DARK
         self.role[self.bright_mask] = BRIGHT
+
+        # The rebuilt palette model, on the sprite's own edge ring: what the paint is and which pixels are paint,
+        # glass, chrome, warm lamp colour, dark or neutral trim, plus the local-contrast map the parts use.
+        outline = distance_inside(self.mask) <= 1.01
+        self.palette = Palette(self.rgb, self.mask, outline)
 
         # The art's edge is dithered: a majority filter over the silhouette removes the speckle that would otherwise
         # become spikes on the model, and small enclosed holes (a highlight the palette dropped) are filled in.
@@ -1160,69 +1032,14 @@ class SpriteParts:
                       "windscreen_split": self._windscreen_split(windscreen, x0, x1)}
 
     def _find_lamps(self):
-        """Bright blobs at the very front and the very rear: the lamps (head lights on top, tail lights below)."""
-        ys, xs = np.nonzero(self.mask)
-        y0, y1 = int(ys.min()), int(ys.max())
-        length = max(1, y1 - y0 + 1)
-        bright = self.bright_mask & self.mask & ~self.tyre_mask
-        if self.scale > 1.0:
-            # A lamp highlight that the upscaler smoothed is dimmer than a chrome strip, and its outline is no longer
-            # a flat rectangle: the threshold comes down and the shape test is relaxed, or the lamps vanish.
-            lum = luminance(self.rgb)
-            bright = (lum > self.paint_lum * 1.20) & self.mask & ~self.tyre_mask
-        labels, count = components(bright)
-        minimum = max(4 * self.scale * self.scale, 0.0015 * self.mask.sum())
-        front, rear = [], []
-        for i in range(1, count + 1):
-            ys_i, xs_i = np.nonzero(labels == i)
-            if len(ys_i) < minimum:
-                continue
-            blob = {"label": i, "x": float(xs_i.mean()), "y": float(ys_i.mean()),
-                    "w": float(xs_i.max() - xs_i.min() + 1), "h": float(ys_i.max() - ys_i.min() + 1),
-                    "area": int(len(ys_i))}
-            tall = 0.28 if self.scale > 1.0 else 0.20
-            narrow = 0.35 if self.scale > 1.0 else 0.6
-            if self.scale > 1.0 and blob["h"] > length * tall and len(ys_i) > 0:
-                # A bright region that is too tall on the smoothed art is usually several things fused together (the
-                # lamp, the chrome beside it, a highlight on the bonnet). Split it along its own row profile and take
-                # the peaks: each band is then tested on its own, the way the small art test them directly.
-                rows = np.zeros(self.mask.shape[0], np.float32)
-                for yy in ys_i:
-                    rows[yy] += 1.0
-                lo, hi = int(ys_i.min()), int(ys_i.max())
-                for yy in range(lo, hi + 1):
-                    if rows[yy] > 0 and (yy == lo or rows[yy] >= rows[yy - 1]) and (yy == hi or rows[yy] >= rows[yy + 1]):
-                        band_lo = max(lo, yy - max(1, int(0.02 * length)))
-                        band_hi = min(hi, yy + max(1, int(0.02 * length)))
-                        sel = (ys_i >= band_lo) & (ys_i <= band_hi)
-                        if not sel.any():
-                            continue
-                        bw = float(xs_i[sel].max() - xs_i[sel].min() + 1)
-                        bh = float(ys_i[sel].max() - ys_i[sel].min() + 1)
-                        if bh > length * tall or bw < bh * narrow:
-                            continue
-                        y_mean = float(ys_i[sel].mean())
-                        if y_mean <= y0 + length * 0.14:
-                            front.append({"label": i, "x": float(xs_i[sel].mean()), "y": y_mean, "w": bw, "h": bh,
-                                          "area": int(sel.sum())})
-                        elif y_mean >= y1 - length * 0.14:
-                            rear.append({"label": i, "x": float(xs_i[sel].mean()), "y": y_mean, "w": bw, "h": bh,
-                                         "area": int(sel.sum())})
-                continue
-            if blob["h"] > length * tall or blob["w"] < blob["h"] * narrow:
-                continue
-            if blob["y"] <= y0 + length * 0.14:
-                front.append(blob)
-            elif blob["y"] >= y1 - length * 0.14:
-                rear.append(blob)
-        front.sort(key=lambda b: -b["area"])
-        rear.sort(key=lambda b: -b["area"])
-        self.lamp_front = front[:2]
-        self.lamp_rear = rear[:2]
-        lamp_mask = np.zeros(self.mask.shape, bool)
-        for blob in self.lamp_front + self.lamp_rear:
-            lamp_mask |= labels == blob["label"]
-        self.lamp_mask = lamp_mask
+        """The lamps: lit, compact blobs in the two end zones (spriteanalysis.find_lamps — colour against the paint
+        model plus local contrast, split at column valleys when two lamps were painted touching). Up to four per end
+        (the U-Jerk's pair of round lamps per side); each blob carries its shape, fill, colour kind and front flag."""
+        outline = distance_inside(self.mask) <= 1.01
+        result = find_lamps(self.palette, self.mask, self.tyre_mask, outline, self.scale)
+        self.lamp_front = result["front"]
+        self.lamp_rear = result["rear"]
+        self.lamp_mask = result["mask"]
 
     def _build_height(self):
         """The body's relief. A car seen from above is a rounded body: the height rises from the sill towards the
@@ -1352,12 +1169,17 @@ class SpriteParts:
                 "half_px": round((cols[-1] - cols[0]) * 0.5 * scale, 2)}
 
     def measurements(self):
+        def rounded(item):
+            return {k: (round(v, 2) if isinstance(v, (int, float)) and not isinstance(v, bool) else v)
+                    for k, v in item.items()}
+
         return {
             "size_px": [int(self.width), int(self.height)],
             "cabin": self.cabin,
-            "wheels": [{k: round(v, 2) for k, v in w.items()} for w in self.wheels],
-            "lamp_front": [{k: round(v, 2) for k, v in b.items()} for b in self.lamp_front],
-            "lamp_rear": [{k: round(v, 2) for k, v in b.items()} for b in self.lamp_rear],
+            "wheels": [rounded(w) for w in self.wheels],
+            # A lamp blob carries strings too now (shape, colour kind, front flag), so not every value is rounded.
+            "lamp_front": [rounded(b) for b in self.lamp_front],
+            "lamp_rear": [rounded(b) for b in self.lamp_rear],
             "windscreen_bow": self.windscreen_bow(),
             "roof_beacon": self.roof_beacon(),
             "glass_pixels": int(self.glass_mask.sum()),

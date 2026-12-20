@@ -1789,6 +1789,25 @@ def measured_lamp_like(rec):
     return rec.get("w", 1.0) <= LAMP_MAX_WIDTH
 
 
+def measured_side_lamps(recs, limit=2):
+    """The measured lamp blobs of one end, one per physical lamp: the art draws a pair symmetric about the centre
+    line, and `add_contour_part_sym` mirrors a one-sided contour — so a blob whose mirror twin is also in the list
+    is kept once, and up to `limit` lamps per side are built (the U-Jerk's two round lamps per side, not just the
+    largest)."""
+    out = []
+    for rec in sorted(recs, key=lambda l: -l.get("area", 0)):
+        x = float(rec.get("x", 0.0))
+        if x > 0.06:
+            continue
+        z = float(rec.get("z", 0.0))
+        if any(abs(x - float(k.get("x", 0.0))) <= 0.12 and abs(z - float(k.get("z", 0.0))) <= 0.08 for k in out):
+            continue
+        out.append(rec)
+        if len(out) >= limit:
+            break
+    return out
+
+
 def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None):
     """`surface(z)` is the body's own top at z (a bonnet/boot/tail lid). Given, a measured lamp is laid where the
     sprite paints it, resting on that surface — a lens lying on the bonnet's front corner instead of a plate at one
@@ -1798,8 +1817,8 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
     if skipped("lamps"):
         return
     measured_lamps = [l for l in (PART_INFO.get("lamps") or []) if measured_lamp_like(l)]
-    front_parts = sorted([l for l in measured_lamps if l.get("front")], key=lambda l: -l.get("area", 0))[:2]
-    rear_parts = sorted([l for l in measured_lamps if not l.get("front")], key=lambda l: -l.get("area", 0))[:2]
+    front_parts = measured_side_lamps([l for l in measured_lamps if l.get("front")], 2)
+    rear_parts = measured_side_lamps([l for l in measured_lamps if not l.get("front")], 2)
     lamp_h = max(0.022, width * 0.05)
     # On a surface the lens stands a touch proud of the paint: the sprite already paints the bright lamp there, the
     # geometry only has to catch the light.
@@ -2064,6 +2083,11 @@ def add_flank_details(flank, y_mid, material_default=None):
         z_len = clamp(rh * length * 1.6, 0.016, length * 0.085)
         y_len = clamp(rw * width * 1.5, 0.010, width * 0.075)
         z = -length * 0.5 + zf * length
+        # A badge the top-down art paints over a wheel arch has nowhere to stand: the flank there is the cut-out of
+        # the arch, and the plate hangs into the tyre (the Furore GT's rear-wing detail over its rear wheel). Skip
+        # details that fall inside an arch circle.
+        if any(abs(z - az) < ar + z_len * 0.5 + 0.004 for az, _ay, ar in ARCH_CIRCLES):
+            continue
         mat = CHROME if rec.get("material") == "chrome" else (material_default or TRIM)
         for side in (-1.0, 1.0):
             # The art may draw it on one side only; a car is symmetric, and a badge on one wing alone reads as a bug.
@@ -4648,7 +4672,7 @@ def build_cabbox():
     setup = {
         "truck": dict(height=1.00, cab=(0.18, 0.28), cab_top=0.88, cargo_top=1.0),
         "tow": dict(height=0.90, cab=(0.10, 0.40), cab_top=0.88, cargo_top=0.36),
-        "pickup": dict(height=0.72, cab=(0.06, 0.45), cab_top=1.0, cargo_top=0.62),
+        "pickup": dict(height=0.72, cab=(0.06, 0.45), cab_top=0.90, cargo_top=0.62),
         "wreck": dict(height=1.00, cab=(0.18, 0.30), cab_top=0.88, cargo_top=0.95),
     }[kind if kind in ("truck", "tow", "pickup", "wreck") else "truck"]
     style_cab = {"garbage": 0.26, "fire": 0.19, "box": 0.24}.get(style)
@@ -4661,7 +4685,7 @@ def build_cabbox():
     # The kind's profile carries the height (tools/cars/vehicle_types.py): a truck that comes out too tall clips into the
     # underside of a footbridge or an overpass deck, so the whole kind is lowered in one place, not per car.
     car_height = clamp(prof.get("height", setup["height"]) * width * 1.05, 0.28, 0.86)
-    cab_top = base + (car_height - base) * setup["cab_top"]
+    cab_top = base + (car_height - base) * prof.get("cab_top", setup["cab_top"])
     cab_sill = base + (cab_top - base) * prof.get("sill", 0.0)
     global belt_line
     cab_belt = base + (cab_top - base) * prof.get("belt", 0.46)
@@ -4677,7 +4701,7 @@ def build_cabbox():
         cab_frac_back = max(cab_frac_back, (required_back - cab_start) / max(1e-6, length))
     cab_frac_back = clamp(cab_frac_back, 0.20, 0.56)
     cab_end = cab_start + length * cab_frac_back
-    cargo_top = base + (car_height - base) * setup["cargo_top"]
+    cargo_top = base + (car_height - base) * prof.get("cargo_top", setup["cargo_top"])
     cargo_start = cab_end - length * 0.02
     cargo_end = stations_z[-1]
     if style == "garbage":
@@ -4686,10 +4710,25 @@ def build_cabbox():
         cargo_top = base + (car_height - base) * 0.98
 
     cab_region = max(0.05, cab_end - cab_start)
-    # American truck layout along the cab footprint: bonnet ~40 %, windscreen ~15 % (its centre is mid-cab),
-    # cab roof ~45 %. The bonnet top is much lower than the cab roof.
-    hood_end = cab_start + cab_region * 0.40
-    screen_end = hood_end + cab_region * 0.15
+    # Where the bonnet ends and the windscreen rises: the windscreen rows the sprite itself drew (`glass.windscreen`
+    # in the reversed SpriteParts art, row 0 = front), as a fraction of the length. The U-Jerk (69) is a cab-over
+    # whose windscreen starts after a 10-row nose (9 % of the car); the Pickup (41) has a 32-row bonnet before its
+    # 3-row screen. The old fixed 40 %/15 % split of the cab footprint gave the U-Jerk a bonnet it does not have and
+    # pushed its windscreen a quarter of the car back; a sprite with no measured screen (the tow truck) keeps the
+    # generic layout.
+    art_h = max(1, int(spec["art_px"][1]))
+    ws_rows = (spec.get("glass") or {}).get("windscreen")
+    hood_end = None
+    if ws_rows and 0 < int(ws_rows[0]) < int(ws_rows[1]) < art_h:
+        measured_hood = stations_z[0] + float(ws_rows[0]) / art_h * length
+        measured_screen = stations_z[0] + (float(ws_rows[1]) + 1.0) / art_h * length
+        if cab_start - 1e-4 <= measured_hood and measured_screen > measured_hood + length * 0.012:
+            hood_end = clamp(measured_hood, cab_start + length * 0.02, cab_end - length * 0.24)
+            screen_end = clamp(measured_screen, hood_end + length * 0.016, cab_end - length * 0.12)
+    if hood_end is None:
+        # Generic cab-and-box layout: bonnet ~40 %, windscreen ~15 % of the cab footprint, the rest roof.
+        hood_end = cab_start + cab_region * 0.40
+        screen_end = hood_end + cab_region * 0.15
     hood_top_frac = prof.get("hood_top", 0.56)
     hood_top_y = base + (cab_top - base) * hood_top_frac
     nose_top_y = base + (cab_top - base) * hood_top_frac * 0.82
@@ -5026,7 +5065,14 @@ def build_cabbox():
              (half, top_back, z_back), (-half, top_back, z_back), TRIM, (0.0, 1.0, 0.0))
 
     lamp_y = base + (car_height - base) * 0.26
-    add_lamps(lamp_y, size_frac=0.14)
+
+    def body_top_at(z):
+        # The top surface the sprite sees a lamp painted on: the bonnet/cab at the front, the bed rim or cargo box
+        # behind the cab. A measured lamp rests on it instead of at a fixed height in front of the nose (where the
+        # corner indicators of the Garbage Truck, at row 25 of the nose, sat inside the front tyre's volume).
+        return cab_top_at(z) if z <= cab_end else cargo_top
+
+    add_lamps(lamp_y, size_frac=0.14, surface=body_top_at)
     add_simple_bumpers(car_height, 0.14)
 
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)

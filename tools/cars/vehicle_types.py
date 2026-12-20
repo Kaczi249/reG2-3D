@@ -228,7 +228,9 @@ PROFILES = {
     "tow":     {"height": 0.90, "sill": 0.14, "belt": 0.52, "win_top": 0.84, "top_scale": 0.92, "window": "cab",
                 "cab_top": 0.88, "cargo_top": 0.36, "cab": 0.40},
     "pickup":  {"height": 0.72, "sill": 0.12, "belt": 0.50, "win_top": 0.84, "top_scale": 0.92, "window": "cab",
-                "cab_top": 1.00, "cargo_top": 0.62, "cab": 0.45},
+                # cab_top 1.00 -> 0.90 (turn 377): the U-Jerk's and the Pickup's cab read too tall next to the
+                # sprite (a top-down sprite gives no height); the cab roof sits a tenth of the body height lower.
+                "cab_top": 0.90, "cargo_top": 0.62, "cab": 0.45},
     # The conventional semi tractor: long hood (below the belt), tall cab, glass high.
     "tractor": {"height": 0.96, "sill": 0.12, "belt": 0.52, "win_top": 0.82, "top_scale": 0.92, "window": "cab",
                 "hood_top": 0.56},

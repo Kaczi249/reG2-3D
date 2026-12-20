@@ -12419,3 +12419,44 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
 - **Status list checked:** no existing Open item covered the pause-menu cursor (the turn 349 note says the cursor was
   fixed then, in the 3D view, via `PollMouse` leaving SDL relative mouse mode while `PortPauseMenu::IsOpen()`).
   Added as **item 30 (OPEN)** in the Open items list above. No code touched.
+
+## Turn 377 — rebuilt sprite analysis (paint-model palette + component lamps); the pickups’ fronts follow their sprites and the cab sits lower
+
+**User report:** the U-Jerk Truck (69) and the Pickup (41) have broken fronts (“źle przeanalizowałeś grafiki”), the cabin can be
+lowered slightly, and the sprite analysis should be rebuilt — it works, but distorts and cannot read details.
+
+- **Why the pickup fronts were wrong.** Both sprites are conventional pickups facing down the art (front = reversed
+  row 0): the U-Jerk is a **cab-over** with a 10-row nose, a 5-row split windscreen (rows 10–14 of 112 = 9–13 % of
+  the length), a 32-row roof and four round headlamps; the Pickup has a 32-row bonnet, a 3-row screen and two amber
+  lamps on the bonnet. `build_cabbox` ignored the measured screen rows and laid out every cab-and-box kind with the
+  generic American-truck split (bonnet 40 % / screen 15 % / roof 45 % of the cab footprint): the U-Jerk got a bonnet
+  it does not have and a windscreen pushed back to rows ~21–28, the Pickup’s screen sat at rows ~21–28 instead of
+  32–35. `hood_end`/`screen_end` now come from `glass.windscreen` (`art_px[1]` rows in the reversed SpriteParts art),
+  clamped inside the cab footprint, with the old 40 %/15 % rule only when the sprite has no measured screen (Tow
+  Truck 58) — Box Truck 7, Fire Truck 17, Garbage 21, Wreck 4/7 and the pickups all follow their own screens now.
+- **The analysis, rebuilt** (`tools/cars/spriteanalysis.py`):
+  - `Palette`: the paint model (`paint_base` + chroma/sat/luminance) and per-pixel masks relative to it — `paint`,
+    `glass`, `chrome`, `warm` (yellow/amber/red lamps), `dark`, `trim` — plus `contrast = lum − local_min(9×9)`.
+  - `find_lamps`: lit white/warm connected components in the end zones (17 % of the length), split at column valleys
+    (`split_columns`), filtered by size (0.08–3 % of the body) and shape (≤ 42 % body width, ≤ 16 % length, not a
+    highlight line), classified `round`/`rect`/`bar` and `white`/`amber`/`red`; up to 4 per end (2 per side).
+  - `SpriteParts._segment` builds `self.palette` beside the old k-means roles (wheels/relief keep their tuned masks —
+    wheel detection is unchanged on all 83 cars); `_find_lamps` uses `find_lamps`.
+  - `carparts.analyse` labels the pixels from `parts.palette`, the lamps from `parts.lamp_mask`, ornaments from lit
+    palette elements that stand out from their panel (`contrast`), bumper/grille finish from `palette.chrome`.
+  - `build_car.py`: `measured_side_lamps` keeps one blob per physical lamp (the mirror twin restored by
+    `add_contour_part_sym`) and builds up to 2 per side — the U-Jerk’s 4 headlamps, the Pickup’s 2 amber lamps;
+    `add_flank_details` skips badges that fall inside an arch circle (the Furore GT’s new wing detail over its rear
+    wheel); the cab-and-box measured lamps rest on `body_top_at(z)` (bonnet / bed rim) instead of a fixed lamp height.
+- **Cockpit lowered:** `vehicle_types.PROFILES["pickup"]` `cab_top` 1.00 → 0.90 (and the `build_cabbox` fallback
+  literal); `build_cabbox` reads `cab_top`/`cargo_top` from the profile: the U-Jerk’s/Pickup’s roof drops from 0.378
+  to 0.345 cells (33 mm, measured in the built car_069.glb) and the belt/window lines follow.
+- **Measured:** lamp blobs 208 → 216, blobs wider than 42 % of the body 47 → 3 (dropped by `LAMP_MAX_WIDTH`); U-Jerk
+  `lamp_front` [] → 4 (round 7×7 at ±0.79, rect 7×4 at ±0.44) plus 4 tail bars; Pickup `lamp_front` one 0.82-wide
+  bar → 2 amber 11×9 lamps at ±0.23 and the front bumper 6 px → 319 px (width 0.94, height 0.11); detail
+  candidates 624 → 568. All 83 specs and all 83 models rebuilt; `carcheck.py --all` 83 cars 0 flagged;
+  `audit_car_models.py` 8/83 overhangs (unchanged trailers/trains); `cars.py --check` plan IoU min 0.885 mean 0.938
+  (was 0.881/0.934).
+- **Verified:** Blender renders of 69/41 (U-Jerk: cab-over nose, 4 lamps on the front, lower roof; Pickup: long bonnet,
+  2 lamps) and of 7/17/21/58 (Box Truck/Fire Truck/Garbage/Tow unchanged or closer to their screens); hidden in-game
+  TPP test shots (`REG2_3D_TESTCAR=69/41`, `TESTSKIN=62/36`) show the new fronts.
