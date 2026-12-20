@@ -705,6 +705,24 @@ round trips a captured draw: `models3d_draw.cpp` routes its own binds through `M
 samples (0, 2, 3, 10, 11) from the tracked array — the capture makes no GL calls at all now. Capture 2.0 → **1.0 ms**,
 `[prof] passes` 5.0–5.6 → **3.2–3.7 ms**, fps 42–45 → **47–50**. The GL capture loop is down from 30 ms to ~3.5 ms.
 
+**Turn 334–337: the shared frame on Windows, and the post pass's depth sample (the Vulkan-by-default blocker).**
+- t334: `REG2_3D_GLEXT=1` probe — AMD's WGL 3.3 reports `GL_EXT_memory_object` and `GL_EXT_memory_object_win32`.
+  `VK_KHR_external_memory_win32` + `vkGetMemoryWin32HandleKHR` export of the linear image's dedicated allocation as an
+  opaque HANDLE; GL imports a `DuplicateHandle` copy with `glImportMemoryWin32HandleEXT`, `glMemoryObjectParameterivEXT`
+  dedicated, `GL_TEXTURE_TILING_EXT` = LINEAR. Export and import work; `glTextureStorageMem2DEXT` returns
+  `GL_INVALID_OPERATION` and `GL_NUM_TILING_TYPES_EXT` is **0** on this driver → the opt-in path blocks itself, the
+  readback stays (3.4 ms + 14.7 MB upload).
+- t335: the capture's last driver queries gone — `ModelActiveTexture` / `ModelBindTexture` in `models3d_draw.cpp`
+  track the active unit and each unit's binding, `CaptureModelDraw` reads the tracked array (no GL calls in the
+  capture). Capture 2.0 → 1.0 ms, `[prof] passes` 5.0 → 3.5 ms, fps 45 → 47–50.
+- t336: `REG2_3D_VKPOSTFLAT=1` (colour view bound as the post's depth) gives a coherent, noise-free picture → the
+  Windows `vkpost` noise is the plain `sampler2D` read of the `D32_SFLOAT` image in AMD's driver; colour sample, post
+  pass, barriers and views are right (they work on RADV).
+- t337: the fix is scoped: a second colour attachment (`R32_SFLOAT`, clear 1.0, `SHADER_READ_ONLY_OPTIMAL`) in the
+  world render pass written with `gl_FragCoord.z` via a `REG2_OUT_COLOUR`-style macro in the shared fragment mains
+  (only under `REG2_VK_UNIFORMS`), the post set's binding 1 sampling that view; pipelines keep one blend attachment.
+  Then `vkpost`/`glpost` parity on Windows and **Vulkan by default**.
+
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
 in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
@@ -726,4 +744,20 @@ Where the remaining time is, in order:
    (`ModelUniform*` wrappers), capture 2.0–2.1 ms, `[prof] passes` 28.3 → 5.0–5.6 ms, frame 47–50 → 23–25 ms, fps
    18–20 → 40–43. Left in the capture: the 6 texture-binding queries per draw (~2 ms); the GL shadow passes still run
    the model loop (no rasterisation) to feed the caster capture;
-4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired.
+4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired. **Blocked on Windows by the post depth
+   sample** (turns 336–337): fix the `D32_SFLOAT` sampling with the R32_SFLOAT colour attachment described above
+   before switching the default (the frame path's picture is the post target). The default switch is
+   `PortPass3D::VulkanFramePath()` (`REG2_3D_VULKANFRAME` + `REG2_3D_VULKAN`, `port/src/pass3d.cpp`) plus the
+   `REG2_3D_VULKAN` retention of the CPU world copy — both read `getenv` once; the fallback to GL on a failed shot
+   already exists (`sVkFrameLastOk`, `VulkanOnly()`).
+
+**Handoff state for a fresh session (after turn 337).** Frame path on Windows 2560×1440, hidden API run, RX 9070 XT:
+frame ~20–22 ms — GL capture passes 3.2–3.7 ms (`[prof] passes`; capture itself 1.0 ms) + Vulkan colour shot 8–10 ms
+(build 2.5–3.0, gpu 2.5–3.8, readback 3.4) + reflection shot 7–10 ms (build 2.2–2.7, gpu 4.8–6.9; 11 401 shadow
+batches in 18 passes) + composite; reported fps 47–50 with the frame path, 99–120 on the GL path. Do not regress:
+`vkworld`/`glworld` 1.2/255, `vkmodels`/`glmodels` ~1.5/255. Temp test profile recipe: `%TEMP%\reg2-test-win` with
+junctions `data`/`player` to `%APPDATA%\reG2` and its own `gta2_registry.ini` (`[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]`
+= `skip_frontend`, `mapname sz:bil.gmp`, `scriptname sz:bil.scr`, `stylename sz:bil.sty`), launched hidden with
+`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 GTA2_DIR=<profile>
+REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`; the release exe is locked while the game runs — `gameapi.py quit` before
+rebuilding.

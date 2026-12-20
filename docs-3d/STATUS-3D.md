@@ -8889,7 +8889,12 @@ The user's list from the end of turn 259 with what the sessions since then found
     11 386 batches in 18 passes instead of ~148k; reflection shot gpu 21–33 → 4.8–6.9 ms) and **turn 333** took the
     `glGetUniformfv` round trips out of the GL capture loop (the model loop's setters record the uniforms on the CPU;
     capture 27–33 → 2.0–2.1 ms, frame 47–50 → 23–25 ms, fps 18–20 → 40–43). Details and the inventory are in
-    [VULKAN-3D.md](./VULKAN-3D.md).
+    [VULKAN-3D.md](./VULKAN-3D.md). **Turn 334** built the shared frame's Windows side (Vulkan export + GL import
+    work, AMD's `GL_EXT_memory_object` has zero tiling types → opt-in path blocks itself), **turn 335** tracked the
+    capture's texture bindings on the CPU (capture 2.0 → 1.0 ms, fps 47–50), **turn 336** pinned the Windows `vkpost`
+    noise on the `D32_SFLOAT` sample (`REG2_3D_VKPOSTFLAT=1` A/B) and **turn 337** scoped its fix (R32_SFLOAT colour
+    attachment written with `gl_FragCoord.z`); that fix is the next job before Vulkan-by-default on Windows — the
+    handoff state and the exact steps are at the end of [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to

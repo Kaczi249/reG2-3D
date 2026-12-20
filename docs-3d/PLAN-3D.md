@@ -432,3 +432,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 337: scoped the post-depth fix (no code): world render pass gets a second colour attachment R32_SFLOAT cleared to 1.0
   and written with gl_FragCoord.z through a REG2_OUT_COLOUR macro in the shared fragment mains (world/models/sprite),
   post binding 1 samples that view instead of D32_SFLOAT; then vkpost/glpost parity on Windows and Vulkan-by-default.
+- 337b: docs handoff — VULKAN-3D.md now carries the t334–337 summary, the post-depth fix steps, the default-switch
+  pointers (VulkanFramePath, REG2_3D_VULKAN) and the fresh-session state numbers + test profile recipe; STATUS item 21
+  progress updated through t337.
