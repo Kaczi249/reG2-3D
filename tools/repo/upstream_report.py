@@ -107,7 +107,7 @@ def write_patches(rows, out_dir, base):
         if not diff:
             continue
         target = os.path.join(out_dir, rel.replace("/", "__") + ".diff")
-        with open(target, "w", encoding="utf-8") as handle:
+        with open(target, "w", encoding="utf-8", newline="\n") as handle:
             handle.writelines(diff)
         written += 1
     return written
