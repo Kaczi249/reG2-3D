@@ -1,5 +1,5 @@
 diff --git a/port/renderer/gl_renderer.cpp b/port/renderer/gl_renderer.cpp
-index b9bac5fdb..d6092d4f4 100644
+index b9bac5fdb..85aed3f48 100644
 --- a/port/renderer/gl_renderer.cpp
 +++ b/port/renderer/gl_renderer.cpp
 @@ -1,9 +1,15 @@
@@ -136,10 +136,30 @@ index b9bac5fdb..d6092d4f4 100644
      "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
      "#ifdef SCENE_SHADOW\n"
      "    {\n"
-@@ -334,6 +383,33 @@ const char* kSceneFS =
+@@ -322,18 +371,55 @@ const char* kSceneFS =
+     // A tinted particle is alpha blended: where its texture is transparent it changes no target.
+     "    if (vLit > 1.5 && t.a == 0.0) discard;\n"
+     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
++    // reG2-3D (turn 387): the moving lights' share of the light, kept apart from the ambient (see below).
++    "    vec3 lampPart = vec3(0.0);\n"
+     "    if (PIXEL_LIT)\n"
+     "    {\n"
+     // Ambient occlusion takes the ambient light and a quarter of the lights' (kAoOfLights in gbh_api.cpp). A tinted
+     // particle (lit 2, FLAG_TINTED) has its colour multiplied by the ambient light too, takes twice the lights (they
+     // light it through, not only its surface) and may be lit up to 3 times its colour (overbright, as Quake 3's).
+-    "        c = vec4(min((vShade * vUnlit.rgb * 255.0 * LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25) + uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb))) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
++    // reG2-3D (turn 387): the moving lights' part is kept apart from the ambient (the level's / sun's) part, so the
++    // sun's shape below can weight the light it actually gives — the 3D Shade does the same.
++    "        lampPart = vShade * vUnlit.rgb * 255.0 * LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25);\n"
++    "        vec3 ambPart = uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb));\n"
++    "        c = vec4(min((lampPart + ambPart) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
+     "    }\n"
+     "    else\n"
+     "    {\n"
      "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
      "    }\n"
      "    oColor = t * c;\n"
++    "    vec3 lampArt = t.rgb * lampPart / 255.0;\n"
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +    // The sun's shape and its shadow (SceneSunTerm in the shared core): the same numbers the 3D view lights its
 +    // world with, so a road or a roof is the same brightness in both views at any hour. 1.0 in the classic mode.
@@ -159,7 +179,10 @@ index b9bac5fdb..d6092d4f4 100644
 +    "        float sunNdl = 0.0;\n"
 +    "        float sunShadow = 1.0;\n"
 +    "        float shape = SceneSunTerm(wn, vWorld + vec3(0.0, 0.0, vCarLift), sunNdl, sunShadow);\n"
-+    "        oColor.rgb *= uSunColour * shape;\n"
++    // reG2-3D (turn 387): the sun's shape darkens only the light the sun gives (the ambient term); the moving
++    // lights' part keeps its own per-lamp shadows (SceneLampShadow in AddLight) — a shadow weighs the light it
++    // blocks.
++    "        oColor.rgb = uSunColour * (oColor.rgb * shape + lampArt * (1.0 - shape));\n"
 +    "        if (uWaterTile > 0.5)\n"
 +    "        {\n"
 +    "            oColor.rgb += SceneSpecular(wn, vWorld, normalize(uEye - vWorld), vec3(specTint), shininess, sunNdl,\n"
@@ -170,7 +193,7 @@ index b9bac5fdb..d6092d4f4 100644
      "    if (uAoDebug != 0 && vAo > 0.0) oColor.rgb = vec3(ao) * t.a;\n"
      "    if (PIXEL_LIT) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
      "    oShadow = vec4(0.0, 0.0, 0.0, oColor.a);\n"
-@@ -344,7 +420,8 @@ const char* kSceneFS =
+@@ -344,7 +430,8 @@ const char* kSceneFS =
      "        oShadow.a = max(oColor.r, max(oColor.g, oColor.b));\n"
      "        oColor.a = 0.0;\n"
      "    }\n"
@@ -180,7 +203,7 @@ index b9bac5fdb..d6092d4f4 100644
      "#endif\n"
      "}\n";
  
-@@ -456,6 +533,18 @@ const char* kAoBakeFS =
+@@ -456,6 +543,18 @@ const char* kAoBakeFS =
      "    oUp = vec4(Occlusion(p, z, x, y));\n"
      "}\n";
  
@@ -199,7 +222,7 @@ index b9bac5fdb..d6092d4f4 100644
  const s32 kMaxBatchVerts = 6 * 4096;
  const s32 kMaxLights = 256;
  // Ambient occlusion textures' units (0 is the batch's texture, 1 the bloom's): the baked sides and up volumes, and
-@@ -468,6 +557,12 @@ const s32 kLightGrid = 32;
+@@ -468,6 +567,12 @@ const s32 kLightGrid = 32;
  const s32 kLightCellUnit = 5;
  const s32 kLightIndexUnit = 6;
  const s32 kLightIndexWidth = 1024;
@@ -212,7 +235,7 @@ index b9bac5fdb..d6092d4f4 100644
  // The soft shadow mask's unit in the final pass (kComposeFS).
  const s32 kComposeShadowUnit = 7;
  const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
-@@ -581,7 +676,11 @@ GLRenderer::GLRenderer()
+@@ -581,7 +686,11 @@ GLRenderer::GLRenderer()
        mDownProgram(0), mBlurProgram(0), mComposeProgram(0), mVao(0), mVbo(0), mLightUbo(0), mSamplerNearest(0), mSamplerLinear(0),
        mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
        mOffsetX(0.5f - 1.0f / 2048.0f), mOffsetY(0.5f - 1.0f / 2048.0f), mSampleShift(1.0f / 1024.0f), mNumLights(0),
@@ -225,7 +248,7 @@ index b9bac5fdb..d6092d4f4 100644
        mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mDrawCalls(0), mUploads(0), mVertices(0)
  {
      memset(mScene, 0, sizeof(mScene));
-@@ -670,7 +769,9 @@ GLuint GLRenderer::CompileSceneProgram()
+@@ -670,7 +779,9 @@ GLuint GLRenderer::CompileSceneProgram()
      {
          const std::string fs = "#define MAX_LIGHTS " + std::to_string(tries[i]) + "\n#define LIGHT_GRID " +
                                 std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
@@ -236,7 +259,7 @@ index b9bac5fdb..d6092d4f4 100644
          const char* pError = "";
          static const char* const kDefines[kSceneCount] = {"",
                                                            "",
-@@ -736,10 +837,17 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -736,10 +847,17 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
          sp.mNumLights = gl.glGetUniformLocation(sp.mId, "uNumLights");
          sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
          sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
@@ -254,7 +277,7 @@ index b9bac5fdb..d6092d4f4 100644
          gl.glUseProgram(sp.mId);
          gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
      }
-@@ -762,6 +870,20 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -762,6 +880,20 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uAoUp"), kAoUpUnit);
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightCell"), kLightCellUnit);
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightIndex"), kLightIndexUnit);
@@ -275,7 +298,7 @@ index b9bac5fdb..d6092d4f4 100644
          }
          CreateLightGrid();
      }
-@@ -810,6 +932,9 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -810,6 +942,9 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
      gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
      gl.glEnableVertexAttribArray(10);
      gl.glVertexAttribPointer(10, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, face));
@@ -285,7 +308,7 @@ index b9bac5fdb..d6092d4f4 100644
  
      gl.glGenSamplers(1, &mSamplerNearest);
      gl.glGenSamplers(1, &mSamplerLinear);
-@@ -1570,6 +1695,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
+@@ -1570,6 +1705,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
  
  void GLRenderer::BeginScene()
  {
@@ -306,7 +329,7 @@ index b9bac5fdb..d6092d4f4 100644
      mStateValid = false;
      mHeatVerts.clear();
      mHeatDraws.clear();
-@@ -1578,6 +1717,9 @@ void GLRenderer::BeginScene()
+@@ -1578,6 +1727,9 @@ void GLRenderer::BeginScene()
  void GLRenderer::EndScene()
  {
      Flush();
@@ -316,7 +339,7 @@ index b9bac5fdb..d6092d4f4 100644
  }
  
  // Draws after this only inside the rectangle (logical pixels, top left origin, as Clear's), the whole frame again for
-@@ -1634,7 +1776,8 @@ void GLRenderer::CreateLightGrid()
+@@ -1634,7 +1786,8 @@ void GLRenderer::CreateLightGrid()
          gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
      }
      // Every light in every cell at most.
@@ -326,7 +349,7 @@ index b9bac5fdb..d6092d4f4 100644
      mLightCells.assign((size_t)kLightGrid * kLightGrid * 2, 0);
      mLightIndices.assign((size_t)kLightIndexWidth * rows, 0);
      gl.glActiveTexture(GL_TEXTURE0 + kLightCellUnit);
-@@ -1802,8 +1945,11 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
+@@ -1802,8 +1955,11 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
      // The baked volumes: a point every half block, the map's edges and the top of its levels included.
      const s32 grid[3] = {width * 2 + 1, height * 2 + 1, depth + 1};
      const bool resized = grid[0] != mAoGrid[0] || grid[1] != mAoGrid[1] || grid[2] != mAoGrid[2];
@@ -340,7 +363,7 @@ index b9bac5fdb..d6092d4f4 100644
      const s32 units[2] = {kAoSidesUnit, kAoUpUnit};
      for (s32 i = 0; i < 2; i++)
      {
-@@ -1832,6 +1978,35 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
+@@ -1832,6 +1988,35 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
          gl.glUniform1f(mUniBakeZ, (f32)z);
          DrawFullscreen();
      }
@@ -376,7 +399,7 @@ index b9bac5fdb..d6092d4f4 100644
      BindTarget();
  }
  
-@@ -1882,10 +2057,15 @@ void GLRenderer::ApplyState(u32 state, int smooth)
+@@ -1882,10 +2067,15 @@ void GLRenderer::ApplyState(u32 state, int smooth)
          gl.glUniform4f(sp.mLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
          gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
          gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
@@ -392,7 +415,7 @@ index b9bac5fdb..d6092d4f4 100644
      }
      if (!fresh && state == sp.mState)
      {
-@@ -1896,6 +2076,9 @@ void GLRenderer::ApplyState(u32 state, int smooth)
+@@ -1896,6 +2086,9 @@ void GLRenderer::ApplyState(u32 state, int smooth)
      if (mActiveScene == kSceneEnhanced)
      {
          gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
@@ -402,7 +425,7 @@ index b9bac5fdb..d6092d4f4 100644
      }
      if (state & RS_PIXEL_EXACT)
      {
-@@ -1948,6 +2131,11 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
+@@ -1948,6 +2141,11 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
          state |= RS_NO_TEXTURE;
          pTex = 0;
      }
@@ -414,7 +437,7 @@ index b9bac5fdb..d6092d4f4 100644
      if (pVerts[0].lit <= 0.5f)
      {
          state |= kStateUnlit;
-@@ -2030,6 +2218,27 @@ void GLRenderer::Flush()
+@@ -2030,6 +2228,27 @@ void GLRenderer::Flush()
          BindTarget();
          gl.glBindVertexArray(mVao);
          gl.glActiveTexture(GL_TEXTURE0);
@@ -442,7 +465,7 @@ index b9bac5fdb..d6092d4f4 100644
          mBoundScene = -1;
          mEpoch++;
      }
-@@ -2048,6 +2257,13 @@ void GLRenderer::Flush()
+@@ -2048,6 +2267,13 @@ void GLRenderer::Flush()
          {
              mBoundScene = program;
              gl.glUseProgram(mScene[program].mId);
