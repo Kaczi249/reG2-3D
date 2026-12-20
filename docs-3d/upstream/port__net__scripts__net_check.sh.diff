@@ -1,0 +1,16 @@
+diff --git a/port/net/scripts/net_check.sh b/port/net/scripts/net_check.sh
+index cf7b56cfc..47c0f0a30 100755
+--- a/port/net/scripts/net_check.sh
++++ b/port/net/scripts/net_check.sh
+@@ -27,8 +27,9 @@ done
+ cd "$(dirname "$0")/../../.."
+ ROOT=$PWD
+ BUILD=${BUILD:-$ROOT/build_mac} # BUILD=<cmake build folder>: another build
+-BIN=${BIN:-$BUILD/reg2.app/Contents/MacOS/reg2}
+-[ -x "$BIN" ] || BIN=$BUILD/reg2
++# reG2-3D: the binary is reG23D
++BIN=${BIN:-$BUILD/reG23D.app/Contents/MacOS/reG23D}
++[ -x "$BIN" ] || BIN=$BUILD/reG23D
+ GAME=${GAME:-$BUILD/game} # GAME=<a game folder>: one with data/
+ export GTA2_DIR=$GAME
+ OUT=$BUILD/net_check

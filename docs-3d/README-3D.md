@@ -17,7 +17,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 
 ## Hooks: what reG2-3D changes in existing upstream files
 
-The full register (79 modified upstream files at turn 325 — `python3 tools/repo/upstream_report.py` prints the current list — every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
+The full register (80 modified upstream files at turn 325 — `python3 tools/repo/upstream_report.py` prints the current list — every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
 [`UPSTREAM-3D.md`](UPSTREAM-3D.md); it is guarded by `python3 tools/repo/upstream_report.py --check`. The rule: **new
 code = a file in `Source/3D/`**; we touch an upstream file only where a hook must be in the middle (and then the
 change is usually 1–4 lines). A full tour of GTA III's camera (hez-gta-re3) and what of it would fit here is in

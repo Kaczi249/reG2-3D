@@ -1,0 +1,14 @@
+diff --git a/port/packaging/linux/reG2.metainfo.xml b/port/packaging/linux/reG2.metainfo.xml
+index 6c0e6c393..5652df0a3 100644
+--- a/port/packaging/linux/reG2.metainfo.xml
++++ b/port/packaging/linux/reG2.metainfo.xml
+@@ -25,7 +25,8 @@
+   </description>
+   <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+   <provides>
+-    <binary>reg2</binary>
++    <!-- reG2-3D (docs-3d/UPSTREAM-3D.md): the binary name is reG23D -->
++    <binary>reG23D</binary>
+   </provides>
+   <url type="homepage">@HOMEPAGE@</url>
+   <categories>

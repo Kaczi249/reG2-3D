@@ -36,10 +36,10 @@ Order of priority, if something has to be dropped during a difficult merge: firs
 `include` line), then the hooks in `Source/` (2–4 lines each), and last `settings.cpp`/`menu.cpp`/`twin_stick.cpp`
 (the CHASE CAMERA option and the 3D crosshair — these are ordinary port functions, not game code).
 
-## Changed upstream files (79)
+## Changed upstream files (80)
 
 The table below describes the hooks; the authoritative list with current line counts is always
-`python3 tools/repo/upstream_report.py` (79 files at turn 325: the `Source/` hooks, the port renderer/compat hooks,
+`python3 tools/repo/upstream_report.py` (80 files at turn 325: the `Source/` hooks, the port renderer/compat hooks,
 the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick/minimap/pause-menu hooks, the workflow triggers, the
 packaging scripts that carry the 3D assets and the `reG23D` binary name, and the upstream docs/netcode helper scripts
 that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
@@ -127,6 +127,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/packaging/server/reg2-server.bat` | 2 | server batch starts `reG23D-server.exe`. |
 | `port/packaging/smoke_test.sh` | 8 | smoke test runs the `reG23D` launcher and `reG23D-server`. |
 | `port/web/home/index.html` | 4 | download text names `reG23D.exe` / `./reG23D`. |
+| `port/resources.rc` | 1 | Windows version resource `OriginalFilename` is `reG23D.exe`. |
 
 Each of these files has a comment `reG2-3D (docs-3d/UPSTREAM-3D.md): …` at the change site — `--check` ensures that
 no hunk is left without a marker.

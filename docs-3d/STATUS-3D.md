@@ -11098,6 +11098,6 @@ documentation up to date with the code.
   are regenerated locally, and cross toolchains in `build/tools/` are Linux-built.
 - **Verified**: `sh tools/build3d.sh` produced `release/release-linux/reG23D`; `sh tools/build-release.sh windows`
   produced `release/release-windows/reG23D.exe`; shell/JSON/YAML syntax checks pass; `modelviewer` path resolution
-  unchanged; `python3 tools/repo/upstream_report.py --check` passes with 79 modified upstream files (90 fork-added
+  unchanged; `python3 tools/repo/upstream_report.py --check` passes with 80 modified upstream files (90 fork-added
   upstream files), no upstream file missing.
 

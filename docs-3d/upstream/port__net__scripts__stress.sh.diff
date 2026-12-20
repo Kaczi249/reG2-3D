@@ -1,0 +1,44 @@
+diff --git a/port/net/scripts/stress.sh b/port/net/scripts/stress.sh
+index bea338b3c..a150a0ee2 100755
+--- a/port/net/scripts/stress.sh
++++ b/port/net/scripts/stress.sh
+@@ -16,8 +16,9 @@ done
+ cd "$(dirname "$0")/../../.."
+ ROOT=$PWD
+ BUILD=${BUILD:-$ROOT/build_mac} # BUILD=<cmake build folder>: another build
+-BIN=${BIN:-$BUILD/reg2.app/Contents/MacOS/reg2}
+-[ -x "$BIN" ] || BIN=$BUILD/reg2
++# reG2-3D: the binary is reG23D
++BIN=${BIN:-$BUILD/reG23D.app/Contents/MacOS/reG23D}
++[ -x "$BIN" ] || BIN=$BUILD/reG23D
+ GAME=${GAME:-$BUILD/game} # GAME=<a game folder>: one with data/
+ export GTA2_DIR=$GAME
+ OUT=$BUILD/net_stress
+@@ -36,11 +37,14 @@ done
+ [ -x "$BIN" ] && [ -d "$GAME/data" ] || { echo "no build or game (see net_check.sh)"; exit 1; }
+ rm -rf "$OUT" && mkdir -p "$OUT"
+ # A copy, so building meanwhile doesn't touch it: on macOS the whole app, its libraries are in it
+-APP=${BIN%/Contents/MacOS/reg2}
++# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
++APP=${BIN%/Contents/MacOS/reG23D}
+ if [ "$APP" != "$BIN" ]; then
+-  cp -R "$APP" "$OUT/reg2.app" && BIN=$OUT/reg2.app/Contents/MacOS/reg2
++# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
++  cp -R "$APP" "$OUT/reG23D.app" && BIN=$OUT/reG23D.app/Contents/MacOS/reG23D
+ else
+-  cp "$BIN" "$OUT/reg2" && BIN=$OUT/reg2
++# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
++  cp "$BIN" "$OUT/reG23D" && BIN=$OUT/reG23D
+ fi
+ trap 'kill $(jobs -p) 2>/dev/null' EXIT
+ BASE=$((34000 + RANDOM % 1000))
+@@ -93,7 +97,8 @@ for n in $(seq 1 "$SERVERS"); do
+     if grep -q "crashed" "$f"; then
+       BAD=1
+       echo "  $name CRASHED: $(grep -m1 crashed "$f" | cut -c1-100)"
+-      grep -A12 "crashed" "$f" | grep -E "^ *[0-9]+ +reg2 |/reg2\(" | sed -n '2,5p' | sed -E 's/ +/ /g; s/^/      /' | cut -c1-120
++# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
++      grep -A12 "crashed" "$f" | grep -E "^ *[0-9]+ +reG23D |/reG23D\(" | sed -n '2,5p' | sed -E 's/ +/ /g; s/^/      /' | cut -c1-120
+       grep "net: crash state: the last updated" "$f" | sed 's/^/      /' | cut -c1-240
+     fi
+     if [ "$checks" != 0 ]; then

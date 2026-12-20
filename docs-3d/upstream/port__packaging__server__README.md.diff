@@ -1,0 +1,67 @@
+diff --git a/port/packaging/server/README.md b/port/packaging/server/README.md
+index a1c3cbb9a..00ec352b6 100644
+--- a/port/packaging/server/README.md
++++ b/port/packaging/server/README.md
+@@ -1,3 +1,4 @@
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binaries of the fork are named reG23D; the server package keeps reG23D-server* -->
+ # reG2 dedicated server
+ 
+ A dedicated server runs a reG2 network game, with no window, no sound and nobody playing on it. Players join it from
+@@ -13,11 +14,13 @@ the game.
+ 
+ ## Linux
+ 
+-The package (`reG2-server-linux-x86_64.tar.gz`, for x86_64 with glibc 2.29 or later) holds `reg2-server`, the start
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++The package (`reG2-server-linux-x86_64.tar.gz`, for x86_64 with glibc 2.29 or later) holds `reG23D-server`, the start
+ script with the settings at its top, and `bin/`, the program.
+ 
+ **The data files.** If you already have them, copy the files at the top of your GTA2 `data` folder into a `data`
+-folder next to `reg2-server`, or set `DATA` to the folder that holds them (Settings). Otherwise, here is an example that takes them out of the free release: install unshield
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++folder next to `reG23D-server`, or set `DATA` to the folder that holds them (Settings). Otherwise, here is an example that takes them out of the free release: install unshield
+ (`sudo apt install unshield`, `sudo dnf install unshield` or `sudo pacman -S unshield`), then in the server's folder:
+ 
+ ```bash
+@@ -42,27 +45,33 @@ find gta2-tmp/App_Executables/data -maxdepth 1 -type f -exec cp {} data/ \;
+ rm -r gta2-tmp GTA2INSTALLER.exe
+ ```
+ 
+-**Start it:** `./reg2-server`. Ctrl-C stops it.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++**Start it:** `./reG23D-server`. Ctrl-C stops it.
+ 
+ **The firewall**, if the machine has one: `sudo ufw allow 27920/udp`.
+ 
+-**Updating:** replace `bin/reg2` with the new package's. Your `data/` and the settings in `reg2-server` stay.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++**Updating:** replace `bin/reG23D` with the new package's. Your `data/` and the settings in `reG23D-server` stay.
+ 
+ ## Windows
+ 
+-The package (`reG2-server-windows-x64.zip`, for Windows 10 or later) holds `reg2-server.bat`, the start script with
+-the settings at its top, and `reg2-server.exe`, the program.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++The package (`reG2-server-windows-x64.zip`, for Windows 10 or later) holds `reG23D-server.bat`, the start script with
++the settings at its top, and `reG23D-server.exe`, the program.
+ 
+ **The data files.** Install the game (the free release's installer, or the reG2 game's own setup), then copy the files
+-at the top of its `data` folder, not its subfolders, into a `data` folder next to `reg2-server.bat`. Or set `DATA` to the folder that
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++at the top of its `data` folder, not its subfolders, into a `data` folder next to `reG23D-server.bat`. Or set `DATA` to the folder that
+ holds them (Settings): reG2's setup puts them in `%APPDATA%\reG2\data`, so `set DATA=%APPDATA%\reG2`.
+ 
+-**Start it:** double-click `reg2-server.bat`. Ctrl-C or closing its window stops it.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++**Start it:** double-click `reG23D-server.bat`. Ctrl-C or closing its window stops it.
+ 
+ **The firewall:** allow the server when Windows asks, on public networks too.
+ 
+-**Updating:** replace `reg2-server.exe` with the new package's. Your `data` folder and the settings in
+-`reg2-server.bat` stay.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++**Updating:** replace `reG23D-server.exe` with the new package's. Your `data` folder and the settings in
++`reG23D-server.bat` stay.
+ 
+ ## Open the port
+ 

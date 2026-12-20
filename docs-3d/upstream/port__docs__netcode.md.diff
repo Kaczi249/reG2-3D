@@ -1,0 +1,43 @@
+diff --git a/port/docs/netcode.md b/port/docs/netcode.md
+index f27bfd312..b10b6af4a 100644
+--- a/port/docs/netcode.md
++++ b/port/docs/netcode.md
+@@ -26,12 +26,14 @@ traffic and peds are 3 players' worth for everyone, and the respawns go round th
+ Build the port (`../README.md`), then from the game folder (or with `GTA2_DIR` pointing to one):
+ 
+ ```bash
+-./reg2 --server --map downtown-6p --players 4         # a dedicated server, headless (--window to watch it)
+-./reg2 --connect 127.0.0.1 --name me                   # play with the keyboard or a pad
+-./reg2 --connect 127.0.0.1 --name bot1 --bot hunter    # a bot client (GTA2_HEADLESS=1: no window)
++# reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D
++./reG23D --server --map downtown-6p --players 4         # a dedicated server, headless (--window to watch it)
++./reG23D --connect 127.0.0.1 --name me                   # play with the keyboard or a pad
++./reG23D --connect 127.0.0.1 --name bot1 --bot hunter    # a bot client (GTA2_HEADLESS=1: no window)
+ ```
+ 
+-On macOS the program is `reg2.app/Contents/MacOS/reg2`. Without `--server` or `--connect` the game starts at its frontend,
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++On macOS the program is `reG23D.app/Contents/MacOS/reG23D`. Without `--server` or `--connect` the game starts at its frontend,
+ where **Multiplayer** joins a server (below). The command line (`port/net/cmdline.cpp` lists every option):
+ 
+ | | Options |
+@@ -129,7 +131,8 @@ Hosting is running a server; the host plays as a client of it like everyone else
+ (version and commit: the 32 and 64-bit builds of one commit play together, whatever the system) and the same game data:
+ a join is turned away otherwise, with what differs on the network page (and printed with `--connect`).
+ 
+-1. **The host** starts a server: `./reg2 --server --map downtown-6p` (`--players`, `--maps` and the rest above). It has no
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++1. **The host** starts a server: `./reG23D --server --map downtown-6p` (`--players`, `--maps` and the rest above). It has no
+    window and prints its log; on Windows, where nothing shows it, add `--window` (closing the window ends it) or end it
+    in the Task Manager. The menu can't start one yet. Then it joins it like the others, at `127.0.0.1`. From the same
+    folder too: a server writes its own log (`reG2-server.log`) and never writes gta2_registry.ini, the client's settings.
+@@ -139,7 +142,8 @@ a join is turned away otherwise, with what differs on the network page (and prin
+    for players from the internet, public networks), Linux firewalls need a rule (`ufw allow 27920/udp`). The address to
+    give the others is the router's public address (what a "what is my IP" page shows); no NAT traversal or UPnP yet.
+ 3. **The others** join with the network page (start menu, **Multiplayer**: the address, a name, **Join game**) or
+-   `./reg2 --connect <address>`, with `:<port>` after the address for another port.
++<!-- reG2-3D (docs-3d/UPSTREAM-3D.md): binary name reG23D -->
++   `./reG23D --connect <address>`, with `:<port>` after the address for another port.
+ 
+ On a LAN nobody forwards anything: the others join at the host's LAN address (`ip addr`, `ipconfig`: 192.168.x.y), the
+ host's firewall still letting UDP 27920 in. A player whose name is taken, empty or longer than 15 characters plays under

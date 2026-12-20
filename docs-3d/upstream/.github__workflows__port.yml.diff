@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/port.yml b/.github/workflows/port.yml
-index 893a089fa..ed18c3420 100644
+index 893a089fa..5a16ab188 100644
 --- a/.github/workflows/port.yml
 +++ b/.github/workflows/port.yml
 @@ -5,10 +5,8 @@ name: Port
@@ -14,3 +14,27 @@ index 893a089fa..ed18c3420 100644
    workflow_dispatch:
  
  concurrency:
+@@ -98,10 +96,12 @@ jobs:
+         run: |
+           Z=$WORK/out/reG2-server-windows-x64.zip
+           unzip -l "$Z"
+-          for f in reg2-server.exe reg2-server.bat README.md; do
++          # reG2-3D (docs-3d/UPSTREAM-3D.md): the server package uses reG23D-server
++          for f in reG23D-server.exe reG23D-server.bat README.md; do
+               unzip -l "$Z" "reG2-server-windows-x64/$f" > /dev/null
+           done
+-          unzip -p "$Z" reG2-server-windows-x64/reg2-server.exe > "$RUNNER_TEMP/server.exe"
++          unzip -p "$Z" reG2-server-windows-x64/reG23D-server.exe > "$RUNNER_TEMP/server.exe" # reG2-3D binary
++
+           pe=$(od -An -tu4 -j60 -N4 "$RUNNER_TEMP/server.exe" | tr -d ' ')
+           [ "$(od -An -tu2 -j$((pe + 92)) -N2 "$RUNNER_TEMP/server.exe" | tr -d ' ')" = 3 ]
+ 
+@@ -207,7 +207,7 @@ jobs:
+           T=$(mktemp -d)
+           rc=0
+           GTA2_NO_SOUND=1 GTA2_NO_MESSAGEBOX=1 SDL_VIDEODRIVER=dummy GTA2_LOG_FILE=$T/dummy.log \
+-              "$WORK/build/reg2.app/Contents/MacOS/reg2" || rc=$?
++              "$WORK/build/reG23D.app/Contents/MacOS/reG23D" || rc=$? # reG2-3D binary
+           cat "$T/dummy.log"
+           [ $rc = 0 ]
+           grep -q "game files were not found" "$T/dummy.log"

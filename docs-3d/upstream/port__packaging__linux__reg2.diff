@@ -1,0 +1,41 @@
+diff --git a/port/packaging/linux/reg2 b/port/packaging/linux/reg2
+index e72b982a3..298c6e040 100755
+--- a/port/packaging/linux/reg2
++++ b/port/packaging/linux/reg2
+@@ -1,18 +1,18 @@
+ #!/bin/sh
+-# Starts the game (bin/reg2, 32 or 64-bit) after checking that the system has the libraries it needs.
++# reG2-3D: starts the game (bin/reG23D, 32 or 64-bit) after checking that the system has the libraries it needs.
+ HERE=$(dirname "$(readlink -f "$0")")
+-# The ELF class of bin/reg2: 1 for 32-bit, 2 for 64-bit.
+-if [ "$(od -An -tu1 -j4 -N1 "$HERE/bin/reg2" | tr -d ' ')" = 2 ]; then
++# The ELF class of bin/reG23D: 1 for 32-bit, 2 for 64-bit.
++if [ "$(od -An -tu1 -j4 -N1 "$HERE/bin/reG23D" | tr -d ' ')" = 2 ]; then
+     BITS=64
+     TAG="(libc6,x86-64)"
+     # The ELF machine: 183 for aarch64.
+-    [ "$(od -An -tu1 -j18 -N1 "$HERE/bin/reg2" | tr -d ' ')" = 183 ] && TAG="(libc6,AArch64)"
++    [ "$(od -An -tu1 -j18 -N1 "$HERE/bin/reG23D" | tr -d ' ')" = 183 ] && TAG="(libc6,AArch64)"
+ else
+     BITS=32
+     TAG="(libc6)"
+     if [ ! -e /lib/ld-linux.so.2 ]; then
+-        echo "reg2: this system has no 32-bit libraries (/lib/ld-linux.so.2 is missing)." >&2
+-        echo "reg2: $HERE/README.md lists the packages to install." >&2
++        echo "reG23D: this system has no 32-bit libraries (/lib/ld-linux.so.2 is missing)." >&2
++        echo "reG23D: $HERE/README.md lists the packages to install." >&2
+         exit 1
+     fi
+ fi
+@@ -36,8 +36,8 @@ if [ -z "$SERVER" ] && [ -n "$LDCONFIG" ] && CACHE=$("$LDCONFIG" -p 2> /dev/null
+     has libX11.so.6 libwayland-client.so.0 || missing="$missing X11 or Wayland (libX11.so.6, libwayland-client.so.0),"
+     has libpulse.so.0 libpipewire-0.3.so.0 libasound.so.2 || missing="$missing sound (libpulse.so.0, libasound.so.2),"
+     if [ -n "$missing" ]; then
+-        echo "reg2: $BITS-bit libraries not found:${missing%,}." >&2
+-        echo "reg2: $HERE/README.md lists the packages to install." >&2
++        echo "reG23D: $BITS-bit libraries not found:${missing%,}." >&2
++        echo "reG23D: $HERE/README.md lists the packages to install." >&2
+     fi
+ fi
+-exec "$HERE/bin/reg2" "$@"
++exec "$HERE/bin/reG23D" "$@"

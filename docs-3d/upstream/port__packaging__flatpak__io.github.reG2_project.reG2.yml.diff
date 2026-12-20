@@ -1,12 +1,24 @@
 diff --git a/port/packaging/flatpak/io.github.reG2_project.reG2.yml b/port/packaging/flatpak/io.github.reG2_project.reG2.yml
-index 3d4da63c0..c9cf770d0 100644
+index 3d4da63c0..5e4585a22 100644
 --- a/port/packaging/flatpak/io.github.reG2_project.reG2.yml
 +++ b/port/packaging/flatpak/io.github.reG2_project.reG2.yml
-@@ -66,6 +66,8 @@ modules:
+@@ -8,7 +8,8 @@ runtime-version: '26.08'
+ sdk: org.freedesktop.Sdk
+ sdk-extensions:
+   - org.freedesktop.Sdk.Extension.llvm22
+-command: reg2
++# reG2-3D (docs-3d/UPSTREAM-3D.md): the built binary is reG23D
++command: reG23D
+ 
+ # No --filesystem: the setup's file and folder choosers go through the portal, which grants access
+ # to what the player picks. The game's data is copied into the app's own data folder.
+@@ -65,7 +66,9 @@ modules:
+       - cmake -S port -B build -G Ninja -DCMAKE_TOOLCHAIN_FILE=$PWD/port/toolchain-linux64-clang.cmake
          -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_PREFIX_PATH=/app -DGTA2_UPDATE_CHECK=OFF
        - ninja -C build -j${FLATPAK_BUILDER_N_JOBS}
-       - install -Dm755 build/reg2 /app/bin/reg2
-+      # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside /app/bin/reg2
+-      - install -Dm755 build/reg2 /app/bin/reg2
++      - install -Dm755 build/reG23D /app/bin/reG23D
++      # reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside /app/bin/reG23D
 +      - cp -r build/assets /app/bin/assets
        - sh port/packaging/linux/install_desktop.sh /app build
        - install -Dm644 -t /app/share/doc/reG2 port/README.md

@@ -1,13 +1,23 @@
 diff --git a/port/packaging/appimage.sh b/port/packaging/appimage.sh
-index e67d00455..9fd9269a1 100755
+index e67d00455..97725f5a1 100755
 --- a/port/packaging/appimage.sh
 +++ b/port/packaging/appimage.sh
-@@ -15,6 +15,8 @@ llvm-strip --strip-all -R .comment -o "$A/usr/bin/reg2" "$B/reg2"
+@@ -11,12 +11,15 @@ A=$(mktemp -d)/AppDir
+ mkdir -p "$A/usr/bin" "$A/usr/lib" "$A/usr/share/doc/reG2"
+ 
+ # The game finds OpenAL Soft through its RPATH, $ORIGIN/../lib (build.sh).
+-llvm-strip --strip-all -R .comment -o "$A/usr/bin/reg2" "$B/reg2"
++# reG2-3D (docs-3d/UPSTREAM-3D.md): the built binary is reG23D
++llvm-strip --strip-all -R .comment -o "$A/usr/bin/reG23D" "$B/reG23D"
  llvm-strip --strip-unneeded -R .comment -o "$A/usr/lib/libopenal.so.1" "$B/libopenal.so.1"
- chmod 755 "$A/usr/bin/reg2"
+-chmod 755 "$A/usr/bin/reg2"
++chmod 755 "$A/usr/bin/reG23D"
  chmod 644 "$A"/usr/lib/*
-+# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside usr/bin/reg2
++# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside usr/bin/reG23D
 +[ -d "$B/assets" ] && cp -r "$B/assets" "$A/usr/bin/assets"
  
- printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/reg2" "$@"\n' > "$A/AppRun"
+-printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/reg2" "$@"\n' > "$A/AppRun"
++printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/reG23D" "$@"\n' > "$A/AppRun"
  chmod 755 "$A/AppRun"
+ sh "$HERE/linux/install_desktop.sh" "$A/usr" "$B"
+ ln -s "usr/share/applications/$APP_ID.desktop" "$A/$APP_ID.desktop"
