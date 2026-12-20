@@ -838,11 +838,12 @@ s32 TextColour(bool selected, bool dim)
     return dim ? (selected ? 0x5C1212 : 0x707070) : (selected ? 0xB72323 : 0xFFFFFF);
 }
 
-// The pages' text uses the frontend menu's own fonts (gFrontendNormalFont, selected gFrontendSelectedFont): the look
-// of the main menu, thinner and brighter than the score font. They are taller (21 px against the score font's 16), so
-// the pages draw them at kMenuFontScale to keep the line steps and rows where they were. Neither font has a '-', drawn
-// as a bar.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pages' text uses the frontend menu's own fonts (gFrontendNormalFont,
+// selected gFrontendSelectedFont): the look of the main menu, thinner and brighter than the score font. They are
+// taller (21 px against the score font's 16), so the pages draw them at kMenuFontScale to keep the line steps and
+// rows where they were. Neither font has a '-', drawn as a bar.
 const f32 kMenuFontScale = 16.0f / 21.0f;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the main menu's own font; TextAt scales it to the page format's height.
 s16 MenuFont()
 {
     return gFrontendNormalFont;
@@ -855,10 +856,13 @@ const f32 kDashY = 8;
 // Draws the text if asked; its width. Dim: half transparent, grey on the panel or the frontend's black.
 f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim, bool draw)
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the main-menu font is drawn and measured at kMenuFontScale; the other
+    // pages' fonts keep their size.
     const bool menuFont = font == MenuFont();
     const f32 fontScale = menuFont ? kMenuFontScale : 1.0f;
     const bool bars = GetCharWidthFromFontType(font, L'-') < 3;
-    // The main menu's selected font carries its own red art; the score font's selection is reddened by a palette remap.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the main menu's selected font carries its own red art; the score font's
+    // selection is reddened by a palette remap instead.
     if (selected && menuFont)
     {
         font = gFrontendSelectedFont;
@@ -877,6 +881,7 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
         pText += n;
         if (n && draw)
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): scaled glyph and advance for the main-menu font.
             DrawString(run, Fx(sLeft + (x + width * fontScale) * sScale), Fx(sTop + y * sScale), font, Fx(sScale * fontScale),
                        remap ? palette_types_enum::font_remaps_8 : palette_types_enum::sprites_2, remap ? kRedRemap : 0,
                        dim ? 1 : 0, dim ? 12 : 0);
@@ -886,6 +891,7 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
         {
             if (draw)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): the '-' bar follows the same scale.
                 Rect(x + (width + 1) * fontScale, y + kDashY * fontScale, x + (width + kDashWidth - 1) * fontScale,
                      y + (kDashY + 2) * fontScale, TextColour(selected, dim));
             }
@@ -893,6 +899,7 @@ f32 TextAt(const wchar_t* pText, f32 x, f32 y, s16 font, bool selected, bool dim
             pText++;
         }
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the width is returned at the same scale the glyphs were drawn at.
     return width * fontScale;
 }
 
