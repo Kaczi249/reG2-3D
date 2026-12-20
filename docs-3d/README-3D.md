@@ -36,11 +36,13 @@ Summary by area:
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
-The gameplay pause menu replaces the old panel with a full-screen black layout and a compact, centered row of tabs:
-`LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The header and tabs have no surrounding frames or decorative
-rules; the selected tab and menu item are indicated by text colour. Left/right switches tabs, up/down moves within a
-tab, Enter opens the selected page, and Escape backs out or resumes. `BRIEF`, `MAP`, and `STATS` show their content
-directly without an extra Enter; the map is constrained to the area above the tab row. The menu uses reG2's own
+The gameplay pause menu replaces the old panel with a full-screen black layout and six tabs in a centred 3×2 grid:
+`LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the
+header and tabs have no surrounding frames or decorative rules. The root page's actions are centred in the open area
+above the tabs. Left/right switches tabs, up/down moves within a tab, Enter opens the selected page, and Escape backs
+out or resumes. A bottom-right legend follows the last input device, showing keyboard keys, controller glyphs, or
+touch controls. `BRIEF`, `MAP`, and `STATS` show their content directly without an extra Enter; the map is constrained
+to the area above the tab grid. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
 pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
 games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
@@ -807,7 +809,9 @@ pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `R
 god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; `REG2_3D_VULKANFRAME=1`
 (turn 289, with `REG2_3D_VULKAN=1`) renders the Vulkan picture every frame and composites it into the game's target in
 place of the GL 3D picture — the composed `shot` then shows the Vulkan frame, and `REG2_3D_VULKANFRAMEDBG=1` logs
-each frame's result and each shot's time (`shot WxH … ms (readback … ms)`). Since turn 306 that path is **one
+each frame's result and each shot's time (`shot WxH … ms (build …, gpu …, readback …)`, plus the build's steps — the
+readback now lives in cached host memory, turn 309, and the picture is uploaded without a flipped copy). Since turn 306
+that path is **one
 renderer at a time**: the GL 3D passes still walk the world, models and sprites to feed the capture, but nothing is
 rasterised on GL — no world, no model or sprite cards, no sky, no GL post pass and no Compose (`VulkanOnly()`), and
 the GL shadow maps are not cleared; `REG2_3D_VULKANBOTH=1` restores the both-renderers mode for an A/B):

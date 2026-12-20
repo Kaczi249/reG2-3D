@@ -211,8 +211,22 @@ bool CreateReadback(unsigned int bytes, VkBuffer* pBuffer, VkDeviceMemory* pMemo
     VkMemoryAllocateInfo allocate = {};
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.allocationSize = requirements.size;
-    allocate.memoryTypeIndex =
-        MemoryType(requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    // Turn 307: the CPU reads this buffer every frame (14.7 MB at 2560x1440) and an uncached host heap costs 25-32 ms
+    // of the shot. Prefer HOST_CACHED host memory; fall back to the plain host pair when the device has none.
+    allocate.memoryTypeIndex = MemoryType(requirements.memoryTypeBits,
+                                          VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_CACHED_BIT |
+                                              VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    if (allocate.memoryTypeIndex == 0xFFFFFFFFu)
+    {
+        allocate.memoryTypeIndex = MemoryType(
+            requirements.memoryTypeBits, VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT);
+    }
+    if (getenv("REG2_3D_VULKANFRAMEDBG") && allocate.memoryTypeIndex < sMemory.memoryTypeCount)
+    {
+        const VkMemoryType& type = sMemory.memoryTypes[allocate.memoryTypeIndex];
+        fprintf(stderr, "[vk3d] readback %u bytes, memory type %u (flags 0x%x), heap %u\n", bytes,
+                allocate.memoryTypeIndex, static_cast<unsigned int>(type.propertyFlags), type.heapIndex);
+    }
     if (allocate.memoryTypeIndex == 0xFFFFFFFFu ||
         sVk.vkAllocateMemory(sDevice, &allocate, nullptr, pMemory) != VK_SUCCESS)
     {
@@ -2350,6 +2364,16 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     // REG2_3D_VULKANFRAMEDBG: how long one shot takes and how much of it is the readback the shared-image hand-off
     // (docs-3d/VULKAN-3D.md, V5) would remove.
     const auto shotStart = std::chrono::steady_clock::now();
+    // Under REG2_3D_VULKANFRAMEDBG each step of the build logs its running total, so the next cache is picked from
+    // numbers.
+    auto stamp = [&](const char* pName) {
+        if (!getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            return;
+        }
+        fprintf(stderr, "[vk3d]   build %-16s %.2f ms\n", pName,
+                std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shotStart).count());
+    };
     const int tileCount = PortWorld3D::VulkanTileCount();
     const int batchCount = PortWorld3D::VulkanBatchCount();
     if (batchCount <= 0)
@@ -2667,6 +2691,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         return false;
     }
 
+    stamp("targets");
     // The captured casters need the depth-only render pass (no shadow maps, nothing to cast into).
     const bool haveCasterModels = casterModelCount > 0 && o.mShadowRenderPass != VK_NULL_HANDLE;
     const bool haveCasterSprites = casterSpriteCount > 0 && o.mShadowRenderPass != VK_NULL_HANDLE;
@@ -2835,6 +2860,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             return false;
         }
     }
+    stamp("world pipelines");
     // V4: the post pass. Its inputs are the colour image the world pass wrote and the depth image; its target is a
     // second colour image that is then read back (the `vkpost` command).
     if (params.mWithPost)
@@ -3109,6 +3135,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
     }
 
+    stamp("model+sprite ppl");
     // The frame block and the two light tables as uniform buffers.
     const unsigned int frameBytes = static_cast<unsigned int>(sizeof(params.mFrame));
     const unsigned int dynBytes =
@@ -3680,6 +3707,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             }
         }
     }
+    stamp("buffers");
     // The captured textures (the model program's and the sprite program's share one table) as Vulkan images.
     if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
     {
@@ -3700,6 +3728,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         }
     }
 
+    stamp("model textures");
     // One descriptor set per tile plus one that samples the dummy; the other descriptors are the same in all of them.
     // The shadow pass has the same number of sets under its own layout (dynamic frame buffer), and the model pass
     // one set per distinct five-texture tuple, so the pool holds all three families.
@@ -4189,6 +4218,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     commandInfo.commandPool = sPool;
     commandInfo.level = VK_COMMAND_BUFFER_LEVEL_PRIMARY;
     commandInfo.commandBufferCount = 1;
+    stamp("sets+textures");
+    // REG2_3D_VULKANFRAMEDBG: the shot's three parts — building the pipelines and descriptor sets, the GPU work, the
+    // readback — so the next optimisation is picked from numbers (V5's persistent pipelines are the build term).
+    const auto buildDone = std::chrono::steady_clock::now();
     if (sVk.vkAllocateCommandBuffers(sDevice, &commandInfo, &o.mCommands) != VK_SUCCESS)
     {
         Log("world command buffer failed");
@@ -4676,6 +4709,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         Log("world submit failed");
         return false;
     }
+    const auto gpuDone = std::chrono::steady_clock::now();
     if (freshTiles)
     {
         // The uploads were submitted: the cached textures no longer need their staging buffers.
@@ -4730,8 +4764,11 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shotStart).count();
         const double readMs =
             std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readbackStart).count();
-        fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (readback %.2f ms)\n", width, height,
-                params.mReflectionMode ? " reflection" : "", totalMs, readMs);
+        const double buildMs =
+            std::chrono::duration<double, std::milli>(buildDone - shotStart).count();
+        const double gpuMs = std::chrono::duration<double, std::milli>(gpuDone - buildDone).count();
+        fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (build %.2f, gpu %.2f, readback %.2f)\n", width, height,
+                params.mReflectionMode ? " reflection" : "", totalMs, buildMs, gpuMs, readMs);
     }
     return ok;
 }

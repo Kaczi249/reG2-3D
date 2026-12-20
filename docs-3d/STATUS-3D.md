@@ -10411,3 +10411,43 @@ bigger than the wheel.
 Verification: all 83 models rebuilt; `carcheck.py` 83 cars 0 flagged (the tyre column included); `audit_car_models.py`
 the same 8 pre-existing trailer overhangs; hidden game at API 4601, test car shots for 0/11/36/42/46/68 (wheels sit in
 tight arches, no dark disc, no eyebrow lip); `modelsheet.py` geometry views for 0/68/11/54/63/6.
+
+## Turn 309 — the Vulkan readback in cached host memory: the 3D frame 82 → 56 ms
+
+With one renderer at a time (turn 306) the frame is the two Vulkan shots: the colour shot and the water mirror's
+reflection shot. `REG2_3D_VULKANFRAMEDBG=1` now prints each shot's parts — `shot WxH … ms (build A, gpu B, readback C)`
+plus the running build total after each step (`build targets / world pipelines / model+sprite ppl / buffers /
+model textures / sets+textures`). Measured at 2560×1440: main shot 44.7–55.9 ms of which **readback 24.6–32.5 ms**,
+reflection shot 21.2–23.8 ms.
+
+**The readback was the frame.** `CreateReadback` asked for `HOST_VISIBLE | HOST_COHERENT` memory — on this machine that
+is the uncached host heap, and reading 14.7 MB of it cost 25–32 ms (≈ 500 MB/s). It now asks for
+`HOST_VISIBLE | HOST_CACHED | HOST_COHERENT` first and falls back to the old pair only when the device has no cached
+host type (`REG2_3D_VULKANFRAMEDBG=1` logs the chosen memory type: here type 5, flags 0xe). Readback 24.6–32.5 →
+**2.0–2.9 ms**.
+
+**One less full-frame copy.** `CompositeVulkanFrame` built a row-flipped 14.7 MB copy of the readback every frame
+because the present draw mirrored the quad (`uFlipY = -1`) like `Compose` does for the GL target. The readback is the
+GL picture row for row, so the texture is now uploaded straight from it and the quad is mirrored instead
+(`uFlipY = +1`) — same picture, no copy, no 14.7 MB scratch buffer.
+
+Verified (hidden game at 2560×1440, `REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`, `tp 84.5 243.4 yaw 4.33 dist 4.0`,
+`REG2_3D_HOUR=13.5`): `shot` of the Vulkan-only frame vs `REG2_3D_VULKANBOTH=1` **0.013/255 mean, 0.01 % > 8**
+(the same residue as before the change, motion-blur timing between two runs) and the picture is the right way up;
+the 2D view unchanged.
+
+| per 3D frame (2560×1440) | t306 | t309 |
+|---|---|---|
+| colour shot | 44.7–55.9 ms (readback 24.6–32.5) | 21.3–24.6 ms (build ~10, gpu ~10, readback 2–2.9) |
+| reflection shot (1280×720) | 21.2–23.8 ms | ~20 ms (build ~10.6, gpu ~9.4) |
+| frame period / fps | 81–85 ms / 12 fps | **54–57 ms / 17–18 fps** |
+
+**What the build split says about the next item** (it is no longer the readback): per shot — targets 0.1 ms, world
+pipelines 0.3 ms, model+sprite pipelines 0.6 ms, **buffers ~2.5–7 ms** (the captured model meshes re-converted and
+re-uploaded into one concatenated buffer, the caster lists, the UBO slices), **captured model textures ~2–6 ms**
+(every texture the GL path uploaded is created and uploaded again as a Vulkan image each shot), descriptor sets
+~0.5 ms. So the next step is a persistent asset cache (one Vulkan image per captured texture keyed by its registry
+entry, one vertex/index buffer per model mesh instead of the per-shot concatenation), then the shadow maps rendered
+once per frame (measured: turning the Vulkan shadow maps off with `REG2_3D_NOSHADOWMAPS=1` takes the colour shot
+45.5 → 39.7 ms and the reflection shot 19.5 → 15.7 ms), then the shared-image hand-off (now worth ~2 ms of readback
+plus the 14.7 MB upload, so it has dropped down the list).

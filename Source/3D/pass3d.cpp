@@ -3318,7 +3318,6 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     const GLFuncs& gl = Funcs();
     const int w = sWidth;
     const int h = sHeight;
-    const size_t stride = static_cast<size_t>(w) * 4;
     if (!sVkFrameTex)
     {
         gl.glGenTextures(1, &sVkFrameTex);
@@ -3334,15 +3333,10 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
         sVkFrameTexW = w;
         sVkFrameTexH = h;
     }
-    // The readback is top-down (the Vulkan image's own row order); the GL 3D target this replaces is bottom-up, so
-    // the upload is flipped row for row and the present draw below then treats the two targets alike.
-    std::vector<unsigned char> flipped(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
-    for (int y = 0; y < h; y++)
-    {
-        memcpy(&flipped[static_cast<size_t>(y) * stride],
-               &sVkFramePixels[static_cast<size_t>(h - 1 - y) * stride], stride);
-    }
-    gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &flipped[0]);
+    // Turn 307: the readback is the GL picture row for row (the world vertex shader negates the clip Y), so the upload
+    // goes straight from it and the present draw mirrors the quad (uFlipY +1) instead of a flipped copy of the whole
+    // frame being built every frame (14.7 MB at 2560x1440).
+    gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, w, h, GL_RGBA, GL_UNSIGNED_BYTE, &sVkFramePixels[0]);
     // The frame the game draws into, drawn the way Compose draws the GL 3D target.
     pRenderer->FlushPending();
     pRenderer->BindSceneTarget();
@@ -3355,7 +3349,8 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     gl.glUseProgram(sPresentProgram.mId);
     gl.glUniform1i(pImage, 0);
-    gl.glUniform1f(pFlip, -1.0f);
+    // uFlipY +1: the quad carries the mirror, the rows are uploaded as they came back (see the upload above).
+    gl.glUniform1f(pFlip, 1.0f);
     gl.glBindSampler(0, 0);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);

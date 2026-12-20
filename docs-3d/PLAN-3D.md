@@ -291,3 +291,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the radius; was halved and clamped to 0.90 = no effect) within ±15 %, `ARCH_RADIUS` 1.30 → 1.10, the `arch_liner`
   drum margin 18–50 mm → 7–16 mm, the arch-lip flare 42 mm → 22 mm, one-box `wheel_scale` van 1.30 / bus 1.15 → 1.0;
   83 models rebuilt, carcheck 83/0, hidden-game shots on 0/11/36/42/46/68.
+- 309: centre the pause root and its page title, split the larger `LOAD`/`BRIEF`/`MAP`/`STATS`/`OPTIONS`/`GAME`
+  labels into two rows with matching click areas, and replace the old top text with a bottom-right legend that follows
+  keyboard, gamepad, or touch input; build and hidden-game checks at desktop and compact resolutions.
+- 309: Vulkan readback in cached host memory (HOST_VISIBLE|HOST_CACHED|HOST_COHERENT, fallback to the old pair) —
+  24.6-32.5 ms -> 2.0-2.9 ms — and the composite uploads the readback straight (`uFlipY +1`, no 14.7 MB flipped copy);
+  frame 82 -> 56 ms, 12 -> 17-18 fps. `REG2_3D_VULKANFRAMEDBG=1` now prints build/gpu/readback and the build steps:
+  the build (~10 ms a shot) is the captured model buffers and textures, not pipelines.

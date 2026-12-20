@@ -609,15 +609,28 @@ loop ever read. Now the GL 3D passes only walk the frame.
 
 ### What is left
 
-`REG2_3D_VULKANFRAMEDBG=1` now times each shot (`[vk3d] shot WxH … ms (readback … ms)`). One 3D frame at 2560×1440:
-main shot 44.7–55.9 ms of which **readback 24.6–32.5 ms**, reflection shot 21.2–23.8 ms at 1280×720, plus the row flip
-and `glTexSubImage2D` of 14.7 MB. The GL 3D path runs the same scene at 144 fps (6.9 ms), so the Vulkan frame path is
-12 fps until the next items land:
+`REG2_3D_VULKANFRAMEDBG=1` times each shot (`[vk3d] shot WxH … ms (build A, gpu B, readback C)`) and each step of the
+build (`[vk3d]   build targets / world pipelines / model+sprite ppl / buffers / model textures / sets+textures`).
 
-1. **shared image instead of readback** — `VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
-   `AHardwareBuffer` → EGL image on Android, NT handle on Windows; readback stays as the fallback;
+**Turn 309 took the readback out of the frame:** `CreateReadback` asked for `HOST_VISIBLE | HOST_COHERENT` (uncached
+host heap here) and reading 14.7 MB of it cost 24.6–32.5 ms; it now prefers `HOST_VISIBLE | HOST_CACHED |
+HOST_COHERENT` (falls back to the old pair), **2.0–2.9 ms**, and `CompositeVulkanFrame` uploads the readback straight
+with `uFlipY = +1` instead of building a flipped 14.7 MB copy. One 3D frame at 2560×1440 went 81–85 → **54–57 ms**
+(12 → 17–18 fps): colour shot 21.3–24.6 ms (build ~10, gpu ~10, readback 2–2.9), reflection shot ~20 ms (build ~10.6,
+gpu ~9.4). The GL 3D path runs the same scene at 144 fps (6.9 ms).
+
+Where the remaining time is, in order:
+
+1. **the build, ~10 ms a shot (≈ 20 ms a frame)** — not the pipelines (targets 0.1, world pipelines 0.3, model+sprite
+   pipelines 0.6 ms) but the captured assets: the model meshes re-converted into one concatenated vertex/index buffer
+   every shot, the caster lists, the UBO slices (buffers ~2.5–7 ms) and every captured texture created and uploaded as
+   a Vulkan image again (model textures ~2–6 ms), descriptor sets 0.5 ms. Fix: one Vulkan image per captured texture
+   keyed by its registry entry in `vk_models.cpp`, one vertex/index buffer per (model, mesh) instead of the per-shot
+   concatenation, persistent UBOs re-filled per shot;
 2. **shadow maps once per frame** — the reflection shot re-renders the far and near sun maps and the lamp atlas the
-   colour shot renders again (that is the 21 ms reflection shot);
-3. **persistent pipelines, descriptor sets and shadow framebuffers** across frames instead of per `WorldShot`;
+   colour shot renders again (`REG2_3D_NOSHADOWMAPS=1`: colour shot 45.5 → 39.7 ms, reflection 19.5 → 15.7 ms);
+3. **shared image instead of readback** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
+   `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — now worth ~2 ms of readback plus the 14.7 MB
+   `glTexSubImage2D`;
 4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired — the capture's GL draw loop (models,
    sprites, casters) is the last piece of GL the 3D view still needs.
