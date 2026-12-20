@@ -3602,7 +3602,7 @@ void Hud::DrawGui()
 #if defined(GTA2_PORT)
         // Port: the in-game pause menu that Escape or the pad's Start opens.
         PortPauseMenu::Draw();
-        // reG2-3D: the GTA2-styled page header is a separate layer over the original pause menu.
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the GTA2-styled page header is a separate layer over the original pause menu.
         PortPauseMenuGta2::Draw();
 #endif
     }
