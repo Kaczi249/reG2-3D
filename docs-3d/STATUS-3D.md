@@ -11584,3 +11584,42 @@ documentation up to date with the code.
   the GL 3D shader text), plus the `gl*` test commands.
 - **Docs**: `VULKAN-3D.md` (turn 342 paragraph, queue item 4, handoff state), `README-3D.md`
   (`REG2_3D_VKSHADOWDUMP`), `PLAN-3D.md`, open item 21.
+
+## Turn 343 — glass is its own layer on every car; the Schmidt's canopy reshaped to the sprite glass and split on its lift doors
+
+- **What was wrong.** On the Schmidt (36) — and the Stinger (46), Bug/Big Bug (8, 38), Truck Cab (63, 64) and the cab-box
+  cabs (7, 17, 21, 41, 58, 69, 76, 79) — the windows were painted onto the body's own faces (`cabin_material` /
+  `body_material` returning `GLASS` / `DOOR_GLASS`), so glass had no layer of its own and its outline followed the coarse
+  loft rings. The Schmidt's canopy was also shorter and narrower than the sprite's glass: it opened at art row 25 as a
+  wide flat edge (the sprite's windscreen arch opens at row 15) and started tapering at row 58 (the sprite's side glass
+  holds full width to the rear window, row 75), and its rear window was too narrow for the glass the texture draws at
+  rows 80..86. The glass split also used the face normal's side (`door_at(n.x, z)`), so glass faces near the centre line
+  stayed `car_glass` while the door opened, and the canopy paint over a lifting door stayed behind.
+- **Separate glass layer everywhere.** `build_car.py` now keeps every cabin/dome/cab body as `PAINT` (the sprite texture
+  goes on it) and lays its windows as sheets of their own (`car_glass`, `car_glass_door_<n>`, no texture):
+  - **Schmidt (36)** — `add_canopy_glass_panel()` (new, module scope) lays pane strips on the `arch_section` dome from
+    `inner_at(z)` to `outer_at(z)`: stripe 0.15 of the canopy plan half width, glass to the dome edge (0.99), rows 15..75;
+    the full-width rear window (rows 75..86) is two halves split on the centre line (`round_inner=False`, straight seam)
+    with rounded outer corners. Panes are cut on the door spans: inside a door a pane is `car_glass_door_<n>` and the
+    canopy faces over the door are that door's paint (`cabin_material`), so a lift door carries its glass and its half of
+    the roof. Canopy stations: front row 15 (quarter sphere to row 34, plan 0.12..1.0 of `kFull`), barrel to row 74,
+    cone from row 74 to the tail (`canopy_front`/`dome_top`/`barrel_end` in the `teardrop` block).
+  - **Stinger (46)** — `glass_panels` now includes the bubble; screens via `add_screen_glass_panel(..., wide=True)` (the
+    new `wide` flag reads the arch's widest point instead of `pts[-2][0]`, which on an arch is only the last near-top
+    sample), side windows via `add_side_glass_panel` (door panes `car_glass_door_<n>`, gaps `car_glass`).
+  - **Bug / Big Bug (8, 38)** — `build_beetle` dome all paint; screens via `add_screen_glass_panel(..., wide=True)` with
+    `beetle_allow` (`dome_section` adapter), door windows via `add_side_glass_panel` clipped by `pillar_z`.
+  - **Cab-box cabs (7, 17, 21, 41, 58, 69, 76, 79)** and **Truck Cab / SX (63, 64)** — `cab_material` no longer returns
+    glass; side windows are `add_side_glass_panel` panes (`win_z0..win_z1` minus doors for `car_glass`, each door span
+    for `car_glass_door_<n>`; tractor: window band t 0.22..0.52 and 0.58..0.90 outside the doors).
+  - `wall_y_at()` clamps x to the section's widest point (was `pts[-2][0]`); screen callers still clamp to the lid edge
+    themselves, so the rounded-section cars are unchanged.
+- **Rebuild and checks.** All 83 car models rebuilt (0 failures). 14 differ from t339 (`+3 788` triangles over the fleet,
+  e.g. Bug 7 110 → 7 742, Stinger 5 242 → 5 634, Schmidt 6 566 → 7 810); `tools/audit/carcheck.py` **83 cars, 0 flagged**;
+  `tools/audit/audit_car_models.py` 8/83 overhangs (unchanged); `modelsheet.py` for 36 (with `--doors`), 46, 8, 38, 63,
+  64, 41, 58, 7, 17, 21, 69 shows the glass panes on the painted bodies and door glass travelling with the door.
+  In-game (hidden, TESTCAR 36/46/8/63/41, TESTSKIN from the spec): glass reads dark and untextured, Schmidt's doors
+  (TESTDOORS 0.8) carry their canopy half and glass.
+- **Reference (user image, "GTA 2 vehicle 3D modeling specification"):** centre roof stripe, split windscreen/side panes
+  with a crossbar, full-width rear window — the new Schmidt layout follows it.
+- **Docs**: `README-3D.md` (Schmidt roof bullet, glass-layer bullet), `PLAN-3D.md`.

@@ -982,10 +982,11 @@ def wall_x_at(pts, y):
 
 def wall_y_at(pts, x):
     """The height of a wall polyline at half width x, read from the centre line outwards over the lid."""
-    # Past the lid's own edge there is no surface to read: the panel's own half width has to be clamped to the wall's
-    # first, or a row that reaches past a tapered nose or tail falls to the bottom of the section and the glass folds
-    # over itself.
-    ax = min(abs(x), pts[-2][0])
+    # Past the wall's widest point there is no surface to read: the panel's own half width has to be clamped to the
+    # wall's first, or a row that reaches past a tapered nose or tail falls to the bottom of the section and the glass
+    # folds over itself. On a rounded section the widest point is the shoulder; the lid edge the screen callers clamp
+    # to stays their own `pts[-2][0]`.
+    ax = min(abs(x), max(q[0] for q in pts))
     prev = pts[-1]
     for k in range(len(pts) - 1, 0, -1):
         cur = pts[k - 1]
@@ -1098,9 +1099,11 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
         add_glass_panel(grid, material, (side, 0.0, 0.0))
 
 
-def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False):
+def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
+    `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
+    `pts[-2][0]` (a rounded section with a flat crown).
 
     `warp(x, z)` sets a row back along z (the windscreen's bowed front edge). `follow` re-reads the body at the
     moved z for the vertex's height: a body whose loft was warped with the same function (build_threebox) arrives
@@ -1111,6 +1114,10 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     # bends at every station, and a row that straddles a bend is a chord under the body's own surface.
     zs = sorted(set([z0 + span * t for t in (0.0, 0.05, 0.14, 0.30, 0.50, 0.70, 0.86, 0.95, 1.0)]
                     + [st[0] for st in stations if z0 + 1e-6 < st[0] < z1 - 1e-6]))
+
+    def edge_of(pts):
+        return max(q[0] for q in pts) if wide else pts[-2][0]
+
     # The columns are the lid's own vertices, gathered over every row of the panel: a van's nose has its lid vertex
     # only out at the edge on one station and none near the middle on the next, so a panel that took its columns
     # from one mid row alone came out with the two edge columns and a straight chord between them. That chord lies
@@ -1118,18 +1125,21 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     # The columns are kept as shares of the pane's own half width, so every row has the same count and the middle
     # column follows the crown; the two thirds between are there because the body's own lid facet is a twisted quad
     # (its edge drops faster than its crown) and one bilinear span across it sits a hair under the facet's diagonal.
-    shares = {0.34, 0.67, 1.0}
-    for z in zs:
-        pts = wall_polyline(stations, section_of, z)
-        # The pane can be no wider than the lid it lies on: a body whose nose or tail tapers (a van's, a bus's) is
-        # narrower there than the planned width says.
-        allow = max(1e-4, min(allow_at(z), pts[-2][0]))
-        shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
-    shares = sorted(min(1.0, f) for f in shares)
+    if wide:
+        shares = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+    else:
+        col_shares = {0.34, 0.67, 1.0}
+        for z in zs:
+            pts = wall_polyline(stations, section_of, z)
+            # The pane can be no wider than the lid it lies on: a body whose nose or tail tapers (a van's, a bus's)
+            # is narrower there than the planned width says.
+            allow = max(1e-4, min(allow_at(z), edge_of(pts)))
+            col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
+        shares = sorted(min(1.0, f) for f in col_shares)
     grid = []
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
-        allow = max(1e-4, min(allow_at(z), pts[-2][0]))
+        allow = max(1e-4, min(allow_at(z), edge_of(pts)))
         vals = [f * allow for f in shares]
         row = []
         for x in [-v for v in reversed(vals)] + [0.0] + vals:
@@ -1147,6 +1157,53 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
             row.append((x, y, zz))
         grid.append(row)
     add_glass_panel(grid, material, (0.0, 1.0, 0.0))
+
+
+def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
+                           round_inner=True):
+    """A glass pane laid on a domed greenhouse (the Schmidt's teardrop canopy, the Stinger's bubble): rows along z
+    between z0..z1, columns across |x| between `inner_at(z)` and `outer_at(z)` (both clamped to the section's own
+    widest point, where the dome turns down into its flank). The dome stays painted underneath, so the glass is its
+    own layer and wears no sprite texture; `corner` rounds the pane's two z ends in plan, `side` mirrors it.
+    `round_inner=False` keeps the centre edge straight (one half of a full-width window split at the centre line, so
+    the two halves make one pane with rounded outer corners instead of a notch down the middle)."""
+    span = max(1e-4, z1 - z0)
+    zs = sorted(set([z0 + span * t for t in (0.0, 0.10, 0.22, 0.36, 0.52, 0.70, 0.86, 1.0)]
+                    + [st[0] for st in stations if z0 + 1e-6 < st[0] < z1 - 1e-6]))
+    if len(zs) > 14:
+        step = (len(zs) - 1) / 13.0
+        zs = sorted(set(zs[int(round(i * step))] for i in range(14)) | {z0, z1})
+    rows = []
+    for z in zs:
+        pts = wall_polyline(stations, section_of, z)
+        half = max(q[0] for q in pts)
+        x_in = clamp(inner_at(z), 0.0, half)
+        x_out = clamp(outer_at(z), 0.0, half)
+        if x_out - x_in < 1e-4:
+            continue
+        if corner > 1e-6:
+            if round_inner or x_in > 1e-6:
+                mid, hw = (x_in + x_out) * 0.5, (x_out - x_in) * 0.5
+                edge = min(z - z0, z1 - z)
+                allow = glass_round_allow(hw, min(corner, span * 0.45), edge, span)
+                x_in, x_out = max(0.0, mid - allow), mid + allow
+            else:
+                edge = min(z - z0, z1 - z)
+                allow = glass_round_allow(x_out, min(corner, span * 0.45), edge, span)
+                x_out = allow
+        if x_out - x_in < 1e-4:
+            continue
+        rows.append((z, x_in, x_out))
+    grid = []
+    for z, x_in, x_out in rows:
+        pts = wall_polyline(stations, section_of, z)
+        row = []
+        for share in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+            x = x_in + (x_out - x_in) * share
+            row.append((side * x, wall_y_at(pts, x), z))
+        grid.append(row)
+    if len(grid) >= 2:
+        add_glass_panel(grid, material, (0.0, 1.0, 0.0))
 
 
 def screen_bow_warp(z0, z1):
@@ -2599,14 +2656,23 @@ def build_beetle():
     # screen is and how far its corners round, and the door windows framed inside the cabin.
     b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr = glass_band_params(glass, "windscreen_band")
     b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr = glass_band_params(glass, "rear_band")
-    b_win_top = beetle_roof_rail - (beetle_roof_rail - belt) * 0.16
-    b_win_low = belt + (beetle_roof_rail - belt) * 0.12
 
-    def beetle_screen_ok(x, z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
-        """A screen on the dome as the sprite draws it: its measured half width (tapering where the art tapers it)
-        and rounded corners. An unmeasured band keeps the dome's own width but still rounds its corners in plan."""
-        if not (z0 <= z <= z1):
-            return False
+    def body_material(z, y, n, band, x=0.0):
+        # The dome is paint (the sprite's texture goes on it); the glass is its own layer of panels over it.
+        if y <= base + body_h * 0.10:
+            return TRIM
+        if abs(n.x) > 0.5:
+            span = door_at(n.x, z)
+            if span is not None and y <= belt:
+                return DOOR_FIRST + span["index"]
+        return PAINT
+
+    loft_dome(stations, body_material, arches, section_of=dome_section)
+
+    def beetle_section_of(station):
+        return dome_section(station[1], station[2], station[3], station[4])
+
+    def beetle_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
         taper = band_half_at(half_frac, half_front, half_rear, (z - z0) / span)
         half_x = (taper * 0.92 * half_at(z) if half_frac > 0.0 else half_at(z))
@@ -2615,55 +2681,36 @@ def build_beetle():
             allow = min(allow, glass_round_allow(half_x, min(cf * span, span * 0.22, half_x * 0.45), z - z0, span))
         if cr > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(cr * span, span * 0.22, half_x * 0.45), z1 - z, span))
-        return abs(x) <= allow
+        return max(1e-4, allow)
 
-    def body_material(z, y, n, band, x=0.0):
-        if y <= base + body_h * 0.10:
-            return TRIM
-        if y > belt:
-            # A door carries its own window wherever the door is: but only inside the cabin (from the windscreen back
-            # to the rear window) and framed — the glass used to run forward past the windscreen onto the flank
-            # beside the bonnet, which read as a second window between the door and the windscreen.
-            # The door window keeps a painted A pillar and a C pillar of its own: starting it level with the end of
-            # the windscreen made the side glass meet the screen at the corner of the dome, so the two read as one
-            # pane wrapping round the pillar — the "extra window between the door and the windscreen".
-            pillar_z = max(0.014, length * 0.055)
-            if abs(n.x) > 0.42 and y < beetle_roof_rail and z_wf <= z <= z_rb:
-                span = door_at(n.x, z)
-                if span is not None:
-                    z0 = max(span["z0"], z_wf + pillar_z)
-                    z1 = min(span["z1"], z_rb - pillar_z * 0.5)
-                    if z0 <= z <= z1:
-                        return DOOR_GLASS_FIRST + span["index"]
-            if z_wf <= z <= z_rb:
-                # Roof span: the side windows are the doors' own windows (handled above, by door_at) — the flank
-                # beside the roof carries paint, not a glass band running the whole length of the car.
-                return PAINT
-            if z_ws0 <= z <= z_wf or z_rb <= z <= z_rw1:
-                # Windscreen and rear window: the dome's own top between the pillars, as wide and as round as the
-                # sprite draws them, stopping short of the roof.
-                if z_ws0 <= z <= z_wf:
-                    if n.y > 0.05 and beetle_screen_ok(x, z, z_ws0, lerp(z_ws0, z_wf, 0.78), b_ws_half, b_ws_cf,
-                                                        b_ws_cr, b_ws_hf, b_ws_hr):
-                        return GLASS
-                else:
-                    if n.y > 0.05 and beetle_screen_ok(x, z, lerp(z_rw1, z_rb, 0.80), z_rw1, b_rw_half, b_rw_cf,
-                                                        b_rw_cr, b_rw_hf, b_rw_hr):
-                        return GLASS
-                return PAINT
-        if abs(n.x) > 0.5:
-            span = door_at(n.x, z)
-            if span is not None and y <= belt:
-                return DOOR_FIRST + span["index"]
-        return PAINT
+    ws1 = lerp(z_ws0, z_wf, 0.78)
+    rw0 = lerp(z_rw1, z_rb, 0.80)
+    add_screen_glass_panel(stations, beetle_section_of, z_ws0, ws1,
+                           lambda z: beetle_allow(z, z_ws0, ws1, b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr),
+                           GLASS, wide=True)
+    add_screen_glass_panel(stations, beetle_section_of, rw0, z_rw1,
+                           lambda z: beetle_allow(z, rw0, z_rw1, b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr),
+                           GLASS, wide=True)
+    pillar_z = max(0.014, length * 0.055)
+    b_win_low = belt + (beetle_roof_rail - belt) * 0.06
+    b_win_hi = beetle_roof_rail - (beetle_roof_rail - belt) * 0.08
+    for span in DOORS:
+        if not span.get("side") or span.get("rear"):
+            continue
+        z0 = max(span["z0"], z_wf + pillar_z)
+        z1 = min(span["z1"], z_rb - pillar_z * 0.5)
+        if z1 - z0 < length * 0.02:
+            continue
+        margin = min(max(0.008, length * 0.012), (z1 - z0) * 0.18)
+        radius = min(max(0.010, (b_win_hi - b_win_low) * 0.30), (z1 - z0) * 0.18)
+        add_side_glass_panel(stations, beetle_section_of, z0, z1, b_win_low, b_win_hi, margin, radius,
+                             span["side"], DOOR_GLASS_FIRST + span["index"])
 
-    loft_dome(stations, body_material, arches, section_of=dome_section)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        ws1 = lerp(z_ws0, z_wf, 0.78)
         pts = [(post_x, top_at(lerp(z_ws0, ws1, t)) + 0.004, lerp(z_ws0, ws1, t))
                for t in (0.05, 0.36, 0.68, 0.95)]
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
@@ -3096,10 +3143,13 @@ def build_threebox():
         # comes to a point at row 92. The user asked for the dome widened to the sides: 0.82 of the body's half width
         # at the belt (was 0.60, the luminance reading before), so the canopy meets the body's shoulder and the car
         # no longer carries a narrow pod on a wide deck.
-        canopy_front = z_of_row(25)
+        # The sprite's measured glass (the 48 x 110 art, rows 15..86): the windscreen arch opens at row 15 at the
+        # centre and reaches full width by row 34, the canopy holds it to the rear window at row 75 and rounds off to
+        # row 86. The model used to open at row 25 as a wide flat edge and start tapering at row 58, which left the
+        # windscreen short of the art and the rear window narrower than the glass the texture draws there.
+        canopy_front = z_of_row(15)
         dome_top = z_of_row(34)
-        barrel_end = z_of_row(58)
-        canopy_rear = z_of_row(92)
+        barrel_end = z_of_row(74)
         kFull = 0.82
 
         def canopy_station(z, top, frac):
@@ -3114,18 +3164,16 @@ def build_threebox():
                     max(top, bottom + 0.004))
 
         # Quarter of a sphere: the roof line rises as a quarter circle (vertical at the bonnet, flat at the crown)
-        # and the plan opens the same way, so the front is a dome in both views instead of a flat wall with a lid.
-        for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+        # and the plan opens the same way — from a narrow nose at row 15 out to the full canopy width at row 34.
+        for t in (0.0, 0.10, 0.22, 0.36, 0.52, 0.70, 0.86, 1.0):
             k = math.sin(t * math.pi * 0.5)
-            # The sprite's windscreen band is already 26 of the 48 px wide at its first row: the plan opens quickly
-            # and only rounds its corners, while the height is the quarter circle that makes the dome.
             greenhouse.append(canopy_station(lerp(canopy_front, dome_top, t), belt + rise * k,
-                                             kFull * (0.82 + 0.18 * k)))
-        # Half a cylinder over the doors: the same section and the same width from the dome to the taper.
-        for t in (0.33, 0.66):
+                                             kFull * (0.12 + 0.88 * k)))
+        # Half a cylinder over the doors: the same section and the same width from the dome to the rear window.
+        for t in (0.2, 0.4, 0.6, 0.8):
             greenhouse.append(canopy_station(lerp(dome_top, barrel_end, t), cabin_top, kFull))
-        # Half a cone from the taper to the very end of the boot: the roof and the plan fall together and the cone
-        # ends at the tail tip, where the sunk tail of the body has come to its own point under it.
+        # Half a cone from the rear window's top to the very end of the boot: the roof and the plan fall together
+        # and the cone ends at the tail tip, where the sunk tail of the body has come to its own point under it.
         cone_top = tub_h(tail_z) + (belt - base) * 0.10
         for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
             greenhouse.append(canopy_station(lerp(barrel_end, tail_z, t), lerp(cabin_top, cone_top, t),
@@ -3234,7 +3282,7 @@ def build_threebox():
     # are ten times coarser than a window's corner, so glass cut out of the loft by a vertex test always came out a
     # staircase of triangles. The loft then only needs the two heights that frame the band, and no stations for the
     # pane outlines.
-    glass_panels = not (teardrop or bubble or canopy)
+    glass_panels = not (teardrop or canopy)
     cabin_levels = ((belt, roof_rail) if (bubble or glass_panels)
                     else tuple([belt, glass_lo_y] + glass_levels + [glass_hi_y, roof_rail]))
     glass_band_hi = 1 if (bubble or glass_panels) else 5
@@ -3399,34 +3447,15 @@ def build_threebox():
             # Every pane is a panel of its own (build_glass_panels), so the cabin itself is all paint.
             return PAINT
         if canopy:
-            # The teardrop's half cone runs on over the boot, past the sprite's glass: it is the body's own paint.
-            if teardrop and z > rear_window_base:
-                return PAINT
+            # The canopy body is all paint (the sprite's texture goes on it); its glass is a layer of its own laid
+            # over the dome after the loft (the teardrop glass block below), never painted on the body's faces.
+            # Over a door the canopy is that door's own paint, so a lifting door carries its half of the canopy.
             if teardrop and y > belt:
-                # The Schmidt's sprite paints a narrow body-colour roof stripe down the centre of the canopy with
-                # the side glass either side of it (and body-colour shoulders beyond): the whole dome in glass
-                # read as one black bubble. Fractions of the canopy's own plan half width (sprite: 4 art px of a
-                # 32 px wide canopy, side glass out to ~0.78 of the half).
-                half_z = max(1e-4, canopy_plan_half(z))
-                ax = abs(x) / half_z
-                if roof_front <= z <= roof_back:
-                    if ax <= 0.14:
-                        return PAINT
-                    if ax <= 0.78:
-                        span = door_at(n.x, z)
-                        if span is not None:
-                            return DOOR_GLASS_FIRST + span["index"]
-                        return GLASS
-                    return PAINT
-                if ax > 0.78:
-                    return PAINT
-                return GLASS
-            # A convertible seen from above is one glass canopy: the sides are glass too, only the sill is painted.
-            if abs(n.x) > 0.5:
-                span = door_at(n.x, z)
+                side = 1.0 if x > 0.0 else -1.0
+                span = door_at(side, z)
                 if span is not None:
-                    return DOOR_GLASS_FIRST + span["index"]
-            return GLASS if y > belt else PAINT
+                    return DOOR_FIRST + span["index"]
+            return PAINT
         if n.y > 0.30:
             # The top: the windscreen and the rear window are the raked stretches either side of the roof. Only the
             # middle of the width is glass: the rounded shoulders beside the screen (the A pillars and the roof rail
@@ -3542,10 +3571,104 @@ def build_threebox():
     if teardrop:
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
                   section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt))
+
+        def teardrop_section_of(station):
+            return arch_section(station[1], station[2], station[3], belt)
+
+        # The sprite's glass on the canopy (the 48 x 110 art): the windscreen arch opens at row 15, the side glass
+        # runs either side of the roof stripe (4 art px of a 32 px canopy -> 0.15 of the half width) down to row 75,
+        # and the full-width rear window band closes at row 86. The panes are sheets of their own laid over the
+        # painted canopy, split along the door spans so each lift door carries its glass and its half of the roof;
+        # they wear no sprite texture.
+        z_glass_front = z_of_row(15)
+        z_rear_win = z_of_row(75)
+        z_glass_rear = z_of_row(86)
+        # The stripe is ~0.15 of the canopy half; the glass runs out to the dome's own edge (the sprite draws the
+        # windows down to the belt, with only the body-colour roof stripe left painted on top).
+        stripe_share, glass_share = 0.15, 0.99
+
+        def canopy_glass_inner(z):
+            return stripe_share * canopy_plan_half(z)
+
+        def canopy_glass_outer(z):
+            return glass_share * canopy_plan_half(z)
+
+        def glass_spans(side, z0, z1):
+            cuts = sorted(set([z0, z1] + [e for sp in DOORS if sp.get("side") and not sp.get("rear")
+                                           and sp["side"] * side > 0.0 for e in (sp["z0"], sp["z1"])
+                                           if z0 + 1e-6 < e < z1 - 1e-6]))
+            for a, b in zip(cuts, cuts[1:]):
+                if b - a < 1e-4:
+                    continue
+                sp = door_at(side, (a + b) * 0.5)
+                yield a, b, (DOOR_GLASS_FIRST + sp["index"]) if sp is not None else GLASS
+
+        for side in (1.0, -1.0):
+            for a, b, mat in glass_spans(side, z_glass_front, z_rear_win):
+                add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, canopy_glass_inner,
+                                       canopy_glass_outer, mat, corner=0.016, side=side)
+            for a, b, mat in glass_spans(side, z_rear_win, z_glass_rear):
+                add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, lambda z: 0.0,
+                                       canopy_glass_outer, mat, corner=0.022, side=side, round_inner=False)
     elif bubble:
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
                   section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt),
                   extra_levels=(belt, roof_rail), warp_z=windscreen_warp)
+
+        def bubble_section_of(station):
+            return arch_section(station[1], station[2], station[3], belt)
+
+        # The bubble's glass is a layer of its own over the painted cockpit: screens and side windows as panels
+        # (the body faces stay paint and wear the sprite), the door panes hung on the doors.
+        def bubble_screen_allow(z, z0, z1, half_frac, cf, cr, hf, hr, band_z):
+            span = max(1e-4, z1 - z0)
+            b0, b1 = band_z if band_z else (z0, z1)
+            if half_frac > 0.0:
+                half_x = band_half_at(half_frac, hf, hr, (z - b0) / max(1e-4, b1 - b0)) * body_half_at(z)
+            else:
+                half_x = screen_shoulder * canopy_plan_half(z)
+            allow = half_x
+            if cf > 0.001:
+                allow = min(allow, glass_round_allow(half_x, min(cf * span, span * 0.22, half_x * 0.45),
+                                                     z - z0, span))
+            if cr > 0.001:
+                allow = min(allow, glass_round_allow(half_x, min(cr * span, span * 0.22, half_x * 0.45),
+                                                     z1 - z, span))
+            return max(1e-4, allow)
+
+        add_screen_glass_panel(greenhouse, bubble_section_of, windscreen_base, ws_glass_end,
+                               lambda z: bubble_screen_allow(z, windscreen_base, ws_glass_end, ws_half_frac,
+                                                             ws_corner_f, ws_corner_r, ws_half_f, ws_half_r, ws_band_z),
+                               GLASS, windscreen_warp, wide=True)
+        add_screen_glass_panel(greenhouse, bubble_section_of, rw_glass_start, rear_window_base,
+                               lambda z: bubble_screen_allow(z, rw_glass_start, rear_window_base, rw_half_frac,
+                                                             rw_corner_f, rw_corner_r, rw_half_f, rw_half_r,
+                                                             rw_band_z),
+                               GLASS, wide=True)
+        bub_rear_edge = rear_window_base if fastback else roof_back
+        side_zone = (roof_front + flank_pillar, bub_rear_edge - flank_pillar)
+        side_y0 = belt + (roof_rail - belt) * 0.04
+        side_y1 = roof_rail - (roof_rail - belt) * 0.14
+        for side in (1.0, -1.0):
+            covered = []
+            for span in DOORS:
+                if not span.get("side") or span.get("rear") or span["side"] * side <= 0.0:
+                    continue
+                z0, z1 = max(span["z0"], side_zone[0]), min(span["z1"], side_zone[1])
+                if z1 - z0 < length * 0.02:
+                    continue
+                margin, radius = pane_frame(z0, z1)
+                add_side_glass_panel(greenhouse, bubble_section_of, z0, z1, side_y0, side_y1, margin, radius,
+                                     side, DOOR_GLASS_FIRST + span["index"])
+                covered.append((z0, z1))
+            cur = side_zone[0]
+            for z0, z1 in sorted(covered) + [(side_zone[1], side_zone[1])]:
+                lo, hi = cur, min(z0, side_zone[1])
+                if hi - lo > max(length * 0.09, flank_pillar * 2.0):
+                    margin, radius = pane_frame(lo, hi)
+                    add_side_glass_panel(greenhouse, bubble_section_of, lo, hi, side_y0, side_y1, margin, radius,
+                                         side, GLASS)
+                cur = max(cur, z1)
     else:
         cabin_crown = 0.10
         loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels, warp_z=windscreen_warp,
@@ -4430,26 +4553,16 @@ def build_cabbox():
         return win_z0 <= z <= win_z1
 
     def cab_material(z, y, n, band, x=0.0):
+        # The cab is paint (the sprite's texture goes on it); its side windows are panels of their own laid on the
+        # cab flank (after the loft), the door panes hung on the doors.
         if cab_has_sill and y <= cab_sill + 1e-4 and band < 0:
             return TRIM
         if not cab_has_sill and y <= base + (cab_belt - base) * 0.30 and band < 0:
             return TRIM
         side = abs(n.x) > 0.38
         span = door_at(n.x, z) if side else None
-        if side:
-            # The door's own window: inside the door's span and behind the windscreen's rear edge (a door that reaches
-            # the cab's front put glass at the A pillar corner, level with the screen), with a painted margin at both
-            # ends of the door.
-            if span is not None and band == glass_band and y > cab_belt:
-                z0 = max(span["z0"], screen_end + cab_region * 0.05)
-                z1 = min(span["z1"], cab_end - cab_region * 0.02)
-                margin = max(0.010, (z1 - z0) * 0.14)
-                if z0 + margin <= z <= z1 - margin:
-                    return DOOR_GLASS_FIRST + span["index"]
-            if band == glass_band and cab_is_window(z) and span is None:
-                return GLASS
-            if span is not None and y >= base + 0.02 and y <= cab_belt + 1e-3:
-                return DOOR_FIRST + span["index"]
+        if side and span is not None and y >= base + 0.02 and y <= cab_belt + 1e-3:
+            return DOOR_FIRST + span["index"]
         return PAINT
 
     wheel_scale = 1.25 if kind == "pickup" else 1.10
@@ -4505,6 +4618,39 @@ def build_cabbox():
                            lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r,
                                                   ws_half_f, ws_half_r),
                            GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
+
+    # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the stretch
+    # between doors (where there is one) gets the cab's own glass.
+    side_y0 = cab_belt + (cab_win_top - cab_belt) * 0.06
+    side_y1 = cab_win_top - (cab_win_top - cab_belt) * 0.10
+    for side in (1.0, -1.0):
+        covered = []
+        for span in side_doors:
+            if span["side"] * side <= 0.0:
+                continue
+            z0 = max(span["z0"], screen_end + cab_region * 0.05)
+            z1 = min(span["z1"], cab_end - cab_region * 0.02)
+            if z1 - z0 < length * 0.02:
+                continue
+            margin = max(0.010, (z1 - z0) * 0.14)
+            radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (z1 - z0) * 0.18)
+            add_side_glass_panel(cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
+                                 DOOR_GLASS_FIRST + span["index"])
+            covered.append((span["z0"], span["z1"]))
+        cur = win_z0
+        for z0, z1 in sorted(covered) + [(win_z1, win_z1)]:
+            lo, hi = cur, min(z0, win_z1)
+            if hi - lo > length * 0.02:
+                margin = max(0.010, (hi - lo) * 0.12)
+                radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (hi - lo) * 0.18)
+                add_side_glass_panel(cab_stations, cab_section_of, lo, hi, side_y0, side_y1, margin, radius, side,
+                                     GLASS)
+            cur = max(cur, z1)
+        if win_z1 - cur > length * 0.02:
+            margin = max(0.010, (win_z1 - cur) * 0.12)
+            radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (win_z1 - cur) * 0.18)
+            add_side_glass_panel(cab_stations, cab_section_of, cur, win_z1, side_y0, side_y1, margin, radius, side,
+                                 GLASS)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
@@ -4859,19 +5005,14 @@ def build_tractor():
     glass_band = 1 if cab_has_sill else 0
 
     def cab_material(z, y, n, band, x=0.0):
+        # The cab is paint (the sprite's texture goes on it); its side windows are panels of their own laid on the
+        # cab flank (after the loft), the door panes hung on the doors.
         if cab_has_sill and y <= sill + 1e-4 and band < 0:
             return TRIM
         side = abs(n.x) > 0.38
         span = door_at(n.x, z) if side else None
-        if side:
-            t = (z - cab_front) / max(1e-6, cab_span)
-            if band == glass_band:
-                if span is not None and y > belt:
-                    return DOOR_GLASS_FIRST + span["index"]
-                if span is None and 0.22 <= t <= 0.90 and not (0.52 <= t <= 0.58):
-                    return GLASS
-            if span is not None and y >= cab_bottom + 0.01 and y <= belt + 1e-3:
-                return DOOR_FIRST + span["index"]
+        if side and span is not None and y >= cab_bottom + 0.01 and y <= belt + 1e-3:
+            return DOOR_FIRST + span["index"]
         return PAINT
 
     tractor_levels = (sill, belt, win_top) if cab_has_sill else (belt, win_top)
@@ -4886,6 +5027,34 @@ def build_tractor():
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=4, extra_levels=tractor_levels,
                                barrel=False)
+
+    # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's
+    # window band outside a door gets the cab's own glass.
+    side_y0 = belt + (win_top - belt) * 0.06
+    side_y1 = win_top - (win_top - belt) * 0.10
+    for side in (1.0, -1.0):
+        covered = []
+        for sp in side_doors:
+            if sp["side"] * side <= 0.0:
+                continue
+            z0, z1 = max(sp["z0"], cab_front), min(sp["z1"], cab_back)
+            if z1 - z0 < length * 0.02:
+                continue
+            margin = max(0.010, (z1 - z0) * 0.12)
+            radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (z1 - z0) * 0.18)
+            add_side_glass_panel(cab, tractor_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
+                                 DOOR_GLASS_FIRST + sp["index"])
+            covered.append((z0, z1))
+        for a, b in ((0.22, 0.52), (0.58, 0.90)):
+            cur, end = cab_front + cab_span * a, cab_front + cab_span * b
+            for z0, z1 in sorted(covered) + [(end, end)]:
+                lo, hi = cur, min(z0, end)
+                if hi - lo > length * 0.02:
+                    margin = max(0.010, (hi - lo) * 0.12)
+                    radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (hi - lo) * 0.18)
+                    add_side_glass_panel(cab, tractor_section_of, lo, hi, side_y0, side_y1, margin, radius, side,
+                                         GLASS)
+                cur = max(cur, z1)
 
     ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
     if ws_half_frac <= 0.0:

@@ -378,14 +378,26 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   while `mLightCellTex=1`); units **5 and 6 are reserved for the light grid** (`uClassTex` 10, `uDetail` 11),
   `Flush` binds 5/6 in the state rebuild, and the `LightSum` guard (define `LIGHT_INDEX_HEIGHT`) is back in the
   shader.
-* **Schmidt roof (car_036)** — quarter sphere (windscreen) → half cylinder (doors) → half cone **to the end of
-  the car**, with proportions measured from the sprite (greenhouse body 0.60 of half the body width):
-  `arch_section()` + `loft_dome(..., section_of=...)` in `tools/models/blender/build_car.py` (`teardrop` block +
-  `tail_sink()`). The sprite's canopy is not all glass: `cabin_material` paints the central roof stripe
-  (`|x| <= 0.14` of the local canopy plan half width, `canopy_plan_half(z)`), makes the side windows glass out to
-  `0.78` (door glass inside a door span) and leaves body-colour shoulders beyond, with the windscreen/rear glass as
-  `car_glass`. Lift doors (`DOOR_SWINGS`) do not take their range from art frames (the panel above the bonnet
-  is visible there) — from the game table, so the handles sit on the doors, not on the wing.
+* **Schmidt roof (car_036)** — quarter sphere (windscreen, rows 15..34 of the 48 × 110 art) → half cylinder (to the
+  rear window, row 74) → half cone **to the end of the car**, with proportions measured from the sprite (greenhouse
+  body 0.82 of half the body width): `arch_section()` + `loft_dome(..., section_of=...)` in
+  `tools/models/blender/build_car.py` (`teardrop` block + `tail_sink()`). The canopy is all paint (the sprite's
+  texture goes on it); **the glass is a separate layer of panes** laid over it by `add_canopy_glass_panel()`:
+  two side strips either side of the body-colour roof stripe (stripe 0.15 of the canopy plan half width, glass out
+  to the dome edge 0.99) from row 15 to row 75, then the full-width rear window (rows 75..86, split at the centre
+  line into the two rear-door panes with a straight seam). The strips are cut along the door spans: inside a door
+  each pane is `car_glass_door_<n>` and the canopy faces over the door are that door's paint, so a lifting door
+  carries its glass and its half of the roof. Lift doors (`DOOR_SWINGS`) do not take their range from art frames
+  (the panel above the bonnet is visible there) — from the game table, so the handles sit on the doors, not on the
+  wing.
+* **Glass is a separate layer on every car** — the cabin/dome/cab body is always paint (it wears the sprite
+  texture); every window is its own sheet (`add_screen_glass_panel`, `add_side_glass_panel`,
+  `add_canopy_glass_panel`, `add_flat_glass_pane`, the one-box `box(... GLASS)` panes) with a `car_glass` /
+  `car_glass_door_<n>` material, so the shader tints it and reads no sprite texture on it (`uGlass`). Converted
+  off face-painted glass: the Stinger bubble (46) and the Beetle/Big Bug dome (8, 38) — `wide=True` /
+  `add_canopy_glass_panel` read the section's widest point as the pane edge (the arch/egg dome has no flat lid
+  edge); the Truck Cab (63, 64) and the cab-box cabs (7, 17, 21, 41, 58, 69, 76, 79) — side windows as
+  `add_side_glass_panel` panes, door panes as `car_glass_door_<n>`.
 * **Screen geometry on the one-box / cab / tractor bodies** — `wall_polyline()` returns the wall's right side up to
   the lid centre (not the spare positive-x floor closing point `rounded_section()` appends at the end of its ring),
   so `pts[-2]` is the lid edge every `add_screen_glass_panel()` caller reads; a bonneted van (Medicar) measures its
@@ -1602,8 +1614,8 @@ of the **side** windows, not cabin edges; that is why the old cabins stood ~20 r
 `glass_mask`/`roof_mask` in `SpriteParts` are classified per-pixel (no rectangular bands across the whole width of the
 car), and in `build_car.py` the side windows of three-box cars (and the Beetle) end at the roof line
 (`roof_rail = cabin_top − 0.26·(cabin_top − belt)`, side normal `|ny| < 0.20`), not at the top of the roof; the door
-windows are clipped to the zone between the A/C posts. The exception is cars with a truly glass roof (`canopy`, e.g.
-Schmidt — a hypercar with `shape.body = hypercar`), whose whole cabin stays glass.
+windows are clipped to the zone between the A/C posts. The hypercar (`shape.body = hypercar`, Schmidt) is built as a
+painted teardrop canopy with the glass as separate panes over it (see "Schmidt roof (car_036)" above).
 
 **Windscreen bow (`glass.windscreen_bow`, turn 198).** The sprite is a picture of the car from above, so a windscreen that
 wraps around the posts has a **curved front** in plan: the middle of the windscreen starts further toward the bonnet than its outermost
