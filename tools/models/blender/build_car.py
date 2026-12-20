@@ -211,6 +211,30 @@ if sprite_tyre_width > WHEEL_RADIUS * 1.10:
 if sprite_tyre_width > 0.0:
     tyre_width = max(tyre_width, min(sprite_tyre_width, tyre_width * 1.35, WHEEL_RADIUS * 0.95))
 
+# The flank of the body being built as (z, y) -> half width (each builder's `flank`, set as soon as it is known) and
+# the wheel radius scale that builder uses. The wheels are seated against the flank rather than the plan's widest
+# point (add_wheels), and `tyre_inner_x` (what an interior box behind an open door may reach out to) has to agree
+# with the seat: a tyre tucked into the body narrows the space an interior can take.
+WHEEL_FLANK = None
+WHEEL_RADIUS_SCALE = 1.0
+
+
+def wheel_seat(axle_z, half):
+    """Where the tyre sits at this axle: (outer face x, well drum's outer face x). Against the plan's half width
+    when the builder left no flank to read (a plain box body).
+
+    The flank is read at the tyre's own height, not at the wheel centre: a barrel section tucks the sill in, and a
+    seat taken down there pulled the wheels 30 mm inboard of the fender (the bumper bar then ran through the tyre —
+    car 45's wheel check). The widest flank the tyre spans is its fender line."""
+    if WHEEL_FLANK is not None:
+        radius = car_wheel_radius(WHEEL_RADIUS_SCALE)
+        flank_x = max(WHEEL_FLANK(axle_z, radius * (1.0 + 0.25 * k)) for k in range(5))
+        flank_x = max(0.02, min(half, flank_x))
+        outer = flank_x + min(0.003, tyre_width * 0.08)
+        return outer, flank_x - 0.006
+    outer = min(half / TUB_NARROW, half + tyre_width * 0.12)
+    return outer, outer - tyre_width * 0.04
+
 
 def passenger_car_height(width_, profile_height):
     """Roof height of a passenger car: its sprite-width profile height, capped around the height of a pedestrian.
@@ -427,8 +451,12 @@ def rear_door_cap(z, half_width, y_bottom, y_top, top_scale, extra_levels=(), ba
 
 
 def tyre_inner_x(az):
-    """The x of the inner face of the tyre at this axle: anything that reaches further out sits inside the wheel."""
-    inner = half_width_at(az) * TUB_NARROW - tyre_width
+    """The x of the inner face of the tyre at this axle: anything that reaches further out sits inside the wheel.
+    Read off the wheel seat (wheel_seat, against the builder's flank when it has set one) so an interior built
+    before the wheels knows where the tyre will be; the wheels already built override it."""
+    half = max(0.02, half_width_at(az) * TUB_NARROW)
+    outer, _liner = wheel_seat(az, half)
+    inner = min(half - tyre_width, outer - tyre_width)
     for wx, _wy, wz, _wr, ww in WHEELS:
         if abs(wz - az) < 0.02:
             inner = min(inner, abs(wx) - ww)
@@ -2106,6 +2134,11 @@ def add_measured_details(roof_height):
 
 
 def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn=None):
+    """The wheels sit inside the body's own flank (wheel_seat reads `WHEEL_FLANK`, the builder's flank function),
+    not out at the plan's widest point: a section narrows towards the sill and a cab's walls stand in from the
+    measured outline, so a tyre cut to the plan's half width stuck out of the body at its own height and the drum's
+    outer cap (a full disc) hung outside the flank — the wheel read as a separate ball beside the chassis (the
+    pickups)."""
     radius = car_wheel_radius(radius_scale)
     base_radius = car_wheel_radius()
     arch_radius = base_radius * ARCH_RADIUS if arch is None else arch
@@ -2118,9 +2151,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         # The flank at the axle itself, interpolated between the stations: the nearest station can be a wider one
         # (a short car has its axles between two stations), and a wheel cut to that stands out of the body.
         half = max(0.02, half_fn(axle_z) if half_fn else half_width_at(axle_z) * TUB_NARROW)
-        # The tyre's outer face is the sprite's footprint less the last few percent: the art draws the wheels as a
-        # bulge at the silhouette's edge, and the paint's flank is TUB_NARROW inside it.
-        outer = min(half / TUB_NARROW, half + tyre_width * 0.12)
+        outer, liner_out = wheel_seat(axle_z, half)
         for side in (-1.0, 1.0):
             wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=16)
             if with_liner:
@@ -2128,7 +2159,6 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
                 # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the
                 # opening shows the inside of the body from below.
                 liner_in = max(half * 0.42, half - width * 0.16)
-                liner_out = outer - tyre_width * 0.04
                 arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius,
                            max(tyre_width * 0.70, liner_out - liner_in), sides=18)
     return radius
@@ -2872,6 +2902,9 @@ def build_beetle():
         end_lift = (abs(z) / (length * 0.5)) ** 3 * body_h * 0.10
         return dome_half_at(half_at(z), base + end_lift, top_at(z), top_scale, y)
 
+    globals()["WHEEL_FLANK"] = flank
+    globals()["WHEEL_RADIUS_SCALE"] = 1.0
+
     add_door_handles(flank, belt - body_h * 0.16)
     # The panel gaps at each side door's two ends: the handle alone marked the door and the body read as a smooth
     # shell with a handle on it.
@@ -3045,6 +3078,14 @@ def build_threebox():
     # middle of the panel and darker towards its edges, and a lid that is a sheet of plywood can only pick up a flat
     # colour from the light.
     loft(tub, tub_material, tub_top_scale, arches, extra_levels=flank_levels, crown=TUB_CROWN)
+    def tub_flank(z, y):
+        # Clamped to the body's own height: a fender lip around the rear arch reaches higher than the tapered tail
+        # of a hypercar, and a flank read above the roof folds the strip over itself.
+        top = tub_h(z)
+        return rounded_half_at(tub_half(z), base, top, tub_top_scale, min(max(y, base + 0.002), top - 0.002))
+
+    globals()["WHEEL_FLANK"] = tub_flank
+    globals()["WHEEL_RADIUS_SCALE"] = 1.0
     # The car's dark inside: with a door open the opening has to look into the car, not through it (the body is a
     # closed hull and its inner faces are culled).
     if DOORS:
@@ -3967,12 +4008,6 @@ def build_threebox():
     # the widest station stands off the body like a blade.
     # The body's own surface at every (z, y), read from the very section the tub loft built, so every detail
     # below sits on the flank instead of standing off it or sinking into it.
-    def tub_flank(z, y):
-        # Clamped to the body's own height: a fender lip around the rear arch reaches higher than the tapered tail
-        # of a hypercar, and a flank read above the roof folds the strip over itself.
-        top = tub_h(z)
-        return rounded_half_at(tub_half(z), base, top, tub_top_scale, min(max(y, base + 0.002), top - 0.002))
-
     # A trim strip along the flank, following the body's own width at every station. The chrome spear and the belt
     # line used to be straight boxes at one half-width: on a body that narrows towards the nose and the tail their
     # ends came out of the bodywork as two dark bars hanging in the air (the "sticking-out beams", turn 253).
@@ -4486,6 +4521,13 @@ def build_onebox(bus_style=True):
         if not have_rear_doors:
             box((0.0, belt + (win_top - belt) * 0.55, z_r - 0.002),
                 (hw_r * 1.12, max(0.06, (win_top - belt) * 0.80), 0.010), GLASS)
+    def flank(z, y):
+        return rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z),
+                               params["top_scale"], y, barrel=barrel)
+
+    globals()["WHEEL_FLANK"] = flank
+    globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
+
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches)
     side_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
     if side_spans:
@@ -4524,10 +4566,6 @@ def build_onebox(bus_style=True):
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
     add_lamps(lamp_y)
     add_simple_bumpers(car_height, 0.12)
-
-    def flank(z, y):
-        return rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z),
-                               params["top_scale"], y, barrel=barrel)
 
     if kind != "train":
         if arches:
@@ -4814,10 +4852,10 @@ def build_cabbox():
                 continue
             add_flat_glass_pane(xa, xb, y0, y1, cab_end, radius, GLASS, 1.0)
 
-    # The cargo part behind the cab.
-    cargo_bottom = base + (car_height - base) * (0.10 if kind != "pickup" else 0.22)
-    if kind == "tow":
-        cargo_bottom = base + (car_height - base) * 0.22
+    # The cargo part behind the cab. A pickup's or the tow truck's bed side is the body's flank as well: it reaches
+    # down to the sill so the arch circle cuts the wheel opening out of it — a bed that ended above the tyres left
+    # the rear wheels hanging loose under the body (the U-Jerk truck's "koła są oddzielne").
+    cargo_bottom = base if kind in ("pickup", "tow") else base + (car_height - base) * 0.10
     # The pickup's bed is a well, not a lid (user: "wymodeluj głębszy bagażnik"): the cargo box is lofted only up to
     # the bed's own floor — whose lid is then the floor — and the sides, the headboard and the tailgate stand on it
     # up to the rim, with ribs across the floor the way the sprite draws them. The rim stays at cargo_top.
@@ -4871,6 +4909,21 @@ def build_cabbox():
         depth = max(0.05, length * 0.10)
         box((0.0, (rear_span[0] + rear_span[1]) * 0.5, cargo_end - depth * 0.5 - 0.004),
             (max(0.04, smoothed[stations_count - 1] * TUB_NARROW * 1.60), rear_span[1] - rear_span[0], depth), TRIM)
+    cargo_half_scale = 0.96 if kind in ("pickup", "tow") else 1.02
+    c_top_scale = 0.94 if kind == "truck" else 0.90
+
+    def flank(z, y):
+        values = [0.0]
+        if cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            values.append(rounded_half_at(cab_half_at(z), base, cab_top_at(z), 0.92, y, barrel=False))
+        if cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            values.append(rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * cargo_half_scale),
+                                          cargo_bottom, cargo_top, c_top_scale, y, barrel=False))
+        return max(values)
+
+    globals()["WHEEL_FLANK"] = flank
+    globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
+
     if side_doors:
         sz0 = min(span["z0"] for span in side_doors)
         sz1 = max(span["z1"] for span in side_doors)
@@ -4975,18 +5028,6 @@ def build_cabbox():
     lamp_y = base + (car_height - base) * 0.26
     add_lamps(lamp_y, size_frac=0.14)
     add_simple_bumpers(car_height, 0.14)
-
-    cargo_half_scale = 0.96 if kind in ("pickup", "tow") else 1.02
-    c_top_scale = 0.94 if kind == "truck" else 0.90
-
-    def flank(z, y):
-        values = [0.0]
-        if cab_start - 1e-4 <= z <= cab_end + 1e-4:
-            values.append(rounded_half_at(cab_half_at(z), base, cab_top_at(z), 0.92, y, barrel=False))
-        if cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
-            values.append(rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * cargo_half_scale),
-                                          cargo_bottom, cargo_top, c_top_scale, y, barrel=False))
-        return max(values)
 
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)

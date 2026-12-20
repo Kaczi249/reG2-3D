@@ -12288,3 +12288,33 @@ same spot with the old look; night (cycle lighting, `REG2_3D_HOUR=22`, day 0.00,
 the walls with the lamps' bounce; with `REG2_3D_VKSHADERS` pointing at an empty folder the game renders from the
 embedded modules (no "shaders loaded from" line); **performance**: `REG2_3D_NOSHADOWMAPS=1` on the same Vulkan frame
 runs 89 fps, so the Vulkan shadow maps are ~35 % of the frame (5.2 ms of 17 ms) — the next place to cut.
+## Turn 365 — the wheels are part of the chassis: seated against the body's own flank, and the pickups'/tow truck's bed side reaches the sill so the arch cuts the wheel opening
+
+The user's U-Jerk Truck (69) side shot showed each wheel as a black ball beside the body — "koła muszą być częścią
+podwozia, tutaj koła są oddzielne". Two separate faults, both in `tools/models/blender/build_car.py`:
+
+- **The wheels were seated against the plan's widest point, not the flank.** `add_wheels` computed the tyre's outer
+  face from `half_width_at(axle_z) * TUB_NARROW` (the plan half width) and put the well drum's outer cap a further
+  `tyre_width * 0.04` out — on the U-Jerk the drum sat at x 0.248 against a real cab/bed flank of 0.226, so its
+  grey disc floated outside the bodywork (the "grey dome" round every wheel) and the tyre showed outside the panels
+  at its own height. New `wheel_seat(axle_z, half)` reads the builder's own `flank(z, y)` (module globals
+  `WHEEL_FLANK` / `WHEEL_RADIUS_SCALE`, set by `build_threebox` (`tub_flank`), `build_onebox`, `build_cabbox`,
+  `build_beetle` — each builder's `flank` definition moved up above its interior boxes so both the seat and
+  `interior_half`/`tyre_inner_x` agree): the flank is sampled up the tyre (r, 1.25r … 2r) and the widest value taken —
+  a barrel section tucks the sill in, and a seat read at the wheel centre alone pulled the tyres 30 mm inboard of the
+  fender (car 45/19 wheel check: the bumper bar ran 61 mm through the front tyre). `outer = flank + min(3 mm,
+  tyre_width*0.08)`, `liner_out = flank - 0.006`; `tyre_inner_x` follows the same seat so interiors keep clear.
+- **The pickup's (and tow truck's) bed ended above the tyres.** `cargo_bottom` was `base + 0.22 (h - base)` for
+  `kind == "pickup"` and the bed's rim/floor lifted the side panels to `pickup_bed_floor` — for the U-Jerk the bed's
+  straight bottom edge stood at y 0.160 while the tyre spans y 0.0–0.146 and its centre is 0.073: the whole lower
+  half of the wheel hung below the body, no arch, the small skirt above was cut away by the arch circle. Now a
+  pickup's/tow's `cargo_bottom` is `base` (the sill): the bed's outer skin is the body's flank down to the sill and
+  the arch circle cuts the wheel opening out of it (car 69, 41 measured: rear wheel opening a full arch, wheel top
+  0.146 inside the 0.154 circle; car 58 tow truck same). Box trucks (`truck`) already had `base + 0.10 (h - base)` and
+  their arch cut stayed as it was (car 7 verified: shallow arch in the box's lower edge, wheel visible inside).
+
+**Verified**: all 83 rebuilt (`rebuild_cars.py`), `check_wheels` passes on every car (previously 19 and 45 failed by
+18/61 mm — the height-sampled flank fixed both); `carcheck.py --all` 83 cars 0 flagged (post column unchanged),
+`audit_car_models.py` 8/83 overhangs (unchanged, trailers/trains). In game (hidden API run): side shots of the
+U-Jerk, Pickup, Tow Truck, Box Truck, G4 Bank Van and Romero — the U-Jerk's rear wheel now sits inside a real arch
+in the bed side, the tow truck's wheel likewise, no grey dome outside any flank, tyres black and part of the chassis.

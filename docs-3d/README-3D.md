@@ -3139,3 +3139,9 @@ same world/model/sprite pipelines and shared GLSL as the 3D view. The game's til
 gameplay/HUD/sound listener stay the game's (`TppActive()` is still false in 2D). RENDERER = OPENGL keeps the classic
 GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|opengl` with `view=2d|tpp`.
 - **Turn 356 — reverted in turn 363**: the soft PCF ramp in `ShadowTaps` and the 0.16 daylight sky/ground hemisphere were changes made during the Vulkan work that also moved the top-down view's shadow edge and lifted the 3D walls above the top-down tiles. The shared core is back to the hard `step` compare and `sun.mAmbientHemi = night * REG2_3D_AMBIENTHEMI` (0 by day: the flat top-down ambient is the base in both views).
+
+### Wheels sit against the body's flank (turn 365)
+
+- `wheel_seat(axle_z, half)` in `tools/models/blender/build_car.py` places each tyre and its wheel-well drum against the builder's own `flank(z, y)` (globals `WHEEL_FLANK`, `WHEEL_RADIUS_SCALE`), sampled over the tyre's own height (r … 2r, the fender line), not at the plan's widest point: `outer = flank + min(3 mm, tyre_width*0.08)`, `liner_out = flank - 0.006`. The drum no longer hangs outside the bodywork and the tyre no longer pokes out of the panels at its own height. Builders without a flank (tractor, trailer, tank) keep the old formula.
+- `tyre_inner_x` (how far an interior box / door opening may reach out) uses the same seat, so interiors stay clear of the tucked-in tyres.
+- `build_cabbox`: a pickup's and the tow truck's cargo `cargo_bottom` is the sill (`base`), so the bed's outer skin is the body's flank and the arch circle cuts the wheel opening out of it (the U-Jerk/Pickup/Tow Truck rear wheels are no longer separate balls under the bed). Box trucks keep `base + 0.10 (h - base)`.
