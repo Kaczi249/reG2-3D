@@ -342,3 +342,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`HandleMouse` and `HoverPauseTab` for the map page), `LineAt` on pause pages takes the nearest row's letters
   (the 12/14-step pages hit the row below before); the map's LEGEND button and tab clicks routed through
   `Apply`; test API `mouse <x> <y> move|down|up|click|right|wheel [n]`; Android APKs rebuilt.
+- 320: model viewer — models folder auto-detected (`assets/models`, else the release tree's), every folder listed as
+  a group (weapons added: 103 models in 5 groups), and the original game sprites shown: `find_atlas`/`--atlases` reads
+  the atlas packed from the game dump (`car_body.json`), `/sprite/<group>/<id>.png` serves the cropped art (4× nearest)
+  and the info panel shows it as a card.

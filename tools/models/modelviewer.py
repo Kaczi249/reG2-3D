@@ -33,12 +33,80 @@ DEFAULT_SPECS = os.path.join(ROOT, "assets", "specs")
 PIXELS_PER_CELL = 64.0
 NPC_HEIGHT = 0.359  # 0.422 model ped height * 0.85 look scale used by frame3d.cpp
 
+# Where the models can live: the repository's own build output first, then the release trees the game runs from
+# (`release/release-<target>/assets/models`, the same folder `PortModels3D` loads). The first one that exists is
+# the default, so the viewer shows the models of the tree that was built last instead of an empty folder.
+MODEL_ROOTS = [
+    os.path.join(ROOT, "assets", "models"),
+    os.path.join(ROOT, "release", "release-linux", "assets", "models"),
+    os.path.join(ROOT, "release", "release-windows", "assets", "models"),
+]
+
+# Where the sprite atlas packed from the game's own dump can be (tools/atlas/build_atlases.py --out): the addons
+# folder the game and the tools read, the repository's assets, the release trees and the temporary dump folders.
+ATLAS_ROOTS = [
+    os.path.join(ROOT, "assets", "atlases"),
+    os.path.join(ROOT, os.pardir, "GTA2 DATA", "addons", "atlases"),
+    os.path.join(ROOT, "GTA2 DATA", "addons", "atlases"),
+    os.path.join(ROOT, "release", "release-linux", "assets", "atlases"),
+    os.path.join(ROOT, "release", "release-windows", "assets", "atlases"),
+    "/tmp/atlases",
+]
+
 GROUP_LABELS = [
     ("cars", "Cars"),
     ("peds", "Peds"),
     ("vegetation", "Vegetation"),
     ("objects", "Objects"),
+    ("weapons", "Weapons"),
 ]
+
+
+def first_existing(candidates, probe):
+    """The first candidate path that passes `probe`, or None."""
+    for path in candidates:
+        if probe(path):
+            return os.path.abspath(path)
+    return None
+
+
+def default_models_root():
+    return first_existing(MODEL_ROOTS, os.path.isdir) or os.path.abspath(DEFAULT_MODELS)
+
+
+def find_atlas(folder=None):
+    """The folder of the sprite atlas packed from the game's own dump (`car_body.json` + its pages)."""
+    if folder:
+        folder = os.path.abspath(folder)
+        return folder if os.path.isfile(os.path.join(folder, "car_body.json")) else None
+    return first_existing(ATLAS_ROOTS, lambda path: os.path.isfile(os.path.join(path, "car_body.json")))
+
+
+def load_sprites(folder):
+    """sprite index -> the sprite's RGBA art, read from the atlas of the game's own sprites (tools/atlas/atlas.py)."""
+    if not folder:
+        return {}
+    try:
+        import atlas as atlas_tool
+        return atlas_tool.load_atlas(folder)
+    except Exception as error:  # a broken atlas must not stop the viewer: it only loses the sprite card
+        print("model viewer: cannot read the sprite atlas in %s: %s" % (folder, error))
+        return {}
+
+
+def sprite_png(image, scale=4):
+    """The sprite art as a PNG at `scale` times its own pixels (nearest, so the art stays square) for the page.
+    The canvas margins and the drop shadow are cropped off the same way the car tools crop the art (`art_box`)."""
+    if image is None:
+        return None
+    import io
+    import atlas as atlas_tool
+    from PIL import Image
+    art, _w, _h = atlas_tool.art_box(image)
+    out = art.resize((max(1, art.width) * scale, max(1, art.height) * scale), Image.NEAREST)
+    buffer = io.BytesIO()
+    out.save(buffer, format="PNG")
+    return buffer.getvalue()
 
 
 def glb_json(path):
@@ -112,19 +180,36 @@ def load_car_specs(specs_root):
             "type": spec.get("type") or "",
             "style": spec.get("style") or "",
             "sprite": [float(size_px[0]) / PIXELS_PER_CELL, float(size_px[1]) / PIXELS_PER_CELL],
+            "sprite_index": spec.get("sprite"),
             "profile_height": float(profile.get("height") or 0.0),
         }
     return out
 
 
-def build_catalog(models_root, specs_root):
-    car_specs = load_car_specs(specs_root)
-    groups = []
-    models = []
-    for group, label in GROUP_LABELS:
-        folder = os.path.join(models_root, group)
+def group_folders(models_root):
+    """Every folder of the models tree that holds .glb files, the named groups first: a folder the table does not
+    know (weapons, or a new one the builders add) is still listed instead of being dropped."""
+    labels = dict(GROUP_LABELS)
+    order = {name: index for index, (name, _label) in enumerate(GROUP_LABELS)}
+    found = []
+    for name in sorted(os.listdir(models_root)):
+        folder = os.path.join(models_root, name)
         if not os.path.isdir(folder):
             continue
+        if not any(entry.lower().endswith(".glb") for entry in os.listdir(folder)):
+            continue
+        found.append((name, labels.get(name, name.replace("_", " ").capitalize())))
+    found.sort(key=lambda item: (order.get(item[0], len(order)), item[0]))
+    return found
+
+
+def build_catalog(models_root, specs_root, sprite_indices=None):
+    car_specs = load_car_specs(specs_root)
+    sprite_indices = sprite_indices or set()
+    groups = []
+    models = []
+    for group, label in group_folders(models_root):
+        folder = os.path.join(models_root, group)
         items = []
         for filename in sorted(os.listdir(folder)):
             if not filename.endswith(".glb"):
@@ -154,6 +239,9 @@ def build_catalog(models_root, specs_root):
                     "min": info["min"],
                     "max": info["max"],
                     "sprite": spec["sprite"],
+                    "spriteIndex": spec.get("sprite_index"),
+                    "spriteImage": ("/sprite/%s/%s.png" % (group, model_id)
+                                    if spec.get("sprite_index") in sprite_indices else None),
                 }
             else:
                 entry = {
@@ -170,6 +258,8 @@ def build_catalog(models_root, specs_root):
                     "min": info["min"],
                     "max": info["max"],
                     "sprite": None,
+                    "spriteIndex": None,
+                    "spriteImage": None,
                 }
             items.append(entry)
         items.sort(key=lambda item: (item["number"], item["name"]))
@@ -218,6 +308,10 @@ HTML_PAGE = r'''<!doctype html>
   #info .sub { color:var(--accent); font-size:12px; text-transform:uppercase; letter-spacing:.06em; margin-top:2px; }
   #info .stats { font-size:12px; color:var(--muted); margin-top:7px; line-height:1.55; }
   #info .stats b { color:var(--text); font-weight:600; }
+  #spritebox { display:none; align-items:flex-end; gap:9px; margin-top:9px; }
+  #spritebox img { height:118px; width:auto; image-rendering:pixelated; background:#0c0f14;
+                   border:1px solid var(--line); border-radius:6px; }
+  #spritebox .cap { font-size:11px; color:var(--muted); line-height:1.4; }
   #toolbar { position:absolute; right:14px; top:14px; display:flex; flex-wrap:wrap; gap:7px; justify-content:flex-end; max-width:60%; }
   .btn { background:rgba(28,34,44,.9); border:1px solid var(--line); color:var(--text); border-radius:7px;
          padding:7px 10px; font-size:12px; cursor:pointer; }
@@ -247,7 +341,9 @@ HTML_PAGE = r'''<!doctype html>
   </aside>
   <main id="main">
     <canvas id="view"></canvas>
-    <div id="info"><div class="title">—</div><div class="sub"></div><div class="stats"></div></div>
+    <div id="info"><div class="title">—</div><div class="sub"></div><div class="stats"></div>
+      <div id="spritebox"><img id="spriteimg" alt="game sprite"><div class="cap">game sprite<br>(original art)</div></div>
+    </div>
     <div id="toolbar">
       <button class="btn" id="btnGrid" title="Grid of every model in the group (G)">Grid</button>
       <button class="btn" id="btnAuto" title="Automatic rotation (A)">Auto</button>
@@ -1068,15 +1164,31 @@ function updateInfo() {
   const title = document.querySelector('#info .title');
   const sub = document.querySelector('#info .sub');
   const stats = document.querySelector('#info .stats');
+  const spriteBox = document.getElementById('spritebox');
+  const spriteImg = document.getElementById('spriteimg');
   if (state.mode === 'grid') {
     title.textContent = 'Grid · ' + state.grid.length + ' models';
     sub.textContent = (state.catalog.groups.find((g) => g.id === state.group) || {}).label || '';
     stats.innerHTML = 'Click a model in the list to go back to the single view.<br>' +
       'Scale 1:1, the models face the camera.';
+    if (spriteBox) spriteBox.style.display = 'none';
     return;
   }
   const m = currentModel();
-  if (!m) { title.textContent = '—'; sub.textContent = ''; stats.textContent = ''; return; }
+  if (!m) {
+    title.textContent = '—'; sub.textContent = ''; stats.textContent = '';
+    if (spriteBox) spriteBox.style.display = 'none';
+    return;
+  }
+  if (spriteBox) {
+    if (m.spriteImage) {
+      spriteBox.style.display = 'flex';
+      if (spriteImg.getAttribute('src') !== m.spriteImage) spriteImg.src = m.spriteImage;
+    } else {
+      spriteBox.style.display = 'none';
+      spriteImg.removeAttribute('src');
+    }
+  }
   title.textContent = m.name;
   sub.textContent = (m.type || '') + (m.style ? ' · ' + m.style : '');
   const [w, h, l] = m.size;
@@ -1278,6 +1390,14 @@ class ViewerHandler(BaseHTTPRequestHandler):
             body = json.dumps(self.server.catalog, ensure_ascii=False).encode("utf-8")
             self.send_bytes(200, body, "application/json; charset=utf-8")
             return
+        if path.startswith("/sprite/") and path.endswith(".png"):
+            model_id = urllib.parse.unquote(path[len("/sprite/"):-len(".png")])
+            body = self.server.spritePng(model_id) if self.server.spritePng else None
+            if not body:
+                self.send_bytes(404, b"not found", "text/plain")
+                return
+            self.send_bytes(200, body, "image/png")
+            return
         if path.startswith("/models/"):
             relative = urllib.parse.unquote(path[len("/models/"):])
             root = os.path.realpath(self.server.models_root)
@@ -1309,27 +1429,50 @@ def bind_server(host, port):
 
 def main():
     parser = argparse.ArgumentParser(description="Interactive GLB model viewer for reG2-3D")
-    parser.add_argument("--models", default=DEFAULT_MODELS, help="folder of the models (assets/models)")
+    parser.add_argument("--models", default="",
+                        help="folder of the models (default: assets/models, else the release tree's assets/models)")
     parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (assets/specs)")
+    parser.add_argument("--atlases", default="",
+                        help="folder of the sprite atlas packed from the game's dump (car_body.json + pages); "
+                             "found automatically in assets/atlases, <game>/addons/atlases or the release tree")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-open", action="store_true", help="do not open the browser automatically")
     args = parser.parse_args()
 
-    models_root = os.path.abspath(args.models)
+    models_root = os.path.abspath(args.models) if args.models else default_models_root()
     specs_root = os.path.abspath(args.specs)
     if not os.path.isdir(models_root):
         raise SystemExit("No such models folder: " + models_root)
-    catalog = build_catalog(models_root, specs_root)
+    atlas_root = find_atlas(args.atlases or None)
+    if args.atlases and not atlas_root:
+        raise SystemExit("No sprite atlas (car_body.json) in: " + os.path.abspath(args.atlases))
+    sprites = load_sprites(atlas_root) if atlas_root else {}
+    catalog = build_catalog(models_root, specs_root, set(sprites))
     if not catalog["models"]:
         raise SystemExit("No .glb models found under " + models_root)
+
+    sprite_pngs = {}
+
+    def sprite_for(model_id):
+        if model_id not in sprite_pngs:
+            entry = next((m for m in catalog["models"] if m["id"] == model_id), None)
+            index = entry.get("spriteIndex") if entry else None
+            sprite_pngs[model_id] = sprite_png(sprites.get(index)) if index is not None else None
+        return sprite_pngs[model_id]
 
     httpd, port = bind_server(args.host, args.port)
     httpd.models_root = models_root
     httpd.catalog = catalog
+    httpd.spritePng = sprite_for
     url = "http://%s:%d/" % (args.host, port)
     total = len(catalog["models"])
     print("reG2-3D model viewer: %d models in %d groups" % (total, len(catalog["groups"])))
+    print("Models: %s" % models_root)
+    if atlas_root:
+        print("Sprites: %s (%d sprites from the game data)" % (atlas_root, len(sprites)))
+    else:
+        print("Sprites: no atlas found (pass --atlases <folder with car_body.json> to show the game's sprites)")
     print("Open: %s   (Ctrl+C stops)" % url)
     sys.stdout.flush()
 

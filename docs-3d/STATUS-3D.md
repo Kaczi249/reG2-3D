@@ -10845,3 +10845,30 @@ Verified (hidden game, API 4599, 2560×1440; a windowed 1706×960 run for the sc
 
 Not verified live: a physical Android phone (the APKs compile; the touch path is the synthetic-mouse one driven here),
 a physical gamepad, the touch `LOAD`/saves pages (the test profile has no saves).
+
+## Turn 320 — the model viewer finds its models and the game's own sprites
+
+The user asked for the viewer (`tools/models/modelviewer.py`) to load the models from the right folder and to read the
+original sprites from the game data.
+
+- **Models folder**: the viewer had `assets/models` hard-coded and a group list of four names — a model folder it did
+  not know (`weapons`, or anything new the builders add) was never listed. `default_models_root()` now takes the first
+  of `assets/models`, `release/release-linux/assets/models`, `release/release-windows/assets/models` that exists (the
+  same folder `PortModels3D` loads), `group_folders()` lists every subfolder that holds `.glb` files with the known
+  labels first, and `--models` still overrides. Startup prints the folder it used: `103 models in 5 groups` here
+  (83 cars, 3 peds, 5 vegetation, 8 objects, 4 weapons — weapons were missing before).
+- **Sprites from the game data**: `find_atlas()` finds the atlas packed from the game's own dump
+  (`car_body.json` + `car_body*.png`, `tools/atlas/build_atlases.py`) in `assets/atlases`,
+  `<repo>/../GTA2 DATA/addons/atlases`, `<repo>/GTA2 DATA/addons/atlases`, the release trees or `/tmp/atlases`;
+  `--atlases <folder>` overrides. `load_sprites()` reads it with `tools/atlas/atlas.py` (sprite index -> RGBA art);
+  the catalog gives every car whose spec `sprite` index is in the atlas a `spriteImage` URL
+  (`/sprite/cars/car_000.png`) and the server writes that crop on demand: `art_box()` tight crop, 4× nearest upscale,
+  PNG (cache per model). 416 sprites here, 83/83 cars with their art.
+- **Page**: the info panel carries a sprite card (`#spritebox` / `#spriteimg`, `image-rendering: pixelated`) next to
+  the stats — the original art the model replaces; hidden when the model has no sprite (peds, props) or no atlas was
+  found. Startup prints `Sprites: <folder> (N sprites from the game data)` or says no atlas was found.
+
+Verification: the server started and served `/api/models` (103 models, 5 groups, 83 with `spriteImage`) and
+`/sprite/cars/car_000.png` (272×512, HTTP 200; a missing id gives 404); the page script was syntax-checked with
+`node --check` and run in a Node harness with DOM/WebGL stubs — the boot reaches `title = Romero`,
+`spriteimg.src = /sprite/cars/car_000.png`, `#spritebox` displayed, no error box.

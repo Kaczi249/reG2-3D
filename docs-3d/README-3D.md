@@ -2807,3 +2807,19 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   opens on the cowl while the pane is only its rear rows.
 - `build_tractor`: the windscreen's half width is measured against the sprite's half width (capped inside the cab),
   the rake stands on `glass_rows`, and the screen's top sits at `ws_top = win_top * 1.04` under a rounded roof front.
+
+### Model viewer: model folders and the game's sprites (turn 320)
+
+```
+python3 tools/models/modelviewer.py                 # finds assets/models, else release/release-*/assets/models
+python3 tools/models/modelviewer.py --atlases "GTA2 DATA/addons/atlases"
+```
+
+- `--models` defaults to the first existing of `assets/models`, `release/release-linux/assets/models`,
+  `release/release-windows/assets/models`; the startup line prints which one it used. Every subfolder with `.glb`
+  files becomes a group (cars, peds, vegetation, objects, weapons), labelled for the known ones.
+- `--atlases` (auto-found in `assets/atlases`, `<repo>/../GTA2 DATA/addons/atlases`, `<repo>/GTA2 DATA/addons/atlases`,
+  the release trees, `/tmp/atlases`) is the atlas packed from the game's own sprite dump (`car_body.json` +
+  `car_body*.png`). Each car whose spec `sprite` index is in it gets a sprite card in the info panel — the original
+  art, cropped with `art_box` and served at `/sprite/<group>/<id>.png` (4× nearest PNG). Without an atlas the card
+  stays hidden and the startup line says so.
