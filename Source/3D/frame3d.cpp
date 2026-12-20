@@ -1305,10 +1305,9 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
             const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 1.0f;
             return value < 0.0f ? 0.0f : (value > 3.0f ? 3.0f : value);
         }();
-        // Turn 356: a soft sky/ground fill by day too (0.16 of the hemisphere), not only under the moon: a real
-        // sky dome lights every surface, which is what softens the sun's hard light/shade contrast on walls and
-        // roofs. 0 turns it off as before (REG2_3D_AMBIENTHEMI=0 is the flat top-down parity).
-        sun.mAmbientHemi = (0.16f + 0.84f * night) * sHemiScale;
+        // Turn 363: night only — the top-down view lights with the flat ambient alone, so the 3D view keeps that
+        // exact number by day (the t356 0.16 daylight fill made 3D walls lighter than the top-down tiles).
+        sun.mAmbientHemi = night * sHemiScale;
     }
 
     // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as

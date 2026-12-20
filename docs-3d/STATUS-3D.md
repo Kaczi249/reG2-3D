@@ -12189,3 +12189,33 @@ patches (and a new sheet region was needed once the band kept the art's own pixe
   the roofs read as one clean panel from above (`13`, `0`, `56`, `11`, `12` shots).
 - All 83 models rebuilt (0 failures, 83 `.glb` changed by the roof uv), `carcheck.py --all` 83 cars 0 flagged,
   `audit_car_models.py` 8/83 overhangs (trailers/trains couplers, pre-existing).
+## Turn 363 — OpenGL/top-down back to the pre-Vulkan look: the shared shading edits of turn 356 reverted
+
+**What was wrong (user report: fix the OpenGL render and the top-down mode — it was ideal before, it broke during
+the Vulkan work; the 3D shading/lighting must be the same as top-down, top-down is the base and is not touched):**
+two turn-356 edits, made during the Vulkan top-down work, landed in the shared core and moved both views off the
+turn-345 look:
+
+- `Source/3D/shader/core.glsl` `ShadowTaps`: the PCF compare became a soft ramp over 1.6 texel widths
+  (`clamp(0.5 + d / soft)`) instead of `step(...)`. The top-down scene shader (`port/renderer/gl_renderer.cpp`
+  `kSceneFS`, compiled through `PortScene::WithCore`) embeds the same core, so the top-down shadow edge changed too.
+- `Source/3D/frame3d.cpp` `SunForState`: `sun.mAmbientHemi = (0.16 + 0.84 * night) * sHemiScale` gave the 3D view a
+  daylight sky/ground hemisphere the top-down tiles do not have, so by day the 3D walls and roofs no longer took the
+  flat level ambient the top-down view lights with.
+
+**Fix** (`Source/3D/shader/core.glsl`, `Source/3D/frame3d.cpp` `SunForState`): restored the turn-345 compare
+`lit += step(z + offset.x * kx + offset.y * ky - bias, depth);` (no `soft` term) and the night-only hemisphere
+`sun.mAmbientHemi = night * sHemiScale` — by day the 3D view again takes the top-down flat ambient as its base;
+the night hemisphere (turn 329) is unchanged. No top-down code was changed: the top-down shader, the GL renderer
+(`port/renderer/gl_renderer.cpp`) and the GL 3D pass list are untouched. The Vulkan-only top-down path (turn 355,
+`sVkTopDown`, `TopDownShadowsVulkan`, the RENDERER option) stays as committed. The uncommitted Vulkan work in the
+working tree (`port/cmake3d.cmake`, `scene_shader.cpp`, `vk3d.cpp`, the `lighting.glsl` bounce, …) belongs to the
+other session and is not part of this commit.
+
+**Verified on Windows** (hidden API run, 2560×1440, RX 9070 XT, RENDERER = OPENGL): `state` reports
+`renderer=opengl`, top-down 2D 142–143 fps, TPP 62–66 fps, no shader compile/link errors in the log; `build-release.sh
+windows` builds `release/release-windows/reG23D.exe` (the GL shader text is embedded from `Source/3D/shader`).
+
+**Shaders are OpenGL GLSL** (`Source/3D/shader/*.glsl`: `core.glsl`, `lighting.glsl`, `models.frag.glsl`,
+`world_frag_main.glsl`, …): the OpenGL programs compile them directly; the Vulkan backend compiles the same files via
+the `vulkan3d/` wrappers (`REG2_VK_UNIFORMS`) with glslc, so the shading/lighting is one source for both backends.

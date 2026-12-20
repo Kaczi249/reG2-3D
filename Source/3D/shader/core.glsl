@@ -262,12 +262,6 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
   // cascade and the top-down view's own map, which are one box at one map size — is always sampled with the same
   // fixed kernel, so the same shadow has the same edge in both views.
   float spacing = max(uShadowSoft, 1.0) * (1.0 + 1.4 * widen);
-  // Turn 356: soft penumbra. A tap is graded from lit to shaded across the world width of one map texel (the map
-  // covers 2 * extent cells, so one texel is 2 * extent * texel cells, divided by the depth range it is stored
-  // against) instead of a hard step: the 25 taps then make a soft edge, where a hard step left a stippled 1-bit
-  // edge from the rotated kernel — the grain that read as fixed noise on a road. The penumbra widens with the
-  // kernel spacing (uShadowSoft, widen) exactly as the taps do.
-  float soft = max((2.0 * extent * texel) * spacing * 1.6 / range, 1e-5);
   float lit = 0.0;
 // The kernel's radius is the device's (WithCore substitutes REG2_PCF_RADIUS): 2 is the 5x5 desktop kernel, 1 the
 // 3x3 a phone takes (9 taps instead of 25, twice per pixel for the two cascades).
@@ -281,8 +275,7 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // REG2_3D_TDSHADOWVIEW=2 reads the map's own depth at the centre tap against the depth the receiver compares
 // with: "is the map holding the wrong surface here" (a shifted map, or a neighbour read as an occluder).
       if (x == 0 && y == 0) { gShadowDbg.r = depth; gShadowDbg.g = z; }
-      float d = depth - (z + offset.x * kx + offset.y * ky - bias);
-      lit += clamp(0.5 + d / soft, 0.0, 1.0);
+      lit += step(z + offset.x * kx + offset.y * ky - bias, depth);
     }
   }
   return lit / float((2 * REG2_PCF_RADIUS + 1) * (2 * REG2_PCF_RADIUS + 1));
