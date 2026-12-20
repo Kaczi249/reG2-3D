@@ -1811,13 +1811,14 @@ void ShowMap()
     GoTo(kMapPage);
 }
 
-f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw)
+// reG2-3D (docs-3d/UPSTREAM-3D.md): expose the menu's selected text treatment to the pause-tab renderer.
+f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw, bool selected)
 {
     const f32 left = sLeft, top = sTop, oldScale = sScale;
     sLeft = x;
     sTop = y;
     sScale = scale;
-    const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), false, false, draw);
+    const f32 width = TextAt(Translate(pEnglish), 0, 0, small ? gFrontendFont6 : MenuFont(), selected, false, draw);
     sLeft = left;
     sTop = top;
     sScale = oldScale;
@@ -2270,10 +2271,9 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         }
         // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen title for pause tabs; frontend pages keep their upstream bounds.
         const f32 headerLeft = sPauseTabsActive ? -left / scale : layout.mPanelLeft;
-        const f32 headerRight = sPauseTabsActive ? 640 + left / scale : layout.mPanelRight;
         const f32 headerTop = sPauseTabsActive ? 0 : kGamePanelTop;
         const f32 headerTitleX = sPauseTabsActive ? headerLeft + 20 : layout.mX + 4;
-        PortPauseMenuGta2::DrawPageHeader(scale, left, top, headerLeft, headerTop, headerRight, headerTitleX, pageTitle);
+        PortPauseMenuGta2::DrawPageHeader(scale, left, top, headerTop, headerTitleX, pageTitle);
     }
     if (HidesLogo())
     {
@@ -2297,62 +2297,6 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const wchar_t* pQuestion = Translate(L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST");
         DrawHelp(pQuestion, layout.mX, ListTop(), layout.mX, layout.mPanelRight - 10, false);
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): SA-style selection details in the pause menu's unused right column.
-    if (inGame && PortPauseMenu::IsOpen() && sPage == kMainPage && sSelected[sPage] >= 0 &&
-        sSelected[sPage] < layout.mCount)
-    {
-        const Item& selected = layout.mItems[sSelected[sPage]];
-        const wchar_t* line1 = L"CHOOSE AN OPTION";
-        const wchar_t* line2 = L"";
-        if (selected.mKind == kResume)
-        {
-            line1 = L"RETURN TO THE";
-            line2 = L"CURRENT GAME";
-        }
-        else if (selected.mKind == kRetry)
-        {
-            line1 = L"RESTART FROM THE";
-            line2 = L"LAST CHECKPOINT";
-        }
-        else if (selected.mKind == kQuit)
-        {
-            line1 = L"LEAVE THIS";
-            line2 = L"CURRENT GAME";
-        }
-        else if (selected.mKind == kRadio)
-        {
-            line1 = L"CHANGE THE";
-            line2 = L"RADIO STATION";
-        }
-        else if (selected.mKind == kGoTo)
-        {
-            switch (selected.mArg)
-            {
-                case kMapPage:
-                    line1 = L"VIEW THE CITY";
-                    line2 = L"AND SET A WAYPOINT";
-                    break;
-                case kStatsPage:
-                    line1 = L"REVIEW YOUR";
-                    line2 = L"GAME PROGRESS";
-                    break;
-                case kTranscriptPage:
-                    line1 = L"READ YOUR";
-                    line2 = L"MISSION MESSAGES";
-                    break;
-                case kLoadPage:
-                    line1 = L"LOAD A SAVED";
-                    line2 = L"GAME";
-                    break;
-                default:
-                    line1 = L"CHANGE YOUR";
-                    line2 = L"GAME SETTINGS";
-                    break;
-            }
-        }
-        PortPauseMenuGta2::DrawMainDetails(scale, sLeft, sTop, layout.mPanelRight, ListTop() + 18,
-                                            Translate(ItemName(selected)), Translate(line1), Translate(line2));
-    }
     wchar_t texts[kMaxTexts][kTextLength];
     for (s32 i = 0; i < layout.mCount; i++)
     {
@@ -2366,8 +2310,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const bool selected = i == sSelected[sPage];
         const bool dim = !IsEnabled(item);
         ItemValues(item, texts);
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): frame the active pause-menu choice without changing its input/layout.
-        if (selected)
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the fullscreen pause menu uses text colour, not a row frame, for selection.
+        if (selected && !sPauseTabsActive)
         {
             f32 rowRight = layout.mX + TextAt(ItemName(item), 0, 0, normal, true, false, false) + 14;
             Slider slider;

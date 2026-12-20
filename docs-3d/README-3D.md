@@ -36,13 +36,13 @@ Summary by area:
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
-The gameplay pause menu replaces the old panel with a full-screen GTA2-colour layout and a fixed bottom bar:
-`LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. Left/right switches tabs, up/down moves within a tab,
-Enter opens the selected page, and Escape backs out or resumes. `BRIEF`, `MAP`, and `STATS` show their content
-directly without an extra Enter; the map is constrained to the area between the header and tab bar. `port/src/pause_menu_gta2.cpp`
-draws the backdrop, header, control legend, and tabs using the main-menu font; the menu still uses reG2's own
-page/actions. Unavailable content (such as `LOAD` with no saved games) is shown disabled. Existing options pages,
-including `SHADERS` and `3D VIEW`, remain intact.
+The gameplay pause menu replaces the old panel with a full-screen black layout and a compact, centered row of tabs:
+`LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The header and tabs have no surrounding frames or decorative
+rules; the selected tab and menu item are indicated by text colour. Left/right switches tabs, up/down moves within a
+tab, Enter opens the selected page, and Escape backs out or resumes. `BRIEF`, `MAP`, and `STATS` show their content
+directly without an extra Enter; the map is constrained to the area above the tab row. The menu uses reG2's own
+pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
+games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 

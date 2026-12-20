@@ -954,9 +954,8 @@ void Draw()
         }
         UseFrontendStyle(false);
         const f32 panelLeft = -left / scale;
-        const f32 panelRight = 640 + left / scale;
-        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, panelLeft, 0, panelRight, panelLeft + 20,
-                                         PortMenu::Title());
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the map title without a surrounding header frame.
+        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, 0, panelLeft + 20, PortMenu::Title());
         PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
         UseGameStyle();
         return;

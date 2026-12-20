@@ -284,3 +284,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   blur's previous camera is advanced by `AdvancePostCamera` instead of `PostProcess`. Picture identical to the
   both-renderers mode (`REG2_3D_VULKANBOTH=1` for the A/B) to 0.004/255; GL passes 8.6 -> 3.8 ms a frame; the remaining
   cost is the Vulkan readback (25-32 ms of the 45-56 ms shot) and the shadow maps rendered twice a frame.
+- 307: remove the overlapping pause-selection card and all decorative pause-menu frames; use red text for the active
+  item/tab and center a compact, translated-label tab row with matching click targets. Hidden 2560×1440 GAME/MAP views
+  confirm the unframed layout and root menu no longer overlaps.

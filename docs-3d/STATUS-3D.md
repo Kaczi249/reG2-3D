@@ -10351,3 +10351,16 @@ Verified (hidden game, 2560×1440, `REG2_3D_API=4599`, `REG2_3D_VULKAN=1 REG2_3D
 - the smooth top-down ↔ 3D hand-over is **not** lost by this change (the switch still crosses the same frame boundary
   and the Vulkan frame is composited in the same slot), so no screen fade was needed; the visible cost of switching
   today is the frame time difference (95 fps 2D vs 12 fps Vulkan), not the hand-over.
+
+## Turn 307 — remove pause-menu overlap and simplify the tabs
+
+The 2560×1440 screenshot showed that `PortMenu::Draw`'s right-column `DrawMainDetails` card covered the radio value
+on the root page. Earlier screenshots were taken on the map/options pages, so they did not expose that overlap. The
+card and its renderer are removed. Fullscreen pause selection now uses red text only; the selected-row frame remains
+for the original frontend. The header, screen-edge rules, tab backgrounds, and separators are removed, leaving a
+plain black screen and a centered tab row. `PauseTabsLayout` measures translated labels, keeps their click targets
+aligned with the compact spacing, and sizes the row to the active screen width.
+
+Verified with `cmake --build build/build-linux --target gta2` and a hidden game run at 2560×1440: the MAP and GAME
+pages render without frames, the GAME page shows the root options without the overlapping card, and the active tab
+and selected row are red text. Keyboard navigation from MAP to GAME works.
