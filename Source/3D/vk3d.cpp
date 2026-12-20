@@ -28,6 +28,18 @@
 // The entry points are all loaded through SDL's Vulkan support (SDL_Vulkan_LoadLibrary): no import library, no
 // libvulkan link dependency, and a machine without a Vulkan driver just does not take this path.
 #define VK_NO_PROTOTYPES
+#if defined(_WIN32)
+// Turn 334: the shared frame's Windows export (VK_KHR_external_memory_win32, vkGetMemoryWin32HandleKHR) needs the
+// platform structs, which vulkan.h only declares with this macro and windows.h in place.
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#define VK_USE_PLATFORM_WIN32_KHR 1
+#endif
 #include <vulkan/vulkan.h>
 
 #include "vk3d_shaders.hpp"
@@ -127,6 +139,11 @@ PFN_vkGetMemoryFdKHR sVkGetMemoryFd = nullptr;
 bool sExternalMemoryFd = false;
 // VK_EXT_external_memory_dma_buf as well: the export then hands GL a dma-buf (what EGL imports), not an opaque fd.
 bool sExternalMemoryDmaBuf = false;
+#if defined(_WIN32)
+// Turn 334: VK_KHR_external_memory_win32 — the export then hands GL an opaque HANDLE (GL_EXT_memory_object_win32).
+bool sExternalMemoryWin32 = false;
+PFN_vkGetMemoryWin32HandleKHR sVkGetMemoryWin32Handle = nullptr;
+#endif
 // The last shot copied its picture into the shared frame (as opposed to the readback buffer).
 bool sSharedFrameWritten = false;
 VkInstance sInstance = VK_NULL_HANDLE;
@@ -257,6 +274,8 @@ struct SharedFrameState
     int mWidth = 0;
     int mHeight = 0;
     int mFd = -1;
+    // Turn 334 (Windows): the exported opaque HANDLE, owned here (GL imports a duplicate).
+    void* mHandle = nullptr;
     unsigned long long mSize = 0;
     VkImage mImage = VK_NULL_HANDLE;
     VkDeviceMemory mMemory = VK_NULL_HANDLE;
@@ -269,6 +288,12 @@ void DestroySharedFrame()
     {
         return;
     }
+#if defined(_WIN32)
+    if (sSharedFrame.mHandle)
+    {
+        CloseHandle(static_cast<HANDLE>(sSharedFrame.mHandle));
+    }
+#endif
     if (sSharedFrame.mImage)
     {
         sVk.vkDestroyImage(sDevice, sSharedFrame.mImage, nullptr);
@@ -289,13 +314,25 @@ bool EnsureSharedFrame(int width, int height)
         return true;
     }
     DestroySharedFrame();
-    if (!sExternalMemoryFd || !sVkGetMemoryFd || width <= 0 || height <= 0)
+    if (width <= 0 || height <= 0)
+    {
+        return false;
+    }
+#if defined(_WIN32)
+    if (!sExternalMemoryWin32 || !sVkGetMemoryWin32Handle)
+    {
+        return false;
+    }
+    const VkExternalMemoryHandleTypeFlagBits handleType = VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32_BIT;
+#else
+    if (!sExternalMemoryFd || !sVkGetMemoryFd)
     {
         return false;
     }
     const VkExternalMemoryHandleTypeFlagBits handleType =
         sExternalMemoryDmaBuf ? VK_EXTERNAL_MEMORY_HANDLE_TYPE_DMA_BUF_BIT_EXT
                               : VK_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_FD_BIT;
+#endif
     VkExternalMemoryImageCreateInfo externalInfo = {};
     externalInfo.sType = VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_IMAGE_CREATE_INFO;
     externalInfo.handleTypes = handleType;
@@ -329,8 +366,19 @@ bool EnsureSharedFrame(int width, int height)
     dedicated.image = sSharedFrame.mImage;
     VkExportMemoryAllocateInfo exportInfo = {};
     exportInfo.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_ALLOCATE_INFO;
-    exportInfo.pNext = &dedicated;
     exportInfo.handleTypes = handleType;
+#if defined(_WIN32)
+    // Turn 334: the memory is exported as an opaque HANDLE with full access, the handle GL_EXT_memory_object_win32
+    // imports (pAttributes null: the handle is not inheritable and has the default security descriptor).
+    VkExportMemoryWin32HandleInfoKHR exportWin32 = {};
+    exportWin32.sType = VK_STRUCTURE_TYPE_EXPORT_MEMORY_WIN32_HANDLE_INFO_KHR;
+    exportWin32.pNext = &dedicated;
+    exportWin32.pAttributes = nullptr;
+    exportWin32.dwAccess = GENERIC_ALL;
+    exportInfo.pNext = &exportWin32;
+#else
+    exportInfo.pNext = &dedicated;
+#endif
     VkMemoryAllocateInfo allocate = {};
     allocate.sType = VK_STRUCTURE_TYPE_MEMORY_ALLOCATE_INFO;
     allocate.pNext = &exportInfo;
@@ -344,6 +392,27 @@ bool EnsureSharedFrame(int width, int height)
         DestroySharedFrame();
         return false;
     }
+#if defined(_WIN32)
+    VkMemoryGetWin32HandleInfoKHR handleInfo = {};
+    handleInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_WIN32_HANDLE_INFO_KHR;
+    handleInfo.memory = sSharedFrame.mMemory;
+    handleInfo.handleType = handleType;
+    HANDLE handle = nullptr;
+    if (sVkGetMemoryWin32Handle(sDevice, &handleInfo, &handle) != VK_SUCCESS || !handle)
+    {
+        Log("shared frame handle export failed");
+        DestroySharedFrame();
+        return false;
+    }
+    sSharedFrame.mHandle = handle;
+    sSharedFrame.mSize = static_cast<unsigned long long>(requirements.size);
+    sSharedFrame.mWidth = width;
+    sSharedFrame.mHeight = height;
+    sSharedFrame.mValid = true;
+    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, handle %p (opaque win32)\n", width, height,
+            sSharedFrame.mSize, sSharedFrame.mHandle);
+    return true;
+#else
     VkMemoryGetFdInfoKHR fdInfo = {};
     fdInfo.sType = VK_STRUCTURE_TYPE_MEMORY_GET_FD_INFO_KHR;
     fdInfo.memory = sSharedFrame.mMemory;
@@ -363,6 +432,7 @@ bool EnsureSharedFrame(int width, int height)
     fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, fd %d (%s)\n", width, height, sSharedFrame.mSize, fd,
             sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
     return true;
+#endif
 }
 
 // The water mirror target (V4 part 0): half the frame size, RGBA8, sampled with linear clamp — the GL reflection
@@ -1357,13 +1427,16 @@ bool Init()
         VkPhysicalDeviceFeatures features = {};
         sAnisoAvailable = supported.samplerAnisotropy == VK_TRUE;
         features.samplerAnisotropy = sAnisoAvailable ? VK_TRUE : VK_FALSE;
-        // Turn 321: the shared frame (Linux) needs VK_KHR_external_memory_fd; VK_EXT_external_memory_dma_buf is the
-        // handle type GL/EGL imports (the opaque fd stays the fallback). A device with neither keeps the readback.
+        // Turn 321/334: the shared frame needs an external-memory export — VK_KHR_external_memory_fd on Linux (with
+        // VK_EXT_external_memory_dma_buf, the handle type GL/EGL imports; the opaque fd stays the fallback),
+        // VK_KHR_external_memory_win32 on Windows (an opaque HANDLE for GL_EXT_memory_object_win32). A device with
+        // neither keeps the readback.
         bool externalMemoryFd = false;
         bool externalMemoryDmaBuf = false;
-        const char* enabledExtensions[2] = {VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME,
-                                            VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME};
-        unsigned int enabledExtensionCount = 0;
+#if defined(_WIN32)
+        bool externalMemoryWin32 = false;
+#endif
+        std::vector<const char*> enabledExtensions;
         {
             unsigned int extCount = 0;
             if (sVk.vkEnumerateDeviceExtensionProperties(devices[d], nullptr, &extCount, nullptr) == VK_SUCCESS &&
@@ -1382,25 +1455,37 @@ bool Init()
                         {
                             externalMemoryDmaBuf = true;
                         }
+#if defined(_WIN32)
+                        if (strcmp(exts[e].extensionName, VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME) == 0)
+                        {
+                            externalMemoryWin32 = true;
+                        }
+#endif
                     }
                 }
             }
-            if (externalMemoryFd && externalMemoryDmaBuf)
+            if (externalMemoryFd)
             {
-                enabledExtensionCount = 2;
+                enabledExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_FD_EXTENSION_NAME);
+                if (externalMemoryDmaBuf)
+                {
+                    enabledExtensions.push_back(VK_EXT_EXTERNAL_MEMORY_DMA_BUF_EXTENSION_NAME);
+                }
             }
-            else if (externalMemoryFd)
+#if defined(_WIN32)
+            if (externalMemoryWin32)
             {
-                enabledExtensionCount = 1;
+                enabledExtensions.push_back(VK_KHR_EXTERNAL_MEMORY_WIN32_EXTENSION_NAME);
             }
+#endif
         }
         VkDeviceCreateInfo deviceInfo = {};
         deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
         deviceInfo.pEnabledFeatures = &features;
-        deviceInfo.enabledExtensionCount = enabledExtensionCount;
-        deviceInfo.ppEnabledExtensionNames = enabledExtensionCount ? enabledExtensions : nullptr;
+        deviceInfo.enabledExtensionCount = static_cast<unsigned int>(enabledExtensions.size());
+        deviceInfo.ppEnabledExtensionNames = enabledExtensions.empty() ? nullptr : &enabledExtensions[0];
         if (sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice) != VK_SUCCESS)
         {
             sDevice = VK_NULL_HANDLE;
@@ -1409,7 +1494,7 @@ bool Init()
         sPhysical = devices[d];
         sQueueFamily = family;
         sExternalMemoryFd = externalMemoryFd;
-        sExternalMemoryDmaBuf = externalMemoryDmaBuf && enabledExtensionCount == 2;
+        sExternalMemoryDmaBuf = externalMemoryDmaBuf && externalMemoryFd;
         if (externalMemoryFd)
         {
             sVkGetMemoryFd = reinterpret_cast<PFN_vkGetMemoryFdKHR>(sVk.vkGetDeviceProcAddr(sDevice, "vkGetMemoryFdKHR"));
@@ -1418,6 +1503,18 @@ bool Init()
                 sExternalMemoryFd = false;
             }
         }
+#if defined(_WIN32)
+        sExternalMemoryWin32 = externalMemoryWin32;
+        if (externalMemoryWin32)
+        {
+            sVkGetMemoryWin32Handle = reinterpret_cast<PFN_vkGetMemoryWin32HandleKHR>(
+                sVk.vkGetDeviceProcAddr(sDevice, "vkGetMemoryWin32HandleKHR"));
+            if (!sVkGetMemoryWin32Handle)
+            {
+                sExternalMemoryWin32 = false;
+            }
+        }
+#endif
     }
     if (!sDevice)
     {
@@ -1477,6 +1574,7 @@ const SharedFrame* SharedFrameFor(int width, int height)
         return nullptr;
     }
     sOut.mFd = sSharedFrame.mFd;
+    sOut.mHandle = sSharedFrame.mHandle;
     sOut.mSize = sSharedFrame.mSize;
     sOut.mWidth = sSharedFrame.mWidth;
     sOut.mHeight = sSharedFrame.mHeight;

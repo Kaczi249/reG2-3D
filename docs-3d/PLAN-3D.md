@@ -417,3 +417,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   recording values in sUniformRecord (bones per element at uBoneLocs, sprite-program calls left direct) and the capture
   copies the record. Capture 2.0-2.1 ms, [prof] passes 28.3 → 5.0-5.6 ms, frame 47-50 → 23-25 ms, fps 18-20 → 40-43;
   vkmodels/glmodels 1.43/255, vkworld/glworld 1.20/255.
+- 334: shared frame on Windows (Vulkan queue 2) — `REG2_3D_GLEXT=1` probe (AMD WGL 3.3 has GL_EXT_memory_object and
+  GL_EXT_memory_object_win32); VK_KHR_external_memory_win32 + vkGetMemoryWin32HandleKHR export of the linear image's
+  dedicated allocation as an opaque HANDLE, GL import via glImportMemoryWin32HandleEXT (DuplicateHandle) +
+  glMemoryObjectParameterivEXT dedicated + GL_TEXTURE_TILING_EXT LINEAR; export and import work, but
+  glTextureStorageMem2DEXT returns GL_INVALID_OPERATION and GL_NUM_TILING_TYPES_EXT is 0 on this driver, so the
+  opt-in path blocks itself and the readback stays (fps ~45 unchanged).

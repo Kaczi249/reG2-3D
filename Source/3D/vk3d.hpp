@@ -90,7 +90,9 @@ struct WorldParams
 // duplicate of it. Null when the device lacks VK_KHR_external_memory_fd or the size could not be created.
 struct SharedFrame
 {
+    // Linux: the exported opaque fd / dma-buf. Windows (turn 334): the exported opaque HANDLE (mHandle), mFd stays -1.
     int mFd;
+    void* mHandle;
     unsigned long long mSize;
     int mWidth;
     int mHeight;

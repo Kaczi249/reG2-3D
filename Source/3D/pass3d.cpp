@@ -16,6 +16,16 @@
 #if defined(__linux__)
 #include <unistd.h>
 #endif
+#if defined(_WIN32)
+// Turn 334: DuplicateHandle for the shared frame's GL import (the backend keeps its own handle).
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#endif
 
 #include <cstdio>
 #include <cstdlib>
@@ -3361,40 +3371,81 @@ void PumpModelShots()
 GLuint sVkSharedTex;
 GLuint sVkSharedMem;
 int sVkSharedFd = -1;
+void* sVkSharedHandle = nullptr;
 int sVkSharedW, sVkSharedH;
 unsigned int SharedFrameTexture(int w, int h)
 {
-#if defined(__linux__)
-    // The EXT_external_objects entry points and the handle type are not in glcorearb.h, so they are declared and
-    // loaded here (SDL's loader) rather than added to the renderer's GL table.
+#if defined(__linux__) || defined(_WIN32)
+    // The EXT_external_objects entry points and the handle types are not in glcorearb.h, so they are declared and
+    // loaded here (SDL's loader) rather than added to the renderer's GL table. Turn 334: on Windows the backend
+    // exports an opaque HANDLE and GL imports it with GL_EXT_memory_object_win32 (AMD's WGL 3.3 has it); on Linux the
+    // exported fd goes through GL_EXT_memory_object_fd.
     typedef void (*CreateMemoryObjectsFn)(GLsizei, GLuint*);
-    typedef void (*ImportMemoryFdFn)(GLuint, GLuint64, GLuint, GLint);
     typedef void (*TextureStorageMem2DFn)(GLenum, GLsizei, GLenum, GLsizei, GLsizei, GLuint, GLuint64);
     typedef void (*DeleteMemoryObjectsFn)(GLsizei, const GLuint*);
+    typedef void (*MemoryObjectParameterivFn)(GLuint, GLenum, const GLint*);
+#if defined(_WIN32)
+    typedef void (*ImportMemoryWin32HandleFn)(GLuint, GLuint64, GLenum, void*);
+    const GLenum kHandleTypeOpaqueWin32 = 0x9587;  // GL_HANDLE_TYPE_OPAQUE_WIN32_EXT
+    static ImportMemoryWin32HandleFn sImportMemoryWin32Handle;
+#else
+    typedef void (*ImportMemoryFdFn)(GLuint, GLuint64, GLuint, GLint);
     const GLenum kHandleTypeOpaqueFd = 0x9586;  // GL_HANDLE_TYPE_OPAQUE_FD_EXT
+    static ImportMemoryFdFn sImportMemoryFd;
+#endif
+    // Turn 334: the Vulkan image is linear-tiled and its allocation dedicated (VkMemoryDedicatedAllocateInfo), which
+    // is what the texture must be told before its storage comes from the memory object.
+    const GLenum kTextureTilingExt = 0x9580;          // GL_TEXTURE_TILING_EXT
+    const GLenum kDedicatedMemoryObjectExt = 0x9581;  // GL_DEDICATED_MEMORY_OBJECT_EXT
+    const GLint kLinearTilingExt = 0x9585;            // GL_LINEAR_TILING_EXT
     static bool sProbed;
     static CreateMemoryObjectsFn sCreateMemoryObjects;
-    static ImportMemoryFdFn sImportMemoryFd;
     static TextureStorageMem2DFn sTextureStorageMem2D;
     static DeleteMemoryObjectsFn sDeleteMemoryObjects;
+    static MemoryObjectParameterivFn sMemoryObjectParameteriv;
     if (!sProbed)
     {
         sProbed = true;
-        if (SDL_GL_ExtensionSupported("GL_EXT_memory_object") &&
-            SDL_GL_ExtensionSupported("GL_EXT_memory_object_fd"))
+        const bool haveImport =
+            SDL_GL_ExtensionSupported("GL_EXT_memory_object") &&
+#if defined(_WIN32)
+            SDL_GL_ExtensionSupported("GL_EXT_memory_object_win32");
+#else
+            SDL_GL_ExtensionSupported("GL_EXT_memory_object_fd");
+#endif
+        if (haveImport)
         {
             sCreateMemoryObjects =
                 reinterpret_cast<CreateMemoryObjectsFn>(SDL_GL_GetProcAddress("glCreateMemoryObjectsEXT"));
+#if defined(_WIN32)
+            sImportMemoryWin32Handle =
+                reinterpret_cast<ImportMemoryWin32HandleFn>(SDL_GL_GetProcAddress("glImportMemoryWin32HandleEXT"));
+#else
             sImportMemoryFd = reinterpret_cast<ImportMemoryFdFn>(SDL_GL_GetProcAddress("glImportMemoryFdEXT"));
+#endif
             sTextureStorageMem2D =
                 reinterpret_cast<TextureStorageMem2DFn>(SDL_GL_GetProcAddress("glTextureStorageMem2DEXT"));
             sDeleteMemoryObjects =
                 reinterpret_cast<DeleteMemoryObjectsFn>(SDL_GL_GetProcAddress("glDeleteMemoryObjectsEXT"));
+            sMemoryObjectParameteriv = reinterpret_cast<MemoryObjectParameterivFn>(
+                SDL_GL_GetProcAddress("glMemoryObjectParameterivEXT"));
         }
-        if (!sCreateMemoryObjects || !sImportMemoryFd || !sTextureStorageMem2D)
+        if (!sCreateMemoryObjects || !sTextureStorageMem2D || !sMemoryObjectParameteriv ||
+#if defined(_WIN32)
+            !sImportMemoryWin32Handle
+#else
+            !sImportMemoryFd
+#endif
+        )
         {
-            fprintf(stderr, "[render3d] shared frame: GL_EXT_memory_object_fd not available, frames come back by "
-                            "readback\n");
+            fprintf(stderr, "[render3d] shared frame: GL_EXT_memory_object%s not available, frames come back by "
+                            "readback\n",
+#if defined(_WIN32)
+                    "_win32"
+#else
+                    "_fd"
+#endif
+            );
             sVkSharedBlocked = true;
             return 0;
         }
@@ -3404,6 +3455,16 @@ unsigned int SharedFrameTexture(int w, int h)
         return 0;
     }
     const PortVk3D::SharedFrame* pFrame = PortVk3D::SharedFrameFor(w, h);
+#if defined(_WIN32)
+    if (!pFrame || !pFrame->mHandle)
+    {
+        return 0;
+    }
+    if (sVkSharedTex && sVkSharedHandle == pFrame->mHandle && sVkSharedW == w && sVkSharedH == h)
+    {
+        return sVkSharedTex;
+    }
+#else
     if (!pFrame)
     {
         return 0;
@@ -3412,6 +3473,7 @@ unsigned int SharedFrameTexture(int w, int h)
     {
         return sVkSharedTex;
     }
+#endif
     const GLFuncs& gl = Funcs();
     if (sVkSharedTex)
     {
@@ -3423,22 +3485,45 @@ unsigned int SharedFrameTexture(int w, int h)
         sDeleteMemoryObjects(1, &sVkSharedMem);
         sVkSharedMem = 0;
     }
-    // GL takes ownership of the descriptor it is given (closing it on delete), so it imports a duplicate and the
-    // backend keeps its own.
+    // GL takes ownership of the handle it is given (closing it on delete), so it imports a duplicate and the backend
+    // keeps its own.
+#if defined(_WIN32)
+    HANDLE dupHandle = nullptr;
+    if (!DuplicateHandle(GetCurrentProcess(), static_cast<HANDLE>(pFrame->mHandle), GetCurrentProcess(), &dupHandle, 0,
+                         FALSE, DUPLICATE_SAME_ACCESS))
+    {
+        return 0;
+    }
+#else
     const int fd = dup(pFrame->mFd);
     if (fd < 0)
     {
         return 0;
     }
+#endif
     // Errors left by earlier passes would make the calls below look like failures, so the queue starts clean.
     while (gl.glGetError() != GL_NO_ERROR)
     {
     }
     sCreateMemoryObjects(1, &sVkSharedMem);
+    // Turn 334: the allocation is dedicated (VkMemoryDedicatedAllocateInfo) — the flag is a property of the memory
+    // object, set before the import (glMemoryObjectParameterivEXT; a texture parameter of that enum is not accepted).
+    {
+        const GLint dedicated = 1;
+        sMemoryObjectParameteriv(sVkSharedMem, kDedicatedMemoryObjectExt, &dedicated);
+    }
+#if defined(_WIN32)
+    sImportMemoryWin32Handle(sVkSharedMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueWin32, dupHandle);
+#else
     sImportMemoryFd(sVkSharedMem, static_cast<GLuint64>(pFrame->mSize), kHandleTypeOpaqueFd, fd);
+#endif
     if (gl.glGetError() != GL_NO_ERROR)
     {
+#if defined(_WIN32)
+        fprintf(stderr, "[render3d] shared frame: glImportMemoryWin32HandleEXT failed, using the readback\n");
+#else
         fprintf(stderr, "[render3d] shared frame: glImportMemoryFdEXT failed, using the readback\n");
+#endif
         sDeleteMemoryObjects(1, &sVkSharedMem);
         sVkSharedMem = 0;
         sVkSharedBlocked = true;
@@ -3450,7 +3535,26 @@ unsigned int SharedFrameTexture(int w, int h)
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, kTextureTilingExt, kLinearTilingExt);
+    const GLenum errTiling = gl.glGetError();
+    const GLenum errDedicated = GL_NO_ERROR;
     sTextureStorageMem2D(GL_TEXTURE_2D, 1, GL_RGBA8, w, h, sVkSharedMem, 0);
+    const GLenum errStorage = gl.glGetError();
+    if (errStorage != GL_NO_ERROR)
+    {
+        typedef void (*GetTexParameterivFn)(GLenum, GLenum, GLint*);
+        GetTexParameterivFn getTexParam =
+            reinterpret_cast<GetTexParameterivFn>(SDL_GL_GetProcAddress("glGetTexParameteriv"));
+        if (getTexParam)
+        {
+            GLint numTypes = 0;
+            GLint types[2] = {0, 0};
+            getTexParam(GL_TEXTURE_2D, 0x9582, &numTypes); // GL_NUM_TILING_TYPES_EXT
+            getTexParam(GL_TEXTURE_2D, 0x9583, types);     // GL_TILING_TYPES_EXT
+            fprintf(stderr, "[render3d] shared frame: tiling types %d (0x%x, 0x%x)\n", numTypes, types[0],
+                    types[1]);
+        }
+    }
     {
         typedef void (*MemoryBarrierFn)(GLbitfield);
         MemoryBarrierFn memoryBarrier = reinterpret_cast<MemoryBarrierFn>(SDL_GL_GetProcAddress("glMemoryBarrier"));
@@ -3459,9 +3563,12 @@ unsigned int SharedFrameTexture(int w, int h)
             memoryBarrier(0xFFFFFFFFu);  // GL_ALL_BARRIER_BITS: the memory was written by another API
         }
     }
-    if (gl.glGetError() != GL_NO_ERROR)
+    if (errTiling != GL_NO_ERROR || errDedicated != GL_NO_ERROR || errStorage != GL_NO_ERROR)
     {
-        fprintf(stderr, "[render3d] shared frame: glTextureStorageMem2DEXT failed, using the readback\n");
+        fprintf(stderr,
+                "[render3d] shared frame: glTextureStorageMem2DEXT failed (tiling 0x%x, dedicated 0x%x, storage "
+                "0x%x), using the readback\n",
+                errTiling, errDedicated, errStorage);
         gl.glDeleteTextures(1, &sVkSharedTex);
         sVkSharedTex = 0;
         sDeleteMemoryObjects(1, &sVkSharedMem);
@@ -3470,10 +3577,16 @@ unsigned int SharedFrameTexture(int w, int h)
         return 0;
     }
     sVkSharedFd = pFrame->mFd;
+    sVkSharedHandle = pFrame->mHandle;
     sVkSharedW = w;
     sVkSharedH = h;
+#if defined(_WIN32)
+    fprintf(stderr, "[render3d] shared frame: %dx%d sampled straight from Vulkan (%llu bytes, handle %p)\n", w, h,
+            pFrame->mSize, pFrame->mHandle);
+#else
     fprintf(stderr, "[render3d] shared frame: %dx%d sampled straight from Vulkan (%llu bytes, fd %d)\n", w, h,
             pFrame->mSize, pFrame->mFd);
+#endif
     return sVkSharedTex;
 #else
     (void)w;
@@ -3489,6 +3602,28 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     if (!sReady || !pRenderer || !sVkFrameValid)
     {
         return;
+    }
+    // Turn 334: REG2_3D_GLEXT=1 prints the GL's renderer and the cross-API extensions the Vulkan shared frame could
+    // use, once — the probe that says whether the hand-off has a GL side on this host.
+    if (getenv("REG2_3D_GLEXT"))
+    {
+        static bool sProbed;
+        if (!sProbed)
+        {
+            sProbed = true;
+            const GLFuncs& glProbe = Funcs();
+            const char* pVersion = glProbe.glGetString ? reinterpret_cast<const char*>(glProbe.glGetString(GL_VERSION)) : "";
+            const char* pRenderer = glProbe.glGetString ? reinterpret_cast<const char*>(glProbe.glGetString(GL_RENDERER)) : "";
+            fprintf(stderr, "[render3d] GL %s (%s)\n", pVersion ? pVersion : "?", pRenderer ? pRenderer : "?");
+            static const char* const sNames[] = {"GL_EXT_memory_object", "GL_EXT_memory_object_fd",
+                                                 "GL_EXT_memory_object_win32", "GL_EXT_semaphore",
+                                                 "GL_EXT_semaphore_fd", "GL_EXT_semaphore_win32"};
+            for (int n = 0; n < 6; n++)
+            {
+                fprintf(stderr, "[render3d] GL %s %s\n", sNames[n],
+                        SDL_GL_ExtensionSupported(sNames[n]) ? "yes" : "no");
+            }
+        }
     }
     const GLFuncs& gl = Funcs();
     const int w = sWidth;

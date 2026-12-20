@@ -11374,3 +11374,33 @@ documentation up to date with the code.
 - **Docs**: `VULKAN-3D.md` (turn 333 paragraph, queue item 3 closed), `README-3D.md` (`REG2_3D_VKCAPDBG`), `PLAN-3D.md`,
   open item 21.
 
+## Turn 334 — the shared frame on Windows: Vulkan export and GL import work, AMD's GL has no tiling types (open item 21, queue 2)
+
+- **Probe first.** New `REG2_3D_GLEXT=1` prints the GL renderer and the cross-API extensions once
+  (`[render3d] GL 3.3.0 Core Profile Context 26.11.2.261114 (AMD Radeon RX 9070 XT)`): `GL_EXT_memory_object` **yes**,
+  `GL_EXT_memory_object_win32` **yes**, `GL_EXT_memory_object_fd` no (Linux only), `GL_EXT_semaphore*` yes.
+- **Built.** Vulkan ([vk3d.cpp](../Source/3D/vk3d.cpp)): `VK_USE_PLATFORM_WIN32_KHR` + `windows.h` before `vulkan.h`,
+  device extension `VK_KHR_external_memory_win32` enabled when listed, `vkGetMemoryWin32HandleKHR` loaded,
+  `EnsureSharedFrame` exports the linear RGBA8 TRANSFER_DST image's dedicated allocation as an opaque HANDLE
+  (`VkExportMemoryWin32HandleInfoKHR`, `GENERIC_ALL`), `SharedFrame::mHandle` carries it (the backend owns it,
+  `CloseHandle` on destroy). GL ([pass3d.cpp](../Source/3D/pass3d.cpp)): `SharedFrameTexture` probes
+  `GL_EXT_memory_object` + `GL_EXT_memory_object_win32`, loads `glImportMemoryWin32HandleEXT`, imports a
+  `DuplicateHandle` copy, marks the memory object dedicated (`glMemoryObjectParameterivEXT`,
+  `GL_DEDICATED_MEMORY_OBJECT_EXT` — a *texture* parameter of that enum is GL_INVALID_ENUM), sets
+  `GL_TEXTURE_TILING_EXT` = `GL_LINEAR_TILING_EXT`, `glTextureStorageMem2DEXT`. Both paths compile and run on Linux
+  unchanged (the fd branch stays).
+- **Result on this driver**: the Vulkan export works (`[vk3d] shared frame 2560x1440, 14745600 bytes, handle …`), GL
+  accepts the handle import and the tiling/dedicated parameters, then **`glTextureStorageMem2DEXT` returns
+  GL_INVALID_OPERATION (0x502)**; `GL_NUM_TILING_TYPES_EXT` reads **0** — AMD's WGL `GL_EXT_memory_object` advertises
+  the extension without any tiling type, so it cannot put a GL texture on the linear Vulkan memory. The failure is
+  logged with the three step codes (tiling/dedicated/storage) and the path blocks itself (`sVkSharedBlocked`), so
+  frames fall back to the readback exactly as before. `REG2_3D_VKSHARED=1` stays **opt-in**; default speed unchanged
+  (fps ~45, readback 3.4 ms + 14.7 MB upload).
+- **What it would take next**: a layout GL does accept — the OS-level route (D3D11/DXGI shared surface between a
+  D3D11 texture and GL via WGL_NV_DX_interop / AMD's WGL_AMD_gpu_association, or a D3D11 staging copy), or Vulkan
+  exporting to a DXGI shared handle that GL imports as `GL_HANDLE_TYPE_D3D11_IMAGE_EXT` (needs `GL_EXT_memory_object_win32`
+  plus `GL_EXT_memory_object`'s D3D11 handle types that this driver does not list). Cost to remove stays 3.4 ms
+  readback + the 14.7 MB upload.
+- **Docs**: `VULKAN-3D.md` (turn 334 paragraph, queue item 2 status), `README-3D.md` (`REG2_3D_GLEXT`),
+  `PLAN-3D.md`, open item 21.
+
