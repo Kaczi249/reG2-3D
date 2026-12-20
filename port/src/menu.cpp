@@ -86,6 +86,8 @@ enum Kind
     kReady,
     kVoteYes,
     kVoteNo,
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): distinguish unavailable category content from a spacing gap.
+    kUnavailable,
 };
 
 struct Item
@@ -177,6 +179,10 @@ const s16 kArrowSprite = 38;
 
 Page sPage;
 s32 sSelected[kNumPages];
+// reG2-3D (docs-3d/UPSTREAM-3D.md): keep the active pause category and its row selection across page navigation.
+bool sPauseTabsActive;
+PauseTab sPauseTab = kMapTab;
+s32 sPauseSelections[kNumPauseTabs];
 PortSaves::Entry sSaves[PortSaves::kMaxSaves];
 s32 sNumSaves;
 // The saves page's city tab, the one under the mouse, and the cities that can be chosen.
@@ -246,6 +252,61 @@ s32 Items(Page page, Item* pItems)
     switch (page)
     {
         case kMainPage:
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): replace the pause root list with category-specific tab contents.
+            if (inGame && sPauseTabsActive)
+            {
+                switch (sPauseTab)
+                {
+                    case kLoadTab:
+                        Add(pItems, n, sNumSaves ? Item{kGoTo, kLoadPage, false} : Item{kUnavailable, kLoadTab, false});
+                        break;
+                    case kBriefTab:
+                        Add(pItems, n, sTranscript >= 0 ? Item{kGoTo, kTranscriptPage, false}
+                                                        : Item{kUnavailable, kBriefTab, false});
+                        break;
+                    case kMapTab:
+                        Add(pItems, n, sMap ? Item{kGoTo, kMapPage, false} : Item{kUnavailable, kMapTab, false});
+                        break;
+                    case kStatsTab:
+                        Add(pItems, n, sStatRows ? Item{kGoTo, kStatsPage, false}
+                                                 : Item{kUnavailable, kStatsTab, false});
+                        break;
+                    case kOptionsTab:
+                        for (s32 page = kGamePage; page <= kControlsPage; page++)
+                        {
+                            Add(pItems, n, Item{kGoTo, page, false});
+                        }
+                        break;
+                    case kGameTab:
+                        if (sRetry != PortSaves::kNoCheckpoint)
+                        {
+                            Add(pItems, n, Item{kRetry, 0, false});
+                        }
+                        Add(pItems, n, Item{kResume, 0, sRetry != PortSaves::kNoCheckpoint});
+                        if (sNetwork && sReady)
+                        {
+                            Add(pItems, n, Item{kReady, 0, false});
+                        }
+                        if (sNetwork && sVote[0])
+                        {
+                            Add(pItems, n, Item{kVoteYes, 0, false, sVote});
+                            Add(pItems, n, Item{kVoteNo, 0, false});
+                        }
+                        if (sNetwork)
+                        {
+                            Add(pItems, n, Item{kGoTo, kPlayersPage, !!sVote[0]});
+                        }
+                        if (sRadio)
+                        {
+                            Add(pItems, n, Item{kRadio, 0, false});
+                        }
+                        Add(pItems, n, Item{kQuit, 0, true});
+                        break;
+                    default:
+                        break;
+                }
+                break;
+            }
             if (inGame && sRetry != PortSaves::kNoCheckpoint)
             {
                 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
@@ -420,6 +481,19 @@ const wchar_t* EnglishName(const Item& item)
             return L"VOTE YES";
         case kVoteNo:
             return L"VOTE NO";
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): name unavailable tab content without making it actionable.
+        case kUnavailable:
+            switch (item.mArg)
+            {
+                case kLoadTab:
+                    return L"NO SAVED GAMES";
+                case kBriefTab:
+                    return L"NO MESSAGES YET";
+                case kMapTab:
+                    return L"MAP UNAVAILABLE";
+                default:
+                    return L"NO STATISTICS";
+            }
         default:
             return item.mArg ? L"CANCEL" : L"BACK";
     }
@@ -668,6 +742,11 @@ s32 FrontendKeyPressed()
 
 void GoTo(Page page)
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): preserve each pause tab's selected row while opening its content page.
+    if (sPauseTabsActive && sPage == kMainPage)
+    {
+        sPauseSelections[sPauseTab] = sSelected[kMainPage];
+    }
     if (page == kControlsPage)
     {
         sColumn = PadMode() ? kPadColumn : kKeyColumn;
@@ -839,6 +918,11 @@ bool IsEnabled(const Item& item)
     if (item.mKind == kSaveAndQuit)
     {
         return !sQuitBlocked;
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): unavailable categories are disabled rather than treated as spacing gaps.
+    if (item.mKind == kUnavailable)
+    {
+        return false;
     }
     return item.mKind != kSetting || PortSettings::Enabled(static_cast<PortSettings::Id>(item.mArg));
 }
@@ -1612,6 +1696,10 @@ void Open()
 {
     sPage = kMainPage;
     sSelected[kMainPage] = 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): start gameplay pauses on the map tab; frontend menus keep their old pages.
+    sPauseTabsActive = port_GameRunning();
+    sPauseTab = kMapTab;
+    memset(sPauseSelections, 0, sizeof(sPauseSelections));
     sRetry = PortSaves::kNoCheckpoint;
     sStatRows = 0;
     sTranscript = -1;
@@ -1638,7 +1726,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
     sRetryMoney = money;
     sRetryTime = time;
     sRetryJob = job;
-    sSelected[kMainPage] = kind != PortSaves::kNoCheckpoint && !selected ? 1 : 0;
+    const s32 row = kind != PortSaves::kNoCheckpoint && !selected ? 1 : 0;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): keep retry selection associated with GAME rather than the old root list.
+    if (sPauseTabsActive)
+    {
+        sPauseSelections[kGameTab] = row;
+        if (sPauseTab == kGameTab && sPage == kMainPage)
+        {
+            sSelected[kMainPage] = row;
+        }
+    }
+    else
+    {
+        sSelected[kMainPage] = row;
+    }
 }
 
 void OfferStatistics(s32 rows)
@@ -1654,6 +1755,40 @@ void OfferMap()
 bool OnMap()
 {
     return sPage == kMapPage;
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): share pause-tab state with the full-screen pause renderer.
+bool PauseTabsActive()
+{
+    return sPauseTabsActive;
+}
+
+bool PauseTabRoot()
+{
+    return sPauseTabsActive && sPage == kMainPage;
+}
+
+PauseTab ActivePauseTab()
+{
+    return sPauseTab;
+}
+
+void SelectPauseTab(PauseTab tab)
+{
+    const s32 index = static_cast<s32>(tab);
+    if (!sPauseTabsActive || index < 0 || index >= kNumPauseTabs)
+    {
+        return;
+    }
+    if (sPage == kMainPage)
+    {
+        sPauseSelections[sPauseTab] = sSelected[kMainPage];
+    }
+    sPage = kMainPage;
+    sPauseTab = tab;
+    Item items[kMaxItems];
+    const s32 count = Items(kMainPage, items);
+    sSelected[kMainPage] = count > 0 && sPauseSelections[sPauseTab] < count ? sPauseSelections[sPauseTab] : 0;
 }
 
 void ShowMap()
@@ -1785,6 +1920,8 @@ const PortSaves::Entry& SelectedSave()
 
 void Close()
 {
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): frontend menus must not retain gameplay pause-tab mode.
+    sPauseTabsActive = false;
 #if defined(GTA2_PORT_SDL)
     port_DeferRegistrySaves(false);
 #endif
@@ -1795,6 +1932,20 @@ Result HandleInput(Input input)
     Item items[kMaxItems];
     const s32 count = Items(sPage, items);
     s32& selected = sSelected[sPage];
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): an unavailable tab can have no actionable content.
+    if (count <= 0)
+    {
+        return kNothing;
+    }
+    selected = selected >= 0 && selected < count ? selected : 0;
+    // reG2-3D (docs-3D/UPSTREAM-3D.md): horizontal input changes categories only on the pause root.
+    if (sPauseTabsActive && sPage == kMainPage && (input == kLeft || input == kRight))
+    {
+        const s32 step = input == kLeft ? -1 : 1;
+        const s32 tab = (static_cast<s32>(sPauseTab) + step + kNumPauseTabs) % kNumPauseTabs;
+        SelectPauseTab(static_cast<PauseTab>(tab));
+        return step < 0 ? kLowered : kRaised;
+    }
     const Item& item = items[selected];
     switch (input)
     {
@@ -1870,6 +2021,9 @@ Result HandleInput(Input input)
                     return kEntered;
                 case kBack:
                     return Back();
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): pressing Enter on empty category content is a no-op.
+                case kUnavailable:
+                    return kNothing;
                 case kResume:
                     return kClosed;
                 case kRadio:
@@ -1981,6 +2135,21 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     }
     const f32 x = (frameX - left) / scale;
     const f32 y = (frameY - top) / scale;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the bottom category bar is clickable while pause tabs are active.
+    if (sPauseTabsActive)
+    {
+        const s32 tab = PortPauseMenuGta2::PauseTabAt(scale, left, x, y);
+        if (tab >= 0)
+        {
+            if (leftClicks && tab != sPauseTab)
+            {
+                const PauseTab previous = sPauseTab;
+                SelectPauseTab(static_cast<PauseTab>(tab));
+                return tab < previous ? kLowered : kRaised;
+            }
+            return kNothing;
+        }
+    }
     const s32 tab = sPage == kSavesPage ? TabAt(x, y) : -1;
     sTabHover = moved ? (tab < PortSaves::kNumCities ? tab : -1) : sTabHover;
     if (tab >= 0 && leftClicks)
@@ -2066,16 +2235,23 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
     if (panel)
     {
-        Rect(layout.mPanelLeft, kGamePanelTop, layout.mPanelRight, hintsY + kGameListTop - kGamePanelTop, 0);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause renderer supplies a full-screen background instead of the old panel.
+        if (!sPauseTabsActive)
+        {
+            Rect(layout.mPanelLeft, kGamePanelTop, layout.mPanelRight, hintsY + kGameListTop - kGamePanelTop, 0);
+        }
         // reG2-3D (docs-3d/UPSTREAM-3D.md): name the in-game root page as the pause menu.
         const wchar_t* pageTitle = Title();
         if (inGame && PortPauseMenu::IsOpen() && sPage == kMainPage)
         {
             pageTitle = Translate(L"PAUSE MENU");
         }
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): GTA2-colour pause header, aligned with the live page list.
-        PortPauseMenuGta2::DrawPageHeader(scale, left, top, layout.mPanelLeft, kGamePanelTop, layout.mPanelRight,
-                                         layout.mX + 4, pageTitle);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen title for pause tabs; frontend pages keep their upstream bounds.
+        const f32 headerLeft = sPauseTabsActive ? -left / scale : layout.mPanelLeft;
+        const f32 headerRight = sPauseTabsActive ? 640 + left / scale : layout.mPanelRight;
+        const f32 headerTop = sPauseTabsActive ? 0 : kGamePanelTop;
+        const f32 headerTitleX = sPauseTabsActive ? headerLeft + 20 : layout.mX + 4;
+        PortPauseMenuGta2::DrawPageHeader(scale, left, top, headerLeft, headerTop, headerRight, headerTitleX, pageTitle);
     }
     if (HidesLogo())
     {
@@ -2241,7 +2417,11 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }
     }
-    DrawHints(hintsY);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen tabs own their control legend; don't draw the old centered hints.
+    if (!sPauseTabsActive)
+    {
+        DrawHints(hintsY);
+    }
 }
 
 void DrawChoiceHints()

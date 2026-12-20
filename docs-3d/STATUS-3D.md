@@ -10207,3 +10207,17 @@ Verified with `tools/build3d.sh` and a hidden 2560x1440 game run. Screenshots of
 pause-specific header, selected-row treatment, and matching contextual descriptions; the full-width upstream black
 panel is unchanged. The test API moved the selection from `RESUME` to `MAP (M)` and accepted `quit`; the game process
 then exited with code 139, as in the earlier hidden run (post-quit behavior not investigated).
+
+## Turn 303 — replace the pause panel with fullscreen tabs
+
+The previous pause screen still used the upstream panel and did not provide the requested GTA: San Andreas-style
+full-screen navigation. `PortMenu` now presents six persistent bottom tabs (`LOAD`, `BRIEF`, `MAP`, `STATS`,
+`OPTIONS`, `GAME`), with left/right switching tabs and up/down navigation within them. The separate renderer in
+`port/src/pause_menu_gta2.cpp` draws the full-screen backdrop, category bar, and a control legend; the old centered
+hints are suppressed to avoid overlapping the details card. Existing settings pages and their `SHADERS` / `3D VIEW`
+options are unchanged. Categories without content are explicitly disabled, including `LOAD` when there are no saves.
+
+Verification: `cmake --build build/build-linux --target gta2` passed. A hidden 2560x1440 game run verified tab
+switching, that Enter on empty `LOAD` does not open a page, `OPTIONS` opens the existing settings tree, Escape returns
+to the tabs, and the control legend changes for subpages. Screenshots confirmed that the full-screen layout has no
+overlapping legacy hints.

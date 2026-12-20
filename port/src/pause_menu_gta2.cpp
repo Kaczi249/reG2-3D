@@ -2,12 +2,16 @@
 #include "Draw.hpp"
 #include "Frontend.hpp"
 #include "gbh_graphics.hpp"
+#include "menu.hpp"
 #include "pause_menu.hpp"
+#include "settings.hpp"
 
 namespace PortPauseMenuGta2
 {
 namespace
 {
+const wchar_t* const kPauseTabNames[] = {L"LOAD", L"BRIEF", L"MAP", L"STATS", L"OPTIONS", L"GAME"};
+
 Fix16 Fx(f32 value)
 {
     return Fix16(static_cast<s32>(value * 16384.0f), 0);
@@ -23,6 +27,20 @@ void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
     pgbh_DrawFlatRect(verts, colour);
 }
 } // namespace
+
+void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top)
+{
+    const f32 width = left * 2 + 640 * scale;
+    const f32 height = top * 2 + 480 * scale;
+    if (width <= 0 || height <= 0)
+    {
+        return;
+    }
+
+    Rect(0, 0, width, height, 0x070707);
+    Rect(0, 0, width, 3 * scale, 0xB72323);
+    Rect(0, height - 3 * scale, width, height, 0xA58C3C);
+}
 
 void DrawPageHeader(f32 scale, f32 left, f32 top, f32 panelLeft, f32 panelTop, f32 panelRight, f32 titleX,
                     const wchar_t* title)
@@ -53,6 +71,58 @@ void DrawPageHeader(f32 scale, f32 left, f32 top, f32 panelLeft, f32 panelTop, f
     const f32 brandWidth = Frontend::GetMaxTextWidth(const_cast<wchar_t*>(brand), gFrontendFont7) * brandScale;
     DrawString(brand, Fx(left + (headerRight * scale - brandWidth - 12 * scale)),
                Fx(top + (panelTop + 11) * scale), gFrontendFont7, Fx(brandScale), palette_types_enum::sprites_2, 0, 0, 0);
+}
+
+void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
+{
+    if (!PortPauseMenu::IsOpen())
+    {
+        return;
+    }
+
+    const f32 screenRight = left * 2 + 640 * scale;
+    const f32 barTop = top + 430 * scale;
+    const f32 barBottom = top + 470 * scale;
+    const f32 tabWidth = screenRight / GTA2_COUNTOF_S(kPauseTabNames);
+
+    Rect(0, barTop, screenRight, barBottom, 0x0B0B0B);
+    Rect(0, barTop, screenRight, barTop + 2 * scale, 0xA58C3C);
+    const wchar_t* const controls =
+        PortMenu::PauseTabRoot() ? L"UP/DOWN: ITEM    LEFT/RIGHT: TAB    ENTER: OPEN    ESC: RESUME"
+                                 : L"UP/DOWN: SELECT    LEFT/RIGHT: CHANGE    ESC: BACK";
+    DrawString(controls, Fx(18 * scale), Fx(top + 39 * scale), gFrontendFont7, Fx(scale * 0.55f),
+               palette_types_enum::sprites_2, 0, 0, 0);
+    for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
+    {
+        const f32 tabLeft = i * tabWidth;
+        const f32 tabRight = (i + 1) * tabWidth;
+        if (i == selected)
+        {
+            Rect(tabLeft, barTop + 2 * scale, tabRight, barBottom, 0x241011);
+            Rect(tabLeft, barTop + 2 * scale, tabRight, barTop + 5 * scale, 0xB72323);
+        }
+        else
+        {
+            Rect(tabRight - scale, barTop + 8 * scale, tabRight, barBottom - 8 * scale, 0x292929);
+        }
+
+        const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
+        const f32 textScale = scale * 0.9f;
+        const f32 textWidth = Frontend::GetMaxTextWidth(const_cast<wchar_t*>(label), gFrontendFont6) * textScale;
+        DrawString(label, Fx((tabLeft + tabRight - textWidth) * 0.5f), Fx(barTop + 15 * scale), gFrontendFont6,
+                   Fx(textScale), palette_types_enum::sprites_2, i == selected ? 4 : 0, 0, 0);
+    }
+}
+
+s32 PauseTabAt(f32 scale, f32 left, f32 x, f32 y)
+{
+    const f32 screenLeft = -left / scale;
+    const f32 screenRight = 640 + left / scale;
+    if (y < 430 || y >= 470 || x < screenLeft || x >= screenRight)
+    {
+        return -1;
+    }
+    return static_cast<s32>((x - screenLeft) / ((screenRight - screenLeft) / GTA2_COUNTOF_S(kPauseTabNames)));
 }
 
 void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 height)

@@ -40,6 +40,23 @@ enum Result
     kVotedNo,
 };
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): expose the full-screen pause-tab state to the pause renderer.
+enum PauseTab
+{
+    kLoadTab,
+    kBriefTab,
+    kMapTab,
+    kStatsTab,
+    kOptionsTab,
+    kGameTab,
+    kNumPauseTabs,
+};
+
+bool PauseTabsActive();
+bool PauseTabRoot();
+PauseTab ActivePauseTab();
+void SelectPauseTab(PauseTab tab);
+
 // The gamepad gave the last input.
 bool PadMode();
 // What is printed on the key at that DIK code's position in the keyboard's layout (Q, E and M as on a US keyboard where

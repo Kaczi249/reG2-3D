@@ -27,6 +27,8 @@
 #include "settings.hpp"
 #include "sound_obj.hpp"
 #include "winmain.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause tabs are drawn by the separate GTA2 presentation module.
+#include "pause_menu_gta2.hpp"
 #if defined(__ANDROID__)
 #include "touch_controls.hpp"
 #endif
@@ -904,7 +906,16 @@ void Draw()
     else if (sOnMap)
     {
         const f32 screen[4] = {0, 0, static_cast<f32>(gViewCamera->mScreenPxWidth), static_cast<f32>(gViewCamera->mScreenPxHeight)};
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause-map backdrop and tabs replace the old in-game menu frame.
+        PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
         DrawMapPage(scale, screen);
+        UseFrontendStyle(false);
+        const f32 panelLeft = -left / scale;
+        const f32 panelRight = 640 + left / scale;
+        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, panelLeft, 0, panelRight, panelLeft + 20,
+                                         PortMenu::Title());
+        PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
+        UseGameStyle();
         return;
     }
     f32 briefRight;
@@ -924,8 +935,14 @@ void Draw()
         UseGameStyle(); // the netcode's scoreboard is the page (Game::Draw's overlay, after the HUD)
         return;
     }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): replace the partial pause panel and the game behind it with a full-screen menu.
+    if (PortMenu::PauseTabsActive())
+    {
+        PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
+    }
     PortMenu::Draw(scale, left, menuTop, true);
-    if (!sNetwork)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): position briefing text only in the legacy pause layout.
+    if (!sNetwork && !PortMenu::PauseTabsActive())
     {
         DrawPosition(scale, briefRight, briefTop); // a network game has the ping there
     }
@@ -940,6 +957,13 @@ void Draw()
     if (PortMenu::OnTranscript(&rowTop, &room))
     {
         Transcript(rowTop, room, scale, left, menuTop);
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the category bar over every fullscreen pause page.
+    if (PortMenu::PauseTabsActive())
+    {
+        UseFrontendStyle(false);
+        PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
+        UseGameStyle();
     }
 }
 } // namespace PortPauseMenu

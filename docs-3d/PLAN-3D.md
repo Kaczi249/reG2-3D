@@ -268,3 +268,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 302: pause menu now says `PAUSE MENU` on its root page and shows the selected action plus a contextual details card
   in the unused right column (`PortMenu::Draw` → `pause_menu_gta2.cpp`); original panel bounds and actions are
   unchanged. Linux build and hidden 2560x1440 screenshots verified `RESUME`/`MAP (M)` navigation and descriptions.
+- 303: replace the old pause panel with a full-screen layout and bottom `LOAD` / `BRIEF` / `MAP` / `STATS` /
+  `OPTIONS` / `GAME` tabs; disable categories with no content, suppress colliding legacy hints, and retain the
+  existing settings pages (`SHADERS`, `3D VIEW`). Linux build and hidden 2560x1440 keyboard test passed.
