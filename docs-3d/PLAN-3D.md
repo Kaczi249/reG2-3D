@@ -429,3 +429,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 336: Windows vkpost noise pinned on the D32_SFLOAT depth sample — REG2_3D_VKPOSTFLAT=1 (colour view as depth) gives a
   coherent picture with no noise; blocks Vulkan-by-default on Windows; next: sample a colour-format linear depth
   written by the world pass instead of the depth attachment.
+- 337: scoped the post-depth fix (no code): world render pass gets a second colour attachment R32_SFLOAT cleared to 1.0
+  and written with gl_FragCoord.z through a REG2_OUT_COLOUR macro in the shared fragment mains (world/models/sprite),
+  post binding 1 samples that view instead of D32_SFLOAT; then vkpost/glpost parity on Windows and Vulkan-by-default.

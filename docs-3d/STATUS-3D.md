@@ -11435,3 +11435,25 @@ documentation up to date with the code.
   needs this fixed first (the readback composite shows the same noise).
 - **Docs**: `README-3D.md` (`REG2_3D_VKPOSTFLAT`), `VULKAN-3D.md`, `PLAN-3D.md`.
 
+## Turn 337 — the plan for the depth-colour attachment (no code yet; the change was scoped)
+
+- The post shader only reads `texture(uDepth, uv).r` (linearised by `Lin()` in `shader/post.frag.glsl`), so the depth
+  sample does not need a depth format. Scope of the replacement:
+  1. `vk3d.cpp` `WorldShotBody`: when `params.mWithPost`, the colour render pass gets a **second colour attachment**
+     `VK_FORMAT_R32_SFLOAT` (created with `VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT`, clear
+     value 1.0, `finalLayout` `SHADER_READ_ONLY_OPTIMAL`); the post set's binding 1 takes that view and the depth
+     sampler can stay NEAREST. `WorldObjects` gains `mDepthColour/mView/mMemory`; the entry key already carries
+     `mWithPost` so the two-attachment render pass belongs to the post configuration only.
+  2. Fragment outputs: `vulkan3d/world.frag.glsl`, `vulkan3d/model.frag.glsl`, `vulkan3d/sprite.frag.glsl` declare
+     `layout(location = 1) out vec4 oDepth;` and write `gl_FragCoord.z` — the depth-buffer value `Lin()` expects. The
+     main bodies are shared with GL (`shader/world_frag_main.glsl`, `shader/models.frag.glsl`, the sprite body), so
+     the write goes through a macro (e.g. `oColour =` → `REG2_OUT_COLOUR(...)` that appends the second write only
+     under `REG2_VK_UNIFORMS`); GL keeps its depth texture untouched. A pipeline whose shader does not write
+     location 1 leaves the clear value (1.0 = sky), which is the right answer for the sky and harmless for the
+     depths it covers.
+  3. `BuildWorldPipeline`/`BuildModelPipeline`/`BuildSpritePipeline` keep their single blend attachment (Vulkan allows
+     a pipeline to cover fewer attachments than the subpass); `BuildPostPipeline` unchanged, only the binding.
+  4. Check: `vkpost` on Windows vs `glpost` (noise gone, 0.2–0.4/255 as on Linux), frame path composite, the GL path
+     unchanged; then Vulkan-by-default on Windows can follow.
+- **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`.
+
