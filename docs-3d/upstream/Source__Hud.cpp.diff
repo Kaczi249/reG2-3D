@@ -1,8 +1,8 @@
 diff --git a/Source/Hud.cpp b/Source/Hud.cpp
-index 4ecc461be..cb7d168fa 100644
+index 4ecc461be..95dd5965f 100644
 --- a/Source/Hud.cpp
 +++ b/Source/Hud.cpp
-@@ -4,12 +4,20 @@
+@@ -4,12 +4,18 @@
  // Port: AUTOSAVE, RETRY JOBS, the pause menu, the day and night cycle, the frame loop, TWIN STICK and the MINIMAP on
  // the HUD.
  #include "../port/src/autosave.hpp"
@@ -10,8 +10,6 @@ index 4ecc461be..cb7d168fa 100644
 +#include "3D/debug3d.hpp"
  #include "../port/src/retry.hpp"
  #include "../port/src/pause_menu.hpp"
-+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause page's separate GTA2-style header.
-+#include "../port/src/pause_menu_gta2.hpp"
  #include "../port/src/day_night.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
 +#include "3D/frame3d.hpp"
@@ -23,7 +21,7 @@ index 4ecc461be..cb7d168fa 100644
  #endif
  #include "hud_message_priority.hpp"
  #include "hud_brief_priority.hpp"
-@@ -213,6 +221,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
+@@ -213,6 +219,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
  MATCH_FUNC(0x5cf730)
  void Hud_UnderRoofArrowMarker::Update()
  {
@@ -40,7 +38,7 @@ index 4ecc461be..cb7d168fa 100644
      Ped* pPed = gGame_0x40->mLocalPlayer->GetCameraModePed();
  
      if (!pPed || static_cast<u8>(pPed->IsInTrain()))
-@@ -944,6 +962,30 @@ void Hud_Arrow::Service()
+@@ -944,6 +960,30 @@ void Hud_Arrow::Service()
          mTargets.mGangInfo.mIsVisible = false;
          return;
      }
@@ -71,7 +69,7 @@ index 4ecc461be..cb7d168fa 100644
  #endif
      if (!UpdateTargets())
      {
-@@ -3515,6 +3557,11 @@ void Hud_PauseScreen::DrawPause()
+@@ -3515,6 +3555,11 @@ void Hud_PauseScreen::DrawPause()
  MATCH_FUNC(0x5d6860)
  void Hud::DrawGui()
  {
@@ -83,7 +81,7 @@ index 4ecc461be..cb7d168fa 100644
      if (!bSkip_user)
      {
          SetFullAmbient();
-@@ -3524,6 +3571,8 @@ void Hud::DrawGui()
+@@ -3524,6 +3569,8 @@ void Hud::DrawGui()
          // reticle with the HUD.
          PortMinimap::Draw();
          PortMinimap::DrawWaypointArrow();
@@ -92,12 +90,8 @@ index 4ecc461be..cb7d168fa 100644
          PortDayNight::DrawClock();
          PortFrameLoop::DrawFps();
          PortAutosave::Draw();
-@@ -3554,8 +3603,14 @@ void Hud::DrawGui()
- #if defined(GTA2_PORT)
-         // Port: the in-game pause menu that Escape or the pad's Start opens.
+@@ -3556,6 +3603,10 @@ void Hud::DrawGui()
          PortPauseMenu::Draw();
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the GTA2-styled page header is a separate layer over the original pause menu.
-+        PortPauseMenuGta2::Draw();
  #endif
      }
 +#if defined(GTA2_PORT)
