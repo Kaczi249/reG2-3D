@@ -239,7 +239,8 @@
    "corner_front": 0.143,
    "corner_rear": 0.0,
    "half_front": 0.354,
-   "half_rear": 0.538
+   "half_rear": 0.538,
+   "apex": 0.0
   },
   "rear_band": {
    "half": 0.0,

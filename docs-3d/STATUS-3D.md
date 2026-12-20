@@ -10579,3 +10579,42 @@ against the sprite's own pane, per band row over the changed cars: **mean width 
 width** (rear windows the most: Romero 0.296 → 0.072, A-Type 0.257 → 0.123, Hachura 0.280 → 0.049, Benson 0.185 →
 0.067). `modelsheet.py` painted views and the hidden game (API 4603, `REG2_3D_TESTCAR=0`, `TESTANGLE=4.34`): the
 Romero now shows the two panes converging to the tail between wide C-pillars, as the sprite draws them.
+
+## Turn 314 — the V-shaped rear window runs to its apex: the analysis walks the pane tips, the cabin ends in a cone
+
+The user looked at the Romero once more: the sprite's rear is tapered like a cone — the rear window is a V that
+narrows and meets at the centre just before the tail, the boot behind it is short — while the model's rear was still
+cut flat, the cabin ending at the last row the glass *band* covered with a wide flat boot behind it.
+
+Why: the band rows come from the centre profile (`_measured_windows`, chromaticity along the middle third of the
+body), and the Romero's panes are split by a body-coloured post — as the two panes narrow, the post and the trim take
+over the middle third and the band stops at row 108. The panes themselves still run on: the shared pixel classifier
+(`paint_layers` → `glass_like`) finds them as thin tips down to row 114. Turn 313 tapered the pane inside the band
+(0.441 → 0.229) but the builder still ended the screen at row 108 with a right-angled drop to the belt and a 19-row
+boot behind it, so the rear read as a flat box, not the sprite's V.
+
+- `tools/cars/spritescan.py`:
+  - `_find_glass_rows` keeps `self.glass_like` (the classifier's glass mask before the band rows clip it).
+  - `_glass_band` gains **`apex`**: for a band that narrows (`half_rear < 0.85 * half_front`) it walks `glass_like`
+    rows past the band while each still carries glass on both sides of the centre; the last such row + 1 is the row
+    the panes close at (0 when the screen does not close inside the sprite).
+- `tools/cars/cars.py`: the spec's `glass.windscreen_band` / `rear_band` carry `apex` (the fallback dicts too).
+- `tools/models/blender/build_car.py` (`build_threebox`):
+  - `rear_wedge` when `rear_band.apex > rear_window` band end + 1 row; `rw_taper_frac(z)` — the band's own taper
+    (`half_front`..`half_rear`) inside the band, and past it the line the pane tips follow down to the apex.
+  - the greenhouse's rear stations run `roof_back` → the apex z (not the band end), their plan scaled by
+    `rw_taper_frac(z) / half_front` (floor 0.16) so the cabin narrows with the sprite's own taper, and their top
+    falls to the belt at the apex — a cone instead of a box cut off at the last glass row.
+  - the rear glass panel is laid to the apex too: `screen_panel(..., taper_fn=rw_taper_frac)` (`screen_panel` gained
+    an optional `taper_fn`; the band's own corner rounding is dropped for the wedge, the taper already closes it).
+
+Measured: the apex is set for 7 cars — 0 Romero (row 115.0, band ends 108), 35 Benson (105.0), 48 Meteor (102.0),
+70 Z-Type (107.0), 62 Trance-Am (108.0), 5 Beamer (107.0), 13 Minx (86.0). The Romero's rear glass was
+z 0.255..0.345, half width 0.096 → 0.038 (a sliver); it is now z 0.255..0.399, half width 0.091 → 0.007 — the V
+running to its apex at the tail, the boot behind it 8 rows as the sprite draws it.
+
+Verification: all 83 specs regenerated (only the `apex` field added); the 7 GLBs rebuilt and the other 76 byte-identical
+when rebuilt; `carcheck.py` 83 cars 0 flagged; `audit_car_models.py` the same 8 pre-existing trailer overhangs;
+`modelsheet.py` top views of the 7 (the wedge is the dark V converging to the tail) and the hidden game (API 4604,
+`REG2_3D_TESTCAR=0`, `REG2_3D_TESTANGLE=3.14`): the Romero's rear window is the dark chevron converging to the
+bumper with the rear wings on either side.

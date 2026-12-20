@@ -718,8 +718,11 @@ class SpriteParts:
         tail, a windscreen widens to the roof — fitted (Theil-Sen) through the rows that carry glass, so a row whose
         glass ran into a highlight cannot tilt it. `corner_front` / `corner_rear` are the share of the band's length
         over which the glass still narrows away from that taper at each end (the rounded corners the sprite draws):
-        measured against the taper, so a pane that tapers its whole length is not rounded twice."""
-        out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}
+        measured against the taper, so a pane that tapers its whole length is not rounded twice. `apex` is the row
+        where that narrowing reaches zero past the band (a V-shaped rear window closing on the tail), 0 when the
+        screen does not close inside the sprite."""
+        out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0,
+               "apex": 0.0}
         if not rows or self.glass_mask is None or self.glass_mask.size == 0:
             return out
         r0, r1 = int(rows[0]), int(rows[1])
@@ -765,13 +768,29 @@ class SpriteParts:
         if wide < 0.30:
             return out
         out = {"half": round(wide, 3), "corner_front": 0.0, "corner_rear": 0.0, "half_front": round(wide, 3),
-               "half_rear": round(wide, 3)}
+               "half_rear": round(wide, 3), "apex": 0.0}
         # The taper is fitted only where the band is mostly glass: a band whose glass covers half its rows is a
         # mis-detected band (a train coach's speckled screen), and a line through it is a triangle out of nothing.
         if n >= 5 and len(valid) >= 4 and len(valid) >= 0.6 * n:
             slope, intercept = _theil_sen(valid)
             out["half_front"] = round(max(0.30 * wide, min(wide, intercept)), 3)
             out["half_rear"] = round(max(0.30 * wide, min(wide, intercept + slope * (n - 1))), 3)
+            # A screen drawn as a V does not stop where the band's rows do: the classifier still finds the thin tips
+            # of the panes a few rows further down (the Romero's run on to row 114 from a band that ends at 108),
+            # and the tail behind the tip is only the boot. Walk the classifier's own glass mask down from the band
+            # — the last row that still carries glass on both sides of the centre is the apex the sprite's rear
+            # narrows to, which is what the builder needs to taper the cabin into a cone instead of cutting it off
+            # flat at the last glass row.
+            if out["half_rear"] < 0.85 * out["half_front"] and getattr(self, "glass_like", None) is not None:
+                tip = 0.0
+                for y in range(r1 + 1, self.height - 1):
+                    row = self.glass_like[y]
+                    if row[:int(centre)].any() and row[int(centre) + 1:].any():
+                        tip = float(y)
+                    else:
+                        break
+                if tip > 0.0:
+                    out["apex"] = round(min(float(self.height - 1), tip + 1.0), 1)
 
         def taper(i):
             t = i / float(max(1, n - 1))
@@ -1044,6 +1063,9 @@ class SpriteParts:
         # is not mistaken for paint and the glass bands below stop being rectangles filled across the whole body.
         layers = paint_layers(self.rgb, self.mask & self.body_mask, distance_inside(self.mask) <= 1.01)
         glass_like = layers["glass_like"] & body
+        # Kept before the bands clip it to their own rows: a V-shaped screen's panes run on past the band as thin
+        # tips, and `_glass_band` reads them to find the apex the panes close at.
+        self.glass_like = glass_like
         if measured is not None:
             # A measured windscreen the classifier finds no glass in is not a screen (the dark-band fallback in
             # _measured_windows can land on a bonnet's shadow): put the game table's band back for it. The rest of

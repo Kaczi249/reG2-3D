@@ -254,7 +254,8 @@
    "corner_front": 0.0,
    "corner_rear": 0.333,
    "half_front": 0.654,
-   "half_rear": 0.654
+   "half_rear": 0.654,
+   "apex": 0.0
   },
   "windscreen_bow": null,
   "windscreen_measured": false,

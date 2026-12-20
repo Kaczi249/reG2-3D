@@ -2764,3 +2764,15 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   own z span, not the shorter pane.
 - Fleet: the Romero's rear window measures 0.44 (roof) → 0.23 (tail) instead of a flat 0.73; the Hachura 0.44, the
   Meteor 0.53 → 0.40, the Z-Type 0.62 → 0.33. Mean glass-width error against the sprites 0.186 → 0.137.
+
+## Turn 314: the apex of a V-shaped rear window (`glass.rear_band.apex`)
+
+- `spritescan.SpriteParts._glass_band` reports `apex`: for a band that narrows (rear panes converging to the tail)
+  the classifier's glass mask (`glass_like`, kept before the band rows clip it) is walked past the band while the
+  rows still carry glass on both sides of the centre; the last row + 1 is where the panes close. `0` when the
+  screen does not close inside the sprite.
+- The spec carries it as `glass.rear_band.apex` (a sprite row). `build_threebox` (`rear_wedge`) ends the cabin at
+  that row instead of the band end, scales the greenhouse's plan with the measured taper (`half_front` → `half_rear`
+  → 0 at the apex), drops the screen's top to the belt there, and lays the glass pane out to the apex as well.
+- Fleet: 0 Romero (115.0), 5 Beamer (107.0), 13 Minx (86.0), 35 Benson (105.0), 48 Meteor (102.0),
+  62 Trance-Am (108.0), 70 Z-Type (107.0).

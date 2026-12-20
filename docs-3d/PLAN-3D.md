@@ -311,3 +311,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   corners against that taper; the spec carries the taper; `build_car` reads it in every screen path (threebox in the
   sprite band's own z span). Romero rear window 0.44 → 0.23 (the sprite's V); glass-plan error 0.186 → 0.137 over the
   30 changed cars; 83 specs, 30 GLBs, carcheck 83/0.
+- 314: V-shaped rear window runs to its apex — `spritescan.SpriteParts` keeps `glass_like` and `_glass_band` measures
+  `apex` (walking the pane tips past the band), spec `glass.rear_band.apex`, `build_threebox` ends the cabin at the
+  apex (plan tapered with the sprite's own line) and lays the pane to it (`screen_panel(..., taper_fn=...)`); 7 cars
+  (0 Romero, 5 Beamer, 13 Minx, 35 Benson, 48 Meteor, 62 Trance-Am, 70 Z-Type); 83 specs, 7 GLBs, carcheck 83/0.

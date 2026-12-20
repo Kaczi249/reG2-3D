@@ -2782,6 +2782,31 @@ def build_threebox():
     roof_front = clamp(roof_front, windscreen_base + screen_floor, rear_window_base - length * 0.08)
     roof_back = clamp(roof_back, roof_front + length * 0.04, rear_window_base - screen_floor * 0.85)
     cabin_front, cabin_rear = windscreen_base, rear_window_base
+    # The apex of a V-shaped rear window (spritescan.SpriteParts._glass_band `apex`): the sprite's panes narrow and
+    # meet at the centre a few rows past the band, and the boot behind the tip is short. The glass pane stays where
+    # the band is; the cabin's rear screen runs on to the apex and narrows to it, or the rear is a flat cut with a
+    # wide boot behind it — the taper the sprite draws is lost.
+    rw_apex_row = float((glass.get("rear_band") or {}).get("apex") or 0.0)
+    rear_wedge = bool(rw_rows and rw_apex_row > rw_rows[1] + 1.0)
+    rear_wedge_z = (clamp(z_of_row(rw_apex_row), roof_back + length * 0.06, stations_z[-1] - length * 0.02)
+                    if rear_wedge else 0.0)
+    rw_taper = glass.get("rear_band") or {}
+
+    def rw_taper_frac(z):
+        """The half width the sprite's rear panes reach at z, as a fraction of the body's half width: the band's own
+        taper (half_front .. half_rear) and, past the band, the line those panes run on to the apex."""
+        if not rear_wedge:
+            return 0.0
+        hf = float(rw_taper.get("half_front") or 0.0)
+        hr = float(rw_taper.get("half_rear") or 0.0)
+        if hf <= 0.0:
+            return 0.0
+        row = (z - z_of_row(0.0)) / max(1e-6, length) * art_h
+        band_span = max(1e-4, float(rw_rows[1] - rw_rows[0]))
+        apex_span = max(1e-4, rw_apex_row - float(rw_rows[1]))
+        if row <= rw_rows[1]:
+            return hf + (hr - hf) * clamp((row - rw_rows[0]) / band_span, 0.0, 1.0)
+        return hr * clamp((rw_apex_row - row) / apex_span, 0.0, 1.0)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
     # bolted on top of the body. Its section (`greenhouse_section`) then tumbles in from that edge to the roof.
@@ -2913,9 +2938,24 @@ def build_threebox():
         for t in (0.14, 0.32, 0.50, 0.68, 0.86):
             crown = 1.0 + 0.055 * math.sin(math.pi * t)
             greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
-        for t in (0.0, 0.25, 0.50, 0.75, 1.0):
-            top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-            greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
+        if rear_wedge:
+            # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
+            # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
+            # the cabin's plan narrows with the sprite's own taper, so the rear is the cone the sprite draws instead
+            # of a box cut off at the last glass row with a wide flat boot behind it.
+            rw_hf = float((glass.get("rear_band") or {}).get("half_front") or 0.0)
+
+            def wedge_plan(z):
+                return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
+
+            for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+                z = lerp(roof_back, rear_wedge_z, t)
+                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                greenhouse.append(cabin_station(z, top, wedge_plan(z)))
+        else:
+            for t in (0.0, 0.25, 0.50, 0.75, 1.0):
+                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
     if fastback:
         for t in (0.28, 0.55, 0.80, 1.0):
             greenhouse.append(cabin_station(lerp(rear_window_base, tail_z, t),
@@ -3063,15 +3103,18 @@ def build_threebox():
                                       extra_levels=cabin_levels, crown=crown)
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
-                         band_z=None):
+                         band_z=None, taper_fn=None):
             span = max(1e-4, z1 - z0)
             b0, b1 = band_z if band_z else (z0, z1)
 
             def allow_at(z):
                 # Unmeasured: the screen runs out to the lid's own edge, where the cabin turns down into its flank.
-                half_x = (band_half_at(half_frac, half_front, half_rear, (z - b0) / max(1e-4, b1 - b0))
-                          * body_half_at(z) if half_frac > 0.0
-                          else max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0]))
+                if taper_fn is not None:
+                    half_x = taper_fn(z) * body_half_at(z)
+                else:
+                    half_x = (band_half_at(half_frac, half_front, half_rear, (z - b0) / max(1e-4, b1 - b0))
+                              * body_half_at(z) if half_frac > 0.0
+                              else max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0]))
                 allow = half_x
                 if corner_f > 0.001:
                     allow = min(allow, glass_round_allow(half_x, min(corner_f * span, span * 0.22, half_x * 0.45),
@@ -3090,8 +3133,14 @@ def build_threebox():
 
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
                      ws_half_f, ws_half_r, ws_band_z)
-        screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
-                     rw_half_f, rw_half_r, rw_band_z)
+        if rear_wedge:
+            # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
+            # the pane is laid to the apex with the band's own taper and the line of the tips after it.
+            screen_panel(rw_glass_start, rear_wedge_z, rw_half_frac, rw_corner_f, 0.0, GLASS,
+                         taper_fn=rw_taper_frac)
+        else:
+            screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
+                         rw_half_f, rw_half_r, rw_band_z)
 
         rear_edge = rear_window_base if fastback else roof_back
         zone = (roof_front + flank_pillar, rear_edge - flank_pillar)
