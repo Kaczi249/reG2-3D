@@ -1411,7 +1411,7 @@ void GetLayout(Layout* pLayout)
     }
 }
 
-// reG2-3D: Keep the pause root's list centred in the space above its two-row tab footer.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root rows above the two-row tab footer.
 void CenterPauseRootLayout(Layout* pLayout)
 {
     if (!sPauseTabsActive || sPage != kMainPage || !pLayout->mCount)
@@ -2181,6 +2181,7 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the bottom category bar is clickable while pause tabs are active.
     if (sPauseTabsActive)
     {
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): use the two-row tab grid for mouse hit testing.
         const s32 tab = PortPauseMenuGta2::PauseTabAt(x, y);
         if (tab >= 0)
         {
@@ -2202,6 +2203,7 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     }
     Layout layout;
     GetLayout(&layout);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): mouse hit testing follows the centered pause-root layout.
     CenterPauseRootLayout(&layout);
     s32& selected = sSelected[sPage];
     sDragging = sDragging && port_MouseLeftDown();
@@ -2269,6 +2271,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     sTop = top;
     Layout layout;
     GetLayout(&layout);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the pause root in the same centered region as its hit targets.
     CenterPauseRootLayout(&layout);
     const s16 normal = MenuFont();
     const f32 underPage = layout.mUnderPage;
@@ -2355,6 +2358,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         }
         if (item.mTitle)
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): centre root-page group titles with their content.
             const wchar_t* title = Translate(item.mTitle);
             const f32 titleX = sPauseTabsActive && sPage == kMainPage
                 ? (640 - Width(title, normal) * 4.0f / 3.0f) / 2
@@ -2363,6 +2367,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         }
         if (item.mKind == kRetry)
         {
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): centre every RETRY detail row on the pause root.
             const s32 rows = RetryRows(texts);
             for (s32 r = 0; r < rows; r++)
             {
@@ -2427,6 +2432,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             const f32 arrowX = sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio
                 ? valueX
                 : layout.mColumnX[0];
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): keep RADIO's left arrow alongside its centred station value.
             Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }
@@ -2438,7 +2444,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     }
 }
 
-// reG2-3D: The full-screen pause footer uses the same translated keyboard/pad prompts as the original menu.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): use translated keyboard, pad, or touch prompts in the pause footer.
 void DrawPauseHints(f32 scale, f32 left, f32 top)
 {
     using PortPrompts::kNoGlyph;
