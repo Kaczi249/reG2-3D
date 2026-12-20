@@ -11162,6 +11162,10 @@ documentation up to date with the code.
   `port/android/gradle/wrapper/gradle-wrapper.properties` change to Gradle 9.7.1 at 10:18 (the file was held open by
   a VS Code process) was reverted to 8.14.8.
 - **Verified**: `tools/build-release.sh windows` via Git Bash (exit 0), stripped `release/release-windows/reG23D.exe`,
-  hidden API test run + `gameapi.py quit`, `python tools/repo/upstream_report.py --check` (80 modified upstream files,
+  hidden API test run + `gameapi.py quit`, `python tools/repo/upstream_report.py --check` (82 modified upstream files,
   90 added, 0 missing).
+- **Ledger on Windows**: the new `versions.sh` line carries the `reG2-3D` marker comment and `fetch.sh` skips
+  `SOURCES` comment lines (else `fetch.sh` would try to download `# …`); `upstream_report.py --patches` now writes
+  the `.diff` files with `newline="\n"` (on Windows the default text mode turned them into CRLF and marked all 82
+  patches modified), and the two changed patches were regenerated in `docs-3d/upstream/`.
 
