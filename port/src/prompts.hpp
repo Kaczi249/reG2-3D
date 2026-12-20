@@ -23,13 +23,18 @@ enum Glyph
     kPadRightStick,
     kPadLeftTrigger,
     kPadRightTrigger,
-    // The d-pad's left, past the binding codes.
+    // The d-pad's arms, past the binding codes.
     kPadDpadLeft,
+    kPadDpadUp,
+    kPadDpadDown,
+    kPadDpadRight,
     kKeyEnter,
     kKeyEscape,
     kKeyDelete,
     kKeyLeft,
     kKeyRight,
+    kKeyUp,
+    kKeyDown,
     kKeyBackspace,
     kKeyA, // to kKeyA + 25 for Z
     kDiscord = kKeyA + 26, // Discord's logo, for the network page's invite

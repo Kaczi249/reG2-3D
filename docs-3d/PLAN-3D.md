@@ -302,3 +302,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   windscreen `_split_post` brighter-centre reading misfired on plain rear glass), spec `glass.rear_window_split`/
   `rear_post`, `build_threebox` rear post on the screen's rake; cars 0 Romero, 35 Benson, 42 A-Type, 62 Trance-Am;
   83 specs regenerated, 4 GLBs, carcheck 83/0, hidden-game check on Romero.
+- 312: pause-menu legend draws arrow pictures for up/down (keyboard keys and all four d-pad arms; `prompts_atlas.py`
+  turns the left cells, atlas 928 -> 1008 px), Enter opens the selected section, and Escape returns from a `MAP` /
+  `STATS` / `BRIEF` or settings page to the tab root and resumes only from the tabs; Linux build and hidden-game
+  2560×1440 navigation checks on MAP, STATS, OPTIONS and GAME.

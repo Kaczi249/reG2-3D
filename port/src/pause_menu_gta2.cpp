@@ -12,8 +12,26 @@ namespace
 const wchar_t* const kPauseTabNames[] = {L"LOAD", L"BRIEF", L"MAP", L"STATS", L"OPTIONS", L"GAME"};
 const f32 kPauseTabsLeft = 10;
 const f32 kPauseTabsWidth = 420;
+const s32 kPauseTabColumns = 3;
+const s32 kPauseTabRows = 2;
 const f32 kPauseTabRowY = 422;
 const f32 kPauseTabRowStep = 25;
+const f32 kPauseTabHitHeight = 22;
+static_assert(GTA2_COUNTOF_S(kPauseTabNames) == kPauseTabColumns * kPauseTabRows, "the pause tabs fill their grid");
+
+struct TabCell
+{
+    f32 mX;
+    f32 mY;
+    f32 mWidth;
+};
+
+TabCell TabCellAt(s32 index)
+{
+    const f32 width = kPauseTabsWidth / kPauseTabColumns;
+    return {kPauseTabsLeft + (index % kPauseTabColumns) * width,
+            kPauseTabRowY + (index / kPauseTabColumns) * kPauseTabRowStep, width};
+}
 
 void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
 {
@@ -62,7 +80,6 @@ void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
         return;
     }
 
-    const f32 cellWidth = kPauseTabsWidth / 3;
     for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
     {
         const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
@@ -70,11 +87,9 @@ void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
         const f32 regularWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false);
         const f32 selectedWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false, true);
         const f32 textWidth = regularWidth > selectedWidth ? regularWidth : selectedWidth;
-        const f32 row = i / 3;
-        const f32 column = i % 3;
-        const f32 x = left + (kPauseTabsLeft + column * cellWidth) * scale +
-            (cellWidth * scale - textWidth) / 2;
-        const f32 y = top + (kPauseTabRowY + row * kPauseTabRowStep) * scale;
+        const TabCell cell = TabCellAt(i);
+        const f32 x = left + cell.mX * scale + (cell.mWidth * scale - textWidth) / 2;
+        const f32 y = top + cell.mY * scale;
         PortMenu::ScreenText(label, x, y, textScale, false, true, i == selected);
     }
     PortMenu::DrawPauseHints(scale, left, top);
@@ -88,14 +103,14 @@ s32 PauseTabAt(f32 x, f32 y)
         return -1;
     }
 
-    const s32 rowIndex = static_cast<s32>(relativeY / kPauseTabRowStep);
-    if (rowIndex >= 2 || relativeY - rowIndex * kPauseTabRowStep >= 22)
+    const s32 row = static_cast<s32>(relativeY / kPauseTabRowStep);
+    if (row >= kPauseTabRows || relativeY - row * kPauseTabRowStep >= kPauseTabHitHeight)
     {
         return -1;
     }
 
-    const s32 column = static_cast<s32>((x - kPauseTabsLeft) / (kPauseTabsWidth / 3));
-    return rowIndex * 3 + column;
+    const s32 column = static_cast<s32>((x - kPauseTabsLeft) / (kPauseTabsWidth / kPauseTabColumns));
+    return row * kPauseTabColumns + column;
 }
 
 bool SelectPauseTabAt(f32 scale, f32 left, f32 top, f32 x, f32 y)

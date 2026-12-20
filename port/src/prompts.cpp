@@ -17,8 +17,8 @@ namespace
 {
 #if defined(GTA2_PORT_SDL)
 // One row of 16 pixel cells, by port/resources/prompts_atlas.py: each pad's A, B, X and Y (or their symbols),
-// shoulders, Back, Start and triggers, the sticks, the d-pad's left, then Enter (two cells), Escape, Delete, Left, Right,
-// Backspace (two cells), the letters and Discord's logo.
+// shoulders, Back, Start and triggers, the sticks, the d-pad's arms, then Enter (two cells), Escape, Delete, Left,
+// Right, Up, Down, Backspace (two cells), the letters and Discord's logo.
 const unsigned char kColourPng[] = {
 #embed "../resources/prompts_colour.png"
 };
@@ -29,10 +29,10 @@ enum Cell
     kPlayStationCells = 10,
     kStickCells = 20,
     kDpadLeftCell = 22,
-    kEnterCell = 23,
-    kBackspaceCell = 28,
-    kLetterCells = 29,
-    kDiscordCell = 55,
+    kEnterCell = 26,
+    kBackspaceCell = 33,
+    kLetterCells = 34,
+    kDiscordCell = 60,
 };
 // After the welcome screen's.
 const s32 kSlot = 3;
@@ -95,9 +95,9 @@ s32 CellOf(Glyph glyph)
     }
     SDL_Gamepad* pPad = port_ActivePad();
     const s32 cells = PadCells(pPad);
-    if (glyph == kPadDpadLeft)
+    if (glyph >= kPadDpadLeft && glyph <= kPadDpadRight)
     {
-        return kDpadLeftCell;
+        return kDpadLeftCell + glyph - kPadDpadLeft;
     }
     if (glyph == kPadLeftStick || glyph == kPadRightStick)
     {

@@ -759,11 +759,7 @@ void GoTo(Page page)
 // In game the saves page goes back to the pause menu.
 Result Back()
 {
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): direct-content tabs resume on Escape.
-    if (PauseTabContent())
-    {
-        return kClosed;
-    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): Escape backs out of a pause tab's page to the tabs; only the tabs resume the game.
     if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
     {
         return kClosed;
@@ -2452,70 +2448,72 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     using PortPrompts::kNoGlyph;
     const bool pad = PadMode();
     const bool touch = TouchHints();
-    const Hint rootKeyboard[] = {
-        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"ITEM"},
+    static const Hint rootKeyboard[] = {
+        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"ITEM"},
         {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
         {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
         {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
     };
-    const Hint rootPad[] = {
-        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"ITEM"},
-        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
+    static const Hint rootPad[] = {
+        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"ITEM"},
+        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
         {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
         {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
     };
-    const Hint rootTouch[] = {
+    static const Hint rootTouch[] = {
         {{kNoGlyph, kNoGlyph}, L"TAP", L"OPEN"},
         {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"SWITCH"},
         {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
     };
-    const Hint optionsKeyboard[] = {
-        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
+    static const Hint optionsKeyboard[] = {
+        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"SELECT"},
         {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"CHANGE"},
         {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"SELECT"},
         {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
     };
-    const Hint optionsPad[] = {
-        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"SELECT"},
-        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"CHANGE"},
+    static const Hint optionsPad[] = {
+        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"SELECT"},
+        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"CHANGE"},
         {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"SELECT"},
         {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
     };
-    const Hint optionsTouch[] = {
+    static const Hint optionsTouch[] = {
         {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
         {{kNoGlyph, kNoGlyph}, L"LEFT/RIGHT", L"CHANGE"},
         {{kNoGlyph, kNoGlyph}, L"OK", L"SELECT"},
         {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
     };
-    const Hint directKeyboard[] = {
+    static const Hint directKeyboard[] = {
         {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
-        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
+        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
     };
-    const Hint directPad[] = {
-        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
-        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
+    static const Hint directPad[] = {
+        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
+        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
     };
-    const Hint directTouch[] = {
+    static const Hint directTouch[] = {
         {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"TABS"},
-        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
+        {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
     };
 
     const Hint* hints;
     s32 count;
-    if (PauseTabRoot())
-    {
-        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
-        count = touch ? GTA2_COUNTOF_S(rootTouch) : GTA2_COUNTOF_S(rootKeyboard);
-    }
-    else if (PauseTabContent())
+    if (PauseTabContent())
     {
         hints = touch ? directTouch : (pad ? directPad : directKeyboard);
-        count = touch ? GTA2_COUNTOF_S(directTouch) : GTA2_COUNTOF_S(directKeyboard);
+        count = touch ? GTA2_COUNTOF_S(directTouch)
+                      : (pad ? GTA2_COUNTOF_S(directPad) : GTA2_COUNTOF_S(directKeyboard));
+    }
+    else if (PauseTabRoot())
+    {
+        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
+        count = touch ? GTA2_COUNTOF_S(rootTouch) : (pad ? GTA2_COUNTOF_S(rootPad) : GTA2_COUNTOF_S(rootKeyboard));
     }
     else
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
-        count = touch ? GTA2_COUNTOF_S(optionsTouch) : GTA2_COUNTOF_S(optionsKeyboard);
+        count = touch ? GTA2_COUNTOF_S(optionsTouch)
+                      : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
     }
 
     const f32 oldScale = sScale;

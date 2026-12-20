@@ -10501,3 +10501,38 @@ Verification: all 83 specs regenerated (`cars.py --dump-spec`, only `glass` chan
 `modelsheet.py` geometry views for 0/35/42/62 (two panes and the post in the top and back views) and the hidden game
 at API 4601 (`REG2_3D_TESTCAR=0`, `TESTSKIN=0`): the Romero's rear window now shows the two panes split by the
 body-coloured post like the sprite.
+
+## Turn 312 — arrow pictures in the pause legend and Escape back to the tabs
+
+The pause footer still printed `UP/DOWN` as words while left/right, Enter and Escape had key pictures, and the pad
+legend drew only the d-pad's left arm twice. The prompt atlas had a single keyboard Left cell and one d-pad left arm,
+so there was nothing to draw up, down or the d-pad's other arms with. Navigation also skipped a level: Escape on the
+`MAP`, `STATS` or `BRIEF` content page (the page a tab loads directly) resumed the game instead of returning to the
+tab, so Enter could not be used to open a section from the tab root.
+
+- `port/resources/prompts_atlas.py`: `atlas()` now emits the d-pad's up, down and right arms turned from
+  `DPAD_LEFT`, and keyboard Up/Down turned from the keyboard `LEFT` cell (PIL `ROTATE_270` / `ROTATE_180` /
+  `ROTATE_90`). The atlas row is 1008 px wide (was 928); `prompts_colour.png` was rebuilt from the committed cells
+  with the same layout.
+- `port/src/prompts.hpp` / `prompts.cpp`: `Glyph` gains `kPadDpadUp`, `kPadDpadDown`, `kPadDpadRight`, `kKeyUp` and
+  `kKeyDown`; `CellOf()` maps the whole d-pad range (`kDpadLeftCell + glyph - kPadDpadLeft`) and the shifted
+  Enter/Backspace/letter/Discord cells (`kEnterCell = 26`, `kBackspaceCell = 33`, `kLetterCells = 34`,
+  `kDiscordCell = 60`).
+- `port/src/menu.cpp`: `DrawPauseHints()` uses the new glyphs for every direction row (keyboard, pad and options
+  hints), and marks the content-page Escape hint `ESC`/`B` `BACK` instead of `RESUME`. The hint tables are now
+  `static const`, and each device state picks its own count (the root touch set has 3 rows, the keyboard/pad sets 4 —
+  the old selection used the keyboard count in every mode). `Back()` drops the `PauseTabContent() -> kClosed` branch:
+  a pause page returns to `kMainPage` (`kWentBack`) and `kClosed` is given only on the root (or in the frontend); the
+  direct-map key `M` still closes through `sMapDirect` in `pause_menu.cpp` `LeaveMap()`.
+- `port/src/pause_menu_gta2.cpp`: tab geometry is shared by drawing and hit testing through `TabCellAt()`, with
+  `kPauseTabColumns`/`kPauseTabRows`/`kPauseTabHitHeight` and a `static_assert` tying the 6 names to the 3×2 grid;
+  behaviour and tab positions are unchanged.
+
+Verified with `tools/build3d.sh --target reg2` and a hidden game at 2560×1440 (API 4599), driven with key taps through
+`tools/audit/gameapi.py`: opening the pause lands on the direct `MAP` page with `[left][right] TABS` / `[esc] BACK`;
+Escape shows the `MAP (M)` tab root with `[up][down] ITEM` / `[left][right] TABS` / `[enter] OPEN` / `[esc] RESUME`;
+Enter returns to the map; Right opens `STATISTICS`, Escape shows its tab root and Enter reopens it; Escape there
+resumes the game; in `OPTIONS`, Enter opens the `GAME` settings page, Escape returns to the `OPTIONS` root, Down +
+Enter opens `GRAPHICS`; in `GAME`, Down to `QUIT GAME` + Enter opens the quit page, Escape returns to the `GAME` root
+with the selection kept, Up + Enter resumes. The pad path uses the same `CellOf()` mapping and was not tried on a
+physical controller.

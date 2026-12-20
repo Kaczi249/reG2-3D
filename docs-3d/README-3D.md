@@ -40,8 +40,10 @@ The gameplay pause menu replaces the old panel with a full-screen black layout a
 `LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the
 header and tabs have no surrounding frames or decorative rules. The root page's actions are centred in the open area
 above the tabs. Left/right switches tabs, up/down moves within a tab, Enter opens the selected page, and Escape backs
-out or resumes. A bottom-right legend follows the last input device, showing keyboard keys, controller glyphs, or
-touch controls. `BRIEF`, `MAP`, and `STATS` show their content directly without an extra Enter; the map is constrained
+out of a page to its tab and resumes the game only from the tab root. A bottom-right legend follows the last input
+device, showing keyboard keys, controller glyphs, or touch controls; the up/down and left/right directions use key or
+d-pad arrow pictures (the prompt atlas has cells for all four arms, the up/down ones turned from the left one).
+`BRIEF`, `MAP`, and `STATS` show their content directly without an extra Enter; the map is constrained
 to the area above the tab grid. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
 pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
 games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
