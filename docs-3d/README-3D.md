@@ -3088,3 +3088,13 @@ python3 tools/models/modelviewer.py --atlases "<reG2>/data/addons/atlases"
 - The cabin's roof is paint, never glass, except on the bubble-canopy bodies (`shape == "hypercar"`, the Schmidt):
   `glass.canopy` from the classifier no longer decides the cabin's material, so a saloon's/coupe's/convertible's roof
   takes the sprite's own pixels through the plan uv and the panes come from the measured glass bands.
+
+### The Vulkan top-down view (turn 355)
+
+With **RENDERER = VULKAN** the top-down (2D) view is rendered by the Vulkan 3D pipeline: the baked world pass from the
+game's own top-down camera (`CurrentTopDownPose`: eye `mCurPos.x, mCurPos.y, mCurPos.z + 8`, focal `mScreenScale.x`,
+north up) and the **original game sprites** as billboards in place of the 3D models (`SetSpritesInsteadOfModels`), the
+same world/model/sprite pipelines and shared GLSL as the 3D view. The game's tile drawing is skipped
+(`PortFrame3D::SkipsWorld2D`), the GL 2D shadow-map path (`TopDownLighting`) and the post pass are off, the 2D
+gameplay/HUD/sound listener stay the game's (`TppActive()` is still false in 2D). RENDERER = OPENGL keeps the classic
+GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|opengl` with `view=2d|tpp`.

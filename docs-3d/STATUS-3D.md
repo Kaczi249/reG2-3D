@@ -12030,3 +12030,30 @@ Two complaints from the same car (the Minx, 13):
   (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=<n> REG2_3D_TESTSKIN=<sprite>`): Minx's boot clean with two corner lamps +
   plate and its roof dark slate; 0, 2, 29, 31, 50 rears clean (no slab), fronts intact; 12, 36, 46, 47, 56 roofs
   keep their own sprite tone, no noise.
+## Turn 355 — the top-down (2D) view on Vulkan: the 3D pipeline with the game's own camera and the original sprites
+
+- **The user's design (clarified this turn)**: in VULKAN mode the top-down view is not the GL 2D frame any more — it is
+  the Vulkan 3D render from a camera above, with the original sprites in place of the 3D models, sharing the same
+  pipeline and shader as the 3D view (`Source/3D/frame3d.cpp`, `PresentTpp`, the world/model/sprite pass and
+  `Source/3D/shader/*.glsl`).
+- **How it works** (`frame3d.cpp`): `sVkTopDown = !sTppOn && PortOptions3D::VulkanRenderer()`, recomputed in
+  `PollToggle` every frame; it also drives `PortModels3DDraw::SetSpritesInsteadOfModels` (all bodies and vehicles are
+  the game's own sprite billboards, `HideSprite`'s 3D branch), `SkipsWorld2D()` (the game's tiles are skipped — the
+  Vulkan world pass draws the level), and `UpdateLighting`/the shadow passes in `PresentTpp` (the Vulkan colour shot
+  renders and samples its own shadow maps at full size; `TopDownLighting`'s GL depth-pass/readback path returns early).
+  The camera is the game's own: `CurrentTopDownPose()` (eye `mCurPos.x, mCurPos.y, mCurPos.z + 8`, `tanHalfFov =
+  screenPxHeight/2 / mScreenScale.x`, aspect = the logical screen's), basis `BuildCameraBasis(kTopDownYaw,
+  kTopDownPitch)` = north up, +x right: the same pinhole projection as `Camera::ProjectVert`. Mouse look is off in
+  this mode, the object-billboard "reach 46" loop and the 3D sound listener are skipped (the game's 2D listener
+  stays), and `RenderFullFrame` runs without the post pass (`PortPass3D::TopDownFrame()`).
+- **Gameplay/HUD unchanged**: `TppActive()` stays false in the 2D view (controls, crosshair, twin stick, HUD, aim
+  car all stay the 2D ones); the HUD is drawn over the composited frame as in the 3D view.
+- **Verified on Windows** (hidden API run, 2560×1440, RX 9070 XT, test profile, fixed NOON lighting, `tp 84.5 243.4`):
+  start in 2D → `state` `view=2d renderer=vulkan`, 80–98 fps (GL 2D the same frame: 107–144 fps, loaded machine); the
+  picture is the Vulkan world from above (pavement, road, walls, building shadow on the pavement, crane and peds as
+  sprite billboards) under the HUD; `view tpp` → TPP 69 fps, back `view 2d` → Vulkan top-down again; pause menu →
+  GRAPHICS → RENDERER = OPENGL returns the classic GL 2D frame live (tiles back, 132–138 fps).
+- **Also in this turn's plan, not done** (user's list): the old shadow-map readback path is now unused by the world
+  in VULKAN top-down (the 1024-texel readback map was the suspected source of the flickering road shadows); the
+  shader-constant unification (Vulkan fixed 2/1/256 vs GL probed values), SPIR-V next to the binary instead of
+  embedded, and the Vulkan render-time optimisation are still open.

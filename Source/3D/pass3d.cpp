@@ -162,6 +162,10 @@ bool VulkanFramePath()
     return PortOptions3D::VulkanRenderer();
 }
 
+// Turn 355: the Vulkan top-down frame (frame3d.cpp's sVkTopDown): a 3D render from the game's top-down camera,
+// without the post pass of the 3D view.
+bool sTopDownFrame;
+
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
 // cloud is dense, two more densities for its own shading — up to ~120 noise evaluations (480 hashes) per sky pixel,
 // the most expensive thing the 3D view draws. A phone marches 4 steps of a 3-octave field instead
@@ -3433,7 +3437,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         }
     }
     GetPostFrameValues(vk.mPost.mRows);
-    vk.mWithPost = true;
+    vk.mWithPost = !TopDownFrame();
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
     if (const char* pDump = getenv("REG2_3D_VKSHADOWDUMP"))
     {
@@ -3950,6 +3954,16 @@ float ShadowExtent()
 void SetShadowExtent(float cells)
 {
     sExtentOverride = cells > 0.0f ? (cells < 8.0f ? 8.0f : cells) : 0.0f;
+}
+
+void SetTopDownFrame(bool on)
+{
+    sTopDownFrame = on;
+}
+
+bool TopDownFrame()
+{
+    return sTopDownFrame;
 }
 } // namespace PortPass3D
 

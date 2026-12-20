@@ -892,3 +892,11 @@ night, mask 4), in OPENGL 144 fps with no Vulkan shadow shots; restart with `por
 first frame (77 fps) with `vkpost` still answering, then a live switch to VULKAN on that OPENGL-baked level renders the
 Vulkan picture (39–43 fps, `vkpost`/`glpost` 1.32/255 at dusk); `REG2_3D_VULKAN=0` keeps the turn 341 behaviour
 (`vkpost` → `err`, `no retained world geometry`).
+
+**Turn 355 — the top-down view is the Vulkan renderer too.** In VULKAN mode the 2D view is the Vulkan 3D frame with the
+game's own top-down camera (`frame3d.cpp`: `sVkTopDown` in `PollToggle`, eye = `gViewCamera->mCurPos` with
+`CurrentTopDownPose()`'s height and focal, `BuildCameraBasis(kTopDownYaw, kTopDownPitch)`), the world pass (`world.*`)
+and the original sprites as billboards (`SpritesInsteadOfModels`); `SkipsWorld2D` skips the game's tiles, the
+`TopDownLighting` GL shadow-map path returns early (the colour shot renders and samples its own shadow maps) and
+`RenderFullFrame` runs without the post pass (`PortPass3D::SetTopDownFrame`/`TopDownFrame`). Measured: 80–98 fps in 2D
+Vulkan vs 107–144 GL 2D, TPP and live OPENGL↔VULKAN switching unchanged.
