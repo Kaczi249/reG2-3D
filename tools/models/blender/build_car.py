@@ -416,12 +416,31 @@ def rear_door_cap(z, half_width, y_bottom, y_top, top_scale, extra_levels=(), ba
     return True
 
 
+def tyre_inner_x(az):
+    """The x of the inner face of the tyre at this axle: anything that reaches further out sits inside the wheel."""
+    inner = half_width_at(az) * TUB_NARROW - tyre_width
+    for wx, _wy, wz, _wr, ww in WHEELS:
+        if abs(wz - az) < 0.02:
+            inner = min(inner, abs(wx) - ww)
+    return max(0.02, inner)
+
+
+def interior_half(half, z0, z1):
+    """The widest a box behind an open door may be: inboard of every tyre whose arch it spans. The dark inside of a
+    van ran out to the flank and its end walls cut through the wheels."""
+    for az, _ay, ar in ARCH_CIRCLES:
+        if z1 > az - ar and z0 < az + ar:
+            half = min(half, tyre_inner_x(az) - 0.004)
+    return max(0.02, half)
+
+
 def door_interior(z0, z1, half, y0, y1, material=TRIM):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
     open door would otherwise look straight through the vehicle; this box sits inside the body and its outer walls
     are what is seen through the opening."""
     z_len = max(0.05, z1 - z0)
     y_len = max(0.03, y1 - y0)
+    half = interior_half(half, z0, z1)
     box((0.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5), (max(0.04, half * 2.0), y_len, z_len), material)
 
 
@@ -578,6 +597,10 @@ bm = bmesh.new()
 # paint instead of the plan or the rim band (see bake_plan_uv / forced_panel_uv).
 uv_role_layer = bm.faces.layers.int.new("uv_role")
 UV_FORCE_PANEL = False
+# Faces of the wheel-well drums: `check_wheels` lets them (and the tyre and its hub) inside a tyre's volume, and
+# nothing else. Every tyre the builders made is recorded in `WHEELS` for the same check.
+well_layer = bm.faces.layers.int.new("wheel_well")
+WHEELS = []
 
 
 class forced_panel_uv(object):
@@ -843,7 +866,11 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         right = [(x, y - crown * h * (x / max(top_w, 1e-5)) ** 2 if (tag < 0 and y > shoulder) else y, tag)
                  for x, y, tag in right]
     right.sort(key=lambda p: p[1])
-    raw = right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)]
+    # The floor is three faces across the car, not one slab: the outer pair are the faces that have to be cut
+    # where the wheel arch is (the tub's underside ran straight through the tyres), and a single bottom quad could
+    # only be kept or dropped whole.
+    raw = (right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)] +
+           [(-bottom_w * 0.55, y_bottom, -1), (bottom_w * 0.55, y_bottom, -1)])
     out = []
     n = len(raw)
     for i, (x, y, tag) in enumerate(raw):
@@ -1175,8 +1202,16 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                 return j
         return -1
 
+    stations = arch_stations(stations, arches)
     rings = []
     for z, half_width, y_bottom, y_top in stations:
+        # Where the station sits inside a wheel arch the section starts at the arch's own curve, not at the sill:
+        # the floor, the end caps and the underside of a cab-over nose (whose axle is right at the end of the body)
+        # all used to pass through the tyre.
+        if arches:
+            low = arch_low_at(z, arches)
+            if low is not None and low > y_bottom:
+                y_bottom = min(low, y_top - 0.006)
         radius = min(half_width * 0.45, (y_top - y_bottom) * 0.45)
         section = (section_of(half_width, y_bottom, y_top) if section_of is not None else
                    rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=6 if barrel else 4,
@@ -1195,13 +1230,21 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             y_mid = (p0[1] + p1[1] + q0[1] + q1[1]) * 0.25
             x_mid = (p0[0] + p1[0] + q0[0] + q1[0]) * 0.25
             n_mid = Vector(((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5, 0.0))
+            hw_mid = max(abs(p[0]) for p, _n, _t in sec0 + sec1)
             band = band_at(y_mid, lv0)
             # The arch is a circle around the axle, not a box: a face of the flank belongs to the wheel opening only
             # when its own middle is inside that circle. A rectangular test cut a square notch out of the side, which
             # read as a dark box the wheel sat in rather than as a wheel arch.
-            z_midface = z_mid
-            if abs(n_mid.x) > 0.42 and any(
-                    (z_midface - az) * (z_midface - az) + (y_mid - ay) * (y_mid - ay) < ar * ar
+            # The arch is cut on the face midpoint AND on the face's corners against the tyre's own radius (`ay` is
+            # the axle height, which is the tyre's radius): a face that only partly overlaps the circle still hung
+            # over the tyre — the wheels read as sunk into the body (check_wheels at the end of the build).
+            # The tub's underside faces at the sill have a downward normal, so the flank test alone let them run
+            # straight through the tyre; the outboard part of the section is cut as well.
+            outboard = abs(x_mid) > hw_mid * 0.55
+            if (abs(n_mid.x) > 0.42 or outboard) and any(
+                    (z_mid - az) * (z_mid - az) + (y_mid - ay) * (y_mid - ay) < ar * ar or
+                    min((cz - az) * (cz - az) + (cy - ay) * (cy - ay)
+                        for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
                     for az, ay, ar in arches):
                 continue
             add_face([vs0[k], vs0[k2], vs1[k2], vs1[k]],
@@ -1229,6 +1272,7 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
     like a flat disc. Twelve sides keep the silhouette round at the scale the car is seen."""
     sign = 1.0 if x > 0 else -1.0
     hw = wheel_width * 0.5
+    WHEELS.append((x, radius, z, radius, hw))
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
     # (distance from axle centre along +outboard, radius factor): sidewall, shoulder, tread, shoulder, sidewall
@@ -1308,23 +1352,95 @@ def arch_liner(x, z, radius, width, sides=12):
 
     xo, xi = x + sign * hw, x - sign * hw
     ro, ri = ring(xo), ring(xi)
+
+    def well_face(verts, outward):
+        face = add_face(verts, TRIM, outward)
+        if face is not None:
+            face[well_layer] = 1
+        return face
+
     for i in range(sides):
         j = (i + 1) % sides
         mid = 2.0 * math.pi * (i + 0.5) / sides
-        add_face([ri[i], ro[i], ro[j], ri[j]], TRIM, Vector((0.0, math.cos(mid), math.sin(mid))))
+        well_face([ri[i], ro[i], ro[j], ri[j]], Vector((0.0, math.cos(mid), math.sin(mid))))
     co, ci = V((xo, radius, z)), V((xi, radius, z))
     for i in range(sides):
         j = (i + 1) % sides
-        add_face([co, ro[i], ro[j]], TRIM, Vector((sign, 0.0, 0.0)))
-        add_face([ci, ri[j], ri[i]], TRIM, Vector((-sign, 0.0, 0.0)))
+        well_face([co, ro[i], ro[j]], Vector((sign, 0.0, 0.0)))
+        well_face([ci, ri[j], ri[i]], Vector((-sign, 0.0, 0.0)))
 
 
-def add_floor_pan(half, length_frac=0.84, width_frac=0.76):
+ARCH_CIRCLES = []
+
+
+def arch_low_at(z, arches=None):
+    """The lowest body that can still exist at z: where z crosses a wheel arch, the top of that arch's circle.
+    A detail laid across the opening (a door seam, a trim strip) has to start above it — the arch is a hole."""
+    low = None
+    for az, ay, ar in (arches if arches is not None else ARCH_CIRCLES):
+        dz = z - az
+        if abs(dz) < ar:
+            top = ay + math.sqrt(ar * ar - dz * dz)
+            low = top if low is None else max(low, top)
+    return low
+
+
+def arch_stations(stations, arches, steps=8):
+    """`stations` with the arch circle's own z values inserted: the loft clips the section to the arch curve at the
+    stations that fall inside the arch, and with only the body's own (far apart) stations the straight chord
+    between two of them still dipped into the tyre."""
+    if not arches or len(stations) < 3:
+        return stations
+    base = sorted(stations, key=lambda s: s[0])
+    ascending = stations[0][0] <= stations[-1][0]
+    lo, hi = base[0][0], base[-1][0]
+    zs = [s[0] for s in base]
+    extra = []
+    for az, _ay, ar in arches:
+        for k in range(1, steps):
+            z = az + ar * math.cos(math.pi * k / steps)
+            if lo + 1e-4 < z < hi - 1e-4 and all(abs(z - q) > 1e-4 for q in zs):
+                extra.append(z)
+    if not extra:
+        return stations
+    out = list(base)
+    for z in sorted(set(extra)):
+        i = 0
+        for j in range(len(base) - 1):
+            if base[j][0] <= z <= base[j + 1][0]:
+                i = j
+                break
+        a, b = base[i], base[i + 1]
+        t = (z - a[0]) / (b[0] - a[0]) if b[0] != a[0] else 0.0
+        out.append(tuple([z] + [lerp(a[j], b[j], t) for j in range(1, len(a))]))
+    out.sort(key=lambda s: s[0])
+    return out if ascending else list(reversed(out))
+
+
+def in_arch(z, y, arches=None, pad=0.0):
+    return any((z - az) * (z - az) + (y - ay) * (y - ay) < (ar + pad) * (ar + pad)
+               for az, ay, ar in (arches if arches is not None else ARCH_CIRCLES))
+
+
+def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None):
     """The floor pan tucked up inside the sill (never a skid hanging at the wheels' level). It closes the body
-    when a door opens and is narrow enough that no black slab shows below the flanks."""
+    when a door opens and is narrow enough that no black slab shows below the flanks. It is cut at the wheels:
+    a pan run straight through the arch sits right at the axle height and pokes out through the tyre."""
     pan_h = max(0.012, base * 0.20)
-    box((0.0, base + pan_h * 0.55, 0.0), (max(0.02, half) * width_frac * 2.0, pan_h, length * length_frac),
-        UNDERBODY)
+    y = base + pan_h * 0.55
+    wide = max(0.02, half) * width_frac * 2.0
+    spans = [(-length * length_frac * 0.5, length * length_frac * 0.5)]
+    for az, _ay, ar in (arches or ()):
+        cut0, cut1 = az - ar, az + ar
+        nxt = []
+        for a, b in spans:
+            if cut0 > a:
+                nxt.append((a, min(b, cut0)))
+            if cut1 < b:
+                nxt.append((max(a, cut1), b))
+        spans = [(a, b) for a, b in nxt if b - a > 0.01]
+    for a, b in spans:
+        box((0.0, y, (a + b) * 0.5), (wide, pan_h, b - a), UNDERBODY)
 
 
 def bumper_finish(rec):
@@ -1333,15 +1449,65 @@ def bumper_finish(rec):
     return CHROME if rec.get("material") == "chrome" else BUMPER
 
 
+def bumper_geometry(z_sign, half, y, bar_h, depth, sweep):
+    """The bar's span and sweep, kept clear of the wheel arches. On a car whose axle sits right behind the bumper
+    (the cab-over trucks, the Spritzer) the bar's ends and their swept corners ran straight through the tyre, so
+    the span stops at the tyre's inner face and the sweep is shortened until the corner clears the arch circle."""
+    span = max(0.025, half)
+    sweep = max(0.0, sweep)
+    z_bar = z_sign * (length * 0.5 - depth * 0.34)
+    reach = bar_h * 0.5
+
+    def clashes(sp, sw):
+        for az, ay, ar in ARCH_CIRCLES:
+            dy = y - ay
+            if abs(dy) >= ar + reach:
+                continue
+            dz_lim = math.sqrt((ar + reach) ** 2 - dy * dy)
+            for k in range(9):
+                f = -1.0 + 2.0 * k / 8.0
+                z = z_bar - z_sign * sw * (abs(f) ** 2.2)
+                if abs(z - az) < dz_lim:
+                    return az, ar
+        return None
+
+    for _ in range(3):
+        hit = clashes(span, 0.0)
+        if hit is None:
+            break
+        az, _ar = hit
+        # The tyre's inner face: the wheels may not be built yet (the bumpers come first in the builders), so it is
+        # read from the flank's own half width at the axle, less one tyre.
+        inner = half_width_at(az) * TUB_NARROW - tyre_width - 0.004
+        for wx, _wy, wz, _wr, ww in WHEELS:
+            if abs(wz - az) < 0.02:
+                inner = min(inner, abs(wx) - ww - 0.004)
+        limit = min(span, max(0.02, inner))
+        if limit >= span:
+            break
+        span = limit
+    if clashes(span, sweep) is not None:
+        lo, hi = 0.0, sweep
+        for _ in range(18):
+            mid = (lo + hi) * 0.5
+            if clashes(span, mid) is None:
+                lo = mid
+            else:
+                hi = mid
+        sweep = lo
+    return span, sweep
+
+
 def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=5, sides=6):
     """A bumper bar wrapped around the body's corner: a rounded cross-section lofted along x, with the ends swept
     back towards the flank. Replaces the rectangular boxes that read as bricks bolted to the nose."""
     span = max(0.025, half)
     if sweep is None:
         sweep = min(length * 0.075, span * 0.22)
-    z_end = z_sign * (length * 0.5 - depth * 0.34)
     bar_h = max(0.018, bar_h)
     depth = max(0.012, depth)
+    span, sweep = bumper_geometry(z_sign, span, y, bar_h, depth, sweep)
+    z_end = z_sign * (length * 0.5 - depth * 0.34)
     rings = []
     for i in range(stations):
         s = -1.0 + 2.0 * i / float(stations - 1)
@@ -1550,7 +1716,8 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material):
     z_bar = z_sign * (length * 0.5 - 0.028 * 0.34)
     # The bar is curved (curved_bumper sweeps its ends back), so every piece on it is placed at the bar's own z for
     # its x — a straight strip and straight indicators stood in the air at the ends and poked through in the middle.
-    sweep = min(length * 0.075, max(0.025, half) * 0.22)
+    # The bar's own span and sweep are the ones curved_bumper settled on (kept clear of the wheel arches).
+    half, sweep = bumper_geometry(z_sign, max(0.025, half), y, bar_h, 0.028, min(length * 0.075, max(0.025, half) * 0.22))
 
     def z_at(x, proud=0.0):
         s = clamp(x / max(0.025, half), -1.0, 1.0)
@@ -1815,7 +1982,13 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         for side in (-1.0, 1.0):
             wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=12)
             if with_liner:
-                arch_liner(side * (half - tyre_width * 0.42), axle_z, liner_radius, tyre_width * 0.70, sides=14)
+                # The drum now spans the whole well: the tub's floor is open at the arch (it used to run through
+                # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the
+                # opening shows the inside of the body from below.
+                liner_in = max(half * 0.42, half - width * 0.16)
+                liner_out = outer - tyre_width * 0.04
+                arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius,
+                           max(tyre_width * 0.70, liner_out - liner_in), sides=14)
     return radius
 
 
@@ -1956,6 +2129,8 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
         for k in range(steps):
             za = lerp(z0, z1, k / steps)
             zb = lerp(z0, z1, (k + 1) / steps)
+            if in_arch((za + zb) * 0.5, y + height * 0.5, pad=0.002):
+                continue
             xa, xb = flank(za, y) + offset, flank(zb, y) + offset
             xta = flank(za, y + height) + offset
             xtb = flank(zb, y + height) + offset
@@ -2044,6 +2219,11 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
         for z, mat in ((zf, LAMP), (zr, LAMP_REAR)):
             my = y if top_of is None else min(y, top_of(z) - max(0.012, m_h * 1.4))
             if my - base < 0.008:
+                continue
+            # A short car's marker lands on the wheel arch (the roadster's front one sat in the middle of the
+            # tyre): skip it rather than hang a lamp inside the opening.
+            if any(in_arch(z + dz, my + dy, pad=0.004)
+                   for dz in (-m_len * 0.5, m_len * 0.5) for dy in (-m_h * 0.5, m_h * 0.5)):
                 continue
             x = flank(z, my) + offset
             box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
@@ -2142,9 +2322,14 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
         # would draw a gap where the sprite has a plain flank.
         side = span["side"]
         for z in (span["z0"], span["z1"]):
+            # The seam runs above the wheel arch when the door's edge sits over one: a gap line drawn down to the
+            # sill inside the opening ended up in the middle of the tyre.
+            low = max(arch_low_at(z) or y0, arch_low_at(z + seam_w) or y0) + 0.002
+            if low >= y1 - 0.004:
+                continue
             for k in range(steps):
-                ya = lerp(y0, y1, k / steps)
-                yb = lerp(y0, y1, (k + 1) / steps)
+                ya = lerp(low, y1, k / steps)
+                yb = lerp(low, y1, (k + 1) / steps)
                 xa = flank(z, ya) + offset
                 xb = flank(z, yb) + offset
                 quad((side * xa, ya, z), (side * xb, yb, z), (side * xb, yb, z + seam_w),
@@ -2156,12 +2341,14 @@ def add_mud_flaps(flank, axle_z, radius, material=TRIM):
     down towards the road, just behind the tyre."""
     if skipped("mudflaps"):
         return
-    z = axle_z + radius * 1.02
     w = max(0.012, radius * 0.62)
     h = max(0.03, radius * 1.10)
+    # Behind the arch, not at 1.02 x the tyre: the arch is ARCH_RADIUS x the wheel, so the flap hung inside the
+    # opening and its plate crossed the tyre.
+    z = axle_z + radius * ARCH_RADIUS + w * 0.5 + 0.006
     for side in (-1.0, 1.0):
         x = flank(z, base + radius * 0.5)
-        box((side * (x - 0.004), base + radius * 0.55, z + 0.006), (0.006, h, w), material)
+        box((side * (x - 0.004), base + radius * 0.55, z), (0.006, h, w), material)
 
 
 def add_aerial(roof_z, roof_top, x, height=None, material=TRIM):
@@ -2196,6 +2383,8 @@ def dome_section(half, y_bottom, y_top, top_scale=0.45, sill=0.72, shoulder=0.42
         raw.append((crown_half + (half - crown_half) * math.cos(ang), cy + (y_top - cy) * math.sin(ang) ** 0.9))
     raw.append((0.0, y_top))
     raw += [(-x, y) for x, y in reversed(raw[:-1])]
+    # The floor is three faces wide, like rounded_section's: only the outer pair are cut at the wheel arch.
+    raw += [(-sill_half * 0.55, y_bottom), (sill_half * 0.55, y_bottom)]
     out = []
     for x, y in raw:
         dx, dy = x, y - cy
@@ -2222,8 +2411,13 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
                 return j
         return -1
 
+    stations = arch_stations(stations, arches)
     rings = []
     for z, half, y_bottom, y_top, top_scale in stations:
+        if arches:
+            low = arch_low_at(z, arches)
+            if low is not None and low > y_bottom:
+                y_bottom = min(low, y_top - 0.006)
         if section_of is not None:
             section = section_of(half, y_bottom, y_top, top_scale)
         else:
@@ -2244,8 +2438,13 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
             y_mid = (p0[1] + p1[1] + q0[1] + q1[1]) * 0.25
             x_mid = (p0[0] + p1[0] + q0[0] + q1[0]) * 0.25 + offset_x
             n_mid = Vector(((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5, 0.0))
-            if abs(n_mid.x) > 0.42 and any(
-                    (z_mid - az) * (z_mid - az) + (y_mid - ay) * (y_mid - ay) < ar * ar for az, ay, ar in arches):
+            hw_mid = max(abs(p[0]) for p, _n, _t in sec0 + sec1)
+            outboard = abs(x_mid - offset_x) > hw_mid * 0.55
+            if (abs(n_mid.x) > 0.42 or outboard) and any(
+                    (z_mid - az) * (z_mid - az) + (y_mid - ay) * (y_mid - ay) < ar * ar or
+                    min((cz - az) * (cz - az) + (cy - ay) * (cy - ay)
+                        for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
+                    for az, ay, ar in arches):
                 continue
             add_face([vs0[k], vs0[k2], vs1[k2], vs1[k]],
                      material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid), n_mid)
@@ -2349,6 +2548,7 @@ def build_beetle():
     wheel_radius = car_wheel_radius()
     arch_radius = wheel_radius * ARCH_RADIUS
     arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
+    ARCH_CIRCLES[:] = arches
 
     # The body is the sprite's plan a little inside it: the fenders are what reaches the silhouette over the wheels.
     body_scale = 0.97
@@ -2455,8 +2655,9 @@ def build_beetle():
         door_z0 = min(span["z0"] for span in DOORS)
         door_z1 = max(span["z1"] for span in DOORS)
         box((0.0, base + body_h * 0.34, (door_z0 + door_z1) * 0.5),
-            (half_at(0.0) * 1.6, max(0.03, body_h * 0.56), max(0.05, door_z1 - door_z0)), TRIM)
-    add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74)
+            (interior_half(half_at(0.0) * 0.8, door_z0, door_z1) * 2.0, max(0.03, body_h * 0.56),
+             max(0.05, door_z1 - door_z0)), TRIM)
+    add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74, arches)
 
     # Fenders: a rounded mudguard over each wheel, standing out to the sprite's own silhouette. The front pair is
     # the longer one — a Beetle's front fender carries the headlight and runs to the bumper.
@@ -2480,7 +2681,11 @@ def build_beetle():
             y_top = base + body_h * (top_frac - 0.10 * (1.0 - bump))
             stations_f.append((z, 0.006 + half_w * bump, base + body_h * 0.05, y_top, 0.70))
         with forced_panel_uv():
-            loft_dome(stations_f, lambda *_: PAINT, offset_x=offset)
+            # The mudguard's lower edge follows the wheel arch: a U-tunnel down to the sill ran its side walls
+            # through the tyre on both sides.
+            loft_dome(stations_f, lambda *_: PAINT,
+                      [(axle_z, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
+                      offset_x=offset)
 
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
@@ -2682,6 +2887,7 @@ def build_threebox():
     wheel_radius = car_wheel_radius()
     arch_radius = wheel_radius * ARCH_RADIUS
     arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
+    ARCH_CIRCLES[:] = arches
     # More flank bands: the arch is cut by the face midpoints, so a finer flank makes a rounder opening instead of
     # a stepped one; the curved section above turns the same bands into the shoulder of the body.
     flank_levels = tuple(base + (belt - base) * f for f in (0.20, 0.36, 0.52, 0.72))
@@ -2721,11 +2927,13 @@ def build_threebox():
             box((0.0, (bottom + box_top) * 0.5, (door_z0 + door_z1) * 0.5),
                 (max(0.04, half_lim * 2.0), box_top - bottom, max(0.05, door_z1 - door_z0)), TRIM)
         else:
-            inner_half = max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80
+            inner_half = interior_half(
+                max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80,
+                door_z0, door_z1)
             box((0.0, base + (belt - base) * 0.50, (door_z0 + door_z1) * 0.5),
                 (inner_half * 2.0, max(0.03, (belt - base) * 0.86), max(0.05, door_z1 - door_z0)), TRIM)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76)
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches)
 
     # ---- the cabin ---------------------------------------------------------------------------
     # Where the art draws it: the roof is the bright stretch along the sprite's centre line, the windscreen and the
@@ -2736,9 +2944,13 @@ def build_threebox():
     roof_rows = glass.get("roof")
     ws_rows = glass.get("windscreen")
     rw_rows = glass.get("rear_window")
-    canopy = bool(glass.get("canopy"))
-    if shape == "hypercar":
-        canopy = True
+    # The dark patch the classifier reads over the cabin is not a glass roof. In the art a saloon's, a coupe's or a
+    # convertible's roof is a painted roof (or a soft top), and the model wears the sprite's own pixels there through
+    # the plan uv; only the bubble-canopy bodies — the Schmidt's wedge — are glass all over up top, and they are the
+    # one shape that keeps the glass cabin. Everything else takes the ordinary cabin: painted roof from the sprite
+    # plus the panes built from the measured bands. Reading the patch as glass painted the whole roof (and on a
+    # convertible the whole cockpit) as one pane.
+    canopy = shape == "hypercar"
     # The body shape (tools/vehicle_types.py: BODY_SHAPES): the Zaton-era cars are fastbacks — no flat boot behind the
     # cabin, the roof runs back into a deck that falls to the tail with the rear window set into its top. Everything
     # else keeps the flat roof between the two screens.
@@ -3474,6 +3686,9 @@ def build_threebox():
             for k in range(steps):
                 za = lerp(z0, z1, k / steps)
                 zb = lerp(z0, z1, (k + 1) / steps)
+                if any(in_arch(z, yy, pad=0.003)
+                       for z in (za, (za + zb) * 0.5, zb) for yy in (y, y + height * 0.5, y + height)):
+                    continue
                 xa, xb = tub_flank(za, y) + offset, tub_flank(zb, y) + offset
                 xta, xtb = tub_flank(za, y + height) + offset, tub_flank(zb, y + height) + offset
                 quad((side * xa, y, za), (side * xb, y, zb), (side * xtb, y + height, zb),
@@ -3859,8 +4074,10 @@ def build_onebox(bus_style=True):
     wheel_scale = 1.0 if kind in ("train", "van", "bus", "apc", "wreck") else 1.20 if kind == "buggy" else 1.0
     wheel_radius = car_wheel_radius(wheel_scale)
     arch_radius = wheel_radius * ARCH_RADIUS
-    arches = [] if kind in ("train",) else [(z_front_wheel, wheel_radius, arch_radius),
-                                            (z_rear_wheel, wheel_radius, arch_radius)]
+    # Trains included: their carriages used to be built with no arch at all, so the body slab ran through the
+    # wheel sets at both ends.
+    arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
+    ARCH_CIRCLES[:] = arches
     stations = [(z, max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z))
                 for z in dense_z(top_of=body_top, reach_scale=wheel_scale)]
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
@@ -3969,7 +4186,7 @@ def build_onebox(bus_style=True):
         if not have_rear_doors:
             box((0.0, belt + (win_top - belt) * 0.55, z_r - 0.002),
                 (hw_r * 1.12, max(0.06, (win_top - belt) * 0.80), 0.010), GLASS)
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78)
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches)
     side_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
     if side_spans:
         sz0 = min(span["z0"] for span in side_spans)
@@ -3981,7 +4198,9 @@ def build_onebox(bus_style=True):
     if rear_span is not None:
         depth = max(0.05, length * 0.12)
         box((0.0, (rear_span[0] + rear_span[1]) * 0.5, length * 0.5 - depth * 0.5 - 0.004),
-            (max(0.04, smoothed[stations_count - 1] * TUB_NARROW * 1.66), rear_span[1] - rear_span[0], depth), TRIM)
+            (max(0.04, interior_half(smoothed[stations_count - 1] * TUB_NARROW * 0.83,
+                                     length * 0.5 - depth, length * 0.5) * 2.0),
+             rear_span[1] - rear_span[0], depth), TRIM)
 
     # Windscreen and rear glass: where the cab has no rake (a box car, a train) they are thin panes on the caps;
     # elsewhere the raked top of the loft carries them.
@@ -4184,6 +4403,7 @@ def build_cabbox():
     wheel_radius = car_wheel_radius(wheel_scale)
     arch_radius = wheel_radius * ARCH_RADIUS
     arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
+    ARCH_CIRCLES[:] = arches
     zs = {cab_start, hood_end, (hood_end + screen_end) * 0.5, screen_end, cab_end}
     for i in range(9):
         zs.add(lerp(cab_start, cab_end, i / 8.0))
@@ -4271,6 +4491,12 @@ def build_cabbox():
     # the bed's own floor — whose lid is then the floor — and the sides, the headboard and the tailgate stand on it
     # up to the rim, with ribs across the floor the way the sprite draws them. The rim stays at cargo_top.
     pickup_bed_floor = base + (car_height - base) * 0.28 if kind == "pickup" else cargo_top
+    if kind == "pickup":
+        # The bed floor runs across the rear wheels: below the top of the tyre it cuts straight through it. It sits
+        # on the arch, the way a pickup's wheel housing stands up into the bed.
+        pickup_bed_floor = max(pickup_bed_floor,
+                               min(cargo_top - 0.008, max(wheel_radius + arch_radius + 0.006,
+                                                          wheel_radius * 2.0 + 0.006)))
 
     def cargo_material(z, y, n, band, x=0.0):
         if kind == "pickup":
@@ -4308,7 +4534,7 @@ def build_cabbox():
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = cargo_stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, cargo_scale, barrel=False)
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.78, 0.74)
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.78, 0.74, arches)
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.10)
@@ -4722,7 +4948,10 @@ def build_trailer():
         def trailer_material(z, y, n, band, x=0.0):
             return TRIM if y <= bottom + (car_height - bottom) * 0.10 else PAINT
 
-        loft(stations, trailer_material, 0.95, barrel=False)
+        # The trailer's wheels are 1.05x a car's, so their arches have to be cut at the same radius (the box body
+        # was a slab straight through the tyres before).
+        ARCH_CIRCLES[:] = [(z, wheel_radius, wheel_radius * ARCH_RADIUS) for z in axles]
+        loft(stations, trailer_material, 0.95, ARCH_CIRCLES, barrel=False)
         # The chassis pan is tucked up under the cargo floor and narrowed so it does not hang down at tyre height.
         pan_h = max(0.010, wheel_radius * 0.16)
         box((0.0, bottom - pan_h * 0.4, 0.0),
@@ -4731,7 +4960,7 @@ def build_trailer():
     box((0.0, base + car_height * 0.22, stations_z[0] + length * 0.10), (width * 0.10, car_height * 0.44, 0.035), TRIM)
     box((0.0, base + car_height * 0.18, stations_z[0] - 0.01), (width * 0.28, 0.05, 0.14), TRIM)
     add_lamps(base + (car_height - base) * 0.28)
-    add_wheels(axles=axles, radius_scale=1.05, with_liner=False)
+    add_wheels(axles=axles, radius_scale=1.05, with_liner=False, arch=wheel_radius * ARCH_RADIUS)
     return car_height
 
 
@@ -4887,6 +5116,53 @@ elif kind in ("van", "bus", "apc", "buggy", "train"):
 else:
     roof_top = build_threebox()
 add_measured_details(roof_top)
+
+
+def check_wheels():
+    """The wheels against the bodywork: no body face may stand inside a tyre's own volume.
+
+    This tests every face the builders made against every tyre they made (`WHEELS`): a face corner, an edge midpoint
+    and the face centre are sampled, so a face that only straddles the arch circle is caught even when its corners
+    are outside. The tyre, its hub (the rim) and the wheel-well drum (`arch_liner`, marked with `well_layer`) belong
+    to the wheel itself and are skipped. Returns [(tyre, points, worst)] with the worst penetration in model units;
+    `REG2_3D_WHEELDBG=1` prints the per-tyre numbers."""
+    report = []
+    for (wx, wy, wz, wr, ww) in WHEELS:
+        worst = 0.0
+        count = 0
+        for face in bm.faces:
+            if face.material_index in (TYRE, RIM) or face[well_layer]:
+                continue
+            # The builder works in Blender's axes (x, -z model, y model): the model's height is the mesh's z and its
+            # length is the mesh's -y, which is what the wheels were recorded in.
+            corners = [Vector((v.co.x, v.co.z, -v.co.y)) for v in face.verts]
+            pts = list(corners)
+            pts += [corners[i].lerp(corners[(i + 1) % len(corners)], 0.5) for i in range(len(corners))]
+            centre = Vector((0.0, 0.0, 0.0))
+            for co in corners:
+                centre += co
+            pts.append(centre / len(corners))
+            for co in pts:
+                if abs(co.x - wx) > ww - 0.0015:
+                    continue
+                depth = wr - math.hypot(co.y - wy, co.z - wz)
+                if depth > 0.001:
+                    count += 1
+                    worst = max(worst, depth)
+        report.append(((wx, wy, wz, wr, ww), count, worst))
+    if os.environ.get("REG2_3D_WHEELDBG"):
+        for rec in report:
+            print("[wheelcheck] tyre x %.3f z %.3f r %.4f hw %.4f: %d points, worst %.1f mm" % (
+                rec[0][0], rec[0][2], rec[0][3], rec[0][4], rec[1], rec[2] * 1000.0))
+    return report
+
+
+wheel_report = check_wheels()
+sunk = [rec for rec in wheel_report if rec[2] > 0.003]
+if sunk and os.environ.get("REG2_SKIP_WHEELCHECK") != "1":
+    raise SystemExit("%s: wheel check failed (the body hangs over the tyre): %s" % (
+        spec_path, "; ".join("tyre at z %.3f reaches %.0f mm into the body (%d points)" % (
+            rec[0][2], rec[2] * 1000.0, rec[1]) for rec in sunk)))
 
 # ---- fewer materials, same look ----
 # The renderer derives each car material's uniform state from its name and takes the colour from the sprite's own

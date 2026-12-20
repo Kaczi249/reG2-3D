@@ -2824,3 +2824,17 @@ python3 tools/models/modelviewer.py --atlases "GTA2 DATA/addons/atlases"
   `car_body*.png`). Each car whose spec `sprite` index is in it gets a sprite card in the info panel — the original
   art, cropped with `art_box` and served at `/sprite/<group>/<id>.png` (4× nearest PNG). Without an atlas the card
   stays hidden and the startup line says so.
+
+### Wheels against the body: the check in the generator (turn 323)
+
+- `check_wheels()` in `tools/models/blender/build_car.py` runs after `add_measured_details`: every face (except the
+  tyre, its hub and the wheel-well drum) is sampled at its corners, edge midpoints and centre against every tyre the
+  builder made (`WHEELS`, filled by `wheel()`); a point deeper than 3 mm inside a tyre fails the build (exit 1) with
+  the tyre's z, the depth and the point count. `REG2_SKIP_WHEELCHECK=1` skips the check, `REG2_3D_WHEELDBG=1` prints
+  `[wheelcheck] tyre x … z … r … hw …: N points, worst X mm` per tyre.
+- The arch is cut on the face corners as well as its midpoint and the section is clipped to the arch curve at
+  `arch_stations` (the circle's own z values), so the floor, the end caps, the bumpers, the seams, the stripes, the
+  mud flaps and the interior boxes stay clear of the wheels (see the turn 323 section in STATUS-3D.md).
+- The cabin's roof is paint, never glass, except on the bubble-canopy bodies (`shape == "hypercar"`, the Schmidt):
+  `glass.canopy` from the classifier no longer decides the cabin's material, so a saloon's/coupe's/convertible's roof
+  takes the sprite's own pixels through the plan uv and the panes come from the measured glass bands.

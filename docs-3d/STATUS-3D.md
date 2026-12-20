@@ -10975,3 +10975,59 @@ normal, which `world.frag.glsl` already has), and the values needed are already 
 more row on both sides (`GetWorldFrameValues` + `world_frame.glsl`). Watch the guard rails from the colour turns:
 the top-down view must stay as it is (the 2D renderer is untouched), the by-day 3D ↔ top-down parity (mean 2.6/255
 inner frame since turn 299) has to be re-measured after the change, and the AO/shade-group weights stay as they are.
+
+## Turn 323 — the roof is the sprite's own paint, and no wheel sinks into the bodywork
+
+Two things the user pointed at with screenshots: the Beamer's and the Minx's roof was a glass pane (the whole cockpit,
+on a convertible), and the wheels still sat inside the bodywork — "dopisz jakąś funkcję sprawdzającą w generatorze,
+żeby koła nie wbijały się w karoserię. Dotyczy to wszystkich modeli."
+
+**The roof is paint, not glass (`tools/models/blender/build_car.py`, `build_threebox`).** `canopy` came from
+`glass.canopy` — the sprite's dark blob over the cabin, which the classifier reads as glass — and with `canopy` the
+cabin's material was GLASS for every face above the belt. On a saloon or a coupe that painted the whole roof as one
+pane (Maurice 40), on a convertible the whole cockpit (Beamer 5, Minx 13, Arachnid 44). The roof is now paint (it
+wears the sprite's own pixels through the plan uv), and the panes come from the measured glass bands like every other
+car: `canopy = shape == "hypercar"` — only the bubble-canopy bodies (the Schmidt's wedge) are glass all over up top.
+Changed: 005, 013, 039, 040, 044, 057 (the six `glass.canopy` cars); the Schmidt (036) keeps its cone canopy.
+
+**Wheels against the body: a check in the builder.** `check_wheels()` (after `add_measured_details`, before the
+material reduction) tests every face against every tyre the builders made (`WHEELS`, recorded by `wheel()`): a face
+corner, an edge midpoint and the face centre are sampled inside `|x - wx| <= hw`, the tyre, its hub and the wheel-well
+drum (`arch_liner`, marked with `well_layer`) skipped. A hit deeper than 3 mm stops the build (`SystemExit`);
+`REG2_SKIP_WHEELCHECK=1` bypasses it, `REG2_3D_WHEELDBG=1` prints the per-tyre counts/worst depth. Before the fixes it
+reported 32 of 83 cars, up to 98 mm deep; after them 0 of 83.
+
+What the check found (all fixed, `build_car.py`):
+
+- **The arch was cut on the face midpoint only** (`loft`, `loft_dome`): a face that straddled the circle still hung
+  over the tyre. Now cut when the midpoint *or* any corner is inside the arch, and the tub's underside faces (their
+  normal points down, the old `|n.x| > 0.42` test skipped them) too when they are outboard (`|x| > 0.55` of the
+  section's half width). The floor is three faces across the car now (`rounded_section`, `dome_section`) so the outer
+  pair can be cut.
+- **The section bottom is clipped to the arch curve at the stations inside an arch** (`arch_low_at`), and
+  `arch_stations` inserts the circle's own z values (`axle + ar * cos(k pi/8)`): with only the body's stations the
+  straight chord between two of them dipped into the tyre (the chord sagged up to 13 mm, on the cab-over trucks the
+  whole nose cap sat in the wheel).
+- **Detail geometry crossing the arches**: `add_floor_pan(arches=…)` is cut at the wheels; bumper bars keep clear of
+  the arch (`bumper_geometry` — the span stops at the tyre's inner face and the sweep is bisected until the corner
+  clears the circle; the Spritzer's and the cab-over trucks' bars ran through the tyre); door seams start above the
+  arch (`arch_low_at`); rocker/spear strips and side markers are skipped inside the circle; mud flaps stand behind
+  the arch (`radius * ARCH_RADIUS`) instead of at 1.02 × the tyre.
+- **The dark inside of a van** (`door_interior` and the other interior boxes): `interior_half` keeps them inboard of
+  every tyre whose arch they span — their end walls used to cut through the wheels.
+- **The Beetle's fender** (`build_beetle`, `fender`) is a mudguard clipped to the arch: a U-tunnel down to the sill
+  ran both side walls through the tyre.
+- **Trains and trailers**: `build_onebox` builds train carriages with arches now (they had none: a slab through the
+  wheel sets), `build_trailer` cuts the container body's arches at the 1.05× wheel radius its wheels use.
+- **The well drum** (`add_wheels` / `arch_liner`) spans the whole well now that the floor is open at the arch, or
+  the opening showed the inside of the body from below.
+
+Verification: all 83 models rebuilt with the check enforced (0 failures), `carcheck.py` 83 cars 0 flagged,
+`audit_car_models.py` 8/83 overhangs (the same 8 trailer/train couplers as before, no new ones), `modelsheet.py`
+plan IoU 0.955 (Beamer), 0.958 (Bug), 0.965 (Minx/Container), 0.924–0.977 across the rebuilt cars; face counts up
+(e.g. Beamer 2548 → 3114 — the arch stations and the three-face floor), 233 640 faces over the fleet. `modelsheet`
++ the hidden game (API 4611/4612, `REG2_3D_TESTCAR=5`): the Beamer's roof is the sprite's brown paint with dark panes,
+its wheels sit in the arch openings.
+
+Still open from the user's earlier list: the lacquer colour against the sprite (`REG2_3D_PAINTSHADE` 0.80 measure in
+sunlight) and the wheel proportions (tyre/rim look against the art).

@@ -355,3 +355,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   shadow maps once per frame, t321 shared-image hand-off opt-in) and the next job written down: shader work, global
   ambient (illuminating) light — hemisphere sky/ground ambient weighted by the AO, built in the shared
   Source/3D/shader/lighting.glsl so GL and Vulkan get it alike (see STATUS turn 322 and the Open items).
+- 323: the car roof is paint from the sprite (only the Schmidt's bubble canopy stays glass) — `canopy = shape ==
+  "hypercar"` in `build_threebox`; wheels checked against the bodywork: `check_wheels()` in build_car.py (3 mm, exit
+  on failure, `REG2_SKIP_WHEELCHECK=1`, `REG2_3D_WHEELDBG=1`) and the geometry it found fixed — arch cut on face
+  corners, section clipped to the arch curve on `arch_stations`, three-face floor, `add_floor_pan(arches=…)`,
+  `bumper_geometry`, seams/strips/markers above or outside the arch, mud flaps behind the arch, `interior_half` for
+  the interior boxes, the Beetle fender clipped, arches for trains and trailers, well drum widened. 83/83 rebuilt, 0
+  wheel-check failures, carcheck 83/0.
