@@ -1094,6 +1094,24 @@ Vulkan path is on; `REG2_3D_TDGL=1` brings the GL depth passes back) runs `Vulka
 samples — the result is bit-identical to the GL pass (turn 345: the td sprite cards are in it too — they ride the
 world's depth pipeline as quads). `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map.
 
+**RENDERER: OPENGL or VULKAN (Turn 353).** The 3D layer has two independent back-ends and the **RENDERER** option in
+the GRAPHICS menu (registry `port_3d_renderer`: `0` OPENGL, `1` VULKAN) says which one runs the 3D layer. A value
+never saved reads the default (`PortOptions3D::DefaultRenderer`, [options3d.cpp](../Source/3D/options3d.cpp)):
+VULKAN on a desktop where `PortVk3D::Init()` succeeds, OPENGL on a phone or without a Vulkan device. The backend
+switches read the option live (`VulkanFramePath()` in `pass3d.cpp` = `PortOptions3D::VulkanRenderer()`,
+`VulkanRetainOn()` in `world3d.cpp` = `PortOptions3D::VulkanRetain()`), recomputed only when the registry generation
+moves, so a change in the frontend or the pause menu takes effect on the next frame with no reload:
+
+| RENDERER | 3D view (TPP) | top-down shadow maps | CPU world copies (26 MB) |
+|---|---|---|---|
+| OPENGL | the GL 3D passes | the GL depth passes | desktop: kept (a switch to VULKAN needs no level reload); phone: freed after the bake |
+| VULKAN | the Vulkan frame path (`VulkanOnly` skips the GL rasterisation) | `VulkanShadowMaps` (`TopDownShadowsVulkan`) | kept |
+
+Switching VULKAN → OPENGL clears `sVkFrameLastOk` (`PumpModelShots`) so the next Vulkan frame — when switching back —
+starts with the GL picture drawn under it. `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` stay measurement overrides of
+the option (`REG2_3D_VULKAN=0` still frees the CPU copies), and `REG2_3D_TDGL=1` still forces the GL top-down shadow
+maps in VULKAN mode.
+
 **Cars in top-down cast shadows with their 3D model (turn 159).** A car's sprite is a top-down view; stood up as a
 vertical card and cast toward the sun it produced a jagged, "pieced-together" rectangle (visible especially on the road).
 `HideSprite` in top-down view recognizes a `Car` and instead of a card stores `CarShadow` (`models3d_draw.hpp`: model from
@@ -1441,7 +1459,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_LIGHTING=classic|modern` | lighting mode of **both** views (default `modern`: sun, shadows, highlight, water; `classic` = original flat lighting) |
 | `REG2_3D_TDSHADOWVIEW=<1\|2\|3>` | the top-down view shows its numbers instead of the image (without multiplying by the tile artwork): `1` R = sun shape, G = shadow, B = N·L; `2` R = depth stored in the shadow map, G = receiver depth, B = map `v`; `3` world position in the pixel (`x/256, y/256, z/16`, for `tools/audit/suncheck.py`) |
 | `REG2_3D_VKLOG=1` | the Vulkan backend's per-shot log lines (`[vk3d] world shadows: ...`, `[vk3d] world: N draws ...`) — off by default since turn 344 (a log line per shot costs ~7 ms on Windows with stderr redirected); `REG2_3D_VKSHADOWLOG=1` brings back the shadow read-back line |
-| `REG2_3D_TDGL=1` | the top-down view's shadow maps from the original GL depth passes instead of the Vulkan backend (the default since turn 343; the GL code stays, only skipped) |
+| `REG2_3D_TDGL=1` | the top-down view's shadow maps from the original GL depth passes instead of the Vulkan backend (with RENDERER = VULKAN, since turn 343; the GL code stays, only skipped) |
 | `REG2_3D_TDSHADOWDUMP=<file.pgm>` | the top-down sun map as the 2D shader samples it, after the Vulkan backend uploaded it (compare with `REG2_3D_SHADOWSHOT` on the `REG2_3D_TDGL=1` path — they are identical) |
 | `REG2_3D_TDSHADOWDBG=1` | what went into the top-down shadow map: box, sun, range, `batches`, how many batches reached the map, how many sprite cards and how many car models (`[tdshadow] … sprites N cars M`) |
 | `REG2_3D_TDNOSPRITES=1` | top-down without sprites in the shadow map (diagnostics: comparison with/without casting sprites) |
@@ -2271,8 +2289,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
-| `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): **on by default on a desktop since turn 341** — at startup it retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from. `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); a phone keeps it off unless `REG2_3D_VULKAN=1` |
-| `REG2_3D_VULKANFRAME` | **on by default on a desktop since turn 341**: the Vulkan backend draws every 3D frame (the frame path is slower than the GL one on Windows — 47–50 fps of the frame path vs 99–120 fps on the GL path on the RX 9070 XT; the top-down 2D view is upstream GL either way). Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame; a machine with no Vulkan device keeps the GL path (`PortVk3D::Init`). `REG2_3D_VULKANFRAME=0` keeps the retention on but renders on GL (the old default) |
+| `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): measurement override of the **RENDERER** option (Turn 353: the GRAPHICS menu option, registry `port_3d_renderer`, VULKAN by default on a desktop where `PortVk3D::Init()` succeeds — at startup it retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from). `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); `REG2_3D_VULKAN=1` forces it on |
+| `REG2_3D_VULKANFRAME` | measurement override of the **RENDERER** option: the Vulkan backend draws every 3D frame (the frame path is slower than the GL one on Windows — 47–50 fps of the frame path vs 99–120 fps on the GL path on the RX 9070 XT; the top-down 2D view is upstream GL either way). Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame; a machine with no Vulkan device keeps the GL path (`PortVk3D::Init`). `REG2_3D_VULKANFRAME=0` keeps the retention on but renders on GL |
 | `REG2_3D_VULKANBOTH=1` | debug: with `REG2_3D_VULKANFRAME=1` keeps the pre-turn-306 behaviour (the GL 3D passes rasterise under the Vulkan picture) — the A/B for "one renderer at a time" |
 | `REG2_3D_VKSHARED=1` | experimental (turn 321): the finished Vulkan picture is copied into a linear exportable image and GL imports its fd (`GL_EXT_memory_object_fd`) instead of reading the pixels back (2.7 ms saved a frame). **Off by default** — on this Mesa EGL/GLES context the imported texture samples empty (docs-3d/VULKAN-3D.md, turn 321). Turn 334 added the Windows side (`VK_KHR_external_memory_win32` opaque HANDLE + `GL_EXT_memory_object_win32`): the export and the import work, but AMD's WGL GL_EXT_memory_object reports zero tiling types and `glTextureStorageMem2DEXT` returns GL_INVALID_OPERATION, so the path blocks itself and frames come back by readback |
 | `REG2_3D_VKSHADOWEACH=1` | debug (turn 317): the Vulkan shadow maps (sun far/near and the lamp atlas) are drawn by every shot instead of once per frame — the A/B for the shared shadow maps |

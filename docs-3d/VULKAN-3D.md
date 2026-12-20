@@ -873,3 +873,22 @@ buffer in the world vertex format (`alphaTest = 1`, `shadowPass = 1/2`, the pass
 offset), with one shadow-layout descriptor set per card texture. `RegisterTexture` no longer bumps its version when
 the pixels are identical (a card registers its texture every frame). The Vulkan map is bit-identical to the GL one
 again (mean 0.00, 1024²), the shot 3.5–3.8 ms, the 2D view 124 fps; at night with 16 lamp slots 8.1 ms / 33 fps.
+
+**Turn 353 — RENDERER: OPENGL and VULKAN as two modes in the GRAPHICS menu.** The 3D layer's API is now a menu
+option instead of environment defaults: `kRenderer3D` = **RENDERER** in the GRAPHICS page (`settings.cpp`, registry
+`port_3d_renderer`, `0` OPENGL / `1` VULKAN), default `PortOptions3D::DefaultRenderer()` — VULKAN on a desktop when
+`PortVk3D::Init()` succeeds, OPENGL on a phone or without a Vulkan device. `Source/3D/options3d.cpp` holds the
+decision: `Renderer()` (registry value cached by `port_RegistryGeneration()`), `VulkanRenderer()` and `VulkanRetain()`
+computed again only when the registry changed, with `REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` still read once as
+measurement overrides. `VulkanFramePath()` (`pass3d.cpp`) returns `VulkanRenderer()`; `VulkanOnly()` and
+`TopDownShadowsVulkan()` no longer latch (both read it per call); `VulkanRetainOn()` (`world3d.cpp`) returns
+`VulkanRetain()` — on a desktop the 26 MB CPU copies are kept even while OPENGL is selected, so switching RENDERER to
+VULKAN applies live without reloading the level (`REG2_3D_VULKAN=0` still frees them; a phone in OPENGL keeps OPENGL's
+memory). `PumpModelShots` clears `sVkFrameLastOk` while the Vulkan path is off so the next Vulkan frame starts with the
+GL picture under it; the API `state` reply carries `renderer=vulkan|opengl`. Measured on Windows (hidden API run,
+2560×1440, RX 9070 XT, loaded machine): fresh profile → VULKAN (33–35 fps), pause menu GRAPHICS → OPENGL → 96–106 fps
+GL 3D picture, back → VULKAN 32–36 fps; 2D view in VULKAN keeps `top-down shadow maps` shots coming (7.3–8.3 ms at
+night, mask 4), in OPENGL 144 fps with no Vulkan shadow shots; restart with `port_3d_renderer = 0`: OPENGL from the
+first frame (77 fps) with `vkpost` still answering, then a live switch to VULKAN on that OPENGL-baked level renders the
+Vulkan picture (39–43 fps, `vkpost`/`glpost` 1.32/255 at dusk); `REG2_3D_VULKAN=0` keeps the turn 341 behaviour
+(`vkpost` → `err`, `no retained world geometry`).

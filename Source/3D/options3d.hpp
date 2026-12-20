@@ -1,8 +1,11 @@
-// reG2-3D: the two 3D view options in the game's menus.
+// reG2-3D: the 3D view's own options in the game's menus.
 //
 // SHADERS (GRAPHICS page) switches the modern lighting pass both views share (PortLighting::Modern): the sun, its
 // shadows, the specular and the water. 3D VIEW (GAME page) starts the game in the third-person view; the V key
 // switches it in game and keeps the menu's value in step.
+// RENDERER (GRAPHICS page) picks the API of the 3D layer: OPENGL (the classic GL 3D view and top-down shadow maps)
+// or VULKAN (the Vulkan backend draws the 3D view and renders the top-down shadow maps). The backend switches
+// (VulkanFramePath, VulkanRetainOn, TopDownShadowsVulkan) read this option.
 #pragma once
 
 namespace PortOptions3D
@@ -14,9 +17,21 @@ bool View3DEnabled();
 // Keep the registry in step with the V key's view toggle.
 void SetView3DEnabled(bool enabled);
 
+// RENDERER: 0 OPENGL, 1 VULKAN. A value never saved reads the default: VULKAN on a desktop when the machine can run
+// it (PortVk3D::Init), OPENGL elsewhere (and on Android, where the Vulkan path is opt-in).
+int Renderer();
+int DefaultRenderer();
+// Whether the Vulkan backend draws the 3D view and renders the top-down shadow maps: RENDERER is VULKAN and the
+// device initialised, unless a measurement switch says otherwise (REG2_3D_VULKAN=0, REG2_3D_VULKANFRAME=0).
+bool VulkanRenderer();
+// Whether the CPU copies of the world's batches and tile pixels are kept for the Vulkan world pass (kept on a
+// desktop with the backend so switching RENDERER to VULKAN needs no level reload; REG2_3D_VULKAN=0 turns it off).
+bool VulkanRetain();
+
 // Called by PortSettings::ApplyRenderOptions at start-up and whenever an option changes.
 void Apply();
 
 const wchar_t* ShaderHelp();
 const wchar_t* View3DHelp();
+const wchar_t* RendererHelp();
 } // namespace PortOptions3D

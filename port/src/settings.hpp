@@ -63,9 +63,10 @@ enum Id
     kAspectRatio,
     kGunEffects,
     kBloodEffects,
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, RENDERER and 3D VIEW options
     kShaders3D,
     kView3D,
+    kRenderer3D,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,

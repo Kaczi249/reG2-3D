@@ -9,6 +9,7 @@
 
 #include "gl_renderer.hpp"
 #include "lighting3d.hpp"
+#include "options3d.hpp"
 #include "testapi.hpp"
 
 
@@ -152,35 +153,13 @@ bool PostEnabled()
 
 // V4's per-frame composite: every 3D frame is rendered by the Vulkan backend and its picture is put into the GL
 // frame in place of the GL 3D target. The GL passes still run — they are what feeds the model and shadow capture
-// the Vulkan shot replays (V5 retires them). Turn 341: on by default on a desktop (both switches default on there,
-// REG2_3D_VULKANFRAME=0 or REG2_3D_VULKAN=0 keeps the GL 3D passes); a phone opts in with REG2_3D_VULKANFRAME=1 and
-// REG2_3D_VULKAN=1, which also retains the world data the backend draws from. False when the machine has no Vulkan
-// device (PortVk3D::Init) or the build has no Vulkan backend, so the GL path runs without the capture feed.
+// the Vulkan shot replays (V5 retires them). Turn 353: the RENDERER option in the GRAPHICS menu picks the API —
+// OPENGL = the GL 3D passes, VULKAN = this path (default Vulkan on a desktop where PortVk3D::Init succeeds, OPENGL
+// on Android or without a Vulkan device). The measurement switches REG2_3D_VULKAN=0 / REG2_3D_VULKANFRAME=0 force
+// the GL path, as before.
 bool VulkanFramePath()
 {
-    static const bool sOn = [] {
-#if defined(__ANDROID__) || !defined(REG2_VK3D)
-        const bool sDefaultOn = false;
-#else
-        const bool sDefaultOn = true;
-#endif
-        const char* pFrame = getenv("REG2_3D_VULKANFRAME");
-        const char* pVulkan = getenv("REG2_3D_VULKAN");
-        const bool frameOn = (pFrame && *pFrame) ? atoi(pFrame) != 0 : sDefaultOn;
-        const bool vulkanOn = (pVulkan && *pVulkan) ? atoi(pVulkan) != 0 : sDefaultOn;
-        if (!(frameOn && vulkanOn))
-        {
-            return false;
-        }
-        // A machine with no Vulkan device keeps the GL path without paying for the capture feed the Vulkan shot
-        // replays: Init is tried once and its answer cached.
-#if defined(REG2_VK3D)
-        return PortVk3D::Init();
-#else
-        return false;
-#endif
-    }();
-    return sOn;
+    return PortOptions3D::VulkanRenderer();
 }
 
 // The cloud march in the sky (turn 277): ten steps through the slab, each calling a five-octave noise and, where the
@@ -3155,8 +3134,8 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
 
 bool VulkanOnly()
 {
-    static const bool sOn = VulkanFramePath() && !getenv("REG2_3D_VULKANBOTH");
-    return sOn && sVkFrameLastOk && !PortTestApi::GlShotPending();
+    static const bool sBoth = getenv("REG2_3D_VULKANBOTH") != nullptr;
+    return VulkanFramePath() && !sBoth && sVkFrameLastOk && !PortTestApi::GlShotPending();
 }
 
 // Turn 343: whether the 2D top-down view's shadow maps are rendered by the Vulkan backend. On whenever the Vulkan
@@ -3593,6 +3572,12 @@ void PumpModelShots()
         {
             fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
         }
+    }
+    else
+    {
+        // Turn 353: RENDERER is OPENGL — switching it back to VULKAN starts with the GL passes drawn under the first
+        // Vulkan frame (VulkanOnly reads sVkFrameLastOk) instead of a stale answer from before the switch.
+        sVkFrameLastOk = false;
     }
 #endif
 }

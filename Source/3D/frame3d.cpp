@@ -6443,8 +6443,9 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         const float py = pSprite ? ToF(pSprite->mXy.y) : 0.0f;
         const float pz = pSprite ? ToF(pSprite->mZpos) : 0.0f;
         snprintf(pReply, static_cast<size_t>(replySize),
-                 "ok frame=%d view=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u",
-                 sFrameCounter, sView3DOn ? "tpp" : "2d", px, py, pz, sYaw, sPitch, sDistance,
+                 "ok frame=%d view=%s renderer=%s pos=%.2f %.2f %.2f yaw=%.3f pitch=%.3f dist=%.2f camfree=%d topdown=%d fps=%u steps=%u",
+                 sFrameCounter, sView3DOn ? "tpp" : "2d",
+                 PortOptions3D::VulkanRenderer() ? "vulkan" : "opengl", px, py, pz, sYaw, sPitch, sDistance,
                  getenv("REG2_3D_NOCAMCOLLIDE") != nullptr ? 1 : 0,
                  getenv("REG2_3D_TOPDOWN3D") != nullptr ? 1 : 0, static_cast<unsigned>(PortFrameLoop::Fps()),
                  static_cast<unsigned>(PortFrameLoop::StepCount()));

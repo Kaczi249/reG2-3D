@@ -7,6 +7,8 @@
 
 #include "world3d_capture.hpp"
 
+#include "options3d.hpp"
+
 #include "pass3d.hpp"
 
 #include <cmath>
@@ -153,25 +155,13 @@ bool sPickMarkerSet = false;
 // A copy of every batch's vertices, so a pick can name the batch a triangle belongs to instead of guessing from its
 // bounding box. 26 MB, and only a run that asks for a pick pays it.
 std::vector<std::vector<Vertex> > sBatchVerts;
-// Whether the CPU copies of the level's vertices and tile pixels are kept for the Vulkan world pass. Turn 341: kept
-// by default on a desktop — the per-frame Vulkan path is the default and draws from them; REG2_3D_VULKAN=0 (or a
-// phone, or a build without the Vulkan backend) keeps the GL path's behaviour and frees them once the VBOs hold the
-// geometry.
+// Whether the CPU copies of the level's vertices and tile pixels are kept for the Vulkan world pass. Turn 353: read
+// from the RENDERER option (Source/3D/options3d.cpp) — kept on a desktop with the Vulkan backend even while OPENGL
+// is selected, so switching to VULKAN in the menu needs no level reload; REG2_3D_VULKAN=0 (a phone in OPENGL, a
+// build without the Vulkan backend) keeps the GL path's behaviour and frees them once the VBOs hold the geometry.
 bool VulkanRetainOn()
 {
-    static const bool sOn = [] {
-        const char* pSwitch = getenv("REG2_3D_VULKAN");
-        if (pSwitch && *pSwitch)
-        {
-            return atoi(pSwitch) != 0;
-        }
-#if defined(__ANDROID__) || !defined(REG2_VK3D)
-        return false;
-#else
-        return true;
-#endif
-    }();
-    return sOn;
+    return PortOptions3D::VulkanRetain();
 }
 // The Vulkan world pass (docs-3d/VULKAN-3D.md, V1): the CPU copy of the level's vertices (shared with the pick path)
 // and the tile pixels (VulkanRetainOn).

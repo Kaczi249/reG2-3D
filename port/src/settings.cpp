@@ -71,8 +71,8 @@ const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 #if defined(GTA2_PORT_SDL)
 const Id kGraphicsSettings[] = {kPreset,
                                 kLightingGroup, kPerPixelLighting, kShadows,
-                                // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS in the GRAPHICS page
-                                kShaders3D, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
+                                // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
+                                kShaders3D, kRenderer3D, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
                                 kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound.
@@ -90,8 +90,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                kMinimapOnly};
 #endif
 #else
-// reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS in the GRAPHICS page
-const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D};
+// reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
+const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale,
                                kSafeArea};
 #endif
@@ -111,8 +111,8 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
                                        L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
-                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and 3D VIEW
-                                       L"SHADERS", L"3D VIEW"};
+                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
+                                       L"SHADERS", L"3D VIEW", L"RENDERER"};
 const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
 
 struct Language
@@ -742,11 +742,13 @@ const char* ScreenName(Id id)
             return "port_car_zoom";
         case kAspectRatio:
             return "port_aspect_ratio";
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, 3D VIEW and RENDERER options
         case kShaders3D:
             return "port_3d_shaders";
         case kView3D:
             return "port_view_3d";
+        case kRenderer3D:
+            return "port_3d_renderer";
         default:
             return "car_headlights";
     }
@@ -799,6 +801,11 @@ s32 ScreenDefault(Id id)
     if (id == kVibration)
     {
         return 1;
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: VULKAN where the machine can run it, else OPENGL
+    if (id == kRenderer3D)
+    {
+        return PortOptions3D::DefaultRenderer();
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ? 1 : 0;
@@ -1563,11 +1570,13 @@ const wchar_t* Help(Id id)
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
         case kFollowCamera:
             return L"THE 3D CAMERA TURNS WITH THE VEHICLE";
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS and 3D VIEW options
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's SHADERS, 3D VIEW and RENDERER options
         case kShaders3D:
             return PortOptions3D::ShaderHelp();
         case kView3D:
             return PortOptions3D::View3DHelp();
+        case kRenderer3D:
+            return PortOptions3D::RendererHelp();
         case kCrosshair:
             return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
         case kVibration:
@@ -1901,6 +1910,10 @@ void Value(Id id, wchar_t* pOut)
             {
                 Format(pOut, kValueLength, L"%ls", Translate(L"UNLIMITED"));
             }
+            break;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER option
+        case kRenderer3D:
+            Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"VULKAN" : L"OPENGL"));
             break;
 #if defined(GTA2_PORT_SDL)
         case kTextureFilter:

@@ -8897,8 +8897,12 @@ The user's list from the end of turn 259 with what the sessions since then found
     `gl_FragCoord.z` through `REG2_OUT_COLOUR`, the post samples that at binding 1) and found the real noise source —
     the world colour image had no `VK_IMAGE_USAGE_SAMPLED_BIT`: `vkpost`/`glpost` 2.74/255 instead of 105.9 noise;
     **turn 341** made the Vulkan per-frame path the default on desktop (`VulkanFramePath()` + `VulkanRetainOn()`
-    default on, `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` revert, `PortVk3D::Init()` failure keeps GL). Left on
-    the queue: the GL 3D passes retired (queue item 4 in [VULKAN-3D.md](./VULKAN-3D.md)).
+    default on, `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` revert, `PortVk3D::Init()` failure keeps GL).
+    **Turns 342–345** read the shadow maps back to the CPU (`mShadowOnly`) and made the 2D top-down view's sun map
+    and lamp atlas come from Vulkan (bit-identical to GL, the td sprite cards included), and **turn 353** turned the
+    two back-ends into the **RENDERER** option in the GRAPHICS menu (OPENGL / VULKAN, registry `port_3d_renderer`,
+    default VULKAN where `PortVk3D::Init()` succeeds; the backend switches read it live, a switch needs no reload).
+    Left on the queue: the GL 3D passes retired (queue item 4 in [VULKAN-3D.md](./VULKAN-3D.md)).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -11849,7 +11853,8 @@ documentation up to date with the code.
 
 ### The user's decisions / next steps (in priority order)
 
-1. **Two independent back-ends with an API switch in the menu** (user's decision, turn 348):
+1. **Two independent back-ends with an API switch in the menu** (user's decision, turn 348) — **DONE in turn 353**:
+   the RENDERER option in the GRAPHICS page (`port_3d_renderer`), see the turn 353 section for the verification:
    - **OpenGL**: classic top-down (GL shadow maps) + GL 3D view.
    - **Vulkan**: top-down shadow maps from Vulkan + 3D view from Vulkan.
    - Menu item (Settings) writes the choice to the port's options; drive the existing switches from it
@@ -11950,3 +11955,51 @@ inside the bodywork, so the sprite's headlight/tail-light layout never showed.
   modelsheet front/back renders of 0, 1, 10, 29, 31, 45 show per-car lamp bands on the bonnet lip and plates on the
   tail, spritzer/dementia wide bar lamps read as the sprite's bright bands; in-game hidden shots (`TESTANGLE 3.14`,
   `PITCH -0.42`) show the lamp detail on the bonnet at game camera height.
+
+## Turn 353 — RENDERER: OpenGL and Vulkan as two modes in the GRAPHICS menu
+
+- **What was asked** (user's decision from the turn 348 handoff, item 1): OpenGL and Vulkan are two independent
+  back-ends picked in the menu — **OPENGL** = the classic GL top-down shadow maps + GL 3D view, **VULKAN** = the 3D
+  view and the top-down shadow maps rendered by Vulkan — no environment switch needed, default following what the
+  machine can run.
+- **The option** (`port/src/settings.hpp`/`.cpp`): `kRenderer3D` = **RENDERER** in the GRAPHICS page, right below
+  SHADERS in the LIGHTING group; stored in the registry as `port_3d_renderer` (`0` OPENGL, `1` VULKAN), shown as
+  `OPENGL` / `VULKAN`, help "VULKAN RENDERS THE 3D VIEW AND THE TOP-DOWN SHADOWS" / "OPENGL RENDERS THE 3D VIEW AND
+  THE TOP-DOWN SHADOWS". Default (`PortOptions3D::DefaultRenderer()`, written to the registry on the first read):
+  VULKAN on a desktop when `PortVk3D::Init()` succeeds, OPENGL elsewhere (Android, a machine without a Vulkan
+  device, a build without the backend).
+- **Driving the back-ends** (`Source/3D/options3d.hpp`/`.cpp`): `PortOptions3D::Renderer()` (the registry value,
+  cached by `port_RegistryGeneration()` like `PortSettings::Screen`), `VulkanRenderer()` and `VulkanRetain()` — the
+  answers the backend switches ask for, recomputed only when the registry changed (the option was toggled).
+  `REG2_3D_VULKAN` / `REG2_3D_VULKANFRAME` stay measurement overrides (read once, as the old latched switches did)
+  and `REG2_3D_TDGL=1` still forces the GL top-down shadow maps.
+  - `PortPass3D::VulkanFramePath()` (`pass3d.cpp`) = `PortOptions3D::VulkanRenderer()`;
+  - `PortPass3D::TopDownShadowsVulkan()` and `PortPass3D::VulkanOnly()` no longer latch their answer (`VulkanOnly`'s
+    `REG2_3D_VULKANBOTH` stays a static switch);
+  - `VulkanRetainOn()` (`world3d.cpp`) = `PortOptions3D::VulkanRetain()`: on a desktop with the backend the CPU world
+    copies (26 MB) are kept even while OPENGL is selected, so changing RENDERER to VULKAN works without reloading
+    the level; `REG2_3D_VULKAN=0` still frees them; a phone keeps OPENGL's memory unless it selected VULKAN;
+  - `PumpModelShots` clears `sVkFrameLastOk` while the Vulkan path is off, so switching BACK to VULKAN starts with
+    the GL picture drawn under the first Vulkan frame;
+  - the API `state` reply carries `renderer=vulkan|opengl` (the effective mode; `frame3d.cpp`).
+- **Verified on Windows** (hidden API run, 2560×1440, RX 9070 XT, test profile `%TEMP%\reg2-test-t350` with the
+  `skip_frontend` bil registry; frame rates noisy — the machine was loaded by the parallel session's runs):
+  - fresh profile: the default resolved to VULKAN (`port_3d_renderer = 1` written), `state` →
+    `renderer=vulkan`, TPP 33–35 fps, `[vk3d] Vulkan device: AMD Radeon RX 9070 XT`;
+  - pause menu → OPTIONS → GRAPHICS shows the RENDERER row between SHADERS and AMBIENT OCCLUSION (VULKAN); clicking
+    it gives OPENGL with its help line, `state` → `renderer=opengl`, TPP 96–106 fps, the GL 3D picture; clicking
+    again returns VULKAN, 32–36 fps, the Vulkan picture;
+  - 2D view in VULKAN: `[render3d] top-down shadow maps: 120 shots, avg shot 7.3–8.3 ms, avg upload 1.9–9.5 ms
+    (mask 4)` keeps appearing (the Vulkan lamp atlas at night); switched to OPENGL in the pause menu the 2D view
+    runs 144 fps and the Vulkan shadow-shot log stops (the GL depth passes take over);
+  - restart with `port_3d_renderer = 0` (OPENGL from the first frame): `renderer=opengl`, TPP 77 fps, `vkpost` still
+    answers (the desktop retention is kept in OPENGL mode); switching to VULKAN in the pause menu from that
+    OPENGL-baked level renders the Vulkan picture at 39–43 fps with no "no retained world geometry" in the log,
+    `vkpost`/`glpost` 1.32/255 mean (19:33 dusk);
+  - `REG2_3D_VULKAN=0` with the registry on VULKAN: `renderer=opengl`, `vkpost` → `err` and
+    `[vk3d] no retained world geometry` — the whole Vulkan path off, as in turn 341.
+- **Not verified**: Linux/Android builds; the frontend (non-pause) settings page (same `PortSettings` rows and code
+  as the pause menu); a phone switching to VULKAN mid-level (retention is off there in OPENGL, so the choice takes
+  effect at the next level bake).
+- **Docs**: `README-3D.md` (the RENDERER subsection under the top-down shadow paragraph + the switch table rows),
+  `TEST-API.md` (`state`'s `renderer`), `VULKAN-3D.md` (turn 353), `PLAN-3D.md`.
