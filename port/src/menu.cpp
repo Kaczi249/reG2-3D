@@ -759,6 +759,10 @@ void GoTo(Page page)
 // In game the saves page goes back to the pause menu.
 Result Back()
 {
+    if (PauseTabContent())
+    {
+        return kClosed;
+    }
     if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
     {
         return kClosed;
@@ -1768,6 +1772,11 @@ bool PauseTabRoot()
     return sPauseTabsActive && sPage == kMainPage;
 }
 
+bool PauseTabContent()
+{
+    return sPauseTabsActive && (sPage == kMapPage || sPage == kStatsPage || sPage == kTranscriptPage);
+}
+
 PauseTab ActivePauseTab()
 {
     return sPauseTab;
@@ -1789,6 +1798,11 @@ void SelectPauseTab(PauseTab tab)
     Item items[kMaxItems];
     const s32 count = Items(kMainPage, items);
     sSelected[kMainPage] = count > 0 && sPauseSelections[sPauseTab] < count ? sPauseSelections[sPauseTab] : 0;
+    sPage = kMainPage;
+    if ((tab == kMapTab && sMap) || (tab == kStatsTab && sStatRows) || (tab == kBriefTab && sTranscript >= 0))
+    {
+        sPage = tab == kMapTab ? kMapPage : (tab == kStatsTab ? kStatsPage : kTranscriptPage);
+    }
 }
 
 void ShowMap()
@@ -1940,6 +1954,13 @@ Result HandleInput(Input input)
     selected = selected >= 0 && selected < count ? selected : 0;
     // reG2-3D (docs-3D/UPSTREAM-3D.md): horizontal input changes categories only on the pause root.
     if (sPauseTabsActive && sPage == kMainPage && (input == kLeft || input == kRight))
+    {
+        const s32 step = input == kLeft ? -1 : 1;
+        const s32 tab = (static_cast<s32>(sPauseTab) + step + kNumPauseTabs) % kNumPauseTabs;
+        SelectPauseTab(static_cast<PauseTab>(tab));
+        return step < 0 ? kLowered : kRaised;
+    }
+    if (PauseTabContent() && (input == kLeft || input == kRight))
     {
         const s32 step = input == kLeft ? -1 : 1;
         const s32 tab = (static_cast<s32>(sPauseTab) + step + kNumPauseTabs) % kNumPauseTabs;
@@ -2335,6 +2356,10 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     for (s32 i = 0; i < layout.mCount; i++)
     {
         const Item& item = layout.mItems[i];
+        if (sPauseTabsActive && PauseTabContent() && item.mKind == kBack)
+        {
+            continue;
+        }
         const f32 y = layout.mY[i];
         const bool selected = i == sSelected[sPage];
         const bool dim = !IsEnabled(item);

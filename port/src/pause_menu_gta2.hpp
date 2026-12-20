@@ -12,4 +12,5 @@ void DrawMainDetails(f32 scale, f32 left, f32 top, f32 panelRight, f32 y, const 
                      const wchar_t* line1, const wchar_t* line2);
 void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected);
 s32 PauseTabAt(f32 scale, f32 left, f32 x, f32 y);
+bool SelectPauseTabAt(f32 scale, f32 left, f32 top, f32 x, f32 y);
 } // namespace PortPauseMenuGta2

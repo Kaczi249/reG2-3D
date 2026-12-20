@@ -10221,3 +10221,16 @@ Verification: `cmake --build build/build-linux --target gta2` passed. A hidden 2
 switching, that Enter on empty `LOAD` does not open a page, `OPTIONS` opens the existing settings tree, Escape returns
 to the tabs, and the control legend changes for subpages. Screenshots confirmed that the full-screen layout has no
 overlapping legacy hints.
+
+## Turn 304 — direct pause pages and resolution-aware map typography
+
+The map and statistics pages had a redundant `BACK` menu row, and the map's control hints could run into the right
+edge after adopting the main-menu typeface. `PortMenu::Draw` now omits that row on direct-content tabs while Escape
+still resumes. `DrawMapPage` in `port/src/pause_menu.cpp` reserves the header/tab viewport, removes the duplicated
+map title from its legend column, uses the main-menu font for the legend, and scales the compact control hints with
+the available column width. The fullscreen renderer displays tab/resume controls on the other direct-content pages.
+Clicks outside the map viewport are forwarded to tab selection; map dragging and waypoint clicks remain in the map.
+
+Verification: Linux `gta2` build passed. Hidden 2560x1440 screenshots show the map title, map, legend, and bottom tabs
+in separate regions; right switches to statistics without another Enter, the `BACK` row is absent, and Escape resumes.
+The map viewport ends at `menuTop + 422*scale`, before the tab bar at `menuTop + 430*scale`.

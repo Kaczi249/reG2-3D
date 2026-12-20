@@ -39,6 +39,8 @@ f32 sCityX, sCityY;
 f32 sCityRect[4];
 f32 sCityAcross;
 bool sCityFit;
+bool sCityOutsideClick;
+f32 sCityClickX, sCityClickY;
 const f32 kCityMinAcross = 20.0f;
 // Opened no further out than this, so that it opens readable on a small screen.
 const f32 kCityOpenPixelsPerBlock = 2.0f;
@@ -176,6 +178,12 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
         down = port_MouseLeftDown();
     }
     const bool inside = mouseX >= left && mouseX < right && mouseY >= top && mouseY < bottom;
+    if (leftClicks && !inside)
+    {
+        sCityOutsideClick = true;
+        sCityClickX = mouseX;
+        sCityClickY = mouseY;
+    }
     if (wheel && inside)
     {
         ZoomCity(static_cast<f32>(wheel), mouseX - centreX, mouseY - centreY, height);
@@ -423,10 +431,29 @@ void OpenCityMap()
     sCityAcross = kMapBlocks;
     sCityDragging = false;
     sCityTicks = 0;
+    sCityOutsideClick = false;
     // The clicks and wheel turns from before it opened are not the MAP's.
     int left, right, wheel;
     float x, y;
     port_TakeMouse(&x, &y, &left, &right, &wheel);
+#endif
+}
+
+bool TakeCityOutsideClick(f32* pX, f32* pY)
+{
+#if defined(GTA2_PORT_SDL)
+    if (!sCityOutsideClick)
+    {
+        return false;
+    }
+    sCityOutsideClick = false;
+    *pX = sCityClickX;
+    *pY = sCityClickY;
+    return true;
+#else
+    (void)pX;
+    (void)pY;
+    return false;
 #endif
 }
 

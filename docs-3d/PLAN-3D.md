@@ -271,3 +271,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 303: replace the old pause panel with a full-screen layout and bottom `LOAD` / `BRIEF` / `MAP` / `STATS` /
   `OPTIONS` / `GAME` tabs; disable categories with no content, suppress colliding legacy hints, and retain the
   existing settings pages (`SHADERS`, `3D VIEW`). Linux build and hidden 2560x1440 keyboard test passed.
+- 304: direct `BRIEF` / `MAP` / `STATS` content, no visible redundant `BACK` row, menu-font map legend and responsive
+  compact map hints; map viewport remains clear of the header and tabs. Hidden 2560x1440 screenshots and Linux build
+  verified.

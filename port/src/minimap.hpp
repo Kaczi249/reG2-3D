@@ -43,6 +43,7 @@ bool MinimapRect(f32* pRect);
 // in, zoom out and back to the player (pButtons: their row's left, top, right, bottom, for touch). True when the right
 // button asks to go back.
 bool DrawCityBase(f32 left, f32 top, f32 right, f32 bottom, f32 ui, const f32* pButtons);
+bool TakeCityOutsideClick(f32* pX, f32* pY);
 void DrawCityMarkers();
 // The MAP's key, what the level has: entry i's name in English (a gang's in the game's language), NULL past the last,
 // and its icon centred at (x, y). Built as the MAP opens.

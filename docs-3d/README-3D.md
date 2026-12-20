@@ -38,9 +38,11 @@ the game still draws its own frames in its own projection. The 3D view replaces 
 
 The gameplay pause menu replaces the old panel with a full-screen GTA2-colour layout and a fixed bottom bar:
 `LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. Left/right switches tabs, up/down moves within a tab,
-Enter opens the selected page, and Escape backs out or resumes. `port/src/pause_menu_gta2.cpp` draws the backdrop,
-header, control legend, and tabs; the menu still uses reG2's own page/actions. Unavailable content (such as `LOAD`
-with no saved games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
+Enter opens the selected page, and Escape backs out or resumes. `BRIEF`, `MAP`, and `STATS` show their content
+directly without an extra Enter; the map is constrained to the area between the header and tab bar. `port/src/pause_menu_gta2.cpp`
+draws the backdrop, header, control legend, and tabs using the main-menu font; the menu still uses reG2's own
+page/actions. Unavailable content (such as `LOAD` with no saved games) is shown disabled. Existing options pages,
+including `SHADERS` and `3D VIEW`, remain intact.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
@@ -2684,3 +2686,13 @@ matrix multiplied into the joint animation):
   motion is drained so the view does not jump on RESUME.
 - `tools/audit/carcheck.py` measures a tyre against the whole model's silhouette at the axle (not the paint alone):
   the fleet is clean (83 cars, 0 flagged).
+
+## Turn 304: pause-page layout and typography
+
+- `BRIEF`, `MAP`, and `STATS` open as direct tab content; their redundant `BACK` row is hidden while Escape still
+  resumes the game. Map clicks outside its viewport continue to reach the bottom tabs without changing map drag or
+  waypoint handling.
+- The map now draws only between the fullscreen header and tabs. Its legend uses the main-menu font; compact control
+  hints stay within the right column. `OPTIONS`/`GAME` pages show the tab/resume controls instead of a blank hint area.
+- Verified with a Linux build and hidden 2560x1440 run: map header and legend stay separate, the full tab bar remains
+  visible, right switches directly to statistics, and Escape resumes.

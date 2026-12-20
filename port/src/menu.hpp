@@ -54,6 +54,7 @@ enum PauseTab
 
 bool PauseTabsActive();
 bool PauseTabRoot();
+bool PauseTabContent();
 PauseTab ActivePauseTab();
 void SelectPauseTab(PauseTab tab);
 

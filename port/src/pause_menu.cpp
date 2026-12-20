@@ -503,6 +503,10 @@ bool HandleKey(s32 action, Player* pPlayer)
         {
             PortMenu::ShowMap();
         }
+        else
+        {
+            PortMenu::SelectPauseTab(PortMenu::kMapTab);
+        }
         return true;
     }
     return Navigate(action);
@@ -553,6 +557,11 @@ static bool Navigate(s32 action)
     // On the MAP the arrows, WASD and the sticks move it while held (PortMinimap::DrawCityBase); Page Up and Down, Q and E,
     // - and + zoom; Enter (the pad's A) sets or clears the waypoint at its middle; Space, C or Delete (X) goes back to the
     // player.
+    if (PortMenu::PauseTabContent() && (action == DIK_LEFT || action == DIK_RIGHT))
+    {
+        Apply(PortMenu::HandleInput(action == DIK_LEFT ? PortMenu::kLeft : PortMenu::kRight));
+        return true;
+    }
     if (PortMenu::OnMap())
     {
         switch (action)
@@ -774,6 +783,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
 #else
     const s32 hints = stylus ? 3 : PortMenu::PadMode();
 #endif
+    const bool pauseFont = PortMenu::PauseTabsActive();
     const s32 kNumHints = 5;
     // Q, E and M work by position: labelled as this keyboard has them.
     wchar_t zoom[96], back[96];
@@ -781,7 +791,7 @@ static void DrawMapPage(f32 scale, const f32* pPage)
                          PortMenu::KeyCap(DIK_E));
     PortSettings::Format(back, GTA2_COUNTOF(back), PortSettings::Translate(L"ESC OR %lc - BACK"), PortMenu::KeyCap(DIK_M));
     const wchar_t* const kHints[4][kNumHints] = {
-        {L"ARROWS OR DRAG - MOVE", zoom, L"ENTER OR CLICK - WAYPOINT", L"SPACE - BACK TO YOU", back},
+        {L"WASD OR DRAG - MOVE", zoom, L"ENTER OR CLICK - WAYPOINT", L"SPACE - BACK TO YOU", back},
         {L"LEFT STICK - MOVE", L"RIGHT STICK - ZOOM", L"A - WAYPOINT", L"X - BACK TO YOU", L"B - BACK"},
         {L"DRAG - MOVE", L"PINCH - ZOOM", L"TAP - WAYPOINT", L"", L""},
         {L"DRAG - MOVE", L"TAP - WAYPOINT", L"", L"", L""}, // a stylus: one pointer, the buttons zoom
@@ -795,16 +805,18 @@ static void DrawMapPage(f32 scale, const f32* pPage)
     // under their font's own size.
     const f32 mapScale = scale;
     scale = fmaxf(scale, 1.0f);
+    f32 hintScale = scale * (pauseFont ? 0.75f : 1.0f);
     const f32 maxInner = width * (1 - 2 * margin) * 0.26f;
     UseFrontendStyle(false);
-    f32 inner = PortMenu::ScreenText(L"MAP", 0, 0, scale, false, false);
+    const bool showMapTitle = !pauseFont;
+    f32 inner = showMapTitle ? PortMenu::ScreenText(L"MAP", 0, 0, scale, false, false) : 0;
     for (s32 i = 0; PortMinimap::LegendName(i); i++)
     {
-        inner = fmaxf(inner, 27 * scale + PortMenu::ScreenText(PortMinimap::LegendName(i), 0, 0, scale, true, false));
+        inner = fmaxf(inner, 27 * scale + PortMenu::ScreenText(PortMinimap::LegendName(i), 0, 0, scale, !pauseFont, false));
     }
     for (s32 i = 0; i < numHints; i++)
     {
-        inner = fmaxf(inner, PortMenu::ScreenText(kHints[hints][i], 0, 0, scale, true, false));
+        inner = fmaxf(inner, PortMenu::ScreenText(kHints[hints][i], 0, 0, hintScale, true, false));
     }
     UseGameStyle();
     if (inner > maxInner)
@@ -815,15 +827,17 @@ static void DrawMapPage(f32 scale, const f32* pPage)
             return;
         }
         scale *= maxInner / inner;
+        hintScale = scale * (pauseFont ? 0.75f : 1.0f);
         inner = maxInner;
     }
-    const f32 pad = 6 * scale, iconColumn = 27 * scale, lineHeight = 14 * scale, buttonHeight = fmaxf(22 * scale, kMinButtonHeight);
+    const f32 pad = 6 * scale, iconColumn = 27 * scale, lineHeight = 14 * hintScale,
+              buttonHeight = fmaxf(22 * scale, kMinButtonHeight);
     const f32 keyRight = pageLeft + width * (1 - margin) - 8 * scale, keyLeft = keyRight - inner;
     const f32 columnLeft = keyLeft - pad - 4 * scale;
     const f32 columnTop = pageTop + height * margin + 8 * scale, columnBottom = pageTop + height * (1 - margin) - 8 * scale;
     const f32 hintsTop = columnBottom - numHints * lineHeight;
     const f32 buttons[4] = {keyLeft, hintsTop - pad - buttonHeight, keyRight, hintsTop - pad};
-    const f32 keyTop = columnTop + 24 * scale;
+    const f32 keyTop = columnTop + (showMapTitle ? 24 : 4) * scale;
 
     if (PortMinimap::DrawCityBase(pageLeft, pageTop, columnLeft, pPage[3], mapScale * 1.5f, buttons) && !stylus)
     {
@@ -847,16 +861,27 @@ static void DrawMapPage(f32 scale, const f32* pPage)
         PortMinimap::DrawLegendIcon(i, keyLeft + iconColumn / 2, keyTop + i * row + row / 2, scale * 1.25f);
     }
     UseFrontendStyle(false);
-    PortMenu::ScreenText(L"MAP", keyLeft, columnTop, scale, false);
+    if (showMapTitle)
+    {
+        PortMenu::ScreenText(L"MAP", keyLeft, columnTop, scale, false);
+    }
     for (s32 i = 0; i < rows; i++)
     {
-        PortMenu::ScreenText(PortMinimap::LegendName(i), keyLeft + iconColumn, keyTop + i * row + row / 2 - 5 * scale, scale, true);
+        PortMenu::ScreenText(PortMinimap::LegendName(i), keyLeft + iconColumn, keyTop + i * row + row / 2 - 5 * scale,
+                             scale, !pauseFont);
     }
     for (s32 i = 0; i < numHints; i++)
     {
-        PortMenu::ScreenText(kHints[hints][i], keyLeft, hintsTop + i * lineHeight, scale, true);
+        PortMenu::ScreenText(kHints[hints][i], keyLeft, hintsTop + i * lineHeight, hintScale, true);
     }
     UseGameStyle();
+}
+
+static void DrawPauseMapContent(f32 scale, f32 top)
+{
+    const f32 page[4] = {0, top + 36 * scale, static_cast<f32>(gViewCamera->mScreenPxWidth),
+                         top + 422 * scale};
+    DrawMapPage(scale, page);
 }
 
 void Draw()
@@ -905,10 +930,14 @@ void Draw()
     }
     else if (sOnMap)
     {
-        const f32 screen[4] = {0, 0, static_cast<f32>(gViewCamera->mScreenPxWidth), static_cast<f32>(gViewCamera->mScreenPxHeight)};
         // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause-map backdrop and tabs replace the old in-game menu frame.
         PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
-        DrawMapPage(scale, screen);
+        DrawPauseMapContent(scale, menuTop);
+        f32 clickX, clickY;
+        if (PortMinimap::TakeCityOutsideClick(&clickX, &clickY))
+        {
+            PortPauseMenuGta2::SelectPauseTabAt(scale, left, menuTop, clickX, clickY);
+        }
         UseFrontendStyle(false);
         const f32 panelLeft = -left / scale;
         const f32 panelRight = 640 + left / scale;
