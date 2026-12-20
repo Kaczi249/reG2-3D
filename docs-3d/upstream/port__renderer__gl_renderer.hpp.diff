@@ -1,5 +1,5 @@
 diff --git a/port/renderer/gl_renderer.hpp b/port/renderer/gl_renderer.hpp
-index 6bd4a9e94..6f42d447e 100644
+index 6bd4a9e94..3011989e9 100644
 --- a/port/renderer/gl_renderer.hpp
 +++ b/port/renderer/gl_renderer.hpp
 @@ -46,6 +46,51 @@ class GLRenderer : public IRenderer
@@ -54,7 +54,7 @@ index 6bd4a9e94..6f42d447e 100644
      // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
      void SetSmoothMagnify(bool smooth) { mSmoothMagnify = smooth; }
      s32 LogicalWidth() const { return mLogicalW; }
-@@ -192,6 +237,11 @@ class GLRenderer : public IRenderer
+@@ -192,6 +237,13 @@ class GLRenderer : public IRenderer
          GLuint mId;
          GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
          GLint mLightGrid, mAoGrid, mAo, mAoDebug;
@@ -63,10 +63,12 @@ index 6bd4a9e94..6f42d447e 100644
 +        GLint mFaceEye;
 +        // reG2-3D: the shared core's water (this draw is a water tile) and its clock.
 +        GLint mWaterTile, mTime;
++        // reG2-3D: interface draw (RS_UI): no bloom output.
++        GLint mUi;
          // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
          u32 mEpoch;
          u32 mState;
-@@ -316,6 +366,8 @@ class GLRenderer : public IRenderer
+@@ -316,6 +368,8 @@ class GLRenderer : public IRenderer
      s32 mNumLights;
      f32 mAmbient[3];
      f32 mUnlitAmbient;
@@ -75,7 +77,7 @@ index 6bd4a9e94..6f42d447e 100644
      // Ambient occlusion (SetOcclusion): the map's blocks as a 3D texture, the occlusion baked from them for the four
      // sides and for up (kAoBakeFS), the grid of the baked volumes, and the strength, 0 when off.
      GLuint mOccTex;
-@@ -323,6 +375,8 @@ class GLRenderer : public IRenderer
+@@ -323,6 +377,8 @@ class GLRenderer : public IRenderer
      GLuint mAoFbo;
      s32 mAoGrid[3];
      f32 mAoStrength;

@@ -1,0 +1,35 @@
+diff --git a/Source/Frontend.cpp b/Source/Frontend.cpp
+index 70ef96180..24ed083c9 100644
+--- a/Source/Frontend.cpp
++++ b/Source/Frontend.cpp
+@@ -39,6 +39,8 @@
+ #include "../port/src/options_menu.hpp"
+ #include "../port/src/saves.hpp"
+ #include "../port/src/welcome.hpp"
++// reG2-3D: the frontend's draws take the unlit interface path (port/renderer/gbh_api.cpp).
++void port_SetFrontendRendering(bool on);
+ #endif
+ 
+ #pragma comment(lib, "dxguid.lib")
+@@ -3180,6 +3182,10 @@ void Frontend::Render()
+ {
+     MakeScreenTableAndSetWindow();
+ 
++    // reG2-3D: the frontend is interface, never the world: its pictures bypass the shaders (sun, shadows, AO, bloom).
++#if defined(GTA2_PORT)
++    port_SetFrontendRendering(true);
++#endif
+     pgbh_BeginScene();
+ #if defined(GTA2_PORT)
+     // Port: the first start's CHOOSE YOUR STYLE screen, drawn in place of the page while it shows.
+@@ -3193,6 +3199,10 @@ void Frontend::Render()
+     DrawCurrentState();
+ #endif
+     pgbh_EndScene();
++#if defined(GTA2_PORT)
++    // reG2-3D: the frontend scene is over, the next frame draws whatever the game does.
++    port_SetFrontendRendering(false);
++#endif
+ 
+     FreeSurface();
+ 

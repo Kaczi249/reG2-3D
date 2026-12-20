@@ -1,5 +1,5 @@
 diff --git a/port/renderer/gl_renderer.cpp b/port/renderer/gl_renderer.cpp
-index b9bac5fdb..abda860ab 100644
+index b9bac5fdb..d6092d4f4 100644
 --- a/port/renderer/gl_renderer.cpp
 +++ b/port/renderer/gl_renderer.cpp
 @@ -1,9 +1,15 @@
@@ -45,7 +45,12 @@ index b9bac5fdb..abda860ab 100644
      "}\n";
  
  // Per pixel lighting is the original's LightVertex formula with a real square root.
-@@ -136,6 +148,8 @@ const char* kSceneFS =
+@@ -132,10 +144,13 @@ const char* kSceneFS =
+     "uniform int uUseTex;\n"
+     "uniform float uSampleShift;\n"
+     "uniform int uAdditive;\n"
++    "uniform int uUi;\n" // reG2-3D: an interface draw (RS_UI) contributes nothing to the bloom
+     "uniform int uPerPixel;\n"
      "uniform vec3 uAmbient;\n"
      "vec3 gHaze;\n"
      "uniform float uUnlitAmbient;\n"
@@ -54,7 +59,7 @@ index b9bac5fdb..abda860ab 100644
      "layout(std140) uniform Lights\n"
      "{\n"
      "    vec4 uLightPos[MAX_LIGHTS];\n" // xyz, radius
-@@ -164,6 +178,16 @@ const char* kSceneFS =
+@@ -164,6 +179,16 @@ const char* kSceneFS =
      "layout(location = 0) out vec4 oColor;\n"
      "layout(location = 1) out vec4 oBloom;\n"
      "layout(location = 2) out vec4 oShadow;\n"
@@ -71,7 +76,7 @@ index b9bac5fdb..abda860ab 100644
      "#ifdef SCENE_UNLIT\n"
      "#define PIXEL_LIT false\n"
      "#else\n"
-@@ -182,6 +206,10 @@ const char* kSceneFS =
+@@ -182,6 +207,10 @@ const char* kSceneFS =
      "        float att = (r - dist) / max(r, 1e-6);\n"
      // As BelowCeiling in gbh_api.cpp.
      "        float below = smoke > 0.5 ? 1.0 : 1.0 - smoothstep(uLightCol[i].w, uLightCol[i].w + 0.4, vWorld.z);\n"
@@ -82,7 +87,7 @@ index b9bac5fdb..abda860ab 100644
      "        vec4 s = uLightDir[i];\n"
      "#ifndef SCENE_NOBEAM\n"
      "        if (s.w > 0.0)\n"
-@@ -194,12 +222,14 @@ const char* kSceneFS =
+@@ -194,12 +223,14 @@ const char* kSceneFS =
      "            float glow = exp(-dot(d.xy, d.xy) / 0.0288);\n"
      "            float beam = smoothstep(-0.02, 0.08, along) * (1.0 - smoothstep(0.7 * r, r, along)) * (cone + glow) * below;\n"
      // A little of a beam's light is added as haze, on top of lighting the texture.
@@ -99,7 +104,7 @@ index b9bac5fdb..abda860ab 100644
      "    }\n"
      "}\n"
      "vec3 LightSum(float smoke)\n"
-@@ -221,6 +251,10 @@ const char* kSceneFS =
+@@ -221,6 +252,10 @@ const char* kSceneFS =
      "    ivec2 cell = ivec2(floor((vWorld.xy - uLightGrid.xy) * uLightGrid.zw));\n"
      "    if (any(lessThan(cell, ivec2(0))) || any(greaterThanEqual(cell, ivec2(LIGHT_GRID)))) return vec3(0.0);\n"
      "    uvec2 range = texelFetch(uLightCell, cell, 0).rg;\n"
@@ -110,7 +115,7 @@ index b9bac5fdb..abda860ab 100644
      "    for (uint k = range.x; k < range.x + range.y; k++)\n"
      "    {\n"
      "        AddLight(int(texelFetch(uLightIndex, ivec2(int(k % uint(LIGHT_INDEX_WIDTH)), int(k / uint(LIGHT_INDEX_WIDTH))), 0).r), smoke, acc, spots);\n"
-@@ -301,6 +335,20 @@ const char* kSceneFS =
+@@ -301,6 +336,20 @@ const char* kSceneFS =
      "        worldDx = dFdx(vWorld);\n"
      "        worldDy = dFdy(vWorld);\n"
      "    }\n"
@@ -131,7 +136,7 @@ index b9bac5fdb..abda860ab 100644
      "    vec2 uv = vUV - (dFdx(vUV) + dFdy(vUV)) * uSampleShift;\n"
      "#ifdef SCENE_SHADOW\n"
      "    {\n"
-@@ -334,6 +382,33 @@ const char* kSceneFS =
+@@ -334,6 +383,33 @@ const char* kSceneFS =
      "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
      "    }\n"
      "    oColor = t * c;\n"
@@ -165,7 +170,17 @@ index b9bac5fdb..abda860ab 100644
      "    if (uAoDebug != 0 && vAo > 0.0) oColor.rgb = vec3(ao) * t.a;\n"
      "    if (PIXEL_LIT) oColor.rgb += min(gHaze, vec3(0.3)) * t.a;\n"
      "    oShadow = vec4(0.0, 0.0, 0.0, oColor.a);\n"
-@@ -456,6 +531,18 @@ const char* kAoBakeFS =
+@@ -344,7 +420,8 @@ const char* kSceneFS =
+     "        oShadow.a = max(oColor.r, max(oColor.g, oColor.b));\n"
+     "        oColor.a = 0.0;\n"
+     "    }\n"
+-    "    oBloom = uAdditive != 0 ? oColor : vec4(0.0, 0.0, 0.0, oColor.a);\n"
++    // reG2-3D: interface draws (RS_UI) write no bloom.
++    "    oBloom = uAdditive != 0 && uUi == 0 ? oColor : vec4(0.0, 0.0, 0.0, oColor.a);\n"
+     "#endif\n"
+     "}\n";
+ 
+@@ -456,6 +533,18 @@ const char* kAoBakeFS =
      "    oUp = vec4(Occlusion(p, z, x, y));\n"
      "}\n";
  
@@ -184,7 +199,7 @@ index b9bac5fdb..abda860ab 100644
  const s32 kMaxBatchVerts = 6 * 4096;
  const s32 kMaxLights = 256;
  // Ambient occlusion textures' units (0 is the batch's texture, 1 the bloom's): the baked sides and up volumes, and
-@@ -468,6 +555,12 @@ const s32 kLightGrid = 32;
+@@ -468,6 +557,12 @@ const s32 kLightGrid = 32;
  const s32 kLightCellUnit = 5;
  const s32 kLightIndexUnit = 6;
  const s32 kLightIndexWidth = 1024;
@@ -197,7 +212,7 @@ index b9bac5fdb..abda860ab 100644
  // The soft shadow mask's unit in the final pass (kComposeFS).
  const s32 kComposeShadowUnit = 7;
  const u32 kStateMipmap = 1u << 31; // the batch's texture has mip levels and is filtered
-@@ -581,7 +674,11 @@ GLRenderer::GLRenderer()
+@@ -581,7 +676,11 @@ GLRenderer::GLRenderer()
        mDownProgram(0), mBlurProgram(0), mComposeProgram(0), mVao(0), mVbo(0), mLightUbo(0), mSamplerNearest(0), mSamplerLinear(0),
        mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
        mOffsetX(0.5f - 1.0f / 2048.0f), mOffsetY(0.5f - 1.0f / 2048.0f), mSampleShift(1.0f / 1024.0f), mNumLights(0),
@@ -210,7 +225,7 @@ index b9bac5fdb..abda860ab 100644
        mAoBakeProgram(0), mUniBakeOccScale(-1), mUniBakeZ(-1), mDrawCalls(0), mUploads(0), mVertices(0)
  {
      memset(mScene, 0, sizeof(mScene));
-@@ -670,7 +767,9 @@ GLuint GLRenderer::CompileSceneProgram()
+@@ -670,7 +769,9 @@ GLuint GLRenderer::CompileSceneProgram()
      {
          const std::string fs = "#define MAX_LIGHTS " + std::to_string(tries[i]) + "\n#define LIGHT_GRID " +
                                 std::to_string(kLightGrid) + "\n#define LIGHT_INDEX_WIDTH " + std::to_string(kLightIndexWidth) +
@@ -221,7 +236,7 @@ index b9bac5fdb..abda860ab 100644
          const char* pError = "";
          static const char* const kDefines[kSceneCount] = {"",
                                                            "",
-@@ -736,10 +835,15 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -736,10 +837,17 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
          sp.mNumLights = gl.glGetUniformLocation(sp.mId, "uNumLights");
          sp.mAmbient = gl.glGetUniformLocation(sp.mId, "uAmbient");
          sp.mUnlitAmbient = gl.glGetUniformLocation(sp.mId, "uUnlitAmbient");
@@ -234,10 +249,12 @@ index b9bac5fdb..abda860ab 100644
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +        sp.mWaterTile = gl.glGetUniformLocation(sp.mId, "uWaterTile");
 +        sp.mTime = gl.glGetUniformLocation(sp.mId, "uTime");
++        // reG2-3D: the interface draws' bloom gate.
++        sp.mUi = gl.glGetUniformLocation(sp.mId, "uUi");
          gl.glUseProgram(sp.mId);
          gl.glUniform1i(gl.glGetUniformLocation(sp.mId, "uTex"), 0);
      }
-@@ -762,6 +866,20 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -762,6 +870,20 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uAoUp"), kAoUpUnit);
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightCell"), kLightCellUnit);
              gl.glUniform1i(gl.glGetUniformLocation(prog, "uLightIndex"), kLightIndexUnit);
@@ -258,7 +275,7 @@ index b9bac5fdb..abda860ab 100644
          }
          CreateLightGrid();
      }
-@@ -810,6 +928,9 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
+@@ -810,6 +932,9 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
      gl.glVertexAttribPointer(9, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, layer));
      gl.glEnableVertexAttribArray(10);
      gl.glVertexAttribPointer(10, 1, GL_FLOAT, GL_FALSE, sizeof(RVertex), (void*)offsetof(RVertex, face));
@@ -268,7 +285,7 @@ index b9bac5fdb..abda860ab 100644
  
      gl.glGenSamplers(1, &mSamplerNearest);
      gl.glGenSamplers(1, &mSamplerLinear);
-@@ -1570,6 +1691,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
+@@ -1570,6 +1695,20 @@ void GLRenderer::FreeTexture(RTexture* pTex)
  
  void GLRenderer::BeginScene()
  {
@@ -289,7 +306,7 @@ index b9bac5fdb..abda860ab 100644
      mStateValid = false;
      mHeatVerts.clear();
      mHeatDraws.clear();
-@@ -1578,6 +1713,9 @@ void GLRenderer::BeginScene()
+@@ -1578,6 +1717,9 @@ void GLRenderer::BeginScene()
  void GLRenderer::EndScene()
  {
      Flush();
@@ -299,7 +316,7 @@ index b9bac5fdb..abda860ab 100644
  }
  
  // Draws after this only inside the rectangle (logical pixels, top left origin, as Clear's), the whole frame again for
-@@ -1634,7 +1772,8 @@ void GLRenderer::CreateLightGrid()
+@@ -1634,7 +1776,8 @@ void GLRenderer::CreateLightGrid()
          gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAX_LEVEL, 0);
      }
      // Every light in every cell at most.
@@ -309,7 +326,7 @@ index b9bac5fdb..abda860ab 100644
      mLightCells.assign((size_t)kLightGrid * kLightGrid * 2, 0);
      mLightIndices.assign((size_t)kLightIndexWidth * rows, 0);
      gl.glActiveTexture(GL_TEXTURE0 + kLightCellUnit);
-@@ -1802,8 +1941,11 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
+@@ -1802,8 +1945,11 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
      // The baked volumes: a point every half block, the map's edges and the top of its levels included.
      const s32 grid[3] = {width * 2 + 1, height * 2 + 1, depth + 1};
      const bool resized = grid[0] != mAoGrid[0] || grid[1] != mAoGrid[1] || grid[2] != mAoGrid[2];
@@ -323,7 +340,7 @@ index b9bac5fdb..abda860ab 100644
      const s32 units[2] = {kAoSidesUnit, kAoUpUnit};
      for (s32 i = 0; i < 2; i++)
      {
-@@ -1832,6 +1974,35 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
+@@ -1832,6 +1978,35 @@ void GLRenderer::SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth
          gl.glUniform1f(mUniBakeZ, (f32)z);
          DrawFullscreen();
      }
@@ -359,7 +376,7 @@ index b9bac5fdb..abda860ab 100644
      BindTarget();
  }
  
-@@ -1882,10 +2053,15 @@ void GLRenderer::ApplyState(u32 state, int smooth)
+@@ -1882,10 +2057,15 @@ void GLRenderer::ApplyState(u32 state, int smooth)
          gl.glUniform4f(sp.mLightGrid, mLightGrid[0], mLightGrid[1], mLightGrid[2], mLightGrid[3]);
          gl.glUniform3f(sp.mAmbient, mAmbient[0], mAmbient[1], mAmbient[2]);
          gl.glUniform1f(sp.mUnlitAmbient, mUnlitAmbient);
@@ -375,16 +392,29 @@ index b9bac5fdb..abda860ab 100644
      }
      if (!fresh && state == sp.mState)
      {
-@@ -1896,6 +2072,8 @@ void GLRenderer::ApplyState(u32 state, int smooth)
+@@ -1896,6 +2076,9 @@ void GLRenderer::ApplyState(u32 state, int smooth)
      if (mActiveScene == kSceneEnhanced)
      {
          gl.glUniform1i(sp.mAdditive, (state & RS_BLEND_ADD) ? (mTargetsShadows ? 2 : 1) : 0);
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +        gl.glUniform1f(sp.mWaterTile, (state & RS_WATER) ? 1.0f : 0.0f);
++        gl.glUniform1i(sp.mUi, (state & RS_UI) ? 1 : 0);
      }
      if (state & RS_PIXEL_EXACT)
      {
-@@ -2030,6 +2208,27 @@ void GLRenderer::Flush()
+@@ -1948,6 +2131,11 @@ void GLRenderer::DrawTriangles(const RVertex* pVerts, s32 count, RTexture* pTex,
+         state |= RS_NO_TEXTURE;
+         pTex = 0;
+     }
++    // reG2-3D: interface draws never take the lit variant, whatever the vertices carry.
++    if (state & RS_UI)
++    {
++        state |= kStateUnlit;
++    }
+     if (pVerts[0].lit <= 0.5f)
+     {
+         state |= kStateUnlit;
+@@ -2030,6 +2218,27 @@ void GLRenderer::Flush()
          BindTarget();
          gl.glBindVertexArray(mVao);
          gl.glActiveTexture(GL_TEXTURE0);
@@ -412,7 +442,7 @@ index b9bac5fdb..abda860ab 100644
          mBoundScene = -1;
          mEpoch++;
      }
-@@ -2048,6 +2247,13 @@ void GLRenderer::Flush()
+@@ -2048,6 +2257,13 @@ void GLRenderer::Flush()
          {
              mBoundScene = program;
              gl.glUseProgram(mScene[program].mId);
