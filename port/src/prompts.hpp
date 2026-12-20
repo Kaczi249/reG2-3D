@@ -23,7 +23,7 @@ enum Glyph
     kPadRightStick,
     kPadLeftTrigger,
     kPadRightTrigger,
-    // The d-pad's arms, past the binding codes.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the d-pad's arms, past the binding codes.
     kPadDpadLeft,
     kPadDpadUp,
     kPadDpadDown,
@@ -33,6 +33,7 @@ enum Glyph
     kKeyDelete,
     kKeyLeft,
     kKeyRight,
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): up/down key pictures for the pause legend.
     kKeyUp,
     kKeyDown,
     kKeyBackspace,

@@ -10536,3 +10536,46 @@ resumes the game; in `OPTIONS`, Enter opens the `GAME` settings page, Escape ret
 Enter opens `GRAPHICS`; in `GAME`, Down to `QUIT GAME` + Enter opens the quit page, Escape returns to the `GAME` root
 with the selection kept, Up + Enter resumes. The pad path uses the same `CellOf()` mapping and was not tried on a
 physical controller.
+
+## Turn 313 — the screens taper in plan now: the analysis measures where a pane starts and ends, the Romero's rear window is the sprite's V
+
+The user looked at the Romero again: the rear of the sprite is tapered — the rear window is a V (two panes wide at the roof,
+converging to the tail), while the model still hung a wide flat rectangle on a flat rear. Last turn measured the pillar
+(`rear_window_split`) but the pane itself was still one width for the whole band.
+
+Root cause, in the measurement: `spritescan.SpriteParts._glass_band` returned a single `half` — the **widest** glass pixel
+in the band — plus `corner_front`/`corner_rear`, i.e. a rounded rectangle. It had no way to say "the pane is 0.44 of the
+body's half width at the roof and 0.23 at the tail", and the widest reading was itself wrong: it took the outermost
+glass pixel of every row, which includes the chrome streak down a C pillar and the glints on a screen. On the Romero's
+rear band that measured 0.732 where the pane measures 0.44, and on the Aniston/Hachura/Meteor saloons 0.75-1.05.
+
+- `tools/cars/spritescan.py`: `_glass_band` rewritten.
+  - **The pane is the big blob**: connected components of the glass mask in the band (`components`), components with
+    an area ≥ max(4 px, 25 % of the biggest) kept. The C-pillar trim streak, a glint, a stray dark pixel are their own
+    small blobs and are dropped; the two panes of a split screen are both kept (area 130 px each on the Romero).
+  - Each row's glass extent is taken from the kept blob, against the **silhouette** (`body_mask`, the same plan the
+    stations are measured from) — the tyre-less body is 18 % narrower over the wheels, which inflated the pane 18 %.
+  - **`half_front` / `half_rear`**: a Theil-Sen line (median of pairwise slopes, `_theil_sen`) through the rows that
+    carry glass, read at the band's first and last row, clamped to 0.30..1.00 of the widest. Fitted only when the
+    band is ≥ 5 rows and ≥ 60 % of its rows carry glass (a mis-detected band would otherwise become a triangle).
+  - `corner_front` / `corner_rear` are now measured against that taper (`w >= 0.9 * taper(t)`), so a pane that tapers
+    its whole length is not rounded twice.
+  - `half` keeps its old meaning (the widest, now the blob's own widest).
+- `tools/cars/cars.py`: the spec's `glass.windscreen_band` / `glass.rear_band` carry `half_front` and `half_rear`
+  (0.0 for a band the art did not give — the same synthetic-band rule as `half`).
+- `tools/models/blender/build_car.py`: `glass_band_params` returns the taper alongside the width and corners;
+  `band_half_at(half, half_front, half_rear, t)` interpolates it. Every screen path uses it: threebox (both the
+  panel grid `add_screen_glass_panel` and the canopy path's `screen_glass`), onebox, cabbox, tractor, beetle. In the
+  threebox the taper is read in the **sprite band's own z span** (`ws_band_z` / `rw_band_z`), because the pane the
+  builder lays covers only 80-82 % of the band and the taper is measured over the whole band.
+
+Measured (the 30 cars whose screens the art gives): the Romero's rear window 0.73 → **0.44 at the roof, 0.23 at the
+tail**; the Benson 0.67 → 0.53..0.37; the Trance-Am 0.77 → 0.60..0.46; the A-Type 0.78 → 0.44; the Hachura 0.86 →
+0.44; the Meteor 1.05 → 0.53..0.40; the Miara 0.86 → 0.44; the Z-Type 1.03 → 0.62..0.33.
+
+Verification: all 83 specs regenerated (only the `glass` band fields changed), 30 GLBs rebuilt, `carcheck.py` 83 cars
+0 flagged, `audit_car_models.py` the same 8 pre-existing trailer overhangs. A rasterised measure of the model's glass
+against the sprite's own pane, per band row over the changed cars: **mean width error 0.186 → 0.137 of the sprite
+width** (rear windows the most: Romero 0.296 → 0.072, A-Type 0.257 → 0.123, Hachura 0.280 → 0.049, Benson 0.185 →
+0.067). `modelsheet.py` painted views and the hidden game (API 4603, `REG2_3D_TESTCAR=0`, `TESTANGLE=4.34`): the
+Romero now shows the two panes converging to the tail between wide C-pillars, as the sprite draws them.

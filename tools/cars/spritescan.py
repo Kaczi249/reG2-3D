@@ -709,45 +709,78 @@ class SpriteParts:
         return out
 
     def _glass_band(self, rows, x0, x1):
-        """How wide a screen band is and how round its corners are, read off the glass mask itself.
+        """How wide a screen band is, how it tapers along its own length and how round its corners are, read off
+        the glass mask itself.
 
         `half` is the widest the glass gets in the band, as a fraction of the body's own half width on that row (a
-        wide screen measures 0.8, a screen framed by thick pillars 0.55). `corner_front` / `corner_rear` are the
-        share of the band's length over which the glass narrows away from that width at each end — the rounded
-        corners the sprite draws. A band with square ends measures 0 at both."""
-        out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0}
+        wide screen measures 0.8, a screen framed by thick pillars 0.55). `half_front` / `half_rear` are the widths
+        the band starts and ends at: the straight taper of the pane in plan — a split rear window's V narrows to the
+        tail, a windscreen widens to the roof — fitted (Theil-Sen) through the rows that carry glass, so a row whose
+        glass ran into a highlight cannot tilt it. `corner_front` / `corner_rear` are the share of the band's length
+        over which the glass still narrows away from that taper at each end (the rounded corners the sprite draws):
+        measured against the taper, so a pane that tapers its whole length is not rounded twice."""
+        out = {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}
         if not rows or self.glass_mask is None or self.glass_mask.size == 0:
             return out
         r0, r1 = int(rows[0]), int(rows[1])
         r0, r1 = max(0, r0), min(self.height - 1, r1)
         if r1 < r0:
             return out
-        body = self.mask & ~self.tyre_mask
+        # The sprite's own outline is the plan the stations are measured from: a row where the tyre covers the flank
+        # is still that wide, so the glass is read against the silhouette and not the tyre-less body (the tyre made
+        # the body look 18 % narrower over the wheels and the pane 18 % wider than the art draws it).
+        body = self.body_mask
         centre = (x0 + x1) * 0.5
+        n = r1 - r0 + 1
+        # The pane is the big blob of glass in the band: the chrome streak down a C pillar, a glint on the
+        # windscreen and the stray dark pixel are small blobs of their own, and they are what made the old
+        # outermost-glass-pixel reading measure a 0.86 wide screen on a car whose sprite draws 0.45.
+        band = self.glass_mask[r0:r1 + 1]
+        labels, count = components(band)
+        keep = np.zeros_like(band)
+        if count:
+            areas = np.bincount(labels.ravel(), minlength=count + 1)
+            biggest = int(areas[1:].max())
+            for index in range(1, count + 1):
+                if int(areas[index]) >= max(4, 0.25 * biggest):
+                    keep |= labels == index
         widths = []
         for y in range(r0, r1 + 1):
-            xs = np.nonzero(self.glass_mask[y])[0]
             bx = np.nonzero(body[y])[0]
-            if not len(xs) or not len(bx):
-                widths.append(0.0)
+            runs = [run for run in _glass_runs(keep[y - r0]) if run[1] - run[0] + 1 >= 2]
+            if not runs or not len(bx):
+                widths.append(None)
                 continue
+            lo, hi = min(run[0] for run in runs), max(run[1] for run in runs)
             body_half = max(1.0, (bx.max() - bx.min() + 1) * 0.5)
-            glass_half = float(max(abs(xs.min() - centre), abs(xs.max() - centre)) + 1.0)
+            glass_half = float(max(hi - centre, centre - lo) + 0.5)
             widths.append(min(1.05, glass_half / body_half))
-        if not widths:
+        valid = [(i, w) for i, w in enumerate(widths) if w is not None]
+        if not valid:
             return out
-        wide = max(widths)
+        wide = max(w for _i, w in valid)
         # Nearly no glass in the band means the band is not the art's (a band placed from the game's table for a
         # vehicle whose sprite shows no screen): reporting 0.1 of the body's width as the pane made the model build a
         # windscreen a hand's width wide instead of falling back on the generic rule.
         if wide < 0.30:
             return out
-        threshold = wide * 0.90
-        n = len(widths)
-        front = next((i for i, w in enumerate(widths) if w >= threshold), 0)
-        rear = next((i for i, w in enumerate(reversed(widths)) if w >= threshold), 0)
-        out = {"half": round(wide, 3), "corner_front": round(front / float(n), 3),
-               "corner_rear": round(rear / float(n), 3)}
+        out = {"half": round(wide, 3), "corner_front": 0.0, "corner_rear": 0.0, "half_front": round(wide, 3),
+               "half_rear": round(wide, 3)}
+        # The taper is fitted only where the band is mostly glass: a band whose glass covers half its rows is a
+        # mis-detected band (a train coach's speckled screen), and a line through it is a triangle out of nothing.
+        if n >= 5 and len(valid) >= 4 and len(valid) >= 0.6 * n:
+            slope, intercept = _theil_sen(valid)
+            out["half_front"] = round(max(0.30 * wide, min(wide, intercept)), 3)
+            out["half_rear"] = round(max(0.30 * wide, min(wide, intercept + slope * (n - 1))), 3)
+
+        def taper(i):
+            t = i / float(max(1, n - 1))
+            return out["half_front"] + (out["half_rear"] - out["half_front"]) * t
+
+        ok = [i for i, w in valid if w >= 0.90 * taper(i)]
+        if ok:
+            out["corner_front"] = round(min(ok) / float(n), 3)
+            out["corner_rear"] = round((n - 1 - max(ok)) / float(n), 3)
         return out
 
     def _table_cabin_rows(self):
@@ -982,9 +1015,9 @@ class SpriteParts:
         self.cabin["rear_window_split"] = bool(self.cabin["rear_post"].get("present"))
         self.cabin["glass_band"] = {
             "windscreen": self._glass_band(ws, x0, x1) if "windscreen" not in synth
-            else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0},
+            else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0},
             "rear_window": self._glass_band(rw, x0, x1) if "rear_window" not in synth
-            else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0}}
+            else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0, "half_rear": 0.0}}
 
     def _find_glass_rows(self):
         """The windows of the sprite: the measured bands when the art yields them, the game's car table otherwise.
@@ -1515,6 +1548,39 @@ def rim_depths(parts):
         left[y] = max(1, k)
         right[y] = max(1, j)
     return _smooth_depths(_clamp_depths(left)), _smooth_depths(_clamp_depths(right))
+
+
+def _glass_runs(row):
+    """The glass runs of one row of the mask, as (first, last) column pairs."""
+    xs = np.nonzero(row)[0]
+    if not len(xs):
+        return []
+    out = []
+    start = prev = int(xs[0])
+    for x in xs[1:]:
+        x = int(x)
+        if x > prev + 1:
+            out.append((start, prev))
+            start = x
+        prev = x
+    out.append((start, prev))
+    return out
+
+
+def _theil_sen(points):
+    """The robust straight line through (x, y) points: the median of the pairwise slopes and the median intercept
+    it leaves. One row whose glass ran into a highlight cannot tilt it the way a least-squares fit is pulled."""
+    slopes = []
+    for i in range(len(points)):
+        xi, yi = points[i]
+        for j in range(i + 1, len(points)):
+            xj, yj = points[j]
+            if xj != xi:
+                slopes.append((yj - yi) / float(xj - xi))
+    if not slopes:
+        return 0.0, float(np.median([y for _x, y in points]))
+    slope = float(np.median(slopes))
+    return slope, float(np.median([y - slope * x for x, y in points]))
 
 
 def _clamp_depths(depths, window=11, factor=2):

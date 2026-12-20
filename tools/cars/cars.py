@@ -836,12 +836,16 @@ def main():
                     "rear_post": (cabin.get("rear_post") if cabin else None) or
                                  {"present": False, "x": 0.0, "w": 0.0},
                     # The measured plan of each screen band (spritescan.SpriteParts._glass_band): the half width the
-                    # glass reaches as a fraction of the body's own, and the share of the band's length its corners
-                    # round over at the front and at the rear. The builder rounds the glass pane with these.
+                    # glass reaches as a fraction of the body's own, the width it starts and ends at (the taper in
+                    # plan — a split rear window's V narrows to the tail, a windscreen widens to the roof), and the
+                    # share of the band's length its corners round over past that taper at the front and the rear.
+                    # The builder lays the glass pane out with these.
                     "windscreen_band": ((cabin.get("glass_band") or {}).get("windscreen") if cabin else None) or
-                                       {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0},
+                                       {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0,
+                                        "half_rear": 0.0},
                     "rear_band": ((cabin.get("glass_band") or {}).get("rear_window") if cabin else None) or
-                                 {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0},
+                                 {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0, "half_front": 0.0,
+                                  "half_rear": 0.0},
                     # The bow of the windscreen's front edge (spritescan.SpriteParts.windscreen_bow): how much the
                     # corners of the screen sit back from its middle, and the half width that was measured at. A
                     # screen that curves round into the pillars measures several pixels; a flat one measures zero.

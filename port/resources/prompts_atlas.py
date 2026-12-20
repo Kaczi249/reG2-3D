@@ -9,7 +9,8 @@ from PIL import Image
 # Cells' top left corners in gdb-xbox-2.png: A B X Y, LB RB, View Menu, LT RT; then the sticks' L and R.
 XBOX = [(16, 48), (16, 80), (16, 32), (16, 64), (336, 80), (336, 96), (16, 96), (16, 112), (336, 48), (336, 64)]
 STICKS = [(216, 32), (280, 32)]
-# The d-pad's left arm, from the large block's separate pieces; the other arms are it turned.
+# reG2-3D (docs-3d/UPSTREAM-3D.md): the d-pad's left arm, from the large block's separate pieces; the other arms are
+# it turned.
 DPAD_LEFT = (128, 95)
 # In gdb-playstation-3.png: cross circle square triangle, L1 R1, Share Options, L2 R2.
 PLAYSTATION = [(16, 192), (16, 176), (16, 208), (16, 160), (128, 112), (128, 128), (16, 240), (16, 256), (128, 80),
@@ -47,15 +48,17 @@ def atlas(xbox, playstation, keyboard, discord):
     for y, keys in LETTER_ROWS:
         for i, k in enumerate(keys):
             letters[k] = (64 + i * 16, y)
+    # reG2-3D (docs-3d/UPSTREAM-3D.md): the turned cells reuse the left arm and key of both pads.
     dpad_left = cell(xbox, DPAD_LEFT)
     left_key = cell(keyboard, LEFT)
     cells = [cell(xbox, c) for c in XBOX]
     cells += [cell(playstation, c) for c in PLAYSTATION]
     cells += [cell(xbox, c) for c in STICKS]
-    # Left, turned clockwise for up, half turned for right and turned back for down.
+    # reG2-3D (docs-3d/UPSTREAM-3D.md): left, turned clockwise for up, half turned for right and turned back for down.
     cells += [dpad_left, dpad_left.transpose(Image.ROTATE_270), dpad_left.transpose(Image.ROTATE_180),
               dpad_left.transpose(Image.ROTATE_90)]
     cells += [cell(keyboard, ENTER, 32), cell(keyboard, ESCAPE), cell(keyboard, DELETE)]
+    # reG2-3D (docs-3d/UPSTREAM-3D.md): the keyboard's up and down keys, turned from its left key.
     cells += [left_key, cell(keyboard, RIGHT), left_key.transpose(Image.ROTATE_270),
               left_key.transpose(Image.ROTATE_90), cell(keyboard, BACKSPACE, 32)]
     cells += [cell(keyboard, letters[chr(ord('A') + i)]) for i in range(26)]

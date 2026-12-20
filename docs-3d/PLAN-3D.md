@@ -306,3 +306,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   turns the left cells, atlas 928 -> 1008 px), Enter opens the selected section, and Escape returns from a `MAP` /
   `STATS` / `BRIEF` or settings page to the tab root and resumes only from the tabs; Linux build and hidden-game
   2560×1440 navigation checks on MAP, STATS, OPTIONS and GAME.
+- 313: screens taper in plan — `spritescan._glass_band` keeps the connected pane blob (not the outermost glass pixel,
+  whose glints read 0.73-1.05 where the pane is 0.44), fits `half_front`..`half_rear` with Theil-Sen and measures the
+  corners against that taper; the spec carries the taper; `build_car` reads it in every screen path (threebox in the
+  sprite band's own z span). Romero rear window 0.44 → 0.23 (the sprite's V); glass-plan error 0.186 → 0.137 over the
+  30 changed cars; 83 specs, 30 GLBs, carcheck 83/0.

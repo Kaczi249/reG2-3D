@@ -227,14 +227,18 @@
    "w": 0.0
   },
   "windscreen_band": {
-   "half": 0.732,
-   "corner_front": 0.5,
-   "corner_rear": 0.0
+   "half": 0.5,
+   "corner_front": 0.0,
+   "corner_rear": 0.0,
+   "half_front": 0.5,
+   "half_rear": 0.5
   },
   "rear_band": {
-   "half": 0.735,
+   "half": 0.375,
    "corner_front": 0.0,
-   "corner_rear": 0.0
+   "corner_rear": 0.0,
+   "half_front": 0.375,
+   "half_rear": 0.375
   },
   "windscreen_bow": {
    "px": 0.0,

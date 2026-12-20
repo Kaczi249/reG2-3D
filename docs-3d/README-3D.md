@@ -2750,3 +2750,17 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
 - The spec carries `glass.rear_window_split` and `glass.rear_post` (`x` in half-widths, `w` a share of the body's
   width) beside the windscreen's pair; `build_threebox` hangs the same slim post down the rear screen's rake.
 - Fleet: four cars measure one — 0 Romero (0.060), 35 Benson (0.095), 42 A-Type (0.030), 62 Trance-Am (0.034).
+
+## Turn 313: screen panes taper in plan (`half_front` / `half_rear`)
+
+- `SpriteParts._glass_band` (tools/cars/spritescan.py) now isolates **the pane** as the big connected blob of the glass
+  mask (small blobs — the chrome streak down a C pillar, glints, stray dark pixels — are dropped) and reads it against
+  the sprite's silhouette. `half` is the widest the blob gets; `half_front` .. `half_rear` is the straight taper of the
+  pane from the band's first row to its last (Theil-Sen fit; equal to `half` when the art draws none); `corner_front` /
+  `corner_rear` are measured against that taper.
+- Spec: `glass.windscreen_band` / `glass.rear_band` carry the two extra numbers (0.0 for a band the art did not give).
+- `build_car.py`: `glass_band_params` returns them and `band_half_at` interpolates them in every screen path
+  (threebox panes and canopy cut, onebox, cabbox, tractor, beetle); threebox evaluates the taper over the sprite band's
+  own z span, not the shorter pane.
+- Fleet: the Romero's rear window measures 0.44 (roof) → 0.23 (tail) instead of a flat 0.73; the Hachura 0.44, the
+  Meteor 0.53 → 0.40, the Z-Type 0.62 → 0.33. Mean glass-width error against the sprites 0.186 → 0.137.

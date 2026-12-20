@@ -738,10 +738,12 @@ GLASS_CORNER_DEFAULT = 0.22
 
 
 def glass_band_params(glass, key):
-    """The measured width and corner rounding of one screen band (spritescan.SpriteParts._glass_band), as the
-    fraction of the body's half width the glass reaches and the share of the band's length its corners round over.
-    A band the sprite did not measure keeps `half` at 0 (the caller then takes the band's own width from the body)
-    but its corners still default to a rounded one."""
+    """The measured width, taper and corner rounding of one screen band (spritescan.SpriteParts._glass_band): the
+    fraction of the body's half width the glass reaches, the share of the band's length its corners round over, and
+    the half widths the band starts and ends at (`half_front` .. `half_rear`, the taper of the pane in plan — a
+    split rear window's V narrows to the tail, a windscreen widens to the roof; equal to `half` when the art draws no
+    taper). A band the sprite did not measure keeps `half` at 0 (the caller then takes the band's own width from the
+    body) but its corners still default to a rounded one."""
     rec = (glass or {}).get(key) or {}
     half = float(rec.get("half") or 0.0)
     # A band measured wider than the body itself (over 1.0, or close enough to stretch the pane over the whole
@@ -754,7 +756,19 @@ def glass_band_params(glass, key):
         corner_front = GLASS_CORNER_DEFAULT
     if corner_rear <= 0.0:
         corner_rear = GLASS_CORNER_DEFAULT
-    return half, corner_front, corner_rear
+    half_front = min(half, float(rec.get("half_front") or 0.0)) if half > 0.0 else 0.0
+    half_rear = min(half, float(rec.get("half_rear") or 0.0)) if half > 0.0 else 0.0
+    if half_front <= 0.0 or half_rear <= 0.0:
+        half_front = half_rear = half
+    return half, corner_front, corner_rear, half_front, half_rear
+
+
+def band_half_at(half, half_front, half_rear, t):
+    """The half width of a screen band at the share `t` of its length: the straight taper the sprite draws, or the
+    band's own `half` where the art gave none (or `half` is 0 — the band was never measured)."""
+    if half_front <= 0.0 or half_rear <= 0.0:
+        return half
+    return clamp(lerp(half_front, half_rear, clamp(t, 0.0, 1.0)), 0.0, half if half > 0.0 else 1.0)
 
 
 def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra_levels=(), barrel=True, crown=0.0,
@@ -2363,18 +2377,19 @@ def build_beetle():
     z_rb, z_rw1 = z_of_frac(roof_back), z_of_frac(rw_base)
     # The dome's glass from the sprite's own measured plan (tools/spritescan.SpriteParts._glass_band): how wide each
     # screen is and how far its corners round, and the door windows framed inside the cabin.
-    b_ws_half, b_ws_cf, b_ws_cr = glass_band_params(glass, "windscreen_band")
-    b_rw_half, b_rw_cf, b_rw_cr = glass_band_params(glass, "rear_band")
+    b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr = glass_band_params(glass, "windscreen_band")
+    b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr = glass_band_params(glass, "rear_band")
     b_win_top = beetle_roof_rail - (beetle_roof_rail - belt) * 0.16
     b_win_low = belt + (beetle_roof_rail - belt) * 0.12
 
-    def beetle_screen_ok(x, z, z0, z1, half_frac, cf, cr):
-        """A screen on the dome as the sprite draws it: its measured half width and rounded corners. An unmeasured
-        band keeps the dome's own width but still rounds its corners in plan."""
+    def beetle_screen_ok(x, z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
+        """A screen on the dome as the sprite draws it: its measured half width (tapering where the art tapers it)
+        and rounded corners. An unmeasured band keeps the dome's own width but still rounds its corners in plan."""
         if not (z0 <= z <= z1):
             return False
         span = max(1e-4, z1 - z0)
-        half_x = (half_frac * 0.92 * half_at(z) if half_frac > 0.0 else half_at(z))
+        taper = band_half_at(half_frac, half_front, half_rear, (z - z0) / span)
+        half_x = (taper * 0.92 * half_at(z) if half_frac > 0.0 else half_at(z))
         allow = half_x
         if cf > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(cf * span, span * 0.22, half_x * 0.45), z - z0, span))
@@ -2409,11 +2424,11 @@ def build_beetle():
                 # sprite draws them, stopping short of the roof.
                 if z_ws0 <= z <= z_wf:
                     if n.y > 0.05 and beetle_screen_ok(x, z, z_ws0, lerp(z_ws0, z_wf, 0.78), b_ws_half, b_ws_cf,
-                                                        b_ws_cr):
+                                                        b_ws_cr, b_ws_hf, b_ws_hr):
                         return GLASS
                 else:
                     if n.y > 0.05 and beetle_screen_ok(x, z, lerp(z_rw1, z_rb, 0.80), z_rw1, b_rw_half, b_rw_cf,
-                                                        b_rw_cr):
+                                                        b_rw_cr, b_rw_hf, b_rw_hr):
                         return GLASS
                 return PAINT
         if abs(n.x) > 0.5:
@@ -2746,6 +2761,11 @@ def build_threebox():
         rear_window_base = windscreen_base + cabin_length
         roof_front = windscreen_base + cabin_length * 0.30
         roof_back = rear_window_base - cabin_length * 0.26
+    # The sprite rows each screen band was measured over (tools/spritescan.SpriteParts._glass_band): the taper
+    # `rear_band.half_front .. half_rear` runs from the band's own first row to its last, so it is read in the
+    # band's own z span and not in the shorter span of the pane the builder lays inside it.
+    ws_band_z = (z_of_row(ws_rows[0]), z_of_row(ws_rows[1])) if ws_rows else None
+    rw_band_z = (z_of_row(rw_rows[0]), z_of_row(rw_rows[1])) if rw_rows else None
 
     cabin_top = base + (roof - base) * cabin_height_ratio
     rise = max(0.02, cabin_top - belt)
@@ -2951,8 +2971,8 @@ def build_threebox():
         return side_glass_band <= band <= glass_band_hi
     # The screens' own measured plan (tools/spritescan.SpriteParts._glass_band): how wide the sprite draws the glass
     # and how far its corners round off. The screens are rounded rectangles in plan, not sheets cut off square.
-    ws_half_frac, ws_corner_f, ws_corner_r = glass_band_params(glass, "windscreen_band")
-    rw_half_frac, rw_corner_f, rw_corner_r = glass_band_params(glass, "rear_band")
+    ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
+    rw_half_frac, rw_corner_f, rw_corner_r, rw_half_f, rw_half_r = glass_band_params(glass, "rear_band")
 
     def body_half_at(z):
         nearest = min(range(stations_count), key=lambda i: abs(stations_z[i] - z))
@@ -3007,13 +3027,15 @@ def build_threebox():
         radius_y = min(band * 0.12, radius_z)
         return margin, min(radius_z, radius_y)
 
-    def screen_glass(x, z, z0, z1, half_frac, corner_f, corner_r):
-        """Is (x, z) inside the glass pane of a screen that spans z0..z1 in plan: its measured half width, with the
-        corners rounded the way the sprite draws them."""
+    def screen_glass(x, z, z0, z1, half_frac, corner_f, corner_r, half_front=0.0, half_rear=0.0, band_z=None):
+        """Is (x, z) inside the glass pane of a screen that spans z0..z1 in plan: its measured half width (tapering
+        along the sprite's own band where the art tapers it), with the corners rounded the way the sprite draws
+        them."""
         if half_frac <= 0.0:
             return True
         span = max(1e-4, z1 - z0)
-        half_x = half_frac * body_half_at(z)
+        b0, b1 = band_z if band_z else (z0, z1)
+        half_x = band_half_at(half_frac, half_front, half_rear, (z - b0) / max(1e-4, b1 - b0)) * body_half_at(z)
         allow = half_x
         # The corner's own reach is capped: a band whose sprite narrows over most of its length would otherwise be
         # cut into a long staircase by the loft's stations. A corner is a chamfer of at most a fifth of the pane and
@@ -3040,12 +3062,15 @@ def build_threebox():
             return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=6,
                                       extra_levels=cabin_levels, crown=crown)
 
-        def screen_panel(z0, z1, half_frac, corner_f, corner_r, material):
+        def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
+                         band_z=None):
             span = max(1e-4, z1 - z0)
+            b0, b1 = band_z if band_z else (z0, z1)
 
             def allow_at(z):
                 # Unmeasured: the screen runs out to the lid's own edge, where the cabin turns down into its flank.
-                half_x = (half_frac * body_half_at(z) if half_frac > 0.0
+                half_x = (band_half_at(half_frac, half_front, half_rear, (z - b0) / max(1e-4, b1 - b0))
+                          * body_half_at(z) if half_frac > 0.0
                           else max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0]))
                 allow = half_x
                 if corner_f > 0.001:
@@ -3063,8 +3088,10 @@ def build_threebox():
             add_side_glass_panel(greenhouse, section_of, z0, z1, glass_lo_y, glass_hi_y, margin, radius, side,
                                  material)
 
-        screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS)
-        screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS)
+        screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
+                     ws_half_f, ws_half_r, ws_band_z)
+        screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
+                     rw_half_f, rw_half_r, rw_band_z)
 
         rear_edge = rear_window_base if fastback else roof_back
         zone = (roof_front + flank_pillar, rear_edge - flank_pillar)
@@ -3109,7 +3136,8 @@ def build_threebox():
             # x runs down one ring line for the whole length of the screen.
             if z <= ws_glass_end:
                 if ws_half_frac > 0.0:
-                    if not screen_glass(x, z, windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r):
+                    if not screen_glass(x, z, windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r,
+                                        ws_half_f, ws_half_r, ws_band_z):
                         return PAINT
                 elif abs(n.x) > screen_shoulder:
                     return PAINT
@@ -3117,7 +3145,8 @@ def build_threebox():
             in_rear = (rw_glass_start <= z <= rear_window_base) if fastback else (z >= rw_glass_start)
             if in_rear:
                 if rw_half_frac > 0.0:
-                    if not screen_glass(x, z, rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r):
+                    if not screen_glass(x, z, rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r,
+                                        rw_half_f, rw_half_r, rw_band_z):
                         return PAINT
                 elif abs(n.x) > screen_shoulder:
                     return PAINT
@@ -3624,8 +3653,9 @@ def build_onebox(bus_style=True):
 
     def in_glass_band(band):
         return glass_band <= band <= glass_band_hi
-    ws_half_frac, ws_corner_f, ws_corner_r = glass_band_params(spec.get("glass"), "windscreen_band")
-    rw_half_frac, rw_corner_f, rw_corner_r = glass_band_params(spec.get("glass"), "rear_band")
+    ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(spec.get("glass"),
+                                                                                    "windscreen_band")
+    rw_half_frac, rw_corner_f, rw_corner_r, rw_half_f, rw_half_r = glass_band_params(spec.get("glass"), "rear_band")
     # A van's and a bus's screen stands nearly upright at the nose, so a top-down sprite barely shows it and the
     # measurement has no band to read (spritescan returns 0 for a band placed from the game's table). Left at 0 the
     # screen was painted across the whole rake from flank to flank - one glass sheet edge to edge, with square
@@ -3711,7 +3741,8 @@ def build_onebox(bus_style=True):
             if abs(n.x) < 0.30 and ws_t0 <= t <= ws_t1:
                 if ws_half_frac > 0.0:
                     span = max(1e-4, ws_t1 - ws_t0)
-                    half_x = ws_half_frac * 0.90 * body_half_at(z)
+                    half_x = band_half_at(ws_half_frac, ws_half_f, ws_half_r,
+                                          (t - ws_t0) / span) * 0.90 * body_half_at(z)
                     edge_f = (t - ws_t0) * length
                     edge_r = (ws_t1 - t) * length
                     allow = half_x
@@ -3727,7 +3758,8 @@ def build_onebox(bus_style=True):
             if abs(n.x) < 0.30 and tail_rake > 0.0 and rw_t0 <= t <= rw_t1:
                 if rw_half_frac > 0.0:
                     span = max(1e-4, rw_t1 - rw_t0)
-                    half_x = rw_half_frac * 0.90 * body_half_at(z)
+                    half_x = band_half_at(rw_half_frac, rw_half_f, rw_half_r,
+                                          (t - rw_t0) / span) * 0.90 * body_half_at(z)
                     edge_f = (t - rw_t0) * length
                     edge_r = (rw_t1 - t) * length
                     allow = half_x
@@ -3818,10 +3850,10 @@ def build_onebox(bus_style=True):
             return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=6 if barrel else 4,
                                    extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
 
-        def screen_allow(z, t0, t1, half_frac, corner_f, corner_r):
+        def screen_allow(z, t0, t1, half_frac, corner_f, corner_r, half_front=0.0, half_rear=0.0):
             t = (z + length * 0.5) / length
             span = max(1e-4, t1 - t0)
-            half_x = half_frac * 0.90 * body_half_at(z)
+            half_x = band_half_at(half_frac, half_front, half_rear, (t - t0) / span) * 0.90 * body_half_at(z)
             allow = half_x
             if corner_f > 0.001:
                 allow = min(allow, glass_round_allow(half_x, min(corner_f * span * length, half_x * 0.60),
@@ -3849,14 +3881,16 @@ def build_onebox(bus_style=True):
         if cab_rake > 0.0:
             add_screen_glass_panel(stations, box_section_of, -length * 0.5 + ws_t0 * length,
                                    -length * 0.5 + ws_t1 * length,
-                                   lambda z: screen_allow(z, ws_t0, ws_t1, ws_half_frac, ws_corner_f, ws_corner_r),
+                                   lambda z: screen_allow(z, ws_t0, ws_t1, ws_half_frac, ws_corner_f, ws_corner_r,
+                                                          ws_half_f, ws_half_r),
                                    GLASS,
                                    screen_bow_warp(-length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length),
                                    follow=True)
         if tail_rake > 0.0:
             add_screen_glass_panel(stations, box_section_of, -length * 0.5 + rw_t0 * length,
                                    -length * 0.5 + rw_t1 * length,
-                                   lambda z: screen_allow(z, rw_t0, rw_t1, rw_half_frac, rw_corner_f, rw_corner_r),
+                                   lambda z: screen_allow(z, rw_t0, rw_t1, rw_half_frac, rw_corner_f, rw_corner_r,
+                                                          rw_half_f, rw_half_r),
                                    GLASS)
     # The split windscreen: a slim post down the middle of the screen, on the raked top from the cowl to where the
     # glass stops (86 % of the rake, the same share body_material paints glass on).
@@ -4122,7 +4156,7 @@ def build_cabbox():
     # one-box screens are: painted pillars at both sides, the corners from glass_band_params, and the centre post
     # when the sprite draws a split screen.
     glass = spec.get("glass") or {}
-    ws_half_frac, ws_corner_f, ws_corner_r = glass_band_params(glass, "windscreen_band")
+    ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
     if ws_half_frac <= 0.0:
         ws_half_frac = 0.82
     ws_span = screen_end - hood_end
@@ -4135,9 +4169,9 @@ def build_cabbox():
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=4, extra_levels=cab_levels,
                                barrel=False)
 
-    def screen_allow(z, z0, z1, half_frac, cf, cr):
+    def screen_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
-        half_x = half_frac * 0.90 * cab_half_at(z)
+        half_x = band_half_at(half_frac, half_front, half_rear, (z - z0) / span) * 0.90 * cab_half_at(z)
         allow = half_x
         if cf > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(cf * span, half_x * 0.60), z - z0, span))
@@ -4146,7 +4180,8 @@ def build_cabbox():
         return allow
 
     add_screen_glass_panel(cab_stations, cab_section_of, ws_z0, ws_z1,
-                           lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r),
+                           lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r,
+                                                  ws_half_f, ws_half_r),
                            GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
@@ -4162,7 +4197,7 @@ def build_cabbox():
     if kind == "pickup":
         # The pickup's rear screen: two rounded panes with a centre pillar, let into the cab's back wall above the
         # bed's headboard.
-        rw_half_frac, rw_corner_f, rw_corner_r = glass_band_params(glass, "rear_band")
+        rw_half_frac, rw_corner_f, rw_corner_r, _rw_hf, _rw_hr = glass_band_params(glass, "rear_band")
         if rw_half_frac <= 0.0:
             rw_half_frac = 0.72
         y0 = lerp(cargo_top, cab_top, 0.20)
@@ -4509,7 +4544,7 @@ def build_tractor():
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=4, extra_levels=tractor_levels,
                                barrel=False)
 
-    ws_half_frac, ws_corner_f, ws_corner_r = glass_band_params(glass, "windscreen_band")
+    ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
     if ws_half_frac <= 0.0:
         ws_half_frac = 0.82
     ws_span = screen_end - cab_front
@@ -4518,7 +4553,7 @@ def build_tractor():
 
     def tractor_screen_allow(z):
         span = max(1e-4, ws_z1 - ws_z0)
-        half_x = ws_half_frac * 0.90 * cab_half_at(z)
+        half_x = band_half_at(ws_half_frac, ws_half_f, ws_half_r, (z - ws_z0) / span) * 0.90 * cab_half_at(z)
         allow = half_x
         if ws_corner_f > 0.001:
             allow = min(allow, glass_round_allow(half_x, min(ws_corner_f * span, half_x * 0.60), z - ws_z0, span))
