@@ -1,5 +1,5 @@
 diff --git a/port/src/pause_menu.cpp b/port/src/pause_menu.cpp
-index 0340c3283..9178fa82b 100644
+index 0340c3283..8dbfa4eac 100644
 --- a/port/src/pause_menu.cpp
 +++ b/port/src/pause_menu.cpp
 @@ -27,6 +27,8 @@
@@ -146,7 +146,7 @@ index 0340c3283..9178fa82b 100644
  void Draw()
  {
      if (!sOpen)
-@@ -903,8 +944,21 @@ void Draw()
+@@ -903,8 +944,20 @@ void Draw()
      }
      else if (sOnMap)
      {
@@ -162,15 +162,14 @@ index 0340c3283..9178fa82b 100644
 +        }
 +        UseFrontendStyle(false);
 +        const f32 panelLeft = -left / scale;
-+        const f32 panelRight = 640 + left / scale;
-+        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, panelLeft, 0, panelRight, panelLeft + 20,
-+                                         PortMenu::Title());
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the map title without a surrounding header frame.
++        PortPauseMenuGta2::DrawPageHeader(scale, left, menuTop, 0, panelLeft + 20, PortMenu::Title());
 +        PortPauseMenuGta2::DrawPauseTabs(scale, left, menuTop, PortMenu::ActivePauseTab());
 +        UseGameStyle();
          return;
      }
      f32 briefRight;
-@@ -924,8 +978,14 @@ void Draw()
+@@ -924,8 +977,14 @@ void Draw()
          UseGameStyle(); // the netcode's scoreboard is the page (Game::Draw's overlay, after the HUD)
          return;
      }
@@ -186,7 +185,7 @@ index 0340c3283..9178fa82b 100644
      {
          DrawPosition(scale, briefRight, briefTop); // a network game has the ping there
      }
-@@ -941,5 +1001,12 @@ void Draw()
+@@ -941,5 +1000,12 @@ void Draw()
      {
          Transcript(rowTop, room, scale, left, menuTop);
      }
