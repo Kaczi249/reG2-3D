@@ -638,17 +638,45 @@ let the colour shot reuse the sun far/near maps and the lamp atlas the reflectio
 (`REG2_3D_VKSHADOWEACH=1` for the A/B, 0.001/255). Colour shot gpu 5.5 → 2.3 ms; frame ~16 ms (61 fps) on an idle
 machine.
 
-Next after this list (turn 322): **shader work — global ambient (illuminating) light**, which lives in the shared
-3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with `REG2_VK_UNIFORMS`), so the
-two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`, `uNight`, `uSkyColour`) are
-already in `world_frame.glsl`, and the AO volumes are bound at 9/10 for a direction-weighted ambient.
+**Turn 331: the shot objects persist (item 1 below), and the backend builds and runs on Windows.** Two things landed
+together because the second one needed the first measured on the new host:
+- *Windows*: the host had no `glslc`, so the configure printed `Vulkan 3D backend off`. A Windows-host `glslc`
+  (2026.5, with `glslang.dll`/SPIRV-Tools and the mingw runtime DLLs, extracted from the msys2 packages
+  `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs`) is staged in `build/tools/glslc/bin`; `tools/build-release.sh`
+  and the `windows` CMake preset put that directory on `PATH`, and `port/cmake3d.cmake` now recognises `glslc.exe`
+  (the stage was inferred from a `.glsl` name only when the tool matched `glslc$`). No Vulkan SDK is needed — the entry
+  points still come through SDL and nothing links a Vulkan library.
+- *The cache*: `WorldShot` was split into `WorldShot` (key + epoch + entry lookup) and `WorldShotBody(..., WorldObjects&
+  o, bool reuse)`. One `WorldObjects` now lives per shot configuration in `sShotEntries` (`WorldShotEntry`), keyed by
+  size, post/reflection/mirror flags, whether each pass has draws, the shadow map sizes and the light table sizes.
+  `reuse` skips the creation of the samplers, colour/depth/post targets, render pass, framebuffer, set/pipeline
+  layouts, shader modules and every pipeline (world, sky, shadow, model, 5 sprite, 3 caster, post) and the world and
+  shadow tile descriptor sets (allocated once under `mDescriptorPool`, written once and only rewritten when the shadow
+  frame buffer had to grow). Per shot only the contents are re-uploaded (`EnsureBuffer` grows the host buffers instead
+  of recreating them, so the sets naming them stay valid), the model/sprite/caster sets are allocated from a second
+  pool (`mShotPool`) that is reset every shot, the readback buffer and command buffer are reused (reset, re-recorded)
+  and the post params are memcpy'd. `ShotEpoch()` (world generation, tile count, tile filter, vertex buffer, the three
+  shadow map views, the mirror view, AO generation) drops all entries when a borrowed cache was rebuilt, so an entry
+  never names a destroyed view. `DestroyShotEntries()` runs in `Shutdown`.
+- *Numbers on Windows (RX 9070 XT, 2560×1440, hidden API run of the test profile)*: build **35–42 → 2.1–2.7 ms** a shot;
+  colour shot **47–54 → 8–11 ms** (gpu 2.3–5.5, readback 3.1); reflection shot 55 → 24–35 ms (gpu 21–33, the Windows
+  driver's own cost — the RADV figure was 2–4 ms); the reported frame rate 7 → 15–17 fps. A first shot of a new
+  configuration still pays the full build (~11 ms).
+- *Parity on Windows*: `vkworld`/`glworld` 1.24/255 mean, `vkmodels`/`glmodels` 2.09/255 (same cloud/sprite residue as
+  on Linux). One thing found on the way and left alone: `vkpost` on Windows is noise against `glpost` (mean 112 vs 53)
+  — the baseline build (before the cache) produces the same picture, so it is a Windows-only problem in the V4 post
+  path, not a cache regression; the Vulkan-only frame path shows it too (the composite is that post image).
+
+Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
+in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
+`REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
+`uNight`, `uSkyColour`) are already in `world_frame.glsl`, and the AO volumes are bound at 9/10 for a direction-weighted
+ambient. Landed in turn 329 (frame rows 26/27, `kWorldFrameRows` 28).
 
 Where the remaining time is, in order:
 
-1. **the per-shot build, ~1.7–2 ms** — pipelines 0.9 ms, buffers ~1.0 ms, targets 0.1 ms: the shot objects (render
-   passes, layouts, pipelines, samplers, descriptor sets, UBO/vertex buffers) should persist keyed by the shot's
-   configuration (size, reflection/post flags, shadow sizes, which passes have draws) and only their buffer contents
-   be re-uploaded;
+1. ~~**the per-shot build**~~ — **done in turn 331** (see above): the shot objects persist keyed by configuration, the
+   build is 2.1–2.7 ms on Windows and the `REG2_3D_VULKANFRAMEDBG=1` steps stay for the next measurement;
 2. **the shared-image hand-off** (`VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd` on Linux,
    `AHardwareBuffer` → EGL image on Android, NT handle on Windows) — the readback (2–2.7 ms) plus the composite's
    14.7 MB `glTexSubImage2D`. Turn 321 built it end to end (`REG2_3D_VKSHARED=1`: linear exportable image, GPU copy,

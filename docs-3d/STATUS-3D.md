@@ -8882,7 +8882,10 @@ The user's list from the end of turn 259 with what the sessions since then found
     EGLImage route with a DRM modifier is the next step there. Frame 81–85 ms / 12 fps → 16 ms / ~61 fps (idle).
     Remaining: the EGLImage route for the shared frame, the per-shot build (~2 ms: shot objects kept across frames),
     the GL capture loop (`far shadow` 1.6–1.9 ms a frame), then Vulkan by default with the GL passes retired.
-    Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
+    **Turn 331** closed the per-shot build (shot objects cached per configuration; Windows build 35–42 → 2.1–2.7 ms,
+    colour shot 47–54 → 8–11 ms) and made the backend build and run on the Windows host (`glslc.exe` staged in
+    `build/tools/glslc/bin`); the shared-image hand-off (Linux EGLImage, Windows NT handle), the GL capture loop and
+    Vulkan-by-default are left. Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -11274,4 +11277,47 @@ documentation up to date with the code.
   errors in the log. Test renders before/after in the session's temp `reg2-shots/car/`.
 - **Docs**: `README-3D.md` (paint analysis + material colour slots + Turn 308 wheel bullet), open item 29 marked
   done, `PLAN-3D.md`.
+
+## Turn 331 — Vulkan on Windows: `glslc.exe` found, and the shot objects persist (open item 21, queue 1)
+
+- **The Windows tree had the Vulkan backend off** (`reG2-3D: Vulkan 3D backend off … glslc REG2_GLSLC-NOTFOUND`) while
+  the machine has a working Vulkan loader (3 devices, RX 9070 XT, api 1.3.302). A Windows-host `glslc` 2026.5 —
+  `glslc.exe`, `glslang.dll`, `glslang.exe`, `glslangValidator.exe` and the mingw runtime DLLs, unpacked from the
+  msys2 packages `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs` — now lives in `build/tools/glslc/bin`;
+  `tools/build-release.sh` (`build_windows`) and the `windows` preset in `port/CMakePresets.json` prepend that
+  directory to `PATH`, and `port/cmake3d.cmake` matches `glslc(\.exe)?$` (the stage used to be derived from the
+  `.glsl` name only for a tool named exactly `glslc`). **Vulkan 3D backend enabled**, all SPIR-V shaders compiled
+  (which also validates the turn 329/330 shader edits). Still no Vulkan SDK and no link dependency — the entry points
+  come through SDL.
+- **Measured on Windows first (fps 7)**: the colour shot took 47–54 ms of which the build was **35–42 ms** (stamps from
+  `REG2_3D_VULKANFRAMEDBG=1`: targets +9.7, world pipelines +4.4, model+sprite pipelines +4.1, buffers +9.2, model
+  textures +4.9, sets+textures +12.3) — per-shot object creation, not GPU work or the readback.
+- **Fix — the shot cache** ([vk3d.cpp](../Source/3D/vk3d.cpp)): `WorldShot` is now the front door (configuration key,
+  epoch check, entry lookup) and calls `WorldShotBody(..., WorldObjects& o, bool reuse)`. One `WorldObjects` lives per
+  configuration in `sShotEntries`/`WorldShotEntry`, keyed by size, the post/reflection/mirror flags, which passes have
+  draws (model, sprite, caster model, caster sprite), the shadow map sizes and the light-table sizes. With
+  `reuse = true` the body skips every creation step — samplers, colour/depth/post images, render pass, framebuffer,
+  set and pipeline layouts, shader modules, all pipelines (world opaque/cut-out, sky, sun/lamp shadow, model, 5 sprite,
+  3 caster, post), the descriptor pool with the `tileCount + 1` world sets and shadow sets (written once; rewritten
+  only when the shadow frame buffer had to grow) and the command buffer allocation. Per shot it re-uploads the frame,
+  dynamic-light, lamp-slot, shadow-slice, model, sprite and caster blocks (`EnsureBuffer` grows a host buffer instead
+  of recreating it, so the sets naming it stay valid), re-reads the captured model textures, allocates the
+  model/sprite/caster sets out of a second pool (`mShotPool`) that is **reset every shot** (new `vkResetDescriptorPool`
+  import), memcpy's the post params and resets + re-records the command buffer. `ShotEpoch()` (world generation, tile
+  count, tile filter, the borrowed vertex buffer, the three shadow map views, the mirror view, AO generation) drops all
+  entries when a borrowed cache was rebuilt; `DestroyShotEntries()` runs in `Shutdown`. Found on the way: a second
+  `EnsureWorldTextures`/`EnsureAOTextures` call early-returns with `*pFresh = false`, which cleared
+  `sWorldCache.mFreshTiles` and left the tiles un-uploaded (black world, noise post); the body now only borrows the
+  handles because `WorldShot` already ensures them before the epoch check.
+- **Verified on Windows** (hidden run, `GTA2_DIR` test profile with `skip_frontend`, `REG2_3D_VULKAN=1
+  REG2_3D_VULKANFRAME=1 REG2_3D_VULKANFRAMEDBG=1`): build **2.1–2.7 ms** a shot (first shot of a new configuration
+  ~11 ms); colour shot **8–11 ms** (gpu 2.3–5.5, readback 3.1), reflection shot 24–35 ms (gpu 21–33 — the Windows
+  driver's own cost, RADV was 2–4 ms); reported fps 7 → 15–17. `vkworld`/`glworld` **1.24/255** mean (baseline build:
+  1.39), `vkmodels`/`glmodels` **2.09/255** (the cloud band and the effect sprite, as on Linux), no `[vk3d] …
+  failed` in the log over a teleport/yaw/`vkreflect` pass. Baseline (pre-cache) build measured in the same run for the
+  comparison. **Left open, not a regression**: `vkpost` on Windows is noise against `glpost` (mean 112 vs 53) — the
+  baseline build makes the same picture, so it is a Windows-only problem in the V4 post path (it also makes the
+  Vulkan-only composed frame unusable for screenshots here).
+- **Docs**: `VULKAN-3D.md` (turn 331 section, queue item 1 closed), `README-3D.md` (`glslc` staging on Windows, the
+  shot cache), `PLAN-3D.md`, open item 21 progress.
 

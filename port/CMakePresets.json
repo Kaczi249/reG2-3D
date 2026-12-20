@@ -17,7 +17,7 @@
             "generator": "Ninja",
             "binaryDir": "${sourceDir}/../build/build-windows",
             "environment": {
-                "PATH": "${sourceDir}/../build/tools/llvm-mingw-win/bin;$penv{PATH}"
+                "PATH": "${sourceDir}/../build/tools/llvm-mingw-win/bin;${sourceDir}/../build/tools/glslc/bin;$penv{PATH}"
             },
             "cacheVariables": {
                 "CMAKE_BUILD_TYPE": "RelWithDebInfo",

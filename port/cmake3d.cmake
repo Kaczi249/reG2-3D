@@ -151,7 +151,7 @@ if(TARGET gta2gl)
             list(GET parts 1 file)
             set(src "${REG2_VK_SHADER_SOURCE_DIR}/${file}.glsl")
             set(spv "${REG2_VK_GENERATED_DIR}/${file}.spv")
-            if(REG2_GLSLC MATCHES "glslc$")
+            if(REG2_GLSLC MATCHES "glslc(\\.exe)?$")
                 # glslc infers the stage from the extension; the file is named .vert.glsl / .frag.glsl, so it is named
                 # explicitly (vert or frag, not sky.vert).
                 string(REPLACE "." ";" stageParts "${file}")

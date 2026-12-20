@@ -96,6 +96,11 @@ build_windows() {
     TREE="$FORK/build/build-windows"
     ensure_llvm_mingw
     PATH="$(llvm_mingw_dir)/bin:$PATH"
+    # The Vulkan 3D backend (docs-3d/VULKAN-3D.md, turn 278) compiles its shaders with glslc when one is found;
+    # build/tools/glslc/bin is where the Windows-host one is staged (a system glslc on Linux needs nothing here).
+    if [ -d "$TOOLS/glslc/bin" ]; then
+        PATH="$TOOLS/glslc/bin:$PATH"
+    fi
     export PATH
     # The tree is dropped when it belonged to another checkout or to the old, host-less toolchain directory:
     # CMake caches the absolute compiler path and would keep pointing at the missing binary.

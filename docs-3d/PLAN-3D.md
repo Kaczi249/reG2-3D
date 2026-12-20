@@ -399,3 +399,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (detail 0.85/0.22); wheels: rubber slot `kRubber` (art's grey), rim steel slot 5 (`car_rim` no longer merged
   into chrome), `tyre_width` from sprite `wheels[].rx` (capped, blobs > 1.1 R keep the formula), rim 0.50 R; all
   83 cars rebuilt (0 wheel-check failures), carcheck 83/0, audit overhangs 8/83 unchanged.
+- 331: Vulkan on Windows and the per-shot cache — `glslc.exe` (+ DLLs) staged in `build/tools/glslc/bin`, put on
+  `PATH` by `tools/build-release.sh`/the `windows` preset, `cmake3d.cmake` accepts `glslc.exe` (backend enabled, all
+  SPIR-V built); `WorldShot` split into the key/epoch front door and `WorldShotBody(..., WorldObjects&, bool reuse)`
+  with one `WorldObjects` per configuration in `sShotEntries` (pipelines, layouts, targets, samplers and the world and
+  shadow tile sets built once; host buffers grow; model/sprite/caster sets from a per-shot pool reset every shot;
+  epoch drops entries when a borrowed cache changed; `DestroyShotEntries` in `Shutdown`). Windows: build 35–42 →
+  2.1–2.7 ms, colour shot 47–54 → 8–11 ms, fps 7 → 15–17; `vkworld`/`glworld` 1.24/255, `vkmodels`/`glmodels`
+  2.09/255; `vkpost` on Windows is noise against `glpost` in the baseline too (left open).

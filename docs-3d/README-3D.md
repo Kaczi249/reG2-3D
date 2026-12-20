@@ -424,7 +424,13 @@ that copy from the NDK (`build/tools/android-sdk/ndk/*`) when nothing else is fo
 library (the entry points are loaded through SDL at run time, so the same sources build for Windows with llvm-mingw
 and for Android). Without the headers or the compiler the configure prints
 `reG2-3D: Vulkan 3D backend off (...)` and the tree builds the GL path alone; `CONFIGURE_DEPENDS`/re-running cmake
-picks the backend up once the tools are there. The desktop binary is **`reG23D`** (`reG23D.exe` on Windows, `reG23D.app` in the macOS build); Android keeps
+picks the backend up once the tools are there. On a Windows host there is no `glslc` on `PATH` by default: a
+Windows-host one is staged in `build/tools/glslc/bin` (`glslc.exe` with `glslang.dll`/SPIRV-Tools and the mingw
+runtime DLLs, unpacked from the msys2 packages `mingw-w64-x86_64-shaderc/glslang/spirv-tools/cc-libs`), and
+`tools/build-release.sh` plus the `windows` preset put that directory on `PATH` — no Vulkan SDK is needed (turn 331).
+Each shot configuration keeps its Vulkan objects in a small cache (`WorldShotEntry`), so a repeated shot only
+re-uploads the frame's buffers and re-records its command buffer (turn 331: build 2.1–2.7 ms on Windows).
+The desktop binary is **`reG23D`** (`reG23D.exe` on Windows, `reG23D.app` in the macOS build); Android keeps
 `libmain.so` for SDLActivity and the web build keeps `reg2.js`/`reg2.wasm` for the page. The runtime `release/release-linux` directory contains only the minimum: `reG23D`, runtime libraries
 (if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/` and the folder
 above the fork is not needed. The build writes nothing outside `reG2-3D/`; the game reads the game folder selected by
@@ -450,7 +456,7 @@ The fork keeps its build trees in `build/` and its runnable outputs in `release/
 | `release/release-linux` | `reG23D` + `assets/` |
 | `release/release-windows` | `reG23D.exe` (debug stripped) + `OpenAL32.dll` + ANGLE's `libEGL.dll`/`libGLESv2.dll` + `assets/` + `README.md`, `recomplauncher.json`, `licenses/` |
 | `release/release-android` | `reG2-android-debug.apk` and `reG2-android-release-unsigned.apk` (the 3D models and atlases are inside the APK, under `assets/assets/`) |
-| `build/tools/` | the toolchains and libraries used for them: `llvm-mingw-linux`, `llvm-mingw-win`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `dl` (the downloaded sources) |
+| `build/tools/` | the toolchains and libraries used for them: `llvm-mingw-linux`, `llvm-mingw-win`, `deps-mingw64`, `android-sdk`, `deps-android`, `jdk21`, `gradle-home`, `vulkan-headers`, `glslc` (the Windows-host Vulkan shader compiler, `bin/`), `dl` (the downloaded sources) |
 
 ```sh
 tools/build-release.sh linux      # tools/build3d.sh
@@ -607,7 +613,9 @@ the project must be configured from scratch.
   On a Windows host `python -m pip install cmake ninja` provides both build tools and the `.sh` scripts run from
   Git Bash (`sh` is `C:\Program Files\Git\bin\sh.exe`, not on `PATH`); `blender.exe` is not on `PATH` by default
   either. `codegraph` and `glslc` (Vulkan backend) are separate optional installs — without `glslc` CMake prints
-  `Vulkan 3D backend off` and the GL path is used.
+  `Vulkan 3D backend off` and the GL path is used. On this Windows checkout `glslc.exe` sits in
+  `build/tools/glslc/bin` and is put on `PATH` by the build script and the `windows` preset (turn 331), so the
+  backend builds on both hosts.
 - **Hidden test run on Windows**: the game `chdir`s into the game folder, so the test profile is the folder passed
   as `GTA2_DIR` (or `RECOMPLAUNCHER_DATA`): junctions `data` and `player` to `%APPDATA%\reG2`, its own
   `gta2_registry.ini` with `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` = `skip_frontend = dword:00000001`,
