@@ -133,8 +133,9 @@ TUB_NARROW = 1.00
 # has to start from the lid edge that crown leaves, not from the station's flat top.
 TUB_CROWN = 0.10
 # The wheel opening is this many wheel radii about the axle — a real fender has the tyre's own clearance around it.
-# 1.30 leaves the fender lip close enough to the tyre to read as a wheel arch instead of a huge dark cavity.
-ARCH_RADIUS = 1.30
+# 1.30 left a dark ring around every wheel wider than the tyre itself (and with the liner drum a dark disc nearly
+# half the body's height); 1.10 keeps the lip just off the tyre, the way the sprite's own outline sits on it.
+ARCH_RADIUS = 1.10
 
 kind = spec.get("type", "car")
 style = spec.get("style", "")
@@ -180,15 +181,16 @@ z_front_wheel = -table.get("front_wheel", 0.0) / PIXELS_PER_CELL
 z_rear_wheel = -table.get("rear_wheel", 0.0) / PIXELS_PER_CELL
 
 def car_wheel_radius(radius_scale=1.0, sprite_adjust=True):
-    """The tyre radius the whole model agrees on (arches, liners, stance): a realistic 0.66 of the sprite's own
-    wheel size when it measured one, clamped so a tiny sprite car still gets a wheel and a big one is not a monster
-    truck. Builders used to compute this three different ways, so an arch could open larger than the wheel it held."""
+    """The tyre radius the whole model agrees on (arches, liners, stance): the sprite's own wheel size when it
+    measured one (`wheels[].ry` is the tyre blob's half height, i.e. its radius in sprite pixels), trimmed towards
+    the formula so a blob the art hides under the body (a sliver, 0.3 of the formula) cannot make the wheel vanish
+    and a full-width blob cannot turn a car into a monster truck. Builders used to compute this three different
+    ways, so an arch could open larger than the wheel it held."""
     wheel_radius = max(0.042, min(0.066 * length, 0.135 * width))
     if sprite_adjust:
-        sprite_diameter = max((w.get("ry", 0.0) for w in spec.get("wheels", [])), default=0.0) * cell_z
-        sprite_radius = sprite_diameter * 0.5
+        sprite_radius = max((w.get("ry", 0.0) for w in spec.get("wheels", [])), default=0.0) * cell_z
         if sprite_radius > 0.0:
-            wheel_radius *= max(0.90, min(1.0, sprite_radius / wheel_radius))
+            wheel_radius *= max(0.85, min(1.15, sprite_radius / wheel_radius))
     return wheel_radius * radius_scale
 
 
@@ -1786,8 +1788,9 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
     arch_radius = base_radius * ARCH_RADIUS if arch is None else arch
     # The wheel-well drum has to reach past the arch opening in the flank: the hole is cut per face midpoint, so its
     # jagged edge reaches up to half a face beyond the nominal circle — the old 0.96 * arch_radius drum left a ring
-    # of see-through black between the tyre and the arch lip on every car.
-    liner_radius = arch_radius + max(0.018, width * 0.050)
+    # of see-through black between the tyre and the arch lip on every car. A thin margin now: the old +18..50 mm
+    # made the liner itself the big dark disc around each wheel.
+    liner_radius = arch_radius + max(0.007, width * 0.016)
     for axle_z in (axles or (z_front_wheel, z_rear_wheel)):
         # The flank at the axle itself, interpolated between the stations: the nearest station can be a wider one
         # (a short car has its axles between two stations), and a wheel cut to that stands out of the body.
@@ -1951,7 +1954,7 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=8, offset=0.004
     of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under)."""
     if skipped("archlips"):
         return
-    flare = max(0.012, width * 0.042)
+    flare = max(0.007, width * 0.022)
     with forced_panel_uv():
         arch_lip_faces(arches, flare, material, segments, offset, flank)
 
@@ -3755,7 +3758,7 @@ def build_onebox(bus_style=True):
         tail = tail * tail * (3.0 - 2.0 * tail)
         return 1.0 - max(0.11 * nose, 0.10 * tail)
 
-    wheel_scale = 1.0 if kind == "train" else 1.45 if kind == "buggy" else 1.30 if kind == "van" else 1.15
+    wheel_scale = 1.0 if kind in ("train", "van", "bus", "apc", "wreck") else 1.20 if kind == "buggy" else 1.0
     wheel_radius = car_wheel_radius(wheel_scale)
     arch_radius = wheel_radius * ARCH_RADIUS
     arches = [] if kind in ("train",) else [(z_front_wheel, wheel_radius, arch_radius),

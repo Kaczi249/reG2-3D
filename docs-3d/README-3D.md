@@ -2723,3 +2723,14 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   darker than the sprite's median side row (the tyres) borrow the nearest body row.
   `REG2_3D_CARSHEET=0` draws with the old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
   `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs its size and band columns.
+
+## Turn 308: wheels, arches and fender lips
+
+- `car_wheel_radius()` (`tools/models/blender/build_car.py`) takes the sprite's own wheel measurement as a radius
+  (`wheels[].ry` is the tyre blob's half height) and trims the `min(0.066*L, 0.135*W)` formula by
+  `clamp(sprite_radius / formula, 0.85, 1.15)`; before it halved the value and clamped the ratio at 0.90, so the
+  sprite never changed anything.
+- `ARCH_RADIUS` 1.30 → 1.10 (the opening hugs the tyre), the wheel-well drum `arch_liner` margin
+  `max(0.018, width*0.050)` → `max(0.007, width*0.016)` (it was a dark disc up to 46–61 % of the body height), the
+  arch-lip flare `max(0.012, width*0.042)` → `max(0.007, width*0.022)`.
+- One-box builders: `wheel_scale` van 1.30 / bus 1.15 → 1.0 (buggy 1.45 → 1.20).

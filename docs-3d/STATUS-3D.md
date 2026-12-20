@@ -10364,3 +10364,50 @@ aligned with the compact spacing, and sizes the row to the active screen width.
 Verified with `cmake --build build/build-linux --target gta2` and a hidden game run at 2560×1440: the MAP and GAME
 pages render without frames, the GAME page shows the root options without the overlapping card, and the active tab
 and selected row are red text. Keyboard navigation from MAP to GAME works.
+
+## Turn 308 — wheels and arches: the opening, the wheel-well drum and the lip sized to the tyre
+
+The user: the wheels/tyres and the fenders look out of proportion. Measured in the game (test car, cars 0/11/36/42/46/68)
+and in `modelsheet.py`: the tyre itself was about right, but everything around it was not —
+
+- `ARCH_RADIUS = 1.30`: the wheel opening cut out of the flank was 30 % wider than the wheel it holds;
+- the wheel-well drum behind the opening (`arch_liner` in `add_wheels`) was `arch_radius + max(0.018, width*0.050)`
+  — a dark disc up to 0.29 across on a van (46 % of the body's height, 0.20 on a sedan = 61 %): the "big dark blob"
+  around every wheel;
+- the arch lip (`add_arch_lips`) flared `max(0.012, width*0.042)` — a pale eyebrow twice the size of the trim it is
+  meant to be;
+- `car_wheel_radius()` halved the sprite's own wheel measurement: `wheels[].ry` in the spec is the tyre blob's half
+  height (`ry = (by1 - by0 + 1) * 0.5` in `spritescan._find_wheels`), i.e. the radius, and the builder took it as a
+  diameter, halved it again and then clamped the ratio at 0.90 — so the measurement never mattered (every car sat at
+  0.90 of the formula);
+- and the one-box builder's kind multiplier (`van 1.30`, `bus/apc/wreck 1.15`) made a van's tyre 17 % larger than the
+  sprite draws it.
+
+Fixed in `tools/models/blender/build_car.py`:
+
+- `car_wheel_radius()`: `sprite_radius = max(wheels[].ry) * cell_z` (no second halving) and the formula is trimmed by
+  `clamp(sprite_radius / formula, 0.85, 1.15)` — the sprite is trusted to ±15 % (its blob is a sliver hidden under the
+  body on some sprites — Hot Dog, Pickup, Truck measure 0.3–0.4 of the formula — and a full-width blob must not turn a
+  car into a monster truck);
+- `ARCH_RADIUS` 1.30 → **1.10**;
+- `add_wheels`: `liner_radius = arch_radius + max(0.007, width * 0.016)` (was `max(0.018, width * 0.050)`);
+- `add_arch_lips`: `flare = max(0.007, width * 0.022)` (was `max(0.012, width * 0.042)`);
+- the one-box `wheel_scale`: van 1.30 / bus 1.15 → **1.0** (buggy 1.45 → 1.20), the sprite already measured the wheel.
+
+Measured (radius in cells, then the opening and the liner drum around it):
+
+| car | sprite radius | wheel before → after | opening before → after | liner drum before → after |
+|---|---|---|---|---|
+| 0 Romero | 0.0664 | 0.0594 → **0.0664** | 0.0772 → 0.0730 | 0.1022 → **0.0810** |
+| 68 Van | 0.0742 | 0.0869 → **0.0742** | 0.1129 → 0.0816 | 0.1457 → **0.0921** |
+| 11 Bus | 0.1008 | 0.0873 → **0.0970** | 0.1135 → 0.1067 | 0.1448 → **0.1167** |
+| 42 A-Type | 0.0714 | 0.0532 → **0.0679** | 0.0691 → 0.0747 | 0.0910 → **0.0817** |
+| 36 Schmidt | 0.0602 | 0.0456 → **0.0582** | 0.0592 → 0.0640 | 0.0780 → **0.0710** |
+
+So: normal cars' tyres follow the sprite (the halved measurement had them 10–30 % under it), the van's shrinks to its
+sprite size, and the dark ring around every wheel (the drum) is now a thin margin past the opening instead of a disc
+bigger than the wheel.
+
+Verification: all 83 models rebuilt; `carcheck.py` 83 cars 0 flagged (the tyre column included); `audit_car_models.py`
+the same 8 pre-existing trailer overhangs; hidden game at API 4601, test car shots for 0/11/36/42/46/68 (wheels sit in
+tight arches, no dark disc, no eyebrow lip); `modelsheet.py` geometry views for 0/68/11/54/63/6.

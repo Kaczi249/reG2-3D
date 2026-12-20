@@ -287,3 +287,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 307: remove the overlapping pause-selection card and all decorative pause-menu frames; use red text for the active
   item/tab and center a compact, translated-label tab row with matching click targets. Hidden 2560×1440 GAME/MAP views
   confirm the unframed layout and root menu no longer overlaps.
+- 308: wheels/arches sized to the tyre — `car_wheel_radius` now uses the sprite's own measurement (`wheels[].ry` is
+  the radius; was halved and clamped to 0.90 = no effect) within ±15 %, `ARCH_RADIUS` 1.30 → 1.10, the `arch_liner`
+  drum margin 18–50 mm → 7–16 mm, the arch-lip flare 42 mm → 22 mm, one-box `wheel_scale` van 1.30 / bus 1.15 → 1.0;
+  83 models rebuilt, carcheck 83/0, hidden-game shots on 0/11/36/42/46/68.
