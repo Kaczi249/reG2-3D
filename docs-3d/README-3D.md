@@ -46,9 +46,9 @@ surrounding frames or decorative rules. The small GTA2 logo sits in the header's
 y 19..41, right edge on the hints' 630): its art is the game's own, cut from the frontend background
 `data/frontend/LevelComplete.tga` (the same region `menu.cpp` keys the frontend logo pad on), its black keyed out; drawn
 through `port_DrawPicture` slot 7, loaded once and skipped when the file is missing. The full-screen pages draw the
-embedded backdrop art (`port/resources/pause_backdrop.png`, 851×400) fitted whole into the screen, centred and
-aspect-preserving (`DrawBackdrop`, `port_DrawPicture` slot 8), at 75 % brightness so the text stays readable; the
-picture scales with the resolution and the black backdrop fills any bars. The pause has two focus levels: the **tab bar** takes all four arrows over
+embedded backdrop art (`port/resources/pause_backdrop.png`, 851×400) filling the screen, centred and aspect-preserving
+(`DrawBackdrop`, `port_DrawPicture` slot 8, the overflow cropped), at 75 % brightness so the text stays readable; the
+picture scales with the resolution. The pause has two focus levels: the **tab bar** takes all four arrows over
 the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page) and Escape resumes
 the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
 saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All

@@ -12361,3 +12361,9 @@ in the bed side, the tow truck's wheel likewise, no grey dome outside any flank,
 - **Verified on Windows** (hidden API run, 2560×1440, 2D view, private build): the MAP and OPTIONS pages drew the
   picture full width at 2560×1203 with 118-px dark bars top/bottom; mean luma of the picture area 49.8 → 38.8 / 255
   (with the text), header, rows, tabs and hints readable; the tab switch and logo still work.
+
+## Turn 369 — pause backdrop fills the screen (cover instead of fit)
+
+- **User correction:** "chodziło mi o fill" — the backdrop should fill the screen, not letterbox the whole picture.
+- **Fix** (`DrawBackdrop`, `port/src/pause_menu_gta2.cpp`): the scale is `max(screen width / image width, screen height / image height)` instead of `min`, so the 851×400 picture covers the full screen with the aspect ratio kept, centred and the overflow cropped; black backdrop remains only as the fallback if the decode fails.
+- **Verified on Windows** (hidden API run, 2560×1440, OPTIONS page, private build): the picture covers all 2560×1440 (scale 3.6, 3064×1440, 252 px cropped each side), no bars, 75 % brightness unchanged, header, rows, tabs, hints and logo readable.

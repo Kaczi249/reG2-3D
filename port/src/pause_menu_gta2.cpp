@@ -126,7 +126,8 @@ void DrawLogo(f32 scale, f32 left, f32 menuTop)
     port_DrawPicture(kLogoSlot, sLogoW, sLogoH, sLogoPixels.data(), xyuv, colours, 6, false);
 }
 
-// The pause screen's backdrop art, fitted whole into the screen and darkened a little so the menu text stays clear.
+// The pause screen's backdrop art, filling the screen (aspect preserved, the overflow cropped) and darkened a little
+// so the menu text stays clear.
 const s32 kBackdropSlot = 8;
 const u32 kBackdropShade = 0xFFC0C0C0u;
 const unsigned char kBackdropPng[] = {
@@ -158,9 +159,9 @@ void DrawBackdrop(f32 width, f32 height)
     {
         return;
     }
-    const f32 fit = fminf(width / static_cast<f32>(sBackdropW), height / static_cast<f32>(sBackdropH));
-    const f32 drawW = sBackdropW * fit;
-    const f32 drawH = sBackdropH * fit;
+    const f32 cover = fmaxf(width / static_cast<f32>(sBackdropW), height / static_cast<f32>(sBackdropH));
+    const f32 drawW = sBackdropW * cover;
+    const f32 drawH = sBackdropH * cover;
     const f32 x0 = (width - drawW) * 0.5f;
     const f32 y0 = (height - drawH) * 0.5f;
     const f32 x1 = x0 + drawW;
