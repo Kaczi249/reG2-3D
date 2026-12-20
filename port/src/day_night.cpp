@@ -120,7 +120,7 @@ void SetAmbient(f32 ambient)
         // the unlit ambient term (1 - lights), the same way the cycle's midday does (night = 0), so the modern
         // top-down pass matches the 3D view's flat ambient. DUSK keeps its lights at full strength.
         SetDay(0.0f);
-        sLights = gLighting ? 1.0f : 0.0f;
+        sLights = gLighting ? 1.0f : 0.0f; // reG2-3D (turn 371): NOON is day (0), DUSK full lights (1)
         port_SetAmbient(ambient, ambient, ambient, sLights);
         return;
     }
