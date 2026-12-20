@@ -1,0 +1,13 @@
+diff --git a/port/packaging/macos_app.sh b/port/packaging/macos_app.sh
+index 3cdfc4cfa..11edfb407 100755
+--- a/port/packaging/macos_app.sh
++++ b/port/packaging/macos_app.sh
+@@ -17,6 +17,8 @@ for s in 16 32 128 256 512; do
+ done
+ mkdir -p "$APP/Contents/Resources"
+ iconutil -c icns -o "$APP/Contents/Resources/reG2.icns" "$I"
++# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets next to the executable inside the bundle
++[ -d "$B/assets" ] && cp -R "$B/assets" "$APP/Contents/MacOS/assets"
+ 
+ otool -L "$APP/Contents/MacOS/reg2" "$APP"/Contents/Frameworks/*.dylib
+ for f in "$APP/Contents/MacOS/reg2" "$APP"/Contents/Frameworks/*.dylib; do

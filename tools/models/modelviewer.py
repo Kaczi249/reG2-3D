@@ -33,25 +33,64 @@ DEFAULT_SPECS = os.path.join(ROOT, "assets", "specs")
 PIXELS_PER_CELL = 64.0
 NPC_HEIGHT = 0.359  # 0.422 model ped height * 0.85 look scale used by frame3d.cpp
 
-# Where the models can live: the repository's own build output first, then the release trees the game runs from
-# (`release/release-<target>/assets/models`, the same folder `PortModels3D` loads). The first one that exists is
-# the default, so the viewer shows the models of the tree that was built last instead of an empty folder.
-MODEL_ROOTS = [
-    os.path.join(ROOT, "assets", "models"),
-    os.path.join(ROOT, "release", "release-linux", "assets", "models"),
-    os.path.join(ROOT, "release", "release-windows", "assets", "models"),
-]
+# The models come from the repository's source tree (`assets/models`), never from a built release copy: a model is
+# edited in assets and the release trees are only build outputs.
+MODEL_ROOT = os.path.join(ROOT, "assets", "models")
 
-# Where the sprite atlas packed from the game's own dump can be (tools/atlas/build_atlases.py --out): the addons
-# folder the game and the tools read, the repository's assets, the release trees and the temporary dump folders.
-ATLAS_ROOTS = [
-    os.path.join(ROOT, "assets", "atlases"),
-    os.path.join(ROOT, os.pardir, "GTA2 DATA", "addons", "atlases"),
-    os.path.join(ROOT, "GTA2 DATA", "addons", "atlases"),
-    os.path.join(ROOT, "release", "release-linux", "assets", "atlases"),
-    os.path.join(ROOT, "release", "release-windows", "assets", "atlases"),
-    "/tmp/atlases",
-]
+
+def game_data_roots():
+    """The reG2 install folder and the game data it installs into its own folder as `data` (port/README.md): the
+    environment overrides, the platform's per-user reG2 folder, the release trees and the workspace's GTA2 DATA."""
+    roots = []
+    for name in ("GTA2_DIR", "RECOMPLAUNCHER_DATA", "REG2_3D_ADDONS"):
+        value = os.environ.get(name)
+        if value:
+            roots.append(value)
+    home = os.path.expanduser("~")
+    if os.name == "nt":
+        base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
+        roots.append(os.path.join(base, "reG2"))
+    elif sys.platform == "darwin":
+        roots.append(os.path.join(home, "Library", "Application Support", "reG2"))
+    else:
+        base = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
+        roots.append(os.path.join(base, "reG2"))
+        roots.append(os.path.join(home, ".var", "app", "io.github.reG2_project.reG2", "data", "reG2"))
+    for release in ("release-linux", "release-windows"):
+        roots.append(os.path.join(ROOT, "release", release))
+    roots.append(os.path.join(ROOT, os.pardir, "GTA2 DATA"))
+    roots.append(os.path.join(ROOT, "GTA2 DATA"))
+    seen = set()
+    out = []
+    for root in roots:
+        for candidate in (root, os.path.join(root, "data")):
+            path = os.path.abspath(candidate)
+            if path not in seen:
+                seen.add(path)
+                out.append(path)
+    return out
+
+
+def atlas_roots():
+    """Folders that may hold the sprite atlas packed from the game's own dump (`car_body.json` + its pages): the
+    reG2 install/data folders first (`<data>/addons/atlases`, `<data>/atlases`, `<reG2>/addons/atlases`, ...), then
+    the source tree and the temporary dump folders."""
+    folders = []
+    for root in game_data_roots():
+        folders += [
+            os.path.join(root, "addons", "atlases"),
+            os.path.join(root, "atlases"),
+            os.path.join(root, "assets", "atlases"),
+            root,
+        ]
+    folders += [os.path.join(ROOT, "assets", "atlases"), "/tmp/atlases"]
+    seen = set()
+    out = []
+    for path in folders:
+        if path not in seen:
+            seen.add(path)
+            out.append(path)
+    return out
 
 GROUP_LABELS = [
     ("cars", "Cars"),
@@ -71,7 +110,7 @@ def first_existing(candidates, probe):
 
 
 def default_models_root():
-    return first_existing(MODEL_ROOTS, os.path.isdir) or os.path.abspath(DEFAULT_MODELS)
+    return os.path.abspath(MODEL_ROOT)
 
 
 def find_atlas(folder=None):
@@ -79,7 +118,7 @@ def find_atlas(folder=None):
     if folder:
         folder = os.path.abspath(folder)
         return folder if os.path.isfile(os.path.join(folder, "car_body.json")) else None
-    return first_existing(ATLAS_ROOTS, lambda path: os.path.isfile(os.path.join(path, "car_body.json")))
+    return first_existing(atlas_roots(), lambda path: os.path.isfile(os.path.join(path, "car_body.json")))
 
 
 def load_sprites(folder):
@@ -1430,11 +1469,12 @@ def bind_server(host, port):
 def main():
     parser = argparse.ArgumentParser(description="Interactive GLB model viewer for reG2-3D")
     parser.add_argument("--models", default="",
-                        help="folder of the models (default: assets/models, else the release tree's assets/models)")
+                        help="folder of the models (default: the source tree's assets/models)")
     parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (assets/specs)")
     parser.add_argument("--atlases", default="",
                         help="folder of the sprite atlas packed from the game's dump (car_body.json + pages); "
-                             "found automatically in assets/atlases, <game>/addons/atlases or the release tree")
+                             "found automatically in the reG2 data folder (<data>/addons/atlases, ...), "
+                             "assets/atlases or /tmp/atlases")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-open", action="store_true", help="do not open the browser automatically")

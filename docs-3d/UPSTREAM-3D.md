@@ -36,12 +36,12 @@ Order of priority, if something has to be dropped during a difficult merge: firs
 `include` line), then the hooks in `Source/` (2–4 lines each), and last `settings.cpp`/`menu.cpp`/`twin_stick.cpp`
 (the CHASE CAMERA option and the 3D crosshair — these are ordinary port functions, not game code).
 
-## Changed upstream files (44)
+## Changed upstream files (56)
 
-The table below describes the hooks that existed when the ledger was last written by hand; the current list with
-line counts is always `python3 tools/repo/upstream_report.py` (44 files at turn 300: the `Source/` hooks, the port
-renderer/compat hooks, the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick and minimap hooks, the workflow
-triggers). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
+The table below describes the hooks; the authoritative list with current line counts is always
+`python3 tools/repo/upstream_report.py` (56 files at turn 324: the `Source/` hooks, the port renderer/compat hooks,
+the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick/minimap/pause-menu hooks, the workflow triggers and the
+packaging scripts that now carry the 3D assets). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
 `src/testapi.cpp` entry our fork had added to upstream's source lists moved out again with `Source/3D/`.
 
 | file | lines | what our change does |
@@ -74,10 +74,40 @@ triggers). `port/CMakeLists.txt` is down to two lines (a comment and one `includ
 | `port/src/settings.hpp` | 5 | `kFollowCamera` in the enum + declaration of `FollowCamera()`. |
 | `port/src/twin_stick.cpp` | 109 | crosshair and controls in 3D: `PlayerPed()` (active when `PortFrame3D::TppActive()`), `Aim()` in the camera frame, rotation of the movement vector by `CameraYaw()`, the body in TPP turns towards the camera heading (A/D = strafe, S = backpedal, also in a jump; turn 162), `sKeyAim`, drawing the crosshair in the middle of the screen. |
 
+| `.github/workflows/android.yml` | 4 | started by hand only (`workflow_dispatch`) — a push or commit starts nothing. |
+| `.github/workflows/ci.yml` | 5 | same trigger change for the decompilation CI. |
+| `.github/workflows/port.yml` | 4 | same trigger change for the port release CI. |
+| `.github/workflows/web.yml` | 41 | hand-only trigger, GitHub Pages deployment removed (uploads a build artifact); `#` ledger markers. |
+| `.gitignore` | 26 | fork ignores `build/`, `release/`, `dumped/`, CodeGraph and tool caches; tracks the two runtime sheets. |
+| `Source/MapRenderer.cpp` | 21 | water-tile flag in `DrawLeftSide` (`PortWorld3D::IsWaterLidTile`), 2D tiles skipped in TPP (`PortFrame3D::SkipsWorld2D`). |
+| `Source/Ped.cpp` | 4 | `PortTwinStick::FreeAimAngle` — the player's shot follows the aimed camera. |
+| `Source/TileAnimManager.hpp` | 3 | declaration of `gTileAnimPool` (the bake walks the tile animations). |
+| `Source/Weapon.cpp` | 20 | `PortTwinStick::ShotAngle` at the four fire sites, inside `GTA2_PORT` guards (the decompilation build keeps `GetRotation()`). |
+| `port/android/app/build.gradle.kts` | 39 | quoted prefix-map flags (a `GTA 2` path with a space) and the 3D `assets` staged into the APK. |
+| `port/packaging/appimage.sh` | 2 | copies the built `assets/` tree beside `usr/bin/reg2` in the AppImage. |
+| `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | 2 | installs `build/assets` to `/app/bin/assets` beside the binary. |
+| `port/packaging/linux_packages.sh` | 2 | copies `assets/` into the portable tarball next to `bin/reg2`. |
+| `port/packaging/macos_app.sh` | 2 | copies `assets/` into `reG2.app/Contents/MacOS/` next to the executable. |
+| `port/packaging/windows_zip.sh` | 2 | copies `assets/` into the Windows zip next to `reg2.exe`. |
+| `port/resources/prompts_atlas.py` | 14 | arrow prompt cells for the pause legend (turn 312). |
+| `port/resources/prompts_colour.png` | binary | the prompt atlas image extended with the arrow cells (turn 312). |
+| `port/src/city_map.cpp` | 69 | pause-menu map integration (focus/keys/legend bounds). |
+| `port/src/fire_smoke.cpp` | 28 | 3D/TPP hooks for the fire smoke layer. |
+| `port/src/frame_loop.cpp` | 114 | frame pacing / 3D frame hooks (`sSwapWaits` and the 3D provider path). |
+| `port/src/frame_loop.hpp` | 4 | declarations for the frame-loop hooks. |
+| `port/src/gun_fx.cpp` | 43 | 3D gun effects hooks (3D quads, casings, muzzle flash). |
+| `port/src/menu.hpp` | 32 | declarations for the pause-menu API used by the 3D/pause modules. |
+| `port/src/minimap.hpp` | 9 | declarations for the map focus keys / waypoint. |
+| `port/src/pause_menu.cpp` | 137 | pause-menu hooks for the full-screen tabs and the map page. |
+| `port/src/prompts.cpp` | 18 | prompt atlas lookups for the new arrow cells. |
+| `port/src/prompts.hpp` | 8 | declarations for the prompt atlas entries. |
+| `port/src/shot_flash.cpp` | 37 | 3D shot-flash hooks. |
+| `port/src/twin_stick.hpp` | 10 | declarations of the 3D twin-stick/aim functions. |
+
 Each of these files has a comment `reG2-3D (docs-3d/UPSTREAM-3D.md): …` at the change site — `--check` ensures that
 no hunk is left without a marker.
 
-## New fork files (87) — the 3D layer is in `Source/3D/`; the pause-menu header is in `port/src/` (turn 300)
+## New fork files (90) — the 3D layer is in `Source/3D/`; the pause-menu header is in `port/src/` (turn 324)
 
 At turn 251 every source file we wrote was moved from `port/src/` and `port/renderer/` into **`Source/3D/`**
 (37 files, one flat folder) and listed in `port/cmake3d.cmake`: the game-side files are added to `gta2`
@@ -115,7 +145,7 @@ fail depth, `FreeToDepth`, `EndCmd`, `port_InVehicle`, `GetCameraModePed`, the f
 - `options3d.cpp/.hpp`, `ped_looks.hpp`, `testapi.cpp/.hpp`, `tpphud.cpp/.hpp`.
 
 Build and tools: `port/cmake3d.cmake`, `compat/src/crash_report.cpp/.hpp`, `tools/` (`atlas/`, `cars/`, `models/` + `blender/`, `audit/`, `repo/`, and `build3d.sh` at the top — see `tools/README.md`),
-`assets/` (models, runtime sheets `car.rgba`/`ped.rgba`, specs), `docs-3d/` (this documentation). The local working
+`assets/` (models, runtime sheets `details.rgba`/`veg.rgba`, specs), `.gitattributes`, `.vscode/` (portable settings/MCP), `docs-3d/` (this documentation). The local working
 directory `dumped/` and custom atlas pages are not part of the repository (`.gitignore`).
 
 ## What we deliberately do not touch

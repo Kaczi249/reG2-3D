@@ -37,6 +37,8 @@ NAME=reG2-linux-$ARCH
 D=$T/$NAME
 mkdir -p "$D/licenses"
 cp -a "$S" "$D/bin"
+# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside bin/reg2
+[ -d "$B/assets" ] && cp -a "$B/assets" "$S/assets"
 cp "$HERE/linux/reg2" "$D/reg2"
 chmod 755 "$D/reg2"
 cp "$README" "$D/README.md"

@@ -10,7 +10,7 @@ Thanks to this there is no longer any need to plan the test run in advance throu
 ## Launching
 
 ```sh
-REG2_3D_API=4599 ../reG2-3D/build/reg2 &
+REG2_3D_API=4599 ../reG2-3D/release/release-linux/reg2 &
 ```
 
 The game writes to the log `[testapi] listening on 127.0.0.1:4599`. The socket works independently of the view — also in classic
@@ -19,7 +19,7 @@ top-down (2D), so `view tpp` can be sent from any place.
 ## Python client
 
 ```python
-import sys; sys.path.insert(0, 'tools')
+import sys; sys.path.insert(0, 'tools/audit')
 from gameapi import Game
 
 with Game(4599) as g:

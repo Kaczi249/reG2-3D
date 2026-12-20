@@ -1,44 +1,56 @@
 diff --git a/Source/Weapon.cpp b/Source/Weapon.cpp
-index fd577bd19..1013d8e4f 100644
+index fd577bd19..f87ce1be1 100644
 --- a/Source/Weapon.cpp
 +++ b/Source/Weapon.cpp
-@@ -288,7 +288,8 @@ void Weapon::flamethrower()
+@@ -288,7 +288,12 @@ void Weapon::flamethrower()
      Fix16 cam_y = mpPed->get_cam_y();
      Fix16 cam_z = mpPed->get_cam_z();
  
--    ped_rot = mpPed->GetRotation();
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
++#if defined(GTA2_PORT)
 +    ped_rot = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
++#else // reG2-3D: upstream build keeps the decompiled rotation
+     ped_rot = mpPed->GetRotation();
++#endif
  
      ped_velocity = mpPed->GetVelocityVector();
  
-@@ -337,7 +338,8 @@ void Weapon::shotgun()
+@@ -337,7 +342,12 @@ void Weapon::shotgun()
          Fix16 x = mpPed->get_cam_x();
          Fix16 y = mpPed->get_cam_y();
          Fix16 z = mpPed->get_cam_z();
--        ped_rotation = mpPed->GetRotation();
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
++#if defined(GTA2_PORT)
 +        ped_rotation = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
++#else // reG2-3D: upstream build keeps the decompiled rotation
+         ped_rotation = mpPed->GetRotation();
++#endif
          vector = mpPed->GetVelocityVector();
          SetShotFired(true);
          if (!mbTargetHit)
-@@ -404,7 +406,8 @@ void Weapon::pistol()
+@@ -404,7 +414,12 @@ void Weapon::pistol()
              Fix16 x = mpPed->get_cam_x();
              Fix16 y = mpPed->get_cam_y();
              Fix16 z = mpPed->get_cam_z();
--            pedRot = mpPed->GetRotation();
 +            // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
++#if defined(GTA2_PORT)
 +            pedRot = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
++#else // reG2-3D: upstream build keeps the decompiled rotation
+             pedRot = mpPed->GetRotation();
++#endif
              velocity = mpPed->GetVelocityVector();
              FromPolar_41E210_sin_table(offset, kFP16Quarter_706CF4, pedRot);
              Fix16 xx = x + offset.x;
-@@ -463,7 +466,8 @@ void Weapon::dual_pistol()
+@@ -463,7 +478,12 @@ void Weapon::dual_pistol()
          Fix16 x = mpPed->get_cam_x();
          Fix16 y = mpPed->get_cam_y();
          Fix16 z = mpPed->get_cam_z();
--        ped_rotation = mpPed->GetRotation();
 +        // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
++#if defined(GTA2_PORT)
 +        ped_rotation = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
++#else // reG2-3D: upstream build keeps the decompiled rotation
+         ped_rotation = mpPed->GetRotation();
++#endif
          vector3 = mpPed->GetVelocityVector(); // not used, but required to match
  
          vector2.FromPolar_41E210(kFP16Quarter_706CF4, ped_rotation);

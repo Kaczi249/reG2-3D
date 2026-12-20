@@ -1,0 +1,13 @@
+diff --git a/port/packaging/appimage.sh b/port/packaging/appimage.sh
+index e67d00455..9fd9269a1 100755
+--- a/port/packaging/appimage.sh
++++ b/port/packaging/appimage.sh
+@@ -15,6 +15,8 @@ llvm-strip --strip-all -R .comment -o "$A/usr/bin/reg2" "$B/reg2"
+ llvm-strip --strip-unneeded -R .comment -o "$A/usr/lib/libopenal.so.1" "$B/libopenal.so.1"
+ chmod 755 "$A/usr/bin/reg2"
+ chmod 644 "$A"/usr/lib/*
++# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside usr/bin/reg2
++[ -d "$B/assets" ] && cp -r "$B/assets" "$A/usr/bin/assets"
+ 
+ printf '#!/bin/sh\nexec "$(dirname "$(readlink -f "$0")")/usr/bin/reg2" "$@"\n' > "$A/AppRun"
+ chmod 755 "$A/AppRun"

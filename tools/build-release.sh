@@ -32,6 +32,10 @@ build_windows() {
     TREE="$FORK/build/build-windows"
     PATH="$TOOLS/llvm-mingw/bin:$PATH"
     export PATH
+    if [ -f "$TREE/CMakeCache.txt" ] && ! grep -Fqx "CMAKE_HOME_DIRECTORY:INTERNAL=$FORK/port" "$TREE/CMakeCache.txt"; then
+        echo "[build-release] $TREE was configured for another checkout; removing it"
+        rm -rf "$TREE"
+    fi
     if [ ! -f "$TREE/CMakeCache.txt" ]; then
         cmake -S "$FORK/port" -B "$TREE" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
             -DCMAKE_TOOLCHAIN_FILE="$FORK/port/toolchain-mingw64-clang.cmake" \

@@ -17,7 +17,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 
 ## Hooks: what reG2-3D changes in existing upstream files
 
-The full register (44 modified upstream files at turn 300, every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
+The full register (56 modified upstream files at turn 324 — `python3 tools/repo/upstream_report.py` prints the current list — every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
 [`UPSTREAM-3D.md`](UPSTREAM-3D.md); it is guarded by `python3 tools/repo/upstream_report.py --check`. The rule: **new
 code = a file in `Source/3D/`**; we touch an upstream file only where a hook must be in the middle (and then the
 change is usually 1–4 lines). A full tour of GTA III's camera (hez-gta-re3) and what of it would fit here is in
@@ -27,8 +27,8 @@ Summary by area:
 
 | area | upstream files | what was added |
 | --- | --- | --- |
-| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp` | 2 calls in `Hud::DrawGui` (TPP frame, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`) |
-| build | `port/CMakeLists.txt` | `include(port/cmake3d.cmake)` for the 3D build, plus both platform source lists for `pause_menu_gta2.cpp` |
+| game code (`Source/`) | `Hud.cpp`, `sprite.cpp`, `Light.hpp`, `MapRenderer.hpp`, `MapRenderer.cpp`, `Ped.cpp`, `TileAnimManager.hpp`, `Weapon.cpp`, `sound_obj.cpp` | 2 calls in `Hud::DrawGui` (TPP frame, agent panel), `HideSprite` in `Sprite::Draw`, **declarations only** of `CollectLightsInArea` and `PortBeginLayer` (implementations in `Source/3D/lights3d.cpp`, `maprenderer3d.cpp`), water flag in `DrawLeftSide`, `PortFrame3D::SkipsWorld2D`, aim angle from `PortTwinStick` (guarded by `GTA2_PORT`, so the upstream decompilation build still compiles), `gTileAnimPool` declaration and 2D/3D sound volume sync |
+| build + packaging | `port/CMakeLists.txt`, `port/packaging/{linux_packages,windows_zip,appimage,macos_app}.sh`, `port/packaging/flatpak/io.github.reG2_project.reG2.yml` | `include(port/cmake3d.cmake)` for the 3D build, both platform source lists for `pause_menu_gta2.cpp`, and every package copies the `assets/` tree (models + runtime sheets) beside the binary |
 | renderer | `gbh_api.cpp`, `gl_renderer.hpp/.cpp`, `gl_funcs.hpp` | capture of bake triangles and the frame light list, 4 accessors + 2 `PortPass3D` calls, 10 GL entry points at the end of the list |
 | port | `day_night.cpp/.hpp`, `lights.cpp/.hpp`, `settings.cpp/.hpp`, `menu.cpp`, `twin_stick.cpp` | source of time-of-day numbers for 3D (`Hour`, `AmbientLevel`, `DaylightAt`, `Lighting*` in `day_night3d.cpp`), `LampPixel`, CHASE CAMERA option, crosshair/movement in 3D |
 | compatibility layer | `main.cpp`, `dinput.cpp`, `pad.cpp`, `port_platform.hpp`, `window.cpp` | Windows crash filter (`crash_report.cpp`), heap-allocated device list + control swap, `REG2_3D_HIDDEN` |
@@ -476,15 +476,20 @@ toolchain must be clang: gcc does not know `-fasm-blocks` / `-fno-autolink`.
 '--no-dependent-libraries'`.
 
 **3D assets (models, runtime sheets and specs) live in `reG2-3D/assets/`** — models in
-`assets/models/{cars,peds,objects,vegetation}/*.glb`, sheets in `assets/atlases/{car,ped}.rgba` and specs in
-`assets/specs/{cars,peds}/`. This is the only place where they are edited: `cmake --build` (`reg2_assets`) copies
-what changed to `<runtime>/assets` (next to the `reg2` binary; `assets/models` and `assets/atlases`) and to
-`../GTA2 DATA/addons` (the folder next to the build, if present). The loader reads `assets/models` or
-`addons/models` recursively, so category subdirectories are transparent.
-The only sheets loaded in the game are `car.rgba` and `ped.rgba`; the remaining authoring atlas pages
-(`car_body*`, `ped_stand*`, `*_lie*`, `code_obj*`, `map_obj*`, `font*`, `user*`, `damage*`) are needed only by
-measurement tools and are regenerated from game data (`REG2_3D_DUMPATLAS` → `tools/atlas/build_atlases.py --out
-"GTA2 DATA/addons/atlases"`). The `dumped/` directory is a local working directory (ignored by git).
+`assets/models/{cars,peds,objects,vegetation,weapons}/*.glb`, the runtime sheets `assets/atlases/{details,veg}.rgba`
+and specs in `assets/specs/{cars,peds}/`. This is the only place where they are edited and (for models, runtime
+sheets and specs) they are tracked by git; `cmake --build` (`reg2_assets`) copies what changed to `<runtime>/assets`
+(next to the `reg2` binary; `assets/models` and `assets/atlases`). The loader reads `assets/models` next to the
+binary, or `<game folder>/addons/models` (and `<data folder>/addons/models` / `assets/models`) recursively, so
+category subdirectories are transparent; copying `assets/` to `<game>/addons` is optional, the release packages
+already carry it beside the binary.
+The runtime sheets the game actually needs are `details.rgba` (`tools/atlas/detail_textures.py`, bumpers) and
+`veg.rgba` (`tools/atlas/veg_atlas.py`, leaf cards). `models3d_draw.cpp` still probes `car.rgba` and `ped.rgba` if
+present, but neither is shipped: cars and peds take their art from the game's own sprite cache (turn 238). The
+remaining authoring atlas pages (`car_body*`, `ped_stand*`, `*_lie*`, `code_obj*`, `map_obj*`, `font*`, `user*`,
+`damage*`) are needed only by measurement tools and are regenerated from game data (`REG2_3D_DUMPATLAS` →
+`tools/atlas/build_atlases.py --out <folder>`; on a reG2 install the game data lives in the per-user `reG2/data`
+folder). The `dumped/` directory is a local working directory (ignored by git).
 
 **All models (cars, peds, trees/bushes) are built by Blender** from measurement data in `assets/specs/`:
 
@@ -559,28 +564,48 @@ its dependencies (`libb2-1`, `libbz2-1`, `libiconv-2`, `liblz4`, `liblzma-5`, `l
 `NOTES.txt` with the rebuild command. The directory contains no intermediate files — after copying `reg2.exe`
 the project must be configured from scratch.
 
+### Moving the checkout to another system / fresh clone
+
+- `.gitattributes` keeps LF line endings for scripts, sources and docs; `.gitignore` no longer hides the tracked
+  runtime sheets. `build/`, `release/` and `.codegraph/` are local build/index trees and are not tracked.
+- Delete `build/` and `release/` when moving between machines/OSes: CMake caches contain absolute paths (and
+  `build/tools/` holds Linux-built cross toolchains). `tools/build3d.sh` and `tools/build-release.sh` notice a
+  CMake cache configured for another checkout and reconfigure from scratch.
+- Required tools: `cmake`, `ninja`, `clang`/`lld` (the repo toolchain), SDL3 ≥ 3.4, `zlib`, `libarchive`, `unshield`,
+  Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
+- After cloning run `git config core.hooksPath tools/repo/git-hooks` (the auto-push post-commit hook is not copied by
+  git) and set `user.name`/`user.email`. The game data (`GTA2 DATA/`) is not in git: copy it, or let the reG2 setup
+  install it into its own `data` folder (`~/.local/share/reG2/data` on Linux, `%APPDATA%\reG2\data` on Windows,
+  `~/Library/Application Support/reG2/data` on macOS) and run with `--data`.
+- VS Code: `.vscode/settings.json`, `.vscode/mcp.json` (CodeGraph server), `.vscode/extensions.json` and
+  `.github/copilot-instructions.md` travel with the repository; paths in the settings are `${workspaceFolder}`
+  relative. The per-user VS Code profile (extensions, Copilot login) is not part of the repo and has to be installed
+  on the other machine.
+
 ## Resources (addons)
 
 ```
 reG2-3D/assets/models/cars/              83 cars (car_NNN.glb) + index.json (tool mapping)
 reG2-3D/assets/models/peds/              3 peds (ped_000/158/316.glb) + ped_index.json
-reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_137.glb (crane mast),
-                                         obj_142.glb + obj_150.glb (crusher), obj_21.glb (roadblock),
-                                         obj_2.glb (concrete wall block), obj_170.glb + obj_255.glb (traffic lights)
+reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_2.glb (concrete wall block), obj_21.glb (roadblock),
+                                         obj_137.glb (crane mast), obj_142.glb + obj_150.glb (crusher),
+                                         obj_170.glb + obj_255.glb (traffic lights) and the prop models built by build_props.py
 reG2-3D/assets/models/vegetation/        3 trees (tree_0..2.glb), 2 bushes (bush_0..1.glb)
-reG2-3D/assets/atlases/car.rgba          car sprite sheet read directly by the 3D renderer
-reG2-3D/assets/atlases/ped.rgba          pedestrian sprite sheet read directly by the 3D renderer
+reG2-3D/assets/models/weapons/           4 weapon models built by tools/models/blender/build_weapon.py
+reG2-3D/assets/atlases/details.rgba      generated detail textures (bumpers), read by the 3D renderer
+reG2-3D/assets/atlases/veg.rgba          leaf-card sheet, read by the 3D renderer
 reG2-3D/assets/specs/cars/               cars.json, car_spec_NNN.json, car_anatomy.json, doors.json, sections_prior.json
 reG2-3D/assets/specs/peds/               ped_spec.json
-build/assets/                              result of `reg2_assets`: models/ (with subdirectories) and atlases/ next to reg2
-GTA2 DATA/addons/                        copy into the game data: models/ (with subdirectories) and atlases/
+release/release-<target>/assets/         result of `reg2_assets`: models/ (with subdirectories) and atlases/ next to reg2
+<game folder>/addons/                    optional copy of models/ and atlases/ next to the game's data/ folder
 ```
 
-The loader reads `addons/` next to `data/` or the runtime `assets/` next to the binary; absent = the game works as
-before (2D sprites). Authoring atlas pages
-(`car_body*`, `ped_stand*`, `*_lie*`, `car_door*`, `damage*`, `code_obj*`, `map_obj*`, `font*`, `user*`)
-and rectangle manifests are generated from game data via `REG2_3D_DUMPATLAS` + `tools/atlas/build_atlases.py` and are
-not kept in the repository (the `assets/atlases` directory apart from the two `.rgba` files is in `.gitignore`).
+The loader reads `assets/` next to the binary, or `addons/` next to `data/`; absent = the game works as before
+(2D sprites). Authoring atlas pages (`car_body*`, `ped_stand*`, `*_lie*`, `car_door*`, `damage*`, `code_obj*`,
+`map_obj*`, `font*`, `user*`) and rectangle manifests are generated from game data via `REG2_3D_DUMPATLAS` +
+`tools/atlas/build_atlases.py` and are not kept in the repository (`assets/atlases` ignores everything except the two
+tracked `.rgba` runtime sheets). A reG2 installation keeps its game data in its own `data` folder, so run the dump
+from there (`reg2 --data <reG2>/data`).
 
 The **player** frame sheet (for viewing / model visualisation, not loaded by the game) is made by
 `python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas` (pixels straight from `REG2_3D_DUMPATLAS`) or
@@ -594,7 +619,8 @@ grid.
 ## Model textures: game sprites through plan UVs
 
 A model carries no textures or images in `.glb`: the top surfaces of cars and characters sample the original game
-sprite through plan UVs (`car.rgba`/`ped.rgba` sheets), while the sides, wheels, glass and steel parts get
+sprite through plan UVs (the car's sprite sheet built from the game's own sprite texture; the shipped runtime sheets are
+`veg.rgba` for leaves and `details.rgba` for bumpers), while the sides, wheels, glass and steel parts get
 material colours from the specification table (the same slots the game uses to paint sprites). Rebuilding a model
 from an existing spec does not require atlases; to re-measure sprites (`tools/cars/cars.py`, `tools/models/modelsheet.py`)
 you need to generate the authoring pages with the command:
@@ -1365,6 +1391,31 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_TRIDBG=x,y,z,r[,filter]` | triangles captured within radius `r` of a point; `filter=1` walls only, `2` downward-facing covers only; each row with the **tile number** (`tile N`) and the cut-out flag |
 | `REG2_3D_TRIDUMP=<file.csv>` | all bake triangles per corner (`vax..vcz,ua..vc,nx,ny,nz,tile,alpha,bake`) — `bake=1` is a surface built by the bake (the game did not draw it), `bake=0` is a triangle from the game itself; for **bake diffs** and UV rule verification |
 
+| `REG2_3D_AIMDBG=1` | log the aim/camera numbers (`[aimdbg]`) for aiming tests |
+| `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) |
+| `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
+| `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
+| `REG2_3D_FLARE=<f>` | lens flare strength in the post pass (default 0.50) |
+| `REG2_3D_FRAMELOG=<file>` | one line per 3D frame with that frame's own pass timings |
+| `REG2_3D_GODRAYS=<f>` | god-ray strength in the post pass (default 0.55) |
+| `REG2_3D_HOLEDBG=1` | per-cell hole/floor fill diagnostics during the bake |
+| `REG2_3D_HOLEVIEW=1` | paint the hole view in the sky shader (debug) |
+| `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
+| `REG2_3D_MOTIONBLUR=<f>` | motion blur strength in the post pass (default 0.65; `0` disables it) |
+| `REG2_3D_NOGAP=1` | bake without the facade-gap repair (A/B) |
+| `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
+| `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default; also shown as `pave` in the debug panel) |
+| `REG2_3D_PAVECELLS=1` | enable the per-cell paving plane in the bake (debug, off by default) |
+| `REG2_3D_NOSPRITETEX=1` | do not upload game sprite textures for models; fall back to the runtime sheets (`car.rgba`/`ped.rgba`) |
+| `REG2_3D_SPIN=<rad/frame>` | scripted yaw turn for tests, exercises every view direction headless |
+| `REG2_3D_SPRITETEX=1` | upload model sprite textures from the game's cache (debug toggle shown in the debug panel) |
+| `REG2_3D_SPRITETEXDBG=1` | log the sprite-texture cache key handed to the loader |
+| `REG2_3D_STATS=1` | bake/draw statistics (drawn/culled batches, timing) |
+| `REG2_3D_TESTBEAM=x,y[,dx,dy]` | one fixed car-headlight-style beam to exercise the lamp shadow pass |
+| `REG2_3D_TESTPEDMODEL=<ped>` | test a ped model by its index in the addons (see also `REG2_3D_TESTCAR`) |
+| `REG2_3D_TESTSMOKE=1` | the player lights up repeatedly (idle smoking animation test) |
+| `REG2_3D_TILEDBG=1` | per-tile batch logging in the world builder |
+
 ### Sprite extractor (`REG2_3D_DUMPATLAS`)
 
 At startup the game scans its own sprite cache (`gTextureCache_15D8->GetSpriteTexture`) for types 1–8:
@@ -1402,8 +1453,8 @@ python tools\build_atlases.py --dump "D:\Games\GTA 2\dumped\atlas" --out "…\ad
 - **2× scaling (Lanczos)** of the `ped_*`, `car_*`, `damage` pages — model textures are made from them; the `font`,
   `user`, `code_obj`, `map_obj` pages stay at 1× as reference material,
 - duplicates (the same artwork under many palettes) are folded once; entries point to the same rectangle,
-- `ped.rgba` / `car.rgba` (loaded by the 3D pass) are written from the base — palette 2, remap 0, at 1×, because a
-  texture above the driver limit will not load at all.
+- the legacy `ped.rgba` / `car.rgba` runtime sheets are still written from the base (palette 2, remap 0, at 1×) if the
+  script is asked to, but they are no longer shipped or needed: cars and peds upload the game's own sprite texture.
 
 **Note:** `addons/atlases/user.png` in the old set has **wrong colours** (faces in sepia, white lettering) — the new
 `atlas_user` from the extractor is correct (verified: the same faces, weapons and fonts in true colours).
@@ -2812,18 +2863,20 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
 ### Model viewer: model folders and the game's sprites (turn 320)
 
 ```
-python3 tools/models/modelviewer.py                 # finds assets/models, else release/release-*/assets/models
-python3 tools/models/modelviewer.py --atlases "GTA2 DATA/addons/atlases"
+python3 tools/models/modelviewer.py                 # models: source assets/models; sprites: reG2 data folder / assets/atlases
+python3 tools/models/modelviewer.py --atlases "<reG2>/data/addons/atlases"
 ```
 
-- `--models` defaults to the first existing of `assets/models`, `release/release-linux/assets/models`,
-  `release/release-windows/assets/models`; the startup line prints which one it used. Every subfolder with `.glb`
-  files becomes a group (cars, peds, vegetation, objects, weapons), labelled for the known ones.
-- `--atlases` (auto-found in `assets/atlases`, `<repo>/../GTA2 DATA/addons/atlases`, `<repo>/GTA2 DATA/addons/atlases`,
-  the release trees, `/tmp/atlases`) is the atlas packed from the game's own sprite dump (`car_body.json` +
-  `car_body*.png`). Each car whose spec `sprite` index is in it gets a sprite card in the info panel — the original
-  art, cropped with `art_box` and served at `/sprite/<group>/<id>.png` (4× nearest PNG). Without an atlas the card
-  stays hidden and the startup line says so.
+- `--models` defaults to the source tree's `assets/models`; the startup line prints which folder it used. Every
+  subfolder with `.glb` files becomes a group (cars, peds, vegetation, objects, weapons), labelled for the known ones.
+- `--atlases` is the atlas packed from the game's own sprite dump (`car_body.json` + `car_body*.png`). Auto-found
+  first in the folder reG2 installs into its own folder as `data`: the per-user reG2 folder
+  (`~/.local/share/reG2` on Linux, `%APPDATA%\reG2` on Windows, `~/Library/Application Support/reG2` on macOS),
+  `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` / `$REG2_3D_ADDONS`, the release trees and the workspace's `GTA2 DATA`; it
+  checks `<root>/addons/atlases`, `<root>/atlases`, `<root>/data/addons/atlases`, `<root>/assets/atlases`, then
+  `assets/atlases` and `/tmp/atlases`. Each car whose spec `sprite` index is in it gets a sprite card in the info
+  panel — the original art, cropped with `art_box` and served at `/sprite/<group>/<id>.png` (4× nearest PNG). Without
+  an atlas the card stays hidden and the startup line says so.
 
 ### Wheels against the body: the check in the generator (turn 323)
 

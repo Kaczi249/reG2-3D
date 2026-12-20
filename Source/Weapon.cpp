@@ -289,7 +289,11 @@ void Weapon::flamethrower()
     Fix16 cam_z = mpPed->get_cam_z();
 
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
+#if defined(GTA2_PORT)
     ped_rot = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
+#else // reG2-3D: upstream build keeps the decompiled rotation
+    ped_rot = mpPed->GetRotation();
+#endif
 
     ped_velocity = mpPed->GetVelocityVector();
 
@@ -339,7 +343,11 @@ void Weapon::shotgun()
         Fix16 y = mpPed->get_cam_y();
         Fix16 z = mpPed->get_cam_z();
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
+#if defined(GTA2_PORT)
         ped_rotation = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
+#else // reG2-3D: upstream build keeps the decompiled rotation
+        ped_rotation = mpPed->GetRotation();
+#endif
         vector = mpPed->GetVelocityVector();
         SetShotFired(true);
         if (!mbTargetHit)
@@ -407,7 +415,11 @@ void Weapon::pistol()
             Fix16 y = mpPed->get_cam_y();
             Fix16 z = mpPed->get_cam_z();
             // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
+#if defined(GTA2_PORT)
             pedRot = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
+#else // reG2-3D: upstream build keeps the decompiled rotation
+            pedRot = mpPed->GetRotation();
+#endif
             velocity = mpPed->GetVelocityVector();
             FromPolar_41E210_sin_table(offset, kFP16Quarter_706CF4, pedRot);
             Fix16 xx = x + offset.x;
@@ -467,7 +479,11 @@ void Weapon::dual_pistol()
         Fix16 y = mpPed->get_cam_y();
         Fix16 z = mpPed->get_cam_z();
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the shot leaves along the crosshair, not the body's lagging facing
+#if defined(GTA2_PORT)
         ped_rotation = PortTwinStick::ShotAngle(mpPed, mpPed->GetRotation());
+#else // reG2-3D: upstream build keeps the decompiled rotation
+        ped_rotation = mpPed->GetRotation();
+#endif
         vector3 = mpPed->GetVelocityVector(); // not used, but required to match
 
         vector2.FromPolar_41E210(kFP16Quarter_706CF4, ped_rotation);

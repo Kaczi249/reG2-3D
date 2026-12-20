@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/web.yml b/.github/workflows/web.yml
-index 80b523d4c..bf8fb96ee 100644
+index 80b523d4c..96b6b7909 100644
 --- a/.github/workflows/web.yml
 +++ b/.github/workflows/web.yml
 @@ -1,11 +1,12 @@
@@ -7,7 +7,7 @@ index 80b523d4c..bf8fb96ee 100644
  
 -# The web build (port/web): the game compiled to WebAssembly and its page, published on GitHub Pages under /play/
 -# from main, with the landing page (port/web/home) at the root; port/** branches build it without publishing.
-+// reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
++# reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
 +# The web build (port/web): the game compiled to WebAssembly, built by hand (workflow_dispatch) only — no push or
 +# pull request starts it, and it publishes nothing: the GitHub Pages deployment this workflow used to end in was
 +# removed from the fork (no deploy job, no pages artifact, no Pages environment).
@@ -15,7 +15,7 @@ index 80b523d4c..bf8fb96ee 100644
  on:
 -  push:
 -    branches: ['main', 'port/**']
-+  // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
++  # reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
    workflow_dispatch:
  
  concurrency:
@@ -33,7 +33,7 @@ index 80b523d4c..bf8fb96ee 100644
 -          cp -R "$RUNNER_TEMP/web/site" "$P/play"
 -
 -      - uses: actions/upload-pages-artifact@v3
-+      // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
++      # reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
 +      - uses: actions/upload-artifact@v4
          with:
 -          path: ${{ runner.temp }}/pages
@@ -51,7 +51,7 @@ index 80b523d4c..bf8fb96ee 100644
 -    steps:
 -      - id: deployment
 -        uses: actions/deploy-pages@v4
-+          // reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
++          # reG2-3D (docs-3d/UPSTREAM-3D.md): ours, see the ledger
 +          name: web-site
 +          path: ${{ runner.temp }}/web/site
 +          if-no-files-found: error

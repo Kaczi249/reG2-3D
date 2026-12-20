@@ -1,7 +1,16 @@
 diff --git a/.gitignore b/.gitignore
-index aaa0943da..c51ea6e69 100644
+index aaa0943da..fc52bdd1a 100644
 --- a/.gitignore
 +++ b/.gitignore
+@@ -23,7 +23,7 @@ Scripts/bin_comp/*og_asm.txt
+ Scripts/bin_comp/*og_asm_post_processed.txt
+ Scripts/bin_comp/*new_asm_post_processed.txt
+ Scripts/bin_comp/pyvenv.cfg
+-.vscode/settings.json
++# reG2-3D (docs-3d/UPSTREAM-3D.md): .vscode/settings.json is tracked (portable CMake settings)
+ .idea
+ cmake-build-debug
+ GTA2_data
 @@ -48,3 +48,27 @@ Source/_tu_harness_tmp*.cpp
  build.log
  /build_port
@@ -26,7 +35,7 @@ index aaa0943da..c51ea6e69 100644
 +/.venv-upscale/
 +/assets/upscale/
 +/assets/upscaled/
-+# Only the two runtime sheets are part of the repo; the rest is regenerated from the game dump
++# The runtime sheets the game loads are part of the repo (details.rgba, veg.rgba); the authoring pages are regenerated from the game dump
 +/assets/atlases/*
-+!/assets/atlases/car.rgba
-+!/assets/atlases/ped.rgba
++!/assets/atlases/details.rgba
++!/assets/atlases/veg.rgba

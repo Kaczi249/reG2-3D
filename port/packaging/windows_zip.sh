@@ -18,6 +18,8 @@ if [ -n "$SYM" ]; then
     cp "$B/reg2.exe" "$SYM/reg2-$ARCH.exe"
 fi
 cp "$B/OpenAL32.dll" "$Z/"
+# reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D models and runtime sheets beside reg2.exe
+[ -d "$B/assets" ] && cp -r "$B/assets" "$Z/assets"
 if [ -f "$P/bin/libEGL.dll" ]; then
     cp "$P/bin/libEGL.dll" "$P/bin/libGLESv2.dll" "$Z/"
 fi

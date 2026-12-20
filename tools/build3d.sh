@@ -37,6 +37,11 @@ if [ "$CLEAN" = "1" ]; then
     rm -rf "$CMAKE_DIR" "$RUNTIME_DIR"
 fi
 
+if [ -f "$CMAKE_DIR/CMakeCache.txt" ] && ! grep -Fqx "CMAKE_HOME_DIRECTORY:INTERNAL=$FORK/port" "$CMAKE_DIR/CMakeCache.txt"; then
+    echo "[build3d] $CMAKE_DIR was configured for another checkout; removing it"
+    rm -rf "$CMAKE_DIR"
+fi
+
 if [ ! -f "$CMAKE_DIR/CMakeCache.txt" ]; then
     echo "[build3d] configure -> $CMAKE_DIR (runtime $RUNTIME_DIR)"
     cmake -S "$FORK/port" -B "$CMAKE_DIR" -G Ninja -DCMAKE_BUILD_TYPE=Release \

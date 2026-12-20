@@ -8779,7 +8779,7 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 ## Open items (merged from NEXT-PLAN.md, turn 264)
 
 The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
-`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 281.
+`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 324.
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
    in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
@@ -8794,7 +8794,9 @@ The user's list from the end of turn 259 with what the sessions since then found
    cut (`bed_bottom`) and cargo arches in the cabbox; `audit_car_models.py` reports only the 8 pre-existing trailer
    overhangs (006, 055, 059, 060, 061, 064, 065, 066).
 6. **OPEN — another sprite pass: details and ornaments per car.** Focus on the bonnets/grilles ("maski"), extract
-   what the sprite draws and give each car its own features. The details must sit on the body (no floating trim) —
+   what the sprite draws and give each car its own features. Partly done since: the window screens taper/split/V-apex
+   (turns 311–314), the end panels and truck windscreen (turn 318), the roof as paint and the wheels clear of the body
+   (turn 323); the per-car ornaments/bonnet details remain. The details must sit on the body (no floating trim) —
    turn 258 removed the belt strip, the measured vent plates and the belt-height mirror box for exactly that reason.
 7. **[DONE — turn 260]** Lacquer: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels × scale,
    `REG2_3D_CARBLUR`) on top of `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
@@ -8813,14 +8815,15 @@ The user's list from the end of turn 259 with what the sessions since then found
 12. **[DONE — turn 260]** TPP map edge: `EnsureOcean` water ring at the level's water height, drawn with the water
     material.
 13. **[DONE — turn 260]** Vehicle sprite above the radar: `NoteTppCar` is skipped for the car the player ped is in.
-14. **OPEN — optimisation and a Vulkan migration assessment.** Plain answer wanted: would Vulkan break the work so
-    far, what would it gain? Renderer is `port/renderer/gl_renderer.cpp` + `Source/3D/pass3d.cpp` (OpenGL 3.3 core
-    through the function table `gl_funcs.hpp`), already batched and shader-driven.
+14. **[DONE — turns 278–323]** Optimisation and a Vulkan migration assessment: the full design, audit and stage
+    log are in [VULKAN-3D.md](./VULKAN-3D.md); the Vulkan backend renders the whole 3D frame (V1–V5, turns 280–292),
+    one renderer at a time (t306), cached assets/shadow maps/readback (t309–t317) and the opt-in shared image (t321).
+    Remaining Vulkan work is tracked under item 21.
 15. **OPEN — what is the top-down engine written in, which libraries can be upgraded?** Game logic is the original
     GTA2 C++ (reG2 decompilation), the port layer is `port/` (SDL3, OpenGL, Enet, SDL3_image, bzip2, zlib,
     libarchive, unshield); check `port/CMakeLists.txt` and `3rdParty/` for pinned versions and list the bumps.
-16. **OPEN — 3D documentation review.** Re-read `STATUS-3D.md`, `README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, update
-    them and check which status lines are still open.
+16. **[DONE — turn 324]** 3D documentation review: `STATUS-3D.md`, `README-3D.md`, `PLAN-3D.md`, `TEST-API.md`,
+    `UPSTREAM-3D.md` and `tools/README.md` checked against the code (paths, runtime sheets, switches, open items).
 17. **[DONE — turn 275]** Windows (llvm-mingw) and Android cross builds: `reg2.exe` (stripped, with OpenAL32,
     ANGLE and the 3D assets) and both APKs built into `release/release-windows` / `release/release-android`; the
     toolchains and libraries live in `build/tools`. Details in the turn 275 section and README-3D.
@@ -8916,7 +8919,7 @@ The user's list from the end of turn 259 with what the sessions since then found
     d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
        glass band on the dome, paint the rest.
 
-27. **OPEN — the car sheet follow-ups (turn 305)**: 26a and 26c are done by the baked sheet (the fender domes and arch
+27. **OPEN — the car sheet follow-ups (turn 305; end panels and nose/tail rows done in turn 318, glass still open)**: 26a and 26c are done by the baked sheet (the fender domes and arch
     lips take the flank panel colour; the shader's 0.90 lacquer is gone); 26b is only partly done (the faces inside
     the end band read the end panel, but a van's rounded tail/nose faces just inside the band still sample the plan
     and show the sprite's rearmost rows as stripes — the old shader mapped them the same way); 26d (glass) is
@@ -8946,6 +8949,10 @@ The user's list from the end of turn 259 with what the sessions since then found
       removed in turn 293 because it made a wall read 5 % darker by day than the floor beside it; the AO and
       `SceneFaceShade` weights stay.
 
+29. **OPEN — lacquer colour and wheel proportions (turn 323, the user's earlier list).** The paint is still lighter and
+    less shaded than the sprite (`REG2_3D_PAINTSHADE` 0.80 measured in sunlight), and the tyre/rim proportions are
+    still to be matched against the art (turn 308/323 fixed the wheel/arch fit, not the look of the rubber/rim).
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -8962,10 +8969,10 @@ The user's list from the end of turn 259 with what the sessions since then found
   slab, do not lower the truck further.
 - **Ledger check reads committed state** (`git diff <merge-base> HEAD`) — run
   `python3 tools/repo/upstream_report.py --check` **after** committing.
-- **Build**: `ninja -C build-cmake reg2` (binary `build/reg2`, assets staged into `build/assets`);
-  `tools/models/blender/build_crane_mast.py` builds `obj_137.glb`; car models are rebuilt with
-  `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb`
-  (loop over all 83, then copy to `build/assets/models/cars/`).
+- **Build**: `sh tools/build3d.sh` (binary `release/release-linux/reg2`, assets copied by `reg2_assets` into
+  `release/release-linux/assets/`); `tools/models/blender/build_crane_mast.py` builds `obj_137.glb`; car models are
+  rebuilt with `blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- assets/specs/cars/car_spec_NNN.json assets/models/cars/car_NNN.glb`
+  (loop over all 83; `reg2_assets` stages them next time).
 - **Hidden runs only**: the user does not want a game window on his desktop — `REG2_3D_HIDDEN=1` with
   `RECOMPLAUNCHER_DATA=/tmp/adump` (its own registry, `skip_frontend`), driven by `tools/audit/gameapi.py`.
 
@@ -11031,3 +11038,45 @@ its wheels sit in the arch openings.
 
 Still open from the user's earlier list: the lacquer colour against the sprite (`REG2_3D_PAINTSHADE` 0.80 measure in
 sunlight) and the wheel proportions (tyre/rim look against the art).
+
+## Turn 324 — repository sync check, GitHub/portability configuration and docs review
+
+The user asked whether the project is synchronized with GitHub and whether the folder can be moved to another machine,
+to prepare the repository configuration for GitHub without performing any GitHub action this turn, and to bring the
+documentation up to date with the code.
+
+- **Sync check**: `git fetch origin` then `rev-list --left-right --count HEAD...origin/main` = `0 0`; working tree
+  clean; `HEAD` = `f766242c1` (t323), no tags, only `main`. All changes from the previous session are committed and
+  pushed. Submodules under `3rdParty/` are uninitialised locally (not needed by `tools/build3d.sh`; only the MSVC
+  decompilation CI checks them out).
+- **GitHub configuration**: `.github/workflows/web.yml` carried `// reG2-3D` ledger comments in YAML — invalid YAML
+  (`PyYAML` failed at line 26); changed to `#` comments, all five workflow files now parse. `Source/Weapon.cpp` called
+  `PortTwinStick::ShotAngle` in four places outside `GTA2_PORT`, so the root decompilation `ci.yml` build failed to
+  compile; each call now has the `#if defined(GTA2_PORT)` guard and the original `mpPed->GetRotation()` fallback.
+  The packaging scripts (`port/packaging/linux_packages.sh`, `windows_zip.sh`, `appimage.sh`, `macos_app.sh`, Flatpak
+  manifest) now copy the built `assets/` tree beside the executable, so GitHub-built packages carry the 3D models and
+  runtime sheets (Android already did). No workflow was triggered, no push made.
+- **Portability**: `.gitattributes` added (LF for scripts/sources/docs, binary markers for `.glb`/`.rgba`/images);
+  `assets/atlases/details.rgba` and `veg.rgba` were ignored by `.gitignore` and untracked — the two sheets the game
+  actually loads — so the ignore rules now name them and they are tracked (the deleted `car.rgba`/`ped.rgba` exceptions
+  removed). `tools/build3d.sh` and `tools/build-release.sh` validate `CMAKE_HOME_DIRECTORY` in an existing
+  `CMakeCache.txt` and drop a build tree configured for another checkout before reconfiguring (moved checkouts no
+  longer fail on absolute paths). `.vscode/settings.json` (repo and parent workspace) uses `${workspaceFolder}`
+  relative paths with the clang/lld toolchain and `GTA2_UPDATE_CHECK=OFF`; `.vscode/mcp.json` now carries the
+  CodeGraph server (matching `.mcp.json`, which the docs already claimed); `extensions.json` recommends the VS Code
+  extensions; `.gitignore` no longer hides the tracked `.vscode/settings.json`.
+- **Model viewer paths** (user note): `modelviewer.py` serves models from the source `assets/models` only, and looks
+  for the sprite atlas first in the folder reG2 installs its files into as `data` (`$GTA2_DIR`,
+  `$RECOMPLAUNCHER_DATA`, `$REG2_3D_ADDONS`, the platform per-user `reG2` folder and its `data`, the release trees and
+  the workspace `GTA2 DATA`; `<root>/addons/atlases`, `<root>/atlases`, `<root>/data/addons/atlases`,
+  `<root>/assets/atlases`), then `assets/atlases` and `/tmp/atlases`. `--atlases` still overrides.
+- **Docs**: `README-3D.md` hooks count/areas, runtime sheets (`details.rgba`/`veg.rgba`, not `car.rgba`/`ped.rgba`),
+  resources list (weapons, full objects list, `release/release-*/assets`), model-viewer section and the 24 switches
+  missing from the switch table (plus `REG2_3D_NOSPRITETEX`/`REG2_3D_TESTBEAM` documented for the first time);
+  `TEST-API.md` launch path and `gameapi` import; `PLAN-3D.md` status; `tools/README.md` (build-release, vulkan/,
+  current car/model/audit files); `UPSTREAM-3D.md` register/patches; this Open items list.
+- **Verified**: all five `.github/workflows/*.yml` parse with PyYAML; `tools/build3d.sh` incremental Linux build OK
+  (`reg2` built); `tools/build-release.sh windows` incremental llvm-mingw build OK; `python3 tools/models/modelviewer.py`
+  resolves `assets/models` and lists 103 models/5 groups; `python3 tools/repo/upstream_report.py --check` passes on the
+  committed state (diffs refreshed in `docs-3d/upstream/`). Moving to another system is documented in the parent
+  `README.md` and `README-3D.md` (copy `GTA2 DATA/`, remove `build/` and `release/`, re-run the hook config).

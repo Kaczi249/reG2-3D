@@ -1,7 +1,8 @@
-# Plan / task queue (reG2-3D) — status as of 2026-12-19, turn 252
+# Plan / task queue (reG2-3D) — status as of 2026-12-20, turn 324
 
-Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/build/reg2` OK, assets synchronised
-(`build3d.sh --target reg2_assets`), the game is stopped. Git repo `reG2-3D` (branch `main`, `origin` =
+Status: build `sh tools/build3d.sh` from `reG2-3D` → `reG2-3D/release/release-linux/reg2` OK, assets copied to
+`release/release-linux/assets` by `reg2_assets`, `git` on `origin/main` (turn 323 was the last pushed commit), the game is stopped.
+The living task list is the "Open items" section at the end of `docs-3d/STATUS-3D.md`. Git repo `reG2-3D` (branch `main`, `origin` =
 https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = CriminalRETeam/gta2_re;
 `main` = 2 commits above `upstream/main`). Turn details: `docs-3d/STATUS-3D.md`.
 
@@ -133,7 +134,7 @@ https://github.com/Kaczi249/reG2-3D, `upstream` = reG2-project/reG2, `gta2re` = 
 ## How to test (without windows — the user does not want them)
 ```
 cd "GTA2 DATA" && DISPLAY=:0 RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
-  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/build/reg2 > /tmp/run.log 2>&1 &
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reg2 > /tmp/run.log 2>&1 &
 ```
 ~33 s start; `tools/audit/gameapi.py` (`Game(4599)`, `view('tpp')`, `tp x y`, `dist`, `yaw`, `hour`, `key`, `shot path`, `state`).
 `/tmp/adump` = test data (symlinks to `GTA2 DATA/{data,player,test,addons}` + its own `gta2_registry.ini`;
@@ -362,3 +363,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `bumper_geometry`, seams/strips/markers above or outside the arch, mud flaps behind the arch, `interior_half` for
   the interior boxes, the Beetle fender clipped, arches for trains and trailers, well drum widened. 83/83 rebuilt, 0
   wheel-check failures, carcheck 83/0.
+
+- 324: repository/config maintenance — confirmed `main` = `origin/main` (f766242c1, clean tree), fixed the invalid
+  `//` comments in `.github/workflows/web.yml` (YAML now parses), guarded the four `PortTwinStick::ShotAngle` calls in
+  `Source/Weapon.cpp` with `GTA2_PORT` so the decompilation CI builds again, tracked the two runtime sheets
+  (`assets/atlases/details.rgba`, `veg.rgba`) in `.gitignore`, added `.gitattributes`, made `build3d.sh` /
+  `build-release.sh` reconfigure a CMake tree moved from another checkout, copied the 3D `assets/` into the Linux,
+  Windows, AppImage, macOS and Flatpak packages, made the VS Code settings/MCP config portable, and updated the
+  model viewer to serve models from source `assets/models` and sprites from the reG2 data folder.

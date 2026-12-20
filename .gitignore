@@ -23,7 +23,7 @@ Scripts/bin_comp/*og_asm.txt
 Scripts/bin_comp/*og_asm_post_processed.txt
 Scripts/bin_comp/*new_asm_post_processed.txt
 Scripts/bin_comp/pyvenv.cfg
-.vscode/settings.json
+# reG2-3D (docs-3d/UPSTREAM-3D.md): .vscode/settings.json is tracked (portable CMake settings)
 .idea
 cmake-build-debug
 GTA2_data
@@ -68,7 +68,7 @@ build.log
 /.venv-upscale/
 /assets/upscale/
 /assets/upscaled/
-# Only the two runtime sheets are part of the repo; the rest is regenerated from the game dump
+# The runtime sheets the game loads are part of the repo (details.rgba, veg.rgba); the authoring pages are regenerated from the game dump
 /assets/atlases/*
-!/assets/atlases/car.rgba
-!/assets/atlases/ped.rgba
+!/assets/atlases/details.rgba
+!/assets/atlases/veg.rgba
