@@ -12119,6 +12119,17 @@ Two complaints from the same car (the Minx, 13):
   under the new options table — each with a real caption; no placeholder left.
 - No code or behaviour changes in this turn.
 
+## Turn 361 — README section back at the repository root (`README-GITHUB.md`)
+
+- **Bug (user report)**: opening the draft on GitHub gave `404` at
+  `.../blob/main/docs-3d/docs-3d/screenshots/menu-settings.png` — GitHub resolves relative image paths from
+  the markdown file's own folder, and the draft sat in `docs-3d/` while its paths (`docs-3d/screenshots/…`)
+  are written relative to the repository root (the place it will be pasted in).
+- **Fix**: `git mv docs-3d/README-GITHUB.md README-GITHUB.md` — now the draft's folder is the root, so the
+  same relative paths work in place and after prepending to `README.md`.
+- References updated in `docs-3d/README-3D.md` (table row `../README-GITHUB.md`), `docs-3d/PLAN-3D.md`.
+- No code or behaviour changes in this turn.
+
 ## Turn 359 — split windscreens audited against the sprites (Stinger and Train Cab get one, six false ones dropped) and the roof is one flat colour from a small patch of the sprite's roof band
 
 **Split windscreens.** The audit found the `carcheck` `post` column was a stub: the test only asked for paint above the

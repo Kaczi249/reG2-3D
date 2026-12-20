@@ -1,6 +1,7 @@
 <!--
   reG2-3D — the section to prepend at the top of the repository README.md (above the reG2 text).
-  Screenshots: docs-3d/screenshots/ (screenshot-1.png, screenshot-2.png, menu-map.png, menu-settings.png).
+  Kept at the repository root so the relative screenshot paths (docs-3d/screenshots/…) work both here
+  and after the text is pasted into README.md.
 -->
 
 # reG2-3D
