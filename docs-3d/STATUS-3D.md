@@ -8908,6 +8908,14 @@ The user's list from the end of turn 259 with what the sessions since then found
     d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
        glass band on the dome, paint the rest.
 
+27. **OPEN — the car sheet follow-ups (turn 305)**: 26a and 26c are done by the baked sheet (the fender domes and arch
+    lips take the flank panel colour; the shader's 0.90 lacquer is gone); 26b is only partly done (the faces inside
+    the end band read the end panel, but a van's rounded tail/nose faces just inside the band still sample the plan
+    and show the sprite's rearmost rows as stripes — the old shader mapped them the same way); 26d (glass) is
+    untouched. Also: the old plan path (`PlanUv`/`PlanRimUv`, the rim/end/class textures, `uPlanPaint`) is still in
+    `models.frag.glsl`/`models3d_draw.cpp` behind `REG2_3D_CARSHEET=0` — drop it once the sheet look is accepted, and
+    stop `UploadSpriteTextures` uploading the four old textures in sheet mode (it still does).
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -10234,3 +10242,47 @@ Clicks outside the map viewport are forwarded to tab selection; map dragging and
 Verification: Linux `gta2` build passed. Hidden 2560x1440 screenshots show the map title, map, legend, and bottom tabs
 in separate regions; right switches to statistics without another Enter, the `BACK` row is absent, and Escape resumes.
 The map viewport ends at `menuTop + 422*scale`, before the tab bar at `menuTop + 430*scale`.
+
+## Turn 305 — the car sprite baked into a texture: uv in the models, one sheet per sprite, the shader only samples
+
+The turn-301 review asked for the sprite texturing to be independent of the fragment shader. It now is: the car
+models carry the uv of the sprite atlas and the renderer builds, once per sprite, the sheet those uv address. The
+shader samples `texture(uSheet, vUv)` like any other textured model — `PlanUv`/`PlanRimUv`, the rim/end/class
+textures and the second paint lacquer are no longer used for a car (`REG2_3D_CARSHEET=0` keeps the old path for an A/B).
+
+**The atlas layout (fixed, shared by the builder and the renderer):** `plan` u [0, .75] v [0, .75) (the sprite's
+picture seen from above), `flank` u [.75, .875] left and [.875, 1] right v [0, .75) (u = the height fraction sill→roof,
+v = along the body), `rear` u [0, .5] and `front` u [.5, 1] v [.75, 1] (u = across the width, v = the height
+fraction). Every region is inset by `PLAN_UV_PAD` / `kSheetPad` = 0.008 so a bilinear tap on an edge stays inside it.
+
+- `tools/models/blender/build_car.py`: `PLAN_UV_REGIONS`, `plan_uv()`, `bake_plan_uv()` — every face of a paint
+  material gets the uv of its region from its rest-pose position and its normal, with the shader's rules read once
+  per face (top faces → plan; a flank face inside the rim band → its side's flank panel; a nose/tail face inside the
+  end band → that end; a flank face inside the outline but past the band → the panel colour; everything else → plan).
+  `forced_panel_uv()` (a `uv_role` face layer set in `add_face`) tags the faces that stand over the sprite's tyres —
+  `add_arch_lips` (now `arch_lip_faces`), `rounded_rail` (truck/bus mudguards) and the Beetle's fenders — so they take
+  the flank panel colour instead of the plan's wheel pixels. The height fraction is capped at the model's own width
+  (`min(top, width)`: a van's roof aerial would otherwise squeeze the body into the bottom 76 % of the flank). The
+  builder writes `1 - v`: the glTF exporter flips V again, so the file carries the atlas v as the renderer samples it.
+- `Source/3D/models3d_draw.cpp`: `BuildCarSheet()` (the atlas: plan = the analysed sprite at its art rect, upscaled
+  and blurred as before; flanks = the rim band by height plus one panel colour per side — the mean of the band's
+  innermost column along the body; ends = the end band by height plus one panel colour per end), `UploadCarSheet()`,
+  `CarSheetTexture()`, `SpriteTex::mSheetId/mSheetScale/mSheetStale/mSheetPlanW/mSheetPlanH/mSheetTop`. The band
+  share of the height is the old shader's `clamp(band*texel/height*3, 0.20, 1.0)`; the `above` fade is the old
+  `smoothstep(0.10, 0.78, t)`. Wheel rows of the sprite (`rowUse`): a strip row whose whole band is much darker than
+  the sprite's median side row is the tyre the sprite drew, not the body's side — it borrows the nearest body row.
+  `Draw`: the sheet replaces the plan texture on unit 0, `uPlanTex = 0`, `uPaint = 0` (the old `noBand` mix and the
+  lacquer branch cannot fire), `uHasTexture = 1`, so a paint face takes the plain `vUv` path and every other material
+  keeps `(-1, -1)` → its `uColour`. `REG2_3D_CARSHEETDBG=1` dumps each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs
+  the band sizes.
+- Verified: all 83 models rebuilt with their uv (`carcheck.py` 83 cars, 0 flagged; `audit_car_models.py` the same 8
+  pre-existing trailer overhangs); `reg2` rebuilt; hidden game at API 4601 with the test car for 0, 11, 36, 42, 46
+  and 68 against `REG2_3D_CARSHEET=0` (same frame, same camera): the arch lips and the fender domes now wear the body's
+  panel colour (was the sprite's tyre), the bonnet/roof show the sprite's own art (the analyser's flat paint with its
+  shading; the shader's 0.90 lacquer is gone), the tail/nose panels are one panel colour above the band instead of
+  the 7-tap stripe, the flank above the band is one panel colour instead of the 25-tap stripes.
+
+What is still open from turn 301's list: the faces of a van/bus tail and nose that lie just inside the end band (the
+rounded rear of the body, further than the band's few texels from the tip) are still mapped to the plan and show the
+sprite's rearmost rows as stripes — the same faces the old shader mapped that way; glass is still a flat tint; and
+the old plan path (shader `PlanUv`/`PlanRimUv`, rim/end/class textures) is still in the code behind the switch.

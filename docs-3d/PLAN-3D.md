@@ -274,3 +274,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 304: direct `BRIEF` / `MAP` / `STATS` content, no visible redundant `BACK` row, menu-font map legend and responsive
   compact map hints; map viewport remains clear of the header and tabs. Hidden 2560x1440 screenshots and Linux build
   verified.
+- 305: the car sprite is baked into a texture the models' own uv address (`build_car.py` `PLAN_UV_REGIONS`/`bake_plan_uv`
+  + `models3d_draw.cpp` `BuildCarSheet`/`CarSheetTexture`), the shader only samples it (`REG2_3D_CARSHEET=0` keeps the
+  old plan path, `REG2_3D_CARSHEETDBG=1` dumps the sheet); arch lips/mudguards take the flank panel colour (no more
+  tyre-coloured fenders), the shader lacquer is gone, flank/end panels are one colour above the band; 83 models rebuilt,
+  carcheck 0 flagged, hidden-game A/B on 0/11/36/42/46/68.

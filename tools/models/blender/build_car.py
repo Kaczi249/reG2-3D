@@ -572,6 +572,26 @@ MATERIAL_COLOURS = {
     "car_chrome_turret": (0.78, 0.80, 0.84),
 }
 bm = bmesh.new()
+# Faces of the parts that stand over the sprite's own tyres (mudguards, arch lips): they take the flank panel's
+# paint instead of the plan or the rim band (see bake_plan_uv / forced_panel_uv).
+uv_role_layer = bm.faces.layers.int.new("uv_role")
+UV_FORCE_PANEL = False
+
+
+class forced_panel_uv(object):
+    """With this, every face added takes the flank panel's own paint: mudguards and arch lips sit over the sprite's
+    tyres, so a plan or a band sample there was the rubber's colour, not the body's."""
+
+    def __enter__(self):
+        global UV_FORCE_PANEL
+        self.previous = UV_FORCE_PANEL
+        UV_FORCE_PANEL = True
+
+    def __exit__(self, *exc):
+        global UV_FORCE_PANEL
+        UV_FORCE_PANEL = self.previous
+
+
 for i, name in enumerate(MATERIALS):
     mat = bpy.data.materials.new(name)
     mat.use_nodes = True
@@ -616,6 +636,7 @@ def add_face(verts, material, outward, smooth=True):
     f = bm.faces.new(clean)
     f.material_index = material
     f.smooth = smooth
+    f[uv_role_layer] = 1 if UV_FORCE_PANEL else 0
     f.normal_update()
     if f.normal.dot(to_blender(outward)) < 0.0:
         f.normal_flip()
@@ -1340,7 +1361,8 @@ def rounded_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, stations=5
         end = min(t, 1.0 - t)
         taper = 0.86 + 0.14 * min(1.0, end / 0.25)
         rows.append((lerp(z0, z1, t), half_x * taper, y_bottom, y_top, top_scale))
-    loft_dome(rows, lambda *_: material, offset_x=offset_x, cap_material=material)
+    with forced_panel_uv():
+        loft_dome(rows, lambda *_: material, offset_x=offset_x, cap_material=material)
 
 
 def lamp_dome(centre, width, height, depth, material, face=-1.0):
@@ -1930,6 +1952,11 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=8, offset=0.004
     if skipped("archlips"):
         return
     flare = max(0.012, width * 0.042)
+    with forced_panel_uv():
+        arch_lip_faces(arches, flare, material, segments, offset, flank)
+
+
+def arch_lip_faces(arches, flare, material, segments, offset, flank):
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     for az, ay, ar in arches:
         if ar <= 0.02:
@@ -2434,7 +2461,8 @@ def build_beetle():
             bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
             y_top = base + body_h * (top_frac - 0.10 * (1.0 - bump))
             stations_f.append((z, 0.006 + half_w * bump, base + body_h * 0.05, y_top, 0.70))
-        loft_dome(stations_f, lambda *_: PAINT, offset_x=offset)
+        with forced_panel_uv():
+            loft_dome(stations_f, lambda *_: PAINT, offset_x=offset)
 
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
@@ -4750,12 +4778,12 @@ for face in bm.faces:
     elif face.material_index == RIM:
         face.material_index = CHROME
 
-# ---- no sprite uv in the model file, but the bumper's own uv ----
-# The renderer projects the game's own sprite onto the car when it draws it (models3d_draw.cpp: PlanUv): the sprite
-# texture, its opaque rectangle and the car's footprint are all read at runtime from the game itself, so nothing of
-# the original art layout is baked into the model. A negative u marks a face no sheet covers.
-# The bumper is the exception: its face has no art of its own (a top-down sprite never drew the bar's front), so it
-# reads our generated rubber texture (tools/detail_textures.py): u across the bar, v up its face from underside to top.
+# ---- the uv layer: the plan atlas for the painted faces, the bumper's own uv for the bars, (-1, -1) elsewhere ----
+# Every face of a paint material gets the uv of the sprite atlas region it samples (bake_plan_uv below): the
+# renderer builds the atlas per sprite from the game's own recoloured sprite (models3d_draw.cpp: BuildCarSheet).
+# A negative u marks a face no sheet covers (glass, trim, chrome, lamps, tyres read their material colour).
+# The bumper is separate: its face has no art of its own (a top-down sprite never drew the bar's front), so it reads
+# our generated rubber texture (tools/detail_textures.py): u across the bar, v up its face from underside to top.
 uv_layer = bm.loops.layers.uv.new("UVMap")
 for face in bm.faces:
     for loop in face.loops:
@@ -4788,6 +4816,101 @@ for island in bumper_islands:
             u = (loop.vert.co.x - x0) / max(1e-4, x1 - x0)
             v = (loop.vert.co.z - z0) / max(1e-4, z1 - z0)
             loop[uv_layer].uv = (u, v)
+
+# ---- the sprite's picture as uv: the plan atlas ----
+# The sprite used to be projected onto the model in the fragment shader (models.frag.glsl: PlanUv/PlanRimUv): every
+# fragment turned the model's own position into a pixel of the sprite and chose the plan, the rim band or the end band
+# by its normal and its depth inside the silhouette there. The model now carries that mapping as uv: the renderer
+# builds one atlas per sprite in a fixed layout from the sprite's pixels and its measured bands
+# (models3d_draw.cpp: BuildCarSheet / CarSheetTexture) and samples it like any other texture. Every face of a paint
+# material is written with the uv of its own region, from its rest-pose position and its normal:
+#   plan   u [0, .75]     v [0, .75]   the sprite's picture seen from above:  x / width + .5,  along
+#   flank  u [.75, .875]  v [0, .75]   the left side:  the height fraction (sill 0 .. roof 1),  along
+#          u [.875, 1]    v [0, .75]   the right side: the same
+#   rear   u [0, .5]      v [.75, 1]   the tail:  x / width + .5,  the height fraction
+#   front  u [.5, 1]      v [.75, 1]   the nose:  the same
+# where along = .5 - z / length. Each region is inset by PLAN_UV_PAD so a bilinear tap on an edge stays inside it.
+# The region choice is the shader's rule read once per face instead of once per fragment: top faces (normal mostly
+# up) and faces well inside the outline read the plan; a flank face inside the silhouette's rim band reads its side's
+# flank panel; a nose/tail face inside the end band reads the end panel; everything else takes the plan.
+PLAN_UV_PAD = 0.008
+PLAN_UV_REGIONS = {
+    "plan": (0.0, 0.0, 0.75, 0.75),
+    "flank_l": (0.75, 0.0, 0.875, 0.75),
+    "flank_r": (0.875, 0.0, 1.0, 0.75),
+    "rear": (0.0, 0.75, 0.5, 1.0),
+    "front": (0.5, 0.75, 1.0, 1.0),
+}
+
+
+def plan_uv(region, fu, fv):
+    """The uv of one point of a region: fu across it, fv along it (both 0..1), inset by PLAN_UV_PAD. The atlas rows
+    run top to bottom (row 0 is the sheet's first row, as the renderer uploads it), while Blender's uv has v = 0 at
+    the bottom and the glTF exporter writes 1 - v, so the returned v is already in the file's own sense."""
+    u0, v0, u1, v1 = PLAN_UV_REGIONS[region]
+    pad = PLAN_UV_PAD
+    return (u0 + pad + (u1 - u0 - 2.0 * pad) * fu, 1.0 - (v0 + pad + (v1 - v0 - 2.0 * pad) * fv))
+
+
+def bake_plan_uv():
+    """Write the plan-atlas uv of every face of a paint material (see PLAN_UV_REGIONS)."""
+    rim = spec.get("rim") or {}
+    band_x = float(rim.get("band_px") or 0.0) * cell_x
+    end_rear_z = float(rim.get("end_rear_px") or 0.0) * cell_z
+    end_front_z = float(rim.get("end_front_px") or 0.0) * cell_z
+    top = max((v.co.z for v in bm.verts), default=0.0)
+    # A van's roof aerial (and the bus's) stands well above the body: the height fraction the atlas layout uses
+    # is the body's, so the model's top is capped at its own width (the renderer does the same: CarSheetTexture).
+    top = min(top, width)
+    if top <= 1e-4 or width <= 1e-4 or length <= 1e-4:
+        return
+    bm.normal_update()
+    for face in bm.faces:
+        if "paint" not in MATERIALS[face.material_index]:
+            continue
+        n = Vector(face.normal)
+        if n.length_squared < 1e-12:
+            continue
+        n.normalize()
+        # Blender's axes are (x, -z model, y model): the model's normal is (x, z, -y) of Blender's.
+        nx, ny, nz = n.x, n.z, -n.y
+        centre = face.calc_center_median()
+        cx, cz = centre.x, -centre.y
+        if face[uv_role_layer] == 1:
+            role = "panel"
+        elif ny > 0.7:
+            role = "plan"
+        elif abs(nx) >= abs(nz) and abs(nx) > 0.15:
+            if 0.5 * width - abs(cx) <= band_x + 0.5 * cell_x:
+                role = "flank"
+            else:
+                # A sideways face well inside the outline: the sprite has no side to give it there, so it takes the
+                # flank panel's own paint (the top of the panel, above the rim band) or, when it leans up, the plan.
+                role = "plan" if ny > 0.55 else "panel"
+        else:
+            band_z = (end_front_z if nz < 0.0 else end_rear_z) + 0.5 * cell_z
+            if 0.5 * length - abs(cz) <= band_z:
+                role = "front" if nz < 0.0 else "rear"
+            else:
+                role = "plan"
+        side_region = "flank_r" if cx > 0.0 else "flank_l"
+        for loop in face.loops:
+            co = loop.vert.co
+            px, py, pz = co.x, co.z, -co.y
+            fx = min(1.0, max(0.0, px / width + 0.5))
+            t = min(1.0, max(0.0, py / top))
+            along = min(1.0, max(0.0, 0.5 - pz / length))
+            if role == "plan":
+                loop[uv_layer].uv = plan_uv("plan", fx, along)
+            elif role == "flank":
+                loop[uv_layer].uv = plan_uv(side_region, t, along)
+            elif role == "panel":
+                loop[uv_layer].uv = plan_uv(side_region, 1.0, along)
+            else:
+                loop[uv_layer].uv = plan_uv(role, fx, t)
+
+
+bake_plan_uv()
 
 def check_mesh():
     """The finished mesh against the invariants the exporter and the renderer rely on. Raises on what would corrupt

@@ -151,6 +151,13 @@ struct SpriteTex
     bool mPaintDone;
     bool mNeedsUpload;
     float mPaintColour[3];
+    // The car sheet (BuildCarSheet): the sprite's picture, its rim band and its end band composed into the atlas
+    // the car models' uv address (tools/models/blender/build_car.py: PLAN_UV_REGIONS). One texture for the whole
+    // body; the shader samples it at vUv like any textured model.
+    GLuint mSheetId;
+    int mSheetScale;
+    bool mSheetStale;
+    float mSheetPlanW, mSheetPlanH, mSheetTop;
 };
 std::vector<SpriteTex> sSpriteTextures;
 std::vector<std::pair<const void*, const void*>> sSpriteUploaded;
@@ -3052,6 +3059,7 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         if (carPaint && !pExisting->mPaintDone)
         {
             pExisting->mPaintDone = true;
+            pExisting->mSheetStale = true;
             float paint[3];
             if (AnalyzeCarSpritePaint(pExisting->mSource, pExisting->mSourceW, pExisting->mSourceH, paint,
                                       &pExisting->mClassSource))
@@ -3101,6 +3109,10 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         failed.mPaintDone = false;
         failed.mNeedsUpload = false;
         failed.mPaintColour[0] = failed.mPaintColour[1] = failed.mPaintColour[2] = 0.0f;
+        failed.mSheetId = 0;
+        failed.mSheetScale = 0;
+        failed.mSheetStale = false;
+        failed.mSheetPlanW = failed.mSheetPlanH = failed.mSheetTop = 0.0f;
         sSpriteTextures.push_back(failed);
         return &sSpriteTextures.back();
     }
@@ -3120,6 +3132,10 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     entry.mPaintDone = false;
     entry.mNeedsUpload = false;
     entry.mPaintColour[0] = entry.mPaintColour[1] = entry.mPaintColour[2] = 0.0f;
+    entry.mSheetId = 0;
+    entry.mSheetScale = 0;
+    entry.mSheetStale = false;
+    entry.mSheetPlanW = entry.mSheetPlanH = entry.mSheetTop = 0.0f;
     if (carPaint)
     {
         float paint[3];
@@ -3226,6 +3242,497 @@ bool CarPaintSample(const void* pKey, float out[3])
     out[1] = pEntry->mPaintColour[1];
     out[2] = pEntry->mPaintColour[2];
     return out[0] + out[1] + out[2] > 0.01f;
+}
+
+// ---- the car sheet: the sprite as the model's own uv addresses it (turn 302) ----
+// The sprite used to be projected onto the car in the fragment shader (models.frag.glsl: PlanUv / PlanRimUv): every
+// fragment turned the model-space position into the sprite's canvas, chose between the plan (the top of the car,
+// which is what the top-down art really draws), the rim band (the pixels just inside the silhouette, the only side
+// the sprite has) and the end band (the nose and the tail), and mixed the paint there. The model file now carries
+// that mapping as uv (tools/models/blender/build_car.py: PLAN_UV_REGIONS) and this builds, once per sprite, the
+// atlas those uv address — the shader samples it at vUv like any other texture, nothing else:
+//   plan   u [0, .75]      v [0, .75)    the sprite's picture seen from above
+//   flank  u [.75, .875]   v [0, .75)    the left side:  u = the height fraction (sill 0 .. roof 1), v = along
+//          u [.875, 1]     v [0, .75)    the right side: the same
+//   rear   u [0, .5]       v [.75, 1]    the tail:      u = across the width,  v = the height fraction
+//   front  u [.5, 1]       v [.75, 1]    the nose:      the same
+// Every region is inset by kSheetPad so a bilinear tap on an edge never reads the next region. The flank and end
+// panels carry the rim band at the sill (the art's own pixels, sharp) and above it the band's innermost pixel
+// averaged along the strip — the panel colour — placed at the band's share of the height the shader used (the
+// band's width in cells over the model's height). The plan is the sprite as AnalyzeCarSpritePaint left it (its flat
+// paint with the shading kept); there is no second lacquer in the shader any more.
+static const float kSheetPad = 0.008f;
+static const float kSheetPlan = 0.75f;
+
+static float SheetClamp(float v, float lo, float hi)
+{
+    return v < lo ? lo : (v > hi ? hi : v);
+}
+
+static float SheetSmooth(float e0, float e1, float x)
+{
+    const float t = SheetClamp((x - e0) / (e1 - e0), 0.0f, 1.0f);
+    return t * t * (3.0f - 2.0f * t);
+}
+
+static unsigned int SheetChannel(unsigned int c, int ch)
+{
+    return (c >> (ch * 8)) & 255u;
+}
+
+static unsigned int SheetPack(const float rgb[3])
+{
+    return (static_cast<unsigned int>(SheetClamp(rgb[2], 0.0f, 255.0f) + 0.5f) << 16) |
+           (static_cast<unsigned int>(SheetClamp(rgb[1], 0.0f, 255.0f) + 0.5f) << 8) |
+           (static_cast<unsigned int>(SheetClamp(rgb[0], 0.0f, 255.0f) + 0.5f) | 0xFF000000u);
+}
+
+static unsigned int SheetMix(unsigned int a, unsigned int b, float t)
+{
+    const float s = SheetClamp(t, 0.0f, 1.0f);
+    float rgb[3];
+    for (int c = 0; c < 3; c++)
+    {
+        const float ca = static_cast<float>(SheetChannel(a, c));
+        const float cb = static_cast<float>(SheetChannel(b, c));
+        rgb[c] = ca + (cb - ca) * s;
+    }
+    return SheetPack(rgb);
+}
+
+static void SheetRect(float u0, float v0, float u1, float v1, int w, int h, int* pX0, int* pY0, int* pX1, int* pY1)
+{
+    *pX0 = static_cast<int>((u0 + kSheetPad) * static_cast<float>(w) + 0.5f);
+    *pY0 = static_cast<int>((v0 + kSheetPad) * static_cast<float>(h) + 0.5f);
+    *pX1 = static_cast<int>((u1 - kSheetPad) * static_cast<float>(w) + 0.5f);
+    *pY1 = static_cast<int>((v1 - kSheetPad) * static_cast<float>(h) + 0.5f);
+    if (*pX1 <= *pX0)
+    {
+        *pX1 = *pX0 + 1;
+    }
+    if (*pY1 <= *pY0)
+    {
+        *pY1 = *pY0 + 1;
+    }
+}
+
+// The builder's fraction inside a region: 0 at its first edge, 1 at its last (inset by kSheetPad, as plan_uv in
+// build_car.py).
+static float SheetFu(int x, int w, float u0, float u1)
+{
+    const float a = (u0 + kSheetPad) * static_cast<float>(w);
+    const float b = (u1 - kSheetPad) * static_cast<float>(w);
+    return (static_cast<float>(x) + 0.5f - a) / (b - a > 1e-4f ? b - a : 1e-4f);
+}
+
+static float SheetFv(int y, int h, float v0, float v1)
+{
+    const float a = (v0 + kSheetPad) * static_cast<float>(h);
+    const float b = (v1 - kSheetPad) * static_cast<float>(h);
+    return (static_cast<float>(y) + 0.5f - a) / (b - a > 1e-4f ? b - a : 1e-4f);
+}
+
+// Bilinear, weighted by alpha so a transparent neighbour does not darken the edge (the upscaled sprite is straight
+// alpha). Returns 0 where nothing is opaque.
+static unsigned int SheetBilinear(const unsigned int* pSrc, int w, int h, float fx, float fy)
+{
+    const float gx = fx - 0.5f;
+    const float gy = fy - 0.5f;
+    const int ix = static_cast<int>(floorf(gx));
+    const int iy = static_cast<int>(floorf(gy));
+    const float tx = gx - static_cast<float>(ix);
+    const float ty = gy - static_cast<float>(iy);
+    const int xs[2] = {ClampInt(ix, 0, w - 1), ClampInt(ix + 1, 0, w - 1)};
+    const int ys[2] = {ClampInt(iy, 0, h - 1), ClampInt(iy + 1, 0, h - 1)};
+    const float ws[4] = {(1.0f - tx) * (1.0f - ty), tx * (1.0f - ty), (1.0f - tx) * ty, tx * ty};
+    float acc[3] = {0.0f, 0.0f, 0.0f};
+    float alpha = 0.0f;
+    for (int k = 0; k < 4; k++)
+    {
+        const unsigned int p = pSrc[static_cast<size_t>(ys[k >> 1]) * static_cast<size_t>(w) +
+                                    static_cast<size_t>(xs[k & 1])];
+        const float a = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
+        for (int c = 0; c < 3; c++)
+        {
+            acc[c] += static_cast<float>(SheetChannel(p, c)) * a * ws[k];
+        }
+        alpha += a * ws[k];
+    }
+    if (alpha <= 1e-3f)
+    {
+        return 0u;
+    }
+    float rgb[3] = {acc[0] / alpha, acc[1] / alpha, acc[2] / alpha};
+    return (SheetPack(rgb) & 0x00FFFFFFu) |
+           (static_cast<unsigned int>(SheetClamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24);
+}
+
+// One texel of a flank panel: the rim band at the sill (the strip's columns by the height fraction), the band's
+// innermost column averaged along the body above it — the shader's 25 taps (weights 5 / 2 / 1 over ±1..3 and
+// ±5..20 rows), faded in with the same smoothstep.
+static unsigned int FlankTexel(const SpriteTex& e, int side, int row, float t, float span, int row0, int row1,
+                               const std::vector<int>& rowUse, unsigned int panelColour, unsigned int paint)
+{
+    if (e.mRimColumns <= 0 || e.mRimW <= 0 || e.mRimSource.empty())
+    {
+        return paint;
+    }
+    const int band = e.mRimColumns;
+    const size_t stride = static_cast<size_t>(e.mRimW);
+    // `row` is the sprite row this texel stands for; the wheel rows of the sprite are the tyres, not the body's
+    // side, so they read the nearest body row of the strip instead (rowUse).
+    const int bodyRow = rowUse[static_cast<size_t>(ClampInt(row, row0, row1 - 1) - row0)];
+    const float tb = SheetClamp(t / span, 0.0f, 1.0f);
+    const int k = ClampInt(static_cast<int>(tb * static_cast<float>(band - 1) + 0.5f), 0, band - 1);
+    unsigned int c = e.mRimSource[static_cast<size_t>(bodyRow) * stride + static_cast<size_t>(side * band + k)];
+    c = (c & 0x00FFFFFFu) | 0xFF000000u;
+    if (t <= span)
+    {
+        return c;
+    }
+    // Above the band the panel is one colour for the whole side (the mean of the band's innermost column along the
+    // body): averaging the strip row by row left the sprite's windows and doors smeared up the flank as vertical
+    // stripes.
+    const float above = SheetClamp((t - span) / (1.0f - span > 1e-4f ? 1.0f - span : 1e-4f), 0.0f, 1.0f);
+    return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
+}
+
+// One texel of a nose/tail panel: the end band at the sill (the strip's rows by the height fraction, one column per
+// sprite column), above it the deepest band row averaged over 7 columns — the shader's end smoothing.
+static unsigned int EndTexel(const SpriteTex& e, int front, int col, float t, float span, unsigned int panelColour,
+                             unsigned int paint)
+{
+    const int band = front ? e.mEndFront : e.mEndRear;
+    const int base = front ? e.mEndRear : 0;
+    if (band <= 0 || e.mEndH <= 0 || e.mEndSource.empty())
+    {
+        return paint;
+    }
+    const size_t stride = static_cast<size_t>(e.mSourceW);
+    const float tb = SheetClamp(t / span, 0.0f, 1.0f);
+    const int k = ClampInt(static_cast<int>(tb * static_cast<float>(band - 1) + 0.5f), 0, band - 1);
+    unsigned int c = e.mEndSource[static_cast<size_t>(base + k) * stride + static_cast<size_t>(col)];
+    c = (c & 0x00FFFFFFu) | 0xFF000000u;
+    if (t <= span)
+    {
+        return c;
+    }
+    // Above the band one panel colour for the whole nose or tail (the mean of the band's deepest row across the
+    // width): the 7-tap average kept the stripe of the band row all the way up the wall.
+    const float above = SheetClamp((t - span) / (1.0f - span > 1e-4f ? 1.0f - span : 1e-4f), 0.0f, 1.0f);
+    return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
+}
+
+static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, float planH, float modelTop,
+                                               int scale, int* pW, int* pH)
+{
+    *pW = 0;
+    *pH = 0;
+    if (e.mSource.empty() || e.mSourceW <= 0 || e.mSourceH <= 0 || e.mRect[2] <= 0.0f || e.mRect[3] <= 0.0f)
+    {
+        return std::vector<unsigned int>();
+    }
+    const int scaleUsed = scale < 1 ? 1 : scale;
+    const float ax0 = e.mRect[0] * static_cast<float>(e.mSourceW);
+    const float ay0 = e.mRect[1] * static_cast<float>(e.mSourceH);
+    const float aw = e.mRect[2] * static_cast<float>(e.mSourceW);
+    const float ah = e.mRect[3] * static_cast<float>(e.mSourceH);
+    const float fill = kSheetPlan - 2.0f * kSheetPad;
+    int w = static_cast<int>(aw * static_cast<float>(scaleUsed) / fill + 0.999f);
+    int h = static_cast<int>(ah * static_cast<float>(scaleUsed) / fill + 0.999f);
+    // Enough columns in a flank panel for the band at the art's own upscale: a quarter of the sheet width holds
+    // both sides.
+    const float flankShare = 0.125f - 2.0f * kSheetPad;
+    if (e.mRimColumns > 0)
+    {
+        const int wBand = static_cast<int>(static_cast<float>(e.mRimColumns * scaleUsed) / flankShare + 0.999f);
+        if (wBand > w)
+        {
+            w = wBand;
+        }
+    }
+    if (w < 16)
+    {
+        w = 16;
+    }
+    if (h < 16)
+    {
+        h = 16;
+    }
+    float paintRgb[3] = {SheetClamp(e.mPaintColour[0], 0.0f, 1.0f) * 255.0f,
+                         SheetClamp(e.mPaintColour[1], 0.0f, 1.0f) * 255.0f,
+                         SheetClamp(e.mPaintColour[2], 0.0f, 1.0f) * 255.0f};
+    const unsigned int paint = SheetPack(paintRgb);
+    std::vector<unsigned int> out(static_cast<size_t>(w) * static_cast<size_t>(h), paint);
+
+    std::vector<unsigned int> scaled;
+    UpscaleLanczos(&e.mSource[0], e.mSourceW, e.mSourceH, scaleUsed, &scaled);
+    BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
+                     PaintBlurSigma() * static_cast<float>(scaleUsed));
+    const int sw = e.mSourceW * scaleUsed;
+    const int sh = e.mSourceH * scaleUsed;
+
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    // The plan: the sprite's picture seen from above, at the art rect's own scale.
+    SheetRect(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
+    for (int y = y0; y < y1; y++)
+    {
+        const float fv = SheetFv(y, h, 0.0f, kSheetPlan);
+        for (int x = x0; x < x1; x++)
+        {
+            const float fu = SheetFu(x, w, 0.0f, kSheetPlan);
+            const unsigned int c = SheetBilinear(&scaled[0], sw, sh, (ax0 + fu * aw) * static_cast<float>(scaleUsed),
+                                                 (ay0 + fv * ah) * static_cast<float>(scaleUsed));
+            out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                ((c >> 24) & 255u) >= 102u ? (c | 0xFF000000u) : paint;
+        }
+    }
+    const float height = modelTop > 1e-4f ? modelTop : 1.0f;
+    const float texelX = planW > 0.0f ? planW / aw : 0.0f;
+    const float texelZ = planH > 0.0f ? planH / ah : 0.0f;
+    const float spanFlank = SheetClamp(static_cast<float>(e.mRimColumns) * texelX / height * 3.0f, 0.20f, 1.0f);
+    const float spanRear = SheetClamp(static_cast<float>(e.mEndRear) * texelZ / height * 3.0f, 0.20f, 1.0f);
+    const float spanFront = SheetClamp(static_cast<float>(e.mEndFront) * texelZ / height * 3.0f, 0.20f, 1.0f);
+    const int row0 = ClampInt(static_cast<int>(ay0 + 0.5f), 0, e.mSourceH - 1);
+    const int row1 = ClampInt(static_cast<int>(ay0 + ah + 0.5f), row0 + 1, e.mSourceH);
+    const int col0 = ClampInt(static_cast<int>(ax0 + 0.5f), 0, e.mSourceW - 1);
+    const int col1 = ClampInt(static_cast<int>(ax0 + aw + 0.5f), col0 + 1, e.mSourceW);
+
+    // The wheel rows of the sprite are the tyres it drew at the silhouette, not the body's side; a flank texel on
+    // such a row (the fender domes and arch lips of the model sit right over them) reads the nearest body row of
+    // the strip instead (rowUse). A row counts as a wheel row when its whole band is much darker than the sprite's
+    // own side, the median over all rows.
+    std::vector<int> rowUse(static_cast<size_t>(row1 - row0));
+    for (int r = row0; r < row1; r++)
+    {
+        rowUse[static_cast<size_t>(r - row0)] = r;
+    }
+    if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
+    {
+        const int band = e.mRimColumns;
+        std::vector<float> lum(static_cast<size_t>(row1 - row0), 0.0f);
+        for (int r = row0; r < row1; r++)
+        {
+            float acc = 0.0f;
+            for (int side = 0; side < 2; side++)
+            {
+                for (int k = 0; k < band; k++)
+                {
+                    const unsigned int p =
+                        e.mRimSource[static_cast<size_t>(r) * static_cast<size_t>(e.mRimW) +
+                                     static_cast<size_t>(side * band + k)];
+                    acc += 0.299f * static_cast<float>(SheetChannel(p, 0)) +
+                           0.587f * static_cast<float>(SheetChannel(p, 1)) +
+                           0.114f * static_cast<float>(SheetChannel(p, 2));
+                }
+            }
+            lum[static_cast<size_t>(r - row0)] = acc / (2.0f * static_cast<float>(band));
+        }
+        std::vector<float> sorted = lum;
+        std::sort(sorted.begin(), sorted.end());
+        const float median = sorted[sorted.size() / 2];
+        if (median > 8.0f)
+        {
+            const float dark = median * 0.55f;
+            for (int r = row0; r < row1; r++)
+            {
+                if (lum[static_cast<size_t>(r - row0)] >= dark)
+                {
+                    continue;
+                }
+                int lo = r - 1;
+                int hi = r + 1;
+                while (lo >= row0 && lum[static_cast<size_t>(lo - row0)] < dark)
+                {
+                    lo--;
+                }
+                while (hi < row1 && lum[static_cast<size_t>(hi - row0)] < dark)
+                {
+                    hi++;
+                }
+                int pick = r;
+                if (lo < row0)
+                {
+                    pick = hi < row1 ? hi : r;
+                }
+                else if (hi >= row1)
+                {
+                    pick = lo;
+                }
+                else
+                {
+                    pick = (r - lo <= hi - r) ? lo : hi;
+                }
+                rowUse[static_cast<size_t>(r - row0)] = pick;
+            }
+        }
+    }
+    // The panel colour of each side: the mean of the band's innermost column along the body (over the body rows
+    // only — rowUse maps the wheel rows away).
+    unsigned int flankPanel[2] = {paint, paint};
+    if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
+    {
+        const int band = e.mRimColumns;
+        const size_t stride = static_cast<size_t>(e.mRimW);
+        for (int side = 0; side < 2; side++)
+        {
+            float acc[3] = {0.0f, 0.0f, 0.0f};
+            float total = 0.0f;
+            for (int r = row0; r < row1; r++)
+            {
+                const int rr = rowUse[static_cast<size_t>(r - row0)];
+                const unsigned int p = e.mRimSource[static_cast<size_t>(rr) * stride +
+                                                    static_cast<size_t>(side * band + (band - 1))];
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    acc[ch] += static_cast<float>(SheetChannel(p, ch));
+                }
+                total += 1.0f;
+            }
+            if (total > 0.0f)
+            {
+                float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
+                flankPanel[side] = SheetPack(rgb);
+            }
+        }
+    }
+    // The two flank panels: the left side in u [.75, .875], the right in u [.875, 1].
+    static const float kFlankU[2][2] = {{0.75f, 0.875f}, {0.875f, 1.0f}};
+    for (int side = 0; side < 2; side++)
+    {
+        SheetRect(kFlankU[side][0], 0.0f, kFlankU[side][1], kSheetPlan, w, h, &x0, &y0, &x1, &y1);
+        for (int y = y0; y < y1; y++)
+        {
+            const float fv = SheetFv(y, h, 0.0f, kSheetPlan);
+            const int row = ClampInt(static_cast<int>(ay0 + fv * ah), row0, row1 - 1);
+            for (int x = x0; x < x1; x++)
+            {
+                const float t = SheetFu(x, w, kFlankU[side][0], kFlankU[side][1]);
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                    FlankTexel(e, side, row, t, spanFlank, row0, row1, rowUse, flankPanel[side], paint);
+            }
+        }
+    }
+    // The tail in u [0, .5] and the nose in u [.5, 1] of the bottom quarter, each with its own panel colour: the
+    // mean of the end band's deepest row across the width.
+    for (int front = 0; front < 2; front++)
+    {
+        const float u0 = front ? 0.5f : 0.0f;
+        const float u1 = front ? 1.0f : 0.5f;
+        const float span = front ? spanFront : spanRear;
+        const int band = front ? e.mEndFront : e.mEndRear;
+        const int base = front ? e.mEndRear : 0;
+        unsigned int panel = paint;
+        if (band > 0 && e.mEndH > 0 && !e.mEndSource.empty())
+        {
+            float acc[3] = {0.0f, 0.0f, 0.0f};
+            float total = 0.0f;
+            for (int c = col0; c < col1; c++)
+            {
+                const unsigned int p = e.mEndSource[static_cast<size_t>(base + band - 1) *
+                                                        static_cast<size_t>(e.mSourceW) + static_cast<size_t>(c)];
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    acc[ch] += static_cast<float>(SheetChannel(p, ch));
+                }
+                total += 1.0f;
+            }
+            if (total > 0.0f)
+            {
+                float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
+                panel = SheetPack(rgb);
+            }
+        }
+        SheetRect(u0, kSheetPlan, u1, 1.0f, w, h, &x0, &y0, &x1, &y1);
+        for (int y = y0; y < y1; y++)
+        {
+            const float t = SheetFv(y, h, kSheetPlan, 1.0f);
+            for (int x = x0; x < x1; x++)
+            {
+                const float fu = SheetFu(x, w, u0, u1);
+                const int col = ClampInt(static_cast<int>(ax0 + fu * aw), col0, col1 - 1);
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                    EndTexel(e, front, col, t, span, panel, paint);
+            }
+        }
+    }
+    *pW = w;
+    *pH = h;
+    return out;
+}
+
+static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
+{
+    if (!pEntry)
+    {
+        return;
+    }
+    if (pEntry->mSheetId)
+    {
+        gl.glDeleteTextures(1, &pEntry->mSheetId);
+        pEntry->mSheetId = 0;
+    }
+    int w = 0, h = 0;
+    std::vector<unsigned int> pixels = BuildCarSheet(*pEntry, pEntry->mSheetPlanW, pEntry->mSheetPlanH,
+                                                     pEntry->mSheetTop, scale, &w, &h);
+    if (pixels.empty() || w <= 0 || h <= 0)
+    {
+        return;
+    }
+    gl.glGenTextures(1, &pEntry->mSheetId);
+    gl.glBindTexture(GL_TEXTURE_2D, pEntry->mSheetId);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
+    gl.glGenerateMipmap(GL_TEXTURE_2D);
+    SetSpriteTexParams(gl, true);
+#if defined(REG2_VK3D)
+    PortVkModels::RegisterTexture(pEntry->mSheetId, &pixels[0], w, h, PortVkModels::kSpriteMips);
+#endif
+    pEntry->mSheetScale = scale < 1 ? 1 : scale;
+    pEntry->mSheetStale = false;
+    if (getenv("REG2_3D_CARSHEETDBG"))
+    {
+        static int sDump;
+        char path[128];
+        snprintf(path, sizeof(path), "/tmp/carsheet_%03d_%dx%d.rgba", sDump++, w, h);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            fwrite("RGBA", 1, 4, pFile);
+            const unsigned int wh[2] = {static_cast<unsigned int>(w), static_cast<unsigned int>(h)};
+            fwrite(wh, sizeof(wh), 1, pFile);
+            fwrite(&pixels[0], sizeof(unsigned int), pixels.size(), pFile);
+            fclose(pFile);
+        }
+        fprintf(stderr,
+                "[carsheet] %p %dx%d scale %d (plan %.2f x %.2f, top %.3f; rim %d end %d/%d cols, src %dx%d, rect "
+                "%.3f %.3f %.3f %.3f) -> %s\n",
+                pEntry->mKey, w, h, pEntry->mSheetScale, pEntry->mSheetPlanW, pEntry->mSheetPlanH, pEntry->mSheetTop,
+                pEntry->mRimColumns, pEntry->mEndRear, pEntry->mEndFront, pEntry->mSourceW, pEntry->mSourceH,
+                pEntry->mRect[0], pEntry->mRect[1], pEntry->mRect[2], pEntry->mRect[3], path);
+    }
+}
+
+// The car's sheet texture: built once per sprite (and rebuilt when the tier or the car's footprint changes). Null
+// when the sprite cannot be read, and the caller falls back on the old plan path.
+static GLuint CarSheetTexture(const GLFuncs& gl, const void* pKey, float planW, float planH, float modelTop)
+{
+    SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
+    if (!pEntry || pEntry->mSource.empty())
+    {
+        return 0;
+    }
+    if (pEntry->mSheetPlanW != planW || pEntry->mSheetPlanH != planH || pEntry->mSheetTop != modelTop)
+    {
+        pEntry->mSheetPlanW = planW;
+        pEntry->mSheetPlanH = planH;
+        pEntry->mSheetTop = modelTop;
+        pEntry->mSheetStale = true;
+    }
+    const int scale = pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale();
+    if (pEntry->mSheetId == 0 || pEntry->mSheetScale != scale || pEntry->mSheetStale)
+    {
+        UploadCarSheet(gl, pEntry, scale);
+    }
+    return pEntry->mSheetId;
 }
 
 // ---- the walk cycle: a rotation per joint, applied in the joint's own space ----------------
@@ -4620,7 +5127,10 @@ void Draw(const GLFuncs& gl)
                                       0, 1, 1);
                 }
 #endif
-                gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                if (!PortPass3D::VulkanOnly())
+                {
+                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                }
             }
             gl.glBindVertexArray(0);
         }
@@ -4853,19 +5363,49 @@ void Draw(const GLFuncs& gl)
         // The model's own texture comes from the game's memory, not from a shipped sheet: the sprite this body stands
         // in for is looked up through the game's texture cache and uploaded on the spot, so nothing has to be exported
         // and every colour variant works without an asset file. REG2_3D_NOSPRITETEX=1 falls back to the sheets.
+        float modelTop = 0.0f;
+        if (pModel)
+        {
+            for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+            {
+                if (pModel->mMeshes[m].mMax[1] > modelTop)
+                {
+                    modelTop = pModel->mMeshes[m].mMax[1];
+                }
+            }
+        }
+        // A car wears its sprite as a baked sheet (CarSheetTexture): the sprite's picture, its rim band and its end
+        // band composed into one atlas at the uv the model file carries, so the shader only samples a texture. The
+        // old plan path (PlanUv/PlanRimUv in the fragment shader) stays selectable with REG2_3D_CARSHEET=0 for an
+        // A/B look.
+        static const bool sCarSheet = getenv("REG2_3D_CARSHEET") == NULL;
         GLuint sprite = 0;
+        bool carSheet = false;
         if (colorPass)
         {
             if (sPlanTexture && instance.mPlanKey)
             {
-                sprite = SpriteTexture(gl, instance.mPlanKey, 0, true);
+                if (sCarSheet && pModel && pModel->mKind == 0)
+                {
+                    // A van's roof aerial stands well above the body: the height fraction the sheet layout uses is
+                    // the body's, so the model's top is capped at its own width (build_car.py does the same).
+                    const float sheetTop =
+                        instance.mPlanWidth > 0.0f && modelTop > instance.mPlanWidth ? instance.mPlanWidth : modelTop;
+                    sprite = CarSheetTexture(gl, instance.mPlanKey, instance.mPlanWidth, instance.mPlanHeight,
+                                             sheetTop);
+                    carSheet = sprite != 0;
+                }
+                if (!carSheet)
+                {
+                    sprite = SpriteTexture(gl, instance.mPlanKey, 0, true);
+                }
             }
             else if (sSpriteTexture && instance.mSpriteKey)
             {
                 sprite = SpriteTexture(gl, instance.mSpriteKey);
             }
         }
-        const bool planActive = sprite && instance.mPlanKey;
+        const bool planActive = sprite && instance.mPlanKey && !carSheet;
         gl.glUniform1f(uPlanTex, planActive ? 1.0f : 0.0f);
         const GLuint classTex = planActive ? FindSpriteClass(instance.mPlanKey) : 0;
         gl.glActiveTexture(GL_TEXTURE0 + 10);
@@ -4897,17 +5437,6 @@ void Draw(const GLFuncs& gl)
         // material loop picks which materials are paint.
         float planRect[4] = {0.0f, 0.0f, 0.0f, 0.0f};
         float planTexel[2] = {0.0f, 0.0f};
-        float modelTop = 0.0f;
-        if (pModel)
-        {
-            for (size_t m = 0; m < pModel->mMeshes.size(); m++)
-            {
-                if (pModel->mMeshes[m].mMax[1] > modelTop)
-                {
-                    modelTop = pModel->mMeshes[m].mMax[1];
-                }
-            }
-        }
         if (planActive)
         {
             FindSpriteTexture(instance.mPlanKey, nullptr, planRect, planTexel);
@@ -4915,7 +5444,16 @@ void Draw(const GLFuncs& gl)
         gl.glUniform4f(uPlanRect, planRect[0], planRect[1], planRect[2], planRect[3]);
         gl.glUniform2f(uPlanTexel, planTexel[0], planTexel[1]);
         gl.glUniform3f(uPlanSize, instance.mPlanWidth, instance.mPlanHeight, modelTop);
-        gl.glUniform3f(uPaint, instance.mCarColours[0][0], instance.mCarColours[0][1], instance.mCarColours[0][2]);
+        // With the sheet the paint is in the texture (AnalyzeCarSpritePaint flattened the sprite's paint already):
+        // uPaint stays zero so neither the old no-band mix nor the shader lacquer touches the sampled texel.
+        if (carSheet)
+        {
+            gl.glUniform3f(uPaint, 0.0f, 0.0f, 0.0f);
+        }
+        else
+        {
+            gl.glUniform3f(uPaint, instance.mCarColours[0][0], instance.mCarColours[0][1], instance.mCarColours[0][2]);
+        }
         // The body's dents: the game's own damage bits name the corner that was hit (CarDeltaBitsEnum:
         // BottomRightDamage_2 = front-left, BottomLeftDamage_3 = front-right, TopRightDamage_1 = rear-left,
         // TopLeftDamage_0 = rear-right) and `damage` is how hard the car has been hit in total. The bits are the
@@ -5559,7 +6097,10 @@ void Draw(const GLFuncs& gl)
             }
 #endif
             const int before = dbg ? (int)gl.glGetError() : 0;
-            gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+            if (!PortPass3D::VulkanOnly())
+            {
+                gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+            }
             if (dbg)
             {
                 const int after = (int)gl.glGetError();
@@ -5652,7 +6193,10 @@ void Draw(const GLFuncs& gl)
                             CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
                         }
 #endif
-                        gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+                        if (!PortPass3D::VulkanOnly())
+                        {
+                            gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
+                        }
                     }
                     gl.glUniform1f(uAttach, 0.0f);
                 }
@@ -5723,7 +6267,10 @@ void Draw(const GLFuncs& gl)
                                       0, 1);
                 }
 #endif
-                gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                if (!PortPass3D::VulkanOnly())
+                {
+                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                }
             }
             gl.glDepthMask(GL_TRUE);
             gl.glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
@@ -5801,7 +6348,10 @@ void Draw(const GLFuncs& gl)
                                           additive ? 1.0f : 0.0f, 1.0f, e.mColour, additive ? 1 : 0, 0, over == 0 ? 1 : 0);
                     }
 #endif
-                    gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                    if (!PortPass3D::VulkanOnly())
+                    {
+                        gl.glDrawArrays(GL_TRIANGLES, 0, 6);
+                    }
                 }
             }
         }

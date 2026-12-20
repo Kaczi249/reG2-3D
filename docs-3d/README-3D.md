@@ -2696,3 +2696,25 @@ matrix multiplied into the joint animation):
   hints stay within the right column. `OPTIONS`/`GAME` pages show the tab/resume controls instead of a blank hint area.
 - Verified with a Linux build and hidden 2560x1440 run: map header and legend stay separate, the full tab bar remains
   visible, right switches directly to statistics, and Escape resumes.
+
+## Turn 305: the car sprite as a baked texture and the model's own uv (`REG2_3D_CARSHEET`)
+
+The car no longer projects the sprite in the fragment shader. Every face of a paint material in `car_NNN.glb` carries
+the uv of the sprite atlas region it samples, and the renderer builds one **car sheet** per sprite from the game's own
+recoloured sprite; the shader samples it at `vUv` like any textured model (`uPlanTex = 0`, `uPaint = 0`).
+
+- **Atlas layout** (fixed; `PLAN_UV_REGIONS` in `tools/models/blender/build_car.py`, `kSheetPad`/`kSheetPlan` in
+  `Source/3D/models3d_draw.cpp`), each region inset by 0.008:
+  `plan` u [0, .75] v [0, .75) — the sprite seen from above; `flank` u [.75, .875] (left) and [.875, 1] (right)
+  v [0, .75) — u = the height fraction (sill 0 → roof 1), v = along the body; `rear` u [0, .5] and `front` u [.5, 1]
+  v [.75, 1] — u = across the width, v = the height fraction.
+- **Builder** (`build_car.py`): `bake_plan_uv()` writes the uv of every paint face from its rest-pose position and
+  its normal; `forced_panel_uv()` tags the faces that stand over the sprite's tyres (arch lips, `rounded_rail`
+  mudguards, Beetle fenders) so they take the flank panel colour, not the plan's wheel pixels. The height fraction is
+  `min(model top, model width)` — a roof aerial does not count.
+- **Renderer** (`models3d_draw.cpp`): `BuildCarSheet()` / `UploadCarSheet()` / `CarSheetTexture()` build the sheet —
+  plan = the analysed sprite at its art rect (upscaled, blurred as before); flanks = the rim band by height plus one
+  panel colour per side; ends = the end band by height plus one panel colour per end; strip rows whose band is much
+  darker than the sprite's median side row (the tyres) borrow the nearest body row.
+  `REG2_3D_CARSHEET=0` draws with the old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
+  `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs its size and band columns.
