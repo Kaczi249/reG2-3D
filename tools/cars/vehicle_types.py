@@ -1,6 +1,6 @@
 """The GTA2 vehicle roster: model id -> name, body kind and style, for the model generator.
 
-The names are the retail game's own, from `GTA2 DATA/data/nyc.gci` (the `{Name}` header of each car block, in
+The names are the retail game's own, from `<game folder>/data/nyc.gci` (the folder read by `GTA2_DIR` / `RECOMPLAUNCHER_DATA` or the per-user setup folder) (the `{Name}` header of each car block, in
 `car_model_enum` order; the enum itself lives in `Source/enums.hpp`). The 83 records cover model ids 0..86 with four
 unused slots (9, 15, 20, 43). The body kind is what the Blender builder (`tools/models/blender/build_car.py`) switches on:
 a 1950s sedan, a low sports coupé, a one-box van or bus, a cab-plus-box truck, a pickup, a tank, a trailer, a train...

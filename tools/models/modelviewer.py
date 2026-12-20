@@ -16,6 +16,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
+import _gamedata
 import argparse
 import json
 import os
@@ -39,27 +40,16 @@ MODEL_ROOT = os.path.join(ROOT, "assets", "models")
 
 
 def game_data_roots():
-    """The reG2 install folder and the game data it installs into its own folder as `data` (port/README.md): the
-    environment overrides, the platform's per-user reG2 folder, the release trees and the workspace's GTA2 DATA."""
+    """The reG2 game folders: environment overrides (`$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, `$REG2_3D_ADDONS`)
+    and the per-user folder the first-start setup installs into; no folder next to the repository is assumed."""
     roots = []
-    for name in ("GTA2_DIR", "RECOMPLAUNCHER_DATA", "REG2_3D_ADDONS"):
+    for name in ("REG2_3D_ADDONS",):
         value = os.environ.get(name)
         if value:
             roots.append(value)
-    home = os.path.expanduser("~")
-    if os.name == "nt":
-        base = os.environ.get("APPDATA") or os.path.join(home, "AppData", "Roaming")
-        roots.append(os.path.join(base, "reG2"))
-    elif sys.platform == "darwin":
-        roots.append(os.path.join(home, "Library", "Application Support", "reG2"))
-    else:
-        base = os.environ.get("XDG_DATA_HOME") or os.path.join(home, ".local", "share")
-        roots.append(os.path.join(base, "reG2"))
-        roots.append(os.path.join(home, ".var", "app", "io.github.reG2_project.reG2", "data", "reG2"))
+    roots.extend(_gamedata.game_roots())
     for release in ("release-linux", "release-windows"):
         roots.append(os.path.join(ROOT, "release", release))
-    roots.append(os.path.join(ROOT, os.pardir, "GTA2 DATA"))
-    roots.append(os.path.join(ROOT, "GTA2 DATA"))
     seen = set()
     out = []
     for root in roots:
@@ -1473,8 +1463,8 @@ def main():
     parser.add_argument("--specs", default=DEFAULT_SPECS, help="folder of the specs (assets/specs)")
     parser.add_argument("--atlases", default="",
                         help="folder of the sprite atlas packed from the game's dump (car_body.json + pages); "
-                             "found automatically in the reG2 data folder (<data>/addons/atlases, ...), "
-                             "assets/atlases or /tmp/atlases")
+                             "found automatically in $GTA2_DIR/$RECOMPLAUNCHER_DATA or the per-user reG2 folder "
+                             "(addons/atlases, ...), assets/atlases or /tmp/atlases")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8765)
     parser.add_argument("--no-open", action="store_true", help="do not open the browser automatically")

@@ -376,4 +376,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   builds target `gta2` and prints `release/release-linux/reG23D`, `build-release.sh` strips `reG23D.exe`; packaging
   scripts and launchers mirror the name (`reG23D`, `reG23D-server`), docs/scripts updated; `tools/repo/setup_checkout.sh`
   added for fresh-clone local git settings. Verified Linux + Windows builds, JSON/YAML/shell syntax, upstream ledger.
+- 326: no `GTA2 DATA` assumption anywhere in the repository — the game data folder comes from `$GTA2_DIR`,
+  `$RECOMPLAUNCHER_DATA` or the per-user reG2 folder the first-start setup installs into (Platform paths in
+  `README-3D.md` "Game data folder"); `tools/_gamedata.py` resolves it for the audit scripts and model viewer; docs,
+  tool docstrings and Copilot instructions updated. The repository is opened as `reG2-3D` directly; no parent README.
 

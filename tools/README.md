@@ -24,6 +24,9 @@ python3 tools/audit/audit_textures.py --step 32 --out /tmp/texaudit
 python3 tools/repo/upstream_report.py --check
 ```
 
-The game data is normally in the reG2 install folder (`<reG2>/data`, e.g. `~/.local/share/reG2/data` on Linux); on
-this workspace it can also be the sibling `../GTA2 DATA`. Older notes and the per-tool documentation live in
-`docs-3d/` (paths there are updated to these folders).
+The repository carries no GTA2 game data and does not assume a `GTA2 DATA` folder next to it. On first start the
+game asks for the game folder/installer and installs the data into its own per-user folder (`~/.local/share/reG2/data`
+on Linux, `%APPDATA%\reG2\data` on Windows, `~/Library/Application Support/reG2/data` on macOS). The tools resolve
+the same place from `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA` or the per-user folder (`tools/_gamedata.py`); pass
+`--data`/`--atlases` for an explicit path. Older notes and the per-tool documentation live in `docs-3d/` (paths there
+are updated to these folders).

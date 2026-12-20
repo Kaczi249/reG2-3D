@@ -20,6 +20,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
+import _gamedata
 import argparse
 import os
 import re
@@ -128,7 +129,7 @@ def matched_means(shot3d, shot2d):
 def main():
     parser = argparse.ArgumentParser(description="Compare the colour of the 3D view with the game's top-down view.")
     parser.add_argument("--game", default="../release/release-linux/reG23D", help="the game binary")
-    parser.add_argument("--data", default="../GTA2 DATA", help="working directory (the game data folder)")
+    parser.add_argument("--data", default=None, help="game folder (default: $GTA2_DIR, $RECOMPLAUNCHER_DATA or the per-user reG2 folder)")
     parser.add_argument("--step", type=int, default=32, help="cells between stops when no --cells are given")
     parser.add_argument("--cells", nargs="*", default=None, help="explicit stops as x,y (overrides --step)")
     parser.add_argument("--frames", type=int, default=30, help="frames per stop")
@@ -141,6 +142,9 @@ def main():
     parser.add_argument("--set", action="append", metavar="NAME=VALUE",
                         help="extra environment for the 3D run (a switch being tuned), repeatable")
     args = parser.parse_args()
+    args.data = _gamedata.game_dir(args.data)
+    if not os.path.isdir(args.data):
+        parser.error("game folder not found: %s (set GTA2_DIR or RECOMPLAUNCHER_DATA, or pass --data)" % args.data)
     os.makedirs(args.out, exist_ok=True)
 
     if args.cells:

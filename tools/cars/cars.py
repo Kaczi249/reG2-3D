@@ -4,8 +4,8 @@ For every car the game knows (`car_info`, dumped with `REG2_3D_CARDBG`), the pla
 sprite (`car_body` atlas, scale 2), so the model's outline matches what the top-down view draws, and the wheels, the
 windows and the lamps sit where the game says they do (`front_wheel`, `rear_wheel`, `front_window`, `rear_window`).
 
-    python3 tools/cars/cars.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
-        --out "GTA2 DATA/addons/models/cars"       # writes car_NNN.glb for the cars index.json lists
+    python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
+        --out "$GTA2_DIR/addons/models/cars"       # writes car_NNN.glb for the cars index.json lists
 
 `--only 0,15` does a few; `--check` measures and writes nothing (the plan silhouette against the sprite, as IoU).
 

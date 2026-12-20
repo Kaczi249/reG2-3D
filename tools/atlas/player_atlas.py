@@ -12,7 +12,7 @@ long-sleeved suit, while look 25 is the hero — black T-shirt, bare arms. The r
 under the sprites (`Char::UpdateAnimState` -> `SetRemap`), so the frames are read at remap 25.
 
     python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas --out assets/player-atlas
-    python3 tools/atlas/player_atlas.py --atlases "GTA2 DATA/addons/atlases" --out assets/player-atlas
+    python3 tools/atlas/player_atlas.py --atlases "$GTA2_DIR/addons/atlases" --out assets/player-atlas
 
 Output, in --out:
 

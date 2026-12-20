@@ -3,7 +3,7 @@
 The port has no PNG decoder on purpose: the game never needed one, and the sheets are produced right here in the
 pipeline. Format: b"RGBA", uint32 width, uint32 height, then the rows top first, each pixel R,G,B,A.
 
-    python3 tools/atlas/atlas_to_rgba.py "GTA2 DATA/addons/atlases/car.png" [...]
+    python3 tools/atlas/atlas_to_rgba.py "$GTA2_DIR/addons/atlases/car.png" [...]
 """
 
 import os

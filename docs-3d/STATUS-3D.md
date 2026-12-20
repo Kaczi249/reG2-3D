@@ -11101,3 +11101,22 @@ documentation up to date with the code.
   unchanged; `python3 tools/repo/upstream_report.py --check` passes with 80 modified upstream files (90 fork-added
   upstream files), no upstream file missing.
 
+## Turn 326 — no hardcoded `GTA2 DATA`; game data from env/per-user folder
+
+- **Repository has no game data and assumes no `GTA2 DATA` folder next to it.** The port already resolves its
+  game folder as `--data`, `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, current/executable folder when it holds
+  `data/fstyle.sty`, else the per-user folder the first-start setup fills (`port/setup/setup.cpp::GameFolder`).
+  Added `tools/_gamedata.py` with the same resolution for Python tools; `audit_colour.py`, `audit_map3d.py`,
+  `audit_textures.py` now default `--data` to it (with a clear error if missing), and `modelviewer.py` no longer
+  searches a sibling `GTA2 DATA` (it uses `$GTA2_DIR`, `$RECOMPLAUNCHER_DATA`, `$REG2_3D_ADDONS` and the per-user
+  reG2 folders only).
+- **Docs**: `README-3D.md` gained the "Game data folder" platform table (Linux `~/.local/share/reG2/data`, Windows
+  `%APPDATA%\reG2\data`, macOS `~/Library/Application Support/reG2/data`, Android app storage), all example paths
+  use `$GTA2_DIR`, and the moving/first-start notes explain `--data`/env overrides. `tools/README.md`,
+  `docs-3d/CARS-3D.md`, `docs-3d/UPSTREAM-3D.md`, tool docstrings and `.github/copilot-instructions.md` updated to
+  match; the repository is opened directly as `reG2-3D` (the parent `README.md` was removed by the user and is not
+  referenced).
+- **Verified**: Python compile of `_gamedata.py`, the audit tools, modelviewer and tool docs modules; `--help` shows
+  the env/default help; `_gamedata.game_dir()` follows `GTA2_DIR` and the per-user path; `modelviewer.atlas_roots()`
+  contains no `GTA2 DATA` path; `upstream_report.py --check` unchanged (no upstream files touched this turn).
+

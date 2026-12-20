@@ -33,13 +33,16 @@ The user does **not** want a game window popping up on his desktop: run the game
 background, from the test folder that has its own registry with `skip_frontend`:
 
 ```
-cd "GTA 2/GTA2 DATA" && RECOMPLAUNCHER_DATA=/tmp/adump SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
-  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reG23D > log 2>&1 &
+GAME_DIR="${GTA2_DIR:-${RECOMPLAUNCHER_DATA:-$HOME/.local/share/reG2}}"   # game data folder (the first start fills the per-user one)
+REG2="$(pwd)/release/release-linux/reG23D"
+cd "$GAME_DIR" && SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 "$REG2" > log 2>&1 &
 ```
 
 Wait ~40 s for the API, then drive it with `tools/audit/gameapi.py` (`state`, `tp x,y`, `view tpp`, `yaw`,
 `pitch`, `dist`, `hour h`, `shot <png>`, `env NAME VALUE`, `quit`). Never `pkill` — stop the game by its PID or with
-`gameapi.py quit`.
+`gameapi.py quit`. The repository has no `GTA2 DATA`: use `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` (or `--data`) for
+existing files; otherwise the first start asks for the game folder and installs into the per-user reG2 folder.
 
 Build: `tools/build3d.sh` (tree `build/build-linux`, runtime `release/release-linux` with `reG23D` and `assets/`);
 `tools/build-release.sh linux|windows|android|all` builds the releases into `release/release-<target>` —

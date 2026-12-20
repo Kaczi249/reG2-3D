@@ -401,7 +401,7 @@ used it, `SceneAmbient`, is gone since turn 293 — the 3D view lights with the 
 ```sh
 sudo pacman -S unshield            # required by gta2setup
 tools/build3d.sh                   # CMake -> reG2-3D/build/build-linux, runtime -> reG2-3D/release/release-linux
-cd "../GTA2 DATA" && ../reG2-3D/release/release-linux/reG23D   # desktop binary: reG23D (upstream: reg2)
+./release/release-linux/reG23D     # first start asks for the game files and installs them into the per-user folder
 ```
 
 `tools/build3d.sh` derives paths from its own location (portable checkout), configures `port/` in a separate
@@ -417,9 +417,10 @@ and for Android). Without the headers or the compiler the configure prints
 `reG2-3D: Vulkan 3D backend off (...)` and the tree builds the GL path alone; `CONFIGURE_DEPENDS`/re-running cmake
 picks the backend up once the tools are there. The desktop binary is **`reG23D`** (`reG23D.exe` on Windows, `reG23D.app` in the macOS build); Android keeps
 `libmain.so` for SDLActivity and the web build keeps `reg2.js`/`reg2.wasm` for the page. The runtime `release/release-linux` directory contains only the minimum: `reG23D`, runtime libraries
-(if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/`, so the folder
-above the fork has only code and game data. The build (**and the game**) writes nothing to `GTA2 DATA/` — the game
-data is only read. The same change for a manual CMake:
+(if the build copies them alongside) and `assets/` (`models/`, `atlases/`). Both live in `reG2-3D/` and the folder
+above the fork is not needed. The build writes nothing outside `reG2-3D/`; the game reads the game folder selected by
+`--data` / `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` or its per-user folder (the first start's setup copies the data there;
+see "Game data folder" below) and never edits the source copy. The same change for a manual CMake:
 
 ```sh
 cmake -S port -B build/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
@@ -495,7 +496,7 @@ folder). The `dumped/` directory is a local working directory (ignored by git).
 **All models (cars, peds, trees/bushes) are built by Blender** from measurement data in `assets/specs/`:
 
 ```sh
-python3 tools/models/build_models.py --atlases "../GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json
+python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
 ```
 
 `assets/specs/cars/car_spec_NNN.json`, `assets/specs/peds/ped_spec.json` and `assets/specs/cars/cars.json` are in
@@ -576,13 +577,35 @@ the project must be configured from scratch.
   Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
 - After cloning run `sh tools/repo/setup_checkout.sh`: it sets `core.hooksPath tools/repo/git-hooks` (the auto-push
   hook is not copied by git), adds the `upstream`/`gta2re` remotes and fetches them. It also prints a reminder when
-  `user.name`/`user.email` still have to be set locally (GitHub auth is per machine too). The game data (`GTA2 DATA/`) is not in git: copy it, or let the reG2 setup
-  install it into its own `data` folder (`~/.local/share/reG2/data` on Linux, `%APPDATA%\reG2\data` on Windows,
-  `~/Library/Application Support/reG2/data` on macOS) and run with `--data`.
+  `user.name`/`user.email` still have to be set locally (GitHub auth is per machine too).
+- **Game data** is not in git and a `GTA2 DATA` folder next to the checkout is not assumed. On first start reG2
+  asks for the game folder or installer and copies the data into its own per-user folder (`~/.local/share/reG2/data`
+  on Linux, `%APPDATA%\reG2\data` on Windows, `~/Library/Application Support/reG2/data` on macOS). `--data <folder>`,
+  `$GTA2_DIR` and `$RECOMPLAUNCHER_DATA` override that; the audit tools and the model viewer read the same variables
+  (`tools/_gamedata.py`).
 - VS Code: `.vscode/settings.json`, `.vscode/mcp.json` (CodeGraph server), `.vscode/extensions.json` and
   `.github/copilot-instructions.md` travel with the repository; paths in the settings are `${workspaceFolder}`
   relative. The per-user VS Code profile (extensions, Copilot login) is not part of the repo and has to be installed
   on the other machine.
+
+## Game data folder
+
+The repository contains no GTA2 game data and does not assume a `GTA2 DATA` folder next to it. On the first start
+the game shows its setup, asks for your GTA2 folder (or installer / disc image) and copies the files into its own
+per-user folder, which differs per system:
+
+| system | game folder (contains `data/`) | data folder |
+| --- | --- | --- |
+| Linux | `~/.local/share/reG2/` (or `$XDG_DATA_HOME/reG2/`) | `~/.local/share/reG2/data/` |
+| Windows | `%APPDATA%\reG2\` | `%APPDATA%\reG2\data\` |
+| macOS | `~/Library/Application Support/reG2/` | `~/Library/Application Support/reG2/data/` |
+| Android | the app's own storage (`.../files/game/`) | `.../files/game/data/` |
+
+The port resolves the game folder in this order (`port/setup/setup.cpp`, `GameFolder`): `--data <folder>`, `$GTA2_DIR`,
+`$RECOMPLAUNCHER_DATA`, the current or executable folder when it holds `data/fstyle.sty`, else the per-user folder
+above. The tools (`tools/audit/`, `tools/models/modelviewer.py`) read the same variables and per-user folder through
+`tools/_gamedata.py`. `--data` accepts either the game folder or its `data` folder. A separate test profile can use
+`RECOMPLAUNCHER_DATA=/tmp/adump` with its own registry and data copy.
 
 ## Resources (addons)
 
@@ -598,7 +621,7 @@ reG2-3D/assets/atlases/details.rgba      generated detail textures (bumpers), re
 reG2-3D/assets/atlases/veg.rgba          leaf-card sheet, read by the 3D renderer
 reG2-3D/assets/specs/cars/               cars.json, car_spec_NNN.json, car_anatomy.json, doors.json, sections_prior.json
 reG2-3D/assets/specs/peds/               ped_spec.json
-release/release-<target>/assets/         result of `reg2_assets`: models/ (with subdirectories) and atlases/ next to reg2
+release/release-<target>/assets/         result of `reg2_assets`: models/ (with subdirectories) and atlases/ next to reG23D
 <game folder>/addons/                    optional copy of models/ and atlases/ next to the game's data/ folder
 ```
 
@@ -611,7 +634,7 @@ from there (`reg2 --data <reG2>/data`).
 
 The **player** frame sheet (for viewing / model visualisation, not loaded by the game) is made by
 `python3 tools/atlas/player_atlas.py --dump /tmp/gta2-atlas` (pixels straight from `REG2_3D_DUMPATLAS`) or
-`--atlases "GTA2 DATA/addons/atlases"` → `assets/player-atlas/` (`player_native.png`, `player_labelled.png`,
+`--atlases "$GTA2_DIR/addons/atlases"` → `assets/player-atlas/` (`player_native.png`, `player_labelled.png`,
 `player_anims.png`, `manifest.json`): 158 frames of the `character_1` block (`ped` indices 158..315) **in remap 25
 (`ped_remap_player`) — the player's outfit, black T-shirt with bare arms**; remap 0 is the same character in long
 sleeves, and the `user` sprites are the HUD. The block's patches are animations (`offset` = start,
@@ -629,7 +652,7 @@ you need to generate the authoring pages with the command:
 
 ```sh
 REG2_3D_DUMPATLAS=/tmp/gta2-atlas ./reG23D          # dump the pages from the game
-python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "GTA2 DATA/addons/atlases"
+python3 tools/atlas/build_atlases.py --dump /tmp/gta2-atlas --out "$GTA2_DIR/addons/atlases"
 ```
 
 ### Ped clothing: layers and looks
@@ -724,17 +747,19 @@ frame, sign and housing remain ordinary surfaces. The old model (1008 tri, 1.9 c
 ## Running and testing without a window
 
 ```sh
+GAME="${GTA2_DIR:-$HOME/.local/share/reG2}"   # or --data <game folder>; first start fills the per-user folder
+
 # normally, in a window
-./reG23D --data "/path/to/GTA2 DATA"
+./release/release-linux/reG23D
 
 # dump a 3D frame to a file (RGBA, convert to PNG in tools/audit/rgba_to_png.py)
-REG2_3D_SHOT=/tmp/frame.rgba REG2_3D_SHOT_FRAME=8 ./reG23D --data "…"
+REG2_3D_SHOT=/tmp/frame.rgba REG2_3D_SHOT_FRAME=8 ./release/release-linux/reG23D --data "$GAME"
 python3 tools/audit/rgba_to_png.py /tmp/frame.rgba /tmp/frame.png
 
 # in the background: no window and no sound, with a test script (exits by itself and writes a report)
 SDL_VIDEODRIVER=offscreen SDL_AUDIODRIVER=dummy \
 REG2_3D_SELFTEST=/tmp/selftest.txt \
-./reG23D --data "/path/to/GTA2 DATA"
+./release/release-linux/reG23D --data "$GAME"
 ```
 
 `SDL_AUDIODRIVER=dummy` is necessary — without it SDL keeps pipewire and the game tries to play to the speakers.
@@ -1097,7 +1122,8 @@ and the same share in the time of day (`gLightScale`, `port_SetAmbient`).
 From the level clock (`PortDayNight::Lighting()` → `LevelLighting`) comes only what top-down does not have: the sun,
 the moon and shadows — direction, colour and the sky/ground ambient (`SunForState` in frame3d.cpp). The hour is
 `PortDayNight::Hour()`; with fixed NOON/DUSK the clock stands still (12:00 / 18:50), and `REG2_3D_HOUR` overrides it for tests.
-Note: the real port registry is `~/.local/share/reG2/gta2_registry.ini` (not the copy in `GTA2 DATA`); there sits
+Note: the real port registry is `~/.local/share/reG2/gta2_registry.ini` (or the per-user folder on Windows/macOS; the
+copy in the game folder if you run with `--data`); there sits
 `lighting` (0 NOON, 1 DUSK, 2 DAY-NIGHT CYCLE), `day_length` and `day_start`.
 
 ### Lighting: ambient, headlights, mipmaps (turn 47)
@@ -1483,7 +1509,7 @@ silhouette against the sprite | — |
 Before a model is made, the sprite is broken down into parts — and it is a picture to look at, not to trust:
 
 ```sh
-python3 tools/cars/spritescan.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
+python3 tools/cars/spritescan.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
     --out dumped/parts [--only 0,30]
 ```
 
@@ -1586,9 +1612,9 @@ one `body`. Each section has: `row0`/`row1` (range of artwork rows), `fraction` 
 
 ```sh
 # one sprite
-python3 tools/cars/spritescan.py sections --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --only 50
+python3 tools/cars/spritescan.py sections --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --only 50
 # study of the whole list: aggregates per car type, outliers, montages and the median table (prior) per type
-python3 tools/cars/sprite_study.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
+python3 tools/cars/sprite_study.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
     --out dumped/sprite-study --render --prior-out assets/specs/cars/sections_prior.json
 # what shifted between two detector passes (algorithm tuning)
 python3 tools/cars/sprite_study.py --compare dumped/sprite-study/sections.json /tmp/sections-new.json
@@ -1812,7 +1838,7 @@ Where in the sprite of each of the 83 cars lies the bonnet, windscreen, roof, re
 generated from the measurement (`tools/cars/sprite_study.py anatomy`), not scattered across the code:
 
 ```sh
-python3 tools/cars/sprite_study.py anatomy --atlases "../GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json \
+python3 tools/cars/sprite_study.py anatomy --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
     --out assets/specs/cars/car_anatomy.json --doc docs-3d/CARS-3D.md
 ```
 
@@ -1832,9 +1858,9 @@ Car models are made from **game data + sprite analysis**: measurements from the 
 # 1. car table (once, any TPP pass)
 REG2_3D_CARDBG=cars.json ./reG23D            # ...or $env:REG2_3D_CARDBG="cars.json"; .\reG23D.exe
 # 2. measurement without saving: IoU of the model silhouette (from cars.py) and the sprite
-python3 tools/cars/cars.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars --check
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars --check
 # 3. spec for Blender + build (or the whole set: tools/models/build_models.py)
-python3 tools/cars/cars.py --atlases "GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars \
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars \
     --dump-spec assets/specs/cars
 blender -b --factory-startup --python tools/models/blender/build_car.py -- \
     assets/specs/cars/car_spec_002.json assets/models/cars/car_002.glb
@@ -2008,8 +2034,8 @@ Models are viewed **outside the game**: a numpy rasteriser draws 12 views (8 rot
 and `report.json` collects the measurements. Faster and repeatable than screenshots from the game, it also works without GTA2 data.
 
 ```sh
-python3 tools/models/modelsheet.py --models "GTA2 DATA/addons/models" --out dumped/model-views/rnc2 \
-    --cars assets/specs/cars/cars.json --atlases "GTA2 DATA/addons/atlases"       # --only 0,30,car_060
+python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views/rnc2 \
+    --cars assets/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"       # --only 0,30,car_060
 ```
 
 What it counts: triangles/vertices, dimensions in cells, material share, degenerate triangles, **edges used
@@ -2874,8 +2900,8 @@ python3 tools/models/modelviewer.py --atlases "<reG2>/data/addons/atlases"
 - `--atlases` is the atlas packed from the game's own sprite dump (`car_body.json` + `car_body*.png`). Auto-found
   first in the folder reG2 installs into its own folder as `data`: the per-user reG2 folder
   (`~/.local/share/reG2` on Linux, `%APPDATA%\reG2` on Windows, `~/Library/Application Support/reG2` on macOS),
-  `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` / `$REG2_3D_ADDONS`, the release trees and the workspace's `GTA2 DATA`; it
-  checks `<root>/addons/atlases`, `<root>/atlases`, `<root>/data/addons/atlases`, `<root>/assets/atlases`, then
+  `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` / `$REG2_3D_ADDONS` and the release trees; it checks
+  `<root>/addons/atlases`, `<root>/atlases`, `<root>/data/addons/atlases`, `<root>/assets/atlases`, then
   `assets/atlases` and `/tmp/atlases`. Each car whose spec `sprite` index is in it gets a sprite card in the info
   panel — the original art, cropped with `art_box` and served at `/sprite/<group>/<id>.png` (4× nearest PNG). Without
   an atlas the card stays hidden and the startup line says so.

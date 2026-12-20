@@ -23,6 +23,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
+import _gamedata
 import argparse
 import math
 import os
@@ -217,7 +218,7 @@ def compare(shot3d, shot2d, size=96, window_size=128, scales=ZOOM_RANGE):
 def main():
     parser = argparse.ArgumentParser(description="Compare the 3D top-down view with the game's own at the same cells.")
     parser.add_argument("--game", default="../release/release-linux/reG23D", help="the game binary")
-    parser.add_argument("--data", default="../GTA2 DATA", help="working directory (the game data folder)")
+    parser.add_argument("--data", default=None, help="game folder (default: $GTA2_DIR, $RECOMPLAUNCHER_DATA or the per-user reG2 folder)")
     parser.add_argument("--step", type=int, default=32, help="cells between stops")
     parser.add_argument("--frames", type=int, default=30, help="frames per stop")
     parser.add_argument("--z", type=float, default=2.0, help="waypoint height")
@@ -226,6 +227,9 @@ def main():
     parser.add_argument("--worst", type=int, default=8, help="how many suspicious stops to save side by side")
     parser.add_argument("--keep", action="store_true", help="keep every frame, not only the worst")
     args = parser.parse_args()
+    args.data = _gamedata.game_dir(args.data)
+    if not os.path.isdir(args.data):
+        parser.error("game folder not found: %s (set GTA2_DIR or RECOMPLAUNCHER_DATA, or pass --data)" % args.data)
 
     os.makedirs(args.out, exist_ok=True)
     for name in os.listdir(args.out):

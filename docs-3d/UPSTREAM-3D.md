@@ -177,5 +177,6 @@ directory `dumped/` and custom atlas pages are not part of the repository (`.git
 
 - `Source/` apart from the hooks in the table: the game code stays exactly as upstream decompiled it.
 - upstream `port/` apart from the table: we change the menu, settings and input only where 3D really has to add something.
-- Game assets (`GTA2 DATA/`): we read them, never write outside the `addons/` directory, where our
-  generated models and atlases go.
+- Game assets (the game folder selected by `--data` / `$GTA2_DIR` / `$RECOMPLAUNCHER_DATA` or the per-user folder
+  the setup installs into): we read them, never write outside the `addons/` directory, where our generated models and
+  atlases go.

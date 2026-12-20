@@ -1,6 +1,6 @@
 """Rebuilds every 3D model with Blender from the specs the measuring tools write.
 
-    python3 tools/models/build_models.py --atlases "../GTA2 DATA/addons/atlases" --cars assets/specs/cars/cars.json
+    python3 tools/models/build_models.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json
 
 What it runs, in order:
 

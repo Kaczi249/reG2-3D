@@ -5,9 +5,9 @@ bounds in cells, triangles per material, degenerate triangles, edges that are no
 (holes in the surface), triangles whose winding disagrees with their normals, and — for a car — the plan silhouette
 against the sprite it is meant to stand in for (IoU), the same measure tools/cars/cars.py reports while building.
 
-    python3 tools/models/modelsheet.py --models "GTA2 DATA/addons/models" --out dumped/model-views
-    python3 tools/models/modelsheet.py --models "GTA2 DATA/addons/models" --out dumped/model-views \
-        --only car_000,car_030 --cars assets/specs/cars/cars.json --atlases "GTA2 DATA/addons/atlases"
+    python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views
+    python3 tools/models/modelsheet.py --models "$GTA2_DIR/addons/models" --out dumped/model-views \
+        --only car_000,car_030 --cars assets/specs/cars/cars.json --atlases "$GTA2_DIR/addons/atlases"
 
 Output, in --out:
 

@@ -16,6 +16,7 @@ import os
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
+import _gamedata
 import argparse
 import os
 import subprocess
@@ -25,13 +26,16 @@ import sys
 def main():
     parser = argparse.ArgumentParser(description="Render the whole map in the 3D view and count hole pixels.")
     parser.add_argument("--game", default="../release/release-linux/reG23D", help="the game binary")
-    parser.add_argument("--data", default="../GTA2 DATA", help="working directory (the game data folder)")
+    parser.add_argument("--data", default=None, help="game folder (default: $GTA2_DIR, $RECOMPLAUNCHER_DATA or the per-user reG2 folder)")
     parser.add_argument("--step", type=int, default=32, help="cells between stops")
     parser.add_argument("--frames", type=int, default=5, help="frames per stop")
     parser.add_argument("--out", default="/tmp/audit3d", help="folder for the frames and the report")
     parser.add_argument("--hour", default="12")
     parser.add_argument("--keep", action="store_true", help="keep the PNGs (they are deleted by default)")
     args = parser.parse_args()
+    args.data = _gamedata.game_dir(args.data)
+    if not os.path.isdir(args.data):
+        parser.error("game folder not found: %s (set GTA2_DIR or RECOMPLAUNCHER_DATA, or pass --data)" % args.data)
 
     os.makedirs(args.out, exist_ok=True)
     for name in os.listdir(args.out):
