@@ -1,7 +1,9 @@
+diff --git a/port/src/lights.cpp b/port/src/lights.cpp
+index ad618a906..6472f8c89 100644
 --- a/port/src/lights.cpp
 +++ b/port/src/lights.cpp
-@@ -381,3 +381,20 @@
-     }
+@@ -386,3 +386,20 @@ void Reset()
+     memset(sLampCentres, 0, sizeof(sLampCentres));
  }
  } // namespace PortLights
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the car lamp pixel the 3D models place their lamps from

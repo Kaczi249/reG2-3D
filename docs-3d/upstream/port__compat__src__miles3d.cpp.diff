@@ -1,6 +1,8 @@
+diff --git a/port/compat/src/miles3d.cpp b/port/compat/src/miles3d.cpp
+index 36c63a33b..54856ee12 100644
 --- a/port/compat/src/miles3d.cpp
 +++ b/port/compat/src/miles3d.cpp
-@@ -52,6 +52,7 @@
+@@ -52,6 +52,7 @@ const S32 kMaxSamples = 64;
      X(LPALSOURCESTOP, alSourceStop)                            \
      X(LPALGETSOURCEI, alGetSourcei)                            \
      X(LPALLISTENERF, alListenerf)                              \
@@ -8,30 +10,27 @@
      X(LPALDISTANCEMODEL, alDistanceModel)                      \
      X(LPALGETERROR, alGetError)
  
-@@ -329,12 +330,12 @@
+@@ -329,12 +330,12 @@ Sample3D* S3(H3DSAMPLE h)
      return reinterpret_cast<Sample3D*>(h);
  }
  
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): split the loop setup so a start always re-arms the buffer.
  // Loop points and looping are buffer and source state, set while the source is stopped.
 -void ApplyLoop(Sample3D* s)
--{
++void SetLoopState(Sample3D* s)
+ {
 -    ALint state = AL_STOPPED;
 -    al.alGetSourcei(s->mSource, AL_SOURCE_STATE, &state);
 -    if (state == AL_PLAYING || !s->mFrames)
-+void SetLoopState(Sample3D* s)
-+{
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): an unplayed/empty sample has no loop points to set.
 +    if (!s->mFrames)
      {
          return;
      }
-@@ -348,6 +349,18 @@
-     al.alSourcei(s->mSource, AL_LOOPING, s->mLoopCount == 1 ? AL_FALSE : AL_TRUE);
-     s->mPlaysLeft = s->mLoopCount;
+@@ -350,6 +351,18 @@ void ApplyLoop(Sample3D* s)
      s->mLastOffset = 0;
-+}
-+
+ }
+ 
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): only re-apply loops on a stopped source; starts call SetLoopState directly.
 +void ApplyLoop(Sample3D* s)
 +{
@@ -42,10 +41,12 @@
 +        return;
 +    }
 +    SetLoopState(s);
- }
- 
++}
++
  // OpenAL loops forever: a count of N plays stops looping once the last play has begun.
-@@ -416,6 +429,40 @@
+ void CountLoops()
+ {
+@@ -416,6 +429,40 @@ void Miles3D_SetMasterVolume(S32 volume)
      }
  }
  
@@ -86,7 +87,7 @@
  DXDEC S32 AILCALL AIL_enumerate_3D_providers(HPROENUM FAR* next, HPROVIDER FAR* dest, C8 FAR* FAR* name)
  {
      LOCK;
-@@ -517,7 +564,9 @@
+@@ -517,7 +564,9 @@ DXDEC void AILCALL AIL_start_3D_sample(H3DSAMPLE h)
      LOCK;
      Sample3D* s = S3(h);
      al.alSourceStop(s->mSource);
@@ -97,7 +98,7 @@
      al.alSourcePlay(s->mSource);
      if (gPortSampleStartHook)
      {
-@@ -536,7 +585,9 @@
+@@ -536,7 +585,9 @@ DXDEC S32 AILCALL AIL_set_3D_sample_info(H3DSAMPLE h, AILSOUNDINFO FAR* info)
  {
      LOCK;
      Sample3D* s = S3(h);
@@ -108,7 +109,7 @@
      {
          return 0;
      }
-@@ -637,6 +688,10 @@
+@@ -637,6 +688,10 @@ void Miles3D_SetMasterVolume(S32)
  {
  }
  

@@ -1,6 +1,8 @@
+diff --git a/port/compat/src/window.cpp b/port/compat/src/window.cpp
+index 27faf0a8a..f9f52c368 100644
 --- a/port/compat/src/window.cpp
 +++ b/port/compat/src/window.cpp
-@@ -402,6 +402,13 @@
+@@ -402,6 +402,13 @@ BOOL WINAPI ShowWindow(HWND h, INT cmd)
      {
          return FALSE;
      }

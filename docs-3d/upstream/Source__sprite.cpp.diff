@@ -1,15 +1,17 @@
+diff --git a/Source/sprite.cpp b/Source/sprite.cpp
+index 50d868d72..a5139d3f8 100644
 --- a/Source/sprite.cpp
 +++ b/Source/sprite.cpp
 @@ -1,4 +1,8 @@
  #include "sprite.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): a body/vehicle with a 3D model is drawn by the model pass
 +#if defined(GTA2_PORT)
-+#include "../port/src/frame3d.hpp"
++#include "3D/frame3d.hpp"
 +#endif
  #include "explosion_type.hpp"
  #include "car_despawn_status.hpp"
  #include "CarInfoTable.hpp" // for gPixelsToFix16
-@@ -1143,6 +1147,11 @@
+@@ -1143,6 +1147,11 @@ void Sprite::Draw()
      {
          return; // not drawn this frame
      }

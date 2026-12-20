@@ -1,6 +1,8 @@
+diff --git a/port/src/day_night.hpp b/port/src/day_night.hpp
+index dd1af9045..16536d2fc 100644
 --- a/port/src/day_night.hpp
 +++ b/port/src/day_night.hpp
-@@ -12,9 +12,34 @@
+@@ -12,9 +12,34 @@ void SetAmbient(f32 ambient);
  // CLOCK: the hour on the HUD, by the money.
  void DrawClock();
  

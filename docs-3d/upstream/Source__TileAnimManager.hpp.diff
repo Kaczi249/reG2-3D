@@ -1,0 +1,11 @@
+diff --git a/Source/TileAnimManager.hpp b/Source/TileAnimManager.hpp
+index 1201644aa..e9563f7b9 100644
+--- a/Source/TileAnimManager.hpp
++++ b/Source/TileAnimManager.hpp
+@@ -77,3 +77,6 @@ class TileAnimPool
+ };
+ 
+ EXTERN_GLOBAL(TileAnimManager*, gTileAnim_2);
++// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++
++EXTERN_GLOBAL(TileAnimPool*, gTileAnimPool);

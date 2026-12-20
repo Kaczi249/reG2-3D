@@ -1,0 +1,16 @@
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+index c02364eb7..9135484e5 100644
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -1,9 +1,8 @@
+ name: CI
+ 
++# reG2-3D: started by hand only (workflow_dispatch) — a push or a commit starts nothing.
+ on:
+-  push:
+-    branches-ignore: ['port/**']
+-  pull_request:
++  workflow_dispatch:
+ 
+ jobs:
+     # ======================================

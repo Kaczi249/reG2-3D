@@ -1,6 +1,8 @@
+diff --git a/port/src/settings.hpp b/port/src/settings.hpp
+index e383bbd48..79ff038a0 100644
 --- a/port/src/settings.hpp
 +++ b/port/src/settings.hpp
-@@ -38,6 +38,8 @@
+@@ -38,6 +38,8 @@ enum Id
      kClock,
      kControls,
      kAimCamera,
@@ -9,7 +11,7 @@
      kStrafeAnimation,
      kVibration,
      kBlood,
-@@ -61,6 +63,9 @@
+@@ -61,6 +63,9 @@ enum Id
      kAspectRatio,
      kGunEffects,
      kBloodEffects,
@@ -19,7 +21,7 @@
      kCount,
      // Group titles in the pages' lists: the settings after one, up to the next, are under it.
      kSavesGroup,
-@@ -147,6 +152,9 @@
+@@ -147,6 +152,9 @@ s32 MinimapSkin();
  bool TwinStick();
  // AIM CAMERA: with TWIN STICK, the view leads along the aim.
  bool AimCamera();

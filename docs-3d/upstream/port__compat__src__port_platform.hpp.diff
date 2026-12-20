@@ -1,6 +1,8 @@
+diff --git a/port/compat/src/port_platform.hpp b/port/compat/src/port_platform.hpp
+index dbb18fa4b..d2c77b71a 100644
 --- a/port/compat/src/port_platform.hpp
 +++ b/port/compat/src/port_platform.hpp
-@@ -121,6 +121,19 @@
+@@ -121,6 +121,19 @@ void port_UpdatePad();
  // TWIN STICK on foot: the left stick, d-pad and movement second keys as a move, the right stick as an aim,
  // both screen-relative, y down, 0 within the dead zones. True if the mouse aims (it was used after the pad).
  bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAimY);
@@ -20,7 +22,7 @@
  // AIM CAMERA looks further: left Shift, R3 unless a control is bound to it, or LT on foot (pad.cpp).
  bool port_LookFurther();
  
-@@ -151,6 +164,7 @@
+@@ -151,6 +164,7 @@ void port_MovieSoundClose();
  // Keyboard events for the game (dinput.cpp).
  DWORD port_DikFromScancode(SDL_Scancode sc);
  void port_PushKey(DWORD dik, bool down);

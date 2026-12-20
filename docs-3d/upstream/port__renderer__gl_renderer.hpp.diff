@@ -1,46 +1,86 @@
+diff --git a/port/renderer/gl_renderer.hpp b/port/renderer/gl_renderer.hpp
+index 6bd4a9e94..6f42d447e 100644
 --- a/port/renderer/gl_renderer.hpp
 +++ b/port/renderer/gl_renderer.hpp
-@@ -19,6 +19,9 @@
-     s32 mWidth;
-     s32 mHeight;
-     s32 mLevels; // mip levels uploaded, 1 for the base level only
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the tile the map's own tile set marks as water (PortWorld3D::IsWaterTexture).
-+    // The top-down pass ripples a surface drawn with it in the modern lighting mode, the same way the 3D pass does.
-+    bool mWater;
- #if defined(GTA2GL_KEEP_TEXTURES)
-     std::vector<u32> mCopy; // the last upload
-     RMipmaps mMipmaps;
-@@ -39,6 +42,24 @@
+@@ -46,6 +46,51 @@ class GLRenderer : public IRenderer
+     void RestoreTextures();
  
      void SetLogicalSize(s32 width, s32 height);
-     // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
-+    // reG2-3D: the GL function table, so the 3D pass can share it.
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
++    // The GL function table, so the 3D pass uses the same loaded entry points.
 +    const GLFuncs& Funcs() const { return gl; }
-+
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): the baked ambient occlusion volumes the top-down scene shader samples (0 the
++    // four wall facings, 1 up), their grid and the strength (0 when off) — read by the 3D view's own shading
++    // (SceneOcclusion in Source/3D/shader/lighting.glsl), so the 3D picture carries the same AO as the top-down one.
++    GLuint AoVolume(int index) const { return index == 0 ? mAoTex[0] : mAoTex[1]; }
++    void AoVolumeGrid(s32* pGrid) const
++    {
++        pGrid[0] = mAoGrid[0];
++        pGrid[1] = mAoGrid[1];
++        pGrid[2] = mAoGrid[2];
++    }
++    f32 AoVolumeStrength() const { return mAoStrength; }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    // The eye the scene shader turns a surface's normal towards (kSceneFS's wn): the top-down camera, straight above
++    // the screen's centre (the game's own top-down camera). It used to be the shared core's uEye — a fake camera 14
++    // cells south and up — which turned every wall within 14 cells south of the character to face south, so at an
++    // afternoon sun (in the north) every wall in the 2D view came out in shade (turn 295).
++    void SetFaceEye(f32 x, f32 y, f32 z)
++    {
++        if (mFaceEye[0] == x && mFaceEye[1] == y && mFaceEye[2] == z)
++        {
++            return;
++        }
++        mFaceEye[0] = x, mFaceEye[1] = y, mFaceEye[2] = z;
++        mStateValid = false;
++    }
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    // The baked volumes' generation (bumped whenever SetOcclusion rebuilds them) and a readback of one of them, for the
++    // Vulkan 3D backend: it uploads the same two volumes as 3D images instead of sampling the GL ones.
++    s32 AoGeneration() const { return mAoGeneration; }
++    void AoVolumeRead(int index, unsigned char* pDst);
 +    // Binds the frame buffer the game itself draws into — the multisampled one when MSAA is on, since that is what
 +    // gets resolved into the finished image — so a pass of its own composites into the same picture.
 +    void BindSceneTarget()
 +    {
 +        gl.glBindFramebuffer(GL_FRAMEBUFFER, mTargetsSamples ? mMsFbo : mFbo);
 +    }
-+
 +    // Drops the renderer's cached state: a pass of its own has just changed the program, the vertex array and the
 +    // blend mode, so the next queued draw must set them again.
 +    void InvalidateState() { mStateValid = false; }
-+
-+    // Draws whatever the game has queued so far. The 3D pass needs this: it composites into the same frame buffer,
-+    // and the game's own triangles are still queued until the frame ends.
++    // Draws whatever the game has queued so far: the 3D pass composites into the same frame buffer while the game's
++    // own triangles are still queued until the frame ends.
 +    void FlushPending() { Flush(); }
-+
+     // Menus: magnified textures with transparency get smooth edges (SmoothSample in the shaders).
      void SetSmoothMagnify(bool smooth) { mSmoothMagnify = smooth; }
      s32 LogicalWidth() const { return mLogicalW; }
-     s32 LogicalHeight() const { return mLogicalH; }
-@@ -103,6 +124,8 @@
-     void SetOcclusion(const u8* pCells, s32 width, s32 height, s32 depth, f32 strength);
-     void DrawHaze(const RHazeParams& params);
-     void AddHeat(const RVertex* pVerts, s32 count, RTexture* pTex, f32 level);
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): only a flag on the texture (RTexture::mWater); the scene shader reads it.
-+    void SetTextureWater(RTexture* pTex, bool water) { if (pTex) { pTex->mWater = water; } }
- 
-   private:
-     void FreeHaze();
+@@ -192,6 +237,11 @@ class GLRenderer : public IRenderer
+         GLuint mId;
+         GLint mScale, mOffset, mUseTex, mSampleShift, mSmooth, mAdditive, mPerPixel, mNumLights, mAmbient, mUnlitAmbient;
+         GLint mLightGrid, mAoGrid, mAo, mAoDebug;
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++        // Where the top-down view's faces are turned to (SetFaceEye): the true top-down camera, straight above.
++        GLint mFaceEye;
++        // reG2-3D: the shared core's water (this draw is a water tile) and its clock.
++        GLint mWaterTile, mTime;
+         // The uniforms as last set, valid while mEpoch is the renderer's: a program keeps them while others draw.
+         u32 mEpoch;
+         u32 mState;
+@@ -316,6 +366,8 @@ class GLRenderer : public IRenderer
+     s32 mNumLights;
+     f32 mAmbient[3];
+     f32 mUnlitAmbient;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    f32 mFaceEye[3];
+     // Ambient occlusion (SetOcclusion): the map's blocks as a 3D texture, the occlusion baked from them for the four
+     // sides and for up (kAoBakeFS), the grid of the baked volumes, and the strength, 0 when off.
+     GLuint mOccTex;
+@@ -323,6 +375,8 @@ class GLRenderer : public IRenderer
+     GLuint mAoFbo;
+     s32 mAoGrid[3];
+     f32 mAoStrength;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    s32 mAoGeneration;
+     GLuint mAoBakeProgram;
+     GLint mUniBakeOccScale;
+     GLint mUniBakeZ;

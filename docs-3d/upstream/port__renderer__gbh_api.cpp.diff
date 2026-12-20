@@ -1,33 +1,25 @@
+diff --git a/port/renderer/gbh_api.cpp b/port/renderer/gbh_api.cpp
+index c7ac41cec..23e01500e 100644
 --- a/port/renderer/gbh_api.cpp
 +++ b/port/renderer/gbh_api.cpp
-@@ -1,8 +1,14 @@
+@@ -1,9 +1,16 @@
  // gbh_* render API on top of IRenderer. Logic ported from GTA2Hax d3ddll.cpp; portable C++.
  #include "gbh_api.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
-+#include "frame_lights.hpp"
++#include "../../Source/3D/frame_lights.hpp"
  #include "port_exports.hpp"
  #include "cmdlog.hpp"
  #include "renderer.hpp"
-+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pending car sprite shadow lift (renderer/tdsprites.cpp)
-+#include "tdsprites_api.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
-+#include "world3d_capture.hpp"
++#include "../../Source/3D/world3d_capture.hpp"
++#include "../../Source/3D/tdsprites_api.hpp"
+ #include <algorithm>
++// reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
++#include <ctime>
  #include <float.h>
  #include <math.h>
  #include <stdio.h>
-@@ -278,6 +284,11 @@
-         }
-         pData->mDirty[variant] = false;
-     }
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): a tile the map's tile set calls water is marked on what this draw will
-+    // sample, so the top-down scene shader can ripple and reflect it in the modern lighting mode. Read on every
-+    // resolve, not only on upload: the water list comes from the 3D bake, which can run after the first upload of
-+    // a tile (a district opened straight in the top-down view resolves its tiles before the bake ever runs).
-+    gRenderer->SetTextureWater(pData->mTex[variant], PortWorld3D::IsWaterTexture(pTexture));
-     return pData->mTex[variant];
- }
- 
-@@ -588,6 +599,32 @@
+@@ -699,6 +706,36 @@ void ExpandShadow(Vert* pVerts)
  // pOwn: a texture of the port's own instead of pTexture, its UVs normalised.
  void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 baseColour, RTexture* pOwn = NULL)
  {
@@ -52,7 +44,11 @@
 +                uv[c][1] = pVerts[corners[c]].v;
 +            }
 +            const bool alphaCut = (flags & (FLAG_BLEND_ALPHA | FLAG_COLOUR_KEY | FLAG_BLEND_ADD)) != 0;
-+            PortWorld3D::CaptureTriangle(pTexture, world, uv, alphaCut);
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++            // The per-face shade the game passed for this draw (vShade in the top-down scene shader), so the 3D world
++            // draws the face with the same face colour the top-down view gives it.
++            const float faceShade = static_cast<float>(baseColour & 0xFFu) / 255.0f;
++            PortWorld3D::CaptureTriangle(pTexture, world, uv, alphaCut, faceShade);
 +        }
 +        return;
 +    }
@@ -60,68 +56,125 @@
      if (gTraceScene && gSceneCount == gTraceScene)
      {
          Trace("draw", flags, pTexture, pVerts, count, baseColour);
-@@ -671,7 +708,12 @@
+@@ -772,6 +809,16 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+     }
+ 
+     const u8 shade = (u8)baseColour;
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    // REG2_3D_SHADEDBG: what shade the game gives its tiles (the face colours of MapRenderer::set_shading_lev).
++    if (getenv("REG2_3D_SHADEDBG"))
++    {
++        static int sShadeCount;
++        if ((sShadeCount++ % 500) == 0)
++        {
++            fprintf(stderr, "[shadedbg] flags %x shade %u\n", flags, (unsigned)shade);
++        }
++    }
+     if (!(flags & FLAG_VERTEX_DIFFUSE))
+     {
+         const u32 diffuse = shade | (shade << 8) | (shade << 16) | 0xFF000000u;
+@@ -782,7 +829,19 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
      }
      const bool fullAmbient = gAmbient[0] == 255.0f && gAmbient[1] == 255.0f && gAmbient[2] == 255.0f;
      // Particles take the lights even at full ambient, where the smoke's own are the only ones (port_AddSmokeLight).
 -    const bool lit = (flags & FLAG_LIGHTING) && (!fullAmbient || ((flags & FLAG_TINTED) && gNumLights));
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): with per-pixel lighting on, a lit primitive still takes the lit path at full
-+    // ambient — the modern mode's sun shape and its shadows are computed there, and at noon (ambient 255) the old
-+    // shortcut dropped every tile and sprite out of the shader that draws them.
-+    const bool lit = (flags & FLAG_LIGHTING) &&
-+                     ((gRenderer && gRenderer->Options().mPerPixelLighting) || !fullAmbient ||
-+                      ((flags & FLAG_TINTED) && gNumLights));
++    // reG2-3D: with per pixel lighting the shader's own path (the sun, its shadow, the glint) has to run even at full
++    // ambient — at noon the game's ambient is 255 and the lit path used to switch off, which left the top-down view
++    // with no sun and no shadow from sunrise to sunset. The classic mode keeps the original's test unchanged.
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++    // The HUD and the menus are screen quads: the game's own quad routine puts them at z 0.0001 with no world
++    // position behind the corners, where a tile or a sprite carries its projected w. The game turns the ambient to
++    // full before drawing them, which in the original left them alone; with per pixel lighting the modern sun ran
++    // over them as well, from coordinates that are not a place in the world, and dimmed the HUD to about half at
++    // night in the 3D view (measured: hearts 94 against 193 in the classic mode) and a little in the top-down view.
++    // A screen quad is never world-lit: the sun does not reach the score, the clock or the menus.
++    const bool screenQuad = pVerts[0].z > 0.0f && pVerts[0].z < 0.001f;
++    const bool lit = !screenQuad && (flags & FLAG_LIGHTING) &&
++                     (!fullAmbient || gRenderer->Options().mPerPixelLighting || ((flags & FLAG_TINTED) && gNumLights));
      const bool shadowLit = softShadow && !fullAmbient;
      const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
      // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
-@@ -749,6 +791,12 @@
- 
+@@ -878,9 +937,52 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+     {
+         state |= RS_SHADOW;
+     }
+-
++    // reG2-3D: the tile set's own water tiles get the shared water shading (SceneWater in the shader core). The
++    // texture is the level's, and the bake's water list is read live: the top-down view may upload a tile before
++    // the 3D bake has run, and the flag has to be right when it does draw.
++    // REG2_3D_WATERDBG: once a second, how many textured prims this view drew and how many of them matched the water
++    // list. A water tile whose texture is not in the list draws as flat art however good the shader is, and the two
++    // look the same in a screenshot: the counters are what says which of the two is happening.
++    static bool sWaterDbg = getenv("REG2_3D_WATERDBG") != nullptr;
++    static unsigned int sTexturedPrims, sWaterPrims, sWaterLastMs;
++    if (pTexture)
++    {
++        sTexturedPrims++;
++    }
++    if ((flags & PortWorld3D::kGbhFlagWater) != 0)
++    {
++        // The map renderer knows the tile number, so this is the one path that reaches a water cell for certain.
++        state |= RS_WATER;
++        sWaterPrims++;
++    }
++    else if (pTexture && PortWorld3D::IsWaterTexture(pTexture))
++    {
++        state |= RS_WATER;
++        sWaterPrims++;
++    }
++    if (sWaterDbg && pTexture)
++    {
++        const unsigned int now = static_cast<unsigned int>(clock() / (CLOCKS_PER_SEC / 1000));
++        if (sWaterLastMs == 0)
++        {
++            sWaterLastMs = now;
++        }
++        else if (now - sWaterLastMs >= 1000)
++        {
++            fprintf(stderr, "[waterdbg] 2D prims: %u textured, %u water (list holds %d)\n", sTexturedPrims,
++                    sWaterPrims, PortWorld3D::WaterTextureCount());
++            sTexturedPrims = 0;
++            sWaterPrims = 0;
++            sWaterLastMs = now;
++        }
++    }
      LogPrim(pVerts, count, state, pTexture, (flags & FLAG_INTERNAL_BLIT) != 0);
  
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): a car sprite's own model casts the car's shadow in the top-down map, right
-+    // under the sprite: the shadow query for this draw is lifted to the roof (the soft shadow mask pass before it
-+    // is not a lit sprite and must not consume the pending lift).
-+    const f32 carLift = perPixel && !softShadow && !(flags & FLAG_INTERNAL_BLIT)
-+                            ? PortTdSprites::TakeCarSpriteShadowLift()
-+                            : 0.0f;
++    // reG2-3D: the car sprite's sun-shadow query is lifted to the roof (PortTdSprites::SetCarSpriteShadowLift in
++    // HideSprite, the height of the car's model that stands in the shadow map above it). The soft shadow quad the
++    // game draws just before the sprite keeps the value for the sprite itself: the lift is consumed once per sprite.
++    const f32 carLift = softShadow ? 0.0f : PortTdSprites::TakeCarSpriteShadowLift();
++
      RVertex rv[4];
      for (s32 i = 0; i < count; i++)
      {
-@@ -758,6 +806,8 @@
-         rv[i].rgba = ArgbToRgba(pVerts[i].diff);
-         rv[i].u = pVerts[i].u * scaleU;
-         rv[i].v = pVerts[i].v * scaleV;
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the car sprite's shadow query lift
+@@ -915,6 +1017,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
+         rv[i].ao = occluded ? aoShare[i] : 0.0f;
+         rv[i].lights[0] = lightList[0];
+         rv[i].lights[1] = lightList[1];
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 +        rv[i].carLift = carLift;
-         if (perPixel)
-         {
-             rv[i].unlit = ArgbToRgba(unlit[i]);
-@@ -828,10 +878,19 @@
-         v[i].shade = 0.0f;
-         v[i].lit = 0.0f;
-         v[i].ao = 0.0f;
-+        // reG2-3D (docs-3d/UPSTREAM-3D.md): not a car sprite
-+        v[i].carLift = 0.0f;
      }
-     gRenderer->DrawTriangles(v, 6, 0, 0);
+     RVertex tris[6];
+     s32 n = 3;
+@@ -968,6 +1072,13 @@ void DrawColouredQuad(f32 l, f32 t, f32 r, f32 b, u32 argb)
  }
  } // namespace
-+
+ 
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the alpha variant of a sprite's texture, for the top-down shadow casters
 +// (renderer/tdsprites.cpp) — the sprite's own silhouette, transparent texels and all.
 +RTexture* port_ResolveAlphaTexture(STexture* pTexture)
 +{
 +    return Resolve(pTexture, kAlpha);
 +}
- 
++
  GBH_EXPORT void GTA2_CC ConvertColourBank(void*)
  {
-@@ -1252,6 +1311,45 @@
-     }
-     gLightsDirty = gLightsDirty || kept != gNumLights;
+ }
+@@ -1400,6 +1511,45 @@ void port_ClearSmokeLights()
      gNumLights = kept;
-+}
-+
+ }
+ 
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the level bake's triangle capture and the frame's light list
 +// The lights of the frame just drawn: what LightSum adds up for the top-down tiles and sprites, handed to the 3D
 +// view (frame_lights.hpp), so both views light the level from one list.
@@ -159,6 +212,8 @@
 +        out.mBeam = l.mBeam;
 +    }
 +    return n;
- }
- 
++}
++
  // HEAT HAZE (port/src/heat_haze.cpp) over the flames drawn so far.
+ void port_Haze(f32 texel, f32 worldX, f32 worldY, f32 time, f32 amplitude, f32 ripple, f32 speed, f32 rise)
+ {

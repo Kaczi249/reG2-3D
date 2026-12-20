@@ -1,6 +1,8 @@
+diff --git a/Source/Light.hpp b/Source/Light.hpp
+index 6ceab78eb..bf222ad7e 100644
 --- a/Source/Light.hpp
 +++ b/Source/Light.hpp
-@@ -128,6 +128,11 @@
+@@ -128,6 +128,11 @@ class Light
  GTA2_ASSERT_SIZEOF_ALWAYS(Light, 0x28);
  
  // The 64x64 cell grid (4x4 tiles per cell) that the lights are registered in
@@ -12,7 +14,7 @@
  class LightGrid
  {
    public:
-@@ -136,4 +141,10 @@
+@@ -136,4 +141,10 @@ class LightGrid
      EXPORT static void FreeGrid();
  
      EXPORT static void __stdcall SubmitLightsInArea(s32 min_x, s32 min_y, s32 max_x, s32 max_y);
@@ -23,3 +25,4 @@
 +    EXPORT static s32 __stdcall CollectLightsInArea(s32 min_x, s32 min_y, s32 max_x, s32 max_y, SLight* pOut, s32 max);
 +#endif
  };
+\ No newline at end of file

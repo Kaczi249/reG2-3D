@@ -4,10 +4,10 @@ The base of the fork is **upstream reG2 `main`** — the branch is upstream plus
 merge base between `HEAD` and `upstream/main` (the last upstream commit merged in). The older gta2_re tree is only
 ever a source of the files that exist nowhere else (see `tools/repo/sync_upstream.py`).
 
-Rule: **everything we add lives in `Source/3D/`** (all of our own source files, one folder: the frame, the bake, the
-models, the passes, the shaders, the test API); we touch existing upstream files only when there is no other way (a
-hook in a place that cannot be replaced from the outside), and then every change is marked with a comment `reG2-3D`
-in the code and listed in this file.
+Rule: **3D-layer code lives in `Source/3D/`** (the frame, bake, models, passes, shaders, and test API); the independent
+pause-menu header lives in `port/src/pause_menu_gta2.cpp`. We touch existing upstream files only when there is no other
+way (a hook in a place that cannot be replaced from the outside), and then every change is marked with a comment
+`reG2-3D` in the code and listed in this file.
 
 The register is generated and checked by the tool `tools/repo/upstream_report.py` (it reads the git merge base and
 `HEAD`):
@@ -36,22 +36,22 @@ Order of priority, if something has to be dropped during a difficult merge: firs
 `include` line), then the hooks in `Source/` (2–4 lines each), and last `settings.cpp`/`menu.cpp`/`twin_stick.cpp`
 (the CHASE CAMERA option and the 3D crosshair — these are ordinary port functions, not game code).
 
-## Changed upstream files (41)
+## Changed upstream files (44)
 
 The table below describes the hooks that existed when the ledger was last written by hand; the current list with
-line counts is always `python3 tools/repo/upstream_report.py` (41 files at turn 251: the `Source/` hooks, the port
+line counts is always `python3 tools/repo/upstream_report.py` (44 files at turn 300: the `Source/` hooks, the port
 renderer/compat hooks, the 3D options in `menu.cpp`/`settings.cpp`, the twin-stick and minimap hooks, the workflow
 triggers). `port/CMakeLists.txt` is down to two lines (a comment and one `include(port/cmake3d.cmake)`): the
 `src/testapi.cpp` entry our fork had added to upstream's source lists moved out again with `Source/3D/`.
 
 | file | lines | what our change does |
 | --- | ---: | --- |
-| `Source/Hud.cpp` | 47 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD), `PortPauseMenuGta2::Draw()` after the original pause menu, and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
+| `Source/Hud.cpp` | 55 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD), `PortPauseMenuGta2::Draw()` after the original pause menu, and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |
 | `Source/sprite.cpp` | 9 | `if (PortFrame3D::HideSprite(this)) return;` — a vehicle/corpse with a 3D model is drawn by the model pass, not as a sprite. |
-| `port/CMakeLists.txt` | 5 | one line `include(port/cmake3d.cmake)` at the end. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
+| `port/CMakeLists.txt` | 9 | `include(port/cmake3d.cmake)` at the end and the separate pause-menu header in both platform source lists. The rest of the 3D build (sources, zlib, asset staging) is in **`port/cmake3d.cmake`** (new file). |
 | `port/compat/src/main.cpp` | 2 | include + `port_InstallWindowsCrashFilter()` in `main` (Windows SEH; implementation: `compat/src/crash_report.cpp`, new file). |
 | `port/compat/src/dinput.cpp` | 23 | device list on the heap (`Devices()` — closes a UAF on `exit()` from the frame limit) + `pDev->Push(port_SteerDik(dik), …)` (swapping controls in 3D). |
 | `port/compat/src/pad.cpp` | 37 | `port_SetSteerInvert`/`port_SteerDik`/`port_ControlKey`/`port_AltControlKey`, `Press()` with control mapping, `port_MouseMovedFrame` (`sMouseMovedFrame`). |
@@ -77,7 +77,7 @@ triggers). `port/CMakeLists.txt` is down to two lines (a comment and one `includ
 Each of these files has a comment `reG2-3D (docs-3d/UPSTREAM-3D.md): …` at the change site — `--check` ensures that
 no hunk is left without a marker.
 
-## New fork files (45) — all of our own code is in `Source/3D/` (turn 251)
+## New fork files (87) — the 3D layer is in `Source/3D/`; the pause-menu header is in `port/src/` (turn 300)
 
 At turn 251 every source file we wrote was moved from `port/src/` and `port/renderer/` into **`Source/3D/`**
 (37 files, one flat folder) and listed in `port/cmake3d.cmake`: the game-side files are added to `gta2`

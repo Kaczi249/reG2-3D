@@ -1,3 +1,5 @@
+diff --git a/port/src/settings.cpp b/port/src/settings.cpp
+index e9533e1a6..0ec953168 100644
 --- a/port/src/settings.cpp
 +++ b/port/src/settings.cpp
 @@ -12,6 +12,8 @@
@@ -5,11 +7,11 @@
  #include "map_0x370.hpp"
  #include "languages.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
-+#include "options3d.hpp"
++#include "../../Source/3D/options3d.hpp"
  #include "registry.hpp"
  #include "root_sound.hpp"
  #include "saves.hpp"
-@@ -62,11 +64,15 @@
+@@ -62,11 +64,15 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
  #if defined(GTA2_PORT_SDL)
                              kDayLength, kStartTime, kClock,
  #endif
@@ -26,7 +28,7 @@
                                  kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
  // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
  // there is no OpenAL for 3D sound.
-@@ -84,7 +90,8 @@
+@@ -84,7 +90,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                 kMinimapOnly};
  #endif
  #else
@@ -36,7 +38,7 @@
  const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale,
                                 kSafeArea};
  #endif
-@@ -102,7 +109,10 @@
+@@ -102,7 +109,10 @@ namespace
  const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", L"TEXT SPEED", L"LANGUAGE",
                                         L"FULL SCREEN", L"BRIGHTNESS", L"LIGHTING", L"EXPLODING SCORES", L"FRAME LIMIT",
                                         L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
@@ -48,7 +50,7 @@
  const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
  
  struct Language
-@@ -454,6 +464,8 @@
+@@ -454,6 +464,8 @@ const Translation kTranslations[] = {
      {L"CONTROLS", NULL, "r2_239", {L"COMMANDES", L"STEUERUNG", L"COMANDI", L"CONTROLES"}},
      {L"AIM CAMERA", NULL, "r2_240", {L"CAMERA DE VISEE", L"ZIELKAMERA", L"CAMERA DI MIRA", L"CÁMARA DE MIRA"}},
      {L"STRAFE ANIMATION", NULL, "r2_241", {L"ANIMATION DE STRAFE", L"STRAFE-ANIMATION", L"ANIMAZIONE STRAFE", L"ANIMACIÓN DE STRAFE"}},
@@ -57,7 +59,7 @@
      {L"CROSSHAIR", NULL, "r2_242", {L"VISEUR", L"FADENKREUZ", L"MIRINO", L"PUNTO DE MIRA"}},
      {L"MINIMAP", NULL, "r2_243", {L"MINI-CARTE", L"MINIKARTE", L"MINIMAPPA", L"MINIMAPA"}},
      {L"A MAP OF THE STREETS AROUND YOU, WITH JOBS AND TARGETS", NULL, "r2_244",
-@@ -687,6 +699,11 @@
+@@ -687,6 +699,11 @@ const char* ScreenName(Id id)
              return "port_aim_camera";
          case kStrafeAnimation:
              return "port_strafe_animation";
@@ -69,7 +71,7 @@
          case kCrosshair:
              return "port_crosshair";
          case kVibration:
-@@ -725,6 +742,11 @@
+@@ -725,6 +742,11 @@ const char* ScreenName(Id id)
              return "port_car_zoom";
          case kAspectRatio:
              return "port_aspect_ratio";
@@ -81,7 +83,7 @@
          default:
              return "car_headlights";
      }
-@@ -778,7 +800,8 @@
+@@ -778,7 +800,8 @@ s32 ScreenDefault(Id id)
      {
          return 1;
      }
@@ -91,7 +93,7 @@
  }
  
  s32 Screen(Id id)
-@@ -1381,7 +1404,8 @@
+@@ -1381,7 +1404,8 @@ Id Requirement(Id id)
      {
          return kBlood;
      }
@@ -101,7 +103,7 @@
  }
  
  bool Enabled(Id id)
-@@ -1425,6 +1449,11 @@
+@@ -1425,6 +1449,11 @@ bool TwinStick()
  bool AimCamera()
  {
      return TwinStick() && Screen(kAimCamera) != 0;
@@ -113,7 +115,7 @@
  }
  bool StrafeAnimation()
  {
-@@ -1531,6 +1560,14 @@
+@@ -1531,6 +1560,14 @@ const wchar_t* Help(Id id)
          case kStrafeAnimation:
              return Screen(id) ? L"EXPERIMENTAL: THE LEGS FOLLOW YOUR MOVE, NOT YOUR AIM"
                                : L"THE ORIGINAL'S RUN, THE LEGS FACING THE AIM";
@@ -128,7 +130,7 @@
          case kCrosshair:
              return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
          case kVibration:
-@@ -1722,6 +1759,8 @@
+@@ -1722,6 +1759,8 @@ void ApplyRenderOptions()
      port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), Screen(kPerPixelLighting) != 0,
                            kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
  #endif

@@ -1,0 +1,32 @@
+diff --git a/.gitignore b/.gitignore
+index aaa0943da..c51ea6e69 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -48,3 +48,27 @@ Source/_tu_harness_tmp*.cpp
+ build.log
+ /build_port
+ /build_linux
++
++# reG2-3D: local working data, build trees and generated authoring pages
++/dumped/
++/build-3d*/
++/build-cmake/
++# reG2-3D: local build outputs and toolchains (build/build-<target> trees, release/release-<target> packages)
++/build/
++/release/
++# reG2-3D: the Android native build tree, a link into build/build-android so it stays out of the source folder
++/port/android/app/.cxx
++# reG2-3D: CodeGraph's local index (codegraph init)
++/.codegraph/
++/build_vc6/
++*.pyc
++*.pyo
++**/.gradle/
++/tools/.venv-upscale/
++/.venv-upscale/
++/assets/upscale/
++/assets/upscaled/
++# Only the two runtime sheets are part of the repo; the rest is regenerated from the game dump
++/assets/atlases/*
++!/assets/atlases/car.rgba
++!/assets/atlases/ped.rgba

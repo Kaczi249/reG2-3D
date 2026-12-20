@@ -1,24 +1,24 @@
+diff --git a/port/renderer/renderer.hpp b/port/renderer/renderer.hpp
+index 94cf27277..f430d7180 100644
 --- a/port/renderer/renderer.hpp
 +++ b/port/renderer/renderer.hpp
-@@ -18,6 +18,11 @@
-     // Ambient occlusion (SetOcclusion) at the world position, wx, wy, wz: the share of the colour it darkens,
-     // 0 for none. With per pixel lighting, any value above 0 lets the shader split the light itself.
-     f32 ao;
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): a car's top-down sprite is drawn on the ground, under its own model's shadow
-+    // in the sun map; the shadow query is taken this many cells above the sprite (the car's roof) instead of at its
-+    // feet, so the car is lit as the roof catches the sun while the model's shadow still falls on the road around
-+    // it. 0 for every other draw.
+@@ -23,6 +23,9 @@ struct RVertex
+     u32 lights[2];
+     f32 layer; // set by the backend: the texture's layer in its array
+     f32 face;  // set by the backend: the triangle's axis for ambient occlusion (GLRenderer::DrawTriangles)
++    // reG2-3D: how many cells above the sprite its sun-shadow query is taken (the roof of a car whose own 3D model
++    // stands in the shadow map right above the sprite). 0 for everything else; the sun's shadow only, not the light.
 +    f32 carLift;
  };
  
  // Optional enhancements; all off is the faithful renderer.
-@@ -127,6 +132,9 @@
-     // Triangles just drawn that are hot (flames), level 0..1: their texture's bright, opaque texels go into the heat
-     // mask DrawHaze distorts over.
-     virtual void AddHeat(const RVertex*, s32, RTexture*, f32) {}
-+    // reG2-3D (docs-3d/UPSTREAM-3D.md): that texture is a water tile (PortWorld3D::IsWaterTexture) — the modern
-+    // lighting mode ripples and reflects a surface drawn with it. A backend without the hint ignores it.
-+    virtual void SetTextureWater(RTexture*, bool) {}
+@@ -60,6 +63,9 @@ enum RenderStateBits
+     // alpha, into a shadow mask that FinishFrame applies; what is drawn later over it lightens the mask.
+     RS_SHADOW = 1 << 6,
+     RS_TEXELS = 1 << 7, // magnified as blocks of texels, without the menus' smooth edges
++    // reG2-3D: a tile the level's own tile set draws as water — the scene shader runs SceneWater on it (the shared
++    // core's ripples, Fresnel and glint), the same surface the 3D view's world draws for the same tile.
++    RS_WATER = 1 << 8,
  };
  
- // Lets the render DLL find the backend from the SVideo pointer the game hands to gbh_InitDLL.
+ // Mip levels to build for a texture: none, or averaged with or without regard to transparent texels.

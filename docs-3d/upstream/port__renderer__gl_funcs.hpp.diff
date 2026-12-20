@@ -1,6 +1,8 @@
+diff --git a/port/renderer/gl_funcs.hpp b/port/renderer/gl_funcs.hpp
+index 9cad2bb49..27332bfbc 100644
 --- a/port/renderer/gl_funcs.hpp
 +++ b/port/renderer/gl_funcs.hpp
-@@ -84,7 +84,20 @@
+@@ -86,7 +86,22 @@
      X(PFNGLUNIFORMBLOCKBINDINGPROC, glUniformBlockBinding)               \
      X(PFNGLFENCESYNCPROC, glFenceSync)                                     \
      X(PFNGLCLIENTWAITSYNCPROC, glClientWaitSync)                           \
@@ -18,7 +20,9 @@
 +    X(PFNGLDRAWELEMENTSPROC, glDrawElements)                               \
 +    X(PFNGLDISABLEVERTEXATTRIBARRAYPROC, glDisableVertexAttribArray)       \
 +    X(PFNGLUNIFORMMATRIX4FVPROC, glUniformMatrix4fv)                       \
-+    X(PFNGLPOLYGONOFFSETPROC, glPolygonOffset)
++    X(PFNGLPOLYGONOFFSETPROC, glPolygonOffset)                             \
++    /* reG2-3D: the Vulkan V2 model pass reads the model program's uniforms back at each draw (vk_models.cpp). */ \
++    X(PFNGLGETUNIFORMFVPROC, glGetUniformfv)
  
  struct GLFuncs
  {

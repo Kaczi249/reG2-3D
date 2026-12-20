@@ -1,8 +1,9 @@
 # reG2-3D
 
 reG2 with 3D models, a directional crosshair and dynamic lighting: a presentation layer (TPP) over the game that
-reads its state and does not duplicate systems. All of our own source files live in one folder, **`Source/3D/`**
-(turn 251; they were in `port/src` and `port/renderer` before, the build lists them in `port/cmake3d.cmake`).
+reads its state and does not duplicate systems. All 3D-layer source files live in one folder, **`Source/3D/`**
+(turn 251; the build lists them in `port/cmake3d.cmake`). The pause-menu header is the separate UI layer in
+`port/src/pause_menu_gta2.cpp`.
 Upstream's code stays practically untouched — a few hooks marked `reG2-3D`, so the fork can be merged with a newer
 upstream.
 
@@ -16,7 +17,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 
 ## Hooks: what reG2-3D changes in existing upstream files
 
-The full register (41 files at turn 251, every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
+The full register (44 modified upstream files at turn 300, every hunk with a `reG2-3D` comment, diffs in `upstream/*.diff`) is in
 [`UPSTREAM-3D.md`](UPSTREAM-3D.md); it is guarded by `python3 tools/repo/upstream_report.py --check`. The rule: **new
 code = a file in `Source/3D/`**; we touch an upstream file only where a hook must be in the middle (and then the
 change is usually 1–4 lines). A full tour of GTA III's camera (hez-gta-re3) and what of it would fit here is in

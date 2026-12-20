@@ -1,20 +1,29 @@
+diff --git a/Source/Hud.cpp b/Source/Hud.cpp
+index 4ecc461be..cb7d168fa 100644
 --- a/Source/Hud.cpp
 +++ b/Source/Hud.cpp
-@@ -4,9 +4,13 @@
+@@ -4,12 +4,20 @@
  // Port: AUTOSAVE, RETRY JOBS, the pause menu, the day and night cycle, the frame loop, TWIN STICK and the MINIMAP on
  // the HUD.
  #include "../port/src/autosave.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-+#include "../port/src/debug3d.hpp"
++#include "3D/debug3d.hpp"
  #include "../port/src/retry.hpp"
  #include "../port/src/pause_menu.hpp"
++// reG2-3D (docs-3d/UPSTREAM-3D.md): the pause page's separate GTA2-style header.
++#include "../port/src/pause_menu_gta2.hpp"
  #include "../port/src/day_night.hpp"
 +// reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
-+#include "../port/src/frame3d.hpp"
++#include "3D/frame3d.hpp"
  #include "../port/src/frame_loop.hpp"
  #include "../port/src/twin_stick.hpp"
  #include "../port/src/minimap.hpp"
-@@ -213,6 +217,16 @@
++// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
++#include "3D/tpphud.hpp"
+ #endif
+ #include "hud_message_priority.hpp"
+ #include "hud_brief_priority.hpp"
+@@ -213,6 +221,16 @@ void Hud_BriefSelector::ShowPrevNumberedBrief()
  MATCH_FUNC(0x5cf730)
  void Hud_UnderRoofArrowMarker::Update()
  {
@@ -31,12 +40,10 @@
      Ped* pPed = gGame_0x40->mLocalPlayer->GetCameraModePed();
  
      if (!pPed || static_cast<u8>(pPed->IsInTrain()))
-@@ -941,6 +955,30 @@
-     if (t.mTargetType == ArrowTargetType::Player_6 && t.mPlayer->GetInUse() && t.mPlayer->IsWaitingToRespawn(t.mPlayer->mPlayerPed))
-     {
+@@ -944,6 +962,30 @@ void Hud_Arrow::Service()
          mTargets.mGangInfo.mIsVisible = false;
-+        return;
-+    }
+         return;
+     }
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the arrow is pinned to the target and only comes up near it
 +    // (TppArrow names the screen position and the heading); the top-down ring around the character, which the rest
 +    // of this function places and rotates, has nothing to say from behind the character and is not drawn there.
@@ -59,10 +66,12 @@
 +                mTargets.mGangInfo.mIsVisible = true;
 +            }
 +        }
-         return;
-     }
++        return;
++    }
  #endif
-@@ -3514,6 +3552,11 @@
+     if (!UpdateTargets())
+     {
+@@ -3515,6 +3557,11 @@ void Hud_PauseScreen::DrawPause()
  MATCH_FUNC(0x5d6860)
  void Hud::DrawGui()
  {
@@ -74,8 +83,21 @@
      if (!bSkip_user)
      {
          SetFullAmbient();
-@@ -3555,6 +3598,10 @@
+@@ -3524,6 +3571,8 @@ void Hud::DrawGui()
+         // reticle with the HUD.
+         PortMinimap::Draw();
+         PortMinimap::DrawWaypointArrow();
++        // reG2-3D: the sprite of the car the crosshair rests on, above the radar (nothing in the top-down view).
++        PortTppHud::DrawAimedCar();
+         PortDayNight::DrawClock();
+         PortFrameLoop::DrawFps();
+         PortAutosave::Draw();
+@@ -3554,8 +3603,14 @@ void Hud::DrawGui()
+ #if defined(GTA2_PORT)
+         // Port: the in-game pause menu that Escape or the pad's Start opens.
          PortPauseMenu::Draw();
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): the GTA2-styled page header is a separate layer over the original pause menu.
++        PortPauseMenuGta2::Draw();
  #endif
      }
 +#if defined(GTA2_PORT)

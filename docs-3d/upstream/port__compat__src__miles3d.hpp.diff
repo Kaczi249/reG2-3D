@@ -1,6 +1,8 @@
+diff --git a/port/compat/src/miles3d.hpp b/port/compat/src/miles3d.hpp
+index a8d532bf1..7b6cd7423 100644
 --- a/port/compat/src/miles3d.hpp
 +++ b/port/compat/src/miles3d.hpp
-@@ -7,3 +7,10 @@
+@@ -7,3 +7,10 @@ const int Miles3D_kRate = 44100;
  bool Miles3D_Render(float* pMix, int frames);
  
  void Miles3D_SetMasterVolume(S32 volume);

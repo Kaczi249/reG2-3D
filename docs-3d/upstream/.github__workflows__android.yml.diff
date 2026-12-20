@@ -1,0 +1,16 @@
+diff --git a/.github/workflows/android.yml b/.github/workflows/android.yml
+index 0e70f209b..77436432c 100644
+--- a/.github/workflows/android.yml
++++ b/.github/workflows/android.yml
+@@ -6,10 +6,8 @@ name: Android
+ # Called by port.yml on a release tag (release: true): the release APK only, versioned from the tag, signed with
+ #   ANDROID_KEYSTORE_BASE64 (the keystore, base64), ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD,
+ # as reG2-android-universal.apk; without them it fails rather than publish an unsigned APK.
++# reG2-3D: started by hand only (workflow_dispatch), or called by port.yml — a push or a commit starts nothing.
+ on:
+-  push:
+-    branches: ['main', 'port/**']
+-  pull_request:
+   workflow_dispatch:
+   workflow_call:
+     inputs:

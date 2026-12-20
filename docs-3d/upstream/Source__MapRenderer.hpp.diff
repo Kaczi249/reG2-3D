@@ -1,6 +1,8 @@
+diff --git a/Source/MapRenderer.hpp b/Source/MapRenderer.hpp
+index ffeb75916..1234a91f1 100644
 --- a/Source/MapRenderer.hpp
 +++ b/Source/MapRenderer.hpp
-@@ -120,6 +120,11 @@
+@@ -120,6 +120,11 @@ class MapRenderer
      EXPORT void DrawGradientSlope();
      EXPORT void RenderFlatBlock();
      EXPORT void RenderBlockAt(s32& xpos, s32& ypos);

@@ -1,3 +1,5 @@
+diff --git a/port/compat/src/main.cpp b/port/compat/src/main.cpp
+index 118c1fb93..a7cacf1a1 100644
 --- a/port/compat/src/main.cpp
 +++ b/port/compat/src/main.cpp
 @@ -10,6 +10,7 @@
@@ -8,7 +10,7 @@
  #if defined(__ANDROID__)
      // SDLActivity runs SDL_main from libmain.so.
      #include <SDL3/SDL_main.h>
-@@ -219,6 +220,7 @@
+@@ -219,6 +220,7 @@ void port_InstallCrashReport()
  
  int main(int argc, char** argv)
  {
