@@ -10469,3 +10469,35 @@ Verification: `tools/build3d.sh --target reg2` passes. Hidden keyboard screensho
 OPTIONS, and GAME: the 3×2 tabs and their selected state render correctly, root content is centered, and the final
 legend row stays inside the bottom edge. The tab grid, content and legend use the existing scaled 640×480 canvas.
 No physical controller was available; its prompt path uses the existing active-pad glyph mapping and input handling.
+
+## Turn 311 — the split rear window: the analysis measures the pillar, Romero (and Benson, A-Type, Trance-Am) get the sprite's two-pane rear glass
+
+The user pointed at the **Romero (car 0)**: the model had a flat rectangular rear window while its sprite draws two
+panes split by a body-coloured V pillar (the sprite's glass mask, rows 95..108 of the reversed art: panes at columns
+19..31 and 36..47, the pillar the 4-px gap at 32..35). The analysis measured a split only on the **windscreen**
+(`spritescan._split_post` → `glass.windscreen_split` / `windscreen_post`); the rear window only had its width and
+corner rounding (`_glass_band`), so no spec carried a rear pillar and `build_threebox` laid the rear screen as one
+pane.
+
+- `tools/cars/spritescan.py`: **`_rear_split()`** — the pillar of a split rear window read as a hole in the glass
+  mask: a run of columns in the middle half of the band with no glass in (nearly) every row of the band and glass on
+  the columns either side of it. A `_split_post` brighter-centre fallback is wrong for the rear (it fired on plain
+  uniform glass: the Aniston's rear pane measured a post 13 % of the body wide where the art has none), so the rear
+  window uses the hole only. `_find_glass` stores `rear_post` and `rear_window_split` next to the windscreen's pair
+  (only when the rear band was measured — a synthetic rear window has no pillar).
+- `tools/cars/cars.py` (spec dump): `glass.rear_window_split` and `glass.rear_post` beside `windscreen_split` /
+  `windscreen_post`.
+- `tools/models/blender/build_car.py` (`build_threebox`): a post on the rear screen — `add_windscreen_split` along the
+  screen's own rake (`belt + rise * rake(1 - t)`, the fastback's `lerp(cabin_top, rear_base_top, rake(t))`), from
+  where the glass starts behind the roof (`rw_glass_start`) to the boot line, radius from the measured pillar width
+  (`w * width * 0.5`, clamped 0.004..0.016) as the windscreen's post already does.
+
+Measured on the 28 cars whose rear window the art actually draws (the other 55 are table-placed): only four carry a
+split rear window — **0 Romero** (pillar 0.060 of the body's width), **35 Benson** (0.095), **42 A-Type** (0.030),
+**62 Trance-Am** (0.034). The rest (Aniston BD4, Beamer, Minx, Meteor, Miara, Z-Type, ...) have a plain pane.
+
+Verification: all 83 specs regenerated (`cars.py --dump-spec`, only `glass` changed — the two new fields everywhere),
+4 GLBs changed (0, 35, 42, 62), `carcheck.py` 83 cars 0 flagged, `audit_car_models.py` the same 8 trailer overhangs;
+`modelsheet.py` geometry views for 0/35/42/62 (two panes and the post in the top and back views) and the hidden game
+at API 4601 (`REG2_3D_TESTCAR=0`, `TESTSKIN=0`): the Romero's rear window now shows the two panes split by the
+body-coloured post like the sprite.

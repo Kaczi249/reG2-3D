@@ -219,6 +219,12 @@
    "x": 0.0,
    "w": 0.136
   },
+  "rear_window_split": false,
+  "rear_post": {
+   "present": false,
+   "x": 0.0,
+   "w": 0.0
+  },
   "windscreen_band": {
    "half": 0.732,
    "corner_front": 0.4,

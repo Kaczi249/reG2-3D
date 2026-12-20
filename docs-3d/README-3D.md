@@ -2738,3 +2738,13 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   `max(0.018, width*0.050)` → `max(0.007, width*0.016)` (it was a dark disc up to 46–61 % of the body height), the
   arch-lip flare `max(0.012, width*0.042)` → `max(0.007, width*0.022)`.
 - One-box builders: `wheel_scale` van 1.30 / bus 1.15 → 1.0 (buggy 1.45 → 1.20).
+
+## Turn 311: split rear windows (`glass.rear_window_split`, `glass.rear_post`)
+
+- `SpriteParts._rear_split()` (`tools/cars/spritescan.py`) measures the pillar between the two panes of a split rear
+  window as a hole in the glass mask — a run of columns in the middle half of the band with no glass in nearly every
+  row and glass on both sides. (`_split_post`, the windscreen's reading, also accepts a brighter centre column; that
+  fallback fired on plain rear glass such as the Aniston's, so it is not used for the rear.)
+- The spec carries `glass.rear_window_split` and `glass.rear_post` (`x` in half-widths, `w` a share of the body's
+  width) beside the windscreen's pair; `build_threebox` hangs the same slim post down the rear screen's rake.
+- Fleet: four cars measure one — 0 Romero (0.060), 35 Benson (0.095), 42 A-Type (0.030), 62 Trance-Am (0.034).

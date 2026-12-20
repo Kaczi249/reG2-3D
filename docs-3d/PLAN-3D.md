@@ -298,3 +298,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   24.6-32.5 ms -> 2.0-2.9 ms — and the composite uploads the readback straight (`uFlipY +1`, no 14.7 MB flipped copy);
   frame 82 -> 56 ms, 12 -> 17-18 fps. `REG2_3D_VULKANFRAMEDBG=1` now prints build/gpu/readback and the build steps:
   the build (~10 ms a shot) is the captured model buffers and textures, not pipelines.
+- 311: split rear window — `spritescan.SpriteParts._rear_split` (a hole in the glass mask, rear windows only; the
+  windscreen `_split_post` brighter-centre reading misfired on plain rear glass), spec `glass.rear_window_split`/
+  `rear_post`, `build_threebox` rear post on the screen's rake; cars 0 Romero, 35 Benson, 42 A-Type, 62 Trance-Am;
+  83 specs regenerated, 4 GLBs, carcheck 83/0, hidden-game check on Romero.

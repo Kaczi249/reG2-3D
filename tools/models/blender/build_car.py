@@ -3225,6 +3225,23 @@ def build_threebox():
             [(post_x, belt + rise * rake(t) + 0.004, lerp(windscreen_base, roof_front, t))
              for t in (0.03, 0.28, 0.52, 0.76, 0.86)],
             max(0.006, min(post_r, 0.018)))
+    # The split rear window: the same slim post down the middle of the back glass (glass.rear_window_split — the
+    # Romero's two-pane V, the Benson's, the A-Type's, the Trance-Am's), lying on the rear screen's own rake from
+    # where the glass starts behind the roof to the boot line. The sprite's pillar is the hole between the two
+    # painted panes (spritescan.SpriteParts._rear_split); the windscreen's brighter-centre reading does not apply.
+    if glass.get("rear_window_split") and not (teardrop or bubble):
+        post = glass.get("rear_post") or {}
+        post_x = clamp(float(post.get("x") or 0.0) * cabin_width * 0.5, -cabin_width * 0.25, cabin_width * 0.25)
+        post_w = float(post.get("w") or 0.0)
+        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.004, 0.016)
+        rw_t0 = clamp((rw_glass_start - roof_back) / max(1e-4, rear_window_base - roof_back), 0.0, 0.9)
+        pts = []
+        for u in (0.03, 0.28, 0.52, 0.76, 0.92):
+            t = lerp(rw_t0, 1.0, u)
+            z = lerp(roof_back, rear_window_base, t)
+            top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+            pts.append((post_x, top + 0.004, z))
+        add_windscreen_split(pts, max(0.004, min(post_r, 0.018)))
 
     if style == "jeep":
         # The Armed Land Roamer's machine gun on a roof ring (object 248 in the game): the ring (car_paint_turret) is

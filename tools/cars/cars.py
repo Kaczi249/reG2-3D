@@ -829,6 +829,12 @@ def main():
                     "windscreen_split": bool(cabin.get("windscreen_split")) if cabin else False,
                     "windscreen_post": (cabin.get("windscreen_post") if cabin else None) or
                                        {"present": False, "x": 0.0, "w": 0.0},
+                    # A split rear window (spritescan.SpriteParts._rear_split): the two panes of the art's V with a
+                    # pillar between them — a hole in the glass mask down the middle of the band, with glass either
+                    # side of it. The builder hangs the same slim post as the windscreen's.
+                    "rear_window_split": bool(cabin.get("rear_window_split")) if cabin else False,
+                    "rear_post": (cabin.get("rear_post") if cabin else None) or
+                                 {"present": False, "x": 0.0, "w": 0.0},
                     # The measured plan of each screen band (spritescan.SpriteParts._glass_band): the half width the
                     # glass reaches as a fraction of the body's own, and the share of the band's length its corners
                     # round over at the front and at the rear. The builder rounds the glass pane with these.

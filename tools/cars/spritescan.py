@@ -656,6 +656,58 @@ class SpriteParts:
         """Two panes with a pillar between them (see _split_post)."""
         return bool(self._split_post(rows, x0, x1).get("present"))
 
+    def _rear_split(self, rows, x0, x1):
+        """The pillar between the two panes of a split rear window (the Romero's V, the Benson's, the A-Type's, the
+        Trance-Am's): a run of columns in the middle half of the band where the glass mask is empty in (nearly) every
+        row, with glass on the columns either side of it.
+
+        The windscreen's `_split_post` reads the flanks against the centre line and falls back on a brighter centre
+        column — a highlight. On a rear window that fallback fired on uniform glass (the Aniston's plain brown pane
+        measured a post 13 % of the body wide) and a rear window's real post narrows the art's panes into a V whose
+        width is not the windscreen's case: the pillar is a hole in the mask, so it is measured as one."""
+        out = {"present": False, "x": 0.0, "w": 0.0}
+        if not rows or self.glass_mask is None or self.glass_mask.size == 0:
+            return out
+        r0, r1 = int(rows[0]), int(rows[1])
+        if r1 < r0 or r1 >= self.height:
+            return out
+        nrows = r1 - r0 + 1
+        body = self.mask[r0:r1 + 1] & ~self.tyre_mask[r0:r1 + 1]
+        glass = self.glass_mask[r0:r1 + 1]
+        if body.sum() < 4 or nrows < 3:
+            return out
+        centre = (x0 + x1) * 0.5
+        half = max(1.0, (x1 - x0) * 0.5)
+        span = max(1.0, float(x1 - x0))
+        lo = int(round(centre - half * 0.5))
+        hi = int(round(centre + half * 0.5))
+        cols = []
+        for col in range(max(0, lo), min(self.width, hi + 1)):
+            rows_with_body = body[:, col]
+            if int(rows_with_body.sum()) < max(2, int(round(0.5 * nrows))):
+                continue
+            empty = float((~glass[:, col] & rows_with_body).sum()) / float(rows_with_body.sum())
+            cols.append((col, empty))
+        groups = []
+        for col, empty in cols:
+            if empty >= 0.6:
+                if groups and col - groups[-1][-1][0] <= 2:
+                    groups[-1].append((col, empty))
+                else:
+                    groups.append([(col, empty)])
+        for group in groups:
+            c0, c1 = group[0][0], group[-1][0]
+            width = c1 - c0 + 1
+            if width > 0.45 * span:
+                continue
+            left = [e for c, e in cols if c == c0 - 1]
+            right = [e for c, e in cols if c == c1 + 1]
+            if not left or not right or left[0] > 0.4 or right[0] > 0.4:
+                continue
+            return {"present": True, "x": round(((c0 + c1) * 0.5 - centre) / half, 3),
+                    "w": round(float(width) / span, 3)}
+        return out
+
     def _glass_band(self, rows, x0, x1):
         """How wide a screen band is and how round its corners are, read off the glass mask itself.
 
@@ -925,6 +977,9 @@ class SpriteParts:
         self.cabin["windscreen_post"] = self._split_post(ws, x0, x1)
         self.cabin["windscreen_split"] = bool(self.cabin["windscreen_post"].get("present"))
         synth = set(self.cabin.get("synthetic") or [])
+        self.cabin["rear_post"] = (self._rear_split(rw, x0, x1) if rw and "rear_window" not in synth
+                                   else {"present": False, "x": 0.0, "w": 0.0})
+        self.cabin["rear_window_split"] = bool(self.cabin["rear_post"].get("present"))
         self.cabin["glass_band"] = {
             "windscreen": self._glass_band(ws, x0, x1) if "windscreen" not in synth
             else {"half": 0.0, "corner_front": 0.0, "corner_rear": 0.0},
