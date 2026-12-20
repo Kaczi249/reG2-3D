@@ -883,3 +883,10 @@ lost its GL shadow program, the `glworld`/`glmodels`/`glpost` test commands answ
 `PortVk3D::Init()`, `VulkanRetainOn()` = true). Left in the tree, called by nobody: pass3d's GL 3D programs, targets
 and passes (sky, post, compose, the 3D world target, the shadow/reflection FBO state) and the GL 3D shader texts in
 `port/cmake3d.cmake`.
+
+**Turn 347 — pass3d's dead GL 3D code.** Removed: `BeginShadowState`, the GL state in the shadow/lamp/mirror pass
+functions, the Near and mirror GL targets (now flag-only), `CreateTarget` (the GL 3D colour+depth target), the sky
+program + `Begin()`, the post program + `PostProcess`, `Compose`, `PostEnabled`, `SkySource`, `DumpWorldTarget` and
+their globals. Kept: the light tables + `LookUpLight`/`UploadLight`, the frame values, the shadow/mirror state
+functions, the present program (for `CompositeVulkanFrame`), `DumpFullFrame`, the PNG writers and the Vulkan shots.
+Dead switches: `REG2_3D_NEARSHADOWSHOT`, `REG2_3D_REFLECTIONSHOT`, `REG2_3D_POST`, `REG2_3D_NOPOST`.

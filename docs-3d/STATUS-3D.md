@@ -11812,3 +11812,22 @@ documentation up to date with the code.
   3D world target, the shadow/reflection FBO state) and the GL 3D shader texts in `port/cmake3d.cmake` — nothing
   calls them any more (the 2D renderer keeps its own shader core). Next turn: delete them.
 - **Docs**: `README-3D.md` (the dead switches and `gl*` commands), `PLAN-3D.md`, `VULKAN-3D.md`, open item 21.
+
+## Turn 347 — the dead GL 3D code in `pass3d.cpp` is deleted
+
+- **Cut**: `BeginShadowState` (GL depth state + clear of the shadow targets), the GL state in `BeginLampShadowPass` /
+  `EndLampShadowPass` / `BeginShadowNear` / `EndShadowNear` / `BeginReflection` / `EndReflection`, the GL objects of
+  the near-cascade and mirror targets (`CreateNearShadowTarget` / `CreateReflectionTarget` are flag-only now),
+  `CreateTarget` (the GL 3D colour+depth target), the sky program and `Begin()`, the post program and `PostProcess`,
+  `Compose`, `PostEnabled`, `SkySource`, `DumpWorldTarget`, and the globals they used (`sFbo`/`sColourTex`/`sDepthTex`,
+  `sPostProgram`, `q*`, `kPostFS`, `sSky*`, `kSkyVS/FS`, `sSkyVao`). `AdvancePostCamera()` stays (the Vulkan post's
+  motion-blur state); `CompositeVulkanFrame` keeps the present program and its full-screen VAO and binds unit 0 to 0.
+- **Left in pass3d**: what the 2D game frame and the Vulkan backend still use — the light tables and
+  `LookUpLight`/`UploadLight`, the frame values (`GetWorldFrameValues`, `GetPostFrameValues`, `FillFrameValues`, the
+  weather/sun/camera state), the shadow/mirror *state* functions, `Ensure` (the present program only now),
+  `CompositeVulkanFrame`, `DumpFullFrame`, `SavePng`/`WritePng`, and the Vulkan shots.
+- **Removed switches**: `REG2_3D_NEARSHADOWSHOT`, `REG2_3D_REFLECTIONSHOT`, `REG2_3D_POST`, `REG2_3D_NOPOST` (the GL
+  passes they dumped/drove are gone; the Vulkan post reads its values from `GetPostFrameValues`).
+- **Measured** (Windows, hidden API run): build green, the game runs (2D view 53 fps, TPP view renders the Vulkan
+  picture under the HUD, screenshot checked).
+- **Docs**: `PLAN-3D.md`, `VULKAN-3D.md`, open item 21.

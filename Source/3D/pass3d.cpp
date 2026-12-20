@@ -44,9 +44,6 @@ GLFuncs* sGl;
 Camera sCamera = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, -1}, 0.577f, 16.0f / 9.0f, false};
 Sun sSun = {{0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {0.35f, 0.45f, 0.6f}, 0.76f};
 
-GLuint sFbo;
-GLuint sColourTex;
-GLuint sDepthTex;
 int sWidth;
 int sHeight;
 // The game frame's own size (the target the 2D view and the HUD draw into): Compose and the post pass cover this,
@@ -124,30 +121,6 @@ float RenderScale()
         return scale < 0.25f ? 0.25f : (scale > 1.0f ? 1.0f : scale);
     }();
     return sScale;
-}
-
-// Whether the post pass (depth of field, motion blur, god rays, lens flare) runs: on by default on a desktop, off on
-// a phone (turn 277), where it is a second full-frame pass with tens of texture taps per pixel. REG2_3D_POST=1
-// turns it on there, REG2_3D_NOPOST=1 off anywhere.
-bool PostEnabled()
-{
-    static const bool sOn = [] {
-        if (getenv("REG2_3D_NOPOST"))
-        {
-            return false;
-        }
-        const char* pSwitch = getenv("REG2_3D_POST");
-        if (pSwitch && *pSwitch)
-        {
-            return atoi(pSwitch) != 0;
-        }
-#if defined(__ANDROID__)
-        return false;
-#else
-        return true;
-#endif
-    }();
-    return sOn;
 }
 
 // Turn 346: the 3D frame is Vulkan only — the GL 3D passes (world, models, sprites, sky, post, compose) are deleted,
@@ -348,11 +321,6 @@ PortShader::Program sPresentProgram;
 GLint pImage, pFlip;
 GLuint sVao;
 
-// The 3D view's post pass (depth of field, god rays, lens flare): the frame in sFbo, read through kPostFS and drawn
-// onto the game's own target. The scene shader is right where the surfaces are, this is the one place with the
-// finished picture and its depth.
-PortShader::Program sPostProgram;
-bool sPostActive;
 // V4's per-frame Vulkan picture: the readback WorldShot produced for this frame, kept for CompositeVulkanFrame.
 std::vector<unsigned char> sVkFramePixels;
 bool sVkFrameValid;
@@ -366,8 +334,6 @@ bool sVkSharedBlocked;
 bool sVkFrameLastOk;
 unsigned int sVkFrameTex;
 int sVkFrameTexW, sVkFrameTexH;
-GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
-GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -425,20 +391,6 @@ Vec3 BlendVec(const Vec3& from, const Vec3& to, float t)
     return {Blend(from.mX, to.mX, t), Blend(from.mY, to.mY, t), Blend(from.mZ, to.mZ, t)};
 }
 
-// The sky: a gradient rather than one flat colour, so the horizon can be what the fog fades into and the zenith stays
-// darker. Drawn first, before the geometry, and with the depth test off.
-const char* kSkyVS = PortShaderText::kSkyVert;
-
-// The sky is a gradient with the sun on it and a slow cloud layer, drawn from the camera's own rays so it turns with
-// the view: one full screen triangle, the ray per pixel rebuilt from the camera basis.
-const char* kSkyFS = PortShaderText::kSkyFrag;
-
-PortShader::Program sSkyProgram;
-GLint sSkyTop, sSkyHorizon, sSkySunDir, sSkySunColour, sSkyRight, sSkyUp, sSkyFwd, sSkyTanHalf, sSkyAspect;
-GLint sSkyClouds, sSkyTime, sSkyDay, sSkyHoleView, sSkyEye;
-GLuint sSkyVao;
-
-
 // The composite: one full screen triangle from gl_VertexID. uFlipY is -1 into the game's own target, whose rows are
 // stored the other way round from this pass' (its Present samples them with a flip of its own), and 1 into the window.
 const char* kPresentVS = PortShaderText::kPresentVert;
@@ -492,30 +444,9 @@ bool CreateShadowTarget(const GLFuncs& gl)
 
 bool CreateNearShadowTarget(const GLFuncs& gl)
 {
-    if (sNearShadowCreated)
-    {
-        return true;
-    }
-    gl.glGenTextures(1, &sNearShadowTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sNearShadowTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, NearShadowSize(), NearShadowSize(), 0, GL_DEPTH_COMPONENT,
-                    GL_UNSIGNED_INT, nullptr);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl.glGenFramebuffers(1, &sNearShadowFbo);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sNearShadowFbo);
-    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sNearShadowTex, 0);
-    const GLenum none = GL_NONE;
-    gl.glDrawBuffers(1, &none);
-    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE)
-    {
-        fprintf(stderr, "[render3d] near shadow framebuffer incomplete: 0x%x\n", status);
-        return false;
-    }
+    // Turn 346: the near cascade is rendered by the Vulkan backend only — the GL depth target it used to create is
+    // gone; the flag still tells the frame values (row 14[0]) that the cascade exists.
+    (void)gl;
     sNearShadowCreated = true;
     return true;
 }
@@ -812,39 +743,6 @@ bool CreateLampTarget(const GLFuncs& gl)
     return true;
 }
 
-bool CreateTarget(const GLFuncs& gl)
-{
-    gl.glGenTextures(1, &sColourTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sWidth, sHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-    // A depth *texture*: the port's function table has no plain glRenderbufferStorage, and a texture attachment
-    // needs nothing the table does not already have.
-    gl.glGenTextures(1, &sDepthTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, sWidth, sHeight, 0, GL_DEPTH_COMPONENT,
-                    GL_UNSIGNED_INT, nullptr);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-
-    gl.glGenFramebuffers(1, &sFbo);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
-    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sColourTex, 0);
-    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sDepthTex, 0);
-    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE)
-    {
-        fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x\n", status);
-        return false;
-    }
-    return true;
-}
-
 int sReflectionW, sReflectionH;
 
 // The mirror target is half the frame's size: the water samples it through waves that bend the lookup and a blur
@@ -862,46 +760,12 @@ int ReflectionHeight()
 
 bool CreateReflectionTarget(const GLFuncs& gl)
 {
-    if (sReflectionCreated && sReflectionW == ReflectionWidth() && sReflectionH == ReflectionHeight())
-    {
-        return true;
-    }
-    if (sReflectionCreated)
-    {
-        gl.glDeleteTextures(1, &sReflectionTex);
-        gl.glDeleteTextures(1, &sReflectionDepth);
-        gl.glDeleteFramebuffers(1, &sReflectionFbo);
-        sReflectionCreated = false;
-    }
-    const int reflectW = ReflectionWidth();
-    const int reflectH = ReflectionHeight();
-    gl.glGenTextures(1, &sReflectionTex);
-    gl.glBindTexture(GL_TEXTURE_2D, sReflectionTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, reflectW, reflectH, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-    gl.glGenTextures(1, &sReflectionDepth);
-    gl.glBindTexture(GL_TEXTURE_2D, sReflectionDepth);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, reflectW, reflectH, 0, GL_DEPTH_COMPONENT,
-                    GL_UNSIGNED_INT, nullptr);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
-    gl.glGenFramebuffers(1, &sReflectionFbo);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sReflectionFbo);
-    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sReflectionTex, 0);
-    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sReflectionDepth, 0);
-    const GLenum status = gl.glCheckFramebufferStatus(GL_FRAMEBUFFER);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
-    if (status != GL_FRAMEBUFFER_COMPLETE)
-    {
-        fprintf(stderr, "[render3d] reflection framebuffer incomplete: 0x%x\n", status);
-        return false;
-    }
+    // Turn 346: the water mirror is the Vulkan backend's persistent target (vk3d.cpp); the GL colour+depth target it
+    // used to draw into is gone. Only the size bookkeeping stays (the mirror shot is rendered at half the frame).
+    (void)gl;
     sReflectionCreated = true;
-    sReflectionW = reflectW;
-    sReflectionH = reflectH;
+    sReflectionW = ReflectionWidth();
+    sReflectionH = ReflectionHeight();
     return true;
 }
 
@@ -1249,15 +1113,6 @@ void ReplaceMarker(std::string& text, const char* pMarker, const std::string& va
     }
 }
 
-// The sky's fragment source with this device's cloud march in it.
-std::string SkySource()
-{
-    std::string out(kSkyFS);
-    ReplaceMarker(out, "REG2_SKY_STEPS", std::to_string(SkySteps()));
-    ReplaceMarker(out, "REG2_SKY_OCT", std::to_string(SkyOctaves()));
-    return out;
-}
-
 bool Ensure(GLRenderer* pRenderer)
 {
     if (sReady)
@@ -1291,7 +1146,7 @@ bool Ensure(GLRenderer* pRenderer)
     {
         sHeight = 64;
     }
-    if (sWidth <= 0 || sHeight <= 0 || !CreateTarget(gl))
+    if (sWidth <= 0 || sHeight <= 0)
     {
         sFailed = true;
         return false;
@@ -1303,59 +1158,8 @@ bool Ensure(GLRenderer* pRenderer)
         sFailed = true;
         return false;
     }
-    sPostProgram = PortShader::Build(gl, sEs, kPresentVS, kPostFS, "render3d/post");
-    if (!sPostProgram.mOk)
-    {
-        sFailed = true;
-        return false;
-    }
-    qImage = PortShader::Uniform(gl, sPostProgram, "uImage");
-    qDepth = PortShader::Uniform(gl, sPostProgram, "uDepth");
-    qTexel = PortShader::Uniform(gl, sPostProgram, "uTexel");
-    qNear = PortShader::Uniform(gl, sPostProgram, "uNear");
-    qFar = PortShader::Uniform(gl, sPostProgram, "uFar");
-    qFocus = PortShader::Uniform(gl, sPostProgram, "uFocus");
-    qDof = PortShader::Uniform(gl, sPostProgram, "uDof");
-    qRays = PortShader::Uniform(gl, sPostProgram, "uRays");
-    qFlare = PortShader::Uniform(gl, sPostProgram, "uFlare");
-    qSunUv = PortShader::Uniform(gl, sPostProgram, "uSunUv");
-    qSunFront = PortShader::Uniform(gl, sPostProgram, "uSunFront");
-    qSunColour = PortShader::Uniform(gl, sPostProgram, "uSunColour");
-    qTime = PortShader::Uniform(gl, sPostProgram, "uTime");
-    qFlip = PortShader::Uniform(gl, sPostProgram, "uFlipY");
-    qEye = PortShader::Uniform(gl, sPostProgram, "uEye");
-    qRight = PortShader::Uniform(gl, sPostProgram, "uRight");
-    qUp = PortShader::Uniform(gl, sPostProgram, "uUp");
-    qFwd = PortShader::Uniform(gl, sPostProgram, "uFwd");
-    qTan = PortShader::Uniform(gl, sPostProgram, "uTan");
-    qPrevEye = PortShader::Uniform(gl, sPostProgram, "uPrevEye");
-    qPrevRight = PortShader::Uniform(gl, sPostProgram, "uPrevRight");
-    qPrevUp = PortShader::Uniform(gl, sPostProgram, "uPrevUp");
-    qPrevFwd = PortShader::Uniform(gl, sPostProgram, "uPrevFwd");
-    qPrevTan = PortShader::Uniform(gl, sPostProgram, "uPrevTan");
-    qBlur = PortShader::Uniform(gl, sPostProgram, "uBlur");
-    const std::string skyFs = SkySource();
-    sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
-    if (!sSkyProgram.mOk)
-    {
-        sFailed = true;
-        return false;
-    }
-    sSkyTop = PortShader::Uniform(gl, sSkyProgram, "uTop");
-    sSkyHorizon = PortShader::Uniform(gl, sSkyProgram, "uHorizon");
-    sSkySunDir = PortShader::Uniform(gl, sSkyProgram, "uSunDir");
-    sSkySunColour = PortShader::Uniform(gl, sSkyProgram, "uSunColour");
-    sSkyRight = PortShader::Uniform(gl, sSkyProgram, "uRight");
-    sSkyUp = PortShader::Uniform(gl, sSkyProgram, "uUp");
-    sSkyFwd = PortShader::Uniform(gl, sSkyProgram, "uFwd");
-    sSkyTanHalf = PortShader::Uniform(gl, sSkyProgram, "uTanHalf");
-    sSkyAspect = PortShader::Uniform(gl, sSkyProgram, "uAspect");
-    sSkyClouds = PortShader::Uniform(gl, sSkyProgram, "uClouds");
-    sSkyTime = PortShader::Uniform(gl, sSkyProgram, "uTime");
-    sSkyDay = PortShader::Uniform(gl, sSkyProgram, "uDay");
-    sSkyHoleView = PortShader::Uniform(gl, sSkyProgram, "uHoleView");
-    sSkyEye = PortShader::Uniform(gl, sSkyProgram, "uEye");
-    gl.glGenVertexArrays(1, &sSkyVao);
+    // Turn 346: the GL post pass and the GL sky are deleted — the Vulkan shot draws the sky and runs the post pass.
+    // Only the present program (CompositeVulkanFrame) is built here.
     pImage = PortShader::Uniform(gl, sPresentProgram, "uImage");
     pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
     gl.glGenVertexArrays(1, &sVao);
@@ -1399,25 +1203,6 @@ void SetShadowLightBasis(const Vec3& centre)
     sLightCentre = centre;
 }
 
-void BeginShadowState(const GLFuncs& gl, GLuint fbo, int size)
-{
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, fbo);
-    gl.glViewport(0, 0, size, size);
-    gl.glEnable(GL_DEPTH_TEST);
-    gl.glDepthFunc(GL_LESS);
-    gl.glDepthMask(GL_TRUE);
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_BLEND);
-    gl.glDisable(GL_SCISSOR_TEST);
-    gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    // Turn 306: in Vulkan-only mode nothing samples the GL depth map, so the clear of the 8192² far target (2 ms a
-    // frame) is skipped — the pass still walks this frame's casters for the capture.
-    if (!VulkanOnly())
-    {
-        gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-        gl.glClear(GL_DEPTH_BUFFER_BIT);
-    }
-}
 
 void SetSunShadowsEnabled(bool enabled)
 {
@@ -1458,7 +1243,6 @@ bool BeginShadow(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = false;
-    BeginShadowState(gl, sShadowFbo, ShadowSize());
     return true;
 }
 
@@ -1479,8 +1263,6 @@ void EndShadow()
             WriteDepthMap(gl, sShadowFbo, ShadowSize(), pShot, true);
         }
     }
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     sShadowPass = false;
 }
 
@@ -1500,7 +1282,6 @@ bool BeginShadowNear(const Vec3& centre)
     SetShadowLightBasis(centre);
     sShadowPass = true;
     sShadowNearPass = true;
-    BeginShadowState(gl, sNearShadowFbo, NearShadowSize());
     return true;
 }
 
@@ -1510,18 +1291,8 @@ void EndShadowNear()
     {
         return;
     }
-    const GLFuncs& gl = Funcs();
-    if (const char* pShot = getenv("REG2_3D_NEARSHADOWSHOT"))
-    {
-        static bool sDone;
-        if (!sDone)
-        {
-            sDone = true;
-            WriteDepthMap(gl, sNearShadowFbo, NearShadowSize(), pShot, true);
-        }
-    }
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
+    // Turn 346: the near cascade is rendered by the Vulkan backend only (REG2_3D_NEARSHADOWSHOT is gone with the GL
+    // depth pass).
     sShadowPass = false;
     sShadowNearPass = false;
 }
@@ -1823,30 +1594,10 @@ bool BeginLampShadowPass(int slot)
     {
         return false;
     }
-    const GLFuncs& gl = Funcs();
-    const int col = slot % kLampShadowTilesX;
-    const int row = slot / kLampShadowTilesX;
+    // Turn 346: the lamp tiles are rendered by the Vulkan backend; the GL depth state that used to draw them here is
+    // gone, the slot only names the pass for the caster capture.
     sLampPassSlot = slot;
     sLampShadowPass = true;
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sLampShadowFbo);
-    gl.glViewport(col * LampShadowSize(), row * LampShadowSize(), LampShadowSize(), LampShadowSize());
-    gl.glEnable(GL_DEPTH_TEST);
-    gl.glDepthFunc(GL_LESS);
-    gl.glDepthMask(GL_TRUE);
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_BLEND);
-    gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    // Slope-scaled depth offset in the depth map's own units: the receiving surface then never competes with the
-    // caster side it faces away from, and the world-space bias the lookup applies can stay tiny enough that the
-    // shadow hugs the body instead of peter-panning away from it.
-    gl.glEnable(GL_POLYGON_OFFSET_FILL);
-    gl.glPolygonOffset(2.0f, 2.0f);
-    gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-    // Only this slot's tile: the rest of the atlas still holds the other lamps' maps for this frame.
-    gl.glEnable(GL_SCISSOR_TEST);
-    gl.glScissor(col * LampShadowSize(), row * LampShadowSize(), LampShadowSize(), LampShadowSize());
-    gl.glClear(GL_DEPTH_BUFFER_BIT);
-    gl.glDisable(GL_SCISSOR_TEST);
     return true;
 }
 
@@ -1869,9 +1620,6 @@ void EndLampShadowPass()
             }
         }
     }
-    gl.glDisable(GL_POLYGON_OFFSET_FILL);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     sLampShadowPass = false;
     sLampPassSlot = -1;
 }
@@ -1922,20 +1670,8 @@ bool BeginReflection()
     {
         return false;
     }
+    // Turn 346: state only — the mirror pass is captured for the Vulkan reflection shot, nothing is drawn on GL.
     sReflectionAvailable = false;
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sReflectionFbo);
-    gl.glViewport(0, 0, sReflectionW, sReflectionH);
-    gl.glEnable(GL_DEPTH_TEST);
-    gl.glDepthFunc(GL_LESS);
-    gl.glDepthMask(GL_TRUE);
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_BLEND);
-    gl.glDisable(GL_SCISSOR_TEST);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    // Transparent black: alpha 0 means "no world geometry reflected here", and the water shader falls back to the
-    // sky reflection built into SceneWater for those pixels.
-    gl.glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
-    gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     sReflectionPass = true;
     return true;
 }
@@ -1946,21 +1682,6 @@ void EndReflection()
     {
         return;
     }
-    const GLFuncs& gl = Funcs();
-    // REG2_3D_REFLECTIONSHOT=<file.png>: the mirror target as it was rendered, for checking the reflection itself
-    // instead of guessing from the water surface it is sampled through.
-    if (const char* pShot = getenv("REG2_3D_REFLECTIONSHOT"))
-    {
-        static bool sDone;
-        if (!sDone)
-        {
-            sDone = true;
-            std::vector<unsigned char> pixels(static_cast<size_t>(sReflectionW) * sReflectionH * 4);
-            gl.glReadPixels(0, 0, sReflectionW, sReflectionH, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-            WritePng(pShot, pixels, sReflectionW, sReflectionH, true);
-        }
-    }
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     sReflectionPass = false;
     sReflectionAvailable = true;
 }
@@ -2062,73 +1783,6 @@ PortVk3D::SkyParams CurrentSkyParams()
 }
 } // namespace
 #endif
-
-void Begin()
-{
-    // Turn 306: in Vulkan-only mode the GL 3D target is never shown, so its clear and sky are not drawn either.
-    if (!sReady || VulkanOnly())
-    {
-        return;
-    }
-    const GLFuncs& gl = Funcs();
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
-    gl.glViewport(0, 0, sWidth, sHeight);
-    gl.glEnable(GL_DEPTH_TEST);
-    gl.glDepthFunc(GL_LESS);
-    gl.glDepthMask(GL_TRUE);
-    // Two sided: a block's faces are all drawn, and a winding that disagrees with the normal is fixed in the
-    // shader by flipping it for back faces, so nothing has to be culled away.
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_BLEND);
-    gl.glDisable(GL_SCISSOR_TEST);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    // The depth is cleared, the colour comes from the gradient: a flat clear could not give the fog a horizon.
-    const Sun clearSun = EffectiveSun();
-    gl.glClearColor(clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ, 1.0f);
-    gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
-    gl.glDisable(GL_DEPTH_TEST);
-    gl.glUseProgram(sSkyProgram.mId);
-    // The gradient is the weather's shape scaled by the clock: sSkyTop and sSkyHorizon keep their ratio, the clock
-    // decides whether the sky is a day one or a night one.
-    const float clearLuma = (sCurrent.mSkyHorizon.mX + sCurrent.mSkyHorizon.mY + sCurrent.mSkyHorizon.mZ) / 3.0f;
-    const float clockLuma = (clearSun.mSky.mX + clearSun.mSky.mY + clearSun.mSky.mZ) / 3.0f;
-    const float gradientScale = clearLuma > 1e-4f ? clockLuma / clearLuma : 0.0f;
-    gl.glUniform3f(sSkyTop, sCurrent.mSkyTop.mX * gradientScale, sCurrent.mSkyTop.mY * gradientScale,
-                   sCurrent.mSkyTop.mZ * gradientScale);
-    gl.glUniform3f(sSkyHorizon, clearSun.mSky.mX, clearSun.mSky.mY, clearSun.mSky.mZ);
-    // The sky follows the camera and the sun of the clock: the disc moves with the hour and the clouds drift.
-    const Sun skySun = EffectiveSun();
-    gl.glUniform3f(sSkySunDir, skySun.mToSun.mX, skySun.mToSun.mY, skySun.mToSun.mZ);
-    gl.glUniform3f(sSkySunColour, skySun.mColour.mX, skySun.mColour.mY, skySun.mColour.mZ);
-    gl.glUniform3f(sSkyRight, sCamera.mRight.mX, sCamera.mRight.mY, sCamera.mRight.mZ);
-    gl.glUniform3f(sSkyUp, sCamera.mUp.mX, sCamera.mUp.mY, sCamera.mUp.mZ);
-    gl.glUniform3f(sSkyFwd, sCamera.mFwd.mX, sCamera.mFwd.mY, sCamera.mFwd.mZ);
-    gl.glUniform3f(sSkyEye, sCamera.mEye.mX, sCamera.mEye.mY, sCamera.mEye.mZ);
-    gl.glUniform1f(sSkyTanHalf, sCamera.mTanHalfFov);
-    gl.glUniform1f(sSkyAspect, sCamera.mAspect);
-    gl.glUniform1f(sSkyClouds, sCurrent.mCloudCover);
-    gl.glUniform1f(sSkyTime, sSkyTimeValue);
-    gl.glUniform1f(sSkyDay, 1.0f - Night());
-    static const bool sHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr;
-    gl.glUniform1f(sSkyHoleView, sHoleView ? 1.0f : 0.0f);
-    gl.glBindVertexArray(sSkyVao);
-    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
-    gl.glBindVertexArray(0);
-    gl.glEnable(GL_DEPTH_TEST);
-#if defined(REG2_VK3D)
-    // The API's "vksky <file.png>": the same sky, with the same camera and the same values, rendered by the Vulkan
-    // backend (vk3d.cpp, docs-3d/VULKAN-3D.md) so the two paths can be compared pixel by pixel.
-    {
-        char vkPath[1024];
-        PortTestApi::TakeVkSky(vkPath, sizeof(vkPath));
-        if (vkPath[0])
-        {
-            const PortVk3D::SkyParams vk = CurrentSkyParams();
-            PortTestApi::VkSkyDone(PortVk3D::SkyShot(vk, sWidth, sHeight, vkPath), vkPath);
-        }
-    }
-#endif
-}
 
 // The 3D frame's post pass: depth of field, god rays and lens flare in one full-screen pass. `focusDistance` is the
 // distance from the eye to the point the view looks at (the character, or the tank's raised aim), so the depth of
@@ -2284,154 +1938,12 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     pRows[13][1] = pv.mPrevTan[1];
 }
 
-void PostProcess(GLRenderer* pRenderer, float focusDistance)
-{
-    sPostActive = false;
-    if (!sReady || !pRenderer || !PostEnabled())
-    {
-        return;
-    }
-    const GLFuncs& gl = Funcs();
-    // The post pass draws straight into the game's own target, sampling the 3D target it is not attached to: a
-    // second intermediate texture and a composite step after it only added a copy (and a place for a feedback loop).
-    pRenderer->FlushPending();
-    pRenderer->BindSceneTarget();
-    PostValues pv;
-    FillPostValues(focusDistance, &pv, true);
-    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
-    gl.glDisable(GL_DEPTH_TEST);
-    gl.glDisable(GL_BLEND);
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_SCISSOR_TEST);
-    gl.glDepthMask(GL_FALSE);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glUseProgram(sPostProgram.mId);
-    gl.glBindSampler(0, 0);
-    gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
-    gl.glActiveTexture(GL_TEXTURE0 + 1);
-    gl.glBindTexture(GL_TEXTURE_2D, sDepthTex);
-    gl.glActiveTexture(GL_TEXTURE0);
-    gl.glUniform1i(qImage, 0);
-    gl.glUniform1i(qDepth, 1);
-    gl.glUniform1f(qFlip, -1.0f);
-    gl.glUniform2f(qTexel, pv.mTexelX, pv.mTexelY);
-    gl.glUniform1f(qNear, pv.mNear);
-    gl.glUniform1f(qFar, pv.mFar);
-    gl.glUniform1f(qFocus, pv.mFocus);
-    gl.glUniform1f(qDof, pv.mDof);
-    gl.glUniform1f(qRays, pv.mRays);
-    gl.glUniform1f(qFlare, pv.mFlare);
-    gl.glUniform2f(qSunUv, pv.mSunU[0], pv.mSunU[1]);
-    gl.glUniform1f(qSunFront, pv.mSunFront);
-    gl.glUniform3f(qSunColour, pv.mSunColour[0], pv.mSunColour[1], pv.mSunColour[2]);
-    gl.glUniform1f(qTime, pv.mTime);
-    gl.glUniform3f(qEye, pv.mEye[0], pv.mEye[1], pv.mEye[2]);
-    gl.glUniform3f(qRight, pv.mRight[0], pv.mRight[1], pv.mRight[2]);
-    gl.glUniform3f(qUp, pv.mUp[0], pv.mUp[1], pv.mUp[2]);
-    gl.glUniform3f(qFwd, pv.mFwd[0], pv.mFwd[1], pv.mFwd[2]);
-    gl.glUniform2f(qTan, pv.mTan[0], pv.mTan[1]);
-    gl.glUniform3f(qPrevEye, pv.mPrevEye[0], pv.mPrevEye[1], pv.mPrevEye[2]);
-    gl.glUniform3f(qPrevRight, pv.mPrevRight[0], pv.mPrevRight[1], pv.mPrevRight[2]);
-    gl.glUniform3f(qPrevUp, pv.mPrevUp[0], pv.mPrevUp[1], pv.mPrevUp[2]);
-    gl.glUniform3f(qPrevFwd, pv.mPrevFwd[0], pv.mPrevFwd[1], pv.mPrevFwd[2]);
-    gl.glUniform2f(qPrevTan, pv.mPrevTan[0], pv.mPrevTan[1]);
-    gl.glUniform1f(qBlur, pv.mBlur);
-    gl.glBindVertexArray(sVao);
-    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
-    // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared
-    // against). The scene target may be multisampled and is not readable, so the same post draw is repeated into a
-    // single-sample target of our own — the program, uniforms and vertex array are still set.
-    char glPostPath[1024];
-    PortTestApi::TakeGlPost(glPostPath, sizeof(glPostPath));
-    if (glPostPath[0])
-    {
-        static unsigned int sPostDumpFbo;
-        static unsigned int sPostDumpTex;
-        if (!sPostDumpFbo)
-        {
-            gl.glGenFramebuffers(1, &sPostDumpFbo);
-            gl.glGenTextures(1, &sPostDumpTex);
-        }
-        // Unit 2: units 0 and 1 are the pass's own inputs and must stay bound to the 3D target.
-        gl.glActiveTexture(GL_TEXTURE0 + 2);
-        gl.glBindTexture(GL_TEXTURE_2D, sPostDumpTex);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, sFrameWidth, sFrameHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                        nullptr);
-        gl.glActiveTexture(GL_TEXTURE0);
-        gl.glBindFramebuffer(GL_FRAMEBUFFER, sPostDumpFbo);
-        gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, sPostDumpTex, 0);
-        gl.glDrawArrays(GL_TRIANGLES, 0, 3);
-        std::vector<unsigned char> pixels(static_cast<size_t>(sFrameWidth) * static_cast<size_t>(sFrameHeight) * 4);
-        gl.glReadBuffer(GL_COLOR_ATTACHMENT0);
-        gl.glReadPixels(0, 0, sFrameWidth, sFrameHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-        const bool ok = WritePng(glPostPath, pixels, sFrameWidth, sFrameHeight, false);
-        fprintf(stderr, "[render3d] glpost %dx%d -> %s (%s)\n", sFrameWidth, sFrameHeight, glPostPath,
-                ok ? "ok" : "failed");
-        PortTestApi::GlPostDone(ok, glPostPath);
-        pRenderer->BindSceneTarget();
-    }
-    gl.glBindVertexArray(0);
-    gl.glActiveTexture(GL_TEXTURE0);
-    gl.glDepthMask(GL_TRUE);
-    sPostActive = true;
-}
-
-// Turn 306: in Vulkan-only mode PostProcess does not run, but the motion blur's previous camera still has to move
-// forward once a frame — the Vulkan post pass averages along the same vector the GL post pass would, so a skipped
-// advance left the blur smeared back to wherever the camera had been before.
+// Turn 346: the post pass's one piece of per-frame state the Vulkan post also reads — the motion blur's previous
+// camera, moved forward once a frame (the GL post pass that used to do it is gone).
 void AdvancePostCamera()
 {
-    if (!PostEnabled())
-    {
-        return;
-    }
     PostValues pv;
     FillPostValues(sPostFocus, &pv, true);
-}
-
-void Compose(GLRenderer* pRenderer)
-{
-    if (!sReady || !pRenderer)
-    {
-        return;
-    }
-    const GLFuncs& gl = Funcs();
-    if (sPostActive)
-    {
-        // The post pass already put the frame into the game's target; only its state is left to restore.
-        sPostActive = false;
-        pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
-                               static_cast<f32>(pRenderer->LogicalHeight()));
-        pRenderer->InvalidateState();
-        return;
-    }
-    // The game's own triangles are still queued: they must reach the frame before the overlay does.
-    pRenderer->FlushPending();
-    pRenderer->BindSceneTarget();
-    // The frame's own viewport: the 3D target is sampled across all of it (linear, so a smaller target is stretched).
-    gl.glViewport(0, 0, sFrameWidth, sFrameHeight);
-    gl.glDisable(GL_DEPTH_TEST);
-    gl.glDisable(GL_CULL_FACE);
-    gl.glDisable(GL_SCISSOR_TEST);
-    gl.glDisable(GL_BLEND);
-    gl.glDepthMask(GL_FALSE);
-    gl.glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
-    gl.glUseProgram(sPresentProgram.mId);
-    gl.glUniform1i(pImage, 0);
-    gl.glUniform1f(pFlip, -1.0f);
-    gl.glBindSampler(0, 0);
-    gl.glActiveTexture(GL_TEXTURE0);
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
-    gl.glBindVertexArray(sVao);
-    gl.glDrawArrays(GL_TRIANGLES, 0, 3);
-    gl.glBindVertexArray(0);
-    gl.glDepthMask(GL_TRUE);
-    // The composite turned the scissor off outside the renderer's own state: tell it so, or the HUD's next draw that
-    // relied on the previous rectangle would come out unclipped.
-    pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
-                           static_cast<f32>(pRenderer->LogicalHeight()));
-    pRenderer->InvalidateState();
 }
 
 // The PNG writer, for the Vulkan backend's own dumps (docs-3d/VULKAN-3D.md).
@@ -3079,28 +2591,6 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
         UploadLampSlots(gl);
     }
 }
-
-namespace
-{
-// Writes the 3D colour target as it stands (RGBA PNG, top-down): the reference picture the Vulkan world pass is
-// compared with in the V1 check (glworld).
-bool DumpWorldTarget(const char* pPath)
-{
-    if (!sReady || !pPath || !*pPath)
-    {
-        return false;
-    }
-    const GLFuncs& gl = Funcs();
-    std::vector<unsigned char> pixels(static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4);
-    GLint previousFbo = 0;
-    gl.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFbo);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, sFbo);
-    gl.glReadBuffer(GL_COLOR_ATTACHMENT0);
-    gl.glReadPixels(0, 0, sWidth, sHeight, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
-    gl.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previousFbo));
-    return WritePng(pPath, pixels, sWidth, sHeight, true);
-}
-} // namespace
 
 #if defined(REG2_VK3D)
 namespace
@@ -3879,8 +3369,8 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
     gl.glDepthMask(GL_TRUE);
-    // Put the GL 3D target back on unit 0 so the next frame's passes find their own texture there.
-    gl.glBindTexture(GL_TEXTURE_2D, sColourTex);
+    // Unit 0 back to no texture: the 2D renderer binds its own per draw (turn 346: the GL 3D target is gone).
+    gl.glBindTexture(GL_TEXTURE_2D, 0);
     pRenderer->SetClipRect(0.0f, 0.0f, static_cast<f32>(pRenderer->LogicalWidth()),
                            static_cast<f32>(pRenderer->LogicalHeight()));
     pRenderer->InvalidateState();
