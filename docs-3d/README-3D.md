@@ -381,8 +381,16 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
 * **Schmidt roof (car_036)** — quarter sphere (windscreen) → half cylinder (doors) → half cone **to the end of
   the car**, with proportions measured from the sprite (greenhouse body 0.60 of half the body width):
   `arch_section()` + `loft_dome(..., section_of=...)` in `tools/models/blender/build_car.py` (`teardrop` block +
-  `tail_sink()`). Lift doors (`DOOR_SWINGS`) do not take their range from art frames (the panel above the bonnet
+  `tail_sink()`). The sprite's canopy is not all glass: `cabin_material` paints the central roof stripe
+  (`|x| <= 0.14` of the local canopy plan half width, `canopy_plan_half(z)`), makes the side windows glass out to
+  `0.78` (door glass inside a door span) and leaves body-colour shoulders beyond, with the windscreen/rear glass as
+  `car_glass`. Lift doors (`DOOR_SWINGS`) do not take their range from art frames (the panel above the bonnet
   is visible there) — from the game table, so the handles sit on the doors, not on the wing.
+* **Screen geometry on the one-box / cab / tractor bodies** — `wall_polyline()` returns the wall's right side up to
+  the lid centre (not the spare positive-x floor closing point `rounded_section()` appends at the end of its ring),
+  so `pts[-2]` is the lid edge every `add_screen_glass_panel()` caller reads; a bonneted van (Medicar) measures its
+  windscreen span from the cowl, `lerp(bonnet, cab_rake, 0.10/0.74)`, instead of `cab_rake * 0.74` which fell in
+  front of the bonnet and inverted the pane.
 * **Model self-shadowing** — sun/moon shadow passes draw models with `glCullFace(GL_FRONT)` (the map keeps the
   far side), like the lamp passes: a model no longer casts a shadow on itself (at night the wide PCF turned that
   into blotches).

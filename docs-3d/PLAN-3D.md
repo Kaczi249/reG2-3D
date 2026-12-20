@@ -435,3 +435,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 337b: docs handoff — VULKAN-3D.md now carries the t334–337 summary, the post-depth fix steps, the default-switch
   pointers (VulkanFramePath, REG2_3D_VULKAN) and the fresh-session state numbers + test profile recipe; STATUS item 21
   progress updated through t337.
+- 339: car models — `wall_polyline()` now stops at the lid centre (the t323 floor split appended a positive-x point after it, so `pts[-2][0]` became 0 and every `rounded_section` windscreen collapsed to a sliver: 24 one-box/cab/tractor models, rebuilt all 83 with 25 changed); Medicar's bonneted windscreen span measured from the cowl (`lerp(bonnet, cab_rake, …)`); Schmidt 036 canopy gets the sprite's body-colour roof stripe at the centre (|x| <= 0.14 canopy half) with side glass 0.14–0.78 and painted shoulders, windscreen/rear kept as `car_glass`; carcheck 83/0.

@@ -958,7 +958,15 @@ def wall_polyline(stations, section_of, z):
     a, b = section_of(lo), section_of(hi)
     pts = [(p[0] + (q[0] - p[0]) * u, p[1] + (q[1] - p[1]) * u)
            for (p, _na, _ta), (q, _nb, _tb) in zip(a, b)]
-    return [q for q in pts if q[0] >= -1e-9]
+    # The ring closes across the floor with a spare positive-x point after the lid centre: stop at the centre, or
+    # `pts[-2]` (the lid edge every screen caller reads) lands on the centre line and collapses the pane to a sliver.
+    out = []
+    for q in pts:
+        if q[0] >= -1e-9:
+            out.append(q)
+            if q[0] <= 1e-9 and len(out) > 1:
+                break
+    return out
 
 
 def wall_x_at(pts, y):
@@ -3394,6 +3402,25 @@ def build_threebox():
             # The teardrop's half cone runs on over the boot, past the sprite's glass: it is the body's own paint.
             if teardrop and z > rear_window_base:
                 return PAINT
+            if teardrop and y > belt:
+                # The Schmidt's sprite paints a narrow body-colour roof stripe down the centre of the canopy with
+                # the side glass either side of it (and body-colour shoulders beyond): the whole dome in glass
+                # read as one black bubble. Fractions of the canopy's own plan half width (sprite: 4 art px of a
+                # 32 px wide canopy, side glass out to ~0.78 of the half).
+                half_z = max(1e-4, canopy_plan_half(z))
+                ax = abs(x) / half_z
+                if roof_front <= z <= roof_back:
+                    if ax <= 0.14:
+                        return PAINT
+                    if ax <= 0.78:
+                        span = door_at(n.x, z)
+                        if span is not None:
+                            return DOOR_GLASS_FIRST + span["index"]
+                        return GLASS
+                    return PAINT
+                if ax > 0.78:
+                    return PAINT
+                return GLASS
             # A convertible seen from above is one glass canopy: the sides are glass too, only the sill is painted.
             if abs(n.x) > 0.5:
                 span = door_at(n.x, z)
@@ -3475,6 +3502,20 @@ def build_threebox():
                 r = max(0.010, (glass_hi_y - glass_lo_y) * 0.55)
                 pane_stations += [zed, zed + r, zed - r]
     greenhouse = with_stations(greenhouse, door_edges + pane_stations)
+
+    def canopy_plan_half(z):
+        """The teardrop canopy's plan half width at z, read from the arch stations the loft built."""
+        lo = hi = greenhouse[0]
+        for st in greenhouse:
+            if st[0] <= z:
+                lo = hi = st
+            else:
+                hi = st
+                break
+        if lo[0] == hi[0]:
+            return lo[1]
+        u = clamp((z - lo[0]) / (hi[0] - lo[0]), 0.0, 1.0)
+        return lerp(lo[1], hi[1], u)
 
     def canopy_half_at(z, y):
         """The teardrop canopy's own half width at (z, y), read from the arch stations the loft built: a part hung
@@ -3945,8 +3986,10 @@ def build_onebox(bus_style=True):
         return max(0.02, half_width_at(z) * TUB_NARROW)
 
     # The screens' spans along the rake: a painted strip at the cowl and under the roof's brow, the glass between.
-    ws_t0 = bonnet + (cab_rake - bonnet) * 0.10
-    ws_t1 = cab_rake * 0.74
+    # Measured from the cowl, not the nose: a bonneted van's rake starts behind its bonnet (the Medicar's bonnet
+    # reaches 0.31 and its rake 0.35, so `cab_rake * 0.74` fell in front of the cowl and the screen inverted).
+    ws_t0 = lerp(bonnet, cab_rake, 0.10)
+    ws_t1 = lerp(bonnet, cab_rake, 0.74)
     rw_t0 = 1.0 - tail_rake * 0.80
     rw_t1 = 1.0 - 0.08
 
@@ -4248,10 +4291,8 @@ def build_onebox(bus_style=True):
         # read as a vehicle and not as a box.
         add_flank_details(door_flank, belt - (belt - base) * 0.30)
         if window_mode != "none" and cab_rake > 0.0:
-            add_wipers([(0.0, body_top(stations_z[0] + length * (bonnet + (cab_rake - bonnet) * 0.10)),
-                         stations_z[0] + length * (bonnet + (cab_rake - bonnet) * 0.10)),
-                        (width * 0.30, body_top(stations_z[0] + length * cab_rake * 0.74),
-                         stations_z[0] + length * cab_rake * 0.74)])
+            add_wipers([(0.0, body_top(stations_z[0] + length * ws_t0), stations_z[0] + length * ws_t0),
+                        (width * 0.30, body_top(stations_z[0] + length * ws_t1), stations_z[0] + length * ws_t1)])
         if arches and kind in ("van", "bus", "trailer", "wreck"):
             add_mud_flaps(flank, z_rear_wheel, wheel_radius)
         if kind in ("van", "bus") and style not in ("hotdog", "icecream"):

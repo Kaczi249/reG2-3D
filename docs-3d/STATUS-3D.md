@@ -11462,3 +11462,29 @@ documentation up to date with the code.
      unchanged; then Vulkan-by-default on Windows can follow.
 - **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`.
 
+
+## Turn 339 — windscreens restored on the one-box, cab and tractor bodies; the Schmidt's canopy gets its painted roof stripe
+
+- **What was wrong (windshields).** Turn 323 split the floor of `rounded_section()` into three faces and appended the
+  extra closing points to the ring. `wall_polyline()` (build_car.py) filtered the ring by `x >= 0`, so the spare
+  positive-x floor point stayed after the lid centre and `pts[-2][0]` — the lid edge every screen caller reads — became
+  the centre line (0). `add_screen_glass_panel()` clamped the pane width to 1e-4 and the windscreen collapsed to a
+  degenerate sliver: Truck Cab 63/64, Pickup 41, Tow 58, Van 68/67, Hot Dog 23–27, Box Truck 7, U-Jerk 69, buses,
+  APCs, trains, wrecks — every screen built on `rounded_section` (the three-box cars use `greenhouse_section` and were
+  unaffected). A second fault on the bonneted Medicar (34): its profile has `bonnet 0.31`, `rake 0.35`, so the old
+  `ws_t1 = cab_rake * 0.74` (0.259) fell in front of the cowl and the windscreen span inverted; both the screen panel
+  and the wipers now measure the rake from `bonnet` (`lerp(bonnet, cab_rake, 0.10/0.74)`).
+- **Fix.** `wall_polyline()` stops at the lid centre (the first x<=0 point after the positive side), so `pts[-2]` is the
+  lid edge again. Rebuilt all 83 models: 25 changed (the `rounded_section` screen bodies + Medicar), 0 failures; the
+  windscreen panes are back at full width (example extents: Truck Cab 63 ±0.188 × y 0.374–0.536, Van 68 ±0.228 × y
+  0.326–0.580, Pickup 41 ±0.190 × y 0.253–0.399, Medicar 34 ±0.185 × y 0.348–0.423).
+- **Schmidt (36) roof.** The sprite (48×110 art, side-window rows 31–81) shows a narrow body-colour roof stripe down the
+  canopy centre with the dark side glass either side of it (~4 art px roof, side glass out to ~0.78 of the canopy's
+  plan half width). `build_threebox` `cabin_material` (`teardrop` branch) now paints `|x| <= 0.14` of the local canopy
+  plan half as roof, glass at `0.14..0.78` (door materials inside door spans), body-colour shoulders beyond 0.78, with
+  the windscreen/rear glass kept as `car_glass` (no door material on the screen). `canopy_plan_half(z)` reads the
+  canopy's own station widths.
+- **Checks.** `tools/audit/carcheck.py`: 83 cars, **0 flagged**; `tools/audit/audit_car_models.py`: 8/83 overhangs
+  (unchanged); `modelsheet.py` contact sheet of 11 fixed bodies (34/36/41/63/64/68/67/58/7/69/23) shows the restored
+  windscreens; GLB glass audit finds no collapsed front panes.
+- **Docs**: `README-3D.md` (Schmidt roof + windshield geometry notes), `PLAN-3D.md`.
