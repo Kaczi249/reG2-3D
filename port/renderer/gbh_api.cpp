@@ -1079,6 +1079,67 @@ RTexture* port_ResolveAlphaTexture(STexture* pTexture)
     return Resolve(pTexture, kAlpha);
 }
 
+// reG2-3D (turn 345): the alpha variant's pixels for the Vulkan top-down shadow maps (renderer/tdsprites.cpp) — the
+// same RGBA the GL upload above carries: the palette-expanded silhouette in its square slot, or the image's own
+// pixels. False when the texture has no pixels yet.
+bool port_ExpandAlphaTexture(STexture* pTexture, std::vector<unsigned int>* pOut, int* pWidth, int* pHeight)
+{
+    if (!pTexture || !pOut || !pWidth || !pHeight)
+    {
+        return false;
+    }
+    if (!Resolve(pTexture, kAlpha))
+    {
+        return false;
+    }
+    TexData* pData = Data(pTexture);
+    if (!pData)
+    {
+        return false;
+    }
+    if (pData->mImage)
+    {
+        if (pData->mPixels.empty())
+        {
+            return false;
+        }
+        *pOut = pData->mPixels;
+        *pWidth = pTexture->field_E_width;
+        *pHeight = pTexture->field_10_height;
+        return true;
+    }
+    const s32 w = pTexture->field_E_width;
+    const s32 h = pTexture->field_10_height;
+    if (!pTexture->field_14_original_pixel_data_ptr || !pTexture->field_18_pPaltData || w <= 0 || h <= 0)
+    {
+        return false;
+    }
+    const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[kAlpha];
+    const s32 slot = SlotSize(w, h);
+    pOut->assign(static_cast<size_t>(slot) * static_cast<size_t>(slot), 0u);
+    for (s32 y = 0; y < h; y++)
+    {
+        const u8* src = pTexture->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+        u32* dst = &(*pOut)[static_cast<size_t>(y) * static_cast<size_t>(slot)];
+        for (s32 x = 0; x < w; x++)
+        {
+            dst[x] = pal[src[x]];
+        }
+        if (w < slot)
+        {
+            dst[w] = dst[w - 1];
+        }
+    }
+    if (h < slot)
+    {
+        memcpy(&(*pOut)[static_cast<size_t>(h) * static_cast<size_t>(slot)],
+               &(*pOut)[static_cast<size_t>(h - 1) * static_cast<size_t>(slot)], static_cast<size_t>(slot) * 4u);
+    }
+    *pWidth = slot;
+    *pHeight = slot;
+    return true;
+}
+
 GBH_EXPORT void GTA2_CC ConvertColourBank(void*)
 {
 }

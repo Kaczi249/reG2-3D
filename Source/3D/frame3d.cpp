@@ -3209,8 +3209,9 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
 
 // A vehicle's colours, all read from the car sprite the game would have drawn — the sprite the game recoloured with
 // this car's own remap, so a red car stays red and two cars of the same model can differ. Slots 0..3 are the paint
-// of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber the art draws,
-// a neutral dark grey rather than the near-black outline) and 5 (a neutral steel rim derived from the bright part).
+// of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber) and 5 (a
+// neutral steel rim derived from the bright part). Turn 345 makes slot 4 rubber-black: the art's wheel grey is
+// sampled for its tint only and scaled down to a near-black luminance (kRubberBlack).
 void ReadCarLook(const STexture* pTexture, float colours[6][3])
 {
     for (int i = 0; i < 6; i++)
@@ -3220,9 +3221,9 @@ void ReadCarLook(const STexture* pTexture, float colours[6][3])
     colours[3][0] = 0.75f;
     colours[3][1] = 0.10f;
     colours[3][2] = 0.08f;
-    colours[4][0] = 0.18f;
-    colours[4][1] = 0.17f;
-    colours[4][2] = 0.18f;
+    colours[4][0] = 0.050f;
+    colours[4][1] = 0.050f;
+    colours[4][2] = 0.053f;
     colours[5][0] = 0.70f;
     colours[5][1] = 0.72f;
     colours[5][2] = 0.76f;
@@ -3252,6 +3253,20 @@ void ReadCarLook(const STexture* pTexture, float colours[6][3])
         for (int c = 0; c < 3; c++)
         {
             colours[4][c] = colours[1][c];
+        }
+    }
+    // Turn 345: the tyre is rubber-black. The art's wheel grey (~0.17 luminance) is a top-down convention for a
+    // 1-px tyre; lit by the street in 3D it read as dusty concrete, and on a brown van as brown. The sampled colour
+    // survives only as a faint tint at a fixed near-black luminance: `kRubberBlack` is the target and the sample's
+    // own ratio to its luminance (≈ 1 for a neutral grey) nudges each channel a little.
+    static const float kRubberBlack = 0.050f;
+    {
+        const float rubberLum = 0.299f * colours[4][0] + 0.587f * colours[4][1] + 0.114f * colours[4][2];
+        for (int c = 0; c < 3; c++)
+        {
+            const float tint = rubberLum > 1e-4f ? colours[4][c] / rubberLum : 1.0f;
+            colours[4][c] = kRubberBlack * (0.30f + 0.70f * tint);
+            colours[4][c] = colours[4][c] > 1.0f ? 1.0f : colours[4][c];
         }
     }
     const float bright = 0.299f * colours[2][0] + 0.587f * colours[2][1] + 0.114f * colours[2][2];
@@ -8377,8 +8392,10 @@ void TopDownLighting()
                 PortModels3DDraw::Draw(gl);
                 PortModels3DDraw::Clear();
             }
-            if (!getenv("REG2_3D_TDNOSPRITES") && !vkShadows)
+            if (!getenv("REG2_3D_TDNOSPRITES"))
             {
+                // Turn 345: with the Vulkan capture armed this records the cards as quads (the GL program is not run);
+                // the Vulkan shadow passes draw them with the world's depth pipeline.
                 PortTdSprites::DrawShadow(gl);
             }
             if (!getenv("REG2_3D_TDNOCARMODELS"))
@@ -8464,8 +8481,10 @@ void TopDownLighting()
                 gl.glCullFace(GL_BACK);
                 gl.glDisable(GL_CULL_FACE);
             }
-            if (!getenv("REG2_3D_TDNOSPRITES") && !vkShadows)
+            if (!getenv("REG2_3D_TDNOSPRITES"))
             {
+                // Turn 345: with the Vulkan capture armed this records the cards as quads (the GL program is not run);
+                // the Vulkan shadow passes draw them with the world's depth pipeline.
                 PortTdSprites::DrawShadow(gl);
             }
             if (!getenv("REG2_3D_TDNOCARMODELS"))

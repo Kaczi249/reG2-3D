@@ -59,6 +59,18 @@ struct SpriteDraw
     int mDepthTest;   // 1 = on, 0 = off (the effect quads drawn over the bodies)
 };
 
+// Turn 345: one top-down sprite card captured for the shadow maps (tdsprites.cpp): the quad's four corners in world
+// space (bl, br, tr, tl) and their sprite UVs, `mTexture` the GL texture id it samples (RegisterTexture's key).
+struct CardDraw
+{
+    int mSeq;
+    // 0 the far sun map, 1 the near sun map, 2 + slot a lamp tile.
+    int mPass;
+    int mTexture;
+    float mPos[4][3];
+    float mUv[4][2];
+};
+
 // How the GL path sampled the texture (the filter and mip chain of the uploaded image).
 enum TexFilter
 {
@@ -93,6 +105,9 @@ int CasterDrawCount();
 const Draw* GetCasterDraw(int index);
 int ReflectDrawCount();
 const Draw* GetReflectDraw(int index);
+void AddCardDraw(const CardDraw& draw);
+int CasterCardDrawCount();
+const CardDraw* GetCasterCardDraw(int index);
 void AddSpriteDraw(const SpriteDraw& draw);
 int SpriteDrawCount();
 const SpriteDraw* GetSpriteDraw(int index);

@@ -864,3 +864,12 @@ this machine — it also costs the TPP colour shot 28 ms), and then the GL 3D st
 printed as an average with a summary line every 120 shadow-only shots. The build is **0.5–0.6 ms**, the shadow-only
 shot 2.8–3.2 ms total (gpu 1.7–1.9, 4 MB read back, upload 0.22 ms); the top-down view goes 15 → **123 fps** (GL depth
 passes 143 fps), the TPP view 7–20 → **48 fps** in the same harness, `vkpost`/`glpost` 0.06/255.
+
+**Turn 345 — the top-down sprite cards.** The cards were the last caster missing from the Vulkan top-down shadow
+maps: `port_ExpandAlphaTexture` (gbh_api.cpp) hands out the alpha variant's RGBA, `PortVkModels::CardDraw` carries
+four world corners + UVs per card, `tdsprites.cpp CaptureVulkanCards` fills them from the committed card set when the
+capture is armed, and `vk3d.cpp` draws them in the shadow passes with the world's own depth pipeline on a vertex
+buffer in the world vertex format (`alphaTest = 1`, `shadowPass = 1/2`, the pass's frame slice as the dynamic
+offset), with one shadow-layout descriptor set per card texture. `RegisterTexture` no longer bumps its version when
+the pixels are identical (a card registers its texture every frame). The Vulkan map is bit-identical to the GL one
+again (mean 0.00, 1024²), the shot 3.5–3.8 ms, the 2D view 124 fps; at night with 16 lamp slots 8.1 ms / 33 fps.

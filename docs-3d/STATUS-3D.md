@@ -11720,3 +11720,30 @@ documentation up to date with the code.
   2D top-down view **123 fps** (GL depth passes `REG2_3D_TDGL=1`: 143 fps the same hour; before: 15 fps);
   3D TPP view **48 fps** (before: 7–20 fps in the same harness); `vkpost`/`glpost` **0.06/255**.
 - **Docs**: `README-3D.md` (`REG2_3D_VKLOG`), `PLAN-3D.md`, `VULKAN-3D.md`, open item 21.
+
+## Turn 345 — the top-down sprite cards in the Vulkan shadow maps (the 2D view's last missing caster)
+
+- **What was missing**: turn 343 moved the top-down view's sun map and lamp atlas to the Vulkan backend but left the
+  `PortTdSprites` cards out (`DrawShadow` ran only on GL), so objects/fences/decorations that cast a shadow in the
+  top-down view had none in the Vulkan maps.
+- **Pixels**: `port_ExpandAlphaTexture` ([gbh_api.cpp](../port/renderer/gbh_api.cpp)) returns the alpha variant's RGBA
+  (the palette-expanded silhouette in its square slot, or an image texture's own pixels) — the same data `Resolve`
+  uploads to GL, without keeping a CPU copy per texture.
+- **Capture**: `PortVkModels::CardDraw` (`vk_models.hpp/.cpp`: `AddCardDraw`, `CasterCardDrawCount`,
+  `GetCasterCardDraw`) — four world-space corners + four sprite UVs + the texture id per card. `tdsprites.cpp`
+  `CaptureVulkanCards()` runs from `DrawShadow` when the Vulkan capture is armed (`PortVkModels::Capturing()`): it
+  registers the card's texture (`RegisterTexture`, which no longer bumps the version when the pixels are identical —
+  otherwise the Vulkan image would be re-uploaded every frame) and records the quad; the GL program is not run.
+  `Card` keeps the game's `STexture*` (`mpSource`) for that.
+- **Draw**: `vk3d.cpp` builds one vertex buffer of all cards in the **world vertex format** and draws them in the
+  shadow passes with the *world* shadow pipeline (`mShadowSunPipeline` / `mShadowLampPipeline`), the pass's frame
+  slice as the dynamic offset, `alphaTest = 1` (the sprite's own cut-out silhouette) and `shadowPass = 1/2`; one
+  descriptor set per card texture under the shadow set layout. `recordCasters(pass, slice)` now takes the slice.
+  `TopDownLighting` calls `PortTdSprites::DrawShadow(gl)` in both paths again (Vulkan: records only).
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, top-down at 44.5,102, hour 12): the Vulkan map is
+  **bit-identical** to the GL path's again (`REG2_3D_TDSHADOWDUMP` vs `REG2_3D_SHADOWSHOT`, 1024², mean 0.00,
+  max 0, 0 differing texels), now with the card in it (`[vk3d] casters pass 0: 1 of 1 cards`); shadow-only shot
+  **3.5–3.8 ms** (build 0.70, gpu 2.2, upload 0.24), 2D view **124 fps**. Night (16 lamp slots active): shot 8.1 ms,
+  2D view 33 fps. `vkpost`/`glpost` 0.06–0.12/255 (a second pair 3.2/255 at night a second later — the scene moved,
+  `vk1` vs `vk2` 0.14).
+- **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`, `README-3D.md`, open item 21.

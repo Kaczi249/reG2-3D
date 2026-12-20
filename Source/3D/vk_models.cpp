@@ -25,6 +25,7 @@ std::vector<Draw> sCasterDraws;
 std::vector<Draw> sReflectDraws;
 std::vector<SpriteDraw> sSpriteDraws;
 std::vector<SpriteDraw> sCasterSpriteDraws;
+std::vector<CardDraw> sCasterCards;
 std::vector<SpriteDraw> sReflectSpriteDraws;
 int sSeq;
 unsigned int sFrameSerial;
@@ -60,6 +61,7 @@ void BeginFrame()
     sSpriteDraws.clear();
     sCasterSpriteDraws.clear();
     sReflectSpriteDraws.clear();
+    sCasterCards.clear();
     sSeq = 0;
     sHasReflectionFrame = false;
     sReflectDynLights.clear();
@@ -115,6 +117,27 @@ const Draw* GetCasterDraw(int index)
         return nullptr;
     }
     return &sCasterDraws[static_cast<size_t>(index)];
+}
+
+void AddCardDraw(const CardDraw& draw)
+{
+    CardDraw copy = draw;
+    copy.mSeq = sSeq++;
+    sCasterCards.push_back(copy);
+}
+
+int CasterCardDrawCount()
+{
+    return static_cast<int>(sCasterCards.size());
+}
+
+const CardDraw* GetCasterCardDraw(int index)
+{
+    if (index < 0 || index >= static_cast<int>(sCasterCards.size()))
+    {
+        return nullptr;
+    }
+    return &sCasterCards[static_cast<size_t>(index)];
 }
 
 void AddSpriteDraw(const SpriteDraw& draw)
@@ -207,6 +230,12 @@ void RegisterTexture(unsigned int glId, const void* pPixels, int width, int heig
             entry.mWidth = width;
             entry.mHeight = height;
             entry.mFilter = filter;
+            // Turn 345: the same pixels again (a top-down sprite card registers its texture every frame) must not bump
+            // the version — the Vulkan side would re-upload the image every shot.
+            if (entry.mPixels.size() == bytes && memcmp(&entry.mPixels[0], pPixels, bytes) == 0)
+            {
+                return;
+            }
             entry.mPixels.resize(bytes);
             memcpy(&entry.mPixels[0], pPixels, bytes);
             entry.mVersion = ++sVersion;

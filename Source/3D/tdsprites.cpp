@@ -5,6 +5,7 @@
 #include "gl_renderer.hpp"
 #include "pass3d.hpp"
 #include "shader_common.hpp"
+#include "vk_models.hpp"
 
 #include <math.h>
 #include <string.h>
@@ -13,6 +14,8 @@
 
 // Resolved by gbh_api.cpp (the texture cache's alpha variant of the game's sprite texture).
 RTexture* port_ResolveAlphaTexture(STexture* pTexture);
+// Resolved by gbh_api.cpp (turn 345): the alpha variant's pixels, for the Vulkan shadow maps.
+bool port_ExpandAlphaTexture(STexture* pTexture, std::vector<unsigned int>* pOut, int* pWidth, int* pHeight);
 
 namespace PortTdSprites
 {
@@ -21,6 +24,7 @@ namespace
 struct Card
 {
     RTexture* mpTex;
+    const STexture* mpSource; // the game's sprite texture (turn 345: the Vulkan shadow maps expand its alpha art)
     float mX, mY, mZ;
     float mRightX, mRightY;
     float mWidth, mHeight;
@@ -134,6 +138,7 @@ void Capture(STexture* pTexture, float x, float y, float z, float angle, float w
     const float v1 = (static_cast<float>(pTexture->field_10_height) - 0.3f) / static_cast<float>(pTex->mHeight);
     Card card = {};
     card.mpTex = pTex;
+    card.mpSource = pTexture;
     card.mX = x;
     card.mY = y;
     card.mZ = z;
@@ -206,9 +211,84 @@ void CardDirection(const Card& c, float* pDirX, float* pDirY)
     }
 }
 
+// Turn 345: the cards as Vulkan shadow casters — an upright quad per card, drawn by the Vulkan shadow passes with the
+// world's depth pipeline (the alpha cut-out is the sprite's own silhouette, so a fence or grate lets the sun through).
+void CaptureVulkanCards()
+{
+    int pass = 0;
+    if (PortPass3D::ShadowPass())
+    {
+        pass = PortPass3D::ShadowNearPass() ? 1 : 0;
+    }
+    else if (PortPass3D::LampShadowPass())
+    {
+        pass = 2 + PortPass3D::LampShadowPassSlot();
+    }
+    else
+    {
+        return; // the colour pass and the mirror draw the sprites themselves
+    }
+    std::vector<unsigned int> pixels;
+    for (size_t i = 0; i < sCommitted.size(); i++)
+    {
+        const Card& c = sCommitted[i];
+        if (!c.mpTex || !c.mpTex->mId || !c.mpSource)
+        {
+            continue;
+        }
+        int width = 0;
+        int height = 0;
+        if (!port_ExpandAlphaTexture(const_cast<STexture*>(c.mpSource), &pixels, &width, &height) || width <= 0 ||
+            height <= 0)
+        {
+            continue;
+        }
+        PortVkModels::RegisterTexture(c.mpTex->mId, &pixels[0], width, height, PortVkModels::kNearest);
+        const float hw = c.mWidth * 0.5f;
+        float dirX = 0.0f;
+        float dirY = 0.0f;
+        CardDirection(c, &dirX, &dirY);
+        const float lx = c.mX - dirX * hw;
+        const float ly = c.mY - dirY * hw;
+        const float rx = c.mX + dirX * hw;
+        const float ry = c.mY + dirY * hw;
+        const float z0 = c.mZ;
+        const float z1 = c.mZ + c.mHeight;
+        PortVkModels::CardDraw draw = {};
+        draw.mPass = pass;
+        draw.mTexture = static_cast<int>(c.mpTex->mId);
+        // bl, br, tr, tl — the same quad the GL pass builds.
+        const float xs[4] = {lx, rx, rx, lx};
+        const float ys[4] = {ly, ry, ry, ly};
+        const float zs[4] = {z0, z0, z1, z1};
+        const float us[4] = {c.mU0, c.mU1, c.mU1, c.mU0};
+        const float vs[4] = {c.mV1, c.mV1, c.mV0, c.mV0};
+        for (int k = 0; k < 4; k++)
+        {
+            draw.mPos[k][0] = xs[k];
+            draw.mPos[k][1] = ys[k];
+            draw.mPos[k][2] = zs[k];
+            draw.mUv[k][0] = us[k];
+            draw.mUv[k][1] = vs[k];
+        }
+        PortVkModels::AddCardDraw(draw);
+    }
+}
+
 void DrawShadow(const GLFuncs& gl)
 {
-    if (sCommitted.empty() || !EnsureProgram(gl))
+    if (sCommitted.empty())
+    {
+        return;
+    }
+    // Turn 345: the Vulkan shadow passes take the cards as quads; the GL program only runs when the GL path owns the
+    // maps (REG2_3D_TDGL=1 or a machine without the backend).
+    if (PortVkModels::Capturing())
+    {
+        CaptureVulkanCards();
+        return;
+    }
+    if (!EnsureProgram(gl))
     {
         return;
     }

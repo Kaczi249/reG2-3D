@@ -1082,8 +1082,8 @@ by day too; `REG2_3D_TDNOSPRITES=1` disables casting sprites for comparison.
 **Top-down shadow maps are rendered by Vulkan (turn 343).** `PortPass3D::TopDownShadowsVulkan()` (default when the
 Vulkan path is on; `REG2_3D_TDGL=1` brings the GL depth passes back) runs `VulkanShadowMaps(1)` for the sun map and
 `VulkanShadowMaps(4)` for the lamp atlas and uploads the depth floats into the GL depth textures the 2D shader
-samples — the result is bit-identical to the GL pass. The td sprite cards above are not in the Vulkan map yet; the
-world, the trees and the car/ped models are. `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map.
+samples — the result is bit-identical to the GL pass (turn 345: the td sprite cards are in it too — they ride the
+world's depth pipeline as quads). `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map.
 
 **Cars in top-down cast shadows with their 3D model (turn 159).** A car's sprite is a top-down view; stood up as a
 vertical card and cast toward the sun it produced a jagged, "pieced-together" rectangle (visible especially on the road).
