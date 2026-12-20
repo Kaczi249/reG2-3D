@@ -3525,7 +3525,11 @@ static unsigned int FlankTexel(const std::vector<unsigned int>& profile, int ban
         return c;
     }
     const float above = SheetClamp((t - span) / (1.0f - span > 1e-4f ? 1.0f - span : 1e-4f), 0.0f, 1.0f);
-    return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
+    // Turn 345: the band's shading fades out over the first third of the panel above it instead of the whole
+    // height. A long fade left the sprite's dark edge colour across the upper flank, and over the corner faces of
+    // a box body — the twisted quads between two rings, split into triangles whose vertices stand at different
+    // heights — that gradient came out as dark zigzags under the windscreen (the Bank Van's A pillar).
+    return SheetMix(c, panelColour, SheetSmooth(0.0f, 0.32f, above));
 }
 
 static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, float planH, float modelTop,

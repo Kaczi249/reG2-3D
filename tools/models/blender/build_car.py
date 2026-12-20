@@ -1113,8 +1113,12 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     and sink a centimetre under the raked paint near its corners."""
     span = max(1e-4, z1 - z0)
     # The rows stand on the loft's own stations inside the screen as well as on the fixed shares: the body's rake
-    # bends at every station, and a row that straddles a bend is a chord under the body's own surface.
-    zs = sorted(set([z0 + span * t for t in (0.0, 0.05, 0.14, 0.30, 0.50, 0.70, 0.86, 0.95, 1.0)]
+    # bends at every station, and a row that straddles a bend is a chord under the body's own surface. The shares
+    # crowd at the pane's two ends because that is where its rounded corners turn: the corner's arc runs over most
+    # of a radius in the first few percent of the span, and with only a row at the end and one 5 % in the corner
+    # came out as a step — a notch of body colour cut into the glass at each lower corner (the van's windscreen).
+    zs = sorted(set([z0 + span * t for t in (0.0, 0.015, 0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58,
+                                             0.69, 0.78, 0.86, 0.92, 0.96, 0.985, 1.0)]
                     + [st[0] for st in stations if z0 + 1e-6 < st[0] < z1 - 1e-6]))
 
     def edge_of(pts):
@@ -1266,6 +1270,27 @@ def arch_section(half_width, y_bottom, y_top, belt):
     return out
 
 
+def loft_quad(v0, v1, v2, v3, p0, p1, q1, q0, material, outward):
+    """One quad between two rings of a loft, split where it is twisted.
+
+    A ring's corners sit at different heights (a van's roof rising steeply from the cowl, a cabin's tumblehome), so
+    the quad between two rings is twisted: the glTF exporter picks a diagonal of its own, and with the outer one the
+    surface's middle stood up to 3 mm outside the smooth surface the pane follows — the van's windscreen glass (a
+    sheet 2.2 mm off the wall) had the body's own paint through its top corner. Split the quad here along the
+    diagonal whose middle lies the further inside (the lower dot with the outward normal), so the painted body stays
+    inside the surface the glass panes are laid on; a flat quad stays one face. `p0..q1` are the section points of
+    the same corners (model x, y)."""
+    twist = ((p0[0] + q1[0] - p1[0] - q0[0]) * outward.x + (p0[1] + q1[1] - p1[1] - q0[1]) * outward.y) * 0.5
+    if abs(twist) < 1e-6:
+        add_face([v0, v1, v2, v3], material, outward)
+    elif twist < 0.0:
+        add_face([v0, v1, v2], material, outward)
+        add_face([v0, v2, v3], material, outward)
+    else:
+        add_face([v0, v1, v3], material, outward)
+        add_face([v1, v2, v3], material, outward)
+
+
 def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True, barrel=True, cap_material_of=None,
          cap_rear=True, warp_z=None, crown=0.0, bulge=0.0, section_of=None):
     """A closed tube through (z, half_width, y_bottom, y_top) stations, capped at both ends. `cap_rear=False` leaves
@@ -1331,8 +1356,8 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                         for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
                     for az, ay, ar in arches):
                 continue
-            add_face([vs0[k], vs0[k2], vs1[k2], vs1[k]],
-                     material_of(z_mid, y_mid, n_mid, band, x_mid), n_mid)
+            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0,
+                      material_of(z_mid, y_mid, n_mid, band, x_mid), n_mid)
     if cap:
         for end in (0, len(rings) - 1):
             if end != 0 and not cap_rear:
@@ -2532,8 +2557,8 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
                         for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
                     for az, ay, ar in arches):
                 continue
-            add_face([vs0[k], vs0[k2], vs1[k2], vs1[k]],
-                     material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid), n_mid)
+            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0,
+                      material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid), n_mid)
     if cap:
         for end in (0, len(rings) - 1):
             z, sec, vs, _lv = rings[end]
@@ -5514,12 +5539,28 @@ def bake_plan_uv():
         nx, ny, nz = n.x, n.z, -n.y
         centre = face.calc_center_median()
         cx, cz = centre.x, -centre.y
+        # A face near the silhouette's own edge in x: the sprite's plan there is not roof or bonnet but the outline
+        # ring the art draws around the body (dark, anti-aliased). Those faces wear the flank band/panel, whatever
+        # their normal says: a box body's whole top arc (a van's roof turning down into its flank) is that close to
+        # the widest point, and reading the plan there stamped the sprite's dark edge on the shoulder as blue zigzags
+        # (the van's A pillar and rear corner). The same goes for a face near either end of the body in z: the plan's
+        # first and last rows are the sprite's bumper ring, and an up-facing face there takes the end band instead.
+        near_edge = 0.5 * width - abs(cx) <= band_x + 0.5 * cell_x
+        front_side = cz < 0.0
+        band_z = (end_front_z if front_side else end_rear_z) + 0.5 * cell_z
+        near_end = 0.5 * length - abs(cz) <= band_z
+        end_role = "front" if front_side else "rear"
         if face[uv_role_layer] == 1:
             role = "panel"
         elif ny > 0.7:
-            role = "plan"
+            if near_edge:
+                role = "flank"
+            elif near_end:
+                role = end_role
+            else:
+                role = "plan"
         elif abs(nx) >= abs(nz) and abs(nx) > 0.15:
-            if 0.5 * width - abs(cx) <= band_x + 0.5 * cell_x:
+            if near_edge:
                 role = "flank"
             else:
                 # A sideways face well inside the outline: the sprite has no side to give it there, so it takes the
@@ -5527,14 +5568,12 @@ def bake_plan_uv():
                 # sprite's top-down windows then came out as dark smears on the painted shoulder; the panel's
                 # smooth lacquer is what a flank is.
                 role = "panel"
+        elif near_end:
+            role = end_role
         else:
-            band_z = (end_front_z if nz < 0.0 else end_rear_z) + 0.5 * cell_z
-            if 0.5 * length - abs(cz) <= band_z:
-                role = "front" if nz < 0.0 else "rear"
-            else:
-                # A face facing along the car between the end bands (an arch's inner wall, the underbody): the plan
-                # has nothing for it, so it wears the flank panel's paint instead of the sprite's roof picture.
-                role = "panel"
+            # A face facing along the car between the end bands (an arch's inner wall, the underbody): the plan
+            # has nothing for it, so it wears the flank panel's paint instead of the sprite's roof picture.
+            role = "flank" if near_edge else "panel"
         side_region = "flank_r" if cx > 0.0 else "flank_l"
         for loop in face.loops:
             co = loop.vert.co

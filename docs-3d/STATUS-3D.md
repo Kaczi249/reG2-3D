@@ -11747,3 +11747,42 @@ documentation up to date with the code.
   2D view 33 fps. `vkpost`/`glpost` 0.06–0.12/255 (a second pair 3.2/255 at night a second later — the scene moved,
   `vk1` vs `vk2` 0.14).
 - **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`, `README-3D.md`, open item 21.
+
+## Turn 345 — the van's windscreen pane no longer torn by the body, black tyres, clean sheet seams
+
+- **What was wrong (the van's glass).** On the vans (G4 Bank Van 4, SWAT Van 52, Hot Dog/Ice-Cream 23–27, Van/TV Van
+  67–68) the windscreen pane was cut by the body's own paint:
+  1. the loft quad between two rings is twisted wherever the section's corners stand at different heights (the van's
+     roof rising steeply from the cowl: `p0 (0, 0.446, -0.514) … q1 (0.288, 0.484, -0.489)` — the two diagonals'
+     middles differ by 5.5 mm). The glTF exporter picked the outer diagonal, so the body poked 2.5 mm outside the
+     bilinear surface the glass is laid on (the pane sits 2.2 mm off it) and showed through the pane's rounded
+     corner as a torn dark wedge (dark on screen because the sprite's plan is painted on the body);
+  2. the pane's rows stood at 9 fixed shares of its span, so the corner rounding (`glass_round_allow`, radius ~0.22
+     of the span) fell between the first two rows: the glass outline stepped from 0.123 to 0.202 of the half width
+     in 4 mm of z — a notch cut out of the pane's lower corners;
+  3. at the front corner the `plan` uv of the body sampled the sprite's own dark-blue bumper ring (the body's corner
+     faces are within the rim band of the silhouette), and the flank panel's band shading faded over the whole height
+     so the dark edge colour reached the shoulders as zigzags.
+- **Fixes (`tools/models/blender/build_car.py`).**
+  - New `loft_quad(v0..v3, p0..q1, material, outward)`: a quad between two rings is split here, along the diagonal
+    whose middle lies the further inside (the lower dot with the outward normal); a flat quad stays one face. Used by
+    `loft()` and `loft_dome()`. The body now stays inside the surface the panes follow (max body-over-glass depth on
+    the windscreens: the split post only, 4 mm at |x| ≈ 0.015 — nothing else).
+  - `add_screen_glass_panel`: the rows crowd at the pane's ends — shares `0.0, 0.015, 0.04, 0.075, 0.12, 0.18, 0.26,
+    0.36, 0.47, 0.58, 0.69, 0.78, 0.86, 0.92, 0.96, 0.985, 1.0` (was 9 shares) — so the quarter-circle corner is
+    resolved: the Bank Van's outline goes 0.196 → 0.223 → 0.230 smoothly instead of a step.
+  - `bake_plan_uv`: a face near the silhouette's edge in x (within `band_x + 0.5 cell_x` of the widest point) or near
+    either end in z (`end_*_px + 0.5 cell_z`) takes the flank band / end band, even when it faces up — the plan's
+    first/last rows and its outline ring are the sprite's bumper art, not roof.
+- **Sheet (`Source/3D/models3d_draw.cpp`).** `FlankTexel`: the band profile's fade into the panel colour now runs
+  over the first third above the band (`SheetSmooth(0.0f, 0.32f, above)`, was `0.10..0.78` over the whole height) —
+  the dark edge colour no longer reaches the upper flank and the twisted corner faces no longer show it as zigzags.
+- **Tyres black (`Source/3D/frame3d.cpp`, `ReadCarLook`).** Slot 4 (rubber) is scaled to a near-black luminance:
+  `kRubberBlack = 0.050f` with the sprite's sampled rubber kept as a faint tint (`kRubberBlack * (0.30 + 0.70 *
+  tint)`); the default (no sprite) is 0.050/0.050/0.053. The art's wheel grey (~0.17) was a top-down convention
+  that read as dusty concrete in 3D, and as brown on a brown van. (Committed with the other session's t345 sweep.)
+- **Checks.** All 83 models rebuilt (0 failures). `carcheck` 83 cars, **0 flagged**; `audit_car_models` 8/83 (the
+  same trailer overhangs). `modelsheet` for 4, 23, 52, 68 (and glass-only views): the windscreen panes are clean
+  rounded rectangles, the body no longer cuts the top-right corner. Hidden in-game shots (TESTCAR 4, 23, 52, 68, 36,
+  31): windscreens clean, tyres black with the steel rim unchanged, the Bank Van's corner zigzag reduced to a faint
+  seam. Docs: `README-3D.md`, `PLAN-3D.md`.

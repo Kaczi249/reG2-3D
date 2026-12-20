@@ -294,9 +294,11 @@ Rendering (`models3d_draw.cpp`):
   the sheen off for an A/B.
 - **material colours** when the sprite does not cover a fragment: six colours from the same sprite — 0 paint /
   1 dark (windows, trim, underbody) / 2 bright (chrome, lamps) / 3 tail-lamp red (`kReddest` from the rear band) /
-  4 rubber (`kRubber`, the sprite's neutral dark grey about 0.17 — the art's wheel blobs, not the near-black
-  outline) / 5 rim steel (the bright colour kept mostly as its luminance). 4 and 5 are turn 330; mapping by
-  material name (`CarSlot`: `car_tyre` → 4, `car_rim` → 5).
+  4 rubber / 5 rim steel (the bright colour kept mostly as its luminance). 4 and 5 are turn 330; mapping by
+  material name (`CarSlot`: `car_tyre` → 4, `car_rim` → 5). **Turn 345**: slot 4 is rubber-black — the sprite's
+  neutral grey (`kRubber`, about 0.17) is sampled for its tint only and scaled down to `kRubberBlack = 0.050`
+  (`colours[4] = kRubberBlack * (0.30 + 0.70 * tint)`; the no-sprite default is 0.050/0.050/0.053) — the art's
+  wheel grey read as dusty concrete in 3D and as brown on a brown van.
 - **on-the-fly texture scaling** (`CarTextureExact` / `CarTextureTier` + `UploadSpriteTextures`, turn 168,
   reworked in turn 171): a car sprite is 64 texels per cell, while a car one and a half cells long takes up
   several hundred screen pixels — one fixed scale suits neither a small buggy up close nor a bus in the distance.
@@ -2931,6 +2933,15 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   patches (the Schmidt fender). `bake_plan_uv` no longer sends steep shoulders or faces between the end bands to the
   plan: they wear the flank panel (`panel`), so the sprite's top-down windows never show on painted shoulders.
   Rebuild: `tools/models/blender/build_car.py` (all 83 models carry the new uv roles).
+- **Turn 345 — clean seams and no body through the panes**: `FlankTexel`'s fade into the panel colour is
+  `SheetSmooth(0.0f, 0.32f, above)` (was 0.10..0.78 over the whole height): the band's dark edge colour no longer
+  reaches the upper flank, where a box body's twisted corner triangles showed it as zigzags. `bake_plan_uv` sends a
+  face within the rim band of the widest point in x (or within the end band in z) to the flank/end region even when
+  it faces up — the plan's outline ring and first/last rows are the sprite's bumper art, not roof. `loft_quad`
+  splits a twisted ring-to-ring quad along the inner diagonal (the exporter's outer one stood 2.5 mm proud of the
+  bilinear surface the glass is 2.2 mm off and came through the windscreen panes at their rounded corners).
+  `add_screen_glass_panel`'s rows crowd at the pane's ends (17 shares: 0, .015, .04, .075, .12, .18, .26, .36, .47,
+  .58, .69, .78, .86, .92, .96, .985, 1) so the corner arc is a curve and not a step.
 
 ## Turn 308: wheels, arches and fender lips
 
