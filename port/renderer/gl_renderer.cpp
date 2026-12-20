@@ -371,6 +371,7 @@ const char* kSceneFS =
     // A tinted particle is alpha blended: where its texture is transparent it changes no target.
     "    if (vLit > 1.5 && t.a == 0.0) discard;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
+    // reG2-3D (turn 387): the moving lights' share of the light, kept apart from the ambient (see below).
     "    vec3 lampPart = vec3(0.0);\n"
     "    if (PIXEL_LIT)\n"
     "    {\n"
