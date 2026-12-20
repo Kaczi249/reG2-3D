@@ -5,9 +5,16 @@
 // models.frag.glsl). Binding 1 is the model's sheet or plan sprite, bindings 2..4 the shadow maps like the world
 // pass, 9..12 the sprite rim/end/class strips and the detail texture, 13 the ModelFrame block.
 #define REG2_VK_UNIFORMS 1
+// Turn 359: passed by port/cmake3d.cmake (-D), the same values the GL path's reg2_shader_defaults.hpp holds.
+#ifndef REG2_DYN_LIGHT_COUNT
 #define REG2_DYN_LIGHT_COUNT 256
+#endif
+#ifndef REG2_PCF_RADIUS
 #define REG2_PCF_RADIUS 2
+#endif
+#ifndef REG2_CLOUD_SHADOW
 #define REG2_CLOUD_SHADOW 1
+#endif
 #define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
 #define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
 #include "vulkan3d/world_frame.glsl"

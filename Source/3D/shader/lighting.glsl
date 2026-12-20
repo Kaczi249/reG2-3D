@@ -131,6 +131,19 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   float hemiUp = clamp(n.z, 0.0, 1.0);
   vec3 ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, hemiUp) * uAmbientHemi;
   vec3 lamps = vec3(0.0);
+  // Turn 359: the lights' single bounce — what a light sends out comes back scattered off the surfaces it lights, so
+  // the lamps (and the sun, below) fill the scene beyond their own direct contribution. kLampBounce is the share of
+  // a lamp's own unshadowed light that returns as diffuse fill (a wall beside a street lamp catches its glow); the
+  // part a lamp's shadow map blocked (kLampShadowFill) comes back from the lit surroundings instead of leaving the
+  // shadow black. No glint is added for it — it is diffuse only.
+  // Only the vulkan3d programs (REG2_VK_UNIFORMS) take the bounce: the OPENGL look stays the flat ambient + direct
+  // lights it had (the user's "two independent renderers"; see turn 363 for the by-day parity it keeps).
+  vec3 lampIndirect = vec3(0.0);
+#ifdef REG2_VK_UNIFORMS
+  const float kLampBounce = 0.10;
+  const float kLampShadowFill = 0.30;
+  const float kSunBounce = 0.18;
+#endif
   // The moving lights, with the very falloff, ceiling and beam the top-down renderer gives them (LightSum in
   // gl_renderer.cpp): the same numbers, so a lamp lights a street the same way in both views.
   vec3 spots = vec3(0.0);
@@ -166,8 +179,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
       vec4 colourCeil = uDynColourCeil[i];
       vec4 beamDir = uDynDir[i];
       float haze = 0.0;
-      vec3 lamp = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
-                                         0.0, haze);
+      vec3 lampRaw = SceneLightContribution(world, posRange.xyz, posRange.w, colourCeil.rgb, colourCeil.w, beamDir,
+                                            0.0, haze);
+      vec3 lamp = lampRaw;
 // Every light that has a slot this frame (up to kLampShadowSlots nearby lamps) shadows its own pool: a body standing in one
 // keeps its own shadow, and the next lamp down the street does not wait to be the chosen one. The slot is
 // already resolved per light index by UploadLight, so there is no loop over the slot table here.
@@ -176,6 +190,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
         int shadowSlot = uDynShadowSlot[i];
         if (shadowSlot >= 0) { lamp *= ShadowLampSlot(world, n, shadowSlot); }
       }
+// Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
+// diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.
+#ifdef REG2_VK_UNIFORMS
+      lampIndirect += lampRaw * kLampBounce + (lampRaw - lamp) * kLampShadowFill;
+#endif
       if (beamDir.w > 0.0) { spots += lamp; }
       else { lamps += lamp; }
       if (lamp.r + lamp.g + lamp.b > 0.002)
@@ -194,13 +213,24 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.
 // The top-down view's own face shade (SceneFaceShade), applied as that shader applies it: the ambient takes it in
 // daylight and not at night (unlitAmbient = 1 - uNight, the game's light scale), the lamps take it squared.
-  vec3 light = ambient * ao * mix(shade, 1.0, uNight) + lamps * mix(1.0, ao, 0.25) * shade * shade;
+  vec3 light = ambient * ao * mix(shade, 1.0, uNight) +
+               (lamps + lampIndirect) * mix(1.0, ao, 0.25) * shade * shade;
+// (lampIndirect is zero in the GL programs — the #ifdef above leaves the sum to the direct lamps.)
 // The sun's shape on this surface, and the shadow that goes with it (SceneSunTerm in the shared core): 1.0 on a
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;
   float shadow = 1.0;
   float shape = SceneSunTerm(n, world, ndl, shadow);
-  vec3 colour = art * light * uSunColour * shape;
+// Turn 359: the sun's single bounce. Whatever the sun is blocked from (shadow < 1) comes back scattered off the
+// sunlit ground and walls as warm fill, weighted towards walls (hemiUp: a roof sees the sky, which the hemisphere
+// already carries; a wall sees the ground, which the sun lights). It is scaled by the sun's own strength and
+// elevation, so there is no sun bounce at night and none in the classic mode (uModern 0 -> shape 1, shadow 1).
+  vec3 sunBounce = vec3(0.0);
+#ifdef REG2_VK_UNIFORMS
+  sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * hemiUp) *
+                   kSunBounce * uModern);
+#endif
+  vec3 colour = art * (light * shape + sunBounce) * uSunColour;
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
 // The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away

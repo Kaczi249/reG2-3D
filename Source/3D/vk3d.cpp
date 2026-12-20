@@ -521,12 +521,99 @@ bool EnsureReflectTarget(int width, int height)
     return true;
 }
 
-VkShaderModule ShaderModule(const SpvCode& code)
+// Turn 359: the SPIR-V files the build writes next to the binary (<exe>/shaders/<stage>.spv, port/cmake3d.cmake
+// copies every compiled module there) are preferred over the embedded copies: dropping a recompiled .spv beside the
+// game replaces a shader without a rebuild, and the embedded module stays the fallback when the folder is missing.
+// REG2_3D_VKSHADERS names another folder. A file that is missing or not a whole number of 32-bit words is reported
+// once and the embedded copy is used.
+const std::vector<unsigned int>* LoadShaderFile(const char* pName)
+{
+    static const std::string sDir = [] {
+        if (const char* pEnv = getenv("REG2_3D_VKSHADERS"))
+        {
+            if (*pEnv)
+            {
+                return std::string(pEnv);
+            }
+        }
+        std::string dir;
+        if (const char* pBase = SDL_GetBasePath())
+        {
+            dir = pBase;
+            if (!dir.empty() && dir[dir.size() - 1] != '/' && dir[dir.size() - 1] != '\\')
+            {
+                dir += '/';
+            }
+            dir += "shaders";
+        }
+        return dir;
+    }();
+    static std::map<std::string, std::vector<unsigned int> > sFiles;
+    if (sDir.empty() || !pName || !*pName)
+    {
+        return nullptr;
+    }
+    const std::string key(pName);
+    std::map<std::string, std::vector<unsigned int> >::iterator known = sFiles.find(key);
+    if (known != sFiles.end())
+    {
+        return known->second.empty() ? nullptr : &known->second;
+    }
+    std::string path = sDir + "/" + key + ".spv";
+    std::vector<unsigned int> words;
+    if (FILE* pFile = fopen(path.c_str(), "rb"))
+    {
+        fseek(pFile, 0, SEEK_END);
+        const long size = ftell(pFile);
+        fseek(pFile, 0, SEEK_SET);
+        if (size > 0 && (size % 4) == 0)
+        {
+            words.resize(static_cast<size_t>(size) / 4);
+            if (fread(&words[0], 1, static_cast<size_t>(size), pFile) != static_cast<size_t>(size))
+            {
+                words.clear();
+            }
+        }
+        fclose(pFile);
+        if (words.empty())
+        {
+            fprintf(stderr, "[vk3d] shader file %s is not a SPIR-V module, using the embedded copy\n", path.c_str());
+        }
+        else if (words[0] != 0x07230203u)
+        {
+            fprintf(stderr, "[vk3d] shader file %s has no SPIR-V magic, using the embedded copy\n", path.c_str());
+            words.clear();
+        }
+    }
+    if (!words.empty())
+    {
+        static bool sLogged;
+        if (!sLogged)
+        {
+            sLogged = true;
+            fprintf(stderr, "[vk3d] shaders loaded from %s (embedded copies are the fallback)\n", sDir.c_str());
+        }
+    }
+    std::map<std::string, std::vector<unsigned int> >::iterator inserted =
+        sFiles.insert(std::make_pair(key, words)).first;
+    return inserted->second.empty() ? nullptr : &inserted->second;
+}
+
+VkShaderModule ShaderModule(const char* pName, const SpvCode& code)
 {
     VkShaderModuleCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO;
-    info.codeSize = static_cast<size_t>(code.mWordCount) * sizeof(unsigned int);
-    info.pCode = code.mWords;
+    const std::vector<unsigned int>* pFile = LoadShaderFile(pName);
+    if (pFile)
+    {
+        info.codeSize = pFile->size() * sizeof(unsigned int);
+        info.pCode = &(*pFile)[0];
+    }
+    else
+    {
+        info.codeSize = static_cast<size_t>(code.mWordCount) * sizeof(unsigned int);
+        info.pCode = code.mWords;
+    }
     VkShaderModule module = VK_NULL_HANDLE;
     if (sVk.vkCreateShaderModule(sDevice, &info, nullptr, &module) != VK_SUCCESS)
     {
@@ -1727,8 +1814,8 @@ bool SkyShot(const SkyParams& params, int width, int height, const char* pPngPat
         Log("vkCreatePipelineLayout failed");
         return false;
     }
-    const VkShaderModule vert = ShaderModule(kSkyVertSpv);
-    const VkShaderModule frag = ShaderModule(kSkyFragSpv);
+    const VkShaderModule vert = ShaderModule("sky.vert", kSkyVertSpv);
+    const VkShaderModule frag = ShaderModule("sky.frag", kSkyFragSpv);
     if (!vert || !frag)
     {
         Log("sky shader module failed");
@@ -3587,10 +3674,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 
     if (!reuse)
     {
-        o.mVert = ShaderModule(kWorldVertSpv);
-        o.mFrag = ShaderModule(kWorldFragSpv);
-        o.mSkyVert = ShaderModule(kSkyVertSpv);
-        o.mSkyFrag = ShaderModule(kSkyFragSpv);
+        o.mVert = ShaderModule("world.vert", kWorldVertSpv);
+        o.mFrag = ShaderModule("world.frag", kWorldFragSpv);
+        o.mSkyVert = ShaderModule("sky.vert", kSkyVertSpv);
+        o.mSkyFrag = ShaderModule("sky.frag", kSkyFragSpv);
         if (!o.mVert || !o.mFrag || !o.mSkyVert || !o.mSkyFrag)
         {
             Log("world shader module failed");
@@ -3741,8 +3828,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 Log("post pipeline layout failed");
                 return false;
             }
-            o.mPostVert = ShaderModule(kPostVertSpv);
-            o.mPostFrag = ShaderModule(kPostFragSpv);
+            o.mPostVert = ShaderModule("post.vert", kPostVertSpv);
+            o.mPostFrag = ShaderModule("post.frag", kPostFragSpv);
             if (!o.mPostVert || !o.mPostFrag)
             {
                 Log("post shader module failed");
@@ -3839,8 +3926,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             if (haveModels || haveCasterModels)
             {
-                o.mModelVert = ShaderModule(kModelVertSpv);
-                o.mModelFrag = ShaderModule(kModelFragSpv);
+                o.mModelVert = ShaderModule("model.vert", kModelVertSpv);
+                o.mModelFrag = ShaderModule("model.frag", kModelFragSpv);
                 if (!o.mModelVert || !o.mModelFrag)
                 {
                     Log("model shader module failed");
@@ -3872,8 +3959,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             }
             if (haveSprites || haveCasterSprites)
             {
-                o.mSpriteVert = ShaderModule(kSpriteVertSpv);
-                o.mSpriteFrag = ShaderModule(kSpriteFragSpv);
+                o.mSpriteVert = ShaderModule("sprite.vert", kSpriteVertSpv);
+                o.mSpriteFrag = ShaderModule("sprite.frag", kSpriteFragSpv);
                 if (!o.mSpriteVert || !o.mSpriteFrag)
                 {
                     Log("sprite shader module failed");

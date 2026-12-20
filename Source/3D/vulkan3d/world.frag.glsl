@@ -6,11 +6,18 @@
 // (the tile at 1, the shadow maps at 2..4, the water specular map at 5, the reflection at 6) and the two std140
 // light tables (DynLights at 7, LampSlots at 8). The per-batch flags are push constants, shared with the vertex stage.
 #define REG2_VK_UNIFORMS 1
+// Turn 359: the shared constants (PCF radius, cloud shadow, dynamic light count) are passed to glslc as -D from
+// port/cmake3d.cmake — the same variables the GL path's reg2_shader_defaults.hpp is written from, so the two
+// backends compile the same numbers. The #ifndef fallbacks keep a hand compile working.
+#ifndef REG2_DYN_LIGHT_COUNT
 #define REG2_DYN_LIGHT_COUNT 256
-// The shared core's PCF radius and cloud-shadow switch are device numbers on the GL path (turn 277); a SPIR-V module
-// is compiled once, so the Vulkan desktop values are the constants.
+#endif
+#ifndef REG2_PCF_RADIUS
 #define REG2_PCF_RADIUS 2
+#endif
+#ifndef REG2_CLOUD_SHADOW
 #define REG2_CLOUD_SHADOW 1
+#endif
 #define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
 #define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
 #include "vulkan3d/world_frame.glsl"

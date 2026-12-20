@@ -7135,6 +7135,10 @@ void PresentTpp()
     }
     else
     {
+        // Turn 359: the audit/top-down lock has to end with the top-down view. Left set, the 3D camera never snapped
+        // its yaw again (yawGap > 2.6 was skipped) and never checked the walls (BuildCamera's NOCAMCOLLIDE branch):
+        // after one trip through the Vulkan top-down view the 3D camera stayed partly in the old mode.
+        sTopDownAudit = false;
         PollMouse(port_MainSDLWindow());
     }
 

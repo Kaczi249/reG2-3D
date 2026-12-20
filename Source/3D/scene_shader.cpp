@@ -1,6 +1,9 @@
 #include "scene_shader.hpp"
 
 #include "reg2_shaders_text.hpp"
+// Turn 359: the shared shader constants (port/cmake3d.cmake) — the GL defaults and the Vulkan -D values are one
+// source.
+#include "reg2_shader_defaults.hpp"
 
 #include <cmath>
 #include <cstdlib>
@@ -149,7 +152,9 @@ namespace
 int PcfRadius()
 {
     static const int sRadius = [] {
-        int radius = 2;
+        // Turn 359: the default is the constant the Vulkan SPIR-V is compiled with (REG2_SHADER_PCF_RADIUS), so the
+        // same shadow has the same kernel in both backends; a phone keeps its 3x3 kernel.
+        int radius = REG2_SHADER_PCF_RADIUS;
 #if defined(__ANDROID__)
         radius = 1;
 #endif
@@ -166,7 +171,8 @@ int PcfRadius()
 int CloudShadowOn()
 {
     static const int sOn = [] {
-        int on = 1;
+        // Turn 359: the same constant the Vulkan SPIR-V is compiled with (REG2_SHADER_CLOUD_SHADOW).
+        int on = REG2_SHADER_CLOUD_SHADOW;
 #if defined(__ANDROID__)
         on = 0;
 #endif

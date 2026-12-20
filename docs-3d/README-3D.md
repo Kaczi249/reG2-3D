@@ -984,6 +984,22 @@ rasterised on GL — no world, no model or sprite cards, no sky, no GL post pass
 the GL shadow maps are not cleared; `REG2_3D_VULKANBOTH=1` restores the both-renderers mode for an A/B):
 ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
+**The Vulkan shaders as files, next to the binary (turn 364).** Every compiled module is copied to
+`<runtime>/shaders/<stage>.spv` (`world.frag.spv`, `model.frag.spv`, `sprite.frag.spv`, `sky.*`, `post.*`), and
+`vk3d.cpp` (`LoadShaderFile`, `ShaderModule`) loads the file when it exists instead of the copy embedded in the
+binary — so a recompiled shader drops into a build without relinking, and a missing or truncated file falls back to
+the embedded module (logged once: `[vk3d] shaders loaded from <dir> (embedded copies are the fallback)`;
+`REG2_3D_VKSHADERS=<dir>` names another folder). The numbers both backends compile are one source in
+`port/cmake3d.cmake`: `REG2_SHADER_PCF_RADIUS` (2), `REG2_SHADER_CLOUD_SHADOW` (1), `REG2_SHADER_DYN_LIGHTS` (256)
+go to glslc as `-D` and to the C++ side as the generated `reg2_shader_defaults.hpp` (`REG2_SHADER_*` macros;
+`scene_shader.cpp` and `pass3d.hpp` `kMaxDynLights`).
+
+**Vulkan-only shading (turn 364)** — `#ifdef REG2_VK_UNIFORMS`, so the OPENGL look is untouched (turn 363): the
+shadow taps are graded across one map texel (soft penumbra instead of a hard step, `ShadowTaps` in `core.glsl`) and
+`Shade` adds the lights' single bounce (`lighting.glsl`): `kLampBounce` 0.10 of a lamp's unshadowed light back as
+diffuse fill, `kLampShadowFill` 0.30 of the part its own shadow map blocked, and `kSunBounce` 0.18 of the sun the
+surface is shaded from (weighted to walls, scaled by the sun's strength and elevation, zero in the classic mode).
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file

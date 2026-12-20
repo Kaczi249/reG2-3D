@@ -4,9 +4,16 @@
 // sprite fragment body are the files the GL path compiles (Source/3D/shader/core.glsl, lighting.glsl,
 // models_sprite.frag.glsl); the quad's own texture is binding 1, the shadow maps sit at 2/3 like the world pass.
 #define REG2_VK_UNIFORMS 1
+// Turn 359: passed by port/cmake3d.cmake (-D), the same values the GL path's reg2_shader_defaults.hpp holds.
+#ifndef REG2_DYN_LIGHT_COUNT
 #define REG2_DYN_LIGHT_COUNT 256
+#endif
+#ifndef REG2_PCF_RADIUS
 #define REG2_PCF_RADIUS 2
+#endif
+#ifndef REG2_CLOUD_SHADOW
 #define REG2_CLOUD_SHADOW 1
+#endif
 #define REG2_LAMP_BLOCK_LAYOUT layout(set = 0, binding = 8, std140)
 #define REG2_DYN_BLOCK_LAYOUT layout(set = 0, binding = 7, std140)
 #include "vulkan3d/world_frame.glsl"

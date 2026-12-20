@@ -12249,3 +12249,42 @@ sense — the models at close range showed the loft's facets.
   Schmidt (36) — wheel wells dark with the rim the only light part of the wheel, the tyre round at 16 sides, the
   bodies smooth; G4 Bank Van (4), Hot Dog Van (23), Bus (11), Shark (18) likewise; modelsheets of 0/31/36/46 and
   4/11/23/36 checked for facets (the van's roof corners, the hypercar's canopy and splitter read clean).
+## Turn 364 — Vulkan: the shader files next to the binary, one source for the shader constants, soft penumbra and one-bounce GI (Vulkan only), the 3D camera lock cleared
+
+The Vulkan renderer was improved while OPENGL stays exactly the look of turn 363 (the two are independent modes).
+
+- **SPIR-V beside the binary.** `port/cmake3d.cmake` copies each compiled module into `${REG2_RUNTIME_DIR}/shaders/`
+  (`world.frag.spv`, `model.frag.spv`, `sprite.frag.spv`, `sky.*`, `post.*`); `vk3d.cpp` gained `LoadShaderFile` and
+  `ShaderModule(name, code)`, which read `<SDL_GetBasePath()>/shaders/<name>.spv` (override `REG2_3D_VKSHADERS`,
+  size % 4 and magic `0x07230203` checked, a bad file logged and the embedded module used) and log once
+  `[vk3d] shaders loaded from <dir> (embedded copies are the fallback)`. A shader can now be recompiled into a build
+  without relinking the game.
+- **Shader constants one source.** cmake variables `REG2_SHADER_PCF_RADIUS` (2), `REG2_SHADER_CLOUD_SHADOW` (1) and
+  `REG2_SHADER_DYN_LIGHTS` (256) are passed to glslc as `-DREG2_PCF_RADIUS`/`-DREG2_CLOUD_SHADOW`/`-DREG2_DYN_LIGHT_COUNT`
+  and written as the generated `reg2_shader_defaults.hpp` (`REG2_SHADER_*`), which `scene_shader.cpp` and `pass3d.hpp`
+  (`kMaxDynLights`) include; `vulkan3d/{world,model,sprite}.frag.glsl` use `#ifndef` guards. Before this the Vulkan
+  side hard-coded the 5x5 kernel, the cloud shadow and the 256-light table while the GL programs took probed device
+  values.
+- **Vulkan-only lighting** (all under `#ifdef REG2_VK_UNIFORMS`, which only the `vulkan3d/` programs define — the GL
+  programs compile the same `core.glsl`/`lighting.glsl` with it undefined, so the OPENGL look is the turn 363 one):
+  - `ShadowTaps` (core.glsl) grades a tap from lit to shaded across the world width of one map texel
+    (`soft = 2*extent*texel*spacing*1.6/range`) instead of a hard step: the 25 taps make a soft penumbra where the
+    step left the stippled 1-bit edge.
+  - `Shade` (lighting.glsl) adds the lights' single bounce: `kLampBounce` 0.10 of a lamp's unshadowed light as diffuse
+    fill, `kLampShadowFill` 0.30 of the part that lamp's own shadow map blocked (so a lamp's shadow is filled by what
+    it lights around it instead of going black), and `kSunBounce` 0.18 of the sun a surface is shaded from, weighted
+    to walls (`1 - 0.6*hemiUp`), scaled by the sun's strength and elevation and gated by `uModern` (0 in the classic
+    mode). Diffuse only — no extra glint.
+- **Camera after the Vulkan top-down (leftover from t356).** `PollToggle`'s else branch never cleared `sTopDownAudit`,
+  so after one trip through the Vulkan top-down the 3D camera kept the audit lock: no yaw snap (`yawGap > 2.6`) and no
+  wall clearance in `BuildCamera`. Now cleared when the top-down view ends — `state` stays
+  `yaw=0.000 pitch=-0.060 dist=0.78` across 2D → TPP and the camera collides again.
+
+**Verified on Windows** (hidden API run, 2560x1440, RX 9070 XT, private tree `build/build-windows-t359` →
+`release/release-t359-win`, registry `port_3d_renderer=1`, NOON): the log shows
+`[vk3d] shaders loaded from …\release-t359-win\shaders (embedded copies are the fallback)`; Vulkan TPP 58 fps (player
+and peds drawn, soft shadow under the ped), Vulkan top-down 3D frame with the game's sprites; OPENGL 129 fps at the
+same spot with the old look; night (cycle lighting, `REG2_3D_HOUR=22`, day 0.00, lights 1.00, ambient 0.095) lights
+the walls with the lamps' bounce; with `REG2_3D_VKSHADERS` pointing at an empty folder the game renders from the
+embedded modules (no "shaders loaded from" line); **performance**: `REG2_3D_NOSHADOWMAPS=1` on the same Vulkan frame
+runs 89 fps, so the Vulkan shadow maps are ~35 % of the frame (5.2 ms of 17 ms) — the next place to cut.
