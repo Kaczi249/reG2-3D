@@ -12,9 +12,11 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 | file | what it contains |
 | --- | --- |
 | `README-3D.md` | **how** — modules, `REG2_3D_*` switches, model pipeline, shaders |
-| `../README-GITHUB.md` | user-facing section to prepend to the repository `README.md` (kept at the repository root so its relative screenshot paths work both there and in the `README.md`) |
 | `STATUS-3D.md` | **what and when** — turn log with numbers and verification |
 | `UPSTREAM-3D.md` + `upstream/*.diff` | **register of changes in upstream files** and the version bump procedure |
+
+The repository [`README.md`](../README.md) opens with the user-facing reG2-3D section (the 3D view, the pause
+menu, the new options, screenshots in `screenshots/`); the reG2 text follows below it.
 
 ## Hooks: what reG2-3D changes in existing upstream files
 

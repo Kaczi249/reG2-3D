@@ -12130,6 +12130,19 @@ Two complaints from the same car (the Minx, 13):
 - References updated in `docs-3d/README-3D.md` (table row `../README-GITHUB.md`), `docs-3d/PLAN-3D.md`.
 - No code or behaviour changes in this turn.
 
+## Turn 362 — the reG2-3D section merged into the repository `README.md` (on top of the reG2 text)
+
+- **What was asked**: merge `README-GITHUB.md` into the main `README.md`, the reG2-3D text at the top.
+- **Done**: the section (title, intro, the 3D view, top-down on Vulkan, the pause menu, the new options table,
+  the controls table, the four screenshots) is now the head of `README.md`, separated by `---` from the reG2
+  README that follows (logo, `# reG2`, download, extras, saves…). The relative paths `docs-3d/screenshots/…`
+  and the links `docs-3d/` are resolved from the root, so they work in place; the `README-GITHUB.md` draft was
+  removed (`git rm`).
+- `docs-3d/README-3D.md` table row dropped, replaced by a note; `docs-3d/UPSTREAM-3D.md` register row for
+  `README.md` and `docs-3d/upstream/README.md.diff` updated (the section is a marked hunk: every line names
+  reG2-3D).
+- No code or behaviour changes in this turn.
+
 ## Turn 359 — split windscreens audited against the sprites (Stinger and Train Cab get one, six false ones dropped) and the roof is one flat colour from a small patch of the sprite's roof band
 
 **Split windscreens.** The audit found the `carcheck` `post` column was a stub: the test only asked for paint above the

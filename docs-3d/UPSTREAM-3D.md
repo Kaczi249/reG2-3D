@@ -105,7 +105,7 @@ that name the binary). `port/CMakeLists.txt` is down to two lines (a comment and
 | `port/src/shot_flash.cpp` | 37 | 3D shot-flash hooks. |
 | `port/src/twin_stick.hpp` | 10 | declarations of the 3D twin-stick/aim functions. |
 
-| `README.md` | 4 | fork edits: packaged executable is `reG23D.exe` / `./reG23D`. |
+| `README.md` | 71 | the reG2-3D section on top (3D view, pause menu, new options, controls, screenshots) and the packaged executable is `reG23D.exe` / `./reG23D`. |
 | `port/README.md` | 39 | binary name documented as `reG23D` (build, packages, server, netcode examples). |
 | `port/docs/netcode.md` | 16 | netcode examples use `./reG23D` / `reG23D.app`. |
 | `port/net/scripts/bot_bench.sh` | 5 | default `BIN` is `build_linux/reG23D`. |
