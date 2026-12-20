@@ -9,6 +9,9 @@ CMakeLists.txt text eol=lf
 *.md text eol=lf
 *.yml text eol=lf
 *.yaml text eol=lf
+# Legacy upstream files stored in git with CRLF: keep them verbatim, otherwise the eol=lf rule above shows every
+# line as changed on a Windows checkout.
+Scripts/bin_comp/ida_dump_func_data.py -text
 *.glb binary
 *.rgba binary
 *.png binary

@@ -11120,3 +11120,48 @@ documentation up to date with the code.
   the env/default help; `_gamedata.game_dir()` follows `GTA2_DIR` and the per-user path; `modelviewer.atlas_roots()`
   contains no `GTA2 DATA` path; `upstream_report.py --check` unchanged (no upstream files touched this turn).
 
+## Turn 327 — Windows host: native build, Git Bash, VS Code and toolchain fixes
+
+- **Moved from Linux to Windows** (`D:\Games\GTA 2\reG2-3D`, path with a space). The checkout still held Linux-side
+  output: `build/tools/llvm-mingw` was ELF (zero-byte `bin/*`, `.so` libraries), `build/build-windows/CMakeCache.txt`
+  pointed at `/mnt/Storage/...` and `/usr/bin/ninja`, `cmake` was not installed, `sh` was not on `PATH`, Blender 5.3
+  was installed but not on `PATH`, and `.vscode/settings.json` (repo and parent workspace) still configured the
+  Linux clang/lld toolchain.
+- **Toolchain**: CMake 4.5.1 installed with `python -m pip install cmake` (`ninja` 1.13.2 from pip was already
+  there; both sit in the Python `Scripts` folder on `PATH`). llvm-mingw 20261020 UCRT Windows host
+  (`llvm-mingw-20261020-ucrt-x86_64.zip`, SHA-256 `fd5462b7…ebd74cd`) downloaded to `build/tools/dl` and unpacked
+  over `build/tools/llvm-mingw` (clang 23.1.4, 270 `.exe`s); the archive is now pinned in
+  `port/packaging/versions.sh`. `build/tools/deps-mingw64` (target libraries: SDL3 static, OpenAL Soft, ANGLE,
+  libarchive/zlib/xz/unshield) is host-independent and was reused as is.
+- **Build**: `tools/build-release.sh windows` runs unchanged from Git Bash
+  (`"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows`). The stale Linux cache was dropped, CMake
+  configured `port/toolchain-mingw64-clang.cmake` for the Windows host (its `/usr/x86_64-w64-mingw32` find-root is
+  ignored thanks to clang's own sysroot; the space in `GTA 2` works in CMake/Ninja), `gta2` and `reg2_assets`
+  built, `reG23D.exe` was stripped to 13,227,008 bytes with the 63,364,608-byte symbols kept in
+  `build/build-windows/reG23D-x64-symbols.exe`, and `OpenAL32.dll`/ANGLE DLLs/`licenses/` were copied. The first
+  link failed with `Permission denied` because the user's game (PID 20784) was running from `release/release-windows`.
+- **Runtime**: the native exe ran hidden (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 SDL_AUDIODRIVER=dummy
+  GTA2_NO_MESSAGEBOX=1`, OpenGL 3.3 on the RX 9070 XT) from an isolated test game folder: junctions `data`/`player`
+  to `%APPDATA%\reG2` and its own `gta2_registry.ini` with the `[Debug]` block `skip_frontend`,
+  `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`, `stylename = sz:bil.sty`. The game `chdir`s into the game
+  folder, so `GTA2_DIR` (not the working directory) picks the registry; without `stylename` it looks for the absent
+  `data\style.sty`. `tools/audit/gameapi.py state` answered
+  `ok ... view=tpp pos=44.50 102.00 2.00 yaw=0.000 ... fps=101`, `quit` stopped the process. Per-user data
+  `%APPDATA%\reG2\data` is complete (331 files, same count as the parent `GTA2 DATA\data`) and `tools/_gamedata.py`
+  resolves it.
+- **Config/docs**: `.vscode/settings.json` points at `build/build-windows`, `release/release-windows`,
+  `toolchain-mingw64-clang.cmake`, `deps-mingw64` and `GTA2_WARN_SHORTEN` (the parent workspace file too);
+  `.gitattributes` marks `Scripts/bin_comp/ida_dump_func_data.py` `-text` (legacy CRLF blob: under `*.py eol=lf`
+  git showed all 54 lines as changed on Windows); Blender (`C:\Program Files\Blender Foundation\Blender 5.3`) added
+  to the user `PATH` (Blender 5.3.1 headless works, numpy 2.3.4); `README-3D.md`, `TEST-API.md`, `tools/README.md`
+  and `.github/copilot-instructions.md` describe the Windows host build and test launch. Python 3.15.2 has Pillow
+  13.0.0, numpy 2.5.5, ninja 1.13.2, cmake 4.5.1; `python3` resolves to the same interpreter.
+- **Missing on Windows (optional)**: `codegraph` (the `.mcp.json`/`.vscode/mcp.json` server is not installed, so the
+  CodeGraph tools stay unavailable) and `glslc`/Vulkan SDK (the Vulkan 3D backend stays off:
+  `Vulkan 3D backend off ... glslc REG2_GLSLC-NOTFOUND`; GL renders fine). An unexpected
+  `port/android/gradle/wrapper/gradle-wrapper.properties` change to Gradle 9.7.1 at 10:18 (the file was held open by
+  a VS Code process) was reverted to 8.14.8.
+- **Verified**: `tools/build-release.sh windows` via Git Bash (exit 0), stripped `release/release-windows/reG23D.exe`,
+  hidden API test run + `gameapi.py quit`, `python tools/repo/upstream_report.py --check` (80 modified upstream files,
+  90 added, 0 missing).
+

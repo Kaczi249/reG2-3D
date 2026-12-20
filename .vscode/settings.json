@@ -1,14 +1,16 @@
 {
     "cmake.sourceDirectory": "${workspaceFolder}/port",
     "cmake.generator": "Ninja",
-    "cmake.buildDirectory": "${workspaceFolder}/build/build-linux",
+    "cmake.buildDirectory": "${workspaceFolder}/build/build-windows",
     "cmake.configureSettings": {
-        "CMAKE_TOOLCHAIN_FILE": "${workspaceFolder}/port/toolchain-linux64-clang.cmake",
-        "CMAKE_BUILD_TYPE": "Release",
-        "GTA2_UPDATE_CHECK": "OFF",
-        "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${workspaceFolder}/release/release-linux",
-        "CMAKE_LIBRARY_OUTPUT_DIRECTORY": "${workspaceFolder}/release/release-linux",
-        "REG2_RUNTIME_DIR": "${workspaceFolder}/release/release-linux"
+        "CMAKE_TOOLCHAIN_FILE": "${workspaceFolder}/port/toolchain-mingw64-clang.cmake",
+        "CMAKE_BUILD_TYPE": "RelWithDebInfo",
+        "SDL3_DIR": "${workspaceFolder}/build/tools/deps-mingw64/lib/cmake/SDL3",
+        "GTA2_SETUP_DEPS_DIR": "${workspaceFolder}/build/tools/deps-mingw64",
+        "GTA2_OPENAL_DIR": "${workspaceFolder}/build/tools/deps-mingw64",
+        "GTA2_WARN_SHORTEN": "ON",
+        "CMAKE_RUNTIME_OUTPUT_DIRECTORY": "${workspaceFolder}/release/release-windows",
+        "REG2_RUNTIME_DIR": "${workspaceFolder}/release/release-windows"
     },
     "files.eol": "\n"
 }

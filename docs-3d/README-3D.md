@@ -459,6 +459,15 @@ tools/build-release.sh all
   the rest builds with llvm-mingw. **A checkout under a path with a space (`GTA 2`) broke the packaging shell scripts**
   (`$C` expanded unquoted, `-ffile-prefix-map` in `CMAKE_C_FLAGS`): the deps were built from a space-free temp path
   and copied into `build/tools/deps-mingw64`, and the Android Gradle file's prefix-map flags were quoted (see below).
+- **Windows host (no WSL, no MSYS shell needed for the build)**: `cmake` and `ninja` come from `pip` (both land in
+  the Python `Scripts` folder on `PATH`), the toolchain is the Windows-host llvm-mingw archive
+  `llvm-mingw-20261020-ucrt-x86_64.zip` from `port/packaging/versions.sh` unpacked into `build/tools/llvm-mingw`
+  (replace the Linux `tar.xz` one), and `build/tools/deps-mingw64` is reused unchanged (its libraries target mingw).
+  Run the shell scripts from Git Bash:
+  `"C:\Program Files\Git\bin\sh.exe" tools/build-release.sh windows`. The build itself is plain CMake/Ninja — a
+  checkout with a space in the path (`D:\Games\GTA 2\reG2-3D`) configures and builds, the CMake line is the one in
+  `tools/build-release.sh` (`build_windows`). The result is `release/release-windows/reG23D.exe`, stripped, with the
+  symbols in `build/build-windows/reG23D-x64-symbols.exe`.
 - **Android**: the SDK (platform 36, build-tools 36.0.0, NDK 29.0.14206865, cmake 3.31.6) sits in
   `build/tools/android-sdk` (installed with `sdkmanager` from `cmdline-tools`), JDK 21 in `build/tools/jdk21`
   (Gradle 8.14.8 does not run on the system's JDK 27), the per-ABI libraries in `build/tools/deps-android`
@@ -571,10 +580,19 @@ the project must be configured from scratch.
 - `.gitattributes` keeps LF line endings for scripts, sources and docs; `.gitignore` no longer hides the tracked
   runtime sheets. `build/`, `release/` and `.codegraph/` are local build/index trees and are not tracked.
 - Delete `build/` and `release/` when moving between machines/OSes: CMake caches contain absolute paths (and
-  `build/tools/` holds Linux-built cross toolchains). `tools/build3d.sh` and `tools/build-release.sh` notice a
-  CMake cache configured for another checkout and reconfigure from scratch.
+  `build/tools/` holds host-built cross toolchains — `llvm-mingw` is ELF on Linux and PE on Windows). The
+  `deps-mingw64` target libraries do not depend on the host. `tools/build3d.sh` and `tools/build-release.sh` notice
+  a CMake cache configured for another checkout and reconfigure from scratch.
 - Required tools: `cmake`, `ninja`, `clang`/`lld` (the repo toolchain), SDL3 ≥ 3.4, `zlib`, `libarchive`, `unshield`,
   Python 3 with Pillow (and PyYAML for the workflow check), Blender 5.x for model builds, optionally `codegraph`.
+  On a Windows host `python -m pip install cmake ninja` provides both build tools and the `.sh` scripts run from
+  Git Bash (`sh` is `C:\Program Files\Git\bin\sh.exe`, not on `PATH`); `blender.exe` is not on `PATH` by default
+  either. `codegraph` and `glslc` (Vulkan backend) are separate optional installs — without `glslc` CMake prints
+  `Vulkan 3D backend off` and the GL path is used.
+- **Hidden test run on Windows**: the game `chdir`s into the game folder, so the test profile is the folder passed
+  as `GTA2_DIR` (or `RECOMPLAUNCHER_DATA`): junctions `data` and `player` to `%APPDATA%\reG2`, its own
+  `gta2_registry.ini` with `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` = `skip_frontend = dword:00000001`,
+  `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`, `stylename = sz:bil.sty` (the data has no `style.sty`).
 - After cloning run `sh tools/repo/setup_checkout.sh`: it sets `core.hooksPath tools/repo/git-hooks` (the auto-push
   hook is not copied by git), adds the `upstream`/`gta2re` remotes and fetches them. It also prints a reminder when
   `user.name`/`user.email` still have to be set locally (GitHub auth is per machine too).

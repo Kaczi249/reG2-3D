@@ -13,6 +13,14 @@ Thanks to this there is no longer any need to plan the test run in advance throu
 REG2_3D_API=4599 ../reG2-3D/release/release-linux/reG23D &
 ```
 
+On Windows (Git Bash), hidden and from a test game folder (see `README-3D.md`, "Moving the checkout"):
+
+```sh
+GTA2_DIR="$TEMP/reg2-test" SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 \
+  REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4599 \
+  /d/Games/GTA\ 2/reG2-3D/release/release-windows/reG23D.exe &
+```
+
 The game writes to the log `[testapi] listening on 127.0.0.1:4599`. The socket works independently of the view — also in classic
 top-down (2D), so `view tpp` can be sent from any place.
 

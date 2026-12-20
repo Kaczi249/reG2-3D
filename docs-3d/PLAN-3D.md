@@ -381,3 +381,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `README-3D.md` "Game data folder"); `tools/_gamedata.py` resolves it for the audit scripts and model viewer; docs,
   tool docstrings and Copilot instructions updated. The repository is opened as `reG2-3D` directly; no parent README.
 
+- 327: Windows host environment — CMake/ninja from pip, Windows-host llvm-mingw 20261020 (pinned in
+  `port/packaging/versions.sh`) replacing the Linux one in `build/tools/`, `deps-mingw64` reused; native
+  `tools/build-release.sh windows` from Git Bash builds the stripped `reG23D.exe`; hidden API test run works from an
+  isolated `GTA2_DIR` profile (junctions + registry Debug block); `.vscode/settings.json` switched to the mingw
+  toolchain/build-windows, `.gitattributes` keeps the legacy CRLF `ida_dump_func_data.py` verbatim, Blender added to
+  user PATH; `codegraph` and `glslc` noted as optional missing.
