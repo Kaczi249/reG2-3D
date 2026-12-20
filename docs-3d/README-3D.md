@@ -1073,6 +1073,12 @@ is redrawn also when sprites change. In the lamp pass the cards go through the l
 the condition `> 1.5` let them through the sun projection and gave scattered spots in the light pool (turn 245). Receivers (tiles and sprites) compute the shadow from the same pass, because the `lit` path works for them
 by day too; `REG2_3D_TDNOSPRITES=1` disables casting sprites for comparison.
 
+**Top-down shadow maps are rendered by Vulkan (turn 343).** `PortPass3D::TopDownShadowsVulkan()` (default when the
+Vulkan path is on; `REG2_3D_TDGL=1` brings the GL depth passes back) runs `VulkanShadowMaps(1)` for the sun map and
+`VulkanShadowMaps(4)` for the lamp atlas and uploads the depth floats into the GL depth textures the 2D shader
+samples — the result is bit-identical to the GL pass. The td sprite cards above are not in the Vulkan map yet; the
+world, the trees and the car/ped models are. `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map.
+
 **Cars in top-down cast shadows with their 3D model (turn 159).** A car's sprite is a top-down view; stood up as a
 vertical card and cast toward the sun it produced a jagged, "pieced-together" rectangle (visible especially on the road).
 `HideSprite` in top-down view recognizes a `Car` and instead of a card stores `CarShadow` (`models3d_draw.hpp`: model from
@@ -1419,6 +1425,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_WATERDBG=1` | `[waterdbg]` log in the bake: first water cells, bbox, water cell count per 32×32 block (≥48) |
 | `REG2_3D_LIGHTING=classic|modern` | lighting mode of **both** views (default `modern`: sun, shadows, highlight, water; `classic` = original flat lighting) |
 | `REG2_3D_TDSHADOWVIEW=<1\|2\|3>` | the top-down view shows its numbers instead of the image (without multiplying by the tile artwork): `1` R = sun shape, G = shadow, B = N·L; `2` R = depth stored in the shadow map, G = receiver depth, B = map `v`; `3` world position in the pixel (`x/256, y/256, z/16`, for `tools/audit/suncheck.py`) |
+| `REG2_3D_TDGL=1` | the top-down view's shadow maps from the original GL depth passes instead of the Vulkan backend (the default since turn 343; the GL code stays, only skipped) |
+| `REG2_3D_TDSHADOWDUMP=<file.pgm>` | the top-down sun map as the 2D shader samples it, after the Vulkan backend uploaded it (compare with `REG2_3D_SHADOWSHOT` on the `REG2_3D_TDGL=1` path — they are identical) |
 | `REG2_3D_TDSHADOWDBG=1` | what went into the top-down shadow map: box, sun, range, `batches`, how many batches reached the map, how many sprite cards and how many car models (`[tdshadow] … sprites N cars M`) |
 | `REG2_3D_TDNOSPRITES=1` | top-down without sprites in the shadow map (diagnostics: comparison with/without casting sprites) |
 | `REG2_3D_TDNOCARMODELS=1` | top-down without car models in the shadow map (sprite cards remain for everything else; cars then cast no shadow) |
@@ -2226,7 +2234,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_NOLAMPSHADOWCACHE=1` | A/B: without the lamp shadow tile cache (every active slot drawn every frame) |
 | `REG2_3D_LAMPVIEWDBG=1` | `[lampview] slots drawn N skipped M` log every 60 frames: how many lamp slots were drawn in the frame |
 | `REG2_3D_RENDERSCALE=<0.25..1>` | the 3D target's size as a fraction of the game frame (turn 277; default **1**, Android **0.5**): the world/model/post fragments are the 3D pass's fill cost, a phone renders it smaller and Compose stretches it into the frame — the HUD and the 2D view stay full size |
-| `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **2048**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it) |
+| `REG2_3D_SHADOWSIZE=<512..8192>` | the sun's far shadow map (default **8192**, Android **2048**; a 4096 map is 67 MB and every 4-cell move of the character redraws all of it). Turn 343: the size follows the shadow box `SetShadowExtent` asked for — the top-down view's 32-cell box gets 1024 (same texel density as 8192 across the 3D view's 280 cells) |
 | `REG2_3D_NEARSHADOWSIZE=<256..8192>` | the near cascade's map (default **8192**, Android **1024**) |
 | `REG2_3D_LAMPSHADOWSIZE=<128..2048>` | one cell of the 4x4 lamp shadow atlas (default **1024**, Android **512**) |
 | `REG2_3D_SHADOWSNAP=<cells>` | how far the character moves before the far shadow box is redrawn (default **4**, Android **8**) |

@@ -833,3 +833,28 @@ changes are staged as the session patch `gl3d-strip-wip.patch` (they cannot go i
 shadow-only shot from `TopDownLighting` (capture the top-down casters, upload the floats into `sShadowTex` /
 `sNearShadowTex` / `sLampShadowTex`), then re-apply the patch and delete the GL 3D passes and the `gl*` test
 commands. Do not regress: `vkpost`/`glpost` ≤3/255, `vkworld`/`glworld` ≤0.4/255, `vkmodels`/`glmodels` ≤1.6/255.
+
+**Turn 343 — the 2D top-down view's shadow maps from Vulkan.** `PortPass3D::TopDownShadowsVulkan()` (default: the
+Vulkan path is on) replaces the top-down view's GL depth passes: `TopDownLighting` arms the caster capture
+(`BeginVulkanShadowCapture()`), draws the same casters (trees, car models, ped models), and `VulkanShadowMaps(mask)`
+renders the shadows with `WorldParams::mShadowOnly` + `mShadowMask` (1 the sun's far map, 4 the lamp atlas — the sun
+map is cached while the box stays put, the lamp atlas is redrawn every frame) and uploads the depth floats into the
+GL depth textures the 2D shader still samples (`sShadowTex`, `sLampShadowTex`, `glTexSubImage2D` with
+`GL_DEPTH_COMPONENT`/`GL_FLOAT`). The original GL depth passes stay in the code behind `REG2_3D_TDGL=1`. Two fixes
+came with it: the Vulkan shadow cull now matches the GL one (the batch *centre* against `reach + radius`; the old
+nearest-point test dropped whole blocks at the edge of the 32-cell box), and `ShadowSize()` follows the shadow box
+(top-down 1024 texels for 32 cells, the 3D view 8192 for 280 — same texel density), because 8192² is 268 MB of depth
+floats read back per shot. Measured on Windows at 2560×1440: the uploaded map is bit-identical to the GL path's
+(`REG2_3D_TDSHADOWDUMP` vs `REG2_3D_SHADOWSHOT`: mean 0.00, max 0), `vkpost`/`glpost` 0.51/255. Cost: one shadow-only
+shot per frame while the casters move, ~35–60 ms here (build 26–35 ms — the same build step the TPP colour shot
+reports; GPU+readback ~10 ms, upload 0.24 ms) → 2D view 15 fps vs 59 fps on the GL pass. Not converted: the td sprite
+cards (`PortTdSprites::DrawShadow`) — the Vulkan sprite pipeline draws camera-facing billboards, a card is an upright
+quad with its own corners.
+
+**Handoff state after turn 343.** The 2D top-down view's sun map and lamp atlas come from the Vulkan backend
+(`TopDownShadowsVulkan()` on by default, `REG2_3D_TDGL=1` for the GL depth passes; the map the 2D shader samples is
+bit-identical to GL's). Left: the td sprite cards in the Vulkan map, the shadow shot's build step (~26–35 ms a shot on
+this machine — it also costs the TPP colour shot 28 ms), and then the GL 3D strip (session patch
+`gl3d-strip-wip.patch`: models3d_draw/tex_rgba/world3d GL-free; `frame3d` still calls the GL draw signatures for the
+`REG2_3D_TDGL` path). Do not regress: `vkpost`/`glpost` ≤1/255, `vkworld`/`glworld` ≤0.5/255, top-down map vs
+`REG2_3D_SHADOWSHOT` 0.00/255.

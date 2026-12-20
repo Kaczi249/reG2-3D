@@ -11623,3 +11623,39 @@ documentation up to date with the code.
 - **Reference (user image, "GTA 2 vehicle 3D modeling specification"):** centre roof stripe, split windscreen/side panes
   with a crossbar, full-width rear window — the new Schmidt layout follows it.
 - **Docs**: `README-3D.md` (Schmidt roof bullet, glass-layer bullet), `PLAN-3D.md`.
+
+## Turn 343 — the top-down view's shadow maps come from Vulkan (the GL depth passes stay in the code, `REG2_3D_TDGL=1`)
+
+- **What changed**: the 2D top-down view's sun map and lamp atlas are rendered by the Vulkan backend and uploaded into
+  the GL depth textures the 2D shader still samples. `PortPass3D::TopDownShadowsVulkan()`
+  ([pass3d.cpp](../Source/3D/pass3d.cpp)) is on whenever `VulkanFramePath()` is (default on desktop);
+  `REG2_3D_TDGL=1` brings the original GL depth passes back — the whole GL block is still in `TopDownLighting`
+  ([frame3d.cpp](../Source/3D/frame3d.cpp)), only skipped.
+- **Cast(er) capture**: `BeginVulkanShadowCapture()` arms `PortVkModels` (`SetCapture(true)` + `BeginFrame()`) before
+  the top-down caster draws (trees, car models with the front-face cull, ped models); `VulkanShadowMaps(mask)` runs
+  the shadow-only shot (mask 1 the sun's far map, 4 the lamp atlas) and uploads the floats with
+  `glTexSubImage2D(GL_DEPTH_COMPONENT, GL_FLOAT)` into `sShadowTex` / `sLampShadowTex`. The capture is dropped with
+  the shot.
+- **`vk3d`**: `WorldParams::mShadowMask` (bit 0 far, bit 1 near, bit 2 lamp) — a shadow-only shot can render one map
+  at a time (the sun map is cached while the box stays put, the lamp atlas is redrawn every frame); the map sizes
+  still come from the frame rows, so the shadow cache is not rebuilt between them. `EnsureShadowMaps` now keeps an
+  existing map when a shot asks for 0 of it (no rebuild between the sun and lamp shots or between day and night).
+- **Cull fix**: the Vulkan shadow passes culled the world batches by the nearest point of the batch box against the
+  reach, while the GL pass tests the batch's **centre** against `reach + radius` ([world3d.cpp](../Source/3D/world3d.cpp)
+  `Draw`). At the top-down view's 32-cell box that dropped whole blocks the GL map had (a map dump showed them); the
+  Vulkan cull now uses the GL formula.
+- **Map size follows the box** (`ShadowSize()`): the top-down view's 32-cell box gets a 1024-texel map (the 3D view's
+  280-cell box keeps 8192, same texel density 6.8 cm), `CreateShadowTarget` rebuilds the GL texture when the size
+  changes. Before: 8192² = 268 MB of depth floats read back and uploaded **every frame** the casters moved.
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, TPP/top-down at 44.5,102, hour 12): the top-down
+  shadow map the 2D shader samples is **bit-identical** to the GL path's (`REG2_3D_TDSHADOWDUMP` vs
+  `REG2_3D_SHADOWSHOT`, 1024², mean 0.00, max 0; flip variants 27–79/255 → no flip); `vkpost`/`glpost` 0.51/255 (3D
+  path unchanged). Cost: the top-down view runs one shadow-only shot per frame while the casters move — 35–60 ms on
+  this machine (build ~26–35 ms, the same build step the TPP colour shot reports at 28 ms here; GPU+readback ~10 ms,
+  upload 0.24 ms), so the 2D view sits at **15 fps** against **59 fps** with `REG2_3D_TDGL=1` (GL depth pass 3.6 ms).
+  At night the lamp atlas adds a second shot with 16 passes + 64 MB readback. The build step of the shot is the thing
+  to fix next (it costs the 3D frame path the same 28 ms).
+- **Not converted yet**: the top-down view's td sprite cards (`PortTdSprites::DrawShadow`), skipped in the Vulkan path
+  (a card is an upright quad with its own corners; the Vulkan sprite pipeline draws camera-facing billboards).
+- **Docs**: `VULKAN-3D.md` (turn 343 paragraph, handoff), `README-3D.md` (`REG2_3D_TDGL`, `REG2_3D_TDSHADOWDUMP`,
+  `REG2_3D_SHADOWSIZE` note, the top-down shadow paragraph), `PLAN-3D.md`, open item 21.

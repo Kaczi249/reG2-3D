@@ -1215,8 +1215,11 @@ void DestroyShadowCache()
 // farSize/nearSize/lampSize: 0 when that map is off this frame.
 bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
 {
-    if (sShadowCache.mValid && sShadowCache.mFarSize == farSize && sShadowCache.mNearSize == nearSize &&
-        sShadowCache.mLampSize == lampSize)
+    // Turn 343: a zero request keeps the map that is already there (the top-down view's shots ask for the sun map and
+    // the lamp atlas separately; the 3D view has no lamps by day), so the cache is not rebuilt between shots.
+    if (sShadowCache.mValid && (farSize == 0 || sShadowCache.mFarSize == farSize) &&
+        (nearSize == 0 || sShadowCache.mNearSize == nearSize) &&
+        (lampSize == 0 || sShadowCache.mLampSize == lampSize))
     {
         return true;
     }
@@ -2998,6 +3001,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         fprintf(stderr, "[vk3d]   build %-16s %.2f ms\n", pName,
                 std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shotStart).count());
     };
+    stamp("start");
     const int tileCount = PortWorld3D::VulkanTileCount();
     const int batchCount = PortWorld3D::VulkanBatchCount();
     if (batchCount <= 0)
@@ -3047,6 +3051,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const bool wantFar = params.mFrame[10][3] > 0.0f;
     const bool wantNear = params.mFrame[14][0] > 0.0f;
     const bool wantLamp = params.mFrame[18][3] > 0.0f;
+    // Turn 343: a shadow-only shot can ask for one map at a time (see WorldParams::mShadowMask).
+    const int shadowMask = params.mShadowOnly ? params.mShadowMask : 0;
+    const bool renderFar = shadowMask == 0 || (shadowMask & 1) != 0;
+    const bool renderNear = shadowMask == 0 || (shadowMask & 2) != 0;
+    const bool renderLamp = shadowMask == 0 || (shadowMask & 4) != 0;
     const int farSize = wantFar ? static_cast<int>(1.0f / params.mFrame[10][3] + 0.5f) : 0;
     const int nearSize = wantNear ? static_cast<int>(1.0f / params.mFrame[14][0] + 0.5f) : 0;
     const int lampSize = wantLamp ? static_cast<int>(1.0f / params.mFrame[18][3] + 0.5f) : 0;
@@ -3136,15 +3145,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         lampSlice[slot] = -1;
     }
     int shadowPassCount = 0;
-    if (wantFar)
+    if (wantFar && renderFar)
     {
         farSlice = shadowPassCount++;
     }
-    if (wantNear)
+    if (wantNear && renderNear)
     {
         nearSlice = shadowPassCount++;
     }
-    if (haveLampAtlas)
+    if (haveLampAtlas && renderLamp)
     {
         for (int slot = 0; slot < 16; slot++)
         {
@@ -3244,6 +3253,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                              sShadowCache.mKey == shadowKey &&
                              sShadowCache.mFrame == PortVkModels::FrameSerial();
 
+    stamp("slices");
     // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. Attachment 1 is the
     // scene depth as a colour sample (R32_SFLOAT, turn 339) and the D32 depth buffer is attachment 2. The reflection
     // shot draws into the persistent mirror image the colour pass samples at binding 6.
@@ -4889,17 +4899,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
                 if (cull)
                 {
-                    // The GL path's own cull: the nearest point of the batch's box to the light's centre must lie
-                    // inside the map's box plus the 8-cell margin.
-                    float delta[3] = {};
-                    for (int axis = 0; axis < 3; axis++)
-                    {
-                        delta[axis] = pCentre[axis] < batch.mMin[axis]
-                                          ? batch.mMin[axis] - pCentre[axis]
-                                          : (pCentre[axis] > batch.mMax[axis] ? pCentre[axis] - batch.mMax[axis]
-                                                                              : 0.0f);
-                    }
-                    if (delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2] > reach * reach)
+                    // The GL path's own cull (world3d.cpp Draw): the batch's centre must lie inside the map's box
+                    // plus the 8-cell margin plus the batch's own radius. Turn 343: it was the nearest point of the
+                    // box against the reach alone, which dropped whole batches at the edge of the top-down view's
+                    // 32-cell box that the GL pass drew (a square missing from the 2D shadow map).
+                    const float dx = batch.mCentre[0] - pCentre[0];
+                    const float dy = batch.mCentre[1] - pCentre[1];
+                    const float dz = batch.mCentre[2] - pCentre[2];
+                    const float batchReach = reach + batch.mRadius;
+                    if (dx * dx + dy * dy + dz * dz > batchReach * batchReach)
                     {
                         continue;
                     }
@@ -5111,11 +5119,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // models, the mirror or the post runs. The maps stay in the sampled layout the colour pass wants.
         const int lampAtlas = lampSize * 4;
         const unsigned int farBytes =
-            farSize > 0 && o.mFarImage ? static_cast<unsigned int>(farSize) * farSize * 4u : 0u;
+            renderFar && farSize > 0 && o.mFarImage ? static_cast<unsigned int>(farSize) * farSize * 4u : 0u;
         const unsigned int nearBytes =
-            nearSize > 0 && o.mNearImage ? static_cast<unsigned int>(nearSize) * nearSize * 4u : 0u;
-        const unsigned int lampBytes =
-            lampAtlas > 0 && o.mLampShadowImage ? static_cast<unsigned int>(lampAtlas) * lampAtlas * 4u : 0u;
+            renderNear && nearSize > 0 && o.mNearImage ? static_cast<unsigned int>(nearSize) * nearSize * 4u : 0u;
+        const unsigned int lampBytes = renderLamp && lampAtlas > 0 && o.mLampShadowImage
+                                           ? static_cast<unsigned int>(lampAtlas) * lampAtlas * 4u
+                                           : 0u;
         const unsigned int totalBytes = farBytes + nearBytes + lampBytes;
         if (totalBytes == 0)
         {
@@ -5241,8 +5250,19 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             params.mpLampDepth->assign(pFloats + farCount + nearCount, pFloats + farCount + nearCount + lampCount);
         }
         sVk.vkUnmapMemory(sDevice, o.mShadowReadbackMemory);
-        fprintf(stderr, "[vk3d] shadow maps read back: far %d, near %d, lamp atlas %d%s\n", farSize, nearSize,
-                lampAtlas, shadowReuse ? " (reused)" : "");
+        if (getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            const double ms = std::chrono::duration<double, std::milli>(
+                                  std::chrono::steady_clock::now() - shotStart)
+                                  .count();
+            fprintf(stderr, "[vk3d] shadow-only shot %.2f ms (build %.2f, %u kB read back)\n", ms,
+                    std::chrono::duration<double, std::milli>(buildDone - shotStart).count(), totalBytes / 1024u);
+        }
+        else
+        {
+            fprintf(stderr, "[vk3d] shadow maps read back: far %d, near %d, lamp atlas %d%s\n", farSize, nearSize,
+                    lampAtlas, shadowReuse ? " (reused)" : "");
+        }
         return true;
     }
 
@@ -5674,12 +5694,13 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEpoch = epoch;
     }
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d",
+    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d.%d",
              width, height, params.mWithPost ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              modelDrawCount > 0 ? 1 : 0, spriteDrawCount > 0 ? 1 : 0, PortVkModels::CasterDrawCount() > 0 ? 1 : 0,
              PortVkModels::CasterSpriteDrawCount() > 0 ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0,
              nearSize, lampAtlasUsed ? 1 : 0, lampSize, static_cast<unsigned int>(params.mDynLights.size()),
-             static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0);
+             static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0,
+             params.mShadowMask);
     const std::string key(keyText);
     std::map<std::string, WorldShotEntry*>::iterator it = sShotEntries.find(key);
     WorldShotEntry* pEntry = it == sShotEntries.end() ? new WorldShotEntry() : it->second;
@@ -5688,6 +5709,10 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEntries[key] = pEntry;
     }
     const bool reuse = pEntry->mBuilt;
+    if (getenv("REG2_3D_VULKANFRAMEDBG"))
+    {
+        fprintf(stderr, "[vk3d] shot %s reuse %d epoch %s\n", key.c_str(), reuse ? 1 : 0, epoch.c_str());
+    }
     if (!WorldShotBody(params, width, height, pPngPath, pPixels, pEntry->mObjects, reuse))
     {
         sShotEntries.erase(key);

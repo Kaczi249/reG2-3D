@@ -8348,6 +8348,9 @@ void TopDownLighting()
     const bool castersMoved =
         spriteHash != sTopDownShadowSprites || carHash != sTopDownShadowCars || pedHash != sTopDownShadowPeds;
     const bool sunShadowsOn = PortPass3D::SunShadowsEnabled();
+    // Turn 343: the top-down view's shadow maps come from the Vulkan backend; the original GL depth passes stay in
+    // the code behind REG2_3D_TDGL=1 (and on a machine without the backend).
+    const bool vkShadows = PortPass3D::TopDownShadowsVulkan();
     if (!sunShadowsOn)
     {
         sTopDownShadowValid = false;
@@ -8357,7 +8360,15 @@ void TopDownLighting()
         PortPass3D::SetShadowExtent(kTopDownShadowExtent);
         if (PortPass3D::BeginShadow(box))
         {
-            PortWorld3D::Draw(gl);
+            if (vkShadows)
+            {
+                // The caster draws below feed the Vulkan shot; the GL depth target is left alone.
+                PortPass3D::BeginVulkanShadowCapture();
+            }
+            else
+            {
+                PortWorld3D::Draw(gl);
+            }
             // The trees stand in for the foliage blocks the bake dropped from the world mesh, so the top-down sun
             // map gets them from the same tree models the 3D view draws: a park keeps the shadows of its trees.
             if (PortModels3DDraw::Ensure(gl))
@@ -8366,7 +8377,7 @@ void TopDownLighting()
                 PortModels3DDraw::Draw(gl);
                 PortModels3DDraw::Clear();
             }
-            if (!getenv("REG2_3D_TDNOSPRITES"))
+            if (!getenv("REG2_3D_TDNOSPRITES") && !vkShadows)
             {
                 PortTdSprites::DrawShadow(gl);
             }
@@ -8389,6 +8400,11 @@ void TopDownLighting()
                 gl.glDisable(GL_CULL_FACE);
             }
             PortPass3D::EndShadow();
+            if (vkShadows)
+            {
+                // The sun's map only: the lamp atlas is redrawn by the block below every frame.
+                PortPass3D::VulkanShadowMaps(1);
+            }
             sTopDownShadowBox = box;
             sTopDownShadowSun = sun.mToSun;
             sTopDownShadowValid = true;
@@ -8426,13 +8442,20 @@ void TopDownLighting()
         {
             AddMapTreeModels();
         }
+        if (vkShadows)
+        {
+            PortPass3D::BeginVulkanShadowCapture();
+        }
         for (int slot = 0; slot < PortPass3D::kLampShadowSlots; slot++)
         {
             if (!PortPass3D::LampShadowSlotActive(slot) || !PortPass3D::BeginLampShadowPass(slot))
             {
                 continue;
             }
-            PortWorld3D::Draw(gl);
+            if (!vkShadows)
+            {
+                PortWorld3D::Draw(gl);
+            }
             if (trees)
             {
                 gl.glEnable(GL_CULL_FACE);
@@ -8441,7 +8464,7 @@ void TopDownLighting()
                 gl.glCullFace(GL_BACK);
                 gl.glDisable(GL_CULL_FACE);
             }
-            if (!getenv("REG2_3D_TDNOSPRITES"))
+            if (!getenv("REG2_3D_TDNOSPRITES") && !vkShadows)
             {
                 PortTdSprites::DrawShadow(gl);
             }
@@ -8465,6 +8488,10 @@ void TopDownLighting()
         if (trees)
         {
             PortModels3DDraw::Clear();
+        }
+        if (vkShadows)
+        {
+            PortPass3D::VulkanShadowMaps(4);
         }
     }
     // The sprite layer that follows belongs to this frame's caster set.

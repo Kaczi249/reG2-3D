@@ -212,6 +212,15 @@ void CompositeVulkanFrame(GLRenderer* pRenderer);
 // the frame after the Vulkan shot first produced a valid picture, so a first frame (or one after a Vulkan failure)
 // still draws on GL, and while a gl* debug shot is waiting. REG2_3D_VULKANBOTH=1 keeps the both-renderers mode.
 bool VulkanOnly();
+// Turn 343: the 2D top-down view's shadow maps through the Vulkan backend. `TopDownShadowsVulkan` says whether they
+// come from Vulkan (the default whenever the Vulkan path is on; REG2_3D_TDGL=1 brings the original GL depth passes
+// back, and a build without the backend keeps them). `BeginVulkanShadowCapture` arms the caster capture for the
+// top-down caster draws, and `VulkanShadowMaps(mask)` renders the maps that state names — mask 1 the sun's far map,
+// 4 the lamp atlas, 0 both — and uploads them into the GL depth textures `ShadowTexture()` / `LampShadowTexture()`
+// return, which is what the 2D shader still samples.
+bool TopDownShadowsVulkan();
+void BeginVulkanShadowCapture();
+bool VulkanShadowMaps(int mask);
 
 // Debug: writes the window as the player sees it (after the composite) when REG2_3D_FULLSHOT names a file.
 void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height);

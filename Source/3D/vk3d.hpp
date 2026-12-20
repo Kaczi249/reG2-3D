@@ -89,6 +89,11 @@ struct WorldParams
     std::vector<float>* mpFarDepth;
     std::vector<float>* mpNearDepth;
     std::vector<float>* mpLampDepth;
+    // Turn 343: which maps a shadow-only shot renders and reads back — bit 0 the sun's far map, bit 1 the near
+    // cascade, bit 2 the lamp atlas; 0 means all of them. The 2D top-down view keeps its sun map until the box moves
+    // and redraws the lamp atlas every frame, so it asks for one at a time (the map sizes still come from the frame
+    // rows, so the shadow cache is not rebuilt between them).
+    int mShadowMask;
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file

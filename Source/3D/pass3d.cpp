@@ -69,6 +69,10 @@ bool sEs;
 // whole world, the far map is 67 MB at 4096 and is redrawn whenever the character crosses the box's 4-cell snap.
 // Phones therefore take 2048 for the far box and 1024 for the near cascade; REG2_3D_SHADOWSIZE and
 // REG2_3D_NEARSHADOWSIZE override either.
+// The box the caller last asked for (SetShadowExtent): 0 means the default from the switch. Declared here because
+// ShadowSize reads it (a smaller box gets a smaller map, turn 343).
+float sExtentOverride = 0.0f;
+
 int ShadowSize()
 {
     static const int sSize = [] {
@@ -83,7 +87,22 @@ int ShadowSize()
         }
         return size < 512 ? 512 : (size > 8192 ? 8192 : size);
     }();
-    return sSize;
+    // Turn 343: the map covers the box SetShadowExtent asked for (280 cells for the 3D view, 32 for the top-down one).
+    // The 3D view's size is the configured one; a smaller box keeps that view's texel density and shrinks the map to
+    // the next power of two (the top-down view's 32-cell box gets 1024 — its shadow map is read back and uploaded
+    // every frame the casters move, and 8192 was 268 MB a frame), never below 1024.
+    const float extent = sExtentOverride > 0.0f ? sExtentOverride : 280.0f;
+    if (extent >= 140.0f)
+    {
+        return sSize;
+    }
+    const float scaled = static_cast<float>(sSize) * (extent / 280.0f);
+    int size = 1024;
+    while (size < static_cast<int>(scaled) && size < sSize)
+    {
+        size *= 2;
+    }
+    return size < sSize ? size : sSize;
 }
 
 // The 3D target's size as a fraction of the game frame (turn 277). The world and model fragments are the pass's own
@@ -247,8 +266,6 @@ int NearShadowSize()
 }
 // The sun's box is REG2_3D_SHADOWEXTENT cells to each side (280 by default) with 20 cells of depth either side of
 // that for what casts into it: the extent is the distance a shadow is drawn at, so it is the one number to turn.
-// The box the caller last asked for (SetShadowExtent): 0 means the default from the switch.
-float sExtentOverride = 0.0f;
 bool sShadowNearPass;
 
 float ShadowExtentCells()
@@ -447,15 +464,28 @@ const char* kPresentVS = PortShaderText::kPresentVert;
 
 const char* kPresentFS = PortShaderText::kPresentFrag;
 
+int sShadowSizeCreated;
+
 bool CreateShadowTarget(const GLFuncs& gl)
 {
-    if (sShadowCreated)
+    const int size = ShadowSize();
+    if (sShadowCreated && sShadowSizeCreated == size)
     {
         return true;
     }
+    if (sShadowCreated)
+    {
+        // Turn 343: the map follows the shadow box (ShadowSize), so the target is rebuilt when the view changes it.
+        gl.glDeleteFramebuffers(1, &sShadowFbo);
+        gl.glDeleteTextures(1, &sShadowTex);
+        sShadowFbo = 0;
+        sShadowTex = 0;
+        sShadowCreated = false;
+        sShadowSizeCreated = 0;
+    }
     gl.glGenTextures(1, &sShadowTex);
     gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
-    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, ShadowSize(), ShadowSize(), 0, GL_DEPTH_COMPONENT,
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, size, size, 0, GL_DEPTH_COMPONENT,
                     GL_UNSIGNED_INT, nullptr);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
@@ -474,6 +504,7 @@ bool CreateShadowTarget(const GLFuncs& gl)
         fprintf(stderr, "[render3d] shadow framebuffer incomplete: 0x%x\n", status);
         return false;
     }
+    sShadowSizeCreated = size;
     sShadowCreated = true;
     return true;
 }
@@ -3126,6 +3157,107 @@ bool VulkanOnly()
 {
     static const bool sOn = VulkanFramePath() && !getenv("REG2_3D_VULKANBOTH");
     return sOn && sVkFrameLastOk && !PortTestApi::GlShotPending();
+}
+
+// Turn 343: whether the 2D top-down view's shadow maps are rendered by the Vulkan backend. On whenever the Vulkan
+// path is (VulkanFramePath), off with REG2_3D_TDGL=1 or in a build without the backend.
+bool TopDownShadowsVulkan()
+{
+#if defined(REG2_VK3D)
+    static const bool sForcedGl = getenv("REG2_3D_TDGL") != nullptr;
+    return !sForcedGl && VulkanFramePath();
+#else
+    return false;
+#endif
+}
+
+void BeginVulkanShadowCapture()
+{
+#if defined(REG2_VK3D)
+    PortVkModels::SetCapture(true);
+    PortVkModels::BeginFrame();
+#endif
+}
+
+bool VulkanShadowMaps(int mask)
+{
+#if defined(REG2_VK3D)
+    if (!sShadowCreated || sWidth <= 0 || sHeight <= 0)
+    {
+        return false;
+    }
+    PortVk3D::WorldParams vk;
+    FillWorldParams(&vk);
+    // The captured model and sprite casters are the shadow passes' own list (WorldParams::mWithModels also gates the
+    // caster count in vk3d); the colour pass lists are empty in the 2D view, so nothing else is drawn.
+    vk.mWithModels = true;
+    vk.mWithReflection = false;
+    vk.mFrame[14][3] = 0.0f; // uReflectionOn
+    vk.mShadowOnly = true;
+    vk.mShadowMask = mask;
+    std::vector<float> farDepth;
+    std::vector<float> lampDepth;
+    if (mask == 0 || (mask & 1) != 0)
+    {
+        vk.mpFarDepth = &farDepth;
+    }
+    if (mask == 0 || (mask & 4) != 0)
+    {
+        vk.mpLampDepth = &lampDepth;
+    }
+    // The capture ends with the shot: the caster list belongs to the shadow pass that armed it, not to the 2D frame.
+    const bool dbg = getenv("REG2_3D_VULKANFRAMEDBG") != nullptr;
+    const Uint64 shotStart = SDL_GetTicksNS();
+    const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, nullptr);
+    PortVkModels::SetCapture(false);
+    if (!ok)
+    {
+        return false;
+    }
+    const Uint64 uploadStart = SDL_GetTicksNS();
+    const GLFuncs& gl = Funcs();
+    bool uploaded = false;
+    const int farSize = ShadowSize();
+    if (!farDepth.empty() && farDepth.size() == static_cast<size_t>(farSize) * static_cast<size_t>(farSize))
+    {
+        // The GL depth texture is what the 2D shader samples; the floats go in as they came (row 0 is GL's v = 0).
+        gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, farSize, farSize, GL_DEPTH_COMPONENT, GL_FLOAT, &farDepth[0]);
+        uploaded = true;
+        // REG2_3D_TDSHADOWDUMP=<pgm>: the map as the 2D shader will sample it (the same dump REG2_3D_SHADOWSHOT writes
+        // on the GL path, so the two can be compared texel for texel).
+        if (const char* pDump = getenv("REG2_3D_TDSHADOWDUMP"))
+        {
+            static bool sDumped;
+            if (!sDumped)
+            {
+                sDumped = true;
+                WriteDepthMap(gl, sShadowFbo, farSize, pDump, true);
+            }
+        }
+    }
+    const int atlasSize = LampShadowSize() * kLampShadowTilesX;
+    if (sLampShadowCreated && !lampDepth.empty() &&
+        lampDepth.size() == static_cast<size_t>(atlasSize) * static_cast<size_t>(atlasSize))
+    {
+        gl.glBindTexture(GL_TEXTURE_2D, sLampShadowTex);
+        gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, atlasSize, atlasSize, GL_DEPTH_COMPONENT, GL_FLOAT,
+                           &lampDepth[0]);
+        uploaded = true;
+    }
+    gl.glBindTexture(GL_TEXTURE_2D, 0);
+    if (dbg)
+    {
+        fprintf(stderr, "[render3d] top-down shadow maps %d: shot %.2f ms, upload %.2f ms\n", mask,
+                (uploadStart - shotStart) * 1e-6, (SDL_GetTicksNS() - uploadStart) * 1e-6);
+    }
+    return uploaded;
+#else
+    (void)mask;
+    return false;
+#endif
 }
 
 void BeginModelCapture()
