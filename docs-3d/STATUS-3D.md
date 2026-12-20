@@ -8885,7 +8885,11 @@ The user's list from the end of turn 259 with what the sessions since then found
     **Turn 331** closed the per-shot build (shot objects cached per configuration; Windows build 35–42 → 2.1–2.7 ms,
     colour shot 47–54 → 8–11 ms) and made the backend build and run on the Windows host (`glslc.exe` staged in
     `build/tools/glslc/bin`); the shared-image hand-off (Linux EGLImage, Windows NT handle), the GL capture loop and
-    Vulkan-by-default are left. Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
+    Vulkan-by-default are left. **Turn 332** culled the Vulkan lamp shadow passes by the lamp's reach (GL's own test;
+    11 386 batches in 18 passes instead of ~148k; reflection shot gpu 21–33 → 4.8–6.9 ms) and **turn 333** took the
+    `glGetUniformfv` round trips out of the GL capture loop (the model loop's setters record the uniforms on the CPU;
+    capture 27–33 → 2.0–2.1 ms, frame 47–50 → 23–25 ms, fps 18–20 → 40–43). Details and the inventory are in
+    [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
     not link on a GLES 3.0 phone: 1152 fragment uniform vectors against 224 allowed) and cut the Android defaults to
@@ -11346,4 +11350,27 @@ documentation up to date with the code.
   two Vulkan shots ≈ 18 ms + the composite — the capture loop (queue item 3) is the next cost.
 - **Docs**: `VULKAN-3D.md` (turn 332 paragraph, queue item 3 numbers), `README-3D.md` (LampSlots row),
   `PLAN-3D.md`, open item 21.
+
+## Turn 333 — the Vulkan model capture records uniforms on the CPU instead of reading them back (open item 21, queue 3)
+
+- **What was wrong.** With the shadow cull in (turn 332) the frame path was 47–50 ms and `REG2_3D_PROF=1` put 30 ms in
+  the GL capture passes (`far shadow` 10.5, `near shadow` 5.5, `lamp shadows` 11, `reflection` 1.5, `models` 2). New
+  switch `REG2_3D_VKCAPDBG=1` (models3d_draw.cpp) timed `CaptureModelDraw` itself: **27–33 ms a frame** over 2 200–2 700
+  draws (~12 µs a draw), i.e. the whole pass figure. Each captured draw called `glGetUniformfv` ~75 times (40 scalars,
+  32 bones, the attach matrix) plus 6 `glGetIntegerv` for the active unit and the five texture bindings — driver round
+  trips in the AMD WGL driver.
+- **Fix** ([models3d_draw.cpp](../Source/3D/models3d_draw.cpp)): the model draw loop sets every uniform itself, so all
+  112 model-program `glUniform1f/2f/3f/4f/Matrix4fv` calls now go through `ModelUniform1f/2f/3f/4f/Matrix4fv` wrappers
+  that forward to GL and (under `REG2_VK3D`) record the values in `sUniformRecord` keyed by program location; a
+  `glUniformMatrix4fv(uBones, count, …)` records each matrix at `uBoneLocs[i]` (the capture reads the array one
+  element at a time, and bones past `count` keep earlier values as GL state does); a program relink clears the record.
+  The 32 sprite-program calls were left direct (rewritten by the same sweep, reverted by name). `CaptureModelDraw`'s
+  `read` copies the record (absent/unset location → zero, the program default the zero-filled readback gave).
+- **Measured on Windows** (hidden API run, frame path, RX 9070 XT): capture **27–33 → 2.0–2.1 ms**; `[prof] passes`
+  28.3 → **5.0–5.6 ms**; frame 47–50 → **23–25 ms**; reported fps **18–20 → 40–43** (43 without `REG2_3D_VULKANFRAMEDBG`);
+  Vulkan shots unchanged (colour 9.7 ms: build 3.0, gpu 2.8, readback 3.6; reflection 8.2 ms: build 2.7, gpu 5.3,
+  11 401 shadow batches in 18 passes); `vkmodels`/`glmodels` **1.43/255**, `vkworld`/`glworld` 1.20/255; GL path
+  (wrappers forward) fine. Left in the capture: the 6 texture-binding queries a draw (~2 ms a frame).
+- **Docs**: `VULKAN-3D.md` (turn 333 paragraph, queue item 3 closed), `README-3D.md` (`REG2_3D_VKCAPDBG`), `PLAN-3D.md`,
+  open item 21.
 

@@ -683,6 +683,22 @@ unaffected (fps 99–120, no GL errors). `REG2_3D_VULKANFRAMEDBG=1` now also pri
 `lamp shadows` 11, `reflection` 1.5, `models` 2 — `glGetUniformfv` round trips on the AMD WGL driver, the Linux figure
 was 1.75–1.9 ms for `far shadow`) + the two Vulkan shots ≈ 18 ms + the composite; that capture loop is queue item 3.
 
+**Turn 333: the GL capture loop no longer reads the model's uniforms back from the driver (queue item 3).**
+`REG2_3D_VKCAPDBG=1` (new) around `CaptureModelDraw` measured the whole capture at **27–33 ms a frame** over
+2 200–2 700 draws (~12 µs a draw) on the AMD WGL driver — and that was essentially the whole `[prof] passes` figure
+(28.3 ms), i.e. the model draw loop's own work was already ~0. Each captured draw called `glGetUniformfv` ~75 times
+(40 scalars, 32 bone matrices, the attach matrix) plus 6 `glGetIntegerv` for the texture bindings and the active unit:
+driver round trips. The model loop sets every one of those uniforms itself, so `models3d_draw.cpp` now routes all 112
+model-program `glUniform*` calls through `ModelUniform1f/2f/3f/4f/Matrix4fv` wrappers that forward to GL and (with
+`REG2_VK3D`) record the values into `sUniformRecord` keyed by location (bone arrays recorded per element at
+`uBoneLocs[i]`, since the capture reads them one matrix at a time); the sprite program's 32 calls stay direct, and
+`CaptureModelDraw`'s `read` copies the record (unset/absent location → zero, the program default the zero-filled
+`glGetUniformfv` gave). **Measured**: capture **27–33 → 2.0–2.1 ms**, `[prof] passes` 28.3 → **5.0–5.6 ms**, frame
+47–50 → **23–25 ms**, reported fps **18–20 → 40–43** (43 without the per-shot debug); the Vulkan shots are unchanged
+(colour 9.7 ms: build 3.0, gpu 2.8, readback 3.6; reflection 8.2 ms: build 2.7, gpu 5.3); `vkmodels`/`glmodels`
+**1.43/255**, `vkworld`/`glworld` 1.20/255. What is left of the capture is the 6 texture-binding queries a draw
+(~2 ms a frame).
+
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
 in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,
@@ -699,9 +715,9 @@ Where the remaining time is, in order:
    GL import — 84 vs 76 fps) but on this Mesa EGL/GLES context the imported texture samples empty, likely because the
    exported dma-buf carries no DRM modifier the EGL import can match; the next step is `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`
    + `glEGLImageTargetTexture2DOES` with the queried modifier. The readback stays the shipped path;
-3. **the GL capture loop** — `REG2_3D_PROF=1` shows `far shadow` 1.75–1.9 ms a frame on Linux, but **30 ms of a 50 ms
-   frame on Windows** (turn 332: `far shadow` 10.5, `near shadow` 5.5, `lamp shadows` 11, `reflection` 1.5, `models`
-   2): in Vulkan-only mode the GL shadow passes rasterise nothing, only the model caster capture (781 model draws ×
-   ~50 `glGetUniformfv` reads, each a round trip into the AMD WGL driver) runs, and that is the last piece of GL the
-   3D view needs;
+3. ~~**the GL capture loop**~~ — **done in turn 333**: the capture was 27–33 ms a frame on Windows, almost all of it
+   `glGetUniformfv` round trips; the uniforms are now recorded on the CPU by the model loop's own setters
+   (`ModelUniform*` wrappers), capture 2.0–2.1 ms, `[prof] passes` 28.3 → 5.0–5.6 ms, frame 47–50 → 23–25 ms, fps
+   18–20 → 40–43. Left in the capture: the 6 texture-binding queries per draw (~2 ms); the GL shadow passes still run
+   the model loop (no rasterisation) to feed the caster capture;
 4. **then**: Vulkan by default on the desktop, and the GL 3D passes retired.

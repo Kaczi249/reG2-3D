@@ -412,3 +412,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   lamp passes call `recordShadowDraws(..., true)` like GL; shadow passes 11 386 batches in 18 passes instead of ~148k,
   reflection shot gpu 21–33 → 4.8–6.9 ms, fps 15–17 → 19–20, `vkmodels`/`glmodels` 1.56/255, GL path unchanged;
   `REG2_3D_PROF=1` then shows the GL capture loop at 30 of 50 ms on Windows (queue item 3 next).
+- 333: GL capture loop (Vulkan queue 3) — `REG2_3D_VKCAPDBG=1` showed CaptureModelDraw at 27-33 ms a frame (glGetUniformfv
+  ~75× a draw + 6 glGetIntegerv); on Windows the model loop's 112 glUniform* calls go through ModelUniform* wrappers
+  recording values in sUniformRecord (bones per element at uBoneLocs, sprite-program calls left direct) and the capture
+  copies the record. Capture 2.0-2.1 ms, [prof] passes 28.3 → 5.0-5.6 ms, frame 47-50 → 23-25 ms, fps 18-20 → 40-43;
+  vkmodels/glmodels 1.43/255, vkworld/glworld 1.20/255.

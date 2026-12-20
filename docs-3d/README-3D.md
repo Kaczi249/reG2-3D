@@ -2217,6 +2217,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_VKSHADOWEACH=1` | debug (turn 317): the Vulkan shadow maps (sun far/near and the lamp atlas) are drawn by every shot instead of once per frame — the A/B for the shared shadow maps |
 | `REG2_3D_VKNOTEXCACHE=1` | debug (turn 315): the Vulkan model pass re-creates the captured textures every shot instead of keeping one image per captured texture (the A/B for the texture cache) |
 | `REG2_3D_VKCASTDBG=1` | debug (turn 315): prints how many of the captured sprite cards and model draws each Vulkan shadow pass draws (0 of 1173 models was the pre-turn-315 bug: the caster group was never set) |
+| `REG2_3D_VKCAPDBG=1` | debug (turn 333): per captured frame, the model draws and the milliseconds spent in the capture (`[vkcapture] frame N: D draws, T ms`) — the GL capture loop the frame path feeds in Vulkan-only mode |
 | `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
 | `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
