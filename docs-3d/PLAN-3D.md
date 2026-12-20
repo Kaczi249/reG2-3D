@@ -336,3 +336,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   over the whole tail (`EndTexel` removed); truck cab windscreen — `build_tractor` reads the band against the body
   half (0.59 of the width, was 0.44), stands the rake on the new `glass_rows` measurement and stops the screen under
   the roof (24 % of the cab height, was 42 %). 83 specs, 63/64 rebuilt, carcheck 83/0.
+- 319: pause tabs packed to their labels — `MeasureTabs` (label widths in the menu fonts, a pad and a 12-unit gap per
+  column, block centred in x 10..430, rows 22 apart) shared by drawing and hit testing; mouse — `ClickTab`/
+  `ClickPauseTab` (a click opens the tab's page and focuses it, an empty tab keeps the bar), the bar's hover
+  (`HandleMouse` and `HoverPauseTab` for the map page), `LineAt` on pause pages takes the nearest row's letters
+  (the 12/14-step pages hit the row below before); the map's LEGEND button and tab clicks routed through
+  `Apply`; test API `mouse <x> <y> move|down|up|click|right|wheel [n]`; Android APKs rebuilt.

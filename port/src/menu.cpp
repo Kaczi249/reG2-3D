@@ -41,6 +41,10 @@ int port_CapturedPad();
 bool port_MouseMode();
 bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel);
 bool port_MouseLeftDown();
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the pointer's place and whether it moved this frame, for the tab bar's hover.
+void port_MousePos(float* pX, float* pY);
+unsigned long long port_MouseMovedFrame();
+unsigned port_FrameCount();
 void port_DeferRegistrySaves(bool defer);
 #endif
 
@@ -1255,6 +1259,9 @@ const f32 kGta2LogoBottom = 144;
 // The statistics' rows, from one's top to the next.
 const f32 kStatStep = 24;
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): where a pause row's letters sit below the row's top, in canvas units.
+const f32 kPauseTextMiddle = 10;
+
 // The frontend's settings and CONTROLS pages cover the logo, for room.
 bool HidesLogo()
 {
@@ -1548,6 +1555,23 @@ s32 LineAt(const Layout& layout, f32 x, f32 y)
     if (x < layout.mPanelLeft || x >= layout.mPanelRight)
     {
         return -1;
+    }
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): a pause page's rows are close, and their letters start below the row's top by
+    // the font's leading: the row whose letters the pointer is nearest to takes the click, none out in the margins.
+    if (sPauseTabsActive)
+    {
+        s32 nearest = -1;
+        f32 nearestDistance = 0.0f;
+        for (s32 i = 0; i < layout.mCount; i++)
+        {
+            const f32 distance = fabsf(y - (layout.mY[i] + kPauseTextMiddle));
+            if (nearest < 0 || distance < nearestDistance)
+            {
+                nearest = i;
+                nearestDistance = distance;
+            }
+        }
+        return nearestDistance <= layout.mLineStep + 2.0f ? nearest : -1;
     }
     for (s32 i = 0; i < layout.mCount; i++)
     {
@@ -2306,6 +2330,60 @@ Result UpdateCapture()
     return kEntered;
 }
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a click on a pause tab shows that tab's page with the input in it, as Enter on the
+// bar does; a tab with nothing to show leaves the input on the bar.
+Result ClickTab(s32 tab)
+{
+    const s32 previous = static_cast<s32>(sPauseTab);
+    if (tab != previous)
+    {
+        SelectPauseTab(static_cast<PauseTab>(tab));
+    }
+    Item items[kMaxItems];
+    const s32 count = Items(sPage, items);
+    const bool empty = count <= 0 || (count == 1 && items[0].mKind == kUnavailable);
+    sPauseTabBar = empty;
+    if (empty && tab == previous)
+    {
+        return kNothing;
+    }
+    return tab == previous ? kEntered : (tab < previous ? kLowered : kRaised);
+}
+
+Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y)
+{
+    const s32 tab = PortPauseMenuGta2::PauseTabAt((x - left) / scale, (y - top) / scale);
+    return tab >= 0 ? ClickTab(tab) : kNothing;
+}
+
+Result HoverPauseTab(f32 scale, f32 left, f32 top)
+{
+#if defined(GTA2_PORT_SDL)
+    // The page that takes the mouse itself (the MAP) has already taken this frame's moves: the pointer's place and
+    // whether it moved this frame are still to be had.
+    if (!sPauseTabsActive || !sPauseTabBar || port_MouseMovedFrame() != port_FrameCount())
+    {
+        return kNothing;
+    }
+    float frameX = 0.0f;
+    float frameY = 0.0f;
+    port_MousePos(&frameX, &frameY);
+    const s32 tab = PortPauseMenuGta2::PauseTabAt((frameX - left) / scale, (frameY - top) / scale);
+    if (tab < 0 || tab == static_cast<s32>(sPauseTab))
+    {
+        return kNothing;
+    }
+    const PauseTab previous = sPauseTab;
+    SelectPauseTab(static_cast<PauseTab>(tab));
+    return tab < static_cast<s32>(previous) ? kLowered : kRaised;
+#else
+    (void)scale;
+    (void)left;
+    (void)top;
+    return kNothing;
+#endif
+}
+
 Result HandleMouse(f32 scale, f32 left, f32 top)
 {
 #if defined(GTA2_PORT_SDL)
@@ -2340,11 +2418,16 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
         const s32 hitTab = PortPauseMenuGta2::PauseTabAt(x, y);
         if (hitTab >= 0)
         {
-            if (leftClicks && hitTab != sPauseTab)
+            if (leftClicks)
+            {
+                return ClickTab(hitTab);
+            }
+            // Pointing over the bar moves its highlight silently, as over the rows, so Enter opens the tab pointed at.
+            if (moved && sPauseTabBar && hitTab != static_cast<s32>(sPauseTab))
             {
                 const PauseTab previous = sPauseTab;
                 SelectPauseTab(static_cast<PauseTab>(hitTab));
-                return hitTab < previous ? kLowered : kRaised;
+                return hitTab < static_cast<s32>(previous) ? kLowered : kRaised;
             }
             return kNothing;
         }

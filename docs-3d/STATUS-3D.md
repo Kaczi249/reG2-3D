@@ -10783,3 +10783,65 @@ Verification: 83 specs regenerated (the two new fields), all 83 models rebuilt (
 the Romero in the hidden game (API 4606, `REG2_3D_TESTCAR=0`): the tail is the car's paint with one crisp strip of
 the sprite's end rows at the bottom, the nose likewise — no stripes; the sheet dump (`REG2_3D_CARSHEETDBG=1`) shows
 the end regions as paint plus the art strip.
+
+## Turn 319 — pause tabs packed to their labels, mouse on the tab bar, rows and map, Android APKs rebuilt
+
+The user's polish list: the tabs closer together, mouse handling, Android. The six pause tabs sat in three 140-wide
+cells (x 10..430, centred at 80/220/360, rows 25 apart) whatever their labels' widths, so a five-letter label sat in a
+cell twice its size; the tab bar had no hover, a click on the already-selected tab did nothing and a click on the
+shown tab re-ran `SelectPauseTab` (resetting the page's selected row); and a click on a label hit the row below it —
+`LineAt()`'s box `mY - 3 .. mY + lineStep - 3` ends above the letters' bottom on the 12/14-step pause pages (the font
+has ~6 canvas units of leading above the glyphs), so a click at the middle of `SHADERS` toggled `AMBIENT OCCLUSION`
+and one at `CYCLE LENGTH` dragged `START TIME`. Android had not been rebuilt since the pause menu became its own
+module. There was also no way to drive the menus with the test API (`key` only presses game keys).
+
+- **Tab grid packed to the labels** (`pause_menu_gta2.cpp`): `MeasureTabs()` measures all six labels with
+  `PortMenu::ScreenText` in the menu's fonts (the selected font is wider), each column the widest of its two rows + 2×4
+  pad, columns 12 apart, the block centred in the strip left of the hints (x 10..430, unchanged); rows 22 apart from
+  y 424 (was 25 from 422). `DrawPauseTabs()` and `PauseTabAt()` share the grid; it is kept from the frame that drew
+  the tabs because `Frontend::GetMaxTextWidth` reads `gGtx_0x106C` (the frontend's style, not the map page's), and
+  each hit box reaches half the gap to its neighbour, so no dead strip sits between two labels. On the 2560×1440 run
+  the block is 257 canvas units wide (x 91..348, label centres 128/225/316 measured from the pixels) against the old
+  80/220/360 cells: `STATS`→`OPTIONS` 89 → 21 canvas units, `LOAD`→`BRIEF` 87 → 44.
+- **Mouse on the pause menu** (`menu.cpp`, `menu.hpp`, `pause_menu.cpp`):
+  - `ClickTab()` / `PortMenu::ClickPauseTab()`: a click on a tab opens that tab's page with the input in it, as Enter
+    on the bar does; a tab with nothing to show (`LOAD` with no saves) leaves the input on the bar. A click on the tab
+    already shown no longer calls `SelectPauseTab`, so the page keeps its selected row.
+  - The bar's highlight follows the pointer while the bar has the input (`HandleMouse`'s `moved` branch).
+    `PortMenu::HoverPauseTab()` does the same for the MAP page, which takes the mouse itself and so never reaches
+    `HandleMouse` (`port_MousePos` + `port_MouseMovedFrame() == port_FrameCount()`).
+  - `LineAt()` on a pause page takes the row whose letters the pointer is nearest to (`mY + kPauseTextMiddle` = 10,
+    tolerance `lineStep + 2`); frontend pages keep the upstream box.
+  - The map's LEGEND button and tab clicks are routed in `pause_menu.cpp` (`PortPauseMenuGta2::LegendButtonAt`
+    replaces `MapOutsideClick`/`SelectPauseTabAt`) so both go through `Apply()` and play their sound; a click on a
+    zoom button still lands on the map's own three-button hit test (it is outside the map rect, so it is also recorded
+    as an outside click the LEGEND/tab test then ignores).
+- **Test API** (`Source/3D/frame3d.cpp`, `docs-3d/TEST-API.md`): `mouse <x> <y> <move|down|up|click|right|wheel> [n]`
+  — a synthetic SDL mouse event at a point of the game's frame (converted to window coordinates through the window's
+  and the frame's sizes) handed to `port_OnInputEvent`, the path the window's pump uses, so it sets the mouse mode and
+  the "moved this frame" stamp like a real mouse.
+- **Android**: `tools/build-release.sh android` builds both ABIs (arm64-v8a, armeabi-v7a; NDK 29.0.14206865) into
+  `release/release-android/reG2-android-{debug,release-unsigned}.apk` with the new sources. Touch taps in the pause
+  menu are synthetic mouse events already (`touch_controls.cpp`'s `kMouseFinger` in the menu layout, the MAP's
+  `MapUp` tap), so they use the same `HandleMouse`/`ClickPauseTab` paths verified here; the touch hint sets
+  (`barTouch`, `mapTouch`, `optionsTouch`, …) were already in `DrawPauseHints` and the hit boxes are the finger-sized
+  ones (a tab cell ≥ 47×22 canvas units).
+
+Verified (hidden game, API 4599, 2560×1440; a windowed 1706×960 run for the scaling):
+- tabs: drawn label bands measured from the screenshot — rows y 1318..1344 and 1384..1410 px (step 22 canvas), column
+  centres 127/225/316 canvas (the packed block 257 wide); the same proportions in a windowed 1706×960 run.
+- hover: from the pause root, pointing at `OPTIONS` moves the highlight and shows its list; on the MAP page (bar
+  focused) pointing at `LOAD` switches to it (`NO SAVED GAMES`); while the map has the input, pointing at `OPTIONS`
+  does not switch. Click `MAP` enters the page (hints change to the map's set); click `OPTIONS` switches and focuses
+  the page (`ITEM/SELECT/TABS`); click `GRAPHICS` opens the settings page; click on `SHADERS`' value (and on its label)
+  selects and toggles `SHADERS` ON→OFF→ON; click on `CYCLE LENGTH`'s track selects it and sets 33 MIN, press+move
+  drags 34 → 53 MIN with the knob following; wheel `-1` on `BLOOD` toggles it back OFF; right click twice goes from
+  `GAME` back to the `OPTIONS` list and then to the tab bar (hints `TABS/TABS/OPEN/RESUME`).
+- map: wheel at the map centre zooms; the `LEGEND` button toggles the legend panel (icons and names in the menu
+  font, map narrowed to x 20..426); the zoom+ button zooms; a click on the map sets the waypoint at the clicked pixel;
+  press+move drags the map; right click returns to the tab bar.
+- keyboard unchanged: Right from `MAP` wraps to `LOAD`, Enter on `LOAD` (no saves) stays on the bar, Down → `STATS`,
+  Right → `OPTIONS`, Enter focuses the page, Escape returns to the bar, Escape again resumes the game.
+
+Not verified live: a physical Android phone (the APKs compile; the touch path is the synthetic-mouse one driven here),
+a physical gamepad, the touch `LOAD`/saves pages (the test profile has no saves).

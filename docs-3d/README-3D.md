@@ -36,11 +36,12 @@ Summary by area:
 Game logic is not touched: the bake **reads** blocks (`RenderBlockAt` with capture enabled, drawing nothing), and
 the game still draws its own frames in its own projection. The 3D view replaces the image only in TPP.
 
-The gameplay pause menu replaces the old panel with a full-screen black layout and six tabs in a centred 3×2 grid:
-`LOAD`, `BRIEF`, `MAP`, `STATS`, `OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the
-header and tabs have no surrounding frames or decorative rules. The pause has two focus levels: the **tab bar** takes
-all four arrows over the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page)
-and Escape resumes the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
+The gameplay pause menu replaces the old panel with a full-screen black layout and six tabs in a 3×2 grid packed to
+their labels (`MeasureTabs`, the block centred in the strip left of the hints): `LOAD`, `BRIEF`, `MAP`, `STATS`,
+`OPTIONS`, and `GAME`. The tab labels use the main-menu font at a larger size; the header and tabs have no
+surrounding frames or decorative rules. The pause has two focus levels: the **tab bar** takes all four arrows over
+the grid (left/right move within a row, up/down switch rows, Enter enters the selected tab's page) and Escape resumes
+the game; inside a **page** up/down picks its rows, left/right changes a setting's value (or the
 saves' city), Enter selects, and Escape goes back one level (a subpage to its tab's page, that page to the tab bar). All
 pages are centred on the 640-wide canvas: a list centres each row, an options/saves/controls page centres its columns
 as one block with the group titles' rules ending at the block's right edge, and every page is centred vertically
@@ -55,10 +56,14 @@ page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the p
 in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
 the legend (icons and names in the menu font) opens on the right of the map only while that button is on; the map's
 navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
-keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). The 640×480 layout
-scales with the viewport and safe area. The menu uses reG2's own pages and actions, without an overlapping
-selection-details card. Unavailable content (such as `LOAD` with no saved games) is shown disabled. Existing options
-pages, including `SHADERS` and `3D VIEW`, remain intact.
+keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). Mouse and touch (touch taps are synthetic mouse events, the same paths): pointing over the
+tab bar moves its highlight while the bar has the input, a click on a tab opens that tab's page with the input in it
+and a tab with nothing to show keeps the input on the bar; on a page a row takes the click on its letters (the row
+nearest the pointer), a slider takes a click and a drag, the wheel changes a setting, the right button goes back a
+level; on the map the pointer drags and the wheel zooms, the zoom/centre and `LEGEND` buttons are clickable and a
+click on the map sets the waypoint. The 640×480 layout scales with the viewport and safe area. The menu uses reG2's own
+pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
+games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 

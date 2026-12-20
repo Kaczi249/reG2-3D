@@ -8,8 +8,8 @@ void DrawFullscreenBackdrop(f32 scale, f32 left, f32 top);
 void DrawPageHeader(f32 scale, f32 left, f32 top, f32 panelTop, f32 titleX, const wchar_t* title);
 void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 height);
 void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected);
+// The tab under a point of the 640x480 canvas, -1 if none.
 s32 PauseTabAt(f32 x, f32 y);
-bool SelectPauseTabAt(f32 scale, f32 left, f32 top, f32 x, f32 y);
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause menu's MAP page. The whole page (the city map, its buttons, the legend
 // behind its own button, the header, tabs and hints) belongs to the pause menu's presentation layer.
@@ -29,8 +29,8 @@ void ToggleMapLegend();
 bool DrawMapBase(f32 scale, f32 left, f32 top);
 // In the frontend's style: the legend's labels and the LEGEND button.
 void DrawMapText(f32 scale, f32 left, f32 top);
-// A click outside the map: the LEGEND button or the pause tabs.
-bool MapOutsideClick(f32 scale, f32 left, f32 top, f32 x, f32 y);
+// True when the canvas point is over the LEGEND button in the row under the map.
+bool LegendButtonAt(f32 canvasX, f32 canvasY);
 // A key while the map page has the input (a DIK code).
 MapKeyResult HandleMapKey(s32 dik);
 } // namespace PortPauseMenuGta2

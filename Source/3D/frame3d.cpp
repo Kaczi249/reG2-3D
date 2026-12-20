@@ -6302,6 +6302,7 @@ static void ApiSetEnv(const char* pName, const char* pValue)
 //   topdown <on|off> [dist]              the audit camera: straight above the character, north up
 //   hour <h>                             the hour of the day/night cycle the world is lit at
 //   key <scancode> <0|1>                 a key held down or let go, for the game's own controls
+//   mouse <x> <y> <move|down|up|click|right|wheel> [n]  a mouse event at a point of the game's frame, for the menus
 //   pick <u> <v>                         what the 3D view has under that point of the frame (u across, v down, 0..1)
 //   env <name> [<value>]                 a switch of the 3D view set or cleared while the game runs, for a measurement
 //                                        that turns one thing off and on in the same run
@@ -6477,6 +6478,78 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         {
             port_PushKey(static_cast<unsigned>(scanCode), down != 0);
             snprintf(pReply, static_cast<size_t>(replySize), "ok key %d %d", scanCode, down);
+            return;
+        }
+    }
+    {
+        // A mouse event at a point of the game's frame, for the menus and the map: the events the window's pump would
+        // hand port_OnInputEvent, so a script drives the pause menu's tabs, rows, sliders and map as a player does.
+        float mx = 0.0f, my = 0.0f;
+        char action[16] = "";
+        int arg = 0;
+        if (sscanf(pCommand, "mouse %f %f %15s %i", &mx, &my, action, &arg) >= 3)
+        {
+            int winW = 0, winH = 0, frameW = 0, frameH = 0;
+            if (SDL_Window* pWindow = port_MainSDLWindow())
+            {
+                SDL_GetWindowSize(pWindow, &winW, &winH);
+            }
+            port_FrameSize(&frameW, &frameH);
+            // The frame is centred in the window at its aspect ratio (GLRenderer::Present, mouse.cpp's port_MousePos).
+            const float scale = winW > 0 && winH > 0 && frameW > 0 && frameH > 0
+                                    ? fminf(static_cast<float>(winW) / frameW, static_cast<float>(winH) / frameH)
+                                    : 1.0f;
+            const float wx = (winW - frameW * scale) / 2 + mx * scale;
+            const float wy = (winH - frameH * scale) / 2 + my * scale;
+            auto send = [&](Uint32 type, int button, int notches) {
+                SDL_Event e;
+                SDL_zero(e);
+                e.type = type;
+                if (type == SDL_EVENT_MOUSE_MOTION)
+                {
+                    e.motion.x = wx;
+                    e.motion.y = wy;
+                    e.motion.xrel = 1;
+                    e.motion.yrel = 1;
+                }
+                else if (type == SDL_EVENT_MOUSE_WHEEL)
+                {
+                    e.wheel.y = static_cast<float>(notches);
+                }
+                else
+                {
+                    e.button.x = wx;
+                    e.button.y = wy;
+                    e.button.button = button;
+                    e.button.clicks = 1;
+                }
+                port_OnInputEvent(e);
+            };
+            const int button = strcmp(action, "right") == 0 ? SDL_BUTTON_RIGHT : SDL_BUTTON_LEFT;
+            send(SDL_EVENT_MOUSE_MOTION, 0, 0);
+            if (strcmp(action, "wheel") == 0)
+            {
+                send(SDL_EVENT_MOUSE_WHEEL, 0, arg ? arg : 1);
+            }
+            else if (strcmp(action, "down") == 0)
+            {
+                send(SDL_EVENT_MOUSE_BUTTON_DOWN, button, 0);
+            }
+            else if (strcmp(action, "up") == 0)
+            {
+                send(SDL_EVENT_MOUSE_BUTTON_UP, button, 0);
+            }
+            else if (strcmp(action, "click") == 0 || strcmp(action, "right") == 0)
+            {
+                send(SDL_EVENT_MOUSE_BUTTON_DOWN, button, 0);
+                send(SDL_EVENT_MOUSE_BUTTON_UP, button, 0);
+            }
+            else if (strcmp(action, "move") != 0)
+            {
+                snprintf(pReply, static_cast<size_t>(replySize), "err mouse action: move, down, up, click, right, wheel");
+                return;
+            }
+            snprintf(pReply, static_cast<size_t>(replySize), "ok mouse %.1f %.1f %s", mx, my, action);
             return;
         }
     }

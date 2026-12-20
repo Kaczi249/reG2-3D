@@ -54,6 +54,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `topdown <on\|off> [dist]` | audit camera: straight down at the character, north up; with `dist` exactly vertical |
 | `hour <h>` | hour of the day/night cycle that the lighting computes from (also top-down) |
 | `key <scancode> <0\|1>` | key pressed/released for game controls (e.g. `key 0xC8 1` = throttle) |
+| `mouse <x> <y> <move\|down\|up\|click\|right\|wheel> [n]` | a mouse event at a point of the game's frame (its pixels: 2560x1440 at that resolution, as the menus take them): `move` points, `click` is a left click, `right` a right one, `wheel n` notches (turn 317) |
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |
 | `vksky <file.png>` | the next 3D sky rendered by the Vulkan backend with the same camera and sky values (turn 278, [VULKAN-3D.md](./VULKAN-3D.md)) — the GL sky in the frame stays as it is, so both can be compared |

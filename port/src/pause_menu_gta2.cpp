@@ -17,9 +17,14 @@ const f32 kPauseTabsLeft = 10;
 const f32 kPauseTabsWidth = 420;
 const s32 kPauseTabColumns = 3;
 const s32 kPauseTabRows = 2;
-const f32 kPauseTabRowY = 422;
-const f32 kPauseTabRowStep = 25;
-const f32 kPauseTabHitHeight = 22;
+const f32 kPauseTabRowY = 424;
+const f32 kPauseTabRowStep = 22;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the grid packs the tabs close: each column as wide as its widest label plus a pad,
+// a small gap between the columns, the block centred in the strip left of the hints. A hit box starts a little above
+// the letters.
+const f32 kPauseTabPad = 4;
+const f32 kPauseTabGap = 12;
+const f32 kPauseTabHitSlack = 3;
 static_assert(GTA2_COUNTOF_S(kPauseTabNames) == kPauseTabColumns * kPauseTabRows, "the pause tabs fill their grid");
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's layout in the 640x480 pause canvas: the map area above the controls
@@ -67,16 +72,54 @@ f32 LegendRowY(const LegendRows& rows, s32 index)
 
 struct TabCell
 {
-    f32 mX;
+    f32 mLeft;
+    f32 mRight;
     f32 mY;
+};
+
+// The packed tab grid: each column's box relative to the block's left, and where the block starts in the canvas.
+struct TabGrid
+{
+    f32 mColumnLeft[kPauseTabColumns];
+    f32 mColumnRight[kPauseTabColumns];
+    f32 mLeft;
     f32 mWidth;
 };
 
-TabCell TabCellAt(s32 index)
+TabGrid sTabGrid;
+bool sTabGridMeasured; // only with the frontend's style, whose fonts the labels are measured in
+
+// The labels' widths in canvas units, each column the widest of its two rows as the menu draws them (the selected
+// font is wider). Needs the frontend's style, so it is kept from the last frame the tabs were drawn.
+TabGrid MeasureTabs()
 {
-    const f32 width = kPauseTabsWidth / kPauseTabColumns;
-    return {kPauseTabsLeft + (index % kPauseTabColumns) * width,
-            kPauseTabRowY + (index / kPauseTabColumns) * kPauseTabRowStep, width};
+    f32 widest[kPauseTabColumns] = {};
+    for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
+    {
+        const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
+        const f32 regular = PortMenu::ScreenText(label, 0, 0, 1.0f, false, false);
+        const f32 selected = PortMenu::ScreenText(label, 0, 0, 1.0f, false, false, true);
+        const s32 column = i % kPauseTabColumns;
+        widest[column] = fmaxf(widest[column], fmaxf(regular, selected));
+    }
+    TabGrid grid = {};
+    f32 width = 0.0f;
+    for (s32 c = 0; c < kPauseTabColumns; c++)
+    {
+        grid.mColumnLeft[c] = width;
+        grid.mColumnRight[c] = width + widest[c] + 2 * kPauseTabPad;
+        width = grid.mColumnRight[c] + (c + 1 < kPauseTabColumns ? kPauseTabGap : 0.0f);
+    }
+    grid.mWidth = width;
+    grid.mLeft = kPauseTabsLeft + fmaxf(0.0f, (kPauseTabsWidth - width) / 2);
+    return grid;
+}
+
+TabCell TabCellAt(const TabGrid& grid, s32 index)
+{
+    const s32 column = index % kPauseTabColumns;
+    return {grid.mLeft + grid.mColumnLeft[column], grid.mLeft + grid.mColumnRight[column],
+            kPauseTabRowY + (index / kPauseTabColumns) * kPauseTabRowStep};
 }
 
 void Rect(f32 left, f32 top, f32 right, f32 bottom, s32 colour)
@@ -126,6 +169,8 @@ void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
         return;
     }
 
+    sTabGrid = MeasureTabs();
+    sTabGridMeasured = true;
     for (s32 i = 0; i < GTA2_COUNTOF_S(kPauseTabNames); i++)
     {
         const wchar_t* label = PortSettings::Translate(kPauseTabNames[i]);
@@ -133,8 +178,8 @@ void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
         const f32 regularWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false);
         const f32 selectedWidth = PortMenu::ScreenText(label, 0, 0, textScale, false, false, true);
         const f32 textWidth = regularWidth > selectedWidth ? regularWidth : selectedWidth;
-        const TabCell cell = TabCellAt(i);
-        const f32 x = left + cell.mX * scale + (cell.mWidth * scale - textWidth) / 2;
+        const TabCell cell = TabCellAt(sTabGrid, i);
+        const f32 x = left + (cell.mLeft + cell.mRight) * 0.5f * scale - textWidth / 2;
         const f32 y = top + cell.mY * scale;
         PortMenu::ScreenText(label, x, y, textScale, false, true, i == selected);
     }
@@ -143,31 +188,27 @@ void DrawPauseTabs(f32 scale, f32 left, f32 top, s32 selected)
 
 s32 PauseTabAt(f32 x, f32 y)
 {
-    const f32 relativeY = y - kPauseTabRowY;
-    if (relativeY < 0 || x < kPauseTabsLeft || x >= kPauseTabsLeft + kPauseTabsWidth)
+    // Measured while drawing the frontend's fonts; before the first frame, as the menu's own would be.
+    const TabGrid grid = sTabGridMeasured ? sTabGrid : MeasureTabs();
+    for (s32 row = 0; row < kPauseTabRows; row++)
     {
-        return -1;
+        const f32 top = kPauseTabRowY + row * kPauseTabRowStep - kPauseTabHitSlack;
+        if (y < top || y >= top + kPauseTabRowStep)
+        {
+            continue;
+        }
+        for (s32 column = 0; column < kPauseTabColumns; column++)
+        {
+            // The hit box reaches half the gap to its neighbour: no dead strip between two labels.
+            const f32 left = grid.mLeft + grid.mColumnLeft[column] - (column ? kPauseTabGap / 2 : 0.0f);
+            const f32 right = grid.mLeft + grid.mColumnRight[column] + (column + 1 < kPauseTabColumns ? kPauseTabGap / 2 : 0.0f);
+            if (x >= left && x < right)
+            {
+                return row * kPauseTabColumns + column;
+            }
+        }
     }
-
-    const s32 row = static_cast<s32>(relativeY / kPauseTabRowStep);
-    if (row >= kPauseTabRows || relativeY - row * kPauseTabRowStep >= kPauseTabHitHeight)
-    {
-        return -1;
-    }
-
-    const s32 column = static_cast<s32>((x - kPauseTabsLeft) / (kPauseTabsWidth / kPauseTabColumns));
-    return row * kPauseTabColumns + column;
-}
-
-bool SelectPauseTabAt(f32 scale, f32 left, f32 top, f32 x, f32 y)
-{
-    const s32 tab = PauseTabAt((x - left) / scale, (y - top) / scale);
-    if (tab < 0)
-    {
-        return false;
-    }
-    PortMenu::SelectPauseTab(static_cast<PortMenu::PauseTab>(tab));
-    return true;
+    return -1;
 }
 
 void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 height)
@@ -266,17 +307,10 @@ void DrawMapText(f32 scale, f32 left, f32 top)
     PortMenu::ScreenText(pLabel, x, y, scale, false, true, sMapLegendOpen);
 }
 
-bool MapOutsideClick(f32 scale, f32 left, f32 top, f32 x, f32 y)
+bool LegendButtonAt(f32 canvasX, f32 canvasY)
 {
-    const f32 canvasX = (x - left) / scale;
-    const f32 canvasY = (y - top) / scale;
-    if (canvasX >= kMapLegendButtonLeft && canvasX < kMapLegendButtonRight && canvasY >= kMapButtonsTop &&
-        canvasY < kMapButtonsBottom)
-    {
-        ToggleMapLegend();
-        return true;
-    }
-    return SelectPauseTabAt(scale, left, top, x, y);
+    return canvasX >= kMapLegendButtonLeft && canvasX < kMapLegendButtonRight && canvasY >= kMapButtonsTop &&
+           canvasY < kMapButtonsBottom;
 }
 
 MapKeyResult HandleMapKey(s32 dik)

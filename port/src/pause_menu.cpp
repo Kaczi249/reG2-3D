@@ -915,10 +915,25 @@ void Draw()
         // behind its own button, the header, the tabs and the hints, all drawn by the pause menu's own module.
         PortPauseMenuGta2::DrawFullscreenBackdrop(scale, left, top);
         const bool back = PortPauseMenuGta2::DrawMapBase(scale, left, menuTop);
+        UseFrontendStyle(false);
+        Apply(PortMenu::HoverPauseTab(scale, left, menuTop));
+        UseGameStyle();
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): a click outside the map toggles the legend or opens the tab it is on, with
+        // the click's sound; the tabs are measured in the frontend's style, as when they are drawn.
         f32 clickX, clickY;
         if (PortMinimap::TakeCityOutsideClick(&clickX, &clickY))
         {
-            PortPauseMenuGta2::MapOutsideClick(scale, left, menuTop, clickX, clickY);
+            if (PortPauseMenuGta2::LegendButtonAt((clickX - left) / scale, (clickY - menuTop) / scale))
+            {
+                PortPauseMenuGta2::ToggleMapLegend();
+                Apply(PortMenu::kRaised);
+            }
+            else
+            {
+                UseFrontendStyle(false);
+                Apply(PortMenu::ClickPauseTab(scale, left, menuTop, clickX, clickY));
+                UseGameStyle();
+            }
         }
         UseFrontendStyle(false);
         PortPauseMenuGta2::DrawMapText(scale, left, menuTop);

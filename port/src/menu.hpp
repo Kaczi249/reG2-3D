@@ -125,6 +125,12 @@ Result UpdateCapture();
 // The mouse's moves, clicks and wheel since the last call, with the layout placed as Draw places it.
 // Needs the frontend's style.
 Result HandleMouse(f32 scale, f32 left, f32 top);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a click at a screen point on the pause tab bar, for the pages that take the mouse
+// themselves (the MAP): the tab under it opens with the input in it, kNothing where no tab is.
+Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the bar's highlight follows the pointer while the bar has the input, for the page
+// that takes the mouse itself (the MAP); kNothing unless the pointer moved onto another tab this frame.
+Result HoverPauseTab(f32 scale, f32 left, f32 top);
 
 const wchar_t* Title();
 
