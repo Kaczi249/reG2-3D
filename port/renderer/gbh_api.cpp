@@ -1736,7 +1736,8 @@ namespace
 // The port's own pictures: first those of port/src/welcome.cpp, port/src/prompts.cpp and port/src/touch_controls.cpp
 // (port_DrawPicture), then the MINIMAP's (port_DrawMinimap, two per PortMinimap slot, one per scale). A texture is
 // uploaded from its pixels the first time and again when their version changes.
-const s32 kNumPictures = 7;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): slot 7 is the pause screen's GTA2 logo (pause_menu_gta2.cpp).
+const s32 kNumPictures = 8;
 const s32 kNumMinimapTextures = 64;
 RTexture* gPictures[kNumPictures + kNumMinimapTextures];
 u32 gPictureVersions[kNumPictures + kNumMinimapTextures];

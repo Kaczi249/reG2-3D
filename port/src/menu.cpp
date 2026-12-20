@@ -2834,19 +2834,24 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         shown[count - 1].mLabel = Translate(L"BACK");
     }
 
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small so it stays clear of the centred tabs: the key
+    // pictures, the text and the gaps at 0.7, the right edge and the bottom line where they were. Positions are in
+    // the hint's own units (canvas / kHintScale), as sScale carries the shrink on the screen.
+    const f32 kHintScale = 0.7f;
     const f32 oldScale = sScale;
     const f32 oldLeft = sLeft;
     const f32 oldTop = sTop;
-    sScale = scale;
+    sScale = scale * kHintScale;
     sLeft = left;
     sTop = top;
     const f32 lineStep = 17;
-    const f32 firstY = 448 - (count - 1) * lineStep;
+    const f32 firstY = 448 / kHintScale - (count - 1) * lineStep;
+    const f32 right = 630 / kHintScale;
     for (s32 i = 0; i < count; i++)
     {
         const f32 y = firstY + i * lineStep;
         const f32 width = HintAt(shown[i], 0, y, false);
-        HintAt(shown[i], 630 - width, y, true);
+        HintAt(shown[i], right - width, y, true);
     }
     sScale = oldScale;
     sLeft = oldLeft;

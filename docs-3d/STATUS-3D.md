@@ -11889,3 +11889,34 @@ documentation up to date with the code.
   `port/renderer/gl_renderer.cpp` + `Source/3D/scene_shader.cpp` (2D GL shader).
 - Saved session patch with the t346 GL strip: `gl3d-strip-wip.patch` in the session files folder (only useful if
   the deletion is ever redone).
+
+## Turn 351 — pause menu: centred tabs, smaller footer help, GTA2 logo in the top-right corner
+
+The user's polish list: the tabs centred at the bottom of the screen, smaller control-help icons/text, the small GTA2
+logo in the top-right corner, and a look for any remaining technical issue in the pause menu.
+
+- **Tabs centred** (`pause_menu_gta2.cpp`, `MeasureTabs`): the packed 3×2 grid (257 canvas units wide) is centred on the
+  640-wide canvas (`mLeft = (640 - width) / 2`, clamped to a 10-unit margin) instead of inside the strip left of the
+  hints (`kPauseTabsLeft`/`kPauseTabsWidth` gone). Same rows (y 424/446); `PauseTabAt` reads the same grid, so the
+  hover and click boxes moved with the labels. Measured on the 2560×1440 shot: tab ink x 194..445 (block centre
+  319.5), rows y 439..448 and 461..470.
+- **Smaller footer help** (`menu.cpp`, `DrawPauseHints`): the key/button pictures, the labels and their gaps are drawn
+  at 0.7 of the canvas scale (`kHintScale`, positions divided by it so the right edge stays at canvas x 630 and the
+  bottom line at y 448). Measured: hint ink x 559..629 (was 476..629), y 424..470 (the 6-line map legend still fits
+  above the bottom edge), clear of the centred tabs (445 < 559).
+- **GTA2 logo, top right** (`pause_menu_gta2.cpp`, `LoadLogo`/`DrawLogo` called from `DrawPageHeader` while
+  `PortMenu::PauseTabsActive`): the game's own art, cut from the frontend background `data\frontend\LevelComplete.tga`
+  (640×480 type-2 16-bit TGA, X1R5G5B5, bottom-up) at the region `menu.cpp`'s `kGta2Logo*` pads over
+  (147,53)-(494,144) → 347×91; pure black is keyed out to alpha 0 so the logo sits on the pause backdrop; drawn with
+  `port_DrawPicture` slot 7 (`kNumPictures` 7 → 8 in `gbh_api.cpp`) at 84×22 canvas units, centred on the header line
+  (y 19..41), right edge 630. Missing/unreadable TGA: no logo, page unchanged.
+- **Rest of the pause menu checked**: `PauseTabAt`'s row boxes still cover the label ink relative to `menuTop`
+  (rows rel 421..443 / 443..465 vs ink rel 429..438 / 451..460); the logo clears the map panel (bottom 124 px vs map
+  top 132 px on the 2560 shot); no overlap of hints, tabs, header or logo on the map, page and options layouts.
+- **Verified** (Windows, hidden API run, 2560×1440, skips frontend): the pause opens on MAP; mouse hover over the
+  centred bar switches tabs, click STATS enters its page (hints become ESC TABS), click OPTIONS opens its page, click
+  GRAPHICS opens the settings page (logo + small hints drawn there too), Enter on the MAP page shows the 6-line map
+  legend hints, Escape returns levels; screenshots of the map, bar (STATISTICS), GRAPHICS and map-input pages checked;
+  logo pixel box measured 546..629.7 × 19.3..41.3 canvas.
+- **Docs**: `README-3D.md` (pause paragraph: centred tabs, the 0.7 footer legend, the logo and its source region),
+  `PLAN-3D.md`.
