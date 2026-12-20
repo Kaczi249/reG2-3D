@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..afea929de 100644
+index 0c4f51a81..4ab58eee7 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
 @@ -1,4 +1,7 @@
@@ -341,7 +341,33 @@ index 0c4f51a81..afea929de 100644
      return item.mKind != kSetting || PortSettings::Enabled(static_cast<PortSettings::Id>(item.mArg));
  }
  
-@@ -1369,6 +1502,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1278,6 +1411,25 @@ void GetLayout(Layout* pLayout)
+     }
+ }
+ 
++// reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root rows above the two-row tab footer.
++void CenterPauseRootLayout(Layout* pLayout)
++{
++    if (!sPauseTabsActive || sPage != kMainPage || !pLayout->mCount)
++    {
++        return;
++    }
++
++    const f32 top = 66;
++    const f32 bottom = 408;
++    const f32 offset = (top + bottom - pLayout->mY[0] - pLayout->mBottom) / 2;
++    for (s32 i = 0; i < pLayout->mCount; i++)
++    {
++        pLayout->mY[i] += offset;
++    }
++    pLayout->mUnderPage += offset;
++    pLayout->mBottom += offset;
++}
++
+ // The line under that layout position, -1 if none.
+ s32 LineAt(const Layout& layout, f32 x, f32 y)
+ {
+@@ -1369,6 +1521,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -355,7 +381,7 @@ index 0c4f51a81..afea929de 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1561,6 +1701,10 @@ void Open()
+@@ -1561,6 +1720,10 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -366,7 +392,7 @@ index 0c4f51a81..afea929de 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1731,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +1750,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -388,7 +414,7 @@ index 0c4f51a81..afea929de 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,18 +1762,64 @@ bool OnMap()
+@@ -1605,18 +1781,64 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -455,7 +481,7 @@ index 0c4f51a81..afea929de 100644
      sLeft = left;
      sTop = top;
      sScale = oldScale;
-@@ -1734,6 +1937,8 @@ const PortSaves::Entry& SelectedSave()
+@@ -1734,6 +1956,8 @@ const PortSaves::Entry& SelectedSave()
  
  void Close()
  {
@@ -464,7 +490,7 @@ index 0c4f51a81..afea929de 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1744,6 +1949,27 @@ Result HandleInput(Input input)
+@@ -1744,6 +1968,27 @@ Result HandleInput(Input input)
      Item items[kMaxItems];
      const s32 count = Items(sPage, items);
      s32& selected = sSelected[sPage];
@@ -492,7 +518,7 @@ index 0c4f51a81..afea929de 100644
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2045,9 @@ Result HandleInput(Input input)
+@@ -1819,6 +2064,9 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -502,14 +528,15 @@ index 0c4f51a81..afea929de 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1930,6 +2159,21 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1930,6 +2178,22 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
 +    // reG2-3D (docs-3d/UPSTREAM-3D.md): the bottom category bar is clickable while pause tabs are active.
 +    if (sPauseTabsActive)
 +    {
-+        const s32 tab = PortPauseMenuGta2::PauseTabAt(scale, left, x, y);
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): use the two-row tab grid for mouse hit testing.
++        const s32 tab = PortPauseMenuGta2::PauseTabAt(x, y);
 +        if (tab >= 0)
 +        {
 +            if (leftClicks && tab != sPauseTab)
@@ -524,7 +551,25 @@ index 0c4f51a81..afea929de 100644
      const s32 tab = sPage == kSavesPage ? TabAt(x, y) : -1;
      sTabHover = moved ? (tab < PortSaves::kNumCities ? tab : -1) : sTabHover;
      if (tab >= 0 && leftClicks)
-@@ -2015,7 +2259,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -1939,6 +2203,8 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+     }
+     Layout layout;
+     GetLayout(&layout);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): mouse hit testing follows the centered pause-root layout.
++    CenterPauseRootLayout(&layout);
+     s32& selected = sSelected[sPage];
+     sDragging = sDragging && port_MouseLeftDown();
+     if (sDragging)
+@@ -2005,6 +2271,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+     sTop = top;
+     Layout layout;
+     GetLayout(&layout);
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the pause root in the same centered region as its hit targets.
++    CenterPauseRootLayout(&layout);
+     const s16 normal = MenuFont();
+     const f32 underPage = layout.mUnderPage;
+     const bool inGame = port_GameRunning();
+@@ -2015,7 +2283,22 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -548,7 +593,7 @@ index 0c4f51a81..afea929de 100644
      }
      if (HidesLogo())
      {
-@@ -2043,10 +2302,36 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2043,30 +2326,79 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      for (s32 i = 0; i < layout.mCount; i++)
      {
          const Item& item = layout.mItems[i];
@@ -584,8 +629,67 @@ index 0c4f51a81..afea929de 100644
 +        }
          if (item.mTitle)
          {
-             DrawTitle(Translate(item.mTitle), layout.mX, y - kTitleStep, layout.mPanelRight - 30);
-@@ -2104,7 +2389,11 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+-            DrawTitle(Translate(item.mTitle), layout.mX, y - kTitleStep, layout.mPanelRight - 30);
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): centre root-page group titles with their content.
++            const wchar_t* title = Translate(item.mTitle);
++            const f32 titleX = sPauseTabsActive && sPage == kMainPage
++                ? (640 - Width(title, normal) * 4.0f / 3.0f) / 2
++                : layout.mX;
++            DrawTitle(title, titleX, y - kTitleStep, layout.mPanelRight - 30);
+         }
+         if (item.mKind == kRetry)
+         {
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): centre every RETRY detail row on the pause root.
+             const s32 rows = RetryRows(texts);
+             for (s32 r = 0; r < rows; r++)
+             {
+-                Text(texts[r], layout.mX, y + r * layout.mLineStep, normal, selected, r == rows - 1 && !selected);
++                // reG2-3D (docs-3d/UPSTREAM-3D.md): centre each RETRY summary row on the pause root.
++                const bool dimText = r == rows - 1 && !selected;
++                const f32 rowX = sPauseTabsActive && sPage == kMainPage
++                    ? (640 - TextAt(texts[r], 0, 0, normal, selected, dimText, false)) / 2
++                    : layout.mX;
++                Text(texts[r], rowX, y + r * layout.mLineStep, normal, selected, dimText);
+             }
+             continue;
+         }
+-        Text(ItemName(item), layout.mX, y, normal, selected, dim);
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root labels and keep RADIO's value attached to its label.
++        const f32 nameWidth = TextAt(ItemName(item), 0, 0, normal, selected, dim, false);
++        f32 itemX = sPauseTabsActive && sPage == kMainPage ? (640 - nameWidth) / 2 : layout.mX;
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): place RADIO's value beside the centered root label.
++        f32 valueX = layout.mColumnX[0] + TextOffset(item);
++        if (sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio)
++        {
++            const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
++            const f32 gap = 18;
++            itemX = (640 - nameWidth - gap - TextOffset(item) - valueWidth) / 2;
++            valueX = itemX + nameWidth + gap + TextOffset(item);
++        }
++        Text(ItemName(item), itemX, y, normal, selected, dim);
+         Slider slider;
+         if (GetSlider(item, &slider))
+         {
+             DrawSlider(slider, layout.mColumnX[0], y, selected, dim);
+         }
+-        const f32 valueX = layout.mColumnX[0] + TextOffset(item);
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the RADIO value at its centered root position.
+         Text(texts[0], valueX, y, normal, selected, dim);
+         if (selected && dim && item.mKind == kSetting)
+         {
+@@ -2097,14 +2429,112 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+         {
+             Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
+         }
+-        // RADIO's arrows whatever the input, as its previous and next.
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the RADIO arrows beside its centred label and value.
+         if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
+         {
+-            Sprite(kLeftArrowSprite, layout.mColumnX[0] - kArrowGap, y + 6);
++            const f32 arrowX = sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio
++                ? valueX
++                : layout.mColumnX[0];
++            Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
              Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
          }
      }
@@ -595,6 +699,97 @@ index 0c4f51a81..afea929de 100644
 +    {
 +        DrawHints(hintsY);
 +    }
++}
++
++// reG2-3D (docs-3d/UPSTREAM-3D.md): use translated keyboard, pad, or touch prompts in the pause footer.
++void DrawPauseHints(f32 scale, f32 left, f32 top)
++{
++    using PortPrompts::kNoGlyph;
++    const bool pad = PadMode();
++    const bool touch = TouchHints();
++    const Hint rootKeyboard[] = {
++        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"ITEM"},
++        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
++        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
++        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
++    };
++    const Hint rootPad[] = {
++        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"ITEM"},
++        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
++        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
++        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
++    };
++    const Hint rootTouch[] = {
++        {{kNoGlyph, kNoGlyph}, L"TAP", L"OPEN"},
++        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"SWITCH"},
++        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
++    };
++    const Hint optionsKeyboard[] = {
++        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
++        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"CHANGE"},
++        {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"SELECT"},
++        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"BACK"},
++    };
++    const Hint optionsPad[] = {
++        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"SELECT"},
++        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"CHANGE"},
++        {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"SELECT"},
++        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"BACK"},
++    };
++    const Hint optionsTouch[] = {
++        {{kNoGlyph, kNoGlyph}, L"UP/DOWN", L"SELECT"},
++        {{kNoGlyph, kNoGlyph}, L"LEFT/RIGHT", L"CHANGE"},
++        {{kNoGlyph, kNoGlyph}, L"OK", L"SELECT"},
++        {{kNoGlyph, kNoGlyph}, L"BACK", L"BACK"},
++    };
++    const Hint directKeyboard[] = {
++        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
++        {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
++    };
++    const Hint directPad[] = {
++        {{PortPrompts::kPadDpadLeft, kNoGlyph}, L"D-PAD", L"TABS"},
++        {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
++    };
++    const Hint directTouch[] = {
++        {{kNoGlyph, kNoGlyph}, L"TAP TAB", L"TABS"},
++        {{kNoGlyph, kNoGlyph}, L"BACK", L"RESUME"},
++    };
++
++    const Hint* hints;
++    s32 count;
++    if (PauseTabRoot())
++    {
++        hints = touch ? rootTouch : (pad ? rootPad : rootKeyboard);
++        count = touch ? GTA2_COUNTOF_S(rootTouch) : GTA2_COUNTOF_S(rootKeyboard);
++    }
++    else if (PauseTabContent())
++    {
++        hints = touch ? directTouch : (pad ? directPad : directKeyboard);
++        count = touch ? GTA2_COUNTOF_S(directTouch) : GTA2_COUNTOF_S(directKeyboard);
++    }
++    else
++    {
++        hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
++        count = touch ? GTA2_COUNTOF_S(optionsTouch) : GTA2_COUNTOF_S(optionsKeyboard);
++    }
++
++    const f32 oldScale = sScale;
++    const f32 oldLeft = sLeft;
++    const f32 oldTop = sTop;
++    sScale = scale;
++    sLeft = left;
++    sTop = top;
++    const f32 lineStep = 17;
++    const f32 firstY = 448 - (count - 1) * lineStep;
++    for (s32 i = 0; i < count; i++)
++    {
++        const f32 y = firstY + i * lineStep;
++        const f32 width = HintAt(hints[i], 0, y, false);
++        HintAt(hints[i], 630 - width, y, true);
++    }
++    sScale = oldScale;
++    sLeft = oldLeft;
++    sTop = oldTop;
  }
  
  void DrawChoiceHints()

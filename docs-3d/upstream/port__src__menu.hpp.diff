@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.hpp b/port/src/menu.hpp
-index 63d0907b3..02bed42af 100644
+index 63d0907b3..2494bb8f2 100644
 --- a/port/src/menu.hpp
 +++ b/port/src/menu.hpp
 @@ -40,6 +40,24 @@ enum Result
@@ -37,3 +37,12 @@ index 63d0907b3..02bed42af 100644
  // After Open in game: MISSION TRANSCRIPT under STATISTICS, a page with briefs of that height (0: NO MESSAGES YET).
  void OfferTranscript(f32 height);
  // On that page: true; either way the layout's top of the briefs and the height they may take.
+@@ -110,6 +129,8 @@ const wchar_t* Title();
+ // Needs the frontend's style.
+ void Draw(f32 scale, f32 left, f32 top, bool panel);
+ 
++// reG2-3D: Draw device-aware controls in the full-screen pause footer.
++void DrawPauseHints(f32 scale, f32 left, f32 top);
+ // The frontend's hints for a question's choices, SELECT and BACK, where its pages have theirs.
+ void DrawChoiceHints();
+ // A key's or button's picture in the frontend at a list's size, for the original pages' smaller hints, at x with its
