@@ -1738,24 +1738,24 @@ int BeginLampShadows(const Vec3& centre)
         }
         else
         {
-            // A plain lamp is a flat pool of light on the ground under it: the game's own LightSum has no direction
-            // for it (the light is a point with a reach, tiles inside get lit, tiles outside do not), and the 2D
-            // picture shows a disc under the lamp with no shadow at all. Projecting its depth map from the lamp head
-            // made the shadows point away from the lamp — a wall three cells off, a cable overhead or a car beside
-            // the post threw a shadow a cell or more long across the street — so the light no longer looked like it
-            // fell under the lamp. The camera therefore stands far above the light and looks straight down: the
-            // projection is a perspective so wide it is effectively orthographic, and every shadow sits under its
-            // caster. The tile is sized to the pool (the reach on the ground), which is also where the reach for
-            // culling comes from — not the far plane, a hundred cells up.
+            // Turn 387: a plain lamp casts its shadow from where the lamp is, not from straight above. The turn 199
+            // camera 120 cells up laid every lamp's shadow under its caster — one directionless shadow for every
+            // light in the street, where the user asked for shadows falling from several sources in their own
+            // directions. The eye is the lamp head itself (fwd straight down, the pool on the floor a plane at the
+            // eye's own height, so the whole tile is spent on the pool), raised to kMinEye when the light is low —
+            // a wall lamp 1.5 cells up would otherwise stretch a body's shadow half across the street. The cone
+            // covers the pool (`tan = extent / eyeHeight`); `near`/`far` are the eye-to-floor distances, not a
+            // camera far above. The culling reach is measured from the lamp position, as before.
             const float range = light.mRange;
             const float pool = sqrtf(range * range - height * height > 0.25f ? range * range - height * height : 0.25f);
             const float extent = pool + 0.9f;
-            const float lift = 120.0f;
-            out.mShadowPos = {light.mPos.mX, light.mPos.mY, (light.mPos.mZ - height) + lift};
-            out.mTan = extent / lift;
-            out.mNear = lift - 48.0f;
-            out.mFar = lift + 4.0f;
-            out.mReach = extent + 1.5f;
+            const float eyeHeight = height > 2.2f ? height : 2.2f;
+            const float ground = light.mPos.mZ - height;
+            out.mShadowPos = {light.mPos.mX, light.mPos.mY, ground + eyeHeight};
+            out.mTan = extent / eyeHeight;
+            out.mNear = 0.05f;
+            out.mFar = eyeHeight + 1.0f;
+            out.mReach = extent + 2.5f;
         }
     }
     static int sDbgActive = -1;
@@ -2821,9 +2821,10 @@ void FillFrameValues(FrameValues* p)
     // plane instead of cutting it away.
     p->mNearFar[0] = 0.05f;
     p->mNearFar[1] = 220.0f;
-    // The moon's own shadow is the same directional map as the sun's, only much wider: a faint light throws a
-    // diffuse penumbra, so the 5x5 PCF kernel spreads over 3.4x the texels at midnight.
-    p->mShadowSoft = 1.0f + 2.4f * sNight;
+    // The moon's own shadow is the same directional map as the sun's, only wider: a diffuse light throws a soft
+    // penumbra. Turn 387: 1.8x the texels at midnight instead of the old 3.4x — at 3.4 a pedestrian's shadow was a
+    // smear with no readable edge (the moon itself now carries real weight, frame3d.cpp SunForState).
+    p->mShadowSoft = 1.0f + 0.8f * sNight;
     // The lighting mode both views read (port/src/lighting3d.cpp): 1 modern (the sun, its shadows, the glint, the
     // water), 0 classic (the original's flat light).
     p->mModern = PortLighting::Modern() ? 1.0f : 0.0f;

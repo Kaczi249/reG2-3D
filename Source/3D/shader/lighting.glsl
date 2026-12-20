@@ -219,14 +219,19 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   // quarter (kAoOfLights in gbh_api.cpp), the sun none.
 // The top-down view's own face shade (SceneFaceShade), applied as that shader applies it: the ambient takes it in
 // daylight and not at night (unlitAmbient = 1 - uNight, the game's light scale), the lamps take it squared.
-  vec3 light = ambient * ao * mix(shade, 1.0, uNight) +
-               (lamps + lampIndirect) * mix(1.0, ao, 0.25) * shade * shade;
+    vec3 ambientTerm = ambient * ao * mix(shade, 1.0, uNight);
+    vec3 lampTerm = (lamps + lampIndirect) * mix(1.0, ao, 0.25) * shade * shade;
 // (lampIndirect is zero in the GL programs — the #ifdef above leaves the sum to the direct lamps.)
 // The sun's shape on this surface, and the shadow that goes with it (SceneSunTerm in the shared core): 1.0 on a
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;
   float shadow = 1.0;
   float shape = SceneSunTerm(n, world, ndl, shadow);
+  // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own
+  // modulation — it darkens `ambientTerm` alone; each lamp's shadow (ShadowLampSlot in the loop above) already
+  // removes a share of that lamp's term only. So a moon shadow reads where the moon/sky is the light (a building
+  // outside the lamp pools) and fades where a street lamp fills the spot in by its share, and every lamp casts its
+  // own shadow from its own place instead of one direction for everything.
 // Turn 359: the sun's single bounce. Whatever the sun is blocked from (shadow < 1) comes back scattered off the
 // sunlit ground and walls as warm fill, weighted towards walls (hemiUp: a roof sees the sky, which the hemisphere
 // already carries; a wall sees the ground, which the sun lights). It is scaled by the sun's own strength and
@@ -236,7 +241,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
   sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * hemiUp) *
                    kSunBounce * uModern);
 #endif
-  vec3 colour = art * (light * shape + sunBounce) * uSunColour;
+  vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * uSunColour;
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
 // The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away

@@ -1240,10 +1240,12 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     // at half of it. At night, when the level is mostly ambient and lamps, it stays soft so the moon does not carve
     // the picture into halves the 2D view has not.
     // 0.50 by day: a shadowed face keeps half its light, which is a shadow you see from a street rather than the
-    // 30 % dip the 0.70 was. At night the floor lifts further (0.66) — with the moon at 0.28-0.42 the moon shadow
-    // is a soft 14 % dip, not the noon-shaped shadow the 0.75-0.95 moon drew; the lamps' own perspective maps still
-    // do the sharp work around each lamp.
-    sun.mShadeLo = 0.50f + 0.16f * night;
+    // 30 % dip the 0.70 was. Turn 387: the night floor is hardly lifted any more (0.60) and the moon carries its own
+    // weight (0.50-0.60, below): with the old 0.66 floor and 0.28-0.42 moon the moon shadow was a 10 % dip, which
+    // made a building throw no shadow at all at night. The shade sits on the ambient (sky/moon) term only now (Shade,
+    // kSceneFS), so a lamp pool still fills a moon shadow in by its share and the shadow shows where the moon is
+    // the light — a wall, a roof, a street between the pools.
+    sun.mShadeLo = 0.50f + 0.10f * night;
     // REG2_3D_SHADELO=<0..1>: the shape's floor (a shadowed face, a face turned from the sun), for measuring the
     // brightness against the top-down view with tools/audit_colour.py instead of rebuilding for every value.
     if (const char* pShadeLo = getenv("REG2_3D_SHADELO"))
@@ -1359,15 +1361,19 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     moonDir.mZ /= moonLen;
 
     // How strong the directional light is this hour: the sun climbs from 0.60 of its strength at sunrise (its
-    // elevation 0.20) to full at noon (0.78). The moon is a faint light: at 0.75-0.95 a night street carried the
-    // same hard shadows as noon — a clear night with a full moon has nothing like the sun's contrast, so its shape
-    // stays at 0.28-0.42 and the wider PCF kernel (uShadowSoft, pass3d.cpp) turns what is left into a soft
-    // penumbra. The street lamps' own maps still do the sharp work around each lamp.
+    // elevation 0.20) to full at noon (0.78). Turn 387: the moon is a real directional light again (0.50-0.60, it
+    // rises with the night) — at the old 0.28-0.42 with the 0.66 floor the moon shadow was a 10 % dip and no
+    // building cast one at night. The 0.60 floor and the 0.50-0.60 moon make it a 20-24 % dip: a building's
+    // shadow reads on the street, without the 36 % drop the first pass of this turn gave (night frames measured
+    // 12-16 % darker than before, which took the level too far from the top-down view's own night). The wider PCF
+    // kernel of the night (uShadowSoft, pass3d.cpp: 1.8 instead of the old 3.4) and the ambient-only weight in
+    // Shade/kSceneFS (a lamp pool fills a moon shadow in by its share) keep it a soft, weighted shadow rather than
+    // the noon contrast.
     // SceneSunTerm scales its shape by it, so the same uShadeLo reads as a softer shadow under a low sun or the
     // moon than at midday — the intensity and the shadow's weight both follow the sun's height and the hour.
     const float elevNorm = sunElevation <= 0.20f ? 0.0f : (sunElevation >= 0.78f ? 1.0f : (sunElevation - 0.20f) / 0.58f);
     const float sunStrength = 0.60f + 0.40f * elevNorm;
-    const float moonStrength = 0.28f + 0.14f * moonRise;
+    const float moonStrength = 0.50f + 0.10f * moonRise;
     sun.mStrength = moonStrength + (sunStrength - moonStrength) * day;
     sun.mToSun = {moonDir.mX + (sunHeld.mX - moonDir.mX) * day,
                   moonDir.mY + (sunHeld.mY - moonDir.mY) * day,

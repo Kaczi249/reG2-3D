@@ -511,7 +511,18 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot)
 // close to the road lights far past its shadow cone, and the cutoff inside the pool read as the shadow being
 // cut off halfway across the street.
   float fade = smoothstep(0.004, 0.05, edge);
-  return mix(1.0, lit / 9.0, fade);
+// reG2-3D (turn 387): how much of a light its own shadow takes away. At 1.0 the map takes the whole lamp, so a
+// pedestrian or a car inside a pool was a black cut-out — at night the lamp is the only light there is. The lit
+// surroundings scatter a share of it back into the shade, so the map takes kLampShadowStrength of the lamp and
+// the shadow stays a shade of the pool (the Vulkan programs add their own bounce, kLampShadowFill in
+// lighting.glsl, and keep 1.0 here).
+  float shade = lit / 9.0;
+#if defined(REG2_VK_UNIFORMS)
+  return mix(1.0, shade, fade);
+#else
+  const float kLampShadowStrength = 0.78;
+  return mix(1.0, mix(1.0, shade, kLampShadowStrength), fade);
+#endif
 }
 // The depth one tile holds at this point (1 where nothing was drawn). Only for the debug view.
 float LampShadowDepth(vec3 world, int slot)

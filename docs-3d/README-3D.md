@@ -1041,6 +1041,7 @@ What is in the core (`PortScene::CoreGlsl()`):
 | `SceneLightContribution(world, pos, radius, colour, ceiling, dir, smoke, out haze)` | one lamp: linear falloff, ceiling (fade-out 0,4 cells above the lamp), beam (cone + glow at the source, nothing behind the lamp). This is the previous `LightSum` arithmetic from top-down moved here |
 | `SceneFaceShade(code)` (turn 295, reworked 299) | the game's per-face tile shade (`MapRenderer::set_shading_lev`): the top-down view multiplies a tile's art by it, so the 3D world does too — `Shade` applies `ambient × ao × mix(shade, 1, uNight) + lamps × mix(1, ao, 0.25) × shade²`. The `code` is the per-vertex `aShade`: >= 0 a raw shade (1 = unshaded, the ground and the roofs), < 0 an index into the eight live shade groups (`PortPass3D::FaceShadeGroups`: mColourT1, mRightColour, mColourT2, mColourT3, mDcolour, mDiagUpRightColour, mSlopeSouthColour, mSlopeEastColour — GL uniforms `uFaceShadeA`/`uFaceShadeB`, Vulkan frame rows 24/25). The capture stored the base colour the game's own draw call passed (`CaptureTriangle(..., shade)`), so a diagonal wall, a corner cut or a slope carries its own face colour and a script's `SET_SHADING_LEV` moves the 3D faces with the top-down ones |
 | level ambient (turns 293, 329, 371) | **OPENGL: flat base only; VULKAN: flat base + global ambient hemisphere**: `Shade` takes `uAmbientLight` exactly as the top-down scene shader does (`art × (ambient × ao + lamps × mix(1, ao, 0.25)) × sun`), so the base picture of the 3D view is the top-down one 1:1 on every face. On top of it, **global ambient illumination** (turn 329, Vulkan only `#ifdef REG2_VK_UNIFORMS` since turn 371): `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, clamp(n.z, 0, 1)) × uAmbientHemi` — an up-facing surface gets the sky colour, a wall or an underside the ground bounce — multiplied by the AO with the rest of the ambient, so corners stay dark. The weight is 0 in full day and 1 at night (`uNight`); the colours follow the hour (moonlit blue sky, warm afterglow at dusk, ground bounce following the sun's tint), are scaled by the weather and take the sun's tint. Values come from `Sun.mAmbientSky/mAmbientGround/mAmbientHemi` (`frame3d.cpp SunForState`, `pass3d.cpp EffectiveSun`), GL uniforms `uAmbientSky/uAmbientGround/uAmbientHemi` (`LookUpLight`/`UploadLight`) and Vulkan frame rows 26/27 (`mAmbientHemiSky`, `mAmbientGroundPad`, `world_frame.glsl`, `kWorldFrameRows` = 28). `REG2_3D_AMBIENTHEMI` scales the weight (0 = flat ambient only) |
+| shadows weigh the light they block (turn 387) | `Shade` keeps the two terms apart — `ambientTerm = ambient × ao × mix(shade, 1, uNight)`, `lampTerm = (lamps + lampIndirect) × mix(1, ao, 0.25) × shade²` — and `colour = art × (ambientTerm × shape + lampTerm + sunBounce) × uSunColour`, so the sun/moon's `shape` (`SceneSunTerm`) darkens the **ambient (sky/moon) term only**; each lamp's own map (`ShadowLampSlot`, one per slot) removes only that lamp's term. `kSceneFS` (top-down) splits the same way — `lampPart` / `ambPart`, `oColor.rgb = uSunColour × (oColor.rgb × shape + lampArt × (1 − shape))` (water block alike) — so a moon shadow reads where the moon/sky is the light (a wall, a roof, a street between the lamp pools) and fades inside a pool by the lamp's share, and several lamps each cast their own shadow in their own direction. `ShadowLampSlot` keeps 22 % of a lamp through its own shadow in the GL builds (`kLampShadowStrength = 0.78`; the Vulkan programs add their own `kLampShadowFill` bounce and stay at 1.0), so a pedestrian's or a car's shadow in a pool is a shade of the pool, not a black cut-out |
 | `SceneOcclusion(normal, world)` (turn 292) | the top-down view's baked ambient occlusion driven by the 3D normal: the same half-block volumes (`GLRenderer::SetOcclusion`, GL units 10/11, Vulkan bindings 9/10), the same axis weights and strength; `Shade` applies it as the top-down shader does — `ambient × ao`, lamps `× mix(1, ao, 0.25)`, the sun term untouched. 1.0 with AO off (classic preset) |
 | `SceneSpecular(normal, world, viewDir, tint, shininess, ndl, shadow)` | Blinn-Phong sun highlight (paint, glass, water) |
 | `SceneSpecularMap(art, base)` | specular map from artwork brightness: a bright pixel (chrome, lens, painted highlight) reflects the sun, a dark one almost not at all — used by car and pedestrian models |
@@ -1250,6 +1251,16 @@ had a map only over ~3 cells of a 5-cell pool and the shadow cut off halfway thr
 `smoothstep` instead of a hard cut, and flat cut-out batches from the map (posts, fences, grates) no longer cast
 lamp shadows in the `lampPass` pass (`world3d.cpp`) — they gave huge, wedge-shaped post shadows that changed with the
 view; in the sun pass they still cast.
+**Turn 387: the shadow camera is back at the lamp head.** The 120-cell overhead camera of turn 199 laid every lamp's
+shadow straight under its caster — one directionless shadow for every light in the street, which the user asked to
+replace with shadows falling from several light sources in their own directions. For a plain lamp `BeginLampShadows`
+now sets `eyeHeight = max(height, 2.2)` (the light's own height, raised so a low wall lamp does not stretch a body's
+shadow half across the street), `out.mShadowPos = {x, y, ground + eyeHeight}`, `out.mTan = extent / eyeHeight` for
+`extent = sqrt(range² − height²) + 0.9`, `near = 0.05`, `far = eyeHeight + 1` and `reach = extent + 2.5` (the culling
+reach is measured from the lamp, as before). The tile now holds the pool from the lamp's own point of view, so a wall
+or a body throws its shadow away from the light that lights it. `ShadowLampSlot` keeps 22 % of the lamp through its own
+shadow in the GL builds (`kLampShadowStrength = 0.78`, the Vulkan programs keep their own `kLampShadowFill`), so the
+shadow is a shade of the pool and not a black cut-out. Beams (car headlights) keep their own perspective.
 
 **Why shadows in 3D were blurry and less detailed than in top-down (turn 157).** The same shader
 (`SceneShadow`, 5×5 PCF with a per-pixel rotation) gets in both views **the same 4096-texel map, but a different box
@@ -3081,6 +3092,13 @@ matrix multiplied into the joint animation):
   `pass3d.cpp`): `moonStrength` 0.75+0.20·`moonRise` → `0.28+0.14·moonRise`, the shadow floor `mShadeLo` +0.16·night
   (0.66 at full night), and `mShadowSoft` (the 5×5 kernel's spacing in texels) 1.0 + 2.4·night. Measured at hour 1.5
   and 2.5 (`gameapi.py hour`, hidden run): the shadow is a faint, wide smudge instead of the sun's crisp outline.
+  **Turn 387 supersedes the numbers**: at 0.28-0.42 and the 0.66 floor a moon shadow was a 10-14 % dip and no
+  building cast one at night. `SunForState` now has `moonStrength = 0.50 + 0.10·moonRise` and
+  `mShadeLo = 0.50 + 0.10·night` (0.60 at full night) — a **20-24 % dip** — with `mShadowSoft = 1.0 + 0.8·night`
+  (1.8× instead of 3.4× the texels, so a shadow keeps an edge), and the shape sits on the ambient term only (see the
+  `Shade` row above: a lamp pool fills a moon shadow in by its share). Measured: noon frames pixel-identical
+  (0.02/255), midnight frame means −4 % 3D / −7 % 2D against the old numbers, fence and block shadows visible at
+  night.
 - `docs-3d/NEXT-PLAN.md` was merged into the "Open items" section of `docs-3d/STATUS-3D.md` and deleted; the
   pointers in `STATUS-3D.md` and `PLAN-3D.md` were updated.
 - **Pushing is automatic**: `tools/repo/git-hooks/post-commit` (installed with

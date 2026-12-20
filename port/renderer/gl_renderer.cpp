@@ -371,18 +371,24 @@ const char* kSceneFS =
     // A tinted particle is alpha blended: where its texture is transparent it changes no target.
     "    if (vLit > 1.5 && t.a == 0.0) discard;\n"
     "    float ao = uAo > 0.0 && vAo > 0.0 ? Occlusion(worldDx, worldDy) : 1.0;\n"
+    "    vec3 lampPart = vec3(0.0);\n"
     "    if (PIXEL_LIT)\n"
     "    {\n"
     // Ambient occlusion takes the ambient light and a quarter of the lights' (kAoOfLights in gbh_api.cpp). A tinted
     // particle (lit 2, FLAG_TINTED) has its colour multiplied by the ambient light too, takes twice the lights (they
     // light it through, not only its surface) and may be lit up to 3 times its colour (overbright, as Quake 3's).
-    "        c = vec4(min((vShade * vUnlit.rgb * 255.0 * LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25) + uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb))) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
+    // reG2-3D (turn 387): the moving lights' part is kept apart from the ambient (the level's / sun's) part, so the
+    // sun's shape below can weight the light it actually gives — the 3D Shade does the same.
+    "        lampPart = vShade * vUnlit.rgb * 255.0 * LightSum(vLit > 1.5 ? 1.0 : 0.0) * (vLit > 1.5 ? 2.0 : 1.0) * mix(1.0, ao, 0.25);\n"
+    "        vec3 ambPart = uAmbient * ao * (1.0 - (vLit > 1.5 ? 1.0 : uUnlitAmbient) * (1.0 - vUnlit.rgb));\n"
+    "        c = vec4(min((lampPart + ambPart) / 255.0, vec3(vLit > 1.5 ? 3.0 : 1.0)), vUnlit.a);\n"
     "    }\n"
     "    else\n"
     "    {\n"
     "        c.rgb *= 1.0 - (1.0 - ao) * vAo;\n"
     "    }\n"
     "    oColor = t * c;\n"
+    "    vec3 lampArt = t.rgb * lampPart / 255.0;\n"
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
     // The sun's shape and its shadow (SceneSunTerm in the shared core): the same numbers the 3D view lights its
     // world with, so a road or a roof is the same brightness in both views at any hour. 1.0 in the classic mode.
@@ -402,7 +408,10 @@ const char* kSceneFS =
     "        float sunNdl = 0.0;\n"
     "        float sunShadow = 1.0;\n"
     "        float shape = SceneSunTerm(wn, vWorld + vec3(0.0, 0.0, vCarLift), sunNdl, sunShadow);\n"
-    "        oColor.rgb *= uSunColour * shape;\n"
+    // reG2-3D (turn 387): the sun's shape darkens only the light the sun gives (the ambient term); the moving
+    // lights' part keeps its own per-lamp shadows (SceneLampShadow in AddLight) — a shadow weighs the light it
+    // blocks.
+    "        oColor.rgb = uSunColour * (oColor.rgb * shape + lampArt * (1.0 - shape));\n"
     "        if (uWaterTile > 0.5)\n"
     "        {\n"
     "            oColor.rgb += SceneSpecular(wn, vWorld, normalize(uEye - vWorld), vec3(specTint), shininess, sunNdl,\n"

@@ -12672,3 +12672,61 @@ and the rest of the body), and hand the results to the agent for evaluation.
     46 fps TPP / 80 fps 2D on the loaded box, no shader errors), 103 models 617 825 triangles 0 failed.
 - **Docs**: this section, `README-3D.md` (packed batch buffer, near cascade early-out and cache, `REG2_3D_NONEARCACHE`),
   `PLAN-3D.md`.
+## Turn 387 — night shadows: the sun/moon and the lamps each weigh the light they block
+
+- **What was wrong** (user: "w nocy cienie spriteów są za mocne, a cienie budynków nie ma wcale"):
+  `Shade` multiplied the whole light (ambient + lamps) by the sun/moon shape, and the night numbers made that
+  shape almost nothing: `moonStrength` 0.28-0.42 with `mShadeLo` 0.66 gave a **10-14 % dip**, so no building
+  threw a shadow at night while a pedestrian under a street lamp was a full black cut-out (the lamp map took the
+  whole lamp and the lamp is the only light in the pool). Plain lamps also stood with their shadow camera
+  **120 cells above the lamp looking straight down** (turn 199), so every lamp in the street cast the same
+  directionless shadow under its caster instead of shadows falling from several light sources.
+- **Shadows weigh the light they block** (`Source/3D/shader/lighting.glsl` `Shade`): the light is kept as two
+  terms — `ambientTerm = ambient × ao × mix(shade, 1, uNight)` and
+  `lampTerm = (lamps + lampIndirect) × mix(1, ao, 0.25) × shade²` — and `colour = art × (ambientTerm × shape +
+  lampTerm + sunBounce) × uSunColour`, so the sun/moon's `shape` (`SceneSunTerm`) darkens the ambient (sky/moon)
+  term only. Each lamp's map (`ShadowLampSlot`, per slot) already removed only that lamp's term. The top-down
+  shader (`kSceneFS` in `port/renderer/gl_renderer.cpp`) splits the same way: `lampPart` / `ambPart`,
+  `oColor.rgb = uSunColour × (oColor.rgb × shape + lampArt × (1 − shape))` (and the water block), so the 2D and
+  3D views weight the moon and the lamps alike.
+- **The moon is a real directional light again** (`frame3d.cpp` `SunForState`): `moonStrength` 0.28+0.14·moonRise
+  → **0.50+0.10·moonRise** and `mShadeLo` 0.50+0.16·night → **0.50+0.10·night** (0.66 → 0.60 at full night):
+  a moon shadow is now a **20-24 % dip** where the moon is the light (a fence, a container, a wall, a street
+  between the pools) and the moon's own direction. `mShadowSoft` (`pass3d.cpp` `FillFrameValues`) 1.0+2.4·night
+  → **1.0+0.8·night**, so the moon's PCF kernel is 1.8× the texels instead of 3.4× — a pedestrian's shadow keeps
+  an edge instead of being a smear. The first pass of this turn used 0.70-0.90 (a 36 % dip) and measured the
+  whole night 12-16 % darker than before, too far from the top-down view's own night; the 0.50-0.60 numbers
+  took that back to a 4-7 % dip in the frame means with the shadow still reading.
+- **Lamp shadows fall from the lamp** (`pass3d.cpp` `BeginLampShadows`, plain lamps): the shadow camera stands at
+  the **lamp head** again instead of 120 cells up — `eyeHeight = max(height, 2.2)`, `tan = extent / eyeHeight`
+  for `extent = sqrt(range² − height²) + 0.9`, `near = 0.05`, `far = eyeHeight + 1`, `reach = extent + 2.5` —
+  so a wall or a body throws its shadow away from the lamp that lights it and several lamps in one street each
+  throw their own. Beams (car headlights) keep their own perspective as before.
+- **A lamp shadow is a shade, not a cut-out** (`core.glsl` `ShadowLampSlot`): the GL builds keep 22 % of the lamp
+  through its own shadow (`kLampShadowStrength = 0.78`; the Vulkan programs add their own `kLampShadowFill`
+  bounce and stay at 1.0). Applies to the 3D world, models, sprites and the top-down (`SceneLampShadow` calls the
+  same function).
+- **RENDERER default**: the code already defaults to OPENGL (`DefaultRenderer()` in `options3d.cpp` returns 0);
+  what had VULKAN saved was the test profile the user launched (`%TEMP%\reg2-t385\gta2_registry.ini`
+  `port_3d_renderer = dword:00000001`, likewise `reg2-test-win`, `reg2-shots-bil/ste/wil`) — set to 0.
+- **Measured** (Windows, isolated build `build/build-windows-opt`, hidden API run, 2560x1440, OPENGL, cycle
+  lighting profile `lighting = 2`, `hour` override, median/max of 8-14 screenshots per state because the game's
+  own map lights flicker — see below):
+  - **NOON (hour 12)**: old vs new 2D/3D **identical** — mean abs diff 0.02/255, 0.01 % of pixels > 8; the
+    scoring changes touch the night only.
+  - **MIDNIGHT (hour 0)**: frame means 3D 32.2 → 30.9, 2D 67.9 → 62.9 (−4 % / −7 %); 4.6 % of 3D pixels changed
+    by more than 8/255, 0 % by more than 20.
+  - **Shadows visible where there were none**: `st1` view (84.5, 243.4, yaw 4.33, CONSTRUCTION YARD) the old
+    build's yard ground is flat, the new one shows the fence's shadow along the wall and the container's shadow
+    across the yard (diff image: bright patches exactly where the new build is darker); the `st3` street view
+    (90, 96) shows the block's shadow on the pavement and road.
+  - `[lampshadow] 16 slots active`, no shader/link errors in the run log; Vulkan SPIR-V compiles from the same
+    `core.glsl`/`lighting.glsl` (`reg2_assets` builds clean).
+- **Noticed while measuring (pre-existing, not changed)**: the level's own map lights carry `mOnTime`/`mOffTime`
+  (`Light::PoolUpdate`, `Source/Light.hpp`) and the street lamp at the spawn toggles between full and off in
+  blocks of ~0.3-0.5 s in **both** old and new builds (3D frame mean red 21 ↔ 51, 2D 21 ↔ 25) — that is the
+  original game's light flicker and it is what made single-frame A/B useless; every number above is a median or
+  a max over a screenshot burst. It may be worth a separate look (the port ticks the lights at the game's own
+  30 Hz, so the flicker reads much stronger in 3D than in the original top-down).
+- **Docs**: this section, `README-3D.md` (shadow weights in `Shade`/`kSceneFS`, the lamp-head shadow camera and
+  `kLampShadowStrength`, the turn-264 moon numbers superseded), `PLAN-3D.md`.
