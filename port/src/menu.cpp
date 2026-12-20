@@ -1280,34 +1280,8 @@ void GetLayout(Layout* pLayout)
     {
         pLayout->mColumnX[c] = columnX[c] - shift;
     }
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-    const f32 contentRight = right - shift + (controls || saves ? 20 : kArrowGap + 16);
-    if (port_GameRunning())
-    {
-        // In game the panel hugs the page on both sides too: the same margin round the text that the vertical fit
-        // gives it top and bottom, instead of a fixed block that reached from 40 to 600 on every page.
-        const f32 margin = 20;
-        f32 left = pLayout->mX - margin;
-        f32 panelRight = contentRight + margin;
-        left = left < 8 ? 8 : left;
-        panelRight = panelRight > 632 ? 632 : panelRight;
-        pLayout->mPanelLeft = left;
-        pLayout->mPanelRight = panelRight;
-        // Centred on the 640-wide screen: the panel hugs the page, so centring the panel is centring the page.
-        const f32 shiftX = 320.0f - (pLayout->mPanelLeft + pLayout->mPanelRight) * 0.5f;
-        pLayout->mPanelLeft += shiftX;
-        pLayout->mPanelRight += shiftX;
-        pLayout->mX += shiftX;
-        for (s32 c = 0; c < columns; c++)
-        {
-            pLayout->mColumnX[c] += shiftX;
-        }
-    }
-    else
-    {
-        pLayout->mPanelLeft = pLayout->mX < 60 ? pLayout->mX - 20 : 40;
-        pLayout->mPanelRight = Max(600, contentRight);
-    }
+    pLayout->mPanelLeft = pLayout->mX < 60 ? pLayout->mX - 20 : 40;
+    pLayout->mPanelRight = Max(600, right - shift + (controls || saves ? 20 : kArrowGap + 16));
     // In game the hints go under the page, on a panel that ends with them, and two lines are kept under the page for
     // a setting's help or requirement.
     bool help = sPage == kQuitPage && !sNetwork;
@@ -2089,12 +2063,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
     if (panel)
     {
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-        // In game the black panel hugs the page it belongs to: a strip above the first line and a small margin under
-        // the last row (or its help), instead of the fixed block that ran from under the HUD bars to the bottom.
-        const f32 panelTop = inGame ? ListTop() - kLineStep + 6 : kGamePanelTop;
-        const f32 panelBottom = inGame ? layout.mBottom + 8 : hintsY + kGameListTop - kGamePanelTop;
-        Rect(layout.mPanelLeft, panelTop, layout.mPanelRight, panelBottom, 0);
+        Rect(layout.mPanelLeft, kGamePanelTop, layout.mPanelRight, hintsY + kGameListTop - kGamePanelTop, 0);
     }
     if (HidesLogo())
     {

@@ -10105,3 +10105,14 @@ Debug: `REG2_3D_SHADEDBG=1` now also logs the bake-time groups and the captured 
 a `shade` column.
 - Linux, Windows and Android rebuilt.
 
+## Turn 300 — restore the upstream pause-panel geometry
+
+The pause screen's black panel had been changed in `port/src/menu.cpp` to hug and center each page. Restored its
+upstream fixed bounds in `GetLayout` and `Draw`, including the original panel top and bottom; retained the existing
+menu item safety/layout work and all settings, including `SHADERS` and `3D VIEW` from `settings.cpp`.
+
+The separate `port/src/pause_menu_gta2.cpp` remains a small presentation layer called from `Hud::DrawGui`; it adds
+a red GTA2-style page header without replacing the upstream menu's navigation or actions. Verified with
+`tools/build3d.sh` and a hidden game run at 2560x1440: the pause page rendered, the background spans the upstream
+menu area, and the game exited through the test API.
+

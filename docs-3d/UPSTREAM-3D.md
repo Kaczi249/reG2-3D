@@ -46,7 +46,7 @@ triggers). `port/CMakeLists.txt` is down to two lines (a comment and one `includ
 
 | file | lines | what our change does |
 | --- | ---: | --- |
-| `Source/Hud.cpp` | 47 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD) and `PortDebug3D::DrawOverlay()` at the end (agent panel). Two calls + include. |
+| `Source/Hud.cpp` | 47 | `PortFrame3D::PresentTpp()` at the entry of `Hud::DrawGui` (the TPP view draws the whole frame under the HUD), `PortPauseMenuGta2::Draw()` after the original pause menu, and `PortDebug3D::DrawOverlay()` at the end (agent panel). |
 | `Source/Light.hpp` | 11 | only the **declaration** of `LightGrid::CollectLightsInArea(...)` (implementation: `Source/3D/lights3d.cpp`). |
 | `Source/MapRenderer.hpp` | 5 | only the **declaration** of `MapRenderer::PortBeginLayer(u32)` (implementation: `Source/3D/maprenderer3d.cpp`). |
 | `Source/sound_obj.cpp` | 3 | synchronisation of `mnEmittingVolume` with `mnVolume` — 2D sound does not go silent in the 3D provider (turn 175). |

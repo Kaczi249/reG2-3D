@@ -258,3 +258,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   change all follow the 2D), and the tile sampler follows `gl_texture_filter` (was NEAREST magnification against the
   2D's anisotropic linear). Inner-frame diff 5.45 → 2.60 / 3.80 → 2.63 / 3.90 → 1.65, grazing wall 1.43 → 1.055,
   vk/gl 0.011.
+- 300: pause-menu black-panel geometry restored to upstream `menu.cpp` bounds, retaining `SHADERS` and `3D VIEW`;
+  a separate GTA2-colour page header is drawn from `Hud::DrawGui` (`pause_menu_gta2.cpp`). Linux build and hidden
+  2560x1440 pause-screen screenshot verified.
