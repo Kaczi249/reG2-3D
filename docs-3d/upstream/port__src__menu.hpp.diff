@@ -1,8 +1,8 @@
 diff --git a/port/src/menu.hpp b/port/src/menu.hpp
-index 63d0907b3..5924fb833 100644
+index 63d0907b3..91ed12ce8 100644
 --- a/port/src/menu.hpp
 +++ b/port/src/menu.hpp
-@@ -40,6 +40,23 @@ enum Result
+@@ -40,6 +40,24 @@ enum Result
      kVotedNo,
  };
  
@@ -20,6 +20,7 @@ index 63d0907b3..5924fb833 100644
 +
 +bool PauseTabsActive();
 +bool PauseTabRoot();
++bool PauseTabContent();
 +PauseTab ActivePauseTab();
 +void SelectPauseTab(PauseTab tab);
 +

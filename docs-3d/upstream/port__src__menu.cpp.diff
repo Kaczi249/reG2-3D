@@ -1,5 +1,5 @@
 diff --git a/port/src/menu.cpp b/port/src/menu.cpp
-index 0c4f51a81..5829d5f35 100644
+index 0c4f51a81..73ba2c1a4 100644
 --- a/port/src/menu.cpp
 +++ b/port/src/menu.cpp
 @@ -1,4 +1,7 @@
@@ -317,7 +317,19 @@ index 0c4f51a81..5829d5f35 100644
      if (page == kControlsPage)
      {
          sColumn = PadMode() ? kPadColumn : kKeyColumn;
-@@ -796,6 +919,11 @@ bool IsEnabled(const Item& item)
+@@ -636,6 +759,11 @@ void GoTo(Page page)
+ // In game the saves page goes back to the pause menu.
+ Result Back()
+ {
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): direct-content tabs resume on Escape.
++    if (PauseTabContent())
++    {
++        return kClosed;
++    }
+     if (sPage == kMainPage || (sPage == kSavesPage && !port_GameRunning()))
+     {
+         return kClosed;
+@@ -796,6 +924,11 @@ bool IsEnabled(const Item& item)
      {
          return !sQuitBlocked;
      }
@@ -329,7 +341,7 @@ index 0c4f51a81..5829d5f35 100644
      return item.mKind != kSetting || PortSettings::Enabled(static_cast<PortSettings::Id>(item.mArg));
  }
  
-@@ -1369,6 +1497,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
+@@ -1369,6 +1502,13 @@ void DrawHintRow(const Hint* pHints, s32 count, f32 y)
      f32 gap = 40;
      f32 x = kRight - width - gap * (count - 1);
      x = x > 120 ? 120 : (x < kLeft ? kLeft : x);
@@ -343,7 +355,7 @@ index 0c4f51a81..5829d5f35 100644
      if (count > 1 && x + width + gap > kRight)
      {
          gap = kRight - x - width > 10 ? kRight - x - width : 10;
-@@ -1561,6 +1696,10 @@ void Open()
+@@ -1561,6 +1701,10 @@ void Open()
  {
      sPage = kMainPage;
      sSelected[kMainPage] = 0;
@@ -354,7 +366,7 @@ index 0c4f51a81..5829d5f35 100644
      sRetry = PortSaves::kNoCheckpoint;
      sStatRows = 0;
      sTranscript = -1;
-@@ -1587,7 +1726,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
+@@ -1587,7 +1731,20 @@ void OfferRetry(PortSaves::Checkpoint kind, s32 money, long long time, const Por
      sRetryMoney = money;
      sRetryTime = time;
      sRetryJob = job;
@@ -376,7 +388,7 @@ index 0c4f51a81..5829d5f35 100644
  }
  
  void OfferStatistics(s32 rows)
-@@ -1605,6 +1757,40 @@ bool OnMap()
+@@ -1605,6 +1762,50 @@ bool OnMap()
      return sPage == kMapPage;
  }
  
@@ -389,6 +401,11 @@ index 0c4f51a81..5829d5f35 100644
 +bool PauseTabRoot()
 +{
 +    return sPauseTabsActive && sPage == kMainPage;
++}
++
++bool PauseTabContent()
++{
++    return sPauseTabsActive && (sPage == kMapPage || sPage == kStatsPage || sPage == kTranscriptPage);
 +}
 +
 +PauseTab ActivePauseTab()
@@ -412,12 +429,17 @@ index 0c4f51a81..5829d5f35 100644
 +    Item items[kMaxItems];
 +    const s32 count = Items(kMainPage, items);
 +    sSelected[kMainPage] = count > 0 && sPauseSelections[sPauseTab] < count ? sPauseSelections[sPauseTab] : 0;
++    sPage = kMainPage;
++    if ((tab == kMapTab && sMap) || (tab == kStatsTab && sStatRows) || (tab == kBriefTab && sTranscript >= 0))
++    {
++        sPage = tab == kMapTab ? kMapPage : (tab == kStatsTab ? kStatsPage : kTranscriptPage);
++    }
 +}
 +
  void ShowMap()
  {
      GoTo(kMapPage);
-@@ -1734,6 +1920,8 @@ const PortSaves::Entry& SelectedSave()
+@@ -1734,6 +1935,8 @@ const PortSaves::Entry& SelectedSave()
  
  void Close()
  {
@@ -426,7 +448,7 @@ index 0c4f51a81..5829d5f35 100644
  #if defined(GTA2_PORT_SDL)
      port_DeferRegistrySaves(false);
  #endif
-@@ -1744,6 +1932,20 @@ Result HandleInput(Input input)
+@@ -1744,6 +1947,27 @@ Result HandleInput(Input input)
      Item items[kMaxItems];
      const s32 count = Items(sPage, items);
      s32& selected = sSelected[sPage];
@@ -444,10 +466,17 @@ index 0c4f51a81..5829d5f35 100644
 +        SelectPauseTab(static_cast<PauseTab>(tab));
 +        return step < 0 ? kLowered : kRaised;
 +    }
++    if (PauseTabContent() && (input == kLeft || input == kRight))
++    {
++        const s32 step = input == kLeft ? -1 : 1;
++        const s32 tab = (static_cast<s32>(sPauseTab) + step + kNumPauseTabs) % kNumPauseTabs;
++        SelectPauseTab(static_cast<PauseTab>(tab));
++        return step < 0 ? kLowered : kRaised;
++    }
      const Item& item = items[selected];
      switch (input)
      {
-@@ -1819,6 +2021,9 @@ Result HandleInput(Input input)
+@@ -1819,6 +2043,9 @@ Result HandleInput(Input input)
                      return kEntered;
                  case kBack:
                      return Back();
@@ -457,7 +486,7 @@ index 0c4f51a81..5829d5f35 100644
                  case kResume:
                      return kClosed;
                  case kRadio:
-@@ -1930,6 +2135,21 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
+@@ -1930,6 +2157,21 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
      }
      const f32 x = (frameX - left) / scale;
      const f32 y = (frameY - top) / scale;
@@ -479,7 +508,7 @@ index 0c4f51a81..5829d5f35 100644
      const s32 tab = sPage == kSavesPage ? TabAt(x, y) : -1;
      sTabHover = moved ? (tab < PortSaves::kNumCities ? tab : -1) : sTabHover;
      if (tab >= 0 && leftClicks)
-@@ -2015,7 +2235,23 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2015,7 +2257,23 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
      const f32 helpRight = logos ? kRightLogoLeft : layout.mPanelRight - 10;
      if (panel)
      {
@@ -504,7 +533,7 @@ index 0c4f51a81..5829d5f35 100644
      }
      if (HidesLogo())
      {
-@@ -2039,6 +2275,62 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2039,14 +2297,96 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
          const wchar_t* pQuestion = Translate(L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST");
          DrawHelp(pQuestion, layout.mX, ListTop(), layout.mX, layout.mPanelRight - 10, false);
      }
@@ -567,7 +596,13 @@ index 0c4f51a81..5829d5f35 100644
      wchar_t texts[kMaxTexts][kTextLength];
      for (s32 i = 0; i < layout.mCount; i++)
      {
-@@ -2047,6 +2339,27 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+         const Item& item = layout.mItems[i];
++        // reG2-3D (docs-3d/UPSTREAM-3D.md): direct tabs render content without a redundant BACK row.
++        if (sPauseTabsActive && PauseTabContent() && item.mKind == kBack)
++        {
++            continue;
++        }
+         const f32 y = layout.mY[i];
          const bool selected = i == sSelected[sPage];
          const bool dim = !IsEnabled(item);
          ItemValues(item, texts);
@@ -595,7 +630,7 @@ index 0c4f51a81..5829d5f35 100644
          if (item.mTitle)
          {
              DrawTitle(Translate(item.mTitle), layout.mX, y - kTitleStep, layout.mPanelRight - 30);
-@@ -2104,7 +2417,11 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
+@@ -2104,7 +2444,11 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
              Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
          }
      }
