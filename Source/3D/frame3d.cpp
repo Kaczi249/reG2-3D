@@ -2403,7 +2403,8 @@ enum SampleMode
     kWarmest,   // the warmest colour: skin, never a jacket or a dark outline
     kDarkest,   // the darkest readable colour: hair
     kBrightest, // the brightest colour: chrome, lamps
-    kReddest    // the most saturated red: tail lamps
+    kReddest,   // the most saturated red: tail lamps
+    kRubber     // the most frequent neutral dark grey: tyres (turn 329)
 };
 
 bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const float rect[4], SampleMode mode,
@@ -3031,6 +3032,22 @@ bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const fl
             // dark outline even when they are only a handful of pixels.
             score = (r - b) * 2.0f + (r - ((colours[i] >> 8) & 0xFF) / 255.0f) * 1.0f + lum * 0.15f;
             break;
+        case kRubber:
+        {
+            // The tyre the art draws: its wheel blobs are a neutral dark grey (luminance about 0.17, rgb about
+            // 46, 40, 44), lighter than the near-black outline (kDarkest, about 0.06) the model used to paint the
+            // whole tyre with (turn 329). A neutral colour nearest that luminance and frequent wins — the most
+            // frequent neutral grey of a car sprite is its windscreen blue-grey (0.27), which read as pale rubber.
+            const float g = static_cast<float>((colours[i] >> 8) & 0xFF) / 255.0f;
+            const float hi = r > g ? (r > b ? r : b) : (g > b ? g : b);
+            const float lo = r < g ? (r < b ? r : b) : (g < b ? g : b);
+            const float sat = hi > 0.02f ? (hi - lo) / hi : 0.0f;
+            const float off = lum > 0.17f ? lum - 0.17f : 0.17f - lum;
+            score = (sat < 0.30f && lum >= 0.10f && lum <= 0.30f)
+                        ? static_cast<float>(counts[i]) / (1.0f + off * 50.0f)
+                        : (lum >= 0.04f ? -lum : -1e6f);
+            break;
+        }
         case kDominant:
         default:
             // The outline is a dark rim around everything and never decides a material while anything readable is in
@@ -3043,6 +3060,10 @@ bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const fl
             bestScore = score;
             best = i;
         }
+    }
+    if (bestScore < -1e5f)
+    {
+        return false; // nothing in the band met the mode's test (kRubber on a sprite with no grey dark)
     }
     // The palette words go to GL as they are: little endian bytes are R, G, B, A, so the word's low byte is red.
     const unsigned int colour = colours[best];
@@ -3186,18 +3207,25 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
     return true;
 }
 
-// A vehicle's four colours: the paint of the body, the dark parts, the bright ones and the tail lamps, all read from
-// the car sprite the game would have drawn — the sprite the game recoloured with this car's own remap, so a red car
-// stays red and two cars of the same model can differ.
-void ReadCarLook(const STexture* pTexture, float colours[4][3])
+// A vehicle's colours, all read from the car sprite the game would have drawn — the sprite the game recoloured with
+// this car's own remap, so a red car stays red and two cars of the same model can differ. Slots 0..3 are the paint
+// of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber the art draws,
+// a neutral dark grey rather than the near-black outline) and 5 (a neutral steel rim derived from the bright part).
+void ReadCarLook(const STexture* pTexture, float colours[6][3])
 {
-    for (int i = 0; i < 4; i++)
+    for (int i = 0; i < 6; i++)
     {
         colours[i][0] = colours[i][1] = colours[i][2] = 0.7f;
     }
     colours[3][0] = 0.75f;
     colours[3][1] = 0.10f;
     colours[3][2] = 0.08f;
+    colours[4][0] = 0.18f;
+    colours[4][1] = 0.17f;
+    colours[4][2] = 0.18f;
+    colours[5][0] = 0.70f;
+    colours[5][1] = 0.72f;
+    colours[5][2] = 0.76f;
     SpriteBox box;
     if (!pTexture || !SpriteBounds(pTexture, &box))
     {
@@ -3217,6 +3245,22 @@ void ReadCarLook(const STexture* pTexture, float colours[4][3])
     SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
     SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
     SampleSpriteColour(pTexture, box, kRear, kReddest, colours[3]);
+    // The rubber: the sprite's neutral dark grey (the wheel blobs). The brightest colour is usually the paint's own
+    // highlight (a warm cream on a copper car), so the rim is a steel made from it: mostly its luminance.
+    if (!SampleSpriteColour(pTexture, box, kAll, kRubber, colours[4]))
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[4][c] = colours[1][c];
+        }
+    }
+    const float bright = 0.299f * colours[2][0] + 0.587f * colours[2][1] + 0.114f * colours[2][2];
+    for (int c = 0; c < 3; c++)
+    {
+        const float steel = bright * 1.08f;
+        const float value = colours[2][c] * 0.25f + steel * 0.75f;
+        colours[5][c] = value > 1.0f ? 1.0f : value;
+    }
 }
 
 // The dock crane: Source/Cranes.cpp InitCrane builds one out of sprite objects — a tower base, a rotor, four jib
@@ -4958,7 +5002,7 @@ bool HideSprite(void* pSprite)
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
-            float colours[4][3];
+            float colours[6][3];
             ReadCarLook(pSpriteTexture, colours);
             // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
             // Read, never written — the model shows what the game's car has taken, the game keeps its own state.
@@ -7591,8 +7635,8 @@ void PresentTpp()
         }
         else if (pTestModel && pTestModel->mKind == 0)
         {
-            static const float kTestCar[4][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
-                                                 {0.72f, 0.10f, 0.08f}};
+            static const float kTestCar[6][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
+                                                 {0.72f, 0.10f, 0.08f}, {0.18f, 0.17f, 0.18f}, {0.70f, 0.72f, 0.76f}};
             const char* pAngle = getenv("REG2_3D_TESTANGLE");
             // The sprite the test car stands in for, so a model can be judged with its own art on its own roof:
             // REG2_3D_TESTSKIN=<car body sprite index>, palette and remap 0 as the atlas dump uses.
@@ -7608,7 +7652,7 @@ void PresentTpp()
             // With a skin the colours come from that sprite the way a live car's do (ReadCarLook: the paint from the
             // pixel analyser's cluster, the dark, the bright and the rear-lamp colours), so the test model's lacquer
             // matches the art it wears instead of the fixed red of kTestCar; without a skin the fixed colours stand.
-            float testColours[4][3];
+            float testColours[6][3];
             memcpy(testColours, kTestCar, sizeof(testColours));
             if (pSkin)
             {

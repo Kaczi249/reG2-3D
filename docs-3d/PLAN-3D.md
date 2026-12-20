@@ -395,3 +395,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `SunForState`, eased and weather-scaled; GL uniforms + Vulkan frame rows 26/27 (`kWorldFrameRows` 28, fixed the
   23-row shadow-slice copies); `REG2_3D_AMBIENTHEMI`; measured night +25.9 %, midnight +18.1 %, noon unchanged,
   top-down untouched; Vulkan SPIR-V not buildable on Windows (no glslc).
+- 330: item 29 — lacquer: pigment-tinted Fresnel sheen for paint (`uMetal < 1.4`) and closer sprite shading
+  (detail 0.85/0.22); wheels: rubber slot `kRubber` (art's grey), rim steel slot 5 (`car_rim` no longer merged
+  into chrome), `tyre_width` from sprite `wheels[].rx` (capped, blobs > 1.1 R keep the formula), rim 0.50 R; all
+  83 cars rebuilt (0 wheel-check failures), carcheck 83/0, audit overhangs 8/83 unchanged.

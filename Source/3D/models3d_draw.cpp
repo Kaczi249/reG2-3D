@@ -529,7 +529,17 @@ int CarSlot(const char* pName)
     {
         return 3;
     }
-    if (strstr(pName, "tyre") || strstr(pName, "underbody") || strstr(pName, "glass") || strstr(pName, "trim") ||
+    // Turn 329: rubber and rims have their own palette entries read off the sprite (ReadCarLook): the art's tyre grey
+    // instead of the near-black outline, a neutral steel rim instead of the paint's highlight colour.
+    if (strstr(pName, "tyre"))
+    {
+        return 4;
+    }
+    if (strstr(pName, "rim"))
+    {
+        return 5;
+    }
+    if (strstr(pName, "underbody") || strstr(pName, "glass") || strstr(pName, "trim") ||
         strstr(pName, "bumper"))
     {
         return 1;
@@ -974,35 +984,35 @@ void AddObject(int model, float x, float y, float z, float scale, float angle, c
     }
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3])
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3])
 {
     Add(model, x, y, z, scale, angle);
     sInstances.back().mHasCarColours = true;
     memcpy(sInstances.back().mCarColours, colours, sizeof(sInstances.back().mCarColours));
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture)
 {
     AddCar(model, x, y, z, scale, angle, colours);
     sInstances.back().mPlanKey = pTexture;
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage)
 {
     AddCar(model, x, y, z, scale, angle, colours, pTexture);
     sInstances.back().mDamage = damage < 0.0f ? 0.0f : (damage > 1.0f ? 1.0f : damage);
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage, unsigned int damageBits)
 {
     AddCar(model, x, y, z, scale, angle, colours, pTexture, damage);
     sInstances.back().mDamageBits = damageBits;
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors, bool siren, float turret, float lampFront, float lampRear, float wreck)
 {
@@ -2841,8 +2851,12 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             // A lacquer, not a photograph: the smooth shading the artist painted survives, the pixel noise does
             // not, and a highlight the art drew as a few bright pixels becomes a soft sheen instead of a blob.
             const float ratio = blur[at] / std::max(baseLum, 0.12f);
-            const float detail = std::max(0.60f, std::min(1.42f,
-                1.0f + (ratio - 1.0f) * 0.62f + (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.10f));
+            // Turn 329: the sprite's own shading is kept closer to the art. At 0.62 the painted gradient lost a
+            // third of its range and the 0.10 local term dropped the vents and streaks — the sprite's copper bonnet
+            // and its lit shoulder read flat next to the art. 0.85 / 0.22 with a wider clamp keep the gradient and
+            // the detail while the k-means blur still removes the pixel noise.
+            const float detail = std::max(0.55f, std::min(1.55f,
+                1.0f + (ratio - 1.0f) * 0.85f + (lum[at] - blur[at]) / std::max(baseLum, 0.16f) * 0.22f));
             const float highlight = std::max(0.0f, std::min(0.65f, (ratio - 1.30f) / 0.50f * 0.65f));
             float outR = base[0] * detail * shade;
             float outG = base[1] * detail * shade;

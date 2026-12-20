@@ -507,11 +507,17 @@ void main()
 // is up and the panel faces it, plus a broad sheen over the sky.
     float sunLobe = pow(max(dot(mrefl, uSunDir), 0.0), 20.0) * uModern;
     env += uSunColour * sunLobe * 1.10;
-    vec3 tinted = mix(vec3(1.0), albedo * 1.5 + vec3(0.08), 0.62);
 // A metal's mirror term is strong at every angle (its F0 is close to 0.5-0.8, not the 0.04 of a dielectric),
-// and the Fresnel lifts it further at the grazing view: the panel reads as lacquered metal standing in daylight
-// without the paint's own colour being washed out (the sheen is tinted by it).
-    lit += env * tinted * uMetal * (0.30 + 0.70 * mfres) * (0.55 + 0.45 * mndv);
+// and the Fresnel lifts it further at the grazing view. Turn 329: the lacquer is not a metal — the old formula
+// (0.30 base, a third of the reflection plain white) lifted a sunlit bonnet by a quarter in white light and
+// washed the pigment out: the sprite's copper read as pale salmon. The paint now reflects the street tinted by
+// its own colour and mostly near the grazing angles (clear-coat Fresnel), so a flat panel stays the sprite's
+// colour and the sky shows on the flank and the roof's edge; chrome and the rims keep the metal response.
+    bool metalBody = uMetal > 1.4;
+    vec3 tinted = metalBody ? mix(vec3(1.0), albedo * 1.5 + vec3(0.08), 0.62)
+                            : (albedo * 1.45 + vec3(0.035));
+    float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.07 + 0.93 * mfres);
+    lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv);
   }
 // The sprite art of a pedestrian is drawn lit from above and its palette is the colour of that light, so the
 // body keeps most of it at any hour: the top of the head and the shoulders (the surfaces the sprite itself

@@ -200,6 +200,16 @@ WHEEL_RADIUS = car_wheel_radius()
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))
 base = BASE_CLEARANCE
 tyre_width = max(0.032, min(width * 0.085, WHEEL_RADIUS * 0.72))
+# Turn 329: the sprite's own tyre width (wheels[].rx is the wheel blob's half width in art pixels) — the formula
+# above drew a 0.30 width/diameter tyre where the art's blob is ~0.44 (the Beamer: 0.042 against 0.059 cells).
+# A blob wider than 1.1 of the radius is not one tyre: the tanker's dual wheel pair (rx 9.5 px, 0.15 cell) and the
+# Spritzer's arch smear (rx 7 px on a 0.06 radius wheel) both pushed a wider tyre into the bodywork (the wheel
+# check stopped them at 30 mm and 3 mm), so those keep the formula's width.
+sprite_tyre_width = max((2.0 * w.get("rx", 0.0) for w in spec.get("wheels", [])), default=0.0) * cell_x
+if sprite_tyre_width > WHEEL_RADIUS * 1.10:
+    sprite_tyre_width = 0.0
+if sprite_tyre_width > 0.0:
+    tyre_width = max(tyre_width, min(sprite_tyre_width, tyre_width * 1.35, WHEEL_RADIUS * 0.95))
 
 
 def passenger_car_height(width_, profile_height):
@@ -1300,10 +1310,12 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
         add_face([cen_in, in_ring[j], in_ring[i]], TYRE, Vector((-sign, 0.0, 0.0)))
     if hub:
         # The rim is a shallow dish with five spokes and a hub cap; the sidewall radius gives it a real lip.
+        # Turn 329: the rim is half the tyre's radius (was 0.47, a thin ring of rim inside a fat black tyre in the
+        # 3D view); the tyre rubber around it is the art's grey (ReadCarLook slot 4) and the rim its own steel (5).
         hub_x = out_x + sign * 0.0015
-        dish_x = hub_x + sign * radius * 0.045
-        hub_radius = radius * 0.47
-        rim_inner = radius * 0.19
+        dish_x = hub_x + sign * radius * 0.040
+        hub_radius = radius * 0.50
+        rim_inner = radius * 0.21
         ring_outer = [V((hub_x, radius + math.cos(a) * hub_radius, z + math.sin(a) * hub_radius)) for a in angles]
         ring_inner = [V((dish_x, radius + math.cos(a) * rim_inner, z + math.sin(a) * rim_inner)) for a in angles]
         for i in range(sides):
@@ -5166,17 +5178,17 @@ if sunk and os.environ.get("REG2_SKIP_WHEELCHECK") != "1":
 
 # ---- fewer materials, same look ----
 # The renderer derives each car material's uniform state from its name and takes the colour from the sprite's own
-# slots (CarSlot in models3d_draw.cpp): the underbody is the same dark slot and the same matte plastic as the trim,
-# and rim/chrome are both the bright metal. Separate materials with identical state only add draw calls — a car had
-# 13-17 of them, over a thousand draw calls a frame across the traffic and the shadow passes.
+# slots (CarSlot in models3d_draw.cpp): the underbody is the same dark slot and the same matte plastic as the trim.
+# Separate materials with identical state only add draw calls — a car had 13-17 of them, over a thousand draw calls
+# a frame across the traffic and the shadow passes.
 # The tyre keeps its own material (turn 266): rubber is matte and broad where the trim is a plastic with a small
-# sheen, and merging the two is what left every tyre in the game shading like the grille. The doors stay per-door
-# because each swings about its own hinge, and the lamps keep their own materials because a broken lamp has to dim.
+# sheen, and merging the two is what left every tyre in the game shading like the grille. The rim keeps its own
+# too (turn 329): its colour is the steel read from the sprite (slot 5), not the bright colour chrome takes
+# (it was merged into chrome and came out the paint's own cream). The doors stay per-door because each swings about
+# its own hinge, and the lamps keep their own materials because a broken lamp has to dim.
 for face in bm.faces:
     if face.material_index == UNDERBODY:
         face.material_index = TRIM
-    elif face.material_index == RIM:
-        face.material_index = CHROME
 
 # ---- the uv layer: the plan atlas for the painted faces, the bumper's own uv for the bars, (-1, -1) elsewhere ----
 # Every face of a paint material gets the uv of the sprite atlas region it samples (bake_plan_uv below): the

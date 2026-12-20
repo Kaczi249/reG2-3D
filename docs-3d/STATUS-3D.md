@@ -8940,9 +8940,14 @@ The user's list from the end of turn 259 with what the sessions since then found
     Vulkan loader there — the backend is compiled out); the shared shader and the two frame rows are the only Vulkan
     change.
 
-29. **OPEN — lacquer colour and wheel proportions (turn 323, the user's earlier list).** The paint is still lighter and
-    less shaded than the sprite (`REG2_3D_PAINTSHADE` 0.80 measured in sunlight), and the tyre/rim proportions are
-    still to be matched against the art (turn 308/323 fixed the wheel/arch fit, not the look of the rubber/rim).
+29. **DONE (turn 330) — lacquer colour and wheel proportions.** Paint: the metallic sheen (`uMetal`,
+    models.frag.glsl) is pigment-tinted and Fresnel-weighted for paint instead of adding ~0.25 of white at a 0.30
+    base; the sheet keeps the sprite's shading closer (detail gain 0.62 → 0.85, local 0.10 → 0.22). Sunlit Beamer
+    bonnet (160,126,110) → (142,102,84), saturation 0.31 → 0.41, against the sprite's paint median (111,76,59).
+    Wheels: `tyre_width` from the sprite's `wheels[].rx` (capped; blobs above 1.1 R are dual wheel/arch smear and
+    keep the formula — the tanker and Spritzer failed `check_wheels` otherwise), rim radius 0.47 → 0.50 R, rim
+    material no longer merged into `car_chrome`, new colour slots 4 (rubber `kRubber`, art's neutral grey ~0.17)
+    and 5 (rim steel from the bright colour). All 83 cars rebuilt, 0 wheel-check failures, carcheck 83/0.
 
 ### Notes carried over (turn 259 and later)
 
@@ -11233,4 +11238,40 @@ documentation up to date with the code.
   confirm the SPIR-V path.
 - **Docs**: `README-3D.md` (level ambient row, `REG2_3D_AMBIENTHEMI` switch, moon-shadow note), `VULKAN-3D.md`
   (28 rows, rows 26/27), Open item 28 marked done, `PLAN-3D.md`.
+
+## Turn 330 — lacquer matches the sprite, wheels: the art's rubber and a steel rim (open item 29)
+
+- **The paint was still lighter and flatter than the sprite.** `REG2_3D_PAINTSHADE` 0.80 darkened the sheet's mean
+  but the metallic sheen in `models.frag.glsl` (`uMetal`, added on top of `Shade`) put back ~0.25 of nearly white
+  light on a sunlit flat panel: `tinted = mix(1, albedo*1.5+0.08, 0.62)` and `0.30 + 0.70*mfres`. Measured on the
+  test car in sunlight (Beamer, `REG2_3D_TESTCAR=5 REG2_3D_TESTSKIN=5`, `tp 84.5 243.4`, hour 13): bonnet pixel
+  (160,126,110) against the sprite's paint base (113,77,60, median 111,76,59 — `REG2_3D_CARPAINTDBG=1`), saturation
+  0.31 vs 0.47. In `AnalyzeCarSpritePaint` the sprite's own shading was kept at 62 % (`1 + (ratio-1)*0.62 +
+  local*0.10`, clamp 0.60–1.42), so the art's gradient and streaks came out flat.
+- **Paint fix** (`models.frag.glsl`): for paint (`uMetal < 1.4`) the reflection is pigment-tinted
+  (`albedo*1.45 + 0.035`) and weighted by the clear-coat Fresnel (`0.07 + 0.93*mfres`); chrome and the rims
+  (`uMetal` 1.9) keep the old metal response. `models3d_draw.cpp` `AnalyzeCarSpritePaint`: detail gain 0.85, local
+  term 0.22, clamp 0.55–1.55. After: bonnet (142,102,84), saturation 0.41; a shaded body sample (1250,790)
+  (84,68,62) → (49,34,26) — more contrast, the copper stays copper. (`const bool` from a uniform failed the GL
+  shader at first — `0:1250 'non-constant initializer'` — now a plain `bool`.)
+- **Wheels.** Three art mismatches: the rubber was painted with the sprite's near-black outline (the `kDarkest`
+  slot, (15,13,11)) where the art's wheel blobs are a neutral grey about (46,40,43); the rim faces were merged
+  into `car_chrome` in `build_car.py` (the turn 171 material reduction) and took the sprite's *brightest* pixel —
+  the copper bonnet highlight (250,225,160) — so the rim read as painted cream; and the tyre was 0.30 of its
+  diameter wide against the art blob's 0.44, with the rim at 0.47 R.
+  - `ReadCarLook` (frame3d.cpp) fills six colour slots now: 4 = `kRubber` (most frequent neutral grey nearest
+    luminance 0.17, 0.10–0.30; falls back to the darkest), 5 = rim steel (the bright colour kept 25 % plus 75 %
+    of its luminance × 1.08); `CarSlot` maps `car_tyre` → 4 and `car_rim` → 5; `mCarColours` / `AddCar` widened
+    4 → 6 (test car's `kTestCar` too).
+  - `build_car.py`: `car_rim` no longer reduced to `car_chrome` (all 83 rebuilt; GLBs carry `car_rim`);
+    `tyre_width` takes the sprite's `wheels[].rx` up to 1.35× the formula and 0.95 R — a blob wider than 1.1 R
+    is a dual wheel or an arch smear and keeps the formula (the tanker's rx 9.5 px and the Spritzer's rx 7 px
+    otherwise pushed the tyre 30 mm / 3 mm into the bodywork, `check_wheels` stopped them); `hub_radius` 0.47 →
+    0.50 R, `rim_inner` 0.19 → 0.21, dish 0.045 → 0.040. Beamer: tyre 0.0425 → 0.0588 cells.
+- **Verified on Windows**: 83/83 cars rebuilt, 0 `check_wheels` failures; `carcheck.py` 83 cars 0 flagged;
+  `audit_car_models.py` the same 8/83 pre-existing trailer/train coupler overhangs; hidden test car captures of
+  the Beamer (5) and the B-Type (50, skin 44) show the copper paint, grey steel rims inside dark rubber, no shader
+  errors in the log. Test renders before/after in the session's temp `reg2-shots/car/`.
+- **Docs**: `README-3D.md` (paint analysis + material colour slots + Turn 308 wheel bullet), open item 29 marked
+  done, `PLAN-3D.md`.
 

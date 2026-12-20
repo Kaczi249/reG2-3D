@@ -40,7 +40,7 @@ struct Instance
     bool mHasColours;
     // Which garment layers the body wears (PedOutfitBits): 0 is a plain long-sleeved body in low shoes and a belt.
     unsigned int mOutfit;
-    float mCarColours[4][3];  // paint, dark (tyres, glass, trim), bright (chrome, lamps, rims), tail lamps
+    float mCarColours[6][3];  // paint, dark (glass, trim, underbody), bright (chrome, lamps), tail lamps, tyre rubber, rim steel
     bool mHasCarColours;
     // A sprite standing in for a model, for the build that checks the 3D level against the game's own picture: the
     // sprite's own texture, laid flat where the game would have drawn it.
@@ -246,17 +246,17 @@ void AddPedLying(int model, float x, float y, float z, float scale, float angle,
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
                float glow = 0.0f);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3]);
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3]);
 // The same, with the sprite the model stands in for: its top faces sample that sprite (uv over the car's plan), the
 // rest keep the material colours.
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage, unsigned int damageBits);
 // The same, with the car's footprint in cells (car_info.w/h / 64) for the sprite projection the shader runs live.
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors = nullptr, bool siren = false, float turret = 0.0f, float lampFront = 0.0f,
             float lampRear = 0.0f, float wreck = 0.0f);

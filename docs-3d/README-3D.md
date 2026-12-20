@@ -255,9 +255,9 @@ the lamp pass; prone pedestrians do not get weapons. Colours from the model mate
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):
 geometry and material names (`car_paint`, `car_glass`, `car_trim`, `car_chrome`, `car_lamp`, `car_lamp_rear`, …),
 nothing more. Materials with the same shader state are already merged in `build_car.py` (turn 171):
-`car_tyre`/`car_underbody` → `car_trim` (dark slot) and `car_rim` → `car_chrome` (bright slot) — the 83 cars have
-**828** primitives instead of 1057 (average 10 instead of 12.7, max 14 instead of 17) with the same 126,296
-triangles. As a result the original assets are not copied into the model files.
+`car_underbody` → `car_trim` (dark slot); `car_rim` stayed merged into `car_chrome` until turn 330, when it got its
+own steel colour slot. The 83 cars have **828** primitives (average 10, max 14) — the original assets are not copied
+into the model files.
 
 Rendering (`models3d_draw.cpp`):
 
@@ -285,10 +285,18 @@ Rendering (`models3d_draw.cpp`):
   analysis builds the class map (R = glass, G = paint) uploaded as a `GL_NEAREST` texture at the art's original
   resolution. `REG2_3D_CARPAINT=0` leaves the raw pixels for A/B, `REG2_3D_CARPAINTDBG=1` logs `[carpaint]` (size,
   base, normalisation). The normalised paint is drawn at `REG2_3D_PAINTSHADE` (0.80 by default, turn 271): the 3D
-  body under the sun and the sky's sheen came out brighter than the sprite the top-down view draws.
-- **material colours** when the sprite does not cover a fragment: four colours from the same sprite — paint /
-  dark (tyres, windows, trim) / bright (chrome, lamps, rims) / tail-lamp red (`kReddest` from the rear band).
-  Mapping by material name (`CarSlot`).
+  body under the sun and the sky's sheen came out brighter than the sprite the top-down view draws. **Turn 330**
+  (item 29): the sprite's own shading is kept closer to the art (`detail` gain 0.62 → 0.85, local detail 0.10 →
+  0.22, clamp 0.55–1.55) and the lacquer's metallic sheen (models.frag.glsl, `uMetal`) is pigment-tinted and
+  Fresnel-weighted for paint (`albedo * 1.45 + 0.035`, `0.07 + 0.93 * mfres`) instead of adding a third of its
+  reflection plain white at a 0.30 base — that was lifting a sunlit bonnet by a quarter and washing the copper to
+  pale salmon. Chrome and the rims keep the old metal response (`0.30 + 0.70 * mfres`); `REG2_3D_NOMETAL=1` turns
+  the sheen off for an A/B.
+- **material colours** when the sprite does not cover a fragment: six colours from the same sprite — 0 paint /
+  1 dark (windows, trim, underbody) / 2 bright (chrome, lamps) / 3 tail-lamp red (`kReddest` from the rear band) /
+  4 rubber (`kRubber`, the sprite's neutral dark grey about 0.17 — the art's wheel blobs, not the near-black
+  outline) / 5 rim steel (the bright colour kept mostly as its luminance). 4 and 5 are turn 330; mapping by
+  material name (`CarSlot`: `car_tyre` → 4, `car_rim` → 5).
 - **on-the-fly texture scaling** (`CarTextureExact` / `CarTextureTier` + `UploadSpriteTextures`, turn 168,
   reworked in turn 171): a car sprite is 64 texels per cell, while a car one and a half cells long takes up
   several hundred screen pixels — one fixed scale suits neither a small buggy up close nor a bus in the distance.
@@ -2871,6 +2879,9 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   `max(0.018, width*0.050)` → `max(0.007, width*0.016)` (it was a dark disc up to 46–61 % of the body height), the
   arch-lip flare `max(0.012, width*0.042)` → `max(0.007, width*0.022)`.
 - One-box builders: `wheel_scale` van 1.30 / bus 1.15 → 1.0 (buggy 1.45 → 1.20).
+- **Turn 330**: `tyre_width` takes the sprite's own wheel blob width (`wheels[].rx`), up to 1.35× the formula and
+  0.95 of the radius; a blob wider than 1.1 of the radius (the tanker's dual wheel pair, the Spritzer's arch
+  smear) keeps the formula's width. Rim `hub_radius` 0.47 → 0.50 R, `rim_inner` 0.19 → 0.21, dish 0.045 → 0.040.
 
 ## Turn 311: split rear windows (`glass.rear_window_split`, `glass.rear_post`)
 
