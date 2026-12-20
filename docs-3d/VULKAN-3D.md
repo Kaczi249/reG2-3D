@@ -699,6 +699,12 @@ model-program `glUniform*` calls through `ModelUniform1f/2f/3f/4f/Matrix4fv` wra
 **1.43/255**, `vkworld`/`glworld` 1.20/255. What is left of the capture is the 6 texture-binding queries a draw
 (~2 ms a frame).
 
+**Turn 335: the capture's texture-binding queries are gone too.** The last 6 `glGetIntegerv` + 6 `glActiveTexture`
+round trips a captured draw: `models3d_draw.cpp` routes its own binds through `ModelActiveTexture` /
+`ModelBindTexture`, which track the active unit and each unit's binding, and `CaptureModelDraw` reads the units it
+samples (0, 2, 3, 10, 11) from the tracked array — the capture makes no GL calls at all now. Capture 2.0 → **1.0 ms**,
+`[prof] passes` 5.0–5.6 → **3.2–3.7 ms**, fps 42–45 → **47–50**. The GL capture loop is down from 30 ms to ~3.5 ms.
+
 Next after this list (turn 322, done in turn 329): **shader work — global ambient (illuminating) light**, which lives
 in the shared 3D GLSL (`Source/3D/shader/lighting.glsl` `Shade()`, included by the Vulkan wrappers with
 `REG2_VK_UNIFORMS`), so the two backends get the same term; the frame rows it needs (`uSunColour`, `uAmbientLight`,

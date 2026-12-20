@@ -290,6 +290,36 @@ void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolea
 #endif
 }
 
+// Turn 335: the other half of the capture's driver round trips — the active unit and the five texture bindings the
+// capture read with glGetIntegerv after switching units (6 queries + 6 switches a draw, ~2 ms a frame). This file's
+// own texture binds are routed through these two, so the capture copies the tracked state instead.
+#if defined(REG2_VK3D)
+namespace
+{
+GLint sModelActiveUnit = 0;
+unsigned int sModelTexBinding[16] = {};
+} // namespace
+#endif
+
+void ModelActiveTexture(const GLFuncs& gl, GLint unit)
+{
+    gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + unit));
+#if defined(REG2_VK3D)
+    sModelActiveUnit = unit;
+#endif
+}
+
+void ModelBindTexture(const GLFuncs& gl, GLuint texture)
+{
+    gl.glBindTexture(GL_TEXTURE_2D, texture);
+#if defined(REG2_VK3D)
+    if (sModelActiveUnit >= 0 && sModelActiveUnit < 16)
+    {
+        sModelTexBinding[sModelActiveUnit] = texture;
+    }
+#endif
+}
+
 // How far a glass pane is pushed into the body in the depth passes (cells): well over the 2 mm a pane is laid
 // off the surface, small against a cabin.
 const float glassPush = -0.020f;
@@ -936,7 +966,7 @@ void EnsureEffectTextures(const GLFuncs& gl)
         }
         MakeEffectPixels(slot, sPixels, kSize, kSize);
         gl.glGenTextures(1, &sEffectTex[slot]);
-        gl.glBindTexture(GL_TEXTURE_2D, sEffectTex[slot]);
+        ModelBindTexture(gl, sEffectTex[slot]);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, kSize, kSize, 0, GL_RGBA, GL_UNSIGNED_BYTE, sPixels);
 #if defined(REG2_VK3D)
         PortVkModels::RegisterTexture(sEffectTex[slot], sPixels, kSize, kSize, PortVkModels::kLinear);
@@ -3020,7 +3050,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
             uploadH = h * scaleUsed;
         }
         gl.glGenTextures(1, pId);
-        gl.glBindTexture(GL_TEXTURE_2D, *pId);
+        ModelBindTexture(gl, *pId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pPixels);
         gl.glGenerateMipmap(GL_TEXTURE_2D);
         SetSpriteTexParams(gl, upscaled);
@@ -3044,7 +3074,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         // The class map stays at the art's own resolution: the shader samples it with NEAREST so a pixel's class
         // never bleeds into its neighbour.
         gl.glGenTextures(1, &pEntry->mClassId);
-        gl.glBindTexture(GL_TEXTURE_2D, pEntry->mClassId);
+        ModelBindTexture(gl, pEntry->mClassId);
         gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, pEntry->mSourceW, pEntry->mSourceH, 0, GL_RGBA,
                         GL_UNSIGNED_BYTE, &pEntry->mClassSource[0]);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
@@ -3781,7 +3811,7 @@ static void UploadCarSheet(const GLFuncs& gl, SpriteTex* pEntry, int scale)
         return;
     }
     gl.glGenTextures(1, &pEntry->mSheetId);
-    gl.glBindTexture(GL_TEXTURE_2D, pEntry->mSheetId);
+    ModelBindTexture(gl, pEntry->mSheetId);
     gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, &pixels[0]);
     gl.glGenerateMipmap(GL_TEXTURE_2D);
     SetSpriteTexParams(gl, true);
@@ -5003,18 +5033,13 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     }
     read(uAttachMatrix, 16, draw.mBlock.mAttachMatrix);
     // The texture units the model program samples: 0 = sheet or plan sprite, 2 = rim strip, 3 = end strip,
-    // 10 = class map, 11 = detail.
-    GLint previousActive = 0;
-    gl.glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActive);
+    // 10 = class map, 11 = detail — from the bindings ModelBindTexture tracked as the draw loop made them (turn 335;
+    // the six glGetIntegerv queries and six unit switches a draw are gone).
     static const int sUnits[PortVkModels::kTextureSlots] = {0, 2, 3, 10, 11};
     for (int i = 0; i < PortVkModels::kTextureSlots; i++)
     {
-        gl.glActiveTexture(static_cast<GLenum>(GL_TEXTURE0 + sUnits[i]));
-        GLint bound = 0;
-        gl.glGetIntegerv(GL_TEXTURE_BINDING_2D, &bound);
-        draw.mTextures[i] = PortVkModels::FindTexture(static_cast<unsigned int>(bound));
+        draw.mTextures[i] = PortVkModels::FindTexture(sModelTexBinding[sUnits[i]]);
     }
-    gl.glActiveTexture(static_cast<GLenum>(previousActive));
     PortVkModels::AddDraw(draw);
     if (sCapDbg)
     {
@@ -5182,7 +5207,7 @@ void Draw(const GLFuncs& gl)
             gl.glBindSampler(0, 0);
             gl.glBindSampler(1, 0);
             gl.glBindSampler(7, 0);
-            gl.glActiveTexture(GL_TEXTURE0);
+            ModelActiveTexture(gl, 0);
             gl.glBindVertexArray(sSpriteVao);
             gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
             gl.glEnableVertexAttribArray(0);
@@ -5191,10 +5216,10 @@ void Draw(const GLFuncs& gl)
             gl.glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4,
                                      reinterpret_cast<const void*>(sizeof(float) * 2));
             gl.glActiveTexture(GL_TEXTURE1);
-            gl.glBindTexture(GL_TEXTURE_2D, depthPass ? 0 : PortPass3D::ShadowTexture());
+            ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowTexture());
             gl.glActiveTexture(GL_TEXTURE7);
-            gl.glBindTexture(GL_TEXTURE_2D, depthPass ? 0 : PortPass3D::ShadowNearTexture());
-            gl.glActiveTexture(GL_TEXTURE0);
+            ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowNearTexture());
+            ModelActiveTexture(gl, 0);
             const PortPass3D::Camera& spriteCam = PortPass3D::GetCamera();
             for (size_t i = 0; i < sInstances.size(); i++)
             {
@@ -5242,8 +5267,8 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                gl.glActiveTexture(GL_TEXTURE0);
-                gl.glBindTexture(GL_TEXTURE_2D, texture);
+                ModelActiveTexture(gl, 0);
+                ModelBindTexture(gl, texture);
                 gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
@@ -5293,16 +5318,16 @@ void Draw(const GLFuncs& gl)
     gl.glBindSampler(2, 0);
     gl.glBindSampler(3, 0);
     gl.glActiveTexture(GL_TEXTURE1);
-    gl.glBindTexture(GL_TEXTURE_2D, shadowPass ? 0 : PortPass3D::ShadowTexture());
+    ModelBindTexture(gl, shadowPass ? 0 : PortPass3D::ShadowTexture());
     // Unit 4: the lamp's own depth map (unit 1 is the sun's, 2 and 3 the sprite bands).
     gl.glBindSampler(4, 0);
     gl.glActiveTexture(GL_TEXTURE4);
-    gl.glBindTexture(GL_TEXTURE_2D, (shadowPass || lampPass) ? 0 : PortPass3D::LampShadowTexture());
+    ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::LampShadowTexture());
     // Unit 7: the near sun map (the 3D view's tight cascade; zero in the depth passes and top-down).
     gl.glBindSampler(7, 0);
     gl.glActiveTexture(GL_TEXTURE7);
-    gl.glBindTexture(GL_TEXTURE_2D, (shadowPass || lampPass) ? 0 : PortPass3D::ShadowNearTexture());
-    gl.glActiveTexture(GL_TEXTURE0);
+    ModelBindTexture(gl, (shadowPass || lampPass) ? 0 : PortPass3D::ShadowNearTexture());
+    ModelActiveTexture(gl, 0);
     gl.glBindSampler(0, 0);
     if (dbg)
     {
@@ -5538,9 +5563,9 @@ void Draw(const GLFuncs& gl)
         const bool planActive = sprite && instance.mPlanKey && !carSheet;
         ModelUniform1f(gl, uPlanTex, planActive ? 1.0f : 0.0f);
         const GLuint classTex = planActive ? FindSpriteClass(instance.mPlanKey) : 0;
-        gl.glActiveTexture(GL_TEXTURE0 + 10);
-        gl.glBindTexture(GL_TEXTURE_2D, classTex);
-        gl.glActiveTexture(GL_TEXTURE0);
+        ModelActiveTexture(gl, 10);
+        ModelBindTexture(gl, classTex);
+        ModelActiveTexture(gl, 0);
         // The rim textures of the same sprite (the bands just inside its silhouette): the flanks and the ends of
         // the model sample them instead of the plan. Texture units 2 and 3; unit 0 is the sprite, unit 1 the shadow.
         static const bool sRimOn = getenv("REG2_3D_NORIM") == NULL;
@@ -5555,13 +5580,13 @@ void Draw(const GLFuncs& gl)
         ModelUniform3f(gl, uRimBand, rimReady ? bands.mRimColumns : 1.0f, rimReady ? bands.mEndRear : 1.0f,
                        rimReady ? bands.mEndFront : 1.0f);
         gl.glActiveTexture(GL_TEXTURE2);
-        gl.glBindTexture(GL_TEXTURE_2D, rimReady ? bands.mRim : 0);
+        ModelBindTexture(gl, rimReady ? bands.mRim : 0);
         gl.glActiveTexture(GL_TEXTURE3);
-        gl.glBindTexture(GL_TEXTURE_2D, rimReady ? bands.mEnd : 0);
+        ModelBindTexture(gl, rimReady ? bands.mEnd : 0);
         // Our own detail texture (the bumper bar's rubber): unit 11 keeps clear of the top-down light grid's units.
-        gl.glActiveTexture(GL_TEXTURE0 + 11);
-        gl.glBindTexture(GL_TEXTURE_2D, sDetailTex.mLoaded ? sDetailTex.mId : 0);
-        gl.glActiveTexture(GL_TEXTURE0);
+        ModelActiveTexture(gl, 11);
+        ModelBindTexture(gl, sDetailTex.mLoaded ? sDetailTex.mId : 0);
+        ModelActiveTexture(gl, 0);
         // The sprite mapping the shader runs: the sprite's own opaque rectangle (from its pixels) and the car's
         // footprint and height (from the game's car table and the model's bounds). Set per instance, before the
         // material loop picks which materials are paint.
@@ -5617,14 +5642,14 @@ void Draw(const GLFuncs& gl)
         }
         if (sprite)
         {
-            gl.glActiveTexture(GL_TEXTURE0);
-            gl.glBindTexture(GL_TEXTURE_2D, sprite);
+            ModelActiveTexture(gl, 0);
+            ModelBindTexture(gl, sprite);
         }
         const bool textured = sprite != 0 || hasSheet;
         if (hasSheet && !sprite)
         {
-            gl.glActiveTexture(GL_TEXTURE0);
-            gl.glBindTexture(GL_TEXTURE_2D, sSheets[sheet].mId);
+            ModelActiveTexture(gl, 0);
+            ModelBindTexture(gl, sSheets[sheet].mId);
         }
         // 2 = the leaf atlas: the shader cuts foliage cards by alpha in the depth pass as well as the colour pass.
         ModelUniform1f(gl, uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
@@ -6358,7 +6383,7 @@ void Draw(const GLFuncs& gl)
             gl.glUniform1f(sSpriteSoft, 0.0f);
             gl.glUniform1i(sSpriteSheet, 0);
             gl.glBindSampler(0, 0);
-            gl.glActiveTexture(GL_TEXTURE0);
+            ModelActiveTexture(gl, 0);
             gl.glBindVertexArray(sSpriteVao);
             gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
             gl.glEnableVertexAttribArray(0);
@@ -6382,8 +6407,8 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
-                gl.glActiveTexture(GL_TEXTURE0);
-                gl.glBindTexture(GL_TEXTURE_2D, texture);
+                ModelActiveTexture(gl, 0);
+                ModelBindTexture(gl, texture);
                 gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
                 gl.glUniform2f(sSpriteSize, instance.mSpriteWidth, instance.mSpriteHeight);
                 gl.glUniform1f(sSpriteAngle, instance.mAngle);
@@ -6420,7 +6445,7 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1i(sSpriteSheet, 0);
         gl.glUniform1f(sSpriteSoft, 1.0f);
         gl.glBindSampler(0, 0);
-        gl.glActiveTexture(GL_TEXTURE0);
+        ModelActiveTexture(gl, 0);
         gl.glBindVertexArray(sSpriteVao);
         gl.glBindBuffer(GL_ARRAY_BUFFER, sSpriteVbo);
         gl.glEnableVertexAttribArray(0);
@@ -6463,7 +6488,7 @@ void Draw(const GLFuncs& gl)
                     }
                     if (texture != bound)
                     {
-                        gl.glBindTexture(GL_TEXTURE_2D, texture);
+                        ModelBindTexture(gl, texture);
                         bound = texture;
                     }
                     gl.glUniform3f(sSpriteCentre, e.mX, e.mY, e.mZ);

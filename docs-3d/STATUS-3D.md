@@ -11404,3 +11404,18 @@ documentation up to date with the code.
 - **Docs**: `VULKAN-3D.md` (turn 334 paragraph, queue item 2 status), `README-3D.md` (`REG2_3D_GLEXT`),
   `PLAN-3D.md`, open item 21.
 
+## Turn 335 — the capture's last driver queries: texture bindings tracked in the CPU (open item 21, queue 3 leftover)
+
+- **What was left** after turn 333: `CaptureModelDraw` still read the active unit and the five texture bindings with
+  `glGetIntegerv` after switching units (6 queries + 6 `glActiveTexture` round trips a draw, ~1 ms of the 2 ms capture).
+- **Fix** ([models3d_draw.cpp](../Source/3D/models3d_draw.cpp)): this file's 2 + 11 `glActiveTexture` and 18
+  `glBindTexture` calls go through `ModelActiveTexture(gl, unit)` / `ModelBindTexture(gl, texture)`, which forward to
+  GL and track the active unit and the binding of each of the 16 units (`sModelTexBinding`, `REG2_VK3D` builds). The
+  capture reads the units it samples (0, 2, 3, 10, 11) straight from the tracked array, so it makes no GL calls of its
+  own any more. A unit the model loop never bound this draw keeps the previous binding — the same stale value GL
+  state would have returned; a draw without a sheet or sprite has `uHasTexture = 0` so the bound texture is unused.
+- **Measured on Windows** (hidden API run, frame path, RX 9070 XT): capture **2.0 → 1.0 ms**, `[prof] passes`
+  5.0–5.6 → **3.2–3.7 ms**, reported fps 42–45 → **47–50** (default run); `vkmodels`/`glmodels` pictures equivalent
+  (1–3/255, the sprite/timing residue), no failures.
+- **Docs**: `VULKAN-3D.md`, `PLAN-3D.md`, open item 21.
+

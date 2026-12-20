@@ -423,3 +423,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   glMemoryObjectParameterivEXT dedicated + GL_TEXTURE_TILING_EXT LINEAR; export and import work, but
   glTextureStorageMem2DEXT returns GL_INVALID_OPERATION and GL_NUM_TILING_TYPES_EXT is 0 on this driver, so the
   opt-in path blocks itself and the readback stays (fps ~45 unchanged).
+- 335: capture's texture-binding queries — ModelActiveTexture/ModelBindTexture track the active unit and each unit's
+  binding in models3d_draw.cpp, CaptureModelDraw reads the tracked array (no GL calls in the capture any more);
+  capture 2.0 → 1.0 ms, [prof] passes 5.0-5.6 → 3.2-3.7 ms, fps 42-45 → 47-50.
