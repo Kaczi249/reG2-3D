@@ -11786,3 +11786,16 @@ documentation up to date with the code.
   rounded rectangles, the body no longer cuts the top-right corner. Hidden in-game shots (TESTCAR 4, 23, 52, 68, 36,
   31): windscreens clean, tyres black with the steel rim unchanged, the Bank Van's corner zigzag reduced to a faint
   seam. Docs: `README-3D.md`, `PLAN-3D.md`.
+
+## Turn 348 — the GL 3D code is recovered: the two renderers coexist again
+
+- **Revert of t346 + t347**: the GL 3D draw code (world/models/sprites/sky/post/compose, the GL shadow and mirror
+  passes, `tdsprites` GL program, the `gl*` test commands, the `pass3d` GL state and targets, the `REG2_3D_VULKAN*`
+  and `REG2_3D_TDGL` switches) is restored together with the Vulkan work of t340–t345 (Vulkan frame path, top-down
+  shadow maps and cards, log gating). The tree is the state of t345 again.
+- **Plan (the user's call)**: the two APIs are to be independent back-ends: OpenGL = the classic top-down + GL 3D
+  view, Vulkan = the top-down shadow maps + the 3D view in Vulkan; an API switch in the menu picks between them.
+  The existing switches are the switches the menu item will drive (`REG2_3D_VULKAN`, `REG2_3D_VULKANFRAME`,
+  `REG2_3D_TDGL`).
+- **Also in this commit**: the other session's pause-menu mouse WIP in `frame3d.cpp` (`PollMouse`: relative mouse
+  off while the pause is open) was riding in the working tree and went in with the revert.
