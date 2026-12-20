@@ -1,5 +1,12 @@
 # Car texturing — extracted fragment for review
 
+> **Turn 305 note:** this is the *old* shader plan path, kept for reference. Since turn 305 a car no longer projects
+> the sprite in the fragment shader: the model's own uv addresses a per-sprite **car sheet** (`BuildCarSheet` /
+> `CarSheetTexture` in `Source/3D/models3d_draw.cpp`, `PLAN_UV_REGIONS` / `bake_plan_uv` in
+> `tools/models/blender/build_car.py`) and the shader samples it at `vUv` like any textured model. `PlanUv` /
+> `PlanRimUv` below are only used with `REG2_3D_CARSHEET=0` (A/B). See `docs-3d/README-3D.md`, "Turn 305".
+
+
 Everything the 3D port uses to put the GTA2 **car sprite** onto the generated **car model** (the "plan texture": the
 sprite's top-down picture is projected onto the model's top faces, its rim bands onto the flanks and its end bands onto
 the nose/tail). Pulled out of the tree verbatim, with file and line numbers, from the working tree at turn 301 (base
