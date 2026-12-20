@@ -12619,3 +12619,16 @@ and the rest of the body), and hand the results to the agent for evaluation.
     and the Cop Car: brown lacquer with silver rims and a chrome bed strip, the cop car dark blue with white lenses
     and orange tail lamps.
 
+
+## Turn 385 — upstream sync: 5 reG2 commits merged (release 0.10.1)
+
+- **What:** `tools/repo/sync_upstream.py` fetched both upstreams; gta2_re added nothing, reG2 `upstream/main`
+  (`486d1a4e8`, release 0.10.1) had 5 new commits: day-night hour kept in saves (#211), phone answering only after
+  the level script sets the level up (#216), Android changelog (#217).
+- **Conflict:** one, in `port/src/day_night.cpp` — our 3D queries (`Hour`, `AmbientLevel`, `DaylightAt`) sat in the
+  same place as upstream's new `Start`/`ForgetSavedHour`/`Minute`; both kept, no behaviour dropped.
+  `day_night.hpp` and `settings.cpp/.hpp` merged cleanly (upstream `ForgetSavedHour()` on START TIME change,
+  `day_night.hpp` include).
+- **Verified:** incremental Windows build (`ninja -C build/build-windows`) links clean; the sync script's own
+  check reports all 92 fork-added files still present and every modified upstream file keeps our changes
+  (`upstream_report.py --check` clean after the merge).
