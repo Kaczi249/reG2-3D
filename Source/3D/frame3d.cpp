@@ -3232,11 +3232,13 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
 // A vehicle's colours, all read from the car sprite the game would have drawn — the sprite the game recoloured with
 // this car's own remap, so a red car stays red and two cars of the same model can differ. Slots 0..3 are the paint
 // of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber) and 5 (a
-// neutral steel rim derived from the bright part). Turn 345 makes slot 4 rubber-black: the art's wheel grey is
-// sampled for its tint only and scaled down to a near-black luminance (kRubberBlack).
-void ReadCarLook(const STexture* pTexture, float colours[6][3])
+// neutral steel rim derived from the bright part); turn 384 added 6 (the headlamp lens) and 7 (the bumper bars),
+// and every slot but the rim is now sampled by the pixel analyzer's material model from the pixels of that part's
+// own material (CarPartSamples). Turn 345 makes slot 4 rubber-black: the art's wheel grey is sampled for its tint
+// only and scaled down to a near-black luminance (kRubberBlack).
+void ReadCarLook(const STexture* pTexture, float colours[8][3])
 {
-    for (int i = 0; i < 6; i++)
+    for (int i = 0; i < 8; i++)
     {
         colours[i][0] = colours[i][1] = colours[i][2] = 0.7f;
     }
@@ -3249,6 +3251,12 @@ void ReadCarLook(const STexture* pTexture, float colours[6][3])
     colours[5][0] = 0.70f;
     colours[5][1] = 0.72f;
     colours[5][2] = 0.76f;
+    colours[6][0] = 0.82f;
+    colours[6][1] = 0.80f;
+    colours[6][2] = 0.72f;
+    colours[7][0] = 0.30f;
+    colours[7][1] = 0.30f;
+    colours[7][2] = 0.32f;
     SpriteBox box;
     if (!pTexture || !SpriteBounds(pTexture, &box))
     {
@@ -3256,21 +3264,71 @@ void ReadCarLook(const STexture* pTexture, float colours[6][3])
     }
     static const float kBody[4] = {0.20f, 0.28f, 0.80f, 0.72f};
     static const float kAll[4] = {0.05f, 0.05f, 0.95f, 0.95f};
-    static const float kRear[4] = {0.08f, 0.70f, 0.92f, 0.98f};
-    // The body paint comes from the pixel analyzer's chromaticity cluster (the paint without the sprite's baked
-    // reflections); the old dominant-colour sample is the fallback when the sprite cannot be read.
-    if (!PortModels3DDraw::CarPaintSample(pTexture, colours[0]))
+    // The art's first rows are the car's rear (the quad's uv 0 is the rear-left corner): the rear band of the sprite
+    // is the top of the image, not the bottom (turn 384 — it sat at 0.70..0.98, the front).
+    static const float kRear[4] = {0.08f, 0.02f, 0.92f, 0.30f};
+    // Turn 384: the pixel analyzer's material model samples every part's colour from the pixels it recognised as that
+    // part's own material — the paint from the paint class (weighted median), the chrome from the chrome class, the
+    // lamps from the lens class at each end, the trim and the bumper bars from the neutral trim. Where the sprite has
+    // no pixel of a material the old global samples stand in: the darkest readable colour, the brightest, the
+    // reddest of the rear band, the neutral wheel grey.
+    float parts[8][3];
+    bool have[8] = {};
+    const bool analysed = PortModels3DDraw::CarPartSamples(pTexture, parts, have);
+    if (analysed && have[0])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[0][c] = parts[0][c];
+        }
+    }
+    else if (!PortModels3DDraw::CarPaintSample(pTexture, colours[0]))
     {
         SampleSpriteColour(pTexture, box, kBody, kDominant, colours[0]);
     }
-    // The dark parts are the darkest readable colour, the bright ones the brightest: the lamps of a dark car still
-    // read as lights. The tail lamps come from the sprite's rear band, the reddest pixel there.
-    SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
-    SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
-    SampleSpriteColour(pTexture, box, kRear, kReddest, colours[3]);
+    if (analysed && have[1])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[1][c] = parts[1][c];
+        }
+    }
+    else
+    {
+        SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
+    }
+    if (analysed && have[2])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[2][c] = parts[2][c];
+        }
+    }
+    else
+    {
+        SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
+    }
+    if (analysed && have[3])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[3][c] = parts[3][c];
+        }
+    }
+    else
+    {
+        SampleSpriteColour(pTexture, box, kRear, kReddest, colours[3]);
+    }
     // The rubber: the sprite's neutral dark grey (the wheel blobs). The brightest colour is usually the paint's own
     // highlight (a warm cream on a copper car), so the rim is a steel made from it: mostly its luminance.
-    if (!SampleSpriteColour(pTexture, box, kAll, kRubber, colours[4]))
+    if (analysed && have[4])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[4][c] = parts[4][c];
+        }
+    }
+    else if (!SampleSpriteColour(pTexture, box, kAll, kRubber, colours[4]))
     {
         for (int c = 0; c < 3; c++)
         {
@@ -3297,6 +3355,37 @@ void ReadCarLook(const STexture* pTexture, float colours[6][3])
         const float steel = bright * 1.08f;
         const float value = colours[2][c] * 0.25f + steel * 0.75f;
         colours[5][c] = value > 1.0f ? 1.0f : value;
+    }
+    // Turn 384: the headlamp lenses and the bumper bars have their own slots — the lens colour the art's lamps are
+    // drawn in (white, amber, or the cop cars' blue), and the trim/chrome the art draws on the bumpers. The chrome
+    // colour and the trim colour stand in when the sprite has no pixel of that material.
+    if (analysed && have[6])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[6][c] = parts[6][c];
+        }
+    }
+    else
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[6][c] = colours[2][c];
+        }
+    }
+    if (analysed && have[7])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[7][c] = parts[7][c];
+        }
+    }
+    else
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[7][c] = colours[1][c];
+        }
     }
 }
 
@@ -5040,7 +5129,7 @@ bool HideSprite(void* pSprite)
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
-            float colours[6][3];
+            float colours[8][3];
             ReadCarLook(pSpriteTexture, colours);
             // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
             // Read, never written — the model shows what the game's car has taken, the game keeps its own state.
@@ -7710,8 +7799,9 @@ void PresentTpp()
         }
         else if (pTestModel && pTestModel->mKind == 0)
         {
-            static const float kTestCar[6][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
-                                                 {0.72f, 0.10f, 0.08f}, {0.18f, 0.17f, 0.18f}, {0.70f, 0.72f, 0.76f}};
+            static const float kTestCar[8][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
+                                                 {0.72f, 0.10f, 0.08f}, {0.18f, 0.17f, 0.18f}, {0.70f, 0.72f, 0.76f},
+                                                 {0.82f, 0.80f, 0.72f}, {0.30f, 0.30f, 0.32f}};
             const char* pAngle = getenv("REG2_3D_TESTANGLE");
             // The sprite the test car stands in for, so a model can be judged with its own art on its own roof:
             // REG2_3D_TESTSKIN=<car body sprite index>, palette and remap 0 as the atlas dump uses.
@@ -7724,10 +7814,10 @@ void PresentTpp()
                                                                  palette_types_enum::sprites_2, 0);
                 }
             }
-            // With a skin the colours come from that sprite the way a live car's do (ReadCarLook: the paint from the
-            // pixel analyser's cluster, the dark, the bright and the rear-lamp colours), so the test model's lacquer
-            // matches the art it wears instead of the fixed red of kTestCar; without a skin the fixed colours stand.
-            float testColours[6][3];
+            // With a skin the colours come from that sprite the way a live car's do (ReadCarLook: every part's colour
+            // sampled per material class), so the test model's lacquer matches the art it wears instead of the fixed
+            // red of kTestCar; without a skin the fixed colours stand.
+            float testColours[8][3];
             memcpy(testColours, kTestCar, sizeof(testColours));
             if (pSkin)
             {

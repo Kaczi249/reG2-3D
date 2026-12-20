@@ -12564,3 +12564,58 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified on Windows** (hidden API run, 2560×1440, private build): tab bar hints (`← → ↑ ↓ TABS  ENTER OPEN  ESC
   RESUME` in one row), MAP page with its six hints in one row under the tabs, OPTIONS/GRAPHICS pages and STATS page;
   no contact between the hints and the tab grid, pages still fit above the raised tabs.
+
+## Turn 384 — car lacquer: the sprite's material model decides the paint and every part's colour
+
+- **User report:** after the Python sprite analyser (turn 379) the same thing was wanted in the game itself — the
+  lacquer should sample and recognise the sprite's colour better and paint a matching colour on the model's own parts
+  ("żeby algorytm lepiej próbkował i rozpoznawał kolor i nakładał podobny na konkretne części pojazdu w 3D").
+- **What was wrong** (`Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`):
+  - `AnalyzeCarSpritePaint` sampled the paint base from one k-means cluster and then split pixels with a binary
+    chroma/ratio test grown by a flood pass — the class map was R = glass 0/255, G = paint 0/255, so the shader could
+    only blend the lacquer all-or-nothing on a 0.5 threshold, and a dithered or shaded panel pixel dropped out of the
+    paint mask entirely. The roof colour was the plain mean of the band patch (stripes, racks and reflections pulled
+    it).
+  - `ReadCarLook` read the six colour slots with the coarse `SampleSpriteColour` modes: `kBrightest` scored
+    `lum + count * 0.02`, so on a sprite with a large mid-dark area the most frequent colour beat the brightest one
+    (chrome and lamp colours came out dark), `kDarkest` sat on the outline, and `kReddest` sampled `kRear`
+    = rect y 0.70..0.98 — the *front* rows of the art, since the sprite quad's uv 0 is the rear-left corner (row 0 is
+    the rear, the last row the front). There was no lamp-lens slot at all (the lamps borrowed the chrome colour).
+- **The pixel model** (`BuildCarMaterialMap`, port of `tools/cars/spriteanalysis.py` `material_posterior`): eight
+  materials — paint, glass, chrome, trim, dark, lamp white / warm / cool — scored per pixel against the paint model
+  (luminance ratio, relative saturation, chroma distance, 9x9 local contrast and texture, cabin/screen/end-zone
+  priors, the silhouette ring excluded from glass and lamps) and relaxed by four bilateral mean-field passes over a
+  5x5 neighbourhood (colour sigma 0.16, spatial sigma 1.15, beta 2.2). `CarMaterialMap` keeps the weights
+  (`mProb`), the dominant label, the opaque span per row and the roof band; `CarWeightedColour` reads a material's
+  colour as the weight-median of its pixels.
+- **Paint base, class map, roof:** the k-means base seeds the model, then the base is re-sampled as the paint-class
+  weighted median (U-Jerk, sprite 62: (0.376, 0.267, 0.212) → (0.494, 0.369, 0.282), matching the Python
+  reference). The class map now carries the soft weights: R = glass weight, G = paint weight, B = dominant material
+  id * 36. `models.frag.glsl` blends the lacquer by `smoothstep(0.35, 0.65, G)` (`mix(texel, lacquer, 0.90 *
+  paintMask)`), so a shadowed or dithered paint pixel still takes part of the lacquer while trim, glass and lamps
+  beside it keep their art. Roof colour: paint-class weighted median inside the roof band (paint + glass on a
+  canopy).
+- **Part colours** (`CarPartColours`, `SampleCarPartColours`, new `CarPartSamples`): slots sampled from their own
+  material — 0 paint (paint median * shade), 1 trim/dark, 2 chrome (lit paint of the paint class when the sprite
+  draws no chrome), 3 tail lamp (warm lens at the rear end first, white only when no warm one, a warm lens from
+  anywhere as a last resort), 4 tyre rubber (neutral dark on the silhouette sides), 6 headlamp (white/warm lens at
+  the front, a white lens anywhere; the cop bar's blue and a rear warm lens never pass for a headlamp), 7 bumper
+  bars (trim/chrome in the end zones); 5 rim is still derived from the chrome slot. `ReadCarLook` grew to 8 slots
+  (6 lamp lens, 7 bumper), uses the sampled colour where a slot has one and the legacy sample otherwise;
+  `CarSlot` maps `lamp_rear` → 3, `tyre` → 4, `bumper` → 7, `lamp` → 6, `chrome` → 2, trim/glass/underbody → 1;
+  `AddCar` colour arrays widened 6 → 8 (`models3d_draw.hpp/.cpp`, `frame3d.cpp`). The legacy `kRear` band moved to
+  the art's real rear rows (`{0.08, 0.02, 0.92, 0.30}`).
+- **Measured** (hidden Windows run, Vulkan, `REG2_3D_CARPAINTDBG=1`, street traffic + test car):
+  - the first cut of the per-material sampler (no fallback passes, 91 sprites in a street run) had no tail-lamp
+    colour for 42 % of them, no headlamp lens for 34 %, no bumper for 8 % and no trim for 4 %; after the fallback
+    passes trim, chrome and rubber are sampled on every sprite (0/34 missing) and the bumper on 32/34, while the
+    lens slots are only filled from real lens pixels — tail 20/34 and headlamp 19/34, the rest keep the caller's
+    fallback (the reddest pixel of the true rear band / the chrome colour).
+  - U-Jerk (sprite 62): paint 0.498 0.384 0.298, trim 0.153 0.129 0.110, chrome 0.741 0.659 0.604, rubber
+    0.098 0.082 0.071, headlamp 0.941 0.831 0.816, bumper 0.541 0.459 0.502, class split paint 1111 / glass 146 /
+    chrome 67 / trim 91 / dark 248 / lamp 25 of 1688 opaque pixels; Cop Car (sprite 11): tail 0.980 0.502 0.408
+    (was the blue bar), headlamp falls back to chrome 0.882 0.910 0.980, trim 0.102 0.161 0.192.
+  - `[models3d] 103 models, 617825 triangles, 0 failed`, no shader errors; noon screenshots of the U-Jerk pickup
+    and the Cop Car: brown lacquer with silver rims and a chrome bed strip, the cop car dark blue with white lenses
+    and orange tail lamps.
+

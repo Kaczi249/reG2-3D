@@ -135,8 +135,9 @@ struct SpriteTex
     GLuint mEndId;
     int mEndRear;
     int mEndFront;
-    // Per-pixel class map of the same canvas: R = glass, G = paint, A = opaque. Built by AnalyzeCarSpritePaint
-    // and sampled by PlanUv on the top faces so the screens follow the sprite's own pixels.
+    // Per-pixel class map of the same canvas: R = glass weight, G = paint weight, B = dominant material (turn 384),
+    // A = opaque. Built by AnalyzeCarSpritePaint and sampled by PlanUv on the top faces so the screens follow the
+    // sprite's own pixels and the lacquer blends by the pixel's own paint weight.
     GLuint mClassId;
     std::vector<unsigned int> mClassSource;
     // The sprite's original pixels and the strips cut from them, kept so the textures can be resampled out of the
@@ -156,6 +157,11 @@ struct SpriteTex
     // The roof's flat colour (AnalyzeCarSpritePaint): a small patch of the sprite's own roof band, sampled once per
     // sprite. All zeros when the band was not found (the sheet's roof region then wears the lacquer).
     float mRoofColour[3];
+    // The part colours the material model sampled (turn 384), indexed by the car colour slots: 0 paint, 1 trim/dark,
+    // 2 chrome, 3 tail lamp, 4 tyre rubber, 5 rim, 6 headlamp lens, 7 bumper. `mPartHas[s]` is false where the
+    // sprite had no pixel of that material (the caller samples that slot the old way).
+    float mPartColour[8][3];
+    bool mPartHas[8];
     // The car sheet (BuildCarSheet): the sprite's picture, its rim band and its end band composed into the atlas
     // the car models' uv address (tools/models/blender/build_car.py: PLAN_UV_REGIONS). One texture for the whole
     // body; the shader samples it at vUv like any textured model.
@@ -644,40 +650,62 @@ const char* kSpriteVS = PortShaderText::kModelsSpriteVert;
 
 const char* kSpriteFS = PortShaderText::kModelsSpriteFrag;
 
-// A car's materials are painted from three colours read off the car sprite: the paint, the dark parts (tyres, glass,
-// trim, the underbody) and the bright ones (chrome, the lamps, the rims).
+// The car colour slots: the order of Instance::mCarColours, filled by ReadCarLook (frame3d.cpp) from the sprite.
+enum CarColourSlot
+{
+    kCarSlotPaint = 0,   // the body paint and the lacquer
+    kCarSlotTrim,        // trim, underbody, the glass tint's slot
+    kCarSlotChrome,      // chrome and bright metal
+    kCarSlotTail,        // the tail lamp lens
+    kCarSlotTyre,        // the tyre rubber
+    kCarSlotRim,         // the rim steel
+    kCarSlotLamp,        // the headlamp lens
+    kCarSlotBumper,      // the bumper bars
+    kCarSlotCount
+};
+
+// Which of the car's colour slots a material name is. Up to turn 381 a car's materials were painted from three colours
+// read off the sprite (paint, the dark parts, the bright ones); turn 384 gives the lamps, the bumpers and the chrome
+// their own slots, each sampled by the material model from the pixels that are that part of the art.
 int CarSlot(const char* pName)
 {
     if (!pName)
     {
-        return 0;
+        return kCarSlotPaint;
     }
     if (strstr(pName, "lamp_rear"))
     {
-        return 3;
+        return kCarSlotTail;
     }
     // Turn 329: rubber and rims have their own palette entries read off the sprite (ReadCarLook): the art's tyre grey
     // instead of the near-black outline, a neutral steel rim instead of the paint's highlight colour.
     if (strstr(pName, "tyre"))
     {
-        return 4;
+        return kCarSlotTyre;
+    }
+    if (strstr(pName, "bumper"))
+    {
+        return kCarSlotBumper;
     }
     // The trim is the dark parts (the wheel wells, the wipers, the grille, the door seams) and its name contains
     // "rim" — it has to be tested before the rim, or every arch liner and wiper wore the bright steel of a rim.
-    if (strstr(pName, "underbody") || strstr(pName, "glass") || strstr(pName, "trim") ||
-        strstr(pName, "bumper"))
+    if (strstr(pName, "underbody") || strstr(pName, "glass") || strstr(pName, "trim"))
     {
-        return 1;
+        return kCarSlotTrim;
     }
     if (strstr(pName, "rim"))
     {
-        return 5;
+        return kCarSlotRim;
     }
-    if (strstr(pName, "chrome") || strstr(pName, "lamp"))
+    if (strstr(pName, "chrome"))
     {
-        return 2;
+        return kCarSlotChrome;
     }
-    return 0;
+    if (strstr(pName, "lamp"))
+    {
+        return kCarSlotLamp;
+    }
+    return kCarSlotPaint;
 }
 } // namespace
 
@@ -1113,35 +1141,35 @@ void AddObject(int model, float x, float y, float z, float scale, float angle, c
     }
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3])
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3])
 {
     Add(model, x, y, z, scale, angle);
     sInstances.back().mHasCarColours = true;
     memcpy(sInstances.back().mCarColours, colours, sizeof(sInstances.back().mCarColours));
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             const void* pTexture)
 {
     AddCar(model, x, y, z, scale, angle, colours);
     sInstances.back().mPlanKey = pTexture;
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             const void* pTexture, float damage)
 {
     AddCar(model, x, y, z, scale, angle, colours, pTexture);
     sInstances.back().mDamage = damage < 0.0f ? 0.0f : (damage > 1.0f ? 1.0f : damage);
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             const void* pTexture, float damage, unsigned int damageBits)
 {
     AddCar(model, x, y, z, scale, angle, colours, pTexture, damage);
     sInstances.back().mDamageBits = damageBits;
 }
 
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[6][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors, bool siren, float turret, float lampFront, float lampRear, float wreck)
 {
@@ -2571,12 +2599,943 @@ static int NearestCentre(const CarSample centres[5], const CarSample& sample)
     return best;
 }
 
+// ---- the per-pixel material model of a car sprite (turn 384) ----
+// Eight materials, the same list as tools/cars/spriteanalysis.py (MATERIAL_NAMES): paint, glass, chrome, trim (the
+// neutral mid-tone: bumper bars, grilles, bare metal), dark (tyres, shut lines, shadows, the outline) and the three
+// lens colours (white / cream, amber / red, the emergency bar's blue). Every opaque pixel gets a weight for each
+// from its own colour against the paint model (luminance ratio, relative saturation, chroma distance, local contrast
+// over a 9x9 window, texture and where it sits along the body), and then four bilateral mean-field passes let its
+// neighbours vote for their own material, weighted by colour similarity: a dithered speckle joins the material
+// around it while a real colour edge (a white lamp on brown paint, glass beside a chrome strip) keeps sharp. The
+// weights decide what is paint — the lacquer's mask — what is glass, the roof's flat colour, and which pixels each
+// part's colour is sampled from (CarPartColours).
+enum CarMaterial
+{
+    kCarMatPaint = 0,
+    kCarMatGlass,
+    kCarMatChrome,
+    kCarMatTrim,
+    kCarMatDark,
+    kCarMatLampWhite,
+    kCarMatLampWarm,
+    kCarMatLampCool,
+    kCarMatCount
+};
+
+static float CarMatRamp(float v, float lo, float hi)
+{
+    if (hi <= lo)
+    {
+        return v >= hi ? 1.0f : 0.0f;
+    }
+    const float t = (v - lo) / (hi - lo);
+    return t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+}
+
+static float CarMatWindow(float v, float lo, float hi, float softLo, float softHi)
+{
+    return CarMatRamp(v, lo - softLo, lo) * (1.0f - CarMatRamp(v, hi, hi + softHi));
+}
+
+struct CarMaterialMap
+{
+    int mW = 0, mH = 0;
+    int mX0 = 0, mY0 = 0, mX1 = -1, mY1 = -1;   // the opaque rectangle (inclusive)
+    std::vector<float> mProb;                    // w*h*kCarMatCount posterior weights (0 on a transparent pixel)
+    std::vector<unsigned char> mLabel;           // dominant material, 255 on a transparent pixel
+    std::vector<unsigned char> mNearEdge;        // 1 on the silhouette ring (a transparent pixel within 1 px)
+    std::vector<int> mRowLeft, mRowRight;        // the opaque span of every row
+    int mRoofTop = -1, mRoofBottom = -1, mRuns = 0;
+    bool mCanopy = false;
+};
+
+static float CarMatProb(const CarMaterialMap& map, int material, size_t at)
+{
+    return map.mProb[at * kCarMatCount + static_cast<size_t>(material)];
+}
+
+// The weighted median colour of the pixels `weightAt` gives a positive weight to: every channel is sorted over them
+// and read where the accumulated weight passes half of the total. False when fewer than `minPixels` carry weight.
+template <typename WeightAt>
+static bool CarWeightedColour(const std::vector<unsigned int>& pixels, size_t count, WeightAt weightAt,
+                              int minPixels, float out[3], int* pUsed = nullptr)
+{
+    int used = 0;
+    float total = 0.0f;
+    for (size_t i = 0; i < count; i++)
+    {
+        const float wgt = weightAt(i);
+        if (wgt > 0.0f)
+        {
+            used++;
+            total += wgt;
+        }
+    }
+    if (pUsed)
+    {
+        *pUsed = used;
+    }
+    if (used < minPixels || total <= 0.0f)
+    {
+        return false;
+    }
+    std::vector<std::pair<float, float>> entries;
+    entries.reserve(static_cast<size_t>(used));
+    for (int channel = 0; channel < 3; channel++)
+    {
+        entries.clear();
+        for (size_t i = 0; i < count; i++)
+        {
+            const float wgt = weightAt(i);
+            if (wgt > 0.0f)
+            {
+                entries.emplace_back(static_cast<float>((pixels[i] >> (channel * 8)) & 0xFFu), wgt);
+            }
+        }
+        std::sort(entries.begin(), entries.end(),
+                  [](const std::pair<float, float>& a, const std::pair<float, float>& b) { return a.first < b.first; });
+        float acc = 0.0f;
+        size_t pick = entries.size() - 1;
+        for (size_t k = 0; k < entries.size(); k++)
+        {
+            acc += entries[k].second;
+            if (acc >= total * 0.5f)
+            {
+                pick = k;
+                break;
+            }
+        }
+        out[channel] = entries[pick].first / 255.0f;
+    }
+    return true;
+}
+
+// Builds the material map of one sprite: the unary weights of every pixel and their bilateral relaxation. `base` is
+// the k-means paint base the caller sampled — the paint model every pixel is scored against.
+static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, int h, const float base[3],
+                                CarMaterialMap* pMap)
+{
+    const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+    CarMaterialMap& map = *pMap;
+    map.mW = w;
+    map.mH = h;
+    map.mProb.assign(count * kCarMatCount, 0.0f);
+    map.mLabel.assign(count, 255);
+    map.mNearEdge.assign(count, 0);
+    map.mRowLeft.assign(static_cast<size_t>(h), w);
+    map.mRowRight.assign(static_cast<size_t>(h), -1);
+    const float paintLum = std::max(0.05f, 0.299f * base[0] + 0.587f * base[1] + 0.114f * base[2]);
+    const float baseMax = std::max(base[0], std::max(base[1], base[2]));
+    const float baseMin = std::min(base[0], std::min(base[1], base[2]));
+    const float baseSat = std::max(0.08f, baseMax > 1e-4f ? (baseMax - baseMin) / baseMax : 0.0f);
+    const float baseSum = std::max(1e-4f, base[0] + base[1] + base[2]);
+    const float br = base[0] / baseSum, bg = base[1] / baseSum, baseB = base[2] / baseSum;
+
+    std::vector<unsigned char> opaque(count, 0);
+    std::vector<float> lum(count, 0.0f), sat(count, 0.0f), cdist(count, 0.0f), ratio(count, 0.0f);
+    int x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            const unsigned int colour = pixels[at];
+            if ((colour >> 24) == 0u)
+            {
+                continue;
+            }
+            opaque[at] = 1;
+            const float r = PixelR(colour), g = PixelG(colour), b = PixelB(colour);
+            const float l = 0.299f * r + 0.587f * g + 0.114f * b;
+            lum[at] = l;
+            const float hi = std::max(r, std::max(g, b));
+            const float lo = std::min(r, std::min(g, b));
+            sat[at] = hi > 1e-4f ? (hi - lo) / hi : 0.0f;
+            const float sum = std::max(1e-4f, r + g + b);
+            const float dr = r / sum - br, dg = g / sum - bg, db = b / sum - baseB;
+            cdist[at] = std::sqrt(dr * dr + dg * dg + db * db);
+            ratio[at] = l / paintLum;
+            if (x < x0) x0 = x;
+            if (x > x1) x1 = x;
+            if (y < y0) y0 = y;
+            if (y > y1) y1 = y;
+        }
+    }
+    map.mX0 = x0;
+    map.mY0 = y0;
+    map.mX1 = x1;
+    map.mY1 = y1;
+    if (x1 < x0 || y1 < y0)
+    {
+        return;
+    }
+    const int length = y1 - y0 + 1;
+    for (int y = y0; y <= y1; y++)
+    {
+        for (int x = x0; x <= x1; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!opaque[at])
+            {
+                continue;
+            }
+            if (x < map.mRowLeft[static_cast<size_t>(y)])
+            {
+                map.mRowLeft[static_cast<size_t>(y)] = x;
+            }
+            if (x > map.mRowRight[static_cast<size_t>(y)])
+            {
+                map.mRowRight[static_cast<size_t>(y)] = x;
+            }
+        }
+    }
+    // The silhouette ring: an opaque pixel with a transparent neighbour (or the canvas edge) in its 3x3 window. The
+    // dark outline the art draws all round the car — never glass, never a lamp.
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!opaque[at])
+            {
+                continue;
+            }
+            bool nearEdge = false;
+            for (int dy = -1; dy <= 1 && !nearEdge; dy++)
+            {
+                const int ny = y + dy;
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    const int nx = x + dx;
+                    if (nx < 0 || nx >= w || ny < 0 || ny >= h || !opaque[static_cast<size_t>(ny) * w + nx])
+                    {
+                        nearEdge = true;
+                        break;
+                    }
+                }
+            }
+            map.mNearEdge[at] = nearEdge ? 1 : 0;
+        }
+    }
+    // Preliminary glass rows, by the chroma rule the class map always used: the cabin rows and the roof band the
+    // priors and the roof colour need come from here, before the soft model has decided anything.
+    std::vector<unsigned char> rowGlass(static_cast<size_t>(h), 0);
+    {
+        const int gx0 = w / 3;
+        const int gx1 = w - w / 3;
+        const int need = std::max(2, (gx1 - gx0 + 5) / 6);
+        for (int y = 1; y < h - 1; y++)
+        {
+            int glass = 0;
+            for (int x = gx0; x < gx1; x++)
+            {
+                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                if (!opaque[at] || map.mNearEdge[at])
+                {
+                    continue;
+                }
+                const bool paintLike = cdist[at] < 0.13f && ratio[at] > 0.42f && ratio[at] < 2.05f &&
+                                       lum[at] > 0.06f && sat[at] >= baseSat * 0.60f;
+                const bool glassLike = !paintLike && lum[at] < paintLum * 1.60f && sat[at] < baseSat * 0.65f;
+                if (glassLike)
+                {
+                    glass++;
+                }
+            }
+            rowGlass[static_cast<size_t>(y)] = glass >= need ? 1 : 0;
+        }
+    }
+    // The glass runs: the rows between them are the roof band, a single long run is a canopy (the whole cabin glass);
+    // the first run and the last are the two screens either way.
+    int firstStart = -1, firstEnd = -1, lastStart = -1, spanStart = -1, spanEnd = -1, runs = 0, runStart = -1;
+    const int runMin = std::max(2, h / 16);
+    for (int y = 1; y <= h; y++)
+    {
+        const bool on = y < h - 1 && rowGlass[static_cast<size_t>(y)] != 0;
+        if (on && runStart < 0)
+        {
+            runStart = y;
+        }
+        else if (!on && runStart >= 0)
+        {
+            const int runEnd = y - 1;
+            if (runEnd - runStart + 1 >= runMin)
+            {
+                if (runs == 0)
+                {
+                    firstStart = runStart;
+                    firstEnd = runEnd;
+                    spanStart = runStart;
+                }
+                lastStart = runStart;
+                spanEnd = runEnd;
+                runs++;
+            }
+            runStart = -1;
+        }
+    }
+    map.mRuns = runs;
+    std::vector<unsigned char> cabinRow(static_cast<size_t>(h), 0), screenRow(static_cast<size_t>(h), 0),
+        roofRow(static_cast<size_t>(h), 0);
+    if (runs >= 2 && lastStart - firstEnd >= 2)
+    {
+        map.mRoofTop = firstEnd + 1;
+        map.mRoofBottom = lastStart - 1;
+        for (int y = firstStart; y <= firstEnd; y++)
+        {
+            screenRow[static_cast<size_t>(y)] = 1;
+        }
+        for (int y = lastStart; y <= spanEnd; y++)
+        {
+            screenRow[static_cast<size_t>(y)] = 1;
+        }
+        for (int y = spanStart; y <= spanEnd; y++)
+        {
+            cabinRow[static_cast<size_t>(y)] = 1;
+        }
+        for (int y = map.mRoofTop; y <= map.mRoofBottom; y++)
+        {
+            roofRow[static_cast<size_t>(y)] = 1;
+        }
+    }
+    else if (runs >= 1 && spanEnd - spanStart >= 7)
+    {
+        const int span = spanEnd - spanStart + 1;
+        map.mRoofTop = spanStart + static_cast<int>(static_cast<float>(span) * 0.28f);
+        map.mRoofBottom = spanEnd - static_cast<int>(static_cast<float>(span) * 0.28f);
+        for (int y = spanStart; y <= spanEnd; y++)
+        {
+            screenRow[static_cast<size_t>(y)] = 1;
+            cabinRow[static_cast<size_t>(y)] = 1;
+        }
+        map.mCanopy = true;
+    }
+    bool anyCabin = false, anyScreen = false;
+    for (int y = 0; y < h; y++)
+    {
+        anyCabin = anyCabin || cabinRow[static_cast<size_t>(y)] != 0;
+        anyScreen = anyScreen || screenRow[static_cast<size_t>(y)] != 0;
+    }
+    // The soft priors: the cabin rows (1 inside, falling off over 7.5 % of the length, floor 0.25) and the screen
+    // rows (5.5 %, floor 0.10); the end zones (17 % each) are taken per row below.
+    std::vector<float> cabinPrior(static_cast<size_t>(h), 0.55f), screenPrior(static_cast<size_t>(h), 0.55f);
+    if (anyCabin)
+    {
+        for (int y = 0; y < h; y++)
+        {
+            int dist = h;
+            for (int r = 0; r < h; r++)
+            {
+                if (cabinRow[static_cast<size_t>(r)] && std::abs(y - r) < dist)
+                {
+                    dist = std::abs(y - r);
+                }
+            }
+            const float t = static_cast<float>(dist) / (0.075f * static_cast<float>(length));
+            cabinPrior[static_cast<size_t>(y)] = std::max(expf(-t * t), 0.25f);
+        }
+    }
+    if (anyScreen)
+    {
+        for (int y = 0; y < h; y++)
+        {
+            int dist = h;
+            for (int r = 0; r < h; r++)
+            {
+                if (screenRow[static_cast<size_t>(r)] && std::abs(y - r) < dist)
+                {
+                    dist = std::abs(y - r);
+                }
+            }
+            const float t = static_cast<float>(dist) / (0.055f * static_cast<float>(length));
+            screenPrior[static_cast<size_t>(y)] = std::max(expf(-t * t), 0.10f);
+        }
+    }
+    else
+    {
+        screenPrior = cabinPrior;
+    }
+    const int endBand = std::max(3, static_cast<int>(static_cast<float>(length) * 0.17f + 0.5f));
+    std::vector<float> endZone(static_cast<size_t>(h), 0.0f);
+    for (int y = y0; y <= y1; y++)
+    {
+        endZone[static_cast<size_t>(y)] = (y < y0 + endBand || y > y1 - endBand) ? 1.0f : 0.0f;
+    }
+    const float centreX = 0.5f * static_cast<float>(x0 + x1);
+    std::vector<float> rowHalf(static_cast<size_t>(h), 1.0f);
+    for (int y = y0; y <= y1; y++)
+    {
+        if (map.mRowRight[static_cast<size_t>(y)] >= map.mRowLeft[static_cast<size_t>(y)])
+        {
+            rowHalf[static_cast<size_t>(y)] =
+                std::max(1.0f, static_cast<float>(map.mRowRight[static_cast<size_t>(y)] -
+                                                  map.mRowLeft[static_cast<size_t>(y)] + 2) * 0.5f);
+        }
+    }
+    // Texture: a smooth panel (glass, a painted roof) against a ribbed bed or a dithered edge; and the local
+    // contrast (luminance minus the darkest pixel in a 9x9 window) that says whether a pixel is a lit element.
+    std::vector<float> smooth(count, 0.0f), contrast(count, 0.0f);
+    for (int y = y0; y <= y1; y++)
+    {
+        for (int x = x0; x <= x1; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!opaque[at])
+            {
+                continue;
+            }
+            float s1 = 0.0f, s2 = 0.0f, wsum = 0.0f;
+            for (int dy = -1; dy <= 1; dy++)
+            {
+                const int ny = y + dy;
+                if (ny < 0 || ny >= h)
+                {
+                    continue;
+                }
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    const int nx = x + dx;
+                    if (nx < 0 || nx >= w)
+                    {
+                        continue;
+                    }
+                    const size_t n = static_cast<size_t>(ny) * w + nx;
+                    if (!opaque[n])
+                    {
+                        continue;
+                    }
+                    s1 += lum[n];
+                    s2 += lum[n] * lum[n];
+                    wsum += 1.0f;
+                }
+            }
+            const float lm = wsum > 0.0f ? s1 / wsum : lum[at];
+            const float lv = wsum > 0.0f ? s2 / wsum - lm * lm : 0.0f;
+            const float lstd = std::sqrt(std::max(lv, 0.0f));
+            const float lLeft = (x > 0 && opaque[at - 1]) ? lum[at - 1] : 0.0f;
+            const float lRight = (x + 1 < w && opaque[at + 1]) ? lum[at + 1] : 0.0f;
+            const float lUp = (y > 0 && opaque[at - w]) ? lum[at - w] : 0.0f;
+            const float lDown = (y + 1 < h && opaque[at + w]) ? lum[at + w] : 0.0f;
+            const float gx = lLeft - lRight;
+            const float gy = lUp - lDown;
+            const float grad = std::sqrt(gx * gx + gy * gy);
+            smooth[at] = expf(-(lstd / 0.12f) * (lstd / 0.12f)) * expf(-(grad / 0.22f) * (grad / 0.22f));
+            float lo = 1.0f;
+            for (int dy = -4; dy <= 4; dy++)
+            {
+                int ny = y + dy;
+                ny = ny < 0 ? 0 : (ny >= h ? h - 1 : ny);
+                for (int dx = -4; dx <= 4; dx++)
+                {
+                    int nx = x + dx;
+                    nx = nx < 0 ? 0 : (nx >= w ? w - 1 : nx);
+                    const size_t n = static_cast<size_t>(ny) * w + nx;
+                    const float v = opaque[n] ? lum[n] : 1.0f;
+                    if (v < lo)
+                    {
+                        lo = v;
+                    }
+                }
+            }
+            contrast[at] = std::min(1.0f, std::max(0.0f, lum[at] - lo));
+        }
+    }
+    // Unary scores of the eight materials.
+    std::vector<float> data(count * kCarMatCount, 0.0f);
+    const float baseR = br;
+    for (int y = y0; y <= y1; y++)
+    {
+        const float screenRowPrior = screenPrior[static_cast<size_t>(y)];
+        const float cabinRowPrior = cabinPrior[static_cast<size_t>(y)];
+        const float endRow = endZone[static_cast<size_t>(y)];
+        for (int x = x0; x <= x1; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            if (!opaque[at])
+            {
+                continue;
+            }
+            const float r = PixelR(pixels[at]), g = PixelG(pixels[at]), b = PixelB(pixels[at]);
+            const float l = lum[at], s = sat[at], cd = cdist[at], rel = ratio[at];
+            const float nsat = s / baseSat;
+            const float absX = std::fabs((static_cast<float>(x) - centreX) / rowHalf[static_cast<size_t>(y)]);
+            float glassPrior = screenRowPrior;
+            if (roofRow[static_cast<size_t>(y)])
+            {
+                const float flank = CarMatRamp(absX, 0.45f, 0.62f) * (1.0f - CarMatRamp(absX, 0.80f, 0.95f));
+                glassPrior = std::max(glassPrior, flank);
+            }
+            if (map.mCanopy)
+            {
+                glassPrior = std::max(glassPrior, cabinRowPrior);
+            }
+            const float edge = map.mNearEdge[at] ? 1.0f : 0.0f;
+
+            // paint: a neutral paint (white / silver, base saturation below 0.30) is told by chroma alone — its
+            // shade can be a blue-grey more saturated than the lit paint
+            float sp = expf(-(cd / 0.11f) * (cd / 0.11f));
+            sp *= CarMatWindow(rel, 0.42f, 2.60f, 0.12f, 0.8f);
+            sp *= baseSat < 0.30f ? 1.0f : CarMatRamp(nsat, 0.45f, 0.75f);
+            sp *= CarMatRamp(l, 0.04f, 0.10f);
+
+            // glass: neutral and dark (relative to the paint), cooler than the paint (a blue reflection), or a
+            // bright neutral reflection inside the cabin rows
+            const float neutralG = 1.0f - 0.85f * CarMatRamp(nsat, 0.68f, 1.02f);
+            const float cool = CarMatRamp((b - r) - std::max(0.0f, baseB - baseR), 0.0f, 0.08f);
+            const float darkGl = neutralG * CarMatWindow(rel, 0.12f, 0.95f, 0.08f, 0.30f) * glassPrior;
+            const float coolGl = cool * (1.0f - 0.9f * CarMatRamp(s, 0.30f, 0.45f)) *
+                                 CarMatWindow(rel, 0.15f, 2.70f, 0.08f, 0.50f) *
+                                 (0.35f + 0.65f * screenRowPrior);
+            const float brightGl =
+                neutralG * CarMatWindow(rel, 0.50f, 2.50f, 0.20f, 0.70f) * screenRowPrior * 0.85f;
+            const float notPaintHue =
+                baseSat < 0.30f ? 1.0f : (1.0f - 0.85f * expf(-(cd / 0.12f) * (cd / 0.12f)));
+            float gl = std::max(std::max(darkGl, coolGl), brightGl) * (1.0f - 0.65f * sp) * notPaintHue;
+            gl = gl < 0.0f ? 0.0f : (gl > 1.0f ? 1.0f : gl);
+            gl *= 0.25f + 0.75f * smooth[at];
+            gl *= 1.0f + 0.7f * glassPrior * neutralG;
+
+            // chrome, trim, dark
+            float ch = expf(-(s / 0.20f) * (s / 0.20f));
+            ch *= CarMatRamp(rel, 1.05f, 1.55f) * (1.0f - 0.85f * sp) * CarMatRamp(l, 0.42f, 0.62f);
+            ch *= 1.0f - 0.35f * glassPrior;
+
+            float tr = expf(-(s / 0.28f) * (s / 0.28f));
+            tr *= CarMatWindow(rel, 0.25f, 1.15f, 0.15f, 0.4f) * (1.0f - 0.85f * sp) * (1.0f - 0.45f * glassPrior);
+
+            float dk = 1.0f - CarMatRamp(rel, 0.45f, 0.72f);
+            dk = std::max(dk, 1.0f - CarMatRamp(l, 0.07f, 0.14f));
+            dk *= 1.0f - 0.5f * CarMatRamp(sp, 0.3f, 0.8f);
+            dk *= 1.0f - 0.45f * glassPrior * neutralG;
+
+            // lamps: a white/cream lens (neutral and bright), a warm amber/red one, and the cool emergency bar
+            float lw = CarMatRamp(l, 0.55f, 0.78f) * (1.0f - CarMatRamp(s, 0.20f, 0.35f)) *
+                       CarMatRamp(contrast[at], 0.12f, 0.34f);
+            lw *= (1.0f - 0.95f * sp) * (0.15f + 0.85f * endRow);
+            const float warmBase = CarMatRamp(s, 0.28f, 0.45f) * CarMatRamp(r - b, 0.10f, 0.22f);
+            float lww = warmBase * CarMatRamp(l, 0.40f, 0.60f) * CarMatRamp(contrast[at], 0.08f, 0.28f);
+            lww *= (1.0f - 0.95f * sp) * (0.15f + 0.85f * endRow);
+            float lc = CarMatRamp(b - r, 0.16f, 0.32f) * CarMatRamp(s, 0.32f, 0.50f) *
+                       CarMatRamp(l, 0.25f, 0.45f);
+            lc *= CarMatRamp(contrast[at], 0.08f, 0.25f) * (1.0f - 0.85f * sp) * (0.4f + 0.6f * endRow);
+
+            // the outline ring is never glass and never a lamp
+            gl *= 1.0f - 0.95f * edge;
+            lw *= 1.0f - 0.95f * edge;
+            lww *= 1.0f - 0.95f * edge;
+            lc *= 1.0f - 0.95f * edge;
+
+            float scores[kCarMatCount] = {sp, gl, ch, tr, dk, lw, lww, lc};
+            float total = 0.0f;
+            for (int k = 0; k < kCarMatCount; k++)
+            {
+                scores[k] = std::min(1.0f, std::max(0.0f, scores[k]));
+                total += scores[k];
+            }
+            if (total > 1e-5f)
+            {
+                for (int k = 0; k < kCarMatCount; k++)
+                {
+                    data[at * kCarMatCount + static_cast<size_t>(k)] = scores[k] / total;
+                }
+            }
+            else
+            {
+                for (int k = 0; k < kCarMatCount; k++)
+                {
+                    data[at * kCarMatCount + static_cast<size_t>(k)] = 1.0f / static_cast<float>(kCarMatCount);
+                }
+            }
+        }
+    }
+    // Bilateral mean-field relaxation: the neighbours (a 5x5 window) vote for their own material with a weight from
+    // their colour similarity, four passes.
+    std::vector<float> logData(count * kCarMatCount, 0.0f);
+    for (size_t at = 0; at < count; at++)
+    {
+        for (int k = 0; k < kCarMatCount; k++)
+        {
+            logData[at * kCarMatCount + static_cast<size_t>(k)] =
+                logf(std::max(data[at * kCarMatCount + static_cast<size_t>(k)], 1e-4f));
+        }
+    }
+    std::vector<float> prob = data;
+    std::vector<float> num(count * kCarMatCount, 0.0f), den(count, 0.0f);
+    const float sigma2 = 2.0f * 0.16f * 0.16f;
+    const float spatial2 = 2.0f * 1.15f * 1.15f;
+    for (int iteration = 0; iteration < 4; iteration++)
+    {
+        std::fill(num.begin(), num.end(), 0.0f);
+        std::fill(den.begin(), den.end(), 0.0f);
+        for (int dy = -2; dy <= 2; dy++)
+        {
+            for (int dx = -2; dx <= 2; dx++)
+            {
+                if (dy == 0 && dx == 0)
+                {
+                    continue;
+                }
+                const float spatial = expf(-static_cast<float>(dy * dy + dx * dx) / spatial2);
+                for (int y = y0; y <= y1; y++)
+                {
+                    const int ny = y + dy;
+                    if (ny < y0 || ny > y1)
+                    {
+                        continue;
+                    }
+                    for (int x = x0; x <= x1; x++)
+                    {
+                        const int nx = x + dx;
+                        if (nx < x0 || nx > x1)
+                        {
+                            continue;
+                        }
+                        const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+                        if (!opaque[at])
+                        {
+                            continue;
+                        }
+                        const size_t nat = static_cast<size_t>(ny) * static_cast<size_t>(w) + static_cast<size_t>(nx);
+                        if (!opaque[nat])
+                        {
+                            continue;
+                        }
+                        const float dr = PixelR(pixels[at]) - PixelR(pixels[nat]);
+                        const float dg = PixelG(pixels[at]) - PixelG(pixels[nat]);
+                        const float db = PixelB(pixels[at]) - PixelB(pixels[nat]);
+                        const float wgt = spatial * expf(-(dr * dr + dg * dg + db * db) / sigma2);
+                        den[at] += wgt;
+                        for (int k = 0; k < kCarMatCount; k++)
+                        {
+                            num[at * kCarMatCount + static_cast<size_t>(k)] +=
+                                wgt * prob[nat * kCarMatCount + static_cast<size_t>(k)];
+                        }
+                    }
+                }
+            }
+        }
+        for (size_t at = 0; at < count; at++)
+        {
+            if (!opaque[at])
+            {
+                for (int k = 0; k < kCarMatCount; k++)
+                {
+                    prob[at * kCarMatCount + static_cast<size_t>(k)] = 0.0f;
+                }
+                continue;
+            }
+            const float inv = den[at] > 1e-6f ? 1.0f / den[at] : 0.0f;
+            float logits[kCarMatCount];
+            float top = -1e30f;
+            for (int k = 0; k < kCarMatCount; k++)
+            {
+                logits[k] = logData[at * kCarMatCount + static_cast<size_t>(k)] +
+                            2.2f * num[at * kCarMatCount + static_cast<size_t>(k)] * inv;
+                if (logits[k] > top)
+                {
+                    top = logits[k];
+                }
+            }
+            float sum = 0.0f;
+            for (int k = 0; k < kCarMatCount; k++)
+            {
+                logits[k] = expf(logits[k] - top);
+                sum += logits[k];
+            }
+            const float norm = sum > 1e-6f ? 1.0f / sum : 1.0f / static_cast<float>(kCarMatCount);
+            for (int k = 0; k < kCarMatCount; k++)
+            {
+                prob[at * kCarMatCount + static_cast<size_t>(k)] = logits[k] * norm;
+            }
+        }
+    }
+    map.mProb.swap(prob);
+    for (size_t at = 0; at < count; at++)
+    {
+        if (!opaque[at])
+        {
+            map.mLabel[at] = 255;
+            continue;
+        }
+        int best = 0;
+        float bestP = -1.0f;
+        for (int k = 0; k < kCarMatCount; k++)
+        {
+            const float v = map.mProb[at * kCarMatCount + static_cast<size_t>(k)];
+            if (v > bestP)
+            {
+                bestP = v;
+                best = k;
+            }
+        }
+        map.mLabel[at] = static_cast<unsigned char>(best);
+    }
+}
+
+// The part colours of one sprite, sampled per material class (turn 384). `mHas[]` is false where the sprite had no
+// pixel of that material; the slots are the CarColourSlot order: 0 paint, 1 trim/dark (trim, underbody, glass), 2
+// chrome, 3 tail lamp, 4 tyre rubber, 5 rim (derived by the caller), 6 headlamp lens, 7 bumper.
+struct CarPartColours
+{
+    float mColour[8][3];
+    bool mHas[8];
+};
+
+static void SampleCarPartColours(const std::vector<unsigned int>& pixels, const CarMaterialMap& map,
+                                 const float base[3], float shade, CarPartColours* pOut)
+{
+    const size_t count = pixels.size();
+    for (int s = 0; s < 8; s++)
+    {
+        pOut->mHas[s] = false;
+        pOut->mColour[s][0] = pOut->mColour[s][1] = pOut->mColour[s][2] = 0.0f;
+    }
+    pOut->mHas[0] = true;
+    pOut->mColour[0][0] = base[0] * shade;
+    pOut->mColour[0][1] = base[1] * shade;
+    pOut->mColour[0][2] = base[2] * shade;
+    const int w = map.mW;
+    const int y0 = map.mY0, y1 = map.mY1;
+    const int length = y1 - y0 + 1;
+    const float paintLum = std::max(0.05f, 0.299f * base[0] + 0.587f * base[1] + 0.114f * base[2]);
+    // The art's first row is the car's rear and its last row the front (the sprite quad's uv 0 is the left-rear
+    // corner): the lamp zones are the first and last 28 % of the body rows, the bumpers the first and last 12 %.
+    const int lampBand = std::max(3, static_cast<int>(static_cast<float>(length) * 0.28f + 0.5f));
+    const int bumpBand = std::max(3, static_cast<int>(static_cast<float>(length) * 0.12f + 0.5f));
+    const auto rowOf = [w](size_t at) { return static_cast<int>(at / static_cast<size_t>(w)); };
+    const auto colOf = [w](size_t at) { return static_cast<int>(at % static_cast<size_t>(w)); };
+    const auto pixelSat = [&](size_t at) -> float
+    {
+        const unsigned int px = pixels[at];
+        const float r = PixelR(px), g = PixelG(px), b = PixelB(px);
+        const float hi = std::max(r, std::max(g, b));
+        const float lo = std::min(r, std::min(g, b));
+        return hi > 1e-4f ? (hi - lo) / hi : 0.0f;
+    };
+    // The lens class weights: every pass below picks the lens classes it accepts (a cop car's blue bar does not
+    // decide the tail lamp while a red or amber lens is there) and whether the pixel has to sit in that end zone.
+    const auto lensWeight = [&](size_t at, bool warm, bool white, bool cool) -> float
+    {
+        const unsigned char label = map.mLabel[at];
+        float weight = 0.0f;
+        if (warm && label == kCarMatLampWarm)
+        {
+            weight += CarMatProb(map, kCarMatLampWarm, at);
+        }
+        if (white && label == kCarMatLampWhite)
+        {
+            weight += CarMatProb(map, kCarMatLampWhite, at);
+        }
+        if (cool && label == kCarMatLampCool)
+        {
+            weight += CarMatProb(map, kCarMatLampCool, at);
+        }
+        return weight;
+    };
+    const auto endLensWeight = [&](size_t at, bool rear, bool warm, bool white, bool cool) -> float
+    {
+        const int y = rowOf(at);
+        if (rear ? (y > y0 + lampBand - 1) : (y < y1 - lampBand + 1))
+        {
+            return 0.0f;
+        }
+        return lensWeight(at, warm, white, cool);
+    };
+    float colour[3];
+    // 1 the dark parts (trim, underbody): the trim and dark classes together; the classes' own soft weights where
+    // no pixel has either as its dominant material.
+    {
+        bool have = false;
+        for (int pass = 0; pass < 2 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                const unsigned char label = map.mLabel[at];
+                const float p = CarMatProb(map, kCarMatTrim, at) + CarMatProb(map, kCarMatDark, at);
+                if (pass == 0)
+                {
+                    return (label == kCarMatTrim || label == kCarMatDark) ? p : 0.0f;
+                }
+                return std::max(0.0f, p - 0.2f);
+            };
+            have = CarWeightedColour(pixels, count, weight, 8, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[1] = true;
+            memcpy(pOut->mColour[1], colour, sizeof(colour));
+        }
+    }
+    // 2 chrome: the bright neutral class (a white lens as a weak second); where the sprite has no chrome at all — a
+    // pale van whose every bright pixel is paint — the lit paint: the paint pixels above the paint's own brightness.
+    {
+        bool have = false;
+        for (int pass = 0; pass < 3 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                const unsigned char label = map.mLabel[at];
+                if (pass == 0)
+                {
+                    if (label == kCarMatChrome)
+                    {
+                        return CarMatProb(map, kCarMatChrome, at);
+                    }
+                    return label == kCarMatLampWhite ? 0.5f * CarMatProb(map, kCarMatLampWhite, at) : 0.0f;
+                }
+                if (pass == 1)
+                {
+                    const float p = CarMatProb(map, kCarMatChrome, at) + 0.5f * CarMatProb(map, kCarMatLampWhite, at);
+                    return std::max(0.0f, p - 0.2f);
+                }
+                if (label != kCarMatPaint)
+                {
+                    return 0.0f;
+                }
+                return CarMatProb(map, kCarMatPaint, at) *
+                       CarMatRamp(PixelLum(pixels[at]) / paintLum, 1.02f, 1.30f);
+            };
+            have = CarWeightedColour(pixels, count, weight, 8, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[2] = true;
+            memcpy(pOut->mColour[2], colour, sizeof(colour));
+        }
+    }
+    // 3 the tail lamp: the lens pixels at the rear end of the art — a warm (red / amber) lens first, a white reverse
+    // light only when the rear has no warm one, then a warm lens from anywhere on the sprite. The cop bar's blue
+    // never decides a lamp colour (the caller's reddest-of-the-rear-band sample stands in when nothing is found).
+    {
+        bool have = false;
+        for (int pass = 0; pass < 3 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                switch (pass)
+                {
+                case 0:
+                    return endLensWeight(at, true, true, false, false);
+                case 1:
+                    return endLensWeight(at, true, true, true, false);
+                default:
+                    return lensWeight(at, true, false, false);
+                }
+            };
+            have = CarWeightedColour(pixels, count, weight, 3, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[3] = true;
+            memcpy(pOut->mColour[3], colour, sizeof(colour));
+        }
+    }
+    // 4 the tyre rubber: the dark class, neutral, inside the side bands of the silhouette (the wheels the art drew);
+    // the neutral dark anywhere, then the dark class' soft weight, as fallbacks.
+    {
+        bool have = false;
+        for (int pass = 0; pass < 3 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                const unsigned char label = map.mLabel[at];
+                const float p = CarMatProb(map, kCarMatDark, at);
+                if (pass == 2)
+                {
+                    return std::max(0.0f, p - 0.2f);
+                }
+                if (label != kCarMatDark || pixelSat(at) >= 0.35f)
+                {
+                    return 0.0f;
+                }
+                if (pass == 1)
+                {
+                    return p;
+                }
+                const int y = rowOf(at), x = colOf(at);
+                const int left = map.mRowLeft[static_cast<size_t>(y)];
+                const int right = map.mRowRight[static_cast<size_t>(y)];
+                const float band = 0.18f * static_cast<float>(right - left) + 1.0f;
+                if (static_cast<float>(x) > static_cast<float>(left) + band &&
+                    static_cast<float>(x) < static_cast<float>(right) - band)
+                {
+                    return 0.0f;
+                }
+                return p;
+            };
+            have = CarWeightedColour(pixels, count, weight, 6, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[4] = true;
+            memcpy(pOut->mColour[4], colour, sizeof(colour));
+        }
+    }
+    // 6 the headlamp lens: a white or warm lens at the front end of the art, then a white lens from anywhere on the
+    // sprite — a warm lens from the rear never passes for a headlamp, and the emergency bar's blue lens never does
+    {
+        bool have = false;
+        for (int pass = 0; pass < 2 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                return pass == 0 ? endLensWeight(at, false, true, true, false) : lensWeight(at, false, true, false);
+            };
+            have = CarWeightedColour(pixels, count, weight, 3, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[6] = true;
+            memcpy(pOut->mColour[6], colour, sizeof(colour));
+        }
+    }
+    // 7 the bumpers: the trim and chrome classes in the end zones of the art, dark as a second resort, the sprite's
+    // trim and chrome anywhere as a last one
+    {
+        bool have = false;
+        for (int pass = 0; pass < 3 && !have; pass++)
+        {
+            const auto weight = [&](size_t at) -> float
+            {
+                const unsigned char label = map.mLabel[at];
+                const int y = rowOf(at);
+                const bool inEnd = y < y0 + bumpBand || y > y1 - bumpBand + 1;
+                if (pass < 2 && !inEnd)
+                {
+                    return 0.0f;
+                }
+                if (label == kCarMatTrim)
+                {
+                    return CarMatProb(map, kCarMatTrim, at);
+                }
+                if (label == kCarMatChrome)
+                {
+                    return CarMatProb(map, kCarMatChrome, at);
+                }
+                if (pass == 1 && label == kCarMatDark)
+                {
+                    return CarMatProb(map, kCarMatDark, at);
+                }
+                return 0.0f;
+            };
+            have = CarWeightedColour(pixels, count, weight, 8, colour);
+        }
+        if (have)
+        {
+            pOut->mHas[7] = true;
+            memcpy(pOut->mColour[7], colour, sizeof(colour));
+        }
+    }
+}
+
 // Processes the sprite's pixels in place and returns the sampled paint base. `REG2_3D_CARPAINT=0` leaves the pixels
 // as the game drew them (A/B switch) but still returns the sampled paint colour. `roofOut` (optional) is the flat
-// roof colour: the mean of a small patch in the middle of the sprite's own roof band (all zeros when the band was
-// not found: the sheet then paints the roof with the body's lacquer).
+// roof colour: the paint-class weighted median of a small patch in the middle of the sprite's own roof band (all
+// zeros when the band was not found: the sheet then paints the roof with the body's lacquer). `pParts` (optional)
+// receives the part colours the material model sampled.
 static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int h, float paintOut[3],
-                                  std::vector<unsigned int>* pClass = nullptr, float roofOut[3] = nullptr)
+                                  std::vector<unsigned int>* pClass = nullptr, float roofOut[3] = nullptr,
+                                  CarPartColours* pParts = nullptr)
 {
     static const bool sPaintOff = [] {
         const char* pText = getenv("REG2_3D_CARPAINT");
@@ -2601,8 +3560,6 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
     std::vector<CarSample> all;
     all.reserve(count);
-    std::vector<size_t> positions;
-    positions.reserve(count);
     for (size_t i = 0; i < count; i++)
     {
         const unsigned int colour = pixels[i];
@@ -2616,7 +3573,6 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         sample.mB = PixelB(colour);
         sample.mLum = PixelLum(colour);
         all.push_back(sample);
-        positions.push_back(i);
     }
     if (all.size() < 16)
     {
@@ -2748,72 +3704,70 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         }
     };
     refinePaint(base);
+    // Turn 384: the per-pixel material model scores every pixel against this paint base and lets the neighbours
+    // vote; the paint base is then refined to the weighted median of the pixels the model calls paint — glass,
+    // chrome, lamps and trim the k-means cluster median absorbed on some cars no longer pull the lacquer.
+    CarMaterialMap mat;
+    BuildCarMaterialMap(pixels, w, h, base, &mat);
+    {
+        float refined[3];
+        const auto paintWeight = [&](size_t at) -> float
+        {
+            return mat.mLabel[at] == kCarMatPaint ? CarMatProb(mat, kCarMatPaint, at) : 0.0f;
+        };
+        if (CarWeightedColour(pixels, count, paintWeight, 8, refined))
+        {
+            base[0] = refined[0];
+            base[1] = refined[1];
+            base[2] = refined[2];
+        }
+    }
     paintOut[0] = base[0] * shade;
     paintOut[1] = base[1] * shade;
     paintOut[2] = base[2] * shade;
-    if (getenv("REG2_3D_CARPAINTDBG"))
-    {
-        fprintf(stderr, "[carpaint] %dx%d paint %.3f %.3f %.3f (lum %.3f) opaque %zu, %s\n", w, h, base[0], base[1],
-                base[2], 0.299f * base[0] + 0.587f * base[1] + 0.114f * base[2], all.size(),
-                sPaintOff ? "raw (switch)" : "normalized");
-    }
     const float baseLum = std::max(0.08f, 0.299f * base[0] + 0.587f * base[1] + 0.114f * base[2]);
-    const float baseSum = std::max(1e-4f, base[0] + base[1] + base[2]);
-    const float br = base[0] / baseSum, bg = base[1] / baseSum, bb2 = base[2] / baseSum;
     const float baseMax = std::max(base[0], std::max(base[1], base[2]));
     const float baseMin = std::min(base[0], std::min(base[1], base[2]));
     const float baseSat = baseMax > 1e-4f ? (baseMax - baseMin) / baseMax : 0.0f;
-    // The per-pixel class map the shader reads: R = glass, G = paint, A = opaque. It is what makes the model's
-    // screens follow the sprite's own pixels instead of the rectangular bands the mesh was built from.
+    {
+        if (getenv("REG2_3D_CARPAINTDBG"))
+        {
+            int classes[kCarMatCount] = {};
+            for (size_t at = 0; at < count; at++)
+            {
+                const unsigned char label = mat.mLabel[at];
+                if (label < kCarMatCount)
+                {
+                    classes[label]++;
+                }
+            }
+            fprintf(stderr,
+                    "[carpaint] %dx%d paint %.3f %.3f %.3f (lum %.3f) opaque %zu, %s, classes paint %d glass %d chrome "
+                    "%d trim %d dark %d lamp %d/%d/%d\n",
+                    w, h, base[0], base[1], base[2], 0.299f * base[0] + 0.587f * base[1] + 0.114f * base[2],
+                    all.size(), sPaintOff ? "raw (switch)" : "normalized", classes[kCarMatPaint],
+                    classes[kCarMatGlass], classes[kCarMatChrome], classes[kCarMatTrim], classes[kCarMatDark],
+                    classes[kCarMatLampWhite], classes[kCarMatLampWarm], classes[kCarMatLampCool]);
+        }
+    }
+    // The per-pixel class map the shader reads: R = glass weight, G = paint weight, B = dominant material (class
+    // id * 36, so 0 paint, 36 glass, 72 chrome, 108 trim, 144 dark, 180/216/252 the lenses), A = opaque. It is what
+    // makes the model's screens follow the sprite's own pixels instead of the rectangular bands the mesh was built
+    // from, and the soft paint weight what the old-paths lacquer blends by.
     if (pClass)
     {
         pClass->assign(count, 0u);
-        for (int y = 0; y < h; y++)
+        for (size_t at = 0; at < count; at++)
         {
-            for (int x = 0; x < w; x++)
+            const unsigned int colour = pixels[at];
+            if ((colour >> 24) == 0u)
             {
-                const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-                const unsigned int colour = pixels[at];
-                if ((colour >> 24) == 0u)
-                {
-                    continue;
-                }
-                bool nearEdge = false;
-                for (int dy = -1; dy <= 1 && !nearEdge; dy++)
-                {
-                    const int ny = y + dy;
-                    for (int dx = -1; dx <= 1; dx++)
-                    {
-                        const int nx = x + dx;
-                        if (nx < 0 || nx >= w || ny < 0 || ny >= h)
-                        {
-                            nearEdge = true;
-                            break;
-                        }
-                        const size_t n = static_cast<size_t>(ny) * static_cast<size_t>(w) +
-                                         static_cast<size_t>(nx);
-                        if ((pixels[n] >> 24) == 0u)
-                        {
-                            nearEdge = true;
-                            break;
-                        }
-                    }
-                }
-                const float r = PixelR(colour), g = PixelG(colour), b = PixelB(colour);
-                const float lum = PixelLum(colour);
-                const float sum = std::max(1e-4f, r + g + b);
-                const float dr = r / sum - br, dg = g / sum - bg, db = b / sum - bb2;
-                const float chromaDistance = std::sqrt(dr * dr + dg * dg + db * db);
-                const float ratio = lum / baseLum;
-                const float maxC = std::max(r, std::max(g, b));
-                const float minC = std::min(r, std::min(g, b));
-                const float sat = maxC > 1e-4f ? (maxC - minC) / maxC : 0.0f;
-                const bool paintLike = !nearEdge && chromaDistance < 0.13f && ratio > 0.42f && ratio < 2.05f &&
-                                       lum > 0.06f && sat >= baseSat * 0.60f;
-                const bool glassLike = !nearEdge && !paintLike && lum < baseLum * 1.60f && sat < baseSat * 0.65f;
-                (*pClass)[at] = PackRGB(glassLike ? 1.0f : 0.0f, paintLike ? 1.0f : 0.0f, 0.0f,
-                                        colour & 0xFF000000u);
+                continue;
             }
+            const float glass = CarMatProb(mat, kCarMatGlass, at);
+            const float paint = CarMatProb(mat, kCarMatPaint, at);
+            const float cls = mat.mLabel[at] == 255 ? 0.0f : static_cast<float>(mat.mLabel[at]) * 36.0f / 255.0f;
+            (*pClass)[at] = PackRGB(glass, paint, cls, colour & 0xFF000000u);
         }
     }
     if (sPaintOff)
@@ -2824,98 +3778,81 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     // patch in the middle of the sprite's roof band. The sprite draws the roof across the whole body width with the
     // artist's shading, highlights and stripes; stretched over the 3D roof that picture read as patches (and on a
     // dark canopy the flattened lacquer turned the roof body-coloured). One colour out of the roof band's middle —
-    // the same lacquer shade as the flat paint — wears as a clean panel under the level's light. The roof rows are
-    // the gap between the runs of glass rows in the middle third of the class map: the first run is the windscreen,
-    // the last the rear window; a canopy (one run for the whole cabin: the Minx, the Stinger) gives its middle.
+    // the same lacquer shade as the flat paint — wears as a clean panel under the level's light. Turn 384: the
+    // colour is the paint-class weighted median of the patch (the canopy's glass-class pixels instead), so a roof
+    // sign, a light bar, a stripe or a rack painted in the middle of the band no longer pulls the roof's colour.
     float roofRgb[3] = {0.0f, 0.0f, 0.0f};
-    int roofDbg[5] = {0, 0, 0, 0, 0};
-    if (pClass && pClass->size() == count)
+    int roofDbg[5] = {mat.mRoofTop, mat.mRoofBottom, mat.mRuns, 0, 0};
+    if (mat.mRoofTop >= 0 && mat.mRoofBottom > mat.mRoofTop)
     {
-        std::vector<unsigned char> rowGlass(static_cast<size_t>(h), 0);
-        const int gx0 = w / 3;
-        const int gx1 = w - w / 3;
-        const int need = std::max(2, (gx1 - gx0 + 5) / 6);
-        for (int y = 1; y < h - 1; y++)
+        const int band = mat.mRoofBottom - mat.mRoofTop + 1;
+        const int r0 = mat.mRoofTop + band / 4;
+        const int r1 = mat.mRoofBottom - band / 4;
+        int left = w, right = -1;
+        for (int y = r0; y <= r1; y++)
         {
-            int glass = 0;
-            for (int x = gx0; x < gx1; x++)
+            for (int x = 0; x < w; x++)
             {
-                const unsigned int cls = (*pClass)[static_cast<size_t>(y) * static_cast<size_t>(w) +
-                                                   static_cast<size_t>(x)];
-                if ((cls >> 24) != 0u && (cls & 0xFFu) > 127u)
+                if ((pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] >> 24) != 0u)
                 {
-                    glass++;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
                 }
             }
-            rowGlass[static_cast<size_t>(y)] = glass >= need ? 1 : 0;
         }
-        // A glass run has to be a screen's worth of rows: a single stray glass-classified row at the canvas edge
-        // (the Minx's bright bumper line) is not a window and would cut the canopy's one run in two.
-        const int runMin = std::max(2, h / 16);
-        int firstEnd = -1, lastStart = -1, runStart = -1, runs = 0, spanStart = -1, spanEnd = -1;
-        for (int y = 1; y <= h; y++)
+        roofDbg[3] = left;
+        roofDbg[4] = right;
+        if (right > left)
         {
-            const bool on = y < h - 1 && rowGlass[static_cast<size_t>(y)] != 0;
-            if (on && runStart < 0)
-            {
-                runStart = y;
-            }
-            else if (!on && runStart >= 0)
-            {
-                const int runEnd = y - 1;
-                if (runEnd - runStart + 1 >= runMin)
-                {
-                    if (runs == 0)
-                    {
-                        firstEnd = runEnd;
-                        spanStart = runStart;
-                    }
-                    lastStart = runStart;
-                    spanEnd = runEnd;
-                    runs++;
-                }
-                runStart = -1;
-            }
-        }
-        int roofTop = -1, roofBottom = -1;
-        if (runs >= 2 && lastStart - firstEnd >= 2)
-        {
-            roofTop = firstEnd + 1;
-            roofBottom = lastStart - 1;
-        }
-        else if (runs >= 1 && spanEnd - spanStart >= 7)
-        {
-            const int span = spanEnd - spanStart + 1;
-            roofTop = spanStart + static_cast<int>(static_cast<float>(span) * 0.28f);
-            roofBottom = spanEnd - static_cast<int>(static_cast<float>(span) * 0.28f);
-        }
-        roofDbg[2] = runs;
-        if (roofTop >= 0 && roofBottom > roofTop)
-        {
-            roofDbg[0] = roofTop;
-            roofDbg[1] = roofBottom;
-            const int band = roofBottom - roofTop + 1;
-            const int r0 = roofTop + band / 4;
-            const int r1 = roofBottom - band / 4;
-            int left = w, right = -1;
+            // A fifth of the body's width either side of its centre line: a patch, not the whole roof.
+            const float centre = 0.5f * static_cast<float>(left + right);
+            const float reach = std::max(1.0f, 0.20f * static_cast<float>(right - left + 1));
+            int opaquePatch = 0;
             for (int y = r0; y <= r1; y++)
             {
                 for (int x = 0; x < w; x++)
                 {
-                    if ((pixels[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] >> 24) != 0u)
+                    if (std::fabs(static_cast<float>(x) - centre) > reach)
                     {
-                        if (x < left) left = x;
-                        if (x > right) right = x;
+                        continue;
+                    }
+                    if (mat.mLabel[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] != 255)
+                    {
+                        opaquePatch++;
                     }
                 }
             }
-            roofDbg[3] = left;
-            roofDbg[4] = right;
-            if (right > left)
+            const auto patchWeight = [&](size_t at) -> float
             {
-                // A fifth of the body's width either side of its centre line: a patch, not the whole roof.
-                const float centre = 0.5f * static_cast<float>(left + right);
-                const float reach = std::max(1.0f, 0.20f * static_cast<float>(right - left + 1));
+                const int x = static_cast<int>(at % static_cast<size_t>(w));
+                const int y = static_cast<int>(at / static_cast<size_t>(w));
+                if (y < r0 || y > r1 || std::fabs(static_cast<float>(x) - centre) > reach || mat.mLabel[at] == 255)
+                {
+                    return 0.0f;
+                }
+                const float paint = CarMatProb(mat, kCarMatPaint, at);
+                if (!mat.mCanopy)
+                {
+                    return paint >= 0.5f ? paint : 0.0f;
+                }
+                const float glass = CarMatProb(mat, kCarMatGlass, at);
+                return (paint + glass) >= 0.5f ? (paint + glass) : 0.0f;
+            };
+            float roofSample[3];
+            int used = 0;
+            bool haveSample = CarWeightedColour(pixels, count, patchWeight, 4, roofSample, &used);
+            if (haveSample && used * 4 < opaquePatch)
+            {
+                haveSample = false;
+            }
+            if (haveSample)
+            {
+                roofRgb[0] = roofSample[0] * shade;
+                roofRgb[1] = roofSample[1] * shade;
+                roofRgb[2] = roofSample[2] * shade;
+            }
+            else
+            {
                 float acc[3] = {0.0f, 0.0f, 0.0f};
                 float total = 0.0f;
                 for (int y = r0; y <= r1; y++)
@@ -2958,6 +3895,24 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         fprintf(stderr, "[carpaint] roof %.3f %.3f %.3f (band rows %d..%d, %d glass runs, cols %d..%d of %dx%d)\n",
                 roofRgb[0], roofRgb[1], roofRgb[2], roofDbg[0], roofDbg[1], roofDbg[2], roofDbg[3], roofDbg[4], w, h);
     }
+    // The part colours (the materials of the model: trim, chrome, lamps, bumpers, tyres): sampled per material class.
+    if (pParts)
+    {
+        SampleCarPartColours(pixels, mat, base, shade, pParts);
+        if (getenv("REG2_3D_CARPAINTDBG"))
+        {
+            for (int s = 1; s < 8; s++)
+            {
+                if (s == 5 || !pParts->mHas[s])
+                {
+                    fprintf(stderr, "[carpaint] part %d -\n", s);
+                    continue;
+                }
+                fprintf(stderr, "[carpaint] part %d %.3f %.3f %.3f\n", s, pParts->mColour[s][0],
+                        pParts->mColour[s][1], pParts->mColour[s][2]);
+            }
+        }
+    }
     std::vector<float> lum(count, 0.0f);
     for (size_t i = 0; i < count; i++)
     {
@@ -2966,60 +3921,31 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
             lum[i] = PixelLum(pixels[i]);
         }
     }
-    // Which pixels are paint at all: the interior of the silhouette, in the paint's own hue family — the shaded
-    // and the lit panels as well as the base colour, since the artist's highlights are the same paint a few
-    // palette steps brighter (they used to fail the bright/dark test and stay as raw pixel blobs on a magnified
-    // bonnet). The mask only decides what the shade below is averaged over and written back to.
+    // Which pixels are paint at all: the interior of the silhouette the material model calls paint — its mask
+    // decides what the shade below is averaged over and written back to. (The old chroma/ratio test also caught
+    // shaded glass and highlights on neutral cars; the model separates them, and the silhouette ring keeps the
+    // art's own outline either way.)
     std::vector<unsigned char> paintish(count, 0);
     for (int y = 1; y < h - 1; y++)
     {
         for (int x = 1; x < w - 1; x++)
         {
             const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
-            const unsigned int colour = pixels[at];
-            if ((colour >> 24) == 0u)
+            if ((pixels[at] >> 24) == 0u || mat.mNearEdge[at])
             {
                 continue;
             }
-            bool nearEdge = false;
-            for (int dy = -1; dy <= 1 && !nearEdge; dy++)
+            if (mat.mLabel[at] == kCarMatPaint && CarMatProb(mat, kCarMatPaint, at) >= 0.5f)
             {
-                for (int dx = -1; dx <= 1; dx++)
-                {
-                    const size_t n = static_cast<size_t>(y + dy) * static_cast<size_t>(w) +
-                                     static_cast<size_t>(x + dx);
-                    if ((pixels[n] >> 24) == 0u)
-                    {
-                        nearEdge = true;
-                        break;
-                    }
-                }
+                paintish[at] = 1;
             }
-            if (nearEdge)
-            {
-                continue;
-            }
-            const float r = PixelR(colour), g = PixelG(colour), b = PixelB(colour);
-            const float sum = std::max(1e-4f, r + g + b);
-            const float dr = r / sum - br, dg = g / sum - bg, db = b / sum - bb2;
-            const float chromaDistance = std::sqrt(dr * dr + dg * dg + db * db);
-            const float ratio = lum[at] / baseLum;
-            const float maxC = std::max(r, std::max(g, b));
-            const float minC = std::min(r, std::min(g, b));
-            const float sat = maxC > 1e-4f ? (maxC - minC) / maxC : 0.0f;
-            if (chromaDistance >= 0.22f || ratio <= 0.30f || ratio >= 2.60f || lum[at] <= 0.05f ||
-                sat < baseSat * 0.25f)
-            {
-                continue;
-            }
-            paintish[at] = 1;
         }
     }
     // The artist's highlights are the same paint a few palette steps brighter, and usually too desaturated to pass
-    // the hue test above — left raw they stayed hard white pixel blobs on a magnified bonnet. Grow the mask into
-    // bright interior pixels that touch it, so a highlight joins the paint's own shade field and the sheen below
-    // fades it in as a gradient instead of stamping it on. Only the bright side is grown: a window, a tyre or a
-    // dark shut line beside the paint stays exactly the art's own pixels.
+    // as paint on a saturated car — left raw they stayed hard white pixel blobs on a magnified bonnet. Grow the mask
+    // into bright interior pixels that touch it, so a highlight joins the paint's own shade field and the sheen
+    // below fades it in as a gradient instead of stamping it on. Only the bright side is grown: a window, a tyre or
+    // a dark shut line beside the paint stays exactly the art's own pixels.
     for (int pass = 0; pass < 2; pass++)
     {
         std::vector<unsigned char> grown = paintish;
@@ -3344,10 +4270,13 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
             pExisting->mPaintDone = true;
             pExisting->mSheetStale = true;
             float paint[3];
+            CarPartColours parts;
             if (AnalyzeCarSpritePaint(pExisting->mSource, pExisting->mSourceW, pExisting->mSourceH, paint,
-                                      &pExisting->mClassSource, pExisting->mRoofColour))
+                                      &pExisting->mClassSource, pExisting->mRoofColour, &parts))
             {
                 memcpy(pExisting->mPaintColour, paint, sizeof(paint));
+                memcpy(pExisting->mPartColour, parts.mColour, sizeof(pExisting->mPartColour));
+                memcpy(pExisting->mPartHas, parts.mHas, sizeof(pExisting->mPartHas));
                 int rimW = 0, rimColumns = 0;
                 pExisting->mRimSource = BuildRimStrip(pExisting->mSource.data(), pExisting->mSourceW,
                                                       pExisting->mSourceH, &rimW, &rimColumns);
@@ -3393,6 +4322,8 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         failed.mNeedsUpload = false;
         failed.mPaintColour[0] = failed.mPaintColour[1] = failed.mPaintColour[2] = 0.0f;
         failed.mRoofColour[0] = failed.mRoofColour[1] = failed.mRoofColour[2] = 0.0f;
+        memset(failed.mPartColour, 0, sizeof(failed.mPartColour));
+        memset(failed.mPartHas, 0, sizeof(failed.mPartHas));
         failed.mSheetId = 0;
         failed.mSheetScale = 0;
         failed.mSheetStale = false;
@@ -3417,6 +4348,8 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     entry.mNeedsUpload = false;
     entry.mPaintColour[0] = entry.mPaintColour[1] = entry.mPaintColour[2] = 0.0f;
     entry.mRoofColour[0] = entry.mRoofColour[1] = entry.mRoofColour[2] = 0.0f;
+    memset(entry.mPartColour, 0, sizeof(entry.mPartColour));
+    memset(entry.mPartHas, 0, sizeof(entry.mPartHas));
     entry.mSheetId = 0;
     entry.mSheetScale = 0;
     entry.mSheetStale = false;
@@ -3424,10 +4357,13 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     if (carPaint)
     {
         float paint[3];
+        CarPartColours parts;
         if (AnalyzeCarSpritePaint(entry.mSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
-                                  entry.mRoofColour))
+                                  entry.mRoofColour, &parts))
         {
             memcpy(entry.mPaintColour, paint, sizeof(paint));
+            memcpy(entry.mPartColour, parts.mColour, sizeof(entry.mPartColour));
+            memcpy(entry.mPartHas, parts.mHas, sizeof(entry.mPartHas));
             entry.mPaintDone = true;
         }
     }
@@ -3528,6 +4464,32 @@ bool CarPaintSample(const void* pKey, float out[3])
     out[1] = pEntry->mPaintColour[1];
     out[2] = pEntry->mPaintColour[2];
     return out[0] + out[1] + out[2] > 0.01f;
+}
+
+bool CarPartSamples(const void* pKey, float out[8][3], bool has[8])
+{
+    for (int s = 0; s < 8; s++)
+    {
+        has[s] = false;
+        out[s][0] = out[s][1] = out[s][2] = 0.0f;
+    }
+    if (!pKey)
+    {
+        return false;
+    }
+    SpriteTex* pEntry = EnsureSpriteEntry(pKey, true);
+    if (!pEntry || !pEntry->mPaintDone)
+    {
+        return false;
+    }
+    for (int s = 0; s < 8; s++)
+    {
+        has[s] = pEntry->mPartHas[s];
+        out[s][0] = pEntry->mPartColour[s][0];
+        out[s][1] = pEntry->mPartColour[s][1];
+        out[s][2] = pEntry->mPartColour[s][2];
+    }
+    return true;
 }
 
 // ---- the car sheet: the sprite as the model's own uv addresses it (turn 302) ----

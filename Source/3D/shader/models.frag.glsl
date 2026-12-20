@@ -65,8 +65,9 @@ uniform sampler2D uRimTex;
 #ifndef REG2_VK_UNIFORMS
 uniform sampler2D uEndTex;
 #endif
-// Per-pixel class map of the sprite (R glass, G paint): the top faces read it so a screen is glass only where
-// the art drew glass, not across the whole rectangular band the mesh was built from.
+// Per-pixel class map of the sprite (R = glass weight, G = paint weight, B = dominant material): the top faces
+// read it so a screen is glass only where the art drew glass, not across the whole rectangular band the mesh was
+// built from, and the lacquer blends by the pixel's own paint weight.
 #ifndef REG2_VK_UNIFORMS
 uniform sampler2D uClassTex;
 #endif
@@ -342,14 +343,16 @@ void main()
       float texLum = dot(texel.rgb, vec3(0.299, 0.587, 0.114));
 // A sprite the analyser could not split into paint/glass (no class map: alpha 0) still has panels: a pixel near
 // the paint's own brightness is paint and a dark one is a window or a shadow, so the panel gets the same lacquer
-// instead of the sprite's magnified photograph.
-      float paintMask = clsLacquer.a > 0.5 ? clsLacquer.g
+// instead of the sprite's magnified photograph. Turn 384: the class map's paint channel is the pixel's own paint
+// weight (AnalyzeCarSpritePaint's material model), so the lacquer blends by how much paint the pixel is — a full
+// paint pixel takes the lacquer, a highlight or a trim pixel beside it keeps part of its own art.
+      float paintMask = clsLacquer.a > 0.5 ? smoothstep(0.35, 0.65, clsLacquer.g)
           : ((texLum > 0.60 * baseLum && texLum < 1.70 * baseLum) ? 1.0 : 0.0);
-      if (paintMask > 0.5)
+      if (paintMask > 0.01)
       {
         float shade = clamp(texLum / baseLum, 0.70, 1.35);
         vec3 lacquer = uPaint * mix(0.86, 1.10, clamp((shade - 0.70) / 0.65, 0.0, 1.0));
-        texel.rgb = mix(texel.rgb, lacquer, 0.90);
+        texel.rgb = mix(texel.rgb, lacquer, 0.90 * paintMask);
       }
     }
 // No unsharp mask and no saturation boost here: the sprite is upscaled four times with Lanczos-3 at load

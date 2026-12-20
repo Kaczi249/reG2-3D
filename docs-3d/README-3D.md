@@ -288,8 +288,8 @@ Rendering (`models3d_draw.cpp`):
   model's glass is longer than the band the artist drew for it — stretched over the mask it must read as glass,
   not as paint. Tyres, rims, chrome and lamps stay on their own materials. Since turn 183 the glass on top no
   longer depends on a rectangular band: the shader reads the sprite's **per-pixel class map** (`uClassTex`, unit
-  10; R = glass, G = paint), so glass is where the art drew glass — also on split windows and on Schmidt's glass
-  roof.
+  10; R = glass, G = paint — the soft material weights since turn 384), so glass is where the art drew glass — also on
+  split windows and on Schmidt's glass roof.
 - **texture** is the sprite fetched straight from the game (`GetSpriteTexture` with the instance's
   `mPaletteType`/`mRemap`, i.e. with the colour from game memory — every instance has its own remap), and the
   art rectangle and background are computed by `SpriteTexture()` from the sprite's pixels (alpha bounds + 0.75 px
@@ -311,11 +311,28 @@ Rendering (`models3d_draw.cpp`):
   Fresnel-weighted for paint (`albedo * 1.45 + 0.035`, `0.07 + 0.93 * mfres`) instead of adding a third of its
   reflection plain white at a 0.30 base — that was lifting a sunlit bonnet by a quarter and washing the copper to
   pale salmon. Chrome and the rims keep the old metal response (`0.30 + 0.70 * mfres`); `REG2_3D_NOMETAL=1` turns
-  the sheen off for an A/B.
-- **material colours** when the sprite does not cover a fragment: six colours from the same sprite — 0 paint /
-  1 dark (windows, trim, underbody) / 2 bright (chrome, lamps) / 3 tail-lamp red (`kReddest` from the rear band) /
-  4 rubber / 5 rim steel (the bright colour kept mostly as its luminance). 4 and 5 are turn 330; mapping by
-  material name (`CarSlot`: `car_tyre` → 4, `car_rim` → 5). **Turn 345**: slot 4 is rubber-black — the sprite's
+  the sheen off for an A/B. **Turn 384**: the paint base and the class map come from the eight-material pixel model
+  of `tools/cars/spriteanalysis.py` (`BuildCarMaterialMap` in `models3d_draw.cpp`): paint, glass, chrome, trim, dark
+  and the three lens colours (white / warm / cool) scored per pixel (luminance ratio, saturation, chroma distance,
+  9x9 contrast and texture, cabin/screen/end-zone priors, the silhouette ring barred from glass and lamps) and
+  relaxed by four bilateral mean-field passes (5x5 window, colour sigma 0.16, spatial sigma 1.15, beta 2.2). The
+  k-means cluster only seeds the model; the base is then re-sampled as the paint-class weight-median. The class map
+  carries the soft weights (R = glass, G = paint, B = dominant material id * 36) and `models.frag.glsl` blends the
+  lacquer by `smoothstep(0.35, 0.65, G)` (mix 0.90 * paintMask). The roof colour is the paint-class weight-median
+  of the roof band patch (paint + glass on a canopy).
+- **material colours** when the sprite does not cover a fragment: eight colours from the same sprite, sampled per
+  material by the pixel model (`CarPartColours` / `SampleCarPartColours`, exposed as `PortModels3DDraw::
+  CarPartSamples`) — 0 paint (paint median * shade) / 1 trim, dark (trim + dark classes) / 2 chrome (lit paint when
+  the sprite draws no chrome) / 3 tail-lamp lens (a warm lens at the rear end of the art first, white only when the
+  rear has no warm one, a warm lens from anywhere last) / 4 tyre rubber (neutral dark on the silhouette sides) /
+  5 rim steel (derived from the chrome slot) / 6 headlamp lens (white or warm at the front, a white lens anywhere;
+  the emergency bar's blue and a rear warm lens never pass for a headlamp) / 7 bumper bars (trim + chrome in the end
+  zones). Slots 4 and 5 are turn 330, 6 and 7 turn 384; the colour arrays are `[8][3]` (`ReadCarLook`,
+  `AddCar`, `Instance::mCarColours`). Mapping by material name (`CarSlot`): `lamp_rear` → 3, `tyre` → 4, `rim` → 5,
+  `lamp` → 6, `chrome` → 2, `bumper` → 7, trim / underbody / glass → 1, everything else → 0. Where the sprite has
+  no pixel of a slot's material `ReadCarLook` keeps the legacy sample (`kReddest` of the rear band, `kBrightest`,
+  `kRubber`); the `kRear` band is the art's first rows (row 0 is the car's rear — it sat at y 0.70..0.98, the
+  front, until turn 384). **Turn 345**: slot 4 is rubber-black — the sprite's
   neutral grey (`kRubber`, about 0.17) is sampled for its tint only and scaled down to `kRubberBlack = 0.050`
   (`colours[4] = kRubberBlack * (0.30 + 0.70 * tint)`; the no-sprite default is 0.050/0.050/0.053) — the art's
   wheel grey read as dusty concrete in 3D and as brown on a brown van. **Turn 360**: `CarSlot` tested `"rim"`
@@ -1833,7 +1850,9 @@ stripes — stretched over the 3D roof that picture read as patches, and flatten
 car's dark roof. `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) finds the roof band in its own class map: the gap
 between the runs of glass rows in the middle third (the windscreen and the rear window; a canopy's single run gives its
 middle), runs shorter than h/16 rows ignored. From it one colour is taken — the **middle half of its rows, the columns
-within a fifth of the body width either side of the centre** (`mRoofColour`, times the lacquer shade). `BuildCarSheet`
+within a fifth of the body width either side of the centre** (`mRoofColour`, times the lacquer shade); since turn 384
+that colour is the paint-class weight-median of those pixels (paint + glass on a canopy), not their plain mean.
+`BuildCarSheet`
 fills the sheet's **roof region** (bottom quarter: rear u [0, .45], front u [.45, .90], roof u [.90, 1], v [.75, 1])
 with it; with no band found the region is the lacquer. `build_car.py` `PLAN_UV_REGIONS` carries the same layout and
 `bake_plan_uv` gives a face the `roof` role when it is top-facing, inside a roof plate (top y + z range that
