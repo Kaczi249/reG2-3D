@@ -39,6 +39,7 @@ namespace
     X(PFN_vkEnumeratePhysicalDevices, vkEnumeratePhysicalDevices) \
     X(PFN_vkGetPhysicalDeviceProperties, vkGetPhysicalDeviceProperties) \
     X(PFN_vkGetPhysicalDeviceMemoryProperties, vkGetPhysicalDeviceMemoryProperties) \
+    X(PFN_vkGetPhysicalDeviceFeatures, vkGetPhysicalDeviceFeatures) \
     X(PFN_vkGetPhysicalDeviceQueueFamilyProperties, vkGetPhysicalDeviceQueueFamilyProperties) \
     X(PFN_vkCreateDevice, vkCreateDevice)                  \
     X(PFN_vkDestroyInstance, vkDestroyInstance)            \
@@ -121,6 +122,9 @@ VkQueue sQueue = VK_NULL_HANDLE;
 VkCommandPool sPool = VK_NULL_HANDLE;
 VkPhysicalDeviceMemoryProperties sMemory = {};
 unsigned int sQueueFamily = 0;
+// Turn 299: anisotropic filtering availability (the tile sampler follows the top-down view's filter option).
+bool sAnisoAvailable = false;
+float sMaxAnisotropy = 1.0f;
 bool sTried = false;
 bool sReady = false;
 
@@ -1196,10 +1200,18 @@ bool Init()
         queueInfo.queueFamilyIndex = family;
         queueInfo.queueCount = 1;
         queueInfo.pQueuePriorities = &priority;
+        // Turn 299: anisotropic filtering for the tile sampler (the top-down view's ANISOTROPIC filter option), when
+        // the device supports it — only then may the feature be enabled at device creation.
+        VkPhysicalDeviceFeatures supported = {};
+        sVk.vkGetPhysicalDeviceFeatures(devices[d], &supported);
+        VkPhysicalDeviceFeatures features = {};
+        sAnisoAvailable = supported.samplerAnisotropy == VK_TRUE;
+        features.samplerAnisotropy = sAnisoAvailable ? VK_TRUE : VK_FALSE;
         VkDeviceCreateInfo deviceInfo = {};
         deviceInfo.sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO;
         deviceInfo.queueCreateInfoCount = 1;
         deviceInfo.pQueueCreateInfos = &queueInfo;
+        deviceInfo.pEnabledFeatures = &features;
         if (sVk.vkCreateDevice(devices[d], &deviceInfo, nullptr, &sDevice) != VK_SUCCESS)
         {
             sDevice = VK_NULL_HANDLE;
@@ -1235,6 +1247,11 @@ bool Init()
     }
     VkPhysicalDeviceProperties properties = {};
     sVk.vkGetPhysicalDeviceProperties(sPhysical, &properties);
+    sMaxAnisotropy = properties.limits.maxSamplerAnisotropy < 16.0f ? properties.limits.maxSamplerAnisotropy : 16.0f;
+    if (sMaxAnisotropy < 1.0f)
+    {
+        sMaxAnisotropy = 1.0f;
+    }
     fprintf(stderr, "[vk3d] Vulkan device: %s (api %u.%u.%u)\n", properties.deviceName,
             VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
             VK_VERSION_PATCH(properties.apiVersion));
@@ -1832,6 +1849,28 @@ bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
     return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
 }
 
+// Turn 299: the tile sampler as the GL 3D world has it — the top-down view's own filter option
+// (PortPass3D::TileTextureFilter: 0 bilinear, 1 trilinear, 2 anisotropic, 3 pixelated, 4 sharp bilinear).
+bool CreateTileSampler(int filter, VkSampler* pSampler)
+{
+    VkSamplerCreateInfo info = {};
+    info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
+    const bool nearest = filter == 3;
+    const bool mip = filter == 1 || filter == 2;
+    info.magFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.minFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
+    info.mipmapMode = mip ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
+    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.anisotropyEnable = (filter == 2 && sAnisoAvailable) ? VK_TRUE : VK_FALSE;
+    info.maxAnisotropy = info.anisotropyEnable ? sMaxAnisotropy : 1.0f;
+    info.compareEnable = VK_FALSE;
+    info.minLod = 0.0f;
+    info.maxLod = VK_LOD_CLAMP_NONE;
+    return sVk.vkCreateSampler(sDevice, &info, nullptr, pSampler) == VK_SUCCESS;
+}
+
 
 VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, VkShaderModule vert, VkShaderModule frag,
                               bool cutOut, bool depthOnly = false, bool lampBias = false)
@@ -1849,7 +1888,7 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     binding.binding = 0;
     binding.stride = sizeof(PortWorld3D::VulkanVertex);
     binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
-    VkVertexInputAttributeDescription attributes[3] = {};
+    VkVertexInputAttributeDescription attributes[4] = {};
     attributes[0].location = 0;
     attributes[0].format = VK_FORMAT_R32G32B32_SFLOAT;
     attributes[0].offset = offsetof(PortWorld3D::VulkanVertex, mPos);
@@ -1859,11 +1898,15 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
     attributes[2].location = 2;
     attributes[2].format = VK_FORMAT_R32G32_SFLOAT;
     attributes[2].offset = offsetof(PortWorld3D::VulkanVertex, mUv);
+    // Turn 299: the face's shade code (Vertex::mShade).
+    attributes[3].location = 3;
+    attributes[3].format = VK_FORMAT_R32_SFLOAT;
+    attributes[3].offset = offsetof(PortWorld3D::VulkanVertex, mShade);
     VkPipelineVertexInputStateCreateInfo vertexInput = {};
     vertexInput.sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
     vertexInput.vertexBindingDescriptionCount = 1;
     vertexInput.pVertexBindingDescriptions = &binding;
-    vertexInput.vertexAttributeDescriptionCount = 3;
+    vertexInput.vertexAttributeDescriptionCount = 4;
     vertexInput.pVertexAttributeDescriptions = attributes;
     VkPipelineInputAssemblyStateCreateInfo inputAssembly = {};
     inputAssembly.sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
@@ -2348,7 +2391,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         return false;
     }
-    if (!CreateWorldSampler(VK_FILTER_NEAREST, &o.mTileSampler) ||
+    if (!CreateTileSampler(PortPass3D::TileTextureFilter(), &o.mTileSampler) ||
         !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler))
     {
         Log("world sampler failed");

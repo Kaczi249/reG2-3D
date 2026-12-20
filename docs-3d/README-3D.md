@@ -812,7 +812,7 @@ What is in the core (`PortScene::CoreGlsl()`):
 | function | what it computes |
 |---|---|
 | `SceneLightContribution(world, pos, radius, colour, ceiling, dir, smoke, out haze)` | one lamp: linear falloff, ceiling (fade-out 0,4 cells above the lamp), beam (cone + glow at the source, nothing behind the lamp). This is the previous `LightSum` arithmetic from top-down moved here |
-| `SceneFaceShade(normal)` (turn 295) | the game's per-face tile shade (`MapRenderer::set_shading_lev`: −x 215, +x 150, −y 170, +y 195, lid 205 at the default 15): the top-down view multiplies a tile's art by it, so the 3D world does too — `Shade` applies `ambient × ao × mix(shade, 1, uNight) + lamps × mix(1, ao, 0.25) × shade²`; horizontal faces are 1 (the ground and the roofs are drawn unshaded). Fed from `PortPass3D::FaceShades` (frame rows 24/25 on the Vulkan side) |
+| `SceneFaceShade(code)` (turn 295, reworked 299) | the game's per-face tile shade (`MapRenderer::set_shading_lev`): the top-down view multiplies a tile's art by it, so the 3D world does too — `Shade` applies `ambient × ao × mix(shade, 1, uNight) + lamps × mix(1, ao, 0.25) × shade²`. The `code` is the per-vertex `aShade`: >= 0 a raw shade (1 = unshaded, the ground and the roofs), < 0 an index into the eight live shade groups (`PortPass3D::FaceShadeGroups`: mColourT1, mRightColour, mColourT2, mColourT3, mDcolour, mDiagUpRightColour, mSlopeSouthColour, mSlopeEastColour — GL uniforms `uFaceShadeA`/`uFaceShadeB`, Vulkan frame rows 24/25). The capture stored the base colour the game's own draw call passed (`CaptureTriangle(..., shade)`), so a diagonal wall, a corner cut or a slope carries its own face colour and a script's `SET_SHADING_LEV` moves the 3D faces with the top-down ones |
 | level ambient (turn 293) | **flat**: `Shade` takes `uAmbientLight` exactly as the top-down scene shader does (`art × (ambient × ao + lamps × mix(1, ao, 0.25)) × sun`), so the base picture of the 3D view is the top-down one 1:1 on every face. The hemispherical `SceneAmbient` (roofs = ambient, walls 0.95/0.90, undersides the street bounce) is gone; everything top-down has not got — the sun's shape, the sun's and the lamps' specular — is added by the shaders on top |
 | `SceneOcclusion(normal, world)` (turn 292) | the top-down view's baked ambient occlusion driven by the 3D normal: the same half-block volumes (`GLRenderer::SetOcclusion`, GL units 10/11, Vulkan bindings 9/10), the same axis weights and strength; `Shade` applies it as the top-down shader does — `ambient × ao`, lamps `× mix(1, ao, 0.25)`, the sun term untouched. 1.0 with AO off (classic preset) |
 | `SceneSpecular(normal, world, viewDir, tint, shininess, ndl, shadow)` | Blinn-Phong sun highlight (paint, glass, water) |
@@ -2209,7 +2209,11 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
 * `REG2_3D_POSEDBG=1` — the top-down pose read from the game camera (`[posedbg] screen WxH z scale zoom -> height
   tan`); `REG2_3D_CAMDBG=1` — the game's own top-down camera once a second (`[camdbg] 2d cam x y z scale screen`),
   plus the eye the tile shader turns a face's normal to (`[faceeye] x y z`); `REG2_3D_SHADEDBG=1` — the base colour
-  (shade) the game passes to its tile draws (`[shadedbg] flags .. shade ..`).
+  (shade) the game passes to its tile draws (`[shadedbg] flags .. shade ..`) and, at the world bake, the face-shade
+  groups and the tally of captured face shades (`[shadedbg] bake groups: ...`, `[shadedbg] captured shade ...`).
+* The 3D world's tile sampler follows the `gl_texture_filter` option (PIXELATED = nearest; BILINEAR / SHARP BILINEAR =
+  linear without mips; TRILINEAR / ANISOTROPIC = linear + mips + anisotropy), the same filter the top-down view draws
+  its tiles with (`PortPass3D::TileTextureFilter`, turn 299).
 * `REG2_3D_GRIDDBG=1` — four flat markers one link from the feet (a ruler for measuring the scale of the 3D image).
 * `REG2_3D_TOPDOWN3D=1` + `REG2_3D_TOPDOWNDIST=<ogniwa>` — a vertical 3D camera at the given height above the feet.
 * **gaps in the elevation** (`gap` in `REG2_3D_WALLCHECK`, turn 125): the side of a block that has a roof (the building mass is there), but

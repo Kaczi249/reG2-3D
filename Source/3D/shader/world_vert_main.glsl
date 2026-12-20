@@ -17,4 +17,5 @@ void main()
   vWorld = aPos;
   vNrm = aNrm;
   vUv = aUv;
+  vShade = aShade;
 }

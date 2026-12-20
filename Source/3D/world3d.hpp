@@ -101,6 +101,9 @@ struct VulkanVertex
     float mPos[3];
     float mNrm[3];
     float mUv[2];
+    // Turn 299: the face's shade code (>= 0 a raw shade, < 0 -(index + 1) of the game's face-shade group), the very
+    // number the top-down view multiplies the face's art by (Vertex::mShade).
+    float mShade;
 };
 struct VulkanBatch
 {

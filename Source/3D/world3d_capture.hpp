@@ -90,8 +90,12 @@ int CoveredBoxFacing(int from, int to, float minX, float maxX, float minY, float
 
 // One triangle as the game produced it: world corners in level cells, UV in the tile's pixels, and the STexture the
 // game would have sampled (its identity, not a copy). `alpha` is the game's own answer to whether the tile is drawn
-// with a cut-out: lamp posts, fences and scaffolding have transparent pixels. Returns false when no bake is running.
-bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha);
+// with a cut-out: lamp posts, fences and scaffolding have transparent pixels. `shade` is the per-face colour the
+// game's own draw call passed for it (MapRenderer's set_shading_lev face colour, 0..1: the top-down scene shader
+// multiplies the tile's art by it), or -1 for a face the bake rebuilt itself (no draw call: the 3D takes the shade
+// from the face's normal instead). Returns false when no bake is running.
+bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha,
+                     float shade = -1.0f);
 // The bake's own faces (a wall the game's renderer culled and the bake rebuilt) go through the same capture; this
 // marks them so a dump can tell them from the game's own triangles.
 void SetCaptureFromBake(bool fromBake);

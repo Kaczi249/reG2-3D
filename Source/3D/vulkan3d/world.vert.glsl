@@ -17,9 +17,11 @@
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNrm;
 layout(location = 2) in vec2 aUv;
+layout(location = 3) in float aShade;
 layout(location = 0) out vec3 vNrm;
 layout(location = 1) out vec3 vWorld;
 layout(location = 2) out vec2 vUv;
+layout(location = 3) out float vShade;
 
 layout(push_constant) uniform WorldBatch
 {

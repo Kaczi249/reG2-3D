@@ -727,7 +727,11 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
                 uv[c][1] = pVerts[corners[c]].v;
             }
             const bool alphaCut = (flags & (FLAG_BLEND_ALPHA | FLAG_COLOUR_KEY | FLAG_BLEND_ADD)) != 0;
-            PortWorld3D::CaptureTriangle(pTexture, world, uv, alphaCut);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+            // The per-face shade the game passed for this draw (vShade in the top-down scene shader), so the 3D world
+            // draws the face with the same face colour the top-down view gives it.
+            const float faceShade = static_cast<float>(baseColour & 0xFFu) / 255.0f;
+            PortWorld3D::CaptureTriangle(pTexture, world, uv, alphaCut, faceShade);
         }
         return;
     }

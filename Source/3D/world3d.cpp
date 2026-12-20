@@ -29,6 +29,9 @@ struct Vertex
     float mPos[3];
     float mNrm[3];
     float mUv[2];
+    // Turn 299: the face's shade code: >= 0 a raw shade (1.0 = unshaded), < 0 -(index + 1) of the game's face-shade
+    // group (PortPass3D::FaceShadeGroups). The top-down view multiplies a tile's art by this face colour.
+    float mShade = 1.0f;
 };
 
 struct RawTriangle
@@ -36,6 +39,7 @@ struct RawTriangle
     const void* mTexture;
     float mWorld[3][3];
     float mUv[3][2];
+    float mShade; // the game's face shade for this draw (0..1), -1 when the bake rebuilt the face itself
     bool mAlpha;  // the game draws this tile with a cut-out (its transparent pixels are holes)
     bool mBake;   // the bake rebuilt this face itself; the game's renderer never drew it
 };
@@ -172,6 +176,45 @@ std::vector<const void*> sBatchTexture;
 std::vector<bool> sBatchAlpha;
 // Textures the bake flagged as water, and the per-batch answer to "is this one of them".
 std::vector<const void*> sWaterTextures;
+// Turn 299: the sampler the world pass draws its tiles with — the top-down view's own filter choice
+// (PortPass3D::TileTextureFilter, gl_texture_filter: the ENHANCED preset is anisotropic): linear magnification and
+// the option's own mips and anisotropy. The 3D used NEAREST magnification before, which kept the pixel art blocky
+// where the 2D frame blurs it (measured on a grazing wall: the 3D 1.43x the 2D's brightness, 1.05 with the same
+// filter the 2D uses). REPEAT wrapping because the sea ring's UVs run past one tile; a tile's own UVs stay inside it.
+GLuint sTileSampler;
+int sTileSamplerFilter = -1;
+
+void EnsureTileSampler(const GLFuncs& gl)
+{
+    const int filter = PortPass3D::TileTextureFilter();
+    if (sTileSampler && sTileSamplerFilter == filter)
+    {
+        return;
+    }
+    if (sTileSampler)
+    {
+        gl.glDeleteSamplers(1, &sTileSampler);
+        sTileSampler = 0;
+    }
+    gl.glGenSamplers(1, &sTileSampler);
+    const bool nearest = filter == 3;
+    const bool mip = filter == 1 || filter == 2;
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MIN_FILTER,
+                           nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
+    gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    float anisotropy = 1.0f;
+    if (filter == 2)
+    {
+        GLint maxAnisotropy = 1;
+        gl.glGetIntegerv(0x84FF, &maxAnisotropy);
+        anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
+    }
+    gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
+    sTileSamplerFilter = filter;
+}
+
 // The same for grass: the tile set's own `grass_dirt_floor` tiles, which get the grass shader.
 std::vector<const void*> sGrassTextures;
 // And the carriageway: the lids of the cells the map marks with traffic arrows, which get the damp sheen.
@@ -229,9 +272,9 @@ GLint uAoSides;
 GLint uAoUp;
 GLint uAoGrid;
 GLint uAo;
-// The game's per-face tile shade (SceneFaceShade in lighting.glsl): the top-down view's own face colours.
-GLint uFaceShades;
-GLint uFaceShadeRoof;
+// The game's face-shade groups (SceneFaceShade in lighting.glsl): the top-down view's own face colours.
+GLint uFaceShadeA;
+GLint uFaceShadeB;
 int sTriangleCount;
 int TilesUploaded;
 
@@ -249,15 +292,17 @@ struct GeometryReport
 };
 GeometryReport sReport;
 
-const char* const kAttributes[3] = {"aPos", "aNrm", "aUv"};
+const char* const kAttributes[4] = {"aPos", "aNrm", "aUv", "aShade"};
 
 const std::string kVS = std::string(
     "in vec3 aPos;\n"
     "in vec3 aNrm;\n"
     "in vec2 aUv;\n"
+    "in float aShade;\n"
     "out vec3 vNrm;\n"
     "out vec3 vWorld;\n"
     "out vec2 vUv;\n"
+    "out float vShade;\n"
     "uniform float uShadowPass;\n"
     "CAMERA_GLSL"
     "LIGHT_GLSL") + PortShaderText::kWorldVertMain;
@@ -275,6 +320,7 @@ const std::string kFS = std::string(
     "in vec3 vNrm;\n"
     "in vec3 vWorld;\n"
     "in vec2 vUv;\n"
+    "in float vShade;\n"
     "uniform float uReflectionClipOn;\n"
     "uniform float uReflectionClipZ;\n"
     "uniform sampler2D uTile;\n"
@@ -329,7 +375,7 @@ bool EnsureProgram(const GLFuncs& gl)
     const std::string fs = WithIncludes(kFS);
     const char* pVersion = reinterpret_cast<const char*>(gl.glGetString(GL_VERSION));
     const bool es = pVersion && strncmp(pVersion, "OpenGL ES", 9) == 0;
-    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/world", kAttributes, 3);
+    sProgram = PortShader::BuildWithAttributes(gl, es, vs.c_str(), fs.c_str(), "render3d/world", kAttributes, 4);
     if (!sProgram.mOk)
     {
         sFailed = true;
@@ -342,7 +388,7 @@ bool EnsureProgram(const GLFuncs& gl)
         const std::string dvs = WithIncludes(kDepthVS);
         const std::string dfs = WithIncludes(kDepthFS);
         sDepthProgram =
-            PortShader::BuildWithAttributes(gl, es, dvs.c_str(), dfs.c_str(), "render3d/world depth", kAttributes, 3);
+            PortShader::BuildWithAttributes(gl, es, dvs.c_str(), dfs.c_str(), "render3d/world depth", kAttributes, 4);
         if (sDepthProgram.mOk)
         {
             PortPass3D::LookUpLight(gl, sDepthProgram, &sDepthLight);
@@ -375,8 +421,8 @@ bool EnsureProgram(const GLFuncs& gl)
     uAoUp = PortShader::Uniform(gl, sProgram, "uAoUp");
     uAoGrid = PortShader::Uniform(gl, sProgram, "uAoGrid");
     uAo = PortShader::Uniform(gl, sProgram, "uAo");
-    uFaceShades = PortShader::Uniform(gl, sProgram, "uFaceShades");
-    uFaceShadeRoof = PortShader::Uniform(gl, sProgram, "uFaceShadeRoof");
+    uFaceShadeA = PortShader::Uniform(gl, sProgram, "uFaceShadeA");
+    uFaceShadeB = PortShader::Uniform(gl, sProgram, "uFaceShadeB");
 
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
@@ -426,7 +472,7 @@ bool EnsureProgram(const GLFuncs& gl)
         sVulkanGround.resize(ground.size());
         for (size_t v = 0; v < ground.size(); v++)
         {
-            memcpy(&sVulkanGround[v].mPos[0], ground[v].mPos, sizeof(float) * 8);
+            memcpy(&sVulkanGround[v].mPos[0], ground[v].mPos, sizeof(float) * 9);
         }
     }
     // Its own array object, set up once: the draw used to inherit whatever array the game's renderer had left bound,
@@ -443,6 +489,9 @@ bool EnsureProgram(const GLFuncs& gl)
     gl.glEnableVertexAttribArray(2);
     gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride,
                              reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glEnableVertexAttribArray(3);
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride,
+                             reinterpret_cast<const void*>(sizeof(float) * 8));
     gl.glBindVertexArray(0);
     gl.glGenVertexArrays(1, &sVao);
     sReady = true;
@@ -496,7 +545,7 @@ static void EnsureOcean(const GLFuncs& gl, float z)
         sVulkanOcean.resize(verts.size());
         for (size_t v = 0; v < verts.size(); v++)
         {
-            memcpy(&sVulkanOcean[v].mPos[0], verts[v].mPos, sizeof(float) * 8);
+            memcpy(&sVulkanOcean[v].mPos[0], verts[v].mPos, sizeof(float) * 9);
         }
     }
     gl.glBindBuffer(GL_ARRAY_BUFFER, sOceanVbo);
@@ -511,6 +560,8 @@ static void EnsureOcean(const GLFuncs& gl, float z)
     gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 3));
     gl.glEnableVertexAttribArray(2);
     gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 6));
+    gl.glEnableVertexAttribArray(3);
+    gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, stride, reinterpret_cast<const void*>(sizeof(float) * 8));
     gl.glBindVertexArray(0);
     sOceanBuiltZ = z;
 }
@@ -1108,7 +1159,7 @@ void SetCaptureFromBake(bool fromBake)
     sCaptureFromBake = fromBake;
 }
 
-bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha)
+bool CaptureTriangle(const void* pTexture, const float world[3][3], const float uv[3][2], bool alpha, float shade)
 {
     if (!sCapturing || !pTexture)
     {
@@ -1118,6 +1169,7 @@ bool CaptureTriangle(const void* pTexture, const float world[3][3], const float 
     triangle.mTexture = pTexture;
     triangle.mAlpha = alpha;
     triangle.mBake = sCaptureFromBake;
+    triangle.mShade = sCaptureFromBake ? -1.0f : shade;
     memcpy(triangle.mWorld, world, sizeof(triangle.mWorld));
     memcpy(triangle.mUv, uv, sizeof(triangle.mUv));
     sCaptured.push_back(triangle);
@@ -1564,7 +1616,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             FILE* pFile = fopen(pTriDump, "w");
             if (pFile)
             {
-                fprintf(pFile, "vax,vay,vaz,vbx,vby,vbz,vcx,vcy,vcz,ua,va,ub,vb,uc,vc,nx,ny,nz,tile,alpha,bake\n");
+                fprintf(pFile, "vax,vay,vaz,vbx,vby,vbz,vcx,vcy,vcz,ua,va,ub,vb,uc,vc,nx,ny,nz,tile,alpha,bake,shade\n");
                 for (size_t i = 0; i < sCaptured.size(); i++)
                 {
                     const RawTriangle& t = sCaptured[i];
@@ -1589,11 +1641,12 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                     (void)lo;
                     (void)hi;
                     fprintf(pFile, "%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%.2f,%g,%g,%g,%g,%g,%g,%.2f,%.2f,%.2f,"
-                                   "%d,%d,%d\n",
+                                   "%d,%d,%d,%.3f\n",
                             t.mWorld[0][0], t.mWorld[0][1], t.mWorld[0][2], t.mWorld[1][0], t.mWorld[1][1],
                             t.mWorld[1][2], t.mWorld[2][0], t.mWorld[2][1], t.mWorld[2][2], t.mUv[0][0], t.mUv[0][1],
                             t.mUv[1][0], t.mUv[1][1], t.mUv[2][0], t.mUv[2][1], nx / len, ny / len, nz / len,
-                            number == sTileNumber.end() ? 0 : number->second, t.mAlpha ? 1 : 0, t.mBake ? 1 : 0);
+                            number == sTileNumber.end() ? 0 : number->second, t.mAlpha ? 1 : 0, t.mBake ? 1 : 0,
+                            t.mShade);
                 }
                 fclose(pFile);
                 fprintf(stderr, "[render3d] triangle dump: %d to %s\n", static_cast<int>(sCaptured.size()), pTriDump);
@@ -1606,9 +1659,16 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             sReport.mTriangles, sReport.mDegenerate, sReport.mOffSlope, sReport.mUvOutside, sReport.mOffLevel,
             sReport.mNonFinite);
     sByTexture.clear();
+    // Turn 299: the game's face-shade groups as they stand now: a captured triangle's face colour maps to the group
+    // with the same value, so the shader can look the live value up (a script's SET_SHADING_LEV moves the 3D faces
+    // with the top-down ones); a value that matches no group stays raw.
+    float shadeGroups[8];
+    PortPass3D::FaceShadeGroups(shadeGroups);
+    std::map<float, int> shadeTally;
     for (size_t i = 0; i < sCaptured.size(); i++)
     {
         const RawTriangle& triangle = sCaptured[i];
+        shadeTally[triangle.mShade]++;
         const float w = static_cast<float>(sTileSize[triangle.mTexture].mWidth);
         const float h = static_cast<float>(sTileSize[triangle.mTexture].mHeight);
         // The face's normal: the winding tells the two sides apart, and the shader flips it for back faces, so the
@@ -1673,6 +1733,37 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 break;
             }
         }
+        // The face's shade code: the colour the game's own draw call gave the face, mapped to its live group; a face
+        // the bake rebuilt itself takes its group from its normal the way the top-down view's axis faces are
+        // coloured (a horizontal face is unshaded: the ground and the roofs are drawn 255).
+        float shadeCode = triangle.mShade;
+        if (shadeCode < 0.0f)
+        {
+            const float anx = fabsf(nx), any = fabsf(ny), anz = fabsf(nz);
+            if (anz >= 0.75f)
+            {
+                shadeCode = 1.0f;
+            }
+            else if (anx >= any)
+            {
+                shadeCode = nx > 0.0f ? -2.0f : -1.0f;
+            }
+            else
+            {
+                shadeCode = ny > 0.0f ? -3.0f : -4.0f;
+            }
+        }
+        else
+        {
+            for (int g = 0; g < 8; g++)
+            {
+                if (fabsf(shadeGroups[g] - shadeCode) < 0.002f)
+                {
+                    shadeCode = -static_cast<float>(g + 1);
+                    break;
+                }
+            }
+        }
         for (int v = 0; v < 3; v++)
         {
             Vertex vertex;
@@ -1684,7 +1775,18 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             vertex.mNrm[2] = nz;
             vertex.mUv[0] = triangle.mUv[v][0] / (w > 0.0f ? w : 64.0f);
             vertex.mUv[1] = triangle.mUv[v][1] / (h > 0.0f ? h : 64.0f);
+            vertex.mShade = shadeCode;
             out.push_back(vertex);
+        }
+    }
+    if (getenv("REG2_3D_SHADEDBG"))
+    {
+        fprintf(stderr, "[shadedbg] bake groups: %.3f %.3f %.3f %.3f %.3f %.3f %.3f %.3f\n", shadeGroups[0],
+                shadeGroups[1], shadeGroups[2], shadeGroups[3], shadeGroups[4], shadeGroups[5], shadeGroups[6],
+                shadeGroups[7]);
+        for (std::map<float, int>::const_iterator it = shadeTally.begin(); it != shadeTally.end(); ++it)
+        {
+            fprintf(stderr, "[shadedbg] captured shade %.3f: %d triangles\n", it->first, it->second);
         }
     }
     sCaptured.clear();
@@ -1857,7 +1959,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         // close; the mip chain only decides what happens when a tile is smaller than a pixel on screen.
         gl.glGenerateMipmap(GL_TEXTURE_2D);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+        gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         sTextures[pTileKey] = id;
@@ -2654,7 +2756,8 @@ void Draw(const GLFuncs& gl)
         gl.glUseProgram(sDepthProgram.mId);
         PortPass3D::UploadLight(gl, sDepthLight);
         gl.glUniform1f(uDepthShadowPass, PortPass3D::ShadowPass() ? 1.0f : 2.0f);
-        gl.glBindSampler(0, 0);
+        EnsureTileSampler(gl);
+        gl.glBindSampler(0, sTileSampler);
         gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindSampler(1, 0);
         gl.glBindSampler(4, 0);
@@ -2664,6 +2767,7 @@ void Draw(const GLFuncs& gl)
         gl.glEnableVertexAttribArray(0);
         gl.glEnableVertexAttribArray(1);
         gl.glEnableVertexAttribArray(2);
+        gl.glEnableVertexAttribArray(3);
         GLuint boundTexture = static_cast<GLuint>(~0u);
         float alphaTestState = -1.0f;
         int drawn = 0;
@@ -2708,6 +2812,8 @@ void Draw(const GLFuncs& gl)
                                      reinterpret_cast<const void*>(sizeof(float) * 3));
             gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                                      reinterpret_cast<const void*>(sizeof(float) * 6));
+            gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 8));
             gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
         }
         gl.glBindVertexArray(0);
@@ -2787,11 +2893,10 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1i(uAoUp, 11);
         gl.glUniform3f(uAoGrid, aoGrid[0], aoGrid[1], aoGrid[2]);
         gl.glUniform1f(uAo, aoStrength);
-        float faceShades[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-        float roofShade = 1.0f;
-        PortPass3D::FaceShades(faceShades, &roofShade);
-        gl.glUniform4f(uFaceShades, faceShades[0], faceShades[1], faceShades[2], faceShades[3]);
-        gl.glUniform1f(uFaceShadeRoof, roofShade);
+        float shadeGroups[8];
+        PortPass3D::FaceShadeGroups(shadeGroups);
+        gl.glUniform4f(uFaceShadeA, shadeGroups[0], shadeGroups[1], shadeGroups[2], shadeGroups[3]);
+        gl.glUniform4f(uFaceShadeB, shadeGroups[4], shadeGroups[5], shadeGroups[6], shadeGroups[7]);
     }
     gl.glActiveTexture(GL_TEXTURE0);
 
@@ -2822,7 +2927,8 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1f(uFlat, sFlat ? 1.0f : 0.0f);
         gl.glUniform3f(uFlatColour, 0.75f, 0.75f, 0.75f);
     }
-    gl.glBindSampler(0, 0);
+    EnsureTileSampler(gl);
+    gl.glBindSampler(0, sTileSampler);
     gl.glBindSampler(1, 0);
     gl.glBindVertexArray(sVao);
     // The camera's own test: a batch outside the view is dropped, and one behind a wall is dropped by the sight line.
@@ -2863,6 +2969,7 @@ void Draw(const GLFuncs& gl)
     gl.glEnableVertexAttribArray(0);
     gl.glEnableVertexAttribArray(1);
     gl.glEnableVertexAttribArray(2);
+    gl.glEnableVertexAttribArray(3);
     // ~0, not 0: the floor pass above leaves the void texture bound on unit 0, so a batch whose texture is 0 (none)
     // would have taken the cached value for "already bound" and sampled the void plane instead of nothing — which
     // changed four percent of the picture until it was measured against a same-binary run.
@@ -3108,6 +3215,8 @@ void Draw(const GLFuncs& gl)
                                  reinterpret_cast<const void*>(sizeof(float) * 3));
         gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
                                  reinterpret_cast<const void*>(sizeof(float) * 6));
+        gl.glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                 reinterpret_cast<const void*>(sizeof(float) * 8));
         gl.glDrawArrays(GL_TRIANGLES, 0, sBatches[i].mVertexCount);
     }
     if (offsetState)

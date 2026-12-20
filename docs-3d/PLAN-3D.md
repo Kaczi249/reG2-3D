@@ -253,3 +253,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   kind, table numbers), ragged glass grid raises, `check_mesh` (abort on empty/non-finite/bad material slot; log
   zero-area/boundary/non-manifold), export mkdir + result/file check; 10 negative spec tests exit 1 with the field;
   all 83 rebuilt byte-identical, carcheck 0 flagged.
+- 299: last colour gap — the 3D world takes its face shade from the game's own captured draw colour (eight live
+  `set_shading_lev` groups via a per-vertex `aShade` code, so diagonal walls / corners / slopes / a runtime shading
+  change all follow the 2D), and the tile sampler follows `gl_texture_filter` (was NEAREST magnification against the
+  2D's anisotropic linear). Inner-frame diff 5.45 → 2.60 / 3.80 → 2.63 / 3.90 → 1.65, grazing wall 1.43 → 1.055,
+  vk/gl 0.011.

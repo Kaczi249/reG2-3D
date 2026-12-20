@@ -18,6 +18,7 @@
 layout(location = 0) in vec3 vNrm;
 layout(location = 1) in vec3 vWorld;
 layout(location = 2) in vec2 vUv;
+layout(location = 3) in float vShade;
 layout(location = 0) out vec4 oColour;
 
 layout(set = 0, binding = 1) uniform sampler2D uTile;

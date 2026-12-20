@@ -29,8 +29,8 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mFlatColourPad;         // xyz flat colour, w unused
     vec4 mCutViewFlags;          // x cut view, y pos view, z shadow view, w lamp shadow view
     vec4 mAoGridStrength;        // xyz AO volume grid, w AO strength (0 = no AO)
-    vec4 mFaceShades;            // the game's per-face tile shade: x -x, y +x, z -y, w +y
-    vec4 mFaceShadeRoof;         // x the lid's shade
+    vec4 mFaceShadeA;            // the game's face-shade groups 0..3 (-x, +x, +y, -y)
+    vec4 mFaceShadeB;            // groups 4..7 (lid, diag up-right, slope south, slope east)
 } wf;
 
 #define uEye (wf.mEyeNearFar.xyz)
@@ -82,5 +82,5 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uLampShadowView (wf.mCutViewFlags.w)
 #define uAoGrid (wf.mAoGridStrength.xyz)
 #define uAo (wf.mAoGridStrength.w)
-#define uFaceShades (wf.mFaceShades)
-#define uFaceShadeRoof (wf.mFaceShadeRoof.x)
+#define uFaceShadeA (wf.mFaceShadeA)
+#define uFaceShadeB (wf.mFaceShadeB)

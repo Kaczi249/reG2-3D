@@ -51,22 +51,25 @@ uniform sampler3D uAoUp;
 uniform vec3 uAoGrid;
 uniform float uAo;
 // The game's per-face tile shade (MapRenderer::set_shading_lev): the top-down view multiplies every tile's art by
-// it, so the 3D world does too (SceneFaceShade below).
-uniform vec4 uFaceShades;
-uniform float uFaceShadeRoof;
+// it, so the 3D world does too. The eight distinct values set_shading_lev produces, live: 0 mColourT1 (-x face),
+// 1 mRightColour (+x), 2 mColourT2 (+y), 3 mColourT3 (-y), 4 mDcolour (lid), 5 mDiagUpRightColour, 6 mSlopeSouthColour,
+// 7 mSlopeEastColour.
+uniform vec4 uFaceShadeA;
+uniform vec4 uFaceShadeB;
 #endif
 
-// Turn 295: the shade the top-down view gives a tile face, from the same numbers (MapRenderer::set_shading_lev,
-// read back into uFaceShades / uFaceShadeRoof): the -x face mColourT1, +x mRightColour, -y mColourT3, +y mColourT2,
-// the lid mDcolour. A slope or a diagonal wall takes the face of its dominant axis. 1.0 without a map renderer.
-float SceneFaceShade(vec3 normal)
+// Turn 295/299: the shade the top-down view gives a tile face. The code comes from the vertex (aShade, the face's
+// shade as the game's own draw call gave it: the captured face colour of MapRenderer, so a diagonal wall or a slope
+// carries its own colour; or an index into the live group table — -(index + 1) — so a script that changes the shading
+// level moves the 3D faces with the top-down ones). >= 0 is a raw shade (1 = unshaded, the ground and the roofs).
+float SceneFaceShade(float code)
 {
-  vec3 a = abs(normal);
-// Horizontal surfaces are unshaded in the top-down view: the ground and the roofs are drawn 255, only the sides take
-// the face colours of set_shading_lev (measured: the road 1.00 in both views, the walls 0.59-0.84 in the 2D only).
-  if (a.z >= 0.75) { return 1.0; }
-  if (a.x >= a.y) { return normal.x > 0.0 ? uFaceShades.y : uFaceShades.x; }
-  return normal.y > 0.0 ? uFaceShades.w : uFaceShades.z;
+  if (code >= 0.0) { return code; }
+  int idx = int(-code + 0.5) - 1;
+  if (idx < 0 || idx > 7) { return 1.0; }
+  vec4 g = idx < 4 ? uFaceShadeA : uFaceShadeB;
+  int c = idx & 3;
+  return c == 0 ? g.x : (c == 1 ? g.y : (c == 2 ? g.z : g.w));
 }
 
 // The ambient occlusion at a surface, the top-down view's own lookup (FaceOcclusion / Occlusion in

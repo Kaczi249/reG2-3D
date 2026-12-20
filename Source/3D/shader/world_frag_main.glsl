@@ -65,7 +65,7 @@ void main()
     art = SceneWater(art, n, vWorld, uTime, waterN, specTint, shininess);
     n = waterN;
   }
-  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(n));
+  vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade));
   vec3 outv = FogAndFade(lit, vWorld);
   oColour = vec4(clamp(outv, 0.0, 1.0), 1.0);
 }

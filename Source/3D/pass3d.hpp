@@ -280,10 +280,19 @@ unsigned int AoVolumeGeneration();
 // Turn 295: the eye the top-down scene shader turns a surface's normal towards (kSceneFS's wn): the game's own
 // top-down camera (CurrentTopDownPose), not the shared core's fake uEye.
 void SetTopDownFaceEye(float x, float y, float z);
-// Turn 295: the game's per-face tile shade (MapRenderer::set_shading_lev): the top-down view multiplies its tile art
-// by it (pSides: x the -x face, y the +x, z the -y, w the +y; *pRoof the lid), so the 3D world does too. 0..1.
+// Turn 299: the texture filter the top-down view draws its tiles with (gl_texture_filter: 0 bilinear, 1 trilinear,
+// 2 anisotropic, 3 pixelated, 4 sharp bilinear). The 3D world samples its tiles the same way, so the two views'
+// art matches — linear magnification against the 3D's nearest was the last visible difference on a grazing wall.
+int TileTextureFilter();
+// Turn 295/299: the game's per-face tile shade (MapRenderer::set_shading_lev) — the top-down view multiplies its
+// tile art by it, so the 3D world does too. set_shading_lev produces only eight distinct values (several fields are
+// the same expression); the eight are read live each frame, so a script that changes the shading level changes the
+// 3D faces with the top-down ones:
+//   0 mColourT1 (-x face)        1 mRightColour (+x face)        2 mColourT2 (+y face, = base shade)
+//   3 mColourT3 (-y face)        4 mDcolour (lid, diag down-left, = mColor)
+//   5 mDiagUpRightColour (= slope west)  6 mSlopeSouthColour (= tri-diag down-right)  7 mSlopeEastColour
 // False (all 1) when there is no map renderer yet.
-bool FaceShades(float pSides[4], float* pRoof);
+bool FaceShadeGroups(float pGroups[8]);
 bool AoVolumePixels(int index, std::vector<unsigned char>* pPixels, int pGrid[3]);
 
 // The two std140 light tables exactly as UploadLight writes them into the GL blocks (DynLights, LampSlots), for the

@@ -1034,6 +1034,12 @@ bool AoVolumes(unsigned int* pSides, unsigned int* pUp, float* pStrength, float 
     return strength > 0.0f && grid[0] > 1 && grid[1] > 1 && grid[2] > 1;
 }
 
+int TileTextureFilter()
+{
+    GLRenderer* pRenderer = Renderer();
+    return pRenderer ? pRenderer->Options().mTextureFilter : 2;
+}
+
 void SetTopDownFaceEye(float x, float y, float z)
 {
     GLRenderer* pRenderer = Renderer();
@@ -2862,16 +2868,15 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[23][1] = aoGrid[1];
     pRows[23][2] = aoGrid[2];
     pRows[23][3] = aoStrength;
-    // Row 24: the game's per-face tile shade (the top-down view's own face colours, MapRenderer::set_shading_lev) —
-    // x the -x face, y the +x, z the -y, w the +y; row 25: the lid's.
-    float shades[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    float roofShade = 1.0f;
-    FaceShades(shades, &roofShade);
-    pRows[24][0] = shades[0];
-    pRows[24][1] = shades[1];
-    pRows[24][2] = shades[2];
-    pRows[24][3] = shades[3];
-    pRows[25][0] = roofShade;
+    // Rows 24/25: the game's face-shade groups (MapRenderer::set_shading_lev, the top-down view's own face
+    // colours): 0..3 then 4..7, the lookup SceneFaceShade makes from a vertex's shade code (turn 299).
+    float shadeGroups[8];
+    FaceShadeGroups(shadeGroups);
+    for (int i = 0; i < 4; i++)
+    {
+        pRows[24][i] = shadeGroups[i];
+        pRows[25][i] = shadeGroups[4 + i];
+    }
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)

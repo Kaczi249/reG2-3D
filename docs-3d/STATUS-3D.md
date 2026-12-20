@@ -10053,3 +10053,55 @@ rows, nothing checked the finished mesh, and the export neither created the fold
   overhangs.
 - **Not done from the review (open, item 25)**: the `CarBuilder` class to replace the module globals, generation
   timings, and a Python unit-test file for the geometry functions.
+
+## Turn 299 — the last colour difference: captured per-face shade and the top-down's tile filter
+
+The user: the two views are much closer now, but slight colour differences remain; refine as far as possible,
+changing as little of the top-down view as possible.
+
+**Measured first** (settled 2D `shot` vs 3D `glmodels` at the same cell — the 2D camera verified on the spot with
+`REG2_3D_CAMDBG=1`, 2560x1440, ENHANCED except where noted): inner-frame mean abs diff 3.8–5.5/255 (15–24 % of pixels
+> 8), hard walls 0.999–1.00, road 1.005, pavement 1.009 — but one grazing diagonal-striped wall was **1.43× brighter
+in 3D**, and the diff heat map pointed at it alone.
+
+**Two causes, both in the 3D world's inputs:**
+
+1. **The face shade was guessed from the normal.** Turn 295 mapped a face's normal to the five `set_shading_lev` face
+   colours (-x/+x/-y/+y/lid). That misses every face whose colour is not the axis face: diagonal walls (the 2D uses
+   `mDiagUpLeft/UpRight/DownLeft/DownRightColour`), three- and four-sided diagonal corners (`mTriDiag*`), slopes
+   (`mSlope*`), any `colour_sel` lid. Worse, the bake runs with the shading level at its default (15: 215/150/195/170/
+   205) while the level script later sets 27 (183/66/147/102/165) — so a value captured at bake time is only
+   meaningful through the *field* it came from.
+   Fix: the capture carries the base colour the game's own draw call passed (`RenderVerts(baseColour)` →
+   `CaptureTriangle(..., shade)`), the build maps that value to one of the **eight distinct values** `set_shading_lev`
+   produces (`PortPass3D::FaceShadeGroups`: mColourT1, mRightColour, mColourT2, mColourT3, mDcolour,
+   mDiagUpRightColour, mSlopeSouthColour, mSlopeEastColour — read live from `gpMapRenderer` every frame), and the
+   vertex carries a *code*: >= 0 a raw shade (1 = unshaded, the ground and the roofs), < 0 -(group + 1). The shader's
+   `SceneFaceShade(code)` looks the live value up from two `vec4` uniforms (GL) / frame rows 24/25 (Vulkan, still 26
+   rows) — so a script's `SET_SHADING_LEV` moves the 3D faces with the top-down ones. Faces the bake rebuilt itself
+   (no draw call) take their group from the normal as before. New vertex attribute `aShade` (location 3; GL
+   `Vertex::mShade`, `VulkanVertex::mShade`, `world.vert/frag.glsl`, `BuildWorldPipeline` attribute list).
+2. **The 3D sampled its tiles with NEAREST magnification while the 2D uses the `gl_texture_filter` option**
+   (ENHANCED = 2 anisotropic: LINEAR mag, trilinear mips, anisotropy 16). On a wall seen at a grazing angle the
+   nearest-sampled 3D put whole texels of the yellow stripe at full brightness (p90 141.7 vs the 2D's 53.0) — a
+   measured 1.43× mean. Fix: `EnsureTileSampler` in `world3d.cpp` builds a sampler from `PortPass3D::TileTextureFilter()`
+   (the renderer's `mTextureFilter`): pixelated → NEAREST, bilinear/sharp → LINEAR (no mips), trilinear/anisotropic →
+   LINEAR + LINEAR_MIPMAP_LINEAR + anisotropxy 16 (REPEAT wrap: the sea ring's UVs run past one tile, a tile's own
+   stay inside 0..1). The Vulkan tile sampler mirrors it (`CreateTileSampler`, device feature `samplerAnisotropy`
+   enabled when supported, `sMaxAnisotropy` from the limits).
+
+**Measured after both** (same cells, hour 12, 2560x1440, inner frame 13–78 % height / 10–90 % width):
+| cell | inner mean abs diff before → after | > 8 before → after | brightness 3D/2D |
+|---|---|---|---|
+| 122,122 | 5.45 → **2.60** | 16.6 % → **4.5 %** | 1.021 → **1.006** |
+| 150,150 | 3.80 → **2.63** | 10.6 % → **2.1 %** | 0.989 → 0.989 |
+| 100,100 | 3.90 → **1.65** | 12.9 % → **1.3 %** | 1.009 → **1.004** |
+and the grazing hazard wall 1.432 → **1.055**, roof 1.000, pavement 1.009, road 1.005. What remains in the diff map is
+the HUD (top strips, minimap), the 2D sprites vs 3D models/pedestrians, and 1-px tile outlines (the tile art's own
+edges through the two different filter paths). Vulkan parity: `vkmodels`/`glmodels` **0.011/255**, `vkpost`/`glpost`
+0.025 (the Vulkan sampler mirrors the option; anisotropy enabled only when the device has it).
+The top-down view is untouched (the capture hook is the bake's own `RenderVerts` capture branch).
+Debug: `REG2_3D_SHADEDBG=1` now also logs the bake-time groups and the captured shade tally; `REG2_3D_TRIDUMP` gained
+a `shade` column.
+- Linux, Windows and Android rebuilt.
+

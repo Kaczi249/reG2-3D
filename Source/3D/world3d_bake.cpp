@@ -15,32 +15,24 @@
 // read here where MapRenderer.hpp is already the first include.
 namespace PortPass3D
 {
-bool FaceShades(float pSides[4], float* pRoof)
+bool FaceShadeGroups(float pGroups[8])
 {
-    const float unity[4] = {1.0f, 1.0f, 1.0f, 1.0f};
-    if (pSides)
+    for (int i = 0; i < 8; i++)
     {
-        memcpy(pSides, unity, sizeof(unity));
-    }
-    if (pRoof)
-    {
-        *pRoof = 1.0f;
+        pGroups[i] = 1.0f;
     }
     if (!gpMapRenderer)
     {
         return false;
     }
-    if (pSides)
-    {
-        pSides[0] = gpMapRenderer->mColourT1 / 255.0f;    // the -x (left on screen) face
-        pSides[1] = gpMapRenderer->mRightColour / 255.0f; // the +x face
-        pSides[2] = gpMapRenderer->mColourT3 / 255.0f;    // the -y (top) face
-        pSides[3] = gpMapRenderer->mColourT2 / 255.0f;    // the +y (bottom) face
-    }
-    if (pRoof)
-    {
-        *pRoof = gpMapRenderer->mDcolour / 255.0f;
-    }
+    pGroups[0] = gpMapRenderer->mColourT1 / 255.0f;          // the -x (left on screen) face
+    pGroups[1] = gpMapRenderer->mRightColour / 255.0f;       // the +x face
+    pGroups[2] = gpMapRenderer->mColourT2 / 255.0f;          // the +y (bottom on screen) face
+    pGroups[3] = gpMapRenderer->mColourT3 / 255.0f;          // the -y (top) face
+    pGroups[4] = gpMapRenderer->mDcolour / 255.0f;           // the lid (and the diagonal /mColor faces)
+    pGroups[5] = gpMapRenderer->mDiagUpRightColour / 255.0f; // the diagonal up-right face (also a west slope)
+    pGroups[6] = gpMapRenderer->mSlopeSouthColour / 255.0f;  // a south slope (also a tri-diagonal down-right face)
+    pGroups[7] = gpMapRenderer->mSlopeEastColour / 255.0f;   // an east slope
     return true;
 }
 } // namespace PortPass3D
