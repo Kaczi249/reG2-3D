@@ -1,4 +1,5 @@
 #include "menu.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): use the separate pause-menu presentation layer.
 #include "pause_menu_gta2.hpp"
 #include "pause_menu.hpp"
 #include "Draw.hpp"
