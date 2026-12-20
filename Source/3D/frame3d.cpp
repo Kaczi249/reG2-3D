@@ -3238,13 +3238,14 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
 // A vehicle's colours, all read from the car sprite the game would have drawn — the sprite the game recoloured with
 // this car's own remap, so a red car stays red and two cars of the same model can differ. Slots 0..3 are the paint
 // of the body, the dark parts, the bright ones and the tail lamps; turn 329 added 4 (the tyre rubber) and 5 (a
-// neutral steel rim derived from the bright part); turn 384 added 6 (the headlamp lens) and 7 (the bumper bars),
-// and every slot but the rim is now sampled by the pixel analyzer's material model from the pixels of that part's
-// own material (CarPartSamples). Turn 345 makes slot 4 rubber-black: the art's wheel grey is sampled for its tint
-// only and scaled down to a near-black luminance (kRubberBlack).
-void ReadCarLook(const STexture* pTexture, float colours[8][3])
+// neutral steel rim derived from the bright part); turn 384 added 6 (the headlamp lens) and 7 (the bumper bars);
+// turn 385 added 8 (the windows: the sprite's glass class colour, so a canopy remapped violet is violet instead of
+// the trim's near-black). Every slot but the rim is sampled by the pixel analyzer's material model from the pixels
+// of that part's own material (CarPartSamples). Turn 345 makes slot 4 rubber-black: the art's wheel grey is sampled
+// for its tint only and scaled down to a near-black luminance (kRubberBlack).
+void ReadCarLook(const STexture* pTexture, float colours[9][3])
 {
-    for (int i = 0; i < 8; i++)
+    for (int i = 0; i < 9; i++)
     {
         colours[i][0] = colours[i][1] = colours[i][2] = 0.7f;
     }
@@ -3263,6 +3264,9 @@ void ReadCarLook(const STexture* pTexture, float colours[8][3])
     colours[7][0] = 0.30f;
     colours[7][1] = 0.30f;
     colours[7][2] = 0.32f;
+    colours[8][0] = 0.045f;
+    colours[8][1] = 0.058f;
+    colours[8][2] = 0.075f;
     SpriteBox box;
     if (!pTexture || !SpriteBounds(pTexture, &box))
     {
@@ -3278,8 +3282,8 @@ void ReadCarLook(const STexture* pTexture, float colours[8][3])
     // lamps from the lens class at each end, the trim and the bumper bars from the neutral trim. Where the sprite has
     // no pixel of a material the old global samples stand in: the darkest readable colour, the brightest, the
     // reddest of the rear band, the neutral wheel grey.
-    float parts[8][3];
-    bool have[8] = {};
+    float parts[9][3];
+    bool have[9] = {};
     const bool analysed = PortModels3DDraw::CarPartSamples(pTexture, parts, have);
     if (analysed && have[0])
     {
@@ -3391,6 +3395,16 @@ void ReadCarLook(const STexture* pTexture, float colours[8][3])
         for (int c = 0; c < 3; c++)
         {
             colours[7][c] = colours[1][c];
+        }
+    }
+    // Turn 385: the windows wear the sprite's own glass colour (the glass class the material model found: the art
+    // draws the canopy in the remap's colour, a violet one on a gold car). A sprite with no glass pixel at all keeps
+    // the smoked tint the glass faces always had before.
+    if (analysed && have[8])
+    {
+        for (int c = 0; c < 3; c++)
+        {
+            colours[8][c] = parts[8][c];
         }
     }
 }
@@ -5135,7 +5149,7 @@ bool HideSprite(void* pSprite)
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
-            float colours[8][3];
+            float colours[9][3];
             ReadCarLook(pSpriteTexture, colours);
             // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
             // Read, never written — the model shows what the game's car has taken, the game keeps its own state.
@@ -7805,25 +7819,38 @@ void PresentTpp()
         }
         else if (pTestModel && pTestModel->mKind == 0)
         {
-            static const float kTestCar[8][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
+            static const float kTestCar[9][3] = {{0.62f, 0.13f, 0.12f}, {0.09f, 0.09f, 0.10f}, {0.82f, 0.83f, 0.86f},
                                                  {0.72f, 0.10f, 0.08f}, {0.18f, 0.17f, 0.18f}, {0.70f, 0.72f, 0.76f},
-                                                 {0.82f, 0.80f, 0.72f}, {0.30f, 0.30f, 0.32f}};
+                                                 {0.82f, 0.80f, 0.72f}, {0.30f, 0.30f, 0.32f}, {0.10f, 0.11f, 0.13f}};
             const char* pAngle = getenv("REG2_3D_TESTANGLE");
             // The sprite the test car stands in for, so a model can be judged with its own art on its own roof:
-            // REG2_3D_TESTSKIN=<car body sprite index>, palette and remap 0 as the atlas dump uses.
+            // REG2_3D_TESTSKIN=<car body sprite index>, palette and remap 0 as the atlas dump uses;
+            // REG2_3D_TESTSKINREMAP=<remap variant> picks one of the car's remaps (the paint the game hands a live car
+            // of that type — a strongly recoloured art the analyser has to read too).
             const STexture* pSkin = nullptr;
             if (const char* pSkinIdx = getenv("REG2_3D_TESTSKIN"))
             {
                 if (gTextureCache_15D8)
                 {
-                    pSkin = gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::car_2, atoi(pSkinIdx),
-                                                                 palette_types_enum::sprites_2, 0);
+                    const int skinIdx = atoi(pSkinIdx);
+                    const int skinRemap = getenv("REG2_3D_TESTSKINREMAP") ? atoi(getenv("REG2_3D_TESTSKINREMAP")) : 0;
+                    if (skinRemap > 0 && gTextureCache_15D8->mCarRemapTextures.mpTextures &&
+                        skinRemap < gTextureCache_15D8->mCarRemapTextures.mRemapsPerSprite)
+                    {
+                        pSkin = gTextureCache_15D8->mCarRemapTextures.GetRemappedTexture(static_cast<s16>(skinIdx),
+                                                                                         static_cast<s16>(skinRemap));
+                    }
+                    else
+                    {
+                        pSkin = gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::car_2, skinIdx,
+                                                                     palette_types_enum::sprites_2, 0);
+                    }
                 }
             }
             // With a skin the colours come from that sprite the way a live car's do (ReadCarLook: every part's colour
             // sampled per material class), so the test model's lacquer matches the art it wears instead of the fixed
             // red of kTestCar; without a skin the fixed colours stand.
-            float testColours[8][3];
+            float testColours[9][3];
             memcpy(testColours, kTestCar, sizeof(testColours));
             if (pSkin)
             {

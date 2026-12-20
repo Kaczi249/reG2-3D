@@ -40,9 +40,9 @@ struct Instance
     bool mHasColours;
     // Which garment layers the body wears (PedOutfitBits): 0 is a plain long-sleeved body in low shoes and a belt.
     unsigned int mOutfit;
-    // The car colour slots (CarColourSlot): 0 paint, 1 trim/dark (glass, trim, underbody), 2 chrome, 3 tail lamp,
-    // 4 tyre rubber, 5 rim steel, 6 headlamp lens, 7 bumper.
-    float mCarColours[8][3];
+    // The car colour slots (CarColourSlot): 0 paint, 1 trim/dark (trim, underbody), 2 chrome, 3 tail lamp, 4 tyre
+    // rubber, 5 rim steel, 6 headlamp lens, 7 bumper, 8 glass (the sprite's window colour, turn 385).
+    float mCarColours[9][3];
     bool mHasCarColours;
     // A sprite standing in for a model, for the build that checks the 3D level against the game's own picture: the
     // sprite's own texture, laid flat where the game would have drawn it.
@@ -167,11 +167,11 @@ bool SpritesInsteadOfModels();
 // reflections). False when the sprite cannot be read; the caller then falls back to its own sample.
 bool CarPaintSample(const void* pKey, float out[3]);
 
-// The car's part colours the per-pixel material model sampled (turn 384): `out` is [8][3] in the CarSlot order —
+// The car's part colours the per-pixel material model sampled (turn 384): `out` is [9][3] in the CarSlot order —
 // 0 paint, 1 trim/dark (trim, underbody), 2 chrome, 3 tail lamp, 4 tyre rubber, 5 rim (not sampled here), 6 headlamp
-// lens, 7 bumper. `has[s]` is false where the sprite had no pixel of that material (the caller samples it its own
-// way). False when the sprite cannot be read at all.
-bool CarPartSamples(const void* pKey, float out[8][3], bool has[8]);
+// lens, 7 bumper, 8 glass (the sprite's own window colour, turn 385). `has[s]` is false where the sprite had no
+// pixel of that material (the caller samples it its own way). False when the sprite cannot be read at all.
+bool CarPartSamples(const void* pKey, float out[9][3], bool has[9]);
 
 // The top-down view's car shadow casters: the car's own 3D model, drawn into the top-down sun map instead of the
 // upright sprite card. A car sprite is a view of the car from above, so standing it up as a card and projecting it
@@ -254,17 +254,17 @@ void AddPedLying(int model, float x, float y, float z, float scale, float angle,
 // phone's gang colour (slot 0) and the handset its ringing colour (slot 3); everything else keeps its material.
 void AddObject(int model, float x, float y, float z, float scale, float angle, const float colours[4][3],
                float glow = 0.0f);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3]);
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[9][3]);
 // The same, with the sprite the model stands in for: its top faces sample that sprite (uv over the car's plan), the
 // rest keep the material colours.
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             const void* pTexture);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             const void* pTexture, float damage);
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             const void* pTexture, float damage, unsigned int damageBits);
 // The same, with the car's footprint in cells (car_info.w/h / 64) for the sprite projection the shader runs live.
-void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
+void AddCar(int model, float x, float y, float z, float scale, float angle, const float colours[9][3],
             const void* pTexture, float damage, unsigned int damageBits, float planWidth, float planHeight,
             const float* pDoors = nullptr, bool siren = false, float turret = 0.0f, float lampFront = 0.0f,
             float lampRear = 0.0f, float wreck = 0.0f);

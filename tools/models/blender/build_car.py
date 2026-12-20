@@ -152,14 +152,21 @@ stations_z = [-length * 0.5 + length * i / (stations_count - 1) for i in range(s
 smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
             len(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) for i in range(stations_count)]
 
-# A box body's flank is a straight plane: a van's, a truck's cargo box's, a bus's or a trailer's side does not wave
-# where the sprite's top-down outline wobbles by a pixel (the measured half-widths of those bodies wander by a few
-# percent along the length, and every bump in that profile tilts the flank's normals into a visible wave). Only the
-# ends keep their measured taper (the nose and the tail of the vehicle); between them the side is one width.
-BOXY_KINDS = ("van", "bus", "apc", "truck", "tow", "pickup", "train", "tank", "trailer", "tractor")
+# The flank is a straight plane: the sprite's top-down silhouette is widest at the fenders and pinched over the
+# cabin rows (the art draws the roof shading narrow), so the measured half widths run wide-narrow-wide along the
+# length. Lofted, that hourglass reads as waves along the whole side of every passenger car (user, turn 387:
+# "strasznie pofalowane po bokach"). Only the ends keep their measured taper — the nose and the tail — and the
+# middle is one width: the widest station, which is the fenders.
+# The two named bodies are shaped from the sprite's own luminance map (the Schmidt's teardrop, the Stinger's bubble)
+# and keep their measured plan.
+MEASURED_SHAPES = ("hypercar", "bubble")
 
 
 def straight_side(widths, end_share=0.14):
+    """The measured half widths with a flat middle and eased ends: the stations between `end_share` and 1 - `end_share`
+    all take the widest of them, and the remaining end stations blend from their measured value (the very end) into
+    that width along a smoothstep — a car whose tail narrows quickly (the Benson's last three stations) got a step
+    where the flat span met the taper."""
     n = len(widths)
     lo = max(1, int(round(n * end_share)))
     hi = min(n - 2, int(round(n * (1.0 - end_share))))
@@ -169,10 +176,20 @@ def straight_side(widths, end_share=0.14):
     out = list(widths)
     for i in range(lo, hi + 1):
         out[i] = flat
+    for edge, span in ((lo, lo), (hi, n - 1 - hi)):
+        if span <= 0:
+            continue
+        for i in range(max(0, edge - span), min(n, edge + span + 1)):
+            if lo <= i <= hi:
+                continue
+            t = 1.0 - abs(i - edge) / float(span)
+            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+            blend = t * t * (3.0 - 2.0 * t)
+            out[i] = max(widths[i], widths[i] + (flat - widths[i]) * blend)
     return out
 
 
-if kind in BOXY_KINDS:
+if kind not in ("beetle",) and ((spec.get("shape") or {}).get("body") or "") not in MEASURED_SHAPES:
     smoothed = straight_side(smoothed)
 
 z_front_window = -table.get("front_window", 0.0) / PIXELS_PER_CELL
@@ -2976,7 +2993,14 @@ def build_threebox():
     belt_line = belt
     roof = base + (car_height - base)
     tub_top_scale = 0.90
-    cabin_top_scale = 0.73
+    # The roof's width is the sprite's own measured roof band (tools/cars/carparts.py: `parts.panels.roof.width` is
+    # the roof's rows over the body's width — about half the body on every sprite, 0.49 on the Romero). The fixed
+    # 0.73 of the cabin's base left the roof at 0.66 of the body's half width: a slab nearly as wide as the car
+    # (user, turn 387: "dach powinien być oddzielnie węższy"). Unmeasured keeps the old 0.73; the broad-shouldered
+    # shapes below override it.
+    roof_panel = ((spec.get("parts") or {}).get("panels") or {}).get("roof") or {}
+    roof_width = float(roof_panel.get("width") or 0.0)
+    cabin_top_scale = clamp(roof_width / tub_top_scale, 0.42, 0.80) if roof_width > 0.05 else 0.73
     # The greenhouse reaches the body's own roof height: at 0.93 the roof sat 7 % below it and the cabin lost a
     # quarter of its height, which (with the frames below) left the side windows as thin slits.
     cabin_height_ratio = 0.99
@@ -4828,38 +4852,30 @@ def build_cabbox():
                                                   ws_half_f, ws_half_r),
                            GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
 
-    # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the stretch
-    # between doors (where there is one) gets the cab's own glass.
+    # The cab's side windows: a layer of its own on the cab flank, one pane per door across the whole window band
+    # (turn 387). The old cut put a pane where the table's door span fell and filled the rest of the band with two
+    # panes of its own, each a narrow rounded pill either side of the door's own — a blob with two ears on the cab
+    # (user: "co to są za okna na drzwiach, jakie normalny samochód ma takie szyby?"). The band is partitioned
+    # between the doors of that side at the pillar between them; a flank with no door keeps one pane of cab glass.
     side_y0 = cab_belt + (cab_win_top - cab_belt) * 0.06
     side_y1 = cab_win_top - (cab_win_top - cab_belt) * 0.10
+    side_band = max(1e-4, side_y1 - side_y0)
     for side in (1.0, -1.0):
-        covered = []
-        for span in side_doors:
-            if span["side"] * side <= 0.0:
-                continue
-            z0 = max(span["z0"], screen_end + cab_region * 0.05)
-            z1 = min(span["z1"], cab_end - cab_region * 0.02)
+        owned = sorted([span for span in side_doors if span["side"] * side > 0.0], key=lambda span: span["z0"])
+        cuts = [win_z0]
+        for a, b in zip(owned, owned[1:]):
+            edge = (min(a["z1"], b["z1"]) + max(a["z0"], b["z0"])) * 0.5
+            cuts.append(clamp(edge, win_z0 + length * 0.02, win_z1 - length * 0.02))
+        cuts.append(win_z1)
+        for k in range(len(cuts) - 1):
+            z0, z1 = cuts[k], cuts[k + 1]
             if z1 - z0 < length * 0.02:
                 continue
-            margin = max(0.010, (z1 - z0) * 0.14)
-            radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (z1 - z0) * 0.18)
+            margin = min(max(0.008, (z1 - z0) * 0.08), side_band * 0.22)
+            radius = min(max(0.010, side_band * 0.26), (z1 - z0) * 0.20)
+            material = DOOR_GLASS_FIRST + owned[k]["index"] if owned else GLASS
             add_side_glass_panel(cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
-                                 DOOR_GLASS_FIRST + span["index"])
-            covered.append((span["z0"], span["z1"]))
-        cur = win_z0
-        for z0, z1 in sorted(covered) + [(win_z1, win_z1)]:
-            lo, hi = cur, min(z0, win_z1)
-            if hi - lo > length * 0.02:
-                margin = max(0.010, (hi - lo) * 0.12)
-                radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (hi - lo) * 0.18)
-                add_side_glass_panel(cab_stations, cab_section_of, lo, hi, side_y0, side_y1, margin, radius, side,
-                                     GLASS)
-            cur = max(cur, z1)
-        if win_z1 - cur > length * 0.02:
-            margin = max(0.010, (win_z1 - cur) * 0.12)
-            radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (win_z1 - cur) * 0.18)
-            add_side_glass_panel(cab_stations, cab_section_of, cur, win_z1, side_y0, side_y1, margin, radius, side,
-                                 GLASS)
+                                 material)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)

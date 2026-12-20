@@ -319,20 +319,29 @@ Rendering (`models3d_draw.cpp`):
   k-means cluster only seeds the model; the base is then re-sampled as the paint-class weight-median. The class map
   carries the soft weights (R = glass, G = paint, B = dominant material id * 36) and `models.frag.glsl` blends the
   lacquer by `smoothstep(0.35, 0.65, G)` (mix 0.90 * paintMask). The roof colour is the paint-class weight-median
-  of the roof band patch (paint + glass on a canopy).
-- **material colours** when the sprite does not cover a fragment: eight colours from the same sprite, sampled per
+  of the roof band patch (paint + glass on a canopy). **Turn 388**: the roof band is found by the chroma rule and,
+  where that leaves nothing usable (a remap whose glass reads "not glass" on the canopy's highlight rows, so the
+  band between the screens collapses to one row), re-read from the model's own glass labels — a gap of fewer than
+  `max(3, length/12)` rows is not a roof, two model runs whose gap is at least half paint labels give the band, one
+  continuous run of 7+ rows is a canopy (middle 44 % of its span). A sampled roof in the paint's own chroma
+  (distance < 0.075) and a plausible brightness ratio (0.62..2.60 of the paint's luminance) wears the lacquer —
+  the same colour as the body; a roof painted another colour or a glass canopy keeps its sampled colour.
+- **material colours** when the sprite does not cover a fragment: nine colours from the same sprite, sampled per
   material by the pixel model (`CarPartColours` / `SampleCarPartColours`, exposed as `PortModels3DDraw::
   CarPartSamples`) — 0 paint (paint median * shade) / 1 trim, dark (trim + dark classes) / 2 chrome (lit paint when
   the sprite draws no chrome) / 3 tail-lamp lens (a warm lens at the rear end of the art first, white only when the
   rear has no warm one, a warm lens from anywhere last) / 4 tyre rubber (neutral dark on the silhouette sides) /
   5 rim steel (derived from the chrome slot) / 6 headlamp lens (white or warm at the front, a white lens anywhere;
   the emergency bar's blue and a rear warm lens never pass for a headlamp) / 7 bumper bars (trim + chrome in the end
-  zones). Slots 4 and 5 are turn 330, 6 and 7 turn 384; the colour arrays are `[8][3]` (`ReadCarLook`,
+  zones) / 8 glass (turn 385: the glass class's weight-median — the canopy colour the art drew, which the remap
+  recolours; needs `max(16, canvas/60)` glass pixels and has its luminance capped at 0.40 so a bright windscreen
+  reflection does not turn the flat glass face into a slab; the windows wore a fixed smoked tint 0.045/0.058/0.075
+  before). Slots 4 and 5 are turn 330, 6–7 turn 384, 8 turn 388; the colour arrays are `[9][3]` (`ReadCarLook`,
   `AddCar`, `Instance::mCarColours`). Mapping by material name (`CarSlot`): `lamp_rear` → 3, `tyre` → 4, `rim` → 5,
-  `lamp` → 6, `chrome` → 2, `bumper` → 7, trim / underbody / glass → 1, everything else → 0. Where the sprite has
+  `lamp` → 6, `chrome` → 2, `bumper` → 7, `glass` → 8, trim / underbody → 1, everything else → 0. Where the sprite has
   no pixel of a slot's material `ReadCarLook` keeps the legacy sample (`kReddest` of the rear band, `kBrightest`,
-  `kRubber`); the `kRear` band is the art's first rows (row 0 is the car's rear — it sat at y 0.70..0.98, the
-  front, until turn 384). **Turn 345**: slot 4 is rubber-black — the sprite's
+  `kRubber`) or the smoked glass default; the `kRear` band is the art's first rows (row 0 is the car's rear — it
+  sat at y 0.70..0.98, the front, until turn 384). **Turn 345**: slot 4 is rubber-black — the sprite's
   neutral grey (`kRubber`, about 0.17) is sampled for its tint only and scaled down to `kRubberBlack = 0.050`
   (`colours[4] = kRubberBlack * (0.30 + 0.70 * tint)`; the no-sprite default is 0.050/0.050/0.053) — the art's
   wheel grey read as dusty concrete in 3D and as brown on a brown van. **Turn 360**: `CarSlot` tested `"rim"`
@@ -1882,12 +1891,27 @@ car's dark roof. `AnalyzeCarSpritePaint` (`models3d_draw.cpp`) finds the roof ba
 between the runs of glass rows in the middle third (the windscreen and the rear window; a canopy's single run gives its
 middle), runs shorter than h/16 rows ignored. From it one colour is taken — the **middle half of its rows, the columns
 within a fifth of the body width either side of the centre** (`mRoofColour`, times the lacquer shade); since turn 384
-that colour is the paint-class weight-median of those pixels (paint + glass on a canopy), not their plain mean.
-`BuildCarSheet`
+that colour is the paint-class weight-median of those pixels (paint + glass on a canopy), not their plain mean; since
+turn 388 a paint-hued roof sample (chroma distance < 0.075, luminance 0.62..2.60 of the paint) becomes the lacquer
+(so the Romero's cream roof band reads as body colour) and the band itself falls back to the model's glass labels
+where the chroma rule collapsed it (a remapped canopy). `BuildCarSheet`
 fills the sheet's **roof region** (bottom quarter: rear u [0, .45], front u [.45, .90], roof u [.90, 1], v [.75, 1])
 with it; with no band found the region is the lacquer. `build_car.py` `PLAN_UV_REGIONS` carries the same layout and
 `bake_plan_uv` gives a face the `roof` role when it is top-facing, inside a roof plate (top y + z range that
 `add_roof_extras` and `build_beetle` record) and at the roof's own height — the deck beside the cabin stays on the plan.
+
+**The body flank is straight and the roof narrower than the body (turn 388).** The sprite's top-down silhouette is
+widest at the fenders and pinched over the cabin rows, so the measured station half widths run wide-narrow-wide along
+the length; lofted, every passenger car had an hourglass body with waves along the whole side. `straight_side`
+(`build_car.py`) was only used for the boxy kinds and now runs for every body but the two measured shapes
+(`hypercar`, `bubble`) and the beetle: the stations between 14 % and 86 % of the length all take the widest of them,
+and the end stations blend from their measured value into that width along a smoothstep. `build_threebox` now sizes
+the roof from the sprite's measured roof band (`parts.panels.roof.width`: the roof's rows over the body's width,
+0.49 on the Romero): `cabin_top_scale = clamp(roof_width / 0.90, 0.42, 0.80)` instead of the fixed 0.73, so the roof
+is about half the body wide (Romero's up-facing roof half width 0.180 → 0.151 of a 0.247 body half). The cab-box
+bodies (truck/tow/pickup, `build_cabbox`) lay one side pane per door across the whole window band, partitioned
+between the doors at the pillar between them — the old cut left a door pane with two narrow panes of its own either
+side (the U-Jerk's blob with two ears).
 
 The analyser also finds small elements on the upper panels: bright/chrome **ornaments** (decorations, signboards) and
 dark **vents** (wide patches on the bonnet/roof/boot). `tools/cars/cars.py --dump-spec` saves the result in
@@ -2460,6 +2484,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTPOSE=<1..3>[,<t>]` | with `REG2_3D_TESTMODEL=<ped>`: the game's car poses at frame progress `t` — `1` getting in/carjacking, `2` getting out, `3` pulled out through the window; `REG2_3D_TESTPOSE=4` the electrocuted body shaking |
 | `REG2_3D_TESTMODEL=<n>` | holds a single model (index from `addons/models/index.json`) 1,6 cells in front of the camera — checking an individual file |
 | `REG2_3D_TESTSKIN=<i>` | with `REG2_3D_TESTMODEL=<car>`: gives the model the sprite with index `i` (`car_2`, palette 2) — the model is evaluated together with its own texture, without looking for the car in the city. The four colours come from that sprite the way a live car's do (`ReadCarLook`, turn 301), so the lacquer matches the art; without a skin the fixed `kTestCar` colours are used |
+| `REG2_3D_TESTSKINREMAP=<n>` | with `REG2_3D_TESTSKIN`: the sprite in that remap variant (`CarRemapTextures.GetRemappedTexture(i, n)`) instead of remap 0 — the recoloured art the game hands a live car of the type, so the analyser is tested on the palette the game really uses (turn 388) |
+| `REG2_3D_CARPAINTDBG2=1` | with `REG2_3D_CARPAINTDBG=1`: also logs the per-row glass maps the roof band is found from — `rows` is the old chroma rule, `model` the classifier's glass labels (turn 388) |
 | `REG2_3D_SPRITEBANDS=1` | prints the sprite size and the measured edge bands (`rim N cols, end rear/front`) — where the shader gets the band height on the side |
 | `REG2_3D_PEDSYNC=1` | logs the numbers the pedestrian model is drawn from (position, `mRotation` in degrees and as `sin/cos`, scale, walk phase and amplitude) — comparison with what top-down draws |
 | `REG2_3D_TESTWALK=<faza>` | with `REG2_3D_TESTMODEL=<ped>`: holds the model at the given walk phase (full amplitude) — cycle preview |

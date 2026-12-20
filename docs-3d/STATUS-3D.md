@@ -12761,3 +12761,61 @@ and the rest of the body), and hand the results to the agent for evaluation.
   30 Hz, so the flicker reads much stronger in 3D than in the original top-down).
 - **Docs**: this section, `README-3D.md` (shadow weights in `Shade`/`kSceneFS`, the lamp-head shadow camera and
   `kLampShadowStrength`, the turn-264 moon numbers superseded), `PLAN-3D.md`.
+
+## Turn 388 — car look from the sprite: roof colour and the remapped canopy, window glass slot, straight flanks, narrower roof, cab side windows
+
+- **User reports (turn 387 message + this one):** (a) "dlaczego te auto w 3D ma jaśniejszy dach niż w top-down?"
+  on a gold coupe with a violet canopy, and "prosiłem o poprawę lakierowania dynamicznie ze spriteów"; (b) "co to
+  są za okna na drzwiach, jakie normalny samochód ma takie szyby?" (the U-Jerk's door glass was a blob with a pill
+  either side); (c) "karoseria … strasznie pofalowana po bokach … to jest zbędne"; (d) "model Romero: dach powinien
+  być oddzielnie węższy, oraz w tym przypadku dach powinien być tego samego koloru co reszta karoserii".
+- **Roof of a remapped canopy car** (`models3d_draw.cpp` `BuildCarMaterialMap`): the preliminary glass rows come
+  from the old chroma rule (saturation/brightness relative to the paint base) and break on a recoloured art: on the
+  Minx sprite 12 remap 24 (gold paint 0.533 0.329 0.173, violet windows) the canopy rows split at its highlight
+  rows into 14..34, 36..38 and 40 — two runs one row apart, so the "roof band" was the single row 35..35, the
+  `mRoofBottom > mRoofTop` test failed and `BuildCarSheet` filled the roof region with lacquer (the body colour, far
+  lighter than the sprite's dark canopy). The cabin rows are now re-read from the model's own glass labels where the
+  chroma rule left nothing usable: a band thinner than `max(3, length/12)` rows is not a roof; two model runs whose
+  gap is at least half paint labels give the band, one continuous run of 7+ rows is a canopy (middle 44 % of its
+  span). Measured on sprite 12 remap 24: roof 0.000 0.000 0.000 (band rows 35..35) -> 0.223 0.210 0.251 (band rows
+  21..31, 1 glass run), the sprite's canopy colour. The U-Jerk 54x56 stays unroofed (its model rows are the cab
+  windows, 8..11 and 13..23, the gap is dark, not paint) and the Romero keeps its 24-row band 17..40.
+- **Roof painted in the body colour (Romero)** (`AnalyzeCarSpritePaint`): the art draws the roof brighter than the
+  flanks (it faces the light); the Romero's cream band sampled 0.800 0.521 0.248 — 2.1x the paint's luminance — and
+  the 3D roof read as a pale slab on a brown car. A sampled roof in the paint's own chroma (distance < 0.075) and a
+  plausible brightness ratio (0.62..2.60 of the paint) now wears the lacquer: Romero roof 0.386 0.245 0.119
+  lacquer; a differently coloured roof or a glass canopy keeps the sample (Minx canopy 0.223 0.210 0.251, Hachura
+  violet 0.342 0.477 0.718). `[carpaint] roof` logs `lacquer` when the rule fired.
+- **Window glass slot 8** (`models3d_draw.cpp/.hpp`, `frame3d.cpp`): the windows wore a fixed smoked tint
+  (0.045 0.058 0.075) over the trim slot; they now have their own slot — the glass class weight-median
+  (`CarPartColours` `mHas[8]`; needs `max(16, canvas/60)` glass pixels, luminance capped at 0.40 so a bright
+  windscreen reflection does not cover the flat glass face). `CarSlot` maps `glass` → 8 (trim/underbody stay 1),
+  the colour arrays are `[9][3]` (`ReadCarLook`, `AddCar`, `Instance::mCarColours`), the draw path no longer
+  overrides glass faces, and `ReadCarLook`'s slot-8 default is the old smoked tint. Measured: Minx remap 24 glass
+  0.314 0.286 0.314 (violet), Romero 0.325 0.322 0.396, U-Jerk 0.118 0.110 0.102.
+- **Model builder** (`tools/models/blender/build_car.py`):
+  - **Straight flanks**: `straight_side` was only applied to the boxy kinds; every passenger car's profile runs
+    wide at the fenders and pinched over the cabin rows (Wellard 0.23 / 0.19 / 0.23, Z-Type 0.27 / 0.22 / 0.27), which
+    lofted as an hourglass with waves along the whole side. It now runs for every body but the two measured shapes
+    (`hypercar`, `bubble`) and `beetle`: the stations between 14 % and 86 % take the widest of them, the end
+    stations blend from their measured value into that width along a smoothstep (no step where the flat span met
+    the Benson's three-station tail taper).
+  - **Narrower roof**: `build_threebox` took a fixed `cabin_top_scale` 0.73 (roof 0.66 of the body's half width);
+    it now reads the sprite's measured roof band `parts.panels.roof.width` (0.49 on the Romero, 0.44..0.55 across
+    the threebox cars): `clamp(roof_width / 0.90, 0.42, 0.80)`. Romero's up-facing roof half width 0.180 → 0.151
+    against the 0.247 body half (0.73 → 0.61).
+  - **Cab-box side windows** (`build_cabbox`): one pane per door across the whole window band, the band
+    partitioned between the doors of that side at the pillar between them; the old cut used the table's door span
+    for the door pane and filled the rest of the band with two panes of its own — the U-Jerk's blob (0.15 x 0.087)
+    with a 0.06 and a 0.03 pill either side is now one 0.23 x 0.087 rounded rectangle.
+  - 83 models rebuilt from the unchanged specs: 592 043 triangles, min 3 046 (car_066), max 10 242 (car_008), avg
+    7 133; `carcheck.py` 83 cars, 0 flagged; `audit_car_models.py` 7/83 overhangs (unchanged).
+- **Test switches**: `REG2_3D_TESTSKINREMAP=<n>` loads the test skin in a remap variant (the recoloured art a live
+  car wears), `REG2_3D_CARPAINTDBG2=1` logs the two glass-row maps (`rows`, `model`).
+- **Verified on Windows** (hidden API run, 2560x1440): remapped Minx (TESTCAR 13, TESTSKIN 12, remap 24) — violet
+  canopy roof and violet windows; Romero (TESTCAR 0, TESTSKIN 0) — brown roof, narrower greenhouse, dark grey
+  windows (sprite glass 0.325 0.322 0.396); U-Jerk (TESTCAR 69, TESTSKIN 62) — plain door windows, flat sides,
+  brown roof; 36-sprite street run: 12 roof-zero sprites (no band -> lacquer), the paint-hued roofs (Romero 64x64
+  0.781 0.521 0.248 -> lacquer 0.386 0.245 0.119) converted, the canopies (0.220 0.207 0.254, 0.342 0.477 0.718)
+  kept; `[models3d] 103 models, 0 failed`-class load, no shader errors.
+
