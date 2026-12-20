@@ -8779,7 +8779,8 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 ## Open items (merged from NEXT-PLAN.md, turn 264)
 
 The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
-`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 324.
+`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 387 — **the next session
+starts with item 31** (night shadows: release build, map-light flicker, the look the user is about to check).
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
    in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
@@ -8973,6 +8974,36 @@ The user's list from the end of turn 259 with what the sessions since then found
     is left untouched for now. Turn 349's fix (`PollMouse` leaves SDL's relative mouse mode while
     `PortPauseMenu::IsOpen()`) was verified then — re-check that path and the restored renderer before changing
     anything.
+31. **OPEN — night shadows after turn 387 (the user checks the look, continuation next session).**
+    a. **Release build is still t386.** `tools/build-release.sh windows` fails with `failed to write output
+       release/release-windows/reG23D.exe: Permission denied` while the user's game (launched from that path) is
+       running. Close the game, then run the script — the shipped exe must carry `Source/3D/shader/core.glsl`
+       (`kLampShadowStrength`) and the `Shade`/`SunForState`/`BeginLampShadows` changes of turn 387. The private
+       A/B build used for the measurements (`build/build-windows-opt`) also compiled the parallel session's car WIP
+       (`models3d_draw.cpp/.hpp`), so it must not be copied into `release/`.
+    b. **Map-light flicker** (not ours, noticed while measuring): the level's own lights carry `mOnTime`/`mOffTime`
+       from the `.gmp` (`Light::PoolUpdate`, `Source/Light.hpp`, set in `map_0x370.cpp` `UpdateLights` →
+       `LightPool::SetFlashing`) and the street lamp at the spawn toggles between full and off in blocks of
+       ~0.3-0.5 s in both the old and the new build (3D frame mean red 21 ↔ 51, 2D 21 ↔ 25; `[lampdbg]` shows the
+       light list changing once a second). In the top-down the same lights barely move the frame, in 3D the whole
+       pool goes dark; worth checking whether the port ticks them at the original rate (30 Hz) and whether the
+       block should fade like the game's own light pool. Any A/B on night lighting must use a median/max over a
+       burst of 8-14 screenshots, never one frame.
+    c. **Night look numbers, if the user wants it darker/lighter** (`frame3d.cpp SunForState`, `pass3d.cpp`
+       `FillFrameValues`): `moonStrength = 0.50 + 0.10·moonRise` (0.50-0.60), `mShadeLo = 0.50 + 0.10·night`
+       (0.60), `mShadowSoft = 1.0 + 0.8·night`; the moon shadow is a 20-24 % dip on the `ambientTerm` only
+       (`Shade`, `kSceneFS`). A 36 % dip (moon 0.70-0.90) was too dark (night frames -12 % 3D / -16 % 2D);
+       the current numbers measure -4 % 3D / -7 % 2D at hour 0, noon pixel-identical.
+    d. **Vulkan night look not re-verified.** `Shade`, `core.glsl` (`ShadowLampSlot`) and `BeginLampShadows` are
+       shared, so Vulkan got the new moon strength, the lamp-head shadow camera and the ambient-only `shape` too;
+       `ShadowLampSlot` keeps `kLampShadowStrength` 1.0 there (Vulkan adds its own `kLampShadowFill` bounce). The
+       SPIR-V compiles (`reg2_assets`), the Vulkan picture was not measured after turn 387 — measure
+       `vkn3d`/GL agreement when the Vulkan backend is next touched.
+    e. **Lamp shadow direction check with bodies.** The perspective lamp camera (`eyeHeight = max(height, 2.2)`)
+       was verified on the level geometry (fence, container, block shadows at night) and on the lamp-slot list
+       (`[lampshadow] 16 slots active`); a pedestrian/car standing in a lamp pool was not captured side by side
+       (the spawn alley view has only a small ped at the crossing) — look at a lit street with traffic to confirm
+       the sprite/model shadow falls away from the lamp.
 
 ### Notes carried over (turn 259 and later)
 
