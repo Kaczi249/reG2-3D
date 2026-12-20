@@ -3505,32 +3505,25 @@ static unsigned int SheetBilinear(const unsigned int* pSrc, int w, int h, float 
            (static_cast<unsigned int>(SheetClamp(alpha, 0.0f, 1.0f) * 255.0f + 0.5f) << 24);
 }
 
-// One texel of a flank panel: the rim band at the sill (the strip's columns by the height fraction), the band's
-// innermost column averaged along the body above it — the shader's 25 taps (weights 5 / 2 / 1 over ±1..3 and
-// ±5..20 rows), faded in with the same smoothstep.
-static unsigned int FlankTexel(const SpriteTex& e, int side, int row, float t, float span, int row0, int row1,
-                               const std::vector<int>& rowUse, unsigned int panelColour, unsigned int paint)
+// One texel of a flank panel: `profile` is the sprite's rim band averaged along the whole body into one colour per
+// band column (the side's own vertical shading by the height fraction), blended into the side's flat panel colour
+// above the band. Sampling the band row by row — the way the old shader projected it — put the sprite's windows,
+// doors and handles onto the 3D flank as blocks the size of a sprite pixel, which is what read as smeared paint.
+static unsigned int FlankTexel(const std::vector<unsigned int>& profile, int band, float t, float span,
+                               unsigned int panelColour, unsigned int paint)
 {
-    if (e.mRimColumns <= 0 || e.mRimW <= 0 || e.mRimSource.empty())
+    if (profile.empty() || band <= 0)
     {
         return paint;
     }
-    const int band = e.mRimColumns;
-    const size_t stride = static_cast<size_t>(e.mRimW);
-    // `row` is the sprite row this texel stands for; the wheel rows of the sprite are the tyres, not the body's
-    // side, so they read the nearest body row of the strip instead (rowUse).
-    const int bodyRow = rowUse[static_cast<size_t>(ClampInt(row, row0, row1 - 1) - row0)];
-    const float tb = SheetClamp(t / span, 0.0f, 1.0f);
-    const int k = ClampInt(static_cast<int>(tb * static_cast<float>(band - 1) + 0.5f), 0, band - 1);
-    unsigned int c = e.mRimSource[static_cast<size_t>(bodyRow) * stride + static_cast<size_t>(side * band + k)];
-    c = (c & 0x00FFFFFFu) | 0xFF000000u;
+    const float tb = SheetClamp(t / span, 0.0f, 1.0f) * static_cast<float>(band - 1);
+    const int k0 = ClampInt(static_cast<int>(tb), 0, band - 1);
+    const int k1 = ClampInt(k0 + 1, 0, band - 1);
+    const unsigned int c = SheetMix(profile[static_cast<size_t>(k0)], profile[static_cast<size_t>(k1)], tb - k0);
     if (t <= span)
     {
         return c;
     }
-    // Above the band the panel is one colour for the whole side (the mean of the band's innermost column along the
-    // body): averaging the strip row by row left the sprite's windows and doors smeared up the flank as vertical
-    // stripes.
     const float above = SheetClamp((t - span) / (1.0f - span > 1e-4f ? 1.0f - span : 1e-4f), 0.0f, 1.0f);
     return SheetMix(c, panelColour, SheetSmooth(0.10f, 0.78f, above));
 }
@@ -3586,7 +3579,14 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const int sh = e.mSourceH * scaleUsed;
 
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    // The plan: the sprite's picture seen from above, at the art rect's own scale.
+    // The plan: the sprite's picture seen from above, at the art rect's own scale. The sprite's baked-in highlight
+    // glints are pulled back to the lacquer's own colour: the analyser writes them as a pale sheen towards the
+    // brightest paint channel, and magnified on a 3D bonnet a glint two sprite pixels wide came out as a pink patch
+    // (the Schmidt's fender). A texel brighter than the base keeps its brightness as the paint colour's own scaled
+    // lacquer, so the level's light — which is the real sheen — has a clean panel to reflect in. Glass-class pixels
+    // of the sprite are left alone: they are the art's windows, not a highlight.
+    const bool haveClass = e.mClassSource.size() == e.mSource.size();
+    const float paintLum = std::max(0.05f, 0.299f * paintRgb[0] + 0.587f * paintRgb[1] + 0.114f * paintRgb[2]);
     SheetRect(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
     for (int y = y0; y < y1; y++)
     {
@@ -3596,14 +3596,35 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             const float fu = SheetFu(x, w, 0.0f, kSheetPlan);
             const unsigned int c = SheetBilinear(&scaled[0], sw, sh, (ax0 + fu * aw) * static_cast<float>(scaleUsed),
                                                  (ay0 + fv * ah) * static_cast<float>(scaleUsed));
-            out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
-                ((c >> 24) & 255u) >= 102u ? (c | 0xFF000000u) : paint;
+            unsigned int texel = ((c >> 24) & 255u) >= 102u ? (c | 0xFF000000u) : paint;
+            if (haveClass && texel != paint)
+            {
+                const int cx = ClampInt(static_cast<int>(ax0 + fu * aw), 0, e.mSourceW - 1);
+                const int cy = ClampInt(static_cast<int>(ay0 + fv * ah), 0, e.mSourceH - 1);
+                const unsigned int cls = e.mClassSource[static_cast<size_t>(cy) * static_cast<size_t>(e.mSourceW) +
+                                                        static_cast<size_t>(cx)];
+                if (SheetChannel(cls, 0) <= 127u)
+                {
+                    const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
+                                      0.587f * static_cast<float>(SheetChannel(texel, 1)) +
+                                      0.114f * static_cast<float>(SheetChannel(texel, 2));
+                    const float ratio = lum / paintLum;
+                    const float k = SheetSmooth(1.15f, 1.60f, ratio);
+                    if (k > 0.0f)
+                    {
+                        const float s = SheetClamp(ratio, 0.0f, 1.35f);
+                        float lac[3] = {paintRgb[0] * s, paintRgb[1] * s, paintRgb[2] * s};
+                        texel = SheetMix(texel, SheetPack(lac), k);
+                    }
+                }
+            }
+            out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = texel;
         }
     }
     const float height = modelTop > 1e-4f ? modelTop : 1.0f;
     const float texelX = planW > 0.0f ? planW / aw : 0.0f;
     const float texelZ = planH > 0.0f ? planH / ah : 0.0f;
-    const float spanFlank = SheetClamp(static_cast<float>(e.mRimColumns) * texelX / height * 3.0f, 0.20f, 1.0f);
+    const float spanFlank = SheetClamp(static_cast<float>(e.mRimColumns) * texelX / height * 2.0f, 0.18f, 0.70f);
     const int row0 = ClampInt(static_cast<int>(ay0 + 0.5f), 0, e.mSourceH - 1);
     const int row1 = ClampInt(static_cast<int>(ay0 + ah + 0.5f), row0 + 1, e.mSourceH);
     const int col0 = ClampInt(static_cast<int>(ax0 + 0.5f), 0, e.mSourceW - 1);
@@ -3707,6 +3728,40 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             }
         }
     }
+    // The rim band averaged along the whole body: one colour per band column (the sprite's own side shading by
+    // height), with the wheel rows mapped to their nearest body row (rowUse) as before. The flank panel is this
+    // profile and nothing longitudinal — no window, door or handle of the top-down art lands on the 3D flank.
+    std::vector<unsigned int> bandProfile[2];
+    if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
+    {
+        const int band = e.mRimColumns;
+        const size_t stride = static_cast<size_t>(e.mRimW);
+        for (int side = 0; side < 2; side++)
+        {
+            bandProfile[side].assign(static_cast<size_t>(band), paint);
+            for (int k = 0; k < band; k++)
+            {
+                float acc[3] = {0.0f, 0.0f, 0.0f};
+                float total = 0.0f;
+                for (int r = row0; r < row1; r++)
+                {
+                    const int rr = rowUse[static_cast<size_t>(r - row0)];
+                    const unsigned int p = e.mRimSource[static_cast<size_t>(rr) * stride +
+                                                        static_cast<size_t>(side * band + k)];
+                    for (int ch = 0; ch < 3; ch++)
+                    {
+                        acc[ch] += static_cast<float>(SheetChannel(p, ch));
+                    }
+                    total += 1.0f;
+                }
+                if (total > 0.0f)
+                {
+                    float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
+                    bandProfile[side][static_cast<size_t>(k)] = SheetPack(rgb);
+                }
+            }
+        }
+    }
     // The two flank panels: the left side in u [.75, .875], the right in u [.875, 1].
     static const float kFlankU[2][2] = {{0.75f, 0.875f}, {0.875f, 1.0f}};
     for (int side = 0; side < 2; side++)
@@ -3714,20 +3769,18 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         SheetRect(kFlankU[side][0], 0.0f, kFlankU[side][1], kSheetPlan, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {
-            const float fv = SheetFv(y, h, 0.0f, kSheetPlan);
-            const int row = ClampInt(static_cast<int>(ay0 + fv * ah), row0, row1 - 1);
             for (int x = x0; x < x1; x++)
             {
                 const float t = SheetFu(x, w, kFlankU[side][0], kFlankU[side][1]);
                 out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
-                    FlankTexel(e, side, row, t, spanFlank, row0, row1, rowUse, flankPanel[side], paint);
+                    FlankTexel(bandProfile[side], e.mRimColumns, t, spanFlank, flankPanel[side], paint);
             }
         }
     }
-    // The tail in u [0, .5] and the nose in u [.5, 1] of the bottom quarter: the sprite's own end rows across the
-    // width, at their own height (ten rows' worth of the model's depth) with the flat paint above them. The old
-    // panel stretched the shaded end band — two rows on a saloon — over the whole face, which came out as a wall
-    // of vertical stripes.
+    // The tail in u [0, .5] and the nose in u [.5, 1] of the bottom quarter: the sprite's end rows averaged across
+    // the car's width into one colour per row (the vertical shading the art draws on the end — bumper below, paint
+    // above), faded into the flat paint above them. A column-by-column sample put the sprite's own bumper, grille
+    // and lamps onto the 3D nose and tail as enlarged vertical stripes.
     std::vector<int> colEndTop(static_cast<size_t>(e.mSourceW), 0);
     std::vector<int> colEndBottom(static_cast<size_t>(e.mSourceW), -1);
     for (int c = 0; c < e.mSourceW; c++)
@@ -3755,6 +3808,42 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     }
     const int panelRows = ClampInt(static_cast<int>(ah * 0.10f + 0.5f), 4, 24);
     const float spanEnd = SheetClamp(static_cast<float>(panelRows) * texelZ / height, 0.06f, 0.90f);
+    std::vector<unsigned int> endProfile[2];
+    for (int front = 0; front < 2; front++)
+    {
+        endProfile[front].assign(static_cast<size_t>(panelRows), paint);
+        for (int step = 0; step < panelRows; step++)
+        {
+            float acc[3] = {0.0f, 0.0f, 0.0f};
+            float total = 0.0f;
+            for (int col = col0; col < col1; col++)
+            {
+                const int edge = front ? (colEndBottom[static_cast<size_t>(col)] >= 0
+                                              ? colEndBottom[static_cast<size_t>(col)]
+                                              : e.mSourceH - 1)
+                                       : colEndTop[static_cast<size_t>(col)];
+                const int row = ClampInt(front ? edge - step : edge + step, 0, e.mSourceH - 1);
+                const int sx = ClampInt(col * scaleUsed + scaleUsed / 2, 0, sw - 1);
+                const int sy = ClampInt(row * scaleUsed + scaleUsed / 2, 0, sh - 1);
+                const unsigned int texel = sharp[static_cast<size_t>(sy) * static_cast<size_t>(sw) +
+                                                 static_cast<size_t>(sx)];
+                if (((texel >> 24) & 0xFFu) == 0u)
+                {
+                    continue;
+                }
+                for (int ch = 0; ch < 3; ch++)
+                {
+                    acc[ch] += static_cast<float>(SheetChannel(texel, ch));
+                }
+                total += 1.0f;
+            }
+            if (total > 0.0f)
+            {
+                float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
+                endProfile[front][static_cast<size_t>(step)] = SheetPack(rgb);
+            }
+        }
+    }
     for (int front = 0; front < 2; front++)
     {
         const float u0 = front ? 0.5f : 0.0f;
@@ -3766,23 +3855,15 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
             const float tb = SheetClamp(t / spanEnd, 0.0f, 1.0f);
             const float above = SheetClamp((t - spanEnd) / (1.0f - spanEnd > 1e-4f ? 1.0f - spanEnd : 1e-4f),
                                            0.0f, 1.0f);
+            const int step = ClampInt(static_cast<int>(tb * static_cast<float>(panelRows - 1) + 0.5f), 0,
+                                      panelRows - 1);
+            unsigned int c = endProfile[front][static_cast<size_t>(step)];
+            if (t > spanEnd)
+            {
+                c = SheetMix(c, paint, SheetSmooth(0.10f, 0.78f, above));
+            }
             for (int x = x0; x < x1; x++)
             {
-                const float fu = SheetFu(x, w, u0, u1);
-                const int col = ClampInt(static_cast<int>(ax0 + fu * aw), col0, col1 - 1);
-                const int edge = front ? (colEndBottom[col] >= 0 ? colEndBottom[col] : e.mSourceH - 1)
-                                       : colEndTop[col];
-                const int step = static_cast<int>(tb * static_cast<float>(panelRows - 1) + 0.5f);
-                const int row = ClampInt(front ? edge - step : edge + step, 0, e.mSourceH - 1);
-                const int sx = ClampInt(col * scaleUsed + scaleUsed / 2, 0, sw - 1);
-                const int sy = ClampInt(row * scaleUsed + scaleUsed / 2, 0, sh - 1);
-                const unsigned int texel = sharp[static_cast<size_t>(sy) * static_cast<size_t>(sw) +
-                                                 static_cast<size_t>(sx)];
-                unsigned int c = ((texel >> 24) & 0xFFu) != 0u ? ((texel & 0x00FFFFFFu) | 0xFF000000u) : paint;
-                if (t > spanEnd)
-                {
-                    c = SheetMix(c, paint, SheetSmooth(0.10f, 0.78f, above));
-                }
                 out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = c;
             }
         }

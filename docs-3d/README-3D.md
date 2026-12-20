@@ -383,13 +383,15 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   body 0.82 of half the body width): `arch_section()` + `loft_dome(..., section_of=...)` in
   `tools/models/blender/build_car.py` (`teardrop` block + `tail_sink()`). The canopy is all paint (the sprite's
   texture goes on it); **the glass is a separate layer of panes** laid over it by `add_canopy_glass_panel()`:
-  two side strips either side of the body-colour roof stripe (stripe 0.15 of the canopy plan half width, glass out
-  to the dome edge 0.99) from row 15 to row 75, then the full-width rear window (rows 75..86, split at the centre
-  line into the two rear-door panes with a straight seam). The strips are cut along the door spans: inside a door
-  each pane is `car_glass_door_<n>` and the canopy faces over the door are that door's paint, so a lifting door
-  carries its glass and its half of the roof. Lift doors (`DOOR_SWINGS`) do not take their range from art frames
-  (the panel above the bonnet is visible there) — from the game table, so the handles sit on the doors, not on the
-  wing.
+  two side strips either side of the body-colour roof stripe (stripe 0.10 of the canopy plan half width — turn 344,
+  was 0.15 —, glass out to the dome's widest point 0.995, i.e. down to the belt) from row 15 to row 75, then the
+  full-width rear window (rows 75..86, split at the centre line into the two rear-door panes with a straight seam).
+  The strips are cut along the door spans: inside a door each pane is `car_glass_door_<n>` and the canopy faces over
+  the door are that door's paint, so a lifting door carries its glass and its half of the roof. Only the strip's real
+  outer ends are rounded (`add_canopy_glass_panel(..., round_front, round_rear)` + `add_glass_panel(..., bevel=...)`):
+  the cuts at the door edges and the rear-window seam stay square, so the side glass is one long window split by a
+  thin seam. Lift doors (`DOOR_SWINGS`) do not take their range from art frames (the panel above the bonnet is
+  visible there) — from the game table, so the handles sit on the doors, not on the wing.
 * **Glass is a separate layer on every car** — the cabin/dome/cab body is always paint (it wears the sprite
   texture); every window is its own sheet (`add_screen_glass_panel`, `add_side_glass_panel`,
   `add_canopy_glass_panel`, `add_flat_glass_pane`, the one-box `box(... GLASS)` panes) with a `car_glass` /
@@ -398,6 +400,10 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   `add_canopy_glass_panel` read the section's widest point as the pane edge (the arch/egg dome has no flat lid
   edge); the Truck Cab (63, 64) and the cab-box cabs (7, 17, 21, 41, 58, 69, 76, 79) — side windows as
   `add_side_glass_panel` panes, door panes as `car_glass_door_<n>`.
+  A split screen's plan width is measured from the glass mask's blobs ≥ 10 % of the band's biggest
+  (`spritescan._glass_band`, was 25 %): a highlight cutting each pane's outer corner off made the Jefferson (31)
+  windscreen measure 0.318 of the body half (a narrow oval with the post through its middle) — it is 0.682 now, the
+  Box Car (2) 0.467 → 0.667; no other car changes.
 * **Screen geometry on the one-box / cab / tractor bodies** — `wall_polyline()` returns the wall's right side up to
   the lid centre (not the spare positive-x floor closing point `rounded_section()` appends at the end of its ring),
   so `pts[-2]` is the lid edge every `add_screen_glass_panel()` caller reads; a bonneted van (Medicar) measures its
@@ -2914,6 +2920,16 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   darker than the sprite's median side row (the tyres) borrow the nearest body row.
   `REG2_3D_CARSHEET=0` draws with the old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
   `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs its size and band columns.
+- **Turn 344 — no smeared sprite bands**: the flank region is now the rim band **averaged along the whole body** into
+  one colour per band column (`bandProfile[side][k]`, wheel rows mapped away via `rowUse`) blended into the
+  side's panel colour above `spanFlank` (`band · texelX / height · 2`, clamped 0.18..0.70) — no per-row sprite pixel,
+  so the art's windows, doors and handles never land on the 3D flank as blocks; the flank reads as a lacquer with the
+  sill shading. The end regions average the sprite's end rows across the car's width into `endProfile[front][step]`
+  the same way. The plan region pulls a non-glass texel brighter than `1.15..1.60 ×` the paint base back to the paint
+  colour scaled by that ratio (`SheetSmooth`), so the sprite's baked glints read as brighter lacquer instead of pink
+  patches (the Schmidt fender). `bake_plan_uv` no longer sends steep shoulders or faces between the end bands to the
+  plan: they wear the flank panel (`panel`), so the sprite's top-down windows never show on painted shoulders.
+  Rebuild: `tools/models/blender/build_car.py` (all 83 models carry the new uv roles).
 
 ## Turn 308: wheels, arches and fender lips
 

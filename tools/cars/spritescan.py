@@ -745,7 +745,7 @@ class SpriteParts:
             areas = np.bincount(labels.ravel(), minlength=count + 1)
             biggest = int(areas[1:].max())
             for index in range(1, count + 1):
-                if int(areas[index]) >= max(4, 0.25 * biggest):
+                if int(areas[index]) >= max(4, 0.10 * biggest):
                     keep |= labels == index
         widths = []
         for y in range(r0, r1 + 1):

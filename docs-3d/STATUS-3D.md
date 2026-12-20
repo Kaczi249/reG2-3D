@@ -11659,3 +11659,46 @@ documentation up to date with the code.
   (a card is an upright quad with its own corners; the Vulkan sprite pipeline draws camera-facing billboards).
 - **Docs**: `VULKAN-3D.md` (turn 343 paragraph, handoff), `README-3D.md` (`REG2_3D_TDGL`, `REG2_3D_TDSHADOWDUMP`,
   `REG2_3D_SHADOWSIZE` note, the top-down shadow paragraph), `PLAN-3D.md`, open item 21.
+
+## Turn 344 — clean car lacquer (no smeared sprite bands), wider Jefferson/Box Car windscreens, bigger Schmidt side windows
+
+- **What was wrong.** The car sheet (`BuildCarSheet`, `Source/3D/models3d_draw.cpp`) mapped the sprite's rim band
+  column by column onto the flanks (`FlankTexel(e, side, row, t, ...)`): the top-down art has no side, so the 9-px rim
+  band (windows, doors, handles, shading) was stretched over the whole 3D flank as blocks the size of a sprite pixel —
+  the "ugly smears" seen up close (Schmidt door, Bug flank). The end panels sampled the sprite's end rows column by
+  column the same way (a magnified bumper/grille on the nose). The plan region also kept the sprite's baked highlight
+  glints (a pale sheen towards the brightest paint channel), which came out as pink patches on a 3D bonnet/fender. And
+  `bake_plan_uv` sent steep shoulder faces (0.55 < ny < 0.7) and every non-end face to the plan, so the sprite's
+  top-down windows landed as dark smears on painted shoulders.
+- **Flanks and ends are lacquer now** (`BuildCarSheet`): the rim band is averaged along the whole body into one colour
+  per band column (`bandProfile[side][k]`, wheel rows mapped away through `rowUse`), blended into the side's panel
+  colour above `spanFlank` (now `band * texelX / height * 2`, clamped 0.18..0.70 instead of `*3` up to 1.0);
+  `FlankTexel(profile, band, t, span, panelColour, paint)` takes the profile and no longer a sprite row. The end panels
+  average the sprite's end rows across the car's width into `endProfile[front][step]` and fade into the flat paint
+  above `spanEnd`. Result: a smooth vertical shade from the sill to the roof and no longitudinal sprite content at all.
+- **Plan highlights** (`BuildCarSheet`): for plan texels whose class-map pixel is not glass, a luminance above
+  `1.15..1.60 ×` the paint base is pulled back to the paint colour scaled by the same ratio (`SheetSmooth`), so the
+  sprite's glints read as brighter lacquer (the level's own sheen is `uMetal`) instead of pink patches.
+- **Plan only on tops** (`tools/models/blender/build_car.py`, `bake_plan_uv`): faces facing sideways but deeper than
+  the rim band and faces facing along the car between the end bands both take the flank panel (`panel`) now — no
+  plan/sprite windows on shoulders or arch walls.
+- **Jefferson (31) — the oval windscreen with a rectangle in the middle.** `spritescan._glass_band` kept only the
+  glass components at least 25 % of the band's biggest blob; on a split screen a highlight cuts each pane's outer
+  corner off, and the kept centre piece measured 0.318 of the body half — a narrow oval with the post through its
+  middle. The keep threshold is now 10 % (a speck of 3 px is still dropped): Jefferson's windscreen 0.318 -> 0.682,
+  Box Car (2) 0.467 -> 0.667 (corner_front 0.846 -> 0.769 / 0.5 -> 0.25, corner_rear -> 0.0) — both specs
+  (`car_spec_031.json`, `car_spec_002.json`) carry the new `windscreen_band`; the screen is now a wide split pane.
+  Rescanning all 83 with the new threshold changes no other car.
+- **Schmidt (36) side windows bigger.** Roof stripe 0.15 -> 0.10 of the canopy plan half and glass out to 0.995 (the
+  dome's widest point, the belt) instead of 0.99. `add_canopy_glass_panel(..., round_front, round_rear)` and
+  `add_glass_panel(..., bevel=(front, rear))` round only the strip's real outer ends: strips cut at the door edges and
+  the rear-window halves at their seam stay square, so the side glass reads as one long window split by a thin door
+  seam instead of a row of rounded panes with a painted crossbar.
+- **Rebuild and checks.** All 83 models rebuilt (0 failures; every model carries the new uv roles, so all 83 files
+  change). `tools/audit/carcheck.py` **83 cars, 0 flagged**; `tools/audit/audit_car_models.py` 8/83 (the same
+  pre-existing trailer overhangs). `modelsheet.py` for 36 (also `--doors`: each lift door carries its canopy half and
+  glass), 31, 2 and the all-83 top-view montage reviewed; hidden in-game shots (TESTCAR 36/31/46/8/63/41): flanks are
+  clean lacquer with the sill shading, glass dark and untextured, Jefferson's screen a wide split pane, Schmidt's side
+  glass large and continuous across the seam.
+- **Docs**: `README-3D.md` (car sheet section: flank/end profiles, plan highlight clamp, glass-band keep threshold,
+  Schmidt stripe share, the new glass panel end flags), `PLAN-3D.md`.

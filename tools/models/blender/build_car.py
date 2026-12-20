@@ -1003,7 +1003,7 @@ def wall_y_at(pts, x):
 kGlassCorner = 0.34
 
 
-def add_glass_panel(grid, material, out_hint, offset=0.0022):
+def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True)):
     """One glass panel: a grid of rows of points (x, y, z) lying on the body's own wall, lifted `offset` off it along
     the surface's normal so the paint underneath never shows through. Every row keeps the wall's own vertices, so
     the panel's chords are the mesh's chords and the two surfaces stay a hair apart over their whole area."""
@@ -1037,6 +1037,8 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022):
     if rows_n >= 3 and cols_n >= 3:
         for i, di, j, dj in ((0, 1, 0, 1), (0, 1, cols_n - 1, -1), (rows_n - 1, -1, 0, 1),
                              (rows_n - 1, -1, cols_n - 1, -1)):
+            if (i == 0 and not bevel[0]) or (i == rows_n - 1 and not bevel[1]):
+                continue
             corner = verts[i][j].co.copy()
             along_row = verts[i][j + dj].co - corner
             along_col = verts[i + di][j].co - corner
@@ -1160,13 +1162,16 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
 
 
 def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
-                           round_inner=True):
+                           round_inner=True, round_front=True, round_rear=True):
     """A glass pane laid on a domed greenhouse (the Schmidt's teardrop canopy, the Stinger's bubble): rows along z
     between z0..z1, columns across |x| between `inner_at(z)` and `outer_at(z)` (both clamped to the section's own
     widest point, where the dome turns down into its flank). The dome stays painted underneath, so the glass is its
-    own layer and wears no sprite texture; `corner` rounds the pane's two z ends in plan, `side` mirrors it.
+    own layer and wears no sprite texture; `corner` rounds the pane's z ends in plan, `side` mirrors it.
     `round_inner=False` keeps the centre edge straight (one half of a full-width window split at the centre line, so
-    the two halves make one pane with rounded outer corners instead of a notch down the middle)."""
+    the two halves make one pane with rounded outer corners instead of a notch down the middle). `round_front` /
+    `round_rear` round only one end: strips that meet at a door edge or at the rear window's seam stay square there,
+    so the panes read as one window split by a thin door seam instead of a row of oval panes with a painted bar
+    between them."""
     span = max(1e-4, z1 - z0)
     zs = sorted(set([z0 + span * t for t in (0.0, 0.10, 0.22, 0.36, 0.52, 0.70, 0.86, 1.0)]
                     + [st[0] for st in stations if z0 + 1e-6 < st[0] < z1 - 1e-6]))
@@ -1181,14 +1186,18 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
         x_out = clamp(outer_at(z), 0.0, half)
         if x_out - x_in < 1e-4:
             continue
-        if corner > 1e-6:
+        if corner > 1e-6 and (round_front or round_rear):
+            if round_front and round_rear:
+                edge = min(z - z0, z1 - z)
+            elif round_front:
+                edge = z - z0
+            else:
+                edge = z1 - z
             if round_inner or x_in > 1e-6:
                 mid, hw = (x_in + x_out) * 0.5, (x_out - x_in) * 0.5
-                edge = min(z - z0, z1 - z)
                 allow = glass_round_allow(hw, min(corner, span * 0.45), edge, span)
                 x_in, x_out = max(0.0, mid - allow), mid + allow
             else:
-                edge = min(z - z0, z1 - z)
                 allow = glass_round_allow(x_out, min(corner, span * 0.45), edge, span)
                 x_out = allow
         if x_out - x_in < 1e-4:
@@ -1203,7 +1212,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             row.append((side * x, wall_y_at(pts, x), z))
         grid.append(row)
     if len(grid) >= 2:
-        add_glass_panel(grid, material, (0.0, 1.0, 0.0))
+        add_glass_panel(grid, material, (0.0, 1.0, 0.0), bevel=(round_front, round_rear))
 
 
 def screen_bow_warp(z0, z1):
@@ -3583,9 +3592,10 @@ def build_threebox():
         z_glass_front = z_of_row(15)
         z_rear_win = z_of_row(75)
         z_glass_rear = z_of_row(86)
-        # The stripe is ~0.15 of the canopy half; the glass runs out to the dome's own edge (the sprite draws the
+        # The stripe is ~0.10 of the canopy half (was 0.15: the painted roof stripe ate a fifth of the canopy's
+        # width and the side windows read narrow); the glass runs out to the dome's own edge (the sprite draws the
         # windows down to the belt, with only the body-colour roof stripe left painted on top).
-        stripe_share, glass_share = 0.15, 0.99
+        stripe_share, glass_share = 0.10, 0.995
 
         def canopy_glass_inner(z):
             return stripe_share * canopy_plan_half(z)
@@ -3604,12 +3614,18 @@ def build_threebox():
                 yield a, b, (DOOR_GLASS_FIRST + sp["index"]) if sp is not None else GLASS
 
         for side in (1.0, -1.0):
+            # Only the strip's own outer ends (the windscreen's leading edge and the rear window's seam) round; the
+            # cuts at the door edges stay square so the side glass is one big window split by a thin seam instead of
+            # a row of small rounded panes.
             for a, b, mat in glass_spans(side, z_glass_front, z_rear_win):
                 add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, canopy_glass_inner,
-                                       canopy_glass_outer, mat, corner=0.016, side=side)
+                                       canopy_glass_outer, mat, corner=0.018, side=side,
+                                       round_front=a <= z_glass_front + 1e-6,
+                                       round_rear=b >= z_rear_win - 1e-6)
             for a, b, mat in glass_spans(side, z_rear_win, z_glass_rear):
                 add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, lambda z: 0.0,
-                                       canopy_glass_outer, mat, corner=0.022, side=side, round_inner=False)
+                                       canopy_glass_outer, mat, corner=0.022, side=side, round_inner=False,
+                                       round_front=False)
     elif bubble:
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
                   section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt),
@@ -5507,14 +5523,18 @@ def bake_plan_uv():
                 role = "flank"
             else:
                 # A sideways face well inside the outline: the sprite has no side to give it there, so it takes the
-                # flank panel's own paint (the top of the panel, above the rim band) or, when it leans up, the plan.
-                role = "plan" if ny > 0.55 else "panel"
+                # flank panel's own paint. It used to lean on the plan when it leaned up (a shoulder), and the
+                # sprite's top-down windows then came out as dark smears on the painted shoulder; the panel's
+                # smooth lacquer is what a flank is.
+                role = "panel"
         else:
             band_z = (end_front_z if nz < 0.0 else end_rear_z) + 0.5 * cell_z
             if 0.5 * length - abs(cz) <= band_z:
                 role = "front" if nz < 0.0 else "rear"
             else:
-                role = "plan"
+                # A face facing along the car between the end bands (an arch's inner wall, the underbody): the plan
+                # has nothing for it, so it wears the flank panel's paint instead of the sprite's roof picture.
+                role = "panel"
         side_region = "flank_r" if cx > 0.0 else "flank_l"
         for loop in face.loops:
             co = loop.vert.co

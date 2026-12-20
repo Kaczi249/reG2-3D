@@ -243,11 +243,11 @@
    "w": 0.0
   },
   "windscreen_band": {
-   "half": 0.318,
-   "corner_front": 0.846,
+   "half": 0.682,
+   "corner_front": 0.769,
    "corner_rear": 0.0,
-   "half_front": 0.318,
-   "half_rear": 0.318,
+   "half_front": 0.682,
+   "half_rear": 0.682,
    "apex": 0.0,
    "glass_rows": [
     63,
