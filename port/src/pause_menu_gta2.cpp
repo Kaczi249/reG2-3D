@@ -23,7 +23,7 @@ const wchar_t* const kPauseTabNames[] = {L"LOAD", L"BRIEF", L"MAP", L"STATS", L"
 const f32 kPauseTabsMargin = 10;
 const s32 kPauseTabColumns = 3;
 const s32 kPauseTabRows = 2;
-const f32 kPauseTabRowY = 400;
+const f32 kPauseTabRowY = 392;
 const f32 kPauseTabRowStep = 22;
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the grid packs the tabs close: each column as wide as its widest label plus a pad,
 // a small gap between the columns, the block centred on the screen. A hit box starts a little above the letters.

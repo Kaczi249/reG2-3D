@@ -1520,7 +1520,7 @@ void GetLayout(Layout* pLayout)
         help = help || (pItems[i].mKind == kSetting && (PortSettings::Help(id) || PortSettings::Requirement(id) != PortSettings::kCount));
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): pause pages fit above the tab grid.
-    const f32 lowest = sPauseTabsActive ? 386.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
+    const f32 lowest = sPauseTabsActive ? 378.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
     // The controls page closer, its last line above the frontend's left logo.
     for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
     {
@@ -1553,7 +1553,7 @@ void GetLayout(Layout* pLayout)
     if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage)
     {
         const f32 top = 66;
-        const f32 bottom = 384;
+        const f32 bottom = 376;
         const f32 first = pLayout->mY[0] - (sPage == kLoadPage ? kLineStep + kGapStep : 0);
         const f32 height = pLayout->mBottom - first;
         const f32 offset = height >= bottom - top ? top - first : (top + bottom - first - pLayout->mBottom) / 2;
@@ -1626,11 +1626,14 @@ f32 GlyphAt(PortPrompts::Glyph glyph, f32 x, f32 y, bool draw, bool selected = f
 }
 
 // The pictures of one or two keys or buttons, or the keys' names without them, then what they do.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): mMoreGlyphs carries up to two more pictures drawn in the same row before the
+// label — the tab bar's four arrows; the other hints leave it empty (kNoGlyph).
 struct Hint
 {
     PortPrompts::Glyph mGlyphs[2];
     const wchar_t* mKeys;
     const wchar_t* mLabel;
+    PortPrompts::Glyph mMoreGlyphs[2] = {PortPrompts::kNoGlyph, PortPrompts::kNoGlyph};
 };
 
 // The touch controls' OK and BACK named in the hints while they are shown.
@@ -1650,8 +1653,19 @@ f32 HintAt(const Hint& hint, f32 x, f32 y, bool draw)
     const f32 start = x;
     if (hint.mGlyphs[0] != PortPrompts::kNoGlyph && PortPrompts::Available())
     {
-        x += GlyphAt(hint.mGlyphs[0], x, y, draw);
-        x += hint.mGlyphs[1] != PortPrompts::kNoGlyph ? 2 + GlyphAt(hint.mGlyphs[1], x + 2, y, draw) : 0;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): every picture the hint carries — mGlyphs, then mMoreGlyphs — side by side
+        // with a 2 unit gap, then the label.
+        PortPrompts::Glyph all[4] = {hint.mGlyphs[0], hint.mGlyphs[1], hint.mMoreGlyphs[0], hint.mMoreGlyphs[1]};
+        bool first = true;
+        for (s32 g = 0; g < 4 && all[g] != PortPrompts::kNoGlyph; g++)
+        {
+            if (!first)
+            {
+                x += 2;
+            }
+            x += GlyphAt(all[g], x, y, draw);
+            first = false;
+        }
         x += 6;
     }
     else
@@ -2713,15 +2727,17 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     const bool touch = TouchHints();
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the legend follows the pause focus: the tab bar, the map's own controls, an
     // options or saves page, a list of actions, or a direct page with only Escape left.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the tab bar's four arrows in one row before the one TABS label, not two
+    // arrow pairs with a TABS label each.
     static const Hint barKeyboard[] = {
-        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"LEFT/RIGHT", L"TABS"},
-        {{PortPrompts::kKeyUp, PortPrompts::kKeyDown}, L"UP/DOWN", L"TABS"},
+        {{PortPrompts::kKeyLeft, PortPrompts::kKeyRight}, L"ARROWS", L"TABS",
+         {PortPrompts::kKeyUp, PortPrompts::kKeyDown}},
         {{PortPrompts::kKeyEnter, kNoGlyph}, L"ENTER", L"OPEN"},
         {{PortPrompts::kKeyEscape, kNoGlyph}, L"ESC", L"RESUME"},
     };
     static const Hint barPad[] = {
-        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS"},
-        {{PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}, L"D-PAD", L"TABS"},
+        {{PortPrompts::kPadDpadLeft, PortPrompts::kPadDpadRight}, L"D-PAD", L"TABS",
+         {PortPrompts::kPadDpadUp, PortPrompts::kPadDpadDown}},
         {{PortPrompts::kPadSouth, kNoGlyph}, L"A", L"OPEN"},
         {{PortPrompts::kPadEast, kNoGlyph}, L"B", L"RESUME"},
     };
@@ -2852,11 +2868,11 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         shown[count - 1].mLabel = Translate(L"BACK");
     }
 
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small and runs horizontally along the bottom right — one
-    // row when the hints fit (the tab bar and page hints' four icons in one line), wrapping upwards for longer sets
-    // (the map's six) or translations. The key pictures, the text and the gaps are scaled by kHintScale; positions are
-    // in the hint's own units (canvas / kHintScale), as sScale carries the shrink on the screen, with the right edge at
-    // x 630 and the bottom line at y 448 as before.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the footer's help is small and runs horizontally in the bottom strip under the
+    // tab grid — one row when the hints fit, wrapping upwards for longer sets or translations. The key pictures, the
+    // text and the gaps are scaled by kHintScale; positions are in the hint's own units (canvas / kHintScale), as
+    // sScale carries the shrink on the screen, with the right edge at x 630 and the bottom line at y 452, below the
+    // raised tabs (row 2 ends at y 436).
     const f32 kHintScale = 0.55f;
     const f32 oldScale = sScale;
     const f32 oldLeft = sLeft;
@@ -2868,7 +2884,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
     const f32 lineStep = 17;
     const f32 right = 630 / kHintScale;
     const f32 leftLimit = 10 / kHintScale;
-    const f32 bottomY = 448 / kHintScale;
+    const f32 bottomY = 452 / kHintScale;
     f32 widths[8];
     for (s32 i = 0; i < count; i++)
     {

@@ -12546,3 +12546,21 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified on Windows** (hidden API run, 2560×1440, private build): tab bar hints, MAP page with its six hints in
   one row, OPTIONS root, GRAPHICS settings page (two columns, sliders, dim rows), GAME root and BRIEF transcript —
   no overlaps, all text readable, GTA2 logo intact.
+
+## Turn 382 — pause menu: hint row clear of the tabs, four arrows in one line before TABS
+
+- **User report (screenshot):** the control hints crowded the tab row ("nie mogą nachodzić na zakładki"); for TABS the
+  arrows were meant to be in one line with the label ("strzałki w jednej linii z podpisem zamiast w 2 rzędach").
+- **TABS hint** (`port/src/menu.cpp`): the tab bar had two TABS hints (`← →` and `↑ ↓`, each with its own label). Now
+  one hint carries all four arrows in one row before the single `TABS` label: `Hint::mMoreGlyphs[2]` (default
+  `kNoGlyph`, so the other hint tables are untouched) is drawn after `mGlyphs` by `HintAt` with the same 2-unit gap;
+  `barKeyboard` = `{{kKeyLeft, kKeyRight}, L"ARROWS", L"TABS", {kKeyUp, kKeyDown}}`, `barPad` the four d-pad arms. The
+  bar hint row narrowed from canvas x 367..630 to 412..629.
+- **Clearance:** `kPauseTabRowY` 400 → 392 (`port/src/pause_menu_gta2.cpp`, rows 392/414, hit boxes follow) and the
+  page fit bounds with it (`lowest` 386 → 378, vertical centring bottom 384 → 376); the hint row's bottom line moved
+  from y 448 to y 452 (`DrawPauseHints` `bottomY`). Measured at 2560×1440: tab ink rows 1220..1244 and 1286..1310 px
+  (canvas 406.7..414.7, 428.7..436.7), hint ink 1391..1414 px (canvas 463.7..471.3) — 81 px (27 canvas units) between
+  the last tab ink and the hint row (was 45 px / 15), 26 px (8.7 units) bottom margin.
+- **Verified on Windows** (hidden API run, 2560×1440, private build): tab bar hints (`← → ↑ ↓ TABS  ENTER OPEN  ESC
+  RESUME` in one row), MAP page with its six hints in one row under the tabs, OPTIONS/GRAPHICS pages and STATS page;
+  no contact between the hints and the tab grid, pages still fit above the raised tabs.
