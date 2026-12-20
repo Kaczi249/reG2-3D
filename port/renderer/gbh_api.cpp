@@ -864,7 +864,8 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
                      (!fullAmbient || perPixelOn || ((flags & FLAG_TINTED) && gNumLights));
     const bool shadowLit = softShadow && !fullAmbient && !ui;
     const bool perPixel = (lit || shadowLit) && gRenderer->Options().mPerPixelLighting;
-    // Ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and sprites at NOON.
+    // reG2-3D: ambient occlusion needs world positions: those of FLAG_LIGHTING draws, and the game's tiles and
+    // sprites at NOON; the interface is never occluded.
     const bool occluded = !ui && gAoStrength > 0.0f &&
                           ((flags & FLAG_LIGHTING) || pVerts == gpGameVerts[0] || pVerts == gpGameVerts[1]) &&
                           !softShadow && !(flags & FLAG_INTERNAL_BLIT) && pVerts != gpScreenVerts;
