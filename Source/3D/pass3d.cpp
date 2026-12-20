@@ -3227,6 +3227,58 @@ bool BuildReflectionParams(PortVk3D::WorldParams* pVk)
     return true;
 }
 
+// Turn 342: the Vulkan shadow maps as PGMs (REG2_3D_VKSHADOWDUMP=<dir>, one file per map) — the same picture the GL
+// depth passes' own dumps (REG2_3D_SHADOWSHOT, REG2_3D_LAMPSHADOWSHOT) hold, so the two can be compared texel for
+// texel before the top-down view takes its shadow maps from Vulkan.
+void WriteDepthPgm(const char* pPath, const std::vector<float>& depths)
+{
+    const size_t side = static_cast<size_t>(sqrt(static_cast<double>(depths.size())) + 0.5);
+    if (!side || side * side != depths.size())
+    {
+        return;
+    }
+    FILE* pFile = fopen(pPath, "wb");
+    if (!pFile)
+    {
+        return;
+    }
+    fprintf(pFile, "P5\n%u %u\n255\n", static_cast<unsigned int>(side), static_cast<unsigned int>(side));
+    for (size_t i = 0; i < depths.size(); i++)
+    {
+        const float d = depths[i] < 0.0f ? 0.0f : (depths[i] > 1.0f ? 1.0f : depths[i]);
+        const unsigned char v = static_cast<unsigned char>(d * 255.0f);
+        fwrite(&v, 1, 1, pFile);
+    }
+    fclose(pFile);
+    fprintf(stderr, "[vk3d] shadow map %s (%ux%u)\n", pPath, static_cast<unsigned int>(side),
+            static_cast<unsigned int>(side));
+}
+
+void DumpVulkanShadowMaps(const char* pDir)
+{
+    PortVk3D::WorldParams shadow;
+    FillWorldParams(&shadow);
+    shadow.mShadowOnly = true;
+    std::vector<float> farDepth;
+    std::vector<float> nearDepth;
+    std::vector<float> lampDepth;
+    shadow.mpFarDepth = &farDepth;
+    shadow.mpNearDepth = &nearDepth;
+    shadow.mpLampDepth = &lampDepth;
+    if (!PortVk3D::WorldShot(shadow, sWidth, sHeight, nullptr))
+    {
+        fprintf(stderr, "[vk3d] shadow-only shot failed\n");
+        return;
+    }
+    char path[1024];
+    snprintf(path, sizeof(path), "%s/vkfar.pgm", pDir);
+    WriteDepthPgm(path, farDepth);
+    snprintf(path, sizeof(path), "%s/vknear.pgm", pDir);
+    WriteDepthPgm(path, nearDepth);
+    snprintf(path, sizeof(path), "%s/vklamp.pgm", pDir);
+    WriteDepthPgm(path, lampDepth);
+}
+
 // The Vulkan picture of this frame (V4): the world, the captured models and sprites, the water mirror and the post
 // pass — what `vkpost` renders and what the per-frame path (REG2_3D_VULKANFRAME) composites into the GL frame.
 bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
@@ -3254,7 +3306,17 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     }
     GetPostFrameValues(vk.mPost.mRows);
     vk.mWithPost = true;
-    return PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
+    const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
+    if (const char* pDump = getenv("REG2_3D_VKSHADOWDUMP"))
+    {
+        static bool sDumped;
+        if (!sDumped)
+        {
+            sDumped = true;
+            DumpVulkanShadowMaps(pDump);
+        }
+    }
+    return ok;
 }
 } // namespace
 #endif

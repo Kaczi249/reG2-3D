@@ -787,9 +787,10 @@ Where the remaining time is, in order:
    (`VulkanFramePath()` and `VulkanRetainOn()` default on for desktop builds with `REG2_VK3D`, off on Android; Init's
    cached answer keeps a Vulkan-less machine on GL; `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` revert). What is
    left: the GL 3D passes retired (they still walk the world/models/sprites for the capture and the shadow maps are
-   still fed from the GL passes), and the frame path's speed — the Windows shared frame stays opt-in (AMD's zero
-   tiling types, turn 334), so the default path still pays the readback + upload, and the frame path is slower than
-   the GL path on Windows until the capture feed goes.
+   still fed from the GL passes; the 2D top-down view's maps can come from Vulkan since turn 342 —
+   `WorldParams::mShadowOnly` — but `TopDownLighting` does not call it yet), and the frame path's speed — the Windows
+   shared frame stays opt-in (AMD's zero tiling types, turn 334), so the default path still pays the readback +
+   upload, and the frame path is slower than the GL path on Windows until the capture feed goes.
 
 **Handoff state for a fresh session (after turn 337).** Frame path on Windows 2560×1440, hidden API run, RX 9070 XT:
 frame ~20–22 ms — GL capture passes 3.2–3.7 ms (`[prof] passes`; capture itself 1.0 ms) + Vulkan colour shot 8–10 ms
@@ -809,3 +810,26 @@ passes (the capture feed + the GL-drawn shadow maps are what still runs every fr
 path costs ~4–9 ms of GPU + 3–4 ms readback + upload a frame more than GL on Windows right now), and the shared frame
 (`REG2_3D_VKSHARED=1`) is still blocked on Windows by AMD's zero tiling types (turn 334). Do not regress:
 `vkworld`/`glworld` ≤0.4/255, `vkmodels`/`glmodels` ≤1.6/255, `vkpost`/`glpost` ≤3/255.
+
+**Turn 342 — the shadow maps come back to the CPU.** `PortVk3D::WorldParams::mShadowOnly` (+ `mpFarDepth`,
+`mpNearDepth`, `mpLampDepth`) records the shadow passes (far sun, near sun, lamp atlas) and then reads the three D32
+images back as floats — `vkCmdCopyImageToBuffer` with the DEPTH aspect, the images transitioned SHADER_READ_ONLY →
+TRANSFER_SRC → SHADER_READ_ONLY so the next colour shot can still sample them; `EnsureShadowMaps` creates them with
+`VK_IMAGE_USAGE_TRANSFER_SRC_BIT`, the buffer (`WorldObjects::mShadowReadback`) grows once per cached shot and the
+shot-cache key carries `sh0/sh1`. The shot returns right after the copies: no colour pass, no models, no mirror, no
+post. The row order is the image's own, and since GL's depth texture row 0 is NDC y = -1 as well, no flip is needed:
+`REG2_3D_VKSHADOWDUMP=<dir>` (one shot per run, pass3d) writes `vkfar.pgm`/`vknear.pgm`/`vklamp.pgm` and `vkfar`
+measures 0.17/255 mean against `REG2_3D_SHADOWSHOT` (0.17 % of texels > 2/255, flipped 17.4/255) on Windows at
+2560×1440. This is the prerequisite for the 2D top-down view (`TopDownLighting`) taking its sun and lamp maps from
+Vulkan instead of GL depth passes — the GL world/model draw cannot be deleted before that. `vknear` differs by
+5.08/255 only because the GL near dump is one-shot from the first frame and that cascade is redrawn every frame with
+its animated casters. The GL strip of `models3d_draw.cpp`, `tex_rgba.cpp`, `world3d.cpp` is staged (session patch
+`gl3d-strip-wip.patch`), not committed: `frame3d.cpp` still calls the GL draw signatures.
+
+**Handoff state after turn 342.** The shadow maps can be rendered and read back by Vulkan
+(`WorldParams::mShadowOnly`, verified against the GL far map at 0.17/255), and the GL-free world/models/texture
+changes are staged as the session patch `gl3d-strip-wip.patch` (they cannot go in alone: `frame3d.cpp` still calls
+`PortWorld3D::Draw(gl)` / `PortModels3DDraw::Ensure(gl)` etc. for the top-down shadow passes). Next turn: call the
+shadow-only shot from `TopDownLighting` (capture the top-down casters, upload the floats into `sShadowTex` /
+`sNearShadowTex` / `sLampShadowTex`), then re-apply the patch and delete the GL 3D passes and the `gl*` test
+commands. Do not regress: `vkpost`/`glpost` ≤3/255, `vkworld`/`glworld` ≤0.4/255, `vkmodels`/`glmodels` ≤1.6/255.

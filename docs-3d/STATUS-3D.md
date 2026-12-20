@@ -11549,3 +11549,38 @@ documentation up to date with the code.
   still slower than the GL path on Windows until the GL 3D passes are retired / the shared frame works.
 - **Docs**: `VULKAN-3D.md` (turn 341 paragraph, queue item 4, handoff state), `README-3D.md`
   (`REG2_3D_VULKAN`, `REG2_3D_VULKANFRAME`, the vk* comparison note), `PLAN-3D.md`, open item 21.
+
+## Turn 342 — Vulkan shadow maps read back to the CPU (`WorldParams::mShadowOnly` + `REG2_3D_VKSHADOWDUMP`); the GL 3D strip staged
+
+- **Why this step first**: the request "the whole 3D engine and shaders Vulkan-only, OpenGL completely off" cannot
+  delete the GL world/model draw before the 2D top-down view stops taking its shadow maps from GL depth passes
+  (`TopDownLighting` in [frame3d.cpp](../Source/3D/frame3d.cpp) draws the world, the tree/car/ped models and the
+  td sprite cards into GL depth FBOs the 2D shader samples). This turn gives Vulkan that capability and verifies it.
+- **`vk3d`** ([vk3d.cpp](../Source/3D/vk3d.cpp), [vk3d.hpp](../Source/3D/vk3d.hpp)): `WorldParams::mShadowOnly`
+  with `mpFarDepth` / `mpNearDepth` / `mpLampDepth`. The shot records the shadow passes as usual and then copies the
+  three D32 images into one host buffer (`vkCmdCopyImageToBuffer`, aspect DEPTH, layout SHADER_READ_ONLY →
+  TRANSFER_SRC → back to SHADER_READ_ONLY) and returns: no colour pass, no models, no mirror, no post. The shadow
+  images gain `VK_IMAGE_USAGE_TRANSFER_SRC_BIT`; `WorldObjects::mShadowReadback`/`mShadowReadbackCapacity` hold the
+  buffer (it grows; `CreateReadback`, host cached); the shot-cache key carries the mode (`sh0`/`sh1`).
+- **`pass3d`** ([pass3d.cpp](../Source/3D/pass3d.cpp)): `REG2_3D_VKSHADOWDUMP=<dir>` renders the shadow maps from the
+  current frame's parameters once per run and writes `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (`depth * 255`, Vulkan
+  image row order).
+- **Measured on Windows** (2560×1440, hidden API run, RX 9070 XT, TPP at 44.5,102; far 8192², near 8192², lamp
+  atlas 4096²): `vkfar` against the GL far map (`REG2_3D_SHADOWSHOT`, which writes `1 - depth`) — mean **0.17/255**,
+  **0.17 %** of texels > 2/255, flipped variants far worse (17.4/255) → same values, same orientation, no flip
+  needed. `vknear` against `REG2_3D_NEARSHADOWSHOT` — mean 5.08/255 (4.9 % > 2): the GL dump is one-shot from the
+  first frame while the near cascade is redrawn every frame with that frame's animated casters, so the two dumps are
+  of different frames (all flip/transpose variants are much worse, 20–82/255, so orientation is right). The lamp
+  atlas could not be compared either: the GL lamp dump (`REG2_3D_LAMPSHADOWSHOT`, slot 0, one-shot) came out all
+  255 while the Vulkan atlas has content in all 16 tiles.
+- **Staged, not committed**: the GL strip of `models3d_draw.cpp` (GL-free uniform/texture recorder feeding
+  `PortVkModels`), `tex_rgba.cpp` (`PortMipTexture::Load` registering the texture with Vulkan instead of uploading
+  GL) and `world3d.cpp`/`.hpp` (GL-free bake, ground fallback and sea ring into the Vulkan batches, `Draw(gl)`
+  gone) was written; it cannot be committed alone because `frame3d.cpp` still calls the GL draw signatures (the
+  build has to stay green), so it was reverted off the tree and kept as the session file `gl3d-strip-wip.patch`.
+- **Next**: wire `TopDownLighting` to the shadow-only shot (capture the top-down casters — trees, car/ped models,
+  td sprite cards — as Vulkan draws, upload the readback into the GL depth textures the 2D shader samples), then
+  re-apply the strip and delete the GL 3D passes (world, models, sprites, shadow FBOs, reflection, post, compose and
+  the GL 3D shader text), plus the `gl*` test commands.
+- **Docs**: `VULKAN-3D.md` (turn 342 paragraph, queue item 4, handoff state), `README-3D.md`
+  (`REG2_3D_VKSHADOWDUMP`), `PLAN-3D.md`, open item 21.

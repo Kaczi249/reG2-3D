@@ -1221,7 +1221,9 @@ bool EnsureShadowMaps(int farSize, int nearSize, int lampSize)
         return true;
     }
     DestroyShadowCache();
-    const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+    // TRANSFER_SRC as well: the 2D top-down view reads the maps back as depth floats (turn 342).
+    const VkImageUsageFlags usage = VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT |
+                                    VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
     if (farSize > 0 &&
         !CreateImage(static_cast<unsigned int>(farSize), static_cast<unsigned int>(farSize), VK_FORMAT_D32_SFLOAT,
                      usage, VK_IMAGE_ASPECT_DEPTH_BIT, &sShadowCache.mFarImage, &sShadowCache.mFarMemory,
@@ -1960,6 +1962,9 @@ struct WorldObjects
     VkDeviceMemory mLampMemory = VK_NULL_HANDLE;
     VkBuffer mReadback = VK_NULL_HANDLE;
     VkDeviceMemory mReadbackMemory = VK_NULL_HANDLE;
+    // Turn 342: the shadow-only shot's depth readback (the far and near cascades and the lamp atlas, one buffer).
+    VkBuffer mShadowReadback = VK_NULL_HANDLE;
+    VkDeviceMemory mShadowReadbackMemory = VK_NULL_HANDLE;
     VkCommandBuffer mCommands = VK_NULL_HANDLE;
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
@@ -2038,6 +2043,7 @@ struct WorldObjects
     unsigned int mCasterSpriteCapacity = 0;
     unsigned int mPostParamsCapacity = 0;
     unsigned int mReadbackCapacity = 0;
+    unsigned int mShadowReadbackCapacity = 0;
     VkDescriptorPool mShotPool = VK_NULL_HANDLE;
     int mShotPoolSets = 0;
     std::vector<VkDescriptorSet> mWorldSets;
@@ -2150,6 +2156,8 @@ struct WorldObjects
         if (mLampMemory) { sVk.vkFreeMemory(sDevice, mLampMemory, nullptr); }
         if (mReadback) { sVk.vkDestroyBuffer(sDevice, mReadback, nullptr); }
         if (mReadbackMemory) { sVk.vkFreeMemory(sDevice, mReadbackMemory, nullptr); }
+        if (mShadowReadback) { sVk.vkDestroyBuffer(sDevice, mShadowReadback, nullptr); }
+        if (mShadowReadbackMemory) { sVk.vkFreeMemory(sDevice, mShadowReadbackMemory, nullptr); }
         if (mTileSampler) { sVk.vkDestroySampler(sDevice, mTileSampler, nullptr); }
         if (mWaterSampler) { sVk.vkDestroySampler(sDevice, mWaterSampler, nullptr); }
         if (mWorldOpaque) { sVk.vkDestroyPipeline(sDevice, mWorldOpaque, nullptr); }
@@ -5096,6 +5104,148 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sShadowCache.mFrame = PortVkModels::FrameSerial();
     }
 
+    if (params.mShadowOnly)
+    {
+        // Turn 342: the shadow maps read back as depth floats. The depth images are copied into one host buffer
+        // (far, near, lamp atlas in that order) and the command buffer ends there: nothing of the colour pass, the
+        // models, the mirror or the post runs. The maps stay in the sampled layout the colour pass wants.
+        const int lampAtlas = lampSize * 4;
+        const unsigned int farBytes =
+            farSize > 0 && o.mFarImage ? static_cast<unsigned int>(farSize) * farSize * 4u : 0u;
+        const unsigned int nearBytes =
+            nearSize > 0 && o.mNearImage ? static_cast<unsigned int>(nearSize) * nearSize * 4u : 0u;
+        const unsigned int lampBytes =
+            lampAtlas > 0 && o.mLampShadowImage ? static_cast<unsigned int>(lampAtlas) * lampAtlas * 4u : 0u;
+        const unsigned int totalBytes = farBytes + nearBytes + lampBytes;
+        if (totalBytes == 0)
+        {
+            Log("shadow-only shot with no shadow map");
+            return false;
+        }
+        if ((!o.mShadowReadback || o.mShadowReadbackCapacity < totalBytes) &&
+            !CreateReadback(totalBytes, &o.mShadowReadback, &o.mShadowReadbackMemory))
+        {
+            Log("shadow readback buffer failed");
+            return false;
+        }
+        o.mShadowReadbackCapacity = totalBytes;
+        struct ShadowCopy
+        {
+            VkImage mImage;
+            int mSize;
+            unsigned int mOffset;
+        };
+        const ShadowCopy copies[3] = {{farBytes ? o.mFarImage : VK_NULL_HANDLE, farSize, 0u},
+                                     {nearBytes ? o.mNearImage : VK_NULL_HANDLE, nearSize, farBytes},
+                                     {lampBytes ? o.mLampShadowImage : VK_NULL_HANDLE, lampAtlas, farBytes + nearBytes}};
+        auto depthBarrier = [&](VkImage image, VkImageLayout from, VkImageLayout to, VkAccessFlags srcAccess,
+                                VkAccessFlags dstAccess, VkPipelineStageFlags srcStage,
+                                VkPipelineStageFlags dstStage) {
+            VkImageMemoryBarrier barrier = {};
+            barrier.sType = VK_STRUCTURE_TYPE_IMAGE_MEMORY_BARRIER;
+            barrier.srcAccessMask = srcAccess;
+            barrier.dstAccessMask = dstAccess;
+            barrier.oldLayout = from;
+            barrier.newLayout = to;
+            barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+            barrier.image = image;
+            barrier.subresourceRange.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            barrier.subresourceRange.levelCount = 1;
+            barrier.subresourceRange.layerCount = 1;
+            sVk.vkCmdPipelineBarrier(o.mCommands, srcStage, dstStage, 0, 0, nullptr, 0, nullptr, 1, &barrier);
+        };
+        for (int c = 0; c < 3; c++)
+        {
+            if (!copies[c].mImage)
+            {
+                continue;
+            }
+            depthBarrier(copies[c].mImage, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                         VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, VK_ACCESS_SHADER_READ_BIT,
+                         VK_ACCESS_TRANSFER_READ_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT,
+                         VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkBufferImageCopy region = {};
+            region.bufferOffset = copies[c].mOffset;
+            region.imageSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+            region.imageSubresource.layerCount = 1;
+            region.imageExtent.width = static_cast<unsigned int>(copies[c].mSize);
+            region.imageExtent.height = static_cast<unsigned int>(copies[c].mSize);
+            region.imageExtent.depth = 1;
+            sVk.vkCmdCopyImageToBuffer(o.mCommands, copies[c].mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                                       o.mShadowReadback, 1, &region);
+            depthBarrier(copies[c].mImage, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_ACCESS_TRANSFER_READ_BIT,
+                         VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                         VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+        }
+        sVk.vkEndCommandBuffer(o.mCommands);
+        VkSubmitInfo submit = {};
+        submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+        submit.commandBufferCount = 1;
+        submit.pCommandBuffers = &o.mCommands;
+        if (sVk.vkQueueSubmit(sQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
+            sVk.vkQueueWaitIdle(sQueue) != VK_SUCCESS)
+        {
+            Log("shadow-only submit failed");
+            return false;
+        }
+        if (freshTiles)
+        {
+            for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
+            {
+                FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
+            }
+            FreeWorldTextureStaging(&sWorldCache.mDummy);
+            FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
+            sWorldCache.mFreshTiles = false;
+        }
+        if (freshModelTextures)
+        {
+            for (size_t i = 0; i < sModelTextures.size(); i++)
+            {
+                FreeWorldTextureStaging(&sModelTextures[i].mTexture);
+            }
+        }
+        if (sAoCache.mFresh)
+        {
+            FreeAoVolumeStaging(&sAoCache.mDummy);
+            if (sAoCache.mHasVolumes)
+            {
+                FreeAoVolumeStaging(&sAoCache.mSides);
+                FreeAoVolumeStaging(&sAoCache.mUp);
+            }
+            sAoCache.mFresh = false;
+        }
+        sWorldCache.mFreshVertices = false;
+        void* pMapped = nullptr;
+        if (sVk.vkMapMemory(sDevice, o.mShadowReadbackMemory, 0, totalBytes, 0, &pMapped) != VK_SUCCESS)
+        {
+            Log("shadow readback map failed");
+            return false;
+        }
+        const float* pFloats = static_cast<const float*>(pMapped);
+        const size_t farCount = farBytes / 4u;
+        const size_t nearCount = nearBytes / 4u;
+        const size_t lampCount = lampBytes / 4u;
+        if (params.mpFarDepth && farCount)
+        {
+            params.mpFarDepth->assign(pFloats, pFloats + farCount);
+        }
+        if (params.mpNearDepth && nearCount)
+        {
+            params.mpNearDepth->assign(pFloats + farCount, pFloats + farCount + nearCount);
+        }
+        if (params.mpLampDepth && lampCount)
+        {
+            params.mpLampDepth->assign(pFloats + farCount + nearCount, pFloats + farCount + nearCount + lampCount);
+        }
+        sVk.vkUnmapMemory(sDevice, o.mShadowReadbackMemory);
+        fprintf(stderr, "[vk3d] shadow maps read back: far %d, near %d, lamp atlas %d%s\n", farSize, nearSize,
+                lampAtlas, shadowReuse ? " (reused)" : "");
+        return true;
+    }
+
     VkClearValue clear[3] = {};
     if (params.mReflectionMode)
     {
@@ -5524,12 +5674,12 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         sShotEpoch = epoch;
     }
     char keyText[256];
-    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u",
+    snprintf(keyText, sizeof(keyText), "%dx%d p%d r%d w%d m%d s%d c%d d%d far%d.%d near%d.%d lamp%d.%d t%u.%u sh%d",
              width, height, params.mWithPost ? 1 : 0, params.mReflectionMode ? 1 : 0, params.mWithReflection ? 1 : 0,
              modelDrawCount > 0 ? 1 : 0, spriteDrawCount > 0 ? 1 : 0, PortVkModels::CasterDrawCount() > 0 ? 1 : 0,
              PortVkModels::CasterSpriteDrawCount() > 0 ? 1 : 0, wantFar ? 1 : 0, farSize, wantNear ? 1 : 0,
              nearSize, lampAtlasUsed ? 1 : 0, lampSize, static_cast<unsigned int>(params.mDynLights.size()),
-             static_cast<unsigned int>(params.mLampSlots.size()));
+             static_cast<unsigned int>(params.mLampSlots.size()), params.mShadowOnly ? 1 : 0);
     const std::string key(keyText);
     std::map<std::string, WorldShotEntry*>::iterator it = sShotEntries.find(key);
     WorldShotEntry* pEntry = it == sShotEntries.end() ? new WorldShotEntry() : it->second;

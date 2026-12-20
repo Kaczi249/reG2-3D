@@ -82,6 +82,13 @@ struct WorldParams
     // GL composite imports its file descriptor as a texture. Ignored when the device cannot export one or when a PNG
     // was asked for.
     bool mSharedFrame;
+    // Turn 342: only the shadow maps are drawn — the sun's far and near cascades and the lamp atlas — and read back
+    // as depth floats (one float per texel, the image's own row order: row 0 is NDC y -1, the GL v = 0 row too), the
+    // 2D top-down view's shadow maps. Nothing of the colour pass or the post pass runs.
+    bool mShadowOnly;
+    std::vector<float>* mpFarDepth;
+    std::vector<float>* mpNearDepth;
+    std::vector<float>* mpLampDepth;
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file

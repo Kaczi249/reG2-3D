@@ -1413,6 +1413,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_NONEARSHADOW=1` | 3D without the near shadow cascade (only the far map ±280 cells remains — sharpness comparison) |
 | `REG2_3D_NOSPRITECASTERS=1` | 3D without sprite cards in the depth pass (only the world and models cast shadows) |
 | `REG2_3D_NEARSHADOWSHOT=<file.pgm>` | screenshot of the sun's near-cascade depth map (desktop GL only — depth readback does not work on OpenGL ES) |
+| `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |
 | `REG2_3D_HOUR`, `REG2_3D_YAW`, `REG2_3D_PITCH`, `REG2_3D_CAMDIST` | time of day and camera, for tests without a mouse |
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|auto` | weather: sun, fog, sky (auto switches every 3 min) |
