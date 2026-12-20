@@ -308,7 +308,12 @@ Rendering (`models3d_draw.cpp`):
   material name (`CarSlot`: `car_tyre` → 4, `car_rim` → 5). **Turn 345**: slot 4 is rubber-black — the sprite's
   neutral grey (`kRubber`, about 0.17) is sampled for its tint only and scaled down to `kRubberBlack = 0.050`
   (`colours[4] = kRubberBlack * (0.30 + 0.70 * tint)`; the no-sprite default is 0.050/0.050/0.053) — the art's
-  wheel grey read as dusty concrete in 3D and as brown on a brown van.
+  wheel grey read as dusty concrete in 3D and as brown on a brown van. **Turn 360**: `CarSlot` tested `"rim"`
+  before `"trim"`, and `"car_trim"` contains `"rim"` — the arch liners, wipers, grille and door seams wore the rim's
+  steel (a bright ring round every wheel); the trim/underbody/glass/bumper test now runs first. Geometry:
+  `build_car.py` `PROFILE_TOLERANCE` 0.0025 (was 0.0055), barrel section arcs 8 / boxy 6, cabin 7 stations per
+  screen and per roof arc, tyres 16 sides, wheel-well drums 18, fender lips 12 segments, bumpers 7×8, lamp domes 10
+  (83 models, 587 533 triangles, avg 7 079).
 - **on-the-fly texture scaling** (`CarTextureExact` / `CarTextureTier` + `UploadSpriteTextures`, turn 168,
   reworked in turn 171): a car sprite is 64 texels per cell, while a car one and a half cells long takes up
   several hundred screen pixels — one fixed scale suits neither a small buggy up close nor a bus in the distance.

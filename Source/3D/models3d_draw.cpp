@@ -662,16 +662,18 @@ int CarSlot(const char* pName)
     {
         return 4;
     }
-    if (strstr(pName, "rim"))
-    {
-        return 5;
-    }
+    // The trim is the dark parts (the wheel wells, the wipers, the grille, the door seams) and its name contains
+    // "rim" — it has to be tested before the rim, or every arch liner and wiper wore the bright steel of a rim.
     if (strstr(pName, "underbody") || strstr(pName, "glass") || strstr(pName, "trim") ||
         strstr(pName, "bumper"))
     {
         return 1;
     }
-    if (strstr(pName, "chrome") || strstr(pName, "lamp") || strstr(pName, "rim"))
+    if (strstr(pName, "rim"))
+    {
+        return 5;
+    }
+    if (strstr(pName, "chrome") || strstr(pName, "lamp"))
     {
         return 2;
     }

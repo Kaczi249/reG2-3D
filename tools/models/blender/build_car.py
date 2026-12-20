@@ -509,7 +509,9 @@ def clamp(v, lo, hi):
 # Ramer-Douglas-Peucker on the (z, half width) polyline keeps the stations the shape needs and drops the rest: on the
 # 83 cars it leaves 44% of them, and after the wheel openings are refined again the body loses about half its
 # triangles (tools/build_models.py prints the total). Half a pixel of the sprite is 0.004 cells.
-PROFILE_TOLERANCE = 0.0055
+# Turn 360: the tolerance came down to a third of a sprite pixel — the 0.0055 left six or seven stations along a
+# coupe's body, and between two stations a straight chord the length of the door showed as a crease in the flank.
+PROFILE_TOLERANCE = 0.0025
 
 
 def simplify_profile(points, tolerance):
@@ -865,7 +867,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         y = y_bottom + (shoulder - y_bottom) * i / arc
         y = safe_y(y)
         right.append((flank_x(y), y, -1))
-    upper_steps = max(2, arc if barrel else 3)
+    upper_steps = max(3, arc if barrel else 4)
     for i in range(1, upper_steps + 1):
         y = shoulder + (y_top - shoulder) * i / upper_steps
         y = safe_y(y)
@@ -895,7 +897,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
     return out
 
 
-def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=6, extra_levels=(), crown=0.0):
+def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_levels=(), crown=0.0):
     """A cabin's cross-section: no flank of its own, only a glasshouse standing on the body — widest where it meets
     the body's shoulder and tumbling in to the roof. `rounded_section` builds a box with rounded top corners whose
     bottom is `0.84` of its half width: standing that on a body 14 % wider left the cabin sitting on the bonnet as a
@@ -1257,7 +1259,7 @@ def arch_section(half_width, y_bottom, y_top, belt):
     y_top = max(y_top, y_bottom + 0.004)
     sill = min(max(belt, y_bottom + 0.002), y_top - 0.002)
     right = [(half_width * 0.93, y_bottom, -1), (half_width, sill, -1)]
-    steps = 7
+    steps = 9
     for i in range(1, steps + 1):
         a = (i / steps) * math.pi * 0.5
         right.append((half_width * math.cos(a), sill + (y_top - sill) * math.sin(a), -1))
@@ -1326,7 +1328,7 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                 y_bottom = min(low, y_top - 0.006)
         radius = min(half_width * 0.45, (y_top - y_bottom) * 0.45)
         section = (section_of(half_width, y_bottom, y_top) if section_of is not None else
-                   rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=6 if barrel else 4,
+                   rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=8 if barrel else 6,
                                    extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge))
         rings.append((z, y_top, section,
                       [V((p[0], p[1], z + (warp_z(p[0], z) if warp_z else 0.0))) for p, _n, _t in section],
@@ -1612,7 +1614,7 @@ def bumper_geometry(z_sign, half, y, bar_h, depth, sweep):
     return span, sweep
 
 
-def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=5, sides=6):
+def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=7, sides=8):
     """A bumper bar wrapped around the body's corner: a rounded cross-section lofted along x, with the ends swept
     back towards the flank. Replaces the rectangular boxes that read as bricks bolted to the nose."""
     span = max(0.025, half)
@@ -1665,7 +1667,7 @@ def lamp_dome(centre, width, height, depth, material, face=-1.0):
     """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour."""
     cx, cy, cz = centre
     layers = ((0.0, 1.0), (0.55, 0.84), (1.0, 0.40))
-    sides = 8
+    sides = 10
     rings = []
     for t, scale in layers:
         z = cz + face * depth * t
@@ -2120,7 +2122,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         # bulge at the silhouette's edge, and the paint's flank is TUB_NARROW inside it.
         outer = min(half / TUB_NARROW, half + tyre_width * 0.12)
         for side in (-1.0, 1.0):
-            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=12)
+            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=16)
             if with_liner:
                 # The drum now spans the whole well: the tub's floor is open at the arch (it used to run through
                 # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the
@@ -2128,7 +2130,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
                 liner_in = max(half * 0.42, half - width * 0.16)
                 liner_out = outer - tyre_width * 0.04
                 arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius,
-                           max(tyre_width * 0.70, liner_out - liner_in), sides=14)
+                           max(tyre_width * 0.70, liner_out - liner_in), sides=18)
     return radius
 
 
@@ -2217,7 +2219,7 @@ def add_windscreen_split(points, radius, material=PAINT):
     if skipped("split"):
         return
     for a, b in zip(points, points[1:]):
-        tube(a, b, radius, material, sides=6, cap=False)
+        tube(a, b, radius, material, sides=8, cap=False)
 
 
 # ---- shared body details: placed on the body's own surface, sized from its own numbers --------------------
@@ -2279,7 +2281,7 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                  (side * xta, y + height, za), material, (side, 0.0, 0.0))
 
 
-def add_arch_lips(flank, arches, width, material=PAINT, segments=8, offset=0.004):
+def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004):
     """A flared fender lip around each wheel opening: a dark inner edge and a body-coloured flare standing proud
     of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under)."""
     if skipped("archlips"):
@@ -2506,7 +2508,7 @@ roof_z0 = -length * 0.25
 roof_z1 = length * 0.25
 
 
-def dome_section(half, y_bottom, y_top, top_scale=0.45, sill=0.72, shoulder=0.42, arc=6):
+def dome_section(half, y_bottom, y_top, top_scale=0.45, sill=0.72, shoulder=0.42, arc=8):
     """A closed cross-section shaped like an egg: widest at `shoulder` of the height, a rounded crown `top_scale` x
     the half width, tucked under to `sill` at the bottom. rounded_section is a box with rounded top corners — its
     flank is vertical from the sill to the shoulder — which on a Beetle reads as a hatbox; the Beetle's widest point
@@ -2563,7 +2565,7 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
             section = section_of(half, y_bottom, y_top, top_scale)
         else:
             radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-            section = rounded_section(half, y_bottom, y_top, radius, top_scale, arc=6)
+            section = rounded_section(half, y_bottom, y_top, radius, top_scale, arc=8)
         rings.append((z, section,
                       [V((p[0] + offset_x, p[1], z + (warp_z(p[0] + offset_x, z) if warp_z else 0.0)))
                        for p, _n, _t in section],
@@ -3278,11 +3280,12 @@ def build_threebox():
             greenhouse.append(cockpit_station(lerp(barrel_end, cockpit_rear, t), lerp(cabin_top, cone_top, t),
                                               kFull * (1.0 - 0.73 * t)))
     else:
-        # Five stations per screen and a five-station roof arc: the smoothstep screen and the crowned roof are what
-        # make a car read as curved metal instead of a box with windows pasted on.
-        for t in (0.0, 0.25, 0.50, 0.75, 1.0):
+        # Seven stations per screen and a seven-station roof arc: the smoothstep screen and the crowned roof are
+        # what make a car read as curved metal instead of a box with windows pasted on. Five stations left the
+        # screen's rise as three visible facets at close range (turn 360).
+        for t in (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0):
             greenhouse.append(cabin_station(lerp(windscreen_base, roof_front, t), belt + rise * rake(t)))
-        for t in (0.14, 0.32, 0.50, 0.68, 0.86):
+        for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
             crown = 1.0 + 0.055 * math.sin(math.pi * t)
             greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
         if rear_wedge:
@@ -3446,7 +3449,7 @@ def build_threebox():
         cabin's own faces."""
 
         def section_of(station):
-            return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=6,
+            return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=8,
                                       extra_levels=cabin_levels, crown=crown)
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
@@ -3761,7 +3764,7 @@ def build_threebox():
         loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels, warp_z=windscreen_warp,
              crown=cabin_crown,
              section_of=lambda half, bottom, top: greenhouse_section(
-                 half, bottom, top, cabin_top_scale, arc=6, extra_levels=cabin_levels, crown=cabin_crown))
+                 half, bottom, top, cabin_top_scale, arc=8, extra_levels=cabin_levels, crown=cabin_crown))
         if glass_panels:
             build_glass_panels(cabin_crown)
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
@@ -4410,7 +4413,7 @@ def build_onebox(bus_style=True):
         def box_section_of(station):
             half, y_bottom, y_top = station[1], station[2], station[3]
             radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-            return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=6 if barrel else 4,
+            return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
                                    extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
 
         def screen_allow(z, t0, t1, half_frac, corner_f, corner_r, half_front=0.0, half_rear=0.0):
@@ -4730,7 +4733,7 @@ def build_cabbox():
     def cab_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-        return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=4, extra_levels=cab_levels,
+        return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=cab_levels,
                                barrel=False)
 
     def screen_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
@@ -5154,7 +5157,7 @@ def build_tractor():
     def tractor_section_of(station):
         half, y_bottom, y_top = station[1], station[2], station[3]
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-        return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=4, extra_levels=tractor_levels,
+        return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=tractor_levels,
                                barrel=False)
 
     # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's
@@ -5261,7 +5264,7 @@ def build_tractor():
         nearest = min(range(stations_count), key=lambda i: abs(stations_z[i] - axle_z))
         half = station_half_width(nearest, axle_z)
         for side in (-1.0, 1.0):
-            wheel(side * (half - tire * 0.55), axle_z, wheel_radius, tire, sides=12, hub=False)
+            wheel(side * (half - tire * 0.55), axle_z, wheel_radius, tire, sides=16, hub=False)
     add_roof_extras(car_height, cab_front, cab_back, max(0.02, width * 0.42))
     return car_height
 

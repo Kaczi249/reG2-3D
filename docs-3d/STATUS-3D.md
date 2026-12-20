@@ -12219,3 +12219,33 @@ windows` builds `release/release-windows/reG23D.exe` (the GL shader text is embe
 **Shaders are OpenGL GLSL** (`Source/3D/shader/*.glsl`: `core.glsl`, `lighting.glsl`, `models.frag.glsl`,
 `world_frag_main.glsl`, …): the OpenGL programs compile them directly; the Vulkan backend compiles the same files via
 the `vulkan3d/` wrappers (`REG2_VK_UNIFORMS`) with glslc, so the shading/lighting is one source for both backends.
+
+## Turn 360 — wheel wells were painted in rim steel (a substring bug in CarSlot) and the whole fleet got a finer tessellation for a smoother read at close range
+
+Two things for the first GitHub release: an audit of the remaining geometry faults, and "more smooth" in the literal
+sense — the models at close range showed the loft's facets.
+
+- **The bright ring around every wheel.** `CarSlot` in `models3d_draw.cpp` tested `strstr(pName, "rim")` before the
+  `trim` test, and `"car_trim"` contains `"rim"` (`t-rim`) — so every TRIM face (the wheel-well drum `arch_liner`,
+  the wipers, the grille, the door seams, the mud flaps, the van's rear-door handles) took slot 5, the neutral steel
+  the rims wear, instead of slot 1, the sprite's dark parts. In game each wheel had a bright silver ring filling the
+  arch (measured in the zoomed shot: the liner ring rendered ≈ 145,134,121 around the black tyre). The trim/underbody/
+  glass/bumper test now comes before the rim test; the wells read dark again and the rim is the only steel on the wheel.
+- **Finer tessellation** (`tools/models/blender/build_car.py`):
+  - `PROFILE_TOLERANCE` 0.0055 → 0.0025: the Ramer-Douglas-Peucker on the (z, half width) polyline kept 6–9 of the
+    25 measured stations on a coupe, so the flank between two stations was one long chord; now 9–15 stations.
+  - Section arcs: barrel bodies `arc` 6 → 8 (both the lower flank and the upper shoulder; `upper_steps` min 2 → 3),
+    boxy bodies 4 → 6, `greenhouse_section` 6 → 8 (the cabin walls and tumblehome), the Beetle's `dome_section`
+    6 → 8, the bubble canopy's `arch_section` 7 → 9 steps, `loft_dome`'s fallback section 6 → 8.
+  - Cabin along the length: 5 stations per screen and 5 on the roof arc → 7 each (the screen's smoothstep rise used
+    to be three visible facets up close).
+  - Wheels: tyre sides 12 → 16 (both `add_wheels` and the trailers' own call), the wheel-well drum 14 → 18 sides,
+    the fender lips 8 → 12 segments, `curved_bumper` 5 stations × 6 sides → 7 × 8, `lamp_dome` 8 → 10 sides, the
+    split windscreen's post `tube` 6 → 8 sides.
+- **Cost**: all 83 rebuilt, 83 `.glb` changed; triangle total 463 989 → 587 533 (avg 5 590 → 7 079, max 8 202 →
+  10 442 on the Shark, min 1 858 → 2 510 on the Transporter). `carcheck.py --all` 83 cars 0 flagged,
+  `audit_car_models.py` 8/83 overhangs (trailers/trains couplers, pre-existing).
+- **Verified in game** (hidden API run, 2560×1440): close-ups of the Romero (0), Jefferson (31), Stinger (46),
+  Schmidt (36) — wheel wells dark with the rim the only light part of the wheel, the tyre round at 16 sides, the
+  bodies smooth; G4 Bank Van (4), Hot Dog Van (23), Bus (11), Shark (18) likewise; modelsheets of 0/31/36/46 and
+  4/11/23/36 checked for facets (the van's roof corners, the hypercar's canopy and splitter read clean).
