@@ -2371,6 +2371,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             const s32 rows = RetryRows(texts);
             for (s32 r = 0; r < rows; r++)
             {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): centre each RETRY summary row on the pause root.
                 const bool dimText = r == rows - 1 && !selected;
                 const f32 rowX = sPauseTabsActive && sPage == kMainPage
                     ? (640 - TextAt(texts[r], 0, 0, normal, selected, dimText, false)) / 2
@@ -2379,9 +2380,10 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             }
             continue;
         }
-        // reG2-3D: Centre pause-root labels and keep RADIO's value attached to its label.
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): centre pause-root labels and keep RADIO's value attached to its label.
         const f32 nameWidth = TextAt(ItemName(item), 0, 0, normal, selected, dim, false);
         f32 itemX = sPauseTabsActive && sPage == kMainPage ? (640 - nameWidth) / 2 : layout.mX;
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): place RADIO's value beside the centered root label.
         f32 valueX = layout.mColumnX[0] + TextOffset(item);
         if (sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio)
         {
@@ -2396,6 +2398,7 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         {
             DrawSlider(slider, layout.mColumnX[0], y, selected, dim);
         }
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): draw the RADIO value at its centered root position.
         Text(texts[0], valueX, y, normal, selected, dim);
         if (selected && dim && item.mKind == kSetting)
         {
@@ -2426,13 +2429,12 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         {
             Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
         }
-        // RADIO's arrows whatever the input, as its previous and next.
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the RADIO arrows beside its centred label and value.
         if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
         {
             const f32 arrowX = sPauseTabsActive && sPage == kMainPage && item.mKind == kRadio
                 ? valueX
                 : layout.mColumnX[0];
-            // reG2-3D (docs-3d/UPSTREAM-3D.md): keep RADIO's left arrow alongside its centred station value.
             Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }
