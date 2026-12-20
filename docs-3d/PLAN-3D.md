@@ -279,3 +279,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   old plan path, `REG2_3D_CARSHEETDBG=1` dumps the sheet); arch lips/mudguards take the flank panel colour (no more
   tyre-coloured fenders), the shader lacquer is gone, flank/end panels are one colour above the band; 83 models rebuilt,
   carcheck 0 flagged, hidden-game A/B on 0/11/36/42/46/68.
+- 306: one renderer at a time — `PortPass3D::VulkanOnly()`: with `REG2_3D_VULKANFRAME=1` the GL 3D passes only feed
+  the model/sprite/caster capture (no world, no cards, no sky, no GL post, no Compose, no shadow-map clear); the motion
+  blur's previous camera is advanced by `AdvancePostCamera` instead of `PostProcess`. Picture identical to the
+  both-renderers mode (`REG2_3D_VULKANBOTH=1` for the A/B) to 0.004/255; GL passes 8.6 -> 3.8 ms a frame; the remaining
+  cost is the Vulkan readback (25-32 ms of the 45-56 ms shot) and the shadow maps rendered twice a frame.

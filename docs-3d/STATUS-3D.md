@@ -8868,9 +8868,13 @@ The user's list from the end of turn 259 with what the sessions since then found
     std140 light tables, mips, cut-out depth bias; commands `vkworld <png>` and `glworld <png>`; `REG2_3D_VULKAN=1`
     retains the CPU copy of the batches/tiles. Verified: world geometry agrees with the GL 3D target to 0.002/255
     mean, clear sky 0.003, clouds differ ~3.5/255 (the `sin` noise hash rounds differently in the two compilers).
-    Remaining: the per-shot pipelines and descriptor sets made persistent (and the shadow passes rendered once per
-    frame rather than once per shot), the shared-image hand-off instead of the readback, then Vulkan by default with
-    the GL passes retired.
+    **One renderer at a time** (turn 306: `PortPass3D::VulkanOnly()` — with `REG2_3D_VULKANFRAME=1` the GL 3D passes only
+    feed the capture and nothing is rasterised on GL; picture identical to the both-renderers mode to 0.004/255; GL
+    passes 8.6 → 3.8 ms/frame; `REG2_3D_VULKANBOTH=1` keeps both).
+    Remaining: the shared-image hand-off instead of the readback (measured 24.6–32.5 ms of the 44.7–55.9 ms main shot
+    and all of the 14.7 MB upload), the shadow maps rendered once per frame rather than once per shot (the 21 ms
+    reflection shot re-renders them), the per-shot pipelines and descriptor sets made persistent, then Vulkan by
+    default with the GL passes retired (the capture's GL draw loop is the last piece of GL the 3D view needs).
     Details and the inventory are in [VULKAN-3D.md](./VULKAN-3D.md).
 22. **OPEN — old item 20's remaining device checks**: `adb logcat | grep render3d` for the `light budget` line and
     any `link error`, `REG2_3D_PROF=1` for the per-pass timings if the frame rate on the Mi 9 Lite is still low. Turn 276 made the light tables uniform blocks (the world/model shaders did
@@ -10286,3 +10290,64 @@ What is still open from turn 301's list: the faces of a van/bus tail and nose th
 rounded rear of the body, further than the band's few texels from the tip) are still mapped to the plan and show the
 sprite's rearmost rows as stripes — the same faces the old shader mapped that way; glass is still a flat tint; and
 the old plan path (shader `PlanUv`/`PlanRimUv`, rim/end/class textures) is still in the code behind the switch.
+
+## Turn 306 — one renderer at a time: the Vulkan frame path stops rasterising the GL 3D passes
+
+`REG2_3D_VULKANFRAME=1` (turn 289) drew the Vulkan picture into the game's target, but the GL 3D passes ran in full
+underneath it — world, model and sprite cards, sky, GL post pass and Compose — and nothing but the model/sprite
+capture ever read their result. Both renderers were drawing every 3D frame. Now only the Vulkan backend draws the 3D
+picture.
+
+**`PortPass3D::VulkanOnly()`** (`pass3d.cpp`/`.hpp`): true when the Vulkan frame path is on, the previous frame's
+Vulkan shot produced a valid picture (`sVkFrameLastOk`, set in `PumpModelShots`) and no `glworld`/`glmodels`/`glpost`
+debug shot is waiting (`PortTestApi::GlShotPending`, new in `testapi.cpp`/`.hpp`). Sampled once at the top of the 3D
+frame (`frame3d.cpp`, `vkOnly`), so every pass of one frame agrees. The latch means the first frame still runs both
+paths, and a Vulkan shot that fails hands the next frame back to the GL passes instead of leaving the 3D view empty.
+`REG2_3D_VULKANBOTH=1` restores the old both-renderers mode for A/B.
+
+What is skipped when `vkOnly` holds:
+- `frame3d.cpp`: the five `PortWorld3D::Draw` calls — the sun's far and near shadow passes, the lamp shadow tiles,
+  the water reflection pass and the colour pass — plus `PortPass3D::PostProcess` and `PortPass3D::Compose`.
+  `PortModels3DDraw::Draw(gl)` still runs everywhere: that loop is where `CaptureModelDraw`/`CaptureSpriteDraw` read the
+  uniforms, textures and pass index the Vulkan model/sprite replay needs.
+- `models3d_draw.cpp`: the five GL rasterisations inside `Draw` (sprite cards in the shadow passes, the model and
+  weapon `glDrawElements`, the colour-pass sprite cards and the light effect quads) now sit behind `!VulkanOnly()` —
+  the capture beside each one still runs.
+- `pass3d.cpp`: `Begin()` returns before binding/clearing the 3D target and before the sky quad, and
+  `BeginShadowState` skips the `glClear` of the 8192² depth target (nothing samples that map in Vulkan-only mode).
+
+**One thing that did change the picture** and had to be fixed: `PostProcess` was also what advanced the motion blur's
+previous camera (`FillPostValues(..., pAdvancePrev = true)`). Skipping it left `sPrevCamera` wherever the camera had
+been before, so the Vulkan post pass blurred along a stale vector — the first Vulkan-only A/B was mean 2.45/255 with
+7.9 % of pixels off by > 8, concentrated on every edge (a visibly smeared picture against the both-mode one). New
+`PortPass3D::AdvancePostCamera()` does that one piece of per-frame state (guarded by `PostEnabled()` exactly as
+`PostProcess` is) and `frame3d.cpp` calls it in the `else` branch.
+
+Verified (hidden game, 2560×1440, `REG2_3D_API=4599`, `REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`, `tp 84.5 243.4`,
+`yaw 4.33`, `dist 4.0`, `REG2_3D_HOUR=13.5`, 12 s settle after the move):
+- **picture unchanged**: Vulkan-only `shot` vs `REG2_3D_VULKANBOTH=1` `shot` — mean 0.004/255, max 1 level, 0 % > 8
+  (two Vulkan-only runs are bit-identical: 0.001). `vkpost` and `glmodels` are the same in both modes (0.003).
+- **2D view untouched**: `view 2d` → `view tpp` in Vulkan-only mode gives the GL top-down at 95 fps and the Vulkan 3D
+  frame back on the next switch.
+- **timings** (`REG2_3D_PROF=1`, same pose, same camera): GL passes per frame 8.6 → 3.8 ms (far shadow 4.80 → 2.06,
+  near 1.55 → 1.00, reflection 0.78 → 0.35, world 0.74 → 0.00, models 0.74 → 0.36, post/compose → 0.00) and the frame
+  period 95.8 → 81–85 ms. The far-shadow remainder is the caster capture the Vulkan shadow passes replay, not the
+  rasterisation.
+
+**What is left in Vulkan** (the user's question; `REG2_3D_VULKANFRAMEDBG=1` now times each shot — `vk3d.cpp`
+`WorldShot`, "shot WxH … ms (readback … ms)"):
+- **the readback is the frame**: main shot 44.7–55.9 ms at 2560×1440 of which 24.6–32.5 ms is the map+copy, the
+  reflection shot 21.2–23.8 ms at 1280×720, and the row flip + `glTexSubImage2D` of 14.7 MB is on top. The GL 3D path
+  runs the same scene at 144 fps (6.9 ms/frame). The Vulkan frame path is 12 fps until the shared-image hand-off
+  lands (Linux `VK_KHR_external_memory_fd` + `GL_EXT_memory_object_fd`, Android `AHardwareBuffer`, Windows NT handle;
+  readback stays as the fallback).
+- **shadow maps rendered twice a frame**: the reflection shot (`WorldShot` with `mReflectionMode`) re-renders the far
+  and near sun maps and the lamp atlas that the colour shot renders again moments later — the 21 ms reflection shot
+  pays for them. Share one set of maps per frame.
+- **pipelines and descriptor sets per shot**: every `WorldShot` rebuilds pipelines, descriptor sets and the shadow
+  targets' framebuffers (`WorldObjects`); keeping them persistent across frames is the other half of V5.
+- **then**: Vulkan by default on desktop, and the GL 3D passes retired — with the capture replaced by a real draw-list
+  feed (the GL loop is still what walks the models).
+- the smooth top-down ↔ 3D hand-over is **not** lost by this change (the switch still crosses the same frame boundary
+  and the Vulkan frame is composited in the same slot), so no screen fade was needed; the visible cost of switching
+  today is the frame time difference (95 fps 2D vs 12 fps Vulkan), not the hand-over.

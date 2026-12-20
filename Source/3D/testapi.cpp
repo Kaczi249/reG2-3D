@@ -306,6 +306,12 @@ bool VkModelsPending()
     return sVkModelsPath[0] != 0;
 }
 
+// Turn 306: a GL 3D shot was asked for this frame, so the GL passes have to run even in Vulkan-only mode.
+bool GlShotPending()
+{
+    return sGlWorldPath[0] != 0 || sGlModelsPath[0] != 0 || sGlPostPath[0] != 0;
+}
+
 void TakeVkModels(char* pPath, int size)
 {
     if (sVkModelsPath[0] && pPath && size > 0)

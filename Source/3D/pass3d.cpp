@@ -321,6 +321,8 @@ bool sPostActive;
 // V4's per-frame Vulkan picture: the readback WorldShot produced for this frame, kept for CompositeVulkanFrame.
 std::vector<unsigned char> sVkFramePixels;
 bool sVkFrameValid;
+// Turn 306: the previous frame was a valid Vulkan picture, so this frame's GL 3D passes may skip rasterising.
+bool sVkFrameLastOk;
 unsigned int sVkFrameTex;
 int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
@@ -1342,8 +1344,13 @@ void BeginShadowState(const GLFuncs& gl, GLuint fbo, int size)
     gl.glDisable(GL_BLEND);
     gl.glDisable(GL_SCISSOR_TEST);
     gl.glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_FALSE);
-    gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
-    gl.glClear(GL_DEPTH_BUFFER_BIT);
+    // Turn 306: in Vulkan-only mode nothing samples the GL depth map, so the clear of the 8192² far target (2 ms a
+    // frame) is skipped — the pass still walks this frame's casters for the capture.
+    if (!VulkanOnly())
+    {
+        gl.glClearColor(1.0f, 1.0f, 1.0f, 1.0f);
+        gl.glClear(GL_DEPTH_BUFFER_BIT);
+    }
 }
 
 void SetSunShadowsEnabled(bool enabled)
@@ -1992,7 +1999,8 @@ PortVk3D::SkyParams CurrentSkyParams()
 
 void Begin()
 {
-    if (!sReady)
+    // Turn 306: in Vulkan-only mode the GL 3D target is never shown, so its clear and sky are not drawn either.
+    if (!sReady || VulkanOnly())
     {
         return;
     }
@@ -2301,6 +2309,19 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glDepthMask(GL_TRUE);
     sPostActive = true;
+}
+
+// Turn 306: in Vulkan-only mode PostProcess does not run, but the motion blur's previous camera still has to move
+// forward once a frame — the Vulkan post pass averages along the same vector the GL post pass would, so a skipped
+// advance left the blur smeared back to wherever the camera had been before.
+void AdvancePostCamera()
+{
+    if (!PostEnabled())
+    {
+        return;
+    }
+    PostValues pv;
+    FillPostValues(sPostFocus, &pv, true);
 }
 
 void Compose(GLRenderer* pRenderer)
@@ -3033,6 +3054,12 @@ void FillWorldParams(PortVk3D::WorldParams* pVk)
 } // namespace
 #endif
 
+bool VulkanOnly()
+{
+    static const bool sOn = VulkanFramePath() && !getenv("REG2_3D_VULKANBOTH");
+    return sOn && sVkFrameLastOk && !PortTestApi::GlShotPending();
+}
+
 void BeginModelCapture()
 {
 #if defined(REG2_VK3D)
@@ -3270,6 +3297,9 @@ void PumpModelShots()
         const bool ok = RenderFullFrame(nullptr, &sVkFramePixels);
         sVkFrameValid =
             ok && sVkFramePixels.size() == static_cast<size_t>(sWidth) * static_cast<size_t>(sHeight) * 4;
+        // A failed shot hands the next frame back to the GL 3D passes instead of leaving the picture without a 3D
+        // view (VulkanOnly reads this frame's result on the next frame).
+        sVkFrameLastOk = sVkFrameValid;
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
             fprintf(stderr, "[vk3d] frame %dx%d -> %s\n", sWidth, sHeight, sVkFrameValid ? "ok" : "failed");
@@ -3361,6 +3391,7 @@ void Shutdown()
     sReflectionPass = false;
     sReflectionAvailable = false;
     sVkFrameValid = false;
+    sVkFrameLastOk = false;
     sVkFramePixels.clear();
     sRenderer = nullptr;
     sGl = nullptr;

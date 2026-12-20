@@ -7747,6 +7747,10 @@ void PresentTpp()
     // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
     // this frame's shadow depth passes (the casters) and then its colour pass.
     PortPass3D::BeginModelCapture();
+    // Turn 306: in Vulkan-only mode (REG2_3D_VULKANFRAME=1, the default once the Vulkan path is finished) the GL 3D
+    // passes only feed the capture — the world, the model and sprite cards, the sky and the GL post pass are not
+    // rasterised, and the Vulkan picture is the 3D frame. Sampled once, so every pass of this frame agrees.
+    const bool vkOnly = PortPass3D::VulkanOnly();
     // REG2_3D_NOMODELSHADOW=1: comparison switch for the Vulkan V3 world-only shadow passes — the depth maps hold the
     // world alone (models and sprite cards are skipped as casters), the same content the Vulkan world pass renders.
     static const bool sNoModelShadow = getenv("REG2_3D_NOMODELSHADOW") != nullptr;
@@ -7787,7 +7791,10 @@ void PresentTpp()
         PortPass3D::BeginShadow(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
-        PortWorld3D::Draw(gl);
+        if (!vkOnly)
+        {
+            PortWorld3D::Draw(gl);
+        }
         // The depth map keeps the side of every model that faces the sun: that is the silhouette the sun sees, so
         // a car's shadow is its whole body and a glass canopy (the bubble, the teardrop) is in the map too. The
         // far side only — what the front-face culling left there — stored a depth a car's height below the roof
@@ -7808,7 +7815,10 @@ void PresentTpp()
     if (shadowsOn && !getenv("REG2_3D_NONEARSHADOW") && PortPass3D::BeginShadowNear(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
-        PortWorld3D::Draw(gl);
+        if (!vkOnly)
+        {
+            PortWorld3D::Draw(gl);
+        }
         if (!sNoModelShadow)
         {
             PortModels3DDraw::Draw(gl);
@@ -7863,7 +7873,10 @@ void PresentTpp()
             {
                 continue;
             }
-            PortWorld3D::Draw(gl);
+            if (!vkOnly)
+            {
+                PortWorld3D::Draw(gl);
+            }
             // Same as the sun's passes: no culling, so the map keeps the surface facing the lamp (the top of a
             // roof, the shoulder of a body) and the shadow a car or a body throws under a street lamp is its whole
             // silhouette.
@@ -7940,7 +7953,10 @@ void PresentTpp()
                 PortPass3D::CaptureReflectionFrame();
                 if (PortPass3D::BeginReflection())
                 {
-                    PortWorld3D::Draw(gl);
+                    if (!vkOnly)
+                    {
+                        PortWorld3D::Draw(gl);
+                    }
                     PortModels3DDraw::Draw(gl);
                     PortPass3D::EndReflection();
                     reflected = true;
@@ -7994,7 +8010,10 @@ void PresentTpp()
     pixelProbe("sky");
     {
         const ProfScope prof(sProfTiming ? kProfWorld : -1);
-        PortWorld3D::Draw(gl);
+        if (!vkOnly)
+        {
+            PortWorld3D::Draw(gl);
+        }
     }
     // The world-only shots of the Vulkan migration's V1 check (vkworld, glworld): answered right after the world draw,
     // before the models, the post pass and the HUD change the target.
@@ -8016,10 +8035,20 @@ void PresentTpp()
     PortPass3D::PumpModelShots();
     pixelProbe("models");
     sProbeFrames++;
+    // Turn 306: in Vulkan-only mode the GL post pass and Compose have nothing to show — the Vulkan picture below is
+    // the 3D frame. A Vulkan frame that fails drops the next frame back to the GL passes (VulkanOnly), so the player
+    // sees the 2D picture for that one frame and the 3D view comes back.
+    if (!vkOnly)
     {
         const ProfScope prof(sProfTiming ? kProfPost : -1);
         PortPass3D::PostProcess(pRenderer, focusDistance);
     }
+    else
+    {
+        // The post pass's one piece of per-frame state the Vulkan post also reads: the motion blur's previous camera.
+        PortPass3D::AdvancePostCamera();
+    }
+    if (!vkOnly)
     {
         const ProfScope prof(sProfTiming ? kProfCompose : -1);
         PortPass3D::Compose(pRenderer);

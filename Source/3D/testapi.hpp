@@ -46,6 +46,8 @@ bool VkModelsPending();
 void TakeVkModels(char* pPath, int size);
 void VkModelsDone(bool ok, const char* pPath);
 void RequestGlModels(const char* pPath);
+// True while any GL 3D shot (glworld, glmodels, glpost) is waiting for its frame: the GL passes still have to run.
+bool GlShotPending();
 void TakeGlModels(char* pPath, int size);
 void GlModelsDone(bool ok, const char* pPath);
 // `vkreflect <path>`: the water reflection target rendered by Vulkan from the captured reflection pass.

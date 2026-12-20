@@ -192,11 +192,19 @@ void Begin();
 // The 3D frame's post pass (depth of field, god rays, lens flare) from the completed colour+depth target into its
 // own target, which Compose then copies. `focusDistance` is the eye-to-look-at distance in cells.
 void PostProcess(GLRenderer* pRenderer, float focusDistance);
+// Turn 306: advances the motion blur's previous camera without drawing the GL post pass (Vulkan-only mode).
+void AdvancePostCamera();
 void Compose(GLRenderer* pRenderer);
 // V4's per-frame composite (REG2_3D_VULKANFRAME=1 with REG2_3D_VULKAN=1): the Vulkan picture of this frame is
 // drawn into the game's target over the GL one, with the same present draw Compose uses. No-op when the frame was
 // not rendered by the Vulkan backend.
 void CompositeVulkanFrame(GLRenderer* pRenderer);
+// Turn 306: one renderer at a time. With the per-frame Vulkan path on (REG2_3D_VULKANFRAME=1) only the Vulkan
+// backend draws the 3D picture: the GL passes still walk this frame's world, models and sprites to feed the capture
+// the Vulkan shot replays, but nothing is rasterised on GL — no world, no models, no sky, no GL post pass. True from
+// the frame after the Vulkan shot first produced a valid picture, so a first frame (or one after a Vulkan failure)
+// still draws on GL, and while a gl* debug shot is waiting. REG2_3D_VULKANBOTH=1 keeps the both-renderers mode.
+bool VulkanOnly();
 
 // Debug: writes the window as the player sees it (after the composite) when REG2_3D_FULLSHOT names a file.
 void DumpFullFrame(GLRenderer* pRenderer, unsigned int fbo, int width, int height);

@@ -16,6 +16,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -2346,6 +2347,9 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
     {
         return false;
     }
+    // REG2_3D_VULKANFRAMEDBG: how long one shot takes and how much of it is the readback the shared-image hand-off
+    // (docs-3d/VULKAN-3D.md, V5) would remove.
+    const auto shotStart = std::chrono::steady_clock::now();
     const int tileCount = PortWorld3D::VulkanTileCount();
     const int batchCount = PortWorld3D::VulkanBatchCount();
     if (batchCount <= 0)
@@ -4698,6 +4702,7 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
             params.mReflectionMode ? "reflection" : "world", static_cast<int>(draws.size()), visibleBatches,
             batchCount, tileCount);
     bool ok = true;
+    const auto readbackStart = std::chrono::steady_clock::now();
     if (wantReadback)
     {
         void* pMapped = nullptr;
@@ -4718,6 +4723,15 @@ bool WorldShot(const WorldParams& params, int width, int height, const char* pPn
         {
             *pPixels = pixels;
         }
+    }
+    if (getenv("REG2_3D_VULKANFRAMEDBG"))
+    {
+        const double totalMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - shotStart).count();
+        const double readMs =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - readbackStart).count();
+        fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (readback %.2f ms)\n", width, height,
+                params.mReflectionMode ? " reflection" : "", totalMs, readMs);
     }
     return ok;
 }

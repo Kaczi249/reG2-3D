@@ -807,7 +807,10 @@ pass samples it at binding 6, so compare with `REG2_3D_WATERREFLECT=1` and no `R
 god rays, lens flare — with the GL post draw, so run those without `REG2_3D_NOPOST`; `REG2_3D_VULKANFRAME=1`
 (turn 289, with `REG2_3D_VULKAN=1`) renders the Vulkan picture every frame and composites it into the game's target in
 place of the GL 3D picture — the composed `shot` then shows the Vulkan frame, and `REG2_3D_VULKANFRAMEDBG=1` logs
-each frame's result):
+each frame's result and each shot's time (`shot WxH … ms (readback … ms)`). Since turn 306 that path is **one
+renderer at a time**: the GL 3D passes still walk the world, models and sprites to feed the capture, but nothing is
+rasterised on GL — no world, no model or sprite cards, no sky, no GL post pass and no Compose (`VulkanOnly()`), and
+the GL shadow maps are not cleared; `REG2_3D_VULKANBOTH=1` restores the both-renderers mode for an A/B):
 ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
@@ -2060,6 +2063,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
 | `REG2_3D_VULKAN=1` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): at startup it retains the CPU copy of the world's batches and tile pixels (26 MB) so the `vkworld` API command can render the Vulkan world pass; the game frame still renders on GL (V4/V5 turn this into the per-frame backend switch) |
+| `REG2_3D_VULKANFRAME=1` | with `REG2_3D_VULKAN=1`: the Vulkan backend draws every 3D frame. Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame |
+| `REG2_3D_VULKANBOTH=1` | debug: with `REG2_3D_VULKANFRAME=1` keeps the pre-turn-306 behaviour (the GL 3D passes rasterise under the Vulkan picture) — the A/B for "one renderer at a time" |
 | `REG2_3D_NOSHADOWMAPS=1` | measurement switch: the shading samples no shadow map (sun far/near and lamp texel sizes are 0) — the shadow-less reference picture; also turns the Vulkan shadow passes off |
 | `REG2_3D_NOMODELSHADOW=1` | measurement switch (GL): the sun far/near and lamp depth passes skip the models, so the GL shadow maps hold world casters only — the same casters the Vulkan V3 passes draw (models join with V2) |
 | `REG2_3D_VKNOCULL=1` | debug: the Vulkan world pass draws every batch without the view box test (to tell a culling difference from a projection one) |
