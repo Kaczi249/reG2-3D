@@ -874,3 +874,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   for the test API; settings WEAPON WHEEL / WHEEL SLOW MOTION in ADVANCED's PLAY group, translations r2_414..433,
   `REG2_3D_WHEELDBG`, `REG2_3D_GIVEWEAPON` takes a list; the tile NEON SIGNS code (`lights.*`, `world3d*`,
   frame3d's `neonOut[8]`) restored from the worktree after the parallel session's commits reverted it.
+- 473: flamethrower (`wpn_8`) rebuilt from the icon's pixel spans: shroud tube 20.9 × 16.4 mm with four vent slots
+  per flank and a bevelled nose, Ø5.6 mm nozzle under it (`DIM8` muzzle `HY−103 mm`), wedge-nosed belly tank
+  (rows 16..21), dome-shaped fore grip carried down to the left palm (SUPPORT gap 0.72 mm), receiver `slab` with a
+  tank-coloured flank band, Ø3.8 mm gas pipe + valve block on the top rail, straight diagonal hose on the right
+  flank (col 46 row 5 → col 31 row 24), trigger guard cols 48..56 and the slanted rear grip carried to z +22.5 mm;
+  no pilot flame; 422 → 674 tris, 7 → 6 materials (all used); silhouette within 1–2 mm of the icon per column.

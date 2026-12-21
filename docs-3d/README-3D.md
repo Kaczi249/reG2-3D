@@ -484,6 +484,21 @@ instead of the flared wedge; the flamethrower's handle `GRIP8` hangs off the bel
 instead of floating 2.7 mm under it, its guard 10.7 mm deep instead of 23; the trigger guards of wpn_1/9/10 14 mm
 deep instead of 17–18 mm, each bow meeting the grip's front strap at its own height. 4330 triangles, max 488.
 
+**Turn 473: the flamethrower rebuilt from the icon.** `wpn_8` is no longer a box with tubes on it; every part is
+placed at its own span of the HUD icon `user_093_p2_r0` (70×34 px, 1.743 mm/px, the turn-458 anchors `y = 0.0610 +
+col · 0.001743`, `z = −0.0472 + row · 0.001743`): a 10-sided **shroud** tube 20.9 mm tall × 16.4 mm across (cols
+1..46, rows 4..15) with a bevelled nose and four dark **vent slots** per flank; a Ø5.6 mm **nozzle** under the
+shroud's nose at row 11..13 / col 0 (the muzzle, `DIM8["muzzle"] = HY − 103 mm`); a **belly tank** rows 16..21 whose
+nose is a wedge under the shroud (frames 16..17 at cols 5..10); the icon's **dome** (rows 22..25, cols 22..36) as
+the **fore grip**, a 15 mm-wide vertical grip carried down to z +0.0185 (design space) — the left palm's SUPPORT
+sits on it (gap 0.72 mm); a chamfered **receiver** `slab` (cols 45..69, rows 4..15) with the flank **band** in the tank
+colour; a Ø3.8 mm **gas pipe** on the top rail (cols 45..65, rows 1..3) with the **valve block** (row 0, cols
+54..61); the **hose** as one straight diagonal tube on the right flank (x = HX − 7.8 mm) from col 46, row 5 down to
+the fore grip's neck (col 31, row 24); the **trigger guard** cols 48..56, rows 16..22 and the slanted **rear grip**
+(cols 55..69, rows 23..33) carried down to z +22.5 mm so 14 mm of it shows below the fist. The pilot flame and its
+`wpn_flame` slot are gone. 674 triangles (budget 700), 6 materials all used, 36.4 × 21.7 × 5.5 cm at life size
+(was 39.1 × 18.8 × 5.7), silhouette within 1–2 mm of the icon per column except the carried-down grips.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):

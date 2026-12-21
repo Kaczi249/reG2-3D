@@ -16342,3 +16342,48 @@ three more `sel 1: weapon 7`, `sel 2: weapon 0`, `sel 3: weapon 1`, release `clo
 weapon frame showed the SMG; the dim quad measured in the 2D view (a stone tile 90,101,99 -> 37,44,41, the 0x60
 alpha); holding T with `port_weapon_wheel=0` in the registry draws no pie. Not exercised in the hidden run: the
 in-car toggle and a real network switch.
+
+## Turn 473 — the flamethrower rebuilt from scratch out of the icon's own pixel spans (wpn_8)
+
+The model from turn 458..466 was a 122 mm box with a few tubes stuck on it ("zawiera za dużo błędów"). It is gone;
+the new `wpn_8` is built part by part off the icon `user_093_p2_r0` (70×34 px, 1.743 mm/px; the same anchors as
+turn 458: `y = 0.0610 + col · 0.001743`, `z = −0.0472 + row · 0.001743`, so the fist at `HY` is column 59).
+
+What the old model got wrong: the whole gun was one `slab` (`HY−97.5 mm .. HY+24.4 mm`, 21 mm tall) instead of a
+shroud and a receiver; the belly tank was a 10.4 mm tube starting at col 24 (the icon's runs from col 5 to 46,
+rows 16..25); the "fore grip" was a plain 22.7 × 19 mm box at cols 25..38; the nozzle a Ø18 mm stepped flange, 6 mm
+wide of the shroud; a `wpn_flame` pilot twig stuck out of the muzzle; the top tank a slab at cols 36..68 (the icon
+has it at cols 45..65 with a valve at cols 54..61); the hose was an arc from the top of the body across the flank to
+the front (the icon draws one straight diagonal from col 46, row 5 down to col 31, row 24); the trigger guard sat
+between z −6.7 and +4 mm, i.e. inside the fist's own height.
+
+The new block (`tools/models/blender/build_weapon.py`, `wpn_8`), every part at its icon span:
+
+- **shroud** — a 10-sided tube, 20.9 mm tall (rz 10.4) × 16.4 mm across (rx 8.2), cols 1..46 / rows 4..15, its nose
+  bevelled (`HY−101.3 → −98.5 mm`), four dark vent slots on both flanks (`flank`, rows 7..9, cols 9..27);
+- **nozzle** — a Ø5.6 mm tube under the shroud's nose (rows 11..13, col 0) with `bore` at the muzzle
+  (`DIM8["muzzle"] = HY − 103 mm`);
+- **belly tank** — rows 16..21 / cols 5..46 (rx 7.4, rz 5.3, centre z −15.9 mm), its nose a wedge that hugs the
+  shroud's underside forward (rows 16..17 at cols 5..10: three tapering stations);
+- **fore grip** — the icon's dome under the tank (rows 22..25, cols 22..36) narrowing to a 15 mm-wide vertical grip
+  carried on to z +18.5 mm; `profile_x` with a dark panel, the top corners inside the tank;
+- **receiver** — a chamfered `slab`, cols 45..69 / rows 4..15 (41.9 × 21.4 × 12.4 mm), the flank band (rows 7..9,
+  cols 47..64) in the tank colour;
+- **gas pipe + valve** — a Ø3.8 mm tube on the top rail (cols 45..65, rows 1..3) and the valve block (row 0,
+  cols 54..61) standing on it;
+- **hose** — one straight diagonal tube (r 1.6 mm) on the right flank at x = HX − 7.8 mm, from the receiver's nose
+  down across the tank to the fore grip's neck (col 46, row 5 → col 31, row 24), a little sunk into the tank;
+- **trigger guard / trigger / rear grip** — `weapon_frame`: guard cols 48..56, rows 16..22 (opening 10.6 mm deep,
+  its bow 2.2 mm above the fist), trigger `HY − 13 mm`; the grip the icon's slanted handle (cols 55..69, rows
+  23..33, front strap leaning back, butt rounded) carried down to z +22.5 mm so 14 mm of it shows below the fist
+  (z ±8.3 mm), 9.6 mm thick with a dark panel.
+
+**Measured**: 674 triangles (was 422; budget 700, `finish()` clean — parts add up: tube 272, profile 184, flank 120,
+slab 28, guard 24, bore 22, box 12, trigger 12), 416 vertices, **6 material slots** (was 7 — `wpn_flame` dropped
+with the pilot flame), all used. SUPPORT gap 0.72 mm (was 1.87): the left palm sits on the fore grip. Per-column
+silhouette against the icon (`col 0..69`): the top edge within 0.7–1.3 rows (1–2 mm in the design space) everywhere
+and the bottom within 1–2 rows except where the two grips were deliberately carried down (fore grip rows 24..33 →
+29..37, rear grip rows 30..33 → 37..40). Life size (×0.72 of the design space): 36.4 cm long (was 39.1), 21.7 cm
+tall (was 18.8), 5.5 cm wide. In the game (hidden runs `t472a` aim / `t472c` carry, `REG2_3D_TESTWEAPONMODEL=8`,
+`REG2_3D_TESTWEAPON=2`): both hands hold it — right on the grip, left on the fore grip — the muzzle on the
+crosshair; `release/release-linux/assets/models/weapons/wpn_8.glb` md5-equal to the source.

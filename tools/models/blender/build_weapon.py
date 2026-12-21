@@ -11,7 +11,8 @@
 # tools/models/blender/build_ped.py uses: x lateral with the ped's left on +x, y up, the front on -z) and the shapes follow
 # the game's own weapon icons — the HUD art at user_085..user_095 of the sprite atlas: the SMG's magazine stands in
 # front of the trigger guard, the shotgun has a pump fore-end and a wooden stock, the rocket launcher is a tube with
-# a scope on top, the flamethrower carries its tanks on the receiver, the shocker has a live coil, the silenced SMG
+# a scope on top, the flamethrower a belly tank under its vented shroud and a gas pipe on the top rail, the
+# shocker has a live coil, the silenced SMG
 # a long can, the baton is a short rod.
 #
 # The right hand bone `Hand.R` rests at (-0.062, 0.1799, 0) and the fist the ped rig builds hangs from y = 0.150 to
@@ -756,41 +757,71 @@ for y in (HY - 0.0536, HY - 0.0716):
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"], "WeaponBaton",
        os.path.join(out_dir, "wpn_7.glb"))
 
-# ---- wpn_8: flamethrower (icon 093: a long boxy body, the rear tank on top, the belly tank, the hose; 1.74 mm/px) -
-M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_flame", "wpn_hose", "wpn_grip"])
-BLUED, METAL, DARK, TANK, FLAME, HOSE, GRIP = (M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_tank"],
-                                               M["wpn_flame"], M["wpn_hose"], M["wpn_grip"])
-DIM8 = dict(muzzle=HY - 0.1034, width=0.0104, support=0.058)
-# the grip: the icon's short handle under the guard, 19 mm from the body's underside
-# the handle hangs off the belly tank's underside (-0.0067), not off the body above it: it used to start 2.7 mm
-# under the tank, a floating grip, and the guard's strap crossed the tank from the body
-GRIP8 = [(HY - 0.0160, -0.0067), (HY + 0.0080, -0.0067), (HY + 0.0125, 0.0020), (HY + 0.0115, 0.0105),
-         (HY + 0.0020, 0.0148), (HY - 0.0062, 0.0128), (HY - 0.0132, 0.0030)]
-weapon_frame(BLUED, METAL, GRIP, -0.0067, 0.0040, HY - 0.0210, HY - 0.0125, HY - 0.0170, trigger_len=0.0062,
-             grip_profile=GRIP8, grip_panel=DARK, grip_thick=0.0044)
-slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY - 0.0975, HY + 0.0244, -0.0380, -0.0171, BLUED,
-     0.0010)                                                                                    # the body
-slab(HX - 0.0048, HX + 0.0048, HY - 0.0400, HY + 0.0158, -0.0450, -0.0380, TANK, 0.0008)    # the rear tank on top
-plain_box(HX - 0.0018, HX + 0.0018, HY - 0.0041, HY + 0.0085, -0.0472, -0.0450, METAL)       # its valve
-tube([(HY - 0.0888, 0.0052, 0.0052, HX, -0.0119), (HY - 0.0180, 0.0052, 0.0052, HX, -0.0119)], TANK, sides=10,
-     cap=(True, True))                                                                       # the belly tank
-# the nozzle: an industrial stepped collar — a 18 mm-wide flange, a neck and a flared mouth — instead of a plain
-# tube end; the bore is a dark disc inside it
-tube([(HY - 0.0930, 0.0062, 0.0062, HX, -0.0275), (HY - 0.0944, 0.0090, 0.0090, HX, -0.0275),
-      (HY - 0.1006, 0.0090, 0.0090, HX, -0.0275), (HY - 0.1020, 0.0080, 0.0080, HX, -0.0275),
-      (HY - 0.1034, 0.0086, 0.0086, HX, -0.0275)], METAL, sides=10)
-bore(DIM8["muzzle"], -0.0275, 0.0050, DARK, sides=10)
-tube([(HY - 0.0900, 0.0016, 0.0016, HX, -0.0186), (HY - 0.0970, 0.0018, 0.0018, HX, -0.0196),
-      (HY - 0.1050, 0.0005, 0.0005, HX, -0.0206)], FLAME, sides=6)                          # the pilot flame
-# the hose: one arc (not a pair of symmetric "ears" down both flanks) from the tank on top, round the left flank,
-# down to the belly tank's front — the icon draws it as a diagonal line across the body
-tube([(HY + 0.0120, 0.0024, 0.0024, HX - 0.0054, -0.0392), (HY + 0.0010, 0.0024, 0.0024, HX - 0.0072, -0.0290),
-      (HY - 0.0210, 0.0024, 0.0024, HX - 0.0074, -0.0160), (HY - 0.0470, 0.0024, 0.0024, HX - 0.0068, -0.0092),
-      (HY - 0.0730, 0.0024, 0.0024, HX - 0.0050, -0.0082)], HOSE, sides=6)
-plain_box(HX - 0.0034, HX + 0.0034, HY - 0.0592, HY - 0.0365, -0.0070, 0.0120, GRIP)         # the fore grip
-plain_box(HX - 0.0038, HX + 0.0038, HY - 0.0596, HY - 0.0361, 0.0105, 0.0120, DARK)
-finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_flame", "wpn_hose", "wpn_grip"],
-       "WeaponFlamethrower", os.path.join(out_dir, "wpn_8.glb"), dim=DIM8)
+# ---- wpn_8: flamethrower (icon 093, 1.74 mm/px) ------------------------------------------------------------------
+# Rebuilt from the icon's own pixel spans (y = 0.0610 + col * 0.001743, z = -0.0472 + row * 0.001743, so the fist at
+# HY is column 59): rows 4..15 / cols 1..46 the shroud (a tube 21 mm tall, the vent slots on both flanks at rows
+# 7..9, the nozzle a small tube under its nose at rows 11..13 / col 0); rows 16..21 / cols 5..46 the belly tank, its
+# nose a wedge under the shroud tapering forward (rows 16..17 at cols 5..10); rows 22..25 / cols 22..36 the dome
+# under the tank — the top of the fore grip, carried down to the left palm (SUPPORT, HY - 58 mm and z +8 mm, is on
+# it); rows 4..15 / cols 45..69 the receiver with its lighter flank band (rows 7..9, cols 47..64); rows 1..3 /
+# cols 45..65 the gas pipe on the top rail and its valve block (row 0, cols 54..61); rows 16..22 / cols 48..56 the
+# trigger guard; rows 23..33 / cols 55..69 the slanted rear grip, carried down to z +22.5 mm so the fist (z +-8 mm)
+# does not swallow it. No pilot flame and no boxy body: the old model was a 57 mm box for the whole gun, the belly
+# tank a plank and the hose crossing over the top of the body.
+M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_hose", "wpn_grip"])
+BLUED, METAL, DARK, TANK, HOSE, GRIP = (M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_tank"], M["wpn_hose"],
+                                        M["wpn_grip"])
+DIM8 = dict(muzzle=HY - 0.1030, width=0.0124, support=0.058)
+# the shroud: the icon's long front tube (rows 4..15), 21 mm tall and 16 mm across in x, its nose bevelled
+SHROUD_Z = -0.0316
+tube([(HY - 0.1013, 0.0062, 0.0078, HX, SHROUD_Z), (HY - 0.0985, 0.0082, 0.0104, HX, SHROUD_Z),
+      (HY - 0.0180, 0.0082, 0.0104, HX, SHROUD_Z)], BLUED, sides=10, cap=(True, True))
+# the nozzle: a short tube under the shroud's nose (rows 11..13, col 0), its bore the dark mouth
+NOZZLE_Z = -0.0263
+tube([(DIM8["muzzle"], 0.0026, 0.0026, HX, NOZZLE_Z), (HY - 0.0990, 0.0028, 0.0028, HX, NOZZLE_Z)], METAL, sides=8,
+     cap=(True, False))
+bore(DIM8["muzzle"], NOZZLE_Z, 0.0019, DARK)
+for k in range(4):   # the vent slots along the shroud's flanks (rows 7..9, cols 4..30)
+    y = HY - 0.0880 + k * 0.0080
+    flank(0.0084, 0.0074, y, y + 0.0026, -0.0352, -0.0320, DARK)
+# the belly tank: rows 16..21 under the shroud (its underside is at row 21, 11 mm below the shroud's), the nose a
+# wedge that hugs the shroud's underside forward to col 5 (rows 16..17 at cols 5..10 of the icon)
+TANK_Z = -0.0159
+RZ8 = 0.0053
+tube([(HY - 0.0943, 0.0030, 0.0016, HX, -0.0205), (HY - 0.0891, 0.0052, 0.0030, HX, -0.0198),
+      (HY - 0.0838, 0.0066, 0.0044, HX, -0.0180), (HY - 0.0786, 0.0074, RZ8, HX, TANK_Z),
+      (HY - 0.0180, 0.0074, RZ8, HX, TANK_Z)], TANK, sides=10, cap=(True, True))
+# the fore grip: the dome under the tank (rows 22..25, cols 22..36) narrowing to its neck and the grip the left palm
+# closes on — the two top corners sit inside the tank, the butt at z +18.5 mm
+FOREGRIP8 = [(HY - 0.0646, -0.0110), (HY - 0.0402, -0.0110), (HY - 0.0430, -0.0020), (HY - 0.0455, 0.0030),
+             (HY - 0.0445, 0.0165), (HY - 0.0505, 0.0185), (HY - 0.0585, 0.0165), (HY - 0.0615, 0.0030),
+             (HY - 0.0600, -0.0020), (HY - 0.0646, -0.0060)]
+profile_x(FOREGRIP8, GRIP, half_x=0.0050, panel=DARK)
+# the receiver: the rear block (rows 4..15, cols 45..69) and the lighter band on its flank (rows 7..9, cols 47..64)
+slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY - 0.0246, HY + 0.0173, -0.0425, -0.0211, BLUED, 0.0010)
+flank(0.0068, 0.0060, HY - 0.0190, HY + 0.0080, -0.0352, -0.0316, TANK)
+# the gas pipe on the top rail (rows 1..3, cols 45..65, 3.5 mm thick) and its valve block (row 0, cols 54..61)
+PIPE_Z = -0.0438
+tube([(HY - 0.0245, 0.0016, 0.0016, HX, PIPE_Z), (HY - 0.0215, 0.0019, 0.0019, HX, PIPE_Z),
+      (HY + 0.0070, 0.0019, 0.0019, HX, PIPE_Z), (HY + 0.0103, 0.0016, 0.0016, HX, PIPE_Z)], TANK, sides=8)
+plain_box(HX - 0.0018, HX + 0.0018, HY - 0.0089, HY + 0.0033, -0.0475, -0.0445, METAL)
+# the hose: the icon's diagonal (col 46, row 5 -> col 31, row 24) from the receiver's nose down across the belly tank
+# to the fore grip's neck, on the right flank (x = HX - 7.8 mm: it touches the receiver's flank and sinks into the
+# tank's)
+HOSE_X = HX - 0.0078
+tube([(HY - 0.0230, 0.0016, 0.0016, HOSE_X, -0.0400), (HY - 0.0315, 0.0016, 0.0016, HOSE_X, -0.0270),
+      (HY - 0.0400, 0.0016, 0.0016, HOSE_X, -0.0140), (HY - 0.0470, 0.0016, 0.0016, HOSE_X, -0.0040)], HOSE, sides=6,
+     cap=(True, True))
+# the rear grip: the icon's slanted handle (rows 23..33, cols 55..69) — front strap sloping back, the rear edge
+# nearly upright, the butt rounded — carried down to z +22.5 mm (14 mm of it shows under the fist), with the guard
+# and the trigger ahead of it
+GRIP8 = [(HY - 0.0090, -0.0260), (HY + 0.0170, -0.0260), (HY + 0.0175, -0.0080), (HY + 0.0160, 0.0100),
+         (HY + 0.0125, 0.0200), (HY + 0.0065, 0.0225), (HY + 0.0015, 0.0180), (HY - 0.0035, 0.0020),
+         (HY - 0.0060, -0.0110), (HY - 0.0080, -0.0170)]
+weapon_frame(BLUED, METAL, GRIP, -0.0250, -0.0105, HY - 0.0193, HY - 0.0054, HY - 0.0130, trigger_len=0.0110,
+             grip_profile=GRIP8, grip_panel=DARK, grip_thick=0.0048)
+finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_hose", "wpn_grip"], "WeaponFlamethrower",
+       os.path.join(out_dir, "wpn_8.glb"), dim=DIM8)
 
 # ---- wpn_9: silenced smg (icon 094: the smg's receiver with a fat can on its muzzle; 2.75 mm/px) -----------------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
