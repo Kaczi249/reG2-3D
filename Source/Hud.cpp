@@ -4,6 +4,8 @@
 // Port: AUTOSAVE, RETRY JOBS, the pause menu, the day and night cycle, the frame loop, TWIN STICK and the MINIMAP on
 // the HUD.
 #include "../port/src/autosave.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SPRINT stamina bar
+#include "../port/src/playextras.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the TPP view and the agent's panel draw from here
 #include "3D/debug3d.hpp"
 #include "../port/src/retry.hpp"
@@ -3591,6 +3593,8 @@ void Hud::DrawGui()
         PortFrameLoop::DrawFps();
         PortAutosave::Draw();
         PortRetry::Draw();
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SPRINT stamina bar
+        PortPlayExtras::Draw();
         PortTwinStick::DrawReticle();
 #endif
         mUnderRoofArrowMarker.Draw();

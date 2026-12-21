@@ -3644,3 +3644,28 @@ the game's clock (`PortDayNight::DrawClock`) while NEW runs, because the new HUD
 switch `REG2_3D_HUDSTYLE=1|0` (or `new`) overrides the stored option for a run. Verified in hidden bil runs: NEW
 (weapon frame, white clock, armor/health bars, green `$00000000`, wanted heads, lives/multiplier, zone name bottom
 right) and CLASSIC unchanged, with MINIMAP STYLE SCANNER and RADAR both respected in NEW.
+
+### SAVE ANYWHERE and the SAVE GAME row (turn 422, `PLAN-GTA2-RECOMPILED.md` P1.1)
+
+New module `port/src/saveany.{hpp,cpp}`; settings **SAVE ANYWHERE** (GAME page, group `port_save_anywhere`, default
+on). Ten manual saves per profile, `player\anyslot<profile>_<slot>.svg`, written through the normal save writer
+(exact spot, power-ups, car kept) and listed next to the church/autosave entries in the frontend LOAD GAME and the
+pause LOAD tab. The pause **GAME** tab has a **SAVE GAME** row (only outside network games and replays): value
+`SLOT n  EMPTY` / `SLOT n  <CITY> <day> hh:mm` (the city from the map file name, the time from the file's mtime),
+left/right or the mouse wheel picks the slot, Select or a click on the row saves (`SAVED` message). The help line
+says why saving is refused right now (`NOT NOW`, `NOT HERE`, `NOT IN A CAR`, `NOT WHILE WANTED`, `NOT DURING A JOB
+OR FRENZY`). While on foot the same module's `AfterStep` keeps the player above the map: a player falling below the
+ground, or standing 60 steps with no floor under him, is teleported to the nearest standable cell (ring 0..3), the
+last safe spot, or level 2; a character pushed inside a block is moved to the nearest ground. Log lines
+`SaveAny: air rescue ...` / `wall rescue ...` / `saved`.
+
+### SPRINT, JUMP ASSIST and the SPRINT control (turn 425, `PLAN-GTA2-RECOMPILED.md` P1.3)
+
+New module `port/src/playextras.{hpp,cpp}`. **SPRINT** (GAME page, group `port_sprint`, default on): hold the SPRINT
+control (keyboard **Left Shift**, pad **L3**; control 15 in the CONTROLS page) on foot to run at 1.4× for 2.5 s of
+sustained movement; the stamina refills after a 2.5 s delay in 8 s standing (half the speed while walking) and locks
+out until released and full. A top-centre 80×6 stamina bar appears while it is not full (green, orange under 25 %,
+red while locked out) and stays 1.5 s after sprinting stops. **JUMP ASSIST** (`port_jump_assist`, default off)
+multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in network games and replays; Left Shift
+stops acting as "look further" while sprinting on foot.
+

@@ -14240,3 +14240,59 @@ asymmetrically (Bus 413, Bulwark 283, Medicar 235 — their door seams, handles 
 whip aerial on one rear roof corner (car_028/032/033/051/056/064/067/068/080/085/086, 22-35 vertices each).
 `carcheck` **83/0**, overhangs **7/83** (same cars), `--intersect` fleet **8 692 → 8 780** (+88: the mirrored
 lamps/details are more geometry).
+
+## Turn 422 (port work of this branch, commit d7a12f0cf; the parallel model session had already used 422 for the helmet) — SAVE ANYWHERE, 10 manual slots per profile, air and wall rescue
+
+First item of `PLAN-GTA2-RECOMPILED.md` (P1.1). New module `port/src/saveany.{hpp,cpp}`, new
+`PortSettings::kSaveAnywhere` (`SAVE ANYWHERE` in GAME, default on; `PortSettings::SaveAnywhere()`). All in new
+files; the hooks in existing files are a few lines each.
+
+- **Slots.** Ten manual saves per profile, `player\anyslot<profile>_<slot>.svg` (`PortSaves::ManualSlotName`,
+  `PortSaves::SaveManual`, new `PortSaves::Kind::kManual` and `Writing::kWritingManual` which keeps the old file as
+  `.bak` in `Commit`). `PortSaves::kMaxSaves` grew by `kSaveSlots` (10); `List()` adds the manual slots and sorts
+  everything by time, so they show up in the frontend's LOAD GAME and in the pause LOAD list unchanged in behaviour.
+  The files are written by the same `FillSave` path as a church save: exact x/y/z (`ExactSpawn`), power-ups and a
+  parked car are kept.
+- **Pause menu SAVE GAME.** New `PortMenu::Kind::kSaveSlot` row in the GAME tab (below RESUME, only outside network
+  games and replays): the value shows `SLOT n  EMPTY` or `SLOT n  <CITY> <day> hh:mm`, left/right or the mouse wheel
+  cycles the slot, Select (or a click on the row) saves into it. City comes from the map file name (`wil`/`ste`/`bil`)
+  because the skip_frontend debug boot reports main stage 0 for every map; the date is the file's mtime. Slot info is
+  cached and re-read only when the file's mtime changes. Saved message through `gHud_2B00->mMessage`.
+- **Where saving is refused** (`PortSaveAny::BlockedReason`, shown on the menu's help line): inside a car
+  (`NOT IN A CAR`), with wanted points (`NOT WHILE WANTED`), during a mission or a kill frenzy
+  (`NOT DURING A JOB OR FRENZY`), wasted/busted/on fire, not standing or walking / jumping / in water / on an
+  unstable height (`NOT NOW`, `NOT HERE`). Network games and replays are excluded.
+- **Air rescue (`AfterStep`).** Tracks how long the player has had no ground under him (`z` stable, no floor block in
+  the cell, standing still on firm ground for 30 steps = the safe spot, 0.15 cell margin). Rescues when `z < 0` or
+  after 60 steps of being stable in the air: nearest standable cell in rings 0..3 (own level, 2, 3, 1, 4), or the
+  last safe spot, or level 2; `Teleport` to it, 300-step cooldown, log line `SaveAny: air rescue ...`. A character
+  that ends up inside a block is moved to the nearest ground (`wall rescue`). Map queries are guarded by an `InMap`
+  bounds check (the game's `GetBlock` has none).
+- **Measured** (hidden run, isolated `/tmp/reg2_sa`, API 4599): pause GAME tab, wheel to slot 2, click →
+  `player/anyslot0_2.svg` 3 926 bytes, row became `SLOT 2  INDUSTRIAL 21 14:38` (city fix from the map name);
+  `tp 44.50 102.00 -3.0` → ~2 s later at `44.50 102.50 2.00`, log
+  `SaveAny: air rescue at 44.50,102.00,-3.00 -> nearest ground 44.50,102.50,2.00`.
+
+## Turn 425 — SPRINT with a stamina bar, JUMP ASSIST, SPRINT control binding
+
+Second half of P1.3 of `PLAN-GTA2-RECOMPILED.md`; new module `port/src/playextras.{hpp,cpp}`, two settings
+`kSprint` (`SPRINT`, default ON) and `kJumpAssist` (`JUMP ASSIST`, default OFF) in a new `PLAY` group of the GAME
+page, and a new control binding `SPRINT` (control 15, keyboard **Left Shift**, pad L3, added to
+`port/compat/src/pad.cpp` and the controls page in `port/src/menu.cpp`; the binding is read only by
+`port_SprintHeld()` and never pushed as a game button, so `Presses()` and the free-bindings check are unaffected).
+
+- **Sprint.** `PortPlayExtras::BeforeCharUpdate` at the top of `Char::Update` scales the local player's on-foot
+  `mRunOrJumpSpeed`/`mWalkSpeed` by **1.4** while `port_SprintHeld()`, on foot, not jumping, stamina > 0 and not
+  locked out; the base values are captured once per character (`mWalkSpeed` × 1.4 would otherwise compound).
+  Stamina drains only while actually moving: 2.5 s of sprint = full drain, refill starts after a 2.5 s delay and
+  takes 8 s standing (half the rate while walking); once emptied, it locks until the key is released and the bar is
+  full again. Off in network games and replays. `port_LookFurther` (pad.cpp) no longer treats Left Shift as
+  "look further" while sprinting on foot.
+- **Jump assist.** `PortPlayExtras::JumpSpeed` scales `Char::DoJump`'s `mVelocity` by **1.15** when the option is on.
+- **Stamina bar.** `PortPlayExtras::Draw` (after `PortRetry::Draw()` in `Hud.cpp`) — a top-centre 80×6 px bar
+  scaled by the UI scale (layout 280,44), shown while stamina < 1 or 1.5 s after the sprint ends: dark background
+  `0x1A1A1A`, fill green `0x40C040`, orange `0xD08020` under 25 %, red `0xB03030` while locked out; opaque
+  (`0xFF000000 | colour` — the flat-rect call takes ARGB and `0x00RRGGBB` came out with alpha 0).
+- **Measured** (hidden bil run, fresh spawn, 60 logic steps of W): walk 3.75 blocks, W + Left Shift **5.25 blocks =
+  1.40×**; screenshot at step 1531 shows the opaque background bar (26,26,26) with the fill emptied and the previous
+  run's fill red `0xB03030` after a long hold, the bar gone once the 1.5 s hold ends.

@@ -186,6 +186,8 @@ bool port_DebugKeys(); // the game's do_debug_keys debug setting
 // TWIN STICK and the local player with the controls on: 1 on foot, 2 in a vehicle, else 0.
 int port_TwinStick();
 bool port_ControlHeld(int control);
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT held (the port's own binding 15: key, alternate key or pad).
+bool port_SprintHeld();
 // TWIN STICK aims: on foot, or in a vehicle with a roof gun.
 bool port_TwinStickAims();
 // The local player with the controls on, in a vehicle or driving one by remote control, in either CONTROLS style.

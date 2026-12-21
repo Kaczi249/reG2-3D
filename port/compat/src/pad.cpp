@@ -21,22 +21,31 @@ namespace
 {
 const int kNumControls = 12;
 const int kScoresControl = 12;
-const int kNumBindings = 15;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding of the port alone (the game never sees its key)
+const int kSprintControl = 15;
+const int kNumBindings = 16;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
-                                          DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2};
+                                          DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
+                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT
+                                          DIK_LSHIFT};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
 // special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (none).
-const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, -1};
+const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, -1,
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3
+                                       8};
 // W, S, A, D, F and E by position.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
-                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0, 0, 0};
+                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0, 0, 0,
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT
+                                       0};
 const Sint16 kThreshold = 24000;
 
-// The bindings that press their keyboard key in game: all but SCORES.
+// The bindings that press their keyboard key in game: all but SCORES and the port's own SPRINT.
 bool Presses(int control)
 {
-    return control != kScoresControl;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT is read by port_SprintHeld, never pushed into the game
+    return control != kScoresControl && control != kSprintControl;
 }
 
 const int kMaxGamepads = 8;
@@ -407,7 +416,9 @@ bool port_LookFurther()
     {
         r3 = r3 && (!Presses(i) || port_GetPadBinding(i) != 9);
     }
-    return sKeyDown[DIK_LSHIFT] || r3 || (LtLooks() && CodeDown(10));
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on foot, Shift is SPRINT's key (unless the player rebinds it)
+    const bool shiftLooks = sKeyDown[DIK_LSHIFT] && !(port_SprintHeld() && !port_InVehicle() && !port_Driving());
+    return shiftLooks || r3 || (LtLooks() && CodeDown(10));
 }
 
 // The gamepads not open yet, or only those whose name contains $GTA2_GAMEPAD.
@@ -439,6 +450,17 @@ void port_OpenGamepad()
 bool port_ControlHeld(int control)
 {
     return control >= 0 && control < kNumControls && sHeld[control];
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT held (its key, its alternate key or its pad button), in game.
+bool port_SprintHeld()
+{
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kSprintControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kSprintControl)] || AltDown(kSprintControl);
 }
 
 bool port_PadMode()

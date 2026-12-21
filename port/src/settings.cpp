@@ -68,6 +68,8 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
 #endif
                             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D VIEW in the GAME page
                             kViewGroup, kView3D,
+                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+                            kPlayGroup, kSprint, kJumpAssist,
 };
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 #if defined(GTA2_PORT_SDL)
@@ -121,8 +123,11 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
                                        L"SHADERS", L"3D VIEW", L"RENDERER",
                                        // reG2-3D: HUD STYLE
-                                       L"HUD STYLE"};
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
+                                       L"HUD STYLE",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+                                       L"SPRINT", L"JUMP ASSIST"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY"};
 
 struct Language
 {
@@ -216,6 +221,17 @@ const Translation kTranslations[] = {
     {L"SLOT %d", NULL, "r2_349", {L"EMPLACEMENT %d", L"PLATZ %d", L"SLOT %d", L"RANURA %d"}},
     {L"NOT IN A CAR", NULL, "r2_350", {L"PAS EN VOITURE", L"NICHT IM AUTO", L"NON IN AUTO", L"NO EN COCHE"}},
     {L"NOT WHILE WANTED", NULL, "r2_351", {L"PAS RECHERCHE", L"NICHT GESUCHT", L"NON RICERCATO", L"NO BUSCADO"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST's texts
+    {L"SPRINT", NULL, "r2_352", {L"SPRINT", L"SPRINT", L"SPRINT", L"SPRINT"}},
+    {L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT", NULL, "r2_353",
+     {L"MAINTENIR SPRINT POUR COURIR PLUS VITE JUSQU'A EPUISEMENT DE LA BARRE D'ENDURANCE",
+      L"SPRINT HALTEN: SCHNELLER LAUFEN, BIS DIE AUSDAUERLEISTE LEER IST",
+      L"TIENI SPRINT PER CORRERE PIU VELOCE FINO ALLA FINE DELLA BARRA DI RESISTENZA",
+      L"MANTEN SPRINT PARA CORRER MÁS RÁPIDO HASTA AGOTAR LA BARRA DE RESISTENCIA"}},
+    {L"JUMP ASSIST", NULL, "r2_354", {L"AIDE AU SAUT", L"SPRUNGHILFE", L"AIUTO AL SALTO", L"AYUDA AL SALTO"}},
+    {L"EVERY JUMP GOES A LITTLE FURTHER", NULL, "r2_355",
+     {L"CHAQUE SAUT VA UN PEU PLUS LOIN", L"JEDER SPRUNG GEHT ETWAS WEITER", L"OGNI SALTO ARRIVA UN PO' PIÙ LONTANO",
+      L"CADA SALTO LLEGA UN POCO MÁS LEJOS"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -781,6 +797,11 @@ const char* ScreenName(Id id)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             return "port_hud_style";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+        case kSprint:
+            return "port_sprint";
+        case kJumpAssist:
+            return "port_jump_assist";
         default:
             return "car_headlights";
     }
@@ -840,10 +861,10 @@ s32 ScreenDefault(Id id)
         return PortOptions3D::DefaultRenderer();
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE is on by default too
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
         id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ||
-        id == kSaveAnywhere ? 1 : 0;
+        id == kSaveAnywhere || id == kSprint ? 1 : 0;
 }
 
 s32 Screen(Id id)
@@ -1553,6 +1574,17 @@ bool SaveAnywhere()
     return Screen(kSaveAnywhere) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+bool Sprint()
+{
+    return Screen(kSprint) != 0;
+}
+
+bool JumpAssist()
+{
+    return Screen(kJumpAssist) != 0;
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1597,6 +1629,11 @@ const wchar_t* Help(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
         case kSaveAnywhere:
             return L"SAVE THE GAME AT ANY TIME FROM THE PAUSE MENU, INTO ONE OF TEN SLOTS";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+        case kSprint:
+            return L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT";
+        case kJumpAssist:
+            return L"EVERY JUMP GOES A LITTLE FURTHER";
         case kRetry:
             return L"RETRY A FAILED JOB OR FRENZY FROM THE PAUSE MENU";
         case kExplodingScores:
@@ -2141,8 +2178,10 @@ void Change(Id id, s32 delta)
         case kVibration:
         case kShowFps:
         case kAutosave:
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE, SPRINT and JUMP ASSIST
         case kSaveAnywhere:
+        case kSprint:
+        case kJumpAssist:
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:

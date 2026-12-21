@@ -71,6 +71,9 @@ enum Id
     kRenderer3D,
     // reG2-3D: the HUD's style, the original GTA2 one or the GTA San Andreas one (port/src/hud_sa.cpp)
     kHudStyle,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT with a stamina bar and JUMP ASSIST (port/src/playextras.cpp)
+    kSprint,
+    kJumpAssist,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -82,6 +85,8 @@ enum Id
     kViewGroup,
     kHudGroup,
     kTouchGroup,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST's own group in the GAME page
+    kPlayGroup,
     kGroupsEnd,
 };
 
@@ -178,6 +183,9 @@ bool ShowFps();
 bool Autosave();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE: the pause menu's SAVE GAME into one of ten slots.
 bool SaveAnywhere();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT (hold to run 1.4 x until the stamina bar runs out) and JUMP ASSIST.
+bool Sprint();
+bool JumpAssist();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

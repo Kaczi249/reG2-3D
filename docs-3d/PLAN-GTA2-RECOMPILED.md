@@ -72,6 +72,10 @@ files.
 - **Gates:** single player only for the rescue and for any position change; new file names stay outside the church
   save so the network data check and the original save format are untouched.
 - **Effort:** M (1–2 turns). **Risk:** low.
+- **Status (turn 422, commit `d7a12f0cf`): done** in `port/src/saveany.{hpp,cpp}` — 10 manual slots, pause GAME
+  tab SAVE GAME row (slot value, blocked-reason help, wheel/arrows pick, Select saves), manual slots in the load
+  lists (`PortSaves::Kind::kManual`), air rescue + wall rescue in `AfterStep`. Not done from this item: the
+  autosave just before a job starts, and the overwrite confirmation.
 
 #### P1.2 Gore extras that reG2 does not have: keep bodies, bigger/longer pools, drift blood, per-car chance, footprint modes
 - **Source:** `src/gta2_gameplay.c` (596; KEEP BODIES: reset the off-screen counter, keep max 40 bodies within 24
@@ -97,6 +101,9 @@ files.
   `gCheatMiniCars`, `gCheatAllGangMaxRespect`) exposed as menu switches (reG2 has only INFINITE LIVES).
 - **Gates:** single player only (netcode lockstep), like the rat port.
 - **Effort:** S–M. **Risk:** low.
+- **Status (turn 425): sprint + jump assist done** in `port/src/playextras.{hpp,cpp}` (1.4× / 2.5 s / 2.5 s delay /
+  8 s refill / lockout, 1.15× jump, top-centre stamina bar, SPRINT binding LShift / L3, `kSprint` + `kJumpAssist`).
+  Not done from this item: the cheat switches (`gCheat*` as menu options) and the second stamina preset.
 
 #### P1.4 Camera extras: zoom-to-factor, distance at speed, look-ahead car camera
 - **Source:** `docs/re/camera_distance.md` (243), `src/gta2_manual.c` (camera lead ~1350–1362), options

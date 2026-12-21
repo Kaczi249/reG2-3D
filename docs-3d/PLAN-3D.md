@@ -643,3 +643,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 424: mirror symmetry back — measured contour profiles always symmetrized/mirrored (`profile_is_centred` fixed,
   split-screen posts x=0, symmetrized grille, `lamp_pair` for fallback lamps); new `audit_car_models.py --symmetry`;
   unmatched vertices 1.2 % -> 0.28 % (left: the asymmetric doors and the aerial).
+- 422 (port branch, commit `d7a12f0cf`): SAVE ANYWHERE from `PLAN-GTA2-RECOMPILED.md` P1.1 — new `port/src/saveany.cpp`
+  (10 manual slots `anyslot<profile>_<slot>.svg`, pause GAME tab SAVE GAME row with slot value and blocked-reason help,
+  air/wall rescue back to nearest ground or the safe spot), `PortSaves` manual kind and list entries, `kSaveAnywhere`.
+- 425: P1.3 SPRINT — new `port/src/playextras.cpp` (1.4× on-foot speed, stamina 2.5 s / refill 8 s / lockout, 1.15×
+  JUMP ASSIST, opaque top-centre stamina bar), SPRINT binding (LShift / L3, control 15), `kSprint`/`kJumpAssist`.

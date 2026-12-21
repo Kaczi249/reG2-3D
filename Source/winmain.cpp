@@ -70,6 +70,8 @@
 #include "../port/src/autosave.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and the fall rescue
 #include "../port/src/saveany.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+#include "../port/src/playextras.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1014,6 +1016,8 @@ EXPORT void __stdcall InitializeGame()
     PortRetry::Start();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's watch starts with the level
     PortSaveAny::Start();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT's stamina is full
+    PortPlayExtras::Start();
     PortExplored::Start(gGameSession.GetSaveName());
     PortDayNight::Start(gGameSession.GetSaveName());
     gGameSession.SetSaveFileName("");

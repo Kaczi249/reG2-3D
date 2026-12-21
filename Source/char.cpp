@@ -10,6 +10,8 @@
 #if defined(GTA2_PORT)
 // Port: TWIN STICK walking.
 #include "../port/src/twin_stick.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
+#include "../port/src/playextras.hpp"
 #endif
 #include "CarAI.hpp"
 #include "CarPhysics.hpp"
@@ -446,6 +448,8 @@ void Char::DoJump()
             mAnimationState = Char_Anim_state::Jumping_5;
             mAnimationFrame = 0;
             mVelocity = sRunOrJumpSpeed;
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): JUMP ASSIST
+            mVelocity = PortPlayExtras::JumpSpeed(this, mVelocity);
             mJumpBaseZ = Fix16(mSpritePtr->mZpos.ToUInt8());
         }
     }
@@ -527,6 +531,10 @@ bool Char::IsOnScreen() const
 MATCH_FUNC(0x545720)
 void Char::Update(Fix16 distance_to_target)
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST set the player's speed for this step
+    PortPlayExtras::BeforeCharUpdate(this);
+#endif
     if (++sCharB4UpdateCounter > 20)
     {
         sCharB4UpdateCounter = 0;
