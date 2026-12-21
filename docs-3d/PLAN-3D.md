@@ -514,3 +514,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   flank_strip (spear) and door seams, fastback rear-screen corners, lamp/chrome boxes at the caps.
 - 395: floor pan cut to the body flank at its height and 22 mm clear of the arch opening; 83 models rebuilt,
   carcheck 83/0, fleet paint/trim 31.5k→30.7k.
+- 396: split windscreen post lifted onto the glass (1.15x radius); 83 rebuilt, carcheck 83/0, glass/paint 7.7k→7.2k.

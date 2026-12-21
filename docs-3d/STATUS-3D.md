@@ -12988,3 +12988,10 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - Fleet `--intersect`: paint/trim 31 531 → 30 713 (car_042 461 → 443; car_070 unchanged 478 — its remaining
   crossings are the same pan against the arch closure face, need the shared surface evaluator); carcheck 83/0,
   overhangs 7/83.
+
+## Turn 396 — split windscreen post on the glass
+
+- `add_windscreen_split`: the post tube was centred 4 mm above the screen with its own radius (6-18 mm), so its
+  lower half sat in the glass pane (glass/paint crossings around the centre line on every split screen). Lifted by
+  `radius * 1.15 - 0.004`; `1.8x` raised carcheck's "split post missing" on the Train Cab (carcheck finds the post
+  by its strip through the glass), so 1.15x is the working value. Fleet glass/paint 7 747 → 7 205; carcheck 83/0.
