@@ -121,6 +121,11 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
 - **Lands in:** `port/src/menu.cpp` / `port/src/pause_menu_gta2.cpp` drawing helpers and a new `kTheme` option
   (or a `FRONTEND STYLE` setting), new `port/resources/` icons.
 - **Effort:** L (3+ turns, mostly art and layout). **Risk:** low. Only worth it if the PS1 aesthetic is wanted.
+- **Status (turn 430): partial, style details only** (the user: "menu pauzy mamy już własne, ale może część styli się
+  przyda") — in our own menus, `port/src/menu.cpp` / `pause_menu_gta2.cpp`: 32-segment green→red level-meter
+  sliders (`DrawSlider`), the moving rainbow scan on the row waiting for a binding (`DrawCaptureScan`), and the
+  slow brightness pulse on the selected row's accent (`PulseColour` in `DrawSelectedRow`). Not taken: the PS1
+  icons/bitmaps, the PSX pause window, the settings-page layout.
 
 #### P2.2 Quick SFX/MUSIC/TEXT SPEED on the pause root (without entering OPTIONS)
 - **Source:** `drawGamePaused` (main pause window: two sliders, text speed cycle, help text, resume/quit).

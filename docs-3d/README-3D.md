@@ -93,6 +93,8 @@ longer runs there (turn 420). The 640×480 layout scales with the viewport and s
 pages and actions, without an overlapping selection-details card. Unavailable content (such as `LOAD` with no saved
 games) is shown disabled. Existing options pages, including `SHADERS` and `3D VIEW`, remain intact.
 
+The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world

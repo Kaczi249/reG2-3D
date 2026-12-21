@@ -436,6 +436,17 @@ s32 PauseTabAt(f32 x, f32 y)
     return -1;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the plugin's slow colour pulse on the selection — the row's accent
+// and top rule breathe between 62 % and 100 % brightness instead of holding one shade.
+s32 PulseColour(s32 colour, f32 seconds)
+{
+    const f32 k = 0.62f + 0.38f * (0.5f - 0.5f * cosf(seconds * 6.2831853f * 1.3f));
+    const s32 r = static_cast<s32>(((colour >> 16) & 0xFF) * k);
+    const s32 g = static_cast<s32>(((colour >> 8) & 0xFF) * k);
+    const s32 b = static_cast<s32>((colour & 0xFF) * k);
+    return (r << 16) | (g << 8) | b;
+}
+
 void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 height)
 {
     if (!PortPauseMenu::IsOpen() || width <= 0 || height <= 0)
@@ -447,9 +458,10 @@ void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 
     const f32 screenTop = top + y * scale;
     const f32 screenRight = screenLeft + width * scale;
     const f32 screenBottom = screenTop + height * scale;
+    const f32 seconds = static_cast<f32>(timeGetTime() % 100000) / 1000.0f;
     Rect(screenLeft, screenTop, screenRight, screenBottom, 0x241011);
-    Rect(screenLeft, screenTop, screenLeft + 3 * scale, screenBottom, 0xB72323);
-    Rect(screenLeft + 3 * scale, screenTop, screenRight, screenTop + scale, 0x70552C);
+    Rect(screenLeft, screenTop, screenLeft + 3 * scale, screenBottom, PulseColour(0xB72323, seconds));
+    Rect(screenLeft + 3 * scale, screenTop, screenRight, screenTop + scale, PulseColour(0x70552C, seconds));
 }
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's state: the legend opens under its own button and closes with it.

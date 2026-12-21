@@ -981,15 +981,86 @@ f32 TextOffset(const Item& item)
     return GetSlider(item, &slider) ? kSliderWidth + kSliderGap : 0;
 }
 
-// The text's colours, a darker grey for the empty part of the track.
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the PS1-style pieces gta2-frontend-fix's menus used — a segment
+// level meter filled green through yellow to red, and a moving colour scan over the row that waits for a key.
+const s32 kSliderSegments = 32;
+
+// A rainbow of ratio 0..1 at the given brightness, as an RGB colour.
+s32 Rainbow(f32 ratio, f32 level)
+{
+    ratio -= static_cast<f32>(static_cast<s32>(ratio));
+    const s32 region = static_cast<s32>(ratio * 6.0f);
+    const f32 x = ratio * 6.0f - region;
+    s32 r = 0;
+    s32 g = 0;
+    s32 b = 0;
+    switch (region)
+    {
+        case 0:
+            r = 255;
+            g = static_cast<s32>(x * 255.0f);
+            break;
+        case 1:
+            r = static_cast<s32>((1.0f - x) * 255.0f);
+            g = 255;
+            break;
+        case 2:
+            g = 255;
+            b = static_cast<s32>(x * 255.0f);
+            break;
+        case 3:
+            g = static_cast<s32>((1.0f - x) * 255.0f);
+            b = 255;
+            break;
+        case 4:
+            b = 255;
+            r = static_cast<s32>(x * 255.0f);
+            break;
+        default:
+            r = 255;
+            b = static_cast<s32>((1.0f - x) * 255.0f);
+            break;
+    }
+    return (static_cast<s32>(r * level) << 16) | (static_cast<s32>(g * level) << 8) | static_cast<s32>(b * level);
+}
+
+// The binding waiting for a key: the colour scan behind the row and a bright strip along its foot.
+void DrawCaptureScan(f32 left, f32 top, f32 right, f32 bottom)
+{
+    const s32 slices = 24;
+    const f32 t = static_cast<f32>(timeGetTime() % 2000) / 2000.0f;
+    for (s32 i = 0; i < slices; i++)
+    {
+        const f32 hue = t + static_cast<f32>(i) / slices;
+        const f32 sliceLeft = left + (right - left) * i / slices;
+        const f32 sliceRight = left + (right - left) * (i + 1) / slices;
+        Rect(sliceLeft, top, sliceRight + 0.5f, bottom, Rainbow(hue, 0.22f));
+        Rect(sliceLeft, bottom - 2, sliceRight + 0.5f, bottom, Rainbow(hue, 0.9f));
+    }
+}
+
 void DrawSlider(const Slider& slider, f32 x, f32 y, bool selected, bool dim)
 {
-    const s32 colour = TextColour(selected, dim);
-    const f32 middle = y + 7;
-    const f32 knob = x + kSliderWidth * (slider.mValue - slider.mMin) / (slider.mMax - slider.mMin);
-    Rect(x, middle - 1.5f, kSliderWidth + x, middle + 1.5f, 0x606060);
-    Rect(x, middle - 1.5f, knob, middle + 1.5f, colour);
-    Rect(knob - 3, middle - 7, knob + 3, middle + 7, colour);
+    const f32 top = y + 3;
+    const f32 bottom = y + 11;
+    const f32 pitch = kSliderWidth / kSliderSegments;
+    const f32 bar = pitch - 1;
+    const f32 fill = slider.mMax > slider.mMin
+                         ? static_cast<f32>(slider.mValue - slider.mMin) / static_cast<f32>(slider.mMax - slider.mMin)
+                         : 0.0f;
+    const f32 level = dim ? 0.4f : (selected ? 1.0f : 0.55f);
+    for (s32 i = 0; i < kSliderSegments; i++)
+    {
+        const f32 left = x + i * pitch;
+        Rect(left, top, left + bar, bottom, 0x232323);
+        if (static_cast<f32>(i) + 0.5f <= fill * kSliderSegments)
+        {
+            const f32 t = static_cast<f32>(i) / (kSliderSegments - 1);
+            const s32 r = static_cast<s32>(255.0f * t * level);
+            const s32 g = static_cast<s32>(255.0f * (1.0f - t) * level);
+            Rect(left, top, left + bar, bottom, (r << 16) | (g << 8));
+        }
+    }
 }
 
 // What a network game turns off (port/docs/netcode.md): TWIN STICK and MINIMAP with their settings, and the camera's.
@@ -2692,6 +2763,17 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             const f32 rowHeight = item.mKind == kRetry ? RetryRows(texts) * layout.mLineStep : layout.mLineStep;
             PortPauseMenuGta2::DrawSelectedRow(scale, sLeft, sTop, layout.mX - 10, y - 2,
                                                rowRight - layout.mX + 10, rowHeight);
+        }
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the binding waiting for a key gets the plugin's moving colour
+        // scan behind its row and a bright strip along its foot.
+        if (item.mKind == kBinding && sCapturing == item.mArg)
+        {
+            f32 scanRight = layout.mX + Width(ItemName(item), normal) + 14;
+            for (s32 c = 0; c < layout.mColumns; c++)
+            {
+                scanRight = Max(scanRight, layout.mColumnX[c] + Width(texts[c], normal) + 12);
+            }
+            DrawCaptureScan(layout.mX - 10, y - 2, scanRight, y + layout.mLineStep - 3);
         }
         if (item.mTitle)
         {

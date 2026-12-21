@@ -9055,6 +9055,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     pause tabs, F3/F4/F6/F8 off); candidates: P1.1 MOUSE AIM as its own CONTROLS option (without TWIN STICK), P1.2
     weapon-reach crosshair (size from the selected weapon + pulse while firing), P1.3 loading screen with a real
     progress bar, P1.4 `data/GTAudio/m.wav` README note (the game already plays it), P2.1 optional PS1 skin.
+    Part done (turn 430): P2.1 style details in our own menus — segmented level-meter sliders, capture scan, selection pulse.
 
 ### Notes carried over (turn 259 and later)
 
@@ -14405,3 +14406,30 @@ separate plan for it.
   section 4 rejected ideas, proposed order, open question); Open items item 36 points to it; `PLAN-3D.md` and the
   `README-3D.md` docs table updated (those three landed in commit `181b5947e` alongside the car-builder turn). No
   code changed this turn.
+
+## Turn 430 — PS1-style menu details from gta2-frontend-fix (segmented level-meter sliders, capture scan, selection pulse)
+
+The user: "menu pauzy mamy już własne, ale może część styli się przyda" — keep our pause menu and take the style
+details of `PLAN-GTA2-FRONTEND-FIX.md` P2.1 (the plugin's bitmaps/icons are unlicensed, so nothing was copied; the
+looks were rebuilt from scratch in `port/src/menu.cpp` and `port/src/pause_menu_gta2.cpp`).
+
+- **Sliders (`DrawSlider`, `menu.cpp`).** The old thin track with a knob became the plugin's 32-segment level meter:
+  `kSliderSegments` bars of 2.125 canvas units across the same 100 px track (`pitch = kSliderWidth / 32`, 1 px gap),
+  8 units tall centred on the row. Filled segments run green at the left through yellow to red at the right
+  (`r = 255·t`, `g = 255·(1−t)` × the row's brightness: selected 1.0, unselected 0.55, a setting whose requirement
+  is off 0.4); the empty segments are dark grey `0x232323`. The hit area, click and drag (`SetSliderAt`) are
+  unchanged — the fill is `(value − min)/(max − min)` over the same track.
+- **Capture scan (`DrawCaptureScan`, `menu.cpp`).** A binding waiting for its key (`sCapturing == item.mArg`) now has
+  the plugin's "redefine" highlight: a 24-slice rainbow (hue drifting with `timeGetTime()`, 2 s cycle) behind the row
+  at 22 % brightness and a 2-unit strip along its foot at 90 %, spanning the row's own width (name plus the three
+  columns' values). The selected row's red font is drawn over it as before.
+- **Selection pulse (`PulseColour`, `pause_menu_gta2.cpp` `DrawSelectedRow`).** The selected row frame's red accent
+  bar (`0xB72323`) and top rule (`0x70552C`) breathe between 62 % and 100 % brightness at 1.3 Hz instead of holding
+  one shade (the plugin's `DoColorPulse` on the selected item, time-based here so 144 fps does not speed it up).
+- **Verified** (rebuilt `reG23D`, hidden Linux run from the test folder, API 4610, screenshots compared with the
+  before state): pause → OPTIONS tab → SOUND page: both sliders drawn as 32 segments, the selected SOUND EFFECTS bar
+  full green→red (sampled pixels `(0,255,0)` … `(246,8,0)`), MUSIC at 55 % (`(0,140,0)` … `(135,4,0)`); a click at
+  35 % of the SFX track set the value 10 → **3** and the meter showed 10 filled segments, 22 dark `(35,35,35)`.
+  CONTROLS page, Enter on FORWARD: the scan row sampled `(0,39,56)`…`(0,56,30)` (22 %) with the bright foot strip
+  `(0,160,229)`…`(229,68,0)`, the column value `PRESS`. The frontend options page uses the same `DrawSlider`,
+  `DrawCaptureScan` and `DrawSelectedRow`, so the pulse reaches it through the same function.

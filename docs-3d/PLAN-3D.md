@@ -659,3 +659,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   reG2/reG2-3D (most of the plugin's menu/mouse/display/language features already exist), candidates — MOUSE AIM
   without TWIN STICK (P1.1), weapon-reach reticle (P1.2), loading progress bar (P1.3), `m.wav` README note (P1.4),
   optional PS1 skin (P2.1). No code changed.
+- 430: PS1-style menu details from `PLAN-GTA2-FRONTEND-FIX.md` P2.1 in our own menus — 32-segment green→red
+  level-meter sliders (`DrawSlider`), moving rainbow scan on the row waiting for a key (`DrawCaptureScan`),
+  selection accent pulse (`PulseColour` in `DrawSelectedRow`); verified by hidden-run screenshots.
