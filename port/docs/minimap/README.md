@@ -198,7 +198,7 @@ DISPLAY > MINIMAP, off by default and in both styles: it adds what the original 
   SCANNER skin it is on an old monitor (the RADAR shows it plain, for those who want no effects): the screen is slightly curved (the icons placed through the same lens), with fine scanlines, a faint flicker and dark
   corners under the glass; every 10 s a pale pulse grows from the player to the edge, as a motion tracker's, and every
   14 s a band rolls down with the picture shifted, as an old monitor losing its sync. Moving lamps leave a short streak in their colour, at most three lamps long.
-- **View:** north up in the 2D view; in the 3D view (`PortRadar3D::RadarRotation`, `Source/3D/radar3d.cpp`) the map
+- **View (reG2-3D):** north up in the 2D view; in the 3D view (`PortRadar3D::RadarRotation`, `Source/3D/radar3d.cpp`) the map
   turns so the top is the direction the character looks (camera yaw + pi), the arrow shows the body's facing
   relative to it and the round frame's N badge stays on north. The player's arrow (or the car's) faces as the body
   does (a heading of 0 faces south). 24 blocks across on foot, more in the same ratio as the game's view widens

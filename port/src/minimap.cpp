@@ -19,6 +19,7 @@
 #include "settings.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's radar rotation and GPS route
 #include "radar3d.hpp"
 #if defined(__ANDROID__)
 #include "touch_controls.hpp"
@@ -254,6 +255,7 @@ void DrawFrame(const View& v, const Skin& skin, Slot slot, f32 left, f32 top, f3
     }
     if (width <= skin.mW)
     {
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): turn the round radar frame's north mark with the map
         const f32 cx = left + skin.mW / 2 * v.mUi, cy = top + skin.mH / 2 * v.mUi;
         if (skin.mRound && v.mRotation != 0.0f)
         {
@@ -364,6 +366,7 @@ bool ToScreen(const View& v, f32 wx, f32 wy, f32 inset, f32 maxOut, f32* pX, f32
 {
     const f32 halfW = (v.mHole[2] - v.mHole[0]) / 2 - inset;
     const f32 halfH = (v.mHole[3] - v.mHole[1]) / 2 - inset;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view rotates the map, so icons and markers turn with it
     f32 dx = (wx - v.mPlayerX) * v.mPixelsPerBlock;
     f32 dy = (wy - v.mPlayerY) * v.mPixelsPerBlock;
     if (v.mRotation != 0.0f)
@@ -603,7 +606,7 @@ void DrawMarkers(const View& v, f32 playerZ, bool city, std::vector<Spot>* pSpot
 void DrawPlayer(const View& v, const Sprite* pSprite, f32 x, f32 y)
 {
     // A heading of 0 faces south, +y (char.cpp moves by its sine and cosine), the arrow's picture north: half a turn more.
-    // The radar's own rotation turns the arrow with the map (radar3d.cpp, the 3D view).
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the radar's own rotation turns the arrow with the map (radar3d.cpp)
     const f32 angle = pSprite->mRotation.rValue * (2.0f * kPi / 1440.0f) + kPi - v.mRotation;
     DrawTurned(kArrowSlot, v.mScale, x, y, TexelSize(v), angle, Rgba(1, 1, 1, v.mAlpha));
 }
@@ -702,6 +705,7 @@ void Draw()
     v.mAlpha = !top && !placed && gHud_2B00->mBrief.mCurrBriefs && frameLeft + width * v.mUi > briefLeft ? 0.3f : 1.0f;
 
     v.mLens = ScreenLens();
+    // reG2-3D: the 3D view turns the radar with the character's heading (radar3d.cpp)
     v.mRotation = PortRadar3D::RadarRotation();
     if (!skin.mRound)
     {
@@ -712,6 +716,7 @@ void Draw()
     const f32 clip[4] = {v.mHole[0] - v.mBleed, v.mHole[1] - v.mBleed, v.mHole[2] + v.mBleed, v.mHole[3] + v.mBleed};
     port_ClipMinimap(clip);
     DrawScreenMap(v);
+    // reG2-3D: the GPS route along the streets to the mission target (radar3d.cpp)
     PortRadar3D::DrawRoute(v);
     DrawThreats(v);
     DrawMarkers(v, ToF(pSprite->mZpos), false);

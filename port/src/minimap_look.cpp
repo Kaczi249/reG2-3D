@@ -679,7 +679,7 @@ void DrawLensMap(const View& v, Slot slot)
         f32* p = &corners[n * 4];
         p[0] = v.mCentreX + sx;
         p[1] = v.mCentreY + sy;
-        // The screen offset (sx, sy) mapped back to the world, turned with the radar (radar3d.cpp).
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the screen offset mapped back to the world, turned with the radar
         const f32 wx = (sx * f / ppb), wy = (sy * f / ppb);
         p[2] = (v.mPlayerX + rotC * wx + rotS * wy) / kMapBlocks;
         p[3] = (v.mPlayerY - rotS * wx + rotC * wy) / kMapBlocks;
