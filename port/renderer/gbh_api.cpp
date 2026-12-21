@@ -10,7 +10,8 @@
 #include "../../Source/3D/tdsprites_api.hpp"
 #include "../../Source/3D/lighting3d.hpp"
 // reG2-3D: gLighting (NOON vs DUSK) selects the top-down unlit ambient and lamps.
-#include "../../Source/winmain.hpp"
+#include "../../Source/Function.hpp"
+EXTERN_GLOBAL(char_type, gLighting);
 #include <algorithm>
 // reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 #include <ctime>
