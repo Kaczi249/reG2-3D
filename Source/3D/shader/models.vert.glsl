@@ -213,10 +213,11 @@ void main()
     localNrm = vec3(localNrm.x * tc - localNrm.z * ts, localNrm.y, localNrm.x * ts + localNrm.z * tc);
   }
   // glTF is Y up and the level is Z up, so the file turns a quarter turn about X on the way in.
-  // A body that has gone down tips over about its feet: uProne is the angle (0 standing, a quarter turn lying),
-  // so the collapse is an animation instead of a cut from one pose to the other. The lift is the model's own
-  // thickness — the deepest of the three rigs reaches z -0.0535 in the rest pose, so 0.052 puts the back on the
-  // pavement; the old constant 0.13 (the torso's width, not its thickness) left every body lying in the air.
+  // A body that has gone down tips over about its feet: uProne is the angle (0 standing, a quarter turn lying,
+  // positive face down and negative on the back), so the collapse is an animation instead of a cut from one pose
+  // to the other. The lift is the model's own thickness — the deepest of the three rigs reaches z -0.0535 in the
+  // rest pose, so 0.052 puts the back on the pavement; the old constant 0.13 (the torso's width, not its
+  // thickness) left every body lying in the air.
   vec3 base = vec3(local.x, -local.z, local.y);
   vec3 baseNrm = vec3(localNrm.x, -localNrm.z, localNrm.y);
   if (uTilt.x != 0.0 || uTilt.y != 0.0)
@@ -231,10 +232,25 @@ void main()
 // A wreck has burnt out and dropped on its suspension: the body is flattened towards the road instead of
 // standing on its wheels as tall as a running car.
   base.z *= 1.0 - 0.17 * uWreck;
-  if (uProne > 0.001)
+  // Negative uProne (a body on its back, Instance::mProneDir) used to fail the > guard and skip the whole turn: a
+  // body that lay on its back stood upright with its arms sprawled. The lift puts the body on the pavement through
+  // the whole collapse: going down on its face it rolls over the toes, which stay at ground level the whole way;
+  // falling onto its back it rolls off the heels, and the back (0.052 behind the body's centre, 0.24 up) only
+  // meets the road when the body is nearly flat. The old 0.052 * |sin| held an on-the-back body 3 cm in the air
+  // for the whole fall.
+  if (uProne > 0.001 || uProne < -0.001)
   {
     float cs = cos(uProne), sn = sin(uProne);
-    float lift = 0.052 * abs(sn);
+    float lift;
+    if (uProne > 0.0)
+    {
+      lift = max(0.0, 0.052 * sn - 0.004 * cs);
+    }
+    else
+    {
+      float sa = -sn, ca = cs;
+      lift = max(0.0, max(0.020 * sa - 0.004 * ca, 0.052 * sa - 0.240 * ca));
+    }
     base = vec3(base.x, base.y * cs + base.z * sn, -base.y * sn + base.z * cs + lift);
     baseNrm = vec3(baseNrm.x, baseNrm.y * cs + baseNrm.z * sn, -baseNrm.y * sn + baseNrm.z * cs);
   }

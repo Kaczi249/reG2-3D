@@ -936,6 +936,11 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
     sphere((sh[0] - sign * 0.015, sh[1] - 0.009, 0.0), 0.0130 * girth, SKIN_ARM, "Shoulder" + side,
            rings=5, sides=10, scale=(0.92, 0.80, 0.96))
+    # A ball centred on the arm's own joint, weighted to the arm bone: a rotation about the joint leaves it where it
+    # is, so it fills the gap that opens between the shoulder cap (which stays on the chest) and the arm whenever
+    # the arm swings far out — the 60-degree sprawl of a lying body read as a detached arm.
+    sphere((sh[0], sh[1], 0.0), 0.0125 * girth, SKIN_ARM, "UpperArm" + side, rings=5, sides=10,
+           scale=(1.00, 0.92, 0.96))
     loft([
         (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0101 * girth),
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0130 * girth),
@@ -952,6 +957,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # cuff turned back there.
     sphere((sh[0] - sign * 0.015, sh[1] - 0.009, 0.0), 0.0138 * girth, SLEEVE_LONG, "Shoulder" + side,
            rings=5, sides=10, scale=(0.92, 0.80, 0.96))
+    sphere((sh[0], sh[1], 0.0), 0.0134 * girth, SLEEVE_LONG, "UpperArm" + side, rings=5, sides=10,
+           scale=(1.00, 0.92, 0.96))
     loft([
         (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0112 * girth),
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
@@ -973,6 +980,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     cuff_y = sh[1] - (sh[1] - el[1]) * 0.56
     sphere((sh[0] - sign * 0.015, sh[1] - 0.009, 0.0), 0.0138 * girth, SLEEVE_SHORT, "Shoulder" + side,
            rings=5, sides=10, scale=(0.92, 0.80, 0.96))
+    sphere((sh[0], sh[1], 0.0), 0.0134 * girth, SLEEVE_SHORT, "UpperArm" + side, rings=5, sides=10,
+           scale=(1.00, 0.92, 0.96))
     loft([
         (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0112 * girth),
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),

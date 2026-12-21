@@ -585,3 +585,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   electro-baton, target-hit branches), `shocker` cone/arc, smg muzzle offset, `car_smg` direction, turret sprite
   angle written same tick in `AimTurret`, TPP body facing prioritises aim over move while shooting, ShotLead/flash
   along the shot.
+- 413: armed walk/run and lying bodies — two-handed hold solved on the rig (`kTwoHandCarry`/`kTwoHandAim`, left palm
+  1.3 cm from the fore-end), shoulders compensate the chest lean (barrel pitch constant walk/run/aim), shader
+  `abs(uProne)` fix (negative uProne = on the back skipped the whole turn -> body stood), lift direction-aware
+  (heels then back), direction-aware `ProneAnim` (all four lying poses within 1.2 mm of the ground), UpperArm joint
+  balls in `build_ped.py` (shoulder-arm gap 11.6 mm -> 0.7 mm), pedpose parity + weapons + prone preview.

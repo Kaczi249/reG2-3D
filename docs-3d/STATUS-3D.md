@@ -13640,3 +13640,56 @@ materials, no renderer change).
   - final build smoke run (`REG2_3D_GIVEWEAPON=2`, `REG2_3D_SPIN=0.02`): TPP 81-144 fps, no errors, exit via API.
 - **Open**: the turret-vehicle fix (`AimTurret` same-tick sprite angle) is code-level: the starting district has no
   tank/gun jeep and there is still no `REG2_3D_TESTDRIVECAR`-style hook to measure it in game.
+
+## Turn 413 — armed walk/run, falling and lying bodies: two-handed hold solved on the rig, shoulders carry the lean, the uProne guard fix, direction-aware fall lift and limbs, arm joint balls
+
+Report: fix walking and running with a weapon; lying NPCs have detached arms (the model), lying NPCs do not always fall
+and hang in the air (the code). All three traced and fixed; peds rebuilt, Linux build verified.
+
+- **Bodies on their back never tipped over (the "do not always fall" bug).** `Source/3D/shader/models.vert.glsl` ran
+  the prone rotation under `if (uProne > 0.001)`, but `uProne` is `mFall * 90° * (mProneDir ? -1 : 1)`: a body that
+  goes down on its back (`mProneDir = 1` — the `+72`/`+157` sprites: `Lying_On_Floor_10`, `Lying_Pose_13/19/20`)
+  passes a **negative** angle and skipped the whole `uProne` block — the test stand with `REG2_3D_TESTPRONE=1,1,0`
+  stood upright with its arms sprawled. The guard is now `abs(uProne) > 0.001`.
+- **The lift held an on-the-back body in the air.** `lift = 0.052 * |sin|` is right only for a body rolling over its
+  toes (face down). Falling backward the body pivots on the heels and the back (0.052 behind the body's centre, 0.24
+  up) meets the road only when it is nearly flat — the old formula raised it 3.3 cm (× scale ≈ 4.5 cm) mid-fall.
+  New: face down `max(0, 0.052·sin - 0.004·cos)`; on the back `max(0, 0.020·sin - 0.004·cos, 0.052·sin - 0.240·cos)`
+  (heel first, then the back). Hidden runs: `TESTPRONE=0.5` bodies tip about the toes / heels on the ground, `=1`
+  lies flat.
+- **ProneAnim is direction-aware.** `ProneAnim(pName, t, pose, dir, out)` takes `Instance::mProneDir` (from
+  `BuildBones`, which now passes it through). One shared pose sent a face-down body's limbs into the pavement and left
+  a body on its back with its arms 5 cm above the road; the angles were re-read off the posed mesh against the ground
+  plane: sprawl arm lean -0.42 (on the back) / +0.22 (face down), twist arm lean -0.45 / -0.08 (left) and 0.05
+  (right), elbow 0.12-0.14, thigh bend 0.42 (knee up, on the back) / 0.15 (face down), knee 0.35 / 0.15 (drawn-up
+  leg 1.20 / 0.80), head/shoulder/hand lean follow the side. Per-part heights after: all four lying poses
+  (`dir` 0/1 × `pose` 0/1) rest within **1.2 mm** of the ground plane (`pedpose.py prone`, ground quad drawn).
+- **Detached arms in the lying pose (the model).** The shoulder cap sphere is weighted to `Shoulder` while the arm
+  hangs on `UpperArm`; the 60° sprawl (roll 1.05 rad) opened a 11.6 mm gap between the cap and the arm ring (rest
+  gap 2.8 mm). `build_ped.py` adds a ball centred on the UpperArm joint, weighted to `UpperArm` (skin arm 0.0125·girth,
+  both sleeves 0.0134·girth): a rotation about the joint leaves it in place. Shoulder-to-arm gap in the lying pose
+  11.6 mm → **0.7 mm**. Ped GLBs 10574 → **11054 tris** (+480 = 6 balls), 0 inverted, weights unchanged (2-3
+  influences, sum 1 within 9e-8).
+- **Two-handed gun hold (`kTwoHandCarry` / `kTwoHandAim` in `JointAnim`).** The old left arm (roll -0.42, lean 0.56)
+  left the hand 8.5 cm beside the gun and the right arm never brought the weapon across the body. The rig's reach
+  (arm 0.148, shoulders 0.124 apart) was solved with `pedpose.py` for the carry and the aim: right arm roll 0.678
+  → 1.100, lean -0.322 → -0.215, elbow 2.029 → 1.934, wrist -0.562 → -0.301; left arm roll -0.654 → -1.016, lean
+  0.872 → 1.104, elbow 0.050, wrist -0.023 → -0.015 (carry → aim, blended with `attack`). Left palm to `wpn_1`
+  fore-end gap 17 cm → **1.3-1.6 cm** (carry) / 0.8-1.2 cm (aim); barrel pitch -17..-21° carry, -1.5..-4° aim, yaw
+  12-16° carry (the reach of the short arm holds the gun slightly across the body), 0-4° aim.
+- **Shoulders take the chest's lean out.** With a gun the shoulders rotate back by the spine's forward lean
+  (`0.09·amp + 0.45·run + 0.11·attack`, plus a 0.03 rad step sway); both shoulders lie on the same x axis, so the
+  rotation is rigid for the arms + gun assembly. Before: the barrel pitch dropped 26° from walk to run (-33° → -59°,
+  the gun pointed at the pavement) and rose when aiming. After: same pitch walking and running, aim level. The free
+  left arm with a pistol keeps 55 % of its swing (was 20 %, frozen) and the pistol's aim elbow is 0.45 rad (was
+  0.66, which put the barrel 15-20° over the target once the lean compensation was in).
+- **`pedpose.py` mirrors the renderer:** `joint_anim` rewritten to branch-for-branch parity (Hip, Spine2/Spine3,
+  Neck2, smoke, two-handed hold constants), `prone_anim(name, t, pose, dir)`, `shader_prone`, `ground_quad`,
+  `read_weapon` + `attach` to `Hand.R`, actions `walk1/run1/walk2/run2/prone`, `--weapon-model/--dir/--pose/--yaw/--pitch`.
+  Checks: armed Walk1 `--weapon-model 0`, Run2 `--weapon-model 1`, Aim2, prone 0/1 × 0/1; `modelsheet` ped 0 inverted.
+- **Verified in the game** (hidden Linux runs, API 4607-4615): `TESTPRONE=1,{0,1},{0,1}` — all four lying poses on
+  the ground, on-the-back body now lies instead of standing; `TESTPRONE=0.5` — the body pivots on the toes / heels;
+  `TESTWALK=..., {0,1}` with `TESTWEAPON=1|2`, `TESTWEAPONMODEL=0|1`, `TESTATTACK` — two-handed SMG held in both
+  hands, level when aiming, pistol carried low; `[models3d] 103 models, 601599 triangles, 0 failed`, clean quit.
+- **Not touched here:** the peds still have no textures (sprite palette + `uCloth`), so the face/garment detail
+  remains geometry.

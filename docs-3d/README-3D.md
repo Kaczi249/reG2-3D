@@ -837,6 +837,17 @@ the head with elbows out and spreads the legs the way the `+72`/`+80`/`+156`/`+1
 `mAnimationState` (`Knocked_Down_Hit_Front_15` → backward, `Hit_Behind_16` → forward), with progress from the game
 frames. Test: `REG2_3D_TESTPRONE=<fall>[,<0|1 back>[,<0|1 twist>]]`.
 
+**Armed walk/run and the fall (turn 413).** The two-handed gun hold is two solved poses (`kTwoHandCarry` /
+`kTwoHandAim` in `JointAnim`, blended with `attack`): the right arm crosses to the body's centre and the left palm
+sits on `wpn_1`'s fore-end (~1.3 cm), the barrel -17..-21° carry and level when aiming. The shoulders rotate back by
+the chest's forward lean (`0.09·amp + 0.45·run + 0.11·attack`) — both shoulders share one axis, so the whole arms +
+gun assembly rotates rigidly and the pitch no longer drops into the pavement during a run. The shader's prone block
+runs for `abs(uProne) > 0.001` (negative `uProne` = on the back used to skip the turn entirely, leaving the body
+standing), the lift is per direction (face down over the toes, on the back over the heels then the back) and
+`ProneAnim(name, t, pose, dir)` leans the limbs to the ground side (all four lying poses rest within 1.2 mm).
+`build_ped.py` puts a ball on the UpperArm joint (weighted to the arm bone) so a sprawled arm stays attached to the
+shoulder cap. `pedpose.py` has `walk1/run1/walk2/run2/prone` and `--weapon-model`.
+
 **Skin weights (turn 409).** `build_ped.py` no longer pins each vertex to one bone: `chain_weights` blends adjacent
 bones over a band around each joint (`torso_weights` ±7 mm through Pelvis→Spine→Spine2→Spine3→Chest, `neck_weights`
 ±10 mm, `arm_weights` ±24 mm UpperArm→ForeArm→Hand, `leg_weights` ±20 mm Hip→Thigh→Calf→Foot), and the shirt,
@@ -845,6 +856,10 @@ influences per vertex (the shader blends 4); rest-coincident rings stay together
 (worst separation 26.1 mm → ~0). Hidden fan caps at joined loft ends are not built (8168 → 7902 tris per ped).
 `tools/models/pedpose.py` filters the model like the renderer (`--hair/--beard/--face/--outfit/--all`, default is the
 plain body) and shades with posed vertex normals (`modelsheet.render_view(..., vertex_normals=...)`).
+
+**Arm joint balls (turn 413).** Each arm carries a ball centred on the UpperArm joint, weighted to `UpperArm`
+(`skin_arm` 0.0125·girth, both sleeves 0.0134·girth): a rotation about the joint leaves it in place, so the shoulder
+cap (on `Shoulder`) and the swinging arm never open a gap — the 60° lying sprawl used to show 11.6 mm of it.
 
 **Faces (turn 410).** The 2D ped sprites carry no face detail, so the faces are modelled: `head_shell` has 24 sides
 and 14 rings per shape, with `sculpt_offset` pushing a brow ridge, eye sockets, cheekbones, a cheek hollow, a muzzle

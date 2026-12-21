@@ -5369,6 +5369,21 @@ static float SmoothStep01(float e0, float e1, float v)
     return t * t * (3.0f - 2.0f * t);
 }
 
+// The two-handed gun hold (weapon class 2, wpn_1 in the right hand): one solved pose for the carry and one for the
+// aim, per arm — {upper-arm roll, upper-arm lean, elbow, wrist}. Solved with tools/models/pedpose.py against the
+// rig's own reach (the arm is 0.148 long, the shoulders 0.124 apart), so the left palm sits on the weapon's
+// fore-end (gap ~1 cm) and the barrel stays within a few degrees of level when aiming. The pose blends with the
+// game's `attack` flag; the chest's forward lean is taken out at the shoulders so walking and running keep the
+// same pitch (the barrel used to dive at the pavement when the body leaned into a run).
+static const float kTwoHandCarry[2][4] = {
+    {0.678f, -0.322f, 2.029f, -0.562f},   // right (weapon) arm
+    {-0.654f, 0.872f, 0.050f, -0.023f},   // left (support) arm
+};
+static const float kTwoHandAim[2][4] = {
+    {1.100f, -0.215f, 1.934f, -0.301f},
+    {-1.016f, 1.104f, 0.050f, -0.015f},
+};
+
 static void JointAnim(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
                       float recoil, float smoke, float out[16])
 {
@@ -5463,27 +5478,27 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             // is what this branch did — pointed the barrel up over his shoulder and read as a zombie walking with
             // both arms straight out. A two-handed weapon brings the left arm across to its fore-end; a pistol
             // keeps the left arm free, swinging with the steps and steadying a little when he aims.
-            if (left)
-            {
-                if (twoHanded > 0.5f)
-                {
-                    // Across the chest to the fore-end: the support arm reaches further forward than the trigger
-                    // arm, and the roll brings the hand in onto the gun instead of floating beside it.
-                    MatTwistAndRoll(0.0f, -0.42f, 0.56f + 0.26f * attack + bob, out);
-                    return;
-                }
-                MatTwistAndRoll(0.0f, away * (1.0f - 0.6f * attack),
-                                armSwing * (1.0f - 0.7f * attack) + 0.10f * attack, out);
-                return;
-            }
+            const int arm = left ? 1 : 0;
             if (twoHanded > 0.5f)
             {
-                MatTwistAndRoll(0.0f, 0.08f, 0.34f + 0.24f * attack + bob + 0.05f * recoilClamped, out);
+                const float roll = kTwoHandCarry[arm][0] + (kTwoHandAim[arm][0] - kTwoHandCarry[arm][0]) * attack;
+                const float lean = kTwoHandCarry[arm][1] + (kTwoHandAim[arm][1] - kTwoHandCarry[arm][1]) * attack;
+                MatTwistAndRoll(0.0f, roll, lean, out);
+                return;
             }
-            else
+            if (left)
+            {
+                // The free hand keeps more of its swing with a pistol in the other one (the old armed factor cut it
+                // to a fifth, which left the arm frozen while the legs walked and ran).
+                const float freeSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - 0.45f * armed);
+                MatTwistAndRoll(0.0f, away * (1.0f - 0.6f * attack),
+                                freeSwing * (1.0f - 0.7f * attack) + 0.10f * attack, out);
+                return;
+            }
             {
                 // A one-handed gun hangs low at his side on the walk (the elbow still folded, the muzzle down and
-                // forward) and comes up to the aim as he fires.
+                // forward) and comes up to the aim as he fires. The shoulders take the chest's lean out, so the
+                // barrel keeps its pitch when he runs.
                 const float carry = 0.26f + 0.05f * amp;
                 MatTwistAndRoll(0.0f, 0.10f + 0.03f * attack,
                                 carry + 0.20f * attack + bob + 0.05f * recoilClamped, out);
@@ -5538,6 +5553,18 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             MatTwistAndRoll(0.0f, 0.0f, 0.05f + 0.28f * pExt, out);
             return;
         }
+        if (weapon > 0.0f && throwable < 0.5f)
+        {
+            // The gun and both arms ride on the chest, and the chest leans into a run (Pelvis 0.05 + Spine 0.06 +
+            // Spine2 0.02*amp + 0.06 + Spine3 0.02*amp + 0.07 + Chest 0.05*amp + 0.21 = 0.09*amp + 0.45*run) and
+            // into the aim (0.05 + 0.06) — the shoulders take that lean back out, plus a small sway of the gun with
+            // the steps. Both shoulders lie on the same x axis (same y and z), so the rotation is rigid for the
+            // whole assembly and the two hands stay on the weapon.
+            MatTwistAndRoll(0.0f, 0.0f,
+                            0.09f * amp + 0.45f * run + 0.11f * attack + 0.03f * amp * sinf(legPhase + 3.14159265f),
+                            out);
+            return;
+        }
         // The shoulder joint itself rides with the arm, and lifts slightly when the arm comes forward.
         const float roll = armSwing * 0.15f;
         MatTwistAndRoll(0.0f, left ? roll : -roll, 0.06f * amp * fmaxf(0.0f, armStride), out);
@@ -5548,25 +5575,23 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         if (weapon > 0.0f && throwable < 0.5f)
         {
             // The elbow: folded for the carry, opening to a level barrel as he aims (shoulder + elbow is the barrel's
-            // angle — about 1.75 radians for the pistol, 1.8 for the long gun), with the shot's kick folding it back.
+            // angle), with the shot's kick folding it back. The two-handed hold takes its elbow from the solved
+            // carry/aim poses; the support arm keeps its own.
+            if (twoHanded > 0.5f)
+            {
+                const int arm = left ? 1 : 0;
+                const float fold = kTwoHandCarry[arm][2] + (kTwoHandAim[arm][2] - kTwoHandCarry[arm][2]) * attack;
+                MatRotationX(fold + (left ? 0.0f : 0.10f * recoilClamped), out);
+                return;
+            }
             if (left)
             {
-                if (twoHanded > 0.5f)
-                {
-                    MatRotationX(0.80f + 0.15f * attack - 0.05f * recoilClamped, out);
-                    return;
-                }
                 MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack, out);
                 return;
             }
-            if (twoHanded > 0.5f)
-            {
-                MatRotationX(0.72f + 0.52f * attack + 0.18f * recoilClamped, out);
-            }
-            else
-            {
-                MatRotationX(0.62f + 0.66f * attack + 0.22f * recoilClamped + 0.10f * amp * (1.0f - attack), out);
-            }
+            // The pistol's aim: 0.45 rad of elbow on top of the 0.62 carry (0.66 pointed the barrel 15-20 degrees up
+            // over the target once the shoulders also took the chest lean out).
+            MatRotationX(0.62f + 0.45f * attack + 0.22f * recoilClamped + 0.10f * amp * (1.0f - attack), out);
             return;
         }
         if (throwable > 0.5f)
@@ -5631,6 +5656,12 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             {
                 MatRotationX(0.10f + 0.20f * pExt, out);
             }
+            return;
+        }
+        if (weapon > 0.0f && throwable < 0.5f && twoHanded > 0.5f)
+        {
+            const int arm = left ? 1 : 0;
+            MatRotationX(kTwoHandCarry[arm][3] + (kTwoHandAim[arm][3] - kTwoHandCarry[arm][3]) * attack, out);
             return;
         }
         // The wrist follows the forearm with a lag, so the hand does not look welded on.
@@ -5765,11 +5796,17 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
 }
 
 // How a body lies once it has gone down, from the game's own lying sprites (Char::UpdateAnimState writes
-// baseId + 72 / 80 / 156 / 157: lying on the floor, lying pose 14, 19 and 20). In all four the arms are up beside
-// the head with the elbows out and the legs trail — the sprite is not a body folded straight. `pose` 1 is the twisted
-// pair (19, 20): one leg drawn up and the arm on that side across the body. `t` runs 0..1 over the fall, so the
-// limbs go limp while the body tips instead of appearing folded.
-static void ProneAnim(const char* pName, float t, int pose, float out[16])
+// baseId + 72 / 80 / 156 / 157: lying on the floor, lying pose 14, 19 and 20). In all four the arms are spread
+// beside the body with the elbows out and the legs trail. `pose` 1 is the twisted pair (19, 20): one leg drawn up
+// and the arm on that side across the body. `t` runs 0..1 over the fall, so the limbs go limp while the body tips
+// instead of appearing folded.
+//
+// `dir` is the side the body ends on (Instance::mProneDir: 0 face down, 1 on its back) and the limbs depend on it:
+// the renderer tips the whole posed body over with uProne, so a rotation towards the model's front is DOWN when
+// face down and UP on the back. One shared pose sent a face-down body's arms and legs through the pavement and
+// left a body on its back with its arms waving 5 cm above the road; the angles below were read off the posed mesh
+// against the ground plane (arms, hands and feet within ~1 cm of it in all four lying poses).
+static void ProneAnim(const char* pName, float t, int pose, int dir, float out[16])
 {
     MatIdentity(out);
     const float k = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
@@ -5778,57 +5815,68 @@ static void ProneAnim(const char* pName, float t, int pose, float out[16])
         return;
     }
     const bool left = strstr(pName, ".L") != NULL;
-    // One side of the twisted pose: the left leg is drawn up and the right arm comes across the chest.
     const float twist = pose ? 1.0f : 0.0f;
+    const bool back = dir != 0;
+    // A rotation towards the model's front (negative Z), read in the ground's frame.
+    const float front = back ? 1.0f : -1.0f;
     if (strstr(pName, "Hip"))
     {
-        // The sprawl bends at the hip as well as the thigh, so a lying leg is not one straight stick off the pelvis.
-        const float roll = (left ? -0.08f : 0.08f) * k;
-        const float bend = (left ? 0.12f + 0.18f * twist : 0.03f - 0.03f * twist) * k;
-        MatTwistAndRoll(0.0f, roll, bend, out);
+        // Sideways splay only: the hips lie flat on the ground in every lying pose.
+        MatTwistAndRoll(0.0f, (left ? -0.08f : 0.08f) * k, 0.0f, out);
         return;
     }
     if (strstr(pName, "Thigh"))
     {
         const float roll = (left ? -0.16f : 0.16f) * k;
-        const float bend = (left ? 0.20f + 0.30f * twist : 0.06f - 0.05f * twist) * k;
+        // The drawn-up leg of the twisted pose: the knee comes up on the back, and on the stomach the thigh stays
+        // down while the shin folds up (the Calf branch).
+        const float bend = (left ? (back ? 0.42f : 0.15f) : 0.0f) * twist * k;
         MatTwistAndRoll(0.0f, roll, bend, out);
         return;
     }
     if (strstr(pName, "Calf"))
     {
-        const float knee = (left ? 0.30f + 0.55f * twist : 0.12f - 0.08f * twist) * k;
+        float knee;
+        if (twist > 0.5f && left)
+        {
+            knee = (back ? 1.20f : 0.80f) * k;
+        }
+        else if (twist > 0.5f)
+        {
+            knee = (back ? 0.20f : 0.15f) * k;
+        }
+        else
+        {
+            knee = (back ? 0.35f : 0.15f) * k;
+        }
         MatRotationX(-knee, out);
         return;
     }
     if (strstr(pName, "Foot"))
     {
-        MatRotationX((left ? 0.16f : 0.22f) * k, out);
+        MatRotationX((left ? 0.16f : 0.22f) * k * front, out);
         return;
     }
     if (strstr(pName, "UpperArm"))
     {
-        // A lying body's arms lie on the ground with it. The sprawl is sideways — the roll about the body's own
-        // front-back axis — because the whole body is tipped over by uProne: an arm raised about X in the body's own
-        // frame (the old 2.3 radians, "up beside the head") pointed straight up out of the pavement on a body lying
-        // on its back, and straight down through it on a body on its face, with the shoulder torn open where the
-        // upper arm had swung that far. Roll moves the hand away from the body on the left, and in on the right
-        // (JointAnim's own sign), so the sprawl takes the side's own sign.
-        float roll = (left ? 1.05f : -1.05f);
-        float lean = 0.0f;
+        // The sprawl is sideways — the roll about the body's own front-back axis, which uProne keeps in the ground
+        // plane — plus a lean towards the ground so the arm comes down from the middle of the body's thickness to
+        // the pavement. The lean's sign is the ground's: front down when face down, front up on the back.
+        float roll = left ? 1.05f : -1.05f;
+        float lean = back ? -0.42f : 0.22f;
         if (twist > 0.5f)
         {
             if (left)
             {
-                // The left arm is thrown up beside the head (still in the ground's plane).
+                // The left arm is thrown out beside the head.
                 roll = 1.50f;
-                lean = -0.30f;
+                lean = back ? -0.45f : -0.08f;
             }
             else
             {
                 // The right arm folds in across the chest.
                 roll = 0.45f;
-                lean = 0.35f;
+                lean = back ? -0.45f : 0.05f;
             }
         }
         MatTwistAndRoll(0.0f, roll * k, lean * k, out);
@@ -5836,20 +5884,18 @@ static void ProneAnim(const char* pName, float t, int pose, float out[16])
     }
     if (strstr(pName, "Shoulder"))
     {
-        MatTwistAndRoll(0.0f, 0.0f, 0.10f * k, out);
+        MatTwistAndRoll(0.0f, 0.0f, 0.10f * k * front, out);
         return;
     }
     if (strstr(pName, "ForeArm"))
     {
-        // The elbow folds over the ground, not up off it: a modest bend, a little more on the arm drawn across the
-        // chest in the twisted pose.
-        const float elbow = (left ? 0.55f + 0.45f * twist : 0.85f + 0.55f * twist) * k;
-        MatRotationX(elbow, out);
+        // A small elbow bend both ways: the forearm rests on the ground instead of folding into it or waving over it.
+        MatRotationX((back ? 0.12f : 0.14f) * k, out);
         return;
     }
     if (strstr(pName, "Hand"))
     {
-        MatRotationX(0.15f * k, out);
+        MatRotationX(0.15f * k * front, out);
         return;
     }
     if (strstr(pName, "Spine3"))
@@ -5880,7 +5926,7 @@ static void ProneAnim(const char* pName, float t, int pose, float out[16])
     if (strstr(pName, "Head"))
     {
         // The head lies on its side: turned about the body's long axis (roll), with the chin dropped.
-        MatTwistAndRoll(-0.25f * k, 0.35f * k, 0.10f * k, out);
+        MatTwistAndRoll(-0.25f * k, 0.35f * k, 0.10f * k * front, out);
         return;
     }
     if (strstr(pName, "Pelvis"))
@@ -6230,8 +6276,8 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 }
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
-                      float weapon, float attack, float punch, float recoil, float prone, int pronePose, float smoke,
-                      float out[32 * 16], float* pHandMatrix, int climb, float climbT, float shock)
+                      float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
+                      float smoke, float out[32 * 16], float* pHandMatrix, int climb, float climbT, float shock)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -6284,7 +6330,7 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
                 {
                     // Going down: the limbs fold into the sprawl of the sprite's own lying poses over the fall.
                     float lie[16];
-                    ProneAnim(pModel->mJoints[static_cast<size_t>(j)].mName, prone, pronePose, lie);
+                    ProneAnim(pModel->mJoints[static_cast<size_t>(j)].mName, prone, pronePose, proneDir, lie);
                     MatMultiply(lie, anim, anim);
                 }
             }
@@ -7070,8 +7116,8 @@ void Draw(const GLFuncs& gl)
             boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                    instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
                                    instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mSmoke, bones, handMatrix, instance.mClimb,
-                                   instance.mClimbT, instance.mShock);
+                                   instance.mPronePose, instance.mProneDir, instance.mSmoke, bones, handMatrix,
+                                   instance.mClimb, instance.mClimbT, instance.mShock);
             haveHand = boneCount > 0;
         }
         ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
