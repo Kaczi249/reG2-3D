@@ -14368,3 +14368,40 @@ refactor (that one is a larger step, left for later — see item 25).
   door glass). Verified on car_spec_001/003/007/010/011/013/018/034/036: all checks pass.
 - Docs: `docs-3d/README-3D.md` (rebuild section: the switch and the test script), `tools/README.md` (the test file in
   the models row).
+
+## Turn 429 — port candidates from gta2-frontend-fix (separate plan)
+
+The user named https://github.com/gennariarmando/gta2-frontend-fix and asked what of it is worth taking and for a
+separate plan for it.
+
+- **What the repo is** (cloned at commit `aad146a`, 2023-03-21; 7 commits, last push 2023-12-27, 52 stars): a Windows
+  ASI plugin (`FrontendFixII.asi`, 32-bit, MSVC 2019 / premake5, Plugin SDK II + `injector`) for GTA2 9.6.0.0, ~4.9k
+  lines of its own code (almost everything in `source/Main.cpp`, 2 576 lines: patches to `gta2.exe` addresses,
+  D3D8/9 render states, DirectInput8 mouse, `plugin::Events` hooks) plus vendored `pugixml`. **No licence file**
+  (GitHub `licenseInfo` null) — all rights reserved, so no code, sprite bitmaps (`PsxSprites.h`) or assets can be
+  copied; its release also ships PS1 `Load00..03.tga` and `M.wav` which are not ours to redistribute.
+- **Features examined:** PS1-like settings page (unused MENUPAGE_12, icons, 32-segment SLIDERS, resolution list,
+  fullscreen/windowed/borderless, lighting dusk/noon, language, mouse heading, restore defaults), key-rebind page
+  (11 actions + 5 mouse inputs), PS1 loading screen (random picture + fake 150-frame progress bar), PS1 pause menu
+  (SFX/MUSIC sliders, text speed, resume, quit confirm; F3/F4/F6/F8/ESC disabled), mouse support everywhere (hover,
+  click, wheel, slider drag, custom pointer sprite, clip/centre), mouse-controlled heading with a crosshair whose
+  radius follows the weapon's reach and grows while firing, `ufiles/settings.xml` instead of registry +
+  gta2manager, runtime language reload from `data\<code>.gxt`, runtime video mode switch, console menu music
+  `m.wav`, intro skip.
+- **Verdict:** a 2022–23 predecessor of reG2's own frontend: the settings menu, mouse in every page, 3-column
+  rebinding (mouse button/wheel as second key), display modes + aspect, runtime language reload, pause menu tabs
+  (MAP/LOAD/BRIEF/STATS/OPTIONS/GAME), custom cursor, F3/F4/F6/F8 removed (`Source/Player.cpp`, `GTA2_PORT`) and
+  `do_play_movie` intro handling already exist, usually richer (`docs-3d/README-3D.md`). Registry is already a
+  text file (`gta2_registry.ini`), so XML has no value.
+- **Genuine gaps worth scheduling:** P1.1 MOUSE AIM as its own CONTROLS choice — in the 2D view the mouse turns the
+  player only under TWIN STICK (`twin_stick.cpp` `PlayerPed()` = `TwinStick() || TppActive()`), so classic controls
+  cannot face the cursor; P1.2 the crosshair is a fixed `18 * uiScale` in `DrawReticle()` with no weapon reach and no
+  fire pulse; P1.3 loading page (`Frontend::DrawLoading`, `Loading_15`) has only the "LOADING" text, no progress;
+  P1.4 the game's own `sound_obj::ProcessType2_Frontend_412490` already opens `m.wav` on returning to the menu and
+  falls back to `d.wav` when missing (9.6 ships `D.wav`/`A.wav` only) — a README note, no code; P2.1 an optional
+  PS1-look skin would need our own art.
+- **Deliverable:** new separate plan [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) (section 1 licence,
+  section 2 feature matrix, section 3 candidates P1.1–P1.4 + P2.1/P2.2 with source, target files, effort/risk,
+  section 4 rejected ideas, proposed order, open question); Open items item 36 points to it; `PLAN-3D.md` and the
+  `README-3D.md` docs table updated (those three landed in commit `181b5947e` alongside the car-builder turn). No
+  code changed this turn.

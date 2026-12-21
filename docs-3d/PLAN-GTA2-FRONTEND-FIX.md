@@ -1,0 +1,162 @@
+# Port candidates from gta2-frontend-fix — separate plan (turn 429)
+
+Source reviewed: https://github.com/gennariarmando/gta2-frontend-fix, default branch `main`, commit `aad146a`
+(2023-03-21; 7 commits in all, last push 2023-12-27, 52 stars). It is a **Windows ASI plugin** for GTA2 9.6.0.0
+(`FrontendFixII.asi`, 32-bit, MSVC 2019 / premake5, the Plugin SDK "II" + `injector`): ~4.9k lines of its own code
+(`source/Main.cpp` 2 576 — almost the whole feature set; `GameSettings.cpp/.h` 286; `PsxSprites.h` 1 379 of embedded
+32×32 RGBA icons; `GInputAPI.h` 335 interface to the separate GInputII mod; `Utility.h` 236; `ModuleList.hpp` 211;
+`Settings.cpp/.h` 29; `Main.h` 86) plus vendored `pugixml`. It works by patching the 2004 freeware `gta2.exe` at fixed
+addresses (`plugin::patch::Nop/Set`, `plugin::Events::*`, `injector::MakeCALL`, `RedirectJump`) and talks D3D8/9
+render states and DirectInput8 directly.
+
+This plan is **separate from [PLAN-3D.md](PLAN-3D.md) and [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md)**: it
+lists what of that plugin is worth re-implementing in reG2-3D, in what order, and where it would land. It does not
+change the task queue.
+
+## 1. Licence and why no code can be copied
+
+- The repository has **no licence file** (`gh repo view --json licenseInfo` → `null`), so it is all rights reserved:
+  **no source code, no `PsxSprites.h` bitmaps, no assets** may be taken from it. Only the observed behaviour/design
+  is a reference; every line we would add is written here from scratch.
+- Its release archive ships `Data/frontend/Load00..03.tga` and `Data/GTAudio/M.wav` — PlayStation-release game art and
+  music, not in the PC data and not ours to redistribute either.
+- Architecture differs completely: our fork is the **decompiled C++ source** (`Source/`) with SDL3 port layers
+  (`port/`, `Source/3D/`), where every frontend page, input and display mode is an ordinary function we own. Its
+  `gta2.exe` addresses (`0x453020`, `0x4A7683`, `0x4CA080`, …) have no meaning for us — the features map to our own
+  modules directly, mostly as smaller edits than the plugin's patches.
+
+## 2. What reG2 / reG2-3D already has (do not re-port)
+
+Checked against `port/src/settings.hpp` (`PortSettings::Id`), `port/src/menu.cpp`, `port/src/options_menu.cpp`,
+`port/compat/src/pad.cpp`, `port/compat/src/mouse.cpp`, `port/compat/src/cursor.cpp`, `port/src/twin_stick.cpp` and
+`docs-3d/README-3D.md`. Most of the plugin is a 2022–23 predecessor of what reG2 already does, usually more fully:
+
+| frontend-fix feature (source) | already in reG2 / reG2-3D |
+| --- | --- |
+| replaces `gta2manager.exe` + registry settings (`Main.cpp` 1888–1895, 2569–2574; `GameSettings.cpp`) | in-game options in the frontend on the unused page 12, reached from Options (`port/src/menu.cpp`, `options_menu.cpp`), settings `PortSettings::Id` in `settings.{hpp,cpp}`, stored in the per-user text file `gta2_registry.ini`; the pause menu's OPTIONS tab has the same pages |
+| settings page: SFX/MUSIC sliders, resolution, screen type, lighting dusk/noon, language, mouse heading, restore defaults (`PopulateCustomMenu` 903, `DrawCustomPages` 1001, `ProcessCustomMenuOptions` 1221) | `kSfxVolume`, `kMusicVolume`, `kFullScreen` + `kDisplayMode` (SDL fullscreen modes: desktop or a listed size+refresh; runtime switch through `SetVideoModeFromSettings`/`OnVideoModeChanged`), `kAspectRatio` (to 21:9), `kLighting`, `kLanguage`, `kControls`, DEFAULT KEYS in `menu.cpp` |
+| key rebinding page MENUPAGE_13: 11 actions + 5 mouse inputs, conflict unbind, Delete clears, Esc cancels (`DrawRedefineCtrlPage` 839, `ProcessCustomButtonPresses` 1350) | CONTROLS page in `menu.cpp`: 3 columns — keyboard, second key (`port/compat/src/pad.cpp`: key, mouse button 1–5, wheel notch — `kMouseCode`, `kWheelUpCode`/`kWheelDownCode`), gamepad — 15 controls, conflicting bindings swap, capture, DELETE clears, DEFAULT KEYS |
+| mouse in every menu: pointer sprite, hover selects + sounds, click = Enter, wheel/arrows change values, drag on sliders, right button back, centre cursor on pause (`UpdateMouse` 670, `DrawMouse` 1519, `DrawSlider` 1582, `onProcessButtonPresses` 1981) | pointer on the original frontend pages (`PortOptionsMenu::PagePointer`), our own pages (`PortMenu::HandleMouse`, slider hit/click/drag, arrows, wheel), `options_menu.cpp` right-click back, pause tabs hover/click, city map drag/zoom/wheel (`city_map.cpp`), touch as pointer (`touch_controls.cpp`); custom cursor sprite built from the game's own `fstyle.sty` sprite (`cursor.cpp` `port_SetGameCursor`); cursor shown only when the mouse is the device in a menu and grabbed/hidden while aiming (`mouse.cpp` `port_MouseEndFrame`, `pad.cpp` `port_MouseMode`) |
+| mouse controls the player's heading in top-down: ped turns to the cursor, crosshair drawn at the cursor, left/right turn disabled, off with a gamepad (`drawHudEvent` 1810, `onProcessPlayerKeys` 2282–2350) | `port/src/twin_stick.cpp` on foot: `Aim()`/`SetAim()` fire and turn the ped to the mouse in top-down and to the screen centre in TPP, reticle follows the pointer, keys strafe and turn to walk direction when the mouse is still; setting `kControls` TWIN STICK, `kCrosshair` (CONTROLS); reads the same mouse/gamepad mode switch (`port_PadMode`, `port_MouseMode`) |
+| text speed Slow/Normal/Fast in the pause menu, initial speed Normal (`drawGamePaused` 2200s, `setInitialTextSpeed` 2484) | `kTextSpeed` on the GAME page: 5 levels (VERY FAST … VERY SLOW), default NORMAL |
+| pause menu with SFX/MUSIC sliders, text speed, resume, quit confirm, help line; F3/F4/F6/F8/ESC legacy keys disabled (`drawGamePaused`, `patch::Nop` 2126–2152) | pause menu with tabs MAP / LOAD GAME / BRIEF / STATISTICS / OPTIONS / GAME (`menu.cpp`, `pause_menu_gta2.cpp`), OPTIONS tab = the full settings pages, quit confirm page, key hints; F3/F4/F6/F8 compiled out under `GTA2_PORT` (`Source/Player.cpp` 1012–1055) |
+| runtime language switch without restart, `data\<code>.gxt` reloaded (`onTextLoad` 1880, `CText__Load` 609, `ProcessCustomMenuOptions` language case) | `Change(kLanguage)` frees and reloads `gText_0x14`, refreshes the zone name and HUD layout; e/f/g/i/s available when `data\<code>.gxt` exists (9.6 freeware ships only `e.gxt` and `s.gxt` — checked in the game data folder), plus the port's own 7 translations (`languages.cpp`); own text overlay system instead of the plugin's `bob_<lang>.gxt` |
+| fullscreen / windowed / borderless windowed, 32-bit 60 Hz resolution list (`SetResolutionsList` 877, `resetVideoDevice` 2498) | SDL3 window + `kFullScreen`, `kDisplayMode` (all fullscreen modes of the primary display, native size and refresh), `kAspectRatio`, runtime change without restarting (`port/compat/src/video_port.cpp`, `window.cpp`) |
+| Multi5 language support (e,f,g,i,s — the "j" entry is unreachable) | the 5 game languages above + our pl/nl/pt_BR/pt_PT/ru/tr/uk overlays |
+| custom game-actions bound to mouse buttons and wheel; gamepad via GInputII (`ProcessCustomButtonPresses`, `GInputAPI.h`) | mouse buttons and wheel as the second key of every control, native SDL gamepad, analog driving, twin stick, rumble (`port/compat/src/pad.cpp`, `rumble.cpp`) |
+| skip intro (`Set<BYTE>(0x4D145C + 2, 0)`), no demo, no credits on ESC, "fix enter key", `stateTwoKeys` (`Main.cpp` 1896–1920, 2479–2496) | intro gated by registry `do_play_movie` (`Source/Frontend.cpp` `do_play_movie` check), Bink intro skip with A/touch (`touch_controls.cpp`), all input through the port layer; no gta2manager to launch |
+
+## 3. What is genuinely not in reG2-3D — candidates (ranked)
+
+Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our files.
+
+### P1 — small, clearly useful
+
+#### P1.1 MOUSE AIM as its own CONTROLS option (mouse heading without TWIN STICK)
+- **Source:** `Main.cpp` `drawHudEvent` (1810–1835) and `onProcessPlayerKeys` (2282–2350): option
+  `MouseControlledHeading` (in the settings page, default ON), ped rotated toward the cursor every step
+  (`WorldToScreen2D` → screen delta → `atan2f` → `m_nRotation`, time-step scaled), turn keys cleared; also
+  disabled while paused, replaying or in a car; cursor hidden while a pad is used.
+- **Our base:** the same idea lives only under TWIN STICK — in the 2D top-down view the mouse turns the player
+  **only when `TwinStick()` is on** (`PortTwinStick::PlayerPed()` = `TwinStick() || TppActive()`,
+  `twin_stick.cpp`). A player who wants classic keyboard steering (A/D = turn, as the original) cannot face the
+  cursor with the mouse at all.
+- **What it gives:** a third CONTROLS choice next to CLASSIC / TWIN STICK — classic walking and aiming with the
+  mouse pointer, the reticle at the pointer, while A/D keep turning as the original.
+- **Lands in:** `port/src/twin_stick.cpp` (`PlayerPed()` / `PedControls()` gate: run `Aim()`/`DrawReticle()` with the
+  new option while the twin-stick stick-move path stays off; clear the game's own turn input while the aim is live,
+  as `SetAim` already does for twin stick), `port/src/settings.{hpp,cpp}` (new `Id`, GAME/CONTROLS page value and
+  help, stored `REG2_3D_*`/`port_*` registry key), `port/src/menu.cpp` (CONTROLS page), `docs-3d/README-3D.md`.
+- **Gates:** single player only while aiming (the aim is not network-synced), off in replays; acts only on foot.
+- **Effort:** S–M (1 turn). **Risk:** low–medium (input path shared by 2D, TPP, touch; verify TPP stays unchanged).
+
+#### P1.2 Weapon-reach crosshair: size from the selected weapon, pulse while firing
+- **Source:** `Main.cpp` `drawHudEvent` (1810–1835): radius starts at `4.0 - weapon->m_nRange / 100.0`, grows by
+  1 per step while attacking (until the weapon timer), eases back (`Interp`) when not; a small 4-arm cross is drawn
+  at the pointer; nothing while unarmed or in a car.
+- **Our base:** `DrawReticle()` in `twin_stick.cpp` draws `port_DrawReticle` at a fixed `18.0f * ToF(mUiScale)` —
+  no relation to the weapon's reach and no fire feedback.
+- **What it gives:** the reticle shows how far the gun reaches (pistol vs. rocket vs. flamethrower) and visibly
+  opens while firing; purely visual, in both top-down and TPP.
+- **Lands in:** `port/src/twin_stick.cpp` `DrawReticle()` (size = base × a reach factor from
+  `Player`'s selected weapon type: the ped's weapon field, `Source/Weapon.hpp`, plus a small static table of
+  per-type reach; pulse on `mNowAttackPressed` eased with a per-frame factor), `port/src/settings.cpp` only if the
+  existing `kCrosshair` help text should mention it. No new setting needed.
+- **Effort:** S (half a turn). **Risk:** low (drawing only; keep the TPP centre reticle as is).
+
+#### P1.3 Loading screen with a real progress bar and a rotating picture
+- **Source:** `Main.cpp` `DrawLoadingBar` (1508), `drawLoadingBar` hook (2089–2125), `DrawBackground` random
+  loading picture (1544–1575).
+- **Our base:** the original loading page (`Frontend::DrawLoading()`, the `Loading_15` screen) still draws
+  unchanged; reG2-3D's own load steps (map, bake, 3D models/atlases) can take a moment with no feedback.
+- **What it gives:** a progress bar and a picture while loading, with progress reported from our own load phases
+  (not the plugin's fixed 150-frame fake loop).
+- **Lands in:** `Source/Frontend.cpp` `DrawLoading()` hook under `GTA2_PORT` + a new small
+  `port/src/loading.{hpp,cpp}` (bar drawing in the menu's own rect style; progress from the 3D loader:
+  `Source/3D/models3d.cpp` load counter, atlas/world bake steps), optionally a picture chosen from the game's own
+  `data/frontend/2_*.tga` files. The plugin's `Load00..03.tga` (PS1 art) are not used.
+- **Effort:** S–M (1 turn). **Risk:** low (a loading page must not deadlock the hidden test runs — verify with the
+  normal start and `skip_frontend`).
+
+#### P1.4 Menu music note: `data/GTAudio/m.wav` is already honoured
+- **Source:** README "Restored console background music when returning to main menu"; the release ships `M.wav`.
+- **Our base:** nothing to code — the decompiled `sound_obj::ProcessType2_Frontend_412490` already opens stream 0
+  (`d.wav`) the first time the frontend runs and stream 1 (`m.wav`) after returning from a game; `OpenStream`
+  falls back to `d.wav` when `m.wav` is missing. The 9.6 data ships only `D.wav` and `A.wav`, hence the fallback.
+  On Linux the port's case-insensitive path resolver finds `D.wav`/`M.wav` written in any case.
+- **What it gives:** users can drop any `m.wav` into `data/GTAudio` for a separate main-menu track; worth one README
+  line. Optionally a short note that the PS1 track is not shipped by us.
+- **Effort:** S (docs only). **Risk:** none.
+
+### P2 — cosmetic, optional
+
+#### P2.1 PS1-style skin for the frontend and pause menu
+- **Source:** `Main.cpp` `DrawCustomPages`/`DrawSlider`/`SmoothRect`/`DoColorPulse` (the settings page with icons
+  and 32-segment sliders, gradient selection, colour pulse), `drawGamePaused` (PSX pause window, help line, quit
+  dialog), `PsxSprites.h` (7 icons), `DrawBackground` + random `Load00..03.tga`.
+- **What it gives:** a PlayStation-era look of the menus as an alternative to our own design.
+- **Constraints:** the plugin's look is built from PS1 art and its icons have no licence — any PS1 theme we build
+  would need our own generated icons and windows (SVG/atlas, like `tools/models` UI work); the 640×480 layout
+  values from `Main.cpp` are directly reusable only as geometry hints.
+- **Lands in:** `port/src/menu.cpp` / `port/src/pause_menu_gta2.cpp` drawing helpers and a new `kTheme` option
+  (or a `FRONTEND STYLE` setting), new `port/resources/` icons.
+- **Effort:** L (3+ turns, mostly art and layout). **Risk:** low. Only worth it if the PS1 aesthetic is wanted.
+
+#### P2.2 Quick SFX/MUSIC/TEXT SPEED on the pause root (without entering OPTIONS)
+- **Source:** `drawGamePaused` (main pause window: two sliders, text speed cycle, help text, resume/quit).
+- **Our base:** all of it exists in the pause menu's OPTIONS tab (SOUND page, GAME page) and settings; the root
+  pause page has the game's own menu plus tabs.
+- **Value:** small — puts two sliders on the first pause screen. Optional; skip unless requested.
+- **Effort:** S. **Risk:** low.
+
+### P3 — checked and rejected
+
+| idea | why not |
+| --- | --- |
+| XML settings file `ufiles/settings.xml` (pugixml) instead of the registry | our settings already live in a text file in the per-user folder (`gta2_registry.ini`); no pugixml needed, and the game's own keys stay compatible |
+| deleting the `DMA Design Ltd\GTA2` registry keys (`Clear`) | Windows-only, and the port's registry file is already the single store |
+| `resetVideoDevice` Win32 window juggling (`SetWindowLongPtr`, `SetWindowPos`) | SDL3 `video_port.cpp`/`window.cpp` already switch fullscreen mode and resolution at runtime |
+| custom `CText__Load` GXT loader with `bob_<lang>.gxt` custom strings | `languages.cpp` overlay translations + `Translate` cover it with more languages |
+| GInputII pad API, `ModuleList.hpp` | native SDL gamepad with analog driving, twin stick and rumble |
+| copyright TGA/PS1 assets and `M.wav` | not ours to ship (section 1); `m.wav` is only a user-supplied optional file (P1.4) |
+| absolute `gta2.exe` patches, `plugin::Events`, D3D render states, `g_pReplay->SetButton` input injection | different architecture (decompiled sources, SDL port layer) |
+| credits/ESC/demo/intro/enter-key `Nop`s | covered or not applicable to the port's own frontend/input layer |
+
+## 4. Proposed order
+
+- **Turn A — P1.2** weapon-reach reticle (half a turn, no new setting) and **P1.4** README line for `m.wav`.
+- **Turn B — P1.1** MOUSE AIM option in CONTROLS (one turn; hidden-game check in top-down + TPP + a car, and
+  with a network game/replay excluded).
+- **Turn C — P1.3** loading screen with progress (one turn; check hidden start and `skip_frontend`).
+- **Optional later — P2.1** PS1 skin, only if the user wants the PlayStation look.
+
+Verification for each: hidden Linux run with `tools/audit/gameapi.py` (`state`, `tp`, `shot`, `env`, `quit`),
+A/B screenshots for visuals; no new `REG2_3D_*` switch without a line in `docs-3d/README-3D.md`; any change to an
+upstream file marked `reG2-3D` and checked with `python3 tools/repo/upstream_report.py --check`.
+
+## 5. Open question for the user
+
+Almost nothing of this plugin needs porting — reG2 already has its menu, mouse, display, language and rebinding
+work, usually richer. The only real additions are **P1.1 MOUSE AIM without TWIN STICK** and **P1.2 the weapon-reach
+reticle**; **P1.3** the loading bar and **P2.1** the PS1 skin are visual options. Which of them should be scheduled
+first?
