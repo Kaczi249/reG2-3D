@@ -2905,14 +2905,23 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
                 box((0.0, roof_top + 0.016, zc), (rail_x * 2.0, 0.012, 0.016), CHROME)
         return
     if style == "fire":
-        box((0.0, roof_top + 0.03, centre_z), (width * 0.30, 0.05, length * 0.55), CHROME)
+        # The ladder runs over the front three quarters of the deck and stops short of the rear strip: the sprite's
+        # four amber lamps lie on the deck behind it (z 0.64..0.87 of a 1.92 m truck) and a ladder box to the tail
+        # ran through them (car_chrome/car_lamp_rear, 173 pairs, turn 433). The rails go with it.
+        lad_z0 = roof_z0 + (roof_z1 - roof_z0) * 0.08
+        lad_z1 = roof_z0 + (roof_z1 - roof_z0) * 0.72
+        lad_len = max(0.05, lad_z1 - lad_z0)
+        lad_mid = (lad_z0 + lad_z1) * 0.5
+        box((0.0, roof_top + 0.03, lad_mid), (width * 0.26, 0.05, lad_len), CHROME)
         for side in (-1.0, 1.0):
-            box((side * width * 0.15, roof_top + 0.06, centre_z), (0.02, 0.02, length * 0.55), TRIM)
+            box((side * width * 0.115, roof_top + 0.06, lad_mid), (0.02, 0.02, lad_len), TRIM)
         # The rotating amber beacon at the front of the ladder deck: a housing, a chrome base and a domed lens.
         beacon_z = roof_z0 + (roof_z1 - roof_z0) * 0.10
         beacon_r = max(0.022, min(roof_half * 0.30, width * 0.08))
         box((0.0, roof_top + 0.012, beacon_z), (beacon_r * 2.4, 0.024, beacon_r * 2.4), CHROME)
-        tube((0.0, roof_top + 0.024, beacon_z), (0.0, roof_top + 0.024 + beacon_r * 1.6, beacon_z), beacon_r,
+        # The lens starts 1 mm above the housing's top face: starting on the face itself, its cap ring's sides cut
+        # the housing (car_beacon_amber/car_chrome, turn 433).
+        tube((0.0, roof_top + 0.025, beacon_z), (0.0, roof_top + 0.025 + beacon_r * 1.6, beacon_z), beacon_r,
              BEACON_AMBER, sides=8, radius_end=beacon_r * 0.82)
         return
 
@@ -3089,12 +3098,18 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
                          bands[row], (side, 0.0, 0.0))
 
 
-def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0002):
+def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0002, zs=None, ys_extra=None):
     """A plaque on the flank that follows it: its outer face sits `proud` off the body at every grid point, its four
     skirts come down to `ground` above the body's own surface (no face inside the flank, so nothing cuts the paint;
-    a box pushed into the wall cut it, turn 398)."""
-    zs = (z - z_len * 0.5, z, z + z_len * 0.5)
-    ys = (y - y_len * 0.5, y + y_len * 0.5)
+    a box pushed into the wall cut it, turn 398).
+
+    `zs` / `ys_extra` add intermediate grid columns and rows (the body's own ring stations and polyline vertices):
+    on a strongly curved flank (the beetle's egg dome around its widest point) the two-row, three-column grid
+    chords 6 mm into the bulge otherwise (turn 433)."""
+    z_lo, z_hi = z - z_len * 0.5, z + z_len * 0.5
+    y_lo, y_hi = y - y_len * 0.5, y + y_len * 0.5
+    zs = sorted(set([z_lo, z, z_hi] + [q for q in (zs or ()) if z_lo + 1e-4 < q < z_hi - 1e-4]))
+    ys = sorted(set([y_lo, y_hi] + [q for q in (ys_extra or ()) if y_lo + 1e-4 < q < y_hi - 1e-4]))
     outer = [[V((side * (flank(zi, yi) + proud), yi, zi)) for yi in ys] for zi in zs]
     base = [[V((side * (flank(zi, yi) + ground), yi, zi)) for yi in ys] for zi in zs]
     for i in range(len(zs) - 1):
@@ -3358,7 +3373,7 @@ def add_wipers(points, material=TRIM, surface=None, warp=None):
             tube(a, b, r, material, sides=4, cap=True)
 
 
-def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6, top=None, bottom=None):
+def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=None, bottom=None):
     """The panel gaps at each side door's two ends: a slim dark line down the flank from the sill to the belt.
     The doors are faces of the body itself (there is no separate door panel to see), so the seam is what says where
     the door is — the art draws the same line."""
@@ -3664,6 +3679,15 @@ def build_beetle():
         return PAINT
 
     loft_dome(stations, body_material, arches, section_of=dome_section)
+    # The rings the loft really built: loft_dome inserts its arch-circle stations and clamps the sill inside an
+    # arch, so a part laid on the dome from `stations` alone can sit a millimetre or two inside the mesh.
+    dome_rings = []
+    for z_r, half_r, bot_r, top_r_, ts_r in arch_stations(stations, arches):
+        if arches:
+            low_r = arch_low_at(z_r, arches)
+            if low_r is not None and low_r > bot_r:
+                bot_r = min(low_r, top_r_ - 0.006)
+        dome_rings.append((z_r, half_r, bot_r, top_r_, ts_r))
 
     def beetle_section_of(station):
         return dome_section(station[1], station[2], station[3], station[4])
@@ -3772,18 +3796,60 @@ def build_beetle():
                 (0.014, body_h * 0.04, z1 - z0), TRIM)
 
     # Round headlights on the nose of each front fender, tail lamps on the rear fenders — kept inside the sprite's
-    # own silhouette, which is what the plan uv paints.
+    # own silhouette, which is what the plan uv paints. Both rest on the fender loft's own top (its seven stations
+    # interpolated, the same chords the mesh has): a lamp centred on the fender's mid height had half of its
+    # cylinder or box inside the fender and cut the paint (car_lamp/car_paint and car_lamp_rear/car_paint on the
+    # Bug and the Big Bug, turn 433).
+    def fender_mesh_top(z, axle_z, span_front, span_rear, top_frac):
+        zs_f = [axle_z - span_rear + (span_front + span_rear) * i / 6.0 for i in range(7)]
+        ys_f = []
+        for zf in zs_f:
+            along = (zf - axle_z) / (span_front if zf > axle_z else span_rear)
+            bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
+            ys_f.append(base + body_h * (top_frac - 0.10 * (1.0 - bump)))
+        if z <= zs_f[0]:
+            return ys_f[0]
+        if z >= zs_f[-1]:
+            return ys_f[-1]
+        for (za, ya), (zb, yb) in zip(zip(zs_f, ys_f), zip(zs_f[1:], ys_f[1:])):
+            if za <= z <= zb:
+                return lerp(ya, yb, (z - za) / max(1e-9, zb - za))
+        return ys_f[-1]
+
     lamp_r = max(0.020, width * 0.052)
     for side in (-1.0, 1.0):
         lz = z_front_wheel - front_to_nose * 0.62
         reach = max(half_width_at(z_front_wheel), 0.02) * 0.995
         lx = side * max(0.02, reach - lamp_r * 1.10)
-        ly = base + body_h * 0.44
-        tube((lx, ly, lz + lamp_r * 0.9), (lx, ly, lz - lamp_r * 1.0), lamp_r, LAMP, sides=8)
-        reach_r = max(half_width_at(z_rear_wheel), 0.02) * 0.995
-        rx = side * max(0.02, reach_r - lamp_r * 1.15)
+        z0_l, z1_l = lz + lamp_r * 0.9, lz - lamp_r * 1.0
+        # The lamp is bent through the fender's own stations: the fender's top is a kinked polyline (it climbs
+        # steeply to the nose) and a straight tube between the lamp's ends sagged 4-5 mm under the kink and cut
+        # the fender (turn 433). 1.2 mm clear of the top all the way along.
+        fender_zs = [z_front_wheel - front_to_nose + (front_to_cabin + front_to_nose) * i / 6.0 for i in range(7)]
+        lamp_zs = sorted(set([z0_l, z1_l] + [zf for zf in fender_zs if z1_l + 1e-4 < zf < z0_l - 1e-4]))
+        lamp_pts = []
+        for zf in lamp_zs:
+            # The lamp climbs the fender's slope (0.53 at the nose): a tube lifted by its radius *vertically* sits
+            # r·(1/cos θ − 1) inside the fender, so the lift is the radius times the slope's own length.
+            top_z = fender_mesh_top(zf, z_front_wheel, front_to_cabin, front_to_nose, 0.46)
+            slope = ((fender_mesh_top(zf + 1e-3, z_front_wheel, front_to_cabin, front_to_nose, 0.46)
+                      - fender_mesh_top(zf - 1e-3, z_front_wheel, front_to_cabin, front_to_nose, 0.46)) / 2e-3)
+            lamp_pts.append((lx, top_z + lamp_r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
+        poly_tube(lamp_pts, lamp_r, LAMP, sides=8)
+        # The tail lamp is a plaque on the body's own flank above the rear fender: a box on the fender's top sat
+        # inside the egg dome's side, which is wider there than the fender (car_lamp_rear/car_paint, turn 433).
+        # The flank is the dome's own loft polyline, not `dome_half_at_height`'s analytic arc — that runs up to
+        # 2 mm inside the egg's mesh at the shoulder and the plaque's skirt cut it on the Big Bug.
         rz = z_rear_wheel + rear_to_tail * 0.55
-        box((rx, base + body_h * 0.36, rz), (lamp_r * 1.0, lamp_r * 1.5, 0.020), LAMP_REAR)
+        top_r = max(fender_mesh_top(rz + dz, z_rear_wheel, rear_to_tail, rear_to_cabin, 0.40)
+                    for dz in (-0.012, 0.0, 0.012))
+        lamp_y = lamp_r * 1.5
+        z_cols = sorted(set([rz - 0.010, rz, rz + 0.010]
+                            + [r[0] for r in dome_rings if rz - 0.010 + 1e-4 < r[0] < rz + 0.010 - 1e-4]))
+        y_cols = [q[1] for zc in z_cols for q in wall_polyline(dome_rings, beetle_section_of, zc)]
+        add_flank_plate(lambda z, y: wall_x_at(wall_polyline(dome_rings, beetle_section_of, z), y), side, rz, 0.020,
+                        top_r + 0.0015 + lamp_y * 0.5, lamp_y, LAMP_REAR, proud=0.010, ground=0.0035,
+                        zs=z_cols, ys_extra=y_cols)
 
     # Bumpers: a slim bar at each end, at the height the nose and the tail hang at. Width, thickness and finish
     # come from the per-pixel bumper mask when the sprite has one.
@@ -5641,8 +5707,10 @@ def build_onebox(bus_style=True):
         glass_h = max(0.05, (win_top - belt) * 0.92)
         glass_y = (belt + win_top) * 0.5
         front_w = width * 0.74
-        box((0.0, glass_y, -(length * 0.5 + 0.002)), (front_w, glass_h, 0.010), GLASS)
-        box((0.0, glass_y, (length * 0.5 + 0.002)), (end_half_rear * 1.30, glass_h * 0.85, 0.010), GLASS)
+        # The panes stand 0.5 mm in front of the end caps: centred 2 mm past the end, half of each box was inside
+        # the body and its sides crossed the tapered nose/tail faces (car_glass/car_paint on the Train, turn 433).
+        box((0.0, glass_y, -(length * 0.5 + 0.0035)), (front_w, glass_h, 0.006), GLASS)
+        box((0.0, glass_y, (length * 0.5 + 0.0035)), (end_half_rear * 1.30, glass_h * 0.85, 0.006), GLASS)
         if (spec.get("glass") or {}).get("windscreen_split"):
             # The split windscreen's post on the upright screen (the train cab's: the sprite draws two panes with a
             # pillar between them, and the cab has no rake for the raked-screen post below to follow).
@@ -5706,8 +5774,10 @@ def build_onebox(bus_style=True):
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
         cy_f = max(base + car_height * 0.22, bar_top(bumper_bars, -1.0) + 0.032)
         cy_r = max(base + car_height * 0.22, bar_top(bumper_bars, 1.0) + 0.032)
-        box((0.0, cy_f, -(length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
-        box((0.0, cy_r, (length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
+        # The stubs start on the end planes: centred 3 cm out, the back centimetre of each box was inside the body
+        # and cut the end cap (car_paint/car_trim on the Train, turn 433).
+        box((0.0, cy_f, -(length * 0.5 + 0.0405)), (width * 0.22, 0.06, 0.08), TRIM)
+        box((0.0, cy_r, (length * 0.5 + 0.0405)), (width * 0.22, 0.06, 0.08), TRIM)
     elif kind == "buggy":
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
     else:
@@ -6246,8 +6316,12 @@ def build_cabbox():
         cannon_r = max(0.022, width * 0.072)
         tube((0.0, cannon_y, cannon_z), (0.0, cannon_y + cannon_r * 1.1, cannon_z), cannon_r, TURRET_PAINT,
              sides=10, radius_end=cannon_r * 0.86)
-        tube((0.0, cannon_y + cannon_r * 0.7, cannon_z), (0.0, cannon_y + cannon_r * 0.7,
-                                                          cannon_z - length * 0.30), cannon_r * 0.46, TURRET_CHROME,
+        # The nozzle leaves the base tube's outer wall (its axis ran from the base's centre line through the base
+        # tube's wall) and stops short of the beacon at the front of the deck (a 30 % nozzle reached z -0.34,
+        # straight through the amber dome at z -0.16): car_chrome_turret/car_paint_turret and
+        # car_beacon_amber/car_chrome_turret, turn 433.
+        tube((0.0, cannon_y + cannon_r * 0.7, cannon_z - cannon_r - 0.001), (0.0, cannon_y + cannon_r * 0.7,
+                                                          cannon_z - length * 0.16), cannon_r * 0.46, TURRET_CHROME,
              sides=8)
     else:
         add_roof_extras(cab_top, screen_end, cab_end, max(0.02, width * 0.35))

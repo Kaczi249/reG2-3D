@@ -678,3 +678,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   pools drawn 1.6 x via the 3D decal and the top-down overlay, LONGER BLOOD: pool particle life x2 then 40 s stain,
   FOOTPRINTS OFF/PLAYER/NPC/ALL), 1.2-5.0 block blood tracks; `port_PushKey` sets held key state (API `key` reaches
   the controls); pause options pages fit above the tabs again (closer help, BACK at the line step).
+- 433: beetle headlamp chain on the fender stations + tail lamp plaque on the dome flank (flank plate with body
+  grid rows/cols), Fire Truck ladder short of the amber lamps / cannon nozzle out of the base / beacon lens, Train
+  end panes and couplers off the end caps, door seams 3 mm proud (twisted loft cells); fleet 6 832 → 5 561.

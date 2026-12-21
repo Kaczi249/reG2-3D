@@ -14630,3 +14630,46 @@ branch), `blood_effects.cpp/.hpp` (footprint mode, pool lifetime, the 2D big poo
 - Pause -> OPTIONS -> GRAPHICS: `GORE` group with `KEEP BODIES  ON`, `BIGGER POOLS  0%` (slider), `LONGER BLOOD  ON`,
   `FOOTPRINTS  ALL`; the page fits above the tab grid at line step 12 (before the layout change its bottom was 24 px
   past `lowest`).
+
+## Turn 433 — the next four crossing cars: beetle lamps, the Fire Truck ladder and water cannon, the Train's end panes, door seams 3 mm proud
+
+The user: "okej, kontynuuj to co wiadomo" — the remaining top of the `--intersect` list, all in `build_car.py`:
+
+- **Beetle/Big Bug lamps (`build_beetle`).** The headlamp tube was a straight cylinder centred on the fender's mid
+  height, half inside the fender (`car_lamp/car_paint` 144 on the Bug, 76 on the Big Bug). It is now a `poly_tube`
+  through the fender's own seven stations (the top is a kinked polyline — the fender climbs steeply to the nose,
+  slope 0.53, and a straight axis sagged 4–5 mm under the kink), lifted by `lamp_r·√(1+slope²)` + 1.2 mm (a tube
+  lifted by its radius *vertically* sits `r(1/cos θ − 1)` inside a sloped fender). The tail lamp was a box on the
+  fender's top, which is inside the egg dome's side (the dome is wider there than the fender, so the lamp was buried
+  and cut the dome): now an `add_flank_plate` on the dome's own flank above the fender top, with the plate's grid
+  rows and columns from the loft's real rings (new `dome_rings`: `arch_stations` + the arch sill clamp, as
+  `loft_dome` builds them) and `add_flank_plate`'s new `zs` / `ys_extra` arguments; `proud=0.010`, `ground=0.0035`
+  clears the twisted loft cells (the mesh's inner diagonal bulges out of the bilinear patch by up to ~3 mm).
+  Bug 389 → 118, Big Bug 247 → 89.
+- **Fire Truck (`build_cabbox`, `add_roof_extras` style "fire").** The ladder box ran over the whole deck and through
+  the sprite's four amber deck lamps at z 0.64–0.87 (`car_chrome/car_lamp_rear` 173): it now spans 8–72 % of the
+  deck (`lad_z0`/`lad_z1`, rails moved in with it); the water cannon's nozzle started on the base tube's centre line
+  (through its wall, `car_chrome_turret/car_paint_turret` 29) and ran 30 % of the length straight through the beacon
+  at the deck's front (`car_beacon_amber/car_chrome_turret` 34) — it now leaves the base's outer wall and stops at
+  16 % of the length; the beacon lens starts 1 mm above its housing (`car_beacon_amber/car_chrome` 21). 324 → 88.
+  What is left there is the generic nose: the fallback front lamp domes (`width·size_frac` wide) overlap the generic
+  grille slab (`min(width·0.34, half_nose·1.30)`), `car_lamp/car_trim` 40 — a fix has to move one of the two
+  globally and was left for a turn of its own.
+- **Train / Train Cab (`build_onebox`).** The upright end panes for a zero-rake body were boxes centred 2 mm past
+  the end, so half of each pane sat inside the body and its sides cut the taper's nose/tail faces
+  (`car_glass/car_paint` 126 on the Train, 30 on the Train Cab): they are now 6 mm thick boxes standing 0.5 mm in
+  front of the end caps. The train coupler stubs were centred 3 cm out with 8 cm depth — their back centimetre was
+  inside the body and cut the end cap (`car_paint/car_trim` 72): they start on the end planes. Train 270 → 72,
+  Train Cab 226 → 44.
+- **Door seams (`add_door_seams`).** Offset `0.0008` → `0.0030`: a seam 0.8 mm off the bilinear flank was crossed by
+  the loft's own twisted cells (the inner-diagonal bulge, up to ~3 mm), `car_paint_door_N/car_trim` on the
+  limousines and the three-box cars. Stretch Limousine 213 → 129, Big Bug 139 → 89 (after the lamps), Bug 142 → 118,
+  Michelli Roadster 66 → 48, Schmidt 36 → 28; no car got worse (the wide-body seven that changed nothing stay at
+  their count).
+
+**Measured, all 83 models rebuilt (48 changed):** fleet crossings 6 832 → **5 561** (−1 271, −18.6 %); car_008
+389 → 118, car_017 324 → 88, car_038 247 → 89, car_059 270 → 72, car_060 226 → 44, car_032 213 → 129, car_036
+36 → 28; the top of the list is now car_067 / car_068 (both vans, 203: `glass/trim` 30, `bumper/trim` 24,
+`lamp/trim` 18, `paint/trim` 17, `glass_door_2/3/paint` 12 each), car_042 199, car_052 198. `carcheck.py` 83 cars
+0 flagged; overhangs 7/83 (same seven); `--symmetry` 1 383/500 751 (0.28 %); `test_build_car.py` passes on specs
+001, 032, 059.

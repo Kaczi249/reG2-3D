@@ -2475,7 +2475,16 @@ teardrop's mirror plaque stands on the canopy glass (`ground = 0.0026`); the bee
 edge (`pts[-2][0]`) like every other car — `wide=True` wrapped their edge down to the dome's widest point and the
 chord between the rounded-corner rows went inside the dome. The Schmidt's measured roof ornaments are skipped on the
 glass canopies (`MEASURED_SHAPES`), its hood ornaments too (they are the same headlamp blobs as `front_lamp`), and
-its twin exhausts leave from behind the diffuser and run under the tail cone's floor. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+its twin exhausts leave from behind the diffuser and run under the tail cone's floor. A part's own grid follows the
+body's real rings (turn 433): `add_flank_plate` takes `zs` / `ys_extra` columns and rows (the beetle tail lamp is a
+plaque on the egg dome's flank with the loft's own ring stations and polyline heights, `proud=0.010`,
+`ground=0.0035` over the twisted cells); the beetle headlamp is a `poly_tube` chained through the fender's seven
+stations, lifted by `r·√(1+slope²)` plus 1.2 mm (a tube lifted by its radius *vertically* sits `r(1/cos θ − 1)`
+inside a fender that slopes 0.53 to the nose); door seams stand 3 mm proud (`add_door_seams` offset 0.0008 → 0.0030)
+because a 0.8 mm strip is crossed by the loft's twisted-cell bulge; the one-box end panes sit 0.5 mm in front of the
+zero-rake end caps and the train couplers start on the end planes; the Fire Truck ladder spans 8–72 % of the deck
+(short of the amber deck lamps), its water cannon nozzle leaves the base tube's outer wall and stops at 16 % of the
+length, and its beacon lens starts 1 mm above the housing. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal
