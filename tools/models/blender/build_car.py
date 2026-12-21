@@ -1910,14 +1910,15 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
                 side = 1.0 if px >= 0 else -1.0
                 w = max(0.03, min(end_half_front * 0.40, width * size_frac))
                 cx = side * min(abs(px) / PIXELS_PER_CELL, max(0.02, end_half_front * 0.72 - w * 0.5))
-                cz = -(length * 0.5 + 0.012 - 0.016)
+                # The dome's base ring sits on the end plane: 4 mm behind it the ring and its sides cut the cap.
+                cz = -(length * 0.5)
                 lamp_dome((cx, lamp_y, cz), w, lamp_h, 0.024, LAMP, face=-1.0)
         else:
             for item in [b for b in spec.get("lamp_front", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]:
                 w = max(0.02, min(end_half_front * 0.60, item["w"] * cell_x))
                 cx = clamp(-width * 0.5 + item["x"] * cell_x, -(end_half_front * 0.80 - w * 0.5),
                            end_half_front * 0.80 - w * 0.5)
-                lamp_dome((cx, lamp_y, -(length * 0.5 - 0.004)), w, lamp_h, 0.020, LAMP, face=-1.0)
+                lamp_dome((cx, lamp_y, -(length * 0.5)), w, lamp_h, 0.020, LAMP, face=-1.0)
     if not rear_done:
         rear_lamps = [b for b in spec.get("lamp_rear", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]
         if rear_lamps:
@@ -1925,10 +1926,10 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
                 w = max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x))
                 cx = clamp(-width * 0.5 + item["x"] * cell_x, -(end_half_rear * 0.85 - w * 0.5),
                            end_half_rear * 0.85 - w * 0.5)
-                lamp_dome((cx, lamp_y, length * 0.5 - 0.004), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
+                lamp_dome((cx, lamp_y, length * 0.5), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
         else:
             for side in (-1.0, 1.0):
-                lamp_dome((side * end_half_rear * 0.62, lamp_y, length * 0.5 - 0.004),
+                lamp_dome((side * end_half_rear * 0.62, lamp_y, length * 0.5),
                           end_half_rear * 0.36, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0)
 
 
@@ -2041,7 +2042,9 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
     ring = []
     for z, x0, x1 in rows_out:
         if surface is not None:
-            row_bot = surface(z) - height * 0.25
+            # Rest on the lid instead of sinking a quarter of the height into it: the sunk bottom put the part's
+            # sides through the lid faces (the lamp/paint crossing class of the turn 391 audit, turn 397).
+            row_bot = surface(z) + 0.0004
             row_top = row_bot + height
         else:
             row_bot, row_top = y_bot, y_top
@@ -4015,7 +4018,8 @@ def build_threebox():
             return any(len(p.get("profile") or []) >= 2 for p in parts)
 
         if not measured_parts(True):
-            box((0.0, base + (belt - base) * 0.30, -(length * 0.5 - 0.004)),
+            # Back face on the end plane: 10 mm inside the body the box crossed the nose cap (turn 397).
+            box((0.0, base + (belt - base) * 0.30, -(length * 0.5 + 0.006)),
                 (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
         grec = PART_INFO.get("grille") or {}
         # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
@@ -4025,10 +4029,10 @@ def build_threebox():
             add_contour_part_sym(grec["profile"], base + (belt - base) * 0.42, gh, gm,
                                  half_override=end_half_front * 0.95, surface=tub_height)
         else:
-            box((0.0, base + (belt - base) * 0.52, -(length * 0.5 - 0.004)),
+            box((0.0, base + (belt - base) * 0.52, -(length * 0.5 + 0.006)),
                 (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
         if not measured_parts(False):
-            box((0.0, base + (belt - base) * 0.26, (length * 0.5 - 0.004)),
+            box((0.0, base + (belt - base) * 0.26, (length * 0.5 + 0.006)),
                 (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
@@ -4081,12 +4085,14 @@ def build_threebox():
         grille_bottom = base + (belt - base) * 0.16
         grille_h = max(0.02, grille_top - grille_bottom)
         grille_y = (grille_top + grille_bottom) * 0.5
-        box((0.0, grille_y, -(length * 0.5 - 0.007)), (width * 0.17, grille_h, 0.016), CHROME)
+        # The grille slab, its bars and the guards start on the end plane and stand out: centred behind it they
+        # crossed the rising bonnet's nose faces (car_chrome/car_paint, turn 397).
+        box((0.0, grille_y, -(length * 0.5 + 0.008)), (width * 0.17, grille_h, 0.016), CHROME)
         for bar in (-0.42, 0.0, 0.42):
-            box((bar * width * 0.17, grille_y, -(length * 0.5 - 0.013)),
+            box((bar * width * 0.17, grille_y, -(length * 0.5 + 0.020)),
                 (width * 0.020, grille_h * 0.90, 0.008), TRIM)
         for side in (-1.0, 1.0):
-            box((side * width * 0.23, base + (belt - base) * 0.34, -(length * 0.5 - 0.012)),
+            box((side * width * 0.23, base + (belt - base) * 0.34, -(length * 0.5 + 0.007)),
                 (0.016, (belt - base) * 0.62, 0.014), CHROME)
 
     # Fins, chrome spear, belt strip, door handles, mirrors.
