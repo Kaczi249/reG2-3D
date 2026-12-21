@@ -3788,6 +3788,233 @@ void ReadTrafficLampLook(const STexture* pTexture, float colour[3])
     }
 }
 
+// Which static level prop an object definition is drawn as: not a modelled prop, a plain model (the shrubs, the
+// traffic light housing, the crusher, the roadblock, the bollard), the gang phone booth, or the traffic light's
+// lit lens.
+enum StaticPropKind
+{
+    kPropNone = 0,
+    kPropModel = 1,
+    kPropPhone = 2,
+    kPropTrafficLamp = 3,
+};
+
+// A static map object's 3D model, from its definition index. A bush the player can be pushed through (`bush_11`) and
+// the one that moves when something hits it (`moving_bush_123`) become the two shrub shapes; every phone state (all
+// four gang colours, ringing or not, answered or dead) is the one phone booth model, `obj_0.glb`. A traffic light is
+// two objects: the post and housing (`traffic_light_hull_170` -> obj_170.glb) and the lit lens hanging 0.094 cells
+// toward the road (`traffic_light_lighting_255` -> obj_255.glb), whose sprite names the lens colour and which of the
+// head's three lenses is lit. -1 when the object is not one of the modelled props.
+int StaticPropModel(int objectIdx, int* pKind)
+{
+    const bool phone = IsPhoneObject(objectIdx);
+    int model = -1;
+    int kind = kPropNone;
+    if (objectIdx == objects::bush_11)
+    {
+        model = PortModels3D::FindBush(0);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::moving_bush_123)
+    {
+        model = PortModels3D::FindBush(1);
+        kind = kPropModel;
+    }
+    else if (phone)
+    {
+        model = PortModels3D::FindObject(0);
+        kind = kPropPhone;
+    }
+    else if (objectIdx == objects::traffic_light_hull_170)
+    {
+        model = PortModels3D::FindObject(170);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::traffic_light_lighting_255)
+    {
+        model = PortModels3D::FindObject(255);
+        kind = kPropTrafficLamp;
+    }
+    else if (objectIdx == objects::crusher_piston_142)
+    {
+        model = PortModels3D::FindObject(142);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::crusher_piston_base_150)
+    {
+        model = PortModels3D::FindObject(150);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::roadblock_21)
+    {
+        model = PortModels3D::FindObject(21);
+        kind = kPropModel;
+    }
+    else if (objectIdx == objects::bollard_2)
+    {
+        model = PortModels3D::FindObject(2);
+        kind = kPropModel;
+    }
+    if (pKind)
+    {
+        *pKind = kind;
+    }
+    return model;
+}
+
+// Places one modelled static prop from the live game object: the same model, variant, colours and glow the sprite
+// hook used to place, for every prop in the object pool.
+void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* pSpriteTexture, int objectIdx,
+                        int model, int kind)
+{
+    static const bool sVegDbg = getenv("REG2_3D_OBJDBG") != NULL;
+    if (sVegDbg)
+    {
+        static int sVegLogged;
+        if (sVegLogged < 8)
+        {
+            sVegLogged++;
+            fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
+                    kind == kPropPhone         ? "phone"
+                    : objectIdx == objects::traffic_light_hull_170   ? "traffic hull"
+                    : kind == kPropTrafficLamp   ? "traffic lamp"
+                    : objectIdx == objects::crusher_piston_142      ? "crusher piston"
+                    : objectIdx == objects::crusher_piston_base_150 ? "crusher base"
+                    : objectIdx == objects::roadblock_21            ? "roadblock"
+                    : objectIdx == objects::bollard_2               ? "bollard"
+                                                                    : "bush",
+                    model, ToF(p->mXy.x), ToF(p->mXy.y));
+        }
+    }
+    const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
+    if (kind == kPropTrafficLamp)
+    {
+        float colours[4][3];
+        float lamp[3];
+        ReadTrafficLampLook(pSpriteTexture, lamp);
+        for (int i = 0; i < 4; i++)
+        {
+            colours[i][0] = lamp[0];
+            colours[i][1] = lamp[1];
+            colours[i][2] = lamp[2];
+        }
+        // The sprite offset is the lens: 0 red, 1 green, 2 amber (TrafficLights.cpp). In the head's own frame the
+        // lenses run red-amber-green along local x; the game's rotation turns local x into the world as (cos, -sin).
+        const int offset = static_cast<int>(p->mTypeSpriteIdx - pObject->mDefinition->mBaseSpriteIdx);
+        const float lensX = offset == 0 ? -kTrafficLensPitch : (offset == 1 ? kTrafficLensPitch : 0.0f);
+        const float day = sSunDayWeight < 0.0f ? 0.0f : (sSunDayWeight > 1.0f ? 1.0f : sSunDayWeight);
+        // Always lit as the sprite is, and a full lamp after dark.
+        const float glow = 0.45f + 0.55f * (1.0f - day);
+        PortModels3DDraw::AddObject(model, ToF(p->mXy.x) + lensX * cosf(angle),
+                                    ToF(p->mXy.y) - lensX * sinf(angle), SpriteZ(p), 1.0f, angle, colours, glow);
+    }
+    else if (kind == kPropPhone)
+    {
+        float colours[4][3];
+        ReadPhoneLook(pSpriteTexture, colours);
+        // The phone rings in the game's own ringing definitions (the four clones of blue_phone_164, one per gang):
+        // only the handset lights up then, gently pulsing on the frame clock. Every other phone state and every other
+        // part of the booth stays unlit.
+        const bool ringing = objectIdx == objects::blue_phone_164 || objectIdx == objects::red_phone_177 ||
+                             objectIdx == objects::yellow_phone_179 || objectIdx == objects::green_phone_181;
+        const float glow = ringing ? 0.72f + 0.28f * sinf(static_cast<float>(sFramesDrawn) * 0.30f) : 0.0f;
+        static const bool sPhoneDbg = getenv("REG2_3D_PHONEDBG") != NULL;
+        if (sPhoneDbg)
+        {
+            static unsigned int sPhoneSeen[16];
+            static int sPhoneSeenCount;
+            const unsigned int key = (static_cast<unsigned int>(objectIdx) << 24) |
+                                     (static_cast<unsigned int>(p->mTypeSpriteIdx) << 8) |
+                                     (static_cast<unsigned int>(p->mPaletteType) << 4) |
+                                     static_cast<unsigned int>(p->mRemap);
+            bool seen = false;
+            for (int i = 0; i < sPhoneSeenCount; i++)
+            {
+                if (sPhoneSeen[i] == key)
+                {
+                    seen = true;
+                    break;
+                }
+            }
+            if (!seen && sPhoneSeenCount < 16)
+            {
+                sPhoneSeen[sPhoneSeenCount++] = key;
+                fprintf(stderr,
+                        "[phonedbg] object %d at %.2f,%.2f sprite %d palette %d remap %d: frame %.2f %.2f %.2f, "
+                        "handset %.2f %.2f %.2f, ringing %d glow %.2f\n",
+                        objectIdx, ToF(p->mXy.x), ToF(p->mXy.y), (int)p->mTypeSpriteIdx, (int)p->mPaletteType,
+                        (int)p->mRemap, colours[0][0], colours[0][1], colours[0][2], colours[3][0], colours[3][1],
+                        colours[3][2], ringing ? 1 : 0, glow);
+            }
+        }
+        PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle, colours, glow);
+    }
+    else
+    {
+        PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
+    }
+    sInstances++;
+}
+
+// The level's static props every frame, straight from the game's object pool: the sprite hook only sees the sprites
+// the game's own sprite grid draws, inside its view box (~10-60 cells, shrinking as the camera zooms in), so a phone
+// booth, a traffic light, a shrub, a bollard or the crusher popped in and out down the street while the trees and the
+// crane stood to the horizon. The pool holds every static prop of the level for as long as it exists (a destroyed one
+// is gone, a hit shrub becomes the moving bush, the phone state is its live definition), and the model pass culls it
+// by the view's own frustum and far plane. Cars and pedestrians are not taken from here: their range stays what the
+// game keeps in memory.
+void AddStaticObjectModels()
+{
+    if (PortModels3DDraw::SpritesInsteadOfModels() || !gObject_2C_Pool)
+    {
+        return;
+    }
+    const int poolCount = static_cast<int>(sizeof(gObject_2C_Pool->mPool) / sizeof(gObject_2C_Pool->mPool[0]));
+    static const bool sStaticDbg = getenv("REG2_3D_STATICDBG") != nullptr;
+    int added = 0;
+    int kindCounts[4] = {0};
+    for (int i = 0; i < poolCount; i++)
+    {
+        const Object& object = gObject_2C_Pool->mPool[i];
+        if (object.mId == 0 || !object.mSprite || !object.mDefinition)
+        {
+            continue;
+        }
+        const int objectIdx = object.mDefinition->mObjectIdx;
+        int kind = kPropNone;
+        const int model = StaticPropModel(objectIdx, &kind);
+        if (model < 0)
+        {
+            continue;
+        }
+        const Sprite* p = object.mSprite;
+        const STexture* pSpriteTexture = nullptr;
+        if ((kind == kPropPhone || kind == kPropTrafficLamp) && gTextureCache_15D8)
+        {
+            pSpriteTexture = gTextureCache_15D8->GetSpriteTexture(p->mSpriteTypeEnum, p->mTypeSpriteIdx,
+                                                                 p->mPaletteType, p->mRemap);
+        }
+        AddStaticPropModel(p, &object, pSpriteTexture, objectIdx, model, kind);
+        added++;
+        if (kind >= 0 && kind < 4)
+        {
+            kindCounts[kind]++;
+        }
+    }
+    if (sStaticDbg && (sFramesDrawn % 120) == 0)
+    {
+        fprintf(stderr, "[static] %d pool props added (plain %d, phone %d, traffic lamp %d) of %d pool entries", added,
+                kindCounts[kPropModel], kindCounts[kPropPhone], kindCounts[kPropTrafficLamp], poolCount);
+        if (gViewCamera)
+        {
+            fprintf(stderr, ", game view x %.1f..%.1f y %.1f..%.1f", gViewCamera->mViewBounds.mLeft.ToFloat(),
+                    gViewCamera->mViewBounds.mRight.ToFloat(), gViewCamera->mViewBounds.mTop.ToFloat(),
+                    gViewCamera->mViewBounds.mBottom.ToFloat());
+        }
+        fprintf(stderr, "\n");
+    }
+}
+
 // The share of a band's opaque pixels that is skin. The arm band of a pedestrian whose look is a T-shirt with bare
 // arms (the player's own) is all skin; the cloth sampler, which skips skin, has then nothing left to read there but
 // the edge of the shirt and painted his sleeves in the shirt's colour.
@@ -5957,13 +6184,9 @@ bool HideSprite(void* pSprite)
             }
         }
     }
-    // Vegetation, the gang phones and the traffic lights. A bush the player can be pushed through (`bush_11`) and the
-    // one that moves when something hits it (`moving_bush_123`) become the two shrub shapes; every phone state (all
-    // four gang colours, ringing or not, answered or dead) is the one phone booth model, `obj_0.glb`. A traffic light
-    // is two objects: the post and housing (`traffic_light_hull_170` -> obj_170.glb) and the lit lens hanging 0.094
-    // cells toward the road (`traffic_light_lighting_255` -> obj_255.glb), whose sprite names the lens colour and
-    // which of the head's three lenses is lit. The bush number is the model variant, the phone number the authored
-    // object slot, so the shapes stay interchangeable.
+    // Vegetation, the gang phones, the traffic lights and the other modelled static props: AddStaticObjectModels draws
+    // every one of them from the game's object pool each frame (to the view's far plane, not just inside the sprite
+    // grid's box), so this hook only hides the sprite here.
     if (Object* pObject = p->AsObject2C())
     {
         if (pObject->mDefinition)
@@ -5978,119 +6201,8 @@ bool HideSprite(void* pSprite)
                 sSpritesHidden++;
                 return true;
             }
-            const bool phone = IsPhoneObject(objectIdx);
-            const bool trafficHull = objectIdx == objects::traffic_light_hull_170;
-            const bool trafficLamp = objectIdx == objects::traffic_light_lighting_255;
-            // The car crusher's four pistons and their housings, and the roadblock at the stairs: top-down art only,
-            // the same shape in every frame, so a 3D prop stands in for the sprite.
-            const bool crusherPiston = objectIdx == objects::crusher_piston_142;
-            const bool crusherBase = objectIdx == objects::crusher_piston_base_150;
-            const bool roadblock = objectIdx == objects::roadblock_21;
-            const bool bollard = objectIdx == objects::bollard_2;
-            const int model = objectIdx == objects::bush_11             ? PortModels3D::FindBush(0)
-                              : objectIdx == objects::moving_bush_123 ? PortModels3D::FindBush(1)
-                              : phone                                 ? PortModels3D::FindObject(0)
-                              : trafficHull                           ? PortModels3D::FindObject(170)
-                              : trafficLamp                           ? PortModels3D::FindObject(255)
-                              : crusherPiston                         ? PortModels3D::FindObject(142)
-                              : crusherBase                           ? PortModels3D::FindObject(150)
-                              : roadblock                             ? PortModels3D::FindObject(21)
-                              : bollard                               ? PortModels3D::FindObject(2)
-                                                                      : -1;
-            if (model >= 0)
+            if (StaticPropModel(objectIdx, nullptr) >= 0)
             {
-                static const bool sVegDbg = getenv("REG2_3D_OBJDBG") != NULL;
-                if (sVegDbg)
-                {
-                    static int sVegLogged;
-                    if (sVegLogged < 8)
-                    {
-                        sVegLogged++;
-                        fprintf(stderr, "[objdbg] object %d drawn as %s model %d at %.1f %.1f\n", objectIdx,
-                                phone         ? "phone"
-                                : trafficHull ? "traffic hull"
-                                : trafficLamp ? "traffic lamp"
-                                : crusherPiston ? "crusher piston"
-                                : crusherBase ? "crusher base"
-                                : roadblock ? "roadblock"
-                                : bollard ? "bollard"
-                                              : "bush",
-                                model, ToF(p->mXy.x), ToF(p->mXy.y));
-                    }
-                }
-                const float angle = ToF(p->mRotation.rValue) * kAng16ToRadians;
-                if (trafficLamp)
-                {
-                    float colours[4][3];
-                    float lamp[3];
-                    ReadTrafficLampLook(pSpriteTexture, lamp);
-                    for (int i = 0; i < 4; i++)
-                    {
-                        colours[i][0] = lamp[0];
-                        colours[i][1] = lamp[1];
-                        colours[i][2] = lamp[2];
-                    }
-                    // The sprite offset is the lens: 0 red, 1 green, 2 amber (TrafficLights.cpp). In the head's own
-                    // frame the lenses run red-amber-green along local x; the game's rotation turns local x into the
-                    // world as (cos, -sin).
-                    const int offset = static_cast<int>(p->mTypeSpriteIdx - pObject->mDefinition->mBaseSpriteIdx);
-                    const float lensX = offset == 0 ? -kTrafficLensPitch : (offset == 1 ? kTrafficLensPitch : 0.0f);
-                    const float day = sSunDayWeight < 0.0f ? 0.0f : (sSunDayWeight > 1.0f ? 1.0f : sSunDayWeight);
-                    // Always lit as the sprite is, and a full lamp after dark.
-                    const float glow = 0.45f + 0.55f * (1.0f - day);
-                    PortModels3DDraw::AddObject(model, ToF(p->mXy.x) + lensX * cosf(angle),
-                                                ToF(p->mXy.y) - lensX * sinf(angle), SpriteZ(p), 1.0f, angle,
-                                                colours, glow);
-                }
-                else if (phone)
-                {
-                    float colours[4][3];
-                    ReadPhoneLook(pSpriteTexture, colours);
-                    // The phone rings in the game's own ringing definitions (the four clones of blue_phone_164, one
-                    // per gang): only the handset lights up then, gently pulsing on the frame clock. Every other
-                    // phone state and every other part of the booth stays unlit.
-                    const bool ringing = objectIdx == objects::blue_phone_164 || objectIdx == objects::red_phone_177 ||
-                                         objectIdx == objects::yellow_phone_179 ||
-                                         objectIdx == objects::green_phone_181;
-                    const float glow =
-                        ringing ? 0.72f + 0.28f * sinf(static_cast<float>(sFramesDrawn) * 0.30f) : 0.0f;
-                    static const bool sPhoneDbg = getenv("REG2_3D_PHONEDBG") != NULL;
-                    if (sPhoneDbg)
-                    {
-                        static unsigned int sPhoneSeen[16];
-                        static int sPhoneSeenCount;
-                        const unsigned int key = (static_cast<unsigned int>(objectIdx) << 24) |
-                                                 (static_cast<unsigned int>(p->mTypeSpriteIdx) << 8) |
-                                                 (static_cast<unsigned int>(p->mPaletteType) << 4) |
-                                                 static_cast<unsigned int>(p->mRemap);
-                        bool seen = false;
-                        for (int i = 0; i < sPhoneSeenCount; i++)
-                        {
-                            if (sPhoneSeen[i] == key)
-                            {
-                                seen = true;
-                                break;
-                            }
-                        }
-                        if (!seen && sPhoneSeenCount < 16)
-                        {
-                            sPhoneSeen[sPhoneSeenCount++] = key;
-                            fprintf(stderr,
-                                    "[phonedbg] object %d at %.2f,%.2f sprite %d palette %d remap %d: frame %.2f %.2f "
-                                    "%.2f, handset %.2f %.2f %.2f, ringing %d glow %.2f\n",
-                                    objectIdx, ToF(p->mXy.x), ToF(p->mXy.y), (int)p->mTypeSpriteIdx,
-                                    (int)p->mPaletteType, (int)p->mRemap, colours[0][0], colours[0][1], colours[0][2],
-                                    colours[3][0], colours[3][1], colours[3][2], ringing ? 1 : 0, glow);
-                        }
-                    }
-                    PortModels3DDraw::AddObject(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle,
-                                                colours, glow);
-                }
-                else
-                {
-                    PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
-                }
-                sInstances++;
                 sSpritesHidden++;
                 return true;
             }
@@ -7698,6 +7810,12 @@ void PresentTpp()
             {
                 continue;
             }
+            // The modelled static props (traffic lights, phones, shrubs, the crusher...) are drawn as their 3D models
+            // from the whole pool by AddStaticObjectModels; a billboard card here would sit on the model.
+            if (pObject->mDefinition && StaticPropModel(pObject->mDefinition->mObjectIdx, nullptr) >= 0)
+            {
+                continue;
+            }
             bool seen = false;
             for (size_t i = 0; i < sSpritesSeen.size(); i++)
             {
@@ -8263,6 +8381,7 @@ void PresentTpp()
     sProfLastEntry = profEntry;
     AddMapTreeModels();
     AddCraneArt();
+    AddStaticObjectModels();
     // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
     // this frame's shadow depth passes (the casters) and then its colour pass.
     PortPass3D::BeginModelCapture();
