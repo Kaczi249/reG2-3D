@@ -2495,7 +2495,10 @@ of its grid and refines the grid adaptively where the flank bends between column
 is cut at the first loft ring outside each wheel arch (a clamped arch ring slants its neighbour's faces down to the
 sill); a fallback rear lamp pair that would hit the number plate or its own twin becomes the corner pair, and a
 fallback front dome is kept `grille_half + w/2 + 4 mm` off the centre line (the generic grille slab's half width)
-(turn 440). A three-box trim strip (`flank_strip`) splits a
+(turn 440). A three-box measured boot detail or tail lamp rests on the higher of the tub lid and the cabin shell
+behind the measured rear window (`deck_surface` built from `cabin_wall_y`, +2.6 mm under the rear glass pane, +1.5 mm
+on the bare wall), and a trunk ornament starting under a rear-wedge pane (`deck_glass_edge`) is skipped as the art's
+band on the glass; the beetle running boards are a flank strip on the dome's own mesh polyline (turn 441). A three-box trim strip (`flank_strip`) splits a
 station interval while its chord is more than 0.25 mm off the mesh's cross-section at the middle, because
 `loft_quad`'s diagonal stands outside the bilinear patch in a twisted cell (turn 439); a fastback's `deck_surface`
 is its tail shell (`cabin_wall_y(z, 0)` behind `rear_window_base`) for the measured boot ornament and tail lamps,

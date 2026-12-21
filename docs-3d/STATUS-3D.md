@@ -14844,3 +14844,31 @@ worse; top of the list: car_032 120, car_008 118, car_028 99, car_034 96, car_04
 car_069 80, car_045 77, car_059 72, car_000 71, car_041 71. Triangles 565 954 → 567 506. `carcheck.py` 83 cars
 0 flagged; overhangs 7/83; `--symmetry` 1 388/519 461 (0.27 %); `test_build_car.py` passes on specs 032, 048, 042,
 003.
+
+## Turn 441 — the Meteor's boot on its own cabin tail, and the beetle running boards on the dome flank
+
+The user: "okej, kontynuuj" — the next crossings after turn 440 (fleet 2 196), in `build_car.py`:
+
+- **A measured boot ornament / tail lamp rests on the *higher* of the tub lid and the cabin shell, behind the
+  measured rear window.** On a saloon whose cabin loft runs a little past the sprite's rear window (the Meteor's
+  cabin ends at z 0.305 against a rear window at 0.273) the boot ornament laid on `tub_height` sat *inside* the
+  cabin's rear slope and cut its paint and its rear glass (`car_chrome/car_paint` 73, `car_chrome/car_glass` 16).
+  `build_threebox`'s `deck_surface` is now `max(tub_height(z), cabin_wall_y(z, 0) + lift)` behind `rear_window_base`
+  — `lift` 2.6 mm under the rear glass pane (the pane stands 2.2 mm over the wall) and 1.5 mm on the bare wall
+  (a 0.4 mm slab grazed the crowned wall's top line between its rows). On a rear-wedge car (the sprite's panes run on
+  to an apex row) the pane reaches `rear_wedge_z`; a measured trunk ornament that starts under that pane is the
+  art's bright band on the glass, not a boot piece, and is skipped (new `deck_glass_edge` global). Meteor 93 → **4**.
+- **Beetle running boards follow the dome's own mesh flank.** They were a box at one half width across the whole
+  span between the fenders; now an `add_flank_plate` strip on the dome loft's polyline
+  (`wall_x_at(wall_polyline(dome_rings, beetle_section_of, z), y)`) with the loft's ring stations and polyline rows.
+  The analytic `dome_half_at` read 2–3 mm off the mesh and cut the door paint on the Bug and the Big Bug when
+  tried first, so the mesh's own polyline is used.
+
+**Measured, all 83 models rebuilt (6 changed):** fleet crossings 2 196 → **2 074** (−122); car_048 93 → 4; top of the
+list unchanged: car_032 120, car_008 118, car_028 99, car_034 96, car_038 89, car_017 88, car_069 80, car_045 77,
+car_059 72, car_041 71, car_019 61, car_011 58; 25 cars at zero. `carcheck.py` 83 cars 0 flagged; overhangs 7/83;
+`--symmetry` 1 388/519 825 (0.27 %); `test_build_car.py` passes on specs 048, 008, 038.
+
+Next (noted while tracing): the Bug's remaining `car_paint/car_trim` 70 is the arch liner drum crossing the *fender*
+loft — `loft_dome`'s arch cut still drops whole faces instead of clipping them to the circle the way `loft()` does,
+so the fender's staircase edge reaches inside the drum's radius.

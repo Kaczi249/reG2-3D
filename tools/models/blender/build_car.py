@@ -574,6 +574,10 @@ dome_half_at_height = None
 # a bonnet vent or ornament has to rest on the panel the plan measured, not on the belt line, which is a tenth of the
 # body above the crowned bonnet and left those details floating (or sunk) on every car that had them.
 deck_surface = None
+# Where the rear glass pane ends behind the cabin when it runs on to the sprite's apex row (`rear_wedge` of the
+# three-box builder): a measured boot ornament that starts under that pane is the bright reflection band the art
+# draws on the glass, not a boot ornament (the Meteor, turn 441).
+deck_glass_edge = None
 # Top of the side glass and the half width the cabin's flank stands at (None: the glass sits on the body's own flank,
 # as it does on a van or a truck cab). The door panels read both for their windows.
 window_top = None
@@ -2822,6 +2826,13 @@ def add_measured_details(roof_height):
             # A tractor has no boot: the area behind the cab is the bare frame, and a measured boot ornament hung
             # 14 cm above the fifth wheel in the air (turn 407).
             continue
+        if panel == "trunk" and rec.get("kind") == "ornament" and deck_glass_edge is not None \
+                and len(rec.get("profile") or []) >= 2:
+            rows = [float(q[0]) for q in rec["profile"] if len(q) >= 3]
+            if rows and -length * 0.5 + min(rows) * length < deck_glass_edge:
+                # The art's bright band on the rear glass (the pane runs on to its apex row): the panel's real
+                # boot is behind the pane (the Meteor, turn 441).
+                continue
         if panel == "trunk" and (spec.get("shape") or {}).get("body") == "hypercar":
             # The hypercar's tail is the sinking teardrop cone, not a flat boot: the measured boot ornament hung
             # in the air over the tail deck, which has already dropped several centimetres by those rows.
@@ -3780,6 +3791,10 @@ def build_beetle():
     def beetle_section_of(station):
         return dome_section(station[1], station[2], station[3], station[4])
 
+    def flank(z, y):
+        end_lift = (abs(z) / (length * 0.5)) ** 3 * body_h * 0.10
+        return dome_half_at(half_at(z), base + end_lift, top_at(z), top_scale, y)
+
     def beetle_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
         taper = band_half_at(half_frac, half_front, half_rear, (z - z0) / span)
@@ -3875,13 +3890,17 @@ def build_beetle():
     for side in (-1.0, 1.0):
         fender(z_front_wheel, front_to_cabin, front_to_nose, 0.46, side)
         fender(z_rear_wheel, rear_to_tail, rear_to_cabin, 0.40, side)
-    # Running boards between the fenders.
+    # Running boards between the fenders: a strip on the body's own flank (a box at one half width cut the
+    # tapering dome — car_paint/car_trim on the Bug and the Big Bug, turn 441).
     for side in (-1.0, 1.0):
         z0 = z_front_wheel + front_to_cabin
         z1 = z_rear_wheel - rear_to_cabin
         if z1 > z0 + 0.02:
-            box((side * (half_at((z0 + z1) * 0.5) + 0.002), base + body_h * 0.14, (z0 + z1) * 0.5),
-                (0.014, body_h * 0.04, z1 - z0), TRIM)
+            zc = (z0 + z1) * 0.5
+            rb_ys = [q[1] for zz in (zc,) for q in wall_polyline(dome_rings, beetle_section_of, zz)]
+            add_flank_plate(lambda z, y: wall_x_at(wall_polyline(dome_rings, beetle_section_of, z), y),
+                            side, zc, z1 - z0, base + body_h * 0.14, body_h * 0.04, TRIM,
+                            proud=0.006, ground=0.0002, zs=[r[0] for r in (dome_rings or ())], ys_extra=rb_ys)
 
     # Round headlights on the nose of each front fender, tail lamps on the rear fenders — kept inside the sprite's
     # own silhouette, which is what the plan uv paints. Both rest on the fender loft's own top (its seven stations
@@ -3954,10 +3973,6 @@ def build_beetle():
         material = bumper_finish(rec)
         curved_bumper(z_sign, half_end, base + body_h * 0.18, bar_h, 0.022, material)
         beetle_bars[z_sign] = (base + body_h * 0.18, bar_h)
-
-    def flank(z, y):
-        end_lift = (abs(z) / (length * 0.5)) ** 3 * body_h * 0.10
-        return dome_half_at(half_at(z), base + end_lift, top_at(z), top_scale, y)
 
     globals()["WHEEL_FLANK"] = flank
     globals()["WHEEL_RADIUS_SCALE"] = 1.0
@@ -4035,8 +4050,9 @@ def build_threebox():
     def tub_height(z):
         return tub_top((z - z_first) / (z_last - z_first))
 
-    global deck_surface
+    global deck_surface, deck_glass_edge
     deck_surface = tub_height
+    deck_glass_edge = None
 
     # The hypercar's teardrop does not stop at the rear screen: from the end of the canopy's barrel (sprite row 58)
     # to the end of the car the tail narrows and sinks — a cone instead of a flat deck with a spike on it. The plan
@@ -5015,16 +5031,30 @@ def build_threebox():
         def cabin_wall_x(z, y):
             return wall_x_at(wall_polyline(greenhouse, cabin_section_of, z), y)
 
-        if fastback:
-            # The fastback's boot is the tail of the greenhouse shell, not the tub's lid that lies under it: a
-            # measured boot ornament or tail lamp resting on `tub_height` sat *inside* the sloping tail and cut it
-            # (car_lamp_rear/car_paint and car_chrome/car_paint on the A-Type, turn 439).
-            def fastback_deck_y(z):
-                if z >= rear_window_base:
-                    return cabin_wall_y(z, 0.0)
-                return tub_height(z)
+        # The measured boot/trunk details and tail lamps rest on the body's own top at the centre line: the tub's
+        # lid where the body is the tub, the cabin's shell where the cabin stands above it. A fastback's boot is the
+        # tail of the greenhouse all the way down (the tub's lid lies under it: car_lamp_rear/car_paint and
+        # car_chrome/car_paint on the A-Type, turn 439), and on any saloon whose cabin runs a little past the
+        # measured rear window the boot lies on that slope too (the Meteor's trunk ornament sat on the tub's lid
+        # inside the cabin's rear slope and cut its paint and its rear glass, turn 441).
+        cab_z0, cab_z1 = greenhouse[0][0], greenhouse[-1][0]
 
-            deck_surface = fastback_deck_y
+        # Where the rear glass pane ends: at the measured band, or at the apex row the sprite's panes run on to
+        # (`rear_wedge`): under the pane the glass stands 2.2 mm over the cabin wall, so a detail whose first rows
+        # still reach under it rests on the glass, and behind the pane on the wall (1.5 mm over the crowned wall's
+        # top line, which bends between the stations — the Meteor's trunk ornament, turn 441).
+        rear_glass_end = rear_wedge_z if rear_wedge else rear_window_base
+        if rear_wedge:
+            deck_glass_edge = rear_glass_end
+
+        def deck_y(z):
+            tub_y = tub_height(z)
+            if z >= rear_window_base and cab_z0 - 1e-6 <= z <= cab_z1 + 1e-6:
+                lift = 0.0026 if z <= rear_glass_end else 0.0015
+                return max(tub_y, cabin_wall_y(z, 0.0) + lift)
+            return tub_y
+
+        deck_surface = deck_y
 
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
     # one), lying on the screen's own rake from the cowl to where the glass stops.

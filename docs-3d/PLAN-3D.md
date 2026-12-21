@@ -698,3 +698,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 440: `add_flank_plate` draws every grid row and refines its z/y grid adaptively; three-box interior cut at the
   arch rings; fallback rear lamps use the corner pair when they hit the plate or each other; fallback front domes
   kept clear of the grille slab; fleet 2 540 → 2 196 (25 cars clean).
+- 441: three-box `deck_surface` = max(tub lid, cabin shell + 2.6 mm under the rear glass / 1.5 mm on the wall) behind
+  the measured rear window, and a trunk ornament starting under the rear-wedge pane is skipped (Meteor 93 → 4);
+  beetle running boards on the dome's own mesh flank; fleet 2 196 → 2 074.
