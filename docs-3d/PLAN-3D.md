@@ -603,3 +603,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 416: animated pick-up sprites back — car-sheet mode's early return in `UploadSpriteTextures` skipped the sprite's
   own texture (`mId`) that the billboard/flame/depth-card passes sample; the base upload now runs before the sheet
   return, only rim/end/class are skipped and the car tier loop records `mScale` directly in sheet mode.
+- 416: the vest off the shoulders — rolled hem and chest edge (nothing inside the shirt), shoulder straps wrapped on
+  the shirt surface over its shoulder shelf (`shirt_surface`/`shirt_normal`/`shoulder_strap`, 3 columns), collar
+  tightened onto the shelf, placket/buttons flat under the vest; short sleeve's turned hem wraps the sleeve's end
+  (the skin showed through a 2 mm slot at the cuff); peds 10638 tris.
+- 417: bumper attachments off the bar's volume — `poly_tube` overriders on the D-section's own normals, rub strip
+  cut at their footprint, `bar_top()`-aware plates/exhausts/grilles/nose lamps, medicar dagmars as forward bullets,
+  `arch_liner` an arc clipped to the body's ends/underside and the hole's 18-gon, `door_interior` clamped to the
+  body's length; fleet crossings 11 999 -> 8 769.

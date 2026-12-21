@@ -942,10 +942,13 @@ box((0.0, pelvis[1] + 0.017, -(0.0354 * girth + 0.0024)), (0.0150, 0.0120, 0.003
 # the trousers and a sole under each shoe. All of it is a millimetre or two of geometry on top of the body lofts.
 # The collar is the hair hood's own arc, reused: rings about the neck from the back round to the throat, open across
 # the front, so the neck shows in the opening the way an open collar leaves it.
+# The collar stands on the shirt's shoulder shelf and hugs the neck: the old one (radius 0.0318·girth at the base,
+# its first ring 2.5 mm under the shelf) flared out over the shoulder and took the whole space the vest's straps
+# need beside the neck.
 hood([
-    (0.2980, 0.0298 * girth),
-    (0.3050, 0.0286 * girth),
-    (0.3125, 0.0252 * girth),
+    (torso[1] + 0.0715, 0.0268 * girth),
+    (torso[1] + 0.0790, 0.0254 * girth),
+    (torso[1] + 0.0855, 0.0224 * girth),
 ], SHIRT, "Chest", t0=0.66, t1=5.62, sides=14, crown=False)
 # The two collar points lying on the chest either side of the opening.
 for sx in (1.0, -1.0):
@@ -962,11 +965,13 @@ placket = [
     (0.2332, 0.0068),
     (0.2165, 0.0064),
 ]
-loft([(Vector((0.0, y, -(torso_section(y)[1] - 0.0015) * girth)), r * girth, 1.55, 0.42) for y, r in placket],
+loft([(Vector((0.0, y, -(torso_section(y)[1] - 0.0020) * girth)), r * girth, 1.55, 0.42) for y, r in placket],
      SHIRT, torso_weights, sides=8)
+# The buttons sit on the placket, about 2 mm proud of the shirt: less, and the vest (VEST_SLACK below) does not
+# cover them and they turn up in the middle of the carrier; more, and they are a second row on top of the shirt.
 for y in (0.2865, 0.2700, 0.2535, 0.2380):
-    sphere((0.0, y, -(torso_section(y)[1] + 0.0004) * girth), 0.0052, BUCKLE, torso_weights(y), rings=3, sides=8,
-           scale=(1.0, 1.0, 0.40))
+    sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUCKLE, torso_weights(y), rings=3, sides=8,
+           scale=(1.0, 1.0, 0.22))
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     sh = p("UpperArm" + side)
@@ -1015,8 +1020,11 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0121 * girth),
     ], SLEEVE_LONG, arm_w, sides=10, depth=0.92)
 
-    # The short sleeve: the shoulder cap and half the upper arm, with a hem turned at its end; the forearm is the arm
-    # itself. (The hero render: a T-shirt sleeve ends just above the elbow.)
+    # The short sleeve: the shoulder cap and half the upper arm, with a hem turned back at its end; the forearm is
+    # the arm itself. (The hero render: a T-shirt sleeve ends just above the elbow.) The turned hem is a fold that
+    # starts a couple of millimetres *above* the sleeve's end and a shade wider, so it wraps the sleeve's end: the
+    # old hem began 2 mm below the end of the sleeve and only 0.4 mm wider, and the ring of slot left all round the
+    # arm showed the skin through — a green band between the sleeve and its cuff.
     cuff_y = sh[1] - (sh[1] - el[1]) * 0.56
     sphere((sh[0], sh[1], 0.0), 0.0138 * girth, SLEEVE_SHORT, "UpperArm" + side, rings=5, sides=10,
            scale=(1.00, 0.88, 0.98))
@@ -1024,11 +1032,12 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0128 * girth),
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
         (Vector((sh[0], cuff_y + 0.008, 0.0)), 0.0142 * girth),
-    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
+    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
-        (Vector((sh[0], cuff_y + 0.006, 0.0)), 0.0146 * girth),
-        (Vector((sh[0], cuff_y, 0.0)), 0.0152 * girth),
-        (Vector((sh[0], cuff_y - 0.005, 0.0)), 0.0136 * girth),
+        (Vector((sh[0], cuff_y + 0.010, 0.0)), 0.0150 * girth),
+        (Vector((sh[0], cuff_y + 0.003, 0.0)), 0.0158 * girth),
+        (Vector((sh[0], cuff_y - 0.003, 0.0)), 0.0150 * girth),
+        (Vector((sh[0], cuff_y - 0.007, 0.0)), 0.0134 * girth),
     ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
 
     loft([
@@ -1089,54 +1098,118 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     box((ankle[0], ankle[1] - 0.019, -0.019), (0.0252, 0.0033, 0.058), SOLE, "Foot" + side)
 
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
-# A shell over the shirt torso, from just above the waistband to the shoulder line: both ends tuck into the shirt, so
-# the hem and the throat stay the shirt's and the vest reads as a layer on the body and not as a second torso.
-# Every ring takes the shirt's own blended spine weights at its height (torso_weights — Spine at the waist, Spine2,
-# Spine3, Chest above the shoulder line): the vest then twists and leans with the shirt under it instead of staying
-# rigid on the chest while the shirt turns out through it on a walk. The extra rings at the shirt's own bone seams
-# (waist, waist + 0.014) keep the vest's surface bending where the shirt's does.
-def vest_ring(y, slack=0.0012, shrink=1.0):
-    """A vest ring a millimetre and a bit off the shirt at height y: the vest is the shirt's own silhouette with a
-    layer on it, so it can never stand wider than the shoulder sleeves that hang beside it."""
+# A shell over the shirt torso, from just above the waistband to the chest: its hem and its chest edge are rolled in
+# onto the shirt, so the whole surface is visible against the shirt (the old hem ring and collar line were hidden
+# inside the shirt, and the straight top ring crossed the shirt's shoulder shelf). The shoulder straps are separate
+# pads laid on the shirt's own shoulder surface (shoulder_strap below): over the shelf, between the collar and the
+# sleeve, and they come out from under the vest's chest edge. Every ring takes the shirt's own blended spine weights
+# at its height (torso_weights — Spine at the waist, Spine2, Spine3, Chest above the shoulder line): the vest then
+# twists and leans with the shirt under it. The vest stands VEST_SLACK off the shirt everywhere, which is more than
+# the placket (1 mm) and the buttons (2 mm) the shirt carries under it.
+VEST_SLACK = 0.0026
+
+
+def vest_ring(y, slack=VEST_SLACK, shrink=1.0):
+    """A vest ring `slack` off the shirt at height y: the vest is the shirt's own silhouette with a layer on it, so
+    it can never stand wider than the shoulder sleeves that hang beside it."""
     hx, hz = torso_section(y)
     return (hx * shrink + slack, y, hz * shrink + slack)
 
 
 vest_rings = [
-    vest_ring(waist - 0.016, -0.0020, 0.995),   # hem tucked under the shirt
-    vest_ring(waist - 0.010, 0.0008),
-    vest_ring(waist, 0.0012),
-    vest_ring(waist + 0.008, 0.0012),
-    vest_ring(waist + 0.016, 0.0012),
-    vest_ring(waist + 0.032, 0.0012),
-    vest_ring(waist + 0.046, 0.0012),
-    vest_ring(torso[1] + 0.052, 0.0010),
-    vest_ring(torso[1] + 0.063, -0.0048, 0.955),  # collar line tucked into the shirt
+    vest_ring(waist - 0.016, 0.0004, 0.980),     # hem, rolled in onto the shirt
+    vest_ring(waist - 0.012),
+    vest_ring(waist),
+    vest_ring(waist + 0.007),
+    vest_ring(waist + 0.014),                    # the shirt's own bone seam, kept so the vest bends with it
+    vest_ring(torso[1] + 0.026),
+    vest_ring(torso[1] + 0.042),
+    vest_ring(torso[1] + 0.050),
+    vest_ring(torso[1] + 0.052, 0.0004, 0.970),  # chest edge, rolled in onto the shirt
 ]
 body(vest_rings, VEST, torso_weights, cap=False)
-# The shoulder straps: a flattened tube from the chest, over the shoulder, down the back, following the vest's own
-# front and back at their heights so they lie on it instead of cutting through it.
+
+
+def shirt_surface(x, y, front):
+    """A point on the shirt's side surface at (x, height y): the loft's own ellipse section there."""
+    hx, hz = torso_section(y)
+    hx, hz = hx * girth, hz * girth
+    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
+    z = hz * math.sqrt(max(0.0, 1.0 - t * t))
+    return Vector((x, y, -z if front else z))
+
+
+def shirt_normal(x, y, z):
+    """The shirt's outward normal at (x, y, z) on its surface: the ellipse's gradient, the height's slope included."""
+    hx, hz = (v * girth for v in torso_section(y))
+    hx0, hz0 = torso_section(y - 0.0015)
+    hx1, hz1 = torso_section(y + 0.0015)
+    dxh = (hx1 - hx0) * girth / 0.003
+    dzh = (hz1 - hz0) * girth / 0.003
+    n = Vector((2.0 * x / (hx * hx),
+                -2.0 * x * x * dxh / (hx ** 3) - 2.0 * z * z * dzh / (hz ** 3),
+                2.0 * z / (hz * hz)))
+    return n.normalized() if n.length > 1e-9 else Vector((0.0, 0.0, -1.0))
+
+
+def shoulder_strap(xc, half_w, lift, edge_lift, sink):
+    """A padded shoulder strap: a band laid column by column on the shirt's own surface, up the chest, over the
+    shirt's shoulder shelf (the loft's top ring) and down the back. Every point of the band is lifted off that
+    surface along its normal, so the strap wraps the shoulder instead of cutting through it; the old loft was a
+    straight tube at one height and the shirt's shoulder shelf swallowed it whole. `lift` is the band's height on
+    its centre column and `edge_lift` on its two edges (a padded strap is crowned). The two ends stop 2 mm under the
+    vest's chest edge, inside its surface, so the strap comes out from under the vest and has no loose end."""
+    xs = [xc - half_w, xc, xc + half_w]
+    lifts = [edge_lift, lift, edge_lift]
+    y_top = torso[1] + 0.072        # the shirt's shoulder shelf: the last ring of SHIRT_PROFILE
+    y_edge = torso[1] + 0.050       # just under the vest's chest edge
+    side = [y_edge, y_edge + 0.008, y_edge + 0.014, y_top - 0.006, y_top - 0.0008]
+    stations = [('side', y, True) for y in side] + [('top', t) for t in (-1.0, -0.5, 0.0, 0.5, 1.0)] + \
+               [('side', y, False) for y in reversed(side)]
+    rows = []
+    for i, station in enumerate(stations):
+        end = 0.35 if i in (0, len(stations) - 1) else 1.0
+        row = []
+        for j, x in enumerate(xs):
+            if station[0] == 'side':
+                _, y, front = station
+                p = shirt_surface(x, y, front)
+                n = shirt_normal(x, y, p.z)
+            else:
+                hx, hz = (v * girth for v in torso_section(y_top))
+                zt = hz * math.sqrt(max(0.0, 1.0 - (x / max(hx, 1e-9)) ** 2))
+                p = Vector((x, y_top, station[1] * zt))
+                n = Vector((0.0, 1.0, 0.0))
+            row.append((p, n, end))
+        rows.append(row)
+    outer = [[vert(p + n * (lifts[j] * end), torso_weights(p.y)) for j, (p, n, end) in enumerate(row)]
+             for row in rows]
+    inner = [[vert(p - n * sink, torso_weights(p.y)) for p, n, _end in (row[0], row[-1])] for row in rows]
+    for i in range(len(rows) - 1):
+        for j in range(len(xs) - 1):
+            n_out = (rows[i][j][1] + rows[i][j + 1][1] + rows[i + 1][j][1] + rows[i + 1][j + 1][1]).normalized()
+            face([outer[i][j], outer[i][j + 1], outer[i + 1][j + 1], outer[i + 1][j]], VEST_STRAP, n_out)
+        face([outer[i][0], outer[i + 1][0], inner[i + 1][0], inner[i][0]], VEST_STRAP, Vector((-1.0, 0.0, 0.0)))
+        face([outer[i][-1], inner[i][-1], inner[i + 1][-1], outer[i + 1][-1]], VEST_STRAP,
+             Vector((1.0, 0.0, 0.0)))
+
+
+# The straps run beside the collar (0.0268·girth at its base) and inside the shoulder shelf's rim (0.0442·girth).
 for sx in (1.0, -1.0):
-    _sf = torso_section(torso[1] + 0.050)[1] + 0.0012
-    _sb = torso_section(torso[1] + 0.054)[1] + 0.0012
-    loft([
-        (Vector((sx * 0.029 * girth, torso[1] + 0.050, -_sf * girth)), 0.0070 * girth),
-        (Vector((sx * 0.030 * girth, torso[1] + 0.062, -0.008 * girth)), 0.0072 * girth),
-        (Vector((sx * 0.030 * girth, torso[1] + 0.063, 0.012 * girth)), 0.0072 * girth),
-        (Vector((sx * 0.029 * girth, torso[1] + 0.054, _sb * girth)), 0.0070 * girth),
-    ], VEST_STRAP, "Chest", sides=8, width=1.9, depth=0.50)
+    shoulder_strap(sx * 0.0358 * girth, 0.0054 * girth, 0.0036 * girth, 0.0028 * girth, 0.0006 * girth)
 # The magazine pouches across the belly and the two chest pouches, standing proud of the vest's front.
 for px_ in (-0.020, 0.0, 0.020):
     _vy = waist + 0.014
-    box((px_ * girth, _vy, -((torso_section(_vy)[1] + 0.0012) * girth + 0.0036)), (0.019, 0.034, 0.010),
+    box((px_ * girth, _vy, -((torso_section(_vy)[1] + VEST_SLACK) * girth + 0.0036)), (0.019, 0.034, 0.010),
         VEST_POUCH, torso_weights(_vy))
 for px_ in (-0.026, 0.026):
     _vy = waist + 0.040
-    box((px_ * girth, _vy, -((torso_section(_vy)[1] + 0.0012) * girth + 0.0036)), (0.024, 0.022, 0.010),
+    box((px_ * girth, _vy, -((torso_section(_vy)[1] + VEST_SLACK) * girth + 0.0036)), (0.024, 0.022, 0.010),
         VEST_POUCH, torso_weights(_vy))
-# The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height.
-for wy in (0.245, 0.262, 0.279):
-    box((0.0, wy, (torso_section(wy)[1] + 0.0012) * girth + 0.0004), (0.044 * girth, 0.009, 0.004),
+# The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height, the
+# highest just under the vest's chest edge.
+for wy in (0.242, 0.258, 0.274):
+    box((0.0, wy, (torso_section(wy)[1] + VEST_SLACK) * girth + 0.0004), (0.044 * girth, 0.009, 0.004),
         VEST_STRAP, torso_weights(wy))
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------

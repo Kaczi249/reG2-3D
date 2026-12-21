@@ -13848,3 +13848,84 @@ still drew them.
   - after: default sheet mode draws all three pick-up billboards (health heart + two weapon pick-ups) at the same
     size/position as the `CARSHEET=0` run; `REG2_3D_SPRITES=1` also shows the player's and peds' sprite billboards
     again; 103 models, 591 757 triangles, 0 failed, clean quit.
+
+## Turn 416 — the vest off the shoulders (rolled edges, straps wrapped on the shoulder), the short sleeve's hem
+
+Report: the vest still digs into the shoulders and its geometry is hidden; also the rolled short sleeves have a gap in
+the shirt. Both in `tools/models/blender/build_ped.py`; three ped GLBs rebuilt; verified in the game.
+
+- **Why it dug in and what was hidden.** The vest's rings ran to `torso + 0.063` with the last ring tucked
+  `-4.8 mm` into the shirt and its top rings sat *behind* the shirt's shoulder shelf (the shirt ring at
+  `torso + 0.062` is `0.0504` wide, the vest's top ring `0.0427` — the shirt's shoulder swallows the vest's top and
+  its collar line). Measured in the t415 model: `ped_vest` reached y 0.2915 with x half 0.0416 inside the shirt's
+  0.0504, and `ped_vest_strap` spanned y 0.291..0.299 at z ±0.013 — entirely inside the shirt (the shoulder shelf's
+  top ring is y 0.3005). The two strap lofts were also straight tubes at y `torso + 0.062`..`0.063`, i.e. *inside* the
+  shirt's shoulder shelf, whatever their radius.
+- **The vest is now a shell with rolled edges**: rings from the hem (`waist - 0.016`, rolled in: slack 0.0004,
+  shrink 0.980) to the chest (`torso + 0.050` at `VEST_SLACK = 0.0026`, the top rolled in at `torso + 0.052`, slack
+  0.0004, shrink 0.970). Nothing is tucked inside the shirt any more; the vest stops just under the sleeve balls
+  (their bottom is y 0.2837, the chest edge 0.2785 → 0.2805). The placket lies 1.0 mm proud (inset 0.0020) and the
+  buttons ~2.1 mm (centre `shirt + 0.0010·girth`, z scale 0.22): both under the vest's 2.6 mm — at 2.5 mm the button
+  came up through the carrier as a second row of gold discs.
+- **The shoulder straps are wrapped on the shirt's own surface** (`shirt_surface(x, y, front)` — the shirt loft's
+  ellipse section; `shirt_normal(x, y, z)` — its gradient including the height slope; `shoulder_strap(xc, half_w,
+  lift, edge_lift, sink)`): 3 columns (centre `lift 0.0036·girth`, edges `0.0028·girth`), 13 stations from the chest
+  up to the shelf and over it to the back, each lifted along the local normal, side walls closing down `0.0006·girth`
+  into the shirt. Centre `x = ±0.0358·girth`, half width `0.0054·girth` — between the collar (`0.0268·girth` base)
+  and the shelf's rim (`0.0442·girth`). The ends stop 2 mm under the vest's chest edge at 35 % lift, inside its
+  surface, so each strap comes out from under the vest's edge with no loose end. The collar is tightened (0.0298 →
+  0.0268 · girth at the base) and stands on the shelf at `torso + 0.0715` (its old first ring was 2.5 mm under the
+  shelf) to leave the straps their room beside the neck. Pouches and the back webbing (Moved to 0.242 / 0.258 / 0.274,
+  the old top band at 0.279 stuck out above the new chest edge) all read `VEST_SLACK`.
+- **The rolled short sleeve had a slot all round the arm.** The sleeve's upper loft ended at `cuff_y + 0.008` (radius
+  0.0142·girth) and the turned hem began at `cuff_y + 0.006` (0.0146·girth): two separate capped tubes 2 mm apart,
+  the lower only 0.4 mm wider, so the skin arm (0.0130·girth there) showed between them as a green band all round
+  the sleeve. The hem is now a fold that starts **above** the sleeve's end and a shade wider — `cuff_y + 0.010`
+  (0.0150·girth), `cuff_y + 0.003` (0.0158), `cuff_y - 0.003` (0.0150), `cuff_y - 0.007` (0.0134) — wrapping the
+  sleeve's end (sleeve `cap=(True, False)`: its start disc stays, the end is inside the cuff).
+- **Measured.** Ped GLBs 10638 tris (+116: the strap is a wrapped 3-column band now, 260 vs 164 tris, the sleeve loses
+  its two hidden caps), 42 materials, 0 degenerate, 0 inverted; the new depth 0.099 (the vest stands 2.6-2.7 mm off
+  the shirt). Renders: straps on the shoulders in idle / walk / run / gun, no skin between sleeve and cuff on all
+  three builds (girth 0.95 / 1.05 / 1.00), plain long-sleeve outfit unchanged. Hidden Linux run (API 4618,
+  `TESTMODEL=158 TESTPED=25`): `[models3d] 103 models, 592105 triangles, 0 failed`, screenshots — the vest stops at
+  the chest with both straps over the shoulders and the shirt at the neck, shoulders and sleeves.
+
+## Turn 417 — the bumper bars stop cutting the body (overriders, rub strip, plates, exhausts, arch liners)
+
+Report: the geometry audit's biggest remaining classes were all bumper pairs — `car_bumper/car_chrome` 1 455,
+`car_bumper/car_lamp` 1 166, `car_bumper/car_trim` 828. Every one of them was a piece bolted to the bar built as a
+box or a straight tube and poked through it.
+
+- **The chrome overriders cut the D-section bar and the strip.** `add_front_bumper_details` built each guard as a
+  `tube()` from the bulge's bottom to the bar's top line at the end plane, so the rings went through the bar and
+  the rubber strip at both ends. New `poly_tube()` bends one tube through a chain of points: the guard's chain
+  follows the ellipse's own normal at five heights (`dy` -0.32 ... +0.42*bar_h, offset `guard_r + 1.6 mm`) and then
+  stands upright with its axis one guard radius plus that clearance *in front of* the end plane (a ring centred on
+  the plane reached `guard_r` into the nose — the Spritzer's chrome/trim, car_019 chrome/paint). The face part
+  stops below the bar's top edge: past `f = 1` the clamp threw the ring onto the end plane.
+- **The rubber strip ran through the guards and the bar's face.** Segments are cut at the guards' footprint
+  (`extra_gaps` also carries the medicar's dagmars) and the strip's back sits on the bulge (`z_at(xm, 0.0034,
+  0)`) — its 6 mm slab used to sink 1 mm into the curved face, and the whole segment straddling a guard stayed.
+- **Plates, exhausts, grilles and nose lamps stood inside the bar.** `add_plate(..., clear_above=)` lifts a plate
+  so its bottom is 3 mm above the bar's top; `add_simple_bumpers` now returns `{z_sign: (bar_y, bar_h)}` with
+  `bar_top()`; `add_exhaust(..., bumper=)` starts the pipe on the bar's outermost face over its own y span (or
+  skips a hidden pipe); `add_front_grille(..., clear_above=)` stands the cab-over truck's grille slab above a tall
+  front bar and `build_cabbox` raises its fallback nose lamps the same way; the two hidden fallback lamp-bar boxes
+  in `build_threebox` are gone. The medicar's dagmars are forward bullets on the bar's bulge (an upright post on
+  that van's 103 mm bar cut the bar's top face and the cab front).
+- **Arch liners, mud flaps, couplers and the cargo interior cut the bar ends.** `arch_liner` is an arc in angle
+  space: it stops at the body's end planes and at `body_bottom_at` (new `LOFT_RINGS`, the lowest underside any loft
+  left — a drum that ran below it rose through the rounded nose bottom and stuck out of the shoulder above the
+  arch), its facets sit on the arch hole's own 18-gon (`ARCH_HOLE_SIDES`; its own angles crossed the body's cut
+  chords) and its outboard ring follows `half_width_at(z)` where the nose has tapered. Clamping the ring's z
+  instead pulled the lip inside the tyre's circle (trim/tyre). `arch_lip_faces` clips its angles to the body ends,
+  `add_mud_flaps` stops at the end plane, the train's couplers stand above the bar (`bar_top`), and `door_interior`
+  clamps its box to the body's length (the tram's measured door span ran past the nose into the bar).
+
+**Measured.** 83 models rebuilt. `carcheck` **83/0**, overhangs **7/83** (the same seven cars), `--intersect` fleet
+**11 999 -> 8 769** (-3 230): bumper/chrome 1 455 -> 68 (the medicar pair), bumper/lamp 1 166 -> 11, bumper/trim
+828 -> 245, bumper/paint 35 -> 0, bumper/lamp_rear 66 -> 44, chrome/trim 419 -> 367, glass/trim 549 -> 312,
+paint/trim 1 915 -> 1 819, lamp/paint 464 -> 483, glass/paint unchanged at 1 155. Single cars: car_019 143 -> 71,
+car_045 180 -> 77, car_001 150 -> 73, car_007 150 -> 18, car_034 209 -> 126, car_039 191 -> 101, car_011 277 -> 185.
+Per-car totals were compared with HEAD for all 83 models: one car grew (car_069 179 -> 184, +5 paint/trim at the
+pickup's cargo box corner).

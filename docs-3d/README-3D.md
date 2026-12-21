@@ -874,6 +874,22 @@ one tube in the crease. The seam is **per face shape** — `ped_seam_f0..2` (the
 `_f<N>` suffix, `modelsheet` colours it `ped_seam`) — because the shared `ped_hair` seam of all three shapes left the
 widest shape's seam sticking out past the narrower shape's lip corners as a dark whisker.
 
+**Vest, straps and the rolled sleeve (turn 416).** The vest's chest edge sits at `torso + 0.052` (just under the
+sleeve balls) and the carrier is the shirt plus `VEST_SLACK = 0.0026` at every ring; both edges roll in onto the
+shirt (`0.0004` slack, `0.980`/`0.970` shrink) instead of tucking rings inside it — the old hem ring and collar line
+were hidden in the shirt and the straight top ring crossed the shirt's shoulder shelf. The shirt's placket now lies
+`1 mm` proud (inset `0.0020`) and the buttons `~2.1 mm` (z scale 0.22), both under the vest's 2.6 mm, so neither turns
+up through the carrier. The shoulder straps are `shoulder_strap()`: a band wrapped column by column on the shirt's
+own surface (`shirt_surface` / `shirt_normal` — the ellipse section and its gradient), up the chest, over the shirt's
+shoulder shelf (its top ring at `torso + 0.072`), down the back; 3 columns, `lift` `0.0036·girth` on the centre and
+`0.0028·girth` on the edges, both ends stop inside the vest 2 mm below its chest edge so they come out from under
+it. Centre `0.0358·girth`, half width `0.0054·girth`: beside the collar (`0.0268·girth` at its base, tightened from
+`0.0298`, now standing on the shelf instead of 2.5 mm under it) and inside the shelf's rim (`0.0442·girth`). Pouches
+and the back webbing (now at 0.242 / 0.258 / 0.274) read `VEST_SLACK`. The short sleeve's turned hem is a fold that
+starts 2 mm **above** the sleeve's end and `0.8·girth` mm wider (`cuff_y + 0.010`, `0.0150→0.0158→0.0150→0.0134`
+girth, sleeve end `cap=(True, False)`), wrapping the sleeve's end: before, the hem began 2 mm below the sleeve's end
+and only 0.4 mm wider and the slot left all round the arm showed the skin.
+
 **Faces, hair and the silhouette (turn 414).** The "cross-eyed" face was the socket, not the eye: the skull's
 ellipse curves forward towards the nose, so an eye set into a Gaussian/curved recess had its inner half buried in
 skin and the pupil read as looking inwards. `sculpt_offset` now cuts a **flat-bottomed orbital recess** (an `orbit`
@@ -2326,6 +2342,15 @@ instead of overlapping (turn 408). The Tank's track beam takes a material functi
 TYRE band on its side wall at the road-wheel height, TRIM frame), its hull is one loft with a `section_of` keel
 between the beams (`extra_levels` just under and over the track tops) and its turret fittings are placed off the
 frustum's radius `cone_r(y)` and the hull's own top `hull_top_y(z)` (turn 409).
+The bumper bar's attachments are placed off the bar itself (turn 417): `add_simple_bumpers` returns
+`{z_sign: (bar_y, bar_h)}` and `bar_top()` reads its top edge, so plates (`add_plate(..., clear_above=)`), exhausts
+(`add_exhaust(..., bumper=)`), the cab-over grille (`add_front_grille(..., clear_above=)`) and the truck's nose
+lamps stand above or on the bar's bulge instead of inside it; `poly_tube(chain, ...)` bends one tube through a
+chain of points and the chrome overriders follow the D-section's own ellipse normals, with the rubber strip cut at
+their footprint (`add_front_bumper_details(..., extra_gaps=)`). The wheel-well drum (`arch_liner`) is an arc in
+angle space — clipped to the body's end planes and its underside (`body_bottom_at`, the lowest `LOFT_RINGS` bottom),
+its facets on the arch hole's own `ARCH_HOLE_SIDES` 18-gon — and `door_interior` clamps its cargo box to the body's
+length.
 The cabin is a glasshouse, not a dome (turn 415): `greenhouse_section` rises from the body's shoulder with an eased
 tumblehome and a small rail radius onto a flat roof, and the roof slab is `roof_share = clamp(roof_width·1.40, 0.62,
 0.76)` of the body's width (turn 387 had taken the sprite's lit roof band — 0.45-0.50 — for the whole roof and made
