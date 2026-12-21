@@ -545,3 +545,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 405: camera on ramps/stairs — `BoomGroundRise` samples the ground along the boom (no per-cell pitch step, dt-based
   easing), `BoomTerrainLift` + lifted `Clearance` keep the boom from collapsing on ramp/stair landings; measured
   bil 7°/26°/45° ramps: max dPitch 0.02 rad/frame, boom constant, lift ~0.
+- 406: gang respect bars redrawn for the NEW HUD only (`DrawGangRespectSa` in `port/src/hud_sa.cpp`): smooth bars in
+  the gang's sampled colour, 40/80 marks, mission dashes, crisp plus/minus; classic bars skipped under NEW.

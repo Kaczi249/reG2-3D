@@ -3600,7 +3600,13 @@ void Hud::DrawGui()
         {
             mWantedLevel.DrawWantedLevel();
         }
-        mGangRespectBars.DrawGangRespectBars();
+        // reG2-3D: with HUD STYLE NEW the new HUD draws the gang respect bars (smooth bars, port/src/hud_sa.cpp).
+#if defined(GTA2_PORT_SDL)
+        if (!saHud)
+#endif
+        {
+            mGangRespectBars.DrawGangRespectBars();
+        }
         // reG2-3D: with HUD STYLE NEW the new HUD draws health, the zone and the car name.
         if (!saHud)
         {

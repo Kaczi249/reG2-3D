@@ -13262,3 +13262,19 @@ and the rest of the body), and hand the results to the agent for evaluation.
     0.990 / 0.990 / 1.903 / 1.991 — walls still shorten the boom.
   - Modified view pitch on the 45° descent (pitch -0.3 / +0.2): boom 0.78 constant, max dPitch 0.020.
   - FPS 143–146 throughout.
+
+## Turn 406 — gang respect bars redrawn for the NEW HUD
+
+- **`port/src/hud_sa.cpp`**: new `DrawGangRespectSa` (SDL build) draws the gang respect bars at the top left of the HUD
+  safe area, one row per gang (`gGangPool_CA8`, 24 px rows from y 12): the gang emblem (`user_6` sprite 64..70 by
+  `mArrowColour`), a 62x7 bar with a 1.5 px black border and a centre divider, positive respect filling rightwards and
+  negative leftwards, tick marks at 40 and 80 on both sides, the mission respect dashes under the bar (green at 0,
+  yellow at 40, red at 80, dim until reached) and a crisp white plus/minus sign with a black outline right of the bar.
+- **Colours from the game's art**: `EnsureGangColours` samples the brightest opaque pixel of the gang's segment sprite
+  (`user_6` 71..77, green/purple/teal/blue/yellow/orange/red) as the fill, trough = that colour at 32 %, plus a 16 %
+  white band along the fill's top; cached per `gGtx_0x106C`.
+- **Classic untouched**: `Source/Hud.cpp` skips `mGangRespectBars.DrawGangRespectBars()` only under NEW on the SDL
+  build (`reG2-3D` marker); the classic HUD and the DirectX build keep the original sprite bars.
+- **Verified** in hidden Linux bil runs (API 4601): NEW draws the three smooth bars with their emblems and markers
+  (empty troughs at respect 0); with temporary forced respect 65 / -35 / 92 (removed) the fills ran right, left and
+  almost full with the 40/80 marks and the lit mission dashes; a CLASSIC run still shows the original sprite bars.
