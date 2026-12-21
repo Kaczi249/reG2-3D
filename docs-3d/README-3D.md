@@ -2490,7 +2490,12 @@ panes take `box_used` / `dome_rings` / `cab_used`, not the plain station list); 
 follows the loft's screen surface at the pane's shares plus the loft's stations (the analytic `body_top` smoothstep
 runs under the mesh's chords); the van tail's seam starts 3 mm above the bumper bar and the rear window clears the
 belt bar, the handles and the seam (`add_plate` `standoff` keeps the LAMP plate in front of the seam); the mud flap
-takes the flank's widest point over its own height range and length. A three-box trim strip (`flank_strip`) splits a
+takes the flank's widest point over its own height range and length. A flank plaque (`add_flank_plate`) draws every row
+of its grid and refines the grid adaptively where the flank bends between columns or rows; the three-box interior box
+is cut at the first loft ring outside each wheel arch (a clamped arch ring slants its neighbour's faces down to the
+sill); a fallback rear lamp pair that would hit the number plate or its own twin becomes the corner pair, and a
+fallback front dome is kept `grille_half + w/2 + 4 mm` off the centre line (the generic grille slab's half width)
+(turn 440). A three-box trim strip (`flank_strip`) splits a
 station interval while its chord is more than 0.25 mm off the mesh's cross-section at the middle, because
 `loft_quad`'s diagonal stands outside the bilinear patch in a twisted cell (turn 439); a fastback's `deck_surface`
 is its tail shell (`cabin_wall_y(z, 0)` behind `rear_window_base`) for the measured boot ornament and tail lamps,

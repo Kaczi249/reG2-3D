@@ -14811,3 +14811,36 @@ have none; the top of the list is car_032 129 (`paint/trim` 73), car_048 125 (`c
 car_045 77, car_052 73, car_059 72. Triangles 557 030 → 565 954 (the adaptive strip columns and the extra glass
 ring columns of turn 437). `carcheck.py` 83 cars 0 flagged; overhangs 7/83 (same seven); `--symmetry`
 1 388/517 041 (0.27 %); `test_build_car.py` passes on specs 001, 005, 042, 032, 069.
+
+## Turn 440 — plaque grids refined and multi-row, the interior cut at the arches, fallback lamps kept off the plate and the grille
+
+The user: "okej, zrób dalszy przebieg po autach, dążymy do jak najlepszej możliwej jakości" — the crossing pass after
+turn 439 (fleet 2 540), all in `build_car.py`:
+
+- **`add_flank_plate` only drew a two-row grid.** The outer face and the two z-end skirts indexed `ys[0]` and
+  `ys[1]`, so the `ys_extra` rows added in turn 433 (the beetle tail lamp) were silently dropped and the plaque was a
+  thin strip; and the grid had three columns and two rows however the flank bent between them (the Stretch
+  Limousine's door handles on a station kink cut the door paint, `car_paint_door_N/car_trim`). The face loops over
+  every row now and the grid is refined **adaptively** in z and then y: an interval is split while the flank at its
+  middle is more than 0.25 mm off the chord of its ends (depth 3).
+- **The three-box interior box ran through the arch-clipped faces.** It was one box over the whole door span; inside a
+  wheel arch the loft ring is clipped from below (its sill lifted to the arch circle, 4 cm on the Stretch Limousine)
+  and the cell beside a clamped ring slants down to the sill, so the box's flat bottom and its ends crossed those
+  faces (car_032 33 pairs). It is now built per piece, cut at the first loft ring outside each arch circle
+  (`tub_used`), each piece clamped on its own span. car_032 129 → 120, car_028 116 → 99, car_001 65 → 54.
+- **Fallback rear lamp domes at the tail centre crossed the number plate and each other.** Where the sprite's rear
+  blobs sit near the centre line (the Meteor's first blob is at -0.005 of a 0.5 m body, mirrored to ±0.045 at 0.094
+  wide) `lamp_pair` put both domes over the plate (`car_lamp/car_lamp_rear` 90 on the Meteor, Furore GT, Rumbler).
+  When the pair overlaps the plate's footprint or its own twin, the ordinary corner pair is used instead (the same
+  fallback as a car without blobs). Meteor 125 → 93, Furore GT 40 → 4, Rumbler 34 → 12.
+- **Fallback front lamp domes ran through the generic grille slab.** `add_front_grille` draws
+  `min(width·0.34, half_nose·1.30)` wide (or the three-box box at `width·0.30`); a dome closer to the centre line
+  than that crossed it (`car_lamp/car_trim` 292, the Pacifier 50 and the Fire Truck 40 among them). Each fallback
+  front dome is pushed out to `grille_half + w/2 + 4 mm` (still clamped inside the nose span). Pacifier 113 → 42,
+  SWAT Van 73 → 51, Karma Bus 36 → 23.
+
+**Measured, all 83 models rebuilt:** fleet crossings 2 540 → **2 196** (−344, −13.5 %), 25 cars at zero, no car
+worse; top of the list: car_032 120, car_008 118, car_028 99, car_034 96, car_048 93, car_038 89, car_017 88,
+car_069 80, car_045 77, car_059 72, car_000 71, car_041 71. Triangles 565 954 → 567 506. `carcheck.py` 83 cars
+0 flagged; overhangs 7/83; `--symmetry` 1 388/519 461 (0.27 %); `test_build_car.py` passes on specs 032, 048, 042,
+003.

@@ -695,3 +695,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`cabin_wall_y`) for measured boot ornaments and tail lamps, A-Type front strip gaps at its chrome guards,
   measured hood ornaments skipped when they are the headlamp band and mirror-pair ornaments built once; fleet
   3 758 → 2 540 (23 cars clean).
+- 440: `add_flank_plate` draws every grid row and refines its z/y grid adaptively; three-box interior cut at the
+  arch rings; fallback rear lamps use the corner pair when they hit the plate or each other; fallback front domes
+  kept clear of the grille slab; fleet 2 540 → 2 196 (25 cars clean).

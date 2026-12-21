@@ -2425,6 +2425,17 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
 
     if not front_done:
         front_lamps = [entry for entry in lamp_px if entry[0]]
+        # The generic grille slab in front of the nose (add_front_grille: min(width*0.34, half_nose*1.30) wide, or
+        # the three-box box at width*0.30): a fallback dome closer to the centre line than that ran through the
+        # grille (car_lamp/car_trim on the Pacifier and the Fire Truck, turn 440).
+        grille_half = max(min(width * 0.34, end_half_front * 1.30) * 0.5, width * 0.15)
+
+        def clear_of_grille(cx, w, limit):
+            need = grille_half + w * 0.5 + 0.004
+            if abs(cx) < need:
+                cx = math.copysign(min(need, limit), cx if cx != 0.0 else 1.0)
+            return cx
+
         # A lamp is a box on a rounded corner: what is on the sprite's corner pixel sits at the widest part of the
         # nose, where the body has already started to round off. The lamp is placed and sized so that its outer end
         # stays inside the flank it is bolted to, or it reads as a light floating beside the car.
@@ -2433,21 +2444,33 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
             span_x = max(0.02, end_half_front * 0.72 - w * 0.5)
             for cx, _w in lamp_pair([(px / PIXELS_PER_CELL, w) for _found, px, _py in front_lamps]):
                 # The dome's base ring sits on the end plane: 4 mm behind it the ring and its sides cut the cap.
+                cx = clear_of_grille(cx, w, span_x)
                 lamp_dome((clamp(cx, -span_x, span_x), lamp_y, -(length * 0.5)), w, lamp_h, 0.024, LAMP, face=-1.0)
         else:
             lamps = [(-width * 0.5 + item["x"] * cell_x,
                       max(0.02, min(end_half_front * 0.60, item["w"] * cell_x)))
                      for item in [b for b in spec.get("lamp_front", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]]
             for cx, w in lamp_pair(lamps):
+                cx = clear_of_grille(cx, w, end_half_front * 0.80 - w * 0.5)
                 cx = clamp(cx, -(end_half_front * 0.80 - w * 0.5), end_half_front * 0.80 - w * 0.5)
                 lamp_dome((cx, lamp_y, -(length * 0.5)), w, lamp_h, 0.020, LAMP, face=-1.0)
     if not rear_done:
         rear_lamps = [b for b in spec.get("lamp_rear", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]
-        if rear_lamps:
-            lamps = [(-width * 0.5 + item["x"] * cell_x, max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x)))
-                     for item in rear_lamps]
-            for cx, w in lamp_pair(lamps):
-                cx = clamp(cx, -(end_half_rear * 0.85 - w * 0.5), end_half_rear * 0.85 - w * 0.5)
+        plate_half = min(width * 0.24, 0.11) * 0.5 + 0.004
+        pairs = []
+        for cx, w in lamp_pair(
+                [(-width * 0.5 + item["x"] * cell_x, max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x)))
+                 for item in rear_lamps]) if rear_lamps else []:
+            pairs.append((clamp(cx, -(end_half_rear * 0.85 - w * 0.5), end_half_rear * 0.85 - w * 0.5), w))
+        # The fallback domes stand at the tail centre where the sprite's blobs sit, but the number plate is there
+        # too: a measured blob near the centre line (the Meteor's is at -0.005 of a 0.5 m body, mirrored to ±0.045
+        # at 0.094 wide) put both domes over the plate and through each other (car_lamp/car_lamp_rear, turn 440).
+        # In that case the ordinary corner pair is used instead.
+        clear = all(abs(cx) - w * 0.5 > plate_half for cx, w in pairs) and \
+            all(abs(cx - cx2) > (w + w2) * 0.5 + 0.002 for i, (cx, w) in enumerate(pairs)
+                for cx2, w2 in pairs[i + 1:])
+        if pairs and clear:
+            for cx, w in pairs:
                 lamp_dome((cx, lamp_y, length * 0.5), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
         else:
             for side in (-1.0, 1.0):
@@ -3142,15 +3165,41 @@ def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, grou
     y_lo, y_hi = y - y_len * 0.5, y + y_len * 0.5
     zs = sorted(set([z_lo, z, z_hi] + [q for q in (zs or ()) if z_lo + 1e-4 < q < z_hi - 1e-4]))
     ys = sorted(set([y_lo, y_hi] + [q for q in (ys_extra or ()) if y_lo + 1e-4 < q < y_hi - 1e-4]))
+
+    def refine(vals, cross, depth=3, tol=0.00025):
+        out = [vals[0]]
+
+        def emit(a, b, d):
+            if d < depth:
+                mid = (a + b) * 0.5
+                dev = max(abs(flank(mid, q) - (flank(a, q) + flank(b, q)) * 0.5) for q in cross)
+                if dev > tol:
+                    emit(a, mid, d + 1)
+                    emit(mid, b, d + 1)
+                    return
+            out.append(b)
+
+        for ca, cb in zip(vals, vals[1:]):
+            emit(ca, cb, 0)
+        return out
+
+    # The plaque's own grid is refined where the flank bends between its columns or rows (a station kink, the
+    # arch's clipped rings, a taper): a single chord there dipped into the paint (door handles and seams on the
+    # Stretch Limousine, turn 440).
+    zs = refine(zs, ys)
+    ys = refine(ys, zs)
     outer = [[V((side * (flank(zi, yi) + proud), yi, zi)) for yi in ys] for zi in zs]
     base = [[V((side * (flank(zi, yi) + ground), yi, zi)) for yi in ys] for zi in zs]
     for i in range(len(zs) - 1):
-        add_face([outer[i][0], outer[i + 1][0], outer[i + 1][1], outer[i][1]], material, (side, 0.0, 0.0), False)
+        for j in range(len(ys) - 1):
+            add_face([outer[i][j], outer[i + 1][j], outer[i + 1][j + 1], outer[i][j + 1]], material,
+                     (side, 0.0, 0.0), False)
         # the two long skirts (bottom and top edge) down to the body
         add_face([outer[i][0], outer[i + 1][0], base[i + 1][0], base[i][0]], material, (0.0, -1.0, 0.0), False)
-        add_face([outer[i][1], outer[i + 1][1], base[i + 1][1], base[i][1]], material, (0.0, 1.0, 0.0), False)
+        add_face([outer[i][-1], outer[i + 1][-1], base[i + 1][-1], base[i][-1]], material, (0.0, 1.0, 0.0), False)
     for j, outward in ((0, (0.0, 0.0, -1.0)), (len(zs) - 1, (0.0, 0.0, 1.0))):
-        add_face([outer[j][0], outer[j][1], base[j][1], base[j][0]], material, outward, False)
+        for k in range(len(ys) - 1):
+            add_face([outer[j][k], outer[j][k + 1], base[j][k + 1], base[j][k]], material, outward, False)
 
 
 def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, segs=8, zs=None, poly=None,
@@ -4171,34 +4220,57 @@ def build_threebox():
             box((0.0, (bottom + box_top) * 0.5, (door_z0 + door_z1) * 0.5),
                 (max(0.04, half_lim * 2.0), box_top - bottom, max(0.05, door_z1 - door_z0)), TRIM)
         else:
-            inner_half = interior_half(
-                max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80,
-                door_z0, door_z1)
-            inner_h = max(0.03, (belt - base) * 0.86)
-            inner_y = base + (belt - base) * 0.50
-            # The box's top must stay under the body's lid and inside its shoulder: cut to the belt line the top
-            # face went straight through the bonnet/boot lid at the sides (the biggest paint/trim crossing class of
-            # the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width clamped to
-            # the body there.
-            inner_bottom = inner_y - inner_h * 0.5
-            # 2 cm under the lid: at 8 mm the box's top edge still grazed the tub's lid faces (the flat top at the
-            # same height — the last paint/trim crossings of the clamped box, turn 394).
-            lid = min(tub_h(lerp(door_z0, door_z1, k / 8.0)) -
-                      TUB_CROWN * (tub_h(lerp(door_z0, door_z1, k / 8.0)) - base) for k in range(9)) - 0.020
-            if inner_y + inner_h * 0.5 > lid:
-                inner_h = max(0.03, lid - inner_bottom)
-                inner_y = inner_bottom + inner_h * 0.5
-            inner_top = inner_y + inner_h * 0.5
-            # The body narrows both at the rocker fillet (below) and at the shoulder (above): the half width is the
-            # smallest the flank gives over the box's whole height and z span, or the box's corners poke through the
-            # rocker (the remaining paint/trim crossings of the audit on the clamped box, turn 394).
-            for k in range(9):
-                zz = lerp(door_z0, door_z1, k / 8.0)
-                for yy in (inner_bottom, inner_y, inner_top):
-                    inner_half = min(inner_half, tub_flank(zz, yy) - 0.008)
-            inner_half = max(0.02, inner_half)
-            box((0.0, inner_y, (door_z0 + door_z1) * 0.5),
-                (inner_half * 2.0, inner_h, max(0.05, door_z1 - door_z0)), TRIM)
+            def interior_piece(z_a, z_b):
+                inner_half = interior_half(
+                    max(0.02, max(half_width_at((z_a + z_b) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80,
+                    z_a, z_b)
+                inner_h = max(0.03, (belt - base) * 0.86)
+                inner_y = base + (belt - base) * 0.50
+                # The box's top must stay under the body's lid and inside its shoulder: cut to the belt line the top
+                # face went straight through the bonnet/boot lid at the sides (the biggest paint/trim crossing class
+                # of the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width
+                # clamped to the body there.
+                inner_bottom = inner_y - inner_h * 0.5
+                # 2 cm under the lid: at 8 mm the box's top edge still grazed the tub's lid faces (the flat top at
+                # the same height — the last paint/trim crossings of the clamped box, turn 394).
+                lid = min(tub_h(lerp(z_a, z_b, k / 8.0)) -
+                          TUB_CROWN * (tub_h(lerp(z_a, z_b, k / 8.0)) - base) for k in range(9)) - 0.020
+                if inner_y + inner_h * 0.5 > lid:
+                    inner_h = max(0.03, lid - inner_bottom)
+                    inner_y = inner_bottom + inner_h * 0.5
+                inner_top = inner_y + inner_h * 0.5
+                # The body narrows both at the rocker fillet (below) and at the shoulder (above): the half width is
+                # the smallest the flank gives over the box's whole height and z span, or the box's corners poke
+                # through the rocker (the remaining paint/trim crossings of the audit on the clamped box, turn 394).
+                for k in range(9):
+                    zz = lerp(z_a, z_b, k / 8.0)
+                    for yy in (inner_bottom, inner_y, inner_top):
+                        inner_half = min(inner_half, tub_flank(zz, yy) - 0.008)
+                inner_half = max(0.02, inner_half)
+                box((0.0, inner_y, (z_a + z_b) * 0.5),
+                    (inner_half * 2.0, inner_h, max(0.02, z_b - z_a)), TRIM)
+
+            # Cut at the wheel arches: inside an arch the loft's ring is clipped from below (its sill lifted to the
+            # arch circle, 4 cm on the Stretch Limousine), so one box over the whole door span ran its flat bottom
+            # through the arch-clipped faces (car_paint/car_trim, turn 440). The well has its own dark liner drum.
+            spans = [(door_z0, door_z1)]
+            ring_z = sorted(r[0] for r in (tub_used or ()))
+            for az, _ay, ar in arches:
+                # cut at the first loft ring outside the arch circle: the cell between a clamped ring and its
+                # neighbour slants its faces down to the sill, so a box ending at the circle's edge still met them
+                below = [z for z in ring_z if z <= az - ar]
+                above = [z for z in ring_z if z >= az + ar]
+                cut0 = max(below) if below else az - ar
+                cut1 = min(above) if above else az + ar
+                nxt = []
+                for a, b in spans:
+                    if cut0 > a:
+                        nxt.append((a, min(b, cut0)))
+                    if cut1 < b:
+                        nxt.append((max(a, cut1), b))
+                spans = [(a, b) for a, b in nxt if b - a > 0.02]
+            for z_a, z_b in spans:
+                interior_piece(z_a, z_b)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches, flank=tub_flank, arch_cuts=list(LAST_ARCH_CUTS),
                   bottom_at=lambda z: loft_bottom_at(tub_used, z), breaks=[r[0] for r in tub_used])
