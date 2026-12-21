@@ -1041,6 +1041,7 @@ void DrawCaptureScan(f32 left, f32 top, f32 right, f32 bottom)
 
 void DrawSlider(const Slider& slider, f32 x, f32 y, bool selected, bool dim)
 {
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the plugin's 32-segment level meter in place of the track and knob.
     const f32 top = y + 3;
     const f32 bottom = y + 11;
     const f32 pitch = kSliderWidth / kSliderSegments;
