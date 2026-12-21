@@ -567,3 +567,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the lamps, rails behind the cab, plate on the bumper face, split post on the warped screen, measured hood/roof
   ornaments resting on the body (lamps on the chrome band), `loft_surface_half` follows `loft_quad`'s triangulation;
   83 rebuilt, carcheck 83/0; fleet crossings 19.4k→16.3k, Truck Cab 1391→0, Truck Cab SX 1465→0.
+- 411: new HUD top right group (lives, cash, clock, bars, weapon, heads) scaled up ~17%; gang bars unchanged.

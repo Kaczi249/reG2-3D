@@ -13481,3 +13481,14 @@ the offline tools.
   `car_bumper/car_chrome` 1 530, `car_bumper/car_lamp` 1 166, `car_trim/car_tyre` 1 154, `car_glass/car_paint` 1 510
   (beetle rear-screen corners 235 on car_038, train cab 156 on car_060).
 
+## Turn 411 — new HUD top right group a little bigger (gang bars unchanged)
+
+- **`port/src/hud_sa.cpp`** top-right group scaled up ~17 %: `kDigitScale` 0.7 -> 0.82 (clock/cash digits 9x16.4),
+  `kHudScale` 0.36 -> 0.42, `kCounterScale` 0.9 -> 1.05 (lives/multiplier 9x13 art, icons 10.5 px), `kAmmoScale` 0.55
+  -> 0.64, `kNameScale` 0.55 -> 0.62; bars 41x7 with a 1.7 px border at tops 27/38, money tops 52/52.8, weapon frame
+  35 px (icon 28, thickness 2.3, radius 7), wanted top 76 with 17 px cop heads at a 23 px pitch, power-ups at 99
+  (9.5 px icons, 11.5 px pitch), lives/multiplier tops 8 and 25 beside the frame.
+- **Gang bars untouched**: same `kGang*` constants and draw code as turn 410.
+- **Verified** in hidden Linux bil runs (API 4601): with temporary forced weapon/armor/wanted/cash (removed) the group
+  reads comfortably bigger without overlaps (clock, armor over health, weapon frame with ammo, x5/x1, cash, 3 heads);
+  a plain run shows the enlarged clock, health bar, green `$00000000` and x5/x1, gang bars unchanged at the corner.
