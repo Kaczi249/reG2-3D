@@ -406,6 +406,21 @@ triggers moved to sit in the opening. `hand_grip()` and `mag_base()` are removed
 `grip_profile` / `grip_panel` / `grip_thick` and asserts a profile. 3998 triangles in total (was 3594), max 428, no
 unused slots. No switch, renderer or pose-table change.
 
+**Turn 462: the paired pistols are a pair.** The `user_095` icon is two long-slide automatics held crossed, so
+`wpn_10.glb` is one of them — the 83 mm slide with its top rib, the frame rail, the guard against the grip, the
+hammer, the beavertail and the slanted handle, **no forward magazine** (the block earlier turns took for one was the
+second pistol's frame); 310 triangles. The renderer now draws that model in **both hands**: `BuildBones` returns the
+`Hand.L` joint's skinning matrix as well as `Hand.R`'s, and the weapon draw block loops over the hands when
+`weaponModel == 10` — the right hand with its own matrix, the left with the left matrix mirrored about the body's
+centre line (first basis column negated; the shader's `mat3` keeps the normals right and nothing in the model pass is
+culled). The pose is a new **weapon class 4** (`frame3d.cpp`: `dual_pistol` passes 4 instead of 2; `JointPose` and
+`tools/models/pedpose.py`): `throwable` is `2.5 < weapon < 3.5`, `paired = weapon > 3.5`, and for class 4 both arms
+take the one-handed pistol pose — the left arm with its roll negated (the left axis points the other way) and the
+same elbow fold; the wrist lag, the chest squaring and the shoulder sway follow the one-handed path. The muzzle
+table still records the right hand's muzzle. `pedpose.py`'s CLI picks class 4 for `--weapon-model 10` and
+`pose_triangles(..., paired=True)` attaches the model to both hands. No switch changed; `REG2_3D_TESTWEAPON=4` with
+`REG2_3D_TESTWEAPONMODEL=10` poses the test body akimbo, `REG2_3D_GIVEWEAPON=10` gives the player the pair.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):
@@ -3519,6 +3534,16 @@ the texture. Renderer (`models3d_draw.cpp`): a third sheet `veg.rgba` in `sSheet
 `SheetOf()` returns 2 for `mKind` 4/5, and `uHasTexture == 2` means "leaf sheet": alpha < 0,4 cuts the card also in
 the depth pass (the tree casts the shadow of leaves, not of a rectangle). Cars and peds have `uHasTexture == 1`, so their sprite sheets
 are not cut out in shadow.
+
+**Vegetation from the game's sprites (turn 462).** The atlas's four tiles are dark olive art sampled from the
+`bil` foliage tiles (`REG2_3D_TILESHOT`: 219 broadleaf crown, 220 conifer): tile 0/1 broadleaf clumps (twigs +
+pointed leaves, dense/open), tile 2 conifer spray (twig + needle rows), tile 3 palm frond (rachis + paired
+leaflets, base at the tile bottom). `build_tree.py`: `VEG_BASE` bark `(0.26, 0.21, 0.15)`, leaf `(0.25, 0.30, 0.15)`,
+dark leaf `(0.15, 0.19, 0.09)` sRGB; `tree_0` trunk + 7 radial limbs + twigs + leaf-card clumps (no smooth blobs),
+`tree_1` 13 whorls of drooping boughs carrying `oriented_card` conifer sprays, `tree_2` ringed trunk with 9 outer +
+7 inner V-folded frond ribbons mapped across tile 3 (`palm_frond`). `tile_uv` writes the tile's image top as the
+larger Blender v because the glTF exporter flips v (Blender bottom-left → glTF top-left), so each card lands on its
+own tile in the game. `python3 tools/atlas/veg_atlas.py` writes `assets/atlases/veg.rgba` (+ `veg.png`) by default.
 
 ## Stairs on ramps, 3D effects, ped scale (turn 216)
 

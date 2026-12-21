@@ -6025,8 +6025,9 @@ bool HideSprite(void* pSprite)
                     }
                     // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
                     // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
-                    // two-handed one — smg, silenced smg, shotgun, rocket launcher, flamethrower, the paired
-                    // pistols — brings the other hand across too; molotov and grenade are thrown (3).
+                    // two-handed one — smg, silenced smg, shotgun, rocket launcher, flamethrower — brings the
+                    // other hand across too; molotov and grenade are thrown (3); the paired pistols (4) put a
+                    // pistol in each hand, so both arms take the one-handed gun's pose (the left mirrored).
                     float weapon = 0.0f;
                     float attack = 0.0f;
                     float recoil = 0.0f;
@@ -6035,10 +6036,11 @@ bool HideSprite(void* pSprite)
                     {
                         const int type = pPed->mSelectedWeapon->GetWeaponType();
                         const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
+                        const bool paired = type == weapon_type::dual_pistol;
                         const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||
                                                type == weapon_type::shotgun || type == weapon_type::rocket ||
-                                               type == weapon_type::flamethrower || type == weapon_type::dual_pistol;
-                        weapon = throwable ? 3.0f : (twoHanded ? 2.0f : 1.0f);
+                                               type == weapon_type::flamethrower;
+                        weapon = throwable ? 3.0f : (paired ? 4.0f : (twoHanded ? 2.0f : 1.0f));
                         // The shape in the hand is the weapon's own: weapons/wpn_<type>.glb, one model per
                         // weapon_type (tools/models/blender/build_weapon.py) drawn from the game's own weapon
                         // icons — so the SMG is a machine pistol, the shotgun has its pump and stock, the rocket

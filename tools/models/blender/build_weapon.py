@@ -638,21 +638,22 @@ flank(0.0052, 0.0048, HY - 0.0350, HY - 0.0180, -0.0292, -0.0252, DARK)         
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSilencedSmg",
        os.path.join(out_dir, "wpn_9.glb"))
 
-# ---- wpn_10: dual pistol (icon 095: the paired long-slide automatics; one of them in the hand; 1.89 mm/px) --------
+# ---- wpn_10: dual pistol (icon 095: the paired long-slide automatics — one model, a pistol in each hand) ---------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-# the grip: the machine pistol's long handle down to z 0.042
+# The icon is two pistols held crossed. The renderer puts this one model in both fists (weapon_type 10 draws it
+# with the right hand's matrix and again mirrored with the left's, models3d_draw.cpp), so it is one of the pair:
+# the long slide (38 px of the icon, 83 mm), the frame rail under it, the guard just ahead of the grip, the hammer,
+# the beavertail and the slanted handle. There is no forward magazine — the block the earlier turns took for one
+# is the second pistol's own frame.
 GRIP10 = [(HY - 0.0210, -0.0062), (HY + 0.0070, -0.0062), (HY + 0.0160, 0.0140), (HY + 0.0170, 0.0280),
           (HY + 0.0090, 0.0400), (HY - 0.0040, 0.0424), (HY - 0.0130, 0.0260), (HY - 0.0180, 0.0080)]
-weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0110, HY - 0.0480, HY - 0.0175, HY - 0.0390, trigger_len=0.0058,
+weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0110, HY - 0.0300, HY - 0.0175, HY - 0.0240, trigger_len=0.0052,
              grip_profile=GRIP10, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0042, HX + 0.0042, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
 slab(HX - 0.0046, HX + 0.0046, HY - 0.0605, HY + 0.0227, -0.0270, -0.0062, BLUED, 0.0009)   # long slide
 slab(HX - 0.0038, HX + 0.0038, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, 0.0006)   # top rib
 bore(HY - 0.0605, -0.0166, 0.0024, DARK)
-# the magazine the left hand takes at the support point, and the well it leaves
-magazine_hanging(BLUED, DARK, -0.0062, 0.0470, HY - 0.0640, HY - 0.0520, lean=0.0024, half_x=0.0036, base=0.0030)
-slab(HX - 0.0048, HX + 0.0048, HY - 0.0648, HY - 0.0512, -0.0062, 0.0110, BLUED, 0.0008)
 sights(DARK, HY + 0.0120, HY - 0.0560, -0.0310, -0.0270, rear_half=0.0032)
 wedge(HY + 0.0227, HY + 0.0280, (HX - 0.0016, HX + 0.0016, -0.0232, -0.0178),
       (HX - 0.0012, HX + 0.0012, -0.0218, -0.0186), BLUED)                                  # the hammer spur

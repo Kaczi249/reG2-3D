@@ -15846,3 +15846,77 @@ bright 335 dark 212 mid 116 -> NEON colour 28e4fb`, `30x24 … -> NEON colour 06
 `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled`, commit `994aeb2063` (2026-12-18), MIT, and a note that its
 addresses are the freeware binary's. Still open in P1.6: the neon heuristic for 64×64 **world tiles** (only map
 object sprites are classified here), an emissive alpha glow on the sign texture, the 32-lights-per-polygon note.
+
+## Turn 462 — the tree models re-cut from the game's vegetation sprites (tiles 219/220): dark olive palette and visible limbs
+
+The user: "popraw mi modele drzew na bardziej realistyczne i stonowanie, bazuj na spriteach roślinności z gry".
+
+- **The reference was extracted from the game, not guessed.** `REG2_3D_TILESHOT=1..1023` in the hidden `bil` run
+  dumped every tile; only two pass the foliage rule of `world3d_bake.cpp`: **tile 219** (broadleaf — a radial
+  fan of branches, four rotated quadrants on the 2x2 crown block) and **tile 220** (conifer — drooping boughs in a
+  stepped triangle). Their palette is dark olive: body `(57, 66, 33)`, light `(82, 90, 49)`, shadow `(33, 41, 16)`,
+  deepest `(18, 24, 10)`, brown twigs `(52, 44, 26)`. The old models were bright green (`veg_leaf` 0.21/0.37/0.17)
+  with smooth blobs, stacked cones for the conifer and flat ribbons for the palm; the leaf atlas was one saturated
+  green `(34, 104, 32)` with no twigs or needles.
+- **Palette and atlas** (`tools/atlas/veg_atlas.py`, `tools/models/blender/build_tree.py` `VEG_BASE`). Materials are
+  now bark `(0.26, 0.21, 0.15)`, leaf `(0.25, 0.30, 0.15)`, dark leaf `(0.15, 0.19, 0.09)` sRGB. The 2x2 128² atlas is
+  painted in the sprites' palette: tile 0 dense broadleaf clump, tile 1 open broadleaf (twigs, pointed leaves lit
+  from upper-left), tile 2 conifer spray (twig with needle rows), tile 3 palm frond (rachis with paired leaflets).
+  `veg_atlas.py`'s default `--out` was three directories short (`tools/assets/atlases`) and now writes
+  `assets/atlases`; `veg.png` shows the sheet.
+- **tree_0 broadleaf** (tile 219): flared trunk, seven radial limbs rising out of it with two twigs each, leaf-card
+  clumps on every limb tip, two mid-limb clumps, five top clumps and a card-only core — no smooth spheres left.
+  2071 → **1181** tris, bounds 1.855 × 2.184 × 1.790 cells.
+- **tree_1 conifer** (tile 220): straight trunk, thirteen whorls of drooping thin boughs (p0–p1–p2 curve, reach
+  0.78 → 0.08), two or three `oriented_card` conifer sprays per bough rolled ±0.62 rad about the branch axis, two
+  crossed sprays on the leader; the cones are gone. 2376 → **1852** tris, 1.621 × 2.310 × 1.699.
+- **tree_2 palm**: 11-ring trunk with leaf-scar radius bumps, 9 outer drooping fronds + 7 shorter upright inner
+  fronds; each frond is a V-folded 5-segment ribbon mapped across atlas tile 3 (`palm_frond`), so the alpha test cuts
+  the leaflet edges. 516 → **886** tris, 1.702 × 2.351 × 1.758.
+- **UV row flip fixed** (`tile_uv`, `double_card`): the glTF exporter flips v (Blender bottom-left → glTF top-left),
+  so the tile's image top is now written as the larger Blender v. The old `tx/2, ty/2` mapping sent every card to
+  the other row of the atlas — harmless while all four tiles were identical leaf clusters, but with distinct tiles
+  the palm showed the broadleaf tile and the conifer the wrong row. Non-card faces still export as `(-1, 2)` (u < 0)
+  and keep the material colour.
+- **Bushes** keep their shapes (449 / 466 tris) and take the new palette and broadleaf tiles 0/1.
+
+**Measured**: `modelsheet` 0 degenerate, 0 inverted in tree_0/tree_2/bushes (tree_1 one 0.001-dot sliver in a thin
+bough tube); hidden Linux run (`bil`, `REG2_3D_API`): 110 models 0 failed, `veg.rgba` 128×128, 952 foliage blocks →
+119 trees; TPP in the park at `(183.5, 196.5, 3)` — the new crowns read mean `(63, 70, 40)` against the sprites'
+body/light olive, leaf shadows cut the shadow-map outline; `REG2_3D_TESTMODEL=96/97/98` and `REG2_3D_TESTBUSH=1`
+confirm all three trees and the shrub in engine. No renderer, rain or placement code changed.
+
+## Turn 462 — the paired pistols: a pistol in each hand (weapon class 4, the left attach is the mirrored Hand.L)
+
+The user (with the `user_095` icon): "to są 2 pistolety, więc trzeba by 2 modele pistoletu i dajemy do obu rąk".
+
+- **`wpn_10.glb` is one of the pair now.** The icon is two long-slide automatics held crossed; the earlier turns read
+  the second gun's frame as a forward magazine and modelled a machine pistol with a mag in front of the guard. That
+  block (and its well) is gone: the model is the icon's single pistol — the 83 mm slide with its top rib, the frame
+  rail under it, the guard moved right against the grip (`y_guard = HY−30 mm`, bow to `HY−17.5`, trigger
+  `HY−24 mm`), the hammer, the beavertail, the `GRIP10` handle from turn 459. 310 tris (was 362); total 3946.
+- **Both hands carry it (`models3d_draw.cpp`).** `BuildBones` takes a second output, `pLeftHandMatrix` (the `Hand.L`
+  joint's skinning matrix, the `Hand.R` one as before). The weapon draw block now loops over the hands
+  (`weaponHands = instance.mWeaponModel == 10 ? 2 : 1`): the right hand with `handMatrix`, the left with
+  `leftHandMatrix` **mirrored about the body's centre line** — the model is authored for the right fist (x = HX
+  = −0.062), so the left attach is `L · diag(−1,1,1,1)`, i.e. the left hand's matrix with its first basis column
+  negated (four floats). The shader's `mat3(uAttachMatrix)` carries the normals through the reflection correctly and
+  nothing in the model pass is culled (no `GL_CULL_FACE`, no `gl_FrontFacing`), so the reversed winding does not
+  show.
+- **The pose: weapon class 4 (`frame3d.cpp`, `JointPose`, `pedpose.py`).** `dual_pistol` no longer passes as
+  two-handed (2): `frame3d.cpp` gives it class **4**. In `JointPose` `throwable` is now `2.5 < weapon < 3.5` and
+  `paired = weapon > 3.5`; for class 4 both `UpperArm` and `ForeArm` take the one-handed pistol pose — the left arm
+  with its roll negated (the left arm's axis points the other way, so the roll that brings the right hand in swings
+  the left one out) and the same elbow fold. The wrist lag, the chest squaring (`gunAim`) and the shoulder step
+  sway follow the one-handed path unchanged. `pedpose.py` mirrors all of it (`paired`, `throwable` bounds,
+  `pose_triangles(..., paired=True)` puts the model in both hands, and the CLI picks class 4 for `--weapon-model 10`).
+- The muzzle table still records the right hand's muzzle (the flash of the pair comes from the right gun).
+
+**Measured.** `pedpose` strips (class 4): aim shows both arms up with a pistol in each fist (front and ¾ views),
+carry both hands low pointing forward-down, across the walk cycle. Hidden game runs: the test body
+(`REG2_3D_TESTWEAPON=4 REG2_3D_TESTWEAPONMODEL=10 REG2_3D_TESTATTACK=1`) holds two pistols in the aim pose, and
+`REG2_3D_GIVEWEAPON=10` on the player shows a pistol at each hip from the front and both arms with the guns in
+profile; a two-handed gun (`TESTWEAPON=2`, `wpn_1`) still draws once, one-handed `wpn_0` unchanged. `build3d.sh`
+built (the other session's `vk3d.cpp` edit had settled). `upstream_report.py --check` on turn 462's commit only
+stages the two frame3d hunks that are this turn's — the other session's Vulkan shadow-cache hunk in the same file is
+left in the working tree.

@@ -214,7 +214,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     branch for branch. Phase 0 is the leg passing under the body going forward, pi/2 the heel strike, 3*pi/2 the
     toe-off; the other leg is half a cycle behind. `amp` is the stride size (0 a standing body), `run` how far the
     walk has turned into a run (0..1). Weapon classes mirror the renderer: 1 one-handed gun, 2 two-handed long gun,
-    3 thrown weapon; `punch` is the game's Punching_4 progress 0..1 (-1 when not fighting), `recoil` the shot's
+    3 thrown weapon, 4 a pistol in each hand (weapon_type 10: both arms take the one-handed pose, the left mirrored);
+    `punch` is the game's Punching_4 progress 0..1 (-1 when not fighting), `recoil` the shot's
     kick 0..1, `attack` the game's aim/fire flag, `smoke` the smoking drag and `idle` the clock (seconds) a body
     standing still breathes and shifts its weight on."""
     left = ".L" in name
@@ -232,7 +233,8 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     arm_swing = 0.40 * amp * (1.0 + 0.40 * run) * arm_stride * (1.0 - 0.80 * armed)
     elbow = 0.42 * amp * (0.30 + 0.70 * max(0.0, math.sin(leg + math.pi + 1.15)))
     two_handed = 1.0 if 1.5 < weapon < 2.5 else 0.0
-    throwable = 1.0 if weapon > 2.5 else 0.0
+    throwable = 1.0 if 2.5 < weapon < 3.5 else 0.0
+    paired = 1.0 if weapon > 3.5 else 0.0
     rc = max(0.0, min(1.0, recoil))
     p_ext = p_wind = 0.0
     if punch >= 0.0:
@@ -277,14 +279,17 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 roll = carry[1] + (aim[1] - carry[1]) * attack
                 lean = carry[2] + (aim[2] - carry[2]) * attack
                 return arm_pose(twist, roll, lean)
-            if left:
+            if left and paired < 0.5:
                 free_swing = arm_swing / max(1.0 - 0.80 * armed, 1e-6) * (1.0 - 0.45 * armed)
                 return twist_roll_lean(0.0, away * (1.0 - 0.6 * attack),
                                        free_swing * (1.0 - 0.7 * attack) + 0.10 * attack)
             # Waiting in a ready carry the pistol hangs lower and gives with the steps; raised to the aim it is
-            # steady — the stride's bob came through the arm and pointed the barrel 10 degrees up every step.
+            # steady — the stride's bob came through the arm and pointed the barrel 10 degrees up every step. With
+            # a pistol in each hand the left arm takes the same pose with its roll negated (the left arm's axis
+            # points the other way, so the roll that brings the right hand in swings the left one out).
             carry = 0.26 + 0.05 * amp * (1.0 - attack)
-            return twist_roll_lean(0.0, 0.10 + 0.03 * attack,
+            roll = 0.10 + 0.03 * attack
+            return twist_roll_lean(0.0, -roll if left else roll,
                                    carry + 0.20 * attack + bob * (1.0 - gun_aim) + 0.05 * rc)
         if throwable > 0.5:
             if left:
@@ -318,7 +323,7 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
                 e0 = TWO_HAND_CARRY[arm][3]
                 e1 = TWO_HAND_AIM[arm][3]
                 return rot_x(e0 + (e1 - e0) * attack + 0.10 * rc * (0.0 if left else 1.0))
-            if left:
+            if left and paired < 0.5:
                 return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.10 * attack)
             return rot_x(0.62 + 0.45 * attack + 0.22 * rc + 0.10 * amp * (1.0 - attack))
         if throwable > 0.5:
@@ -607,7 +612,7 @@ def read_weapon(path):
     return np.concatenate(tris), np.concatenate(normals), colours
 
 
-def pose_triangles(ped, anim_of, weapon=None):
+def pose_triangles(ped, anim_of, weapon=None, paired=False):
     """Skinned triangles and their posed vertex normals: the renderer's linear blend skinning, vectorised by joint
     (positions and normals are blended by the same weights, so the shading follows the bend). `weapon`, when given
     (read_weapon()), is carried by the right hand's skinning matrix the way models3d_draw.cpp attaches it."""
@@ -637,16 +642,24 @@ def pose_triangles(ped, anim_of, weapon=None):
         colours.extend([colour] * len(faces))
     if weapon is not None:
         wtris, wnormals, wcolours = weapon
-        hand = next(j for j, node in enumerate(ped["skinjoints"]) if ped["names"][node] == "Hand.R")
-        m = mats[hand]
-        v = np.concatenate([wtris.reshape(-1, 3), np.ones((wtris.size // 3, 1))], axis=1)
-        o = (v @ m.T)[:, :3].reshape(wtris.shape)
-        n = (wnormals.reshape(-1, 3) @ m[:3, :3].T).reshape(wnormals.shape)
-        nl = np.linalg.norm(n, axis=-1, keepdims=True)
-        n = np.divide(n, nl, out=np.zeros_like(n), where=nl > 1e-9)
-        tris.append(o)
-        normals.append(n)
-        colours.extend(wcolours)
+        # The right hand holds the gun as authored; with `paired` (weapon_type 10) the left holds the same model
+        # mirrored about the body's centre line, the way models3d_draw.cpp attaches it.
+        hands = ["Hand.R", "Hand.L"] if paired else ["Hand.R"]
+        for name in hands:
+            hand = next(j for j, node in enumerate(ped["skinjoints"]) if ped["names"][node] == name)
+            m = mats[hand]
+            src, nsrc = wtris, wnormals
+            if name == "Hand.L":
+                src = wtris * np.array([-1.0, 1.0, 1.0])
+                nsrc = wnormals * np.array([-1.0, 1.0, 1.0])
+            v = np.concatenate([src.reshape(-1, 3), np.ones((src.size // 3, 1))], axis=1)
+            o = (v @ m.T)[:, :3].reshape(src.shape)
+            n = (nsrc.reshape(-1, 3) @ m[:3, :3].T).reshape(nsrc.shape)
+            nl = np.linalg.norm(n, axis=-1, keepdims=True)
+            n = np.divide(n, nl, out=np.zeros_like(n), where=nl > 1e-9)
+            tris.append(o)
+            normals.append(n)
+            colours.extend(wcolours)
     return np.concatenate(tris), colours, np.concatenate(normals)
 
 
@@ -685,7 +698,7 @@ def strip(path, out, poses, yaw=62.0, hair=0, beard=0, face=0, outfit=0, draw_al
     for label, anim in poses:
         u_prone = anim[0] if isinstance(anim, tuple) else 0.0
         anim_of = anim[1] if isinstance(anim, tuple) else anim
-        tris, colours, normals = pose_triangles(ped, anim_of, weapon=weapon)
+        tris, colours, normals = pose_triangles(ped, anim_of, weapon=weapon, paired=weapon_model == 10)
         if u_prone:
             tris, normals = shader_prone(tris, normals, u_prone)
         if ground:
@@ -724,7 +737,9 @@ if __name__ == '__main__':
     strike = [i / 7.0 for i in range(8)]
 
     def armed(name, weapon, attack=0.0, run=0.0):
-        return [("p %.2f" % p, lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0, run, weapon, attack))
+        # The paired pistols (weapon model 10) are weapon class 4: both arms take the one-handed gun's pose.
+        cls = 4.0 if (weapon == 1.0 and args.weapon_model == 10) else weapon
+        return [("p %.2f" % p, lambda n, p=p: joint_anim(n, p * 2.0 * math.pi, 1.0, run, cls, attack))
                 for p in phases]
 
     ground = False

@@ -5815,10 +5815,13 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
     const float armSwing = 0.40f * amp * (1.0f + 0.40f * run) * armStride * (1.0f - 0.80f * armed);
     const float elbow = 0.42f * amp * (0.30f + 0.70f * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 1.15f)));
     // Weapon classes: 1 one-handed gun, 2 two-handed long gun, 3 thrown weapon (molotov, grenade) — which the game's
-    // own Punching_4 frames animate as a throw. `attack` is the game's bAttacking (aiming / firing), `recoil` the
-    // shot's kick, `punch` the game's Punching_4 frame progress (0..1, negative when the body is not punching).
+    // own Punching_4 frames animate as a throw — and 4 a pistol in each hand (weapon_type 10, the paired pistols),
+    // where both arms take the one-handed gun's pose, the left one mirrored about the body's own centre line.
+    // `attack` is the game's bAttacking (aiming / firing), `recoil` the shot's kick, `punch` the game's Punching_4
+    // frame progress (0..1, negative when the body is not punching).
     const float twoHanded = (weapon > 1.5f && weapon < 2.5f) ? 1.0f : 0.0f;
-    const float throwable = weapon > 2.5f ? 1.0f : 0.0f;
+    const float throwable = (weapon > 2.5f && weapon < 3.5f) ? 1.0f : 0.0f;
+    const float paired = weapon > 3.5f ? 1.0f : 0.0f;
     // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
     const float gunAim = (weapon > 0.0f && throwable < 0.5f) ? attack : 0.0f;
     const float recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.0f ? 1.0f : recoil);
@@ -5903,7 +5906,7 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
                 MatArm(twist, roll, lean, out);
                 return;
             }
-            if (left)
+            if (left && paired < 0.5f)
             {
                 // The free hand keeps more of its swing with a pistol in the other one (the old armed factor cut it
                 // to a fifth, which left the arm frozen while the legs walked and ran).
@@ -5916,9 +5919,12 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
                 // A one-handed gun hangs low at his side on the walk (the elbow still folded, the muzzle down and
                 // forward) and comes up to the aim as he fires. The shoulders take the chest's lean out, so the
                 // barrel keeps its pitch when he runs; raised to the aim the arm is steady — the stride's bob went
-                // through it and pointed the barrel 10 degrees up with every step.
+                // through it and pointed the barrel 10 degrees up with every step. With a pistol in each hand
+                // (paired) the left arm takes the same pose with the roll turned the other way (the left arm's axis
+                // points the other way, so its roll is negated to swing out where the right's comes in).
                 const float carry = 0.26f + 0.05f * amp * (1.0f - attack);
-                MatTwistAndRoll(0.0f, 0.10f + 0.03f * attack,
+                const float roll = 0.10f + 0.03f * attack;
+                MatTwistAndRoll(0.0f, left ? -roll : roll,
                                 carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped, out);
             }
             return;
@@ -6006,13 +6012,14 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
                 MatRotationX(fold + (left ? 0.0f : 0.10f * recoilClamped), out);
                 return;
             }
-            if (left)
+            if (left && paired < 0.5f)
             {
                 MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.10f * attack, out);
                 return;
             }
             // The pistol's aim: 0.45 rad of elbow on top of the 0.62 carry (0.66 pointed the barrel 15-20 degrees up
-            // over the target once the shoulders also took the chest lean out).
+            // over the target once the shoulders also took the chest lean out). Both elbows fold the same way, so
+            // the paired pistols take the same fold on the left arm.
             MatRotationX(0.62f + 0.45f * attack + 0.22f * recoilClamped + 0.10f * amp * (1.0f - attack), out);
             return;
         }
@@ -6737,8 +6744,8 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
-                      float smoke, float idle, float guard, float out[32 * 16], float* pHandMatrix, int climb,
-                      float climbT, float shock)
+                      float smoke, float idle, float guard, float out[32 * 16], float* pHandMatrix,
+                      float* pLeftHandMatrix, int climb, float climbT, float shock)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -6827,6 +6834,29 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             }
         }
         memcpy(pHandMatrix, &out[(hand >= 0 ? hand : 0) * 16], sizeof(float) * 16);
+    }
+    if (pLeftHandMatrix)
+    {
+        // The left hand's matrix: the paired pistols (weapon_type 10) put the same model in both fists, the left
+        // one mirrored about the body's centre line (the gun is authored for the right hand).
+        int hand = -1;
+        for (int j = 0; j < limit; j++)
+        {
+            const char* pName = pModel->mJoints[static_cast<size_t>(j)].mName;
+            if (pName && strcmp(pName, "Hand.L") == 0)
+            {
+                hand = j;
+                break;
+            }
+        }
+        if (hand >= 0)
+        {
+            memcpy(pLeftHandMatrix, &out[hand * 16], sizeof(float) * 16);
+        }
+        else
+        {
+            memcpy(pLeftHandMatrix, pHandMatrix ? pHandMatrix : &out[0], sizeof(float) * 16);
+        }
     }
     return limit;
 }
@@ -7577,6 +7607,7 @@ void Draw(const GLFuncs& gl)
         // step with its neighbour.
         float bones[32 * 16];
         float handMatrix[16];
+        float leftHandMatrix[16];
         bool haveHand = false;
         int boneCount = 0;
         if (pModel && !pModel->mJoints.empty())
@@ -7588,8 +7619,8 @@ void Draw(const GLFuncs& gl)
                                    instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
                                    instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
                                    instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
-                                   instance.mGuard, bones, handMatrix, instance.mClimb, instance.mClimbT,
-                                   instance.mShock);
+                                   instance.mGuard, bones, handMatrix, leftHandMatrix, instance.mClimb,
+                                   instance.mClimbT, instance.mShock);
             haveHand = boneCount > 0;
             if (haveHand && instance.mWeaponModel >= 0 && !instance.mProne)
             {
@@ -8227,103 +8258,119 @@ void Draw(const GLFuncs& gl)
                 {
                     const GpuModel& weaponGpu = sModels[static_cast<size_t>(weaponModel)];
                     ModelUniform1f(gl, uAttach, 1.0f);
-                    ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE, handMatrix);
-                    ModelUniform1f(gl, uHasTexture, 0.0f);
-                    ModelUniform1f(gl, uPlanTex, 0.0f);
-                    ModelUniform1f(gl, uPlanPaint, 0.0f);
-                    ModelUniform1f(gl, uCloth, 0.0f);
-                    ModelUniform1f(gl, uGrime, 0.0f);
-                    ModelUniform1f(gl, uGlass, 0.0f);
-                    ModelUniform1f(gl, uGlow, 0.0f);
-                    ModelUniform1f(gl, uDamage, 0.0f);
-                    ModelUniform1f(gl, uLampBroken, 0.0f);
-                    ModelUniform1f(gl, uBumper, 0.0f);
-                    ModelUniform1f(gl, uMetal, 0.0f);
-                    ModelUniform1f(gl, uSelfLit, 0.0f);
-                    ModelUniform1f(gl, uProne, 0.0f);
-                    ModelUniform4f(gl, uDent, 0.0f, 0.0f, 0.0f, 0.0f);
-                    ModelUniform1f(gl, uWreck, 0.0f);
-                    ModelUniform1f(gl, uCrack, 0.0f);
-                    ModelUniform1f(gl, uDoorAngle, 0.0f);
-                    ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
-                    ModelUniform1f(gl, uDoorLift, 0.0f);
-                    ModelUniform1f(gl, uTurretAngle, 0.0f);
-                    ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
-                    for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
+                    // weapon_type 10 (the paired pistols) is the same model in both fists: the right hand takes it
+                    // as it is, the left its mirror image about the body's centre line (the model is authored for
+                    // the right hand). The mirror is one negated basis column of the left hand's own matrix; the
+                    // shader's mat3 carries the normals through it and nothing in the model pass is culled, so
+                    // the reversed winding does not tell.
+                    float pairedAttach[16];
+                    memcpy(pairedAttach, leftHandMatrix, sizeof(pairedAttach));
+                    pairedAttach[0] = -pairedAttach[0];
+                    pairedAttach[1] = -pairedAttach[1];
+                    pairedAttach[2] = -pairedAttach[2];
+                    pairedAttach[3] = -pairedAttach[3];
+                    const int weaponHands = instance.mWeaponModel == 10 ? 2 : 1;
+                    for (int weaponHand = 0; weaponHand < weaponHands; weaponHand++)
                     {
-                        const GpuMesh& range = weaponGpu.mMeshes[m];
-                        float colour[3] = {0.19f, 0.19f, 0.21f};
-                        float spec = 0.16f;
-                        float shininess = 48.0f;
-                        if (range.mMaterial >= 0 &&
-                            static_cast<size_t>(range.mMaterial) < pWeapon->mMaterials.size())
+                        ModelUniformMatrix4fv(gl, uAttachMatrix, 1, GL_FALSE,
+                                              weaponHand == 0 ? handMatrix : pairedAttach);
+                        ModelUniform1f(gl, uHasTexture, 0.0f);
+                        ModelUniform1f(gl, uPlanTex, 0.0f);
+                        ModelUniform1f(gl, uPlanPaint, 0.0f);
+                        ModelUniform1f(gl, uCloth, 0.0f);
+                        ModelUniform1f(gl, uGrime, 0.0f);
+                        ModelUniform1f(gl, uGlass, 0.0f);
+                        ModelUniform1f(gl, uGlow, 0.0f);
+                        ModelUniform1f(gl, uDamage, 0.0f);
+                        ModelUniform1f(gl, uLampBroken, 0.0f);
+                        ModelUniform1f(gl, uBumper, 0.0f);
+                        ModelUniform1f(gl, uMetal, 0.0f);
+                        ModelUniform1f(gl, uSelfLit, 0.0f);
+                        ModelUniform1f(gl, uProne, 0.0f);
+                        ModelUniform4f(gl, uDent, 0.0f, 0.0f, 0.0f, 0.0f);
+                        ModelUniform1f(gl, uWreck, 0.0f);
+                        ModelUniform1f(gl, uCrack, 0.0f);
+                        ModelUniform1f(gl, uDoorAngle, 0.0f);
+                        ModelUniform2f(gl, uDoorHinge, 0.0f, 0.0f);
+                        ModelUniform1f(gl, uDoorLift, 0.0f);
+                        ModelUniform1f(gl, uTurretAngle, 0.0f);
+                        ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
+                        for (size_t m = 0; m < weaponGpu.mMeshes.size(); m++)
                         {
-                            const PortModels3D::Material& material =
-                                pWeapon->mMaterials[static_cast<size_t>(range.mMaterial)];
-                            colour[0] = material.mBaseColor[0];
-                            colour[1] = material.mBaseColor[1];
-                            colour[2] = material.mBaseColor[2];
-                            // How the surface answers the light: one weapon model is steel, blued steel, brass,
-                            // glass and wood all at once (tools/models/blender/build_weapon.py names its materials
-                            // for them), and one specular for all of them made the wooden stock shine like a
-                            // slide.
-                            const char* pMatName = material.mName;
-                            if (pMatName && (strstr(pMatName, "brass") != nullptr || strstr(pMatName, "coil") != nullptr))
+                            const GpuMesh& range = weaponGpu.mMeshes[m];
+                            float colour[3] = {0.19f, 0.19f, 0.21f};
+                            float spec = 0.16f;
+                            float shininess = 48.0f;
+                            if (range.mMaterial >= 0 &&
+                                static_cast<size_t>(range.mMaterial) < pWeapon->mMaterials.size())
                             {
-                                spec = 0.70f;
-                                shininess = 88.0f;
+                                const PortModels3D::Material& material =
+                                    pWeapon->mMaterials[static_cast<size_t>(range.mMaterial)];
+                                colour[0] = material.mBaseColor[0];
+                                colour[1] = material.mBaseColor[1];
+                                colour[2] = material.mBaseColor[2];
+                                // How the surface answers the light: one weapon model is steel, blued steel, brass,
+                                // glass and wood all at once (tools/models/blender/build_weapon.py names its materials
+                                // for them), and one specular for all of them made the wooden stock shine like a
+                                // slide.
+                                const char* pMatName = material.mName;
+                                if (pMatName && (strstr(pMatName, "brass") != nullptr || strstr(pMatName, "coil") != nullptr))
+                                {
+                                    spec = 0.70f;
+                                    shininess = 88.0f;
+                                }
+                                else if (pMatName &&
+                                         (strstr(pMatName, "metal") != nullptr || strstr(pMatName, "blued") != nullptr))
+                                {
+                                    spec = 0.55f;
+                                    shininess = 72.0f;
+                                }
+                                else if (pMatName && strstr(pMatName, "bottle") != nullptr)
+                                {
+                                    spec = 0.80f;
+                                    shininess = 110.0f;
+                                }
+                                else if (pMatName && strstr(pMatName, "dark") != nullptr)
+                                {
+                                    spec = 0.26f;
+                                    shininess = 38.0f;
+                                }
+                                else
+                                {
+                                    spec = 0.14f;
+                                    shininess = 26.0f;
+                                }
                             }
-                            else if (pMatName &&
-                                     (strstr(pMatName, "metal") != nullptr || strstr(pMatName, "blued") != nullptr))
+                            ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
+                            ModelUniform1f(gl, uSpecStrength, spec);
+                            ModelUniform1f(gl, uShininess, shininess);
+                            gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
+                            gl.glEnableVertexAttribArray(0);
+                            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                     reinterpret_cast<const void*>(0));
+                            gl.glEnableVertexAttribArray(1);
+                            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+                            gl.glEnableVertexAttribArray(2);
+                            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                     reinterpret_cast<const void*>(sizeof(float) * 6));
+                            gl.glEnableVertexAttribArray(3);
+                            gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                     reinterpret_cast<const void*>(sizeof(float) * 8));
+                            gl.glEnableVertexAttribArray(4);
+                            gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                                     reinterpret_cast<const void*>(sizeof(float) * 12));
+                            gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
+    #if defined(REG2_VK3D)
+                            if (PortVkModels::Capturing())
                             {
-                                spec = 0.55f;
-                                shininess = 72.0f;
+                                CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
                             }
-                            else if (pMatName && strstr(pMatName, "bottle") != nullptr)
+    #endif
+                            if (!PortPass3D::VulkanOnly())
                             {
-                                spec = 0.80f;
-                                shininess = 110.0f;
+                                gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
                             }
-                            else if (pMatName && strstr(pMatName, "dark") != nullptr)
-                            {
-                                spec = 0.26f;
-                                shininess = 38.0f;
-                            }
-                            else
-                            {
-                                spec = 0.14f;
-                                shininess = 26.0f;
-                            }
-                        }
-                        ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);
-                        ModelUniform1f(gl, uSpecStrength, spec);
-                        ModelUniform1f(gl, uShininess, shininess);
-                        gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                        gl.glEnableVertexAttribArray(0);
-                        gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(0));
-                        gl.glEnableVertexAttribArray(1);
-                        gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 3));
-                        gl.glEnableVertexAttribArray(2);
-                        gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 6));
-                        gl.glEnableVertexAttribArray(3);
-                        gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 8));
-                        gl.glEnableVertexAttribArray(4);
-                        gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                                 reinterpret_cast<const void*>(sizeof(float) * 12));
-                        gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
-#if defined(REG2_VK3D)
-                        if (PortVkModels::Capturing())
-                        {
-                            CaptureModelDraw(gl, weaponModel, static_cast<int>(m), range.mIndexCount);
-                        }
-#endif
-                        if (!PortPass3D::VulkanOnly())
-                        {
-                            gl.glDrawElements(GL_TRIANGLES, range.mIndexCount, GL_UNSIGNED_INT, nullptr);
                         }
                     }
                     ModelUniform1f(gl, uAttach, 0.0f);
