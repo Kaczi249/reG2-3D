@@ -720,6 +720,8 @@ const Translation kTranslations[] = {
     {L"TWIN STICK ALREADY AIMS WITH THE MOUSE", NULL, "r2_394",
      {L"DOUBLE STICK VISE DÉJÀ À LA SOURIS", L"TWIN STICK ZIELT SCHON MIT DER MAUS", L"DOPPIO STICK MIRA GIÀ COL MOUSE",
       L"DOBLE STICK YA APUNTA CON EL RATÓN"}},
+    // reG2-3D: the KEYBINDINGS page, opened from CONTROLS
+    {L"KEYBINDINGS", NULL, "r2_395", {L"TOUCHES", L"TASTENBELEGUNG", L"COMANDI", L"TECLAS"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 

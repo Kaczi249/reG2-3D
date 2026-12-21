@@ -776,3 +776,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   ornaments tested against measured lamps in model space (both ends, mirrored), no boot ornaments on pickups/tows,
   measured tail lamp skipped under the rear-wedge pane, split post 1 mm clear of the glass; fleet 939 → 554.
 
+
+- 456: CONTROLS split — control options only (plus a KEYBINDINGS row); new KEYBINDINGS subpage with the keyboard /
+  alternate / gamepad binding table and DEFAULT KEYS, Escape returns to CONTROLS (`kKeyBindingsPage` in
+  `port/src/menu.cpp`, `r2_395`).

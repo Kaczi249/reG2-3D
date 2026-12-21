@@ -4128,6 +4128,20 @@ group; GAME keeps LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, 
 and 3D VIEW. Registry keys are unchanged (PRESET still drives BLOOM, AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS
 and BLOOD EFFECTS wherever they are shown); the group title EFFECTS is `r2_390` and ADVANCED `r2_389`.
 
+### KEYBINDINGS page, opened from CONTROLS (turn 456)
+
+The CONTROLS page had the key/pad binding table and the control options in one list; the bindings now live on their
+own **KEYBINDINGS** page (`kKeyBindingsPage` in `port/src/menu.cpp`, title `r2_395`), opened from a `KEYBINDINGS`
+row at the bottom of CONTROLS (below the control options, set apart by a gap):
+
+- **CONTROLS** keeps the option switches only — CONTROLS (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE
+  CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION — laid out as a plain settings page (no binding columns), then
+  KEYBINDINGS and BACK.
+- **KEYBINDINGS** holds the 15 binding rows (FORWARD … SPRINT, SCORES) in the three columns KEYBOARD / ALTERNATE /
+  GAMEPAD, DEFAULT KEYS and BACK, exactly as the CONTROLS page had them; it is not an entry of the OPTIONS page
+  list (the pause OPTIONS tab's and the frontend's page loops skip it), and Escape / Back on it returns to
+  CONTROLS with KEYBINDINGS still selected (in the pause tabs it does not jump back to the tab root).
+
 ### EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, and the blasts in the fog (turn 449, `PLAN-GTA2-RECOMPILED.md` P1.6)
 
 New module `port/src/blastextras.{hpp,cpp}` (the rat port's `gta2_blast.c`, pictures only; its settings are registry

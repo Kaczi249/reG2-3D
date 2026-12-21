@@ -15563,3 +15563,29 @@ B-Type 050 29, 023 23, 076 22, Fire Truck 017 22, GT-A1 019 21. `carcheck.py` 83
 `--symmetry` 1 469/517 061 (0.28 %); `--doors` unchanged (only the Schmidt canopy); `test_build_car.py` passes on
 specs 058, 069, 041, 000, 001, 042, 049, 021.
 
+
+
+## Turn 456 — KEYBINDINGS: CONTROLS keeps the control options and opens a separate binding page
+
+The user: "chcę w controls zostawić opcje sterowania, i pod spodem dorobić osobne menu keybindings i tam przenieść
+ustawienia klawiszy".
+
+- **CONTROLS page (`port/src/menu.cpp` `Items`, `kControlsPage`)** now holds only the control options: CONTROLS
+  (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION, then a
+  `KEYBINDINGS` row (`kGoTo` to the new page, set apart) and BACK. It lays out as a plain settings page — the
+  binding columns (KEYBOARD / ALTERNATE / GAMEPAD) are no longer drawn there (`GetLayout`'s `controls` is true
+  only for the new page).
+- **New `kKeyBindingsPage`** (after `kControlsPage` in the `Page` enum, title `KEYBINDINGS`, translation `r2_395`
+  in `port/src/settings.cpp`): the 15 binding rows (`kShownControls`: FORWARD … SPRINT, SCORES) in the three
+  columns, DEFAULT KEYS and BACK, with the same capture (`DEFAULT KEYS`, PRESS, DEL/CLEAR), 3-column handling and
+  `sColumn` reset (`GoTo` sets `sColumn` for both pages). The page is not an entry of the OPTIONS list — the
+  pause OPTIONS tab loop and the frontend's page loop skip it (`page != kKeyBindingsPage`).
+- **Back (`Back`)**: on `kKeyBindingsPage` it returns to `kControlsPage` in both menus (the pause-tab branch
+  checks it before the tab's root), so Escape goes back one level as in the other subpages. The page is inside
+  the options-range checks (`sPage >= kGamePage && sPage <= kAdvancedPage`), so the frontend hides the logo and
+  the pause uses the options hints and column block as on the other settings pages.
+- **Verified** (rebuilt `reG23D`, hidden runs): pause -> OPTIONS -> CONTROLS (screenshot: options + KEYBINDINGS +
+  BACK, help line, no binding headings) -> KEYBINDINGS (screenshot: FORWARD … SCORES, DEFAULT KEYS, BACK, above
+  the tabs) -> Esc back to CONTROLS with KEYBINDINGS selected; frontend (`GTA2_INPUT` + `GTA2GL_CAPTURE`):
+  CONTROLS page (options, KEYBINDINGS, BACK, logo hidden) -> KEYBINDINGS (title + 3 columns + DEFAULT KEYS) ->
+  Esc back to CONTROLS. `upstream_report.py --check` ok.

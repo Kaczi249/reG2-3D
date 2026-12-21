@@ -65,6 +65,8 @@ enum Page
     kDisplayPage,
     kSoundPage,
     kControlsPage,
+    // reG2-3D: KEYBINDINGS, the key and pad bindings that CONTROLS opens
+    kKeyBindingsPage,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER, its own page in OPTIONS (port/src/weather.cpp)
     kWeatherPage,
     // reG2-3D: ADVANCED, the tuning options moved off the GAME and GRAPHICS pages
@@ -111,9 +113,9 @@ struct Item
 };
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-// A page's items: CONTROLS is the longest (the shown bindings, the settings under them, DEFAULT KEYS and BACK), and a
-// page that outgrew the array wrote past it (the pause menu's item list is on the stack, so the count came out as
-// float bits and Draw read garbage labels).
+// A page's items: KEYBINDINGS is the longest (the shown bindings, DEFAULT KEYS and BACK), and a page that outgrew the
+// array wrote past it (the pause menu's item list is on the stack, so the count came out as float bits and Draw read
+// garbage labels).
 const s32 kMaxItems = 25;
 
 // One item into the page's array, never past its end: a page that grew past kMaxItems loses its last lines instead of
@@ -126,10 +128,11 @@ void Add(Item* pItems, s32& count, const Item& item)
     }
 }
 
+// reG2-3D: KEYBINDINGS after CONTROLS, its subpage
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER between CONTROLS and STATISTICS
-const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"WEATHER",
-                                           L"ADVANCED", L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME",
-                                           L"QUIT GAME", L"PLAYERS"};
+const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"KEYBINDINGS",
+                                           L"WEATHER", L"ADVANCED", L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME",
+                                           L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, the port's own control, after the game's 12 and the radio's.
 // The game's 12 controls; SCORES: held, a network game's scoreboard (compat/src/pad.cpp), its pad input Back; then the
@@ -150,7 +153,7 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
 };
 const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-static_assert(kNumShownControls + 9 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
+static_assert(kNumShownControls + 2 <= kMaxItems, "the KEYBINDINGS page must fit kMaxItems");
 // As compat/src/pad.cpp's
 const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
@@ -301,7 +304,11 @@ s32 Items(Page page, Item* pItems)
                         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
                         for (s32 page = kGamePage; page <= kAdvancedPage; page++)
                         {
-                            Add(pItems, n, Item{kGoTo, page, false});
+                            // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
+                            if (page != kKeyBindingsPage)
+                            {
+                                Add(pItems, n, Item{kGoTo, page, false});
+                            }
                         }
                         break;
                     case kGameTab:
@@ -398,8 +405,12 @@ s32 Items(Page page, Item* pItems)
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
             for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kAdvancedPage; page++)
             {
-                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-                Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
+                // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
+                if (page != kKeyBindingsPage)
+                {
+                    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+                    Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
+                }
             }
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
@@ -452,14 +463,10 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kQuit, 1, false});
             Add(pItems, n, Item{kBack, 1, false});
             break;
-        default:
-            for (s32 i = 0; i < kNumShownControls; i++)
-            {
-                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-                Add(pItems, n, Item{kBinding, kShownControls[i], false});
-            }
+        // reG2-3D: CONTROLS keeps the control options and opens KEYBINDINGS for the key and pad bindings
+        case kControlsPage:
 #if defined(GTA2_PORT_SDL)
-            Add(pItems, n, Item{kSetting, PortSettings::kControls, true});
+            Add(pItems, n, Item{kSetting, PortSettings::kControls, false});
             // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
             Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
@@ -469,10 +476,22 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
             Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
 #endif
-            // Under the TWIN STICK settings, or set apart from the bindings.
-            const bool gap = n == kNumShownControls;
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-            Add(pItems, n, Item{kDefaultKeys, 0, gap});
+            Add(pItems, n, Item{kGoTo, kKeyBindingsPage, true});
+            Add(pItems, n, Item{kBack, 0, false});
+            break;
+        case kKeyBindingsPage:
+            for (s32 i = 0; i < kNumShownControls; i++)
+            {
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+                Add(pItems, n, Item{kBinding, kShownControls[i], false});
+            }
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+            Add(pItems, n, Item{kDefaultKeys, 0, true});
+            Add(pItems, n, Item{kBack, 0, false});
+            break;
+        default:
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kBack, 0, false});
             break;
     }
@@ -821,7 +840,7 @@ void GoTo(Page page)
     {
         sPauseSelections[sPauseTab] = sSelected[kMainPage];
     }
-    if (page == kControlsPage)
+    if (page == kControlsPage || page == kKeyBindingsPage)
     {
         sColumn = PadMode() ? kPadColumn : kKeyColumn;
     }
@@ -841,6 +860,12 @@ Result Back()
         {
             return kClosed;
         }
+        // reG2-3D: KEYBINDINGS goes back to CONTROLS, not straight to the tab's root
+        if (sPage == kKeyBindingsPage)
+        {
+            sPage = kControlsPage;
+            return kWentBack;
+        }
         const Page home = TabRootPage(sPauseTab);
         if (sPage == home)
         {
@@ -854,7 +879,8 @@ Result Back()
     {
         return kClosed;
     }
-    sPage = kMainPage;
+    // reG2-3D: KEYBINDINGS goes back to CONTROLS
+    sPage = sPage == kKeyBindingsPage ? kControlsPage : kMainPage;
     return kWentBack;
 }
 
@@ -1509,7 +1535,8 @@ void GetLayout(Layout* pLayout)
     }
     Item* pItems = pLayout->mItems;
     const s32 count = Items(sPage, pItems);
-    const bool controls = sPage == kControlsPage;
+    // reG2-3D: KEYBINDINGS lays its bindings out in columns; CONTROLS is a plain settings page
+    const bool controls = sPage == kKeyBindingsPage;
     const bool saves = sPage == kSavesPage;
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
