@@ -29,6 +29,8 @@
 #include "winmain.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen pause tabs are drawn by the separate GTA2 presentation module.
 #include "pause_menu_gta2.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE on the RADIO line (port/src/mixtape.cpp)
+#include "mixtape.hpp"
 #if defined(__ANDROID__)
 #include "touch_controls.hpp"
 #endif
@@ -256,6 +258,11 @@ const wchar_t* const kStations[] = {NULL, L"HEAD RADIO", L"ROCKSTAR RADIO", L"KR
 
 const wchar_t* StationName()
 {
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE shows its song's name (port/src/mixtape.cpp)
+    if (PortMixtape::On())
+    {
+        return PortMixtape::Label();
+    }
     const s32 station = gSound_obj.RadioStation();
     return station > 0 && station < GTA2_COUNTOF_S(kStations) ? kStations[station] : NULL;
 }

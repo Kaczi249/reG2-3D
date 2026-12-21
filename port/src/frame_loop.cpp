@@ -16,6 +16,8 @@
 #include "settings.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's slow motion (port/src/weapon_wheel.cpp)
 #include "weapon_wheel.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
+#include "mixtape.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
 #include "winmain.hpp"
@@ -503,6 +505,8 @@ void AfterStep()
         sProfStepNs += port_NowNs() - sProfStepStart;
         sProfStepStart = 0;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
+    PortMixtape::TestStep();
     // GTA2_TEST_SCORE=<step>,...: an exploding score over the local player at those steps (the trace's test)
     static const char* sTestScore = getenv("GTA2_TEST_SCORE");
     for (const char* p = sTestScore; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")

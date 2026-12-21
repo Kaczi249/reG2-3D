@@ -2229,6 +2229,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
 | `REG2_3D_NEONDBG=1` | log of NEON SIGNS: each sprite and 64×64 tile texture's classification (opaque/bright/dark/mid → NEON, colour) and, every 300 calls, the counts and the first tile sign |
 | `REG2_3D_WHEELDBG=1` | log of the WEAPON WHEEL: on opening the pieces (weapon number, sprite texels), every selection change, and the piece taken on release |
+| `REG2_3D_MIXTAPEDBG=1` | log of MIXTAPE: the `media/` scan (albums, tracks), the playlist (tracks, source, order) and each song as it starts (path, position, volume, rate, channels) |
+| `REG2_3D_MIXTAPETEST=<step>:on\|off\|next\|prev\|label\|tracks` | test: the MIXTAPE harness — plays the radio tick's part for the player (a hidden run boards no car) and every 60 steps from `<step>` on tunes MIXTAPE on / off, presses the station key forwards / backwards, logs the RADIO line's label, or lists the playlist |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4380,6 +4382,54 @@ and changed next to the rest — and what the rat does in `gta2_wheel_keys` we d
 either case (the input word, `Player::mInputs`), which is also what the netcode carries. Nothing of the scheme
 system had to be copied; the interaction (hold / tap on the shared button, stick pointing, NEXT/PREV stepping, the
 in-car toggle, the slow motion) is the rat port's.
+
+### MIXTAPE: the player's own music as a radio station (turn 480, `PLAN-GTA2-RECOMPILED.md` P2.2)
+
+New module `port/src/mixtape.{hpp,cpp}` with its decoders vendored in `port/include/3rdParty/media/` (`dr_mp3.h`,
+`dr_flac.h`, `dr_wav.h` from mackron/dr_libs and `stb_vorbis.c` v1.25 from nothings/stb — public domain / MIT,
+unmodified, a README next to them). `stb_vorbis` is a C static library of its own in `port/CMakeLists.txt` (the
+game's translation unit is compiled as C++ through the prelude); the other three are headers implemented in
+`mixtape.cpp`.
+
+- **The library**: every folder under the game folder's `media/` that holds music is one album (MP3, FLAC, WAV, Ogg
+  Vorbis; up to four folders deep, at most 64 albums; hidden files skipped). A `.m3u` / `.m3u8` in the folder lists
+  its order (`#` comments, `\` read as the separator), the remaining files follow sorted; a track's length comes
+  from the decoder (a file none of them reads counts as 180 s). The folder's name is the album's.
+- **The playlist**: `port_mixtape_source` in the registry (-1 every album, 0.. one album) and
+  `port_mixtape_shuffle`; `PortMixtape::SetSource` / `SetShuffle` / `Reload` rebuild it.
+- **In the station cycle**: the game's five station slots are numbered 0..4. MIXTAPE sits after the last — a station
+  change that steps past the last station (next) or before the first (previous) turns MIXTAPE on; a station change
+  asked for while it plays leaves it for the first station in that direction, the slot staying the one it had
+  (`PortMixtape::StationChange` in the radio tick, where `sound_obj` would call `SelectBestRadioEmitter`, keyed by
+  `PortMixtape::OnStationKey` from `CycleRadioStation`). The game's own station keeps running muted
+  (`UpdateCarRadioAudio` drops its static and vocal), so the station order, the per-level table and the game's own
+  seek are untouched. **Car memory**: a car that left MIXTAPE playing remembers it as it remembers a station —
+  `Car::mEmitterStatus` = 0xFA (`PortMixtape::kCarStation`); `PortMixtape::EnterCar` turns it back on,
+  `ChooseRadioEmitterForVehicle` reads 0xFA as no station. Without a `media/` holding music MIXTAPE is not in the
+  cycle at all.
+- **The play head is the game's tick**: `PortMixtape::Tick` once a logic step with the station slot, the pause flag
+  and the CD volume — 33 ms a step, so a song carries on while nobody listens (out of the car, or MIXTAPE off) and
+  coming back skips whatever played meanwhile, into another song if need be (the playlist wraps). Paused → silent,
+  the head still moving. Volume follows the radio's CD volume (`cdVol/127`, ramped so a tune-in fades in).
+- **Sound**: `Mix` in `port/src/mixtape.cpp` decodes on the audio thread into an interleaved 16-bit queue, resamples
+  linearly to the mixer's 44.1 kHz and adds itself in `port/compat/src/miles.cpp`'s `AudioCallback`
+  (`port_MixMixtape` after `MixMovieSound`), so it goes through the port's own mixer.
+- **RADIO line**: while MIXTAPE is on, the pause menu's RADIO line shows the song (`PortMixtape::Label` in
+  `port/src/pause_menu.cpp`'s `StationName`), else the station's name.
+- **Level start / end**: `PortMixtape::Start` (`Source/winmain.cpp`) resets the head and the station (the library
+  stays); `PortMixtape::Reset` (`port/src/game_effects.cpp`) lets go of the decoder and the library.
+- **Test switches**: `REG2_3D_MIXTAPEDBG=1` logs the scan, the playlist and each song as it starts (path, position,
+  volume, rate, channels); `REG2_3D_MIXTAPETEST=<step>:on|off|next|prev|label|tracks` is the headless harness — a
+  hidden run never boards a radio car, so it plays the radio tick's part for the player and every 60 steps from
+  `<step>` on does what is named. Measured on a test library under `media/` (one album of five tracks in `.m3u`
+  order `02 - Second.wav, 01 - First.wav, 04 - Fourth.flac, 05 - Fifth.ogg, 06 - Sixth.mp3`, one track in a second
+  folder): 2 albums, playlist 6 tracks with 4000 / 5000 / 4000 / 4000 / 4000 / 3000 ms, `source 1` → 1 track,
+  `next` 0→1→2→3→4→MIXTAPE and leaving it → 1, `prev` from slot 0 → MIXTAPE and leaving it → 4 then 4→3→2→1→0; every
+  format plays at 44.1 kHz (mono WAV doubled to stereo), the head 0.3 → 1.4 s over a second of ticks and on to the
+  next song at the end.
+- **Still to come** (the rest of P2.2): the TUNE / LIST dial (87.5–108.0 MHz, station lock ±0.3, MIXTAPE past
+  108.8) with the CC0 static sample, REMEMBER RADIO STATION, RADIO OFF as a station, and the MIXTAPE SOURCE /
+  PLAYBACK rows in the options.
 
 ### GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (turn 433, `PLAN-GTA2-RECOMPILED.md` P1.2)
 

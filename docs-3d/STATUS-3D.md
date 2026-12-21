@@ -16630,3 +16630,58 @@ water view (camera parked at `cam 58 8 2`, dist 12, the mirror visible): deferre
 reflection is unchanged; TPP → 2D Vulkan view → TPP all render, no submit or build failures in the log. Note:
 turn 477's commit carried `pass3d.cpp`'s `refl.mDeferWait = true` line without the field, so the tree only
 compiles again with this turn's `vk3d.hpp` + `vk3d.cpp`.
+
+## Turn 480 — MIXTAPE: the player's own music as a radio station (PLAN-GTA2-RECOMPILED P2.2, first half)
+
+The rat port's `gta2_mixtape.c` idea, rebuilt on our side: every folder under the game folder's `media/` is an album
+(MP3 / FLAC / WAV / Ogg Vorbis, `.m3u` order), and the whole library is a station sitting in the car radio's cycle.
+New module `port/src/mixtape.{hpp,cpp}` plus its decoders vendored unmodified in `port/include/3rdParty/media/`
+(`dr_mp3.h`, `dr_flac.h`, `dr_wav.h` — mackron/dr_libs, public domain — and `stb_vorbis.c` v1.25 — MIT; a README
+with the table and the licences next to them). `stb_vorbis` is its own C static library in `port/CMakeLists.txt`
+(the game's translation unit gets the C++ prelude, so C sources cannot go in it); the three dr_ headers are
+implementations inside `mixtape.cpp`. Nothing of the rat's C is copied — only the behaviour.
+
+**The library and the playlist.** `Scan` walks `media/` (the working folder's, else next to the executable; four
+folders deep, at most 64 albums, hidden entries skipped), a folder with audio is an album named after the folder. A
+`.m3u` / `.m3u8` there lists its order (`#` comments, `\` read as `/`), the rest of the folder's files follow sorted;
+a track's length is probed with the same decoders (a file none reads counts as 180 s, `kUnknownMs`). The playlist is
+`source` (-1 every album, 0.. one album) × `shuffle` (Fisher–Yates seeded with the clock), kept in the registry as
+`port_mixtape_source` / `port_mixtape_shuffle`; `SetSource` / `SetShuffle` / `Reload` rebuild it. Measured on a test
+library (an album of five tracks whose `.m3u` puts `02 - Second.wav` before `01 - First.wav`, plus a second folder
+with one track): 2 albums, 6 tracks in the `.m3u` order with 4000 / 5000 / 4000 / 4000 / 4000 / 3000 ms, `source 1`
+→ 1 track.
+
+**Where it sits in the radio.** MIXTAPE is a station after the last of the game's five slots: a station change that
+steps past the last one (next) or before the first (previous) turns it on, and a change asked for while it plays
+leaves it for the first station in that direction (`PortMixtape::StationChange` hooked into
+`sound_obj::ProcessType3_CopRadioAndMusic`'s change branch where the game would call `SelectBestRadioEmitter`,
+driven by `OnStationKey()` called from `CycleRadioStation`'s mode assignment). The game's own station is left
+running muted — `UpdateCarRadioAudio` drops its static and its vocal while `PortMixtape::On()` — so the slot, the
+per-level station table and the game's automatic seek stay exactly the game's. **Per-car memory**: leaving a car with
+MIXTAPE on writes `0xFA` (`PortMixtape::kCarStation`) into `Car::mEmitterStatus` and `EnterCar` turns MIXTAPE back on
+for a car that carries it; `ChooseRadioEmitterForVehicle` reads `0xFA` as no station. Measured with the harness:
+`next` 0→1→2→3→4→MIXTAPE, another `next` leaves to slot 1; `prev` from slot 0 enters MIXTAPE at once, another
+`prev` leaves to slot 4 and then 4→3→2→1→0.
+
+**The play head is the game's tick.** `PortMixtape::Tick` once a logic step with the station slot, the pause flag and
+the CDs' volume: 33 ms a step onto a virtual head (`sPos`, `sPosMs` at tick `sAtTick`), so the song carries on while
+nobody listens — out of the car, MIXTAPE off, or paused — and coming back skips the time that went by, on into the
+next song when it has to (the playlist wraps, `AdvanceHead`). The audio is decoded on the mixer's thread:
+`Mix` fills a 16-bit interleaved queue from the open `Decoder`, resamples linearly (`step = rate / 44100`) and adds
+itself in `port/compat/src/miles.cpp`'s `AudioCallback` (`port_MixMixtape` after `MixMovieSound`), gain ramped
+(0.0008 a frame) from the radio's CD volume (`cdVol / 127`); silence while paused, the head still moving. Tested
+playing all four formats: `[mixtape] playing 3 media/Alpha Album/05 - Fifth.ogg at 2.6 s, volume 1.00, 44100 Hz 2 ch`,
+a mono WAV doubled to stereo, the position 0.3 → 1.4 s over a second of ticks, and on to the next song at the end.
+
+**Hooks and lifecycle.** `Source/sound_obj.cpp` (enter car, station change, the radio tick in a car and on foot, the
+muted own station, the station key, `0xFA` in `ChooseRadioEmitterForVehicle`) with `MixtapeSlot()` / `MixtapeMode()`
+accessors on `sound_obj`; `Source/winmain.cpp` `PortMixtape::Start()` (new level: head and station reset, library
+kept); `port/src/game_effects.cpp` `PortMixtape::Reset()` (with the game); `port/src/pause_menu.cpp` `StationName()`
+returns `PortMixtape::Label()` (the song) while it is on. `REG2_3D_MIXTAPEDBG=1` logs the scan, the playlist and each
+song start; `REG2_3D_MIXTAPETEST=<step>:on|off|next|prev|label|tracks` is the headless harness (a hidden run boards
+no car, so it plays the radio tick's part for the player and acts every 60 steps from `<step>` on) — that is how the
+station cycle, the labels and the playlist above were measured.
+
+**Left of P2.2:** the TUNE / LIST dial (87.5–108.0 MHz, lock ±0.3, MIXTAPE past 108.8) with the CC0 static sample,
+REMEMBER RADIO STATION, RADIO OFF as a station, and the MIXTAPE SOURCE / PLAYBACK rows in the options (waiting for
+the parallel session's settings-page rework to land).

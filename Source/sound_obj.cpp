@@ -32,6 +32,8 @@
 #if defined(GTA2_PORT)
 #include "../port/src/rand/sound.hpp" // VC6's rand, on a stream of its own in a network game (port/docs/netcode.md)
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music as a radio station (port/src/mixtape.cpp)
+#include "../port/src/mixtape.hpp"
 #include <stdio.h>
 #include "Char_Pool.hpp"
 
@@ -7059,6 +7061,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
             mbInRadioCar = 1;
             if (!mbWasInRadioCar)
             {
+#if defined(GTA2_PORT)
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car remembered MIXTAPE (port/src/mixtape.cpp)
+                PortMixtape::EnterCar(pCar);
+#endif
                 ChooseRadioEmitterForVehicle();
                 UpdateActiveRadioEmitterVolume();
                 mMuteTimer = 0;
@@ -7069,7 +7075,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
                 {
                     mRadioEmitters[mActiveEmitterIdx[0]].mElapsedFrames = 0;
                 }
-                SelectBestRadioEmitter();
+#if defined(GTA2_PORT)
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE takes the station change when it is its to take
+                // (the game's seek runs inside it, or its own station stays muted) — port/src/mixtape.cpp
+                if (!PortMixtape::StationChange(this))
+#endif
+                {
+                    SelectBestRadioEmitter();
+                }
             }
             else
             {
@@ -7085,6 +7098,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
 
             HandleVocalStreamSwitching(pCar->mScale != kFpOne_6FF3F4);
             sLastPlayerCar = pCar;
+#if defined(GTA2_PORT)
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's tick with the radio's (port/src/mixtape.cpp)
+            PortMixtape::Tick(true, mActiveEmitterIdx[0], mIsPaused, mCdVol);
+#endif
             return;
         }
     }
@@ -7102,6 +7119,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
         {
             sLastPlayerCar->mEmitterStatus = mRadioEmitters[mActiveEmitterIdx[0]].mStationIdx;
         }
+#if defined(GTA2_PORT)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car that was on MIXTAPE remembers that, as it remembers a
+        // station (port/src/mixtape.cpp)
+        if (PortMixtape::On() && sLastPlayerCar && IsLiveCar(sLastPlayerCar))
+        {
+            sLastPlayerCar->mEmitterStatus = PortMixtape::kCarStation;
+        }
+#endif
         if (mActiveEmitterIdx[1] < 5)
         {
             mRadioEmitters[mActiveEmitterIdx[1]].mElapsedFrames = 0;
@@ -7109,6 +7134,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
     }
     mActiveEmitterIdx[0] = 0x66;
     UpdateVocalStream();
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): out of the radio car MIXTAPE stops (its song keeps its place)
+    PortMixtape::Tick(false, 0, mIsPaused, mCdVol);
+#endif
 }
 
 // bFastForward is the caller's flag; the local bFast is only PlayVocal's append flag.
@@ -7325,6 +7354,14 @@ void sound_obj::UpdateCarRadioAudio()
             static_volume = 0;
             vocal_volume >>= 1;
         }
+#if defined(GTA2_PORT)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while MIXTAPE plays the station's stream and static are silent
+        if (PortMixtape::On())
+        {
+            static_volume = 0;
+            vocal_volume = 0;
+        }
+#endif
 
         gCarRadioStaticVolume = static_volume;
         if (static_volume > 0)
@@ -7470,6 +7507,14 @@ void sound_obj::ChooseRadioEmitterForVehicle()
         return;
     }
 
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a car's MIXTAPE mark (port/src/mixtape.cpp's kCarStation) is not a
+    // station: the car tunes a station as one without a memory does, MIXTAPE itself comes back on in EnterCar
+    if (pCar->mEmitterStatus == PortMixtape::kCarStation)
+    {
+        pCar->mEmitterStatus = 0;
+    }
+#endif
     if (pCar->mEmitterStatus)
     {
         mActiveEmitterIdx[0] = FindEmitterByStation(pCar->mEmitterStatus);
@@ -7871,6 +7916,11 @@ void sound_obj::CycleRadioStation(char_type bPrev)
                             {
                                 mRadioStationChangeMode = 2;
                             }
+#if defined(GTA2_PORT)
+                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the player asked for this change (not the
+                            // automatic seek): MIXTAPE's place in the cycle (port/src/mixtape.cpp)
+                            PortMixtape::OnStationKey();
+#endif
                         }
                     }
                 }

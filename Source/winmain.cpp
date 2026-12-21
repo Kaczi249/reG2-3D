@@ -76,6 +76,8 @@
 #include "../port/src/weather.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's input (port/src/weapon_wheel.cpp)
 #include "../port/src/weapon_wheel.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music as a radio station (port/src/mixtape.cpp)
+#include "../port/src/mixtape.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1032,6 +1034,8 @@ EXPORT void __stdcall InitializeGame()
     PortWeather::Start();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL starts closed
     PortWeaponWheel::Start();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's library and its play head start over with the level
+    PortMixtape::Start();
     PortExplored::Start(gGameSession.GetSaveName());
     PortDayNight::Start(gGameSession.GetSaveName());
     gGameSession.SetSaveFileName("");

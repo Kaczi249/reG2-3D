@@ -233,6 +233,16 @@ files.
   **New dependencies:** single-header decoders (dr_mp3, dr_flac, stb_vorbis — public domain/MIT) under
   `port/3rdParty/`.
 - **Effort:** M–L (2 turns). **Risk:** medium (audio thread, decode performance).
+- **Status (turn 480, first half done):** `port/src/mixtape.{hpp,cpp}` with the decoders vendored in
+  `port/include/3rdParty/media/` (dr_mp3 / dr_flac / dr_wav / stb_vorbis, unmodified, README with licences):
+  `media/` folders as albums (`.m3u` order, lengths probed), playlist by `port_mixtape_source` / `port_mixtape_shuffle`,
+  MIXTAPE as a station after the game's five (next past the last / prev before the first turns it on, a station key
+  while on leaves to the first station that way, the game's own station stays running muted), per-car memory `0xFA`
+  in `Car::mEmitterStatus`, a virtual play head on the game tick (runs while off / out of the car / paused, wraps),
+  mixed in `miles.cpp`'s `AudioCallback` at the CD volume, the RADIO line showing the song (`pause_menu.cpp`'s
+  `StationName`), `REG2_3D_MIXTAPEDBG` / `REG2_3D_MIXTAPETEST`. **Left:** the TUNE / LIST dial (87.5–108.0 MHz, lock
+  ±0.3, MIXTAPE past 108.8) with the CC0 static, REMEMBER RADIO STATION, RADIO OFF as a station, and the MIXTAPE
+  SOURCE / PLAYBACK rows in the options (they wait for the settings-page rework in flight).
 
 #### P2.3 Controls: custom mapping by function, analogue feel presets, button style/pad view, on-screen keyboard
 - **Source:** `src/gta2_input.c` (2005; ACTIONs per function, CLASSIC / MODERN / MODERN2 / CUSTOM; up to two buttons

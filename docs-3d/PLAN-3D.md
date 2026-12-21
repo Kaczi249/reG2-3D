@@ -907,3 +907,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   its own wait (`WorldParams::mDeferWait`, the colour shot's wait covers both — one round trip a frame instead of
   two; in-process bracket 28.4-29.1 vs 33.0-33.5 ms period with `REG2_3D_VKNODEFER=1`, water view parity = noise),
   and `REG2_3D_PROF` in the Vulkan-only path now times the Vulkan shots (`compose`) and the composite (`post`, 0.86 ms).
+- 480: MIXTAPE (P2.2) — `port/src/mixtape.{hpp,cpp}`: `media/` folders as albums (MP3/FLAC/WAV/Ogg, `.m3u`
+  order, decoders vendored in `port/include/3rdParty/media/`), a station after the last of the game's five
+  (next past the last / prev before the first turns it on, leaving goes to the first station that way), per-car
+  memory `0xFA` in `Car::mEmitterStatus`, a play head on the game tick (keeps running while off / out of the
+  car / paused, wraps to the next song), mixed in `miles.cpp`'s `AudioCallback` at the CD volume, RADIO line
+  showing the song; `REG2_3D_MIXTAPEDBG`, `REG2_3D_MIXTAPETEST=<step>:on|off|next|prev|label|tracks`.

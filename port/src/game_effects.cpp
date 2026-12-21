@@ -8,6 +8,8 @@
 #include "blastextras.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL (port/src/weapon_wheel.cpp)
 #include "weapon_wheel.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's decoder and library (port/src/mixtape.cpp)
+#include "mixtape.hpp"
 #include "fire_smoke.hpp"
 #include "gun_fx.hpp"
 #include "heat_haze.hpp"
@@ -30,5 +32,7 @@ void EndGame()
     PortBlastExtras::Reset();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL closes
     PortWeaponWheel::Reset();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE stops and lets the library go
+    PortMixtape::Reset();
 }
 } // namespace PortEffects

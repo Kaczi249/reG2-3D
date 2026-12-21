@@ -118,10 +118,15 @@ if(WIN32 AND GTA2_PORT_DIRECTX)
     add_library(binkw32 SHARED ${ROOT}/Source/3rdParty/bink.cpp)
     target_compile_definitions(binkw32 PRIVATE BUILD_BINK)
 
+    # reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): stb_vorbis (MIXTAPE's Ogg Vorbis decoder, include/3rdParty/media/)
+    add_library(stb_vorbis STATIC ${CMAKE_CURRENT_LIST_DIR}/include/3rdParty/media/stb_vorbis.c)
+    set_target_properties(stb_vorbis PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_compile_options(stb_vorbis PRIVATE -w)
+
     # reG2-3D: the pause page's GTA2 styling is implemented in pause_menu_gta2.cpp.
     add_executable(gta2 WIN32 ${lib_src} ${ROOT}/test.cpp ${ROOT}/StdAfx.cpp
-        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/pause_menu_gta2.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/game_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyph_paint.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/hud_sa.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/saveany.cpp src/playextras.cpp src/gore.cpp src/cameraextras.cpp src/weather.cpp src/blastextras.cpp src/weapon_wheel.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp net/core/crc32.cpp ${CMAKE_CURRENT_LIST_DIR}/resources.rc)
-    target_link_libraries(gta2 PRIVATE mss32 binkw32
+        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/pause_menu_gta2.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/game_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyph_paint.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/hud_sa.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/saveany.cpp src/playextras.cpp src/gore.cpp src/cameraextras.cpp src/weather.cpp src/blastextras.cpp src/weapon_wheel.cpp src/mixtape.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp net/core/crc32.cpp ${CMAKE_CURRENT_LIST_DIR}/resources.rc)
+    target_link_libraries(gta2 PRIVATE mss32 binkw32 stb_vorbis
         ddraw dinput dxguid dplayx winmm ole32 oleaut32 user32 gdi32 advapi32 version shell32 comdlg32)
     target_link_options(gta2 PRIVATE -static -static-libgcc -static-libstdc++ -lpthread)
     set_target_properties(mss32 binkw32 PROPERTIES PREFIX "")
@@ -178,6 +183,14 @@ else()
     if(NOT WIN32)
         target_link_libraries(bink PRIVATE m)
     endif()
+    # reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): stb_vorbis (MIXTAPE's Ogg Vorbis decoder, include/3rdParty/media/),
+    # vendored unmodified and C of its own (the game's prelude is C++): its warnings stay off.
+    add_library(stb_vorbis STATIC ${CMAKE_CURRENT_LIST_DIR}/include/3rdParty/media/stb_vorbis.c)
+    set_target_properties(stb_vorbis PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON)
+    target_compile_options(stb_vorbis PRIVATE -w)
+    if(NOT WIN32)
+        target_link_libraries(stb_vorbis PRIVATE m)
+    endif()
 
     set(compat ${CMAKE_CURRENT_LIST_DIR}/compat)
     set(compat_src bink crt cursor dinput dll guids kernel log main miles mouse pad miles3d registry test_input video_port window)
@@ -222,7 +235,7 @@ else()
     list(FILTER lib_src EXCLUDE REGEX "/Source/(NetPlay|NetUi)\\.cpp$")
     # reG2-3D: keep the pause page's GTA2-styled header in its own source on SDL platforms too.
     set(gta2_src ${lib_src} ${net_game_src} ${ROOT}/test.cpp ${ROOT}/StdAfx.cpp
-        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/pause_menu_gta2.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/game_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyph_paint.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/hud_sa.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/saveany.cpp src/playextras.cpp src/gore.cpp src/cameraextras.cpp src/weather.cpp src/blastextras.cpp src/weapon_wheel.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp src/build_id.cpp ${compat_src})
+        src/debug_stubs.cpp src/menu.cpp src/options_menu.cpp src/pause_menu.cpp src/pause_menu_gta2.cpp src/lights.cpp src/heat_haze.cpp src/fire_smoke.cpp src/shot_flash.cpp src/gun_fx.cpp src/blood_effects.cpp src/game_effects.cpp src/shadows.cpp src/settings.cpp src/languages.cpp src/glyph_compose.cpp src/glyph_paint.cpp src/glyphs.cpp src/game_hooks.cpp src/frame_loop.cpp src/interpolation.cpp src/hud_screen.cpp src/hud_sa.cpp src/view.cpp src/day_night.cpp src/ambient_occlusion.cpp src/twin_stick.cpp src/rumble.cpp src/ptr_slot.cpp src/saves.cpp src/explored.cpp src/autosave.cpp src/retry.cpp src/saveany.cpp src/playextras.cpp src/gore.cpp src/cameraextras.cpp src/weather.cpp src/blastextras.cpp src/weapon_wheel.cpp src/mixtape.cpp src/minimap.cpp src/minimap_data.cpp src/minimap_look.cpp src/minimap_threats.cpp src/city_map.cpp src/png.cpp src/welcome.cpp src/prompts.cpp src/layout_checks.cpp src/port_globals.cpp src/rand/rand.cpp src/rand/particle.cpp src/pool/guard.cpp src/net_hooks.cpp src/player_names.cpp src/cd_scripts.cpp src/script_versions.cpp src/script_versions_data.cpp src/build_id.cpp ${compat_src})
     if(ANDROID)
         # libmain.so, whose SDL_main SDLActivity runs (android/README.md), with the touch controls.
         add_library(gta2 SHARED ${gta2_src} src/touch_controls.cpp)
@@ -304,7 +317,8 @@ else()
             target_link_libraries(reg2start PRIVATE gta2setup SDL3::SDL3 log)
             set(setup_lib reg2start)
         endif()
-        target_link_libraries(gta2 PRIVATE gta2gl ${setup_lib} bink SDL3::SDL3 enet ${CMAKE_DL_LIBS} Threads::Threads)
+        # reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's Ogg Vorbis decoder (include/3rdParty/media/stb_vorbis.c)
+        target_link_libraries(gta2 PRIVATE gta2gl ${setup_lib} bink stb_vorbis SDL3::SDL3 enet ${CMAKE_DL_LIBS} Threads::Threads)
     endif()
     if(openal_runtime AND NOT APPLE)
         add_custom_command(TARGET gta2 POST_BUILD

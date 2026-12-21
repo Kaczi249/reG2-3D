@@ -421,6 +421,16 @@ class sound_obj
     {
         return mbInRadioCar && mActiveEmitterIdx[0] < 5 ? mRadioEmitters[mActiveEmitterIdx[0]].mStationIdx : 0;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE (port/src/mixtape.cpp) runs the station change and keeps the
+    // game's station muted meanwhile: the slot and the change request are its to read and write
+    u8& MixtapeSlot()
+    {
+        return mActiveEmitterIdx[0];
+    }
+    char_type& MixtapeMode()
+    {
+        return mRadioStationChangeMode;
+    }
 #endif
 };
 
