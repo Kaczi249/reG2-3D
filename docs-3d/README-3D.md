@@ -1524,6 +1524,23 @@ shadow taps are graded across one map texel (soft penumbra instead of a hard ste
 diffuse fill, `kLampShadowFill` 0.30 of the part its own shadow map blocked, and `kSunBounce` 0.18 of the sun the
 surface is shaded from (weighted to walls, scaled by the sun's strength and elevation, zero in the classic mode).
 
+**Vulkan frame-path caching (turn 470).** The Vulkan backend keeps its shadow maps across frames the way the GL
+path keeps its depth passes: the far sun map until its projection (the snapped box, the sun, the extent) or the
+world changes — moving bodies inside it are refreshed on that step, not every frame — and the near cascade and each
+lamp tile until their projection or the casters the capture holds for that pass change (`ShotShadowCache` `mFarKey`
+/ `mNearKey` / `mLampKey[]` in `vk3d.cpp`, keyed per map; the casters are content-hashed by `CasterPassHash` over
+the captured model transform rows, sprite quads and top-down cards). On `VulkanOnly()` frames the GL far shadow
+pass is skipped under the same condition (`frame3d.cpp` `PresentTpp`: the capture walk only runs when the box
+steps; 0 ms in `REG2_3D_PROF`). The world batch metadata (vertex offsets, tile index, bounds, ground floor, sea
+ring) is built once per `PortWorld3D::VulkanGeneration()` (`ShotWorldBatches` / `EnsureWorldBatches`) instead of
+being walked with a texture map lookup on every shot. Switches: `REG2_3D_VKSHADOWNOCACHE=1` redraws every shadow
+map every frame (the pre-turn-470 behaviour, for an A/B), `REG2_3D_VKSHADOWEACH=1` every shot; with
+`REG2_3D_VULKANFRAMEDBG=1` the log line reads `shadow passes drew N world batches in M passes (far f, near n,
+lamp l)`. Also documented here for reference: the rat Android port
+(`almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android`) renders only the 2D game, on `winrecomp`'s own
+swapchain Vulkan 1.1 backend (`wr_vk.c`, frames in flight, no readback) — nothing of it is directly reusable, but
+its resource caching is what the two caches above mirror.
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file

@@ -909,6 +909,74 @@ struct ShotWorldCache
 };
 ShotWorldCache sWorldCache;
 
+// Turn 457: the world batches' metadata (vertex offset, tile index, bounds) per bake. VulkanBatchAt does a texture
+// map lookup for every batch, and the per-shot walk over all ~9 000 batches did that twice a frame (the `buffers`
+// step of REG2_3D_VULKANFRAMEDBG measured ~1.3 ms per shot); the list is now built once per generation and both
+// shots (and the reflection shot) share it.
+struct ShotWorldBatches
+{
+    unsigned int mGeneration = ~0u;
+    int mBatchCount = -1;
+    std::vector<PortWorld3D::VulkanBatch> mBatches;
+    std::vector<unsigned int> mFirst;
+    unsigned int mTotalVertices = 0;
+    PortWorld3D::VulkanBatch mGround = {};
+    unsigned int mGroundFirst = 0;
+    PortWorld3D::VulkanBatch mOcean = {};
+    unsigned int mOceanFirst = 0;
+};
+ShotWorldBatches sWorldBatches;
+
+void EnsureWorldBatches(int batchCount)
+{
+    const unsigned int generation = PortWorld3D::VulkanGeneration();
+    if (sWorldBatches.mGeneration == generation && sWorldBatches.mBatchCount == batchCount)
+    {
+        return;
+    }
+    sWorldBatches.mGeneration = generation;
+    sWorldBatches.mBatchCount = batchCount;
+    sWorldBatches.mBatches.assign(static_cast<size_t>(batchCount), PortWorld3D::VulkanBatch());
+    sWorldBatches.mFirst.assign(static_cast<size_t>(batchCount), 0u);
+    unsigned int total = 0;
+    for (int i = 0; i < batchCount; i++)
+    {
+        PortWorld3D::VulkanBatch& batch = sWorldBatches.mBatches[static_cast<size_t>(i)];
+        if (!PortWorld3D::VulkanBatchAt(i, &batch))
+        {
+            batch = PortWorld3D::VulkanBatch();
+        }
+        sWorldBatches.mFirst[static_cast<size_t>(i)] = total;
+        if (batch.mVertexCount > 0)
+        {
+            total += static_cast<unsigned int>(batch.mVertexCount);
+        }
+    }
+    sWorldBatches.mGround = PortWorld3D::VulkanBatch();
+    sWorldBatches.mGroundFirst = total;
+    if (PortWorld3D::VulkanGround(&sWorldBatches.mGround) && sWorldBatches.mGround.mVertexCount > 0 &&
+        sWorldBatches.mGround.mVertices)
+    {
+        total += static_cast<unsigned int>(sWorldBatches.mGround.mVertexCount);
+    }
+    else
+    {
+        sWorldBatches.mGround = PortWorld3D::VulkanBatch();
+    }
+    sWorldBatches.mOcean = PortWorld3D::VulkanBatch();
+    sWorldBatches.mOceanFirst = total;
+    if (PortWorld3D::VulkanOcean(&sWorldBatches.mOcean) && sWorldBatches.mOcean.mVertexCount > 0 &&
+        sWorldBatches.mOcean.mVertices)
+    {
+        total += static_cast<unsigned int>(sWorldBatches.mOcean.mVertexCount);
+    }
+    else
+    {
+        sWorldBatches.mOcean = PortWorld3D::VulkanBatch();
+    }
+    sWorldBatches.mTotalVertices = total;
+}
+
 void FreeWorldTextureStaging(WorldTexture* pTex)
 {
     if (pTex->mStaging)
@@ -947,6 +1015,7 @@ void DestroyWorldCache()
         sVk.vkFreeMemory(sDevice, sWorldCache.mVertexMemory, nullptr);
     }
     sWorldCache = ShotWorldCache();
+    sWorldBatches = ShotWorldBatches();
 }
 
 // Builds (or reuses) the tile textures, the dummy texel and the water specular map. *pFresh says this call built
@@ -1278,11 +1347,16 @@ struct ShotShadowCache
     VkFramebuffer mLampFramebuffer = VK_NULL_HANDLE;
     VkRenderPass mRenderPass = VK_NULL_HANDLE;
     VkSampler mSampler = VK_NULL_HANDLE;
-    // Turn 317: the shadow inputs of the shot that last rendered the maps, so the other shot of the same frame can
-    // reuse them instead of drawing the far sun map and the near cascade a second time.
-    bool mRendered = false;
-    unsigned long long mKey = 0;
-    unsigned int mFrame = 0;
+    // Turn 457: each map is cached across shots AND frames the way the GL path caches its depth passes — the far sun
+    // map until its projection (the snapped box, the sun, the extent) or the world changes, the near cascade and
+    // each lamp tile until their projection or the casters the capture holds change. Turn 317's single per-frame
+    // key forced all of them to be redrawn every frame (the 8192² far map drew ~9 000 world batches a frame).
+    bool mFarFresh = false;
+    bool mNearFresh = false;
+    bool mLampFresh[16] = {};
+    unsigned long long mFarKey = 0;
+    unsigned long long mNearKey = 0;
+    unsigned long long mLampKey[16] = {};
 };
 ShotShadowCache sShadowCache;
 
@@ -3090,6 +3164,74 @@ bool EnsureShotPool(WorldObjects& o, int sets)
     return true;
 }
 
+// Turn 457: a content hash of the casters the capture holds for one shadow pass (0 the far sun map, 1 the near
+// cascade, 2 + slot a lamp tile). The GL path caches its own maps with ShadowCasterHash over the 3D view's
+// instances, but the top-down view's shadow draws swap the instance list in and out while they run, so the backend
+// keys its cache on what the captured draw lists actually name: each model's transform and state rows of its
+// ModelFrame block, the sprite quads and the top-down sprite cards. A moved caster changes the hash, an unchanged
+// pass keeps it.
+unsigned long long CasterPassHash(int pass, int casterModelCount, int casterSpriteCount, int casterCardCount)
+{
+    unsigned long long h = 1469598103934665603ULL;
+    auto mixWord = [&h](unsigned int v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    auto mixFloats = [&mixWord](const float* pData, int count) {
+        for (int i = 0; i < count; i++)
+        {
+            unsigned int u = 0;
+            memcpy(&u, &pData[i], sizeof(u));
+            mixWord(u);
+        }
+    };
+    int counts[3] = {0, 0, 0};
+    for (int i = 0; i < casterModelCount; i++)
+    {
+        const PortVkModels::Draw* pDraw = PortVkModels::GetCasterDraw(i);
+        if (!pDraw || pDraw->mPass != pass)
+        {
+            continue;
+        }
+        counts[0]++;
+        mixWord(static_cast<unsigned int>(pDraw->mModel));
+        mixWord(static_cast<unsigned int>(pDraw->mMesh));
+        mixWord(static_cast<unsigned int>(pDraw->mIndexCount));
+        // Rows 0..10 of the block: offset, scale, angle, prone, tilt, door, attach, turret, dent, damage. The bones of
+        // a walking body move its limbs too, but a body that walks moves its offset (row 0) as well.
+        mixFloats(&pDraw->mBlock.mRows[0][0], 11 * 4);
+    }
+    for (int i = 0; i < casterSpriteCount; i++)
+    {
+        const PortVkModels::SpriteDraw* pDraw = PortVkModels::GetCasterSpriteDraw(i);
+        if (!pDraw || pDraw->mPass != pass)
+        {
+            continue;
+        }
+        counts[1]++;
+        mixWord(static_cast<unsigned int>(pDraw->mTexture));
+        mixFloats(pDraw->mCentre, 3);
+        mixFloats(pDraw->mSize, 2);
+        mixFloats(&pDraw->mAngle, 1);
+        mixFloats(pDraw->mTint, 4);
+    }
+    for (int i = 0; i < casterCardCount; i++)
+    {
+        const PortVkModels::CardDraw* pCard = PortVkModels::GetCasterCardDraw(i);
+        if (!pCard || pCard->mPass != pass)
+        {
+            continue;
+        }
+        counts[2]++;
+        mixWord(static_cast<unsigned int>(pCard->mTexture));
+        mixFloats(&pCard->mPos[0][0], 12);
+    }
+    mixWord(static_cast<unsigned int>(counts[0]));
+    mixWord(static_cast<unsigned int>(counts[1]));
+    mixWord(static_cast<unsigned int>(counts[2]));
+    return h;
+}
+
 bool WorldShotBody(const WorldParams& params, int width, int height, const char* pPngPath,
                    std::vector<unsigned char>* pPixels, WorldObjects& o, bool reuse);
 
@@ -3381,36 +3523,83 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
 
     stamp("sliceupload");
-    // Turn 317: the shadow maps are drawn once per frame. The reflection shot and the colour shot of one captured frame
-    // name the same casters (captured once), the same sun box and the same lamps, so the second shot samples what the
-    // first rendered; the key covers the map sizes, the caster counts and the light rows each pass draws with (9..13
-    // the sun, 15..19 the lamps), and the frame serial keeps the reuse inside one frame. REG2_3D_VKSHADOWEACH=1
-    // restores the per-shot rendering for an A/B.
-    unsigned long long shadowKey = 1469598103934665603ULL;
-    auto hashShadow = [&](const void* pData, size_t count) {
-        const unsigned char* p = static_cast<const unsigned char*>(pData);
-        for (size_t i = 0; i < count; i++)
+    // Turn 457: per-map keys instead of turn 317's one per-frame key. The far map depends only on its projection (rows
+    // 9..13 of its slice: the sun's basis, extent, depth and the snapped box centre), the world and the sizes —
+    // moving casters inside it are refreshed when the box steps, exactly as the GL path's far map does. The near
+    // cascade and each lamp tile also key on the casters the capture holds for their pass (CasterPassHash), so a
+    // quiet frame does not redraw them either. A shadow-only shot (the 2D view's maps) keys its far map on the
+    // captured top-down casters too: its caller asks for the map exactly when those moved.
+    // REG2_3D_VKSHADOWEACH=1 redraws everything every shot; REG2_3D_VKSHADOWNOCACHE=1 redraws everything every frame
+    // (turn 317's behaviour) — the A/B switches.
+    const bool shadowCaching = getenv("REG2_3D_VKSHADOWEACH") == nullptr && getenv("REG2_3D_VKSHADOWNOCACHE") == nullptr;
+    auto mixKey = [](unsigned long long& h, unsigned int v) {
+        h ^= v;
+        h *= 1099511628211ULL;
+    };
+    auto hashRows = [&mixKey](unsigned long long& h, const float* pRows, int firstRow, int rowCount) {
+        for (int i = 0; i < rowCount * 4; i++)
         {
-            shadowKey ^= p[i];
-            shadowKey *= 1099511628211ULL;
+            unsigned int u = 0;
+            memcpy(&u, pRows + firstRow * 4 + i, sizeof(u));
+            mixKey(h, u);
         }
     };
-    hashShadow(&farSize, sizeof(farSize));
-    hashShadow(&nearSize, sizeof(nearSize));
-    hashShadow(&lampSize, sizeof(lampSize));
-    hashShadow(&casterModelCount, sizeof(casterModelCount));
-    hashShadow(&casterSpriteCount, sizeof(casterSpriteCount));
-    const unsigned int worldGeneration = PortWorld3D::VulkanGeneration();
-    hashShadow(&worldGeneration, sizeof(worldGeneration));
-    for (size_t slice = 0; slice < shadowSlices.size(); slice += kShadowSlice)
+    unsigned long long baseKey = 1469598103934665603ULL;
+    mixKey(baseKey, static_cast<unsigned int>(farSize));
+    mixKey(baseKey, static_cast<unsigned int>(nearSize));
+    mixKey(baseKey, static_cast<unsigned int>(lampSize));
+    mixKey(baseKey, PortWorld3D::VulkanGeneration());
+    auto sliceRows = [&](int slice) {
+        return reinterpret_cast<const float*>(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice]);
+    };
+    unsigned long long farKey = 0, nearKey = 0;
+    unsigned long long lampKey[16] = {};
+    if (farSlice >= 0)
     {
-        const float* pRows = reinterpret_cast<const float*>(&shadowSlices[slice]);
-        hashShadow(pRows + 9 * 4, 5 * 4 * sizeof(float));
-        hashShadow(pRows + 15 * 4, 5 * 4 * sizeof(float));
+        farKey = baseKey;
+        hashRows(farKey, sliceRows(farSlice), 9, 5);
+        if (params.mShadowOnly)
+        {
+            farKey ^= CasterPassHash(0, casterModelCount, casterSpriteCount, casterCardCount);
+            farKey *= 1099511628211ULL;
+        }
     }
-    const bool shadowReuse = !getenv("REG2_3D_VKSHADOWEACH") && sShadowCache.mRendered &&
-                             sShadowCache.mKey == shadowKey &&
-                             sShadowCache.mFrame == PortVkModels::FrameSerial();
+    if (nearSlice >= 0)
+    {
+        nearKey = baseKey;
+        hashRows(nearKey, sliceRows(nearSlice), 9, 5);
+        nearKey ^= CasterPassHash(1, casterModelCount, casterSpriteCount, casterCardCount);
+        nearKey *= 1099511628211ULL;
+    }
+    for (int slot = 0; slot < 16; slot++)
+    {
+        if (lampSlice[slot] < 0)
+        {
+            continue;
+        }
+        lampKey[slot] = baseKey;
+        hashRows(lampKey[slot], sliceRows(lampSlice[slot]), 15, 5);
+        lampKey[slot] ^= CasterPassHash(2 + slot, casterModelCount, casterSpriteCount, casterCardCount);
+        lampKey[slot] *= 1099511628211ULL;
+    }
+    const bool drawFar = farSlice >= 0 && o.mFarFramebuffer &&
+                         !(shadowCaching && sShadowCache.mFarFresh && sShadowCache.mFarKey == farKey);
+    const bool drawNear = nearSlice >= 0 && o.mNearFramebuffer &&
+                          !(shadowCaching && sShadowCache.mNearFresh && sShadowCache.mNearKey == nearKey);
+    bool drawLamp[16] = {};
+    bool anyLamp = false;
+    for (int slot = 0; slot < 16; slot++)
+    {
+        if (lampSlice[slot] < 0)
+        {
+            continue;
+        }
+        drawLamp[slot] = o.mLampShadowFramebuffer != VK_NULL_HANDLE &&
+                         !(shadowCaching && sShadowCache.mLampFresh[slot] && sShadowCache.mLampKey[slot] == lampKey[slot]);
+        anyLamp = anyLamp || drawLamp[slot];
+    }
+    const bool anyShadow = drawFar || drawNear || anyLamp;
+    const bool shadowReuse = !anyShadow;
 
     stamp("slices");
     // Colour and depth targets, the same size as the GL 3D target the frame hands this shot. Attachment 1 is the
@@ -4036,39 +4225,18 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
 
     // Upload every batch once: the colour pass and the shadow passes index the same vertex buffer (a caster
     // outside the camera's view still throws a shadow into it). The fallback floor and the sea ring follow them and
-    // are drawn only by the colour pass, like the GL path.
-    PortWorld3D::VulkanBatch groundBatch = {};
-    PortWorld3D::VulkanBatch oceanBatch = {};
-    const bool hasGround =
-        PortWorld3D::VulkanGround(&groundBatch) && groundBatch.mVertexCount > 0 && groundBatch.mVertices;
-    const bool hasOcean =
-        PortWorld3D::VulkanOcean(&oceanBatch) && oceanBatch.mVertexCount > 0 && oceanBatch.mVertices;
-    std::vector<PortWorld3D::VulkanBatch> batches(static_cast<size_t>(batchCount));
-    std::vector<unsigned int> batchFirst(static_cast<size_t>(batchCount), 0);
-    unsigned int totalVertices = 0;
-    for (int i = 0; i < batchCount; i++)
-    {
-        PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
-        if (!PortWorld3D::VulkanBatchAt(i, &batch))
-        {
-            batch = PortWorld3D::VulkanBatch();
-        }
-        batchFirst[static_cast<size_t>(i)] = totalVertices;
-        if (batch.mVertexCount > 0)
-        {
-            totalVertices += static_cast<unsigned int>(batch.mVertexCount);
-        }
-    }
-    const unsigned int groundFirst = totalVertices;
-    if (hasGround)
-    {
-        totalVertices += static_cast<unsigned int>(groundBatch.mVertexCount);
-    }
-    const unsigned int oceanFirst = totalVertices;
-    if (hasOcean)
-    {
-        totalVertices += static_cast<unsigned int>(oceanBatch.mVertexCount);
-    }
+    // are drawn only by the colour pass, like the GL path. Turn 457: the batch list is cached per bake
+    // (EnsureWorldBatches) instead of walking VulkanBatchAt's texture lookup for all batches on every shot.
+    EnsureWorldBatches(batchCount);
+    const PortWorld3D::VulkanBatch& groundBatch = sWorldBatches.mGround;
+    const PortWorld3D::VulkanBatch& oceanBatch = sWorldBatches.mOcean;
+    const bool hasGround = groundBatch.mVertexCount > 0 && groundBatch.mVertices != nullptr;
+    const bool hasOcean = oceanBatch.mVertexCount > 0 && oceanBatch.mVertices != nullptr;
+    const std::vector<PortWorld3D::VulkanBatch>& batches = sWorldBatches.mBatches;
+    const std::vector<unsigned int>& batchFirst = sWorldBatches.mFirst;
+    const unsigned int totalVertices = sWorldBatches.mTotalVertices;
+    const unsigned int groundFirst = sWorldBatches.mGroundFirst;
+    const unsigned int oceanFirst = sWorldBatches.mOceanFirst;
     if (totalVertices > 0)
     {
         if (!EnsureWorldVertexBuffer(totalVertices, &sWorldCache.mFreshVertices))
@@ -5410,7 +5578,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 }
             }
         };
-        if (farSlice >= 0 && o.mFarFramebuffer)
+        if (drawFar)
         {
             beginShadowPass(o.mFarFramebuffer, 0, 0, farSize, farSize);
             recordShadowDraws(o.mShadowSunPipeline, farSlice, 1.0f, params.mFrame[12],
@@ -5418,7 +5586,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             recordCasters(0, farSlice);
             sVk.vkCmdEndRenderPass(o.mCommands);
         }
-        if (nearSlice >= 0 && o.mNearFramebuffer)
+        if (drawNear)
         {
             beginShadowPass(o.mNearFramebuffer, 0, 0, nearSize, nearSize);
             recordShadowDraws(o.mShadowSunPipeline, nearSlice, 1.0f, params.mFrame[12],
@@ -5426,11 +5594,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             recordCasters(1, nearSlice);
             sVk.vkCmdEndRenderPass(o.mCommands);
         }
-        if (o.mLampShadowFramebuffer)
+        if (anyLamp)
         {
             for (int slot = 0; slot < 16; slot++)
             {
-                if (lampSlice[slot] < 0)
+                if (!drawLamp[slot])
                 {
                     continue;
                 }
@@ -5448,25 +5616,34 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         if (getenv("REG2_3D_VULKANFRAMEDBG"))
         {
-            fprintf(stderr, "[vk3d] shadow passes drew %d world batches in %d passes\n", shadowBatches,
-                    shadowPassCount);
+            fprintf(stderr, "[vk3d] shadow passes drew %d world batches in %d passes (far %d, near %d, lamp %d)\n",
+                    shadowBatches, shadowPassCount, drawFar ? 1 : 0, drawNear ? 1 : 0, anyLamp ? 1 : 0);
         }
-        if (o.mFarImage)
+        // Only the maps rendered now are transitioned back to the sampled layout; a cached map is already there.
+        if (drawFar && o.mFarImage)
         {
             barrierToSampled(o.mFarImage);
+            sShadowCache.mFarFresh = true;
+            sShadowCache.mFarKey = farKey;
         }
-        if (o.mNearImage)
+        if (drawNear && o.mNearImage)
         {
             barrierToSampled(o.mNearImage);
+            sShadowCache.mNearFresh = true;
+            sShadowCache.mNearKey = nearKey;
         }
-        if (o.mLampShadowImage)
+        if (anyLamp && o.mLampShadowImage)
         {
             barrierToSampled(o.mLampShadowImage);
+            for (int slot = 0; slot < 16; slot++)
+            {
+                if (drawLamp[slot])
+                {
+                    sShadowCache.mLampFresh[slot] = true;
+                    sShadowCache.mLampKey[slot] = lampKey[slot];
+                }
+            }
         }
-        // The maps are ready for this frame's other shot to sample.
-        sShadowCache.mRendered = true;
-        sShadowCache.mKey = shadowKey;
-        sShadowCache.mFrame = PortVkModels::FrameSerial();
     }
 
     if (params.mShadowOnly)

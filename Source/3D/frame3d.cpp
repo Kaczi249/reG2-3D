@@ -8693,6 +8693,7 @@ void PresentTpp()
     static PortPass3D::Vec3 sFarBox = {0.0f, 0.0f, 0.0f};
     static PortPass3D::Vec3 sFarSun = {0.0f, 0.0f, 0.0f};
     static float sFarExtent;
+    static unsigned int sFarWorld;
     static bool sFarValid;
     // The snap step is the desktop's 4 cells, a phone's 8 (PortPass3D::ShadowSnap): the box is redrawn only when the
     // character crosses a cell of this grid, and a phone pays for that redraw with a slower map.
@@ -8706,15 +8707,23 @@ void PresentTpp()
                              0.002f;
     const bool shadowsOn = !getenv("REG2_3D_NOSHADOWS") && PortPass3D::SunShadowsEnabled();
     const float farExtent = PortPass3D::ShadowExtent();
+    const unsigned int farWorld = PortWorld3D::VulkanGeneration();
     if (!shadowsOn)
     {
         sFarValid = false;
     }
+    // Turn 457: in the Vulkan frame path the backend keeps its own far shadow map across frames, keyed by the same
+    // box, sun and extent this cache uses (vk3d.cpp), so the far pass's capture walk only runs when the box steps —
+    // as the GL far map's own redraw. The capture is still forced when the backend's shadow cache is switched off
+    // for an A/B (REG2_3D_VKSHADOWEACH / REG2_3D_VKSHADOWNOCACHE) and on a frame the GL path itself draws.
+    static const bool sVkShadowCache = getenv("REG2_3D_VKSHADOWEACH") == nullptr && getenv("REG2_3D_VKSHADOWNOCACHE") == nullptr;
+    const bool farCachedInVulkan = vkOnly && sVkShadowCache;
     // A vkmodels capture frame redraws the far map even when its cache would skip it: the capture needs this frame's
     // caster draws (PortPass3D::ModelCaptureArmed).
     if (shadowsOn &&
         (!sFarValid || farBox.mX != sFarBox.mX || farBox.mY != sFarBox.mY || farBox.mZ != sFarBox.mZ ||
-         farSunMoved || farExtent != sFarExtent || PortPass3D::ModelCaptureArmed()) &&
+         farSunMoved || farExtent != sFarExtent || farWorld != sFarWorld ||
+         (PortPass3D::ModelCaptureArmed() && !farCachedInVulkan)) &&
         PortPass3D::BeginShadow(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfFarShadow : -1);
@@ -8734,6 +8743,7 @@ void PresentTpp()
         sFarBox = farBox;
         sFarSun = farSun.mToSun;
         sFarExtent = farExtent;
+        sFarWorld = farWorld;
         sFarValid = true;
     }
     // The near cascade: the same sun into a 32-cell box around the character, on a map of its own — the far box

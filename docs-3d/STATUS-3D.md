@@ -16171,3 +16171,80 @@ Two lists were still non-empty after the crossing audit closed; both are now emp
 
 Verified on the rebuilt models (8 `.glb` changed: 006, 036, 055, 059, 060, 061, 065, 066): `--intersect` 0 pairs on
 every car, `--doors` empty, overhangs 0/83, `carcheck.py` 83 cars 0 flagged, `--symmetry` 1469/521 559 (0.28 %).
+
+## Turn 470 — Vulkan frame path: the shadow maps cached across frames like GL, the world batch list cached per bake (and the rat Android port's renderer reviewed)
+
+**The question** (the user): our Vulkan renderer is basic and slow — can anything be taken from
+`almost-drowned-rat/Grand-Theft-Auto-2-Recompiled-Android` (the Android port with Vulkan implemented)? Reviewed at
+its `android` branch tip (`ae09f79`, 2026-12-18; MIT + a GPL-3.0 Android driver-loader shim):
+
+- **What that Vulkan is.** It is a *2D* renderer: `src/render/gbh.c` re-implements the original `d3ddll`/`gbh_*`
+  call API on top of `winrecomp`'s **Vulkan 1.1 backend** (`runtime/src/vk/wr_vk.c`, a separate toolkit repo: a
+  swapchain + 2 frames in flight + persistently mapped streaming vertex buffer + per-frame staging buffers, no
+  off-screen image, no GL), plus `bloom.c` (quarter-size bright pass → two separable blur passes → additive) and a
+  per-pixel "ENHANCED LIGHTING" shader (`gbh.frag`: up to 32 light indices per vertex into a storage buffer, soft
+  fall-offs, neon glow). `vkshim/vulkan_port.c` only picks the driver (system or a player-chosen Turnip via
+  adrenotools) and trampolines the loader's entry points. There is no 3D camera, no models, no cascaded or lamp
+  shadows — the TPP layer this fork's Vulkan renders does not exist there, and its renderer talks to the original
+  `gbh_*` API while ours has its own GL/Vulkan layer (already noted in PLAN-GTA2-RECOMPILED.md §6).
+- **What carried over** (ideas, not code): their backend never waits on the GPU until the next frame's resources
+  need it and caches resources across frames (texture sets, staging rings) instead of rebuilding them; our Vulkan
+  path was doing the opposite in two places that cost most of its frame: every frame redrew **all** shadow maps
+  (the 8192² far map alone drew ~9 000 world batches), and every shot rebuilt the batch list with a texture map
+  lookup per batch. Both are now cached. (Their other trick — presenting straight to the swapchain with no
+  readback — needs the whole frame in Vulkan; our 2D frame and HUD are GL.)
+
+**1. Per-map shadow cache across frames (`Source/3D/vk3d.cpp`).** Turn 317's single per-frame key forced the far
+sun map, the near cascade and every lamp tile to be redrawn every frame. `ShotShadowCache` now keeps a key and a
+fresh flag per map and `WorldShotBody` records only what changed:
+
+- **far sun map**: key = map sizes + `PortWorld3D::VulkanGeneration()` + rows 9..13 of its frame slice (the sun
+  basis, extent, depth range and the snapped box centre) — *no* casters, exactly like the GL far map, which keeps
+  until the box steps (4 cells) or the sun moves; the moving bodies inside it are refreshed on that step. (A
+  `mShadowOnly` shot — the 2D view's map — keys its far map on the casters too, since its caller redraws it when
+  they move.)
+- **near cascade**: key = the same + `CasterPassHash(1, …)`, a content hash of the captured casters of that pass
+  (each model's `ModelFrame` rows 0..10 — offset, scale, angle, tilt, door, attach, turret, dent, damage — the
+  sprite quads and the top-down cards). The GL far/near caches' `ShadowCasterHash` cannot be used here: the
+  top-down shadow draws swap the instance list in and out while they run, so the backend hashes what the captured
+  draw lists actually name.
+- **each lamp tile**: key = the same + rows 15..19 of its slice (the lamp's projection) + `CasterPassHash(2+slot,…)`.
+- Only the maps actually rendered are transitioned back to the sampled layout (`barrierToSampled`) and get their
+  key stored; a cached map is already in `SHADER_READ_ONLY_OPTIMAL` and the colour pass samples it unchanged.
+  `REG2_3D_VKSHADOWNOCACHE=1` redraws every frame (the old behaviour, for the A/B), `REG2_3D_VKSHADOWEACH=1`
+  every shot; `REG2_3D_VULKANFRAMEDBG=1` now logs `shadow passes drew N world batches in M passes (far f, near n,
+  lamp l)`.
+
+**2. The GL far pass is skipped when the backend's map is cached (`Source/3D/frame3d.cpp` `PresentTpp`).** In
+`VulkanOnly()` mode the far shadow pass only existed to feed the capture walk (`ModelCaptureArmed()` forced it
+every frame); it now runs under the same condition as the GL far map — the snapped box, the sun, the extent or
+the world generation changed (or the cache switches above are set) — so its ~2 ms capture walk is gone from the
+steady-state frame. The near cascade and lamp tiles still capture every frame as before.
+
+**3. World batch metadata cached per bake (`vk3d.cpp` `ShotWorldBatches` / `EnsureWorldBatches`).** Every shot
+walked `PortWorld3D::VulkanBatchAt` for all 9 061 batches — a `std::map` texture lookup and a copy each — twice a
+frame (reflection shot and colour shot). The list (vertex offsets, tile index, bounds, the ground floor and the
+sea ring) is now built once per `VulkanGeneration()` and shared; the `buffers` build step went 1.27–1.42 → 0.29–0.37
+ms per shot.
+
+**Measured** (Linux, RX 9070 XT, 2560×1440, hidden API run, `REG2_3D_VULKAN=1`, TPP, `REG2_3D_WEATHER=clear`,
+`REG2_3D_HOUR` 12 / 0, poses yard 84.5,243.4 and street 90,96 — `state` fps):
+
+- before this turn (same poses): 64 / 51 / 41 fps (yard noon / street noon / street night);
+- after the shadow cache: 78 / 67 / 59; after the batch cache: 73–79 / 72 / 54–56 against 32–50 / 30–47 / 27–39
+  with `REG2_3D_VKSHADOWNOCACHE=1` measured in the same bracketed run (the machine was loaded by a parallel
+  session's hidden games during the final bracket, hence both sides lower; the ratio is the result);
+- `REG2_3D_VULKANFRAMEDBG=1` at street noon: `far 0, near 1, lamp 0` with ~1 289 world batches a frame
+  (was `far 1, near 1` with 10 262 every frame; `far 1` only on the box step / sun move);
+- `REG2_3D_PROF=1` in the Vulkan frame path: GL capture passes (the VulkanOnly walk) far shadow 2.09–2.15 → **0.00**,
+  total passes 4.1–6.7 → **2.3–3.1 ms** (near 0.58, reflection 0.88, models 0.85 at street noon);
+- 2D Vulkan top-down view: cache vs `REG2_3D_VKSHADOWNOCACHE=1` mean diff **1.09/255**, luma identical (52.7),
+  fps 144 vs 101 on the loaded box;
+- TPP pictures cache vs no-cache: same shadows, the differences are the clock/cloud drift and moved traffic/peds
+  (the yard shot had the intro dialogue at a different frame); picture parity not regressed.
+
+**Left for later** (what the Android/winrecomp design suggests next): present the 3D picture without coming back
+through the CPU (the shared-frame hand-off, turn 321, is built but samples empty on this Mesa EGL and needs
+`eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with the queried modifier), pipeline frames (the readback is 2.0 ms
+and the two submits are each waited on), and batch opaque shadow-pass batches (one descriptor bind instead of
+one per batch).

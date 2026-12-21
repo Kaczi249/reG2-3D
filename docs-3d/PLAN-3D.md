@@ -854,3 +854,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   1.7 mm past the panel had moved the door's hinge), the audit's door `top` check is per z bin with the
   sheet-on-paint exception (`doors_report`, `lines()`), and the rail coupler stubs (80.5 mm) and trailer drawbars
   (140 mm) stand 55 mm out, inside `END_MARGIN`; item 23 marked done (cars.py only dumps specs).
+- 470: Vulkan frame path — per-map shadow cache across frames (far keyed by the snapped box/sun/extent/world like the
+  GL far map; near and each lamp tile also by `CasterPassHash` of the captured casters), the GL far shadow capture
+  walk skipped on VulkanOnly frames when cached, and the world batch metadata built once per bake
+  (`ShotWorldBatches`); `REG2_3D_VKSHADOWNOCACHE`/`REG2_3D_VKSHADOWEACH` A/B; TPP fps 64/51/41 -> 78/67/59
+  yard/street noon/night.

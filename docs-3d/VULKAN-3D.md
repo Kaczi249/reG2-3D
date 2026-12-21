@@ -904,3 +904,21 @@ Vulkan vs 107–144 GL 2D, TPP and live OPENGL↔VULKAN switching unchanged.
 **Turn 356** — leaving the Vulkan top-down restores the 3D camera (the audit branch no longer writes sYaw/sPitch/sDistance; the 2D→TPP→2D state stays 0 / -0.060 / 0.78); soft penumbra in the shared core's \ShadowTaps\ (tap ramp over a texel width); day sky/ground hemisphere ambient (0.16 + 0.84·night).
 
 **Turn 364 — shader files beside the binary, one source for the shader constants, Vulkan-only soft penumbra and one-bounce GI, camera lock cleared.** port/cmake3d.cmake copies every compiled module to `/shaders/<stage>.spv` and passes `REG2_SHADER_PCF_RADIUS`/`REG2_SHADER_CLOUD_SHADOW`/`REG2_SHADER_DYN_LIGHTS` as `-D` (the same variables write `reg2_shader_defaults.hpp` for `scene_shader.cpp` and `pass3d.hpp` `kMaxDynLights`); `vk3d.cpp` `LoadShaderFile`/`ShaderModule` prefers `<SDL_GetBasePath()>/shaders/<name>.spv` (`REG2_3D_VKSHADERS` overrides, magic `0x07230203` checked) and falls back to the embedded copy. `core.glsl` `ShadowTaps` grades a tap over one texel and `lighting.glsl` `Shade` adds the lamp bounce (0.10 unshadowed + 0.30 of the blocked part) and the sun bounce (0.18 of `1 - shadow`, walls weighted, `uModern` gated) — both under `#ifdef REG2_VK_UNIFORMS`, so the GL programs keep the turn 363 look. `frame3d.cpp` `PollToggle` clears `sTopDownAudit` when the top-down view ends (the camera kept the lock: no yaw snap, no wall clearance). Measured (2560x1440, RX 9070 XT): Vulkan TPP 58 fps vs 129 fps OPENGL at the same spot; with `REG2_3D_NOSHADOWMAPS=1` the same Vulkan frame runs 89 fps, so the shadow maps are ~35 % of it; the empty-folder run rendered from the embedded modules with no "shaders loaded from" line.
+
+**Turn 470 — the shadow maps and the batch list cached across frames.** The frame path drew every shadow map every
+frame (turn 317's key had a frame-serial term, and the 8192² far map alone drew ~9 000 world batches a frame) and
+rebuilt the world batch list on every shot (`VulkanBatchAt` did a texture `std::map` lookup per batch, ~1.3 ms a
+shot in the `buffers` build step). Now `ShotShadowCache` holds a key + fresh flag per map: the far map keys on the
+sizes, the world generation and rows 9..13 of its slice (the snapped box, sun basis, extent, depth) and ignores
+moving casters — the GL far map's rule; the near cascade and each lamp tile also key on `CasterPassHash` of the
+captured casters for their pass (model `ModelFrame` rows 0..10, sprite quads, top-down cards; a shadow-only shot
+keys its far map on casters too). Only rendered maps are barriered back to the sampled layout. `frame3d.cpp`
+`PresentTpp` skips the GL far shadow pass when `VulkanOnly()` and the far box/sun/extent/world generation did not
+change. `ShotWorldBatches` / `EnsureWorldBatches` build the batch metadata once per `VulkanGeneration()`.
+Switches: `REG2_3D_VKSHADOWNOCACHE=1` (old per-frame redraw), `REG2_3D_VKSHADOWEACH=1` (per shot). Measured
+(Linux, RX 9070 XT, 2560×1440, TPP, `REG2_3D_VULKAN=1`): fps 64 / 51 / 41 → 78 / 67 / 59 (yard noon, street noon,
+street night); bracket against `REG2_3D_VKSHADOWNOCACHE=1` on a loaded machine 73–79 / 72 / 54–56 vs 32–50 / 30–47
+/ 27–39; `REG2_3D_PROF` GL capture far shadow 2.1 → 0.00 ms, passes 4.1–6.7 → 2.3–3.1 ms; batch build step
+1.27–1.42 → 0.29–0.37 ms per shot; 2D Vulkan view cache vs no-cache 1.09/255 mean, 144 vs 101 fps. Reviewed the
+rat Android port (`Grand-Theft-Auto-2-Recompiled-Android`): its Vulkan is a 2D renderer on winrecomp's swapchain
+backend (`wr_vk.c`), no 3D/shadow code to take; only its cross-frame resource caching informed this.
