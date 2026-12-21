@@ -2354,17 +2354,18 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
         return
     if z1 - z0 < 0.04:
         return
+    rows = 4  # across the strip: the rocker fillet curves out under it, and a single chord cut through it
     for side in (-1.0, 1.0):
         for k in range(steps):
             za = lerp(z0, z1, k / steps)
             zb = lerp(z0, z1, (k + 1) / steps)
             if in_arch((za + zb) * 0.5, y + height * 0.5, pad=0.002):
                 continue
-            xa, xb = flank(za, y) + offset, flank(zb, y) + offset
-            xta = flank(za, y + height) + offset
-            xtb = flank(zb, y + height) + offset
-            quad((side * xa, y, za), (side * xb, y, zb), (side * xtb, y + height, zb),
-                 (side * xta, y + height, za), material, (side, 0.0, 0.0))
+            for j in range(rows):
+                ya, yb = y + height * j / rows, y + height * (j + 1) / rows
+                quad((side * (flank(za, ya) + offset), ya, za), (side * (flank(zb, ya) + offset), ya, zb),
+                     (side * (flank(zb, yb) + offset), yb, zb), (side * (flank(za, yb) + offset), yb, za),
+                     material, (side, 0.0, 0.0))
 
 
 def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004):
@@ -3176,14 +3177,21 @@ def build_threebox():
             # the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width clamped to
             # the body there.
             inner_bottom = inner_y - inner_h * 0.5
+            # 2 cm under the lid: at 8 mm the box's top edge still grazed the tub's lid faces (the flat top at the
+            # same height — the last paint/trim crossings of the clamped box, turn 394).
             lid = min(tub_h(lerp(door_z0, door_z1, k / 8.0)) -
-                      TUB_CROWN * (tub_h(lerp(door_z0, door_z1, k / 8.0)) - base) for k in range(9)) - 0.008
+                      TUB_CROWN * (tub_h(lerp(door_z0, door_z1, k / 8.0)) - base) for k in range(9)) - 0.020
             if inner_y + inner_h * 0.5 > lid:
                 inner_h = max(0.03, lid - inner_bottom)
                 inner_y = inner_bottom + inner_h * 0.5
             inner_top = inner_y + inner_h * 0.5
+            # The body narrows both at the rocker fillet (below) and at the shoulder (above): the half width is the
+            # smallest the flank gives over the box's whole height and z span, or the box's corners poke through the
+            # rocker (the remaining paint/trim crossings of the audit on the clamped box, turn 394).
             for k in range(9):
-                inner_half = min(inner_half, tub_flank(lerp(door_z0, door_z1, k / 8.0), inner_top) - 0.008)
+                zz = lerp(door_z0, door_z1, k / 8.0)
+                for yy in (inner_bottom, inner_y, inner_top):
+                    inner_half = min(inner_half, tub_flank(zz, yy) - 0.008)
             inner_half = max(0.02, inner_half)
             box((0.0, inner_y, (door_z0 + door_z1) * 0.5),
                 (inner_half * 2.0, inner_h, max(0.05, door_z1 - door_z0)), TRIM)
