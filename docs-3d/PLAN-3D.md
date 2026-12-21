@@ -842,3 +842,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   pre-flash builds over the last 0.30 of the climb; `kVeilFS` in `gl_renderer.cpp` (final `Compose`/`Present`
   pass, 2D and 3D alike) is a radial zoom blur + chromatic fringe + vignette + warm light burst; `REG2_3D_VEIL=0`
   off, `REG2_3D_VEIL=<0..1>` holds a strength, `REG2_3D_VEILDBG=1` logs `[veildbg]`.
+- 467: the car crossing audit closed — `audit_car_models.py --intersect` 192 → 0 pairs across the 83 cars: the
+  wheel-well drum clamped to the unlifted loft + the narrowest shell of the cab/cargo lofts, the three-box roof
+  fittings on `roof_peak` (the lid's 0.022·(cabin_top − belt) crown), the trailer legs on the tank's belly and behind
+  the measured front lamp, `truncate_profile_at` + `windscreen_post_z` for a bonnet ornament under a split post,
+  `add_flank_plate`'s row-refinement argument order, the beetle's flank from its own dome rings, the Fire Truck's
+  ladder rails on the ladder box, `loft_wall_points(bilinear=True)` / `loft_surface_half(outer=True)` for the
+  arch-clipped quads, door handles lifted over a fender lip, the one-box tail seam split around the measured tail
+  lamp plate, and `CANOPY_GLASS_OFFSET = 0.0030` for the domed canopy panes with the mirror plaque on top of it.

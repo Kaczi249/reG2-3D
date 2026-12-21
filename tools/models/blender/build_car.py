@@ -261,6 +261,15 @@ if sprite_tyre_width > 0.0:
 # with the seat: a tyre tucked into the body narrows the space an interior can take.
 WHEEL_FLANK = None
 WHEEL_RADIUS_SCALE = 1.0
+# The same flank read off the unlifted stations: around a wheel arch the body's paint comes from the rings the loft
+# built before the arch lifted their bottoms, and a liner ring clamped to the lifted flank stood outside that paint
+# (car_paint/car_trim on the Box Truck and the Garbage Truck, turn 461).
+WHEEL_FLANK_PLAIN = None
+# The narrowest of the body's own shells at (z, y) where a builder lays two of them (a pickup's cargo loft under its
+# bed sides): the well drum sits inside every shell, so it clamps to the narrowest (car_paint/car_trim on the
+# Pickup and the U-Jerk, turn 461).
+WHEEL_FLANK_MIN = None
+WHEEL_FLANK_MIN_PLAIN = None
 
 
 def wheel_seat(axle_z, half):
@@ -631,6 +640,11 @@ MEASURED_DECK_Z = None
 # rows lie in it and sit on the centre line is the art's glare on the glass, not a lamp (the Dementia Limousine,
 # turn 457). None when the body has no cabin.
 windscreen_glass = None
+# The forward-most z of a split-screen post's foot when the three-box body builds one (None without a post): the
+# post's tube is lifted off an upright screen along its normal, so it stands a centimetre and a half ahead of the
+# cowl and a measured hood ornament whose rear rows run under it touched the post (car_chrome/car_paint on the
+# GT-A1, turn 461). The ornament is truncated clear of it.
+windscreen_post_z = None
 # Top of the side glass and the half width the cabin's flank stands at (None: the glass sits on the body's own flank,
 # as it does on a van or a truck cab). The door panels read both for their windows.
 window_top = None
@@ -655,6 +669,19 @@ def clip_profile_at(profile, zf):
     a, b = before[-1], after[0]
     t = (zf - float(a[0])) / max(1e-9, float(b[0]) - float(a[0]))
     return [[zf, lerp(float(a[1]), float(b[1]), t), lerp(float(a[2]), float(b[2]), t)]] + after
+
+
+def truncate_profile_at(profile, zf):
+    """`profile` with every row after `zf` dropped and a row interpolated at `zf` (the mirror of `clip_profile_at`):
+    a part whose rows run past a barrier keeps only the stretch in front of it."""
+    rows = sorted([r for r in profile if len(r) >= 3], key=lambda r: float(r[0]))
+    before = [r for r in rows if float(r[0]) < zf - 1e-9]
+    after = [r for r in rows if float(r[0]) >= zf - 1e-9]
+    if not before or not after:
+        return rows
+    a, b = before[-1], after[0]
+    t = (zf - float(a[0])) / max(1e-9, float(b[0]) - float(a[0]))
+    return before + [[zf, lerp(float(a[1]), float(b[1]), t), lerp(float(a[2]), float(b[2]), t)]]
 
 
 def clamp(v, lo, hi):
@@ -1484,8 +1511,18 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     add_glass_panel(grid, material, (0.0, 1.0, 0.0), plan_art=plan_art)
 
 
+# How far the glass panes of the domed canopies (the Schmidt's teardrop, the Stinger's bubble) stand off the dome.
+# 2.2 mm was enough over the barrel but not over the cone behind the rear window: its ring pairs twist by 30 mm of
+# height and 15 mm of width over 37 mm of length, and the diagonal the loft splits such a cell along stands a
+# fraction of a millimetre outside the bilinear wall the pane is laid on — the sheet cut the paint under it
+# (car_glass/car_paint and car_glass_door_N/car_paint_door_N on the Schmidt, turn 466). Measured on that car:
+# 2.5 mm still cut, 2.8 mm clear.
+CANOPY_GLASS_OFFSET = 0.0030
+
+
 def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
-                           round_inner=True, round_front=True, round_rear=True, out_hint=(0.0, 1.0, 0.0)):
+                           round_inner=True, round_front=True, round_rear=True, out_hint=(0.0, 1.0, 0.0),
+                           glass_offset=CANOPY_GLASS_OFFSET):
     """A glass pane laid on a domed greenhouse (the Schmidt's teardrop canopy, the Stinger's bubble): rows along z
     between z0..z1, columns across |x| between `inner_at(z)` and `outer_at(z)` (both clamped to the section's own
     widest point, where the dome turns down into its flank). The dome stays painted underneath, so the glass is its
@@ -1545,7 +1582,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             row.append((side * x, wall_y_at(pts, x), z))
         grid.append(row)
     if len(grid) >= 2:
-        add_glass_panel(grid, material, out_hint, bevel=(round_front, round_rear), plan_art=True)
+        add_glass_panel(grid, material, out_hint, offset=glass_offset, bevel=(round_front, round_rear), plan_art=True)
 
 
 def screen_bow_warp(z0, z1):
@@ -1779,11 +1816,13 @@ def loft_bottom_at(used, z):
     return used[-1][2]
 
 
-def loft_wall_points(used, sections, z):
+def loft_wall_points(used, sections, z, bilinear=False):
     """The right-hand wall's own polyline at z, as the loft's triangles cut it: a twisted ring pair is split along
     one diagonal (`loft_quad`), so the section at z bends through the diagonal's point instead of the bilinear
     line — up to a millimetre off, which was enough for a detail's edge to sit inside the wall (the truck's fuel
-    tank, turn 407). Returns [(x, y), ...] from the bottom rim up to the top of the wall."""
+    tank, turn 407). Returns [(x, y), ...] from the bottom rim up to the top of the wall. `bilinear=True` keeps
+    the plain bilinear line instead: a quad cut by a wheel arch keeps its clipped faces on it (see
+    `loft_surface_half`)."""
     n = len(used)
     if n == 0 or not sections:
         return []
@@ -1817,7 +1856,7 @@ def loft_wall_points(used, sections, z):
         n_mid = ((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5)
         twist = ((p0[0] + q1[0] - p1[0] - q0[0]) * n_mid[0] +
                  (p0[1] + q1[1] - p1[1] - q0[1]) * n_mid[1]) * 0.5
-        if abs(twist) < 1e-6:
+        if bilinear or abs(twist) < 1e-6:
             poly = [a, b]
         elif twist < 0.0:
             poly = [a, (p0[0] + (q1[0] - p0[0]) * u, p0[1] + (q1[1] - p0[1]) * u), b]
@@ -1829,12 +1868,7 @@ def loft_wall_points(used, sections, z):
     return pts
 
 
-def loft_surface_half(used, sections, z, y):
-    """Half width of the surface a loft laid at (z, y) — the very triangles `loft_quad` drew between two
-    neighbouring rings, vertex by vertex. `used` is the list of (z, half, y_bottom, y_top) stations loft()
-    returned, `sections` the section list of each of them. Read from the mesh's own rings, details placed on the
-    flank (strips, seams, arch lips, floor pans) agree with it instead of cutting into it (turn 398)."""
-    pts = loft_wall_points(used, sections, z)
+def _wall_half(pts, y):
     if not pts:
         return 0.02
     for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
@@ -1853,6 +1887,22 @@ def loft_surface_half(used, sections, z, y):
         if best is None or d < best[0]:
             best = (d, xx)
     return max(0.0, best[1]) if best is not None else 0.02
+
+
+def loft_surface_half(used, sections, z, y, outer=False):
+    """Half width of the surface a loft laid at (z, y) — the very triangles `loft_quad` drew between two
+    neighbouring rings, vertex by vertex. `used` is the list of (z, half, y_bottom, y_top) stations loft()
+    returned, `sections` the section list of each of them. Read from the mesh's own rings, details placed on the
+    flank (strips, seams, arch lips, floor pans) agree with it instead of cutting into it (turn 398).
+
+    `outer=True` takes the wider of the diagonal split and the plain bilinear quad: a quad that a wheel arch cut
+    keeps its clipped pieces on the bilinear quad (`_quad_unmap`), which stands up to 3 mm outside the diagonal —
+    a detail clamped to the diagonal flank was cut by the arch's own paint (the Fire Truck's door handle, the
+    Container's front lamp, turn 466)."""
+    pts = loft_wall_points(used, sections, z)
+    if not outer:
+        return _wall_half(pts, y)
+    return max(_wall_half(pts, y), _wall_half(loft_wall_points(used, sections, z, bilinear=True), y))
 
 
 def loft_wall_top(used, sections, top_scale, z):
@@ -2152,7 +2202,21 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
                 # point, and at the arch's lower arc (where the rounded bottom narrows to the sill) the drum's
                 # ring stood a millimetre or two outside the flank and its funnel facet cut the body's own
                 # faces beside the opening (paint/trim on the pickups, turn 446).
-                hwz = min(hwz, WHEEL_FLANK(zz, yy) - 0.0030)
+                flank_x = WHEEL_FLANK(zz, yy)
+                # The arch lifts the next ring's bottom, twisting the loft's flank cells beside the hole: the
+                # cell's diagonal cuts inward of the smooth section by about the lift (a ring clamped to the
+                # smooth section 3 mm inside it still crossed that diagonal: car_paint/car_trim on the Box
+                # Truck's nose arch and the Garbage Truck, turn 461). The lift difference is the dip.
+                twist = 0.0
+                if WHEEL_FLANK_PLAIN is not None:
+                    twist = max(0.0, WHEEL_FLANK_PLAIN(zz, yy) - flank_x)
+                hwz = min(hwz, flank_x - 0.0030 - twist)
+                if WHEEL_FLANK_MIN is not None:
+                    shell = WHEEL_FLANK_MIN(zz, yy)
+                    shell_twist = 0.0
+                    if WHEEL_FLANK_MIN_PLAIN is not None:
+                        shell_twist = max(0.0, WHEEL_FLANK_MIN_PLAIN(zz, yy) - shell)
+                    hwz = min(hwz, shell - 0.0030 - shell_twist)
             xa = sign * max(0.015, min(abs(xx), hwz)) if hwz > 0.02 else xx
             out.append(V((xa, yy, zz)))
         return out
@@ -3130,6 +3194,13 @@ def add_measured_details(roof_height):
         profile = rec.get("profile") or []
         if len(profile) < 2:
             continue
+        if panel == "hood" and rec.get("kind") == "ornament" and windscreen_post_z is not None:
+            # The split-screen post's foot (windscreen_post_z is its forward-most edge): a hood ornament whose rear
+            # rows run under it touched the post (car_chrome/car_paint on the GT-A1, turn 461). Truncated clear.
+            rows = [float(q[0]) for q in profile if len(q) >= 3]
+            zf = (windscreen_post_z - 0.003 + length * 0.5) / max(1e-9, length)
+            if rows and min(rows) < zf - 1e-6 and max(rows) > zf + 1e-6:
+                profile = truncate_profile_at(profile, zf)
         area = float(rec.get("area", 0))
         body_px = max(1.0, float((PART_INFO.get("body_px") or 1)))
         if area < max(3.0, body_px * 0.0008):
@@ -3275,7 +3346,9 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         lad_mid = (lad_z0 + lad_z1) * 0.5
         box((0.0, roof_top + 0.03, lad_mid), (width * 0.26, 0.05, lad_len), CHROME)
         for side in (-1.0, 1.0):
-            box((side * width * 0.115, roof_top + 0.06, lad_mid), (0.02, 0.02, lad_len), TRIM)
+            # The rails stand on the ladder box's top face (ground + only on the box's edge face, 5 mm of the rail
+            # sat inside the box and the two boxes cut each other: car_chrome/car_trim on the Fire Truck, turn 461).
+            box((side * width * 0.115, roof_top + 0.055 + 0.0105, lad_mid), (0.02, 0.02, lad_len), TRIM)
         # The rotating amber beacon at the front of the ladder deck: a housing, a chrome base and a domed lens.
         beacon_z = roof_z0 + (roof_z1 - roof_z0) * 0.10
         beacon_r = max(0.022, min(roof_half * 0.30, width * 0.08))
@@ -3477,13 +3550,19 @@ def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, grou
     zs = sorted(set([z_lo, z, z_hi] + [q for q in (zs or ()) if z_lo + 1e-4 < q < z_hi - 1e-4]))
     ys = sorted(set([y_lo, y_hi] + [q for q in (ys_extra or ()) if y_lo + 1e-4 < q < y_hi - 1e-4]))
 
-    def refine(vals, cross, depth=3, tol=0.00025):
+    def refine(vals, cross, along_z=True, depth=3, tol=0.00025):
         out = [vals[0]]
 
         def emit(a, b, d):
             if d < depth:
                 mid = (a + b) * 0.5
-                dev = max(abs(flank(mid, q) - (flank(a, q) + flank(b, q)) * 0.5) for q in cross)
+                if along_z:
+                    dev = max(abs(flank(mid, q) - (flank(a, q) + flank(b, q)) * 0.5) for q in cross)
+                else:
+                    # Rows: `flank` takes (z, y), the arguments were the other way round — a plate on a flank
+                    # that curves in height (the handle skirt on the Jefferson's shoulder) kept its straight chord
+                    # and cut the paint (car_paint_door/car_trim, turn 461).
+                    dev = max(abs(flank(q, mid) - (flank(q, a) + flank(q, b)) * 0.5) for q in cross)
                 if dev > tol:
                     emit(a, mid, d + 1)
                     emit(mid, b, d + 1)
@@ -3498,7 +3577,7 @@ def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, grou
     # arch's clipped rings, a taper): a single chord there dipped into the paint (door handles and seams on the
     # Stretch Limousine, turn 440).
     zs = refine(zs, ys)
-    ys = refine(ys, zs)
+    ys = refine(ys, zs, along_z=False)
     outer = [[V((side * (flank(zi, yi) + proud), yi, zi)) for yi in ys] for zi in zs]
     base = [[V((side * (flank(zi, yi) + ground), yi, zi)) for yi in ys] for zi in zs]
     for i in range(len(zs) - 1):
@@ -3595,6 +3674,25 @@ def add_door_handles(flank, y, material=TRIM, door_offset=0.0, wall_top=None):
                 hz = z1 - margin - handle_len * 0.5
             hz = clamp(hz, z0 + handle_len * 0.5 + 0.004, z1 - handle_len * 0.5 - 0.004)
             hy = y
+            # The fender lip around a wheel arch stands 6-13 mm proud of the flank: a handle whose rectangle crosses
+            # the lip's ring ran straight through the flare (car_paint/car_trim on the Fire Truck, turn 466). Lift
+            # the handle just over the ring (its own height is 14 mm, the lip's proudest band is 12.8 mm).
+            lip_r = max(0.007, width * 0.022) + 0.0025
+            for az, ay, ar in ARCH_CIRCLES:
+                for _ in range(3):
+                    R = ar + lip_r
+                    need = None
+                    for pz in (hz - handle_len * 0.5, hz + handle_len * 0.5):
+                        dz = pz - az
+                        if abs(dz) >= R:
+                            continue
+                        top_y = ay + math.sqrt(R * R - dz * dz)
+                        low_y = ay + math.sqrt(ar * ar - dz * dz) if abs(dz) < ar else top_y
+                        if hy - 0.007 < top_y and hy + 0.007 > low_y:
+                            need = top_y if need is None else max(need, top_y)
+                    if need is None:
+                        break
+                    hy = need + 0.007 + 0.0005
             if wall_top is not None:
                 top = min(wall_top(z) for z in (hz - handle_len * 0.5, hz, hz + handle_len * 0.5))
                 hy = min(hy, top - 0.007 - 0.0015)
@@ -4119,9 +4217,13 @@ def build_beetle():
     def beetle_section_of(station):
         return dome_section(station[1], station[2], station[3], station[4])
 
+    dome_sections = [beetle_section_of(r) for r in dome_rings]
+
     def flank(z, y):
-        end_lift = (abs(z) / (length * 0.5)) ** 3 * body_h * 0.10
-        return dome_half_at(half_at(z), base + end_lift, top_at(z), top_scale, y)
+        # The dome's own rings and sections (the loft's chords, twist included): the analytic `dome_half_at` sits up
+        # to a millimetre inside the mesh's chord on the coarse dome stations, and the door handle's skirt cut the
+        # paint there (car_paint_door/car_trim on the Big Bug, turn 461).
+        return loft_surface_half(dome_rings, dome_sections, z, y)
 
     def beetle_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
@@ -4394,10 +4496,11 @@ def build_threebox():
     def tub_height(z):
         return tub_top((z - z_first) / (z_last - z_first))
 
-    global deck_surface, deck_glass_edge, MEASURED_DECK_Z
+    global deck_surface, deck_glass_edge, MEASURED_DECK_Z, windscreen_post_z
     deck_surface = tub_height
     deck_glass_edge = None
     MEASURED_DECK_Z = None
+    windscreen_post_z = None
 
     # The hypercar's teardrop does not stop at the rear screen: from the end of the canopy's barrel (sprite row 58)
     # to the end of the car the tail narrows and sinks — a cone instead of a flat deck with a spike on it. The plan
@@ -4572,6 +4675,7 @@ def build_threebox():
         return loft_bottom_at(tub_used, z)
 
     globals()["WHEEL_FLANK"] = tub_flank
+    globals()["WHEEL_FLANK_PLAIN"] = tub_flank_plain
     globals()["WHEEL_RADIUS_SCALE"] = 1.0
     # The car's dark inside: with a door open the opening has to look into the car, not through it (the body is a
     # closed hull and its inner faces are culled).
@@ -5269,6 +5373,7 @@ def build_threebox():
         def teardrop_section_of(station):
             return arch_section(station[1], station[2], station[3], belt)
 
+
         # The sprite's glass on the canopy (the 48 x 110 art): the windscreen arch opens at row 15, the side glass
         # runs either side of the roof stripe (4 art px of a 32 px canopy -> 0.15 of the half width) down to row 75,
         # and the full-width rear window band closes at row 86. The panes are sheets of their own laid over the
@@ -5450,9 +5555,10 @@ def build_threebox():
         shares = sorted(set([0.03, 0.11, 0.20, 0.28, 0.37, 0.45, 0.52, 0.60, 0.68, 0.76, 0.81, 0.86]
                             + [(st[0] - t_lo) / span for st in greenhouse
                                if 0.03 < (st[0] - t_lo) / span < 0.86]))
+        split_r = max(0.006, min(post_r, 0.018))
         add_windscreen_split([(post_x, post_wall_y(lerp(t_lo, t_hi, u), abs(post_x)),
-                              lerp(t_lo, t_hi, u)) for u in shares],
-                             max(0.006, min(post_r, 0.018)))
+                              lerp(t_lo, t_hi, u)) for u in shares], split_r)
+        windscreen_post_z = windscreen_base - (2.0 * split_r + 0.0022 + 0.0016)
     # The split rear window: the same slim post down the middle of the back glass (glass.rear_window_split — the
     # Romero's two-pane V, the Benson's, the A-Type's, the Trance-Am's), lying on the rear screen's own rake from
     # where the glass starts behind the roof to the boot line. The sprite's pillar is the hole between the two
@@ -5774,10 +5880,15 @@ def build_threebox():
     mir_over_glass = any(span.get("side") and not span.get("rear")
                          and door_window_span(span)[0] - 1e-6 <= mirror_z <= door_window_span(span)[1] + 1e-6
                          for span in DOORS)
-    mirror_ground = 0.0036 if mir_over_glass else (0.0026 if teardrop else 0.0002)
+    # On the domed canopies the pane is CANOPY_GLASS_OFFSET over the wall (the Schmidt's canopy glass needed more
+    # than 2.2 mm: the twisted cone cells at its tail stood 2 mm outside the bilinear wall the pane is laid on, and
+    # the sheet cut the paint under it, turn 466), so a plaque over that glass starts on top of it.
+    mirror_ground = (CANOPY_GLASS_OFFSET + 0.0014 if teardrop else (0.0036 if mir_over_glass else 0.0002))
+    mirror_proud = max(0.006, mirror_ground + 0.0025)
     for side in (-1.0, 1.0):
         # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
-        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=0.006, ground=mirror_ground)
+        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=mirror_proud,
+                        ground=mirror_ground)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
@@ -5809,7 +5920,12 @@ def build_threebox():
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
 
     add_wheels(half_fn=tub_half if shape == "hypercar" else None)
-    add_roof_extras(cabin_top, roof_front, roof_back, cabin_width)
+    # The roof's own stations stand up to 2.2 % of the cabin's rise above `cabin_top` (the crowned roof arc built
+    # in the greenhouse loop), so a fitting laid at `cabin_top` had its base inside the crown (car_paint/car_trim on
+    # the Cop Car's lightbar and the taxis' roof lights, turn 461). The dome shapes (hypercar, bubble) have no
+    # crowned arc.
+    roof_peak = cabin_top + (0.0 if (teardrop or bubble) else 0.022 * max(0.02, cabin_top - belt))
+    add_roof_extras(roof_peak, roof_front, roof_back, cabin_width)
     return cabin_top
 
 
@@ -6291,8 +6407,33 @@ def build_onebox(bus_style=True):
         # Each piece stands on the tail plane (its back face at z_r + 0.0005) instead of straddling the cap: they
         # used to sit at z_r - 0.004 .. z_r - 0.002 with 10-12 mm thickness, half inside the body (paint/trim on
         # the tail, turn 408). The rear bumper already reaches 30 mm past z_r, so the model's bounds do not grow.
-        box((0.0, yb_r + seam_len * 0.5, z_r + 0.0005 + 0.005),
-            (max(0.008, width * 0.022), seam_len, 0.010), TRIM)
+        # A measured tail lamp plate stands on the same plane at the same 10 mm depth: on a van whose measured
+        # tail lamp straddles the centre line (the SWAT Van's bar) the plate covers the seam, so the seam stops
+        # at the plate's edge instead of running through it (car_lamp_rear/car_trim, turn 466).
+        seam_x = max(0.008, width * 0.022)
+        seam_pieces = [(yb_r, seam_top)]
+        _plate_h = max(0.030, max(0.022, width * 0.05) * 1.6)
+        _plate_y = base + (car_height - base) * 0.30
+        for rec in (PART_INFO.get("lamps") or []):
+            if rec.get("front") or not measured_lamp_like(rec):
+                continue
+            _pxs = [float(v) for e in (rec.get("profile") or []) if len(e) >= 3 for v in (e[1], e[2])]
+            if not _pxs or not (min(_pxs) * end_half_rear * 0.95 < seam_x * 0.5
+                                and max(_pxs) * end_half_rear * 0.95 > -seam_x * 0.5):
+                continue
+            lo, hi = _plate_y - _plate_h * 0.5 - 0.002, _plate_y + _plate_h * 0.5 + 0.002
+            cut = []
+            for a, b in seam_pieces:
+                if b <= lo or a >= hi:
+                    cut.append((a, b))
+                    continue
+                if a < lo:
+                    cut.append((a, lo))
+                if b > hi:
+                    cut.append((hi, b))
+            seam_pieces = [(a, b) for a, b in cut if b - a > 0.003]
+        for a, b in seam_pieces:
+            box((0.0, (a + b) * 0.5, z_r + 0.0005 + 0.005), (seam_x, b - a, 0.010), TRIM)
         for side in (-1.0, 1.0):
             box((side * hw_r * 0.34, handle_y, z_r + 0.0005 + 0.006),
                 (max(0.028, width * 0.11), handle_h, 0.012), TRIM)
@@ -6316,6 +6457,7 @@ def build_onebox(bus_style=True):
         return loft_bottom_at(box_used, z)
 
     globals()["WHEEL_FLANK"] = flank
+    globals()["WHEEL_FLANK_PLAIN"] = flank_plain
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
 
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank)
@@ -6852,16 +6994,16 @@ def build_cabbox():
                 return lerp(bed_half(a), bed_half(b), (z - a) / max(1e-9, b - a))
         return bed_half(z)
 
-    def flank(z, y):
+    def flank(z, y, outer=False):
         # The lofts' own surfaces (turn 406): rounded_half_at re-sampled the section without the arch-clipped
         # bottoms and without the stations' own tops. On a pickup the cargo range's wall is the bed's own side.
         values = [0.0]
         if cab_used and cab_start - 1e-4 <= z <= cab_end + 1e-4:
-            values.append(loft_surface_half(cab_used, cab_sections, z, y))
+            values.append(loft_surface_half(cab_used, cab_sections, z, y, outer=outer))
         if kind == "pickup" and bed_z0 - 1e-4 <= z <= bed_z1 + 1e-4:
             values.append(bed_wall_x(z))
         elif cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
-            values.append(loft_surface_half(cargo_used, cargo_sections, z, y))
+            values.append(loft_surface_half(cargo_used, cargo_sections, z, y, outer=outer))
         return max(values)
 
     # The same body read off the stations before the wheel arches lifted their bottoms: the loft's faces around an
@@ -6889,7 +7031,28 @@ def build_cabbox():
         return loft_bottom_at(cab_used, z)
 
     globals()["WHEEL_FLANK"] = flank
+    globals()["WHEEL_FLANK_PLAIN"] = flank_plain
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
+    def _cabbox_shell_min(z, y):
+        # The lofts' own shells (a pickup's bed sides are wider than the cargo loft under them): the well drum
+        # sits inside both.
+        values = []
+        if cab_used and cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            values.append(loft_surface_half(cab_used, cab_sections, z, y))
+        if cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            values.append(loft_surface_half(cargo_used, cargo_sections, z, y))
+        return min(values) if values else flank(z, y)
+
+    def _cabbox_shell_min_plain(z, y):
+        values = []
+        if cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            values.append(loft_surface_half(cab_plain_rings, cab_plain_sections, z, y))
+        if cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            values.append(loft_surface_half(cargo_plain_rings, cargo_plain_sections, z, y))
+        return min(values) if values else flank_plain(z, y)
+
+    globals()["WHEEL_FLANK_MIN"] = _cabbox_shell_min
+    globals()["WHEEL_FLANK_MIN_PLAIN"] = _cabbox_shell_min_plain
     # The floor pan is cut at the cab/cargo join (the two lofts' closed caps) and follows the flank at its own
     # height: a pan run straight through the join crossed both caps (paint/trim on the Tow Truck, turn 452).
     _pan_cuts = [(cab_end - 0.0005, cargo_start + 0.0005)]
@@ -7050,7 +7213,7 @@ def build_cabbox():
                      max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom,
                      zs=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
     add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs, flank_plain=flank_plain)
-    door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
+    door_flank = lambda z, y: max(flank(z, y, outer=True), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
     add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0030,
                    top=body_wall_top, bottom=body_wall_bottom)
@@ -7457,9 +7620,20 @@ def build_trailer():
     # through the barrel's belly) and the hitch stands in front of the end plane (centred 1 cm past it, half the
     # box sat inside the body) — car_paint/car_trim on the Tanker, turn 438.
     leg_z = stations_z[0] + length * 0.10
+    # The measured front lamp blob on the nose can reach back past the leg box's front face (the Container's
+    # centre marker does): the legs stand behind the lamp (car_lamp/car_trim, turn 466).
+    for rec in (PART_INFO.get("lamps") or []):
+        if not rec.get("front") or not measured_lamp_like(rec):
+            continue
+        _lrows = [float(e[0]) for e in (rec.get("profile") or []) if len(e) >= 3]
+        if _lrows:
+            leg_z = max(leg_z, -length * 0.5 + max(_lrows) * length + 0.0175 + 0.004)
     leg_top = base + car_height * 0.44
     if tank_bottom_fn is not None:
-        leg_top = min(leg_top, tank_bottom_fn(leg_z) - 0.0005)
+        # The tank's own lower surface over the leg box's whole footprint: the belly rises towards the front, and
+        # taken at the box centre alone the top face stood through the barrel at its rear half (car_paint/car_trim
+        # on the Tanker, turn 461).
+        leg_top = min(leg_top, min(tank_bottom_fn(leg_z + dz) for dz in (-0.0175, 0.0, 0.0175)) - 0.0005)
     leg_h = max(0.02, leg_top - base)
     box((0.0, base + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
     box((0.0, base + car_height * 0.18, stations_z[0] - 0.0705), (width * 0.28, 0.05, 0.14), TRIM)

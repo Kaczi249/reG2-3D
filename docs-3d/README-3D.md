@@ -2906,6 +2906,21 @@ is the rear): the Truck Cab's dark chassis behind the cab and the U-Jerk's picku
 and their sampled "roof" was near-black, so the 3D cab roof came out black — a band outside the middle third is
 dropped and the sheet's roof region wears the lacquer.
 
+The crossing audit closed (turn 467): `--intersect` reads 0 pairs on all 83 cars. The wheel-well drum clamps its
+ring to the unlifted loft surface and to the twist a twisted cell adds (`WHEEL_FLANK_PLAIN`, `WHEEL_FLANK_MIN`,
+`WHEEL_FLANK_MIN_PLAIN` — the narrowest of a cab-box's cab and cargo lofts); a three-box's roof fittings stand on
+`roof_peak = cabin_top + 0.022·max(0.02, cabin_top − belt)` (the roof stations' `crown = 1 + 0.022·sin(πt)`); a
+trailer's legs stop on the tank's own belly across the whole leg box and stand behind the measured front lamp's last
+row; a measured bonnet ornament ends at the split post's front face (`truncate_profile_at`, `windscreen_post_z`);
+`add_flank_plate`'s row refinement reads `flank(z, y)` in the right order; the beetle's flank comes from
+`loft_surface_half(dome_rings, dome_sections, z, y)`; a quad cut by a wheel arch keeps its clipped pieces on the
+bilinear quad, so `loft_wall_points(bilinear=True)` / `loft_surface_half(..., outer=True)` take the wider of the
+diagonal split and the bilinear patch; a door handle whose rectangle overlaps a fender lip's ring
+(`ar + max(0.007, width·0.022) + 0.0025`) is lifted over it; the one-box van's tail seam is built in pieces around
+the measured tail-lamp plate; and the domed canopy panes stand `CANOPY_GLASS_OFFSET = 0.0030` off the dome (0.0022
+cut the twisted cone cells behind the Schmidt's rear window; 0.0025 still cut, 0.0028 clear), the teardrop's mirror
+plaque then standing at `CANOPY_GLASS_OFFSET + 0.0014`.
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

@@ -16089,3 +16089,54 @@ too big, and some parts sticking out.
   carry and the aim — left hand on the magazine / pump / fore grip, barrel on the crosshair, the flash at the
   suppressor's tip (`/tmp/t466a..e_shot*.png`); `sh tools/build3d.sh` rebuilt `models3d_draw.cpp` and copied the
   eleven `.glb` (md5 equal to `assets/models/weapons/`), `@@PARTS@@` totals still add up per gun.
+
+## Turn 467 — the car crossing audit closed: 192 → 0 triangle pairs across the 83 cars
+
+`python3 tools/audit/audit_car_models.py --intersect` reports **0 pairs on all 83 models** (192 at the end of turn
+460, 554 at turn 457). Every last cluster was a detail laid on a surface the mesh only approximates, or a fitting
+standing on the same plane as another one. All of it is in `tools/models/blender/build_car.py`:
+
+- **Wheel-well drum vs the body's paint** (`arch_liner`'s `ring()`): the ring is now clamped against the unlifted
+  loft surface (`WHEEL_FLANK_PLAIN(zz, yy)`, the stations before the arches lifted their bottoms) minus the twist a
+  twisted cell adds (`max(0, plain − flank)`), and in the cab-box against `WHEEL_FLANK_MIN` /
+  `WHEEL_FLANK_MIN_PLAIN` — the narrowest of the cab's and the cargo's lofts (`_cabbox_shell_min`). Box Truck 007 12,
+  Garbage Truck 021 5, Pickup 041 5, U-Jerk 069 2 → 0.
+- **Roof fittings on a three-box** (`build_threebox` → `add_roof_extras(roof_peak, …)`): the greenhouse's roof
+  stations rise `crown = 1 + 0.022·sin(πt)`, so the light bar, the taxi signs and the flags that stood on
+  `cabin_top` were 2–4 mm inside the lid: `roof_peak = cabin_top + 0.022·max(0.02, cabin_top − belt)` (0 on the
+  teardrop and the bubble, whose lids have no crown). Cop Car 012 16, taxis 051 16 / 056 12 → 0.
+- **Trailer support legs** (`build_trailer`): they stop on the tank's own belly sampled across the leg box's whole
+  footprint (`min(tank_bottom_fn(leg_z + dz)) − 0.0005`, Tanker 055 9) and stand behind the measured front lamp's
+  last row (`leg_z = max(leg_z, −L/2 + row·L + 0.0175 + 0.004)`, Container 065 10) → 0.
+- **Hood ornament under a split post**: a bonnet ornament whose measured rows ran on under the windscreen's centre
+  post was cut by it. New `truncate_profile_at(profile, zf)` (the mirror of `clip_profile_at`: keeps the rows in
+  front of `zf`); `windscreen_post_z = windscreen_base − (2·r + 0.0022 + 0.0016)` is published by the three-box's
+  `add_windscreen_split` call (`r = clamp(post_r, 0.006, 0.018)`) and `add_measured_details` truncates a front
+  ornament there. GT-A1 019 21 → 0.
+- **`add_flank_plate`'s refinement had its arguments swapped** (`flank(q, a)` for a `flank(z, y)` closure, so a
+  refined row measured the wrong height): fixed (`along_z`), Jefferson 031 6 → 0.
+- **The beetle's flank closure** reads `loft_surface_half(dome_rings, dome_sections, z, y)` (the loft's own rings)
+  instead of the analytic `dome_half_at(...)`: Big Bug 038 20, Bug 008 6 → 0.
+- **Fire Truck 017 (12 chrome/trim + 4 paint/trim → 0)**: the TRIM ladder rails sit on the CHROME ladder box's top
+  (`roof_top + 0.055 + 0.0105`, 16 → 4), and the last four pairs were the cab door handle's belly through the
+  fender lip (the bullet below).
+- **A quad cut by an arch keeps its clipped pieces on the bilinear quad** (`_quad_unmap`), up to 3 mm outside the
+  diagonal `loft_wall_points` follows: `loft_wall_points(..., bilinear=True)`, `_wall_half` and
+  `loft_surface_half(..., outer=True)` take the wider of the two; the cab-box's `flank(z, y, outer)` and its
+  `door_flank` use it.
+- **A door handle over a fender lip** (`add_door_handles`): the lip stands 6–13 mm proud (`offs = 0.9/3.2/1.6 ×
+  0.004`), and a 14 mm handle whose rectangle overlaps the lip's ring (`ar + max(0.007, width·0.022) + 0.0025`) was
+  cut by the flare — the handle is lifted just over the ring (Fire Truck 017 → 0).
+- **One-box van tail seam** (`build_onebox`): the seam and the measured tail-lamp plate stand on the same tail plane
+  at the same 10 mm depth; the seam is now built in pieces around the plate's y band when the plate crosses the
+  centre line. SWAT Van 052 12 → 0.
+- **Domed canopy glass** (`CANOPY_GLASS_OFFSET = 0.0030`, was `add_glass_panel`'s default 0.0022, in
+  `add_canopy_glass_panel`): the cone behind the Schmidt's rear window twists 30 mm of height and 15 mm of width over
+  37 mm of length and its cells stand 0.6–0.8 mm outside the bilinear wall the pane is laid on — measured 0.0025
+  still cut, 0.0028 clear, clean up to 0.0060. The teardrop's mirror plaque then stands on that glass
+  (`mirror_ground = CANOPY_GLASS_OFFSET + 0.0014`, `proud = max(0.006, ground + 0.0025)`). Schmidt 036 22 → 0;
+  Stinger 046 stays 0.
+
+Verified on the rebuilt fleet (`assets/models/cars/*.glb`, 83 files): `--intersect` 0 pairs on every car, `carcheck`
+83 cars 0 flagged, overhangs 7/83 (the same seven), `--symmetry` 1469/521 646 (0.28 %), `--doors` only the Schmidt
+canopy note, `test_build_car.py` OK on 000/017/036/046/052/065, triangles 568 230 → 568 812 (+582, 0.10 %).
