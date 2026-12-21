@@ -1530,14 +1530,14 @@ def loft_bottom_at(used, z):
     return used[-1][2]
 
 
-def loft_surface_half(used, sections, z, y):
-    """Half width of the surface a loft laid at (z, y) — the very bilinear patches `loft_quad` drew between two
-    neighbouring rings, vertex by vertex. `used` is the list of (z, half, y_bottom, y_top) stations loft()
-    returned, `sections` the section list of each of them. Read from the mesh's own rings, details placed on the
-    flank (strips, seams, arch lips, floor pans) agree with it instead of cutting into it (turn 398)."""
+def loft_wall_points(used, sections, z):
+    """The right-hand wall's own polyline at z, as the loft's triangles cut it: a twisted ring pair is split along
+    one diagonal (`loft_quad`), so the section at z bends through the diagonal's point instead of the bilinear
+    line — up to a millimetre off, which was enough for a detail's edge to sit inside the wall (the truck's fuel
+    tank, turn 407). Returns [(x, y), ...] from the bottom rim up to the top of the wall."""
     n = len(used)
     if n == 0 or not sections:
-        return 0.02
+        return []
     if z <= used[0][0]:
         i0 = i1 = 0
         u = 0.0
@@ -1552,18 +1552,43 @@ def loft_surface_half(used, sections, z, y):
         u = (z - used[i0][0]) / max(1e-9, used[i1][0] - used[i0][0])
     s0, s1 = sections[i0], sections[i1]
     k_max = min(len(s0), len(s1))
-    seg = []
+    pts = []
     for k in range(k_max - 1):
-        x0a, y0a = s0[k][0]
-        x0b, y0b = s0[k + 1][0]
-        x1a, y1a = s1[k][0]
-        x1b, y1b = s1[k + 1][0]
+        k2 = k + 1
+        p0, n0 = s0[k][0], s0[k][1]
+        p1, n1 = s0[k2][0], s0[k2][1]
+        q0 = s1[k][0]
+        q1 = s1[k2][0]
         # the right-hand wall only: the left side and the floor points close the ring back below
-        if x0a < -1e-9 or x0b < -1e-9 or x1a < -1e-9 or x1b < -1e-9:
+        if p0[0] < -1e-9 or p1[0] < -1e-9 or q0[0] < -1e-9 or q1[0] < -1e-9:
             continue
-        seg.append((y0a + (y1a - y0a) * u, y0b + (y1b - y0b) * u,
-                    x0a + (x1a - x0a) * u, x0b + (x1b - x0b) * u))
-    for ya, yb, xa, xb in seg:
+        a = (p0[0] + (q0[0] - p0[0]) * u, p0[1] + (q0[1] - p0[1]) * u)
+        b = (p1[0] + (q1[0] - p1[0]) * u, p1[1] + (q1[1] - p1[1]) * u)
+        # same twist rule and same diagonal as loft_quad
+        n_mid = ((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5)
+        twist = ((p0[0] + q1[0] - p1[0] - q0[0]) * n_mid[0] +
+                 (p0[1] + q1[1] - p1[1] - q0[1]) * n_mid[1]) * 0.5
+        if abs(twist) < 1e-6:
+            poly = [a, b]
+        elif twist < 0.0:
+            poly = [a, (p0[0] + (q1[0] - p0[0]) * u, p0[1] + (q1[1] - p0[1]) * u), b]
+        else:
+            poly = [a, (p1[0] + (q0[0] - p1[0]) * u, p1[1] + (q0[1] - p1[1]) * u), b]
+        for q in poly:
+            if not pts or abs(pts[-1][0] - q[0]) > 1e-12 or abs(pts[-1][1] - q[1]) > 1e-12:
+                pts.append(q)
+    return pts
+
+
+def loft_surface_half(used, sections, z, y):
+    """Half width of the surface a loft laid at (z, y) — the very triangles `loft_quad` drew between two
+    neighbouring rings, vertex by vertex. `used` is the list of (z, half, y_bottom, y_top) stations loft()
+    returned, `sections` the section list of each of them. Read from the mesh's own rings, details placed on the
+    flank (strips, seams, arch lips, floor pans) agree with it instead of cutting into it (turn 398)."""
+    pts = loft_wall_points(used, sections, z)
+    if not pts:
+        return 0.02
+    for (xa, ya), (xb, yb) in zip(pts, pts[1:]):
         lo, hi = (ya, yb) if ya <= yb else (yb, ya)
         if lo - 1e-9 <= y <= hi + 1e-9:
             if abs(yb - ya) < 1e-9:
@@ -1574,14 +1599,11 @@ def loft_surface_half(used, sections, z, y):
     # above or below the wall's own extent: the nearest wall point (before, the topmost segment's end or, worse, the
     # ring's widest point — a query just over the crowned lid's edge was answered by a far wider x, turn 406)
     best = None
-    for ya, yb, xa, xb in seg:
-        for yy, xx in ((ya, xa), (yb, xb)):
-            d = abs(yy - y)
-            if best is None or d < best[0]:
-                best = (d, xx)
-    if best is not None:
-        return max(0.0, best[1])
-    return max(abs(q[0][0]) for q in s0) if s0 else 0.02
+    for xx, yy in pts:
+        d = abs(yy - y)
+        if best is None or d < best[0]:
+            best = (d, xx)
+    return max(0.0, best[1]) if best is not None else 0.02
 
 
 def loft_wall_top(used, sections, top_scale, z):
@@ -2467,6 +2489,10 @@ def add_measured_details(roof_height):
             continue
         if panel == "roof" and decorated_roof:
             continue
+        if panel == "trunk" and kind == "tractor":
+            # A tractor has no boot: the area behind the cab is the bare frame, and a measured boot ornament hung
+            # 14 cm above the fifth wheel in the air (turn 407).
+            continue
         if panel == "trunk" and (spec.get("shape") or {}).get("body") == "hypercar":
             # The hypercar's tail is the sinking teardrop cone, not a flat boot: the measured boot ornament hung
             # in the air over the tail deck, which has already dropped several centimetres by those rows.
@@ -2488,7 +2514,9 @@ def add_measured_details(roof_height):
                 scale = 0.94
                 height = 0.014
             material = CHROME if rec.get("material") == "chrome" else LAMP
-            surface = panel_surface if panel != "roof" else None
+            # A roof ornament rests on the roof's own top height: without a surface it sank a quarter of its height
+            # into the roof and its sides cut the roof faces (car_chrome/car_paint on the truck, turn 407).
+            surface = panel_surface if panel != "roof" else (lambda z, _t=roof_height: _t)
             add_contour_part_sym(profile, y + height * 0.25, height, material, half_scale=scale, surface=surface,
                                  half_at_y=panel_half if panel != "roof" else None)
             added += 1
@@ -2772,6 +2800,58 @@ def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, grou
         add_face([outer[i][1], outer[i + 1][1], base[i + 1][1], base[i][1]], material, (0.0, 1.0, 0.0), False)
     for j, outward in ((0, (0.0, 0.0, -1.0)), (len(zs) - 1, (0.0, 0.0, 1.0))):
         add_face([outer[j][0], outer[j][1], base[j][1], base[j][0]], material, outward, False)
+
+
+def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, segs=8, zs=None, poly=None,
+                   clear=0.0005):
+    """A half-oval drum along the flank (a fuel tank, a step): its back is the body's own wall, its arc stands
+    `depth` out at mid height and meets the wall at y ± radius. A tube centred on the flank cut the wall wherever
+    its radius reached past it (the truck's fuel tanks, turn 407).
+
+    `zs` adds the body's own ring stations inside the span and `poly(z)` the wall's own polyline at z (the right-hand
+    side, bottom to top): both the wall's width and its section's vertices move along z, and a back edge that skips
+    a vertex chords across the kink and dips a fraction of a millimetre into the wall. With `poly`, every vertex the
+    wall has inside the drum's height range becomes a row of the drum, so each back edge follows the wall's own
+    segments."""
+    if z1 - z0 < 1e-4:
+        return
+    zs = sorted(set([lerp(z0, z1, k / float(steps)) for k in range(steps + 1)]
+                    + [z for z in (zs or ()) if z0 + 1e-4 < z < z1 - 1e-4]))
+    y_lo, y_hi = y - radius, y + radius
+    arc_y = [y + math.sin(math.pi * (0.5 - k / float(segs))) * radius for k in range(segs + 1)]
+    ys = set(arc_y)
+    if poly is not None:
+        for z in zs:
+            ys.update(q[1] for q in poly(z) if y_lo + 1e-5 < q[1] < y_hi - 1e-5)
+    ys = sorted(ys)
+
+    def arc_out(yy):
+        t = max(-1.0, min(1.0, (yy - y) / max(radius, 1e-9)))
+        return depth * math.sqrt(max(0.0, 1.0 - t * t))
+
+    cols = []
+    for z in zs:
+        cols.append([(side * (flank(z, yy) + clear + arc_out(yy)), yy, z) for yy in ys])
+    for i in range(len(zs) - 1):
+        for k in range(len(ys) - 1):
+            ym = (ys[k] + ys[k + 1]) * 0.5
+            tm = max(-1.0, min(1.0, (ym - y) / max(radius, 1e-9)))
+            mid = math.asin(tm)
+            quad(cols[i][k], cols[i + 1][k], cols[i + 1][k + 1], cols[i][k + 1], material,
+                 (side * math.cos(mid), math.sin(mid), 0.0))
+    # End caps as a strip between the wall's own polyline and the arc: the flat back follows the wall instead of a
+    # chord across it.
+    for z, col, outward in ((zs[0], cols[0], -1.0), (zs[-1], cols[-1], 1.0)):
+        # `clear`: the body's wall is triangulated (a twisted quad is split along its diagonal) while `flank` reads
+        # the bilinear patch, which differs from those triangles by a fraction of a millimetre — a back edge laid
+        # exactly on the bilinear patch sat just inside the triangles at the ramp (turn 407).
+        back = [(side * (flank(z, yy) + clear), yy, z) for yy in ys]
+        for k in range(len(ys) - 1):
+            quad(back[k], col[k], col[k + 1], back[k + 1], material, (0.0, 0.0, outward))
+        # the skirt from the back column down to the wall itself, so the drum closes on the body
+        foot = [(side * flank(z, yy), yy, z) for yy in ys]
+        for k in range(len(ys) - 1):
+            quad(foot[k], foot[k + 1], back[k + 1], back[k], material, (0.0, 0.0, outward))
 
 
 def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
@@ -5712,32 +5792,38 @@ def build_tractor():
     ws_pane1 = ws_glass_rows[1] if ws_glass_rows[1] > ws_glass_rows[0] else None
     hood_end_z = z_nose + length * (ws_pane0 / art_rows if ws_rows else 0.36)
 
-    # Chassis rails the whole length: behind the cab nothing else hides them.
-    for side in (-1.0, 1.0):
-        box((side * width * 0.22, frame_y + 0.04, 0.0), (0.036, 0.075, length * 0.94), TRIM)
-
     # The long hood in front of the cab, tapering towards the grille. It ends where the cab starts (the measured
     # windscreen), so moving the cab does not leave the bonnet running through it.
     hood = [(z_nose + 0.008, width * 0.30, frame_y + 0.03, hood_top - 0.05),
             (lerp(z_nose, hood_end_z, 0.45), width * 0.35, frame_y + 0.03, hood_top - 0.01),
             (hood_end_z, width * 0.40, frame_y + 0.03, hood_top)]
     loft(hood, lambda z, y, n, band, x=0.0: PAINT, 0.88, barrel=False)
-    # Grille with its chrome bars, and the chrome front bumper.
+    def hood_top_at(z):
+        pts = [(z_nose + 0.008, hood_top - 0.05), (lerp(z_nose, hood_end_z, 0.45), hood_top - 0.01),
+               (hood_end_z, hood_top)]
+        if z <= pts[0][0]:
+            return pts[0][1]
+        for (za, ya), (zb, yb) in zip(pts, pts[1:]):
+            if z <= zb:
+                return lerp(ya, yb, (z - za) / max(1e-9, zb - za))
+        return pts[-1][1]
+
+    global deck_surface
+    deck_surface = hood_top_at
+
+    # Grille with its chrome bars, and the chrome front bumper. The slab's back stands on the hood's front cap
+    # (z_nose + 0.008) instead of reaching 4 mm into the hood, and the bars stand proud of the slab's face: before,
+    # the slab cut the cap and the bars lay hidden inside the slab (turn 407).
     grille_h = hood_top - frame_y - 0.07
-    box((0.0, frame_y + 0.04 + grille_h * 0.5, z_nose + 0.002),
-        (width * 0.50, grille_h, 0.020), CHROME)
+    grille_z = z_nose + 0.008
+    # Narrower than the headlamps that flank it (they sit at ~0.72 of the nose's half width): the old 0.50/0.48 of
+    # the width ran through the lamps (car_chrome/car_lamp, turn 407).
+    box((0.0, frame_y + 0.04 + grille_h * 0.5, grille_z - 0.010),
+        (width * 0.42, grille_h, 0.020), CHROME)
     for i in range(3):
-        box((0.0, frame_y + 0.04 + grille_h * (0.25 + 0.25 * i), z_nose + 0.004),
-            (width * 0.48, 0.010, 0.022), TRIM)
+        box((0.0, frame_y + 0.04 + grille_h * (0.25 + 0.25 * i), grille_z - 0.023),
+            (width * 0.36, 0.010, 0.006), TRIM)
     curved_bumper(-1.0, width * 0.47, frame_y + 0.035, 0.065, 0.036, CHROME)
-    # Front fenders over the steering wheels: rounded mudguard rails, not boxes.
-    for side in (-1.0, 1.0):
-        rounded_rail(side * width * 0.40, z_front_wheel - wheel_radius * 1.75,
-                     z_front_wheel + wheel_radius * 1.75, width * 0.065, fender_y - 0.024,
-                     fender_y + 0.022, PAINT)
-        rounded_rail(side * width * 0.40, z_front_wheel + wheel_radius * 1.55,
-                     z_front_wheel + wheel_radius * 2.15, width * 0.060, fender_y - 0.044,
-                     fender_y - 0.006, TRIM, stations=3)
 
     # The cab, with the sleeper behind the doors and a flat back wall. It used to be fixed at 36%..74% of the length,
     # which left the cab longer than the sprite draws it and the chassis behind it a stub — the sprite's cab sits at
@@ -5750,6 +5836,24 @@ def build_tractor():
         cab_back = max(cab_back, max(span["z1"] for span in side_doors) + length * 0.018)
     cab_span = max(0.05, cab_back - cab_front)
     cab_bottom = frame_y + 0.01
+
+    # Chassis rails behind the cab only: nothing hides them there (they used to run the whole length straight
+    # through the hood's and the cab's caps).
+    for side in (-1.0, 1.0):
+        rail_z0 = cab_back + 0.003
+        rail_z1 = length * 0.47
+        box((side * width * 0.22, frame_y + 0.04, (rail_z0 + rail_z1) * 0.5),
+            (0.036, 0.075, max(0.02, rail_z1 - rail_z0)), TRIM)
+
+    # Front fenders over the steering wheels: rounded mudguard rails ending at the cab's front face (they used to
+    # run into the cab): the paint mudguard over the wheel and a trim drum on the cab's own flank behind it.
+    fend_z1 = cab_front - 0.003
+    for side in (-1.0, 1.0):
+        fz0 = z_front_wheel - wheel_radius * 1.75
+        fz1 = min(z_front_wheel + wheel_radius * 1.75, fend_z1)
+        if fz1 - fz0 > 0.012:
+            rounded_rail(side * width * 0.40, fz0, fz1, width * 0.065, fender_y - 0.024,
+                         fender_y + 0.022, PAINT)
     # Conventional truck cab: the windscreen rakes up from the bonnet to the top of the screen, and the roof (with
     # its own rounded front) stands a little higher behind it. The screen's own rows are the sprite's pane rows, so
     # the bonnet ends where the art ends it; the top sits under the roof instead of reaching it, or the screen is a
@@ -5813,6 +5917,7 @@ def build_tractor():
                                barrel=False)
 
     cab_sections = [tractor_section_of(r) for r in (cab_used or [])]
+    cab_ring_z = [r[0] for r in (cab_used or [])]
 
     # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's
     # window band outside a door gets the cab's own glass.
@@ -5864,17 +5969,25 @@ def build_tractor():
             allow = min(allow, glass_round_allow(half_x, min(ws_corner_r * span, half_x * 0.60), ws_z1 - z, span))
         return allow
 
-    add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS,
-                           screen_bow_warp(ws_z0, ws_z1), follow=True)
+    ws_warp = screen_bow_warp(ws_z0, ws_z1)
+    add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS, ws_warp, follow=True)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
+        # The chain lies on the screen panel's own surface: its rows are the row z + warp, read off the cab's wall
+        # at the moved z (`follow=True`), so the post bends with the bow instead of cutting through the glass.
+        # Rows at the glass panel's own row shares (add_screen_glass_panel) and the cab's ring stations: a sparser
+        # chain cut under the panel's finer rows between them (6 pairs left on the wide truck, turn 407).
         pts = []
-        for t in (0.08, 0.36, 0.64, 0.96):
+        for t in sorted(set([0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58, 0.69, 0.78, 0.86, 0.92, 0.96]
+                            + [(z - ws_z0) / max(1e-4, ws_z1 - ws_z0) for z in cab_ring_z
+                               if ws_z0 < z < ws_z1])):
             z = lerp(ws_z0, ws_z1, t)
-            pts.append((post_x, cab_top_at(z), z))
+            zz = z + (ws_warp(post_x, z) if ws_warp is not None else 0.0)
+            y = wall_y_at(wall_polyline(cab_used, tractor_section_of, zz), abs(post_x))
+            pts.append((post_x, y, zz))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     # Roof marker lights and the two chrome exhaust stacks behind the cab.
     for side in (-1.0, 1.0):
@@ -5884,11 +5997,27 @@ def build_tractor():
         box(((i - 2) * width * 0.13, car_height + 0.012, screen_end + cab_span * 0.06),
             (width * 0.09, 0.018, 0.024), LAMP)
 
-    # Fuel tanks under the cab sides, the fifth wheel over the tandem axles, rear mudguards.
+    def cab_flank(z, y):
+        return loft_surface_half(cab_used, cab_sections, z, y)
+
+    # Fuel tanks on the cab's own flank (drums standing on the wall: the tubes centred at width*0.40 ran through the
+    # cab's side), the fifth wheel over the tandem axles, rear mudguards.
     tank_y = frame_y + (car_height - frame_y) * 0.20
+    tank_r = 0.048
+    tank_z0 = max(z_front_wheel + length * 0.10, cab_front + 0.006)
+    tank_z1 = min(z_rear_wheel - length * 0.14, cab_back - 0.006)
+    # a trim step behind the front wheel on the cab's flank too (the old trim rail sat inside the cab)
+    step_z0, step_z1 = clamp(z_front_wheel + wheel_radius * 1.55, cab_front + 0.006, cab_back - 0.02), \
+        clamp(z_front_wheel + wheel_radius * 2.15, cab_front + 0.02, cab_back - 0.012)
+    tank_z0 = max(tank_z0, step_z1 + 0.004)
+    def cab_wall_line(z):
+        return loft_wall_points(cab_used, cab_sections, z)
+
     for side in (-1.0, 1.0):
-        tube((side * width * 0.40, tank_y, z_front_wheel + length * 0.10),
-             (side * width * 0.40, tank_y, z_rear_wheel - length * 0.14), 0.048, CHROME, sides=8)
+        add_flank_drum(cab_flank, side, tank_z0, tank_z1, tank_y, tank_r, 0.030, CHROME, steps=6, zs=cab_ring_z,
+                       poly=cab_wall_line)
+        add_flank_drum(cab_flank, side, step_z0, step_z1, fender_y - 0.025, 0.019, 0.020, TRIM, steps=2,
+                       zs=cab_ring_z, poly=cab_wall_line)
     tandem = (z_rear_wheel - length * 0.10, z_rear_wheel + length * 0.10)
     box((0.0, frame_y + (car_height - frame_y) * 0.19, z_rear_wheel),
         (width * 0.62, 0.032, length * 0.34), TRIM)
@@ -5899,19 +6028,27 @@ def build_tractor():
                      fender_y - 0.020, fender_y + 0.020, PAINT)
 
     lamp_y = base + (car_height - base) * 0.24
-    add_lamps(lamp_y, size_frac=0.12)
-
-    def cab_flank(z, y):
-        return loft_surface_half(cab_used, cab_sections, z, y)
+    # The sprite's bright nose band comes in as a measured chrome "ornament" on the hood, and the headlamps are the
+    # blobs inside it: the lamps rest on the band's own thickness where the car has one, on the hood otherwise.
+    band = any(len(r.get("profile") or []) >= 2 and r.get("kind") == "ornament"
+               for r in (PART_INFO.get("details") or []) if r.get("panel") == "hood")
+    lamp_surface = (lambda z: hood_top_at(z) + 0.0144) if band else hood_top_at
+    add_lamps(lamp_y, size_frac=0.12, surface=lamp_surface)
 
     door_flank = lambda z, y: max(cab_flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, belt - (belt - cab_bottom) * 0.16)
+    def cab_seam_bottom(z):
+        # the door gap lines stop on the fuel tank where it runs along the flank
+        above_tank = tank_y + tank_r if tank_z0 - 0.005 <= z <= tank_z1 + 0.005 else 0.0
+        return max(loft_bottom_at(cab_used, z), above_tank)
+
     add_door_seams(cab_flank, cab_bottom + (belt - cab_bottom) * 0.24, belt - (belt - cab_bottom) * 0.04,
                    offset=0.0012, top=lambda z: loft_wall_top(cab_used, cab_sections, 0.92, z),
-                   bottom=lambda z: loft_bottom_at(cab_used, z))
+                   bottom=cab_seam_bottom)
     add_mirrors(lambda z, y: mirror_base(cab_flank, z, y),
                 screen_end + cab_span * 0.04, belt + (win_top - belt) * 0.12)
-    add_plate(z_nose - 0.016, frame_y + 0.035, face=-1.0)
+    # The plate stands on the bumper's own outer face (the D-section bulges 0.62 of its depth in front of the nose).
+    add_plate(z_nose - 0.036 * 0.62 + 0.005, frame_y + 0.035, face=-1.0)
     add_wheels(axles=(z_front_wheel, tandem[0], tandem[1]), radius_scale=1.10, with_liner=False)
     # The tandem runs dual wheels: a second tyre inboard on every rear hub.
     for axle_z in tandem:
