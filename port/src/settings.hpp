@@ -67,6 +67,8 @@ enum Id
     kShaders3D,
     kView3D,
     kRenderer3D,
+    // reG2-3D: the HUD's style, the original GTA2 one or the GTA San Andreas one (port/src/hud_sa.cpp)
+    kHudStyle,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -141,6 +143,8 @@ bool Clock();
 
 // HUD SCALE: 1 for the original's size.
 f32 HudScale();
+// reG2-3D: HUD STYLE: NEW draws the GTA San Andreas style HUD (hud_sa.hpp), CLASSIC the original GTA2 one.
+bool HudStyleNew();
 
 // MINIMAP: a map of the streets around the player in a corner of the HUD (minimap.hpp).
 bool Minimap();

@@ -77,23 +77,24 @@ const Id kGraphicsSettings[] = {kPreset,
                                 kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound.
+// reG2-3D: HUD STYLE in the HUD group of the DISPLAY page.
 #if defined(__EMSCRIPTEN__)
-const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kSafeArea,
+const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
-                               kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
+                               kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kSafeArea, kMinimap, kMinimapSkin,
+                               kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin,
                                kMinimapOnly};
 #endif
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
 const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
-const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale,
+const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle,
                                kSafeArea};
 #endif
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
@@ -113,7 +114,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
                                        L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
-                                       L"SHADERS", L"3D VIEW", L"RENDERER"};
+                                       L"SHADERS", L"3D VIEW", L"RENDERER",
+                                       // reG2-3D: HUD STYLE
+                                       L"HUD STYLE"};
 const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN"};
 
 struct Language
@@ -136,6 +139,9 @@ const s32 kNumTextureFilters = sizeof(kTextureFilters) / sizeof(kTextureFilters[
 // In the order of PortMinimap's kSkins (minimap.cpp).
 const wchar_t* const kMinimapSkins[] = {L"SCANNER", L"RADAR"};
 const s32 kNumMinimapSkins = sizeof(kMinimapSkins) / sizeof(kMinimapSkins[0]);
+// reG2-3D: HUD STYLE in the order of PortSettings::HudStyleNew (settings.hpp kHudStyle).
+const wchar_t* const kHudStyles[] = {L"CLASSIC", L"NEW"};
+const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 // In the order of PortCarCameraMode.
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
@@ -563,6 +569,11 @@ const Translation kTranslations[] = {
     {L"YESTERDAY %d:%02d", NULL, "r2_324", {L"HIER %d:%02d", L"GESTERN %d:%02d", L"IERI %d:%02d", L"AYER %d:%02d"}},
     {L"WHEEL %ls", NULL, "r2_325", {L"MOLETTE %ls", L"RAD %ls", L"ROTELLA %ls", L"RUEDA %ls"}},
     {L"MOUSE %d", NULL, "r2_326", {L"SOURIS %d", L"MAUS %d", L"MOUSE %d", L"RATÓN %d"}},
+    // reG2-3D: HUD STYLE (classic or GTA San Andreas style)
+    {L"HUD STYLE", NULL, NULL, {L"STYLE DU HUD", L"HUD-STIL", L"STILE HUD", L"ESTILO HUD"}},
+    {L"NEW", NULL, NULL, {L"NOUVEAU", L"NEU", L"NUOVO", L"NUEVO"}},
+    {L"THE ORIGINAL GTA2 HUD", NULL, NULL, {L"LE HUD ORIGINAL DE GTA2", L"DER ORIGINALE GTA2-HUD", L"L'HUD ORIGINALE DI GTA2", L"EL HUD ORIGINAL DE GTA2"}},
+    {L"GTA SAN ANDREAS STYLE: CASH, HEALTH AND ARMOR BARS AND THE CLOCK AT THE TOP RIGHT", NULL, NULL, {}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -750,6 +761,9 @@ const char* ScreenName(Id id)
             return "port_view_3d";
         case kRenderer3D:
             return "port_3d_renderer";
+        // reG2-3D: HUD STYLE
+        case kHudStyle:
+            return "port_hud_style";
         default:
             return "car_headlights";
     }
@@ -1372,6 +1386,28 @@ f32 HudScale()
     return HudScalePercent() / 100.0f;
 }
 
+// reG2-3D: HUD STYLE: CLASSIC (0) or the GTA San Andreas style (1), with the measurement switch override.
+bool HudStyleNew()
+{
+#if defined(GTA2_PORT_SDL)
+    // A measurement switch: REG2_3D_HUDSTYLE=1 (NEW) or 0 (CLASSIC) overrides the stored option.
+    static const int sEnv = []()
+    {
+        const char* pValue = getenv("REG2_3D_HUDSTYLE");
+        if (!pValue || !*pValue)
+        {
+            return -1;
+        }
+        return atoi(pValue) != 0 || !strcmp(pValue, "new") ? 1 : 0;
+    }();
+    if (sEnv >= 0)
+    {
+        return sEnv != 0;
+    }
+#endif
+    return Clamp(Screen(kHudStyle), 0, kNumHudStyles - 1) == 1;
+}
+
 s32 TouchControls()
 {
     return Clamp(Screen(kTouchControls), 0, 2);
@@ -1601,6 +1637,10 @@ const wchar_t* Help(Id id)
                               : L"THE GAME'S ARROWS AS ALWAYS, WITH THE MINIMAP";
         case kMinimapSkin:
             return MinimapSkin() ? L"A PLAIN ROUND RADAR, AS IN GTA3" : L"A POLICE SCANNER IN THE STYLE OF THE HUD";
+        // reG2-3D: HUD STYLE
+        case kHudStyle:
+            return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: CASH, HEALTH AND ARMOR BARS AND THE CLOCK AT THE TOP RIGHT"
+                                 : L"THE ORIGINAL GTA2 HUD";
         case kCarZoom:
             return L"IN A CAR, CAMERA ZOOM PLUS THESE STEPS: BELOW 0 SEES FURTHER";
         case kCarCamera:
@@ -1876,6 +1916,10 @@ void Value(Id id, wchar_t* pOut)
             break;
         case kMinimapSkin:
             Format(pOut, kValueLength, L"%ls", Translate(kMinimapSkins[MinimapSkin()]));
+            break;
+        // reG2-3D: HUD STYLE
+        case kHudStyle:
+            Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
             break;
         case kTouchControls:
             Format(pOut, kValueLength, L"%ls", Translate(kTouchModes[TouchControls()]));
@@ -2163,6 +2207,10 @@ void Change(Id id, s32 delta)
             break;
         case kMinimapSkin:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(MinimapSkin() + delta, kNumMinimapSkins));
+            break;
+        // reG2-3D: HUD STYLE
+        case kHudStyle:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap((HudStyleNew() ? 1 : 0) + delta, kNumHudStyles));
             break;
         case kSafeArea:
             sSafeArea = Clamp(SafeAreaPercent() + delta, 0, kMaxSafeArea);

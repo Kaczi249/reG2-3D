@@ -67,20 +67,24 @@ f32 Daylight()
 }
 
 // The clock: the money's digits (user sprite 158, rows 9 to 0 under a blank one) at 3/4 of their size,
-// left of the money, its colon two squares cut from the 0's left side.
+// left of the money, its colon two squares cut from the 0's left side. reG2-3D: the GTA San Andreas HUD
+// (HUD STYLE: NEW) puts it in the top right corner instead.
 const s16 kMoneyDigits = 158;
 const f32 kClockScale = 0.75f;
 const f32 kClockRight = 484.0f;
 const f32 kClockY = 14.0f;
+const f32 kClockSaRight = 632.0f;
+const f32 kClockSaY = 15.0f;
 const s32 kClockSlots = 5;
 TextureCache* spClockCache;
 s16 sClockSlot;
 
-void DrawGlyph(s32 slot, s32 row, s32 width, s32 height, f32 x, f32 y)
+// reG2-3D: in the layout's coordinates, its right edge anchored to screenRight for the whole group (rightLayout is
+// that edge's layout x), so the clock keeps its distance from the right edge on any screen shape.
+void DrawGlyph(s32 slot, s32 row, s32 width, s32 height, f32 x, f32 y, f32 screenRight, f32 rightLayout)
 {
     STexture* pTexture = gTextureCache_15D8->GetDigitTexture(sClockSlot + slot, row, height);
-    // Kept at its distance from the screen's right edge, with the money.
-    const Fix16 screenX = UI_X(Fix16(640)) - Fix16(640.0f - x) * gViewCamera->mUiScale;
+    const Fix16 screenX = Fix16(screenRight - (rightLayout - x) * gViewCamera->mUiScale.ToFloat());
     DrawTexture(pTexture, screenX, UI_Y(Fix16(y)), width, height, Ang16(0), gViewCamera->mUiScale * Fix16(kClockScale), 0, 0);
 }
 
@@ -200,17 +204,22 @@ void DrawClock()
     const s32 digits[4] = {static_cast<s32>(minute / 600), static_cast<s32>(minute / 60 % 10), static_cast<s32>(minute % 60 / 10),
                            static_cast<s32>(minute % 10)};
     const f32 k = kClockScale;
-    f32 x = kClockRight - k * (4 * w + 2 * dot);
+    // reG2-3D: HUD STYLE NEW puts the clock in the top right corner.
+    const bool saHud = PortSettings::HudStyleNew();
+    const f32 rightLayout = saHud ? kClockSaRight : kClockRight;
+    const f32 clockY = saHud ? kClockSaY : kClockY;
+    const f32 screenRight = saHud ? UI_X(Fix16(kClockSaRight)).ToFloat() : UI_X(Fix16(640)).ToFloat();
+    f32 x = rightLayout - k * (4 * w + 2 * dot);
     for (s32 i = 0; i < 4; i++)
     {
         if (i == 2)
         {
             const s32 row = 10 * h + (h - dot) / 2;
-            DrawGlyph(4, row, dot, dot, x + k * dot, kClockY - k * dot);
-            DrawGlyph(4, row, dot, dot, x + k * dot, kClockY + k * dot);
+            DrawGlyph(4, row, dot, dot, x + k * dot, clockY - k * dot, screenRight, rightLayout);
+            DrawGlyph(4, row, dot, dot, x + k * dot, clockY + k * dot, screenRight, rightLayout);
             x += k * 2 * dot;
         }
-        DrawGlyph(i, ('9' + 1 - '0' - digits[i]) * h, w, h, x + k * w / 2, kClockY);
+        DrawGlyph(i, ('9' + 1 - '0' - digits[i]) * h, w, h, x + k * w / 2, clockY, screenRight, rightLayout);
         x += k * w;
     }
 }

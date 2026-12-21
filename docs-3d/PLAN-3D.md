@@ -520,3 +520,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `ToScreen`/`DrawLensMap`/`DrawPlayer`/`DrawFrame`), N badge stays north; verified in a hidden bil run.
 - 397: contour parts rest on the lid (no 25% sink), fallback lamp domes and cap boxes on the end plane; 83 rebuilt,
   carcheck 83/0; fleet lamp/paint 5.4k→1.4k, lamp_rear 3.5k→0.7k, chrome/paint 6.5k→4.1k, paint/trim 30.7k→29.3k.
+
+- 398: HUD STYLE (classic / GTA San Andreas) option in DISPLAY -> HUD, `port/src/hud_sa.{hpp,cpp}`: clock, green cash,
+  wanted cop heads, health/armor bars, weapon+ammo, lives/multiplier and power-ups at the top right, area and car names
+  at the bottom right; classic HUD in Hud.cpp unchanged, radar (MINIMAP / MINIMAP STYLE) untouched; `REG2_3D_HUDSTYLE`.

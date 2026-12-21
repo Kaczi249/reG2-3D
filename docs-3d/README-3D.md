@@ -2536,6 +2536,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height, fwd, up) and the state of the 3D sound option |
 | `REG2_3D_PEDSCALEDBG=1` | `[pedscale]` log: reference height of each sprite type and heights of frames 0..39 (where the ped scale comes from) |
 | `REG2_3D_TILESHOT=<tile,...>` | dump of tile art to PPM (`tile_NNN.ppm` in the data directory) — "why does this tile look like that" from an image, not from a screenshot |
+| `REG2_3D_HUDSTYLE=<0\|1>` | measurement override of HUD STYLE: `1` (or `new`) the GTA San Andreas style HUD, `0` the classic one |
 | `REG2_3D_API=<port>` | command socket on 127.0.0.1:<port> — a script controls the running game: teleport, camera, view, screenshot. Full command description and Python client: [TEST-API.md](./TEST-API.md) |
 | `REG2_3D_GROUNDDBG=x0,y0,x1,y1` | for each cell: highest block, ground height from the game (`FindGroundZForCoord`) and the slope-table entry of that block — "is this wall maybe standing under a ramp" settled with numbers |
 | `REG2_3D_WALLDBG=x0,y0,x1,y1` | for each patch-key wall: word, tile, mode, slope, `captured`/`covered`/`after-before` — whether the game drew it and whether the bake adds it |
@@ -3386,3 +3387,23 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
 - Code: `Source/3D/radar3d.{hpp,cpp}`, hooked in `port/src/minimap.cpp` (`View::mRotation`, `ToScreen`, `DrawPlayer`,
   `DrawFrame`, `DrawRoute` in `Draw`), `port/src/minimap_look.cpp` (`DrawLensMap`) and `port/src/minimap_data.cpp`
   (`Reset`). The scanner skin's rectangular frame keeps its own light-bar art.
+
+
+### HUD STYLE: classic and GTA San Andreas (turn 398)
+
+**HUD STYLE** in the DISPLAY page, HUD group (registry `port_hud_style`): **CLASSIC** (default) is the original GTA2
+HUD unchanged, **NEW** is a GTA San Andreas style layout built from the game's own fonts and sprites
+(`port/src/hud_sa.cpp`, `hud_sa.hpp`):
+
+- top right: the clock (when CLOCK is on), green cash with the `$` sprite, the wanted level as the game's cop heads,
+  a red health bar and a white armor bar (with the heart and armor sprites), the weapon sprite with its ammo, the lives
+  and multiplier, and the other power-ups as icons;
+- bottom right: the area name and the car name in the game's zone and car name fonts, fading as in the classic HUD;
+- **the radar is not touched**: MINIMAP, MINIMAP ONLY and MINIMAP STYLE (the scanner or round radar) work exactly as in
+  the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame.
+
+The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts and banners while
+NEW runs, and `PortHudSa::Draw` restores the player's cash digit colour after switching back. The measurement
+switch `REG2_3D_HUDSTYLE=1|0` (or `new`) overrides the stored option for a run. Verified in hidden bil runs: NEW
+(clock, green `$0`, health bar, lives/multiplier, zone name bottom right) and CLASSIC unchanged, with MINIMAP STYLE
+SCANNER and RADAR both respected in NEW.

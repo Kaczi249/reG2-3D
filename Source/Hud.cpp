@@ -14,6 +14,8 @@
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/minimap.hpp"
+// reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW)
+#include "../port/src/hud_sa.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "3D/tpphud.hpp"
 #endif
@@ -3563,7 +3565,17 @@ void Hud::DrawGui()
     if (!bSkip_user)
     {
         SetFullAmbient();
-        mPlayerStats.DrawPlayerStats();
+#if defined(GTA2_PORT)
+        // reG2-3D: with HUD STYLE NEW the new HUD (port/src/hud_sa.cpp) draws the stats, wanted level, health and the
+        // game's banners in its own layout instead.
+        const bool saHud = PortHudSa::Active();
+#else
+        const bool saHud = false;
+#endif
+        if (!saHud)
+        {
+            mPlayerStats.DrawPlayerStats();
+        }
 #if defined(GTA2_PORT)
         // Port: the MINIMAP and the waypoint's arrow, the CLOCK, SHOW FPS, SAVING, the RETRY hint and the TWIN STICK
         // reticle with the HUD.
@@ -3579,11 +3591,21 @@ void Hud::DrawGui()
 #endif
         mUnderRoofArrowMarker.Draw();
         mPlayerNames.DrawPlayerNames();
-        mWantedLevel.DrawWantedLevel();
+        if (!saHud)
+        {
+            mWantedLevel.DrawWantedLevel();
+        }
         mGangRespectBars.DrawGangRespectBars();
-        mHealth.DrawHealth();
-        mZoneName.DrawZoneName();
-        mCarName.DrawCarName();
+        if (!saHud)
+        {
+            mHealth.DrawHealth();
+            mZoneName.DrawZoneName();
+            mCarName.DrawCarName();
+        }
+#if defined(GTA2_PORT)
+        // reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW); with CLASSIC this only puts the cash colour back.
+        PortHudSa::Draw(static_cast<s16>(sPlayerStatsFont), static_cast<s16>(sZoneNameFont), static_cast<s16>(sCarNameFont));
+#endif
         mPickupText.Draw();
         mBrief.DrawBrief();
         mPagers.DrawPagers();

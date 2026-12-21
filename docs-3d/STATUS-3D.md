@@ -13031,3 +13031,24 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - Fleet totals: paint/trim 30 720 → 29 291, trim/tyre 15 170, glass/paint 7 205, chrome/paint 4 059, bumper/chrome
   3 180, bumper/paint 2 343, glass/trim 3 328, glass_door/paint ~1.6k each, bumper/lamp 1 601, lamp/paint 1 396.
   car_070 1 457 → 1 166, car_042 1 577 → 1 357, car_000 1 272 → 1 022. `carcheck 83/0`, overhangs 7/83.
+
+
+## Turn 398 — HUD STYLE: the GTA San Andreas HUD beside the classic one
+
+- **HUD STYLE** option (`kHudStyle`, `port_hud_style`) in the DISPLAY page HUD group: CLASSIC (default) or NEW, with
+  `REG2_3D_HUDSTYLE=1|0` as a measurement override (`PortSettings::HudStyleNew`, `settings.cpp`). English/French/
+  German/Italian/Spanish texts added to `kTranslations`.
+- **New HUD in its own file**: `port/src/hud_sa.{hpp,cpp}` (added to both CMake source lists). It draws the top right
+  group anchored to the right/top safe area at the HUD scale: wanted level (the game's cop heads, animated frames),
+  green cash (the score digit counter with `user_remaps_7` palette 10 and `$` sprite 16), red health bar and white armor
+  bar (`port_DrawMinimap` quads, heart 113 and armor 144 sprites), the weapon sprite (`ammo_idx+85`) with its ammo
+  count, the lives and multiplier digit counters (the same rolling digits, right aligned) and the other power-up
+  sprites; the area and car names at the bottom right in `sZoneNameFont`/`sCarNameFont`, fading with their timers.
+- **Classic HUD kept**: `Hud::DrawGui` skips `DrawPlayerStats`, `DrawWantedLevel`, `DrawHealth`, `DrawZoneName` and
+  `DrawCarName` only while NEW is active, and `PortHudSa::Draw` always runs to put the player's own cash digit
+  palette back after switching to CLASSIC. The radar is untouched: MINIMAP, MINIMAP ONLY and MINIMAP STYLE behave
+  exactly as before in both styles. `PortDayNight::DrawClock` moves the clock to the layout's top right (632, 15) in
+  NEW and keeps (484, 14) in CLASSIC.
+- **Verified** hidden Linux bil run (`REG2_3D_API=4599`, 2560x1440): NEW draws clock 15:22, green `$0`, heart + red
+  health bar, lives ×5 / multiplier ×1 and the zone name bottom right; CLASSIC unchanged; MINIMAP STYLE SCANNER and
+  RADAR both respected in NEW.
