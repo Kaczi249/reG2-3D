@@ -1490,6 +1490,18 @@ glows, and only when the phone rings**: ringing states (164/177/179/181) get `mG
 clock), and the shader (`uGlow`, set only for the `booth_handset` material) adds warm emission; the background,
 frame, sign and housing remain ordinary surfaces. The old model (1008 tri, 1.9 cells, origin at mid-height) and
 `make_phonebooth.py` were removed. The game loads: `[models3d] 92 models, 148280 triangles, 0 failed`.
+**Phone booth re-cut from the phone sprite (turn 496).** `tools/models/blender/build_phone.py` (1936 tri, 15
+materials): the sprite (`code_obj1` 510..512) read at rotation 90 is a U with dark inner wall faces, a wide cream
+payphone console across the alcove (dark keypad pad with 12 keys, pale cyan lit display, chrome coin plate/slot,
+coin return scoop, instruction plate, stainless shelf), the handset above it (two octagonal cups with rubber
+grilles, a bowed handle, a coiled cord down to the console, a bolted cradle plate) and a ribbed dark floor. New
+materials `booth_cream`, `booth_display`, `booth_chrome`, `booth_rubber`, `booth_floor`, `booth_inner`; the frame
+and handset base colours are the sprite's blue (66, 132, 206) and idle-handset beige (206, 189, 173). The hood sign
+is a cream plate in a dark bezel with ink blocks, the side caps have corner bolts. `ReadPhoneLook`
+(`Source/3D/frame3d.cpp`) now samples the handset colour from the receiver's grip column (`kHandsetGrip`,
+0.88..0.89 x 0.40..0.60 of the sprite box) instead of the whole box, so the red and yellow gang remaps keep the
+art's beige idle handset and orange ringing handset instead of taking the frame colour.
+
 ## Running and testing without a window
 
 ```sh

@@ -983,3 +983,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   suspected cause of "washed-out cars" in top-down 3D (classic 2D samples the raw art); next: A/B `REG2_3D_CARBLUR=0`
   and `REG2_3D_SPRITEUPSCALE=1` at hour 12 `tp 90 96`, then a crisp billboard-only upload or `uSpriteTopDown`.
   Vulkan frame path next steps from t490 recorded too (pipelining fence, dma-buf hand-off, reflection walk).
+- 496: phone booth re-cut from the game's phone sprite (code_obj1 510..512): wide cream console (keypad, pale
+  cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
+  cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
+  the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.

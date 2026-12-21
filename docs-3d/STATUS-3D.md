@@ -17350,3 +17350,49 @@ and pushed, `assets/models/{weapons,peds}` and `release/release-linux/assets/mod
 ped, 47 joints, 48-bone skinning palette); this turn touched docs only. The parallel session's uncommitted edits
 (turns 491/495: phone booth, top-down sprite colour report) are in the same doc files and were not included in
 this commit.
+
+## Turn 496 — the phone booth re-cut from the game's phone sprite: the wide cream console, the curved handset and its coiled cord; the handset colour sampled from the receiver's own column
+
+The user: "możesz jeszcze poprawić model budki telefonicznej, dodać jej charaktery, przeanalizuj jej sprite."
+
+- **What the sprite is.** `REG2_3D_DUMPATLAS` (`code_obj1` sprites 510..512, 32 x 30 px, opaque art 25 x 29 px at
+  x 7..31, y 1..29; the four gang phones are palette remaps of the same art) turned the way the map draws it
+  (rotation 90): a U open to the south — two blue side walls 3 px thick in the frame blue (66, 132, 206), their
+  inner faces the shadowed blue-grey of the alcove (33..60); a back wall at the north whose face carries the
+  handset lying horizontally (16 px wide, beige 206, 189, 173 when idle, orange on the two ringing frames 511/512:
+  241, 90, 33 and 250, 143, 39); and in front of that wall the wide cream payphone console (23 px across — the
+  whole alcove width — 189..221 beige) with a dark keypad block in the middle, a pale cyan lit plate
+  (174, 226, 242) and chrome coin hardware at its ends.
+- **The model** (`tools/models/blender/build_phone.py`, `obj_0.glb` 1212 → **1936 tris**, 15 materials, bounds
+  0.392 x 0.446 x 0.457 unchanged, 0 degenerate, 0 inverted, 0 open edges). New materials: `booth_cream` (console
+  housing), `booth_display` (the pale cyan plate), `booth_chrome` (coin hardware, cradle bolts), `booth_rubber`
+  (cord, handset grilles), `booth_floor` (ribbed alcove floor) and `booth_inner` (the dark inner faces of the side
+  walls); `booth_frame` takes the sprite's blue (0.26, 0.52, 0.81) and `booth_handset` its beige (0.80, 0.75, 0.68)
+  as the preview/fallback colours, still overpainted per gang by `ReadPhoneLook`/`ObjSlot`.
+  - **The alcove**: dark liner panels on the inner faces of both side walls, a dark floor plate with four steel
+    anti-slip ribs.
+  - **The console**: a wide cream cabinet (0.33 cell across, ~0.13 deep) on a dark backboard, cream top lid,
+    steel end caps, a dark keypad pad with 4 x 3 raised keys, the pale cyan display in a dark bezel with two ink
+    lines, a chrome coin plate with a dark slot and reject button, the coin return scoop with a chrome lip, a
+    three-line instruction plate and a stainless shelf on two brackets.
+  - **The handset**: dark cradle plate with four chrome bolts and two steel hooks, two tapered octagonal cups
+    (the `booth_handset` material) with dark rubber grille discs and bars, and a handle tube that bows out towards
+    the opening; a 5-turn coiled cord (`helix_final`) runs from the left cup to the console with a strain-relief
+    clamp. The old bar, cups and stair-step cord are gone.
+  - **The frame**: the hood sign is now a cream plate in a dark bezel with nine ink blocks reading as lettering;
+    corner bolts on the front ends of the side caps. Builders: `P`/`RADIUS_SCALE`, `tube_final`, `add_cylinder_y`,
+    `helix_final`, `add_face_verts` (outward-winding check).
+- **The handset colour was the gang frame on red and yellow phones** (`ReadPhoneLook` in
+  `Source/3D/frame3d.cpp`): `kReddest` over the whole sprite box picked the saturated frame on those remaps
+  (255,0,0 / 255,232,0), so the red phone's handset was painted 1.00, 0.00, 0.00 (the wall colour) and the yellow
+  one 1.00, 0.91, 0.00; the blue and green phones took a brown-tan (0.59, 0.50, 0.43). The handset's grip column
+  (21 px into the 25 px box, rows 11..17 — `kHandsetGrip = {0.88, 0.40, 0.89, 0.60}`) holds receiver pixels only,
+  so `kReddest` there gives the art's own idle beige (0.79, 0.74, 0.65) and ringing orange (1.00, 0.37, 0.08 /
+  1.00, 0.37, 0.03) on every gang. This hunk went into HEAD with the shared checkout's t487 commit.
+
+**Measured**: `modelsheet` obj_0 1936 tri, 0 degenerate, 0 inverted, 0 open edges; hidden Linux run (`bil`, API):
+`[models3d] 110 models ... 0 failed`, `REG2_3D_TESTMODEL=83` shows the console, display, keypad and handset in
+game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 511/512) log handset
+1.00 0.37 0.08 / 1.00 0.37 0.03 for green, yellow, red and blue (red/yellow were 1.00 0.00 0.00 / 1.00 0.91 0.00
+before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
+`ReadPhoneLook`.
