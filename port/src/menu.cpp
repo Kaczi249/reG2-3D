@@ -1661,6 +1661,8 @@ void GetLayout(Layout* pLayout)
             y += pItems[i].mTitle ? kTitleStep + (i ? step / 2 : 0) : 0;
             pLayout->mY[i] = y;
         }
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page's help closer, its lines closer and one step
+        // tighter when crowded, so it still fits above the tab grid
         pLayout->mUnderPage = y + helpGap;
         pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + helpLines : 0);
         if (pLayout->mBottom <= lowest || step <= minStep)
