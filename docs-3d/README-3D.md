@@ -3444,17 +3444,22 @@ sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
 - **the radar is not touched**: MINIMAP, MINIMAP ONLY and MINIMAP STYLE (the scanner or round radar) work exactly as in
   the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame.
 
-**Gang respect bars (NEW only)** — `DrawGangRespectSa` in `port/src/hud_sa.cpp` (the classic `DrawGangRespectBars`
-is skipped under NEW, and kept for the classic HUD and the DirectX build): one row per gang pinned to the screen's
-top left corner like the classic bars (`MakeCornerCanvas`: `UI_X(0)`/`UI_Y(0)` plus the layout, not the top right
-group's anchors), the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x7 bar with a black
-border centred on zero respect — positive respect fills rightwards, negative leftwards, in the gang's colour taken
-from the brightest pixel of its `user_6` segment sprite 71..77 (trough that colour at 32 %, a light band on the fill
-top), a scale tick every 20 respect on each side (the original's four blocks either way, the respect running -100..100),
-and the real thresholds the game uses — -20 the end of hostile (`Gang::IsRespectNegativeForPlayer` is below -19),
-40 friendly, 80 high respect (`mHasHighRespect`) — as a dash under the bar and, once reached, a tick lit in the bar in
-the same colour (green, yellow, red); plus a crisp white plus/minus sign right of the bar. Rows are 21 px apart from
-y 8 at x 10, the icon 16 px and the sign 6.5 px right of the bar.
+**Gang respect bars (NEW only)** — `DrawGangRespectSa` in `port/src/hud_sa.cpp`, the same logic as
+`Hud_GangRespectBars::DrawGangRespectBars` in `Hud.cpp` redrawn as smooth shapes (the classic bars are skipped under
+NEW; classic HUD and the DirectX build keep the original sprites). One row per gang pinned to the screen's top-left
+corner (`MakeCornerCanvas`: `UI_X(0)`/`UI_Y(0)` plus the layout), 21 px apart from y 8 at x 10:
+
+- the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x9 tube in the gang's colour (black
+  outline, body, highlight and shadow bands; the colour is the brightest pixel of the gang's `user_6` block sprite
+  71..77);
+- the respect scale is the original's: respect runs -100..100 and a block is lit every **20** either side of the
+  **always-lit centre block** — 4 blocks right (20, 40, 60, 80) for positive respect, 4 left for negative — at a
+  4.4 px pitch (the classic 5 px at 62/71); unlit positions keep a rib;
+- the sign sits **inside the tube's end**: the plus at the right end while respect is not hostile (-19 and up), the
+  minus at the left end while it is (below -19, the `IsRespectNegativeForPlayer` threshold); at the extremes (-100,
+  100) the sign blinks like the classic one on `gpRng->get_cur_rng() & 0xF > 7`;
+- the three mission respect dashes under the tube are always there as dim marks (as in the classic tube art) and
+  light up once reached: green at zero (-19 and up), yellow at 40, red at 80.
 
 The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts, health, banners and
 the game's clock (`PortDayNight::DrawClock`) while NEW runs, because the new HUD draws its own clock. The measurement

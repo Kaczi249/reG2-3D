@@ -561,3 +561,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   leg_weights; seam gap 26.1 mm → 0.0 mm in the pose audit), hidden loft caps dropped (8168 → 7902 tris),
   neck girth decoupled from body girth (jaw visible), lower eyelids, pedpose variant/outfit filtering + vectorised
   skinning + smooth posed normals via modelsheet.render_view(vertex_normals).
+- 410: gang respect bars follow the classic logic exactly: block every 20 either side of an always-lit centre, sign
+  minus/plus at the tube ends, blink at ±100, mission dashes dim until reached.

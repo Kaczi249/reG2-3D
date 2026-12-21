@@ -17,6 +17,7 @@
 #include "RollingDigitCounter.hpp"
 #include "Gang.hpp"
 #include "Weapon.hpp"
+#include "rng.hpp"
 #include "day_night.hpp"
 #include "settings.hpp"
 #include "TextureCache.hpp"
@@ -69,9 +70,9 @@ const f32 kLivesRight = kWeaponLeft - 5.0f;
 const f32 kPowerUpsTop = 84.0f;
 const f32 kPowerUpSize = 8.0f;
 const f32 kPowerUpPitch = 10.0f;
-// The gang respect bars, pinned to the screen's top left corner like the classic ones: one row per gang, the gang's
-// emblem, then the bar centred on zero respect (the right half positive, the left half negative), its 40 and 80 marks
-// and the plus or minus sign right of it.
+// The gang respect bars, pinned to the screen's top left corner like the classic ones: one row per gang with the
+// gang's emblem and a tube 62x9 in the gang's colour. The classic layout is 71 wide with the blocks every 5 px; here
+// the same proportions at 62/71: a block every 4.4 px (each block 20 respect), the sign badge 8.6 px in each end.
 const f32 kGangLeft = 10.0f;
 const f32 kGangTop = 8.0f;
 const f32 kGangRow = 21.0f;
@@ -79,9 +80,15 @@ const f32 kGangIcon = 16.0f;
 const f32 kGangBarLeft = 29.0f;
 const f32 kGangBarTop = 3.0f;
 const f32 kGangBarWidth = 62.0f;
-const f32 kGangBarHeight = 7.0f;
+const f32 kGangBarHeight = 9.0f;
 const f32 kGangBarBorder = 1.5f;
-const f32 kGangMark = 1.5f;
+const f32 kGangBlockPitch = 4.4f;
+const f32 kGangBlockWidth = 2.6f;
+const f32 kGangBlockHeight = 6.4f;
+const f32 kGangSignSize = 8.6f;
+const f32 kGangSignInset = 4.8f;
+const f32 kGangDashWidth = 4.0f;
+const f32 kGangDashHeight = 1.8f;
 const f32 kPi = 3.14159265f;
 
 // Screen pixels of a layout position: the top right group anchored to the right edge and the top, the bottom right
@@ -456,12 +463,61 @@ void DrawRoundedFrame(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom,
 }
 
 #if defined(GTA2_PORT_SDL)
-// The gang colours come from the game's own bar art: the brightest pixel of the gang's respect segment sprite
-// (user sprites 71..77, one per arrow colour 1..7 gives the fill; the trough is that colour darkened).
+// A filled rounded rectangle in screen pixels (the gang bars' tube, blocks and sign badges), from the canvas's layout
+// coordinates.
+void DrawRoundedFill(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, f32 radius, u32 rgba)
+{
+    const f32 L = c.X(left), R = c.X(right), T = c.Y(top), B = c.Y(bottom);
+    f32 rad = radius * c.mUi;
+    const f32 halfW = (R - L) * 0.5f, halfH = (B - T) * 0.5f;
+    const f32 maxRad = halfW < halfH ? halfW : halfH;
+    rad = rad > maxRad ? maxRad : (rad < 0.0f ? 0.0f : rad);
+    const f32 midX = (L + R) * 0.5f, midY = (T + B) * 0.5f;
+    const f32 cx[4] = {R - rad, R - rad, L + rad, L + rad};
+    const f32 cy[4] = {T + rad, B - rad, B - rad, T + rad};
+    const f32 a0[4] = {-0.5f * kPi, 0.0f, 0.5f * kPi, kPi};
+    const s32 steps = 4;
+    f32 px[4 * (steps + 1)];
+    f32 py[4 * (steps + 1)];
+    s32 count = 0;
+    for (s32 corner = 0; corner < 4; corner++)
+    {
+        for (s32 i = 0; i <= steps; i++)
+        {
+            const f32 a = a0[corner] + (kPi * 0.5f) * static_cast<f32>(i) / static_cast<f32>(steps);
+            px[count] = cx[corner] + cosf(a) * rad;
+            py[count] = cy[corner] + sinf(a) * rad;
+            count++;
+        }
+    }
+    f32 xyuv[4 * (steps + 1) * 3 * 4];
+    u32 colours[4 * (steps + 1) * 3];
+    s32 n = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        const s32 j = (i + 1) % count;
+        const f32 tri[3][2] = {{midX, midY}, {px[i], py[i]}, {px[j], py[j]}};
+        for (s32 v = 0; v < 3; v++)
+        {
+            xyuv[n * 4 + 0] = tri[v][0];
+            xyuv[n * 4 + 1] = tri[v][1];
+            xyuv[n * 4 + 2] = 0.0f;
+            xyuv[n * 4 + 3] = 0.0f;
+            colours[n] = rgba;
+            n++;
+        }
+    }
+    port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, n);
+}
+
+// The gang colours come from the game's own bar art: the brightest pixel of the gang's respect block sprite (user
+// sprites 71..77, one per arrow colour 1..7). The tube, the lit blocks, the sign badge and its glyph are all shades of
+// that colour, as on the classic sprites 78..84 (tube), 71..77 (lit block) and 50..63 (sign).
 struct GangColours
 {
-    u32 mFill;
-    u32 mTrough;
+    f32 mR;
+    f32 mG;
+    f32 mB;
 };
 
 GangColours sGangColours[7];
@@ -476,8 +532,9 @@ void EnsureGangColours()
     spGangColoursFor = gGtx_0x106C;
     for (s32 i = 0; i < 7; i++)
     {
-        sGangColours[i].mFill = PortMinimap::Rgba(1.0f, 1.0f, 1.0f, 1.0f);
-        sGangColours[i].mTrough = PortMinimap::Rgba(0.35f, 0.35f, 0.35f, 1.0f);
+        sGangColours[i].mR = 1.0f;
+        sGangColours[i].mG = 1.0f;
+        sGangColours[i].mB = 1.0f;
         SpriteArt art;
         if (!UserSpriteArt(static_cast<s16>(71 + i), &art))
         {
@@ -508,40 +565,32 @@ void EnsureGangColours()
         {
             continue;
         }
-        const f32 r = static_cast<f32>((best >> 16) & 0xFF) / 255.0f;
-        const f32 g = static_cast<f32>((best >> 8) & 0xFF) / 255.0f;
-        const f32 b = static_cast<f32>(best & 0xFF) / 255.0f;
-        sGangColours[i].mFill = PortMinimap::Rgba(r, g, b, 1.0f);
-        sGangColours[i].mTrough = PortMinimap::Rgba(r * 0.32f, g * 0.32f, b * 0.32f, 1.0f);
+        sGangColours[i].mR = static_cast<f32>((best >> 16) & 0xFF) / 255.0f;
+        sGangColours[i].mG = static_cast<f32>((best >> 8) & 0xFF) / 255.0f;
+        sGangColours[i].mB = static_cast<f32>(best & 0xFF) / 255.0f;
     }
 }
 
-// The plus or minus sign right of a gang bar: white with a black outline, in layout pixels.
-void DrawGangSign(const Canvas& c, f32 layoutX, f32 layoutY, bool plus)
+u32 GangShade(const GangColours& gc, f32 k, f32 alpha = 1.0f)
 {
-    const f32 o = 5.0f, io = 3.5f;
-    const f32 black = 2.5f, white = 1.25f;
-    LayoutRect(c, layoutX - o, layoutY - black, layoutX + o, layoutY + black, PortMinimap::Rgba(0, 0, 0, 1));
-    if (plus)
-    {
-        LayoutRect(c, layoutX - black, layoutY - o, layoutX + black, layoutY + o, PortMinimap::Rgba(0, 0, 0, 1));
-    }
-    LayoutRect(c, layoutX - io, layoutY - white, layoutX + io, layoutY + white, PortMinimap::Rgba(1, 1, 1, 1));
-    if (plus)
-    {
-        LayoutRect(c, layoutX - white, layoutY - io, layoutX + white, layoutY + io, PortMinimap::Rgba(1, 1, 1, 1));
-    }
+    return PortMinimap::Rgba(gc.mR * k, gc.mG * k, gc.mB * k, alpha);
 }
 
+// The gang respect bars, after Hud_GangRespectBars::DrawGangRespectBars in Hud.cpp, redrawn as smooth shapes: the
+// gang's emblem, the tube in the gang's colour with a block lit every 20 respect either side of the always-lit centre
+// block (the respect runs -100..100), the plus sign in the tube's right end while respect is not hostile (-19 and up)
+// and the minus sign in its left end while it is (below -19), the sign blinking at the extremes (-100 and 100), and
+// the mission respect dashes under the tube once reached: green at zero, yellow at 40, red at 80.
 void DrawGangRespectSa()
 {
-    if (!gGangPool_CA8 || !gGame_0x40)
+    if (!gGangPool_CA8 || !gGame_0x40 || !gpRng)
     {
         return;
     }
     EnsureGangColours();
     const Canvas corner = MakeCornerCanvas();
     const u8 playerIdx = gGame_0x40->mLocalPlayer->get_idx();
+    const bool blink = (gpRng->get_cur_rng() & 0xF) > 7;
     f32 rowTop = kGangTop;
     for (Gang* pGang = gGangPool_CA8->FirstGang(); pGang; pGang = gGangPool_CA8->NextGang(), rowTop += kGangRow)
     {
@@ -551,57 +600,67 @@ void DrawGangRespectSa()
             continue;
         }
         const s32 respect = pGang->GetRespectForPlayer(playerIdx);
+        const GangColours& gc = sGangColours[colourIdx];
         DrawSprite(corner, static_cast<s16>(colourIdx + 64), kGangLeft + kGangIcon * 0.5f, rowTop + kGangRow * 0.5f, kGangIcon,
                    palette_types_enum::sprites_2, 0);
 
-        const f32 left = kGangBarLeft, top = rowTop + kGangBarTop;
-        const f32 width = kGangBarWidth, height = kGangBarHeight;
-        const f32 half = width * 0.5f, centre = left + half;
-        const u32 fill = sGangColours[colourIdx].mFill;
-        const u32 trough = sGangColours[colourIdx].mTrough;
-        LayoutRect(corner, left - kGangBarBorder, top - kGangBarBorder, left + width + kGangBarBorder, top + height + kGangBarBorder,
-                   PortMinimap::Rgba(0, 0, 0, 1));
-        LayoutRect(corner, left, top, left + width, top + height, trough);
-        if (respect != 0)
+        const f32 left = kGangBarLeft, right = left + kGangBarWidth;
+        const f32 top = rowTop + kGangBarTop, bottom = top + kGangBarHeight;
+        const f32 midY = (top + bottom) * 0.5f;
+        const f32 centre = (left + right) * 0.5f;
+
+        // The tube: black outline, body, a highlight along the top and a shadow along the bottom.
+        DrawRoundedFill(corner, left - kGangBarBorder, top - kGangBarBorder, right + kGangBarBorder, bottom + kGangBarBorder,
+                        kGangBarHeight * 0.5f + kGangBarBorder, PortMinimap::Rgba(0, 0, 0, 1));
+        DrawRoundedFill(corner, left, top, right, bottom, kGangBarHeight * 0.5f, GangShade(gc, 0.42f));
+        DrawRoundedFill(corner, left + 1.5f, top + 0.8f, right - 1.5f, top + 2.6f, 0.9f, GangShade(gc, 0.62f));
+        DrawRoundedFill(corner, left + 1.5f, bottom - 2.4f, right - 1.5f, bottom - 0.8f, 0.9f, GangShade(gc, 0.26f));
+
+        // The blocks: the centre one always lit, then one more for each 20 respect either way (right for positive,
+        // left for negative); the unlit ones leave the rib of the classic tube art.
+        for (s32 k = -4; k <= 4; k++)
         {
-            f32 frac = static_cast<f32>(respect) / 100.0f;
-            frac = frac < -1.0f ? -1.0f : (frac > 1.0f ? 1.0f : frac);
-            const f32 fillLeft = frac > 0.0f ? centre : centre + half * frac;
-            const f32 fillRight = frac > 0.0f ? centre + half * frac : centre;
-            LayoutRect(corner, fillLeft, top, fillRight, top + height, fill);
-            // A light band along the top of the fill, so the bar reads as a lit bar rather than a flat block.
-            LayoutRect(corner, fillLeft, top, fillRight, top + height * 0.3f, PortMinimap::Rgba(1, 1, 1, 0.16f));
-        }
-        // The scale in the bar: a tick every 20 respect on each side, the original's four blocks either way (the respect
-        // runs -100..100).
-        for (s32 side = -1; side <= 1; side += 2)
-        {
-            for (s32 step = 20; step <= 80; step += 20)
+            const f32 x = centre + static_cast<f32>(k) * kGangBlockPitch;
+            if (k == 0 || (k > 0 ? respect >= k * 20 : respect <= k * 20))
             {
-                const f32 x = centre + static_cast<f32>(side) * half * (static_cast<f32>(step) / 100.0f);
-                LayoutRect(corner, x - 0.5f, top, x + 0.5f, top + height, PortMinimap::Rgba(1, 1, 1, 0.28f));
+                DrawRoundedFill(corner, x - kGangBlockWidth * 0.5f, midY - kGangBlockHeight * 0.5f, x + kGangBlockWidth * 0.5f,
+                                midY + kGangBlockHeight * 0.5f, 0.9f, GangShade(gc, 1.0f));
+            }
+            else
+            {
+                LayoutRect(corner, x - 0.4f, top + 1.2f, x + 0.4f, bottom - 1.2f, PortMinimap::Rgba(0, 0, 0, 0.22f));
             }
         }
-        LayoutRect(corner, centre - 0.75f, top - kGangBarBorder, centre + 0.75f, top + height + kGangBarBorder, PortMinimap::Rgba(0, 0, 0, 1));
-        // The levels where the game changes what a gang does, at their real respect on the bar: -20 the end of hostile
-        // (Gang::IsRespectNegativeForPlayer is below -19), 40 and 80 the friendly and high respect steps
-        // (Gang::mHasHighRespect is 80 and up). A dash under the bar and, once reached, the tick lit in the bar too.
-        const f32 markY = top + height + kGangBarBorder + 2.0f;
-        const s32 kThreshold[3] = {-20, 40, 80};
-        const u32 markOn[3] = {PortMinimap::Rgba(0.35f, 0.95f, 0.35f, 1.0f), PortMinimap::Rgba(1.0f, 0.85f, 0.2f, 1.0f),
-                               PortMinimap::Rgba(0.95f, 0.25f, 0.2f, 1.0f)};
-        const bool markLit[3] = {respect >= -19, respect >= 40, respect >= 80};
+
+        // The sign: minus in the tube's left end when respect is hostile (below -19), plus in the right end otherwise;
+        // at the extremes (-100, 100) it blinks with the game's random nibble, as the classic one does.
+        const bool hostile = respect < -19;
+        if (!(blink && (respect >= 100 || respect <= -100)))
+        {
+            const f32 signX = hostile ? left + kGangSignInset : right - kGangSignInset;
+            DrawRoundedFill(corner, signX - kGangSignSize * 0.5f, midY - kGangSignSize * 0.5f, signX + kGangSignSize * 0.5f,
+                            midY + kGangSignSize * 0.5f, 3.2f, GangShade(gc, 0.85f));
+            const u32 glyph = GangShade(gc, 0.12f);
+            const f32 arm = 2.3f, thick = 0.7f;
+            LayoutRect(corner, signX - arm, midY - thick, signX + arm, midY + thick, glyph);
+            if (!hostile)
+            {
+                LayoutRect(corner, signX - thick, midY - arm, signX + thick, midY + arm, glyph);
+            }
+        }
+
+        // The mission respect dashes under the tube: dim marks always (they are part of the classic tube art), lit once
+        // reached: green at zero (-19 and up), yellow at 40, red at 80.
+        const f32 dashY = bottom + 1.2f;
+        const f32 dashX[3] = {centre, centre + 2.0f * kGangBlockPitch, centre + 4.0f * kGangBlockPitch};
+        const f32 dashColour[3][3] = {{107.0f, 199.0f, 0.0f}, {255.0f, 179.0f, 0.0f}, {255.0f, 15.0f, 0.0f}};
+        const bool dashLit[3] = {respect >= -19, respect >= 40, respect >= 80};
         for (s32 i = 0; i < 3; i++)
         {
-            const f32 x = centre + half * (static_cast<f32>(kThreshold[i]) / 100.0f);
-            const u32 colour = markLit[i] ? markOn[i] : PortMinimap::Rgba(1, 1, 1, 0.18f);
-            LayoutRect(corner, x - 2.5f, markY, x + 2.5f, markY + kGangMark, colour);
-            if (markLit[i])
-            {
-                LayoutRect(corner, x - 0.6f, top, x + 0.6f, top + height, colour);
-            }
+            const f32 k = dashLit[i] ? 1.0f : 0.32f;
+            LayoutRect(corner, dashX[i] - kGangDashWidth * 0.5f, dashY, dashX[i] + kGangDashWidth * 0.5f, dashY + kGangDashHeight,
+                       PortMinimap::Rgba(dashColour[i][0] * k / 255.0f, dashColour[i][1] * k / 255.0f, dashColour[i][2] * k / 255.0f, 1.0f));
         }
-        DrawGangSign(corner, left + width + 6.5f, top + height * 0.5f, respect >= -19);
     }
 }
 #endif // GTA2_PORT_SDL

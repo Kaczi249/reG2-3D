@@ -13419,3 +13419,22 @@ the offline tools.
 - **Not done here (needs renderer work):** the peds have no texture/UV path (the shader colours them from the
   sprite palette and `uCloth`), so face/garment detail textures baked from 2D sprites or glTF shape-key face
   variants would first need loader/shader support (`TEXCOORD_0` is read but unused for peds; `morph` is not read).
+
+## Turn 410 — gang respect bars behave exactly like the classic ones
+
+- **Read the original**: `Hud_GangRespectBars::DrawGangRespectBars` (Source/Hud.cpp) — tube sprite 78..84 (71x16) in
+  the gang colour, block sprites 71..77 (3x10) at x = 64 ± 5k for k = 0..4 (a block every 20 respect, centre always
+  lit, 4 blocks either side), sign sprites 50..63 (10x10) at x = 34 (minus, respect < -19) or x = 93 (plus, otherwise),
+  hidden on `(gpRng->get_cur_rng() & 0xF) > 7` when respect is at ±100, and the dashes 46..48 (5x2) only drawn when
+  reached: green at x 64 when respect >= -19, yellow at 74 when >= 40, red at 84 when >= 80; the tube art itself
+  carries the dim dash marks. Sprite dump confirmed the shapes and colours (dumped with a temporary hook, removed).
+- **`port/src/hud_sa.cpp`**: `DrawGangRespectSa` rewritten to that logic — `DrawRoundedFill` (filled rounded rect from
+  a triangle fan, beside the existing `DrawRoundedFrame`) draws the 62x9 tube, the lit blocks (pitch 4.4, 2.6x6.4) and
+  the sign badge; blocks light at ±20/40/60/80 with the centre always lit; sign minus at the left end when hostile,
+  plus at the right end otherwise, blinking at ±100; mission dashes always drawn, dim (0.32) until reached, in the
+  game's own dash colours (107,199,0 / 255,179,0 / 255,15,0). `GangColours` keeps the gang's sampled colour as f32
+  components with `GangShade` making the tube/block/sign shades.
+- **Verified** in hidden Linux bil runs (API 4601) side by side with the classic HUD using the same temporary forced
+  respects 65 / -35 / 92 and 100 / -100 / 0 (hook removed): 65 lights centre + 3 right and green/yellow dashes, -35
+  lights centre + 1 left with the minus sign and only dim dashes, 92 lights all five with all three dashes, 0 lights
+  only the centre block and the green dash — the same picture as the original.
