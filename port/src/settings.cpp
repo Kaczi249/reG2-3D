@@ -167,7 +167,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"RADIO DIAL", L"RADIO TUNING", L"REMEMBER RADIO STATION", L"TURN RADIO OFF",
                                        L"MIXTAPE SOURCE", L"MIXTAPE ORDER",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
-                                       L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE"};
+                                       L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
+                                       L"PUNCH"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -930,6 +932,13 @@ const Translation kTranslations[] = {
       L"EINE HÖHERE KURVE GIBT BEI KLEINEM TRIGGERDRUCK WENIGER GAS",
       L"UNA CURVA PIÙ ALTA DÀ MENO GAS CON UNA PICCOLA PRESSIONE DEL GRILETTO",
       L"UNA CURVA MAYOR DA MENOS GAS CON UNA PEQUEÑA PRESIÓN DEL GATILLO"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
+    {L"PUNCH", NULL, "r2_473", {L"COUP DE POING", L"SCHLAG", L"PUGNO", L"PUÑETAZO"}},
+    {L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON", NULL, "r2_474",
+     {L"ATTAQUER AUX POINGS MÊME AVEC UNE ARME SORTIE, À PIED : LA TOUCHE OU LE BOUTON DE COUP DE POING",
+      L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
+      L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
+      L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1188,6 +1197,9 @@ const char* ScreenName(Id id)
             return "port_steer_curve";
         case kPedalCurve:
             return "port_pedal_curve";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
+        case kPunch:
+            return "port_punch";
         default:
             return "car_headlights";
     }
@@ -2215,6 +2227,12 @@ s32 PedalCurve()
     return kPedalCurves[IndexIn(kPedalCurves, kNumPedalCurves, Screen(kPedalCurve))];
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
+bool Punch()
+{
+    return Screen(kPunch) != 0;
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
 bool RadioDial()
 {
@@ -2483,6 +2501,9 @@ const wchar_t* Help(Id id)
             return L"A HIGHER CURVE STEERS GENTLER WITH A SMALL PUSH AND STILL FULL AT THE END";
         case kPedalCurve:
             return L"A HIGHER CURVE GIVES LESS GAS FROM A SMALL PUSH OF THE TRIGGER";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
+        case kPunch:
+            return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:

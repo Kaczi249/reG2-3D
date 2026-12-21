@@ -2306,6 +2306,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_MIXTAPETEST=<step>:on\|off\|next\|prev\|label\|tracks` | test: the MIXTAPE harness — plays the radio tick's part for the player (a hidden run boards no car) and every 60 steps from `<step>` on tunes MIXTAPE on / off, presses the station key forwards / backwards, logs the RADIO line's label, or lists the playlist |
 | `REG2_3D_RADIODBG=1` | log of the RADIO DIAL: the stations it lists (RADIO OFF, the level's slots, MIXTAPE), the opening, each tune (target, direction, why), the steps it took and a give-up |
 | `REG2_3D_RADIOTEST=<step>:<cmd>[,<cmd>...]` | test: the RADIO DIAL harness — a hidden run boards no car, so the dial is taken as usable and the harness plays the radio tick's in-car change for it; every 12 steps from `<step>` on one command: `open`, `next`, `prev`, `release`, `knob`, `list`, `state` |
+| `REG2_3D_PUNCHDBG=1` | log of PUNCH: when the control holds the fists and when it lets go (`held: the fists, the weapon stays drawn` / `released`) |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4511,6 +4512,21 @@ game's translation unit is compiled as C++ through the prelude); the other three
   next song at the end.
 - **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
   section below — turn 487.
+
+### PUNCH: the fists with a weapon drawn (turn 492, `PLAN-GTA2-RECOMPILED.md` P2.3)
+
+The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
+
+- **Setting**: `PUNCH` on the CONTROLS page (`port_punch`, default off).
+- **Binding**: a new control of the port alone, **PUNCH** (KEYBINDINGS row; keyboard **G**, pad **X** — shared with HORN
+  OR TAUNT: while PUNCH is on that button is the punch's, `PunchSharesSpecial()` in `compat/src/pad.cpp` holds HORN
+  OR TAUNT's key back, as the WEAPON WHEEL does with PREVIOUS WEAPON; switched off, X is HORN OR TAUNT again).
+- **What it does** on foot, while held (`port/src/punch.cpp`): the local game's input word gets the attack bit
+  (`PortPunch::InputWord` in `Source/winmain.cpp`), `Player::GetCurrPlayerWeapon` returns NULL (the ped reads no weapon,
+  no trigger is pulled) and `Player::HandleControls` calls `Ped::SetAttacking()` as with no weapon drawn — the player
+  punches, the weapon stays drawn and the HUD and ammo stay as they were. In a car the control does nothing; single
+  player only.
+- **Test switch**: `REG2_3D_PUNCHDBG=1` logs `[punch] held: the fists, the weapon stays drawn` / `released`.
 
 ### ANALOGUE FEEL: the steering's dead zone and curve, the pedals' curve (turn 488, `PLAN-GTA2-RECOMPILED.md` P2.3)
 

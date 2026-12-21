@@ -268,9 +268,12 @@ files.
 - **Status (turn 488): slice 2 started — ANALOGUE FEEL done** on the CONTROLS page: ORIGINAL / SMOOTH / SNAPPY /
   HEAVY (+ CUSTOM) presets for the steering's dead zone and curve, and the STEER DEAD ZONE, STEER CURVE and PEDAL
   CURVE numbers (`port_steer_dead`, `port_steer_curve`, `port_pedal_curve`; `Curved()` in `compat/src/pad.cpp`).
-  ORIGINAL is what the port had (25 %, straight), so nothing changes until a preset is picked. **Open:** mapping by
-  function with two buttons and 3 profiles, PUNCH, CAMERA PAN (the right stick panning while LOOK AROUND is held),
-  TURRET AIM, button symbols following the last device with the pad picture, the on-screen keyboard.
+  ORIGINAL is what the port had (25 %, straight), so nothing changes until a preset is picked. Turn 492 added
+  **PUNCH**: the `PUNCH` setting on the CONTROLS page (`port_punch`, off), control 17 (key G, pad X shared with HORN
+  OR TAUNT while on) and `port/src/punch.cpp` — the attack bit in the local word, the weapon left out of the ped's
+  hands and `SetAttacking` as with fists; on foot, single player. **Open:** mapping by function with two buttons and
+  3 profiles, CAMERA PAN (the right stick panning while LOOK AROUND is held), TURRET AIM, button symbols following
+  the last device with the pad picture, the on-screen keyboard.
 
 #### P2.4 Minimap and map extras
 - **Source:** `src/gta2_radar.c` (1594), `src/gta2_radar_map.c` (309), `docs/re/minimap.md` (452).

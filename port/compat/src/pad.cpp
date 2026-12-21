@@ -32,34 +32,38 @@ const int kWheelControl = 16;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION, whose control the RADIO DIAL (port/src/radio_dial.cpp)
 // reads in a radio car: a tap is the next station, a hold the dial
 const int kNextStationControl = 14;
-const int kNumBindings = 17;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, a binding of the port alone (port/src/punch.cpp); its pad default
+// is the HORN OR TAUNT button, which it takes while the PUNCH setting is on (on foot)
+const int kPunchControl = 17;
+const int kNumBindings = 18;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                           DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
-                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
-                                          DIK_LSHIFT, DIK_T};
+                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
+                                          DIK_LSHIFT, DIK_T, DIK_G};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
 // special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
 // rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
 const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, 8,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
-                                       // PREVIOUS WEAPON: hold for the wheel, tap for previous)
-                                       8, 4};
+                                       // PREVIOUS WEAPON: hold for the wheel, tap for previous), PUNCH on X (with HORN OR
+                                       // TAUNT: the punch's while the PUNCH setting is on, on foot)
+                                       8, 4, 2};
 // W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PREVIOUS / NEXT STATION on mouse 4 / 5
                                        kMouseCode + SDL_BUTTON_X1, kMouseCode + SDL_BUTTON_X2,
-                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
-                                       0, 0};
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL, PUNCH
+                                       0, 0, 0};
 const Sint16 kThreshold = 24000;
 
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL are not game buttons, so SCORES, SPRINT and
-// WEAPON WHEEL are left out. The bindings that press their keyboard key in game: all but those three.
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are not game buttons, so SCORES, SPRINT,
+// WEAPON WHEEL and PUNCH are left out. The bindings that press their keyboard key in game: all but those four.
 bool Presses(int control)
 {
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL are read by their own modules
-    return control != kScoresControl && control != kSprintControl && control != kWheelControl;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL and PUNCH are read by their own modules
+    return control != kScoresControl && control != kSprintControl && control != kWheelControl && control != kPunchControl;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL shares the PREVIOUS WEAPON pad button: a hold opens the
@@ -82,6 +86,18 @@ bool WheelSharesPrev()
 bool RadioSharesNext()
 {
     return port_RadioDialTaking();
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH's pad default is HORN OR TAUNT's button: while the PUNCH setting is
+// on that button is the punch's, so HORN OR TAUNT does not press its key (as the WEAPON WHEEL with PREVIOUS WEAPON).
+bool PunchSharesSpecial()
+{
+    if (!port_PunchOn())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kPunchControl);
+    return padCode >= 0 && padCode == port_GetPadBinding(9);
 }
 
 const int kMaxGamepads = 8;
@@ -528,6 +544,17 @@ bool port_WheelHeld()
 bool port_WheelShared()
 {
     return WheelSharesPrev();
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH held (its key, its alternate key or its pad button), in game.
+bool port_PunchHeld()
+{
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kPunchControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl);
 }
 
 void port_WheelStick(float* pX, float* pY)
@@ -1028,6 +1055,10 @@ void port_UpdatePad()
         bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
             !(rbFires && code == 5);
         if (i == 7 && WheelSharesPrev())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the shared button is the wheel's
+        {
+            pad = false;
+        }
+        if (i == 9 && PunchSharesSpecial())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the button is PUNCH's then
         {
             pad = false;
         }

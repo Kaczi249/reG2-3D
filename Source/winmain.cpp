@@ -80,6 +80,8 @@
 #include "../port/src/mixtape.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
 #include "../port/src/radio_dial.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
+#include "../port/src/punch.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1545,7 +1547,8 @@ EXPORT void __stdcall do_network_and_local_inputs()
     {
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
         const u32 inputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
-        gGame_0x40->mLocalPlayer->SetInputs(inputs);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH's attack bit in the local game's word (port/src/punch.cpp)
+        gGame_0x40->mLocalPlayer->SetInputs(PortPunch::InputWord(inputs));
     }
 }
 

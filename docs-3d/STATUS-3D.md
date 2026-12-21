@@ -17130,3 +17130,26 @@ is invisible in a still frame (god rays/flare need the sun inside the frustum, D
 only shows while the camera moves) — not the cause. Next step if the user still sees specific cars pale: a
 `uSpriteTopDown` path in `Shade` that lights the billboards with the ambient only (no sun `shape`, no specular), the
 classic 2D look, behind a switch for the A/B.
+
+## Turn 492 — PUNCH: the fists with a weapon drawn, on its own control (P2.3)
+
+The rat port's PUNCH (`docs/stick_feel.md`: "the game's attack with the weapon put away … the HUD and ammo never see
+it"), done on our source instead of on its per-tick memory patches:
+
+- **The control**: a new binding of the port alone, **PUNCH** (control 17 in the KEYBINDINGS table; keyboard **G**,
+  pad **X**, which it shares with HORN OR TAUNT: while the PUNCH setting is on `PunchSharesSpecial()` in
+  `port/compat/src/pad.cpp` takes that button for the punch, as the WEAPON WHEEL does with PREVIOUS WEAPON's LB;
+  switched off, X is HORN OR TAUNT as before).
+- **The option**: `PUNCH` on the CONTROLS page (`kPunch`, registry `port_punch`, default off like the rat port's;
+  translations r2_473..474).
+- **What happens while it is held on foot** (`port/src/punch.cpp`): the local game's input word gets the attack bit
+  (`PortPunch::InputWord` in `Source/winmain.cpp`'s `do_network_and_local_inputs`, after the weapon wheel's word),
+  `Player::GetCurrPlayerWeapon` returns NULL (`Ped::GetWeaponFromPed` → `bNoWeapon`, `Ped::ManageWeapon` pulls no
+  trigger) and `Player::HandleControls`'s attack branch calls `Ped::SetAttacking()` as it does with no weapon drawn —
+  the player punches, the weapon stays drawn and the HUD and ammo are untouched. In a car the control does nothing,
+  and single player only (a network game's input is its own).
+- **Measured** in the hidden run with `REG2_3D_GIVEWEAPON=1` and `REG2_3D_PUNCHDBG=1`: the settings page shows
+  `PUNCH ON`, the KEYBINDINGS table lists `PUNCH | G | - | X`, pressing G logged `[punch] held: the fists, the weapon
+  stays drawn` then `released`, and the HUD still showed the SMG with its 99 rounds. (The first build crashed at once:
+  `PortPunch::Enabled()` called `port_PunchOn()` which called `Enabled()` again — a stack overflow, fixed to read
+  `PortSettings::Punch()`.)

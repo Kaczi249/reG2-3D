@@ -203,6 +203,10 @@ void port_WheelStick(float* pX, float* pY);
 // WHEEL setting is on (a pad button shared with PREVIOUS WEAPON is the wheel's only then).
 bool port_WeaponWheelOpen();
 bool port_WeaponWheelOn();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp): the control held (its pad button, key or
+// second key), and the PUNCH setting on (a pad button shared with HORN OR TAUNT is the punch's only then).
+bool port_PunchHeld();
+bool port_PunchOn();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp): the NEXT STATION control held
 // (pad button, key or second key); the right stick (x right, y up) and the left stick's y (up); the arrow keys' press
 // edges (Left / Up before, Right / Down after), -1, 0 or 1.

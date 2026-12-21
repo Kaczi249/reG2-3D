@@ -964,3 +964,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   feature opt-in (timeline semaphores 1.2, sync2/dynamic rendering 1.3), the request stays 1.1 for Android; the
   top-down sprite colour report measured (billboard = sprite art at noon, GL/Vulkan stats equal; the difference is
   the 3D `Shade` on the billboards vs the classic 2D frame).
+- 492: P2.3 — PUNCH: control 17 (key G, pad X shared with HORN OR TAUNT while the option is on), the PUNCH setting
+  on the CONTROLS page (`port_punch`, off), `port/src/punch.cpp`: the attack bit in the local input word, the weapon
+  left out of the ped's hands (GetCurrPlayerWeapon NULL) and SetAttacking as with fists; on foot, single player.
