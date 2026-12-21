@@ -672,6 +672,7 @@ void DrawLensMap(const View& v, Slot slot)
     static std::vector<f32> corners, xyuv;
     static std::vector<u32> colours;
     corners.resize(sCorners.size() * 4);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the map turns with the radar (radar3d.cpp)
     const f32 rotC = cosf(v.mRotation), rotS = sinf(v.mRotation);
     for (size_t n = 0; n < sCorners.size(); n++)
     {
