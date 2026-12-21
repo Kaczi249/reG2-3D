@@ -1297,6 +1297,22 @@ Verified on Linux (same GLES 3.2 path Mesa exposes): the night TPP frame with 16
 to the build before the change (max 8/255 on the fence, mean 0.02) and the frame changes when the light count does
 (`REG2_3D_DYNLIGHTS=16` vs 256: the lit ground differs, so the block is really read).
 
+### Shadow diffusion: Vogel disk and a dynamic penumbra (turn 452)
+
+The 3D view's shadow maps are sampled with a bounded **Vogel disk** turned per pixel by **interleaved gradient
+noise** and graded with a smooth ramp (`ShadowTaps` / `ShadowLampSlot` in `Source/3D/shader/core.glsl`): **12**
+taps on the desktop kernel (`REG2_PCF_RADIUS` 2), **6** on a phone's (`REG2_3D_PCF=1`; the top-down view keeps the
+old 5x5 hard-step grid and 3x3 lamp grid — the new path is behind `uShadowNearTexel > 0.0`, which is zero there, so
+the 2D picture is unchanged). The penumbra radius grows with the sun's lowness (`uSunDir.z`: crisp at noon, wider
+toward dusk), with the moon (`uShadowSoft`) and with the distance from the eye on the far box (`widen`); a lamp tile's
+radius grows from the centre of its pool outward (`0.75 + 0.9·|uv*2−1|`, sharp contact under the lamp) and a little
+at night (`1 + 0.25·uNight`). A lamp's shadow strength is lifted by the saturation of its own colour
+(`0.78·(1 − 0.22·sat)` in `lighting.glsl` `Shade`), so a saturated sodium/neon lamp keeps more of its light through
+its own shadow; white lamps keep the turn-387 0.78 (the Vulkan programs still use 1.0 and their own
+`kLampShadowFill` bounce). The shared core is compiled by both backends, so Vulkan gets the same 3D diffusion; the
+depth/penumbra of the new sampler can be inspected with the existing `REG2_3D_SHADOWVIEW=1` and
+`REG2_3D_LAMPSHADOWVIEW=1` debug views.
+
 ### Android quality profile (turn 277)
 
 The phone frame was fill-rate bound long before its shaders were even linking (turn 276). The 3D pass now has a set

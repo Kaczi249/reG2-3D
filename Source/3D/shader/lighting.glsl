@@ -194,7 +194,16 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
       if (shadowTexelOn > 0.5)
       {
         int shadowSlot = uDynShadowSlot[i];
-        if (shadowSlot >= 0) { lamp *= ShadowLampSlot(world, n, shadowSlot); }
+        if (shadowSlot >= 0)
+        {
+// Turn 452: a strongly coloured lamp keeps more of its light through its own shadow (a saturated neon or sodium
+// lamp reads as a shade of its own colour, not a black cut-out); white lamps keep the turn-387 strength.
+          vec3 lc = colourCeil.rgb;
+          float cmax = max(max(lc.r, lc.g), lc.b);
+          float cmin = min(min(lc.r, lc.g), lc.b);
+          float sat = cmax > 1e-4 ? (cmax - cmin) / cmax : 0.0;
+          lamp *= ShadowLampSlot(world, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
+        }
       }
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
 // diffuse fill, plus a share of the part this lamp's shadow map blocked, returning off the lit surroundings.

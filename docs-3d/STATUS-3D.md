@@ -15376,3 +15376,57 @@ Three faults behind "the shooting looks wrong" and "make him smoke properly":
 smoke values 0/0.25/0.5/0.75/1.0 rendered clean; hidden runs (API 4481–4487) — SMG aimed walking with the flash on
 the barrel tip, SMG carry standing, pistol aim with the flash at the pistol's muzzle, the smoking body with the
 cigarette at the lips, and the same body without `TESTSMOKE` carrying no cigarette.
+
+## Turn 452 — shadow diffusion: a Vogel disk with a dynamic penumbra (sun, moon and lamps)
+
+The user handed over another agent's brief for a lighting/shadow system (time-of-day controller, HDR + bloom + ACES,
+PBR-lite, 3 cascades in a texture array, a local-light atlas, dynamic shadow diffusion, quality presets and debug
+views) and asked what of it is worth taking. Most of the brief is already in this engine at or above its level: the
+clock/sun/moon in `frame3d.cpp` `SunForState` and `day_night3d.cpp`, the std140 light tables (256 dynamic lights
+sorted around the character, 16 lamp slots) from turn 276, the two sun cascades (8192² far cached on a 4-cell snap,
+8192² near over 32 cells) with plane-aware bias and a crossfade, the 4x4 lamp-shadow atlas with per-tile caching and
+view culling, the soft moon shadow (turn 387), the debug views (`REG2_3D_SHADOWVIEW`, `REG2_3D_LAMPSHADOWVIEW`,
+`REG2_3D_LIGHTDBG`, `REG2_3D_LAMPSHADOWSHOT`) and the post pass (DOF, motion blur, god rays, lens flare). What was
+actually missing and fit the engine was **item 6 — dynamic shadow diffusion**: the 3D view still sampled the sun map
+with a hard-step 5x5 grid (a stippled 1-bit penumbra, 25 taps twice) and the lamp tiles with a hard-step 3x3 grid, with
+softness tied only to the moon (`uShadowSoft`) and the far-box distance (`widen`). Adopted that; left out what would
+break the rules this renderer is held to — HDR + ACES tone mapping and bloom would move every surface off the
+top-down art the 3D view must match (the "no tonemap, no grade" rule in `world_frag_main.glsl`), PBR-lite has no
+albedo/roughness data to read (the material model is already the art-driven `SceneSpecularMap` + metal/glass Fresnel),
+and a third cascade / texture array is not needed with the cached 32-cell near box.
+
+- **Sun and moon (`Source/3D/shader/core.glsl` `ShadowTaps`).** For the 3D view (`uShadowNearTexel > 0`, i.e. the
+  two-cascade setup; the top-down view has it zero and keeps the old 5x5 hard-step path untouched) a bounded
+  **Vogel disk** of `REG2_PCF_TAPS` taps — **12** on the desktop kernel (`REG2_PCF_RADIUS` 2), **6** on a phone's
+  (radius 1) — turned per pixel by **interleaved gradient noise** (`ShadowIgn`: 52.9829189·fract(dot(gl_FragCoord,
+  (0.06711056, 0.00583715)))), each tap graded with a smooth ramp across the penumbra width instead of `step`
+  (`clamp(0.5 + d / soft, 0, 1)`). The penumbra radius scales with the **time of day** (the sun's lowness:
+  `1 + 0.9·(1 − night)·clamp((0.78 − uSunDir.z)/0.30, 0, 1)` — noon crisp, low sun wider), with the **moon**
+  (`uShadowSoft`, 1.8 at midnight), and with the **distance** from the eye (`widen` on the far box, 1 + 1.4·widen,
+  as before). Half the taps of the old grid (12 vs 25) with a clean edge instead of grain.
+- **Lamps (`core.glsl` `ShadowLampSlot`).** New `strength` parameter (the old `kLampShadowStrength` moved to file
+  scope, 0.78; the `#ifdef REG2_VK_UNIFORMS` path still forces 1.0 because the Vulkan programs add their own
+  `kLampShadowFill` bounce). In the 3D view the tile is read with the same IGN-turned Vogel disk; its radius grows
+  from the pool's centre outward (`0.75 + 0.9·|uv*2−1|` — sharp contact under the lamp, softer at the pool's edge)
+  and a little at night (`1 + 0.25·uNight`), with the smooth ramp sized to the world width of a map texel at the
+  receiver's depth. The top-down view (`uShadowNearTexel == 0`) keeps the 3x3 step loop and 0.78 strength, so
+  `SceneLampShadow` is bit-identical there.
+- **Saturation-aware shadow strength (`lighting.glsl` `Shade`).** A lamp's shadow strength is reduced by the
+  saturation of its own colour, `kLampShadowStrength·(1 − 0.22·sat)` (white lamps unchanged; a saturated sodium/neon
+  lamp keeps more of its light through its own shadow instead of cutting a black hole in the pool). The debug lamp
+  view and `SceneLampShadow` pass `kLampShadowStrength`.
+- **Shared core / Vulkan**: the same `core.glsl` compiles into the Vulkan SPIR-V, so the Vulkan 3D path gets the same
+  diffusion (`uShadowNearTexel` comes from `WorldFrame.mNearFlags.x`); the top-down Vulkan path keeps its old branch.
+
+**Measured** (Linux, hidden API runs, 2560x1440, OPENGL, RX 9070 XT): shadow-term debug shots (`REG2_3D_SHADOWVIEW=1`,
+`REG2_3D_HOUR=12`, same scene 90,96) — old build shows the 5x5 grid grain across the walls and shadow patches, new
+build clean smooth penumbra gradients; 6 interleaved old/new shots per scene give median luma 57.58/57.27 (yard 84.5,
+243.4 noon), 63.99/65.11 (street 90,96 noon), 34.07/34.77 (street night) — within the traffic/ped/cloud noise, no
+global shift (mean abs diff 4.02/4.18/2.49 driven by moving cars, peds and clouds; the lighting inputs logged by
+`REG2_3D_LIGHTDBG=1` were identical). FPS read from `state` in the interleaved A/B: 88→91 (yard noon), 73→83
+(street noon), 79→80 (dusk), 55→66 (street night), 60→76 (spawn night) — fewer taps on the sun path and the same
+3x3→12 on the lit lamp slots. Vulkan: SPIR-V compiles from the shared core and `REG2_3D_VULKAN=1` runs at
+`renderer=vulkan`, 36 fps, shot mean luma 64.3 (no shader errors; loaded from `release-linux/shaders`). Top-down view:
+the new code is behind `uShadowNearTexel > 0.0`, which is zero in the top-down (`FillFrameValues`: `nearUsable` needs
+`extent > 2·kNearShadowExtent`, the top-down box is 32), and the old 5x5 / 3x3 loops are byte-identical, so the 2D
+picture is unchanged by construction.

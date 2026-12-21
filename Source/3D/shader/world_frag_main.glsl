@@ -25,7 +25,7 @@ void main()
   if (uShadowView > 0.5) { vec3 sn = normalize(vNrm); if (dot(sn, uEye - vWorld) < 0.0) { sn = -sn; } REG2_OUT_COLOUR(vec4(vec3(SceneShadow(vWorld, sn, max(dot(sn, uSunDir), 0.0))), 1.0)); return; }
 // REG2_3D_LAMPSHADOWVIEW: the lamp shadow terms (0 shadowed, 1 lit) — what night shadows are made of.
   if (uLampShadowView > 1.5) { float d = LampShadowDepth(vWorld, 0); REG2_OUT_COLOUR(vec4(d < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(d), 1.0)); return; }
-  if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s)); } } REG2_OUT_COLOUR(vec4(vec3(sh), 1.0)); return; }
+  if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s, kLampShadowStrength)); } } REG2_OUT_COLOUR(vec4(vec3(sh), 1.0)); return; }
   if (uFlat > 0.5) { float d = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453); REG2_OUT_COLOUR(vec4(FogAndFade(uFlatColour * (0.78 + 0.44 * d), vWorld), 1.0)); return; }
   vec4 texel = texture(uTile, vUv);
   // A tile the game draws with a cut-out: lamp posts, fences, scaffolding. The rest are opaque even where the

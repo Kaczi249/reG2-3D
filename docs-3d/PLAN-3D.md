@@ -758,3 +758,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `Muzzle::mHeight`), a cigarette in the right hand (ped_cig/ped_ember, drawn only while smoking) and a solved
   smoking pose (`kSmoke`: tip at the lips, was 8 cm short), `PedAnimState::mSmoke` easing, REG2_3D_TESTMUZZLE /
   REG2_3D_TESTSMOKE.
+- 452: shadow diffusion — Vogel-disk PCF (12 taps desktop, 6 phone) turned by interleaved gradient noise and graded
+  with a smooth ramp in the 3D view, penumbra scaled by sun elevation, moon, distance and (lamps) pool radius,
+  0.22 saturation lift of a lamp's shadow strength; top-down keeps its hard-step 5x5/3x3 loops (`core.glsl`
+  `ShadowTaps`/`ShadowLampSlot`, `lighting.glsl` `Shade`).

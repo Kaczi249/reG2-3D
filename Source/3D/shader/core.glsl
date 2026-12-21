@@ -274,6 +274,19 @@ vec3 gShadowDbg = vec3(0.0);
 // the conditional/looped shadow lookup is undefined and wedged the AMD driver. Every main sets this before any
 // branch, discard or Shade call.
 vec3 gFacetNormal = vec3(0.0, 0.0, 1.0);
+// Turn 452: the 3D view's shadow diffusion — a bounded Vogel disk of REG2_PCF_TAPS taps (twelve on the desktop
+// kernel, six on a phone's) turned per pixel by interleaved gradient noise, graded lit-to-shaded across the
+// penumbra instead of a hard step. The top-down view keeps the 5x5 grid and the step (uShadowNearTexel is zero
+// there), so its picture is unchanged; the 3D view's edge is its own addition, as its extra shadow weight is.
+#if REG2_PCF_RADIUS >= 2
+#define REG2_PCF_TAPS 12
+#else
+#define REG2_PCF_TAPS 6
+#endif
+float ShadowIgn()
+{
+  return fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+}
 float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl, float extent, vec2 depthRange,
                  float texel, float widen, out float edge)
 {
@@ -292,6 +305,31 @@ float ShadowTaps(sampler2D map, vec3 world, vec2 uv, float z, vec3 nn, float ndl
 // grazing case keeps the slope-scaled fallback.
   float biasWorld = plane ? 0.020 : 0.020 + 0.30 * sqrt(max(1.0 - ndl * ndl, 0.0)) / max(ndl, 0.20);
   float bias = biasWorld / range + 0.00003;
+  if (uShadowNearTexel > 0.0)
+  {
+// The 3D view's penumbra: it widens as the sun gets low (the apparent disc of a low sun is a wider light, and a
+// long shadow's edge is further from what cast it), under the moon (uShadowSoft) and toward the far box (widen).
+// The disk's radius is in texels; the ramp is the world width of that radius, so the edge matches the tap spread.
+    float daySoft = 1.0 + 0.9 * (1.0 - uNight) * clamp((0.78 - uSunDir.z) / 0.30, 0.0, 1.0);
+    float radius = max(uShadowSoft, 1.0) * max(daySoft, 1.0) * (1.0 + 1.4 * widen) * 1.6;
+    float ang = ShadowIgn() * 6.2831853;
+    float soft = (2.0 * extent * texel) * radius / range;
+    float lit = 0.0;
+    for (int i = 0; i < REG2_PCF_TAPS; i++)
+    {
+      float fi = float(i) + 0.5;
+      float r = sqrt(fi / float(REG2_PCF_TAPS));
+      float a = float(i) * 2.39996323 + ang;
+      vec2 offset = vec2(cos(a), sin(a)) * (r * radius) * texel;
+      float depth = textureLod(map, uv + offset, 0.0).r;
+// REG2_3D_TDSHADOWVIEW=2 reads the map's own depth at the centre tap against the depth the receiver compares
+// with: "is the map holding the wrong surface here" (a shifted map, or a neighbour read as an occluder).
+      if (i == 0) { gShadowDbg.r = depth; gShadowDbg.g = z; }
+      float d = depth - (z + offset.x * kx + offset.y * ky - bias);
+      lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
+    }
+    return lit / float(REG2_PCF_TAPS);
+  }
   // A 5x5 kernel, turned by a per-pixel hash and spaced a texel and a quarter: the taps then land on different
   // texels of the map for every pixel, which turns the regular stripes an aligned grid leaves on a flat road into
   // slight grain the eye reads as softness.
@@ -500,9 +538,12 @@ REG2_LAMP_BLOCK_LAYOUT uniform LampSlots {
   vec4 uLampTanA[kLampShadowSlots];
   vec4 uLampNearFarA[kLampShadowSlots];
 };
-// How much of that lamp reaches this point: 0 in its shadow, 1 in its light. The map is small and the light is
-// close, so a 3x3 kernel and a small slope-free bias are enough to keep the lit side clean.
-float ShadowLampSlot(vec3 world, vec3 normal, int slot)
+// How much of that lamp reaches this point: 0 in its shadow, 1 in its light. `strength` is how much of the lamp
+// its own shadow takes away (the GL builds keep kLampShadowStrength; the Vulkan programs add their own bounce,
+// kLampShadowFill in lighting.glsl, and keep 1.0). The top-down view keeps the 3x3 kernel and its step; the 3D
+// view (uShadowNearTexel) takes the same Vogel-disk diffusion as the sun.
+const float kLampShadowStrength = 0.78;
+float ShadowLampSlot(vec3 world, vec3 normal, int slot, float strength)
 {
   vec3 p = uLampShadowPosA[slot].xyz;
   vec3 r = uLampRightA[slot].xyz;
@@ -539,33 +580,53 @@ float ShadowLampSlot(vec3 world, vec3 normal, int slot)
   vec2 tileCount = vec2(4.0, 4.0);
   vec2 tile = vec2(float(slot % 4), float(slot / 4));
   vec2 atlasUv = (tile + uv) / tileCount;
-  vec2 atlasTexel = uLampShadowTexel / tileCount;
   float lit = 0.0;
-  for (int y = -1; y <= 1; y++)
+  if (uShadowNearTexel > 0.0)
   {
-    for (int x = -1; x <= 1; x++)
+// The 3D view's lamp shadow: a Vogel disk whose radius grows from the centre of the pool outward (contact sharp
+// under the lamp, wider across the pool) and a little at night; the ramp is the world width of one map texel at
+// the receiver's depth, so the penumbra matches the tap spread.
+    float pool = clamp(length(uv * 2.0 - 1.0), 0.0, 1.0);
+    float radius = (0.75 + 0.9 * pool) * (1.0 + 0.25 * uNight);
+    float ang = ShadowIgn() * 6.2831853;
+    float soft = (2.0 * tanHalf * v.z * uLampShadowTexel) * radius / range;
+    for (int i = 0; i < REG2_PCF_TAPS; i++)
     {
-      vec2 off = vec2(float(x), float(y)) * uLampShadowTexel;
-      lit += step(z + off.x * kx + off.y * ky - bias,
-                 textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r);
+      float fi = float(i) + 0.5;
+      float r = sqrt(fi / float(REG2_PCF_TAPS));
+      float a = float(i) * 2.39996323 + ang;
+      vec2 off = vec2(cos(a), sin(a)) * (r * radius) * uLampShadowTexel;
+      float depth = textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r;
+      float d = depth - (z + off.x * kx + off.y * ky - bias);
+      lit += clamp(0.5 + d / max(soft, 1e-5), 0.0, 1.0);
     }
+    lit /= float(REG2_PCF_TAPS);
+  }
+  else
+  {
+    for (int y = -1; y <= 1; y++)
+    {
+      for (int x = -1; x <= 1; x++)
+      {
+        vec2 off = vec2(float(x), float(y)) * uLampShadowTexel;
+        lit += step(z + off.x * kx + off.y * ky - bias,
+                   textureLod(uLampShadowMap, atlasUv + off / tileCount, 0.0).r);
+      }
+    }
+    lit /= 9.0;
   }
 // Fade the shadow out over the last rings of the tile instead of dropping it on a hard line: a lamp that sits
 // close to the road lights far past its shadow cone, and the cutoff inside the pool read as the shadow being
 // cut off halfway across the street.
   float fade = smoothstep(0.004, 0.05, edge);
+#if defined(REG2_VK_UNIFORMS)
+  strength = 1.0;
+#endif
 // reG2-3D (turn 387): how much of a light its own shadow takes away. At 1.0 the map takes the whole lamp, so a
 // pedestrian or a car inside a pool was a black cut-out — at night the lamp is the only light there is. The lit
-// surroundings scatter a share of it back into the shade, so the map takes kLampShadowStrength of the lamp and
-// the shadow stays a shade of the pool (the Vulkan programs add their own bounce, kLampShadowFill in
-// lighting.glsl, and keep 1.0 here).
-  float shade = lit / 9.0;
-#if defined(REG2_VK_UNIFORMS)
-  return mix(1.0, shade, fade);
-#else
-  const float kLampShadowStrength = 0.78;
-  return mix(1.0, mix(1.0, shade, kLampShadowStrength), fade);
-#endif
+// surroundings scatter a share of it back into the shade, so the map takes `strength` of the lamp and the shadow
+// stays a shade of the pool.
+  return mix(1.0, mix(1.0, lit, strength), fade);
 }
 // The depth one tile holds at this point (1 where nothing was drawn). Only for the debug view.
 float LampShadowDepth(vec3 world, int slot)
@@ -597,5 +658,5 @@ float SceneLampShadow(vec3 world, vec3 normal, vec3 lightPos, float beam)
     float d = dot(e, e);
     if (d < bestDist) { bestDist = d; best = s; }
   }
-  return best >= 0 ? ShadowLampSlot(world, normal, best) : 1.0;
+  return best >= 0 ? ShadowLampSlot(world, normal, best, kLampShadowStrength) : 1.0;
 }
