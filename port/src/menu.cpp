@@ -71,6 +71,8 @@ enum Page
     kWeatherPage,
     // reG2-3D: ADVANCED, the tuning options moved off the GAME and GRAPHICS pages
     kAdvancedPage,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSIONS (EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, BLAST CLOUD)
+    kExplosionPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -131,8 +133,8 @@ void Add(Item* pItems, s32& count, const Item& item)
 // reG2-3D: KEYBINDINGS after CONTROLS, its subpage
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER between CONTROLS and STATISTICS
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"KEYBINDINGS",
-                                           L"WEATHER", L"ADVANCED", L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME",
-                                           L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+                                           L"WEATHER", L"ADVANCED", L"EXPLOSIONS", L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP",
+                                           L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, the port's own control, after the game's 12 and the radio's.
 // The game's 12 controls; SCORES: held, a network game's scoreboard (compat/src/pad.cpp), its pad input Back; then the
@@ -302,7 +304,7 @@ s32 Items(Page page, Item* pItems)
                         break;
                     case kOptionsTab:
                         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
-                        for (s32 page = kGamePage; page <= kAdvancedPage; page++)
+                        for (s32 page = kGamePage; page <= kExplosionPage; page++)
                         {
                             // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
                             if (page != kKeyBindingsPage)
@@ -403,7 +405,7 @@ s32 Items(Page page, Item* pItems)
                 Add(pItems, n, Item{kGoTo, kLoadPage, false});
             }
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
-            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kAdvancedPage; page++)
+            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kExplosionPage; page++)
             {
                 // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
                 if (page != kKeyBindingsPage)
@@ -429,6 +431,9 @@ s32 Items(Page page, Item* pItems)
         // reG2-3D: the ADVANCED page
         case kAdvancedPage:
             return SettingsPage(pItems, PortSettings::kAdvancedSettings, PortSettings::kNumAdvancedSettings);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (EXPLOSION EXTRAS)
+        case kExplosionPage:
+            return SettingsPage(pItems, PortSettings::kExplosionSettings, PortSettings::kNumExplosionSettings);
         case kStatsPage:
         case kTranscriptPage:
         case kPlayersPage:
@@ -1441,7 +1446,7 @@ const f32 kPauseTextMiddle = 10;
 bool HidesLogo()
 {
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kAdvancedPage;
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kExplosionPage;
 }
 
 f32 ListTop()
@@ -1541,7 +1546,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kAdvancedPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kExplosionPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -1684,7 +1689,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kAdvancedPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kExplosionPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -3052,7 +3057,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         hints = touch ? mapTouch : (pad ? mapPad : mapKeyboard);
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
-    else if (sPage >= kGamePage && sPage <= kAdvancedPage)
+    else if (sPage >= kGamePage && sPage <= kExplosionPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));

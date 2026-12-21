@@ -89,6 +89,10 @@ enum Id
     kFogStrength,
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot with CLASSIC controls
     kMouseAim,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, BLAST CLOUD (port/src/blastextras.cpp)
+    kScorchMarks,
+    kDebris,
+    kBlastCloud,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -120,6 +124,9 @@ extern const s32 kNumGraphicsSettings;
 // reG2-3D: the ADVANCED page, for the tuning options the GAME and GRAPHICS pages outgrew
 extern const Id kAdvancedSettings[];
 extern const s32 kNumAdvancedSettings;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (port/src/blastextras.cpp)
+extern const Id kExplosionSettings[];
+extern const s32 kNumExplosionSettings;
 extern const Id kDisplaySettings[];
 extern const s32 kNumDisplaySettings;
 extern const Id kSoundSettings[];
@@ -230,6 +237,11 @@ bool LookAhead();
 bool Weather();
 s32 WeatherMode();
 s32 FogStrength();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS (blastextras.hpp): SCORCH MARKS on/off, the DEBRIS
+// amount (0 OFF, 1 FEW, 2 MANY) and the BLAST CLOUD style (0 OFF, 1 COLUMN, 2 MUSHROOM, 3 PLUME, 4 RANDOM).
+bool ScorchMarks();
+s32 Debris();
+s32 BlastCloud();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

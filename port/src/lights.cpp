@@ -18,7 +18,10 @@
 #include "gtx_0x106C.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
+#include "TextureCache.hpp"  // reG2-3D: NEON SIGNS read the sprite textures' pixels through it
 #include "3rdParty/GTA2Hax/d3ddll/d3ddll.hpp"
+#include <stdio.h>  // reG2-3D: the REG2_3D_NEONDBG log
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(GTA2_PORT_SDL)
@@ -187,6 +190,94 @@ void CarLights(Car* pCar)
     }
 }
 
+// ---- reG2-3D NEON SIGNS (docs-3d/PLAN-GTA2-RECOMPILED.md, docs/re/lighting.md, the rat port's heuristic): a
+// sprite whose texture has many bright saturated texels, many dark ones and few mid tones is a lit sign — a
+// coloured light in front of it, its colour the mean of the bright texels. Both views read the port's lights (the
+// renderer's list feeds the 3D pass too).
+struct NeonTex
+{
+    const void* mpPixels;
+    const void* mpPalette;
+    bool mNeon;
+    u32 mColour; // 0x00RRGGBB, R in bits 16..23 (the way AddLight packs it)
+};
+NeonTex sNeonTex[512];
+bool sNeonDbg = false;
+
+// Classified once per texture (keyed by its pixel and palette pointers).
+bool NeonTexture(const STexture* pTex, u32* pColour)
+{
+    *pColour = 0;
+    if (!pTex || !pTex->field_14_original_pixel_data_ptr || !pTex->field_18_pPaltData)
+    {
+        return false;
+    }
+    const s32 w = pTex->field_E_width, h = pTex->field_10_height;
+    if (w <= 0 || h <= 0 || w > 256 || h > 256)
+    {
+        return false;
+    }
+    NeonTex& c = sNeonTex[(static_cast<u32>(reinterpret_cast<uintptr_t>(pTex->field_14_original_pixel_data_ptr) >> 4) ^
+                           static_cast<u32>(reinterpret_cast<uintptr_t>(pTex->field_18_pPaltData) >> 6)) %
+                          512];
+    if (c.mpPixels != pTex->field_14_original_pixel_data_ptr || c.mpPalette != pTex->field_18_pPaltData)
+    {
+        // field_18_pPaltData points at the palette's 512 m565 words; the opaque RGBA palette follows them.
+        const u32* pPal = reinterpret_cast<const u32*>(pTex->field_18_pPaltData) + 256;
+        s32 opaque = 0, bright = 0, dark = 0, mid = 0;
+        f32 sr = 0.0f, sg = 0.0f, sb = 0.0f;
+        for (s32 y = 0; y < h; y++)
+        {
+            const u8* pRow = pTex->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+            for (s32 x = 0; x < w; x++)
+            {
+                const u8 idx = pRow[x];
+                if (!idx)
+                {
+                    continue;
+                }
+                opaque++;
+                const u32 v = pPal[idx];
+                const f32 r = static_cast<f32>(v & 0xFF), g = static_cast<f32>((v >> 8) & 0xFF), b = static_cast<f32>((v >> 16) & 0xFF);
+                const f32 lum = (0.30f * r + 0.59f * g + 0.11f * b) / 255.0f;
+                const f32 cmax = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                const f32 cmin = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                const f32 sat = cmax > 1.0f ? (cmax - cmin) / cmax : 0.0f;
+                if (lum >= 0.5f && sat >= 0.45f)
+                {
+                    bright++;
+                    sr += r;
+                    sg += g;
+                    sb += b;
+                }
+                else if (lum <= 0.22f)
+                {
+                    dark++;
+                }
+                else
+                {
+                    mid++;
+                }
+            }
+        }
+        c.mpPixels = pTex->field_14_original_pixel_data_ptr;
+        c.mpPalette = pTex->field_18_pPaltData;
+        // Many bright saturated, many dark, few mid tones.
+        c.mNeon = opaque >= 40 && bright * 100 >= opaque * 12 && dark * 100 >= opaque * 30 && mid * 100 <= opaque * 35;
+        c.mColour = bright ? ((static_cast<u32>(sr / bright + 0.5f) & 0xFF) << 16) |
+                                 ((static_cast<u32>(sg / bright + 0.5f) & 0xFF) << 8) |
+                                 (static_cast<u32>(sb / bright + 0.5f) & 0xFF)
+                           : 0;
+        if (sNeonDbg)
+        {
+            fprintf(stderr, "[neon] %dx%d opaque %d bright %d dark %d mid %d -> %s colour %06x\n", w, h, opaque, bright, dark,
+                    mid, c.mNeon ? "NEON" : "-", c.mColour);
+        }
+    }
+    *pColour = c.mColour;
+    return c.mNeon;
+}
+
 // Hashed value in [0, 1] for lattice point i of a noise.
 f32 Hash(u32 seed, u32 i)
 {
@@ -276,6 +367,57 @@ void ExplosionLight(const Explosion& explosion)
 }
 } // namespace
 
+// reG2-3D: the neon signs among the map objects within [min, max]: x, y, z, r, g, b (0..1), radius in blocks.
+s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[7], s32 max)
+{
+    static const bool sNeonDbgEnv = getenv("REG2_3D_NEONDBG") != NULL;
+    sNeonDbg = sNeonDbgEnv;
+    s32 n = 0, objects = 0, textures = 0;
+    for (Object* pObj = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : NULL; pObj && n < max; pObj = pObj->mpNext)
+    {
+        const Sprite* pSprite = pObj->mSprite;
+        if (!pSprite || !gTextureCache_15D8)
+        {
+            continue;
+        }
+        const f32 x = pSprite->mXy.x.ToFloat(), y = pSprite->mXy.y.ToFloat();
+        if (x < min_x || x > max_x || y < min_y || y > max_y)
+        {
+            continue;
+        }
+        objects++;
+        const STexture* pTex = gTextureCache_15D8->GetSpriteTexture(pSprite->mSpriteTypeEnum, pSprite->mTypeSpriteIdx,
+                                                                    pSprite->mPaletteType, pSprite->mRemap);
+        u32 colour = 0;
+        if (pTex)
+        {
+            textures++;
+        }
+        if (!NeonTexture(pTex, &colour))
+        {
+            continue;
+        }
+        f32* o = pOut[n++];
+        o[0] = x;
+        o[1] = y;
+        o[2] = pSprite->mZpos.ToFloat();
+        o[3] = static_cast<f32>((colour >> 16) & 0xFF) / 255.0f;
+        o[4] = static_cast<f32>((colour >> 8) & 0xFF) / 255.0f;
+        o[5] = static_cast<f32>(colour & 0xFF) / 255.0f;
+        o[6] = 1.9f;
+    }
+    if (sNeonDbgEnv)
+    {
+        static s32 sDbgCount;
+        if ((sDbgCount++ % 300) == 0)
+        {
+            fprintf(stderr, "[neon] objects %d with texture %d, %d signs\n", objects, textures, n);
+        }
+    }
+    sNeonDbg = false;
+    return n;
+}
+
 void SmokeLights(f32 scale)
 {
     if (scale <= 0.0f || !PortSettings::LightEffects())
@@ -359,15 +501,30 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
                      static_cast<s32>(30 * FlameNow(p->mId * 8u) * p->mCounter / p->mInitialCounter), kElectric);
         }
     }
-    // Rockets in flight; thrown molotovs carry a game light already (Weapon::throwable).
+    // reG2-3D: rockets in flight; thrown molotovs carry a game light already (Weapon::throwable).
     for (Object* pObj = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : NULL; pObj; pObj = pObj->mpNext)
     {
-        if (pObj->mModel == objects::rocket_bullet_128 && pObj->mSprite)
+        const Sprite* pSprite = pObj->mSprite;
+        if (!pSprite)
         {
-            const Sprite* pSprite = pObj->mSprite;
+            continue;  // reG2-3D: a sprite-less object shines nowhere
+        }
+        if (pObj->mModel == objects::rocket_bullet_128)
+        {
             AddLight(pSprite->mXy.x.ToFloat(), pSprite->mXy.y.ToFloat(), pSprite->mZpos.ToFloat(), 1.3f,
                      static_cast<s32>(90 * FlameNow(pObj->mId * 8u)), kExhaust);
         }
+    }
+    // reG2-3D NEON SIGNS: a map object whose sprite texture is a lit sign gets a light in its own colour at it.
+    f32 neon[96][7];
+    const s32 neonCount = NeonLights(static_cast<s32>(sMinX), static_cast<s32>(sMinY), static_cast<s32>(sMaxX),
+                                     static_cast<s32>(sMaxY), neon, 96);
+    for (s32 i = 0; i < neonCount; i++)
+    {
+        const u32 colour = (static_cast<u32>(neon[i][3] * 255.0f + 0.5f) & 0xFF) << 16 |
+                           (static_cast<u32>(neon[i][4] * 255.0f + 0.5f) & 0xFF) << 8 |
+                           (static_cast<u32>(neon[i][5] * 255.0f + 0.5f) & 0xFF);
+        AddLight(neon[i][0], neon[i][1], neon[i][2], neon[i][6], 105, 0xFF000000u | colour);
     }
     // Burning peds (Ped::SetOnFire attaches a fire_197 object, without a light).
     for (Ped* pPed = gPedPool ? gPedPool->mPool.GetFirstUsed() : NULL; pPed; pPed = pPed->mpNext)
@@ -384,6 +541,7 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
 void Reset()
 {
     memset(sLampCentres, 0, sizeof(sLampCentres));
+    memset(sNeonTex, 0, sizeof(sNeonTex));  // reG2-3D: the neon texture cache
 }
 } // namespace PortLights
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the car lamp pixel the 3D models place their lamps from

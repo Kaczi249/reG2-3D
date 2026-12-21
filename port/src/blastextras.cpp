@@ -10,7 +10,7 @@
 #include "explosion_type.hpp"
 #include "frame_loop.hpp"
 #include "gtx_0x106C.hpp"
-#include "registry.hpp"
+#include "settings.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
 #include <math.h>
@@ -24,9 +24,6 @@
 void port_DrawParticles(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pCorners,
                         const u32* pColours, s32 count, bool additive);
 #endif
-
-// port/compat/src/port_platform.hpp: a count that changes with every registry value written, for readers that cache.
-unsigned port_RegistryGeneration();
 
 namespace PortBlastExtras
 {
@@ -66,41 +63,21 @@ bool Debug()
     return sDebug;
 }
 
-// SCORCH MARKS and DEBRIS (0 off, 1 on / FEW, 2 MANY): read straight from the registry (port_scorch_marks,
-// port_debris), cached per registry generation as settings.cpp reads the menu's own. The menu rows come with the
-// OPTIONS page they belong on (the parallel ADVANCED page work).
-s32 CachedSetting(const char* pName, s32 def, s32* pValue, unsigned* pReadAt)
-{
-    if (*pReadAt != port_RegistryGeneration() + 1)
-    {
-        *pValue = gRegistry.Get_Screen_Setting(pName, def);
-        *pReadAt = port_RegistryGeneration() + 1;
-    }
-    return *pValue;
-}
-
+// SCORCH MARKS and DEBRIS (0 off, 1 on / FEW, 2 MANY) come from the EXPLOSIONS page (PortSettings); BLAST CLOUD
+// (0 OFF, 1 COLUMN, 2 MUSHROOM, 3 PLUME, 4 RANDOM) too.
 s32 ScorchMarks()
 {
-    static s32 sValue;
-    static unsigned sReadAt;
-    return CachedSetting("port_scorch_marks", 1, &sValue, &sReadAt) != 0 ? 1 : 0;
+    return PortSettings::ScorchMarks() ? 1 : 0;
 }
 
 s32 DebrisMode()
 {
-    static s32 sValue;
-    static unsigned sReadAt;
-    const s32 v = CachedSetting("port_debris", 1, &sValue, &sReadAt);
-    return v < 0 ? 0 : (v > 2 ? 2 : v);
+    return PortSettings::Debris();
 }
 
-// BLAST CLOUD: 0 OFF, 1 COLUMN, 2 MUSHROOM (default), 3 PLUME, 4 RANDOM (one of the three, new for every blast).
 s32 BlastCloudStyle()
 {
-    static s32 sValue;
-    static unsigned sReadAt;
-    const s32 v = CachedSetting("port_blast_cloud", 2, &sValue, &sReadAt);
-    return v < 0 ? 0 : (v > 4 ? 4 : v);
+    return PortSettings::BlastCloud();
 }
 
 // REG2_3D_BLASTPLUME=1|0: the rat port's GTA2_BLAST_PLUME — every blast raises a cloud / none does (a test).

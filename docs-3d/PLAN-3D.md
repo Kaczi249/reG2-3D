@@ -805,3 +805,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   lacquer (`models3d_draw.cpp` `BuildCarMaterialMap`); the door glass band scales to the station's own `top` (a
   15-19 mm sliver on 21 cars now 43+ mm), the door glass starts at the cabin's cowl instead of the roof's front edge
   and the mirror plaque stands on the glass (0.0036) when it is over a pane; fleet crossings 192 -> 192.
+- 461: EXPLOSIONS page of OPTIONS (SCORCH MARKS ON/OFF, DEBRIS OFF/FEW/MANY, BLAST CLOUD
+  OFF/COLUMN/MUSHROOM/PLUME/RANDOM — `settings.{hpp,cpp}`, `menu.cpp` `kExplosionPage`, translations r2_396..413),
+  `blastextras.cpp` reads `PortSettings`; a burning car's smoke is rolled once per stage (`fire_smoke.cpp`
+  `mSmokes`); NEON SIGNS light the street in 2D (`PortLights::NeonLights` in `Submit`) and in 3D
+  (`GatherFrameLights`, `PortFrameLight::mPriority` ×3); `REG2_3D_NEONDBG`; the rat docs vendored in
+  `docs-3d/reference/rat/`.

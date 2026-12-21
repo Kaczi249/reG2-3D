@@ -6552,6 +6552,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                     l.mRadius = static_cast<float>((g.field_0 >> 8) & 0xFF) / 255.0f * 8.0f;
                     l.mCeiling = 1e6f;
                     l.mDirX = l.mDirY = l.mWidth = l.mBeam = 0.0f;
+                    l.mPriority = 0.0f;  // reG2-3D: the map lights need no boost (see mPriority in frame_lights.hpp)
                 }
             }
             {
@@ -6641,6 +6642,26 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                         }
                     }
                 }
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the map objects whose sprite texture is a
+                // lit sign (PortLights::NeonLights: the same heuristic the top-down view adds its lights with).
+                static float neonOut[64][7];
+                const int neonCount = PortLights::NeonLights(static_cast<s32>(focus.mX) - kLightReach,
+                                                             static_cast<s32>(focus.mY) - kLightReach,
+                                                             static_cast<s32>(focus.mX) + kLightReach,
+                                                             static_cast<s32>(focus.mY) + kLightReach, neonOut, 64);
+                for (int i = 0; i < neonCount && frameCount < 4096; i++)
+                {
+                    const float intensity = 105.0f / 255.0f * share;
+                    PortFrameLight& l = frameLights[frameCount++];
+                    l.mX = neonOut[i][0], l.mY = neonOut[i][1], l.mZ = neonOut[i][2];
+                    l.mR = neonOut[i][3] * intensity;
+                    l.mG = neonOut[i][4] * intensity;
+                    l.mB = neonOut[i][5] * intensity;
+                    l.mRadius = neonOut[i][6];
+                    l.mCeiling = 1e6f;
+                    l.mDirX = l.mDirY = l.mWidth = l.mBeam = 0.0f;
+                    l.mPriority = 2.0f;
+                }
             }
             struct ScoredLight
             {
@@ -6674,6 +6695,7 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 {
                     value *= 6.0f;
                 }
+                value *= 1.0f + l.mPriority;  // reG2-3D: NEON SIGNS ask for x3 so they survive the cut
                 for (int k = 0; k < sPrevCount; k++)
                 {
                     const float px = l.mX - sPrevX[k];

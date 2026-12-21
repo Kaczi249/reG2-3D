@@ -1644,6 +1644,7 @@ int port_FrameLights(PortFrameLight* pOut, int max)
         out.mDirX = l.mDx, out.mDirY = l.mDy;
         out.mWidth = l.mWidth;
         out.mBeam = l.mBeam;
+        out.mPriority = 0.0f;
     }
     return n;
 }

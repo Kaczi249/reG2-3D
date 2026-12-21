@@ -74,6 +74,11 @@ struct Emitter
     f32 mMoved; // blocks the fire moved since the last emission
     u32 mSeed, mCount;
     bool mSeen;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a burning car's fire decides by chance, per stage (each fire level
+    // is its own kind), whether it smokes at all (the rat port's gta2_carfire.c: a smoking stage may be followed by
+    // one without, and the other way round).
+    const Kind* mRolledKind;
+    bool mSmokes;
 };
 
 struct Puff
@@ -338,6 +343,12 @@ void Track(const Explosion& explosion)
         pEmitter->mMoved += fminf(sqrtf((x - pEmitter->mX) * (x - pEmitter->mX) + (y - pEmitter->mY) * (y - pEmitter->mY)), 1.0f);
     }
     pEmitter->mpKind = pKind;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): roll the stage's smoke chance once (see mSmokes)
+    if (pEmitter->mRolledKind != pKind)
+    {
+        pEmitter->mRolledKind = pKind;
+        pEmitter->mSmokes = Hash(pEmitter->mSeed, 0x600Du + static_cast<u32>(pEmitter->mId & 0xFF)) < 0.5f;
+    }
     pEmitter->mX = x;
     pEmitter->mY = y;
     pEmitter->mZ = pSprite->mZpos.ToFloat();
@@ -361,15 +372,25 @@ f32 Share(const Emitter& e, u32 salt, f32 base, f32 range)
 void Emit(Emitter& e, f64 now, f32 dt)
 {
     const Kind& k = *e.mpKind;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a car's fire smokes only in the stages it rolled for (a plain fire
+    // and a molotov always do).
+    const bool carFire = &k == &kCarFire || &k == &kCarFire1 || &k == &kCarFire2 || &k == &kCarFire3;
+    const bool smokes = !carFire || e.mSmokes;
     const f32 rate = k.mRate * e.mLevel;
     // Smouldering once the flames are gone: thinner smoke, no glow and no embers.
     const bool burning = e.mSeen && e.mTarget > 0.0f;
     // Wisps come at random times (each due after an exponential share of the rate), in gusts.
     const f32 gust = 0.35f + 1.3f * Noise3(e.mSeed, 0.0f, 0.0f, static_cast<f32>(fmod(now, 4096.0)) * 0.9f);
     // A moving fire (a car driven while burning) lays a trail: more wisps for every block it covers.
-    e.mPuffs += rate * gust * dt + (burning ? kTrail * e.mLevel * e.mMoved : 0.0f);
+    if (!smokes)  // reG2-3D: nothing due, but advance the counter so the ember shapes keep moving on
+    {
+        e.mPuffs = 0.0f;
+        e.mCount += static_cast<u32>(Hash(e.mSeed, e.mCount * 8 + 4) * 4.0f); // keeps the ember shapes moving on
+    }
+    e.mPuffs += smokes ? rate * gust * dt + (burning ? kTrail * e.mLevel * e.mMoved : 0.0f) : 0.0f;
     e.mMoved = 0.0f;
-    for (f32 share = -logf(1.0f - 0.95f * Hash(e.mSeed, e.mCount * 8 + 4)); e.mPuffs >= share;
+    for (f32 share = -logf(1.0f - 0.95f * Hash(e.mSeed, e.mCount * 8 + 4));  // reG2-3D: smokes guards the puffs
+         smokes && e.mPuffs >= share;
          share = -logf(1.0f - 0.95f * Hash(e.mSeed, e.mCount * 8 + 4)))
     {
         e.mPuffs -= share;

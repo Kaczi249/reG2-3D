@@ -176,8 +176,15 @@ files.
   replacing the smoke-puff and casing stand-ins) and the BLAST CLOUD shapes arrived: COLUMN / MUSHROOM / PLUME /
   RANDOM billows ported from `gta2_blast.c` (`port_blast_cloud`, default MUSHROOM; `REG2_3D_BLASTPLUME=1|0`), drawn
   through `port_DrawParticles` slot 5 in top-down and the renderer's smoke billboard (`AddEffect` slot 0) in 3D.
-  Still not done: the per-stage smoke chance of a burning car, the neon-sign heuristic, the 32-lights-per-polygon
-  note, the menu rows for the three registry keys.
+  **Turn 461:** the menu rows arrived — an **EXPLOSIONS** page of OPTIONS (`kExplosionPage`, settings
+  `kScorchMarks`/`kDebris`/`kBlastCloud`, translations `r2_396`..`r2_413`, `blastextras.cpp` reads `PortSettings`) —
+  a burning car's smoke is rolled once per stage (`fire_smoke.cpp` `mSmokes`, the rat port's `gta2_carfire.c`) and
+  NEON SIGNS light the street: `port/src/lights.cpp` `NeonTexture`/`NeonLights` classifies the map objects' sprite
+  textures with the `lighting.md` heuristic and adds a 1.9-block coloured light, in the top-down view
+  (`PortLights::Submit`) and in 3D (`GatherFrameLights`, `PortFrameLight::mPriority` ×3 so the small sign survives
+  the frame's 256-light cut). The rat docs are vendored in `docs-3d/reference/rat/` (section 4 below).
+  Still not done: the neon heuristic for 64×64 world tile textures and an emissive glow on the sign, the
+  32-lights-per-polygon note.
 
 ### P2 — medium / large features
 
@@ -328,6 +335,9 @@ binary (addresses are theirs; our decompiled names differ). Worth having as a sp
 | `re/scripts.md` (56) | 1.03 change list (our `script_versions.cpp` already implements this) |
 | `re/multiplayer.md` (186) | original DirectPlay netcode notes (reference only; reG2 has its own) |
 | `mods.md` (125), `stick_feel.md` (80), `milestones.md` (292) | mod system spec, analogue feel notes, feature history |
+
+Done in turn 461: the 21 files are in [`docs-3d/reference/rat/`](./reference/rat/README.md), each headed with the
+source repo, commit `994aeb2063` (2026-12-18) and the MIT licence, with a `README.md` index.
 
 ## 5. Assets and tools worth taking
 

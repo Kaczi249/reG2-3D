@@ -15800,3 +15800,49 @@ truck, dach powinien być w kolorze karoserii a nie czarny."
 (only the Schmidt canopy); `--symmetry` 1 469/520 699 (0.28 %); `test_build_car.py` passes on 005, 013, 071, 039,
 022, 046, 000, 063, 007, 011. The remaining 192 crossings (Schmidt 22, GT-A1 21, Big Bug 20, 051/017/012 16 …) are
 the next pass.
+
+## Turn 461 — EXPLOSIONS page, a burning car that does not always smoke, and neon signs that light the street (both views)
+
+P1.6's leftovers (plan in [`PLAN-GTA2-RECOMPILED.md`](./PLAN-GTA2-RECOMPILED.md)):
+
+- **The three EXPLOSION EXTRAS keys got their menu rows** — a new **EXPLOSIONS** page of OPTIONS right after
+  ADVANCED (`port/src/menu.cpp` `kExplosionPage`, `kTitles` `L"EXPLOSIONS"` inserted before STATISTICS; every
+  page-range check — the OPTIONS tab loop, the front-end root loop, `HidesLogo`, the pause pages and the hint
+  test — widened to `<= kExplosionPage`). New settings in `port/src/settings.{hpp,cpp}`:
+  `kScorchMarks` (`port_scorch_marks`, ON/OFF, default ON), `kDebris` (`port_debris`, OFF/FEW/MANY, default FEW),
+  `kBlastCloud` (`port_blast_cloud`, OFF/COLUMN/MUSHROOM/PLUME/RANDOM, default MUSHROOM) — `kExplosionSettings[]`
+  / `kNumExplosionSettings`, `kDebrisAmounts[]`, `kBlastCloudStyles[]`, getters `ScorchMarks()`, `Debris()`,
+  `BlastCloud()`, translations `r2_396`..`r2_413` (EXPLOSIONS, SCORCH MARKS, DEBRIS, BLAST CLOUD, their helps,
+  COLUMN, MUSHROOM, PLUME, FEW, MANY). `port/src/blastextras.cpp` now reads them through `PortSettings` (drop its
+  own registry cache and `registry.hpp`), so the two views and the menu always agree.
+- **A burning car no longer smokes at every stage** (`port/src/fire_smoke.cpp`): the rat port's `gta2_carfire.c`
+  rolls the smoke chance once per stage, not per tick. The emitter keeps `mRolledKind` and `mSmokes`; `Track()`
+  rolls `mSmokes = Hash(mSeed, 0x600D + (mId & 0xFF)) < 0.5f` when the stage changes, and `Emit()` only lets a
+  car fire produce smoke when the roll passed (when it did not, `mPuffs` is cleared and `mCount` advances
+  pseudo-randomly so the emitter's animation timing stays in step). Fires, molotov and wreck fires are untouched.
+- **NEON SIGNS light the street** (`port/src/lights.hpp/.cpp` `NeonTexture`, `PortLights::NeonLights`): the rat
+  port's `lighting.md` heuristic — a texture whose opaque texels are mostly bright and saturated with plenty of
+  dark ones and little in between is a lit sign — applied to the map objects' sprites (`gObject_2C_Pool`, 512-entry
+  cache keyed by the texture pointer). Thresholds: `bright` = luminance ≥ 0.5 and saturation ≥ 0.45, `dark` =
+  luminance ≤ 0.22; neon when there are ≥ 40 opaque texels and `bright` ≥ 12 %, `dark` ≥ 30 %, `mid` ≤ 35 %; the
+  light's colour is the mean of the bright texels (read from the texture's own palette, so remapped signs keep
+  their colour). The light sits at the object, radius 1.9 blocks, intensity 105/255.
+  - Top-down: added in `PortLights::Submit` next to the street lamps.
+  - 3D: added in `Source/3D/frame3d.cpp` `GatherFrameLights` (the renderer's `port_FrameLights` are empty in TPP,
+    so the game's grid lights alone light the street there). The frame keeps only its best 256 lights and a 1.9
+    block sign loses to dozens of street lamps, so `PortFrameLight` gained `mPriority` (`Source/3D/frame_lights.hpp`,
+    0 for everything `port_FrameLights` returns, 2 for the signs → ×3 score in the cut).
+  - `REG2_3D_NEONDBG=1` logs the classification of each texture and the sign count every 300 calls.
+
+**Measured** (hidden run in `/tmp/reg2_sa`, `REG2_3D_NEONDBG=1 REG2_3D_LAMPDBG=1`): top-down at the SW church
+`[neon] objects 203 with texture 203, 34 signs`; TPP at hour 22 in the alley at 60.5, 100.5 `[neon] objects 203
+with texture 203, 6 signs`, and the selected light list now contains those signs (`pos 31.50 107.50 3.00 colour
+0.26 0.31 0.10 range 1.9`, `pos 55.00 73.00 6.00 colour 0.25 0.33 0.11 range 1.9`); the "LIVE FASHION" sign
+over the alley casts its pink on the walls (`/tmp/n2.png`). Classifications printed e.g. `30x28 opaque 663
+bright 335 dark 212 mid 116 -> NEON colour 28e4fb`, `30x24 … -> NEON colour 06c2c2f2`.
+
+**Also this turn:** the rat project's documentation was vendored into `docs-3d/reference/rat/` (`docs/re/*.md`,
+`mods.md`, `stick_feel.md`, `milestones.md`, `LICENSE`, plus a `README.md` index) — each file headed with
+`almost-drowned-rat/Grand-Theft-Auto-2-Recompiled`, commit `994aeb2063` (2026-12-18), MIT, and a note that its
+addresses are the freeware binary's. Still open in P1.6: the neon heuristic for 64×64 **world tiles** (only map
+object sprites are classified here), an emissive alpha glow on the sign texture, the 32-lights-per-polygon note.

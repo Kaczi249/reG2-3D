@@ -119,6 +119,9 @@ const Id kAdvancedSettings[] = {
     kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
     kPlayGroup, kSprint, kJumpAssist};
 const s32 kNumAdvancedSettings = sizeof(kAdvancedSettings) / sizeof(kAdvancedSettings[0]);
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (port/src/blastextras.cpp)
+const Id kExplosionSettings[] = {kScorchMarks, kDebris, kBlastCloud};
+const s32 kNumExplosionSettings = sizeof(kExplosionSettings) / sizeof(kExplosionSettings[0]);
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -150,7 +153,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
                                        L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH",
                                        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
-                                       L"MOUSE AIM"};
+                                       L"MOUSE AIM",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
+                                       L"SCORCH MARKS", L"DEBRIS", L"BLAST CLOUD"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
 // reG2-3D: EFFECTS group on the ADVANCED page
@@ -186,6 +191,9 @@ const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's modes and FOG STRENGTH's steps
 const wchar_t* const kWeatherModes[] = {L"ALWAYS", L"RANDOM", L"NIGHT"};
 const wchar_t* const kFogStrengths[] = {L"LIGHT", L"MEDIUM", L"THICK"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amounts and BLAST CLOUD styles
+const wchar_t* const kDebrisAmounts[] = {L"OFF", L"FEW", L"MANY"};
+const wchar_t* const kBlastCloudStyles[] = {L"OFF", L"COLUMN", L"MUSHROOM", L"PLUME", L"RANDOM"};
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
 // In the order of port_aspect_ratio's values (video_port.cpp's FitAspect).
 const wchar_t* const kAspectRatios[] = {L"AUTO", L"4:3", L"16:10", L"16:9", L"21:9"};
@@ -722,6 +730,49 @@ const Translation kTranslations[] = {
       L"DOBLE STICK YA APUNTA CON EL RATÓN"}},
     // reG2-3D: the KEYBINDINGS page, opened from CONTROLS
     {L"KEYBINDINGS", NULL, "r2_395", {L"TOUCHES", L"TASTENBELEGUNG", L"COMANDI", L"TECLAS"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (EXPLOSION EXTRAS)
+    {L"EXPLOSIONS", NULL, "r2_396", {L"EXPLOSIONS", L"EXPLOSIONEN", L"ESPLOSIONI", L"EXPLOSIONES"}},
+    {L"SCORCH MARKS", NULL, "r2_397", {L"TRACES DE BRULURE", L"BRANDSPUREN", L"SEGNI DI BRUCIATO", L"MARCAS DE QUEMADO"}},
+    {L"DEBRIS", NULL, "r2_398", {L"DEBRIS", L"TRÜMMER", L"DETRITI", L"RESTOS"}},
+    {L"BLAST CLOUD", NULL, "r2_399", {L"NUAGE D'EXPLOSION", L"EXPLOSIONSWOLKE", L"NUVOLA D'ESPLOSIONE", L"NUBE DE EXPLOSIÓN"}},
+    {L"A BURNT PATCH ON THE GROUND WHERE SOMETHING BLEW UP, FOR A MINUTE", NULL, "r2_400",
+     {L"UNE TACHE BRULEE AU SOL LA OU QUELQUE CHOSE A EXPLOSE, PENDANT UNE MINUTE",
+      L"EINE BRANDSTELLE AM BODEN, WO ETWAS EXPLODIERT IST, EINE MINUTE LANG",
+      L"UNA MACCHIA BRUCIATA A TERRA DOVE QUALCOSA È ESPLOSO, PER UN MINUTO",
+      L"UNA MANCHA QUEMADA EN EL SUELO DONDE ALGO EXPLOTÓ, DURANTE UN MINUTO"}},
+    {L"NO PIECES FLY OFF A WRECK", NULL, "r2_401",
+     {L"AUCUN DEBRIS NE S'ENVOLE D'UNE ÉPAVE", L"KEINE TRÜMMER FLIEGEN VON EINEM WRACK",
+      L"NESSUN DETRITO VOLA VIA DA UN ROTTAME", L"NINGÚN RESTO SALE DE UN DESGUACE"}},
+    {L"A FEW PIECES OF THE CAR FLY OFF WHEN IT BLOWS UP", NULL, "r2_402",
+     {L"QUELQUES DEBRIS DE LA VOITURE S'ENVOLENT QUAND ELLE EXPLOSE",
+      L"EIN PAAR TRÜMMER DES AUTOS FLIEGEN BEI DER EXPLOSION WEG",
+      L"QUALCHE DETRITO DELL'AUTO VOLA VIA QUANDO ESPLODE",
+      L"ALGUNOS RESTOS DEL COCHE SALEN CUANDO EXPLOTA"}},
+    {L"MANY PIECES FLY OFF, IN THE CAR'S OWN PAINT", NULL, "r2_403",
+     {L"BEAUCOUP DE DEBRIS S'ENVOLENT, DANS LA PEINTURE DE LA VOITURE",
+      L"VIELE TRÜMMER FLIEGEN WEG, IN DER FARBE DES AUTOS",
+      L"MOLTI DETRITI VOLANO VIA, NEL COLORE DELL'AUTO",
+      L"MUCHOS RESTOS SALEN, EN LA PINTURA DEL COCHE"}},
+    {L"NO CLOUD OVER A BLAST", NULL, "r2_404",
+     {L"AUCUN NUAGE AU-DESSUS D'UNE EXPLOSION", L"KEINE WOLKE ÜBER EINER EXPLOSION", L"NESSUNA NUVOLA SOPRA UN'ESPLOSIONE",
+      L"NINGUNA NUBE SOBRE UNA EXPLOSIÓN"}},
+    {L"A COLUMN OF DARK BILLOWS RISING FROM THE BLAST", NULL, "r2_405",
+     {L"UNE COLONNE DE VOLUTES SOMBRES S'ELEVANT DE L'EXPLOSION", L"EINE SÄULE DUNKLER WOLKEN, DIE AUS DER EXPLOSION AUFSTEIGT",
+      L"UNA COLONNA DI VOLUTE SCURE CHE SALE DALL'ESPLOSIONE", L"UNA COLUMNA DE NUBARRONES OSCUROS QUE SUBE DE LA EXPLOSIÓN"}},
+    {L"A MUSHROOM: A STEM, A CAP AND A RING OF DUST", NULL, "r2_406",
+     {L"UN CHAMPIGNON : UNE TIGE, UN CHAPEAU ET UN ANNEAU DE POUSSIERE", L"EIN PILZ: EIN STIEL, EINE KAPPE UND EIN RING AUS STAUB",
+      L"UN FUNGO: UN FUSTO, UNA CAPPA E UN ANELLO DI POLVERE", L"UNA SETA: UN TALLO, UNA CIMA Y UN ANILLO DE POLVO"}},
+    {L"A ROUND PLUME GROWING FROM THE CENTRE", NULL, "r2_407",
+     {L"UN PANACHE ROND QUI GRANDIT DEPUIS LE CENTRE", L"EINE RUNDE WOLKE, DIE AUS DER MITTE WÄCHST",
+      L"UN PENNACCHIO TONDO CHE CRESCE DAL CENTRO", L"UNA PLUMA REDONDA QUE CRECE DESDE EL CENTRO"}},
+    {L"ONE OF THE THREE, NEW FOR EVERY BLAST", NULL, "r2_408",
+     {L"L'UN DES TROIS, DIFFERENT A CHAQUE EXPLOSION", L"EINE DER DREI, BEI JEDER EXPLOSION NEU",
+      L"UNO DEI TRE, NUOVO A OGNI ESPLOSIONE", L"UNA DE LAS TRES, NUEVA EN CADA EXPLOSIÓN"}},
+    {L"COLUMN", NULL, "r2_409", {L"COLONNE", L"SÄULE", L"COLONNA", L"COLUMNA"}},
+    {L"MUSHROOM", NULL, "r2_410", {L"CHAMPIGNON", L"PILZ", L"FUNGO", L"SETO"}},
+    {L"PLUME", NULL, "r2_411", {L"PANACHE", L"WOLKE", L"PENNACCHIO", L"PLUMA"}},
+    {L"FEW", NULL, "r2_412", {L"PEU", L"WENIGE", L"POCHI", L"POCOS"}},
+    {L"MANY", NULL, "r2_413", {L"BEAUCOUP", L"VIELE", L"MOLTI", L"MUCHOS"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -946,6 +997,13 @@ const char* ScreenName(Id id)
             return "port_weather_mode";
         case kFogStrength:
             return "port_fog_strength";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
+        case kScorchMarks:
+            return "port_scorch_marks";
+        case kDebris:
+            return "port_debris";
+        case kBlastCloud:
+            return "port_blast_cloud";
         default:
             return "car_headlights";
     }
@@ -1021,6 +1079,15 @@ s32 ScreenDefault(Id id)
     if (id == kFogStrength)
     {
         return 1;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: scorch marks on, FEW pieces, the MUSHROOM cloud
+    if (id == kScorchMarks || id == kDebris)
+    {
+        return 1;
+    }
+    if (id == kBlastCloud)
+    {
+        return 2;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
     if (id == kRenderer3D)
@@ -1823,6 +1890,22 @@ s32 FogStrength()
     return Clamp(Screen(kFogStrength), 0, 2);
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
+bool ScorchMarks()
+{
+    return Screen(kScorchMarks) != 0;
+}
+
+s32 Debris()
+{
+    return Clamp(Screen(kDebris), 0, 2);
+}
+
+s32 BlastCloud()
+{
+    return Clamp(Screen(kBlastCloud), 0, 4);
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1886,6 +1969,24 @@ const wchar_t* Help(Id id)
         {
             static const wchar_t* const kHelp[] = {L"THIN HAZE", L"A CLEAR FOG", L"THICK FOG, THE STREETS FADE"};
             return kHelp[FogStrength()];
+        }
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
+        case kScorchMarks:
+            return L"A BURNT PATCH ON THE GROUND WHERE SOMETHING BLEW UP, FOR A MINUTE";
+        case kDebris:
+        {
+            static const wchar_t* const kHelp[] = {L"NO PIECES FLY OFF A WRECK", L"A FEW PIECES OF THE CAR FLY OFF WHEN IT BLOWS UP",
+                                                   L"MANY PIECES FLY OFF, IN THE CAR'S OWN PAINT"};
+            return kHelp[Debris()];
+        }
+        case kBlastCloud:
+        {
+            static const wchar_t* const kHelp[] = {L"NO CLOUD OVER A BLAST",
+                                                   L"A COLUMN OF DARK BILLOWS RISING FROM THE BLAST",
+                                                   L"A MUSHROOM: A STEM, A CAP AND A RING OF DUST",
+                                                   L"A ROUND PLUME GROWING FROM THE CENTRE",
+                                                   L"ONE OF THE THREE, NEW FOR EVERY BLAST"};
+            return kHelp[BlastCloud()];
         }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
         case kCamDistance:
@@ -2288,6 +2389,13 @@ void Value(Id id, wchar_t* pOut)
         case kFogStrength:
             Format(pOut, kValueLength, L"%ls", Translate(kFogStrengths[FogStrength()]));
             break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
+        case kDebris:
+            Format(pOut, kValueLength, L"%ls", Translate(kDebrisAmounts[Debris()]));
+            break;
+        case kBlastCloud:
+            Format(pOut, kValueLength, L"%ls", Translate(kBlastCloudStyles[BlastCloud()]));
+            break;
         case kFootprints:
             Format(pOut, kValueLength, L"%ls", Translate(kFootprintModes[Footprints()]));
             break;
@@ -2493,6 +2601,8 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD, WEATHER on/off
         case kSpeedDistance:
         case kLookAhead:
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' SCORCH MARKS on/off
+        case kScorchMarks:
         case kWeather:
         case kRetry:
         case kKfRespawn:
@@ -2596,6 +2706,13 @@ void Change(Id id, s32 delta)
             break;
         case kFogStrength:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(FogStrength() + delta, 3));
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amount and BLAST CLOUD style
+        case kDebris:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Debris() + delta, 3));
+            break;
+        case kBlastCloud:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(BlastCloud() + delta, 5));
             break;
         case kFootprints:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));

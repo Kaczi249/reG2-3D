@@ -2033,6 +2033,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
 | `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
+| `REG2_3D_NEONDBG=1` | log of NEON SIGNS: each sprite texture's classification (opaque/bright/dark/mid → NEON, colour) and the sign count every 300 calls |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4179,8 +4180,9 @@ effect on the simulation.
 
 The GAME and GRAPHICS pages had grown past the space above the pause tab grid (y 378) and the frontend's hints
 (y 440): GAME's 19 rows + 5 group titles reached y 394 in the pause (over the LOAD/BRIEF/MAP tabs) and its help
-drew over the hints in the frontend. A new **ADVANCED** page (last in OPTIONS, `kAdvancedPage` in
-`port/src/menu.cpp`, `kAdvancedSettings` in `port/src/settings.cpp`) now holds the tuning options:
+drew over the hints in the frontend. A new **ADVANCED** page (`kAdvancedPage` in `port/src/menu.cpp`, `kAdvancedSettings` in
+`port/src/settings.cpp`, last in OPTIONS until the EXPLOSIONS page was added after it in turn 461) now holds the
+tuning options:
 
 - **EFFECTS**: AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM (from GRAPHICS);
 - **GORE**: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (from GRAPHICS);
@@ -4208,8 +4210,9 @@ row at the bottom of CONTROLS (below the control options, set apart by a gap):
 
 ### EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, and the blasts in the fog (turn 449, `PLAN-GTA2-RECOMPILED.md` P1.6)
 
-New module `port/src/blastextras.{hpp,cpp}` (the rat port's `gta2_blast.c`, pictures only; its settings are registry
-keys for now — the menu rows arrive with the ADVANCED page's next edit):
+New module `port/src/blastextras.{hpp,cpp}` (the rat port's `gta2_blast.c`, pictures only). The three switches live
+in their own **EXPLOSIONS** page of OPTIONS (after ADVANCED — turn 461, translations `r2_396`..`r2_413`) and are
+also plain registry keys:
 
 - **SCORCH MARKS** — `port_scorch_marks` (default 1): a dark soot patch where a blast went off, 0.75–1.15 blocks
   across (two procedural variants), fading in over 0.7 s, full for a minute, then gone over 20 s; 24 at most.
@@ -4237,6 +4240,34 @@ keys for now — the menu rows arrive with the ADVANCED page's next edit):
 - **Test switches**: `REG2_3D_BLASTDBG=1` logs the blasts, scorch marks, wreck debris and quad counts;
   `REG2_3D_TESTBLAST=<frame>:scorch|debris|blast|wreck` fires on that frame of the world draw and every 600 after
   it (`wreck` blows up the nearest car the game's own way: a real blast, its scorch mark and the wreck's debris).
+- **A burning car's smoke is rolled once per stage** (turn 461, the rat port's `gta2_carfire.c`): every stage
+  change (damage band) rolls a coin (`Hash(seed, 0x600D + id) < 0.5`); a stage that failed the roll emits no
+  smoke at all, so a burning car puffs, thins and puffs again instead of pouring smoke from the first scratch.
+  Fires, molotov and wreck fires always smoke.
+
+### NEON SIGNS: lit sprite signs light the street in both views (turn 461, `PLAN-GTA2-RECOMPILED.md` P1.6)
+
+`port/src/lights.{hpp,cpp}` classifies a map object's sprite texture with the rat port's `lighting.md` heuristic
+(lots of bright saturated texels + lots of dark ones + few mid tones = a lit sign) and puts a coloured light at
+the sign:
+
+- **The classifier** (`NeonTexture`): the texture's own pixels through its own palette (0 = transparent);
+  `bright` = luminance ≥ 0.5 and saturation ≥ 0.45, `dark` = luminance ≤ 0.22, `mid` = the rest; NEON when at
+  least 40 opaque texels and `bright` ≥ 12 %, `dark` ≥ 30 %, `mid` ≤ 35 %. The light's colour is the mean of the
+  bright texels, so a remapped sign keeps its colour. Results are cached per texture pointer (512 entries, cleared
+  in `Reset()`).
+- **`PortLights::NeonLights(min_x, min_y, max_x, max_y, out, max)`** returns the signs of the map objects in the
+  rectangle: `x, y, z, r, g, b, radius`; radius 1.9 blocks, intensity 105/255.
+- **Top-down**: `PortLights::Submit` adds them beside the street lamps, so they are cut, sorted and drawn like
+  every other light of the map.
+- **3D**: `Source/3D/frame3d.cpp` `GatherFrameLights` adds them to the frame's lights (the renderer's
+  `port_FrameLights` list is empty in TPP). Because the frame keeps only its best 256 lights and a 1.9-block sign
+  would lose to dozens of street lamps, `PortFrameLight` has a `mPriority` (`Source/3D/frame_lights.hpp`; 0 for
+  every light `port_FrameLights` returns, 2 for the signs → ×3 score in the cut).
+- **Test switch**: `REG2_3D_NEONDBG=1` logs each texture's classification (`[neon] 30x28 opaque 663 bright 335
+  dark 212 mid 116 -> NEON colour 28e4fb`) and the sign count every 300 calls.
+- **Not covered yet**: 64×64 world **tile** textures (the rat port's original target) — only map object sprites
+  are classified here; and no emissive glow on the sign texture itself.
 
 ## Watching the upstream repos (`tools/repo/rat_watch.py`)
 

@@ -16,6 +16,9 @@ struct PortFrameLight
     float mDirX, mDirY;
     float mWidth;
     float mBeam;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a boost the frame's 256-light cut applies to the score (0 = none;
+    // NEON SIGNS' small coloured lights are only 1.9 blocks wide, so they would lose to dozens of distant lamps).
+    float mPriority;
 };
 
 // The lights of the frame just drawn, up to `max` of them; the count written. Smoke-only lights are left out.
