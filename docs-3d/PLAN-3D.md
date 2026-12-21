@@ -626,3 +626,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   with no door — Shark car_018 quarter pane, 34 roofs lost on tin-tops — turn-415 open_top hit Minx 13 / Maurice 40);
   item 23 done: the simple `.glb` path removed from `tools/cars/cars.py` (`--dump-spec` only), specs regenerate
   identical.
+- 420: cursor back after quitting — `port_MouseEndFrame` (`port/compat/src/mouse.cpp`) leaves SDL's relative mouse
+  mode (~ frontend/pause: `!port_GameRunning() || port_MenuUsesMouse()`), so the results screen and the main menu
+  get a working cursor after the 3D frame hook (`PresentTpp`/`PollMouse`) stops running.

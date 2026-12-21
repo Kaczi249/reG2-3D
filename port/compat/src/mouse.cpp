@@ -119,6 +119,15 @@ void port_MouseEndFrame()
     static bool sGrabbed;
     const bool grab = port_GameRunning() && !port_MenuUsesMouse() && port_TwinStickAims();
     SDL_Window* pWindow = port_MainSDLWindow();
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's mouse look holds the window in relative mode while it draws
+    // the player's frame; SDL then hides and locks the cursor and the menus read no absolute motion. A menu (the
+    // frontend — the results after quitting and the main menu — or the pause) or no running game leaves the mode:
+    // the frontend no longer calls PollMouse (the 3D frame hook), so after quitting the mode used to stay on and
+    // the cursor died there.
+    if (pWindow && SDL_GetWindowRelativeMouseMode(pWindow) && (!port_GameRunning() || port_MenuUsesMouse()))
+    {
+        SDL_SetWindowRelativeMouseMode(pWindow, false);
+    }
     if (grab != sGrabbed && pWindow)
     {
         sGrabbed = grab;

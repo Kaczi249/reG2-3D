@@ -14085,3 +14085,29 @@ Done on the way (item 23): **`tools/cars/cars.py` no longer has the simple `.glb
 dump → `tools/atlas/build_atlases.py` → `cars.py --dump-spec /tmp/specs_check`) are **identical in content to the
 83 committed `car_spec_NNN.json`** (the only diff is the CRLF line endings of the committed files, generated on
 Windows). `tools/models/build_models.py` already called `--dump-spec` alone, so the build is untouched.
+
+## Turn 420 — the cursor works again on the results screen and the main menu after quitting
+
+Report: the cursor works in the menu at startup, but after leaving the game it does not work on the scoreboard and
+in the main menu.
+
+- **What was wrong.** In the 3D view `PollMouse` ([frame3d.cpp](../Source/3D/frame3d.cpp)) puts the SDL window in
+  relative mouse mode for the mouse look (`SDL_SetWindowRelativeMouseMode(true)`): SDL then hides the cursor, locks
+  it to the window and reports only relative motion, so the menus read a frozen absolute position. Turn 349 left the
+  mode while `PortPauseMenu::IsOpen()` (the pause menu), but the pause is closed again just before the exit timer
+  ends, so the last in-game frame set the mode back on — and after the quit the frontend (the results/scoreboard
+  page `MENUPAGE_RESULTS_PLAYER_QUIT`, then the main menu) no longer calls `Hud::DrawGui`/`PresentTpp`, where
+  `PollMouse` lives. Nothing else ever turned relative mode off, so the cursor stayed hidden and pinned on the
+  results screen and the main menu.
+- **The fix (`port/compat/src/mouse.cpp`, `port_MouseEndFrame`).** The per-frame mouse bookkeeping of the platform
+  layer now leaves relative mode whenever a menu owns the mouse or the game is not running
+  (`!port_GameRunning() || port_MenuUsesMouse()`: the frontend or the pause), before the cursor show/hide logic. In
+  the 3D view the game is running with no menu up, so the mouse look is untouched; the next 3D frame re-enters
+  relative mode as before (`PollMouse` discards the warp delta). The release also covers the frontend and the pause
+  even when the 3D frame hook no longer runs.
+- **Verified** (hidden Linux run, `RECOMPLAUNCHER_DATA=/tmp/cursor_test`, `skip_frontend` removed, `do_play_movie=0`,
+  `GTA2_INPUT` Return/Return to start a game from the frontend, `REG2_3D_API=4677`, temporary
+  `REG2_3D_MOUSEDBG` state log): frontend at startup `relative 0 running 0 menu 1 frontend 1`; in game (TPP)
+  `relative 1 running 1 menu 0 frontend 0`; ESC pause `relative 0 menu 1`; RESUME `relative 1`; GAME -> QUIT ->
+  QUIT: the first frontend frame of the results page logs `relative off running 0 frontend 1 menu 1` and the state
+  stays `relative 0 running 0 menu 1 frontend 1`. The temporary debug log was removed before the commit.
