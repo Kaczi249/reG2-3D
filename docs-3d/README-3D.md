@@ -2274,7 +2274,9 @@ liner drum is the same polygon concentric with the axle (`arch_liner(..., axle_y
 edge and does not cross the flank beside it; a detail on the flank takes its bottom from `loft_bottom_at` and its
 top from `loft_wall_top` (turn 405). `loft_surface_half` follows the loft's own triangles (`loft_wall_points`, the
 same diagonal `loft_quad` picks for a twisted ring pair), and `add_flank_drum` stands a half-oval drum (fuel tank,
-step) on the flank with its rows taken from that polyline (turn 407).
+step) on the flank with its rows taken from that polyline (turn 407). `add_arch_lips(..., zs=...)` takes the body's
+own wall stations as extra lip columns (the pickup bed side), and the box bodies' cab and cargo lofts meet 1 mm apart
+instead of overlapping (turn 408).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

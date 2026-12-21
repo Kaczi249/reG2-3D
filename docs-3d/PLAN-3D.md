@@ -572,3 +572,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   muzzle, chin), horizontal-section nose with alae/nostrils, wider curved lips over a seam, almond eyes on the
   socket floor, brows on the ridge, beards/hair refitted (hood 20 sides, closed crowns); 7902 → 10574 tris, 0
   inverted faces, seam continuity 0.0 mm.
+- 408: the pickup's bed side is the flank over the cargo range and the arch lips take the bed's own stations; cab and
+  cargo lofts meet 1 mm apart instead of overlapping 2 %; onebox tail pieces / pickup tailgate pieces / front grille
+  stand on their planes instead of straddling them; interior boxes clamped to the body's top; cabbox split post on
+  the warped screen; 83 rebuilt, carcheck 83/0; fleet crossings 16.3k→12.5k (paint/trim 5.1k→2.1k, glass/paint
+  1.5k→1.2k, glass/trim 0.8k→0.55k, chrome/trim 0.7k→0.4k).

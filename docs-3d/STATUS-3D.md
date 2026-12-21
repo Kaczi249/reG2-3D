@@ -13533,3 +13533,39 @@ materials, no renderer change).
   bounds unchanged (build 158 0.156 × 0.381 × 0.096). Verified with smooth-shaded head close-ups of faces 0/1/2,
   hair 0-8 and beard 0-3 sheets, `pedpose` walk/gun2 strips for the plain and player outfits, and a hidden Linux
   run (API 4610): `[models3d] 103 models, 0 failed`, clean quit, exit 0.
+
+## Turn 408 — pickups, box bodies and the arch lips; crossings 16.3k -> 12.5k
+
+- **The pickup's bed side is now the flank over the cargo range.** The bed walls are hand-built vertical sheets at
+  `bed_half(z)` (over `bed_zs`), while every flank detail read `flank` = the cargo loft's wall *under* them (2.5 mm
+  inboard and clipped at a different hole): `flank` now returns `bed_wall_x(z)` (the wall's own piecewise-linear x)
+  on the pickup's bed range, and the arch lips take the bed's stations as columns (`add_arch_lips(..., zs=bed_zs)`,
+  `arch_lip_faces` angles from `acos((z - az)/ar)`): 43+16 `paint/trim` pairs a side → 0 on the bed.
+- **`cargo_start = cab_end - 0.02·length` overlapped the cab by 2 %**: the cab's barrel fillet is narrower at the
+  sill than the cargo's flat wall, so the cargo wall crossed the cab's sill band around the tail (paint/trim on every
+  box body — `car_041` 26, `car_007` 36); the cargo's floor also crossed the cab's rear cap. The lofts now meet
+  1 mm apart (`cargo_start = cab_end + 0.001`), both capped, no coplanar faces.
+- **Pieces that straddled their own planes** now stand on them: the onebox rear door seam / handles / belt strip /
+  glass (`z_r - 0.004 .. z_r - 0.002`, 10-12 mm thick — half inside the body), the pickup tailgate's top lip (front
+  face 3 mm inside the bed's inner wall), its hinges/handle/ribs (centred on the gate's outer face; the ribs also
+  ran through the hinges and the handle → narrower and lower: `rib_half = gate_half - 0.039`, k = 0.28/0.52), the
+  fallback front grille in `add_front_grille` (`nose_z - 0.002` → back on the end plane, chrome strip proud of it).
+- **Interior box clamped to the body's top line** in the onebox (`min(body_top)` over the door span − 20 mm) and in
+  the cabbox (`min(cab_top_at)` − 20 mm): its top at `belt + (win_top − belt)·0.55` stood out through the raked
+  bonnet and its side walls cut the paint (`car_041`'s cab interior, 6 pairs).
+- **Arch lips** (their offsets were raised in turn 406 without a note: `offset * (0.9, 3.2, 1.6)` instead of
+  `(0.35, 2.4, 0.9)`): sampled at the body's own stations where the wall bends; a 1-pair lip/liner crossing remains at
+  the arch edge on the pickups (the liner cap at `flank − 6 mm` passes the wall's rocker tuck).
+- **Cab-over/cabbox split windscreen post** read `cab_top_at` on a 4-point chain: now on the screen panel's own
+  surface (the row `z + warp`, the wall at the moved z) at the panel's row shares and the cab's rings (36
+  `glass/paint` pairs on `car_069` → 0).
+- Fleet crossings 16 258 → **12 451**: `car_paint/car_trim` 5 112 → 2 125, `car_glass/car_paint` 1 510 → 1 155,
+  `car_glass/car_trim` 778 → 549, `car_chrome/car_trim` 681 → 419, `car_chrome/car_paint` 1 123 → 1 044,
+  `car_bumper/car_chrome` 1 530 → 1 455, `car_bumper/car_trim` 939 → 828. Per car: `car_041` 294 → 85,
+  `car_069` 237 → 179, `car_068` 482 → 225, `car_027` 380 → 142, `car_007` 336 → 150, `car_001` 197 → 184.
+  83 models rebuilt, `carcheck 83/0`, overhangs 7/83.
+- Next: `car_paint/car_trim` 2 125 (vans' rear/end boxes, `car_068` 225, `car_027` 202), `car_bumper/car_chrome`
+  1 455, `car_bumper/car_lamp` 1 166, `car_trim/car_tyre` 1 154 (all of it the **Tank** `car_054`: 1 774 pairs, the
+  hull's wheels against its own trim/rim — one car, a dedicated pass), `car_glass/car_paint` 1 155 (beetle
+  rear screen 235 on `car_038`, train cab 156 on `car_060`).
+
