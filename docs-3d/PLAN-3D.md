@@ -530,3 +530,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   GTA2 digit/`$` atlases); radar untouched.
 - 400: SA HUD scaled to 0.85 (digits 1.7x, bars/weapon/counters/names), cop heads 21 px with a 27 px pitch.
 - 401: SA HUD digits 1.4x (15x28), kHudScale 0.72, health/armor bars 11 px tall at 70 px wide.
+- 402: one exact loft surface (`loft_surface_half`/`loft_bottom_at`) drives flank, strips, pan, handles and the wheel
+  seat; floor pan cut at the arch spans (`LAST_ARCH_CUTS`) and the underside breaks; the well liner cap is a ring;
+  bumpers/grille/guards on the end plane; 83 rebuilt, carcheck 83/0; fleet crossings 76k→49.3k (paint/trim 29.3k→17.7k,
+  trim/tyre 15.2k→1.2k).

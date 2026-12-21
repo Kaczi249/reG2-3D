@@ -2239,7 +2239,10 @@ Moller segment-vs-triangle with a barycentric inside test; touching edges/vertic
 counted; a shared vertex or an edge ending on the other triangle's plane within 1e-5 is a contact, not a
 crossing) and prints the per-car totals and the fleet-wide material-pair totals. Side windows (turn 391,
 `add_side_glass_panel`) are a plain pane in the window band: a frame margin at both ends, columns at the stations,
-rows on the wall's own section vertices.
+rows on the wall's own section vertices. The flank every attachment is placed on is the loft's own surface
+(turn 402): `loft()` returns its `used` rings and `loft_surface_half(used, sections, z, y)` reads the bilinear patch,
+so strips, lips, badges, the floor pan, door seams, handles and the wheel seat follow the mesh instead of an
+approximation of it.
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

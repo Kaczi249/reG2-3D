@@ -13114,3 +13114,33 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** in a hidden Linux bil run (API 4601) with temporary forced weapon/armor/wanted (removed): the digits
   are visibly smaller against the 2560x1440 frame, the two bars are taller and end at the clock's left edge, cop
   heads 21 px with gaps, lives x5 / multiplier x1 clear.
+
+## Turn 402 — one exact loft surface for the flank; the floor pan cut to the arch; tyres clear of the wells
+
+- **Root cause of most paint/trim crossings**: `tub_flank` (the width the strips, lips, badges, floor pan, door seam,
+  handle and wheel seat are placed on) was an approximation of the lofted tub section (own arc count, no crown, no
+  extra band levels), so every attachment sat 1-3 mm off the real wall. `loft()` now returns its `used` rings
+  `(z, half, y_bottom, y_top)` and `loft_surface_half(used, sections, z, y)` evaluates the bilinear patch of the
+  ring pair at that height; `build_threebox` passes `tub_used` / `tub_sections` into `tub_flank`, so the flank is
+  the mesh itself (clamped-bottom rings handled explicitly — the first cut returned the fallback max width, a 3 mm
+  step on the arch ramp).
+- **`rounded_section` crown** moved all points above the shoulder (also the `extra_levels` rows) — before, the curve
+  points rose and the level points did not, leaving a 3 mm fold at the shoulder.
+- **Floor pan** (`add_floor_pan`): `loft` records the z spans of the faces dropped by the arch cut in the module
+  global `LAST_ARCH_CUTS`, and the pan is split at those spans plus the `bottom_at(z)` breaks where the body
+  underside rises above the pan. Removes the long pan edge crossing the arch ramp (car_042 sample in Turn 401 notes).
+- **Wheel well liner**: `arch_liner(..., cap_inner=…)` — `add_wheels` now builds the cap as a ring from
+  `radius * 1.03` outward instead of a full disc inside the tyre; fleet `car_trim/car_tyre` 15 170 → 1 154.
+- **Bumpers / grille / guards**: `bumper_geometry` puts the bar's back on the end plane (`z = ±length/2`) and
+  checks its clash against `tyre_inner_x(az) − 0.004`; `add_front_bumper_details` places the indicator and plate on
+  the D-section bulge (`z_at(x, proud, dy)`); the Zaton grille bottom is the front bumper top and the guards sit on
+  the bumper's outer face.
+- **Door details**: `flank_strip` 4 rows across the fillet with a column on every `tub_used` station; door seams
+  take the far column from `flank(z + seam_w, y)` with 12 steps; door handles are a new `add_flank_plate`
+  (outer face + skirts down to the flank, no face inside the body) instead of a sunk box; `add_rocker_strip` 3 → 12
+  z steps.
+- **Hypercar interior box** clamped with `interior_half(...)` (fixed the wheelcheck failure on car_036).
+- Fleet crossings 76 000 (t397) → **49 260**: paint/trim 29 291 → 17 733, trim/tyre 15 170 → 1 154, chrome/paint
+  4 059 → 5 807 (lamp/paint 1 396 → 1 563 measured after the cap/plane moves), glass/paint 7 157, glass/trim 3 276,
+  bumper/chrome 2 390, bumper/lamp 1 166, glass_door/paint ~1.5k each. 83 models rebuilt, `carcheck 83/0`,
+  overhangs 7/83.
