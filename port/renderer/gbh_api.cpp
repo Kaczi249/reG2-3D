@@ -12,6 +12,13 @@
 // reG2-3D: gLighting (NOON vs DUSK) selects the top-down unlit ambient and lamps.
 #include "../../Source/Function.hpp"
 EXTERN_GLOBAL(char_type, gLighting);
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the map's own tile quads, their world corners in [4..7].
+// gta2gl does not see Source/ (lights.hpp's types.hpp), so the one entry point is declared here.
+namespace PortLights
+{
+void NeonTileFace(const void* pTexture, const float world[4][3]);
+}
+EXTERN_GLOBAL_ARRAY(Vert, gTileVerts, 8);
 #include <algorithm>
 // reG2-3D: clock() for the top-down water counter (REG2_3D_WATERDBG)
 #include <ctime>
@@ -63,6 +70,10 @@ struct TexData
     bool mImage; // 16-bit TGA image, already converted to mPixels
     u32 mEpoch;  // gTextureEpoch of the last conversion
     std::vector<u32> mPixels;
+    // reG2-3D (turn 471): a style font glyph (port_MarkFontTexture), and the scale its variants were built at:
+    // 0 not built, 1 the original slot layout, 2..6 a high-resolution glyph of that many times its size.
+    bool mFont;
+    s32 mFontHd[2];
 };
 
 struct ImageEntry
@@ -235,12 +246,166 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
     pData2->mDirty[kOpaque] = pData2->mDirty[kAlpha] = true;
     pData2->mImage = false;
     pData2->mEpoch = gTextureEpoch;
+    // reG2-3D (turn 471): a font glyph starts unbuilt.
+    pData2->mFont = false;
+    pData2->mFontHd[0] = pData2->mFontHd[1] = 0;
     pTexture->field_1C_ptr = pData2;
     return pTexture;
 }
 
+// reG2-3D (turn 471): high-resolution font glyphs. REG2_3D_FONTHD: 0 off, 1 the original pixels, 2..6 a fixed
+// scale, unset: the scale follows the draw's screen magnification.
+s32 FontHdMode()
+{
+    static s32 sMode = -2;
+    if (sMode == -2)
+    {
+        const char* pEnv = getenv("REG2_3D_FONTHD");
+        sMode = pEnv ? atoi(pEnv) : -1;
+        if (sMode < 0)
+        {
+            sMode = -1;
+        }
+        else if (sMode > 6)
+        {
+            sMode = 6;
+        }
+    }
+    return sMode;
+}
+
+void CatmullWeights(f32 t, f32 w[4])
+{
+    const f32 t2 = t * t;
+    const f32 t3 = t2 * t;
+    w[0] = -0.5f * t + t2 - 0.5f * t3;
+    w[1] = 1.0f - 2.5f * t2 + 1.5f * t3;
+    w[2] = 0.5f * t + 2.0f * t2 - 1.5f * t3;
+    w[3] = -0.5f * t2 + 0.5f * t3;
+}
+
+// A glyph's pixels (256-byte rows, 8-bit palette indices) built at scale times their size: Catmull-Rom colour with
+// an anti-ringing clamp per channel, and the alpha's 0.5 crossing as a smoothstep edge (the font's own outline, its
+// edge anti-aliased rather than a block of texels or a blur). RGBA bytes in a u32, top row first.
+bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std::vector<u32>& out, s32* pOutW, s32* pOutH)
+{
+    if (!pRows || !pPal || w <= 0 || h <= 0 || scale <= 1 || scale > 8)
+    {
+        return false;
+    }
+    const s32 outW = w * scale;
+    const s32 outH = h * scale;
+    static std::vector<f32> sSrc;
+    static std::vector<f32> sRows;
+    sSrc.resize((size_t)w * h * 4);
+    sRows.resize((size_t)h * outW * 4);
+    for (s32 y = 0; y < h; y++)
+    {
+        const u8* pRow = pRows + (size_t)y * 256;
+        for (s32 x = 0; x < w; x++)
+        {
+            const u32 px = pPal[pRow[x]];
+            const f32 a = (f32)((px >> 24) & 0xFF) * (1.0f / 255.0f);
+            f32* d = &sSrc[((size_t)y * w + x) * 4];
+            d[0] = (f32)(px & 0xFF) * a;
+            d[1] = (f32)((px >> 8) & 0xFF) * a;
+            d[2] = (f32)((px >> 16) & 0xFF) * a;
+            d[3] = (f32)((px >> 24) & 0xFF);
+        }
+    }
+    for (s32 y = 0; y < h; y++)
+    {
+        const f32* pSrc = &sSrc[(size_t)y * w * 4];
+        f32* pRowOut = &sRows[(size_t)y * outW * 4];
+        for (s32 xo = 0; xo < outW; xo++)
+        {
+            const f32 pos = ((f32)xo + 0.5f) / (f32)scale - 0.5f;
+            const s32 ix = (s32)floorf(pos);
+            f32 wt[4];
+            CatmullWeights(pos - (f32)ix, wt);
+            const f32* t[4];
+            for (s32 k = 0; k < 4; k++)
+            {
+                const s32 x = ix + k - 1;
+                t[k] = pSrc + (x < 0 ? 0 : (x >= w ? w - 1 : x)) * 4;
+            }
+            f32* pDst = pRowOut + xo * 4;
+            for (s32 c = 0; c < 4; c++)
+            {
+                f32 lo = t[0][c], hi = lo;
+                for (s32 k = 1; k < 4; k++)
+                {
+                    lo = t[k][c] < lo ? t[k][c] : lo;
+                    hi = t[k][c] > hi ? t[k][c] : hi;
+                }
+                const f32 v = t[0][c] * wt[0] + t[1][c] * wt[1] + t[2][c] * wt[2] + t[3][c] * wt[3];
+                pDst[c] = v < lo ? lo : (v > hi ? hi : v);
+            }
+        }
+    }
+    f32 band = 0.5f / (f32)scale;
+    band = band < 0.07f ? 0.07f : (band > 0.16f ? 0.16f : band);
+    out.resize((size_t)outW * outH);
+    for (s32 yo = 0; yo < outH; yo++)
+    {
+        const f32 pos = ((f32)yo + 0.5f) / (f32)scale - 0.5f;
+        const s32 iy = (s32)floorf(pos);
+        f32 wt[4];
+        CatmullWeights(pos - (f32)iy, wt);
+        const f32* r[4];
+        for (s32 k = 0; k < 4; k++)
+        {
+            const s32 y = iy + k - 1;
+            r[k] = &sRows[(size_t)(y < 0 ? 0 : (y >= h ? h - 1 : y)) * outW * 4];
+        }
+        u32* pOut = &out[(size_t)yo * outW];
+        for (s32 xo = 0; xo < outW; xo++)
+        {
+            const s32 o = xo * 4;
+            f32 lo = r[0][o + 3], hi = lo;
+            for (s32 k = 1; k < 4; k++)
+            {
+                lo = r[k][o + 3] < lo ? r[k][o + 3] : lo;
+                hi = r[k][o + 3] > hi ? r[k][o + 3] : hi;
+            }
+            f32 alpha = r[0][o + 3] * wt[0] + r[1][o + 3] * wt[1] + r[2][o + 3] * wt[2] + r[3][o + 3] * wt[3];
+            alpha = alpha < lo ? lo : (alpha > hi ? hi : alpha);
+            const f32 a = alpha * (1.0f / 255.0f);
+            f32 coverage = (a - (0.5f - band)) / (2.0f * band);
+            coverage = coverage < 0.0f ? 0.0f : (coverage > 1.0f ? 1.0f : coverage);
+            coverage = coverage * coverage * (3.0f - 2.0f * coverage);
+            if (coverage <= 0.0f)
+            {
+                pOut[xo] = 0;
+                continue;
+            }
+            u32 packed = 0;
+            const f32 invA = 1.0f / (a > 1e-4f ? a : 1e-4f);
+            for (s32 c = 0; c < 3; c++)
+            {
+                f32 clo = r[0][o + c], chi = clo;
+                for (s32 k = 1; k < 4; k++)
+                {
+                    clo = r[k][o + c] < clo ? r[k][o + c] : clo;
+                    chi = r[k][o + c] > chi ? r[k][o + c] : chi;
+                }
+                f32 v = r[0][o + c] * wt[0] + r[1][o + c] * wt[1] + r[2][o + c] * wt[2] + r[3][o + c] * wt[3];
+                v = (v < clo ? clo : (v > chi ? chi : v)) * invA + 0.5f;
+                const s32 iv = v < 0.0f ? 0 : (v > 255.0f ? 255 : (s32)v);
+                packed |= (u32)iv << (8 * c);
+            }
+            const s32 ia = (s32)(coverage * 255.0f + 0.5f);
+            pOut[xo] = packed | ((u32)(ia > 255 ? 255 : ia) << 24);
+        }
+    }
+    *pOutW = outW;
+    *pOutH = outH;
+    return true;
+}
+
 // Converts on first use: the game registers textures whose pixels are only valid later (or never).
-RTexture* Resolve(STexture* pTexture, int variant)
+// reG2-3D (turn 471): wantHd is the scale a marked font glyph is wanted at for this draw (0 or 1: original pixels).
+RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
 {
     TexData* pData = Data(pTexture);
     if (!pData || !gRenderer)
@@ -260,10 +425,38 @@ RTexture* Resolve(STexture* pTexture, int variant)
         pData->mEpoch = gTextureEpoch;
         pData->mDirty[kOpaque] = pData->mDirty[kAlpha] = true;
     }
+    const s32 w = pTexture->field_E_width;
+    const s32 h = pTexture->field_10_height;
+    // reG2-3D (turn 471): a marked font glyph is built at the scale its draw wants (tight layout: the texture is the
+    // glyph itself, scaled, so RenderVerts maps the glyph's UVs 0..w onto it); a draw at its original size falls
+    // back to the slot layout.
+    if (pData->mFont && !pData->mImage && pTexture->field_14_original_pixel_data_ptr && pTexture->field_18_pPaltData && w > 0 && h > 0)
+    {
+        const s32 had = pData->mFontHd[variant];
+        const s32 want = wantHd > 1 ? wantHd : 0;
+        if (!pData->mDirty[variant] && want <= had)
+        {
+            return pData->mTex[variant];
+        }
+        const s32 scale = want > had ? want : had;
+        if (scale > 1)
+        {
+            const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[variant];
+            s32 hdW = 0;
+            s32 hdH = 0;
+            if (BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH))
+            {
+                gRenderer->UploadTexture(pData->mTex[variant], hdW, hdH, &gConvertBuffer[0], variant == kAlpha ? RMIP_ALPHA : RMIP_OPAQUE);
+                pData->mFontHd[variant] = scale;
+                pData->mDirty[variant] = false;
+                return pData->mTex[variant];
+            }
+        }
+        pData->mFontHd[variant] = 1;
+    }
+    // reG2-3D (turn 471): the original slot layout (and every texture that is not a marked font glyph).
     if (pData->mDirty[variant])
     {
-        const s32 w = pTexture->field_E_width;
-        const s32 h = pTexture->field_10_height;
         if (pData->mImage)
         {
             gRenderer->UploadTexture(pData->mTex[variant], w, h, &pData->mPixels[0], RMIP_NONE);
@@ -779,17 +972,43 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         flags |= FLAG_NO_FILTER;
     }
 
+    const int texVariant = (flags & (FLAG_BLEND_ADD | FLAG_BLEND_ALPHA | FLAG_COLOUR_KEY)) ? kAlpha : kOpaque;
+    TexData* pTexData = pTexture ? Data(pTexture) : 0;
+    const f32 texW = pTexture && pTexture->field_E_width ? (f32)pTexture->field_E_width : 1.0f;
+    const f32 texH = pTexture && pTexture->field_10_height ? (f32)pTexture->field_10_height : 1.0f;
+    // reG2-3D (turn 471): a marked font glyph is built at the scale the quad shows it (the frame's pixels per
+    // logical pixel times the quad's width over the glyph's), so the letters stay sharp on a big screen.
+    s32 wantHd = 0;
+    if (pTexData && pTexData->mFont && count == 4)
+    {
+        const s32 mode = FontHdMode();
+        if (mode >= 2)
+        {
+            wantHd = mode;
+        }
+        else if (mode < 0 && gRenderer->Options().mTextureFilter != 3)
+        {
+            const f32 quadW = fabsf(pVerts[1].x - pVerts[0].x);
+            const f32 mag = quadW * gRenderer->PixelScale() / texW;
+            if (mag > 1.05f)
+            {
+                const s32 n = (s32)ceilf(mag * 1.5f + 0.001f);
+                wantHd = n < 2 ? 2 : (n > 6 ? 6 : n);
+            }
+        }
+    }
     RTexture* pTex = pOwn;
     if (!pTex && pTexture)
     {
-        pTex = Resolve(pTexture, (flags & (FLAG_BLEND_ADD | FLAG_BLEND_ALPHA | FLAG_COLOUR_KEY)) ? kAlpha : kOpaque);
+        // reG2-3D (turn 471): the draw's variant and its high-resolution font glyph.
+        pTex = Resolve(pTexture, texVariant, wantHd);
     }
-    const f32 texW = pTexture && pTexture->field_E_width ? (f32)pTexture->field_E_width : 1.0f;
-    const f32 texH = pTexture && pTexture->field_10_height ? (f32)pTexture->field_10_height : 1.0f;
-    const bool image = pOwn || (pTexture && Data(pTexture) && Data(pTexture)->mImage);
+    const bool image = pOwn || (pTexData && pTexData->mImage);
+    const bool fontHd = !image && pTexData && pTexData->mFontHd[texVariant] > 1;
     const f32 slotScale = image ? 1.0f : 1.0f / (f32)SlotSize((s32)texW, (s32)texH);
-    const f32 scaleU = image ? 1.0f / texW : slotScale;
-    const f32 scaleV = image ? 1.0f / texH : slotScale;
+    // reG2-3D (turn 471): a high-resolution glyph's texture is the glyph itself, so its UVs span 0..texW / 0..texH.
+    const f32 scaleU = (image || fontHd) ? 1.0f / texW : slotScale;
+    const f32 scaleV = (image || fontHd) ? 1.0f / texH : slotScale;
 
     if (flags & FLAG_FIT_TO_TEXTURE)
     {
@@ -949,6 +1168,11 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         state |= RS_BLEND_ALPHA;
     }
     if (!(flags & FLAG_NO_FILTER))
+    {
+        state |= RS_FILTER_LINEAR;
+    }
+    // reG2-3D (turn 471): a high-resolution glyph is sampled with filtering (its edges are already anti-aliased).
+    if (fontHd)
     {
         state |= RS_FILTER_LINEAR;
     }
@@ -1891,6 +2115,17 @@ void port_PreloadTexture(STexture* pTexture)
     gPreload.push_back(pTexture);
 }
 
+// reG2-3D (turn 471): marks a style font glyph's texture for the high-resolution build (Source/TextureCache.cpp,
+// port/src/glyphs.cpp; the glyph is built in Resolve at the scale its draw shows it).
+void port_MarkFontTexture(STexture* pTexture)
+{
+    TexData* pData = Data(pTexture);
+    if (pData)
+    {
+        pData->mFont = true;
+    }
+}
+
 // Quads of a particle texture uploaded from pRgba (RGBA8, top row first) the first time and again when its version
 // changes: per quad, four corners of
 // x, y (screen), u, v and the world position x, y, z in blocks; a colour (ARGB) each. Alpha blended in that colour,
@@ -1992,6 +2227,16 @@ static s32 DrawTileImpl(u32 flags, STexture* pTexture, Vert* pData, s32 diffuseC
     }
 
     RenderVerts(drawFlags, pTexture, pData, 4, (u32)diffuseColour & 0xFF);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the map's own tile faces (MapRenderer draws them with gTileVerts,
+    // its world corners in gTileVerts[4..7]) — a lit sign texture lights the street from the next frame on.
+    if (pData == gTileVerts)
+    {
+        const f32 world[4][3] = {{pData[4].x, pData[4].y, pData[4].z},
+                                 {pData[5].x, pData[5].y, pData[5].z},
+                                 {pData[6].x, pData[6].y, pData[6].z},
+                                 {pData[7].x, pData[7].y, pData[7].z}};
+        PortLights::NeonTileFace(pTexture, world);
+    }
     return 0;
 }
 

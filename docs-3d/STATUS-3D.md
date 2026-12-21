@@ -16248,3 +16248,37 @@ through the CPU (the shared-frame hand-off, turn 321, is built but samples empty
 `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with the queried modifier), pipeline frames (the readback is 2.0 ms
 and the two submits are each waited on), and batch opaque shadow-pass batches (one descriptor bind instead of
 one per batch).
+
+## Turn 471 — high-resolution font glyphs: every printed letter built from its own pixels at the screen's scale
+
+The user asked which font the game uses and to make all text in the game as sharp and readable as possible. The
+text is the styles' 8-bit bitmap fonts (`fstyle.sty` 14 fonts in the frontend; `bil/ste/wil.sty` 7 fonts in the
+level) — e.g. `fstyle.sty` font 4/5 (main menu, 22 px cells, 11 px ink), the in-game HUD/small fonts of `bil.sty`
+(font 1 25 px, font 2 30 px, font 5 32 px, font 6 42 px) and the 64 px message font (font 0). At 2560x1440 the UI
+scale is 3 (the frontend renders 640x480 logical at 2x), so every glyph was magnified 2-3x: in game `DrawString`'s
+0x20000 flag (which `gbh_api.cpp` reads as `FLAG_NO_FILTER`) gave hard 3x3 blocks, while the frontend's
+`SmoothSample` only softened the edges of the native pixels.
+
+- **Marking** (`port/renderer/gbh_api.cpp` `TexData::mFont`, `port_MarkFontTexture`): `Source/TextureCache.cpp`
+  `PortMarkFontGlyph` marks the style font glyph textures in both `mSpriteTextures` (default palette, index minus
+  `mSpriteBase2->mFont`) and `mFontRemapTextures` (`font_7` remap set; `font_base` ranges skip the kanji placeholder
+  fonts), and `port/src/glyphs.cpp` marks the letters `PortGlyphs` builds at run time.
+- **Scale and build** (`RenderVerts` / `Resolve` / `BuildHdGlyph`, `gbh_api.cpp`): a marked glyph's magnification
+  is `quadW * PixelScale() / texW` (`quadW` = glyph quad width in logical pixels; new `IRenderer::PixelScale()`,
+  `GLRenderer` returns `TargetHeight / LogicalHeight`) and the glyph is built at `N = clamp(ceil(mag * 1.5), 2, 6)`.
+  `BuildHdGlyph` runs a Catmull-Rom cubic on premultiplied palette colours with a per-channel anti-ringing clamp,
+  interpolates alpha the same way and maps its 0.5 contour through a smoothstep band (`0.5 / N`, clamped
+  0.07..0.16) so the silhouette is the font's own outline with an anti-aliased edge. The texture is uploaded tight
+  at `w*N x h*N`; `RenderVerts` then normalises UVs by `1/texW`, `1/texH` and forces `RS_FILTER_LINEAR` (the frontend's
+  `SmoothSample` path early-returns its bilinear sample once the texels are denser than the screen). A draw at the
+  original size keeps the native slot layout.
+- **Switch**: `REG2_3D_FONTHD` — unset: automatic (off for the PIXELATED texture filter), `0` off, `1` original
+  pixels, `2..6` fixed glyph scale.
+
+**Measured** (hidden runs, 2560x1440, GL): HUD clock/money (`16:09`, `$00000000`) go from 3 px hard blocks to
+anti-aliased strokes (old vs new crops compared), pause menu tabs and the OPTIONS page ("GRAPHICS DISPLAY SOUND
+CONTROLS WEATHER ADVANCED EXPLOSIONS") sharp and smooth, frontend main menu (`PLAY OPTIONS MULTIPLAYER BETA QUIT`,
+`REG2 0.1.0-DEV`) anti-aliased (9189 changed pixels in the menu text area against `REG2_3D_FONTHD=0`; before the
+default-palette set was marked only the BETA tag changed, 677 px — the menu text uses `mSpriteTextures`);
+in-game fps 91-94 at 1440p (no measurable change). `tools/build3d.sh --target gta2` builds; `upstream_report.py
+--check` clean.

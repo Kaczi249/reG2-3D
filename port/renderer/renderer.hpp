@@ -109,6 +109,8 @@ class IRenderer
     virtual void SetClipRect(f32 left, f32 top, f32 right, f32 bottom) = 0;
 
     virtual const RenderOptions& Options() const = 0;
+    // reG2-3D (turn 471): the output's pixels per logical frame pixel, for the font glyphs built at a draw's scale.
+    virtual f32 PixelScale() const { return 1.0f; }
     // Lights for per pixel lighting; ambient red, green and blue in 0..255 units as gbh_SetAmbient stores it,
     // and how far it takes on the unlit colour (gbh_api.cpp's Ambient).
     virtual void SetLights(const RLight* pLights, s32 count, const f32* pAmbient, f32 unlitAmbient) = 0;

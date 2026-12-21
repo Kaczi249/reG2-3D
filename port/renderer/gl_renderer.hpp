@@ -99,6 +99,8 @@ class GLRenderer : public IRenderer
     // size itself with GTA2GL_NATIVE=0.
     s32 TargetWidth() const { return mTargetW; }
     s32 TargetHeight() const { return mTargetH; }
+    // reG2-3D (turn 471): the output's pixels per logical frame pixel (the font HD scale).
+    f32 PixelScale() const override { return mLogicalH > 0 ? static_cast<f32>(mTargetH) / static_cast<f32>(mLogicalH) : 1.0f; }
 
     // Rectangle in logical pixels, right/bottom exclusive. Empty rect means everything.
     void Clear(u8 r, u8 g, u8 b, s32 left, s32 top, s32 right, s32 bottom);

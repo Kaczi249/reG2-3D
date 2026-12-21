@@ -4,6 +4,8 @@
 #include "gbh_graphics.hpp"
 #include "glyph_compose.hpp"
 #include "glyph_paint.hpp"
+// reG2-3D (turn 471): the built letters draw with the font's high-resolution glyphs (port/renderer/gbh_api.cpp).
+void port_MarkFontTexture(STexture* pTexture);
 #include "gtx_0x106C.hpp"
 #include "crt_stubs.hpp"
 #include "memory.hpp"
@@ -225,6 +227,11 @@ STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 pa
             {
                 const u16 palette = gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::font_remaps_8, r - 1));
                 ppTextures[i * perLetter + r] = pgbh_RegisterTexture(sprite.mWidth, sprite.mHeight, sprite.mpData, palette, 1);
+            }
+            // reG2-3D (turn 471): a letter built at run time is a font glyph like the style's own.
+            for (s32 r = 0; r < perLetter; r++)
+            {
+                port_MarkFontTexture(ppTextures[i * perLetter + r]);
             }
         }
         crt::free(set.mpTextures);

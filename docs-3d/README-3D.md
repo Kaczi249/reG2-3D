@@ -143,6 +143,32 @@ to get in (`GoingToEnterCar`) does not turn. `AimFrom()` falls back to `ClassicP
 `port_TwinStickAims`) and `FreeAim()` includes it, so the machine guns fire along the facing rather than on the
 original's lock on a nearby ped, exactly as TWIN STICK does.
 
+### High-resolution font glyphs (turn 471)
+
+The game's text is drawn from the styles' 8-bit bitmap fonts (`fstyle.sty` 14 fonts in the frontend, the level's
+`bil/ste/wil.sty` 7 fonts in game): 11-64 px glyphs magnified 2-3x on a 1080p-1440p screen, which used to show as
+blocks of texels (in game the text carries the 0x20000 flag, which the port's `gbh_api.cpp` maps to
+`FLAG_NO_FILTER`; the frontend's `SmoothSample` only softened the edges of the native glyph). Every font glyph the
+game draws now gets a copy built from its own pixels at the scale the draw shows it on screen
+(`port/renderer/gbh_api.cpp`):
+
+- **Marking**: `Source/TextureCache.cpp` `PortMarkFontGlyph` calls `port_MarkFontTexture` for the style font glyph
+  textures (both the default-palette copies and the `font_remaps_8` remap set; the kanji fonts' placeholders are
+  skipped — `KanjiFont` writes their pixels at each use), and `port/src/glyphs.cpp` marks the letters `PortGlyphs`
+  builds at run time. The texture keeps a `mFont` flag and the scale each palette variant was built at.
+- **Scale**: in `RenderVerts`, a marked glyph's draw magnification is `quadW * PixelScale / texW` (logical quad
+  width times the output's pixels per logical pixel — `IRenderer::PixelScale()`, the `GLRenderer`'s
+  `TargetHeight / LogicalHeight`), and the glyph is built at `N = clamp(ceil(mag * 1.5), 2, 6)`; `Resolve` builds
+  it on the first draw that wants it (and rebuilds when a bigger draw asks for more).
+- **Build** (`BuildHdGlyph`): Catmull-Rom cubic on the premultiplied palette colours with each channel clamped to its
+  four taps (no ringing at hard edges), the alpha interpolated the same way and its 0.5 contour mapped through a
+  smoothstep band (`0.5 / N`, clamped 0.07..0.16) — the font's own outline with an anti-aliased edge. The texture
+  is uploaded tight at `w*N x h*N`, so `RenderVerts` maps the glyph's UVs `0..w`/`0..h` at `1/texW`/`1/texH` and
+  forces `RS_FILTER_LINEAR` (the high-resolution glyph is sampled with filtering in game and in the frontend's
+  smooth magnification path alike).
+- **Switch**: `REG2_3D_FONTHD` — unset: automatic (the draw's magnification, off for the PIXELATED texture filter and
+  at 1:1 output), `0`: off (original pixels), `1`: original pixels (no marking), `2..6`: a fixed glyph scale.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world

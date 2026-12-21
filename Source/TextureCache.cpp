@@ -8,6 +8,32 @@
 #include "memory.hpp"
 #if defined(GTA2_PORT)
 #include "../port/src/player_looks.hpp"
+// reG2-3D (turn 471): the renderer builds the style font glyphs at the draw's screen scale (port/renderer/gbh_api.cpp).
+void port_MarkFontTexture(STexture* pTexture);
+// MarkGlyph: rel_idx is the glyph's index in the style's font sprite table; the kanji fonts' placeholders are not
+// marked (KanjiFont writes their pixels at each use).
+static void PortMarkFontGlyph(STexture* pTexture, s32 rel_idx)
+{
+    if (!gGtx_0x106C || !gGtx_0x106C->mFontBase || rel_idx < 0)
+    {
+        return;
+    }
+    const font_base* pBase = gGtx_0x106C->mFontBase;
+    const s32 fontCount = pBase->mFontCount;
+    for (s32 font = 0; font < fontCount; font++)
+    {
+        const s32 begin = pBase->mBase[font];
+        const s32 end = font + 1 < fontCount ? pBase->mBase[font + 1] : gGtx_0x106C->mFontBaseTotal;
+        if (rel_idx >= begin && rel_idx < end)
+        {
+            if (font != gKanjiSmallFont && font != gKanjiLargeFont)
+            {
+                port_MarkFontTexture(pTexture);
+            }
+            return;
+        }
+    }
+}
 #endif
 
 DEFINE_GLOBAL(TextureCache*, gTextureCache_15D8, 0x705064);
@@ -46,11 +72,21 @@ void RemapTextureSet::LoadTextures()
             u16 true_pal = gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, i);
             u16 phys_pal = gGtx_0x106C->get_phys_pal(true_pal);
 
-            mpTextures[i++] = pgbh_RegisterTexture(pSpriteIndex->mWidth,
+            // reG2-3D (turn 471): the index is kept to mark the glyph below.
+            mpTextures[i] = pgbh_RegisterTexture(pSpriteIndex->mWidth,
                 pSpriteIndex->mHeight,
                 pSpriteIndex->mpData,
                 phys_pal,
                 0);
+#if defined(GTA2_PORT)
+            // reG2-3D (turn 471): the default-palette copy of a style font glyph is drawn from the same
+            // high-resolution build (i is the style's true sprite index; the font table is relative).
+            if (gGtx_0x106C->mSpriteBase2)
+            {
+                PortMarkFontGlyph(mpTextures[i], static_cast<s32>(i) - gGtx_0x106C->mSpriteBase2->mFont);
+            }
+#endif
+            i++;
         }
     }
 }
@@ -76,6 +112,13 @@ void RemapTextureSet::LoadRemappedTextures()
                 const u16 physPal = gGtx_0x106C->get_phys_pal(converted_pal_idx);
                 mpTextures[texture_idx + (pal_idx * mRemapsPerSprite)] =
                     pgbh_RegisterTexture(pSpriteIndex->mWidth, pSpriteIndex->mHeight, pSpriteIndex->mpData, physPal, 1);
+#if defined(GTA2_PORT)
+                // reG2-3D (turn 471): the font remap set's glyphs get high-resolution copies too.
+                if (mSpriteType == sprite_types_enum::font_7)
+                {
+                    PortMarkFontGlyph(mpTextures[texture_idx + (pal_idx * mRemapsPerSprite)], static_cast<s32>(pal_idx));
+                }
+#endif
 
                 sRemappedTextureCounter++;
             }

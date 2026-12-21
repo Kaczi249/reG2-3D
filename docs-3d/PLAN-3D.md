@@ -859,3 +859,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   walk skipped on VulkanOnly frames when cached, and the world batch metadata built once per bake
   (`ShotWorldBatches`); `REG2_3D_VKSHADOWNOCACHE`/`REG2_3D_VKSHADOWEACH` A/B; TPP fps 64/51/41 -> 78/67/59
   yard/street noon/night.
+- 471: high-resolution font glyphs — every style font glyph the game draws is marked (`port_MarkFontTexture`, from
+  `TextureCache.cpp` `PortMarkFontGlyph` and `port/src/glyphs.cpp`) and built from its own pixels at the draw's
+  screen magnification (`RenderVerts` `quadW * PixelScale / texW`, `Resolve` `BuildHdGlyph`: Catmull-Rom colour with
+  anti-ringing clamp + smoothstep silhouette, tight `w*N x h*N` texture, `RS_FILTER_LINEAR` forced); switch
+  `REG2_3D_FONTHD` (0 off, 1 original, 2..6 fixed); `IRenderer::PixelScale()`; HUD, pause and frontend menu text
+  sharp and anti-aliased at 1440p.
