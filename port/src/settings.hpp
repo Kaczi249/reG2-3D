@@ -121,7 +121,7 @@ enum Id
     kGroupsEnd,
 };
 
-// The settings of each options page, in their order, with their group titles. The subpages (PLAYER, EFFECTS,
+// reG2-3D: the settings of each options page, in their order, with their group titles. The subpages (PLAYER, EFFECTS,
 // WORLD, KEYBINDINGS) are opened by a row at the bottom of the page they belong to.
 extern const Id kGameSettings[];
 extern const s32 kNumGameSettings;

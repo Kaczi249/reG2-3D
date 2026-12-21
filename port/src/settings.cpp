@@ -54,7 +54,7 @@ namespace PortSettings
 // reG2-3D: the options are grouped into six top-level pages (GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS)
 // with the PLAYER, EFFECTS, WORLD and KEYBINDINGS subpages. The GAME page holds the general rules, saves and
 // difficulty; the subpage rows are added by the menu.
-// No DAY-NIGHT CYCLE without SDL: its settings would stay greyed.
+// reG2-3D: no DAY-NIGHT CYCLE without SDL: its settings would stay greyed.
 const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores,
 #if defined(GTA2_UPDATE_CHECK)
                             kUpdateCheck,
@@ -74,9 +74,10 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
                                 kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
-// On the web the page owns full screen, there are no display modes, the frames follow the browser's and
+// reG2-3D: on the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound. The DISPLAY page holds SCREEN and HUD; the camera options are on the CAMERA page.
 #if defined(__EMSCRIPTEN__)
+// reG2-3D: the DISPLAY page's SCREEN and HUD groups, also on the web
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
                                kHudGroup, kHudScale, kHudStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
@@ -87,6 +88,7 @@ const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, 
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
+// reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
@@ -108,6 +110,7 @@ const s32 kNumEffectsSettings = sizeof(kEffectsSettings) / sizeof(kEffectsSettin
 // (fog from the game's cloud sprites, port/src/weather.cpp)
 const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)
+                             // reG2-3D: the cycle settings need SDL; 3D VIEW lives on the CAMERA page
                              kDayLength, kStartTime, kClock,
 #endif
                              kWeatherGroup, kWeather, kWeatherMode, kFogStrength};
@@ -128,6 +131,7 @@ const s32 kNumSoundSettings = sizeof(kSoundSettings) / sizeof(kSoundSettings[0])
 
 namespace
 {
+// reG2-3D: TIME OF DAY (the old LIGHTING row) and MODERN LIGHTING (the old SHADERS row; PIXEL LIGHTING merged into it)
 const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", L"TEXT SPEED", L"LANGUAGE",
                                        L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
@@ -1393,6 +1397,7 @@ const s32 kEnhancedMsaa = 4;
 const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}},        {kShaders3D, {0, 1}},
                                      {kTextureFilter, {0, 2}}, {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
                                      {kHeadlights, {0, 1}},    {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
+                                     // reG2-3D: BLOOD merged (CLASSIC ORIGINAL, ENHANCED FULL)
                                      {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}};
 const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
 
@@ -1425,6 +1430,7 @@ bool OtherPresetValuesEnhanced()
 {
     for (s32 i = 0; i < kNumPresetValues; i++)
     {
+        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other additions
         if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
         {
             return false;
@@ -2282,6 +2288,7 @@ bool GunEffects()
 
 bool BloodEffects()
 {
+    // reG2-3D: FULL blood is the merged BLOOD option's level 2 (with BLOOD EFFECTS)
     return BloodLevel() == 2;
 }
 
@@ -2919,6 +2926,7 @@ void Change(Id id, s32 delta)
             break;
         default:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
+            // reG2-3D: BLOOD has its own case now; only EXPLODING SCORES needs the refresh here
             if (id == kExplodingScores)
             {
                 Init_FrameRateLightingAndExplodingScores();

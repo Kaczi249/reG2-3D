@@ -275,8 +275,8 @@ struct KeyName
 std::vector<KeyName> sKeyNames;
 u32 sKeyNamesGeneration;
 
-// A page of settings, each group's title over its first one, then the subpage rows (link1, link2; -1 none) and BACK.
-// A group without settings shows nothing.
+// reG2-3D: a page of settings, each group's title over its first one, then the subpage rows (link1, link2; -1 none)
+// and BACK. A group without settings shows nothing.
 s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link1 = -1, s32 link2 = -1)
 {
     s32 n = 0;
@@ -437,6 +437,7 @@ s32 Items(Page page, Item* pItems)
             for (s32 i = 0; i < kNumOptionPages; i++)
             {
                 const s32 page = kOptionPages[i];
+                // reG2-3D: no GAME page in a network game
                 if (sNetwork && page == kGamePage)
                 {
                     continue;
@@ -465,6 +466,7 @@ s32 Items(Page page, Item* pItems)
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
         case kSoundPage:
             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
+        // reG2-3D: the EXPLOSIONS and WEATHER pages are the EFFECTS and WORLD subpages now
         case kStatsPage:
         case kTranscriptPage:
         case kPlayersPage:
@@ -3088,6 +3090,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         hints = touch ? mapTouch : (pad ? mapPad : mapKeyboard);
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
+    // reG2-3D: the options pages and their subpages use the options hints
     else if (sPage >= kGamePage && sPage <= kKeyBindingsPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
