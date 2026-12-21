@@ -581,3 +581,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   between/over the beams (`hull_section`), TYRE road wheels with RIM hubs on them, skirts on the hull's own flank,
   turret frustum and fittings placed off the cone (`cone_r`), deck plates/exhausts on the hull's own rings (normal
   lift); 83 rebuilt, carcheck 83/0, overhangs 7/83; fleet crossings 12.5k→11.1k.
+- 412: every TPP shot along the crosshair — `Ped::ManageWeapon`'s `mAimAngle` via `ShotAngle` (rocket, throws,
+  electro-baton, target-hit branches), `shocker` cone/arc, smg muzzle offset, `car_smg` direction, turret sprite
+  angle written same tick in `AimTurret`, TPP body facing prioritises aim over move while shooting, ShotLead/flash
+  along the shot.

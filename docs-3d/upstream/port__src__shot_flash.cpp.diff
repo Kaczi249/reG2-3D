@@ -1,5 +1,5 @@
 diff --git a/port/src/shot_flash.cpp b/port/src/shot_flash.cpp
-index 3580a4604..e95f6e734 100644
+index 3580a4604..d694fa218 100644
 --- a/port/src/shot_flash.cpp
 +++ b/port/src/shot_flash.cpp
 @@ -4,6 +4,11 @@
@@ -14,7 +14,7 @@ index 3580a4604..e95f6e734 100644
  
  namespace PortShotFlash
  {
-@@ -102,10 +107,38 @@ void DrawLayer(s32 layer)
+@@ -102,10 +107,39 @@ void DrawLayer(s32 layer)
      for (s32 i = 0; i < sNumFlashes; i++)
      {
          const Flash& f = sFlashes[i];
@@ -40,7 +40,8 @@ index 3580a4604..e95f6e734 100644
 +                continue;
 +            }
 +            Fix16_Point offset(Fix16(-0x333, 0), pChar->mFlagsBf.bReverseVelocity ? Fix16(0x1999, 0) : Fix16(0x1333, 0));
-+            offset.RotateByAngle(pShooter->mRotation);
++            // reG2-3D (docs-3d/UPSTREAM-3D.md): the flash sits at the muzzle along the shot (the crosshair in 3D)
++            offset.RotateByAngle(PortTwinStick::ShotAngle(pChar->mpPed, pShooter->mRotation));
 +            offset = offset.Add(PortTwinStick::ShotLead(pChar));
 +            const f32 t = static_cast<f32>(sub - 1) * 0.5f;
 +            const f32 s = 0.20f + 0.14f * t;

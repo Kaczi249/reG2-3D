@@ -13601,3 +13601,42 @@ materials, no renderer change).
   1 455, `car_bumper/car_lamp` 1 166, `car_glass/car_paint` 1 155 (beetle rear screen 235 on `car_038`, train cab
   156 on `car_060`), `car_chrome/car_paint` 1 044, `car_bumper/car_trim` 828.
 
+
+## Turn 412 — every TPP shot leaves along the crosshair, the same tick
+
+- **What was wrong.** Turn 265 (and the turret follow-up, turn 269) fixed only the four on-foot fire sites that read
+  `GetRotation()` (`pistol`, `smg`, `shotgun`, `flamethrower`) and the roof-turret offset. Every other player shot
+  still took the **body's** aiming angle: `Weapon::rocket`, `Weapon::throwable` (molotov/grenade), `Weapon::electro_baton`
+  and the target-hit branches read `Ped::GetAimAngle()`, which `Ped::ManageWeapon` sets from the sprite's rotation
+  every tick — one tick old, and after a camera swing the body has not turned at all when the first round leaves
+  (measured: yaw 1.5 rad = 343.8 Ang16 units, body 0, rocket `rot 0` — 86° off the crosshair). `Ped::ManageWeapon`
+  only turns the body while attacking, and `PedControls` (`port/src/twin_stick.cpp`) prioritised `moving` over
+  `aiming`, so the body/gun pointed along the walk direction while shooting on the move; `Weapon::shocker` used the
+  body rotation for the shock cone and arc start; `Weapon::smg` rotated its muzzle offset with the old body angle;
+  `Weapon::car_smg` fired along the car heading; and `AimTurret` wrote the turret's `mOffsetRot` while the fire sites
+  read `mpSprite->mRotation`, which the car service refreshes **after** the peds fire — a one-tick stale turret angle.
+- **The fix.**
+  - `port/src/twin_stick.cpp` `ShotAngle`: applies to the controlled player (`PlayerPed()`) on foot **and** at a
+    car gun; `FreeAimAngle` still returns the camera yaw only in `TppActive()`.
+  - `Source/Ped.cpp` `ManageWeapon`: the player's `mAimAngle` is `PortTwinStick::ShotAngle(this, mAimAngle)` in TPP,
+    so `rocket`, `throwable`, `electro_baton` and the `mbTargetHit` branches of `pistol`/`smg` leave along the view.
+  - `Source/Weapon.cpp`: `shocker` and `ChainShockTargets` centre the cone/arc start on `ShotAngle`; `smg`'s muzzle
+    offset rotates by `ShotAngle`; `car_smg` fires both guns along `ShotAngle` (muzzle positions stay on the car).
+  - `port/src/twin_stick.cpp` `PedControls`: in TPP `aiming` now takes priority over `moving` for the body facing
+    (`aiming ? tppFacing : (moving ? move : rotation)`), so the gun faces the crosshair while strafing/backpedalling
+    too; the legs still follow `sMove` (`DrawLegs`). `ShotLead` and the TPP muzzle flash (`port/src/shot_flash.cpp`)
+    measure the lead/offset along the shot angle.
+  - `port/src/twin_stick.cpp` `AimTurret`: writes the turret sprite's angle alongside the offset
+    (`pTurret->mpSprite->set_ang_lazy(carRotation + mOffsetRot)`), so the tank/gun jeep/water cannon round leaves
+    along the crosshair in the same tick instead of the car service's next refresh.
+  - All new code in `Source/` carries `#if defined(GTA2_PORT)` guards (upstream decompilation build keeps the
+    original body-rotation paths) and `reG2-3D` ledger markers.
+- **Measured** (hidden Linux run, API 4599, `REG2_3D_SHOTDBG` during the test, then removed):
+  - rocket at yaw 1.5 rad, body 0: before `rot 0`, after `rot 343 camAng 343.8 body 0 aim 343`;
+  - smg at the same yaw: before the spawn offset rotated by body 0 `(44.47, 102.12)`, after `(44.62, 102.04)` =
+    0.124 cells along the camera direction and `rot 343`;
+  - pistol with the test spin (`REG2_3D_SPIN=0.03`): shot `rot 8` against the drawn camera `8.1` in the fire frame
+    (unchanged — the smoothed view and the shot use the same `CameraYaw()`);
+  - final build smoke run (`REG2_3D_GIVEWEAPON=2`, `REG2_3D_SPIN=0.02`): TPP 81-144 fps, no errors, exit via API.
+- **Open**: the turret-vehicle fix (`AimTurret` same-tick sprite angle) is code-level: the starting district has no
+  tank/gun jeep and there is still no `REG2_3D_TESTDRIVECAR`-style hook to measure it in game.

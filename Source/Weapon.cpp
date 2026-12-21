@@ -550,7 +550,12 @@ void Weapon::smg()
             point.x = -kFpPoint03;
             point.y = kFpPoint1_706CF0 + kFpPoint02;
 
+#if defined(GTA2_PORT)
+            // reG2-3D: in the 3D view the gun offset follows the crosshair, not the lagging body facing
+            point.RotateByAngle(PortTwinStick::ShotAngle(mpPed, mpPed->mGameObject->mSpritePtr->mRotation));
+#else // reG2-3D: upstream build keeps the body's rotation
             point.RotateByAngle(mpPed->mGameObject->mSpritePtr->mRotation);
+#endif
 
 #if defined(GTA2_PORT)
             // Port: TWIN STICK, only the walk toward the aim leads (ShotLead): the bullet leaves the gun.
@@ -1223,7 +1228,12 @@ void Weapon::ChainShockTargets(u8 chain_depth, Sprite* pSprite, Ang16 target_ang
     rect.SetBounds(left, right, top, bottom);
     rect.SetHiLowZ(pSprite->mZpos - kFpOne_706EBC, pSprite->mZpos + kFpOne_706EBC);
 
+#if defined(GTA2_PORT)
+    // reG2-3D: the arc leaves the gun pointing along the crosshair
+    sElectroShooterRotation = PortTwinStick::ShotAngle(mpPed, mpPed->mGameObject->mSpritePtr->mRotation);
+#else // reG2-3D: upstream build keeps the body's rotation
     sElectroShooterRotation = mpPed->mGameObject->mSpritePtr->mRotation;
+#endif
     // The original copies the returned point through the return pointer, as a struct assignment
     reinterpret_cast<Fix16_Point&>(sElectroShooterVelocity) = mpPed->GetVelocityVector();
 
@@ -1354,9 +1364,14 @@ void Weapon::shocker()
 {
     gWeapon_8->mHitSprites.ClearList();
 
+    // reG2-3D: in the 3D view the shock cone is centred on the crosshair, not the lagging body facing
     ChainShockTargets(0,
                this->mpPed->mGameObject->mSpritePtr,
+#if defined(GTA2_PORT)
+               PortTwinStick::ShotAngle(mpPed, this->mpPed->mGameObject->mSpritePtr->mRotation));
+#else // reG2-3D: upstream build keeps the body's rotation
                this->mpPed->mGameObject->mSpritePtr->mRotation);
+#endif
     Ped* pPed = this->mpPed;
     if (pPed->mPlayer)
     {
@@ -1809,6 +1824,10 @@ void Weapon::car_smg()
 
         Sprite* pCarSprite = mCar->mCarSprite;
         sprite_ang = mCar->mCarSprite->mRotation;
+#if defined(GTA2_PORT)
+        // reG2-3D: in the 3D view the car guns fire along the crosshair, not the car's own heading
+        const Ang16 shot_ang = PortTwinStick::ShotAngle(mpPed, sprite_ang);
+#endif
 
         Fix16 gun_offset_x = kFpMinusThreeSixtyFourths + mCar->GetCarWidth() / 2;
         Fix16 gun_offset_y = kFpOne64th_706FD0 + mCar->GetCarHeight() / 2;
@@ -1830,13 +1849,21 @@ void Weapon::car_smg()
                                                    left.x,
                                                    left.y,
                                                    pCarSprite->mZpos,
+#if defined(GTA2_PORT) // reG2-3D: the crosshair, not the car heading
+                                                   shot_ang,
+#else // reG2-3D: upstream build keeps the car heading
                                                    sprite_ang,
+#endif
                                                    left_point_velocity);
             Object* pRight = spawn_bullet(objects::machine_gun_bullet_254,
                                                     right.x,
                                                     right.y,
                                                     pCarSprite->mZpos,
+#if defined(GTA2_PORT) // reG2-3D: the crosshair, not the car heading
+                                                    shot_ang,
+#else // reG2-3D: upstream build keeps the car heading
                                                     sprite_ang,
+#endif
                                                     right_point_velocity);
             if ((pLeft || pRight) && mpPed->PedTypeIs(ped_type::player_2))
             {
@@ -1856,12 +1883,19 @@ void Weapon::car_smg()
         else
         {
             Ang16 tmp = sprite_ang;
+#if defined(GTA2_PORT) // reG2-3D: the crosshair, not the car heading
+            tmp = shot_ang;
+#endif
             spawn_bullet(objects::invisible_bullet_154, left.x, left.y, pCarSprite->mZpos, tmp, left_point_velocity);
             spawn_bullet(objects::invisible_bullet_154,
                          right.x,
                          right.y,
                          pCarSprite->mZpos,
+#if defined(GTA2_PORT) // reG2-3D: the crosshair, not the car heading
+                         shot_ang,
+#else // reG2-3D: upstream build keeps the car heading
                          sprite_ang,
+#endif
                          right_point_velocity);
             mReloadTimer = 1;
         }

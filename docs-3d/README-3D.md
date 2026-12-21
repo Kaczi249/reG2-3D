@@ -2663,7 +2663,10 @@ Crosshair and controls:
 
 - in TPP **the crosshair is always at the centre of the screen** (`DrawReticle` takes `mScreenPxCenterX/Y`), and the mouse rotates
   **the camera and the character**: `Aim()` in 3D mode sets the aim to the camera direction (`PortFrame3D::CameraYaw()`), so
-  the game itself turns the hero towards it — shots go where the crosshair points;
+  the game itself turns the hero towards it — **every player shot leaves along the crosshair** (pistol, SMG, shotgun,
+  flamethrower, dual pistol, rocket, thrown weapons, electro-baton, shocker; `car_smg` and the roof guns of the tank,
+  fire truck and gun jeep too), also while the body is still turning or the character is strafing, and the body faces
+  the crosshair while attacking (the legs still follow the move);
 - movement keys in TPP are read in the **camera** frame (W = where the camera looks, S = backward, A/D = strafe),
   not the screen's; the body in TPP always turns to `CameraYaw()` — `A`/`D` do not rotate the character or the camera
   (`twin_stick.cpp`: the rotation target is the camera heading, not the movement direction; `frame3d.cpp` no longer rotates `sYaw` with

@@ -1,5 +1,5 @@
 diff --git a/Source/Ped.cpp b/Source/Ped.cpp
-index 4b585956e..ff237de96 100644
+index 4b585956e..65ee59132 100644
 --- a/Source/Ped.cpp
 +++ b/Source/Ped.cpp
 @@ -1596,7 +1596,9 @@ Ang16 Ped::ComputeAimAngle()
@@ -13,3 +13,15 @@ index 4b585956e..ff237de96 100644
          }
  #endif
          Ped* best = gThreateningPedsList.FindClosestPedInViewCone(this->mCam.x,
+@@ -11337,6 +11339,11 @@ void Ped::ManageWeapon()
+         if (mGameObject)
+         {
+             mAimAngle = mGameObject->mSpritePtr->mRotation;
++#if defined(GTA2_PORT)
++            // reG2-3D: in the 3D view the aim angle is the crosshair's, so the weapons that read GetAimAngle()
++            // (rocket, thrown, shocker, the target-hit branches) leave along the view instead of the lagging body.
++            mAimAngle = PortTwinStick::ShotAngle(this, mAimAngle);
++#endif
+         }
+     }
+ #if defined(GTA2_PORT)

@@ -721,9 +721,10 @@ void PedControls(Player* pPlayer, Ped* pPed)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): in the 3D view the keys are read in the camera's own frame (W walks where the
     // camera looks, A and D to either side), and the body turns to face where he is walking — so dragging the mouse
     // while he walks swings the camera round him instead of spinning the both of them together. Standing still with
-    // nothing pressed he keeps the facing he has, so the mouse orbits the camera right round him; only an attack
-    // turns him to the crosshair (the camera's own direction), so the shots still follow it.
-    const s32 facing = tpp ? (moving ? move : (aiming ? tppFacing : rotation)) : (aiming ? sAim : move);
+    // nothing pressed he keeps the facing he has, so the mouse orbits the camera right round him; an attack (aiming
+    // or charging a throw) turns him to the crosshair (the camera's own direction) also while he moves, so the gun
+    // and every shot stay on the crosshair; the legs still follow the move (sMove / DrawLegs), a strafe.
+    const s32 facing = tpp ? (aiming ? tppFacing : (moving ? move : rotation)) : (aiming ? sAim : move);
     s32 turn = aiming || moving || tpp ? Diff(facing, rotation) : 0;
     turn = sMouse || tpp ? turn : (turn > kTurnStep ? kTurnStep : (turn < -kTurnStep ? -kTurnStep : turn));
     const bool jumping = pChar->GetCharState() == Char_B4_state::Jumping_15;
@@ -784,8 +785,10 @@ Fix16_Point ShotLead(const Char* pChar)
     Fix16_Point lead(pChar->mVelocityVector.x, pChar->mVelocityVector.y);
     if (pChar->mpPed && pChar->mpPed == OnFootPed())
     {
-        const Fix16 sin = Ang16::sine(pChar->mSpritePtr->mRotation);
-        const Fix16 cos = Ang16::cosine(pChar->mSpritePtr->mRotation);
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the lead is measured along the shot (the crosshair in the 3D view)
+        const Ang16 aim = ShotAngle(pChar->mpPed, pChar->mSpritePtr->mRotation);
+        const Fix16 sin = Ang16::sine(aim);
+        const Fix16 cos = Ang16::cosine(aim);
         Fix16 along = lead.x * sin + lead.y * cos;
         along = along.mValue > 0 ? along : Fix16(0);
         lead.SetXY(along * sin, along * cos);
@@ -917,6 +920,10 @@ void AimTurret(Car* pCar)
         if (PortFrame3D::TppActive())
         {
             pTurret->mOffsetRot = Ang16(aim);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): the fire sites read the turret sprite's own mRotation (Weapon.cpp),
+            // which the car service refreshes after the peds fire — write it here too, so the round leaves along
+            // the crosshair the tick it moves.
+            pTurret->mpSprite->set_ang_lazy(pCar->mCarSprite->mRotation + pTurret->mOffsetRot);
         }
         else
         {
@@ -947,7 +954,7 @@ Ang16 FreeAimAngle(Ang16 facing)
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's shots and its crosshair
 Ang16 ShotAngle(const Ped* pPed, Ang16 bodyRotation)
 {
-    return pPed == OnFootPed() ? FreeAimAngle(bodyRotation) : bodyRotation;
+    return pPed == PlayerPed() ? FreeAimAngle(bodyRotation) : bodyRotation;
 }
 
 bool FreeAim(const Ped* pPed)

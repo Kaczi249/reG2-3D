@@ -127,7 +127,8 @@ void DrawLayer(s32 layer)
                 continue;
             }
             Fix16_Point offset(Fix16(-0x333, 0), pChar->mFlagsBf.bReverseVelocity ? Fix16(0x1999, 0) : Fix16(0x1333, 0));
-            offset.RotateByAngle(pShooter->mRotation);
+            // reG2-3D (docs-3d/UPSTREAM-3D.md): the flash sits at the muzzle along the shot (the crosshair in 3D)
+            offset.RotateByAngle(PortTwinStick::ShotAngle(pChar->mpPed, pShooter->mRotation));
             offset = offset.Add(PortTwinStick::ShotLead(pChar));
             const f32 t = static_cast<f32>(sub - 1) * 0.5f;
             const f32 s = 0.20f + 0.14f * t;

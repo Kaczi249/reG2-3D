@@ -11339,6 +11339,11 @@ void Ped::ManageWeapon()
         if (mGameObject)
         {
             mAimAngle = mGameObject->mSpritePtr->mRotation;
+#if defined(GTA2_PORT)
+            // reG2-3D: in the 3D view the aim angle is the crosshair's, so the weapons that read GetAimAngle()
+            // (rocket, thrown, shocker, the target-hit branches) leave along the view instead of the lagging body.
+            mAimAngle = PortTwinStick::ShotAngle(this, mAimAngle);
+#endif
         }
     }
 #if defined(GTA2_PORT)
