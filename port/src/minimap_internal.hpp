@@ -49,6 +49,10 @@ enum Slot
     kBeadSlot,      // a lamp's cap, grey to tint
     kBeadShineSlot, // its highlight
     kBeadRimSlot,   // its bronze ring, as the respect meters' rims
+    // reG2-3D: the GTA San Andreas style HUD's digits and dollar (port/src/hud_sa.cpp), recoloured white and green
+    // from user sprites 158 and 16.
+    kHudDigitsWhiteSlot,
+    kHudDigitsGreenSlot,
     kNumSlots,
 };
 

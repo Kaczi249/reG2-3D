@@ -1,6 +1,6 @@
-// The GTA San Andreas style HUD (HUD STYLE: NEW): the clock, cash, wanted level, health and armor bars, the weapon
-// with its ammo, the lives and the multiplier in the top right, and the area and car names in the bottom right, all
-// built from the game's own fonts and sprites (hud_sa.hpp). The radar stays the game's own (MINIMAP, MINIMAP STYLE).
+// The GTA San Andreas style HUD (HUD STYLE: NEW), after gennariarmando/classic-hud's SA layout: the weapon frame and
+// its ammo to the left of the clock, the clock, the armor and health bars and the green cash in the top right corner,
+// built from the game's own sprites and digit art (hud_sa.hpp). The radar stays the game's own.
 #include "hud_sa.hpp"
 
 #if defined(GTA2_PORT)
@@ -15,9 +15,10 @@
 #include "Ped.hpp"
 #include "Player.hpp"
 #include "RollingDigitCounter.hpp"
+#include "Weapon.hpp"
+#include "day_night.hpp"
 #include "settings.hpp"
 #include "TextureCache.hpp"
-#include "Weapon.hpp"
 #include "winmain.hpp"
 #if defined(GTA2_PORT_SDL)
 #include "minimap_internal.hpp"
@@ -25,17 +26,35 @@
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
+#include <wchar.h>
 
 namespace PortHudSa
 {
 namespace
 {
-// The top right group's right edge and margins, in the 640x480 HUD layout.
-const f32 kRight = 632.0f;
+// The 640x480 layout: the top right group's right edge, and the measurements of the classic-hud SA layout scaled to
+// the game's 11x20 digit art at twice its size (22x40).
+const f32 kRight = 624.0f;
 const f32 kMarginBottom = 10.0f;
-// The cash's dollar and digits are tinted with the green user remap palette (user_remaps_7), as the player's
-// score digits use the look's palette otherwise.
-const s16 kMoneyGreen = 10;
+const f32 kDigitScale = 2.0f;
+const f32 kColonWidth = 10.0f;
+const f32 kClockGlyphTop = 14.0f;
+const f32 kMoneyDollarTop = 98.0f;
+const f32 kMoneyDigitTop = 100.0f;
+const f32 kArmorTop = 64.0f;
+const f32 kHealthTop = 80.0f;
+const f32 kBarWidth = 104.0f;
+const f32 kBarHeight = 8.0f;
+const f32 kBarBorder = 2.0f;
+const f32 kWeaponSize = 72.0f;
+const f32 kWeaponTop = 10.0f;
+const f32 kWeaponGap = 12.0f;
+const f32 kWeaponIconSize = 52.0f;
+const f32 kWantedTop = 150.0f;
+const f32 kLivesTop = 174.0f;
+const f32 kMultTop = 190.0f;
+const f32 kPowerUpsTop = 206.0f;
+const f32 kPi = 3.14159265f;
 
 // Screen pixels of a layout position: the top right group anchored to the right edge and the top, the bottom right
 // names to the bottom, so every group stays together on any screen shape and with HUD SCALE.
@@ -173,60 +192,360 @@ void DrawTextRight(const Canvas& c, const wchar_t* pText, f32 layoutRight, f32 l
 }
 
 #if defined(GTA2_PORT_SDL)
-// A SA style bar: black border, dark trough and a fill taking frac of its width, in layout coordinates.
-void DrawBar(const Canvas& c, f32 layoutLeft, f32 layoutTop, f32 layoutWidth, f32 layoutHeight, f32 frac, f32 r, f32 g, f32 b)
+// The digit atlas: digits 0-9 from user sprite 158's rows at 11x20 each and the $ from sprite 16 at 12x22, recoloured
+// white or green with a black outline (the 8-bit art has the outline as its darkest palette entries).
+const s32 kAtlasW = 122;
+const s32 kAtlasH = 22;
+
+u32 Recolour(bool green, u32 colour)
 {
-    const f32 left = c.X(layoutLeft), right = c.X(layoutLeft + layoutWidth);
-    const f32 top = c.Y(layoutTop), bottom = c.Y(layoutTop + layoutHeight);
-    const f32 border = c.mUi;
-    PortMinimap::DrawRect(left - border, top - border, right + border, bottom + border, PortMinimap::Rgba(0, 0, 0, 1.0f));
-    PortMinimap::DrawRect(left, top, right, bottom, PortMinimap::Rgba(0.08f, 0.08f, 0.08f, 0.75f));
+    const f32 r = static_cast<f32>((colour >> 16) & 0xFF);
+    const f32 g = static_cast<f32>((colour >> 8) & 0xFF);
+    const f32 b = static_cast<f32>(colour & 0xFF);
+    const f32 lum = 0.299f * r + 0.587f * g + 0.114f * b;
+    if (lum < 80.0f)
+    {
+        return PortMinimap::Rgba(0.0f, 0.0f, 0.0f, 1.0f);
+    }
+    f32 t = (lum - 100.0f) / 100.0f;
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    if (green)
+    {
+        return PortMinimap::Rgba((48.0f + 24.0f * t) / 255.0f, (108.0f + 32.0f * t) / 255.0f, (38.0f + 20.0f * t) / 255.0f, 1.0f);
+    }
+    const f32 v = (230.0f + 25.0f * t) / 255.0f;
+    return PortMinimap::Rgba(v, v, v, 1.0f);
+}
+
+struct SpriteArt
+{
+    const u8* mpData;
+    s32 mWidth;
+    s32 mHeight;
+    const u32* mpPalette;
+};
+
+bool UserSpriteArt(s16 sprite, SpriteArt* pOut)
+{
+    if (!gGtx_0x106C)
+    {
+        return false;
+    }
+    const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::user_6, sprite);
+    const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+    if (!pIndex || !pIndex->mpData || !pIndex->mWidth || !pIndex->mHeight)
+    {
+        return false;
+    }
+    const u16 truePal = gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx);
+    const u16 physPal = gGtx_0x106C->get_phys_pal(truePal);
+    pOut->mpData = pIndex->mpData;
+    pOut->mWidth = pIndex->mWidth;
+    pOut->mHeight = pIndex->mHeight;
+    pOut->mpPalette = reinterpret_cast<const u32*>(gGtx_0x106C->GetPalData(physPal));
+    return true;
+}
+
+void BlitRecoloured(const SpriteArt& src, s32 sx, s32 sy, s32 w, s32 h, std::vector<u32>& dst, s32 dstW, s32 dstH, s32 dstX, s32 dstY,
+                    s32 scale, bool green)
+{
+    for (s32 y = 0; y < h; y++)
+    {
+        for (s32 x = 0; x < w; x++)
+        {
+            const s32 px = sx + x, py = sy + y;
+            if (px < 0 || py < 0 || px >= src.mWidth || py >= src.mHeight)
+            {
+                continue;
+            }
+            // Sprite pages are 256 pixels wide.
+            const u8 index = src.mpData[py * 256 + px];
+            const u32 colour = index ? Recolour(green, src.mpPalette[static_cast<s32>(index) * 64]) : 0u;
+            for (s32 dy = 0; dy < scale; dy++)
+            {
+                for (s32 dx = 0; dx < scale; dx++)
+                {
+                    const s32 ox = dstX + x * scale + dx, oy = dstY + y * scale + dy;
+                    if (ox >= 0 && oy >= 0 && ox < dstW && oy < dstH)
+                    {
+                        dst[static_cast<size_t>(oy) * dstW + ox] = colour;
+                    }
+                }
+            }
+        }
+    }
+}
+
+void BuildDigitPictures(PortMinimap::Slot slot, bool green)
+{
+    SpriteArt digits, dollar;
+    if (!UserSpriteArt(158, &digits) || !UserSpriteArt(16, &dollar))
+    {
+        return;
+    }
+    const s32 dollarW = dollar.mWidth < 12 ? dollar.mWidth : 12;
+    const s32 dollarH = dollar.mHeight < 22 ? dollar.mHeight : 22;
+    for (s32 s = 0; s < 2; s++)
+    {
+        const s32 scale = s + 1;
+        PortMinimap::Picture& p = PortMinimap::sPictures[slot][s];
+        p.mWidth = kAtlasW * scale;
+        p.mHeight = kAtlasH * scale;
+        p.mPixels.assign(static_cast<size_t>(p.mWidth) * p.mHeight, 0u);
+        for (s32 d = 0; d < 10; d++)
+        {
+            // The strip holds the digits 9 down to 0 in rows 1 to 10, 20 rows each.
+            const s32 srcY = 20 * (10 - d);
+            BlitRecoloured(digits, 0, srcY, 11, 20, p.mPixels, p.mWidth, p.mHeight, d * 11 * scale, 1 * scale, scale, green);
+        }
+        BlitRecoloured(dollar, 0, 0, dollarW, dollarH, p.mPixels, p.mWidth, p.mHeight, 110 * scale, 0, scale, green);
+        p.mVersion++;
+    }
+}
+
+void EnsureDigitPictures()
+{
+    static const gtx_0x106C* spBuiltFor;
+    if (spBuiltFor == gGtx_0x106C && PortMinimap::sPictures[PortMinimap::kHudDigitsWhiteSlot][0].mWidth)
+    {
+        return;
+    }
+    spBuiltFor = gGtx_0x106C;
+    BuildDigitPictures(PortMinimap::kHudDigitsWhiteSlot, false);
+    BuildDigitPictures(PortMinimap::kHudDigitsGreenSlot, true);
+}
+
+// A rectangle of the layout given in layout coordinates.
+void LayoutRect(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, u32 rgba)
+{
+    PortMinimap::DrawRect(c.X(left), c.Y(top), c.X(right), c.Y(bottom), rgba);
+}
+
+// A slice of the digit atlas in layout coordinates, scale layout pixels to a source pixel (2 for the big digits).
+void DrawAtlasGlyph(const Canvas& c, PortMinimap::Slot slot, s32 atlasX, s32 atlasY, s32 glyphW, s32 glyphH, f32 layoutLeft,
+                    f32 layoutTop, f32 scale)
+{
+    const s32 pScale = c.mUi >= 1.5f ? 1 : 0;
+    const PortMinimap::Picture& p = PortMinimap::sPictures[slot][pScale];
+    if (p.mWidth <= 0 || p.mHeight <= 0)
+    {
+        return;
+    }
+    const f32 u0 = static_cast<f32>(atlasX) / static_cast<f32>(kAtlasW);
+    const f32 v0 = static_cast<f32>(atlasY) / static_cast<f32>(kAtlasH);
+    const f32 u1 = static_cast<f32>(atlasX + glyphW) / static_cast<f32>(kAtlasW);
+    const f32 v1 = static_cast<f32>(atlasY + glyphH) / static_cast<f32>(kAtlasH);
+    const f32 l = c.X(layoutLeft), t = c.Y(layoutTop);
+    const f32 w = glyphW * scale * c.mUi, h = glyphH * scale * c.mUi;
+    const f32 xyuv[24] = {l, t, u0, v0, l + w, t, u1, v0, l + w, t + h, u1, v1,
+                          l, t, u0, v0, l + w, t + h, u1, v1, l, t + h, u0, v1};
+    const u32 white = PortMinimap::Rgba(1.0f, 1.0f, 1.0f, 1.0f);
+    const u32 colours[6] = {white, white, white, white, white, white};
+    PortMinimap::DrawPicture(slot, pScale, xyuv, colours, 6);
+}
+
+void DrawDigitGlyph(const Canvas& c, PortMinimap::Slot slot, s32 digit, f32 layoutLeft, f32 layoutTop, f32 scale)
+{
+    if (digit < 0 || digit > 9)
+    {
+        return;
+    }
+    DrawAtlasGlyph(c, slot, digit * 11, 1, 11, 20, layoutLeft, layoutTop, scale);
+}
+
+void DrawDollar(const Canvas& c, PortMinimap::Slot slot, f32 layoutLeft, f32 layoutTop, f32 scale)
+{
+    DrawAtlasGlyph(c, slot, 110, 0, 12, 22, layoutLeft, layoutTop, scale);
+}
+
+// A bar with a black border, like the classic-hud one: the trough is the colour at 150/255 over black, the fill the
+// colour itself.
+void DrawBar(const Canvas& c, f32 left, f32 top, f32 width, f32 height, f32 frac, u32 front, u32 back, f32 border)
+{
+    LayoutRect(c, left - border, top - border, left + width + border, top + height + border, PortMinimap::Rgba(0, 0, 0, 1));
+    if (frac < 1.0f)
+    {
+        LayoutRect(c, left, top, left + width, top + height, back);
+    }
     if (frac > 0.0f)
     {
-        if (frac > 1.0f)
-        {
-            frac = 1.0f;
-        }
-        PortMinimap::DrawRect(left, top, left + (right - left) * frac, bottom, PortMinimap::Rgba(r, g, b, 1.0f));
+        const f32 f = frac > 1.0f ? 1.0f : frac;
+        LayoutRect(c, left, top, left + width * f, top + height, front);
     }
 }
-#endif
 
-// Puts the cash's digits in the SA green while the new HUD draws, and the player's own colour back afterwards (the
-// level starts each digit counter's textures again, so the pointer to the cache is watched too).
-void ApplyMoneyColour(Player* pPlayer, bool active)
+// A rounded rectangle outline (the weapon frame): its sides and four quarter-ring corners, in screen pixels.
+void DrawRoundedFrame(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, f32 thick, f32 radius, u32 rgba)
 {
-    static bool sColoured;
-    static Player* spColoured;
-    static TextureCache* spCache;
-    if (!pPlayer)
+    const f32 L = c.X(left), R = c.X(right), T = c.Y(top), B = c.Y(bottom);
+    const f32 t = thick * c.mUi, rad = radius * c.mUi;
+    PortMinimap::DrawRect(L + rad, T, R - rad, T + t, rgba);
+    PortMinimap::DrawRect(L + rad, B - t, R - rad, B, rgba);
+    PortMinimap::DrawRect(L, T + rad, L + t, B - rad, rgba);
+    PortMinimap::DrawRect(R - t, T + rad, R, B - rad, rgba);
+    const f32 inner = rad - t > 0.0f ? rad - t : 0.0f;
+    const f32 cx[4] = {L + rad, R - rad, R - rad, L + rad};
+    const f32 cy[4] = {T + rad, T + rad, B - rad, B - rad};
+    const f32 a0[4] = {kPi, 1.5f * kPi, 0.0f, 0.5f * kPi};
+    const s32 steps = 6;
+    f32 xyuv[4 * 6 * 6 * 4];
+    u32 colours[4 * 6 * 6];
+    s32 n = 0;
+    for (s32 corner = 0; corner < 4; corner++)
+    {
+        for (s32 i = 0; i < steps; i++)
+        {
+            const f32 s0 = a0[corner] + (kPi * 0.5f) * static_cast<f32>(i) / static_cast<f32>(steps);
+            const f32 s1 = a0[corner] + (kPi * 0.5f) * static_cast<f32>(i + 1) / static_cast<f32>(steps);
+            const f32 ox0 = cx[corner] + cosf(s0) * rad, oy0 = cy[corner] + sinf(s0) * rad;
+            const f32 ox1 = cx[corner] + cosf(s1) * rad, oy1 = cy[corner] + sinf(s1) * rad;
+            const f32 ix0 = cx[corner] + cosf(s0) * inner, iy0 = cy[corner] + sinf(s0) * inner;
+            const f32 ix1 = cx[corner] + cosf(s1) * inner, iy1 = cy[corner] + sinf(s1) * inner;
+            const f32 tri[6][2] = {{ox0, oy0}, {ox1, oy1}, {ix1, iy1}, {ox0, oy0}, {ix1, iy1}, {ix0, iy0}};
+            for (s32 v = 0; v < 6; v++)
+            {
+                xyuv[n * 4 + 0] = tri[v][0];
+                xyuv[n * 4 + 1] = tri[v][1];
+                xyuv[n * 4 + 2] = 0.0f;
+                xyuv[n * 4 + 3] = 0.0f;
+                colours[n] = rgba;
+                n++;
+            }
+        }
+    }
+    port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv, colours, n);
+}
+
+void DrawColonDot(const Canvas& c, f32 centreX, f32 centreY, f32 outer, f32 inner)
+{
+    const f32 o = outer * 0.5f, i = inner * 0.5f;
+    LayoutRect(c, centreX - o, centreY - o, centreX + o, centreY + o, PortMinimap::Rgba(0, 0, 0, 1));
+    LayoutRect(c, centreX - i, centreY - i, centreX + i, centreY + i, PortMinimap::Rgba(1, 1, 1, 1));
+}
+
+void DrawClockSa(const Canvas& c)
+{
+    if (!PortSettings::Clock())
     {
         return;
     }
-    if (active)
+    const u16 minute = PortDayNight::Minute();
+    const s32 hour = (minute / 60) % 24;
+    const s32 mins = minute % 60;
+    const s32 digits[4] = {hour / 10, hour % 10, mins / 10, mins % 10};
+    const f32 digitW = 11.0f * kDigitScale;
+    const f32 totalW = 4.0f * digitW + kColonWidth;
+    f32 x = kRight - totalW;
+    for (s32 i = 0; i < 4; i++)
     {
-        if (!sColoured || spColoured != pPlayer || spCache != gTextureCache_15D8)
+        if (i == 2)
         {
-            pPlayer->mScores.GetScoreDigits()->ColorDigits(palette_types_enum::user_remaps_7, kMoneyGreen);
-            sColoured = true;
-            spColoured = pPlayer;
-            spCache = gTextureCache_15D8;
+            const f32 colonX = x + kColonWidth * 0.5f;
+            DrawColonDot(c, colonX, kClockGlyphTop + 11.0f, 11.0f, 5.0f);
+            DrawColonDot(c, colonX, kClockGlyphTop + 29.0f, 11.0f, 5.0f);
+            x += kColonWidth;
         }
-        return;
-    }
-    if (sColoured)
-    {
-        if (spColoured == pPlayer)
-        {
-            pPlayer->mScores.GetScoreDigits()->ColorDigits(pPlayer->mHudPaletteType, pPlayer->mHudPalette);
-        }
-        sColoured = false;
-        spColoured = NULL;
-        spCache = NULL;
+        DrawDigitGlyph(c, PortMinimap::kHudDigitsWhiteSlot, digits[i], x, kClockGlyphTop, kDigitScale);
+        x += digitW;
     }
 }
 
-void DrawWanted(const Canvas& c)
+void DrawMoneySa(const Canvas& c, Player* pPlayer)
+{
+    const s32 raw = pPlayer->mScores.GetScore();
+    const s32 money = raw < 0 ? 0 : raw;
+    wchar_t text[16];
+    swprintf(text, L"%08d", money);
+    s32 count = 0;
+    while (text[count])
+    {
+        count++;
+    }
+    const f32 digitW = 11.0f * kDigitScale;
+    const f32 dollarW = 12.0f * kDigitScale;
+    const f32 totalW = dollarW + static_cast<f32>(count) * digitW;
+    f32 x = kRight - totalW;
+    DrawDollar(c, PortMinimap::kHudDigitsGreenSlot, x, kMoneyDollarTop, kDigitScale);
+    x += dollarW;
+    for (s32 i = 0; i < count; i++)
+    {
+        const s32 d = text[i] >= L'0' && text[i] <= L'9' ? text[i] - L'0' : 0;
+        DrawDigitGlyph(c, PortMinimap::kHudDigitsGreenSlot, d, x, kMoneyDigitTop, kDigitScale);
+        x += digitW;
+    }
+}
+
+void DrawBarsSa(const Canvas& c, Player* pPlayer)
+{
+    Ped* pPed = pPlayer->GetPlayerPed();
+    if (!pPed)
+    {
+        return;
+    }
+    const f32 left = kRight - kBarWidth;
+    const u16 armor = pPlayer->mPowerUpTimers[power_up_indices::Armor_3];
+    if (armor)
+    {
+        const f32 frac = armor >= 10 ? 1.0f : static_cast<f32>(armor) / 10.0f;
+        DrawBar(c, left, kArmorTop, kBarWidth, kBarHeight, frac, PortMinimap::Rgba(1, 1, 1, 1), PortMinimap::Rgba(1, 1, 1, 150.0f / 255.0f),
+                kBarBorder);
+    }
+    const s32 health = pPed->get_health();
+    const f32 frac = health <= 0 ? 0.0f : (health >= 100 ? 1.0f : static_cast<f32>(health) / 100.0f);
+    const f32 redR = 191.0f / 255.0f, redG = 36.0f / 255.0f, redB = 42.0f / 255.0f;
+    DrawBar(c, left, kHealthTop, kBarWidth, kBarHeight, frac, PortMinimap::Rgba(redR, redG, redB, 1), PortMinimap::Rgba(redR, redG, redB, 150.0f / 255.0f),
+            kBarBorder);
+}
+
+void DrawWeaponSa(const Canvas& c, Player* pPlayer, s16 textFont)
+{
+    const s16 ammoIdx = pPlayer->mCurrWeaponIdx;
+    if (ammoIdx < 0 || ammoIdx >= 28 || !pPlayer->mWeapons[ammoIdx])
+    {
+        return;
+    }
+    const f32 clockW = 4.0f * 11.0f * kDigitScale + kColonWidth;
+    const f32 boxRight = kRight - clockW - kWeaponGap;
+    const f32 boxLeft = boxRight - kWeaponSize;
+    DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 5.0f, 13.0f, PortMinimap::Rgba(0, 0, 0, 1));
+    DrawSprite(c, static_cast<s16>(ammoIdx + 85), boxLeft + kWeaponSize * 0.5f, kWeaponTop + kWeaponSize * 0.5f, kWeaponIconSize,
+               palette_types_enum::sprites_2, 0);
+    if (ammoIdx == 20 || ammoIdx == 21)
+    {
+        return;
+    }
+    const u8 ammo = pPlayer->mWeapons[ammoIdx]->get_ammo_clips();
+    const f32 centreX = boxLeft + kWeaponSize * 0.5f;
+    const f32 rowCentre = kWeaponTop + kWeaponSize;
+    if (ammo == 0xFF)
+    {
+        const wchar_t* kFree = L"K.F.";
+        const f32 scale = 0.85f;
+        const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(kFree), static_cast<u16>(textFont))) * scale;
+        const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont))) * scale;
+        DrawString(kFree, Fix16(c.X(centreX - width * 0.5f)), Fix16(c.Y(rowCentre) - line * 0.5f * c.mUi), static_cast<u16>(textFont),
+                   Fix16(scale * c.mUi), palette_types_enum::font_remaps_8, 8, 0, 0);
+        return;
+    }
+    wchar_t text[8];
+    swprintf(text, L"%d", static_cast<s32>(ammo));
+    s32 count = 0;
+    while (text[count])
+    {
+        count++;
+    }
+    const f32 digitW = 11.0f;
+    f32 x = centreX - static_cast<f32>(count) * digitW * 0.5f;
+    const f32 top = rowCentre - 10.0f;
+    for (s32 i = 0; i < count; i++)
+    {
+        const s32 d = text[i] >= L'0' && text[i] <= L'9' ? text[i] - L'0' : 0;
+        DrawDigitGlyph(c, PortMinimap::kHudDigitsWhiteSlot, d, x, top, 1.0f);
+        x += digitW;
+    }
+}
+
+void DrawWantedSa(const Canvas& c)
 {
     const s32 level = gHud_2B00->mWantedLevel.mCopLevel;
     if (level <= 0)
@@ -237,89 +556,21 @@ void DrawWanted(const Canvas& c)
     for (s32 i = 0; i < count; i++)
     {
         const Hud_CopHead& head = gHud_2B00->mWantedLevel.mCopHeads[i];
-        const f32 x = kRight - 7.5f - static_cast<f32>(count - 1 - i) * 17.0f;
-        DrawSprite(c, static_cast<s16>(head.mFrame + 14), x, 63.0f + static_cast<f32>(head.mHeight), 17.0f,
+        const f32 x = kRight - 8.5f - static_cast<f32>(count - 1 - i) * 17.0f;
+        DrawSprite(c, static_cast<s16>(head.mFrame + 14), x, kWantedTop + 8.5f + static_cast<f32>(head.mHeight), 17.0f,
                    palette_types_enum::sprites_2, 0);
     }
 }
 
-void DrawCash(const Canvas& c, Player* pPlayer)
+void DrawLivesSa(const Canvas& c, Player* pPlayer)
 {
-    const f32 left = DrawCounterRight(c, *pPlayer->mScores.GetScoreDigits(), kRight, 28.0f);
-    DrawSprite(c, 16, left - 9.0f, 38.0f, 22.0f, palette_types_enum::user_remaps_7, kMoneyGreen);
+    const f32 livesLeft = DrawCounterRight(c, pPlayer->mLives, kRight, kLivesTop);
+    DrawSprite(c, 17, livesLeft - 7.0f, kLivesTop + 6.0f, 10.0f, palette_types_enum::sprites_2, 0);
+    const f32 multLeft = DrawCounterRight(c, pPlayer->mMultipliers, kRight, kMultTop);
+    DrawSprite(c, 18, multLeft - 7.0f, kMultTop + 6.0f, 10.0f, palette_types_enum::sprites_2, 0);
 }
 
-void DrawStats(const Canvas& c, Player* pPlayer)
-{
-    const f32 kBarLeft = kRight - 90.0f;
-    const f32 kBarWidth = 90.0f;
-    const f32 kBarHeight = 6.0f;
-    Ped* pPed = pPlayer->GetPlayerPed();
-    if (pPed)
-    {
-        DrawSprite(c, 113, kBarLeft - 9.0f, 81.0f, 14.0f, palette_types_enum::sprites_2, 0);
-        const s32 health = pPed->get_health();
-        const f32 frac = health <= 0 ? 0.0f : (health >= 100 ? 1.0f : static_cast<f32>(health) / 100.0f);
-#if defined(GTA2_PORT_SDL)
-        DrawBar(c, kBarLeft, 78.0f, kBarWidth, kBarHeight, frac, 0.86f, 0.12f, 0.10f);
-#endif
-    }
-    const u16 armor = pPlayer->mPowerUpTimers[power_up_indices::Armor_3];
-    if (armor)
-    {
-        DrawSprite(c, 144, kBarLeft - 9.0f, 91.0f, 14.0f, palette_types_enum::sprites_2, 0);
-        const f32 frac = armor >= 10 ? 1.0f : static_cast<f32>(armor) / 10.0f;
-#if defined(GTA2_PORT_SDL)
-        DrawBar(c, kBarLeft, 88.0f, kBarWidth, kBarHeight, frac, 0.80f, 0.82f, 0.86f);
-#endif
-    }
-}
-
-void DrawWeapon(const Canvas& c, Player* pPlayer, s16 textFont)
-{
-    const s16 ammoIdx = pPlayer->mCurrWeaponIdx;
-    if (ammoIdx < 0 || ammoIdx >= 28 || !pPlayer->mWeapons[ammoIdx])
-    {
-        return;
-    }
-    const s16 sprite = static_cast<s16>(ammoIdx + 85);
-    s32 width = 0, height = 0;
-    if (!SpriteSize(sprite, &width, &height))
-    {
-        return;
-    }
-    // As tall as the largest weapon icon, keeping the icon's shape.
-    const f32 size = 40.0f;
-    const f32 drawnWidth = static_cast<f32>(width) * size / static_cast<f32>(width > height ? width : height);
-    const f32 centreY = 120.0f;
-    DrawSprite(c, sprite, kRight - drawnWidth * 0.5f, centreY, size, palette_types_enum::sprites_2, 0);
-    if (ammoIdx == 20 || ammoIdx == 21)
-    {
-        return;
-    }
-    const u8 ammo = pPlayer->mWeapons[ammoIdx]->get_ammo_clips();
-    wchar_t text[16];
-    if (ammo == 0xFF)
-    {
-        wcscpy(text, L"K.F.");
-    }
-    else
-    {
-        swprintf(text, L"%d", ammo);
-    }
-    const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont))) * c.mUi;
-    DrawTextRight(c, text, kRight - drawnWidth - 6.0f, centreY - line * 0.5f / c.mUi, textFont, palette_types_enum::font_remaps_8, 6);
-}
-
-void DrawLives(const Canvas& c, Player* pPlayer)
-{
-    const f32 livesLeft = DrawCounterRight(c, pPlayer->mLives, kRight, 146.0f);
-    DrawSprite(c, 17, livesLeft - 7.0f, 152.0f, 10.0f, palette_types_enum::sprites_2, 0);
-    const f32 multLeft = DrawCounterRight(c, pPlayer->mMultipliers, kRight, 162.0f);
-    DrawSprite(c, 18, multLeft - 7.0f, 168.0f, 10.0f, palette_types_enum::sprites_2, 0);
-}
-
-void DrawPowerUps(const Canvas& c, Player* pPlayer)
+void DrawPowerUpsSa(const Canvas& c, Player* pPlayer)
 {
     s32 count = 0;
     for (s32 i = 0; i < 17; i++)
@@ -340,11 +591,60 @@ void DrawPowerUps(const Canvas& c, Player* pPlayer)
         {
             continue;
         }
-        DrawSprite(c, static_cast<s16>(i + 141), kRight - 8.0f - static_cast<f32>(slot) * 18.0f, 184.0f, 16.0f,
+        DrawSprite(c, static_cast<s16>(i + 141), kRight - 8.0f - static_cast<f32>(slot) * 18.0f, kPowerUpsTop + 8.0f, 16.0f,
                    palette_types_enum::sprites_2, 0);
         slot++;
     }
 }
+#else // !GTA2_PORT_SDL
+// The DirectX build has no port RGBA pictures: the same elements with the game's own draws and fonts.
+void DrawFallback(const Canvas& c, Player* pPlayer, s16 textFont)
+{
+    const f32 cashLeft = DrawCounterRight(c, *pPlayer->mScores.GetScoreDigits(), kRight, kMoneyDigitTop);
+    DrawSprite(c, 16, cashLeft - 9.0f, kMoneyDigitTop + 10.0f, 22.0f, palette_types_enum::user_remaps_7, 10);
+    wchar_t clock[16];
+    const u16 minute = PortDayNight::Minute();
+    swprintf(clock, L"%02d:%02d", (minute / 60) % 24, minute % 60);
+    DrawTextRight(c, clock, kRight, kClockGlyphTop, textFont, palette_types_enum::sprites_2, 0);
+    Ped* pPed = pPlayer->GetPlayerPed();
+    if (pPed)
+    {
+        wchar_t health[16];
+        swprintf(health, L"%d%%", pPed->get_health());
+        DrawTextRight(c, health, kRight, kHealthTop, textFont, palette_types_enum::sprites_2, 0);
+    }
+    const s16 ammoIdx = pPlayer->mCurrWeaponIdx;
+    if (ammoIdx >= 0 && ammoIdx < 28 && pPlayer->mWeapons[ammoIdx])
+    {
+        DrawSprite(c, static_cast<s16>(ammoIdx + 85), kRight - 70.0f, kWeaponTop + 36.0f, 52.0f, palette_types_enum::sprites_2, 0);
+        if (ammoIdx != 20 && ammoIdx != 21)
+        {
+            wchar_t ammo[16];
+            const u8 clips = pPlayer->mWeapons[ammoIdx]->get_ammo_clips();
+            if (clips == 0xFF)
+            {
+                wcscpy(ammo, L"K.F.");
+            }
+            else
+            {
+                swprintf(ammo, L"%d", static_cast<s32>(clips));
+            }
+            DrawTextRight(c, ammo, kRight - 110.0f, kWeaponTop + 30.0f, textFont, palette_types_enum::font_remaps_8, 6);
+        }
+    }
+    const s32 level = gHud_2B00->mWantedLevel.mCopLevel;
+    for (s32 i = 0; i < (level > 6 ? 6 : level); i++)
+    {
+        const Hud_CopHead& head = gHud_2B00->mWantedLevel.mCopHeads[i];
+        DrawSprite(c, static_cast<s16>(head.mFrame + 14), kRight - 8.5f - static_cast<f32>(i) * 17.0f, kWantedTop + 8.5f, 17.0f,
+                   palette_types_enum::sprites_2, 0);
+    }
+    const f32 livesLeft = DrawCounterRight(c, pPlayer->mLives, kRight, kLivesTop);
+    DrawSprite(c, 17, livesLeft - 7.0f, kLivesTop + 6.0f, 10.0f, palette_types_enum::sprites_2, 0);
+    const f32 multLeft = DrawCounterRight(c, pPlayer->mMultipliers, kRight, kMultTop);
+    DrawSprite(c, 18, multLeft - 7.0f, kMultTop + 6.0f, 10.0f, palette_types_enum::sprites_2, 0);
+}
+#endif
 
 void DrawBottomNames(const Canvas& c, s16 zoneFont, s16 carFont)
 {
@@ -394,19 +694,23 @@ bool Active()
 void Draw(s16 textFont, s16 zoneFont, s16 carFont)
 {
     Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
-    const bool active = Active();
-    ApplyMoneyColour(pPlayer, active);
-    if (!active || !pPlayer || !gHud_2B00 || !gViewCamera || !gGtx_0x106C || !gTextureCache_15D8)
+    if (!Active() || !pPlayer || !gHud_2B00 || !gViewCamera || !gGtx_0x106C || !gTextureCache_15D8)
     {
         return;
     }
     const Canvas c = MakeCanvas();
-    DrawWanted(c);
-    DrawCash(c, pPlayer);
-    DrawStats(c, pPlayer);
-    DrawWeapon(c, pPlayer, textFont);
-    DrawLives(c, pPlayer);
-    DrawPowerUps(c, pPlayer);
+#if defined(GTA2_PORT_SDL)
+    EnsureDigitPictures();
+    DrawWeaponSa(c, pPlayer, textFont);
+    DrawClockSa(c);
+    DrawMoneySa(c, pPlayer);
+    DrawBarsSa(c, pPlayer);
+    DrawWantedSa(c);
+    DrawLivesSa(c, pPlayer);
+    DrawPowerUpsSa(c, pPlayer);
+#else
+    DrawFallback(c, pPlayer, textFont);
+#endif
     DrawBottomNames(c, zoneFont, carFont);
 }
 

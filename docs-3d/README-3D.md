@@ -3390,21 +3390,25 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
   (`Reset`). The scanner skin's rectangular frame keeps its own light-bar art.
 
 
-### HUD STYLE: classic and GTA San Andreas (turn 398)
+### HUD STYLE: classic and GTA San Andreas (turn 398, layout redone in turn 399)
 
 **HUD STYLE** in the DISPLAY page, HUD group (registry `port_hud_style`): **CLASSIC** (default) is the original GTA2
-HUD unchanged, **NEW** is a GTA San Andreas style layout built from the game's own fonts and sprites
-(`port/src/hud_sa.cpp`, `hud_sa.hpp`):
+HUD unchanged, **NEW** is a GTA San Andreas style layout after `gennariarmando/classic-hud`, built from the game's own
+sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
 
-- top right: the clock (when CLOCK is on), green cash with the `$` sprite, the wanted level as the game's cop heads,
-  a red health bar and a white armor bar (with the heart and armor sprites), the weapon sprite with its ammo, the lives
-  and multiplier, and the other power-ups as icons;
+- top right: the weapon icon in a rounded black frame with its ammo (clips, `K.F.` when infinite) under it, the
+  white outlined clock (`HH:MM`, hidden when CLOCK is off), the armor bar (white fill, grey remainder) above the red
+  health bar, both right aligned with a black border, the big green cash (`$%08d`), the wanted level as the game's cop
+  heads, the lives and multiplier digit counters and the other power-up icons;
+- digit and `$` art: recoloured from GTA2 user sprites 158 (10-digit strip) and 16 (`$`) into white and green with a
+  black outline, in two PortMinimap picture slots (`kHudDigitsWhiteSlot`, `kHudDigitsGreenSlot`); no game palette or
+  classic HUD sprite is modified;
 - bottom right: the area name and the car name in the game's zone and car name fonts, fading as in the classic HUD;
 - **the radar is not touched**: MINIMAP, MINIMAP ONLY and MINIMAP STYLE (the scanner or round radar) work exactly as in
   the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame.
 
-The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts and banners while
-NEW runs, and `PortHudSa::Draw` restores the player's cash digit colour after switching back. The measurement
+The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts, health, banners and
+the game's clock (`PortDayNight::DrawClock`) while NEW runs, because the new HUD draws its own clock. The measurement
 switch `REG2_3D_HUDSTYLE=1|0` (or `new`) overrides the stored option for a run. Verified in hidden bil runs: NEW
-(clock, green `$0`, health bar, lives/multiplier, zone name bottom right) and CLASSIC unchanged, with MINIMAP STYLE
-SCANNER and RADAR both respected in NEW.
+(weapon frame, white clock, armor/health bars, green `$00000000`, wanted heads, lives/multiplier, zone name bottom
+right) and CLASSIC unchanged, with MINIMAP STYLE SCANNER and RADAR both respected in NEW.

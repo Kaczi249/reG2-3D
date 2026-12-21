@@ -13064,3 +13064,26 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - Verified in game: a mission phone answered in a hidden bil run shows the purple route to the mission blip (the user
   confirmed the purple route in the mission mode screenshot); a waypoint route in blue was checked side by side with
   a mocked purple mission route.
+
+## Turn 399 — HUD STYLE NEW after classic-hud: weapon box, white clock, armor over health, green cash
+
+- **Reference**: `gennariarmando/classic-hud` (`source/render/CHudNew.cpp`, `CProgressBar.cpp`,
+  `resources/data/sa_hud.dat`, `sa_hudColor.dat`) and the user's screenshot: top right = weapon icon in a rounded black
+  frame with the ammo under it, white outlined clock, armor bar above the health bar (right aligned, both 104x8 with a
+  2 px black border), the big green cash with `$`.
+- **`port/src/hud_sa.cpp`** rewritten: `DrawWeaponSa` (rounded frame from `port_DrawMinimap` quads, weapon sprite
+  `ammoIdx + 85`, ammo digits or `K.F.`), `DrawClockSa` (24h `HH:MM` in white, skipped when CLOCK is off), `DrawBarsSa`
+  (armor `mPowerUpTimers[Armor_3]` above health `get_health()`, partial fill and translucent remainder), `DrawMoneySa`
+  (`$` + `%08d` in green), `DrawWantedSa` (cop heads), `DrawLivesSa` (rolling digits and icons), `DrawPowerUpsSa`,
+  bottom-right area and car names; non-SDL fallback kept.
+- **Digit and `$` art**: two new atlases recoloured from GTA2 user sprite 158 (11x220 digit strip) and sprite 16 (`$`)
+  with a black outline (luminance < 80) to white and green (48,108,38..72,140,58), at 1x and 2x, in two new
+  `PortMinimap` picture slots (`kHudDigitsWhiteSlot`, `kHudDigitsGreenSlot`, `port/src/minimap_internal.hpp`). GTA2
+  sprite rows are 256 bytes wide regardless of sprite width (`mpData[y * 256 + x]`).
+- **Clock**: `port/src/day_night.cpp` left at its upstream state; `Hud::DrawGui` skips `PortDayNight::DrawClock()` when
+  NEW runs (the new HUD draws its own clock), CLASSIC keeps the game's clock.
+- **Radar untouched**: `port/src/minimap.cpp` unchanged; the new picture slots hold only the HUD atlases.
+- **Verified** in hidden Linux bil runs (API 4601, 2560x1440): NEW shows white 15:23 clock, full red health bar, green
+  `$00000000`; with temporary test overrides for weapon/armor/wanted (removed) it also drew the green-outlined GTA2
+  weapon sprite in the rounded frame with the ammo beneath, the white/grey armor bar above health, 3 cop heads and
+  x5 / x1; a CLASSIC run showed the unchanged gold `$0`, hearts and its clock.

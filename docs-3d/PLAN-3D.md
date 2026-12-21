@@ -526,3 +526,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   at the bottom right; classic HUD in Hud.cpp unchanged, radar (MINIMAP / MINIMAP STYLE) untouched; `REG2_3D_HUDSTYLE`.
 - 398: radar GPS mission route in purple next to the blue MAP waypoint route (separate caches in
   `Source/3D/radar3d.cpp`); verified in a mission.
+- 399: HUD STYLE NEW redone after classic-hud (weapon box + ammo, white clock, armor over health bars, green cash from
+  GTA2 digit/`$` atlases); radar untouched.
