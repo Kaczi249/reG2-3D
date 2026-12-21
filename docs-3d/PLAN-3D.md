@@ -637,3 +637,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 422: helmet layer `ped_helmet` (steel pot: rim, peak, crown; 360 tris) with `kPedHelmet = 1 << 7`, which hides the
   hair styles while worn and takes the vest's colour slot; police (looks 0..3) and army (4) now wear
   belt | boots | vest | helmet (outfit 0xB4); pedpose/modelsheet filters.
+- 423: side glass only on the doors (quarter-window loops removed from threebox/bubble/onebox/tractor/cabbox; 45 -> 7
+  cars with static side panes) and turn-415 `open_top` removed — Beamer 5, Minx 13, Maurice 40, Arachnid 44,
+  T-Rex 57 get the closed glasshouse back (roof, screens, door glass); fleet crossings 8 776 -> 8 692.

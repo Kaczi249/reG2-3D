@@ -2409,6 +2409,12 @@ their footprint (`add_front_bumper_details(..., extra_gaps=)`). The wheel-well d
 angle space — clipped to the body's end planes and its underside (`body_bottom_at`, the lowest `LOFT_RINGS` bottom),
 its facets on the arch hole's own `ARCH_HOLE_SIDES` 18-gon — and `door_interior` clamps its cargo box to the body's
 length.
+Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
+stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
+door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have
+no door (a bus's/coach's passenger windows, the APC's slits, the hypercar canopy). There are no open-top cars
+(turn 423): the six sprites whose cabin reads as one glass canopy (5, 13, 39, 40, 44, 57) are closed cars, so the
+turn-415 `open_top` rule and its branches are removed.
 The cabin is a glasshouse, not a dome (turn 415): `greenhouse_section` rises from the body's shoulder with an eased
 tumblehome and a small rail radius onto a flat roof, and the roof slab is `roof_share = clamp(roof_width·1.40, 0.62,
 0.76)` of the body's width (turn 387 had taken the sprite's lit roof band — 0.45-0.50 — for the whole roof and made

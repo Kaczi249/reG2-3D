@@ -4165,12 +4165,12 @@ def build_threebox():
     # screens, crowned roof and flat deck behind the rear screen read as a slab with rounded ends on this car.
     teardrop = shape == "hypercar"
     bubble = shape == "bubble"
-    # An open car: the sprite draws no roof band, only the dark cockpit (Beamer, Minx, Maurice, Arachnid,
-    # T-Rex). It has a windscreen and nothing above the seats — the old full glasshouse turned a
-    # convertible into a closed coupe with a rear window over the cockpit (user, turn 411: "some cars
-    # have too much glass").
-    roof_panel_measured = ((spec.get("parts") or {}).get("panels") or {}).get("roof")
-    open_top = not (teardrop or bubble) and bool(glass.get("canopy")) and not roof_panel_measured
+    # No open-top cars: the six sprites whose cabin reads as one glass canopy (5 Beamer, 13 Minx, 40 Maurice,
+    # 44 Arachnid, 57 T-Rex, 39 Morton) all draw the same glass-coloured glasshouse with a highlight — none draws
+    # seats or a cockpit — so they are closed cars whose cabin the artist painted in the glass colour. Turn 415's
+    # open_top rule took that canopy for a convertible and stripped the roof, screens and side glass off five of
+    # them (user, turn 419: "w części aut pozanikały całkowicie dachy, chociaż je powinny mieć, na przykład
+    # Maurice i Minx").
     bubble_top_at = None
     if teardrop:
         # The sprite is the plan and the shaded rows are the shape (tools/spritescan, the luminance map of the art):
@@ -4251,38 +4251,30 @@ def build_threebox():
         # screen's rise as three visible facets at close range (turn 360).
         for t in (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0):
             z = lerp(windscreen_base, roof_front, t)
-            top = belt + rise * (0.80 if open_top else 1.0) * rake(t)
+            top = belt + rise * rake(t)
             station = cabin_station(z, top)
-            if open_top:
-                # A convertible's windscreen is a thin leaning plate: thick enough at the cowl to sit in the deck
-                # and a few millimetres at its header. The solid wedge the closed canopy is made of read as a sail
-                # standing behind the glass.
-                deck_edge = tub_h(z) - TUB_CROWN * max(1e-5, tub_h(z) - base) - 0.002
-                thick = lerp(max(0.007, top - deck_edge), 0.007, min(1.0, t * 1.4))
-                station = (station[0], station[1], top - thick, station[3])
             greenhouse.append(station)
-        if not open_top:
-            for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
-                crown = 1.0 + 0.022 * math.sin(math.pi * t)
-                greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
-            if rear_wedge:
-                # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
-                # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
-                # the cabin's plan narrows with the sprite's own taper, so the rear is the cone the sprite draws instead
-                # of a box cut off at the last glass row with a wide flat boot behind it.
-                rw_hf = float((glass.get("rear_band") or {}).get("half_front") or 0.0)
+        for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
+            crown = 1.0 + 0.022 * math.sin(math.pi * t)
+            greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
+        if rear_wedge:
+            # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
+            # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
+            # the cabin's plan narrows with the sprite's own taper, so the rear is the cone the sprite draws instead
+            # of a box cut off at the last glass row with a wide flat boot behind it.
+            rw_hf = float((glass.get("rear_band") or {}).get("half_front") or 0.0)
 
-                def wedge_plan(z):
-                    return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
+            def wedge_plan(z):
+                return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
 
-                for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
-                    z = lerp(roof_back, rear_wedge_z, t)
-                    top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                    greenhouse.append(cabin_station(z, top, wedge_plan(z)))
-            else:
-                for t in (0.0, 0.25, 0.50, 0.75, 1.0):
-                    top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                    greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
+            for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+                z = lerp(roof_back, rear_wedge_z, t)
+                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                greenhouse.append(cabin_station(z, top, wedge_plan(z)))
+        else:
+            for t in (0.0, 0.25, 0.50, 0.75, 1.0):
+                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
     if fastback:
         for t in (0.28, 0.55, 0.80, 1.0):
             greenhouse.append(cabin_station(lerp(rear_window_base, tail_z, t),
@@ -4465,9 +4457,6 @@ def build_threebox():
 
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
                      ws_half_f, ws_half_r, ws_band_z)
-        if open_top:
-            # A convertible has a windscreen and an open cockpit: no rear screen over the seats, no side panes.
-            return
         if rear_wedge:
             # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
             # the pane is laid to the apex with the band's own taper and the line of the tips after it.
@@ -4477,10 +4466,11 @@ def build_threebox():
             screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
                          rw_half_f, rw_half_r, rw_band_z)
 
-        rear_edge = rear_window_base if fastback else roof_back
-        zone = (roof_front + flank_pillar, rear_edge - flank_pillar)
+        # Side glass hangs only on the doors: a pane on a stretch of flank no door covers (a "quarter window"
+        # between the doors or behind the last one) is invented — the top-down art draws no side glass at all —
+        # and read as an extra window on the cars that do not have one there (the Shark's rear quarter, user,
+        # turn 419: "część aut ma dalej 2 dodatkowe szyby, chociaż nie ma drzwi").
         for side in (1.0, -1.0):
-            covered = []
             for span in DOORS:
                 if not span.get("side") or span.get("rear") or span["side"] * side <= 0.0:
                     continue
@@ -4488,14 +4478,6 @@ def build_threebox():
                 if z1 - z0 < length * 0.02:
                     continue
                 side_panel(z0, z1, side, DOOR_GLASS_FIRST + span["index"])
-                covered.append((z0, z1))
-            # The stretch of flank no door carries glass on: a quarter window, or nothing when the pillar gap is
-            # narrower than a window can be.
-            cur = zone[0]
-            for z0, z1 in sorted(covered) + [(zone[1], zone[1])]:
-                if z0 - cur > max(length * 0.09, flank_pillar * 2.0):
-                    side_panel(cur, min(z0, zone[1]), side, GLASS)
-                cur = max(cur, z1)
 
     def cabin_material(z, y, n, band, x=0.0):
         if glass_panels:
@@ -4725,7 +4707,6 @@ def build_threebox():
         side_y0 = belt + (roof_rail - belt) * 0.04
         side_y1 = roof_rail - (roof_rail - belt) * 0.14
         for side in (1.0, -1.0):
-            covered = []
             for span in DOORS:
                 if not span.get("side") or span.get("rear") or span["side"] * side <= 0.0:
                     continue
@@ -4735,15 +4716,6 @@ def build_threebox():
                 margin, radius = pane_frame(z0, z1)
                 add_side_glass_panel(greenhouse, bubble_section_of, z0, z1, side_y0, side_y1, margin, radius,
                                      side, DOOR_GLASS_FIRST + span["index"])
-                covered.append((z0, z1))
-            cur = side_zone[0]
-            for z0, z1 in sorted(covered) + [(side_zone[1], side_zone[1])]:
-                lo, hi = cur, min(z0, side_zone[1])
-                if hi - lo > max(length * 0.09, flank_pillar * 2.0):
-                    margin, radius = pane_frame(lo, hi)
-                    add_side_glass_panel(greenhouse, bubble_section_of, lo, hi, side_y0, side_y1, margin, radius,
-                                         side, GLASS)
-                cur = max(cur, z1)
     else:
         loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels, warp_z=windscreen_warp,
              crown=cabin_crown,
@@ -5017,16 +4989,6 @@ def build_threebox():
 
         def mirror_wall(z, y):
             return wall_x_at(wall_polyline(greenhouse, bubble_section_of, z), y)
-    elif open_top:
-        # No cabin wall to hang a mirror on: the glasshouse is the one thin screen plate, whose wall ends at the
-        # cowl — a plaque cut to `cabin_wall_x` below it fell back to the centre line and became a trim plate
-        # across the whole cockpit, straight through the glass (car_glass/car_trim, turn 411). The mirrors sit on
-        # the body's own flank just behind the screen.
-        mirror_z = windscreen_base + length * 0.03
-        mirror_y = belt - (belt - base) * 0.05
-
-        def mirror_wall(z, y):
-            return tub_flank(z, y)
     else:
         mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
         mirror_y = belt + (cabin_top - belt) * 0.10
@@ -5066,8 +5028,7 @@ def build_threebox():
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
 
     add_wheels(half_fn=tub_half if shape == "hypercar" else None)
-    if not open_top:
-        add_roof_extras(cabin_top, roof_front, roof_back, cabin_width)
+    add_roof_extras(cabin_top, roof_front, roof_back, cabin_width)
     return cabin_top
 
 
@@ -5192,14 +5153,12 @@ def build_onebox(bus_style=True):
                 panes_side[side] = sorted(((z0 + length * 0.5) / length, (z1 + length * 0.5) / length)
                                           for z0, z1 in spans)
             else:
-                cab_t0 = max(0.05, bonnet + 0.02, cab_rake)
-                panes_side[side] = [(cab_t0, min(0.94, cab_t0 + 0.15))]
-            # A van whose back is a pair of doors has its rear window *in* those doors (rear_door_cap): the flank band
-            # would put the glass on the corner panel beside them instead.
-            # A rear quarter window is only worth cutting where a pane is wide enough to survive its own frame and
-            # corner rounding: a 6 % pane came out as a sliver a few millimetres wide.
-            if not REAR_DOORS:
-                panes_side[side].append((0.80, 0.90))
+                # No door on this flank: no window either. The invented pane across the cab of a door-less body
+                # (the wrecked van) read as an extra window (turn 419).
+                panes_side[side] = []
+            # No rear quarter pane: a van's flank behind the last door has no door to carry glass, and the
+            # invented pane read as a second window over the cargo body (turn 419). A van whose back is a pair of
+            # doors keeps its rear window in those doors (rear_door_cap).
     else:
         panes_side = {side: [] for side in (1.0, -1.0)}
     panes_t = sorted(set(panes_side[1.0]) | set(panes_side[-1.0]))
@@ -5836,6 +5795,10 @@ def build_cabbox():
     side_band = max(1e-4, side_y1 - side_y0)
     for side in (1.0, -1.0):
         owned = sorted([span for span in side_doors if span["side"] * side > 0.0], key=lambda span: span["z0"])
+        if not owned:
+            # No door, no side glass: a pane across the whole band of a door-less cab (a wreck) is a window the
+            # body does not have (turn 419).
+            continue
         cuts = [win_z0]
         for a, b in zip(owned, owned[1:]):
             edge = (min(a["z1"], b["z1"]) + max(a["z0"], b["z0"])) * 0.5
@@ -5847,9 +5810,8 @@ def build_cabbox():
                 continue
             margin = min(max(0.008, (z1 - z0) * 0.08), side_band * 0.22)
             radius = min(max(0.010, side_band * 0.26), (z1 - z0) * 0.20)
-            material = DOOR_GLASS_FIRST + owned[k]["index"] if owned else GLASS
             add_side_glass_panel(cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
-                                 material)
+                                 DOOR_GLASS_FIRST + owned[k]["index"])
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
@@ -6342,16 +6304,8 @@ def build_tractor():
             add_side_glass_panel(cab, tractor_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
                                  DOOR_GLASS_FIRST + sp["index"])
             covered.append((z0, z1))
-        for a, b in ((0.22, 0.52), (0.58, 0.90)):
-            cur, end = cab_front + cab_span * a, cab_front + cab_span * b
-            for z0, z1 in sorted(covered) + [(end, end)]:
-                lo, hi = cur, min(z0, end)
-                if hi - lo > length * 0.02:
-                    margin = max(0.010, (hi - lo) * 0.12)
-                    radius = min(max(0.012, (side_y1 - side_y0) * 0.30), (hi - lo) * 0.18)
-                    add_side_glass_panel(cab, tractor_section_of, lo, hi, side_y0, side_y1, margin, radius, side,
-                                         GLASS)
-                cur = max(cur, z1)
+        # The cab's window band outside a door gets no pane: it was an invented window on the flank stretch beside
+        # the door (turn 419) — the doors carry every window the cab has.
 
     ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
     if ws_half_frac <= 0.0:

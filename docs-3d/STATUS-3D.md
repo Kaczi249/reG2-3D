@@ -9021,7 +9021,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     already exists for the grille) and the builder's own points taken on |x| then mirrored (one point per side
     from the same numbers, instead of the sprite's left/right measurements). A `--symmetry` audit alongside
     `--intersect` so the metric stays visible.
-33. **OPEN — two extra side glass panes on cars the sprite draws without a window there (user, turn 419: "część
+33. **[DONE — turn 423] two extra side glass panes on cars the sprite draws without a window there (user, turn 419: "część
     aut ma dalej 2 dodatkowe szyby, chociaż nie ma drzwi, zauważyłem to w modelu Shark").** The Shark (car_018)
     carries 4 door-glass panes (`car_glass_door_0..3`, z -0.103..-0.028 and +0.012..+0.113) plus a static pair
     `car_018`: `car_glass` at z +0.145..+0.257, |x| 0.188..0.225, y 0.238..0.303 — a rear quarter window behind
@@ -9030,7 +9030,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     the static side-glass pass (the window band between `win_z0`/`win_z1` minus the door panes); it has to be
     clipped to the door spans / the art's own glass mask, and when the band is longer than the doors the extra
     span must not get glass unless `cabin['glass_band']` measures it.
-34. **OPEN — roofs that vanished: the turn-415 `open_top` rule is too greedy (user, turn 419: "w części aut
+34. **[DONE — turn 423] roofs that vanished: the turn-415 `open_top` rule is too greedy (user, turn 419: "w części aut
     pozanikały całkowicie dachy, chociaż je powinny mieć, na przykład Maurice i Minx").** Turn 415 made a car
     open-top when `glass.canopy` is true and `parts.panels.roof` is absent — that catches **Minx (13) and
     Maurice (40)** as well as Beamer (5), Arachnid (44) and T-Rex (57). Minx and Maurice are tin-tops in the art:
@@ -14173,3 +14173,35 @@ Asked whether the police and army wear vests and for helmets on them (the game's
 - **Note on the test switch:** `REG2_3D_TESTMODEL` is the addons-index (`ped_316.glb` is 93), not the ped number —
   a number past the list leaves `pTestModel` null and the test body falls back to block 0; `REG2_3D_TESTPEDMODEL=<number>`
   picks the ped model by its number (documented line in README-3D.md updated).
+
+## Turn 423 — side glass only on the doors, the roofs back on the canopy cars
+
+The user's turn-419 report (items 33 and 34 of the plan): some cars still carry two extra side glass panes although
+they have no door there (named: the Shark), and the roofs vanished on cars that should have one (named: Maurice and
+Minx).
+
+- **Extra side glass (item 33, `build_car.py`).** The panes were the builder's own invention — a top-down sprite
+  draws no side glass at all, so every pane outside a door came from a rule that filled the flank stretch no door
+  covers: `build_threebox`'s quarter-window loop (the Shark's `car_glass` pair at z +0.145..+0.257 behind the rear
+  door, and the same on 25 three-box cars), the bubble/hypercar block's copy of it, the vans' rear quarter in
+  `build_onebox` (window_mode "cab", `if not REAR_DOORS: panes_side[side].append((0.80, 0.90))`), the tractor's
+  two band stretches beside the door, the cab-over band pane of a door-less cab, and the cab-mode fallback pane of a
+  door-less van (Wreck 8). All removed: **the door's own window is the only side glass**, plus the measured window
+  bands that really have none (the bus's and the coach's passenger windows — `window_mode` "full" — the APC's slits
+  and the hypercar canopy). Measured: static one-sided glass islands 45 cars → 7 (003 slits, 011/060 passenger rows,
+  036 canopy, 041/069 cabs' rear screen, 080 gone to none). `car_glass/car_paint` 1 155 → 1 033 (−122), the fleet's
+  crossings 8 776 → 8 692.
+- **Roofs (item 34).** Turn 415's `open_top` rule (`glass.canopy` and no `panels.roof`) stripped the roof, screens
+  and side glass off five cars (Beamer 5, Minx 13, Maurice 40, Arachnid 44, T-Rex 57). The sprites of all six
+  canopy cars (with Morton 39) are the same drawing: one glass-coloured glasshouse with a highlight, no seats and no
+  cockpit — they are closed cars whose cabin the artist painted in the glass colour, and the "roof band" test only
+  missed Morton because a stray 18 px² pixel got labelled roof there. `open_top` and its four branches removed —
+  the five cars get the closed glasshouse (roof slab, measured screens, door glass, roof extras, mirrors on the
+  cabin wall) again like Morton. Models rebuilt; the five cars' crossings: 013 0 → 12, 040 28 → 12, 044 82 → 92,
+  057 46 → 44, 005 183 → 217 (+34 paint/trim: the mirrors and the roof extras sit on the cabin again).
+
+**Measured.** 83 models rebuilt; `carcheck` **83/0**, overhangs **7/83** (same cars), `--intersect` fleet
+**8 776 → 8 692** (paint/trim 1 815, chrome/paint 1 041, glass/paint 1 033, lamp/trim 493, lamp/paint 493,
+lamp_rear/paint 423, chrome/trim 362, glass/trim 354). modelsheet views checked on car_013 / car_040 (roof, screens,
+side glass), car_018 (two door windows per side), car_067 (van: two door windows, no quarter), car_063 (tractor: one
+door window).
