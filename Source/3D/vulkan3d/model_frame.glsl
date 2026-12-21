@@ -6,7 +6,7 @@
 layout(set = 0, binding = 13, std140) uniform ModelFrame
 {
     vec4 mRows[17];
-    mat4 mBones[32];
+    mat4 mBones[48];
     mat4 mAttachMatrix;
 } mf;
 

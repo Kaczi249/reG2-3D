@@ -213,7 +213,7 @@ GLint uBumper, uDetail;
 GLint uBones, uSkinned;
 // V2: the model program's bone array, one location per element. The Vulkan capture reads each matrix with its
 // own location: glGetUniformfv on the array's location returns only part of the array on the GLES path here.
-GLint uBoneLocs[32];
+GLint uBoneLocs[48];
 // A weapon in a body's hand: the weapon model's own vertices are laid onto the hand's joint matrix instead of
 // being skinned (the weapon has no rig of its own) — `uAttachMatrix` is the hand's skinning matrix.
 GLint uAttach, uAttachMatrix;
@@ -1946,7 +1946,7 @@ bool Ensure(const GLFuncs& gl)
     uShadowPass = PortShader::Uniform(gl, sProgram, "uShadowPass");
     uShadowPush = PortShader::Uniform(gl, sProgram, "uShadowPush");
     uBones = PortShader::Uniform(gl, sProgram, "uBones");
-    for (int i = 0; i < 32; i++)
+    for (int i = 0; i < 48; i++)
     {
         char boneName[32];
         snprintf(boneName, sizeof(boneName), "uBones[%d]", i);
@@ -5866,6 +5866,29 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         pExt = s * s; // 0 at the guard, 1 at the strike, back to the guard
         pWind = 1.0f - SmoothStep01(0.22f, 0.55f, t);
     }
+    // The fingers: the hand mesh is modelled closed round a weapon's grip (build_ped.py), so the rest pose is a grip
+    // and the finger bones only ever open it — `fingerOpen` 0 is shut, 1 a flat hand. A hand on a gun stays shut;
+    // the throwing hand is shut while the weapon is carried and opens as the throw releases (Punching_4 drives it
+    // through `pExt`); a punch is a fist; the cigarette hand barely opens round the paper; a bare hand hangs half
+    // open instead of clutching an invisible gun.
+    float fingerOpen = 0.55f;
+    if (weapon > 0.0f && throwable < 0.5f)
+    {
+        fingerOpen = 0.0f;
+    }
+    else if (throwable > 0.5f && !left)
+    {
+        fingerOpen = punch >= 0.0f ? 0.10f + 0.95f * pExt : 0.0f;
+    }
+    else if (punch >= 0.0f)
+    {
+        fingerOpen = 0.0f;
+    }
+    else if (smoke > 0.01f && !left)
+    {
+        fingerOpen = 0.55f * (1.0f - smoke) + 0.16f * smoke;
+    }
+    fingerOpen = fingerOpen < 0.0f ? 0.0f : (fingerOpen > 1.0f ? 1.0f : fingerOpen);
     // A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     // is how much of that shows (none while the legs are carrying him somewhere) and `idle` is the clock it runs on.
     float still = 1.0f - 2.2f * amp - run;
@@ -6093,6 +6116,25 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         }
         // Bent up on a run, where a straight arm flailing at the hip reads as a walk.
         MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.03f * still * breathe, out);
+        return;
+    }
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    {
+        // The four fingers curl and uncurl about z — the axis through the knuckle row, the fingers being stacked
+        // front to back (tools/models/peds.py `_finger_bones`): the distal bone folds further than the proximal, so
+        // an opened hand is flat. The left hand's own axis points the other way, so its angles are negated.
+        const bool distal = strstr(pName, "2.") != NULL;
+        // The distal joint gives up its curl first (it is bent ~104 degrees round the grip at rest, and a half-open
+        // finger is nearly straight already), so its angle follows the square root of the opening.
+        const float angle = distal ? 1.75f * sqrtf(fingerOpen) : 1.35f * fingerOpen;
+        MatRotationZ(left ? angle : -angle, out);
+        return;
+    }
+    if (strstr(pName, "Thumb"))
+    {
+        // The thumb opens forwards, out of the palm, about x — the same on both hands, x being the mirror axis.
+        const bool distal = strstr(pName, "2.") != NULL;
+        MatRotationX(fingerOpen * (distal ? 0.55f : 0.85f), out);
         return;
     }
     if (strstr(pName, "Hand"))
@@ -6386,6 +6428,18 @@ static void ProneAnim(const char* pName, float t, int pose, int dir, float out[1
         MatTwistAndRoll(0.0f, 0.0f, 0.10f * k * front, out);
         return;
     }
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    {
+        // A lying body's fingers are slack: half open (ProneAnim adds to the JointPose pose, whose `fingerOpen`
+        // already opened a bare hand; this lifts a shut one a little).
+        MatRotationZ(left ? 0.30f * k : -0.30f * k, out);
+        return;
+    }
+    if (strstr(pName, "Thumb"))
+    {
+        MatRotationX((strstr(pName, "2.") ? 0.15f : 0.25f) * k, out);
+        return;
+    }
     if (strstr(pName, "ForeArm"))
     {
         // A small elbow bend both ways: the forearm rests on the ground instead of folding into it or waving over it.
@@ -6493,6 +6547,21 @@ static void JumpAnim(const char* pName, float t, bool vault, float out[16])
     if (strstr(pName, "Shoulder"))
     {
         MatTwistAndRoll(0.0f, 0.0f, 0.10f * rise, out);
+        return;
+    }
+    if (strstr(pName, "Index") || strstr(pName, "Middle") || strstr(pName, "Ring") || strstr(pName, "Little"))
+    {
+        // In the air the hands are relaxed, half open — JumpAnim replaces the walk pose entirely, so the fingers get
+        // their own slack here (the same 0.5 open the JointPose's bare hand uses).
+        const bool distal = strstr(pName, "2.") != NULL;
+        const float angle = distal ? 1.75f * 0.7071f : 1.35f * 0.5f;
+        MatRotationZ(left ? angle : -angle, out);
+        return;
+    }
+    if (strstr(pName, "Thumb"))
+    {
+        const bool distal = strstr(pName, "2.") != NULL;
+        MatRotationX(0.5f * (distal ? 0.55f : 0.85f), out);
         return;
     }
     if (strstr(pName, "ForeArm"))
@@ -6776,7 +6845,7 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
-                      float smoke, float idle, float guard, float out[32 * 16], float* pHandMatrix,
+                      float smoke, float idle, float guard, float out[48 * 16], float* pHandMatrix,
                       float* pLeftHandMatrix, int climb, float climbT, float shock)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
@@ -6784,11 +6853,13 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
     {
         return 0;
     }
-    // The ped rig has 27 bones (three spine joints, a two-joint neck, a hip and a thigh per leg, a shoulder, a hand
-    // and a toe per limb); the shader takes 32, so there is room for another joint without touching the shader.
-    const int limit = count < 32 ? count : 32;
-    float global[32][16];
-    bool done[32];
+    // The ped rig has 47 bones: 27 for the body (three spine joints, a two-joint neck, a hip and a thigh per leg, a
+    // shoulder, a hand and a toe per limb) and 20 for the fingers (four fingers and a thumb, two bones each, per
+    // hand — tools/models/peds.py `_finger_bones`). The shader takes 48 (uBones[48]); 64 would blow the 256 vec4
+    // vertex uniform floor (64 mat4 is all of it).
+    const int limit = count < 48 ? count : 48;
+    float global[48][16];
+    bool done[48];
     for (int j = 0; j < limit; j++)
     {
         done[j] = false;
@@ -7665,7 +7736,7 @@ void Draw(const GLFuncs& gl)
         ModelUniform1f(gl, uHasTexture, textured ? (hasSheet && !sprite && sheet == 2 ? 2.0f : 1.0f) : 0.0f);
         // A pedestrian walks: the joints move with a cycle timed from the clock, and every body is a little out of
         // step with its neighbour.
-        float bones[32 * 16];
+        float bones[48 * 16];
         float handMatrix[16];
         float leftHandMatrix[16];
         bool haveHand = false;

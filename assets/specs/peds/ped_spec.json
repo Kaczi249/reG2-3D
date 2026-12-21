@@ -60,6 +60,66 @@
    0.1892,
    0.0
   ],
+  "Index1.L": [
+   0.0674,
+   0.1574,
+   -0.0017
+  ],
+  "Index1.R": [
+   -0.0674,
+   0.1574,
+   -0.0017
+  ],
+  "Index2.L": [
+   0.057800000000000004,
+   0.15480000000000002,
+   -0.0017
+  ],
+  "Index2.R": [
+   -0.057800000000000004,
+   0.15480000000000002,
+   -0.0017
+  ],
+  "Little1.L": [
+   0.0674,
+   0.1574,
+   0.0109
+  ],
+  "Little1.R": [
+   -0.0674,
+   0.1574,
+   0.0109
+  ],
+  "Little2.L": [
+   0.057800000000000004,
+   0.15480000000000002,
+   0.0109
+  ],
+  "Little2.R": [
+   -0.057800000000000004,
+   0.15480000000000002,
+   0.0109
+  ],
+  "Middle1.L": [
+   0.0674,
+   0.1574,
+   0.0025
+  ],
+  "Middle1.R": [
+   -0.0674,
+   0.1574,
+   0.0025
+  ],
+  "Middle2.L": [
+   0.057800000000000004,
+   0.15480000000000002,
+   0.0025
+  ],
+  "Middle2.R": [
+   -0.057800000000000004,
+   0.15480000000000002,
+   0.0025
+  ],
   "Neck": [
    0.0,
    0.3306,
@@ -74,6 +134,26 @@
    0.0,
    0.1932,
    0.0
+  ],
+  "Ring1.L": [
+   0.0674,
+   0.1574,
+   0.0067
+  ],
+  "Ring1.R": [
+   -0.0674,
+   0.1574,
+   0.0067
+  ],
+  "Ring2.L": [
+   0.057800000000000004,
+   0.15480000000000002,
+   0.0067
+  ],
+  "Ring2.R": [
+   -0.057800000000000004,
+   0.15480000000000002,
+   0.0067
   ],
   "Root": [
    0.0,
@@ -115,6 +195,26 @@
    0.1832,
    0.0
   ],
+  "Thumb1.L": [
+   0.068,
+   0.17400000000000002,
+   -0.0028
+  ],
+  "Thumb1.R": [
+   -0.068,
+   0.17400000000000002,
+   -0.0028
+  ],
+  "Thumb2.L": [
+   0.0632,
+   0.17,
+   -0.005
+  ],
+  "Thumb2.R": [
+   -0.0632,
+   0.17,
+   -0.005
+  ],
   "Toe.L": [
    0.0259,
    0.0036000000000000008,
@@ -149,9 +249,25 @@
   "Head",
   "Hip.L",
   "Hip.R",
+  "Index1.L",
+  "Index1.R",
+  "Index2.L",
+  "Index2.R",
+  "Little1.L",
+  "Little1.R",
+  "Little2.L",
+  "Little2.R",
+  "Middle1.L",
+  "Middle1.R",
+  "Middle2.L",
+  "Middle2.R",
   "Neck",
   "Neck2",
   "Pelvis",
+  "Ring1.L",
+  "Ring1.R",
+  "Ring2.L",
+  "Ring2.R",
   "Root",
   "Shoulder.L",
   "Shoulder.R",
@@ -160,6 +276,10 @@
   "Spine3",
   "Thigh.L",
   "Thigh.R",
+  "Thumb1.L",
+  "Thumb1.R",
+  "Thumb2.L",
+  "Thumb2.R",
   "Toe.L",
   "Toe.R",
   "UpperArm.L",
@@ -179,10 +299,30 @@
   "UpperArm.L": "Shoulder.L",
   "ForeArm.L": "UpperArm.L",
   "Hand.L": "ForeArm.L",
+  "Index1.L": "Hand.L",
+  "Index2.L": "Index1.L",
+  "Middle1.L": "Hand.L",
+  "Middle2.L": "Middle1.L",
+  "Ring1.L": "Hand.L",
+  "Ring2.L": "Ring1.L",
+  "Little1.L": "Hand.L",
+  "Little2.L": "Little1.L",
+  "Thumb1.L": "Hand.L",
+  "Thumb2.L": "Thumb1.L",
   "Shoulder.R": "Chest",
   "UpperArm.R": "Shoulder.R",
   "ForeArm.R": "UpperArm.R",
   "Hand.R": "ForeArm.R",
+  "Index1.R": "Hand.R",
+  "Index2.R": "Index1.R",
+  "Middle1.R": "Hand.R",
+  "Middle2.R": "Middle1.R",
+  "Ring1.R": "Hand.R",
+  "Ring2.R": "Ring1.R",
+  "Little1.R": "Hand.R",
+  "Little2.R": "Little1.R",
+  "Thumb1.R": "Hand.R",
+  "Thumb2.R": "Thumb1.R",
   "Hip.L": "Pelvis",
   "Thigh.L": "Hip.L",
   "Calf.L": "Thigh.L",

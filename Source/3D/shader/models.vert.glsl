@@ -12,7 +12,7 @@ layout(location = 3) in vec4 aJoints;
 layout(location = 4) in vec4 aWeights;
 #endif
 #ifndef REG2_VK_UNIFORMS
-uniform mat4 uBones[32];
+uniform mat4 uBones[48];
 #endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uSkinned;

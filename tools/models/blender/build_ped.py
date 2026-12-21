@@ -5,9 +5,10 @@
 # The body is lofted torso and limbs, a head with jaw, ears and a hair cap, hands with four fingers wrapped round
 # the weapon's grip channel and a thumb over it, feet with a toe — assembled here in bmesh from the spec's rest
 # pose. The body lofts quote their own silhouette (half width and half depth per ring, see `body()`), so the torso
-# is narrower than the arms that hang beside it: `tools/peds.py` builds its own, older body for measuring only. Blender also builds the rig: an armature with the 27 bones the renderer's
-# walk and jump cycles address by name, vertex groups with weights blended across each joint (so the limbs bend
-# instead of breaking at the seams), and the GLB export that carries the skin.
+# is narrower than the arms that hang beside it: `tools/peds.py` builds its own, older body for measuring only. Blender also builds the rig: an armature with the 47 bones the renderer's
+# walk and jump cycles address by name (27 for the body and 20 for the fingers: four fingers and a thumb, two bones
+# each, per hand — placed by `_finger_bones` in tools/models/peds.py), vertex groups with weights blended across
+# each joint (so the limbs bend instead of breaking at the seams), and the GLB export that carries the skin.
 #
 # Axes: the game reads glTF (up +Y, forward -Z); Blender is up +Z, forward +Y, and the exporter converts. The rig's
 # bones point straight up with roll 0, so a joint's local X is the model's left-right axis — which is what the
@@ -1311,16 +1312,39 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     FINGER = [(0.0678, 0.0177, 0.00190), (0.0674, 0.0225, 0.00185), (0.0650, 0.0261, 0.00185),
               (0.0616, 0.0268, 0.00185), (0.0578, 0.0251, 0.00180), (0.0565, 0.0207, 0.00170),
               (0.0562, 0.0161, 0.00155), (0.0580, 0.0129, 0.00120)]
-    for k in range(4):
+    # Every finger loft carries its own bones: the root ring is the hand's, the ring at the knuckle (station 1)
+    # blends into the proximal bone (<Name>1.L/R), the middle joint (station 4) into the distal one (<Name>2), and
+    # the renderer's JointPose curls them about z to open the hand (tools/models/peds.py holds their rest points).
+    for k, fname in enumerate(("Index", "Middle", "Ring", "Little")):
         fz = 0.0046 + (k - 1.5) * 0.0042
         fw = 0.00185 if k < 3 else 0.00160
-        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r) for ax, dy, r in FINGER], SKIN, arm_w, sides=8,
-             cap=(False, True))
-    # the thumb: out of the palm's front edge, across the grip's front-top corner, its tip on the grip's inboard side
+        hand_name, near, far = "Hand" + side, fname + "1" + side, fname + "2" + side
+        weights = [
+            {hand_name: 1.0},
+            {hand_name: 0.55, near: 0.45},
+            {near: 1.0},
+            {near: 1.0},
+            {near: 0.40, far: 0.60},
+            {far: 1.0},
+            {far: 1.0},
+            {far: 1.0},
+        ]
+        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r, weights[i]) for i, (ax, dy, r) in enumerate(FINGER)], SKIN,
+             arm_w, sides=8, cap=(False, True))
+    # the thumb: out of the palm's front edge, across the grip's front-top corner, its tip on the grip's inboard side.
+    # Thumb1 stands at station 0 (the palm's edge), Thumb2 at station 2 (the middle knuckle).
     THUMB = [(0.0680, -0.0059, -0.0028, 0.0022), (0.0670, -0.0083, -0.0048, 0.0021),
              (0.0632, -0.0099, -0.0050, 0.0019), (0.0590, -0.0109, -0.0048, 0.0017),
              (0.0568, -0.0141, -0.0042, 0.0014)]
-    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 1.0) for ax, dy, z, r in THUMB], SKIN, arm_w, sides=8)
+    thumb_w = [
+        {"Hand" + side: 1.0},
+        {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
+        {"Thumb1" + side: 0.45, "Thumb2" + side: 0.55},
+        {"Thumb2" + side: 1.0},
+        {"Thumb2" + side: 1.0},
+    ]
+    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 1.0, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
+         sides=8)
     if side == ".R":
         # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
         # (visible from y = 0.156 down to 0.139, the rest buried in the fist). The renderer draws it only while the

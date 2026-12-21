@@ -17008,3 +17008,45 @@ our own host ABI (only then would new mods be written for us). The only portable
 in a `mods/<folder>/` replacing `data/` files) — a separate, self-contained feature our port could do on its own
 when the user wants it. `docs-3d/PLAN-GTA2-RECOMPILED.md` P2.5 records this; the next P2.3 slices (mapping by
 function with profiles, PUNCH, CAMERA PAN, button symbols and the pad view, the on-screen keyboard) stay open.
+
+## Turn 489 — finger bones: 20 new joints (four fingers and a thumb, two bones each, per hand) and the hand opening in the pose
+
+The fingers built in turn 481 were rigid: the `ped_skin` hand vertices carried weight 1.0 on `Hand.L`/`Hand.R`
+only, so the hand stayed closed round whatever it held — and round nothing when it was empty. Now they have bones.
+
+**Rig** (`tools/models/peds.py`, `_finger_bones(side, sx)`): 27 → **47 bones** — `Index1/2`, `Middle1/2`,
+`Ring1/2`, `Little1/2`, `Thumb1` and `Thumb2` per hand, chained `Hand → <Finger>1 → <Finger>2` (the 20 bones follow
+each `Hand.*` in `BONES`; `spec["bones"]` 27 → 47, `assets/specs/peds/ped_spec.json` re-dumped). The hand mesh's
+rest pose is a grip round a weapon (the grip channel |x| 0.0584..0.0656, y 0.154..0.170, z −0.002..0.014), so the
+bones sit on that curl at the geometry's own ring centres: the four fingers' knuckles at |x| 0.0674, y 0.1574
+(translation from `Hand`: ∓0.0054, −0.0225, fz) and their middle joints at |x| 0.0578, y 0.1548 (∓0.0096, −0.0026,
+0), fz = 0.0046 + (k − 1.5)·0.0042 (the index at −z); the thumb from the palm's front edge (|x| 0.0680, y 0.1740,
+z −0.0028) to the middle knuckle (|x| 0.0632, y 0.1700, z −0.0050). The names avoid every `strstr` of the
+renderer's pose functions (no `Hip`/`Hand`/`Toe`/… substring). Global rest agrees with the mesh: `Index1.R`
+(−0.0674, 0.1574, −0.0017), `Thumb2.R` (−0.0632, 0.1700, −0.0050).
+
+**Skinning** (`tools/models/blender/build_ped.py`, the finger and thumb lofts): every ring carries its own weights
+(5th profile element) — root ring `Hand` 1.0, the knuckle ring `Hand` 0.55 / `<Finger>1` 0.45, the next two
+`<Finger>1` 1.0, the middle joint `<Finger>1` 0.40 / `<Finger>2` 0.60, the rest `<Finger>2` 1.0; the thumb: root
+`Hand` 1.0, ring 1 `Hand` 0.45 / `Thumb1` 0.55, ring 2 `Thumb1` 0.45 / `Thumb2` 0.55, rings 3–4 `Thumb2` 1.0.
+1128 exported vertices now ride finger bones; every weight sum 1, max 4 influences. 13140 tris per ped, unchanged.
+
+**Renderer** (`Source/3D/models3d_draw.cpp`, `JointPose`): the palette had to grow — 47 joints did not fit
+`uBones[32]`. **`uBones[48]`** (GL shader `Source/3D/shader/models.vert.glsl`), `kMaxBones = 48`
+(`Source/3D/vk_models.hpp`), `mBones[48]` (`Source/3D/vulkan3d/model_frame.glsl`), `uBoneLocs[48]`,
+`bones[48 * 16]`, `BuildBones`'s `global[48][16]` / `limit` 48. **Not 64**: the vertex shader already spends ~48
+vec4 on the camera, lamp, light and model uniforms, and 64 mat4 alone is the whole 256-vec4 vertex uniform floor
+of GL 3.3 / GLES 3.0. `JointPose` gained `fingerOpen` (0 shut, 1 a flat hand): a hand on a gun 0; the throwing hand
+shut while carried and `0.10 + 0.95·pExt` as the throw releases (Punching_4 drives it); a punch 0; the cigarette
+hand `0.55·(1 − smoke) + 0.16·smoke`; a bare hand 0.55. The four fingers rotate about **z** (the knuckle row's
+axis, the fingers stacked front to back) — proximal `1.35·open`, distal `1.75·√open` (the distal gives up its ~104°
+curl first, so a half-open finger is nearly straight), negated on the left hand; the thumb opens forwards about
+**x** (`0.85·open` proximal, `0.55·open` distal, the same on both hands). `ProneAnim` slackens the fingers by
+0.30 rad and `JumpAnim` holds them at the 0.5-open angle. `tools/models/pedpose.py` mirrors all of it (`finger_open`
+in `joint_pose`, the same branches in `prone_anim` and `joint_anim_jump`).
+
+**Measured / checked**: `pedpose.py` hand close-ups at the four states — bare (0.55): fingers hang slightly curled;
+pistol: the rest grip, four fingers round the grip and the thumb over it; throw at `p_ext` = 1: flat spread hand;
+punch: fist. Hidden runs `t482a` / `t482vk` / `t482vk2` (`REG2_3D_TESTWEAPONMODEL=0`, `TESTWEAPON=1`,
+`TESTATTACK=1`; the last two with `REG2_3D_VULKAN=1`): the ped renders with 47 joints on both backends, no shader
+or link error, fps 47 (GL); `release/release-linux/assets/models/peds/ped_*.glb` md5-equal to the source.

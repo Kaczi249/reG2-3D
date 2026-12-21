@@ -35,6 +35,24 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE = range(7)
 MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80)}
 
+# The fingers: four fingers and a thumb per hand, two bones each (proximal and distal). The hand mesh is modelled
+# closed round a weapon's grip (build_ped.py: the grip channel |x| 0.0584..0.0656, y 0.154..0.170, z -0.002..0.014),
+# so the rest pose is a grip and the bones sit on that curl: the knuckle at |x| 0.0674, y 0.1574 and the middle joint
+# at |x| 0.0578, y 0.1548 for the four fingers (stacked 4.2 mm apart front to back, the index at -z), the thumb from
+# (0.0680, 0.1740, -0.0028) at the palm's front edge to (0.0568, 0.1658, -0.0042) across the grip's front-top
+# corner. `sx` is -1 for the right hand (x negative) and +1 for the left. The renderer opens the fingers by rotating
+# the proximal and distal bones about z (the thumb about x) — models3d_draw.cpp JointPose, and the mirror in
+# tools/models/pedpose.py.
+def _finger_bones(side, sx):
+    out = []
+    for name, fz in (("Index", -0.0017), ("Middle", 0.0025), ("Ring", 0.0067), ("Little", 0.0109)):
+        out.append((name + "1." + side, "Hand." + side, (sx * 0.0054, -0.0225, fz)))
+        out.append((name + "2." + side, name + "1." + side, (-sx * 0.0096, -0.0026, 0.0)))
+    out.append(("Thumb1." + side, "Hand." + side, (sx * 0.0060, -0.0059, -0.0028)))
+    out.append(("Thumb2." + side, "Thumb1." + side, (-sx * 0.0048, -0.0040, -0.0022)))
+    return out
+
+
 # name, parent, translation from the parent (x, y, z), in model units
 BONES = [
     ("Root", None, (0.0, 0.0, 0.0)),
@@ -55,10 +73,12 @@ BONES = [
     ("UpperArm.L", "Shoulder.L", (0.0320, 0.0040, 0.0)),
     ("ForeArm.L", "UpperArm.L", (0.0, -0.0707, 0.0)),
     ("Hand.L", "ForeArm.L", (0.0, -0.0550, 0.0)),
+    *_finger_bones("L", 1.0),
     ("Shoulder.R", "Chest", (-0.0300, 0.0660, 0.0)),
     ("UpperArm.R", "Shoulder.R", (-0.0320, 0.0040, 0.0)),
     ("ForeArm.R", "UpperArm.R", (0.0, -0.0707, 0.0)),
     ("Hand.R", "ForeArm.R", (0.0, -0.0550, 0.0)),
+    *_finger_bones("R", -1.0),
     # A hip joint between the pelvis and the thigh: the leg's swing then bends over two joints (hip and thigh) and
     # the leg can splay outwards when the knee comes up, instead of hinging at one point like a doll's leg.
     ("Hip.L", "Pelvis", (0.0090, -0.0040, 0.0)),
@@ -72,8 +92,9 @@ BONES = [
     ("Foot.R", "Calf.R", (0.0, -0.0801, 0.0)),
     ("Toe.R", "Foot.R", (0.0, -0.0100, -0.0300)),
 ]
-# 27 bones: the shader's skinning palette takes 32 (models3d_draw.cpp, uBones[32]).
-assert len(BONES) == 27
+# 47 bones: 27 for the body and 20 for the fingers (four fingers and a thumb, two bones each, per hand). The shader's
+# skinning palette takes 48 (models3d_draw.cpp, uBones[48]).
+assert len(BONES) == 47
 
 
 def bone_index(name):

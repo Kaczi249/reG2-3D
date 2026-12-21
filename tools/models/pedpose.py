@@ -245,6 +245,20 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     # A body holding a gun on a target squares its shoulders on it: the chest takes back the torso's twist and roll
     # (see the Chest branch). `gun_aim` is how far the gun is up on the target (0 carried, 1 aimed).
     gun_aim = attack if (weapon > 0.0 and throwable < 0.5) else 0.0
+    # The fingers (models3d_draw.cpp JointPose, `fingerOpen`): the hand mesh is modelled closed round a weapon's
+    # grip, so the rest pose is a grip and the finger bones only open it — 0 shut, 1 a flat hand. A hand on a gun
+    # stays shut; the throwing hand is shut while carried and opens as the throw releases (p_ext); a punch is a
+    # fist; the cigarette hand barely opens; a bare hand hangs half open.
+    finger_open = 0.55
+    if weapon > 0.0 and throwable < 0.5:
+        finger_open = 0.0
+    elif throwable > 0.5 and not left:
+        finger_open = 0.10 + 0.95 * p_ext if punch >= 0.0 else 0.0
+    elif punch >= 0.0:
+        finger_open = 0.0
+    elif smoke > 0.01 and not left:
+        finger_open = 0.55 * (1.0 - smoke) + 0.16 * smoke
+    finger_open = 0.0 if finger_open < 0.0 else (1.0 if finger_open > 1.0 else finger_open)
     # A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
     # is how much of that shows (nothing while the legs are carrying him somewhere), and `idle` is the clock.
     still = 1.0 - 2.2 * amp - run
@@ -341,6 +355,17 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return rot_x((0.16 + 0.20 * amp + elbow) * (1.0 - smoke) + SMOKE_POSE[3] * smoke)
         return rot_x(0.16 + 0.20 * amp + elbow + 0.55 * run + 0.03 * still * breathe)
+    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
+        # The four fingers curl and uncurl about z — the knuckle row's own axis (tools/models/peds.py
+        # `_finger_bones`); the distal bone folds further so the opened hand is flat. The left hand's axis points
+        # the other way, so its angles are negated.
+        distal = "2." in name
+        angle = 1.75 * math.sqrt(finger_open) if distal else 1.35 * finger_open
+        return rot_z(angle if left else -angle)
+    if "Thumb" in name:
+        # The thumb opens forwards, out of the palm, about x — the same on both hands.
+        distal = "2." in name
+        return rot_x(finger_open * (0.55 if distal else 0.85))
     if "Hand" in name:
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return twist_roll_lean(0.0, SMOKE_POSE[5] * smoke,
@@ -483,6 +508,11 @@ def prone_anim(name, t, pose=0, dir=0):
         return twist_roll_lean(0.0, roll * k, lean * k)
     if "Shoulder" in name:
         return twist_roll_lean(0.0, 0.0, 0.10 * k * front)
+    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
+        # A lying body's fingers slacken a little more (models3d_draw.cpp ProneAnim).
+        return rot_z((0.30 * k) if left else -(0.30 * k))
+    if "Thumb" in name:
+        return rot_x((0.15 if "2." in name else 0.25) * k)
     if "ForeArm" in name:
         elbow = (0.12 if back else 0.14) * k
         return rot_x(elbow)
@@ -535,6 +565,11 @@ def joint_anim_jump(name, t, vault):
         return twist_roll_lean(0.0, roll, pitch)
     if "Shoulder" in name:
         return twist_roll_lean(0.0, 0.0, 0.10 * rise)
+    if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
+        angle = 1.75 * math.sqrt(0.5) if "2." in name else 1.35 * 0.5
+        return rot_z(angle if left else -angle)
+    if "Thumb" in name:
+        return rot_x(0.5 * (0.55 if "2." in name else 0.85))
     if "ForeArm" in name:
         if vault and left:
             bend = 0.20 * rise

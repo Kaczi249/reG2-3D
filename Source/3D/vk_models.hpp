@@ -11,7 +11,7 @@
 
 namespace PortVkModels
 {
-constexpr int kMaxBones = 32;
+constexpr int kMaxBones = 48;
 // The uniform rows of the ModelFrame block before the matrices (vulkan3d/model_frame.glsl, same order).
 constexpr int kBlockRows = 17;
 constexpr int kTextureSlots = 5;  // sheet (or the plan sprite), rim, end, class map, detail

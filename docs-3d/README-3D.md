@@ -1282,6 +1282,22 @@ uses is |x| 0.0584..0.0656, y 0.154..0.170, z −0.002..0.014 (`build_weapon.py`
 shell with the palm's rings +1 mm. The old hand was a cone 18.6 mm thick in x and 14.8 mm across z with a box for
 a thumb. 11844 → 13140 tris per ped.
 
+**Finger bones (turn 489).** Each hand has ten more joints — `Index1/2`, `Middle1/2`, `Ring1/2`, `Little1/2`,
+`Thumb1` and `Thumb2` (proximal and distal), chained off `Hand.L`/`Hand.R`: 27 → **47 bones** (`tools/models/peds.py`
+`_finger_bones`, `spec["bones"]`, `ped_spec.json` re-dumped). They sit on the rest pose's grip curl at the finger
+lofts' own ring centres — knuckles at |x| 0.0674, y 0.1574, middle joints at |x| 0.0578, y 0.1548, fz = 0.0046 +
+(k − 1.5)·0.0042, thumb from (0.0680, 0.1740, −0.0028) to (0.0632, 0.1700, −0.0050). `build_ped.py` weights each
+finger ring (Hand → `<Finger>1` → `<Finger>2`, blending around the knuckle and the middle joint; the thumb likewise
+through `Thumb1`/`Thumb2`). The skinning palette grew 32 → **48**: `uBones[48]` in `models.vert.glsl`,
+`kMaxBones = 48` (`vk_models.hpp`), `mBones[48]` in `vulkan3d/model_frame.glsl`, `uBoneLocs[48]`, `bones[48 * 16]`
+and `BuildBones`'s `global[48][16]`; 64 was rejected because the vertex shader already uses ~48 vec4 of uniforms and
+64 mat4 is the entire 256-vec4 floor. `JointPose` computes `fingerOpen` (0 shut … 1 flat hand): 0 on a gun, 0 at a
+punch, `0.10 + 0.95·pExt` for the releasing throw hand (shut while carried), `0.55·(1 − smoke) + 0.16·smoke` on the
+cigarette hand, 0.55 on a bare hand. Fingers rotate about **z** — proximal `1.35·open`, distal `1.75·√open` (the
+distal sheds its ~104° rest curl first), negated on the left hand; the thumb opens about **x** (`0.85·open` /
+`0.55·open`). `ProneAnim` adds 0.30 rad of slack, `JumpAnim` uses the 0.5-open angle; `tools/models/pedpose.py`
+mirrors the same numbers. 1128 vertices carry finger weights, 13140 tris per ped.
+
 **Lips (turn 415).** A loft's `depth` squashes the section across the path and `width` front to back, so the
 turn-414 lips (`depth=0.34`) were two 0.8 mm tall ridges standing 1.2 mm off the face, and their column paths stayed
 4.8 mm apart all the way out: the upper and lower lip never touched and the mouth corners were an open gap. Now each

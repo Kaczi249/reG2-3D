@@ -949,3 +949,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   recorded as skipped — the rat port's mods are libraries against its recompilation host (`guest_base` + VAs,
   `call_guest`, its `gbh_*` renderer), which our decompiled port cannot load; only a data-only overlay would be
   portable.
+- 489: finger bones — 20 new joints (`Index1/2`, `Middle1/2`, `Ring1/2`, `Little1/2`, `Thumb1/2` per hand,
+  `tools/models/peds.py` `_finger_bones`), placed on the rest grip's curl, per-ring weights in `build_ped.py`, the
+  skinning palette 32 → 48 (`uBones[48]`, `kMaxBones = 48`, `mBones[48]`, `uBoneLocs[48]`, `bones[48 * 16]`), and
+  `JointPose` `fingerOpen`: fingers curl about z (proximal 1.35·open, distal 1.75·√open, negated on the left), the
+  thumb about x — shut on a gun, half open on a bare hand, open on a throw release, fist on a punch; 47 bones,
+  13140 tris per ped.
