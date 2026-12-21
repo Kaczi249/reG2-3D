@@ -1301,6 +1301,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mZ = z;
     instance.mScale = scale;
     instance.mAngle = angle;
+    instance.mFade = 1.0f;
     instance.mAlwaysDrawn = alwaysDrawn;
     instance.mHasColours = false;
     instance.mOutfit = 0u;
@@ -1487,6 +1488,15 @@ void AddCarTilt(float pitch, float roll)
     sInstances.back().mTilt[1] = roll;
 }
 
+void SetLastFade(float fade)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mFade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
+}
+
 void SetSpriteLoader(SpriteLoader pLoader)
 {
     sSpriteLoader = pLoader;
@@ -1507,11 +1517,13 @@ void AddSprite(const void* pTexture, float x, float y, float z, float width, flo
 {
     Instance instance;
     instance.mModel = -1;
+    instance.mSource = nullptr;
     instance.mX = x;
     instance.mY = y;
     instance.mZ = z + height * 0.5f;
     instance.mScale = 1.0f;
     instance.mAngle = angle;
+    instance.mFade = 1.0f;
     instance.mHasColours = false;
     instance.mHasCarColours = false;
     instance.mSpriteKey = pTexture;
@@ -1551,12 +1563,14 @@ void AddFlatSprite(const void* pTexture, float x, float y, float z, float width,
 {
     Instance instance;
     instance.mModel = -1;
+    instance.mSource = nullptr;
     instance.mX = x;
     instance.mY = y;
     // A hair above the floor: flat on it, the decal would fight the ground for the same pixels.
     instance.mZ = z + 0.02f;
     instance.mScale = 1.0f;
     instance.mAngle = angle;
+    instance.mFade = 1.0f;
     instance.mHasColours = false;
     instance.mHasCarColours = false;
     instance.mSpriteKey = pTexture;
@@ -1595,12 +1609,14 @@ void AddRoofSprite(const void* pTexture, float x, float y, float z, float width,
 {
     Instance instance;
     instance.mModel = -1;
+    instance.mSource = nullptr;
     instance.mX = x;
     instance.mY = y;
     // The caller has already lifted the roof surface by a few millimetres.
     instance.mZ = z;
     instance.mScale = 1.0f;
     instance.mAngle = angle;
+    instance.mFade = 1.0f;
     instance.mHasColours = false;
     instance.mHasCarColours = false;
     instance.mSpriteKey = pTexture;
@@ -1644,11 +1660,13 @@ void AddFlame(const void* pTexture, float x, float y, float z, float width, floa
 {
     Instance instance;
     instance.mModel = -1;
+    instance.mSource = nullptr;
     instance.mX = x;
     instance.mY = y;
     instance.mZ = z + height * 0.5f;
     instance.mScale = 1.0f;
     instance.mAngle = angle;
+    instance.mFade = 1.0f;
     instance.mHasColours = false;
     instance.mHasCarColours = false;
     instance.mSpriteKey = pTexture;
@@ -7175,6 +7193,9 @@ void Draw(const GLFuncs& gl)
             ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowNearTexture());
             ModelActiveTexture(gl, 0);
             const PortPass3D::Camera& spriteCam = PortPass3D::GetCamera();
+            // A sprite stand-in that is dissolving out during the 2D <-> 3D view change (Instance::mFade < 1) is
+            // blended and writes no depth, so the model fading in over it is not cut by the card.
+            bool fadeBlend = false;
             for (size_t i = 0; i < sInstances.size(); i++)
             {
                 const Instance& instance = sInstances[i];
@@ -7221,6 +7242,26 @@ void Draw(const GLFuncs& gl)
                 {
                     continue;
                 }
+                // The view change's cross-fade: a sprite card dissolving out fades its tint alpha to Instance::mFade.
+                float fade = instance.mFade < 0.0f ? 0.0f : (instance.mFade > 1.0f ? 1.0f : instance.mFade);
+                const bool fading = !depthPass && fade < 0.999f;
+                if (fading != fadeBlend)
+                {
+                    fadeBlend = fading;
+                    if (fading)
+                    {
+                        gl.glEnable(GL_BLEND);
+                        gl.glBlendFuncSeparate(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
+                        gl.glDepthMask(GL_FALSE);
+                    }
+                    else
+                    {
+                        gl.glDisable(GL_BLEND);
+                        gl.glDepthMask(GL_TRUE);
+                    }
+                }
+                const float alpha = fading ? fade : 1.0f;
+                gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, alpha);
                 ModelActiveTexture(gl, 0);
                 ModelBindTexture(gl, texture);
                 gl.glUniform3f(sSpriteCentre, instance.mX, instance.mY, instance.mZ);
@@ -7230,16 +7271,21 @@ void Draw(const GLFuncs& gl)
 #if defined(REG2_VK3D)
                 if (PortVkModels::Capturing())
                 {
-                    const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
+                    const float white[4] = {1.0f, 1.0f, 1.0f, alpha};
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f, white,
-                                      0, 1, 1);
+                                      fading ? 1 : 0, fading ? 0 : 1, 1);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
                 {
                     gl.glDrawArrays(GL_TRIANGLES, 0, 6);
                 }
+            }
+            if (fadeBlend)
+            {
+                gl.glDisable(GL_BLEND);
+                gl.glDepthMask(GL_TRUE);
             }
             gl.glBindVertexArray(0);
         }
@@ -7670,7 +7716,7 @@ void Draw(const GLFuncs& gl)
             nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
-        ModelUniform1f(gl, uFade, nearFade);
+        ModelUniform1f(gl, uFade, nearFade * instance.mFade);
         if (colorPass && sFadeDbg)
         {
             static float sMin = 1e9f, sMax;
@@ -8634,6 +8680,7 @@ void DrawCarShadows(const GLFuncs& gl)
         instance.mZ = c.mZ;
         instance.mScale = c.mScale;
         instance.mAngle = c.mAngle;
+        instance.mFade = 1.0f;
         instance.mHasColours = false;
         instance.mHasCarColours = true;
         instance.mSpriteKey = nullptr;

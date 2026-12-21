@@ -764,6 +764,17 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   covers the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0`
   turns it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]`
   (frame, view, swoop, veil) every frame.
+  **Sprite → model dissolve (turn 483).** `ViewTransitionModelBlend()` in `frame3d.cpp` adds a per-object cross-fade
+  on top of the veil: 0 the game's sprites (the top-down end of the swoop, where the billboards drawn from the game's
+  own top-down pose are the 2D picture) → 1 the 3D models, `smoothstep((sSwoop - 0.12) / 0.60)`. With 0 < blend < 1
+  `HideSprite` registers a car's or pedestrian's model at fade = blend (`PortModels3DDraw::SetLastFade`) AND its
+  game-sprite billboard at 1 − blend; modelled static props dissolve the same way (`AddStaticPropModel` adds the pool
+  model at fade = blend, `HideSprite` adds the prop's sprite card at 1 − blend). The model shader fades by
+  `uFade = nearFade * mFade` (its alpha was already blended); sprite billboards fade through `uSpriteTint.a` in the
+  shared sprite fragment shader (GL and Vulkan), blended with depth writes off while fading. Both directions use the
+  same curve, so the 2D frame hands over to a 3D picture of sprites and the dive dissolves them into models (and back
+  on the climb). Switch: `REG2_3D_MODELBLEND=<0..1>` holds the dissolve at one value for a still. `REG2_3D_API view`
+  snaps without the dissolve; the GAME menu 3D VIEW switch lands the swoop clock on the chosen view's end pose.
   **Basis at vertical (turn 199):** `BuildCameraBasis` names `right` for a camera looking straight down as the
   **limit** of `worldUp × fwd` as pitch → −π/2 from above, i.e. `(−cos yaw, sin yaw, 0)` (and `up = (sin yaw, cos
   yaw, 0)`) — the previous sign was reversed, so leaving vertical rotated the image by 180° (a jolt in the first

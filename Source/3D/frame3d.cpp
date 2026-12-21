@@ -87,6 +87,10 @@ void Miles3D_SetListenerPose(bool active, float x, float y, float height, float 
 
 namespace PortFrame3D
 {
+// The 2D <-> 3D view change's sprite -> model dissolve (defined with the veil below): declared here for the static
+// props placed from the object pool before that point.
+float ViewTransitionModelBlend();
+
 // Opened on first use, so a run that never touches the 3D view leaves no file behind.
 FILE* port_3dLogFile()
 {
@@ -3728,8 +3732,8 @@ bool IsPhoneObject(int objectIdx)
 }
 
 // The phone booth's four colours: the gang colour (the dominant colour of the sprite's opaque box: the frame is
-// most of the art), the dark parts, the bright ones and the handset (the reddest pixel — beige in the idle frame,
-// orange in the ringing one, which is how the game's own sprite draws it).
+// most of the art), the dark parts, the bright ones and the handset (beige in the idle frame, orange in the ringing
+// ones, which is how the game's own sprite draws it).
 void ReadPhoneLook(const STexture* pTexture, float colours[4][3])
 {
     for (int i = 0; i < 4; i++)
@@ -3748,10 +3752,16 @@ void ReadPhoneLook(const STexture* pTexture, float colours[4][3])
         return;
     }
     static const float kAll[4] = {0.05f, 0.05f, 0.95f, 0.95f};
+    // The phone sprite (code_obj1 510..512, 32 x 30 px, opaque box 25 x 29) puts the handset on the right-hand
+    // wall: its grip runs down the column 21 px into the box, rows 11..17 of the box. The reddest pixel of the whole
+    // box took the saturated gang frame on the red and yellow remaps (255,0,0 / 255,232,0) and painted the handset
+    // the same colour as the wall; the grip band holds receiver pixels only, so every gang keeps the art's beige
+    // idle handset and its orange ringing one (frames 511/512).
+    static const float kHandsetGrip[4] = {0.88f, 0.40f, 0.89f, 0.60f};
     SampleSpriteColour(pTexture, box, kAll, kDominant, colours[0]);
     SampleSpriteColour(pTexture, box, kAll, kDarkest, colours[1]);
     SampleSpriteColour(pTexture, box, kAll, kBrightest, colours[2]);
-    SampleSpriteColour(pTexture, box, kAll, kReddest, colours[3]);
+    SampleSpriteColour(pTexture, box, kHandsetGrip, kReddest, colours[3]);
     // The sprite paints the booth in a flat bright gang colour: a whole wall of it in 3D is a glowing slab. Keep the
     // hue that identifies the phone's gang, pull the value down to painted metal and let the shader's grain and
     // streaks (uGrime) break the surface up.
@@ -3891,6 +3901,13 @@ int StaticPropModel(int objectIdx, int* pKind)
 void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* pSpriteTexture, int objectIdx,
                         int model, int kind)
 {
+    // The view change's dissolve: at the top-down end of the swoop the prop is still its game sprite (drawn as a
+    // billboard from HideSprite), and the model fades in over it as the camera dives.
+    const float modelBlend = ViewTransitionModelBlend();
+    if (modelBlend <= 0.001f)
+    {
+        return;
+    }
     static const bool sVegDbg = getenv("REG2_3D_OBJDBG") != NULL;
     if (sVegDbg)
     {
@@ -3976,6 +3993,10 @@ void AddStaticPropModel(const Sprite* p, const Object* pObject, const STexture* 
     else
     {
         PortModels3DDraw::Add(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), 1.0f, angle);
+    }
+    if (modelBlend < 0.999f)
+    {
+        PortModels3DDraw::SetLastFade(modelBlend);
     }
     sInstances++;
 }
@@ -4673,6 +4694,10 @@ void SetView3D(bool on)
     if (sView3DOn >= 0 && ((sView3DOn == 1) != on))
     {
         sVeilAfter = 1.0f;
+        // Land the view change's clock on the chosen view's own end pose: a swoop left at 0 (a climb back to 2D
+        // that was interrupted) would otherwise hold the 3D camera in the top-down pose and the dissolve on sprites.
+        sSwoop = on ? 1.0f : 0.0f;
+        sSwoopDir = 0;
     }
     sView3DOn = on ? 1 : 0;
     sTppOn = on;
@@ -4696,6 +4721,24 @@ float ViewTransitionVeil()
         before = k * k * (3.0f - 2.0f * k);
     }
     return sVeilAfter > before ? sVeilAfter : before;
+}
+
+// The 2D <-> 3D view change's sprite -> model dissolve, 0 the game's sprites .. 1 the 3D models. The top-down end
+// of the swoop is the 2D picture (the sprites as billboards from the game's own top-down pose), so a body starts
+// as its game sprite, dissolves into its 3D model as the camera dives, and on the climb back dissolves into its
+// sprite again before the 2D frame takes over — the swap of sprites and models is a fade, not a cut.
+float ViewTransitionModelBlend()
+{
+    // REG2_3D_MODELBLEND=<0..1>: measurement override — holds the dissolve at that point for a still (0 sprites,
+    // 1 models) instead of following the swoop.
+    if (const char* pBlend = getenv("REG2_3D_MODELBLEND"))
+    {
+        const float v = static_cast<float>(atof(pBlend));
+        return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
+    }
+    float k = (sSwoop - 0.12f) / 0.60f;
+    k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
+    return k * k * (3.0f - 2.0f * k);
 }
 
 bool Focus(float* pX, float* pY, float* pZ)
@@ -5483,7 +5526,7 @@ bool HideSprite(void* pSprite)
     // The game's own sprite as a billboard: the test build uses it for everything, and it is the fallback for a body
     // or a vehicle whose model is missing. An object — a lamp post, a pick-up, a decoration — always takes this road:
     // there are no models for those, and drawing them keeps the street furnished.
-    auto addBillboard = [&]() -> bool {
+    auto addBillboard = [&](float fade = 1.0f) -> bool {
         if (!pSpriteTexture || !p->mpVisualShape)
         {
             return false;
@@ -5491,9 +5534,14 @@ bool HideSprite(void* pSprite)
         PortModels3DDraw::AddSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                     ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
                                     ToF(p->mRotation.rValue) * kAng16ToRadians, p->CastsShadow());
+        PortModels3DDraw::SetLastFade(fade);
         sInstances++;
         return true;
     };
+    // The view change's dissolve (ViewTransitionModelBlend): mid-swoop a body is its game sprite card fading out
+    // under its 3D model fading in. 1 on an ordinary frame, where only the model (or only the sprite) is drawn; a
+    // body without sprite art of its own has no card to dissolve into, so its model stays fully there.
+    const float modelBlend = (pSpriteTexture && p->mpVisualShape) ? ViewTransitionModelBlend() : 1.0f;
 
     // Flamethrower stream particles: additive, unlit, wider than the top-down silhouette so the moving frames
     // overlap along the jet. The game's particle positions, frames and count stay the source of truth; only the
@@ -5689,6 +5737,12 @@ bool HideSprite(void* pSprite)
         const int model = PortModels3D::FindCar(pCar->mCarInfoIdx);
         if (model >= 0)
         {
+            // The top-down end of the view change: the car is still its game sprite, exactly as the 2D view draws it.
+            if (modelBlend <= 0.001f && addBillboard(1.0f))
+            {
+                sSpritesHidden++;
+                return true;
+            }
             float colours[9][3];
             ReadCarLook(pSpriteTexture, colours);
             // The car's own damage, the number the top-down view picks its sprite with: 0 clean, 32001 a wreck.
@@ -5761,6 +5815,12 @@ bool HideSprite(void* pSprite)
                              planLength * kCarScale * 0.5f, planWidth * kCarScale * 0.5f, &tiltPitch, &tiltRoll);
                 PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
             }
+            if (modelBlend < 0.999f)
+            {
+                // Mid-dissolve: the model comes in at modelBlend over its sprite card fading out at 1 - modelBlend.
+                PortModels3DDraw::SetLastFade(modelBlend);
+                addBillboard(1.0f - modelBlend);
+            }
             // The HUD preview above the radar must not show the car the player is sitting in: when the camera rests
             // on their own ride it would draw the very car they are driving as a "vehicle ahead" card.
             Ped* pPlayerPed = (gGame_0x40 && gGame_0x40->mDrawPlayer) ? gGame_0x40->mDrawPlayer->GetCameraModePed()
@@ -5794,6 +5854,12 @@ bool HideSprite(void* pSprite)
             const int model = PortModels3D::FindPedByOrdinal(pPed->mGraphicType);
             if (model >= 0)
             {
+                // The top-down end of the view change: the body is still its game sprite, as the 2D view draws it.
+                if (modelBlend <= 0.001f && addBillboard(1.0f))
+                {
+                    sSpritesHidden++;
+                    return true;
+                }
                 // The body is sized and painted from the sprite it stands in for, so it keeps the sprite's
                 // proportions against the map and wears the sprite's own colours.
                 PedLook look;
@@ -6224,6 +6290,12 @@ bool HideSprite(void* pSprite)
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
                                              idle, guardEase, p);
                 }
+                if (modelBlend < 0.999f)
+                {
+                    // Mid-dissolve: the model fades in at modelBlend over its sprite card fading out at 1 - modelBlend.
+                    PortModels3DDraw::SetLastFade(modelBlend);
+                    addBillboard(1.0f - modelBlend);
+                }
                 sInstances++;
                 sSpritesHidden++;
                 return true;
@@ -6391,6 +6463,12 @@ bool HideSprite(void* pSprite)
             }
             if (StaticPropModel(objectIdx, nullptr) >= 0)
             {
+                // The view change's dissolve: the prop's sprite card fades out under its model coming in from the
+                // pool (AddStaticObjectModels).
+                if (modelBlend < 0.999f)
+                {
+                    addBillboard(1.0f - modelBlend);
+                }
                 sSpritesHidden++;
                 return true;
             }

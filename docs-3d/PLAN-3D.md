@@ -923,3 +923,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   PLAYER (PLAY + BLOOD AND GORE), EFFECTS (post effects + EXPLOSIONS) and WORLD (TIME OF DAY + WEATHER) subpages plus
   KEYBINDINGS; BLOOD + BLOOD EFFECTS merged into BLOOD OFF/ORIGINAL/FULL, SHADERS + PIXEL LIGHTING merged into MODERN
   LIGHTING (PRESET sets both); LIGHTING shown as TIME OF DAY under TIME; new texts r2_434..r2_444.
+- 483: the 2D ↔ 3D view change dissolves sprites into models: `ViewTransitionModelBlend()` (`frame3d.cpp`,
+  `smoothstep((sSwoop − 0.12) / 0.60)`, 0 sprites → 1 models) makes `HideSprite` register a car/ped's model
+  (`SetLastFade(blend)`, `uFade = nearFade * mFade` in models3d_draw) together with its sprite billboard
+  (`AddSprite`, fade 1 − blend, `uSpriteTint.a` in models_sprite.frag, blended with depth writes off); static props
+  dissolve via `AddStaticPropModel` + the `StaticPropModel` branch; `REG2_3D_MODELBLEND=<0..1>` holds a value;
+  `SetView3D` lands `sSwoop` on the chosen view.

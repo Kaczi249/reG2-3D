@@ -117,6 +117,10 @@ struct Instance
     // A wreck (`Car::IsMaxDamage()`): the burnt-out body sits on its springs — the shader squashes it towards the
     // ground instead of leaving a car that is only darker and dented (turn 249).
     float mWreck;
+    // The 2D <-> 3D view change's cross-fade (`PortFrame3D::ViewTransitionModelBlend`): 1 on an ordinary frame. A
+    // body's model fades in with this alpha while its game-sprite billboard fades out with 1 - it, so the swap from
+    // the 2D picture's sprites to the 3D models reads as a dissolve instead of a cut.
+    float mFade;
     // The car's own `mDamagedAreas` bits: front lamps and roof light. A lens the game has already broken is dark
     // here too, rather than a lamp shining out of a smashed headlight.
     unsigned int mDamageBits;
@@ -286,6 +290,9 @@ void AddCar(int model, float x, float y, float z, float scale, float angle, cons
 // The car just added leans with the road it stands on: `pitch` (radians, nose up positive) about its own lateral
 // axis and `roll` (right flank up positive) about its length. Both zero on level ground.
 void AddCarTilt(float pitch, float roll);
+// The cross-fade alpha (0..1) of the instance just added — the most recent AddCar/AddPed/AddSprite call: 1 on an
+// ordinary frame, 0..1 for a model or its sprite stand-in during the 2D <-> 3D view change.
+void SetLastFade(float fade);
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow = true);
 // The same sprite laid flat on the ground: skid marks, blood pools, footprints, the crane's own art. `castsShadow`

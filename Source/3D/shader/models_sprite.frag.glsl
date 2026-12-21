@@ -83,7 +83,8 @@ void main()
     return;
   }
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same
-  // picture as the ground it stands on, without any grade of its own.
+  // picture as the ground it stands on, without any grade of its own. The tint alpha is the 2D <-> 3D view
+  // change's cross-fade (1 on an ordinary frame): a sprite dissolving out under its model fades through it.
   vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
-  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), 1.0));
+  REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uSpriteTint.a));
 }

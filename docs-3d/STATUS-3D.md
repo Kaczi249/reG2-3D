@@ -16803,3 +16803,42 @@ dowolność, ale chcę mieć porządek i czytelność."
   `port_blood_effects=1`); toggling MODERN LIGHTING alone shows PRESET CUSTOM and greys the two light rows; after the
   run the registry holds `blood = 2`, `port_3d_shaders = 1`. The test folder's registry (language, preset) restored
   after the runs.
+
+## Turn 483 — the 2D ↔ 3D view change dissolves the sprites into the models (per-object cross-fade instead of a cut)
+
+The user: "okej, a czy możesz też same spritey i modele podmieniać dynamicznie, żeby jakieś przejście było między
+jednym a drugim?".
+
+- **What cut before.** The V dive always started at the game's own top-down pose, but the very first 3D frame swapped
+  every pedestrian, car and modelled prop in one frame: sprites became models at sSwoop 0 (or 1), under the veil.
+- **The blend clock** (`Source/3D/frame3d.cpp` `ViewTransitionModelBlend()`): 0 the game sprites .. 1 the 3D models,
+  `smoothstep((sSwoop - 0.12) / 0.60)` — pure sprites at the top-down end of the swoop (where the billboards, drawn
+  from the game's own top-down pose, are the 2D picture), the dissolve over sSwoop 0.12..0.72, pure models at the
+  end of the dive. Same curve both ways: on the climb back models dissolve back into sprites before the 2D frame
+  takes over. `REG2_3D_MODELBLEND=<0..1>` holds the dissolve at one point for a still.
+- **Per-object registration** (`HideSprite` in `frame3d.cpp`): with 0 < blend < 1 a car or pedestrian with a model
+  registers BOTH its model (fade = blend) and its game-sprite billboard (`AddSprite`, fade = 1 − blend, `SetLastFade`);
+  at blend 0 only the billboard (the 2D picture), at 1 only the model (the old path, unchanged). Static modelled
+  props dissolve too: `AddStaticPropModel` adds the pool model at fade = blend (and skips it at blend 0), while
+  `HideSprite`'s `StaticPropModel` branch adds the prop's sprite billboard at 1 − blend. `REG2_3D_API view` still
+  snaps (sSwoop = 1, no dissolve); `SetView3D` (the GAME menu 3D VIEW switch) also lands `sSwoop` on the chosen view's
+  end pose, so a menu switch out of a finished climb cannot leave the 3D camera at the top-down pose and the
+  dissolve on sprites.
+- **The renderer** (`Source/3D/models3d_draw.{hpp,cpp}`): `Instance::mFade` (default 1 in every Add* constructor and
+  the top-down car-shadow copy), `SetLastFade(float)`. Models: `uFade = nearFade * mFade` — the model shader already
+  blended its alpha (the near-camera fade), so the model fades in over whatever is behind it (the model pass always
+  blends; Vulkan's model pipeline does too and the uniform is captured in `ModelFrame` row 3.w). Sprite billboards:
+  per-instance `uSpriteTint.a = mFade` (the sprite fragment shader's solid path now outputs that alpha instead of
+  1.0, shared by the GL and Vulkan paths), GL blend enabled with depth writes off for a fading card so the model
+  reaching in is not cut by it; the Vulkan capture passes the same tint alpha with blend = 1, depthWrite = 0 (the
+  existing sprite pipeline 3). `AddSprite/AddFlatSprite/AddRoofSprite/AddFlame` also initialise `mSource = nullptr`
+  (it was left uninitialised). Non-dissolving billboards (lamps, posters, effects, flames) keep alpha 1 and the old
+  depth-writing path.
+
+**Measured.** Still captures (`REG2_3D_MODELBLEND=1.0/0.65/0.35/0.0`, hidden run, API camera pitch −0.55 dist 4.5):
+1.0 = the player's 3D model alone (unchanged), 0.65/0.35 = the model blended with its top-down sprite card showing
+through/around it, 0.0 = the sprite card alone — GL and Vulkan (`REG2_3D_VULKAN=1`) both. Hidden VKEYAT run with
+`GTA2GL_CAPTURE_FLIPS` 5005-5180 and 7005-7180: 3D → 2D the model turns to the sprite card as the camera climbs and
+the 2D frame takes over on the same picture; 2D → 3D the first 3D frames show sprite billboards from the top-down
+pose under the veil and the model fades in over them during the dive. No shader/GL errors in the log; ordinary TPP
+(blend 1) renders identically to before. `tools/build3d.sh` built.
