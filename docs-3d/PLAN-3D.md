@@ -705,3 +705,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   FOG STRENGTH) with the .sty cloud frames in a soft atlas drawn through `port_DrawMinimap` slot 63 in top-down
   (wisps + veil, sized for our view) and, in 3D, a volumetric `SceneFog` in the shared core (height layer, drifting
   banks, sun glow) driven by `PortPass3D::SetFogScale` + wisp billboards; no frame cost (144 fps bound).
+
+- 443: P1.3 loading screen from PLAN-GTA2-FRONTEND-FIX.md — new `port/src/loading.{hpp,cpp}`: original PS1
+  `data\frontend\Load00..03.tga` (installed locally, not in the repo), random per boot, progress bar + LOADING/%
+  (frontend fonts, level message font during the boot, none in `skip_frontend`), hooks in `Frontend::DrawLoading`
+  and `InitializeGame` (Begin / 35 / 68 / 78 % / Finish + 900 ms hold, `REG2_3D_LOADINGHOLD`), `PortLoading::Active()`
+  keeps `TopDownLighting` out of the boot frames, `kNumPictures` 13; settings confirmation (PLAN section 6: runtime
+  SFX/MUSIC/TEXT SPEED/LIGHTING + code check) and `tools/repo/rat_watch.py` watching gta2-frontend-fix (P2.1 + P1.3
+  fragments only, `frontendfix_watch.state`).

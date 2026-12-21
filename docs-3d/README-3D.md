@@ -96,7 +96,7 @@ games) is shown disabled. Existing options pages, including `SHADERS` and `3D VI
 The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
 
 
-### Loading screen (turn 442, `PLAN-GTA2-FRONTEND-FIX.md` P1.3)
+### Loading screen (turn 443, `PLAN-GTA2-FRONTEND-FIX.md` P1.3)
 
 `port/src/loading.{hpp,cpp}`: the PlayStation release's loading pictures drawn with a progress bar, as in
 `gta2-frontend-fix`. The pictures are the four 640×480 16-bit TGAs of the original game's PlayStation data,

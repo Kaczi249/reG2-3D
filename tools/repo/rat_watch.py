@@ -1,23 +1,29 @@
 #!/usr/bin/env python3
-"""Watch the port source repo (almost-drowned-rat/Grand-Theft-Auto-2-Recompiled) for changes to the fragments
-reG2-3D uses.
+"""Watch the upstream repos reG2-3D takes features from for changes to the fragments we implemented.
 
-The fork ports *ideas and numbers* from that repo (see docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
-(port/src/playextras.cpp), SAVE ANYWHERE and the air rescue (port/src/saveany.cpp), GORE (port/src/gore.cpp,
-blood_effects.cpp), the blood tracks and footprints and the camera extras (port/src/cameraextras.cpp). This script
-lists the commits in that repo since the one last reviewed (tools/repo/rat_watch.state) that touch the files those
+Two repos are watched (docs-3d/PLAN-GTA2-RECOMPILED.md and docs-3d/PLAN-GTA2-FRONTEND-FIX.md):
+
+- `rat` — almost-drowned-rat/Grand-Theft-Auto-2-Recompiled (state tools/repo/rat_watch.state): the fragments we
+  ported from it (SPRINT and JUMP ASSIST, SAVE ANYWHERE, GORE, blood tracks and footprints, the camera extras).
+- `frontend-fix` — gennariarmando/gta2-frontend-fix (state tools/repo/frontendfix_watch.state): ONLY the parts we
+  actually took from that plugin — the menu style details (P2.1: the 32-segment level-meter sliders, the capture
+  scan, the selection pulse) and the loading screen (P1.3). Its other features are not watched.
+
+For each repo the script lists the commits since the one last reviewed in its state file that touch the files those
 fragments come from, and inside them only the hunks whose changed lines match the fragment's keywords - so a fix or
-a new option added there that we do not have yet shows up here instead of being missed.
+a change there that we do not have yet shows up here instead of being missed.
 
-    python3 tools/repo/rat_watch.py            # what changed since the last reviewed commit (exit 0)
-    python3 tools/repo/rat_watch.py --check    # same, exit 1 if anything relevant changed (CI / a turn's check)
-    python3 tools/repo/rat_watch.py --update   # mark the remote head as reviewed (writes the state file)
-    python3 tools/repo/rat_watch.py --list     # the watch table: fragment, rat file, our file, keywords
-    python3 tools/repo/rat_watch.py --plan     # also the files of the not-yet-ported plan items (P1.5, P1.6, P2...)
+    python3 tools/repo/rat_watch.py                     # both repos, what changed since their last reviewed commit
+    python3 tools/repo/rat_watch.py --source rat        # only the rat repo (or frontend-fix for the plugin)
+    python3 tools/repo/rat_watch.py --check             # same, exit 1 if anything relevant changed (the per-turn check)
+    python3 tools/repo/rat_watch.py --update            # mark the remote head(s) as reviewed (writes the state file)
+    python3 tools/repo/rat_watch.py --list              # the watch tables: fragment, source file, our file, keywords
+    python3 tools/repo/rat_watch.py --plan              # also the rat files of the not-yet-ported items (P1.5, P1.6, ...)
 
 No dependencies: the GitHub API over urllib, or a local clone with --clone PATH (git commands, for an offline box
-or when the unauthenticated API limit is spent). GITHUB_TOKEN is used when set.
+or when the unauthenticated API limit is spent; one source at a time). GITHUB_TOKEN is used when set.
 """
+
 import argparse
 import difflib
 import json
@@ -32,6 +38,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 FORK = os.path.dirname(os.path.dirname(HERE))
 STATE = os.path.join(HERE, "rat_watch.state")
 DEFAULT_REPO = "https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled"
+FRONTEND_FIX_STATE = os.path.join(HERE, "frontendfix_watch.state")
+FRONTEND_FIX_REPO = "https://github.com/gennariarmando/gta2-frontend-fix"
 MAX_HUNK_LINES = 30  # per file in the report
 
 # What we ported: (rat file, fragment, our file, keywords). A hunk counts when a changed line (+/-) has one of the
@@ -82,6 +90,27 @@ PLAN = [
     ("docs/re/audio.md", "P2.2 radio audio", "port/src/radio", []),
     ("docs/re/minimap.md", "P2.4 minimap", "port/src/minimap", []),
 ]
+
+# What we took from gta2-frontend-fix (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): only the parts implemented in reG2-3D -
+# the menu style details (P2.1: the 32-segment level-meter sliders, the capture scan, the selection pulse) and the
+# loading screen (P1.3: progress bar and loading picture). The plugin's other features are either already in reG2 in
+# another form or not taken, so they are not watched (and it has no --plan list: only what is in the tree matters).
+FRONTEND_FIX_PORTS = [
+    ("source/Main.cpp", "P2.1 menu style: 32-segment level-meter sliders", "port/src/menu.cpp",
+     ["DrawSlider", "i < 32", "32.0f", "_w += spacing"]),
+    ("source/Main.cpp", "P2.1 menu style: capture scan and selection pulse", "port/src/menu.cpp, pause_menu_gta2.cpp",
+     ["SmoothRect", "GetColFromRatio", "DoColorPulse", "menuColorPulse", "ApplyFontChange", "ApplySpriteChange"]),
+    ("source/Main.cpp", "P1.3 loading screen: progress bar and loading picture", "port/src/loading.cpp",
+     ["DrawLoadingBar", "drawLoadingBar", "randomLoadScreen", "Load0", "LOADING", "MENUSCREEN_LOADING", "progress"]),
+]
+
+# The watched repos: key -> default URL, state file, the implemented fragments (ports) and the plan list (rat only).
+# PORTS and PLAN are defined above.
+SOURCES = {
+    "rat": {"repo": DEFAULT_REPO, "state": STATE, "ports": PORTS, "plan": PLAN},
+    "frontend-fix": {"repo": FRONTEND_FIX_REPO, "state": FRONTEND_FIX_STATE, "ports": FRONTEND_FIX_PORTS,
+                     "plan": []},
+}
 
 
 def repo_owner_name(url):
@@ -240,11 +269,19 @@ def relevant_hunks(patch, keywords):
     return keep
 
 
-def watch_table(mode):
-    table = list(PORTS) + (PLAN if mode == "plan" else [])
-    print("%-44s %-28s %s" % ("fragment", "rat file", "our file"))
+def source_table(name, mode):
+    src = SOURCES[name]
+    table = list(src["ports"])
+    if mode == "plan":
+        table += list(src["plan"])
+    return table
+
+
+def watch_table(name, mode):
+    print("== %s  %s" % (name, SOURCES[name]["repo"]))
+    print("%-44s %-28s %s" % ("fragment", "source file", "our file"))
     print("-" * 110)
-    for path, fragment, ours, keywords in table:
+    for path, fragment, ours, keywords in source_table(name, mode):
         print("%-44s %-28s %s" % (fragment, path, ours))
         if keywords:
             print("%-44s   keywords: %s" % ("", ", ".join(keywords)))
@@ -252,33 +289,56 @@ def watch_table(mode):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--source", choices=["all"] + list(SOURCES), default="all",
+                        help="which watched repo: rat, frontend-fix or all (default all)")
     parser.add_argument("--check", action="store_true", help="exit 1 when a new commit touches a fragment we ported")
     parser.add_argument("--update", action="store_true", help="record the head as reviewed in the state file")
     parser.add_argument("--to", default="", help="with --update: the commit to record (default the remote head)")
     parser.add_argument("--base", default="", help="compare from this commit instead of the state's (no update)")
     parser.add_argument("--list", action="store_true", help="print the watch table and exit")
-    parser.add_argument("--plan", action="store_true", help="also watch the files of the not-yet-ported plan items")
-    parser.add_argument("--clone", default="", help="use this local clone of the rat repo with git instead of the API")
-    parser.add_argument("--repo", default=os.environ.get("RAT_REPO_URL", DEFAULT_REPO), help="the rat repo's URL")
-    parser.add_argument("--state", default=STATE, help="the state file (default tools/repo/rat_watch.state)")
+    parser.add_argument("--plan", action="store_true", help="also watch the rat files of the not-yet-ported plan items")
+    parser.add_argument("--clone", default="", help="use this local clone of the repo with git instead of the API")
+    parser.add_argument("--repo", default="", help="override the source's URL (a single --source only)")
+    parser.add_argument("--state", default="", help="override the source's state file (a single --source only)")
     parser.add_argument("--strict", action="store_true", help="with --plan: exit 1 on plan hits too")
     args = parser.parse_args()
 
+    names = list(SOURCES) if args.source == "all" else [args.source]
+    if args.source == "all" and (args.repo or args.state or args.clone):
+        parser.error("--repo, --state and --clone need a single --source (rat or frontend-fix)")
+
     if args.list:
-        watch_table("plan" if args.plan else "ports")
+        for name in names:
+            watch_table(name, "plan" if args.plan else "ports")
+            print()
         return 0
 
-    owner, name = repo_owner_name(args.repo)
-    state = load_state(args.state)
-    if not state or not state.get("commit"):
-        print("rat_watch: no state file (%s); create it with --update" % args.state)
+    rc = 0
+    for name in names:
+        rc |= run_source(name, args)
+    return rc
+
+
+def run_source(name, args):
+    src = SOURCES[name]
+    repo = args.repo
+    if not repo and name == "rat":
+        repo = os.environ.get("RAT_REPO_URL", "")
+    if not repo:
+        repo = src["repo"]
+    state_path = args.state or src["state"]
+    owner, repo_name = repo_owner_name(repo)
+    state = load_state(state_path)
+    if (not state or not state.get("commit")) and not args.update:
+        print("rat_watch: [%s] no state file (%s); create it with --update" % (name, state_path))
         return 2 if args.check else 0
+    state = state or {}
 
     use_git = bool(args.clone)
     if use_git:
-        head_sha, head_date, head_subject = head_git(args.clone, args.repo)
+        head_sha, head_date, head_subject = head_git(args.clone, repo)
     else:
-        head_sha, head_date, head_subject = head_api(owner, name)
+        head_sha, head_date, head_subject = head_api(owner, repo_name)
     head_info = {"sha": head_sha, "date": head_date, "subject": head_subject}
     if args.to:
         head_info["sha"] = args.to
@@ -287,38 +347,39 @@ def main():
             if code == 0:
                 head_info["date"], _, head_info["subject"] = out.strip().partition("\x00")
             else:
-                t = api_get("https://api.github.com/repos/%s/%s/commits/%s" % (owner, name, args.to))
+                t = api_get("https://api.github.com/repos/%s/%s/commits/%s" % (owner, repo_name, args.to))
                 head_info["date"] = t["commit"]["committer"]["date"][:10]
                 head_info["subject"] = t["commit"]["message"].splitlines()[0]
 
     if args.update:
-        save_state(args.state, {"source": args.repo, "commit": head_info["sha"], "date": head_info["date"],
+        save_state(state_path, {"source": repo, "commit": head_info["sha"], "date": head_info["date"],
                                 "subject": head_info["subject"]})
-        print("rat_watch: recorded %s (%s) %s" % (head_info["sha"][:10], head_info["date"], head_info["subject"]))
+        print("rat_watch: [%s] recorded %s (%s) %s" % (name, head_info["sha"][:10], head_info["date"],
+                                                       head_info["subject"]))
         return 0
 
-    base = args.base or state["commit"]
+    base = args.base or state.get("commit", "")
     if base == head_info["sha"]:
-        print("rat_watch: no new commits (base %s, %s)" % (base[:10], state.get("date", "?")))
+        print("rat_watch: [%s] no new commits (base %s, %s)" % (name, base[:10], state.get("date", "?")))
         return 0
 
     if use_git:
         commits = commits_git(args.clone, base, head_info["sha"])
         files_of = lambda sha: commit_files_git(args.clone, sha)
     else:
-        commits = commits_api(owner, name, base, head_info["sha"])
-        files_of = lambda sha: commit_files_api(owner, name, sha)
+        commits = commits_api(owner, repo_name, base, head_info["sha"])
+        files_of = lambda sha: commit_files_api(owner, repo_name, sha)
 
-    table = [(p, f, o, k) for p, f, o, k in PORTS]
-    if args.plan:
-        table += [(p, f, o, k) for p, f, o, k in PLAN]
-    by_path = {p: (f, o, k) for p, f, o, k in table}
+    table = source_table(name, "plan" if args.plan else "ports")
+    by_path = {}
+    for p, f, o, k in table:
+        by_path.setdefault(p, []).append((f, o, k))
 
     # Each commit's parent, for the raw-file fallback of a file too big for the API patch.
     parent_of = {}
     if not use_git:
         for c in commits:
-            parents = api_get("https://api.github.com/repos/%s/%s/commits/%s" % (owner, name, c["sha"])).get("parents", [])
+            parents = api_get("https://api.github.com/repos/%s/%s/commits/%s" % (owner, repo_name, c["sha"])).get("parents", [])
             parent_of[c["sha"]] = parents[0]["sha"] if parents else ""
     rows = []
     new_files = []
@@ -327,22 +388,23 @@ def main():
         for path, status, patch in files_of(c["sha"]):
             if status == "added" and path not in by_path:
                 new_files.append((path, c["sha"][:10], c["subject"]))
-            if path not in by_path:
+            entries = by_path.get(path)
+            if not entries:
                 continue
-            fragment, ours, keywords = by_path[path]
             if patch is None and status != "removed":
                 # A file too big for the API's patch: diff the two raw versions instead.
                 parent = parent_of.get(c["sha"])
-                patch = patch_from_raw(owner, name, parent, c["sha"], path) if not use_git else None
-            hunks = relevant_hunks(patch, keywords)
-            if not keywords and patch and not hunks:
-                hunks = [(line, []) for line in patch.splitlines() if line.startswith("@@")] or [("(whole file changed)", [])]
-            if hunks:
-                hits.append((path, fragment, ours, status, hunks))
+                patch = patch_from_raw(owner, repo_name, parent, c["sha"], path) if not use_git else None
+            for fragment, ours, keywords in entries:
+                hunks = relevant_hunks(patch, keywords)
+                if not keywords and patch and not hunks:
+                    hunks = [(line, []) for line in patch.splitlines() if line.startswith("@@")] or [("(whole file changed)", [])]
+                if hunks:
+                    hits.append((path, fragment, ours, status, hunks))
         rows.append({"sha": c["sha"], "date": c["date"], "subject": c["subject"], "hits": hits})
 
     mode = "plan" if args.plan else "ports"
-    print("rat_watch: %s" % args.repo)
+    print("rat_watch: [%s] %s" % (name, repo))
     print("base %s (%s) -> head %s (%s)" % (base[:10], state.get("date", "?"), head_info["sha"][:10],
                                              head_info["date"] or "?"))
     print("%d new commit(s); %d touch a fragment we %s:" % (len(rows), sum(1 for r in rows if r["hits"]),
@@ -367,15 +429,16 @@ def main():
                     print("      %s" % line.rstrip("\n"))
                     shown += 1
     if not total:
-        print("(nothing touches a fragment we use%s)" % ("" if args.plan else "; --plan for the future items"))
+        plan_hint = "; --plan for the future items" if src["plan"] else ""
+        print("(nothing touches a fragment we use%s)" % ("" if args.plan else plan_hint))
     if new_files:
         print()
-        print("new files in the rat repo since base (a fragment we use may have moved there):")
+        print("new files in the repo since base (a fragment we use may have moved there):")
         for path, sha, subject in new_files:
             print("   %s  (%s, %s)" % (path, sha, subject))
     if total or new_files:
         print()
-        print("when reviewed: python3 tools/repo/rat_watch.py --update")
+        print("when reviewed: python3 tools/repo/rat_watch.py --update --source %s" % name)
     if args.check and total and (mode == "ports" or args.strict):
         return 1
     return 0

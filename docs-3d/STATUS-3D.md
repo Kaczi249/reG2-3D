@@ -9055,7 +9055,12 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     pause tabs, F3/F4/F6/F8 off); candidates: P1.1 MOUSE AIM as its own CONTROLS option (without TWIN STICK), P1.2
     weapon-reach crosshair (size from the selected weapon + pulse while firing), P1.3 loading screen with a real
     progress bar, P1.4 `data/GTAudio/m.wav` README note (the game already plays it), P2.1 optional PS1 skin.
-    Part done (turn 430): P2.1 style details in our own menus — segmented level-meter sliders, capture scan, selection pulse.
+    Part done (turn 430): P2.1 style details in our own menus — segmented level-meter sliders, capture scan,
+    selection pulse. Done in turn 443: P1.3 loading screen with the original PS1 `Load00..03.tga` pictures and a
+    real progress bar (`port/src/loading.cpp`), the settings confirmation (PLAN section 6: every option that exists
+    in reG2 checked in code, the sound/text-speed/lighting switches run in the hidden game), and `rat_watch.py`
+    extended to watch `gta2-frontend-fix` for only what we implemented (P2.1 + P1.3). Still open: P1.1 MOUSE AIM,
+    P1.2 weapon-reach reticle, P1.4 m.wav README line (added in 443), rest of the PS1 skin.
 
 ### Notes carried over (turn 259 and later)
 
@@ -14931,3 +14936,64 @@ unset; `FOG STRENGTH` row changes to `THICK` and its help; `WEATHER ON` persists
 Not done from P1.5: no per-phase toggles for RANDOM, no fog pushed by blasts/fires (that is P1.6), no rain or snow.
 The first version drew the cloud sprites raw through `pgbh_DrawQuad` — their own palettes came out orange-red with
 hard polygon edges, which is what the user saw; the atlas replaced it the same turn.
+
+
+## Turn 443 — loading screen with the original PS1 pictures (P1.3), settings confirmed, rat_watch watches gta2-frontend-fix
+
+The user: "proszę o pasek ładowania wraz z artami, oraz potwierdź, że opcje w ustawieniach faktycznie zostały
+zaimplementowane. zapisz w notatkach co i dzieje zostało zmienione, zaktualizuj nasz skrypt do aktualizacji
+commitów, ale interesują nas tylko te rzeczy, które zaimplementowaliśmy z tego repo" and, after a first version
+with our own screenshots: "grafiki ładowania mają być z oryginalnej gry, tak jak było to na ps1, a nie nasze
+screeny".
+
+- **Loading screen (`port/src/loading.{hpp,cpp}`, new).** P1.3 of [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md):
+  - **Art:** the original game's PlayStation loading pictures `data\frontend\Load00.tga` … `Load03.tga` (640×480
+    16-bit X1R5G5B5 TGA, 614 444 bytes each; the same four files `gta2-frontend-fix`'s release installs). They are
+    **not committed** (copyrighted game art, the repo carries none) — installed locally into the game data folders
+    (`~/.local/share/reG2/data/frontend`, `~/.local/share/reG2/test/data/frontend`, `GTA2 DATA/data/frontend`) and
+    read from `data\frontend` at start. One picture per boot (`SDL_GetTicks() / 101 % 4`), the same for the frontend
+    page and the boot that follows; its own 4:3 rectangle centred (black bars on a wider frame), a dark band under
+    the bar, a white-framed bar (72 % of the picture width) filled amber → red, `LOADING` and `%` above it in the
+    frontend fonts (title 13, text 7 — 14-font `fstyle.sty`) or, once the level's 7-font style is loaded after
+    `LoadGameFiles`, in `gStyleMessageFont` (font 0 there): the frontend ids drew garbled tiles in the 7-font table
+    (seen in a frame dump; found by comparing a frontend run with the 14-font style still active). With no font
+    tables (`skip_frontend`) the picture and the bar stay alone; with no TGA files the code logs
+    `Loading: no data\frontend\Load00..03.tga (the original loading pictures); the original page` once and
+    `Frontend::DrawLoading` falls back to the original "loading" text page.
+  - **Hooks:** `Frontend::DrawLoading` draws the page inside the frontend scene (`PortLoading::DrawPage`);
+    `InitializeGame` runs `PortLoading::Begin()` (first loading frame), `Progress(0.35f)` after `LoadGameFiles`,
+    `Progress(0.68f)` after `BootGame`, `Progress(0.78f)` before the frame loop and `Finish()` (eases to 100 %
+    within a 900 ms hold when the level was started from the frontend; none in a `skip_frontend` run;
+    `REG2_3D_LOADINGHOLD=<ms>` overrides, 0 = no hold). Each boot frame goes through `port_SetFrontendRendering(true)`
+    + `pgbh_BeginScene/EndScene` + `pVid_FlipBuffers` like `Frontend::Render`.
+  - **Crash fixed while testing:** `GLRenderer::BeginScene` calls `PortFrame3D::TopDownLighting()`, which at the 68 %
+    frame (after `BootGame`, `gGame_0x40` and the player sprite exist) started `BakeWorld` mid-boot and segfaulted in
+    `MapRenderer::PortBeginLayer` (`Loading: stage 68` then SIGSEGV, gdb backtrace). `TopDownLighting`'s early-return
+    condition now includes `PortLoading::Active()` (`Source/3D/frame3d.cpp`).
+  - **Slots:** `kNumPictures` 9 → 13 (`port/renderer/gbh_api.cpp`), loading pictures in `port_DrawPicture` slots 9..12.
+  - **Verified** (rebuilt `reG23D`, hidden Linux runs): frontend start (`~/.local/share/reG2`, `GTA2_INPUT` 6×Return,
+    frames every 20–40): log `Loading: frontend page, art Load03`, `Loading: begin, art Load03, hold 900 ms`,
+    stages 35 / 68 / 78, `done, hold 900 ms`; frame dumps show the Load03 picture (dying man), `LOADING`, `97 %` and
+    the bar (the first dumped loading frame after `BootGame` is the PS1 bar without text while the 7-font style is
+    active — that was the garbled-text frame before the `gStyleMessageFont` fallback); `skip_frontend` test folder
+    (API 4641): `begin, art Load00`, stages 35/68/78, done, `/tmp/ps_load_0000.png` = Load00 picture + bar; TGAs
+    moved away (API 4642): the "no ... Load00..03.tga" line, game boots normally (`ok frame=660`).
+- **Settings confirmed** (user request) — full table in [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md)
+  section 6. Runtime evidence in the hidden game (pause → OPTIONS via API mouse): SOUND click SFX 10 → 6 and MUSIC
+  10 → 2 → after quit `SFXVol = 0x4C (76)`, `CDVol = 0x19 (25)` in `[Sound]`, `do_3d_sound` written on the 3D SOUND
+  click; GAME page (`/tmp/set_game.png`): TEXT SPEED NORMAL → SLOW → `[Option] text_speed` 3 → 4; LIGHTING
+  DAY-NIGHT CYCLE → NOON → `lighting` 2 → 0. Code-checked: LANGUAGE (reloads `gText_0x14`), FULL SCREEN + DISPLAY
+  MODE + ASPECT (SDL modes incl. desktop borderless), CONTROLS rebinding with mouse buttons/wheel, mouse in menus.
+  Not implemented / not equivalent: mouse-controlled heading as its own option (P1.1 open — only under TWIN STICK),
+  RESTORE DEFAULT for every setting (only DEFAULT KEYS resets bindings), the plugin's exe patches (intro/credits).
+- **Notes/scripts:** `tools/repo/rat_watch.py` now watches two repos — `rat` (`rat_watch.state`) and `frontend-fix`
+  (`frontendfix_watch.state`, `aad146acf5`, 2023-03-21); `FRONTEND_FIX_PORTS` watches **only what we implemented
+  from the plugin**, all in its `source/Main.cpp`: P2.1 32-segment level-meter sliders (`DrawSlider` → `menu.cpp`),
+  P2.1 capture scan / selection pulse (`SmoothRect`, `GetColFromRatio`, `DoColorPulse`, `menuColorPulse`,
+  `ApplyFontChange`, `ApplySpriteChange` → `menu.cpp`, `pause_menu_gta2.cpp`), P1.3 loading bar and picture
+  (`DrawLoadingBar`, `drawLoadingBar`, `randomLoadScreen`, `Load0`, `MENUSCREEN_LOADING` → `loading.cpp`); the same
+  file now has several entries per path (`by_path` → lists), `--source rat|frontend-fix|all`, `--update` can create a
+  missing state file, `--repo`/`--state`/`--clone` need a single `--source`. Verified: `--check` both sources no new
+  commits; `--source frontend-fix --clone /tmp/ff --base 2b9e927` lists 6 commits, 2 relevant with keyword-filtered
+  hunks. README-3D (loading screen, `m.wav` note, rat_watch section), `tools/README.md` (repo row) and PLAN-3D
+  updated.

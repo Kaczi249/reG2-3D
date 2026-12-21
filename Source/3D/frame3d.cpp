@@ -28,6 +28,8 @@
 #include "testapi.hpp"
 
 #include "../port/src/pause_menu.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's frames stay out of the top-down lighting pass.
+#include "../../port/src/loading.hpp"
 #include "Camera.hpp"
 #include "Game.hpp"
 #include "Player.hpp"
@@ -8821,7 +8823,9 @@ void TopDownLighting()
         sListenerWasCamera = false;
         Miles3D_SetListenerPose(false, 0.0f, 0.0f, 0.0f, 0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f);
     }
-    if (sTppOn || sVkTopDown || !PortLighting::Modern() || !gGame_0x40)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's own frames (port/src/loading.cpp) come out of
+    // the frontend renderer mid-boot, before the map can be baked: no top-down lighting for them.
+    if (sTppOn || sVkTopDown || !PortLighting::Modern() || !gGame_0x40 || PortLoading::Active())
     {
         // The 3D pass owns the shadow map while it is on (also the Vulkan top-down frame, Turn 355), and in the
         // classic mode nothing lights with it.

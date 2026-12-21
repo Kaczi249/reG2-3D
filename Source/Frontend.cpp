@@ -39,6 +39,8 @@
 #include "../port/src/options_menu.hpp"
 #include "../port/src/saves.hpp"
 #include "../port/src/welcome.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
+#include "../port/src/loading.hpp"
 // reG2-3D: the frontend's draws take the unlit interface path (port/renderer/gbh_api.cpp).
 void port_SetFrontendRendering(bool on);
 #endif
@@ -3041,6 +3043,13 @@ void Frontend::LoadMapFilenames(u8 mainBlockIdx, u8 bonusBlockIdx)
 MATCH_FUNC(0x4AD0D0)
 void Frontend::DrawLoading()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the PS1-style loading screen in place of the "loading" text.
+    if (PortLoading::DrawPage())
+    {
+        return;
+    }
+#endif
     const u16 x = GetCenteredXPos(gText_0x14->Find("loading"), -1, 320);
 
     DrawStringDefaultPalette(gText_0x14->Find("loading"), x, 260, mNormalFont, 1);

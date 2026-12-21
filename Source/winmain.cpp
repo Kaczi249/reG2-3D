@@ -82,6 +82,8 @@
 #include "../port/src/options_menu.hpp"
 #include "../port/src/retry.hpp"
 #include "../port/src/settings.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
+#include "../port/src/loading.hpp"
 #endif
 
 DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);
@@ -954,6 +956,8 @@ MATCH_FUNC(0x4DA4D0)
 EXPORT void __stdcall InitializeGame()
 {
 #if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen starts with the level boot.
+    PortLoading::Begin();
     // Port: INFINITE LIVES as the game starts; a replay's header and a network game's ClearDebugFlags below override it.
     PortSettings::ApplyInfiniteLives(sbReplayMode != 0);
 #endif
@@ -1012,6 +1016,8 @@ EXPORT void __stdcall InitializeGame()
 
     gGame_0x40->LoadGameFiles();
 #if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the map files are in — a third of the way.
+    PortLoading::Progress(0.35f);
     // Port: AUTOSAVE, RETRY JOBS, the places explored and the cycle's hour start with the level; a church save goes to
     // plyslotN.svg, never over the file the level was loaded from (an autosave, a copy or a checkpoint).
     PortAutosave::Start();
@@ -1027,15 +1033,23 @@ EXPORT void __stdcall InitializeGame()
     gGameSession.SetSaveFileName("");
 #endif
     gGame_0x40->BootGame();
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the map has booted — the bar is at two thirds.
+    PortLoading::Progress(0.68f);
+#endif
 
     sMatchStartTime = timeGetTime();
     sFramesSinceDraw = 0;
     sbForceGameUpdate = false;
     sbInputsPending = true;
 #if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the level is ready — finish the bar (and hold it when a player watches).
+    PortLoading::Progress(0.78f);
     // Port: the frame loop's backlog and interpolation start over with the game; the MINIMAP's map is built for the level.
     PortFrameLoop::Reset();
     PortMinimap::Reset();
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): hold the finished bar when a player started the level
+    PortLoading::Finish();
 #endif
 }
 

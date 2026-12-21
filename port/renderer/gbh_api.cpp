@@ -1778,7 +1778,8 @@ namespace
 // uploaded from its pixels the first time and again when their version changes.
 // reG2-3D (docs-3d/UPSTREAM-3D.md): slot 7 is the pause screen's GTA2 logo and slot 8 its backdrop
 // (pause_menu_gta2.cpp).
-const s32 kNumPictures = 9;
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): slots 9..12 are the loading screen's pictures (loading.cpp).
+const s32 kNumPictures = 13;
 const s32 kNumMinimapTextures = 64;
 RTexture* gPictures[kNumPictures + kNumMinimapTextures];
 u32 gPictureVersions[kNumPictures + kNumMinimapTextures];

@@ -19,7 +19,9 @@ change the task queue.
   **no source code, no `PsxSprites.h` bitmaps, no assets** may be taken from it. Only the observed behaviour/design
   is a reference; every line we would add is written here from scratch.
 - Its release archive ships `Data/frontend/Load00..03.tga` and `Data/GTAudio/M.wav` — PlayStation-release game art and
-  music, not in the PC data and not ours to redistribute either.
+  music, not in the PC data and not ours to redistribute either. The four `Load0N.tga` are the original game's PS1
+  loading pictures: **not committed here** — installed locally into the game data's `data\frontend` folder (turn 443)
+  and read from there by `port/src/loading.cpp`; the repo carries none of them.
 - Architecture differs completely: our fork is the **decompiled C++ source** (`Source/`) with SDL3 port layers
   (`port/`, `Source/3D/`), where every frontend page, input and display mode is an ordinary function we own. Its
   `gta2.exe` addresses (`0x453020`, `0x4A7683`, `0x4CA080`, …) have no meaning for us — the features map to our own
@@ -69,6 +71,8 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
   help, stored `REG2_3D_*`/`port_*` registry key), `port/src/menu.cpp` (CONTROLS page), `docs-3d/README-3D.md`.
 - **Gates:** single player only while aiming (the aim is not network-synced), off in replays; acts only on foot.
 - **Effort:** S–M (1 turn). **Risk:** low–medium (input path shared by 2D, TPP, touch; verify TPP stays unchanged).
+- **Status (turn 443): not implemented** — the settings confirmation (section 6) confirmed the mouse heading exists
+  only under TWIN STICK (`port/src/twin_stick.cpp` `PedControls`); nothing added for this item yet.
 
 #### P1.2 Weapon-reach crosshair: size from the selected weapon, pulse while firing
 - **Source:** `Main.cpp` `drawHudEvent` (1810–1835): radius starts at `4.0 - weapon->m_nRange / 100.0`, grows by
@@ -83,6 +87,7 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
   per-type reach; pulse on `mNowAttackPressed` eased with a per-frame factor), `port/src/settings.cpp` only if the
   existing `kCrosshair` help text should mention it. No new setting needed.
 - **Effort:** S (half a turn). **Risk:** low (drawing only; keep the TPP centre reticle as is).
+- **Status (turn 443): not implemented** — `DrawReticle()` still draws the fixed `18 * uiScale` reticle.
 
 #### P1.3 Loading screen with a real progress bar and a rotating picture
 - **Source:** `Main.cpp` `DrawLoadingBar` (1508), `drawLoadingBar` hook (2089–2125), `DrawBackground` random
@@ -92,11 +97,19 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
 - **What it gives:** a progress bar and a picture while loading, with progress reported from our own load phases
   (not the plugin's fixed 150-frame fake loop).
 - **Lands in:** `Source/Frontend.cpp` `DrawLoading()` hook under `GTA2_PORT` + a new small
-  `port/src/loading.{hpp,cpp}` (bar drawing in the menu's own rect style; progress from the 3D loader:
-  `Source/3D/models3d.cpp` load counter, atlas/world bake steps), optionally a picture chosen from the game's own
-  `data/frontend/2_*.tga` files. The plugin's `Load00..03.tga` (PS1 art) are not used.
+  `port/src/loading.{hpp,cpp}` (bar drawing in the menu's own rect style; progress from our own load phases:
+  `LoadGameFiles`, `BootGame`, before the frame loop), with one of the original PS1 `data/frontend/Load00..03.tga`
+  as the picture (the game's data files, as the plugin's release installs them; not in this repo).
 - **Effort:** S–M (1 turn). **Risk:** low (a loading page must not deadlock the hidden test runs — verify with the
   normal start and `skip_frontend`).
+- **Status (turn 443): done** — `port/src/loading.{hpp,cpp}`: random `Load00..03.tga` per boot from `data\frontend`
+  (640×480 16-bit TGA; no files → the original loading page stays, one log line), the bar amber→red over a dark
+  band, `LOADING` + `%` in the frontend fonts on the frontend page and in the level's message font during the boot
+  (the frontend font ids garble once the level style is loaded); `Frontend::DrawLoading` page + `InitializeGame`
+  frames (Begin / 35 % / 68 % / 78 % / Finish, 900 ms hold when started from the frontend, `REG2_3D_LOADINGHOLD`);
+  `TopDownLighting` skips the loading frames (`PortLoading::Active()`), `kNumPictures` 13. Verified in hidden runs:
+  frontend start (Loading: frontend page, art Load03 → stages → done hold 900 ms, pictures and bar in the frames),
+  `skip_frontend` (Load00 picture + bar), and with the TGAs moved away (log line, normal boot).
 
 #### P1.4 Menu music note: `data/GTAudio/m.wav` is already honoured
 - **Source:** README "Restored console background music when returning to main menu"; the release ships `M.wav`.
@@ -165,3 +178,30 @@ Almost nothing of this plugin needs porting — reG2 already has its menu, mouse
 work, usually richer. The only real additions are **P1.1 MOUSE AIM without TWIN STICK** and **P1.2 the weapon-reach
 reticle**; **P1.3** the loading bar and **P2.1** the PS1 skin are visual options. Which of them should be scheduled
 first?
+
+
+## 6. Settings confirmation (turn 443) — what is really implemented
+
+The user asked to confirm that the settings options are actually implemented. Checked in the code
+(`port/src/settings.cpp`: `Range`, `Value`, `Change`, `Help`; `port/src/menu.cpp`: pages, bindings, slots) and in a
+running hidden game (`REG2_3D_HIDDEN=1`, test folder, `tools/audit/gameapi.py` mouse/key commands on the pause menu's
+OPTIONS tab, registry read back after quitting):
+
+| frontend-fix option (`source/Main.cpp`) | reG2-3D setting | where | confirmed |
+| --- | --- | --- | --- |
+| SFX volume slider (`sfxVolume` → `DMAudio.SetEffectsMasterVolume` / `SampleManager.SetStreamVolume(1, …)`) | `kSfxVolume`, SOUND page, slider 0..10 | `settings.cpp` `Range` 1811 / `Value` 1926 / `Change` 2180 (`gRoot_sound.SetSfxVol`, `[Sound] SFXVol`) | runtime: pause → OPTIONS → SOUND, click on the SFX track: 10 → **6**; after quit `SFXVol = 0x4C (76 = 6 × 127 / 10)` |
+| MUSIC volume slider (`gameSettings.musicVolume`) | `kMusicVolume`, SOUND page, slider 0..10 | `Change` 2180 (`gRoot_sound.SetCDVol`, frontend stream volume, `[Sound] CDVol`) | runtime: click → **2**; after quit `CDVol = 0x19 (25 = 2 × 127 / 10)` |
+| 3D SOUND toggle | `k3dSound`, SOUND page ON/OFF | `Change` `gRoot_sound.Set3DSound` + `[Sound] do_3d_sound` | runtime: the key `do_3d_sound` is written/changed by the click |
+| TEXT SPEED slow / normal / fast (pause) | `kTextSpeed`, GAME page, 5 levels (VERY FAST … VERY SLOW) | `[Option] text_speed`; in game `gHud_2B00->GetTextSpeed()` | runtime: click NORMAL → **SLOW**; `text_speed` 3 → **4** |
+| LIGHTING NOON / DUSK | `kLighting`, GAME page (TIME OF DAY): NOON / DUSK / DAY-NIGHT CYCLE | `Change` 2492 (`[Screen] lighting`, `Init_FrameRateLightingAndExplodingScores`) | runtime: click DAY-NIGHT CYCLE → **NOON**; `lighting` 2 → **0** |
+| LANGUAGE (e/f/g/i/s, runtime reload of `data\<code>.gxt`) | `kLanguage`, GAME page | `Change` 2152 frees/reloads `gText_0x14`, refreshes HUD/frontend texts; e/f/g/i/s only where the `.gxt` exists (freeware ships e, s) + the port's own 7 translations (`languages.cpp`) | code: `kLanguage` handler compiles the reload path; menu shows only installed languages (`AnyLanguageInstalled`) |
+| resolution list, screen type fullscreen / windowed / borderless (`SetResolutionsList`, `resetVideoDevice`) | `kFullScreen` (ON/OFF, windowed ↔ full screen = borderless desktop window), `kDisplayMode` (desktop borderless or a listed size+rate), `kAspectRatio`, DISPLAY page | `Change` 2322–2331 (`SetStartMode`, `SetVideoModeFromSettings`, `OnVideoModeChanged`); `port/compat/src/video_port.cpp` `FullscreenModes`, `Vid_SetMode` | code: all three switches present; no video-mode change in the hidden test (it runs a dummy wayland window) |
+| restore defaults (`RESTORE DEFAULT` clears all settings + registry keys) | **partial**: only `DEFAULT KEYS` in CONTROLS resets the 15 bindings (`menu.cpp` `DefaultKeys`) — no all-settings reset button | — | not equivalent (bindings only) |
+| mouse control of the player's heading (`MouseControlledHeading`, YES/NO) | **not as an option**: mouse aiming is CONTROLS = TWIN STICK (top-down, `twin_stick.cpp` `PlayerPed()/Aim()`) and always in the 3D view | — | pending P1.1 |
+| key rebinding page (11 actions + 5 mouse inputs, conflict, Delete, Esc) | CONTROLS page: 15 controls in 3 columns — keyboard, second key (key / mouse button 1–5 / wheel notch, `kMouseCode`, `kWheelUpCode`/`kWheelDownCode` in `pad.cpp`), gamepad; conflicting bindings swap, DELETE clears, DEFAULT KEYS | `menu.cpp` `Bind`, `HandleInput`, `KeyName`, `AltName`, `PadName`; screenshot of the pause CONTROLS page | runtime: pause OPTIONS → CONTROLS showed the list; Enter on a row enters capture (`PRESS`), Escape cancels |
+| mouse in menus (hover, click, wheel, drag sliders, right back, custom pointer, centre) | pointers on frontend pages (`PortOptionsMenu::PagePointer`), our pages (`PortMenu::HandleMouse`, `HandlePauseTab`), map drag/zoom (`city_map.cpp`); cursor sprite from `fstyle.sty` (`cursor.cpp`) | `port/compat/src/mouse.cpp` (`port_MouseEndFrame`), `cursor.cpp` | runtime: every click in this turn's checks was an API mouse event: tabs, pages, sliders, rows, wheel |
+| PS1 pause menu with SFX/MUSIC sliders, text speed, resume, quit confirm | pause menu tabs MAP / LOAD / BRIEF / STATS / OPTIONS / GAME; OPTIONS = GAME, GRAPHICS, DISPLAY, SOUND, CONTROLS, WEATHER pages; QUIT page with confirm | `menu.cpp`, `pause_menu_gta2.cpp` | screenshots of the pause pages in this report |
+| loading screen (picture + progress bar) | P1.3, now implemented (turn 443) | `port/src/loading.{hpp,cpp}` | runtime: see STATUS-3D turn 443 |
+| skip intro (`Set<BYTE>(0x4D145C + 2, 0)`), no demo, no credits on ESC, enter key fix, `stateTwoKeys` | the port's own input/frontend layer: intro gated by registry `do_play_movie` (`Frontend.cpp`), Bink intro skippable with A/touch (`touch_controls.cpp`) | not patches on `gta2.exe` | not applicable as a 1:1 patch |
+| console main-menu music `M.wav` | the decompiled game itself opens `m.wav` after returning from a game and falls back to `d.wav` (`sound_obj::ProcessType2_Frontend_412490`, `cSampleManager::OpenStream`) | README-3D note only | code: present in `Source/sound_obj.cpp` |
+| settings in `ufiles/settings.xml` (pugixml) | `gta2_registry.ini` text registry (per-user folder) | `port/compat/src/registry.cpp` | no XML needed |
