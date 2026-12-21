@@ -788,3 +788,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   of the rubber strip, door seam clamped to the body, hypercar cockpit floor on the tub floor, measured tail lamp
   clipped at the deck start, jeep roof ring on the crown, `door_interior` end walls and floor on the body's own
   rings; fleet 554 → 192 (17 cars left).
+- 458: the eleven weapon models re-cut from the HUD icons (user_085..095 of the sprite atlas, ASCII silhouettes
+  measured row by row, one mm/px scale per gun): squared full-length pistol slide with bore/hammer/beavertail, a
+  21.6 mm tall smg receiver with hump and 73 mm magazine, 33.6 mm launcher tube with a 22.6 mm scope and long fore
+  grip, ribbed cone emitter and live bands on the shocker, 27 mm molotov with a 22 mm flame, 25 mm ribbed grenade
+  forward of the palm, shotgun neck-to-butt stock and ribbed pump, thick baton handle, flamethrower belly tank
+  with twin hoses, 22 mm suppressor; `flank()` for symmetric side details, `bore()` for a dark muzzle; 3594 tris
+  total (max 388).

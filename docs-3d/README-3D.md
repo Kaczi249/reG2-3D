@@ -374,6 +374,22 @@ two tanks moved off the sight line onto the flanks, one flared suppressor tube o
 longer declared by the molotov and the flamethrower (4 and 7 material slots). `sides` is 8 everywhere except the fat
 bodies (10). No switch, renderer or pose-table change.
 
+**Turn 458: the shapes re-cut from the game's own HUD icons.** `REG2_3D_DUMPATLAS` gives `atlas_user` sprites
+`user_085..user_095` (palette `p2`) — the HUD art of `weapon_type` 0..10 — and every weapon is now measured off its
+icon: one scale per gun (1.51 mm/px the pistol … 2.82 the launcher) and the icon's own rows and columns for the slide,
+receiver, magazine, barrel, scope and stock, anchored so the hand frames (`HY`, `SUPPORT`) do not move. The pistol is
+a full-length squared slide with its rear 1.5 mm higher, a short dust cover, a hammer spur, a beavertail and a recessed
+muzzle (`bore()`, no protruding barrel); the smg and the silenced smg have the icon's 21.6 mm tall receiver with a
+raised rear top, a 73 mm magazine in front of the trigger guard and (silenced) a 22 mm can; the launcher is a 33.6 mm
+tube with a 22.6 mm scope over the middle, two mounts and the long vertical fore grip; the shocker a boxy body with a
+ribbed cone emitter and two live bands; the molotov a 27 mm bottle with a 22 mm flame; the grenade a 25 mm ribbed
+pineapple forward of the palm; the shotgun 14.4/13 mm barrel and magazine tube, a ribbed pump and the icon's
+neck-then-drop stock; the baton a 14.8 mm handle and a 4-bump coil over 36 mm; the flamethrower a 122 mm body with
+the tank on top, the belly tank, the nozzle's pilot flame and twin hoses. The dual pistol is the icon's pair drawn as
+one gun with the forward magazine the left hand holds (the rig carries one model in `Hand.R`). `flank()` puts side
+details on both flanks, the ports that belong to the top stay on top (the camera looks down on a turning body).
+3594 triangles in total, max 388, no unused slots. No switch, renderer or pose-table change.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):

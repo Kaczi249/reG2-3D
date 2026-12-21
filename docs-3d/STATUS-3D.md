@@ -15650,3 +15650,64 @@ t455 models: 554 → 192, no car worse. Worst left: Schmidt 036 22, GT-A1 019 21
 012 16, 056 and 052 and 007 12. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry`
 1 469/520 691 (0.28 %); `--doors` unchanged (only the Schmidt canopy); `test_build_car.py` passes on specs 036,
 050, 023, 011, 086, 019, 076, 030.
+
+## Turn 458 — the weapon models re-cut from the game's own icons: every length, height and step taken off the HUD sprite
+
+The user: "dalej poprawiaj modele broni, powinny bardziej przypominać broń, wzoruj się na grafikach z gry". Turn 454
+slimmed the guns; this one re-derives their shapes from the sprites themselves.
+
+- **The reference was fetched, not guessed.** `REG2_3D_DUMPATLAS=/tmp/gta2-atlas ./reG23D` (the folder has to exist
+  first — the dump logs "10 pages written" even when every `fopen` fails) wrote `atlas_user.rgba`/`.json`; sprite
+  `user_085..user_095`, palette `p2` is the HUD art of `weapon_type` 0..10 (39×31 pistol up to 89×47 launcher). Each
+  icon was printed as an ASCII silhouette and measured row by row, then turned into model millimetres with one
+  scale per weapon (`icon length px → the model's length`: 1.51 mm/px pistol, 2.69 smg, 2.82 launcher, 1.84 shocker,
+  2.26 molotov, 2.0 grenade, 2.39 shotgun, 1.63 baton, 1.74 flamethrower, 2.75 silenced smg, 1.89 dual) and an
+  anchor that keeps the solved hand frames untouched (`HY` at the grip, `SUPPORT` at the support point).
+- **What the icons said, and what the models now do.**
+  - *Pistol (085)*: a squared slide as long as the whole gun with its rear 1.5 mm higher, a short dust cover ending
+    21 mm behind the muzzle, a shallow guard, a hammer spur and beavertail behind the slide, a rear sight on the
+    step, an ejection port on top, three serrations and the slide stop on both flanks. The old one had a 40 mm slide
+    with a thin barrel poking out of its front (no icon has one) — the protruding barrel tube is gone, replaced by a
+    dark recessed `bore()` disc on the flat muzzle.
+  - *SMG (086)*: a **21.6 mm tall** receiver (was 12 mm — the icon's body is a quarter of its length), a raised rear
+    top 10.8 mm more with the rear sight and the cocking knob, a 13.4 mm barrel 39 mm out of the receiver's front,
+    a 19 mm wide magazine 73 mm long hanging from a mag well block, the trigger guard moved up against the
+    magazine (the icon's guard is right behind it, not 30 mm down the gun).
+  - *Silenced SMG (094)*: the same receiver with a **22 mm** can (8 px of the icon) 55 mm long whose top is flush
+    with the receiver's, flared at the rear, narrowed at the mouth.
+  - *Dual pistol (095)*: the icon is a pair; the rig carries one model in `Hand.R` and the left hand takes
+    `SUPPORT`, so the model is one of the pair drawn the icon's way — an 83 mm long slide with a top rib, hammer,
+    beavertail, the forward magazine the left hand holds.
+  - *Rocket launcher (087)*: a **33.6 mm** tube (was 18.4) full length with rims at both ends, a **22.6 mm scope**
+    82 mm long over the middle (was a 6.8 mm tube) with hooded lens rings and two mounts, the housing under it and
+    the icon's **long vertical fore grip** (20 × 70 mm) at the support point; the protruding warhead is gone (the
+    icon's tube ends flat — a `bore()` disc).
+  - *Shocker (088)*: the boxy body with a ribbed **cone emitter** (22 mm at the body, half its height, narrowing to
+    a nub) and two live bands across the body's front, plus the top knob and front sight.
+  - *Molotov (089)*: a **27 mm** bottle (was 20) 50 mm tall with the label band, a 13.6 mm neck, the ring, a short
+    rag and a 22 mm, three-tongued flame leaning to one side.
+  - *Grenade (090)*: a 25 mm ribbed body (four belts, three shallow grooves) 22 mm long placed forward of the palm
+    — at the old size it vanished inside the ped's mitten — with a wide collar, fuse stem, hinge, spoon and the
+    pin ring on the flank.
+  - *Shotgun (091)*: 14.4 mm barrel over a 13 mm magazine tube, a ribbed **33 mm** pump at the support point, the
+    stock the icon's shape — a horizontal neck from the receiver's rear and a steep drop to the butt plate — and
+    the front bead / loading port.
+  - *Baton (092)*: 14.8 mm ribbed handle (67 mm), collar, 11.4 mm shaft, a 4-bump 18 mm coil over 36 mm and the
+    brass pommel; the handle now fills most of the length, as in the icon.
+  - *Flamethrower (093)*: a 122 mm body with the fuel tank on top at the rear (with its valve), the **belly tank**
+    under the barrel (the icon's lower bulge; stops short of the fist), the nozzle with a pilot flame and two hoses
+    down the flanks from the tank to the belly.
+- **Details that must read from either side.** `flank()` puts the slide stop / ejection port / cocking knob on both
+  flanks of a gun, and the ports that belong to the top sit on top: the camera looks down on a turning body, so a
+  detail on one flank only is half the time a blank plate.
+- **Budget.** `BUDGET = 700` still enforced by `finish()`: **total 3594 tris, max 388 (`wpn_5`)**; every file under
+  budget, no unused slots (the launcher lost `wpn_grenade` with the warhead, the flamethrower's `wpn_flame` is the
+  pilot flame, the grenade's `wpn_dark` the pin ring). Per weapon: 0 270, 1 286, 2 316, 3 348, 4 278, 5 388, 6 332,
+  7 346, 8 378, 9 350, 10 302.
+
+**Measured.** Side-by-side renders of every model's side/top/¾ view against its icon (the pictogram sequence at the
+same on-screen width) drove three passes; the hidden game runs (`TESTWEAPONMODEL` 0..10, `TESTWEAPON` 1/2,
+`TESTATTACK=1`, `TESTMUZZLE=1`, `TESTANGLE=1.5708`) confirm the guns sit in the hands, the left hand is on the
+magazine / pump / fore grip in every two-handed model and the muzzle flash sits on the new muzzle tip (the
+launcher's tube mouth, the shocker's emitter nub, the shotgun's bore over the magazine tube). Nothing in the
+renderer, the pose tables or the muzzle code changed this turn.
