@@ -1444,15 +1444,57 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             # The tub's underside faces at the sill have a downward normal, so the flank test alone let them run
             # straight through the tyre; the outboard part of the section is cut as well.
             outboard = abs(x_mid) > hw_mid * 0.55
-            if (abs(n_mid.x) > 0.42 or outboard) and any(
-                    (z_mid - az) * (z_mid - az) + (y_mid - ay) * (y_mid - ay) < ar * ar or
-                    min((cz - az) * (cz - az) + (cy - ay) * (cy - ay)
-                        for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
-                    for az, ay, ar in arches):
-                LAST_ARCH_CUTS.append((min(z0, z1) - 0.002, max(z0, z1) + 0.002))
-                continue
-            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0,
-                      material_of(z_mid, y_mid, n_mid, band, x_mid), n_mid)
+            mat_face = material_of(z_mid, y_mid, n_mid, band, x_mid)
+            # The arch is a circle around the axle, not a box, and the face is clipped to it: a face of the flank
+            # (or the outboard underside) belongs to the wheel opening only inside that circle. The tub's underside
+            # faces at the sill have a downward normal, so the flank test alone let them run straight through the
+            # tyre; the outboard part of the section is cut as well. Dropping a whole face by a midpoint test left
+            # a staircase the liner drum had to reach past with its own radius, crossing every face beside it; the
+            # clipped quad's edges are the circle's chords and the drum's facets (turn 405).
+            if arches and warp_z is None and (abs(n_mid.x) > 0.42 or outboard):
+                quad2 = [(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])]
+                kept = [quad2]
+                removed = False
+                for az, ay, ar in arches:
+                    if not kept or all(_quad_point_dist(poly, az, ay) >= ar for poly in kept):
+                        continue
+                    ring = arch_hole_ring(az, ay, ar)
+                    rest = []
+                    for poly in kept:
+                        if _quad_point_dist(poly, az, ay) >= ar:
+                            rest.append(poly)
+                            continue
+                        pieces = [poly]
+                        for i in range(len(ring)):
+                            a2, b2 = ring[i], ring[(i + 1) % len(ring)]
+                            mz, my = (a2[0] + b2[0]) * 0.5 - az, (a2[1] + b2[1]) * 0.5 - ay
+                            mlen = math.hypot(mz, my) or 1.0
+                            nz, ny = mz / mlen, my / mlen
+                            d = (nz * a2[0] + ny * a2[1] + nz * b2[0] + ny * b2[1]) * 0.5
+                            nxt = []
+                            for piece in pieces:
+                                out_p = _clip_halfplane(piece, nz, ny, d)
+                                if _poly_area(out_p) > 1e-12:
+                                    rest.append(out_p)
+                                in_p = _clip_halfplane(piece, -nz, -ny, -d)
+                                if _poly_area(in_p) > 1e-12:
+                                    nxt.append(in_p)
+                                    removed = True
+                            pieces = nxt
+                            if not pieces:
+                                break
+                    kept = rest
+                if not kept:
+                    LAST_ARCH_CUTS.append((min(z0, z1) - 0.002, max(z0, z1) + 0.002))
+                    continue
+                if removed:
+                    for poly in kept:
+                        pts = [_quad_unmap(pt, p0, p1, q0, q1, z0, z1) for pt in poly]
+                        pv = [V(pt) for pt in pts]
+                        for i in range(1, len(pv) - 1):
+                            add_face([pv[0], pv[i], pv[i + 1]], mat_face, n_mid)
+                    continue
+            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0, mat_face, n_mid)
     if cap:
         for end in (0, len(rings) - 1):
             if end != 0 and not cap_rear:
@@ -1537,6 +1579,37 @@ def loft_surface_half(used, sections, z, y):
     return max(abs(q[0][0]) for q in s0) if s0 else 0.02
 
 
+def loft_wall_top(used, sections, top_scale, z):
+    """Where a loft's flank stops being a wall and turns over into the lid, at z: the highest point of the section
+    that stands outside the lid's own edge (the lid's width is `top_scale` of the section's half width). Read off
+    the rings the loft built: `tub_h` and a crown formula miss it by a couple of millimetres because the section's
+    topmost curve sample is clamped below the top, and a detail asking for the wall above the real one was answered
+    by the lid's surface instead (turn 405)."""
+    n = len(used)
+    if n == 0 or not sections:
+        return 0.0
+    if z <= used[0][0]:
+        i0 = i1 = 0
+        u = 0.0
+    elif z >= used[-1][0]:
+        i0 = i1 = n - 1
+        u = 0.0
+    else:
+        i0 = 0
+        while i0 + 1 < n and used[i0 + 1][0] < z:
+            i0 += 1
+        i1 = i0 + 1
+        u = (z - used[i0][0]) / max(1e-9, used[i1][0] - used[i0][0])
+
+    def hi_of(sec):
+        half = max(abs(p[0][0]) for p in sec)
+        tw = half * top_scale
+        cand = [p[0][1] for p in sec if p[0][0] > tw * 1.002]
+        return max(cand) if cand else 0.0
+
+    return lerp(hi_of(sections[i0]), hi_of(sections[i1]), u)
+
+
 def wheel(x, z, radius, wheel_width, sides=12, hub=True):
     """A rounded tyre with a dished spoked rim, the axle along x. The tread profile has a shoulder on each side
     (sidewall -> shoulder -> tread) so the tyre shades round from top and three-quarter views instead of looking
@@ -1612,22 +1685,97 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
                 add_face([ring_ww_o[i], ring_ww_o[j], ring_ww_i[j], ring_ww_i[i]], CHROME, Vector((sign, 0.0, 0.0)))
 
 
-def arch_liner(x, z, radius, width, sides=12, cap_inner=None):
+# The wheel opening is cut to the liner drum's own circle: the body's hole outline and the drum's facets are the same
+# chords, so the two only touch (a face dropped whole by a midpoint test left a staircase the drum had to reach past,
+# and every drum facet crossed the flank faces beside the opening, turn 405).
+ARCH_HOLE_SIDES = 18
+
+
+def arch_hole_ring(az, ay, ar, sides=ARCH_HOLE_SIDES):
+    """The wheel opening's outline in (z, y): the circle around the axle through the liner drum's own angles."""
+    return [(az + math.sin(2.0 * math.pi * i / sides) * ar, ay + math.cos(2.0 * math.pi * i / sides) * ar)
+            for i in range(sides)]
+
+
+def _clip_halfplane(poly, nz, ny, d):
+    """The part of convex `poly` [(z, y), ...] where nz*z + ny*y >= d."""
+    out = []
+    n = len(poly)
+    for i in range(n):
+        a, b = poly[i], poly[(i + 1) % n]
+        da = nz * a[0] + ny * a[1] - d
+        db = nz * b[0] + ny * b[1] - d
+        if da >= 0.0:
+            out.append(a)
+            if db < 0.0:
+                t = da / (da - db)
+                out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+        elif db >= 0.0:
+            t = da / (da - db)
+            out.append((a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t))
+    return out
+
+
+def _poly_area(poly):
+    s = 0.0
+    for i in range(len(poly)):
+        a, b = poly[i], poly[(i + 1) % len(poly)]
+        s += a[0] * b[1] - b[0] * a[1]
+    return abs(s) * 0.5
+
+
+def _quad_point_dist(quad, pz, py):
+    """Distance from (pz, py) to a convex 2D polygon (0 inside)."""
+    area = 0.0
+    n = len(quad)
+    for i in range(n):
+        a, b = quad[i], quad[(i + 1) % n]
+        area += a[0] * b[1] - b[0] * a[1]
+    sign = 1.0 if area >= 0.0 else -1.0
+    best = 1e9
+    inside = True
+    for i in range(n):
+        a, b = quad[i], quad[(i + 1) % n]
+        ex, ey = b[0] - a[0], b[1] - a[1]
+        ln2 = ex * ex + ey * ey
+        t = 0.0 if ln2 < 1e-18 else max(0.0, min(1.0, ((pz - a[0]) * ex + (py - a[1]) * ey) / ln2))
+        best = min(best, math.hypot(pz - (a[0] + ex * t), py - (a[1] + ey * t)))
+        if sign * (ex * (py - a[1]) - ey * (pz - a[0])) < 0.0:
+            inside = False
+    return 0.0 if inside else best
+
+
+def _quad_unmap(pt, p0, p1, q0, q1, z0, z1):
+    """A (z, y) point on a loft quad in model space, through the quad's own bilinear patch (the rings' stations' z)."""
+    zz, yy = pt
+    v = 0.0 if abs(z1 - z0) < 1e-12 else max(0.0, min(1.0, (zz - z0) / (z1 - z0)))
+    ya = p0[1] + (q0[1] - p0[1]) * v
+    yb = p1[1] + (q1[1] - p1[1]) * v
+    u = 0.0 if abs(yb - ya) < 1e-12 else max(0.0, min(1.0, (yy - ya) / (yb - ya)))
+    xa = p0[0] + (q0[0] - p0[0]) * v
+    xb = p1[0] + (q1[0] - p1[0]) * v
+    return (xa + (xb - xa) * u, yy, zz)
+
+
+def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
     """A dark wheel-well drum inside the arch: it fills the opening behind the tyre so the viewer sees a recessed
     dark well, never through the body. Deliberately much cheaper than a tyre (two rings and two caps).
     `cap_inner`: radius of the outer cap's open centre — the disc becomes a ring from `cap_inner` outwards, so it
-    does not pass through the tyre that fills its middle (turn 398)."""
+    does not pass through the tyre that fills its middle (turn 398).
+    `axle_y`: the height of the axle the drum is centred on (the arch circle in the body is centred there, not on
+    the drum's own radius: a drum centred on its radius poked out of the body above the opening, turn 405)."""
     sign = 1.0 if x > 0 else -1.0
     hw = width * 0.5
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
+    cy = radius if axle_y is None else axle_y
 
     def ring(xx, rad=None):
         rr = radius if rad is None else rad
         # No clamp at the road plane: lifting the bottom vertices to y=0.002 flattened the drum under the tyre and
         # put that flat inside the tyre's own circle (a trim/tyre crossing on every car, turn 393). Below the road
         # the drum is hidden anyway.
-        return [V((xx, rr + math.cos(a) * rr, z + math.sin(a) * rr)) for a in angles]
+        return [V((xx, cy + math.cos(a) * rr, z + math.sin(a) * rr)) for a in angles]
 
     xo, xi = x + sign * hw, x - sign * hw
     ro, ri = ring(xo), ring(xi)
@@ -1642,7 +1790,7 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None):
         j = (i + 1) % sides
         mid = 2.0 * math.pi * (i + 0.5) / sides
         well_face([ri[i], ro[i], ro[j], ri[j]], Vector((0.0, math.cos(mid), math.sin(mid))))
-    co, ci = V((xo, radius, z)), V((xi, radius, z))
+    co, ci = V((xo, cy, z)), V((xi, cy, z))
     if cap_inner is not None and 0.0 < cap_inner < radius:
         rci = ring(xo, cap_inner)
         for i in range(sides):
@@ -2358,7 +2506,9 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
     # jagged edge reaches up to half a face beyond the nominal circle — the old 0.96 * arch_radius drum left a ring
     # of see-through black between the tyre and the arch lip on every car. A thin margin now: the old +18..50 mm
     # made the liner itself the big dark disc around each wheel.
-    liner_radius = arch_radius + max(0.007, width * 0.016)
+    # The drum IS the arch circle now (the body's opening is cut to it, turn 405): the margin it needed to cover
+    # the staircase of a per-face cut was what made its facets cut the flank faces around the opening.
+    liner_radius = arch_radius
     for axle_z in (axles or (z_front_wheel, z_rear_wheel)):
         # The flank at the axle itself, interpolated between the stations: the nearest station can be a wider one
         # (a short car has its axles between two stations), and a wheel cut to that stands out of the body.
@@ -2377,8 +2527,8 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
                 # drum past `liner_out` and turned the caps into a disc through the tyre (turn 393).
                 liner_in = min(liner_in, liner_out - tyre_width - 0.004)
                 liner_w = max(0.02, liner_out - liner_in)
-                arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius, liner_w, sides=18,
-                           cap_inner=radius * 1.03)
+                arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius, liner_w,
+                           sides=ARCH_HOLE_SIDES, cap_inner=radius * 1.03, axle_y=radius)
     return radius
 
 
@@ -2460,20 +2610,11 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         return
 
 
-def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear=0.0022):
-    """The post down the middle of a split windscreen (two panes with a pillar between, as many sprites draw it): a
-    chain of slim tubes through model-space points lying on the body's surface, from the cowl to the roof line.
-    Points, not a straight stick: the screen rakes over as a curve and a straight bar would cut through it at both
-    ends. The chain has to be sampled at the body's own stations too, or a straight tube across a bend sits under the
-    glass in the middle of the span.
-
-    The tube rests on the glass: the callers hand in points on the body, and each is lifted along the screen's own
-    normal (perpendicular to the chain in the vertical plane through it) by the pane's offset (`clear`), the tube's
-    radius and a hair. Lifting straight up only clears the pane by the cosine of the rake, so on a steep screen the
-    tube went through the glass (`glass/paint` crossings, turn 404). An upright screen has no such normal — pass
-    `normal_hint` (the pane's outward normal) for it."""
-    if skipped("split"):
-        return
+def rest_on_surface(points, radius, clear=0.0022, normal_hint=None):
+    """A chain's axis resting on the body's surface: each point (on the body) is lifted along the local outward
+    normal (perpendicular to the chain in the vertical plane through it) by `clear` (the glass pane's own offset)
+    plus the tube's `radius` plus a hair. A vertical lift clears a raked pane by cos(rake) only, and a tube centred
+    on the points went into the glass; an upright screen has no such normal — pass `normal_hint` for it."""
     pts = [Vector(p) for p in points]
     hint = Vector(normal_hint) if normal_hint is not None else None
     axis = []
@@ -2490,6 +2631,24 @@ def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear
         if n.length < 1e-3:
             n = Vector((0.0, 1.0, 0.0))
         axis.append(p + n.normalized() * (clear + radius + 0.0006))
+    return axis
+
+
+def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear=0.0022):
+    """The post down the middle of a split windscreen (two panes with a pillar between, as many sprites draw it): a
+    chain of slim tubes through model-space points lying on the body's surface, from the cowl to the roof line.
+    Points, not a straight stick: the screen rakes over as a curve and a straight bar would cut through it at both
+    ends. The chain has to be sampled at the body's own stations too, or a straight tube across a bend sits under the
+    glass in the middle of the span.
+
+    The tube rests on the glass: the callers hand in points on the body, and each is lifted along the screen's own
+    normal (perpendicular to the chain in the vertical plane through it) by the pane's offset (`clear`), the tube's
+    radius and a hair. Lifting straight up only clears the pane by the cosine of the rake, so on a steep screen the
+    tube went through the glass (`glass/paint` crossings, turn 404). An upright screen has no such normal — pass
+    `normal_hint` (the pane's outward normal) for it."""
+    if skipped("split"):
+        return
+    axis = rest_on_surface(points, radius, clear, normal_hint)
     for a, b in zip(axis, axis[1:]):
         tube(a, b, radius, material, sides=8, cap=False)
 
@@ -2534,8 +2693,10 @@ def skipped(name):
     return name in BUILD_SKIP
 
 
-def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, steps=12):
-    """A thin trim strip laid along the lower flank (rocker / sill), following the body's taper in z."""
+def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, steps=12, bottom=None):
+    """A thin trim strip laid along the lower flank (rocker / sill), following the body's taper in z.
+    `bottom(z)` is the body's own underside height: near a wheel arch the loft's bottom rises over the arch's ramp
+    and a strip at the sill's height hung in the air below the body (and cut the ramp face, turn 405)."""
     if skipped("rocker"):
         return
     if z1 - z0 < 0.04:
@@ -2549,6 +2710,8 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                 continue
             for j in range(rows):
                 ya, yb = y + height * j / rows, y + height * (j + 1) / rows
+                if bottom is not None and (bottom(za) > yb - 1e-6 or bottom(zb) > yb - 1e-6):
+                    continue
                 quad((side * (flank(za, ya) + offset), ya, za), (side * (flank(zb, ya) + offset), ya, zb),
                      (side * (flank(zb, yb) + offset), yb, zb), (side * (flank(za, yb) + offset), yb, za),
                      material, (side, 0.0, 0.0))
@@ -2717,29 +2880,59 @@ def add_exhaust(flank, tail_z, side=1.0, material=CHROME):
     y = base + r + 0.006
     x = max(0.02, flank(tail_z - 0.02, y) * 0.52)
     for s in (-1.0, 1.0):
-        tube((s * x, y, tail_z - 0.034), (s * x, y, tail_z + 0.007), r, material, sides=6)
+        # The pipe starts just outside the tail plane: it used to run 34 mm inside the body, through the tail cap
+        # face (car_chrome/car_paint, turn 405).
+        tube((s * x, y, tail_z + 0.0004), (s * x, y, tail_z + 0.007), r, material, sides=6)
 
 
-def add_wipers(points, material=TRIM):
+def add_wipers(points, material=TRIM, surface=None, warp=None):
     """Two windscreen wipers resting on the screen's own rake: slim blades laid as tubes along the glass, one per
     side, angled a little off the screen's bottom edge. `points` are the screen's two ends (cowl to roof) so a blade
-    follows the same curve the glass does instead of cutting through it."""
+    follows the same curve the glass does instead of cutting through it. `surface(z, x)` is the glass's own wall: a
+    blade laid as one tube across the curved screen sagged under it and cut the pane (glass/trim, turn 405), so it
+    is sampled along the wall and lifted on the screen's normal (`rest_on_surface`)."""
     if skipped("wipers"):
         return
     if len(points) < 2:
         return
     (ax, ay, az), (bx, by, bz) = points[0], points[-1]
     half_x = max(0.02, abs(bx))
+    r = max(0.0035, width * 0.006)
     for side in (-1.0, 1.0):
         x_in = side * half_x * 0.14
         x_out = side * half_x * 0.72
         t0, t1 = 0.10, 0.26
-        p0 = (x_in, lerp(ay, by, t0) + 0.004, lerp(az, bz, t0))
-        p1 = (x_out, lerp(ay, by, t1) + 0.004, lerp(az, bz, t1))
-        tube(p0, p1, max(0.0035, width * 0.006), material, sides=4, cap=True)
+        if surface is None:
+            p0 = (x_in, lerp(ay, by, t0) + 0.004, lerp(az, bz, t0))
+            p1 = (x_out, lerp(ay, by, t1) + 0.004, lerp(az, bz, t1))
+            tube(p0, p1, r, material, sides=4, cap=True)
+            continue
+        # The blade follows the screen the way the glass panel does: the row parameter z is the pane's own row, the
+        # vertex stands at z + warp(x, z) and its height is the wall's at the *unwarped* row, so a bowed screen's
+        # blade lands on the pane and not on the wall behind it.
+        def screen_pt(xx, zz):
+            yy = surface(zz, abs(xx))
+            return Vector((xx, yy, zz + (warp(xx, zz) if warp is not None else 0.0)))
+
+        axis = []
+        for k in range(5):
+            s = k / 4.0
+            x = lerp(x_in, x_out, s)
+            z = lerp(lerp(az, bz, t0), lerp(az, bz, t1), s)
+            ex = max(1e-4, abs(x_out - x_in) * 0.05)
+            ez = 0.002
+            n = (screen_pt(x + ex, z) - screen_pt(x - ex, z)).cross(screen_pt(x, z + ez) - screen_pt(x, z - ez))
+            if n.length < 1e-12:
+                n = Vector((0.0, 1.0, 0.0))
+            n.normalize()
+            if n.y < 0.0:
+                n = -n
+            axis.append(screen_pt(x, z) + n * (0.0022 + r + 0.0006))
+        for a, b in zip(axis, axis[1:]):
+            tube(a, b, r, material, sides=4, cap=True)
 
 
-def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
+def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6, top=None, bottom=None):
     """The panel gaps at each side door's two ends: a slim dark line down the flank from the sill to the belt.
     The doors are faces of the body itself (there is no separate door panel to see), so the seam is what says where
     the door is — the art draws the same line."""
@@ -2757,14 +2950,22 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0008, steps=6):
             # The seam runs above the wheel arch when the door's edge sits over one: a gap line drawn down to the
             # sill inside the opening ended up in the middle of the tyre.
             low = max(arch_low_at(z) or y0, arch_low_at(z + seam_w) or y0) + 0.002
-            if low >= y1 - 0.004:
+            high = y1
+            if bottom is not None:
+                low = max(low, bottom(z), bottom(z + seam_w))
+            if top is not None:
+                # The seam stops where the flank's wall ends (the lid edge): on a crowned section the wall's top is
+                # below the un-crowned height, and a line running on over the lid looked up a width that is no
+                # longer the wall's (turn 405).
+                high = min(high, top(z), top(z + seam_w))
+            if low >= high - 0.004:
                 continue
             # Both columns follow the flank at their own z (the seam's far edge used the near column's x, which cut
             # into the panel wherever the body narrowed behind the seam) and the rows follow the curve (turn 398).
             steps = max(steps, 12)
             for k in range(steps):
-                ya = lerp(low, y1, k / steps)
-                yb = lerp(low, y1, (k + 1) / steps)
+                ya = lerp(low, high, k / steps)
+                yb = lerp(low, high, (k + 1) / steps)
                 quad((side * (flank(z, ya) + offset), ya, z), (side * (flank(z, yb) + offset), yb, z),
                      (side * (flank(z + seam_w, yb) + offset), yb, z + seam_w),
                      (side * (flank(z + seam_w, ya) + offset), ya, z + seam_w), material, (side, 0.0, 0.0))
@@ -3361,6 +3562,13 @@ def build_threebox():
         # by a few millimetres, so every strip and lip cut into the paint (turn 398).
         top = tub_h(z)
         return loft_surface_half(tub_used, tub_sections, z, min(max(y, base + 0.002), top - 0.002))
+
+    def tub_wall_top(z):
+        # Where the flank's wall ends and the crowned lid begins, read off the tub's own rings (turn 405).
+        return loft_wall_top(tub_used, tub_sections, tub_top_scale, z)
+
+    def tub_wall_bottom(z):
+        return loft_bottom_at(tub_used, z)
 
     globals()["WHEEL_FLANK"] = tub_flank
     globals()["WHEEL_RADIUS_SCALE"] = 1.0
@@ -4120,6 +4328,9 @@ def build_threebox():
         def cabin_wall_y(z, x):
             return wall_y_at(wall_polyline(greenhouse, cabin_section_of, z), x)
 
+        def cabin_wall_x(z, y):
+            return wall_x_at(wall_polyline(greenhouse, cabin_section_of, z), y)
+
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
     # one), lying on the screen's own rake from the cowl to where the glass stops.
     if glass.get("windscreen_split") and not teardrop:
@@ -4377,20 +4588,31 @@ def build_threebox():
         # reached its full width (further forward it floated well inboard of where a mirror could sit).
         mirror_z = dome_top + length * 0.025
         mirror_y = belt + (cabin_top - belt) * 0.16
-        mirror_x = canopy_half_at(mirror_z, mirror_y)
+
+        def mirror_wall(z, y):
+            return wall_x_at(wall_polyline(greenhouse, teardrop_section_of, z), y)
+    elif bubble:
+        mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
+        mirror_y = belt + (cabin_top - belt) * 0.10
+
+        def mirror_wall(z, y):
+            return wall_x_at(wall_polyline(greenhouse, bubble_section_of, z), y)
     else:
         mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
         mirror_y = belt + (cabin_top - belt) * 0.10
-        mirror_x = rounded_half_at(cabin_width, belt, cabin_top, cabin_top_scale, mirror_y)
+
+        def mirror_wall(z, y):
+            return cabin_wall_x(z, y)
     for side in (-1.0, 1.0):
-        box((side * (mirror_x + 0.003), mirror_y, mirror_z), (0.006, 0.007, 0.008), TRIM)
+        # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
+        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=0.006, ground=0.0002)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(stations_z[-1] - length * 0.04, z_rear_wheel - arch_radius - 0.012)
     # At the sill, not part-way up the flank: a strip a fifth of the body's height up ran as a bar across the doors.
     add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
-                     max(0.012, (belt - base) * 0.035))
+                     max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom)
     add_arch_lips(tub_flank, arches, width)
     add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_h)
     if shape != "hypercar":
@@ -4399,11 +4621,13 @@ def build_threebox():
         add_plate(stations_z[-1], base + (belt - base) * 0.26, face=1.0)
         add_exhaust(tub_flank, stations_z[-1], side=1.0)
     # The panel gaps down the flanks at every door's two ends, and the wipers resting on the windscreen's rake.
-    add_door_seams(tub_flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04)
+    add_door_seams(tub_flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04,
+                   top=tub_wall_top, bottom=tub_wall_bottom)
     add_flank_details(tub_flank, belt - (belt - base) * 0.30)
     if not (bubble or teardrop):
         add_wipers([(0.0, belt + (cabin_top - belt) * rake(0.06), windscreen_base),
-                    (cabin_width * 0.80, belt + (cabin_top - belt) * rake(0.86), roof_front)])
+                    (cabin_width * 0.80, belt + (cabin_top - belt) * rake(0.86), roof_front)],
+                   surface=lambda z, x: cabin_wall_y(z, x), warp=windscreen_warp)
     # A whip aerial on the rear corner of the roof on the long-roofed bodies (the art draws it as a hair line).
     if style in ("taxi", "police", "wagon") or kind == "limo":
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
