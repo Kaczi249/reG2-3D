@@ -14997,3 +14997,46 @@ screeny".
   commits; `--source frontend-fix --clone /tmp/ff --base 2b9e927` lists 6 commits, 2 relevant with keyword-filtered
   hunks. README-3D (loading screen, `m.wav` note, rat_watch section), `tools/README.md` (repo row) and PLAN-3D
   updated.
+
+## Turn 442 — the generic nose slab between the overriders, grille bars off each other, handles under the wall top, fins behind the door, plaque clearance, ladder behind the beacon
+
+The user: "kontynuuj dalszy przebieg" — the next crossing pass after turn 441 (fleet 2 074), all in `build_car.py`:
+
+- **The generic nose grille slab ran through the chrome overriders.** `add_front_bumper_details` draws the two
+  overriders at `half*0.46` on a chrome bar while the generic slab (`width*0.30` half) was wider than the guard
+  pair, so the guards' upright legs cut it (Spritzer `car_chrome/car_trim` 72; every three-box car with a chrome
+  bar and no measured grille). New `bumper_guard_at(half, bar_h, material)` (shared, with `PLAIN_BAR_KINDS`) gives
+  the guard x and radius; the slab is narrowed to `guard_x − r − 6 mm`, using the geometry-adjusted `bumper_half`
+  (`bumper_geometry` narrows the bar on a nose-axle car like the Spritzer). Spritzer 77 → **5**.
+- **The fastback's Zaton grille and the generic slab were both drawn** (`if … and not fastback: … else:` → the else
+  was not skipped for fastbacks): the chrome slab crossed the trim one (A-Type `car_chrome/car_trim` 16). The
+  generic slab now only for `not fastback`; the Zaton grille's three TRIM bars moved 1.5 mm in front of the CHROME
+  slab's face (their back faces were coplanar with it and float rounding made them cross). A-Type 31 → **7**.
+- **Door handles sat above the flank's wall top at the tail.** `add_door_handles` places a handle at a fixed y; on
+  the Stretch Limousine the rear handle (z 0.49–0.57) was above `tub_wall_top(z)` there, where the flank query
+  falls off onto the lid and the plate cut the paint (54 + door paint pairs). New `wall_top` argument: the handle's
+  y is capped at `min(wall_top) − half height − 1.5 mm` (three-box passes `tub_wall_top`). 032 120 → **0**,
+  Dementia Limousine 99 → 33, Wellard 54 → 22.
+- **Fins started inside the rear door.** The fin's outer face lies on the flank plane and ran from `z_back − 0.26·L`
+  over the last door (the limo's rear door ends at 0.59 of 1.73 m) cutting the door's own paint
+  (`car_paint/car_paint_door_N`, 14 + 14). They now start behind the last side door (`max(z_fin_front, last door
+  z1 + 4 mm)`).
+- **`add_flank_plate` default ground clearance 0.2 → 1.2 mm.** The grid refinement's tolerance (0.25 mm) was larger
+  than the skirt's ground clearance, so a refined chord could let the skirt's inner edge sit inside the mesh
+  (Limousine handles, Beamer).
+- **The Fire Truck: ladder behind the beacon and fallback front domes clear of the grille.** The ladder box started
+  at 8 % of the deck, where the amber beacon stands (10 %, radius 4 %): it now starts at 17 % (beacon/chrome 21 → 0).
+  The `lamp_px` fallback domes were clamped to `end_half_front*0.72` and could not get out of a wide generic grille
+  (the Fire Truck's 0.21 m slab): the span is 0.86 now and the dome is pushed clear of the grille (lamp/trim 40 →
+  0). Fire Truck 88 → **27**.
+- **U-Jerk: the dark interior's end wall on the cab's back fan, the bed ribs on the bed floor, the roof ornament
+  at the bed rim.** `door_interior`'s end walls are now inset 2 mm inside the door span (its wall lay in the cab end
+  cap's plane); the pickup bed ribs are lifted 1 mm (`pickup_bed_floor + 0.0075`, 13 mm tall); `build_cabbox`
+  returns `max(cab_top, cargo_top)` so `add_measured_details` lays measured roof ornaments on the cab's own roof
+  (they were at `cargo_top`, the bed rim, inside the cab). U-Jerk 80 → 65.
+
+**Measured, all 83 models rebuilt (66 changed):** fleet crossings 2 074 → **1 479** (−595, −28.7 %), 34 cars at zero:
+032 120 → 0, 028 99 → 33, 042 31 → 7, 045 77 → 5, 001 54 → 22, 005 10 → 0, 048 0, 017 88 → 27, 069 80 → 65,
+041 71 → 74 (+3, the same Pickup arch-liner cluster as the Bug), 034 96, 008 118, 038 89, 059 72 unchanged.
+`carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry` 1 388/519 713 (0.27 %); `test_build_car.py` passes on
+specs 045, 032, 042, 017, 069.

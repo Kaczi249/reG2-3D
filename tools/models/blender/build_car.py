@@ -523,8 +523,8 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None):
     builder's own taper); the shell follows it, never wider than `half`."""
     # The measured door span of a bus/tram runs past the body's ends; the box's end wall then cut the bumper bar
     # (bumper/trim on the tram, turn 416).
-    z0 = max(z0, stations_z[0] + 0.004)
-    z1 = min(z1, stations_z[-1] - 0.004)
+    z0 = max(z0 + 0.002, stations_z[0] + 0.004)
+    z1 = min(z1 - 0.002, stations_z[-1] - 0.004)
     if z1 - z0 < 0.05:
         return
     y_len = max(0.03, y1 - y0)
@@ -2445,7 +2445,10 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
         # stays inside the flank it is bolted to, or it reads as a light floating beside the car.
         if front_lamps:
             w = max(0.03, min(end_half_front * 0.40, width * size_frac))
-            span_x = max(0.02, end_half_front * 0.72 - w * 0.5)
+            # 0.86 of the half width: at 0.72 the front dome of a cab-over with a wide generic grille (the Fire
+            # Truck: a 0.21 m slab) could not be pushed clear of the grille and was clamped straight back into it
+            # (car_lamp/car_trim, turn 442).
+            span_x = max(0.02, end_half_front * 0.86 - w * 0.5)
             for cx, _w in lamp_pair([(px / PIXELS_PER_CELL, w) for _found, px, _py in front_lamps]):
                 # The dome's base ring sits on the end plane: 4 mm behind it the ring and its sides cut the cap.
                 cx = clear_of_grille(cx, w, span_x)
@@ -2482,6 +2485,19 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
                           end_half_rear * 0.36, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0)
 
 
+# Body kinds whose bumper bars never carry the chrome overriders (a van's, a truck's or a tank's bar stays plain).
+PLAIN_BAR_KINDS = ("van", "bus", "truck", "train", "tank", "trailer", "tractor", "apc", "buggy", "wreck", "tow",
+                   "pickup")
+
+
+def bumper_guard_at(half, bar_h, material):
+    """(x, radius) of the chrome overrider on a front bar, or None when that bar carries none: shared by the
+    guard geometry and by the nose grille slab, which has to stay between the two guards."""
+    if material != CHROME or kind in PLAIN_BAR_KINDS:
+        return None
+    return (half * 0.46, max(0.008, min(0.010, bar_h * 0.22)))
+
+
 def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
     """What a front bumper bar carries that a top-down sprite never draws: a dark rub strip down its middle, two
     guards (overriders) standing on a classic car's chrome bar, and an indicator at each outer end. Everything sits
@@ -2503,15 +2519,15 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
     strip_h = max(0.008, bar_h * 0.26)
     segs = 6
     # Guards: two chrome overriders on a passenger car's chrome bar. A van's, a truck's or a tank's bar stays plain.
-    plain = ("van", "bus", "truck", "train", "tank", "trailer", "tractor", "apc", "buggy", "wreck", "tow", "pickup")
-    guarded = material == CHROME and kind not in plain
-    guard_r = max(0.008, min(0.010, bar_h * 0.22))
+    guard = bumper_guard_at(half, bar_h, material)
+    guarded = guard is not None
+    guard_r = guard[1] if guarded else 0.0
     # A strip segment that reaches into an overrider's footprint is cut at the guard's edge instead of dropped
     # whole: the centre test kept the 6 cm segment whose inner end ran into the guard (bumper/chrome, turn 416).
     gaps = list(extra_gaps)
     if guarded:
         for side in (-1.0, 1.0):
-            gc = side * half * 0.46
+            gc = side * guard[0]
             gaps.append((gc - guard_r - 0.004, gc + guard_r + 0.004))
     for k in range(segs):
         xa = -strip_w * 0.5 + strip_w * k / float(segs)
@@ -2536,7 +2552,7 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
     if guarded:
         hb = max(1e-4, bar_h * 0.5)
         for side in (-1.0, 1.0):
-            gx = side * half * 0.46
+            gx = side * guard[0]
             sx = clamp(gx / max(0.025, half), -1.0, 1.0)
             # The guard rests on the bar's own D-section face: its axis follows the ellipse at height dy (offset by
             # its radius + the pane clearance along the outward normal) and carries on upright on the bar's top
@@ -2974,7 +2990,7 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         # The ladder runs over the front three quarters of the deck and stops short of the rear strip: the sprite's
         # four amber lamps lie on the deck behind it (z 0.64..0.87 of a 1.92 m truck) and a ladder box to the tail
         # ran through them (car_chrome/car_lamp_rear, 173 pairs, turn 433). The rails go with it.
-        lad_z0 = roof_z0 + (roof_z1 - roof_z0) * 0.08
+        lad_z0 = roof_z0 + (roof_z1 - roof_z0) * 0.17
         lad_z1 = roof_z0 + (roof_z1 - roof_z0) * 0.72
         lad_len = max(0.05, lad_z1 - lad_z0)
         lad_mid = (lad_z0 + lad_z1) * 0.5
@@ -3164,7 +3180,7 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
                          bands[row], (side, 0.0, 0.0))
 
 
-def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0002, zs=None, ys_extra=None):
+def add_flank_plate(flank, side, z, z_len, y, y_len, material, proud=0.003, ground=0.0012, zs=None, ys_extra=None):
     """A plaque on the flank that follows it: its outer face sits `proud` off the body at every grid point, its four
     skirts come down to `ground` above the body's own surface (no face inside the flank, so nothing cuts the paint;
     a box pushed into the wall cut it, turn 398).
@@ -3265,8 +3281,10 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
             quad(foot[k], foot[k + 1], back[k + 1], back[k], material, (0.0, 0.0, outward))
 
 
-def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
-    """One handle on the trailing edge of every side door the game's door table gives this car."""
+def add_door_handles(flank, y, material=TRIM, door_offset=0.0, wall_top=None):
+    """One handle on the trailing edge of every side door the game's door table gives this car. `wall_top(z)` is
+    the flank's own top at z: a body whose wall drops towards the tail (the limousine's lid) had the rear handle's
+    top row above the wall, where the flank query falls off onto the lid and the plate cuts the paint."""
     if skipped("handles"):
         return
     # A car has no more doors than seats. The game's table splits a two-seater's one door per side into two entries
@@ -3292,7 +3310,13 @@ def add_door_handles(flank, y, material=TRIM, door_offset=0.0):
             else:
                 hz = z1 - margin - handle_len * 0.5
             hz = clamp(hz, z0 + handle_len * 0.5 + 0.004, z1 - handle_len * 0.5 - 0.004)
-            add_flank_plate(flank, side, hz, handle_len, y, 0.014, material, proud=0.004 + door_offset)
+            hy = y
+            if wall_top is not None:
+                top = min(wall_top(z) for z in (hz - handle_len * 0.5, hz, hz + handle_len * 0.5))
+                hy = min(hy, top - 0.007 - 0.0015)
+                if hy < 0.02:
+                    continue
+            add_flank_plate(flank, side, hz, handle_len, hy, 0.014, material, proud=0.004 + door_offset)
 
 
 def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
@@ -5164,6 +5188,8 @@ def build_threebox():
         curved_bumper(z_sign, bumper_half, bar_y, bar_h, 0.028, material)
         bumper_bars[z_sign] = (bar_y, bar_h)
         if end == 0:
+            front_bar = (bumper_half, bar_y, bar_h, material)
+        if end == 0:
             # The fastback's own chrome bumper guards (below) stand on the front bar at width*0.23 and the rubber
             # strip ran straight through them (car_bumper/car_chrome, 40 pairs on the A-Type, turn 439): the strip
             # leaves a gap at each guard, as it does for the generic chrome overriders.
@@ -5182,9 +5208,18 @@ def build_threebox():
             gm = CHROME if grec.get("material") == "chrome" else TRIM
             add_contour_part_sym(grec["profile"], base + (belt - base) * 0.42, gh, gm,
                                  half_override=end_half_front * 0.95, surface=tub_height)
-        else:
+        elif not fastback:
+            # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
+            # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
+            # Spritzer and every chrome-bar three-box car without a measured grille, turn 442).
+            slab_half = width * 0.15
+            fb_half, _fb_sweep = bumper_geometry(-1.0, max(0.025, front_bar[0]), front_bar[1], front_bar[2], 0.028, 0.0)
+            guard = bumper_guard_at(fb_half, front_bar[2], front_bar[3])
+            if guard is not None:
+                slab_half = min(slab_half, guard[0] - guard[1] - 0.006)
+            slab_half = max(0.02, slab_half)
             box((0.0, base + (belt - base) * 0.52, -(length * 0.5 + 0.006)),
-                (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
+                (slab_half * 2.0, (belt - base) * 0.16, 0.012), TRIM)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
         # twin exhausts, and two fins standing on the tail. All of it at the game's scale — the sprite paints the
@@ -5249,7 +5284,10 @@ def build_threebox():
         # crossed the rising bonnet's nose faces (car_chrome/car_paint, turn 397).
         box((0.0, grille_y, -(length * 0.5 + 0.008)), (width * 0.17, grille_h, 0.016), CHROME)
         for bar in (-0.42, 0.0, 0.42):
-            box((bar * width * 0.17, grille_y, -(length * 0.5 + 0.020)),
+            # The bars stand 1.5 mm in front of the slab's face: at -(L/2 + 0.020) with 8 mm depth their back face
+            # lay on the slab's front face and float rounding made them cross it (car_chrome/car_trim on the
+            # A-Type, turn 442).
+            box((bar * width * 0.17, grille_y, -(length * 0.5 + 0.0215)),
                 (width * 0.020, grille_h * 0.90, 0.008), TRIM)
         for side in (-1.0, 1.0):
             # The guards stand on the bumper bar's bulge, in front of it: on the end plane they were buried in the
@@ -5263,6 +5301,12 @@ def build_threebox():
         fin_half = station_half_width(rear, stations_z[rear])
         z_back = stations_z[rear]
         z_fin_front = z_back - length * 0.26
+        # The fin stands on the tail behind the last side door: its outer face lies on the flank plane, and over a
+        # door's span (the limousine's rear door ends at 0.59 of a 1.73 m body) it cut the door's own paint faces
+        # (car_paint/car_paint_door_N, turn 442).
+        door_ends = [sp["z1"] for sp in DOORS if sp.get("side") and not sp.get("rear") and sp["z1"] < z_back]
+        if door_ends:
+            z_fin_front = max(z_fin_front, max(door_ends) + 0.004)
         lid = tub_top(1.0)
         rise = car_height * 0.12
         for side in (-1.0, 1.0):
@@ -5326,7 +5370,7 @@ def build_threebox():
     # the tail and ran on past the rear window across the boot in a straight line, where the body has already dropped
     # away - it read as a black beam bolted to the doors instead of a line in the paint (turn 258).
 
-    add_door_handles(tub_flank, belt - (belt - base) * 0.20)
+    add_door_handles(tub_flank, belt - (belt - base) * 0.20, wall_top=tub_wall_top)
     # The mirrors hang on the cabin's flanks: a mirror cut to the body's width stood out past the widest station of
     # the whole car (2 cm of trim on either side, the "wing" the side views showed). They sit on the cabin's own
     # surface at their own height, not on a box at the widest half-width (which floated beside the glass).
@@ -6464,7 +6508,9 @@ def build_cabbox():
         for k in range(5):
             z = lerp(rib_z0, rib_z1, k / 4.0)
             rig_half = max(0.02, bed_half(z) - rim_t)
-            box((0.0, pickup_bed_floor + 0.007, z), (rig_half * 2.0, 0.014, 0.034), TRIM)
+            # 1 mm clear of the bed floor: centred at +0.007 the rib's bottom face lay on the floor plane
+            # (car_paint/car_trim on the U-Jerk, turn 442).
+            box((0.0, pickup_bed_floor + 0.0075, z), (rig_half * 2.0, 0.013, 0.034), TRIM)
     if kind == "tow":
         # The boom: a wedge rising from the bed towards the rear.
         z_front = cargo_start + length * 0.10
@@ -6543,7 +6589,10 @@ def build_cabbox():
              sides=8)
     else:
         add_roof_extras(cab_top, screen_end, cab_end, max(0.02, width * 0.35))
-    return cargo_top
+    # The roof the measured roof ornaments rest on: the cab's own top on a pickup (cargo_top is the bed rim, and an
+    # ornament laid there sat inside the cab's back wall — car_chrome/car_trim on the U-Jerk, turn 442), the cargo
+    # deck on the fire truck.
+    return max(cab_top, cargo_top)
 
 
 def build_tractor():

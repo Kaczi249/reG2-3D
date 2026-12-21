@@ -2529,7 +2529,15 @@ band on the glass; the beetle running boards are a flank strip on the dome's own
 station interval while its chord is more than 0.25 mm off the mesh's cross-section at the middle, because
 `loft_quad`'s diagonal stands outside the bilinear patch in a twisted cell (turn 439); a fastback's `deck_surface`
 is its tail shell (`cabin_wall_y(z, 0)` behind `rear_window_base`) for the measured boot ornament and tail lamps,
-and its chrome bumper guards leave a gap in the rubber strip (`extra_gaps`); a measured hood ornament whose profile
+and its chrome bumper guards leave a gap in the rubber strip (`extra_gaps`) and keep only the Zaton grille (the
+generic slab is `not fastback`, its bars 1.5 mm in front of the chrome slab); the generic nose slab is narrowed to
+sit between the chrome overriders (`bumper_guard_at`, using the `bumper_geometry` half); door handles are capped
+under the flank's wall top (`add_door_handles(wall_top=…)`); the three-box fins start behind the last side door;
+`add_flank_plate`'s default ground clearance is 1.2 mm (its adaptive tolerance is 0.25 mm); `door_interior`'s end
+walls sit 2 mm inside the door span; the pickup bed ribs stand 1 mm off the floor and `build_cabbox` returns
+`max(cab_top, cargo_top)` as the roof measured ornaments rest on; the Fire Truck ladder starts at 17 % of the deck
+(behind the beacon) and the `lamp_px` fallback front domes span 0.86 of the nose and step aside from the generic
+grille slab (turn 442); a measured hood ornament whose profile
 box overlaps a measured front lamp is skipped (it is the headlamp band) and a mirror-pair ornament record is built
 once (`add_measured_details`). Trailer end discs stand 0.5 mm in front of the
 tank's end caps, the hitch box stands in front of the end plane and a tanker's front legs stop on the barrel's own

@@ -713,3 +713,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   keeps `TopDownLighting` out of the boot frames, `kNumPictures` 13; settings confirmation (PLAN section 6: runtime
   SFX/MUSIC/TEXT SPEED/LIGHTING + code check) and `tools/repo/rat_watch.py` watching gta2-frontend-fix (P2.1 + P1.3
   fragments only, `frontendfix_watch.state`).
+- 442: generic nose slab narrowed between the chrome overriders (`bumper_guard_at`, `bumper_geometry` half),
+  fastback keeps only the Zaton grille and its bars 1.5 mm off the slab, door handles capped under `wall_top`,
+  fins start behind the last door, `add_flank_plate` ground 1.2 mm, Fire Truck ladder from 17 % of the deck and
+  fallback front domes to 0.86 of the nose, `door_interior` ends inset 2 mm, bed ribs +1 mm, `build_cabbox`
+  returns `max(cab_top, cargo_top)`; fleet 2 074 → 1 479.
