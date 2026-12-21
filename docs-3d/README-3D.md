@@ -2443,7 +2443,13 @@ crossing) and prints the per-car totals and the fleet-wide material-pair totals.
 rows on the wall's own section vertices. The flank every attachment is placed on is the loft's own surface
 (turn 402): `loft()` returns its `used` rings and `loft_surface_half(used, sections, z, y)` reads the bilinear patch,
 so strips, lips, badges, the floor pan, door seams, handles and the wheel seat follow the mesh instead of an
-approximation of it. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+approximation of it. Attachments that span a length follow the same rule (turn 431): the door interior
+(`door_interior`) is a tapered shell with stations every ~8 cm and its walls at `half_at(z)` (the one-box passes the
+body's `half_width_at(z)·TUB_NARROW·rear_taper(z)`, the cab-box its `cab_half_at`), the rocker strip takes the loft's
+own stations as its columns (`add_rocker_strip(..., zs=...)`) and skips a row by its *lower* edge, and the three-box
+door mirror hangs at the roof front (`mirror_z = min(cabin_rear, roof_front)`, the A-pillar base) where the cabin
+wall is at full height — at `cabin_front + 6 %` of the cabin the windscreen wedge is only millimetres tall and the
+plaque's top row crossed the paint. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal

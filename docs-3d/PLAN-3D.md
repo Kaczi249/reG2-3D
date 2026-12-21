@@ -662,3 +662,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 430: PS1-style menu details from `PLAN-GTA2-FRONTEND-FIX.md` P2.1 in our own menus — 32-segment green→red
   level-meter sliders (`DrawSlider`), moving rainbow scan on the row waiting for a key (`DrawCaptureScan`),
   selection accent pulse (`PulseColour` in `DrawSelectedRow`); verified by hidden-run screenshots.
+- 431: crossing audit first pass in `build_car.py` — door interiors follow the body taper (`door_interior` shell with
+  `half_at`), rocker strips cut at the loft's own stations and skip rows by their lower edge, the three-box mirror
+  moves to the roof front (A-pillar base) instead of cabin_front + 6 %; fleet crossings 8 780 → 8 026.

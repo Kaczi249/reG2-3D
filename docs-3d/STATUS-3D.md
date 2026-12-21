@@ -14433,3 +14433,41 @@ looks were rebuilt from scratch in `port/src/menu.cpp` and `port/src/pause_menu_
   CONTROLS page, Enter on FORWARD: the scan row sampled `(0,39,56)`…`(0,56,30)` (22 %) with the bright foot strip
   `(0,160,229)`…`(229,68,0)`, the column value `PRESS`. The frontend options page uses the same `DrawSlider`,
   `DrawCaptureScan` and `DrawSelectedRow`, so the pulse reaches it through the same function.
+
+## Turn 431 — the crossing audit, first pass: tapered door interiors, rocker strips cut at the loft's stations, mirrors at the A-pillar base
+
+The user: "kontynuuj" (the crossing list of item 25/26's audit). Fleet crossings measured at the start: 8 780 pairs of
+different-material triangles cutting through each other (`audit_car_models.py --intersect`), top classes
+`car_paint/car_trim` 1 815, `car_chrome/car_paint` 1 045, `car_glass/car_paint` 1 016, `car_lamp/car_trim` 508,
+`car_lamp/car_paint` 493, `car_lamp_rear/car_paint` 423. Three of the clusters were real placement/geometry bugs:
+
+- **Door interior (`door_interior`) was a single box** sized to the door's footprint, so on a body whose sides taper
+  (the Train's nose station half is 0.047 against 0.328 mid-car, the vans and the cab-over cabs likewise) its flat
+  end wall stood out *through* the tapered paint. It is now a tapered shell (new `half_at=None` parameter, callers
+  pass `lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z)` in `build_onebox`, `cab_half_at` in `build_cabbox`):
+  stations every ~8 cm along z, walls placed at `half_at(z) * 0.97`, with top, bottom and both end caps through
+  `quad`. car_059 408 → 270 (−138: `car_paint/car_trim` 94 + door trims).
+- **The rocker strip (`add_rocker_strip`) only had the box's corners as columns**, so its long faces cut straight
+  across a body whose flank moves inboard between them; it takes a new `zs=None` argument with the loft's own
+  stations (`[r[0] for r in tub_used]` three-box, `box_used` one-box, `cab_used + cargo_used` cab-box) as the strip's
+  columns, and the row-skip test now compares `bottom(za)/bottom(zb)` against the row's *lower* edge (`ya + 1e-5`)
+  instead of its upper one, so a strip row that only touches the rocker along its own underside is kept.
+  car_005 −20, car_032 −16, and most of the fleet's smaller drops (car_071 133 → 77, car_035 78 → 34,
+  car_081 59 → 19, car_062 52 → 26).
+- **The door mirror hung inside the windscreen's wedge.** `build_threebox` placed the plaque at
+  `mirror_z = cabin_front + (cabin_rear − cabin_front)·0.06`, `mirror_y = belt + (cabin_top − belt)·0.10` and read
+  the flank off `cabin_wall_x(z, y)`. On the Beamer that z (0.0051) is in front of the roof's own front edge
+  (0.0714): the cabin wall there is only 13 mm above the belt and ends at (0.1807, 0.2033) jumping to the cockpit
+  wedge's lid at (0, 0.2057), so the top row of the plaque resolved to x = 0.0943 and cut through the paint. The
+  generic branch now puts the mirror at the roof front (`mirror_z = min(cabin_rear, roof_front)`), where the wall
+  is at full cabin height on every sampled car (Beamer wall_x 0.2158, Wellard 0.1963, Minx 0.2033, Eddy 0.2014 at
+  `mirror_y`). car_005 217 → 151 (−66 `car_paint/car_trim`, the whole mirror cluster), car_018 64 → 56, car_032 −10
+  more.
+
+**Measured after rebuilding all 83 models:** fleet crossings 8 780 → 8 026 (−754, −8.6 %); `carcheck.py` 83 cars
+0 flagged; `audit_car_models.py` 7/83 overhangs (unchanged: 006, 055, 059, 060, 061, 065, 066); `--symmetry`
+1 383/501 411 unmatched (0.28 %, unchanged); `test_build_car.py` passes on specs 001, 013, 018, 036 (33 checks
+each including the model's own symmetry). Per-car before/after against the previous builder (rebuilt from HEAD into
+/tmp): 70 cars down, 10 unchanged, 3 up by a handful — car_017 323 → 324, car_069 190 → 194, car_083 91 → 93. Still the biggest: car_036 856 (`car_chrome/car_glass_door_2/3` from the
+measured roof ornament on the canopy, `car_lamp_rear/car_paint` 140 from the hypercar `tail_lamp` `lid_patch` at
+0.84 of the half width against the flat lid's 0.86), car_008 568, car_038 442 — next.

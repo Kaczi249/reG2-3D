@@ -516,20 +516,36 @@ def interior_half(half, z0, z1):
     return max(0.02, half)
 
 
-def door_interior(z0, z1, half, y0, y1, material=TRIM):
+def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
-    open door would otherwise look straight through the vehicle; this box sits inside the body and its outer walls
-    are what is seen through the opening."""
+    open door would otherwise look straight through the vehicle; this shell sits inside the body and its outer walls
+    are what is seen through the opening. `half_at(z)` is the body's own half width there (its plan with the
+    builder's own taper); the shell follows it, never wider than `half`."""
     # The measured door span of a bus/tram runs past the body's ends; the box's end wall then cut the bumper bar
     # (bumper/trim on the tram, turn 416).
     z0 = max(z0, stations_z[0] + 0.004)
     z1 = min(z1, stations_z[-1] - 0.004)
     if z1 - z0 < 0.05:
         return
-    z_len = z1 - z0
     y_len = max(0.03, y1 - y0)
     half = interior_half(half, z0, z1)
-    box((0.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5), (max(0.04, half * 2.0), y_len, z_len), material)
+    # The shell follows the body's half width along z instead of standing at one box width: on a body that tapers to
+    # a point (the Train's nose station is 0.047 against 0.328 at the middle) the box's end walls stood out through
+    # the tapered paint (paint/trim, turn 429). Inset a hair so the walls stay inside the skin.
+    profile = half_at if half_at is not None else (lambda z: half_width_at(z) * TUB_NARROW)
+    steps = max(2, int(round((z1 - z0) / 0.08)) + 1)
+    zs = [z0 + (z1 - z0) * k / float(steps) for k in range(steps + 1)]
+    hs = [max(0.02, min(half, profile(z) * 0.97)) for z in zs]
+    for k in range(steps):
+        za, zb = zs[k], zs[k + 1]
+        ha, hb = hs[k], hs[k + 1]
+        for side in (-1.0, 1.0):
+            quad((side * ha, y0, za), (side * hb, y0, zb), (side * hb, y1, zb), (side * ha, y1, za),
+                 material, (side, 0.0, 0.0))
+        quad((-ha, y1, za), (ha, y1, za), (hb, y1, zb), (-hb, y1, zb), material, (0.0, 1.0, 0.0))
+        quad((-ha, y0, za), (ha, y0, za), (hb, y0, zb), (-hb, y0, zb), material, (0.0, -1.0, 0.0))
+    quad((-hs[0], y0, z0), (hs[0], y0, z0), (hs[0], y1, z0), (-hs[0], y1, z0), material, (0.0, 0.0, -1.0))
+    quad((-hs[-1], y0, z1), (hs[-1], y0, z1), (hs[-1], y1, z1), (-hs[-1], y1, z1), material, (0.0, 0.0, 1.0))
 
 
 def with_stations(stations, extra_z):
@@ -2971,24 +2987,34 @@ def skipped(name):
     return name in BUILD_SKIP
 
 
-def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, steps=12, bottom=None):
+def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, steps=12, bottom=None, zs=None):
     """A thin trim strip laid along the lower flank (rocker / sill), following the body's taper in z.
     `bottom(z)` is the body's own underside height: near a wheel arch the loft's bottom rises over the arch's ramp
-    and a strip at the sill's height hung in the air below the body (and cut the ramp face, turn 405)."""
+    and a strip at the sill's height hung in the air below the body (and cut the ramp face, turn 405). `zs` adds the
+    body's own loft stations as extra columns: the wall bends at them (the arch ramp is a steep face between the
+    arch-clipped station and the next one), and a strip column pair spanning the kink cut through the bend (turn
+    429)."""
     if skipped("rocker"):
         return
     if z1 - z0 < 0.04:
         return
     rows = 4  # across the strip: the rocker fillet curves out under it, and a single chord cut through it
+    cuts = [lerp(z0, z1, k / float(steps)) for k in range(steps + 1)]
+    if zs:
+        cuts = sorted(set(cuts + [float(z) for z in zs if z0 + 1e-4 < z < z1 - 1e-4]))
     for side in (-1.0, 1.0):
-        for k in range(steps):
-            za = lerp(z0, z1, k / steps)
-            zb = lerp(z0, z1, (k + 1) / steps)
+        for za, zb in zip(cuts, cuts[1:]):
+            if zb - za < 1e-4:
+                continue
             if in_arch((za + zb) * 0.5, y + height * 0.5, pad=0.002):
                 continue
             for j in range(rows):
                 ya, yb = y + height * j / rows, y + height * (j + 1) / rows
-                if bottom is not None and (bottom(za) > yb - 1e-6 or bottom(zb) > yb - 1e-6):
+                # The row belongs to the wall only when the body's underside is below the row's *lower* edge at both
+                # ends: over the arch ramp the bottom rises through the strip, and a row whose lower edge sat under
+                # that ramp got its x from the nearest wall point (the ramp's bottom corner) and cut through the
+                # ramp face (paint/trim on the Beamer and the limousines, turn 429).
+                if bottom is not None and (bottom(za) > ya + 1e-5 or bottom(zb) > ya + 1e-5):
                     continue
                 quad((side * (flank(za, ya) + offset), ya, za), (side * (flank(zb, ya) + offset), ya, zb),
                      (side * (flank(zb, yb) + offset), yb, zb), (side * (flank(za, yb) + offset), yb, za),
@@ -5025,7 +5051,11 @@ def build_threebox():
         def mirror_wall(z, y):
             return wall_x_at(wall_polyline(greenhouse, bubble_section_of, z), y)
     else:
-        mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
+        # The mirror hangs where the side glass starts, the roof_front station: there the cabin wall has its full
+        # height. At cabin_front + 6 % of the cabin the windscreen's rake has barely begun (the Beamer's wall is
+        # 13 mm tall above the belt there) and the plaque's top row went over that thin wedge's own edge into the
+        # paint (car_paint/car_trim on the Beamer, turn 429).
+        mirror_z = min(cabin_rear, roof_front)
         mirror_y = belt + (cabin_top - belt) * 0.10
 
         def mirror_wall(z, y):
@@ -5039,7 +5069,8 @@ def build_threebox():
     rocker_z1 = min(stations_z[-1] - length * 0.04, z_rear_wheel - arch_radius - 0.012)
     # At the sill, not part-way up the flank: a strip a fifth of the body's height up ran as a bar across the doors.
     add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
-                     max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom)
+                     max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom,
+                     zs=[r[0] for r in (tub_used or ())])
     add_arch_lips(tub_flank, arches, width)
     add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top)
     if shape != "hypercar":
@@ -5538,7 +5569,8 @@ def build_onebox(bus_style=True):
                           min(body_top(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
         door_interior(sz0, sz1, max(0.02, max(half_width_at((sz0 + sz1) * 0.5), half_width_at(0.0)) *
                                      TUB_NARROW * 0.84),
-                      base + (car_height - base) * 0.06, cab_int_top)
+                      base + (car_height - base) * 0.06, cab_int_top,
+                      half_at=lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z))
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.12)
@@ -5578,7 +5610,8 @@ def build_onebox(bus_style=True):
             rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
             rocker_z1 = min(stations_z[-1] - length * 0.04, z_rear_wheel - arch_radius - 0.012)
             add_rocker_strip(flank, rocker_z0, rocker_z1, base + (car_height - base) * 0.045,
-                             max(0.012, (car_height - base) * 0.035), bottom=box_wall_bottom)
+                             max(0.012, (car_height - base) * 0.035), bottom=box_wall_bottom,
+                             zs=[r[0] for r in (box_used or ())])
             add_arch_lips(flank, arches, width)
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
@@ -6029,7 +6062,7 @@ def build_cabbox():
                                   if cab_start <= z <= cab_end) * TUB_NARROW * 0.82)
         cab_int_top = min(cab_belt + (cab_win_top - cab_belt) * 0.6,
                           min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
-        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top)
+        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, half_at=cab_half_at)
 
     if kind == "pickup":
         # The bed's sides, headboard and tailgate, standing on the lowered cargo box (its lid is the floor now), so
@@ -6129,7 +6162,8 @@ def build_cabbox():
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
     add_rocker_strip(flank, rocker_z0, rocker_z1, base + (cab_top - base) * 0.07,
-                     max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom)
+                     max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom,
+                     zs=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
     add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs)
     door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
