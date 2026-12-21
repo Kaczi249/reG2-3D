@@ -352,9 +352,12 @@ def door_spans():
         for k, (ry, index) in enumerate(items):
             measured = art.get(index, {})
             hinge = None
-            # A lifting door's frames draw the panel lying over the bonnet, so the rows the art marks there are the
-            # panel's landing place and not the doorway: the table's entry points are the better span for those.
-            lifting = bool(measured.get("lift")) and door_swing == "up"
+            # A lifting door's frames draw the panel lying flat, so the rows the art marks there are the panel's
+            # landing place and not the doorway: the table's entry points are the better span for those. The list of
+            # lift cars is the reviewed table (tools/cars/vehicle_types.py DOOR_SWINGS), not the art's rough flag:
+            # the panel's shadow / diagonal sweep tricked the first heuristic both ways (Beamer flagged, Benson
+            # missed), turn 500.
+            lifting = door_swing == "up"
             art_span = "z0" in measured and "z1" in measured and not lifting
             if art_span:
                 # The sprite measured the doorway itself: the span is the art's own rows, not a spacing guess.

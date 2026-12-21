@@ -1555,8 +1555,70 @@ class Atlas:
                                            entry["y"] + entry["h"]))).astype(np.int16)
 
 
-def measure_door(base, opened):
-    """(rows, hinge_row, side) of one door from the closed and the fully open picture of the same body."""
+def _mask_angle(mask):
+    """The long axis of a mask, in degrees (0 = across the car, 90 = along it), or None for a speck."""
+    ys, xs = np.where(mask)
+    if len(xs) < 4:
+        return None
+    pts = np.stack([xs - xs.mean(), ys - ys.mean()], 1).astype(float)
+    cov = pts.T @ pts / len(pts)
+    w, v = np.linalg.eigh(cov)
+    d = v[:, int(np.argmax(w))]
+    return math.degrees(math.atan2(d[1], d[0])) % 180.0
+
+
+def _angle_diff(a, b):
+    d = abs(a - b) % 180.0
+    return min(d, 180.0 - d)
+
+
+def measure_door_lift(base, first, opened):
+    """Whether this door lifts about the roof line instead of swinging on a vertical hinge (turn 500).
+
+    Two readings of the frames, both from the art:
+    - a side-hinged door's edge sweeps round in the horizontal plane, so the changed rectangle outside the closed
+      body turns from along the car at the first frame to across it at the last (measured at least 69 degrees on
+      every hinged car); a lifting panel keeps its long axis along the body (0-21 degrees on the four lift cars);
+    - the lift is a panel, not an edge: the part outside the flank is a filled plate (the Schmidt, the Furore GT
+      and the Wellard draw the panel flat beside the flank), or the part over the body is a plate too (the Benson's
+      panel stands over the cabin, with only a sliver outside). A side-hinged door's outside part is a thin bar
+      and its inside part is the doorway strip along the flank.
+    Checked against a hand review of all 68 car sprites with door frames: lift = 1 Wellard, 35 Benson, 36 Schmidt,
+    83 Furore GT; no other car matches."""
+    if base is None or opened is None or first is None:
+        return False
+    if base.shape != opened.shape or base.shape != first.shape:
+        return False
+    opaque = base[:, :, 3] > 0
+    last = np.abs(opened - base).sum(2) > 30
+    out_last = last & ~opaque
+    ins_last = last & opaque
+    a_first = _mask_angle((np.abs(first - base).sum(2) > 30) & ~opaque)
+    a_last = _mask_angle(out_last)
+    if a_first is None or a_last is None:
+        return False
+    if _angle_diff(a_first, a_last) >= 40.0:
+        return False
+    q = np.where(out_last.any(axis=1))[0]
+    p = np.where(out_last.any(axis=0))[0]
+    if len(q) and len(p):
+        oh = int(q.max() - q.min() + 1)
+        ow = int(p.max() - p.min() + 1)
+        if min(oh, ow) >= 5 and int(out_last.sum()) >= 0.4 * oh * ow:
+            return True
+    iq = np.where(ins_last.any(axis=1))[0]
+    ip = np.where(ins_last.any(axis=0))[0]
+    if len(iq) and len(ip):
+        ih = int(iq.max() - iq.min() + 1)
+        iw = int(ip.max() - ip.min() + 1)
+        if iw >= 10 and int(ins_last.sum()) >= 0.5 * ih * iw:
+            return True
+    return False
+
+
+def measure_door(base, opened, first=None):
+    """(rows, hinge_row, side) of one door from the closed and the fully open picture of the same body. `first` is
+    the first opening frame: with it `lift` comes from the panel's own motion (measure_door_lift)."""
     if base is None or opened is None or base.shape != opened.shape:
         return None
     changed = np.abs(opened - base).sum(2) > 30
@@ -1571,20 +1633,11 @@ def measure_door(base, opened):
     rows = np.where(inside.any(axis=1))[0]
     cols = np.where(inside.any(axis=0))[0]
     side = "right" if cols.mean() > width * 0.5 else "left"
-    lift = False
+    lift = measure_door_lift(base, first, opened) if first is not None else False
     if outside.any():
         swing_rows = np.where(outside.any(axis=1))[0]
         swing = (swing_rows.min() + swing_rows.max()) * 0.5
         hinge = int(rows.max()) if abs(swing - rows.max()) < abs(swing - rows.min()) else int(rows.min())
-        # A door that lifts instead of swinging out on a vertical hinge: the frames draw the panel lying flat, out
-        # from the flank, with its underside towards the camera (the Schmidt's cream panel). In plan that is a
-        # rectangle longer along the body than it stands out of it, wide enough to be a panel and not the door's own
-        # edge. A hinged door at the same frame shows its edge: a long, thin line. Measured on the outermost frame,
-        # so the flag comes from the art and not from a list of models.
-        swing_cols = np.where(outside.any(axis=0))[0]
-        out_w = int(swing_cols.max() - swing_cols.min() + 1)
-        out_h = int(swing_rows.max() - swing_rows.min() + 1)
-        lift = bool(out_h > out_w and out_w >= 5 and int(outside.sum()) >= 5 * out_h)
     else:
         hinge = int(rows.max())
     return {"row0": int(rows.min()), "row1": int(rows.max()), "hinge_row": hinge, "side": side,
@@ -1742,7 +1795,8 @@ def main_doors(argv=None):
             if base_atlas is not None and side in ("left", "right"):
                 base = base_atlas.crop("car_%03d_p2_r0" % car["sprite"])
                 opened = open_atlas.crop("open_%03d_d%d_f4" % (number, index))
-                measured = measure_door(base, opened)
+                first = open_atlas.crop("open_%03d_d%d_f1" % (number, index))
+                measured = measure_door(base, opened, first)
                 if measured:
                     record.update(measured)
                     # Sprite row 0 is the car's rear (Draw::DrawFigure puts uv (0,0) at the left-rear corner), and the

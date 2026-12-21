@@ -5,7 +5,7 @@
  "style": "saloon",
  "shape": {
   "body": "",
-  "doors": ""
+  "doors": "up"
  },
  "sprite": 1,
  "size_px": [

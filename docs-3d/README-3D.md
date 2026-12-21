@@ -3197,6 +3197,24 @@ on it only — no side glass, no rear screen, no roof extras — and the mirrors
 moves the glass pane and the wiper blade along z by the loft's own column-interpolated warp rather than the raw
 quartic `screen_bow_warp`, so a bowed screen stays above its facets.
 
+Doors that lift about the roof line (turn 500): four cars open their doors upwards, not sideways — **1 Wellard**
+(the panel comes out flat, dark underside with the trim along the top edge), **35 Benson** (the panel stands up over
+the cabin, only a sliver past the flank), **36 Schmidt** (the big cream panel lies flat beside the flank) and
+**83 Furore GT** (the panel lifts up and out at an angle, light face towards the sky). The list is the reviewed table
+`DOOR_SWINGS` in `tools/cars/vehicle_types.py`; `cars.py --dump-spec` writes it into the spec as `shape.doors = "up"`
+and `door_spans()` in `build_car.py` takes `lifting = door_swing == "up"` from it (not from the art's flag: the flag
+also picks the door span, and on a lifting door the art's rows are the panel's landing place, not the doorway). The
+extras that the renderer reads (`extras.swing = "up"` on `car_paint_door_<n>` / `car_glass_door_<n>` →
+`Material::mLift`, the shader's `uDoorLift` branch turning the panel about the top outer corner) are written from
+that flag, so every model that should lift now does (car_001/035/083 4 materials each, car_036 8 — four doors with
+paint and glass; no other car carries the extra). The art's own reading, `measure_door_lift(base, first, opened)` in
+`tools/cars/spritescan.py`, is a two-frame rule: the long axis of the changed pixels outside the closed silhouette
+turns less than 40° from the first to the last opening frame (`_mask_angle`, `_angle_diff`; a side-hinged door's edge
+sweeps 69..87°) and the changed block is a filled plate, either outside the flank (`min(h, w) >= 5`, filled ≥ 40 %) or
+over the body (`w >= 10`, filled ≥ 50 %). `door_art` stays empty in the committed specs: filling it gives 68 cars the
+measured door spans and moves the door-edge stations (turn 500 tried it: the Box Truck's lamp ended 3.9 mm into the
+front tyre, the Fire Truck got 2 crossings and 1 overhang) — its own pass.
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

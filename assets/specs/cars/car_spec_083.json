@@ -5,7 +5,7 @@
  "style": "coupe",
  "shape": {
   "body": "",
-  "doors": ""
+  "doors": "up"
  },
  "sprite": 76,
  "size_px": [

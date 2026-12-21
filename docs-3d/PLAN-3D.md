@@ -987,3 +987,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
   cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
   the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.
+- 500: doors that lift about the roof line — the opening frames of all 68 cars reviewed again, lift = 1 Wellard,
+  35 Benson, 36 Schmidt, 83 Furore GT (`DOOR_SWINGS`); the models had no `extras.swing = "up"` at all because
+  `door_spans()` read the flag from an empty `door_art` — now the reviewed table decides
+  (`lifting = door_swing == "up"`), new two-frame `measure_door_lift` in `spritescan.py`, `shape.doors = "up"` in
+  specs 001/035/083, those four GLBs rebuilt (geometry and 553 074 tris unchanged, crossings 0, overhangs 0/83,
+  doors empty); filling `door_art` in the specs tried and reverted (Box Truck wheel seat, Fire Truck crossings).

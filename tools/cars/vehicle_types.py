@@ -146,12 +146,17 @@ BODY_SHAPES = {
     46: "bubble",
 }
 
-# Cars whose doors lift instead of swinging out on a vertical hinge. `tools/cars/spritescan.py doors` measures the same signature from
-# the game's own opening frames (a solid panel lying flat, out from the flank, longer along the body than it stands
-# out of it: `lift` in doors.json); the model writes `extras.swing = "up"` on the door's materials and the renderer
-# then turns the panel about the roof line, its underside towards the sky, instead of about a vertical hinge.
+# Cars whose doors lift instead of swinging out on a vertical hinge (turn 500: every car's opening frames were
+# reviewed again — `tools/cars/spritescan.py doors` measures the same signature: the panel keeps its long axis along
+# the body through the frames and is drawn as a plate, not an edge; `lift` in doors.json). The model writes
+# `extras.swing = "up"` on the door's materials and the renderer then turns the panel about the roof line (the top
+# outer corner of the door, shader's uDoorLift branch), its underside towards the sky, instead of about a vertical
+# hinge.
 DOOR_SWINGS = {
-    36: "up",   # Schmidt
+    1: "up",    # Wellard: the panel lifts flat out of the flank, dark underside with its trim along the top edge
+    35: "up",    # Benson: the panel stands up over the cabin, a sliver of it past the flank
+    36: "up",    # Schmidt: the big cream panel lies flat beside the flank (sprite rows 25..43)
+    83: "up",    # Furore GT: the panel lifts up and out at an angle, its light face towards the sky
 }
 
 # Cars whose split windscreen the measurement cannot be trusted on: the art does not paint their screens dark enough

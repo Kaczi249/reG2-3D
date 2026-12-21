@@ -9070,6 +9070,14 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     as its own CONTROLS option (CLASSIC controls, pointer heading; PLAN section 7) and the `rat_watch.py` fragment
     for it. Still open: P1.2 weapon-reach reticle, rest of the PS1 skin.
 
+37. **OPEN — the measured door spans (`door_art`) in the car specs (turn 500).** `doors.json` has the opening frames
+    measured for 68 of the 83 cars and `cars.py --dump-spec` writes them into the spec as `door_art`, but the
+    committed specs keep it empty: filling it moves the door-edge stations on those cars and broke the Box Truck's
+    wheel seat (a lamp 3.9 mm into the front tyre) and the Fire Truck's trim (2 crossings, 1 overhang +0.042). The
+    lift list itself no longer depends on it (`DOOR_SWINGS`, reviewed in turn 500: 1, 35, 36, 83); what is left is
+    the span pass — seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire Truck's trim to the measured door
+    edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -17335,3 +17343,55 @@ game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 5
 1.00 0.37 0.08 / 1.00 0.37 0.03 for green, yellow, red and blue (red/yellow were 1.00 0.00 0.00 / 1.00 0.91 0.00
 before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
 `ReadPhoneLook`.
+
+## Turn 500 — doors that lift about the roof line: the opening frames reviewed again (Wellard, Benson, Schmidt, Furore GT) and the models finally carry the flag
+
+The user pointed at the Schmidt (36) — its sprite opens the doors upwards, the hinges at the roof, not to the side —
+and asked for the sprite review to be repeated, because some cars open like a Lamborghini, the Furore GT (83) among
+them. The support for lift doors has been in the renderer since turn 154 (`uDoorLift` branch, `extras.swing = "up"`)
+and not one model used it.
+
+- **What was wrong.** No GLB had `extras.swing = "up"` on its door materials — `car_036.glb` itself had none, so even
+  the Schmidt, the only car in `DOOR_SWINGS` (turn 154), swung its doors about a vertical hinge. `door_spans()` in
+  `tools/models/blender/build_car.py` set `lifting = bool(measured.get("lift")) and door_swing == "up"`, and
+  `measured` comes from the spec's `door_art`, which is `[]` in every committed spec (`cars.py --dump-spec` writes
+  it only when `doors.json` sits in the dump folder) — `lift` was False on all 83 cars, the extras never written.
+- **The sprite review.** The atlas dump was taken again (`REG2_3D_DUMPATLAS`, hidden game in the per-user test
+  folder): `atlas_car.*` + `atlas_car_open.*`. 68 of the 83 cars have door frames in `doors.json` (172 door records,
+  4 frames each); the closed body and the four open frames of every door were put side by side on contact sheets
+  and read one by one. Which art lifts the panel, not swings its edge:
+  - **1 Wellard** — the panel comes out flat from the flank, its dark underside with the trim along the top edge;
+  - **35 Benson** — the panel stands up over the cabin, only a sliver of it past the flank;
+  - **36 Schmidt** — the big cream panel lies flat beside the flank (sprite rows 25..43), the same frames turn 154
+    measured as 9 × 19 px;
+  - **83 Furore GT** — the panel lifts up and out at an angle, its light face towards the sky.
+  The old `lift` flag in `doors.json` had 1, 5, 36, 83: the Beamer (5) is a diagonal bar laid across the flank (a
+  false positive) and the Benson (35) was missed (its panel barely leaves the silhouette). Every other car's
+  outside part is a thin edge whose long axis turns 69..87° from along the body (first frame) to across it (last
+  frame); the four lift cars stay at 0..21° and draw a filled plate.
+- **The measurement** (`tools/cars/spritescan.py`): new `measure_door_lift(base, first, opened)` — a two-frame rule:
+  the principal axis of the changed pixels outside the closed silhouette at the first and the last frame turns less
+  than 40° (`_mask_angle`, `_angle_diff`) AND the changed block is a plate, either outside the flank
+  (`min(h, w) >= 5`, filled ≥ 40 %) or over the body (`w >= 10`, filled ≥ 50 % — the Benson). `measure_door(base,
+  opened, first=None)` takes the first frame as a third argument (`main_doors` passes `open_%03d_d%d_f1`); the old
+  one-frame `out_h > out_w` heuristic is gone. Re-run: `python3 tools/cars/spritescan.py doors --dump <atlas>
+  --cars assets/specs/cars/cars.json --out assets/specs/cars/doors.json` → `lift` true on exactly 1, 35, 36, 83
+  (cars 5 and 35 flipped).
+- **The reviewed table decides.** `tools/cars/vehicle_types.py` `DOOR_SWINGS = {1: "up", 35: "up", 36: "up",
+  83: "up"}` with a line per car saying what the frames show; `door_spans()` takes `lifting = door_swing == "up"` —
+  the table, not the art's flag (the flag also picks the door span, and the art's own rows on a lifting door are the
+  panel's landing place, not the doorway). `cars.py --dump-spec` wrote `shape.doors = "up"` into
+  `car_spec_001/035/083.json` (036 already had it) and the four GLBs were rebuilt; the geometry is unchanged (the
+  flag is material extras only).
+- **Tried and reverted — filling `door_art` in the specs.** With `doors.json` in the `--dump-spec` folder all 68
+  specs gain their measured `door_art` and 68 cars get their door spans from the art instead of `door_px`. The Box
+  Truck (007) then failed the wheel seat check (a lamp 3.9 mm into the front tyre — the door-edge station moved the
+  flank reading by 7.5 mm); seating the wheels on `WHEEL_FLANK_PLAIN` fixed 007 but gave the Fire Truck (017) 2
+  crossings (`car_paint_door_N`/`car_trim`) and 1 overhang (car_trim side +0.042). Reverted up to HEAD: the specs
+  stay with `door_art` empty, and turning the measured spans on is its own pass.
+- **Measured on the final build** (only 001/035/036/083 rebuilt): triangles 553 074 (unchanged), `carcheck` 83/0,
+  overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty, `--slivers` 23 506 (unchanged), `--symmetry`
+  1476 / 511 122 (0.29 %), `test_build_car.py` passes on car_spec_001/035/036/083, `extras.swing = "up"` on
+  4 / 4 / 8 / 4 materials of car_001/035/036/083 and on no other car (the Schmidt's 4 doors × paint + glass = 8).
+- **Open**: `door_art` in the specs (the measured door spans) still needs the Box Truck wheel seat and the Fire
+  Truck crossings worked out first; the lift list (`DOOR_SWINGS`) is the reviewed one until then.
