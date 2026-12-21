@@ -34,6 +34,8 @@
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music as a radio station (port/src/mixtape.cpp)
 #include "../port/src/mixtape.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
+#include "../port/src/radio_dial.hpp"
 #include <stdio.h>
 #include "Char_Pool.hpp"
 
@@ -7101,6 +7103,8 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
 #if defined(GTA2_PORT)
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's tick with the radio's (port/src/mixtape.cpp)
             PortMixtape::Tick(true, mActiveEmitterIdx[0], mIsPaused, mCdVol);
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tick (port/src/radio_dial.cpp)
+            PortRadioDial::Tick(mbWasInRadioCar != 0, mbInRadioCar != 0, mIsPaused);
 #endif
             return;
         }
@@ -7120,11 +7124,11 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
             sLastPlayerCar->mEmitterStatus = mRadioEmitters[mActiveEmitterIdx[0]].mStationIdx;
         }
 #if defined(GTA2_PORT)
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car that was on MIXTAPE remembers that, as it remembers a
-        // station (port/src/mixtape.cpp)
-        if (PortMixtape::On() && sLastPlayerCar && IsLiveCar(sLastPlayerCar))
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car that was on MIXTAPE (or RADIO OFF) remembers that, as it
+        // remembers a station (port/src/mixtape.cpp)
+        if (sLastPlayerCar && IsLiveCar(sLastPlayerCar) && (PortMixtape::On() || PortMixtape::Off()))
         {
-            sLastPlayerCar->mEmitterStatus = PortMixtape::kCarStation;
+            sLastPlayerCar->mEmitterStatus = PortMixtape::On() ? PortMixtape::kCarStation : PortMixtape::kCarOff;
         }
 #endif
         if (mActiveEmitterIdx[1] < 5)
@@ -7137,6 +7141,8 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
 #if defined(GTA2_PORT)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): out of the radio car MIXTAPE stops (its song keeps its place)
     PortMixtape::Tick(false, 0, mIsPaused, mCdVol);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tick out of a radio car too (it closes)
+    PortRadioDial::Tick(mbWasInRadioCar != 0, mbInRadioCar != 0, mIsPaused);
 #endif
 }
 
@@ -7355,10 +7361,16 @@ void sound_obj::UpdateCarRadioAudio()
             vocal_volume >>= 1;
         }
 #if defined(GTA2_PORT)
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while MIXTAPE plays the station's stream and static are silent
-        if (PortMixtape::On())
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while MIXTAPE plays (or the radio is OFF) the station's stream and
+        // static are silent; between the RADIO DIAL's stations only the static plays (port/src/radio_dial.cpp)
+        if (PortMixtape::On() || PortMixtape::Off())
         {
             static_volume = 0;
+            vocal_volume = 0;
+        }
+        if (PortRadioDial::StaticWanted())
+        {
+            static_volume = 100;
             vocal_volume = 0;
         }
 #endif
@@ -7510,7 +7522,7 @@ void sound_obj::ChooseRadioEmitterForVehicle()
 #if defined(GTA2_PORT)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a car's MIXTAPE mark (port/src/mixtape.cpp's kCarStation) is not a
     // station: the car tunes a station as one without a memory does, MIXTAPE itself comes back on in EnterCar
-    if (pCar->mEmitterStatus == PortMixtape::kCarStation)
+    if (pCar->mEmitterStatus == PortMixtape::kCarStation || pCar->mEmitterStatus == PortMixtape::kCarOff)
     {
         pCar->mEmitterStatus = 0;
     }

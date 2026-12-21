@@ -26,7 +26,8 @@ bool StationChange(sound_obj* p);
 // The radio tick, once a tick (in a radio car and out of it): `slot` the game's station slot (0..4, 101 the
 // police scanner), paused, and the CD volume the radio plays at (0..127).
 void Tick(bool inRadioCar, s32 slot, bool paused, u8 cdVol);
-// Getting into a radio car: MIXTAPE back on if that car remembered it (Car::mEmitterStatus, kCarStation).
+// Getting into a radio car: MIXTAPE (or RADIO OFF) back on if that car remembered it (Car::mEmitterStatus,
+// kCarStation / kCarOff).
 void EnterCar(void* pCar);
 // A level starts: the play head and the station reset (the library stays).
 void Start();
@@ -34,6 +35,12 @@ void Start();
 void Reset();
 // True while MIXTAPE is the tuned station (the game's own station is muted).
 bool On();
+// RADIO OFF (port_radio_off, default on): the radio's off position after MIXTAPE — the game's station muted, no
+// music. Only one of On() and Off() is ever true.
+bool Off();
+bool OffAllowed();
+void SetOff(bool on);
+bool SetOffAllowed(bool on);
 // True when media/ holds music: without it MIXTAPE is not in the cycle.
 bool Available();
 // The mixer's share: floats stereo at 44.1 kHz added to the mix (port/compat/src/miles.cpp's AudioCallback).
@@ -50,10 +57,14 @@ bool Shuffle();
 void SetShuffle(bool on);
 // Builds the playlist again after a source or order change.
 void Reload();
+// The headless tests (REG2_3D_MIXTAPETEST, REG2_3D_RADIOTEST): a hidden run boards no radio car, so the radio is
+// taken as one (mixtape's Tick plays the in-car part).
+void PretendRadioCar(bool on);
 // REG2_3D_MIXTAPETEST=<step>:on|off|next|prev|label|tracks — the headless test: a hidden run never boards a radio
 // car, so the harness plays the radio tick's part for the player (sTestForce) and every 60 steps from <step> on
 // does what `what` names. Called once per logic step (port/src/frame_loop.cpp).
 void TestStep();
-// Car::mEmitterStatus: MIXTAPE's mark (no station number).
+// Car::mEmitterStatus: MIXTAPE's and RADIO OFF's marks (no station number).
 const s32 kCarStation = 0xFA;
+const s32 kCarOff = 0xFB;
 } // namespace PortMixtape

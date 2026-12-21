@@ -27,6 +27,10 @@ s32 TakeNetworkChoice();
 // Drawn with the HUD.
 void Draw();
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a station's name by its number (the game's data\gtaudio\<n>.wav), NULL
+// when there is none — the pause menu's RADIO line and the RADIO DIAL (port/src/radio_dial.cpp) show it.
+const wchar_t* StationNumberName(s32 number);
+
 // While the menu draws the original's pause screen lines (Hud_PauseScreen::DrawPause) or the HUD's briefs: true, and where
 // a position of the HUD layout goes on screen.
 bool IsDrawingStats();

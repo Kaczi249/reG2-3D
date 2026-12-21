@@ -2288,6 +2288,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_WHEELDBG=1` | log of the WEAPON WHEEL: on opening the pieces (weapon number, sprite texels), every selection change, and the piece taken on release |
 | `REG2_3D_MIXTAPEDBG=1` | log of MIXTAPE: the `media/` scan (albums, tracks), the playlist (tracks, source, order) and each song as it starts (path, position, volume, rate, channels) |
 | `REG2_3D_MIXTAPETEST=<step>:on\|off\|next\|prev\|label\|tracks` | test: the MIXTAPE harness — plays the radio tick's part for the player (a hidden run boards no car) and every 60 steps from `<step>` on tunes MIXTAPE on / off, presses the station key forwards / backwards, logs the RADIO line's label, or lists the playlist |
+| `REG2_3D_RADIODBG=1` | log of the RADIO DIAL: the stations it lists (RADIO OFF, the level's slots, MIXTAPE), the opening, each tune (target, direction, why), the steps it took and a give-up |
+| `REG2_3D_RADIOTEST=<step>:<cmd>[,<cmd>...]` | test: the RADIO DIAL harness — a hidden run boards no car, so the dial is taken as usable and the harness plays the radio tick's in-car change for it; every 12 steps from `<step>` on one command: `open`, `next`, `prev`, `release`, `knob`, `list`, `state` |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4491,9 +4493,46 @@ game's translation unit is compiled as C++ through the prelude); the other three
   `next` 0→1→2→3→4→MIXTAPE and leaving it → 1, `prev` from slot 0 → MIXTAPE and leaving it → 4 then 4→3→2→1→0; every
   format plays at 44.1 kHz (mono WAV doubled to stereo), the head 0.3 → 1.4 s over a second of ticks and on to the
   next song at the end.
-- **Still to come** (the rest of P2.2): the TUNE / LIST dial (87.5–108.0 MHz, station lock ±0.3, MIXTAPE past
-  108.8) with the CC0 static sample, REMEMBER RADIO STATION, RADIO OFF as a station, and the MIXTAPE SOURCE /
-  PLAYBACK rows in the options.
+- **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
+  section below — turn 487.
+
+### RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the radio's bindings, MIXTAPE in the options (turn 487, `PLAN-GTA2-RECOMPILED.md` P2.2)
+
+New module `port/src/radio_dial.{hpp,cpp}` (the rat port's `gta2_radio.c`), the rest of P2.2 on top of turn 480's
+MIXTAPE:
+
+- **Opening the dial**: in a radio car (not a police/service car, not a train, not a wreck, not paused), **holding
+  the NEXT STATION control past 250 ms** raises the car radio; a shorter press is still the next station.
+- **The stations**: the level's transmitter slots the player receives here (`sound_obj::RadioSlotStation` /
+  `RadioSlotSignal`), in the game's cycle order, with the port's frequencies by station number; **RADIO OFF** at the
+  band's bottom stop (86.6 MHz), the band **87.5–108.0**, **MIXTAPE** past its top (108.8, the tape).
+- **RADIO TUNING — KNOB** (default): the dial under the radio, the right stick turned round turns the knob (12 MHz a
+  turn; the 3D camera's right-stick look stops while the dial is up), the arrow keys or the left stick's up/down step
+  to the station before/after. A station locks within ±0.3 MHz and its name shows; between them the frequency and
+  `- - -`. **LIST**: the stations one under another, a stick or Up/Down steps through them.
+- **Tuning**: locking a station tunes to it at once; letting go takes what is locked, else the nearest. The change
+  goes through the game's own station change, one request per radio tick walked step by step until the slot /
+  MIXTAPE / OFF is there (at most 8 steps). Single player runs in slow motion meanwhile (as the WEAPON WHEEL).
+- **Static**: between the stations (and while tuning) the radio's own retune static plays at volume 100, its station
+  muted (`PortRadioDial::StaticWanted` in `sound_obj::UpdateCarRadioAudio`).
+- **RADIO OFF** (mixtape.cpp): next past MIXTAPE tunes the radio off (the game's station muted, `PortMixtape::Off`),
+  next from OFF the first station, previous from OFF MIXTAPE, previous before the first station OFF; a car that left
+  it on remembers it as `0xFB` in `Car::mEmitterStatus` (`kCarOff`), and the pause menu's RADIO line names it
+  RADIO OFF.
+- **REMEMBER RADIO STATION**: getting into a radio car tunes the station heard last (a station, MIXTAPE or RADIO OFF)
+  instead of the car's own memory.
+- **Bindings** (CONTROLS page's KEYBINDINGS table): **NEXT STATION**'s pad default is **L3** (as the rat port's RADIO
+  NEXT: tap = next station, hold = the dial — in a radio car the dial takes that control, so neither the pad layer nor
+  the pause menu's station-key handler passes it on; L3's SPRINT on foot and the in-car LOOK AROUND are unchanged) and
+  the two stations' second keys are **mouse 4 / mouse 5**. PREVIOUS STATION's pad default stays none (the rat port's
+  too).
+- **Options** (SOUND page, **RADIO** group): `RADIO DIAL` (`port_radio_dial`, default on), `RADIO TUNING`
+  (`port_radio_style`, KNOB / LIST; needs RADIO DIAL), `REMEMBER RADIO STATION` (`port_radio_remember`, off), `TURN
+  RADIO OFF` (`port_radio_off`, on), `MIXTAPE SOURCE` (`port_mixtape_source`, EVERY ALBUM or one album by name),
+  `MIXTAPE ORDER` (`port_mixtape_shuffle`, ALBUMS / SHUFFLE). Album and song names are shown in capitals (the menus'
+  fonts have no lower case).
+- **Test switches**: `REG2_3D_RADIODBG=1` and `REG2_3D_RADIOTEST=<step>:open,next,prev,release,knob,list,state` (a
+  hidden run boards no car: the dial is taken as usable and the harness plays the radio tick's in-car change).
 
 ### GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (turn 433, `PLAN-GTA2-RECOMPILED.md` P1.2)
 

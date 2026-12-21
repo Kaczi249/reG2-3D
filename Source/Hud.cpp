@@ -20,6 +20,8 @@
 #include "../port/src/hud_sa.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL drawn over the rest of the HUD (port/src/weapon_wheel.cpp)
 #include "../port/src/weapon_wheel.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL drawn over the rest of the HUD (port/src/radio_dial.cpp)
+#include "../port/src/radio_dial.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "3D/tpphud.hpp"
 #endif
@@ -3642,6 +3644,8 @@ void Hud::DrawGui()
 #if defined(GTA2_PORT)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL, over the rest of the HUD (under the pause menu)
         PortWeaponWheel::Draw();
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
+        PortRadioDial::Draw();
         // Port: the in-game pause menu that Escape or the pad's Start opens.
         PortPauseMenu::Draw();
 #endif

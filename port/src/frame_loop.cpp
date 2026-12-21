@@ -18,6 +18,8 @@
 #include "weapon_wheel.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
 #include "mixtape.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's slow motion (port/src/radio_dial.cpp)
+#include "radio_dial.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
 #include "winmain.hpp"
@@ -366,8 +368,9 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     }
     sAccumulated += now - sLast;
     sLast = now;
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL runs a single-player game at a quarter of the speed
-    sStepNs = static_cast<unsigned long long>(PortWeaponWheel::StepUs(stepUs)) * 1000;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL and the RADIO DIAL run a single-player game at a
+    // quarter of the speed (port/src/weapon_wheel.cpp, port/src/radio_dial.cpp)
+    sStepNs = static_cast<unsigned long long>(PortRadioDial::StepUs(PortWeaponWheel::StepUs(stepUs))) * 1000;
     Stats(now);
 
     if (forceStep || noDraw)
@@ -507,6 +510,8 @@ void AfterStep()
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's headless test harness (port/src/mixtape.cpp)
     PortMixtape::TestStep();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's headless test harness (port/src/radio_dial.cpp)
+    PortRadioDial::TestStep();
     // GTA2_TEST_SCORE=<step>,...: an exploding score over the local player at those steps (the trace's test)
     static const char* sTestScore = getenv("GTA2_TEST_SCORE");
     for (const char* p = sTestScore; p && *p; p = strchr(p, ',') ? strchr(p, ',') + 1 : "")

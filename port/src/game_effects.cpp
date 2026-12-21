@@ -10,6 +10,8 @@
 #include "weapon_wheel.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's decoder and library (port/src/mixtape.cpp)
 #include "mixtape.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
+#include "radio_dial.hpp"
 #include "fire_smoke.hpp"
 #include "gun_fx.hpp"
 #include "heat_haze.hpp"
@@ -34,5 +36,7 @@ void EndGame()
     PortWeaponWheel::Reset();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE stops and lets the library go
     PortMixtape::Reset();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL closes
+    PortRadioDial::Reset();
 }
 } // namespace PortEffects

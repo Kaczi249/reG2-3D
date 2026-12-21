@@ -15,6 +15,8 @@
 #include "languages.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's own menu options
 #include "../../Source/3D/options3d.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's source and order in the SOUND page (port/src/mixtape.cpp)
+#include "mixtape.hpp"
 #include "registry.hpp"
 #include "root_sound.hpp"
 #include "saves.hpp"
@@ -123,9 +125,13 @@ const Id kCameraSettings[] = {kViewGroup, kView3D, kFollowCamera,
 const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
-const Id kSoundSettings[] = {kSfxVolume, kMusicVolume};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO group (port/src/radio_dial.cpp, port/src/mixtape.cpp)
+const Id kSoundSettings[] = {kSfxVolume, kMusicVolume, kRadioGroup, kRadioDial, kRadioStyle, kRadioRemember, kRadioOff,
+                             kMixtapeSource, kMixtapeOrder};
 #else
-const Id kSoundSettings[] = {kSfxVolume, kMusicVolume, k3dSound};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO group (port/src/radio_dial.cpp, port/src/mixtape.cpp)
+const Id kSoundSettings[] = {kSfxVolume, kMusicVolume, k3dSound, kRadioGroup, kRadioDial, kRadioStyle, kRadioRemember,
+                             kRadioOff, kMixtapeSource, kMixtapeOrder};
 #endif
 const s32 kNumSoundSettings = sizeof(kSoundSettings) / sizeof(kSoundSettings[0]);
 
@@ -156,10 +162,14 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
                                        L"SCORCH MARKS", L"DEBRIS", L"BLAST CLOUD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL and its slow motion
-                                       L"WEAPON WHEEL", L"WHEEL SLOW MOTION"};
+                                       L"WEAPON WHEEL", L"WHEEL SLOW MOTION",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE
+                                       L"RADIO DIAL", L"RADIO TUNING", L"REMEMBER RADIO STATION", L"TURN RADIO OFF",
+                                       L"MIXTAPE SOURCE", L"MIXTAPE ORDER"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"BLOOD AND GORE", L"EXPLOSIONS", L"CAMERA", L"3D CAMERA", L"WEATHER"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"BLOOD AND GORE", L"EXPLOSIONS", L"CAMERA", L"3D CAMERA", L"WEATHER", L"RADIO"};
 
 struct Language
 {
@@ -194,6 +204,9 @@ const wchar_t* const kFogStrengths[] = {L"LIGHT", L"MEDIUM", L"THICK"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amounts and BLAST CLOUD styles
 const wchar_t* const kDebrisAmounts[] = {L"OFF", L"FEW", L"MANY"};
 const wchar_t* const kBlastCloudStyles[] = {L"OFF", L"COLUMN", L"MUSHROOM", L"PLUME", L"RANDOM"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning styles and MIXTAPE's orders
+const wchar_t* const kRadioStyles[] = {L"KNOB", L"LIST"};
+const wchar_t* const kMixtapeOrders[] = {L"ALBUMS", L"SHUFFLE"};
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
 // In the order of port_aspect_ratio's values (video_port.cpp's FitAspect).
 const wchar_t* const kAspectRatios[] = {L"AUTO", L"4:3", L"16:10", L"16:9", L"21:9"};
@@ -833,6 +846,49 @@ const Translation kTranslations[] = {
      {L"ARME DE VÉHICULE", L"FAHRZEUGBEWAFFNUNG", L"ARMA DEL VEICOLO", L"ARMA DE VEHÍCULO"}},
     {L"VEHICLE WEAPONS", NULL, "r2_433",
      {L"ARMES DE VÉHICULE", L"FAHRZEUGBEWAFFNUNGEN", L"ARMI DEL VEICOLO", L"ARMAS DE VEHÍCULO"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, mixtape.cpp)
+    {L"RADIO DIAL", NULL, "r2_445", {L"CADRAN RADIO", L"RADIOSKALA", L"DIAL DEL RADIO", L"SINTONIZADOR"}},
+    {L"RADIO TUNING", NULL, "r2_446", {L"ACCORD RADIO", L"RADIOABSTIMMUNG", L"SINTONIA RADIO", L"SINTONÍA RADIO"}},
+    {L"REMEMBER RADIO STATION", NULL, "r2_447",
+     {L"MÉMORISER LA STATION", L"SENDER MERKEN", L"RICORDA LA STAZIONE", L"RECORDAR EMISORA"}},
+    {L"TURN RADIO OFF", NULL, "r2_448", {L"COUPER LA RADIO", L"RADIO AUS", L"SPEGNI LA RADIO", L"APAGAR LA RADIO"}},
+    {L"MIXTAPE SOURCE", NULL, "r2_449",
+     {L"SOURCE MIXTAPE", L"MIXTAPE-QUELLE", L"SORGENTE MIXTAPE", L"FUENTE MIXTAPE"}},
+    {L"MIXTAPE ORDER", NULL, "r2_450",
+     {L"ORDRE MIXTAPE", L"MIXTAPE-REIHENFOLGE", L"ORDINE MIXTAPE", L"ORDEN MIXTAPE"}},
+    {L"KNOB", NULL, "r2_451", {L"BOUTON", L"DREHKNOPF", L"MANOPOLA", L"PERILLA"}},
+    {L"LIST", NULL, "r2_452", {L"LISTE", L"LISTE", L"LISTA", L"LISTA"}},
+    {L"ALBUMS", NULL, "r2_453", {L"ALBUMS", L"ALBEN", L"ALBUM", L"ÁLBUMES"}},
+    {L"SHUFFLE", NULL, "r2_454", {L"ALÉATOIRE", L"ZUFALL", L"CASUALE", L"ALEATORIO"}},
+    {L"ALL ALBUMS", NULL, "r2_455", {L"TOUS LES ALBUMS", L"ALLE ALBEN", L"TUTTI GLI ALBUM", L"TODOS LOS ÁLBUMES"}},
+    {L"HOLD NEXT STATION IN A CAR TO TUNE THE RADIO: THE RIGHT STICK TURNS THE KNOB", NULL, "r2_456",
+     {L"MAINTENIR STATION SUIVANTE EN VOITURE ACCORDE LA RADIO : LE STICK DROIT TOURNE LE BOUTON",
+      L"NÄCHSTER SENDER IM AUTO GEHALTEN STIMMT DAS RADIO AB: DER RECHTE STICK DREHT DEN KNOB",
+      L"TIENI PROSSIMA STAZIONE IN AUTO PER SINTONIZZARE: LA LEVA DESTRA GIRA LA MANOPOLA",
+      L"MANTÉN EMISORA SIGUIENTE EN COCHE PARA SINTONIZAR: EL PALO DERECHO GIRA LA PERILLA"}},
+    {L"KNOB: A DIAL WITH A NEEDLE; LIST: THE STATIONS ONE UNDER ANOTHER", NULL, "r2_457",
+     {L"BOUTON : UN CADRAN AVEC UNE AIGUILLE ; LISTE : LES STATIONS L'UNE SOUS L'AUTRE",
+      L"DREHKNOPF: EINE SKALA MIT NADEL; LISTE: DIE SENDER UNTEREINANDER",
+      L"MANOPOLA: UNA SCALA CON L'AGO; LISTA: LE STAZIONI UNA SOTTO L'ALTRA",
+      L"PERILLA: UN DIAL CON AGUJA; LISTA: LAS EMISORAS UNA DEBAJO DE OTRA"}},
+    {L"GETTING INTO A CAR TUNES THE STATION YOU HEARD LAST, MIXTAPE TOO", NULL, "r2_458",
+     {L"EN MONTANT EN VOITURE, LA DERNIÈRE STATION ENTENDUE, MIXTAPE AUSSI",
+      L"BEIM EINSTEIGEN SPIELT DER ZULETZT GEHÖRTE SENDER, AUCH MIXTAPE",
+      L"SALENDO IN AUTO RIPRENDE L'ULTIMA STAZIONE SENTITA, ANCHE MIXTAPE",
+      L"AL SUBIR AL COCHE SUENA LA ÚLTIMA EMISORA OÍDA, TAMBIÉN MIXTAPE"}},
+    {L"TURNED PAST THE LAST STATION THE RADIO GOES SILENT, BEFORE THE FIRST ONE BACK AGAIN", NULL, "r2_459",
+     {L"AU-DELÀ DE LA DERNIÈRE STATION LA RADIO SE TAIT, AVANT LA PREMIÈRE ELLE REVIENT",
+      L"HINTER DEM LETZTEN SENDER WIRD DAS RADIO STILL, VOR DEM ERSTEN WIEDER LAUT",
+      L"OLTRE L'ULTIMA STAZIONE LA RADIO TACE, PRIMA DELLA PRIMA TORNA",
+      L"MÁS ALLÁ DE LA ÚLTIMA EMISORA LA RADIO CALLA, ANTES DE LA PRIMERA VUELVE"}},
+    {L"WHICH FOLDERS IN MEDIA PLAY: EVERY ALBUM OR ONE OF THEM", NULL, "r2_460",
+     {L"QUELS DOSSIERS DE MEDIA JOUENT : TOUS LES ALBUMS OU UN SEUL",
+      L"WELCHE ORDNER IN MEDIA SPIELEN: ALLE ALBEN ODER EINER",
+      L"QUALI CARTELLE DI MEDIA SUONANO: TUTTI GLI ALBUM O UNO",
+      L"QUÉ CARPETAS DE MEDIA SUENAN: TODOS LOS ÁLBUMES O UNA"}},
+    {L"THE TRACKS IN FOLDER ORDER OR SHUFFLED", NULL, "r2_461",
+     {L"LES PISTES DANS L'ORDRE DES DOSSIERS OU MÉLANGÉES", L"THE TITEL IN ORDNERREIHENFOLGE ODER GEMISCHT",
+      L"I BRANI NELL'ORDINE DELLE CARTELLE O MESCOLATI", L"LAS PISTAS EN ORDEN DE CARPETA O MEZCLADAS"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1069,6 +1125,19 @@ const char* ScreenName(Id id)
             return "port_weapon_wheel";
         case kWheelSlow:
             return "port_weapon_wheel_slow";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (registry keys the modules read too)
+        case kRadioDial:
+            return "port_radio_dial";
+        case kRadioStyle:
+            return "port_radio_style";
+        case kRadioRemember:
+            return "port_radio_remember";
+        case kRadioOff:
+            return "port_radio_off";
+        case kMixtapeSource:
+            return "port_mixtape_source";
+        case kMixtapeOrder:
+            return "port_mixtape_shuffle";
         default:
             return "car_headlights";
     }
@@ -1158,6 +1227,16 @@ s32 ScreenDefault(Id id)
     if (id == kRenderer3D)
     {
         return PortOptions3D::DefaultRenderer();
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (KNOB) and TURN RADIO OFF are on, MIXTAPE plays every
+    // album in folder order, REMEMBER RADIO STATION off
+    if (id == kMixtapeSource)
+    {
+        return -1;
+    }
+    if (id == kRadioDial || id == kRadioOff)
+    {
+        return 1;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
@@ -1823,6 +1902,11 @@ Id Requirement(Id id)
     {
         return kView3D;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style needs the dial itself
+    if (id == kRadioStyle)
+    {
+        return kRadioDial;
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs the CLASSIC controls (see Enabled)
     return id == kAimCamera || id == kFollowCamera || id == kStrafeAnimation || id == kCrosshair || id == kMouseAim ? kControls : kCount;
@@ -2018,6 +2102,37 @@ bool WeaponWheel()
 bool WheelSlow()
 {
     return Screen(kWheelSlow) != 0;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
+bool RadioDial()
+{
+    return Screen(kRadioDial) != 0;
+}
+
+s32 RadioStyle()
+{
+    return Clamp(Screen(kRadioStyle), 0, 1);
+}
+
+bool RadioRemember()
+{
+    return Screen(kRadioRemember) != 0;
+}
+
+bool RadioOff()
+{
+    return Screen(kRadioOff) != 0;
+}
+
+s32 MixtapeSource()
+{
+    return Screen(kMixtapeSource);
+}
+
+s32 MixtapeOrder()
+{
+    return Clamp(Screen(kMixtapeOrder), 0, 1);
 }
 
 bool Minimap()
@@ -2235,6 +2350,19 @@ const wchar_t* Help(Id id)
             return port_FullscreenModeIndex() ? L"FULL SCREEN IN THIS RESOLUTION AND REFRESH RATE"
                                               : L"FULL SCREEN AT THE DESKTOP'S RESOLUTION";
 #endif
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE
+        case kRadioDial:
+            return L"HOLD NEXT STATION IN A CAR TO TUNE THE RADIO: THE RIGHT STICK TURNS THE KNOB";
+        case kRadioStyle:
+            return L"KNOB: A DIAL WITH A NEEDLE; LIST: THE STATIONS ONE UNDER ANOTHER";
+        case kRadioRemember:
+            return L"GETTING INTO A CAR TUNES THE STATION YOU HEARD LAST, MIXTAPE TOO";
+        case kRadioOff:
+            return L"TURNED PAST THE LAST STATION THE RADIO GOES SILENT, BEFORE THE FIRST ONE BACK AGAIN";
+        case kMixtapeSource:
+            return L"WHICH FOLDERS IN MEDIA PLAY: EVERY ALBUM OR ONE OF THEM";
+        case kMixtapeOrder:
+            return L"THE TRACKS IN FOLDER ORDER OR SHUFFLED";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:
@@ -2628,6 +2756,37 @@ void Value(Id id, wchar_t* pOut)
             break;
         }
 #endif
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style and MIXTAPE's source and order
+        case kRadioStyle:
+            Format(pOut, kValueLength, L"%ls", Translate(kRadioStyles[RadioStyle()]));
+            break;
+        case kMixtapeOrder:
+            Format(pOut, kValueLength, L"%ls", Translate(kMixtapeOrders[MixtapeOrder()]));
+            break;
+        case kMixtapeSource:
+        {
+            const s32 source = MixtapeSource();
+            if (source < 0 || source >= PortMixtape::AlbumCount())
+            {
+                Format(pOut, kValueLength, L"%ls", Translate(L"ALL ALBUMS"));
+            }
+            else
+            {
+                // The menus' fonts have no lower case: the album's name in capitals, as the stations' names are
+                wchar_t name[kValueLength];
+                wcsncpy(name, PortMixtape::AlbumName(source), kValueLength - 1);
+                name[kValueLength - 1] = 0;
+                for (wchar_t* p = name; *p; p++)
+                {
+                    if (*p >= L'a' && *p <= L'z')
+                    {
+                        *p = static_cast<wchar_t>(*p - L'a' + L'A');
+                    }
+                }
+                Format(pOut, kValueLength, L"%ls", name);
+            }
+            break;
+        }
         default:
             Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"ON" : L"OFF"));
             break;
@@ -2880,6 +3039,20 @@ void Change(Id id, s32 delta)
         case kFootprints:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));
             break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning style and MIXTAPE's order and source
+        case kRadioStyle:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Clamp(Screen(id), 0, 1) + delta, 2));
+            break;
+        case kMixtapeOrder:
+            PortMixtape::SetShuffle(Wrap((MixtapeOrder() ? 1 : 0) + delta, 2) != 0);
+            break;
+        case kMixtapeSource:
+        {
+            // -1 is every album, 0.. an album: counted as 0.. in the wrap
+            const s32 count = PortMixtape::AlbumCount() + 1;
+            PortMixtape::SetSource(Wrap(MixtapeSource() + 1 + delta, count) - 1);
+            break;
+        }
         case kHudScale:
             sHudScale = Clamp(HudScalePercent() + delta * 10, kMinHudScale, kMaxHudScale);
             gRegistry.Set_Screen_Setting(ScreenName(id), sHudScale);

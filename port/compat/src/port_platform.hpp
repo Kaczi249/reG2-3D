@@ -203,6 +203,16 @@ void port_WheelStick(float* pX, float* pY);
 // WHEEL setting is on (a pad button shared with PREVIOUS WEAPON is the wheel's only then).
 bool port_WeaponWheelOpen();
 bool port_WeaponWheelOn();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp): the NEXT STATION control held
+// (pad button, key or second key); the right stick (x right, y up) and the left stick's y (up); the arrow keys' press
+// edges (Left / Up before, Right / Down after), -1, 0 or 1.
+bool port_RadioHeld();
+void port_RadioStick(float* pRightX, float* pRightY, float* pLeftY);
+int port_RadioStep();
+// port/src/radio_dial.cpp: the NEXT STATION control is the dial's now (a radio car, the dial on: its tap is the next
+// station, its hold the dial), and the dial is up.
+bool port_RadioDialTaking();
+bool port_RadioDialOpen();
 // A key pushed by the test API's `key` command (compat/src/dinput.cpp's port_PushKey): the port's own bindings see
 // the keyboard's state as they do with the real keyboard.
 void port_PadKeyState(DWORD dik, bool down);

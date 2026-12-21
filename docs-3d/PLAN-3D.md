@@ -937,3 +937,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the GL 3D passes from the game's own top-down camera with the game's sprites as billboards instead of the models
   (same lighting/shadow/post as the 3D view; Vulkan top-down unchanged via `sVkTopDown`), classic 2D top-down only
   with `REG2_3D_TD2D=1` (or as the fallback when the 3D world/pass is not ready).
+- 487: P2.2's second half — RADIO DIAL (`port/src/radio_dial.{hpp,cpp}`: hold NEXT STATION 250 ms = the radio on
+  the HUD, KNOB or LIST, 87.5-108.0 MHz, stations of the level's slots + RADIO OFF at the bottom + MIXTAPE past the
+  top, game static between them, slow motion; the tune walks the game's own station change), RADIO OFF and
+  REMEMBER RADIO STATION in mixtape.cpp, NEXT STATION on L3 (tap/hold) and mouse 4/5, the SOUND page's RADIO group
+  (RADIO DIAL, RADIO TUNING, REMEMBER RADIO STATION, TURN RADIO OFF, MIXTAPE SOURCE/ORDER); `REG2_3D_RADIODBG`,
+  `REG2_3D_RADIOTEST`.

@@ -563,6 +563,8 @@ std::vector<s32> sLenMs; // 0 = not probed yet
 s32 sPos;
 s32 sSource = -1; // -1 all albums
 bool sShuffle;
+// RADIO OFF (port_radio_off): a station of its own after MIXTAPE — the radio's off position at the bottom of the dial
+bool sOffAllowed;
 u32 sRng = 0x9E3779B9u;
 
 u32 NextRand()
@@ -636,6 +638,7 @@ void ReadOptions()
         sSource = -1;
     }
     sShuffle = gRegistry.Get_Screen_Setting("port_mixtape_shuffle", 0) != 0;
+    sOffAllowed = gRegistry.Get_Screen_Setting("port_radio_off", 1) != 0;
 }
 
 // ---- the play head and the player ---------------------------------------------------------------------------------
@@ -645,6 +648,7 @@ s32 sTick;               // logic ticks since Start: the station's game time
 u32 sPosMs;              // the head: song sPos, sPosMs into it, when the tick was sAtTick
 s32 sAtTick;
 bool sMixOn;             // MIXTAPE is the tuned station (the game's own station is muted)
+bool sOff;               // RADIO OFF: the game's station muted, no music (only one of the two is ever set)
 bool sKeyRequest;        // the change the game holds was asked for by the player (not its automatic seek)
 // Audible state (the logic thread owns it, Mix reads what sLock lets it):
 bool sListening;
@@ -789,18 +793,67 @@ bool StationChange(sound_obj* p)
     {
         return false;
     }
-    if (!Available())
+    const bool have = Available();
+    const bool offOk = sOffAllowed;
+    if (!have && !offOk)
     {
         return false;
     }
     const bool key = sKeyRequest;
     sKeyRequest = false;
     const bool next = p->MixtapeMode() == 1; // 1: the next station, 2: the previous one
+    if (sOff)
+    {
+        if (!key)
+        {
+            return false; // the game's automatic seek: it re-tunes its muted station, the radio stays off
+        }
+        // The key was pressed with the radio off: back on, MIXTAPE before it when going backwards, else the first
+        // station in that direction (the game's own cycle).
+        const u8 old = p->MixtapeSlot();
+        sOff = false;
+        if (!next && have)
+        {
+            p->MixtapeSlot() = old < 5 ? old : 0;
+            p->MixtapeMode() = 0;
+            sMixOn = true;
+            if (sDbg)
+            {
+                fprintf(stderr, "[mixtape] on: before RADIO OFF\n");
+            }
+            return true;
+        }
+        p->MixtapeSlot() = next ? 4 : 0;
+        p->SelectBestRadioEmitter();
+        if (p->MixtapeSlot() == (next ? 4 : 0)) // nothing receivable: stay off, the slot as it was
+        {
+            p->MixtapeSlot() = old;
+            sOff = true;
+        }
+        if (sDbg)
+        {
+            fprintf(stderr, "[mixtape] off: back on at station slot %d (%s)\n", static_cast<s32>(p->MixtapeSlot()),
+                    next ? "next" : "previous");
+        }
+        return true;
+    }
     if (sMixOn)
     {
         if (!key)
         {
             return false; // the game's automatic seek: it re-tunes its muted station, MIXTAPE stays on
+        }
+        if (next && offOk)
+        {
+            // The next station after MIXTAPE: RADIO OFF (port_radio_off)
+            sMixOn = false;
+            sOff = true;
+            p->MixtapeMode() = 0;
+            if (sDbg)
+            {
+                fprintf(stderr, "[mixtape] RADIO OFF after MIXTAPE\n");
+            }
+            return true;
         }
         // The key was pressed while on MIXTAPE: leave it, the first station in the asked direction.
         sMixOn = false;
@@ -819,20 +872,39 @@ bool StationChange(sound_obj* p)
     const u8 old = p->MixtapeSlot();
     p->SelectBestRadioEmitter();
     const u8 now = p->MixtapeSlot();
-    // Stepped past the last station (next) or before the first (previous): MIXTAPE's place in the cycle. The
-    // station skipped over stays the muted one, as it was.
+    // Stepped past the last station (next) or before the first (previous): MIXTAPE's place in the cycle (RADIO OFF's
+    // when there is no music, or before the first station, where the dial's cycle puts it). The station skipped over
+    // stays the muted one, as it was.
     const bool wrapped = now >= 5 || (next ? now <= old : now >= old);
     if (wrapped)
     {
         p->MixtapeSlot() = old;
         p->MixtapeMode() = 0;
-        sMixOn = true;
-        if (sDbg)
+        if ((next && have) || (!next && !offOk && have))
         {
-            fprintf(stderr, "[mixtape] on: after station slot %d (%s)\n", static_cast<s32>(old), next ? "next" : "previous");
+            sMixOn = true;
+            if (sDbg)
+            {
+                fprintf(stderr, "[mixtape] on: after station slot %d (%s)\n", static_cast<s32>(old), next ? "next" : "previous");
+            }
+        }
+        else
+        {
+            sOff = true;
+            if (sDbg)
+            {
+                fprintf(stderr, "[mixtape] RADIO OFF (%s station slot %d)\n", next ? "after" : "before",
+                        static_cast<s32>(old));
+            }
         }
     }
     return true;
+}
+
+// REG2_3D_MIXTAPETEST / REG2_3D_RADIOTEST: the headless tests' pretend radio car.
+void PretendRadioCar(bool on)
+{
+    sTestForce = on;
 }
 
 void Tick(bool inRadioCar, s32 slot, bool paused, u8 cdVol)
@@ -845,6 +917,10 @@ void Tick(bool inRadioCar, s32 slot, bool paused, u8 cdVol)
         {
             slot = 0;
         }
+    }
+    if (sOff && !sOffAllowed) // TURN RADIO OFF switched off: the station plays again
+    {
+        sOff = false;
     }
     if (!sMixOn && !sListening)
     {
@@ -882,9 +958,14 @@ void EnterCar(void* pCar)
 {
     Car* pC = static_cast<Car*>(pCar);
     sMixOn = pC && pC->mEmitterStatus == kCarStation && Available();
+    sOff = pC && pC->mEmitterStatus == kCarOff && sOffAllowed;
     if (sDbg && sMixOn)
     {
         fprintf(stderr, "[mixtape] the car remembers MIXTAPE\n");
+    }
+    if (sDbg && sOff)
+    {
+        fprintf(stderr, "[mixtape] the car remembers RADIO OFF\n");
     }
 }
 
@@ -895,6 +976,7 @@ void Start()
         ListenLocked(false);
     }
     sMixOn = false;
+    sOff = false;
     sKeyRequest = false;
     sTick = 0;
     sPosMs = 0;
@@ -911,6 +993,7 @@ void Reset()
         ListenLocked(false);
     }
     sMixOn = false;
+    sOff = false;
     sKeyRequest = false;
     sTick = 0;
     sPosMs = 0;
@@ -925,6 +1008,36 @@ void Reset()
 bool On()
 {
     return sMixOn;
+}
+
+bool Off()
+{
+    return sOff;
+}
+
+bool OffAllowed()
+{
+    ReadOptions();
+    return sOffAllowed;
+}
+
+void SetOff(bool on)
+{
+    sOff = on && sOffAllowed;
+    if (sOff)
+    {
+        sMixOn = false;
+    }
+}
+
+bool SetOffAllowed(bool on)
+{
+    sOffAllowed = on;
+    if (!on)
+    {
+        sOff = false;
+    }
+    return sOffAllowed;
 }
 
 bool Available()

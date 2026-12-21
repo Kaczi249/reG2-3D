@@ -31,6 +31,8 @@
 #include "pause_menu_gta2.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE on the RADIO line (port/src/mixtape.cpp)
 #include "mixtape.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL takes NEXT STATION in a radio car (port/src/radio_dial.cpp)
+#include "radio_dial.hpp"
 #if defined(__ANDROID__)
 #include "touch_controls.hpp"
 #endif
@@ -258,10 +260,26 @@ const wchar_t* const kStations[] = {NULL, L"HEAD RADIO", L"ROCKSTAR RADIO", L"KR
 
 const wchar_t* StationName()
 {
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE shows its song's name (port/src/mixtape.cpp)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE shows its song's name (port/src/mixtape.cpp); RADIO OFF its
+    // own name
     if (PortMixtape::On())
     {
-        return PortMixtape::Label();
+        // The pause screen's font has no lower case: the song's name in capitals
+        static wchar_t sSong[PortSettings::kValueLength];
+        wcsncpy(sSong, PortMixtape::Label(), PortSettings::kValueLength - 1);
+        sSong[PortSettings::kValueLength - 1] = 0;
+        for (wchar_t* p = sSong; *p; p++)
+        {
+            if (*p >= L'a' && *p <= L'z')
+            {
+                *p = static_cast<wchar_t>(*p - L'a' + L'A');
+            }
+        }
+        return sSong;
+    }
+    if (PortMixtape::Off())
+    {
+        return L"RADIO OFF";
     }
     const s32 station = gSound_obj.RadioStation();
     return station > 0 && station < GTA2_COUNTOF_S(kStations) ? kStations[station] : NULL;
@@ -345,6 +363,12 @@ s32 StatSections(u8* pSections)
     return count;
 }
 } // namespace
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the station's name by its number, for the RADIO DIAL (radio_dial.cpp)
+const wchar_t* StationNumberName(s32 number)
+{
+    return number > 0 && number < GTA2_COUNTOF_S(kStations) ? kStations[number] : NULL;
+}
 
 bool IsOpen()
 {
@@ -445,6 +469,12 @@ bool HandleKey(s32 action, Player* pPlayer)
     {
         // The original's F1 and F2, rebindable; a network game, without radio, returned above.
         const s32 next = PortMenu::StationKey(action);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a radio car the RADIO DIAL reads NEXT STATION itself — a short
+        // press is the next station, a hold the dial (port/src/radio_dial.cpp)
+        if (next == 1 && PortRadioDial::Taking())
+        {
+            return true;
+        }
         if (next >= 0 && !pPlayer->mShowQuitMessage && pPlayer->IsUser())
         {
             gRoot_sound.CycleRadioStation(static_cast<char_type>(next));

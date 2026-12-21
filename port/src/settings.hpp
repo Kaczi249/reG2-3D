@@ -96,6 +96,13 @@ enum Id
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL on/off and its slow motion (port/src/weapon_wheel.cpp)
     kWeaponWheel,
     kWheelSlow,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
+    kRadioDial,
+    kRadioStyle,
+    kRadioRemember,
+    kRadioOff,
+    kMixtapeSource,
+    kMixtapeOrder,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -118,6 +125,8 @@ enum Id
     kCamera3DGroup,
     // reG2-3D: the WORLD page's WEATHER group
     kWeatherGroup,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the SOUND page's RADIO group (the RADIO DIAL and MIXTAPE)
+    kRadioGroup,
     kGroupsEnd,
 };
 
@@ -258,6 +267,16 @@ s32 BlastCloud();
 // the wheel is up, single player) (weapon_wheel.hpp).
 bool WeaponWheel();
 bool WheelSlow();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL on/off (radio_dial.hpp), its style (0 KNOB, 1 LIST),
+// REMEMBER RADIO STATION and TURN RADIO OFF (a station after MIXTAPE) (radio_dial.cpp, mixtape.cpp).
+bool RadioDial();
+s32 RadioStyle();
+bool RadioRemember();
+bool RadioOff();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's source (-1 every album, 0.. an album) and order (0 ALBUMS,
+// 1 SHUFFLE) (mixtape.hpp).
+s32 MixtapeSource();
+s32 MixtapeOrder();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

@@ -16913,3 +16913,65 @@ the same GL 3D passes as the 3D view, so both views share the lighting, shadows,
   picture as the GL top-down; `state renderer=vulkan`). `tools/build3d.sh` built.
 - **Docs**: `docs-3d/README-3D.md` RENDERER table + "Top-down on the 3D pipeline in OPENGL (turn 486)" and the
   `REG2_3D_TD2D` switch row; `docs-3d/PLAN-3D.md` turn line.
+
+## Turn 487 — RADIO DIAL (the knob and the list), RADIO OFF, REMEMBER RADIO STATION, the radio's own pad and mouse bindings, MIXTAPE in the options (PLAN-GTA2-RECOMPILED P2.2, second half)
+
+The first half (turn 480) put MIXTAPE in the radio's cycle; what was left of P2.2 was the way into it: the rat
+port's `gta2_radio.c` dial, RADIO OFF as a station, REMEMBER RADIO STATION, and the options. All of it is now in, on
+our own binding layer and settings:
+
+**The RADIO DIAL** — new `port/src/radio_dial.{hpp,cpp}`, the rat's `gta2_radio.c` idea: in a radio car, **holding the
+NEXT STATION control past 250 ms** raises the car radio; a shorter press is still the next station. The dial lists
+the stations receivable here — the level's transmitter slots (`sound_obj::RadioSlotStation` / `RadioSlotSignal`), in
+the game's cycle order, with the port's frequencies by station number (the rat's table) — RADIO OFF at the band's
+bottom stop (86.6 MHz), the band 87.5–108.0, MIXTAPE past its top (108.8, the tape). Two styles (RADIO TUNING):
+**KNOB** — the dial under the radio, the right stick turned round turns the knob (12 MHz a turn), the arrow keys (or
+the left stick's up/down) step to the station before/after, a station locks within ±0.3 MHz and shows its name
+(`PortPauseMenu::StationNumberName`), else the frequency and `- - -`; **LIST** — the stations one under another, a
+stick or Up/Down steps through them. Locking on a station tunes to it at once; letting go takes what is locked, else
+the nearest. The tune goes through the game's own station change: one request per radio tick
+(`sound_obj::RequestRadioChange`, `PortMixtape::OnStationKey`) walked step by step until the slot / MIXTAPE / OFF is
+there (`StartSwitch` / `Walk`), max 8 steps. Between stations the radio's own static plays (the game's retune static
+at volume 100, its station muted: `PortRadioDial::StaticWanted` in `sound_obj::UpdateCarRadioAudio`); single player
+runs in slow motion meanwhile (`PortRadioDial::StepUs` in `port/src/frame_loop.cpp`, chained with the weapon wheel's);
+the 3D camera's right-stick look stops while the dial is up (`Source/3D/frame3d.cpp`). Drawn in `Source/Hud.cpp`
+after the weapon wheel (`PortRadioDial::Draw`).
+
+**RADIO OFF** (mixtape.cpp): the radio's off position after MIXTAPE — next past MIXTAPE tunes it off (the game's
+station muted, `PortMixtape::Off()`), next from OFF the first station, previous from OFF MIXTAPE, previous before the
+first station OFF; a car that left OFF on remembers it as `0xFB` in `Car::mEmitterStatus` (`kCarOff`), the car memory
+and `ChooseRadioEmitterForVehicle` treating it as no station (the pause RADIO line names it "RADIO OFF").
+
+**REMEMBER RADIO STATION**: getting into a radio car tunes the station heard last (station number, MIXTAPE or RADIO
+OFF) instead of the car's own memory (`PortRadioDial::Remember`, from the radio tick's in-car flag change).
+
+**Bindings** (compat/src/pad.cpp, the KEYBINDINGS page shows them): NEXT STATION's pad default is **L3** (the rat
+port's RADIO NEXT: a tap next, a hold the dial — the dial takes that control in a radio car, `port_RadioDialTaking`,
+so neither the pad layer nor the pause menu's station-key handler passes it on; L3's SPRINT and the in-car LOOK
+AROUND stay as they were otherwise) and the two stations' second keys are **mouse 4 / mouse 5** (the side buttons).
+The dial reads the control's state through `port_RadioHeld` / `port_RadioStick` / `port_RadioStep`.
+
+**Options** (SOUND page, new RADIO group, settings.cpp/hpp): `RADIO DIAL` (`port_radio_dial`, on), `RADIO TUNING`
+(`port_radio_style`, KNOB / LIST), `REMEMBER RADIO STATION` (`port_radio_remember`, off), `TURN RADIO OFF`
+(`port_radio_off`, on), `MIXTAPE SOURCE` (`port_mixtape_source`, EVERY ALBUM or one album by name), `MIXTAPE ORDER`
+(`port_mixtape_shuffle`, ALBUMS / SHUFFLE); translations `r2_445`..`r2_461`; the menus' fonts have no lower case, so
+the album and song names are drawn in capitals. `RADIO TUNING` needs `RADIO DIAL`.
+
+**Measured** in the hidden run with the test library under `media/` (5 stations in the industrial district, 2
+albums):
+- the dial listed 7 entries: RADIO OFF 86.6, slot 0 station 1 98.1, slot 1 station 10 89.9, slot 2 station 11 104.7,
+  slot 3 station 5 102.5, slot 4 station 4 88.3, MIXTAPE 108.8;
+- KNOB `next` steps 86.6 → 88.3 → 89.9 → 98.1 → 102.5 → 104.7 → 108.8 (stops at the top);
+- every lock tuned through the game's own change: `tuned after 1..3 step(s)` (e.g. slot 4 → slot 1 = 3 previous
+  steps; slot 2 → MIXTAPE = 3 next steps; OFF → MIXTAPE = 1 previous step);
+- LIST `prev`/`next` walked OFF → MIXTAPE → stations → OFF in one step each; `release` took the locked entry;
+- with MIXTAPE tuned the mix played (`[mixtape] playing ...`), the RADIO OFF entry muted it (`RADIO OFF (before
+  station slot 0)` / `off: station slot 0` on leaving);
+- the SOUND page showed the six rows with their values and help; `RADIO TUNING` switched KNOB→LIST and `MIXTAPE
+  SOURCE` ALL ALBUMS → BETA SUB, written to the registry (`port_radio_style`, `port_mixtape_source`);
+- the KEYBINDINGS page showed PREVIOUS STATION `FO1 | MOUSE 4 | -` and NEXT STATION `FO2 | MOUSE 5 | L3`.
+
+Switches: `REG2_3D_RADIODBG=1` logs the stations the dial lists, the opening, each tune and give-up;
+`REG2_3D_RADIOTEST=<step>:open,next,prev,release,knob,list,state` is the headless harness (a hidden run boards no
+car: the dial is taken as usable and the harness plays the radio tick's in-car change for it;
+`PortMixtape::PretendRadioCar`).

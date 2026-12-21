@@ -26,6 +26,9 @@ const int kSprintControl = 15;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL, a binding of the port alone (port/src/weapon_wheel.cpp);
 // its pad default is the PREVIOUS WEAPON button, where a hold opens the wheel and a tap stays PREVIOUS WEAPON
 const int kWheelControl = 16;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION, whose control the RADIO DIAL (port/src/radio_dial.cpp)
+// reads in a radio car: a tap is the next station, a hold the dial
+const int kNextStationControl = 14;
 const int kNumBindings = 17;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
@@ -33,14 +36,17 @@ const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT,
                                           // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
                                           DIK_LSHIFT, DIK_T};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
-// special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (none).
-const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, -1,
+// special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (NEXT STATION on L3, as in the
+// rat port: in a car a tap is the next station and a hold the RADIO DIAL; PREVIOUS STATION none).
+const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, 8,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
                                        // PREVIOUS WEAPON: hold for the wheel, tap for previous)
                                        8, 4};
-// W, S, A, D, F and E by position.
+// W, S, A, D, F and E by position; the stations on the mouse's two side buttons.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
-                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0, 0, 0,
+                                       kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0,
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PREVIOUS / NEXT STATION on mouse 4 / 5
+                                       kMouseCode + SDL_BUTTON_X1, kMouseCode + SDL_BUTTON_X2,
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
                                        0, 0};
 const Sint16 kThreshold = 24000;
@@ -65,6 +71,14 @@ bool WheelSharesPrev()
     }
     const int padCode = port_GetPadBinding(kWheelControl);
     return padCode >= 0 && padCode == port_GetPadBinding(7);
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL reads the NEXT STATION control itself in a radio car (a
+// tap is the next station, a hold the dial), so the pad layer and the radio's key handler leave that control to it.
+// Its default pad button is also SPRINT's (L3): on foot the dial does not take it, and SPRINT is the one that fires.
+bool RadioSharesNext()
+{
+    return port_RadioDialTaking();
 }
 
 const int kMaxGamepads = 8;
@@ -350,7 +364,8 @@ bool CarPadDown(int control, int code, bool l3Free)
     }
     if (code == 10 || code == 11)
     {
-        return control == 10 && l3Free && CodeDown(8);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while the RADIO DIAL is up L3 turns its knob, not the camera
+        return control == 10 && l3Free && CodeDown(8) && !port_RadioDialOpen();
     }
     return CodeDown(code);
 }
@@ -511,6 +526,48 @@ void port_WheelStick(float* pX, float* pY)
     Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, &x, &y);
     *pX = x;
     *pY = -y;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp): the NEXT STATION control held
+// (its pad button, key or second key), in game; the right stick for the knob (x right, y up) with the left stick's y
+// (up) for the list; and the arrow keys' press edges (Left or Up before, Right or Down after) stepping the stations.
+bool port_RadioHeld()
+{
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kNextStationControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kNextStationControl)] || AltDown(kNextStationControl);
+}
+
+void port_RadioStick(float* pRightX, float* pRightY, float* pLeftY)
+{
+    float x = 0.0f, y = 0.0f;
+    Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, &x, &y);
+    *pRightX = x;
+    *pRightY = -y;
+    float lx = 0.0f, ly = 0.0f;
+    Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, &lx, &ly);
+    *pLeftY = -ly;
+}
+
+int port_RadioStep()
+{
+    static bool sPrev[4];
+    const DWORD keys[4] = {DIK_LEFT, DIK_UP, DIK_RIGHT, DIK_DOWN};
+    const int dirs[4] = {-1, -1, 1, 1};
+    int dir = 0;
+    for (int i = 0; i < 4; i++)
+    {
+        const bool down = sKeyDown[keys[i]];
+        if (down && !sPrev[i])
+        {
+            dir = dirs[i];
+        }
+        sPrev[i] = down;
+    }
+    return dir;
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a key pushed by the test API (compat/src/dinput.cpp's port_PushKey) is
@@ -917,7 +974,9 @@ void port_UpdatePad()
     bool l3Free = true;
     for (int i = 0; i < kNumBindings; i++)
     {
-        l3Free = l3Free && (!Presses(i) || port_GetPadBinding(i) != 8);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEXT STATION's default pad button is L3 too (the RADIO DIAL reads
+        // it in a car), so it does not cost the camera its L3
+        l3Free = l3Free && (!Presses(i) || i == kNextStationControl || port_GetPadBinding(i) != 8);
     }
     const bool lt = LtLooks();
     // TWIN STICK in a vehicle with a roof gun: RB fires, so the thumb stays on the aiming stick.
@@ -945,13 +1004,19 @@ void port_UpdatePad()
         const bool move = twin == 1 && i < 4;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's shared pad button does not press PREVIOUS
         // WEAPON: weapon_wheel.cpp reads it itself (a hold is the wheel, a tap one press)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the same for the RADIO DIAL and NEXT STATION in a radio car
+        const bool radioNext = i == kNextStationControl && RadioSharesNext();
         bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
             !(rbFires && code == 5);
         if (i == 7 && WheelSharesPrev())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the shared button is the wheel's
         {
             pad = false;
         }
-        const bool down = !move && (pad || (AltDown(i) && !chatting) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
+        if (radioNext)
+        {
+            pad = false;
+        }
+        const bool down = !move && (pad || (AltDown(i) && !chatting && !radioNext) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
         // A press begun in a menu, as the A that closes it, is the menu's: its control waits for the next one.
         static bool sMenuPress[kNumBindings];
         sMenuPress[i] = down && (!gameListens || sMenuPress[i]);
