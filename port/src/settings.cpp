@@ -84,17 +84,24 @@ const Id kGraphicsSettings[] = {kPreset,
 // there is no OpenAL for 3D sound.
 // reG2-3D: HUD STYLE in the HUD group of the DISPLAY page.
 #if defined(__EMSCRIPTEN__)
-const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle, kSafeArea,
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
+const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               kCamDistance, kSpeedDistance, kLookAhead,
+                               kHudGroup, kHudScale, kHudStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               kCamDistance, kSpeedDistance, kLookAhead,
                                // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               kCamDistance, kSpeedDistance, kLookAhead,
                                // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
@@ -103,8 +110,9 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE in the GRAPHICS page
 const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D,
                                 kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints};
-const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle,
-                               kSafeArea};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
+const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               kCamDistance, kSpeedDistance, kLookAhead, kHudGroup, kHudScale, kHudStyle, kSafeArea};
 #endif
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
@@ -131,7 +139,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
                                        L"SPRINT", L"JUMP ASSIST",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
-                                       L"KEEP BODIES", L"BIGGER POOLS", L"LONGER BLOOD", L"FOOTPRINTS"};
+                                       L"KEEP BODIES", L"BIGGER POOLS", L"LONGER BLOOD", L"FOOTPRINTS",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
+                                       L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
 const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE"};
@@ -265,6 +275,21 @@ const Translation kTranslations[] = {
       L"CHI LASCIA IMPRONTE INSANGUINATE IN UNA POZZANGHERA", L"QUIÉN DEJA HUELLAS DE SANGRE EN UN CHARCO"}},
     {L"NPC", NULL, "r2_365", {L"PNJ", L"NPCS", L"NPC", L"NPC"}},
     {L"ALL", NULL, "r2_366", {L"TOUS", L"ALLE", L"TUTTI", L"TODOS"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
+    {L"CAMERA DISTANCE", NULL, "r2_367", {L"DISTANCE DE CAMERA", L"KAMERAABSTAND", L"DISTANZA CAMERA", L"DISTANCIA DE CÁMARA"}},
+    {L"THE 3D VIEW'S DISTANCE FROM THE CHARACTER, IN PERCENT", NULL, "r2_368",
+     {L"LA DISTANCE DE LA VUE 3D AU PERSONNAGE, EN POURCENT", L"DER ABSTAND DER 3D-ANSICHT ZUR FIGUR, IN PROZENT",
+      L"LA DISTANZA DELLA VISTA 3D DAL PERSONAGGIO, IN PERCENTO", L"LA DISTANCIA DE LA VISTA 3D AL PERSONAJE, EN POR CIENTO"}},
+    {L"DISTANCE AT SPEED", NULL, "r2_369", {L"DISTANCE A VITESSE", L"ABSTAND BEI TEMPO", L"DISTANZA IN VELOCITÀ", L"DISTANCIA A VELOCIDAD"}},
+    {L"IN A CAR THE 3D VIEW PULLS BACK AS THE CAR GOES FASTER", NULL, "r2_370",
+     {L"EN VOITURE LA VUE 3D RECULE QUAND LA VOITURE ACCELERE", L"IM AUTO GEHT DIE 3D-ANSICHT MIT DEM TEMPO ZURÜCK",
+      L"IN AUTO LA VISTA 3D SI ALLONTANA QUANDO L'AUTO VA PIÙ VELOCE", L"EN COCHE LA VISTA 3D SE ALEJA CUANDO EL COCHE ACELERA"}},
+    {L"LOOK AHEAD", NULL, "r2_371", {L"REGARDER DEVANT", L"VORAUSSCHAU", L"GUARDA AVANTI", L"MIRAR ADELANTE"}},
+    {L"IN A CAR THE 3D VIEW LOOKS AHEAD OF THE CAR AS IT GOES FASTER", NULL, "r2_372",
+     {L"EN VOITURE LA VUE 3D REGARDE DEVANT LA VOITURE QUAND ELLE ACCELERE",
+      L"IM AUTO SCHAUT DIE 3D-ANSICHT MIT DEM TEMPO VORAUS",
+      L"IN AUTO LA VISTA 3D GUARDA AVANTI ALL'AUTO QUANDO VA PIÙ VELOCE",
+      L"EN COCHE LA VISTA 3D MIRA DELANTE DEL COCHE CUANDO ACELERA"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -844,6 +869,13 @@ const char* ScreenName(Id id)
             return "port_long_blood";
         case kFootprints:
             return "port_footprints";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
+        case kCamDistance:
+            return "port_cam_distance";
+        case kSpeedDistance:
+            return "port_cam_speed_distance";
+        case kLookAhead:
+            return "port_cam_look_ahead";
         default:
             return "car_headlights";
     }
@@ -906,6 +938,11 @@ s32 ScreenDefault(Id id)
     {
         return 3;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE at the view's own boom (100 %)
+    if (id == kCamDistance)
+    {
+        return 100;
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
     if (id == kRenderer3D)
     {
@@ -915,7 +952,8 @@ s32 ScreenDefault(Id id)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
         id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ||
-        id == kSaveAnywhere || id == kSprint ? 1 : 0;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD are on by default too
+        id == kSaveAnywhere || id == kSprint || id == kSpeedDistance || id == kLookAhead ? 1 : 0;
 }
 
 s32 Screen(Id id)
@@ -1540,6 +1578,11 @@ Id Requirement(Id id)
     {
         return kBlood;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras need the 3D view (3D VIEW in GAME)
+    if (id == kCamDistance || id == kSpeedDistance || id == kLookAhead)
+    {
+        return kView3D;
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
     return id == kAimCamera || id == kFollowCamera || id == kStrafeAnimation || id == kCrosshair ? kControls : kCount;
 }
@@ -1657,6 +1700,22 @@ s32 Footprints()
     return Clamp(Screen(kFootprints), 0, 3);
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
+s32 CameraDistance()
+{
+    return Clamp(Screen(kCamDistance), 60, 200);
+}
+
+bool SpeedDistance()
+{
+    return Screen(kSpeedDistance) != 0;
+}
+
+bool LookAhead()
+{
+    return Screen(kLookAhead) != 0;
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1706,6 +1765,13 @@ const wchar_t* Help(Id id)
             return L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT";
         case kJumpAssist:
             return L"EVERY JUMP GOES A LITTLE FURTHER";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
+        case kCamDistance:
+            return L"THE 3D VIEW'S DISTANCE FROM THE CHARACTER, IN PERCENT";
+        case kSpeedDistance:
+            return L"IN A CAR THE 3D VIEW PULLS BACK AS THE CAR GOES FASTER";
+        case kLookAhead:
+            return L"IN A CAR THE 3D VIEW LOOKS AHEAD OF THE CAR AS IT GOES FASTER";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
         case kKeepBodies:
             return L"THE DEAD STAY WHILE YOU ARE NEAR, FORTY AT MOST";
@@ -1951,6 +2017,12 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMax = 100;
             *pValue = BigPools();
             return true;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE, in percent of the view's own boom
+        case kCamDistance:
+            *pMin = 60;
+            *pMax = 200;
+            *pValue = CameraDistance();
+            return true;
         default:
             return false;
     }
@@ -2077,6 +2149,10 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
         case kBigPools:
             swprintf(pOut, L"%d%%", BigPools());
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE
+        case kCamDistance:
+            swprintf(pOut, L"%d%%", CameraDistance());
             break;
         case kFootprints:
             Format(pOut, kValueLength, L"%ls", Translate(kFootprintModes[Footprints()]));
@@ -2278,6 +2354,9 @@ void Change(Id id, s32 delta)
         case kJumpAssist:
         case kKeepBodies:
         case kLongBlood:
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD
+        case kSpeedDistance:
+        case kLookAhead:
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
@@ -2369,6 +2448,10 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (percent) and FOOTPRINTS
         case kBigPools:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(BigPools() + delta, 0, 100));
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE (percent)
+        case kCamDistance:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(CameraDistance() + delta, 60, 200));
             break;
         case kFootprints:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));

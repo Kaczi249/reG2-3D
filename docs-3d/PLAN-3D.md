@@ -681,3 +681,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 433: beetle headlamp chain on the fender stations + tail lamp plaque on the dome flank (flank plate with body
   grid rows/cols), Fire Truck ladder short of the amber lamps / cannon nozzle out of the base / beacon lens, Train
   end panes and couplers off the end caps, door seams 3 mm proud (twisted loft cells); fleet 6 832 → 5 561.
+- 436: P1.4 camera extras — new `port/src/cameraextras.cpp` (CAMERA DISTANCE 60..200 % of the 3D boom, DISTANCE AT
+  SPEED +25 % at top speed, LOOK AHEAD up to 1.2 blocks; VIEW group of DISPLAY, network games off, needs 3D VIEW) and
+  `tools/repo/rat_watch.py` + `rat_watch.state` — lists rat-repo commits since the last reviewed one that change the
+  fragments we use (keyword-filtered hunks, our file named, new files listed, `--check`/`--plan`/`--update`/`--clone`).

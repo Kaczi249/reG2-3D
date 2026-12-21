@@ -1071,7 +1071,9 @@ bool OffInNetworkGame(const Item& item)
     const PortSettings::Id need = PortSettings::Requirement(id);
     return sNetwork && item.mKind == kSetting &&
         (id == PortSettings::kControls || id == PortSettings::kZoom || id == PortSettings::kCarZoom || id == PortSettings::kCarCamera ||
-         id == PortSettings::kMinimap || need == PortSettings::kControls || need == PortSettings::kMinimap);
+         id == PortSettings::kMinimap || need == PortSettings::kControls || need == PortSettings::kMinimap ||
+         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras off in a network game too
+         id == PortSettings::kCamDistance || id == PortSettings::kSpeedDistance || id == PortSettings::kLookAhead);
 }
 
 bool IsEnabled(const Item& item)

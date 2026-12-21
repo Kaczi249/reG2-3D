@@ -121,6 +121,11 @@ files.
   `kCarCamera` exist), `Source/3D/frame3d.cpp` `BuildCamera`/`PollMouse` if the same options should drive the 3D
   chase camera (distance at speed, look-ahead).
 - **Effort:** S–M. **Risk:** low–medium (camera side effects; verify spawns and tile peaks).
+- **Status (turn 436): the 3D view's part is done** in `port/src/cameraextras.{hpp,cpp}`: CAMERA DISTANCE (60..200 % of
+  the 3D boom), DISTANCE AT SPEED (+25 % at top speed), LOOK AHEAD (up to 1.2 blocks ahead of the car), in the VIEW
+  group of the DISPLAY page and off in network games. The classic top-down camera needed nothing new: the game's zoom
+  constant is already scaled by CAMERA ZOOM / CAR ZOOM / CAR CAMERA. Not done: a separate top-down factor
+  independent of the zoom steps (equivalent to them). The watch script for this source repo is `tools/repo/rat_watch.py`.
 
 #### P1.5 Weather / fog made of the game's own cloud sprites
 - **Source:** `src/gta2_weather.c` (259; density 0..3 wanders to a target, modes ALWAYS / RANDOM / BY TIME OF DAY,
@@ -358,3 +363,28 @@ Which order do you want? The natural picks are **P1.1 save anywhere + air rescue
 least risk), **P1.5 weather/fog** and **P1.2/P1.6 effects** (visible in 3D), **P2.1 weapon wheel**, **P2.2
 MIXTAPE**, and **P2.5 mods** (largest but most open-ended). P3.1 (CJK) needs a font rasterizer and Noto CJK — only
 if Asian languages matter.
+
+## 9. Keeping up with the source repo (`tools/repo/rat_watch.py`)
+
+The plan above lists what was worth taking at commit `994aeb2063` (2026-12-18). That repo keeps moving, so the fork
+carries a watch script that reports only what changed in the fragments we use:
+
+```
+python3 tools/repo/rat_watch.py            # commits since the state touching our fragments, hunks filtered by keyword
+python3 tools/repo/rat_watch.py --check    # exit 1 when something relevant changed (run it per turn)
+python3 tools/repo/rat_watch.py --update   # mark the remote head as reviewed (writes tools/repo/rat_watch.state)
+python3 tools/repo/rat_watch.py --plan     # also the files of the items not ported yet (P1.5, P1.6, P2.x)
+python3 tools/repo/rat_watch.py --list     # the watch table
+python3 tools/repo/rat_watch.py --clone PATH   # git over a local clone instead of the GitHub API (offline)
+```
+
+`PORTS` in the script maps each rat file to the fragment, the file of ours that implements it and the keywords a
+hunk must touch to be printed: `gta2_state.c` → SPRINT / JUMP ASSIST → `port/src/playextras.{hpp,cpp}`;
+`gta2_saveany.c` → SAVE ANYWHERE + air rescue → `port/src/saveany.{hpp,cpp}`; `gta2_gameplay.c` → GORE →
+`port/src/gore.{hpp,cpp}`; `gta2_bloodtracks.c` and `gta2_footprints.c` → `port/src/blood_effects.cpp` / `gore.cpp`;
+`gta2_manual.c` → camera extras → `port/src/cameraextras.{hpp,cpp}`; `gta2_options.c/.h` and `gta2_menu.c` → the
+labels/defaults of those options (`port/src/settings.*`); and the reference docs the numbers came from
+(`docs/re/save_anywhere.md`, `docs/re/camera_distance.md`, `docs/re/enhancements.md`, `docs/stick_feel.md`). A commit
+that only touches other parts of the rat port (multiplayer, minimap, menu styles...) is not printed; a brand-new file
+in the repo is listed anyway, so a fragment that moved is noticed. When a hit is a fix or an option we lack, port it
+into our module and record the commit with `--update`.

@@ -79,6 +79,10 @@ enum Id
     kBigPools,
     kLongBlood,
     kFootprints,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras: CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD
+    kCamDistance,
+    kSpeedDistance,
+    kLookAhead,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -199,6 +203,11 @@ bool KeepBodies();
 s32 BigPools();
 bool LongerBlood();
 s32 Footprints();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE (the 3D boom in percent, 60 to 200), DISTANCE AT SPEED and
+// LOOK AHEAD in a car (cameraextras.hpp).
+s32 CameraDistance();
+bool SpeedDistance();
+bool LookAhead();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

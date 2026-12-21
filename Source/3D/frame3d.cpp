@@ -11,6 +11,8 @@
 #include "settings.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
 #include "../../port/src/gore.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
+#include "../../port/src/cameraextras.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
@@ -228,6 +230,9 @@ float sDistance = kCameraDistance;
 // In a vehicle the same distance is multiplied: a car is a cell long and the on-foot framing (0.63) puts the camera
 // inside the boot. The chase view sits well back — 2.5x — so the whole car is in frame.
 float sDistanceScale = 1.0f;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the chasing car's speed (0 parked .. 1 top) and heading, for the camera extras
+float sChaseSpeed;
+float sChaseHeading;
 bool sTppOn;
 // Turn 355: the 2D (top-down) view rendered by the Vulkan 3D pipeline — the world pass from the game's own top-down
 // camera (CurrentTopDownPose) with the game's sprites as billboards instead of the 3D models. On while RENDERER is
@@ -2302,7 +2307,8 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     }
     const float viewYaw = sViewYaw;
     float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
-    const float wanted = sDistance * sDistanceScale;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE and, in a car, DISTANCE AT SPEED lengthen the boom
+    const float wanted = sDistance * sDistanceScale * PortCameraExtras::BoomScale(sChaseSpeed);
     float distance = wanted;
     float cameraLift = 0.0f;
     float yawUsed = viewYaw;
@@ -7568,6 +7574,9 @@ void PresentTpp()
     // one. The heading comes from the car sprite's own angle, the same number the model is drawn with, so the view is
     // behind the car's nose whatever it is doing — reversing included.
     sChasing = false;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed or heading for the camera extras
+    sChaseSpeed = 0.0f;
+    sChaseHeading = 0.0f;
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
     sDistanceScale = sInTank ? 3.0f : (pPed && pPed->get_car() ? 2.5f : 1.0f);
     // REG2_3D_DISTSCALE: a scripted run picks the boom length straight away, so the vehicle-length boom can be
@@ -7598,6 +7607,9 @@ void PresentTpp()
             sLastCarX = carX;
             sLastCarY = carY;
             sHaveLast = true;
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): DISTANCE AT SPEED and LOOK AHEAD read the car's speed and heading
+            sChaseSpeed = speed;
+            sChaseHeading = heading;
             sOrbit *= 1.0f - (0.004f + 0.030f * speed);
             if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
             {
@@ -7764,6 +7776,11 @@ void PresentTpp()
             focus.mY = y + 0.5f;
             focus.mZ = z + 0.5f;
         }
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car with LOOK AHEAD the view's focus moves ahead of the car
+    if (sChasing)
+    {
+        PortCameraExtras::LookAhead(&focus.mX, &focus.mY, sChaseHeading, sChaseSpeed);
     }
     sFocus[0] = focus.mX;
     sFocus[1] = focus.mY;

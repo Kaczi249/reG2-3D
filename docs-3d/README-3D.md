@@ -3784,3 +3784,42 @@ the player at that frame (for hidden runs).
 
 The test API's `key <dik> <0|1>` command now sets the key's held state too (`port_PushKey`), so it drives the game's own
 controls (hold to walk, Escape opens the pause).
+
+### CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD (turn 436, `PLAN-GTA2-RECOMPILED.md` P1.4)
+
+New module `port/src/cameraextras.{hpp,cpp}`; three settings in the VIEW group of the DISPLAY page, only with the 3D
+view on and off in network games and replays:
+
+- **CAMERA DISTANCE** (`port_cam_distance`, slider 60–200 %, default 100): the length of the 3D view's boom in
+  percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
+  the wall/ramp/clearance handling runs on the lengthened boom.
+- **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to +25 % as the car
+  reaches its top speed (the speed the chase logic already measures).
+- **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's focus moves up to 1.2 blocks ahead of the
+  car along its heading with speed.
+
+The classic top-down view keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CAR CAMERA).
+
+## Watching the source port's repo (`tools/repo/rat_watch.py`)
+
+What of `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` the fork ports lives in
+[`PLAN-GTA2-RECOMPILED.md`](./PLAN-GTA2-RECOMPILED.md); `tools/repo/rat_watch.py` tells whether that repo changed
+something in the fragments we use since the commit last reviewed (kept in `tools/repo/rat_watch.state`, currently
+`994aeb2063`, 2026-12-18):
+
+```
+python3 tools/repo/rat_watch.py            # commits since the state touching our fragments (keyword-filtered hunks)
+python3 tools/repo/rat_watch.py --check    # exit 1 when something relevant changed (the per-turn check)
+python3 tools/repo/rat_watch.py --update   # mark the remote head as reviewed
+python3 tools/repo/rat_watch.py --list     # the watch table: fragment, rat file, our file, keywords
+python3 tools/repo/rat_watch.py --plan     # also the files of the not-yet-ported items (P1.5, P1.6, P2.x)
+python3 tools/repo/rat_watch.py --clone /path/to/a/rat/clone   # git instead of the GitHub API (offline)
+```
+
+The watch table (`PORTS`) names, per rat file, the fragment, our file that implements it and the keywords a hunk's
+changed line must contain to be reported (SPRINT/JUMP ASSIST → `gta2_state.c` → `playextras.cpp`; SAVE ANYWHERE →
+`gta2_saveany.c` → `saveany.cpp`; GORE → `gta2_gameplay.c` → `gore.cpp`; blood tracks → `gta2_bloodtracks.c`;
+FOOTPRINTS → `gta2_footprints.c`; camera extras → `gta2_manual.c` → `cameraextras.cpp`; the option names/defaults in
+`gta2_options.*` and labels in `gta2_menu.c`; the reference docs `docs/re/save_anywhere.md`,
+`docs/re/camera_distance.md`, `docs/re/enhancements.md`, `docs/stick_feel.md`). New files added in the rat repo are
+listed too, since a fragment could be moved into one. `GITHUB_TOKEN` raises the anonymous API's rate limit.

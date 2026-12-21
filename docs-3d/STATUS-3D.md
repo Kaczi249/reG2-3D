@@ -14673,3 +14673,42 @@ The user: "okej, kontynuuj to co wiadomo" — the remaining top of the `--inters
 `lamp/trim` 18, `paint/trim` 17, `glass_door_2/3/paint` 12 each), car_042 199, car_052 198. `carcheck.py` 83 cars
 0 flagged; overhangs 7/83 (same seven); `--symmetry` 1 383/500 751 (0.28 %); `test_build_car.py` passes on specs
 001, 032, 059.
+
+## Turn 436 — the 3D view's camera extras: CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD; `tools/repo/rat_watch.py`
+
+P1.4 of `docs-3d/PLAN-GTA2-RECOMPILED.md` (the rat port's camera distance and look-ahead, MIT) plus the script that
+watches the rat repo for changes to the fragments we use.
+
+**Camera extras (`port/src/cameraextras.{hpp,cpp}`, new).** Three settings in the VIEW group of the DISPLAY page, off
+in a network game and in a replay (`OffInNetworkGame`, `menu.cpp`) and greyed out when 3D VIEW is off
+(`Requirement` → `kView3D`):
+
+- **CAMERA DISTANCE** (`port_cam_distance`, slider 60..200 %, default 100): the 3D boom's length in percent on foot
+  and in a car. `BuildCamera` multiplies `wanted = sDistance * sDistanceScale` by `PortCameraExtras::BoomScale`;
+  the wall collision, ramp and clearance code run on the lengthened boom as before.
+- **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to a quarter
+  (`kSpeedDistanceMax 0.25`) with the speed the chase logic already measures (0..1 of top speed).
+- **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the 3D focus moves ahead of the car along its heading
+  by up to 1.2 blocks (`kLeadBlocks`) with that speed: `PortCameraExtras::LookAhead(&focus.mX, &focus.mY,
+  sChaseHeading, sChaseSpeed)` right after the focus is built in `PresentTpp`.
+- The classic top-down camera keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CAR CAMERA, already there).
+- Hooks in `Source/3D/frame3d.cpp`: the include, the file-scope `sChaseSpeed`/`sChaseHeading` set in the chase
+  block (zeroed before it), the one `BoomScale` factor in `BuildCamera`, the `LookAhead` call at the focus.
+  Translations r2_367..r2_372; 3 settings in the DISPLAY page lists of all four platform variants.
+
+**Measured** (hidden bil run, isolated `/tmp/reg2_sa`, API 4599): DISPLAY page shows `CAMERA DISTANCE 100%`,
+`DISTANCE AT SPEED ON`, `LOOK AHEAD ON` in the VIEW group, the page still fits above the tab grid; same pose
+(44.50,102.00, TPP, yaw 0) at `port_cam_distance = 200` (0xC8) against 100: the character is about half as tall on
+screen and the alley walls on both sides fall inside the frame - the boom is twice as long.
+
+**`tools/repo/rat_watch.py`** — the commit watch on `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled`. Its state
+(`tools/repo/rat_watch.state`) is the commit last reviewed (`994aeb2063`, 2026-12-18). The script prints only
+commits touching the rat files our ported fragments come from (`PORTS`: `gta2_state.c` SPRINT/JUMP ASSIST,
+`gta2_saveany.c`, `gta2_gameplay.c` GORE, `gta2_bloodtracks.c`, `gta2_footprints.c`, `gta2_manual.c` camera,
+`gta2_options.*`/`gta2_menu.c` labels, the `docs/re/` + `docs/stick_feel.md` reference docs) and inside them only
+the hunks whose changed lines hit the fragment's keywords; it names our file for every hit, lists brand-new files in
+the rat repo (a fragment may have moved there) and has `--check` (exit 1 when something relevant changed), `--plan`
+(also the files of the not-yet-ported items P1.5, P1.6, P2.x with `--strict`), `--list`, `--update` and `--clone`
+(git, no API - offline or when the anonymous API limit is spent). Works over the GitHub API (`GITHUB_TOKEN` when
+set) and over a local clone. Tested on base `0ad87b1` (5 commits, 1 relevant: `gta2_bloodtracks.c` parallel-wheel
+tracks and `gta2_gameplay.c` node-pool, `gta2_menu.c` menu styles) in both modes, and `--update` writes the state.
