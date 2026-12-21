@@ -295,6 +295,7 @@ bool InPool(const BloodPool& p, f64 age, f32 x, f32 y)
     return tx >= 0 && tx < pIndex->mWidth && ty >= 0 && ty < pIndex->mHeight && pIndex->mpData[ty * 256 + tx] != 0;
 }
 
+// // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): blood tracks: the hash of a hit's track length comes before LayTracks
 u32 Hash(u32 a, u32 b);
 
 // The car's wheels that rolled over a pool since the last frame start a track, and those with track left lay a mark
@@ -306,6 +307,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
     bool nearPool = false;
     for (s32 i = 0; i < kMaxPools && !nearPool; i++)
     {
+        // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): LONGER BLOOD: the pool lives as long as its particle does
         nearPool = now - sPools[i].mBorn < PoolSeconds() && fabsf(sPools[i].mX - cx) < 2.0f && fabsf(sPools[i].mY - cy) < 2.0f;
     }
     Tyres* pT = NULL;
@@ -360,6 +362,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
         for (s32 i = 0; i < kMaxPools; i++)
         {
             const f64 age = now - sPools[i].mBorn;
+            // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): LONGER BLOOD: the pool's own life (PoolSeconds)
             if (age >= PoolSeconds() || fabsf(sPools[i].mX - wx[w]) > 1.0f + fabsf(dx) || fabsf(sPools[i].mY - wy[w]) > 1.0f + fabsf(dy))
             {
                 continue;
@@ -412,6 +415,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
             m.mZ = z;
             sLayersUsed |= 1u << Layer(z);
             m.mAngle = atan2f(dy, dx);
+            // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the mark's drying frame against the track's own length (mLen)
             const s32 frame = 1 + static_cast<s32>((pT->mLen[w] - pT->mLeft[w]) * 3 / pT->mLen[w]);
             m.mFrame = frame < 1 ? 1 : (frame > 3 ? 3 : frame);
             m.mBorn = now;
@@ -661,6 +665,7 @@ void Clean(Car* pCar)
     }
 }
 
+// // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): z for GORE's BIGGER POOLS on the pool's layer
 void Pool(Fix16 x, Fix16 y, Fix16 z)
 {
     if (gPortNoDraw)
@@ -671,6 +676,7 @@ void Pool(Fix16 x, Fix16 y, Fix16 z)
     for (s32 i = 0; i < kMaxPools; i++)
     {
         if (fabsf(sPools[i].mX - x.ToFloat()) < 0.05f && fabsf(sPools[i].mY - y.ToFloat()) < 0.05f &&
+            // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): LONGER BLOOD: the pool's life
             PortFrameLoop::WorldSeconds() - sPools[i].mBorn < PoolSeconds())
         {
             return;
@@ -680,6 +686,7 @@ void Pool(Fix16 x, Fix16 y, Fix16 z)
     sNextPool = (sNextPool + 1) % kMaxPools;
     p.mX = x.ToFloat();
     p.mY = y.ToFloat();
+    // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pool's raw Fix16 place and z (BIGGER POOLS' chosen pools, its layer)
     p.mX16 = x.mValue;
     p.mY16 = y.mValue;
     p.mZ = z.ToFloat();
@@ -720,6 +727,7 @@ void Feet(Sprite* pSprite)
     for (s32 i = 0; i < kMaxPools && !wet; i++)
     {
         const f64 age = now - sPools[i].mBorn;
+        // // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): LONGER BLOOD: the pool's life (PoolSeconds)
         for (s32 k = 0; k < 5 && !wet && age < PoolSeconds() && fabsf(sPools[i].mX - x) < 0.5f && fabsf(sPools[i].mY - y) < 0.5f; k++)
         {
             wet = InPool(sPools[i], age, px[k], py[k]);

@@ -1655,6 +1655,7 @@ void GetLayout(Layout* pLayout)
         {
             if (i)
             {
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): on a pause options page BACK keeps the line step
                 y += (pItems[i].mGap ? (pauseOptions ? step : gapStep) : step) + Height(pItems[i - 1], step) - step;
             }
             y += pItems[i].mTitle ? kTitleStep + (i ? step / 2 : 0) : 0;
