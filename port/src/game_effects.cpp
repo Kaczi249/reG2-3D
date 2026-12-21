@@ -4,6 +4,8 @@
 #include "gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's wisps (port/src/weather.cpp)
 #include "weather.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' marks and debris (port/src/blastextras.cpp)
+#include "blastextras.hpp"
 #include "fire_smoke.hpp"
 #include "gun_fx.hpp"
 #include "heat_haze.hpp"
@@ -20,8 +22,9 @@ void EndGame()
     PortHeatHaze::Reset();
     PortLights::Reset();
     PortBloodEffects::Reset();
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's kept bodies and stains, WEATHER's wisps
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's kept bodies and stains, WEATHER's wisps, EXPLOSION EXTRAS
     PortGore::Reset();
     PortWeather::Reset();
+    PortBlastExtras::Reset();
 }
 } // namespace PortEffects

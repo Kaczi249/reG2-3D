@@ -15251,3 +15251,50 @@ none got worse (059 −72, 060 −29, and the rest unchanged). `carcheck.py` 83 
 `--symmetry` 1 469/520 707 (0.28 %); `--doors` 1 car (the Schmidt canopy); `test_build_car.py` passes on 059, 036,
 069, 003, 041; `frame3d.cpp` compiles.
 
+## Turn 449 — EXPLOSION EXTRAS: scorch marks, debris off a car that blows up, and the blasts in the weather's fog
+
+The user: "okej, kontynuuj" (`PLAN-GTA2-RECOMPILED.md` P1.6, first part). New module `port/src/blastextras.{hpp,cpp}`
+(the rat port's `gta2_blast.c` pictures; the game's own code touched only in `MapRenderer::Draw` — two marked calls
+next to FIRE SMOKE's — and `PortEffects::EndGame`):
+
+- **The blasts**: the explosion pools are scanned each frame (`gExplosionPool_7A8` 40 slots + `gExplosionPool_3D4`
+  20) for the fireball types (`small_18`, `item_19`, `large_20`, `no_ring_32`, `small_33`), new ones told by the
+  slot's `mId`. An explosion the game attaches to a car (`Car::EmitExplosion` creates it at `(0, 0)` and the
+  attachment carries it onto the car) is read a few frames later, so its place is the car's and not the origin.
+  The blast is kept 4 s (120 ticks) and handed to the weather: `PortBlastExtras::RecentBlasts` gives x, y, z, age
+  and an id.
+- **SCORCH MARKS** (registry `port_scorch_marks`, default on): where a blast went off a Dark soot patch (radius
+  0.75–1.15 blocks, two procedural 64×64 variants, frayed streaks) fades in over 20 ticks, stays a minute (60 s)
+  and fades over 20 s; 24 at most, the oldest dropped. Top-down: one quad of our own 128×64 soot atlas through
+  `port_DrawParticles`' new slot 3 (its `kNumParticleTextures` 3 → 5), drawn in the map's layer loop with the
+  smoke (sorted by z, so the blocks drawn next hide it as they hide the sprites) and lit like the world. 3D: the
+  renderer's own lumpy smoke quad laid flat (`AddEffect` slot 0, `flat`), depth tested.
+- **DEBRIS** (registry `port_debris`: 0 OFF, 1 FEW, 2 MANY; default FEW): the cars whose `IsMaxDamage()` turns on
+  are the wreck events (a car already a wreck at the level's start is not a blast — the first update only primes).
+  A wreck throws 6–8 pieces (FEW) or 12–16 (MANY) off the car's body — random sizes (mostly splinters, occasionally
+  a panel), 55 % in the car's own paint (the mean colour of its sprite's brighter texels, read through the
+  texture's own palette so a remapped taxi or police car gives the colour it is drawn in) and the rest dark metal,
+  35 % glowing at first (an additive orange quad over them, and embers trailing while they are in the air). They
+  fly, spin, bounce twice, lie 30 s and fade over 5 s; the rat port's numbers per 1/30 s tick. Top-down: our
+  8-shape 16×16 shard atlas + a soft dot for embers, `port_DrawParticles` slot 4 (alpha for the shards, additive
+  for the hot glow and the embers). 3D: the renderer's casing-shaped billboard (slot 5, the piece's colour, `flat`
+  once it lies), the spark dot (slot 2) for embers.
+- **The fog** (`port/src/weather.cpp`): a new blast throws the wisps within 7 blocks out and they drift back on
+  the rat port's spring; a wisp near a burning fire (x, y, z, reach, strength from `PortFireSmoke::Haze`, the fire
+  smoke's own emitters) or a fresh blast (1.5 s) turns toward a glowing orange and thins over a fire's heat, as
+  `gta2_fog.c` has it. Both views.
+- **Test switches**: `REG2_3D_BLASTDBG=1` logs the blasts, scorch marks, wreck debris (pieces, paint, extent) and
+  the quad counts; `REG2_3D_TESTBLAST=<frame>:scorch|debris|blast|wreck` fires on that frame of the world draw and
+  every 600 after it (`wreck` blows up the nearest car the game's own way — `Car::HandleCarExplosion(item_19)` —
+  a real blast, its scorch mark and the wreck's debris).
+
+**Measured** (hidden run `/tmp/reg2_sa`, 2560×1440): a wrecked car at 50.50,96.03 → blast at the car's place (not
+0,0), scorch radius 0.76 blocks, 7 pieces `paint 56888b extent 0.39`; a TPP screenshot of the same blast shows the
+debris arcs; in 2D the soot patch sits under the player and the pieces lie brown-red; `port_weather=1` ALWAYS
+THICK: the log shows wisps at 53.8,95.6 with glow 0.21 near the blast and 0.53 / heat 0.44 over the burning wreck
+(fires 4). 144 fps with the fog on, no crash in either view. `port_debris = 1`, `port_scorch_marks = 1` written to
+the registry on first run.
+
+Not done from P1.6: the blast cloud styles (mushroom / plume / column / random — FIRE SMOKE's one plume stands),
+the per-stage chance for a burning car's smoke, the neon-sign heuristic and the 32-lights note, and the menu rows
+(the settings are registry-only until the parallel MOUSE AIM change in `settings.*`/`menu.cpp` is committed).

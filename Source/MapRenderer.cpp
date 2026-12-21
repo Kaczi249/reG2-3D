@@ -7,6 +7,8 @@
 #include "../port/src/fire_smoke.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog in the top-down view (port/src/weather.cpp)
 #include "../port/src/weather.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris (port/src/blastextras.cpp)
+#include "../port/src/blastextras.hpp"
 #include "../port/src/gun_fx.hpp"
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/lights.hpp"
@@ -3634,6 +3636,8 @@ void MapRenderer::Draw()
 #if defined(GTA2_PORT)
             // Port: FIRE SMOKE at this height, with the sprites, so that the blocks drawn next hide it as they do them.
             PortFireSmoke::DrawLayer(zLayer);
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris at this height
+            PortBlastExtras::DrawLayer(zLayer);
 #endif
         }
 
@@ -3800,6 +3804,8 @@ void MapRenderer::Draw()
     gSpriteRenderer->Draw(7);    // draw all sprites on the highest layer
 #if defined(GTA2_PORT)
     PortFireSmoke::DrawLayer(7);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' scorch marks and debris at this height
+    PortBlastExtras::DrawLayer(7);
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's veil and wisps over the map, under the HUD
     PortWeather::DrawTopDown();
 #endif

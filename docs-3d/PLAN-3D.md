@@ -740,4 +740,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 448: doors — `ReadCarDoors` sub-frame progress (mFrameDelay) + per-car easing + the pre-closing states open;
   `--doors` audit (panel vs its glass); cab-box door glass clamped to the door, one-box panes cut at door edges,
   `door_interior(width_at=…)` leaning with the flank; fleet 1 040 → 939 (car_059 72 → 0).
-
+- 449: P1.6 (part 1) EXPLOSION EXTRAS — new `port/src/blastextras.cpp`: blast tracking from the explosion pools
+  (place read once the game's attachment put it there), SCORCH MARKS (2 procedural soot variants, slot 3 of
+  `port_DrawParticles`, flat smoke quad in 3D), DEBRIS off a car that blows up (paint sampled from its sprite,
+  shard atlas slot 4, casing billboards in 3D, bouncing, lying 30 s), embers; WEATHER's wisps pushed by blasts and
+  lit / thinned by fires (`PortFireSmoke::Haze`); registry `port_scorch_marks`, `port_debris`; 144 fps.

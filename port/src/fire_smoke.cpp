@@ -740,6 +740,26 @@ void Reset()
     sSmokeSource = NULL;
 }
 
+s32 Haze(f32 (*pOut)[5], s32 max)
+{
+    s32 n = 0;
+    for (s32 i = 0; i < sNumEmitters && n < max; i++)
+    {
+        const Emitter& e = sEmitters[i];
+        if (!e.mSeen || e.mTarget <= 0.0f || !e.mpKind || e.mpKind == &kBlast)
+        {
+            continue;
+        }
+        pOut[n][0] = e.mX;
+        pOut[n][1] = e.mY;
+        pOut[n][2] = e.mZ;
+        pOut[n][3] = 0.15f + 1.4f * e.mpKind->mSpread;
+        pOut[n][4] = e.mLevel;
+        n++;
+    }
+    return n;
+}
+
 void DrawLayer(s32 layer)
 {
     static bool sEmberTexture;

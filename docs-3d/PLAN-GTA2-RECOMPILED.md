@@ -165,6 +165,15 @@ files.
 - **Lands in:** `port/src/fire_smoke.cpp`, `shot_flash.cpp`, `lights.cpp`, `Source/3D/frame3d.cpp` (3D billboards
   and ground decals), `Source/3D/shader` fog push, settings/menu.
 - **Effort:** M. **Risk:** low–medium (performance at night; measure like turn 242).
+- **Status (turn 449): the blast pictures are done** in `port/src/blastextras.{hpp,cpp}`: the blasts found in the
+  explosion pools (their place read once an attached explosion has been carried onto its car), SCORCH MARKS (soot
+  atlas, top-down through `port_DrawParticles` slot 3 and a flat effect quad in 3D, a minute then fading), DEBRIS
+  OFF / FEW / MANY (car paint sampled from its own sprite palette, shards + embers, bouncing and lying 30 s; the
+  casing billboard in 3D), and the blasts / fires in the fog (`PortFireSmoke::Haze`, blasts push the weather's
+  wisps and light them orange, fires light and thin them). Settings are registry keys (`port_scorch_marks`,
+  `port_debris`) for now — the menu rows wait for the ADVANCED page's own edit to settle. Not done: the blast
+  cloud shapes (mushroom / plume / column / random), the per-stage smoke chance of a burning car, the neon-sign
+  heuristic and the 32-lights-per-polygon note.
 
 ### P2 — medium / large features
 

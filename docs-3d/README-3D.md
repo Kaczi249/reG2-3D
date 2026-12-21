@@ -120,6 +120,29 @@ bake crashed when called from the frame between `BootGame` and the first game fr
 `data\GTAudio\m.wav` (the console's main-menu track) is played by the game itself when it is present: the frontend
 opens `d.wav` on first entry and `m.wav` on returning from a game, falling back to `d.wav` when it is missing.
 
+### MOUSE AIM with CLASSIC controls (turn 449, `PLAN-GTA2-FRONTEND-FIX.md` P1.1)
+
+The plugin's `MouseControlledHeading` is its own option here: **MOUSE AIM** in OPTIONS → CONTROLS, right under CONTROLS
+(registry `port_mouse_aim`, **off by default**). With CONTROLS = **CLASSIC** the player on foot in the 2D top-down view
+turns to the mouse pointer and fires toward it, as TWIN STICK's mouse aim does, while his walk stays the original's:
+the forward and backward keys walk along his facing and the turn keys still turn him at the original's speed for as
+long as they are held (the pointer takes him over again when they are released). The crosshair (CROSSHAIR on) is drawn
+at the pointer and the window is grabbed while he aims, as under TWIN STICK.
+
+Where it does nothing: CONTROLS = TWIN STICK (the mouse aims there already; the row is greyed and reads
+`NEEDS CLASSIC`), the 3D view (its aim is the camera's), a car (the original's driving and roof gun), a network game or
+a replay, and any time a gamepad is the device that gave the last input (`sMouse` from `port_TwinStickInput`).
+
+`port/src/twin_stick.cpp`: `ClassicPed()` is the player the pointer turns (on foot in the 2D view, CLASSIC controls,
+MOUSE AIM on, `ControlledPed()` — single player, not a replay, controls not disabled);
+`ClassicMouseAim()` runs from `PedControls` whenever the ped is not the TWIN STICK one: it reads the mouse, `Aim()`
+takes the aim from the pointer, and the rotation is written straight to `Char::mRotation` — not through `mTurnSpeed`,
+which the original's turn keys build their ramp in and a value from the pointer would have slammed that ramp against
+its limit. A jump turns as the original's jump turn keys do there (`kJumpTurnAccel`, `kMaxJumpTurn`), a stand at a car
+to get in (`GoingToEnterCar`) does not turn. `AimFrom()` falls back to `ClassicPed()` (reticle at the pointer,
+`port_TwinStickAims`) and `FreeAim()` includes it, so the machine guns fire along the facing rather than on the
+original's lock on a nearby ped, exactly as TWIN STICK does.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world
@@ -1903,7 +1926,9 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|auto` | weather: sun, fog, sky (auto switches every 3 min) |
 | `REG2_3D_FOG=0..3` | test: fixes the WEATHER's fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port |
-| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength and, in 3D, the weather preset and fog scale it set |
+| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength and, in 3D, the weather preset and fog scale it set; the wisps' glow and heat near fires and blasts |
+| `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
+| `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4014,6 +4039,29 @@ GRAPHICS keeps PRESET, PIXEL LIGHTING, SHADOWS, SHADERS, RENDERER, CAR HEADLIGHT
 group; GAME keeps LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, the SAVES and TIME OF DAY groups
 and 3D VIEW. Registry keys are unchanged (PRESET still drives BLOOM, AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS
 and BLOOD EFFECTS wherever they are shown); the group title EFFECTS is `r2_390` and ADVANCED `r2_389`.
+
+### EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, and the blasts in the fog (turn 449, `PLAN-GTA2-RECOMPILED.md` P1.6)
+
+New module `port/src/blastextras.{hpp,cpp}` (the rat port's `gta2_blast.c`, pictures only; its settings are registry
+keys for now — the menu rows arrive with the ADVANCED page's next edit):
+
+- **SCORCH MARKS** — `port_scorch_marks` (default 1): a dark soot patch where a blast went off, 0.75–1.15 blocks
+  across (two procedural variants), fading in over 0.7 s, full for a minute, then gone over 20 s; 24 at most.
+  Top-down: drawn with the smoke in the map's layer loop (our 128×64 soot atlas, `port_DrawParticles` slot 3), lit
+  as the world; 3D: the renderer's soft smoke quad laid flat on the ground.
+- **DEBRIS** — `port_debris` (0 OFF, 1 FEW, 2 MANY; default 1): a car whose damage reaches 32001 (it blew up)
+  throws 6–8 (FEW) or 12–16 (MANY) pieces off its body: mostly small splinters, now and then a panel; 55 % in the
+  car's own paint (the mean colour of its sprite's brighter texels, through the texture's own palette, so a
+  remapped taxi or police car keeps its colour), the rest dark metal; 35 % glow at first (an additive orange quad
+  and a trail of embers). They fly, spin, bounce twice, lie 30 s, fade over 5 s. Top-down: an 8-shape shard atlas
+  and a soft ember dot (`port_DrawParticles` slot 4); 3D: the casing-shaped billboard (slot 5, the piece's colour,
+  flat once it lies) and the spark dot (slot 2) for the embers.
+- **In the fog** (`port/src/weather.cpp`): a new blast pushes the wisps within 7 blocks out and they drift back on
+  a spring; a wisp near a burning fire or a fresh blast (1.5 s) takes a glowing orange and thins over a fire's
+  heat (the fires come from `PortFireSmoke::Haze`, the fire smoke's own emitters).
+- **Test switches**: `REG2_3D_BLASTDBG=1` logs the blasts, scorch marks, wreck debris and quad counts;
+  `REG2_3D_TESTBLAST=<frame>:scorch|debris|blast|wreck` fires on that frame of the world draw and every 600 after
+  it (`wreck` blows up the nearest car the game's own way: a real blast, its scorch mark and the wreck's debris).
 
 ## Watching the upstream repos (`tools/repo/rat_watch.py`)
 

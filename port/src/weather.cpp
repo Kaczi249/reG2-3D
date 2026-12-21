@@ -11,6 +11,8 @@
 #include "gbh_graphics.hpp"
 #include "gtx_0x106C.hpp"
 #include "net_hooks.hpp"
+#include "blastextras.hpp"
+#include "fire_smoke.hpp"
 #include "settings.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
@@ -307,12 +309,14 @@ const s32 kAtlasSlot = 63;
 struct Wisp
 {
     f32 mX, mY, mZ, mSize, mRot, mVRot, mVx, mVy;
+    f32 mOx, mOy, mOvx, mOvy; // pushed by a blast: the offset and its speed, back to 0 (the rat port's fog)
     f32 mAge, mLife; // seconds
     u8 mPic;
 };
 
 Wisp sWisps[kMaxWisps];
 s32 sNumWisps;
+u32 sPushedId; // the last blast the wisps have been pushed by (the rat port's fog)
 f32 sAspect[kNumPics]; // height / width, the sprite's own
 u32 sAtlas[kAtlasW * kAtlasH];
 u32 sAtlasVersion;
@@ -501,6 +505,7 @@ void SpawnWisp(Wisp& p, f32 x0, f32 y0, f32 x1, f32 y1, f32 ground, f32 camZ, bo
     p.mLife = 20.0f + 30.0f * Rnd();
     p.mAge = anywhere ? Rnd() * p.mLife : 0.0f;
     p.mPic = static_cast<u8>(Rnd() * (kNumPics - 0.01f));
+    p.mOx = p.mOy = p.mOvx = p.mOvy = 0.0f;
 }
 
 // Moves the wisps of the view (its footprint on the ground, the ground's height, the camera's height) and lets it
@@ -530,6 +535,39 @@ void AdvanceWisps(f32 x0, f32 y0, f32 x1, f32 y1, f32 ground, f32 camZ, s32 want
     {
         sNumWisps = want;
     }
+    // A new blast throws the wisps within seven blocks out, and they drift back (the rat port's fog: a spring).
+    f32 blasts[16][5];
+    const s32 numBlasts = PortBlastExtras::RecentBlasts(blasts, 16);
+    for (s32 b = 0; b < numBlasts; b++)
+    {
+        const u32 id = static_cast<u32>(blasts[b][4]);
+        if (id <= sPushedId)
+        {
+            continue;
+        }
+        if (id > sPushedId)
+        {
+            sPushedId = id;
+        }
+        for (s32 i = 0; i < sNumWisps; i++)
+        {
+            Wisp& p = sWisps[i];
+            const f32 dx = p.mX + p.mOx - blasts[b][0], dy = p.mY + p.mOy - blasts[b][1];
+            const f32 d = sqrtf(dx * dx + dy * dy);
+            if (d > 7.0f)
+            {
+                continue;
+            }
+            const f32 k = 0.22f * (1.0f - d / 7.0f) / (d > 0.3f ? d : 0.3f);
+            p.mOvx += dx * k;
+            p.mOvy += dy * k;
+        }
+    }
+    // The push's spring, in the rat port's ticks (30 a second): fast out, slowed, pulled back over a few seconds.
+    s32 pushSteps = static_cast<s32>(dtf * 30.0f + 0.5f);
+    pushSteps = pushSteps < 1 ? 1 : (pushSteps > 8 ? 8 : pushSteps);
+    const f32 pushH = dtf * 30.0f / static_cast<f32>(pushSteps);
+    const f32 pushDamp = powf(0.88f, pushH);
     for (s32 i = 0; i < sNumWisps; i++)
     {
         Wisp& p = sWisps[i];
@@ -537,6 +575,13 @@ void AdvanceWisps(f32 x0, f32 y0, f32 x1, f32 y1, f32 ground, f32 camZ, s32 want
         p.mY += p.mVy * dtf;
         p.mRot += p.mVRot * dtf;
         p.mAge += dtf;
+        for (s32 k = 0; k < pushSteps; k++)
+        {
+            p.mOx += p.mOvx * pushH;
+            p.mOy += p.mOvy * pushH;
+            p.mOvx = p.mOvx * pushDamp - p.mOx * 0.004f * pushH;
+            p.mOvy = p.mOvy * pushDamp - p.mOy * 0.004f * pushH;
+        }
         if (p.mAge >= p.mLife || p.mX < x0 || p.mX > x1 || p.mY < y0 || p.mY > y1)
         {
             SpawnWisp(p, x0, y0, x1, y1, ground, camZ, p.mAge < p.mLife);
@@ -573,6 +618,52 @@ void FogColour(f32* pCol)
     pCol[2] = 0.86f * lit;
 }
 
+// A wisp's share of the fires' and blasts' light (toward orange) and of the fires' heat (thinning it), as the rat
+// port's fog has it: the burning fires from FIRE SMOKE's emitters, the blasts from EXPLOSION EXTRAS.
+void Warmth(f32 x, f32 y, f32* pGlow, f32* pHeat)
+{
+    f32 glow = 0.0f, heat = 0.0f;
+    f32 fires[24][5];
+    const s32 numFires = PortFireSmoke::Haze(fires, 24);
+    for (s32 k = 0; k < numFires; k++)
+    {
+        const f32 dx = x - fires[k][0], dy = y - fires[k][1], d = sqrtf(dx * dx + dy * dy);
+        const f32 reach = fires[k][3] + 3.0f, s = fires[k][4] > 1.0f ? 1.0f : fires[k][4];
+        if (d < reach)
+        {
+            const f32 w = (1.0f - d / reach) * s;
+            glow += 0.55f * w;
+            heat += 0.5f * w;
+        }
+    }
+    f32 blasts[16][5];
+    const s32 numBlasts = PortBlastExtras::RecentBlasts(blasts, 16);
+    for (s32 k = 0; k < numBlasts; k++)
+    {
+        const f32 age = blasts[k][3];
+        if (age > 1.5f)
+        {
+            continue; // a blast's flash, a second and a half
+        }
+        const f32 dx = x - blasts[k][0], dy = y - blasts[k][1], d = sqrtf(dx * dx + dy * dy);
+        if (d < 8.0f)
+        {
+            glow += (1.0f - age / 1.5f) * (1.0f - d / 8.0f);
+        }
+    }
+    *pGlow = glow > 0.8f ? 0.8f : glow;
+    *pHeat = heat > 0.6f ? 0.6f : heat;
+    if (Debug() && (*pGlow > 0.1f || *pHeat > 0.1f))
+    {
+        static s32 sLogged;
+        if ((sLogged++ % 90) == 0)
+        {
+            fprintf(stderr, "[weather] wisp at %.1f,%.1f: glow %.2f heat %.2f (fires %d blasts %d)\n", x, y, *pGlow, *pHeat,
+                    numFires, numBlasts);
+        }
+    }
+}
+
 // A wisp's fade: in over the first fifth of its life, out over the last quarter.
 f32 WispFade(const Wisp& p)
 {
@@ -598,6 +689,7 @@ void Start()
     sMode = -1;
     sNightFog = -1;
     sNumWisps = 0;
+    sPushedId = 0;
     static const char sSeedAnchor = 0;
     sRng = (static_cast<u32>(reinterpret_cast<uintptr_t>(&sSeedAnchor)) * 2654435761u) ^
                (static_cast<u32>(PortFrameLoop::StepCount()) * 40503u) |
@@ -607,6 +699,7 @@ void Start()
 void Reset()
 {
     sNumWisps = 0;
+    sPushedId = 0;
     sDensity = -1.0f;
 }
 
@@ -791,12 +884,24 @@ void DrawTopDown()
             {
                 continue;
             }
-            const u32 a = static_cast<u32>(ClampF(alpha * WispFade(p), 0.0f, 1.0f) * 255.0f);
+            const f32 wispX = p.mX + p.mOx, wispY = p.mY + p.mOy;
+            f32 glow = 0.0f, heat = 0.0f;
+            Warmth(wispX, wispY, &glow, &heat);
+            const u32 a = static_cast<u32>(ClampF(alpha * WispFade(p) * (1.0f - heat), 0.0f, 1.0f) * 255.0f);
             if (a == 0)
             {
                 continue;
             }
-            const u32 col = Rgba(fogR, fogG, fogB, a);
+            // Near a fire or a blast the grey haze takes a glowing orange, whatever the world's light.
+            f32 fr = fog[0], fg = fog[1], fb = fog[2];
+            if (glow > 0.0f)
+            {
+                fr += (1.00f - fr) * glow;
+                fg += (0.55f - fg) * glow;
+                fb += (0.22f - fb) * glow;
+            }
+            const u32 col = Rgba(static_cast<u32>(fr * 255.0f), static_cast<u32>(fg * 255.0f),
+                                 static_cast<u32>(fb * 255.0f), a);
             // Smaller than the 3D view's (Add3D): the top-down view shows a dozen cells, a wisp has to be a patch
             // of haze in it, not half the screen.
             const f32 sw = p.mSize * 0.80f, sh = sw * sAspect[p.mPic];
@@ -808,7 +913,7 @@ void DrawTopDown()
             {
                 const f32 lx = (c == 1 || c == 2) ? sw * 0.5f : -sw * 0.5f;
                 const f32 ly = (c >= 2) ? sh * 0.5f : -sh * 0.5f;
-                const f32 wx = p.mX + lx * cs - ly * sn, wy = p.mY + lx * sn + ly * cs;
+                const f32 wx = wispX + lx * cs - ly * sn, wy = wispY + lx * sn + ly * cs;
                 sx[c] = scale * (wx - camX) * rhw + cx;
                 sy[c] = scale * (wy - camY) * rhw + cy;
                 su[c] = cu0 + ((c == 1 || c == 2) ? cellU : 0.0f);
@@ -896,7 +1001,10 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
     for (s32 i = 0; i < sNumWisps; i++)
     {
         const Wisp& p = sWisps[i];
-        const f32 a = ClampF(alpha * WispFade(p) * 0.40f, 0.0f, 1.0f);
+        const f32 wispX = p.mX + p.mOx, wispY = p.mY + p.mOy;
+        f32 glow = 0.0f, heat = 0.0f;
+        Warmth(wispX, wispY, &glow, &heat);
+        const f32 a = ClampF(alpha * WispFade(p) * (1.0f - heat) * 0.40f, 0.0f, 1.0f);
         if (a < 0.004f)
         {
             continue;
@@ -904,8 +1012,15 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
         // Big soft volumes around the character (the smoke puff's soft billboard, slot 0), low alpha so they add
         // up into air rather than cloth: the layer the shader's height fog cannot draw by itself.
         const f32 size = p.mSize * 2.2f;
-        const f32 col[4] = {fog[0], fog[1], fog[2], a};
-        PortModels3DDraw::AddEffect(0, p.mX, p.mY, p.mZ, size, size, p.mRot, col, false);
+        f32 fr = fog[0], fg = fog[1], fb = fog[2];
+        if (glow > 0.0f)
+        {
+            fr += (1.00f - fr) * glow;
+            fg += (0.55f - fg) * glow;
+            fb += (0.22f - fb) * glow;
+        }
+        const f32 col[4] = {fr, fg, fb, a};
+        PortModels3DDraw::AddEffect(0, wispX, wispY, p.mZ, size, size, p.mRot, col, false);
     }
 #else
     (void)pEye;
