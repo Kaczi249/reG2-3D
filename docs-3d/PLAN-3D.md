@@ -933,3 +933,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `BODY_LAYOUT` global and `bake_plan_uv` gives a top face outside the roof plate the `roof` region on a `onebox`
   body (0 plan faces on all 19 one-box cars; the Van's rear roof uv 0.151..0.599/0.049..0.077 → 0.950/0.875); 14
   models rebuilt, geometry and triangle counts unchanged.
+- 486: top-down view on the OPENGL 3D pipeline — `sTopDown3D` (`frame3d.cpp` `PollToggle`) makes the top-down frame
+  the GL 3D passes from the game's own top-down camera with the game's sprites as billboards instead of the models
+  (same lighting/shadow/post as the 3D view; Vulkan top-down unchanged via `sVkTopDown`), classic 2D top-down only
+  with `REG2_3D_TD2D=1` (or as the fallback when the 3D world/pass is not ready).

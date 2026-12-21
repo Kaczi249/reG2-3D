@@ -1817,15 +1817,37 @@ maps, GL 3D view); VULKAN is the independent option. The backend switches read t
 recomputed only when the registry generation moves, so a change in the frontend or the pause menu takes effect on the
 next frame with no reload:
 
-| RENDERER | 3D view (TPP) | top-down shadow maps | CPU world copies (26 MB) |
-|---|---|---|---|
-| OPENGL | the GL 3D passes | the GL depth passes | desktop: kept (a switch to VULKAN needs no level reload); phone: freed after the bake |
-| VULKAN | the Vulkan frame path (`VulkanOnly` skips the GL rasterisation) | `VulkanShadowMaps` (`TopDownShadowsVulkan`) | kept |
+| RENDERER | 3D view (TPP) and top-down view | CPU world copies (26 MB) |
+|---|---|---|
+| OPENGL | the GL 3D passes (top-down: the same pipeline, sprites instead of models — turn 486) | desktop: kept (a switch to VULKAN needs no level reload); phone: freed after the bake |
+| VULKAN | the Vulkan frame path (`VulkanOnly` skips the GL rasterisation; top-down: turn 355, sprites instead of models) | kept |
 
 Switching VULKAN → OPENGL clears `sVkFrameLastOk` (`PumpModelShots`) so the next Vulkan frame — when switching back —
 starts with the GL picture drawn under it. `REG2_3D_VULKAN=0` / `REG2_3D_VULKANFRAME=0` stay measurement overrides of
-the option (`REG2_3D_VULKAN=0` still frees the CPU copies), and `REG2_3D_TDGL=1` still forces the GL top-down shadow
-maps in VULKAN mode.
+the option (`REG2_3D_VULKAN=0` still frees the CPU copies). The top-down view's old 2D frame (the game's own tiles and
+sprites through the 2D shader, the GL depth-pass/Vulkan shadow maps above) is only reached with `REG2_3D_TD2D=1`
+(or when the 3D world/pass is not there to replace it); `REG2_3D_TDGL=1` and `TopDownShadowsVulkan()` belong to that
+classic frame.
+
+**Top-down on the 3D pipeline in OPENGL (turn 486).** In both back-ends the top-down (2D) view is now the 3D render
+from the game's own top-down camera (`CurrentTopDownPose`), with the game's sprites as billboards instead of the 3D
+models (`SpritesInsteadOfModels`), so the top-down and 3D views share one lighting, shadow and post picture:
+
+- `frame3d.cpp` `PollToggle`: a second flag `sTopDown3D = !sTppOn` (off with `REG2_3D_TD2D=1`) next to
+  `sVkTopDown = sTopDown3D && VulkanRenderer()`. The shared top-down decisions read `sTopDown3D` — `HideSprite` (sprites
+  become billboards), `SkipsWorld2D` (the game's tiles are skipped, only while `sWorldBaked && HasGeometry() &&
+  PortPass3D::Ready()`), `TopDownLighting` (returns early: the 3D frame owns the shadow maps), the camera pose
+  (`CameraForward(kTopDownYaw, kTopDownPitch)` from `gViewCamera->mCurPos` at `top.mHeight`, aspect from the game's
+  screen), the sound listener (2D listener stays) and the "reach 46" object loop. `PortPass3D::SetTopDownFrame(sVkTopDown)`
+  stays Vulkan-only: only the Vulkan top-down skips its post pass; the GL top-down runs the full GL frame (world,
+  models/sprites, post, compose) exactly like the 3D view. `TppActive()` stays false — gameplay, controls, HUD and aim
+  remain the 2D ones.
+- No change to the 3D view, the V-key swoop (models still dissolve into sprites at the top-down end, turn 483) or the
+  Vulkan path; the classic 2D top-down is `REG2_3D_TD2D=1`.
+- Measured (hidden, 2560×1440, RX 9070 XT, RENDERER = OPENGL, spawn 44.5,102, modern lighting): the top-down frame is
+  the 3D room with the same shader and shadows as TPP (classic 2D vs new top-down picture MAD 49.9/255), `view tpp`
+  → `view 2d` returns the same top-down 3D picture (MAD 0.37/255, only the clock), 59–84 fps; the Vulkan renderer's
+  top-down frame unchanged (same picture as GL top-down).
 
 **OPENGL top-down at LIGHTING = NOON (turn 366).** The game clears `gLightingDrawFlag` when its LIGHTING option is
 NOON (`Init_FrameRateLightingAndExplodingScores` in `Source/winmain.cpp`), so every tile and sprite is drawn without
@@ -2241,7 +2263,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_LIGHTING=classic|modern` | lighting mode of **both** views (default `modern`: sun, shadows, highlight, water; `classic` = original flat lighting) |
 | `REG2_3D_TDSHADOWVIEW=<1\|2\|3>` | the top-down view shows its numbers instead of the image (without multiplying by the tile artwork): `1` R = sun shape, G = shadow, B = N·L; `2` R = depth stored in the shadow map, G = receiver depth, B = map `v`; `3` world position in the pixel (`x/256, y/256, z/16`, for `tools/audit/suncheck.py`) |
 | `REG2_3D_VKLOG=1` | the Vulkan backend's per-shot log lines (`[vk3d] world shadows: ...`, `[vk3d] world: N draws ...`) — off by default since turn 344 (a log line per shot costs ~7 ms on Windows with stderr redirected); `REG2_3D_VKSHADOWLOG=1` brings back the shadow read-back line |
-| `REG2_3D_TDGL=1` | the top-down view's shadow maps from the original GL depth passes instead of the Vulkan backend (with RENDERER = VULKAN, since turn 343; the GL code stays, only skipped) |
+| `REG2_3D_TD2D=1` | the classic 2D top-down frame (the game's own tiles/sprites through the 2D shader) instead of the 3D-pipeline top-down view (turn 486); also the automatic fallback while the 3D world/pass is not ready |
+| `REG2_3D_TDGL=1` | the classic 2D top-down view's shadow maps from the original GL depth passes instead of the Vulkan backend (with RENDERER = VULKAN, since turn 343; the GL code stays, only skipped) |
 | `REG2_3D_TDSHADOWDUMP=<file.pgm>` | the top-down sun map as the 2D shader samples it, after the Vulkan backend uploaded it (compare with `REG2_3D_SHADOWSHOT` on the `REG2_3D_TDGL=1` path — they are identical) |
 | `REG2_3D_TDSHADOWDBG=1` | what went into the top-down shadow map: box, sun, range, `batches`, how many batches reached the map, how many sprite cards and how many car models (`[tdshadow] … sprites N cars M`) |
 | `REG2_3D_TDNOSPRITES=1` | top-down without sprites in the shadow map (diagnostics: comparison with/without casting sprites) |

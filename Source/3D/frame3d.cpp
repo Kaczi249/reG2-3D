@@ -245,9 +245,12 @@ float sDistanceScale = 1.0f;
 float sChaseSpeed;
 float sChaseHeading;
 bool sTppOn;
-// Turn 355: the 2D (top-down) view rendered by the Vulkan 3D pipeline — the world pass from the game's own top-down
-// camera (CurrentTopDownPose) with the game's sprites as billboards instead of the 3D models. On while RENDERER is
-// VULKAN and the view is the top-down one; the gameplay, the HUD and TppActive() stay the 2D ones.
+// Turn 486: the top-down (2D) view is drawn by the same 3D pipeline as the 3D view in both back-ends (sTopDown3D) —
+// the world pass from the game's own top-down camera (CurrentTopDownPose) with the game's sprites as billboards
+// instead of the 3D models, so the two views share one lighting, shadow and post picture. sVkTopDown is the Vulkan
+// back-end of that frame (turn 355); RENDERER = OPENGL draws it through the GL 3D passes. On while the view is the
+// top-down one (REG2_3D_TD2D=1 keeps the classic 2D game frame); the gameplay, the HUD and TppActive() stay 2D.
+bool sTopDown3D;
 bool sVkTopDown;
 // The V key's view change dive (BuildCamera's SwoopCamera): 0 the top-down pose, 1 the third-person camera, and
 // which way the clock is running.
@@ -750,6 +753,8 @@ bool PollToggle()
             sView3DOn = PortOptions3D::View3DEnabled() ? 1 : 0;
         }
     }
+    static const bool sSpritesForced = getenv("REG2_3D_SPRITES") != nullptr || getenv("REG2_3D_TOPDOWN3D") != nullptr;
+    static const bool sClassic2D = getenv("REG2_3D_TD2D") != nullptr;
     // REG2_3D_NOKEY leaves the key alone: a scripted run that presses other keys would otherwise switch the view too.
     const bool* pKeys = SDL_GetKeyboardState(nullptr);
     // REG2_3D_VKEYAT=<frame>[,<frame>...]: a scripted press of V on those frames, so a headless run exercises the
@@ -790,17 +795,20 @@ bool PollToggle()
             // The 2D picture just gave way to the 3D models: cover the cut with the veil.
             sVeilAfter = 1.0f;
             LogLine("[render3d] view: behind the back (3D); models %d, sprite stand-ins %d, world %d, pass %d\n",
-                    PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
-                    PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
+                    PortModels3D::Count(), sSpritesForced ? 1 : 0, PortWorld3D::HasGeometry() ? 1 : 0,
+                    PortPass3D::Ready() ? 1 : 0);
         }
     }
     sWasDown = down;
     sTppOn = sView3DOn == 1;
-    // Turn 355: RENDERER = VULKAN draws the top-down view through the same Vulkan pipeline as the 3D view, with the
-    // game's sprites in place of the models; the GL 2D frame is skipped then (SkipsWorld2D, HideSprite).
-    static const bool sSpritesForced = getenv("REG2_3D_SPRITES") != nullptr || getenv("REG2_3D_TOPDOWN3D") != nullptr;
-    sVkTopDown = !sTppOn && PortOptions3D::VulkanRenderer();
-    PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sVkTopDown);
+    // Turn 486: the top-down view is drawn through the same 3D pipeline as the 3D view (RENDERER = OPENGL through the
+    // GL passes, RENDERER = VULKAN through the Vulkan frame, turn 355), with the game's sprites in place of the
+    // models; the game's own 2D frame is skipped then (SkipsWorld2D, HideSprite). REG2_3D_TD2D=1 restores the classic
+    // 2D top-down frame for an A/B.
+    sTopDown3D = !sTppOn && !sClassic2D;
+    sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer();
+    PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sTopDown3D);
+    // Only the Vulkan top-down frame skips the post pass; the GL top-down runs the whole 3D frame like the 3D view.
     PortPass3D::SetTopDownFrame(sVkTopDown);
     // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
     // the other way round and every "the steering is inverted" report was that mirror (see BuildCamera).
@@ -4683,9 +4691,11 @@ bool TppActive()
 bool SkipsWorld2D()
 {
     // The bake's capture reads the tiles the game draws, so it is never skipped; REG2_3D_DRAW2D=1 keeps the 2D
-    // picture for a measurement of what the skip saves (see REG2_3D_PROF in frame_loop.cpp). Turn 355: in the
-    // Vulkan top-down view the Vulkan world pass draws the level, so the game's tiles are skipped there too.
-    return (sTppOn || sVkTopDown) && !PortWorld3D::Capturing() && !getenv("REG2_3D_DRAW2D");
+    // picture for a measurement of what the skip saves (see REG2_3D_PROF in frame_loop.cpp). Turn 355 / 486: the
+    // top-down view is drawn by the 3D pipeline in both back-ends, so the game's tiles are skipped there too — only
+    // while the 3D world and pass are really there to replace them (otherwise the classic 2D frame stays).
+    const bool topDown = sTopDown3D && sWorldBaked && PortWorld3D::HasGeometry() && PortPass3D::Ready();
+    return (sTppOn || topDown) && !PortWorld3D::Capturing() && !getenv("REG2_3D_DRAW2D");
 }
 
 void SetView3D(bool on)
@@ -5357,10 +5367,11 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
 bool HideSprite(void* pSprite)
 {
     const bool tpp = PollToggle();
-    if (!tpp && !sVkTopDown)
+    if (!tpp && !sTopDown3D)
     {
         // Top-down: the game's sprites are the picture. The ones that cast a shadow in its own layer are recorded
-        // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there.
+        // for the sun's shadow map (PortTdSprites), so buildings are not the only casters there. (Turn 486: the
+        // classic 2D frame — REG2_3D_TD2D=1 now that the top-down view is drawn by the 3D pipeline.)
         PortTdSprites::SetCarSpriteShadowLift(0.0f);
         if (PortTdSprites::Capturing() && gGame_0x40 && gGame_0x40->mDrawPlayer && gTextureCache_15D8)
         {
@@ -7553,12 +7564,14 @@ void PresentTpp()
             sSwoop = 0.0f;
             sSwoopDir = 0;
             sView3DOn = 0;
-            // The 3D picture gives way to the 2D frame next frame: the veil fades out over the 2D picture.
+            // The 3D picture gives way next frame to the top-down frame — the same 3D pipeline with the game's
+            // sprites (turn 486), or the classic 2D frame with REG2_3D_TD2D: the veil fades out over it.
             sVeilAfter = 1.0f;
             PortOptions3D::SetView3DEnabled(false);
+            const bool topDownSprites = getenv("REG2_3D_TD2D") == nullptr || getenv("REG2_3D_SPRITES") != nullptr;
             LogLine("[render3d] view: top-down (sprites); models %d, sprite stand-ins %d, world %d, pass %d\n",
-                    PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
-                    PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
+                    PortModels3D::Count(), topDownSprites ? 1 : 0, PortWorld3D::HasGeometry() ? 1 : 0,
+                    PortPass3D::Ready() ? 1 : 0);
         }
     }
     // The veil decays on its own clock instead of the swoop's: it starts at the swap and has to keep running into
@@ -7624,7 +7637,7 @@ void PresentTpp()
                 static_cast<unsigned>(port_AltControlKey(2)), static_cast<unsigned>(port_AltControlKey(3)));
 
     }
-    if ((!sTppOn && !sVkTopDown) || !gGame_0x40)
+    if ((!sTppOn && !sTopDown3D) || !gGame_0x40)
     {
         // The sprites the game has already drawn this frame were hidden for a view that is no longer on: the next
         // frame must not start with this one's instances.
@@ -7811,9 +7824,9 @@ void PresentTpp()
         sDistance = sApiDistance;
     }
     // The test view is a locked camera: straight above the character, north up, and the mouse has nothing to turn.
-    // Turn 355: the Vulkan top-down view takes the same pose, from the game's own camera (sVkTopDown).
+    // Turn 355: the top-down view takes the same pose, from the game's own camera (sTopDown3D, both back-ends).
     const bool topDownAuditEnv = getenv("REG2_3D_TOPDOWN3D") != nullptr;
-    const bool topDown3D = topDownAuditEnv || sVkTopDown;
+    const bool topDown3D = topDownAuditEnv || sTopDown3D;
     sTopDownGamePose = false;
     if (topDown3D)
     {
@@ -8111,7 +8124,7 @@ void PresentTpp()
         camera.mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
         BuildCameraBasis(kTopDownYaw, kTopDownPitch, &camera);
         camera.mTanHalfFov = top.mTanHalfFov;
-        if (sVkTopDown)
+        if (sTopDown3D)
         {
             // Turn 355: the real 2D view puts the eye where the game's own camera is (it follows and leads the
             // player, and stops at the map edge — focus is only the player) and uses the screen's own aspect; the
@@ -8146,7 +8159,7 @@ void PresentTpp()
     // glow turned up only when the sprite layer reached them — the "lights pop in" of a night street. Objects the game
     // has already shaped are drawn here as their own sprite billboards within reach. Nothing is allocated for them:
     // the shape comes from the game's own pool, which is finite and belongs to it.
-    if (!sVkTopDown && gObject_2C_Pool && gTextureCache_15D8)
+    if (!sTopDown3D && gObject_2C_Pool && gTextureCache_15D8)
     {
         const float reach = 46.0f;
         for (Object* pObject = gObject_2C_Pool->GetFirstUsed(); pObject; pObject = pObject->mpNext)
@@ -8193,10 +8206,10 @@ void PresentTpp()
         }
     }
     sSpritesSeen.clear();
-    if (!sVkTopDown)
+    if (!sTopDown3D)
     {
-        // The Vulkan top-down view keeps the game's own (2D) sound listener: the camera above the character would
-        // put the ear nine cells in the air.
+        // The top-down view keeps the game's own (2D) sound listener: the camera above the character would put the
+        // ear nine cells in the air.
         UpdateSound3DMode(true);
         UpdateSoundListener(camera, pPed);
     }
@@ -9173,9 +9186,9 @@ void TopDownLighting()
     }
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's own frames (port/src/loading.cpp) come out of
     // the frontend renderer mid-boot, before the map can be baked: no top-down lighting for them.
-    if (sTppOn || sVkTopDown || !PortLighting::Modern() || !gGame_0x40 || PortLoading::Active())
+    if (sTppOn || sTopDown3D || !PortLighting::Modern() || !gGame_0x40 || PortLoading::Active())
     {
-        // The 3D pass owns the shadow map while it is on (also the Vulkan top-down frame, Turn 355), and in the
+        // The 3D pass owns the shadow map while it is on (also the top-down 3D frame, turns 355 and 486), and in the
         // classic mode nothing lights with it.
         sTopDownShadowValid = false;
         PortModels3DDraw::ClearCarShadows();

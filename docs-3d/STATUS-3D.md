@@ -16879,3 +16879,37 @@ or on the uv itself (above). The rebuilt van was loaded and drawn by the hidden 
 600 998 triangles, 0 failed`). While checking it, five leftover hidden game instances of earlier runs (carsheet
 dumps and the atlas dump, API ports 4599/4631) were still alive — the new instance could not bind 4599 and the API
 commands went to an older one; killed by PID.
+
+
+## Turn 486 — the top-down view on the OPENGL 3D pipeline: the same frame as the 3D view, with the game's sprites
+
+The user: "możesz mi widok top-down przepiąć na opengl (vulkan to inny temat) chodzi o to żeby widok top-down i 3D
+miały identyczny wygląd, tylko że chcę aby top-down opengl korzystał dalej ze spriteów." Turn 355 did exactly this for
+the Vulkan back-end (the 3D render from the game's own top-down camera with the game's sprites as billboards instead
+of the models); OPENGL stayed on the separate 2D game frame (the game's own tiles/sprites through the 2D
+`RenderVerts` shader and the top-down shadow maps from `TopDownLighting`). Now OPENGL draws the top-down view through
+the same GL 3D passes as the 3D view, so both views share the lighting, shadows, AO, water and post shader.
+
+- **`Source/3D/frame3d.cpp` `PollToggle`**: `sTopDown3D = !sTppOn` (off with `REG2_3D_TD2D=1`, the classic 2D
+  frame), `sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer()`; `SetSpritesInsteadOfModels(sSpritesForced ||
+  sTopDown3D)` makes all bodies, vehicles and props the game's sprite billboards; `PortPass3D::SetTopDownFrame` stays
+  Vulkan-only (only the Vulkan top-down skips its post pass — the GL top-down runs the whole GL frame, post included,
+  like the 3D view). The shared top-down decisions now read `sTopDown3D`: `HideSprite` (sprites → billboards), the
+  `BuildCamera` top-down pose (`sTopDownGamePose`: `CameraForward(kTopDownYaw, kTopDownPitch)` with the eye from
+  `gViewCamera->mCurPos` at `top.mHeight` and the game screen's aspect), the sound listener (2D listener stays), the
+  "reach 46" object loop, `TopDownLighting` (returns early — the 3D frame owns the shadow maps), `SkipsWorld2D` (the
+  game's tiles are skipped only while `sWorldBaked && PortWorld3D::HasGeometry() && PortPass3D::Ready()`, otherwise
+  the classic 2D frame stays as the fallback) and the `PresentTpp` early return. `TppActive()` stays false: controls,
+  HUD, crosshair, aim and the V-key swoop (turn 483) are unchanged; the landing log line reports the sprite stand-ins
+  of the view it lands in.
+- **Verified** (hidden, 2560×1440, RX 9070 XT, RENDERER = OPENGL, modern lighting, spawn 44.5,102 and `tp 84.5
+  243.4`): start in top-down → `state view=2d renderer=opengl`, the frame is the 3D world from the game's top-down
+  camera with sprite cars/peds/props under the HUD, `[render3d] world baked: 333816 triangles`, no GL errors; `view
+  tpp` then `view 2d` returns the same top-down 3D picture (MAD 0.37/255, only the clock digits) — the classic 2D
+  vs the new top-down frame at the same spot MAD 49.9/255 (the old tile shader vs the 3D shader: the old frame was
+  washed out by the 2D fog/shading); the V key run (`REG2_3D_VKEYAT=2700,2760`) dives 2D → 3D → back to the
+  top-down 3D frame; 59–84 fps (classic 2D 56–132 fps); `REG2_3D_TD2D=1` gives the old 2D top-down frame back (the same
+  classic path: the game's tiles and sprites through the 2D shader); RENDERER = VULKAN top-down unchanged (same
+  picture as the GL top-down; `state renderer=vulkan`). `tools/build3d.sh` built.
+- **Docs**: `docs-3d/README-3D.md` RENDERER table + "Top-down on the 3D pipeline in OPENGL (turn 486)" and the
+  `REG2_3D_TD2D` switch row; `docs-3d/PLAN-3D.md` turn line.
