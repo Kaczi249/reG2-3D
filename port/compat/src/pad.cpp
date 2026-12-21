@@ -41,6 +41,7 @@ const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + 
                                        0};
 const Sint16 kThreshold = 24000;
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT is not a game button, so only SCORES and SPRINT are left out.
 // The bindings that press their keyboard key in game: all but SCORES and the port's own SPRINT.
 bool Presses(int control)
 {

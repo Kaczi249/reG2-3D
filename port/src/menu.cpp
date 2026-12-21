@@ -129,6 +129,7 @@ const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"D
 // radio's, which the pause menu takes (StationKey); SPRINT, the port's own (compat/src/pad.cpp).
 const s32 kScoresControl = 12;
 const s32 kPreviousStationControl = 13;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding the port reads itself
 const s32 kNumControls = 16;
 const s32 kSprintControl = 15;
 // The page's order. SPECIAL 3 does nothing in the game: it keeps its bindings but is not shown. The DirectX build has no
@@ -2557,10 +2558,12 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
     // elsewhere saves (the select path below).
     if ((item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot) && (wheel || leftClicks))
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line lowers/raises the slot, the others change a value.
         // The left arrow lowers, the rest of the line raises.
         const bool lower = wheel ? wheel < 0 : x >= layout.mColumnX[0] - kArrowGap * 2 && x < layout.mColumnX[0] - 2;
         if (item.mKind == kSaveSlot)
         {
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the wheel or the left arrow picks the previous slot, the rest the next one
             if (wheel || lower)
             {
                 PortSaveAny::CycleSlot(lower ? -1 : 1);
@@ -2569,6 +2572,7 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
         }
         else
         {
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the other options change their value
             if (item.mKind == kRadio)
             {
                 return lower ? kPreviousStation : kNextStation;

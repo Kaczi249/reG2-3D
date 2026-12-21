@@ -129,6 +129,7 @@ enum Kind
 // the player's exact spot, power-ups and car as an autosave (port/src/saveany.cpp).
 const s32 kSaveSlots = 10;
 void ManualSlotName(u8 slot, s32 index, char_type* pOut, size_t size);
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): writing one manual slot
 bool SaveManual(u8 slot, s32 index);
 // With plyslotN.svg of a bonus stage and the checkpoint.
 const s32 kMaxSaves = kNumCities * 2 + 2 + kSaveSlots;
