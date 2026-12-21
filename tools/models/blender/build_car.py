@@ -2312,7 +2312,12 @@ def add_windscreen_split(points, radius, material=PAINT):
     straight stick: the screen rakes over as a curve and a straight bar would cut through it at both ends."""
     if skipped("split"):
         return
-    for a, b in zip(points, points[1:]):
+    # The callers put the points 4 mm above the screen; a tube centred there with its own radius went half its
+    # thickness into the glass pane (glass/paint crossings on every split screen, turn 396). Lift it so its bottom
+    # rests on the glass.
+    lift = max(0.0, radius * 1.15 - 0.004)
+    pts = [(x, y + lift, z) for x, y, z in points]
+    for a, b in zip(pts, pts[1:]):
         tube(a, b, radius, material, sides=8, cap=False)
 
 
