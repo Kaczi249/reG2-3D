@@ -52,10 +52,15 @@ GLOVES = 1 << 3
 DUTY_BELT = 1 << 4
 BOOTS = 1 << 5
 CARGO_PANTS = 1 << 6
+HELMET = 1 << 7
 
 
 def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
     """PedWears / the variant filter in models3d_draw.cpp: whether this material is drawn for the instance."""
+    if (outfit & HELMET) and name.startswith("ped_hair_"):
+        return False
+    if "ped_helmet" in name:
+        return bool(outfit & HELMET)
     if name.startswith("ped_hair_"):
         return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
     if name.startswith("ped_beard_"):

@@ -21,6 +21,7 @@ enum PedOutfitBits
     kPedDutyBelt = 1u << 4,       // belt pouches and the drop-leg holster
     kPedBoots = 1u << 5,          // ped_shoes_boot instead of the low shoes
     kPedCargoPants = 1u << 6,     // the bellows pockets on the thighs
+    kPedHelmet = 1u << 7,         // the helmet (police, army): drawn instead of the hair
     // The colours are the look's own (the player: the official render) and not the sprite's sample: the shader
     // keeps them as they are instead of pulling them towards grey the way a sprite's poster colours are.
     kPedAuthoredColours = 1u << 31,

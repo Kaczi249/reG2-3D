@@ -14143,3 +14143,33 @@ worth porting and for a separate plan for it.
   candidates with source files → files in our tree, effort/risk, docs/assets/tools to import, what not to port, phase
   order, licence/attribution notes: MIT code needs a credit header and a copy of their `LICENSE`); Open items item 35
   points to it; `PLAN-3D.md` and the `README-3D.md` docs table updated. No code changed this turn.
+
+## Turn 422 — helmets for the police and army looks, and the vest on them
+
+Asked whether the police and army wear vests and for helmets on them (the game's art shows a helmeted cop).
+
+- **What the looks wore before.** `Source/3D/ped_looks.hpp` gave the four police palettes (body block 316, looks
+  0..3) `kPedDutyBelt | kPedBoots` and the army (4) only `kPedBoots`; the tactical vest (`kPedVest`) was the
+  player's alone. The cop/army sprites (`ped_316` with the `ped_remaps_4` palettes, dumped with `REG2_3D_DUMPATLAS`)
+  are a plain uniform — teal-blue for the police, greens for the army, no plate carrier — so nothing was missing
+  before; now all five looks wear the vest and the helmet (`kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet`,
+  outfit `0xB4`). One line per look in `ped_looks.hpp` if the vest should come off again.
+- **The helmet (`tools/models/blender/build_ped.py`).** A new garment layer, material `ped_helmet`: `helmet()` builds
+  a steel-pot dome from the skull's own sections (the widest of the three faces, as the hair does), 24 angles × 7
+  rows — rim lip at `t = -0.22`, the rim the widest part (`1.19`–`1.23` of the section + 4.6-5.6 mm), the dome
+  `1.19`–`1.32` up to the crown at `+0.0392`, a short peak over the brow (`0.0090·cos(a)**5`, rim rows only) and an
+  under-ring closing the lip to the skull so it is not two skins from below. 360 tris per ped (11206 → **11566**);
+  43 materials; 0 degenerate, 0 inverted.
+- **The renderer (`Source/3D/models3d_draw.hpp/.cpp`).** `kPedHelmet = 1u << 7` (PedOutfitBits); `PedWears` draws
+  `ped_helmet` only with that bit and **skips the hair styles** `ped_hair_0..8` while it is on (their shells — the
+  afro, the beanie, the cap — would come out through the dome; the brows, material `ped_hair`, stay);
+  `PedSlot("ped_helmet")` returns 6, the vest slot, so the helmet is the shirt at 0.45: dark navy on the blue
+  police, dark green on the army. `tools/models/pedpose.py` gained `HELMET = 1 << 7` and the same filter;
+  `tools/models/modelsheet.py` colours `ped_helmet` for previews.
+- **Verified** (rebuilt `reG23D`, three ped GLBs rebuilt, hidden Linux runs): API 4622 `TESTPEDMODEL=316
+  TESTPED=0` — `[testped] remap 0 blue police: outfit 0xb4`; screenshots — blue cop with helmet, vest, duty belt
+  and boots; API 4626 `TESTPED=4` — `[testped] remap 4 army: outfit 0xb4` — green soldier, dark green helmet;
+  `[models3d] 103 models, 592294 triangles, 0 failed`. Player look unchanged (no helmet bit, hair drawn).
+- **Note on the test switch:** `REG2_3D_TESTMODEL` is the addons-index (`ped_316.glb` is 93), not the ped number —
+  a number past the list leaves `pTestModel` null and the test body falls back to block 0; `REG2_3D_TESTPEDMODEL=<number>`
+  picks the ped model by its number (documented line in README-3D.md updated).

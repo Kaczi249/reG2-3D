@@ -39,7 +39,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
             ["ped_seam_f%d" % i for i in range(3)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
-             "ped_shoes_boot", "ped_pants_pocket"]
+             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP) = range(11, 20)
@@ -78,6 +78,7 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_shoes_low": (0.10, 0.09, 0.08),
                  "ped_shoes_boot": (0.09, 0.09, 0.10),
                  "ped_pants_pocket": (0.17, 0.18, 0.20),
+                 "ped_helmet": (0.13, 0.15, 0.18),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)},
                  **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(3)}}
@@ -951,6 +952,61 @@ for side in (1.0, -1.0):
         hair_ring(-0.0040, 1.06),
         hair_ring(+0.0005, 1.04),   # runs up under the hair at the temple, so no strip of skin shows between them
     ], BEARD_FULL, "Head", t0=side * 0.86, t1=side * 1.52, sides=8, crown=False)
+
+# ---- the helmet (the police and army looks) ----------------------------------------------------------------------
+# A steel-pot helmet: a dome from above the brows round the temples and the nape to the crown, standing further off
+# the head than any hair, with a turned rim flaring at its edge and a short peak over the brow. Its own material
+# (ped_helmet) is the look's layer — the renderer draws it only for the looks that wear one and then leaves the hair
+# styles out (models3d_draw.cpp, kPedHelmet) — and its colour is the vest's slot, the shirt in dark leather.
+def helmet(material, sides=24):
+    edge = hairline(0.0128, 0.0052, -0.0030, -0.0110, front_a=0.50, temple_a=0.95, side_a=1.45)
+    top = 0.0392
+    # (t along the dome, section scale, metres off the skull): t < 0 is the rim lip below the edge. A pot helmet is
+    # widest at the rim and rolls in over the crown; the lip stands out further still and the peak (below) only at
+    # the front.
+    rows = ((-0.22, 1.190, 0.0046), (-0.06, 1.230, 0.0056), (0.08, 1.196, 0.0030),
+            (0.28, 1.190, 0.0022), (0.52, 1.206, 0.0022), (0.76, 1.250, 0.0020), (1.00, 1.320, 0.0018))
+    ring_vs, ring_pts = [], []
+    for t, kk, out in rows:
+        pts = []
+        for sidx in range(sides):
+            a = 2.0 * math.pi * sidx / sides
+            y = edge(a) + (top - edge(a)) * max(t, 0.0) + (t * 0.0075 if t < 0.0 else 0.0)
+            hx, hz, zc = skull_at_widest(y)
+            peak = 0.0090 * max(0.0, math.cos(a)) ** 5 * max(0.0, 1.0 - t * 2.5)
+            pts.append(Vector((math.sin(a) * (hx * kk + out), h0 + y - peak * 0.30,
+                               zc - math.cos(a) * (hz * kk + out) - peak)))
+        ring_pts.append(pts)
+        ring_vs.append([vert(gp, "Head") for gp in pts])
+    for r in range(len(rows) - 1):
+        for sidx in range(sides):
+            j = (sidx + 1) % sides
+            quad = [ring_vs[r][sidx], ring_vs[r][j], ring_vs[r + 1][j], ring_vs[r + 1][sidx]]
+            pts = [ring_pts[r][sidx], ring_pts[r][j], ring_pts[r + 1][j], ring_pts[r + 1][sidx]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            zc = skull_at_widest(centre.y - h0)[2]
+            face(quad, material, centre - Vector((0.0, centre.y, zc)))
+    # The rim's underside: a ring closing the lip in to the skull, so the helmet is not two skins with a gap under
+    # the edge when a body is looked at from below.
+    inner = []
+    for sidx in range(sides):
+        a = 2.0 * math.pi * sidx / sides
+        y = edge(a) - 0.0012
+        hx, hz, zc = skull_at_widest(y)
+        inner.append(vert(Vector((math.sin(a) * (hx * 1.02), h0 + y, zc - math.cos(a) * (hz * 1.02))), "Head"))
+    for sidx in range(sides):
+        j = (sidx + 1) % sides
+        face([ring_vs[0][sidx], inner[sidx], inner[j], ring_vs[0][j]], material,
+             Vector((ring_pts[0][sidx].x, -1.0, ring_pts[0][sidx].z)))
+    top_pts = ring_pts[-1]
+    cz = sum(p.z for p in top_pts) / len(top_pts)
+    centre = vert(Vector((0.0, h0 + top + 0.0006, cz)), "Head")
+    for sidx in range(sides):
+        j = (sidx + 1) % sides
+        face([centre, ring_vs[-1][sidx], ring_vs[-1][j]], material, Vector((0.0, 1.0, 0.0)))
+
+
+helmet(MATERIALS.index("ped_helmet"))
 
 # The belt: a band at the waistband, and only just proud of the shirt above it and the trousers below it. Its buckle
 # is the one piece of brass on the figure. The belt itself is the gear colour, not the hair's (the belt used to be

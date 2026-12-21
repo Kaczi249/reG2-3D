@@ -830,14 +830,18 @@ filter `PedWears`):
 | `ped_belt`, `ped_pouch`, `ped_holster`, `ped_gloves` | `ped_belt` always; the rest `kPedDutyBelt` / `kPedGloves` | `gear` (new) |
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` | `shoes` |
 | `ped_pants_pocket` | `kPedCargoPants` | `pants` |
+| `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `vest` (the shirt in dark leather) |
 
 Outfit and palette are chosen by `Source/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
 0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the full set from the render
-(`docs-3d/reference/hero-3d-target.png`) with its palette, police/army = belt/boots, "short sleeve" looks = short
-sleeve. Colours of the other looks are sampled by `ReadPedLook` from frame 0 of the sprite **of its own block**
-(not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets the skin colour (`kPedBareArms`).
-Preview of one solid without the game: `tools/models/render_model.py assets/models/peds/ped_158.glb`, and in the game
-`REG2_3D_TESTMODEL=<ped model index> REG2_3D_TESTPED=<remap>`.
+(`docs-3d/reference/hero-3d-target.png`) with its palette, police (looks 0..3) and army (4) = duty belt, boots, vest
+and helmet, "short sleeve" looks = short sleeve. Colours of the other looks are sampled by `ReadPedLook` from frame 0
+of the sprite **of its own block** (not sprite 0 of the type); when the sleeve band is pure skin, the sleeve gets the
+skin colour (`kPedBareArms`). The helmet is the steel-pot dome the model carries (turn 422) — a helmet hides the hair
+styles (their shells would come out through the dome), the brows stay. Preview of one solid without the game:
+`tools/models/render_model.py assets/models/peds/ped_158.glb`, and in the game
+`REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=<remap>` (`TESTMODEL` picks by addons index, the index
+of `ped_316.glb` is 93; `TESTPEDMODEL` picks the ped model by its number).
 
 **Cloth, skeleton and prone poses (turn 225).** The model shader has a new uniform `uCloth`: weave and grain in
 model space, folds, darkening toward the ground and ~10% darker cloth (`uCloth = 1` for shirt/pants/sleeve/vest/gear,
@@ -903,6 +907,17 @@ and the back webbing (now at 0.242 / 0.258 / 0.274) read `VEST_SLACK`. The short
 starts 2 mm **above** the sleeve's end and `0.8·girth` mm wider (`cuff_y + 0.010`, `0.0150→0.0158→0.0150→0.0134`
 girth, sleeve end `cap=(True, False)`), wrapping the sleeve's end: before, the hem began 2 mm below the sleeve's end
 and only 0.4 mm wider and the slot left all round the arm showed the skin.
+
+**Helmet (turn 422).** `build_ped.py` carries a steel-pot helmet as its own layer, `ped_helmet`: `helmet()` builds
+it from the skull's own sections (the widest of the three faces, like the hair), 24 angles × 7 rows — the rim lip at
+`t = -0.22` down to **1.19 / 1.23** of the section plus 4.6-5.6 mm (the widest part is the rim), the dome 1.19-1.32 up
+to the crown at `+0.0392`, a short peak over the brow (`0.0090·cos(a)**5` on the rim rows, only at the front) and an
+under-ring closing the lip in to the skull so the helmet is not two skins seen from below. The renderer draws it for
+the looks with `kPedHelmet` (`Source/3D/models3d_draw.hpp`) and leaves the hair styles `ped_hair_0..8` out while it
+is on (`PedWears`); `PedSlot("ped_helmet")` returns the vest slot (6), i.e. the shirt at 0.45 — a dark navy helmet on
+the blue police, dark green on the army. `PortPedLooks::Of(316, 0..3)` (police) and `4` (army) now wear
+`kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet` (outfit `0xB4`); before they had belt/boots and boots only.
+`pedpose.py` has the matching `HELMET = 1 << 7` filter. Ped GLBs 11206 → 11566 tris (360 for the helmet in each file).
 
 **Eyes in sockets, lids, brows and cheeks (turn 419).** The eyes were flat white almonds lying on the face: the
 socket was 1 mm deep and the lens was an ellipsoid whose rim sank into the floor on the nose side. `sculpt_offset`

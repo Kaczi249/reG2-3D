@@ -56,15 +56,15 @@ inline Look Of(int blockBase, int remap)
         switch (remap)
         {
         case 0:
-            return {"blue police", kPedDutyBelt | kPedBoots, false};
+            return {"blue police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
         case 1:
-            return {"green police", kPedDutyBelt | kPedBoots, false};
+            return {"green police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
         case 2:
-            return {"red police", kPedDutyBelt | kPedBoots, false};
+            return {"red police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
         case 3:
-            return {"yellow police", kPedDutyBelt | kPedBoots, false};
+            return {"yellow police", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
         case 4:
-            return {"army", kPedBoots, false};
+            return {"army", kPedDutyBelt | kPedBoots | kPedVest | kPedHelmet, false};
         default:
             return {"", 0u, false};
         }

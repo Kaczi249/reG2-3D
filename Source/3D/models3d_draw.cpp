@@ -728,6 +728,11 @@ int PedSlot(const char* pName)
     {
         return -1;
     }
+    // The helmet is the vest's dark leather in the shirt's hue (the sprite's own palette has no helmet slot).
+    if (strstr(pName, "ped_helmet") != nullptr)
+    {
+        return 6;
+    }
     static const char* kNames[8] = {"ped_shirt", "ped_pants", "ped_skin", "ped_hair",
                                     "ped_shoes", "ped_sleeve", "ped_vest", nullptr};
     for (int i = 0; i < 7; i++)
@@ -758,6 +763,16 @@ bool PedWears(const Instance& instance, const char* pName)
         return true;
     }
     const unsigned int outfit = instance.mOutfit;
+    // A helmet hides the hair: the hair styles are shells over the whole skull, so drawn under a helmet the afro or
+    // the cap would come out through its dome. The brows stay (ped_hair, no style suffix).
+    if ((outfit & kPedHelmet) != 0u && strncmp(pName, "ped_hair_", 9) == 0)
+    {
+        return false;
+    }
+    if (strstr(pName, "ped_helmet") != nullptr)
+    {
+        return (outfit & kPedHelmet) != 0u;
+    }
     if (strstr(pName, "ped_sleeve_long") != nullptr)
     {
         return (outfit & (kPedShortSleeves | kPedBareArms)) == 0u;

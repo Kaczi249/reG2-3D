@@ -634,3 +634,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   14 ranked candidates (save anywhere + air rescue, gore switches, sprint/jump assist, camera extras, weather/fog,
   explosion extras, weapon wheel, radio + MIXTAPE, controls, minimap, mods, librashader, CJK, ped/traffic density),
   reference docs/assets/tools to import, and a proposed phase order. No code changed.
+- 422: helmet layer `ped_helmet` (steel pot: rim, peak, crown; 360 tris) with `kPedHelmet = 1 << 7`, which hides the
+  hair styles while worn and takes the vest's colour slot; police (looks 0..3) and army (4) now wear
+  belt | boots | vest | helmet (outfit 0xB4); pedpose/modelsheet filters.
