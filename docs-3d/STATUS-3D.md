@@ -13750,3 +13750,51 @@ three ped GLBs rebuilt, verified in the game.
   shirt with bare arms (short sleeves), no vest over the shoulders, straight eyes.
 - **Not touched:** the peds still carry no textures (sprite palette + `uCloth`), so all face and garment detail
   stays geometry.
+
+## Turn 415 — a roof instead of a dome, the screens back to the art's width, open convertibles
+
+**What was wrong (user report, turn 411).** "A dome instead of a roof, the cars look like coffins; some cars have too
+much glass, some glass does not fit — it is too narrow."
+
+- `greenhouse_section` was a quarter-ellipse (`cos(t·π/2)^0.85`) over the whole cabin height: every three-box cabin
+  was an ogive 0.12 m tall and 0.41 m wide, and the roof slab was `roof_width/0.90` of the body (0.45-0.50, the
+  sprite's *highlight* band from turn 387) — a dome, with the side glass lying at 40°.
+- The screen panel is clamped to the loft lid's edge (`edge_of(pts) = wall_polyline(...)[-2][0]`), which with that
+  lid was 0.44-0.50 of the body's width: every windscreen was clipped to about half of what the art draws (measured
+  bands 0.60-0.80), and the saloons whose band the classifier cannot read (Bulwark, Panto, Shark, limos…) fell back
+  to the same lid edge.
+- The five open cars (the sprite draws no roof band, only the dark cockpit: Beamer 5, Minx 13, Maurice 40,
+  Arachnid 44, T-Rex 57) were built as closed coupes: full glasshouse, rear screen over the cockpit, side panes.
+
+**Fix (`tools/models/blender/build_car.py`).**
+
+- `greenhouse_section`: the wall rises from the shoulder with an eased tumblehome (vertical at both ends), turns
+  through a small rail radius `min(0.14·h, 0.45·(half_base - top_w))` onto a flat roof; `crown` drops the lid edge by
+  `min(crown·h, 0.8·radius)` and scales the rail by the same factor (still monotonic in y).
+- `roof_share = clamp(roof_width · 1.40, 0.62, 0.76)`; `cabin_top_scale = roof_share / (TUB_NARROW · tub_top_scale)`:
+  the roof is a slab 62-76 % of the body's width. Cabin `crown` 0.10 → 0.06, roof line arc 0.055 → 0.022, side-glass
+  frames: rail 7 % → 14 % of the band, sill 5 % → 7 %.
+- `loft()` now passes `z` to a four-argument `section_of`, and the cabin's lid width is per station
+  (`cabin_top_scale_at(z)` / `cabin_section_at(station)`): `roof_share` over the roof, and over each screen the
+  sprite's own measured taper rescaled so its top edge is the roof's and its bottom the art's cowl/boot width
+  (`half_frac`, `half_front`, `half_rear`). The A and C pillars now slope the way the art draws them and the screens
+  are no longer pinched into the roof slab.
+- Unmeasured screens: `0.82 · cabin_base_half` with default corner rounding (16 % / 10 % of the pane) instead of the
+  lid edge.
+- `open_top` (`glass.canopy` and no measured roof panel): the greenhouse is a thin leaning windscreen plate (18 mm at
+  the cowl tapering to 7 mm at the header, 0.80 of the rise); the glass layer covers the windscreen only
+  (`build_glass_panels` returns after it), no side glass, no rear screen, no roof extras; the mirrors hang on the tub
+  flank (`mirror_wall = tub_flank` — the plaque cut to `cabin_wall_x` below the thin plate fell back to the centre
+  line and became a trim sheet through the whole cockpit).
+- `loft_sheet_warp(stations, section_of, warp, x, z)`: the glass pane and the wiper blade move along z by the loft's
+  own column-interpolated warp instead of the raw quartic warp; with the wider lids the outer glass columns sat
+  behind the paint facets they lie on and the screens cut through their own windscreen facets (glass/paint +100 on
+  the first build; the sheet warp gave it back: car_048 246 → 210, 047 190 → 158, 042 244 → 232, 040 62 → 22,
+  013 86 → 54).
+
+**Measured.** 83 models rebuilt. `carcheck` **83/0**; overhangs **7/83**; `--intersect` fleet **12 391 → 11 999**
+(-392; the printed top-16 class sum 11 109 → 10 783): paint/trim 1 915 → 1 819, glass/trim 549 → 338,
+lamp_rear/paint 458 → 423, glass/paint 1 155 → 1 155 (the wider screens first cost +100, the sheet warp returned
+it), lamp/paint 464 → 483 (+19), paint_door/trim 213 → 213. Single cars: car_036 938 → 896, car_001 184 → 150,
+car_042 260 → 232, car_013 68 → 54, car_048 224 → 210, car_070 135 → 123, car_005 229 → 199, car_040 36 → 50
+(+14), car_028 138 → 157 (+19), car_039 185 → 191 (+6).

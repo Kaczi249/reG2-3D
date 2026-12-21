@@ -959,18 +959,30 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
 
 def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_levels=(), crown=0.0):
     """A cabin's cross-section: no flank of its own, only a glasshouse standing on the body — widest where it meets
-    the body's shoulder and tumbling in to the roof. `rounded_section` builds a box with rounded top corners whose
-    bottom is `0.84` of its half width: standing that on a body 14 % wider left the cabin sitting on the bonnet as a
-    second block with a shelf round it. The caller passes the body's own top edge as `half_base`, so the cabin's
-    wall continues the shoulder instead of stepping in off it."""
+    the body's shoulder, its wall tumbling in a few degrees to a rounded roof rail and a flat roof over
+    `±top_w`. `rounded_section` builds a box with rounded top corners whose bottom is `0.84` of its half width:
+    standing that on a body 14 % wider left the cabin sitting on the bonnet as a second block with a shelf round
+    it. The caller passes the body's own top edge as `half_base`, so the cabin's wall continues the shoulder
+    instead of stepping in off it.
+
+    The wall is not the old quarter-ellipse over the whole height: that made every cabin a dome (user, turn 411:
+    "a dome instead of a roof, the cars look like coffins") and its side glass lay at 40 degrees. The wall rises
+    almost straight from the shoulder (an eased tumblehome, vertical at both ends) and the rail corner is a small
+    radius, so the roof reads as a slab with a rail and the side glass stays on the wall."""
     half_base = max(half_base, 0.002)
     y_top = max(y_top, y_bottom + 0.004)
     h = y_top - y_bottom
-    top_w = half_base * max(0.15, min(0.98, top_scale))
+    top_w = half_base * max(0.15, min(0.94, top_scale))
+    radius = max(0.0012, min(h * 0.14, max(0.0, half_base - top_w) * 0.45))
+    y_rail = y_top - radius
+    wall_top = top_w + radius
 
     def flank_x(y):
-        t = max(0.0, min(1.0, (y - y_bottom) / max(1e-5, h)))
-        return top_w + (half_base - top_w) * (math.cos(t * math.pi * 0.5) ** 0.85)
+        if y <= y_rail:
+            t = max(0.0, min(1.0, (y - y_bottom) / max(1e-5, y_rail - y_bottom)))
+            return half_base + (wall_top - half_base) * (t * t * (3.0 - 2.0 * t))
+        c = max(0.0, min(1.0, (y - y_rail) / max(radius, 1e-6)))
+        return top_w + radius * math.sqrt(max(0.0, 1.0 - c * c))
 
     level_ys = [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw)) for raw in extra_levels]
 
@@ -982,24 +994,28 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
 
     right = [(half_base, y_bottom, -1)]
     steps = max(3, int(arc))
-    for i in range(1, steps + 1):
-        y = safe_y(y_bottom + h * i / float(steps))
+    wall_steps = max(2, steps // 2)
+    for i in range(1, wall_steps + 1):
+        y = safe_y(y_bottom + (y_rail - y_bottom) * i / float(wall_steps))
+        right.append((flank_x(y), y, -1))
+    rail_steps = max(2, steps - wall_steps)
+    for i in range(1, rail_steps + 1):
+        y = safe_y(y_rail + radius * i / float(rail_steps))
         right.append((flank_x(y), y, -1))
     for j, y in enumerate(level_ys):
         right.append((flank_x(y), y, j))
     if crown > 0.0:
-        # Same crown as `rounded_section`: the lid drops as x squared, the wall above `y_mid` fades the drop in by
-        # height so the section stays monotonic in y (the glass band levels included — the panels read their rows
-        # off this polyline, and a level left unfolded beside a dropped sample made it a zigzag, turn 404).
-        y_mid = min(y_bottom + h * 0.5, y_top - max(2.5 * crown * h, 1e-6))
+        # The roof's middle stands `crown` of the section height over its edge. The lid edge drops by that much and
+        # the rail's rise over the wall is scaled with the same factor, so the section stays monotonic in y (the
+        # glass band levels included — the panels read their rows off this polyline, and a level left unfolded
+        # beside a dropped sample made it a zigzag, turn 404).
+        edge_drop = min(crown * h, radius * 0.8)
 
         def crown_y(x, y):
-            if y <= y_mid:
+            if y <= y_rail:
                 return y
-            if x <= top_w + 1e-9:
-                return y - crown * h * (x / max(top_w, 1e-5)) ** 2
-            t = max(0.0, min(1.0, (y - y_mid) / max(y_top - y_mid, 1e-5)))
-            return y - crown * h * (t * t * (3.0 - 2.0 * t))
+            c = max(0.0, min(1.0, (y - y_rail) / max(radius, 1e-6)))
+            return y_rail + radius * c * (1.0 - edge_drop / max(radius, 1e-6))
 
         right = [(x, crown_y(x, y), tag) for x, y, tag in right]
     right.sort(key=lambda p: p[1])
@@ -1175,6 +1191,26 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
         add_glass_panel(grid, material, (side, 0.0, 0.0), bevel=(False, False))
 
 
+def loft_sheet_warp(stations, section_of, warp, x, z):
+    """How far `loft`'s own facets carry a point at (x, z) along z: the loft warps every section vertex by
+    `warp(x, z)` and its faces interpolate between the section's columns, so anything laid on that surface (a glass
+    pane, a wiper blade) has to move by the same share. The quartic `warp` itself moved the outer glass columns
+    further back than the paint facet under them and the wider screens of turn 411 cut through their own lid."""
+    if warp is None:
+        return 0.0
+    ax = abs(x)
+    pts = wall_polyline(stations, section_of, z)
+    prev = pts[-1]
+    for cur in reversed(pts[:-1]):
+        lo, hi = (prev[0], cur[0]) if cur[0] >= prev[0] else (cur[0], prev[0])
+        if lo - 1e-9 <= ax <= hi + 1e-9:
+            span = hi - lo
+            t = (ax - lo) / span if span > 1e-9 else 0.0
+            return lerp(warp(math.copysign(lo, x), z), warp(math.copysign(hi, x), z), t)
+        prev = cur
+    return warp(x, z)
+
+
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
                            plan_art=False, wall_columns=False):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
@@ -1229,7 +1265,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         vals = [f * allow for f in shares]
         row = []
         for x in [-v for v in reversed(vals)] + [0.0] + vals:
-            zz = z + (warp(x, z) if warp is not None else 0.0)
+            zz = z + loft_sheet_warp(stations, section_of, warp, x, z)
             here = wall_polyline(stations, section_of, zz) if follow and zz != z else pts
             y = wall_y_at(here, x)
             # A screen can be no wider at a row's own height than the cabin is there. The planned half width is the
@@ -1416,9 +1452,13 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                 y_bottom = min(low, y_top - 0.006)
         used.append((z, half_width, y_bottom, y_top))
         radius = min(half_width * 0.45, (y_top - y_bottom) * 0.45)
-        section = (section_of(half_width, y_bottom, y_top) if section_of is not None else
-                   rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=8 if barrel else 6,
-                                   extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge))
+        if section_of is not None:
+            code = getattr(section_of, "__code__", None)
+            section = (section_of(half_width, y_bottom, y_top, z) if code is not None and code.co_argcount >= 4
+                       else section_of(half_width, y_bottom, y_top))
+        else:
+            section = rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=8 if barrel else 6,
+                                      extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge)
         rings.append((z, y_top, section,
                       [V((p[0], p[1], z + (warp_z(p[0], z) if warp_z else 0.0))) for p, _n, _t in section],
                       band_levels(y_bottom, y_top)))
@@ -3522,13 +3562,15 @@ def build_threebox():
     roof = base + (car_height - base)
     tub_top_scale = 0.90
     # The roof's width is the sprite's own measured roof band (tools/cars/carparts.py: `parts.panels.roof.width` is
-    # the roof's rows over the body's width — about half the body on every sprite, 0.49 on the Romero). The fixed
-    # 0.73 of the cabin's base left the roof at 0.66 of the body's half width: a slab nearly as wide as the car
-    # (user, turn 387: "dach powinien być oddzielnie węższy"). Unmeasured keeps the old 0.73; the broad-shouldered
-    # shapes below override it.
+    # the roof's rows over the body's width — about half the body on every sprite, 0.49 on the Romero). That band
+    # is the lit flat of the roof, not the whole roof: its highlight stops short of the rails, so taking it for
+    # the roof's own width (turn 387) left the cabin a 45-50 % dome and clipped every windscreen to that same
+    # width (user, turn 411: "a dome instead of a roof ... the glass does not fit, too narrow"). The geometric
+    # roof is a wider slab (`roof_share` of the body's width) and the cabin a glasshouse with a real tumblehome.
     roof_panel = ((spec.get("parts") or {}).get("panels") or {}).get("roof") or {}
     roof_width = float(roof_panel.get("width") or 0.0)
-    cabin_top_scale = clamp(roof_width / tub_top_scale, 0.42, 0.80) if roof_width > 0.05 else 0.73
+    roof_share = clamp(roof_width * 1.40, 0.62, 0.76) if roof_width > 0.05 else 0.70
+    cabin_top_scale = clamp(roof_share / (TUB_NARROW * tub_top_scale), 0.60, 0.90)
     # The greenhouse reaches the body's own roof height: at 0.93 the roof sat 7 % below it and the cabin lost a
     # quarter of its height, which (with the frames below) left the side windows as thin slits.
     cabin_height_ratio = 0.99
@@ -3811,6 +3853,40 @@ def build_threebox():
         if row <= rw_rows[1]:
             return hf + (hr - hf) * clamp((row - rw_rows[0]) / band_span, 0.0, 1.0)
         return hr * clamp((rw_apex_row - row) / apex_span, 0.0, 1.0)
+    ws_half_frac, ws_corner_f, ws_corner_r, ws_half_f, ws_half_r = glass_band_params(glass, "windscreen_band")
+    rw_half_frac, rw_corner_f, rw_corner_r, rw_half_f, rw_half_r = glass_band_params(glass, "rear_band")
+
+    def cabin_top_scale_at(z):
+        """`greenhouse_section`'s top_scale at z — the cabin's lid width. The roof slab is `roof_share` wide the
+        whole way; over a screen the lid follows the sprite's own glass taper, rescaled so its top edge is the
+        roof's and its bottom the art's cowl (or boot) width. The loft's lid over the rake is the screen facet and
+        its side quads are the A pillars: a lid clipped to the roof slab's width clipped every windscreen to the
+        roof slab too (turn 411: the glass "too narrow" on the saloons whose art draws a wide screen)."""
+        def share(frac):
+            return clamp(frac / (TUB_NARROW * tub_top_scale), 0.25, 0.94)
+        if z <= roof_front:
+            if ws_half_frac <= 0.0:
+                return share(roof_share)
+            b0, b1 = ws_band_z if ws_band_z else (windscreen_base, roof_front)
+            ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
+            m = band_half_at(ws_half_frac, ws_half_f, ws_half_r, ub)
+            shape = (clamp((m - ws_half_r) / max(1e-4, ws_half_f - ws_half_r), 0.0, 1.0)
+                     if ws_half_f > ws_half_r + 0.03 else 1.0)
+            return share(max(roof_share, roof_share + (max(ws_half_frac, roof_share) - roof_share) * shape))
+        if z >= roof_back:
+            if rw_half_frac <= 0.0:
+                return share(roof_share)
+            b0, b1 = rw_band_z if rw_band_z else (roof_back, rear_window_base)
+            ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
+            m = band_half_at(rw_half_frac, rw_half_f, rw_half_r, ub)
+            shape = (clamp((m - rw_half_f) / max(1e-4, rw_half_r - rw_half_f), 0.0, 1.0)
+                     if rw_half_r > rw_half_f + 0.03 else 1.0)
+            return share(max(roof_share, roof_share + (max(rw_half_frac, roof_share) - roof_share) * shape))
+        return cabin_top_scale
+
+    def cabin_section_at(station):
+        return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]), arc=8,
+                                  extra_levels=cabin_levels, crown=cabin_crown)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
     # bolted on top of the body. Its section (`greenhouse_section`) then tumbles in from that edge to the roof.
@@ -3827,6 +3903,7 @@ def build_threebox():
     window_top = cabin_top if canopy else roof_rail
     cabin_half = cabin_width
     cabin_bottom = belt - (belt - base) * 0.10
+    cabin_crown = 0.06
 
     # The windscreen's front edge, as the sprite draws it. A top-down sprite is a picture of the car from above, so a
     # screen that sweeps round into the pillars has a bowed front edge: its corners start further back than its
@@ -3862,6 +3939,12 @@ def build_threebox():
     # screens, crowned roof and flat deck behind the rear screen read as a slab with rounded ends on this car.
     teardrop = shape == "hypercar"
     bubble = shape == "bubble"
+    # An open car: the sprite draws no roof band, only the dark cockpit (Beamer, Minx, Maurice, Arachnid,
+    # T-Rex). It has a windscreen and nothing above the seats — the old full glasshouse turned a
+    # convertible into a closed coupe with a rear window over the cockpit (user, turn 411: "some cars
+    # have too much glass").
+    roof_panel_measured = ((spec.get("parts") or {}).get("panels") or {}).get("roof")
+    open_top = not (teardrop or bubble) and bool(glass.get("canopy")) and not roof_panel_measured
     bubble_top_at = None
     if teardrop:
         # The sprite is the plan and the shaded rows are the shape (tools/spritescan, the luminance map of the art):
@@ -3941,28 +4024,39 @@ def build_threebox():
         # what make a car read as curved metal instead of a box with windows pasted on. Five stations left the
         # screen's rise as three visible facets at close range (turn 360).
         for t in (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0):
-            greenhouse.append(cabin_station(lerp(windscreen_base, roof_front, t), belt + rise * rake(t)))
-        for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
-            crown = 1.0 + 0.055 * math.sin(math.pi * t)
-            greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
-        if rear_wedge:
-            # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
-            # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
-            # the cabin's plan narrows with the sprite's own taper, so the rear is the cone the sprite draws instead
-            # of a box cut off at the last glass row with a wide flat boot behind it.
-            rw_hf = float((glass.get("rear_band") or {}).get("half_front") or 0.0)
+            z = lerp(windscreen_base, roof_front, t)
+            top = belt + rise * (0.80 if open_top else 1.0) * rake(t)
+            station = cabin_station(z, top)
+            if open_top:
+                # A convertible's windscreen is a thin leaning plate: thick enough at the cowl to sit in the deck
+                # and a few millimetres at its header. The solid wedge the closed canopy is made of read as a sail
+                # standing behind the glass.
+                deck_edge = tub_h(z) - TUB_CROWN * max(1e-5, tub_h(z) - base) - 0.002
+                thick = lerp(max(0.007, top - deck_edge), 0.007, min(1.0, t * 1.4))
+                station = (station[0], station[1], top - thick, station[3])
+            greenhouse.append(station)
+        if not open_top:
+            for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
+                crown = 1.0 + 0.022 * math.sin(math.pi * t)
+                greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
+            if rear_wedge:
+                # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
+                # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
+                # the cabin's plan narrows with the sprite's own taper, so the rear is the cone the sprite draws instead
+                # of a box cut off at the last glass row with a wide flat boot behind it.
+                rw_hf = float((glass.get("rear_band") or {}).get("half_front") or 0.0)
 
-            def wedge_plan(z):
-                return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
+                def wedge_plan(z):
+                    return clamp(rw_taper_frac(z) / max(1e-4, rw_hf), 0.16, 1.0) if rw_hf > 0.0 else 1.0
 
-            for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
-                z = lerp(roof_back, rear_wedge_z, t)
-                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                greenhouse.append(cabin_station(z, top, wedge_plan(z)))
-        else:
-            for t in (0.0, 0.25, 0.50, 0.75, 1.0):
-                top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-                greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
+                for t in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+                    z = lerp(roof_back, rear_wedge_z, t)
+                    top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                    greenhouse.append(cabin_station(z, top, wedge_plan(z)))
+            else:
+                for t in (0.0, 0.25, 0.50, 0.75, 1.0):
+                    top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
+                    greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
     if fastback:
         for t in (0.28, 0.55, 0.80, 1.0):
             greenhouse.append(cabin_station(lerp(rear_window_base, tail_z, t),
@@ -3999,8 +4093,8 @@ def build_threebox():
     # the side windows read as squashed slits. Five rows across the band are what lets a pane's corner be rounded in
     # the mesh — with one row the glass filled the band corner to corner and had no corner to round.
     band_h = roof_rail - belt
-    rail_frame = max(0.006, band_h * 0.07)
-    sill_frame = max(0.005, band_h * 0.05)
+    rail_frame = max(0.008, band_h * 0.14)
+    sill_frame = max(0.006, band_h * 0.07)
     glass_lo_y = belt + sill_frame
     glass_hi_y = roof_rail - rail_frame
     glass_levels = [lerp(glass_lo_y, glass_hi_y, i / 5.0) for i in range(1, 5)]
@@ -4106,8 +4200,7 @@ def build_threebox():
         cabin's own faces."""
 
         def section_of(station):
-            return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=8,
-                                      extra_levels=cabin_levels, crown=crown)
+            return cabin_section_at(station)
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
                          band_z=None, taper_fn=None):
@@ -4115,19 +4208,25 @@ def build_threebox():
             b0, b1 = band_z if band_z else (z0, z1)
 
             def allow_at(z):
-                # Unmeasured: the screen runs out to the lid's own edge, where the cabin turns down into its flank.
+                # Unmeasured (the art's screen was painted as a chrome reflection, not dark glass): the screen
+                # spans the cabin's own glasshouse, keeping a pillar's width at each side. The old fallback took
+                # the lid's edge — the roof slab's half width, a hand's width of glass once the roof was narrow —
+                # and the saloons whose band the classifier could not read came out with a sliver of a screen
+                # (user, turn 411: "the glass does not fit, too narrow").
                 if taper_fn is not None:
                     half_x = taper_fn(z) * body_half_at(z)
                 else:
                     half_x = (band_half_at(half_frac, half_front, half_rear, (z - b0) / max(1e-4, b1 - b0))
                               * body_half_at(z) if half_frac > 0.0
-                              else max(1e-4, wall_polyline(greenhouse, section_of, z)[-2][0]))
+                              else 0.82 * cabin_base_half(z))
                 allow = half_x
-                if corner_f > 0.001:
-                    allow = min(allow, glass_round_allow(half_x, min(corner_f * span, span * 0.22, half_x * 0.45),
+                cf = corner_f if corner_f > 0.001 else (0.16 if half_frac <= 0.0 else 0.0)
+                cr = corner_r if corner_r > 0.001 else (0.10 if half_frac <= 0.0 else 0.0)
+                if cf > 0.001:
+                    allow = min(allow, glass_round_allow(half_x, min(cf * span, span * 0.22, half_x * 0.45),
                                                          z - z0, span))
-                if corner_r > 0.001:
-                    allow = min(allow, glass_round_allow(half_x, min(corner_r * span, span * 0.22, half_x * 0.45),
+                if cr > 0.001:
+                    allow = min(allow, glass_round_allow(half_x, min(cr * span, span * 0.22, half_x * 0.45),
                                                          z1 - z, span))
                 return max(1e-4, allow)
 
@@ -4140,6 +4239,9 @@ def build_threebox():
 
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
                      ws_half_f, ws_half_r, ws_band_z)
+        if open_top:
+            # A convertible has a windscreen and an open cockpit: no rear screen over the seats, no side panes.
+            return
         if rear_wedge:
             # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
             # the pane is laid to the apex with the band's own taper and the line of the tips after it.
@@ -4417,19 +4519,16 @@ def build_threebox():
                                          side, GLASS)
                 cur = max(cur, z1)
     else:
-        cabin_crown = 0.10
         loft(greenhouse, cabin_material, cabin_top_scale, extra_levels=cabin_levels, warp_z=windscreen_warp,
              crown=cabin_crown,
-             section_of=lambda half, bottom, top: greenhouse_section(
-                 half, bottom, top, cabin_top_scale, arc=8, extra_levels=cabin_levels, crown=cabin_crown))
+             section_of=lambda half, bottom, top, z: cabin_section_at((z, half, bottom, top)))
         if glass_panels:
             build_glass_panels(cabin_crown)
     if not (teardrop or bubble):
         # The cabin's own wall at (x, z) — the loft's rings of the cabin interpolated vertex for vertex, so a split
         # post laid on it follows the mesh and not a formula for the rake.
         def cabin_section_of(station):
-            return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=8,
-                                      extra_levels=cabin_levels, crown=cabin_crown)
+            return cabin_section_at(station)
 
         def cabin_wall_y(z, x):
             return wall_y_at(wall_polyline(greenhouse, cabin_section_of, z), x)
@@ -4703,6 +4802,16 @@ def build_threebox():
 
         def mirror_wall(z, y):
             return wall_x_at(wall_polyline(greenhouse, bubble_section_of, z), y)
+    elif open_top:
+        # No cabin wall to hang a mirror on: the glasshouse is the one thin screen plate, whose wall ends at the
+        # cowl — a plaque cut to `cabin_wall_x` below it fell back to the centre line and became a trim plate
+        # across the whole cockpit, straight through the glass (car_glass/car_trim, turn 411). The mirrors sit on
+        # the body's own flank just behind the screen.
+        mirror_z = windscreen_base + length * 0.03
+        mirror_y = belt - (belt - base) * 0.05
+
+        def mirror_wall(z, y):
+            return tub_flank(z, y)
     else:
         mirror_z = cabin_front + (cabin_rear - cabin_front) * 0.06
         mirror_y = belt + (cabin_top - belt) * 0.10
@@ -4733,13 +4842,15 @@ def build_threebox():
     if not (bubble or teardrop):
         add_wipers([(0.0, belt + (cabin_top - belt) * rake(0.06), windscreen_base),
                     (cabin_width * 0.80, belt + (cabin_top - belt) * rake(0.86), roof_front)],
-                   surface=lambda z, x: cabin_wall_y(z, x), warp=windscreen_warp)
+                   surface=lambda z, x: cabin_wall_y(z, x),
+                   warp=lambda x, z: loft_sheet_warp(greenhouse, cabin_section_of, windscreen_warp, x, z))
     # A whip aerial on the rear corner of the roof on the long-roofed bodies (the art draws it as a hair line).
     if style in ("taxi", "police", "wagon") or kind == "limo":
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
 
     add_wheels(half_fn=tub_half if shape == "hypercar" else None)
-    add_roof_extras(cabin_top, roof_front, roof_back, cabin_width)
+    if not open_top:
+        add_roof_extras(cabin_top, roof_front, roof_back, cabin_width)
     return cabin_top
 
 

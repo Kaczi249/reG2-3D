@@ -596,3 +596,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (girth [0.95, 1.05, 1.00], `SHIRT_PROFILE`/`PANTS_PROFILE`: chest -17 %, waist -16 %, hips -15 %); the vest is
   `torso_section(y) + 1.2 mm` (max half 0.0682→0.0534) so it stays off the shoulders, straps/pouches/webbing/belt
   from the same tables; one UpperArm shoulder ball, six cap spheres removed (11054→10522 tris).
+- 415: roof instead of a dome (flat lid with a rail radius and eased tumblehome, roof 62-76 % of the body width, per-station lid width following the sprite's screen taper so the windscreens are no longer clipped to the roof slab, unmeasured screens 0.82 of the cabin width), the five open cars (Beamer, Minx, Maurice, Arachnid, T-Rex: a thin leaning windscreen plate, no roof/rear screen/side glass), glass + wiper bow following the loft's own facet warp (`loft_sheet_warp`); 83 rebuilt, carcheck 83/0, overhangs 7/83; fleet crossings 12.4k→12.0k.

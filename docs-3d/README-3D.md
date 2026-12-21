@@ -2316,6 +2316,19 @@ instead of overlapping (turn 408). The Tank's track beam takes a material functi
 TYRE band on its side wall at the road-wheel height, TRIM frame), its hull is one loft with a `section_of` keel
 between the beams (`extra_levels` just under and over the track tops) and its turret fittings are placed off the
 frustum's radius `cone_r(y)` and the hull's own top `hull_top_y(z)` (turn 409).
+The cabin is a glasshouse, not a dome (turn 415): `greenhouse_section` rises from the body's shoulder with an eased
+tumblehome and a small rail radius onto a flat roof, and the roof slab is `roof_share = clamp(roof_width·1.40, 0.62,
+0.76)` of the body's width (turn 387 had taken the sprite's lit roof band — 0.45-0.50 — for the whole roof and made
+the cabin an ogive). The lid width is per station (`cabin_top_scale_at(z)`): `roof_share` over the roof and, over
+each screen, the sprite's measured taper (`glass.windscreen_band` / `rear_band` `half`, `half_front`, `half_rear`)
+rescaled so its top edge is the roof's and its bottom the art's cowl/boot width; `loft()` passes `z` to a
+four-argument `section_of` for that. A screen whose band was not measured spans `0.82 · cabin_base_half` with rounded
+corners. The cars whose sprite draws no roof band but a dark open cockpit (`glass.canopy` and no
+`parts.panels.roof`: Beamer 5, Minx 13, Maurice 40, Arachnid 44, T-Rex 57) are open: `open_top` builds the
+windscreen as a thin leaning plate (18 mm at the cowl to 7 mm at the header, 0.80 of the rise) with the glass pane
+on it only — no side glass, no rear screen, no roof extras — and the mirrors on the tub flank. `loft_sheet_warp`
+moves the glass pane and the wiper blade along z by the loft's own column-interpolated warp rather than the raw
+quartic `screen_bow_warp`, so a bowed screen stays above its facets.
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
