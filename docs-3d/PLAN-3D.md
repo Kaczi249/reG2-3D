@@ -752,3 +752,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   at the jump's turn speed; no turn at a car to get in); reticle at the pointer, window grabbed, no effect in the 3D
   view, in a car, in a network game or a replay, or with a gamepad's input; `state` reply gains `rot=`; README, PLAN
   section 7 with the before/after table, `rat_watch.py` watches the plugin's `mouseControlledHeading` fragment.
+- 451: shooting and smoking — the barrel on the crosshair (sixth hold key `wrist_yaw`, chest takes back the torso
+  yaw/roll at the aim, pistol bob and wrist lag fade: two-hand aim yaw 13.8° → 1.5°, pistol aim walking pitch
+  10.4° → −1.6°), the shot's flash and smoke from the weapon's own muzzle (`Instance::mSource`, `PedMuzzle`,
+  `Muzzle::mHeight`), a cigarette in the right hand (ped_cig/ped_ember, drawn only while smoking) and a solved
+  smoking pose (`kSmoke`: tip at the lips, was 8 cm short), `PedAnimState::mSmoke` easing, REG2_3D_TESTMUZZLE /
+  REG2_3D_TESTSMOKE.

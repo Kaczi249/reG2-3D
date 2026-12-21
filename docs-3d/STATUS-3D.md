@@ -15335,3 +15335,44 @@ replaces the original's walking with WASD movement; P1.1 in [PLAN-GTA2-FRONTEND-
 - **Docs**: README-3D "MOUSE AIM with CLASSIC controls (turn 450)" section, PLAN section 7 and the P1.1 status, the
   settings table row, TEST-API `state`, `tools/repo/rat_watch.py` `FRONTEND_FIX_PORTS` entry for the plugin's
   `mouseControlledHeading` fragment (`port/src/twin_stick.cpp`).
+
+## Turn 451 — the barrel on the crosshair, the shot out of the barrel, a cigarette in the smoking hand
+
+Three faults behind "the shooting looks wrong" and "make him smoke properly":
+
+- **The gun did not point at the target.** `kTwoHandAim` (t447) had the barrel **yaw +13.8°** off the body's facing
+  (the aim pose was solved for palm position and gun uprightness, not for direction) and 12° cant; walking it swept
+  between 1.5° and 10.8°. Fixed in three parts. (a) The hold tables gained a sixth key per arm, `wrist_yaw` (the
+  `Hand` joint's own `Rz` — swings the muzzle without moving the arm) and `kTwoHandCarry`/`kTwoHandAim` were
+  re-solved in `pedpose.py` with barrel = straight ahead and up = vertical as the targets, palm on the grip point
+  (SUPPORT + 18 mm, a hand's length of wrist), fist clear of the vest: aim **pitch +0.2°, yaw +1.5°, cant 2.6°**,
+  palm 12 mm, walking 0.7/1.6, running 0.7/1.9. (b) The chest takes back the torso twist and roll at the aim in
+  `JointPose` (`gunAim = attack` for a gun: `yaw += 0.07·amp·stride`, `roll += 0.025·amp·cos(phase)`), the
+  shoulder's step sway is cut to 40 % (the shoulder cannot cancel a chest yaw rigidly: the joints are 12 cm apart).
+  (c) The pistol: the arm's stride bob and the carry height go out as the aim rises (`0.05·amp·(1−attack)`,
+  `bob·(1−gunAim)`) and the wrist-follow lag fades (`(1−gunAim)`, 5.6° of pitch): pistol aim standing −2.3°/+0.3°,
+  walking **+10.4° → −1.6°** pitch. `pedpose.py` mirrors all of it.
+- **The flash came out of the belly.** The muzzle flash sprite (particle frames 197..204) was drawn at a guessed
+  point `-0.07, +0.02` ahead and `+0.16` up from the sprite's z. Now the renderer records the real muzzle:
+  `Instance::mSource` holds the game `Sprite*` (new `AddPed(..., pSource)`), `WeaponMuzzlePoint` caches each weapon
+  model's bore end (the centre of its furthest vertices down −Y), `PedMuzzleRecord` carries it by the hand matrix
+  and the instance transform into a 64-slot ring (3-frame age), and `PortModels3DDraw::PedMuzzle(pSource, xyz)`
+  returns it. `frame3d.cpp` walks `gParticle_4C_Pool` to find the particle whose `mpOwnSprite` is the flash sprite
+  and reads its shooter (`mpSprite`); the flash is drawn at the muzzle (15 % larger there), with the old offset
+  as the fallback when no 3D body stands for the shooter. `port/src/gun_fx.cpp` (`Muzzles`, `Muzzle::mHeight`,
+  `EmitPuffs`) starts the gun smoke at the same point instead of a fixed 0.32 above the sprite.
+- **Smoking: no cigarette, hand 8 cm short.** `build_ped.py` now builds a cigarette into the right hand —
+  `ped_cig` (26 mm × 1 mm paper tube, 16 mm past the knuckles) and `ped_ember` (its 2.5 mm lit end), weighted to
+  `Hand.R`; `PedWears` draws them only while `Instance::mSmoke > 0.01`, and `PedSlot` returns −1 so each keeps its
+  own colour (paper white, ember orange; `modelsheet` has both). The drag pose is a solved table `kSmoke`
+  (`JointPose`'s smoke branches, same `{twist, roll, lean, elbow, wrist, wrist_yaw}` layout as the hold) putting the
+  cigarette **tip** on the mouth to 0.1 mm with the elbow out of the chest (the old guess stopped the fist at
+  −0.05, 0.279, −0.060 against a mouth at −0.002, 0.327, −0.025). The game's eight `Smoking_35` frames give a
+  triangle 0..1..0; `PedAnimState::mSmoke` eases it at 10/s so the hand rises to the lips and drops smoothly.
+  `REG2_3D_TESTSMOKE=<0..1>` poses the test body smoking; `REG2_3D_TESTMUZZLE=1` draws the flash at the test
+  body's recorded muzzle.
+
+**Measured**: peds 11 844 tris, 45 materials (was 11 804 / 43); `pedpose.py` strips for `gun1/gun2/walk` and the
+smoke values 0/0.25/0.5/0.75/1.0 rendered clean; hidden runs (API 4481–4487) — SMG aimed walking with the flash on
+the barrel tip, SMG carry standing, pistol aim with the flash at the pistol's muzzle, the smoking body with the
+cigarette at the lips, and the same body without `TESTSMOKE` carrying no cigarette.

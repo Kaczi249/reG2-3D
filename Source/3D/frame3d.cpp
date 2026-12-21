@@ -47,6 +47,9 @@
 #include "map_0x370.hpp"
 #include "sprite.hpp"
 #include "Weapon.hpp"
+#include "Particle_4C.hpp"
+#include "ParticleManager.hpp"
+#include "Pool.hpp"
 // reG2-3D: the car door states the 3D doors open on
 #include "car_door_state.hpp"
 #include "winmain.hpp"
@@ -5584,20 +5587,45 @@ bool HideSprite(void* pSprite)
                 col[3] = 0.85f;
                 if (particleFrame >= 197 && particleFrame <= 204)
                 {
-                    // The muzzle flash: a warm star at the gun, held at the height the body carries it in its hand
-                    // (the game's sprite is placed for the top-down view, where the gun is drawn upright on the
-                    // body), opening and fading over the four frames the shot's particle walks through. It is drawn
-                    // over the shooter: from behind him the gun and the arms hide a depth-tested flash entirely.
+                    // The muzzle flash: a warm star at the end of the barrel, opening and fading over the four frames
+                    // the shot's particle walks through. It is drawn over the shooter (from behind him the gun and
+                    // the arms hide a depth-tested flash entirely), and it is placed at the gun's own muzzle: the
+                    // particle this sprite belongs to carries the shooter it came from (`mpSprite`), and the
+                    // renderer recorded where that body's weapon ends when it drew him. The old placement was a
+                    // guessed offset under the sprite (-7 cm to the side, 6 cm up), which put the flash at the
+                    // body's belly whatever the arm was doing.
                     const int flashFrame = particleFrame >= 201 ? particleFrame - 201 : particleFrame - 197;
                     const float t = static_cast<float>(flashFrame) * (1.0f / 3.0f);
                     const float s = 0.18f + 0.16f * t;
-                    const float lat = -0.07f, ahead = 0.02f, up = 0.06f;
-                    const float fx = sx + lat * cosf(angle) + ahead * sinf(angle);
-                    const float fy = sy + -lat * sinf(angle) + ahead * cosf(angle);
+                    float fx = sx + -0.07f * cosf(angle) + 0.02f * sinf(angle);
+                    float fy = sy + 0.07f * sinf(angle) + 0.02f * cosf(angle);
+                    float fz = sz + 0.16f;
+                    bool atMuzzle = false;
+                    if (gParticle_4C_Pool)
+                    {
+                        for (Particle_4C* pPart = gParticle_4C_Pool->GetFirstUsed(); pPart; pPart = pPart->mpNext)
+                        {
+                            if (pPart->mpOwnSprite != p)
+                            {
+                                continue;
+                            }
+                            float muzzle[3];
+                            if (pPart->mpSprite && PortModels3DDraw::PedMuzzle(pPart->mpSprite, muzzle))
+                            {
+                                fx = muzzle[0];
+                                fy = muzzle[1];
+                                fz = muzzle[2];
+                                atMuzzle = true;
+                            }
+                            break;
+                        }
+                    }
                     col[1] = 0.94f;
                     col[2] = 0.62f;
                     col[3] = 1.0f - 0.55f * t;
-                    PortModels3DDraw::AddEffect(4, fx, fy, sz + 0.10f + up, s, s, 0.0f, col, true, false, true);
+                    // At the muzzle the star reads bigger against the barrel than the guessed one did off the belly.
+                    const float flashSize = atMuzzle ? s * 1.15f : s;
+                    PortModels3DDraw::AddEffect(4, fx, fy, fz, flashSize, flashSize, 0.0f, col, true, false, true);
                 }
                 else
                 {
@@ -5953,6 +5981,7 @@ bool HideSprite(void* pSprite)
                         float mAttack;
                         float mGuard;
                         float mPunch;
+                        float mSmoke;
                         Uint64 mTicks;
                         int mLastFrame;
                     };
@@ -5982,6 +6011,7 @@ bool HideSprite(void* pSprite)
                         pAnim->mAttack = 0.0f;
                         pAnim->mGuard = 0.0f;
                         pAnim->mPunch = 1.0f;
+                        pAnim->mSmoke = 0.0f;
                         pAnim->mTicks = now;
                     }
                     pAnim->mLastFrame = sFrameCounter;
@@ -6111,13 +6141,17 @@ bool HideSprite(void* pSprite)
                     }
                     // A cigarette in his hand: Char_B4_state::Smoking_35 plays the game's own eight frames of the
                     // stand-sit-smoke idle, and the hand comes up to the mouth over the first of them, stays for the
-                    // drag (frame 5 is where the game lets the smoke out) and drops again.
-                    float smoke = 0.0f;
+                    // drag (frame 5 is where the game lets the smoke out) and drops again. The frames hand the arm
+                    // a triangle 0..1..0; the pose eases along it (a tenth of a second either way) so the hand
+                    // comes up to the lips and down again instead of stepping through eight stills.
+                    float smokeTarget = 0.0f;
                     if (pChar->mCharState == Char_B4_state::Smoking_35)
                     {
                         const int f = static_cast<int>(pChar->mAnimationFrame);
-                        smoke = f <= 1 ? 0.5f * static_cast<float>(f) : (f <= 5 ? 1.0f : 0.5f * (7 - f));
+                        smokeTarget = f <= 1 ? 0.5f * static_cast<float>(f) : (f <= 5 ? 1.0f : 0.5f * (7 - f));
                     }
+                    pAnim->mSmoke += (smokeTarget - pAnim->mSmoke) * Clamp01(animDt * 10.0f);
+                    const float smoke = pAnim->mSmoke;
                     // The game's own car and current animations: the eight frames of a climb in, a climb out or a
                     // pull through the window, and the electrocuted body shaking on the spot. The pose the walk
                     // cannot carry is the renderer's (models3d_draw.cpp: CarPoseAnim); the frames are the game's.
@@ -6152,7 +6186,7 @@ bool HideSprite(void* pSprite)
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
-                                             idle, guardEase);
+                                             idle, guardEase, p);
                 }
                 sInstances++;
                 sSpritesHidden++;
@@ -8393,10 +8427,23 @@ void PresentTpp()
                                                                  : -1.0f;
             const float testRecoil =
                 getenv("REG2_3D_TESTRECOIL") ? static_cast<float>(atof(getenv("REG2_3D_TESTRECOIL"))) : 0.0f;
-            // REG2_3D_TESTWEAPONMODEL=<0..3>: the shape in the test body's hand (a pistol, a long gun, a bottle, a
-            // grenade), so the armed pose can be judged with the weapon the game would put there.
+            // REG2_3D_TESTWEAPONMODEL=<0..10>: the shape in the test body's hand (weapons/wpn_<type>.glb, one per
+            // weapon_type in Source/enums.hpp: a pistol, a machine pistol, a launcher, a shocker, a bottle, a
+            // grenade, a shotgun, a baton, a flamethrower, a silenced smg, the paired pistols), so the armed pose
+            // and the gun itself can be judged together.
             const int testWeaponModel =
                 getenv("REG2_3D_TESTWEAPONMODEL") ? atoi(getenv("REG2_3D_TESTWEAPONMODEL")) : -1;
+            // The test body's own pose never eases: the pose switches above are the pose, punch included.
+            const float testGuard = testPunch >= 0.0f ? 1.0f : 0.0f;
+            // REG2_3D_TESTSMOKE=<0..1>: the posed test body as a smoker, the hand (and the cigarette in it) at the
+            // lips at 1 — the same pose the game's Smoking_35 frames drive in the street.
+            const float testSmoke =
+                getenv("REG2_3D_TESTSMOKE") ? static_cast<float>(atof(getenv("REG2_3D_TESTSMOKE"))) : 0.0f;
+            // The source key the test body stands for, so REG2_3D_TESTMUZZLE can ask the renderer where the gun in
+            // its hand ends (the same PedMuzzle a real shot's flash is placed with).
+            static const int kTestPedSource = 0;
+            const void* pTestSource = getenv("REG2_3D_TESTMUZZLE") ? static_cast<const void*>(&kTestPedSource)
+                                                                   : nullptr;
             if (const char* pProne = getenv("REG2_3D_TESTPRONE"))
             {
                 // REG2_3D_TESTPRONE=<fall 0..1>[,<0|1 on his back>[,<0|1 twisted pose>]]: a posed lying body, the same
@@ -8419,8 +8466,8 @@ void PresentTpp()
                 sscanf(pWalk, "%*[^,],%f", &testRun);
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours,
                                          static_cast<float>(atof(pWalk)), 1.0f, 0.0f, false, testWeapon,
-                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, 0.0f, testRun,
-                                         testWeaponModel);
+                                         testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit, testSmoke,
+                                         testRun, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
             }
             else if (const char* pPose = getenv("REG2_3D_TESTPOSE"))
             {
@@ -8442,13 +8489,29 @@ void PresentTpp()
                 // a vehicle instead of a plain one.
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          static_cast<float>(atof(pJump)), getenv("REG2_3D_TESTVAULT") != nullptr,
-                                         testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit);
+                                         testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil, testOutfit,
+                                         0.0f, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard, pTestSource);
             }
             else
             {
                 PortModels3DDraw::AddPed(test, testX, testY, focus.mZ - 0.45f, 1.0f, testAngle, pedColours, 0.0f, 0.0f,
                                          0.0f, false, testWeapon, testAttack, testHair, 0, 0, testPunch, testRecoil,
-                                         testOutfit, 0.0f, 0.0f, testWeaponModel);
+                                         testOutfit, testSmoke, 0.0f, testWeaponModel, 0, 0.0f, 0.0f, 0.0f, testGuard,
+                                         pTestSource);
+            }
+            if (pTestSource)
+            {
+                // REG2_3D_TESTMUZZLE=1: the shot flash the game spawns, drawn where the renderer says the gun in the
+                // test body's hand ends — the placement a live shot takes (HideSprite's muzzle flash branch).
+                // Ordered before the body so the body is drawn the frame the muzzle is asked about; the record is
+                // then a frame old only by the time this is read, which PedMuzzle allows for.
+                float muzzle[3];
+                if (PortModels3DDraw::PedMuzzle(pTestSource, muzzle))
+                {
+                    const float col[4] = {1.0f, 0.94f, 0.70f, 0.9f};
+                    PortModels3DDraw::AddEffect(4, muzzle[0], muzzle[1], muzzle[2], 0.22f, 0.22f, 0.0f, col, true,
+                                                false, true);
+                }
             }
         }
         // A ground decal held on the floor in front of the camera: the same quad a skid mark or a blood pool takes,

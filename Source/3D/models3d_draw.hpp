@@ -45,6 +45,9 @@ struct Instance
     // rubber, 5 rim steel, 6 headlamp lens, 7 bumper, 8 glass (the sprite's window colour, turn 385).
     float mCarColours[9][3];
     bool mHasCarColours;
+    // The game sprite this body stands for (the ped's Sprite*), for whatever has to find the body's own geometry
+    // after the draw: the muzzle of the gun in its hand (PedMuzzle).
+    const void* mSource;
     // A sprite standing in for a model, for the build that checks the 3D level against the game's own picture: the
     // sprite's own texture, laid flat where the game would have drawn it.
     const void* mSpriteKey;
@@ -251,7 +254,13 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
-            int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f);
+            int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f,
+            const void* pSource = nullptr);
+// The muzzle of the gun the body drawn for this game sprite holds, in world space (x, y, height): the weapon
+// model's own muzzle — its furthest point down the barrel — carried by the hand joint while the body was posed and
+// then by the instance transform, so a shot's flash and smoke come out of the barrel and not out of a point guessed
+// under the sprite. False when that body was not drawn holding a weapon this frame (or at all).
+bool PedMuzzle(const void* pSource, float out[3]);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],

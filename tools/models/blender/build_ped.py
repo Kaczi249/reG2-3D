@@ -39,7 +39,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
             ["ped_seam_f%d" % i for i in range(3)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
-             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet"]
+             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP) = range(11, 20)
@@ -60,6 +60,10 @@ GLOVES = MATERIALS.index("ped_gloves")
 SHOES_LOW = MATERIALS.index("ped_shoes_low")
 SHOES_BOOT = MATERIALS.index("ped_shoes_boot")
 PANTS_POCKET = MATERIALS.index("ped_pants_pocket")
+# The cigarette in the right hand and its lit end: the renderer draws them only while its body is smoking
+# (models3d_draw.cpp, PedWears: Instance::mSmoke), so a non-smoker carries none.
+CIG = MATERIALS.index("ped_cig")
+EMBER = MATERIALS.index("ped_ember")
 # ped_lip, ped_iris and ped_sole are shades of the skin, hair and shoe the pedestrian is wearing (the renderer
 # derives them, models3d_draw.cpp); these are the stand-ins for the file and for tools/modelsheet.py. The buckle is
 # brass on everybody. The garments' stand-ins are the hero render's palette (docs-3d/reference/hero-3d-target.png).
@@ -79,6 +83,8 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_shoes_boot": (0.09, 0.09, 0.10),
                  "ped_pants_pocket": (0.17, 0.18, 0.20),
                  "ped_helmet": (0.13, 0.15, 0.18),
+                 "ped_cig": (0.86, 0.85, 0.80),
+                 "ped_ember": (0.95, 0.42, 0.10),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
                  **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)},
                  **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(3)}}
@@ -1279,6 +1285,17 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((wr[0], wr[1] - 0.030, 0.0)), 0.0062 * girth),
     ], SKIN, arm_w, sides=10, depth=0.80, cap=(False, True))
     box((wr[0] - sign * 0.009, wr[1] - 0.017, -0.002), (0.006, 0.015, 0.008), SKIN, "Hand" + side)
+    if side == ".R":
+        # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
+        # (visible from y = 0.156 down to 0.139, the rest buried in the fist). The renderer draws it only while the
+        # body is smoking, and the smoking arm pose (models3d_draw.cpp JointPose, SMOKE_POSE) brings this tip up to
+        # the lips. Its tip is the point tools/models/pedpose.py solves against: CIGARETTE_TIP.
+        cig_x = wr[0] + 0.0052
+        cig_z = -0.0052
+        loft([(Vector((cig_x, wr[1] - 0.0120, cig_z)), 0.00095),
+              (Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00095)], CIG, "Hand.R", sides=8, cap=(False, False))
+        loft([(Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00100),
+              (Vector((cig_x, wr[1] - 0.0410, cig_z)), 0.00080)], EMBER, "Hand.R", sides=8, cap=(False, True))
     # Fingerless gloves: a band of leather over the wrist and the palm, the fingers left bare.
     loft([
         (Vector((wr[0], wr[1] + 0.006, 0.0)), 0.0108 * girth),

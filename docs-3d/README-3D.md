@@ -924,6 +924,7 @@ filter `PedWears`):
 | `ped_shoes_low` / `ped_shoes_boot` | no `kPedBoots` / `kPedBoots` | `shoes` |
 | `ped_pants_pocket` | `kPedCargoPants` | `pants` |
 | `ped_helmet` | `kPedHelmet` (and it hides `ped_hair_0..8`) | `vest` (the shirt in dark leather) |
+| `ped_cig`, `ped_ember` | `Instance::mSmoke > 0.01` (a smoking body, turn 451) | fixed: white paper, orange ember |
 
 Outfit and palette are chosen by `Source/3D/ped_looks.hpp` (`PortPedLooks::Of(blockBase, remap)` — body block
 0/158/316 + look `ped_remap_enum`): player (block 158, look 25) = the full set from the render
@@ -977,6 +978,45 @@ were a plain `sin`, so the hip hiked at the heel strike instead of dropping duri
 now `-0.055·amp·cos(phase)`, the spine joints counter-roll `0.04/0.04/0.07·amp·cos` and the chest `-0.12·amp·cos`,
 neck2/neck/head `0.015/0.03/0.05·amp·cos`), and the pelvis gains a lateral sway (`-0.0042·amp·cos(phase)` — the
 body drifting over the foot that carries it).
+
+**Turn 451: the barrel on the crosshair, the shot out of the barrel.** Two things the look of a firefight came down
+to — where the gun points, and where the flash appears.
+- *Aim.* The two-handed hold gained a sixth key per arm, `wrist_yaw` (the `Hand` joint's own `Rz`: it swings the
+  muzzle left and right without moving the arm), and `kTwoHandCarry`/`kTwoHandAim` were re-solved so the aim pose
+  points the barrel **straight along the body's facing — at the crosshair**: pitch +0.2°, yaw +1.5°, the gun upright
+  to 2.6° (was pitch +1.5°, **yaw +13.8°**, cant 12.4°), the left palm 12 mm from the grip point with the fist one
+  centimetre clear of the vest. The carry holds it low, muzzle 19° down. Three gait terms were what swung the
+  barrel off the target while walking: the **chest** now takes back the yaw and the roll the hips and the three
+  spine joints put on it at the aim (`gunAim = attack` for a gun: `yaw += 0.07·amp·stride`,
+  `roll += 0.025·amp·cos(phase)` — a twisting chest swept the barrel ±5° per step), the step's sway at the
+  **shoulder** is cut to 40 % when aiming (`0.03·amp·sin(...)·(1 − 0.6·gunAim)`), the **pistol** arm's carry height
+  and bob go out as it comes up (`0.05·amp·(1 − attack)`, `bob·(1 − gunAim)`) and the **wrist lag** fades
+  (`(1 − gunAim)`). Measured: two-hand aim standing 0.2/1.5 (pitch/yaw), walking 0.7/1.6, running 0.7/1.9; pistol
+  aim standing −2.3/+0.3, walking −1.6/+0.4 (was **+10.4/−4.3** — the wrist lag was 5.6° of it and the arm bob the
+  rest).
+- *Muzzle.* The shot's flash sprite (`HideSprite`, particle frames 197..204) is again placed at the gun's own
+  muzzle instead of a guessed spot 7 cm off the body's centre (`-0.07, 0.02, +0.16` above the floor). The renderer
+  now records where each drawn body's weapon ends: `Instance::mSource` (the game `Sprite*`, passed as the new
+  `AddPed(..., pSource)`), the muzzle point of a weapon model = the centre of its furthest vertices along −Y (cached
+  per model, `WeaponMuzzlePoint`), carried by the hand matrix and the instance transform in `PedMuzzleRecord`, kept
+  in a 64-slot ring for 3 frames. `PortModels3DDraw::PedMuzzle(pSource, xyz)` looks it up; `frame3d.cpp` finds the
+  shooter of a flash by its particle (`gParticle_4C_Pool`: `mpOwnSprite == p` → `mpSprite`) and places the star at
+  the muzzle (15 % larger there), falling back to the old offset when a sprite stands in for the body. The gun
+  smoke and the casings (`port/src/gun_fx.cpp`, `Muzzles()`/`EmitPuffs`) start at the same muzzle
+  (`Muzzle::mHeight`), so the puff rises from the barrel and not from the shooter's belly. `REG2_3D_TESTMUZZLE=1`
+  draws the shot flash at the test body's recorded muzzle (the same call the real branch makes).
+
+**Cigarette and the smoking hand (turn 451).** `Char_B4_state::Smoking_35` has always driven an arm raise, but the
+hand stopped **8 cm short of the face** and there was nothing in it. `build_ped.py` now carries a cigarette in the
+right hand — `ped_cig` (a 26 mm paper tube, 1 mm radius, 16 mm of it out past the knuckles) and `ped_ember` (its
+lit 2.5 mm end) weighted to `Hand.R`; `PedWears` draws them only while `Instance::mSmoke > 0.01` (the renderer's
+smooth smoke value), so a non-smoker carries none. The drag pose is a solved table, `kSmoke` (in `JointPose`, the
+same `{twist, roll, lean, elbow, wrist, wrist_yaw}` layout as the two-hand hold), bringing the **tip** of the
+cigarette onto the mouth to 0.1 mm with the elbow out and clear of the chest (the old pose was the guess
+`roll 0.44 / lean 0.30 / elbow 2.05 / wrist 0.30`). The game's eight frames hand the arm a triangle 0..1..0; a new
+per-body `PedAnimState::mSmoke` eases it at 10/s so the hand comes up to the lips and drops again instead of
+stepping through stills. `REG2_3D_TESTSMOKE=<0..1>` poses the test body smoking (at 1 the cigarette is at the
+lips). Peds 11 844 tris (45 materials).
 
 **Standing bodies breathe (turn 447).** `JointAnim` takes `idle` (seconds, the wall clock offset per body from the
 sprite address) and `still = clamp(1 − 2.2·amp − run)`: chest and spine lean ±0.014 rad at ~0.2 Hz, the pelvis
@@ -2995,6 +3035,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTVAULT=1` | with `REG2_3D_TESTJUMP`: vault over a vehicle (legs to the side, hand on the bonnet) instead of the regular one |
 | `REG2_3D_TESTWEAPON=<0\|1\|2\|3>` | with `REG2_3D_TESTMODEL=<ped>`: armed pose — `1` one-handed gun (pistol, shocker, baton), `2` two-handed (smg, silenced smg, shotgun, rocket launcher, flamethrower, dual pistol), `3` thrown (molotov/grenade) |
 | `REG2_3D_TESTWEAPONMODEL=<0..10>` | with `REG2_3D_TESTWEAPON`: which weapon model the test body holds — the game `weapon_type` (0 pistol, 1 smg, 2 rocket launcher, 3 shocker, 4 molotov, 5 grenade, 6 shotgun, 7 electro baton, 8 flamethrower, 9 silenced smg, 10 dual pistol) |
+| `REG2_3D_TESTMUZZLE=1` | with `REG2_3D_TESTMODEL=<ped>` and `REG2_3D_TESTWEAPONMODEL`: draws the shot flash at the muzzle the renderer records for the test body (`PedMuzzle`) — the placement a real shot takes |
+| `REG2_3D_TESTSMOKE=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: poses the test body as a smoker at that smoke value (1 = the cigarette at the lips, the cigarette visible) |
 | `REG2_3D_TESTATTACK=1` | with `REG2_3D_TESTWEAPON`: arms stretched out to fire (what the game does in `bAttacking`) |
 | `REG2_3D_TESTPUNCH=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: punch/throw frame progress (`Punching_4`), `-1` = no punch |
 | `REG2_3D_TESTRECOIL=<0..1>` | with `REG2_3D_TESTWEAPON`: shot recoil (bends the elbows and pulls the shoulder back) |

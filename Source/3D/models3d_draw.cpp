@@ -85,7 +85,9 @@ struct EffectQuad
     bool mNoDepth; // drawn over the bodies: a flash at the shooter's own gun would otherwise hide behind him
 };
 std::vector<EffectQuad> sEffects;
-const int kEffectSlots = 6;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 6 and 7 are EXPLOSION EXTRAS' soot marks and debris shards
+// (port/src/blastextras.cpp).
+const int kEffectSlots = 8;
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
@@ -799,6 +801,12 @@ bool PedWears(const Instance& instance, const char* pName)
     {
         return (outfit & kPedHelmet) != 0u;
     }
+    // The cigarette in the hand (the paper and its ember): only a body that is smoking carries it — the model has
+    // it weighted to Hand.R, and the smoking arm pose brings its tip to the lips.
+    if (strstr(pName, "ped_cig") != nullptr || strstr(pName, "ped_ember") != nullptr)
+    {
+        return instance.mSmoke > 0.01f;
+    }
     if (strstr(pName, "ped_sleeve_long") != nullptr)
     {
         return (outfit & (kPedShortSleeves | kPedBareArms)) == 0u;
@@ -880,12 +888,162 @@ void SetClock(float seconds)
     sClock = seconds;
 }
 
+namespace
+{
+// The muzzle of every weapon model, in the model's own rest space: the point furthest down the barrel (-Y), the
+// middle of the vertices that reach it (tools/models/blender/build_weapon.py builds the barrel along -Y with the
+// bore on the gun's centre line, so the cap's centre is the bore). Cached per model index — a ped's weapon is
+// looked up again on every shot, and the vertex scan is not free.
+struct MuzzlePoint
+{
+    bool mDone;
+    float mP[3];
+};
+MuzzlePoint sMuzzlePoint[256];
+
+void WeaponMuzzlePoint(int weaponModel, const PortModels3D::Model* pWeapon, float out[3])
+{
+    if (weaponModel >= 0 && weaponModel < 256 && sMuzzlePoint[weaponModel].mDone)
+    {
+        out[0] = sMuzzlePoint[weaponModel].mP[0];
+        out[1] = sMuzzlePoint[weaponModel].mP[1];
+        out[2] = sMuzzlePoint[weaponModel].mP[2];
+        return;
+    }
+    float minY = 1e30f;
+    for (size_t m = 0; m < pWeapon->mMeshes.size(); m++)
+    {
+        const PortModels3D::Mesh& mesh = pWeapon->mMeshes[m];
+        for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
+        {
+            if (mesh.mPos[v + 1] < minY)
+            {
+                minY = mesh.mPos[v + 1];
+            }
+        }
+    }
+    float sum[3] = {0.0f, 0.0f, 0.0f};
+    int count = 0;
+    for (size_t m = 0; m < pWeapon->mMeshes.size(); m++)
+    {
+        const PortModels3D::Mesh& mesh = pWeapon->mMeshes[m];
+        for (size_t v = 0; v + 2 < mesh.mPos.size(); v += 3)
+        {
+            if (mesh.mPos[v + 1] <= minY + 0.0015f)
+            {
+                sum[0] += mesh.mPos[v];
+                sum[1] += mesh.mPos[v + 1];
+                sum[2] += mesh.mPos[v + 2];
+                count++;
+            }
+        }
+    }
+    if (count > 0)
+    {
+        out[0] = sum[0] / static_cast<float>(count);
+        out[1] = sum[1] / static_cast<float>(count);
+        out[2] = sum[2] / static_cast<float>(count);
+    }
+    else
+    {
+        out[0] = out[1] = out[2] = 0.0f;
+    }
+    if (weaponModel >= 0 && weaponModel < 256)
+    {
+        sMuzzlePoint[weaponModel].mDone = true;
+        sMuzzlePoint[weaponModel].mP[0] = out[0];
+        sMuzzlePoint[weaponModel].mP[1] = out[1];
+        sMuzzlePoint[weaponModel].mP[2] = out[2];
+    }
+}
+
+// The muzzles of the bodies drawn since the last frame: keyed by the game sprite the body stands for (Instance::
+// mSource), the world point a shot leaves the barrel from. A ring, because a street has more bodies than the few
+// armed ones that ever need it; `mSeq` tells a fresh entry from one a body that is gone left behind.
+struct MuzzleSlot
+{
+    const void* mKey;
+    float mP[3];
+    int mSeq;
+};
+MuzzleSlot sMuzzles[64];
+int sMuzzleNext;
+int sMuzzleSeq;
+} // namespace
+
+void PedMuzzleRecord(const Instance& instance, const float handMatrix[16], int weaponModel)
+{
+    if (!instance.mSource || weaponModel < 0)
+    {
+        return;
+    }
+    const PortModels3D::Model* pWeapon = PortModels3D::Get(weaponModel);
+    if (!pWeapon || pWeapon->mMeshes.empty())
+    {
+        return;
+    }
+    float muzzle[3];
+    WeaponMuzzlePoint(weaponModel, pWeapon, muzzle);
+    // The weapon rides the hand joint's own matrix (models.vert.glsl uAttachMatrix * aPos), then the instance
+    // transform: glTF's Y up becomes the level's Z up and the whole turns by the instance angle about it.
+    const float px = handMatrix[0] * muzzle[0] + handMatrix[4] * muzzle[1] + handMatrix[8] * muzzle[2] + handMatrix[12];
+    const float py = handMatrix[1] * muzzle[0] + handMatrix[5] * muzzle[1] + handMatrix[9] * muzzle[2] + handMatrix[13];
+    const float pz = handMatrix[2] * muzzle[0] + handMatrix[6] * muzzle[1] + handMatrix[10] * muzzle[2] + handMatrix[14];
+    const float sx = px * instance.mScale;
+    const float sy = -pz * instance.mScale;
+    const float sz = py * instance.mScale;
+    const float c = cosf(instance.mAngle);
+    const float s = sinf(instance.mAngle);
+    MuzzleSlot* pSlot = nullptr;
+    for (int i = 0; i < 64; i++)
+    {
+        if (sMuzzles[i].mKey == instance.mSource)
+        {
+            pSlot = &sMuzzles[i];
+            break;
+        }
+    }
+    if (!pSlot)
+    {
+        pSlot = &sMuzzles[sMuzzleNext];
+        sMuzzleNext = (sMuzzleNext + 1) % 64;
+        pSlot->mKey = instance.mSource;
+    }
+    pSlot->mP[0] = sx * c + sy * s + instance.mX;
+    pSlot->mP[1] = -sx * s + sy * c + instance.mY;
+    pSlot->mP[2] = sz + instance.mZ;
+    pSlot->mSeq = sMuzzleSeq;
+}
+
+bool PedMuzzle(const void* pSource, float out[3])
+{
+    if (!pSource)
+    {
+        return false;
+    }
+    for (int i = 0; i < 64; i++)
+    {
+        // A body not drawn for a few frames (off screen, gone) has no muzzle to give.
+        if (sMuzzles[i].mKey == pSource && sMuzzleSeq - sMuzzles[i].mSeq <= 3)
+        {
+            out[0] = sMuzzles[i].mP[0];
+            out[1] = sMuzzles[i].mP[1];
+            out[2] = sMuzzles[i].mP[2];
+            return true;
+        }
+    }
+    return false;
+}
+
 void Clear()
 {
     sDbgUploads = 0;
     sDbgPlanMs = 0.0;
     sInstances.clear();
     sEffects.clear();
+    // One frame is over: the muzzles recorded in it are a frame older now, and one the body was not drawn in is
+    // dropped by PedMuzzle's own age check.
+    sMuzzleSeq++;
 }
 
 void AddEffect(int slot, float x, float y, float z, float width, float height, float angle, const float colour[4],
@@ -916,8 +1074,9 @@ void AddEffect(int slot, float x, float y, float z, float width, float height, f
 namespace
 {
 // Procedural soft particle textures (RGBA, top row first), one per effect slot: 0 smoke puff, 1 fire blob,
-// 2 spark, 3 water spray, 4 explosion flash, 5 spent casing. The art is the shape and the alpha ramp; the colour
-// comes from the quad's own tint.
+// 2 spark, 3 water spray, 4 explosion flash, 5 spent casing, 6 soot mark and 7 metal shard (reG2-3D: EXPLOSION
+// EXTRAS, port/src/blastextras.cpp). The art is the shape and the alpha ramp; the colour comes from the quad's
+// own tint.
 unsigned int EffectHash(unsigned int x, unsigned int y)
 {
     unsigned int h = x * 374761393u + y * 668265263u;
@@ -945,6 +1104,9 @@ float EffectNoise(float x, float y)
 void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
 {
     const auto c01 = [](float v) { return v < 0.0f ? 0.0f : (v > 1.0f ? 1.0f : v); };
+    const auto h01 = [](unsigned int a, unsigned int b) {
+        return static_cast<float>(EffectHash(a, b) & 0xFFFFu) / 65535.0f;
+    };
     for (int y = 0; y < h; y++)
     {
         for (int x = 0; x < w; x++)
@@ -993,6 +1155,64 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 a = powf(t, 1.4f) * rays;
                 rgb[1] = 0.72f + 0.28f * t;
                 rgb[2] = 0.35f + 0.55f * t * t;
+            }
+            else if (slot == 6)
+            {
+                // A scorch mark (port/src/blastextras.cpp): a round blot densest in the middle, frayed into streaks
+                // at the rim; the quad lying on the ground carries the soot colour in its tint.
+                const float ang = atan2f(ny, nx);
+                int k = static_cast<int>(floorf((ang + 3.14159265f) / 6.2831853f * 24.0f));
+                k = ((k % 24) + 24) % 24;
+                const float streak = 0.55f + 0.35f * h01(static_cast<unsigned int>(k) + 64u, 17u) +
+                                     0.10f * h01(static_cast<unsigned int>(k + 1) + 64u, 53u);
+                const float edge = r / (0.42f + 0.42f * streak);
+                a = edge < 0.35f ? 0.9f : (edge < 1.0f ? 0.9f * (1.0f - (edge - 0.35f) / 0.65f) : 0.0f);
+                a *= 0.75f + 0.25f * EffectNoise(nx * 4.0f + 21.0f, ny * 4.0f + 13.0f);
+                a *= c01((0.96f - r) * 10.0f); // the texture's rim stays clear
+            }
+            else if (slot == 7)
+            {
+                // A shard of torn metal (port/src/blastextras.cpp): an irregular polygon of five corners, shaded
+                // like a plate of sheet metal with a dark rim and a lit edge toward the light; the quad's tint is
+                // the piece's own paint or dark metal.
+                const int nc = 5;
+                float px[5], py[5];
+                for (int i = 0; i < nc; i++)
+                {
+                    const float fa = 6.2831853f * (static_cast<float>(i) + 0.6f * h01(97u, static_cast<unsigned int>(i))) /
+                                     static_cast<float>(nc);
+                    const float fr = 0.34f + 0.30f * h01(131u, static_cast<unsigned int>(i) * 7u + 3u);
+                    px[i] = cosf(fa) * fr;
+                    py[i] = sinf(fa) * fr;
+                }
+                bool in = false;
+                float dmin = 9.0f;
+                for (int i = 0, j = nc - 1; i < nc; j = i++)
+                {
+                    if ((py[i] > ny) != (py[j] > ny) && nx < (px[j] - px[i]) * (ny - py[i]) / (py[j] - py[i]) + px[i])
+                    {
+                        in = !in;
+                    }
+                    const float ex = px[j] - px[i], ey = py[j] - py[i], l2 = ex * ex + ey * ey;
+                    float t = l2 > 0.0f ? ((nx - px[i]) * ex + (ny - py[i]) * ey) / l2 : 0.0f;
+                    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+                    const float dx = nx - (px[i] + ex * t), dy = ny - (py[i] + ey * t), d = sqrtf(dx * dx + dy * dy);
+                    if (d < dmin)
+                    {
+                        dmin = d;
+                    }
+                }
+                if (in)
+                {
+                    float shade = dmin < 0.05f ? 0.64f : 1.0f;
+                    if (dmin < 0.05f && nx + ny < 0.0f)
+                    {
+                        shade = 1.0f; // the edge toward the light
+                    }
+                    shade *= 0.88f + 0.12f * EffectNoise(nx * 6.0f + 3.0f, ny * 6.0f + 8.0f);
+                    rgb[0] = rgb[1] = rgb[2] = c01(shade);
+                    a = 1.0f;
+                }
             }
             else
             {
@@ -1074,6 +1294,7 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mHasColours = false;
     instance.mOutfit = 0u;
     instance.mHasCarColours = false;
+    instance.mSource = nullptr;
     instance.mSpriteKey = nullptr;
     instance.mSpriteShadow = true;
     instance.mHair = 0;
@@ -1142,9 +1363,10 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
-            int weaponModel, int climb, float climbT, float shock, float idle, float guard)
+            int weaponModel, int climb, float climbT, float shock, float idle, float guard, const void* pSource)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
+    sInstances.back().mSource = pSource;
     sInstances.back().mIdle = idle;
     sInstances.back().mGuard = guard < 0.0f ? 0.0f : (guard > 1.0f ? 1.0f : guard);
     sInstances.back().mWalkRun = walkRun;
@@ -5439,23 +5661,33 @@ static float SmoothStep01(float e0, float e1, float v)
 }
 
 // The two-handed gun hold (weapon class 2, the long guns in the right hand): one solved pose for the carry and one
-// for the aim, per arm — {twist, roll, lean, elbow, wrist}. `twist` is the turn about the arm's own axis, which is
-// what keeps the gun upright: without it the weapon came up canted 45 degrees in the carry and 63 in the aim, on
-// its side. Solved with tools/models/pedpose.py against the rig's own reach (the arm is 0.126 long, the shoulders
-// 0.124 apart — so the hands meet in front of the chest rather than out at arm's length): the left palm sits on
-// the part every long gun carries at the same place (SUPPORT in tools/models/blender/build_weapon.py, 5.8 cm down
-// the barrel and a little under the bore), the barrel stays within ~2 degrees of level when aiming and within ~16
-// of the gun's own top, and the fist sits at the right height for a ready carry with the muzzle down. The pose
-// blends with the game's `attack` flag; the chest's forward lean is taken out at the shoulders so walking and
-// running keep the same pitch (the barrel used to dive at the pavement when the body leaned into a run).
-static const float kTwoHandCarry[2][5] = {
-    {-0.452f, 0.007f, -0.096f, 2.412f, -1.034f},   // right (weapon) arm
-    {0.341f, -0.791f, 0.603f, 0.390f, 0.000f},     // left (support) arm
+// for the aim, per arm — {twist, roll, lean, elbow, wrist, wrist_yaw}. `twist` is the turn about the arm's own
+// axis, which is what keeps the gun upright (without it the weapon came up on its side, canted 45 degrees), and
+// `wrist_yaw` is the hand's own side tilt: it swings the muzzle left and right without moving the arm at all — with
+// it the barrel points straight along the body's facing, at the crosshair, instead of 14 degrees off to one side.
+// Solved with tools/models/pedpose.py against the rig's own reach (the arm is 0.126 long, the shoulders 0.124
+// apart — so the hands meet in front of the chest rather than out at arm's length): when aiming the barrel is
+// level to within a degree, the gun upright to 3 degrees, the left palm on the part every long gun carries at the
+// same place (SUPPORT in tools/models/blender/build_weapon.py, 5.8 cm down the barrel and a little under the bore)
+// and the fist at chest height clear of the vest; the carry holds it lower, the muzzle ~19 degrees down. The pose
+// blends with the game's `attack` flag; the chest's forward lean is taken out at the shoulders and its twist and
+// roll out at the chest, so walking and running keep the barrel on the target instead of sweeping +-5 degrees with
+// every step.
+static const float kTwoHandCarry[2][6] = {
+    {0.132f, 0.483f, -0.236f, 2.642f, -1.194f, 0.565f},   // right (weapon) arm
+    {0.702f, -1.009f, 0.493f, 0.194f, 0.000f, 0.000f},    // left (support) arm
 };
-static const float kTwoHandAim[2][5] = {
-    {-0.312f, 0.134f, -0.288f, 2.409f, -0.577f},
-    {0.381f, -0.996f, 0.656f, 0.390f, 0.000f},
+static const float kTwoHandAim[2][6] = {
+    {0.204f, 0.768f, 0.187f, 2.630f, -1.205f, 0.809f},
+    {0.525f, -1.292f, 0.599f, 0.193f, 0.000f, 0.000f},
 };
+
+// The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same
+// {twist, roll, lean, elbow, wrist, wrist_yaw} as the two-handed hold, solved with tools/models/pedpose.py so the
+// tip of the cigarette in the hand (the white tube and its ember are part of the ped model, weighted to Hand.R —
+// tools/models/blender/build_ped.py) sits on the mouth to a tenth of a millimetre, the elbow out and clear of the
+// chest. The old pose was a guess that stopped the hand 8 cm short of the face.
+static const float kSmoke[6] = {-1.074f, 0.038f, 0.746f, 2.393f, -0.213f, -0.090f};
 
 // A shoulder: the limb's own twist first — the arm hangs along -Y, so a twist is a turn about Y and it is what
 // rolls the palm, and the gun in it — then the swing: `lean` forward and `roll` out to the side.
@@ -5572,6 +5804,8 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
     // shot's kick, `punch` the game's Punching_4 frame progress (0..1, negative when the body is not punching).
     const float twoHanded = (weapon > 1.5f && weapon < 2.5f) ? 1.0f : 0.0f;
     const float throwable = weapon > 2.5f ? 1.0f : 0.0f;
+    // How far the gun is up on its target (0 carried, 1 aimed): the body squares on the target as it comes up.
+    const float gunAim = (weapon > 0.0f && throwable < 0.5f) ? attack : 0.0f;
     const float recoilClamped = recoil < 0.0f ? 0.0f : (recoil > 1.0f ? 1.0f : recoil);
     float pExt = 0.0f;
     float pWind = 0.0f;
@@ -5632,7 +5866,7 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         // in his hand he is not lighting up.
         if (smoke > 0.01f && !left && weapon <= 0.0f && punch < 0.0f)
         {
-            MatTwistAndRoll(0.0f, away * (1.0f - smoke) + 0.44f * smoke, 0.30f * smoke, out);
+            MatArm(kSmoke[0] * smoke, away * (1.0f - smoke) + kSmoke[1] * smoke, kSmoke[2] * smoke, out);
             return;
         }
         if (weapon > 0.0f && throwable < 0.5f)
@@ -5666,10 +5900,11 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
             {
                 // A one-handed gun hangs low at his side on the walk (the elbow still folded, the muzzle down and
                 // forward) and comes up to the aim as he fires. The shoulders take the chest's lean out, so the
-                // barrel keeps its pitch when he runs.
-                const float carry = 0.26f + 0.05f * amp;
+                // barrel keeps its pitch when he runs; raised to the aim the arm is steady — the stride's bob went
+                // through it and pointed the barrel 10 degrees up with every step.
+                const float carry = 0.26f + 0.05f * amp * (1.0f - attack);
                 MatTwistAndRoll(0.0f, 0.10f + 0.03f * attack,
-                                carry + 0.20f * attack + bob + 0.05f * recoilClamped, out);
+                                carry + 0.20f * attack + bob * (1.0f - gunAim) + 0.05f * recoilClamped, out);
             }
             return;
         }
@@ -5731,7 +5966,8 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
             // the steps. Both shoulders lie on the same x axis (same y and z), so the rotation is rigid for the
             // whole assembly and the two hands stay on the weapon.
             MatTwistAndRoll(0.0f, 0.0f,
-                            0.09f * amp + 0.45f * run + 0.11f * attack + 0.03f * amp * sinf(legPhase + 3.14159265f),
+                            0.09f * amp + 0.45f * run + 0.11f * attack +
+                                0.03f * amp * sinf(legPhase + 3.14159265f) * (1.0f - 0.6f * gunAim),
                             out);
             return;
         }
@@ -5798,7 +6034,7 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         if (smoke > 0.01f && !left && weapon <= 0.0f && punch < 0.0f)
         {
             // The elbow folds until the hand sits at the mouth, and the wrist tips the cigarette in.
-            MatRotationX((0.16f + 0.20f * amp + elbow) * (1.0f - smoke) + 2.05f * smoke, out);
+            MatRotationX((0.16f + 0.20f * amp + elbow) * (1.0f - smoke) + kSmoke[3] * smoke, out);
             return;
         }
         // Bent up on a run, where a straight arm flailing at the hip reads as a walk.
@@ -5809,8 +6045,10 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
     {
         if (smoke > 0.01f && !left && weapon <= 0.0f && punch < 0.0f)
         {
-            MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - smoke) + 0.30f * smoke,
-                         out);
+            MatTwistAndRoll(0.0f, kSmoke[5] * smoke,
+                            0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - smoke) +
+                                kSmoke[4] * smoke,
+                            out);
             return;
         }
         if (punch >= 0.0f)
@@ -5832,11 +6070,14 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         if (weapon > 0.0f && throwable < 0.5f && twoHanded > 0.5f)
         {
             const int arm = left ? 1 : 0;
-            MatRotationX(kTwoHandCarry[arm][4] + (kTwoHandAim[arm][4] - kTwoHandCarry[arm][4]) * attack, out);
+            const float wrist = kTwoHandCarry[arm][4] + (kTwoHandAim[arm][4] - kTwoHandCarry[arm][4]) * attack;
+            const float wristYaw = kTwoHandCarry[arm][5] + (kTwoHandAim[arm][5] - kTwoHandCarry[arm][5]) * attack;
+            MatTwistAndRoll(0.0f, wristYaw, wrist, out);
             return;
         }
-        // The wrist follows the forearm with a lag, so the hand does not look welded on.
-        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)), out);
+        // The wrist follows the forearm with a lag, so the hand does not look welded on; holding a sight on a target
+        // the wrist is what steadies the gun, so the lag goes out as the aim comes up.
+        MatRotationX(0.10f * amp * fmaxf(0.0f, sinf(legPhase + 3.14159265f + 0.2f)) * (1.0f - gunAim), out);
         return;
     }
     if (strstr(pName, "Pelvis"))
@@ -5932,10 +6173,16 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
             }
             lean -= 0.12f * pExt;
         }
+        // Aiming squares the shoulders on the target: the chest takes back the yaw and the roll the hips and the
+        // three spine joints have put on it at this stride (hips +0.10, spines -0.13, chest -0.10*(1-0.6) = -0.04),
+        // so the gun riding on it keeps its line instead of sweeping +-5 degrees with every step — the barrel was
+        // 10 degrees off the crosshair at some phases of the walk and 1 at others.
+        yaw += gunAim * 0.07f * amp * stride;
+        float roll = -0.12f * amp * cosf(phase) + 0.006f * still * sway + gunAim * 0.025f * amp * cosf(phase);
         // The roll of the shoulders against the hips, a small lean into the step, and the shoulders leading the
         // opposite arm: the yaw is what a real walk shows from above, and it was missing here. Running bends the
         // body forward over the legs; attacking squares the shoulders up on the target.
-        MatTwistAndRoll(yaw, -0.12f * amp * cosf(phase) + 0.006f * still * sway, lean - 0.014f * still * breathe, out);
+        MatTwistAndRoll(yaw, roll, lean - 0.014f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Neck2"))
@@ -7329,6 +7576,15 @@ void Draw(const GLFuncs& gl)
                                    instance.mGuard, bones, handMatrix, instance.mClimb, instance.mClimbT,
                                    instance.mShock);
             haveHand = boneCount > 0;
+            if (haveHand && instance.mWeaponModel >= 0 && !instance.mProne)
+            {
+                // Where the gun in this body's hand ends: a shot's flash and smoke come from here.
+                const int muzzleModel = PortModels3D::FindWeapon(instance.mWeaponModel);
+                if (muzzleModel >= 0)
+                {
+                    PedMuzzleRecord(instance, handMatrix, muzzleModel);
+                }
+            }
         }
         ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
         if (boneCount > 0)

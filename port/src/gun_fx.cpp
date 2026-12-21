@@ -132,13 +132,17 @@ void Place(const Sprite* pSprite, f32 x, f32 y, f32* pX, f32* pY)
     *pY = pSprite->mXy.y.ToFloat() + p.y.ToFloat();
 }
 
-// The shooter's guns: their muzzles and ejection ports, and the side the casings fly to. A ped's as its muzzle
-// flash is placed (Particle_4C::UpdateSkidOrScrapeSpark_state_40_41), a car's at its two front corners.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+// The shooter's guns: their muzzles and ejection ports, the side the casings fly to and how high above the ground
+// the muzzle is. A ped's muzzle is the end of the barrel the 3D view drew (PortModels3DDraw::PedMuzzle; the old
+// estimate was a point 0.2 blocks ahead of the sprite at a fixed height, which put the smoke at his belly), a
+// car's at its two front corners.
 struct Muzzle
 {
-    f32 mX, mY, mPortX, mPortY, mSideX, mSideY, mAheadX, mAheadY;
+    f32 mX, mY, mPortX, mPortY, mSideX, mSideY, mAheadX, mAheadY, mHeight; // reG2-3D: mHeight added
 };
 
+// reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 s32 Muzzles(const Sprite* pSprite, Muzzle* pOut)
 {
     f32 ox, oy;
@@ -157,6 +161,8 @@ s32 Muzzles(const Sprite* pSprite, Muzzle* pOut)
             Place(pSprite, side, 0.0f, &m.mSideX, &m.mSideY);
             Place(pSprite, 0.0f, 1.0f, &m.mAheadX, &m.mAheadY);
             m.mSideX -= ox, m.mSideY -= oy, m.mAheadX -= ox, m.mAheadY -= oy;
+            // reG2-3D: a car's guns sit in its front corners, 0.30 blocks up.
+            m.mHeight = 0.30f;
         }
         return 2;
     }
@@ -168,7 +174,23 @@ s32 Muzzles(const Sprite* pSprite, Muzzle* pOut)
     const Fix16_Point lead = PortTwinStick::ShotLead(pChar);
     const f32 lx = lead.x.ToFloat(), ly = lead.y.ToFloat();
     Muzzle& m = pOut[0];
-    Place(pSprite, -0.05f, 0.2f, &m.mX, &m.mY);
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // The muzzle the 3D view drew the gun's barrel ending at (Source/3D/models3d_draw.cpp PedMuzzle), so the smoke
+    // comes out of the barrel; the old estimate stays for a body drawn as a sprite.
+    float muzzle[3];
+    if (PortModels3DDraw::PedMuzzle(pSprite, muzzle))
+    {
+        m.mX = muzzle[0];
+        m.mY = muzzle[1];
+        const f32 height = muzzle[2] - pSprite->mZpos.ToFloat();
+        m.mHeight = height > 0.05f ? height : 0.05f;
+    }
+    else
+    {
+        // No 3D body drawn for him (top-down, or a sprite standing in for the model): the old estimate.
+        Place(pSprite, -0.05f, 0.2f, &m.mX, &m.mY);
+        m.mHeight = 0.32f;
+    }
     Place(pSprite, -0.09f, 0.06f, &m.mPortX, &m.mPortY);
     Place(pSprite, -1.0f, 0.0f, &m.mSideX, &m.mSideY);
     Place(pSprite, 0.0f, 1.0f, &m.mAheadX, &m.mAheadY);
@@ -257,9 +279,9 @@ void EmitPuffs(Gun& g, f64 now, f32 dt)
         p.mY = g.mLastY[i] + (m[i].mY - g.mLastY[i]) * along + r * sinf(a);
         p.mZ = g.mpSprite->mZpos.ToFloat();
         // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-        // A body holds its gun at chest height, a car's guns sit in its front corners: the 3D view starts the smoke
-        // there rather than on the road under the shooter.
-        p.mHeight = g.mpSprite->mSpriteTypeEnum == sprite_types_enum::car_2 ? 0.30f : 0.32f;
+        // The smoke starts at the muzzle the 3D view drew (the barrel's own end, at the height the arm carries it):
+        // a car's guns sit in its front corners at 0.30, a ped's gun in his hands wherever he holds it.
+        p.mHeight = m[i].mHeight;
         p.mAngle = g.mpSprite->mRotation;
         p.mBorn = now - g.mPuffs / due * dt;
         p.mSeed = g.mSeed ^ k * 0x27D4EB2Du;
