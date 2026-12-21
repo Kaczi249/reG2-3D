@@ -640,3 +640,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 423: side glass only on the doors (quarter-window loops removed from threebox/bubble/onebox/tractor/cabbox; 45 -> 7
   cars with static side panes) and turn-415 `open_top` removed — Beamer 5, Minx 13, Maurice 40, Arachnid 44,
   T-Rex 57 get the closed glasshouse back (roof, screens, door glass); fleet crossings 8 776 -> 8 692.
+- 424: mirror symmetry back — measured contour profiles always symmetrized/mirrored (`profile_is_centred` fixed,
+  split-screen posts x=0, symmetrized grille, `lamp_pair` for fallback lamps); new `audit_car_models.py --symmetry`;
+  unmatched vertices 1.2 % -> 0.28 % (left: the asymmetric doors and the aerial).

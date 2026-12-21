@@ -2253,14 +2253,6 @@ def mirror_profile(profile):
     return out
 
 
-def profile_is_centred(profile, tolerance=0.06):
-    """True when an outline already straddles the centre line symmetrically (a single centred lamp, a wide vent)."""
-    xs = [float(v) for entry in (profile or []) if len(entry) >= 3 for v in (entry[1], entry[2])]
-    if not xs:
-        return True
-    return abs(abs(min(xs)) - abs(max(xs))) < tolerance
-
-
 def symmetrize_profile(profile):
     """The same outline pulled out to a symmetric width about the centre line, row by row."""
     out = []
@@ -2274,16 +2266,16 @@ def symmetrize_profile(profile):
 
 def add_contour_part_sym(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
                          half_at_y=None):
-    """add_contour_part with the decoration made symmetric: an outline already centered is added once, a one-sided
-    one together with its mirror image, and one that crosses the centre line but is lopsided is pulled out to a
-    symmetric width instead — the part map measures pixels, and a highlight on one flank of a bonnet ornament must
-    not become a decoration that exists on one side only."""
+    """add_contour_part with the decoration made symmetric: a one-sided outline is added together with its mirror
+    image, and one that crosses the centre line is pulled out to a symmetric width row by row — the part map
+    measures pixels on a sprite lit from one side, so even an outline that straddles the centre line comes out
+    lopsided (the Box Car's roof walkway -0.0717..+0.0565, the Container's rear lamp at x -0.78 with |min| and
+    |max| 0.036 apart) and built as measured it existed on one side only or wider on one side than the other
+    (turn 424: the models must be mirror-symmetric from the bonnet to the bumper)."""
     xs = [float(v) for entry in (profile or []) if len(entry) >= 3 for v in (entry[1], entry[2])]
-    if profile_is_centred(profile):
-        add_contour_part(profile, y_centre, height, material, half_override=half_override, half_scale=half_scale,
-                         surface=surface, half_at_y=half_at_y)
+    if not xs:
         return
-    if xs and (min(xs) >= 0.0 or max(xs) <= 0.0):
+    if min(xs) >= 0.0 or max(xs) <= 0.0:
         add_contour_part(profile, y_centre, height, material, half_override=half_override, half_scale=half_scale,
                          surface=surface, half_at_y=half_at_y)
         add_contour_part(mirror_profile(profile), y_centre, height, material, half_override=half_override,
@@ -2381,32 +2373,49 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
         if measured_lamp(rec, LAMP_REAR, end_half_rear * 0.95):
             rear_done = True
     lamp_px = spec.get("lamp_px", [])
+
+    def lamp_pair(lamps):
+        """[(x distance from the centre line, width)] for a fallback lamp pair: the sprite measures the two lamps
+        of one end off the lit art, so their distances differ by a couple of columns (the SWAT Van's front pixels
+        sit at +12 and -14, the Karma Bus's at 7 px apart) and the model's lamps were not a mirror pair — they are
+        placed at the mean of their distances now; a single lamp is mirrored to its own pair (turn 424)."""
+        pos = [l for l in lamps if l[0] >= 0.0]
+        neg = [l for l in lamps if l[0] < 0.0]
+        if len(pos) == 1 and len(neg) == 1:
+            distance = (abs(pos[0][0]) + abs(neg[0][0])) * 0.5
+            w = max(pos[0][1], neg[0][1])
+            return [(-distance, w), (distance, w)]
+        out = []
+        for x, w in lamps:
+            out.append((x, w))
+            out.append((-x, w))
+        return out
+
     if not front_done:
         front_lamps = [entry for entry in lamp_px if entry[0]]
         # A lamp is a box on a rounded corner: what is on the sprite's corner pixel sits at the widest part of the
         # nose, where the body has already started to round off. The lamp is placed and sized so that its outer end
         # stays inside the flank it is bolted to, or it reads as a light floating beside the car.
         if front_lamps:
-            for _found, px, py in front_lamps:
-                side = 1.0 if px >= 0 else -1.0
-                w = max(0.03, min(end_half_front * 0.40, width * size_frac))
-                cx = side * min(abs(px) / PIXELS_PER_CELL, max(0.02, end_half_front * 0.72 - w * 0.5))
+            w = max(0.03, min(end_half_front * 0.40, width * size_frac))
+            span_x = max(0.02, end_half_front * 0.72 - w * 0.5)
+            for cx, _w in lamp_pair([(px / PIXELS_PER_CELL, w) for _found, px, _py in front_lamps]):
                 # The dome's base ring sits on the end plane: 4 mm behind it the ring and its sides cut the cap.
-                cz = -(length * 0.5)
-                lamp_dome((cx, lamp_y, cz), w, lamp_h, 0.024, LAMP, face=-1.0)
+                lamp_dome((clamp(cx, -span_x, span_x), lamp_y, -(length * 0.5)), w, lamp_h, 0.024, LAMP, face=-1.0)
         else:
-            for item in [b for b in spec.get("lamp_front", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]:
-                w = max(0.02, min(end_half_front * 0.60, item["w"] * cell_x))
-                cx = clamp(-width * 0.5 + item["x"] * cell_x, -(end_half_front * 0.80 - w * 0.5),
-                           end_half_front * 0.80 - w * 0.5)
+            lamps = [(-width * 0.5 + item["x"] * cell_x,
+                      max(0.02, min(end_half_front * 0.60, item["w"] * cell_x)))
+                     for item in [b for b in spec.get("lamp_front", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]]
+            for cx, w in lamp_pair(lamps):
+                cx = clamp(cx, -(end_half_front * 0.80 - w * 0.5), end_half_front * 0.80 - w * 0.5)
                 lamp_dome((cx, lamp_y, -(length * 0.5)), w, lamp_h, 0.020, LAMP, face=-1.0)
     if not rear_done:
         rear_lamps = [b for b in spec.get("lamp_rear", []) if b["w"] * cell_x <= width * LAMP_MAX_WIDTH][:2]
         if rear_lamps:
-            for item in rear_lamps:
-                w = max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x))
-                cx = clamp(-width * 0.5 + item["x"] * cell_x, -(end_half_rear * 0.85 - w * 0.5),
-                           end_half_rear * 0.85 - w * 0.5)
+            lamps = [(-width * 0.5 + item["x"] * cell_x, max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x)))
+                     for item in rear_lamps]
+            for cx, w in lamp_pair(lamps):
+                cx = clamp(cx, -(end_half_rear * 0.85 - w * 0.5), end_half_rear * 0.85 - w * 0.5)
                 lamp_dome((cx, lamp_y, length * 0.5), w, lamp_h, 0.020, LAMP_REAR, face=1.0)
         else:
             for side in (-1.0, 1.0):
@@ -3204,7 +3213,9 @@ def add_front_grille(flank, nose_z, y, material=TRIM, clear_above=None):
         gw = clamp(rec.get("width_max", rec.get("width", 0.2)) * width, 0.03, width * 0.55)
         gh = clamp((rec.get("z1", 0.05) - rec.get("z0", 0.0)) * length, 0.020, 0.10)
         gm = CHROME if rec.get("material") == "chrome" else material
-        add_contour_part(rec["profile"], y, gh, gm, half_override=half_nose * 0.95)
+        # The grille's outline from the lit sprite is lopsided (the Wreck 4's ran -0.031..+0.038): pulled out to a
+        # symmetric width row by row like every measured contour (turn 424).
+        add_contour_part(symmetrize_profile(rec["profile"]), y, gh, gm, half_override=half_nose * 0.95)
         inner = clamp(gw / max(1e-4, (rec.get("width_max", 0.2) * width)), 0.6, 0.95)
         box((0.0, y, nose_z - 0.008), (gw * 0.72 * inner, max(0.007, gh * 0.18), 0.008), TRIM)
         return
@@ -3639,7 +3650,10 @@ def build_beetle():
 
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
-        post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
+        # The divider post of a split screen stands on the centre line: the measured x is a couple of
+        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+        # a part that is symmetric by definition, turn 424).
+        post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
         pts = [(post_x, top_at(lerp(z_ws0, ws1, t)), lerp(z_ws0, ws1, t))
@@ -4741,7 +4755,10 @@ def build_threebox():
         # body the sprite paints the post with, the offset shifts it off the centre line on a car whose pillar is not
         # centred.
         post = glass.get("windscreen_post") or {}
-        post_x = clamp(float(post.get("x") or 0.0) * cabin_width * 0.5, -cabin_width * 0.25, cabin_width * 0.25)
+        # The divider post of a split screen stands on the centre line: the measured x is a couple of
+        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+        # a part that is symmetric by definition, turn 424).
+        post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.006, 0.016)
         if bubble:
@@ -4768,7 +4785,10 @@ def build_threebox():
     # painted panes (spritescan.SpriteParts._rear_split); the windscreen's brighter-centre reading does not apply.
     if glass.get("rear_window_split") and not (teardrop or bubble):
         post = glass.get("rear_post") or {}
-        post_x = clamp(float(post.get("x") or 0.0) * cabin_width * 0.5, -cabin_width * 0.25, cabin_width * 0.25)
+        # The divider post of a split screen stands on the centre line: the measured x is a couple of
+        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+        # a part that is symmetric by definition, turn 424).
+        post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.004, 0.016)
         rw_t0 = clamp((rw_glass_start - roof_back) / max(1e-4, rear_window_base - roof_back), 0.0, 0.9)
@@ -5524,7 +5544,10 @@ def build_onebox(bus_style=True):
             # The split windscreen's post on the upright screen (the train cab's: the sprite draws two panes with a
             # pillar between them, and the cab has no rake for the raked-screen post below to follow).
             post = (spec.get("glass") or {}).get("windscreen_post") or {}
-            post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.12, width * 0.12)
+            # The divider post of a split screen stands on the centre line: the measured x is a couple of
+            # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+            # a part that is symmetric by definition, turn 424).
+            post_x = 0.0
             post_w = float(post.get("w") or 0.0)
             post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
             add_windscreen_split(
@@ -5814,7 +5837,10 @@ def build_cabbox():
                                  DOOR_GLASS_FIRST + owned[k]["index"])
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
-        post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
+        # The divider post of a split screen stands on the centre line: the measured x is a couple of
+        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+        # a part that is symmetric by definition, turn 424).
+        post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
         # The post lies on the screen panel's own surface: the row z + warp read off the cab's wall at the moved z
@@ -6333,7 +6359,10 @@ def build_tractor():
     add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS, ws_warp, follow=True)
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
-        post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
+        # The divider post of a split screen stands on the centre line: the measured x is a couple of
+        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
+        # a part that is symmetric by definition, turn 424).
+        post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
         # The chain lies on the screen panel's own surface: its rows are the row z + warp, read off the cab's wall

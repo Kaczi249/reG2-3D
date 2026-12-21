@@ -174,6 +174,59 @@ def audit(path, margins):
     return lo, hi, hits
 
 
+# ---- left/right asymmetry (audit --symmetry) ----
+# The user's rule (turn 419: "modele powinny być symetryczne, od maski po zderzak"): every vertex of the body and
+# its fittings must have a mirror twin at (-x, y, z) within a small tolerance. The doors are excluded: the game's
+# own door table and the art's open-door frames are not symmetric (a bus's door on one side, a van's sliding door,
+# the Bulwark's four door offsets), and the door cut carries the door seams, handles and door glass with it. The
+# roof beacon, the turret and the exhausts are single fittings by design.
+SYMMETRY_SKIP = ("door", "beacon", "turret", "exhaust")
+
+
+def symmetry(parts, tol=0.006):
+    """(unmatched, total, {material: unmatched}) — vertices whose mirror image (-x, y, z) has no vertex within
+    `tol` in the mirror-symmetric materials."""
+    pts = []
+    mats = []
+    for name, (pos, _idx) in parts.items():
+        if any(skip in name for skip in SYMMETRY_SKIP):
+            continue
+        for v in pos:
+            pts.append((float(v[0]), float(v[1]), float(v[2])))
+            mats.append(name)
+    if not pts:
+        return 0, 0, {}
+    P = np.array(pts)
+    cell = np.floor(P / tol).astype(np.int64)
+    buckets = {}
+    for i, key in enumerate(map(tuple, cell)):
+        buckets.setdefault(key, []).append(i)
+    by = {}
+    unmatched = 0
+    for i in range(len(P)):
+        x, y, z = P[i]
+        gx, gy, gz = np.floor(np.array([-x, y, z]) / tol).astype(np.int64)
+        hit = False
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                for dz in (-1, 0, 1):
+                    for j in buckets.get((gx + dx, gy + dy, gz + dz), ()):
+                        qx, qy, qz = P[j]
+                        if abs(qx + x) < tol and abs(qy - y) < tol and abs(qz - z) < tol:
+                            hit = True
+                            break
+                    if hit:
+                        break
+                if hit:
+                    break
+            if hit:
+                break
+        if not hit:
+            unmatched += 1
+            by[mats[i]] = by.get(mats[i], 0) + 1
+    return unmatched, len(P), by
+
+
 def main():
     args = sys.argv[1:]
     only = None
@@ -209,6 +262,20 @@ def main():
         print("totals:")
         for name in sorted(total):
             print("  %-18s open %6d  overlap %6d  edges %6d" % (name, total[name][0], total[name][1], total[name][2]))
+        return
+    if "--symmetry" in args:
+        tot_unmatched = tot_verts = 0
+        for path in files:
+            unmatched, total, by = symmetry(load_parts(path))
+            tot_unmatched += unmatched
+            tot_verts += total
+            if unmatched:
+                top = sorted(by.items(), key=lambda kv: -kv[1])[:3]
+                print("%-12s %5d/%-5d %4.1f%%  %s" % (os.path.basename(path), unmatched, total,
+                                                     100.0 * unmatched / max(1, total),
+                                                     ", ".join("%s %d" % (k, v) for k, v in top)))
+        print("fleet: %d/%d unmatched (%.2f%%)" % (tot_unmatched, tot_verts,
+                                                    100.0 * tot_unmatched / max(1, tot_verts)))
         return
     if "--intersect" in args:
         total = {}

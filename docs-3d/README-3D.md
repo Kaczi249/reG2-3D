@@ -2374,6 +2374,14 @@ a limousine's blob is a shadow under the body (40-80 % of the height), not a whe
 
 ### Geometry audit of the car models (`tools/audit/audit_car_models.py`)
 
+`--symmetry` (turn 424) measures left/right symmetry: every vertex of the mirror-symmetric materials needs a twin
+at (-x, y, z) within 6 mm; a vertex without one is counted per material (doors, the roof beacon, the turret and the
+exhausts are excluded — the game's door table and the art's open-door frames are not symmetric, those fittings are
+one-per-car). The builder keeps the geometry symmetric by construction: measured contour outlines (`add_contour_part_sym`
+→ `symmetrize_profile` / `mirror_profile`), the split-screen posts (x = 0) and the fallback lamp pairs (`lamp_pair`:
+a two-lamp list at the mean distance, a single lamp mirrored).
+
+
 `python3 tools/audit/audit_car_models.py` reports parts reaching outside the painted shell (`--min` for another end
 margin, `--slivers` needle triangles, `--seams` open/overlapped edges per material). `--intersect [--only car_NNN]`
 (turn 391) counts triangle pairs of different materials that cut through each other (uniform grid broad phase,

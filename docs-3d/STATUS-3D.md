@@ -9005,7 +9005,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
        `REG2_3D_LAMPSHADOWVIEW=1` debug view shows the peds and a car in the lamp pool casting shadows away from the
        lamps (42.0,106.5 and 47.0,106.5), and `REG2_3D_NOLAMPSHADOW=1` removes exactly those while the moon shadow stays.**
 
-32. **OPEN — the car models must be mirror-symmetric left to right (user, turn 419: "modele powinny być
+32. **[DONE — turn 424, except the doors the game's table puts asymmetrically and the single whip aerial] the car models must be mirror-symmetric left to right (user, turn 419: "modele powinny być
     symetryczne, od maski po zderzak").** Measured on the 83 models with a mirrored-point test (every vertex
     matched against its mirror image within 6 mm, door/beacon/turret/exhaust materials excluded):
     **car_011 Bus 6.9 %** unmatched vertices (car_trim 352/1 588), **car_065 Container 5.7 %** (car_lamp_rear
@@ -14205,3 +14205,38 @@ Minx).
 lamp_rear/paint 423, chrome/trim 362, glass/trim 354). modelsheet views checked on car_013 / car_040 (roof, screens,
 side glass), car_018 (two door windows per side), car_067 (van: two door windows, no quarter), car_063 (tractor: one
 door window).
+
+## Turn 424 — the models are mirror-symmetric again (measured contours, split posts, grilles, fallback lamps)
+
+The user's turn-419 rule: the models must be symmetric left to right, from the bonnet to the bumper. Measured with a
+new `audit_car_models.py --symmetry` (every vertex of the mirror-symmetric materials needs a twin at (-x, y, z)
+within 6 mm): **5 666 of 488 416 vertices (1.2 %) had none**, worst the Bus 6.9 %, Container 5.7 %, Train Cab 5.5 %,
+Bulwark 5.0 %, Shark 4.5 %.
+
+- **`profile_is_centred` / `add_contour_part_sym` (`build_car.py`).** The test (`|abs(min) - abs(max)| < 0.06`)
+  called a small one-sided outline "centred" whenever its two extents were within 6 % of the half width — the
+  Container's rear lamp (x -0.78, 0.036 wide) and the Shark's bonnet ornament (x -0.18..-0.13) were built once, off
+  to one side. It also required the outline to straddle the centre line now, and `add_contour_part_sym` no longer
+  trusts a straddling outline as measured: the sprite is lit from one side, so even a centred ornament comes out
+  lopsided (the Box Car's roof walkway -0.0717..+0.0565) — every straddling outline is pulled out to a symmetric
+  width row by row (`symmetrize_profile`), every one-sided one is built with its mirror image.
+- **Split-screen posts (`add_windscreen_split`).** The measured `glass.windscreen_post.x` is a couple of pixels of
+  the lit sprite (Pickup 0.015, Shark 0.03) and put a part that is symmetric by definition on one side: all six call
+  sites use x = 0 now.
+- **Grille outline (`add_front_grille`).** The measured contour is symmetrized like every other measured outline
+  (the Wreck 4's ran -0.031..+0.038).
+- **Fallback lamp pairs (`add_lamps`).** The sprite's own lamp pixels/blobs are not a mirror pair (the SWAT Van's
+  front at +12 and -14 columns, the Karma Bus 7 px apart): new `lamp_pair()` places a two-lamp list at the mean of
+  its distances from the centre line and mirrors a single lamp into its own pair — the front and the rear fallback,
+  both the `lamp_px` and the `lamp_front`/`lamp_rear` lists.
+- **Audit.** `tools/audit/audit_car_models.py --symmetry` lists the cars with unmatched vertices (per material) and
+  the fleet total; doors, the roof beacon, the turret and the exhausts are excluded (the game's door table and the
+  art's open-door frames are not symmetric — a bus door on one side, a van's sliding door, the Bulwark's four door
+  offsets — and those single fittings are one-per-car by design).
+
+**Measured.** 83 models rebuilt; `--symmetry` fleet **5 666 → 1 383 unmatched (1.2 % → 0.28 %)**: lamps, glass and
+chrome are symmetric on every car now; what is left is the three cars whose doors the game's own table puts
+asymmetrically (Bus 413, Bulwark 283, Medicar 235 — their door seams, handles and the door cut of the flank) and the
+whip aerial on one rear roof corner (car_028/032/033/051/056/064/067/068/080/085/086, 22-35 vertices each).
+`carcheck` **83/0**, overhangs **7/83** (same cars), `--intersect` fleet **8 692 → 8 780** (+88: the mirrored
+lamps/details are more geometry).
