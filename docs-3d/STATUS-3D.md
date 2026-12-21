@@ -13017,3 +13017,17 @@ and the rest of the body), and hand the results to the agent for evaluation.
   the map, icons, route and N badge with the view (N bottom / left / top), on both the round radar and scanner skins.
   Route to waypoint (100,100) from the spawn at (44.5,102) runs (44.5,102)->(44.5,96)->(65,96)->(80,96)->(80,99)->
   (90,99)->(99,99)->(100,100), on the street centre lines; waypoint (160,120) rebuilt it at 45° yaw.
+
+## Turn 397 — contours rest on the lid; cap boxes on the end plane
+
+- **`add_contour_part(surface=…)`** put each row at `surface(z) − 0.25·h` (a quarter sunk). The sunk bottom put the
+  part's sides through the lid faces — the lamp/paint class of the audit. Now `surface(z) + 0.0004` (rests, no
+  sink). Fleet: `car_lamp/car_paint` 5 420 → 1 396, `car_lamp_rear/car_paint` 3 450 → 654.
+- **Fallback lamp domes** (`lamp_dome` with `lamp_y`): base ring on the end plane (`cz = ∓length/2`); 4 mm behind
+  it the ring's sides crossed the cap.
+- **Cap boxes on the end plane** (three-box generic nose lamp, TRIM grille, tail lamp; the Zaton grille slab, its
+  three bars and the two bumper guards): back face at `∓length/2` instead of 10–15 mm inside the body. Fleet
+  `car_chrome/car_paint` 6 511 → 4 059 (and 252 → 102 on car_070).
+- Fleet totals: paint/trim 30 720 → 29 291, trim/tyre 15 170, glass/paint 7 205, chrome/paint 4 059, bumper/chrome
+  3 180, bumper/paint 2 343, glass/trim 3 328, glass_door/paint ~1.6k each, bumper/lamp 1 601, lamp/paint 1 396.
+  car_070 1 457 → 1 166, car_042 1 577 → 1 357, car_000 1 272 → 1 022. `carcheck 83/0`, overhangs 7/83.
