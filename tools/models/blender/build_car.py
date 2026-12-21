@@ -1587,7 +1587,7 @@ def in_arch(z, y, arches=None, pad=0.0):
                for az, ay, ar in (arches if arches is not None else ARCH_CIRCLES))
 
 
-def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None):
+def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None, flank=None):
     """The floor pan tucked up inside the sill (never a skid hanging at the wheels' level). It closes the body
     when a door opens and is narrow enough that no black slab shows below the flanks. It is cut at the wheels:
     a pan run straight through the arch sits right at the axle height and pokes out through the tyre."""
@@ -1596,7 +1596,9 @@ def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None):
     wide = max(0.02, half) * width_frac * 2.0
     spans = [(-length * length_frac * 0.5, length * length_frac * 0.5)]
     for az, _ay, ar in (arches or ()):
-        cut0, cut1 = az - ar, az + ar
+        # A hair more than the arch circle: the loft cuts a whole face once a corner touches the arch, so the
+        # opening reaches past the nominal radius and the pan started inside the clipped wall (turn 395).
+        cut0, cut1 = az - ar - 0.022, az + ar + 0.022
         nxt = []
         for a, b in spans:
             if cut0 > a:
@@ -1605,7 +1607,13 @@ def add_floor_pan(half, length_frac=0.84, width_frac=0.76, arches=None):
                 nxt.append((max(a, cut1), b))
         spans = [(a, b) for a, b in nxt if b - a > 0.01]
     for a, b in spans:
-        box((0.0, y, (a + b) * 0.5), (wide, pan_h, b - a), UNDERBODY)
+        w = wide
+        if flank is not None:
+            # The pan is cut to the body's own flank at its height: a pan wider than the rocker fillet or the arch
+            # opening cut through the lower wall of the tub (paint/trim crossings on every car, turn 395). Sampled
+            # at its corners and middle, 1 cm inside.
+            w = min(w, 2.0 * max(0.02, min(flank(lerp(a, b, k / 8.0), y) for k in range(9)) - 0.010))
+        box((0.0, y, (a + b) * 0.5), (w, pan_h, b - a), UNDERBODY)
 
 
 def bumper_finish(rec):
@@ -3196,7 +3204,7 @@ def build_threebox():
             box((0.0, inner_y, (door_z0 + door_z1) * 0.5),
                 (inner_half * 2.0, inner_h, max(0.05, door_z1 - door_z0)), TRIM)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches)
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches, flank=tub_flank)
 
     # ---- the cabin ---------------------------------------------------------------------------
     # Where the art draws it: the roof is the bright stretch along the sprite's centre line, the windscreen and the
