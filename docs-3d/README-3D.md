@@ -3440,9 +3440,11 @@ top left corner like the classic bars (`MakeCornerCanvas`: `UI_X(0)`/`UI_Y(0)` p
 group's anchors), the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x7 bar with a black
 border centred on zero respect — positive respect fills rightwards, negative leftwards, in the gang's colour taken
 from the brightest pixel of its `user_6` segment sprite 71..77 (trough that colour at 32 %, a light band on the fill
-top), marks at 40 and 80 respect and the mission respect dashes under the bar (green at 0, yellow at 40, red at 80,
-lit when reached) plus a crisp white plus/minus sign right of the bar. Rows are 21 px apart from y 8 at x 10, the
-icon 16 px and the sign 6.5 px right of the bar.
+top), a scale tick every 20 respect on each side (the original's four blocks either way, the respect running -100..100),
+and the real thresholds the game uses — -20 the end of hostile (`Gang::IsRespectNegativeForPlayer` is below -19),
+40 friendly, 80 high respect (`mHasHighRespect`) — as a dash under the bar and, once reached, a tick lit in the bar in
+the same colour (green, yellow, red); plus a crisp white plus/minus sign right of the bar. Rows are 21 px apart from
+y 8 at x 10, the icon 16 px and the sign 6.5 px right of the bar.
 
 The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts, health, banners and
 the game's clock (`PortDayNight::DrawClock`) while NEW runs, because the new HUD draws its own clock. The measurement

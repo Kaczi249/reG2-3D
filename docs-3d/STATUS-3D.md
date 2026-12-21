@@ -13330,3 +13330,15 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** in hidden Linux bil runs (API 4601): the bars now sit in the top-left corner like the original, rows
   21 layout px apart; with temporary forced respect 65 / -35 / 92 (removed) the fills, marks and signs all read
   correctly; clean quit (exit 0).
+
+## Turn 408 — gang respect scale on the game's real levels
+
+- **Scale ticks**: `DrawGangRespectSa` (port/src/hud_sa.cpp) now draws a tick every 20 respect on both sides of the
+  bar (8 ticks, the original's four blocks per side; respect runs -100..100), instead of the two unlabelled lines at
+  40/80.
+- **Real thresholds**: the marks sit at the respect the game actually tests: -20 (green; `Gang::IsRespectNegativeForPlayer`
+  is `< -19`), 40 (yellow) and 80 (red; `Gang::mHasHighRespect` is 80 and up) — a dash under the bar at that position
+  and, once reached, the tick inside the bar lit in the same colour.
+- **Verified** in a hidden Linux bil run (API 4601) with temporary forced respect 65 / -35 / 92 (removed): 65 lights
+  green and yellow (the yellow tick drawn inside the fill at 40), -35 leaves all three dim with a minus sign and a
+  leftward fill, 92 lights all three including the red tick at 80.

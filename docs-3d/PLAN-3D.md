@@ -552,3 +552,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   wipers on the warped screen with the surface normal; exhaust on the tail plane; mirror plaque on the cabin wall;
   83 rebuilt, carcheck 83/0; fleet crossings 36.8k→22.2k (paint/trim 17.0k→6.7k).
 - 407: gang respect bars pinned to the screen's top left corner (`MakeCornerCanvas`), rows 21 px apart from y 8.
+- 408: gang respect bars: 20-step scale ticks, threshold marks at the game's real levels (-20 hostile end, 40, 80).

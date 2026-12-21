@@ -572,26 +572,34 @@ void DrawGangRespectSa()
             // A light band along the top of the fill, so the bar reads as a lit bar rather than a flat block.
             LayoutRect(corner, fillLeft, top, fillRight, top + height * 0.3f, PortMinimap::Rgba(1, 1, 1, 0.16f));
         }
-        // The 40 and 80 marks on both sides, and the centre line between the positive and the negative half.
+        // The scale in the bar: a tick every 20 respect on each side, the original's four blocks either way (the respect
+        // runs -100..100).
         for (s32 side = -1; side <= 1; side += 2)
         {
-            for (s32 t = 1; t <= 2; t++)
+            for (s32 step = 20; step <= 80; step += 20)
             {
-                const f32 x = centre + static_cast<f32>(side) * half * (0.4f * static_cast<f32>(t));
-                LayoutRect(corner, x - 0.5f, top, x + 0.5f, top + height, PortMinimap::Rgba(1, 1, 1, 0.35f));
+                const f32 x = centre + static_cast<f32>(side) * half * (static_cast<f32>(step) / 100.0f);
+                LayoutRect(corner, x - 0.5f, top, x + 0.5f, top + height, PortMinimap::Rgba(1, 1, 1, 0.28f));
             }
         }
         LayoutRect(corner, centre - 0.75f, top - kGangBarBorder, centre + 0.75f, top + height + kGangBarBorder, PortMinimap::Rgba(0, 0, 0, 1));
-        // The mission respect markers under the bar: green at the centre, yellow at 40 and red at 80, lit when reached.
+        // The levels where the game changes what a gang does, at their real respect on the bar: -20 the end of hostile
+        // (Gang::IsRespectNegativeForPlayer is below -19), 40 and 80 the friendly and high respect steps
+        // (Gang::mHasHighRespect is 80 and up). A dash under the bar and, once reached, the tick lit in the bar too.
         const f32 markY = top + height + kGangBarBorder + 2.0f;
-        const f32 markX[3] = {centre, centre + half * 0.4f, centre + half * 0.8f};
+        const s32 kThreshold[3] = {-20, 40, 80};
         const u32 markOn[3] = {PortMinimap::Rgba(0.35f, 0.95f, 0.35f, 1.0f), PortMinimap::Rgba(1.0f, 0.85f, 0.2f, 1.0f),
                                PortMinimap::Rgba(0.95f, 0.25f, 0.2f, 1.0f)};
         const bool markLit[3] = {respect >= -19, respect >= 40, respect >= 80};
         for (s32 i = 0; i < 3; i++)
         {
+            const f32 x = centre + half * (static_cast<f32>(kThreshold[i]) / 100.0f);
             const u32 colour = markLit[i] ? markOn[i] : PortMinimap::Rgba(1, 1, 1, 0.18f);
-            LayoutRect(corner, markX[i] - 2.5f, markY, markX[i] + 2.5f, markY + kGangMark, colour);
+            LayoutRect(corner, x - 2.5f, markY, x + 2.5f, markY + kGangMark, colour);
+            if (markLit[i])
+            {
+                LayoutRect(corner, x - 0.6f, top, x + 0.6f, top + height, colour);
+            }
         }
         DrawGangSign(corner, left + width + 6.5f, top + height * 0.5f, respect >= -19);
     }
