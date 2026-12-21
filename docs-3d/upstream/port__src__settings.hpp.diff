@@ -1,5 +1,5 @@
 diff --git a/port/src/settings.hpp b/port/src/settings.hpp
-index 83814363b..31976f6c6 100644
+index 83814363b..330a31796 100644
 --- a/port/src/settings.hpp
 +++ b/port/src/settings.hpp
 @@ -38,6 +38,8 @@ enum Id
@@ -11,7 +11,7 @@ index 83814363b..31976f6c6 100644
      kStrafeAnimation,
      kVibration,
      kBlood,
-@@ -61,6 +63,10 @@ enum Id
+@@ -61,6 +63,12 @@ enum Id
      kAspectRatio,
      kGunEffects,
      kBloodEffects,
@@ -19,10 +19,21 @@ index 83814363b..31976f6c6 100644
 +    kShaders3D,
 +    kView3D,
 +    kRenderer3D,
++    // reG2-3D: the HUD's style, the original GTA2 one or the GTA San Andreas one (port/src/hud_sa.cpp)
++    kHudStyle,
      kCount,
      // Group titles in the pages' lists: the settings after one, up to the next, are under it.
      kSavesGroup,
-@@ -147,6 +153,9 @@ s32 MinimapSkin();
+@@ -135,6 +143,8 @@ bool Clock();
+ 
+ // HUD SCALE: 1 for the original's size.
+ f32 HudScale();
++// reG2-3D: HUD STYLE: NEW draws the GTA San Andreas style HUD (hud_sa.hpp), CLASSIC the original GTA2 one.
++bool HudStyleNew();
+ 
+ // MINIMAP: a map of the streets around the player in a corner of the HUD (minimap.hpp).
+ bool Minimap();
+@@ -147,6 +157,9 @@ s32 MinimapSkin();
  bool TwinStick();
  // AIM CAMERA: with TWIN STICK, the view leads along the aim.
  bool AimCamera();
