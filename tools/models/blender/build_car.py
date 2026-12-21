@@ -1510,7 +1510,10 @@ def arch_liner(x, z, radius, width, sides=12):
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
 
     def ring(xx):
-        return [V((xx, max(0.002, radius + math.cos(a) * radius), z + math.sin(a) * radius)) for a in angles]
+        # No clamp at the road plane: lifting the bottom vertices to y=0.002 flattened the drum under the tyre and
+        # put that flat inside the tyre's own circle (a trim/tyre crossing on every car, turn 393). Below the road
+        # the drum is hidden anyway.
+        return [V((xx, radius + math.cos(a) * radius, z + math.sin(a) * radius)) for a in angles]
 
     xo, xi = x + sign * hw, x - sign * hw
     ro, ri = ring(xo), ring(xi)
@@ -1664,12 +1667,17 @@ def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=
     """A bumper bar wrapped around the body's corner: a rounded cross-section lofted along x, with the ends swept
     back towards the flank. Replaces the rectangular boxes that read as bricks bolted to the nose."""
     span = max(0.025, half)
+    # No corner sweep by default: the sweep pulled the bar's ends back past the body's end plane into the nose/
+    # tail flanks (the body widens behind the end station), so every bumper cut through the bodywork there — the
+    # bumper/paint class of the turn 391 audit. A straight bar with a D-shaped section (flat back on the end plane)
+    # touches the body instead.
     if sweep is None:
-        sweep = min(length * 0.075, span * 0.22)
+        sweep = 0.0
     bar_h = max(0.018, bar_h)
     depth = max(0.012, depth)
     span, sweep = bumper_geometry(z_sign, span, y, bar_h, depth, sweep)
-    z_end = z_sign * (length * 0.5 - depth * 0.34)
+    z_end = z_sign * (length * 0.5)
+    bulge = depth * 0.62
     rings = []
     for i in range(stations):
         s = -1.0 + 2.0 * i / float(stations - 1)
@@ -1678,7 +1686,8 @@ def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=
         ring = []
         for k in range(sides):
             ang = 2.0 * math.pi * k / sides
-            ring.append(V((x, y + math.cos(ang) * bar_h * 0.5, z + math.sin(ang) * depth * 0.5)))
+            out = max(0.0, math.sin(ang))
+            ring.append(V((x, y + math.cos(ang) * bar_h * 0.5, z + z_sign * out * bulge)))
         rings.append((x, z, ring))
     for i in range(stations - 1):
         _x0, _z0, r0 = rings[i]
@@ -2201,8 +2210,13 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
                 # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the
                 # opening shows the inside of the body from below.
                 liner_in = max(half * 0.42, half - width * 0.16)
-                arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius,
-                           max(tyre_width * 0.70, liner_out - liner_in), sides=18)
+                # The drum's inner cap stays inboard of the tyre's inner face and its outer cap on the tyre's own
+                # outer face: a cap plane inside the tyre's x span cut the tyre, and a width forced past the outer
+                # face hung the whole drum out beside the wheel. The old `max(tyre_width * 0.70, ...)` widened the
+                # drum past `liner_out` and turned the caps into a disc through the tyre (turn 393).
+                liner_in = min(liner_in, liner_out - tyre_width - 0.004)
+                liner_w = max(0.02, liner_out - liner_in)
+                arch_liner(side * (liner_in + liner_out) * 0.5, axle_z, liner_radius, liner_w, sides=18)
     return radius
 
 
