@@ -512,3 +512,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 394: interior box 2 cm under the lid + clamped over its full height; rocker strip 4 rows across the fillet; 83
   models rebuilt, carcheck 83/0, fleet paint/trim 32.9k→31.5k. Next: shared surface evaluator / decals for
   flank_strip (spear) and door seams, fastback rear-screen corners, lamp/chrome boxes at the caps.
+- 395: floor pan cut to the body flank at its height and 22 mm clear of the arch opening; 83 models rebuilt,
+  carcheck 83/0, fleet paint/trim 31.5k→30.7k.

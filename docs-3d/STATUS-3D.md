@@ -12977,3 +12977,14 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Fleet** (`--intersect`): paint/trim 32 892 → 31 531; car_070 504 → 478, car_042 517 → 461. carcheck 83/0,
   overhangs 7/83. Remaining paint/trim samples are the `flank_strip` (spear) quad and `add_door_seams` at fixed
   offsets against the loft's linear z interpolation — next: shared surface evaluator or single-sided decals.
+
+## Turn 395 — floor pan cut to the body flank
+
+- The long low `car_trim` strip in the crossings is the **floor pan** (`add_floor_pan`, `UNDERBODY` renamed to `TRIM`
+  at the end of the build): 0.404 wide, 12 mm tall, spanning the wheelbase. It ran into the clipped lower wall
+  near the arches (the loft raises the section bottom inside an arch, leaving a slanted closure face) and was
+  wider than the rocker fillet. Now `add_floor_pan(..., flank=tub_flank)`: width clamped to
+  `2 * (min flank(z, y) - 0.010)` over the span and the arch cut is widened by 22 mm (`az ± ar ± 0.022`).
+- Fleet `--intersect`: paint/trim 31 531 → 30 713 (car_042 461 → 443; car_070 unchanged 478 — its remaining
+  crossings are the same pan against the arch closure face, need the shared surface evaluator); carcheck 83/0,
+  overhangs 7/83.
