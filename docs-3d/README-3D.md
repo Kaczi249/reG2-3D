@@ -2276,7 +2276,10 @@ top from `loft_wall_top` (turn 405). `loft_surface_half` follows the loft's own 
 same diagonal `loft_quad` picks for a twisted ring pair), and `add_flank_drum` stands a half-oval drum (fuel tank,
 step) on the flank with its rows taken from that polyline (turn 407). `add_arch_lips(..., zs=...)` takes the body's
 own wall stations as extra lip columns (the pickup bed side), and the box bodies' cab and cargo lofts meet 1 mm apart
-instead of overlapping (turn 408).
+instead of overlapping (turn 408). The Tank's track beam takes a material function (`rounded_rail(..., callable)`:
+TYRE band on its side wall at the road-wheel height, TRIM frame), its hull is one loft with a `section_of` keel
+between the beams (`extra_levels` just under and over the track tops) and its turret fittings are placed off the
+frustum's radius `cone_r(y)` and the hull's own top `hull_top_y(z)` (turn 409).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

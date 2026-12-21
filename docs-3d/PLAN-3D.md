@@ -577,3 +577,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   stand on their planes instead of straddling them; interior boxes clamped to the body's top; cabbox split post on
   the warped screen; 83 rebuilt, carcheck 83/0; fleet crossings 16.3k→12.5k (paint/trim 5.1k→2.1k, glass/paint
   1.5k→1.2k, glass/trim 0.8k→0.55k, chrome/trim 0.7k→0.4k).
+- 409: the Tank clean (2199→0): one track beam per side with the TYRE band as its side wall, a keel-shaped hull
+  between/over the beams (`hull_section`), TYRE road wheels with RIM hubs on them, skirts on the hull's own flank,
+  turret frustum and fittings placed off the cone (`cone_r`), deck plates/exhausts on the hull's own rings (normal
+  lift); 83 rebuilt, carcheck 83/0, overhangs 7/83; fleet crossings 12.5k→11.1k.

@@ -13569,3 +13569,35 @@ materials, no renderer change).
   hull's wheels against its own trim/rim — one car, a dedicated pass), `car_glass/car_paint` 1 155 (beetle
   rear screen 235 on `car_038`, train cab 156 on `car_060`).
 
+## Turn 409 — the Tank clean: 2 199 crossings on one car -> 0
+
+- **One track beam per side** (`rounded_rail(..., rail_material)` — `rounded_rail` now takes a callable material): the
+  separate TYRE rail stood 4 mm proud of the TRIM beam inside and outside and cut every face of it, and the TRIM road
+  wheels cut both the band and the hull. The beam's own side wall at the road-wheel height is now TYRE (the dark
+  rubber band), its frame TRIM; `car_trim/car_tyre` 1 154 -> 0.
+- **The hull no longer passes through the tracks.** It used to run the full width (w/2) from 0.45 of the track height
+  up, so its flank cut the beams and the road wheels cut its flank. `hull_section` (the loft's `section_of` with
+  `extra_levels=(track_top ± 0.6 mm)`) keeps a **narrow keel between the beams** (`keel_half = w/2 - 1.5·track_half −
+  4 mm`, 4 mm inside the beams' inner faces) and widens to the full half above the beams' lids with a flat shelf a
+  hair over them; the hull's half is capped at `w/2 − 8 mm`; the cap faces still reach the old bottom (paint box
+  y 0.155, so the overhang audit keeps its 7/83 — the earlier "hull rests on the tracks" cut raised the paint box to
+  0.242 and flagged the tank as an 8th overhang).
+- **Road wheels TYRE** (same material as the band they sit in), **RIM hubs** stand on the wheels' outer face instead
+  of straddling them (`car_rim/car_trim` 288 -> 0, `car_rim/car_tyre` 332 -> 0).
+- **Side skirts** take their inner face from `hull_half_at_z` over the block's own z range (at a fixed x they cut the
+  hull's lower TRIM band along the whole length): `car_paint/car_trim` 210 -> 0 with the mudguards ended at
+  `w/2 − 10 mm` (inside the skirts) and the tow hooks on the glacis top.
+- **Engine deck plates and exhausts** rest on the hull's own rings (`hull_top_y` — the formula `hull_top` and the
+  loft's stations differ by ~1 mm) and the pipes are lifted along the deck's normal (`rest_on_surface`), sampled at
+  the hull's rings and ending before the tail plane (the normal lift of a steep slope pushed the last ring 29 mm past
+  z = length/2, which would squeeze the sprite's plan projection).
+- **Turret**: its frustum stands on `hull_top_y(0) + 0.5 mm` (12 mm inside the deck, `car_paint/car_paint_turret`
+  44 -> 0); the gun mantlet's back clears `cone_r(barrel_y − barrel_r)` and the barrel starts on the mantlet's face;
+  the cupola and loader's hatch stand on the flat turret top; the smoke dischargers start off the cone's cheek at
+  `sqrt(r² − z²) + 1.35·r_tube`; the stowage basket is narrowed (`w·0.07` half) with its front at `cone_r(y_lo)`.
+- `door_y0` back to `base + track_h` (the previous door band).
+- Fleet crossings 12 451 -> **11 109**; `carcheck 83/0`, overhangs 7/83, 83 models rebuilt.
+- Next: `car_paint/car_trim` 1 915 (vans' end/tail boxes, `car_059` 162, `car_060` 64), `car_bumper/car_chrome`
+  1 455, `car_bumper/car_lamp` 1 166, `car_glass/car_paint` 1 155 (beetle rear screen 235 on `car_038`, train cab
+  156 on `car_060`), `car_chrome/car_paint` 1 044, `car_bumper/car_trim` 828.
+
