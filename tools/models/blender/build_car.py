@@ -924,11 +924,22 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         right.append((flank_x(y), y, j))
     if crown > 0.0:
         # The lid sags towards its edges: the middle of the roof, the bonnet or the boot stands `crown` above the
-        # edge where it meets the flank. Every point above the shoulder moves, the extra band levels included: a
-        # curve sample pulled down beside a level left where it was folded the flank outward by 3 mm at the
-        # shoulder (the chord of that bulwark cut every strip laid on it, turn 398).
-        right = [(x, y - crown * h * (x / max(top_w, 1e-5)) ** 2 if y > shoulder else y, tag)
-                 for x, y, tag in right]
+        # edge where it meets the flank. The lid itself (x <= top_w) drops as the square of x; the shoulder arc
+        # above `y_mid` drops by the same amount faded in over height, the extra band levels included. The old
+        # `crown * h * (x / top_w) ** 2` on every point above the shoulder dropped the shoulder (x up to half the
+        # width, so up to 5x the crown) below the flank point beside it and folded the section over itself — the
+        # wall polyline the glass panels read their rows off came out as a zigzag (turn 404).
+        y_mid = min(shoulder, y_top - max(2.5 * crown * h, 1e-6))
+
+        def crown_y(x, y):
+            if y <= y_mid:
+                return y
+            if x <= top_w + 1e-9:
+                return y - crown * h * (x / max(top_w, 1e-5)) ** 2
+            t = max(0.0, min(1.0, (y - y_mid) / max(y_top - y_mid, 1e-5)))
+            return y - crown * h * (t * t * (3.0 - 2.0 * t))
+
+        right = [(x, crown_y(x, y), tag) for x, y, tag in right]
     right.sort(key=lambda p: p[1])
     # The floor is three faces across the car, not one slab: the outer pair are the faces that have to be cut
     # where the wheel arch is (the tub's underside ran straight through the tyres), and a single bottom quad could
@@ -977,8 +988,20 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
     for j, y in enumerate(level_ys):
         right.append((flank_x(y), y, j))
     if crown > 0.0:
-        right = [(x, y - crown * h * (x / max(top_w, 1e-5)) ** 2 if (tag < 0 and y > y_bottom + h * 0.5) else y, tag)
-                 for x, y, tag in right]
+        # Same crown as `rounded_section`: the lid drops as x squared, the wall above `y_mid` fades the drop in by
+        # height so the section stays monotonic in y (the glass band levels included — the panels read their rows
+        # off this polyline, and a level left unfolded beside a dropped sample made it a zigzag, turn 404).
+        y_mid = min(y_bottom + h * 0.5, y_top - max(2.5 * crown * h, 1e-6))
+
+        def crown_y(x, y):
+            if y <= y_mid:
+                return y
+            if x <= top_w + 1e-9:
+                return y - crown * h * (x / max(top_w, 1e-5)) ** 2
+            t = max(0.0, min(1.0, (y - y_mid) / max(y_top - y_mid, 1e-5)))
+            return y - crown * h * (t * t * (3.0 - 2.0 * t))
+
+        right = [(x, crown_y(x, y), tag) for x, y, tag in right]
     right.sort(key=lambda p: p[1])
     raw = right + [(0.0, y_top, -1)] + [(-x, y, tag) for x, y, tag in reversed(right)]
     out = []
@@ -1153,7 +1176,7 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
-                           plan_art=False):
+                           plan_art=False, wall_columns=False):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
     `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
@@ -1183,10 +1206,15 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     # The columns are kept as shares of the pane's own half width, so every row has the same count and the middle
     # column follows the crown; the two thirds between are there because the body's own lid facet is a twisted quad
     # (its edge drops faster than its crown) and one bilinear span across it sits a hair under the facet's diagonal.
-    if wide:
+    if wide and not wall_columns:
+        # An arched canopy (wide) keeps its fixed column shares: on the beetle's egg dome the wall's own vertices
+        # include the lower flank that shares the same x, and a column taken from there sat the panel's edge quad
+        # over the paint (the beetle's rear screen went from 267 to 512 crossings, turn 404). The Stinger's and the
+        # Schmidt's canopy passes `wall_columns` instead: its half-cylinder arch turns fast enough that a fifth of
+        # it as a chord dipped under the dome (183 -> 0 crossings there).
         shares = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
     else:
-        col_shares = {0.34, 0.67, 1.0}
+        col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else {0.34, 0.67, 1.0}
         for z in zs:
             pts = wall_polyline(stations, section_of, z)
             # The pane can be no wider than the lid it lies on: a body whose nose or tail tapers (a van's, a bus's)
@@ -1259,11 +1287,21 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
         if x_out - x_in < 1e-4:
             continue
         rows.append((z, x_in, x_out))
+    # Columns on the dome's own vertices (as well as the fixed shares): the arch turns fast, and a chord over a
+    # fifth of it dips under the dome — the glass went into the paint of the Stinger and Schmidt canopy (turn 404).
+    share_set = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0}
+    for z, x_in, x_out in rows:
+        w = x_out - x_in
+        if w > 1e-4:
+            for q in wall_polyline(stations, section_of, z):
+                if x_in + 1e-4 < q[0] < x_out - 1e-4:
+                    share_set.add(clamp((q[0] - x_in) / w, 0.0, 1.0))
+    share_list = sorted(share_set)
     grid = []
     for z, x_in, x_out in rows:
         pts = wall_polyline(stations, section_of, z)
         row = []
-        for share in (0.0, 0.2, 0.4, 0.6, 0.8, 1.0):
+        for share in share_list:
             x = x_in + (x_out - x_in) * share
             row.append((side * x, wall_y_at(pts, x), z))
         grid.append(row)
@@ -2422,18 +2460,37 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         return
 
 
-def add_windscreen_split(points, radius, material=PAINT):
+def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear=0.0022):
     """The post down the middle of a split windscreen (two panes with a pillar between, as many sprites draw it): a
-    chain of slim tubes through model-space points lying on the glass, from the cowl to the roof line. Points, not a
-    straight stick: the screen rakes over as a curve and a straight bar would cut through it at both ends."""
+    chain of slim tubes through model-space points lying on the body's surface, from the cowl to the roof line.
+    Points, not a straight stick: the screen rakes over as a curve and a straight bar would cut through it at both
+    ends. The chain has to be sampled at the body's own stations too, or a straight tube across a bend sits under the
+    glass in the middle of the span.
+
+    The tube rests on the glass: the callers hand in points on the body, and each is lifted along the screen's own
+    normal (perpendicular to the chain in the vertical plane through it) by the pane's offset (`clear`), the tube's
+    radius and a hair. Lifting straight up only clears the pane by the cosine of the rake, so on a steep screen the
+    tube went through the glass (`glass/paint` crossings, turn 404). An upright screen has no such normal — pass
+    `normal_hint` (the pane's outward normal) for it."""
     if skipped("split"):
         return
-    # The callers put the points 4 mm above the screen; a tube centred there with its own radius went half its
-    # thickness into the glass pane (glass/paint crossings on every split screen, turn 396). Lift it so its bottom
-    # rests on the glass.
-    lift = max(0.0, radius * 1.15 - 0.004)
-    pts = [(x, y + lift, z) for x, y, z in points]
-    for a, b in zip(pts, pts[1:]):
+    pts = [Vector(p) for p in points]
+    hint = Vector(normal_hint) if normal_hint is not None else None
+    axis = []
+    for i, p in enumerate(pts):
+        a = pts[max(0, i - 1)]
+        b = pts[min(len(pts) - 1, i + 1)]
+        n = Vector((0.0, 1.0, 0.0))
+        t = b - a
+        if t.length > 1e-9:
+            t = t.normalized()
+            n = Vector((0.0, 1.0, 0.0)) - t * t.y
+        if n.length < 1e-3 and hint is not None:
+            n = hint.copy()
+        if n.length < 1e-3:
+            n = Vector((0.0, 1.0, 0.0))
+        axis.append(p + n.normalized() * (clear + radius + 0.0006))
+    for a, b in zip(axis, axis[1:]):
         tube(a, b, radius, material, sides=8, cap=False)
 
 
@@ -3014,7 +3071,7 @@ def build_beetle():
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        pts = [(post_x, top_at(lerp(z_ws0, ws1, t)) + 0.004, lerp(z_ws0, ws1, t))
+        pts = [(post_x, top_at(lerp(z_ws0, ws1, t)), lerp(z_ws0, ws1, t))
                for t in (0.05, 0.36, 0.68, 0.95)]
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     window_top = belt + (car_height - belt) * 0.55
@@ -4015,12 +4072,12 @@ def build_threebox():
         add_screen_glass_panel(greenhouse, bubble_section_of, windscreen_base, ws_glass_end,
                                lambda z: bubble_screen_allow(z, windscreen_base, ws_glass_end, ws_half_frac,
                                                              ws_corner_f, ws_corner_r, ws_half_f, ws_half_r, ws_band_z),
-                               GLASS, windscreen_warp, wide=True, plan_art=True)
+                               GLASS, windscreen_warp, wide=True, plan_art=True, wall_columns=True)
         add_screen_glass_panel(greenhouse, bubble_section_of, rw_glass_start, rear_window_base,
                                lambda z: bubble_screen_allow(z, rw_glass_start, rear_window_base, rw_half_frac,
                                                              rw_corner_f, rw_corner_r, rw_half_f, rw_half_r,
                                                              rw_band_z),
-                               GLASS, wide=True, plan_art=True)
+                               GLASS, wide=True, plan_art=True, wall_columns=True)
         bub_rear_edge = rear_window_base if fastback else roof_back
         side_zone = (roof_front + flank_pillar, bub_rear_edge - flank_pillar)
         side_y0 = belt + (roof_rail - belt) * 0.04
@@ -4053,6 +4110,16 @@ def build_threebox():
                  half, bottom, top, cabin_top_scale, arc=8, extra_levels=cabin_levels, crown=cabin_crown))
         if glass_panels:
             build_glass_panels(cabin_crown)
+    if not (teardrop or bubble):
+        # The cabin's own wall at (x, z) — the loft's rings of the cabin interpolated vertex for vertex, so a split
+        # post laid on it follows the mesh and not a formula for the rake.
+        def cabin_section_of(station):
+            return greenhouse_section(station[1], station[2], station[3], cabin_top_scale, arc=8,
+                                      extra_levels=cabin_levels, crown=cabin_crown)
+
+        def cabin_wall_y(z, x):
+            return wall_y_at(wall_polyline(greenhouse, cabin_section_of, z), x)
+
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
     # one), lying on the screen's own rake from the cowl to where the glass stops.
     if glass.get("windscreen_split") and not teardrop:
@@ -4065,17 +4132,22 @@ def build_threebox():
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.006, 0.016)
         if bubble:
             # The Stinger's bubble canopy lays its windscreen on the dome from the cowl to where the glass stops:
-            # the post follows that arc (the dome's own top line), not a cabin rake.
-            add_windscreen_split(
-                [(post_x, bubble_top_at(lerp(windscreen_base, ws_glass_end, u)) + 0.004,
-                  lerp(windscreen_base, ws_glass_end, u))
-                 for u in (0.03, 0.28, 0.52, 0.76, 0.86)],
-                max(0.006, min(post_r, 0.018)))
+            # the post follows that arc, read off the dome the loft built (the wall polyline at the post's own x),
+            # not a cabin rake.
+            post_wall_y = lambda z, x: wall_y_at(wall_polyline(greenhouse, bubble_section_of, z), x)
+            t_lo, t_hi = windscreen_base, ws_glass_end
         else:
-            add_windscreen_split(
-                [(post_x, belt + rise * rake(t) + 0.004, lerp(windscreen_base, roof_front, t))
-                 for t in (0.03, 0.28, 0.52, 0.76, 0.86)],
-                max(0.006, min(post_r, 0.018)))
+            post_wall_y = cabin_wall_y
+            t_lo, t_hi = windscreen_base, roof_front
+        # Rows at the cabin's own stations and the fixed shares: the glass rows sit on the same stations, so the post
+        # bends with the screen and its chords stay above the glass.
+        span = max(1e-4, t_hi - t_lo)
+        shares = sorted(set([0.03, 0.11, 0.20, 0.28, 0.37, 0.45, 0.52, 0.60, 0.68, 0.76, 0.81, 0.86]
+                            + [(st[0] - t_lo) / span for st in greenhouse
+                               if 0.03 < (st[0] - t_lo) / span < 0.86]))
+        add_windscreen_split([(post_x, post_wall_y(lerp(t_lo, t_hi, u), abs(post_x)),
+                              lerp(t_lo, t_hi, u)) for u in shares],
+                             max(0.006, min(post_r, 0.018)))
     # The split rear window: the same slim post down the middle of the back glass (glass.rear_window_split — the
     # Romero's two-pane V, the Benson's, the A-Type's, the Trance-Am's), lying on the rear screen's own rake from
     # where the glass starts behind the roof to the boot line. The sprite's pillar is the hole between the two
@@ -4086,12 +4158,14 @@ def build_threebox():
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.004, 0.016)
         rw_t0 = clamp((rw_glass_start - roof_back) / max(1e-4, rear_window_base - roof_back), 0.0, 0.9)
+        rw_span = max(1e-4, rear_window_base - roof_back)
         pts = []
-        for u in (0.03, 0.28, 0.52, 0.76, 0.92):
+        for u in sorted(set([0.03, 0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.92]
+                            + [(st[0] - roof_back) / rw_span for st in greenhouse
+                               if rw_t0 < (st[0] - roof_back) / rw_span < 0.95])):
             t = lerp(rw_t0, 1.0, u)
             z = lerp(roof_back, rear_window_base, t)
-            top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
-            pts.append((post_x, top + 0.004, z))
+            pts.append((post_x, cabin_wall_y(z, abs(post_x)), z))
         add_windscreen_split(pts, max(0.004, min(post_r, 0.018)))
 
     if style == "jeep":
@@ -4763,7 +4837,7 @@ def build_onebox(bus_style=True):
         pts = []
         for t in (ws_t0, lerp(ws_t0, ws_t1, 0.35), lerp(ws_t0, ws_t1, 0.7), ws_t1):
             z = -length * 0.5 + t * length
-            pts.append((0.0, body_top(z) + 0.004, z))
+            pts.append((0.0, body_top(z), z))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = stations[-1]
@@ -4821,8 +4895,8 @@ def build_onebox(bus_style=True):
             post_w = float(post.get("w") or 0.0)
             post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
             add_windscreen_split(
-                [(post_x, glass_y + glass_h * (u - 0.5) * 0.92, -(length * 0.5 + 0.008)) for u in (0.04, 0.5, 0.96)],
-                max(0.006, min(post_r, 0.018)))
+                [(post_x, glass_y + glass_h * (u - 0.5) * 0.92, -(length * 0.5 + 0.007)) for u in (0.04, 0.5, 0.96)],
+                max(0.006, min(post_r, 0.018)), normal_hint=(0.0, 0.0, -1.0), clear=0.0002)
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
     add_lamps(lamp_y)
@@ -5097,7 +5171,7 @@ def build_cabbox():
         pts = []
         for t in (0.08, 0.36, 0.64, 0.96):
             z = lerp(ws_z0, ws_z1, t)
-            pts.append((post_x, cab_top_at(z) + 0.004, z))
+            pts.append((post_x, cab_top_at(z), z))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
 
     if kind == "pickup":
@@ -5536,7 +5610,7 @@ def build_tractor():
         pts = []
         for t in (0.08, 0.36, 0.64, 0.96):
             z = lerp(ws_z0, ws_z1, t)
-            pts.append((post_x, cab_top_at(z) + 0.004, z))
+            pts.append((post_x, cab_top_at(z), z))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     # Roof marker lights and the two chrome exhaust stacks behind the cab.
     for side in (-1.0, 1.0):

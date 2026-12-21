@@ -216,7 +216,10 @@ def measure(model, spec):
             if "door" in n or not ("paint" in n or "chrome" in n):
                 continue
             c = p["centres"]
-            sel = ((p["xmax"] <= 0.021) & (np.abs(c[:, 0]) < 0.022) & (c[:, 2] >= band[:, 2].min()) &
+            # The post stands on the pane now (turn 404: lifted along the screen's normal by the glass offset and its
+            # own radius instead of being centred in the glass), so its triangles sit up to a post thickness in
+            # front of the glass — the window has to allow for that, or the upright cab's post reads as missing.
+            sel = ((p["xmax"] <= 0.021) & (np.abs(c[:, 0]) < 0.022) & (c[:, 2] >= band[:, 2].min() - 0.045) &
                    (c[:, 2] <= band[:, 2].max()) & (c[:, 1] > lo + 0.18 * (hi - lo)) &
                    (c[:, 1] < hi - 0.18 * (hi - lo)))
             if sel.any():
