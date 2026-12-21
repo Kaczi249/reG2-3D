@@ -884,3 +884,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `greenhouse_section` moves a curve sample to the middle of the gap beside a band level (was a 1 mm pair per station),
   `thin_z_rows` / `thin_shares` drop near-duplicate pane rows and columns (triangles 568 418 → 553 074), and
   `add_flank_drum`'s end cap is one strip from `flank + 0.4·clear` to the arc instead of a cap plus a 0.5 mm skirt.
+- 475: `tools/fonts/sty_to_ttf.py` reconstructs TrueType fonts from the game's .sty bitmap glyphs (pixel-square
+  `glyf` contours, cell widths as advances, space from slot 77, unitsPerEm = cell height * 64, cmap ASCII + the
+  game's Latin-1 extended map, upper-case fallback for fonts without lower case, `--outline none` drops the
+  near-black shadow layer); 17 fonts of fstyle/bil generated outside the repo and verified (bil_f1 pixel-identical
+  to the sprite masks); in-game rendering stays on the t471 high-resolution bitmap glyph build.

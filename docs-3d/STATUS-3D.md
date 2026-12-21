@@ -16420,3 +16420,38 @@ worse (84 → 88). `--intersect` 0 pairs on every car, `--doors` empty, overhang
 paint +3), `test_build_car.py` OK on 000/011/036/046/064/068. What is left is the loft's own station spacing: cells
 5–7 mm long across a 0.22 m wide lid (the door-cut and arch stations) and the lofts of the long bodies (032/033/063/
 064/072, 550–730 needles each).
+
+## Turn 475 — reconstructing TrueType fonts from the game's .sty bitmap glyphs (`tools/fonts/sty_to_ttf.py`)
+
+The user asked whether a real font format can be reconstructed from the game's glyph graphics instead of using the
+bitmaps as text (the font "Gouranga" from unofficialtypefoundry.com is a commercial foundry font — Desktop/Webfont/
+Application licences, no free download — so it was not taken). The `.sty` style files hold everything a TrueType
+font needs: per font a glyph table ordered by character code 33..176 (ASCII then the Western accented letters
+through `Source/TextTable.cpp` `kExtendedWesternCharMap`), each glyph an 8-bit indexed w x h cell whose width is its
+advance and whose height is the line spacing, plus the space width in slot 77 (`GetSpaceCharWidth`).
+
+- **`tools/fonts/sty_to_ttf.py`** (new): reads a style file (`--style fstyle|bil|...` from the game folder or
+  `--sty <path>`) and writes one TrueType font per selected font (`--font N`, `--fonts a,b`, `--all`; kanji
+  placeholder fonts are skipped): rasterised glyph pixels become axis-aligned square contours in `glyf` (one run
+  per horizontal ink run, clockwise), `hmtx` advances are the cell widths (the space gets slot 77's width),
+  `unitsPerEm = cell_height * 64` so at a pixel size equal to the cell height 64 font units = 1 art pixel (the
+  rendered glyph is pixel-identical to the bitmap, verified for bil font 1: 14/14 glyphs matched their sprite
+  masks exactly, advances and vertical placement included), ascender = cell height, descender 0; the cmap has
+  ASCII 33..126, the accented Latin-1 letters from the game's own map, and fonts without lower case (car/zone name
+  fonts 2 and 5, message font 0: slot 64 'a' empty) alias lower case to the upper-case glyph — slot 77 holds the
+  space marker there, not an 'n'. `--outline none` drops the near-black outline/shadow pixel layer.
+- **Result**: 17 fonts generated from `fstyle.sty` (12) and `bil.sty` (5), 99-132 characters each, all load in
+  fontTools and render with FreeType/PIL; specimen sheet checked (HUD `16:09 $00000000`, car/zone names with
+  upper-case fallback, the 64 px message font, frontend menu fonts, pause font). The generated `.ttf` files come
+  from the user's game data and are written outside the repository (`--out`); only the tool is committed.
+- **Not done (next step if wanted)**: the game still renders the bitmap glyphs through the t471 high-resolution
+  glyph build. Switching the renderer to stb_truetype (already in `3rdParty/GTA2Hax/3rdParty/imgui/
+  imstb_truetype.h`) would draw the glyphs from these outlines — flat-coloured, since the styles' glyph art carries
+  its outline/highlight/shadow layers as palette indices a monochrome TTF does not keep; the letters the port
+  composes at run time (`PortGlyphs`: Ł, Cyrillic, Turkish, ...) are not in the style glyph table and would still
+  come from the game's own glyphs.
+
+**Measured**: `python3 tools/fonts/sty_to_ttf.py --style bil --all --out /tmp/f` -> 5 fonts (bil_f0 125 chars,
+f1 129, f2 118, f5 115, f6 129), `--style fstyle --all` -> 12 fonts (f0 99, f3 124, f4/f5 132, f6-f13 129);
+mask comparison bil_f1 at 25 px: 14 of 14 glyphs identical to the sprite bitmaps (`shape same True`), advance ==
+cell width for every glyph.
