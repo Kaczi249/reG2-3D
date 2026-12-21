@@ -12945,3 +12945,24 @@ and the rest of the body), and hand the results to the agent for evaluation.
   mud flaps, arch lips), `car_bumper/car_paint` + `car_bumper/car_chrome` (curved bumper bars sunk into the
   nose/tail), `car_lamp/car_paint` (lamp boxes), `car_chrome/car_paint` (spear/exhaust/grille boxes at the caps),
   glass∩paint corners at the fastback rear screen.
+
+## Turn 393 — bumpers and wheel wells touch the body instead of cutting through it
+
+- **Bumpers (`curved_bumper`)**: the bar used to be an ellipse centred `0.34·depth` *behind* the body's end plane
+  with a corner `sweep` pulling both ends further back — the body widens behind its end station, so the back half
+  and the swept corners went through the nose/tail cap and the flank (`car_bumper/car_paint` + `bumper/chrome`).
+  Now a straight D-section bar: flat back on the loft's end cap (`z = ±length/2`), bulge outwards (`0.62·depth`),
+  no sweep by default (`sweep=None`). The bar still clears the wheel arches through `bumper_geometry`; explicit
+  sweep callers unchanged. Tried a swept D-section first: the corners still crossed (bumper/paint 206 → 208 on
+  car_070) — the sweep itself was the crossing, so it is off.
+- **Wheel-well drum (`arch_liner` / `add_wheels`)**: the bottom vertices were clamped to y=0.002, which flattened
+  the drum under the tyre and put that flat inside the tyre's own circle (a trim/tyre crossing on every car); the
+  clamp is gone (the drum below the road is hidden). The drum's inner cap now stays inboard of the tyre's inner
+  face (`liner_in = min(liner_in, liner_out − tyre_width − 0.004)`) and its width is exactly `liner_out − liner_in`
+  (the old `max(tyre_width·0.70, …)` pushed the caps past the outer face into the tyre).
+- **Fleet after the rebuild** (`--intersect`): paint/trim 32 892, trim/tyre 15 170 (was 18 610), glass/paint 7 747,
+  chrome/paint 6 510 (was 7 074), lamp/paint 5 420, bumper/paint 2 343 (was 8 256), bumper/chrome 3 132 (was 4 198).
+  car_070 crossings 1 794 → 1 483, car_042 1 983 → 1 690. `carcheck.py` 83/0, overhangs `audit_car_models.py` 7/83.
+- **Next**: `car_paint/car_trim` (door seams / rocker / spear fixed offsets vs the loft's linear z interpolation —
+  needs the shared surface evaluator or decals), `car_glass/car_paint` (fastback rear-screen corners), lamp and
+  chrome boxes at the caps.

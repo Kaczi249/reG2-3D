@@ -506,3 +506,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   crossings paint/trim 33k, trim/tyre 19k, bumper/paint 8k, glass/paint 7.7k, chrome/paint 7k. Tried/reverted:
   `tub_flank` from the exact lofted section (worse: 532 → 612 paint/trim). Next: shared surface evaluator, decals
   instead of sunk boxes, bumper/lamp/glass corner work.
+- 393: bumpers touch the end plane (straight D-section bar, no corner sweep) and the wheel-well drum no longer
+  clamps flat under the tyre or puts its cap inside the tyre; 83 models rebuilt, carcheck 83/0, bumper/paint
+  8.3k→2.3k, trim/tyre 18.6k→15.2k, chrome/paint 7.1k→6.5k; fleet paint/trim 32.9k, glass/paint 7.7k, lamp/paint 5.4k.
