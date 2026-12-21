@@ -183,8 +183,12 @@ files.
   textures with the `lighting.md` heuristic and adds a 1.9-block coloured light, in the top-down view
   (`PortLights::Submit`) and in 3D (`GatherFrameLights`, `PortFrameLight::mPriority` ×3 so the small sign survives
   the frame's 256-light cut). The rat docs are vendored in `docs-3d/reference/rat/` (section 4 below).
-  Still not done: the neon heuristic for 64×64 world tile textures and an emissive glow on the sign, the
-  32-lights-per-polygon note.
+  **Turn 465:** the neon heuristic reached the 64×64 **world tiles** too (`NeonTileTexture`, the rat port's
+  `gbh.c` `neon_classify` thresholds; lights merged per sign and sized like its `gbh_synth_add`): the top-down view
+  records them from the game's own tile quads (`port/renderer/gbh_api.cpp` `DrawTileImpl`, `NeonTileFace`, double
+  buffered) and the 3D world from its bake (`Source/3D/world3d.cpp` `CaptureTriangle`, `NeonTileTriangle`), 16
+  tile signs in the top-down view at 84.5, 110.5 and 24 city-wide after the bake. Still not done: an emissive glow
+  on the sign texture itself (`gbh.frag`'s `neon_mask`), the 32-lights-per-polygon note.
 
 ### P2 — medium / large features
 

@@ -2068,7 +2068,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
 | `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
-| `REG2_3D_NEONDBG=1` | log of NEON SIGNS: each sprite texture's classification (opaque/bright/dark/mid → NEON, colour) and the sign count every 300 calls |
+| `REG2_3D_NEONDBG=1` | log of NEON SIGNS: each sprite and 64×64 tile texture's classification (opaque/bright/dark/mid → NEON, colour) and, every 300 calls, the counts and the first tile sign |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4290,19 +4290,35 @@ also plain registry keys:
   smoke at all, so a burning car puffs, thins and puffs again instead of pouring smoke from the first scratch.
   Fires, molotov and wreck fires always smoke.
 
-### NEON SIGNS: lit sprite signs light the street in both views (turn 461, `PLAN-GTA2-RECOMPILED.md` P1.6)
+### NEON SIGNS: lit signs and lit world tiles light the street in both views (turns 461, 465, `PLAN-GTA2-RECOMPILED.md` P1.6)
 
-`port/src/lights.{hpp,cpp}` classifies a map object's sprite texture with the rat port's `lighting.md` heuristic
-(lots of bright saturated texels + lots of dark ones + few mid tones = a lit sign) and puts a coloured light at
-the sign:
+`port/src/lights.{hpp,cpp}` classifies a map object's sprite texture and a 64×64 **world tile** with the rat port's
+`lighting.md` / `gbh.c` heuristic (lots of bright saturated texels + lots of dark ones + few mid tones = a lit sign)
+and puts a coloured light at the sign:
 
-- **The classifier** (`NeonTexture`): the texture's own pixels through its own palette (0 = transparent);
+- **The sprite classifier** (`NeonTexture`): the texture's own pixels through its own palette (0 = transparent);
   `bright` = luminance ≥ 0.5 and saturation ≥ 0.45, `dark` = luminance ≤ 0.22, `mid` = the rest; NEON when at
   least 40 opaque texels and `bright` ≥ 12 %, `dark` ≥ 30 %, `mid` ≤ 35 %. The light's colour is the mean of the
   bright texels, so a remapped sign keeps its colour. Results are cached per texture pointer (512 entries, cleared
-  in `Reset()`).
-- **`PortLights::NeonLights(min_x, min_y, max_x, max_y, out, max)`** returns the signs of the map objects in the
-  rectangle: `x, y, z, r, g, b, radius`; radius 1.9 blocks, intensity 105/255.
+  in `Reset()`). Sprite signs: radius 1.9 blocks, intensity 105/255.
+- **The tile classifier** (`NeonTileTexture`, the rat port's `gbh.c` `neon_classify`, 64×64 tiles only): a glowing
+  texel is `max ≥ 0.5` and `max − min ≥ 0.55 · max`; `dark` is `max < 0.2`; NEON when at least 256 opaque texels,
+  12–55 % of them glowing, a quarter dark, at most 45 % mid tones and the glowing ones bright on average
+  (mean max channel ≥ 0.6). The colour is the glowing texels' mean over **all** opaque texels (a dimmer sign is a
+  weaker light). Cache: 4096 entries (an animated tile re-classifies when its pixels move).
+- **The tile lights** (one per sign — its faces merge within 1.1 blocks, area weighted, like the rat port's
+  `neon_add`): brightness `0.35 + m · 1.2` (0.8 at most, `m` the strongest channel of the summed colour × area) and
+  radius `1.3 + 0.6 · √area` (2.6 at most). A lid's light sits 0.45 blocks above it, a wall's 0.45 blocks out of
+  the face (towards the middle of the view in the top-down draw).
+  - **Top-down**: `port/renderer/gbh_api.cpp` `DrawTileImpl` — the map's own tile quad (`pData == gTileVerts`,
+    its world corners in `gTileVerts[4..7]` at `pData[4..7]`) is handed to `PortLights::NeonTileFace`; the lights
+    are double buffered and `Submit` reads last frame's (the rat port's `g_neon`).
+  - **3D**: `Source/3D/world3d.cpp` `CaptureTriangle` — every triangle of the world bake (`PortWorld3D::BeginCapture`
+    clears the list) goes through `PortLights::NeonTileTriangle` and the merged signs are kept for the session, so
+    both the 3D view and the top-down 3D view read them.
+  - `NeonLights` prefers the baked list when it is non-empty, else the top-down draw's.
+- **`PortLights::NeonLights(min_x, min_y, max_x, max_y, out, max)`** returns the signs in the rectangle, each row
+  `x, y, z, r, g, b, radius, intensity` (intensity 0..1; the old fixed 105/255 is that for a sprite sign).
 - **Top-down**: `PortLights::Submit` adds them beside the street lamps, so they are cut, sorted and drawn like
   every other light of the map.
 - **3D**: `Source/3D/frame3d.cpp` `GatherFrameLights` adds them to the frame's lights (the renderer's
@@ -4310,9 +4326,12 @@ the sign:
   would lose to dozens of street lamps, `PortFrameLight` has a `mPriority` (`Source/3D/frame_lights.hpp`; 0 for
   every light `port_FrameLights` returns, 2 for the signs → ×3 score in the cut).
 - **Test switch**: `REG2_3D_NEONDBG=1` logs each texture's classification (`[neon] 30x28 opaque 663 bright 335
-  dark 212 mid 116 -> NEON colour 28e4fb`) and the sign count every 300 calls.
-- **Not covered yet**: 64×64 world **tile** textures (the rat port's original target) — only map object sprites
-  are classified here; and no emissive glow on the sign texture itself.
+  dark 212 mid 116 -> NEON colour 28e4fb`, `[neon] tile 64x64 opaque 4084 lit 1987 dark 1292 mid 805 -> NEON colour
+  0.20 0.23 0.24`) and every 300 calls the counts and the first tile sign (`[neon] objects 172 with texture 172,
+  24 tile signs (baked 24), 55 signs; first at 201.5,16.2,5.5`).
+- **Measured** (hidden run in `/tmp/reg2_sa`): 2D at 84.5, 110.5 — `16 tile signs ... 16 signs`; 3D after the bake
+  (333 816 triangles, 890 tiles) — `24 tile signs (baked 24)` city-wide.
+- **Not covered yet**: an emissive glow on the sign texture itself (`gbh.frag`'s `neon_mask`).
 
 ## Watching the upstream repos (`tools/repo/rat_watch.py`)
 

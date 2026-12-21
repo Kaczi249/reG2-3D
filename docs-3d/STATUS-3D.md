@@ -15982,3 +15982,34 @@ no unused slots, parts sum to each gun's triangles, no part over 60 %. Per weapo
 eleven; hidden game runs (`TESTWEAPONMODEL` 0/1/2/3/6/8/9/10, `TESTWEAPON` 1/2/4, `TESTATTACK=1`,
 `TESTMUZZLE=1`): the collar, the ringed emitter, the wooden pump, the narrow can and the compensator all read, and
 the flash sits on the new muzzles (the compensator's nose, the suppressor's mouth, the shocker's nub).
+
+## Turn 465 — NEON SIGNS on the world tiles: the lit 64×64 tiles light the street in both views
+
+Turn 461 gave the neon heuristic the map objects' sprites only; the rat port's original target is the **world
+tiles** (`gbh.c` `neon_classify` / `neon_add`, the shop signs, the church's JESUS SAVES, lit grilles):
+
+- **The tile classifier** (`port/src/lights.cpp` `NeonTileTexture`, cached in `sNeonTileTex[4096]`): 64×64 tiles
+  only; a glowing texel is `max ≥ 0.5` with `max − min ≥ 0.55 · max`, `dark` is `max < 0.2`; NEON when ≥ 256
+  opaque texels, 12–55 % glowing, a quarter dark, ≤ 45 % mid tones and the glowing ones bright on average
+  (mean max channel ≥ 0.6). Its colour is the glowing texels' mean over all opaque texels, so a dim sign is a weak
+  light. The code landed in the t464 commit (the parallel session's index held it); this turn brings the docs.
+- **One light per sign** (`NeonFace` + `NeonFaceAdd`): faces within 1.1 blocks merge, area weighted, like the rat
+  port's `neon_add`; a lid's light sits 0.45 blocks above it, a wall's 0.45 blocks out (toward the middle of the
+  view in the top-down draw). Strength and reach are the rat port's `gbh_synth_add`: `in = 0.35 + 1.2 · m` (0.8 at
+  most), `rad = 1.3 + 0.6 · √area` (2.6 at most). `NeonLights`' rows gained an eighth column — intensity — so a
+  sprite sign keeps 105/255 and a tile sign carries its own.
+- **Top-down**: `port/renderer/gbh_api.cpp` `DrawTileImpl` — the map's own tile quad (`pData == gTileVerts`,
+  world corners in `gTileVerts[4..7]` = `pData[4..7]`) goes to `PortLights::NeonTileFace`. The list is double
+  buffered like the rat port's `g_neon`: `Submit` reads last frame's and flips the buffers at its end.
+- **3D**: `Source/3D/world3d.cpp` `CaptureTriangle` — every captured triangle of the world bake goes through
+  `PortLights::NeonTileTriangle` (the bake-rebuilt faces too, not only the game's own: `sCaptureFromBake` is false
+  for the drawn ones, which had the first version recording nothing) and `PortWorld3D::BeginCapture` calls
+  `PortLights::ResetNeonTiles`. `NeonLights` prefers the baked list when it is non-empty, else the top-down draw's.
+  `Source/3D/frame3d.cpp` `GatherFrameLights` takes the intensity from the row instead of the fixed 105/255.
+
+**Measured** (hidden run in `/tmp/reg2_sa`, `REG2_3D_NEONDBG=1`): 2D at 84.5, 110.5 `[neon] objects 172 with
+texture 172, 16 tile signs (baked 0), 16 signs`; after the 3D bake (333 816 triangles, 890 tiles) `[neon] objects
+172 with texture 172, 24 tile signs (baked 24), 55 signs; first at 201.5,16.2,5.5`; TPP at the alley 60.5, 100.5
+still shows the pink "LIVE FASHION" light on the walls (`/tmp/neon3d.png`). `fps` 144 in TPP with the tile hook on
+every drawn tile face (a cache hit is two pointer compares). Tile classifications logged: ~2 a frame (animated
+tiles re-classify when their pixels move).

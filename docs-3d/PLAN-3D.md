@@ -828,3 +828,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   wider pin ring, shotgun barrel/tube clamps + deeper pump grooves, baton 3-bump coil framed by rings, flamethrower
   single hose arc + stepped nozzle, silenced smg 18.4 mm can with a joint ring and taper, dual-pistol compensator
   and 45 mm grip; 3946 → 4330 tris (max 488).
+- 465: NEON SIGNS on the 64×64 world tiles: `NeonTileTexture` (the rat port's `gbh.c` `neon_classify`), one light
+  per sign (faces merged within 1.1 blocks, `in = 0.35 + 1.2·m` ≤ 0.8, `rad = 1.3 + 0.6·√area` ≤ 2.6) recorded from
+  the game's own tile quads (`gbh_api.cpp` `DrawTileImpl` → `NeonTileFace`, double buffered) and from the 3D world
+  bake (`world3d.cpp` `CaptureTriangle` → `NeonTileTriangle`, cleared in `BeginCapture`); `NeonLights` rows gained
+  an intensity column; 16 tile signs in the 2D view, 24 city-wide after the bake.
