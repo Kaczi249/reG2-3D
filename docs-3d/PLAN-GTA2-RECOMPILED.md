@@ -10,6 +10,56 @@ own code plus ~54k lines of generated asset tables).
 This plan is **separate from [PLAN-3D.md](PLAN-3D.md)**: it lists what of that version is worth porting into
 reG2-3D, in what order, and where it would land in our tree. It does not change the 3D task queue.
 
+## 0. Status and the next session (turn 493)
+
+The plan is worked through in the order of §7; the table is the state after turn 492. Every item's detail (numbers,
+files, verification) is in its own "Status" line below.
+
+| item | state | turns | our code |
+| --- | --- | --- | --- |
+| P1.1 save anywhere + slots + autosave + air rescue | done | 422 | `port/src/saveany.{hpp,cpp}` |
+| P1.2 gore: keep bodies, bigger pools, longer blood, footprints | done | 433 | `port/src/gore.{hpp,cpp}` |
+| P1.3 sprint + jump assist | done; **open:** the `gCheat*` cheat switches as menu options, the second stamina preset | 425 | `port/src/playextras.{hpp,cpp}` |
+| P1.4 camera distance, distance at speed, look ahead (3D view) | done | 436 | `port/src/cameraextras.{hpp,cpp}` |
+| P1.5 weather + volumetric fog in both views | done; **open:** per-phase RANDOM toggles | 442 | `port/src/weather.{hpp,cpp}` |
+| P1.6 blasts, scorch marks, debris, fog push, neon signs (objects and tiles) | done; **open:** the `neon_mask` glow on the sign texture, the 32-lights-per-polygon note | 449, 453, 461, 465 | `port/src/blastextras.{hpp,cpp}`, `port/src/lights.cpp` |
+| P2.1 weapon wheel | done | 472 | `port/src/weapon_wheel.{hpp,cpp}` |
+| P2.2 MIXTAPE (own music as a station) | done | 480 | `port/src/mixtape.{hpp,cpp}` |
+| P2.2 RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the radio bindings | done | 487 | `port/src/radio_dial.{hpp,cpp}` |
+| P2.3 ANALOGUE FEEL (dead zone, steering and pedal curves, presets) | done | 488 | `Curved()` in `port/compat/src/pad.cpp` |
+| P2.3 PUNCH | done | 492 | `port/src/punch.{hpp,cpp}` |
+| P2.3 mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad picture, on-screen keyboard | **in progress — the next session** | — | `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/prompts.cpp`, new `port/src/osk.cpp` |
+| P2.4 minimap and map extras | not started | — | `port/src/minimap*.cpp` |
+| P2.5 mods | **skipped** (decision, turn 488) | — | — |
+| P2.6 RetroArch slang shaders via librashader | not started | — | new `port/src/shader_packs.cpp` |
+| P3.1 CJK languages + full translation packs | not started | — | `port/src/languages.cpp`, `glyphs.cpp`, stb_truetype |
+| P3.2 ped / traffic density 1×–4× | not started | — | `Source/Char_Pool.hpp` |
+
+**The next session starts with the P2.3 remainder, in this order** (the "Open" list of the P2.3 status below):
+
+1. **Mapping by function** — the rat port's `src/gta2_input.c`: ACTIONs per function instead of the three rebind
+   columns, up to two buttons per function, combos, CLASSIC / MODERN / MODERN2 / CUSTOM with 3 custom profiles, a
+   keyboard-only and a keyboard + mouse scheme. Our base: the control table in `port/compat/src/pad.cpp`
+   (`kNumControls 12`, `kNumBindings 18`: keyboard, pad, alt columns) and the KEYBINDINGS page in
+   `port/src/menu.cpp`.
+2. **CAMERA PAN** — the right stick pans the game's camera while LOOK AROUND is held (`gta2_input.c` `gta2_pan_held`,
+   the right stick feeding look-around directions; our own right-stick 3D camera in `Source/3D/frame3d.cpp` is
+   already suppressed while the radio dial is open).
+3. **TURRET AIM** — the right stick aims the turret in the three turret vehicles. Our twin stick already points
+   the roof gun (`port_TwinStickAims` in `port/src/twin_stick.cpp`), so the work is mostly its option and mapping
+   (the rat port turns the turret's `Ang16` component directly: `gta2_manual.c` `turret_type`).
+4. **Button symbols following the last device** (keyboard / Xbox / PlayStation / Switch) and the **controller layout
+   picture** (`assets/ui/pad_{xbox,playstation,nintendo}.svg`, CC0, in the rat repo — to be rendered as PNG in
+   `port/resources/`), for the KEYBINDINGS page and the prompts (`port/src/prompts.cpp`).
+5. **On-screen keyboard** for text fields typed with a pad (the rat port's `src/gta2_osk.c`, new `port/src/osk.cpp`).
+
+Then P2.4, P2.6, P3.1, P3.2 — and P2.5 only as a data-only overlay if the user asks — plus the open P1.3 / P1.5 /
+P1.6 bits listed in the table.
+
+**Per-turn checks:** the hidden run in a game folder with its own registry (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1
+REG2_3D_API=<port>`, driven with `tools/audit/gameapi.py`), `python3 tools/repo/upstream_report.py --check`,
+`python3 tools/repo/rat_watch.py --check`, and the docs (`docs-3d/STATUS-3D.md`, `PLAN-3D.md`, `README-3D.md`).
+
 ## 1. Why code cannot be copied as it stands
 
 That project is a **static recompilation**: `gta2.exe` (32-bit, 2004 freeware) is lifted x86 → C by the author's

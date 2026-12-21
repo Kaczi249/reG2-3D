@@ -9049,7 +9049,12 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md): 14 ranked candidates (P1: save anywhere + air rescue, gore
     switches, sprint/jump assist/cheats, camera extras, weather/fog, explosion extras; P2: weapon wheel, radio +
     MIXTAPE, controls, minimap, mods, librashader; P3: CJK translations, ped/traffic density), the reference docs
-    and CC0/OFL assets/tools to import, and what not to port. Nothing is scheduled — pick the items to start with.
+    and CC0/OFL assets/tools to import, and what not to port. **Worked through since turn 422** — the status table
+    with every item and the next session's list is §0 of that plan (turn 493): done P1.1 (422), P1.3 sprint/jump
+    (425), P1.2 (433), P1.4 (436), P1.5 (442), P1.6 (449, 453, 461, 465), P2.1 (472), P2.2 (480, 487), P2.3 analogue
+    feel (488) and PUNCH (492); P2.5 mods skipped (488); open: the rest of P2.3 (mapping by function, CAMERA PAN,
+    TURRET AIM, device button symbols + pad picture, on-screen keyboard), then P2.4, P2.6, P3.1, P3.2 and the P1.3
+    cheat switches / P1.6 neon mask.
 36. **OPEN — port candidates from gta2-frontend-fix (user, turn 429: "czy coś z tego nam się przyda? przeanalizuj
     modyfikacje i stwórz osobny plan").** The review and the separate plan are in
     [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md): the plugin is unlicensed (behaviour only, no code/assets),
@@ -17153,3 +17158,30 @@ it"), done on our source instead of on its per-tick memory patches:
   stays drawn` then `released`, and the HUD still showed the SMG with its 99 rounds. (The first build crashed at once:
   `PortPunch::Enabled()` called `port_PunchOn()` which called `Enabled()` again — a stack overflow, fixed to read
   `PortSettings::Punch()`.)
+
+## Turn 493 — plan and status handoff for the next session (documents only, no code)
+
+The user: "zaktualizuj plan/status i dokumentacje jutro będziemy kontynuować". The plan of record for the
+`almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` port is [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md); it
+now opens with **§0 "Status and the next session"** — a table of every candidate (state, turns, our file) and the
+ordered list of the P2.3 remainder the next session starts with. Open item 35 of this file points there.
+
+- **Done from that plan (turns 422–492):** P1.1 save anywhere + slots + autosave + air rescue (422), P1.3 sprint and
+  jump assist (425), P1.2 gore switches (433), P1.4 camera distance / distance at speed / look ahead (436), P1.5
+  weather and fog in both views (442), P1.6 blasts, scorch marks, debris, fog push and neon signs on objects and
+  tiles (449, 453, 461, 465), P2.1 weapon wheel (472), P2.2 MIXTAPE (480) and the RADIO DIAL / RADIO OFF / remember
+  station (487), P2.3 ANALOGUE FEEL (488) and PUNCH (492).
+- **Skipped:** P2.5 mods (488 — the rat mods are libraries against its recompilation host, `guest_base` + VAs and
+  its `gbh_*` renderer; only a data-only overlay would be portable).
+- **Open, in the order the next session takes them:** (1) mapping by function with two buttons, combos and 3
+  profiles; (2) CAMERA PAN (the right stick pans while LOOK AROUND is held); (3) TURRET AIM; (4) button symbols
+  following the last device + the pad layout picture; (5) the on-screen keyboard — then P2.4 minimap, P2.6
+  librashader, P3.1 CJK, P3.2 density, and the small leftovers: P1.3 the `gCheat*` cheat switches as menu options
+  and the second stamina preset, P1.5 per-phase RANDOM toggles, P1.6 the `neon_mask` glow on the sign texture and
+  the 32-lights-per-polygon note.
+- **Where the sources are:** the rat reference docs are vendored in `docs-3d/reference/rat/` (`stick_feel.md`,
+  `gameplay_input_pause.md`, `minimap.md`, `lighting.md`, …); a clone pinned at `994aeb2063` is in `/tmp/gta2recompiled`
+  (`src/gta2_input.c` 2005 lines, `gta2_padview.c` 93, `gta2_osk.c` 71, `tools/make_prompts.py` 141,
+  `assets/ui/pad_{xbox,playstation,nintendo}.svg`), and `tools/repo/rat_watch.py --clone PATH` re-creates one.
+- **Checks at the end of this turn:** t492 pushed (`6bb30e883`); `python3 tools/repo/rat_watch.py --check` reports no
+  new rat or frontend-fix commits (states `994aeb2063` / `aad146acf5`).

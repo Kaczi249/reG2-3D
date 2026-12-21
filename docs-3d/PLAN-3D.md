@@ -967,3 +967,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 492: P2.3 — PUNCH: control 17 (key G, pad X shared with HORN OR TAUNT while the option is on), the PUNCH setting
   on the CONTROLS page (`port_punch`, off), `port/src/punch.cpp`: the attack bit in the local input word, the weapon
   left out of the ped's hands (GetCurrPlayerWeapon NULL) and SetAttacking as with fists; on foot, single player.
+- 493: plan and status handoff (documents only) — PLAN-GTA2-RECOMPILED.md opens with §0 "Status and the next
+  session": a table of every candidate (done / open / skipped, the turn, our file) and the ordered list the next
+  session starts with (P2.3 remainder: mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad
+  picture, on-screen keyboard), then P2.4, P2.6, P3.1, P3.2 and the open P1.3/P1.5/P1.6 bits; STATUS Open item 35
+  points there.
