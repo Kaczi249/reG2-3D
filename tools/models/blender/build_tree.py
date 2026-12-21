@@ -2,8 +2,15 @@
 #
 #   blender -b --factory-startup --python tools/blender/build_tree.py -- <tree_0|tree_1|tree_2|bush_0|bush_1> <out.glb>
 #
-# The shapes are the ones the old `trees.py` drew (a tapering tube for the trunk, a jittered blob for a leaf mass, a
-# cone for the conifer tiers, a folded frond for the palm), assembled here in bmesh as one welded mesh per model.
+# The shapes and colours follow the game's own tree sprites (`REG2_3D_TILESHOT`, the `bil` style): tile 219 is the
+# broadleaf crown — a radial fan of visible branches drawn as four rotated quadrants on a 2x2 block — and tile 220 the
+# conifer, drooping boughs in a stepped triangle. Both are dark olive, so the palette is sampled from them
+# (leaf ~(64, 77, 38), shadow ~(38, 48, 23), bark ~(79, 64, 48)) and the crowns are built the way the sprites draw
+# them: a trunk with limbs (a radial scaffold for the broadleaf, whorls of drooping boughs for the conifer), leaf
+# cards cut out of the vegetation atlas (tools/atlas/veg_atlas.py, painted in the sprites' palette — tiles 0/1
+# broadleaf clusters, 2 conifer spray, 3 palm frond) and only a few small dark clumps inside for mass. The palm's
+# fronds are V-folded ribbons mapped across the palm-frond tile so the alpha test cuts the leaflet edges.
+#
 # Materials keep the names the renderer knows (`veg_bark`, `veg_leaf`, `veg_leaf_dark`) and their sRGB colours.
 #
 # Axes: built in model space (x, z horizontal, y up — the space the glTF file is in) and converted on the way in:
@@ -28,9 +35,9 @@ scene.unit_settings.system = 'METRIC'
 MATERIALS = ["veg_bark", "veg_leaf", "veg_leaf_dark"]
 BARK, LEAF, LEAF_DARK = range(3)
 VEG_BASE = {
-    "veg_bark": (0.40, 0.29, 0.20),
-    "veg_leaf": (0.21, 0.37, 0.17),
-    "veg_leaf_dark": (0.14, 0.27, 0.13),
+    "veg_bark": (0.26, 0.21, 0.15),
+    "veg_leaf": (0.25, 0.30, 0.15),
+    "veg_leaf_dark": (0.15, 0.19, 0.09),
 }
 for name in MATERIALS:
     mat = bpy.data.materials.new(name)
@@ -69,9 +76,33 @@ def add_face(verts, material, outward, smooth=True):
     return f
 
 
+def tile_uv(tile, margin=0.008):
+    """The atlas rectangle of a 2x2 tile as (u0, u1, v_top, v_bottom) in Blender's uv space: the glTF exporter flips
+    v (Blender's origin is bottom-left, glTF's and the game's sheet are top-left), so the tile's image top is the
+    larger Blender v and lands back on the image top row in the game."""
+    tx, ty = tile % 2, tile // 2
+    u0, u1 = tx / 2.0 + margin, (tx + 1) / 2.0 - margin
+    v_top = 1.0 - (ty / 2.0 + margin)
+    v_bottom = 1.0 - ((ty + 1) / 2.0 - margin)
+    return u0, u1, v_top, v_bottom
+
+
+def quad(verts, uvs, material, outward, smooth=True):
+    f = add_face(verts, material, outward, smooth=smooth)
+    for loop, uv in zip(f.loops, uvs):
+        loop[uv_layer].uv = uv
+    return f
+
+
+def double_card(corners, uvs, material, normal):
+    """Both sides of a card: the renderer's model pass is two-sided but the shadow passes and the winding checks in
+    tools/models/modelsheet.py expect a closed card."""
+    quad([V(p) for p in corners], uvs, material, normal)
+    quad([V(p) for p in reversed(corners)], list(reversed(uvs)), material, -normal)
+
+
 def leaf_card(centre, normal, size, tile, material, roll=0.0):
-    """One quad of leaves out of `veg.rgba`: a card standing on the crown, facing `normal`, both sides drawn (a
-    leaf cluster is seen from below as often as from above and the renderer culls by winding)."""
+    """One quad of leaves out of `veg.rgba`: a card standing on the crown, facing `normal`."""
     n = Vector(normal)
     n = n / n.length if n.length > 1e-6 else Vector((0.0, 1.0, 0.0))
     up = Vector((0.0, 1.0, 0.0)) if abs(n.y) < 0.9 else Vector((1.0, 0.0, 0.0))
@@ -84,19 +115,36 @@ def leaf_card(centre, normal, size, tile, material, roll=0.0):
     c = Vector(centre)
     h = size * 0.5
     corners = [c - u * h - v * h, c + u * h - v * h, c + u * h + v * h, c - u * h + v * h]
-    tx, ty = tile % 2, tile // 2
-    u0, u1 = tx / 2.0 + 0.006, (tx + 1) / 2.0 - 0.006
-    v0, v1 = ty / 2.0 + 0.006, (ty + 1) / 2.0 - 0.006
+    u0, u1, v0, v1 = tile_uv(tile)
     uvs = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
-    front = add_face([V(p) for p in corners], material, n)
-    for loop, uv in zip(front.loops, uvs):
-        loop[uv_layer].uv = uv
-    back = add_face([V(p) for p in reversed(corners)], material, -n)
-    for loop, uv in zip(back.loops, reversed(uvs)):
-        loop[uv_layer].uv = uv
+    double_card(corners, uvs, material, n)
 
 
-def foliage(centre, radius, count, material, seed=0, size=0.24):
+def oriented_card(centre, along, normal_hint, width, height, tile, material, roll=0.0):
+    """A card whose v axis runs along `along`, base at the start and tip at the end (the atlas top is the tip):
+    a conifer spray laid along its bough. `roll` turns the card about that axis so a whorl's sprays fan out."""
+    v = Vector(along)
+    v = v / v.length if v.length > 1e-6 else Vector((0.0, 1.0, 0.0))
+    hint = Vector(normal_hint)
+    n = hint - v * hint.dot(v)
+    if n.length < 1e-6:
+        hint = Vector((1.0, 0.0, 0.0)) if abs(v.x) < 0.9 else Vector((0.0, 0.0, 1.0))
+        n = hint - v * hint.dot(v)
+    n = n / n.length
+    u = v.cross(n)
+    u = u / u.length
+    if roll:
+        cr, sr = math.cos(roll), math.sin(roll)
+        u, n = u * cr + n * sr, n * cr - u * sr
+    c = Vector(centre)
+    hw, hh = width * 0.5, height * 0.5
+    corners = [c - u * hw - v * hh, c + u * hw - v * hh, c + u * hw + v * hh, c - u * hw + v * hh]
+    u0, u1, v0, v1 = tile_uv(tile)
+    uvs = [(u0, v1), (u1, v1), (u1, v0), (u0, v0)]
+    double_card(corners, uvs, material, n)
+
+
+def foliage(centre, radius, count, material, seed=0, size=0.24, tiles=(0, 1)):
     """Leaf cards scattered over a crown clump: the lumpy blob underneath gives the volume, these give the leaves —
     their alpha-cut silhouette is what stops the crown reading as one smooth ball."""
     rnd = random.Random(seed)
@@ -111,7 +159,7 @@ def foliage(centre, radius, count, material, seed=0, size=0.24):
         dist = radius * (0.92 + 0.16 * rnd.random())
         c = (cx + dx * dist, cy + dy * dist, cz + dz * dist)
         n = (dx + rnd.uniform(-0.35, 0.35), dy + rnd.uniform(-0.2, 0.35), dz + rnd.uniform(-0.35, 0.35))
-        leaf_card(c, n, size * (0.8 + 0.5 * rnd.random()), rnd.randrange(4), material,
+        leaf_card(c, n, size * (0.8 + 0.5 * rnd.random()), tiles[rnd.randrange(len(tiles))], material,
                   roll=rnd.uniform(-0.9, 0.9))
 
 
@@ -158,24 +206,6 @@ def tube(path, material, sides=10, cap_bottom=True, cap_top=True):
             add_face([centre, ring_vs[-1][s], ring_vs[-1][(s + 1) % sides]], material, outward, smooth=False)
 
 
-def cone(apex, base_centre, radius, material, sides=12):
-    """A closed cone: the conifer's tiers."""
-    apex = Vector(apex)
-    base = Vector(base_centre)
-    ring = [V((base.x + math.cos(2.0 * math.pi * s / sides) * radius, base.y,
-               base.z + math.sin(2.0 * math.pi * s / sides) * radius)) for s in range(sides)]
-    tip = V(apex)
-    centre = V(base)
-    axis = (base - apex).normalized() if (base - apex).length else Vector((0.0, -1.0, 0.0))
-    for s in range(sides):
-        j = (s + 1) % sides
-        mid = Vector((math.cos(2.0 * math.pi * (s + 0.5) / sides) * radius, base.y,
-                      math.sin(2.0 * math.pi * (s + 0.5) / sides) * radius))
-        outward = (mid - base).normalized() * 0.7 + Vector((0.0, 0.7, 0.0))
-        add_face([ring[s], ring[j], tip], material, outward)
-        add_face([centre, ring[j], ring[s]], material, axis, smooth=False)
-
-
 def blob(centre, radius, material, scale=(1.0, 1.0, 1.0), rings=6, sides=10, jitter=0.0, seed=0):
     """A lumpy sphere: foliage is not a ball, and a little per-vertex wobble is what makes it read as leaves."""
     centre = Vector(centre)
@@ -218,107 +248,147 @@ def blob(centre, radius, material, scale=(1.0, 1.0, 1.0), rings=6, sides=10, jit
                      centre_q - centre)
 
 
-def frond(base, direction, length, width, droop, material, segments=4):
-    """A palm frond: a flat leaf that arcs out and down from the crown, with a spine ridge so it is not a card."""
-    dx, dz = direction
-    dl = math.hypot(dx, dz) or 1.0
-    dx, dz = dx / dl, dz / dl
+def palm_frond(base, angle, length, width, rise, droop, material, tile=3, segments=5):
+    """A palm frond as a V-folded ribbon mapped across the atlas' frond tile (tile 3): the rachis image runs base
+    (tile bottom) to tip (tile top) and the alpha test cuts the leaflets out of it, so the edges are serrated
+    instead of a solid blade. `width` is the half width; the leaflets fold down from the rachis."""
+    dx, dz = math.cos(angle), math.sin(angle)
     px, pz = -dz, dx
+    u0, u1, v0, v1 = tile_uv(tile)
+    um = (u0 + u1) * 0.5
     rows = []
     for i in range(segments + 1):
         t = i / segments
-        out = length * t
-        y = base[1] + math.sin(t * math.pi * 0.85) * length * 0.30 - droop * t * t * length
-        w = width * (0.35 + 0.65 * math.sin(max(0.08, t) * math.pi))
-        cx, cy, cz = base[0] + dx * out, y, base[2] + dz * out
-        ridge = w * 0.30
-        left = Vector((cx - px * w, cy - ridge, cz - pz * w))
-        spine = Vector((cx, cy, cz))
-        right = Vector((cx + px * w, cy - ridge, cz + pz * w))
-        rows.append(([left, spine, right], [V(left), V(spine), V(right)]))
+        out = length * (0.96 * t * (1.0 - 0.06 * t))
+        y = base[1] + length * (rise * t - droop * t * t)
+        w = width * math.sin(math.pi * (0.08 + 0.84 * t))
+        cx, cz = base[0] + dx * out, base[2] + dz * out
+        fold = w * 0.28
+        left = Vector((cx - px * w, y - fold, cz - pz * w))
+        spine = Vector((cx, y + 0.004, cz))
+        right = Vector((cx + px * w, y - fold, cz + pz * w))
+        rows.append(([left, spine, right], v1 + (v0 - v1) * t))
     up = Vector((0.0, 1.0, 0.0))
     for i in range(segments):
-        a_pts, a = rows[i]
-        b_pts, b = rows[i + 1]
-        add_face([a[0], b[0], b[1], a[1]], material, up)
-        add_face([a[1], b[1], b[2], a[2]], material, up)
+        a_pts, a_v = rows[i]
+        b_pts, b_v = rows[i + 1]
+        left_q = [a_pts[0], b_pts[0], b_pts[1], a_pts[1]]
+        left_uv = [(u0, a_v), (u0, b_v), (um, b_v), (um, a_v)]
+        right_q = [a_pts[1], b_pts[1], b_pts[2], a_pts[2]]
+        right_uv = [(um, a_v), (um, b_v), (u1, b_v), (u1, a_v)]
+        quad([V(p) for p in left_q], left_uv, material, up)
+        quad([V(p) for p in right_q], right_uv, material, up)
+        quad([V(p) for p in reversed(left_q)], list(reversed(left_uv)), material, -up)
+        quad([V(p) for p in reversed(right_q)], list(reversed(right_uv)), material, -up)
 
 
 def build_broadleaf():
-    # A trunk that forks into more limbs, and a crown built from many clumps of different sizes rather than five
-    # big balls: the silhouette is broken by small tufts at the edge, which is what reads as foliage up close.
-    tube([((0.0, 0.0, 0.0), 0.062), ((0.01, 0.35, 0.0), 0.050), ((0.02, 0.75, 0.01), 0.040),
-          ((0.02, 1.05, 0.01), 0.032)], BARK, sides=12)
-    limbs = [
-        (((0.02, 0.95, 0.01), 0.028), ((0.22, 1.25, 0.06), 0.019), ((0.34, 1.44, 0.10), 0.013)),
-        (((0.02, 1.00, 0.01), 0.026), ((-0.20, 1.30, -0.10), 0.018), ((-0.30, 1.50, -0.16), 0.012)),
-        (((0.02, 1.05, 0.01), 0.024), ((0.02, 1.38, 0.16), 0.016), ((0.03, 1.56, 0.24), 0.011)),
-        (((0.02, 0.92, 0.01), 0.022), ((0.16, 1.18, -0.16), 0.014), ((0.26, 1.36, -0.26), 0.009)),
-        (((0.02, 0.88, 0.01), 0.020), ((-0.14, 1.16, 0.14), 0.013), ((-0.22, 1.34, 0.24), 0.008)),
-    ]
-    for limb in limbs:
-        tube(list(limb), BARK, sides=7, cap_bottom=False)
-    # The main crown, then the clumps around it; sizes fall off towards the rim and the seeds keep the lumps apart.
-    blob((0.02, 1.72, 0.02), 0.40, LEAF, scale=(1.05, 0.86, 1.0), jitter=0.18, seed=1, rings=7, sides=12)
-    clumps = [
-        (0.36, 1.52, 0.12, 0.26, LEAF, 2), (-0.32, 1.58, -0.16, 0.27, LEAF_DARK, 3),
-        (0.06, 1.50, 0.30, 0.22, LEAF_DARK, 4), (0.26, 1.36, -0.26, 0.20, LEAF, 6),
-        (-0.22, 1.34, 0.24, 0.20, LEAF_DARK, 7), (0.00, 2.02, -0.04, 0.24, LEAF, 5),
-        (0.30, 1.72, -0.10, 0.18, LEAF_DARK, 8), (-0.26, 1.76, 0.12, 0.18, LEAF, 9),
-        (0.14, 1.90, 0.20, 0.16, LEAF_DARK, 10), (-0.12, 1.88, -0.22, 0.16, LEAF, 11),
-    ]
-    foliage((0.02, 1.72, 0.02), 0.45, 16, LEAF, seed=1, size=0.32)
-    for x, y, z, r, mat, seed in clumps:
-        blob((x, y, z), r, mat, scale=(1.0, 0.88, 1.0), jitter=0.20, seed=seed, rings=5, sides=10)
-        foliage((x, y, z), r * 1.05, 7, mat, seed=seed, size=0.27)
-    # Small tufts at the rim: the edge of the crown stops being a smooth sphere.
-    tufts = [
-        (0.50, 1.44, 0.02, 0.10, LEAF), (-0.46, 1.46, -0.06, 0.10, LEAF_DARK),
-        (0.10, 1.42, 0.44, 0.11, LEAF_DARK), (-0.04, 1.46, -0.40, 0.10, LEAF),
-        (0.22, 2.10, 0.10, 0.11, LEAF), (-0.16, 2.06, -0.10, 0.10, LEAF_DARK),
-        (0.42, 1.24, -0.18, 0.09, LEAF), (-0.38, 1.20, 0.14, 0.09, LEAF_DARK),
-    ]
-    for i, (x, y, z, r, mat) in enumerate(tufts):
-        blob((x, y, z), r, mat, scale=(1.0, 0.85, 1.0), jitter=0.24, seed=40 + i, rings=4, sides=8)
-        foliage((x, y, z), r * 1.15, 4, mat, seed=40 + i, size=0.22)
+    # Tile 219's crown is a radial fan of branches: a flared trunk, seven limbs rising out of it with a pair of
+    # twigs each, and a leaf clump on every tip. No solid ball inside — only leaf cards, dense in the core and on
+    # the limb tips, so the limbs show through the crown the way the sprite draws them.
+    tube([((0.0, 0.0, 0.0), 0.090), ((0.006, 0.16, 0.0), 0.072), ((0.014, 0.45, 0.006), 0.058),
+          ((0.024, 0.78, 0.014), 0.047), ((0.030, 1.04, 0.020), 0.038)], BARK, sides=10)
+    rnd = random.Random(219)
+    clumps = []
+    limb_count = 7
+    for k in range(limb_count):
+        ang = 2.0 * math.pi * k / limb_count + 0.35 + rnd.uniform(-0.10, 0.10)
+        y0 = 0.78 + 0.05 * (k % 3)
+        dx, dz = math.cos(ang), math.sin(ang)
+        reach = 0.62 + rnd.uniform(-0.05, 0.09)
+        rise = 0.72 + rnd.uniform(-0.06, 0.10)
+        p0 = Vector((0.028, y0, 0.016))
+        p1 = p0 + Vector((dx * reach * 0.34, rise * 0.36, dz * reach * 0.34))
+        p2 = p0 + Vector((dx * reach * 0.68, rise * 0.70, dz * reach * 0.68))
+        p3 = p0 + Vector((dx * reach, rise, dz * reach))
+        tube([(tuple(p0), 0.026), (tuple(p1), 0.019), (tuple(p2), 0.013), (tuple(p3), 0.007)],
+             BARK, sides=5, cap_bottom=False)
+        clumps.append((tuple(p3), LEAF if k % 2 else LEAF_DARK, 6))
+        clumps.append((tuple(p0.lerp(p3, 0.74) + Vector((0.0, 0.03, 0.0))), LEAF if k % 2 else LEAF_DARK, 3))
+        for side in (-1.0, 1.0):
+            t = 0.50 + rnd.uniform(-0.06, 0.12)
+            base = p0.lerp(p3, t)
+            twang = ang + side * (0.72 + rnd.uniform(-0.14, 0.14))
+            treach = 0.30 + rnd.uniform(-0.03, 0.05)
+            tip = base + Vector((math.cos(twang) * treach, 0.16 + rnd.uniform(-0.04, 0.06),
+                                 math.sin(twang) * treach))
+            mid = base.lerp(tip, 0.55) + Vector((0.0, 0.035, 0.0))
+            tube([(tuple(base), 0.009), (tuple(mid), 0.006), (tuple(tip), 0.003)], BARK, sides=4,
+                 cap_bottom=False, cap_top=False)
+            clumps.append((tuple(tip), LEAF_DARK if side < 0 else LEAF, 4))
+    # Card-only core and the five top clumps: the crown's height, with the sky still showing through the leaves.
+    foliage((0.03, 1.56, 0.02), 0.27, 14, LEAF_DARK, seed=1, size=0.30, tiles=(0, 1))
+    for k in range(5):
+        ang = 2.0 * math.pi * (k + 0.4) / 5.0
+        c = (0.03 + math.cos(ang) * 0.33, 1.90 + rnd.uniform(-0.06, 0.10), 0.02 + math.sin(ang) * 0.33)
+        clumps.append((c, LEAF if k % 2 else LEAF_DARK, 4))
+    for i, (centre, mat, count) in enumerate(clumps):
+        foliage(centre, 0.17 if count >= 6 else 0.14, count, mat, seed=10 + i, size=0.31, tiles=(0, 1))
 
 
 def build_conifer():
-    tube([((0.0, 0.0, 0.0), 0.055), ((0.0, 0.55, 0.0), 0.042), ((0.0, 1.10, 0.0), 0.032)], BARK, sides=10)
-    # Six tiers with a ring of drooping branch tufts under each: the cones alone read as a party hat, the tufts
-    # give the stepped, ragged outline a conifer has.
-    tiers = [(0.46, 0.46, 0.50), (0.80, 0.39, 0.48), (1.14, 0.32, 0.46), (1.46, 0.25, 0.44),
-             (1.76, 0.18, 0.42), (2.00, 0.11, 0.38)]
-    for i, (y, r, h) in enumerate(tiers):
-        mat = LEAF if i % 2 else LEAF_DARK
-        cone((0.0, y + h, 0.0), (0.0, y, 0.0), r, mat, sides=14)
-        foliage((0.0, y + h * 0.35, 0.0), r * 0.90, 9, mat, seed=70 + i, size=0.22)
-        count = max(5, int(round(r * 26)))
+    # Tile 220's conifer: one straight trunk and thirteen whorls of drooping boughs, each a thin branch carrying
+    # conifer sprays (atlas tile 2) laid along it and rolled about its axis. The stepped, ragged triangle comes
+    # from the bough lengths falling with height, not from stacked cones.
+    tube([((0.0, 0.0, 0.0), 0.062), ((0.004, 0.45, 0.0), 0.050), ((0.008, 0.95, 0.004), 0.038),
+          ((0.012, 1.50, 0.008), 0.026), ((0.015, 2.02, 0.010), 0.015), ((0.016, 2.18, 0.010), 0.008)],
+         BARK, sides=8)
+    rnd = random.Random(220)
+    whorls = [
+        (0.38, 0.78), (0.54, 0.73), (0.70, 0.68), (0.85, 0.62), (1.00, 0.56), (1.14, 0.50), (1.28, 0.44),
+        (1.42, 0.38), (1.55, 0.32), (1.68, 0.26), (1.81, 0.20), (1.94, 0.14), (2.06, 0.08),
+    ]
+    for li, (y, reach) in enumerate(whorls):
+        count = 6 if li < 4 else (5 if li < 9 else (4 if li < 12 else 3))
         for k in range(count):
-            ang = 2.0 * math.pi * k / count + 0.3 * i
-            rr = r * 0.92
-            blob((math.cos(ang) * rr, y + 0.05, math.sin(ang) * rr), max(0.045, r * 0.24),
-                 LEAF_DARK if i % 2 else LEAF, scale=(1.1, 0.62, 1.1), jitter=0.22, seed=60 + i * 7 + k,
-                 rings=4, sides=7)
+            ang = 2.0 * math.pi * (k + 0.5 * (li & 1)) / count + rnd.uniform(-0.12, 0.12)
+            dx, dz = math.cos(ang), math.sin(ang)
+            r_len = reach * rnd.uniform(0.90, 1.08)
+            droop = r_len * (0.44 + 0.06 * li / 12.0)
+            p0 = Vector((0.0, y, 0.0))
+            p1 = Vector((dx * r_len * 0.50, y - droop * 0.28, dz * r_len * 0.50))
+            p2 = Vector((dx * r_len, y - droop, dz * r_len))
+            tube([(tuple(p0), 0.013), (tuple(p1), 0.008), (tuple(p2), 0.003)], BARK, sides=4,
+                 cap_bottom=False, cap_top=False)
+            along = (p2 - p0).normalized()
+            if r_len < 0.24:
+                sprays = ((0.56, 0.78, 0.0), (0.84, 0.50, 0.55 if k % 2 else -0.55))
+            else:
+                sprays = ((0.52, 0.82, 0.0), (0.80, 0.52, 0.62), (0.80, 0.52, -0.62))
+            for s, (t, height_k, roll) in enumerate(sprays):
+                centre = p0.lerp(p2, t)
+                height = r_len * height_k
+                mat = LEAF_DARK if (k + li + s) % 2 else LEAF
+                oriented_card(centre, along, (0.0, 1.0, 0.0), height * 0.92, height, 2, mat, roll=roll)
+    # Two crossed sprays on the leader: the pointed, needle-covered tip.
+    oriented_card((0.016, 2.06, 0.010), (0.0, 1.0, 0.0), (1.0, 0.0, 0.0), 0.16, 0.36, 2, LEAF)
+    oriented_card((0.016, 2.06, 0.010), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0), 0.16, 0.36, 2, LEAF_DARK)
 
 
 def build_palm():
+    # Ringed, slightly leaning trunk and arching fronds cut from the palm-frond tile (atlas 3). Two rings: long
+    # outer fronds that arch out and droop, and shorter, more upright inner fronds filling the crown.
     trunk = []
-    for i in range(6):
-        t = i / 5.0
-        trunk.append(((0.10 * t * t, 2.05 * t, 0.04 * t * t), 0.058 - 0.024 * t))
+    rings = 11
+    for i in range(rings):
+        t = i / (rings - 1.0)
+        scar = 0.0045 if (i % 2 == 1 and 0 < i < rings - 1) else 0.0
+        trunk.append(((0.11 * t * t, 2.08 * t, 0.05 * t * t), 0.072 - 0.028 * t + scar))
     tube(trunk, BARK, sides=9)
-    crown = trunk[-1][0]
-    for k in range(9):
-        ang = 2.0 * math.pi * k / 9.0 + 0.2
-        frond(crown, (math.cos(ang), math.sin(ang)), 0.85 + 0.12 * (k % 2), 0.15, 0.55,
-              LEAF if k % 2 else LEAF_DARK, segments=6)
-    # A second, shorter ring in the gaps of the first: the crown reads as a full head of fronds.
-    for k in range(9):
-        ang = 2.0 * math.pi * (k + 0.5) / 9.0 + 0.2
-        frond(crown, (math.cos(ang), math.sin(ang)), 0.52 + 0.08 * (k % 2), 0.12, 0.34,
-              LEAF_DARK if k % 2 else LEAF, segments=4)
-    blob((crown[0], crown[1] - 0.02, crown[2]), 0.10, BARK, scale=(1.0, 0.8, 1.0), rings=4, sides=8)
+    crown = Vector(trunk[-1][0])
+    blob(tuple(crown + Vector((0.0, -0.02, 0.0))), 0.085, BARK, scale=(1.0, 0.85, 1.0), rings=4, sides=8)
+    rnd = random.Random(7)
+    rings_spec = [
+        (9, 0.90, 1.05, 0.200, 0.46, 0.62, 0.0),   # outer: count, len0, len1, half width, rise, droop, phase
+        (7, 0.62, 0.78, 0.175, 0.82, 0.50, 0.5),   # inner: shorter, more upright
+    ]
+    for ri, (count, l0, l1, half_w, rise, droop, phase) in enumerate(rings_spec):
+        for k in range(count):
+            ang = 2.0 * math.pi * (k + phase) / count + rnd.uniform(-0.08, 0.08)
+            base = (crown.x + math.cos(ang) * 0.018, crown.y + 0.01 * ri, crown.z + math.sin(ang) * 0.018)
+            palm_frond(base, ang, rnd.uniform(l0, l1), half_w * rnd.uniform(0.92, 1.08),
+                       rise + rnd.uniform(-0.04, 0.04), droop + rnd.uniform(-0.05, 0.05),
+                       LEAF if (k + ri) % 2 else LEAF_DARK, tile=3, segments=5)
 
 
 def build_bush(variant):

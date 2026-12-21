@@ -811,12 +811,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `mSmokes`); NEON SIGNS light the street in 2D (`PortLights::NeonLights` in `Submit`) and in 3D
   (`GatherFrameLights`, `PortFrameLight::mPriority` ×3); `REG2_3D_NEONDBG`; the rat docs vendored in
   `docs-3d/reference/rat/`.
-- 462: tree models re-cut from the game's vegetation sprites 219/220 (`REG2_3D_TILESHOT`): dark olive palette in
-  `VEG_BASE` and the re-painted 2x2 veg atlas (broadleaf clumps, conifer spray, palm frond; default output path
-  fixed), broadleaf trunk + 7 radial limbs + twigs + card clumps, conifer 13 whorls of drooping boughs with rolled
-  `oriented_card` sprays instead of cones, palm ringed trunk with 16 V-folded frond ribbons on tile 3; `tile_uv` v
-  flipped for the glTF exporter; 2071/2376/516 → 1181/1852/886 tris.
 - 462: the paired pistols are a pair: `wpn_10.glb` is one long-slide automatic from the icon (no forward magazine),
   the renderer draws it in both hands (weapon class 4: `dual_pistol` → 4, both arms take the one-handed pose with
   the left roll negated), `BuildBones` outputs the `Hand.L` matrix and the left attach is its mirror
   (`diag(-1,1,1,1)`); `pedpose` mirrors the class, `pose_triangles(paired=True)` puts the model in both hands.
+- 463: tree models re-cut from the game's vegetation sprites 219/220 (`REG2_3D_TILESHOT`): dark olive palette in
+  `VEG_BASE` and the re-painted 2x2 veg atlas (broadleaf clumps, conifer spray, palm frond; default output path
+  fixed), broadleaf trunk + 7 radial limbs + twigs + card clumps, conifer 13 whorls of drooping boughs with rolled
+  `oriented_card` sprays instead of cones, palm ringed trunk with 16 V-folded frond ribbons on tile 3; `tile_uv` v
+  flipped for the glTF exporter; 2071/2376/516 → 1181/1852/886 tris.

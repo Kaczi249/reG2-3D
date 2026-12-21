@@ -15847,7 +15847,42 @@ bright 335 dark 212 mid 116 -> NEON colour 28e4fb`, `30x24 … -> NEON colour 06
 addresses are the freeware binary's. Still open in P1.6: the neon heuristic for 64×64 **world tiles** (only map
 object sprites are classified here), an emissive alpha glow on the sign texture, the 32-lights-per-polygon note.
 
-## Turn 462 — the tree models re-cut from the game's vegetation sprites (tiles 219/220): dark olive palette and visible limbs
+## Turn 462 — the paired pistols: a pistol in each hand (weapon class 4, the left attach is the mirrored Hand.L)
+
+The user (with the `user_095` icon): "to są 2 pistolety, więc trzeba by 2 modele pistoletu i dajemy do obu rąk".
+
+- **`wpn_10.glb` is one of the pair now.** The icon is two long-slide automatics held crossed; the earlier turns read
+  the second gun's frame as a forward magazine and modelled a machine pistol with a mag in front of the guard. That
+  block (and its well) is gone: the model is the icon's single pistol — the 83 mm slide with its top rib, the frame
+  rail under it, the guard moved right against the grip (`y_guard = HY−30 mm`, bow to `HY−17.5`, trigger
+  `HY−24 mm`), the hammer, the beavertail, the `GRIP10` handle from turn 459. 310 tris (was 362); total 3946.
+- **Both hands carry it (`models3d_draw.cpp`).** `BuildBones` takes a second output, `pLeftHandMatrix` (the `Hand.L`
+  joint's skinning matrix, the `Hand.R` one as before). The weapon draw block now loops over the hands
+  (`weaponHands = instance.mWeaponModel == 10 ? 2 : 1`): the right hand with `handMatrix`, the left with
+  `leftHandMatrix` **mirrored about the body's centre line** — the model is authored for the right fist (x = HX
+  = −0.062), so the left attach is `L · diag(−1,1,1,1)`, i.e. the left hand's matrix with its first basis column
+  negated (four floats). The shader's `mat3(uAttachMatrix)` carries the normals through the reflection correctly and
+  nothing in the model pass is culled (no `GL_CULL_FACE`, no `gl_FrontFacing`), so the reversed winding does not
+  show.
+- **The pose: weapon class 4 (`frame3d.cpp`, `JointPose`, `pedpose.py`).** `dual_pistol` no longer passes as
+  two-handed (2): `frame3d.cpp` gives it class **4**. In `JointPose` `throwable` is now `2.5 < weapon < 3.5` and
+  `paired = weapon > 3.5`; for class 4 both `UpperArm` and `ForeArm` take the one-handed pistol pose — the left arm
+  with its roll negated (the left arm's axis points the other way, so the roll that brings the right hand in swings
+  the left one out) and the same elbow fold. The wrist lag, the chest squaring (`gunAim`) and the shoulder step
+  sway follow the one-handed path unchanged. `pedpose.py` mirrors all of it (`paired`, `throwable` bounds,
+  `pose_triangles(..., paired=True)` puts the model in both hands, and the CLI picks class 4 for `--weapon-model 10`).
+- The muzzle table still records the right hand's muzzle (the flash of the pair comes from the right gun).
+
+**Measured.** `pedpose` strips (class 4): aim shows both arms up with a pistol in each fist (front and ¾ views),
+carry both hands low pointing forward-down, across the walk cycle. Hidden game runs: the test body
+(`REG2_3D_TESTWEAPON=4 REG2_3D_TESTWEAPONMODEL=10 REG2_3D_TESTATTACK=1`) holds two pistols in the aim pose, and
+`REG2_3D_GIVEWEAPON=10` on the player shows a pistol at each hip from the front and both arms with the guns in
+profile; a two-handed gun (`TESTWEAPON=2`, `wpn_1`) still draws once, one-handed `wpn_0` unchanged. `build3d.sh`
+built (the other session's `vk3d.cpp` edit had settled). `upstream_report.py --check` on turn 462's commit only
+stages the two frame3d hunks that are this turn's — the other session's Vulkan shadow-cache hunk in the same file is
+left in the working tree.
+
+## Turn 463 — the tree models re-cut from the game's vegetation sprites (tiles 219/220): dark olive palette and visible limbs
 
 The user: "popraw mi modele drzew na bardziej realistyczne i stonowanie, bazuj na spriteach roślinności z gry".
 
@@ -15885,38 +15920,3 @@ bough tube); hidden Linux run (`bil`, `REG2_3D_API`): 110 models 0 failed, `veg.
 119 trees; TPP in the park at `(183.5, 196.5, 3)` — the new crowns read mean `(63, 70, 40)` against the sprites'
 body/light olive, leaf shadows cut the shadow-map outline; `REG2_3D_TESTMODEL=96/97/98` and `REG2_3D_TESTBUSH=1`
 confirm all three trees and the shrub in engine. No renderer, rain or placement code changed.
-
-## Turn 462 — the paired pistols: a pistol in each hand (weapon class 4, the left attach is the mirrored Hand.L)
-
-The user (with the `user_095` icon): "to są 2 pistolety, więc trzeba by 2 modele pistoletu i dajemy do obu rąk".
-
-- **`wpn_10.glb` is one of the pair now.** The icon is two long-slide automatics held crossed; the earlier turns read
-  the second gun's frame as a forward magazine and modelled a machine pistol with a mag in front of the guard. That
-  block (and its well) is gone: the model is the icon's single pistol — the 83 mm slide with its top rib, the frame
-  rail under it, the guard moved right against the grip (`y_guard = HY−30 mm`, bow to `HY−17.5`, trigger
-  `HY−24 mm`), the hammer, the beavertail, the `GRIP10` handle from turn 459. 310 tris (was 362); total 3946.
-- **Both hands carry it (`models3d_draw.cpp`).** `BuildBones` takes a second output, `pLeftHandMatrix` (the `Hand.L`
-  joint's skinning matrix, the `Hand.R` one as before). The weapon draw block now loops over the hands
-  (`weaponHands = instance.mWeaponModel == 10 ? 2 : 1`): the right hand with `handMatrix`, the left with
-  `leftHandMatrix` **mirrored about the body's centre line** — the model is authored for the right fist (x = HX
-  = −0.062), so the left attach is `L · diag(−1,1,1,1)`, i.e. the left hand's matrix with its first basis column
-  negated (four floats). The shader's `mat3(uAttachMatrix)` carries the normals through the reflection correctly and
-  nothing in the model pass is culled (no `GL_CULL_FACE`, no `gl_FrontFacing`), so the reversed winding does not
-  show.
-- **The pose: weapon class 4 (`frame3d.cpp`, `JointPose`, `pedpose.py`).** `dual_pistol` no longer passes as
-  two-handed (2): `frame3d.cpp` gives it class **4**. In `JointPose` `throwable` is now `2.5 < weapon < 3.5` and
-  `paired = weapon > 3.5`; for class 4 both `UpperArm` and `ForeArm` take the one-handed pistol pose — the left arm
-  with its roll negated (the left arm's axis points the other way, so the roll that brings the right hand in swings
-  the left one out) and the same elbow fold. The wrist lag, the chest squaring (`gunAim`) and the shoulder step
-  sway follow the one-handed path unchanged. `pedpose.py` mirrors all of it (`paired`, `throwable` bounds,
-  `pose_triangles(..., paired=True)` puts the model in both hands, and the CLI picks class 4 for `--weapon-model 10`).
-- The muzzle table still records the right hand's muzzle (the flash of the pair comes from the right gun).
-
-**Measured.** `pedpose` strips (class 4): aim shows both arms up with a pistol in each fist (front and ¾ views),
-carry both hands low pointing forward-down, across the walk cycle. Hidden game runs: the test body
-(`REG2_3D_TESTWEAPON=4 REG2_3D_TESTWEAPONMODEL=10 REG2_3D_TESTATTACK=1`) holds two pistols in the aim pose, and
-`REG2_3D_GIVEWEAPON=10` on the player shows a pistol at each hip from the front and both arms with the guns in
-profile; a two-handed gun (`TESTWEAPON=2`, `wpn_1`) still draws once, one-handed `wpn_0` unchanged. `build3d.sh`
-built (the other session's `vk3d.cpp` edit had settled). `upstream_report.py --check` on turn 462's commit only
-stages the two frame3d hunks that are this turn's — the other session's Vulkan shadow-cache hunk in the same file is
-left in the working tree.

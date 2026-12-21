@@ -3535,7 +3535,7 @@ the texture. Renderer (`models3d_draw.cpp`): a third sheet `veg.rgba` in `sSheet
 the depth pass (the tree casts the shadow of leaves, not of a rectangle). Cars and peds have `uHasTexture == 1`, so their sprite sheets
 are not cut out in shadow.
 
-**Vegetation from the game's sprites (turn 462).** The atlas's four tiles are dark olive art sampled from the
+**Vegetation from the game's sprites (turn 463).** The atlas's four tiles are dark olive art sampled from the
 `bil` foliage tiles (`REG2_3D_TILESHOT`: 219 broadleaf crown, 220 conifer): tile 0/1 broadleaf clumps (twigs +
 pointed leaves, dense/open), tile 2 conifer spray (twig + needle rows), tile 3 palm frond (rachis + paired
 leaflets, base at the tile bottom). `build_tree.py`: `VEG_BASE` bark `(0.26, 0.21, 0.15)`, leaf `(0.25, 0.30, 0.15)`,
