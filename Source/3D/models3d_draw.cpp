@@ -86,8 +86,8 @@ struct EffectQuad
 };
 std::vector<EffectQuad> sEffects;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 6 and 7 are EXPLOSION EXTRAS' soot marks and debris shards
-// (port/src/blastextras.cpp).
-const int kEffectSlots = 8;
+// (port/src/blastextras.cpp); slot 8 is the weather's rain streak (port/src/weather.cpp).
+const int kEffectSlots = 9;
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
@@ -1155,6 +1155,17 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 a = powf(t, 1.4f) * rays;
                 rgb[1] = 0.72f + 0.28f * t;
                 rgb[2] = 0.35f + 0.55f * t * t;
+            }
+            else if (slot == 8)
+            {
+                // A rain streak (port/src/weather.cpp): a thin bright core that tapers to nothing at both tips, so
+                // the falling quads read as drops rather than as cards.
+                const float across = c01(1.0f - fabsf(nx) / 0.30f);
+                const float along = c01(1.0f - ny * ny);
+                a = powf(across, 1.6f) * along * along;
+                rgb[0] = 0.86f;
+                rgb[1] = 0.92f;
+                rgb[2] = 1.0f;
             }
             else if (slot == 6)
             {

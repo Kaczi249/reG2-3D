@@ -16507,3 +16507,50 @@ fixed hour 9, yard 84.5,243.4 and street 90,96 — two runs of the *same* config
 9.64 / 24.4 %, i.e. the picture difference is the run-to-run noise, not the cache; the yard shot shows the two
 containers' shadows unchanged. Not exercised: the lamp atlas path (no active lamp slots in the Vulkan path yet)
 and `REG2_3D_VKSHADOWEACH`.
+
+## Turn 477 — rain, thunderstorms with lightning that lights the sky, a dynamic sky (clouds drift, evolve and cover the sun) and CC0 rain/thunder sounds
+
+The user asked to expand the weather system: rain and thunderstorms with lightning illuminating the sky, a dynamic
+sky (clouds moving and changing, able to cover the sun), and rain/thunder sound samples fetched from the internet.
+
+- **Presets, rain and storm (`Source/3D/pass3d.cpp` `kPresets`, `FindPreset`, `WeatherState`):** a fifth preset
+  `storm` (sun 0.12, ambient 0.52, fog 0.014, cloud cover 1, dark sky, rain 1, storm 1); `rain` carries rain 0.65;
+  the new state fields `mRain`, `mStorm`, `mLightning`, `mBoltSeed`. `UpdateWeather` now also blends `mCloudCover`
+  (it was never blended — the cloud cover stayed at the clear preset's 0.22 for every preset, so overcast, rain and
+  storm had clear skies), `mRain` and `mStorm`; `REG2_3D_WEATHER=storm`, `auto` cycles through all five.
+- **Lightning:** `UpdateWeather` rolls a strike every 4–12 s while `mStorm` is above 0.2 (peak 0.72–1.0, duration
+  0.45–1 s, 50 ms attack + exponential decay + a second return stroke at 170 ms + a 60 % tail; one strike in five
+  is sheet lightning, seed 0), and queues a thunder clap with a 0.25–3.45 s distance delay (volume from the peak,
+  variant 0..2) released by `TakeThunder`. `EffectiveSun` adds a cool flash to the ambient (+0.34/0.40/0.55 ×
+  flash), a small lift of the sun tint and the fog colour, so the lit surfaces of both views flash with it; the
+  sky shader adds the dome and cloud glow and draws the bolt (`LightningBolt`, a 12-segment seeded jagged polyline
+  in an equal-angle sky plane, hard core `smoothstep(0.16, 0.025)` plus a halo, 2.6× the flash envelope).
+  `REG2_3D_FLASH` / `REG2_3D_BOLT` hold a flash/bolt for a still.
+- **Dynamic sky (`Source/3D/shader/sky.frag.glsl`, `core.glsl`):** cloud wind 0.55/0.18 → 0.85/0.28 cells/s, the
+  warp turns with time and with the field itself (`sin(time·0.11 + q.y·1.7)`, `cos(time·0.09 + q.x·1.6)`) in both
+  copies (the sky and the ground's cloud shadows); a cloud at the sun's spot on the deck
+  (`CloudDensity(uEye.xy + uSunDir.xy·120/uSunDir.z)`) dims the sun disc/halo/glare by up to 92 % on top of the
+  march's transmittance, so a passing cloud covers the sun. Vulkan sky push block: `k[29]` flash, `k[30]` bolt
+  seed, `k[31]` packs steps (5 bits), octaves (3), hole view (1) and pixel height (14) — still 128 bytes.
+- **Rain:** RANDOM spells in `port/src/weather.cpp` (`TickPrecipitation`, `SpellDry`/`SpellWet`): dry 2–7 min, then
+  rain (70 %) or storm (30 %) for 1.5–5 min, own `sWet`/`sStorm` blending; `SyncPass3D` now sets the pass preset
+  (storm/rain/fog/overcast/clear) from both `Add3D` and `DrawTopDown` (both views). 3D streaks: effect slot 8
+  (`MakeEffectPixels`: thin tapered line), 280 additive billboards at full intensity in a ±11-cell box around the
+  view, falling 18–28 cells/s slanted with the wind (`AdvanceRain`, `AddEffect(8, ...)`). 2D: 150 slanted quads on
+  the atlas's white cell (`DrawTopDownRain`) and a cool lightning veil over the frame (`DrawTopDown`).
+- **Sounds:** CC0 samples fetched from OpenGameArt (Sara's "AMB Rain Loop 1" and "Rain + Long Thunder", rubberduck's
+  "100 CC0 SFX #2" thunder), converted to mono 22050 Hz 16-bit WAV under `assets/audio/` (rain_loop 24 s seamless
+  crossfade loop, thunder_1 5.3 s, thunder_2 10.5 s close clap, thunder_3 11 s low-passed rumble; sources in
+  `assets/audio/CREDITS.txt`); `cmake3d.cmake` and the Android gradle copy `audio` with models/atlases.
+  `port_WeatherLoop` / `port_WeatherPlay` in `miles.cpp` mix them as WeatherVoices outside the Driver (they survive
+  the 3D SOUND reopen); the loop's volume follows the rain (12–115), 4 one-shot voices carry thunder.
+- **Measured** (hidden API run, private test profile, GL `renderer=opengl` and Vulkan `REG2_3D_VULKAN=1`, TPP yard
+  84.5,243.4 at hour 12): sky mean clear (123.8,140.4,163.8), rain (104.1,108.7,116.7), storm (80.1,84.8,93.5) —
+  cloud cover now follows the preset; the storm sky 6 s apart differs by mean 8.3/255, p95 28.7 (clouds move and
+  change); frozen flash 0.45 sky mean (119,130,155) with a visible jagged bolt in both GL and Vulkan (flash 1.0 sky
+  mean (168,186,217), not clipped); natural strikes logged and caught in a shot (sky mean 128,141,173); rain
+  streaks visible in TPP GL and Vulkan and in the GL 2D view; storm fps 144 GL (clear ~145); audio log:
+  `weather audio: rain_loop.wav loop opened`, `thunder_1/2/3.wav` at volumes 51–108 with their strike lines.
+  `REG2_3D_WET storm` drives the port weather through `SyncPass3D`: `3D air: preset storm`, then `rain`.
+- **Still open:** wet roads/splashes; the Vulkan top-down frame does not draw the 2D weather overlay (same as the
+  fog wisps), so the 2D rain streaks and lightning veil are GL-top-down only.

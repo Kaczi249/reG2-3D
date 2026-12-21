@@ -2,20 +2,17 @@
 #extension GL_GOOGLE_include_directive : require
 // The Vulkan sky fragment stage (turn 278; the body shared with GL since turn 281): Source/3D/shader/sky.frag.glsl is
 // the very text the GL sky program compiles, with the camera and sky values in a push constant block instead of
-// plain uniforms (30 floats + 2 ints = 128 bytes, the guaranteed push constant size) and the cloud march counts as
-// the block's steps/octs.
+// plain uniforms (32 floats = 128 bytes, the guaranteed push constant size). k[31] packs the cloud march counts,
+// the hole debug view and the target height the dither needs for the GL bottom-up gl_FragCoord (Vulkan numbers it
+// from the top row): steps bits 0..4, octaves bits 5..7, hole view bit 8, height bits 9..22.
 #define REG2_VK_UNIFORMS 1
-#define REG2_SKY_STEPS pc.steps
-#define REG2_SKY_OCT pc.octs
-// k[29] carries the target height so the dither can use the GL bottom-up gl_FragCoord (Vulkan numbers it from the top
-// row); its sign carries the hole debug view.
-#define REG2_SKY_FRAGCOORD vec2(gl_FragCoord.x, abs(pc.k[29]) - gl_FragCoord.y)
+#define REG2_SKY_STEPS (int(pc.k[31]) & 31)
+#define REG2_SKY_OCT ((int(pc.k[31]) >> 5) & 7)
+#define REG2_SKY_FRAGCOORD vec2(gl_FragCoord.x, float((int(pc.k[31]) >> 9) & 16383) - gl_FragCoord.y)
 layout(location = 0) in vec2 vUv;
 layout(push_constant) uniform SkyConstants
 {
-    float k[30];
-    int steps;
-    int octs;
+    float k[32];
 } pc;
 layout(location = 0) out vec4 oColour;
 
@@ -32,6 +29,8 @@ layout(location = 0) out vec4 oColour;
 #define uClouds pc.k[26]
 #define uTime pc.k[27]
 #define uDay pc.k[28]
-#define uHoleView (pc.k[29] < 0.0 ? 1.0 : 0.0)
+#define uFlash pc.k[29]
+#define uBoltSeed pc.k[30]
+#define uHoleView (((int(pc.k[31]) >> 8) & 1) != 0 ? 1.0 : 0.0)
 
 #include "shader/sky.frag.glsl"

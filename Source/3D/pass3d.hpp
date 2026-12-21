@@ -74,6 +74,7 @@ enum class Weather
     Overcast,
     Fog,
     Rain,
+    Storm,
 };
 
 struct WeatherState
@@ -84,16 +85,28 @@ struct WeatherState
     float mCloudCover;  // 0 clear sky, 1 overcast
     Vec3 mSkyTop;       // straight up
     Vec3 mSkyHorizon;   // where the fog fades to
+    float mRain;        // 0..1 rain intensity (streaks, loop volume)
+    float mStorm;       // 0..1 thunderstorm: how often a lightning strike comes
+    float mLightning;   // 0..1 flash of the strike in progress (sky, clouds, ambient, rain)
+    float mBoltSeed;    // > 0 while the bolt is drawn on the dome: the strike's seed
 };
 
 
-// `name` is clear, overcast, fog or rain; unrecognised names leave the weather alone.
+// `name` is clear, overcast, fog, rain or storm; unrecognised names leave the weather alone.
 void SetWeather(const char* name);
 // The fog's multiplier on the preset's own density (port/src/weather.cpp's FOG STRENGTH): 1 is the preset.
 void SetFogScale(float scale);
-// Blends towards the preset that is due, and towards the next one when the automatic cycle asks for it.
+// Blends towards the preset that is due, towards the next one when the automatic cycle asks for it, and runs the
+// lightning strikes of a storm (their flash and the thunder claps the audio takes with TakeThunder).
 void UpdateWeather(float seconds);
 WeatherState GetWeather();
+// The rain intensity (0..1) and lightning flash (0..1) without the whole state, for the weather's own particles
+// and sounds in port/src/weather.cpp.
+float WeatherRain();
+float WeatherFlash();
+// A thunder clap that is due now (a strike's sound after its distance delay): true once per clap, with the volume
+// 0..1 and the sample 0..2.
+bool TakeThunder(float* pVolume, int* pVariant);
 
 // The light of the level's clock. `mAmbient` is the level's ambient just as the top-down view multiplies its tiles by
 // it (MapRenderer -> port_SetAmbient, read back through PortDayNight::Lighting), and `mShadeLo` is how much of that

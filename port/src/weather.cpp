@@ -27,11 +27,19 @@
 #include "../../Source/3D/models3d_draw.hpp"
 namespace PortPass3D
 {
-// Source/3D/pass3d.cpp: the 3D pass's weather preset (clear, overcast, fog, rain) — blended in over a few seconds —
-// and the multiplier of its fog density (FOG STRENGTH inside the preset).
+// Source/3D/pass3d.cpp: the 3D pass's weather preset (clear, overcast, fog, rain, storm) — blended in over a few
+// seconds — and the multiplier of its fog density (FOG STRENGTH inside the preset), plus the storm's rain, flash
+// and thunder claps.
 void SetWeather(const char* pName);
 void SetFogScale(float scale);
+float WeatherRain();
+float WeatherFlash();
+bool TakeThunder(float* pVolume, int* pVariant);
 }
+// The weather's own sounds in the mixer (compat/src/miles.cpp): a looping WAV (rain) and one-shot WAVs (thunder)
+// under the runtime's assets/audio.
+bool port_WeatherLoop(const char* name, int volume);
+bool port_WeatherPlay(const char* name, int volume);
 #endif
 
 // Source/3D/frame3d.cpp / port/renderer/gbh_api.cpp: the port's own interface quads on a texture uploaded by version.
@@ -60,6 +68,17 @@ s32 sNightFog = -1; // NIGHT: was the fog wanted at the last call
 f64 sHour, sHours, sRollAt, sEndAt; // RANDOM with the day-night cycle
 f32 sReal; // seconds the fog has run (RANDOM with the cycle)
 u32 sRng = 0x2545F491u;
+
+// Rain and storms on top of the fog (RANDOM mode): dry, rain and storm spells of their own on the same world
+// clock and RNG. `sWet` is the rain intensity 0..1 (streaks, loop volume), `sStorm` the storminess 0..1 (the
+// storm preset and its lightning); both blend to their targets so a spell arrives and leaves rather than snaps.
+f32 sWet = 0.0f;
+f32 sWetTo = 0.0f;
+f32 sWetRate = 0.0f;
+f32 sStorm = 0.0f;
+f32 sStormTo = 0.0f;
+f32 sWetLeft = 0.0f;
+s32 sWetKind = -1; // -1 not started, 0 dry, 1 rain, 2 storm
 
 f32 ClampF(f32 v, f32 lo, f32 hi)
 {
@@ -282,6 +301,111 @@ void NightTick(f32 dt, f32 hi)
     if (want && (sNext -= dt) <= 0.0f)
     {
         Wander(ClampF(hi - 0.8f, 0.4f, kMaxDensity), ClampF(hi + 0.5f, 0.4f, kMaxDensity));
+    }
+}
+
+// -------------------------------------------------------------------------------------------------------------------
+// Rain and storms (RANDOM mode): dry 2..7 minutes, then a wet spell — a rain spell (70 %) or a storm (30 %), 1.5..5
+// minutes long. Only RANDOM brings them; with the weather off, ALWAYS or NIGHT whatever falls dies away.
+// -------------------------------------------------------------------------------------------------------------------
+void GoWet(f32 to, f32 secs)
+{
+    sWetTo = to;
+    sWetRate = fabsf(to - sWet) / (secs > 1.0f ? secs : 1.0f);
+    if (sWetRate < 0.002f)
+    {
+        sWetRate = 0.002f;
+    }
+}
+
+void SpellDry()
+{
+    sWetKind = 0;
+    sWetLeft = 120.0f + 300.0f * Rnd();
+    sStormTo = 0.0f;
+    GoWet(0.0f, 20.0f);
+    if (Debug())
+    {
+        fprintf(stderr, "[weather] dry for %.1f min\n", static_cast<double>(sWetLeft / 60.0f));
+    }
+}
+
+void SpellWet(bool storm)
+{
+    sWetKind = storm ? 2 : 1;
+    sWetLeft = storm ? 60.0f + 120.0f * Rnd() : 90.0f + 210.0f * Rnd();
+    GoWet(storm ? 0.85f + 0.15f * Rnd() : 0.55f + 0.35f * Rnd(), storm ? 10.0f : 20.0f);
+    sStormTo = storm ? 1.0f : 0.0f;
+    if (Debug())
+    {
+        fprintf(stderr, "[weather] %s for %.1f min\n", storm ? "storm" : "rain",
+                static_cast<double>(sWetLeft / 60.0f));
+    }
+}
+
+void TickPrecipitation(f32 dt, s32 mode)
+{
+    if (mode != 2)
+    {
+        if (sWetKind == 1 || sWetKind == 2)
+        {
+            sWetKind = 0;
+            GoWet(0.0f, 25.0f);
+        }
+        else if (sWetKind < 0)
+        {
+            sWetKind = 0;
+        }
+        sStormTo = 0.0f;
+    }
+    else
+    {
+        if (sWetKind < 0)
+        {
+            SpellDry();
+        }
+        sWetLeft -= dt;
+        if (sWetLeft <= 0.0f)
+        {
+            if (sWetKind == 0)
+            {
+                const f32 roll = Rnd();
+                if (roll < 0.30f)
+                {
+                    SpellWet(true);
+                }
+                else if (roll < 0.60f)
+                {
+                    SpellWet(false);
+                }
+                else
+                {
+                    SpellDry();
+                }
+            }
+            else
+            {
+                SpellDry();
+            }
+        }
+    }
+    const f32 step = sWetRate * dt;
+    if (sWet < sWetTo)
+    {
+        sWet = sWet + step > sWetTo ? sWetTo : sWet + step;
+    }
+    else if (sWet > sWetTo)
+    {
+        sWet = sWet - step < sWetTo ? sWetTo : sWet - step;
+    }
+    const f32 stormStep = dt / (sStormTo > sStorm ? 8.0f : 20.0f);
+    if (sStorm < sStormTo)
+    {
+        sStorm = sStorm + stormStep > sStormTo ? sStormTo : sStorm + stormStep;
+    }
+    else if (sStorm > sStormTo)
+    {
+        sStorm = sStorm - stormStep < sStormTo ? sStormTo : sStorm - stormStep;
     }
 }
 
@@ -676,6 +800,241 @@ u32 Rgba(u32 r, u32 g, u32 b, u32 a)
 {
     return (r & 0xFF) | (g & 0xFF) << 8 | (b & 0xFF) << 16 | (a & 0xFF) << 24;
 }
+
+#if defined(GTA2_PORT_SDL)
+// The 3D pass's preset follows the port's weather: storm, rain, then fog by density (overcast below the fog
+// threshold), clear — unless REG2_3D_WEATHER fixes the preset itself. The fog scale follows FOG STRENGTH inside
+// the fog presets and is 1 in the rain and storm presets (their own density is already tuned).
+void SyncPass3D(f32 dens)
+{
+    if (getenv("REG2_3D_WEATHER") != NULL)
+    {
+        return;
+    }
+    s32 preset;
+    if (sStorm > 0.25f)
+    {
+        preset = 4;
+    }
+    else if (sWet > 0.15f)
+    {
+        preset = 3;
+    }
+    else if (dens >= 1.7f)
+    {
+        preset = 2;
+    }
+    else if (dens > 0.001f)
+    {
+        preset = 1;
+    }
+    else
+    {
+        preset = 0;
+    }
+    static s32 sLastPreset = -1;
+    const f32 fogScale = preset == 0 || preset > 2 ? 1.0f : ClampF(dens / 2.0f, 0.35f, 1.9f);
+    if (preset != sLastPreset)
+    {
+        sLastPreset = preset;
+        static const char* kNames[] = {"clear", "overcast", "fog", "rain", "storm"};
+        PortPass3D::SetWeather(kNames[preset]);
+        if (Debug())
+        {
+            fprintf(stderr, "[weather] 3D air: preset %s, fog scale %.2f\n", kNames[preset],
+                    static_cast<double>(fogScale));
+        }
+    }
+    PortPass3D::SetFogScale(fogScale);
+}
+
+// The rain actually falling: the port's own wet spell, or the 3D pass's rain preset when REG2_3D_WEATHER drives it.
+f32 EffectiveRain()
+{
+    const f32 pass = PortPass3D::WeatherRain();
+    return pass > sWet ? pass : sWet;
+}
+
+// The weather's sounds: a looping WAV whose volume follows the rain, and the storm's thunder claps as the 3D pass
+// releases them after their distance delay. Both views call this (Add3D in 3D, DrawTopDown in 2D).
+void UpdateWeatherAudio()
+{
+    const f32 rain = EffectiveRain();
+    const s32 vol = rain > 0.01f ? static_cast<s32>(ClampF(rain * 105.0f, 12.0f, 115.0f)) : 0;
+    port_WeatherLoop("rain_loop.wav", vol);
+    f32 strength = 0.0f;
+    s32 variant = 0;
+    while (PortPass3D::TakeThunder(&strength, &variant))
+    {
+        char name[32];
+        snprintf(name, sizeof(name), "thunder_%d.wav", (variant % 3) + 1);
+        port_WeatherPlay(name, static_cast<s32>(ClampF(strength, 0.0f, 1.0f) * 118.0f));
+        if (Debug())
+        {
+            fprintf(stderr, "[weather] thunder %s strength %.2f\n", name, static_cast<double>(strength));
+        }
+    }
+}
+
+// The 3D rain: additive streak billboards (effect slot 8) in a box around the view, falling at a slant with the
+// wind. A drop that reaches the street or leaves the box goes back to the top of it, so the camera never leaves
+// the rain behind; the count follows the intensity.
+const s32 kMaxDrops = 280;
+const f32 kDropHalf = 11.0f;
+const f32 kDropTop = 11.0f;
+const f32 kWindX = 2.2f;
+const f32 kWindY = 0.7f;
+struct Drop
+{
+    f32 mX, mY, mZ;
+    f32 mSpeed;
+    f32 mLen;
+    f32 mWidth;
+};
+Drop sDrops[kMaxDrops];
+s32 sNumDrops;
+f64 sDropTime = -1.0;
+u32 sDropRng = 0x1B873593u;
+
+f32 DropRnd()
+{
+    sDropRng ^= sDropRng << 13;
+    sDropRng ^= sDropRng >> 17;
+    sDropRng ^= sDropRng << 5;
+    return static_cast<f32>(sDropRng >> 8) / 16777216.0f;
+}
+
+void SpawnDrop(Drop& d, f32 cx, f32 cy, f32 ground, bool anywhere)
+{
+    d.mX = cx + (DropRnd() * 2.0f - 1.0f) * kDropHalf;
+    d.mY = cy + (DropRnd() * 2.0f - 1.0f) * kDropHalf;
+    d.mZ = ground + (anywhere ? DropRnd() : 0.78f + 0.22f * DropRnd()) * kDropTop;
+    d.mSpeed = 18.0f + 10.0f * DropRnd();
+    d.mLen = 0.75f + 0.75f * DropRnd();
+    d.mWidth = 0.055f + 0.035f * DropRnd();
+}
+
+void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
+{
+    (void)pEye;
+    const f32 rain = EffectiveRain();
+    if (rain <= 0.001f)
+    {
+        sNumDrops = 0;
+        sDropTime = -1.0;
+        return;
+    }
+    const f32 ground = pFocus[2] - 0.46f; // the feet: frame3d.cpp's kFocusHeight
+    const f32 cx = pFocus[0] + pFwd[0] * 5.0f, cy = pFocus[1] + pFwd[1] * 5.0f;
+    const f64 now = PortFrameLoop::WorldSeconds();
+    f32 dt = sDropTime >= 0.0 ? static_cast<f32>(now - sDropTime) : 0.0f;
+    sDropTime = now;
+    if (dt < 0.0f)
+    {
+        dt = 0.0f;
+    }
+    if (dt > 0.1f)
+    {
+        dt = 0.1f;
+    }
+    const s32 want = static_cast<s32>(static_cast<f32>(kMaxDrops) * ClampF(rain, 0.0f, 1.0f));
+    if (sNumDrops > want)
+    {
+        sNumDrops = want;
+    }
+    while (sNumDrops < want)
+    {
+        SpawnDrop(sDrops[sNumDrops++], cx, cy, ground, true);
+    }
+    const PortDayNight::LevelLighting light = PortDayNight::Lighting();
+    const f32 amb = ClampF((light.mAmbientR + light.mAmbientG + light.mAmbientB) / 3.0f, 0.0f, 1.0f);
+    const f32 flash = PortPass3D::WeatherFlash();
+    const f32 bright = (0.40f + 0.70f * amb) * (1.0f + 1.8f * flash);
+    // Screen-space slant from the wind across the camera's right axis (worldUp x fwd = (-fy, fx, 0)).
+    const f32 rlen = sqrtf(pFwd[0] * pFwd[0] + pFwd[1] * pFwd[1]);
+    f32 windRight = 0.0f;
+    if (rlen > 1e-4f)
+    {
+        windRight = (kWindX * (-pFwd[1]) + kWindY * pFwd[0]) / rlen;
+    }
+    const f32 slant = windRight / 24.0f;
+    const f32 col[4] = {0.64f * bright, 0.74f * bright, 0.95f * bright, 0.55f};
+    for (s32 i = 0; i < sNumDrops; i++)
+    {
+        Drop& d = sDrops[i];
+        d.mZ -= d.mSpeed * dt;
+        d.mX += kWindX * dt;
+        d.mY += kWindY * dt;
+        if (d.mZ < ground || fabsf(d.mX - cx) > kDropHalf + 2.0f || fabsf(d.mY - cy) > kDropHalf + 2.0f)
+        {
+            SpawnDrop(d, cx, cy, ground, false);
+        }
+        PortModels3DDraw::AddEffect(8, d.mX, d.mY, d.mZ, d.mWidth, d.mLen, slant, col, true);
+    }
+}
+
+// The top-down rain: slanted streaks over the frame on the atlas's opaque white cell, falling with the same world
+// clock as the 3D drops (so a paused game holds them still).
+const s32 kMaxRainQuads = 160;
+f32 RainHash(u32 n)
+{
+    u32 x = n * 747796405u + 2891336453u;
+    x = ((x >> ((x >> 28u) + 4u)) ^ x) * 277803737u;
+    return static_cast<f32>((x >> 22u) ^ x) / 4294967295.0f;
+}
+
+void DrawTopDownRain(const Camera* pCam, const f32* fog)
+{
+    const f32 rain = EffectiveRain();
+    const s32 count = static_cast<s32>(ClampF(rain, 0.0f, 1.0f) * 150.0f);
+    if (count <= 0)
+    {
+        return;
+    }
+    const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight);
+    const f32 cellU = 1.0f / static_cast<f32>(kCols), cellV = 1.0f / static_cast<f32>(kRows);
+    const f32 u = ((kVeilCell % kCols) + 0.5f) * cellU, v = ((kVeilCell / kCols) + 0.5f) * cellV;
+    const f32 t = static_cast<f32>(PortFrameLoop::WorldSeconds());
+    const f32 unit = sh / 1080.0f;
+    const f32 r = ClampF(fog[0] * 1.25f + 0.10f, 0.0f, 1.0f);
+    const f32 g = ClampF(fog[1] * 1.25f + 0.10f, 0.0f, 1.0f);
+    const f32 b = ClampF(fog[2] * 1.25f + 0.10f, 0.0f, 1.0f);
+    const u32 col = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
+                         static_cast<u32>(ClampF(0.10f + 0.22f * rain, 0.0f, 1.0f) * 255.0f));
+    static f32 sXyuv[kMaxRainQuads * 6 * 4];
+    static u32 sColours[kMaxRainQuads * 6];
+    static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
+    s32 n = 0;
+    for (s32 i = 0; i < count && i < kMaxRainQuads; i++)
+    {
+        const f32 r1 = RainHash(static_cast<u32>(i) * 3u + 1u);
+        const f32 r2 = RainHash(static_cast<u32>(i) * 3u + 2u);
+        const f32 r3 = RainHash(static_cast<u32>(i) * 3u + 3u);
+        const f32 speed = (700.0f + 700.0f * r3) * unit;
+        const f32 len = (30.0f + 34.0f * r2) * unit * (0.6f + 0.4f * rain);
+        const f32 wid = 1.5f * unit;
+        const f32 x = r1 * (sw + len * 0.25f) - len * 0.25f;
+        const f32 y = fmodf(r2 * sh + t * speed, sh + len) - len;
+        const f32 dx = len * 0.22f;
+        const f32 qx[4] = {x, x + wid, x + wid + dx, x + dx};
+        const f32 qy[4] = {y, y, y + len, y + len};
+        for (s32 k = 0; k < 6; k++)
+        {
+            const s32 c = kOrder[k];
+            sXyuv[n * 4] = qx[c];
+            sXyuv[n * 4 + 1] = qy[c];
+            sXyuv[n * 4 + 2] = u;
+            sXyuv[n * 4 + 3] = v;
+            sColours[n] = col;
+            n++;
+        }
+    }
+    if (n > 0)
+    {
+        port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, sXyuv, sColours, n);
+    }
+}
+#endif
 } // namespace
 
 void Start()
@@ -690,6 +1049,16 @@ void Start()
     sNightFog = -1;
     sNumWisps = 0;
     sPushedId = 0;
+    sWet = 0.0f;
+    sWetTo = 0.0f;
+    sStorm = 0.0f;
+    sStormTo = 0.0f;
+    sWetLeft = 0.0f;
+    sWetKind = -1;
+#if defined(GTA2_PORT_SDL)
+    sNumDrops = 0;
+    sDropTime = -1.0;
+#endif
     static const char sSeedAnchor = 0;
     sRng = (static_cast<u32>(reinterpret_cast<uintptr_t>(&sSeedAnchor)) * 2654435761u) ^
                (static_cast<u32>(PortFrameLoop::StepCount()) * 40503u) |
@@ -701,6 +1070,16 @@ void Reset()
     sNumWisps = 0;
     sPushedId = 0;
     sDensity = -1.0f;
+    sWet = 0.0f;
+    sWetTo = 0.0f;
+    sStorm = 0.0f;
+    sStormTo = 0.0f;
+    sWetKind = -1;
+#if defined(GTA2_PORT_SDL)
+    sNumDrops = 0;
+    sDropTime = -1.0;
+    port_WeatherLoop("rain_loop.wav", 0);
+#endif
 }
 
 f32 Density()
@@ -728,6 +1107,12 @@ f32 Density()
         sTarget = 0.0f;
         sNightFog = -1;
         sFog = 0;
+        sWet = 0.0f;
+        sWetTo = 0.0f;
+        sStorm = 0.0f;
+        sStormTo = 0.0f;
+        sWetLeft = 0.0f;
+        sWetKind = -1;
         if (mode == 1)
         {
             sDensity = ClampF(hi - 0.3f, 0.4f, kMaxDensity);
@@ -773,6 +1158,34 @@ f32 Density()
         dt = 1.0;
     }
     const f32 dtf = static_cast<f32>(dt);
+    TickPrecipitation(dtf, mode);
+#if defined(GTA2_PORT_SDL)
+    // REG2_3D_WET=<0..1>|rain|storm: fixes the precipitation for a measurement (as REG2_3D_FOG does the fog), so
+    // the coupling to the 3D presets and the sounds can be tested without waiting out a RANDOM spell.
+    if (const char* pWet = getenv("REG2_3D_WET"))
+    {
+        if (*pWet)
+        {
+            if (strcmp(pWet, "storm") == 0)
+            {
+                sWet = 1.0f;
+                sStorm = 1.0f;
+            }
+            else if (strcmp(pWet, "rain") == 0)
+            {
+                sWet = 0.8f;
+                sStorm = 0.0f;
+            }
+            else
+            {
+                sWet = ClampF(static_cast<f32>(atof(pWet)), 0.0f, 1.0f);
+                sStorm = 0.0f;
+            }
+            sWetTo = sWet;
+            sStormTo = sStorm;
+        }
+    }
+#endif
     switch (mode)
     {
         case 1: // ALWAYS: around FOG STRENGTH
@@ -816,7 +1229,13 @@ void DrawTopDown()
     }
 #endif
     const f32 dens = Density();
-    if (dens <= 0.001f)
+#if defined(GTA2_PORT_SDL)
+    UpdateWeatherAudio();
+    // The top-down view follows the same presets as the 3D one (overcast, fog, rain, storm — and the storm's
+    // lightning through EffectiveSun), so the two views show the same weather.
+    SyncPass3D(dens);
+#endif
+    if (dens <= 0.001f && EffectiveRain() <= 0.001f)
     {
         sNumWisps = 0;
         return;
@@ -827,7 +1246,10 @@ void DrawTopDown()
     }
     s32 count = 0;
     f32 veil = 0.0f, alpha = 0.0f;
-    DensityLevels(dens, &count, &veil, &alpha);
+    if (dens > 0.001f)
+    {
+        DensityLevels(dens, &count, &veil, &alpha);
+    }
     const Camera* pCam = gViewCamera;
     const f32 camZ = pCam->mCurPos.mZ.ToFloat();
     const f32 ground = camZ; // the projection's own level: the camera sits "8" above the ground it frames
@@ -936,6 +1358,34 @@ void DrawTopDown()
             port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, sXyuv, sColours, n);
         }
     }
+#if defined(GTA2_PORT_SDL)
+    if (EffectiveRain() > 0.001f)
+    {
+        DrawTopDownRain(pCam, fog);
+    }
+    // The storm's lightning in the top-down view: the game's own tile shader does not take the weather's sun, so
+    // the flash is a cool veil over the frame (the 3D view gets the same flash from EffectiveSun and the sky).
+    const f32 flash = PortPass3D::WeatherFlash();
+    if (flash > 0.001f)
+    {
+        const f32 sw = static_cast<f32>(pCam->mScreenPxWidth), sh = static_cast<f32>(pCam->mScreenPxHeight);
+        const f32 u = ((kVeilCell % kCols) + 0.5f) * cellU, v = ((kVeilCell / kCols) + 0.5f) * cellV;
+        const f32 qx[4] = {0.0f, sw, sw, 0.0f}, qy[4] = {0.0f, 0.0f, sh, sh};
+        static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
+        f32 xyuv[24];
+        u32 colours[6];
+        const u32 col = Rgba(215, 228, 255, static_cast<u32>(ClampF(flash * 0.42f, 0.0f, 1.0f) * 255.0f));
+        for (s32 i = 0; i < 6; i++)
+        {
+            xyuv[i * 4] = qx[kOrder[i]];
+            xyuv[i * 4 + 1] = qy[kOrder[i]];
+            xyuv[i * 4 + 2] = u;
+            xyuv[i * 4 + 3] = v;
+            colours[i] = col;
+        }
+        port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, xyuv, colours, 6);
+    }
+#endif
 }
 
 void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
@@ -947,41 +1397,12 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
     }
     const f32 dens = Density();
     // The 3D pass's own air follows the weather: the preset brings the sky, the sun and the haze's colour, and the
-    // density scales that preset's fog (LIGHT 1 .. THICK 3 -> 0.5 .. 1.5 of it), unless REG2_3D_WEATHER fixes the
-    // sky itself. The shared shader core makes the fog a volume (SceneFog in core.glsl): a ground layer, drifting
-    // banks and the sun's glow in it.
-    static bool sHadControl;
-    if (getenv("REG2_3D_WEATHER") == NULL)
-    {
-        if (dens > 0.001f)
-        {
-            static s32 sLastPreset = -1;
-            const s32 preset = dens >= 1.7f ? 2 : 1; // 1 overcast, 2 fog
-            if (sLastPreset != preset || !sHadControl)
-            {
-                sLastPreset = preset;
-                PortPass3D::SetWeather(preset == 2 ? "fog" : "overcast");
-            }
-            PortPass3D::SetFogScale(ClampF(dens / 2.0f, 0.35f, 1.9f));
-            if (Debug())
-            {
-                static s32 sLoggedPreset = -1;
-                if (sLoggedPreset != preset)
-                {
-                    sLoggedPreset = preset;
-                    fprintf(stderr, "[weather] 3D air: preset %s, fog scale %.2f\n",
-                            preset == 2 ? "fog" : "overcast", static_cast<double>(ClampF(dens / 2.0f, 0.35f, 1.9f)));
-                }
-            }
-            sHadControl = true;
-        }
-        else if (sHadControl)
-        {
-            sHadControl = false;
-            PortPass3D::SetWeather("clear");
-            PortPass3D::SetFogScale(1.0f);
-        }
-    }
+    // density scales that preset's fog (LIGHT 1 .. THICK 3 -> 0.5 .. 1.5 of it) in the fog presets; rain and
+    // storms bring their own presets, unless REG2_3D_WEATHER fixes the sky itself. The shared shader core makes
+    // the fog a volume (SceneFog in core.glsl): a ground layer, drifting banks and the sun's glow in it.
+    SyncPass3D(dens);
+    UpdateWeatherAudio();
+    AdvanceRain(pEye, pFwd, pFocus);
     if (dens <= 0.001f)
     {
         sNumWisps = 0;

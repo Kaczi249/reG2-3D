@@ -43,6 +43,7 @@ val copy3dAssets by tasks.registering(Copy::class) {
         exclude("index.txt")
     }
     from(rootProject.file("../../assets/atlases")) { into("atlases") }
+    from(rootProject.file("../../assets/audio")) { into("audio") }
     into(generatedAssets.map { it.dir("assets") })
 }
 

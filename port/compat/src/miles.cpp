@@ -17,6 +17,9 @@
 
 #undef fopen
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's share of the mix (port/src/mixtape.cpp)
+void port_MixMixtape(float* pOut, int frames);
+
 namespace
 {
 const int kOutRate = Miles3D_kRate;
@@ -673,6 +676,16 @@ void MixSampleTimed(Sample* s, float* out, const MixWindow& window)
 
 Uint64 sMixedUntil;
 
+// reG2-3D: the weather's own voices (port/src/weather.cpp): a looping WAV (rain) whose volume follows the weather
+// and one-shot WAVs (thunder). They belong to this mixer, not to a Driver: the game closes and reopens the driver
+// when 3D SOUND is toggled, and a storm must not be cut short by that.
+struct WeatherVoice
+{
+    Stream* mStream = NULL;
+    bool mLoop = false;
+};
+WeatherVoice sWeatherVoices[5]; // 0 the rain loop, 1..4 the thunder shots
+
 void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
 {
     const int frames = additional / (int)(2 * sizeof(float));
@@ -702,6 +715,22 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
                 if (s->mStatus == SMP_PLAYING && StreamReady(s))
                 {
                     MixStream(s, mix.data(), frames);
+                }
+            }
+            for (WeatherVoice& v : sWeatherVoices)
+            {
+                if (v.mStream && v.mStream->mStatus == SMP_PLAYING)
+                {
+                    MixStream(v.mStream, mix.data(), frames);
+                }
+                if (v.mStream && v.mStream->mStatus != SMP_PLAYING)
+                {
+                    if (v.mStream->mFile)
+                    {
+                        fclose(v.mStream->mFile);
+                    }
+                    delete v.mStream;
+                    v.mStream = NULL;
                 }
             }
             for (size_t i = 0; i < sDriver->mFadingSamples.size();)
@@ -736,6 +765,9 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
             {
                 MixMovieSound(mix.data(), frames);
             }
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music (port/src/mixtape.cpp): its
+            // decoder fills the mix like the game's own streams do
+            port_MixMixtape(mix.data(), frames);
         }
     }
     Miles3D_Render(mix.data(), frames);
@@ -797,6 +829,56 @@ void DropFading()
     }
     sDriver->mFadingSamples.clear();
     sDriver->mFadingStreams.clear();
+}
+
+Stream* OpenWeatherWav(const char* name)
+{
+    if (!name || !*name)
+    {
+        return NULL;
+    }
+    char path[PATH_MAX];
+    Stream* s = NULL;
+    const char* pBase = SDL_GetBasePath();
+    const char* prefixes[5] = {NULL, NULL, "assets/audio/", "../assets/audio/", "../../assets/audio/"};
+    char basePrefix[PATH_MAX];
+    if (pBase && *pBase)
+    {
+        snprintf(basePrefix, sizeof(basePrefix), "%sassets/audio/", pBase);
+        prefixes[0] = basePrefix;
+        static char parentPrefix[PATH_MAX];
+        snprintf(parentPrefix, sizeof(parentPrefix), "%s../assets/audio/", pBase);
+        prefixes[1] = parentPrefix;
+    }
+    for (int i = 0; i < 5; i++)
+    {
+        if (!prefixes[i])
+        {
+            continue;
+        }
+        snprintf(path, sizeof(path), "%s%s", prefixes[i], name);
+        Stream* candidate = new Stream();
+        if (OpenWav(candidate, path))
+        {
+            s = candidate;
+            break;
+        }
+        if (candidate->mFile)
+        {
+            fclose(candidate->mFile);
+        }
+        delete candidate;
+    }
+    if (!s)
+    {
+        static char sLastMissing[64];
+        if (strcmp(sLastMissing, name) != 0)
+        {
+            snprintf(sLastMissing, sizeof(sLastMissing), "%s", name);
+            SDL_Log("weather audio: %s not found under assets/audio", name);
+        }
+    }
+    return s;
 }
 
 Stream* St(HSTREAM h)
@@ -1172,6 +1254,85 @@ DXDEC void AILCALL AIL_stream_ms_position(HSTREAM h, S32 FAR* total_milliseconds
     {
         *current_milliseconds = (S32)(s->mPos * 1000 / s->mRate);
     }
+}
+
+bool port_WeatherLoop(const char* name, int volume)
+{
+    std::lock_guard<std::recursive_mutex> lock(Lock());
+    WeatherVoice& v = sWeatherVoices[0];
+    if (volume <= 0)
+    {
+        if (v.mStream && v.mStream->mFade < 0)
+        {
+            v.mStream->mFade = kRampFrames; // fades out, then the callback frees it
+        }
+        return true;
+    }
+    if (!sDriver)
+    {
+        return false;
+    }
+    if (!v.mStream)
+    {
+        v.mStream = OpenWeatherWav(name);
+        if (!v.mStream)
+        {
+            return false;
+        }
+        SDL_Log("weather audio: %s loop opened", name);
+        v.mLoop = true;
+        v.mStream->mLoopCount = 0; // for ever
+        v.mStream->mStatus = SMP_PLAYING;
+        v.mStream->mGain = -1;
+        v.mStream->mPos = 0;
+        v.mStream->mCurFrame = UINT_MAX;
+    }
+    v.mStream->mFade = -1;
+    v.mStream->mVolume = SDL_clamp(volume, 0, 127);
+    return true;
+}
+
+bool port_WeatherPlay(const char* name, int volume)
+{
+    std::lock_guard<std::recursive_mutex> lock(Lock());
+    if (!sDriver || volume <= 0)
+    {
+        return false;
+    }
+    Stream* s = OpenWeatherWav(name);
+    if (!s)
+    {
+        return false;
+    }
+    SDL_Log("weather audio: %s at volume %d", name, volume);
+    s->mLoopCount = 1;
+    s->mVolume = SDL_clamp(volume, 0, 127);
+    s->mStatus = SMP_PLAYING;
+    s->mGain = -1;
+    s->mPos = 0;
+    s->mCurFrame = UINT_MAX;
+    s->mFade = -1;
+    int slot = 1;
+    for (int i = 1; i < 5; i++)
+    {
+        if (!sWeatherVoices[i].mStream)
+        {
+            slot = i;
+            break;
+        }
+    }
+    WeatherVoice& v = sWeatherVoices[slot];
+    if (v.mStream)
+    {
+        if (v.mStream->mFile)
+        {
+            fclose(v.mStream->mFile);
+        }
+        delete v.mStream;
+    }
+    v.mStream = s;
+    v.mLoop = false;
+    return true;
 }
 
 bool port_MovieSoundOpen(int rate, int channels)

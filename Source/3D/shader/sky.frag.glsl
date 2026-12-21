@@ -22,6 +22,8 @@ uniform float uTime;
 uniform float uDay;
 uniform float uHoleView;
 uniform vec3 uEye;
+uniform float uFlash;
+uniform float uBoltSeed;
 out vec4 oColour;
 #endif
 
@@ -69,9 +71,11 @@ float Stars(vec3 d, float time)
 // SceneCloudDensity): same drift, same warp, same scale, so a shadow on a roof lies under the cloud above it.
 float CloudDensity(vec2 p, float time, int octaves)
 {
-  vec2 wind = vec2(time * 0.55, time * 0.18);
+// The wind carries the masses across the sky and the warp turns with time and with the field itself, so the
+// clouds change shape as they go instead of sliding like a frozen picture.
+  vec2 wind = vec2(time * 0.85, time * 0.28);
   vec2 q = (p + wind) * (1.0 / 150.0);
-  q += vec2(sin(time * 0.043), cos(time * 0.037)) * 0.35;
+  q += vec2(sin(time * 0.11 + q.y * 1.7), cos(time * 0.09 + q.x * 1.6)) * 0.34;
   float v = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++)
   {
@@ -84,6 +88,41 @@ float CloudDensity(vec2 p, float time, int octaves)
   float lo = mix(0.70, 0.26, cover);
   float hi = lo + mix(0.30, 0.16, cover);
   return smoothstep(lo, hi, v);
+}
+// A lightning bolt on the sky dome: a jagged stroke climbing from near the horizon into the cloud deck at the
+// azimuth the seed picks (seed 0 = no bolt). Measured in an equal-angle sky plane so the stroke keeps about the
+// same width at any view angle; the seed changes with every strike.
+float LightningBolt(vec3 ray, float seed)
+{
+  if (seed <= 0.0 || ray.z < 0.015) { return 0.0; }
+  float az0 = (Hash(vec2(seed, 3.7)) * 2.0 - 1.0) * 3.14159265;
+  float a = atan(ray.y, ray.x);
+  float da = a - az0;
+  da = atan(sin(da), cos(da));
+  float e = asin(clamp(ray.z, 0.0, 1.0));
+  float x = da * cos(e) * 30.0;
+  float y = (e - 0.05) * 30.0;
+  if (x < -18.0 || x > 18.0 || y < 0.0 || y > 30.0) { return 0.0; }
+  float py = 0.0;
+  float px = (Hash(vec2(seed, 1.1)) * 2.0 - 1.0) * 4.0;
+  float dmin = 100.0;
+  for (int i = 0; i < 12; i++)
+  {
+    float ny = float(i + 1) * (30.0 / 12.0);
+    float step = (Hash(vec2(seed + 3.0, float(i) * 5.17 + 1.0)) * 2.0 - 1.0) * 2.6;
+    float nx = clamp(px * 0.88 + step, -13.0, 13.0);
+    vec2 pa = vec2(x - px, y - py);
+    vec2 ba = vec2(nx - px, ny - py);
+    float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-4), 0.0, 1.0);
+    vec2 qv = pa - ba * h;
+    dmin = min(dmin, dot(qv, qv));
+    px = nx;
+    py = ny;
+  }
+  dmin = sqrt(dmin);
+  float core = smoothstep(0.16, 0.025, dmin);
+  float glow = exp(-dmin * 1.7) * 0.11;
+  return core + glow;
 }
 void main()
 {
@@ -113,7 +152,16 @@ void main()
   float halo = pow(sun, 110.0) * (0.10 + 0.30 * day);
   float glare = pow(sun, 12.0) * (0.015 + 0.05 * day);
   vec3 sunDiscColour = mix(uSunColour, vec3(1.0, 0.95, 0.84), 0.55 * day);
-  colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * sunFade;
+// A cloud between the eye and the sun: the density at the sun's spot on the cloud deck dims the disc and its
+// halo, so a passing cloud really covers the sun instead of only hazing the dome around it.
+  float sunCloud = 0.0;
+  if (uClouds > 0.01 && uSunDir.z > 0.02)
+  {
+    vec2 sunSpot = uEye.xy + uSunDir.xy * (120.0 / uSunDir.z);
+    sunCloud = CloudDensity(sunSpot, uTime, REG2_SKY_OCT - 1);
+  }
+  float sunClear = 1.0 - 0.92 * sunCloud;
+  colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * (sunFade * sunClear);
   // Clouds: a slab of cloud 120..160 cells above the eye, marched in ten jittered steps. The field is the one
   // the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud; the column has a
   // flat dense base and a top that thins into wisps, so the layer reads as cumulus rather than as one grey sheet.
@@ -152,6 +200,8 @@ void main()
         float lit = exp(-(dl * 1.8 + dl2 * 1.4));
         vec3 c = mix(shade, sunLit, 0.16 + 0.84 * lit);
         c += uSunColour * pow(fwd, 6.0) * (1.0 - lit) * (0.05 + 0.40 * day);
+// A lightning flash lights the cloud deck from inside: the thin edges and the dense bodies both glow.
+        c += vec3(0.52, 0.60, 0.82) * (uFlash * (0.16 + 0.26 * lit));
         float a = 1.0 - exp(-d * 0.06 * dt);
         accum += trans * a * c;
         trans *= 1.0 - a;
@@ -159,6 +209,17 @@ void main()
     }
     // The slab thins into the horizon haze instead of ending on a hard band just above it.
     colour = mix(colour, colour * trans + accum, smoothstep(0.015, 0.10, ray.z));
+  }
+// Lightning: the flash lifts the whole dome — clouds and all — and a seeded bolt stands on the sky for the first
+// quarter second of the strike (`uFlash` is the strike's envelope, 0 between strikes).
+  if (uFlash > 0.001)
+  {
+    colour += vec3(0.14, 0.17, 0.26) * (uFlash * (0.35 + 0.65 * smoothstep(0.0, 0.55, ray.z)));
+    if (uBoltSeed > 0.0)
+    {
+      float bolt = LightningBolt(ray, uBoltSeed);
+      colour += vec3(0.88, 0.94, 1.0) * (bolt * 2.6 * clamp(uFlash * 1.6, 0.0, 1.0));
+    }
   }
   // Below the horizon there is no sky: the map's empty cells look down into this, and a sky there read as a bright
   // hole in the ground. The band is narrow and it ends near black, because a cell the map leaves empty is the

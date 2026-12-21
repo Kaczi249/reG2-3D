@@ -252,7 +252,7 @@ if(EXISTS "${REG2_ASSETS_DIR}")
     file(WRITE "${REG2_MODEL_INDEX}" "${REG2_MODEL_INDEX_TEXT}")
     set(REG2_ASSET_COMMANDS)
     foreach(dest IN LISTS REG2_ASSET_COPIES)
-        foreach(sub models atlases)
+        foreach(sub models atlases audio)
             if(EXISTS "${REG2_ASSETS_DIR}/${sub}")
                 list(APPEND REG2_ASSET_COMMANDS
                     COMMAND ${CMAKE_COMMAND} -E make_directory "${dest}/${sub}"
@@ -265,5 +265,5 @@ if(EXISTS "${REG2_ASSETS_DIR}")
         endif()
     endforeach()
     add_custom_target(reg2_assets ALL ${REG2_ASSET_COMMANDS}
-        COMMENT "copying the reG2-3D assets (models, atlases) from ${REG2_ASSETS_DIR}")
+        COMMENT "copying the reG2-3D assets (models, atlases, audio) from ${REG2_ASSETS_DIR}")
 endif()

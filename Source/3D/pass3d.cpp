@@ -389,14 +389,16 @@ struct Preset
     WeatherState mState;
 };
 
-// sun, ambient, fog, cloud cover, zenith, horizon
+// sun, ambient, fog, cloud cover, zenith, horizon, rain, storm
 // The fog densities are the haze the 3D view adds to the distance; the top-down view has none, so clear weather
 // keeps it light enough that the same wall reads the same colour in both views (see SceneFog in scene_shader.cpp).
+// A storm is the darkest preset: heavy cloud cover, a low sun, dense rain and lightning strikes.
 const Preset kPresets[] = {
-    {Weather::Clear, {1.00f, 1.00f, 0.0024f, 0.22f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}},
-    {Weather::Overcast, {0.45f, 0.80f, 0.0060f, 0.85f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}},
-    {Weather::Fog, {0.30f, 0.70f, 0.0200f, 0.60f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}},
-    {Weather::Rain, {0.20f, 0.60f, 0.0100f, 1.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}},
+    {Weather::Clear, {1.00f, 1.00f, 0.0024f, 0.22f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}, 0.0f, 0.0f}},
+    {Weather::Overcast, {0.45f, 0.80f, 0.0060f, 0.85f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}, 0.0f, 0.0f}},
+    {Weather::Fog, {0.30f, 0.70f, 0.0200f, 0.60f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}, 0.0f, 0.0f}},
+    {Weather::Rain, {0.20f, 0.60f, 0.0100f, 1.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}, 0.65f, 0.0f}},
+    {Weather::Storm, {0.12f, 0.52f, 0.0140f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}, 1.0f, 1.0f}},
 };
 
 const Preset* sTarget = &kPresets[0];
@@ -408,14 +410,44 @@ float sSkyTimeValue;
 float sAutoClock;
 int sAutoIndex;
 
+// The lightning of a storm: a strike every few seconds while mStorm is high, each a flash (fast attack, decay and a
+// second return stroke) whose seed picks the bolt's place on the dome (0 = sheet lightning, flash alone). The thunder
+// reaches the audio after a distance delay through TakeThunder.
+unsigned int sStrikeRng = 0x6D2B79F5u;
+float sStrikeClock = 2.0f;
+float sFlashAge = 10.0f;
+float sFlashDur = 0.6f;
+float sFlashPeak = 0.0f;
+float sFlashSeed = 0.0f;
+const int kThunderPending = 4;
+struct PendingThunder
+{
+    float mDelay;
+    float mVolume;
+    int mVariant;
+};
+PendingThunder sThunderPending[kThunderPending];
+int sThunderCount;
+bool sThunderReady;
+float sThunderVolume;
+int sThunderVariant;
+
+float NextStrikeRnd()
+{
+    sStrikeRng ^= sStrikeRng << 13;
+    sStrikeRng ^= sStrikeRng >> 17;
+    sStrikeRng ^= sStrikeRng << 5;
+    return static_cast<float>(sStrikeRng >> 8) / 16777215.0f;
+}
+
 const Preset* FindPreset(const char* pName)
 {
     if (!pName || !pName[0])
     {
         return nullptr;
     }
-    const char* pNames[] = {"clear", "overcast", "fog", "rain"};
-    for (int i = 0; i < 4; i++)
+    const char* pNames[] = {"clear", "overcast", "fog", "rain", "storm"};
+    for (int i = 0; i < 5; i++)
     {
         if (strcmp(pName, pNames[i]) == 0)
         {
@@ -446,6 +478,7 @@ const char* kSkyFS = PortShaderText::kSkyFrag;
 PortShader::Program sSkyProgram;
 GLint sSkyTop, sSkyHorizon, sSkySunDir, sSkySunColour, sSkyRight, sSkyUp, sSkyFwd, sSkyTanHalf, sSkyAspect;
 GLint sSkyClouds, sSkyTime, sSkyDay, sSkyHoleView, sSkyEye;
+GLint sSkyFlash, sSkyBoltSeed;
 GLuint sSkyVao;
 
 
@@ -1203,6 +1236,18 @@ Sun EffectiveSun()
     const float skyScale = 0.05f + 0.95f * dayness;
     sun.mSky = {sCurrent.mSkyHorizon.mX * skyScale, sCurrent.mSkyHorizon.mY * skyScale,
                 sCurrent.mSkyHorizon.mZ * skyScale};
+    // A lightning flash lights the whole street: a cool extra ambient on every surface (so a shaded wall and the
+    // ground pick it up as a flash does), a small lift of the sun's tint and of the fog's colour. Both views read
+    // EffectiveSun, so the top-down view flashes with the 3D one.
+    if (sCurrent.mLightning > 0.001f)
+    {
+        const float flash = sCurrent.mLightning;
+        sun.mAmbient = {sun.mAmbient.mX + 0.34f * flash, sun.mAmbient.mY + 0.40f * flash,
+                        sun.mAmbient.mZ + 0.55f * flash};
+        sun.mColour = {sun.mColour.mX * (1.0f + 0.18f * flash), sun.mColour.mY * (1.0f + 0.18f * flash),
+                       sun.mColour.mZ * (1.0f + 0.24f * flash)};
+        sun.mSky = {sun.mSky.mX + 0.16f * flash, sun.mSky.mY + 0.19f * flash, sun.mSky.mZ + 0.26f * flash};
+    }
     return sun;
 }
 
@@ -1232,6 +1277,14 @@ void SetWeather(const char* pName)
 
 void UpdateWeather(float seconds)
 {
+    if (seconds < 0.0f)
+    {
+        seconds = 0.0f;
+    }
+    if (seconds > 0.25f)
+    {
+        seconds = 0.25f; // a hitch does not turn into a burst of strikes
+    }
     sSkyTimeValue += seconds;
     sChangedAt += seconds;
     if (sAutomatic)
@@ -1240,7 +1293,7 @@ void UpdateWeather(float seconds)
         if (sAutoClock > 180.0f)
         {
             sAutoClock = 0.0f;
-            sAutoIndex = (sAutoIndex + 1) % 4;
+            sAutoIndex = (sAutoIndex + 1) % 5;
             sTarget = &kPresets[sAutoIndex];
         }
     }
@@ -1249,13 +1302,120 @@ void UpdateWeather(float seconds)
     sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, t * 0.12f);
     sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, t * 0.12f);
     sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, t * 0.12f);
+    sCurrent.mCloudCover = Blend(sCurrent.mCloudCover, sTarget->mState.mCloudCover, t * 0.12f);
+    sCurrent.mRain = Blend(sCurrent.mRain, sTarget->mState.mRain, t * 0.12f);
+    sCurrent.mStorm = Blend(sCurrent.mStorm, sTarget->mState.mStorm, t * 0.12f);
     sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
     sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
+    // The storm's strikes: a flash lights the dome and the street (the passes read sCurrent.mLightning) and a bolt
+    // stands on the dome for its first quarter second (mBoltSeed); the clap follows after a distance delay.
+    sFlashAge += seconds;
+    if (sCurrent.mStorm > 0.2f)
+    {
+        sStrikeClock -= seconds * (0.4f + 0.6f * sCurrent.mStorm);
+        if (sStrikeClock <= 0.0f)
+        {
+            sFlashAge = 0.0f;
+            sFlashPeak = 0.72f + 0.28f * NextStrikeRnd();
+            sFlashDur = 0.45f + 0.55f * NextStrikeRnd();
+            sFlashSeed = NextStrikeRnd() < 0.20f ? 0.0f : 1.0f + floorf(NextStrikeRnd() * 997.0f);
+            sStrikeClock = 3.5f + 8.0f * NextStrikeRnd();
+            if (sThunderCount < kThunderPending)
+            {
+                PendingThunder& th = sThunderPending[sThunderCount++];
+                const float dist = NextStrikeRnd();
+                th.mDelay = 0.25f + dist * dist * 3.2f;
+                th.mVolume = sFlashPeak * (0.55f + 0.45f * (1.0f - dist));
+                th.mVariant = static_cast<int>(NextStrikeRnd() * 2.99f);
+                if (th.mVariant > 2)
+                {
+                    th.mVariant = 2;
+                }
+            }
+            if (getenv("REG2_3D_WEATHERDBG"))
+            {
+                fprintf(stderr, "[weather] lightning: peak %.2f dur %.2f seed %.0f\n", static_cast<double>(sFlashPeak),
+                        static_cast<double>(sFlashDur), static_cast<double>(sFlashSeed));
+            }
+        }
+    }
+    else
+    {
+        sStrikeClock = 1.2f + 2.0f * NextStrikeRnd(); // the first strike comes soon after a storm sets in
+    }
+    float flash = 0.0f;
+    if (sFlashAge < sFlashDur)
+    {
+        const float attack =
+            sFlashAge < 0.05f ? sFlashAge / 0.05f : expf(-(sFlashAge - 0.05f) / (sFlashDur * 0.42f));
+        const float d = (sFlashAge - 0.17f) / 0.05f;
+        const float second = d > -3.0f && d < 3.0f ? 0.55f * expf(-d * d) : 0.0f;
+        const float tail = (1.0f - sFlashAge / sFlashDur) / 0.4f;
+        flash = sFlashPeak * fminf(1.0f, attack + second) * (tail < 0.0f ? 0.0f : (tail > 1.0f ? 1.0f : tail));
+    }
+    sCurrent.mLightning = flash;
+    sCurrent.mBoltSeed = sFlashAge < 0.26f && sFlashAge < sFlashDur ? sFlashSeed : 0.0f;
+    // Test switches: REG2_3D_FLASH=<0..1> holds a flash (REG2_3D_BOLT=<seed> also holds a bolt) for a still shot.
+    if (const char* pFlash = getenv("REG2_3D_FLASH"))
+    {
+        if (*pFlash)
+        {
+            sCurrent.mLightning = static_cast<float>(atof(pFlash));
+            const char* pBolt = getenv("REG2_3D_BOLT");
+            sCurrent.mBoltSeed = pBolt && *pBolt ? static_cast<float>(atof(pBolt)) : 0.0f;
+        }
+    }
+    for (int i = 0; i < sThunderCount;)
+    {
+        sThunderPending[i].mDelay -= seconds;
+        if (sThunderPending[i].mDelay <= 0.0f)
+        {
+            if (!sThunderReady)
+            {
+                sThunderReady = true;
+                sThunderVolume = sThunderPending[i].mVolume;
+                sThunderVariant = sThunderPending[i].mVariant;
+            }
+            sThunderPending[i] = sThunderPending[--sThunderCount];
+        }
+        else
+        {
+            i++;
+        }
+    }
 }
 
 WeatherState GetWeather()
 {
     return sCurrent;
+}
+
+float WeatherRain()
+{
+    return sCurrent.mRain;
+}
+
+float WeatherFlash()
+{
+    return sCurrent.mLightning;
+}
+
+bool TakeThunder(float* pVolume, int* pVariant)
+{
+    if (!sThunderReady)
+    {
+        return false;
+    }
+    sThunderReady = false;
+    if (pVolume)
+    {
+        *pVolume = sThunderVolume;
+    }
+    if (pVariant)
+    {
+        *pVariant = sThunderVariant;
+    }
+    return true;
 }
 
 void ReplaceMarker(std::string& text, const char* pMarker, const std::string& value)
@@ -1373,6 +1533,8 @@ bool Ensure(GLRenderer* pRenderer)
     sSkyDay = PortShader::Uniform(gl, sSkyProgram, "uDay");
     sSkyHoleView = PortShader::Uniform(gl, sSkyProgram, "uHoleView");
     sSkyEye = PortShader::Uniform(gl, sSkyProgram, "uEye");
+    sSkyFlash = PortShader::Uniform(gl, sSkyProgram, "uFlash");
+    sSkyBoltSeed = PortShader::Uniform(gl, sSkyProgram, "uBoltSeed");
     gl.glGenVertexArrays(1, &sSkyVao);
     pImage = PortShader::Uniform(gl, sPresentProgram, "uImage");
     pFlip = PortShader::Uniform(gl, sPresentProgram, "uFlipY");
@@ -2078,6 +2240,8 @@ PortVk3D::SkyParams CurrentSkyParams()
     vk.mTime = sSkyTimeValue;
     vk.mDay = 1.0f - Night();
     vk.mHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr ? 1.0f : 0.0f;
+    vk.mFlash = sCurrent.mLightning;
+    vk.mBoltSeed = sCurrent.mBoltSeed;
     vk.mSteps = SkySteps();
     vk.mOctaves = SkyOctaves();
     vk.mPixelHeight = sHeight;
@@ -2134,6 +2298,8 @@ void Begin()
     gl.glUniform1f(sSkyDay, 1.0f - Night());
     static const bool sHoleView = getenv("REG2_3D_HOLEVIEW") != nullptr;
     gl.glUniform1f(sSkyHoleView, sHoleView ? 1.0f : 0.0f);
+    gl.glUniform1f(sSkyFlash, sCurrent.mLightning);
+    gl.glUniform1f(sSkyBoltSeed, sCurrent.mBoltSeed);
     gl.glBindVertexArray(sSkyVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     gl.glBindVertexArray(0);
@@ -3452,7 +3618,11 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         PortVk3D::WorldParams refl;
         const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
         const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
-        if (!(BuildReflectionParams(&refl) && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
+        // Turn 477: the mirror shot is submitted and not waited on — the GPU draws it while the colour shot is
+        // recorded, and the colour shot's own wait covers both (one GPU round trip a frame instead of two).
+        const bool reflBuilt = BuildReflectionParams(&refl);
+        refl.mDeferWait = true;
+        if (!(reflBuilt && PortVk3D::WorldShot(refl, rw, rh, nullptr)))
         {
             vk.mWithReflection = false;
             vk.mFrame[14][3] = 0.0f;

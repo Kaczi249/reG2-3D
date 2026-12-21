@@ -29,6 +29,8 @@ struct SkyParams
     float mTime;
     float mDay;
     float mHoleView;
+    float mFlash;    // 0..1 lightning flash of the strike in progress (sky, clouds, bolt)
+    float mBoltSeed; // > 0 while the bolt is drawn on the dome
     int mSteps;   // the cloud march: steps through the slab
     int mOctaves; // noise octaves per step
     // The target's pixel height: the sky's per-pixel dither is hashed from gl_FragCoord, which Vulkan numbers from

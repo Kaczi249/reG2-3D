@@ -196,15 +196,28 @@ Modules of the new pipeline:
 sky colours (zenith and horizon). The sky is a **gradient**, not a flat colour, so the fog has something to
 converge to. Presets:
 
-| preset | sun | fog | sky |
-| --- | --- | --- | --- |
-| `clear` | 1.00 | 0.0055 | blue |
-| `overcast` | 0.45 | 0.0120 | grey |
-| `fog` | 0.30 | 0.0350 | milky, bright horizon |
-| `rain` | 0.20 | 0.0220 | leaden, dark zenith |
+| preset | sun | fog | cloud cover | rain | storm | sky |
+| --- | --- | --- | --- | --- | --- | --- |
+| `clear` | 1.00 | 0.0024 | 0.22 | 0 | 0 | blue |
+| `overcast` | 0.45 | 0.0060 | 0.85 | 0 | 0 | grey |
+| `fog` | 0.30 | 0.0200 | 0.60 | 0 | 0 | milky, bright horizon |
+| `rain` | 0.20 | 0.0100 | 1.00 | 0.65 | 0 | leaden, dark zenith |
+| `storm` | 0.12 | 0.0140 | 1.00 | 1.00 | 1.00 | dark blue-grey, lightning |
 
-Transitions are interpolated (≈2.5 s), `auto` changes the preset every 3 minutes. To do: rain particles, tying
-weather to district/time of day (procedural skybox expanded in turn 241 — see below).
+Transitions are interpolated (≈2.5 s; cloud cover, rain and storm blend with the rest — since turn 477 the cloud
+cover follows the preset, before it kept the clear value); `auto` changes the preset every 3 minutes through all
+five. **Rain and lightning (turn 477):** the `rain`/`storm` presets give `mRain` (3D streak billboards — effect slot
+8, a thin tapered line — in a box around the view, the count following the intensity, plus the rain loop's volume)
+and `mStorm` (a lightning strike every 4–12 s: a flash of 0.45–1 s with a fast attack, a decay and a second return
+stroke that lights the sky, the cloud deck and the street, a jagged bolt on the dome for the first 0.26 s — a
+seeded polyline at a random azimuth, `LightningBolt` in `sky.frag.glsl` — and a thunder clap after a distance
+delay). Both views show the flash (`EffectiveSun` adds a cool ambient; the top-down view, whose tile shader does not
+take the weather's sun, gets a cool veil over the frame) and the rain (the 3D billboards; the 2D view draws slanted
+streaks over the frame). The weather owns its **sounds** from `assets/audio/` (CC0, see `assets/audio/CREDITS.txt`):
+`rain_loop.wav` loops at a volume that follows the rain, `thunder_1..3.wav` are one-shot claps; the mixer owns the
+voices across the driver's close/reopen (3D SOUND). The Vulkan top-down frame does not draw the 2D weather overlay
+(same as the fog wisps), so rain streaks and the lightning veil show in the GL top-down view; the Vulkan 3D view
+has them (the sky shader is shared). Still open: wet roads, splashes on the street, lightning shadows.
 
 #### Sky (skybox) — turn 241
 
@@ -216,6 +229,18 @@ direction, twinkling, covered by the cloud march through transmittance) and volu
 night dimmed `mix(nightLit, dayLit, day)` with a barely visible moonlit edge. Previously `day` was computed from
 the luminance of `uSunColour` (the tint itself) and was ≈ 1 all night long, and the clouds glowed white over the
 dark city. `uDay = 1 − Night()` (set by `SetNight` in `UpdateLighting`).
+
+**Dynamic clouds and lightning (turn 477).** The cloud field (`CloudDensity` in `sky.frag.glsl`, `SceneCloudDensity`
+in `core.glsl` — the same formula, so the shadow on a roof lies under its cloud) drifts faster (`wind = time *
+(0.85, 0.28)`) and its warp turns with time and with the field itself (`sin(time·0.11 + q.y·1.7)`, `cos(time·0.09 +
+q.x·1.6)`), so masses change shape as they cross the sky. A cloud in front of the sun is sampled at the sun's spot
+on the cloud deck (`CloudDensity` at `uEye.xy + uSunDir.xy · 120/uSunDir.z`) and dims the disc, halo and glare
+(`sunClear = 1 − 0.92·sunCloud`) on top of the cloud march's own transmittance. The flash is `uFlash` (0..1) and the
+bolt's seed `uBoltSeed` (0 = none): in Vulkan both ride in the sky push block (`k[29]`, `k[30]`; `k[31]` packs the
+march steps, octaves, hole view and target height — still 128 bytes), in GL as plain uniforms. The bolt has a hard
+core (`smoothstep(0.16, 0.025, dmin)`) and a soft halo, white with a blue cast, drawn after the cloud composite; the
+flash lights the cloud deck from inside (`c += vec3(0.52, 0.60, 0.82)·uFlash·(0.16 + 0.26·lit)`) and the dome
+(`+ vec3(0.14, 0.17, 0.26)·uFlash`).
 
 ### Sprite layer → models (NPCs, cars, player)
 
@@ -2158,9 +2183,11 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |
 | `REG2_3D_HOUR`, `REG2_3D_YAW`, `REG2_3D_PITCH`, `REG2_3D_CAMDIST` | time of day and camera, for tests without a mouse |
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
-| `REG2_3D_WEATHER=clear|overcast|fog|rain|auto` | weather: sun, fog, sky (auto switches every 3 min) |
+| `REG2_3D_WEATHER=clear|overcast|fog|rain|storm|auto` | weather: sun, fog, sky, clouds, rain and lightning (auto switches every 3 min through all five) |
 | `REG2_3D_FOG=0..3` | test: fixes the WEATHER's fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port |
-| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength and, in 3D, the weather preset and fog scale it set; the wisps' glow and heat near fires and blasts |
+| `REG2_3D_WET=<0..1>|rain|storm` | test: fixes the port weather's rain/storm for a measurement (as `REG2_3D_FOG` does the fog) — the preset, rain streaks and the sounds then follow it; unset returns the RANDOM spells |
+| `REG2_3D_FLASH=<0..1>`, `REG2_3D_BOLT=<seed>` | test: holds a lightning flash (and a bolt with that seed) for a still shot |
+| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength, the 3D preset and fog scale it set, lightning strikes (peak, duration, seed), thunder claps; the wisps' glow and heat near fires and blasts |
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
 | `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
@@ -4385,13 +4412,25 @@ effect on the simulation.
   value noise on the ray's midpoint, wind on the cloud clock) once the density is fog-like, and the sun's forward
   scattering (0.55·cos⁶ + 1.05·cos⁴⁰ of the view-sun angle × `uSunStrength` × `uModern`). No new uniform: the
   Vulkan `WorldFrame` rows and the GL plain uniforms already carry everything used.
-- **Coupling** (`PortWeather::Add3D` in `PresentTpp`): the pass's preset follows the weather (`fog` from density
-  ≥ 1.7, `overcast` below, `clear` when it stops) and `PortPass3D::SetFogScale` scales that preset's fog density
-  with FOG STRENGTH; the same wisps also draw as soft billboards around the view (`PortModels3DDraw::AddEffect`, slot
-  0, 2.2× the top-down size, alpha ×0.4, ±20 cells) for the moving volumes the shader cannot make. `REG2_3D_WEATHER`
-  still overrides the sky and the weather passes then leave it alone.
-- **Test switches**: `REG2_3D_FOG=0..3` fixes the density, `REG2_3D_WEATHERDBG=1` logs the mode/strength and the 3D
-  preset and scale.
+- **Coupling** (`PortWeather::SyncPass3D`, called from `Add3D` in 3D and `DrawTopDown` in 2D): the pass's preset
+  follows the weather — `storm` when the storminess is above 0.25, `rain` when the rain is above 0.15, then `fog`
+  from density ≥ 1.7, `overcast` below, `clear` when it stops — and `PortPass3D::SetFogScale` scales that preset's
+  fog density with FOG STRENGTH (1 in the rain and storm presets); the same wisps also draw as soft billboards
+  around the view (`PortModels3DDraw::AddEffect`, slot 0, 2.2× the top-down size, alpha ×0.4, ±20 cells) for the
+  moving volumes the shader cannot make. `REG2_3D_WEATHER` still overrides the sky and the weather passes then
+  leave it alone.
+- **Rain and storms (turn 477)**: RANDOM mode adds its own spells on the same world clock and RNG — dry 2–7 min,
+  then a wet spell: rain (70 %) or storm (30 %, 1–3 min). `sWet` (0..1) drives the 3D streak billboards (effect slot
+  8 `MakeEffectPixels`, additive, a thin tapered core; 280 drops at full intensity in an ±11-cell box around the
+  view, falling 18–28 cells/s slanted with the wind, respawned at the top when they reach the street), the rain
+  loop's volume and the top-down streaks (150 quads on the atlas's white cell, alpha 0.10–0.32); `sStorm` drives
+  the lightning in `Source/3D/pass3d.cpp` (`UpdateWeather`: strike clock, flash envelope, bolt seed, thunder queue
+  drained by `TakeThunder` after 0.25–3.45 s). Sounds: `port_WeatherLoop` / `port_WeatherPlay` (miles.cpp) mix
+  WAVs found under `<exe>/assets/audio` (then `assets/audio`, `../assets/audio`, `../../assets/audio`), outside
+  the Driver so they survive its close/reopen; `port_WeatherPlay` fires one of four one-shot voices.
+- **Test switches**: `REG2_3D_FOG=0..3` fixes the density, `REG2_3D_WET` the rain/storm, `REG2_3D_FLASH` /
+  `REG2_3D_BOLT` hold a lightning flash and bolt for a still, `REG2_3D_WEATHERDBG=1` logs the mode/strength, the
+  3D preset and scale, the strikes and the thunder claps.
 
 ### ADVANCED page in OPTIONS (turn 444)
 

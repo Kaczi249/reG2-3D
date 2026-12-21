@@ -1,0 +1,17 @@
+Weather sound samples (all CC0 1.0 Universal / public domain, from OpenGameArt.org)
+
+rain_loop.wav
+  "AMB Rain Loop 1" by Sara (https://opengameart.org/content/amb-rain-loop-1)
+  License: CC0. A 24 s seamless stretch (crossfaded) of the 88 s loop, mono 22050 Hz 16-bit WAV.
+
+thunder_1.wav
+  "100 CC0 SFX #2" (sfx100v2_thunder_01.ogg) by rubberduck (https://opengameart.org/content/100-cc0-sfx-2)
+  License: CC0. Mono 22050 Hz 16-bit WAV.
+
+thunder_2.wav
+  "Rain + Long Thunder" by Sara (https://opengameart.org/content/rain-long-thunder)
+  License: CC0. The close thunder clap with its rumble (21.0-31.5 s of the recording), mono 22050 Hz 16-bit WAV.
+
+thunder_3.wav
+  "Rain + Long Thunder" by Sara (https://opengameart.org/content/rain-long-thunder)
+  License: CC0. The long rolling tail (31.0-42.0 s, low-passed) as a distant rumble, mono 22050 Hz 16-bit WAV.

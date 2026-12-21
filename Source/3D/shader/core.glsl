@@ -443,10 +443,11 @@ float SceneCloudNoise(vec2 p)
 }
 float SceneCloudDensity(vec2 p, float time, int octaves)
 {
-  vec2 wind = vec2(time * 0.55, time * 0.18);
+// The wind carries the masses across the sky and the warp turns with time and with the field itself, so the
+// clouds change shape as they go instead of sliding like a frozen picture (the same field as sky.frag.glsl).
+  vec2 wind = vec2(time * 0.85, time * 0.28);
   vec2 q = (p + wind) * (1.0 / 150.0);
-// A slow warp makes the masses change shape as they drift instead of sliding as a frozen picture.
-  q += vec2(sin(time * 0.043), cos(time * 0.037)) * 0.35;
+  q += vec2(sin(time * 0.11 + q.y * 1.7), cos(time * 0.09 + q.x * 1.6)) * 0.34;
   float v = 0.0, a = 0.5;
   for (int i = 0; i < 5; i++)
   {

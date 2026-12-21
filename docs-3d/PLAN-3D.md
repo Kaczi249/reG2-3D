@@ -894,3 +894,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (only cut-out batches bind their tile), the colour pass writes a bind/push only on change, and the readback is
   one copy into the caller's vector (no 14.7 MB allocation a frame); 2.2–3.8 → 1.1–1.4 ms readback, 10 262 → 1 201
   shadow batches a frame, record 0.2–0.3 ms a shot.
+- 477: rain and thunderstorms (storm preset, flash envelope + seeded sky bolt + thunder delay, `EffectiveSun` flash,
+  shared sky shader), dynamic sky (faster evolving clouds, cloud cover blended per preset — was stuck at 0.22 —
+  clouds cover the sun), RANDOM rain/storm spells in PortWeather, 2D rain streaks + flash veil, CC0 rain/thunder
+  WAVs in `assets/audio` mixed by miles.cpp (`port_WeatherLoop`/`port_WeatherPlay`), `REG2_3D_WET`/`FLASH`/`BOLT`.

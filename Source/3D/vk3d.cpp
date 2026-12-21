@@ -623,13 +623,13 @@ VkShaderModule ShaderModule(const char* pName, const SpvCode& code)
     return module;
 }
 
-// The sky's push constant block (30 floats and the two cloud march counts): the same for SkyShot and for the world
-// pass, which draws the sky first into its colour target.
+// The sky's push constant block (32 floats = 128 bytes, the guaranteed push constant size): the same for SkyShot and
+// for the world pass, which draws the sky first into its colour target. k[29] and k[30] carry the lightning flash
+// and the bolt's seed; k[31] packs the cloud march counts (steps 5 bits, octaves 3), the hole debug view (1 bit) and
+// the target height for the dither coordinate (14 bits), which used to take the last float and the two ints.
 struct SkyPush
 {
-    float mK[30];
-    int mSteps;
-    int mOctaves;
+    float mK[32];
 };
 
 SkyPush MakeSkyPush(const SkyParams& params)
@@ -648,11 +648,11 @@ SkyPush MakeSkyPush(const SkyParams& params)
     push.mK[26] = params.mClouds;
     push.mK[27] = params.mTime;
     push.mK[28] = params.mDay;
-    // k[29] carries the target height for the dither coordinate, negative when the hole debug view is on.
-    push.mK[29] = params.mHoleView > 0.5f ? -static_cast<float>(params.mPixelHeight)
-                                           : static_cast<float>(params.mPixelHeight);
-    push.mSteps = params.mSteps;
-    push.mOctaves = params.mOctaves;
+    push.mK[29] = params.mFlash;
+    push.mK[30] = params.mBoltSeed;
+    const int packed = (params.mSteps & 31) | ((params.mOctaves & 7) << 5) | (params.mHoleView > 0.5f ? 256 : 0) |
+                       ((params.mPixelHeight & 16383) << 9);
+    push.mK[31] = static_cast<float>(packed);
     return push;
 }
 
