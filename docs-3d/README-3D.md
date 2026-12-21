@@ -15,6 +15,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 | `STATUS-3D.md` | **what and when** — turn log with numbers and verification |
 | `UPSTREAM-3D.md` + `upstream/*.diff` | **register of changes in upstream files** and the version bump procedure |
 | `PLAN-GTA2-RECOMPILED.md` | **separate plan** — what is worth porting from `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` (turn 421) |
+| `PLAN-GTA2-FRONTEND-FIX.md` | **separate plan** — what is worth taking from `gennariarmando/gta2-frontend-fix` (turn 429) |
 
 The repository [`README.md`](../README.md) opens with the user-facing reG2-3D section (the 3D view, the pause
 menu, the new options, screenshots in `screenshots/`); the reG2 text follows below it.
@@ -645,6 +646,25 @@ for s in assets/specs/cars/car_spec_*.json; do
   blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_car.py -- "$s" "assets/models/cars/$n.glb"
 done
 ```
+
+**Turn 428 — `REG2_BUILD_STATS=1` and the builder's own checks.** With `REG2_BUILD_STATS=1` the car builder prints
+the wall time of each stage after the build line (`stats Wellard: spec 0.000, build 0.096, details 0.001, uv 0.050,
+check 0.003, export 0.065 (total 0.21 s)`: spec load/validate, the body build, the measured details, the atlas uv
+bake, the mesh check, the glTF export). `tools/models/blender/test_build_car.py` is a committed check of the geometry
+helpers and of one built model, run inside Blender:
+
+```sh
+blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py
+blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/test_build_car.py -- \
+    assets/specs/cars/car_spec_013.json
+```
+
+It builds the given spec (the Wellard by default) with the builder's own entry point and checks: `lerp`/`clamp`, the
+measured-contour helpers (`mirror_profile` twice is the outline, `symmetrize_profile` rows), every `PLAN_UV_REGIONS`
+rectangle against `plan_uv`, `rounded_section`/`greenhouse_section` (inside the half width and the height, mirror
+symmetric, unit normals, the flat roof of `top_scale`), `glass_round_allow`, `band_half_at`, the `car_wheel_radius`
+sprite-trim caps, the mesh counts (faces, zero-area, non-manifold), the `.glb` on disk and — when the car's doors are
+symmetric in the game's table — the model's own mirror symmetry through `audit_car_models.symmetry`.
 
 The model builders are plain Python + Blender (no Windows-only code); the runtime changes of turn 388
 (`models3d_draw.cpp`/`frame3d.cpp`) are standard C++, so a Linux checkout needs only `tools/build3d.sh` — the

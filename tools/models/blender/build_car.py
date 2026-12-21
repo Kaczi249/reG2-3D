@@ -14,6 +14,7 @@ import json
 import math
 import os
 import sys
+import time
 
 import bmesh
 import bpy
@@ -78,7 +79,21 @@ def validate_spec(vehicle):
             _finite(table[key], "table.%s" % key)
 
 
-validate_spec(spec)
+_BUILD_STATS = [] if os.environ.get("REG2_BUILD_STATS") else None
+_stage_clock = time.perf_counter()
+
+
+def stage_done(name):
+    """Per-stage wall times of the generator, printed by the build when REG2_BUILD_STATS is set (turn 425): which
+    stage the time goes to (the loft, the measured details, the uv bake, the export) is then in the build log."""
+    global _stage_clock
+    if _BUILD_STATS is not None:
+        now = time.perf_counter()
+        _BUILD_STATS.append((name, now - _stage_clock))
+        _stage_clock = now
+
+
+stage_done("spec")
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
@@ -6743,7 +6758,9 @@ elif kind in ("van", "bus", "apc", "buggy", "train"):
     roof_top = build_onebox(kind == "bus")
 else:
     roof_top = build_threebox()
+stage_done("build")
 add_measured_details(roof_top)
+stage_done("details")
 
 
 def check_wheels():
@@ -6990,6 +7007,7 @@ def bake_plan_uv():
 
 
 bake_plan_uv()
+stage_done("uv")
 
 def check_mesh():
     """The finished mesh against the invariants the exporter and the renderer rely on. Raises on what would corrupt
@@ -7009,6 +7027,7 @@ def check_mesh():
 
 
 verts_n, faces_n, zero_area, boundary, non_manifold = check_mesh()
+stage_done("check")
 me = bpy.data.meshes.new("Car")
 bm.to_mesh(me)
 bm.free()
@@ -7031,5 +7050,10 @@ except Exception as error:
     raise SystemExit("%s: glTF export failed: %s" % (spec_path, error))
 if "FINISHED" not in (result or ()) or not os.path.isfile(glb_out) or os.path.getsize(glb_out) == 0:
     raise SystemExit("%s: glTF export wrote nothing to %s (%s)" % (spec_path, glb_out, result))
+stage_done("export")
 print("built %s (%s/%s, %s) -> %s (%d faces, %d verts, zero-area %d, boundary %d, non-manifold %d)" % (
     spec_path, kind, style, spec.get("name", ""), glb_out, faces_n, verts_n, zero_area, boundary, non_manifold))
+if _BUILD_STATS is not None:
+    print("stats %s: %s (total %.2f s)" % (
+        spec.get("name", ""), ", ".join("%s %.3f" % (name, secs) for name, secs in _BUILD_STATS),
+        sum(secs for _name, secs in _BUILD_STATS)))

@@ -8920,7 +8920,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
     (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
 
-25. **OPEN — `build_car.py` follow-ups from the turn 298 review**: the module globals (`kind`, `style`, `width`,
+25. **PARTLY DONE — turn 428 added `REG2_BUILD_STATS` (stage timings) and the committed `tools/models/blender/test_build_car.py`; the `CarBuilder` refactor of the module globals is still open.** `build_car.py` follow-ups from the turn 298 review: the module globals (`kind`, `style`, `width`,
     `length`, `base`, `belt_line`, `window_top`, `cabin_half`, `DOORS`, `WHEEL_RADIUS`) still make the builders
     order-dependent; a `CarBuilder` holding the spec/state is the gradual refactor the review asks for (not a rewrite
     of the algorithms). Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
@@ -9048,6 +9048,13 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     switches, sprint/jump assist/cheats, camera extras, weather/fog, explosion extras; P2: weapon wheel, radio +
     MIXTAPE, controls, minimap, mods, librashader; P3: CJK translations, ped/traffic density), the reference docs
     and CC0/OFL assets/tools to import, and what not to port. Nothing is scheduled — pick the items to start with.
+36. **OPEN — port candidates from gta2-frontend-fix (user, turn 429: "czy coś z tego nam się przyda? przeanalizuj
+    modyfikacje i stwórz osobny plan").** The review and the separate plan are in
+    [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md): the plugin is unlicensed (behaviour only, no code/assets),
+    almost all of it already exists in reG2/reG2-3D (settings menu, mouse, rebinding, display modes, languages,
+    pause tabs, F3/F4/F6/F8 off); candidates: P1.1 MOUSE AIM as its own CONTROLS option (without TWIN STICK), P1.2
+    weapon-reach crosshair (size from the selected weapon + pulse while firing), P1.3 loading screen with a real
+    progress bar, P1.4 `data/GTAudio/m.wav` README note (the game already plays it), P2.1 optional PS1 skin.
 
 ### Notes carried over (turn 259 and later)
 
@@ -14337,3 +14344,27 @@ character is dirty"; bring the clothes closer to what the NPCs wear in the top-d
   sprite's dark blue; API 4631/4633 player look — clean skin, no blotches; `[models3d] 103 models, 597452 triangles,
   0 failed`. `pedpose` walk / run / prone: trousers follow the legs, no gaps at the hips. (One run returned rc -11
   after `quit`; a repeat was clean, and the crash is in the new save/quit code another session is landing, not here.)
+
+## Turn 428 — the builder's stage timings (`REG2_BUILD_STATS`) and a committed check of its geometry helpers
+
+Open item 25 asked for: per-stage timing statistics of the car generator, a small Python test file for the geometry
+helpers (the turn-298 "negative spec" checks were a one-off Blender run, not committed), and the module-globals
+refactor (that one is a larger step, left for later — see item 25).
+
+- **`REG2_BUILD_STATS=1`** (`tools/models/blender/build_car.py`): new `stage_done(name)` marks the end of each stage
+  — `spec` (load + `validate_spec`), `build` (the builder's body), `details` (`add_measured_details`), `uv`
+  (`bake_plan_uv`), `check` (`check_mesh`), `export` (the glTF write) — and the build prints one line:
+  `stats Wellard: spec 0.000, build 0.096, details 0.001, uv 0.050, check 0.003, export 0.065 (total 0.21 s)`.
+- **`tools/models/blender/test_build_car.py`**: builds one spec with the builder's own entry point (default
+  `car_spec_001.json`, the Wellard; `-- <spec> [out.glb]` takes another) and checks 33 invariants: `lerp`/`clamp`;
+  the measured-contour helpers (`mirror_profile` twice is the outline, `mirror_profile` flips a one-sided row,
+  `symmetrize_profile` width/z); every `PLAN_UV_REGIONS` rectangle against `plan_uv` (inset by `PLAN_UV_PAD`);
+  `rounded_section` and `greenhouse_section` (inside the half width and the height, mirror symmetric, unit normals,
+  the flank band tags, the flat roof of `top_scale`); `glass_round_allow` (narrower at the corner, full width past
+  it, no radius keeps the width); `band_half_at`; the `car_wheel_radius` sprite-trim caps (0.85-1.55 of the formula)
+  at four scales; the mesh counts (faces, zero-area, non-manifold); the `.glb` on disk; and the model's own mirror
+  symmetry through `audit_car_models.symmetry` (within 3 %) — skipped with a printed note on a car whose doors the
+  game's table puts asymmetrically (the Bus, Bulwark, Medicar: the door cut carries the flank, seams, handles and
+  door glass). Verified on car_spec_001/003/007/010/011/013/018/034/036: all checks pass.
+- Docs: `docs-3d/README-3D.md` (rebuild section: the switch and the test script), `tools/README.md` (the test file in
+  the models row).

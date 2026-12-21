@@ -652,3 +652,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   waistband rim over a tucked shirt hem, belt = trousers + 2.2 mm, pocket/holster off `trouser_half_width`;
   shader skin detail 23 % → 6 %, cloth 0.52-0.75 → 0.75-0.86; PedSlot mutes 0.42/0.50/0.82/0.35/0.45 → 0.80/0.84/
   1.00/0.75/0.78 (clothes match the top-down sprite); peds 11804 tris.
+- 428: `REG2_BUILD_STATS` per-stage timings in `build_car.py` and the committed `tools/models/blender/test_build_car.py`
+  (33 checks of the geometry helpers + the built model's symmetry); item 25 partly done (CarBuilder refactor open).
+- 429: separate plan `docs-3d/PLAN-GTA2-FRONTEND-FIX.md` — what is worth taking from
+  `gennariarmando/gta2-frontend-fix` (commit `aad146a`, no licence — behaviour only): feature matrix against
+  reG2/reG2-3D (most of the plugin's menu/mouse/display/language features already exist), candidates — MOUSE AIM
+  without TWIN STICK (P1.1), weapon-reach reticle (P1.2), loading progress bar (P1.3), `m.wav` README note (P1.4),
+  optional PS1 skin (P2.1). No code changed.
