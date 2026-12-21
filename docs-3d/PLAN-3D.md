@@ -622,3 +622,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   lofted on the socket floor with eyelid tubes in skin (almond 0.089 s), iris/pupil 0.053/0.024 s, five-station
   arched brows, stronger cheekbone + hollow, square face's hairline ring 0.75 → 0.69 (no puffed cheeks);
   peds 11206 tris.
+- 419: plan +3 items from the user (32 symmetry left/right up to 6.9 % off on car_011, 33 extra side glass panes
+  with no door — Shark car_018 quarter pane, 34 roofs lost on tin-tops — turn-415 open_top hit Minx 13 / Maurice 40);
+  item 23 done: the simple `.glb` path removed from `tools/cars/cars.py` (`--dump-spec` only), specs regenerate
+  identical.

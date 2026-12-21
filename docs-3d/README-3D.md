@@ -647,12 +647,13 @@ The model builders are plain Python + Blender (no Windows-only code); the runtim
 rebuilt `.glb` files are committed and are not rebuilt per host.
 
 The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
-`tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite; the simple
-`.glb` writer stays behind an explicit `--out` and the build never calls it), then in parallel
+`tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite; the tool writes
+no `.glb` at all since turn 419 — the simple path is gone), then in parallel
 `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
 builds), plus the hand-authored street props of `assets/models/objects/` (`build_phone.py`, `build_traffic_light.py`,
 `build_crane_mast.py`, `build_props.py` — these take no spec, the art is in the script; `--only obj_142` or `--only
-props` picks one of them out). `tools/cars/cars.py --check` still measures the IoU of the model's silhouette and the sprite; `tools/trees.py`
+props` picks one of them out). `tools/models/modelsheet.py` measures the IoU of a model's silhouette against its
+sprite; `tools/trees.py`
 and `tools/lamps.py` no longer exist — tree and bush shapes live in `build_tree.py`, and street lamps are game
 sprites (they have no models). Cut-out object lids (wall lamps, awnings, signs, cables) are in 3D **flat like in
 top-down** (turn 174 removed `StandUpObjectLids`; the earlier rule stood them upright on the wall and rotated them
@@ -2341,7 +2342,8 @@ The rebuilt analysis is `tools/cars/spriteanalysis.py`:
 Regenerated with the rebuilt analysis: all 83 specs and models. Lamp blobs 208 → 216, blobs wider than 42 % of the body
 47 → 3 (and those three are dropped by the builder's `LAMP_MAX_WIDTH`), detail candidates 624 → 568 (flat lit panels no
 longer ornamented). `carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 8/83 overhangs (unchanged trailers/trains),
-`cars.py --check` plan IoU min 0.885 mean 0.938.
+`cars.py` no longer measures a plan IoU (its simple mesh is gone, turn 419); the models' silhouette IoU is
+measured by `tools/models/modelsheet.py`.
 
 Car glass (turn 418): the pane is near-black (`models.frag.glsl`, the glass block mixes the tint/art colour
 toward `(0.015, 0.018, 0.024)`) and its shine is a reflection added after `Shade`: the mirrored view direction picks
@@ -2410,10 +2412,8 @@ Car models are made from **game data + sprite analysis**: measurements from the 
 ```sh
 # 1. car table (once, any TPP pass)
 REG2_3D_CARDBG=cars.json ./reG23D            # ...or $env:REG2_3D_CARDBG="cars.json"; .\reG23D.exe
-# 2. measurement without saving: IoU of the model silhouette (from cars.py) and the sprite
-python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars --check
-# 3. spec for Blender + build (or the whole set: tools/models/build_models.py)
-python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json --out assets/models/cars \
+# 2. spec for Blender + build (or the whole set: tools/models/build_models.py)
+python3 tools/cars/cars.py --atlases "$GTA2_DIR/addons/atlases" --cars assets/specs/cars/cars.json \
     --dump-spec assets/specs/cars
 blender -b --factory-startup --python tools/models/blender/build_car.py -- \
     assets/specs/cars/car_spec_002.json assets/models/cars/car_002.glb

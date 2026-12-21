@@ -9005,6 +9005,44 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
        `REG2_3D_LAMPSHADOWVIEW=1` debug view shows the peds and a car in the lamp pool casting shadows away from the
        lamps (42.0,106.5 and 47.0,106.5), and `REG2_3D_NOLAMPSHADOW=1` removes exactly those while the moon shadow stays.**
 
+32. **OPEN — the car models must be mirror-symmetric left to right (user, turn 419: "modele powinny być
+    symetryczne, od maski po zderzak").** Measured on the 83 models with a mirrored-point test (every vertex
+    matched against its mirror image within 6 mm, door/beacon/turret/exhaust materials excluded):
+    **car_011 Bus 6.9 %** unmatched vertices (car_trim 352/1 588), **car_065 Container 5.7 %** (car_lamp_rear
+    102/102 — all its rear lamps), **car_060 Train Cab 5.5 %** (car_chrome 176/224), **car_010 Bulwark 5.1 %**
+    (car_trim 203/1 636), **car_018 Shark 4.5 %** (car_chrome 168/1 088), car_055 Tanker 4.3 %, car_006 Box Car
+    4.1 %, car_034 Medicar 4.0 %, car_044 Arachnid 3.0 % (car_lamp 102/268), car_073 2.8 %, car_001 2.7 %,
+    car_061 2.4 %, car_070 2.3 %, car_051 2.2 %; 14 cars above 2 %, the rest under. The asymmetry sits in
+    attachments placed from a one-sided measurement (mirrors, door handles, side markers, exhausts, wipers,
+    roof extras, the measured lamp/details profiles) and in the measured plan itself (`parts.*` come from a
+    sprite that is not always a pixel-perfect mirror — e.g. the Shark's measured details). Fix direction: a
+    build-time symmetry pass — everything except genuinely one-sided game hardware (the beacon, the turret, the
+    exhausts, a livery) mirrored about x = 0: the measured profiles can be symmetrised (`symmetrize_profile`
+    already exists for the grille) and the builder's own points taken on |x| then mirrored (one point per side
+    from the same numbers, instead of the sprite's left/right measurements). A `--symmetry` audit alongside
+    `--intersect` so the metric stays visible.
+33. **OPEN — two extra side glass panes on cars the sprite draws without a window there (user, turn 419: "część
+    aut ma dalej 2 dodatkowe szyby, chociaż nie ma drzwi, zauważyłem to w modelu Shark").** The Shark (car_018)
+    carries 4 door-glass panes (`car_glass_door_0..3`, z -0.103..-0.028 and +0.012..+0.113) plus a static pair
+    `car_018`: `car_glass` at z +0.145..+0.257, |x| 0.188..0.225, y 0.238..0.303 — a rear quarter window behind
+    the last door seam, where the sprite draws no glass (the same pattern exists on other cars: the audit of
+    glass islands by z span vs the door spans is the tool to find them). The rear quarter pane is put there by
+    the static side-glass pass (the window band between `win_z0`/`win_z1` minus the door panes); it has to be
+    clipped to the door spans / the art's own glass mask, and when the band is longer than the doors the extra
+    span must not get glass unless `cabin['glass_band']` measures it.
+34. **OPEN — roofs that vanished: the turn-415 `open_top` rule is too greedy (user, turn 419: "w części aut
+    pozanikały całkowicie dachy, chociaż je powinny mieć, na przykład Maurice i Minx").** Turn 415 made a car
+    open-top when `glass.canopy` is true and `parts.panels.roof` is absent — that catches **Minx (13) and
+    Maurice (40)** as well as Beamer (5), Arachnid (44) and T-Rex (57). Minx and Maurice are tin-tops in the art:
+    their cabin rows read as one dark canopy (no separate roof panel found by the analyser), but the sprite
+    draws a roof — the model lost its roof, screens and side glass with no replacement. Fix direction: decide
+    open vs closed from the art, not from the absence of a `roof` panel alone (e.g. look at the top-rows
+    luminance/edges in the cabin band — a convertible shows a cockpit outline, a seat/hood colour inside the
+    band; a tin-top shows the roof paint), keep the roof + windscreen + rear screen + side glass for 13 and 40,
+    and re-check the other three (5, 44, 57) against their sprites (the Beamer/Arachnid/T-Rex are the open
+    ones to keep). `open_top` in `build_car.py` / `build_threebox` and the canopy glass panes (item 26d) depend
+    on it.
+
 ### Notes carried over (turn 259 and later)
 
 - **Top-down water still needs a real verification**: the water flag now comes from the tile number
@@ -14030,3 +14068,20 @@ Report: improve the face and expression — the eyes should sit in sockets, the 
   beard and hair 0/3/5/6 — no skin through the beards. Hidden Linux run (API 4619, `TESTMODEL=158 TESTPED=25
   TESTDIST=0.9`): `[models3d] 103 models, 591214 triangles, 0 failed`, the player's face shows the brow line, the
   eyes under it with white on both sides of the iris.
+
+## Turn 419 — plan addition (symmetry, extra side glass, missing roofs) + the simple car build removed
+
+The user paused the cleanup to add three items to the plan (`Open items` 32-34 above): the models must be
+mirror-symmetric left to right, some cars carry two extra side glass panes where the sprite has no window (the Shark
+was named), and the roofs vanished on cars that have them (Maurice and Minx were named — the turn-415 `open_top`
+rule). Measurements recorded with the items: mirror asymmetry up to 6.9 % (car_011 Bus; 14 cars above 2 %), the
+Shark's static quarter pane at z +0.145..+0.257, and `panels.roof` absent / `canopy` true on all five open-top cars
+(5, 13, 40, 44, 57).
+
+Done on the way (item 23): **`tools/cars/cars.py` no longer has the simple `.glb` path** — `--out`, `--check`,
+`build_car`, `plan_iou`, `write_glb`, `Mesh`, `PROFILE`, `PROPORTIONS`, `profile_height`, `rounded_section`, `loft`,
+`box`, `wheel`, `height_profile_stations` and the `MATERIALS` material indices are gone (the file is 924 → 300 lines);
+`--dump-spec` is the only mode and the required argument. Verified: the specs regenerated from the game data (atlas
+dump → `tools/atlas/build_atlases.py` → `cars.py --dump-spec /tmp/specs_check`) are **identical in content to the
+83 committed `car_spec_NNN.json`** (the only diff is the CRLF line endings of the committed files, generated on
+Windows). `tools/models/build_models.py` already called `--dump-spec` alone, so the build is untouched.
