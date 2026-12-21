@@ -13052,3 +13052,15 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** hidden Linux bil run (`REG2_3D_API=4599`, 2560x1440): NEW draws clock 15:22, green `$0`, heart + red
   health bar, lives ×5 / multiplier ×1 and the zone name bottom right; CLASSIC unchanged; MINIMAP STYLE SCANNER and
   RADAR both respected in NEW.
+
+
+## Turn 398 — radar: mission route in purple next to the blue waypoint route
+
+- `Source/3D/radar3d.cpp`: `FindDestinations` now returns the mission arrow target and the MAP waypoint separately;
+  `RouteCache sCache` became `sCaches[kWaypointRoute]` / `sCaches[kMissionRoute]` and `DrawRoute` draws both through
+  `DrawCachedRoute`/`DrawPolyline` with their own colours. The mission objective route is purple
+  (`Rgba(0.78, 0.36, 1.0)`), the waypoint route stays blue (`Rgba(0.35, 0.78, 1.0)`); both show at once when the
+  mission arrow and a waypoint both exist. `Reset` clears both caches.
+- Verified in game: a mission phone answered in a hidden bil run shows the purple route to the mission blip (the user
+  confirmed the purple route in the mission mode screenshot); a waypoint route in blue was checked side by side with
+  a mocked purple mission route.

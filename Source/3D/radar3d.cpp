@@ -360,9 +360,19 @@ bool BuildRoute(float playerX, float playerY, float targetX, float targetY, std:
     return false;
 }
 
-bool FindTarget(const PortMinimap::View& v, float* pX, float* pY)
+struct Destinations
 {
-    bool found = false;
+    bool mMission = false;
+    float mMissionX = 0.0f, mMissionY = 0.0f;
+    bool mWaypoint = false;
+    float mWaypointX = 0.0f, mWaypointY = 0.0f;
+};
+
+// The mission arrows (no gang info) and the player's MAP waypoint are separate routes: the mission objective in
+// purple and the waypoint in blue, both shown at once when both exist.
+Destinations FindDestinations(const PortMinimap::View& v)
+{
+    Destinations out;
     float best = 1e30f;
     if (gHud_2B00)
     {
@@ -390,27 +400,22 @@ bool FindTarget(const PortMinimap::View& v, float* pX, float* pY)
             }
             const float dx = tx - v.mPlayerX, dy = ty - v.mPlayerY;
             const float d = dx * dx + dy * dy;
-            if (!found || d < best)
+            if (!out.mMission || d < best)
             {
-                found = true;
+                out.mMission = true;
                 best = d;
-                *pX = tx;
-                *pY = ty;
+                out.mMissionX = tx;
+                out.mMissionY = ty;
             }
         }
     }
-    if (found)
-    {
-        return true;
-    }
-    // No mission arrow: the player's own MAP waypoint is the destination.
     if (PortMinimap::sWaypoint)
     {
-        *pX = PortMinimap::sWaypointX;
-        *pY = PortMinimap::sWaypointY;
-        return true;
+        out.mWaypoint = true;
+        out.mWaypointX = PortMinimap::sWaypointX;
+        out.mWaypointY = PortMinimap::sWaypointY;
     }
-    return false;
+    return out;
 }
 
 struct RouteCache
@@ -421,7 +426,13 @@ struct RouteCache
     int mFrames = 0;
     std::vector<Pt> mPoints;
 };
-RouteCache sCache;
+enum RouteKind
+{
+    kWaypointRoute,
+    kMissionRoute,
+    kNumRoutes
+};
+RouteCache sCaches[kNumRoutes];
 
 // The flat screen offset of a world point on the minimap (before the monitor's lens), rotated with the view.
 void FlatScreen(const PortMinimap::View& v, float wx, float wy, float* pDx, float* pDy)
@@ -543,12 +554,12 @@ void AddSegment(std::vector<f32>* pXyuv, std::vector<u32>* pColours, float x0, f
     }
 }
 
-void DrawPolyline(const PortMinimap::View& v, const std::vector<Pt>& points)
+void DrawPolyline(const PortMinimap::View& v, const std::vector<Pt>& points, const u32* pRouteColours)
 {
     std::vector<f32> xyuv[2];
     std::vector<u32> colours[2];
-    const u32 inner = PortMinimap::Rgba(0.35f, 0.78f, 1.0f, 0.95f * v.mAlpha);
-    const u32 border = PortMinimap::Rgba(0.0f, 0.04f, 0.10f, 0.8f * v.mAlpha);
+    const u32 inner = pRouteColours[0];
+    const u32 border = pRouteColours[1];
     for (size_t i = 0; i + 1 < points.size(); i++)
     {
         float x0, y0, x1, y1;
@@ -609,7 +620,45 @@ float RadarRotation()
 
 void Reset()
 {
-    sCache = RouteCache();
+    for (int k = 0; k < kNumRoutes; k++)
+    {
+        sCaches[k] = RouteCache();
+    }
+}
+
+void DrawCachedRoute(const PortMinimap::View& v, RouteCache* pCache, bool hasTarget, float targetX, float targetY,
+                     const u32* pColours)
+{
+    if (!hasTarget)
+    {
+        pCache->mHaveTarget = false;
+        pCache->mPoints.clear();
+        return;
+    }
+    const u32 mapVersion = PortMinimap::sPictures[PortMinimap::kMapSlot][0].mVersion;
+    pCache->mFrames++;
+    const bool rebuild = !pCache->mHaveTarget || pCache->mFrames >= kRouteRefreshFrames ||
+                         mapVersion != pCache->mMapVersion || fabsf(v.mPlayerX - pCache->mPlayerX) > kRouteMove ||
+                         fabsf(v.mPlayerY - pCache->mPlayerY) > kRouteMove ||
+                         fabsf(targetX - pCache->mTargetX) > kRouteMove || fabsf(targetY - pCache->mTargetY) > kRouteMove;
+    if (rebuild)
+    {
+        pCache->mHaveTarget = true;
+        pCache->mPlayerX = v.mPlayerX;
+        pCache->mPlayerY = v.mPlayerY;
+        pCache->mTargetX = targetX;
+        pCache->mTargetY = targetY;
+        pCache->mMapVersion = mapVersion;
+        pCache->mFrames = 0;
+        if (!BuildRoute(v.mPlayerX, v.mPlayerY, targetX, targetY, &pCache->mPoints))
+        {
+            pCache->mPoints.clear();
+        }
+    }
+    if (pCache->mPoints.size() >= 2)
+    {
+        DrawPolyline(v, pCache->mPoints, pColours);
+    }
 }
 
 void DrawRoute(const PortMinimap::View& v)
@@ -618,37 +667,13 @@ void DrawRoute(const PortMinimap::View& v)
     {
         return;
     }
-    float targetX = 0.0f, targetY = 0.0f;
-    if (!FindTarget(v, &targetX, &targetY))
-    {
-        sCache.mHaveTarget = false;
-        sCache.mPoints.clear();
-        return;
-    }
-    const u32 mapVersion = PortMinimap::sPictures[PortMinimap::kMapSlot][0].mVersion;
-    sCache.mFrames++;
-    const bool rebuild = !sCache.mHaveTarget || sCache.mFrames >= kRouteRefreshFrames ||
-                         mapVersion != sCache.mMapVersion || fabsf(v.mPlayerX - sCache.mPlayerX) > kRouteMove ||
-                         fabsf(v.mPlayerY - sCache.mPlayerY) > kRouteMove ||
-                         fabsf(targetX - sCache.mTargetX) > kRouteMove || fabsf(targetY - sCache.mTargetY) > kRouteMove;
-    if (rebuild)
-    {
-        sCache.mHaveTarget = true;
-        sCache.mPlayerX = v.mPlayerX;
-        sCache.mPlayerY = v.mPlayerY;
-        sCache.mTargetX = targetX;
-        sCache.mTargetY = targetY;
-        sCache.mMapVersion = mapVersion;
-        sCache.mFrames = 0;
-        if (!BuildRoute(v.mPlayerX, v.mPlayerY, targetX, targetY, &sCache.mPoints))
-        {
-            sCache.mPoints.clear();
-        }
-    }
-    if (sCache.mPoints.size() >= 2)
-    {
-        DrawPolyline(v, sCache.mPoints);
-    }
+    const Destinations dest = FindDestinations(v);
+    const u32 waypointColours[2] = {PortMinimap::Rgba(0.35f, 0.78f, 1.0f, 0.95f * v.mAlpha),
+                                    PortMinimap::Rgba(0.0f, 0.04f, 0.10f, 0.8f * v.mAlpha)};
+    const u32 missionColours[2] = {PortMinimap::Rgba(0.78f, 0.36f, 1.0f, 0.95f * v.mAlpha),
+                                   PortMinimap::Rgba(0.10f, 0.0f, 0.16f, 0.8f * v.mAlpha)};
+    DrawCachedRoute(v, &sCaches[kWaypointRoute], dest.mWaypoint, dest.mWaypointX, dest.mWaypointY, waypointColours);
+    DrawCachedRoute(v, &sCaches[kMissionRoute], dest.mMission, dest.mMissionX, dest.mMissionY, missionColours);
 }
 } // namespace PortRadar3D
 

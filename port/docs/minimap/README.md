@@ -204,9 +204,9 @@ DISPLAY > MINIMAP, off by default and in both styles: it adds what the original 
   does (a heading of 0 faces south). 24 blocks across on foot, more in the same ratio as the game's view widens
   when its camera rises with speed (the camera's height above the player plus 8, as `Camera::IsSpriteInView`; 7 at
   rest), up to 48.
-- **GPS route** (`PortRadar3D::DrawRoute`): a blue line along the RGEN street centre lines (`gRouteFinder`
-  junctions/segments) to the mission arrow's target, or the MAP waypoint when there is no mission arrow, clipped to
-  the radar and drawn under the markers.
+- **GPS routes (reG2-3D)** (`PortRadar3D::DrawRoute`): a purple line along the RGEN street centre lines
+  (`gRouteFinder` junctions/segments) to the mission arrow's target and a blue one to the MAP waypoint, both shown
+  at once and clipped to the radar, drawn under the markers.
 - **Threats** (`minimap_threats.cpp`), as small lamps in the respect meters' bronze: in red the peds attacking the
   player (killing or punching them, with a pulsing glow) and the members of the gangs that hate them (respect below
   -19, `Gang::IsRespectNegativeForPlayer`, as the game's own rule for opening fire); the law's vehicles with someone at

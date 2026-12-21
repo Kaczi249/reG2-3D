@@ -524,3 +524,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 398: HUD STYLE (classic / GTA San Andreas) option in DISPLAY -> HUD, `port/src/hud_sa.{hpp,cpp}`: clock, green cash,
   wanted cop heads, health/armor bars, weapon+ammo, lives/multiplier and power-ups at the top right, area and car names
   at the bottom right; classic HUD in Hud.cpp unchanged, radar (MINIMAP / MINIMAP STYLE) untouched; `REG2_3D_HUDSTYLE`.
+- 398: radar GPS mission route in purple next to the blue MAP waypoint route (separate caches in
+  `Source/3D/radar3d.cpp`); verified in a mission.
