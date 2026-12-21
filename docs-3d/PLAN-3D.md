@@ -611,3 +611,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   cut at their footprint, `bar_top()`-aware plates/exhausts/grilles/nose lamps, medicar dagmars as forward bullets,
   `arch_liner` an arc clipped to the body's ends/underside and the hole's 18-gon, `door_interior` clamped to the
   body's length; fleet crossings 11 999 -> 8 769.
+- 418: glass near-black with a view-dependent sky reflection + sun glint (`models.frag.glsl`); lorry wheels at the
+  sprite's own radius (`car_wheel_radius`: scale before the trim, `HEAVY_WHEEL_KINDS` 1.55 for truck/tow/pickup),
+  truck model/art 0.70-0.86 -> 0.95-1.00, fleet crossings 8 769 -> 8 776.

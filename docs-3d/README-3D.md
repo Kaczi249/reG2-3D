@@ -2314,6 +2314,14 @@ Regenerated with the rebuilt analysis: all 83 specs and models. Lamp blobs 208 �
 longer ornamented). `carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 8/83 overhangs (unchanged trailers/trains),
 `cars.py --check` plan IoU min 0.885 mean 0.938.
 
+Car glass (turn 418): the pane is near-black (`models.frag.glsl`, the glass block mixes the tint/art colour
+toward `(0.015, 0.018, 0.024)`) and its shine is a reflection added after `Shade`: the mirrored view direction picks
+the sky or the street, Fresnel `0.04 + 0.96·(1-ndv)^5`, weight `0.16 + 0.84·fres`, with the sun's glint
+(`pow(dot(grefl, uSunDir), 64)·uModern·1.8`). The wheel radius (`car_wheel_radius`) applies `radius_scale` before the
+sprite trim and trusts the sprite's `wheels[].ry` up to 1.55 of `0.066·length` on the cab-over bodies
+(`HEAVY_WHEEL_KINDS = truck, tow, pickup`); other bodies keep the turn-308 ±15 %, because a train's, a trailer's and
+a limousine's blob is a shadow under the body (40-80 % of the height), not a wheel.
+
 ### Geometry audit of the car models (`tools/audit/audit_car_models.py`)
 
 `python3 tools/audit/audit_car_models.py` reports parts reaching outside the painted shell (`--min` for another end

@@ -13929,3 +13929,32 @@ paint/trim 1 915 -> 1 819, lamp/paint 464 -> 483, glass/paint unchanged at 1 155
 car_045 180 -> 77, car_001 150 -> 73, car_007 150 -> 18, car_034 209 -> 126, car_039 191 -> 101, car_011 277 -> 185.
 Per-car totals were compared with HEAD for all 83 models: one car grew (car_069 179 -> 184, +5 paint/trim at the
 pickup's cargo box corner).
+
+## Turn 418 — black glossy glass, lorry wheels at the sprite's own size
+
+The user's questions after turn 417: what is left on the cars, are the glass panes checked, does a truck have bigger
+wheels, is the glass black and shiny. Measured first: screen widths 0.83-1.19 of the art (34 measured screens, Big
+Bug the only outlier at 0.77), lorry tyres 0.085-0.107 against the sprite's 0.111-0.137 (model/art 0.70-0.86), and
+the shader's glass was a dark tint plus a 12 % sky mix taken from the normal's up-ness only — matte grey paint.
+
+- **Glass (`Source/3D/shader/models.frag.glsl`).** The glass block now pulls the pane near-black
+  (`mix(albedo, vec3(0.015, 0.018, 0.024), 0.55 canopy art / 0.72 tint)`) and the shine moved to a reflection
+  added after `Shade`, built like the paint's metal term but for a dielectric: the mirrored view direction
+  (`reflect(-gview, gn)`) picks the sky above or the street below, Fresnel 0.04 + 0.96·(1 - ndv)^5, weight
+  `0.16 + 0.84·fres`, plus the sun's glint (`pow(dot(grefl, uSunDir), 64)·uModern·1.8`). The sheen now slides over
+  the pane with the camera instead of being a constant tint; the shader's spec/shine for glass stays as it was
+  (`carGlass`: spec 0.18, shininess 96).
+- **Wheels (`car_wheel_radius` in `tools/models/blender/build_car.py`).** `radius_scale` is applied before the
+  sprite trim (the builder's 1.10 style multiplier no longer lifts a wheel the sprite already measured), and the
+  cab-over bodies (`HEAVY_WHEEL_KINDS = truck, tow, pickup`) are trusted up to 1.55 of the formula instead of the
+  turn-308 1.15. Trusting every heavy body was tried first and rejected: the train/trailer/limousine/Wreck-0 blobs
+  are 14.5-17.5 art px (40-80 % of the vehicle's height — a shadow under the body), and trusting them cost +1 058
+  crossings fleet-wide (paint/trim 1 819 → 2 486) while `check_wheels` failed on the Sports Limousine (tyre 24 mm
+  into the greenhouse) and the Tanker (16 mm into the tank).
+- **Measured.** 83 models rebuilt; only the seven lorry models changed (007, 017, 021, 058, 069, 076, 079).
+  `carcheck` **83/0**, overhangs **7/83** (same cars), `--intersect` fleet **8 769 → 8 776** (+7: car_007 18 → 24,
+  car_017 279 → 281, car_021 44 → 31, car_058 52 → 58, car_069 184 → 190). Tyre radius against the sprite's wheel:
+  truck 0.70-0.86 → **0.95-1.00**, tow 1.00, pickup 1.05, everything else unchanged (limo 0.69-0.77, train 0.75 —
+  the rejected blob shapes above). Hidden Linux run (API 4631, `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=1`): the
+  Wellard's windscreen shows the sky sheen fading to near-black, side glass dark; `REG2_3D_TESTCAR=7` — the Box
+  Truck's wheels fill their arches.

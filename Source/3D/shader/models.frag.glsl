@@ -385,14 +385,9 @@ void main()
 // the picture happened to project under it (a grille, a bumper, a headlight). A canopy's glass panes are the
 // exception: they lie over the dome whose top-down art the sprite really draws, so they wear that art's pixels.
     albedo = glassArt && texel.a >= 0.4 ? texel.rgb : uColour;
-    vec3 gn = normalize(vNrm);
-    if (dot(gn, uEye - vWorld) < 0.0) { gn = -gn; }
-// the eye's side, as Shade does (the view is mirrored)
-    vec3 viewDir = normalize(uEye - vWorld);
-    float ndv = max(dot(gn, viewDir), 0.0);
-    float fres = 0.05 + 0.95 * pow(1.0 - ndv, 4.0);
-    vec3 sky = mix(uSkyColour, mix(uSkyColour, vec3(1.0), 0.40), clamp(gn.z * 0.5 + 0.5, 0.0, 1.0));
-    albedo = mix(albedo * 0.90, sky, fres * 0.12);
+// Near-black glass: the art's canopy hue stays as a hint (the sprite's remap colours the windows), the pane
+// itself is a dark solid — the shine is the reflection added after Shade, not a pale albedo (turn 418).
+    albedo = mix(albedo, vec3(0.015, 0.018, 0.024), glassArt ? 0.55 : 0.72);
   }
 // Cloth on a pedestrian: the sprite palette gives a body eight flat colours and a 16x18 pixel sprite cannot
 // hold a weave, so the fabric comes from the garment's own model space — a woven grain at two scales, the soft
@@ -531,6 +526,25 @@ void main()
                             : (albedo * 1.45 + vec3(0.035));
     float reflectAt = metalBody ? (0.30 + 0.70 * mfres) : (0.07 + 0.93 * mfres);
     lit += env * tinted * uMetal * reflectAt * (0.55 + 0.45 * mndv);
+  }
+// Glass reflects what it faces: the sky above and the street below, by the mirrored view direction, so the sheen
+// slides over the pane as the camera moves — that is what reads as glossy glass. The old term mixed a fixed sky
+// tint by the normal's own up-ness, capped at 12 %, which looked like matte grey paint (turn 418). A dielectric's
+// Fresnel starts at 0.04 and climbs to 1 at a grazing view, so a windscreen seen from behind stays dark while the
+// roof rail and the side glass catch the sky; the sun adds a tight glint while the modern light is on.
+  if (glassFace)
+  {
+    vec3 gn = normalize(vNrm);
+    if (dot(gn, uEye - vWorld) < 0.0) { gn = -gn; }
+    vec3 gview = normalize(uEye - vWorld);
+    vec3 grefl = reflect(-gview, gn);
+    float gndv = max(dot(gn, gview), 0.0);
+    float gfres = 0.04 + 0.96 * pow(1.0 - gndv, 5.0);
+    vec3 gsky = mix(uSkyColour * 1.00, uSkyColour * 1.40 + vec3(0.05, 0.06, 0.08), clamp(grefl.z, 0.0, 1.0));
+    vec3 gground = vec3(0.050, 0.048, 0.044);
+    vec3 genv = mix(gground, gsky, smoothstep(-0.12, 0.10, grefl.z));
+    genv += uSunColour * pow(max(dot(grefl, uSunDir), 0.0), 64.0) * uModern * 1.80;
+    lit += genv * (0.16 + 0.84 * gfres);
   }
 // The sprite art of a pedestrian is drawn lit from above and its palette is the colour of that light, so the
 // body keeps most of it at any hour: the top of the head and the shoulders (the surfaces the sprite itself

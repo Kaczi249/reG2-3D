@@ -197,18 +197,30 @@ z_rear_window = -table.get("rear_window", 0.0) / PIXELS_PER_CELL
 z_front_wheel = -table.get("front_wheel", 0.0) / PIXELS_PER_CELL
 z_rear_wheel = -table.get("rear_wheel", 0.0) / PIXELS_PER_CELL
 
+# The lorries' sprites draw wheels far bigger than the formula: the tyre blob measures 1.4-1.8 of `0.066 * length`
+# (the Garbage Truck 1.80), and the turn-308 +/-15 % clamp left every lorry at 70-86 % of the art (turn 418: "czy
+# truck ma większe koła?"). The cab-over bodies (truck, tow, pickup) are trusted up to 1.55 — the wheel check passes
+# and the fleet's crossings stay where they were. The other sprites are not: a train's, a trailer's, a limousine's
+# and Wreck 0's blob is 14.5-17.5 art px, 40-80 % of the vehicle's height (a shadow pasted under the body, not a
+# wheel) — trusting those grew the fleet's crossings by 1 058 (paint/trim 1 819 -> 2 486) and threw the Sports
+# Limousine's tyre 24 mm into its greenhouse and the Tanker's 16 mm into the tank.
+HEAVY_WHEEL_KINDS = ("truck", "tow", "pickup")
+
+
 def car_wheel_radius(radius_scale=1.0, sprite_adjust=True):
     """The tyre radius the whole model agrees on (arches, liners, stance): the sprite's own wheel size when it
     measured one (`wheels[].ry` is the tyre blob's half height, i.e. its radius in sprite pixels), trimmed towards
     the formula so a blob the art hides under the body (a sliver, 0.3 of the formula) cannot make the wheel vanish
     and a full-width blob cannot turn a car into a monster truck. Builders used to compute this three different
-    ways, so an arch could open larger than the wheel it held."""
-    wheel_radius = max(0.042, min(0.066 * length, 0.135 * width))
+    ways, so an arch could open larger than the wheel it held. `radius_scale` is applied before the trim: the
+    builder's own style multiplier must not lift a wheel the sprite already measured past the art."""
+    wheel_radius = max(0.042, min(0.066 * length, 0.135 * width)) * radius_scale
     if sprite_adjust:
         sprite_radius = max((w.get("ry", 0.0) for w in spec.get("wheels", [])), default=0.0) * cell_z
         if sprite_radius > 0.0:
-            wheel_radius *= max(0.85, min(1.15, sprite_radius / wheel_radius))
-    return wheel_radius * radius_scale
+            hi = 1.55 if kind in HEAVY_WHEEL_KINDS else 1.15
+            wheel_radius *= max(0.85, min(hi, sprite_radius / wheel_radius))
+    return wheel_radius
 
 
 WHEEL_RADIUS = car_wheel_radius()
