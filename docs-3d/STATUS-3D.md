@@ -13278,3 +13278,43 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** in hidden Linux bil runs (API 4601): NEW draws the three smooth bars with their emblems and markers
   (empty troughs at respect 0); with temporary forced respect 65 / -35 / 92 (removed) the fills ran right, left and
   almost full with the 40/80 marks and the lit mission dashes; a CLASSIC run still shows the original sprite bars.
+
+## Turn 405 — exact wheel opening; leaner details; crossings 36.8k -> 22.2k
+
+- **The arch opening was a staircase.** `loft()` dropped a whole face when its midpoint fell inside the arch circle
+  (and any face with a corner within the tyre radius), so the opening's edge reached up to half a face past the
+  circle in places. The liner drum had to be `arch_radius + ~11 mm` to cover that jagged edge — and every drum facet
+  then cut the flank/underside faces beside the opening, and the arch lips and the floor pan crossed the same band.
+  Now the quad is **clipped to the circle's own polygon** (`ARCH_HOLE_SIDES = 18`, `arch_hole_ring`, half-plane
+  clipping of the convex quad in (z, y) against the disc's facets, map back through the quad's bilinear patch with
+  `_quad_unmap`): the kept polygon is triangulated as a fan. The hole edge is the circle's chords, and
+  `arch_liner` is the same 18-gon with the same angles and radius → the drum's facets and the hole edge coincide,
+  the drum touches and never crosses. `LAST_ARCH_CUTS` (for the floor pan) still records the fully dropped faces.
+- **The liner drum was not concentric with the arch**: `arch_liner` centred its ring on its own radius (`y = rr`)
+  instead of the axle height, so a drum of radius 1.10·tyre + margin reached 2.2 cm above the arch. New `axle_y`
+  (the tyre radius) and `liner_radius = arch_radius` (no margin any more — there is no staircase to cover).
+- **Rocker strip / door seam** were placed on `loft_surface_half(z, y)` at heights where the body has no wall: near
+  the arch the loft's underside is the ramp from the arch-clipped ring to the next station (the rocker's first
+  step hung below the body and cut the ramp), and above the wall's top the lookup answered with the crowned lid.
+  `add_rocker_strip(..., bottom=)` skips rows under the body's underside (`loft_bottom_at`); `add_door_seams(...,
+  top=, bottom=)` clamps to `loft_wall_top` (the highest section point outside the lid's edge, read off the tub's
+  own rings) and the underside.
+- **Wheels of the windscreen** (`add_wipers`): a single tube between 2 formula points, +4 mm up, sagged under the
+  screen and cut the glass. Now the blade is sampled along the screen's own wall and lifted along the surface's
+  normal (finite differences in x and z, the bow warp applied as the glass rows do): `add_wipers(..., surface=,
+  warp=)`. The old straight tube stays as the fallback for builders that pass no surface.
+- **Exhaust** (`add_exhaust`): the pipe ran 34 mm inside the body, through the tail cap; now starts 0.4 mm outside
+  the tail plane.
+- **Mirrors** (team: threebox) were a 6 mm box sunk at `rounded_half_at(...)`; now a plaque (`add_flank_plate`) on
+  the cabin's own wall (`cabin_wall_x` / the teardrop and bubble section polylines). One 0.5 mm mismatch remains on
+  some cars (the cabin's warped rows vs the unwarped wall read) — 2 pairs a car.
+- `rest_on_surface(...)` factored out of `add_windscreen_split` (normal lift of a chain on the body's surface).
+- Fleet crossings 36 796 → **22 230**: `car_paint/car_trim` 16 977 → 6 712, `car_chrome/car_paint` 4 584 → 2 902,
+  `car_bumper/car_chrome` 2 390 → 1 528, `car_glass/car_trim` 1 265 → 799, `car_chrome/car_trim` 1 283 → 1 109,
+  `car_paint_door_*/trim` ~830 → ~280. Per car: car_000 313 → 138 (paint/trim 123 → 2), car_042 542 → 302,
+  car_036 319 → 149, car_038 976 → 548, car_060 275 → 275 (train cab: its own builder still uses formula flanks).
+  83 models rebuilt, `carcheck 83/0`, overhangs 7/83.
+- Still the big class now: `car_paint/car_trim` 6 712 — the tractor (`car_063` 424, `car_064` 418: 77 pairs a side for
+  its mirror box), one-box and cab-over builders place their strips/seams/lips on `rounded_half_at(...)` (a 4-arc
+  uncrowned approximation) rather than on the loft's own rings.
+

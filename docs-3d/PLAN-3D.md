@@ -547,3 +547,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   bil 7°/26°/45° ramps: max dPitch 0.02 rad/frame, boom constant, lift ~0.
 - 406: gang respect bars redrawn for the NEW HUD only (`DrawGangRespectSa` in `port/src/hud_sa.cpp`): smooth bars in
   the gang's sampled colour, 40/80 marks, mission dashes, crisp plus/minus; classic bars skipped under NEW.
+- 405: the wheel opening cut to the arch circle (clipped loft quads, 18-gon hole matching the liner drum) with the drum
+  concentric with the axle; rocker strip/door seam clamped to the underside and the real wall top (`loft_wall_top`);
+  wipers on the warped screen with the surface normal; exhaust on the tail plane; mirror plaque on the cabin wall;
+  83 rebuilt, carcheck 83/0; fleet crossings 36.8k→22.2k (paint/trim 17.0k→6.7k).

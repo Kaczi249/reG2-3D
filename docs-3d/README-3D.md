@@ -2249,7 +2249,11 @@ approximation of it. The section's `crown` drops the lid as x squared and fades 
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal
-by the glass offset + the tube radius; `carcheck` allows 45 mm in front of the glass band for it (turn 404).
+by the glass offset + the tube radius; `carcheck` allows 45 mm in front of the glass band for it (turn 404). The
+wheel opening in the loft is clipped to the arch circle's own 18-gon (`ARCH_HOLE_SIDES`, `arch_hole_ring`) and the
+liner drum is the same polygon concentric with the axle (`arch_liner(..., axle_y=)`), so the drum touches the hole's
+edge and does not cross the flank beside it; a detail on the flank takes its bottom from `loft_bottom_at` and its
+top from `loft_wall_top` (turn 405).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
