@@ -8,6 +8,8 @@ windows and the lamps sit where the game says they do (`front_wheel`, `rear_whee
         --out "$GTA2_DIR/addons/models/cars"       # writes car_NNN.glb for the cars index.json lists
 
 `--only 0,15` does a few; `--check` measures and writes nothing (the plan silhouette against the sprite, as IoU).
+`--dump-spec <folder>` writes the Blender specs the shipped models are built from; the build (tools/models/build_models.py)
+calls that alone — it never writes the simple .glb.
 
 What the file holds:
 
@@ -733,12 +735,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--atlases", required=True, help="addons/atlases with car_body.json and its pages")
     parser.add_argument("--cars", required=True, help="the JSON REG2_3D_CARDBG wrote")
-    parser.add_argument("--out", required=True, help="addons/models/cars to write car_NNN.glb and index.json into")
+    parser.add_argument("--out", default="", help="addons/models/cars to write car_NNN.glb and index.json into "
+                                                  "(only for the simple build; the build itself uses --dump-spec)")
     parser.add_argument("--only", default="", help="comma separated car numbers, all by default")
     parser.add_argument("--check", action="store_true", help="measure only: no file is written")
     parser.add_argument("--dump-spec", default="", help="write one car_spec_NNN.json per car into this folder, for the "
                                                        "Blender builder (tools/models/blender/build_car.py) to model from")
     args = parser.parse_args()
+    if not args.out and not args.check and not args.dump_spec:
+        parser.error("--out is required unless --check or --dump-spec is given")
 
     with open(args.cars, "r", encoding="utf-8") as handle:
         table = {int(car["car"]): car for car in json.load(handle)["cars"]}
@@ -750,9 +755,9 @@ def main():
     sprites = load_atlas(args.atlases)
     wanted = {int(v) for v in args.only.split(",") if v.strip()} if args.only else None
 
-    index_path = os.path.join(args.out, "index.json")
+    index_path = os.path.join(args.out, "index.json") if args.out else ""
     listed = set()
-    if os.path.exists(index_path):
+    if index_path and os.path.exists(index_path):
         with open(index_path, "r", encoding="utf-8") as handle:
             listed = {int(m["model"]) for m in json.load(handle)["models"]}
 
@@ -766,7 +771,7 @@ def main():
             skipped.append((number, "no sprite %d in the atlas" % info["sprite"]))
             continue
         name = "car_%03d.glb" % number
-        target = os.path.join(args.out, name)
+        target = os.path.join(args.out, name) if args.out else ""
         if listed and number not in listed and not os.path.exists(target):
             skipped.append((number, "index.json does not list it"))
             continue
@@ -901,6 +906,8 @@ def main():
             print("car %03d: %d triangles, plan IoU %.3f (sprite %d, %dx%d px)"
                   % (number, len(mesh.idx) // 3, iou, info["sprite"], info["w"], info["h"]))
             continue
+        if not args.out:
+            continue
         write_glb(target, mesh)
         written += 1
         print("car %03d: %d vertices, %d triangles, plan IoU %.3f -> %s"
@@ -909,7 +916,7 @@ def main():
         print("car %03d skipped: %s" % (number, why))
     if ious:
         print("%d cars, plan IoU min %.3f mean %.3f" % (len(ious), min(ious), sum(ious) / len(ious)))
-    if not args.check:
+    if args.out and not args.check:
         print("%d files written to %s" % (written, args.out))
 
 

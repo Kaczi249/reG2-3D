@@ -125,7 +125,7 @@ def main():
 
     run([sys.executable, os.path.join(HERE, "peds.py"), "--dump-spec", ped_spec])
     run([sys.executable, os.path.join(CARS, "cars.py"), "--atlases", args.atlases, "--cars", args.cars,
-         "--out", models_cars, "--dump-spec", car_specs])
+         "--dump-spec", car_specs])
 
     jobs = []
     # The three builds are numbered 0, 1, 2 in ped_spec.json; the output file names carry the ped's ordinal.
