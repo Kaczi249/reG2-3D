@@ -210,6 +210,20 @@ def main():
         for name in sorted(total):
             print("  %-18s open %6d  overlap %6d  edges %6d" % (name, total[name][0], total[name][1], total[name][2]))
         return
+    if "--intersect" in args:
+        total = {}
+        for path in files:
+            report = crossings(load_parts(path))
+            top = sorted(report.items(), key=lambda kv: -kv[1])[:3]
+            print("%-12s %6d pairs: %s" % (os.path.basename(path), sum(report.values()),
+                                          ", ".join("%s/%s %d" % (k[0], k[1], v) for k, v in top)))
+            for (a, b), n in report.items():
+                key = "%s/%s" % tuple(sorted((a, b)))
+                total[key] = total.get(key, 0) + n
+        print("totals:")
+        for key, n in sorted(total.items(), key=lambda kv: -kv[1])[:16]:
+            print("  %-42s %7d" % (key, n))
+        return
     bad = 0
     for path in files:
         lo, hi, hits = audit(path, margins)
@@ -224,6 +238,110 @@ def main():
                   % (name, n, total, worst[0], worst[1], worst[2], worst[3],
                      centre[0], centre[1], centre[2], *(mx - mn)))
     print("%d/%d models with overhangs" % (bad, len(files)))
+
+
+# ---- triangle crossings: polygons that cut through each other instead of touching (audit --intersect) ----
+# Broad phase: a uniform grid over the model's own box; every triangle is put in the cells its AABB touches. Only
+# pairs from different cells buckets are tested, and only once per pair. Narrow phase (numpy): segment-vs-triangle
+# tests (Moller) for the 6 edge/face combinations; a pair that shares a vertex (welded by position) is touching,
+# not crossing, and is skipped unless the other triangle still cuts through an edge.
+def _tri_tri_cross(a, b):
+    """a, b: (M, 3, 3) arrays; True where the two triangles intersect properly (not coplanar, not merely touching)."""
+
+    def normals(t):
+        n = np.cross(t[:, 1] - t[:, 0], t[:, 2] - t[:, 0])
+        ln = np.linalg.norm(n, axis=1, keepdims=True)
+        ln[ln == 0] = 1.0
+        return n / ln
+
+    def edges(t):
+        return [(t[:, 0], t[:, 1] - t[:, 0]), (t[:, 1], t[:, 2] - t[:, 1]), (t[:, 2], t[:, 0] - t[:, 2])]
+
+    na, nb = normals(a), normals(b)
+    hit = np.zeros(len(a), dtype=bool)
+    for seg_t, plane_t, plane_n in ((a, b, nb), (b, a, na)):
+        for s, e in edges(seg_t):
+            d0 = np.einsum('ij,ij->i', s - plane_t[:, 0], plane_n)
+            d1 = np.einsum('ij,ij->i', s + e - plane_t[:, 0], plane_n)
+            cross = (d0 * d1) < 0.0
+            denom = d0 - d1
+            denom[np.abs(denom) < 1e-12] = 1.0
+            t = d0 / denom
+            p = s + e * t[:, None]
+            e0 = plane_t[:, 1] - plane_t[:, 0]
+            e1 = plane_t[:, 2] - plane_t[:, 0]
+            v0 = p - plane_t[:, 0]
+            d00 = np.einsum('ij,ij->i', e0, e0)
+            d01 = np.einsum('ij,ij->i', e0, e1)
+            d11 = np.einsum('ij,ij->i', e1, e1)
+            d20 = np.einsum('ij,ij->i', v0, e0)
+            d21 = np.einsum('ij,ij->i', v0, e1)
+            det = d00 * d11 - d01 * d01
+            det[np.abs(det) < 1e-14] = 1.0
+            bu = (d11 * d20 - d01 * d21) / det
+            bv = (d00 * d21 - d01 * d20) / det
+            inside = (bu >= -1e-6) & (bv >= -1e-6) & (bu + bv <= 1.0 + 1e-6)
+            hit |= cross & inside
+    return hit
+
+
+def crossings(parts, cell=0.08):
+    """Per material pair: number of triangle pairs that cut through each other (not touching)."""
+    tris, mats, owner = [], [], []
+    for name, (pos, idx) in parts.items():
+        if len(idx) == 0:
+            continue
+        tris.append(pos[idx])
+        mats.extend([name] * len(idx))
+    if not tris:
+        return {}
+    T = np.concatenate(tris)
+    mats = np.array(mats)
+    mn, mx = T.reshape(-1, 3).min(0), T.reshape(-1, 3).max(0)
+    n = np.maximum(1, np.ceil((mx - mn) / cell).astype(int))
+    # triangle AABBs -> cells
+    tmin = T.min(1)
+    tmax = T.max(1)
+    imin = np.floor((tmin - mn) / cell).astype(int).clip(0, n - 1)
+    imax = np.floor((tmax - mn) / cell).astype(int).clip(0, n - 1)
+    buckets = {}
+    for i in range(len(T)):
+        x0, y0, z0 = imin[i]
+        x1, y1, z1 = imax[i]
+        for x in range(x0, x1 + 1):
+            for y in range(y0, y1 + 1):
+                for z in range(z0, z1 + 1):
+                    buckets.setdefault((x, y, z), []).append(i)
+    pairs = set()
+    for bucket in buckets.values():
+        if len(bucket) < 2:
+            continue
+        arr = np.array(bucket)
+        for k in range(len(arr)):
+            a = arr[k]
+            others = arr[k + 1:]
+            # no self-material crossings are interesting for the sheet: only different materials/cross parts
+            sel = others[mats[others] != mats[a]]
+            for b in sel:
+                pairs.add((min(int(a), int(b)), max(int(a), int(b))))
+    if not pairs:
+        return {}
+    P = np.array(sorted(pairs))
+    A = T[P[:, 0]]
+    B = T[P[:, 1]]
+    # drop pairs that share a vertex position (touching pieces)
+    def keys(t):
+        return [tuple(np.round(t[i, j], 5)) for i in range(len(t)) for j in range(3)]
+    # batch test
+    hit = np.zeros(len(P), dtype=bool)
+    for s in range(0, len(P), 20000):
+        hit[s:s + 20000] = _tri_tri_cross(A[s:s + 20000], B[s:s + 20000])
+    out = {}
+    for i in np.nonzero(hit)[0]:
+        a, b = mats[P[i, 0]], mats[P[i, 1]]
+        key = tuple(sorted((a, b)))
+        out[key] = out.get(key, 0) + 1
+    return out
 
 
 if __name__ == "__main__":

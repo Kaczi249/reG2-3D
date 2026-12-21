@@ -12887,3 +12887,35 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Items 24 and 9 closed as already done**: 24 — `build_threebox` has drawn the measured `parts.grille.profile` on the
   bonnet's front lip since turn 352 (`add_contour_part_sym(..., surface=tub_height)`); 9 — `PedIsDown` has read the
   animation state (lying/falling/knocked-down poses) since turn 257 and `ProneAnim`'s arms since turn 258.
+
+## Turn 391 — simplified side windows; triangle-crossing audit of the car models
+
+- **Side windows simplified (user: "za bardzo przekombinowałeś, kształt powinien być uproszczony").**
+  `add_side_glass_panel` (`tools/models/blender/build_car.py`) no longer builds a rounded-rectangle grid: no
+  corner-arc columns, no `kGlassCorner` corner bevel, no `panel_window_ok`-style radius. It is a plain pane inside
+  the window band — a `margin` strip at both ends of z0..z1, columns at the ends and at the body stations inside
+  the band, rows on the wall's own section vertices from the middle column (+ the two edges) so the pane still
+  follows the curved section (a 3-row chord dipped into the body: that was measured as glass∩paint crossings).
+  The callers keep their `margin`/`radius` arguments. All 83 models rebuilt, `carcheck.py` 83/0,
+  `audit_car_models.py` overhangs unchanged (7/83).
+- **New audit: `tools/audit/audit_car_models.py --intersect [--only car_NNN]`** — triangle-triangle crossings
+  between materials: uniform grid over triangle AABBs, then Moller segment-vs-triangle on the 6 edge/face pairs with
+  a barycentric inside test (`_tri_tri_cross`, `crossings`); touching edges/vertices and coplanar faces are not
+  counted. Whole fleet (35 s): ~150k crossing pairs, top classes: `car_paint/car_trim` 56 127, `car_glass/car_paint`
+  20 836, `car_trim/car_tyre` 19 890, `car_bumper/car_paint` 8 272, `car_chrome/car_paint` 7 136, `car_lamp/car_paint`
+  5 440, `car_paint/car_paint_door_*` ~6.9k each. Per car 1.3k–3.7k pairs (car_070 2 641: paint/trim 839,
+  chrome/paint 274, glass/paint 271).
+- **Root causes found (the refactor proper is the next step):**
+  1. `tub_flank()`/`flank()` is `rounded_half_at` (a 4-arc section, no crown) while the loft lays
+     `rounded_section(..., arc=8, crown=TUB_CROWN, extra_levels=flank_levels)` — near the shoulder the two differ by a
+     few millimetres, so every strip, seam, badge and arch lip built on `flank()` cuts into or floats off the surface.
+     Reading `flank()` from the exact crowned section made it *worse* (paint/trim 839 → 955 on car_070): the loft
+     interpolates ring vertices linearly in z between stations and the analytic section at an intermediate z is not
+     that linear blend. The fix is one surface evaluator (interpolate between the two station rings at the same
+     section index) shared by loft, flank, glass and attachments. Reverted this turn.
+  2. Deco strips stand proud by a fixed offset (door seams 0.8 mm, rocker 3 mm) and badges/boxes are sunk into the
+     body (badge inner face `thick` 8 mm inside, bumpers/grilles/lamps boxes, `door_interior` boxes) — they should sit
+     on the surface (single-sided decals or anchored boxes with no buried faces).
+  3. Glass: the remaining glass∩paint pairs are the screen panels (the fastbacks' rear screen and windscreen corners
+     across roof stations); the side panes follow the wall after this turn.
+  4. `car_trim/car_tyre` is the trim boxes near the tyres (mud flaps, arch lips, interior trim).

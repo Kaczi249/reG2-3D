@@ -495,3 +495,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   plan uv, shader `glassArt`; models 036/046 rebuilt); sheet mode skips the four old sprite texture uploads
   (`CarSheetOn`); `build_models.py` no longer writes the simple car .glb (`cars.py --out` optional); items 24, 9 and
   30 closed.
+- 391: simplified side windows — `add_side_glass_panel` is a plain pane in the window band (margin at the ends,
+  columns at the body stations, rows on the wall's own section vertices, no corner-arc grid/bevel); 83 models rebuilt,
+  carcheck 83/0. New `tools/audit/audit_car_models.py --intersect` (triangle-triangle crossings between materials):
+  fleet ~150k pairs — paint/trim 56k, glass/paint 21k, trim/tyre 20k; root cause: `flank()` (rounded_half_at, 4-arc,
+  no crown) differs from the lofted section (8-arc, crown) by a few mm near the shoulder, and strips/boxes are fixed
+  offsets sunk into the body. Next: one surface evaluator shared by loft/flank/glass/attachments.
