@@ -493,7 +493,13 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
     open door would otherwise look straight through the vehicle; this box sits inside the body and its outer walls
     are what is seen through the opening."""
-    z_len = max(0.05, z1 - z0)
+    # The measured door span of a bus/tram runs past the body's ends; the box's end wall then cut the bumper bar
+    # (bumper/trim on the tram, turn 416).
+    z0 = max(z0, stations_z[0] + 0.004)
+    z1 = min(z1, stations_z[-1] - 0.004)
+    if z1 - z0 < 0.05:
+        return
+    z_len = z1 - z0
     y_len = max(0.03, y1 - y0)
     half = interior_half(half, z0, z1)
     box((0.0, (y0 + y1) * 0.5, (z0 + z1) * 0.5), (max(0.04, half * 2.0), y_len, z_len), material)
@@ -786,6 +792,52 @@ def tube(p0, p1, radius, material, sides=10, radius_end=None, cap=True):
             j = (s + 1) % sides
             add_face([ca, ring_a[j], ring_a[s]], material, -d, smooth=False)
             add_face([cb, ring_b[s], ring_b[j]], material, d, smooth=False)
+
+
+def poly_tube(points, radius, material, sides=8, radius_end=None, cap=True, side=None):
+    """A tube bent through a chain of points (a bar following a curved face): `tube()` is straight, and a chain of
+    straight tubes left a step and an open ring at every joint. `side` is the ring's first axis (not parallel to the
+    chain); the second is the chain's tangent crossed with it, so the rings stay untwisted along the chain."""
+    pts = [Vector(p) for p in points]
+    n = len(pts)
+    if n < 2:
+        return
+    r_end = radius if radius_end is None else radius_end
+    axis = Vector(side) if side is not None else None
+    rings, dirs, bases = [], [], []
+    for i, p in enumerate(pts):
+        a = pts[max(0, i - 1)]
+        b = pts[min(n - 1, i + 1)]
+        d = b - a
+        if d.length < 1e-9:
+            d = Vector((0.0, 1.0, 0.0))
+        d = d.normalized()
+        if axis is None:
+            up = Vector((0.0, 0.0, 1.0)) if abs(d.z) < 0.9 else Vector((0.0, 1.0, 0.0))
+            u = d.cross(up)
+            u = u.normalized() if u.length > 1e-9 else Vector((1.0, 0.0, 0.0))
+        else:
+            u = axis - d * axis.dot(d)
+            u = u.normalized() if u.length > 1e-9 else Vector((1.0, 0.0, 0.0))
+        v = d.cross(u)
+        r = lerp(radius, r_end, i / float(n - 1))
+        dirs.append(d)
+        bases.append((u, v))
+        rings.append([V(p + (u * math.cos(2.0 * math.pi * s / sides) +
+                              v * math.sin(2.0 * math.pi * s / sides)) * r) for s in range(sides)])
+    for i in range(n - 1):
+        (u, v) = bases[i]
+        for s in range(sides):
+            j = (s + 1) % sides
+            mid = 2.0 * math.pi * (s + 0.5) / sides
+            outward = u * math.cos(mid) + v * math.sin(mid)
+            add_face([rings[i][s], rings[i][j], rings[i + 1][j], rings[i + 1][s]], material, outward)
+    if cap:
+        for end, ring, d in ((pts[0], rings[0], -dirs[0]), (pts[-1], rings[-1], dirs[-1])):
+            c = V(end)
+            for s in range(sides):
+                j = (s + 1) % sides
+                add_face([c, ring[j], ring[s]], material, d, smooth=False)
 
 
 def glass_round_allow(half, radius, edge, span):
@@ -1550,7 +1602,13 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                     p0, p1 = sec[k][0], sec[k2][0]
                     mat = cap_material_of(rear, z, (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5)
                 add_face([centre, vs[k], vs[k2]], mat, outward, smooth=False)
+    LOFT_RINGS.append(used)
     return used
+
+
+# The rings of every loft built so far in this run: `body_bottom_at` reads the lowest underside any of them left,
+# which is what the wheel-well drum has to stop at (turn 416).
+LOFT_RINGS = []
 
 
 def loft_bottom_at(used, z):
@@ -1834,15 +1892,62 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
     sign = 1.0 if x > 0 else -1.0
     hw = width * 0.5
     sides = max(8, int(sides))
-    angles = [2.0 * math.pi * i / sides for i in range(sides)]
     cy = radius if axle_y is None else axle_y
+    # The drum is only the arc of the arch circle that is actually seen through the wheel opening. It stops at
+    # the body's end planes (on a car with the axle right behind the nose the circle reached past the end plane
+    # and its lips cut the bumper bar, bumper/trim on the GT-A1, turn 416) and at the body's own underside (a drum
+    # that ran below it rose through the rounded nose bottom and stuck out of the shoulder above the arch,
+    # paint/trim, turn 416). Both cuts are made in angle space, on the circle itself: a clamped z pulled the lip
+    # inside the tyre's circle (trim/tyre).
+    def bottom_at(zz):
+        vals = [loft_bottom_at(r, zz) for r in LOFT_RINGS if r]
+        return min(vals) if vals else None
+
+    z_lo, z_hi = stations_z[0] + 0.002, stations_z[-1] - 0.002
+    full_lo = math.asin(clamp((z_lo - z) / max(1e-4, radius), -1.0, 1.0)) if z - radius < z_lo else -math.pi
+    full_hi = math.asin(clamp((z_hi - z) / max(1e-4, radius), -1.0, 1.0)) if z + radius > z_hi else math.pi
+
+    def seen(a):
+        b = bottom_at(z + math.sin(a) * radius)
+        return True if b is None else cy + math.cos(a) * radius >= b + 0.0006
+
+    step = 0.01
+    a0, a1 = 0.0, 0.0
+    while a0 - step > full_lo and seen(a0 - step * 0.5):
+        a0 -= step
+    while a1 + step < full_hi and seen(a1 + step * 0.5):
+        a1 += step
+    if a1 - a0 < 0.3:
+        a0, a1 = full_lo, full_hi
+    # The facets sit on the arch hole's own grid (arch_hole_ring): a drum sampled at its own angles crosses the
+    # body's cut faces, whose edges are that grid's chords (paint/trim, turn 416).
+    grid = [2.0 * math.pi * i / ARCH_HOLE_SIDES for i in range(ARCH_HOLE_SIDES)]
+    if a1 - a0 < 2.0 * math.pi - 1e-6:
+        angles = [a - 2.0 * math.pi for a in grid if a >= a0 + 2.0 * math.pi - 1e-9]
+        angles += [a for a in grid if a <= a1 + 1e-9]
+        if not angles or angles[0] > a0 + 1e-6:
+            angles.insert(0, a0)
+        if angles[-1] < a1 - 1e-6:
+            angles.append(a1)
+        pairs = [(i, i + 1) for i in range(len(angles) - 1)]
+    else:
+        angles = grid
+        pairs = [(i, (i + 1) % len(angles)) for i in range(len(angles))]
 
     def ring(xx, rad=None):
         rr = radius if rad is None else rad
-        # No clamp at the road plane: lifting the bottom vertices to y=0.002 flattened the drum under the tyre and
-        # put that flat inside the tyre's own circle (a trim/tyre crossing on every car, turn 393). Below the road
-        # the drum is hidden anyway.
-        return [V((xx, cy + math.cos(a) * rr, z + math.sin(a) * rr)) for a in angles]
+        # The outboard ring follows the body's own half width: a straight cylinder kept the axle's flank width all
+        # the way to the end, where the nose has already tapered, and its edge cut the rounded bottom there
+        # (paint/trim, turn 416). No clamp at the road plane: lifting the bottom vertices to y=0.002 flattened the
+        # drum under the tyre and put that flat inside the tyre's own circle (a trim/tyre crossing on every car,
+        # turn 393). Below the road the drum is hidden anyway.
+        out = []
+        for a in angles:
+            zz = z + math.sin(a) * rr
+            hwz = half_width_at(zz) - 0.0015
+            xa = sign * max(0.015, min(abs(xx), hwz)) if hwz > 0.02 else xx
+            out.append(V((xa, cy + math.cos(a) * rr, zz)))
+        return out
 
     xo, xi = x + sign * hw, x - sign * hw
     ro, ri = ring(xo), ring(xi)
@@ -1853,22 +1958,19 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
             face[well_layer] = 1
         return face
 
-    for i in range(sides):
-        j = (i + 1) % sides
-        mid = 2.0 * math.pi * (i + 0.5) / sides
+    for i, j in pairs:
+        mid = angles[i] + (angles[j] - angles[i]) * 0.5 if j > i else angles[i] + (2.0 * math.pi - angles[i]
+                                                                                  + angles[j]) * 0.5
         well_face([ri[i], ro[i], ro[j], ri[j]], Vector((0.0, math.cos(mid), math.sin(mid))))
     co, ci = V((xo, cy, z)), V((xi, cy, z))
     if cap_inner is not None and 0.0 < cap_inner < radius:
         rci = ring(xo, cap_inner)
-        for i in range(sides):
-            j = (i + 1) % sides
+        for i, j in pairs:
             well_face([rci[i], ro[i], ro[j], rci[j]], Vector((sign, 0.0, 0.0)))
     else:
-        for i in range(sides):
-            j = (i + 1) % sides
+        for i, j in pairs:
             well_face([co, ro[i], ro[j]], Vector((sign, 0.0, 0.0)))
-    for i in range(sides):
-        j = (i + 1) % sides
+    for i, j in pairs:
         well_face([ci, ri[j], ri[i]], Vector((-sign, 0.0, 0.0)))
 
 
@@ -2300,7 +2402,7 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
                           end_half_rear * 0.36, lamp_h * 0.9, 0.018, LAMP_REAR, face=1.0)
 
 
-def add_front_bumper_details(half, y, bar_h, z_sign, material):
+def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
     """What a front bumper bar carries that a top-down sprite never draws: a dark rub strip down its middle, two
     guards (overriders) standing on a classic car's chrome bar, and an indicator at each outer end. Everything sits
     inside the bar's own outer face (the bar's front is what the model's bounding box already reaches), so the
@@ -2315,24 +2417,70 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material):
         s = clamp(x / max(0.025, half), -1.0, 1.0)
         return (z_sign * (length * 0.5 + bulge * out + proud) - z_sign * sweep * (abs(s) ** 2.2))
 
-    # The rubber strip: thin, dark, running most of the bar's length, following the sweep in segments.
+    # The rubber strip: thin, dark, running most of the bar's length, following the sweep in segments. It lies on
+    # the bar's face (4 mm proud at the most) and leaves a gap where an overrider stands.
     strip_w = max(0.03, half * 1.62)
     strip_h = max(0.008, bar_h * 0.26)
     segs = 6
+    # Guards: two chrome overriders on a passenger car's chrome bar. A van's, a truck's or a tank's bar stays plain.
+    plain = ("van", "bus", "truck", "train", "tank", "trailer", "tractor", "apc", "buggy", "wreck", "tow", "pickup")
+    guarded = material == CHROME and kind not in plain
+    guard_r = max(0.008, min(0.010, bar_h * 0.22))
+    # A strip segment that reaches into an overrider's footprint is cut at the guard's edge instead of dropped
+    # whole: the centre test kept the 6 cm segment whose inner end ran into the guard (bumper/chrome, turn 416).
+    gaps = list(extra_gaps)
+    if guarded:
+        for side in (-1.0, 1.0):
+            gc = side * half * 0.46
+            gaps.append((gc - guard_r - 0.004, gc + guard_r + 0.004))
     for k in range(segs):
         xa = -strip_w * 0.5 + strip_w * k / float(segs)
         xb = xa + strip_w / float(segs)
-        xm = (xa + xb) * 0.5
-        box((xm, y, z_at(xm, 0.009, strip_h * 0.5)), (strip_w / float(segs) + 0.002, strip_h, 0.008), BUMPER)
-    # Guards: two chrome overriders on a passenger car's chrome bar. A van's, a truck's or a tank's bar stays plain.
-    plain = ("van", "bus", "truck", "train", "tank", "trailer", "tractor", "apc", "buggy", "wreck", "tow", "pickup")
-    if material == CHROME and kind not in plain:
-        guard_r = max(0.008, min(0.010, bar_h * 0.22))
+        pieces = [(xa, xb)]
+        for g0, g1 in gaps:
+            nxt = []
+            for p0, p1 in pieces:
+                if p1 <= g0 or p0 >= g1:
+                    nxt.append((p0, p1))
+                    continue
+                if p0 < g0:
+                    nxt.append((p0, g0))
+                if p1 > g1:
+                    nxt.append((g1, p1))
+            pieces = nxt
+        for p0, p1 in pieces:
+            if p1 - p0 < 0.006:
+                continue
+            xm = (p0 + p1) * 0.5
+            box((xm, y, z_at(xm, 0.0034, 0.0)), (p1 - p0 + 0.0006, strip_h, 0.006), BUMPER)
+    if guarded:
+        hb = max(1e-4, bar_h * 0.5)
         for side in (-1.0, 1.0):
             gx = side * half * 0.46
-            gz = z_at(gx, 0.006, bar_h * 0.30)
-            tube((gx, y - bar_h * 0.30, z_at(gx, 0.006, -bar_h * 0.30)), (gx, y + bar_h * 0.95, z_at(gx, 0.006, bar_h * 0.95)),
-                 guard_r, CHROME, sides=8, radius_end=guard_r * 0.55)
+            sx = clamp(gx / max(0.025, half), -1.0, 1.0)
+            # The guard rests on the bar's own D-section face: its axis follows the ellipse at height dy (offset by
+            # its radius + the pane clearance along the outward normal) and carries on upright on the bar's top
+            # face above it. A straight tube from the bulge's bottom to the bar's top line at the end plane cut
+            # through the bar and the rubber strip at every joint (bumper/chrome, turn 416).
+            chain = []
+            gout = guard_r + 0.0016
+            for k in range(5):
+                # The face part stops below the bar's top edge: past f = 1 the clamp threw the chain onto the
+                # end plane and the ring cut the nose (chrome/trim on the Spritzer, turn 416).
+                dy = lerp(-bar_h * 0.32, bar_h * 0.42, k / 4.0)
+                f = clamp(dy / hb, -1.0, 1.0)
+                out = math.sqrt(max(0.0, 1.0 - f * f))
+                pz = z_sign * (length * 0.5 + bulge * out) - z_sign * sweep * (abs(sx) ** 2.2)
+                nz, ny = z_sign * out / bulge, f / hb
+                ln = math.hypot(nz, ny) or 1.0
+                chain.append((gx, y + dy + (ny / ln) * gout, pz + (nz / ln) * gout))
+            # The upright leg stands on the bar's top face; its axis is one guard radius plus the clearance in front
+            # of the end plane, so the upper ring clears the nose instead of reaching guard_r into the bodywork
+            # (a ring centred on the end plane cut the paint, turn 416).
+            zu = z_sign * (length * 0.5 + gout) - z_sign * sweep * (abs(sx) ** 2.2)
+            for k in range(3):
+                chain.append((gx, y + bar_h * 0.5 + gout + bar_h * 0.45 * k / 2.0, zu))
+            poly_tube(chain, guard_r, CHROME, sides=8, radius_end=guard_r * 0.55, side=(1.0, 0.0, 0.0))
     # Indicators at the outer ends, on the top edge of the bar.
     ind_w = max(0.012, min(half * 0.15, 0.045))
     for side in (-1.0, 1.0):
@@ -2341,8 +2489,17 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material):
                   face=z_sign)
 
 
+def bar_top(bars, z_sign):
+    """The top edge of the bumper bar at one end from `add_simple_bumpers`' {z_sign: (bar_y, bar_h)} (0 if none)."""
+    by, bh = (bars or {}).get(z_sign, (0.0, 0.0))
+    return by + bh * 0.5
+
+
 def add_simple_bumpers(car_height, bar_frac=0.14):
+    """Returns {z_sign: (bar_y, bar_h)} so the plate, couplers, exhausts and other end pieces can clear the bar
+    instead of standing through it."""
     measured = PART_INFO.get("bumpers") or {}
+    bars = {}
     for station, z_sign, name in ((0, -1.0, "front"), (stations_count - 1, 1.0, "rear")):
         half = max(0.02, smoothed[station] * TUB_NARROW * 0.99)
         rec = measured.get(name) or {}
@@ -2354,19 +2511,28 @@ def add_simple_bumpers(car_height, bar_frac=0.14):
         material = bumper_finish(rec)
         bar_y = base + (car_height - base) * bar_frac
         curved_bumper(z_sign, half, bar_y, bar_h, 0.028, material)
+        bars[z_sign] = (bar_y, bar_h)
+        dagmar_gaps = []
+        if style == "medicar" and z_sign < 0.0:
+            dgr = max(0.010, min(0.018, bar_h * 0.30))
+            for side in (-1.0, 1.0):
+                dagmar_gaps.append((side * half * 0.34 - dgr - 0.004, side * half * 0.34 + dgr + 0.004))
         if z_sign < 0.0:
-            add_front_bumper_details(half, bar_y, bar_h, z_sign, material)
+            add_front_bumper_details(half, bar_y, bar_h, z_sign, material, extra_gaps=dagmar_gaps)
         if style == "medicar":
             # The bumper guards ("dagmars") the concept sheet puts on the ambulance's front bar: two chrome
-            # bullets standing ahead of it, one per side of the plate.
-            gy = base + (car_height - base) * bar_frac + bar_h * 0.10
-            gr = max(0.012, bar_h * 0.30)
+            # bullets sticking out of the bar's face, one per side of the plate. Standing upright on the bar's
+            # shoulder their feet cut the cab front when the bar's top edge coincides with the end plane
+            # (chrome/paint) and, on this van's tall measured bar, the fat post cut the bar's own top face
+            # (bumper/chrome, turn 416) — a forward bullet on the bulge touches nothing.
+            gr = max(0.010, min(0.018, bar_h * 0.30))
             for side in (-1.0, 1.0):
-                gx = side * half * 0.44
-                # Inside the body's own nose/tail plane: a guard standing ahead of it would grow the model's
-                # bounding box and squeeze the sprite's plan projection over the longer box.
-                tube((gx, gy, z_sign * (length * 0.5 - 0.022)), (gx, gy, z_sign * (length * 0.5 - 0.002)),
-                     gr, CHROME, sides=8, radius_end=gr * 0.55)
+                gx = side * half * 0.34
+                gz = z_sign * (length * 0.5 + 0.028 * 0.62 + 0.0008)
+                gy = bar_y + bar_h * 0.10
+                tube((gx, gy, gz), (gx, gy, gz + z_sign * gr * 1.7), gr, CHROME, sides=8,
+                     radius_end=gr * 0.5)
+    return bars
 
 
 def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
@@ -2807,19 +2973,27 @@ def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.00
 
 def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
+    z_lo, z_hi = stations_z[0], stations_z[-1]
     for az, ay, ar in arches:
         if ar <= 0.02:
             continue
         radii = (ar + 0.0005, ar + flare * 0.46, ar + flare)
         offs = (offset * 0.9, offset * 3.2, offset * 1.6)
         bands = (TRIM, material)
-        angles = [lerp(a_start, a_end, k / segments) for k in range(segments + 1)]
+        # The lip may not stand past the body's ends: a cab-over front axle sits right at the nose, and the flare
+        # ring's front arc then came out through the nose cap into the bumper (bumper/trim, turn 416).
+        r_out = ar + flare
+        a_s = max(a_start, math.acos(clamp((z_hi - az) / r_out, -1.0, 1.0)))
+        a_e = min(a_end, math.acos(clamp((z_lo - az) / r_out, -1.0, 1.0)))
+        if a_e - a_s < 2e-3:
+            continue
+        angles = [lerp(a_s, a_e, k / segments) for k in range(segments + 1)]
         if zs:
             for z in zs:
                 dz = (z - az) / ar
                 if -1.0 < dz < 1.0:
                     ang = math.acos(dz)
-                    if a_start < ang < a_end:
+                    if a_s < ang < a_e:
                         angles.append(ang)
         angles = sorted(angles)
         for side in (-1.0, 1.0):
@@ -2987,19 +3161,31 @@ def mirror_base(flank, z, y):
     return base_x
 
 
-def add_plate(z, y, material=LAMP, face=1.0):
+def add_plate(z, y, material=LAMP, face=1.0, clear_above=None):
+    """`clear_above`: the top of the bumper bar at this end. A plate at the bar's height stood a straight box through
+    its D-section bulge (bumper/lamp on every three-box car, turn 416); raised to rest on the bar's top edge it
+    touches nothing."""
     if skipped("plate"):
         return
     plate_w = min(width * 0.24, 0.11)
     plate_h = min(0.030, max(0.018, width * 0.050))
+    if clear_above is not None and y - plate_h * 0.5 < clear_above:
+        y = clear_above + plate_h * 0.5 + 0.003
     box((0.0, y, z + face * 0.009), (plate_w, plate_h, 0.008), material)
 
 
-def add_front_grille(flank, nose_z, y, material=TRIM):
+def add_front_grille(flank, nose_z, y, material=TRIM, clear_above=None):
     if skipped("grille"):
         return
     half_nose = max(0.02, flank(nose_z + 0.01, y))
     rec = PART_INFO.get("grille") or {}
+    gh = 0.0
+    if len(rec.get("profile") or []) >= 2:
+        gh = clamp((rec.get("z1", 0.05) - rec.get("z0", 0.0)) * length, 0.020, 0.10)
+    else:
+        gh = min(0.050, max(0.026, width * 0.050 * 1.8))
+    if clear_above is not None and y - gh * 0.5 < clear_above + 0.003:
+        y = clear_above + 0.003 + gh * 0.5
     if len(rec.get("profile") or []) >= 2:
         # The grille's own per-pixel outline: width and height from the mask, and a chrome finish when the
         # measured pixels are the bright slot rather than dark trim.
@@ -3018,17 +3204,34 @@ def add_front_grille(flank, nose_z, y, material=TRIM):
     box((0.0, y, nose_z - 0.0005 - 0.012 - 0.004), (gw * 0.80, max(0.008, gh * 0.20), 0.008), CHROME)
 
 
-def add_exhaust(flank, tail_z, side=1.0, material=CHROME):
-    """Twin tailpipes, one per side: a single pipe on one side was the one decoration on the car that had no mirror."""
+def add_exhaust(flank, tail_z, side=1.0, material=CHROME, bumper=None):
+    """Twin tailpipes, one per side: a single pipe on one side was the one decoration on the car that had no mirror.
+    `bumper = (bar_y, bar_h, bulge)`: the rear bar's D-section. A pipe at the bar's height stood through its face
+    (bumper/chrome on every three-box car, turn 416): it now starts on the bar's own face where it shows, and a pipe
+    the bar hides altogether is skipped."""
     if skipped("exhaust"):
         return
     r = max(0.008, width * 0.019)
     y = base + r + 0.006
     x = max(0.02, flank(tail_z - 0.02, y) * 0.52)
+    z0 = tail_z + 0.0004
+    if bumper is not None:
+        by, bh, bulge = bumper
+        hb = max(1e-4, bh * 0.5)
+        lo, hi = (y - r) - by, (y + r) - by
+        if lo < hb and hi > -hb:
+            # the bar's face at the height nearest its centre within the pipe's own span (the deepest point the
+            # pipe's back disc has to clear)
+            dy = 0.0 if lo <= 0.0 <= hi else (lo if lo > 0.0 else hi)
+            face = bulge * math.sqrt(max(0.0, 1.0 - min(1.0, abs(dy) / hb) ** 2))
+            z0 = max(z0, tail_z + face + 0.0004)
+    tip = tail_z + 0.007
+    if tip - z0 < 0.0012:
+        return
     for s in (-1.0, 1.0):
         # The pipe starts just outside the tail plane: it used to run 34 mm inside the body, through the tail cap
         # face (car_chrome/car_paint, turn 405).
-        tube((s * x, y, tail_z + 0.0004), (s * x, y, tail_z + 0.007), r, material, sides=6)
+        tube((s * x, y, z0), (s * x, y, tip), r, material, sides=6)
 
 
 def add_wipers(points, material=TRIM, surface=None, warp=None):
@@ -3126,7 +3329,16 @@ def add_mud_flaps(flank, axle_z, radius, material=TRIM):
     h = max(0.03, radius * 1.10)
     # Behind the arch, not at 1.02 x the tyre: the arch is ARCH_RADIUS x the wheel, so the flap hung inside the
     # opening and its plate crossed the tyre.
-    z = axle_z + radius * ARCH_RADIUS + w * 0.5 + 0.006
+    z_front = axle_z + radius * ARCH_RADIUS + 0.006
+    z = z_front + w * 0.5
+    tail = length * 0.5 - 0.002
+    if z + w * 0.5 > tail:
+        # Behind the end plane is outside the body: a bus's or a van's rear wheel sits right at the tail and the
+        # flap ran into the bumper bar (bumper/trim, turn 416). Cut the flap short of the tail.
+        w = tail - z_front
+        if w < 0.012:
+            return
+        z = z_front + w * 0.5
     for side in (-1.0, 1.0):
         x = flank(z, base + radius * 0.5)
         box((side * (x - 0.004), base + radius * 0.55, z), (0.006, h, w), material)
@@ -3495,6 +3707,7 @@ def build_beetle():
 
     # Bumpers: a slim bar at each end, at the height the nose and the tail hang at. Width, thickness and finish
     # come from the per-pixel bumper mask when the sprite has one.
+    beetle_bars = {}
     for z_sign, name in ((-1.0, "front"), (1.0, "rear")):
         end = 0.0 if z_sign < 0 else 1.0
         half_end = max(0.02, half_at(z_of_frac(lerp(0.01, 0.99, end))) * 1.02)
@@ -3506,6 +3719,7 @@ def build_beetle():
             bar_h = clamp(rec["height"] * length, 0.022, max(0.028, body_h * 0.14))
         material = bumper_finish(rec)
         curved_bumper(z_sign, half_end, base + body_h * 0.18, bar_h, 0.022, material)
+        beetle_bars[z_sign] = (base + body_h * 0.18, bar_h)
 
     def flank(z, y):
         end_lift = (abs(z) / (length * 0.5)) ** 3 * body_h * 0.10
@@ -3519,9 +3733,9 @@ def build_beetle():
     # shell with a handle on it.
     add_door_seams(flank, base + body_h * 0.24, belt - body_h * 0.04)
     add_mirrors(flank, z_of_frac(ws_base) + length * 0.02, belt + (window_top - belt) * 0.08)
-    add_plate(length * 0.5, base + body_h * 0.18, face=1.0)
-    add_plate(-length * 0.5, base + body_h * 0.18, face=-1.0)
-    add_exhaust(flank, length * 0.5, side=-1.0)
+    add_plate(length * 0.5, base + body_h * 0.18, face=1.0, clear_above=bar_top(beetle_bars, 1.0))
+    add_plate(-length * 0.5, base + body_h * 0.18, face=-1.0, clear_above=bar_top(beetle_bars, -1.0))
+    add_exhaust(flank, length * 0.5, side=-1.0, bumper=(beetle_bars.get(1.0) or (0.0, 0.0)) + (0.022 * 0.62,))
     add_wheels(radius_scale=1.0, with_liner=True)
     return car_height
 
@@ -4619,6 +4833,7 @@ def build_threebox():
 
     # Bumpers, plates and grille. The bumper's width, height and finish come from the sprite's own bumper mask
     # (tools/carparts.py) when it has one, so a narrow chrome bumper on a wide body stays narrow and chrome.
+    bumper_bars = {}
     for end, z_sign in ((0, -1.0), (1, 1.0)):
         station = 0 if end == 0 else stations_count - 1
         bumper_half = max(0.02, smoothed[station] * TUB_NARROW * 0.99)
@@ -4635,6 +4850,7 @@ def build_threebox():
             # around the tip far wider than the tail itself. The diffuser below wraps the tail instead.
             continue
         curved_bumper(z_sign, bumper_half, bar_y, bar_h, 0.028, material)
+        bumper_bars[z_sign] = (bar_y, bar_h)
         if end == 0:
             add_front_bumper_details(bumper_half, bar_y, bar_h, z_sign, material)
     if shape != "hypercar":
@@ -4643,16 +4859,6 @@ def build_threebox():
         # Where the sprite did measure the lamps (add_lamps laid them on the bonnet/boot where the art draws them) the
         # bar would only be a second set of lamps under the real ones — the same for the grille: the measured outline
         # (parts.grille, the dark/chrome band the top-down art draws across the nose) sits on the bonnet's front lip.
-        def measured_parts(front):
-            parts = sorted([l for l in (PART_INFO.get("lamps") or [])
-                            if bool(l.get("front")) == front and measured_lamp_like(l)],
-                           key=lambda l: -l.get("area", 0))[:2]
-            return any(len(p.get("profile") or []) >= 2 for p in parts)
-
-        if not measured_parts(True):
-            # Back face on the end plane: 10 mm inside the body the box crossed the nose cap (turn 397).
-            box((0.0, base + (belt - base) * 0.30, -(length * 0.5 + 0.006)),
-                (width * 0.26, (belt - base) * 0.14, 0.012), LAMP)
         grec = PART_INFO.get("grille") or {}
         # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
         if len(grec.get("profile") or []) >= 2 and not fastback:
@@ -4663,9 +4869,6 @@ def build_threebox():
         else:
             box((0.0, base + (belt - base) * 0.52, -(length * 0.5 + 0.006)),
                 (width * 0.30, (belt - base) * 0.16, 0.012), TRIM)
-        if not measured_parts(False):
-            box((0.0, base + (belt - base) * 0.26, (length * 0.5 + 0.006)),
-                (width * 0.24, (belt - base) * 0.12, 0.012), LAMP)
     if shape == "hypercar":
         # What the reference render leads with: a front splitter under the nose, a rear diffuser with strakes between
         # twin exhausts, and two fins standing on the tail. All of it at the game's scale — the sprite paints the
@@ -4833,8 +5036,10 @@ def build_threebox():
     if shape != "hypercar":
         # The number plate on the tail face: the one-box, cab and tractor bodies all carry one, and the three-box
         # tail used to have none of its own (its cream bar was the generic lamp box).
-        add_plate(stations_z[-1], base + (belt - base) * 0.26, face=1.0)
-        add_exhaust(tub_flank, stations_z[-1], side=1.0)
+        add_plate(stations_z[-1], base + (belt - base) * 0.26, face=1.0,
+                  clear_above=bar_top(bumper_bars, 1.0))
+        add_exhaust(tub_flank, stations_z[-1], side=1.0,
+                    bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     # The panel gaps down the flanks at every door's two ends, and the wipers resting on the windscreen's rake.
     add_door_seams(tub_flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04,
                    top=tub_wall_top, bottom=tub_wall_bottom)
@@ -5357,7 +5562,7 @@ def build_onebox(bus_style=True):
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
     add_lamps(lamp_y)
-    add_simple_bumpers(car_height, 0.12)
+    bumper_bars = add_simple_bumpers(car_height, 0.12)
 
     if kind != "train":
         if arches:
@@ -5390,15 +5595,21 @@ def build_onebox(bus_style=True):
                     belt + (win_top - belt) * 0.12)
         if kind != "wreck":
             add_side_markers(flank, base + (car_height - base) * 0.32, stations_z[0], stations_z[-1])
-            add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24)
-            add_plate(stations_z[-1], base + (car_height - base) * 0.24, face=1.0)
-            add_exhaust(flank, stations_z[-1], side=1.0)
+            add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24,
+                             clear_above=bar_top(bumper_bars, -1.0))
+            add_plate(stations_z[-1], base + (car_height - base) * 0.24, face=1.0,
+                      clear_above=bar_top(bumper_bars, 1.0))
+            add_exhaust(flank, stations_z[-1], side=1.0,
+                        bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     roof_half_local = max(0.02, max(smoothed) * TUB_NARROW * params["top_scale"])
     if kind == "train":
-        # Wheel sets and couplers instead of rubber tyres.
+        # Wheel sets and couplers instead of rubber tyres. The couplers stand above the bumpers' top edge: at the
+        # old fixed height their stub cut the bumper bar (bumper/trim, turn 416).
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
-        box((0.0, base + car_height * 0.22, -(length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
-        box((0.0, base + car_height * 0.22, (length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
+        cy_f = max(base + car_height * 0.22, bar_top(bumper_bars, -1.0) + 0.032)
+        cy_r = max(base + car_height * 0.22, bar_top(bumper_bars, 1.0) + 0.032)
+        box((0.0, cy_f, -(length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
+        box((0.0, cy_r, (length * 0.5 + 0.03)), (width * 0.22, 0.06, 0.08), TRIM)
     elif kind == "buggy":
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
     else:
@@ -5892,8 +6103,13 @@ def build_cabbox():
         # corner indicators of the Garbage Truck, at row 25 of the nose, sat inside the front tyre's volume).
         return cab_top_at(z) if z <= cab_end else cargo_top
 
+    # The bars go in first so the nose lamps and the grille stand above a tall front bar: the cab-over truck's
+    # lamp domes and grille slab poked through the bar's bulge (bumper/lamp + bumper/trim, turn 416).
+    bumper_bars = add_simple_bumpers(car_height, 0.14)
+    front_bar_top = bar_top(bumper_bars, -1.0)
+    if lamp_y - 0.012 < front_bar_top + 0.004:
+        lamp_y = front_bar_top + 0.022
     add_lamps(lamp_y, size_frac=0.14, surface=body_top_at)
-    add_simple_bumpers(car_height, 0.14)
 
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
@@ -5908,9 +6124,11 @@ def build_cabbox():
     add_mirrors(lambda z, y: mirror_base(flank, z, y), mirror_z,
                 cab_belt + (cab_win_top - cab_belt) * 0.12)
     add_side_markers(flank, lamp_y, stations_z[0], stations_z[-1])
-    add_front_grille(flank, stations_z[0], lamp_y)
-    add_plate(stations_z[-1], base + (car_height - base) * 0.30, face=1.0)
-    add_exhaust(flank, stations_z[-1], side=1.0)
+    add_front_grille(flank, stations_z[0], lamp_y, clear_above=bar_top(bumper_bars, -1.0))
+    add_plate(stations_z[-1], base + (car_height - base) * 0.30, face=1.0,
+              clear_above=bar_top(bumper_bars, 1.0))
+    add_exhaust(flank, stations_z[-1], side=1.0,
+                bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     add_wheels(radius_scale=wheel_scale, with_liner=True, arch=arch_radius)
     if style == "fire":
         # The ladder lies on the body's roof, not over the cab.
