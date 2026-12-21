@@ -538,3 +538,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 403: pause MAP legend as a translucent two-column panel over the map (SA style): widths measured per column, text fitted to the panel, map stays full width, panel takes no map clicks.
 - 403: SA HUD lives/multiplier at 0.9 (bigger), ammo 0.55 and names 0.55, weapon icon 24 px inside the 30 px frame
   (all 28 weapon sprites fit).
+- 404: split post lifted along the screen normal on a chain read off the cabin wall (train cab via `normal_hint`);
+  the crown fades in over height instead of folding the section (the wall polyline the glass reads was a zigzag);
+  canopy/screen columns on the dome's own vertices; carcheck post window +45 mm; 83 rebuilt, carcheck 83/0; fleet
+  crossings 49.3k→36.8k, glass/paint 7.2k→1.6k.

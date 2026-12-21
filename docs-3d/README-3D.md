@@ -2245,7 +2245,11 @@ crossing) and prints the per-car totals and the fleet-wide material-pair totals.
 rows on the wall's own section vertices. The flank every attachment is placed on is the loft's own surface
 (turn 402): `loft()` returns its `used` rings and `loft_surface_half(used, sections, z, y)` reads the bilinear patch,
 so strips, lips, badges, the floor pan, door seams, handles and the wheel seat follow the mesh instead of an
-approximation of it.
+approximation of it. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+`y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
+off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
+glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal
+by the glass offset + the tube radius; `carcheck` allows 45 mm in front of the glass band for it (turn 404).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

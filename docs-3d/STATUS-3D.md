@@ -13190,3 +13190,35 @@ and the rest of the body), and hand the results to the agent for evaluation.
   weapon 2 a 89x47 gun, 19 an 89x24 flamer, 4 the 12x42 molotov).
 - **Verified** in hidden Linux bil runs (API 4601): x5 / x1 clearly readable beside the weapon slot, weapon 2 / 19 / 4
   inside the rounded frame, clean quit (exit 0).
+
+## Turn 404 — the split post rests on the glass; the crown no longer folds the section; canopy columns on the dome
+
+- **`add_windscreen_split` was lifting its tube straight up** (`y + radius * 1.15 - 0.004`) over a chain of 5 formula
+  points. On a raked screen a vertical lift clears the pane by `cos(rake)` only, so the tube went through the glass,
+  and a straight tube between 5 points of the smoothstep rake sagged up to 3 mm under the curve in between: the
+  `glass/paint` class (0.9 k–3.5 k pairs a car). Now each point is lifted along the screen's own normal
+  (perpendicular to the chain in the vertical plane through it) by the glass offset 2.2 mm + the tube radius + a
+  hair; the chain is sampled at the greenhouse's own stations and 12 shares, and its points are read off the cabin's
+  own wall (`cabin_wall_y` = `wall_polyline`/`wall_y_at` of the cabin's rings, the same surface the glass rows sit
+  on) instead of the rake formula. The upright train cab (no rake) passes `normal_hint=(0,0,-1)` with `clear=0.0002`
+  and its points on the pane's front face. `carcheck`: the post's z window now allows 45 mm in front of the glass
+  band (the post stands *on* the pane instead of being centred in it); 83/0, only the Train Cab's `post` cell moves
+  (no → yes).
+- **The crown folded the section.** `rounded_section`'s crown was `y - crown*h*(x/top_w)**2` on every point above
+  the shoulder: for the cabin section `x/top_w` reaches 1.8, so the shoulder dropped ~3.4× the crown — below the
+  flank point beside it. `wall_polyline` (the polyline the glass panels read their rows and columns off) came out as
+  a zigzag: `(0.2102, 0.2489) -> (0.1848, 0.2520) -> (0.1989, 0.2655) -> ...`. Now the lid (`x <= top_w`) drops as x
+  squared and the wall above `y_mid` fades the drop in with height (smoothstep, `y_mid` at least 2.5 crown-h below
+  the top), in both `rounded_section` and `greenhouse_section` (band levels included): the section stays monotonic.
+- **Canopy columns**: `add_canopy_glass_panel` columns were fixed shares (0, 0.2, ... 1) of the pane; a fifth of the
+  arch as a chord dips under the dome by ~2 mm — the Stinger/Schmidt `glass/paint` (183 → 0 on car_046). Columns now
+  include the dome's own vertices. `add_screen_glass_panel` does the same only when the caller passes
+  `wall_columns=True` (the Stinger/Schmidt arch screens): on the beetle's egg dome the wall has a lower flank sharing
+  the same x, and columns taken from it put the panel's edge quad over the paint (car_038 267 → 512); the beetle
+  keeps the fixed shares (car_038 267 → 235 from the post fix alone).
+- Fleet crossings 49 260 → **36 796**: `car_glass/car_paint` 7 157 → 1 560, `car_glass/car_trim` 3 276 → 1 265,
+  `car_chrome/car_paint` 5 807 → 4 584, `car_paint/car_trim` 17 733 → 16 977, `car_paint_door_*`/trim ~1 150 → ~830.
+  Per car: car_000 495 → 313 (glass/paint 56 → 6), car_042 818 → 542 (145 → 0), car_046 502 → 319 (183 → 0),
+  car_038 1 008 → 976 (267 → 235, the beetle rear screen corners still open). 83 models rebuilt, `carcheck 83/0`,
+  overhangs 7/83.
+
