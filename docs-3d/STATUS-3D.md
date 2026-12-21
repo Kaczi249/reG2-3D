@@ -15430,3 +15430,41 @@ global shift (mean abs diff 4.02/4.18/2.49 driven by moving cars, peds and cloud
 the new code is behind `uShadowNearTexel > 0.0`, which is zero in the top-down (`FillFrameValues`: `nearUsable` needs
 `extent > 2·kNearShadowExtent`, the top-down box is 32), and the old 5x5 / 3x3 loops are byte-identical, so the 2D
 picture is unchanged by construction.
+
+## Turn 453 — EXPLOSION EXTRAS in the 3D view: its own soot and shard effect textures, and the BLAST CLOUD shapes
+
+The user: "okej, kontynuuj implementacje, chce aby te efekty też działały w 3D".
+
+- **The 3D view had only stand-ins.** Turn 449 drew the scorch mark in 3D with the renderer's lumpy smoke puff
+  (effect slot 0) and a debris piece with the casing capsule (slot 5); they showed, but as a round smudge and
+  capsules. `Source/3D/models3d_draw.cpp` (the fork's own 3D layer): `kEffectSlots` 6 → 8 and two more procedural
+  effect textures — **slot 6 the soot mark** (a round blot densest in the middle, frayed into 24 angular streaks,
+  clear rim; the quad's tint is the soot colour) and **slot 7 a shard of torn metal** (an irregular five-corner
+  polygon, a darker rim and a lit edge on one side). `port/src/blastextras.cpp`'s 3D branches now add the scorch
+  flat on slot 6 and each debris piece on slot 7 (a billboard while it flies, flat once it lies, an additive
+  orange quad over it while it is hot). (A `& 23` on the streak index was a bitwise mask where a modulo was meant;
+  fixed.)
+- **The blast cloud** (the rat port's `gta2_blast.c`, the P1.6 "cloud shapes"): a pool of 512 billows with the
+  rat's curves per 1/30 s tick — kind 1 the stem (fast up, slowing), 2 the cap (rising a little while its ring
+  rolls outward), 3 the ground ring (rushing out, stopping), 4 the plume, 0 a column billow — placed relative to
+  the blast and leaning with the wind (`kLeanX/kLeanY`). Registry `port_blast_cloud` 0 OFF, 1 COLUMN, 2 MUSHROOM
+  (default), 3 PLUME, 4 RANDOM; 40 % of the blasts raise one (the rat's roll; `REG2_3D_BLASTPLUME=1|0` forces every
+  blast / none, their `GTA2_BLAST_PLUME`). COLUMN: big grey-black billows for 40 ticks; MUSHROOM: the ground ring
+  (12 billows, 2 ticks), a stem billow every tick for 24 ticks up to H = 1.9 blocks and the cap (5 a tick, 5..35,
+  R 0.2 + 0.85·(1−e^(−age/9))); PLUME: 7–10 a tick for 32 ticks, R 0.15 + 1.55·(1−e^(−age/10)). The billows are lit
+  by the fire from below at first (toward orange, the rat's `warm`), soot black to grey as they thin, the stem
+  darkest, the cap lighter, the dust brown-grey. Top-down: our own 64×64 soft puff texture through
+  `port_DrawParticles` slot 5 (`kNumParticleTextures` 5 → 6), a quad per billow in the map's layer loop (z-sorted,
+  hidden by the blocks drawn later like the smoke); 3D: the renderer's smoke billboard (`AddEffect` slot 0,
+  tinted), ~200–350 quads a blast.
+
+**Measured** (hidden run `/tmp/reg2_sa`, 2560×1440): TPP with a blast at the player's feet: the warm cloud
+(orange, `col 0.98 0.48 0.16`) for the first ~1.3 s (about 40 ticks) and then the grey mass over the street (a
+crop of the frame at 1.6 s shows the road through smoke), `cloud 348..358` quads in 3D; the `wreck` test on the
+car at 50.50,95.55 gives the same from the blast's place; styles 3 (PLUME, 352 quads) and 1 (COLUMN, ~20 quads)
+run clean. Scorch in 3D: the soot mark under the player on grass as a dark streaked patch, debris: grey
+five-corner plates lying on the ground. fps 130–157 in TPP (144-bound), 144 in the top-down view with 300+
+cloud quads.
+
+Not done from P1.6: the menu row for `port_blast_cloud` (registry only for now), the per-stage smoke chance of a
+burning car, the neon-sign heuristic and the 32-lights-per-polygon note.

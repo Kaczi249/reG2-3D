@@ -762,3 +762,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   with a smooth ramp in the 3D view, penumbra scaled by sun elevation, moon, distance and (lamps) pool radius,
   0.22 saturation lift of a lamp's shadow strength; top-down keeps its hard-step 5x5/3x3 loops (`core.glsl`
   `ShadowTaps`/`ShadowLampSlot`, `lighting.glsl` `Shade`).
+- 453: EXPLOSION EXTRAS in 3D — `Source/3D/models3d_draw.cpp` effect slots 6 (soot mark) and 7 (metal shard)
+  used by `blastextras.cpp` (the scorch flat on the ground, debris flat once it lies, hot additive), and the BLAST
+  CLOUD (rat's column / mushroom / plume billows, `port_blast_cloud` 0..4 default 2, `REG2_3D_BLASTPLUME=1|0`,
+  2D `port_DrawParticles` slot 5, 3D `AddEffect` slot 0); 130–157 fps TPP.

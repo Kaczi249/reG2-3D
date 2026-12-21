@@ -1875,9 +1875,9 @@ void port_ClipMinimap(const f32* pRect)
 namespace
 {
 // The port's particle textures (port/src/fire_smoke.cpp), by slot.
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 3 and 4 are EXPLOSION EXTRAS' soot marks and debris shards
-// (port/src/blastextras.cpp).
-const s32 kNumParticleTextures = 5;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 3 and 4 are EXPLOSION EXTRAS' soot marks and debris shards,
+// slot 5 its blast cloud billow (port/src/blastextras.cpp).
+const s32 kNumParticleTextures = 6;
 RTexture* gParticleTextures[kNumParticleTextures];
 u32 gParticleVersions[kNumParticleTextures];
 IRenderer* gParticleTexturesOwner;

@@ -94,6 +94,25 @@ s32 DebrisMode()
     return v < 0 ? 0 : (v > 2 ? 2 : v);
 }
 
+// BLAST CLOUD: 0 OFF, 1 COLUMN, 2 MUSHROOM (default), 3 PLUME, 4 RANDOM (one of the three, new for every blast).
+s32 BlastCloudStyle()
+{
+    static s32 sValue;
+    static unsigned sReadAt;
+    const s32 v = CachedSetting("port_blast_cloud", 2, &sValue, &sReadAt);
+    return v < 0 ? 0 : (v > 4 ? 4 : v);
+}
+
+// REG2_3D_BLASTPLUME=1|0: the rat port's GTA2_BLAST_PLUME — every blast raises a cloud / none does (a test).
+s32 ForcePlume()
+{
+    static const s32 sForce = [] {
+        const char* p = getenv("REG2_3D_BLASTPLUME");
+        return p && *p ? (*p == '1' ? 1 : 0) : -1;
+    }();
+    return sForce;
+}
+
 // -------------------------------------------------------------------------------------------------------------------
 // The blasts (for the fog), the scorch marks, the debris and the embers that fly off burning pieces. All on ticks of
 // the game's clock (a paused game holds them still).
@@ -104,12 +123,29 @@ struct Blast
 {
     f32 mX, mY, mZ;
     u32 mBornTick, mId;
+    u8 mPlume; // 0 none, 1 column, 2 mushroom, 3 plume (the rat port's BLAST CLOUD); the kind this blast raises
+    f32 mPAcc; // the column's billows due
 };
 const s32 kMaxBlasts = 16;
 const u32 kBlastTicks = 120; // 4 s, as the rat port keeps them for the fog
 Blast sBlasts[kMaxBlasts];
 s32 sNumBlasts;
 u32 sNextBlastId = 1;
+
+// The blast's cloud (the rat port's gta2_blast.c): a column, a mushroom or a plume of billows that rise from the
+// blast — a stem, a cap rolling outward and a ground ring for the mushroom. Each part moves along a curve from the
+// blast's centre (kind 1 stem, 2 cap, 3 ground ring, 4 plume, 0 a column billow).
+const f32 kLeanX = 0.22f, kLeanY = -0.10f; // the cloud's lean per block of height (the wind)
+struct Puff
+{
+    f32 mX, mY, mZ, mVx, mVy, mVz, mSize0, mSize1, mRot, mSpin, mDark;
+    u32 mBornTick, mLife;
+    u8 mKind;
+    f32 mCx, mCy, mZb, mAng, mR0, mR1, mH;
+};
+const s32 kMaxPuffs = 512;
+Puff sPuffs[kMaxPuffs];
+s32 sNumPuffs;
 
 struct Scorch
 {
@@ -153,7 +189,27 @@ u32 sScorchVersion;
 const s32 kShardCell = 16, kShardW = 256, kShardH = 16, kShardShapes = 8, kDotCell = 8;
 u32 sShardPixels[kShardW * kShardH];
 u32 sShardVersion;
+// The blast cloud's billow: one soft, lumpy round puff (white with alpha), drawn tinted (2D: port_DrawParticles
+// slot 5; 3D: the renderer's smoke texture, slot 0).
+const s32 kPuffTex = 64;
+u32 sPuffPixels[kPuffTex * kPuffTex];
+u32 sPuffVersion;
 bool sTexturesMade;
+
+f32 Noise2(f32 x, f32 y)
+{
+    const s32 ix = static_cast<s32>(floorf(x)), iy = static_cast<s32>(floorf(y));
+    const f32 fx = x - static_cast<f32>(ix), fy = y - static_cast<f32>(iy);
+    const f32 sx = fx * fx * (3.0f - 2.0f * fx), sy = fy * fy * (3.0f - 2.0f * fy);
+    const auto h = [](s32 a, s32 b) {
+        u32 w = static_cast<u32>(a + 64) * 374761393u + static_cast<u32>(b + 64) * 668265263u;
+        w = (w ^ (w >> 13)) * 1274126177u;
+        return static_cast<f32>((w ^ (w >> 16)) & 0xFFFFu) / 65535.0f;
+    };
+    const f32 v0 = h(ix, iy) + (h(ix + 1, iy) - h(ix, iy)) * sx;
+    const f32 v1 = h(ix, iy + 1) + (h(ix + 1, iy + 1) - h(ix, iy + 1)) * sx;
+    return v0 + (v1 - v0) * sy;
+}
 
 u32 Pack(u32 r, u32 g, u32 b, u32 a)
 {
@@ -259,7 +315,22 @@ void MakeTextures()
             sShardPixels[y * kShardW + kDotCell * kShardCell + x] = Pack(255u, 255u, 255u, static_cast<u32>(a * 255.0f + 0.5f));
         }
     }
-    u32 version = 2166136261u, version2 = 2166136261u;
+    // The billow: a round puff with a lumpy rim (the same profile as the renderer's smoke texture, slot 0).
+    memset(sPuffPixels, 0, sizeof(sPuffPixels));
+    for (s32 y = 0; y < kPuffTex; y++)
+    {
+        for (s32 x = 0; x < kPuffTex; x++)
+        {
+            const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kPuffTex) * 2.0f - 1.0f;
+            const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kPuffTex) * 2.0f - 1.0f;
+            const f32 r = sqrtf(nx * nx + ny * ny);
+            const f32 n = 0.55f * Noise2(nx * 2.2f + 3.0f, ny * 2.2f + 7.0f) + 0.45f * Noise2(nx * 4.1f + 11.0f, ny * 4.1f + 2.0f);
+            f32 a = powf(Clamp01(1.0f - r * 0.95f), 1.35f) * (0.45f + 0.75f * n);
+            a *= Clamp01((0.97f - r) * 8.0f);
+            sPuffPixels[y * kPuffTex + x] = Pack(255u, 255u, 255u, static_cast<u32>(Clamp01(a) * 255.0f + 0.5f));
+        }
+    }
+    u32 version = 2166136261u, version2 = 2166136261u, version3 = 2166136261u;
     for (s32 i = 0; i < kScorchW * kScorchH; i++)
     {
         version = (version ^ sScorchPixels[i]) * 16777619u;
@@ -268,8 +339,13 @@ void MakeTextures()
     {
         version2 = (version2 ^ sShardPixels[i]) * 16777619u;
     }
+    for (s32 i = 0; i < kPuffTex * kPuffTex; i++)
+    {
+        version3 = (version3 ^ sPuffPixels[i]) * 16777619u;
+    }
     sScorchVersion = version;
     sShardVersion = version2;
+    sPuffVersion = version3;
 }
 
 // -------------------------------------------------------------------------------------------------------------------
@@ -400,7 +476,18 @@ void AddBlast(f32 x, f32 y, f32 z)
             }
         }
     }
-    sBlasts[k] = {x, y, z, sTicks, sNextBlastId++};
+    sBlasts[k] = {x, y, z, sTicks, sNextBlastId++, 0, 0.0f};
+    // The cloud: 40 % of the blasts raise one (or every one / none with REG2_3D_BLASTPLUME), as the rat port has it.
+    const s32 style = BlastCloudStyle();
+    const s32 force = ForcePlume();
+    if (style > 0 && (force >= 0 ? force == 1 : Rnd() < 0.4f))
+    {
+        sBlasts[k].mPlume = static_cast<u8>(style == 4 ? 1 + static_cast<s32>(Rnd() * 2.999f) : style);
+        if (Debug())
+        {
+            fprintf(stderr, "[blast] cloud style %d at %.2f,%.2f z %.2f\n", sBlasts[k].mPlume, x, y, z);
+        }
+    }
     if (ScorchMarks())
     {
         AddScorch(x, y, z);
@@ -644,9 +731,181 @@ void StepEmber(Ember& p)
     p.mZ += p.mVz;
 }
 
+void PuffAdd(f32 x, f32 y, f32 z, f32 s0, f32 s1, u32 life, f32 dark)
+{
+    if (sNumPuffs >= kMaxPuffs)
+    {
+        return;
+    }
+    Puff& p = sPuffs[sNumPuffs++];
+    memset(&p, 0, sizeof(p));
+    p.mX = x;
+    p.mY = y;
+    p.mZ = z;
+    p.mVx = 0.007f + (Rnd() - 0.5f) * 0.012f; // the wind, as the car fires' smoke
+    p.mVy = -0.005f + (Rnd() - 0.5f) * 0.012f;
+    p.mVz = 0.012f; // rising
+    p.mSize0 = s0;
+    p.mSize1 = s1;
+    p.mRot = Rnd() * kTwoPi;
+    p.mSpin = (Rnd() - 0.5f) * 0.03f;
+    p.mDark = dark;
+    p.mBornTick = sTicks;
+    p.mLife = life;
+    p.mKind = 0;
+}
+
+// A part of the mushroom: kind 1..3, at angle `ang` between radius r0 and r1, h its height above the blast.
+void MushAdd(const Blast& b, u8 kind, f32 ang, f32 r0, f32 r1, f32 h, f32 s0, f32 s1, u32 life)
+{
+    if (sNumPuffs >= kMaxPuffs)
+    {
+        return;
+    }
+    Puff& p = sPuffs[sNumPuffs++];
+    memset(&p, 0, sizeof(p));
+    p.mKind = kind;
+    p.mCx = b.mX;
+    p.mCy = b.mY;
+    p.mZb = b.mZ;
+    p.mAng = ang;
+    p.mR0 = r0;
+    p.mR1 = r1;
+    p.mH = h;
+    p.mSize0 = s0;
+    p.mSize1 = s1;
+    p.mRot = Rnd() * kTwoPi;
+    p.mSpin = (Rnd() - 0.5f) * 0.02f;
+    p.mDark = kind == 1 ? 0.9f : (kind == 2 ? 0.45f : 0.2f); // the stem darkest, the cap lighter, the dust light
+    p.mBornTick = sTicks;
+    p.mLife = life;
+}
+
+// Where a puff is now (age in ticks): x, y, z, and how much the fire still lights it (0..1).
+void PuffPlace(const Puff& p, f32 age, f32* px, f32* py, f32* pz, f32* pWarm)
+{
+    *pWarm = 0.0f;
+    switch (p.mKind)
+    {
+        case 1: // the stem: up fast, slowing (most of the height in the first second and a half)
+            *pz = p.mZb + p.mH * (1.0f - expf(-age / 14.0f));
+            *px = p.mCx + cosf(p.mAng) * p.mR0 + kLeanX * (*pz - p.mZb);
+            *py = p.mCy + sinf(p.mAng) * p.mR0 + kLeanY * (*pz - p.mZb);
+            *pWarm = age < 40.0f ? 1.0f - age / 40.0f : 0.0f;
+            return;
+        case 2: // the cap: rises a little more while its ring rolls outward
+        {
+            const f32 e = 1.0f - expf(-age / 26.0f);
+            const f32 r = p.mR0 + (p.mR1 - p.mR0) * e;
+            *pz = p.mZb + p.mH + 0.6f * (1.0f - expf(-age / 40.0f));
+            *px = p.mCx + cosf(p.mAng) * r + kLeanX * (*pz - p.mZb);
+            *py = p.mCy + sinf(p.mAng) * r + kLeanY * (*pz - p.mZb);
+            *pWarm = age < 50.0f ? (1.0f - age / 50.0f) * (p.mR1 > 0.5f ? 0.8f : 1.0f) : 0.0f;
+            return;
+        }
+        case 4: // the plume: from where it formed a little outward and up, slowing; the core lit by the fire
+        {
+            const f32 e = 1.0f - expf(-age / 30.0f);
+            const f32 r = p.mR0 + (p.mR1 - p.mR0) * e;
+            *pz = p.mZb + p.mH + 0.5f * e;
+            *px = p.mCx + cosf(p.mAng) * r + kLeanX * 0.3f * (*pz - p.mZb);
+            *py = p.mCy + sinf(p.mAng) * r + kLeanY * 0.3f * (*pz - p.mZb);
+            const f32 core = 1.0f - p.mDark; // 1 at the centre
+            *pWarm = age < 35.0f ? (1.0f - age / 35.0f) * core * core : 0.0f;
+            return;
+        }
+        case 3: // the ground ring: rushes out, stops
+        {
+            const f32 r = p.mR0 + (p.mR1 - p.mR0) * (1.0f - expf(-age / 9.0f));
+            *pz = p.mZb + 0.15f;
+            *px = p.mCx + cosf(p.mAng) * r;
+            *py = p.mCy + sinf(p.mAng) * r;
+            return;
+        }
+        default: // a column billow (and the cloud after the blast)
+            *px = p.mX + p.mVx * age;
+            *py = p.mY + p.mVy * age;
+            *pz = p.mZ + p.mVz * age;
+            return;
+    }
+}
+
+// This tick's cloud billows for every blast that raises one (the rat port's numbers per 1/30 s tick).
+void StepClouds()
+{
+    for (s32 i = 0; i < sNumBlasts; i++)
+    {
+        Blast& b = sBlasts[i];
+        if (!b.mPlume)
+        {
+            continue;
+        }
+        const u32 age = sTicks - b.mBornTick;
+        if (b.mPlume == 1)
+        {
+            // COLUMN: big grey-black billows rising from the blast for over a second, slow to go.
+            if (age < 40)
+            {
+                b.mPAcc += 0.45f;
+                while (b.mPAcc >= 1.0f && sNumPuffs < kMaxPuffs)
+                {
+                    b.mPAcc -= 1.0f;
+                    const f32 a = Rnd() * kTwoPi, r = 0.35f * sqrtf(Rnd());
+                    PuffAdd(b.mX + cosf(a) * r, b.mY + sinf(a) * r, b.mZ + 0.5f, 0.8f, 2.6f + 0.9f * Rnd(),
+                            160u + static_cast<u32>(80.0f * Rnd()), 0.6f + 0.4f * Rnd());
+                    sPuffs[sNumPuffs - 1].mVz = 0.03f + 0.02f * Rnd();
+                }
+            }
+        }
+        else if (b.mPlume == 2)
+        {
+            // MUSHROOM: the ground ring, the stem, and the cap that starts in the middle and grows outward.
+            const f32 H = 1.9f;
+            if (age < 2)
+            {
+                for (s32 k = 0; k < 12; k++)
+                {
+                    const f32 a = static_cast<f32>(age * 12 + k) * (kTwoPi / 24.0f) + 0.1f * Rnd();
+                    MushAdd(b, 3, a, 0.25f, 1.4f + 0.4f * Rnd(), 0.0f, 0.3f, 0.65f + 0.15f * Rnd(),
+                            70u + static_cast<u32>(25.0f * Rnd()));
+                }
+            }
+            if (age < 24) // the stem: a billow every tick, each to its own height
+            {
+                MushAdd(b, 1, Rnd() * kTwoPi, 0.08f * Rnd(), 0.0f,
+                        H * (0.15f + 0.85f * static_cast<f32>(age) / 24.0f), 0.3f, 0.55f + 0.15f * Rnd(),
+                        170u + static_cast<u32>(60.0f * Rnd()));
+            }
+            if (age >= 5 && age < 35) // the cap: from the middle out, filling the disc as it grows
+            {
+                const f32 R = 0.2f + 0.85f * (1.0f - expf(-static_cast<f32>(age - 5) / 9.0f));
+                for (s32 k = 0; k < 5 && sNumPuffs < kMaxPuffs; k++)
+                {
+                    MushAdd(b, 2, Rnd() * kTwoPi, 0.0f, R * sqrtf(Rnd()), H + 0.15f * Rnd(), 0.45f,
+                            0.85f + 0.25f * Rnd(), 200u + static_cast<u32>(70.0f * Rnd()));
+                }
+            }
+        }
+        else if (b.mPlume == 3 && age < 32)
+        {
+            // PLUME: one dark round cloud out from the middle, its edge fast then slow.
+            const f32 R = 0.15f + 1.55f * (1.0f - expf(-static_cast<f32>(age) / 10.0f));
+            const s32 n = age < 4 ? 10 : 7;
+            for (s32 k = 0; k < n && sNumPuffs < kMaxPuffs; k++)
+            {
+                const f32 rr = R * sqrtf(Rnd());
+                MushAdd(b, 4, Rnd() * kTwoPi, rr, rr * 1.12f + 0.08f, 0.8f, 0.45f, 0.8f + 0.25f * Rnd(),
+                        190u + static_cast<u32>(80.0f * Rnd()));
+                sPuffs[sNumPuffs - 1].mDark = rr / 1.7f; // how far out, 0 the core .. 1 the edge
+            }
+        }
+    }
+}
+
 void Step()
 {
     sTicks++;
+    StepClouds();
     for (s32 i = 0; i < sNumPieces; i++)
     {
         Piece& p = sPieces[i];
@@ -702,6 +961,15 @@ void Prune()
         }
     }
     sNumBlasts = kept;
+    kept = 0;
+    for (s32 i = 0; i < sNumPuffs; i++)
+    {
+        if (sTicks - sPuffs[i].mBornTick < sPuffs[i].mLife)
+        {
+            sPuffs[kept++] = sPuffs[i];
+        }
+    }
+    sNumPuffs = kept;
     kept = 0;
     for (s32 i = 0; i < sNumScorch; i++)
     {
@@ -770,6 +1038,9 @@ s32 sHotStart[9];
 f32 sEmberCorners[kMaxEmbers * 28];
 u32 sEmberColours[kMaxEmbers];
 s32 sEmberStart[9];
+f32 sCloudCorners[kMaxPuffs * 28];
+u32 sCloudColours[kMaxPuffs];
+s32 sCloudStart[9];
 
 // pStart[layer] .. pStart[layer + 1] are that layer's quads, for quads given by layer in ascending order.
 void MarkLayers(s32* pStart, const s32* pLayers, s32 count)
@@ -839,9 +1110,11 @@ void Build()
         if (sIn3D)
         {
 #if defined(GTA2_PORT_SDL)
-            // The renderer's own lumpy smoke quad laid flat, soot brown; it is depth tested like any effect quad.
+            // The renderer's soot-mark texture (slot 6, its profile the same as the 2D mark's) laid flat on the
+            // ground, soot brown; depth tested like any effect quad.
             const f32 col[4] = {0.10f, 0.085f, 0.07f, alpha};
-            PortModels3DDraw::AddEffect(0, s.mX, s.mY, s.mZ + 0.02f, 2.0f * s.mRadius, 2.0f * s.mRadius, angle, col, false, true);
+            PortModels3DDraw::AddEffect(6, s.mX, s.mY, s.mZ + 0.02f, 2.0f * s.mRadius, 2.0f * s.mRadius, angle, col, false,
+                                        true);
 #endif
             continue;
         }
@@ -877,17 +1150,16 @@ void Build()
         if (sIn3D)
         {
 #if defined(GTA2_PORT_SDL)
-            // A small casing-shaped billboard in the piece's own colour (the renderer's slot 5), laid flat once it
-            // lies; a glowing piece gets an additive orange quad over it.
+            // A shard of torn metal (the renderer's slot 7) in the piece's own colour — a billboard while it flies,
+            // laid flat once it lies on the ground; a glowing piece gets an additive orange quad over it.
+            const f32 size = p.mSize * 1.5f;
             const f32 col[4] = {static_cast<f32>(p.mRgb & 0xFF) / 255.0f, static_cast<f32>((p.mRgb >> 8) & 0xFF) / 255.0f,
                                 static_cast<f32>((p.mRgb >> 16) & 0xFF) / 255.0f, alpha};
-            PortModels3DDraw::AddEffect(5, p.mX, p.mY, p.mZ + 0.02f, p.mSize * 1.5f, p.mSize * 1.1f, p.mRot, col, false,
-                                        p.mLandedTick != 0);
+            PortModels3DDraw::AddEffect(7, p.mX, p.mY, p.mZ + 0.02f, size, size, p.mRot, col, false, p.mLandedTick != 0);
             if (p.mHot > 0.0f)
             {
                 const f32 hot[4] = {1.0f, 0.42f, 0.12f, Clamp01(p.mHot)};
-                PortModels3DDraw::AddEffect(5, p.mX, p.mY, p.mZ + 0.02f, p.mSize * 1.5f, p.mSize * 1.1f, p.mRot, hot, true,
-                                            p.mLandedTick != 0);
+                PortModels3DDraw::AddEffect(7, p.mX, p.mY, p.mZ + 0.02f, size, size, p.mRot, hot, true, p.mLandedTick != 0);
             }
 #endif
             continue;
@@ -964,15 +1236,116 @@ void Build()
         }
     }
     MarkLayers(sEmberStart, emberLayers, emberN);
+
+    // --- the blast cloud: the column, the mushroom (stem, cap, ground ring) or the plume, lowest first -----------
+    s32 cloudN = 0, cloud3D = 0;
+    s32 cloudLayers[kMaxPuffs];
+    if (sNumPuffs > 0)
+    {
+        static f32 sPZ[kMaxPuffs];
+        static s32 sPOrder[kMaxPuffs];
+        for (s32 i = 0; i < sNumPuffs; i++)
+        {
+            f32 x, y, z, warm;
+            PuffPlace(sPuffs[i], static_cast<f32>(sTicks - sPuffs[i].mBornTick), &x, &y, &z, &warm);
+            sPZ[i] = z;
+            s32 j = i;
+            while (j > 0 && sPZ[sPOrder[j - 1]] > sPZ[i])
+            {
+                sPOrder[j] = sPOrder[j - 1];
+                j--;
+            }
+            sPOrder[j] = i;
+        }
+        for (s32 o = 0; o < sNumPuffs; o++)
+        {
+            const Puff& p = sPuffs[sPOrder[o]];
+            const f32 age = static_cast<f32>(sTicks - p.mBornTick);
+            const f32 a = age / static_cast<f32>(p.mLife);
+            f32 x, y, z, warm;
+            PuffPlace(p, age, &x, &y, &z, &warm);
+            const f32 size = p.mSize0 + (p.mSize1 - p.mSize0) * sqrtf(a);
+            f32 dens;
+            if (p.mKind == 0)
+            {
+                dens = (a < 0.1f ? a / 0.1f : 1.0f) * (1.0f - a) * (1.0f - a) * 0.7f;
+            }
+            else
+            {
+                // In over half a second (the fireball shows through), thick, then thinning late; faint each, many
+                // overlap so the mass comes from their number.
+                const f32 in = age < 15.0f ? age / 15.0f : 1.0f;
+                dens = in * (a < 0.55f ? 1.0f : (1.0f - a) / 0.45f) *
+                       (p.mKind == 4 ? 0.30f : (p.mKind == 3 ? 0.22f : (p.mKind == 2 ? 0.38f : 0.42f)));
+            }
+            if (dens < 0.004f)
+            {
+                continue;
+            }
+            // Soot black at first, greyer as it thins; the stem darkest, the cap lighter, the dust brown-grey.
+            f32 g = (30.0f + 60.0f * a) * (1.1f - 0.3f * p.mDark);
+            if (p.mKind == 1)
+            {
+                g = 45.0f + 55.0f * a;
+            }
+            else if (p.mKind == 2)
+            {
+                g = 75.0f + 60.0f * a;
+            }
+            else if (p.mKind == 3)
+            {
+                g = 105.0f + 40.0f * a;
+            }
+            else if (p.mKind == 4)
+            {
+                g = 22.0f + 50.0f * a + 18.0f * p.mDark;
+            }
+            f32 r = g, gg = g, bb = g - 4.0f;
+            if (p.mKind == 3)
+            {
+                r = g + 10.0f;
+                bb = g - 14.0f;
+            }
+            if (warm > 0.0f)
+            {
+                // Lit by the fire from below: toward a glowing orange.
+                r += (255.0f - r) * warm;
+                gg += (125.0f - gg) * warm;
+                bb += (40.0f - bb) * warm;
+            }
+            r = r < 4.0f ? 4.0f : (r > 255.0f ? 255.0f : r);
+            gg = gg < 4.0f ? 4.0f : (gg > 255.0f ? 255.0f : gg);
+            bb = bb < 4.0f ? 4.0f : (bb > 255.0f ? 255.0f : bb);
+            const f32 angle = p.mRot + p.mSpin * age;
+            if (sIn3D)
+            {
+#if defined(GTA2_PORT_SDL)
+                // The renderer's smoke texture (slot 0), a billboard, tinted by the cloud's colour.
+                const f32 col[4] = {r * (1.0f / 255.0f), gg * (1.0f / 255.0f), bb * (1.0f / 255.0f), Clamp01(dens)};
+                PortModels3DDraw::AddEffect(0, x, y, z, size, size, angle, col, false);
+                cloud3D++;
+#endif
+                continue;
+            }
+            if (GroundQuad(&sCloudCorners[cloudN * 28], x, y, z, size * 0.5f, angle, 0.0f, 0.0f, 1.0f, 1.0f))
+            {
+                sCloudColours[cloudN] = static_cast<u32>(Clamp01(dens) * 255.0f) << 24 |
+                                        (static_cast<u32>(r) << 16) | (static_cast<u32>(gg) << 8) | static_cast<u32>(bb);
+                cloudLayers[cloudN++] = LayerOf(z);
+            }
+        }
+    }
+    MarkLayers(sCloudStart, cloudLayers, cloudN);
+
     if (Debug())
     {
         static s32 sLogged;
-        const s32 total = scorchN + pieceN + hotN + emberN;
+        const s32 total = scorchN + pieceN + hotN + emberN + cloudN + cloud3D;
         if (total != sLogged)
         {
             sLogged = total;
-            fprintf(stderr, "[blast] quads: scorch %d, pieces %d, hot %d, embers %d (%s)\n", scorchN, pieceN, hotN,
-                    emberN, sIn3D ? "3D" : "2D");
+            fprintf(stderr, "[blast] quads: scorch %d, pieces %d, hot %d, embers %d, cloud %d (%s)\n", scorchN, pieceN,
+                    hotN, emberN, cloudN + cloud3D, sIn3D ? "3D" : "2D");
         }
     }
 }
@@ -1087,8 +1460,8 @@ void Update()
         static s32 sDbgFrames;
         if ((sDbgFrames++ % 600) == 0)
         {
-            fprintf(stderr, "[blast] state: scorch %d piece %d ember %d blast %d tick %u frame %u\n", sNumScorch, sNumPieces,
-                    sNumEmbers, sNumBlasts, sTicks, sFrame);
+            fprintf(stderr, "[blast] state: scorch %d piece %d ember %d blast %d puff %d tick %u frame %u\n", sNumScorch,
+                    sNumPieces, sNumEmbers, sNumBlasts, sNumPuffs, sTicks, sFrame);
         }
     }
     TrackBlasts();
@@ -1107,7 +1480,7 @@ void Update()
 void Reset()
 {
     sTicks = 0;
-    sNumBlasts = sNumScorch = sNumPieces = sNumEmbers = 0;
+    sNumBlasts = sNumScorch = sNumPieces = sNumEmbers = sNumPuffs = 0;
     sNextBlastId = 1;
     sLastSeconds = -1.0;
     sAcc = 0.0;
@@ -1157,6 +1530,12 @@ void DrawLayer(s32 layer)
     {
         port_DrawParticles(4, kShardW, kShardH, sShardPixels, sShardVersion, &sEmberCorners[sEmberStart[layer] * 28],
                            &sEmberColours[sEmberStart[layer]], embers, true);
+    }
+    const s32 clouds = sCloudStart[layer + 1] - sCloudStart[layer];
+    if (clouds)
+    {
+        port_DrawParticles(5, kPuffTex, kPuffTex, sPuffPixels, sPuffVersion, &sCloudCorners[sCloudStart[layer] * 28],
+                           &sCloudColours[sCloudStart[layer]], clouds, false);
     }
 #else
     (void)layer;

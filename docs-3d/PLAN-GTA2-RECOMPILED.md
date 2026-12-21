@@ -171,9 +171,13 @@ files.
   OFF / FEW / MANY (car paint sampled from its own sprite palette, shards + embers, bouncing and lying 30 s; the
   casing billboard in 3D), and the blasts / fires in the fog (`PortFireSmoke::Haze`, blasts push the weather's
   wisps and light them orange, fires light and thin them). Settings are registry keys (`port_scorch_marks`,
-  `port_debris`) for now — the menu rows wait for the ADVANCED page's own edit to settle. Not done: the blast
-  cloud shapes (mushroom / plume / column / random), the per-stage smoke chance of a burning car, the neon-sign
-  heuristic and the 32-lights-per-polygon note.
+  `port_debris`) for now — the menu rows wait for the ADVANCED page's own edit to settle.
+  **Turn 453:** the 3D view got its own effect textures (`Source/3D/models3d_draw.cpp` slots 6 soot and 7 shard,
+  replacing the smoke-puff and casing stand-ins) and the BLAST CLOUD shapes arrived: COLUMN / MUSHROOM / PLUME /
+  RANDOM billows ported from `gta2_blast.c` (`port_blast_cloud`, default MUSHROOM; `REG2_3D_BLASTPLUME=1|0`), drawn
+  through `port_DrawParticles` slot 5 in top-down and the renderer's smoke billboard (`AddEffect` slot 0) in 3D.
+  Still not done: the per-stage smoke chance of a burning car, the neon-sign heuristic, the 32-lights-per-polygon
+  note, the menu rows for the three registry keys.
 
 ### P2 — medium / large features
 
