@@ -73,6 +73,7 @@ const s16 kMoneyDigits = 158;
 const f32 kClockScale = 0.75f;
 const f32 kClockRight = 484.0f;
 const f32 kClockY = 14.0f;
+// reG2-3D: HUD STYLE NEW's clock position in the top right corner.
 const f32 kClockSaRight = 632.0f;
 const f32 kClockSaY = 15.0f;
 const s32 kClockSlots = 5;
@@ -84,6 +85,7 @@ s16 sClockSlot;
 void DrawGlyph(s32 slot, s32 row, s32 width, s32 height, f32 x, f32 y, f32 screenRight, f32 rightLayout)
 {
     STexture* pTexture = gTextureCache_15D8->GetDigitTexture(sClockSlot + slot, row, height);
+    // reG2-3D: anchored to the group's right edge.
     const Fix16 screenX = Fix16(screenRight - (rightLayout - x) * gViewCamera->mUiScale.ToFloat());
     DrawTexture(pTexture, screenX, UI_Y(Fix16(y)), width, height, Ang16(0), gViewCamera->mUiScale * Fix16(kClockScale), 0, 0);
 }
@@ -215,10 +217,12 @@ void DrawClock()
         if (i == 2)
         {
             const s32 row = 10 * h + (h - dot) / 2;
+            // reG2-3D: HUD STYLE NEW's clock position.
             DrawGlyph(4, row, dot, dot, x + k * dot, clockY - k * dot, screenRight, rightLayout);
             DrawGlyph(4, row, dot, dot, x + k * dot, clockY + k * dot, screenRight, rightLayout);
             x += k * 2 * dot;
         }
+        // reG2-3D: HUD STYLE NEW's clock position.
         DrawGlyph(i, ('9' + 1 - '0' - digits[i]) * h, w, h, x + k * w / 2, clockY, screenRight, rightLayout);
         x += k * w;
     }

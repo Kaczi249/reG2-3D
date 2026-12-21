@@ -84,12 +84,14 @@ const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin,
-                               kMinimapOnly};
+                               kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
+                               // reG2-3D: HUD STYLE in the HUD group.
+                               kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page

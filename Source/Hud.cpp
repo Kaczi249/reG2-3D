@@ -3591,11 +3591,13 @@ void Hud::DrawGui()
 #endif
         mUnderRoofArrowMarker.Draw();
         mPlayerNames.DrawPlayerNames();
+        // reG2-3D: with HUD STYLE NEW the new HUD draws the wanted level.
         if (!saHud)
         {
             mWantedLevel.DrawWantedLevel();
         }
         mGangRespectBars.DrawGangRespectBars();
+        // reG2-3D: with HUD STYLE NEW the new HUD draws health, the zone and the car name.
         if (!saHud)
         {
             mHealth.DrawHealth();
