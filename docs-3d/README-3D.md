@@ -864,13 +864,23 @@ joint leaves it in place, so the shoulder and the swinging arm never open a gap 
 arms) read as a second puff and split from the arm ball when the arm swung, and the sleeve's top ring (0.0128·girth)
 now matches the ball so the deltoid blends into the sleeve.
 
+**Lips (turn 415).** A loft's `depth` squashes the section across the path and `width` front to back, so the
+turn-414 lips (`depth=0.34`) were two 0.8 mm tall ridges standing 1.2 mm off the face, and their column paths stayed
+4.8 mm apart all the way out: the upper and lower lip never touched and the mouth corners were an open gap. Now each
+lip's path climbs/falls to the seam line at the corners (`seam_y + dy·(1 - t**1.8)`, `seam_y = -0.0182`, upper
+`dy +0.0015`, lower `-0.0016`), the radius is the lip's own height (upper `0.048 s`, lower `0.056 s`) with
+`width=0.55` giving only the protrusion, so the two tubes touch along the whole seam and meet in a corner; the seam is
+one tube in the crease. The seam is **per face shape** — `ped_seam_f0..2` (the renderer's `FaceShape` filters the
+`_f<N>` suffix, `modelsheet` colours it `ped_seam`) — because the shared `ped_hair` seam of all three shapes left the
+widest shape's seam sticking out past the narrower shape's lip corners as a dark whisker.
+
 **Faces, hair and the silhouette (turn 414).** The "cross-eyed" face was the socket, not the eye: the skull's
 ellipse curves forward towards the nose, so an eye set into a Gaussian/curved recess had its inner half buried in
 skin and the pupil read as looking inwards. `sculpt_offset` now cuts a **flat-bottomed orbital recess** (an `orbit`
 term cancels the ellipse's own forward curve across the eye, wide towards the nose), and the eye is a narrow almond
 lens (`0.172 × 0.082 × 0.050 s`) with an iris of `0.076 s` and a `0.037 s` pupil, so white shows on both sides of
-the iris at every yaw. Lips are seven columns (`lip_loft`, upper `0.118·mouth_w`, lower `0.134·mouth_w`) with a
-`0.028·mouth_w` seam; brows sit level (`0.0104 / 0.0124 / 0.0098` above the head joint). Hair: the nine styles are
+the iris at every yaw. Lips are seven columns (`lip_loft`; joined at the corners since turn 415, below); brows sit
+level (`0.0104 / 0.0124 / 0.0098` above the head joint). Hair: the nine styles are
 built by `hair_cap()` from `hairline(front, temple, side, nape)` — one hairline height per angle column, so no cut
 has the old V (high at the centre, low at the temples) — and the mohawk by `hair_crest()`, a fin that tapers to a
 ridge on shared vertices. Full-beard sideburns run up to `+0.0005` so no skin strip shows under the hair. Body:
@@ -2497,7 +2507,7 @@ cuffs, rolled-up trouser legs, soles. Hair is a `hood()` over the skull cross-se
 open on one side).
 
 **Three face shapes (turn 152)**: the model carries three heads differing in **jaw, chin, nose and lips** —
-`ped_skin_f0..2` + `ped_lip_f0..2` (0 base, 1 square jaw/flat chin/wider and shorter nose, 2 long
+`ped_skin_f0..2` + `ped_lip_f0..2` + `ped_seam_f0..2` (0 base, 1 square jaw/flat chin/wider and shorter nose, 2 long
 narrow face/longer chin/longer narrower nose). The skull from the hairline (`-0.012`) up is **shared** across
 all three, so the 9 hairstyles and 4 beards fit each of them: `hair_ring()` takes `skull_at_widest(y)` (the widest
 of the three), so the hair does not enter the square jaw. Eyes, brows and ears are shared too. Renderer: `FaceShape()`

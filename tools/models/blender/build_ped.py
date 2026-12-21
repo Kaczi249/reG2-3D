@@ -36,6 +36,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
              "ped_lip", "ped_iris", "ped_buckle", "ped_sole"] + ["ped_hair_%d" % i for i in range(9)] + \
             ["ped_beard_%d" % i for i in range(4)] + \
             ["ped_skin_f%d" % i for i in range(3)] + ["ped_lip_f%d" % i for i in range(3)] + \
+            ["ped_seam_f%d" % i for i in range(3)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
              "ped_shoes_boot", "ped_pants_pocket"]
@@ -78,7 +79,8 @@ MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_shoes_boot": (0.09, 0.09, 0.10),
                  "ped_pants_pocket": (0.17, 0.18, 0.20),
                  **{"ped_hair_%d" % i: (0.16, 0.11, 0.08) for i in range(9)},
-                 **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)}}
+                 **{"ped_beard_%d" % i: (0.16, 0.11, 0.08) for i in range(4)},
+                 **{"ped_seam_f%d" % i: (0.16, 0.11, 0.08) for i in range(3)}}
 
 rest = spec["rest_pose"]
 parents = spec.get("parents", {})
@@ -661,6 +663,7 @@ def build_face(shape, index):
     which is how the renderer draws the shape an instance was given and leaves the other two out."""
     skin = MATERIALS.index("ped_skin_f%d" % index)
     lip = MATERIALS.index("ped_lip_f%d" % index)
+    seam = MATERIALS.index("ped_seam_f%d" % index)
     rings, nose, nose_w, nostril, mouth_w = shape
     table = rings + CRANIUM
     head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in table], skin, "Head")
@@ -679,27 +682,31 @@ def build_face(shape, index):
         sphere((side * nostril[0] * s, h0 + nostril[1], nostril[2] * s), 0.030 * s, lip, "Head", rings=3,
                sides=8, scale=(1.0, 0.55, 0.85))
 
-    # The mouth: two curved lips over a thin dark seam, seven columns following the sculpted muzzle so the corners
-    # taper away onto it. The lips are half the height of the first version and sit flush with the face (the loft's
-    # own radius gives the only protrusion): a thick proud lip read as a duck bill and cast a hard shadow over the
-    # chin. The upper lip dips at the cupid's bow, the lower is fuller in the middle, the seam is set a hair into
-    # the skin so it reads as the line between them rather than a bar laid on top.
-    def lip_loft(y_rel, peak, factors, inset, depth, bow=0.0):
-        xs = [-1.0, -0.72, -0.38, 0.0, 0.38, 0.72, 1.0]
-        pts = []
-        for x, k in zip(xs, factors):
-            y = y_rel
-            if bow:
-                y -= bow * (1.0 - min(1.0, abs(x) / 0.6))
-            pts.append((at_face(x * mouth_w, y, inset), peak * k * s))
-        loft(pts, lip, "Head", sides=10, depth=depth, cap=False)
+    # The mouth: two lips that meet at the corners over a dark seam. A loft's `depth` squashes the cross-section
+    # across the path and `width` front to back, so the first version's `depth=0.34` made two 0.8 mm tall ridges
+    # standing 1.2 mm off the face, and their paths stayed 4.8 mm apart all the way out — the lips never touched and
+    # the corners of the mouth were an open gap. Now each lip's path climbs/falls to the seam line at the corners
+    # (`dy * (1 - t**1.8)`), the radius is the lip's height with `width=0.55` giving only the protrusion, so the two
+    # tubes touch along the whole seam and meet in a corner, and the seam tube sits a hair proud of the crease.
+    lip_columns = (-1.0, -0.74, -0.40, 0.0, 0.40, 0.74, 1.0)
+    seam_y = -0.0182
 
-    lip_loft(-0.0160, 0.118 * mouth_w, (0.15, 0.70, 0.95, 0.84, 0.95, 0.70, 0.15), 0.0, 0.34, bow=0.0005)
-    lip_loft(-0.0208, 0.134 * mouth_w, (0.12, 0.68, 0.98, 1.05, 0.98, 0.68, 0.12), 0.0, 0.34)
-    seam_xs = [-0.94, -0.70, -0.36, 0.0, 0.36, 0.70, 0.94]
-    seam_f = (0.10, 0.70, 0.92, 1.0, 0.92, 0.70, 0.10)
-    loft([(at_face(x * mouth_w, -0.0184, -0.0006), 0.028 * mouth_w * k * s) for x, k in zip(seam_xs, seam_f)],
-         HAIR, "Head", sides=6, depth=0.70, cap=False)
+    def lip_loft(dy, height, factors, bow=0.0):
+        pts = []
+        for x, k in zip(lip_columns, factors):
+            t = abs(x)
+            y = seam_y + dy * (1.0 - t ** 1.8)
+            if bow:
+                y -= bow * (1.0 - min(1.0, t / 0.6))
+            pts.append((at_face(x * mouth_w, y, 0.0002), height * k * s))
+        loft(pts, lip, "Head", sides=10, width=0.55, depth=1.0, cap=False)
+
+    lip_loft(+0.0015, 0.048, (0.30, 0.82, 1.00, 0.92, 1.00, 0.82, 0.30), bow=0.0002)   # the upper lip, cupid's bow
+    lip_loft(-0.0016, 0.056, (0.30, 0.82, 1.00, 1.08, 1.00, 0.82, 0.30))                 # the lower, fuller in front
+    seam_xs = (-0.92, -0.70, -0.38, 0.0, 0.38, 0.70, 0.92)
+    seam_f = (0.30, 0.80, 0.95, 1.0, 0.95, 0.80, 0.30)
+    loft([(at_face(x * mouth_w, seam_y, 0.0004), 0.020 * k * s) for x, k in zip(seam_xs, seam_f)],
+         seam, "Head", sides=6, width=0.90, depth=1.0, cap=False)
 
 
 for shape_index, shape in enumerate(FACE_SHAPES):

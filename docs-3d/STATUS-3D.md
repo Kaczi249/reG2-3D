@@ -13798,3 +13798,28 @@ lamp_rear/paint 458 → 423, glass/paint 1 155 → 1 155 (the wider screens firs
 it), lamp/paint 464 → 483 (+19), paint_door/trim 213 → 213. Single cars: car_036 938 → 896, car_001 184 → 150,
 car_042 260 → 232, car_013 68 → 54, car_048 224 → 210, car_070 135 → 123, car_005 229 → 199, car_040 36 → 50
 (+14), car_028 138 → 157 (+19), car_039 185 → 191 (+6).
+
+## Turn 415 — the lips meet at the corners (seam per face shape)
+
+Report: fix the lips on the mouth — they should connect. Two causes, both in `build_ped.py`.
+
+- **The lips never touched.** `loft()` scales the section across the path by `depth` and front-to-back by `width`,
+  so the turn-414 lips (`depth=0.34`, `width=1.0`, radius `0.118–0.134·mouth_w·s`) were **0.8 mm tall ridges
+  standing 1.2 mm off the face**, and their seven columns stayed 4.8 mm apart at every x: upper lip centre y
+  -0.0160, lower -0.0208 (metres), vertical half-heights 0.42 / 0.47 mm — a ~4 mm gap, covered only by a 0.6 mm
+  seam tube, so the corners of the mouth were an open gap with skin showing between the lips. Now `lip_loft(dy,
+  height, factors)` puts each lip's path on `seam_y + dy·(1 - t**1.8)` (`seam_y = -0.0182`, upper `dy = +0.0015`,
+  lower `-0.0016`), so both paths climb/fall to the seam line at the mouth corners (|x| = `mouth_w`), the radius is
+  the lip's height (upper `0.048 s`, lower `0.056 s`) and `width=0.55` gives the protrusion (≈0.8–0.9 mm). The lips
+  now touch along the seam and meet in a corner; the seam tube (radius `0.020 s`) lies in the crease, a hair proud.
+- **The seam of the wrong face shape stuck out (the dark whiskers).** The seam was built in the shared `ped_hair`
+  material, which the renderer draws for every face shape, so each model carried three seams — the widest shape's
+  (`mouth_w` 0.40) ran 1.7 mm past the narrow shape's (0.29) lip corners. The seam is now its own per-shape material
+  `ped_seam_f0..2` (base colour 0.16, 0.11, 0.08; the renderer's `FaceShape()` already filters the `_f<N>` suffix,
+  `PedSlot()` leaves it at its own colour, `tools/models/modelsheet.py` maps `ped_seam` for previews); the mouth
+  corners are clean on all three shapes.
+- **Measured.** Ped GLBs 10522 tris (unchanged: the seam moved material, not geometry), 42 materials per ped
+  (39 + 3 seams), 0 degenerate, 0 inverted; `pedpose` mouth close-ups on faces 0/1/2 — the lips meet in a closed
+  line, the seam runs the full width inside the lip colour; faces with moustache and full beard unchanged. Hidden
+  Linux run (API 4617, `TESTMODEL=158 TESTPED=25 TESTDIST=1.0`): `[models3d] 103 models, 591759 triangles, 0 failed`,
+  clean quit.
