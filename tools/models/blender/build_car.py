@@ -1552,30 +1552,35 @@ def loft_surface_half(used, sections, z, y):
         u = (z - used[i0][0]) / max(1e-9, used[i1][0] - used[i0][0])
     s0, s1 = sections[i0], sections[i1]
     k_max = min(len(s0), len(s1))
-    last_x = None
+    seg = []
     for k in range(k_max - 1):
         x0a, y0a = s0[k][0]
         x0b, y0b = s0[k + 1][0]
         x1a, y1a = s1[k][0]
         x1b, y1b = s1[k + 1][0]
-        if (x0a < -1e-9 and x0b < -1e-9) or (x1a < -1e-9 and x1b < -1e-9):
+        # the right-hand wall only: the left side and the floor points close the ring back below
+        if x0a < -1e-9 or x0b < -1e-9 or x1a < -1e-9 or x1b < -1e-9:
             continue
-        ya = y0a + (y1a - y0a) * u
-        yb = y0b + (y1b - y0b) * u
-        hi = max(ya, yb)
-        if y > hi + 1e-6:
-            # the right-hand wall continues above this segment
-            last_x = x0b + (x1b - x0b) * u
-            continue
-        xa = x0a + (x1a - x0a) * u
-        xb = x0b + (x1b - x0b) * u
-        if abs(yb - ya) < 1e-9:
-            return max(0.0, xa)
-        t = (y - ya) / (yb - ya)
-        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-        return max(0.0, xa + (xb - xa) * t)
-    if last_x is not None:
-        return max(0.0, last_x)
+        seg.append((y0a + (y1a - y0a) * u, y0b + (y1b - y0b) * u,
+                    x0a + (x1a - x0a) * u, x0b + (x1b - x0b) * u))
+    for ya, yb, xa, xb in seg:
+        lo, hi = (ya, yb) if ya <= yb else (yb, ya)
+        if lo - 1e-9 <= y <= hi + 1e-9:
+            if abs(yb - ya) < 1e-9:
+                return max(0.0, max(xa, xb))
+            t = (y - ya) / (yb - ya)
+            t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+            return max(0.0, xa + (xb - xa) * t)
+    # above or below the wall's own extent: the nearest wall point (before, the topmost segment's end or, worse, the
+    # ring's widest point — a query just over the crowned lid's edge was answered by a far wider x, turn 406)
+    best = None
+    for ya, yb, xa, xb in seg:
+        for yy, xx in ((ya, xa), (yb, xb)):
+            d = abs(yy - y)
+            if best is None or d < best[0]:
+                best = (d, xx)
+    if best is not None:
+        return max(0.0, best[1])
     return max(abs(q[0][0]) for q in s0) if s0 else 0.02
 
 
@@ -2733,7 +2738,7 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank):
         if ar <= 0.02:
             continue
         radii = (ar + 0.0005, ar + flare * 0.46, ar + flare)
-        offs = (offset * 0.35, offset * 2.4, offset * 0.9)
+        offs = (offset * 0.9, offset * 3.2, offset * 1.6)
         bands = (TRIM, material)
         for side in (-1.0, 1.0):
             for k in range(segments):
@@ -2820,7 +2825,10 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
             if any(in_arch(z + dz, my + dy, pad=0.004)
                    for dz in (-m_len * 0.5, m_len * 0.5) for dy in (-m_h * 0.5, m_h * 0.5)):
                 continue
-            x = flank(z, my) + offset
+            # The widest the wall is over the marker's own rectangle: read at its centre only, the box's lower or
+            # upper edge sank into the flank wherever the section widens above/below (turn 406).
+            x = max(flank(z + dz, my + dy) for dz in (-m_len * 0.5, 0.0, m_len * 0.5)
+                    for dy in (-m_h * 0.5, 0.0, m_h * 0.5)) + offset
             box((side * (x + 0.003), my, z), (0.006, m_h, m_len), mat)
 
 
@@ -2831,7 +2839,8 @@ def add_mirrors(flank, z, y, material=TRIM):
     head_w = clamp(length * 0.020, 0.013, 0.022)
     head_h = max(0.010, width * 0.018)
     for side in (-1.0, 1.0):
-        x = flank(z, y) + 0.0015
+        x = max(flank(z + dz, y + dy) for dz in (-head_w * 0.5, 0.0, head_w * 0.5)
+                for dy in (-head_h * 0.5, 0.0, head_h * 0.5)) + 0.0015
         box((side * (x + 0.004), y, z), (0.008, head_h, head_w), material)
 
 
@@ -4614,7 +4623,7 @@ def build_threebox():
     add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
                      max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom)
     add_arch_lips(tub_flank, arches, width)
-    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_h)
+    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top)
     if shape != "hypercar":
         # The number plate on the tail face: the one-box, cab and tractor bodies all carry one, and the three-box
         # tail used to have none of its own (its cream bar was the generic lamp box).
@@ -5000,16 +5009,20 @@ def build_onebox(bus_style=True):
     have_rear_doors = rear_door_span() is not None
     # A box body gets the same treatment, gentler: the roof and the bonnet crowned by a few percent of the height
     # and the flank swollen a couple of percent at mid height, so the paint catches a gradient along the panel.
-    loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
-         cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
+    box_used = loft(stations, body_material, params["top_scale"], arches, extra_levels=levels, barrel=barrel,
+                    cap_rear=not have_rear_doors, crown=0.05, bulge=0.020)
+
+    def box_section_of(station):
+        half, y_bottom, y_top = station[1], station[2], station[3]
+        radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
+        return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
+                               extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
+
+    # The body's own rings, so every detail on the flank sits on the mesh: the old rounded_half_at re-sampled the
+    # section without the crown and the bulge the loft builds it with (turn 406).
+    box_sections = [box_section_of(r) for r in (box_used or [])]
 
     if glass_panels:
-        def box_section_of(station):
-            half, y_bottom, y_top = station[1], station[2], station[3]
-            radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
-            return rounded_section(half, y_bottom, y_top, radius, params["top_scale"], arc=8 if barrel else 6,
-                                   extra_levels=levels, barrel=barrel, crown=0.05, bulge=0.020)
-
         def screen_allow(z, t0, t1, half_frac, corner_f, corner_r, half_front=0.0, half_rear=0.0):
             t = (z + length * 0.5) / length
             span = max(1e-4, t1 - t0)
@@ -5081,8 +5094,13 @@ def build_onebox(bus_style=True):
             box((0.0, belt + (win_top - belt) * 0.55, z_r - 0.002),
                 (hw_r * 1.12, max(0.06, (win_top - belt) * 0.80), 0.010), GLASS)
     def flank(z, y):
-        return rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * rear_taper(z)), base, body_top(z),
-                               params["top_scale"], y, barrel=barrel)
+        return loft_surface_half(box_used, box_sections, z, y)
+
+    def box_wall_top(z):
+        return loft_wall_top(box_used, box_sections, params["top_scale"], z)
+
+    def box_wall_bottom(z):
+        return loft_bottom_at(box_used, z)
 
     globals()["WHEEL_FLANK"] = flank
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
@@ -5131,20 +5149,22 @@ def build_onebox(bus_style=True):
             rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
             rocker_z1 = min(stations_z[-1] - length * 0.04, z_rear_wheel - arch_radius - 0.012)
             add_rocker_strip(flank, rocker_z0, rocker_z1, base + (car_height - base) * 0.045,
-                             max(0.012, (car_height - base) * 0.035))
+                             max(0.012, (car_height - base) * 0.035), bottom=box_wall_bottom)
             add_arch_lips(flank, arches, width)
         door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
         add_door_handles(door_flank, belt - (belt - base) * 0.16, door_offset=0.013)
         # The gap at each door's ends, on the body's own flank: a van or a bus carried handles with no line saying
         # where the door was, which read as a handle bolted to a plain panel.
-        add_door_seams(flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04, offset=0.0012)
+        add_door_seams(flank, base + (belt - base) * 0.24, belt - (belt - base) * 0.04, offset=0.0012,
+                       top=box_wall_top, bottom=box_wall_bottom)
         # The panel gaps at each door's ends, the wipers on the cab's rake and the mud flaps behind the rear arch:
         # the flat flank of a van or a bus carries none of the ornaments a saloon has, and these are what make one
         # read as a vehicle and not as a box.
         add_flank_details(door_flank, belt - (belt - base) * 0.30)
         if window_mode != "none" and cab_rake > 0.0:
             add_wipers([(0.0, body_top(stations_z[0] + length * ws_t0), stations_z[0] + length * ws_t0),
-                        (width * 0.30, body_top(stations_z[0] + length * ws_t1), stations_z[0] + length * ws_t1)])
+                        (width * 0.30, body_top(stations_z[0] + length * ws_t1), stations_z[0] + length * ws_t1)],
+                       surface=lambda z, x: wall_y_at(wall_polyline(box_used, box_section_of, z), x))
         if arches and kind in ("van", "bus", "trailer", "wreck"):
             add_mud_flaps(flank, z_rear_wheel, wheel_radius)
         if kind in ("van", "bus") and style not in ("hotdog", "icecream"):
@@ -5329,7 +5349,7 @@ def build_cabbox():
                 zs.add(edge)
     cab_stations = [(z, cab_half_at(z), base, cab_top_at(z)) for z in sorted(zs)]
     cab_levels = (cab_sill, cab_belt, cab_win_top) if cab_has_sill else (cab_belt, cab_win_top)
-    loft(cab_stations, cab_material, 0.92, arches, extra_levels=cab_levels, barrel=False)
+    cab_used = loft(cab_stations, cab_material, 0.92, arches, extra_levels=cab_levels, barrel=False)
 
     # The windscreen is its own rounded pane laid on the cab's raked top (add_screen_glass_panel), the way the
     # one-box screens are: painted pillars at both sides, the corners from glass_band_params, and the centre post
@@ -5347,6 +5367,8 @@ def build_cabbox():
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=cab_levels,
                                barrel=False)
+
+    cab_sections = [cab_section_of(r) for r in (cab_used or [])]
 
     def screen_allow(z, z0, z1, half_frac, cf, cr, half_front=0.0, half_rear=0.0):
         span = max(1e-4, z1 - z0)
@@ -5465,7 +5487,15 @@ def build_cabbox():
         # floor up to just under the roof rail.
         rear_door_ys = (cargo_bottom + (cargo_top - cargo_bottom) * 0.14, cargo_top - 0.022)
     have_rear_doors = rear_door_span() is not None
-    loft(cargo_stations, cargo_material, cargo_scale, cargo_arches, barrel=False, cap_rear=not have_rear_doors)
+    cargo_used = loft(cargo_stations, cargo_material, cargo_scale, cargo_arches, barrel=False,
+                      cap_rear=not have_rear_doors)
+
+    def cargo_section_of(station):
+        half, y_bottom, y_top = station[1], station[2], station[3]
+        radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
+        return rounded_section(half, y_bottom, y_top, radius, cargo_scale, arc=6, barrel=False)
+
+    cargo_sections = [cargo_section_of(r) for r in (cargo_used or [])]
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = cargo_stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, cargo_scale, barrel=False)
@@ -5479,13 +5509,20 @@ def build_cabbox():
     c_top_scale = 0.94 if kind == "truck" else 0.90
 
     def flank(z, y):
+        # The lofts' own surfaces (turn 406): rounded_half_at re-sampled the section without the arch-clipped
+        # bottoms and without the stations' own tops.
         values = [0.0]
-        if cab_start - 1e-4 <= z <= cab_end + 1e-4:
-            values.append(rounded_half_at(cab_half_at(z), base, cab_top_at(z), 0.92, y, barrel=False))
-        if cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
-            values.append(rounded_half_at(max(0.02, half_width_at(z) * TUB_NARROW * cargo_half_scale),
-                                          cargo_bottom, cargo_top, c_top_scale, y, barrel=False))
+        if cab_used and cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            values.append(loft_surface_half(cab_used, cab_sections, z, y))
+        if cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            values.append(loft_surface_half(cargo_used, cargo_sections, z, y))
         return max(values)
+
+    def body_wall_top(z):
+        return loft_wall_top(cab_used, cab_sections, 0.92, z)
+
+    def body_wall_bottom(z):
+        return loft_bottom_at(cab_used, z)
 
     globals()["WHEEL_FLANK"] = flank
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
@@ -5605,11 +5642,12 @@ def build_cabbox():
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
     add_rocker_strip(flank, rocker_z0, rocker_z1, base + (cab_top - base) * 0.07,
-                     max(0.012, (cab_top - base) * 0.045))
+                     max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom)
     add_arch_lips(flank, arches if cargo_arches else arches[:1], width)
     door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
-    add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0012)
+    add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0012,
+                   top=body_wall_top, bottom=body_wall_bottom)
     mirror_z = hood_end + (screen_end - hood_end) * 0.25
     add_mirrors(lambda z, y: mirror_base(flank, z, y), mirror_z,
                 cab_belt + (cab_win_top - cab_belt) * 0.12)
@@ -5762,7 +5800,7 @@ def build_tractor():
         return PAINT
 
     tractor_levels = (sill, belt, win_top) if cab_has_sill else (belt, win_top)
-    loft(cab, cab_material, 0.92, extra_levels=tractor_levels, barrel=False)
+    cab_used = loft(cab, cab_material, 0.92, extra_levels=tractor_levels, barrel=False)
 
     def cab_half_at(z):
         t = clamp((z - cab_front) / max(1e-6, cab_span), 0.0, 1.0)
@@ -5773,6 +5811,8 @@ def build_tractor():
         radius = min(half * 0.45, (y_top - y_bottom) * 0.45)
         return rounded_section(half, y_bottom, y_top, radius, 0.92, arc=6, extra_levels=tractor_levels,
                                barrel=False)
+
+    cab_sections = [tractor_section_of(r) for r in (cab_used or [])]
 
     # The cab's side windows: a layer of its own on the cab flank — each door carries its pane, and the cab's
     # window band outside a door gets the cab's own glass.
@@ -5862,13 +5902,13 @@ def build_tractor():
     add_lamps(lamp_y, size_frac=0.12)
 
     def cab_flank(z, y):
-        t_cab = clamp((z - cab_front) / max(1e-6, cab_span), 0.0, 1.0)
-        return rounded_half_at(width * cab_factor(t_cab), cab_bottom, cab_top_at(z), 0.92, y, barrel=False)
+        return loft_surface_half(cab_used, cab_sections, z, y)
 
     door_flank = lambda z, y: max(cab_flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, belt - (belt - cab_bottom) * 0.16)
     add_door_seams(cab_flank, cab_bottom + (belt - cab_bottom) * 0.24, belt - (belt - cab_bottom) * 0.04,
-                   offset=0.0012)
+                   offset=0.0012, top=lambda z: loft_wall_top(cab_used, cab_sections, 0.92, z),
+                   bottom=lambda z: loft_bottom_at(cab_used, z))
     add_mirrors(lambda z, y: mirror_base(cab_flank, z, y),
                 screen_end + cab_span * 0.04, belt + (win_top - belt) * 0.12)
     add_plate(z_nose - 0.016, frame_y + 0.035, face=-1.0)
