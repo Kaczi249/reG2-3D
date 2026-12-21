@@ -13176,3 +13176,17 @@ and the rest of the body), and hand the results to the agent for evaluation.
   MORE RESPECT` ... `TRAIN STATION`, temp rows removed) it shows 9 + 8 rows inside the map frame with no text leaving
   the panel; clicking or wheeling over the panel leaves the map and waypoint unchanged (identical screenshot), a click
   on the map outside it still sets the waypoint, and the `LEGEND` button and `L` toggle the panel.
+
+## Turn 403 — SA HUD: bigger lives/multiplier, weapon icons fitted to the frame for all weapons
+
+- **Lives and multiplier bigger**: `DrawLivesSa` (and the fallback) draw the 9x13 rolling digit art at
+  `kCounterScale` 0.9 instead of `kHudScale` 0.36 — 8x12 layout px digits, 9 px icons (17 and 18), rows at tops 8 and
+  22, right aligned at `kLivesRight` (left of the weapon frame).
+- **Ammo and names**: new `kAmmoScale` 0.55 (ammo digits and `K.F.`) and `kNameScale` 0.55 (bottom area/car names)
+  instead of the 0.36 `kHudScale`.
+- **Weapon frame fit**: measured all 28 weapon sprites (user 85..112): widest 89x47, 89x30, 89x24 and 85x40, tallest
+  47, narrowest 12x42 (`REG2_3D_HUDDBG` temporary log). `DrawSprite` fits the larger side to the icon size, raised
+  from 21 to 24 px against the 30 px frame's 26 px inner box, so every weapon fits with a margin (checked standing:
+  weapon 2 a 89x47 gun, 19 an 89x24 flamer, 4 the 12x42 molotov).
+- **Verified** in hidden Linux bil runs (API 4601): x5 / x1 clearly readable beside the weapon slot, weapon 2 / 19 / 4
+  inside the rounded frame, clean quit (exit 0).

@@ -536,3 +536,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   trim/tyre 15.2k→1.2k).
 - 402: SA HUD halved again (digits 0.7x, kHudScale 0.36, bars 35x6), lives/multiplier moved beside the weapon frame.
 - 403: pause MAP legend as a translucent two-column panel over the map (SA style): widths measured per column, text fitted to the panel, map stays full width, panel takes no map clicks.
+- 403: SA HUD lives/multiplier at 0.9 (bigger), ammo 0.55 and names 0.55, weapon icon 24 px inside the 30 px frame
+  (all 28 weapon sprites fit).
