@@ -15122,3 +15122,35 @@ The `--intersect` audit went on from t442's 1 479 crossings (34 cars at zero). T
 the way (059 +16, 006 +16, 060 +6), all the one-box rear-lamp plate, and all are back at their old numbers or
 better after `rear_plate_x_min`. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry` 1 448/520 687
 (0.28 %); `test_build_car.py` passes on specs 008, 034, 038, 059, 006.
+
+## Turn 446 — the wheel-well drum on the flank's own width and the arch polygon, the pickup's tail on its tailgate
+
+Continuing the `--intersect` audit from t445's 1 111 crossings (35 cars at zero). The Pickup (car_041, 74) carried
+three separate faults that also hit the other cab-box bodies.
+
+- **The drum's outer ring vs the flank** (`arch_liner` `ring()`): the ring's x was clamped to `half_width_at(zz)`
+  (the section's widest point), so along the arch's lower arc — where the rounded bottom narrows to the sill — the
+  ring stood 1–2 mm outside the body and the funnel facet cut the flank faces beside the opening. It now also takes
+  `WHEEL_FLANK(zz, yy) − 3 mm` (the flank's own width at the vertex's height; 3 mm because the clipped face sits
+  up to 2 mm inside the bilinear patch on a twisted cell).
+- **The drum's arc endpoints**: the arc is cut in angle space by `seen()` and the cut angle was put on the circle
+  (`(sin a, cos a)·R`), but the opening cut into the body is the 18-gon: an endpoint between two grid angles lies
+  outside the polygon's chord there and its facet crossed the paint beside the hole. `poly_scale(a)` scales the
+  radius by `cos(π/18) / cos(a − chord midpoint)`, projecting the endpoint onto the polygon's edge. (`a0`/`a1` are
+  the scan's step angles, not grid angles, so they always hit this.) The Pickup's arch cluster is gone.
+- **The Pickup's tail is the tailgate, not the loft's last station.** `add_plate(stations_z[-1], …)` and the
+  fallback corner domes sat at z = 0.505–0.513 while the gate box stands at z 0.492–0.521 and over the bar: the
+  plate was inside the gate (`lamp/paint`), the domes cut the rear bar (`bumper/lamp_rear` 22) and poked through the
+  gate top (`lamp/trim`). Now: a `pickup_rear_lamps` hook passed as `add_lamps(rear_hook=…)` puts two `lamp_dome`s
+  on the gate's outer face between the ribs' top and the lip, and the plate is a `LAMP` box on the same face between
+  the gate's bottom edge and the handle, with each gate rib split around it (`rib_x_in`). car_041 74 → 35.
+- **A side note on the audit helper**: `/tmp/where.py`'s `pairs()` printed the *same* triangle twice for B (the
+  index picked the A triangle when the pair was ordered the other way) — fixed this turn; the counts were always
+  right, only the printed B triangle was wrong.
+
+**Measured**: fleet 1 111 → **1 040**, 35 cars at zero. Every car compared against the t445 models: two cars went
+up by 2 (car_037 0 → 2, car_036 28 → 30, both the drum clamp) while five dropped (007 27 → 20, 041 40 → 35, 086
+5 → 1, 021 30 → 26, 011 38 → 34) — the clamp is a net −23 without it (1 063). Worst now: 059 72, 058 61, 069 55,
+000 54, 019 52, 018 46, 003 42, 041 35. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry`
+1 469/520 729 (0.28 %); `test_build_car.py` passes on specs 041, 003, 058, 069, 019.
+

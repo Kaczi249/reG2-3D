@@ -2584,6 +2584,14 @@ door leaf (a constant-width box at `length/2 − 4 mm` covered the tail and cros
 roof rails start behind its light bar (the bar's TRIM box spanned the roof and the rails ran through it) and the
 light bar's chrome centre strip starts 1 mm above the bar's top face.
 
+The wheel-well drum's outer ring follows the flank's own width at each vertex's height (`WHEEL_FLANK(zz, yy)` less
+3 mm, turn 446) instead of the section's widest point, and a cut arc endpoint is pulled radially onto the arch
+18-gon's own chord (`poly_scale`) — the endpoint sat on the circle, outside the polygon the body was cut to, and its
+facet cut the paint beside the opening. A pickup's number plate and tail lamps stand on the tailgate's outer face
+(`pickup_rear_lamps` as `add_lamps(rear_hook=…)`, the plate fitted between the gate's bottom edge and the handle,
+the gate ribs split around it): the generic plate and the fallback corner domes stood on the loft's last station,
+inside the gate and through the rear bar.
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

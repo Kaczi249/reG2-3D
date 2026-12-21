@@ -2037,6 +2037,16 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
         angles = grid
         pairs = [(i, (i + 1) % len(angles)) for i in range(len(angles))]
 
+    _step = 2.0 * math.pi / ARCH_HOLE_SIDES
+
+    def poly_scale(a):
+        # The arch opening in the body is the 18-gon, not the circle: a cut arc endpoint at its own angle lies on
+        # the circle, outside the polygon's chord there, and its facet cut the body's faces beside the hole
+        # (paint/trim on the pickups, turn 446). Pull it onto the chord the polygon actually drew.
+        k = math.floor((a - _step * 0.5) / _step)
+        mid = (k + 0.5) * _step
+        return math.cos(_step * 0.5) / max(1e-6, math.cos(a - mid))
+
     def ring(xx, rad=None):
         rr = radius if rad is None else rad
         # The outboard ring follows the body's own half width: a straight cylinder kept the axle's flank width all
@@ -2046,10 +2056,18 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
         # turn 393). Below the road the drum is hidden anyway.
         out = []
         for a in angles:
-            zz = z + math.sin(a) * rr
+            ra = rr * poly_scale(a)
+            zz = z + math.sin(a) * ra
+            yy = cy + math.cos(a) * ra
             hwz = half_width_at(zz) - 0.0015
+            if WHEEL_FLANK is not None:
+                # The flank's width at this vertex's own height: the plan half width is the section's widest
+                # point, and at the arch's lower arc (where the rounded bottom narrows to the sill) the drum's
+                # ring stood a millimetre or two outside the flank and its funnel facet cut the body's own
+                # faces beside the opening (paint/trim on the pickups, turn 446).
+                hwz = min(hwz, WHEEL_FLANK(zz, yy) - 0.0030)
             xa = sign * max(0.015, min(abs(xx), hwz)) if hwz > 0.02 else xx
-            out.append(V((xa, cy + math.cos(a) * rr, zz)))
+            out.append(V((xa, yy, zz)))
         return out
 
     xo, xi = x + sign * hw, x - sign * hw
@@ -6620,9 +6638,17 @@ def build_cabbox():
         # The ribs stay between the hinges in x and below the handle in y (they ran through both of them, chrome/trim,
         # turn 408).
         rib_half = max(0.03, gate_half - 0.022 - 0.011 - 0.006)
+        # The plate stands in the middle of the gate's face, so each rib leaves it a gap: the ribs and the plate
+        # were laid over each other (car_lamp/car_trim, turn 446).
+        rib_x_in = min(width * 0.24, 0.11) * 0.5 + 0.006
         for k in (0.28, 0.52):
-            box((0.0, lerp(gate_y0, gate_y1, k), outer_z + 0.0005 + 0.0035),
-                (rib_half * 2.0, 0.010, 0.007), TRIM)
+            rib_y = lerp(gate_y0, gate_y1, k)
+            if rib_half > rib_x_in + 0.012:
+                for side in (-1.0, 1.0):
+                    box((side * (rib_x_in + rib_half) * 0.5, rib_y, outer_z + 0.0005 + 0.0035),
+                        (rib_half - rib_x_in, 0.010, 0.007), TRIM)
+            else:
+                box((0.0, rib_y, outer_z + 0.0005 + 0.0035), (rib_half * 2.0, 0.010, 0.007), TRIM)
         # The floor's ribs: thin raised strips across the bed, the dark lines the top-down sprite draws.
         rib_z0 = bed_z0 + (bed_z1 - bed_z0) * 0.10
         rib_z1 = bed_z1 - (bed_z1 - bed_z0) * 0.08
@@ -6668,7 +6694,19 @@ def build_cabbox():
     front_bar_top = bar_top(bumper_bars, -1.0)
     if lamp_y - 0.012 < front_bar_top + 0.004:
         lamp_y = front_bar_top + 0.022
-    add_lamps(lamp_y, size_frac=0.14, surface=body_top_at)
+    def pickup_rear_lamps():
+        # The tailgate's outer face is the pickup's tail: the fallback corner domes stood on the loft's last
+        # station, inside the gate and through the rear bar (bumper/lamp_rear, lamp/paint, turn 446). Two domes on
+        # the gate, in the band between the ribs' top and the lip, clear of the hinges and the handle.
+        dome_w = min(0.055, max(0.028, gate_half * 0.30))
+        dome_h = max(0.016, min(0.024, (gate_y1 - 0.001) - (lerp(gate_y0, gate_y1, 0.52) + 0.008)))
+        dome_y = (gate_y1 - 0.001 + lerp(gate_y0, gate_y1, 0.52) + 0.008) * 0.5
+        for side in (-1.0, 1.0):
+            lamp_dome((side * (gate_half - 0.004 - dome_w * 0.5), dome_y, outer_z),
+                      dome_w, dome_h, 0.012, LAMP_REAR, face=1.0)
+
+    add_lamps(lamp_y, size_frac=0.14, surface=body_top_at,
+              rear_hook=(pickup_rear_lamps if kind == "pickup" else None))
 
     rocker_z0 = max(cab_start + 0.03, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
@@ -6685,8 +6723,16 @@ def build_cabbox():
                 cab_belt + (cab_win_top - cab_belt) * 0.12)
     add_side_markers(flank, lamp_y, stations_z[0], stations_z[-1])
     add_front_grille(flank, stations_z[0], lamp_y, clear_above=bar_top(bumper_bars, -1.0))
-    add_plate(stations_z[-1], base + (car_height - base) * 0.30, face=1.0,
-              clear_above=bar_top(bumper_bars, 1.0))
+    if kind == "pickup":
+        # On the tailgate's own face, between its bottom edge and the handle (the generic plate stood on the
+        # loft's last station, inside the gate: lamp/paint, turn 446).
+        _ph = max(0.014, min(min(0.030, max(0.018, width * 0.050)),
+                             gate_y1 - 0.028 - 0.008 - gate_y0 - 0.004))
+        box((0.0, gate_y0 + 0.002 + _ph * 0.5, outer_z + 0.0005 + 0.005),
+            (min(width * 0.24, 0.11), _ph, 0.010), LAMP)
+    else:
+        add_plate(stations_z[-1], base + (car_height - base) * 0.30, face=1.0,
+                  clear_above=bar_top(bumper_bars, 1.0))
     add_exhaust(flank, stations_z[-1], side=1.0,
                 bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     add_wheels(radius_scale=wheel_scale, with_liner=True, arch=arch_radius)

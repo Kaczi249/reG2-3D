@@ -728,3 +728,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   one-box side pane scales its rows to each ring's roof rail and drops the rows in front of the rake, one-box rear
   lamps stand as plates on the tail plane (train's outboard of the coupler), the van rear interior is a tapered
   shell 6 mm inside the leaf, the Medicar's rack starts behind its light bar; fleet 1 479 → 1 111, 35 cars at zero.
+- 446: car crossing audit — the wheel-well drum's outer ring on the flank's own width (`WHEEL_FLANK`), the cut arc
+  endpoints pulled onto the arch 18-gon's chord (`poly_scale`), the pickup's plate and tail lamps on the tailgate's
+  outer face (ribs split around the plate, `add_lamps(rear_hook=…)`); fleet 1 111 → 1 040.
+
