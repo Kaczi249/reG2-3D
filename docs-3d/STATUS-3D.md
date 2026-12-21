@@ -13438,3 +13438,46 @@ the offline tools.
   respects 65 / -35 / 92 and 100 / -100 / 0 (hook removed): 65 lights centre + 3 right and green/yellow dashes, -35
   lights centre + 1 left with the minus sign and only dim dashes, 92 lights all five with all three dashes, 0 lights
   only the centre block and the green dash — the same picture as the original.
+
+## Turn 407 — the trucks clean: fuel tanks and step as flank drums; the wall's own triangulation in the flank lookup
+
+- **Truck Cab (`car_063` 1 391 → 0) and Truck Cab SX (`car_064` 1 465 → 0).**
+  - **Fuel tanks** were chrome tubes at `width * 0.40`, 24 mm inside the cab's flank and 24 mm past it — the tank went
+    straight through the cab's side (`car_chrome/car_paint` 660/722). New `add_flank_drum(flank, side, z0, z1, y,
+    radius, depth, material, steps, segs, zs, poly, clear)`: a half-oval drum whose back is the body's own wall and
+    whose arc stands `depth` out at mid height, meeting the wall at y ± radius. The tanks are two of them (radius
+    0.048, depth 0.030 on the cab's flank, `cab_front + 6 mm .. cab_back - 6 mm`), the old trim fender rail (which
+    sat wholly inside the cab) becomes a small trim drum behind the front wheel, and the door seams stop on the tank
+    (`cab_seam_bottom`: the seam's bottom is raised to the tank's top where it runs along it).
+  - **Grille**: the chrome slab's back was 4 mm inside the hood and the three TRIM bars lay *inside* the slab,
+    hidden; and at `width * 0.50` the slab ran through the headlamps. The slab now stands on the hood's front cap
+    (`z_nose + 0.008`), its bars stand 6 mm proud of its face, and the grille is 0.42 / 0.36 of the width (the
+    lamps sit at ~0.72 of the nose's half width).
+  - **Chassis rails** ran the whole length through the hood's and the cab's caps: now from `cab_back + 3 mm` to
+    `0.47 * length` (the bare frame behind the cab, where nothing hides them).
+  - **Front fenders**: the paint mudguard now ends at the cab's front face (`cab_front - 3 mm`); it used to run into
+    the cab.
+  - **Front plate** on the bumper's own outer face (`z_nose - 0.62 * depth + 0.005`); it stood 1.3 mm inside the
+    bumper's D-section.
+  - **Split windscreen post** read `cab_top_at(z)` (the centre top line) and a 4-point chain: now on the screen
+    panel's own surface (the row `z + warp`, the wall at the moved z, `follow=True`) at the panel's own row shares
+    and the cab's rings, lifted by the chain normal (`add_windscreen_split`).
+  - **Measured ornaments/lamps**: `add_measured_details` now sets `deck_surface = hood_top_at` for the tractor, so
+    the measured chrome band on the hood rests on the hood instead of hovering at the belt line; measured *trunk*
+    ornaments are skipped for a tractor (there is no boot: a chrome plate floated 14 cm over the fifth wheel).
+    Roof ornaments rest on `roof_height` (they sank a quarter of their height into the roof). The truck's
+    headlamps are blobs inside the measured chrome band: `add_lamps(..., surface=lamp_surface)` puts them on the
+    band's own thickness (0.0144) where the car has a hood band, on the hood otherwise.
+- **`loft_surface_half` now reads the loft's own triangles** (`loft_wall_points`): `loft_quad` splits a twisted ring
+  pair along one diagonal, and the wall's section at z then bends through that diagonal's point instead of the
+  bilinear line — up to ~1 mm, which was enough for a detail's back edge to sit inside the wall (the drum's end
+  caps at the twisted quads). Same twist rule and diagonal as `loft_quad`; the drum also takes the wall's own
+  polyline (`poly=loft_wall_points(...)`) for its row list and a 0.5 mm clearance with a foot skirt down to the
+  wall.
+- Fleet crossings 19 351 → **16 258**: `car_chrome/car_paint` 2 875 → 1 123, `car_paint/car_trim` 5 895 → 5 112,
+  `car_chrome/car_trim` 1 117 → 681, `car_glass/car_paint` 1 560 → 1 510, `car_lamp/car_paint` 482 → 464. 83 models
+  rebuilt, `carcheck 83/0`, overhangs 7/83.
+- Next: `car_paint/car_trim` 5 112 (the pickup bed `car_069` 231 and the box bodies' arch lips / wall-top band),
+  `car_bumper/car_chrome` 1 530, `car_bumper/car_lamp` 1 166, `car_trim/car_tyre` 1 154, `car_glass/car_paint` 1 510
+  (beetle rear-screen corners 235 on car_038, train cab 156 on car_060).
+

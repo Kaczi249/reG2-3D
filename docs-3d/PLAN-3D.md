@@ -563,3 +563,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   skinning + smooth posed normals via modelsheet.render_view(vertex_normals).
 - 410: gang respect bars follow the classic logic exactly: block every 20 either side of an always-lit centre, sign
   minus/plus at the tube ends, blink at ±100, mission dashes dim until reached.
+- 407: tractor tanks/step as `add_flank_drum` on the cab wall, grille on the hood cap with proud bars and narrower than
+  the lamps, rails behind the cab, plate on the bumper face, split post on the warped screen, measured hood/roof
+  ornaments resting on the body (lamps on the chrome band), `loft_surface_half` follows `loft_quad`'s triangulation;
+  83 rebuilt, carcheck 83/0; fleet crossings 19.4k→16.3k, Truck Cab 1391→0, Truck Cab SX 1465→0.

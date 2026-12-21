@@ -2263,7 +2263,9 @@ by the glass offset + the tube radius; `carcheck` allows 45 mm in front of the g
 wheel opening in the loft is clipped to the arch circle's own 18-gon (`ARCH_HOLE_SIDES`, `arch_hole_ring`) and the
 liner drum is the same polygon concentric with the axle (`arch_liner(..., axle_y=)`), so the drum touches the hole's
 edge and does not cross the flank beside it; a detail on the flank takes its bottom from `loft_bottom_at` and its
-top from `loft_wall_top` (turn 405).
+top from `loft_wall_top` (turn 405). `loft_surface_half` follows the loft's own triangles (`loft_wall_points`, the
+same diagonal `loft_quad` picks for a twisted ring pair), and `add_flank_drum` stands a half-oval drum (fuel tank,
+step) on the flank with its rows taken from that polyline (turn 407).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
