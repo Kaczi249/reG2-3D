@@ -1,5 +1,5 @@
 diff --git a/port/src/settings.cpp b/port/src/settings.cpp
-index cccef9265..72a1dcc50 100644
+index cccef9265..a55f6567d 100644
 --- a/port/src/settings.cpp
 +++ b/port/src/settings.cpp
 @@ -13,6 +13,8 @@
@@ -98,7 +98,7 @@ index cccef9265..72a1dcc50 100644
 +    {L"HUD STYLE", NULL, NULL, {L"STYLE DU HUD", L"HUD-STIL", L"STILE HUD", L"ESTILO HUD"}},
 +    {L"NEW", NULL, NULL, {L"NOUVEAU", L"NEU", L"NUOVO", L"NUEVO"}},
 +    {L"THE ORIGINAL GTA2 HUD", NULL, NULL, {L"LE HUD ORIGINAL DE GTA2", L"DER ORIGINALE GTA2-HUD", L"L'HUD ORIGINALE DI GTA2", L"EL HUD ORIGINAL DE GTA2"}},
-+    {L"GTA SAN ANDREAS STYLE: CASH, HEALTH AND ARMOR BARS AND THE CLOCK AT THE TOP RIGHT", NULL, NULL, {}},
++    {L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT", NULL, NULL, {}},
  };
  const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
  
@@ -220,7 +220,7 @@ index cccef9265..72a1dcc50 100644
              return MinimapSkin() ? L"A PLAIN ROUND RADAR, AS IN GTA3" : L"A POLICE SCANNER IN THE STYLE OF THE HUD";
 +        // reG2-3D: HUD STYLE
 +        case kHudStyle:
-+            return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: CASH, HEALTH AND ARMOR BARS AND THE CLOCK AT THE TOP RIGHT"
++            return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
 +                                 : L"THE ORIGINAL GTA2 HUD";
          case kCarZoom:
              return L"IN A CAR, CAMERA ZOOM PLUS THESE STEPS: BELOW 0 SEES FURTHER";

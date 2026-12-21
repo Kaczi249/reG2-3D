@@ -1,0 +1,24 @@
+diff --git a/port/src/minimap_internal.hpp b/port/src/minimap_internal.hpp
+index 2fc95f6b5..2afde587f 100644
+--- a/port/src/minimap_internal.hpp
++++ b/port/src/minimap_internal.hpp
+@@ -49,6 +49,10 @@ enum Slot
+     kBeadSlot,      // a lamp's cap, grey to tint
+     kBeadShineSlot, // its highlight
+     kBeadRimSlot,   // its bronze ring, as the respect meters' rims
++    // reG2-3D: the GTA San Andreas style HUD's digits and dollar (port/src/hud_sa.cpp), recoloured white and green
++    // from user sprites 158 and 16.
++    kHudDigitsWhiteSlot,
++    kHudDigitsGreenSlot,
+     kNumSlots,
+ };
+ 
+@@ -145,6 +149,8 @@ struct View
+     bool mRound = false; // the map a disc in mHole, its edge round
+     f32 mLens = 0.0f;    // how much the middle is magnified, as under a glass dome (0 flat)
+     f32 mBleed = 0.0f;   // how far past the hole the map is drawn, under the frame (screen pixels)
++    // reG2-3D (docs-3d/UPSTREAM-3D.md): radar rotation, screen = R(mRotation) * world; 0 north up
++    f32 mRotation = 0.0f;
+ };
+ // For icons alone (the MAP's key and buttons): at the HUD scale ui, opaque.
+ View IconView(f32 ui);

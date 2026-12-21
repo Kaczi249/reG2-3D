@@ -1,5 +1,5 @@
 diff --git a/Source/Hud.cpp b/Source/Hud.cpp
-index 4ecc461be..7dd3d6ab8 100644
+index 4ecc461be..5a1b1c00f 100644
 --- a/Source/Hud.cpp
 +++ b/Source/Hud.cpp
 @@ -4,12 +4,20 @@
@@ -71,7 +71,7 @@ index 4ecc461be..7dd3d6ab8 100644
  #endif
      if (!UpdateTargets())
      {
-@@ -3515,15 +3557,32 @@ void Hud_PauseScreen::DrawPause()
+@@ -3515,16 +3557,37 @@ void Hud_PauseScreen::DrawPause()
  MATCH_FUNC(0x5d6860)
  void Hud::DrawGui()
  {
@@ -100,12 +100,18 @@ index 4ecc461be..7dd3d6ab8 100644
          // reticle with the HUD.
          PortMinimap::Draw();
          PortMinimap::DrawWaypointArrow();
+-        PortDayNight::DrawClock();
 +        // reG2-3D: the sprite of the car the crosshair rests on, above the radar (nothing in the top-down view).
 +        PortTppHud::DrawAimedCar();
-         PortDayNight::DrawClock();
++        // reG2-3D: with HUD STYLE NEW the new HUD draws its own clock.
++        if (!saHud)
++        {
++            PortDayNight::DrawClock();
++        }
          PortFrameLoop::DrawFps();
          PortAutosave::Draw();
-@@ -3532,11 +3591,23 @@ void Hud::DrawGui()
+         PortRetry::Draw();
+@@ -3532,11 +3595,23 @@ void Hud::DrawGui()
  #endif
          mUnderRoofArrowMarker.Draw();
          mPlayerNames.DrawPlayerNames();
@@ -133,7 +139,7 @@ index 4ecc461be..7dd3d6ab8 100644
          mPickupText.Draw();
          mBrief.DrawBrief();
          mPagers.DrawPagers();
-@@ -3556,6 +3627,10 @@ void Hud::DrawGui()
+@@ -3556,6 +3631,10 @@ void Hud::DrawGui()
          PortPauseMenu::Draw();
  #endif
      }
