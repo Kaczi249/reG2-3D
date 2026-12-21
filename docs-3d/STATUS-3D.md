@@ -15079,3 +15079,46 @@ prostu, żeby nic na siebie nie nachodziło?"
   step (BACK y 350, no help overlap), GRAPHICS (help at y 315-335, logos at 402 untouched) and ADVANCED (BACK y
   373, help 400-417 clear of the hints at 440 and between the corner logos).
 - README-3D has the ADVANCED section; PLAN-3D the turn line.
+
+## Turn 445 — the arch clipped in the dome loft, a dome door interior on the dome's own wall, one-box side panes and tail lamps
+
+The `--intersect` audit went on from t442's 1 479 crossings (34 cars at zero). The worst cars then were the Bug
+(car_008, 118), the Medicar (car_034, 96) and the Big Bug (car_038, 89); they shared three causes.
+
+- **`loft_dome` dropped whole faces at a wheel arch** (the beetle's body and fenders): the hole's edge was a
+  staircase of missing facets instead of the drum's own 18-gon, and the fender's paint faces beside the edge cut the
+  liner drum (Bug/Big Bug `car_paint/car_trim`). New `_clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches)` — the
+  `loft()` clip factored out — and `loft_dome` now clips its faces to the arch circle when `arches and warp_z is
+  None and (abs(n_mid.x) > 0.42 or outboard)`, emitting the clipped polygons via `_quad_unmap` + `offset_x`.
+  car_008 118 → 62 at that step.
+- **The beetle's door interior was a box.** `box((0, base+body_h*0.34, …), interior_half(…)*2, …)` stood at
+  x = ±0.1698 over y 0.058–0.224, wider than the egg dome's flank at the sill: `car_paint_door_N/car_trim` 13+13 and
+  `car_paint/car_trim` 14. It is a `door_interior(...)` shell now with `half_at=beetle_int_half` (the narrowest
+  `flank(z, y)` over the shell's own height × 0.94).
+- **The beetle's split-screen post** had four points on the analytic `top_at`; the chord ran under the mesh's
+  chords and the post cut the glass panel near the cowl (`car_glass/car_paint` 22, all at x ±0.01–0.04, y 0.233).
+  It now follows `wall_y_at(wall_polyline(dome_rings, beetle_section_of, z), 0)` at the pane's own shares plus the
+  dome's rings. car_008 62 → 6, car_038 89 → 25 (the Big Bug's own door interior is the rest).
+- **A one-box side pane folded across the roof.** The pane's rows came from the mid section; where the nose rakes
+  down under the band (the Medicar's door is right at the A pillar) the rail was lower than `glass_hi_y`,
+  `wall_x_at` fell back to the centre line and the pane made one triangle through x = 0 (`car_glass_door_0/car_paint`
+  21). `add_side_glass_panel` now scales its rows to the wall's rail height at each z (`y_rail`: the highest point
+  with x ≥ 0.85·max x) and drops the rows where the whole wall is below the band (`y_rail − y0 < 4 mm`). A pane's
+  corner tuck (`wall_x_at(here, y + 0.0022)`) was tried and reverted: it is what took the fleet to 2 391
+  (`car_glass/car_paint` 1 274) — the pane's edge sat on the wall instead of 2.2 mm off it.
+- **One-box rear lamps were buried.** The measured `lamp_rear` contour is a plan slab from the sprite's top view:
+  on a van it ran from z 0.499 to 0.616 while the tail cap is at 0.742 — entirely inside the body, crossing the
+  interior's end wall and the door pieces once those were moved. `add_lamps(..., rear_plate_z=stations[-1][0])`
+  stands the lamp as a plate on the tail plane at the measured x span (and `rear_plate_x_min` keeps it outboard of
+  the train's coupler stub: car_006 went 0 → 16 with the plate and back to 0). The van's rear interior is a tapered
+  `door_interior` shell ending `stations[-1][0] − 6 mm` (the old box's back face at `length/2 − 4 mm` was 0.5 mm
+  behind the tail plane and its constant 0.2043 half stood out of the tapered flank).
+- **The Medicar's roof.** The light bar's TRIM box spanned the roof at the front (z share 0.20) and the rack's
+  CHROME rails ran through it (32 → 10, car_034); the rails now start behind the bar (`bar_z + bar_len/2 + 12 mm`),
+  and the bar's chrome centre strip starts 1 mm above the bar's top face (10 → 0). car_034 96 → 0.
+
+**Measured**: fleet 1 479 → **1 111** crossings, 35 cars at zero (was 34); the worst three went 118 → 6 (Bug),
+96 → 0 (Medicar), 89 → 25 (Big Bug). Comparing every car against the committed models: only three got worse on
+the way (059 +16, 006 +16, 060 +6), all the one-box rear-lamp plate, and all are back at their old numbers or
+better after `rear_plate_x_min`. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry` 1 448/520 687
+(0.28 %); `test_build_car.py` passes on specs 008, 034, 038, 059, 006.

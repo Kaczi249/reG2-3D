@@ -723,3 +723,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS; DIFFICULTY: RETRY JOBS, FRENZY RESPAWN, INFINITE
   LIVES; PLAY: SPRINT, JUMP ASSIST), moved off GAME (19 -> 14 rows) and GRAPHICS (19 -> 12 rows); the pages fit
   above the pause tab grid and the frontend hints at line step 16 (GAME and ADVANCED) with no overlap.
+- 445: car crossing audit — `loft_dome` clips to the arch 18-gon (`_clip_quad_to_arches`), the beetle's door interior
+  is a `door_interior` shell on the dome's narrowest wall and its split post follows the dome's screen surface, a
+  one-box side pane scales its rows to each ring's roof rail and drops the rows in front of the rake, one-box rear
+  lamps stand as plates on the tail plane (train's outboard of the coupler), the van rear interior is a tapered
+  shell 6 mm inside the leaf, the Medicar's rack starts behind its light bar; fleet 1 479 → 1 111, 35 cars at zero.

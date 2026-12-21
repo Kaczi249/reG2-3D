@@ -1286,7 +1286,19 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
     grid = []
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
-        grid.append([(side * wall_x_at(pts, y), y, z) for y in ys])
+        # A nose that rakes down under the band (a neighbour's door right at the A pillar) has its roof rail lower
+        # than the mid section's: rows above the rail's own height read the wall's width at a height the wall has
+        # not got, `wall_x_at` falls back to the centre line and the pane folds across the roof as one triangle
+        # through x = 0 (the van's door glass, car_glass_door/car_paint, turn 444). The band is scaled to the rail
+        # the wall carries at this z, so the pane's top edge follows the rake.
+        maxx = max(q[0] for q in pts)
+        y_rail = max(q[1] for q in pts if q[0] >= 0.85 * maxx)
+        # A row in front of the windscreen's rake has its whole wall below the band: there is no glass to let into
+        # the flank and the row would fold to the centre line.
+        if y_rail - y0 < 0.004:
+            continue
+        f = clamp((y_rail - y0) / max(1e-4, y1 - y0), 0.0, 1.0)
+        grid.append([(side * wall_x_at(pts, y0 + (y - y0) * f), y0 + (y - y0) * f, z) for y in ys])
     if len(grid) >= 2:
         add_glass_panel(grid, material, (side, 0.0, 0.0), bevel=(False, False))
 
@@ -1376,6 +1388,10 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
             if abs(x) > xmax:
                 x = math.copysign(xmax, x)
                 y = wall_y_at(here, x)
+            # The pane's outer column sits on the lid's top corner; laid 2.2 mm off the lid along its own normal
+            # that edge lifts over the top of the shoulder's chamfer, and the chamfer cut it by half a millimetre
+            # (the van's windscreen corner, car_glass_door/car_paint, turn 444). Keep it under the wall's own
+            # width a touch above.
             row.append((x, y, zz))
         grid.append(row)
     add_glass_panel(grid, material, (0.0, 1.0, 0.0), plan_art=plan_art)
@@ -1930,6 +1946,45 @@ def _quad_unmap(pt, p0, p1, q0, q1, z0, z1):
     return (xa + (xb - xa) * u, yy, zz)
 
 
+def _clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches):
+    """The (z, y) polygons a loft quad leaves after the wheel-arch circles' own 18-gons are cut out of it, and
+    whether anything was removed: the very cut `loft()` makes (clipping the quad by each 18-gon's half planes, so
+    the hole's edges are the circle's chords and the liner drum's facets)."""
+    quad2 = [(z0, p0[1]), (z0, p1[1]), (z1, q1[1]), (z1, q0[1])]
+    kept = [quad2]
+    removed = False
+    for az, ay, ar in arches:
+        if not kept or all(_quad_point_dist(poly, az, ay) >= ar for poly in kept):
+            continue
+        ring = arch_hole_ring(az, ay, ar)
+        rest = []
+        for poly in kept:
+            if _quad_point_dist(poly, az, ay) >= ar:
+                rest.append(poly)
+                continue
+            pieces = [poly]
+            for i in range(len(ring)):
+                a2, b2 = ring[i], ring[(i + 1) % len(ring)]
+                mz, my = (a2[0] + b2[0]) * 0.5 - az, (a2[1] + b2[1]) * 0.5 - ay
+                mlen = math.hypot(mz, my) or 1.0
+                nz, ny = mz / mlen, my / mlen
+                d = (nz * a2[0] + ny * a2[1] + nz * b2[0] + ny * b2[1]) * 0.5
+                nxt = []
+                for piece in pieces:
+                    out_p = _clip_halfplane(piece, nz, ny, d)
+                    if _poly_area(out_p) > 1e-12:
+                        rest.append(out_p)
+                    in_p = _clip_halfplane(piece, -nz, -ny, -d)
+                    if _poly_area(in_p) > 1e-12:
+                        nxt.append(in_p)
+                        removed = True
+                pieces = nxt
+                if not pieces:
+                    break
+        kept = rest
+    return kept, removed
+
+
 def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
     """A dark wheel-well drum inside the arch: it fills the opening behind the tyre so the viewer sees a recessed
     dark well, never through the body. Deliberately much cheaper than a tyre (two rings and two caps).
@@ -2352,7 +2407,8 @@ def measured_side_lamps(recs, limit=2):
     return out
 
 
-def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None):
+def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=None, rear_plate_z=None,
+              rear_plate_x_min=0.0):
     """`surface(z)` is the body's own top at z (a bonnet/boot/tail lid). Given, a measured lamp is laid where the
     sprite paints it, resting on that surface — a lens lying on the bonnet's front corner instead of a plate at one
     fixed height (which the body's own lid covered: the measured corner headlights of the saloons never showed).
@@ -2381,6 +2437,30 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
 
     def measured_lamp(rec, material, half_override):
         profile = rec.get("profile") or []
+        if rear_plate_z is not None and material == LAMP_REAR:
+            # A one-box tail is an upright face, not a deck: a contour laid in the sprite's plan is a flat slab
+            # that runs from the middle of the body out past the tail, through the tail cap, the door pieces and
+            # the interior's end wall (car_lamp_rear/car_trim on the vans, turn 444). Stand the lamp as a plate on
+            # the tail plane at the measured x span instead.
+            xs = [float(v) for entry in profile if len(entry) >= 3 for v in (entry[1], entry[2])]
+            if not xs:
+                return False
+            spans = [(min(xs), max(xs))]
+            if min(xs) >= 0.0 or max(xs) <= 0.0:
+                spans.append((-max(xs), -min(xs)))
+            ph = max(0.030, lamp_h * 1.6)
+            for a, b in spans:
+                x0 = clamp(a, -1.0, 1.0) * half_override
+                x1 = clamp(b, -1.0, 1.0) * half_override
+                if x1 < x0:
+                    x0, x1 = x1, x0
+                bw = max(0.014, x1 - x0)
+                cx = (x0 + x1) * 0.5
+                if rear_plate_x_min > 0.0 and abs(cx) - bw * 0.5 < rear_plate_x_min:
+                    # The train's coupler stub stands on the tail's centre line: the lamp sits outboard of it.
+                    cx = math.copysign(rear_plate_x_min + bw * 0.5, cx if cx != 0.0 else 1.0)
+                box((cx, lamp_y, rear_plate_z + 0.0005 + 0.005), (bw, ph, 0.010), LAMP_REAR)
+            return True
         if surface is not None:
             if len(profile) >= 2:
                 add_contour_part_sym(profile, lamp_y, lens_h, material, half_override=half_override, surface=surface)
@@ -2971,12 +3051,14 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         lens_len = bar_len * 0.84
         box((-(lens_half + 0.004), lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_RED)
         box((lens_half + 0.004, lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_BLUE)
-        box((0.0, lens_y - 0.002, bar_z), (0.008, lens_h * 0.86, lens_len), CHROME)
+        box((0.0, lens_y - 0.001, bar_z), (0.008, lens_h * 0.86, lens_len), CHROME)
         if style == "medicar":
             # The roof rails the Medicar's own art draws along both edges of the roof, running back from the
             # windscreen, with cross bars: the luggage rack of the ambulance body.
             rail_x = max(0.02, roof_half * 0.84)
-            rail_z0 = roof_z0 + (roof_z1 - roof_z0) * 0.10
+            # The rails start behind the light bar: the bar's TRIM box stood across the whole roof at the front
+            # and the rails ran through it (car_chrome/car_trim, turn 444).
+            rail_z0 = max(roof_z0 + (roof_z1 - roof_z0) * 0.10, bar_z + bar_len * 0.5 + 0.012)
             rail_z1 = roof_z1 - (roof_z1 - roof_z0) * 0.05
             rail_len = max(0.05, rail_z1 - rail_z0)
             for side in (-1.0, 1.0):
@@ -3648,15 +3730,25 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
             n_mid = Vector(((n0[0] + n1[0]) * 0.5, (n0[1] + n1[1]) * 0.5, 0.0))
             hw_mid = max(abs(p[0]) for p, _n, _t in sec0 + sec1)
             outboard = abs(x_mid - offset_x) > hw_mid * 0.55
-            if (abs(n_mid.x) > 0.42 or outboard) and any(
-                    (z_mid - az) * (z_mid - az) + (y_mid - ay) * (y_mid - ay) < ar * ar or
-                    min((cz - az) * (cz - az) + (cy - ay) * (cy - ay)
-                        for cz, cy in ((z0, p0[1]), (z0, p1[1]), (z1, q0[1]), (z1, q1[1]))) < (ay + 0.002) ** 2
-                    for az, ay, ar in arches):
-                LAST_ARCH_CUTS.append((min(z0, z1) - 0.002, max(z0, z1) + 0.002))
-                continue
-            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0,
-                      material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid), n_mid)
+            mat_face = material_of(z_mid, y_mid, n_mid, band_at(y_mid, lv0), x_mid)
+            # The arch is cut out of the quad by clipping it to the circle's own 18-gon, as `loft()` does: dropping
+            # whole faces left a staircase whose edge stood inside the circle and crossed the liner drum's facets
+            # (car_paint/car_trim on the Bug and the Big Bug's body dome, turn 444).
+            if arches and warp_z is None and (abs(n_mid.x) > 0.42 or outboard):
+                kept, removed = _clip_quad_to_arches(p0, p1, q0, q1, z0, z1, arches)
+                if not kept:
+                    LAST_ARCH_CUTS.append((min(z0, z1) - 0.002, max(z0, z1) + 0.002))
+                    continue
+                if removed:
+                    for poly in kept:
+                        pv = []
+                        for zz, yy in poly:
+                            xx, _qy, _qz = _quad_unmap((zz, yy), p0, p1, q0, q1, z0, z1)
+                            pv.append(V((xx + offset_x, yy, zz)))
+                        for i in range(1, len(pv) - 1):
+                            add_face([pv[0], pv[i], pv[i + 1]], mat_face, n_mid)
+                    continue
+            loft_quad(vs0[k], vs0[k2], vs1[k2], vs1[k], p0, p1, q1, q0, mat_face, n_mid)
     if cap:
         for end in (0, len(rings) - 1):
             z, sec, vs, _lv = rings[end]
@@ -3861,8 +3953,16 @@ def build_beetle():
         post_x = 0.0
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        pts = [(post_x, top_at(lerp(z_ws0, ws1, t)), lerp(z_ws0, ws1, t))
-               for t in (0.05, 0.36, 0.68, 0.95)]
+        # The post follows the dome's own screen surface at the pane's row shares and the dome's stations: four
+        # points on the analytic `top_at` chorded under the mesh's chords and the post cut the glass panel near
+        # the cowl (the Bug's car_glass/car_paint, turn 444).
+        ws_span = max(1e-4, ws1 - z_ws0)
+        p_shares = sorted(set([0.05, 0.36, 0.68, 0.95] + [
+            (r[0] - z_ws0) / ws_span for r in (dome_rings or ()) if z_ws0 + 1e-4 < r[0] < ws1 - 1e-4]))
+        pts = []
+        for sh in p_shares:
+            z = z_ws0 + ws_span * sh
+            pts.append((post_x, wall_y_at(wall_polyline(dome_rings, beetle_section_of, z), abs(post_x)), z))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     window_top = belt + (car_height - belt) * 0.55
     cabin_half = half_at(0.0) * 0.82
@@ -3871,9 +3971,17 @@ def build_beetle():
     if DOORS:
         door_z0 = min(span["z0"] for span in DOORS)
         door_z1 = max(span["z1"] for span in DOORS)
-        box((0.0, base + body_h * 0.34, (door_z0 + door_z1) * 0.5),
-            (interior_half(half_at(0.0) * 0.8, door_z0, door_z1) * 2.0, max(0.03, body_h * 0.56),
-             max(0.05, door_z1 - door_z0)), TRIM)
+        int_y0 = base + body_h * 0.34 - body_h * 0.28
+        int_y1 = max(int_y0 + 0.03, base + body_h * 0.34 + body_h * 0.28)
+
+        def beetle_int_half(z):
+            # The egg dome is narrower at the sill than at the shoulder: the box's lower corner stood out of the
+            # flank (car_paint_door/car_trim on the Bug, turn 444), so the shell is cut to the narrowest wall over
+            # its own height.
+            vals = [flank(z, int_y0 + (int_y1 - int_y0) * k / 8.0) for k in range(9)]
+            return max(0.02, min(vals) * 0.94)
+
+        door_interior(door_z0, door_z1, half_at(0.0) * 0.8, int_y0, int_y1, half_at=beetle_int_half)
     add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74, arches)
 
     # Fenders: a rounded mudguard over each wheel, standing out to the sprite's own silhouette. The front pair is
@@ -3924,7 +4032,7 @@ def build_beetle():
             rb_ys = [q[1] for zz in (zc,) for q in wall_polyline(dome_rings, beetle_section_of, zz)]
             add_flank_plate(lambda z, y: wall_x_at(wall_polyline(dome_rings, beetle_section_of, z), y),
                             side, zc, z1 - z0, base + body_h * 0.14, body_h * 0.04, TRIM,
-                            proud=0.006, ground=0.0002, zs=[r[0] for r in (dome_rings or ())], ys_extra=rb_ys)
+                            proud=0.006, ground=0.0012, zs=[r[0] for r in (dome_rings or ())], ys_extra=rb_ys)
 
     # Round headlights on the nose of each front fender, tail lamps on the rear fenders — kept inside the sprite's
     # own silhouette, which is what the plan uv paints. Both rest on the fender loft's own top (its seven stations
@@ -5948,10 +6056,22 @@ def build_onebox(bus_style=True):
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.12)
-        box((0.0, (rear_span[0] + rear_span[1]) * 0.5, length * 0.5 - depth * 0.5 - 0.004),
-            (max(0.04, interior_half(smoothed[stations_count - 1] * TUB_NARROW * 0.83,
-                                     length * 0.5 - depth, length * 0.5) * 2.0),
-             rear_span[1] - rear_span[0], depth), TRIM)
+        # The box's own back face sat at length/2 - 0.004, which is 0.5 mm behind the tail plane (the stations stop
+        # a few millimetres short of length/2): the interior's end wall covered the tail and crossed the measured
+        # rear lamps (car_lamp_rear/car_trim, turn 444). Stop it inside the door leaf.
+        r_int_z = stations[-1][0] - 0.006
+        # A shell that follows the tail's own taper: the box's constant half width (0.2043) stood out of the
+        # flank where the body narrows to the tail (car_paint/car_trim, turn 444).
+        _int_y0, _int_y1 = rear_span[0], rear_span[1]
+
+        def _rear_int_half(z):
+            ys_ = [_int_y0 + (_int_y1 - _int_y0) * k / 6.0 for k in range(7)]
+            return max(0.02, min(flank(z, yy) for yy in ys_) * 0.97)
+
+        door_interior(r_int_z - depth, r_int_z,
+                      max(0.04, interior_half(smoothed[stations_count - 1] * TUB_NARROW * 0.83,
+                                              r_int_z - depth, r_int_z)),
+                      _int_y0, _int_y1, half_at=_rear_int_half)
 
     # Windscreen and rear glass: where the cab has no rake (a box car, a train) they are thin panes on the caps;
     # elsewhere the raked top of the loft carries them.
@@ -5978,7 +6098,8 @@ def build_onebox(bus_style=True):
                 max(0.006, min(post_r, 0.018)), normal_hint=(0.0, 0.0, -1.0), clear=0.0002)
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
-    add_lamps(lamp_y)
+    add_lamps(lamp_y, rear_plate_z=stations[-1][0],
+              rear_plate_x_min=(width * 0.11 + 0.003) if kind == "train" else 0.0)
     bumper_bars = add_simple_bumpers(car_height, 0.12)
 
     if kind != "train":

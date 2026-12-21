@@ -2568,6 +2568,22 @@ their footprint (`add_front_bumper_details(..., extra_gaps=)`). The wheel-well d
 angle space — clipped to the body's end planes and its underside (`body_bottom_at`, the lowest `LOFT_RINGS` bottom),
 its facets on the arch hole's own `ARCH_HOLE_SIDES` 18-gon — and `door_interior` clamps its cargo box to the body's
 length.
+The wheel arch is clipped in the dome loft too (turn 445): `loft_dome` clips its faces to the arch 18-gon
+(`_clip_quad_to_arches`, the same half-plane clip `loft()` uses) instead of dropping whole faces, so the beetle's
+fender edge lands on the drum's own polygon rather than a staircase of missing facets. A dome body's door interior
+is a shell cut to the dome's narrowest wall over its height (`beetle_int_half`) instead of a box whose lower corner
+stood out of the flank, and the beetle's split-screen post follows the dome's screen surface at the pane's row
+shares (the four-point `top_at` chord cut the glass panel near the cowl). A side pane whose nose rakes down under
+the band (`add_side_glass_panel`) scales its rows to the roof rail the wall carries at that z and drops the rows in
+front of the windscreen's rake, where `wall_x_at` fell back to the centre line and the pane folded across the roof
+as one triangle through x = 0; a one-box rear lamp is a plate standing on the tail plane at the measured x span
+(`add_lamps(..., rear_plate_z=…)`) instead of a plan contour slab that ran from the middle of the body past the
+tail through the tail cap, the door pieces and the interior's end wall, and the train's lamp sits outboard of the
+coupler stub (`rear_plate_x_min`); a van's rear interior is a tapered `door_interior` shell ending 6 mm inside the
+door leaf (a constant-width box at `length/2 − 4 mm` covered the tail and crossed the rear lamps); the Medicar's
+roof rails start behind its light bar (the bar's TRIM box spanned the roof and the rails ran through it) and the
+light bar's chrome centre strip starts 1 mm above the bar's top face.
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have
