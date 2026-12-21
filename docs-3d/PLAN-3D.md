@@ -745,3 +745,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `port_DrawParticles`, flat smoke quad in 3D), DEBRIS off a car that blows up (paint sampled from its sprite,
   shard atlas slot 4, casing billboards in 3D, bouncing, lying 30 s), embers; WEATHER's wisps pushed by blasts and
   lit / thinned by fires (`PortFireSmoke::Haze`); registry `port_scorch_marks`, `port_debris`; 144 fps.
+- 450: P1.1 MOUSE AIM as its own CONTROLS option — `kMouseAim` (`port_mouse_aim`, off by default, greyed with
+  `NEEDS CLASSIC` under TWIN STICK), `twin_stick.cpp` `ClassicPed()` / `ClassicMouseAim()` / `AimFrom()` / `FreeAim()`:
+  with CLASSIC controls the on-foot player in the 2D view faces the pointer and fires toward it, the rotation written
+  straight to `Char::mRotation` so the turn keys keep their own ramp (held, they still turn him as the original; a jump
+  at the jump's turn speed; no turn at a car to get in); reticle at the pointer, window grabbed, no effect in the 3D
+  view, in a car, in a network game or a replay, or with a gamepad's input; `state` reply gains `rot=`; README, PLAN
+  section 7 with the before/after table, `rat_watch.py` watches the plugin's `mouseControlledHeading` fragment.

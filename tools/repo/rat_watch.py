@@ -102,6 +102,8 @@ FRONTEND_FIX_PORTS = [
      ["SmoothRect", "GetColFromRatio", "DoColorPulse", "menuColorPulse", "ApplyFontChange", "ApplySpriteChange"]),
     ("source/Main.cpp", "P1.3 loading screen: progress bar and loading picture", "port/src/loading.cpp",
      ["DrawLoadingBar", "drawLoadingBar", "randomLoadScreen", "Load0", "LOADING", "MENUSCREEN_LOADING", "progress"]),
+    ("source/Main.cpp", "P1.1 MOUSE AIM: the player's heading follows the pointer (CLASSIC controls)", "port/src/twin_stick.cpp",
+     ["mouseControlledHeading", "WorldToScreen2D", "finalRot", "LimitRadianAngle", "m_bButtonLeft", "m_bButtonRight"]),
 ]
 
 # The watched repos: key -> default URL, state file, the implemented fragments (ports) and the plan list (rat only).

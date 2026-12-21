@@ -174,6 +174,19 @@ Ped* OnFootPed()
     return pPed && pPed->mGameObject && !pPed->get_car() ? pPed : NULL;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
+// The player on foot in the 2D view the mouse pointer turns. None in the 3D view (its aim is the camera's), with TWIN
+// STICK (the mouse aims there already) or in a car (the original's driving and roof gun).
+Ped* ClassicPed()
+{
+    if (!PortSettings::MouseAim() || PortSettings::TwinStick() || PortFrame3D::TppActive())
+    {
+        return NULL;
+    }
+    Ped* pPed = ControlledPed();
+    return pPed && pPed->mGameObject && !pPed->get_car() ? pPed : NULL;
+}
+
 // Walking to a car to get in. The objective's status must be checked too: a script that moves the player out of a
 // car (WARP_CHAR) leaves him the finished "enter car" objective, for the rest of the job (PENAL TIES!).
 bool GoingToEnterCar(const Ped* pPed)
@@ -263,6 +276,11 @@ AttachedSprite* Turret(Car* pCar)
 const Sprite* AimFrom()
 {
     Ped* pPed = PlayerPed();
+    if (!pPed)
+    {
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls: the pointer is the reticle
+        pPed = ClassicPed();
+    }
     Car* pCar = pPed ? pPed->get_car() : NULL;
     return pCar ? (Turret(pCar) ? pCar->mCarSprite : NULL) : (pPed && pPed->mGameObject ? pPed->GetSprite() : NULL);
 }
@@ -658,6 +676,59 @@ void TrackMove(const Ped* pPed)
     }
     sTrackedCycle = cycle;
 }
+
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls (P1.1)
+// The mouse pointer turns the player on foot as TWIN STICK's aim turns him, while his walk stays the original's:
+// forward and backward along his facing, the turn keys still turning him. The rotation is written here rather than
+// through mTurnSpeed, which the original's turn keys build their ramp in (they start at nothing while the pointer holds
+// the facing).
+void ClassicMouseAim(Player* pPlayer, Ped* pPed)
+{
+#if defined(GTA2_PORT_SDL)
+    sKeyAim = false;
+    if (!pPed || pPed != ClassicPed())
+    {
+        return;
+    }
+    f32 mx, my, ax, ay;
+    sMouse = port_TwinStickInput(&mx, &my, &ax, &ay);
+    // A gamepad's input turns him instead, as when TWIN STICK is on; the last aim fades with its reticle.
+    if (!sMouse)
+    {
+        sAimSteps = sAimSteps > 0 ? sAimSteps - 1 : 0;
+        return;
+    }
+    Char* pChar = pPed->mGameObject;
+    Aim(pPed->GetSprite(), 0.0f, 0.0f);
+    // The turn keys as the original's: held, they turn him, and the pointer keeps its heading for their release.
+    if (pPlayer->mNowLeftPressed || pPlayer->mNowRightPressed)
+    {
+        sJumpTurn = 0;
+        return;
+    }
+    // Standing at a car to get in, no turn that calls it off (as the twin stick's own walk).
+    if (!pPlayer->mNowForwardPressed && !pPlayer->mNowDownPressed && GoingToEnterCar(pPed))
+    {
+        return;
+    }
+    const s32 diff = Diff(sAim, pChar->mRotation.rValue);
+    if (pChar->GetCharState() == Char_B4_state::Jumping_15)
+    {
+        // A jump turns as the original's jump turn keys do there, without turning past the pointer.
+        s32 jumpTurn = sJumpTurn + (diff > 0 ? kJumpTurnAccel : -kJumpTurnAccel);
+        jumpTurn = jumpTurn > kMaxJumpTurn ? kMaxJumpTurn : (jumpTurn < -kMaxJumpTurn ? -kMaxJumpTurn : jumpTurn);
+        jumpTurn = (diff >= 0 && jumpTurn > diff) || (diff <= 0 && jumpTurn < diff) ? diff : jumpTurn;
+        sJumpTurn = jumpTurn;
+        pChar->mRotation = Ang16(static_cast<s16>(pChar->mRotation.rValue + jumpTurn), 0);
+    }
+    else
+    {
+        sJumpTurn = 0;
+        pChar->mRotation = Ang16(static_cast<s16>(sAim), 0);
+    }
+    pPlayer->mTurnSpeed = Ang16(0);
+#endif
+}
 } // namespace
 
 void PedControls(Player* pPlayer, Ped* pPed)
@@ -668,6 +739,8 @@ void PedControls(Player* pPlayer, Ped* pPed)
 #if defined(GTA2_PORT_SDL)
     if (!pPed || pPed != OnFootPed())
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls (P1.1)
+        ClassicMouseAim(pPlayer, pPed);
         return;
     }
     Char* pChar = pPed->mGameObject;
@@ -968,7 +1041,8 @@ bool FreeAim(const Ped* pPed)
         return false;
     }
 #endif
-    return pPed == OnFootPed();
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM with CLASSIC controls: the shots go to the pointer
+    return pPed == OnFootPed() || pPed == ClassicPed();
 }
 
 void LeadAim(Ped* pShooter)

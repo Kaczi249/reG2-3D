@@ -114,7 +114,7 @@ struct Item
 // A page's items: CONTROLS is the longest (the shown bindings, the settings under them, DEFAULT KEYS and BACK), and a
 // page that outgrew the array wrote past it (the pause menu's item list is on the stack, so the count came out as
 // float bits and Draw read garbage labels).
-const s32 kMaxItems = 24;
+const s32 kMaxItems = 25;
 
 // One item into the page's array, never past its end: a page that grew past kMaxItems loses its last lines instead of
 // overwriting the layout that follows it.
@@ -150,7 +150,7 @@ const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
 };
 const s32 kNumShownControls = GTA2_COUNTOF_S(kShownControls);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-static_assert(kNumShownControls + 8 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
+static_assert(kNumShownControls + 9 <= kMaxItems, "the CONTROLS page must fit kMaxItems");
 // As compat/src/pad.cpp's
 const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
@@ -460,6 +460,8 @@ s32 Items(Page page, Item* pItems)
             }
 #if defined(GTA2_PORT_SDL)
             Add(pItems, n, Item{kSetting, PortSettings::kControls, true});
+            // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading with CLASSIC controls (P1.1)
+            Add(pItems, n, Item{kSetting, PortSettings::kMouseAim, false});
             Add(pItems, n, Item{kSetting, PortSettings::kAimCamera, false});
             // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option in the menu
             Add(pItems, n, Item{kSetting, PortSettings::kFollowCamera, false});
@@ -1121,8 +1123,11 @@ void DrawRequirement(const Item& item, f32 x, f32 y, bool centre = false)
     }
     const PortSettings::Id requirement = PortSettings::Requirement(static_cast<PortSettings::Id>(item.mArg));
     wchar_t text[64];
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs CLASSIC (TWIN STICK aims with the mouse already)
     const wchar_t* pName = requirement == PortSettings::kLighting ? L"DAY-NIGHT CYCLE"
-                                                                  : (requirement == PortSettings::kControls ? L"TWIN STICK" : PortSettings::Name(requirement));
+                                                                  : (requirement == PortSettings::kControls
+                                                                         ? (static_cast<PortSettings::Id>(item.mArg) == PortSettings::kMouseAim ? L"CLASSIC" : L"TWIN STICK")
+                                                                         : PortSettings::Name(requirement));
     PortSettings::Format(text, GTA2_COUNTOF(text), Translate(L"NEEDS %ls"), Translate(pName));
     // reG2-3D (docs-3d/UPSTREAM-3D.md): centre when the pause page is centred.
     Text(text, centre ? (640 - Width(text, MenuFont())) / 2 : x, y, MenuFont());

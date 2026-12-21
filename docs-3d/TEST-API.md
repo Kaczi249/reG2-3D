@@ -52,7 +52,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 
 | Command | What it does |
 |---|---|
-| `state` | `frame`, `view`, `renderer` (`vulkan` or `opengl` — the effective RENDERER option, Turn 353), character position, `yaw`/`pitch`/`dist`, `camfree`, `topdown` |
+| `state` | `frame`, `view`, `renderer` (`vulkan` or `opengl` — the effective RENDERER option, Turn 353), character position, `yaw`/`pitch`/`dist`, `camfree`, `topdown`, `rot` (the character's own facing, Ang16: 0 south, 360 east, 720 north, 1080 west — the MOUSE AIM checks) |
 | `tp <x> <y> [z]` | places the character on the cell (the game camera follows it); `z` defaults to 2.0 |
 | `view <2d\|tpp>` | classic top-down or view from behind the back — immediately, without camera diving |
 | `cam <x> <y> <z>` / `cam off` | the camera looks at the cell instead of the character / returns to the character |

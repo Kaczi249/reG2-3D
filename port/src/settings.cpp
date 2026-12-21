@@ -148,7 +148,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
                                        L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-                                       L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH"};
+                                       L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
+                                       L"MOUSE AIM"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
 // reG2-3D: EFFECTS group on the ADVANCED page
@@ -705,6 +707,19 @@ const Translation kTranslations[] = {
     {L"NEW", NULL, NULL, {L"NOUVEAU", L"NEU", L"NUOVO", L"NUEVO"}},
     {L"THE ORIGINAL GTA2 HUD", NULL, NULL, {L"LE HUD ORIGINAL DE GTA2", L"DER ORIGINALE GTA2-HUD", L"L'HUD ORIGINALE DI GTA2", L"EL HUD ORIGINAL DE GTA2"}},
     {L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT", NULL, NULL, {}},
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
+    {L"MOUSE AIM", NULL, "r2_391", {L"VISÉE À LA SOURIS", L"MAUSZIELEN", L"MIRA COL MOUSE", L"APUNTADO CON EL RATÓN"}},
+    {L"ON FOOT: THE PLAYER FACES THE MOUSE POINTER; THE TURN KEYS STILL TURN HIM", NULL, "r2_392",
+     {L"À PIED : LE PERSONNAGE REGARDE LE POINTEUR DE LA SOURIS ; LES TOUCHES DE ROTATION LE TOURNENT TOUJOURS",
+      L"ZU FUSS: DIE FIGUR SCHAUT ZUM MAUSZEIGER; DIE DREHTASTEN DREHEN SIE WEITERHIN",
+      L"A PIEDI: IL PERSONAGGIO GUARDA IL PUNTATORE DEL MOUSE; I TASTI DI ROTAZIONE LO GIRANO ANCORA",
+      L"A PIE: EL PERSONAJE MIRA AL PUNTERO DEL RATÓN; LAS TECLAS DE GIRO LO SIGUEN GIRANDO"}},
+    {L"ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER", NULL, "r2_393",
+     {L"À PIED : SEULES LES TOUCHES DE ROTATION TOURNENT LE PERSONNAGE", L"ZU FUSS: NUR DIE DREHTASTEN DREHEN DIE FIGUR",
+      L"A PIEDI: SOLO I TASTI DI ROTAZIONE GIRANO IL PERSONAGGIO", L"A PIE: SOLO LAS TECLAS DE GIRO GIRAN AL PERSONAJE"}},
+    {L"TWIN STICK ALREADY AIMS WITH THE MOUSE", NULL, "r2_394",
+     {L"DOUBLE STICK VISE DÉJÀ À LA SOURIS", L"TWIN STICK ZIELT SCHON MIT DER MAUS", L"DOPPIO STICK MIRA GIÀ COL MOUSE",
+      L"DOBLE STICK YA APUNTA CON EL RATÓN"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -842,6 +857,9 @@ const char* ScreenName(Id id)
             return "port_aim_camera";
         case kStrafeAnimation:
             return "port_strafe_animation";
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM
+        case kMouseAim:
+            return "port_mouse_aim";
         // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
         case kFollowCamera:
             // Renamed: the old default was off and a saved value of it kept the camera from following the car,
@@ -1643,11 +1661,18 @@ Id Requirement(Id id)
         return kView3D;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-    return id == kAimCamera || id == kFollowCamera || id == kStrafeAnimation || id == kCrosshair ? kControls : kCount;
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM needs the CLASSIC controls (see Enabled)
+    return id == kAimCamera || id == kFollowCamera || id == kStrafeAnimation || id == kCrosshair || id == kMouseAim ? kControls : kCount;
 }
 
 bool Enabled(Id id)
 {
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM is the CLASSIC controls' pointer heading: with TWIN STICK
+    // the mouse already aims on foot (twin_stick.cpp).
+    if (id == kMouseAim)
+    {
+        return !TwinStick();
+    }
     const Id requirement = Requirement(id);
     return requirement == kCount || (requirement == kLighting ? DayNightCycle() : Screen(requirement) != 0);
 }
@@ -1700,6 +1725,11 @@ bool StrafeAnimation()
 bool Crosshair()
 {
     return Screen(kCrosshair) != 0;
+}
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM
+bool MouseAim()
+{
+    return Screen(kMouseAim) != 0;
 }
 bool Vibration()
 {
@@ -1919,6 +1949,11 @@ const wchar_t* Help(Id id)
             return PortOptions3D::RendererHelp();
         case kCrosshair:
             return Screen(id) ? L"A RING SHOWS WHERE YOU AIM" : L"NO RING: THE PLAYER FACES WHERE YOU AIM";
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, its help and the why of its needing CLASSIC controls
+        case kMouseAim:
+            return TwinStick() ? L"TWIN STICK ALREADY AIMS WITH THE MOUSE"
+                               : (Screen(id) ? L"ON FOOT: THE PLAYER FACES THE MOUSE POINTER; THE TURN KEYS STILL TURN HIM"
+                                             : L"ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER");
         case kVibration:
             return L"THE PAD SHAKES WHEN YOU ARE HIT, IN EXPLOSIONS AND IN CRASHES";
         case kHeadlights:
@@ -2442,6 +2477,8 @@ void Change(Id id, s32 delta)
         case kAimCamera:
         case kStrafeAnimation:
         case kCrosshair:
+        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, read on foot every step (twin_stick.cpp)
+        case kMouseAim:
         case kVibration:
         case kShowFps:
         case kAutosave:

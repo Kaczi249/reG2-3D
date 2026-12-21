@@ -87,6 +87,8 @@ enum Id
     kWeather,
     kWeatherMode,
     kFogStrength,
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot with CLASSIC controls
+    kMouseAim,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -193,6 +195,9 @@ bool FollowCamera();
 // STRAFE ANIMATION: with TWIN STICK, the legs follow the walk rather than the aim.
 bool StrafeAnimation();
 bool Crosshair();
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM: with CLASSIC controls the player on foot in the 2D view faces
+// the mouse pointer (twin_stick.cpp).
+bool MouseAim();
 // VIBRATION: the gamepad shakes as the player is hit, in explosions and in crashes (rumble.hpp).
 bool Vibration();
 

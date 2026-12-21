@@ -73,6 +73,13 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
 - **Effort:** S–M (1 turn). **Risk:** low–medium (input path shared by 2D, TPP, touch; verify TPP stays unchanged).
 - **Status (turn 443): not implemented** — the settings confirmation (section 6) confirmed the mouse heading exists
   only under TWIN STICK (`port/src/twin_stick.cpp` `PedControls`); nothing added for this item yet.
+- **Status (turn 450): done** — **MOUSE AIM** in OPTIONS → CONTROLS, right under CONTROLS, registry `port_mouse_aim`,
+  off by default. With CONTROLS = **CLASSIC** the on-foot player in the 2D view faces the pointer and fires toward it
+  (`twin_stick.cpp` `ClassicPed()` / `ClassicMouseAim()` / `AimFrom()` / `FreeAim()`); the rotation is written to
+  `Char::mRotation` rather than `mTurnSpeed`, so the turn keys keep their own ramp — held, they turn him at the
+  original's speed and the pointer takes over again on release; a jump turns at the original's jump turn speed; a stand
+  at a car to get in does not turn. Nothing happens with CONTROLS = TWIN STICK (row greyed, `NEEDS CLASSIC`), in the
+  3D view, in a car, in a network game or a replay, or while a gamepad gave the last input. See section 7.
 
 #### P1.2 Weapon-reach crosshair: size from the selected weapon, pulse while firing
 - **Source:** `Main.cpp` `drawHudEvent` (1810–1835): radius starts at `4.0 - weapon->m_nRange / 100.0`, grows by
@@ -197,7 +204,7 @@ OPTIONS tab, registry read back after quitting):
 | LANGUAGE (e/f/g/i/s, runtime reload of `data\<code>.gxt`) | `kLanguage`, GAME page | `Change` 2152 frees/reloads `gText_0x14`, refreshes HUD/frontend texts; e/f/g/i/s only where the `.gxt` exists (freeware ships e, s) + the port's own 7 translations (`languages.cpp`) | code: `kLanguage` handler compiles the reload path; menu shows only installed languages (`AnyLanguageInstalled`) |
 | resolution list, screen type fullscreen / windowed / borderless (`SetResolutionsList`, `resetVideoDevice`) | `kFullScreen` (ON/OFF, windowed ↔ full screen = borderless desktop window), `kDisplayMode` (desktop borderless or a listed size+rate), `kAspectRatio`, DISPLAY page | `Change` 2322–2331 (`SetStartMode`, `SetVideoModeFromSettings`, `OnVideoModeChanged`); `port/compat/src/video_port.cpp` `FullscreenModes`, `Vid_SetMode` | code: all three switches present; no video-mode change in the hidden test (it runs a dummy wayland window) |
 | restore defaults (`RESTORE DEFAULT` clears all settings + registry keys) | **partial**: only `DEFAULT KEYS` in CONTROLS resets the 15 bindings (`menu.cpp` `DefaultKeys`) — no all-settings reset button | — | not equivalent (bindings only) |
-| mouse control of the player's heading (`MouseControlledHeading`, YES/NO) | **not as an option**: mouse aiming is CONTROLS = TWIN STICK (top-down, `twin_stick.cpp` `PlayerPed()/Aim()`) and always in the 3D view | — | pending P1.1 |
+| mouse control of the player's heading (`MouseControlledHeading`, YES/NO) | **MOUSE AIM** in CONTROLS (P1.1, turn 450, off by default): with CONTROLS = CLASSIC the on-foot player in the 2D view faces the pointer, the turn keys still turn him; also CONTROLS = TWIN STICK (top-down `twin_stick.cpp` `PlayerPed()/Aim()`) and always in the 3D view | `port/src/twin_stick.cpp` `ClassicPed()/ClassicMouseAim()/AimFrom()/FreeAim()`, `settings.{hpp,cpp}` `kMouseAim` (`port_mouse_aim`), `menu.cpp` | runtime: hidden game, CLASSIC + `port_mouse_aim=1`: pointer right/left/up/down → `rot` 360/1080/720/0, right turn key held → rotates, released → back at the pointer, forward walks toward the pointer; `port_mouse_aim=0`: pointer leaves `rot` at 0; toggle in pause OPTIONS → CONTROLS takes effect at once; TWIN STICK greys the row (`NEEDS CLASSIC`); STATUS-3D turn 450 |
 | key rebinding page (11 actions + 5 mouse inputs, conflict, Delete, Esc) | CONTROLS page: 15 controls in 3 columns — keyboard, second key (key / mouse button 1–5 / wheel notch, `kMouseCode`, `kWheelUpCode`/`kWheelDownCode` in `pad.cpp`), gamepad; conflicting bindings swap, DELETE clears, DEFAULT KEYS | `menu.cpp` `Bind`, `HandleInput`, `KeyName`, `AltName`, `PadName`; screenshot of the pause CONTROLS page | runtime: pause OPTIONS → CONTROLS showed the list; Enter on a row enters capture (`PRESS`), Escape cancels |
 | mouse in menus (hover, click, wheel, drag sliders, right back, custom pointer, centre) | pointers on frontend pages (`PortOptionsMenu::PagePointer`), our pages (`PortMenu::HandleMouse`, `HandlePauseTab`), map drag/zoom (`city_map.cpp`); cursor sprite from `fstyle.sty` (`cursor.cpp`) | `port/compat/src/mouse.cpp` (`port_MouseEndFrame`), `cursor.cpp` | runtime: every click in this turn's checks was an API mouse event: tabs, pages, sliders, rows, wheel |
 | PS1 pause menu with SFX/MUSIC sliders, text speed, resume, quit confirm | pause menu tabs MAP / LOAD / BRIEF / STATS / OPTIONS / GAME; OPTIONS = GAME, GRAPHICS, DISPLAY, SOUND, CONTROLS, WEATHER pages; QUIT page with confirm | `menu.cpp`, `pause_menu_gta2.cpp` | screenshots of the pause pages in this report |
@@ -205,3 +212,41 @@ OPTIONS tab, registry read back after quitting):
 | skip intro (`Set<BYTE>(0x4D145C + 2, 0)`), no demo, no credits on ESC, enter key fix, `stateTwoKeys` | the port's own input/frontend layer: intro gated by registry `do_play_movie` (`Frontend.cpp`), Bink intro skippable with A/touch (`touch_controls.cpp`) | not patches on `gta2.exe` | not applicable as a 1:1 patch |
 | console main-menu music `M.wav` | the decompiled game itself opens `m.wav` after returning from a game and falls back to `d.wav` (`sound_obj::ProcessType2_Frontend_412490`, `cSampleManager::OpenStream`) | README-3D note only | code: present in `Source/sound_obj.cpp` |
 | settings in `ufiles/settings.xml` (pugixml) | `gta2_registry.ini` text registry (per-user folder) | `port/compat/src/registry.cpp` | no XML needed |
+
+## 7. P1.1 MOUSE AIM as its own option (turn 450) — what it is and what it touches
+
+The user asked to check the mouse aim: we have it in game already, how would it affect things, and whether it
+should be its own option. It is now a separate option, **MOUSE AIM** in OPTIONS → CONTROLS (off by default,
+registry `port_mouse_aim`), so a player on the original's CLASSIC controls can point with the mouse without switching
+to TWIN STICK's WASD movement.
+
+| what | before (turn 448) | with MOUSE AIM on (CONTROLS = CLASSIC) |
+| --- | --- | --- |
+| on-foot heading in the 2D view | turn keys only | the pointer turns him each step (`Char::mRotation`), shots go where he faces |
+| turn keys (LEFT / RIGHT) | turn at the original's ramp | still turn — for as long as a key is held the pointer keeps its heading; on release he faces the pointer again |
+| forward / backward keys | along the facing | unchanged — now along the pointer's heading (walking is still the game's own) |
+| reticle (CROSSHAIR on) | not drawn on foot with CLASSIC | drawn at the pointer, the window grabbed while aiming (`AimFrom` → `port_TwinStickAims`) |
+| machine guns' lock | original lock on a nearby ped in the cone | free aim along the facing (`FreeAim`), as under TWIN STICK |
+| a jump | turn keys with the jump's accel | pointer turns at the jump's turn speed (`kJumpTurnAccel` / `kMaxJumpTurn`); turn keys still turn him |
+| a stand at a car to get in | none | no turn (`GoingToEnterCar`), as TWIN STICK's walk |
+| CONTROLS = TWIN STICK | mouse aims on foot (WASD movement) | unchanged; the MOUSE AIM row is greyed and says `NEEDS CLASSIC` |
+| 3D / TPP view | aim is the camera | unchanged (`TppActive()` skips it) |
+| in a car | original driving and roof gun | unchanged — the ped in a car is not `ClassicPed()`, the roof gun keeps the original's SPECIAL turn |
+| network game, replay, controls disabled | — | unchanged — `ControlledPed()` is NULL there (`mNumPlayers == 1`, `!bStartNetworkGame`, `!Replaying()`) |
+| gamepad | — | the pad takes the aim over (`sMouse` false after any pad input), the turn keys work as the original |
+| MOUSE AIM off (default) | — | nothing changes in CLASSIC (checked: the pointer leaves `rot` at 0) |
+
+Checks (hidden Linux run, `REG2_3D_HIDDEN=1`, test folder, `tools/audit/gameapi.py`; the `state` reply gained
+`rot=` — the player sprite's facing, Ang16 0 south / 360 east / 720 north / 1080 west):
+
+- `port_controls=0`, `port_view_3d=0`, `port_mouse_aim=1`: pointer right → `rot=360`, left → `1080`, up → `720`,
+  down → `0` (the ped faces the pointer); right turn key held with the pointer up → `rot` 720 → 485 → 182 → 1319 →
+  1016, on release back at `720`; forward key held → position moved (44.50, 102.00) → (44.47, 100.19), toward the
+  pointer.
+- `port_mouse_aim=0`: pointer right/left/up leaves `rot=0`, the right turn key turns him (`908`).
+- Pause → OPTIONS → CONTROLS: the row sits under `CONTROLS CLASSIC` and shows `MOUSE AIM OFF` with the help line
+  `ON FOOT: ONLY THE TURN KEYS TURN THE PLAYER`; Enter → `ON`, help `ON FOOT: THE PLAYER FACES THE MOUSE POINTER; THE
+  TURN KEYS STILL TURN HIM`; after resuming the pointer turns the ped at once (`rot=360`) and the registry gets
+  `port_mouse_aim = dword:00000001` on quitting. With TWIN STICK the row is greyed, the value kept, and the line under
+  the page reads `NEEDS CLASSIC`.
+- TWIN STICK unchanged: pointer right → `rot=360`, forward key walks as before.

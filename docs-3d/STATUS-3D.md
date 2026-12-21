@@ -9059,8 +9059,9 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     selection pulse. Done in turn 443: P1.3 loading screen with the original PS1 `Load00..03.tga` pictures and a
     real progress bar (`port/src/loading.cpp`), the settings confirmation (PLAN section 6: every option that exists
     in reG2 checked in code, the sound/text-speed/lighting switches run in the hidden game), and `rat_watch.py`
-    extended to watch `gta2-frontend-fix` for only what we implemented (P2.1 + P1.3). Still open: P1.1 MOUSE AIM,
-    P1.2 weapon-reach reticle, P1.4 m.wav README line (added in 443), rest of the PS1 skin.
+    extended to watch `gta2-frontend-fix` for only what we implemented (P2.1 + P1.3). Done in turn 450: P1.1 MOUSE AIM
+    as its own CONTROLS option (CLASSIC controls, pointer heading; PLAN section 7) and the `rat_watch.py` fragment
+    for it. Still open: P1.2 weapon-reach reticle, rest of the PS1 skin.
 
 ### Notes carried over (turn 259 and later)
 
@@ -15298,3 +15299,39 @@ the registry on first run.
 Not done from P1.6: the blast cloud styles (mushroom / plume / column / random — FIRE SMOKE's one plume stands),
 the per-stage chance for a burning car's smoke, the neon-sign heuristic and the 32-lights note, and the menu rows
 (the settings are registry-only until the parallel MOUSE AIM change in `settings.*`/`menu.cpp` is committed).
+
+## Turn 450 — MOUSE AIM as its own CONTROLS option (frontend-fix P1.1): the pointer's heading with CLASSIC controls
+
+The user asked to check the plugin's mouse aim ("we have it in game already, but how would it affect things? verify
+that it is to be a separate option — OK"). The mouse heading existed only under CONTROLS = TWIN STICK, which also
+replaces the original's walking with WASD movement; P1.1 in [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md)
+(section 7 has the full before/after table) makes it its own switch:
+
+- **Setting**: `PortSettings::kMouseAim` (`port/src/settings.{hpp,cpp}`), name `MOUSE AIM`, registry **`port_mouse_aim`**,
+  off by default, CONTROLS page right under `CONTROLS` (`menu.cpp`, `kMaxItems` 24 → 25, static_assert 16 + 9). It needs
+  CLASSIC: `Requirement` → `kControls` and `Enabled` returns `!TwinStick()`, so under TWIN STICK the row is greyed and
+  `DrawRequirement` prints `NEEDS CLASSIC` (a new special case next to `NEEDS TWIN STICK`). Help texts: on → `ON FOOT:
+  THE PLAYER FACES THE MOUSE POINTER; THE TURN KEYS STILL TURN HIM`, off → `ON FOOT: ONLY THE TURN KEYS TURN THE
+  PLAYER`, greyed → `TWIN STICK ALREADY AIMS WITH THE MOUSE`; translations `r2_391..r2_394` (fr/de/it/es).
+- **Playing it** (`port/src/twin_stick.cpp`): `ClassicPed()` = `ControlledPed()` on foot in the 2D view with CLASSIC
+  controls and MOUSE AIM on (so single player, no replay, controls not disabled, no car, not TPP);
+  `ClassicMouseAim()`, called from `PedControls` whenever the ped is not the TWIN STICK one, reads the mouse
+  (`sMouse` from `port_TwinStickInput` — a gamepad takes the aim over), `Aim()` takes the aim from the pointer and the
+  rotation is written to `Char::mRotation` (not `mTurnSpeed`: the original's turn keys build their ramp there and a
+  pointer value would have slammed it to the limit). Held turn keys keep turning him as the original for that step
+  and the pointer takes over again on release; a jump turns at the original's jump turn speed (`kJumpTurnAccel`,
+  `kMaxJumpTurn`); a stand at a car to get in (`GoingToEnterCar`) does not turn. `AimFrom()` falls back to
+  `ClassicPed()` — reticle drawn at the pointer and the window grabbed while aiming (`port_TwinStickAims`) — and
+  `FreeAim()` includes it, so the machine guns fire along the facing instead of the original's lock.
+- **Test API**: the `state` reply has `rot=` (the player sprite's facing, Ang16: 0 south, 360 east, 720 north,
+  1080 west) — `Source/3D/frame3d.cpp`, `docs-3d/TEST-API.md`.
+- **Measured** (hidden run, test folder, `tools/audit/gameapi.py`): CLASSIC + 2D + `port_mouse_aim=1`: pointer
+  right/left/up/down → `rot` 360 / 1080 / 720 / 0; right turn key held with the pointer up → 720 → 485 → 182 → 1319 →
+  1016, released → 720; forward held → (44.50, 102.00) → (44.47, 100.19), toward the pointer. `port_mouse_aim=0`:
+  the pointer leaves `rot` at 0, the turn key turns him (908). Pause → OPTIONS → CONTROLS: `MOUSE AIM OFF` under
+  `CONTROLS CLASSIC` with the off help; Enter → `ON` with the on help; after resuming the pointer turns him at once
+  (`rot=360`); on quitting `port_mouse_aim = dword:00000001`. With TWIN STICK: the row is greyed with `NEEDS CLASSIC`
+  and TWIN STICK's own mouse aim is unchanged (pointer → `rot=360`, forward walks as before).
+- **Docs**: README-3D "MOUSE AIM with CLASSIC controls (turn 450)" section, PLAN section 7 and the P1.1 status, the
+  settings table row, TEST-API `state`, `tools/repo/rat_watch.py` `FRONTEND_FIX_PORTS` entry for the plugin's
+  `mouseControlledHeading` fragment (`port/src/twin_stick.cpp`).

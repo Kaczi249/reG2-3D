@@ -120,7 +120,7 @@ bake crashed when called from the frame between `BootGame` and the first game fr
 `data\GTAudio\m.wav` (the console's main-menu track) is played by the game itself when it is present: the frontend
 opens `d.wav` on first entry and `m.wav` on returning from a game, falling back to `d.wav` when it is missing.
 
-### MOUSE AIM with CLASSIC controls (turn 449, `PLAN-GTA2-FRONTEND-FIX.md` P1.1)
+### MOUSE AIM with CLASSIC controls (turn 450, `PLAN-GTA2-FRONTEND-FIX.md` P1.1)
 
 The plugin's `MouseControlledHeading` is its own option here: **MOUSE AIM** in OPTIONS → CONTROLS, right under CONTROLS
 (registry `port_mouse_aim`, **off by default**). With CONTROLS = **CLASSIC** the player on foot in the 2D top-down view
