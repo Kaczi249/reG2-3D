@@ -717,6 +717,7 @@ void SDLCALL AudioCallback(void*, SDL_AudioStream* stream, int additional, int)
                     MixStream(s, mix.data(), frames);
                 }
             }
+            // reG2-3D: the weather's voices (rain loop, thunder shots; port/src/weather.cpp).
             for (WeatherVoice& v : sWeatherVoices)
             {
                 if (v.mStream && v.mStream->mStatus == SMP_PLAYING)
@@ -831,6 +832,8 @@ void DropFading()
     sDriver->mFadingStreams.clear();
 }
 
+// reG2-3D: opens a weather sound by name: the runtime's assets/audio next to the binary first, then the working
+// folder's own and its parents (a test profile's cwd is the game folder, not the runtime).
 Stream* OpenWeatherWav(const char* name)
 {
     if (!name || !*name)
@@ -1256,6 +1259,8 @@ DXDEC void AILCALL AIL_stream_ms_position(HSTREAM h, S32 FAR* total_milliseconds
     }
 }
 
+// reG2-3D: the weather's sounds (port/src/weather.cpp): a looping WAV whose volume follows the rain, and one-shot
+// WAVs for the thunder claps (the weather's own voices; they outlive the driver closing and reopening).
 bool port_WeatherLoop(const char* name, int volume)
 {
     std::lock_guard<std::recursive_mutex> lock(Lock());
