@@ -534,3 +534,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   seat; floor pan cut at the arch spans (`LAST_ARCH_CUTS`) and the underside breaks; the well liner cap is a ring;
   bumpers/grille/guards on the end plane; 83 rebuilt, carcheck 83/0; fleet crossings 76k→49.3k (paint/trim 29.3k→17.7k,
   trim/tyre 15.2k→1.2k).
+- 402: SA HUD halved again (digits 0.7x, kHudScale 0.36, bars 35x6), lives/multiplier moved beside the weapon frame.

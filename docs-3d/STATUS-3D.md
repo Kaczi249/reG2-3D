@@ -13144,3 +13144,15 @@ and the rest of the body), and hand the results to the agent for evaluation.
   4 059 → 5 807 (lamp/paint 1 396 → 1 563 measured after the cap/plane moves), glass/paint 7 157, glass/trim 3 276,
   bumper/chrome 2 390, bumper/lamp 1 166, glass_door/paint ~1.5k each. 83 models rebuilt, `carcheck 83/0`,
   overhangs 7/83.
+
+## Turn 402 — SA HUD halved again; lives and multiplier beside the weapon
+
+- **`port/src/hud_sa.cpp`**: `kDigitScale` 1.4 -> 0.7 (clock and cash digits 8x14), `kHudScale` 0.72 -> 0.36 (ammo
+  digits, counters, bottom names), colon 4 px with 4.5/2.5 dots, weapon frame 30 px with a 21 px icon (2 px thick,
+  radius 6), bars 35x6 with a 1.5 px border at tops 24/34, money at 45/45.7, wanted at 65 with 15 px cop heads at a
+  20 px pitch, power-ups at 84 (8 px icons, 10 px pitch).
+- **Lives and multiplier moved**: `kLivesRight = kWeaponLeft - 5` — the two counters (with their 4.5 px icons) are
+  right aligned just left of the weapon frame at tops 8 and 19, instead of under the cash.
+- **Verified** in a hidden Linux bil run (API 4601) with temporary forced weapon/armor/wanted (removed): the whole
+  cluster is about half its previous size on the 2560x1440 frame, x5 / x1 sit beside the weapon box, the bars and
+  cash are below the clock, three cop heads below the cash.
