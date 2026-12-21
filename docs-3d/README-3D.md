@@ -2236,7 +2236,8 @@ longer ornamented). `carcheck --all` 83 cars 0 flagged, `audit_car_models.py` 8/
 margin, `--slivers` needle triangles, `--seams` open/overlapped edges per material). `--intersect [--only car_NNN]`
 (turn 391) counts triangle pairs of different materials that cut through each other (uniform grid broad phase,
 Moller segment-vs-triangle with a barycentric inside test; touching edges/vertices and coplanar faces are not
-counted) and prints the per-car totals and the fleet-wide material-pair totals. Side windows (turn 391,
+counted; a shared vertex or an edge ending on the other triangle's plane within 1e-5 is a contact, not a
+crossing) and prints the per-car totals and the fleet-wide material-pair totals. Side windows (turn 391,
 `add_side_glass_panel`) are a plain pane in the window band: a frame margin at both ends, columns at the stations,
 rows on the wall's own section vertices.
 

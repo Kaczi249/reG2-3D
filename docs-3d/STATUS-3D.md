@@ -12919,3 +12919,29 @@ and the rest of the body), and hand the results to the agent for evaluation.
   3. Glass: the remaining glass∩paint pairs are the screen panels (the fastbacks' rear screen and windscreen corners
      across roof stations); the side panes follow the wall after this turn.
   4. `car_trim/car_tyre` is the trim boxes near the tyres (mud flaps, arch lips, interior trim).
+
+## Turn 392 — interior box kept inside the body; crossing audit ignores contacts
+
+- **`audit_car_models.py --intersect` contact handling**: an edge whose end lies on the other triangle's plane within
+  1e-5 (a strip ending on the body's station line, a shared vertex) is a contact, not a crossing; the barycentric
+  inside test is strict (1e-5 margin). Baseline numbers after this: paint/trim 56 127 → ~40k, glass/paint 20 836 →
+  ~9k.
+- **The biggest paint/trim crossing class was the cabin/cargo interior box** (`build_threebox`, the dark TRIM box
+  behind the open doors): cut to the belt line its top face stood above the tub's lid and its sides wider than the
+  cabin shoulder, so it cut through bonnet/boot and shoulder faces of every three-box car (car_070: blocks at
+  |x|=0.213, y 0.055..0.203). Its top is now lowered to the lid's lower edge at the door z span
+  (`tub_h - TUB_CROWN·(tub_h - base) - 0.008`) and its half width clamped to `tub_flank(z, top) - 0.008`.
+  car_070 paint/trim 532 → 504, car_042 582 → 517; fleet totals with the tightened predicate: paint/trim 32 968,
+  trim/tyre 18 610, bumper/paint 8 256, glass/paint 7 747, chrome/paint 7 074, lamp/paint 5 420,
+  glass/trim 3 328, bumper/chrome 4 198 (was paint/trim 56k, glass/paint 21k before the turn).
+- **Rebuild**: all 83 models, `carcheck.py` 83/0, `audit_car_models.py` overhangs 7/83 (unchanged).
+- **Tried and reverted**: `tub_flank` read from the exact lofted section via `wall_polyline` (the same `arc=8`,
+  crown and levels as the loft) measured *worse* for paint/trim (car_070 532 → 612 with the old predicate): the
+  remaining strip crossings are not a flank offset error — most are the interior box (this turn) and the strips'
+  own fixed offsets (door seams 0.8 mm, rocker 3 mm) against the loft's linear z interpolation; the next step is a
+  shared surface evaluator between the loft stacks and the attachments, and single-sided decals instead of
+  sunk boxes.
+- **Next crossing classes to work through**: `car_trim/car_tyre` (floor pan and wheel-well liner at the tyres,
+  mud flaps, arch lips), `car_bumper/car_paint` + `car_bumper/car_chrome` (curved bumper bars sunk into the
+  nose/tail), `car_lamp/car_paint` (lamp boxes), `car_chrome/car_paint` (spear/exhaust/grille boxes at the caps),
+  glass∩paint corners at the fastback rear screen.

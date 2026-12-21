@@ -501,3 +501,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   fleet ~150k pairs — paint/trim 56k, glass/paint 21k, trim/tyre 20k; root cause: `flank()` (rounded_half_at, 4-arc,
   no crown) differs from the lofted section (8-arc, crown) by a few mm near the shoulder, and strips/boxes are fixed
   offsets sunk into the body. Next: one surface evaluator shared by loft/flank/glass/attachments.
+- 392: `audit_car_models.py --intersect` ignores shared-vertex contacts (1e-5); the three-box interior box is kept
+  under the tub lid and inside the shoulder (`tub_flank(z, top) - 0.008`), 83 models rebuilt, carcheck 83/0; fleet
+  crossings paint/trim 33k, trim/tyre 19k, bumper/paint 8k, glass/paint 7.7k, chrome/paint 7k. Tried/reverted:
+  `tub_flank` from the exact lofted section (worse: 532 → 612 paint/trim). Next: shared surface evaluator, decals
+  instead of sunk boxes, bumper/lamp/glass corner work.
