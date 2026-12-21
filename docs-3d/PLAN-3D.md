@@ -766,3 +766,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   used by `blastextras.cpp` (the scorch flat on the ground, debris flat once it lies, hot additive), and the BLAST
   CLOUD (rat's column / mushroom / plume billows, `port_blast_cloud` 0..4 default 2, `REG2_3D_BLASTPLUME=1|0`,
   2D `port_DrawParticles` slot 5, 3D `AddEffect` slot 0); 130–157 fps TPP.
+- 454: weapon models slimmed 7650 → 3872 tris (budget 700, max 526): octagonal `slab`, `plain_box`, radial-normal
+  `tube` (no cap at the receiver end), `coil` as one corrugated tube, `wedge_z` forward-leaning magazines,
+  `weapon_frame`/`magazine_hanging`/`sights` helpers, `finish()` + `@@SUMMARY@@` budget check; the shapes re-cut from
+  the icons (slide bevel, stock crossbar, ogive warhead, three flame tongues, neck→butt shotgun stock, tanks off the
+  launcher/flamethrower sight line, a single-tube suppressor).

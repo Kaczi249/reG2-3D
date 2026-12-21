@@ -359,6 +359,21 @@ the lamp pass; prone pedestrians do not get weapons. Colours from the model mate
 `uHasTexture = 0`), `wpn_metal` with boosted `uSpecStrength`. Test: `REG2_3D_GIVEWEAPON=<type>` (0 pistol,
 1 SMG, 4 molotov, 5 grenade) and TPP screenshots from the side/aim.
 
+**Turn 454: the eleven weapons slimmed to a 700-triangle budget.** `build_weapon.py` grew a `BUDGET = 700` and
+`finish()` prints tris, verts, material slots, warns when a file is over budget or leaves a slot unused, and the run
+ends with one `@@SUMMARY@@` JSON line. The guns went from 7650 triangles to **3872** (max 526, the launcher) with the
+same silhouettes: `slab(chamfer)` is an octagonal-section prism (28 tris) rather than a beveled box (56 with 0.3 mm
+corner triangles), micro-detail uses `plain_box` (12 tris), `tube` defaults to `cap=(False, True)` (the end that
+enters the receiver is open) with radial side normals and caps oriented from the station direction, `coil` builds a
+coil as one corrugated tube (the shocker and baton no longer stack tyre-like rings), `wedge_z` makes a forward-leaning
+hanging magazine, and `weapon_frame` / `magazine_hanging` / `sights` share the grip, the trigger and the sights
+between the guns. Shape changes: slide nose bevel and hammer/beavertail on the pistols, a stock crossbar and butt
+plate on the smg, an ogive warhead and scope rings on the launcher, three flame tongues on the molotov, a tapered
+spoon and a 4-bar pin ring on the grenade, a neck-to-butt shotgun stock with two `wpn_wood` ribs, the flamethrower's
+two tanks moved off the sight line onto the flanks, one flared suppressor tube on the silenced smg. `wpn_brass` is no
+longer declared by the molotov and the flamethrower (4 and 7 material slots). `sides` is 8 everywhere except the fat
+bodies (10). No switch, renderer or pose-table change.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):

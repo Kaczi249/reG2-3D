@@ -15468,3 +15468,53 @@ cloud quads.
 
 Not done from P1.6: the menu row for `port_blast_cloud` (registry only for now), the per-stage smoke chance of a
 burning car, the neon-sign heuristic and the 32-lights-per-polygon note.
+
+## Turn 454 — weapon models slimmed: 7650 → 3872 triangles, octagonal slabs, radial tubes, a budget the builder enforces
+
+The user pasted a review of `tools/models/blender/build_weapon.py`: the guns were "pudełkowe", `slab(chamfer)` made
+56 faces a block (6 + 12 edge + 8 micro-corner triangles of 0.3 mm), `tube()` closed both ends even where the tube
+enters the receiver, the caps and the `tube()` normal check (`fc - mid`) were fragile, `wpn_4` declared `wpn_brass`
+and never used it, `sides = 12..14` on 8 mm barrels, and `sights()` existed while five guns built their sights by
+hand. Asked for a budget: **700 triangles per weapon**.
+
+- **Helpers (`build_weapon.py`).** `slab(..., chamfer > 0)` is now an **octagonal-section prism along Y** (28 tris:
+  two chamfered ends + four flats) instead of a beveled box, `plain_box()` is the 12-tri solid for micro-detail
+  (serrations, pins, rings, magazine plates), and `weapon_frame()`/`magazine_hanging()` keep the grip + trigger
+  guard + trigger + magazine in one place (used by the pistol, smg, shotgun, silenced smg and dual pistol) so the
+  three are the same handful of faces everywhere. `wedge()` (x/z taper along Y) and the new `wedge_z()` (a magazine
+  leaning forward — `wpn_10`'s mag is no longer vertical) are tapered prisms. `sights(material, y_rear, y_front,
+  z_rear, z_front)` puts both sights in one call; the pistol, smg, launcher, baton, silenced smg, dual pistol and
+  shotgun (bead) use it. `tube(stations, material, sides=8, cap=(False, True), smooth=True)`: the default is **no cap
+  at the start** (the end that enters the receiver), side normals are radial per segment (`am = 2π(i+0.5)/sides`,
+  outward `(cos am, 0, sin am)`) instead of the old `fc - mid` guess, and the caps take their orientation from the
+  station direction (`forward = +y` when the tube runs toward smaller y) — the old cap winding could face inward.
+  New `coil(y0, y1, r_core, r_peak, material, bumps, sides)` builds a coil as **one corrugated tube** (a bump per
+  pair of rings, 4 bumps) instead of three or four stacked tyres: the shocker's and the baton's coils lost two
+  thirds of their faces and read as a winding rather than a stack. `finish()` now logs `verts`, `materials` and
+  `materials_used`, warns `over the N budget` / `unused material slots`, and the script prints one `@@SUMMARY@@`
+  JSON line (budget, total, max, per-file tris/verts/materials) so the budget cannot drift silently.
+  `BUDGET = 700`.
+- **Shapes.** pistol: slide nose wedge (slide bevel), hammer + beavertail wedges at the rear, three plain serrations
+  on the slide, sights helper. smg: hanging magazine with a base plate, wire stock with a **crossbar and a butt
+  plate wedge** (it was two bare rods), sights. launcher: chamfered muzzle collar, **ogive warhead** (three stations
+  instead of a spike), two scope rings, no leftover magazine plate. shocker: single corrugated coil. molotov:
+  10-sided bottle with a label, rag and **three flame tongues** instead of one cone; `wpn_brass` dropped (4
+  materials, was a slot never used). grenade: 10-sided body, a tapered spoon (`wedge`) and a 4-bar pin ring
+  (was 5 boxes). shotgun: 8-sided barrel and magazine tubes, 10-sided pump, the stock a **neck → butt profile**
+  with an octagonal butt plate and two `wpn_wood` ribs, a front bead, loading port. baton: pommel, tapered handle,
+  a hand-guard disc, a 3-bump coil. flamethrower: the **two tanks moved off the sight line** to the flanks at
+  `HX ± 9.2 mm`, `z −12 mm`, one shared clamp, a pilot burner, a longer hose arc (7 materials, `wpn_brass` gone).
+  silenced smg: the suppressor one tube with flare → ribs → neck instead of 4 stacked cylinders. dual pistol: slide,
+  compensator, forward-leaning magazine, hammer and beavertail, sights.
+
+**Measured** (`@@SUMMARY@@`, rebuilt `assets/models/weapons/wpn_0..10.glb`): **total 3872 tris, was 7650 (−49 %)**;
+max 526 (`wpn_2` launcher), every file under the 700 budget; no unused material slots. Per weapon, was → is:
+`wpn_0` 812 → 292, `wpn_1` 768 → 274, `wpn_2` 870 → 526, `wpn_3` 724 → 360, `wpn_4` 374 → 354, `wpn_5` 536 → 230,
+`wpn_6` 776 → 444, `wpn_7` 420 → 308, `wpn_8` 906 → 458, `wpn_9` 740 → 342, `wpn_10` 724 → 284. No degenerate faces
+and no loose vertices in any file. Hidden runs (2 views each, `TESTWEAPONMODEL` 1/2/6/9 with `TESTWEAPON=2
+TESTATTACK=1 TESTMUZZLE=1 TESTANGLE=1.5708`): the muzzle flash still sits at the barrel tip of every new shape
+(the SMG's flash past its hanging magazine, the launcher's at the ogive point, the silenced smg's past the can),
+both hands on the gun, one hand on the pistol class. Nothing in the renderer or in the pose tables changed.
+
+Not done: the per-weapon `sides` rule is only "8 everywhere, 10 for the fat bodies"; the remaining box helpers are
+deliberately `plain_box` (interior faces are uncapped where a tube enters a solid).
