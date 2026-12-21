@@ -718,3 +718,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   fins start behind the last door, `add_flank_plate` ground 1.2 mm, Fire Truck ladder from 17 % of the deck and
   fallback front domes to 0.86 of the nose, `door_interior` ends inset 2 mm, bed ribs +1 mm, `build_cabbox`
   returns `max(cab_top, cargo_top)`; fleet 2 074 → 1 479.
+
+- 444: OPTIONS menu reorganised — new ADVANCED page (EFFECTS: AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM;
+  GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS; DIFFICULTY: RETRY JOBS, FRENZY RESPAWN, INFINITE
+  LIVES; PLAY: SPRINT, JUMP ASSIST), moved off GAME (19 -> 14 rows) and GRAPHICS (19 -> 12 rows); the pages fit
+  above the pause tab grid and the frontend hints at line step 16 (GAME and ADVANCED) with no overlap.

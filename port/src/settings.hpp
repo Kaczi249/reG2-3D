@@ -98,10 +98,12 @@ enum Id
     kViewGroup,
     kHudGroup,
     kTouchGroup,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST's own group in the GAME page
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST's own group in the ADVANCED page
     kPlayGroup,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's own group in the GRAPHICS page, beside FIRE and GUN EFFECTS
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's own group, moved to the ADVANCED page
     kGoreGroup,
+    // reG2-3D: the ADVANCED page's effects group (AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM)
+    kEffectsGroup,
     kGroupsEnd,
 };
 
@@ -113,6 +115,9 @@ extern const Id kWeatherSettings[];
 extern const s32 kNumWeatherSettings;
 extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;
+// reG2-3D: the ADVANCED page, for the tuning options the GAME and GRAPHICS pages outgrew
+extern const Id kAdvancedSettings[];
+extern const s32 kNumAdvancedSettings;
 extern const Id kDisplaySettings[];
 extern const s32 kNumDisplaySettings;
 extern const Id kSoundSettings[];

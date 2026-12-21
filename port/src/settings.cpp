@@ -61,25 +61,20 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
 #endif
                             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE after AUTOSAVE
                             kSavesGroup, kAutosave, kSaveAnywhere,
-                            kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
                             kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)
                             kDayLength, kStartTime, kClock,
 #endif
                             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D VIEW in the GAME page
                             kViewGroup, kView3D,
-                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
-                            kPlayGroup, kSprint, kJumpAssist,
 };
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 #if defined(GTA2_PORT_SDL)
 const Id kGraphicsSettings[] = {kPreset,
                                 kLightingGroup, kPerPixelLighting, kShadows,
                                 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-                                kShaders3D, kRenderer3D, kAmbientOcclusion, kFireEffects, kGunEffects,
-                                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE beside FIRE and GUN EFFECTS
-                                kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints,
-                                kHeadlights, kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
+                                kShaders3D, kRenderer3D,
+                                kHeadlights, kLightEffects, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound.
 // reG2-3D: HUD STYLE in the HUD group of the DISPLAY page.
@@ -107,9 +102,7 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
 #endif
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE in the GRAPHICS page
-const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D,
-                                kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints};
+const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
                                kCamDistance, kSpeedDistance, kLookAhead, kHudGroup, kHudScale, kHudStyle, kSafeArea};
@@ -117,6 +110,15 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps,
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page (its own page in OPTIONS, port/src/weather.cpp)
 const Id kWeatherSettings[] = {kWeather, kWeatherMode, kFogStrength};
 const s32 kNumWeatherSettings = sizeof(kWeatherSettings) / sizeof(kWeatherSettings[0]);
+// reG2-3D: the ADVANCED page, for the tuning options moved off the GAME and GRAPHICS pages
+const Id kAdvancedSettings[] = {
+#if defined(GTA2_PORT_SDL)
+    kEffectsGroup, kAmbientOcclusion, kFireEffects, kGunEffects, kBloom,
+#endif
+    kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints,
+    kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
+    kPlayGroup, kSprint, kJumpAssist};
+const s32 kNumAdvancedSettings = sizeof(kAdvancedSettings) / sizeof(kAdvancedSettings[0]);
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -149,7 +151,8 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE"};
+// reG2-3D: EFFECTS group on the ADVANCED page
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE", L"EFFECTS"};
 
 struct Language
 {
@@ -261,6 +264,9 @@ const Translation kTranslations[] = {
       L"CADA SALTO LLEGA UN POCO MÁS LEJOS"}},
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's texts
     {L"GORE", NULL, "r2_356", {L"GORE", L"BLUT", L"GORE", L"SANGRE"}},
+    // reG2-3D: the ADVANCED page and its EFFECTS group
+    {L"ADVANCED", NULL, "r2_389", {L"AVANCÉ", L"ERWEITERT", L"AVANZATE", L"AVANZADO"}},
+    {L"EFFECTS", NULL, "r2_390", {L"EFFETS", L"EFFEKTE", L"EFFETTI", L"EFECTOS"}},
     {L"KEEP BODIES", NULL, "r2_357", {L"GARDER LES CORPS", L"LEICHEN BLEIBEN", L"TIENI I CORPI", L"CONSERVAR CUERPOS"}},
     {L"THE DEAD STAY WHILE YOU ARE NEAR, FORTY AT MOST", NULL, "r2_358",
      {L"LES MORTS RESTENT QUAND TU ES PRES, QUARANTE AU PLUS",

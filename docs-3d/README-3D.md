@@ -3896,6 +3896,23 @@ effect on the simulation.
 - **Test switches**: `REG2_3D_FOG=0..3` fixes the density, `REG2_3D_WEATHERDBG=1` logs the mode/strength and the 3D
   preset and scale.
 
+### ADVANCED page in OPTIONS (turn 444)
+
+The GAME and GRAPHICS pages had grown past the space above the pause tab grid (y 378) and the frontend's hints
+(y 440): GAME's 19 rows + 5 group titles reached y 394 in the pause (over the LOAD/BRIEF/MAP tabs) and its help
+drew over the hints in the frontend. A new **ADVANCED** page (last in OPTIONS, `kAdvancedPage` in
+`port/src/menu.cpp`, `kAdvancedSettings` in `port/src/settings.cpp`) now holds the tuning options:
+
+- **EFFECTS**: AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM (from GRAPHICS);
+- **GORE**: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (from GRAPHICS);
+- **DIFFICULTY**: RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES (from GAME);
+- **PLAY**: SPRINT, JUMP ASSIST (from GAME).
+
+GRAPHICS keeps PRESET, PIXEL LIGHTING, SHADOWS, SHADERS, RENDERER, CAR HEADLIGHTS, LIGHT EFFECTS and the IMAGE
+group; GAME keeps LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, the SAVES and TIME OF DAY groups
+and 3D VIEW. Registry keys are unchanged (PRESET still drives BLOOM, AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS
+and BLOOD EFFECTS wherever they are shown); the group title EFFECTS is `r2_390` and ADVANCED `r2_389`.
+
 ## Watching the upstream repos (`tools/repo/rat_watch.py`)
 
 What the fork takes from `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` and `gennariarmando/gta2-frontend-fix`

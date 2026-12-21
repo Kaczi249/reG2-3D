@@ -15040,3 +15040,42 @@ The user: "kontynuuj dalszy przebieg" — the next crossing pass after turn 441 
 041 71 → 74 (+3, the same Pickup arch-liner cluster as the Bug), 034 96, 008 118, 038 89, 059 72 unchanged.
 `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry` 1 388/519 713 (0.27 %); `test_build_car.py` passes on
 specs 045, 032, 042, 017, 069.
+
+
+## Turn 444 — ADVANCED page in OPTIONS: GAME and GRAPHICS split so nothing overlaps the pause tabs
+
+The user: "menu ustawień (settings) się trochę rozjechało, głównie graphics i gameplay, bo się narobiło za dużo
+opcji, czy możemy zrobić nową sekcję advanced i przenieść część rzeczy tam? albo inaczej zorganizować menu po
+prostu, żeby nic na siebie nie nachodziło?"
+
+- **What was wrong.** `PortMenu::GetLayout` (`port/src/menu.cpp`) squeezes an options page's rows down to the
+  12 px minimum line step, then gives up; a page taller than the strip above the pause tab grid (y 66..376) or
+  the frontend's hints (y 440) ran into them. Measured in the hidden pause run: GAME had 19 rows + 5 group titles
+  -> 328 px at step 12 (bottom y 394, JUMP ASSIST and BACK drawn over the LOAD/BRIEF/MAP tabs, the help line over
+  them); GRAPHICS had 19 rows + 3 titles -> 288 px, its help line at y 378 over the first tab row. In the
+  frontend the same GAME page's help (rows to y 386 + 32 gap + 2*16 lines) ended at y 450, past the hints at
+  440 and the corner logos at 402.
+- **Fix: new `kAdvancedPage` of OPTIONS** (last page, enum + `kTitles` entry `ADVANCED`, `Items` case
+  `SettingsPage(pItems, PortSettings::kAdvancedSettings, PortSettings::kNumAdvancedSettings)`, all page-range
+  tests `sPage >= kGamePage && sPage <= kAdvancedPage` for the logo hiding, pause block layout, pause options
+  spacing and hints). New `PortSettings::kAdvancedSettings[]` in `port/src/settings.cpp`, plus the group
+  `kEffectsGroup` (`EFFECTS`, `kGroupNames`, id after `kGoreGroup`) and translations `r2_389` (ADVANCED) and
+  `r2_390` (EFFECTS) in `kTranslations`.
+  - **GAME** now: LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, CHECK FOR UPDATES, SAVES (AUTOSAVE,
+    SAVE ANYWHERE), TIME OF DAY (LIGHTING, CYCLE LENGTH, START TIME, CLOCK), VIEW (3D VIEW) — 13-14 rows, 3
+    titles.
+  - **GRAPHICS** now: PRESET, LIGHTING (PIXEL LIGHTING, SHADOWS), SHADERS, RENDERER, CAR HEADLIGHTS, LIGHT
+    EFFECTS, IMAGE (TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING) — 12 rows, 2 titles.
+  - **ADVANCED**: EFFECTS (AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM), GORE (KEEP BODIES, BIGGER POOLS,
+    LONGER BLOOD, FOOTPRINTS), DIFFICULTY (RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES), PLAY (SPRINT, JUMP
+    ASSIST) — 14 items including BACK, 4 titles. The non-SDL build keeps just GORE/DIFFICULTY/PLAY there, and its
+    GRAPHICS list loses the GORE group.
+  - Registry keys, option ids and orders inside `port/src/settings.cpp` are unchanged; PRESET still sets BLOOM,
+    AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS and BLOOD EFFECTS wherever their rows live.
+- **Verified** (rebuilt `reG23D`, hidden Linux runs): pause -> OPTIONS shows GAME, GRAPHICS, DISPLAY, SOUND,
+  CONTROLS, WEATHER, ADVANCED; screenshots of GAME (now 14 rows incl. BACK, ends at y ~293 canvas), GRAPHICS (12
+  rows incl. BACK, help clear of the tabs) and ADVANCED (BACK at y ~312, its two-line help at ~337, above the
+  tab grid at 375); frontend (`GTA2_INPUT` + `GTA2GL_CAPTURE`, /tmp/reg2_menu) shows GAME at the full 16 px line
+  step (BACK y 350, no help overlap), GRAPHICS (help at y 315-335, logos at 402 untouched) and ADVANCED (BACK y
+  373, help 400-417 clear of the hints at 440 and between the corner logos).
+- README-3D has the ADVANCED section; PLAN-3D the turn line.
