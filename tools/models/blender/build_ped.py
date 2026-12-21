@@ -252,7 +252,7 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
                 face([centre, vs[s], vs[j]], material, outward)
 
 
-def hood(rings, material, bone, t0=0.9, t1=None, sides=14, crown=True):
+def hood(rings, material, bone, t0=0.9, t1=None, sides=20, crown=True):
     """A shell over part of the head: rings of (y, radius) — or (y, half width, half depth[, z centre]) for a section
     that is not round, the skull being wider front to back than side to side — swept from angle t0 to t1 and open on
     the side that is not swept. Angle 0 is the front of the model and pi the back of the head (the same convention
@@ -440,30 +440,54 @@ h0 = head[1]
 CRANIUM = [
     (-0.0120, 0.70, 0.80, -0.13),   # below the cheekbones, at the hairline
     (-0.0070, 0.76, 0.88, -0.06),   # cheekbones
+    (-0.0020, 0.78, 0.915, -0.03),  # under the eyes
     (+0.0030, 0.80, 0.95, 0.00),    # eye line, the temples
+    (+0.0080, 0.79, 0.945, 0.01),   # brow
     (+0.0125, 0.78, 0.94, 0.02),    # forehead
     (+0.0215, 0.72, 0.87, 0.04),    # upper forehead
     (+0.0280, 0.56, 0.68, 0.05),    # crown
     (+0.0325, 0.30, 0.37, 0.05),    # top
 ]
 # Three faces: the jaw, the chin, the nose and the mouth differ, the cranium above does not.
-# (rings, nose profiles, nose width, nostril, mouth half width)
+# (rings, nose profiles, nose width, nostril, mouth half width); nose rings are (height, z centre, radius) in
+# skull radii, from the root under the brow to the base between the nostrils.
 FACE_SHAPES = [
-    ([(-0.0290, 0.26, 0.30, -0.42),   # under the chin
-      (-0.0245, 0.46, 0.50, -0.34),   # chin
-      (-0.0170, 0.66, 0.72, -0.20)],  # jaw, at the mouth
-     [(+0.0090, -0.905, 0.050), (+0.0010, -0.945, 0.065), (-0.0070, -0.975, 0.080),
-      (-0.0125, -0.930, 0.090)], 1.55, (0.085, -0.0135, -0.955), 0.20),
-    ([(-0.0295, 0.40, 0.34, -0.38),   # a square jaw and a flat chin
-      (-0.0245, 0.55, 0.54, -0.30),
-      (-0.0170, 0.72, 0.74, -0.18)],
-     [(+0.0085, -0.900, 0.056), (+0.0015, -0.935, 0.072), (-0.0060, -0.960, 0.088),
-      (-0.0118, -0.925, 0.098)], 1.75, (0.095, -0.0128, -0.950), 0.25),
-    ([(-0.0315, 0.22, 0.28, -0.46),   # a long narrow face with a long chin
-      (-0.0250, 0.38, 0.46, -0.38),
-      (-0.0170, 0.60, 0.70, -0.22)],
-     [(+0.0100, -0.905, 0.048), (+0.0020, -0.950, 0.062), (-0.0085, -0.990, 0.076),
-      (-0.0148, -0.945, 0.084)], 1.40, (0.078, -0.0145, -0.960), 0.16),
+    # 0 — an oval face: a soft jaw, a medium chin, a straight nose
+    ([(-0.0305, 0.24, 0.27, -0.40),   # under the chin
+      (-0.0260, 0.42, 0.49, -0.35),   # chin
+      (-0.0215, 0.54, 0.61, -0.28),   # lower jaw
+      (-0.0170, 0.64, 0.70, -0.20),   # jaw, at the mouth
+      (-0.0145, 0.68, 0.77, -0.16)],  # cheek, under the hairline
+     [(+0.0080, -0.900, 0.040),
+      (+0.0025, -0.920, 0.055),
+      (-0.0025, -0.940, 0.070),
+      (-0.0060, -0.958, 0.088),
+      (-0.0085, -0.962, 0.100),
+      (-0.0105, -0.935, 0.108)], 1.58, (0.060, -0.0108, -0.985), 0.34),
+    # 1 — a square face: a wide flat jaw and chin, a wider and shorter nose, a wider mouth
+    ([(-0.0295, 0.38, 0.32, -0.37),
+      (-0.0250, 0.56, 0.52, -0.31),
+      (-0.0212, 0.68, 0.63, -0.25),
+      (-0.0170, 0.73, 0.72, -0.18),
+      (-0.0145, 0.75, 0.78, -0.15)],
+     [(+0.0078, -0.898, 0.043),
+      (+0.0022, -0.916, 0.058),
+      (-0.0022, -0.934, 0.074),
+      (-0.0052, -0.948, 0.092),
+      (-0.0075, -0.951, 0.104),
+      (-0.0098, -0.925, 0.112)], 1.75, (0.066, -0.0100, -0.975), 0.40),
+    # 2 — a long narrow face: a longer chin, a narrower jaw, a long narrow nose, a small mouth
+    ([(-0.0325, 0.20, 0.26, -0.46),
+      (-0.0272, 0.36, 0.46, -0.39),
+      (-0.0225, 0.48, 0.58, -0.30),
+      (-0.0170, 0.58, 0.68, -0.22),
+      (-0.0145, 0.63, 0.76, -0.18)],
+     [(+0.0082, -0.902, 0.038),
+      (+0.0028, -0.924, 0.052),
+      (-0.0028, -0.948, 0.066),
+      (-0.0068, -0.970, 0.082),
+      (-0.0098, -0.975, 0.092),
+      (-0.0118, -0.945, 0.100)], 1.38, (0.054, -0.0120, -0.995), 0.29),
 ]
 HEAD_RINGS = FACE_SHAPES[0][0] + CRANIUM
 
@@ -489,14 +513,77 @@ def skull_at_widest(y):
     return tuple(max(v) for v in zip(*(skull_at(y, shape[0] + CRANIUM) for shape in FACE_SHAPES)))
 
 
-def head_shell(rings, material, bone, sides=18):
-    """The skull: a closed stack of elliptical sections, each given as (height, half width, half depth, z centre)
-    in metres. Sections rather than a loft along a path, because loft() builds its rings square to the path and a
-    section that steps forward for the chin would tilt the one above it."""
+def sculpt_offset(x, y_rel, a):
+    """Small displacements (metres) that turn the elliptical skull section into a face: a brow ridge over the eyes,
+    a recessed socket around each eye, cheekbones, a hollow under them, a muzzle carrying the lips and a chin.
+    `a` is the ring angle (0 = front), so only the face side is touched; the back of the head stays the clean
+    ellipse the hair quotes."""
+    front = max(0.0, math.cos(a))
+    if front <= 1e-6:
+        return 0.0, 0.0
+    X, Y = x / s, y_rel / s
+
+    def g(v, c, w):
+        return math.exp(-((v - c) / w) ** 2)
+
+    dx = dz = 0.0
+    brow = g(Y, 0.38, 0.16) * g(X, 0.0, 0.30) * front
+    dz -= 0.040 * brow
+    for side in (1.0, -1.0):
+        socket = g(X, side * 0.33, 0.16) * g(Y, 0.13, 0.22) * front
+        dz += 0.070 * socket
+        cheek = g(X, side * 0.52, 0.20) * g(Y, -0.18, 0.14) * front
+        dz -= 0.020 * cheek
+        dx += side * 0.018 * cheek
+        hollow = g(X, side * 0.42, 0.18) * g(Y, -0.43, 0.16) * front
+        dz += 0.016 * hollow
+    muzzle = g(Y, -0.61, 0.18) * g(X, 0.0, 0.26) * front
+    dz -= 0.028 * muzzle
+    chin = g(Y, -0.85, 0.15) * g(X, 0.0, 0.22) * front
+    dz -= 0.032 * chin
+    return dx * s, dz * s
+
+
+def skull_front(x, y_rel, rings=None):
+    """The sculpted skin's front z at (x, height above the head joint): the ring section plus sculpt_offset()."""
+    hx, hz, zc = skull_at(y_rel, rings)
+    t = max(-1.0, min(1.0, x / max(hx, 1e-9)))
+    a = math.asin(t)
+    z = zc - hz * math.sqrt(max(0.0, 1.0 - t * t))
+    _dx, dz = sculpt_offset(x, y_rel, a)
+    return z + dz
+
+
+def skull_front_widest(x, y_rel):
+    """The forward-most sculpted face surface among the three shapes at (x, y): shared beards and brows sit
+    outside it."""
+    values = []
+    for shape in FACE_SHAPES:
+        table = shape[0] + CRANIUM
+        hx, _hz, _zc = skull_at(y_rel, table)
+        if abs(x) <= hx:
+            values.append(skull_front(x, y_rel, table))
+    if values:
+        return min(values)
+    hx, hz, zc = skull_at_widest(y_rel)
+    t = 1.0 if x >= 0.0 else -1.0
+    return zc - hz * math.sqrt(max(0.0, 1.0 - t * t))
+
+
+def head_shell(rings, material, bone, sides=24):
+    """The skull: a closed stack of the face sections (each given as (height, half width, half depth, z centre) in
+    metres) with the facial planes of sculpt_offset() pushed into the front half. Sections rather than a loft along
+    a path, because loft() builds its rings square to the path and a section that steps forward for the chin would
+    tilt the one above it."""
     ring_vs, ring_pts = [], []
     for y, hx, hz, zc in rings:
         angles = [2.0 * math.pi * i / sides for i in range(sides)]
-        pts = [Vector((math.sin(a) * hx, y, zc - math.cos(a) * hz)) for a in angles]
+        pts = []
+        for a in angles:
+            x = math.sin(a) * hx
+            z = zc - math.cos(a) * hz
+            dx, dz = sculpt_offset(x, y - h0, a)
+            pts.append(Vector((x + dx, y, z + dz)))
         ring_pts.append(pts)
         ring_vs.append([vert(gp, bone) for gp in pts])
     for i in range(len(rings) - 1):
@@ -516,68 +603,113 @@ def head_shell(rings, material, bone, sides=18):
             face([centre, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
 
 
+def nose_shell(profiles, material, bone, nose_w, sides=12, depth=0.82):
+    """The nose: a stack of horizontal elliptical sections (height above the head joint, z centre and radius in
+    skull radii), built the way the skull is. A loft along the sloped bridge tilted its rings and folded the tip
+    (three inverted faces per shape); horizontal sections keep every ring square to the face and let the ridge run
+    from the root under the brow to a rounded tip and a flat base between the nostrils."""
+    angles = [2.0 * math.pi * i / sides for i in range(sides)]
+    ring_vs, ring_pts = [], []
+    for y_rel, z_s, r in profiles:
+        y = h0 + y_rel
+        rx = r * nose_w * s
+        rz = r * depth * s
+        zc = z_s * s
+        pts = [Vector((math.sin(a) * rx, y, zc - math.cos(a) * rz)) for a in angles]
+        ring_pts.append(pts)
+        ring_vs.append([vert(gp, bone) for gp in pts])
+    for i in range(len(profiles) - 1):
+        mid_y = h0 + 0.5 * (profiles[i][0] + profiles[i + 1][0])
+        mid_z = 0.5 * (profiles[i][1] + profiles[i + 1][1]) * s
+        for k in range(sides):
+            j = (k + 1) % sides
+            quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
+            pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            face(quad, material, centre - Vector((0.0, mid_y, mid_z)))
+    for end, sign in ((0, 1.0), (len(profiles) - 1, -1.0)):
+        y_rel, z_s, _r = profiles[end]
+        y = h0 + y_rel
+        zc = z_s * s
+        centre = vert(Vector((0.0, y, zc)), bone)
+        vs = ring_vs[end]
+        for k in range(sides):
+            j = (k + 1) % sides
+            face([centre, vs[k], vs[j]], material, Vector((0.0, sign, 0.0)))
+
+
 def build_face(shape, index):
-    """One face shape: the skull shell, the nose, the nostrils, the lips and the seam of the mouth. Every one of them
-    is drawn in this shape's own skin and lip materials (ped_skin_f0..2, ped_lip_f0..2), which is how the renderer
-    draws the shape an instance was given and leaves the other two out."""
+    """One face shape: the sculpted skull shell, the nose with its wings and nostrils, the lips and the seam of the
+    mouth. Every one of them is drawn in this shape's own skin and lip materials (ped_skin_f0..2, ped_lip_f0..2),
+    which is how the renderer draws the shape an instance was given and leaves the other two out."""
     skin = MATERIALS.index("ped_skin_f%d" % index)
     lip = MATERIALS.index("ped_lip_f%d" % index)
     rings, nose, nose_w, nostril, mouth_w = shape
-    head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in rings + CRANIUM], skin, "Head")
-    # The nose: a tube from the bridge down through the tip to the base, widening towards the nostrils, its tip
-    # about three millimetres past the cheek.
-    loft([(Vector((0.0, h0 + y, z * s)), r * s) for y, z, r in nose], skin, "Head", sides=10, width=nose_w,
-         depth=0.80)
+    table = rings + CRANIUM
+    head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in table], skin, "Head")
+
+    def at_face(xs, y_rel, inset=0.0):
+        """A point on this face's skin at x = xs * s, `inset` * s in front of the surface."""
+        x = xs * s
+        return Vector((x, h0 + y_rel, skull_front(x, y_rel, table) - inset * s))
+
+    # The nose: a tapered ridge from the root under the brow through the bridge to a rounded tip and a base between
+    # the nostrils; the wing spheres give it alae, so it is a nose and not a stick on a flat cheek.
+    nose_shell(nose, skin, "Head", nose_w)
     for side in (1.0, -1.0):
-        sphere((side * nostril[0] * s, h0 + nostril[1], nostril[2] * s), 0.034 * s, lip, "Head", rings=3,
-               sides=6, scale=(1.0, 0.55, 1.0))
-    # The mouth: two lips over a dark seam, both following the curve of the jaw so the corners sit back against it.
-    hx_m, hz_m, zc_m = skull_at(-0.0185, rings + CRANIUM)
+        sphere((side * (nostril[0] + 0.045) * s, h0 + nostril[1] + 0.0015, nostril[2] * s + 0.028 * s),
+               0.047 * s, skin, "Head", rings=4, sides=8, scale=(0.88, 0.80, 0.96))
+        sphere((side * nostril[0] * s, h0 + nostril[1], nostril[2] * s), 0.030 * s, lip, "Head", rings=3,
+               sides=8, scale=(1.0, 0.55, 0.85))
 
-    def face_z(x, inset):
-        t = min(1.0, abs(x) / max(hx_m, 1e-6))
-        return zc_m - hz_m * math.sqrt(max(0.0, 1.0 - t * t)) + inset
+    # The mouth: two curved lips over a dark seam, all five columns following the sculpted muzzle so the corners
+    # wrap round the jaw instead of floating off a flat plane. Lip half-height is the ring radius in s (the loft's
+    # depth flattens the cross-section in z), so a lip is ~17-20 % of the mouth width tall, not a thin stick; the
+    # upper lip dips at the cupid's bow and the lower is fuller in the middle.
+    def lip_loft(y_rel, peak, factors, inset, depth):
+        xs = [-mouth_w, -0.55 * mouth_w, 0.0, 0.55 * mouth_w, mouth_w]
+        loft([(at_face(x, y_rel, inset), peak * k * s) for x, k in zip(xs, factors)], lip, "Head",
+             sides=10, depth=depth, cap=False)
 
-    for y, radius, reach in ((-0.0168, 0.020, 1.00), (-0.0208, 0.024, 0.85)):
-        loft([
-            (Vector((-mouth_w * reach * s, h0 + y, face_z(mouth_w * reach * s, 0.010 * s))), radius * s),
-            (Vector((0.0, h0 + y - 0.0004, face_z(0.0, 0.008 * s))), radius * 1.4 * s),
-            (Vector((mouth_w * reach * s, h0 + y, face_z(mouth_w * reach * s, 0.010 * s))), radius * s),
-        ], lip, "Head", sides=8, depth=0.70)
-    box((0.0, h0 - 0.0190, face_z(0.0, 0.004 * s)), (mouth_w * 1.5 * s, 0.0009, 0.008 * s), HAIR, "Head")
+    lip_loft(-0.0160, 0.16 * mouth_w, (0.35, 0.95, 0.82, 0.95, 0.35), 0.002, 0.24)
+    lip_loft(-0.0210, 0.19 * mouth_w, (0.32, 0.92, 1.05, 0.92, 0.32), 0.003, 0.24)
+    seam_xs = [-0.92 * mouth_w, -0.45 * mouth_w, 0.0, 0.45 * mouth_w, 0.92 * mouth_w]
+    loft([(at_face(x, -0.0185, 0.002), 0.030 * mouth_w * s) for x in seam_xs], HAIR, "Head", sides=6,
+         depth=0.60, cap=False)
 
 
 for shape_index, shape in enumerate(FACE_SHAPES):
     build_face(shape, shape_index)
 
-# The eyes: a white ball set into the face, an iris and a pupil on its front, lids above and below and a brow
-# above. The ball stands a millimetre proud of the skin because the face is one closed shell with no socket cut into
-# it: an eye set flush inside it would simply never be seen. The lower lid is what makes the eye read as set in the
-# face instead of a bead stuck on it. Eyes, brows and ears are shared by the three shapes: they sit at the eye line,
-# above everything the shapes disagree about.
+# The eyes: a white ball in the sculpted socket, an iris and a pupil on its front, lids above and below and a brow
+# on the brow ridge. The ball's front is read back from the same sculpted surface so it stands ~1 mm proud of the
+# socket floor instead of floating in front of a flat face; the lids leave an almond opening (~2/5 of the eyeball
+# height) instead of a bead. Eyes, brows and ears are shared by the three shapes: they sit at the eye line, above
+# everything the shapes disagree about.
 eye_x = 0.33 * s
 eye_y = h0 + 0.0040
-eye_r = 0.165 * s
-eye_z = -(0.95 * math.sqrt(1.0 - (eye_x / (0.80 * s)) ** 2)) * s + eye_r * 0.86 - 0.040 * s
+eye_r = 0.185 * s
+eye_z = skull_front(eye_x, 0.0040) + eye_r * 0.86 - 0.012 * s
 for sx in (1.0, -1.0):
     ex = sx * eye_x
-    sphere((ex, eye_y, eye_z), eye_r, EYE, "Head", rings=4, sides=10, scale=(1.02, 0.95, 0.86))
-    sphere((ex, eye_y, eye_z - 0.124 * s), 0.078 * s, IRIS, "Head", rings=3, sides=8, scale=(1.0, 1.0, 0.45))
-    sphere((ex, eye_y, eye_z - 0.148 * s), 0.038 * s, HAIR, "Head", rings=3, sides=6, scale=(1.0, 1.0, 0.45))
-    sphere((ex, eye_y + 0.095 * s, eye_z + 0.020 * s), 0.195 * s, SKIN, "Head", rings=4, sides=10,
-           scale=(1.08, 0.50, 0.86))
-    sphere((ex, eye_y - 0.125 * s, eye_z + 0.012 * s), 0.165 * s, SKIN, "Head", rings=4, sides=10,
-           scale=(1.04, 0.28, 0.80))
+    sphere((ex, eye_y, eye_z), eye_r, EYE, "Head", rings=4, sides=12, scale=(1.02, 0.95, 0.86))
+    sphere((ex, eye_y, eye_z - 0.132 * s), 0.088 * s, IRIS, "Head", rings=3, sides=8, scale=(1.0, 1.0, 0.45))
+    sphere((ex, eye_y, eye_z - 0.160 * s), 0.042 * s, HAIR, "Head", rings=3, sides=6, scale=(1.0, 1.0, 0.45))
+    sphere((ex, eye_y + 0.135 * s, eye_z + 0.016 * s), 0.205 * s, SKIN, "Head", rings=5, sides=12,
+           scale=(1.08, 0.40, 0.86))
+    sphere((ex, eye_y - 0.145 * s, eye_z + 0.008 * s), 0.185 * s, SKIN, "Head", rings=5, sides=12,
+           scale=(1.04, 0.28, 0.82))
     loft([
-        (Vector((sx * 0.13 * s, h0 + 0.0120, -0.945 * s)), 0.040 * s),
-        (Vector((sx * 0.34 * s, h0 + 0.0142, -0.870 * s)), 0.050 * s),
-        (Vector((sx * 0.55 * s, h0 + 0.0110, -0.700 * s)), 0.036 * s),
+        (Vector((sx * 0.14 * s, h0 + 0.0092, skull_front(sx * 0.14 * s, 0.0092) - 0.007 * s)), 0.040 * s),
+        (Vector((sx * 0.34 * s, h0 + 0.0118, skull_front(sx * 0.34 * s, 0.0118) - 0.007 * s)), 0.050 * s),
+        (Vector((sx * 0.55 * s, h0 + 0.0096, skull_front(sx * 0.55 * s, 0.0096) - 0.004 * s)), 0.032 * s),
     ], HAIR, "Head", sides=6, depth=0.55)
 
-# The ears: flattened against the sides of the head and a couple of millimetres proud of it.
+# The ears: flattened against the sides of the head and a couple of millimetres proud of it, tall enough to read
+# as an ear under the hair instead of a shard.
 for sx in (1.0, -1.0):
-    sphere((sx * 0.79 * s, h0 - 0.0010, 0.010 * s), 0.190 * s, SKIN, "Head", rings=5, sides=8,
-           scale=(0.36, 1.00, 0.62))
+    sphere((sx * 0.795 * s, h0 - 0.0010, 0.008 * s), 0.188 * s, SKIN, "Head", rings=5, sides=10,
+           scale=(0.32, 1.12, 0.58))
 
 # ---- the hair ---------------------------------------------------------------------------------------------------
 # The hair is a hood over the head, not a cap on top of it: the skin shell is the whole skull, so a second shell that
@@ -588,7 +720,7 @@ for sx in (1.0, -1.0):
 # Nine cuts, one material each (ped_hair_0..8): the renderer draws only the one an instance wears, so a street is
 # not nine identical heads. The colour comes from the pedestrian's own sprite palette (PedSlot reads "ped_hair" in
 # the name), so the style is geometry and the shade stays the art's.
-def hair_ring(y, k, out=0.0):
+def hair_ring(y, k, out=0.0005):
     """A hood ring at height y above the head joint: the skull's section there, k times over and `out` metres more.
     The widest of the three faces, so a hood clears the square jaw as well as the narrow one."""
     hx, hz, zc = skull_at_widest(y)
@@ -605,7 +737,7 @@ hood([
     hair_ring(+0.0210, 1.09),
     hair_ring(+0.0290, 1.14),
     hair_ring(+0.0350, 1.22),
-], HAIR_SHORT, "Head", t0=[1.95, 1.60, 1.20, 0.95, 0.30, 0.06, 0.04])
+], HAIR_SHORT, "Head", t0=[1.95, 1.60, 1.20, 0.95, 0.55, 0.0, 0.0])
 
 # 1 — long: a full hood down past the ears and a mass of hair over the nape.
 hood([
@@ -616,7 +748,7 @@ hood([
     hair_ring(+0.0140, 1.13),
     hair_ring(+0.0260, 1.12),
     hair_ring(+0.0350, 1.20),
-], HAIR_LONG, "Head", t0=[0.60, 0.62, 0.70, 0.88, 0.90, 0.34, 0.24])
+], HAIR_LONG, "Head", t0=[0.60, 0.62, 0.70, 0.88, 0.90, 0.45, 0.0])
 loft([
     (Vector((0.0, h0 - 0.0040, 0.88 * s)), 0.58 * s),
     (Vector((0.0, h0 - 0.0200, 0.94 * s)), 0.60 * s),
@@ -632,7 +764,7 @@ hood([
     hair_ring(+0.0230, 1.14),
     hair_ring(+0.0310, 1.20),
     hair_ring(+0.0350, 1.26),
-], HAIR_CAP, "Head", t0=[1.70, 1.40, 1.10, 0.56, 0.24, 0.06, 0.04])
+], HAIR_CAP, "Head", t0=[1.70, 1.40, 1.10, 0.56, 0.35, 0.0, 0.0])
 box((0.0, h0 + 0.0190, -0.980 * s), (1.02 * s, 0.004, 0.024), HAIR_CAP, "Head")
 
 # 3 — a buzz cut: the hood only a breath off the skull.
@@ -644,7 +776,7 @@ hood([
     hair_ring(+0.0210, 1.11),
     hair_ring(+0.0300, 1.15),
     hair_ring(+0.0345, 1.20),
-], HAIR_BUZZ, "Head", t0=[1.95, 1.62, 1.24, 1.00, 0.30, 0.06, 0.04])
+], HAIR_BUZZ, "Head", t0=[1.95, 1.62, 1.24, 1.00, 0.55, 0.0, 0.0])
 
 # 4 — an afro: the hood under a ball of hair.
 hood([
@@ -655,7 +787,7 @@ hood([
     hair_ring(+0.0200, 1.12),
     hair_ring(+0.0290, 1.16),
     hair_ring(+0.0340, 1.22),
-], HAIR_AFRO, "Head", t0=[1.70, 1.44, 1.20, 0.96, 0.30, 0.06, 0.04])
+], HAIR_AFRO, "Head", t0=[1.70, 1.44, 1.20, 0.96, 0.55, 0.0, 0.0])
 sphere((0.0, h0 + 0.0320, 0.010), 1.10 * s, HAIR_AFRO, "Head", rings=6, sides=12, scale=(1.00, 0.86, 1.10))
 
 # 5 — a ponytail: the hood plus a tail tied at the back of the crown and falling to the nape.
@@ -667,7 +799,7 @@ hood([
     hair_ring(+0.0210, 1.09),
     hair_ring(+0.0290, 1.14),
     hair_ring(+0.0350, 1.22),
-], HAIR_TAIL, "Head", t0=[1.95, 1.60, 1.20, 0.95, 0.30, 0.06, 0.04])
+], HAIR_TAIL, "Head", t0=[1.95, 1.60, 1.20, 0.95, 0.55, 0.0, 0.0])
 loft([
     (Vector((0.0, h0 + 0.0080, 0.92 * s)), 0.24 * s),
     (Vector((0.0, h0 - 0.0060, 1.10 * s)), 0.32 * s),
@@ -690,7 +822,7 @@ hood([
     hair_ring(+0.0270, 1.24),
     hair_ring(+0.0330, 1.28),
     hair_ring(+0.0375, 1.34),
-], HAIR_BEANIE, "Head", t0=[0.06, 0.06, 0.08, 0.10, 0.14])
+], HAIR_BEANIE, "Head", t0=[0.0, 0.0, 0.0, 0.0, 0.0])
 hood([
     hair_ring(-0.0215, 1.08),
     hair_ring(-0.0100, 1.15),
@@ -708,7 +840,7 @@ hood([
     hair_ring(+0.0200, 1.13),
     hair_ring(+0.0290, 1.16),
     hair_ring(+0.0350, 1.24),
-], HAIR_MOP, "Head", t0=[0.86, 0.80, 0.70, 0.62, 0.20, 0.06, 0.04])
+], HAIR_MOP, "Head", t0=[0.86, 0.80, 0.70, 0.62, 0.35, 0.0, 0.0])
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Four faces' worth of facial hair, one material each (ped_beard_0..3: clean-shaven, a moustache, a goatee, a full
@@ -717,32 +849,38 @@ hood([
 
 
 def moustache(material):
-    loft([
-        (Vector((-0.26 * s, h0 - 0.0135, -0.868 * s)), 0.030 * s),
-        (Vector((0.0, h0 - 0.0132, -0.915 * s)), 0.038 * s),
-        (Vector((0.26 * s, h0 - 0.0135, -0.868 * s)), 0.030 * s),
-    ], material, "Head", sides=8, depth=0.55)
+    """A moustache lying on the sculpted muzzle above the upper lip: five columns across the widest mouth, with the
+    ends drooping a little and the forward-most of the three face surfaces carrying it."""
+    xs = [-0.34, -0.18, 0.0, 0.18, 0.34]
+    heights = [0.026, 0.040, 0.046, 0.040, 0.026]
+    profiles = []
+    for x, r in zip(xs, heights):
+        xw = x * s
+        z = skull_front_widest(xw, -0.0128) - 0.006 * s
+        profiles.append((Vector((xw, h0 - 0.0128 - 0.004 * abs(x), z)), r * s))
+    loft(profiles, material, "Head", sides=8, depth=0.55, cap=False)
 
 
 moustache(BEARD_MOUSTACHE)
 moustache(BEARD_GOATEE)
-sphere((0.0, h0 - 0.0200, -0.885 * s), 0.135 * s, BEARD_GOATEE, "Head", rings=4, sides=10,
-       scale=(1.00, 1.10, 0.85))
+sphere((0.0, h0 - 0.0210, skull_front_widest(0.0, -0.0210) + 0.060 * s), 0.135 * s, BEARD_GOATEE, "Head",
+       rings=4, sides=10, scale=(1.00, 1.10, 0.85))
 moustache(BEARD_FULL)
 # The beard proper stops under the lower lip, so the mouth stays a mouth; the cheeks get their own patches, which
-# carry it up to the sideburns either side of the face.
+# carry it up to the sideburns either side of the face. The k factors leave room for the sculpted chin, muzzle and
+# cheekbones and for the widest of the three faces.
 hood([
-    hair_ring(-0.0305, 1.02),
-    hair_ring(-0.0265, 1.05),
-    hair_ring(-0.0235, 1.06),
+    hair_ring(-0.0310, 1.10),
+    hair_ring(-0.0265, 1.14),
+    hair_ring(-0.0235, 1.15),
 ], BEARD_FULL, "Head", t0=-1.45, t1=1.45, sides=12, crown=False)
 for side in (1.0, -1.0):
     hood([
-        hair_ring(-0.0260, 1.03),
-        hair_ring(-0.0180, 1.06),
-        hair_ring(-0.0100, 1.06),
-        hair_ring(-0.0040, 1.04),
-    ], BEARD_FULL, "Head", t0=side * 0.80, t1=side * 1.50, sides=5, crown=False)
+        hair_ring(-0.0260, 1.10),
+        hair_ring(-0.0180, 1.12),
+        hair_ring(-0.0100, 1.10),
+        hair_ring(-0.0040, 1.07),
+    ], BEARD_FULL, "Head", t0=side * 0.80, t1=side * 1.50, sides=6, crown=False)
 
 # The belt: a band at the waistband, and only just proud of the shirt above it and the trousers below it. Its buckle
 # is the one piece of brass on the figure. The belt itself is the gear colour, not the hair's (the belt used to be

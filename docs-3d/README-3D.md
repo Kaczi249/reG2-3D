@@ -846,6 +846,15 @@ influences per vertex (the shader blends 4); rest-coincident rings stay together
 `tools/models/pedpose.py` filters the model like the renderer (`--hair/--beard/--face/--outfit/--all`, default is the
 plain body) and shades with posed vertex normals (`modelsheet.render_view(..., vertex_normals=...)`).
 
+**Faces (turn 410).** The 2D ped sprites carry no face detail, so the faces are modelled: `head_shell` has 24 sides
+and 14 rings per shape, with `sculpt_offset` pushing a brow ridge, eye sockets, cheekbones, a cheek hollow, a muzzle
+and a chin into the front half (the back stays an ellipse for the hair). `skull_front` reads the sculpted surface so
+the nose (`nose_shell`, horizontal sections with ala spheres and nostril openings; `nose_w` 1.58/1.75/1.38), the
+five-column curved lips (`mouth_w` 0.34/0.40/0.29), the brow and the eye centres sit on it; eyes are `0.185 s` with
+lids leaving ~42 % of the eyeball height. Hair hoods use 20 sides and closed crown rings; the moustache and full
+beard are positioned from `skull_front_widest`. Three face shapes (`ped_skin_f0..2`, `ped_lip_f0..2`) differ in jaw,
+chin, nose and mouth width; `modelsheet.py` reports 0 inverted faces.
+
 ## Authoring models in Blender (the only way for objects and pickups)
 
 Models are created in Blender and **dropped into a category in `assets/models/`** (and the runtime copy lands in

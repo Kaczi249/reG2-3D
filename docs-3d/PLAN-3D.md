@@ -568,3 +568,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   ornaments resting on the body (lamps on the chrome band), `loft_surface_half` follows `loft_quad`'s triangulation;
   83 rebuilt, carcheck 83/0; fleet crossings 19.4k→16.3k, Truck Cab 1391→0, Truck Cab SX 1465→0.
 - 411: new HUD top right group (lives, cash, clock, bars, weapon, heads) scaled up ~17%; gang bars unchanged.
+- 410: NPC faces rebuilt in build_ped.py — 24-side sculpted skull (brow ridge, eye sockets, cheekbones, hollow,
+  muzzle, chin), horizontal-section nose with alae/nostrils, wider curved lips over a seam, almond eyes on the
+  socket floor, brows on the ridge, beards/hair refitted (hood 20 sides, closed crowns); 7902 → 10574 tris, 0
+  inverted faces, seam continuity 0.0 mm.

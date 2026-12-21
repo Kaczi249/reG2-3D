@@ -13492,3 +13492,44 @@ the offline tools.
 - **Verified** in hidden Linux bil runs (API 4601): with temporary forced weapon/armor/wanted/cash (removed) the group
   reads comfortably bigger without overlaps (clock, armor over health, weapon frame with ammo, x5/x1, cash, 3 heads);
   a plain run shows the enlarged clock, health bar, green `$00000000` and x5/x1, gang bars unchanged at the corner.
+
+## Turn 410 — NPC faces rebuilt: sculpted skull, real nose with wings, lips, almond eyes, beards on the new face
+
+Report: the pedestrians' 2D sprites have no face detail to sample, so the faces have to be authored in the model
+(`tools/models/blender/build_ped.py`). The old face was an elliptical skull stack with a thin nose stick, a tiny dark
+mouth line and two bare balls for eyes; the 27-bone rig and the eight palette slots stay as they are (no new
+materials, no renderer change).
+
+- **Sculpted skull (`sculpt_offset`, `head_shell`).** The head is now 24 sides around (was 18) and 14 rings per face
+  (two face rings added, two cranium rings at -0.002 and +0.008 above the head joint, interpolated on the old curves
+  so `skull_at`/`skull_at_widest` and the hair fit stay consistent). `sculpt_offset` displaces the front of the
+  shell into facial planes — brow ridge, a recessed eye socket around each eye, cheekbone and a hollow under it, a
+  muzzle around the mouth and a chin — leaving the back of the head a clean ellipse for the hair. `skull_front(x, y)`
+  reads the same sculpted surface back so features sit on it; `skull_front_widest` gives the front-most of the three
+  faces for the shared beards.
+- **Nose (`nose_shell`).** The nose was a 4-ring loft along a sloped path; a loft's rings are square to the path, so
+  the new longer bridge folded the tip (3 inverted faces per shape). It is now a stack of horizontal elliptical
+  sections like the skull: root buried under the brow, narrow bridge, widening to a rounded tip at -0.962s and a flat
+  base at -0.0105 m, `nose_w` 1.58 / 1.75 / 1.38 by face (tip half width 0.150-0.182 s against ~0.64 s jaw), plus
+  two skin ala spheres at ±(nostril_x + 0.045)s and lip-coloured nostril openings under the tip. `modelsheet`
+  reports 0 inverted faces on all three GLBs.
+- **Mouth.** `mouth_w` grew from 0.20 / 0.25 / 0.16 to 0.34 / 0.40 / 0.29 (mouth ~50-55 % of the jaw width instead
+  of 30 %). The lips are five-column horizontal lofts following the sculpted muzzle: the upper lip has the cupid's
+  bow dip (`0.16·mouth_w` high, 0.35/0.95/0.82 factor), the lower is fuller in the middle (`0.19·mouth_w`,
+  0.32/0.92/1.05), the cross-section flattened to 0.24 in z, over a curved dark seam (0.03·mouth_w) in `ped_hair`.
+- **Eyes, brows, ears.** Eyeballs are `0.185 s` (was 0.165 s) placed on the sculpted socket floor
+  (`eye_z = skull_front(...) + eye_r·0.86 − 0.012 s`, ~0.4 mm proud); the lids leave an almond opening of ~42 % of
+  the eyeball height (upper lid 0.205 s at +0.135 s, lower 0.185 s at −0.145 s; the old pair left ~24 %). Iris
+  0.088 s, pupil 0.042 s. Brows sit on the brow ridge through `skull_front` (lower at the nose, arch at 0.34 s).
+  Ears rescaled to 0.32 × 1.12 × 0.58.
+- **Hair and beards fit the new head.** `hood()` default 14 → 20 sides and `hair_ring` default `out` 0.0005 m so the
+  finer sculpt/cheek planes do not peek through the hood; the crown rings of the hoods close at the front
+  (`t0` 0.0) instead of leaving a 0.04-0.06 rad skin slit down the forehead. The moustache is now built on
+  `skull_front_widest` (five columns across the widest mouth, ends drooped), the goatee sits on the sculpted chin,
+  and the full-beard jaw/cheek hoods take k 1.07-1.15 to clear the sculpted jaw, muzzle and cheekbones.
+- **Measured.** Ped GLBs 7902 → **10574 tris** (default look 3504 → **4442**, 3 faces / 9 hair / 4 beard variants
+  still in one file); weights rechecked: 774/756/806 multi-bone vertices (max 3, sums 1 within 9e-8), 2103
+  rest-coincident pairs stay at 0.0 mm across walk/run/punch/jump, `modelsheet` 0 inverted / 0 degenerate,
+  bounds unchanged (build 158 0.156 × 0.381 × 0.096). Verified with smooth-shaded head close-ups of faces 0/1/2,
+  hair 0-8 and beard 0-3 sheets, `pedpose` walk/gun2 strips for the plain and player outfits, and a hidden Linux
+  run (API 4610): `[models3d] 103 models, 0 failed`, clean quit, exit 0.
