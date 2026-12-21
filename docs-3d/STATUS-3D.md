@@ -16881,6 +16881,25 @@ dumps and the atlas dump, API ports 4599/4631) were still alive — the new inst
 commands went to an older one; killed by PID.
 
 
+## Turn 485 — WORLD subpage moved from GRAPHICS to GAME
+
+The user: "czy sekcja Graphics/world bardziej nie pasuje do game?" — yes: WORLD holds TIME OF DAY (the lighting
+mode, cycle length, start time, clock) and WEATHER (fog), which are the behaviour of the game world, not how it is
+drawn; GRAPHICS is now purely rendering (PRESET, RENDERER, LIGHTING, IMAGE) plus the EFFECTS subpage.
+
+- **`port/src/menu.cpp`**: `Page` enum and `kTitles` reordered to PLAYER, WORLD, EFFECTS, KEYBINDINGS (so WORLD is
+  GAME's second subpage); `kGamePage` returns `SettingsPage(kGameSettings, ..., kPlayerPage, kWorldPage)`;
+  `kGraphicsPage` returns `SettingsPage(kGraphicsSettings, ..., kEffectsPage)`; `ParentPage(kWorldPage)` is
+  `kGamePage` (Back in the pause tabs and the frontend goes to GAME). Comments on the enum, the subpage list and the
+  EXPLOSIONS/WEATHER note updated.
+- **`port/src/settings.{hpp,cpp}`**: `kWorldSettings` unchanged in contents, its comment says GAME's WORLD subpage.
+- **Docs**: README-3D's SETTINGS MENU section updated (GAME's subpages, GRAPHICS only EFFECTS, the turn 485 note),
+  PLAN-3D turn line.
+- **Verified** (no rebuild of behaviour needed beyond the menu): built `reG23D`, frontend capture through
+  `GTA2_INPUT` + `GTA2GL_CAPTURE`: OPTIONS -> GAME shows PLAYER and WORLD above BACK, WORLD opens TIME + WEATHER
+  and Escape returns to GAME; GRAPHICS shows only EFFECTS; hidden pause run: same, Back from WORLD to GAME, all
+  pages fit above the tab grid (WORLD 7 rows + 2 groups, BACK y 322).
+
 ## Turn 486 — the top-down view on the OPENGL 3D pipeline: the same frame as the 3D view, with the game's sprites
 
 The user: "możesz mi widok top-down przepiąć na opengl (vulkan to inny temat) chodzi o to żeby widok top-down i 3D
@@ -17050,3 +17069,64 @@ pistol: the rest grip, four fingers round the grip and the thumb over it; throw 
 punch: fist. Hidden runs `t482a` / `t482vk` / `t482vk2` (`REG2_3D_TESTWEAPONMODEL=0`, `TESTWEAPON=1`,
 `TESTATTACK=1`; the last two with `REG2_3D_VULKAN=1`): the ped renders with 47 joints on both backends, no shader
 or link error, fps 47 (GL); `release/release-linux/assets/models/peds/ped_*.glb` md5-equal to the source.
+
+## Turn 490 — Vulkan: what the frame still costs, the 1.4 question, and the top-down sprite colours measured
+
+**The user asked three things** — what is left to optimise on the Vulkan renderer, whether the Vulkan path is
+complete enough to move on to graphics and effects, and whether to raise it to Vulkan 1.4 — and reported that in the
+top-down view the sprites have wrong colours and some cars look washed out. This turn is the measurement and the
+answer, no code change.
+
+**Where a Vulkan frame's time is** (2560×1440, street 90,96 hour 9, RX 9070 XT, `REG2_3D_VULKAN=1`,
+`REG2_3D_PROF=1` + `REG2_3D_VKGPU=1`, turns 476/479): frame period 28–35 ms on the loaded box:
+
+- **GPU work of the whole frame: ~2–3 ms** — shadow passes 0.88 (only the reflection shot draws the near cascade;
+  the far map holds by the turn-476 drift key), sky+world 1.18, models+sprites 0.36, post 0.03, readback copy 0.20.
+- **the shot's `wait`: 11–26 ms** — the submit → the GPU picks it up → execute → signal round trip. Under the
+  parallel session's hidden games the queue is shared; the frame now pays one wait (turn 479 merged the mirror
+  shot into the colour shot's wait), before it paid two.
+- **GL capture walks in `VulkanOnly()`: ~2.3–3 ms CPU a frame** (`REG2_3D_PROF`: near shadow 0.85–0.97, reflection
+  0.68–0.98, models 0.68–1.11) — the walks that feed `PortVkModels`; the far walk is already skipped (turn 470).
+- **readback 1.1–1.4 ms + composite 0.86 ms** (one memcpy into `sVkFramePixels` + `glTexSubImage2D` 14.7 MB + the
+  present draw).
+- **shot build 0.7–1.0 ms × 2 shots** (`buffers` ~0.5 ms a shot — the model/sprite block uploads).
+
+**Left to optimise, in the order the numbers suggest**: (1) pipeline the frames — double-buffer the Vulkan colour
+image/readback so the CPU records frame N while the GPU still draws N-1 and the wait is for the *previous* frame's
+fence (`vkCreateFence`/`vkWaitForFences` and two command buffers; the frame loses the round trip, costs one frame
+of latency); (2) the shared-frame hand-off (`REG2_3D_VKSHARED`, turn 321) which removes the readback and the 14.7 MB
+upload entirely — it needs `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with the queried modifier on this Mesa and
+another import path on Windows (`glTextureStorageMem2DEXT` raises GL_INVALID_OPERATION there); (3) the capture
+walks — stop walking the reflection pass when the water is not in view (the `WaterInView` test exists for the GL
+reflection); (4) cache the per-shot descriptor writes / the `WorldShotBody` buffer uploads when the captured
+content's hash is unchanged (the same `CasterPassHash` the shadow cache uses).
+
+**Vulkan 1.4**: the backend asks for `VK_API_VERSION_1_1` (`vk3d.cpp` `app.apiVersion`) and compiles the SPIR-V
+with `--target-env=vulkan1.1` (`port/cmake3d.cmake`) — the device (RADV) reports api 1.4.363, so the 1.1 instance
+works only because nothing above 1.1 is used. Raising the request alone gains nothing (no feature is unlocked by the
+number; features come from `VkPhysicalDeviceFeatures2` / extensions). What would actually help and lives in newer
+cores: **timeline semaphores + fences (1.2)** for the frame pipelining above; **synchronization2 + dynamic rendering
+(1.3)** to drop the render-pass/framebuffer objects and the hand-written stage masks; **push descriptors** (1.1
+extension) / **descriptor indexing (1.2)** for fewer per-shot descriptor writes. Portability: Android phones report
+Vulkan 1.1–1.3 (Turnip 1.3+), so the *request* has to stay at 1.1 and the newer features should be opted into only
+when `properties.apiVersion` and the feature structs offer them — the same way `samplerAnisotropy` and the external
+memory extensions are enabled today (`Init`).
+
+**Top-down sprite colours — what was measured** (hidden Vulkan top-down run, `REG2_3D_HOUR=12`, `WEATHER=clear`,
+`tp 90 96`, sprite billboards since turn 355 / 486): the billboard's shader is the shared one (`models_sprite.frag.glsl`
+→ `Shade` in `lighting.glsl`; the Vulkan-only terms `lampIndirect`, `sunBounce` and the hemisphere ambient are zero
+at noon — `mAmbientHemi = night * sHemiScale`, no lamps in the list), so GL and Vulkan shade the same. A car's
+rendered pixels match its sprite art: the saturated pixels of the blue saloon in the shot average (88, 120, 158),
+the closest atlas sprite (`atlas_car.rgba` dump, `car_009_p3106_r25` / `car_022_p3081_r0`) averages (94, 118, 150) —
+the art itself is a pastel blue. Whole-frame chroma statistics of the Vulkan and the GL top-down frame match
+(chroma > 60 over the world area: 1 617 vs 1 543 at dusk; mean luma 40.2 vs 38.9). So the billboard colour is the
+sprite art, not a wash: what differs from the classic 2D frame (`REG2_3D_TD2D=1`, the game's own sprite draw) is the
+**3D shading itself** — the billboard is lit like a roof facing up: `art × (ambient × shape + lamps) × uSunColour`,
+with `shape = 1` in the sun and `uShadeLo` (= 0.50 by day) inside a building's/sun shadow, plus the sun's specular
+and the fog. A car under a shadow therefore halves in brightness, and every sprite follows the 3D lighting instead of
+the 2D frame's own per-vertex lighting; the classic 2D frame is the one that looks different (turn 486 measured the
+two frames at MAD 49.9/255). `REG2_3D_VKTOPPOST` was tried and dropped: the Vulkan top-down skipping the post pass
+is invisible in a still frame (god rays/flare need the sun inside the frustum, DOF needs depth spread, motion blur
+only shows while the camera moves) — not the cause. Next step if the user still sees specific cars pale: a
+`uSpriteTopDown` path in `Shade` that lights the billboards with the ambient only (no sun `shape`, no specular), the
+classic 2D look, behind a switch for the A/B.

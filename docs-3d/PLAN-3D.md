@@ -933,6 +933,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `BODY_LAYOUT` global and `bake_plan_uv` gives a top face outside the roof plate the `roof` region on a `onebox`
   body (0 plan faces on all 19 one-box cars; the Van's rear roof uv 0.151..0.599/0.049..0.077 → 0.950/0.875); 14
   models rebuilt, geometry and triangle counts unchanged.
+- 485: WORLD subpage (TIME OF DAY + WEATHER) moved from GRAPHICS to GAME — time of day and weather are world/game
+  behaviour, not rendering; GAME now opens PLAYER and WORLD, GRAPHICS only EFFECTS (kWorldPage under kGamePage in
+  port/src/menu.cpp, Back returns to GAME).
 - 486: top-down view on the OPENGL 3D pipeline — `sTopDown3D` (`frame3d.cpp` `PollToggle`) makes the top-down frame
   the GL 3D passes from the game's own top-down camera with the game's sprites as billboards instead of the models
   (same lighting/shadow/post as the 3D view; Vulkan top-down unchanged via `sVkTopDown`), classic 2D top-down only
@@ -955,3 +958,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `JointPose` `fingerOpen`: fingers curl about z (proximal 1.35·open, distal 1.75·√open, negated on the left), the
   thumb about x — shut on a gun, half open on a bare hand, open on a throw release, fist on a punch; 47 bones,
   13140 tris per ped.
+- 490: Vulkan answered — where the frame time is left (GPU ~2–3 ms, shot wait 11–26 ms, GL capture walks ~2.3–3 ms,
+  readback 1.1–1.4 + composite 0.86, shot build 0.7–1.0 ×2) and what to optimise next (frame pipelining with
+  fences, the dma-buf hand-off, the reflection capture walk, cached descriptor writes); Vulkan 1.4 only as
+  feature opt-in (timeline semaphores 1.2, sync2/dynamic rendering 1.3), the request stays 1.1 for Android; the
+  top-down sprite colour report measured (billboard = sprite art at noon, GL/Vulkan stats equal; the difference is
+  the 3D `Shade` on the billboards vs the classic 2D frame).
