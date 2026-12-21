@@ -15589,3 +15589,64 @@ ustawienia klawiszy".
   the tabs) -> Esc back to CONTROLS with KEYBINDINGS selected; frontend (`GTA2_INPUT` + `GTA2GL_CAPTURE`):
   CONTROLS page (options, KEYBINDINGS, BACK, logo hidden) -> KEYBINDINGS (title + 3 columns + DEFAULT KEYS) ->
   Esc back to CONTROLS. `upstream_report.py --check` ok.
+
+
+
+## Turn 457 — car crossing audit: measured lamps against the grille/glass and the bumper bars, the arch lip on the unlifted rings, the interior shell, the roof ornaments
+
+Continuing `--intersect` from t455's 554 crossings (39 cars). Everything in `tools/models/blender/build_car.py`.
+
+- **The arch lip on the unlifted rings** (one-box and three-box, the cab-box got it in t455): `flank(pz, py)` reads
+  the loft's `used` rings, whose sections inside an arch have their bottoms lifted, so the lip's base sat inside
+  the paint beside the hole. `build_threebox` builds `tub_plain_sections` from the plain `tub` and a
+  `tub_flank_plain(z, y)`, `build_onebox` `box_plain_sections` / `flank_plain(z, y)`; both pass them as the new
+  `add_arch_lips(..., flank_plain=…)` argument. `add_mud_flaps` takes the same `flank_plain` and sits its outer
+  column at `max(xs) + 0.0072`: the PAINT band of the lip's outer edge is 6.4 mm proud of the flank and ran
+  through the flap's front face (Bus 011 34 → 0; without it 42).
+- **A measured front lamp against the measured grille** (`MEASURED_GRILLE`, `clip_profile_at`): the grille slab
+  stands on the same lid at the same half width, so the lamp's outline inside it was hidden in the slab and cut it
+  (Shark 018 46 → 0). A centre-line measured "lamp" whose rows lie in the windscreen band is the art's glare on the
+  glass, laid on the tub's lid inside the cabin loft (Dementia Limousine 028 33 → 0, `windscreen_glass`).
+- **The APC's barrels** (`build_tank`, `barrel_clear_z()`): started at `-length * 0.19` they ran through the
+  turret cone's own side wall; each now starts where its 8-gon ring clears the cone's radius at the ring's height
+  (Pacifier 003 42 → 0).
+- **One-box measured front lamps are not built any more** (`add_lamps(..., measured_front=False)`): the body's top
+  is above them at every row, so they were never seen — only their slabs cut the door interior's end wall (Bus
+  011 → 0). The nose's own `lamp_px` domes are the visible lamps there.
+- **The train's coupler stub**: the fallback front dome sits outboard of the stub (`front_x_min`, and in the
+  `lamp_front` branch the dome is cut to the nose's own half width so it clears both the stub and the nose's edge)
+  — the rail car's nose is only 0.15 m of half width (Train 059 0 → 50 → 0).
+
+The second half of the turn, on the remaining cars:
+
+- **The fallback lamp domes stand on the bumper bar's shoulder** (`add_lamps(..., front_lamp_y=, rear_lamp_y=)`):
+  `build_threebox`'s bumper parameters moved into a `bumper_params(end)` helper so both bar tops are known before
+  the lamps; the cab-box passes `rear_lamp_y` above its measured 10 cm tall rear bar (Wreck 9 081 11 → 0, Wreck 4
+  076 22 → 0).
+- **The bumper's indicator dome** (`add_front_bumper_details`): centred at 0.62 of the bar's height its top stood
+  through the bar's top face and its base ring cut the rubber strip's 6.4 mm — now 0.86 of the bar tall at most,
+  its base ring on the bar's outermost face plus the strip (081 → 0).
+- **A door seam past the end plane**: the Karma Bus's front door starts at the very nose, so the gap line stood in
+  front of the body and through the bumper bar; `add_door_seams` clamps the seam's z to the body's own length
+  (086 5 → 0).
+- **The hypercar's cockpit box floor** stands on the tub's own floor (`tub_wall_bottom`, not `base + 12 mm`): the
+  floor rises towards the nose (Schmidt 036 30 → 22).
+- **A measured tail lamp clipped at the deck's start** (`MEASURED_DECK_Z = rear_window_base + 0.0008`): rows in
+  front of it lie inside the cabin and the slab cut the cabin's rear cap, and at `rear_window_base` itself the
+  surface jumps up the rear window's base and the lamp's first row stood in the glass (B-Type 050 29 → 0).
+- **The jeep's roof ring** (the Land Roamers' machine gun pivot) stands on the crowned roof's top line
+  (`cabin_wall_y(gun_z, 0.0) + 0.0008`): its base cap disc at 0.99 of the apex let the roof's crown poke through
+  (030 and 022, 18 each → 0).
+- **Roof ornaments** (`add_roof_extras`): the hot dog's buns stand on the roof's crown and the sausage lies on top
+  of them (it ran through both halves), the ice-cream scoop starts above the cone's top cap (023 23 → 0,
+  027 18 → 0).
+- **`door_interior`**: the end walls follow `width_at` in four rows (a straight line from the floor's width to the
+  ceiling's stood out of a rounded nose); the one-box side interior takes `bottom_at=box_wall_bottom` with 2.5 cm
+  steps, the body's own ring lines as break points (`breaks`) and its floor 0.6 mm over the body's floor (the
+  chord of a 7 cm step dipped below the arch-lifted floor, and on the ring lines the two floors were coplanar).
+
+**Measured**: fleet 554 → **192** crossings, 66 of 83 cars at zero (was 39); the same comparison script over the
+t455 models: 554 → 192, no car worse. Worst left: Schmidt 036 22, GT-A1 019 21, Big Bug 038 20, 051 and 017 and
+012 16, 056 and 052 and 007 12. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry`
+1 469/520 691 (0.28 %); `--doors` unchanged (only the Schmidt canopy); `test_build_car.py` passes on specs 036,
+050, 023, 011, 086, 019, 076, 030.

@@ -2780,6 +2780,26 @@ ornaments are dropped (open bed, no lid — the art's tail blobs are the tailgat
 measured rear lamp whose rows fall under the rear-wedge pane (`deck_glass_edge`) is skipped; the split-screen post's
 lift above the glass is 1 mm (`rest_on_surface` hair 0.0016).
 
+Details and lamps against the body they stand on (turn 457): the arch lip on the unlifted rings of every loft
+(`add_arch_lips(..., flank_plain=…)` — the three-box passes `tub_flank_plain` from the plain `tub` stations, the
+one-box `flank_plain` from `box_plain_sections`) and the mud flap outside the lip's own 6.4 mm paint band
+(`add_mud_flaps(..., flank_plain=…, x_outer = max + 0.0072)`); a measured front lamp is clipped at the measured
+grille's end and skipped when a centre-line blob lies in the windscreen band (`MEASURED_GRILLE`, `windscreen_glass`,
+`clip_profile_at`), a measured tail lamp is clipped at the deck's start (`MEASURED_DECK_Z =
+rear_window_base + 0.0008`) and one-box bodies no longer build the measured front lamps at all
+(`add_lamps(..., measured_front=False)` — the box's top is above them, only their slabs cut the interior's end
+wall); the fallback lamp domes stand on the bumper bar's shoulder (`add_lamps(front_lamp_y=, rear_lamp_y=)`, the
+three-box bar parameters in a `bumper_params(end)` helper, the cab-box's measured tall rear bar too), the train's
+front dome clears the coupler stub (`front_x_min`, cut to the nose's own half width) and the APC's barrels start at
+the turret cone's clear radius (`barrel_clear_z()`). The bumper's indicator dome stands in front of the rubber
+strip (`z_at(ix, 0.0072, 0)`, at most 0.86 of the bar's height), a door seam is clamped to the body's length
+(`add_door_seams`: the Karma Bus's front door starts at the nose), the hypercar's cockpit box floor stands on the
+tub's floor (`tub_wall_bottom`), the jeep's roof ring on the crowned roof's top line (`cabin_wall_y(gun_z, 0.0) +
+0.0008`), the hot dog's sausage on top of its buns and the ice-cream scoop above its cone's cap (`add_roof_extras`).
+`door_interior` end walls follow `width_at` in four rows and its floor can stand on the body's underside
+(`bottom_at=box_wall_bottom` in the one-box too, with 2.5 cm steps, the body's ring lines as `breaks` and 0.6 mm of
+clearance).
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

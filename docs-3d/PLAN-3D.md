@@ -780,3 +780,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 456: CONTROLS split — control options only (plus a KEYBINDINGS row); new KEYBINDINGS subpage with the keyboard /
   alternate / gamepad binding table and DEFAULT KEYS, Escape returns to CONTROLS (`kKeyBindingsPage` in
   `port/src/menu.cpp`, `r2_395`).
+
+- 457: car crossing audit — arch lip on the unlifted rings (`flank_plain`, three-box + one-box) and mud flaps
+  outside the lip, measured front lamp clipped at the measured grille / skipped over the windscreen glare, APC
+  barrels rooted at the turret's clear radius, one-box measured front lamps off, the train's dome clear of the
+  coupler stub, fallback lamp domes on the bumper bar's shoulder (three-box + cab-box), bumper indicators in front
+  of the rubber strip, door seam clamped to the body, hypercar cockpit floor on the tub floor, measured tail lamp
+  clipped at the deck start, jeep roof ring on the crown, `door_interior` end walls and floor on the body's own
+  rings; fleet 554 → 192 (17 cars left).
