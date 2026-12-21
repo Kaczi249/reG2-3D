@@ -14771,3 +14771,43 @@ car_042 199 (`lamp_rear/paint` 68, `chrome/paint` 60, `bumper/chrome` 40), car_0
 car_069 122 (its `chrome/trim` 82 is a measured roof ornament crossing the cab's interior top, `paint/trim` 30 is
 the pickup bed), car_008 118, car_073 118, car_028 116, car_003 113. `carcheck.py` 83 cars 0 flagged; overhangs
 7/83; `--symmetry` 1 388/502 129 (0.28 %); `test_build_car.py` passes on specs 055, 069, 066.
+
+## Turn 439 — the chrome spear on the twisted cells, the fastback's own deck, the A-Type bumper guards, measured ornaments deduplicated and kept off the lamps
+
+The user: "kontynuuj" — the next crossings after turn 438 (fleet 3 758), all in `build_car.py`:
+
+- **`flank_strip` (three-box chrome spear) chording across a twisted loft cell.** The spear had one quad per
+  station interval, on `tub_flank` (the bilinear patch). `loft_quad` splits a twisted cell along one diagonal and
+  that diagonal stands outside the bilinear patch in the middle of the cell — up to 3 mm on the cell at the front
+  edge of an arch, whose next ring's sill is lifted by the arch cut (A-Type: ring at z 0.2083 half 0.2184 beside
+  the ring at 0.2435 clamped to y_bottom 0.0965). The strip is now cut **adaptively**: a station interval is
+  split while the strip's own chord at the middle is more than 0.25 mm off the mesh's cross-section there (depth
+  up to 3), so smooth spans stay one quad. car_042 `car_chrome/car_paint` 60 → 0, car_048 73 → 0, the fleet's
+  `car_chrome/car_paint` 981 → 111 (what is left is other chrome pieces: guards, exhausts, ornaments).
+- **The fastback's boot is the tail of the greenhouse, not the tub's lid.** On a fastback (A-Type, Z-Type) the tub's
+  lid lies *under* the sloping shell, so the measured boot ornament and the measured tail lamps laid on
+  `tub_height(z)` were buried inside the tail and cut it (`car_lamp_rear/car_paint` 68 and `car_chrome/car_paint` on
+  the A-Type). `build_threebox` now sets `deck_surface` to the fastback's tail shell on the tail
+  (`cabin_wall_y(z, 0.0)` from `rear_window_base` back, `tub_height` in front) and passes `deck_surface` to
+  `add_lamps(surface=...)` instead of the raw `tub_height`. A-Type 199 → 31 (headlamp lens also 0 now).
+- **The A-Type's chrome bumper guards ran through the rubber strip.** On the fastback the front bar's finish is the
+  sprite's (BUMPER), so `add_front_bumper_details` did not cut the strip (`guarded` is only true for a CHROME bar)
+  while the fastback's own chrome guards stand at `width·0.23` on the same face (`car_bumper/car_chrome` 40). The
+  front strip now gets `extra_gaps` at the two fastback guard positions. 40 → 0.
+- **`add_measured_details`: hood ornaments that are the headlamp band, and double-built mirror pairs.** The part
+  map lists the bright band across the bonnet front as a chrome "ornament" (±0.49 on the Beamer, profile spanning
+  0.15–0.88 of the half width) — the measured front lamp and the grille sit inside that footprint and both got cut
+  (`car_chrome/car_lamp` 53 and `car_chrome/car_trim` 40 on the Beamer). A hood ornament whose profile bounding box
+  overlaps a measured front lamp's box is skipped now (the lamp is built as its own contour; the sprite's own sheet
+  already paints the bright band). And when the part map lists both blobs of a symmetric ornament,
+  `add_contour_part_sym` mirrored each one, building a mirror pair twice as two coincident slabs (67 pairs in the
+  fleet, z-fighting): the `+x` twin of a matching `-x` record (same panel, |x| within 0.05, z within 0.03) is
+  skipped. Beamer 151 → **10**, Michelli Roadster 49 → 4, A-Type 199 → 31, Jefferson 85 → 49, U-Jerk 122 → 80,
+  Rumbler 77 → 45, Shark 56 → 46, car_073 118 → **0**.
+
+**Measured, all 83 models rebuilt (60 changed):** fleet crossings 3 758 → **2 540** (−1 218, −32.4 %); 23 cars now
+have none; the top of the list is car_032 129 (`paint/trim` 73), car_048 125 (`chrome/paint` 73,
+`lamp/lamp_rear` 32), car_008 118, car_028 116, car_003 113, car_034 96, car_038 89, car_017 88, car_069 80,
+car_045 77, car_052 73, car_059 72. Triangles 557 030 → 565 954 (the adaptive strip columns and the extra glass
+ring columns of turn 437). `carcheck.py` 83 cars 0 flagged; overhangs 7/83 (same seven); `--symmetry`
+1 388/517 041 (0.27 %); `test_build_car.py` passes on specs 001, 005, 042, 032, 069.

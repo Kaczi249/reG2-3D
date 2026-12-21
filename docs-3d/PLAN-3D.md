@@ -691,3 +691,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 438: Tanker end discs in front of the cap, hitch off the end plane, trailer legs clamped to the barrel's lower
   surface (`tank_bottom_at`), cab-box measured lamps on the cab loft's centre-line top (`body_top_at` via
   `wall_polyline`); fleet 3 983 → 3 758 (Tanker 146 → 9, U-Jerk 194 → 122, Transporter 0).
+- 439: chrome spear cut adaptively over twisted loft cells, fastback `deck_surface` = the tail shell
+  (`cabin_wall_y`) for measured boot ornaments and tail lamps, A-Type front strip gaps at its chrome guards,
+  measured hood ornaments skipped when they are the headlamp band and mirror-pair ornaments built once; fleet
+  3 758 → 2 540 (23 cars clean).

@@ -2742,6 +2742,18 @@ def add_measured_details(roof_height):
     # the tail — a bonnet ornament there hung in the air.
     panel_surface = dome_surface if kind == "beetle" else deck_surface
     panel_half = dome_half_at_height if kind == "beetle" else None
+
+    def profile_bbox(prof):
+        zs = [float(r[0]) for r in prof if len(r) >= 3]
+        xs = [float(v) for r in prof if len(r) >= 3 for v in (r[1], r[2])]
+        return (min(zs), max(zs), min(xs), max(xs)) if zs and xs else None
+
+    front_lamp_boxes = []
+    for lamp in (PART_INFO.get("lamps") or []):
+        if lamp.get("front") and len(lamp.get("profile") or []) >= 2:
+            bb = profile_bbox(lamp["profile"])
+            if bb is not None:
+                front_lamp_boxes.append(bb)
     added = 0
     for rec in details:
         if added >= 6:
@@ -2751,6 +2763,26 @@ def add_measured_details(roof_height):
             continue
         if panel == "roof" and decorated_roof:
             continue
+        if rec.get("kind") == "ornament":
+            if panel == "hood" and rec.get("x", 0.0) <= 0.0 and len(rec.get("profile") or []) >= 2:
+                # A hood ornament that lies over a measured front lamp (the art's bright headlamp band): the lamp
+                # is built as its own contour and the chrome band around it cut it (car_chrome/car_lamp,
+                # car_chrome/car_trim on the Beamer and the other cars with a headlamp band, turn 439).
+                bb = profile_bbox(rec["profile"])
+                if bb is not None and any(not (bb[1] < lb[0] or lb[1] < bb[0] or bb[3] < lb[2] or lb[2] < bb[2])
+                                          for lb in front_lamp_boxes):
+                    continue
+            if rec.get("x", 0.0) > 0.0:
+                # The part map lists both blobs of a symmetric ornament, and `add_contour_part_sym` mirrors a
+                # one-sided outline itself: a mirror pair was built twice, the two slabs on top of each other
+                # (z-fighting; 67 pairs in the fleet, turn 439).
+                twin = any(other is not rec and other.get("kind") == "ornament" and other.get("panel") == panel
+                           and other.get("x", 0.0) < 0.0
+                           and abs(abs(other.get("x", 0.0)) - rec.get("x", 0.0)) < 0.05
+                           and abs(other.get("z", 0.0) - rec.get("z", 0.0)) < 0.03
+                           for other in details)
+                if twin:
+                    continue
         if panel == "hood" and rec.get("kind") == "ornament" \
                 and ((spec.get("shape") or {}).get("body") or "") == "hypercar":
             # The Schmidt's measured hood ornaments are the bright headlamp blobs the art draws: the hypercar's own
@@ -4911,6 +4943,17 @@ def build_threebox():
         def cabin_wall_x(z, y):
             return wall_x_at(wall_polyline(greenhouse, cabin_section_of, z), y)
 
+        if fastback:
+            # The fastback's boot is the tail of the greenhouse shell, not the tub's lid that lies under it: a
+            # measured boot ornament or tail lamp resting on `tub_height` sat *inside* the sloping tail and cut it
+            # (car_lamp_rear/car_paint and car_chrome/car_paint on the A-Type, turn 439).
+            def fastback_deck_y(z):
+                if z >= rear_window_base:
+                    return cabin_wall_y(z, 0.0)
+                return tub_height(z)
+
+            deck_surface = fastback_deck_y
+
     # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
     # one), lying on the screen's own rake from the cowl to where the glass stops.
     if glass.get("windscreen_split") and not teardrop:
@@ -4996,7 +5039,7 @@ def build_threebox():
                 lid_patch(0.46, 0.84, spine_end - length * 0.090, spine_end - length * 0.022,
                           side, LAMP_REAR, raise_top=0.005, depth=0.010, rows=8)
     add_lamps(lamp_y, rear_hook=tail_lamp, front_hook=front_lamp,
-              surface=None if shape == "hypercar" else tub_height)
+              surface=None if shape == "hypercar" else deck_surface)
 
     # Bumpers, plates and grille. The bumper's width, height and finish come from the sprite's own bumper mask
     # (tools/carparts.py) when it has one, so a narrow chrome bumper on a wide body stays narrow and chrome.
@@ -5019,7 +5062,11 @@ def build_threebox():
         curved_bumper(z_sign, bumper_half, bar_y, bar_h, 0.028, material)
         bumper_bars[z_sign] = (bar_y, bar_h)
         if end == 0:
-            add_front_bumper_details(bumper_half, bar_y, bar_h, z_sign, material)
+            # The fastback's own chrome bumper guards (below) stand on the front bar at width*0.23 and the rubber
+            # strip ran straight through them (car_bumper/car_chrome, 40 pairs on the A-Type, turn 439): the strip
+            # leaves a gap at each guard, as it does for the generic chrome overriders.
+            fb_gaps = [(sd * width * 0.23 - 0.012, sd * width * 0.23 + 0.012) for sd in (-1.0, 1.0)] if fastback else []
+            add_front_bumper_details(bumper_half, bar_y, bar_h, z_sign, material, extra_gaps=fb_gaps)
     if shape != "hypercar":
         # The nose and tail lamp bars are for the saloons whose sprites paint a lamp strip across the end cap; on the
         # hypercar the nose has its own headlights and tail lamps, and its tail tip is too low and narrow for them.
@@ -5132,10 +5179,33 @@ def build_threebox():
     # ends came out of the bodywork as two dark bars hanging in the air (the "sticking-out beams", turn 253).
     def flank_strip(z0, z1, y, height, material, offset=0.0025, steps=10):
         # Four rows across the height and a column on every loft station: a strip of two chords (bottom, top) across
-        # the curved section, or one chord across a station kink, dipped inside the paint (turn 398).
+        # the curved section, or one chord across a station kink, dipped inside the paint (turn 398). Every station
+        # interval is cut into three more columns: the loft splits a twisted cell along one diagonal and that
+        # diagonal stands up to ~3 mm outside the bilinear patch between two rings (the cell at the front edge of
+        # an arch, whose ring's sill is lifted by the arch cut), so a single quad between two stations had the paint
+        # through its middle (car_chrome/car_paint on the A-Type, turn 439).
         rows = 4
-        cuts = sorted(set([z0, z1] + [lerp(z0, z1, k / float(steps)) for k in range(1, steps)] +
-                          [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]))
+        base_cuts = sorted(set([z0, z1] + [lerp(z0, z1, k / float(steps)) for k in range(1, steps)] +
+                               [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]))
+        cuts = [base_cuts[0]]
+
+        def emit(a, b, depth):
+            # A station interval is split further while the strip's own chord at its middle sits more than a
+            # quarter of a millimetre off the mesh's cross-section there (a twisted cell whose diagonal bends
+            # the wall between the rings).
+            if depth < 3:
+                mid = (a + b) * 0.5
+                dev = max(abs(tub_flank(mid, y + height * j / rows)
+                              - (tub_flank(a, y + height * j / rows) + tub_flank(b, y + height * j / rows)) * 0.5)
+                          for j in range(rows + 1))
+                if dev > 0.00025:
+                    emit(a, mid, depth + 1)
+                    emit(mid, b, depth + 1)
+                    return
+            cuts.append(b)
+
+        for ca, cb in zip(base_cuts, base_cuts[1:]):
+            emit(ca, cb, 0)
         for side in (-1.0, 1.0):
             for za, zb in zip(cuts, cuts[1:]):
                 if any(in_arch(z, yy, pad=0.003)

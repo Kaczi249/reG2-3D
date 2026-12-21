@@ -2490,7 +2490,13 @@ panes take `box_used` / `dome_rings` / `cab_used`, not the plain station list); 
 follows the loft's screen surface at the pane's shares plus the loft's stations (the analytic `body_top` smoothstep
 runs under the mesh's chords); the van tail's seam starts 3 mm above the bumper bar and the rear window clears the
 belt bar, the handles and the seam (`add_plate` `standoff` keeps the LAMP plate in front of the seam); the mud flap
-takes the flank's widest point over its own height range and length. Trailer end discs stand 0.5 mm in front of the
+takes the flank's widest point over its own height range and length. A three-box trim strip (`flank_strip`) splits a
+station interval while its chord is more than 0.25 mm off the mesh's cross-section at the middle, because
+`loft_quad`'s diagonal stands outside the bilinear patch in a twisted cell (turn 439); a fastback's `deck_surface`
+is its tail shell (`cabin_wall_y(z, 0)` behind `rear_window_base`) for the measured boot ornament and tail lamps,
+and its chrome bumper guards leave a gap in the rubber strip (`extra_gaps`); a measured hood ornament whose profile
+box overlaps a measured front lamp is skipped (it is the headlamp band) and a mirror-pair ornament record is built
+once (`add_measured_details`). Trailer end discs stand 0.5 mm in front of the
 tank's end caps, the hitch box stands in front of the end plane and a tanker's front legs stop on the barrel's own
 lower surface (`tank_bottom_at`, from its stations/radii); cab-box measured lamps rest on the cab loft's
 centre-line top at z (`body_top_at` via `wall_polyline(cab_used, ...)`), not the analytic `cab_top_at` smoothstep
