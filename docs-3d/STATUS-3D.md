@@ -8939,13 +8939,14 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
        glass band on the dome, paint the rest.
 
-27. **OPEN — the car sheet follow-ups (turn 305; end panels and nose/tail rows done in turn 318)**: 26a and 26c are
+27. **DONE except the old plan path (turn 484: 26b fixed; turns 318/390: 26a, 26c, 26d, the upload note) — the car sheet follow-ups (turn 305; end panels and nose/tail rows done in turn 318)**: 26a and 26c are
     done by the baked sheet (the fender domes and arch lips take the flank panel colour; the shader's 0.90 lacquer
     is gone); 26d (canopy glass) is **done in turn 390** (Schmidt/Stinger dome panes read the sprite's glass band
     through `uv_role` 2 + `glassArt`); 27's upload note is **done in turn 390** (`UploadSpriteTextures` skips the four
-    old textures in sheet mode). **Left**: 26b — a van's rounded tail/nose faces just inside the end band still
-    sample the plan (sprite's rearmost rows as stripes); the old plan path (`PlanUv`/`PlanRimUv`, rim/end/class
-    textures, `uPlanPaint`) stays behind `REG2_3D_CARSHEET=0` for A/B — drop it once the sheet look is accepted.
+    old textures in sheet mode). **Left**: the old plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures,
+    `uPlanPaint`) stays behind `REG2_3D_CARSHEET=0` for A/B — drop it once the sheet look is accepted. (26b — the
+    one-box roof sampling the sprite's end-wall rows — is done in turn 484: `BODY_LAYOUT` + the `roof` role in
+    `bake_plan_uv`.)
 
 28. **DONE (turn 329) — global ambient (illuminating) light.** `Shade()` in `Source/3D/shader/lighting.glsl` adds a
     sky/ground hemisphere on top of the flat `uAmbientLight`: `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky,
@@ -16842,3 +16843,39 @@ through/around it, 0.0 = the sprite card alone — GL and Vulkan (`REG2_3D_VULKA
 the 2D frame takes over on the same picture; 2D → 3D the first 3D frames show sprite billboards from the top-down
 pose under the veil and the model fades in over them during the dive. No shader/GL errors in the log; ordinary TPP
 (blend 1) renders identically to before. `tools/build3d.sh` built.
+
+## Turn 484 — item 26b: the van/bus roof no longer samples the sprite's end-wall rows
+
+What was wrong (the last open piece of the car sheet work, item 26b): in `bake_plan_uv`
+(`tools/models/blender/build_car.py`) a near-horizontal paint face (`ny > 0.7`) outside the roof plate and outside
+the rim end band fell back to the `plan` region. On a one-box body (van, bus, APC, buggy, train) the sprite's plan
+rows at the very ends are the end walls drawn in perspective — the bumper band and the rear-window band — so the
+roof's last stretch sampled them: the Van (068) had its 8 top faces at z 0.450..0.516 (sprite fractions
+0.906..0.944 = the `rear_window` 0.882..0.931 and `tail` 0.938..0.993 sections) reading the bumper / rear-door rows
+(u 0.151..0.599, v 0.049..0.077), the Bus (011) 56 top faces at both ends (32 front, 24 rear), the Karma Bus,
+Medicar, the trains and the hot-dog vans the same.
+
+- **`BODY_LAYOUT`** (new module global, set by the dispatch: `tank` / `trailer` / `tractor` / `cabbox` / `beetle` /
+  `onebox` / `threebox`).
+- **`bake_plan_uv`'s `ny > 0.7` branch**: `near_edge → flank`, `near_end → end_role`, **`elif BODY_LAYOUT ==
+  "onebox": role = "roof"`**, else `plan`. The roof role is the flat colour of the roof region (`mRoofColour`,
+  sampled from the sprite's roof band by `AnalyzeCarSpritePaint`, or the lacquer) — the same colour as the roof
+  beside it, so there is no seam at the roof plate's edge.
+- Scoped to `onebox` on purpose, measured: on a three-box car 3 678 top faces outside the `roof` section are the
+  bonnet and the boot (real top art), on a pickup/truck the bed and the cargo-box top, on the tanker/tank the
+  rounded end of the tank — all of those must stay on the plan.
+
+Measured after the rebuild: **0 plan faces on all 19 one-box cars** (roof-role faces 60–92 per car); the Van's rear
+roof faces' uv: was u 0.151..0.599, v 0.049..0.077 → **u 0.950, v 0.875** (the roof region). 14 models changed (the
+one-box cars that had such faces: 006, 011, 023–027, 034, 059, 060, 061, 067, 068, 086; the Pacifier, Bank Van,
+SWAT Van, Wreck 8 and Hot Dog Dummy 4 had none). `carcheck.py` 83 cars 0 flagged, `--intersect` 0 pairs on every
+car, `--doors` empty, overhangs 0/83, `--slivers` 23 506 (unchanged — a uv-only change, the geometry and the
+triangle counts are identical).
+
+Note on checking it in the game: the `REG2_3D_TESTMODEL` + `REG2_3D_TESTCAR` + `REG2_3D_TESTSKIN` test car passes its
+own colours to `AddCar`, so `hasSheet` is false for it (`models3d_draw.cpp`: `!instance.mHasCarColours &&
+!instance.mHasColours`) — a test car cannot show a sheet-uv change; the difference has to be judged on live traffic
+or on the uv itself (above). The rebuilt van was loaded and drawn by the hidden game (`[models3d] 110 models,
+600 998 triangles, 0 failed`). While checking it, five leftover hidden game instances of earlier runs (carsheet
+dumps and the atlas dump, API ports 4599/4631) were still alive — the new instance could not bind 4599 and the API
+commands went to an older one; killed by PID.

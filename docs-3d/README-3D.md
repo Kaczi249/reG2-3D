@@ -3107,6 +3107,13 @@ the flank drum's end cap (`add_flank_drum`) is one strip from `flank + 0.4·clea
 plus a 0.5 mm skirt. `--slivers` 37 865 → 23 506 on the 83 models; what is left is the loft's station spacing (short
 cells across a wide lid on the long bodies).
 
+The one-box roof and the plan (turn 484, item 26b): a near-horizontal paint face (`ny > 0.7`) that lies outside the
+roof plate and outside the rim end band takes the `roof` region on a one-box body (`BODY_LAYOUT == "onebox"`: van,
+bus, APC, buggy, train) instead of the plan — the sprite's plan rows at the very ends of such a body are the end
+walls drawn in perspective (the bumper band, the rear-window band), and the roof's last stretch sampled them. The
+roof role is the flat roof colour (`mRoofColour`), the same as the roof beside it. Three-box bonnets/boots, pickup
+beds and truck cargo tops stay on the plan.
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

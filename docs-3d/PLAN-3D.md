@@ -929,3 +929,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`AddSprite`, fade 1 − blend, `uSpriteTint.a` in models_sprite.frag, blended with depth writes off); static props
   dissolve via `AddStaticPropModel` + the `StaticPropModel` branch; `REG2_3D_MODELBLEND=<0..1>` holds a value;
   `SetView3D` lands `sSwoop` on the chosen view.
+- 484: item 26b — the one-box (van/bus/APC/buggy/train) roof no longer samples the sprite's end-wall rows: a new
+  `BODY_LAYOUT` global and `bake_plan_uv` gives a top face outside the roof plate the `roof` region on a `onebox`
+  body (0 plan faces on all 19 one-box cars; the Van's rear roof uv 0.151..0.599/0.049..0.077 → 0.950/0.875); 14
+  models rebuilt, geometry and triangle counts unchanged.

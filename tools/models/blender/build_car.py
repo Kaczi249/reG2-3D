@@ -652,6 +652,10 @@ cabin_half = None
 # The roofs the body carries as (top y, z0, z1): the cabin's flat top and a box body's, recorded by add_roof_extras
 # (and by build_beetle for its dome) so bake_plan_uv can give the roof faces their own flat-colour uv region.
 roof_plates = []
+# Which builder made the body: "onebox" (van, bus, APC, buggy, train), "cabbox", "threebox", "beetle", "tractor",
+# "trailer", "tank". bake_plan_uv reads it: a one-box body's roof is flat all the way to its ends, so a top face
+# there wears the roof colour instead of sampling the sprite's end-wall rows (below, and item 26b).
+BODY_LAYOUT = "threebox"
 
 
 def lerp(a, b, t):
@@ -7926,16 +7930,22 @@ for span in DOORS:
 
 roof_top = 0.0
 if kind == "tank":
+    BODY_LAYOUT = "tank"
     roof_top = build_tank()
 elif kind == "trailer":
+    BODY_LAYOUT = "trailer"
     roof_top = build_trailer()
 elif kind == "tractor":
+    BODY_LAYOUT = "tractor"
     roof_top = build_tractor()
 elif kind in ("truck", "tow", "pickup"):
+    BODY_LAYOUT = "cabbox"
     roof_top = build_cabbox()
 elif kind == "beetle":
+    BODY_LAYOUT = "beetle"
     roof_top = build_beetle()
 elif kind in ("van", "bus", "apc", "buggy", "train"):
+    BODY_LAYOUT = "onebox"
     roof_top = build_onebox(kind == "bus")
 else:
     roof_top = build_threebox()
@@ -8151,6 +8161,13 @@ def bake_plan_uv():
                 role = "flank"
             elif near_end:
                 role = end_role
+            elif BODY_LAYOUT == "onebox":
+                # A one-box body (van, bus, APC, buggy, train) has a flat roof all the way to its ends, while the
+                # sprite's plan rows at the very ends are the end walls drawn in perspective (the bumper band,
+                # the rear window band). A top face outside the roof plate there read those rows as dark stripes
+                # across the roof — the rounded tail and nose of a van/bus (item 26b, turn 477). It wears the
+                # roof's own flat colour instead, the same as the roof beside it.
+                role = "roof"
             else:
                 role = "plan"
         elif abs(nx) >= abs(nz) and abs(nx) > 0.15:
