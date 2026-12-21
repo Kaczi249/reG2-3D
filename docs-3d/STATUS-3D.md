@@ -13102,3 +13102,15 @@ and the rest of the body), and hand the results to the agent for evaluation.
   visibly smaller, the three cop heads are bigger with clear gaps, lives x5 / multiplier x1 sit below them without
   overlap, and the weapon frame/ammo, white clock, armor over health bars and green `$54386522` all fit the new
   layout.
+
+## Turn 401 — SA HUD digits smaller still, taller health/armor bars
+
+- **`port/src/hud_sa.cpp`**: `kDigitScale` 1.7 -> 1.4 (clock and cash digits 15x28 instead of 19x34), `kHudScale`
+  0.85 -> 0.72 (ammo digits, lives/multiplier counters, zone/car names), colon 7 px wide with 8/4 dots, weapon frame
+  52 px with a 38 px icon (3.5 thick, 9.5 radius), money tops 79/80.5, wanted 114, lives 140, multiplier 156,
+  power-ups 174 (12 px icons, 15 px pitch).
+- **Bars taller**: `kBarHeight` 7 -> 11, width 70 (aligned with the clock's left edge), armor top 46, health top 62,
+  same 2 px border.
+- **Verified** in a hidden Linux bil run (API 4601) with temporary forced weapon/armor/wanted (removed): the digits
+  are visibly smaller against the 2560x1440 frame, the two bars are taller and end at the clock's left edge, cop
+  heads 21 px with gaps, lives x5 / multiplier x1 clear.

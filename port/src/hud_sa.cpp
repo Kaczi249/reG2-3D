@@ -33,33 +33,33 @@ namespace PortHudSa
 namespace
 {
 // The 640x480 layout: the top right group's right edge, and the measurements of the classic-hud SA layout scaled to
-// the game's 11x20 digit art at 1.7x (19x34); everything else in the group carries the same kHudScale so the whole
+// the game's 11x20 digit art at 1.4x (15x28); everything else in the group carries the same kHudScale so the whole
 // HUD is a bit smaller, while the cop heads are slightly bigger and spaced apart.
-const f32 kHudScale = 0.85f;
+const f32 kHudScale = 0.72f;
 const f32 kRight = 624.0f;
 const f32 kMarginBottom = 10.0f;
-const f32 kDigitScale = 1.7f;
-const f32 kColonWidth = 8.5f;
-const f32 kClockGlyphTop = 12.0f;
-const f32 kMoneyDollarTop = 83.0f;
-const f32 kMoneyDigitTop = 85.0f;
-const f32 kArmorTop = 54.0f;
-const f32 kHealthTop = 68.0f;
-const f32 kBarWidth = 88.0f;
-const f32 kBarHeight = 7.0f;
+const f32 kDigitScale = 1.4f;
+const f32 kColonWidth = 7.0f;
+const f32 kClockGlyphTop = 10.0f;
+const f32 kMoneyDollarTop = 79.0f;
+const f32 kMoneyDigitTop = 80.5f;
+const f32 kArmorTop = 46.0f;
+const f32 kHealthTop = 62.0f;
+const f32 kBarWidth = 70.0f;
+const f32 kBarHeight = 11.0f;
 const f32 kBarBorder = 2.0f;
-const f32 kWeaponSize = 61.0f;
+const f32 kWeaponSize = 52.0f;
 const f32 kWeaponTop = 8.0f;
 const f32 kWeaponGap = 10.0f;
-const f32 kWeaponIconSize = 44.0f;
-const f32 kWantedTop = 132.0f;
+const f32 kWeaponIconSize = 38.0f;
+const f32 kWantedTop = 114.0f;
 const f32 kCopHeadSize = 21.0f;
 const f32 kCopHeadPitch = 27.0f;
-const f32 kLivesTop = 160.0f;
-const f32 kMultTop = 176.0f;
-const f32 kPowerUpsTop = 194.0f;
-const f32 kPowerUpSize = 14.0f;
-const f32 kPowerUpPitch = 17.0f;
+const f32 kLivesTop = 140.0f;
+const f32 kMultTop = 156.0f;
+const f32 kPowerUpsTop = 174.0f;
+const f32 kPowerUpSize = 12.0f;
+const f32 kPowerUpPitch = 15.0f;
 const f32 kPi = 3.14159265f;
 
 // Screen pixels of a layout position: the top right group anchored to the right edge and the top, the bottom right
@@ -446,8 +446,8 @@ void DrawClockSa(const Canvas& c)
         if (i == 2)
         {
             const f32 colonX = x + kColonWidth * 0.5f;
-            DrawColonDot(c, colonX, kClockGlyphTop + 9.5f, 9.5f, 4.5f);
-            DrawColonDot(c, colonX, kClockGlyphTop + 24.5f, 9.5f, 4.5f);
+            DrawColonDot(c, colonX, kClockGlyphTop + 8.0f, 8.0f, 4.0f);
+            DrawColonDot(c, colonX, kClockGlyphTop + 20.0f, 8.0f, 4.0f);
             x += kColonWidth;
         }
         DrawDigitGlyph(c, PortMinimap::kHudDigitsWhiteSlot, digits[i], x, kClockGlyphTop, kDigitScale);
@@ -512,7 +512,7 @@ void DrawWeaponSa(const Canvas& c, Player* pPlayer, s16 textFont)
     const f32 clockW = 4.0f * 11.0f * kDigitScale + kColonWidth;
     const f32 boxRight = kRight - clockW - kWeaponGap;
     const f32 boxLeft = boxRight - kWeaponSize;
-    DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 4.0f, 11.0f, PortMinimap::Rgba(0, 0, 0, 1));
+    DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 3.5f, 9.5f, PortMinimap::Rgba(0, 0, 0, 1));
     DrawSprite(c, static_cast<s16>(ammoIdx + 85), boxLeft + kWeaponSize * 0.5f, kWeaponTop + kWeaponSize * 0.5f, kWeaponIconSize,
                palette_types_enum::sprites_2, 0);
     if (ammoIdx == 20 || ammoIdx == 21)
@@ -570,9 +570,9 @@ void DrawWantedSa(const Canvas& c)
 void DrawLivesSa(const Canvas& c, Player* pPlayer)
 {
     const f32 livesLeft = DrawCounterRight(c, pPlayer->mLives, kRight, kLivesTop, kHudScale);
-    DrawSprite(c, 17, livesLeft - 6.0f, kLivesTop + 5.0f, 9.0f, palette_types_enum::sprites_2, 0);
+    DrawSprite(c, 17, livesLeft - 5.5f, kLivesTop + 4.5f, 8.0f, palette_types_enum::sprites_2, 0);
     const f32 multLeft = DrawCounterRight(c, pPlayer->mMultipliers, kRight, kMultTop, kHudScale);
-    DrawSprite(c, 18, multLeft - 6.0f, kMultTop + 5.0f, 9.0f, palette_types_enum::sprites_2, 0);
+    DrawSprite(c, 18, multLeft - 5.5f, kMultTop + 4.5f, 8.0f, palette_types_enum::sprites_2, 0);
 }
 
 void DrawPowerUpsSa(const Canvas& c, Player* pPlayer)
@@ -646,9 +646,9 @@ void DrawFallback(const Canvas& c, Player* pPlayer, s16 textFont)
                    kWantedTop + kCopHeadSize * 0.5f, kCopHeadSize, palette_types_enum::sprites_2, 0);
     }
     const f32 livesLeft = DrawCounterRight(c, pPlayer->mLives, kRight, kLivesTop, kHudScale);
-    DrawSprite(c, 17, livesLeft - 6.0f, kLivesTop + 5.0f, 9.0f, palette_types_enum::sprites_2, 0);
+    DrawSprite(c, 17, livesLeft - 5.5f, kLivesTop + 4.5f, 8.0f, palette_types_enum::sprites_2, 0);
     const f32 multLeft = DrawCounterRight(c, pPlayer->mMultipliers, kRight, kMultTop, kHudScale);
-    DrawSprite(c, 18, multLeft - 6.0f, kMultTop + 5.0f, 9.0f, palette_types_enum::sprites_2, 0);
+    DrawSprite(c, 18, multLeft - 5.5f, kMultTop + 4.5f, 8.0f, palette_types_enum::sprites_2, 0);
 }
 #endif
 

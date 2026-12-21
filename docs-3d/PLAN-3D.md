@@ -529,3 +529,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 399: HUD STYLE NEW redone after classic-hud (weapon box + ammo, white clock, armor over health bars, green cash from
   GTA2 digit/`$` atlases); radar untouched.
 - 400: SA HUD scaled to 0.85 (digits 1.7x, bars/weapon/counters/names), cop heads 21 px with a 27 px pitch.
+- 401: SA HUD digits 1.4x (15x28), kHudScale 0.72, health/armor bars 11 px tall at 70 px wide.
