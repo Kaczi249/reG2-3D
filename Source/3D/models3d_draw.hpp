@@ -88,6 +88,11 @@ struct Instance
     float mAttack;
     float mPunch;
     float mRecoil;
+    // The clock (seconds) a standing body breathes and shifts its weight on, and how far it is into the fighting
+    // pose (0 the ordinary body, 1 the guard a punch or a throw is thrown from). Both come smoothed from the caller:
+    // the game's aim flag and its Punching_4 frames are steps, and the pose eases into them.
+    float mIdle;
+    float mGuard;
     // A cigarette in his hand: 0 no, 1 the hand raised to the mouth (Char_B4_state::Smoking_35 runs 0..1..0 over the
     // game's own smoking frames, so the arm comes up, stays for the drag and drops again).
     float mSmoke;
@@ -246,7 +251,7 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
             float walkPhase, float walkSwing, float jump, bool vault, float weapon = 0.0f, float attack = 0.0f,
             int hair = 0, int beard = 0, int face = 0, float punch = -1.0f, float recoil = 0.0f,
             unsigned int outfit = 0u, float smoke = 0.0f, float walkRun = 0.0f, int weaponModel = -1,
-            int climb = 0, float climbT = 0.0f, float shock = 0.0f);
+            int climb = 0, float climbT = 0.0f, float shock = 0.0f, float idle = 0.0f, float guard = 0.0f);
 // The same body, lying on the ground: killed, knocked down or on its way down. `dir` 0 falls forward (on its face)
 // and 1 backwards (on its back); `pose` 0 is the symmetric sprawl and 1 the twisted lying pose of the sprite.
 void AddPedLying(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],

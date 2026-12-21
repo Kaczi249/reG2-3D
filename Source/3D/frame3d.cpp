@@ -5854,10 +5854,70 @@ bool HideSprite(void* pSprite)
                                 cosf(ToF(p->mRotation.rValue) * kAng16ToRadians),
                                 look.mScale * (isPlayer ? kPlayerScale : 1.0f), phase, swing, jump, vault ? 1 : 0);
                     }
+                    // The clock a standing body breathes and shifts its weight on: the wall time (wrapped so the
+                    // float keeps its resolution), offset per body so a queue at a bus stop is not breathing in
+                    // unison. `now` is the same reading the recoil below decays on.
+                    const Uint64 now = SDL_GetTicks();
+                    const float idle = static_cast<float>(now % 600000) * 0.001f +
+                                       static_cast<float>(reinterpret_cast<uintptr_t>(p) % 997) * 0.001f;
+                    // The animation state kept per body from frame to frame: the shoot's recoil, and the aim, guard
+                    // and punch a pose blends through. The game hands these over as steps (bAttacking is on or off,
+                    // Punching_4 is eight still frames); the pose eases into them so the arms swing up to the aim
+                    // and back instead of snapping there in one frame. Keyed by the game's own sprite, like the
+                    // gait, and recycled oldest-first when a busy street outnumbers the table.
+                    struct PedAnimState
+                    {
+                        const void* mpKey;
+                        const Ped* mpPed;
+                        int mLastReload;
+                        float mRecoil;
+                        float mAttack;
+                        float mGuard;
+                        float mPunch;
+                        Uint64 mTicks;
+                        int mLastFrame;
+                    };
+                    static PedAnimState sAnimStates[64];
+                    PedAnimState* pAnim = nullptr;
+                    int animFree = -1;
+                    for (int i = 0; i < 64; i++)
+                    {
+                        if (sAnimStates[i].mpKey == p && p != nullptr)
+                        {
+                            pAnim = &sAnimStates[i];
+                            break;
+                        }
+                        if (animFree < 0 && (sAnimStates[i].mpKey == nullptr ||
+                                             sFrameCounter - sAnimStates[i].mLastFrame > 120))
+                        {
+                            animFree = i;
+                        }
+                    }
+                    if (!pAnim)
+                    {
+                        pAnim = &sAnimStates[animFree >= 0 ? animFree : (sFrameCounter % 64)];
+                        pAnim->mpKey = p;
+                        pAnim->mpPed = pPed;
+                        pAnim->mLastReload = -1;
+                        pAnim->mRecoil = 0.0f;
+                        pAnim->mAttack = 0.0f;
+                        pAnim->mGuard = 0.0f;
+                        pAnim->mPunch = 1.0f;
+                        pAnim->mTicks = now;
+                    }
+                    pAnim->mLastFrame = sFrameCounter;
+                    pAnim->mpPed = pPed;
+                    // The frame time this body is animated over (a body that was just added has none yet).
+                    float animDt = now > pAnim->mTicks ? static_cast<float>(now - pAnim->mTicks) / 1000.0f : 0.0f;
+                    pAnim->mTicks = now;
+                    if (animDt > 0.2f)
+                    {
+                        animDt = 0.2f;
+                    }
                     // A gun in his hand: the arms carry it in front instead of swinging with the steps, and the
                     // attack flag raises it to the aim. The weapon is the game's own (`mSelectedWeapon`); a
-                    // two-handed one — smg, shotgun, rocket launcher, flamethrower, the paired pistols — brings the
-                    // other hand across too; molotov and grenade are thrown (3).
+                    // two-handed one — smg, silenced smg, shotgun, rocket launcher, flamethrower, the paired
+                    // pistols — brings the other hand across too; molotov and grenade are thrown (3).
                     float weapon = 0.0f;
                     float attack = 0.0f;
                     float recoil = 0.0f;
@@ -5866,30 +5926,16 @@ bool HideSprite(void* pSprite)
                     {
                         const int type = pPed->mSelectedWeapon->GetWeaponType();
                         const bool throwable = type == weapon_type::molotov || type == weapon_type::grenade;
-                        const bool twoHanded = type == weapon_type::smg || type == weapon_type::shotgun ||
-                                               type == weapon_type::rocket || type == weapon_type::flamethrower ||
-                                               type == weapon_type::dual_pistol;
+                        const bool twoHanded = type == weapon_type::smg || type == weapon_type::silence_smg ||
+                                               type == weapon_type::shotgun || type == weapon_type::rocket ||
+                                               type == weapon_type::flamethrower || type == weapon_type::dual_pistol;
                         weapon = throwable ? 3.0f : (twoHanded ? 2.0f : 1.0f);
-                        // The shape in the hand (weapons/wpn_0..3, tools/blender/build_weapon.py): a pistol for the
-                        // one-handed guns, a long gun for the two-handed ones, a bottle for a molotov and a grenade.
-                        if (type == weapon_type::molotov)
-                        {
-                            weaponModel = 2;
-                        }
-                        else if (type == weapon_type::grenade)
-                        {
-                            weaponModel = 3;
-                        }
-                        else if (type == weapon_type::smg || type == weapon_type::shotgun ||
-                                 type == weapon_type::rocket || type == weapon_type::flamethrower ||
-                                 type == weapon_type::electro_batton)
-                        {
-                            weaponModel = 1;
-                        }
-                        else
-                        {
-                            weaponModel = 0;
-                        }
+                        // The shape in the hand is the weapon's own: weapons/wpn_<type>.glb, one model per
+                        // weapon_type (tools/models/blender/build_weapon.py) drawn from the game's own weapon
+                        // icons — so the SMG is a machine pistol, the shotgun has its pump and stock, the rocket
+                        // launcher is a tube with a scope and so on. A type with no hand shape (the car weapons)
+                        // stays empty-handed.
+                        weaponModel = type >= 0 && type <= weapon_type::dual_pistol ? type : 0;
                         attack = pPed->mBf21C.bAttacking ? 1.0f : 0.0f;
                         if (throwable && pPed->mPlayer && pPed->mPlayer->GetThrowCharge() > 0)
                         {
@@ -5899,63 +5945,26 @@ bool HideSprite(void* pSprite)
                         // The kick of a shot: the game's weapons count their reload down and jump back up the
                         // tick one fires, so an upward jump in mReloadTimer is a shot (the flamethrower and the
                         // shocker have no timer — they kick while the trigger is held). Purely visual, per body.
-                        struct RecoilState
+                        pAnim->mRecoil -= animDt * 6.5f;
+                        if (pAnim->mRecoil < 0.0f)
                         {
-                            const Ped* mpPed;
-                            int mLastReload;
-                            float mRecoil;
-                            Uint64 mTicks;
-                        };
-                        static RecoilState sStates[32];
-                        static int sStateCount;
-                        RecoilState* pState = nullptr;
-                        for (int i = 0; i < sStateCount; i++)
-                        {
-                            if (sStates[i].mpPed == pPed)
-                            {
-                                pState = &sStates[i];
-                                break;
-                            }
-                        }
-                        const Uint64 now = SDL_GetTicks();
-                        if (!pState)
-                        {
-                            if (sStateCount < 32)
-                            {
-                                pState = &sStates[sStateCount++];
-                            }
-                            else
-                            {
-                                pState = &sStates[0];
-                            }
-                            pState->mpPed = pPed;
-                            pState->mLastReload = pPed->mSelectedWeapon->mReloadTimer;
-                            pState->mRecoil = 0.0f;
-                            pState->mTicks = now;
-                        }
-                        const float dt = now > pState->mTicks ? static_cast<float>(now - pState->mTicks) / 1000.0f : 0.0f;
-                        pState->mTicks = now;
-                        const float decay = dt > 0.2f ? 0.2f : dt;
-                        pState->mRecoil -= decay * 6.5f;
-                        if (pState->mRecoil < 0.0f)
-                        {
-                            pState->mRecoil = 0.0f;
+                            pAnim->mRecoil = 0.0f;
                         }
                         const int reload = pPed->mSelectedWeapon->mReloadTimer;
-                        if (!throwable && reload > pState->mLastReload && pState->mLastReload >= 0)
+                        if (!throwable && reload > pAnim->mLastReload && pAnim->mLastReload >= 0)
                         {
                             const bool rapid = type == weapon_type::smg || type == weapon_type::silence_smg ||
                                                type == weapon_type::flamethrower;
-                            pState->mRecoil = rapid ? 0.45f : 1.0f;
+                            pAnim->mRecoil = rapid ? 0.45f : 1.0f;
                         }
                         else if (!throwable && attack > 0.5f && (type == weapon_type::flamethrower || type == weapon_type::shocker))
                         {
                             // A continuous stream: a small steady shake rather than one kick per shot.
                             const float phase = static_cast<float>(now) * 0.035f;
-                            pState->mRecoil = 0.38f + 0.14f * sinf(phase);
+                            pAnim->mRecoil = 0.38f + 0.14f * sinf(phase);
                         }
-                        pState->mLastReload = reload;
-                        recoil = pState->mRecoil;
+                        pAnim->mLastReload = reload;
+                        recoil = pAnim->mRecoil;
                     }
                     // The punch (and a thrown weapon's throw) is the game's own Punching_4 state, frames 0..7.
                     float punch = -1.0f;
@@ -5964,6 +5973,20 @@ bool HideSprite(void* pSprite)
                         punch = (static_cast<float>(pChar->mAnimationFrame) + 0.5f) / 8.0f;
                         punch = punch > 1.0f ? 1.0f : punch;
                     }
+                    // The pose eases into the aim and into the fight instead of taking the game's steps as they
+                    // come: the aim flag is on or off, the guard goes up as the first punch frame starts and settles
+                    // after the last one, and the punch itself is carried between the eight still frames. The
+                    // weights are per second: the aim rises in about a tenth of a second, the guard a little
+                    // slower, and the punch follows the frames closely (the frames step every 0.1 s).
+                    const bool fighting = punch >= 0.0f;
+                    const float aimRate = attack > pAnim->mAttack ? 14.0f : 8.0f;
+                    const float guardRate = fighting ? 13.0f : 7.0f;
+                    pAnim->mAttack += (attack - pAnim->mAttack) * Clamp01(animDt * aimRate);
+                    pAnim->mGuard += ((fighting ? 1.0f : 0.0f) - pAnim->mGuard) * Clamp01(animDt * guardRate);
+                    pAnim->mPunch += ((fighting ? punch : 1.0f) - pAnim->mPunch) * Clamp01(animDt * 16.0f);
+                    const float aimEase = pAnim->mAttack;
+                    const float guardEase = pAnim->mGuard;
+                    const float punchEase = pAnim->mPunch;
                     // The haircut: the ped model carries nine styles (tools/blender/build_ped.py) and a body wears
                     // one of them for as long as he lives. Hashed from the sprite's own address, so it is random
                     // down a street and constant for one pedestrian, and it costs no game state (the game has no
@@ -6048,8 +6071,9 @@ bool HideSprite(void* pSprite)
                     PortModels3DDraw::AddPed(model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                              look.mScale * (isPlayer ? kPlayerScale : 1.0f),
                                              ToF(p->mRotation.rValue) * kAng16ToRadians, look.mColours, phase,
-                                             swing, jump, vault, weapon, attack, hair, beard, face, punch, recoil,
-                                             look.mOutfit, smoke, run, weaponModel, climb, climbT, shock);
+                                             swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
+                                             recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
+                                             idle, guardEase);
                 }
                 sInstances++;
                 sSpritesHidden++;

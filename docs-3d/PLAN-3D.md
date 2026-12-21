@@ -732,3 +732,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   endpoints pulled onto the arch 18-gon's chord (`poly_scale`), the pickup's plate and tail lamps on the tailgate's
   outer face (ribs split around the plate, `add_lamps(rear_hook=…)`); fleet 1 111 → 1 040.
 
+- 447: ped animation and guns — eleven weapon models (`wpn_<weapon_type>.glb`, 0..10, shapes from the game's HUD icons,
+  real sizes, chamfered slabs and tubes, a per-material specular), the two-handed hold re-solved with a shoulder
+  twist so the gun is upright (cant 63° → 12–16°) and level (1.5°) with the left palm on the fore-end, a skewed
+  stride, a lagging arm swing, the pelvis/spine roll a quarter cycle right and a lateral swing, standing bodies
+  breathing on an idle clock, and the aim / guard / punch eased per body (`PedAnimState`, `MatBlend`).

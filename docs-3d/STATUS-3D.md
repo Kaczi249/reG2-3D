@@ -15154,3 +15154,58 @@ up by 2 (car_037 0 → 2, car_036 28 → 30, both the drum clamp) while five dro
 000 54, 019 52, 018 46, 003 42, 041 35. `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--symmetry`
 1 469/520 729 (0.28 %); `test_build_car.py` passes on specs 041, 003, 058, 069, 019.
 
+
+## Turn 447 — eleven weapon models from the game's own icons, the two-handed hold upright, a gait that is not a sine
+
+Three things the user asked for in one turn: smoother animations, a better grip on the gun, and the weapons rebuilt.
+
+- **Weapons (`tools/models/blender/build_weapon.py`, rewritten).** Four boxy solids became `wpn_<weapon_type>.glb`,
+  one per `weapon_type` 0..10 — pistol, smg, rocket launcher, shocker, molotov, grenade, shotgun, electro baton,
+  flamethrower, silenced smg, dual pistol — shaped after the game's own HUD icons (the `user_085..user_095` sprites
+  `DrawAmmo` draws, dumped with `REG2_3D_DUMPATLAS`): the machine pistol's magazine in front of the trigger guard
+  with a wire stock over the top, the shotgun's pump fore-end and wooden stock, the launcher's tube with a scope
+  and two grips, the flamethrower's fuel tanks, hose and pilot flame, the shocker's live coil, the silenced smg's
+  long can, the baton's ribbed handle and live collar. New helpers: `slab` (a chamfered block), `tube` (elliptical
+  rings along the barrel), `wedge` (a tapered block), `hand_grip`/`mag_base`/`trigger_guard`/`trigger`/`sights`.
+  Sizes are real now (the pistol 0.057, the shotgun 0.177, the launcher 0.25 of a 0.42-tall body; the old boxes
+  were roughly double). Materials 7 → 13 (`wpn_blued`, `wpn_brass`, `wpn_flame`, `wpn_coil`, `wpn_tank`, `wpn_hose`
+  added) and the weapon draw loop in `models3d_draw.cpp` picks the specular by material name (brass/coil 0.70,
+  metal/blued 0.55, bottle 0.80, dark 0.26, everything else 0.14) instead of one value for the whole gun.
+  `frame3d.cpp` passes `weaponModel = type`; `TESTWEAPONMODEL` is 0..10. Fixed the default output folder (it was
+  `tools/assets/` — the docstring still said `tools/blender/`). 812/768/870/724/374/536/776/420/906/740/724 tris,
+  no degenerate triangles.
+- **The hold (animations, part 1).** `kTwoHandCarry`/`kTwoHandAim` are `{twist, roll, lean, elbow, wrist}` now and
+  go through `MatArm()` (`Rz·Rx·Ry`). The old tables had no twist, so the gun came up on its side: the measured
+  cant was 45° in the carry and 63° when aiming — the gun read as a black stick because it was. Re-solved with
+  `tools/models/pedpose.py` against the rig's own reach (arm 0.126, shoulders 0.124 apart): the barrel is level to
+  1.5° at the aim and 16° down in the carry, the gun's top 12–16° off vertical, the left palm on the fore-end
+  within 5 mm (every long gun carries its magazine/pump/fore grip at `SUPPORT`, 58 mm down the barrel) and the fist
+  at chest height for the aim, lower and closer for the carry. `pedpose.py`'s own tables updated to match.
+- **A gait that is not a sine (animations, part 2).** `SkewStride(leg) = sin(leg + 0.22·sin(leg))`: the swing is
+  quicker than the stance, as a real step is. The arm swing trails its own leg by 0.16 rad. The pelvis roll, the
+  spine joints' counter-roll and the chest roll were a plain `sin`, so the hip hiked at the heel strike instead of
+  dropping during the swing: they are `cos` now (pelvis `-0.055·amp·cos`, spine `0.04/0.04/0.07`, chest `-0.12`,
+  neck2/neck/head `0.015/0.03/0.05`). The pelvis gains a lateral sway `-0.0042·amp·cos(phase)`.
+- **Standing bodies breathe (animations, part 3).** `JointAnim` takes `idle` (seconds — `frame3d.cpp` passes the
+  wall clock wrapped to 600 s and offset by the sprite address) and `still = clamp(1 − 2.2·amp − run)`: chest and
+  spine lean ±0.014 rad at 0.21 Hz, pelvis roll ±0.014 and shift ±1.6 mm at 0.14 Hz, neck and head look about
+  ±0.05 rad at 0.05 Hz, hanging arms drift ±0.02 rad, forearms ±0.03 with the breath. A standing ped used to be
+  frozen solid.
+- **Aim, guard and punch ease (animations, part 4).** `frame3d.cpp` keeps a per-body `PedAnimState` (64 slots keyed
+  by the sprite, recycled after 120 frames; it replaces the 32-slot `RecoilState`): `mAttack` (bAttacking is a
+  flag; the pose rises to the aim at 14/s and falls at 8/s), `mGuard` (0..1, 1 while `Punching_4` plays; 13/s up,
+  7/s down) and `mPunch` (the game's eight still frames carried through at 16/s). `JointAnim` is a wrapper over
+  `JointPose`: the ordinary body, and the fighting pose blended over it by `guard` with `MatBlend` (element-wise
+  rotation mix, Gram-Schmidt back onto the rotation, translation straight — an nlerp). Before this the arms snapped
+  into the guard in one frame and the punch stepped through eight poses. `AddPed(..., idle, guard)`; the test-ped
+  calls pass guard 1 when `REG2_3D_TESTPUNCH` is set so the pose test still shows the punch.
+- **Verified** (hidden runs, API 4472–4479): `[models3d] 104 models` loads, the SMG aimed on the test body
+  (`TESTWEAPON=2 TESTATTACK=1 TESTWEAPONMODEL=1`) shows the gun upright and level with the magazine down, the
+  shotgun likewise with its wooden pump, the pistol aimed one-handed (level to 2°, cant 8°), the walk pose at
+  phase 1.2 and the punch at 0.25 match the `pedpose.py` strips. `pedpose.py` strips rendered for walk, run, gun1,
+  gun2, walk2, run2, throw, recoil and every long gun's carry and aim (which is how the hold was solved).
+
+**Open**: the `Ped`/`PedGait` idle clock is the port's own wall time (no game state); the long guns sit close to
+the chest because the model's arms (0.126) are shorter than a real two-handed hold needs — pushing the gun out
+means extending the arm reach in `peds.py`, which would change every ped proportion; the ped pose strip of the
+punch still draws the guard at full weight (the ease lives in `frame3d.cpp`).

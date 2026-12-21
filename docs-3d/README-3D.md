@@ -299,15 +299,36 @@ long as the trigger is held. `attack` is `Ped::mBf21C.bAttacking` (aiming/shooti
 (frame+1)/9`), and a jump over a car is recognised by `mForceTopLayer` or a collision with a car
 (`mCollidedEntityType == 1`) — not `mJumpOverTimer`, which also triggers an ordinary jump against a wall.
 
-**Weapon model in hand (turn 246).** Armed characters had an empty raised hand — now the weapon is a 3D model
-attached to the hand bone. `tools/models/blender/build_weapon.py` builds four solids in the pedestrian rig's rest pose
+**Weapons rebuilt (turns 246, 447).** Armed characters had an empty raised hand — now the weapon is a 3D model
+attached to the hand bone. `tools/models/blender/build_weapon.py` built four solids in the pedestrian rig's rest pose
+in turn 246 (eleven shaped guns since 447, the second paragraph below)
 (hand `Hand.R` at `(-0.062, 0, 0.164, 0)`, barrel along `-Y`, `-Z` is the character's front):
 `assets/models/weapons/wpn_0.glb` pistol, `wpn_1.glb` long weapon (SMG/shotgun/rocket/flamethrower), `wpn_2.glb`
 bottle (molotov), `wpn_3.glb` grenade; materials `wpn_metal` (glossy), `wpn_dark`, `wpn_grip`, `wpn_wood`,
 `wpn_bottle`, `wpn_rag`, `wpn_grenade`. The loader tags `wpn_` as `mKind = 6`, `PortModels3D::FindWeapon(variant)`;
 `frame3d.cpp` picks the variant from `Ped::mSelectedWeapon->GetWeaponType()`
 (pistol/shocker/silence/dual → 0, SMG/shotgun/rocket/flamethrower/bat → 1, molotov → 2, grenade → 3) and passes
-it as the new argument `AddPed(..., int weaponModel)`. Drawing (`models3d_draw.cpp`): the shader has `uAttach`
+it as the new argument `AddPed(..., int weaponModel)`.
+
+**Turn 447: one weapon model per `weapon_type`, drawn from the game's own weapon icons.** The four boxy solids
+became eleven guns, `wpn_<type>.glb` for `weapon_type` 0..10 (pistol, machine pistol/smg, rocket launcher,
+shocker, molotov, grenade, shotgun, electro baton, flamethrower, silenced smg, dual pistol): `frame3d.cpp` now
+passes `weaponModel = type` (a type with no hand shape stays 0) and the loader's `wpn_<N>` rule picks the file, so
+nothing else in the pipeline changed. The shapes follow the game's HUD art — the sprites `user_085..user_095` of
+the sprite atlas (the icons `DrawAmmo` draws): the SMG's magazine stands in front of the trigger guard and a wire
+stock folds over the top, the shotgun has a pump fore-end and a wooden stock, the launcher is a tube with a scope
+and two grips, the flamethrower carries two fuel tanks with a hose and a pilot flame, the shocker has a live coil
+(`wpn_coil`), the silenced SMG a long can, the baton a ribbed handle and a live collar. Sizes are real
+(1 model unit ≈ 4.2 m of a 1.75 m body: the pistol is 0.057 long, the shotgun 0.177, the launcher 0.25) instead
+of the old roughly double-size boxes; `build_weapon.py` builds chamfered blocks (`slab`), elliptical tubes
+(`tube`), tapered blocks (`wedge`), and every gun wraps the same slab in the fist (`hand_grip`) at
+`Hand.R = (-0.062, 0.164, 0)` with the barrel along `-Y`, the gun's top on `-Z`. Materials extended to
+`wpn_blued`, `wpn_metal`, `wpn_dark`, `wpn_grip`, `wpn_wood`, `wpn_brass`, `wpn_bottle`, `wpn_rag`, `wpn_flame`,
+`wpn_coil`, `wpn_grenade`, `wpn_tank`, `wpn_hose`; the weapon draw loop picks a specular per material name
+(brass/coil 0.70, metal/blued 0.55, bottle 0.80, dark 0.26, the rest 0.14) so wood no longer shines like a slide.
+The long guns all carry the part the left hand holds at the same place, `SUPPORT = (HX+6 mm, HY−58 mm, HZ+8 mm)`
+in `build_weapon.py`, because one solved pair of arm poses holds every one of them. Default output folder fixed
+(it wrote to `tools/assets/` because of a stale `tools/blender/` path in the docstring). Drawing (`models3d_draw.cpp`): the shader has `uAttach`
 and `uAttachMatrix` — the `uAttach` branch places weapon vertices with the hand bone matrix (`BuildBones` returns
 `out[Hand.R]`, i.e. `pose × inverseBind`, rest → pose in model space) instead of skinning, so the weapon sits in
 the fist and moves with the arm (carry, aiming, recoil, throw). The same path draws the weapon in shadows and in
@@ -826,7 +847,7 @@ reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_2.glb (con
                                          obj_137.glb (crane mast), obj_142.glb + obj_150.glb (crusher),
                                          obj_170.glb + obj_255.glb (traffic lights) and the prop models built by build_props.py
 reG2-3D/assets/models/vegetation/        3 trees (tree_0..2.glb), 2 bushes (bush_0..1.glb)
-reG2-3D/assets/models/weapons/           4 weapon models built by tools/models/blender/build_weapon.py
+reG2-3D/assets/models/weapons/           11 weapon models (wpn_0..10, one per weapon_type), tools/models/blender/build_weapon.py
 reG2-3D/assets/atlases/details.rgba      generated detail textures (bumpers), read by the 3D renderer
 reG2-3D/assets/atlases/ped_*.rgba        4 pedestrians' detail tiles (skin, cloth, hair, leather; GL_REPEAT), turn 426
 reG2-3D/assets/atlases/veg.rgba          leaf-card sheet, read by the 3D renderer
@@ -914,6 +935,41 @@ standing), the lift is per direction (face down over the toes, on the back over 
 `ProneAnim(name, t, pose, dir)` leans the limbs to the ground side (all four lying poses rest within 1.2 mm).
 `build_ped.py` puts a ball on the UpperArm joint (weighted to the arm bone) so a sprawled arm stays attached to the
 shoulder cap. `pedpose.py` has `walk1/run1/walk2/run2/prone` and `--weapon-model`.
+
+**Turn 447: the hold re-solved, and the gait made less mechanical.** The two-handed hold grew a fifth key per arm
+— `{twist, roll, lean, elbow, wrist}`, `kTwoHandCarry` / `kTwoHandAim` in `JointAnim`, applied through the new
+`MatArm(twist, roll, lean)` (`Rz·Rx·Ry`: the twist about the limb's own axis first, then the swing). Without it
+the weapon came up canted 45° in the carry and 63° in the aim (its sights on their side); `kTwoHandCarry` /
+`kTwoHandAim` are re-solved with `tools/models/pedpose.py` against the rig's own reach so the left palm sits on
+every long gun's `SUPPORT` point (error 5 mm), the barrel is level to 1.5° when aiming and the gun top to 12–16° of
+vertical, the fist at chest height for the aim and lower and closer in the carry. The one-handed pistol hold is
+unchanged (its aim was already level to 2° and upright to 8°).
+
+The walk was a set of pure sines: `stride = sin(leg)` spends half the cycle on each leg, so the legs read
+metronomic. Now `SkewStride(leg) = sin(leg + 0.22·sin(leg))` — the swing (the leg coming back round) is quicker
+than the stance, as a real step is — the arm swing trails its own leg by 0.16 rad
+(`armStride = -SkewStride(legPhase - 0.16)`, which is what separates a body that walks from a puppet that
+ticks), the pelvis roll and the spine/chest counter-roll are a quarter cycle out of phase with the old code (they
+were a plain `sin`, so the hip hiked at the heel strike instead of dropping during the swing: the pelvis roll is
+now `-0.055·amp·cos(phase)`, the spine joints counter-roll `0.04/0.04/0.07·amp·cos` and the chest `-0.12·amp·cos`,
+neck2/neck/head `0.015/0.03/0.05·amp·cos`), and the pelvis gains a lateral sway (`-0.0042·amp·cos(phase)` — the
+body drifting over the foot that carries it).
+
+**Standing bodies breathe (turn 447).** `JointAnim` takes `idle` (seconds, the wall clock offset per body from the
+sprite address) and `still = clamp(1 − 2.2·amp − run)`: chest and spine lean ±0.014 rad at ~0.2 Hz, the pelvis
+rolls ±0.014 and shifts ±1.6 mm at ~0.14 Hz, the neck and head look about ±0.05 rad at ~0.05 Hz, the hanging arms
+drift ±0.02 rad and the forearms ±0.03 with the breath. A standing pedestrian used to be a statue.
+
+**Aim, guard and punch ease in (turn 447).** `frame3d.cpp` keeps a small per-body state (`PedAnimState`, 64
+slots, keyed by the sprite, recycled after 120 frames — it replaces the 32-slot `RecoilState`): `mAttack` (the
+game's `bAttacking` is on or off; the pose rises to the aim in ~0.1 s and drops in ~0.15), `mGuard` (0..1, the
+fighting pose raised and lowered — it is 1 for the whole of `Punching_4` and settles after it), `mPunch` (the
+game's eight still frames carried into each other at 16/s). `JointAnim` is now a wrapper: `JointPose(...)` is the
+ordinary body (or the fighting pose when `punch >= 0`) and the wrapper blends the fighting pose over it by `guard`
+with `MatBlend` (element-wise mix of the rotations, Gram-Schmidt back to a rotation, translation mixed straight —
+an nlerp). Before this the arms snapped from the walk into the guard in one frame and the punch stepped through
+eight discrete poses. `AddPed(..., float idle, float guard)` carries both; `REG2_3D_TESTPUNCH` sets guard 1 so the
+pose test still shows a punch.
 
 **Skin weights (turn 409).** `build_ped.py` no longer pins each vertex to one bone: `chain_weights` blends adjacent
 bones over a band around each joint (`torso_weights` ±7 mm through Pelvis→Spine→Spine2→Spine3→Chest, `neck_weights`
@@ -1066,7 +1122,7 @@ them, only reads them.
 
 | rule | why |
 | --- | --- |
-| naming `wpn_N.glb` (turn 246) | weapon in a pedestrian's hand (0 pistol, 1 long weapon, 2 bottle, 3 grenade), authored in the rig's rest pose (`tools/models/blender/build_weapon.py`); the loader tags `wpn_` as `mKind = 6` |
+| naming `wpn_N.glb` (turns 246, 447) | weapon in a pedestrian's hand, `N` = game `weapon_type` 0..10 (0 pistol, 1 smg, 2 rocket launcher, 3 shocker, 4 molotov, 5 grenade, 6 shotgun, 7 electro baton, 8 flamethrower, 9 silenced smg, 10 dual pistol), authored in the rig's rest pose (`tools/models/blender/build_weapon.py`); the loader tags `wpn_` as `mKind = 6`, `frame3d.cpp` passes the type as `weaponModel` |
 | naming `obj_NNN.glb` | `NNN` = object slot the sprite hook in `frame3d.cpp` asks for (`obj_0` = phone booth, `obj_170`/`obj_255` = traffic lights). The loader tags by name: `car_` = car, `ped_` = pedestrian, `obj_` = object, `tree_`/`bush_` = vegetation |
 | units: **1 cell = 1.0**, Z up | the game has X/Y on the ground, Z up; the booth is **0.453 wide × 0.39 deep × 0.446** cells (turn 172: rotating the phone by 90° swaps the sides of the art) — the outline of the sprite's opaque art (25 × 29 px of a 32 × 30 canvas = 0.50 × 0.47), and a pedestrian in 3D is 0.36 cells tall; the booth is ~1/4 taller than the character and fits within the object's collision |
 | origin at the centre of the base | the model stands where the sprite is, so the pivot = the ground contact point (bottom vertices at `y = 0`) |
@@ -2891,7 +2947,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_TESTPED=<remap>` | with `REG2_3D_TESTMODEL=<ped>`: dresses the model in the colours of the pedestrian with that remap (`ped_remaps_4`, frame 0) — sampled by the same code as pedestrians in the game |
 | `REG2_3D_TESTJUMP=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: holds the model in the jump pose (0 — feet on the ground, 1 — landing) |
 | `REG2_3D_TESTVAULT=1` | with `REG2_3D_TESTJUMP`: vault over a vehicle (legs to the side, hand on the bonnet) instead of the regular one |
-| `REG2_3D_TESTWEAPON=<0\|1\|2\|3>` | with `REG2_3D_TESTMODEL=<ped>`: armed pose — `1` pistol (one hand), `2` two-handed (SMG, shotgun, rocket, flamethrower), `3` thrown (molotov/grenade) |
+| `REG2_3D_TESTWEAPON=<0\|1\|2\|3>` | with `REG2_3D_TESTMODEL=<ped>`: armed pose — `1` one-handed gun (pistol, shocker, baton), `2` two-handed (smg, silenced smg, shotgun, rocket launcher, flamethrower, dual pistol), `3` thrown (molotov/grenade) |
+| `REG2_3D_TESTWEAPONMODEL=<0..10>` | with `REG2_3D_TESTWEAPON`: which weapon model the test body holds — the game `weapon_type` (0 pistol, 1 smg, 2 rocket launcher, 3 shocker, 4 molotov, 5 grenade, 6 shotgun, 7 electro baton, 8 flamethrower, 9 silenced smg, 10 dual pistol) |
 | `REG2_3D_TESTATTACK=1` | with `REG2_3D_TESTWEAPON`: arms stretched out to fire (what the game does in `bAttacking`) |
 | `REG2_3D_TESTPUNCH=<0..1>` | with `REG2_3D_TESTMODEL=<ped>`: punch/throw frame progress (`Punching_4`), `-1` = no punch |
 | `REG2_3D_TESTRECOIL=<0..1>` | with `REG2_3D_TESTWEAPON`: shot recoil (bends the elbows and pulls the shoulder back) |

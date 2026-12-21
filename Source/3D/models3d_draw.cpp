@@ -1109,6 +1109,8 @@ void Add(int model, float x, float y, float z, float scale, float angle, bool al
     instance.mPunch = -1.0f;
     instance.mRecoil = 0.0f;
     instance.mSmoke = 0.0f;
+    instance.mIdle = 0.0f;
+    instance.mGuard = 0.0f;
     instance.mGlow = 0.0f;
     instance.mClimb = 0;
     instance.mClimbT = 0.0f;
@@ -1140,9 +1142,11 @@ void AddPed(int model, float x, float y, float z, float scale, float angle, cons
 void AddPed(int model, float x, float y, float z, float scale, float angle, const float colours[8][3],
             float walkPhase, float walkSwing, float jump, bool vault, float weapon, float attack, int hair,
             int beard, int face, float punch, float recoil, unsigned int outfit, float smoke, float walkRun,
-            int weaponModel, int climb, float climbT, float shock)
+            int weaponModel, int climb, float climbT, float shock, float idle, float guard)
 {
     AddPed(model, x, y, z, scale, angle, colours, walkPhase, walkSwing);
+    sInstances.back().mIdle = idle;
+    sInstances.back().mGuard = guard < 0.0f ? 0.0f : (guard > 1.0f ? 1.0f : guard);
     sInstances.back().mWalkRun = walkRun;
     sInstances.back().mClimb = climb;
     sInstances.back().mClimbT = climbT < 0.0f ? 0.0f : (climbT > 1.0f ? 1.0f : climbT);
@@ -5434,28 +5438,115 @@ static float SmoothStep01(float e0, float e1, float v)
     return t * t * (3.0f - 2.0f * t);
 }
 
-// The two-handed gun hold (weapon class 2, wpn_1 in the right hand): one solved pose for the carry and one for the
-// aim, per arm — {upper-arm roll, upper-arm lean, elbow, wrist}. Solved with tools/models/pedpose.py against the
-// rig's own reach (the arm is 0.148 long, the shoulders 0.124 apart), so the left palm sits on the weapon's
-// fore-end (gap ~1 cm) and the barrel stays within a few degrees of level when aiming. The pose blends with the
-// game's `attack` flag; the chest's forward lean is taken out at the shoulders so walking and running keep the
-// same pitch (the barrel used to dive at the pavement when the body leaned into a run).
-static const float kTwoHandCarry[2][4] = {
-    {0.678f, -0.322f, 2.029f, -0.562f},   // right (weapon) arm
-    {-0.654f, 0.872f, 0.050f, -0.023f},   // left (support) arm
+// The two-handed gun hold (weapon class 2, the long guns in the right hand): one solved pose for the carry and one
+// for the aim, per arm — {twist, roll, lean, elbow, wrist}. `twist` is the turn about the arm's own axis, which is
+// what keeps the gun upright: without it the weapon came up canted 45 degrees in the carry and 63 in the aim, on
+// its side. Solved with tools/models/pedpose.py against the rig's own reach (the arm is 0.126 long, the shoulders
+// 0.124 apart — so the hands meet in front of the chest rather than out at arm's length): the left palm sits on
+// the part every long gun carries at the same place (SUPPORT in tools/models/blender/build_weapon.py, 5.8 cm down
+// the barrel and a little under the bore), the barrel stays within ~2 degrees of level when aiming and within ~16
+// of the gun's own top, and the fist sits at the right height for a ready carry with the muzzle down. The pose
+// blends with the game's `attack` flag; the chest's forward lean is taken out at the shoulders so walking and
+// running keep the same pitch (the barrel used to dive at the pavement when the body leaned into a run).
+static const float kTwoHandCarry[2][5] = {
+    {-0.452f, 0.007f, -0.096f, 2.412f, -1.034f},   // right (weapon) arm
+    {0.341f, -0.791f, 0.603f, 0.390f, 0.000f},     // left (support) arm
 };
-static const float kTwoHandAim[2][4] = {
-    {1.100f, -0.215f, 1.934f, -0.301f},
-    {-1.016f, 1.104f, 0.050f, -0.015f},
+static const float kTwoHandAim[2][5] = {
+    {-0.312f, 0.134f, -0.288f, 2.409f, -0.577f},
+    {0.381f, -0.996f, 0.656f, 0.390f, 0.000f},
 };
 
-static void JointAnim(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
-                      float recoil, float smoke, float out[16])
+// A shoulder: the limb's own twist first — the arm hangs along -Y, so a twist is a turn about Y and it is what
+// rolls the palm, and the gun in it — then the swing: `lean` forward and `roll` out to the side.
+static void MatArm(float twist, float roll, float lean, float out[16])
+{
+    float t[16];
+    float z[16];
+    float x[16];
+    float zx[16];
+    MatRotationY(twist, t);
+    MatRotationZ(roll, z);
+    MatRotationX(lean, x);
+    MatMultiply(z, x, zx);
+    MatMultiply(zx, t, out);
+}
+
+// Two poses blended by `t`: the rotations mixed element by element and put back on the unit sphere (an nlerp — the
+// turns joined here are under a radian, where an exact slerp would not read differently), the translation mixed
+// straight. It is what takes a body from the walk into a guard over a few frames instead of in one.
+static void MatBlend(const float a[16], const float b[16], float t, float out[16])
+{
+    if (t >= 1.0f)
+    {
+        memcpy(out, b, sizeof(float) * 16);
+        return;
+    }
+    if (t <= 0.0f)
+    {
+        memcpy(out, a, sizeof(float) * 16);
+        return;
+    }
+    float m[16];
+    for (int i = 0; i < 16; i++)
+    {
+        m[i] = a[i] * (1.0f - t) + b[i] * t;
+    }
+    // Column-major: the array's columns are 0..2, 4..6 and 8..10.
+    float x[3] = {m[0], m[1], m[2]};
+    float len = sqrtf(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]);
+    if (len > 1e-9f)
+    {
+        x[0] /= len;
+        x[1] /= len;
+        x[2] /= len;
+    }
+    float y[3] = {m[4], m[5], m[6]};
+    const float d = x[0] * y[0] + x[1] * y[1] + x[2] * y[2];
+    for (int i = 0; i < 3; i++)
+    {
+        y[i] -= d * x[i];
+    }
+    len = sqrtf(y[0] * y[0] + y[1] * y[1] + y[2] * y[2]);
+    if (len > 1e-9f)
+    {
+        y[0] /= len;
+        y[1] /= len;
+        y[2] /= len;
+    }
+    out[0] = x[0];
+    out[1] = x[1];
+    out[2] = x[2];
+    out[3] = 0.0f;
+    out[4] = y[0];
+    out[5] = y[1];
+    out[6] = y[2];
+    out[7] = 0.0f;
+    out[8] = x[1] * y[2] - x[2] * y[1];
+    out[9] = x[2] * y[0] - x[0] * y[2];
+    out[10] = x[0] * y[1] - x[1] * y[0];
+    out[11] = 0.0f;
+    out[12] = m[12];
+    out[13] = m[13];
+    out[14] = m[14];
+    out[15] = 1.0f;
+}
+
+// The swing of a leg over the cycle, skewed the way a real step is: the stance (the foot on the road, the hip going
+// from in front of the body to behind it) takes longer than the swing back round. A plain sine spends half the
+// cycle on each, which is what made the legs look metronomic.
+static float SkewStride(float leg)
+{
+    return sinf(leg + 0.22f * sinf(leg));
+}
+
+static void JointPose(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
+                      float recoil, float smoke, float idle, float out[16])
 {
     MatIdentity(out);
     const bool left = strstr(pName, ".L") != NULL;
     const float legPhase = left ? phase : phase + 3.14159265f;
-    const float stride = sinf(legPhase);
+    const float stride = SkewStride(legPhase);
     // `amp` is the size of the stride (0 standing, 1 a full step) and `run` how far the walk has turned into a run
     // (0 walking, 1 running); the caller takes both from the body's own speed, so a body speeding up lengthens its
     // stride and then bends into the run over the in-between strides instead of snapping from a walk to a run.
@@ -5468,7 +5559,9 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
     // made the supporting leg a straight stick that snapped at the hip.
     const float knee = 0.07f + (0.92f + 0.30f * run) * amp * fmaxf(0.0f, sinf(legPhase + 1.42f)) +
                        0.17f * amp * fmaxf(0.0f, sinf(legPhase + 0.62f));
-    const float armStride = -stride;
+    // The arm swings against its own side's leg, but a shade late: a real arm follows the leg instead of being
+    // welded to it, and that small lag is most of what separates a body that walks from a puppet that ticks.
+    const float armStride = -SkewStride(legPhase - 0.16f);
     // With a gun in his hands a pedestrian does not swing his arms: they carry it in front of him and only give a
     // little with the steps.
     const float armed = weapon > 0.0f ? 1.0f : 0.0f;
@@ -5489,6 +5582,13 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         pExt = s * s; // 0 at the guard, 1 at the strike, back to the guard
         pWind = 1.0f - SmoothStep01(0.22f, 0.55f, t);
     }
+    // A standing body is not a statue: it breathes, its weight drifts from foot to foot and it looks about. `still`
+    // is how much of that shows (none while the legs are carrying him somewhere) and `idle` is the clock it runs on.
+    float still = 1.0f - 2.2f * amp - run;
+    still = still < 0.0f ? 0.0f : (still > 1.0f ? 1.0f : still);
+    const float breathe = sinf(idle * 1.35f);
+    const float sway = sinf(idle * 0.85f);
+    const float look = sinf(idle * 0.31f + 0.7f);
     if (strstr(pName, "Hip"))
     {
         // The leg's swing is split over two joints: the hip takes the larger part and its roll lets the leg splay out
@@ -5546,9 +5646,12 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             const int arm = left ? 1 : 0;
             if (twoHanded > 0.5f)
             {
-                const float roll = kTwoHandCarry[arm][0] + (kTwoHandAim[arm][0] - kTwoHandCarry[arm][0]) * attack;
-                const float lean = kTwoHandCarry[arm][1] + (kTwoHandAim[arm][1] - kTwoHandCarry[arm][1]) * attack;
-                MatTwistAndRoll(0.0f, roll, lean, out);
+                // The shoulder's own twist is what keeps the gun's sights up: it rolls the palm about the arm's
+                // axis, so the barrel keeps its line and the top of the gun stays on the sky.
+                const float twist = kTwoHandCarry[arm][0] + (kTwoHandAim[arm][0] - kTwoHandCarry[arm][0]) * attack;
+                const float roll = kTwoHandCarry[arm][1] + (kTwoHandAim[arm][1] - kTwoHandCarry[arm][1]) * attack;
+                const float lean = kTwoHandCarry[arm][2] + (kTwoHandAim[arm][2] - kTwoHandCarry[arm][2]) * attack;
+                MatArm(twist, roll, lean, out);
                 return;
             }
             if (left)
@@ -5608,7 +5711,9 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             MatTwistAndRoll(0.0f, 0.10f + 0.12f * pExt, 0.20f + 1.15f * pExt, out);
             return;
         }
-        MatTwistAndRoll(0.0f, left ? away : -away, armSwing, out);
+        // Hanging arms breathe with the chest and drift a little as the weight comes off one foot.
+        MatTwistAndRoll(0.0f, (left ? away : -away) + 0.020f * still * breathe, armSwing + 0.012f * still * breathe,
+                        out);
         return;
     }
     if (strstr(pName, "Shoulder"))
@@ -5632,7 +5737,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         }
         // The shoulder joint itself rides with the arm, and lifts slightly when the arm comes forward.
         const float roll = armSwing * 0.15f;
-        MatTwistAndRoll(0.0f, left ? roll : -roll, 0.06f * amp * fmaxf(0.0f, armStride), out);
+        MatTwistAndRoll(0.0f, left ? roll : -roll, 0.06f * amp * fmaxf(0.0f, armStride) + 0.012f * still * breathe,
+                        out);
         return;
     }
     if (strstr(pName, "ForeArm"))
@@ -5645,7 +5751,7 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             if (twoHanded > 0.5f)
             {
                 const int arm = left ? 1 : 0;
-                const float fold = kTwoHandCarry[arm][2] + (kTwoHandAim[arm][2] - kTwoHandCarry[arm][2]) * attack;
+                const float fold = kTwoHandCarry[arm][3] + (kTwoHandAim[arm][3] - kTwoHandCarry[arm][3]) * attack;
                 MatRotationX(fold + (left ? 0.0f : 0.10f * recoilClamped), out);
                 return;
             }
@@ -5696,7 +5802,7 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             return;
         }
         // Bent up on a run, where a straight arm flailing at the hip reads as a walk.
-        MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run, out);
+        MatRotationX(0.16f + 0.20f * amp + elbow + 0.55f * run + 0.03f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Hand"))
@@ -5726,7 +5832,7 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         if (weapon > 0.0f && throwable < 0.5f && twoHanded > 0.5f)
         {
             const int arm = left ? 1 : 0;
-            MatRotationX(kTwoHandCarry[arm][3] + (kTwoHandAim[arm][3] - kTwoHandCarry[arm][3]) * attack, out);
+            MatRotationX(kTwoHandCarry[arm][4] + (kTwoHandAim[arm][4] - kTwoHandCarry[arm][4]) * attack, out);
             return;
         }
         // The wrist follows the forearm with a lag, so the hand does not look welded on.
@@ -5746,8 +5852,13 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         // The torso points up (+Y) and the model's front is -Z: a positive X rotation tilts it towards +Z, i.e.
         // backwards. Leaning forward is the negative angle (the hanging limbs are the other way round — they point
         // down, so a positive angle swings them forward).
-        MatTwistAndRoll(yaw, 0.055f * amp * sinf(phase), -0.05f * run + 0.015f * recoilClamped, out);
+        // The hip drops on the side of the leg that is off the ground (the left one is mid-swing at phase 0), and
+        // the whole body drifts over the foot that is carrying it: the old roll was a quarter cycle out and hiked
+        // the hip at the heel strike instead of letting it fall in the swing.
+        MatTwistAndRoll(yaw, -0.055f * amp * cosf(phase) + 0.014f * still * sway,
+                        -0.05f * run + 0.015f * recoilClamped, out);
         out[13] -= 0.0075f * amp * (1.0f - cosf(2.0f * phase));
+        out[12] += -0.0042f * amp * cosf(phase) + 0.0016f * still * sway;
         return;
     }
     if (strstr(pName, "Spine3"))
@@ -5760,7 +5871,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         {
             yaw += throwable > 0.5f ? (0.06f * pWind - 0.05f * (1.0f - pWind)) : -0.05f * pExt;
         }
-        MatTwistAndRoll(yaw, -0.04f * amp * sinf(phase), -(0.02f * amp + 0.07f * run), out);
+        MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + 0.006f * still * sway,
+                        -(0.02f * amp + 0.07f * run) + 0.004f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Spine2"))
@@ -5770,7 +5882,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         {
             yaw += throwable > 0.5f ? (0.05f * pWind - 0.04f * (1.0f - pWind)) : -0.05f * pExt;
         }
-        MatTwistAndRoll(yaw, -0.04f * amp * sinf(phase), -(0.02f * amp + 0.06f * run) + 0.02f * recoilClamped, out);
+        MatTwistAndRoll(yaw, 0.04f * amp * cosf(phase) + 0.008f * still * sway,
+                        -(0.02f * amp + 0.06f * run) + 0.02f * recoilClamped + 0.005f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Spine"))
@@ -5790,7 +5903,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         // The waist takes the pelvis' twist back out, so the chest turns less than the hips do, and it adds to the
         // forward lean of a run (pelvis 0.05 + spine 0.06 + Spine2 0.06 + Spine3 0.07 + chest 0.21 is about 19
         // degrees over the legs, which is what running looks like from the side).
-        MatTwistAndRoll(yaw, -0.07f * amp * sinf(phase), -0.06f * run + 0.02f * recoilClamped, out);
+        MatTwistAndRoll(yaw, 0.07f * amp * cosf(phase) + 0.008f * still * sway,
+                        -0.06f * run + 0.02f * recoilClamped + 0.006f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Chest"))
@@ -5821,7 +5935,7 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         // The roll of the shoulders against the hips, a small lean into the step, and the shoulders leading the
         // opposite arm: the yaw is what a real walk shows from above, and it was missing here. Running bends the
         // body forward over the legs; attacking squares the shoulders up on the target.
-        MatTwistAndRoll(yaw, 0.12f * amp * sinf(phase), lean, out);
+        MatTwistAndRoll(yaw, -0.12f * amp * cosf(phase) + 0.006f * still * sway, lean - 0.014f * still * breathe, out);
         return;
     }
     if (strstr(pName, "Neck2"))
@@ -5831,7 +5945,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
         {
             yaw += throwable > 0.5f ? (-0.05f * pWind + 0.05f * pExt) : 0.05f * pExt;
         }
-        MatTwistAndRoll(yaw, -0.015f * amp * sinf(phase), 0.015f * amp, out);
+        MatTwistAndRoll(yaw + 0.030f * still * look, 0.015f * amp * cosf(phase), 0.015f * amp + 0.004f * still * breathe,
+                        out);
         return;
     }
     if (strstr(pName, "Neck"))
@@ -5842,7 +5957,8 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             yaw += throwable > 0.5f ? (-0.12f * pWind + 0.12f * pExt) : 0.12f * pExt;
         }
         // The neck takes a part of the chest's motion back, which keeps the head steady while the body moves under it.
-        MatTwistAndRoll(yaw, -0.03f * amp * sinf(phase), 0.03f * amp, out);
+        MatTwistAndRoll(yaw + 0.045f * still * look, 0.03f * amp * cosf(phase), 0.03f * amp - 0.006f * still * breathe,
+                        out);
         return;
     }
     if (strstr(pName, "Head"))
@@ -5853,11 +5969,28 @@ static void JointAnim(const char* pName, float phase, float amp, float run, floa
             yaw += throwable > 0.5f ? (-0.10f * pWind + 0.10f * pExt) : 0.10f * pExt;
         }
         // A smoker dips his head a little towards the cigarette.
-        MatTwistAndRoll(yaw, -0.05f * amp * sinf(phase),
-                        0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke, out);
+        MatTwistAndRoll(yaw + 0.050f * still * look, 0.05f * amp * cosf(phase) + 0.018f * still * sway,
+                        0.02f * amp * (1.0f - cosf(2.0f * phase)) - 0.12f * smoke - 0.012f * still * breathe, out);
         return;
     }
     return;
+}
+
+// The fighting pose (a punch, a thrown weapon's throw) blended over the ordinary body by `guard`: a body raising
+// its fists gets there over a few frames instead of snapping out of the walk into a guard in one, and the guard
+// settles again when the punch is over. The game's own Punching_4 frames are eight stills, so `punch` is smoothed
+// by the caller and the pose is only ever sampled between them.
+static void JointAnim(const char* pName, float phase, float amp, float run, float weapon, float attack, float punch,
+                      float recoil, float smoke, float idle, float guard, float out[16])
+{
+    JointPose(pName, phase, amp, run, weapon, attack, -1.0f, recoil, smoke, idle, out);
+    if (guard <= 0.004f)
+    {
+        return;
+    }
+    float fighting[16];
+    JointPose(pName, phase, amp, run, weapon, attack, punch < 0.0f ? 1.0f : punch, 0.0f, smoke, idle, fighting);
+    MatBlend(out, fighting, guard, out);
 }
 
 // How a body lies once it has gone down, from the game's own lying sprites (Char::UpdateAnimState writes
@@ -6342,7 +6475,8 @@ static void CarPoseAnim(const char* pName, int climb, float t, float shock, floa
 
 static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp, float run, float jump, bool vault,
                       float weapon, float attack, float punch, float recoil, float prone, int pronePose, int proneDir,
-                      float smoke, float out[32 * 16], float* pHandMatrix, int climb, float climbT, float shock)
+                      float smoke, float idle, float guard, float out[32 * 16], float* pHandMatrix, int climb,
+                      float climbT, float shock)
 {
     const int count = static_cast<int>(pModel->mJoints.size());
     if (count <= 0)
@@ -6382,7 +6516,7 @@ static int BuildBones(const PortModels3D::Model* pModel, float phase, float amp,
             else
             {
                 JointAnim(pModel->mJoints[static_cast<size_t>(j)].mName, phase, amp, run, weapon, attack, punch,
-                          recoil, smoke, anim);
+                          recoil, smoke, idle, guard, anim);
                 if (climb > 0 || shock > 0.01f)
                 {
                     // `phase` is the clock the electrocuted body shakes on (the caller adds to it while the current
@@ -7191,8 +7325,9 @@ void Draw(const GLFuncs& gl)
             boneCount = BuildBones(pModel, instance.mWalkPhase, instance.mWalkSwing, instance.mWalkRun,
                                    instance.mJump, instance.mVault != 0, instance.mWeapon, instance.mAttack,
                                    instance.mPunch, instance.mRecoil, instance.mProne ? instance.mFall : 0.0f,
-                                   instance.mPronePose, instance.mProneDir, instance.mSmoke, bones, handMatrix,
-                                   instance.mClimb, instance.mClimbT, instance.mShock);
+                                   instance.mPronePose, instance.mProneDir, instance.mSmoke, instance.mIdle,
+                                   instance.mGuard, bones, handMatrix, instance.mClimb, instance.mClimbT,
+                                   instance.mShock);
             haveHand = boneCount > 0;
         }
         ModelUniform1f(gl, uSkinned, boneCount > 0 ? 1.0f : 0.0f);
@@ -7857,10 +7992,36 @@ void Draw(const GLFuncs& gl)
                             colour[0] = material.mBaseColor[0];
                             colour[1] = material.mBaseColor[1];
                             colour[2] = material.mBaseColor[2];
-                            if (material.mName && strstr(material.mName, "metal") != nullptr)
+                            // How the surface answers the light: one weapon model is steel, blued steel, brass,
+                            // glass and wood all at once (tools/models/blender/build_weapon.py names its materials
+                            // for them), and one specular for all of them made the wooden stock shine like a
+                            // slide.
+                            const char* pMatName = material.mName;
+                            if (pMatName && (strstr(pMatName, "brass") != nullptr || strstr(pMatName, "coil") != nullptr))
+                            {
+                                spec = 0.70f;
+                                shininess = 88.0f;
+                            }
+                            else if (pMatName &&
+                                     (strstr(pMatName, "metal") != nullptr || strstr(pMatName, "blued") != nullptr))
                             {
                                 spec = 0.55f;
                                 shininess = 72.0f;
+                            }
+                            else if (pMatName && strstr(pMatName, "bottle") != nullptr)
+                            {
+                                spec = 0.80f;
+                                shininess = 110.0f;
+                            }
+                            else if (pMatName && strstr(pMatName, "dark") != nullptr)
+                            {
+                                spec = 0.26f;
+                                shininess = 38.0f;
+                            }
+                            else
+                            {
+                                spec = 0.14f;
+                                shininess = 26.0f;
                             }
                         }
                         ModelUniform3f(gl, uColour, colour[0], colour[1], colour[2]);

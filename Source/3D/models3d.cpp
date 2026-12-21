@@ -485,7 +485,8 @@ void TagFromFileName(const char* pName, Model* pModel)
     else if (strncmp(pName, "wpn_", 4) == 0)
     {
         // A hand weapon: authored in the pedestrian rig's rest pose, hung off the right hand's joint by the 3D
-        // view. The number picks the shape (weapons/wpn_0..3, tools/blender/build_weapon.py).
+        // view. The number is the game's weapon_type, one shape per type (weapons/wpn_0..10,
+        // tools/models/blender/build_weapon.py).
         pModel->mKind = 6;
     }
 }
