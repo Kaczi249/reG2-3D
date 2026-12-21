@@ -2046,8 +2046,11 @@ def rounded_rail(offset_x, z0, z1, half_x, y_bottom, y_top, material, stations=5
         end = min(t, 1.0 - t)
         taper = 0.86 + 0.14 * min(1.0, end / 0.25)
         rows.append((lerp(z0, z1, t), half_x * taper, y_bottom, y_top, top_scale))
+    mat_fn = material if callable(material) else (lambda *_: material)
     with forced_panel_uv():
-        loft_dome(rows, lambda *_: material, offset_x=offset_x, cap_material=material)
+        loft_dome(rows, mat_fn, offset_x=offset_x,
+                  cap_material=mat_fn(0.0, y_bottom, Vector((0.0, 0.0, 0.0)), -1, 0.0)
+                  if callable(material) else material)
 
 
 def lamp_dome(centre, width, height, depth, material, face=-1.0):
@@ -6176,14 +6179,47 @@ def build_tank():
     car_height = clamp(0.70 * width, 0.24, 0.58)
     track_h = car_height * 0.42
     track_half = width * 0.18
+    track_top = base + track_h
     for side in (-1.0, 1.0):
         offset = side * (width * 0.5 - track_half * 0.75)
-        rounded_rail(offset, -length * 0.47, length * 0.47, track_half * 0.75, base,
-                     base + track_h, TRIM, stations=5, top_scale=0.70)
-        rounded_rail(offset, -length * 0.42, length * 0.42, track_half * 0.78,
-                     base + track_h * 0.27, base + track_h * 0.73, TYRE, stations=5, top_scale=0.65)
 
+        def rail_material(z, y, n, band, x=0.0):
+            # The dark rubber band is the rail's own side wall at the road-wheel height: the separate TYRE rail
+            # stood 4 mm proud of the beam inside and outside and cut every face of it, and the road wheels cut
+            # the band (turn 409). The beam's frame is underbody dark: it is the tank's running gear, the same
+            # structural class as a tyre (the audit's overhang check skips it like the wheels).
+            return TYRE if base + track_h * 0.05 < y < base + track_h * 0.95 else UNDERBODY
+
+        rounded_rail(offset, -length * 0.47, length * 0.47, track_half * 0.75, base,
+                     track_top, rail_material, stations=5, top_scale=0.70)
+
+    # The hull's belly hangs down between the two track beams as a narrow keel (inside their inner faces), and above
+    # their tops it widens to its full half width with a flat shelf a hair over the beams' lids: with the full
+    # width down to the old bottom at 0.45 of the track height its flank cut the track beams and the road wheels
+    # cut its flank (turn 409).
     hull_bottom = base + track_h * 0.45
+    hull_half_cap = width * 0.5 - 0.008
+    keel_half = max(0.02, width * 0.5 - track_half * 1.5 - 0.004)
+    hull_levels = (track_top - 0.0006, track_top + 0.0006)
+
+    def hull_section(half, y_bottom, y_top):
+        sec = rounded_section(half, y_bottom, y_top, min(half * 0.45, (y_top - y_bottom) * 0.45), 0.86,
+                              arc=8, extra_levels=hull_levels, barrel=False)
+        pts = []
+        for (x, y), _n, _tag in sec:
+            if y < track_top - 1e-4:
+                x = math.copysign(min(abs(x), keel_half), x)
+            pts.append((x, y))
+        out = []
+        m = len(pts)
+        for i in range(m):
+            x, y = pts[i]
+            xp, yp = pts[(i - 1) % m]
+            xn, yn = pts[(i + 1) % m]
+            tx, ty = xn - xp, yn - yp
+            ln = math.hypot(tx, ty) or 1.0
+            out.append(((x, y), (ty / ln, -tx / ln, 0.0), sec[i][2]))
+        return out
 
     def hull_top(t):
         # Glacis at the front, a flatter engine deck behind.
@@ -6191,12 +6227,12 @@ def build_tank():
         rear_drop = min(1.0, (1.0 - t) / 0.18)
         return hull_bottom + (car_height - hull_bottom) * (0.55 + 0.45 * min(front_rise, rear_drop))
 
-    stations = [(stations_z[i], max(0.02, smoothed[i]), hull_bottom,
+    stations = [(stations_z[i], max(0.02, min(smoothed[i], hull_half_cap)), hull_bottom,
                  hull_top(i / (stations_count - 1.0))) for i in range(stations_count)]
     door_edges = [edge for span in DOORS if span.get("side") and not span.get("rear")
                   for edge in (span["z0"], span["z1"])]
     stations = with_stations(stations, door_edges)
-    door_y0 = hull_bottom + track_h * 0.55
+    door_y0 = base + track_h
     door_y1 = car_height * 0.94
 
     def hull_material(z, y, n, band, x=0.0):
@@ -6205,62 +6241,123 @@ def build_tank():
             return DOOR_FIRST + span["index"]
         return PAINT if y > hull_bottom + (car_height - hull_bottom) * 0.18 else TRIM
 
-    loft(stations, hull_material, 0.86, barrel=False)
+    hull_used = loft(stations, hull_material, 0.86, barrel=False, section_of=hull_section)
+
+    def hull_top_y(z):
+        """The hull's own top at z, linear between its rings (the stations the loft really built)."""
+        rings = [(r[0], r[3]) for r in (hull_used or [])]
+        if not rings:
+            return hull_top((z + length * 0.5) / length)
+        if z <= rings[0][0]:
+            return rings[0][1]
+        for (za, ya), (zb, yb) in zip(rings, rings[1:]):
+            if z <= zb:
+                return lerp(ya, yb, (z - za) / max(1e-9, zb - za))
+        return rings[-1][1]
+
+    def hull_half_at_z(z):
+        return max(0.02, min(half_width_at(z), hull_half_cap))
     # The turret turns: the game keeps its angle on the attached cannon sprite (Car::HandleRoofTurretRotation) and
     # the renderer spins the meshes named as a turret about the dome's own centre (car_paint_turret is the pivot).
-    turret_y = car_height
-    tube((0.0, turret_y - 0.012, 0.0), (0.0, turret_y + car_height * 0.26, 0.0), width * 0.20, TURRET_PAINT, sides=10,
-         radius_end=width * 0.15)
+    # Its frustum stands on the hull's own top (a cone's bottom ring 12 mm inside it cut the deck, turn 409) and
+    # every fitting on it is placed off the cone's own surface: they used to straddle it.
+    turret_base = hull_top_y(0.0) + 0.0005
+    turret_h = car_height * 0.26
+    turret_r0, turret_r1 = width * 0.20, width * 0.15
+    turret_top = turret_base + turret_h
+    tube((0.0, turret_base, 0.0), (0.0, turret_top, 0.0), turret_r0, TURRET_PAINT, sides=10, radius_end=turret_r1)
+
+    def cone_r(y):
+        t = clamp((y - turret_base) / max(1e-6, turret_h), 0.0, 1.0)
+        return lerp(turret_r0, turret_r1, t)
+
     # The gun: a wider mantlet where it leaves the turret, a bore evacuator a third of the way out and the muzzle
-    # brake the render shows — the barrel itself used to be one plain tube of even thickness.
-    barrel_y = turret_y + car_height * 0.13
-    tube((0.0, barrel_y, -width * 0.08), (0.0, barrel_y, -length * 0.46), width * 0.045, TURRET_TRIM, sides=8)
-    box((0.0, barrel_y, -width * 0.085), (width * 0.17, car_height * 0.17, length * 0.055), TURRET_TRIM)
+    # brake the render shows — the barrel itself used to be one plain tube of even thickness. The mantlet's back
+    # clears the cone's front-most point over its footprint; the barrel starts on the mantlet's flat face.
+    barrel_y = turret_base + car_height * 0.13
+    barrel_r = width * 0.045
+    z_cone = -cone_r(barrel_y - barrel_r)
+    mant_d = length * 0.055
+    box((0.0, barrel_y, z_cone - 0.0004 - mant_d * 0.5),
+        (width * 0.17, car_height * 0.17, mant_d), TURRET_TRIM)
+    z_front = z_cone - 0.0004 - mant_d
+    tube((0.0, barrel_y, z_front - 0.0004), (0.0, barrel_y, -length * 0.46), barrel_r, TURRET_TRIM, sides=8)
     tube((0.0, barrel_y, -length * 0.27), (0.0, barrel_y, -length * 0.31), width * 0.062, TURRET_TRIM, sides=8)
     tube((0.0, barrel_y, -length * 0.425), (0.0, barrel_y, -length * 0.465), width * 0.068, TURRET_TRIM, sides=8)
-    # The commander's hatch and its cupola on the turret roof, the loader's hatch beside it; the two smoke
-    # discharger banks at the turret cheeks and the stowage basket behind it.
-    tube((width * 0.055, turret_y + car_height * 0.235, width * 0.01),
-         (width * 0.055, turret_y + car_height * 0.275, width * 0.01), width * 0.062, TURRET_PAINT, sides=8)
-    tube((-width * 0.070, turret_y + car_height * 0.20, width * 0.02),
-         (-width * 0.070, turret_y + car_height * 0.225, width * 0.02), width * 0.048, TURRET_PAINT, sides=8)
+    # The commander's hatch and its cupola on the turret roof, the loader's hatch beside it (both on the flat top
+    # plane); the two smoke discharger banks standing off the turret's cheeks and the stowage basket behind it,
+    # clear of the cone's own rear extent over its footprint.
+    tube((width * 0.055, turret_top + 0.0004, width * 0.01),
+         (width * 0.055, turret_top + car_height * 0.04, width * 0.01), width * 0.062, TURRET_PAINT, sides=8)
+    tube((-width * 0.070, turret_top + 0.0004, width * 0.02),
+         (-width * 0.070, turret_top + car_height * 0.025, width * 0.02), width * 0.048, TURRET_PAINT, sides=8)
     for side in (-1.0, 1.0):
         for k in (-1, 0, 1):
-            tube((side * width * 0.135, turret_y + car_height * 0.16, -width * 0.03 + k * width * 0.035),
-                 (side * width * 0.165, turret_y + car_height * 0.20, -width * 0.09 + k * width * 0.035),
-                 width * 0.017, TURRET_TRIM, sides=6)
-    box((0.0, turret_y + car_height * 0.10, width * 0.18), (width * 0.26, car_height * 0.12, length * 0.07), TURRET_TRIM)
+            zc = -width * 0.03 + k * width * 0.035
+            y_lo = turret_base + car_height * 0.16
+            r_here = cone_r(y_lo)
+            x_on = math.sqrt(max(0.0, r_here * r_here - min(abs(zc), r_here * 0.999) ** 2))
+            dx, dy, dz = width * 0.03, car_height * 0.04, -width * 0.06
+            s0 = (side * (x_on + width * 0.017 * 1.35), y_lo, zc)
+            tube(s0, (s0[0] + side * dx, s0[1] + dy, s0[2] + dz), width * 0.017, TURRET_TRIM, sides=6)
+    basket_hx = width * 0.07
+    basket_y0 = turret_base + car_height * 0.04
+    basket_y1 = basket_y0 + car_height * 0.12
+    # the cone's rear-most point (at x = 0) over the basket's height: the flat front face of the box clears it
+    basket_z0 = cone_r(basket_y0) + 0.0004
+    box((0.0, (basket_y0 + basket_y1) * 0.5, basket_z0 + length * 0.035),
+        (basket_hx * 2.0, basket_y1 - basket_y0, length * 0.07), TURRET_TRIM)
     # Road wheels on the track's own outer face (six per side, the sprite's tread blocks): thin discs a millimetre
     # proud of the band, so the side of the tank reads as wheels in a track and not as one dark beam.
     for side in (-1.0, 1.0):
         for i in range(6):
             wz = -length * 0.36 + i * length * 0.144
+            # TYRE like the band they sit in (a TRIM wheel cut both the TYRE band and the hull's paint flank),
+            # and the RIM hub stands on the wheel's outer face instead of straddling it.
             tube((side * (width * 0.5 - 0.006), base + track_h * 0.50, wz),
-                 (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TRIM, sides=10)
-            tube((side * (width * 0.5 + 0.0004), base + track_h * 0.50, wz),
-                 (side * (width * 0.5 + 0.0024), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
+                 (side * (width * 0.5 + 0.0012), base + track_h * 0.50, wz), track_h * 0.36, TYRE, sides=10)
+            tube((side * (width * 0.5 + 0.0014), base + track_h * 0.50, wz),
+                 (side * (width * 0.5 + 0.0032), base + track_h * 0.50, wz), track_h * 0.14, RIM, sides=8)
     # Side skirts: four armour blocks per side over the upper track, the gap between them the panel seams the
     # render draws (they sit INSIDE the track's own width — the sprite's outline is the track).
     for side in (-1.0, 1.0):
         for i in range(4):
             z0 = -length * 0.44 + i * length * 0.225
             z1 = z0 + length * 0.195
-            box((side * (width * 0.5 - 0.006), base + track_h * 1.12, (z0 + z1) * 0.5),
-                (0.014, track_h * 0.52, z1 - z0), PAINT)
-    # Front mudguards over the track ends and the two tow hooks on the glacis.
+            # the inner face clear of the hull's own flank over the block's z range: at a fixed x it cut the hull's
+            # lower (TRIM) band all along the length (turn 409)
+            inner = max(hull_half_at_z(lerp(z0, z1, k / 4.0)) for k in range(5)) + 0.0005
+            outer = max(inner + 0.004, width * 0.5 + 0.001)
+            box((side * (inner + outer) * 0.5, base + track_h * 1.12, (z0 + z1) * 0.5),
+                (outer - inner, track_h * 0.52, z1 - z0), PAINT)
+    # Front mudguards over the track ends (lying just under the hull's bottom, on the track tops) and the two tow
+    # hooks on the glacis, standing on the hull's nose instead of inside it.
     for side in (-1.0, 1.0):
-        box((side * width * 0.365, base + track_h * 1.02, -length * 0.465),
-            (track_half * 1.35, 0.012, length * 0.055), TRIM)
-        box((side * width * 0.16, base + car_height * 0.52, -length * 0.482), (0.026, 0.026, 0.030), TRIM)
-    # The engine deck: three grille plates behind the turret, over the hull's own top line, and the two exhaust
-    # pipes at the tail.
+        # ended at x = width*0.5 - 0.010 (inside the side skirts' inner face) instead of running into them
+        box((side * (width * 0.5 - track_half * 0.75), track_top - 0.006, -length * 0.465),
+            (track_half * 0.75 * 1.68, 0.011, length * 0.055), TRIM)
+        hook_z = -length * 0.482
+        box((side * width * 0.16, track_top + 0.004 + 0.013, hook_z), (0.026, 0.026, 0.030), TRIM)
+    # The engine deck: three grille plates behind the turret, resting on the hull's own top line (the formula
+    # `hull_top` and the loft's stations differ by a millimetre, and the plates' sides cut the deck), and the two
+    # exhaust pipes following the deck's slope at the tail.
     for i in range(3):
         gz = length * (0.20 + i * 0.085)
-        gy = hull_top((gz + length * 0.5) / length)
-        box((0.0, gy + 0.004, gz), (width * 0.46, 0.010, length * 0.062), TRIM)
+        half_len = length * 0.031
+        top_y = max(hull_top_y(gz - half_len), hull_top_y(gz), hull_top_y(gz + half_len))
+        box((0.0, top_y + 0.0006 + 0.005, gz), (width * 0.46, 0.010, length * 0.062), TRIM)
     for side in (-1.0, 1.0):
-        tube((side * width * 0.26, hull_top(0.88) + 0.006, length * 0.36),
-             (side * width * 0.26, hull_top(0.92) + 0.006, length * 0.50), width * 0.035, TRIM, sides=8)
+        ex_r = width * 0.035
+        ex_x = side * width * 0.26
+        # ends before the tail plane: the normal lift a steep deck slope adds pushes the last ring past z = length/2
+        # and the model's bounds are what the sprite's plan is projected onto
+        ex_zs = sorted(set([length * (0.36 + 0.03 * k) for k in range(4)]
+                           + [z for z in [r[0] for r in (hull_used or [])] if length * 0.36 < z < length * 0.47]))
+        # lifted along the deck's normal (a vertical lift of the radius dipped under the sloping rear deck)
+        ex_pts = [(ex_x, hull_top_y(z), z) for z in ex_zs]
+        axis = rest_on_surface(ex_pts, ex_r, clear=0.0006)
+        for a, b in zip(axis, axis[1:]):
+            tube(a, b, ex_r, TRIM, sides=8)
     add_lamps(base + car_height * 0.45, size_frac=0.10)
     add_simple_bumpers(car_height, 0.10)
     return car_height
