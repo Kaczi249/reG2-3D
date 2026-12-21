@@ -5,14 +5,22 @@
 #include "glyph_compose.hpp"
 #include "glyph_paint.hpp"
 // reG2-3D (turn 471): the built letters draw with the font's high-resolution glyphs (port/renderer/gbh_api.cpp).
-void port_MarkFontTexture(STexture* pTexture);
+// reG2-3D (turn 478): the style's own glyphs draw from its rebuilt .ttf faces (port_SetFontFace).
+void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode);
+void port_SetFontFace(const char* pKey, const void* pData, s32 size);
 #include "gtx_0x106C.hpp"
 #include "crt_stubs.hpp"
 #include "memory.hpp"
+// reG2-3D (turn 478): SDL_GetBasePath for the rebuilt .ttf faces in the executable's assets/fonts.
+#include <SDL3/SDL.h>
 #include <deque>
 #include <map>
 #include <memory>
+// reG2-3D (turn 478): reading the .ttf faces (stdio), $REG2_3D_FONTDIR (stdlib), their keys (string).
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <string> // reG2-3D (turn 478): the faces' keys
 #include <vector>
 
 namespace PortGlyphs
@@ -228,10 +236,11 @@ STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 pa
                 const u16 palette = gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::font_remaps_8, r - 1));
                 ppTextures[i * perLetter + r] = pgbh_RegisterTexture(sprite.mWidth, sprite.mHeight, sprite.mpData, palette, 1);
             }
-            // reG2-3D (turn 471): a letter built at run time is a font glyph like the style's own.
+            // reG2-3D (turn 471): a letter built at run time is a font glyph like the style's own (turn 478: it has
+            // no glyph in the style's rebuilt .ttf faces, so its shape is built from its own art).
             for (s32 r = 0; r < perLetter; r++)
             {
-                port_MarkFontTexture(ppTextures[i * perLetter + r]);
+                port_MarkFontTexture(ppTextures[i * perLetter + r], 0, 0);
             }
         }
         crt::free(set.mpTextures);
@@ -242,5 +251,139 @@ STexture* GetTexture(TextureCache* pCache, u16 font_type, u16 glyph_code, s32 pa
     }
     const s32 slot = palette_type == palette_types_enum::font_remaps_8 && remap >= 0 && remap + 1 < perLetter ? remap + 1 : 0;
     return set.mpTextures[index * perLetter + slot];
+}
+
+// reG2-3D (turn 478): the style's rebuilt .ttf faces (tools/fonts/sty_to_ttf.py --style <style> --all --install).
+// The game's glyph art is 8-bit palette index; the face gives the renderer the glyph's outline at any size and the
+// style's own art still colours it, so gradients, outlines, shadows and the font remap palettes stay as they were.
+namespace
+{
+char sStyleFile[260];
+std::map<std::string, bool> sFacesTried; // by face key: whether its file was found
+bool sNoFaceLogged;
+
+std::string SlashPath(const char* pPath)
+{
+    std::string path = pPath ? pPath : "";
+    for (char& c : path)
+    {
+        if (c == '\\')
+        {
+            c = '/';
+        }
+    }
+    return path;
+}
+
+bool ReadWholeFile(const std::string& path, std::vector<u8>& out)
+{
+    FILE* pFile = fopen(path.c_str(), "rb");
+    if (!pFile)
+    {
+        return false;
+    }
+    fseek(pFile, 0, SEEK_END);
+    const long size = ftell(pFile);
+    fseek(pFile, 0, SEEK_SET);
+    if (size <= 0)
+    {
+        fclose(pFile);
+        return false;
+    }
+    out.resize(static_cast<size_t>(size));
+    const size_t got = fread(&out[0], 1, static_cast<size_t>(size), pFile);
+    fclose(pFile);
+    return got == static_cast<size_t>(size);
+}
+
+// The face key is the face's file name without the extension: "<style>_f<font>", from the style file's own name.
+std::string FaceKey(s32 font_index)
+{
+    const std::string path = SlashPath(sStyleFile);
+    const size_t slash = path.find_last_of('/');
+    const std::string file = slash == std::string::npos ? path : path.substr(slash + 1);
+    const size_t dot = file.find_last_of('.');
+    const std::string base = dot == std::string::npos ? file : file.substr(0, dot);
+    if (base.empty())
+    {
+        return std::string();
+    }
+    char key[64];
+    snprintf(key, sizeof(key), "%s_f%d", base.c_str(), static_cast<int>(font_index));
+    return key;
+}
+
+bool EnsureFace(s32 font_index)
+{
+    const std::string key = FaceKey(font_index);
+    if (key.empty())
+    {
+        return false;
+    }
+    const std::map<std::string, bool>::const_iterator found = sFacesTried.find(key);
+    if (found != sFacesTried.end())
+    {
+        return found->second;
+    }
+    const std::string name = key + ".ttf";
+    const std::string stylePath = SlashPath(sStyleFile);
+    const size_t slash = stylePath.find_last_of('/');
+    const std::string styleDir = slash == std::string::npos ? std::string(".") : stylePath.substr(0, slash);
+    std::vector<std::string> dirs;
+    if (const char* pEnv = getenv("REG2_3D_FONTDIR"))
+    {
+        if (*pEnv)
+        {
+            dirs.push_back(SlashPath(pEnv));
+        }
+    }
+    dirs.push_back(styleDir + "/fonts");
+    dirs.push_back(styleDir);
+    dirs.push_back("assets/fonts");
+    if (const char* pBase = SDL_GetBasePath())
+    {
+        if (*pBase)
+        {
+            dirs.push_back(SlashPath(pBase) + "assets/fonts");
+        }
+    }
+    bool ok = false;
+    std::vector<u8> bytes;
+    for (size_t i = 0; i < dirs.size() && !ok; i++)
+    {
+        const std::string path = dirs[i] + "/" + name;
+        if (ReadWholeFile(path, bytes))
+        {
+            port_SetFontFace(key.c_str(), &bytes[0], static_cast<s32>(bytes.size()));
+            fprintf(stderr, "[font] %s: %s\n", key.c_str(), path.c_str());
+            ok = true;
+        }
+    }
+    if (!ok && !sNoFaceLogged)
+    {
+        sNoFaceLogged = true;
+        fprintf(stderr, "[font] no rebuilt .ttf next to %s (tools/fonts/sty_to_ttf.py --style <style> --all --install): "
+                        "style glyphs stay built from the .sty art\n",
+                sStyleFile[0] ? sStyleFile : "(no style)");
+    }
+    sFacesTried[key] = ok;
+    return ok;
+}
+} // namespace
+
+void NoteStyleFile(const char* pStyPath)
+{
+    snprintf(sStyleFile, sizeof(sStyleFile), "%s", pStyPath ? pStyPath : "");
+    sNoFaceLogged = false;
+}
+
+void MarkStyleFontGlyph(STexture* pTexture, s32 font_index, u32 unicode)
+{
+    if (unicode == 0 || !EnsureFace(font_index))
+    {
+        port_MarkFontTexture(pTexture, 0, 0);
+        return;
+    }
+    port_MarkFontTexture(pTexture, FaceKey(font_index).c_str(), static_cast<s32>(unicode));
 }
 } // namespace PortGlyphs

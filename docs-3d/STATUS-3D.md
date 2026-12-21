@@ -16554,3 +16554,79 @@ sky (clouds moving and changing, able to cover the sun), and rain/thunder sound 
   `REG2_3D_WET storm` drives the port weather through `SyncPass3D`: `3D air: preset storm`, then `rain`.
 - **Still open:** wet roads/splashes; the Vulkan top-down frame does not draw the 2D weather overlay (same as the
   fog wisps), so the 2D rain streaks and lightning veil are GL-top-down only.
+
+## Turn 478 — the style glyphs drawn from the rebuilt .ttf faces, in the original palette colours
+
+The user asked that the game's text be the reconstructed font (turn 475) yet stay colourful like the original,
+the dialogues especially: the styles' glyph art is 8-bit palette index (bil f0's message font has 244 gradient
+indices, bil f1's HUD font fill/highlight/outline/shadow, the `font_remaps_8` remaps recolour the same glyphs, e.g.
+the cyan gang names in the mission transcript and the red selected menu item).
+
+- **Split shape and colour:** the renderer takes the glyph's outline from the rebuilt `.ttf` face and the colour from
+  the style's own palette-index art, so nothing about the colouring changes — only the silhouette's source.
+- **Faces to the renderer** (`port/src/glyphs.cpp`, `port/src/glyphs.hpp`): `gtx_0x106C::LoadSty` notes the style
+  file (`PortGlyphs::NoteStyleFile`); `PortGlyphs::MarkStyleFontGlyph` looks for `<style>_f<N>.ttf` once per style
+  font in `<style folder>/fonts` (the generator's `--install`), `<style folder>`, `$REG2_3D_FONTDIR`,
+  `assets/fonts` and the executable's `assets/fonts`, reads it and hands the bytes to the renderer
+  (`port_SetFontFace`); with no face the turn 471 build from the .sty art runs and the log says so once per style.
+  `tools/fonts/sty_to_ttf.py --install` writes the faces into `<style folder>/fonts/`.
+- **Marking** (`Source/TextureCache.cpp` `PortMarkFontGlyph`, `Source/TextTable.cpp`
+  `PortGlyphs::UnicodeFromGlyphCode`): the glyph's code in the style font table goes through the inverse of the
+  extended Western map to its Unicode character, recorded on the texture with the face (`port_MarkFontTexture` now
+  takes the face key and the character). Run-time built letters (`port/src/glyphs.cpp`) pass none and keep the art
+  build.
+- **Build** (`port/renderer/gbh_api.cpp` `RasterGlyphCoverage`, `BuildHdGlyph`'s new coverage argument): stb_truetype
+  (bundled imgui copy, `STBTT_STATIC`) rasterises the outline over the art cell scaled by `N`; the cell's left edge
+  is the pen's start and its bottom edge the baseline (the face's ascent line is the cell's top), so the outline
+  lands exactly on the art's grid. The TTF coverage replaces the silhouette; the colour is still the Catmull-Rom
+  palette field. A glyph the face falls back to another one (upper case for a font without lower case) has no art
+  in its slot and draws nothing, as the original's empty slot did.
+- **Measured:** TTF rasters identical to the .sty masks (bil_f1 `A B 5`, bil f0/f2 `A 5 ? &` at 2× and 3×, 0
+  mismatched texels). Hidden run at 2560×1440 (per-user folder, test registry): `[font] bil_f0 .. bil_f6`,
+  `fstyle_f0 .. fstyle_f13, ste/wil_f*` loaded from `data/fonts/`; HUD clock/money, pause MENU/TRANSCRIPT pages and
+  zone names captured — the gold/cyan transcript, green money, red selected tab and zone-name gold outline keep
+  their colours. A/B against the bitmap build (faces moved away, 806 differing pixels over the whole 2560×1440
+  frame, i.e. the glyph edges only); with the folder renamed the log prints the one-line fallback and the game
+  draws as in turn 471. Not exercised on screen: the 64 px message font (no HUD message trigger in the test API);
+  its raster was checked offline (bil_f0 `A 5 ? &`, 0 mismatches at 2×).
+
+## Turn 479 — Vulkan frame path: GPU timestamps (`REG2_3D_VKGPU`), the mirror shot no longer waits on its own submit (one GPU round trip a frame), the prof line shows the Vulkan render against the composite
+
+**What the timings said.** Turn 476's log gave one "wait" number per shot (`gpu 15.33 [record 0.20, wait 15.13]`)
+that could be GPU work or the queue — nothing in it could tell those apart. `vk3d.cpp` now has a timestamp query
+pool (`VK_QUERY_TYPE_TIMESTAMP`, `vkCmdWriteTimestamp` at the stage boundaries, `REG2_3D_VKGPU=1` to enable) and
+prints per shot `gpu stages: shadow X, sky+world Y, models Z, post W, copy V ms` (2560×1440, RX 9070 XT, street
+90,96 hour 9): shadow 0.88 (only the shot that draws the near cascade — the reflection shot), sky+world **1.18**,
+models **0.36**, post **0.03**, copy **0.20**. The whole Vulkan frame is ~2–3 ms of GPU work; the 13–26 ms "wait"
+is the *latency* of the round trip (submit → GPU picks the submission up → execute → signal), which under the
+parallel session's other hidden games on the same GPU is queue contention, not our work. That is what the frame
+path was paying twice a frame — once for the mirror shot, once for the colour shot.
+
+**1. The mirror shot is submitted and not waited on (`vk3d.cpp`, `vk3d.hpp`, `pass3d.cpp`).** `WorldParams` has
+`mDeferWait`: a shot that sets it (only the frame path's reflection shot, `RenderFullFrame`) submits its command
+buffer and returns without `vkQueueWaitIdle` and without reading anything back. The colour shot that follows is
+recorded while the GPU draws the mirror, and its own `vkQueueWaitIdle` covers both submissions — the reflection
+shot ends with a barrier transitioning the mirror to `SHADER_READ_ONLY_OPTIMAL` whose second synchronization scope
+is the queue's later commands, so the colour pass sampling it at binding 6 is ordered after the mirror's writes.
+The wait also frees the upload staging of both shots (`ReleaseUploadStaging`, split out of the shot body) and
+clears the pending command buffer (`sDeferredCmd`). That command buffer is waited on early wherever it must be
+recorded again or destroyed — the same entry reused, `DestroyShotEntries` (an epoch change), `Shutdown`
+(`FlushDeferredWait`) — so a colour shot that fails to build cannot leave a running command buffer to reset.
+`REG2_3D_VKNODEFER=1` waits on every shot as before (the A/B switch, read per shot so the test API can flip it).
+
+**2. `REG2_3D_PROF` in the Vulkan-only frame path.** The GL post/compose scopes do not run there, so `compose` now
+times the Vulkan frame render (`PumpModelShots`: both shots, their waits and the readback) and `post` the composite
+(`CompositeVulkanFrame`: the 14.7 MB upload and the draw into the game's target). Measured at street 90,96 hour 9
+(loaded box, `REG2_3D_PROF=1`): period 35–36 ms, present 34–35 ms, near shadow 0.95, reflection 0.95, models 1.0,
+**post (composite) 0.86**, **compose (Vulkan shots) 29.8–33.1** — the shot wait dominates, the GL capture walks are
+~3 ms a frame and the composite well under a millisecond.
+
+**Measured.** In-process bracket (one process, `env REG2_3D_VKNODEFER` flipped back and forth, street 90,96 hour 9,
+`REG2_3D_PROF=1` period over 120 frames): **28.4–29.1 ms** deferred against **33.0–33.5 ms** with `VKNODEFER=1`
+(≈ −4.6 ms, −13 %) while two of the parallel session's games were rendering on the same GPU (a third started
+during the run — its blocks read 47–52 ms on both sides, which is the load, not the change). Picture parity on a
+water view (camera parked at `cam 58 8 2`, dist 12, the mirror visible): deferred vs non-deferred mean difference
+**4.64/255** (3.9 % of pixels > 16) against the same-configuration noise measured the same way 4.71–5.10 — the
+reflection is unchanged; TPP → 2D Vulkan view → TPP all render, no submit or build failures in the log. Note:
+turn 477's commit carried `pass3d.cpp`'s `refl.mDeferWait = true` line without the field, so the tree only
+compiles again with this turn's `vk3d.hpp` + `vk3d.cpp`.

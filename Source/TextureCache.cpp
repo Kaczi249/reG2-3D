@@ -8,10 +8,12 @@
 #include "memory.hpp"
 #if defined(GTA2_PORT)
 #include "../port/src/player_looks.hpp"
+#include "../port/src/glyphs.hpp"
 // reG2-3D (turn 471): the renderer builds the style font glyphs at the draw's screen scale (port/renderer/gbh_api.cpp).
-void port_MarkFontTexture(STexture* pTexture);
 // MarkGlyph: rel_idx is the glyph's index in the style's font sprite table; the kanji fonts' placeholders are not
 // marked (KanjiFont writes their pixels at each use).
+// reG2-3D (turn 478): the glyph's outline comes from the style's rebuilt .ttf face (port/src/glyphs.cpp), its
+// colours from the style's own palette art; the character is the glyph code's Unicode in that face.
 static void PortMarkFontGlyph(STexture* pTexture, s32 rel_idx)
 {
     if (!gGtx_0x106C || !gGtx_0x106C->mFontBase || rel_idx < 0)
@@ -28,7 +30,8 @@ static void PortMarkFontGlyph(STexture* pTexture, s32 rel_idx)
         {
             if (font != gKanjiSmallFont && font != gKanjiLargeFont)
             {
-                port_MarkFontTexture(pTexture);
+                const u16 code = static_cast<u16>(rel_idx - begin + 33);
+                PortGlyphs::MarkStyleFontGlyph(pTexture, font, PortGlyphs::UnicodeFromGlyphCode(code));
             }
             return;
         }

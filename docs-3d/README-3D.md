@@ -169,6 +169,31 @@ game draws now gets a copy built from its own pixels at the scale the draw shows
 - **Switch**: `REG2_3D_FONTHD` — unset: automatic (the draw's magnification, off for the PIXELATED texture filter and
   at 1:1 output), `0`: off (original pixels), `1`: original pixels (no marking), `2..6`: a fixed glyph scale.
 
+### Font glyphs drawn from the rebuilt .ttf faces, in the original colours (turn 478)
+
+`tools/fonts/sty_to_ttf.py` reconstructs the styles' fonts as TrueType faces (turn 475). With a face installed the
+renderer takes the style glyph's **outline** from that face and its **colours** from the style's own palette-index
+art, so the text is the font's and still looks like the original — gradients, dark outline, shadow layer and the
+`font_remaps_8` palette remaps included (the fleet names in the mission transcript, the red selected menu item):
+
+- **Installing the faces**: `python3 tools/fonts/sty_to_ttf.py --style <bil|wil|ste|fstyle> --all --install`
+  writes `<style>_f<N>.ttf` into `<game folder>/data/fonts/`. `gtx_0x106C::LoadSty` notes the style file
+  (`PortGlyphs::NoteStyleFile`); `port/src/glyphs.cpp` looks for the faces there, in the style file's own folder,
+  in `$REG2_3D_FONTDIR`, in `assets/fonts` of the working folder and next to the executable — once per style font,
+  at the first glyph marked — and hands the bytes to the renderer (`port_SetFontFace`). No face: the turn 471 build
+  from the .sty art is used and the log says so once per style.
+- **Marking** (`Source/TextureCache.cpp` `PortMarkFontGlyph`, `PortGlyphs::MarkStyleFontGlyph`): the glyph's code in
+  the style font table (`rel_idx - font base + 33`) goes through `PortGlyphs::UnicodeFromGlyphCode` (the inverse of
+  `Source/TextTable.cpp`'s extended Western map) to the Unicode character the face knows it by, and
+  `port_MarkFontTexture` records the face and the character on the texture. Letters built at run time (Polish,
+  Cyrillic, …) have no glyph in the faces and keep the art build.
+- **Build** (`RasterGlyphCoverage` + `BuildHdGlyph`): stb_truetype (the imgui copy, static) rasterises the glyph's
+  outline over the art cell scaled by `N` — the cell's left edge is the pen's start, its bottom edge the baseline —
+  and that coverage replaces the silhouette (`BuildHdGlyph` still interpolates the colour from the palette art).
+  At whole-number scales the pixel-square outlines land on the art's grid: verified pixel-identical to the .sty
+  masks (`bil_f1` and `bil_f0`, 0 mismatched texels at 2×/3×). A character the face maps to another glyph (the
+  upper-case fallback of a font without lower case) has no art in its slot and draws nothing, as the original did.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world
@@ -1618,6 +1643,17 @@ batches) and the colour pass writes a descriptor bind / push constant only when 
 readback copies the mapped staging buffer once into `sVkFramePixels`, which keeps its size between frames (no
 14.7 MB allocation, no second copy): 2.2–3.8 → 1.1–1.4 ms. `REG2_3D_VULKANFRAMEDBG=1` splits the shot's `gpu` time
 into `record` (0.2–0.3 ms for a 2560×1440 shot) and `wait`.
+
+**Vulkan frame path, turn 479.** `REG2_3D_VKGPU=1` turns on GPU timestamps per shot stage (printed by
+`REG2_3D_VULKANFRAMEDBG`: `gpu stages: shadow, sky+world, models, post, copy` — the whole frame is ~2–3 ms of GPU
+work at 2560×1440, so the shot's `wait` is round-trip latency, not raster). The frame path's mirror shot is
+submitted without its own wait (`WorldParams::mDeferWait`, `sDeferredCmd`): the colour shot is recorded while the
+GPU draws the mirror and the colour shot's `vkQueueWaitIdle` covers both submissions (the mirror shot's ending
+barrier is the release the colour pass's binding 6 needs; `ReleaseUploadStaging` frees both shots' upload staging
+after that wait; `FlushDeferredWait` covers an entry reused, entries destroyed and shutdown).
+`REG2_3D_VKNODEFER=1` waits per shot as before — in-process bracket gave 28.4–29.1 ms against 33.0–33.5 ms frame
+period (~−13 %), water-view picture difference 4.64/255 against a 4.7–5.1 noise floor. `REG2_3D_PROF=1` in the
+Vulkan-only path: `compose` is the Vulkan shots, `post` the composite (0.86 ms measured).
 
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 

@@ -3618,7 +3618,7 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
         PortVk3D::WorldParams refl;
         const int rw = sWidth / 2 > 0 ? sWidth / 2 : 1;
         const int rh = sHeight / 2 > 0 ? sHeight / 2 : 1;
-        // Turn 477: the mirror shot is submitted and not waited on — the GPU draws it while the colour shot is
+        // Turn 479: the mirror shot is submitted and not waited on — the GPU draws it while the colour shot is
         // recorded, and the colour shot's own wait covers both (one GPU round trip a frame instead of two).
         const bool reflBuilt = BuildReflectionParams(&refl);
         refl.mDeferWait = true;

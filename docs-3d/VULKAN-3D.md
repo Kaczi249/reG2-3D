@@ -939,3 +939,19 @@ persist): 2.2–3.8 → 1.1–1.4 ms a frame. `REG2_3D_VULKANFRAMEDBG=1` now pri
 (`gpu 11.93 [record 0.21, wait 11.72]`) — the record of a full 2560×1440 shot is 0.2–0.3 ms, so the per-draw CPU
 side is no longer where the frame goes; the GPU's own work (and the readback + composite) is. Bracketed against
 `REG2_3D_VKSHADOWNOCACHE=1` under the parallel session's load: frame period 33–35 ms vs 40–50 ms.
+
+**Turn 479 — the mirror shot is submitted, not waited on; GPU stage timestamps.** `REG2_3D_VKGPU=1` creates a
+timestamp query pool with the device and writes stamps at the stage boundaries of each shot (shadow passes,
+sky+world, models+sprites, post pass, readback copy); `vk3d.cpp` prints them after the shot's wait
+(`gpu stages: shadow 0.88, sky+world 1.18, models 0.36, post 0.03, copy 0.20 ms` at 2560×1440, street 90,96 hour 9 —
+the reflection shot's shadow stamp is the near cascade, the colour shot's is 0). The frame's GPU work is ~2–3 ms, so
+the 13–26 ms "wait" of a shot is round-trip latency, paid twice a frame. `WorldParams::mDeferWait` lets a shot
+submit and return without waiting (`sDeferredCmd`); the frame path sets it on the reflection shot in
+`RenderFullFrame`, the colour shot is recorded while the GPU draws the mirror and its own `vkQueueWaitIdle` covers
+both submissions (the mirror shot's ending barrier, new layout `SHADER_READ_ONLY_OPTIMAL` for the colour pass's
+binding 6, is the release for the queue's later commands). `ReleaseUploadStaging` was split out of the shot body
+so the later wait frees both shots' staging; `FlushDeferredWait` completes the pending wait when its command buffer
+is recorded again, when shot entries are destroyed and in `Shutdown`. `REG2_3D_VKNODEFER=1` waits per shot as
+before. Measured in-process (env flip): 28.4–29.1 ms vs 33.0–33.5 ms frame period; water-view picture difference
+4.64/255 against a 4.7–5.1 noise floor. `REG2_3D_PROF` in the Vulkan-only path: `compose` = the Vulkan shots,
+`post` = the composite (0.86 ms).

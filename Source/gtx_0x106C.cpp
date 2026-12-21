@@ -997,6 +997,10 @@ void gtx_0x106C::SetDataPtrs()
 MATCH_FUNC(0x5AB750)
 void gtx_0x106C::LoadSty(const char_type* pStyFileName)
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 478): the style's name, for the rebuilt .ttf faces of its fonts (port/src/glyphs.cpp).
+    PortGlyphs::NoteStyleFile(pStyFileName);
+#endif
     File::Global_Open(pStyFileName);
 
     file_header styHeader;

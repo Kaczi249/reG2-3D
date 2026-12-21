@@ -14,6 +14,9 @@ the cmap carries the Unicode code points the game's extended character map gives
 
 `--outline none` drops the dark outline/shadow pixel layers (pixels whose palette colour is near black) so the
 font keeps only the light letter strokes; `all` (the default) keeps the whole visible glyph art, shadow included.
+`--install` writes the faces into the style folder's `fonts/` subfolder, where the game looks for them next to the
+style file (port/src/glyphs.cpp); the renderer then draws the style's glyphs from these outlines and colours them
+with the style's own palette art.
 The style file is read from the game folder (see tools/_gamedata.py: $GTA2_DIR, $RECOMPLAUNCHER_DATA or the
 per-user reG2 folder); nothing derived from the game is written into the repository unless --out points there.
 """
@@ -280,6 +283,8 @@ def main(argv=None):
     parser.add_argument("--fonts", help="comma separated font indices, e.g. 4,5")
     parser.add_argument("--all", action="store_true", help="every font of the style that has real glyphs")
     parser.add_argument("--out", default=".", help="output folder (default: current folder)")
+    parser.add_argument("--install", action="store_true",
+                        help="write into <style folder>/fonts (where the game looks for the faces; overrides --out)")
     parser.add_argument("--outline", choices=("all", "none"), default="all",
                         help="all: the whole visible glyph art; none: drops the near-black outline/shadow layer")
     args = parser.parse_args(argv)
@@ -303,7 +308,10 @@ def main(argv=None):
     if not selected:
         raise SystemExit("no font selected: pass --all or --font N / --fonts a,b")
 
-    os.makedirs(args.out, exist_ok=True)
+    out_dir = args.out
+    if args.install:
+        out_dir = os.path.join(os.path.dirname(os.path.abspath(sty_path)), "fonts")
+    os.makedirs(out_dir, exist_ok=True)
     style = os.path.splitext(os.path.basename(sty_path))[0]
     for font in selected:
         if font < 0 or font >= count:
@@ -311,7 +319,7 @@ def main(argv=None):
         if font in kanji:
             print("font %d: kanji placeholder skipped" % font)
             continue
-        out_path = os.path.join(args.out, "%s_f%d.ttf" % (style, font))
+        out_path = os.path.join(out_dir, "%s_f%d.ttf" % (style, font))
         family, nchars = build_font(sty, font, out_path, args.outline)
         print("%s -> %s (%s, %d characters)" % (font, out_path, family, nchars))
 

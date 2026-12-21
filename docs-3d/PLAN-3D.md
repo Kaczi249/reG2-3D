@@ -898,3 +898,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   shared sky shader), dynamic sky (faster evolving clouds, cloud cover blended per preset — was stuck at 0.22 —
   clouds cover the sun), RANDOM rain/storm spells in PortWeather, 2D rain streaks + flash veil, CC0 rain/thunder
   WAVs in `assets/audio` mixed by miles.cpp (`port_WeatherLoop`/`port_WeatherPlay`), `REG2_3D_WET`/`FLASH`/`BOLT`.
+- 478: style font glyphs drawn from the rebuilt `.ttf` faces (`port_SetFontFace`/`port_MarkFontTexture` take the
+  face and the Unicode character, `RasterGlyphCoverage` in `gbh_api.cpp`) while the colour stays the style's
+  palette-index art — gradients, outline, shadow and `font_remaps_8` remaps untouched; faces found next to the
+  style file (`sty_to_ttf.py --install`), byte-identical masks, A/B 806 differing pixels over a 2560×1440 frame.
+- 479: Vulkan frame path — `REG2_3D_VKGPU=1` GPU timestamps per shot stage (the whole frame is ~2-3 ms of GPU work:
+  shadow 0.88, sky+world 1.18, models 0.36, post 0.03, copy 0.20 at 2560x1440), the mirror shot is submitted without
+  its own wait (`WorldParams::mDeferWait`, the colour shot's wait covers both — one round trip a frame instead of
+  two; in-process bracket 28.4-29.1 vs 33.0-33.5 ms period with `REG2_3D_VKNODEFER=1`, water view parity = noise),
+  and `REG2_3D_PROF` in the Vulkan-only path now times the Vulkan shots (`compose`) and the composite (`post`, 0.86 ms).

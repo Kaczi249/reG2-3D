@@ -9008,7 +9008,13 @@ void PresentTpp()
         toFocus.mX * camera.mFwd.mX + toFocus.mY * camera.mFwd.mY + toFocus.mZ * camera.mFwd.mZ;
     // The Vulkan post shot (vkpost) reads the same focus distance this frame's GL post pass gets.
     PortPass3D::SetPostFocus(focusDistance);
-    PortPass3D::PumpModelShots();
+    {
+        // Turn 479: in Vulkan-only mode the GL post/compose below do not run, so `compose` and `post` in the REG2_3D_PROF
+        // line stand for the Vulkan frame render (the shots) and the composite (the upload of the picture and the
+        // draw into the game's target).
+        const ProfScope prof(sProfTiming && vkOnly ? kProfCompose : -1);
+        PortPass3D::PumpModelShots();
+    }
     pixelProbe("models");
     sProbeFrames++;
     // Turn 306: in Vulkan-only mode the GL post pass and Compose have nothing to show — the Vulkan picture below is
@@ -9031,7 +9037,10 @@ void PresentTpp()
     }
     // V4's per-frame composite (default since turn 341): the Vulkan picture of this frame replaces the GL 3D picture
     // in the game's target, before the game draws the HUD over it.
-    PortPass3D::CompositeVulkanFrame(pRenderer);
+    {
+        const ProfScope prof(sProfTiming && vkOnly ? kProfPost : -1);
+        PortPass3D::CompositeVulkanFrame(pRenderer);
+    }
     if (sProfTiming)
     {
         sProfFramePresentMs = static_cast<double>(SDL_GetTicksNS() - profEntry) * 1e-6;

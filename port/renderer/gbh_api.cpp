@@ -28,6 +28,13 @@ EXTERN_GLOBAL_ARRAY(Vert, gTileVerts, 8);
 #include <stdlib.h>
 #include <string.h>
 #include <vector>
+// reG2-3D (turn 478): the style fonts rebuilt as .ttf (tools/fonts/sty_to_ttf.py) give the glyph outlines; static so
+// it cannot clash with imgui's own copy in the same binary.
+#define STBTT_STATIC
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "../../3rdParty/GTA2Hax/3rdParty/imgui/imstb_truetype.h"
+#include <memory>
+#include <string>
 
 namespace
 {
@@ -74,7 +81,23 @@ struct TexData
     // 0 not built, 1 the original slot layout, 2..6 a high-resolution glyph of that many times its size.
     bool mFont;
     s32 mFontHd[2];
+    // reG2-3D (turn 478): the rebuilt .ttf face its outline is drawn from (into gFontFaces, -1 for none), and the
+    // Unicode character naming the glyph in it.
+    s32 mFontFace;
+    s32 mGlyph;
 };
+
+// reG2-3D (turn 478): a style font face rebuilt as a .ttf (tools/fonts/sty_to_ttf.py): its bytes, kept for
+// stb_truetype's pointers into them, and stb_truetype's view of them. The game side reads the file and hands it
+// over (port_SetFontFace).
+struct FontFace
+{
+    std::string mKey; // "<style>_f<font>": the file's name without the extension
+    std::vector<u8> mBytes;
+    stbtt_fontinfo mInfo;
+    bool mValid;
+};
+std::vector<std::unique_ptr<FontFace>> gFontFaces;
 
 struct ImageEntry
 {
@@ -249,6 +272,9 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
     // reG2-3D (turn 471): a font glyph starts unbuilt.
     pData2->mFont = false;
     pData2->mFontHd[0] = pData2->mFontHd[1] = 0;
+    // reG2-3D (turn 478): no rebuilt .ttf face yet.
+    pData2->mFontFace = -1;
+    pData2->mGlyph = 0;
     pTexture->field_1C_ptr = pData2;
     return pTexture;
 }
@@ -287,7 +313,10 @@ void CatmullWeights(f32 t, f32 w[4])
 // A glyph's pixels (256-byte rows, 8-bit palette indices) built at scale times their size: Catmull-Rom colour with
 // an anti-ringing clamp per channel, and the alpha's 0.5 crossing as a smoothstep edge (the font's own outline, its
 // edge anti-aliased rather than a block of texels or a blur). RGBA bytes in a u32, top row first.
-bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std::vector<u32>& out, s32* pOutW, s32* pOutH)
+// reG2-3D (turn 478): pCoverage, when given, is the rebuilt .ttf outline's coverage of the same scaled cell (w*scale
+// x h*scale, one byte a texel): the shape comes from the font and the colour still from the style's palette art.
+bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std::vector<u32>& out, s32* pOutW, s32* pOutH,
+                  const u8* pCoverage = 0)
 {
     if (!pRows || !pPal || w <= 0 || h <= 0 || scale <= 1 || scale > 8)
     {
@@ -371,9 +400,24 @@ bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std
             f32 alpha = r[0][o + 3] * wt[0] + r[1][o + 3] * wt[1] + r[2][o + 3] * wt[2] + r[3][o + 3] * wt[3];
             alpha = alpha < lo ? lo : (alpha > hi ? hi : alpha);
             const f32 a = alpha * (1.0f / 255.0f);
-            f32 coverage = (a - (0.5f - band)) / (2.0f * band);
-            coverage = coverage < 0.0f ? 0.0f : (coverage > 1.0f ? 1.0f : coverage);
-            coverage = coverage * coverage * (3.0f - 2.0f * coverage);
+            f32 coverage;
+            if (pCoverage)
+            {
+                coverage = (f32)pCoverage[(size_t)yo * outW + xo] * (1.0f / 255.0f);
+                // The face's glyph has to be this slot's own art: a character the face falls back to another glyph
+                // (the upper case of a font without lower case) has no colour here, so nothing is drawn, as the
+                // original's empty slot drew nothing.
+                if (a <= 0.004f)
+                {
+                    coverage = 0.0f;
+                }
+            }
+            else
+            {
+                coverage = (a - (0.5f - band)) / (2.0f * band);
+                coverage = coverage < 0.0f ? 0.0f : (coverage > 1.0f ? 1.0f : coverage);
+                coverage = coverage * coverage * (3.0f - 2.0f * coverage);
+            }
             if (coverage <= 0.0f)
             {
                 pOut[xo] = 0;
@@ -400,6 +444,55 @@ bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std
     }
     *pOutW = outW;
     *pOutH = outH;
+    return true;
+}
+
+// reG2-3D (turn 478): a glyph's outline from a rebuilt style face (tools/fonts/sty_to_ttf.py), rasterised over the
+// art's cell scaled by scale (w*scale x h*scale, one byte a texel): the cell's left edge is the pen's start and its
+// bottom edge the baseline (the face's ascent line is the cell's top), so the outline lands on the art's grid.
+bool RasterGlyphCoverage(const FontFace& face, s32 unicode, s32 w, s32 h, s32 scale, std::vector<u8>& out)
+{
+    if (!face.mValid || face.mBytes.empty() || w <= 0 || h <= 0 || scale <= 1 || scale > 8)
+    {
+        return false;
+    }
+    const int glyph = stbtt_FindGlyphIndex(&face.mInfo, unicode);
+    if (glyph <= 0)
+    {
+        return false;
+    }
+    const s32 cellW = w * scale;
+    const s32 cellH = h * scale;
+    const f32 s = stbtt_ScaleForPixelHeight(&face.mInfo, (f32)cellH);
+    int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
+    stbtt_GetGlyphBitmapBox(&face.mInfo, glyph, s, s, &x0, &y0, &x1, &y1);
+    const s32 bw = x1 - x0;
+    const s32 bh = y1 - y0;
+    if (bw <= 0 || bh <= 0)
+    {
+        return false;
+    }
+    static std::vector<u8> sGlyph;
+    sGlyph.assign((size_t)bw * bh, 0);
+    stbtt_MakeGlyphBitmap(&face.mInfo, &sGlyph[0], bw, bh, bw, s, s, glyph);
+    out.assign((size_t)cellW * cellH, 0);
+    for (s32 y = 0; y < bh; y++)
+    {
+        const s32 cy = cellH + y0 + y;
+        if (cy < 0 || cy >= cellH)
+        {
+            continue;
+        }
+        for (s32 x = 0; x < bw; x++)
+        {
+            const s32 cx = x0 + x;
+            if (cx < 0 || cx >= cellW)
+            {
+                continue;
+            }
+            out[(size_t)cy * cellW + cx] = sGlyph[(size_t)y * bw + x];
+        }
+    }
     return true;
 }
 
@@ -444,7 +537,23 @@ RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
             const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[variant];
             s32 hdW = 0;
             s32 hdH = 0;
-            if (BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH))
+            bool built = false;
+            // reG2-3D (turn 478): the glyph's shape from the rebuilt .ttf face when there is one (the style's own
+            // .sty art otherwise, and for every character the face has no glyph for).
+            if (pData->mFontFace >= 0 && pData->mFontFace < (s32)gFontFaces.size())
+            {
+                static std::vector<u8> sCoverage;
+                if (RasterGlyphCoverage(*gFontFaces[pData->mFontFace], pData->mGlyph, w, h, scale, sCoverage) &&
+                    BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH, &sCoverage[0]))
+                {
+                    built = true;
+                }
+            }
+            if (!built)
+            {
+                built = BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH);
+            }
+            if (built)
             {
                 gRenderer->UploadTexture(pData->mTex[variant], hdW, hdH, &gConvertBuffer[0], variant == kAlpha ? RMIP_ALPHA : RMIP_OPAQUE);
                 pData->mFontHd[variant] = scale;
@@ -2117,13 +2226,55 @@ void port_PreloadTexture(STexture* pTexture)
 
 // reG2-3D (turn 471): marks a style font glyph's texture for the high-resolution build (Source/TextureCache.cpp,
 // port/src/glyphs.cpp; the glyph is built in Resolve at the scale its draw shows it).
-void port_MarkFontTexture(STexture* pTexture)
+// reG2-3D (turn 478): pFaceKey names the rebuilt .ttf face the glyph's outline comes from and unicode its character
+// there (NULL/0: none, the shape is built from the style's own glyph art).
+void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode)
 {
     TexData* pData = Data(pTexture);
-    if (pData)
+    if (!pData)
     {
-        pData->mFont = true;
+        return;
     }
+    pData->mFont = true;
+    pData->mFontFace = -1;
+    pData->mGlyph = 0;
+    if (!pFaceKey || unicode <= 0)
+    {
+        return;
+    }
+    for (size_t i = 0; i < gFontFaces.size(); i++)
+    {
+        if (gFontFaces[i]->mValid && gFontFaces[i]->mKey == pFaceKey)
+        {
+            pData->mFontFace = (s32)i;
+            pData->mGlyph = unicode;
+            return;
+        }
+    }
+}
+
+// reG2-3D (turn 478): the game side hands over a style font face rebuilt as a .ttf (port/src/glyphs.cpp), keyed by
+// the file's name without the extension ("bil_f3"); marking a glyph with that key then draws its outline from it.
+void port_SetFontFace(const char* pKey, const void* pData, s32 size)
+{
+    if (!pKey || !*pKey || !pData || size <= 0)
+    {
+        return;
+    }
+    std::unique_ptr<FontFace> face(new FontFace);
+    face->mKey = pKey;
+    const u8* pBytes = static_cast<const u8*>(pData);
+    face->mBytes.assign(pBytes, pBytes + size);
+    face->mValid = stbtt_InitFont(&face->mInfo, &face->mBytes[0], stbtt_GetFontOffsetForIndex(&face->mBytes[0], 0)) != 0;
+    for (size_t i = 0; i < gFontFaces.size(); i++)
+    {
+        if (gFontFaces[i]->mKey == face->mKey)
+        {
+            gFontFaces[i] = std::move(face);
+            return;
+        }
+    }
+    gFontFaces.push_back(std::move(face));
 }
 
 // Quads of a particle texture uploaded from pRgba (RGBA8, top row first) the first time and again when its version

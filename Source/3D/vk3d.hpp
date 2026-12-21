@@ -96,6 +96,11 @@ struct WorldParams
     // and redraws the lamp atlas every frame, so it asks for one at a time (the map sizes still come from the frame
     // rows, so the shadow cache is not rebuilt between them).
     int mShadowMask;
+    // Turn 479: record the shot (and its submit into the queue) but leave the wait to the next shot's submit, which
+    // sends both command buffers in one submission and waits once — the frame path's reflection shot, followed by
+    // the colour pass that samples the mirror: one GPU round trip a frame instead of two. A shot with no picture to
+    // read back; the wait also frees the staging buffers of the uploads the deferred shot recorded.
+    bool mDeferWait;
 };
 
 // Turn 321: the shared frame (Linux) — the finished colour picture copied on the GPU into a linear image whose file

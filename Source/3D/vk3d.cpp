@@ -122,7 +122,12 @@ namespace
     X(PFN_vkCreatePipelineLayout, vkCreatePipelineLayout)  \
     X(PFN_vkDestroyPipelineLayout, vkDestroyPipelineLayout) \
     X(PFN_vkCreateGraphicsPipelines, vkCreateGraphicsPipelines) \
-    X(PFN_vkDestroyPipeline, vkDestroyPipeline)
+    X(PFN_vkDestroyPipeline, vkDestroyPipeline)            \
+    X(PFN_vkCreateQueryPool, vkCreateQueryPool)            \
+    X(PFN_vkDestroyQueryPool, vkDestroyQueryPool)          \
+    X(PFN_vkCmdResetQueryPool, vkCmdResetQueryPool)        \
+    X(PFN_vkCmdWriteTimestamp, vkCmdWriteTimestamp)        \
+    X(PFN_vkGetQueryPoolResults, vkGetQueryPoolResults)
 
 struct Funcs
 {
@@ -147,6 +152,10 @@ PFN_vkGetMemoryWin32HandleKHR sVkGetMemoryWin32Handle = nullptr;
 #endif
 // The last shot copied its picture into the shared frame (as opposed to the readback buffer).
 bool sSharedFrameWritten = false;
+// Turn 479: the command buffer of a shot that was submitted but not yet waited on (WorldParams::mDeferWait) — the
+// frame path's reflection shot. The next shot's wait covers it; the staging cleanup of both uploads runs after that
+// wait. Flushing it early (the same entry reused, entries destroyed, a teardown) waits for it first.
+VkCommandBuffer sDeferredCmd = VK_NULL_HANDLE;
 VkInstance sInstance = VK_NULL_HANDLE;
 VkPhysicalDevice sPhysical = VK_NULL_HANDLE;
 VkDevice sDevice = VK_NULL_HANDLE;
@@ -157,6 +166,16 @@ unsigned int sQueueFamily = 0;
 // Turn 299: anisotropic filtering availability (the tile sampler follows the top-down view's filter option).
 bool sAnisoAvailable = false;
 float sMaxAnisotropy = 1.0f;
+// Turn 479: REG2_3D_VKGPU=1 — GPU timestamps around the stages of one shot (shadow passes, colour pass, post pass,
+// readback copy), printed per shot by REG2_3D_VULKANFRAMEDBG. The CPU-side "gpu" time of the shot log is the wait
+// for everything the shot submitted, so this is the only way to tell the colour pass from the shadow passes from
+// the post pass. Off unless the switch is set; the pool is created with the device and destroyed with it.
+const int kGpuStamps = 8;
+// The stage names of the stamps (the order the shot writes them in, see WorldShotBody).
+VkQueryPool sGpuPool = VK_NULL_HANDLE;
+bool sGpuTimeOn = false;
+float sGpuPeriodNs = 0.0f;
+unsigned int sGpuTimestampBits = 0;
 bool sTried = false;
 bool sReady = false;
 
@@ -1590,6 +1609,8 @@ bool Init()
             {
                 family = i;
                 found = true;
+                // Turn 479: the GPU timestamp switch needs a queue family that can write them.
+                sGpuTimestampBits = families[i].timestampValidBits;
                 break;
             }
         }
@@ -1734,6 +1755,22 @@ bool Init()
     fprintf(stderr, "[vk3d] Vulkan device: %s (api %u.%u.%u)\n", properties.deviceName,
             VK_VERSION_MAJOR(properties.apiVersion), VK_VERSION_MINOR(properties.apiVersion),
             VK_VERSION_PATCH(properties.apiVersion));
+    // Turn 479: the GPU timestamp pool for REG2_3D_VKGPU=1 (kGpuStamps stamps, rewritten every shot).
+    sGpuTimeOn = getenv("REG2_3D_VKGPU") != nullptr && sGpuTimestampBits > 0 &&
+                 properties.limits.timestampPeriod > 0.0f;
+    if (sGpuTimeOn)
+    {
+        sGpuPeriodNs = properties.limits.timestampPeriod;
+        VkQueryPoolCreateInfo queryInfo = {};
+        queryInfo.sType = VK_STRUCTURE_TYPE_QUERY_POOL_CREATE_INFO;
+        queryInfo.queryType = VK_QUERY_TYPE_TIMESTAMP;
+        queryInfo.queryCount = static_cast<unsigned int>(kGpuStamps);
+        if (sVk.vkCreateQueryPool(sDevice, &queryInfo, nullptr, &sGpuPool) != VK_SUCCESS)
+        {
+            sGpuPool = VK_NULL_HANDLE;
+            sGpuTimeOn = false;
+        }
+    }
     sReady = true;
     return true;
 }
@@ -1767,11 +1804,14 @@ const SharedFrame* SharedFrameFor(int width, int height)
 void DestroyShotMeshes();
 void DestroyModelTextureCache();
 void DestroyShotEntries();
+// Turn 479: waits for a deferred submission (WorldParams::mDeferWait) and frees its upload staging.
+void FlushDeferredWait();
 
 void Shutdown()
 {
     if (sDevice)
     {
+        FlushDeferredWait();
         sVk.vkDeviceWaitIdle(sDevice);
         DestroyShotEntries();
         DestroyReflectTarget();
@@ -1781,6 +1821,11 @@ void Shutdown()
         DestroyShotMeshes();
         DestroyModelTextureCache();
         DestroySharedFrame();
+        if (sGpuPool)
+        {
+            sVk.vkDestroyQueryPool(sDevice, sGpuPool, nullptr);
+            sGpuPool = VK_NULL_HANDLE;
+        }
         if (sPool)
         {
             sVk.vkDestroyCommandPool(sDevice, sPool, nullptr);
@@ -3008,6 +3053,57 @@ struct ShotModelTexture
 };
 std::vector<ShotModelTexture> sModelTextures;
 
+// Turn 479: the staging buffers of everything a submitted shot uploaded (the world's tiles, the model textures, the
+// AO volumes and the vertex buffer) are freed once the GPU has finished with them: right after the shot's wait.
+// Separate from the shot body so a deferred submission (the reflection shot, waited on by the colour shot) can have
+// its cleanup run by that later wait.
+void ReleaseUploadStaging()
+{
+    if (sWorldCache.mFreshTiles)
+    {
+        for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
+        {
+            FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
+        }
+        FreeWorldTextureStaging(&sWorldCache.mDummy);
+        FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
+        sWorldCache.mFreshTiles = false;
+    }
+    for (size_t i = 0; i < sModelTextures.size(); i++)
+    {
+        if (sModelTextures[i].mTexture.mStaging)
+        {
+            FreeWorldTextureStaging(&sModelTextures[i].mTexture);
+        }
+    }
+    if (sAoCache.mFresh)
+    {
+        FreeAoVolumeStaging(&sAoCache.mDummy);
+        if (sAoCache.mHasVolumes)
+        {
+            FreeAoVolumeStaging(&sAoCache.mSides);
+            FreeAoVolumeStaging(&sAoCache.mUp);
+        }
+        sAoCache.mFresh = false;
+    }
+    sWorldCache.mFreshVertices = false;
+}
+
+// Turn 479: finishes a deferred shot's wait before the command buffer is recorded again or destroyed.
+void FlushDeferredWait()
+{
+    if (sDeferredCmd == VK_NULL_HANDLE)
+    {
+        return;
+    }
+    sDeferredCmd = VK_NULL_HANDLE;
+    if (sQueue && sVk.vkQueueWaitIdle)
+    {
+        sVk.vkQueueWaitIdle(sQueue);
+    }
+    ReleaseUploadStaging();
+}
+
 void DestroyModelTextureCache()
 {
     if (!sDevice)
@@ -3076,6 +3172,8 @@ std::string sShotEpoch;
 
 void DestroyShotEntries()
 {
+    // Turn 479: a deferred command buffer is about to be destroyed with its entry — wait for it first.
+    FlushDeferredWait();
     if (!sDevice)
     {
         sShotEntries.clear();
@@ -5368,8 +5466,29 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkCommandBufferBeginInfo beginInfo = {};
     beginInfo.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO;
     beginInfo.flags = VK_COMMAND_BUFFER_USAGE_ONE_TIME_SUBMIT_BIT;
+    // Turn 479: this command buffer may still be running from a deferred submit (the previous frame's reflection shot
+    // on a frame whose colour shot failed to build); its wait has to finish before it is recorded again.
+    if (sDeferredCmd == o.mCommands)
+    {
+        FlushDeferredWait();
+    }
     sVk.vkResetCommandBuffer(o.mCommands, 0);
     sVk.vkBeginCommandBuffer(o.mCommands, &beginInfo);
+    // Turn 479: REG2_3D_VKGPU=1 — GPU timestamps around the stages of the shot (a no-op without the switch).
+    // 0 start, 1 after the shadow passes, 2 after sky+world, 3 after models+sprite cards, 4 after the post pass,
+    // 5 after the readback copy.
+    auto gpuStamp = [&](int index) {
+        if (sGpuTimeOn && sGpuPool && index < kGpuStamps)
+        {
+            sVk.vkCmdWriteTimestamp(o.mCommands, VK_PIPELINE_STAGE_BOTTOM_OF_PIPE_BIT, sGpuPool,
+                                    static_cast<uint32_t>(index));
+        }
+    };
+    if (sGpuTimeOn && sGpuPool)
+    {
+        sVk.vkCmdResetQueryPool(o.mCommands, sGpuPool, 0, static_cast<uint32_t>(kGpuStamps));
+    }
+    gpuStamp(0);
 
     // Upload the textures first (staging copy + mip chain), then render. The cached world textures were uploaded by
     // the shot that built them; their staging buffers are freed once it finished.
@@ -5694,7 +5813,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             barrierToSampled(o.mFarImage);
             sShadowCache.mFarFresh = true;
             sShadowCache.mFarKey = farKey;
-            // The basis the map was just drawn with, for the next frames' drift test (turn 473).
+            // The basis the map was just drawn with, for the next frames' drift test (turn 476).
             for (int c = 0; c < 3; c++)
             {
                 sShadowCache.mFarBasis[c] = params.mFrame[11][c];
@@ -5809,6 +5928,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
         const auto shadowGpuDone = std::chrono::steady_clock::now();
+        sDeferredCmd = VK_NULL_HANDLE;
         if (freshTiles)
         {
             for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
@@ -5908,6 +6028,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         return true;
     }
 
+    gpuStamp(1);
     VkClearValue clear[3] = {};
     if (params.mReflectionMode)
     {
@@ -5998,6 +6119,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
     }
+    gpuStamp(2);
     // V2: the capture's draws after the world, in the GL frame's own order — the sprite cards before the models,
     // the flame particles and the effect quads after them (the sequence number each draw got when it was captured).
     struct PassItem
@@ -6090,6 +6212,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
+    gpuStamp(3);
 
     if (params.mWithPost && o.mPostPipeline)
     {
@@ -6129,6 +6252,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sVk.vkCmdDraw(o.mCommands, 3, 1, 0, 0);
         sVk.vkCmdEndRenderPass(o.mCommands);
     }
+    gpuStamp(4);
 
     const bool wantPng = pPngPath && *pPngPath;
     // Turn 321: a frame-path shot writes the finished picture into the shared frame when the device can export one;
@@ -6212,50 +6336,68 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       wantReadback ? VK_ACCESS_TRANSFER_READ_BIT : VK_ACCESS_COLOR_ATTACHMENT_WRITE_BIT,
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
+    gpuStamp(5);
     sVk.vkEndCommandBuffer(o.mCommands);
     // The shot's "gpu" time is the record of the command buffer plus the wait for it; the log splits the two so the
-    // CPU side of the frame (the per-draw record) can be told from the GPU's own work (turn 473).
+    // CPU side of the frame (the per-draw record) can be told from the GPU's own work (turn 476).
     const auto recordDone = std::chrono::steady_clock::now();
     VkSubmitInfo submit = {};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
     submit.pCommandBuffers = &o.mCommands;
-    if (sVk.vkQueueSubmit(sQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS ||
-        sVk.vkQueueWaitIdle(sQueue) != VK_SUCCESS)
+    if (sVk.vkQueueSubmit(sQueue, 1, &submit, VK_NULL_HANDLE) != VK_SUCCESS)
     {
         Log("world submit failed");
         return false;
     }
+    // Turn 479: a deferred shot (WorldParams::mDeferWait) submits and returns — the GPU runs it while the caller
+    // records the next shot, whose own submission ends in one vkQueueWaitIdle that covers both (the shot's ending
+    // barrier is a release for the queue's later commands, so the colour pass may sample the mirror; the staging
+    // cleanup of both uploads runs after that wait). Only a shot with no picture to read back may defer.
+    // REG2_3D_VKNODEFER=1 waits on every shot as before (the A/B switch; read every shot so the test API can flip it).
+    if (params.mDeferWait && !getenv("REG2_3D_VKNODEFER") && !pPngPath && !pPixels && !params.mSharedFrame)
+    {
+        sDeferredCmd = o.mCommands;
+        if (getenv("REG2_3D_VULKANFRAMEDBG"))
+        {
+            const double buildMs = std::chrono::duration<double, std::milli>(buildDone - shotStart).count();
+            const double recordMs = std::chrono::duration<double, std::milli>(recordDone - buildDone).count();
+            fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (build %.2f, record %.2f, submit only)\n", width, height,
+                    params.mReflectionMode ? " reflection" : "", buildMs + recordMs, buildMs, recordMs);
+        }
+        return true;
+    }
+    if (sVk.vkQueueWaitIdle(sQueue) != VK_SUCCESS)
+    {
+        Log("world submit failed");
+        return false;
+    }
+    sDeferredCmd = VK_NULL_HANDLE;
     const auto gpuDone = std::chrono::steady_clock::now();
-    if (freshTiles)
+    // Turn 479: the stage timestamps of this shot's command buffer (REG2_3D_VKGPU=1): shadow passes, sky+world,
+    // models+sprites, post pass, readback copy, as GPU milliseconds from the first stamp.
+    double gpuStageMs[6] = {};
+    bool haveGpuStage = false;
+    if (sGpuTimeOn && sGpuPool)
     {
-        // The uploads were submitted: the cached textures no longer need their staging buffers.
-        for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
+        unsigned long long stamps[kGpuStamps] = {};
+        if (sVk.vkGetQueryPoolResults(sDevice, sGpuPool, 0, 6, sizeof(stamps),
+                                      stamps, sizeof(unsigned long long),
+                                      VK_QUERY_RESULT_64_BIT | VK_QUERY_RESULT_WAIT_BIT) == VK_SUCCESS)
         {
-            FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
-        }
-        FreeWorldTextureStaging(&sWorldCache.mDummy);
-        FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
-        sWorldCache.mFreshTiles = false;
-    }
-    if (freshModelTextures)
-    {
-        for (size_t i = 0; i < sModelTextures.size(); i++)
-        {
-            FreeWorldTextureStaging(&sModelTextures[i].mTexture);
+            haveGpuStage = stamps[5] >= stamps[0];
+            const double toMs = static_cast<double>(sGpuPeriodNs) * 1e-6;
+            for (int i = 1; i < 6; i++)
+            {
+                gpuStageMs[i - 1] = static_cast<double>(stamps[i] - stamps[i - 1]) * toMs;
+            }
         }
     }
-    if (sAoCache.mFresh)
-    {
-        FreeAoVolumeStaging(&sAoCache.mDummy);
-        if (sAoCache.mHasVolumes)
-        {
-            FreeAoVolumeStaging(&sAoCache.mSides);
-            FreeAoVolumeStaging(&sAoCache.mUp);
-        }
-        sAoCache.mFresh = false;
-    }
-    sWorldCache.mFreshVertices = false;
+    // The uploads were submitted: the cached textures no longer need their staging buffers (and a deferred shot's
+    // too — this wait covered them, turn 477).
+    ReleaseUploadStaging();
+    (void)freshTiles;
+    (void)freshModelTextures;
     if (PerShotLog())
     {
         fprintf(stderr, "[vk3d] %s: %d draws (%d batches in view of %d), %d tiles\n",
@@ -6304,6 +6446,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (build %.2f, gpu %.2f [record %.2f, wait %.2f], readback %.2f)\n",
                 width, height, params.mReflectionMode ? " reflection" : "", totalMs, buildMs, gpuMs, recordMs,
                 gpuMs - recordMs, readMs);
+        if (haveGpuStage)
+        {
+            fprintf(stderr,
+                    "[vk3d]   gpu stages: shadow %.2f, sky+world %.2f, models %.2f, post %.2f, copy %.2f ms\n",
+                    gpuStageMs[0], gpuStageMs[1], gpuStageMs[2], gpuStageMs[3], gpuStageMs[4]);
+        }
     }
     return ok;
 }
