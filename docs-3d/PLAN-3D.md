@@ -542,3 +542,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the crown fades in over height instead of folding the section (the wall polyline the glass reads was a zigzag);
   canopy/screen columns on the dome's own vertices; carcheck post window +45 mm; 83 rebuilt, carcheck 83/0; fleet
   crossings 49.3k→36.8k, glass/paint 7.2k→1.6k.
+- 405: camera on ramps/stairs — `BoomGroundRise` samples the ground along the boom (no per-cell pitch step, dt-based
+  easing), `BoomTerrainLift` + lifted `Clearance` keep the boom from collapsing on ramp/stair landings; measured
+  bil 7°/26°/45° ramps: max dPitch 0.02 rad/frame, boom constant, lift ~0.

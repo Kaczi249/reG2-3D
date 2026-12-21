@@ -2666,14 +2666,21 @@ sits under the top edge of the cell) and `Clearance()` dropped to 0,02 on every 
 is excluded from the cube test, and its solid is described solely by `GradientHeight`; diagonal walls (0xB4–0xD0)
 are a segment.
 
-On a ramp the boom tilts together with it: `RampGradientAt()` computes from the gradient of the block under the feet the ground slope
-in `+x`/`+y`, `BuildCamera` adds `atan(gradX·sin(yaw) + gradY·cos(yaw))` to the pitch (smoothing 0,28 when
-rising, 0,12 when returning — turn 184), so the eye stays 0,37 above the surface along the whole boom length.
-**Turn 184**: the eye height is smoothed separately (`sEyeZSmooth`: 0,42 up, 0,16 down), so a kerb,
-an uphill or a downhill does not jump the camera in one frame; the distance after collision shortening returns with
-smoothing of 0,16/frame (shortening is still immediate so the eye does not enter a wall). Without that,
-descending a 45° ramp drove the horizontal boom into the ground half a cell behind the car and the camera moved in to 0,02 (the car's
-centre). The tilt applies to any gradient ramp (also 7° uphill slopes); on flat ground `YAW`/`PITCH` from the mouse remain. Walls are the `mLeft/mRight/mTop/mBottom` words
+On a ramp/stairs the boom tilts with the ground it stands over (turn 405; `RampGradientAt()` in turn 168 read only the
+block under the feet and `sRampPitch` snapped at a cell edge): `BoomGroundRise()` samples the ground
+(`GroundSurfaceNear()`: a gradient ramp's height field or a solid lid, nearest to the previous sample) along the whole
+boom behind the character — 6 samples, least-squares fitted — so the slope fades in/out over the boom length, and
+returns `clearNeed`, the smallest downward tilt keeping a level ray above the samples with the `kCameraVerticalRadius`
+margin. `BuildCamera` adds `-atan(rise)` to the pitch (clamped to ±`kCameraRampPitchMax` 0,50 rad), raised to the
+clearance tilt when that needs more (up to `kCameraRampClearMax` 0,70 rad against the whole view pitch), and eases it
+time-based (`kCameraRampTauIn` 0,06 s in, `kCameraRampTauOut` 0,16 s out). `BoomTerrainLift()` samples the same ground
+along the drawn ray and gives the eye lift at the far end so a ramp or stair landing behind does not shorten the boom;
+`Clearance()` tests the lifted ray (`p(t) = focus − fwd·t + up·lift·t/wanted`) and returns the lift, added to the eye
+un-eased. The eye height is smoothed separately, time-based (`sEyeZSmooth`: 0,03 s up, 0,10 s down) on the base eye
+height, so a kerb, an uphill or a downhill does not jump the camera in one frame; the distance after collision
+shortening returns with smoothing of 0,30 s (shortening is 0,05 s, clamped to clear + the wall radius so the eye never
+enters a wall). The tilt applies to any gradient ramp (also 7° sloped streets); on flat ground `YAW`/`PITCH` from the
+mouse remain. Walls are the `mLeft/mRight/mTop/mBottom` words
 with the `block_face::wall` bit **without** `flat` — exactly the same condition with which `world3d_bake.cpp` builds walls
 (`wordWall`), also on blocks with `mLid == 0` and with tile index 0; words without the `wall` bit or with `flat` are not
 surfaces in this renderer and cannot block the camera (the `word != 0` test moved the camera into empty cells).

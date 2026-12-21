@@ -13222,3 +13222,43 @@ and the rest of the body), and hand the results to the agent for evaluation.
   car_038 1 008 → 976 (267 → 235, the beetle rear screen corners still open). 83 models rebuilt, `carcheck 83/0`,
   overhangs 7/83.
 
+
+## Turn 405 — camera: ground-following boom and terrain lift; no jerking or blocking on ramps and stairs
+
+- **Problem** (user: the camera jerks up/down badly and blocks while the player walks up and down ramps — stairs and
+  sloped streets). Three coupled causes in `Source/3D/frame3d.cpp`:
+  - `RampGradientAt()` read only the block directly under the player's feet, so the ramp pitch target switched on/off
+    the frame the feet crossed a cell edge, and `BuildCamera`'s `sRampPitch` eased it with per-frame factors
+    (0.28 in / 0.12 out, frame-rate dependent). A 45° stair swung the whole view by 45° in ~0.1 s, with single-frame
+    pitch jumps up to 0.22 rad (~13°).
+  - `Clearance()` tested the raw view ray against the ramp/stairs behind; while the eased pitch was still catching up
+    (or on the flat just off a ramp) the ray grazed the ground behind and the boom shortened (0.78 → 0.65 and lower),
+    or `BestBoomPitch` lifted the camera — read as the camera blocking on every step onto/off a ramp.
+  - `sEyeZSmooth` was also per-frame (0.42 up / 0.16 down), so the eye lagged focus and caught up in steps.
+- **Fix** (`Source/3D/frame3d.cpp`):
+  - New `GroundSurfaceNear()`: the ground surface (a gradient ramp's height field or a solid lid) nearest to a
+    reference height in one column, within a range; used to follow one walkable layer along the boom.
+  - New `BoomGroundRise()`: samples the ground along the whole boom behind the character (6 samples, least-squares
+    fit) — the slope now fades in and out over the boom length, so a ramp/stair edge no longer steps the pitch. It also
+    returns `clearNeed`, the smallest downward tilt that keeps a level ray from the focus above the ground samples
+    with the `kCameraVerticalRadius` margin.
+  - `BuildCamera`: ramp pitch = `clamp(-atan(rise), ±kCameraRampPitchMax 0.50)` raised to the clearance tilt when that
+    needs more (up to `kCameraRampClearMax` 0.70, measured against the whole view pitch), eased time-based
+    (`kCameraRampTauIn` 0.06 s / `kCameraRampTauOut` 0.16 s). `RampGradientAt()` removed.
+  - New `BoomTerrainLift()`: samples the ground along the drawn ray, tracking the feet layer, and returns the vertical
+    lift the eye needs at the far end so the boom clears the ground behind. `Clearance()` now tests the lifted ray and
+    returns the lift; the eye adds it un-eased, so the boom cannot collapse on a ramp or stair landing. `sEyeZSmooth`
+    is time-based (0.03 s up / 0.10 s down) on the base eye height; the floor limit stays `feet + 0.06`.
+- **Measured** in a hidden bil run (API 4599, 144 fps, `REG2_3D_CAMDBG=2`, per-frame differences):
+  - 7° sloped street (x55..62, y94..97): up pitch -0.060 → +0.067, max dPitch 0.0049 rad, max dEyeZ 0.006, boom
+    0.78 constant; down pitch -0.186..-0.137, max dPitch 0.0092, boom 0.78 constant, lift ~0.
+  - 26° stairs (136,26-27): up max dPitch 0.0113, boom 0.78 constant; down max dPitch 0.0198, boom 0.78 on the ramp
+    (0.42 at the start = a real wall behind), lift ~0.
+  - 45° stair (163,25): up max dPitch 0.0196 (pitch -0.060 → +0.440), boom 0.78 constant; down max dPitch 0.0196
+    (pitch -0.060 → -0.560), boom 0.78 constant; a per-frame eye-Z simulation matched the logged eye to 0.001 cell —
+    the terrain lift is a safety net and is ~0 here. Before: single-frame pitch jump 0.22 rad and boom dips to 0.65.
+  - `wil` 8-cell 7° ramp (25.5,37.5, dist 1.575): boom 1.575 both ways (1.38..1.57 uphill at a wall), pitch +0.064
+    uphill / -0.183 downhill, max dPitch 0.0001. `wil` alley wall regression (156.3,140.8, dist 2, yaw 0/90/180/270):
+    0.990 / 0.990 / 1.903 / 1.991 — walls still shorten the boom.
+  - Modified view pitch on the 45° descent (pitch -0.3 / +0.2): boom 0.78 constant, max dPitch 0.020.
+  - FPS 143–146 throughout.

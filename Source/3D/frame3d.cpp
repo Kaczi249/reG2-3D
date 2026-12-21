@@ -187,6 +187,14 @@ const float kCameraLiftIn = 0.06f;  // seconds, the pitch offset growing (someth
 const float kCameraLiftOut = 0.24f; // seconds, easing back to the player's own pitch
 const float kCameraBoomIn = 0.05f;  // seconds, the boom shortening
 const float kCameraBoomOut = 0.30f; // seconds, the boom growing back
+// The camera's pitch follows the ground the boom stands over (see BoomGroundRise): sampled along the whole boom and
+// eased time-based, so a ramp or stair edge eases the pitch in and out instead of snapping it at a cell boundary.
+// The follow is capped below the steepest 45-degree stair; a ramp or stair landing behind that still needs more tilt
+// to clear it may go up to kCameraRampClearMax, and the boom's terrain lift (BoomTerrainLift) takes up anything left.
+const float kCameraRampPitchMax = 0.50f;
+const float kCameraRampClearMax = 0.70f;
+const float kCameraRampTauIn = 0.06f;  // seconds, the slope growing under the boom
+const float kCameraRampTauOut = 0.16f; // seconds, easing back to flat once the boom is off the ramp
 float sCameraDistanceNow = kCameraDistance;
 
 float sYaw;
@@ -1718,18 +1726,183 @@ void BuildCameraBasis(float yaw, float pitch, PortPass3D::Camera* pCamera)
     pCamera->mUp = up;
 }
 
+// The ground surface nearest to zRef in one column, within range: a gradient ramp's own height field or the top of a
+// solid block (its lid). The camera walks this along its boom to follow ramps, stairs and sloped streets instead of
+// treating the ground behind the player as an obstacle. Picking the surface nearest the previous sample follows one
+// walkable layer and ignores decks above or floors below it.
+bool GroundSurfaceNear(float wx, float wy, float zRef, float range, float* pHeight)
+{
+    const int x = static_cast<int>(floorf(wx));
+    const int y = static_cast<int>(floorf(wy));
+    const int zLo = static_cast<int>(floorf(zRef - range));
+    const int zHi = static_cast<int>(floorf(zRef + range));
+    bool found = false;
+    float best = 0.0f;
+    float bestGap = 0.0f;
+    for (int z = zHi; z >= zLo; z--)
+    {
+        const gmp_block_info* pBlock = BlockOrNull(x, y, z);
+        if (!pBlock)
+        {
+            continue;
+        }
+        float surface;
+        if (IS_GRADIENT_SLOPE(pBlock->mSlopeType) && !IS_AIR_TYPE(pBlock->mSlopeType))
+        {
+            surface = GradientHeight(pBlock, x, y, z, wx, wy);
+        }
+        else if (IsSolidBlock(pBlock))
+        {
+            surface = static_cast<float>(z + 1);
+        }
+        else
+        {
+            continue;
+        }
+        if (surface < zRef - range || surface > zRef + range)
+        {
+            continue;
+        }
+        const float gap = fabsf(surface - zRef);
+        if (!found || gap < bestGap)
+        {
+            found = true;
+            best = surface;
+            bestGap = gap;
+        }
+    }
+    if (found)
+    {
+        *pHeight = best;
+    }
+    return found;
+}
+
+// The slope of the ground along the boom behind the character, sampled from the player's feet out to the boom's
+// length and least-squares fitted: height rise per cell of ground along the boom. Sampling the whole boom instead of
+// only the block under the feet makes the slope fade in and out over the boom length when the boom crosses a ramp or
+// stair edge, so the camera pitch follows the ground smoothly rather than stepping at the cell boundary. Also returns
+// the smallest downward tilt (as a tangent) that keeps a level ray from the focus above every sample with margin, so
+// the caller can pitch the boom just enough to clear a ramp or a stair landing behind the player.
+bool BoomGroundRise(const PortPass3D::Vec3& focus, float yaw, float wanted, float* pRise, float* pClearNeed)
+{
+    if (wanted <= 0.05f)
+    {
+        return false;
+    }
+    const float bx = -sinf(yaw), by = -cosf(yaw);
+    const float feet = focus.mZ - kFocusHeight;
+    const float margin = kCameraVerticalRadius + 0.06f;
+    float tSum = 0.0f, hSum = 0.0f, ttSum = 0.0f, thSum = 0.0f;
+    int count = 0;
+    float need = 0.0f;
+    float hPrev = feet, tPrev = 0.0f;
+    const int samples = 6;
+    for (int i = 1; i <= samples; i++)
+    {
+        const float t = wanted * static_cast<float>(i) / static_cast<float>(samples);
+        const float wx = focus.mX + bx * t;
+        const float wy = focus.mY + by * t;
+        const float range = (t - tPrev) * 1.2f + 0.35f;
+        float h;
+        if (!GroundSurfaceNear(wx, wy, hPrev, range, &h))
+        {
+            break;
+        }
+        hPrev = h;
+        tPrev = t;
+        tSum += t;
+        hSum += h;
+        ttSum += t * t;
+        thSum += t * h;
+        count++;
+        const float sampleNeed = (h + margin - focus.mZ) / t;
+        if (sampleNeed > need)
+        {
+            need = sampleNeed;
+        }
+    }
+    if (count < 2)
+    {
+        return false;
+    }
+    const float denom = static_cast<float>(count) * ttSum - tSum * tSum;
+    if (denom < 1e-5f)
+    {
+        return false;
+    }
+    float rise = (static_cast<float>(count) * thSum - tSum * hSum) / denom;
+    rise = ClampTo(rise, -1.1f, 1.1f);
+    *pRise = rise;
+    if (pClearNeed)
+    {
+        *pClearNeed = need;
+    }
+    return true;
+}
+
+// How far the camera eye must rise so the boom clears the ground along its length: the boom is sampled against the
+// ground surface near the feet, and the lift at the far end (scaled by the sample fraction along the boom) is the
+// largest one any sample needs. Clearance() tests the lifted ray, so a ramp or stair behind the player lifts the
+// camera smoothly instead of reading as an obstacle and collapsing the boom.
+float BoomTerrainLift(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, float wanted)
+{
+    const float fwdH = sqrtf(fwd.mX * fwd.mX + fwd.mY * fwd.mY);
+    if (fwdH < 1e-3f || wanted <= 0.05f)
+    {
+        return 0.0f;
+    }
+    const float feet = focus.mZ - kFocusHeight;
+    const float margin = kCameraVerticalRadius + 0.10f;
+    const float dirX = -fwd.mX / fwdH, dirY = -fwd.mY / fwdH;
+    float hPrev = feet, tPrev = 0.0f;
+    float lift = 0.0f;
+    const int samples = 6;
+    for (int i = 1; i <= samples; i++)
+    {
+        const float t = wanted * static_cast<float>(i) / static_cast<float>(samples);
+        const float dist = t * fwdH;
+        const float wx = focus.mX + dirX * dist;
+        const float wy = focus.mY + dirY * dist;
+        const float range = (t - tPrev) * fwdH * 1.2f + 0.35f;
+        float h;
+        if (!GroundSurfaceNear(wx, wy, hPrev, range, &h))
+        {
+            break;
+        }
+        hPrev = h;
+        tPrev = t;
+        const float rayZ = focus.mZ - fwd.mZ * t;
+        const float frac = t / wanted;
+        const float need = (h + margin - rayZ) / frac;
+        if (need > lift)
+        {
+            lift = need;
+        }
+    }
+    return ClampTo(lift, 0.0f, 2.0f);
+}
+
 // How far the camera may sit from the character before the level gets in the way: the ray back along the view is
 // walked in fine steps with the eye's own small ellipsoid, and the first touch ends it. The answer is never longer
 // than the requested distance and may be very short (the camera then sits right behind the character's shoulder);
-// it never crosses the wall and never gets pushed out past one.
-float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, float wanted)
+// it never crosses the wall and never gets pushed out past one. The ray is lifted over the walkable ground along the
+// boom (see BoomTerrainLift) so a ramp or stair behind the player does not shorten it.
+float Clearance(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd, float wanted, float* pLift = nullptr)
 {
+    const float lift = BoomTerrainLift(focus, fwd, wanted);
+    if (pLift)
+    {
+        *pLift = lift;
+    }
     float allowed = 0.02f;
     const int steps = static_cast<int>(ceilf(wanted / kCameraStep));
     for (int i = 1; i <= steps; i++)
     {
         const float t = i == steps ? wanted : static_cast<float>(i) * kCameraStep;
-        const PortPass3D::Vec3 p = {focus.mX - fwd.mX * t, focus.mY - fwd.mY * t, focus.mZ - fwd.mZ * t};
+        const float f = wanted > 0.0f ? t / wanted : 0.0f;
+        const PortPass3D::Vec3 p = {focus.mX - fwd.mX * t, focus.mY - fwd.mY * t,
+                                    focus.mZ - fwd.mZ * t + lift * f};
         if (CameraBlocked(p, kCameraWallRadius, kCameraVerticalRadius))
         {
             break;
@@ -1874,34 +2047,6 @@ float BestBoomYaw(const PortPass3D::Vec3& focus, float yaw, float pitch, float w
     // Nothing reaches the length kept: only take the turn when it buys a real gain, so a wall straight ahead does
     // not swing the camera about for a few centimetres.
     return fallbackClear > here + 0.20f ? fallbackYaw : 0.0f;
-}
-
-// How steeply the ramp under the feet rises: cells of height per cell of ground, along +x and +y. Flat ground, a
-// partial block and anything that is not a gradient ramp return false, leaving the camera on the player's pitch.
-bool RampGradientAt(const PortPass3D::Vec3& focus, float* pGradX, float* pGradY)
-{
-    const float feet = focus.mZ - kFocusHeight;
-    const int x = static_cast<int>(floorf(focus.mX));
-    const int y = static_cast<int>(floorf(focus.mY));
-    for (int back = 0; back <= 1; back++)
-    {
-        const int z = static_cast<int>(floorf(feet)) - back;
-        const gmp_block_info* pBlock = BlockOrNull(x, y, z);
-        if (!pBlock || !IS_GRADIENT_SLOPE(pBlock->mSlopeType) || IS_AIR_TYPE(pBlock->mSlopeType))
-        {
-            continue;
-        }
-        const float surface = GradientHeight(pBlock, x, y, z, focus.mX, focus.mY);
-        if (surface < feet - 0.35f || surface > feet + 0.35f)
-        {
-            continue;
-        }
-        const float step = 0.25f;
-        *pGradX = (GradientHeight(pBlock, x, y, z, focus.mX + step, focus.mY) - surface) / step;
-        *pGradY = (GradientHeight(pBlock, x, y, z, focus.mX, focus.mY + step) - surface) / step;
-        return true;
-    }
-    return false;
 }
 
 // The surface height under one point, near a reference height: a gradient ramp's own height field, or the lid of a
@@ -2157,26 +2302,39 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     float pitch = sViewPitch + (sInTank ? kTankPitch : 0.0f);
     const float wanted = sDistance * sDistanceScale;
     float distance = wanted;
+    float cameraLift = 0.0f;
     float yawUsed = viewYaw;
     if (!sTopDownAudit && !getenv("REG2_3D_NOCAMCOLLIDE"))
     {
-        // On a ramp the boom tilts with it. A boom kept level (or still tilted down) behind a car driving down a
-        // 45-degree ramp runs into the ramp surface half a cell back, Clearance() reports that as an obstacle and
-        // pulls the eye into the car. Pitching the boom by the ramp's own gradient keeps the eye the same height
-        // above the surface all the way back, so the camera follows the slope instead of collapsing.
-        float gradX = 0.0f, gradY = 0.0f;
+        // The boom tilts with the ground it stands over (a ramp, a stair, a sloped street), so the camera follows
+        // the slope and the eye stays above the surface all the way back. The slope is sampled along the whole boom
+        // (BoomGroundRise), so a ramp or stair edge fades the pitch in and out over the boom length instead of
+        // snapping it the frame the feet enter the ramp block; the ease is time-based so the same at any frame rate.
+        // The follow is capped, but a ramp or stair landing behind may ask for more tilt to clear it; the boom's
+        // terrain lift (BoomTerrainLift) covers anything still left.
         float rampPitch = 0.0f;
-        if (RampGradientAt(focus, &gradX, &gradY))
+        float rise = 0.0f;
+        float clearNeed = 0.0f;
+        if (BoomGroundRise(focus, viewYaw, wanted, &rise, &clearNeed))
         {
-            rampPitch = atanf(gradX * sinf(viewYaw) + gradY * cosf(viewYaw));
-            rampPitch = rampPitch > 1.2f ? 1.2f : (rampPitch < -1.2f ? -1.2f : rampPitch);
+            rampPitch = ClampTo(-atanf(rise), -kCameraRampPitchMax, kCameraRampPitchMax);
+            if (clearNeed > 0.0f)
+            {
+                // The clearance limit is on the whole view pitch (the player's own pitch plus the ramp's): the boom
+                // runs along the view, so it must end at or below -atan(clearNeed) to clear the ground behind.
+                const float clearRamp = -atanf(clearNeed) - pitch;
+                if (clearRamp < rampPitch)
+                {
+                    rampPitch = clearRamp;
+                }
+            }
+            rampPitch = ClampTo(rampPitch, -kCameraRampClearMax, kCameraRampPitchMax);
         }
         static float sRampPitch;
-        // Slower on the way in and out than the old snap: entering a ramp now tilts the boom over a few frames
-        // instead of in two, and leaving it eases back rather than dropping the pitch at once.
-        const float rate = fabsf(rampPitch) > fabsf(sRampPitch) ? 0.28f : 0.12f;
-        sRampPitch += (rampPitch - sRampPitch) * rate;
-        if (fabsf(sRampPitch) < 0.002f)
+        const float rampTau = fabsf(rampPitch) > fabsf(sRampPitch) ? kCameraRampTauIn : kCameraRampTauOut;
+        const float rampK = 1.0f - expf(-sWalkDt / rampTau);
+        sRampPitch += (rampPitch - sRampPitch) * rampK;
+        if (fabsf(sRampPitch) < 0.0004f)
         {
             sRampPitch = 0.0f;
         }
@@ -2228,8 +2386,9 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
             pitch = -1.50f;
         }
         // Measured at the yaw and pitch actually drawn (the eased offsets may still be on their way in), so the eye
-        // never sits inside the level however quickly an obstruction arrives.
-        distance = Clearance(focus, CameraForward(yawUsed, pitch), wanted);
+        // never sits inside the level however quickly an obstruction arrives. The clearance also returns how far the
+        // boom had to be lifted over the ground behind (zero on flat ground and gentle slopes).
+        distance = Clearance(focus, CameraForward(yawUsed, pitch), wanted, &cameraLift);
     }
     else
     {
@@ -2267,35 +2426,36 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     const PortPass3D::Vec3 fwd = pCamera->mFwd;
     float eyeX = focus.mX - fwd.mX * distance;
     float eyeY = focus.mY - fwd.mY * distance;
-    float eyeZ = focus.mZ - fwd.mZ * distance;
+    const float baseEyeZ = focus.mZ - fwd.mZ * distance;
     // The floor is already part of the clearance sphere; this only guards the top-down audit camera and a rounding
     // edge, and it is small enough not to lift the eye into a ceiling or off the line when the camera is squeezed in.
     const float feet = focus.mZ - kFocusHeight;
     const float floorZ = feet + 0.06f;
-    if (eyeZ < floorZ)
-    {
-        eyeZ = floorZ;
-    }
     // Driveways, kerbs and ramps step the character's z by a whole block edge in one frame. The spring arm follows
-    // exactly on the ground, but the eye height is eased: rising faster than falling, so going up a ramp never lets
-    // the camera sink into it, while cresting and coming down does not drop the picture by a step.
+    // exactly on the ground, but the eye height is eased (time-based, so the same at any frame rate): rising faster
+    // than falling, so going up a ramp never lets the camera sink into it, while cresting and coming down does not
+    // drop the picture by a step. The terrain lift goes on top un-eased, so the eye cannot lag under the ground the
+    // boom was just cleared against.
     static float sEyeZSmooth;
     static bool sEyeZReady;
-    if (!sEyeZReady || fabsf(eyeZ - sEyeZSmooth) > 2.5f)
+    if (!sEyeZReady || fabsf(baseEyeZ - sEyeZSmooth) > 2.5f)
     {
-        sEyeZSmooth = eyeZ;
+        sEyeZSmooth = baseEyeZ;
         sEyeZReady = true;
     }
     else
     {
-        const float rate = eyeZ > sEyeZSmooth ? 0.42f : 0.16f;
-        sEyeZSmooth += (eyeZ - sEyeZSmooth) * rate;
-        if (sEyeZSmooth < floorZ)
-        {
-            sEyeZSmooth = floorZ;
-        }
+        const float tau = baseEyeZ > sEyeZSmooth ? 0.03f : 0.10f;
+        const float kEye = 1.0f - expf(-sWalkDt / tau);
+        sEyeZSmooth += (baseEyeZ - sEyeZSmooth) * kEye;
     }
-    pCamera->mEye = {eyeX, eyeY, sEyeZSmooth};
+    const float liftFrac = wanted > 0.0f ? distance / wanted : 0.0f;
+    float eyeZ = sEyeZSmooth + cameraLift * liftFrac;
+    if (eyeZ < floorZ)
+    {
+        eyeZ = floorZ;
+    }
+    pCamera->mEye = {eyeX, eyeY, eyeZ};
     pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f);
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
