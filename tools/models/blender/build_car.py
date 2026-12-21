@@ -1094,23 +1094,28 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
 
     level_ys = [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw_level)) for raw_level in extra_levels]
 
-    def safe_y(y):
+    def safe_y(y, step):
         # Every station must keep the same number of section points (the loft stitches rings point-for-point).
-        # A curve sample that lands on an extra band level is nudged a hair instead of being dropped.
+        # A curve sample that lands on an extra band level is moved to the middle of the gap beside it instead of
+        # dropped. The old nudge (`y += h * 0.006`) left a 1 mm band between the sample and the level, and a 1 mm
+        # wide cell between two stations 8 cm apart is a needle triangle in every station pair of the loft (284 of
+        # the 363 `--slivers` needles of car_000 were these, turn 474).
         for lv in level_ys:
-            if abs(y - lv) < h * 0.004:
-                y += h * 0.006
+            if abs(y - lv) < step * 0.42:
+                y = lv + (step * 0.5 if y >= lv else -step * 0.5)
         return max(y_bottom + h * 0.002, min(y_top - h * 0.002, y))
 
     right = [(bottom_w, y_bottom, -1)]
+    arc_step = (shoulder - y_bottom) / arc
     for i in range(1, arc + 1):
-        y = y_bottom + (shoulder - y_bottom) * i / arc
-        y = safe_y(y)
+        y = y_bottom + arc_step * i
+        y = safe_y(y, arc_step)
         right.append((flank_x(y), y, -1))
     upper_steps = max(3, arc if barrel else 4)
+    upper_step = (y_top - shoulder) / upper_steps
     for i in range(1, upper_steps + 1):
-        y = shoulder + (y_top - shoulder) * i / upper_steps
-        y = safe_y(y)
+        y = shoulder + upper_step * i
+        y = safe_y(y, upper_step)
         right.append((flank_x(y), y, -1))
     for j, y in enumerate(level_ys):
         right.append((flank_x(y), y, j))
@@ -1178,21 +1183,25 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
 
     level_ys = [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw)) for raw in extra_levels]
 
-    def safe_y(y):
+    def safe_y(y, step):
+        # As in rounded_section: a curve sample that lands on a band level is moved to the middle of the gap beside
+        # it instead of being nudged h * 0.006 away, which left a 1 mm pair in every station (`--slivers`, turn 474).
         for lv in level_ys:
-            if abs(y - lv) < h * 0.004:
-                y += h * 0.006
+            if abs(y - lv) < step * 0.42:
+                y = lv + (step * 0.5 if y >= lv else -step * 0.5)
         return max(y_bottom + h * 0.002, min(y_top - h * 0.002, y))
 
     right = [(half_base, y_bottom, -1)]
     steps = max(3, int(arc))
     wall_steps = max(2, steps // 2)
+    wall_step = (y_rail - y_bottom) / float(wall_steps)
     for i in range(1, wall_steps + 1):
-        y = safe_y(y_bottom + (y_rail - y_bottom) * i / float(wall_steps))
+        y = safe_y(y_bottom + wall_step * i, wall_step)
         right.append((flank_x(y), y, -1))
     rail_steps = max(2, steps - wall_steps)
+    rail_step = radius / float(rail_steps)
     for i in range(1, rail_steps + 1):
-        y = safe_y(y_rail + radius * i / float(rail_steps))
+        y = safe_y(y_rail + rail_step * i, rail_step)
         right.append((flank_x(y), y, -1))
     for j, y in enumerate(level_ys):
         right.append((flank_x(y), y, j))
@@ -1360,6 +1369,36 @@ def add_flat_glass_pane(x0, x1, y0, y1, z, radius, material, outward=1.0):
     add_glass_panel(grid, material, (0.0, 0.0, outward))
 
 
+def thin_shares(shares, gap):
+    """Drops near-duplicate columns of a pane: the wall's own vertices, the fixed shares and the clamped values can
+    land 0.1 mm apart (two columns that close gave a zero-width cell across the whole pane — a needle in every row,
+    half of the Stinger's 1000 `--slivers` needles, turn 474). The last value (the pane's outer edge) is kept."""
+    out = []
+    for f in shares:
+        if not out or f - out[-1] >= gap:
+            out.append(f)
+        elif abs(f - 1.0) < 1e-9:
+            out[-1] = f
+    return out
+
+
+def thin_z_rows(zs, gap, keep=()):
+    """Drops rows of a pane that sit within `gap` of the previous kept row: the fixed edge shares and the body's own
+    stations can land on each other (a 0.4 m screen with the share 0.985 and its last station 0.3 mm apart, or two
+    stations of a door cut 0.9 mm apart). A row that thin is a needle in every column pair of the pane (`--slivers`).
+    A value in `keep` (a station) wins over a share."""
+    out = []
+    for z in zs:
+        if not out:
+            out.append(z)
+            continue
+        if z - out[-1] >= gap:
+            out.append(z)
+        elif any(abs(z - k) < 1e-9 for k in keep) and not any(abs(out[-1] - k) < 1e-9 for k in keep):
+            out[-1] = z
+    return out
+
+
 def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, side, material):
     """A side window: a plain pane let into the body's own wall — a frame strip `margin` at both ends of the band
     (z0..z1) and the rows at the sill, the middle and the top of the band (y0..y1), following the wall's own
@@ -1371,11 +1410,13 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
     if zb - za < 0.01:
         return
     zs = sorted(set([za, zb] + [st[0] for st in stations if za + 1e-4 < st[0] < zb - 1e-4]))
+    zs = thin_z_rows(zs, 0.0012, [st[0] for st in stations]) if len(zs) > 2 else zs
     # The rows sit on the wall's own vertices inside the band (plus the two edges), taken from the section at the
     # pane's middle so every column has the same row count: a straight chord across a curved wall dips inside the
     # body, so the pane has to follow the section it is let into.
     pts_c = wall_polyline(stations, section_of, (za + zb) * 0.5)
     ys = sorted(set([y0, y1] + [min(max(q[1], y0), y1) for q in pts_c if y0 < q[1] < y1]))
+    ys = thin_z_rows(ys, 0.0008, ())
     # The top line of the body's own stations at z (the section's own `top`), and how far the band's top sits below
     # the tallest of them (the roof rail's painted margin). See the note at `top_here` below.
     tops = sorted((float(st[0]), float(st[3])) for st in stations)
@@ -1457,6 +1498,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     zs = sorted(set([z0 + span * t for t in (0.0, 0.015, 0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58,
                                              0.69, 0.78, 0.86, 0.92, 0.96, 0.985, 1.0)]
                     + [st[0] for st in stations if z0 + 1e-6 < st[0] < z1 - 1e-6]))
+    zs = thin_z_rows(zs, 0.0012, [st[0] for st in stations])
 
     def edge_of(pts):
         return max(q[0] for q in pts) if wide else pts[-2][0]
@@ -1474,7 +1516,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         # over the paint (the beetle's rear screen went from 267 to 512 crossings, turn 404). The Stinger's and the
         # Schmidt's canopy passes `wall_columns` instead: its half-cylinder arch turns fast enough that a fifth of
         # it as a chord dipped under the dome (183 -> 0 crossings there).
-        shares = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+        shares = thin_shares([0.0, 0.2, 0.4, 0.6, 0.8, 1.0], 0.004)
     else:
         col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else {0.34, 0.67, 1.0}
         for z in zs:
@@ -1483,7 +1525,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
             # is narrower there than the planned width says.
             allow = max(1e-4, min(allow_at(z), edge_of(pts)))
             col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
-        shares = sorted(min(1.0, f) for f in col_shares)
+        shares = thin_shares(sorted(min(1.0, f) for f in col_shares), 0.004)
     grid = []
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
@@ -1572,7 +1614,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             for q in wall_polyline(stations, section_of, z):
                 if x_in + 1e-4 < q[0] < x_out - 1e-4:
                     share_set.add(clamp((q[0] - x_in) / w, 0.0, 1.0))
-    share_list = sorted(share_set)
+    share_list = thin_shares(sorted(share_set), 0.004)
     grid = []
     for z, x_in, x_out in rows:
         pts = wall_polyline(stations, section_of, z)
@@ -3629,19 +3671,17 @@ def add_flank_drum(flank, side, z0, z1, y, radius, depth, material, steps=6, seg
             mid = math.asin(tm)
             quad(cols[i][k], cols[i + 1][k], cols[i + 1][k + 1], cols[i][k + 1], material,
                  (side * math.cos(mid), math.sin(mid), 0.0))
-    # End caps as a strip between the wall's own polyline and the arc: the flat back follows the wall instead of a
-    # chord across it.
+    # End caps: one strip from the wall's own polyline (it follows the wall instead of a chord across it) out to the
+    # arc. `clear`: the body's wall is triangulated while `flank` reads the loft's own sections, which differs from
+    # those triangles by a fraction of a millimetre — a back edge laid exactly on the sections sat just inside them
+    # at the ramp (turn 407) — and the inner edge stands `clear * 0.4` proud for the same reason at the drum's end
+    # plane: laid exactly on the flank it landed on the paint's interpolated plane at that z and cut it by a
+    # fraction of a millimetre (car_chrome/car_paint on the Truck Cab's fuel tank, turn 474). One strip and not a
+    # cap plus a `clear`-wide skirt: the skirt was a 0.5 mm wide quad in every row pair, a needle each.
     for z, col, outward in ((zs[0], cols[0], -1.0), (zs[-1], cols[-1], 1.0)):
-        # `clear`: the body's wall is triangulated (a twisted quad is split along its diagonal) while `flank` reads
-        # the bilinear patch, which differs from those triangles by a fraction of a millimetre — a back edge laid
-        # exactly on the bilinear patch sat just inside the triangles at the ramp (turn 407).
-        back = [(side * (flank(z, yy) + clear), yy, z) for yy in ys]
+        foot = [(side * (flank(z, yy) + clear * 0.4), yy, z) for yy in ys]
         for k in range(len(ys) - 1):
-            quad(back[k], col[k], col[k + 1], back[k + 1], material, (0.0, 0.0, outward))
-        # the skirt from the back column down to the wall itself, so the drum closes on the body
-        foot = [(side * flank(z, yy), yy, z) for yy in ys]
-        for k in range(len(ys) - 1):
-            quad(foot[k], foot[k + 1], back[k + 1], back[k], material, (0.0, 0.0, outward))
+            quad(foot[k], col[k], col[k + 1], foot[k + 1], material, (0.0, 0.0, outward))
 
 
 def add_door_handles(flank, y, material=TRIM, door_offset=0.0, wall_top=None):

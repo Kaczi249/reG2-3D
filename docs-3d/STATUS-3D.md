@@ -16387,3 +16387,36 @@ and the bottom within 1–2 rows except where the two grips were deliberately ca
 tall (was 18.8), 5.5 cm wide. In the game (hidden runs `t472a` aim / `t472c` carry, `REG2_3D_TESTWEAPONMODEL=8`,
 `REG2_3D_TESTWEAPON=2`): both hands hold it — right on the grip, left on the fore grip — the muzzle on the
 crosshair; `release/release-linux/assets/models/weapons/wpn_8.glb` md5-equal to the source.
+
+## Turn 474 — the car models' needle triangles cut by a third (glass panes and section bands); triangles −15 344
+
+`python3 tools/audit/audit_car_models.py --slivers` (needle triangles: area / longest edge² < 0.02) had never
+been worked on since it was added as a baseline in turn 236: **37 865 needles** across the 83 models, most of them in
+the glass panes and in one-millimetre bands of the loft sections. Three causes, all in
+`tools/models/blender/build_car.py`:
+
+- **A band level and a curve sample a millimetre apart in every section** (`rounded_section` and
+  `greenhouse_section`'s `safe_y`): a curve sample that landed within `h * 0.004` of an extra band level was nudged
+  `y += h * 0.006` (≈1 mm), so every station carried a 1 mm wide pair of points and every station pair of the loft a
+  needle (284 of car_000's 363 `car_paint` needles). `safe_y(y, step)` now moves the sample to the middle of the gap
+  beside its level (`lv ± step * 0.5`, when within `step * 0.42`), keeping the section's point count (the loft
+  stitches rings point-for-point) and a `step / 2` gap.
+- **Near-duplicate rows and columns of a pane** (`thin_z_rows`, `thin_shares`): the fixed shares of a screen
+  (`0.985`, `1.0`) and the body's own stations could land 0.2–1.2 mm apart, and the wall's vertices plus the fixed
+  shares of an arch (`wide=True`) 0.1 mm apart — a zero-width cell across the whole pane. `add_screen_glass_panel`,
+  `add_side_glass_panel` (rows and columns) and `add_canopy_glass_panel` now thin their row list (`0.0012`, a station
+  wins over a share) and their share list (`0.004`). This is also where the triangle count went: **568 418 →
+  553 074** (−15 344, −2.7 %).
+- **The flank drum's end cap skirt** (`add_flank_drum`): the cap was a strip from `flank + clear` to the arc plus a
+  separate `clear` (0.5 mm) wide skirt down to the wall — a needle in every row pair, and its inner edge laid exactly
+  on the flank landed on the paint's interpolated plane at the drum's own end z and cut it by a fraction of a
+  millimetre (`car_chrome/car_paint` 2 pairs on car_064 Truck Cab SX once the section samples moved). One strip from
+  `flank + clear * 0.4` out to the arc replaces both.
+
+Measured on the rebuilt fleet (83 `.glb`, 80 changed): `--slivers` **37 865 → 23 506** (−37.9 %); the worst cars fell
+from car_036 2 469 → 899, car_046 1 266 → 147, car_018 559 → 280, car_000 497 → 304; only car_076 is 4 needles
+worse (84 → 88). `--intersect` 0 pairs on every car, `--doors` empty, overhangs 0/83, `carcheck.py` 83 cars 0 flagged,
+`--symmetry` 1476 / 511 173 (0.29 %, was 1469 / 521 559 = 0.28 % — the two changed cars are 011 glass +6 and 034
+paint +3), `test_build_car.py` OK on 000/011/036/046/064/068. What is left is the loft's own station spacing: cells
+5–7 mm long across a 0.22 m wide lid (the door-cut and arch stations) and the lofts of the long bodies (032/033/063/
+064/072, 550–730 needles each).

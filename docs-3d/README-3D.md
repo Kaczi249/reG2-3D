@@ -2988,6 +2988,14 @@ line reaches the panel's top as a sheet laid on the paint (the Schmidt's canopy 
 its sheet starts at the belt). The rail cars' coupler stubs and the trailers' drawbars stand 55 mm out of the end
 plane (inside the audit's `END_MARGIN = 0.060`), so the audit's overhang list is empty (0/83).
 
+Needle triangles (turn 474): a section's curve sample that lands near an extra band level is moved to the middle of
+the gap beside it (`safe_y(y, step)` in `rounded_section` and `greenhouse_section`) instead of being nudged 1 mm away;
+a pane's row and column lists are thinned of near-duplicates (`thin_z_rows`, `thin_shares` in
+`add_screen_glass_panel`, `add_side_glass_panel`, `add_canopy_glass_panel` — a station wins over a fixed share); and
+the flank drum's end cap (`add_flank_drum`) is one strip from `flank + 0.4·clear` out to the arc instead of a cap
+plus a 0.5 mm skirt. `--slivers` 37 865 → 23 506 on the 83 models; what is left is the loft's station spacing (short
+cells across a wide lid on the long bodies).
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

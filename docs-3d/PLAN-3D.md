@@ -880,3 +880,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   tank-coloured flank band, Ø3.8 mm gas pipe + valve block on the top rail, straight diagonal hose on the right
   flank (col 46 row 5 → col 31 row 24), trigger guard cols 48..56 and the slanted rear grip carried to z +22.5 mm;
   no pilot flame; 422 → 674 tris, 7 → 6 materials (all used); silhouette within 1–2 mm of the icon per column.
+- 474: car model needle triangles cut 37 865 → 23 506 (−37.9 %): `safe_y(y, step)` in `rounded_section` /
+  `greenhouse_section` moves a curve sample to the middle of the gap beside a band level (was a 1 mm pair per station),
+  `thin_z_rows` / `thin_shares` drop near-duplicate pane rows and columns (triangles 568 418 → 553 074), and
+  `add_flank_drum`'s end cap is one strip from `flank + 0.4·clear` to the arc instead of a cap plus a 0.5 mm skirt.
