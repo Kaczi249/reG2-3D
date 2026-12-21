@@ -103,6 +103,12 @@ enum Id
     kRadioOff,
     kMixtapeSource,
     kMixtapeOrder,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp): the steering's dead zone and
+    // curve, the pedals' curve and the preset that sets them
+    kAnalogFeel,
+    kSteerDead,
+    kSteerCurve,
+    kPedalCurve,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -277,6 +283,13 @@ bool RadioOff();
 // 1 SHUFFLE) (mixtape.hpp).
 s32 MixtapeSource();
 s32 MixtapeOrder();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp): the preset (0 ORIGINAL, 1 SMOOTH,
+// 2 SNAPPY, 3 HEAVY, 4 CUSTOM), the steering's dead zone in percent (4..20, even) and its curve in tenths (10..30),
+// the pedals' curve in tenths (10..24).
+s32 AnalogFeel();
+s32 SteerDead();
+s32 SteerCurve();
+s32 PedalCurve();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

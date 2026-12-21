@@ -265,6 +265,12 @@ files.
 - **Lands in:** `port/compat/src/pad.cpp`, `dinput.cpp`, `port_platform.hpp`, `port/src/menu.cpp`, `prompts.cpp`,
   `twin_stick.cpp`, `port/resources/prompts_atlas.py` (+ new prompt art), `_ui.txt`.
 - **Effort:** L (3–4 turns). **Risk:** medium (input code is shared by 2D, 3D and touch).
+- **Status (turn 488): slice 2 started — ANALOGUE FEEL done** on the CONTROLS page: ORIGINAL / SMOOTH / SNAPPY /
+  HEAVY (+ CUSTOM) presets for the steering's dead zone and curve, and the STEER DEAD ZONE, STEER CURVE and PEDAL
+  CURVE numbers (`port_steer_dead`, `port_steer_curve`, `port_pedal_curve`; `Curved()` in `compat/src/pad.cpp`).
+  ORIGINAL is what the port had (25 %, straight), so nothing changes until a preset is picked. **Open:** mapping by
+  function with two buttons and 3 profiles, PUNCH, CAMERA PAN (the right stick panning while LOOK AROUND is held),
+  TURRET AIM, button symbols following the last device with the pad picture, the on-screen keyboard.
 
 #### P2.4 Minimap and map extras
 - **Source:** `src/gta2_radar.c` (1594), `src/gta2_radar_map.c` (309), `docs/re/minimap.md` (452).
@@ -297,6 +303,13 @@ files.
   (new MODS page), new `port/src/mods.cpp`, `port/CMakeLists.txt` (dynlib loading).
 - **Effort:** L (data mods M; API L). **Risk:** medium (loading untrusted code, crash isolation; changes to data
   loading must not break the original file paths).
+- **Decision (turn 488): skipped for now.** A mod made for GTA 2 Recompiled is a shared library built against that
+  port's recompilation host (`src/mods/gta2_mod_api.h`: `guest_base + VA` memory, `call_guest` into the emulated
+  gta2.exe at its disassembly's addresses, the recompiler's `gbh_*` / `Vid_*` renderer interface for renderer mods
+  such as RTX Remix). reG2-3D is the decompiled source compiled natively — no guest addresses, no 32-bit guest
+  pointers, no such renderer interface — so those mods (code or renderer) cannot load here; porting the API would
+  mean defining our own host ABI for new mods only. The portable part is a data-only overlay (a `mods/<folder>/`
+  replacing files under `data/`), which needs no rat API: do that on its own if the user wants data mods.
 
 #### P2.6 RetroArch slang shaders via librashader
 - **Source:** `src/gta2_shaders.c` (433); shader packs in `shader/` (folders or one `.zip`, unpacked once to

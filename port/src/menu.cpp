@@ -513,6 +513,12 @@ s32 Items(Page page, Item* pItems)
             Add(pItems, n, Item{kSetting, PortSettings::kStrafeAnimation, false});
             Add(pItems, n, Item{kSetting, PortSettings::kCrosshair, false});
             Add(pItems, n, Item{kSetting, PortSettings::kVibration, false});
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the
+            // pedals' curve (compat/src/pad.cpp)
+            Add(pItems, n, Item{kSetting, PortSettings::kAnalogFeel, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kSteerDead, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kSteerCurve, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kPedalCurve, false});
 #endif
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kGoTo, kKeyBindingsPage, true});

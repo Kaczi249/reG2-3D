@@ -165,7 +165,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"WEAPON WHEEL", L"WHEEL SLOW MOTION",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE
                                        L"RADIO DIAL", L"RADIO TUNING", L"REMEMBER RADIO STATION", L"TURN RADIO OFF",
-                                       L"MIXTAPE SOURCE", L"MIXTAPE ORDER"};
+                                       L"MIXTAPE SOURCE", L"MIXTAPE ORDER",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
+                                       L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -207,6 +209,17 @@ const wchar_t* const kBlastCloudStyles[] = {L"OFF", L"COLUMN", L"MUSHROOM", L"PL
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tuning styles and MIXTAPE's orders
 const wchar_t* const kRadioStyles[] = {L"KNOB", L"LIST"};
 const wchar_t* const kMixtapeOrders[] = {L"ALBUMS", L"SHUFFLE"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL's presets (the rat port's SMOOTH / SNAPPY / HEAVY numbers,
+// our own ORIGINAL for what the port did before) and the steps the numbers go in
+const wchar_t* const kAnalogFeels[] = {L"ORIGINAL", L"SMOOTH", L"SNAPPY", L"HEAVY", L"CUSTOM"};
+const s32 kFeelDead[] = {25, 10, 8, 12};    // the steering's dead zone, percent of the stick's travel
+const s32 kFeelCurve[] = {10, 16, 12, 20};  // the steering's curve, tenths
+const s32 kSteerDeads[] = {4, 6, 8, 10, 12, 14, 16, 18, 20, 25}; // 25 % is ORIGINAL's (the port's old 8192 of 32767)
+const s32 kNumSteerDeads = static_cast<s32>(sizeof(kSteerDeads) / sizeof(kSteerDeads[0]));
+const s32 kSteerCurves[] = {10, 12, 14, 16, 18, 20, 24, 30};
+const s32 kNumSteerCurves = static_cast<s32>(sizeof(kSteerCurves) / sizeof(kSteerCurves[0]));
+const s32 kPedalCurves[] = {10, 12, 14, 16, 18, 20, 22, 24};
+const s32 kNumPedalCurves = static_cast<s32>(sizeof(kPedalCurves) / sizeof(kPedalCurves[0]));
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
 // In the order of port_aspect_ratio's values (video_port.cpp's FitAspect).
 const wchar_t* const kAspectRatios[] = {L"AUTO", L"4:3", L"16:10", L"16:9", L"21:9"};
@@ -889,6 +902,34 @@ const Translation kTranslations[] = {
     {L"THE TRACKS IN FOLDER ORDER OR SHUFFLED", NULL, "r2_461",
      {L"LES PISTES DANS L'ORDRE DES DOSSIERS OU MÉLANGÉES", L"THE TITEL IN ORDNERREIHENFOLGE ODER GEMISCHT",
       L"I BRANI NELL'ORDINE DELLE CARTELLE O MESCOLATI", L"LAS PISTAS EN ORDEN DE CARPETA O MEZCLADAS"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
+    {L"ANALOGUE FEEL", NULL, "r2_462", {L"SENSIBILITÉ ANALOGIQUE", L"ANALOGGEFÜHL", L"TOCCO ANALOGICO", L"TACTO ANALÓGICO"}},
+    {L"STEER DEAD ZONE", NULL, "r2_463", {L"ZONE MORTE DIRECTION", L"LENK-TOTZONE", L"ZONA MORTA STERZO", L"ZONA MUERTA GIRO"}},
+    {L"STEER CURVE", NULL, "r2_464", {L"COURBE DIRECTION", L"LENKKURVE", L"CURVA STERZO", L"CURVA GIRO"}},
+    {L"PEDAL CURVE", NULL, "r2_465", {L"COURBE PÉDALES", L"PEDALKURVE", L"CURVA PEDALI", L"CURVA PEDALES"}},
+    {L"SMOOTH", NULL, "r2_466", {L"DOUX", L"WEICH", L"MORBIDO", L"SUAVE"}},
+    {L"SNAPPY", NULL, "r2_467", {L"VIF", L"ZACKIG", L"PRONTO", L"RÁPIDO"}},
+    {L"HEAVY", NULL, "r2_468", {L"LOURD", L"SCHWER", L"PESANTE", L"PESADO"}},
+    {L"ANALOGUE PRESET FOR THE STICK AND THE TRIGGERS: ORIGINAL, SMOOTH, SNAPPY OR HEAVY", NULL, "r2_469",
+     {L"PRÉRÉGLAGE ANALOGIQUE DU STICK ET DES GÂCHETTES : ORIGINAL, DOUX, VIF OU LOURD",
+      L"ANALOG-VOREINSTELLUNG FÜR STICK UND TRIGGER: ORIGINAL, WEICH, ZACKIG ODER SCHWER",
+      L"PRESET ANALOGICO DI LEVA E GRILLETTI: ORIGINALE, MORBIDO, PRONTO O PESANTE",
+      L"PREAJUSTE ANALÓGICO DEL PALO Y LOS GATILLOS: ORIGINAL, SUAVE, RÁPIDO O PESADO"}},
+    {L"HOW FAR THE STICK MUST MOVE BEFORE THE CAR STEERS", NULL, "r2_470",
+     {L"DE COMBIEN LE STICK DOIT BOUGER AVANT QUE LA VOITURE TOURNE",
+      L"WIE WEIT DER STICK BEWEGT WERDEN MUSS, BEVOR DAS AUTO LENKT",
+      L"QUANTO DEVE MUOVERSI LA LEVA PRIMA CHE L'AUTO STERZI",
+      L"CUÁNTO DEBE MOVERSE EL PALO ANTES DE QUE EL COCHE GIRE"}},
+    {L"A HIGHER CURVE STEERS GENTLER WITH A SMALL PUSH AND STILL FULL AT THE END", NULL, "r2_471",
+     {L"UNE COURBE PLUS HAUTE DIRIGE PLUS DOUCEMENT SUR UN PETIT MOUVEMENT, PLEIN AU BOUT",
+      L"EINE HÖHERE KURVE LENKT BEI KLEINEM AUSSCHLAG SANFTER, AM ENDE VOLL",
+      L"UNA CURVA PIÙ ALTA STERZA PIÙ DOLCE CON PICCOLI SPOSTAMENTI, PIENO IN FONDO",
+      L"UNA CURVA MAYOR GIRA MÁS SUAVE CON UN PEQUEÑO MOVIMIENTO, LLENO AL FINAL"}},
+    {L"A HIGHER CURVE GIVES LESS GAS FROM A SMALL PUSH OF THE TRIGGER", NULL, "r2_472",
+     {L"UNE COURBE PLUS HAUTE DONNE MOINS DE GAZ SUR UNE PETITE PRESSION DE LA GÂCHETTE",
+      L"EINE HÖHERE KURVE GIBT BEI KLEINEM TRIGGERDRUCK WENIGER GAS",
+      L"UNA CURVA PIÙ ALTA DÀ MENO GAS CON UNA PICCOLA PRESSIONE DEL GRILETTO",
+      L"UNA CURVA MAYOR DA MENOS GAS CON UNA PEQUEÑA PRESIÓN DEL GATILLO"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1138,6 +1179,15 @@ const char* ScreenName(Id id)
             return "port_mixtape_source";
         case kMixtapeOrder:
             return "port_mixtape_shuffle";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp reads the three numbers)
+        case kAnalogFeel:
+            return "port_analog_feel";
+        case kSteerDead:
+            return "port_steer_dead";
+        case kSteerCurve:
+            return "port_steer_curve";
+        case kPedalCurve:
+            return "port_pedal_curve";
         default:
             return "car_headlights";
     }
@@ -1237,6 +1287,20 @@ s32 ScreenDefault(Id id)
     if (id == kRadioDial || id == kRadioOff)
     {
         return 1;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL: the steering as the port had it (25 % dead zone, a
+    // straight curve), the pedals straight too
+    if (id == kSteerDead)
+    {
+        return kFeelDead[0];
+    }
+    if (id == kSteerCurve)
+    {
+        return kFeelCurve[0];
+    }
+    if (id == kPedalCurve)
+    {
+        return kPedalCurves[0];
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
@@ -2104,6 +2168,53 @@ bool WheelSlow()
     return Screen(kWheelSlow) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
+static s32 IndexIn(const s32* pValues, s32 count, s32 value)
+{
+    s32 best = 0;
+    for (s32 i = 0; i < count; i++)
+    {
+        if (pValues[i] == value)
+        {
+            return i;
+        }
+        if (abs(pValues[i] - value) < abs(pValues[best] - value))
+        {
+            best = i;
+        }
+    }
+    return best; // a stored value off the list: the step nearest to it
+}
+
+s32 AnalogFeel()
+{
+    const s32 dead = SteerDead();
+    const s32 curve = SteerCurve();
+    for (s32 i = 0; i < 4; i++)
+    {
+        if (dead == kFeelDead[i] && curve == kFeelCurve[i])
+        {
+            return i;
+        }
+    }
+    return 4; // CUSTOM
+}
+
+s32 SteerDead()
+{
+    return kSteerDeads[IndexIn(kSteerDeads, kNumSteerDeads, Screen(kSteerDead))];
+}
+
+s32 SteerCurve()
+{
+    return kSteerCurves[IndexIn(kSteerCurves, kNumSteerCurves, Screen(kSteerCurve))];
+}
+
+s32 PedalCurve()
+{
+    return kPedalCurves[IndexIn(kPedalCurves, kNumPedalCurves, Screen(kPedalCurve))];
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
 bool RadioDial()
 {
@@ -2363,6 +2474,15 @@ const wchar_t* Help(Id id)
             return L"WHICH FOLDERS IN MEDIA PLAY: EVERY ALBUM OR ONE OF THEM";
         case kMixtapeOrder:
             return L"THE TRACKS IN FOLDER ORDER OR SHUFFLED";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL
+        case kAnalogFeel:
+            return L"ANALOGUE PRESET FOR THE STICK AND THE TRIGGERS: ORIGINAL, SMOOTH, SNAPPY OR HEAVY";
+        case kSteerDead:
+            return L"HOW FAR THE STICK MUST MOVE BEFORE THE CAR STEERS";
+        case kSteerCurve:
+            return L"A HIGHER CURVE STEERS GENTLER WITH A SMALL PUSH AND STILL FULL AT THE END";
+        case kPedalCurve:
+            return L"A HIGHER CURVE GIVES LESS GAS FROM A SMALL PUSH OF THE TRIGGER";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:
@@ -2787,6 +2907,20 @@ void Value(Id id, wchar_t* pOut)
             }
             break;
         }
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL
+        case kAnalogFeel:
+            Format(pOut, kValueLength, L"%ls", Translate(kAnalogFeels[AnalogFeel()]));
+            break;
+        case kSteerDead:
+            swprintf(pOut, L"%d%%", SteerDead());
+            break;
+        case kSteerCurve:
+        case kPedalCurve:
+        {
+            const s32 tenths = id == kSteerCurve ? SteerCurve() : PedalCurve();
+            swprintf(pOut, L"%d.%d", tenths / 10, tenths % 10);
+            break;
+        }
         default:
             Format(pOut, kValueLength, L"%ls", Translate(Screen(id) ? L"ON" : L"OFF"));
             break;
@@ -3053,6 +3187,25 @@ void Change(Id id, s32 delta)
             PortMixtape::SetSource(Wrap(MixtapeSource() + 1 + delta, count) - 1);
             break;
         }
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL: a preset sets the steering's dead zone and curve;
+        // the numbers by hand (a preset they happen to equal shows as that preset, else CUSTOM)
+        case kAnalogFeel:
+        {
+            const s32 cur = AnalogFeel();
+            const s32 next = cur >= 4 ? (delta < 0 ? 3 : 0) : Wrap(cur + delta, 4);
+            gRegistry.Set_Screen_Setting(ScreenName(kSteerDead), kFeelDead[next]);
+            gRegistry.Set_Screen_Setting(ScreenName(kSteerCurve), kFeelCurve[next]);
+            break;
+        }
+        case kSteerDead:
+            gRegistry.Set_Screen_Setting(ScreenName(id), kSteerDeads[Wrap(IndexIn(kSteerDeads, kNumSteerDeads, SteerDead()) + delta, kNumSteerDeads)]);
+            break;
+        case kSteerCurve:
+            gRegistry.Set_Screen_Setting(ScreenName(id), kSteerCurves[Wrap(IndexIn(kSteerCurves, kNumSteerCurves, SteerCurve()) + delta, kNumSteerCurves)]);
+            break;
+        case kPedalCurve:
+            gRegistry.Set_Screen_Setting(ScreenName(id), kPedalCurves[Wrap(IndexIn(kPedalCurves, kNumPedalCurves, PedalCurve()) + delta, kNumPedalCurves)]);
+            break;
         case kHudScale:
             sHudScale = Clamp(HudScalePercent() + delta * 10, kMinHudScale, kMaxHudScale);
             gRegistry.Set_Screen_Setting(ScreenName(id), sHudScale);

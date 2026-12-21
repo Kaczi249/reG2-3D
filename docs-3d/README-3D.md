@@ -4496,6 +4496,23 @@ game's translation unit is compiled as C++ through the prelude); the other three
 - **The rest of P2.2** (the RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the bindings and the options) is the
   section below — turn 487.
 
+### ANALOGUE FEEL: the steering's dead zone and curve, the pedals' curve (turn 488, `PLAN-GTA2-RECOMPILED.md` P2.3)
+
+The stick and the triggers were already analogue in a car (`port/compat/src/pad.cpp`: the steering's float into
+`CarPhysics.cpp`, the pedals' caps); now the feel is adjustable on the **CONTROLS** page (`port/src/settings.cpp`,
+`compat/src/pad.cpp`'s `Curved`):
+
+- **ANALOGUE FEEL** (`kAnalogFeel`): `ORIGINAL` (25 % dead zone, straight curve — what the port always did, and the
+  default), `SMOOTH` (10 % / 1.6), `SNAPPY` (8 % / 1.2), `HEAVY` (12 % / 2.0) — the rat port's presets — or `CUSTOM`.
+  A preset writes the two numbers below; set by hand, the row shows the preset the numbers equal, else CUSTOM.
+- **STEER DEAD ZONE** (`port_steer_dead`): 4 .. 20 % of the stick's travel in 2 % steps (25 % is ORIGINAL's).
+- **STEER CURVE** (`port_steer_curve`): 1.0 / 1.2 / 1.4 / 1.6 / 1.8 / 2.0 / 2.4 / 3.0 — a higher curve steers gentler
+  with a small push, the end of the travel stays full.
+- **PEDAL CURVE** (`port_pedal_curve`): 1.0 .. 2.4 in 0.2 steps — a higher curve gives less gas from a small trigger
+  push.
+
+A key or the d-pad still gives 1. Translations r2_462..r2_472.
+
 ### RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the radio's bindings, MIXTAPE in the options (turn 487, `PLAN-GTA2-RECOMPILED.md` P2.2)
 
 New module `port/src/radio_dial.{hpp,cpp}` (the rat port's `gta2_radio.c`), the rest of P2.2 on top of turn 480's

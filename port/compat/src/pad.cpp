@@ -16,6 +16,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include "port_platform.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL, the steering's dead zone and curve and the pedals' curve
+#include <math.h>
+#include "../../src/settings.hpp"
 
 namespace
 {
@@ -339,6 +342,13 @@ const Sint16 kStickDeadZone = 8192;
 float sCarForward = 1.0f;
 float sCarBackward = 1.0f;
 float sCarSteer = 1.0f;
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL's curve: the push (0..1) raised to the setting's power, so
+// a small push steers or gives gas more gently while the end of the travel stays full. 1 (a key, the d-pad) is 1.
+float Curved(float t, float curve)
+{
+    return t >= 1.0f || curve <= 1.0f ? t : powf(t, curve);
+}
 
 // 0 at the dead zone, 1 at the end of the travel.
 float Beyond(Sint16 value, Sint16 deadZone)
@@ -984,9 +994,18 @@ void port_UpdatePad()
     const auto key = [](int control) { return sKeyDown[KeyFor(control)] || AltDown(control); };
     const Sint16 x = Axis(SDL_GAMEPAD_AXIS_LEFTX);
     const bool steerFull = key(2) || key(3) || Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT);
-    const float steer = CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, kStickDeadZone);
-    sCarForward = CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone);
-    sCarBackward = CarAnalog(!analog || key(1) || Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN), Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (port/src/settings.cpp): the stick's dead zone and the
+    // curves of the steering and the pedals; ORIGINAL is a 25 % dead zone and straight curves (as before)
+    const Sint16 stickDead = static_cast<Sint16>(PortSettings::SteerDead() * 327.67f);
+    const float steerCurve = PortSettings::SteerCurve() / 10.0f;
+    const float pedalCurve = PortSettings::PedalCurve() / 10.0f;
+    const float steer = Curved(CarAnalog(steerFull, x < 0 ? static_cast<Sint16>(-(x + 1)) : x, stickDead), steerCurve);
+    sCarForward = Curved(
+        CarAnalog(!analog || key(0) || Button(SDL_GAMEPAD_BUTTON_DPAD_UP), Axis(SDL_GAMEPAD_AXIS_RIGHT_TRIGGER), kTriggerDeadZone),
+        pedalCurve);
+    sCarBackward = Curved(
+        CarAnalog(!analog || key(1) || Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN), Axis(SDL_GAMEPAD_AXIS_LEFT_TRIGGER), kTriggerDeadZone),
+        pedalCurve);
     // From three fifths of the wheels' turn: less, a car at town speeds slides sideways without turning. A thumb on the
     // touch controls has no spring to hold a stick part way: from two fifths.
     SDL_Gamepad* pActive = port_ActivePad();

@@ -16975,3 +16975,36 @@ Switches: `REG2_3D_RADIODBG=1` logs the stations the dial lists, the opening, ea
 `REG2_3D_RADIOTEST=<step>:open,next,prev,release,knob,list,state` is the headless harness (a hidden run boards no
 car: the dial is taken as usable and the harness plays the radio tick's in-car change for it;
 `PortMixtape::PretendRadioCar`).
+
+## Turn 488 — ANALOGUE FEEL: the steering's dead zone and curve and the pedals' curve (P2.3, first slice), and the P2.5 mods decision
+
+**P2.3, the analogue feel** (the rat port's `gta2_feel.c` / `docs/stick_feel.md`, its ANALOGUE STEERING page): our port
+already reads the stick and the triggers as analogue (`compat/src/pad.cpp`: `Beyond`, `CarAnalog`, the steering's
+float into `CarPhysics.cpp`'s `mPointingAngRad` and the pedals' caps), but with fixed numbers — a 25 % stick dead
+zone and straight lines. Now four rows on the **CONTROLS** page (port/src/settings.cpp, `kAnalogFeel`, `kSteerDead`,
+`kSteerCurve`, `kPedalCurve`; the panel's list in port/src/menu.cpp):
+
+- **ANALOGUE FEEL**: `ORIGINAL` (the port's own: 25 % / 1.0), `SMOOTH` (10 % / 1.6), `SNAPPY` (8 % / 1.2), `HEAVY`
+  (12 % / 2.0) and `CUSTOM` — the preset the numbers happen to equal (`PortSettings::AnalogFeel`), a preset writes
+  the two numbers, changing a number by hand shows the preset it lands on or CUSTOM (the rat port's presets; ORIGINAL
+  is ours, so nothing changes until a preset is picked).
+- **STEER DEAD ZONE** (`port_steer_dead`): 4 .. 20 % in 2 % steps, or 25 % (ORIGINAL's).
+- **STEER CURVE** (`port_steer_curve`): 1.0 / 1.2 / 1.4 / 1.6 / 1.8 / 2.0 / 2.4 / 3.0.
+- **PEDAL CURVE** (`port_pedal_curve`): 1.0 .. 2.4 in 0.2 steps.
+
+`Curved()` in pad.cpp raises the push (0..1) to the curve (`powf`), 1 staying 1 so a key or the d-pad is full; the
+steering uses the dead zone's travel then its curve, the triggers their curve. Translations r2_462..r2_472.
+Measured in the hidden run: the CONTROLS page listed the four rows; picking SNAPPY (`->`) set the page to
+`STEER DEAD ZONE 8 %`, `STEER CURVE 1.2` and the registry to `port_steer_dead = 8`, `port_steer_curve = 12`
+(ORIGINAL reads 25 / 1.0; a stored 25 was first shown as 4 % until 25 % joined the steps and the lookup took the
+nearest one).
+
+**P2.5 mods — decided to skip for now.** The rat port's mods are shared libraries built against its recompilation
+host (`gta2_mod_api.h`): the host hands them `guest_base + VA` memory, `call_guest` into the emulated `gta2.exe`'s
+functions (addresses from its disassembly) and the recompiler's `gbh_*` / `Vid_*` renderer calls. reG2-3D is the
+decompiled C++ source compiled natively: there are no guest addresses, no 32-bit guest pointers and no such renderer
+interface, so a Recompiled code mod (`hello`, RTX Remix) cannot load here, and porting the API would mean designing
+our own host ABI (only then would new mods be written for us). The only portable part is a data-only overlay (files
+in a `mods/<folder>/` replacing `data/` files) — a separate, self-contained feature our port could do on its own
+when the user wants it. `docs-3d/PLAN-GTA2-RECOMPILED.md` P2.5 records this; the next P2.3 slices (mapping by
+function with profiles, PUNCH, CAMERA PAN, button symbols and the pad view, the on-screen keyboard) stay open.

@@ -943,3 +943,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   REMEMBER RADIO STATION in mixtape.cpp, NEXT STATION on L3 (tap/hold) and mouse 4/5, the SOUND page's RADIO group
   (RADIO DIAL, RADIO TUNING, REMEMBER RADIO STATION, TURN RADIO OFF, MIXTAPE SOURCE/ORDER); `REG2_3D_RADIODBG`,
   `REG2_3D_RADIOTEST`.
+- 488: P2.3's first slice — ANALOGUE FEEL on the CONTROLS page: the steering's dead zone (4..20 %, 25 % = ORIGINAL)
+  and curve (1.0..3.0) and the pedals' curve (1.0..2.4), the presets ORIGINAL / SMOOTH / SNAPPY / HEAVY (the rat
+  port's numbers) with CUSTOM when the numbers are set by hand; `Curved()` in compat/src/pad.cpp. P2.5 mods:
+  recorded as skipped — the rat port's mods are libraries against its recompilation host (`guest_base` + VAs,
+  `call_guest`, its `gbh_*` renderer), which our decompiled port cannot load; only a data-only overlay would be
+  portable.
