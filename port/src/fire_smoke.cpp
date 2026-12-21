@@ -740,6 +740,7 @@ void Reset()
     sSmokeSource = NULL;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the fires' places and strengths for the weather's fog
 s32 Haze(f32 (*pOut)[5], s32 max)
 {
     s32 n = 0;

@@ -11,7 +11,8 @@ namespace PortFireSmoke
 void DrawLayer(s32 layer);
 // With the game (PortEffects::EndGame): its fires, and the smoke frames read from its style.
 void Reset();
-// The burning fires, for the weather's fog (port/src/weather.cpp): x, y, z, reach in blocks, strength 0..1. A wisp
-// near one glows orange and thins over its heat (the rat port's gta2_carfire_haze).
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the burning fires, for the weather's fog (port/src/weather.cpp): x, y,
+// z, reach in blocks, strength 0..1. A wisp near one glows orange and thins over its heat (the rat port's
+// gta2_carfire_haze).
 s32 Haze(f32 (*pOut)[5], s32 max);
 } // namespace PortFireSmoke
