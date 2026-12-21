@@ -271,6 +271,9 @@ void main()
 // A negative u says this face is not part of a sprite: a car's glass, tyres and lamps keep their material colour.
 // A painted panel of a car samples the game's own sprite, its uv projected from the model-space vertex.
   bool planPaint = uPlanTex > 0.5 && uPlanPaint > 0.5;
+// A canopy car's dome glass panes carry the sprite's plan uv (build_car.py bake_plan_uv): they wear the art's own
+// glass band (the dome's shading, the windscreen rows), where every other car's glass has no uv and keeps its tint.
+  bool glassArt = uGlass > 0.5 && vUv.x >= 0.0 && uPlanTex < 0.5 && uHasTexture > 0.5;
   vec2 spriteUv = planPaint ? PlanUv(vPaintLocal, vLocalNrm) : vUv;
   vec4 rimUv = (planPaint && uRimOn > 0.5) ? PlanRimUv(vPaintLocal, vLocalNrm) : vec4(0.0);
   bool bumperFace = uBumper > 0.5;
@@ -278,7 +281,7 @@ void main()
   {
     texel = texture(uDetail, vUv);
   }
-  else if (uHasTexture > 0.5 && (planPaint || vUv.x >= 0.0))
+  else if (uHasTexture > 0.5 && (planPaint || (vUv.x >= 0.0 && (uGlass < 0.5 || glassArt))))
   {
     // The flanks and the ends read the rim bands (the side of the body the sprite draws just inside its
     // silhouette) instead of the plan; only the top faces sample the sprite itself.
@@ -379,8 +382,9 @@ void main()
   {
 // A screen is the glass material's own smoked tint on every face of it (the sprite's plan never goes on glass):
 // side windows have no art in a top-down sprite at all, and a screen that read the plan showed whatever rows of
-// the picture happened to project under it (a grille, a bumper, a headlight).
-    albedo = uColour;
+// the picture happened to project under it (a grille, a bumper, a headlight). A canopy's glass panes are the
+// exception: they lie over the dome whose top-down art the sprite really draws, so they wear that art's pixels.
+    albedo = glassArt && texel.a >= 0.4 ? texel.rgb : uColour;
     vec3 gn = normalize(vNrm);
     if (dot(gn, uEye - vWorld) < 0.0) { gn = -gn; }
 // the eye's side, as Shade does (the view is mirrored)

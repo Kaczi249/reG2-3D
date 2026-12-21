@@ -657,6 +657,9 @@ bm = bmesh.new()
 # paint instead of the plan or the rim band (see bake_plan_uv / forced_panel_uv).
 uv_role_layer = bm.faces.layers.int.new("uv_role")
 UV_FORCE_PANEL = False
+# Glass panes that lie on a dome the top-down art really draws (a canopy's screens): they read the sprite's own
+# glass band through the plan uv (value 2 on uv_role); every other glass face keeps (-1, -1).
+GLASS_PLAN_UV = False
 # Faces of the wheel-well drums: `check_wheels` lets them (and the tyre and its hub) inside a tyre's volume, and
 # nothing else. Every tyre the builders made is recorded in `WHEELS` for the same check.
 well_layer = bm.faces.layers.int.new("wheel_well")
@@ -721,7 +724,7 @@ def add_face(verts, material, outward, smooth=True):
     f = bm.faces.new(clean)
     f.material_index = material
     f.smooth = smooth
-    f[uv_role_layer] = 1 if UV_FORCE_PANEL else 0
+    f[uv_role_layer] = 1 if UV_FORCE_PANEL else (2 if GLASS_PLAN_UV else 0)
     f.normal_update()
     if f.normal.dot(to_blender(outward)) < 0.0:
         f.normal_flip()
@@ -1053,7 +1056,7 @@ def wall_y_at(pts, x):
 kGlassCorner = 0.34
 
 
-def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True)):
+def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True), plan_art=False):
     """One glass panel: a grid of rows of points (x, y, z) lying on the body's own wall, lifted `offset` off it along
     the surface's normal so the paint underneath never shows through. Every row keeps the wall's own vertices, so
     the panel's chords are the mesh's chords and the two surfaces stay a hair apart over their whole area."""
@@ -1093,10 +1096,14 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True))
             along_row = verts[i][j + dj].co - corner
             along_col = verts[i + di][j].co - corner
             verts[i][j].co = corner + along_row * kGlassCorner + along_col * kGlassCorner
+    global GLASS_PLAN_UV
+    previous_plan_uv = GLASS_PLAN_UV
+    GLASS_PLAN_UV = plan_art
     for i in range(rows_n - 1):
         for j in range(cols_n - 1):
             mid = (nrm[i][j] + nrm[i][j + 1] + nrm[i + 1][j] + nrm[i + 1][j + 1]) * 0.25
             add_face([verts[i][j], verts[i][j + 1], verts[i + 1][j + 1], verts[i + 1][j]], material, mid)
+    GLASS_PLAN_UV = previous_plan_uv
 
 
 def add_flat_glass_pane(x0, x1, y0, y1, z, radius, material, outward=1.0):
@@ -1151,7 +1158,8 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
         add_glass_panel(grid, material, (side, 0.0, 0.0))
 
 
-def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False):
+def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
+                           plan_art=False):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
     `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
@@ -1212,7 +1220,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
                 y = wall_y_at(here, x)
             row.append((x, y, zz))
         grid.append(row)
-    add_glass_panel(grid, material, (0.0, 1.0, 0.0))
+    add_glass_panel(grid, material, (0.0, 1.0, 0.0), plan_art=plan_art)
 
 
 def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
@@ -1266,7 +1274,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             row.append((side * x, wall_y_at(pts, x), z))
         grid.append(row)
     if len(grid) >= 2:
-        add_glass_panel(grid, material, (0.0, 1.0, 0.0), bevel=(round_front, round_rear))
+        add_glass_panel(grid, material, (0.0, 1.0, 0.0), bevel=(round_front, round_rear), plan_art=True)
 
 
 def screen_bow_warp(z0, z1):
@@ -3818,12 +3826,12 @@ def build_threebox():
         add_screen_glass_panel(greenhouse, bubble_section_of, windscreen_base, ws_glass_end,
                                lambda z: bubble_screen_allow(z, windscreen_base, ws_glass_end, ws_half_frac,
                                                              ws_corner_f, ws_corner_r, ws_half_f, ws_half_r, ws_band_z),
-                               GLASS, windscreen_warp, wide=True)
+                               GLASS, windscreen_warp, wide=True, plan_art=True)
         add_screen_glass_panel(greenhouse, bubble_section_of, rw_glass_start, rear_window_base,
                                lambda z: bubble_screen_allow(z, rw_glass_start, rear_window_base, rw_half_frac,
                                                              rw_corner_f, rw_corner_r, rw_half_f, rw_half_r,
                                                              rw_band_z),
-                               GLASS, wide=True)
+                               GLASS, wide=True, plan_art=True)
         bub_rear_edge = rear_window_base if fastback else roof_back
         side_zone = (roof_front + flank_pillar, bub_rear_edge - flank_pillar)
         side_y0 = belt + (roof_rail - belt) * 0.04
@@ -5728,6 +5736,16 @@ def bake_plan_uv():
         return
     bm.normal_update()
     for face in bm.faces:
+        # A glass pane of a canopy (uv_role 2): the dome the sprite draws from above, so the pane reads its glass band
+        # through the plan uv instead of staying at the flat material tint (the Schmidt's and Stinger's domes read
+        # as one black balloon).
+        if face[uv_role_layer] == 2 and "glass" in MATERIALS[face.material_index]:
+            for loop in face.loops:
+                co = loop.vert.co
+                fx = min(1.0, max(0.0, co.x / width + 0.5))
+                along = min(1.0, max(0.0, 0.5 + co.y / length))
+                loop[uv_layer].uv = plan_uv("plan", fx, along)
+            continue
         if "paint" not in MATERIALS[face.material_index]:
             continue
         n = Vector(face.normal)

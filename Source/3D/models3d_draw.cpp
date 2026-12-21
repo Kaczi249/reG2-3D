@@ -4242,6 +4242,14 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     return true;
 }
 
+// The car sheet (REG2_3D_CARSHEET, default on) replaced the four old per-sprite car textures: the sheet mode
+// still needs the sprite's scale (the sheet tier reads it) but no longer uploads the plan, rim, end and class maps.
+static bool CarSheetOn()
+{
+    static const bool sCarSheet = getenv("REG2_3D_CARSHEET") == NULL;
+    return sCarSheet;
+}
+
 // Uploads one sprite's plan, rim and end textures from its stored original pixels at `scale` times the art's own
 // resolution (1 = the game's own pixels as they are). Called for the first upload and again whenever a car's
 // texture is resampled on the fly; the previous GL names are deleted first so the sprite slot stays one entry.
@@ -4274,6 +4282,11 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         pEntry->mClassId = 0;
     }
     const int scaleUsed = scale < 1 ? 1 : scale;
+    if (CarSheetOn())
+    {
+        pEntry->mScale = scaleUsed;
+        return;
+    }
     const bool upscaled = scaleUsed > 1;
     std::vector<unsigned int> scaled;
     const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId, bool paintBlur) {
@@ -6923,7 +6936,7 @@ void Draw(const GLFuncs& gl)
         // band composed into one atlas at the uv the model file carries, so the shader only samples a texture. The
         // old plan path (PlanUv/PlanRimUv in the fragment shader) stays selectable with REG2_3D_CARSHEET=0 for an
         // A/B look.
-        static const bool sCarSheet = getenv("REG2_3D_CARSHEET") == NULL;
+        static const bool sCarSheet = CarSheetOn();
         GLuint sprite = 0;
         bool carSheet = false;
         if (colorPass)
