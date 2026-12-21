@@ -1128,34 +1128,27 @@ def add_flat_glass_pane(x0, x1, y0, y1, z, radius, material, outward=1.0):
 
 
 def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, side, material):
-    """A side window: a rounded rectangle cut into the body's own wall. The columns stand on the outline itself (the
-    straight end, four across the corner's arc, then the middle) and the rows are the wall's own vertices inside the
-    band, so the pane's corners are a curve instead of the staircase a face-by-face test over the loft could make."""
-    zc, hz, hy = (z0 + z1) * 0.5, max(1e-4, (z1 - z0) * 0.5), max(1e-4, (y1 - y0) * 0.5)
-    m = min(margin, hz * 0.35)
-    r = max(1e-4, min(radius, hz - m * 0.5, hy * 0.95))
-    keep = [k for k, (_x, y) in enumerate(wall_polyline(stations, section_of, zc)) if y0 - 1e-6 <= y <= y1 + 1e-6]
-    # The columns stand where the corner's arc turns: the quarter circle is nearly vertical where it leaves the pane's
-    # end edge (d = m) and nearly flat where it meets the top, so the columns crowd at its start — spread evenly in
-    # length instead and the first step alone covered most of the corner, which read as a rectangular tab.
-    ends = [0.0, m] + [m + r * (1.0 - u) for u in (0.95, 0.85, 0.70, 0.50, 0.25, 0.0)]
-    zs = [z0 + d for d in ends]
-    flat0, flat1 = z0 + m + r, z1 - m - r
-    if flat1 - flat0 > 1e-4:
-        zs += [lerp(flat0, flat1, t) for t in (0.33, 0.66)]
-    zs += [z1 - d for d in reversed(ends)]
+    """A side window: a plain pane let into the body's own wall — a frame strip `margin` at both ends of the band
+    (z0..z1) and the rows at the sill, the middle and the top of the band (y0..y1), following the wall's own
+    curvature. No rounded corners and no corner-arc columns: the grid of a rounded rectangle read as a blobby
+    cut-out on the car (the older `margin`/`radius` arguments are kept for the callers)."""
+    span = z1 - z0
+    m = min(margin, span * 0.25)
+    za, zb = z0 + m, z1 - m
+    if zb - za < 0.01:
+        return
+    zs = sorted(set([za, zb] + [st[0] for st in stations if za + 1e-4 < st[0] < zb - 1e-4]))
+    # The rows sit on the wall's own vertices inside the band (plus the two edges), taken from the section at the
+    # pane's middle so every column has the same row count: a straight chord across a curved wall dips inside the
+    # body, so the pane has to follow the section it is let into.
+    pts_c = wall_polyline(stations, section_of, (za + zb) * 0.5)
+    ys = sorted(set([y0, y1] + [min(max(q[1], y0), y1) for q in pts_c if y0 < q[1] < y1]))
     grid = []
     for z in zs:
-        dz = max(0.0, abs(z - zc) - (hz - m - r))
-        arc = r - math.sqrt(max(0.0, r * r - min(dz, r) ** 2)) if dz > 0.0 else 0.0
-        lo, hi = y0 + arc, y1 - arc
-        if hi - lo < 0.002:
-            continue
         pts = wall_polyline(stations, section_of, z)
-        ys = sorted([lo] + [min(max(pts[k][1], lo), hi) for k in keep] + [hi])
         grid.append([(side * wall_x_at(pts, y), y, z) for y in ys])
     if len(grid) >= 2:
-        add_glass_panel(grid, material, (side, 0.0, 0.0))
+        add_glass_panel(grid, material, (side, 0.0, 0.0), bevel=(False, False))
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
