@@ -908,6 +908,35 @@ starts 2 mm **above** the sleeve's end and `0.8·girth` mm wider (`cuff_y + 0.01
 girth, sleeve end `cap=(True, False)`), wrapping the sleeve's end: before, the hem began 2 mm below the sleeve's end
 and only 0.4 mm wider and the slot left all round the arm showed the skin.
 
+**Trousers, waistband and belt (turn 425).** The waist was two independent ellipses: `SHIRT_PROFILE` (a hem at
+`pelvis - 0.005`) and a single `PANTS_PROFILE` loft from `pelvis - 0.045` to `+0.022`, and the trousers' ellipse
+(0.0452 half width) was **narrower than the thigh tubes at the sides** (hip ± 0.0259 + 0.0248 → 0.0507) while its
+bottom disc lay below them and wider than the crotch — the surfaces crossed. The belt's rings (0.0435 / 0.0424) sat
+inside the trousers (0.0454) at the lower ring and exactly on its top ring (0.0445) at the upper one.
+Now: the shirt is **tucked** — `SHIRT_PROFILE` starts at `pelvis + 0.012` inside the waistband (0.0374, hidden) and
+its first visible ring is at `pelvis + 0.022` (0.0392). The trousers are `trouser_shell()`: below the hip line every
+ring is the **union of the hip ellipse and the two thighs' own sections** (`thigh_radius` — the same 0.0248 / 0.0236 /
+0.0200 rings the leg lofts use, 0.94 depth, `TROUSER_MARGIN 0.0018·girth`) sampled at 14 angles, with the crotch a web
+ellipse narrowing to `CROTCH_HALF (0.0220, 0.0205)` at `pelvis - 0.045`; above the thigh's top ring the leg sections
+shrink into the hip ellipse over 20 mm (`thigh_shrink`), so the side of the hip is one surface. The waistband's top
+edge stands 2.5 mm proud of the shirt and rolls back under it (`PANTS_PROFILE` 0.0416 at `pelvis + 0.022` → 0.0372
+at `+0.024`, open top). The weights blend from `leg_weights(side)(y)` (the thigh loft's own weights at that height,
+so a trouser leg and the thigh inside it move as one) to `torso_weights(y)` at the waistband over `THIGH_TOP_Y` ..
+`WAISTBAND_Y` (4 influences on the 12 centre-line crotch vertices). The belt is `belt_ring(y) = pants_section(y) +
+2.2 mm` at `pelvis + 0.006 / + 0.019` (2.3 mm proud at both rings), and the buckle, the duty-belt pouches, the cargo
+pockets and the holster are placed on `trouser_half_width(y)`. Ped GLBs 11566 → 11804 tris.
+
+**Skin and cloth shading, colours from the sprite (turn 425).** The "every character is dirty" look was the shader's
+skin branch: `(0.92 + 0.08·pore) · mix(0.88, 1.0, fold) · (0.95 + 0.05·vein)` with `uCloth = 0.40` darkened a face by
+up to **23 %** in broad blotches (folds at 42 and 17 rad/m) — now `(0.975 + 0.025·pore) · mix(0.965, 1.0, fold)`, max
+6 %, and the cool tint shift is halved. The cloth branch dropped from `0.90 · tone · soil`
+(darkest 0.52, typical 0.75) to `0.97 · tone · soil` (darkest 0.75, typical 0.86): `fold` 0.84 → 0.91, `cell`
+0.93 → 0.965, `weave` 0.94 → 0.965, `panel` ±0.08 → ±0.04, `soil` 0.82 → 0.93, seam stitch 0.28 → 0.22. And the
+mutes in `models3d_draw.cpp` (PedSlot colour block): shirt/pants/sleeve 0.42 → **0.80**, shoes 0.50 → 0.84, skin
+0.82 → **1.00**, vest 0.35 → 0.75, gear 0.45 → 0.78, hair 0.90 → 1.00, lift 0.94 → 1.00 — blue police shirt, sprite
+lit `(0.14, 0.34, 0.42)`, worn `(0.213, 0.292, 0.324)` before and `(0.170, 0.330, 0.394)` now. `REG2_3D_PEDMUTE`
+still overrides the mute for an A/B against the sprites.
+
 **Helmet (turn 422).** `build_ped.py` carries a steel-pot helmet as its own layer, `ped_helmet`: `helmet()` builds
 it from the skull's own sections (the widest of the three faces, like the hair), 24 angles × 7 rows — the rim lip at
 `t = -0.22` down to **1.19 / 1.23** of the section plus 4.6-5.6 mm (the widest part is the rim), the dome 1.19-1.32 up

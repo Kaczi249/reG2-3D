@@ -648,3 +648,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   air/wall rescue back to nearest ground or the safe spot), `PortSaves` manual kind and list entries, `kSaveAnywhere`.
 - 425: P1.3 SPRINT — new `port/src/playextras.cpp` (1.4× on-foot speed, stamina 2.5 s / refill 8 s / lockout, 1.15×
   JUMP ASSIST, opaque top-centre stamina bar), SPRINT binding (LShift / L3, control 15), `kSprint`/`kJumpAssist`.
+- 425: trousers wrap the legs — `trouser_shell()` union of the hip ellipse and the thigh sections, crotch web,
+  waistband rim over a tucked shirt hem, belt = trousers + 2.2 mm, pocket/holster off `trouser_half_width`;
+  shader skin detail 23 % → 6 %, cloth 0.52-0.75 → 0.75-0.86; PedSlot mutes 0.42/0.50/0.82/0.35/0.45 → 0.80/0.84/
+  1.00/0.75/0.78 (clothes match the top-down sprite); peds 11804 tris.

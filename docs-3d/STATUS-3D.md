@@ -14296,3 +14296,44 @@ page, and a new control binding `SPRINT` (control 15, keyboard **Left Shift**, p
 - **Measured** (hidden bil run, fresh spawn, 60 logic steps of W): walk 3.75 blocks, W + Left Shift **5.25 blocks =
   1.40×**; screenshot at step 1531 shows the opaque background bar (26,26,26) with the fill emptied and the previous
   run's fill red `0xB03030` after a long hold, the bar gone once the 1.5 s hold ends.
+
+## Turn 425 — trousers wrap the legs (waistband, belt and hips fit), the skin and cloth shader no longer reads as dirt, colours lifted to the sprite's own
+
+Report: fix the models' integrity and animations — check the torso fits the belt/hips; the skin "looks like every
+character is dirty"; bring the clothes closer to what the NPCs wear in the top-down view.
+
+- **The waist did not fit (measured).** `SHIRT_PROFILE` began at `pelvis - 0.005` and the trousers were one ellipse
+  (`PANTS_PROFILE` 0.0452 → 0.0424) from `pelvis - 0.045`: at the sides the thigh tubes (hip ± 0.0259 + 0.0248 =
+  0.0507) stood **3-4 mm outside the trousers**, and the belt rings (0.0435 / 0.0424) were inside the trousers at
+  the lower ring (trousers 0.0454) and exactly level with the top ring at the upper one (0.0445 = 0.0445, z-fight);
+  the shirt hem itself sat 4 mm inside the trousers, so the visible waist was shirt → belt → trousers with no waistband.
+- **The trousers are now a shell that wraps the legs** (`trouser_shell()` in `build_ped.py`): every ring below the
+  hip line is the union of the hip ellipse and the two thighs' own sections (`thigh_radius` — the 0.0248 / 0.0236 /
+  0.0200 rings the leg lofts use, 0.94 depth, + 1.8 mm margin) sampled at 14 angles; the crotch is a web ellipse
+  narrowing to (0.0220, 0.0205) at `pelvis - 0.045`; above the thigh's top ring the leg sections shrink into the hip
+  ellipse over 20 mm (`thigh_shrink`) so the hip side is one surface. The weights blend `leg_weights(side)(y)`
+  (the thigh's own weights at that height) → `torso_weights(y)` at the waistband over `THIGH_TOP_Y`..`WAISTBAND_Y`;
+  the waistband's top edge stands 2.5 mm proud of the shirt and rolls back under it (`PANTS_PROFILE` 0.0416 at
+  `pelvis + 0.022` → 0.0372 at `+0.024`, top open). The shirt is **tucked**: `SHIRT_PROFILE` starts at
+  `pelvis + 0.012` (0.0374, inside the waistband), first visible ring at `pelvis + 0.022` (0.0392). The belt is
+  `pants_section(y) + 2.2 mm` at `pelvis + 0.006` / `+ 0.019` (2.3 mm proud at both rings), the buckle z-offset and
+  the duty-belt pouches read `pants_section`, and the cargo pockets / holster read `trouser_half_width(y)` (the
+  pocket also moved to `hip - 0.070`, below the shell's hem). Checked on the walk/run cycle in `pedpose`: the
+  trouser leg follows the thigh (same weights), the belt stays with the torso; 4 influences on the 12 centre-line
+  crotch vertices, sums 1.0. Ped GLBs 11566 → **11804 tris** (+238), 43 materials, 0 degenerate, 0 inverted.
+- **Skin looked dirty (`Source/3D/shader/models.frag.glsl`).** The skin branch darkened a face by up to **23 %**
+  (`(0.92 + 0.08·pore) · mix(0.88, 1, fold) · (0.95 + 0.05·vein)` at `uCloth = 0.40`, folds at 42 and 17 rad/m in
+  broad blotches). Now `(0.975 + 0.025·pore) · mix(0.965, 1.0, fold)`, max 6 %, and the cool tint shift is halved
+  (`vec3(1.015, 1.0, 0.985)` at `uCloth·1.2`). The cloth branch went from `0.90 · tone · soil` (darkest 0.52,
+  typical 0.75) to `0.97 · tone · soil` (darkest 0.75, typical 0.86): `fold` 0.84 → 0.91, `cell` 0.93 → 0.965,
+  `weave` 0.94 → 0.965, `panel` ±0.08 → ±0.04, `soil` 0.82 → 0.93, stitch 0.28 → 0.22.
+- **Colours lifted to the sprite's (`Source/3D/models3d_draw.cpp`, PedSlot mute block).** shirt/pants/sleeve
+  0.42 → **0.80**, shoes 0.50 → 0.84, skin 0.82 → **1.00**, vest 0.35 → 0.75, gear 0.45 → 0.78, hair 0.90 → 1.00;
+  lift 0.94 → 1.00. Blue-police shirt: sprite lit pixel `(0.14, 0.34, 0.42)`, worn `(0.213, 0.292, 0.324)` before,
+  `(0.170, 0.330, 0.394)` now (the sampled colour *is* the sprite's lit shade, `SamplePedFamily`). `REG2_3D_PEDMUTE`
+  still overrides it for an A/B.
+- **Verified** (built `reG23D`, three ped GLBs rebuilt, hidden Linux runs): API 4630 `TESTPEDMODEL=316 TESTPED=0`
+  — teal-blue cop matching the sprite, navy helmet, black vest; API 4632 `TESTPEDMODEL=0 TESTPED=0` — civilian in the
+  sprite's dark blue; API 4631/4633 player look — clean skin, no blotches; `[models3d] 103 models, 597452 triangles,
+  0 failed`. `pedpose` walk / run / prone: trousers follow the legs, no gaps at the hips. (One run returned rc -11
+  after `quit`; a repeat was clean, and the crash is in the new save/quit code another session is landing, not here.)

@@ -385,9 +385,12 @@ waist = spine[1] + 0.020
 # shoulder line. Slimmed down from the chest that made every pedestrian a slab — the chest still is the widest ring
 # of the body (a shoulder's breadth) but it stands only a little wider than the hips now, and the vest, the placket
 # and the belt all quote this table instead of keeping their own numbers that drifted off the body.
+# The shirt is tucked into the trousers: its hem starts just above the pelvis inside the waistband (hidden), and the
+# first visible ring is at the trousers' top edge. The old hem hung 27 mm below that edge and the trousers were
+# wider than the shirt all the way up, so the two tubes crossed in a sawtooth ring round the hips.
 SHIRT_PROFILE = [
-    (pelvis[1] - 0.005, 0.0410, 0.0342),
-    (pelvis[1] + 0.018, 0.0394, 0.0327),
+    (pelvis[1] + 0.012, 0.0374, 0.0310),  # hem, inside the trousers' waistband
+    (pelvis[1] + 0.022, 0.0392, 0.0325),  # at the waistband's top edge: the first ring that shows
     (waist, 0.0382, 0.0316),
     (waist + 0.014, 0.0446, 0.0352),
     (torso[1] + 0.026, 0.0472, 0.0366),
@@ -397,11 +400,153 @@ SHIRT_PROFILE = [
 ]
 
 
+# The trousers: the hips' ellipse that the waistband and the belt quote, from the hip line up. Below the hip line the
+# trouser shell is not an ellipse at all — it is the two thighs' own sections grown by a millimetre and a half (see
+# trouser_shell below): the legs of the trousers. The waistband stands 2.4 mm proud of the shirt at its top edge and
+# rolls back in under it, so the edge is a clean ring and the opening is hidden by the shirt.
 PANTS_PROFILE = [
-    (pelvis[1] - 0.045, 0.0382, 0.0324),
+    (pelvis[1] - 0.018, 0.0450, 0.0372),  # the hips, the widest ellipse
     (pelvis[1] - 0.010, 0.0452, 0.0374),
-    (pelvis[1] + 0.022, 0.0424, 0.0348),
+    (pelvis[1] + 0.008, 0.0442, 0.0364),
+    (pelvis[1] + 0.020, 0.0430, 0.0354),  # the waistband, under the belt
+    (pelvis[1] + 0.022, 0.0416, 0.0340),  # its top edge (the shirt there is 0.0392 / 0.0325: 2.4 mm inside)
+    (pelvis[1] + 0.024, 0.0372, 0.0306),  # rolled back in, hidden under the shirt
 ]
+
+
+# The ellipse's own bottom end: the crotch web between the legs, 22 mm half width and 20 mm half depth at
+# pelvis - 0.045. Below the hip line PANTS_PROFILE no longer applies as written — the ellipse there narrows down
+# to this (the hips are carried by the leg sections, see trouser_shell).
+CROTCH_Y = pelvis[1] - 0.045
+CROTCH_HALF = (0.0220, 0.0205)
+
+
+def hip_ellipse(y):
+    """The trousers' own ellipse (half width, half depth) at height y: PANTS_PROFILE (hips to the waistband) and
+    below the hip line the narrowing to the crotch web."""
+    if y >= PANTS_PROFILE[0][0]:
+        for (y0, x0, z0), (y1, x1, z1) in zip(PANTS_PROFILE, PANTS_PROFILE[1:]):
+            if y <= y1:
+                t = (y - y0) / (y1 - y0)
+                return x0 + (x1 - x0) * t, z0 + (z1 - z0) * t
+        return PANTS_PROFILE[-1][1], PANTS_PROFILE[-1][2]
+    t = (y - CROTCH_Y) / (PANTS_PROFILE[0][0] - CROTCH_Y)
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return (CROTCH_HALF[0] + (PANTS_PROFILE[0][1] - CROTCH_HALF[0]) * t,
+            CROTCH_HALF[1] + (PANTS_PROFILE[0][2] - CROTCH_HALF[1]) * t)
+
+
+pants_section = hip_ellipse
+
+
+THIGH_CX = p("Thigh.L")[0]
+THIGH_HIP_Y = p("Thigh.L")[1]
+THIGH_KNEE_Y = p("Calf.L")[1]
+THIGH_TOP_Y = THIGH_HIP_Y + 0.012        # the thigh loft's top ring: above it the legs are inside the hips
+WAISTBAND_Y = pelvis[1] + 0.022          # the trousers' top edge: the torso's weights from here up
+TROUSER_MARGIN = 0.0018 * girth
+
+
+def thigh_radius(y):
+    """The thigh loft's own radius at height y (pre-girth, the same rings the leg lofts below use): 0.0248 at the
+    top ring, 0.0236 at hip - 0.020, then the knee loft's taper to 0.0200."""
+    if y >= THIGH_HIP_Y - 0.020:
+        return 0.0236 + 0.0012 * min(1.0, (y - (THIGH_HIP_Y - 0.020)) / 0.032)
+    span = (THIGH_HIP_Y - 0.020) - (THIGH_KNEE_Y + 0.020)
+    return 0.0200 + 0.0036 * max(0.0, min(1.0, (y - (THIGH_KNEE_Y + 0.020)) / span))
+
+
+def thigh_shrink(y):
+    """How far the trouser leg's section has shrunk into the hip ellipse above the thigh's top ring: 0 below it, 1
+    (gone) 20 mm up, so the trousers run from the legs to the hips without a step."""
+    if y <= THIGH_TOP_Y:
+        return 0.0
+    u = min(1.0, (y - THIGH_TOP_Y) / 0.020)
+    return u * u * (3.0 - 2.0 * u)
+
+
+def trouser_half_width(y):
+    """The trouser shell's own half width at height y (its widest point, at the side): the hip ellipse or the thigh
+    section grown by the margin, whichever is wider — for the cargo pocket and the holster to sit on."""
+    hx0, _hz0 = hip_ellipse(y)
+    width = hx0 * girth
+    if y <= THIGH_TOP_Y:
+        leg = (thigh_radius(y) * 1.0 + TROUSER_MARGIN / girth) * girth
+        width = max(width, THIGH_CX + leg * (1.0 - thigh_shrink(y)))
+    return width
+
+
+def trouser_shell(material, sides=14):
+    """The trousers from the crotch to the waistband. Every ring below the hip line is the union of the hip ellipse
+    and the two thighs' own sections (hip +/- THIGH_CX, the thigh radius and the same 0.94 depth the leg lofts use)
+    grown by a millimetre and a half, sampled at `sides` angles — so the shell wraps the legs as their own outline.
+    The old pelvis loft was one ellipse from pelvis - 0.045 to + 0.022: narrower than the thigh tubes at the sides
+    and wider than them at the crotch, so the two surfaces crossed at a grazing angle and showed a ring of spikes
+    round the hips and another under them. Above the thigh's top ring the leg sections shrink into the hip ellipse
+    over 20 mm (`thigh_shrink`), so the side of the hip is one smooth surface and not a step.
+
+    The weights blend from the legs to the torso over the 20 mm below the waistband's top edge: the low rows carry
+    the same leg_weights(y) the thigh loft carries at that height, so a trouser leg and the thigh inside it move as
+    one, and the waistband (where the belt sits) is the torso's own."""
+    def section(a, y, grow):
+        sx, sz = math.sin(a), -math.cos(a)
+        hx0, hz0 = hip_ellipse(y)
+        hx, hz = hx0 * girth, hz0 * girth
+        t = 1.0 / math.sqrt((sx / hx) ** 2 + (sz / hz) ** 2)
+        if y <= THIGH_TOP_Y + 0.020:
+            r = max(0.0, thigh_radius(min(y, THIGH_TOP_Y)) * (1.0 - thigh_shrink(y)))
+            rx, rz = r * girth + TROUSER_MARGIN * grow, r * 0.94 * girth + TROUSER_MARGIN * grow
+            if rx > 1e-5:
+                for sign in (1.0, -1.0):
+                    A = (sx / rx) ** 2 + (sz / rz) ** 2
+                    B = -2.0 * sx * sign * THIGH_CX / (rx * rx)
+                    C = (THIGH_CX / rx) ** 2 - 1.0
+                    disc = B * B - 4.0 * A * C
+                    if disc >= 0.0:
+                        t = max(t, (-B + math.sqrt(disc)) / (2.0 * A))
+        return Vector((sx * t, y, sz * t))
+
+    def bone_of(point):
+        y = point.y
+        t = (y - THIGH_TOP_Y) / (WAISTBAND_Y - THIGH_TOP_Y)
+        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+        t = t * t * (3.0 - 2.0 * t)
+        out = {}
+        if t > 0.0:
+            for name, weight in torso_weights(y).items():
+                out[name] = out.get(name, 0.0) + weight * t
+        if t < 1.0:
+            if abs(point.x) < 1e-4:
+                halves = ((leg_weights(".L")(y), 0.5), (leg_weights(".R")(y), 0.5))
+            else:
+                halves = ((leg_weights(".L" if point.x > 0.0 else ".R")(y), 1.0),)
+            for weights, share in halves:
+                for name, weight in weights.items():
+                    out[name] = out.get(name, 0.0) + weight * share * (1.0 - t)
+        return out
+
+    rows = [(CROTCH_Y, 1.0), (pelvis[1] - 0.040, 1.0), (pelvis[1] - 0.034, 1.0), (pelvis[1] - 0.026, 1.0),
+            (pelvis[1] - 0.016, 1.0), (pelvis[1] - 0.006, 1.0), (pelvis[1] + 0.004, 1.0),
+            (pelvis[1] + 0.012, 1.0), (pelvis[1] + 0.017, 1.0), (pelvis[1] + 0.020, 1.0),
+            (pelvis[1] + 0.022, 1.0), (pelvis[1] + 0.024, 1.0)]
+    ring_pts, ring_vs = [], []
+    for y, grow in rows:
+        pts = [section(2.0 * math.pi * i / sides, y, grow) for i in range(sides)]
+        ring_pts.append(pts)
+        ring_vs.append([vert(gp, bone_of(gp)) for gp in pts])
+    for i in range(len(rows) - 1):
+        for k in range(sides):
+            j = (k + 1) % sides
+            quad = [ring_vs[i][k], ring_vs[i][j], ring_vs[i + 1][j], ring_vs[i + 1][k]]
+            pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
+            centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
+            face(quad, material, centre - Vector((0.0, centre.y, 0.0)))
+    # The bottom: the crotch web between the legs, closed with a fan.
+    bottom = ring_vs[0]
+    centre = vert(Vector((0.0, rows[0][0], 0.0)), bone_of(Vector((0.0, rows[0][0], 0.0))))
+    for k in range(sides):
+        j = (k + 1) % sides
+        face([centre, bottom[k], bottom[j]], material, Vector((0.0, -1.0, 0.0)))
 
 
 def torso_section(y):
@@ -416,7 +561,7 @@ def torso_section(y):
 
 
 body([(x, y, z) for y, x, z in SHIRT_PROFILE], SHIRT, torso_weights, cap=(False, True))
-body([(x, y, z) for y, x, z in PANTS_PROFILE], PANTS, torso_weights)
+trouser_shell(PANTS)
 # The neck is thinner than the jaw it carries: at the old 0.021 radius it was wider than the chin, so the bottom of
 # the head stood inside the neck and the face read as a ball with no jaw at all. Its girth follows the body's only
 # partly — a heavy build has a thick neck, not a jaw swallowed by it — and the two lofts blend along the chain
@@ -1011,12 +1156,16 @@ helmet(MATERIALS.index("ped_helmet"))
 # The belt: a band at the waistband, and only just proud of the shirt above it and the trousers below it. Its buckle
 # is the one piece of brass on the figure. The belt itself is the gear colour, not the hair's (the belt used to be
 # built in the hair material, so a dark-haired ped had a brown belt and a redhead a rust one).
-# The belt wraps the trousers' hips, a millimetre and a half proud of them at both its rings.
-body([
-    (0.0435, pelvis[1] + 0.012, 0.0358),
-    (0.0424, pelvis[1] + 0.022, 0.0348),
-], BELT, torso_weights, cap=False)
-box((0.0, pelvis[1] + 0.017, -(0.0354 * girth + 0.0024)), (0.0150, 0.0120, 0.0036), BUCKLE,
+# The belt rides the waistband, 2.2 mm proud of the trousers at both its rings (before, its rings were narrower
+# than the trousers and it sat inside them, barely peeking out at one height).
+def belt_ring(y, slack=0.0022):
+    hx, hz = pants_section(y)
+    return (hx + slack, y, hz + slack)
+
+
+body([belt_ring(pelvis[1] + 0.006), belt_ring(pelvis[1] + 0.019)], BELT, torso_weights, cap=False)
+_belt_z = pants_section(pelvis[1] + 0.017)[1] + 0.0022
+box((0.0, pelvis[1] + 0.017, -(_belt_z * girth + 0.0010)), (0.0150, 0.0120, 0.0036), BUCKLE,
     torso_weights(pelvis[1] + 0.017))
 # POUCH_ANCHOR
 
@@ -1047,7 +1196,7 @@ placket = [
     (0.2770, 0.0070),
     (0.2470, 0.0070),
     (0.2332, 0.0068),
-    (0.2165, 0.0064),
+    (0.2185, 0.0064),
 ]
 loft([(Vector((0.0, y, -(torso_section(y)[1] - 0.0020) * girth)), r * girth, 1.55, 0.42) for y, r in placket],
      SHIRT, torso_weights, sides=8)
@@ -1163,8 +1312,11 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((ankle[0], ankle[1] + 0.0015, 0.0)), 0.0150 * girth),
     ], PANTS, leg_w, sides=10, depth=0.94)
     # The cargo pocket: a bellows pocket on the outside of each thigh, a little forward of the leg's centre line so
-    # it clears the holster on the right thigh (the hero render's cargo trousers).
-    box((hip[0] + sign * (0.0248 * girth + 0.0012), hip[1] - 0.046, -0.010), (0.010, 0.050, 0.034),
+    # it clears the holster on the right thigh (the hero render's cargo trousers). It hangs below the trouser
+    # shell's hem (pelvis - 0.055) and its back face sits 1.5 mm inside the shell's own surface there, so it stands
+    # on the trousers instead of cutting through them.
+    _pk_y = hip[1] - 0.070
+    box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0036), _pk_y, -0.010), (0.010, 0.048, 0.034),
         PANTS_POCKET, "Thigh" + side)
     # The low shoe: the upper and the toe box, shared with the boot; the renderer draws the low shoe or the boot's
     # shaft and foot of the same look.
@@ -1297,16 +1449,21 @@ for wy in (0.242, 0.258, 0.274):
         VEST_STRAP, torso_weights(wy))
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
+_belt_hx, _belt_hz = pants_section(pelvis[1] + 0.017)
 for px_ in (-0.020, 0.020):
-    box((px_ * girth, pelvis[1] + 0.017, -(0.0354 * girth + 0.0044)), (0.019, 0.027, 0.011), POUCH,
+    box((px_ * girth, pelvis[1] + 0.017, -(_belt_hz * girth + 0.0090)), (0.019, 0.027, 0.011), POUCH,
         torso_weights(pelvis[1] + 0.017))
 for sx in (1.0, -1.0):
-    box((sx * (0.0435 * girth + 0.0038), pelvis[1] + 0.017, 0.010), (0.010, 0.027, 0.026), POUCH,
+    box((sx * (_belt_hx * girth + 0.0086), pelvis[1] + 0.017, 0.010), (0.010, 0.027, 0.026), POUCH,
         torso_weights(pelvis[1] + 0.017))
 # The holster hangs off the right thigh (the hero render's drop-leg holster), on the outside of the leg.
 _hip = p("Thigh.R")
-box((_hip[0] - (0.0248 * girth + 0.0042), _hip[1] - 0.058, 0.012), (0.014, 0.062, 0.022), HOLSTER, "Thigh.R")
-box((_hip[0] - (0.0248 * girth + 0.0030), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018), HOLSTER, "Thigh.R")
+# The holster hangs off the right thigh on the trouser shell's own outline: its strap reaches up to the hip, so it
+# takes the shell's width there (a fixed thigh radius put it inside the shell and the two crossed).
+box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0056), _hip[1] - 0.058, 0.012), (0.014, 0.062, 0.022),
+    HOLSTER, "Thigh.R")
+box((-(trouser_half_width(_hip[1] - 0.018 + 0.008) + 0.0036), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018),
+    HOLSTER, "Thigh.R")
 
 bm.verts.index_update()
 weights_of = [vert_weights[v.index] for v in bm.verts]

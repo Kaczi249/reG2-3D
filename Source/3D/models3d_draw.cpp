@@ -7262,12 +7262,12 @@ void Draw(const GLFuncs& gl)
                     const int chosen = instance.mHasColours && slot >= 0 ? slot : -1;
                     if (chosen >= 0)
                     {
-                        // The sprite's own palette is a poster's, not a street's: the files are drawn flat and
-                        // saturated, and on a shaded body in daylight the same colour shouts. The model wears a
-                        // muted version of it — the hue stays (the shirt is still red or green) but most of the
-                        // chroma is pulled to the colour's own grey and the brightest shades are held back, so a
-                        // crowd reads as people in clothes instead of a rack of paint. Skin keeps more of its
-                        // colour than cloth, the hair nearly all: a face that has gone grey reads as a mask.
+                        // The model wears the sprite's own colours, near enough: the 3D body is the pedestrian the
+                        // top-down view draws, and a shirt at half its chroma read as a different, greyer shirt next
+                        // to the 2D one. Turn 423 lifted the mutes from the old 0.42-0.50 (which, together with the
+                        // shader's own cloth darkening, put the garments 35-40 % under the palette) to 0.75-1.0: a
+                        // little of the poster saturation is still held back on cloth, skin and hair are the art's
+                        // own. REG2_3D_PEDMUTE overrides the value for an A/B against the sprites.
                         float mute;
                         float lift;
                         switch (slot)
@@ -7275,27 +7275,27 @@ void Draw(const GLFuncs& gl)
                         case 0: // shirt
                         case 1: // pants
                         case 5: // sleeve
-                            mute = 0.42f;
-                            lift = 0.94f;
+                            mute = 0.80f;
+                            lift = 1.00f;
                             break;
                         case 4: // shoes
-                            mute = 0.50f;
-                            lift = 0.94f;
+                            mute = 0.84f;
+                            lift = 1.00f;
                             break;
                         case 2: // skin
-                            mute = 0.82f;
+                            mute = 1.00f;
                             lift = 1.00f;
                             break;
                         case 6: // vest, already a dark leather of the render's own palette
-                            mute = 0.35f;
+                            mute = 0.75f;
                             lift = 1.00f;
                             break;
                         case 7: // gear: belt, pouches, holster, gloves
-                            mute = 0.45f;
-                            lift = 0.95f;
+                            mute = 0.78f;
+                            lift = 1.00f;
                             break;
                         default: // hair
-                            mute = 0.90f;
+                            mute = 1.00f;
                             lift = 1.00f;
                             break;
                         }
