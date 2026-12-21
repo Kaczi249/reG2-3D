@@ -5394,14 +5394,22 @@ def build_threebox():
             return glass_share * canopy_plan_half(z)
 
         def glass_spans(side, z0, z1):
-            cuts = sorted(set([z0, z1] + [e for sp in DOORS if sp.get("side") and not sp.get("rear")
-                                           and sp["side"] * side > 0.0 for e in (sp["z0"], sp["z1"])
-                                           if z0 + 1e-6 < e < z1 - 1e-6]))
+            door_edges = [e for sp in DOORS if sp.get("side") and not sp.get("rear")
+                          and sp["side"] * side > 0.0 for e in (sp["z0"], sp["z1"])
+                          if z0 + 1e-6 < e < z1 - 1e-6]
+            cuts = sorted(set([z0, z1] + door_edges))
             for a, b in zip(cuts, cuts[1:]):
                 if b - a < 1e-4:
                     continue
                 sp = door_at(side, (a + b) * 0.5)
-                yield a, b, (DOOR_GLASS_FIRST + sp["index"]) if sp is not None else GLASS
+                # A sheet that ends on a door's edge stands CANOPY_GLASS_OFFSET off the dome, and the dome's own
+                # normal leans forward there: the pane reached 1.7 mm past the door's front edge and the renderer
+                # read the door's hinge off the glass instead of the painted panel (audit --doors on the Schmidt,
+                # turn 468). Stop the sheet 2 mm inside the cut — the panes sit on separate doors, so a hairline of
+                # painted dome at the seam is where they part anyway.
+                a2 = a + (0.002 if any(abs(a - e) < 1e-9 for e in door_edges) else 0.0)
+                b2 = b - (0.002 if any(abs(b - e) < 1e-9 for e in door_edges) else 0.0)
+                yield a2, b2, (DOOR_GLASS_FIRST + sp["index"]) if sp is not None else GLASS
 
         for side in (1.0, -1.0):
             # Only the strip's own outer ends (the windscreen's leading edge and the rear window's seam) round; the
@@ -6578,9 +6586,11 @@ def build_onebox(bus_style=True):
         cy_f = max(base + car_height * 0.22, bar_top(bumper_bars, -1.0) + 0.032)
         cy_r = max(base + car_height * 0.22, bar_top(bumper_bars, 1.0) + 0.032)
         # The stubs start on the end planes: centred 3 cm out, the back centimetre of each box was inside the body
-        # and cut the end cap (car_paint/car_trim on the Train, turn 433).
-        box((0.0, cy_f, -(length * 0.5 + 0.0405)), (width * 0.22, 0.06, 0.08), TRIM)
-        box((0.0, cy_r, (length * 0.5 + 0.0405)), (width * 0.22, 0.06, 0.08), TRIM)
+        # and cut the end cap (car_paint/car_trim on the Train, turn 433). The stub stands 55 mm out of the end
+        # plane, inside the 60 mm a coupling is allowed past the painted shell (audit_car_models END_MARGIN; the
+        # 80 mm stub put the model's bounds 81 mm past its paint on the four rail cars, turn 468).
+        box((0.0, cy_f, -(length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
+        box((0.0, cy_r, (length * 0.5 + 0.028)), (width * 0.22, 0.06, 0.055), TRIM)
     elif kind == "buggy":
         add_wheels(radius_scale=wheel_scale, with_liner=False, arch=arch_radius)
     else:
@@ -7636,7 +7646,9 @@ def build_trailer():
         leg_top = min(leg_top, min(tank_bottom_fn(leg_z + dz) for dz in (-0.0175, 0.0, 0.0175)) - 0.0005)
     leg_h = max(0.02, leg_top - base)
     box((0.0, base + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
-    box((0.0, base + car_height * 0.18, stations_z[0] - 0.0705), (width * 0.28, 0.05, 0.14), TRIM)
+    # The drawbar eye stands 55 mm past the nose, inside the 60 mm a coupling may reach (audit_car_models
+    # END_MARGIN; the 140 mm box put the trailer's bounds 14 cm ahead of its paint, turn 468).
+    box((0.0, base + car_height * 0.18, stations_z[0] - 0.028), (width * 0.28, 0.05, 0.055), TRIM)
     add_lamps(base + (car_height - base) * 0.28)
     add_wheels(axles=axles, radius_scale=1.05, with_liner=False, arch=wheel_radius * ARCH_RADIUS)
     return car_height

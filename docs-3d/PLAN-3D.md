@@ -850,3 +850,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   ladder rails on the ladder box, `loft_wall_points(bilinear=True)` / `loft_surface_half(outer=True)` for the
   arch-clipped quads, door handles lifted over a fender lip, the one-box tail seam split around the measured tail
   lamp plate, and `CANOPY_GLASS_OFFSET = 0.0030` for the domed canopy panes with the mirror plaque on top of it.
+- 469: `--doors` and overhangs cleared — the canopy panes stop 2 mm inside a door edge (`glass_spans`, the sheet
+  1.7 mm past the panel had moved the door's hinge), the audit's door `top` check is per z bin with the
+  sheet-on-paint exception (`doors_report`, `lines()`), and the rail coupler stubs (80.5 mm) and trailer drawbars
+  (140 mm) stand 55 mm out, inside `END_MARGIN`; item 23 marked done (cars.py only dumps specs).

@@ -2921,6 +2921,14 @@ the measured tail-lamp plate; and the domed canopy panes stand `CANOPY_GLASS_OFF
 cut the twisted cone cells behind the Schmidt's rear window; 0.0025 still cut, 0.0028 clear), the teardrop's mirror
 plaque then standing at `CANOPY_GLASS_OFFSET + 0.0014`.
 
+The door audit and the overhangs (turn 469): the domed canopy panes of the teardrop stop 2 mm inside a door-edge cut
+(`glass_spans`), because the sheet stands 3 mm off a dome whose normal leans forward and its front row came 1.7 mm
+past the door panel — the renderer takes a door's hinge from the bounds of its meshes, so the glass moved the hinge;
+`doors_report` compares the glass against the panel bin by bin over the panel's z span and treats a pane whose top
+line reaches the panel's top as a sheet laid on the paint (the Schmidt's canopy door is painted up to the roof while
+its sheet starts at the belt). The rail cars' coupler stubs and the trailers' drawbars stand 55 mm out of the end
+plane (inside the audit's `END_MARGIN = 0.060`), so the audit's overhang list is empty (0/83).
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

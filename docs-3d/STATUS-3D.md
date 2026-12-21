@@ -8910,11 +8910,12 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     low (switches to try: `REG2_3D_DYNLIGHTS=48`, `REG2_3D_LAMPSLOTS=4`, `REG2_3D_NOLAMPSHADOW=1`); and if it is still
     too slow, rendering the 3D target at a fraction of the frame size (`TargetWidth/TargetHeight` in `pass3d.cpp`,
     the post pass reads `sWidth`/`sHeight` already) is the next lever — not done yet, it trades sharpness.
-23. **OPEN — drop the simple car path from the build** (turn 295): `tools/models/build_models.py` runs
+23. **[DONE — verified turn 469]** drop the simple car path from the build (turn 295): `tools/models/build_models.py` runs
     `tools/cars/cars.py --out <models>/cars`, which writes a simple GLB per car (`cars.build_car`, the global
     `PROFILE`, no shipped model comes from it) and the Blender jobs then overwrite every one of them. The specs
     (`--dump-spec`) are what the build needs; `--out` should go from the call (or the simple `build_car`/`PROFILE`
-    from `cars.py`). Left in place this turn.
+    from `cars.py`). Done since: `cars.py` requires `--dump-spec` and exits without it, `build_models.py` passes
+    `--dump-spec` only.
 24. **[DONE — verified turn 428]** three-box nose grille from `parts.grille.profile`: `build_threebox` lays the measured contour with `add_contour_part_sym(..., surface=tub_height)` for every non-fastback three-box car that measured one (15 of 46: Wellard, Beamer, Cop Car, Eddy, Shark, Dementia Limousine, Jefferson, Trance-Am, Wrecks 0/1/3/6/9, Jagular XK, Special Agent Car); checked on the Wellard — profile rows 0.031..0.102 of the length, model trim vertices at z -0.469..-0.406, y 0.203..0.280 on the bonnet lip, row by row. (Original note:) three-box nose grille from `parts.grille.profile`** (turn 296): 21 three-box cars (car/sports/compact/
     limo/wreck) carry a measured grille contour, but `build_threebox` still draws its hardcoded trim box; the
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
@@ -16140,3 +16141,33 @@ standing on the same plane as another one. All of it is in `tools/models/blender
 Verified on the rebuilt fleet (`assets/models/cars/*.glb`, 83 files): `--intersect` 0 pairs on every car, `carcheck`
 83 cars 0 flagged, overhangs 7/83 (the same seven), `--symmetry` 1469/521 646 (0.28 %), `--doors` only the Schmidt
 canopy note, `test_build_car.py` OK on 000/017/036/046/052/065, triangles 568 230 → 568 812 (+582, 0.10 %).
+
+## Turn 469 — the last two audit lists cleared: `--doors` and the overhangs (0/83)
+
+Two lists were still non-empty after the crossing audit closed; both are now empty.
+
+- **`--doors` on the Schmidt (36)**: two separate things, one geometric and one in the audit itself. (a) The canopy
+  panes (`build_threebox`, teardrop, `glass_spans`) end on the door edges, and there the sheet stands
+  `CANOPY_GLASS_OFFSET = 0.0030` off the dome whose own normal leans forward — the pane's front row reached 1.7 mm
+  past the door panel's front edge, and the renderer takes the door's hinge from the bounds of every mesh of the
+  door, so the glass moved the hinge. The panes now stop 2 mm inside a door-edge cut (`a2`/`b2` in `glass_spans`;
+  the panes sit on separate doors, so the hairline of painted dome at the seam is where they part). Measured after:
+  door 0/1 front +0.0004, rear +0.0020; door 2/3 front +0.0020, rear +0.0029 — all inside the panel, crossings
+  still 0. (b) The audit's `top` metric compared the glass sheet's lowest vertex against the panel's lowest top line
+  and read the canopy sheet's belt edge as "76 mm below the panel's top": the door panel is painted all the way up to
+  the canopy roof while the sheet's bottom edge is the belt. `doors_report` now compares bin against bin over the
+  panel's own z span (`lines()`), and a bin where the pane's own top line reaches the panel's top is a sheet laid on
+  the paint (`rec["top"] = inf`), not a pane hanging below the edge. Fleet: `--doors` prints nothing.
+- **Overhangs 7/83 → 0/83** (the audit's per-material margins against the painted shell): the four rail cars
+  (Box Car 006, Train 059, Train Cab 060, Train FB 061) carried 80.5 mm coupler stubs
+  (`box((0, cy, ±(length·0.5 + 0.0405)), (width·0.22, 0.06, 0.08), TRIM)`) and the three trailers (Tanker 055,
+  Container 065, Transporter 066) a 140 mm drawbar
+  (`box((0, base + h·0.18, stations_z[0] − 0.0705), (width·0.28, 0.05, 0.14), TRIM)`): both now stand 55 mm out
+  (depth 0.055, centres `length·0.5 + 0.028` and `stations_z[0] − 0.028`), inside `END_MARGIN = 0.060` — the model's
+  bounds no longer reach 81 / 140 mm past its own paint.
+- **Open item 23 is done** (verified, no code change this turn): `tools/cars/cars.py` requires `--dump-spec` and
+  refuses to run without it, and `tools/models/build_models.py` calls it with `--dump-spec` only — the simple
+  `cars.py` GLB path is gone from the build.
+
+Verified on the rebuilt models (8 `.glb` changed: 006, 036, 055, 059, 060, 061, 065, 066): `--intersect` 0 pairs on
+every car, `--doors` empty, overhangs 0/83, `carcheck.py` 83 cars 0 flagged, `--symmetry` 1469/521 559 (0.28 %).

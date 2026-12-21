@@ -260,14 +260,22 @@ def doors_report(parts):
         body = (G, nrm / ln[:, None], G.mean(1))
     for d, P in sorted(panels.items()):
         z0, z1 = float(P[:, 2].min()), float(P[:, 2].max())
+
+        def lines(V):
+            """{(z bin): top, bottom} of a vertex set over the panel's own z span."""
+            top, bot = {}, {}
+            for v in V:
+                k = int(min(11, max(0, (float(v[2]) - z0) / max(1e-4, z1 - z0) * 12.0)))
+                y = float(v[1])
+                top[k] = max(top.get(k, -1e9), y)
+                bot[k] = min(bot.get(k, 1e9), y)
+            return top, bot
+
         # The panel's top edge is its own top line along z, not its highest vertex: a twisted loft quad at one end
         # pokes a corner up to a couple of centimetres above the belt (the Fire Truck's door carries one face to
         # 0.341 over a belt at 0.315) and the glass is laid on the belt, so the highest corner is not the edge.
-        top_by_z = {}
-        for v in P:
-            k = int(min(11, max(0, (float(v[2]) - z0) / max(1e-4, z1 - z0) * 12.0)))
-            top_by_z[k] = max(top_by_z.get(k, -1e9), float(v[1]))
-        y1 = min(top_by_z.values()) if top_by_z else float(P[:, 1].max())
+        ptop, _pbot = lines(P)
+        y1 = min(ptop.values()) if ptop else float(P[:, 1].max())
         half = max(abs(float(P[:, 0].min())), abs(float(P[:, 0].max())))
         side = 1.0 if abs(P[:, 0].max()) >= abs(P[:, 0].min()) else -1.0
         rec = {"overhang": 0.0, "front": 0.0, "rear": 0.0, "top": 0.0, "body": 0}
@@ -277,7 +285,15 @@ def doors_report(parts):
             rear = z1 - float(G[:, 2].max())
             rec["front"], rec["rear"] = front, rear
             rec["overhang"] = max(0.0, -front) + max(0.0, -rear)
-            rec["top"] = float(G[:, 1].min()) - y1
+            # The pane starts at the panel's top edge (the window sill), bin against bin — except where it is a sheet
+            # laid over the paint and spans the panel's whole height in that bin (its own top line reaches the
+            # panel's): the Schmidt's teardrop canopy door is painted all the way up to the canopy roof while its
+            # glass sheet's bottom edge is the belt, and the old single number (the glass's lowest vertex against
+            # the panel's lowest top line) read that as a pane hanging 76 mm below the panel's top (turn 468).
+            gtop, gbot = lines(G)
+            margins = [gbot[k] - ptop[k] for k in gbot
+                       if k in ptop and gtop[k] < ptop[k] - DOOR_TOP_TOL]
+            rec["top"] = min(margins) if margins else float("inf")
         else:
             rec["top"] = float("inf")
         if body:
