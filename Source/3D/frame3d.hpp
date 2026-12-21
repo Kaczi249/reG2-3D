@@ -24,6 +24,11 @@ bool SkipsWorld2D();
 // The 3D VIEW menu option: turn the behind-the-back view on or off at the next frame (V also toggles it).
 void SetView3D(bool on);
 
+// The screen veil of the 2D <-> 3D view change, 0 off .. 1 peak: the renderer's final present pass
+// (gl_renderer.cpp) blends a radial zoom blur and a warm light burst over the whole frame with it, so the cut
+// between the 2D picture and the 3D models lands behind the effect instead of in plain sight.
+float ViewTransitionVeil();
+
 // The view's yaw in radians: the direction the camera looks, which is the direction the character aims in TPP, and
 // the frame the movement keys are read in.
 float CameraYaw();

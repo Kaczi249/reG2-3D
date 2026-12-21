@@ -664,7 +664,7 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   Return: the 3D camera first moves up, and only then does the view switch to top-down. Switches:
   `REG2_3D_NOSWOOP=1` (no animation), `REG2_3D_VKEYAT=<frame>[,...]` (scripted V press),
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
-  **Screen veil (turn 466).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen effect drawn by the
+  **Screen veil (turn 468).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen effect drawn by the
   renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
   blur toward the screen centre, a chromatic fringe, a lens vignette and a warm light burst. It peaks on the frame
   the picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into

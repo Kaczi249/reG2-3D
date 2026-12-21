@@ -299,6 +299,13 @@ TopDownPose CurrentTopDownPose()
 const float kTopDownYaw = 3.1415927f;
 float sSwoop = 1.0f;
 int sSwoopDir;
+// The view change's screen veil (ViewTransitionVeil): a short light burst and radial blur over the final picture
+// that hides the swap between the 2D frame and the 3D models. It peaks on the frame the picture swaps and fades over
+// kVeilAfterSeconds; on the climb back to the top-down view it also builds up over the last kVeilBeforeSpan of the
+// dive, so the cut into the 2D frame lands under it as well.
+const float kVeilAfterSeconds = 0.45f;
+const float kVeilBeforeSpan = 0.30f;
+float sVeilAfter;
 // Set by the V key: the camera takes the player's own facing the moment the view changes, instead of the angle it
 // was left at by an earlier turn of the mouse or by the chase of a car he no longer drives.
 bool sSnapYaw;
@@ -776,6 +783,8 @@ bool PollToggle()
             sSwoop = getenv("REG2_3D_NOSWOOP") ? 1.0f : 0.0f;
             sSwoopDir = sSwoop < 1.0f ? 1 : 0;
             sSnapYaw = true;
+            // The 2D picture just gave way to the 3D models: cover the cut with the veil.
+            sVeilAfter = 1.0f;
             LogLine("[render3d] view: behind the back (3D); models %d, sprite stand-ins %d, world %d, pass %d\n",
                     PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
                     PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
@@ -4660,8 +4669,33 @@ bool SkipsWorld2D()
 
 void SetView3D(bool on)
 {
+    // The GAME menu switch has no camera dive: the veil is what covers the swap of the two pictures there.
+    if (sView3DOn >= 0 && ((sView3DOn == 1) != on))
+    {
+        sVeilAfter = 1.0f;
+    }
     sView3DOn = on ? 1 : 0;
     sTppOn = on;
+}
+
+float ViewTransitionVeil()
+{
+    // REG2_3D_VEIL=<0..1>: measurement override — 0 turns the veil off (the drawings and shots are the plain
+    // frames), any other value holds it at that strength so the look can be judged on one hidden frame.
+    if (const char* pVeil = getenv("REG2_3D_VEIL"))
+    {
+        const float v = static_cast<float>(atof(pVeil));
+        return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
+    }
+    float before = 0.0f;
+    if (sSwoopDir < 0)
+    {
+        // Climbing back up: the veil builds over the last kVeilBeforeSpan of the dive, to 1 at the swap.
+        float k = 1.0f - sSwoop / kVeilBeforeSpan;
+        k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
+        before = k * k * (3.0f - 2.0f * k);
+    }
+    return sVeilAfter > before ? sVeilAfter : before;
 }
 
 bool Focus(float* pX, float* pY, float* pZ)
@@ -7441,11 +7475,29 @@ void PresentTpp()
             sSwoop = 0.0f;
             sSwoopDir = 0;
             sView3DOn = 0;
+            // The 3D picture gives way to the 2D frame next frame: the veil fades out over the 2D picture.
+            sVeilAfter = 1.0f;
             PortOptions3D::SetView3DEnabled(false);
             LogLine("[render3d] view: top-down (sprites); models %d, sprite stand-ins %d, world %d, pass %d\n",
                     PortModels3D::Count(), PortModels3DDraw::SpritesInsteadOfModels() ? 1 : 0,
                     PortWorld3D::HasGeometry() ? 1 : 0, PortPass3D::Ready() ? 1 : 0);
         }
+    }
+    // The veil decays on its own clock instead of the swoop's: it starts at the swap and has to keep running into
+    // the 2D frame that follows (PresentTpp returns early there, after this point).
+    if (sVeilAfter > 0.0f)
+    {
+        sVeilAfter -= sWalkDt / kVeilAfterSeconds;
+        if (sVeilAfter < 0.0f)
+        {
+            sVeilAfter = 0.0f;
+        }
+    }
+    // REG2_3D_VEILDBG=1: the veil of every frame, so the burst's timing can be read from the log.
+    if (getenv("REG2_3D_VEILDBG"))
+    {
+        LogLine("[veildbg] f %d tpp %d swoop %.4f dir %d veil %.4f\n", sFrameCounter, sView3DOn == 1 ? 1 : 0,
+                sSwoop, sSwoopDir, ViewTransitionVeil());
     }
     // REG2_3D_INPUTDBG: what the game sees of the keys, which is where "A steers right" has to be settled.
     if (getenv("REG2_3D_INPUTDBG") && gGame_0x40 && gGame_0x40->mDrawPlayer)

@@ -16014,7 +16014,7 @@ still shows the pink "LIVE FASHION" light on the walls (`/tmp/neon3d.png`). `fps
 every drawn tile face (a cache hit is two pointer compares). Tile classifications logged: ~2 a frame (animated
 tiles re-classify when their pixels move).
 
-## Turn 466 — the 2D ↔ 3D view change veil: a radial zoom blur + warm light burst over the swap of the pictures
+## Turn 468 — the 2D ↔ 3D view change veil: a radial zoom blur + warm light burst over the swap of the pictures
 
 The user: "zrób mi jakiś ładny efekt graficzny podczas przełączania tryby 2d i 3d, żeby ukryć podmianę modeli".
 

@@ -445,6 +445,39 @@ const char* kPresentVS =
     "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
+// reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil), prepended to both final
+// present shaders so it covers the 2D picture and the 3D frame alike — the model swap happens under it. uVeil is
+// the strength (0 off .. 1 peak), uVeilAspect the target's width / height for a round radial effect. It is a radial
+// zoom blur pulled towards the screen centre, a touch of chromatic fringe, a lens vignette and a warm light burst.
+const char* kVeilFS =
+    "uniform float uVeil;\n"
+    "uniform float uVeilAspect;\n"
+    "vec3 Veil(vec3 col, sampler2D tex, vec2 uv)\n"
+    "{\n"
+    "    if (uVeil <= 0.001) return col;\n"
+    "    vec2 c = uv - 0.5;\n"
+    "    float r = clamp(length(c * vec2(uVeilAspect, 1.0)) / (0.5 * length(vec2(uVeilAspect, 1.0))), 0.0, 1.0);\n"
+    "    vec2 sweep = c * (uVeil * 0.20 * (0.30 + 0.70 * r));\n"
+    "    vec3 acc = col * 1.6;\n"
+    "    float wsum = 1.6;\n"
+    "    for (int i = 1; i <= 8; i++)\n"
+    "    {\n"
+    "        float f = float(i) / 8.0;\n"
+    "        float w = 1.0 - 0.78 * f;\n"
+    "        acc += texture(tex, uv - sweep * f).rgb * w;\n"
+    "        wsum += w;\n"
+    "    }\n"
+    "    col = acc / wsum;\n"
+    "    float burst = uVeil * uVeil;\n"
+    "    float fringe = burst * 0.010;\n"
+    "    col.r = mix(col.r, texture(tex, 0.5 + c * (1.0 + fringe)).r, 0.65);\n"
+    "    col.b = mix(col.b, texture(tex, 0.5 + c * (1.0 - fringe)).b, 0.65);\n"
+    "    col *= 1.0 - smoothstep(0.10, 1.0, r) * (uVeil * 0.50);\n"
+    "    col += vec3(1.0, 0.93, 0.80) * (burst * 0.32 * exp(-r * 2.6));\n"
+    "    col = mix(col, vec3(1.0, 0.97, 0.90), burst * 0.45);\n"
+    "    return col;\n"
+    "}\n";
+
 const char* kPresentFS =
     "uniform sampler2D uTex;\n"
     "uniform vec3 uGamma;\n"
@@ -456,6 +489,7 @@ const char* kPresentFS =
     "{\n"
     "    vec2 uv = uFlipY != 0 ? vec2(vUV.x, 1.0 - vUV.y) : vUV;\n"
     "    vec4 c = texture(uTex, uv);\n"
+    "    c.rgb = Veil(c.rgb, uTex, uv);\n" // reG2-3D: the 2D <-> 3D view change's veil
     "    if (uGamma != vec3(1.0)) c.rgb = pow(c.rgb, 1.0 / uGamma);\n"
     "    oColor = c;\n"
     "    oShadow = vec4(0.0, 0.0, 0.0, c.a);\n"
@@ -503,7 +537,7 @@ const char* kComposeFS =
     "void main()\n"
     "{\n"
     "    vec2 uv = uFlipY != 0 ? vec2(vUV.x, 1.0 - vUV.y) : vUV;\n"
-    "    vec3 c = texture(uTex, uv).rgb;\n"
+    "    vec3 c = Veil(texture(uTex, uv).rgb, uTex, uv);\n" // reG2-3D: the 2D <-> 3D view change's veil
     "    if (uShadows != 0) c *= 1.0 - texture(uShadow, uv).r;\n"
     "    if (uIntensity > 0.0) c = min(c + texture(uBloom, uv).rgb * (uIntensity * 2.0), vec3(1.0));\n"
     "    if (uGamma != vec3(1.0)) c = pow(c, 1.0 / uGamma);\n"
@@ -825,10 +859,13 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     {
         mScene[i].mId = mScene[0].mId;
     }
-    mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, kPresentFS, ppError) : 0;
+    // reG2-3D: the view change's screen veil is prepended to both final present shaders (kVeilFS).
+    const std::string presentFS = std::string(kVeilFS) + kPresentFS;
+    const std::string composeFS = std::string(kVeilFS) + kComposeFS;
+    mPresentProgram = mScene[0].mId ? CompileProgram(kPresentVS, presentFS.c_str(), ppError) : 0;
     mDownProgram = mPresentProgram ? CompileProgram(kPresentVS, kDownFS, ppError) : 0;
     mBlurProgram = mDownProgram ? CompileProgram(kPresentVS, kBlurFS, ppError) : 0;
-    mComposeProgram = mBlurProgram ? CompileProgram(kPresentVS, kComposeFS, ppError) : 0;
+    mComposeProgram = mBlurProgram ? CompileProgram(kPresentVS, composeFS.c_str(), ppError) : 0; // reG2-3D: veil source
     mAoBakeProgram = mComposeProgram ? CompileProgram(kPresentVS, kAoBakeFS, ppError) : 0;
     if (!mAoBakeProgram)
     {
@@ -863,12 +900,18 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     }
     mUniGamma = gl.glGetUniformLocation(mPresentProgram, "uGamma");
     mUniFlipY = gl.glGetUniformLocation(mPresentProgram, "uFlipY");
+    // reG2-3D: the view change's veil uniforms of both final present programs.
+    mUniVeil = gl.glGetUniformLocation(mPresentProgram, "uVeil");
+    mUniVeilAspect = gl.glGetUniformLocation(mPresentProgram, "uVeilAspect");
     mUniDownTexel = gl.glGetUniformLocation(mDownProgram, "uTexel");
     mUniBlurStep = gl.glGetUniformLocation(mBlurProgram, "uStep");
     mUniBloomIntensity = gl.glGetUniformLocation(mComposeProgram, "uIntensity");
     mUniComposeShadows = gl.glGetUniformLocation(mComposeProgram, "uShadows");
     mUniComposeGamma = gl.glGetUniformLocation(mComposeProgram, "uGamma");
     mUniComposeFlipY = gl.glGetUniformLocation(mComposeProgram, "uFlipY");
+    // reG2-3D: the view change's veil in the Compose program.
+    mUniComposeVeil = gl.glGetUniformLocation(mComposeProgram, "uVeil");
+    mUniComposeVeilAspect = gl.glGetUniformLocation(mComposeProgram, "uVeilAspect");
     if (mProgram)
     {
         for (int i = kSceneEnhanced; i < kSceneCount; i++)
@@ -2352,6 +2395,9 @@ void GLRenderer::CompositeSurface(const u16* pPixels, s32 pitchBytes, s32 width,
     gl.glUseProgram(mPresentProgram);
     gl.glUniform3f(mUniGamma, 1.0f, 1.0f, 1.0f);
     gl.glUniform1i(mUniFlipY, 0);
+    // reG2-3D: no view change veil on the CPU surface overlay.
+    gl.glUniform1f(mUniVeil, 0.0f);
+    gl.glUniform1f(mUniVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindSampler(0, mSamplerNearest);
     gl.glEnable(GL_BLEND);
@@ -2415,6 +2461,9 @@ void GLRenderer::Compose(bool flipY, const f32* pGamma, GLuint sampler)
     gl.glUniform1i(mUniComposeShadows, mComposeShadows ? 1 : 0);
     gl.glUniform3f(mUniComposeGamma, pGamma[0], pGamma[1], pGamma[2]);
     gl.glUniform1i(mUniComposeFlipY, flipY ? 1 : 0);
+    // reG2-3D: the 2D <-> 3D view change's screen veil over the composed frame (0 on an ordinary frame).
+    gl.glUniform1f(mUniComposeVeil, PortFrame3D::ViewTransitionVeil());
+    gl.glUniform1f(mUniComposeVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, mFboTex);
     gl.glBindSampler(0, sampler);
@@ -2470,6 +2519,9 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
         gl.glUseProgram(mPresentProgram);
         gl.glUniform3f(mUniGamma, mGamma[0], mGamma[1], mGamma[2]);
         gl.glUniform1i(mUniFlipY, 1);
+        // reG2-3D: the 2D <-> 3D view change's screen veil, the same as Compose's (0 on an ordinary frame).
+        gl.glUniform1f(mUniVeil, PortFrame3D::ViewTransitionVeil());
+        gl.glUniform1f(mUniVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
         gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindTexture(GL_TEXTURE_2D, mPostValid ? mPostTex : mFboTex);
         gl.glBindSampler(0, exact ? mSamplerNearest : mSamplerLinear);
@@ -2519,6 +2571,8 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
     gl.glUseProgram(mPresentProgram);
     gl.glUniform3f(mUniGamma, mGamma[0], mGamma[1], mGamma[2]);
     gl.glUniform1i(mUniFlipY, 1);
+    // reG2-3D: a presented image (the frontend's pictures, the video frames) never carries the view change veil.
+    gl.glUniform1f(mUniVeil, 0.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindSampler(0, w % width == 0 && h % height == 0 ? mSamplerNearest : mSamplerLinear);
     gl.glDisable(GL_BLEND);
@@ -2555,7 +2609,8 @@ void GLRenderer::ReadLogical(std::vector<u8>& out)
         return;
     }
     Flush();
-    if (!mPostValid && (mComposeShadows || mComposeBloom))
+    // reG2-3D: a view change's veil is part of what the screen shows, so the readback composes it in too.
+    if (!mPostValid && (mComposeShadows || mComposeBloom || PortFrame3D::ViewTransitionVeil() > 0.0f))
     {
         if (!mPostTexSized)
         {
