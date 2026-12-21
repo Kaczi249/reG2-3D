@@ -1,5 +1,5 @@
 diff --git a/Source/Hud.cpp b/Source/Hud.cpp
-index 4ecc461be..5a1b1c00f 100644
+index 4ecc461be..a6422c761 100644
 --- a/Source/Hud.cpp
 +++ b/Source/Hud.cpp
 @@ -4,12 +4,20 @@
@@ -111,20 +111,27 @@ index 4ecc461be..5a1b1c00f 100644
          PortFrameLoop::DrawFps();
          PortAutosave::Draw();
          PortRetry::Draw();
-@@ -3532,11 +3595,23 @@ void Hud::DrawGui()
+@@ -3532,11 +3595,29 @@ void Hud::DrawGui()
  #endif
          mUnderRoofArrowMarker.Draw();
          mPlayerNames.DrawPlayerNames();
 -        mWantedLevel.DrawWantedLevel();
+-        mGangRespectBars.DrawGangRespectBars();
+-        mHealth.DrawHealth();
+-        mZoneName.DrawZoneName();
+-        mCarName.DrawCarName();
 +        // reG2-3D: with HUD STYLE NEW the new HUD draws the wanted level.
 +        if (!saHud)
 +        {
 +            mWantedLevel.DrawWantedLevel();
 +        }
-         mGangRespectBars.DrawGangRespectBars();
--        mHealth.DrawHealth();
--        mZoneName.DrawZoneName();
--        mCarName.DrawCarName();
++        // reG2-3D: with HUD STYLE NEW the new HUD draws the gang respect bars (smooth bars, port/src/hud_sa.cpp).
++#if defined(GTA2_PORT_SDL)
++        if (!saHud)
++#endif
++        {
++            mGangRespectBars.DrawGangRespectBars();
++        }
 +        // reG2-3D: with HUD STYLE NEW the new HUD draws health, the zone and the car name.
 +        if (!saHud)
 +        {
@@ -139,7 +146,7 @@ index 4ecc461be..5a1b1c00f 100644
          mPickupText.Draw();
          mBrief.DrawBrief();
          mPagers.DrawPagers();
-@@ -3556,6 +3631,10 @@ void Hud::DrawGui()
+@@ -3556,6 +3637,10 @@ void Hud::DrawGui()
          PortPauseMenu::Draw();
  #endif
      }
