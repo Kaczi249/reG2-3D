@@ -528,3 +528,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `Source/3D/radar3d.cpp`); verified in a mission.
 - 399: HUD STYLE NEW redone after classic-hud (weapon box + ammo, white clock, armor over health bars, green cash from
   GTA2 digit/`$` atlases); radar untouched.
+- 400: SA HUD scaled to 0.85 (digits 1.7x, bars/weapon/counters/names), cop heads 21 px with a 27 px pitch.

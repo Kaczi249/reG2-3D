@@ -13087,3 +13087,18 @@ and the rest of the body), and hand the results to the agent for evaluation.
   `$00000000`; with temporary test overrides for weapon/armor/wanted (removed) it also drew the green-outlined GTA2
   weapon sprite in the rounded frame with the ammo beneath, the white/grey armor bar above health, 3 cop heads and
   x5 / x1; a CLASSIC run showed the unchanged gold `$0`, hearts and its clock.
+
+## Turn 400 — SA HUD a bit smaller, bigger and spaced cop heads
+
+- **`port/src/hud_sa.cpp`**: added `kHudScale` 0.85 to the top-right layout — clock and cash digits at 1.7x instead
+  of 2x (19x34, colon dots 9.5/4.5, dollar 20.4 wide), bars 88x7 at tops 54/68, weapon frame 61x61 with a 44 px icon
+  (thickness 4, radius 11) and ammo at 0.85 scale (`K.F.` 0.72), cash tops 83/85, wanted 132, lives 160, multiplier
+  176, power-ups 194 (14 px icons, 17 px pitch). `DrawCounterRight` takes a `scale` (draws the rolling digits at
+  `c.mUi * scale`, positions scaled around the right edge) and the bottom-right zone/car names use `nameUi`
+  (`c.mUi * kHudScale`).
+- **Cop heads**: `kCopHeadSize` 21 (was 17) and `kCopHeadPitch` 27 (was 17, touching) — slightly bigger than before
+  with a 6 px gap; head shake offset scaled by `kHudScale`. The non-SDL fallback uses the same constants.
+- **Verified** in hidden Linux bil run (API 4601): with temporary forced weapon/armor/wanted (removed) the group is
+  visibly smaller, the three cop heads are bigger with clear gaps, lives x5 / multiplier x1 sit below them without
+  overlap, and the weapon frame/ammo, white clock, armor over health bars and green `$54386522` all fit the new
+  layout.

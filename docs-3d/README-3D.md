@@ -3399,7 +3399,9 @@ sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
 - top right: the weapon icon in a rounded black frame with its ammo (clips, `K.F.` when infinite) under it, the
   white outlined clock (`HH:MM`, hidden when CLOCK is off), the armor bar (white fill, grey remainder) above the red
   health bar, both right aligned with a black border, the big green cash (`$%08d`), the wanted level as the game's cop
-  heads, the lives and multiplier digit counters and the other power-up icons;
+  heads, the lives and multiplier digit counters and the other power-up icons; the whole group (digits at 1.7x, bars,
+  weapon frame, counters and the bottom names) is scaled by `kHudScale` 0.85, while the cop heads are bigger (21 px)
+  and spaced apart (27 px pitch);
 - digit and `$` art: recoloured from GTA2 user sprites 158 (10-digit strip) and 16 (`$`) into white and green with a
   black outline, in two PortMinimap picture slots (`kHudDigitsWhiteSlot`, `kHudDigitsGreenSlot`); no game palette or
   classic HUD sprite is modified;
