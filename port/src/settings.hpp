@@ -93,6 +93,9 @@ enum Id
     kScorchMarks,
     kDebris,
     kBlastCloud,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL on/off and its slow motion (port/src/weapon_wheel.cpp)
+    kWeaponWheel,
+    kWheelSlow,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -242,6 +245,10 @@ s32 FogStrength();
 bool ScorchMarks();
 s32 Debris();
 s32 BlastCloud();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL on/off and WHEEL SLOW MOTION (a quarter of the speed while
+// the wheel is up, single player) (weapon_wheel.hpp).
+bool WeaponWheel();
+bool WheelSlow();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

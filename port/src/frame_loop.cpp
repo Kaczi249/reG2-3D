@@ -14,6 +14,8 @@
 #include "net_hooks.hpp"
 #include "rng.hpp"
 #include "settings.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's slow motion (port/src/weapon_wheel.cpp)
+#include "weapon_wheel.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
 #include "winmain.hpp"
@@ -362,7 +364,8 @@ Action Next(s32 stepUs, bool forceStep, bool noDraw)
     }
     sAccumulated += now - sLast;
     sLast = now;
-    sStepNs = static_cast<unsigned long long>(stepUs) * 1000;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL runs a single-player game at a quarter of the speed
+    sStepNs = static_cast<unsigned long long>(PortWeaponWheel::StepUs(stepUs)) * 1000;
     Stats(now);
 
     if (forceStep || noDraw)

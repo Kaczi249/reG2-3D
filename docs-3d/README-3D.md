@@ -2138,6 +2138,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
 | `REG2_3D_NEONDBG=1` | log of NEON SIGNS: each sprite and 64×64 tile texture's classification (opaque/bright/dark/mid → NEON, colour) and, every 300 calls, the counts and the first tile sign |
+| `REG2_3D_WHEELDBG=1` | log of the WEAPON WHEEL: on opening the pieces (weapon number, sprite texels), every selection change, and the piece taken on release |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4238,6 +4239,50 @@ multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in net
 stops acting as "look further" while sprinting on foot.
 
 
+### WEAPON WHEEL (turn 472, `PLAN-GTA2-RECOMPILED.md` P2.1)
+
+New module `port/src/weapon_wheel.{hpp,cpp}` (the rat port's `gta2_wheel.c`). While its control is held the weapons
+the player carries make a closed pie round the screen centre: one piece per weapon (fists included, a fist picture of
+our own), the pictures of one shared factor sized to fit their piece — the largest 80 % of a piece's width, the
+weapons keeping their relative sizes — with the ammo under each picture (`K.F.` for infinite, none for the fire
+truck's two), the pointed piece lighter and a little larger with a yellow edge. The hub names the pointed weapon.
+
+- **Control**: a new binding **WEAPON WHEEL** in the CONTROLS page's KEYBINDINGS table (control 16; keyboard **T**,
+  pad **LB** by default, which is also PREVIOUS WEAPON's button). While the wheel is **on** (WEAPON WHEEL,
+  `port_weapon_wheel`, default on) that shared pad button is a tap/hold: a hold past 250 ms opens the wheel, a
+  shorter tap is one PREVIOUS WEAPON press (the pad layer holds the control's key back and the wheel presses it for a
+  single logic step). Switched off, the button is plainly PREVIOUS WEAPON. Any other button the player binds to it
+  opens the wheel at once, next to the keyboard key and its alternate key.
+- **Pointing**: the pad's right stick points at a piece (piece 0 at the top, clockwise); NEXT / PREVIOUS WEAPON
+  step round the pie on their press edges; with the pad on foot in TWIN STICK the right stick leaves the aim alone
+  while the wheel is up. Letting go takes the pointed piece.
+- **In a car**: the car's own weapons (15..27) are a second set; a top piece (WEAPONS / VEHICLE) toggles between the
+  two sets when pointed for 350 ms and again only after the pointer left it.
+- **What reaches the game**: while the wheel is up the input word loses its NEXT WEAPON, PREVIOUS WEAPON and ATTACK
+  bits (the player still moves and turns); the wheel reads its input in `do_network_and_local_inputs`
+  (`PortWeaponWheel::InputWord` in `Source/winmain.cpp`), so both a local game and a network client's sent input go
+  through it. In single player the weapon is set at once (`mCurrWeaponIdx`); in a network game the change is made of
+  ordinary NEXT / PREVIOUS WEAPON presses in the input word, one held step and one free step apart, the shorter way
+  round the game's own slot order, so every player's netcode sees the same presses (lockstep-safe) and the HUD shows
+  the weapon wanted meanwhile (`PortWeaponWheel::HudWeapon` in `Hud.cpp` and `hud_sa.cpp`).
+- **WHEEL SLOW MOTION** (`port_weapon_wheel_slow`, default on): in single player a logic step lasts four times as
+  long while the wheel is up (`PortWeaponWheel::StepUs` in `port/src/frame_loop.cpp`'s `Next`); a network game
+  keeps its speed.
+- **Test switch**: `REG2_3D_WHEELDBG=1` logs the pieces, the selection and the piece taken. `REG2_3D_GIVEWEAPON` now
+  takes a comma-separated list (`REG2_3D_GIVEWEAPON=0,1,6,7,8,4,5`), which is how the pie was tested.
+
+**The controller: why our pad layer and not the rat port's schemes.** The rat port had to bring its own scheme
+system (`gta2_input.c`'s MODERN / MODERN 2 / CUSTOM slots, `gta2_wheel_button`, `gta2_wheel_key_held`,
+`gta2_wheel_step_keys`) because that port had no pad layer of its own; the wheel reads its button, the shared-PREV
+flag and the step keys from it, and its `gta2_wheel_keys` filters the key-state array. reG2-3D already has one:
+`port/compat/src/pad.cpp` binds every game control to a pad button (with defaults, capture, registry and the
+CONTROLS page's KEYBOARD / ALTERNATE / GAMEPAD columns) and presses the game's own key for it. The wheel therefore
+joins that table as control 16 — its button, its alternate key and its keyboard key are the player's bindings, shown
+and changed next to the rest — and what the rat does in `gta2_wheel_keys` we do on the data that reaches the game in
+either case (the input word, `Player::mInputs`), which is also what the netcode carries. Nothing of the scheme
+system had to be copied; the interaction (hold / tap on the shared button, stick pointing, NEXT/PREV stepping, the
+in-car toggle, the slow motion) is the rat port's.
+
 ### GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (turn 433, `PLAN-GTA2-RECOMPILED.md` P1.2)
 
 New module `port/src/gore.{hpp,cpp}`, the **GORE** group of the GRAPHICS page (registry keys `port_keep_bodies`,
@@ -4324,7 +4369,7 @@ tuning options:
 - **EFFECTS**: AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM (from GRAPHICS);
 - **GORE**: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (from GRAPHICS);
 - **DIFFICULTY**: RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES (from GAME);
-- **PLAY**: SPRINT, JUMP ASSIST (from GAME).
+- **PLAY**: SPRINT, JUMP ASSIST (from GAME), WEAPON WHEEL, WHEEL SLOW MOTION (turn 472).
 
 GRAPHICS keeps PRESET, PIXEL LIGHTING, SHADOWS, SHADERS, RENDERER, CAR HEADLIGHTS, LIGHT EFFECTS and the IMAGE
 group; GAME keeps LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, the SAVES and TIME OF DAY groups
@@ -4340,7 +4385,7 @@ row at the bottom of CONTROLS (below the control options, set apart by a gap):
 - **CONTROLS** keeps the option switches only — CONTROLS (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE
   CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION — laid out as a plain settings page (no binding columns), then
   KEYBINDINGS and BACK.
-- **KEYBINDINGS** holds the 15 binding rows (FORWARD … SPRINT, SCORES) in the three columns KEYBOARD / ALTERNATE /
+- **KEYBINDINGS** holds the 16 binding rows (FORWARD … SPRINT, WEAPON WHEEL, SCORES) in the three columns KEYBOARD / ALTERNATE /
   GAMEPAD, DEFAULT KEYS and BACK, exactly as the CONTROLS page had them; it is not an entry of the OPTIONS page
   list (the pause OPTIONS tab's and the frontend's page loops skip it), and Escape / Back on it returns to
   CONTROLS with KEYBINDINGS still selected (in the pause tabs it does not jump back to the tab root).

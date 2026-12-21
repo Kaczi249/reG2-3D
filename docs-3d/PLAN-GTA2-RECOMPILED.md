@@ -203,6 +203,16 @@ files.
   `hud_sa.cpp`), `port/compat/src/pad.cpp` input, tick divider in `port/src/frame_loop.cpp` (single player), menu
   page + `_ui.txt`.
 - **Effort:** M (1–2 turns). **Risk:** medium (slow motion vs interpolation/network).
+- **Status (turn 472): done** — `port/src/weapon_wheel.{hpp,cpp}`: the closed pie with a picture per weapon (one
+  shared picture factor, ammo under it, the hub naming the pointed one), the right stick pointing, NEXT / PREVIOUS
+  stepping, the in-car WEAPONS / VEHICLE toggle, slow motion ×4 through `PortWeaponWheel::StepUs` in
+  `port/src/frame_loop.cpp`, the weapon set at once in single player and by ordinary NEXT / PREVIOUS presses in a
+  network game (the HUD shows the weapon wanted meanwhile), the input word edited in `do_network_and_local_inputs`.
+  Controller: our own pad layer (`compat/src/pad.cpp`) carries the control — a new binding 16 **WEAPON WHEEL**
+  (keyboard T, pad LB shared with PREVIOUS WEAPON: hold 250 ms = wheel, tap = previous), shown in KEYBINDINGS;
+  the rat port's scheme system was not copied (see `docs-3d/README-3D.md`, "WEAPON WHEEL"). Settings WEAPON WHEEL /
+  WHEEL SLOW MOTION in the ADVANCED page's PLAY group (`port_weapon_wheel`, `port_weapon_wheel_slow`).
+  Not exercised in the hidden run: the in-car toggle and a real network switch.
 
 #### P2.2 Radio dial / list + MIXTAPE (own music as a station)
 - **Source:** `src/gta2_radio.c` (466), `src/gta2_mixtape.c` (516), `docs/re/radio.md` (350), `assets/sfx/

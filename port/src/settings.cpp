@@ -117,7 +117,7 @@ const Id kAdvancedSettings[] = {
 #endif
     kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints,
     kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
-    kPlayGroup, kSprint, kJumpAssist};
+    kPlayGroup, kSprint, kJumpAssist, kWeaponWheel, kWheelSlow};
 const s32 kNumAdvancedSettings = sizeof(kAdvancedSettings) / sizeof(kAdvancedSettings[0]);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (port/src/blastextras.cpp)
 const Id kExplosionSettings[] = {kScorchMarks, kDebris, kBlastCloud};
@@ -155,7 +155,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
                                        L"MOUSE AIM",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
-                                       L"SCORCH MARKS", L"DEBRIS", L"BLAST CLOUD"};
+                                       L"SCORCH MARKS", L"DEBRIS", L"BLAST CLOUD",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL and its slow motion
+                                       L"WEAPON WHEEL", L"WHEEL SLOW MOTION"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
 // reG2-3D: EFFECTS group on the ADVANCED page
@@ -773,6 +775,42 @@ const Translation kTranslations[] = {
     {L"PLUME", NULL, "r2_411", {L"PANACHE", L"WOLKE", L"PENNACCHIO", L"PLUMA"}},
     {L"FEW", NULL, "r2_412", {L"PEU", L"WENIGE", L"POCHI", L"POCOS"}},
     {L"MANY", NULL, "r2_413", {L"BEAUCOUP", L"VIELE", L"MOLTI", L"MUCHOS"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL (its option, its binding's name, its helps and the
+    // weapons' names in the hub; the names are also the game's, but the game's table has none of them in this form)
+    {L"WEAPON WHEEL", NULL, "r2_414", {L"ROUE D'ARMES", L"WAFFENRAD", L"RUOTA DELLE ARMI", L"RUEDA DE ARMAS"}},
+    {L"WHEEL SLOW MOTION", NULL, "r2_415",
+     {L"RALENTI DE LA ROUE", L"WAFFENRAD-ZEITLUPE", L"RALLENTAMENTO RUOTA", L"CÁMARA LENTA DE LA RUEDA"}},
+    {L"HOLD THE WEAPON WHEEL KEY TO PICK A WEAPON FROM A RING OF ALL YOU CARRY", NULL, "r2_416",
+     {L"MAINTENIR LA TOUCHE DE LA ROUE D'ARMES POUR CHOISIR PARMI TOUTES VOS ARMES",
+      L"WAFFENRAD-TASTE HALTEN, UM AUS ALLEN GETRAGENEN WAFFEN ZU WÄHLEN",
+      L"TIENI PREMUTO IL TASTO DELLA RUOTA PER SCEGLIERE TRA TUTTE LE ARMI",
+      L"MANTÉN LA TECLA DE LA RUEDA PARA ELEGIR ENTRE TODAS TUS ARMAS"}},
+    {L"TIME RUNS AT A QUARTER OF THE SPEED WHILE THE WHEEL IS UP, IN SINGLE PLAYER", NULL, "r2_417",
+     {L"LE TEMPS PASSE AU QUART DE LA VITESSE ROUE OUVERTE, EN SOLO",
+      L"MIT OFFENEM RAD LÄUFT DIE ZEIT EIN VIERTEL SO SCHNELL, IM EINZELSPIELER",
+      L"IL TEMPO SCORRE A UN QUARTO DELLA VELOCITÀ CON LA RUOTA APERTA, IN SINGLE PLAYER",
+      L"EL TIEMPO VA A UN CUARTO DE VELOCIDAD CON LA RUEDA ABIERTA, EN UN JUGADOR"}},
+    {L"FISTS", NULL, "r2_418", {L"POINGS", L"FÄUSTE", L"PUGNI", L"PUÑOS"}},
+    {L"ELECTRO BATON", NULL, "r2_419",
+     {L"MATRAQUE ÉLECTRIQUE", L"ELEKTROSCHLAGSTOCK", L"MANGANELLO ELETTRICO", L"PORRA ELÉCTRICA"}},
+    {L"PISTOL", NULL, "r2_420", {L"PISTOLET", L"PISTOLE", L"PISTOLA", L"PISTOLA"}},
+    {L"DUAL PISTOL", NULL, "r2_421", {L"DOUBLE PISTOLET", L"ZWEI PISTOLEN", L"DOPPIA PISTOLA", L"PISTOLA DOBLE"}},
+    {L"MACHINE GUN", NULL, "r2_422", {L"MITRAILLEUSE", L"MASCHINENGEWEHR", L"MITRAGLIATRICE", L"AMETRALLADORA"}},
+    {L"SILENCED MACHINE GUN", NULL, "r2_423",
+     {L"MITRAILLEUSE SILENCIEUSE", L"SCHALLGEDÄMPFTES MG", L"MITRAGLIATRICE SILENZIATA", L"AMETRALLADORA SILENCIADA"}},
+    {L"SHOTGUN", NULL, "r2_424", {L"FUSIL À POMPE", L"SCHROTFLINTE", L"FUCILE A POMPA", L"ESCOPETA"}},
+    {L"ROCKET LAUNCHER", NULL, "r2_425",
+     {L"LANCE-ROQUETTES", L"RAKETENWERFER", L"LANCIARAZZI", L"LANZACOHETES"}},
+    {L"ELECTROGUN", NULL, "r2_426", {L"ÉLECTRO-FUSIL", L"ELEKTROWERFER", L"ELETTROFUCILE", L"ELECTROCAÑÓN"}},
+    {L"FLAMETHROWER", NULL, "r2_427", {L"LANCE-FLAMMES", L"FLAMMENWERFER", L"LANCIAFIAMME", L"LANZALLAMAS"}},
+    {L"MOLOTOV COCKTAIL", NULL, "r2_428", {L"COCKTAIL MOLOTOV", L"MOLOTOW-COCKTAIL", L"MOLOTOV", L"CÓCTEL MOLOTOV"}},
+    {L"GRENADE", NULL, "r2_429", {L"GRENADE", L"GRANATE", L"GRANATA", L"GRANADA"}},
+    {L"WEAPONS", NULL, "r2_430", {L"ARMES", L"WAFFEN", L"ARMI", L"ARMAS"}},
+    {L"VEHICLE", NULL, "r2_431", {L"VÉHICULE", L"FAHRZEUG", L"VEICOLO", L"VEHÍCULO"}},
+    {L"VEHICLE WEAPON", NULL, "r2_432",
+     {L"ARME DE VÉHICULE", L"FAHRZEUGBEWAFFNUNG", L"ARMA DEL VEICOLO", L"ARMA DE VEHÍCULO"}},
+    {L"VEHICLE WEAPONS", NULL, "r2_433",
+     {L"ARMES DE VÉHICULE", L"FAHRZEUGBEWAFFNUNGEN", L"ARMI DEL VEICOLO", L"ARMAS DE VEHÍCULO"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1004,6 +1042,11 @@ const char* ScreenName(Id id)
             return "port_debris";
         case kBlastCloud:
             return "port_blast_cloud";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
+        case kWeaponWheel:
+            return "port_weapon_wheel";
+        case kWheelSlow:
+            return "port_weapon_wheel_slow";
         default:
             return "car_headlights";
     }
@@ -1098,8 +1141,12 @@ s32 ScreenDefault(Id id)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
     return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
         id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ||
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD are on by default too
-        id == kSaveAnywhere || id == kSprint || id == kSpeedDistance || id == kLookAhead ? 1 : 0;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED, LOOK AHEAD and the WEAPON WHEEL
+        // (with its slow motion) are on by default too
+        id == kSaveAnywhere || id == kSprint || id == kSpeedDistance || id == kLookAhead || id == kWeaponWheel ||
+                id == kWheelSlow
+            ? 1
+            : 0;
 }
 
 s32 Screen(Id id)
@@ -1906,6 +1953,17 @@ s32 BlastCloud()
     return Clamp(Screen(kBlastCloud), 0, 4);
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
+bool WeaponWheel()
+{
+    return Screen(kWeaponWheel) != 0;
+}
+
+bool WheelSlow()
+{
+    return Screen(kWheelSlow) != 0;
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1970,6 +2028,11 @@ const wchar_t* Help(Id id)
             static const wchar_t* const kHelp[] = {L"THIN HAZE", L"A CLEAR FOG", L"THICK FOG, THE STREETS FADE"};
             return kHelp[FogStrength()];
         }
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
+        case kWeaponWheel:
+            return L"HOLD THE WEAPON WHEEL KEY TO PICK A WEAPON FROM A RING OF ALL YOU CARRY";
+        case kWheelSlow:
+            return L"TIME RUNS AT A QUARTER OF THE SPEED WHILE THE WHEEL IS UP, IN SINGLE PLAYER";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kScorchMarks:
             return L"A BURNT PATCH ON THE GROUND WHERE SOMETHING BLEW UP, FOR A MINUTE";
@@ -2601,8 +2664,10 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD, WEATHER on/off
         case kSpeedDistance:
         case kLookAhead:
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' SCORCH MARKS on/off
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' SCORCH MARKS on/off, WEAPON WHEEL and its slow motion
         case kScorchMarks:
+        case kWeaponWheel:
+        case kWheelSlow:
         case kWeather:
         case kRetry:
         case kKfRespawn:

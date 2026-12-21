@@ -6,6 +6,8 @@
 #include "weather.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' marks and debris (port/src/blastextras.cpp)
 #include "blastextras.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL (port/src/weapon_wheel.cpp)
+#include "weapon_wheel.hpp"
 #include "fire_smoke.hpp"
 #include "gun_fx.hpp"
 #include "heat_haze.hpp"
@@ -26,5 +28,7 @@ void EndGame()
     PortGore::Reset();
     PortWeather::Reset();
     PortBlastExtras::Reset();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL closes
+    PortWeaponWheel::Reset();
 }
 } // namespace PortEffects

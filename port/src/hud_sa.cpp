@@ -21,6 +21,8 @@
 #include "day_night.hpp"
 #include "settings.hpp"
 #include "TextureCache.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's weapon wanted while a network game's switch walks
+#include "weapon_wheel.hpp"
 #include "winmain.hpp"
 #if defined(GTA2_PORT_SDL)
 #include "minimap_internal.hpp"
@@ -753,7 +755,8 @@ void DrawWeaponSa(const Canvas& c, Player* pPlayer, s16 textFont)
     const f32 boxRight = kWeaponRight;
     const f32 boxLeft = kWeaponLeft;
     DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 2.3f, 7.0f, PortMinimap::Rgba(0, 0, 0, 1));
-    const s16 ammoIdx = pPlayer->mCurrWeaponIdx;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a network game's WEAPON WHEEL switch shows the weapon wanted
+    const s16 ammoIdx = PortWeaponWheel::HudWeapon(pPlayer->mCurrWeaponIdx);
     if (ammoIdx < 0 || ammoIdx >= 28 || !pPlayer->mWeapons[ammoIdx])
     {
         return;

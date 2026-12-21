@@ -161,6 +161,12 @@ bool port_MovieSoundOpen(int rate, int channels);
 void port_MovieSoundQueue(const void* pPcm, int bytes);
 void port_MovieSoundClose();
 
+// reG2-3D: the weather's sounds (port/src/weather.cpp, miles.cpp): WAV files under the runtime's assets/audio.
+// The loop (rain) runs while `volume` is above 0 and fades out and stops at 0; `play` fires one shot (thunder).
+// Both are mixed at the master volume and survive the driver closing and reopening (the 3D SOUND toggle).
+bool port_WeatherLoop(const char* name, int volume);
+bool port_WeatherPlay(const char* name, int volume);
+
 // Keyboard events for the game (dinput.cpp).
 DWORD port_DikFromScancode(SDL_Scancode sc);
 void port_PushKey(DWORD dik, bool down);
@@ -188,6 +194,18 @@ int port_TwinStick();
 bool port_ControlHeld(int control);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT held (the port's own binding 15: key, alternate key or pad).
 bool port_SprintHeld();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL (the port's own binding 16): held, whether its pad button
+// is the PREVIOUS WEAPON one (a hold is the wheel, a tap previous), and the right stick for its pie (x right, y up).
+bool port_WheelHeld();
+bool port_WheelShared();
+void port_WheelStick(float* pX, float* pY);
+// port/src/weapon_wheel.cpp: the wheel is up (the right stick points at its pie, not at the aim), and the WEAPON
+// WHEEL setting is on (a pad button shared with PREVIOUS WEAPON is the wheel's only then).
+bool port_WeaponWheelOpen();
+bool port_WeaponWheelOn();
+// A key pushed by the test API's `key` command (compat/src/dinput.cpp's port_PushKey): the port's own bindings see
+// the keyboard's state as they do with the real keyboard.
+void port_PadKeyState(DWORD dik, bool down);
 // TWIN STICK aims: on foot, or in a vehicle with a roof gun.
 bool port_TwinStickAims();
 // The local player with the controls on, in a vehicle or driving one by remote control, in either CONTROLS style.

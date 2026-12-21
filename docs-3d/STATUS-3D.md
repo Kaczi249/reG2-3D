@@ -16282,3 +16282,63 @@ CONTROLS WEATHER ADVANCED EXPLOSIONS") sharp and smooth, frontend main menu (`PL
 default-palette set was marked only the BETA tag changed, 677 px — the menu text uses `mSpriteTextures`);
 in-game fps 91-94 at 1440p (no measurable change). `tools/build3d.sh --target gta2` builds; `upstream_report.py
 --check` clean.
+
+## Turn 472 — WEAPON WHEEL: a closed pie of every carried weapon, with the port's own pad layer (and the tile NEON SIGNS restored)
+
+**The tile neon work had been reverted in git.** The parallel session's commits after t465 carried their older copies of
+`port/src/lights.{hpp,cpp}`, `Source/3D/world3d.cpp` and `Source/3D/world3d_bake.cpp`, and an older `neonOut[64][7]`
+in `Source/3D/frame3d.cpp`: at HEAD `gbh_api.cpp` still called `PortLights::NeonTileFace` with no definition of it
+left (so HEAD did not link), and the tile classifier was gone. This commit carries the worktree's copies of those
+files again — `NeonTileTexture`/`NeonTileFace`/`NeonTileTriangle`/`ResetNeonTiles`, `NeonLights`' 8-column rows and
+`frame3d.cpp`'s intensity read — so the tile neon is back in the tree as it was measured in turn 465.
+
+**P2.1 WEAPON WHEEL** (`port/src/weapon_wheel.{hpp,cpp}`, the rat port's `gta2_wheel.c`): holding the WEAPON WHEEL
+control raises a closed pie round the screen centre — a piece per weapon the player carries (fists too, a fist
+picture of our own), the weapon pictures scaled by ONE factor (the widest 80 % of its piece's width, so a pistol
+stays smaller than a shotgun) with the ammo under each picture (`K.F.` infinite; the fire truck's two carry none),
+the pointed piece lighter and larger with a yellow edge, the hub naming it. The right stick points at a piece
+(piece 0 at the top, clockwise), NEXT / PREVIOUS WEAPON step round it on their press edges; in a car the car's
+weapons (15..27) are a second set behind a top WEAPONS / VEHICLE piece (pointed 350 ms to switch, again only after
+the pointer leaves it); letting go takes the pointed piece.
+
+- **Where its input lives**: `PortWeaponWheel::InputWord` in `Source/winmain.cpp`'s `do_network_and_local_inputs`
+  (both the local game's word and the network client's sent word). While the wheel is up the word loses its NEXT
+  WEAPON, PREVIOUS WEAPON and ATTACK bits (movement and turning still work); letting go in single player sets
+  `Player::mCurrWeaponIdx` at once; in a network game `StartSwitch` walks the game's own slot order the shorter way
+  round and presses NEXT / PREVIOUS WEAPON in the word, one held step and one free step, so every player's netcode
+  sees the same presses; `HudWeapon` (in `Hud.cpp`'s `DrawPlayerStats` and `hud_sa.cpp`'s `DrawWeaponSa`) shows the
+  weapon wanted while it walks there.
+- **Slow motion**: `WEAPON WHEEL SLOW MOTION` (`port_weapon_wheel_slow`, default on) — `PortWeaponWheel::StepUs` in
+  `port/src/frame_loop.cpp`'s `Next` quadruples the logic step while the wheel is up in a single-player game
+  (measured: 366 -> 382 steps over ~2 s of a wall clock while open, about 8 steps/s against 30.3; a network game and
+  replays keep their step).
+- **Settings** (`port/src/settings.{hpp,cpp}`, ADVANCED page's PLAY group after SPRINT / JUMP ASSIST): `kWeaponWheel`
+  (`port_weapon_wheel`, default on) and `kWheelSlow` (`port_weapon_wheel_slow`, default on), helps and the 20
+  translation keys `r2_414`..`r2_433` (the two options, their helps, the weapon names in the hub, FISTS, WEAPONS /
+  VEHICLE, VEHICLE WEAPON / VEHICLE WEAPONS).
+- **`REG2_3D_WHEELDBG=1`** logs the pieces as they are collected, each selection change and the piece taken on
+  release. `REG2_3D_GIVEWEAPON` now takes a comma-separated list, which is how a full pie was set up in the run.
+
+**The controller: our pad layer against the rat port's schemes.** The rat port reads the wheel's button from its own
+scheme system (`gta2_input.c`: MODERN / MODERN 2 / CUSTOM slots, `gta2_wheel_button`, `gta2_wheel_key_held`,
+`gta2_wheel_step_keys`) and filters the key-state array in `gta2_wheel_keys`; it had to build that layer because its
+port has no pad bindings of its own. reG2-3D already has one (`port/compat/src/pad.cpp`: every game control has a pad
+button, a keyboard key and an alternate, captured and stored through the CONTROLS page's KEYBINDINGS table), so the
+wheel joins it as control **16 WEAPON WHEEL** (keyboard **T**, pad **LB**, shared with PREVIOUS WEAPON: held past
+250 ms it opens the wheel, a shorter tap is one PREVIOUS WEAPON press — `WheelSharesPrev()` stops the pad layer from
+pressing that control while the WEAPON WHEEL setting is on, and the wheel presses it for a single step of the word;
+switched off, the button is plainly PREVIOUS WEAPON). The right stick is read the way the port reads the sticks
+elsewhere (`port_WheelStick`, and `port_TwinStickInput` zeroes the aim while `port_WeaponWheelOpen()`), and the
+presses reach the game on the one structure that carries them to the netcode as well, the input word, instead of the
+rat's key-state hook. Nothing of the rat's scheme system was copied; its interaction (hold / tap, stick pointing,
+NEXT / PREVIOUS stepping, the in-car toggle, the slow motion) is kept. The pad's `port_PadKeyState` hook also makes a
+key pushed by the test API (`key <dik> <down>`) visible to the port's own bindings, which is what let the hidden run
+open the wheel with `key 20 1`.
+
+**Measured** (hidden run in `/tmp/reg2_sa`, `REG2_3D_WHEELDBG=1 REG2_3D_GIVEWEAPON=0,1,6,7,8,4,5`, 3D and 2D views):
+8 pieces after the fists (`[wheel] open: driving 0, foot set 0, 8 pieces, sel 7`: fist, baton 71x11, pistol 39x31,
+smg 49x40, shotgun 75x30, flamethrower 70x34, molotov 12x42, grenade 14x16); one NEXT press `sel 0: weapon -1`,
+three more `sel 1: weapon 7`, `sel 2: weapon 0`, `sel 3: weapon 1`, release `close: sel 3 (weapon 1)` and the HUD's
+weapon frame showed the SMG; the dim quad measured in the 2D view (a stone tile 90,101,99 -> 37,44,41, the 0x60
+alpha); holding T with `port_weapon_wheel=0` in the registry draws no pie. Not exercised in the hidden run: the
+in-car toggle and a real network switch.

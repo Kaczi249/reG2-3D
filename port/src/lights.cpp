@@ -202,7 +202,9 @@ struct NeonTex
     u32 mColour; // 0x00RRGGBB, R in bits 16..23 (the way AddLight packs it)
 };
 NeonTex sNeonTex[512];
-bool sNeonDbg = false;
+// REG2_3D_NEONDBG: the classifications and the counts, as they happen (the tile signs are classified during the
+// world draw, the sprite signs and the counts in NeonLights).
+const bool sNeonDbg = getenv("REG2_3D_NEONDBG") != NULL;
 
 // Classified once per texture (keyed by its pixel and palette pointers).
 bool NeonTexture(const STexture* pTex, u32* pColour)
@@ -276,6 +278,127 @@ bool NeonTexture(const STexture* pTex, u32* pColour)
     }
     *pColour = c.mColour;
     return c.mNeon;
+}
+
+// World-tile neon (the rat port's gbh.c neon_classify, only 64 x 64 tiles): a bright saturated texel (max >= 0.5 and
+// max - min >= 0.55 * max) on a dark ground. A sign has 12..55 % glowing texels, a quarter dark and at most 45 % mid
+// tones, the glowing ones bright on average (mean max channel >= 0.6). The colour is the mean of the glowing texels
+// over ALL opaque texels, so the light is as weak as the sign's lit share says.
+struct NeonTile
+{
+    const void* mpPixels;
+    const void* mpPalette;
+    bool mNeon;
+    f32 mR, mG, mB;
+};
+NeonTile sNeonTileTex[4096];
+
+bool NeonTileTexture(const STexture* pTex, f32* pRgb)
+{
+    if (!pTex || !pTex->field_14_original_pixel_data_ptr || !pTex->field_18_pPaltData ||
+        pTex->field_E_width != 64 || pTex->field_10_height != 64)
+    {
+        return false;
+    }
+    NeonTile& c = sNeonTileTex[(static_cast<u32>(reinterpret_cast<uintptr_t>(pTex->field_14_original_pixel_data_ptr) >> 4) ^
+                                static_cast<u32>(reinterpret_cast<uintptr_t>(pTex->field_18_pPaltData) >> 6)) %
+                               4096];
+    if (c.mpPixels != pTex->field_14_original_pixel_data_ptr || c.mpPalette != pTex->field_18_pPaltData)
+    {
+        const u32* pPal = reinterpret_cast<const u32*>(pTex->field_18_pPaltData) + 256;
+        s32 opaque = 0, lit = 0, dark = 0, mid = 0;
+        f32 sr = 0.0f, sg = 0.0f, sb = 0.0f, sm = 0.0f;
+        for (s32 y = 0; y < 64; y++)
+        {
+            const u8* pRow = pTex->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+            for (s32 x = 0; x < 64; x++)
+            {
+                const u8 idx = pRow[x];
+                if (!idx)
+                {
+                    continue;
+                }
+                opaque++;
+                const u32 v = pPal[idx];
+                const f32 r = static_cast<f32>(v & 0xFF) / 255.0f;
+                const f32 g = static_cast<f32>((v >> 8) & 0xFF) / 255.0f;
+                const f32 b = static_cast<f32>((v >> 16) & 0xFF) / 255.0f;
+                const f32 mx = r > g ? (r > b ? r : b) : (g > b ? g : b);
+                const f32 mn = r < g ? (r < b ? r : b) : (g < b ? g : b);
+                if (mx < 0.2f)
+                {
+                    dark++;
+                }
+                if (mx >= 0.5f && mx - mn >= 0.55f * mx)
+                {
+                    lit++;
+                    sm += mx;
+                    sr += r;
+                    sg += g;
+                    sb += b;
+                }
+                else if (mx >= 0.2f)
+                {
+                    mid++;
+                }
+            }
+        }
+        c.mpPixels = pTex->field_14_original_pixel_data_ptr;
+        c.mpPalette = pTex->field_18_pPaltData;
+        c.mNeon = opaque >= 256 && lit * 100 >= opaque * 12 && lit * 100 <= opaque * 55 && dark * 4 >= opaque &&
+                  mid * 100 <= opaque * 45 && sm >= 0.6f * static_cast<f32>(lit);
+        c.mR = opaque ? sr / static_cast<f32>(opaque) : 0.0f;
+        c.mG = opaque ? sg / static_cast<f32>(opaque) : 0.0f;
+        c.mB = opaque ? sb / static_cast<f32>(opaque) : 0.0f;
+        if (sNeonDbg)
+        {
+            fprintf(stderr, "[neon] tile 64x64 opaque %d lit %d dark %d mid %d -> %s colour %.2f %.2f %.2f\n", opaque, lit,
+                    dark, mid, c.mNeon ? "NEON" : "-", c.mR, c.mG, c.mB);
+        }
+    }
+    pRgb[0] = c.mR;
+    pRgb[1] = c.mG;
+    pRgb[2] = c.mB;
+    return c.mNeon;
+}
+
+// One light per sign: a sign spans several tiles, and the faces of one are merged while they are recorded (the rat
+// port's neon_add: within 1.1 blocks, weighted by area). mR/mG/mB are the glowing texels' shares summed over faces.
+struct NeonFace
+{
+    f32 mX, mY, mZ;
+    f32 mR, mG, mB;
+    f32 mArea;
+};
+const s32 kMaxNeonTiles = 512;
+NeonFace sTileNeon[2][96]; // the top-down draw's own tiles, double buffered (last frame's, as the rat's g_neon)
+s32 sTileNeonCount[2];
+s32 sTileNeonCur;
+NeonFace sTileNeonBaked[kMaxNeonTiles]; // the 3D world bake's, kept for the whole session
+s32 sTileNeonBakedCount;
+
+void NeonFaceAdd(NeonFace* pList, s32& count, s32 max, const NeonFace& f)
+{
+    for (s32 i = 0; i < count; i++)
+    {
+        const f32 dx = pList[i].mX - f.mX, dy = pList[i].mY - f.mY, dz = pList[i].mZ - f.mZ;
+        if (dx * dx + dy * dy + dz * dz < 1.1f * 1.1f)
+        {
+            const f32 k = pList[i].mArea / (pList[i].mArea + f.mArea);
+            pList[i].mX = pList[i].mX * k + f.mX * (1.0f - k);
+            pList[i].mY = pList[i].mY * k + f.mY * (1.0f - k);
+            pList[i].mZ = pList[i].mZ * k + f.mZ * (1.0f - k);
+            pList[i].mR += f.mR;
+            pList[i].mG += f.mG;
+            pList[i].mB += f.mB;
+            pList[i].mArea += f.mArea;
+            return;
+        }
+    }
+    if (count < max)
+    {
+        pList[count++] = f;
+    }
 }
 
 // Hashed value in [0, 1] for lattice point i of a noise.
@@ -367,11 +490,103 @@ void ExplosionLight(const Explosion& explosion)
 }
 } // namespace
 
-// reG2-3D: the neon signs among the map objects within [min, max]: x, y, z, r, g, b (0..1), radius in blocks.
-s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[7], s32 max)
+// reG2-3D: a lit world-tile face of the top-down draw (`world` its corners, the game's own gTileVerts[4..7]): its
+// centre, a light 0.45 blocks out of the face (above a lid, off a wall on the camera's side).
+void NeonTileFace(const void* pTexture, const f32 world[4][3])
 {
-    static const bool sNeonDbgEnv = getenv("REG2_3D_NEONDBG") != NULL;
-    sNeonDbg = sNeonDbgEnv;
+    f32 rgb[3];
+    if (!NeonTileTexture(static_cast<const STexture*>(pTexture), rgb))
+    {
+        return;
+    }
+    f32 cx = 0.0f, cy = 0.0f, cz = 0.0f;
+    for (s32 i = 0; i < 4; i++)
+    {
+        cx += world[i][0];
+        cy += world[i][1];
+        cz += world[i][2];
+    }
+    cx *= 0.25f, cy *= 0.25f, cz *= 0.25f;
+    const f32 ax = world[1][0] - world[0][0], ay = world[1][1] - world[0][1], az = world[1][2] - world[0][2];
+    const f32 bx = world[3][0] - world[0][0], by = world[3][1] - world[0][1], bz = world[3][2] - world[0][2];
+    f32 nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    const f32 nl = sqrtf(nx * nx + ny * ny + nz * nz);
+    if (!(nl > 1e-6f) || cx < 0.0f || cy < 0.0f || cx > 256.0f || cy > 256.0f)
+    {
+        return;
+    }
+    const f32 area = nl;
+    nx /= nl, ny /= nl, nz /= nl;
+    NeonFace f;
+    if (fabsf(nz) > 0.7f)
+    {
+        f.mX = cx, f.mY = cy, f.mZ = cz + 0.45f;
+    }
+    else
+    {
+        // A wall is seen from the camera's side; the top-down camera sits at the middle of the view it asked for.
+        const f32 vx = (sMinX + sMaxX) * 0.5f - cx, vy = (sMinY + sMaxY) * 0.5f - cy;
+        if (nx * vx + ny * vy < 0.0f)
+        {
+            nx = -nx, ny = -ny;
+        }
+        f.mX = cx + nx * 0.45f, f.mY = cy + ny * 0.45f, f.mZ = cz;
+    }
+    f.mR = rgb[0] * area, f.mG = rgb[1] * area, f.mB = rgb[2] * area, f.mArea = area;
+    NeonFaceAdd(sTileNeon[sTileNeonCur], sTileNeonCount[sTileNeonCur], 96, f);
+}
+
+// reG2-3D: a lit tile triangle of the 3D world bake (`Source/3D/world3d.cpp` CaptureTriangle): half a face, merged
+// with the other half and with the sign's other tiles. No camera here, so the wall light keeps the triangle's own
+// normal (0.45 blocks is small against the light's reach).
+void NeonTileTriangle(const void* pTexture, const f32 world[3][3])
+{
+    f32 rgb[3];
+    if (!NeonTileTexture(static_cast<const STexture*>(pTexture), rgb))
+    {
+        return;
+    }
+    const f32 cx = (world[0][0] + world[1][0] + world[2][0]) / 3.0f;
+    const f32 cy = (world[0][1] + world[1][1] + world[2][1]) / 3.0f;
+    const f32 cz = (world[0][2] + world[1][2] + world[2][2]) / 3.0f;
+    if (cx < 0.0f || cy < 0.0f || cx > 256.0f || cy > 256.0f)
+    {
+        return;
+    }
+    const f32 ax = world[1][0] - world[0][0], ay = world[1][1] - world[0][1], az = world[1][2] - world[0][2];
+    const f32 bx = world[2][0] - world[0][0], by = world[2][1] - world[0][1], bz = world[2][2] - world[0][2];
+    f32 nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    const f32 nl = sqrtf(nx * nx + ny * ny + nz * nz);
+    if (!(nl > 1e-6f))
+    {
+        return;
+    }
+    const f32 area = 0.5f * nl;
+    nx /= nl, ny /= nl, nz /= nl;
+    NeonFace f;
+    if (fabsf(nz) > 0.7f)
+    {
+        f.mX = cx, f.mY = cy, f.mZ = cz + 0.45f;
+    }
+    else
+    {
+        f.mX = cx + nx * 0.45f, f.mY = cy + ny * 0.45f, f.mZ = cz;
+    }
+    f.mR = rgb[0] * area, f.mG = rgb[1] * area, f.mB = rgb[2] * area, f.mArea = area;
+    NeonFaceAdd(sTileNeonBaked, sTileNeonBakedCount, kMaxNeonTiles, f);
+}
+
+// reG2-3D: the world bake starts over (a district's own tiles replaced the old set).
+void ResetNeonTiles()
+{
+    sTileNeonBakedCount = 0;
+    sTileNeonCount[0] = sTileNeonCount[1] = 0;
+}
+
+// reG2-3D: the neon signs within [min, max] — the map objects' lit sprites and the lit world tiles: x, y, z, r, g, b
+// (0..1), radius in blocks, intensity (0..1).
+s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[8], s32 max)
+{
     s32 n = 0, objects = 0, textures = 0;
     for (Object* pObj = gObject_2C_Pool ? gObject_2C_Pool->GetFirstUsed() : NULL; pObj && n < max; pObj = pObj->mpNext)
     {
@@ -405,16 +620,51 @@ s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[7], s32 m
         o[4] = static_cast<f32>((colour >> 8) & 0xFF) / 255.0f;
         o[5] = static_cast<f32>(colour & 0xFF) / 255.0f;
         o[6] = 1.9f;
+        o[7] = 105.0f / 255.0f;
     }
-    if (sNeonDbgEnv)
+    // The lit world tiles: the bake's lights when the 3D world was built, else the tiles the top-down draw saw last
+    // frame (the rat port's g_neon). Brighter and further for a big sign (area in blocks squared, the lit share
+    // already in r/g/b), as its gbh_synth_add does: in 0.35 + m * 1.2 (0.8 at most), radius 1.3 + 0.6 * sqrt(area)
+    // (2.6 at most).
+    const NeonFace* pFaces = sTileNeonBakedCount ? sTileNeonBaked : sTileNeon[sTileNeonCur];
+    const s32 faces = sTileNeonBakedCount ? sTileNeonBakedCount : sTileNeonCount[sTileNeonCur];
+    for (s32 i = 0; i < faces && n < max; i++)
+    {
+        const NeonFace& f = pFaces[i];
+        if (f.mX < min_x - 1.5f || f.mX > max_x + 1.5f || f.mY < min_y - 1.5f || f.mY > max_y + 1.5f)
+        {
+            continue;
+        }
+        const f32 m = f.mR > f.mG ? (f.mR > f.mB ? f.mR : f.mB) : (f.mG > f.mB ? f.mG : f.mB);
+        if (!(m > 0.0f))
+        {
+            continue;
+        }
+        f32 rad = 1.3f + sqrtf(f.mArea) * 0.6f;
+        if (rad > 2.6f)
+        {
+            rad = 2.6f;
+        }
+        f32 inten = 0.35f + m * 1.2f;
+        if (inten > 0.8f)
+        {
+            inten = 0.8f;
+        }
+        f32* o = pOut[n++];
+        o[0] = f.mX, o[1] = f.mY, o[2] = f.mZ;
+        o[3] = f.mR / m, o[4] = f.mG / m, o[5] = f.mB / m;
+        o[6] = rad, o[7] = inten;
+    }
+    if (sNeonDbg)
     {
         static s32 sDbgCount;
         if ((sDbgCount++ % 300) == 0)
         {
-            fprintf(stderr, "[neon] objects %d with texture %d, %d signs\n", objects, textures, n);
+            fprintf(stderr, "[neon] objects %d with texture %d, %d tile signs (baked %d), %d signs; first at %.1f,%.1f,%.1f\n",
+                    objects, textures, faces, sTileNeonBakedCount, n, faces ? pFaces[0].mX : 0.0f, faces ? pFaces[0].mY : 0.0f,
+                    faces ? pFaces[0].mZ : 0.0f);
         }
     }
-    sNeonDbg = false;
     return n;
 }
 
@@ -515,8 +765,8 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
                      static_cast<s32>(90 * FlameNow(pObj->mId * 8u)), kExhaust);
         }
     }
-    // reG2-3D NEON SIGNS: a map object whose sprite texture is a lit sign gets a light in its own colour at it.
-    f32 neon[96][7];
+    // reG2-3D NEON SIGNS: a lit sprite or world tile gets a light in its own colour at it.
+    f32 neon[96][8];
     const s32 neonCount = NeonLights(static_cast<s32>(sMinX), static_cast<s32>(sMinY), static_cast<s32>(sMaxX),
                                      static_cast<s32>(sMaxY), neon, 96);
     for (s32 i = 0; i < neonCount; i++)
@@ -524,8 +774,12 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
         const u32 colour = (static_cast<u32>(neon[i][3] * 255.0f + 0.5f) & 0xFF) << 16 |
                            (static_cast<u32>(neon[i][4] * 255.0f + 0.5f) & 0xFF) << 8 |
                            (static_cast<u32>(neon[i][5] * 255.0f + 0.5f) & 0xFF);
-        AddLight(neon[i][0], neon[i][1], neon[i][2], neon[i][6], 105, 0xFF000000u | colour);
+        AddLight(neon[i][0], neon[i][1], neon[i][2], neon[i][6], static_cast<s32>(neon[i][7] * 255.0f + 0.5f),
+                 0xFF000000u | colour);
     }
+    // The tiles this frame's draw records go into the other buffer (the rat port's g_neon flips after its draw).
+    sTileNeonCur ^= 1;
+    sTileNeonCount[sTileNeonCur] = 0;
     // Burning peds (Ped::SetOnFire attaches a fire_197 object, without a light).
     for (Ped* pPed = gPedPool ? gPedPool->mPool.GetFirstUsed() : NULL; pPed; pPed = pPed->mpNext)
     {
@@ -541,7 +795,9 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
 void Reset()
 {
     memset(sLampCentres, 0, sizeof(sLampCentres));
-    memset(sNeonTex, 0, sizeof(sNeonTex));  // reG2-3D: the neon texture cache
+    memset(sNeonTex, 0, sizeof(sNeonTex));          // reG2-3D: the neon texture cache
+    memset(sNeonTileTex, 0, sizeof(sNeonTileTex));  // reG2-3D: the tile signs' cache and lights
+    ResetNeonTiles();
 }
 } // namespace PortLights
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the car lamp pixel the 3D models place their lamps from

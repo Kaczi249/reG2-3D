@@ -15,9 +15,17 @@ void SmokeLights(f32 scale);
 // With the game (PortEffects::EndGame): the lamp centres found in its style's sprites.
 void Reset();
 // NEON SIGNS (docs/re/lighting.md, the rat port's heuristic): the map objects whose sprite texture is a lit sign (many
-// bright saturated texels, many dark, few mid tones). Each row: x, y, z, r, g, b (0..1), radius in blocks. The
-// top-down view adds them in Submit; the 3D view calls this itself (its lights are the level's grid, not Submit's).
-s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[7], s32 max);
+// bright saturated texels, many dark, few mid tones) and the lit 64 x 64 world tiles. Each row: x, y, z, r, g, b
+// (0..1), radius in blocks, intensity (0..1). The top-down view adds them in Submit; the 3D view calls this itself
+// (its lights are the level's grid, not Submit's).
+s32 NeonLights(s32 min_x, s32 min_y, s32 max_x, s32 max_y, f32 (*pOut)[8], s32 max);
+// A lit world tile face drawn by the game's own renderer in the top-down view (port/renderer/gbh_api.cpp's
+// DrawTile): `world` its four corners in level cells. Recorded for the next frame's lights, one light per sign.
+void NeonTileFace(const void* pTexture, const f32 world[4][3]);
+// A lit tile triangle of the 3D world bake (Source/3D/world3d.cpp CaptureTriangle): the same, kept for the session.
+void NeonTileTriangle(const void* pTexture, const f32 world[3][3]);
+// The world bake starts over: drops the baked tile lights and the last drawn frame's.
+void ResetNeonTiles();
 // reG2-3D (docs-3d/UPSTREAM-3D.md): declaration of LampPixel
 // Where a car sprite's lit lamp sits, in sprite pixels from the sprite's centre, taken from the delta the game itself
 // draws for that lamp (`Car::SetHeadlightDeltas`: delta 6, mirrored for the other side). The same pixels the top-down

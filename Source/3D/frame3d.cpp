@@ -6680,14 +6680,14 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 }
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the map objects whose sprite texture is a
                 // lit sign (PortLights::NeonLights: the same heuristic the top-down view adds its lights with).
-                static float neonOut[64][7];
+                static float neonOut[64][8];
                 const int neonCount = PortLights::NeonLights(static_cast<s32>(focus.mX) - kLightReach,
                                                              static_cast<s32>(focus.mY) - kLightReach,
                                                              static_cast<s32>(focus.mX) + kLightReach,
                                                              static_cast<s32>(focus.mY) + kLightReach, neonOut, 64);
                 for (int i = 0; i < neonCount && frameCount < 4096; i++)
                 {
-                    const float intensity = 105.0f / 255.0f * share;
+                    const float intensity = neonOut[i][7] * share;  // the sign's own strength (a tile sign's area)
                     PortFrameLight& l = frameLights[frameCount++];
                     l.mX = neonOut[i][0], l.mY = neonOut[i][1], l.mZ = neonOut[i][2];
                     l.mR = neonOut[i][3] * intensity;
@@ -7611,8 +7611,8 @@ void PresentTpp()
             }
         }
     }
-    // Test harness for the on-foot weapons (pure input, the game does the rest): REG2_3D_GIVEWEAPON=<weapon type>
-    // hands the player one weapon with ammo; REG2_3D_FIRETEST=<frame on>:<frame off> holds the attack key between
+    // Test harness for the on-foot weapons (pure input, the game does the rest): REG2_3D_GIVEWEAPON=<weapon type>[,<type>...]
+    // hands the player those weapons with ammo (the last one held); REG2_3D_FIRETEST=<frame on>:<frame off> holds the attack key between
     // those frames (for molotov/grenade the release throws it); REG2_3D_WPNTEST=1 logs the weapon state every other
     // frame so the animation the 3D view is handed can be compared with the game's own.
     {
@@ -7623,14 +7623,22 @@ void PresentTpp()
             if (!sGiven && sTestFrame >= 2 && pPlayer)
             {
                 sGiven = true;
-                const int kind = atoi(pGive);
-                const bool added = pPlayer->AddWeaponWithAmmo(kind, 255);
-                if (kind >= 0 && kind < 28 && pPlayer->mWeapons[kind])
+                for (const char* pKind = pGive; pKind && *pKind;)
                 {
-                    pPlayer->mCurrWeaponIdx = kind;
+                    const int kind = atoi(pKind);
+                    const bool added = pPlayer->AddWeaponWithAmmo(kind, 255);
+                    if (kind >= 0 && kind < 28 && pPlayer->mWeapons[kind])
+                    {
+                        pPlayer->mCurrWeaponIdx = kind;
+                    }
+                    LogLine("[wpntest] give weapon %d: added %d, weapon %p\n", kind, added ? 1 : 0,
+                            kind >= 0 && kind < 28 ? (void*)pPlayer->mWeapons[kind] : nullptr);
+                    pKind = strchr(pKind, ',');
+                    if (pKind)
+                    {
+                        pKind++;
+                    }
                 }
-                LogLine("[wpntest] give weapon %d: added %d, weapon %p\n", kind, added ? 1 : 0,
-                        kind >= 0 && kind < 28 ? (void*)pPlayer->mWeapons[kind] : nullptr);
             }
         }
         if (const char* pFire = getenv("REG2_3D_FIRETEST"))

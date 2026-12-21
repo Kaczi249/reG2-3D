@@ -865,3 +865,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   anti-ringing clamp + smoothstep silhouette, tight `w*N x h*N` texture, `RS_FILTER_LINEAR` forced); switch
   `REG2_3D_FONTHD` (0 off, 1 original, 2..6 fixed); `IRenderer::PixelScale()`; HUD, pause and frontend menu text
   sharp and anti-aliased at 1440p.
+- 472: WEAPON WHEEL (P2.1) in `port/src/weapon_wheel.{hpp,cpp}` — closed pie of the carried weapons (one picture
+  factor, ammo, hub name), right stick pointing, NEXT/PREVIOUS stepping, in-car WEAPONS/VEHICLE toggle, slow motion
+  x4 (`PortWeaponWheel::StepUs` in `frame_loop.cpp`), input word edited in `do_network_and_local_inputs` (weapon set
+  at once solo; NEXT/PREVIOUS presses over ticks in a network game, the HUD showing the target via `HudWeapon`);
+  the controller on our own pad layer: control 16 WEAPON WHEEL (T, pad LB hold 250 ms / tap = PREVIOUS WEAPON,
+  `WheelSharesPrev` gated on the setting), `port_WheelStick`/`port_WeaponWheelOpen` in `pad.cpp`, `port_PadKeyState`
+  for the test API; settings WEAPON WHEEL / WHEEL SLOW MOTION in ADVANCED's PLAY group, translations r2_414..433,
+  `REG2_3D_WHEELDBG`, `REG2_3D_GIVEWEAPON` takes a list; the tile NEON SIGNS code (`lights.*`, `world3d*`,
+  frame3d's `neonOut[8]`) restored from the worktree after the parallel session's commits reverted it.

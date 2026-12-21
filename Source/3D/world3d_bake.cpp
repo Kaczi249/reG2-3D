@@ -39,6 +39,8 @@ bool FaceShadeGroups(float pGroups[8])
 #include "gtx_0x106C.hpp"
 #include "map_0x370.hpp"
 #include "TileAnimManager.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the baked world's lit tile faces
+#include "lights.hpp"
 
 #include <cstdio>
 #include <cstring>
@@ -337,6 +339,8 @@ bool PartialShapeBounds(u8 shapeBits, float& x0, float& x1, float& y0, float& y1
 bool Bake()
 {
     sKerbDrop = 0.0f;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the baked NEON SIGNS are collected again with this bake (cleared in
+    // PortWorld3D::BeginCapture).
     if (!gpMapRenderer || !gMap_0x370)
     {
         return false;

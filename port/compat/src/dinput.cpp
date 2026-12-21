@@ -503,6 +503,9 @@ void port_PushKey(DWORD dik, bool down)
         }
         pDev->Push(dik, down ? 0x80 : 0);
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the port's own bindings (SPRINT, WEAPON WHEEL, the second keys) read
+    // the keyboard by its event state (compat/src/pad.cpp's sKeyDown): the pushed key is that state too.
+    port_PadKeyState(dik, down);
 }
 
 void port_OnInputEvent(const SDL_Event& e)

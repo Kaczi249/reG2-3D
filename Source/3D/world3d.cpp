@@ -11,6 +11,14 @@
 
 #include "pass3d.hpp"
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the baked world's lit tile faces. gta2gl does not see
+// port/include (where lights.hpp's types live), so the one entry point is declared here.
+namespace PortLights
+{
+void NeonTileTriangle(const void* pTexture, const float world[3][3]);
+void ResetNeonTiles();
+}
+
 #include <cmath>
 #include <chrono>
 #include <cstdio>
@@ -609,6 +617,8 @@ void BeginCapture()
     sGapRanges.clear();
     memset(sDrawnBoundary, 0, sizeof(sDrawnBoundary));
     sCapturing = true;
+    // A whole new world is captured: its NEON SIGNS are classified again with it.
+    PortLights::ResetNeonTiles();
 }
 
 void ContinueCapture()
@@ -1209,6 +1219,9 @@ bool CaptureTriangle(const void* pTexture, const float world[3][3], const float 
     triangle.mShade = sCaptureFromBake ? -1.0f : shade;
     memcpy(triangle.mWorld, world, sizeof(triangle.mWorld));
     memcpy(triangle.mUv, uv, sizeof(triangle.mUv));
+    // A lit sign tile: a coloured light at the face, one per sign (PortLights merges its faces). Every triangle of the
+    // bake is the world's own, the game's drawn ones and the bake's rebuilt ones alike.
+    PortLights::NeonTileTriangle(pTexture, world);
     sCaptured.push_back(triangle);
     // Kept for every run, not only the ones that asked for a pick: the debug overlay's reticle readout asks the same
     // question on whatever frame the camera is on, and a bake that ran before the switch was turned on would leave

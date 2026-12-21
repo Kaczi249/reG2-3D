@@ -18,6 +18,8 @@
 #include "../port/src/minimap.hpp"
 // reG2-3D: the GTA San Andreas style HUD (HUD STYLE: NEW)
 #include "../port/src/hud_sa.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL drawn over the rest of the HUD (port/src/weapon_wheel.cpp)
+#include "../port/src/weapon_wheel.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 #include "3D/tpphud.hpp"
 #endif
@@ -3053,7 +3055,8 @@ void Hud_PlayerStats::DrawPlayerStats()
 {
     Player* pPlayer = gGame_0x40->mLocalPlayer;
 
-    s16 ammo_idx = pPlayer->mCurrWeaponIdx;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a network game's WEAPON WHEEL switch shows the weapon wanted
+    s16 ammo_idx = PortWeaponWheel::HudWeapon(pPlayer->mCurrWeaponIdx);
     if (ammo_idx == -1)
     {
         DrawAmmo(-1, 0);
@@ -3637,6 +3640,8 @@ void Hud::DrawGui()
         mChatInput.DrawChatMessages();
         mQuitMessage.DrawQuitMessage();
 #if defined(GTA2_PORT)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL, over the rest of the HUD (under the pause menu)
+        PortWeaponWheel::Draw();
         // Port: the in-game pause menu that Escape or the pad's Start opens.
         PortPauseMenu::Draw();
 #endif

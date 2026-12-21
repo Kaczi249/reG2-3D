@@ -23,30 +23,48 @@ const int kNumControls = 12;
 const int kScoresControl = 12;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding of the port alone (the game never sees its key)
 const int kSprintControl = 15;
-const int kNumBindings = 16;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL, a binding of the port alone (port/src/weapon_wheel.cpp);
+// its pad default is the PREVIOUS WEAPON button, where a hold opens the wheel and a tap stays PREVIOUS WEAPON
+const int kWheelControl = 16;
+const int kNumBindings = 17;
 // As the controls menu's (port/src/menu.cpp)
 const DWORD kDefaultKeys[kNumBindings] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                           DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
-                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT
-                                          DIK_LSHIFT};
+                                          // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
+                                          DIK_LSHIFT, DIK_T};
 // Forward, backward, left, right, attack, enter/exit, jump/handbrake, previous and next weapon,
 // special 1 to 3, scores (Back, fixed: the capture takes Back as cancel), the stations (none).
 const int kDefaultPad[kNumBindings] = {kPadUp, kPadDown, kPadLeft, kPadRight, 0, 3, 1, 4, 5, 2, 10, 11, 6, -1, -1,
-                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3
-                                       8};
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT on L3, WEAPON WHEEL on LB (with
+                                       // PREVIOUS WEAPON: hold for the wheel, tap for previous)
+                                       8, 4};
 // W, S, A, D, F and E by position.
 const int kDefaultAlt[kNumBindings] = {DIK_W, DIK_S, DIK_A, DIK_D, kMouseCode + SDL_BUTTON_LEFT, DIK_F, 0,
                                        kWheelUpCode, kWheelDownCode, DIK_E, 0, 0, 0, 0, 0,
-                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT
-                                       0};
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, WEAPON WHEEL
+                                       0, 0};
 const Sint16 kThreshold = 24000;
 
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT is not a game button, so only SCORES and SPRINT are left out.
-// The bindings that press their keyboard key in game: all but SCORES and the port's own SPRINT.
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL are not game buttons, so SCORES, SPRINT and
+// WEAPON WHEEL are left out. The bindings that press their keyboard key in game: all but those three.
 bool Presses(int control)
 {
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT is read by port_SprintHeld, never pushed into the game
-    return control != kScoresControl && control != kSprintControl;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL are read by their own modules
+    return control != kScoresControl && control != kSprintControl && control != kWheelControl;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL shares the PREVIOUS WEAPON pad button: a hold opens the
+// wheel (port_WheelHeld), a short tap is one PREVIOUS WEAPON press (port/src/weapon_wheel.cpp), so the pad button
+// does not press the control itself. Only while the WEAPON WHEEL setting is on: switched off, the button is plainly
+// PREVIOUS WEAPON.
+bool WheelSharesPrev()
+{
+    if (!port_WeaponWheelOn())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kWheelControl);
+    return padCode >= 0 && padCode == port_GetPadBinding(7);
 }
 
 const int kMaxGamepads = 8;
@@ -392,6 +410,11 @@ bool port_TwinStickInput(float* pMoveX, float* pMoveY, float* pAimX, float* pAim
 {
     Stick(SDL_GAMEPAD_AXIS_LEFTX, SDL_GAMEPAD_AXIS_LEFTY, pMoveX, pMoveY);
     Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, pAimX, pAimY);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's right stick points at its pie, not at the aim
+    if (port_WeaponWheelOpen())
+    {
+        *pAimX = *pAimY = 0.0f;
+    }
     *pMoveX += (Button(SDL_GAMEPAD_BUTTON_DPAD_RIGHT) || AltDown(3)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_LEFT) || AltDown(2));
     *pMoveY += (Button(SDL_GAMEPAD_BUTTON_DPAD_DOWN) || AltDown(1)) - (Button(SDL_GAMEPAD_BUTTON_DPAD_UP) || AltDown(0));
     return sMouseAims;
@@ -462,6 +485,42 @@ bool port_SprintHeld()
     }
     const int padCode = port_GetPadBinding(kSprintControl);
     return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kSprintControl)] || AltDown(kSprintControl);
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL held (its key, its alternate key or its pad button), in
+// game; whether that pad button is the PREVIOUS WEAPON one (a hold is the wheel, a tap previous); and the right
+// stick for its pie (x right, y up).
+bool port_WheelHeld()
+{
+    if (!port_GameRunning() || port_QuitMessageShown() || port_ChatTyping())
+    {
+        return false;
+    }
+    const int padCode = port_GetPadBinding(kWheelControl);
+    return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kWheelControl)] || AltDown(kWheelControl);
+}
+
+bool port_WheelShared()
+{
+    return WheelSharesPrev();
+}
+
+void port_WheelStick(float* pX, float* pY)
+{
+    float x = 0.0f, y = 0.0f;
+    Stick(SDL_GAMEPAD_AXIS_RIGHTX, SDL_GAMEPAD_AXIS_RIGHTY, &x, &y);
+    *pX = x;
+    *pY = -y;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a key pushed by the test API (compat/src/dinput.cpp's port_PushKey) is
+// the keyboard's event state for the port's own bindings too.
+void port_PadKeyState(DWORD dik, bool down)
+{
+    if (dik < 256)
+    {
+        sKeyDown[dik] = down;
+    }
 }
 
 bool port_PadMode()
@@ -884,8 +943,14 @@ void port_UpdatePad()
         // TWIN STICK on foot: the stick, d-pad and movement second keys move (port_TwinStickInput), RT attacks.
         const int code = port_GetPadBinding(i);
         const bool move = twin == 1 && i < 4;
-        const bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's shared pad button does not press PREVIOUS
+        // WEAPON: weapon_wheel.cpp reads it itself (a hold is the wheel, a tap one press)
+        bool pad = (car ? CarPadDown(i, code, l3Free) : CodeDown(code) && !(twin == 1 && (code == 11 || (code == 10 && lt)))) &&
             !(rbFires && code == 5);
+        if (i == 7 && WheelSharesPrev())  // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the shared button is the wheel's
+        {
+            pad = false;
+        }
         const bool down = !move && (pad || (AltDown(i) && !chatting) || (twin == 1 && i == 4 && CodeDown(11) && !sAccelHeld) || (rbFires && i == 4 && CodeDown(5)));
         // A press begun in a menu, as the A that closes it, is the menu's: its control waits for the next one.
         static bool sMenuPress[kNumBindings];

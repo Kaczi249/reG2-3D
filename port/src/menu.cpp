@@ -141,15 +141,17 @@ const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"D
 // radio's, which the pause menu takes (StationKey); SPRINT, the port's own (compat/src/pad.cpp).
 const s32 kScoresControl = 12;
 const s32 kPreviousStationControl = 13;
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, a binding the port reads itself
-const s32 kNumControls = 16;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL, bindings the port reads itself
+const s32 kNumControls = 17;
 const s32 kSprintControl = 15;
+const s32 kWheelControl = 16;
 // The page's order. SPECIAL 3 does nothing in the game: it keeps its bindings but is not shown. The DirectX build has no
 // network game, so no SCORES.
 const s32 kShownControls[] = {0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 13, 14,
 #if defined(GTA2_PORT_SDL)
-                              // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT shown with the controls
+                              // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL shown with the controls
                               kSprintControl,
+                              kWheelControl,
                               kScoresControl
 #endif
 };
@@ -159,14 +161,15 @@ static_assert(kNumShownControls + 2 <= kMaxItems, "the KEYBINDINGS page must fit
 // As compat/src/pad.cpp's
 const s32 kDefaultControls[kNumControls] = {DIK_UP, DIK_DOWN, DIK_LEFT, DIK_RIGHT, DIK_LCONTROL, DIK_RETURN, DIK_SPACE, DIK_Z,
                                             DIK_X, DIK_C, DIK_LMENU, DIK_RSHIFT, DIK_TAB, DIK_F1, DIK_F2,
-                                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT (compat/src/pad.cpp's default too)
-                                            DIK_LSHIFT};
+                                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL
+                                            // (compat/src/pad.cpp's defaults too)
+                                            DIK_LSHIFT, DIK_T};
 const wchar_t* const kControlNames[kNumControls] = {L"FORWARD", L"BACKWARD", L"LEFT", L"RIGHT", L"ATTACK", L"ENTER OR EXIT",
                                                     L"JUMP OR BRAKE", L"PREVIOUS WEAPON", L"NEXT WEAPON", L"HORN OR TAUNT",
                                                     L"LOOK AROUND", L"SPECIAL 3", L"SCORES", L"PREVIOUS STATION",
                                                     L"NEXT STATION",
-                                                    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT
-                                                    L"SPRINT"};
+                                                    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and WEAPON WHEEL
+                                                    L"SPRINT", L"WEAPON WHEEL"};
 // Pad binding codes (compat/src/pad.cpp): buttons 0 to 11, then the stick and d-pad directions.
 const wchar_t* const kPadButtonNames[12] = {L"A", L"B", L"X", L"Y", L"LB", L"RB", L"BACK", L"START", L"L3", L"R3", L"LT", L"RT"};
 const s32 kPadB = 1;

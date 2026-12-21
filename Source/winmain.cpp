@@ -74,6 +74,8 @@
 #include "../port/src/playextras.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog (port/src/weather.cpp)
 #include "../port/src/weather.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's input (port/src/weapon_wheel.cpp)
+#include "../port/src/weapon_wheel.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1028,6 +1030,8 @@ EXPORT void __stdcall InitializeGame()
     PortPlayExtras::Start();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER starts afresh
     PortWeather::Start();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL starts closed
+    PortWeaponWheel::Start();
     PortExplored::Start(gGameSession.GetSaveName());
     PortDayNight::Start(gGameSession.GetSaveName());
     gGameSession.SetSaveFileName("");
@@ -1493,7 +1497,8 @@ EXPORT void __stdcall do_network_and_local_inputs()
                 } while (sNetDisconnectPlayersBits);
             }
 
-            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs = gInputRecorder.get_input_bits();
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
+            sCurrentNetInputs.mInputs[sNetworkPlayerIdx].mInputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
             Net_Send_Our_Inputs();
 #if defined(GTA2_PORT)
             // Port: in reG2's frame loop the frames are drawn between the steps (PortRunGameFrame). A headless
@@ -1530,7 +1535,8 @@ EXPORT void __stdcall do_network_and_local_inputs()
     }
     else
     {
-        const u32 inputs = gInputRecorder.get_input_bits();
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL's own presses (and what it holds back)
+        const u32 inputs = PortWeaponWheel::InputWord(gInputRecorder.get_input_bits());
         gGame_0x40->mLocalPlayer->SetInputs(inputs);
     }
 }
