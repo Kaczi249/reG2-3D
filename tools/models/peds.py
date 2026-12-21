@@ -271,10 +271,10 @@ def sphere(mesh, centre, radius, material, bone, rings=6, sides=10, scale=(1.0, 
 
 
 def build_ped(build):
-    """build: 0 slim, 1 heavy, 2 cop. The proportions change a little, so the three files are not the same body."""
+    """build: 0 slim, 1 broad, 2 cop. The proportions change a little, so the three files are not the same body."""
     rest = global_rest()
     mesh = Mesh()
-    girth = [1.00, 1.16, 1.08][build]
+    girth = [0.95, 1.05, 1.00][build]
     height_scale = [1.00, 0.97, 1.03][build]
 
     def p(name):
@@ -576,9 +576,9 @@ def dump_spec(path):
         "bones": sorted(rest.keys()),
         "parents": {name: parent for name, parent, _trans in BONES},
         "builds": [
-            {"number": 0, "build": 0, "girth": 1.00, "height_scale": 1.00},
-            {"number": 158, "build": 1, "girth": 1.16, "height_scale": 0.97},
-            {"number": 316, "build": 2, "girth": 1.08, "height_scale": 1.03},
+            {"number": 0, "build": 0, "girth": 0.95, "height_scale": 1.00},
+            {"number": 158, "build": 1, "girth": 1.05, "height_scale": 0.97},
+            {"number": 316, "build": 2, "girth": 1.00, "height_scale": 1.03},
         ],
     }
     with open(path, "w", encoding="utf-8") as handle:

@@ -13701,3 +13701,52 @@ and hang in the air (the code). All three traced and fixed; peds rebuilt, Linux 
   drawn only when a weapon is selected, as before.
 - **Verified** in a hidden Linux bil run (API 4601): unarmed spawn shows the empty rounded frame beside x5 / x1, the
   clock, health bar and `$00000000` around it.
+
+## Turn 414 — faces again (eyes, mouth, hair), the vest off the shoulders, slimmer silhouettes
+
+Report: fix the faces once more — mouth, hairstyles, eyes ("żeby zeza nie robił"); the vest penetrates the
+shoulders; make the silhouettes slimmer. All in `tools/models/blender/build_ped.py` + `tools/models/peds.py`,
+three ped GLBs rebuilt, verified in the game.
+
+- **The cross-eye was the socket, not the eye.** The skull section is an ellipse that curves forward towards the
+  nose, so the old Gaussian/elliptical eye socket left the inner half of the eyeball buried in the nose-side skin and
+  the pupil read as looking inwards. `sculpt_offset` now cuts a **flat-bottomed orbital recess**: `orbit` (the height
+  the ellipse stands forward of its own value at the eye centre) is added back inside the socket, wide towards the
+  nose, and the eye is an almond lens (`0.172 × 0.082 × 0.050 s`) with iris `0.076 s` and pupil `0.037 s` — white
+  visible on both sides of the iris at 0°, 30° yaw. Brows levelled (`0.0104 / 0.0124 / 0.0098` above the head joint,
+  radii 0.028/0.034/0.024 s) — the old inner end sat 3 mm lower and read as a scowl.
+- **Mouth.** Seven-column lips via `lip_loft` (`mouth_w` 0.34/0.40/0.29, peaks 0.118 / 0.134·mouth_w, cupid bow on the
+  upper), a `0.028·mouth_w` dark seam between them and the muzzle / hollow / chin sculpt pulled back
+  (0.028→0.022, 0.016→0.012, 0.032→0.030).
+- **Hair: no more V hairline.** The old `hood(t0=[...])` per-ring arcs put the hairline highest at the centre and
+  lower at the temples. New `hairline(front, temple, side, nape)` gives one hairline height per angle column,
+  `hair_cap()` builds the cap as 24 angles × 6 rows between that hairline and the crown, and all nine styles were
+  re-specified on it (short, long, cap+visor, buzz, afro+ball, ponytail, beanie, mop); the mohawk is `hair_crest()`,
+  a fin from the forehead over the crown that **tapers to a ridge on shared vertices** (the old stations were as wide
+  at the top as at the base and read as a plank). Full-beard sideburns go up to `+0.0005` under the hair (k 1.04-1.08
+  instead of 1.10-1.15), so no strip of skin shows between beard and temple.
+- **Slimmer builds.** `tools/models/peds.py`: girth `[1.00, 1.16, 1.08]` → **`[0.95, 1.05, 1.00]`** (both
+  `build_ped()` and `dump_spec()`), `ped_spec.json` re-dumped. `build_ped.py` now keeps the torso in one table —
+  `SHIRT_PROFILE` (8 rings hem → shoulder), `PANTS_PROFILE` (3 rings), read back by `torso_section(y)` — and the rings
+  themselves are slimmer. Player model (build 1): chest half **0.0632 → 0.0523** (-17 %), waist **0.0478 → 0.0401**
+  (-16 %), hips **0.0561 → 0.0475** (-15 %), model depth **0.1158 → 0.0973**; the bbox width only 0.1575 → 0.1544
+  because the arms still hang at the rig's fixed x = ±0.062.
+- **The vest is the shirt plus a layer.** It no longer has its own numbers (old rings up to 0.0588 pre-girth, top
+  ring 0.0470 at `torso+0.060`, i.e. wider than the shirt's shoulder rings and wrapping the sleeve caps): every ring
+  is `torso_section(y) + 1.2 mm`, the hem -2.0 mm and the collar line -4.8 mm tucked into the shirt. Vest max half
+  width **0.0682 → 0.0534** (-22 %); the shoulder straps take the vest's own front/back depth at their heights, the
+  belly and chest pouches, the back webbing, the belt (`0.0435 / 0.0424` pre-girth over the pants profile), the
+  buckle, the duty-belt pouches, the placket and the buttons all read the same tables; the collar shrank
+  (0.0318 → 0.0298·girth) and the collar points sit on the shirt surface.
+- **One shoulder ball instead of a cap + a ball.** The chest-bone `Shoulder` cap plus the `UpperArm` ball read as
+  two stacked puffs and split apart when the arm swung. The caps are gone (3 variants × 2 arms = 600 tris) and the
+  joint ball is the deltoid: `skin_arm` 0.0126·girth, both sleeves 0.0138·girth, scale (1.00, 0.88, 0.98); the
+  sleeve's top ring 0.0112 → 0.0128·girth so the ball blends into the sleeve. The shirt's top ring became a flat
+  shoulder shelf (half width 0.0330 → 0.0442) out to the sleeve instead of a bottle neck.
+- **Measured.** Ped GLBs **11054 → 10522 tris** (-532), 0 degenerate, 0 inverted, weights 1-3 influences summing
+  to 1.0; `pedpose` walk/run/weapon/prone (both directions, both poses) — shoulders stay closed in the swing and the
+  lying sprawl, all four lying poses on the ground. Hidden Linux run (API 4616, `TESTMODEL=158 TESTPED=25
+  TESTDIST=1.35`): `[models3d] 103 models, 591759 triangles, 0 failed`, screenshots from four yaws — vest on the
+  shirt with bare arms (short sleeves), no vest over the shoulders, straight eyes.
+- **Not touched:** the peds still carry no textures (sprite palette + `uCloth`), so all face and garment detail
+  stays geometry.

@@ -198,19 +198,19 @@
   {
    "number": 0,
    "build": 0,
-   "girth": 1.0,
+   "girth": 0.95,
    "height_scale": 1.0
   },
   {
    "number": 158,
    "build": 1,
-   "girth": 1.16,
+   "girth": 1.05,
    "height_scale": 0.97
   },
   {
    "number": 316,
    "build": 2,
-   "girth": 1.08,
+   "girth": 1.0,
    "height_scale": 1.03
   }
  ]

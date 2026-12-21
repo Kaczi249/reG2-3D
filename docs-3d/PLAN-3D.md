@@ -591,3 +591,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (heels then back), direction-aware `ProneAnim` (all four lying poses within 1.2 mm of the ground), UpperArm joint
   balls in `build_ped.py` (shoulder-arm gap 11.6 mm -> 0.7 mm), pedpose parity + weapons + prone preview.
 - 412: weapon frame drawn even when unarmed (empty).
+- 414: faces again — flat orbital recess + almond eye lens (no cross-eye), 7-column lips, angle-row `hair_cap` from
+  `hairline()` (no V hairline), tapered mohawk crest, full-beard sideburns under the hair; slimmer builds
+  (girth [0.95, 1.05, 1.00], `SHIRT_PROFILE`/`PANTS_PROFILE`: chest -17 %, waist -16 %, hips -15 %); the vest is
+  `torso_section(y) + 1.2 mm` (max half 0.0682→0.0534) so it stays off the shoulders, straps/pouches/webbing/belt
+  from the same tables; one UpperArm shoulder ball, six cap spheres removed (11054→10522 tris).
