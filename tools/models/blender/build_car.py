@@ -2750,17 +2750,19 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                      material, (side, 0.0, 0.0))
 
 
-def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004):
+def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004, zs=None):
     """A flared fender lip around each wheel opening: a dark inner edge and a body-coloured flare standing proud
-    of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under)."""
+    of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under). `zs` adds the body's own
+    wall stations inside the arch to the lip's columns: a wall that bends at those (the pickup's bed side) and a
+    lip sampled between them do not share an edge (turn 408)."""
     if skipped("archlips"):
         return
     flare = max(0.007, width * 0.022)
     with forced_panel_uv():
-        arch_lip_faces(arches, flare, material, segments, offset, flank)
+        arch_lip_faces(arches, flare, material, segments, offset, flank, zs=zs)
 
 
-def arch_lip_faces(arches, flare, material, segments, offset, flank):
+def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     for az, ay, ar in arches:
         if ar <= 0.02:
@@ -2768,10 +2770,20 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank):
         radii = (ar + 0.0005, ar + flare * 0.46, ar + flare)
         offs = (offset * 0.9, offset * 3.2, offset * 1.6)
         bands = (TRIM, material)
+        angles = [lerp(a_start, a_end, k / segments) for k in range(segments + 1)]
+        if zs:
+            for z in zs:
+                dz = (z - az) / ar
+                if -1.0 < dz < 1.0:
+                    ang = math.acos(dz)
+                    if a_start < ang < a_end:
+                        angles.append(ang)
+        angles = sorted(angles)
         for side in (-1.0, 1.0):
-            for k in range(segments):
-                a0 = lerp(a_start, a_end, k / segments)
-                a1 = lerp(a_start, a_end, (k + 1) / segments)
+            for k in range(len(angles) - 1):
+                a0, a1 = angles[k], angles[k + 1]
+                if a1 - a0 < 1e-4:
+                    continue
                 cols = []
                 for ang in (a0, a1):
                     col = []
@@ -2957,8 +2969,10 @@ def add_front_grille(flank, nose_z, y, material=TRIM):
         return
     gw = min(width * 0.34, half_nose * 1.30)
     gh = min(0.050, max(0.026, width * 0.050 * 1.8))
-    box((0.0, y, nose_z - 0.002), (gw, gh, 0.012), material)
-    box((0.0, y, nose_z - 0.006), (gw * 0.80, max(0.008, gh * 0.20), 0.008), CHROME)
+    # The slab's back stands on the nose's end plane and the chrome strip stands proud of its face: centred at
+    # nose_z - 0.002 the slab reached 4 mm into the body's nose cap and the strip lay inside the slab (turn 408).
+    box((0.0, y, nose_z - 0.0005 - 0.006), (gw, gh, 0.012), material)
+    box((0.0, y, nose_z - 0.0005 - 0.012 - 0.004), (gw * 0.80, max(0.008, gh * 0.20), 0.008), CHROME)
 
 
 def add_exhaust(flank, tail_z, side=1.0, material=CHROME):
@@ -5164,14 +5178,17 @@ def build_onebox(bus_style=True):
     if kind in ("van", "wreck") and window_mode != "none":
         z_r, hw_r, yb_r, yt_r = stations[-1]
         seam_h = max(0.02, (yt_r - yb_r) * 0.86)
-        box((0.0, yb_r + (yt_r - yb_r) * 0.50, z_r - 0.004), (max(0.008, width * 0.022), seam_h, 0.010), TRIM)
+        # Each piece stands on the tail plane (its back face at z_r + 0.0005) instead of straddling the cap: they
+        # used to sit at z_r - 0.004 .. z_r - 0.002 with 10-12 mm thickness, half inside the body (paint/trim on
+        # the tail, turn 408). The rear bumper already reaches 30 mm past z_r, so the model's bounds do not grow.
+        box((0.0, yb_r + (yt_r - yb_r) * 0.50, z_r + 0.0005 + 0.005), (max(0.008, width * 0.022), seam_h, 0.010), TRIM)
         handle_y = belt + (win_top - belt) * 0.05
         for side in (-1.0, 1.0):
-            box((side * hw_r * 0.34, handle_y, z_r - 0.003),
+            box((side * hw_r * 0.34, handle_y, z_r + 0.0005 + 0.006),
                 (max(0.028, width * 0.11), max(0.012, (yt_r - yb_r) * 0.045), 0.012), TRIM)
-        box((0.0, belt, z_r - 0.003), (hw_r * 1.86, max(0.010, (yt_r - yb_r) * 0.030), 0.010), TRIM)
+        box((0.0, belt, z_r + 0.0005 + 0.005), (hw_r * 1.86, max(0.010, (yt_r - yb_r) * 0.030), 0.010), TRIM)
         if not have_rear_doors:
-            box((0.0, belt + (win_top - belt) * 0.55, z_r - 0.002),
+            box((0.0, belt + (win_top - belt) * 0.55, z_r + 0.0005 + 0.005),
                 (hw_r * 1.12, max(0.06, (win_top - belt) * 0.80), 0.010), GLASS)
     def flank(z, y):
         return loft_surface_half(box_used, box_sections, z, y)
@@ -5190,9 +5207,13 @@ def build_onebox(bus_style=True):
     if side_spans:
         sz0 = min(span["z0"] for span in side_spans)
         sz1 = max(span["z1"] for span in side_spans)
+        # The box's top is clamped to the body's own top line over the door span: at the full belt+win_top height it
+        # stood out through the raked bonnet/roof and its side walls cut the paint (turn 408).
+        cab_int_top = min(belt + (win_top - belt) * 0.55,
+                          min(body_top(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
         door_interior(sz0, sz1, max(0.02, max(half_width_at((sz0 + sz1) * 0.5), half_width_at(0.0)) *
                                      TUB_NARROW * 0.84),
-                      base + (car_height - base) * 0.06, belt + (win_top - belt) * 0.55)
+                      base + (car_height - base) * 0.06, cab_int_top)
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.12)
@@ -5337,7 +5358,10 @@ def build_cabbox():
     cab_frac_back = clamp(cab_frac_back, 0.20, 0.56)
     cab_end = cab_start + length * cab_frac_back
     cargo_top = base + (car_height - base) * prof.get("cargo_top", setup["cargo_top"])
-    cargo_start = cab_end - length * 0.02
+    # No overlap with the cab: the two lofts have different sections (the cab's barrel fillet is narrower at the sill
+    # than the cargo's flat wall), so 2 % of overlap had the cargo wall cross the cab's sill band all the way round
+    # to the tail (paint/trim, turn 408). The caps sit 1 mm apart instead.
+    cargo_start = cab_end + 0.001
     cargo_end = stations_z[-1]
     if style == "garbage":
         cargo_top = base + (car_height - base) * 1.06
@@ -5494,10 +5518,18 @@ def build_cabbox():
         post_x = clamp(float(post.get("x") or 0.0) * width * 0.5, -width * 0.25, width * 0.25)
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
+        # The post lies on the screen panel's own surface: the row z + warp read off the cab's wall at the moved z
+        # (`follow=True` on the panel), at the panel's row shares and the cab's rings; before, a 4-point chain on
+        # `cab_top_at` cut through the glass between its points (glass/paint, turn 408).
+        ws_warp = screen_bow_warp(ws_z0, ws_z1)
         pts = []
-        for t in (0.08, 0.36, 0.64, 0.96):
+        for t in sorted(set([0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58, 0.69, 0.78, 0.86, 0.92, 0.96]
+                            + [(z - ws_z0) / max(1e-4, ws_z1 - ws_z0) for z in [r[0] for r in cab_used]
+                               if ws_z0 < z < ws_z1])):
             z = lerp(ws_z0, ws_z1, t)
-            pts.append((post_x, cab_top_at(z), z))
+            zz = z + (ws_warp(post_x, z) if ws_warp is not None else 0.0)
+            y = wall_y_at(wall_polyline(cab_used, cab_section_of, zz), abs(post_x))
+            pts.append((post_x, y, zz))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
 
     if kind == "pickup":
@@ -5588,13 +5620,56 @@ def build_cabbox():
     cargo_half_scale = 0.96 if kind in ("pickup", "tow") else 1.02
     c_top_scale = 0.94 if kind == "truck" else 0.90
 
+    # The pickup's bed stands on the lowered cargo box as walls of its own: its side is the visible flank over the
+    # cargo range, built as a vertical sheet at `bed_half(z)` over `bed_zs` and cut at the rear arch (turn 406 had
+    # the details read the cargo loft's wall under it instead — 2.5 mm inboard and clipped at a different hole).
+    rim_t = 0.040
+    bed_z0 = cargo_start + length * 0.015
+    bed_z1 = cargo_end - length * (0.010 if kind == "pickup" else 0.0)
+    side_steps = 8
+
+    def bed_half(z):
+        return max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
+
+    def bed_bottom(z):
+        # The bed side is cut over the rear wheel by the arch circle, the same opening the flank gets.
+        dz = z - z_rear_wheel
+        if abs(dz) < arch_radius:
+            return max(pickup_bed_floor,
+                       wheel_radius + math.sqrt(max(0.0, arch_radius * arch_radius - dz * dz)))
+        return pickup_bed_floor
+
+    bed_zs = []
+    if kind == "pickup":
+        bed_set = set(lerp(bed_z0, bed_z1, i / side_steps) for i in range(side_steps + 1))
+        for k in range(9):
+            zc = z_rear_wheel + arch_radius * math.cos(math.pi * k / 8.0)
+            if bed_z0 < zc < bed_z1:
+                bed_set.add(zc)
+        bed_zs = sorted(bed_set)
+
+    def bed_wall_x(z):
+        """The bed side's own x at z: linear between its stations, the very quads the wall is built from."""
+        if not bed_zs:
+            return bed_half(z)
+        if z <= bed_zs[0]:
+            return bed_half(bed_zs[0])
+        if z >= bed_zs[-1]:
+            return bed_half(bed_zs[-1])
+        for a, b in zip(bed_zs, bed_zs[1:]):
+            if a <= z <= b:
+                return lerp(bed_half(a), bed_half(b), (z - a) / max(1e-9, b - a))
+        return bed_half(z)
+
     def flank(z, y):
         # The lofts' own surfaces (turn 406): rounded_half_at re-sampled the section without the arch-clipped
-        # bottoms and without the stations' own tops.
+        # bottoms and without the stations' own tops. On a pickup the cargo range's wall is the bed's own side.
         values = [0.0]
         if cab_used and cab_start - 1e-4 <= z <= cab_end + 1e-4:
             values.append(loft_surface_half(cab_used, cab_sections, z, y))
-        if cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+        if kind == "pickup" and bed_z0 - 1e-4 <= z <= bed_z1 + 1e-4:
+            values.append(bed_wall_x(z))
+        elif cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
             values.append(loft_surface_half(cargo_used, cargo_sections, z, y))
         return max(values)
 
@@ -5612,33 +5687,13 @@ def build_cabbox():
         sz1 = max(span["z1"] for span in side_doors)
         cab_inner = max(0.02, max(station_half_width(i, z) for i, z in enumerate(stations_z)
                                   if cab_start <= z <= cab_end) * TUB_NARROW * 0.82)
-        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_belt + (cab_win_top - cab_belt) * 0.6)
+        cab_int_top = min(cab_belt + (cab_win_top - cab_belt) * 0.6,
+                          min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
+        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top)
 
     if kind == "pickup":
         # The bed's sides, headboard and tailgate, standing on the lowered cargo box (its lid is the floor now), so
         # the bed is a recess the height of the body's flank below the rim instead of a slab laid on a closed box.
-        rim_t = 0.040
-        bed_z0 = cargo_start + length * 0.015
-        bed_z1 = cargo_end - length * 0.010
-        side_steps = 8
-
-        def bed_half(z):
-            return max(0.02, half_width_at(z) * TUB_NARROW * 0.96)
-
-        def bed_bottom(z):
-            # The bed side is cut over the rear wheel by the arch circle, the same opening the flank gets.
-            dz = z - z_rear_wheel
-            if abs(dz) < arch_radius:
-                return max(pickup_bed_floor,
-                           wheel_radius + math.sqrt(max(0.0, arch_radius * arch_radius - dz * dz)))
-            return pickup_bed_floor
-
-        bed_zs = set(lerp(bed_z0, bed_z1, i / side_steps) for i in range(side_steps + 1))
-        for k in range(9):
-            z = z_rear_wheel + arch_radius * math.cos(math.pi * k / 8.0)
-            if bed_z0 < z < bed_z1:
-                bed_zs.add(z)
-        bed_zs = sorted(bed_zs)
         for side in (-1.0, 1.0):
             for i in range(len(bed_zs) - 1):
                 za, zb = bed_zs[i], bed_zs[i + 1]
@@ -5676,16 +5731,23 @@ def build_cabbox():
         outer_z = bed_z1 + gate_t + 0.002
         box((0.0, (gate_y0 + gate_y1) * 0.5, bed_z1 + 0.002 + gate_t * 0.5),
             (gate_half * 2.0, gate_y1 - gate_y0, gate_t), PAINT)
-        box((0.0, cargo_top + 0.002, outer_z - gate_t * 0.5),
-            (gate_half * 2.0 + 0.012, 0.014, gate_t + 0.010), PAINT)
+        # The top lip runs from the gate's front face (bed_z1 + 0.002) to 5 mm past its outer face: it used to be
+        # centred so its front face sat 3 mm inside the bed's inner wall, and the hinges/handle/ribs straddled the
+        # gate's own face (paint/trim + chrome/paint, turn 408).
+        lip_z0, lip_z1 = bed_z1 + 0.002, outer_z + 0.005
+        box((0.0, cargo_top + 0.002, (lip_z0 + lip_z1) * 0.5),
+            (gate_half * 2.0 + 0.012, 0.014, lip_z1 - lip_z0), PAINT)
         for side in (-1.0, 1.0):
-            box((side * (gate_half - 0.022), gate_y0 + 0.016, outer_z + 0.005),
+            box((side * (gate_half - 0.022), gate_y0 + 0.016, outer_z + 0.0005 + 0.007),
                 (0.022, 0.034, 0.014), CHROME)
-        box((0.0, gate_y1 - 0.028, outer_z + 0.004),
+        box((0.0, gate_y1 - 0.028, outer_z + 0.0005 + 0.005),
             (max(0.06, width * 0.20), 0.016, 0.010), CHROME)
-        for k in (0.36, 0.64):
-            box((0.0, lerp(gate_y0, gate_y1, k), outer_z + 0.002),
-                (gate_half * 1.72, 0.010, 0.006), TRIM)
+        # The ribs stay between the hinges in x and below the handle in y (they ran through both of them, chrome/trim,
+        # turn 408).
+        rib_half = max(0.03, gate_half - 0.022 - 0.011 - 0.006)
+        for k in (0.28, 0.52):
+            box((0.0, lerp(gate_y0, gate_y1, k), outer_z + 0.0005 + 0.0035),
+                (rib_half * 2.0, 0.010, 0.007), TRIM)
         # The floor's ribs: thin raised strips across the bed, the dark lines the top-down sprite draws.
         rib_z0 = bed_z0 + (bed_z1 - bed_z0) * 0.10
         rib_z1 = bed_z1 - (bed_z1 - bed_z0) * 0.08
@@ -5723,7 +5785,7 @@ def build_cabbox():
     rocker_z1 = min(cab_end - 0.03, z_rear_wheel - arch_radius - 0.012)
     add_rocker_strip(flank, rocker_z0, rocker_z1, base + (cab_top - base) * 0.07,
                      max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom)
-    add_arch_lips(flank, arches if cargo_arches else arches[:1], width)
+    add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs)
     door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
     add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0012,
