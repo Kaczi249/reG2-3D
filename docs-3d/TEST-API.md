@@ -61,7 +61,7 @@ python3 tools/audit/gameapi.py tp 84.5 243.4 view tpp shot /tmp/a.png
 | `camfree <0\|1>` | `1` = the camera can pass through walls (no pull-in) |
 | `topdown <on\|off> [dist]` | audit camera: straight down at the character, north up; with `dist` exactly vertical |
 | `hour <h>` | hour of the day/night cycle that the lighting computes from (also top-down) |
-| `key <scancode> <0\|1>` | key pressed/released for game controls (e.g. `key 0xC8 1` = throttle) |
+| `key <scancode> <0\|1>` | key pressed/released for the game's controls (DirectInput code: `key 0xC8 1` = forward, `0x1D` = attack, `0x01` = Escape; turn 433: the key's held state is set as well, so holding it works) |
 | `mouse <x> <y> <move\|down\|up\|click\|right\|wheel> [n]` | a mouse event at a point of the game's frame (its pixels: 2560x1440 at that resolution, as the menus take them): `move` points, `click` is a left click, `right` a right one, `wheel n` notches (turn 317) |
 | `pick <u> <v>` | what is under a frame point (`u` horizontal, `v` down, 0..1): point, cell, level, normal, tile, cut-out |
 | `shot <file.png>` | the next composed frame; the reply comes after the file is written |

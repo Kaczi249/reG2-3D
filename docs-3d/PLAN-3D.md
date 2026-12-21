@@ -674,3 +674,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   hold; mesh-budget and 1940s-restyle suggestions declined with numbers) and the crossings it exposed fixed —
   `lid_patch` on the mesh lid, canopy/hood ornaments skipped on the hypercar, exhausts under the tail cone, radial
   normal hint for canopy glass, teardrop mirror on the glass, Beetle screens without `wide`; fleet 8 026 → 6 832.
+- 433: P1.2 GORE — new `port/src/gore.cpp` (KEEP BODIES with the ped-cap count taken back, BIGGER POOLS share of
+  pools drawn 1.6 x via the 3D decal and the top-down overlay, LONGER BLOOD: pool particle life x2 then 40 s stain,
+  FOOTPRINTS OFF/PLAYER/NPC/ALL), 1.2-5.0 block blood tracks; `port_PushKey` sets held key state (API `key` reaches
+  the controls); pause options pages fit above the tabs again (closer help, BACK at the line step).

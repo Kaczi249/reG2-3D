@@ -494,6 +494,13 @@ void port_PushKey(DWORD dik, bool down)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
     for (Device* pDev : Devices())
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pushed key is the key's state as well, not only its event: the
+        // game's controls read GetDeviceState (hold to move), which is what makes the test API's `key` command work
+        if (dik < 256 && (pDev->mKeys[dik] != 0) != down)
+        {
+            pDev->mKeys[dik] = down ? 0x80 : 0;
+            pDev->mLatched[dik] |= down ? 0x80 : 0;
+        }
         pDev->Push(dik, down ? 0x80 : 0);
     }
 }

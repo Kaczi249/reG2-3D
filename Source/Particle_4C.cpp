@@ -22,6 +22,8 @@ EXTERN_GLOBAL(Fix16, kFP16Zero_6FD49C);
 // Port: TWIN STICK shot leads.
 #include "../port/src/twin_stick.hpp"
 #include "../port/src/blood_effects.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's LONGER BLOOD (port/src/gore.cpp)
+#include "../port/src/gore.hpp"
 #include "../port/src/rand/particle.hpp" // particles on a stream of their own in a network game (port/docs/netcode.md)
 #endif
 
@@ -930,6 +932,10 @@ bool Particle_4C::UpdateCircularBurst_state_5()
 MATCH_FUNC(0x53a180)
 bool Particle_4C::UpdateStaticAnim_state_39()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): LONGER BLOOD: the pool's life runs at half speed, then it stays as a stain
+    PortGore::PoolParticleTick(this);
+#endif
     gSpriteGrid_3->Remove(this->mpOwnSprite);
 
     if (this->mCounter == 0)

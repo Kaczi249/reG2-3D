@@ -22,8 +22,9 @@ void Feet(Sprite* pPedSprite);
 // A drop of a bullet's blood burst landing (Particle_4C::UpdateSimpleBallisticMotion_state_1): its sprite, particle
 // number and slowing down.
 void Spatter(const Sprite* pDrop, s32 id, Fix16 slowX, Fix16 slowY);
-// A pool of blood under a dead ped (Ped::Kill, with ParticleManager::SpawnBlood).
-void Pool(Fix16 x, Fix16 y);
+// A pool of blood under a dead ped (Ped::Kill, with ParticleManager::SpawnBlood), at its own z layer.
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): z added for GORE's BIGGER POOLS' layer.
+void Pool(Fix16 x, Fix16 y, Fix16 z);
 // In the map's draw, for each layer from 1 to 7 (MapRenderer::Draw): the layer whose sprites are drawn next.
 void GroundLayer(s32 layer);
 // Among them (SpriteTree::Draw), after the ground's: that layer's bloody tyre tracks, once.

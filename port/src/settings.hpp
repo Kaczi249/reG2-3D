@@ -74,6 +74,11 @@ enum Id
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT with a stamina bar and JUMP ASSIST (port/src/playextras.cpp)
     kSprint,
     kJumpAssist,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD and FOOTPRINTS (port/src/gore.cpp)
+    kKeepBodies,
+    kBigPools,
+    kLongBlood,
+    kFootprints,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -87,6 +92,8 @@ enum Id
     kTouchGroup,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST's own group in the GAME page
     kPlayGroup,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's own group in the GRAPHICS page, beside FIRE and GUN EFFECTS
+    kGoreGroup,
     kGroupsEnd,
 };
 
@@ -186,6 +193,12 @@ bool SaveAnywhere();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT (hold to run 1.4 x until the stamina bar runs out) and JUMP ASSIST.
 bool Sprint();
 bool JumpAssist();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE (gore.hpp): dead bodies stay while the player is near, the share of
+// pools of blood drawn bigger in percent, pools that last twice as long and dry to a stain, and who footprints.
+bool KeepBodies();
+s32 BigPools();
+bool LongerBlood();
+s32 Footprints();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

@@ -3752,3 +3752,26 @@ red while locked out) and stays 1.5 s after sprinting stops. **JUMP ASSIST** (`p
 multiplies the player's jump velocity in `Char::DoJump` by 1.15. Both off in network games and replays; Left Shift
 stops acting as "look further" while sprinting on foot.
 
+
+### GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS (turn 433, `PLAN-GTA2-RECOMPILED.md` P1.2)
+
+New module `port/src/gore.{hpp,cpp}`, the **GORE** group of the GRAPHICS page (registry keys `port_keep_bodies`,
+`port_big_pools`, `port_long_blood`, `port_footprints`), single player only:
+
+- **KEEP BODIES** (default OFF): a dead pedestrian stays while a player is within 24 blocks, at most 40 (the oldest is
+  let go first), and does not count against the ped caps. The ped's off-screen counter starts again every tick
+  (`Ped::StateMachineTick`); a body far away or no longer a never-expiring corpse goes as before.
+- **BIGGER POOLS** (0-100 %, default 0): the chosen share of pools of blood is drawn 1.6 x as wide - in 3D the decal's
+  width and height (`frame3d.cpp`), in the top-down view an overlay over the game's own pool sprite. Chosen per pool
+  by its position, so a pool is always big or always small.
+- **LONGER BLOOD** (default OFF): the pool's particle lasts twice its 800 ticks and then holds its last frame for
+  40 s as a stain; the top-down sprite fades over that time (the 3D decal has no tint, it keeps its colour).
+- **FOOTPRINTS** (OFF / PLAYER / NPC / ALL, default ALL): who walking through a pool leaves bloody prints.
+- Blood tracks from tyres are 1.2-5.0 blocks long now (was 0.75), fixed per hit by the car, wheel and place.
+
+Switches: `REG2_3D_GOREDBG=1` logs `[gore]` lines (nearest living ped every 4 s, bodies kept/dropped, pools turning
+into a stain); `REG2_3D_TESTGORE=<frame>:kill|pool` kills the nearest pedestrian / drops a pool two blocks ahead of
+the player at that frame (for hidden runs).
+
+The test API's `key <dik> <0|1>` command now sets the key's held state too (`port_PushKey`), so it drives the game's own
+controls (hold to walk, Escape opens the pause).

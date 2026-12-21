@@ -9,6 +9,8 @@
 #include "../../port/compat/src/port_platform.hpp"
 #include "debug3d.hpp"
 #include "settings.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (port/src/gore.cpp)
+#include "../../port/src/gore.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
@@ -6136,8 +6138,11 @@ bool HideSprite(void* pSprite)
     // billboard hovering in the middle of the street.
     if (IsGroundDecal(p) && pSpriteTexture && p->mpVisualShape)
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS: a chosen pool's decal is 1.6 x as wide
+        const float poolScale = PortGore::PoolDecalScale(p);
         PortModels3DDraw::AddFlatSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
-                                        ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
+                                        ToF(p->mpVisualShape->mWidth) * poolScale,
+                                        ToF(p->mpVisualShape->mHeight) * poolScale,
                                         ToF(p->mRotation.rValue) * kAng16ToRadians);
         sInstances++;
         sSpritesHidden++;
@@ -7416,6 +7421,24 @@ void PresentTpp()
                 if (sTestFrame == off)
                 {
                     port_PushKey(0x1D, false);
+                }
+            }
+        }
+        if (const char* pGore = getenv("REG2_3D_TESTGORE"))
+        {
+            // REG2_3D_TESTGORE=<frame>:kill | <frame>:pool - kills the nearest pedestrian / drops a pool of blood by
+            // the player at that frame, so GORE's kept bodies and pools can be checked in a hidden run (port/src/gore.cpp).
+            int on = 0;
+            char what[16] = "";
+            if (sscanf(pGore, "%d:%15s", &on, what) >= 1 && sTestFrame == on)
+            {
+                if (strcmp(what, "kill") == 0)
+                {
+                    PortGore::TestKillNearest();
+                }
+                else
+                {
+                    PortGore::TestSpawnPool();
                 }
             }
         }

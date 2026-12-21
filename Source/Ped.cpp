@@ -5,6 +5,8 @@
 // Port: VIBRATION for the player's hits (TakeDamage).
 #include "../port/src/rumble.hpp"
 #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's KEEP BODIES (port/src/gore.cpp)
+#include "../port/src/gore.hpp"
 #endif
 #include "ped_move_target_type.hpp"
 #include "ped_attack_target_type.hpp"
@@ -4113,6 +4115,10 @@ void Ped::UpdateOnScreenCounter()
 MATCH_FUNC(0x4626b0)
 bool Ped::StateMachineTick()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): KEEP BODIES: a kept corpse's off-screen countdown starts again
+    PortGore::BeforePedState(this);
+#endif
     switch (this->mPedType)
     {
         case ped_type::player_2:
@@ -4437,6 +4443,23 @@ bool Ped::PoolUpdate()
         default:
             break;
     }
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): KEEP BODIES: a kept corpse does not count against the ped caps
+    switch (PortGore::KeptPedCounter(this))
+    {
+        case 1:
+            --gNumDummyChars;
+            break;
+        case 2:
+            --gNumEmergencyPeds;
+            break;
+        case 3:
+            --gNumScriptCreatedPeds;
+            break;
+        default:
+            break;
+    }
+#endif
     if (mBf21C.bScheduledForRemoval)
     {
         Ped::DeallocateWithGroupCleanup();
@@ -11794,7 +11817,8 @@ void Ped::Kill()
                 {
 #if defined(GTA2_PORT)
                     // Port: BLOOD EFFECTS, tyres and feet through the pool leave bloody tracks (design document, page 23).
-                    PortBloodEffects::Pool(mCam.x, mCam.y);
+                    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): its z, for GORE's BIGGER POOLS on the pool's layer
+                    PortBloodEffects::Pool(mCam.x, mCam.y, mCam.z);
 #endif
                     gParticle_8->SpawnBlood(mCam.x, mCam.y, mCam.z);
                 }

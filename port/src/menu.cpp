@@ -1632,6 +1632,15 @@ void GetLayout(Layout* pLayout)
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): pause pages fit above the tab grid.
     const f32 lowest = sPauseTabsActive ? 378.0f : (port_GameRunning() ? kHintsY - kLineStep : kHintsY);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
+    // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
+    // of the tab grid.
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kControlsPage;
+    const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
+    const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
+    const f32 minStep = kMinLineStep;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): BACK comes right under the last row there, not kGapStep below it
+    const f32 gapStep = pauseOptions ? 0.0f : (controls ? kGapStep - 4 : kGapStep);
     // The controls page closer, its last line above the frontend's left logo.
     for (f32 step = controls ? kLineStep - 1 : kLineStep;; step--)
     {
@@ -1646,14 +1655,14 @@ void GetLayout(Layout* pLayout)
         {
             if (i)
             {
-                y += (pItems[i].mGap ? (controls ? kGapStep - 4 : kGapStep) : step) + Height(pItems[i - 1], step) - step;
+                y += (pItems[i].mGap ? (pauseOptions ? step : gapStep) : step) + Height(pItems[i - 1], step) - step;
             }
             y += pItems[i].mTitle ? kTitleStep + (i ? step / 2 : 0) : 0;
             pLayout->mY[i] = y;
         }
-        pLayout->mUnderPage = y + kGapStep + 4;
-        pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + kLineStep * 2 : 0);
-        if (pLayout->mBottom <= lowest || step <= kMinLineStep)
+        pLayout->mUnderPage = y + helpGap;
+        pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + helpLines : 0);
+        if (pLayout->mBottom <= lowest || step <= minStep)
         {
             break;
         }

@@ -14568,3 +14568,65 @@ car_008 568 → 389, car_038 442 → 247, every other car unchanged; total trian
 83 cars 0 flagged; overhangs 7/83 (same seven); `--symmetry` 1 383/500 687 (0.28 %); `test_build_car.py` 33 checks
 pass on specs 001, 008, 036, 038, 046. Top remaining: car_008 389 (Bug headlamp/tail-lamp tubes and boxes cut the
 fender lofts: `car_lamp/car_paint` 144, `car_lamp_rear/car_paint` 103), car_017 324, car_059 270, car_038 247.
+
+## Turn 433 — GORE: KEEP BODIES, BIGGER POOLS, LONGER BLOOD and FOOTPRINTS (`port/src/gore.cpp`)
+
+P1.2 of `docs-3d/PLAN-GTA2-RECOMPILED.md` (the rat port's `gta2_gameplay.c` / `gta2_bloodtracks.c` / `gta2_footprints.c`,
+MIT). New module `port/src/gore.{hpp,cpp}`; new **GORE** group in the GRAPHICS page (registry keys and settings, beside
+FIRE and GUN EFFECTS):
+
+- **KEEP BODIES** (`port_keep_bodies`, default off) - a dead pedestrian stays while a local player is within 24 blocks,
+  40 at most (the oldest is let go first), and does not count against the game's ped caps, so the street does not
+  empty out. Hooks: `Ped::PoolUpdate` takes the category count back (`PortGore::KeptPedCounter`, 1 dummy, 2 emergency,
+  3 script-created), `Ped::StateMachineTick` at its entry resets the kept body's `mOffscreenCounter`
+  (`PortGore::BeforePedState`), so the game's own off-screen countdown never fires; far away or when the ped is no
+  longer a lying, never-expiring corpse, the body drops out of the list and the game removes it in its own time.
+  Single player only (a network game's dead peds are shared simulation, a replay keeps what it recorded).
+- **BIGGER POOLS** (`port_big_pools`, 0-100 % in 1 % steps, default 0 = off): the share of pools drawn 1.6 x as wide,
+  chosen by the pool's own Fix16 position (the rat port's hash: `x * 2654435761 ^ y * 40503`, `^ h >> 15`, `% 100`),
+  so a pool is always big or always small. 3D: the pool's ground decal in `Source/3D/frame3d.cpp`
+  (`PortGore::PoolDecalScale` scales the `AddFlatSprite` width and height). Top-down: `PortBloodEffects::DrawGround`
+  draws the chosen pool over the game's own sprite, growing through the same six frames.
+- **LONGER BLOOD** (`port_long_blood`, default off): the pool's particle (`Particle_4C::UpdateStaticAnim_state_39`)
+  lives twice its 800 ticks - every other game step gives its tick back - and then its last frame is held for 40 s as
+  the stain (`PortGore::PoolParticleTick`); the top-down view's sprite fades over that time
+  (`SetBlendAndAlpha`), the 3D decal path has no tint so it stays at full colour. Pools stay alive for anything that
+  reads them as long as the particle does (`PoolSeconds` in `blood_effects.cpp`), and the rat port's bigger share of
+  blood follows from the longer life.
+- **FOOTPRINTS** (`port_footprints`, OFF / PLAYER / NPC / ALL, default ALL = what BLOOD EFFECTS always drew): who
+  walking through a pool leaves prints (`PortBloodEffects::Feet`).
+- Blood tracks from tyres are now the rat port's 1.2 to 5.0 blocks per wheel (was a fixed 0.75), the length fixed by a
+  hash of the car, the wheel and where it rolled in.
+
+**Hooks** (each one line, `reG2-3D` commented): `Ped.cpp` (2 places), `Particle_4C.cpp`, `frame3d.cpp` (the decal
+branch), `blood_effects.cpp/.hpp` (footprint mode, pool lifetime, the 2D big pool, `Pool` now takes the pool's z),
+`game_effects.cpp` (`PortGore::Reset`). No game random number is touched.
+
+**Also in this turn:**
+
+- **`port_PushKey` (`port/compat/src/dinput.cpp`) now sets the key's state as well as pushing its event**
+  (`mKeys` + `mLatched`), so the test API's `key <dik> <0|1>` command and the `REG2_3D_FIRETEST` / `WPnTEST` harness
+  reach the game's controls (hold to move, Escape opens the pause): the API `key` command had only fed the buffered
+  event list, which the controls' held-key reads (GetDeviceState) never saw.
+- **Pause options pages fit above the tab grid again.** `GAME` (after SPRINT / JUMP ASSIST) and `GRAPHICS` (after
+  GORE) had grown past the 312 px above the pause tabs: on the pause options pages the help's gap is 8 instead of 28
+  and its two lines are 24 px instead of 32, and BACK follows the last row with the line step instead of `kGapStep`.
+  `GRAPHICS` fits at the 12 px line step (`mBottom` 375 <= 378), `GAME` lost 10 px (was already 10 px over its help
+  line before this turn).
+- Test switches: `REG2_3D_TESTGORE=<frame>:kill|pool` (kills the nearest pedestrian / drops a pool two blocks ahead of
+  the player, once, from `PresentTpp`) and `REG2_3D_GOREDBG=1` (`[gore]` lines: nearest living ped every 4 s, bodies
+  kept/dropped with state/type/lifetime, pools turning into a stain).
+
+**Measured** (hidden bil run, isolated `/tmp/reg2_sa`, API 4599):
+
+- `REG2_3D_TESTGORE=900:kill`: `[gore] test kill: ped type 3 at 49.34,102.38 (4.9 blocks)` -> `[gore] body kept: 1 of 40`
+  and `1 bodies kept` across the following seconds; `[gore] pool at 49.34,102.38 stays as a stain` ~53 s later
+  (LONGER BLOOD's doubled life reached its last frame); dropped with `state 1 type 3 life 99 sched 0` when the game
+  put the ped back on its feet (not a keep failure: no spurious keeps with the fix requiring `mLifetimeTimer == 99`,
+  0 body lines before the test kill).
+- `REG2_3D_TESTGORE=900:pool` with BIGGER POOLS 100 % vs 0 %: the same pool at 44.50,104.00 in the 3D view, measured
+  red bounding box in a fixed crop 198 x 54 px (big 1) against 108 x 31 px (big 0) - about 1.6-1.8 x (the edges are
+  antialiased and thresholded, the code's scale is 1.6).
+- Pause -> OPTIONS -> GRAPHICS: `GORE` group with `KEEP BODIES  ON`, `BIGGER POOLS  0%` (slider), `LONGER BLOOD  ON`,
+  `FOOTPRINTS  ALL`; the page fits above the tab grid at line step 12 (before the layout change its bottom was 24 px
+  past `lowest`).

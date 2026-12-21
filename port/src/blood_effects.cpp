@@ -9,6 +9,8 @@
 #include "debug.hpp"
 #include "enums.hpp"
 #include "frame_loop.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS and LONGER BLOOD (port/src/gore.cpp)
+#include "gore.hpp"
 #include "gbh_graphics.hpp"
 #include "gtx_0x106C.hpp"
 #include "map_0x370.hpp"
@@ -183,7 +185,11 @@ bool Place(const sprite_index* pCar, s32 hitX, s32 hitY, Splat* pSplat)
 const s32 kRedSkid = objects::medium_red_skid_121;
 const s32 kMaxPools = 32;
 const f64 kPoolSeconds = 800 / 30.0; // its particle's 800 ticks
-const f32 kTrack = 0.75f; // blocks of track a wheel leaves
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's LONGER BLOOD keeps the pool 1600 ticks and 1200 as a stain (gore.cpp)
+const f64 kPoolSecondsLong = (1600.0 + 1200.0) / 30.3;
+const s32 kLongStainSeconds = 40;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's blood tracks run longer: the rat port's 1.2 to 5 blocks
+const f32 kTrackMin = 1.2f, kTrackMax = 5.0f;
 const f32 kMark = 0.25f; // the skid's length, 16 texels
 const s32 kMaxMarks = 256;
 const f64 kMarkSeconds = 20.0, kDrySeconds = 2.0; // a mark stays, then dries a frame every kDrySeconds
@@ -194,6 +200,8 @@ const u32 kPrintAlpha = 0xB0;
 struct BloodPool
 {
     f32 mX, mY;
+    s32 mX16, mY16; // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): raw Fix16, the key of BIGGER POOLS
+    f32 mZ;
     f64 mBorn;
 };
 
@@ -210,6 +218,7 @@ struct Tyres
     s16 mInstanceId;
     f32 mX[4], mY[4]; // each wheel at its last mark
     f32 mLeft[4]; // blocks of track it still has
+    f32 mLen[4]; // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the blocks it started with, for the drying frame
     f32 mWasX[4], mWasY[4]; // each wheel when last drawn
     f64 mSeen;
 };
@@ -225,6 +234,29 @@ u32 sLayersUsed;
 s32 Layer(f32 z)
 {
     return static_cast<s32>(z) < 7 ? static_cast<s32>(z) : 7;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's LONGER BLOOD: how long a pool is still there (the particle's own
+// life, plus the stain at its end), and how solid its last stretch is drawn in the top-down view (1 fresh, 0.4 at the end).
+f64 PoolSeconds()
+{
+    return PortSettings::LongerBlood() ? kPoolSecondsLong : kPoolSeconds;
+}
+
+f32 PoolAlpha(f64 age)
+{
+    if (!PortSettings::LongerBlood())
+    {
+        return 1.0f;
+    }
+    const f64 dry = kPoolSecondsLong - kLongStainSeconds - age;
+    if (dry >= 0.0)
+    {
+        return 1.0f;
+    }
+    const f32 t = static_cast<f32>(-dry / kLongStainSeconds);
+    const f32 fade = 1.0f - 0.6f * (t > 1.0f ? 1.0f : t);
+    return fade < 0.4f ? 0.4f : fade;
 }
 
 Tyres sTyres[kMaxTyres];
@@ -263,6 +295,8 @@ bool InPool(const BloodPool& p, f64 age, f32 x, f32 y)
     return tx >= 0 && tx < pIndex->mWidth && ty >= 0 && ty < pIndex->mHeight && pIndex->mpData[ty * 256 + tx] != 0;
 }
 
+u32 Hash(u32 a, u32 b);
+
 // The car's wheels that rolled over a pool since the last frame start a track, and those with track left lay a mark
 // every kMark blocks.
 void LayTracks(const Car* pCar, const Sprite* pSprite)
@@ -272,7 +306,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
     bool nearPool = false;
     for (s32 i = 0; i < kMaxPools && !nearPool; i++)
     {
-        nearPool = now - sPools[i].mBorn < kPoolSeconds && fabsf(sPools[i].mX - cx) < 2.0f && fabsf(sPools[i].mY - cy) < 2.0f;
+        nearPool = now - sPools[i].mBorn < PoolSeconds() && fabsf(sPools[i].mX - cx) < 2.0f && fabsf(sPools[i].mY - cy) < 2.0f;
     }
     Tyres* pT = NULL;
     for (s32 i = 0; i < kMaxTyres && !pT; i++)
@@ -326,7 +360,7 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
         for (s32 i = 0; i < kMaxPools; i++)
         {
             const f64 age = now - sPools[i].mBorn;
-            if (age >= kPoolSeconds || fabsf(sPools[i].mX - wx[w]) > 1.0f + fabsf(dx) || fabsf(sPools[i].mY - wy[w]) > 1.0f + fabsf(dy))
+            if (age >= PoolSeconds() || fabsf(sPools[i].mX - wx[w]) > 1.0f + fabsf(dx) || fabsf(sPools[i].mY - wy[w]) > 1.0f + fabsf(dy))
             {
                 continue;
             }
@@ -342,7 +376,11 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
         {
             pT->mX[w] = wx[w] - dx * (steps - last) / steps;
             pT->mY[w] = wy[w] - dy * (steps - last) / steps;
-            pT->mLeft[w] = kTrack;
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's blood tracks, 1.2 to 5 blocks (port/src/gore.cpp)
+            const f32 unit = static_cast<f32>(Hash(static_cast<u32>(pT->mInstanceId), static_cast<u32>(w) * 7919u ^
+                                                                                         static_cast<u32>(static_cast<s32>(pT->mY[w] * 256.0f))) & 0xFFFF) / 65536.0f;
+            pT->mLen[w] = kTrackMin + (kTrackMax - kTrackMin) * unit;
+            pT->mLeft[w] = pT->mLen[w];
         }
     }
     for (s32 w = 0; w < 4; w++)
@@ -374,7 +412,8 @@ void LayTracks(const Car* pCar, const Sprite* pSprite)
             m.mZ = z;
             sLayersUsed |= 1u << Layer(z);
             m.mAngle = atan2f(dy, dx);
-            m.mFrame = 1 + static_cast<s32>((kTrack - pT->mLeft[w]) * 3 / kTrack);
+            const s32 frame = 1 + static_cast<s32>((pT->mLen[w] - pT->mLeft[w]) * 3 / pT->mLen[w]);
+            m.mFrame = frame < 1 ? 1 : (frame > 3 ? 3 : frame);
             m.mBorn = now;
             pT->mLeft[w] -= kMark;
             x += dx / len * kMark;
@@ -622,7 +661,7 @@ void Clean(Car* pCar)
     }
 }
 
-void Pool(Fix16 x, Fix16 y)
+void Pool(Fix16 x, Fix16 y, Fix16 z)
 {
     if (gPortNoDraw)
     {
@@ -632,7 +671,7 @@ void Pool(Fix16 x, Fix16 y)
     for (s32 i = 0; i < kMaxPools; i++)
     {
         if (fabsf(sPools[i].mX - x.ToFloat()) < 0.05f && fabsf(sPools[i].mY - y.ToFloat()) < 0.05f &&
-            PortFrameLoop::WorldSeconds() - sPools[i].mBorn < kPoolSeconds)
+            PortFrameLoop::WorldSeconds() - sPools[i].mBorn < PoolSeconds())
         {
             return;
         }
@@ -641,7 +680,15 @@ void Pool(Fix16 x, Fix16 y)
     sNextPool = (sNextPool + 1) % kMaxPools;
     p.mX = x.ToFloat();
     p.mY = y.ToFloat();
+    p.mX16 = x.mValue;
+    p.mY16 = y.mValue;
+    p.mZ = z.ToFloat();
     p.mBorn = PortFrameLoop::WorldSeconds();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS draws the chosen ones with the layer's marks
+    if (PortGore::IsBigPool(p.mX16, p.mY16))
+    {
+        sLayersUsed |= 1u << Layer(p.mZ);
+    }
 }
 
 void Feet(Sprite* pSprite)
@@ -650,6 +697,15 @@ void Feet(Sprite* pSprite)
     if (!PortSettings::BloodEffects() || !bDo_blood || !pChar || pSprite->mZoom != 0 || !gObjectDefinitions)
     {
         return;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's FOOTPRINTS: OFF, PLAYER, NPC or ALL of them print
+    {
+        const s32 mode = PortSettings::Footprints();
+        const bool player = pChar->mpPed && pChar->mpPed->mPedType == ped_type::player_2;
+        if (mode == 0 || (mode == 1 && !player) || (mode == 2 && player))
+        {
+            return;
+        }
     }
     const f64 now = PortFrameLoop::WorldSeconds();
     const f32 x = pSprite->mXy.x.ToFloat(), y = pSprite->mXy.y.ToFloat();
@@ -664,7 +720,7 @@ void Feet(Sprite* pSprite)
     for (s32 i = 0; i < kMaxPools && !wet; i++)
     {
         const f64 age = now - sPools[i].mBorn;
-        for (s32 k = 0; k < 5 && !wet && age < kPoolSeconds && fabsf(sPools[i].mX - x) < 0.5f && fabsf(sPools[i].mY - y) < 0.5f; k++)
+        for (s32 k = 0; k < 5 && !wet && age < PoolSeconds() && fabsf(sPools[i].mX - x) < 0.5f && fabsf(sPools[i].mY - y) < 0.5f; k++)
         {
             wet = InPool(sPools[i], age, px[k], py[k]);
         }
@@ -964,6 +1020,60 @@ void DrawGround()
             }
         }
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS: the chosen pools drawn 1.6 x as wide over the
+    // game's own pool sprite (which the top-down view keeps at its size), growing through the same six frames.
+    STexture* bigTextures[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
+    const sprite_index* bigIndexes[6] = {NULL, NULL, NULL, NULL, NULL, NULL};
+    for (s32 n = 0; n < kMaxPools; n++)
+    {
+        const BloodPool& b = sPools[n];
+        if (b.mBorn <= 0.0 || Layer(b.mZ) != layer || !PortGore::IsBigPool(b.mX16, b.mY16))
+        {
+            continue;
+        }
+        const f64 age = now - b.mBorn;
+        live = live || age < PoolSeconds();
+        if (age < 0.0 || age >= PoolSeconds())
+        {
+            continue;
+        }
+        const s32 frame = static_cast<s32>(age * 30.3 / 4.0);
+        const s32 poolFrame = frame < 0 ? 0 : (frame > 5 ? 5 : frame);
+        if (!bigIndexes[poolFrame])
+        {
+            const s16 sprite = static_cast<s16>(gObjectDefinitions->mDef112BaseSpriteIdx + 191 + poolFrame);
+            bigIndexes[poolFrame] = SpriteIndex(sprite_types_enum::code_obj2_8, sprite);
+            bigTextures[poolFrame] =
+                gTextureCache_15D8->GetSpriteTexture(sprite_types_enum::code_obj2_8, sprite, palette_types_enum::sprites_2, 0);
+            if (!bigIndexes[poolFrame] || !bigTextures[poolFrame])
+            {
+                continue;
+            }
+        }
+        const sprite_index* pBig = bigIndexes[poolFrame];
+        const f32 hw = pBig->mWidth * 0.8f / 64.0f, hh = pBig->mHeight * 0.8f / 64.0f; // 1.6 x the sprite's half
+        const f32 z = (static_cast<s32>(b.mZ * 64.0f + 0.5f)) / 64.0f;
+        const f32 rhw = Rhw(view, z);
+        if (OffScreen(view, rhw, b.mX, b.mY))
+        {
+            continue;
+        }
+        Vert verts[8];
+        const f32 u[4] = {0.3f, pBig->mWidth - 0.3f, pBig->mWidth - 0.3f, 0.3f};
+        const f32 v[4] = {0.3f, 0.3f, pBig->mHeight - 0.3f, pBig->mHeight - 0.3f};
+        const s32 alpha = static_cast<s32>(PoolAlpha(age) * 255.0f + 0.5f);
+        for (s32 i = 0; i < 4; i++)
+        {
+            const f32 lx = (i == 1 || i == 2) ? hw : -hw;
+            const f32 ly = (i >= 2) ? hh : -hh;
+            GroundVert(view, rhw, b.mX + lx, b.mY + ly, z, &verts[i]);
+            verts[i].diff = static_cast<u32>(alpha) << 24 | 0xFFFFFFu;
+            verts[i].u = u[i];
+            verts[i].v = v[i];
+        }
+        pgbh_DrawQuad(gLightingDrawFlag | 0x2180u, bigTextures[poolFrame], verts, 255);
+    }
+
     if (!live)
     {
         sLayersUsed &= ~(1u << layer);

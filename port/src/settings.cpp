@@ -76,8 +76,10 @@ const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
 const Id kGraphicsSettings[] = {kPreset,
                                 kLightingGroup, kPerPixelLighting, kShadows,
                                 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-                                kShaders3D, kRenderer3D, kAmbientOcclusion, kFireEffects, kGunEffects, kHeadlights,
-                                kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
+                                kShaders3D, kRenderer3D, kAmbientOcclusion, kFireEffects, kGunEffects,
+                                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE beside FIRE and GUN EFFECTS
+                                kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints,
+                                kHeadlights, kLightEffects, kBloom, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound.
 // reG2-3D: HUD STYLE in the HUD group of the DISPLAY page.
@@ -98,7 +100,9 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
 #endif
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE in the GRAPHICS page
+const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D,
+                                kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints};
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera, kHudGroup, kHudScale, kHudStyle,
                                kSafeArea};
 #endif
@@ -125,9 +129,12 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D: HUD STYLE
                                        L"HUD STYLE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
-                                       L"SPRINT", L"JUMP ASSIST"};
+                                       L"SPRINT", L"JUMP ASSIST",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
+                                       L"KEEP BODIES", L"BIGGER POOLS", L"LONGER BLOOD", L"FOOTPRINTS"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE"};
 
 struct Language
 {
@@ -154,6 +161,8 @@ const wchar_t* const kHudStyles[] = {L"CLASSIC", L"NEW"};
 const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 // In the order of PortCarCameraMode.
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): FOOTPRINTS' modes
+const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
 // In the order of port_aspect_ratio's values (video_port.cpp's FitAspect).
 const wchar_t* const kAspectRatios[] = {L"AUTO", L"4:3", L"16:10", L"16:9", L"21:9"};
@@ -232,6 +241,30 @@ const Translation kTranslations[] = {
     {L"EVERY JUMP GOES A LITTLE FURTHER", NULL, "r2_355",
      {L"CHAQUE SAUT VA UN PEU PLUS LOIN", L"JEDER SPRUNG GEHT ETWAS WEITER", L"OGNI SALTO ARRIVA UN PO' PIÙ LONTANO",
       L"CADA SALTO LLEGA UN POCO MÁS LEJOS"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's texts
+    {L"GORE", NULL, "r2_356", {L"GORE", L"BLUT", L"GORE", L"SANGRE"}},
+    {L"KEEP BODIES", NULL, "r2_357", {L"GARDER LES CORPS", L"LEICHEN BLEIBEN", L"TIENI I CORPI", L"CONSERVAR CUERPOS"}},
+    {L"THE DEAD STAY WHILE YOU ARE NEAR, FORTY AT MOST", NULL, "r2_358",
+     {L"LES MORTS RESTENT QUAND TU ES PRES, QUARANTE AU PLUS",
+      L"DIE TOTEN BLEIBEN, SOLANGE DU NAH BIST, HÖCHSTENS VIERZIG",
+      L"I MORTI RESTANO QUANDO SEI VICINO, AL MASSIMO QUARANTA",
+      L"LOS MUERTOS SE QUEDAN SI ESTÁS CERCA, CUARENTA COMO MÁXIMO"}},
+    {L"BIGGER POOLS", NULL, "r2_359", {L"PLUS GRANDES FLACHES", L"GRÖSSERE LACHEN", L"POZZANGHERE PIÙ GRANDI", L"CHARCO GRANDE"}},
+    {L"THE SHARE OF POOLS OF BLOOD DRAWN BIGGER", NULL, "r2_360",
+     {L"LA PART DES FLACHES DE SANG DESSINEES PLUS GRANDES", L"DER ANTEIL DER BLUTLACHEN, DER GRÖSSER GEZEICHNET WIRD",
+      L"LA QUOTA DI POZZANGHERE DI SANGUE DISEGNATE PIÙ GRANDI", L"LA PARTE DE CHARCO DE SANGRE DIBUJADA MÁS GRANDE"}},
+    {L"LONGER BLOOD", NULL, "r2_361", {L"SANG PLUS LONG", L"LÄNGERES BLUT", L"SANGUE PIÙ DURATURO", L"SANGRE MÁS LARGA"}},
+    {L"POOLS OF BLOOD LAST TWICE AS LONG AND DRY TO A STAIN", NULL, "r2_362",
+     {L"LES FLACHES DE SANG DURENT DEUX FOIS PLUS LONGTEMPS ET SECHENT EN TACHE",
+      L"BLUTLACHEN HALTEN DOPPELT SO LANG UND TROCKNEN ZU EINEM FLECK",
+      L"LE POZZANGHERE DI SANGUE DURANO IL DOPPIO E SI ASCIUGANO IN UNA MACCHIA",
+      L"LOS CHARCOS DE SANGRE DURAN EL DOBLE Y SE SECAN EN UNA MANCHA"}},
+    {L"FOOTPRINTS", NULL, "r2_363", {L"EMPREINTES", L"FUSSPUREN", L"IMPRONTE", L"HUELLAS"}},
+    {L"WHO LEAVES BLOODY FOOTPRINTS THROUGH A POOL", NULL, "r2_364",
+     {L"QUI LAISSE DES EMPREINTES SANGLANTES DANS UNE FLACHE", L"WER DURCH EINE LACHE BLUTIGE FUSSPUREN HINTERLÄSST",
+      L"CHI LASCIA IMPRONTE INSANGUINATE IN UNA POZZANGHERA", L"QUIÉN DEJA HUELLAS DE SANGRE EN UN CHARCO"}},
+    {L"NPC", NULL, "r2_365", {L"PNJ", L"NPCS", L"NPC", L"NPC"}},
+    {L"ALL", NULL, "r2_366", {L"TOUS", L"ALLE", L"TUTTI", L"TODOS"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -802,6 +835,15 @@ const char* ScreenName(Id id)
             return "port_sprint";
         case kJumpAssist:
             return "port_jump_assist";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
+        case kKeepBodies:
+            return "port_keep_bodies";
+        case kBigPools:
+            return "port_big_pools";
+        case kLongBlood:
+            return "port_long_blood";
+        case kFootprints:
+            return "port_footprints";
         default:
             return "car_headlights";
     }
@@ -854,6 +896,15 @@ s32 ScreenDefault(Id id)
     if (id == kVibration)
     {
         return 1;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE: no big pools and no kept bodies by default, FOOTPRINTS for all
+    if (id == kBigPools)
+    {
+        return 0;
+    }
+    if (id == kFootprints)
+    {
+        return 3;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
     if (id == kRenderer3D)
@@ -1585,6 +1636,27 @@ bool JumpAssist()
     return Screen(kJumpAssist) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
+bool KeepBodies()
+{
+    return Screen(kKeepBodies) != 0;
+}
+
+s32 BigPools()
+{
+    return Clamp(Screen(kBigPools), 0, 100);
+}
+
+bool LongerBlood()
+{
+    return Screen(kLongBlood) != 0;
+}
+
+s32 Footprints()
+{
+    return Clamp(Screen(kFootprints), 0, 3);
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1634,6 +1706,15 @@ const wchar_t* Help(Id id)
             return L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT";
         case kJumpAssist:
             return L"EVERY JUMP GOES A LITTLE FURTHER";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
+        case kKeepBodies:
+            return L"THE DEAD STAY WHILE YOU ARE NEAR, FORTY AT MOST";
+        case kBigPools:
+            return L"THE SHARE OF POOLS OF BLOOD DRAWN BIGGER";
+        case kLongBlood:
+            return L"POOLS OF BLOOD LAST TWICE AS LONG AND DRY TO A STAIN";
+        case kFootprints:
+            return L"WHO LEAVES BLOODY FOOTPRINTS THROUGH A POOL";
         case kRetry:
             return L"RETRY A FAILED JOB OR FRENZY FROM THE PAUSE MENU";
         case kExplodingScores:
@@ -1864,6 +1945,12 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
             *pMax = 23;
             *pValue = StartTime();
             return true;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS, the share of the pools in percent
+        case kBigPools:
+            *pMin = 0;
+            *pMax = 100;
+            *pValue = BigPools();
+            return true;
         default:
             return false;
     }
@@ -1986,6 +2073,13 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D: HUD STYLE
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
+        case kBigPools:
+            swprintf(pOut, L"%d%%", BigPools());
+            break;
+        case kFootprints:
+            Format(pOut, kValueLength, L"%ls", Translate(kFootprintModes[Footprints()]));
             break;
         case kTouchControls:
             Format(pOut, kValueLength, L"%ls", Translate(kTouchModes[TouchControls()]));
@@ -2178,10 +2272,12 @@ void Change(Id id, s32 delta)
         case kVibration:
         case kShowFps:
         case kAutosave:
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE, SPRINT and JUMP ASSIST
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE, SPRINT and JUMP ASSIST, KEEP BODIES and LONGER BLOOD
         case kSaveAnywhere:
         case kSprint:
         case kJumpAssist:
+        case kKeepBodies:
+        case kLongBlood:
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
@@ -2269,6 +2365,13 @@ void Change(Id id, s32 delta)
             break;
         case kCarCamera:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(CarCamera() + delta, kNumCarCameras));
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (percent) and FOOTPRINTS
+        case kBigPools:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(BigPools() + delta, 0, 100));
+            break;
+        case kFootprints:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));
             break;
         case kHudScale:
             sHudScale = Clamp(HudScalePercent() + delta * 10, kMinHudScale, kMaxHudScale);

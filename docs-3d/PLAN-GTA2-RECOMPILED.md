@@ -90,6 +90,10 @@ files.
   `port/src/blood_effects.cpp`, `port/src/settings.cpp` + menu pages + `_ui.txt` keys.
 - **Effort:** S–M. **Risk:** low (visual only; RNG must be the port's own, never the game's — the netcode checks
   game random state).
+- **Status (turn 433): done** in `port/src/gore.{hpp,cpp}` — KEEP BODIES, BIGGER POOLS (percent slider), LONGER BLOOD
+  (x2 life + 40 s stain), FOOTPRINTS (OFF/PLAYER/NPC/ALL), blood tracks 1.2-5.0 blocks; GORE group in the GRAPHICS
+  page. Not done from this item: per-car chances for drift skid marks out of a pool, the eye-catching colour of the
+  footprint taken from the pool's freshness, and the 3D fade of the pale stain (the decal path has no tint).
 
 #### P1.3 Sprint with stamina bar, jump assist, cheap cheat switches
 - **Source:** `src/gta2_state.c` lines 81–260 (`SPRINT_FACTOR 1.4`, presets: 2.5 s run / 2.5 s delay / 8 s refill and
