@@ -616,8 +616,9 @@ sheets and specs) they are tracked by git; `cmake --build` (`reg2_assets`) copie
 binary, or `<game folder>/addons/models` (and `<data folder>/addons/models` / `assets/models`) recursively, so
 category subdirectories are transparent; copying `assets/` to `<game>/addons` is optional, the release packages
 already carry it beside the binary.
-The runtime sheets the game actually needs are `details.rgba` (`tools/atlas/detail_textures.py`, bumpers) and
-`veg.rgba` (`tools/atlas/veg_atlas.py`, leaf cards). `models3d_draw.cpp` still probes `car.rgba` and `ped.rgba` if
+The runtime sheets the game actually needs are `details.rgba` (`tools/atlas/detail_textures.py`, bumpers), the four
+`ped_skin.rgba` / `ped_cloth.rgba` / `ped_hair.rgba` / `ped_leather.rgba` tiles the same script writes (the
+pedestrians' tiling detail textures, turn 426) and `veg.rgba` (`tools/atlas/veg_atlas.py`, leaf cards). `models3d_draw.cpp` still probes `car.rgba` and `ped.rgba` if
 present, but neither is shipped: cars and peds take their art from the game's own sprite cache (turn 238). The
 remaining authoring atlas pages (`car_body*`, `ped_stand*`, `*_lie*`, `code_obj*`, `map_obj*`, `font*`, `user*`,
 `damage*`) are needed only by measurement tools and are regenerated from game data (`REG2_3D_DUMPATLAS` →
@@ -802,6 +803,7 @@ reG2-3D/assets/models/objects/           obj_0.glb (phone booth), obj_2.glb (con
 reG2-3D/assets/models/vegetation/        3 trees (tree_0..2.glb), 2 bushes (bush_0..1.glb)
 reG2-3D/assets/models/weapons/           4 weapon models built by tools/models/blender/build_weapon.py
 reG2-3D/assets/atlases/details.rgba      generated detail textures (bumpers), read by the 3D renderer
+reG2-3D/assets/atlases/ped_*.rgba        4 pedestrians' detail tiles (skin, cloth, hair, leather; GL_REPEAT), turn 426
 reG2-3D/assets/atlases/veg.rgba          leaf-card sheet, read by the 3D renderer
 reG2-3D/assets/specs/cars/               cars.json, car_spec_NNN.json, car_anatomy.json, doors.json, sections_prior.json
 reG2-3D/assets/specs/peds/               ped_spec.json
@@ -865,10 +867,10 @@ styles (their shells would come out through the dome), the brows stay. Preview o
 `REG2_3D_TESTMODEL=0 REG2_3D_TESTPEDMODEL=316 REG2_3D_TESTPED=<remap>` (`TESTMODEL` picks by addons index, the index
 of `ped_316.glb` is 93; `TESTPEDMODEL` picks the ped model by its number).
 
-**Cloth, skeleton and prone poses (turn 225).** The model shader has a new uniform `uCloth`: weave and grain in
-model space, folds, darkening toward the ground and ~10% darker cloth (`uCloth = 1` for shirt/pants/sleeve/vest/gear,
-0.55 for shoes, 0 for skin/hair/eyes) — the sprite palette gives eight flat colours, and 16×18 px cannot hold a
-weave. The skeleton has **27 bones** (turn 230: `Spine3` between `Spine2` and `Chest`, `Neck2` above `Neck`,
+**Cloth, skeleton and prone poses (turn 225).** The model shader has a new uniform `uCloth` — the detail of the
+pedestrian's garments, skin and hair; since turn 426 the patterns are the renderer's own tiling textures (see below),
+`uCloth` only says how strongly the sampled texel modulates the palette colour (1 for shirt/pants/sleeve/vest/gear,
+0.6 for shoes, 0 where no tile is bound). The skeleton has **27 bones** (turn 230: `Spine3` between `Spine2` and `Chest`, `Neck2` above `Neck`,
 `Hip.L/.R` between `Pelvis` and `Thigh`; the torso split into four lofts, the thigh's upper ring on `Hip`, the
 neck's upper ring on `Neck2`), and the shader takes `uBones[32]`. A fall has direction and pose: `Instance::mProneDir`
 (0 face down, 1 on the back) and `mPronePose` (0 symmetrical spread, 1 twisted), `ProneAnim` raises the arms above
@@ -948,12 +950,27 @@ so a trouser leg and the thigh inside it move as one) to `torso_weights(y)` at t
 2.2 mm` at `pelvis + 0.006 / + 0.019` (2.3 mm proud at both rings), and the buckle, the duty-belt pouches, the cargo
 pockets and the holster are placed on `trouser_half_width(y)`. Ped GLBs 11566 → 11804 tris.
 
-**Skin and cloth shading, colours from the sprite (turn 425).** The "every character is dirty" look was the shader's
-skin branch: `(0.92 + 0.08·pore) · mix(0.88, 1.0, fold) · (0.95 + 0.05·vein)` with `uCloth = 0.40` darkened a face by
-up to **23 %** in broad blotches (folds at 42 and 17 rad/m) — now `(0.975 + 0.025·pore) · mix(0.965, 1.0, fold)`, max
-6 %, and the cool tint shift is halved. The cloth branch dropped from `0.90 · tone · soil`
-(darkest 0.52, typical 0.75) to `0.97 · tone · soil` (darkest 0.75, typical 0.86): `fold` 0.84 → 0.91, `cell`
-0.93 → 0.965, `weave` 0.94 → 0.965, `panel` ±0.08 → ±0.04, `soil` 0.82 → 0.93, seam stitch 0.28 → 0.22. And the
+**Detail textures on the renderer's side (turn 426).** The skin pores, cloth weave, hair strands and leather grain
+used to be calculated in the fragment shader from the vertex's model-space position. They are real textures now, made
+by `tools/atlas/detail_textures.py` next to the bumper sheet and loaded by the renderer:
+`assets/atlases/ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`, `ped_leather.rgba` — 4 × 64×64 tiles, a grey
+multiplier around 1 (skin 0.949-0.992, cloth 0.886-0.996 with an 8-texel weave, hair 0.855-0.992 with strands along v,
+leather 0.937-0.996), tileable (periodic value-noise lattice) and loaded with **GL_REPEAT**
+(`PortMipTexture::Load(gl, path, repeat)`; Vulkan: `PortVkModels::kDetailRepeat` + `mModelRepeatSampler`). The ped
+model carries the uv that addresses them: `build_ped.py` writes a `UVMap` layer by box mapping each face from its
+dominant normal axis at one density, `UV_DENSITY = 16` tiles per metre (one tile = 6.25 cm; one weave thread =
+8 mm). `models3d_draw.cpp` (`sPedDetail`, `PedDetailTile`) binds the tile per draw range to `uDetail` (unit 11) by
+`PedSlot`: 0/1/5 shirt-pants-sleeve → cloth (uCloth 1), 6/7 vest-gear → leather (1), 4 shoes → leather (0.6),
+2 skin → skin (1), 3 hair → hair (1); a missing tile leaves `uCloth = 0`. The shader is one line —
+`if (uCloth > 0.001) albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth)` — and the three procedural
+branches (hair strands, skin folds/veins, cloth weave/panels/stitches) are gone. The car bumper bar keeps the same
+`uDetail` sampler and the `details.rgba` sheet. Ped GLBs 11804 tris, `uv_spread` true in the modelsheet audit.
+
+**Skin and cloth shading, colours from the sprite (turn 425; the procedural detail was replaced by textures in turn
+426).** The "every character is dirty" look was the shader's skin branch: `(0.92 + 0.08·pore) · mix(0.88, 1.0, fold) ·
+(0.95 + 0.05·vein)` with `uCloth = 0.40` darkened a face by up to **23 %** in broad blotches — that branch was cut to
+max 6 % in this turn and then removed altogether in turn 426 (the pore tile's range is 0.949-1.0). The cloth branch
+went from `0.90 · tone · soil` (darkest 0.52) to `0.97 · tone · soil` (0.75) and is a texture now (0.886-0.996). The
 mutes in `models3d_draw.cpp` (PedSlot colour block): shirt/pants/sleeve 0.42 → **0.80**, shoes 0.50 → 0.84, skin
 0.82 → **1.00**, vest 0.35 → 0.75, gear 0.45 → 0.78, hair 0.90 → 1.00, lift 0.94 → 1.00 — blue police shirt, sprite
 lit `(0.14, 0.34, 0.42)`, worn `(0.213, 0.292, 0.324)` before and `(0.170, 0.330, 0.394)` now. `REG2_3D_PEDMUTE`

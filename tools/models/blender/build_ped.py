@@ -1465,6 +1465,28 @@ box((-(trouser_half_width(_hip[1] - 0.058 + 0.031) + 0.0056), _hip[1] - 0.058, 0
 box((-(trouser_half_width(_hip[1] - 0.018 + 0.008) + 0.0036), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018),
     HOLSTER, "Thigh.R")
 
+# ---- the uv layer: the pedestrian detail textures ---------------------------------------------------------------
+# The skin pores, cloth weave, hair strands and leather grain are the renderer's own tiling tiles
+# (tools/atlas/detail_textures.py -> assets/atlases/ped_skin.rgba, ped_cloth.rgba, ped_hair.rgba, ped_leather.rgba),
+# bound per material slot by models3d_draw.cpp (PedDetail). The model carries the uv that addresses them: every face
+# is planar-projected from its own dominant normal axis at one texel density (UV_DENSITY tiles per metre), so the
+# grain is the same size on the shirt, the face and the trousers and nothing is stretched. The sampler repeats
+# (GL_REPEAT), so a face crossing a tile edge shows no seam.
+UV_DENSITY = 16.0
+uv_layer = bm.loops.layers.uv.new("UVMap")
+for _face in bm.faces:
+    _n = _face.normal
+    _ax, _ay, _az = abs(_n.x), abs(_n.y), abs(_n.z)
+    for _loop in _face.loops:
+        _co = _loop.vert.co
+        if _az >= _ax and _az >= _ay:
+            _u, _v = _co.x, _co.y
+        elif _ax >= _ay:
+            _u, _v = _co.y, _co.z
+        else:
+            _u, _v = _co.x, _co.z
+        _loop[uv_layer].uv = (_u * UV_DENSITY, _v * UV_DENSITY)
+
 bm.verts.index_update()
 weights_of = [vert_weights[v.index] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")

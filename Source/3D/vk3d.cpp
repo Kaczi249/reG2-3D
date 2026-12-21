@@ -2091,6 +2091,8 @@ struct WorldObjects
     VkShaderModule mModelFrag = VK_NULL_HANDLE;
     VkSampler mModelLinearSampler = VK_NULL_HANDLE;
     VkSampler mModelSpriteSampler = VK_NULL_HANDLE;
+    // The pedestrians' detail tiles repeat across the body (kDetailRepeat): a tiling sampler of their own.
+    VkSampler mModelRepeatSampler = VK_NULL_HANDLE;
     VkBuffer mModelBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mModelMemory = VK_NULL_HANDLE;
     std::vector<WorldTexture> mModelTextures;
@@ -2218,6 +2220,7 @@ struct WorldObjects
         if (mModelVert) { sVk.vkDestroyShaderModule(sDevice, mModelVert, nullptr); }
         if (mModelFrag) { sVk.vkDestroyShaderModule(sDevice, mModelFrag, nullptr); }
         if (mModelLinearSampler) { sVk.vkDestroySampler(sDevice, mModelLinearSampler, nullptr); }
+        if (mModelRepeatSampler) { sVk.vkDestroySampler(sDevice, mModelRepeatSampler, nullptr); }
         if (mModelSpriteSampler) { sVk.vkDestroySampler(sDevice, mModelSpriteSampler, nullptr); }
         if (mModelBuffer) { sVk.vkDestroyBuffer(sDevice, mModelBuffer, nullptr); }
         if (mModelMemory) { sVk.vkFreeMemory(sDevice, mModelMemory, nullptr); }
@@ -2440,16 +2443,16 @@ VkPipeline BuildWorldPipeline(VkRenderPass renderPass, VkPipelineLayout layout, 
 // The model pass's samplers: clamp to edge, no anisotropy. Linear mag/min with trilinear mips for the sheets and
 // the detail texture, NEAREST mag with linear mips for the upscaled sprite plan (the GL path's own two settings);
 // the rim, end and class strips use the shadow sampler (nearest, no mips, clamp).
-bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler)
+bool CreateModelSampler(VkFilter magFilter, VkSampler* pSampler, bool repeat = false)
 {
     VkSamplerCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
     info.magFilter = magFilter;
     info.minFilter = VK_FILTER_LINEAR;
     info.mipmapMode = VK_SAMPLER_MIPMAP_MODE_LINEAR;
-    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
-    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeU = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeV = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
+    info.addressModeW = repeat ? VK_SAMPLER_ADDRESS_MODE_REPEAT : VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE;
     info.anisotropyEnable = VK_FALSE;
     info.compareEnable = VK_FALSE;
     info.minLod = 0.0f;
@@ -2961,8 +2964,9 @@ const WorldTexture* EnsureModelTexture(int index, bool* pFresh, bool* pOk)
         FreeWorldTextureStaging(&entry.mTexture);
         DestroyWorldTexture(&entry.mTexture);
         entry.mTexture = WorldTexture();
-        const bool mipMapped =
-            view.mFilter == PortVkModels::kLinearMips || view.mFilter == PortVkModels::kSpriteMips;
+        const bool mipMapped = view.mFilter == PortVkModels::kLinearMips ||
+                               view.mFilter == PortVkModels::kSpriteMips ||
+                               view.mFilter == PortVkModels::kDetailRepeat;
         if (!CreateWorldTexture(view.mPixels, view.mWidth, view.mHeight, &entry.mTexture, mipMapped))
         {
             Log("model texture failed");
@@ -3919,7 +3923,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         if (haveModels || haveSprites || haveCasterModels || haveCasterSprites)
         {
             if (!CreateModelSampler(VK_FILTER_LINEAR, &o.mModelLinearSampler) ||
-                !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler))
+                !CreateModelSampler(VK_FILTER_NEAREST, &o.mModelSpriteSampler) ||
+                !CreateModelSampler(VK_FILTER_LINEAR, &o.mModelRepeatSampler, true))
             {
                 Log("model sampler failed");
                 return false;
@@ -4837,6 +4842,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 {
                     sampler = o.mModelSpriteSampler;
                 }
+                else if (view.mFilter == PortVkModels::kDetailRepeat)
+                {
+                    sampler = o.mModelRepeatSampler;
+                }
                 info = {sampler, o.mModelTextures[static_cast<size_t>(textureIndex)].mView,
                         VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             }
@@ -4911,6 +4920,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             else if (view.mFilter == PortVkModels::kSpriteMips)
             {
                 sampler = o.mModelSpriteSampler;
+            }
+            else if (view.mFilter == PortVkModels::kDetailRepeat)
+            {
+                sampler = o.mModelRepeatSampler;
             }
             sheetInfo = {sampler, o.mModelTextures[static_cast<size_t>(textureIndex)].mView,
                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -5063,6 +5076,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 else if (view.mFilter == PortVkModels::kSpriteMips)
                 {
                     sampler = o.mModelSpriteSampler;
+                }
+                else if (view.mFilter == PortVkModels::kDetailRepeat)
+                {
+                    sampler = o.mModelRepeatSampler;
                 }
                 sheetInfo = {sampler, o.mModelTextures[static_cast<size_t>(textureIndex)].mView,
                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};

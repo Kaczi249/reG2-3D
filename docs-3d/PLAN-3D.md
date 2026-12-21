@@ -665,3 +665,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 431: crossing audit first pass in `build_car.py` — door interiors follow the body taper (`door_interior` shell with
   `half_at`), rocker strips cut at the loft's own stations and skip rows by their lower edge, the three-box mirror
   moves to the roof front (A-pillar base) instead of cabin_front + 6 %; fleet crossings 8 780 → 8 026.
+- 426: ped detail as renderer textures — `tools/atlas/detail_textures.py` writes `ped_skin/cloth/hair/leather.rgba`
+  (64×64, GL_REPEAT, periodic noise), `build_ped.py` bakes a box-mapped `UVMap` (16 tiles/m), `models3d_draw.cpp`
+  loads them (`sPedDetail`, Vulkan `kDetailRepeat` + `mModelRepeatSampler`) and binds the tile per material slot to
+  `uDetail`; the shader's three procedural branches become one `texture(uDetail, vUv)` modulation; peds `uv_spread`
+  true, 11804 tris.

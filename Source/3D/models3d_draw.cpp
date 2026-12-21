@@ -177,6 +177,18 @@ PortMipTexture::Texture sSheets[3];
 // The models' own detail textures (tools/detail_textures.py): the glyph art of a car's bumper bar, which no sprite
 // ever drew. Kept apart from the sprite sheets: they are ours, not the game's, and the uv comes from the model file.
 PortMipTexture::Texture sDetailTex;
+// The pedestrians' own detail tiles (tools/atlas/detail_textures.py -> assets/atlases/ped_skin.rgba, ped_cloth.rgba,
+// ped_hair.rgba, ped_leather.rgba): pores, weave, strands and grain as real textures the renderer binds per material
+// slot (PedDetailSlot), sampled through the uv the ped model carries (build_ped.py). The shader only multiplies the
+// palette colour by the texel; the patterns are no longer computed in the shader (turn 426).
+PortMipTexture::Texture sPedDetail[4];
+enum PedDetailTile
+{
+    kPedDetailSkin = 0,
+    kPedDetailCloth = 1,
+    kPedDetailHair = 2,
+    kPedDetailLeather = 3,
+};
 bool sReady;
 bool sFailed;
 
@@ -627,6 +639,20 @@ void SheetPaths(char paths[3][1024])
         {
             snprintf(paths[i], 1024, "./addons/atlases/%s", kSheetNames[i]);
         }
+    }
+}
+
+// One of the pedestrians' detail tiles (assets/atlases/ped_<name>.rgba).
+void PedDetailPath(char path[1024], const char* pName)
+{
+    const char* pAddons = PortModels3D::AddonsDirectory();
+    if (pAddons && pAddons[0])
+    {
+        snprintf(path, 1024, "%s/atlases/ped_%s.rgba", pAddons, pName);
+    }
+    else
+    {
+        snprintf(path, 1024, "./addons/atlases/ped_%s.rgba", pName);
     }
 }
 
@@ -1708,6 +1734,28 @@ bool Ensure(const GLFuncs& gl)
                                               sDetailTex.mHeight, PortVkModels::kLinearMips);
             }
 #endif
+        }
+    }
+    {
+        // The pedestrians' tiling detail tiles, loaded with GL_REPEAT (the uv of the ped model runs in tiles).
+        static const char* kPedDetailNames[4] = {"skin", "cloth", "hair", "leather"};
+        for (int t = 0; t < 4; t++)
+        {
+            char pedPath[1024];
+            PedDetailPath(pedPath, kPedDetailNames[t]);
+            sPedDetail[t] = PortMipTexture::Load(gl, pedPath, true);
+            if (sPedDetail[t].mLoaded)
+            {
+                fprintf(stderr, "[render3d] ped detail %s: %dx%d\n", pedPath, sPedDetail[t].mWidth,
+                        sPedDetail[t].mHeight);
+#if defined(REG2_VK3D)
+                if (!sPedDetail[t].mPixels.empty())
+                {
+                    PortVkModels::RegisterTexture(sPedDetail[t].mId, &sPedDetail[t].mPixels[0], sPedDetail[t].mWidth,
+                                                  sPedDetail[t].mHeight, PortVkModels::kDetailRepeat);
+                }
+#endif
+            }
         }
     }
     gl.glGenVertexArrays(1, &sVao);
@@ -6985,10 +7033,12 @@ void Draw(const GLFuncs& gl)
         }
         const int sheet = SheetOf(instance.mModel);
         // The glTF models carry the sprite atlas' own swatches rather than a real uv map, so a car is painted from
-        // the colours of the sprite it stands in for; a pedestrian likewise.
+        // the colours of the sprite it stands in for; a pedestrian likewise. A pedestrian never samples the sheet
+        // through its uv: since turn 426 the ped model's uv addresses the detail tiles (PedDetail), its colour comes
+        // from the instance palette and the sheet branch would paint the body with whatever texel the tile uv lands on.
         const bool hasSheet =
-            pModel && sheet >= 0 && sSheets[sheet].mLoaded && pModel->mHasUv && !instance.mHasCarColours &&
-            !instance.mHasColours;
+            pModel && pModel->mKind != 1 && sheet >= 0 && sSheets[sheet].mLoaded && pModel->mHasUv &&
+            !instance.mHasCarColours && !instance.mHasColours;
         // The model's own texture comes from the game's memory, not from a shipped sheet: the sprite this body stands
         // in for is looked up through the game's texture cache and uploaded on the spot, so nothing has to be exported
         // and every colour variant works without an asset file. REG2_3D_NOSPRITETEX=1 falls back to the sheets.
@@ -7592,33 +7642,53 @@ void Draw(const GLFuncs& gl)
                            wheelMat ? 0.0f : dentRL);
             ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
             ModelUniform1f(gl, uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
-            // Cloth detail: the fabric slots of a pedestrian (shirt, pants, sleeve, vest, gear) at full strength, the
-            // shoes a little, and nothing on skin, hair or the eyes.
+            // The pedestrians' detail: the renderer owns the textures (PedDetail). The fabric slots (shirt, pants,
+            // sleeve) sample the woven tile, the vest and the gear the leather grain, the shoes a lighter touch of
+            // it, the skin the pore tile and the hair the strand tile — bound here, per draw range, to uDetail
+            // (unit 11) and sampled with the model's own uv. uCloth is only how strongly the texel modulates the
+            // palette colour; without a loaded tile it stays 0 and the material keeps its flat colour.
             {
                 float cloth = 0.0f;
+                int tile = -1;
                 if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
                     static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
                 {
                     const int slot = PedSlot(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName);
-                    if (slot == 0 || slot == 1 || slot == 5 || slot == 6 || slot == 7)
+                    if (slot == 0 || slot == 1 || slot == 5)
                     {
+                        tile = kPedDetailCloth;
+                        cloth = 1.0f;
+                    }
+                    else if (slot == 6 || slot == 7)
+                    {
+                        tile = kPedDetailLeather;
                         cloth = 1.0f;
                     }
                     else if (slot == 4)
                     {
-                        cloth = 0.55f;
+                        tile = kPedDetailLeather;
+                        cloth = 0.6f;
                     }
                     else if (slot == 2)
                     {
-                        // Below the cloth range the same uniform asks for the skin's own detail instead (fine grain
-                        // and creases); the shader picks the branch by the value.
-                        cloth = 0.40f;
+                        tile = kPedDetailSkin;
+                        cloth = 1.0f;
                     }
                     else if (slot == 3)
                     {
-                        // Hair: the lowest band, where the shader draws strands instead of weave.
-                        cloth = 0.22f;
+                        tile = kPedDetailHair;
+                        cloth = 1.0f;
                     }
+                }
+                if (tile >= 0 && sPedDetail[tile].mLoaded)
+                {
+                    ModelActiveTexture(gl, 11);
+                    ModelBindTexture(gl, sPedDetail[tile].mId);
+                    ModelActiveTexture(gl, 0);
+                }
+                else if (tile >= 0)
+                {
+                    cloth = 0.0f;
                 }
                 ModelUniform1f(gl, uCloth, cloth);
             }

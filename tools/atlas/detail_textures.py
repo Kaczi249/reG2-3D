@@ -13,6 +13,10 @@ pixels row by row from v = 0 up.
 
 Layout of the sheet (128x64):
     car_bumper  the whole sheet: a moulded rubber bumper bar, u across the bar, v from its underside (0) to its top (1)
+
+Beside it the script writes the pedestrians' four tiling tiles (`ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`,
+`ped_leather.rgba`, 64x64 each, sampled with GL_REPEAT): they carry the skin pores, the cloth weave, the hair
+strands and the leather grain the model shader used to calculate procedurally.
 """
 
 import os
@@ -78,6 +82,83 @@ def write_rgba(path, pixels, width, height):
             fh.write(bytes(px))
 
 
+# ---- the pedestrians' own tiles ----------------------------------------------------------------------------------
+# The sprite gives a pedestrian eight flat palette colours and no texture at all: pores, weave, strands and grain have
+# to come from somewhere. They used to be calculated in the fragment shader from the vertex's model-space position
+# (models.frag.glsl, uCloth); turn 426 moved the patterns here - four small tiling tiles the renderer loads and binds
+# per material slot (models3d_draw.cpp: PedDetail), sampled with the uv the ped model carries (build_ped.py). The
+# tiles store a multiplier around 1: what is drawn on the body is the palette colour times this texel.
+PED_TILE = 64
+PED_TILES = ("skin", "cloth", "hair", "leather")
+
+
+def ped_texture_path(out, name):
+    """Where a ped tile is written: beside the bumper sheet, `ped_<name>.rgba`."""
+    folder = os.path.dirname(os.path.abspath(out))
+    return os.path.join(folder, "ped_%s.rgba" % name)
+
+
+def lattice(ix, iy, period, seed):
+    """A tileable hash lattice: wraps every `period` cells, so the tile repeats without a seam."""
+    return hash01(ix % period, iy % period, seed)
+
+
+def vnoise(x, y, period, seed):
+    """Periodic value noise over the tile: smooth between lattice points `period` texels apart."""
+    fx, fy = x / float(period), y / float(period)
+    ix, iy = int(math.floor(fx)), int(math.floor(fy))
+    tx, ty = fx - ix, fy - iy
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    ty = ty * ty * (3.0 - 2.0 * ty)
+    a = lattice(ix, iy, period, seed)
+    b = lattice(ix + 1, iy, period, seed)
+    c = lattice(ix, iy + 1, period, seed)
+    d = lattice(ix + 1, iy + 1, period, seed)
+    top = a + (b - a) * tx
+    bottom = c + (d - c) * tx
+    return top + (bottom - top) * ty
+
+
+def ped_pixel(kind, u, v, size):
+    """One texel of a ped tile: a grey multiplier (the renderer multiplies the palette colour by it)."""
+    if kind == "skin":
+        # Pores: a fine speckle two texels wide, over a slow mottling of the skin's own tone. Shallow - a face that
+        # goes 20 % darker in blotches reads as dirt (turn 423), so the whole tile stays inside 0.94..1.0.
+        pore = vnoise(u, v, 2, 11)
+        mottle = vnoise(u, v, 16, 12)
+        value = 0.955 + 0.030 * pore + 0.025 * (mottle - 0.5)
+    elif kind == "cloth":
+        # A plain weave: warp and weft threads eight texels apart (at the model's density, one thread every 8 mm),
+        # the crossing where the two threads go over each other darker in the groove, and a slightly uneven dye.
+        warp = 0.5 + 0.5 * math.cos(6.2831853 * u / 8.0)
+        weft = 0.5 + 0.5 * math.cos(6.2831853 * v / 8.0)
+        weave = 0.5 + 0.5 * math.sin(6.2831853 * u / 8.0) * math.sin(6.2831853 * v / 8.0)
+        cell = hash01(int(u / 4), int(v / 4), 21)
+        dye = vnoise(u, v, 16, 22)
+        value = 0.895 + 0.075 * weave + 0.020 * (0.5 * warp + 0.5 * weft) + 0.020 * (cell - 0.5) + 0.030 * (dye - 0.5)
+    elif kind == "hair":
+        # Strands running down the head: fine streaks across u with a slow wave along v, and broader clumps between.
+        strand = 0.5 + 0.5 * math.sin(6.2831853 * u / 4.0 + 1.4 * math.sin(6.2831853 * v / 32.0))
+        clump = 0.5 + 0.5 * math.sin(6.2831853 * u / 16.0 + 2.1 + 0.7 * math.sin(6.2831853 * v / 16.0))
+        value = 0.865 + 0.075 * strand + 0.045 * clump + 0.020 * (vnoise(u, v, 8, 31) - 0.5)
+    else:
+        # Leather and rubber (the vest, the gear, the soles): a fine pebbled grain over a slow worn mottling.
+        grain = vnoise(u, v, 3, 41)
+        mottle = vnoise(u, v, 20, 42)
+        value = 0.945 + 0.045 * grain + 0.030 * (mottle - 0.5)
+    value = 0.0 if value < 0.0 else (1.0 if value > 1.0 else value)
+    c = int(value * 255.0 + 0.5)
+    return c, c, c, 255
+
+
+def build_ped_tile(kind):
+    pixels = []
+    for v in range(PED_TILE):
+        for u in range(PED_TILE):
+            pixels.append(ped_pixel(kind, u, v, PED_TILE))
+    return pixels
+
+
 def write_preview(path, pixels, width, height, scale=4):
     try:
         from PIL import Image
@@ -99,6 +180,13 @@ def main():
     if args.preview:
         write_preview(args.preview, pixels, WIDTH, HEIGHT)
     print("wrote %s (%dx%d)" % (args.out, WIDTH, HEIGHT))
+    for kind in PED_TILES:
+        tile = build_ped_tile(kind)
+        path = ped_texture_path(args.out, kind)
+        write_rgba(path, tile, PED_TILE, PED_TILE)
+        if args.preview:
+            write_preview(args.preview.replace(".png", "_ped_%s.png" % kind), tile, PED_TILE, PED_TILE)
+        print("wrote %s (%dx%d)" % (path, PED_TILE, PED_TILE))
 
 
 if __name__ == "__main__":

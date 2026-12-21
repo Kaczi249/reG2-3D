@@ -68,7 +68,12 @@ build.log
 /.venv-upscale/
 /assets/upscale/
 /assets/upscaled/
-# The runtime sheets the game loads are part of the repo (details.rgba, veg.rgba); the authoring pages are regenerated from the game dump
+# The runtime sheets the game loads are part of the repo (details.rgba, the ped_*.rgba detail tiles, veg.rgba); the
+# authoring pages are regenerated from the game dump
 /assets/atlases/*
 !/assets/atlases/details.rgba
+!/assets/atlases/ped_skin.rgba
+!/assets/atlases/ped_cloth.rgba
+!/assets/atlases/ped_hair.rgba
+!/assets/atlases/ped_leather.rgba
 !/assets/atlases/veg.rgba

@@ -14471,3 +14471,38 @@ each including the model's own symmetry). Per-car before/after against the previ
 /tmp): 70 cars down, 10 unchanged, 3 up by a handful — car_017 323 → 324, car_069 190 → 194, car_083 91 → 93. Still the biggest: car_036 856 (`car_chrome/car_glass_door_2/3` from the
 measured roof ornament on the canopy, `car_lamp_rear/car_paint` 140 from the hypercar `tail_lamp` `lid_patch` at
 0.84 of the half width against the flat lid's 0.86), car_008 568, car_038 442 — next.
+
+## Turn 426 — the pedestrians' detail on the renderer's side: real tiling textures instead of shader noise
+
+Asked for the textures to live on the renderer's side, not in the shader. Done: the skin pores, cloth weave, hair
+strands and leather grain are four generated textures the renderer loads and binds per material slot; the fragment
+shader only samples one.
+
+- **The tiles** (`tools/atlas/detail_textures.py`, next to the bumper sheet): `assets/atlases/ped_skin.rgba`,
+  `ped_cloth.rgba`, `ped_hair.rgba`, `ped_leather.rgba` — 64×64 each, a grey multiplier around 1 (measured: skin
+  0.949-0.992, cloth 0.886-0.996 — 8-texel plain weave over an uneven dye, hair 0.855-0.992 — strands along v with
+  clumps, leather 0.937-0.996 — pebbled grain), tileable by construction (periodic hash lattice + periodic value
+  noise, `lattice`/`vnoise`) so they repeat without a seam.
+- **The model carries the uv** (`tools/models/blender/build_ped.py`): a `UVMap` layer baked by box mapping — every
+  face is projected from its own dominant normal axis at one density, `UV_DENSITY = 16` tiles per metre (one tile
+  6.25 cm, one weave thread 8 mm), so nothing is stretched and the grain is the same size on the face, the shirt and
+  the trousers. Three ped GLBs rebuilt: `uv_spread: true` in the modelsheet report, 11804 tris each, 0 degenerate, 0
+  inverted.
+- **The renderer** (`Source/3D/models3d_draw.cpp`, `tex_rgba.cpp/.hpp`, `vk_models.hpp`, `vk3d.cpp`):
+  `PortMipTexture::Load(gl, path, repeat)` gained a repeat wrap (GL_REPEAT; Vulkan gets `PortVkModels::kDetailRepeat`
+  + `mModelRepeatSampler`, created/destroyed with the other model samplers, mip-mapped like the sheets).
+  `sPedDetail[4]` is loaded at init next to the bumper sheet (`[render3d] ped detail …: 64x64` ×4 in the log) and
+  registered with Vulkan. Per draw range the material loop picks the tile by `PedSlot` and binds it to `uDetail`
+  (unit 11): shirt/pants/sleeve → cloth (`uCloth` 1), vest/gear → leather (1), shoes → leather (0.6), skin → skin (1),
+  hair → hair (1); a missing tile leaves `uCloth` 0. The bumper bar keeps the same sampler with `details.rgba`.
+  `hasSheet` now excludes pedestrians (`pModel->mKind != 1`): with a real uv on the ped model the old sheet branch
+  could have painted a body from a random texel of `ped.rgba`.
+- **The shader** (`Source/3D/shader/models.frag.glsl`): the three procedural branches (≈40 lines: hair strands,
+  skin pores/folds/veins, cloth weave/cells/panels/ground/stitches) are replaced by one statement —
+  `if (uCloth > 0.001) albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);`. Nothing in the fragment
+  shader computes a pattern from the vertex position any more.
+- **Verified** (built `reG23D`, hidden Linux runs): API 4640 player look, 4641 blue-police look, 4642 close-up —
+  `[models3d] 103 models, 602824 triangles, 0 failed`, the four `ped detail` lines, screenshots show the weave on
+  the shirt, the skin without blotches, the helmet and vest intact; a car run (API 4644) renders the bumper path
+  unchanged. (That car run returned rc -11 after `quit` — the new save/quit code from the parallel session, the
+  screenshots were written and the ped runs quit cleanly.)

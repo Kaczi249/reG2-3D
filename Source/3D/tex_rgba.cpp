@@ -12,7 +12,7 @@
 
 namespace PortMipTexture
 {
-Texture Load(const GLFuncs& gl, const char* path)
+Texture Load(const GLFuncs& gl, const char* path, bool repeat)
 {
     Texture texture = {0, 0, 0, false, {}};
     // SDL's IO so the sheets load from the APK's assets on Android, where stdio cannot reach them.
@@ -52,8 +52,8 @@ Texture Load(const GLFuncs& gl, const char* path)
     gl.glGenerateMipmap(GL_TEXTURE_2D);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, repeat ? GL_REPEAT : GL_CLAMP_TO_EDGE);
     gl.glTexParameterf(GL_TEXTURE_2D, GL_TEXTURE_MAX_ANISOTROPY_EXT, 8.0f);
 
     texture.mWidth = static_cast<int>(size[0]);

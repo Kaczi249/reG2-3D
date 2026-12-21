@@ -78,6 +78,7 @@ enum TexFilter
     kSpriteMips = 1,  // upscaled sprite plan: NEAREST mag, linear min with mips, clamp
     kNearest = 2,     // rim/end strips, class map: NEAREST, no mips, clamp
     kLinear = 3,      // effect quads: linear min/mag, no mips, clamp
+    kDetailRepeat = 4, // the pedestrians' detail tiles: linear with mips, REPEAT
 };
 struct TextureView
 {

@@ -389,54 +389,16 @@ void main()
 // itself is a dark solid — the shine is the reflection added after Shade, not a pale albedo (turn 418).
     albedo = mix(albedo, vec3(0.015, 0.018, 0.024), glassArt ? 0.55 : 0.72);
   }
-// Cloth on a pedestrian: the sprite palette gives a body eight flat colours and a 16x18 pixel sprite cannot
-// hold a weave, so the fabric comes from the garment's own model space — a woven grain at two scales, the soft
-// folds of a hem and a sleeve, and the darkening a garment picks up near the ground. Model space, so the
-// pattern stays on the garment while the body walks, and the whole cloth is a touch darker than the poster
-// palette: a white T-shirt at full brightness turned into a lamp in the sun.
-  if (uCloth > 0.001 && uCloth < 0.30)
+// Pedestrian detail: the sprite gives a body eight flat palette colours and a 16x18 pixel sprite cannot hold pores,
+// a weave, strands or grain. Those are the renderer's own tiling textures now (tools/atlas/detail_textures.py ->
+// assets/atlases/ped_skin.rgba, ped_cloth.rgba, ped_hair.rgba, ped_leather.rgba): models3d_draw.cpp picks the tile
+// for the material slot (skin, cloth, hair, leather) and binds it to uDetail, the model carries the uv that runs over
+// it in tiles (build_ped.py: UV_DENSITY 16 per metre), and uCloth is only how strongly the texel modulates the
+// palette colour (1 cloth, 0.6 shoes, 0 no tile). Nothing is calculated from the vertex position here any more: the
+// pattern is the texture, so it is the same one the renderer draws on every body (turn 426).
+  if (uCloth > 0.001)
   {
-// Hair: the palette gives one flat colour for a whole head, so the strands come from the surface — fine streaks
-// running down the head with broader clumps between them, a little lighter on the crown.
-    vec3 p = vLocal;
-    float strand = 0.5 + 0.5 * sin(p.x * 1050.0 + sin(p.z * 360.0) * 2.2 + sin(p.y * 130.0));
-    float clump = 0.5 + 0.5 * sin(p.y * 260.0 + sin(p.x * 520.0) * 1.6);
-    float sheen = smoothstep(0.30, 0.44, p.y);
-    albedo *= mix(1.0, (0.80 + 0.36 * strand) * (0.86 + 0.20 * clump) + 0.10 * sheen, uCloth * 4.0);
-  }
-  if (uCloth > 0.30 && uCloth < 0.6)
-  {
-// Skin: a fine grain of pores and the faintest shading where flesh folds, and the cool tone a face takes away from
-// the light — the palette gives one flat colour for a whole face and neck, so the detail comes from the surface.
-// The grain is deliberately shallow (turn 423): the old folds and veins darkened a face by up to a fifth in broad
-// blotches — on a 16x18 pixel sprite's model that read as dirt on every pedestrian, not as skin.
-    vec3 p = vLocal;
-    float pore = fract(sin(dot(floor(p * vec3(520.0, 470.0, 520.0)), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float fold = 0.5 + 0.5 * sin(p.y * 42.0 + sin(p.x * 27.0) * 1.3);
-    float skin = (0.975 + 0.025 * pore) * mix(0.965, 1.0, fold);
-    albedo *= mix(1.0, skin, uCloth * 2.5);
-    albedo = mix(albedo, albedo * vec3(1.015, 1.0, 0.985), uCloth * 1.2);
-  }
-  if (uCloth >= 0.6)
-  {
-    vec3 p = vLocal;
-    float weave = 0.5 + 0.5 * sin(p.x * 430.0) * sin(p.y * 430.0 + sin(p.z * 210.0));
-    float cell = fract(sin(dot(floor(p * vec3(190.0, 175.0, 190.0)), vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-    float fold = 0.5 + 0.5 * sin(p.y * 24.0 + sin(p.x * 17.0) * 1.7 + sin(p.z * 21.0) * 1.4);
-// A garment is not one cloth: the panels differ a little (a sleeve darker than the back), the weave is coarse
-// enough to see on a 16 by 18 pixel sprite's model, and the collar and the hem carry a stitched seam.
-// The tone stays close to the sprite's own colour (turn 423): the panels, the folds and the ground darkening used
-// to take a garment down another 15-20 % from the palette, and next to the top-down sprite the 3D body looked
-// muddy. The weave is still there, at about half the depth.
-    float panel = 0.5 + 0.5 * sin(p.z * 9.0 + p.x * 14.0);
-    float tone = mix(0.91, 1.0, fold) * (0.965 + 0.035 * cell) * (0.965 + 0.035 * weave) * (0.98 + 0.04 * panel);
-    float soil = mix(0.93, 1.0, smoothstep(0.0, 0.20, p.y));
-// The hem and the collar: two thin darker stitching lines, at the bottom of the shirt and where it meets the neck.
-    float seamLow = exp(-pow((p.y - 0.06) * 60.0, 2.0));
-    float seamHigh = exp(-pow((p.y - 0.30) * 46.0, 2.0));
-    float stitch = (seamLow + seamHigh) * (0.55 + 0.45 * step(0.5, fract(p.x * 150.0)));
-    tone *= 1.0 - 0.22 * stitch;
-    albedo *= mix(1.0, 0.97 * tone * soil, uCloth);
+    albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth);
   }
 // An authored street object (the phone booth) has loose texels of its own, so its grime is procedural: a
 // blocky grain of small cells, vertical streaks running down from the hood, and the darkening a wall takes
