@@ -685,3 +685,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   SPEED +25 % at top speed, LOOK AHEAD up to 1.2 blocks; VIEW group of DISPLAY, network games off, needs 3D VIEW) and
   `tools/repo/rat_watch.py` + `rat_watch.state` — lists rat-repo commits since the last reviewed one that change the
   fragments we use (keyword-filtered hunks, our file named, new files listed, `--check`/`--plan`/`--update`/`--clone`).
+- 437: glass panes on the loft's real rings (arch stations: one-box, beetle, cab-box), van rear-door trim cleared of
+  the rear window / seam above the bumper / plate standoff, mud flap at the flank's widest over its height and
+  length, one-box split-screen post on the loft's surface; fleet 5 561 → 3 983 (TV Van and Van 0).

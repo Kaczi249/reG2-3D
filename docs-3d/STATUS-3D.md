@@ -14712,3 +14712,37 @@ the rat repo (a fragment may have moved there) and has `--check` (exit 1 when so
 (git, no API - offline or when the anonymous API limit is spent). Works over the GitHub API (`GITHUB_TOKEN` when
 set) and over a local clone. Tested on base `0ad87b1` (5 commits, 1 relevant: `gta2_bloodtracks.c` parallel-wheel
 tracks and `gta2_gameplay.c` node-pool, `gta2_menu.c` menu styles) in both modes, and `--update` writes the state.
+
+## Turn 437 — the vans and the buses: glass panes on the loft's real rings, the rear-door trim, the split-screen post, mud flaps
+
+The user: "okej, kontynuuj" — the next crossing cars (`--intersect` after turn 433: 5 561). All in `build_car.py`:
+
+- **Glass panels read a station list without the arch stations** (`build_onebox`, `build_beetle`, `build_cabbox`).
+  `loft()` runs its stations through `arch_stations(stations, arches)` and adds rings where the wheel-arch circle
+  crosses the chord grid; the panes took `stations` / `cab_stations` (the plain list), so their z columns skipped
+  those rings and the pane's chords cut into the flank around the arches. The pane builders now get the loft's own
+  rings (`box_used`, `dome_rings`, `cab_used`). TV Van / Van 203 → 89 each, Bus 185 → 115, SWAT Van 198 → 144,
+  G4 Bank Van 142 → 82, Train Cab 44 → 14.
+- **The van tail's rear-door pieces cut each other** (`build_onebox`): the solid tail's rear window (a GLASS box) ran
+  through the belt bar, the handles and the centre seam (`car_glass/car_trim` 30 on the vans) — the window's lower
+  edge now clears the belt bar's and the handles' tops and the seam stops at the window's bottom; the seam ran down
+  through the rear bumper bar's D-section (`car_bumper/car_trim` 24) — it now starts 3 mm above the bar's top
+  (computed with `add_simple_bumpers`' own numbers, which are created later in the function); the number plate
+  (`add_plate` new `standoff` argument) stands 8 mm further out so it clears the 10.5 mm proud seam
+  (`car_lamp/car_trim` — the plate is LAMP material).
+- **The mud flap's x came from the flank at one height only** (`add_mud_flaps`): the barrel flank bulges out above
+  the flap's mid height and the body's paint ran through the plate's top, and on the tapered tail the plate's own
+  length crossed the taper (`car_paint/car_trim`, 22 pairs on the vans). It now takes the flank's widest point over
+  its own height range (13 samples) and its own length (3 z columns) plus 4 mm; the wheels' flap is a hair
+  further out. TV Van / Van 89 → **0** and **0**, G4 Bank Van 82 → 37, SWAT Van 144 → 73, Bus 115 → 58.
+- **The one-box split windscreen's post** (`build_onebox`, `add_windscreen_split`) was four points on the analytic
+  `body_top(z)`: the smoothstep lies up to a few millimetres under the loft's own chords near the cowl and four
+  points chorded under the rake as well, so the PAINT post cut the glass panel (`car_paint/car_glass` 41 on the
+  SWAT Van, 31 on the Bus, 21 on the Bank Van). It now follows the loft's screen surface at the pane's shares plus
+  the loft's stations, like the three-box post does. SWAT Van 73 (glass pairs gone), Bus 58, Bank Van 37.
+
+**Measured, all 83 models rebuilt:** fleet crossings 5 561 → **3 983** (−1 578, −28.4 %); top of the list now
+car_042 199 (`lamp_rear/paint` 68, `chrome/paint` 60, `bumper/chrome` 40), car_069 194, car_048 189, car_005 151,
+car_055 146, car_032 129, car_008 118, car_073 118, car_028 116, car_003 113. The whole van family is nearly clean:
+TV Van and Van 0, G4 Bank Van 37, SWAT Van 73, Bus 58, Train Cab 14. `carcheck.py` 83 cars 0 flagged; overhangs
+7/83 (same seven); `--symmetry` 1 388/502 233 (0.28 %); `test_build_car.py` passes on specs 011, 067, 004.

@@ -2484,7 +2484,13 @@ inside a fender that slopes 0.53 to the nose); door seams stand 3 mm proud (`add
 because a 0.8 mm strip is crossed by the loft's twisted-cell bulge; the one-box end panes sit 0.5 mm in front of the
 zero-rake end caps and the train couplers start on the end planes; the Fire Truck ladder spans 8–72 % of the deck
 (short of the amber deck lamps), its water cannon nozzle leaves the base tube's outer wall and stops at 16 % of the
-length, and its beacon lens starts 1 mm above the housing. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+length, and its beacon lens starts 1 mm above the housing. Glass panes are laid on the loft's real rings — the
+arch-circle stations `loft()` inserts are part of the body's polyline (turn 436: the one-box, beetle and cab-box
+panes take `box_used` / `dome_rings` / `cab_used`, not the plain station list); the one-box split-screen post
+follows the loft's screen surface at the pane's shares plus the loft's stations (the analytic `body_top` smoothstep
+runs under the mesh's chords); the van tail's seam starts 3 mm above the bumper bar and the rear window clears the
+belt bar, the handles and the seam (`add_plate` `standoff` keeps the LAMP plate in front of the seam); the mud flap
+takes the flank's widest point over its own height range and length. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal

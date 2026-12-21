@@ -3251,7 +3251,7 @@ def mirror_base(flank, z, y):
     return base_x
 
 
-def add_plate(z, y, material=LAMP, face=1.0, clear_above=None):
+def add_plate(z, y, material=LAMP, face=1.0, clear_above=None, standoff=0.0):
     """`clear_above`: the top of the bumper bar at this end. A plate at the bar's height stood a straight box through
     its D-section bulge (bumper/lamp on every three-box car, turn 416); raised to rest on the bar's top edge it
     touches nothing."""
@@ -3261,7 +3261,7 @@ def add_plate(z, y, material=LAMP, face=1.0, clear_above=None):
     plate_h = min(0.030, max(0.018, width * 0.050))
     if clear_above is not None and y - plate_h * 0.5 < clear_above:
         y = clear_above + plate_h * 0.5 + 0.003
-    box((0.0, y, z + face * 0.009), (plate_w, plate_h, 0.008), material)
+    box((0.0, y, z + face * (0.009 + standoff)), (plate_w, plate_h, 0.008), material)
 
 
 def add_front_grille(flank, nose_z, y, material=TRIM, clear_above=None):
@@ -3431,9 +3431,16 @@ def add_mud_flaps(flank, axle_z, radius, material=TRIM):
         if w < 0.012:
             return
         z = z_front + w * 0.5
+    # The plate's x is the flank's widest point over the flap's own height range, not the flank at its mid height:
+    # the barrel flank bulges out above the mid height and the body's paint ran through the plate's top
+    # (car_paint/car_trim on the vans, turn 434).
+    y_mid = base + radius * 0.55
+    ys_f = [y_mid - h * 0.5 + h * k / 12.0 for k in range(13)]
+    zs_f = [z - w * 0.5, z, z + w * 0.5]
+    xs_f = [flank(zz, y) for zz in zs_f for y in ys_f if y >= base + 0.002]
+    x_outer = (max(xs_f) if xs_f else flank(z, y_mid)) + 0.0040
     for side in (-1.0, 1.0):
-        x = flank(z, base + radius * 0.5)
-        box((side * (x - 0.004), base + radius * 0.55, z), (0.006, h, w), material)
+        box((side * (x_outer + 0.0005 + 0.003), y_mid, z), (0.006, h, w), material)
 
 
 def add_aerial(roof_z, roof_top, x, height=None, material=TRIM):
@@ -3705,10 +3712,10 @@ def build_beetle():
 
     ws1 = lerp(z_ws0, z_wf, 0.78)
     rw0 = lerp(z_rw1, z_rb, 0.80)
-    add_screen_glass_panel(stations, beetle_section_of, z_ws0, ws1,
+    add_screen_glass_panel(dome_rings, beetle_section_of, z_ws0, ws1,
                            lambda z: beetle_allow(z, z_ws0, ws1, b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr),
                            GLASS)
-    add_screen_glass_panel(stations, beetle_section_of, rw0, z_rw1,
+    add_screen_glass_panel(dome_rings, beetle_section_of, rw0, z_rw1,
                            lambda z: beetle_allow(z, rw0, z_rw1, b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr),
                            GLASS)
     pillar_z = max(0.014, length * 0.055)
@@ -3723,7 +3730,7 @@ def build_beetle():
             continue
         margin = min(max(0.008, length * 0.012), (z1 - z0) * 0.18)
         radius = min(max(0.010, (b_win_hi - b_win_low) * 0.30), (z1 - z0) * 0.18)
-        add_side_glass_panel(stations, beetle_section_of, z0, z1, b_win_low, b_win_hi, margin, radius,
+        add_side_glass_panel(dome_rings, beetle_section_of, z0, z1, b_win_low, b_win_hi, margin, radius,
                              span["side"], DOOR_GLASS_FIRST + span["index"])
 
     if glass.get("windscreen_split"):
@@ -5621,10 +5628,10 @@ def build_onebox(bus_style=True):
                             and span["z0"] - 1e-6 <= mid_z <= span["z1"] + 1e-6:
                         owner = span
                         break
-                add_side_glass_panel(stations, box_section_of, z0, z1, band_lo, band_hi, margin, radius, side,
+                add_side_glass_panel(box_used or stations, box_section_of, z0, z1, band_lo, band_hi, margin, radius, side,
                                      DOOR_GLASS_FIRST + owner["index"] if owner is not None else GLASS)
         if cab_rake > 0.0:
-            add_screen_glass_panel(stations, box_section_of, -length * 0.5 + ws_t0 * length,
+            add_screen_glass_panel(box_used or stations, box_section_of, -length * 0.5 + ws_t0 * length,
                                    -length * 0.5 + ws_t1 * length,
                                    lambda z: screen_allow(z, ws_t0, ws_t1, ws_half_frac, ws_corner_f, ws_corner_r,
                                                           ws_half_f, ws_half_r),
@@ -5632,7 +5639,7 @@ def build_onebox(bus_style=True):
                                    screen_bow_warp(-length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length),
                                    follow=True)
         if tail_rake > 0.0:
-            add_screen_glass_panel(stations, box_section_of, -length * 0.5 + rw_t0 * length,
+            add_screen_glass_panel(box_used or stations, box_section_of, -length * 0.5 + rw_t0 * length,
                                    -length * 0.5 + rw_t1 * length,
                                    lambda z: screen_allow(z, rw_t0, rw_t1, rw_half_frac, rw_corner_f, rw_corner_r,
                                                           rw_half_f, rw_half_r),
@@ -5643,10 +5650,19 @@ def build_onebox(bus_style=True):
         post = (spec.get("glass") or {}).get("windscreen_post") or {}
         post_w = float(post.get("w") or 0.0)
         post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
+        # The post follows the loft's own screen surface at the loft's stations (the analytic `body_top`'s
+        # smoothstep runs up to a few millimetres under the mesh's chords, and four points across the rake chorded
+        # under it as well): the post cut through the glass panel near the cowl (car_paint/car_glass on the vans,
+        # turn 434).
+        z_a, z_b = -length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length
+        screen_rings = box_used or stations
+        p_shares = sorted(set([0.02, 0.08, 0.16, 0.26, 0.38, 0.5, 0.62, 0.74, 0.84, 0.92, 0.97]
+                              + [(r[0] - z_a) / max(1e-4, z_b - z_a) for r in screen_rings
+                                 if z_a + 1e-4 < r[0] < z_b - 1e-4]))
         pts = []
-        for t in (ws_t0, lerp(ws_t0, ws_t1, 0.35), lerp(ws_t0, ws_t1, 0.7), ws_t1):
-            z = -length * 0.5 + t * length
-            pts.append((0.0, body_top(z), z))
+        for p_sh in p_shares:
+            z = lerp(z_a, z_b, p_sh)
+            pts.append((0.0, wall_y_at(wall_polyline(screen_rings, box_section_of, z), 0.0), z))
         add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = stations[-1]
@@ -5655,19 +5671,39 @@ def build_onebox(bus_style=True):
     # trim strip and (where the doors are solid) the rear window. Thin pieces sitting a hair proud of the tail.
     if kind in ("van", "wreck") and window_mode != "none":
         z_r, hw_r, yb_r, yt_r = stations[-1]
-        seam_h = max(0.02, (yt_r - yb_r) * 0.86)
+        # The rear bumper bar's top edge, read with the same numbers add_simple_bumpers will use (it is created
+        # after this block): the door seam ran down through the bar's D-section (car_bumper/car_trim, turn 434).
+        _rb = (PART_INFO.get("bumpers") or {}).get("rear") or {}
+        _rbh = max(0.03, (car_height - base) * 0.14)
+        if _rb.get("height"):
+            _rbh = clamp(_rb["height"] * length, 0.028, max(0.036, (car_height - base) * 0.24))
+        bar_top_rear = base + (car_height - base) * 0.12 + _rbh * 0.5
+        yb_r = max(yb_r, bar_top_rear + 0.003)
+        handle_y = belt + (win_top - belt) * 0.05
+        handle_h = max(0.012, (yt_r - yb_r) * 0.045)
+        belt_h = max(0.010, (yt_r - yb_r) * 0.030)
+        win_lo = belt + (win_top - belt) * 0.15
+        win_hi = belt + (win_top - belt) * 0.95
+        if not have_rear_doors:
+            # The solid tail's rear window: its lower edge clears the belt bar, the handles and the door seam —
+            # they ran through the pane (car_glass/car_trim on the vans, turn 434).
+            win_lo = max(win_lo, belt + belt_h * 0.5 + 0.002, handle_y + handle_h * 0.5 + 0.002)
+            seam_top = win_lo - 0.002
+        else:
+            seam_top = yb_r + (yt_r - yb_r) * 0.50 + max(0.02, (yt_r - yb_r) * 0.86) * 0.5
+        seam_len = max(0.02, seam_top - yb_r)
         # Each piece stands on the tail plane (its back face at z_r + 0.0005) instead of straddling the cap: they
         # used to sit at z_r - 0.004 .. z_r - 0.002 with 10-12 mm thickness, half inside the body (paint/trim on
         # the tail, turn 408). The rear bumper already reaches 30 mm past z_r, so the model's bounds do not grow.
-        box((0.0, yb_r + (yt_r - yb_r) * 0.50, z_r + 0.0005 + 0.005), (max(0.008, width * 0.022), seam_h, 0.010), TRIM)
-        handle_y = belt + (win_top - belt) * 0.05
+        box((0.0, yb_r + seam_len * 0.5, z_r + 0.0005 + 0.005),
+            (max(0.008, width * 0.022), seam_len, 0.010), TRIM)
         for side in (-1.0, 1.0):
             box((side * hw_r * 0.34, handle_y, z_r + 0.0005 + 0.006),
-                (max(0.028, width * 0.11), max(0.012, (yt_r - yb_r) * 0.045), 0.012), TRIM)
-        box((0.0, belt, z_r + 0.0005 + 0.005), (hw_r * 1.86, max(0.010, (yt_r - yb_r) * 0.030), 0.010), TRIM)
+                (max(0.028, width * 0.11), handle_h, 0.012), TRIM)
+        box((0.0, belt, z_r + 0.0005 + 0.005), (hw_r * 1.86, belt_h, 0.010), TRIM)
         if not have_rear_doors:
-            box((0.0, belt + (win_top - belt) * 0.55, z_r + 0.0005 + 0.005),
-                (hw_r * 1.12, max(0.06, (win_top - belt) * 0.80), 0.010), GLASS)
+            box((0.0, (win_lo + win_hi) * 0.5, z_r + 0.0005 + 0.005),
+                (hw_r * 1.12, max(0.04, win_hi - win_lo), 0.010), GLASS)
     def flank(z, y):
         return loft_surface_half(box_used, box_sections, z, y)
 
@@ -5763,8 +5799,11 @@ def build_onebox(bus_style=True):
             add_side_markers(flank, base + (car_height - base) * 0.32, stations_z[0], stations_z[-1])
             add_front_grille(flank, stations_z[0], base + (car_height - base) * 0.24,
                              clear_above=bar_top(bumper_bars, -1.0))
+            # The plate stands in front of the rear door seam (10.5 mm proud of the tail): centred 9 mm past it,
+            # the plate and the seam box ran through each other (car_lamp/car_trim on the vans, turn 434).
             add_plate(stations_z[-1], base + (car_height - base) * 0.24, face=1.0,
-                      clear_above=bar_top(bumper_bars, 1.0))
+                      clear_above=bar_top(bumper_bars, 1.0),
+                      standoff=0.008 if kind in ("van", "wreck") and window_mode != "none" else 0.0)
             add_exhaust(flank, stations_z[-1], side=1.0,
                         bumper=(bumper_bars.get(1.0) or (0.0, 0.0)) + (0.028 * 0.62,))
     roof_half_local = max(0.02, max(smoothed) * TUB_NARROW * params["top_scale"])
@@ -5977,7 +6016,7 @@ def build_cabbox():
             allow = min(allow, glass_round_allow(half_x, min(cr * span, half_x * 0.60), z1 - z, span))
         return allow
 
-    add_screen_glass_panel(cab_stations, cab_section_of, ws_z0, ws_z1,
+    add_screen_glass_panel(cab_used or cab_stations, cab_section_of, ws_z0, ws_z1,
                            lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r,
                                                   ws_half_f, ws_half_r),
                            GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
@@ -6007,7 +6046,7 @@ def build_cabbox():
                 continue
             margin = min(max(0.008, (z1 - z0) * 0.08), side_band * 0.22)
             radius = min(max(0.010, side_band * 0.26), (z1 - z0) * 0.20)
-            add_side_glass_panel(cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
+            add_side_glass_panel(cab_used or cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
                                  DOOR_GLASS_FIRST + owned[k]["index"])
     if glass.get("windscreen_split"):
         post = glass.get("windscreen_post") or {}
