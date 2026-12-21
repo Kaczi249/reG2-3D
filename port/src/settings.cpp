@@ -108,7 +108,7 @@ const Id kEffectsSettings[] = {kExplosionGroup, kScorchMarks, kDebris, kBlastClo
 #endif
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumEffectsSettings = sizeof(kEffectsSettings) / sizeof(kEffectsSettings[0]);
-// reG2-3D: the GRAPHICS page's WORLD subpage: TIME OF DAY (its mode, cycle length, start time and clock) and WEATHER
+// reG2-3D: the GAME page's WORLD subpage: TIME OF DAY (its mode, cycle length, start time and clock) and WEATHER
 // (fog from the game's cloud sprites, port/src/weather.cpp)
 const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)

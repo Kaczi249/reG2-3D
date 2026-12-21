@@ -4736,16 +4736,19 @@ long-tail options on subpages opened by a row at the bottom of their parent (Bac
 tab's root):
 
 - **GAME** (`kGameSettings`): LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** AUTOSAVE, SAVE
-  ANYWHERE; **DIFFICULTY** RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; subpage **PLAYER**.
+  ANYWHERE; **DIFFICULTY** RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; subpages **PLAYER** and **WORLD** (turn 485).
 - **PLAYER** (`kPlayerSettings`, opened from GAME): **PLAY** SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION;
   **BLOOD AND GORE** BLOOD, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS. `BLOOD` is one option now: OFF /
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
 - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
-  EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpages **EFFECTS** and **WORLD**.
+  EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpage **EFFECTS**.
 - **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
   SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
-- **WORLD** (`kWorldSettings`, from GRAPHICS): **TIME** TIME OF DAY, CYCLE LENGTH, START TIME, CLOCK; **WEATHER**
-  WEATHER, WEATHER MODE, FOG STRENGTH (the old WEATHER page).
+- **WORLD** (`kWorldSettings`, from GAME — turn 485, was under GRAPHICS for a turn): **TIME** TIME OF DAY, CYCLE
+  LENGTH, START TIME, CLOCK; **WEATHER** WEATHER, WEATHER MODE, FOG STRENGTH (the old WEATHER page). Time of day and
+  weather describe the world the game plays in (and DAY-NIGHT CYCLE also drives the lights and NPC behaviour), so
+  the page sits on GAME next to PLAYER; GRAPHICS keeps only rendering options and its EFFECTS subpage, and Escape from
+  WORLD returns to GAME.
 - **CAMERA** (`kCameraSettings`): **VIEW** 3D VIEW, CHASE CAMERA; **CAMERA** CAMERA ZOOM, CAR ZOOM, CAR CAMERA;
   **3D CAMERA** CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD.
 - **DISPLAY** (`kDisplaySettings`): **SCREEN** and **HUD** only (its old VIEW group moved to CAMERA, BRIGHTNESS to
@@ -4761,6 +4764,13 @@ BLOOD and FOOTPRINTS are greyed unless BLOOD is FULL. PRESET now sets MODERN LIG
 place of PIXEL LIGHTING, and BLOOD (CLASSIC ORIGINAL, ENHANCED FULL). LIGHTING (the time-of-day mode) is shown as
 TIME OF DAY under the WORLD page's TIME group (the old TIME OF DAY group was renamed TIME). New texts
 `r2_434`..`r2_444`.
+
+**Turn 485:** the GRAPHICS page's rows were the rendering proper (PRESET, RENDERER, LIGHTING, IMAGE), while WORLD's
+time of day and weather change how the game world behaves (the clock, the cycle's length and start, the fog), not
+how it is drawn — so `kWorldPage` moved to GAME (`SettingsPage(kGameSettings, ..., kPlayerPage, kWorldPage)`,
+`ParentPage(kWorldPage) = kGamePage`, enum and `kTitles` order PLAYER, WORLD, EFFECTS, KEYBINDINGS). GAME now shows
+PLAYER and WORLD side by side above BACK (8 rows + 2 links at 16 px in the frontend, inside the pause strip), and
+GRAPHICS shows the single EFFECTS link.
 
 ### KEYBINDINGS page, opened from CONTROLS (turn 456)
 

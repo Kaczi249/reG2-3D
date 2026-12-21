@@ -138,8 +138,8 @@ enum Id
     kGroupsEnd,
 };
 
-// reG2-3D: the settings of each options page, in their order, with their group titles. The subpages (PLAYER, EFFECTS,
-// WORLD, KEYBINDINGS) are opened by a row at the bottom of the page they belong to.
+// reG2-3D: the settings of each options page, in their order, with their group titles. The subpages (PLAYER, WORLD on
+// GAME; EFFECTS on GRAPHICS; KEYBINDINGS on CONTROLS) are opened by a row at the bottom of the page they belong to.
 extern const Id kGameSettings[];
 extern const s32 kNumGameSettings;
 // reG2-3D: the GAME page's PLAYER subpage: PLAY and BLOOD & GORE
@@ -150,7 +150,7 @@ extern const s32 kNumGraphicsSettings;
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS
 extern const Id kEffectsSettings[];
 extern const s32 kNumEffectsSettings;
-// reG2-3D: the GRAPHICS page's WORLD subpage: TIME OF DAY and WEATHER
+// reG2-3D: the GAME page's WORLD subpage: TIME OF DAY and WEATHER
 extern const Id kWorldSettings[];
 extern const s32 kNumWorldSettings;
 // reG2-3D: the CAMERA page: 3D view and camera settings

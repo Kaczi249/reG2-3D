@@ -69,8 +69,8 @@ enum Page
     kControlsPage,
     // reG2-3D: the subpages, opened by a row at the bottom of their parent page (Back goes back there)
     kPlayerPage,      // GAME: PLAY and BLOOD & GORE
+    kWorldPage,       // GAME: TIME OF DAY and WEATHER
     kEffectsPage,     // GRAPHICS: post effects and EXPLOSIONS
-    kWorldPage,       // GRAPHICS: TIME OF DAY and WEATHER
     kKeyBindingsPage, // CONTROLS: the key and pad bindings
     kStatsPage,
     kTranscriptPage,
@@ -131,10 +131,10 @@ void Add(Item* pItems, s32& count, const Item& item)
 
 // reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
-                                           L"PLAYER", L"EFFECTS", L"WORLD", L"KEYBINDINGS", L"STATISTICS", L"MISSION TRANSCRIPT",
+                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"STATISTICS", L"MISSION TRANSCRIPT",
                                            L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
 
-// reG2-3D: the OPTIONS page list (the subpages PLAYER, EFFECTS, WORLD and KEYBINDINGS are not listed; they open from
+// reG2-3D: the OPTIONS page list (the subpages PLAYER, WORLD, EFFECTS and KEYBINDINGS are not listed; they open from
 // their parent page's last rows).
 const s32 kOptionPages[] = {kGamePage, kGraphicsPage, kCameraPage, kDisplayPage, kSoundPage, kControlsPage};
 const s32 kNumOptionPages = GTA2_COUNTOF_S(kOptionPages);
@@ -145,9 +145,9 @@ Page ParentPage(Page page)
     switch (page)
     {
         case kPlayerPage:
+        case kWorldPage:
             return kGamePage;
         case kEffectsPage:
-        case kWorldPage:
             return kGraphicsPage;
         case kKeyBindingsPage:
             return kControlsPage;
@@ -452,25 +452,25 @@ s32 Items(Page page, Item* pItems)
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
             break;
-        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE)
+        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE) and WORLD (TIME OF DAY, WEATHER)
         case kGamePage:
-            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage);
+            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage, kWorldPage);
         case kPlayerPage:
             return SettingsPage(pItems, PortSettings::kPlayerSettings, PortSettings::kNumPlayerSettings);
-        // reG2-3D: GRAPHICS opens EFFECTS (post effects, EXPLOSIONS) and WORLD (TIME OF DAY, WEATHER)
-        case kGraphicsPage:
-            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings, kEffectsPage, kWorldPage);
-        case kEffectsPage:
-            return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
         case kWorldPage:
             return SettingsPage(pItems, PortSettings::kWorldSettings, PortSettings::kNumWorldSettings);
+        // reG2-3D: GRAPHICS opens EFFECTS (post effects, EXPLOSIONS)
+        case kGraphicsPage:
+            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings, kEffectsPage);
+        case kEffectsPage:
+            return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
         case kCameraPage:
             return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
         case kDisplayPage:
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
         case kSoundPage:
             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
-        // reG2-3D: the EXPLOSIONS and WEATHER pages are the EFFECTS and WORLD subpages now
+        // reG2-3D: the EXPLOSIONS and WEATHER pages are the EFFECTS subpage and GAME's WORLD subpage now
         case kStatsPage:
         case kTranscriptPage:
         case kPlayersPage:
