@@ -2,10 +2,10 @@
 #
 #   blender -b --factory-startup --python tools/blender/build_ped.py -- <ped_spec.json> <out.glb> [build 0|1|2]
 #
-# The body is lofted torso and limbs, a head with jaw, ears and a hair cap, hands with a thumb, feet with a toe —
-# assembled here in bmesh from the spec's rest pose. The body lofts quote their own silhouette (half width and half
-# depth per ring, see `body()`), so the torso is narrower than the arms that hang beside it: `tools/peds.py` builds
-# its own, older body for measuring only. Blender also builds the rig: an armature with the 27 bones the renderer's
+# The body is lofted torso and limbs, a head with jaw, ears and a hair cap, hands with four fingers wrapped round
+# the weapon's grip channel and a thumb over it, feet with a toe — assembled here in bmesh from the spec's rest
+# pose. The body lofts quote their own silhouette (half width and half depth per ring, see `body()`), so the torso
+# is narrower than the arms that hang beside it: `tools/peds.py` builds its own, older body for measuring only. Blender also builds the rig: an armature with the 27 bones the renderer's
 # walk and jump cycles address by name, vertex groups with weights blended across each joint (so the limbs bend
 # instead of breaking at the seams), and the GLB export that carries the skin.
 #
@@ -401,8 +401,8 @@ SHIRT_PROFILE = [
     (waist + 0.014, 0.0446, 0.0352),
     (torso[1] + 0.026, 0.0472, 0.0366),
     (torso[1] + 0.042, 0.0498, 0.0378),
-    (torso[1] + 0.062, 0.0480, 0.0352),
-    (torso[1] + 0.072, 0.0442, 0.0290),   # the shoulder line: a flat shelf out to the sleeve, not a bottle neck
+    (torso[1] + 0.062, 0.0500, 0.0350),
+    (torso[1] + 0.072, 0.0474, 0.0290),   # the shoulder line: a flat shelf out to the sleeve, not a bottle neck
 ]
 
 
@@ -1218,18 +1218,30 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     el = p("ForeArm" + side)
     wr = p("Hand" + side)
     arm_w = arm_weights(side)
+
+    # The shoulder: a deltoid loft that starts inside the shirt's shoulder shelf and swells over the arm's joint
+    # into the arm's own ring 18 mm below it. The old shoulder was a ball centred on the joint — a rotation about
+    # the joint leaves a ball where it is (which is why a sprawled lying body never tore it off), but it also stood
+    # 10 mm above the shirt's shoulder line with 7 mm of air between it and the torso, a ball joint over a gap.
+    # The loft's upper rings take the chest's and the clavicle's weights (the Shoulder bone) and blend into the arm,
+    # so the shoulder rolls over the joint instead of turning a rigid lump inside the chest when the arm comes up.
+    def deltoid(scale):
+        rings = [
+            (0.0215, 0.0022, 0.0040, 0.0052, {"Chest": 0.70, "Shoulder" + side: 0.30}),
+            (0.0172, 0.0030, 0.0076, 0.0092, {"Chest": 0.40, "Shoulder" + side: 0.40, "UpperArm" + side: 0.20}),
+            (0.0110, 0.0064, 0.0108, 0.0118, {"Chest": 0.10, "Shoulder" + side: 0.35, "UpperArm" + side: 0.55}),
+            (0.0055, 0.0104, 0.0128, 0.0132, {"Shoulder" + side: 0.15, "UpperArm" + side: 0.85}),
+            (0.0020, 0.0146, 0.0140, 0.0136, "UpperArm" + side),
+        ]
+        out = [(Vector((sh[0] - sign * dx * girth, sh[1] - dy, 0.0)), rx * girth * scale, 1.0, rz / rx, bone)
+               for dx, dy, rx, rz, bone in rings]
+        out.append((Vector((sh[0], sh[1] - 0.0180, 0.0)), 0.0145 * girth * scale, 1.0, 0.92, "UpperArm" + side))
+        return out
+
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
     # model carries every sleeve variant at once and the renderer draws the one the body's outfit names, so an arm
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
-    # The shoulder: one ball centred on the arm's own joint and weighted to the arm bone. A rotation about the joint
-    # leaves it where it is, so it is the deltoid that fills the gap to the shirt's shoulder shelf in every pose —
-    # the old pair (a cap on the chest bone plus a smaller ball on the arm) read as two stacked puffs and split
-    # apart when the arm swung out, and a lying body's 60-degree sprawl read as a detached arm.
-    sphere((sh[0], sh[1], 0.0), 0.0126 * girth, SKIN_ARM, "UpperArm" + side, rings=5, sides=10,
-           scale=(1.00, 0.88, 0.98))
-    loft([
-        (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0116 * girth),
-        (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0130 * girth),
+    loft(deltoid(0.905) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0119 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
     ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=(True, False))
@@ -1241,11 +1253,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
-    sphere((sh[0], sh[1], 0.0), 0.0138 * girth, SLEEVE_LONG, "UpperArm" + side, rings=5, sides=10,
-           scale=(1.00, 0.88, 0.98))
-    loft([
-        (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0128 * girth),
-        (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
+    loft(deltoid(1.0) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0132 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
     ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False))
@@ -1265,11 +1273,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # old hem began 2 mm below the end of the sleeve and only 0.4 mm wider, and the ring of slot left all round the
     # arm showed the skin through — a green band between the sleeve and its cuff.
     cuff_y = sh[1] - (sh[1] - el[1]) * 0.56
-    sphere((sh[0], sh[1], 0.0), 0.0138 * girth, SLEEVE_SHORT, "UpperArm" + side, rings=5, sides=10,
-           scale=(1.00, 0.88, 0.98))
-    loft([
-        (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0128 * girth),
-        (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
+    loft(deltoid(1.0) + [
         (Vector((sh[0], cuff_y + 0.008, 0.0)), 0.0142 * girth),
     ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
@@ -1279,12 +1283,44 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0], cuff_y - 0.007, 0.0)), 0.0134 * girth),
     ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
 
+    # ---- the hand ------------------------------------------------------------------------------------------------
+    # A flattened palm, four fingers wrapped round the weapon's grip channel and a thumb over its front corner.
+    # In the rest frame the palm faces the thigh (+x for the right hand, -x for the left) and the fingers stack
+    # front-to-back, the index at -z. Every weapon's grip sits in this same channel of the fist — |x| 0.0584..0.0656,
+    # y 0.154..0.170, z -0.002..0.014 (tools/models/blender/build_weapon.py) — so the palm presses the grip's
+    # outboard face with its skin at |x| 0.0646, the fingers come from the knuckles over the grip's underside and up
+    # its inboard face, and the thumb closes over the front-top corner. The hand this replaces was a tapered cone
+    # 18.6 mm thick in x and only 14.8 mm across z — thicker side to side than front to back — with a box for a thumb.
+    def hp(ax, y, z):
+        """A hand point from |x|: the hand is the same shape on both sides."""
+        return Vector((sign * ax, y, z))
+
+    # the palm: from the forearm's end ring (which it wraps) down to the knuckle row. `loft` scales a ring by its
+    # radius in the ring's own plane and by `depth` along z, so every hand ring reads (point, half thickness in x,
+    # 1.0, breadth across z / that thickness): 2.8 mm thick, 17 mm across.
     loft([
-        (Vector((wr[0], wr[1] - 0.002, 0.0)), 0.0098 * girth),
-        (Vector((wr[0], wr[1] - 0.019, 0.0)), 0.0092 * girth),
-        (Vector((wr[0], wr[1] - 0.030, 0.0)), 0.0062 * girth),
-    ], SKIN, arm_w, sides=10, depth=0.80, cap=(False, True))
-    box((wr[0] - sign * 0.009, wr[1] - 0.017, -0.002), (0.006, 0.015, 0.008), SKIN, "Hand" + side)
+        (hp(0.0624, wr[1] + 0.0016, 0.0004), 0.0080 * girth, 1.0, 0.0074 / 0.0080),
+        (hp(0.0646, wr[1] - 0.0026, 0.0014), 0.0060, 1.0, 1.30),
+        (hp(0.0676, wr[1] - 0.0078, 0.0028), 0.0040, 1.0, 2.10),
+        (hp(0.0680, wr[1] - 0.0128, 0.0038), 0.0034, 1.0, 2.59),
+        (hp(0.0680, wr[1] - 0.0180, 0.0044), 0.0034, 1.0, 2.59),
+        (hp(0.0678, wr[1] - 0.0204, 0.0046), 0.0032, 1.0, 2.56),
+    ], SKIN, arm_w, sides=10, cap=(False, True))
+    # the four fingers: roots inside the palm's knuckle end, round the grip's underside and up its inboard face, the
+    # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half thickness, half breadth)
+    FINGER = [(0.0678, 0.0177, 0.00190), (0.0674, 0.0225, 0.00185), (0.0650, 0.0261, 0.00185),
+              (0.0616, 0.0268, 0.00185), (0.0578, 0.0251, 0.00180), (0.0565, 0.0207, 0.00170),
+              (0.0562, 0.0161, 0.00155), (0.0580, 0.0129, 0.00120)]
+    for k in range(4):
+        fz = 0.0046 + (k - 1.5) * 0.0042
+        fw = 0.00185 if k < 3 else 0.00160
+        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r) for ax, dy, r in FINGER], SKIN, arm_w, sides=8,
+             cap=(False, True))
+    # the thumb: out of the palm's front edge, across the grip's front-top corner, its tip on the grip's inboard side
+    THUMB = [(0.0680, -0.0059, -0.0028, 0.0022), (0.0670, -0.0083, -0.0048, 0.0021),
+             (0.0632, -0.0099, -0.0050, 0.0019), (0.0590, -0.0109, -0.0048, 0.0017),
+             (0.0568, -0.0141, -0.0042, 0.0014)]
+    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 1.0) for ax, dy, z, r in THUMB], SKIN, arm_w, sides=8)
     if side == ".R":
         # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
         # (visible from y = 0.156 down to 0.139, the rest buried in the fist). The renderer draws it only while the
@@ -1296,12 +1332,14 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
               (Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00095)], CIG, "Hand.R", sides=8, cap=(False, False))
         loft([(Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00100),
               (Vector((cig_x, wr[1] - 0.0410, cig_z)), 0.00080)], EMBER, "Hand.R", sides=8, cap=(False, True))
-    # Fingerless gloves: a band of leather over the wrist and the palm, the fingers left bare.
+    # Fingerless gloves: a shell of leather over the wrist and the palm, a shade proud of the palm, the fingers bare.
     loft([
-        (Vector((wr[0], wr[1] + 0.006, 0.0)), 0.0108 * girth),
-        (Vector((wr[0], wr[1] - 0.002, 0.0)), 0.0106 * girth),
-        (Vector((wr[0], wr[1] - 0.016, 0.0)), 0.0100 * girth),
-    ], GLOVES, arm_w, sides=10, depth=0.82)
+        (hp(0.0624, wr[1] + 0.0016, 0.0004), 0.0080 * girth + 0.0010, 1.0, 0.0084 / 0.0090),
+        (hp(0.0646, wr[1] - 0.0026, 0.0014), 0.0070, 1.0, 1.26),
+        (hp(0.0676, wr[1] - 0.0078, 0.0028), 0.0050, 1.0, 1.88),
+        (hp(0.0680, wr[1] - 0.0128, 0.0038), 0.0044, 1.0, 2.23),
+        (hp(0.0680, wr[1] - 0.0158, 0.0044), 0.0042, 1.0, 2.29),
+    ], GLOVES, arm_w, sides=10)
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     hip = p("Thigh" + side)

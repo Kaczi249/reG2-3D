@@ -1249,6 +1249,28 @@ joint leaves it in place, so the shoulder and the swinging arm never open a gap 
 arms) read as a second puff and split from the arm ball when the arm swung, and the sleeve's top ring (0.0128·girth)
 now matches the ball so the deltoid blends into the sleeve.
 
+**Shoulders and hands (turn 481).** The ball on the `UpperArm` joint is gone: each arm is **one loft** whose first
+rings sit inside the shirt's shoulder shelf and swell over the joint into the arm's own ring 18 mm below it
+(`deltoid(scale)` in `build_ped.py`; rings inboard of the joint / below it / half thickness / z half breadth:
+(0.0215, 0.0022, 0.0040, 0.0052) → (0.0172, 0.0030, 0.0076, 0.0092) → (0.0110, 0.0064, 0.0108, 0.0118) → (0.0055,
+0.0104, 0.0128, 0.0132) → (0.0020, 0.0146, 0.0140, 0.0136), then 0.0145·girth at −18 mm; the skin arm is the same
+loft at 0.905). The old ball stood 10 mm above the shelf (top 0.3171 vs 0.3076) with a 7 mm gap to the torso
+(shelf 0.0420, ball's inner edge 0.0489). The upper rings carry blended weights — `Chest`/`Shoulder`/`UpperArm`
+0.70/0.30/0, 0.40/0.40/0.20, 0.10/0.35/0.55, 0/0.15/0.85, then `UpperArm` 1.0 (the **Shoulder** bone now deforms
+the mesh) — so the shoulder rolls over the joint; the first ring is at y 0.3034 ± 3.7 mm, under the shelf, and
+capped. `SHIRT_PROFILE`'s top two rings widened 0.0480 → 0.0500 (`torso + 0.062`) and 0.0442 → 0.0474 (`+0.072`) so
+the shelf reaches the arm. Hand rings are `(point, half thickness, 1.0, z half / thickness)` because a tilted
+ring is scaled by its radius in its own plane and by `depth` along z.
+
+The hand is a flattened **palm** (half thickness 0.0034 = 2.9 cm, half breadth 0.0088 = 7.4 cm, from the forearm's
+end ring down to the knuckle row at wrist − 20.4 mm, skin at |x| 0.0646 — inside the grip's outboard face), **four
+fingers** (8-station lofts, roots in the knuckle end, round the grip's underside at y 0.1531 and up its inboard
+face at |x| 0.0565, tips curling onto the grip's top corner; z centres 0.0046 + (k − 1.5)·0.0042) and a **thumb**
+(5 stations, palm's front edge over the grip's front-top corner to its inboard side). The grip channel every weapon
+uses is |x| 0.0584..0.0656, y 0.154..0.170, z −0.002..0.014 (`build_weapon.py`). The fingerless gloves are now a
+shell with the palm's rings +1 mm. The old hand was a cone 18.6 mm thick in x and 14.8 mm across z with a box for
+a thumb. 11844 → 13140 tris per ped.
+
 **Lips (turn 415).** A loft's `depth` squashes the section across the path and `width` front to back, so the
 turn-414 lips (`depth=0.34`) were two 0.8 mm tall ridges standing 1.2 mm off the face, and their column paths stayed
 4.8 mm apart all the way out: the upper and lower lip never touched and the mouth corners were an open gap. Now each
@@ -1269,7 +1291,8 @@ own surface (`shirt_surface` / `shirt_normal` — the ellipse section and its gr
 shoulder shelf (its top ring at `torso + 0.072`), down the back; 3 columns, `lift` `0.0036·girth` on the centre and
 `0.0028·girth` on the edges, both ends stop inside the vest 2 mm below its chest edge so they come out from under
 it. Centre `0.0358·girth`, half width `0.0054·girth`: beside the collar (`0.0268·girth` at its base, tightened from
-`0.0298`, now standing on the shelf instead of 2.5 mm under it) and inside the shelf's rim (`0.0442·girth`). Pouches
+`0.0298`, now standing on the shelf instead of 2.5 mm under it) and inside the shelf's rim (`0.0442·girth`, 0.0474
+since turn 481). Pouches
 and the back webbing (now at 0.242 / 0.258 / 0.274) read `VEST_SLACK`. The short sleeve's turned hem is a fold that
 starts 2 mm **above** the sleeve's end and `0.8·girth` mm wider (`cuff_y + 0.010`, `0.0150→0.0158→0.0150→0.0134`
 girth, sleeve end `cap=(True, False)`), wrapping the sleeve's end: before, the hem began 2 mm below the sleeve's end

@@ -16685,3 +16685,61 @@ station cycle, the labels and the playlist above were measured.
 **Left of P2.2:** the TUNE / LIST dial (87.5–108.0 MHz, lock ±0.3, MIXTAPE past 108.8) with the CC0 static sample,
 REMEMBER RADIO STATION, RADIO OFF as a station, and the MIXTAPE SOURCE / PLAYBACK rows in the options (waiting for
 the parallel session's settings-page rework to land).
+
+## Turn 481 — the shoulders and the hands of the pedestrian: deltoid lofts instead of balls on the joints, a flattened palm with four fingers and a thumb round the weapon's grip
+
+The user's two complaints: the arms — especially the shoulders — did not join the torso, and the hands were not
+hands ("wymodelować palce, spłaszczyć je").
+
+**What the shoulders were.** `build_ped.py` put a ball on each `UpperArm` joint (skin 0.0126·girth, sleeves
+0.0138·girth, scale (1.00, 0.88, 0.98)) and started the arm loft at a ring 12.8 mm wide 7 mm below it. Measured in
+the build's rest frame: the shirt's shoulder shelf ended at half width 0.0442·girth = 0.0420, the ball's inner edge
+was at 0.0489 and its top at 0.3171 against a shelf at 0.3076 — **a 7 mm gap between the arm and the torso and a
+10 mm ball standing above the shoulder line**. A rotation about the joint leaves a ball in place, which is why a
+lying sprawl never tore it off, but it is a ball joint, not a shoulder.
+
+Now each arm is **one loft** (`deltoid(scale)` in the arm loop) whose first rings start *inside* the shirt's
+shoulder shelf and swell out over the joint into the arm's own ring 18 mm below it:
+rings (inboard offset from the joint, below it, half thickness, z half breadth): (0.0215, 0.0022, 0.0040, 0.0052),
+(0.0172, 0.0030, 0.0076, 0.0092), (0.0110, 0.0064, 0.0108, 0.0118), (0.0055, 0.0104, 0.0128, 0.0132),
+(0.0020, 0.0146, 0.0140, 0.0136), then the arm ring 0.0145·girth at −18 mm; the skin arm is the same loft at scale
+0.905 so the sleeves cover it. The upper rings carry blended weights — `Chest` 0.70 / `Shoulder` 0.30 at the first,
+0.40/0.40 + `UpperArm` 0.20, 0.10/0.35 + 0.55, then 0.15/0.85, then `UpperArm` 1.0 — so the shoulder rolls over the
+joint (the `Shoulder` bone is now used by the mesh for the first time) instead of turning rigidly inside the chest
+when the arm comes up to the aim or swings in the walk. The top ring is at y 0.3034 ± 3.7 mm (under the shelf at
+0.3076) and capped, so nothing pokes through the deck (checked from above: the sleeve is a smooth dome from the
+shirt to the arm; from below its armpit is closed). `SHIRT_PROFILE`'s top two rings widened 0.0480 → 0.0500 at
+`torso + 0.062` and 0.0442 → 0.0474 at `+0.072` so the shelf reaches the arm: the arm's inner edge at the armpit
+(0.0475) is now inside the shirt (0.0474) instead of 6 mm off it. The deltoid rings are tilted (the path starts
+almost horizontal), so each profile is (point, half thickness, 1.0, z half / thickness): `loft` scales a ring by its
+radius in the ring's plane and by `depth` along z.
+
+**The hands.** The old hand was a tapered cone (`r` 0.0098·girth → 0.0062·girth, `depth=0.80`) from y −0.002 to
+−0.030 below the wrist, with a 6 × 15 × 8 mm box for a thumb: 18.6 mm thick side to side and only 14.8 mm across
+front to back — the opposite of a hand, and no fingers. The new hand is built per side from the weapon's own grip
+frame (every gun's grip sits at |x| 0.0584..0.0656, y 0.154..0.170, z −0.002..0.014 in the ped rest pose —
+`build_weapon.py`), with the palm facing the thigh (`+x` right hand, `-x` left) and the fingers stacked along z
+(index at −z, little finger at +z):
+
+- **palm**: 6-ring loft from the forearm's end ring (which it wraps, 0.0080·girth × 0.0074·girth) down to the
+  knuckle row (y −0.0204): half thickness 0.0034 (2.9 cm thick) and half breadth 0.0088 (7.4 cm broad) at the
+  palm, its skin at |x| 0.0646 — 0.8 mm inside the grip's outboard face, so the grip is squeezed between the palm
+  and the fingers;
+- **four fingers**: one 8-station loft each, roots in the palm's knuckle end, round the grip's underside
+  (centreline at y 0.1531, 1.9 mm off the grip's bottom face 0.1550) and up its inboard face (|x| 0.0565,
+  touching 0.0584), the tip curling back onto the grip's top corner (|x| 0.0580, y 0.1670): half thickness
+  1.9 → 1.2 mm, z half breadth 1.85 mm (the little finger 1.6), z centres 0.0046 + (k − 1.5)·0.0042;
+- **thumb**: 5 stations from the palm's front edge (|x| 0.0680, y 0.1740, z −0.0028) across the grip's front-top
+  corner (|x| 0.0632, y 0.1700, z −0.0050) to its tip on the grip's inboard side (|x| 0.0568, y 0.1658, z −0.0042),
+  radius 2.2 → 1.4 mm;
+- **gloves** (`ped_gloves`, fingerless): now a shell with the palm's own rings +1 mm, from the wrist to y −0.0158
+  (just above the knuckles) instead of a round band round the mitten.
+The cigarette (`ped_cig`/`ped_ember`, `CIGARETTE_TIP_OFFSET` unchanged) now sits in front of the index finger beside
+the thumb's tip and is exposed from y ≈ 0.164 down to 0.139.
+
+**Measured**: 11844 → 13140 triangles per ped (+1296, the fingers), 27 joints, max 4 weights per vertex, all weights
+sum 1 (checked on the exported GLB). In the game (hidden run `t479a`, `REG2_3D_TESTWEAPONMODEL=0`,
+`REG2_3D_TESTWEAPON=1`, `TESTATTACK=1`): the fist closes round the pistol grip with four fingers showing and the
+shoulder flows from the shirt into the sleeve; `pedpose.py` walk / walk1 / gun2 / prone and the short-sleeve, bare-arm
+and gloved outfits render without a gap or a hole. Files: `tools/models/blender/build_ped.py`
+(`SHIRT_PROFILE`, `deltoid()`, the hand block), `assets/models/peds/ped_000|158|316.glb` rebuilt.

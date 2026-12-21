@@ -913,3 +913,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   memory `0xFA` in `Car::mEmitterStatus`, a play head on the game tick (keeps running while off / out of the
   car / paused, wraps to the next song), mixed in `miles.cpp`'s `AudioCallback` at the CD volume, RADIO line
   showing the song; `REG2_3D_MIXTAPEDBG`, `REG2_3D_MIXTAPETEST=<step>:on|off|next|prev|label|tracks`.
+- 481: pedestrian shoulders and hands: the ball on each `UpperArm` joint replaced by a deltoid loft that starts
+  inside the shirt's shoulder shelf (weights `Chest`/`Shoulder`/`UpperArm` blending over the joint) and swells into
+  the arm 18 mm below it — no 7 mm gap, no ball 10 mm above the shoulder line; `SHIRT_PROFILE` top two rings
+  0.0500/0.0474; the hand is a 2.9 cm thick, 7.4 cm broad palm with four 8-station fingers wrapped round the weapon
+  grip channel (|x| 0.0584..0.0656, y 0.154..0.170) and a 5-station thumb over it, gloves a palm-shaped shell;
+  11844 -> 13140 tris.
