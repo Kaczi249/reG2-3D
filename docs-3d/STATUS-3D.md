@@ -8915,7 +8915,7 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     `PROFILE`, no shipped model comes from it) and the Blender jobs then overwrite every one of them. The specs
     (`--dump-spec`) are what the build needs; `--out` should go from the call (or the simple `build_car`/`PROFILE`
     from `cars.py`). Left in place this turn.
-24. **OPEN — three-box nose grille from `parts.grille.profile`** (turn 296): 21 three-box cars (car/sports/compact/
+24. **[DONE — verified turn 428]** three-box nose grille from `parts.grille.profile`: `build_threebox` lays the measured contour with `add_contour_part_sym(..., surface=tub_height)` for every non-fastback three-box car that measured one (15 of 46: Wellard, Beamer, Cop Car, Eddy, Shark, Dementia Limousine, Jefferson, Trance-Am, Wrecks 0/1/3/6/9, Jagular XK, Special Agent Car); checked on the Wellard — profile rows 0.031..0.102 of the length, model trim vertices at z -0.469..-0.406, y 0.203..0.280 on the bonnet lip, row by row. (Original note:) three-box nose grille from `parts.grille.profile`** (turn 296): 21 three-box cars (car/sports/compact/
     limo/wreck) carry a measured grille contour, but `build_threebox` still draws its hardcoded trim box; the
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
     (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
