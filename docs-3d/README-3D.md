@@ -3435,12 +3435,14 @@ sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
   the classic HUD and keep their own switches and rotation; the new HUD only draws over the same frame.
 
 **Gang respect bars (NEW only)** — `DrawGangRespectSa` in `port/src/hud_sa.cpp` (the classic `DrawGangRespectBars`
-is skipped under NEW, and kept for the classic HUD and the DirectX build): one row per gang at the top left of the
-HUD safe area, the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x7 bar with a black border
-centred on zero respect — positive respect fills rightwards, negative leftwards, in the gang's colour taken from the
-brightest pixel of its `user_6` segment sprite 71..77 (trough that colour at 32 %, a light band on the fill top),
-marks at 40 and 80 respect and the mission respect dashes under the bar (green at 0, yellow at 40, red at 80, lit when
-reached) plus a crisp white plus/minus sign right of the bar.
+is skipped under NEW, and kept for the classic HUD and the DirectX build): one row per gang pinned to the screen's
+top left corner like the classic bars (`MakeCornerCanvas`: `UI_X(0)`/`UI_Y(0)` plus the layout, not the top right
+group's anchors), the gang's own emblem (`user_6` sprite 64..70 by `mArrowColour`), then a 62x7 bar with a black
+border centred on zero respect — positive respect fills rightwards, negative leftwards, in the gang's colour taken
+from the brightest pixel of its `user_6` segment sprite 71..77 (trough that colour at 32 %, a light band on the fill
+top), marks at 40 and 80 respect and the mission respect dashes under the bar (green at 0, yellow at 40, red at 80,
+lit when reached) plus a crisp white plus/minus sign right of the bar. Rows are 21 px apart from y 8 at x 10, the
+icon 16 px and the sign 6.5 px right of the bar.
 
 The classic layout stays in `Hud.cpp`; `PortHudSa::Active()` hides its cash, wanted level, hearts, health, banners and
 the game's clock (`PortDayNight::DrawClock`) while NEW runs, because the new HUD draws its own clock. The measurement

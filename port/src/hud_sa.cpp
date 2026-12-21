@@ -69,14 +69,15 @@ const f32 kLivesRight = kWeaponLeft - 5.0f;
 const f32 kPowerUpsTop = 84.0f;
 const f32 kPowerUpSize = 8.0f;
 const f32 kPowerUpPitch = 10.0f;
-// The gang respect bars, top left: one row per gang, the gang's emblem, then the bar centred on zero respect (the
-// right half positive, the left half negative), its 40 and 80 marks and the plus or minus sign right of it.
-const f32 kGangLeft = 12.0f;
-const f32 kGangTop = 12.0f;
-const f32 kGangRow = 24.0f;
-const f32 kGangIcon = 17.0f;
-const f32 kGangBarLeft = 33.0f;
-const f32 kGangBarTop = 4.0f;
+// The gang respect bars, pinned to the screen's top left corner like the classic ones: one row per gang, the gang's
+// emblem, then the bar centred on zero respect (the right half positive, the left half negative), its 40 and 80 marks
+// and the plus or minus sign right of it.
+const f32 kGangLeft = 10.0f;
+const f32 kGangTop = 8.0f;
+const f32 kGangRow = 21.0f;
+const f32 kGangIcon = 16.0f;
+const f32 kGangBarLeft = 29.0f;
+const f32 kGangBarTop = 3.0f;
 const f32 kGangBarWidth = 62.0f;
 const f32 kGangBarHeight = 7.0f;
 const f32 kGangBarBorder = 1.5f;
@@ -107,6 +108,18 @@ Canvas MakeCanvas()
     Canvas c;
     c.mUi = gViewCamera->mUiScale.ToFloat();
     c.mRight = UI_X(Fix16(kRight)).ToFloat();
+    c.mTop = UI_Y(Fix16(0)).ToFloat();
+    c.mBottom = UI_Y(Fix16(480)).ToFloat();
+    return c;
+}
+
+// A canvas anchored to the screen's top left corner (the safe area's left and top, where the classic gang respect
+// bars sit), so its layout x and y count from there instead of from the top right group's right edge.
+Canvas MakeCornerCanvas()
+{
+    Canvas c;
+    c.mUi = gViewCamera->mUiScale.ToFloat();
+    c.mRight = UI_X(Fix16(0)).ToFloat() + kRight * c.mUi;
     c.mTop = UI_Y(Fix16(0)).ToFloat();
     c.mBottom = UI_Y(Fix16(480)).ToFloat();
     return c;
@@ -520,13 +533,14 @@ void DrawGangSign(const Canvas& c, f32 layoutX, f32 layoutY, bool plus)
     }
 }
 
-void DrawGangRespectSa(const Canvas& c)
+void DrawGangRespectSa()
 {
     if (!gGangPool_CA8 || !gGame_0x40)
     {
         return;
     }
     EnsureGangColours();
+    const Canvas corner = MakeCornerCanvas();
     const u8 playerIdx = gGame_0x40->mLocalPlayer->get_idx();
     f32 rowTop = kGangTop;
     for (Gang* pGang = gGangPool_CA8->FirstGang(); pGang; pGang = gGangPool_CA8->NextGang(), rowTop += kGangRow)
@@ -537,7 +551,7 @@ void DrawGangRespectSa(const Canvas& c)
             continue;
         }
         const s32 respect = pGang->GetRespectForPlayer(playerIdx);
-        DrawSprite(c, static_cast<s16>(colourIdx + 64), kGangLeft + kGangIcon * 0.5f, rowTop + kGangRow * 0.5f, kGangIcon,
+        DrawSprite(corner, static_cast<s16>(colourIdx + 64), kGangLeft + kGangIcon * 0.5f, rowTop + kGangRow * 0.5f, kGangIcon,
                    palette_types_enum::sprites_2, 0);
 
         const f32 left = kGangBarLeft, top = rowTop + kGangBarTop;
@@ -545,18 +559,18 @@ void DrawGangRespectSa(const Canvas& c)
         const f32 half = width * 0.5f, centre = left + half;
         const u32 fill = sGangColours[colourIdx].mFill;
         const u32 trough = sGangColours[colourIdx].mTrough;
-        LayoutRect(c, left - kGangBarBorder, top - kGangBarBorder, left + width + kGangBarBorder, top + height + kGangBarBorder,
+        LayoutRect(corner, left - kGangBarBorder, top - kGangBarBorder, left + width + kGangBarBorder, top + height + kGangBarBorder,
                    PortMinimap::Rgba(0, 0, 0, 1));
-        LayoutRect(c, left, top, left + width, top + height, trough);
+        LayoutRect(corner, left, top, left + width, top + height, trough);
         if (respect != 0)
         {
             f32 frac = static_cast<f32>(respect) / 100.0f;
             frac = frac < -1.0f ? -1.0f : (frac > 1.0f ? 1.0f : frac);
             const f32 fillLeft = frac > 0.0f ? centre : centre + half * frac;
             const f32 fillRight = frac > 0.0f ? centre + half * frac : centre;
-            LayoutRect(c, fillLeft, top, fillRight, top + height, fill);
+            LayoutRect(corner, fillLeft, top, fillRight, top + height, fill);
             // A light band along the top of the fill, so the bar reads as a lit bar rather than a flat block.
-            LayoutRect(c, fillLeft, top, fillRight, top + height * 0.3f, PortMinimap::Rgba(1, 1, 1, 0.16f));
+            LayoutRect(corner, fillLeft, top, fillRight, top + height * 0.3f, PortMinimap::Rgba(1, 1, 1, 0.16f));
         }
         // The 40 and 80 marks on both sides, and the centre line between the positive and the negative half.
         for (s32 side = -1; side <= 1; side += 2)
@@ -564,10 +578,10 @@ void DrawGangRespectSa(const Canvas& c)
             for (s32 t = 1; t <= 2; t++)
             {
                 const f32 x = centre + static_cast<f32>(side) * half * (0.4f * static_cast<f32>(t));
-                LayoutRect(c, x - 0.5f, top, x + 0.5f, top + height, PortMinimap::Rgba(1, 1, 1, 0.35f));
+                LayoutRect(corner, x - 0.5f, top, x + 0.5f, top + height, PortMinimap::Rgba(1, 1, 1, 0.35f));
             }
         }
-        LayoutRect(c, centre - 0.75f, top - kGangBarBorder, centre + 0.75f, top + height + kGangBarBorder, PortMinimap::Rgba(0, 0, 0, 1));
+        LayoutRect(corner, centre - 0.75f, top - kGangBarBorder, centre + 0.75f, top + height + kGangBarBorder, PortMinimap::Rgba(0, 0, 0, 1));
         // The mission respect markers under the bar: green at the centre, yellow at 40 and red at 80, lit when reached.
         const f32 markY = top + height + kGangBarBorder + 2.0f;
         const f32 markX[3] = {centre, centre + half * 0.4f, centre + half * 0.8f};
@@ -577,9 +591,9 @@ void DrawGangRespectSa(const Canvas& c)
         for (s32 i = 0; i < 3; i++)
         {
             const u32 colour = markLit[i] ? markOn[i] : PortMinimap::Rgba(1, 1, 1, 0.18f);
-            LayoutRect(c, markX[i] - 2.5f, markY, markX[i] + 2.5f, markY + kGangMark, colour);
+            LayoutRect(corner, markX[i] - 2.5f, markY, markX[i] + 2.5f, markY + kGangMark, colour);
         }
-        DrawGangSign(c, left + width + 8.0f, top + height * 0.5f, respect >= -19);
+        DrawGangSign(corner, left + width + 6.5f, top + height * 0.5f, respect >= -19);
     }
 }
 #endif // GTA2_PORT_SDL
@@ -877,7 +891,7 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
     DrawWantedSa(c);
     DrawLivesSa(c, pPlayer);
     DrawPowerUpsSa(c, pPlayer);
-    DrawGangRespectSa(c);
+    DrawGangRespectSa();
 #else
     DrawFallback(c, pPlayer, textFont);
 #endif

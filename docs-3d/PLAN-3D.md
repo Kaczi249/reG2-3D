@@ -551,3 +551,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   concentric with the axle; rocker strip/door seam clamped to the underside and the real wall top (`loft_wall_top`);
   wipers on the warped screen with the surface normal; exhaust on the tail plane; mirror plaque on the cabin wall;
   83 rebuilt, carcheck 83/0; fleet crossings 36.8k→22.2k (paint/trim 17.0k→6.7k).
+- 407: gang respect bars pinned to the screen's top left corner (`MakeCornerCanvas`), rows 21 px apart from y 8.

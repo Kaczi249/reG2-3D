@@ -13318,3 +13318,15 @@ and the rest of the body), and hand the results to the agent for evaluation.
   its mirror box), one-box and cab-over builders place their strips/seams/lips on `rounded_half_at(...)` (a 4-arc
   uncrowned approximation) rather than on the loft's own rings.
 
+## Turn 407 — gang respect bars at the screen's top left corner, tighter rows
+
+- **Corner anchor**: `DrawGangRespectSa` drew through the top right group's `Canvas`, whose `X()` adds the right
+  anchor's extra offset, so the bars landed at the safe area's middle-left instead of the screen corner. New
+  `MakeCornerCanvas()` anchors at `UI_X(0)`/`UI_Y(0)` (`mRight = UI_X(0) + kRight * ui`), so layout x/y now count
+  from the screen's top left corner, where the classic bars sit; `DrawGangRespectSa` takes no canvas and builds the
+  corner one itself.
+- **Tighter rows**: `kGangTop` 12 -> 8, `kGangRow` 24 -> 21, `kGangLeft` 12 -> 10, `kGangIcon` 17 -> 16,
+  `kGangBarLeft` 33 -> 29, `kGangBarTop` 4 -> 3, sign gap 8 -> 6.5 px.
+- **Verified** in hidden Linux bil runs (API 4601): the bars now sit in the top-left corner like the original, rows
+  21 layout px apart; with temporary forced respect 65 / -35 / 92 (removed) the fills, marks and signs all read
+  correctly; clean quit (exit 0).
