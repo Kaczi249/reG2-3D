@@ -600,3 +600,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 415: lips joined at the corners — `lip_loft` paths converge to the seam line at `|x| = mouth_w` (upper 0.048 s,
   lower 0.056 s tall, `width=0.55` only the protrusion), seam tube in the crease, seam now per face shape
   `ped_seam_f0..2` (the shared `ped_hair` seam left the wider shape's ending sticking out past the narrower lip).
+- 416: animated pick-up sprites back — car-sheet mode's early return in `UploadSpriteTextures` skipped the sprite's
+  own texture (`mId`) that the billboard/flame/depth-card passes sample; the base upload now runs before the sheet
+  return, only rim/end/class are skipped and the car tier loop records `mScale` directly in sheet mode.

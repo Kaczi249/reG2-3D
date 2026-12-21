@@ -3350,8 +3350,10 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   darker than the sprite's median side row (the tyres) borrow the nearest body row.
   `REG2_3D_CARSHEET=0` draws with the old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
   `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs its size and band columns.
-  In sheet mode `UploadSpriteTextures` no longer uploads the plan/rim/end/class textures (only `mScale` is kept:
-  the sheet tier reads it; turn 390). The shader's glass faces with a uv (`glassArt`: `uGlass > 0.5`, `vUv.x >= 0`,
+  In sheet mode `UploadSpriteTextures` does not upload the rim/end/class textures (only `mScale` is kept: the sheet
+  tier reads it; turn 390) — but it **still uploads the sprite's own texture (`mId`)**, because the billboard pass,
+  the flame stream and the depth pass's sprite cards sample it (turn 416: skipping it made every object billboard,
+  pick-ups included, vanish in the 3D view). The shader's glass faces with a uv (`glassArt`: `uGlass > 0.5`, `vUv.x >= 0`,
   `uPlanTex < 0.5`, `uHasTexture > 0.5`) take `texel.rgb` from the sheet instead of `uColour`.
 - **Turn 344 — no smeared sprite bands**: the flank region is now the rim band **averaged along the whole body** into
   one colour per band column (`bandProfile[side][k]`, wheel rows mapped away via `rowUse`) blended into the

@@ -4282,11 +4282,6 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         pEntry->mClassId = 0;
     }
     const int scaleUsed = scale < 1 ? 1 : scale;
-    if (CarSheetOn())
-    {
-        pEntry->mScale = scaleUsed;
-        return;
-    }
     const bool upscaled = scaleUsed > 1;
     std::vector<unsigned int> scaled;
     const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId, bool paintBlur) {
@@ -4321,6 +4316,13 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
 #endif
     };
     upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId, true);
+    // The sheet replaces only the car's plan, rim, end and class maps: the sprite's own texture (mId) is what the
+    // billboard pass, the flame stream and the depth pass's sprite cards sample, so it is still uploaded here.
+    if (CarSheetOn())
+    {
+        pEntry->mScale = scaleUsed;
+        return;
+    }
     if (!pEntry->mRimSource.empty() && pEntry->mRimW > 0)
     {
         upload(pEntry->mRimSource, pEntry->mRimW, pEntry->mSourceH, &pEntry->mRimId, false);
@@ -6875,9 +6877,17 @@ void Draw(const GLFuncs& gl)
                 tier = bestExact > 0.0f ? CarTextureTier(*pEntry, bestExact)
                                         : (pEntry->mScale > 0 ? pEntry->mScale : SpriteUpscale());
             }
-            if (tier > 0 && (pEntry->mId == 0 || tier != pEntry->mScale))
+            if (tier > 0)
             {
-                UploadSpriteTextures(gl, pEntry, tier);
+                if (CarSheetOn())
+                {
+                    // CarSheetTexture builds the sheet at this tier; the old per-sprite maps are not uploaded.
+                    pEntry->mScale = tier;
+                }
+                else if (pEntry->mId == 0 || tier != pEntry->mScale)
+                {
+                    UploadSpriteTextures(gl, pEntry, tier);
+                }
             }
         }
     }

@@ -13823,3 +13823,28 @@ Report: fix the lips on the mouth — they should connect. Two causes, both in `
   line, the seam runs the full width inside the lip colour; faces with moustache and full beard unchanged. Hidden
   Linux run (API 4617, `TESTMODEL=158 TESTPED=25 TESTDIST=1.0`): `[models3d] 103 models, 591759 triangles, 0 failed`,
   clean quit.
+
+## Turn 416 — animated pick-up sprites back in the 3D view (the car sheet stopped uploading the billboard texture)
+
+Report: the animated pick-up sprites disappeared from the map. In the 3D view every object billboard was gone (the
+level's pick-ups, lamps, signs, and the `REG2_3D_SPRITES=1` stand-in cars and bodies) while the 2D top-down view
+still drew them.
+
+- **What was wrong.** Turn 390 made `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) return early in car-sheet
+  mode (`CarSheetOn()`, the default) before uploading anything, keeping only `mScale` for the sheet tier. The sheet
+  replaces a **car's** plan, rim, end and class maps — but the first of those four uploads is `mId`, the sprite's own
+  texture, and it is also what the billboard pass (`SpriteTexture(gl, instance.mSpriteKey)` in `Draw`, the GL/Vulkan
+  sprite card), the flame stream and the depth pass's sprite cards sample. With `mId == 0`, `SpriteTexture` returned
+  0 and the sprite pass skipped every card: only models stayed visible. `REG2_3D_CARSHEET=0` masked it (the old
+  uploads ran again).
+- **The fix.** `UploadSpriteTextures` now uploads the base sprite texture (`mId`) before the sheet-mode early return
+  and skips only the rim, end and class maps; the per-sprite car tier loop in `Draw` records `mScale` directly in
+  sheet mode (`CarSheetTexture` builds the sheet at that tier) instead of calling `UploadSpriteTextures`, so car
+  sprites still do not upload the old map set.
+- **Measured** (hidden Linux run, API 4599, `REG2_3D_TPP=1 REG2_3D_WARP=103,73 REG2_3D_TESTOBJ=201,230,233`):
+  - before: `[objdbg]` showed the pick-up frames submitted (object 201 sprites 26..33, 230 sprite 167, 233 sprite
+    198) but the screenshot at the crosshair was empty; `REG2_3D_CARSHEET=0` brought the red heart and the two green
+    pick-ups back;
+  - after: default sheet mode draws all three pick-up billboards (health heart + two weapon pick-ups) at the same
+    size/position as the `CARSHEET=0` run; `REG2_3D_SPRITES=1` also shows the player's and peds' sprite billboards
+    again; 103 models, 591 757 triangles, 0 failed, clean quit.
