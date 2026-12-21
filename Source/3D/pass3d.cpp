@@ -400,6 +400,7 @@ const Preset kPresets[] = {
 };
 
 const Preset* sTarget = &kPresets[0];
+float sFogScale = 1.0f;
 WeatherState sCurrent = kPresets[0].mState;
 float sChangedAt;
 bool sAutomatic;
@@ -1203,6 +1204,14 @@ Sun EffectiveSun()
     sun.mSky = {sCurrent.mSkyHorizon.mX * skyScale, sCurrent.mSkyHorizon.mY * skyScale,
                 sCurrent.mSkyHorizon.mZ * skyScale};
     return sun;
+}
+
+// The weather fog's multiplier: the port's own weather (port/src/weather.cpp) has a density of its own (0 off,
+// 1 LIGHT .. 3 THICK) and scales the weather preset's fog with it, so the fog thickens with FOG STRENGTH inside
+// one preset instead of snapping between presets.
+void SetFogScale(float scale)
+{
+    sFogScale = scale < 0.0f ? 0.0f : scale;
 }
 
 void SetWeather(const char* pName)
@@ -2910,7 +2919,7 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[7][0] = sun.mSky.mX;
     pRows[7][1] = sun.mSky.mY;
     pRows[7][2] = sun.mSky.mZ;
-    pRows[7][3] = sCurrent.mFogDensity;
+    pRows[7][3] = sCurrent.mFogDensity * sFogScale;
     pRows[8][0] = v.mModern;
     pRows[8][1] = v.mShadowSoft;
     pRows[8][2] = sSkyTimeValue;
@@ -3052,7 +3061,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mSunStrength, sun.mStrength);
     gl.glUniform1f(uniforms.mModern, v.mModern);
     gl.glUniform3f(uniforms.mSkyColour, sun.mSky.mX, sun.mSky.mY, sun.mSky.mZ);
-    gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity);
+    gl.glUniform1f(uniforms.mFogDensity, sCurrent.mFogDensity * sFogScale);
     // The depth passes (the sun's box, each lamp's tile) write no colour and never read a light: refilling the
     // light blocks into the program sixteen times a frame (one per lamp slot) was a large part of that pass's cost.
     if (!ShadowPass() && !LampShadowPass() && uniforms.mDynBlock >= 0)

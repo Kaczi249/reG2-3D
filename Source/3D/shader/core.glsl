@@ -193,16 +193,59 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   return colour;
 }
 
-// Distance fade to the sky: the same fog in every pass so a model and the tiles behind it disappear into the
-// same colour at the same distance. The top-down view has no fog at all, so the haze keeps most of the surface's
-// own colour (the sky only tints it) and starts a few cells out: the 3D view then shows the same colour the map
-// paints the tiles with, and the haze only carries the far distance instead of washing every wall it can see.
+// The fog is a volume the ray walks through, not a distance ramp: the same in every pass, so a model and the
+// tiles behind it disappear into the same air. uFogDensity is the whole of it: a uniform haze plus a ground layer
+// whose density falls off with height, exp(-k (y - base)), so its optical depth along the segment is the closed-form
+// integral of that curve (the mean density the ray crosses); drifting banks (value noise on the segment, on the
+// cloud clock's wind) thicken and thin the layer; and the sun scatters into it — a forward lobe in the view-sun
+// angle — so the haze glows towards the sun and the far end of a street fades into lit air.
+// Every term is proportional to uFogDensity: the top-down view passes 0 (its own haze is the game's cloud sprites,
+// port/src/weather.cpp), so it reads the very colours it did, and the 3D pass's weather sets it (pass3d.cpp).
+float SceneFogHash(vec3 p)
+{
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.x + p.y) * p.z);
+}
+float SceneFogNoise(vec3 p)
+{
+  vec3 i = floor(p), f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  float a = mix(mix(SceneFogHash(i), SceneFogHash(i + vec3(1.0, 0.0, 0.0)), f.x),
+                mix(SceneFogHash(i + vec3(0.0, 1.0, 0.0)), SceneFogHash(i + vec3(1.0, 1.0, 0.0)), f.x), f.y);
+  float b = mix(mix(SceneFogHash(i + vec3(0.0, 0.0, 1.0)), SceneFogHash(i + vec3(1.0, 0.0, 1.0)), f.x),
+                mix(SceneFogHash(i + vec3(0.0, 1.0, 1.0)), SceneFogHash(i + vec3(1.0, 1.0, 1.0)), f.x), f.y);
+  return mix(a, b, f.z);
+}
 vec3 SceneFog(vec3 colour, vec3 world)
 {
-  float dist = length(world - uEye);
-  float fog = 1.0 - exp(-max(dist - 6.0, 0.0) * uFogDensity);
-  vec3 tint = mix(uSkyColour, colour, 0.55);
-  return mix(colour, tint, clamp(fog, 0.0, 1.0));
+  vec3 ray = world - uEye;
+  float dist = length(ray);
+  if (dist < 1e-4 || uFogDensity <= 0.0) { return colour; }
+  vec3 dir = ray / dist;
+  const float kFogBase = 2.0;   // the street: a block's ground tile
+  const float kFogFall = 0.55;  // the ground layer halves about every 1.3 cells up
+  const float kFogShare = 0.55; // the density's share in that layer; the rest is uniform haze
+  float e0 = exp(-kFogFall * max(uEye.z - kFogBase, 0.0));
+  float dy = ray.z;
+  float mean = abs(kFogFall * dy) < 1e-3 ? e0 : e0 * (1.0 - exp(-kFogFall * dy)) / (kFogFall * dy);
+  mean = clamp(mean, 0.0, 1.5);
+  // The banks read only once there is fog: the clear sky's haze stays smooth.
+  float thick = clamp(uFogDensity * 50.0, 0.0, 1.0);
+  float bank = 1.0;
+  if (thick > 0.01)
+  {
+    vec3 p = (uEye + ray * 0.55) * vec3(0.30, 0.60, 0.30) + vec3(uCloudTime * 0.42, uCloudTime * 0.15, 0.0);
+    float n = SceneFogNoise(p) * 0.62 + SceneFogNoise(p * 2.3 + vec3(11.0, 3.0, 7.0)) * 0.38;
+    bank = mix(1.0, 0.30 + 1.70 * n, thick);
+  }
+  float tau = max(uFogDensity * ((1.0 - kFogShare) * max(dist - 6.0, 0.0) + kFogShare * mean * bank * dist), 0.0);
+  float cover = 1.0 - exp(-tau);
+  vec3 tint = mix(uSkyColour, colour, 0.45);
+  float cosSun = max(dot(dir, uSunDir), 0.0);
+  float glow = (0.55 * pow(cosSun, 6.0) + 1.05 * pow(cosSun, 40.0)) * thick;
+  tint += uSunColour * (glow * max(uSunStrength, 0.0) * uModern);
+  return mix(colour, tint, clamp(cover, 0.0, 1.0));
 }
 
 // --- the sun: one shadow map, one shape, one direction — the same in both views -------------------------

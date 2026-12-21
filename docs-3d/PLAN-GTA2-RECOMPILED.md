@@ -138,6 +138,14 @@ files.
   in `Source/3D/shader/core.glsl` + wisps as billboards in `Source/3D/frame3d.cpp`; settings page + `_ui.txt`.
 - **Value:** the top-down and 3D atmosphere both; pairs with day/night.
 - **Effort:** M (top-down) + M (3D). **Risk:** low (purely visual, own RNG).
+- **Status (turn 442): done** in `port/src/weather.{hpp,cpp}`: the state machine (ALWAYS / RANDOM / NIGHT, LIGHT /
+  MEDIUM / THICK, own RNG, the game's clock), the WEATHER page of OPTIONS (`port_weather`, `port_weather_mode`,
+  `port_fog_strength`), the cloud frames 438–445 / 319–320 / 410–411 in one soft 512² atlas drawn through
+  `port_DrawMinimap` slot 63 in the top-down view (wisps + veil, `MapRenderer::Draw`), and in 3D a volumetric
+  `SceneFog` in the shared shader core (uniform haze + a height layer integrated in closed form + drifting noise
+  banks + the sun's forward scattering) whose density the weather drives through `PortPass3D::SetFogScale`, plus
+  wisp billboards around the view (`PortModels3DDraw::AddEffect`) and the pass's own `overcast`/`fog` presets.
+  Not done: per-phase RANDOM toggles, fog pushed by blasts and lit by fires (P1.6), rain/snow.
 
 #### P1.6 Explosion extras and lighting tuning
 - **Source:** `src/gta2_blast.c` (689; SMOKE AFTER A BLAST, SCORCH MARKS on ground tiles (fade after a minute),

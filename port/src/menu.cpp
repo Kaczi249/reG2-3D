@@ -65,6 +65,8 @@ enum Page
     kDisplayPage,
     kSoundPage,
     kControlsPage,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER, its own page in OPTIONS (port/src/weather.cpp)
+    kWeatherPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -122,8 +124,10 @@ void Add(Item* pItems, s32& count, const Item& item)
     }
 }
 
-const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"STATISTICS",
-                                           L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER between CONTROLS and STATISTICS
+const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"WEATHER",
+                                           L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME",
+                                           L"PLAYERS"};
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, the port's own control, after the game's 12 and the radio's.
 // The game's 12 controls; SCORES: held, a network game's scoreboard (compat/src/pad.cpp), its pad input Back; then the
@@ -292,7 +296,8 @@ s32 Items(Page page, Item* pItems)
                                                  : Item{kUnavailable, kStatsTab, false});
                         break;
                     case kOptionsTab:
-                        for (s32 page = kGamePage; page <= kControlsPage; page++)
+                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
+                        for (s32 page = kGamePage; page <= kWeatherPage; page++)
                         {
                             Add(pItems, n, Item{kGoTo, page, false});
                         }
@@ -388,7 +393,8 @@ s32 Items(Page page, Item* pItems)
                 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kLoadPage, false});
             }
-            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kControlsPage; page++)
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
+            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kWeatherPage; page++)
             {
                 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
@@ -404,6 +410,9 @@ s32 Items(Page page, Item* pItems)
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
         case kSoundPage:
             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page
+        case kWeatherPage:
+            return SettingsPage(pItems, PortSettings::kWeatherSettings, PortSettings::kNumWeatherSettings);
         case kStatsPage:
         case kTranscriptPage:
         case kPlayersPage:
@@ -1395,7 +1404,7 @@ const f32 kPauseTextMiddle = 10;
 // The frontend's settings and CONTROLS pages cover the logo, for room.
 bool HidesLogo()
 {
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kControlsPage;
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kWeatherPage;
 }
 
 f32 ListTop()
@@ -1494,7 +1503,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kControlsPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kWeatherPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -1637,7 +1646,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kControlsPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kWeatherPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -1665,7 +1674,9 @@ void GetLayout(Layout* pLayout)
         }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page's help closer, its lines closer and one step
         // tighter when crowded, so it still fits above the tab grid
-        pLayout->mUnderPage = y + helpGap;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page's help starts under the whole last line
+        // (its gap is only 8), not at its top
+        pLayout->mUnderPage = y + (pauseOptions ? step : 0.0f) + helpGap;
         pLayout->mBottom = Max(y + Height(pItems[count - 1], step), help ? pLayout->mUnderPage + helpLines : 0);
         if (pLayout->mBottom <= lowest || step <= minStep)
         {
@@ -3003,7 +3014,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         hints = touch ? mapTouch : (pad ? mapPad : mapKeyboard);
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
-    else if (sPage >= kGamePage && sPage <= kControlsPage)
+    else if (sPage >= kGamePage && sPage <= kWeatherPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));

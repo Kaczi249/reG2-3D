@@ -701,3 +701,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 441: three-box `deck_surface` = max(tub lid, cabin shell + 2.6 mm under the rear glass / 1.5 mm on the wall) behind
   the measured rear window, and a trunk ornament starting under the rear-wedge pane is skipped (Meteor 93 → 4);
   beetle running boards on the dome's own mesh flank; fleet 2 196 → 2 074.
+- 442: P1.5 WEATHER — new `port/src/weather.cpp` (state machine + settings: WEATHER page in OPTIONS, WEATHER MODE,
+  FOG STRENGTH) with the .sty cloud frames in a soft atlas drawn through `port_DrawMinimap` slot 63 in top-down
+  (wisps + veil, sized for our view) and, in 3D, a volumetric `SceneFog` in the shared core (height layer, drifting
+  banks, sun glow) driven by `PortPass3D::SetFogScale` + wisp billboards; no frame cost (144 fps bound).

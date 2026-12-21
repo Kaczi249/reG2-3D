@@ -72,6 +72,8 @@
 #include "../port/src/saveany.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
 #include "../port/src/playextras.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog (port/src/weather.cpp)
+#include "../port/src/weather.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1018,6 +1020,8 @@ EXPORT void __stdcall InitializeGame()
     PortSaveAny::Start();
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT's stamina is full
     PortPlayExtras::Start();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER starts afresh
+    PortWeather::Start();
     PortExplored::Start(gGameSession.GetSaveName());
     PortDayNight::Start(gGameSession.GetSaveName());
     gGameSession.SetSaveFileName("");

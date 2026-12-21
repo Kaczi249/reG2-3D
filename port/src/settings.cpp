@@ -114,6 +114,9 @@ const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRendere
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
                                kCamDistance, kSpeedDistance, kLookAhead, kHudGroup, kHudScale, kHudStyle, kSafeArea};
 #endif
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page (its own page in OPTIONS, port/src/weather.cpp)
+const Id kWeatherSettings[] = {kWeather, kWeatherMode, kFogStrength};
+const s32 kNumWeatherSettings = sizeof(kWeatherSettings) / sizeof(kWeatherSettings[0]);
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
@@ -141,7 +144,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
                                        L"KEEP BODIES", L"BIGGER POOLS", L"LONGER BLOOD", L"FOOTPRINTS",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
-                                       L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD"};
+                                       L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
+                                       L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
 const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE"};
@@ -173,6 +178,9 @@ const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): FOOTPRINTS' modes
 const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's modes and FOG STRENGTH's steps
+const wchar_t* const kWeatherModes[] = {L"ALWAYS", L"RANDOM", L"NIGHT"};
+const wchar_t* const kFogStrengths[] = {L"LIGHT", L"MEDIUM", L"THICK"};
 const s32 kNumCarCameras = sizeof(kCarCameras) / sizeof(kCarCameras[0]);
 // In the order of port_aspect_ratio's values (video_port.cpp's FitAspect).
 const wchar_t* const kAspectRatios[] = {L"AUTO", L"4:3", L"16:10", L"16:9", L"21:9"};
@@ -290,6 +298,35 @@ const Translation kTranslations[] = {
       L"IM AUTO SCHAUT DIE 3D-ANSICHT MIT DEM TEMPO VORAUS",
       L"IN AUTO LA VISTA 3D GUARDA AVANTI ALL'AUTO QUANDO VA PIÙ VELOCE",
       L"EN COCHE LA VISTA 3D MIRA DELANTE DEL COCHE CUANDO ACELERA"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's texts
+    {L"WEATHER", NULL, "r2_373", {L"MÉTÉO", L"WETTER", L"METEO", L"TIEMPO"}},
+    {L"WEATHER MODE", NULL, "r2_374", {L"MODE MÉTÉO", L"WETTERMODUS", L"MODO METEO", L"MODO DEL TIEMPO"}},
+    {L"FOG STRENGTH", NULL, "r2_375", {L"ÉPAISSEUR DU BROUILLARD", L"NEBELSTÄRKE", L"INTENSITÀ DELLA NEBBIA", L"INTENSIDAD DE LA NIEBLA"}},
+    {L"ALWAYS", NULL, "r2_376", {L"TOUJOURS", L"IMMER", L"SEMPRE", L"SIEMPRE"}},
+    {L"RANDOM", NULL, "r2_377", {L"ALÉATOIRE", L"ZUFÄLLIG", L"CASUALE", L"ALEATORIO"}},
+    {L"NIGHT", NULL, "r2_378", {L"NUIT", L"NACHT", L"NOTTE", L"NOCHE"}},
+    {L"LIGHT", NULL, "r2_379", {L"LÉGER", L"LEICHT", L"LEGGERA", L"LIGERA"}},
+    {L"MEDIUM", NULL, "r2_380", {L"MOYEN", L"MITTEL", L"MEDIA", L"MEDIA"}},
+    {L"THICK", NULL, "r2_381", {L"ÉPAIS", L"DICK", L"FITTA", L"ESPESA"}},
+    {L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS", NULL, "r2_382",
+     {L"BROUILLARD FAIT DES NUAGES DU JEU, DANS LES DEUX VUES", L"NEBEL AUS DEN WOLKENSPRITES DES SPIELS, IN BEIDEN ANSICHTEN",
+      L"NEBBIA FATTA CON LE NUVOLE DEL GIOCO, IN ENTRAMBE LE VISTE", L"NIEBLA HECHA DE LAS NUBES DEL JUEGO, EN AMBAS VISTAS"}},
+    {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH", NULL, "r2_383",
+     {L"BROUILLARD EN PERMANENCE, AUTOUR DE L'ÉPAISSEUR CHOISIE", L"IMMER NEBEL, SCHWANKEND UM DIE NEBELSTÄRKE",
+      L"NEBBIA SEMPRE, INTORNO ALL'INTENSITÀ SCELTA", L"NIEBLA SIEMPRE, ALREDEDOR DE LA INTENSIDAD"}},
+    {L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN", NULL, "r2_384",
+     {L"LE BROUILLARD SE FORME ET SE LÈVE SEUL, SURTOUT LA NUIT, PARFOIS UNE BANDE ARRIVE",
+      L"NEBEL BILDET UND LICHTET SICH VON SELBST, MEIST NACHTS, MANCHMAL ZIEHT EINE BANK AUF",
+      L"LA NEBBIA SI FORMA E SI ALZA DA SOLA, SOPRATTUTTO DI NOTTE, A VOLTE ARRIVA UNA BANCA",
+      L"LA NIEBLA SE FORMA Y SE LEVANTA SOLA, SOBRE TODO DE NOCHE, A VECES LLEGA UNA BANCA"}},
+    {L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY", NULL, "r2_385",
+     {L"BROUILLARD LA NUIT ET À L'AUBE, DÉGAGÉ LE JOUR", L"NEBEL NACHTS UND IM SONNENAUFGANG, KLAR AM TAG",
+      L"NEBBIA DI NOTTE E ALL'ALBA, SERENO DI GIORNO", L"NIEBLA DE NOCHE Y AL AMANECER, DESPEJADO DE DÍA"}},
+    {L"THIN HAZE", NULL, "r2_386", {L"BRUME LÉGÈRE", L"DÜNSTER DUNST", L"FOSCHIA LEGGERA", L"NEBLINA LIGERA"}},
+    {L"A CLEAR FOG", NULL, "r2_387", {L"UN BROUILLARD NET", L"EIN KLARER NEBEL", L"UNA NEBBIA CHIARA", L"UNA NIEBLA CLARA"}},
+    {L"THICK FOG, THE STREETS FADE", NULL, "r2_388",
+     {L"BROUILLARD ÉPAIS, LES RUES S'EFFACENT", L"DICHTER NEBEL, DIE STRASSEN VERSCHWIMMEN",
+      L"NEBBIA FITTA, LE STRADE SVANISCONO", L"NIEBLA ESPESA, LAS CALLES SE DIFUMINAN"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -876,6 +913,13 @@ const char* ScreenName(Id id)
             return "port_cam_speed_distance";
         case kLookAhead:
             return "port_cam_look_ahead";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
+        case kWeather:
+            return "port_weather";
+        case kWeatherMode:
+            return "port_weather_mode";
+        case kFogStrength:
+            return "port_fog_strength";
         default:
             return "car_headlights";
     }
@@ -942,6 +986,15 @@ s32 ScreenDefault(Id id)
     if (id == kCamDistance)
     {
         return 100;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: by itself when on, MEDIUM fog
+    if (id == kWeatherMode)
+    {
+        return 1;
+    }
+    if (id == kFogStrength)
+    {
+        return 1;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's RENDERER: OPENGL (the restored classic back-end)
     if (id == kRenderer3D)
@@ -1716,6 +1769,22 @@ bool LookAhead()
     return Screen(kLookAhead) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
+bool Weather()
+{
+    return Screen(kWeather) != 0;
+}
+
+s32 WeatherMode()
+{
+    return Clamp(Screen(kWeatherMode), 0, 2);
+}
+
+s32 FogStrength()
+{
+    return Clamp(Screen(kFogStrength), 0, 2);
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1765,6 +1834,21 @@ const wchar_t* Help(Id id)
             return L"HOLD SPRINT TO RUN FASTER UNTIL THE STAMINA BAR RUNS OUT";
         case kJumpAssist:
             return L"EVERY JUMP GOES A LITTLE FURTHER";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
+        case kWeather:
+            return L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS";
+        case kWeatherMode:
+        {
+            static const wchar_t* const kHelp[] = {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH",
+                                                   L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN",
+                                                   L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY"};
+            return kHelp[WeatherMode()];
+        }
+        case kFogStrength:
+        {
+            static const wchar_t* const kHelp[] = {L"THIN HAZE", L"A CLEAR FOG", L"THICK FOG, THE STREETS FADE"};
+            return kHelp[FogStrength()];
+        }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
         case kCamDistance:
             return L"THE 3D VIEW'S DISTANCE FROM THE CHARACTER, IN PERCENT";
@@ -2154,6 +2238,13 @@ void Value(Id id, wchar_t* pOut)
         case kCamDistance:
             swprintf(pOut, L"%d%%", CameraDistance());
             break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
+        case kWeatherMode:
+            Format(pOut, kValueLength, L"%ls", Translate(kWeatherModes[WeatherMode()]));
+            break;
+        case kFogStrength:
+            Format(pOut, kValueLength, L"%ls", Translate(kFogStrengths[FogStrength()]));
+            break;
         case kFootprints:
             Format(pOut, kValueLength, L"%ls", Translate(kFootprintModes[Footprints()]));
             break;
@@ -2354,9 +2445,10 @@ void Change(Id id, s32 delta)
         case kJumpAssist:
         case kKeepBodies:
         case kLongBlood:
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D camera's DISTANCE AT SPEED and LOOK AHEAD, WEATHER on/off
         case kSpeedDistance:
         case kLookAhead:
+        case kWeather:
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
@@ -2452,6 +2544,13 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE (percent)
         case kCamDistance:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(CameraDistance() + delta, 60, 200));
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's mode and FOG STRENGTH
+        case kWeatherMode:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(WeatherMode() + delta, 3));
+            break;
+        case kFogStrength:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(FogStrength() + delta, 3));
             break;
         case kFootprints:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Footprints() + delta, 4));

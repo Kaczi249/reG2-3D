@@ -5,6 +5,8 @@
 // ambient occlusion, FIRE SMOKE, GUN EFFECTS and BLOOD EFFECTS.
 #include "../port/src/blood_effects.hpp"
 #include "../port/src/fire_smoke.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog in the top-down view (port/src/weather.cpp)
+#include "../port/src/weather.hpp"
 #include "../port/src/gun_fx.hpp"
 #include "../port/src/frame_loop.hpp"
 #include "../port/src/lights.hpp"
@@ -3798,5 +3800,7 @@ void MapRenderer::Draw()
     gSpriteRenderer->Draw(7);    // draw all sprites on the highest layer
 #if defined(GTA2_PORT)
     PortFireSmoke::DrawLayer(7);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's veil and wisps over the map, under the HUD
+    PortWeather::DrawTopDown();
 #endif
 }

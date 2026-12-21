@@ -83,6 +83,10 @@ enum Id
     kCamDistance,
     kSpeedDistance,
     kLookAhead,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: fog made of the game's own cloud sprites (port/src/weather.cpp)
+    kWeather,
+    kWeatherMode,
+    kFogStrength,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -104,6 +108,9 @@ enum Id
 // The settings of each options page, in their order, with their group titles.
 extern const Id kGameSettings[];
 extern const s32 kNumGameSettings;
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page (port/src/weather.cpp)
+extern const Id kWeatherSettings[];
+extern const s32 kNumWeatherSettings;
 extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;
 extern const Id kDisplaySettings[];
@@ -208,6 +215,11 @@ s32 Footprints();
 s32 CameraDistance();
 bool SpeedDistance();
 bool LookAhead();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER (weather.hpp): fog on or off, its mode (0 ALWAYS, 1 RANDOM,
+// 2 NIGHT) and FOG STRENGTH (0 LIGHT, 1 MEDIUM, 2 THICK).
+bool Weather();
+s32 WeatherMode();
+s32 FogStrength();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

@@ -13,6 +13,8 @@
 #include "../../port/src/gore.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CAMERA DISTANCE, DISTANCE AT SPEED and LOOK AHEAD (port/src/cameraextras.cpp)
 #include "../../port/src/cameraextras.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps in the 3D view (port/src/weather.cpp)
+#include "../../port/src/weather.hpp"
 #include "lighting3d.hpp"
 #include "options3d.hpp"
 
@@ -7836,6 +7838,8 @@ void PresentTpp()
     }
     PortPass3D::SetCamera(camera);
     ResolveAimedCar(camera);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's fog wisps around the view and the pass's fog from the weather
+    PortWeather::Add3D(&camera.mEye.mX, &camera.mFwd.mX, &focus.mX);
     // The game draws the sprites only inside its own view; the 3D view sees much further, so a street lamp's post and
     // glow turned up only when the sprite layer reached them — the "lights pop in" of a night street. Objects the game
     // has already shaped are drawn here as their own sprite billboards within reach. Nothing is allocated for them:

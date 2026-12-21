@@ -89,6 +89,8 @@ struct WeatherState
 
 // `name` is clear, overcast, fog or rain; unrecognised names leave the weather alone.
 void SetWeather(const char* name);
+// The fog's multiplier on the preset's own density (port/src/weather.cpp's FOG STRENGTH): 1 is the preset.
+void SetFogScale(float scale);
 // Blends towards the preset that is due, and towards the next one when the automatic cycle asks for it.
 void UpdateWeather(float seconds);
 WeatherState GetWeather();

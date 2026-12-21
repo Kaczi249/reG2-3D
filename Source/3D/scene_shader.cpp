@@ -21,7 +21,7 @@ namespace PortScene
 //   SceneLightContribution  nothing — every number is an argument
 //   SceneSpecular          uEye (the eye position) and the sun's own uniforms uSunDir / uSunColour
 //   SceneWater             uEye, uSkyColour, uSunDir
-//   SceneFog               uEye, uSkyColour, uFogDensity
+//   SceneFog               uEye, uSkyColour, uFogDensity, uSunDir, uSunColour, uSunStrength, uModern, uCloudTime
 const char* kCoreGlsl = PortShaderText::kCore;
 
 const char* CoreGlsl()

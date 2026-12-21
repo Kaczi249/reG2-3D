@@ -14872,3 +14872,62 @@ car_059 72, car_041 71, car_019 61, car_011 58; 25 cars at zero. `carcheck.py` 8
 Next (noted while tracing): the Bug's remaining `car_paint/car_trim` 70 is the arch liner drum crossing the *fender*
 loft — `loft_dome`'s arch cut still drops whole faces instead of clipping them to the circle the way `loft()` does,
 so the fender's staircase edge reaches inside the drum's radius.
+
+## Turn 442 — WEATHER: fog made of the game's own cloud sprites in both views, and a volumetric 3D fog
+
+The user: "okej, kontynuuj" (`PLAN-GTA2-RECOMPILED.md` P1.5), then after a first look: the top-down fog looked
+awful and the 3D one was better but wanted a real volumetric fog.
+
+New module `port/src/weather.{hpp,cpp}` (nothing of the game's code touched beyond four marked hooks):
+
+- **State machine** (the rat port's `gta2_weather.c`): density 0..3, modes OFF / ALWAYS / RANDOM / NIGHT (NIGHT only
+  with the day-night cycle), FOG STRENGTH LIGHT / MEDIUM / THICK (1..3), own xorshift RNG, time on
+  `PortFrameLoop::WorldSeconds()` so a paused game holds the fog still; RANDOM rolls the sky by phase (day, sunset,
+  night, sunrise; 40 % of a start in fog), ALWAYS wanders around the strength.
+- **Top-down fog** (`PortWeather::DrawTopDown`, called at the end of `MapRenderer::Draw` under the HUD): the .sty's
+  cloud frames 438–445, 319–320, 410–411 (`code_obj2_8`, base `mDef112BaseSpriteIdx`) are loaded once per style into
+  one 512×512 RGBA atlas (4×4 cells of 128 px: the frame bilinear-fitted into a cell with a 24 px border, alpha = the
+  pixel's brightness, two box blurs of radius 8, a rim window to 14 px, the last cell an opaque white patch for the
+  veil) and drawn with `port_DrawMinimap`'s last texture slot (63; the minimap uses 0..53) — the port's own alpha
+  quad path, updated only when the atlas' FNV version changes. Wisps drift on the wind (0.18–0.36 cells/s), fade in
+  and out over 20–50 s, live at 0.3–3.5 cells above the street and are projected with the game's own top-down
+  camera (`w = 1/(camZ + 8 - z)`), so the higher ones move faster across the screen; a veil quad covers the frame.
+  Count 20/36/60, veil 0.035/0.075/0.14, wisp alpha 0.28/0.40/0.52 for LIGHT/MEDIUM/THICK, fog colour
+  `(0.80,0.84,0.86) × (0.18 + 0.82 × ambient)` from `PortDayNight::Lighting()` (dark at night).
+- **3D volumetric fog**: `SceneFog` (`Source/3D/shader/core.glsl`, the shared core of both views and both backends)
+  is no longer a distance ramp. Its optical depth is the closed-form integral of `uFogDensity` as a uniform haze
+  (`1 − kFogShare` = 0.45) plus a ground layer exp(−0.55·(z − 2)) (kFogShare 0.55, base the street at z = 2), so
+  fog is thicker low down and the ray's mean density is the analytic mean of that curve; drifting banks (two octaves
+  of a cheap 3D value noise on the ray's midpoint, wind on `uCloudTime`) thicken and thin it once the density is
+  fog-like (`thick = clamp(uFogDensity·50, 0, 1)`); the sun scatters into it — a forward lobe
+  `0.55·cos^6 + 1.05·cos^40` in the view-sun angle × `uSunStrength` × `uModern` — so the haze glows toward the sun
+  and a street's far end fades into lit air. Everything is proportional to `uFogDensity`, and the top-down view
+  passes 0 there, so its colours are unchanged. No new uniform: it reuses the ones the core already has (GL plain
+  uniforms and the Vulkan `WorldFrame` macros), so `vulkan3d/{world,model,sprite}.frag.glsl` compile unchanged
+  (checked with `glslc`).
+- **Coupling to the pass**: `PortPass3D::SetFogScale(scale)` (new, `pass3d.{hpp,cpp}`) multiplies the preset's fog
+  (`pRows[7][3]` for Vulkan, `uFogDensity` for GL); `PortWeather::Add3D` (called in `PresentTpp` after
+  `ResolveAimedCar`) picks the `fog` preset from density ≥ 1.7, `overcast` below, and scales its fog by
+  `clamp(density/2, 0.35, 1.9)` (LIGHT ≈ 0.5, MEDIUM 1, THICK 1.5); weather off sets `clear` and scale 1 once. It also
+  feeds the same wisps into `PortModels3DDraw::AddEffect` (slot 0 smoke billboards, 2.2× the top-down size, alpha
+  ×0.40, ±20 cells around the focus) — the moving volumes the shader's analytic fog cannot produce. Skipped when
+  `REG2_3D_WEATHER` fixes the sky itself.
+- **Settings**: a new **WEATHER** page in OPTIONS (the DISPLAY page was at the 24-item cap): WEATHER (off by
+  default), WEATHER MODE ALWAYS / RANDOM (default) / NIGHT, FOG STRENGTH LIGHT / MEDIUM (default) / THICK; registry
+  `port_weather`, `port_weather_mode`, `port_fog_strength`; translations r2_373..r2_388; the page fits above the tab
+  grid and its help starts under the whole BACK line (`mUnderPage = y + step + helpGap` on a pause options page —
+  the help used to be drawn over BACK on the new page).
+- **Test switches**: `REG2_3D_FOG=0..3` fixes the density, `REG2_3D_WEATHERDBG=1` logs the mode/strength and the 3D
+  preset/scale.
+
+**Measured** (hidden run `/tmp/reg2_sa`, 2560×1440, 144 fps bound in both views with THICK fog on — no frame cost):
+`REG2_3D_FOG=3` → top-down: soft drifting patches over the street, the level still readable; TPP: the far
+buildings fade into a brighter, ground-heavy haze (the far building's mean pixel: 102 under the old distance ramp
+at preset fog 0.02, 65 under the new height-layer fog at 0.03 — the wall stands above the layer's base while the
+street-level haze carries the fade). `port_weather=1`,
+`port_weather_mode=0` (ALWAYS), `port_fog_strength=2` (THICK) in the registry drives the same fog with the env
+unset; `FOG STRENGTH` row changes to `THICK` and its help; `WEATHER ON` persists to the registry.
+
+Not done from P1.5: no per-phase toggles for RANDOM, no fog pushed by blasts/fires (that is P1.6), no rain or snow.
+The first version drew the cloud sprites raw through `pgbh_DrawQuad` — their own palettes came out orange-red with
+hard polygon edges, which is what the user saw; the atlas replaced it the same turn.

@@ -95,6 +95,31 @@ games) is shown disabled. Existing options pages, including `SHADERS` and `3D VI
 
 The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
 
+
+### Loading screen (turn 442, `PLAN-GTA2-FRONTEND-FIX.md` P1.3)
+
+`port/src/loading.{hpp,cpp}`: the PlayStation release's loading pictures drawn with a progress bar, as in
+`gta2-frontend-fix`. The pictures are the four 640×480 16-bit TGAs of the original game's PlayStation data,
+`data\frontend\Load00.tga` … `Load03.tga` (the plugin's release installs the same four files); **the repository ships
+none** — they are read from the game's `data\frontend` folder (with the files absent the code logs
+`Loading: no data\frontend\Load00..03.tga ...` once and the original loading page with its "loading" text stays).
+One picture is picked per boot (`SDL_GetTicks() / 101 % 4`), the same for the frontend page and for the level boot
+that follows; it is drawn at its 4:3 size, centred with black bars on a wider frame, with a dark band under the bar
+and a white-framed bar filled amber → red up to the progress. `LOADING` and the percentage sit above the bar in the
+frontend fonts while the frontend's 14-font style is loaded, and in the level's message font (`gStyleMessageFont`)
+once the level's 7-font style is in (the frontend font ids would draw garbled tiles there); in a `skip_frontend`
+run there are no font tables and the picture and the bar stay alone.
+Hooks: `Frontend::DrawLoading` draws the page inside the frontend's scene (`DrawPage`, false when there is no
+picture); `InitializeGame` runs `Begin` (first frame), `Progress` 35 % after `LoadGameFiles`, 68 % after `BootGame`,
+78 % before the frame loop, and `Finish` eases the bar to 100 % with a 900 ms hold when the level was started from
+the frontend (no hold in a `skip_frontend` run; `REG2_3D_LOADINGHOLD=<ms>` overrides it). Each boot frame is drawn
+and flipped like the frontend's own; `TopDownLighting` stays out of them while `PortLoading::Active()` (its level
+bake crashed when called from the frame between `BootGame` and the first game frame). `kNumPictures` is 13:
+`port_DrawPicture` slots 9..12 belong to the four loading pictures.
+
+`data\GTAudio\m.wav` (the console's main-menu track) is played by the game itself when it is present: the frontend
+opens `d.wav` on first entry and `m.wav` on returning from a game, falling back to `d.wav` when it is missing.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world
@@ -1821,6 +1846,8 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_HOUR`, `REG2_3D_YAW`, `REG2_3D_PITCH`, `REG2_3D_CAMDIST` | time of day and camera, for tests without a mouse |
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|auto` | weather: sun, fog, sky (auto switches every 3 min) |
+| `REG2_3D_FOG=0..3` | test: fixes the WEATHER's fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port |
+| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength and, in 3D, the weather preset and fog scale it set |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -3824,26 +3851,70 @@ view on and off in network games and replays:
 
 The classic top-down view keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CAR CAMERA).
 
-## Watching the source port's repo (`tools/repo/rat_watch.py`)
+### WEATHER: fog from the game's own cloud sprites, in both views (turn 442, `PLAN-GTA2-RECOMPILED.md` P1.5)
 
-What of `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` the fork ports lives in
-[`PLAN-GTA2-RECOMPILED.md`](./PLAN-GTA2-RECOMPILED.md); `tools/repo/rat_watch.py` tells whether that repo changed
-something in the fragments we use since the commit last reviewed (kept in `tools/repo/rat_watch.state`, currently
-`994aeb2063`, 2026-12-18):
+New module `port/src/weather.{hpp,cpp}` and a **WEATHER** page of OPTIONS (its own page — DISPLAY was at the 24-row
+cap):
+
+- **WEATHER** (`port_weather`, default OFF, network games off): the fog runs at all.
+- **WEATHER MODE** (`port_weather_mode`): ALWAYS (the density wanders around FOG STRENGTH), RANDOM (default: the sky
+  rolls by the day-night phase, 40 % of a start in fog), NIGHT (with the day-night cycle only).
+- **FOG STRENGTH** (`port_fog_strength`): LIGHT / MEDIUM (default) / THICK — the density 1..3, and in 3D the scale
+  of the pass's fog (0.5 / 1.0 / 1.5).
+
+The rat port's state machine (`gta2_weather.c`): density 0..3 moving to a target at a rate, own xorshift RNG, time on
+the game's world clock (`PortFrameLoop::WorldSeconds()`), so a paused game holds the fog still. Purely visual, no
+effect on the simulation.
+
+- **Top-down** (`PortWeather::DrawTopDown`, end of `MapRenderer::Draw`, under the HUD): the .sty's cloud and dust
+  frames 438–445, 319–320, 410–411 of `code_obj2_8` (base `mDef112BaseSpriteIdx`) loaded once per style into a 512²
+  RGBA atlas — each frame fitted into a 128 px cell with a border, alpha = brightness, two box blurs, a rim window —
+  plus one opaque white cell for the veil. Drawn with `port_DrawMinimap`'s last texture slot (63, the minimap uses
+  0..53), uploaded only when the atlas' version changes. Wisps (20 / 36 / 60 for LIGHT..THICK) drift on the wind,
+  fade in and out over 20–50 s and sit 0.3–3.5 cells above the street, projected with the game's own top-down
+  camera (the higher ones move faster across the screen); a veil quad (alpha 0.035 / 0.075 / 0.14) covers the frame.
+  Colour `(0.80, 0.84, 0.86) × (0.18 + 0.82 × ambient)` from `PortDayNight::Lighting()` — dark at night.
+- **3D** (`SceneFog` in `Source/3D/shader/core.glsl`, the shared core of both views and both backends): a volume,
+  not a distance ramp — the optical depth is the closed-form integral of `uFogDensity` as a uniform haze plus a
+  ground layer exp(−0.55·(z − 2)) (55 % of the density; the street at z = 2), drifting banks (two octaves of a 3D
+  value noise on the ray's midpoint, wind on the cloud clock) once the density is fog-like, and the sun's forward
+  scattering (0.55·cos⁶ + 1.05·cos⁴⁰ of the view-sun angle × `uSunStrength` × `uModern`). No new uniform: the
+  Vulkan `WorldFrame` rows and the GL plain uniforms already carry everything used.
+- **Coupling** (`PortWeather::Add3D` in `PresentTpp`): the pass's preset follows the weather (`fog` from density
+  ≥ 1.7, `overcast` below, `clear` when it stops) and `PortPass3D::SetFogScale` scales that preset's fog density
+  with FOG STRENGTH; the same wisps also draw as soft billboards around the view (`PortModels3DDraw::AddEffect`, slot
+  0, 2.2× the top-down size, alpha ×0.4, ±20 cells) for the moving volumes the shader cannot make. `REG2_3D_WEATHER`
+  still overrides the sky and the weather passes then leave it alone.
+- **Test switches**: `REG2_3D_FOG=0..3` fixes the density, `REG2_3D_WEATHERDBG=1` logs the mode/strength and the 3D
+  preset and scale.
+
+## Watching the upstream repos (`tools/repo/rat_watch.py`)
+
+What the fork takes from `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` and `gennariarmando/gta2-frontend-fix`
+lives in [`PLAN-GTA2-RECOMPILED.md`](./PLAN-GTA2-RECOMPILED.md) and
+[`PLAN-GTA2-FRONTEND-FIX.md`](./PLAN-GTA2-FRONTEND-FIX.md); `tools/repo/rat_watch.py` watches both repos for
+changes in the fragments we use since the commits last reviewed, kept in `tools/repo/rat_watch.state` (rat, currently
+`994aeb2063`, 2026-12-18) and `tools/repo/frontendfix_watch.state` (frontend-fix, currently `aad146acf5`,
+2023-03-21):
 
 ```
-python3 tools/repo/rat_watch.py            # commits since the state touching our fragments (keyword-filtered hunks)
-python3 tools/repo/rat_watch.py --check    # exit 1 when something relevant changed (the per-turn check)
-python3 tools/repo/rat_watch.py --update   # mark the remote head as reviewed
-python3 tools/repo/rat_watch.py --list     # the watch table: fragment, rat file, our file, keywords
-python3 tools/repo/rat_watch.py --plan     # also the files of the not-yet-ported items (P1.5, P1.6, P2.x)
-python3 tools/repo/rat_watch.py --clone /path/to/a/rat/clone   # git instead of the GitHub API (offline)
+python3 tools/repo/rat_watch.py                          # both repos, commits since the state touching our fragments
+python3 tools/repo/rat_watch.py --source rat             # only the rat repo; --source frontend-fix for the plugin
+python3 tools/repo/rat_watch.py --check                  # exit 1 when something relevant changed (the per-turn check)
+python3 tools/repo/rat_watch.py --update                 # mark the remote head(s) as reviewed
+python3 tools/repo/rat_watch.py --list                   # the watch tables: fragment, source file, our file, keywords
+python3 tools/repo/rat_watch.py --plan                   # also the rat files of the not-yet-ported items (P1.5, ...)
+python3 tools/repo/rat_watch.py --source rat --clone /path/to/a/clone   # git instead of the GitHub API (offline)
 ```
 
-The watch table (`PORTS`) names, per rat file, the fragment, our file that implements it and the keywords a hunk's
+The rat table (`PORTS`) names, per rat file, the fragment, our file that implements it and the keywords a hunk's
 changed line must contain to be reported (SPRINT/JUMP ASSIST → `gta2_state.c` → `playextras.cpp`; SAVE ANYWHERE →
 `gta2_saveany.c` → `saveany.cpp`; GORE → `gta2_gameplay.c` → `gore.cpp`; blood tracks → `gta2_bloodtracks.c`;
 FOOTPRINTS → `gta2_footprints.c`; camera extras → `gta2_manual.c` → `cameraextras.cpp`; the option names/defaults in
 `gta2_options.*` and labels in `gta2_menu.c`; the reference docs `docs/re/save_anywhere.md`,
-`docs/re/camera_distance.md`, `docs/re/enhancements.md`, `docs/stick_feel.md`). New files added in the rat repo are
+`docs/re/camera_distance.md`, `docs/re/enhancements.md`, `docs/stick_feel.md`). The frontend-fix table
+(`FRONTEND_FIX_PORTS`) watches **only what we actually took from that plugin**: its `source/Main.cpp` hunks for the
+menu style details (P2.1 — `DrawSlider` 32-segment level meter → `menu.cpp`; the capture scan / selection pulse →
+`menu.cpp`, `pause_menu_gta2.cpp`) and for the loading screen (P1.3 — `DrawLoadingBar` / the loading picture →
+`loading.cpp`); its other features are not watched and it has no `--plan` list. New files added in either repo are
 listed too, since a fragment could be moved into one. `GITHUB_TOKEN` raises the anonymous API's rate limit.
