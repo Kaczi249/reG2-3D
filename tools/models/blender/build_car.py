@@ -516,7 +516,7 @@ def interior_half(half, z0, z1):
     return max(0.02, half)
 
 
-def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=None):
+def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=None, bottom_at=None):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
     open door would otherwise look straight through the vehicle; this shell sits inside the body and its outer walls
     are what is seen through the opening. `half_at(z)` is the body's own half width there (its plan with the
@@ -540,8 +540,13 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
     # of a rounded flank near the sill, where the section is narrower than its plan width — the Train's door
     # interior cut its own door paint just above the floor (paint_door/trim, turn 447). With it the walls lean in
     # with the flank: `hb` is the bottom width and `ht` the top, and the floor and ceiling take their own.
+    # `bottom_at(z)`: the body's own underside at z. The interior's floor stands on the body's floor, not below it:
+    # a cab-box door whose span lies over the front wheel arch has the loft's floor lifted to the arch circle
+    # there, and a shell run down to the sill cut that lifted floor (paint/trim on the Tow Truck and the pickup,
+    # turn 452).
+    yb_list = [max(y0, bottom_at(z)) for z in zs] if bottom_at is not None else [y0] * len(zs)
     if width_at is not None:
-        hb_list = [max(0.02, min(half, width_at(z, y0) * 0.97)) for z in zs]
+        hb_list = [max(0.02, min(half, width_at(z, yb_list[k]) * 0.97)) for k, z in enumerate(zs)]
         ht_list = [max(0.02, min(half, width_at(z, y1) * 0.97)) for z in zs]
     else:
         hb_list, ht_list = hs, hs
@@ -549,15 +554,16 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=No
         za, zb = zs[k], zs[k + 1]
         ba, bb = hb_list[k], hb_list[k + 1]
         ta, tb = ht_list[k], ht_list[k + 1]
+        ya, yb = yb_list[k], yb_list[k + 1]
         for side in (-1.0, 1.0):
-            quad((side * ba, y0, za), (side * bb, y0, zb), (side * tb, y1, zb), (side * ta, y1, za),
+            quad((side * ba, ya, za), (side * bb, yb, zb), (side * tb, y1, zb), (side * ta, y1, za),
                  material, (side, 0.0, 0.0))
         quad((-ta, y1, za), (ta, y1, za), (tb, y1, zb), (-tb, y1, zb), material, (0.0, 1.0, 0.0))
-        quad((-ba, y0, za), (ba, y0, za), (bb, y0, zb), (-bb, y0, zb), material, (0.0, -1.0, 0.0))
-    quad((-hb_list[0], y0, z0), (hb_list[0], y0, z0), (ht_list[0], y1, z0), (-ht_list[0], y1, z0), material,
-         (0.0, 0.0, -1.0))
-    quad((-hb_list[-1], y0, z1), (hb_list[-1], y0, z1), (ht_list[-1], y1, z1), (-ht_list[-1], y1, z1), material,
-         (0.0, 0.0, 1.0))
+        quad((-ba, ya, za), (ba, ya, za), (bb, yb, zb), (-bb, yb, zb), material, (0.0, -1.0, 0.0))
+    quad((-hb_list[0], yb_list[0], z0), (hb_list[0], yb_list[0], z0), (ht_list[0], y1, z0),
+         (-ht_list[0], y1, z0), material, (0.0, 0.0, -1.0))
+    quad((-hb_list[-1], yb_list[-1], z1), (hb_list[-1], yb_list[-1], z1), (ht_list[-1], y1, z1),
+         (-ht_list[-1], y1, z1), material, (0.0, 0.0, 1.0))
 
 
 def with_stations(stations, extra_z):
@@ -2467,6 +2473,13 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, surface=N
 
     def measured_lamp(rec, material, half_override):
         profile = rec.get("profile") or []
+        if material == LAMP_REAR and deck_glass_edge is not None and len(profile) >= 2:
+            rows = [float(e[0]) for e in profile if len(e) >= 3]
+            if rows and -length * 0.5 + min(rows) * length < deck_glass_edge:
+                # A measured tail-lamp blob inside the rear-wedge pane is the art's bright spot on the glass: the
+                # pane stands 2.2 mm over the deck and the lamp laid on the deck cut it (car_glass/car_lamp_rear on
+                # the Romero, turn 452).
+                return False
         if rear_plate_z is not None and material == LAMP_REAR:
             # A one-box tail is an upright face, not a deck: a contour laid in the sprite's plan is a flat slab
             # that runs from the middle of the body out past the tail, through the tail cap, the door pieces and
@@ -2896,17 +2909,47 @@ def add_measured_details(roof_height):
     panel_surface = dome_surface if kind == "beetle" else deck_surface
     panel_half = dome_half_at_height if kind == "beetle" else None
 
-    def profile_bbox(prof):
-        zs = [float(r[0]) for r in prof if len(r) >= 3]
-        xs = [float(v) for r in prof if len(r) >= 3 for v in (r[1], r[2])]
-        return (min(zs), max(zs), min(xs), max(xs)) if zs and xs else None
+    def profile_bbox(prof, half_at):
+        """The contour's own box in the model's coordinates (z0, z1, x0, x1): the rows mapped the way
+        add_contour_part maps them — z along the body and x clamped to the half width that part is built at. A box
+        in the sprite's normalised profile space is not the one the geometry occupies: the half width tapers along
+        the body and the lamps use the end's own half width, so two outlines that overlap in the model could read as
+        disjoint in the profile (the A-Type's boot ornament against its tail lamp, turn 452)."""
+        zs = []
+        xs = []
+        for row in prof or ():
+            if len(row) < 3:
+                continue
+            z = -length * 0.5 + clamp(float(row[0]), 0.0, 1.0) * length
+            zs.append(z)
+            hf = half_at(z)
+            xs.append(clamp(float(row[1]), -1.0, 1.0) * hf)
+            xs.append(clamp(float(row[2]), -1.0, 1.0) * hf)
+        if not zs:
+            return None
+        return (min(zs), max(zs), min(xs), max(xs))
 
-    front_lamp_boxes = []
-    for lamp in (PART_INFO.get("lamps") or []):
-        if lamp.get("front") and len(lamp.get("profile") or []) >= 2:
-            bb = profile_bbox(lamp["profile"])
-            if bb is not None:
-                front_lamp_boxes.append(bb)
+    def boxes_overlap(bb, lb, pad=0.002):
+        return not (bb[1] + pad < lb[0] or lb[1] + pad < bb[0] or bb[3] + pad < lb[2] or lb[3] + pad < bb[2])
+
+    def lamp_boxes(front):
+        end_half = end_half_front if front else end_half_rear
+        boxes = []
+        for lamp in (PART_INFO.get("lamps") or []):
+            if bool(lamp.get("front")) == front and len(lamp.get("profile") or []) >= 2:
+                bb = profile_bbox(lamp["profile"], lambda _z: end_half * 0.95)
+                if bb is not None:
+                    # Each lamp box is listed on both sides: the part map reads a symmetric band's blobs off a
+                    # sprite lit from one side, so the ornament and the lamp it overlaps are often on opposite
+                    # sides of the centre line (the Romero's ornament at +0.143..+0.651 against the lamp at
+                    # -0.651..-0.556).
+                    boxes.append(bb)
+                    boxes.append((bb[0], bb[1], -bb[3], -bb[2]))
+        return boxes
+
+    rear_lamp_boxes = lamp_boxes(False)
+    front_lamp_boxes = lamp_boxes(True)
+    ornament_half = lambda z: max(0.018, half_width_at(z) * TUB_NARROW * 0.94)  # noqa: E731
     added = 0
     for rec in details:
         if added >= 6:
@@ -2917,13 +2960,16 @@ def add_measured_details(roof_height):
         if panel == "roof" and decorated_roof:
             continue
         if rec.get("kind") == "ornament":
-            if panel == "hood" and rec.get("x", 0.0) <= 0.0 and len(rec.get("profile") or []) >= 2:
+            if panel in ("hood", "trunk") and len(rec.get("profile") or []) >= 2:
                 # A hood ornament that lies over a measured front lamp (the art's bright headlamp band): the lamp
                 # is built as its own contour and the chrome band around it cut it (car_chrome/car_lamp,
-                # car_chrome/car_trim on the Beamer and the other cars with a headlamp band, turn 439).
-                bb = profile_bbox(rec["profile"])
-                if bb is not None and any(not (bb[1] < lb[0] or lb[1] < bb[0] or bb[3] < lb[2] or lb[2] < bb[2])
-                                          for lb in front_lamp_boxes):
+                # car_chrome/car_trim on the Beamer and the other cars with a headlamp band, turn 439). Both
+                # sides: the band's blobs and its ornaments are measured lopsidedly (turn 452). The boot's
+                # ornaments get the same test against the measured tail lamps, which are drawn on the same deck
+                # (car_chrome/car_lamp_rear on the Wellard, the GT-A1, the Jefferson and the A-Type, turn 452).
+                bb = profile_bbox(rec["profile"], ornament_half)
+                boxes = front_lamp_boxes if panel == "hood" else rear_lamp_boxes
+                if bb is not None and any(boxes_overlap(bb, lb) for lb in boxes):
                     continue
             if rec.get("x", 0.0) > 0.0:
                 # The part map lists both blobs of a symmetric ornament, and `add_contour_part_sym` mirrors a
@@ -2948,9 +2994,12 @@ def add_measured_details(roof_height):
             # `roof_height`, which is under the glass panes there, so it cut through them (car_chrome/
             # car_glass_door_2/3 on the Schmidt, turn 431).
             continue
-        if panel == "trunk" and kind == "tractor":
+        if panel == "trunk" and kind in ("tractor", "pickup", "tow"):
             # A tractor has no boot: the area behind the cab is the bare frame, and a measured boot ornament hung
-            # 14 cm above the fifth wheel in the air (turn 407).
+            # 14 cm above the fifth wheel in the air (turn 407). A pickup's or the tow truck's is an open bed, with
+            # no boot lid either: the art's bright blobs at the tail are the tailgate's own hinges and handle (built
+            # with the gate), and laid at the belt line as a trunk ornament they lay flat inside the bed and cut its
+            # inner side wall (car_chrome/car_trim on the U-Jerk Truck, turn 452).
             continue
         if panel == "trunk" and rec.get("kind") == "ornament" and deck_glass_edge is not None \
                 and len(rec.get("profile") or []) >= 2:
@@ -3140,7 +3189,7 @@ def rest_on_surface(points, radius, clear=0.0022, normal_hint=None):
             n = hint.copy()
         if n.length < 1e-3:
             n = Vector((0.0, 1.0, 0.0))
-        axis.append(p + n.normalized() * (clear + radius + 0.0006))
+        axis.append(p + n.normalized() * (clear + radius + 0.0016))
     return axis
 
 
@@ -3237,19 +3286,21 @@ def add_rocker_strip(flank, z0, z1, y, height, material=TRIM, offset=0.003, step
                      material, (side, 0.0, 0.0))
 
 
-def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004, zs=None):
+def add_arch_lips(flank, arches, width, material=PAINT, segments=12, offset=0.004, zs=None, flank_plain=None):
     """A flared fender lip around each wheel opening: a dark inner edge and a body-coloured flare standing proud
     of the flank (a slim 2-D strip read as trim, not as the fender the wheels sit under). `zs` adds the body's own
     wall stations inside the arch to the lip's columns: a wall that bends at those (the pickup's bed side) and a
-    lip sampled between them do not share an edge (turn 408)."""
+    lip sampled between them do not share an edge (turn 408). `flank_plain` is the same body read off the stations
+    without the arch-lifted bottoms: around the hole the loft's faces come from the unlifted ring sections, and a
+    lip laid on the lifted ones sat up to 6 mm inside the paint beside the arch (paint/trim, turn 452)."""
     if skipped("archlips"):
         return
     flare = max(0.007, width * 0.022)
     with forced_panel_uv():
-        arch_lip_faces(arches, flare, material, segments, offset, flank, zs=zs)
+        arch_lip_faces(arches, flare, material, segments, offset, flank, zs=zs, flank_plain=flank_plain)
 
 
-def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
+def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None, flank_plain=None):
     a_start, a_end = math.pi * 0.02, math.pi * 0.98
     z_lo, z_hi = stations_z[0], stations_z[-1]
     for az, ay, ar in arches:
@@ -3285,7 +3336,10 @@ def arch_lip_faces(arches, flare, material, segments, offset, flank, zs=None):
                     for radius, off in zip(radii, offs):
                         py = ay + math.sin(ang) * radius
                         pz = az + math.cos(ang) * radius
-                        col.append((side * (flank(pz, py) + off), py, pz))
+                        base_x = flank(pz, py)
+                        if flank_plain is not None:
+                            base_x = max(base_x, flank_plain(pz, py))
+                        col.append((side * (base_x + off), py, pz))
                     cols.append(col)
                 for row in range(2):
                     quad(cols[0][row], cols[1][row], cols[1][row + 1], cols[0][row + 1],
@@ -4012,7 +4066,7 @@ def build_beetle():
             return max(0.02, min(vals) * 0.94)
 
         door_interior(door_z0, door_z1, half_at(0.0) * 0.8, int_y0, int_y1, half_at=beetle_int_half)
-    add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74, arches)
+    add_floor_pan(max(smoothed) * body_scale, 0.80, 0.74, arches, flank=flank)
 
     # Fenders: a rounded mudguard over each wheel, standing out to the sprite's own silhouette. The front pair is
     # the longer one — a Beetle's front fender carries the headlight and runs to the bumper.
@@ -6080,7 +6134,7 @@ def build_onebox(bus_style=True):
     globals()["WHEEL_FLANK"] = flank
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
 
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches)
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.84, 0.78, arches, flank=flank)
     side_spans = [span for span in DOORS if span.get("side") and not span.get("rear")]
     if side_spans:
         sz0 = min(span["z0"] for span in side_spans)
@@ -6531,7 +6585,6 @@ def build_cabbox():
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = cargo_stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, cargo_scale, barrel=False)
-    add_floor_pan(max(smoothed) * TUB_NARROW, 0.78, 0.74, arches)
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.10)
@@ -6593,6 +6646,24 @@ def build_cabbox():
             values.append(loft_surface_half(cargo_used, cargo_sections, z, y))
         return max(values)
 
+    # The same body read off the stations before the wheel arches lifted their bottoms: the loft's faces around an
+    # arch opening come from the unlifted ring sections, so anything placed around the hole (the arch lip) has to
+    # follow them or it sits inside the paint (turn 452).
+    cab_plain_rings = [(r[0], r[1], r[2], r[3]) for r in cab_stations]
+    cab_plain_sections = [cab_section_of(r) for r in cab_plain_rings]
+    cargo_plain_rings = [(r[0], r[1], r[2], r[3]) for r in cargo_stations]
+    cargo_plain_sections = [cargo_section_of(r) for r in cargo_plain_rings]
+
+    def flank_plain(z, y):
+        values = [0.0]
+        if cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            values.append(loft_surface_half(cab_plain_rings, cab_plain_sections, z, y))
+        if kind == "pickup" and bed_z0 - 1e-4 <= z <= bed_z1 + 1e-4:
+            values.append(bed_wall_x(z))
+        elif cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            values.append(loft_surface_half(cargo_plain_rings, cargo_plain_sections, z, y))
+        return max(values)
+
     def body_wall_top(z):
         return loft_wall_top(cab_used, cab_sections, 0.92, z)
 
@@ -6601,6 +6672,22 @@ def build_cabbox():
 
     globals()["WHEEL_FLANK"] = flank
     globals()["WHEEL_RADIUS_SCALE"] = wheel_scale
+    # The floor pan is cut at the cab/cargo join (the two lofts' closed caps) and follows the flank at its own
+    # height: a pan run straight through the join crossed both caps (paint/trim on the Tow Truck, turn 452).
+    _pan_cuts = [(cab_end - 0.0005, cargo_start + 0.0005)]
+    for _az, _ay, _ar in arches:
+        _pan_cuts.append((_az - _ar - 0.022, _az + _ar + 0.022))
+    def _body_floor(z):
+        vals = []
+        if cab_used and cab_start - 1e-4 <= z <= cab_end + 1e-4:
+            vals.append(loft_bottom_at(cab_used, z))
+        if cargo_used and cargo_start - 1e-4 <= z <= cargo_end + 1e-4:
+            vals.append(loft_bottom_at(cargo_used, z))
+        return max(vals) if vals else 0.0
+
+    add_floor_pan(max(smoothed) * TUB_NARROW, 0.78, 0.74, arches, flank=flank, arch_cuts=_pan_cuts,
+                  bottom_at=_body_floor,
+                  breaks=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
 
     if side_doors:
         sz0 = min(span["z0"] for span in side_doors)
@@ -6610,7 +6697,8 @@ def build_cabbox():
         cab_int_top = min(cab_belt + (cab_win_top - cab_belt) * 0.6,
                           min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
         door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, half_at=cab_half_at,
-                      width_at=lambda z, y: loft_surface_half(cab_used, cab_sections, z, y))
+                      width_at=lambda z, y: loft_surface_half(cab_used, cab_sections, z, y),
+                      bottom_at=lambda z: loft_bottom_at(cab_used, z))
 
     if kind == "pickup":
         # The bed's sides, headboard and tailgate, standing on the lowered cargo box (its lid is the floor now), so
@@ -6741,10 +6829,10 @@ def build_cabbox():
     add_rocker_strip(flank, rocker_z0, rocker_z1, base + (cab_top - base) * 0.07,
                      max(0.012, (cab_top - base) * 0.045), bottom=body_wall_bottom,
                      zs=[r[0] for r in (cab_used or ())] + [r[0] for r in (cargo_used or ())])
-    add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs)
+    add_arch_lips(flank, arches if cargo_arches else arches[:1], width, zs=bed_zs, flank_plain=flank_plain)
     door_flank = lambda z, y: max(flank(z, y), max(0.02, half_width_at(z) * TUB_NARROW))
     add_door_handles(door_flank, cab_belt - (cab_belt - base) * 0.16)
-    add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0012,
+    add_door_seams(flank, base + (cab_belt - base) * 0.24, cab_belt - (cab_belt - base) * 0.04, offset=0.0030,
                    top=body_wall_top, bottom=body_wall_bottom)
     mirror_z = hood_end + (screen_end - hood_end) * 0.25
     add_mirrors(lambda z, y: mirror_base(flank, z, y), mirror_z,

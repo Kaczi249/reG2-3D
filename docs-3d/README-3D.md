@@ -2766,6 +2766,20 @@ facet cut the paint beside the opening. A pickup's number plate and tail lamps s
 the gate ribs split around it): the generic plate and the fallback corner domes stood on the loft's last station,
 inside the gate and through the rear bar.
 
+The floor pan follows the body's own flank and underside (turn 455): the cab-box passes `flank=flank` and is cut
+at the cab/cargo join (`arch_cuts` with the join's 1 mm gap, `bottom_at`/`breaks` trimming it off the arch ramps),
+the one-box and beetle pass `flank=flank` too; `door_interior` takes `bottom_at(z)` (the loft's own underside,
+arch-lifted bottoms included) so a cab-box door whose span lies over the front wheel arch has its floor on the arch
+circle instead of through the lifted floor. The arch lip reads the unlifted ring sections (`add_arch_lips(...,
+flank_plain=…)`: the cab-box builds `cab_plain_rings`/`cargo_plain_rings` and takes the max of both flanks) — around
+the hole the loft's paint comes from the unlifted sections, and a lip on the lifted ones sat up to 6 mm inside the
+paint; the cab-box door seam stands 3 mm proud (was 1.2 mm). Measured details against the measured lamps are
+compared in model space (`profile_bbox(prof, half_at)`, `boxes_overlap`, `lamp_boxes(front)`, mirrored on both sides):
+a hood ornament over a front lamp and a boot ornament over a tail lamp are skipped, a pickup's/tow truck's boot
+ornaments are dropped (open bed, no lid — the art's tail blobs are the tailgate's own hinges and handle), and a
+measured rear lamp whose rows fall under the rear-wedge pane (`deck_glass_edge`) is skipped; the split-screen post's
+lift above the glass is 1 mm (`rest_on_surface` hair 0.0016).
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

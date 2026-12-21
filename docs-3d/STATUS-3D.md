@@ -15518,3 +15518,48 @@ both hands on the gun, one hand on the pistol class. Nothing in the renderer or 
 
 Not done: the per-weapon `sides` rule is only "8 everywhere, 10 for the fat bodies"; the remaining box helpers are
 deliberately `plain_box` (interior faces are uncapped where a tube enters a solid).
+
+## Turn 455 — the floor pan on the flank and cut at the cab join, the arch lip on the unlifted rings, measured ornaments against the measured lamps
+
+Continuing the `--intersect` audit from t448's 939 crossings (36 cars at zero). The three-box and cab-box bodies
+carried a cluster of "generated detail vs the body" and "measured detail vs measured lamp" crossings.
+
+- **The floor pan** (`add_floor_pan`) was called without `flank` in the cab-box, one-box and beetle builders, so it
+  stood at the plan's width at the sill (inside the rounded bottom) — `car_paint/car_trim`. All three pass
+  `flank=flank` now; the cab-box pan also splits at the cab/cargo join (two closed loft caps at `cab_end` and
+  `cargo_start`; a pan run straight through crossed both) and trims off the arch ramps (`bottom_at=_body_floor`,
+  `breaks` = the ring z's), and its call moved after `def flank` (the Tow Truck 058 61 → 37 at this step).
+- **`door_interior` bottom**: a cab-box door whose span lies over the front wheel arch had the interior's floor
+  below the loft's arch-lifted bottom, cutting the lifted floor faces (paint/trim + door paint/trim on the Tow
+  Truck). New `bottom_at(z)` callback — the shell's floor stands on the body's underside, its side walls start
+  there (`width_at(z, yb)`) and the end walls take their own `yb`.
+- **The arch lip** (`add_arch_lips` / `arch_lip_faces`): `flank(pz, py)` reads the loft's `used` rings, whose
+  sections inside the arch have their bottoms lifted — the rocker vertices collapse and `loft_surface_half` returns
+  up to 6 mm less than the paint face beside the hole, so the lip sat inside it (22 pairs on 058, 11 per side). New
+  `flank_plain` argument: the cab-box builds the unlifted ring sections (`cab_plain_rings` / `cargo_plain_rings`) and
+  the lip's base is `max(flank, flank_plain)`. Tow Truck 37 → 12, Pickup 035 → 8.
+- **The cab-box door seam** stood 1.2 mm proud of the flank (`offset=0.0012`): at the arch's top the seam's bottom
+  edge crossed the clipped paint sliver by 0.3–0.7 mm. Back to the standard 0.0030 (058 → 0).
+- **Measured ornaments against measured lamps** (`add_measured_details`): the hood-ornament-over-front-lamp test
+  existed but compared normalised profile boxes and only looked at the ornaments with x ≤ 0, so a lopsided band was
+  missed on one side and across the centre line (the Romero's ornament at +0.14..+0.65 against the lamp at
+  −0.65..−0.56); the test also had `lb[2] < bb[2]` where the disjoint test needs `lb[3] < bb[2]`. Now the boxes are
+  built in model space (`profile_bbox(prof, half_at)` — the row→z/x mapping `add_contour_part` uses), each lamp box
+  is listed mirrored as well, and the same test runs against the measured tail lamps for a boot ornament (Wellard
+  001 22 → 0, A-Type 042 7 → 0, Jefferson 031 18 → 6, Hachura 049 25 → 8, Romero 000 54 → 0 with the lamps below).
+- **Pickups and the tow truck have no boot lid**: their measured "trunk" ornaments (the art's bright blobs at the
+  tail — the tailgate's own hinges and handle, which the builder already makes) lay flat at the belt line inside
+  the open bed and cut its inner side wall (U-Jerk 069 55 → 2).
+- **A measured tail lamp under the rear-wedge pane** (`deck_glass_edge`): the pane runs on to the apex row 2.2 mm
+  over the deck and the lamp contour, resting on the deck, cut it plus the split post's foot (Romero 54 → 0 after
+  the ornament test, 12 of them this).
+- **The split-screen post's clearance** (`rest_on_surface` hair 0.0006 → 0.0016): the glass panel's normal (central
+  differences over its grid) and the post's chain normal differ by a couple of degrees where the screen bends, and
+  the tube grazed the glass by 0.2 mm at the foot (Romero 6, Pickup 3, GT-A1).
+
+**Measured**: fleet 939 → **554** crossings, 44 cars at zero (was 36); every car compared with the t448 models:
+none got worse. Worst now: Shark 018 46, Pacifier 003 42, Bus 011 34, Dementia Limousine 028 33, Schmidt 036 30,
+B-Type 050 29, 023 23, 076 22, Fire Truck 017 22, GT-A1 019 21. `carcheck.py` 83 cars 0 flagged; overhangs 7/83;
+`--symmetry` 1 469/517 061 (0.28 %); `--doors` unchanged (only the Schmidt canopy); `test_build_car.py` passes on
+specs 058, 069, 041, 000, 001, 042, 049, 021.
+

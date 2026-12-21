@@ -771,3 +771,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `weapon_frame`/`magazine_hanging`/`sights` helpers, `finish()` + `@@SUMMARY@@` budget check; the shapes re-cut from
   the icons (slide bevel, stock crossbar, ogive warhead, three flame tongues, neck→butt shotgun stock, tanks off the
   launcher/flamethrower sight line, a single-tube suppressor).
+- 455: car crossing audit — `add_floor_pan` on the flank (`flank=`) and cut at the cab/cargo join + arch ramps,
+  `door_interior(bottom_at=…)`, the arch lip on the unlifted sections (`flank_plain`), cab-box seam 3 mm, measured
+  ornaments tested against measured lamps in model space (both ends, mirrored), no boot ornaments on pickups/tows,
+  measured tail lamp skipped under the rear-wedge pane, split post 1 mm clear of the glass; fleet 939 → 554.
+
