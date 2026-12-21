@@ -3676,6 +3676,21 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
             }
         }
     }
+    // The roof band has to sit over the car's own middle third (row 0 is the sprite's rear): the roof the artist
+    // paints is between the two screens. The Truck Cab's sprite draws its chassis behind the cab in near-black and
+    // the U-Jerk's pickup bed is dark too; the classifier read those runs as a glass canopy and the sampled "roof"
+    // came out black on the 3D cab (user: "dach powinien być w kolorze karoserii a nie czarny", turn 460). A band
+    // whose middle lies outside the middle third is not the roof: the sheet's roof region then wears the lacquer.
+    if (map.mRoofTop >= 0 && map.mRoofBottom >= map.mRoofTop)
+    {
+        const int centre = (map.mRoofTop + map.mRoofBottom) / 2;
+        if (centre < h / 3 || centre > h - h / 3)
+        {
+            map.mRoofTop = -1;
+            map.mRoofBottom = -1;
+            map.mCanopy = false;
+        }
+    }
 }
 
 // The part colours of one sprite, sampled per material class (turn 384). `mHas[]` is false where the sprite had no

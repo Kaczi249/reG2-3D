@@ -1349,21 +1349,42 @@ def add_side_glass_panel(stations, section_of, z0, z1, y0, y1, margin, radius, s
     # body, so the pane has to follow the section it is let into.
     pts_c = wall_polyline(stations, section_of, (za + zb) * 0.5)
     ys = sorted(set([y0, y1] + [min(max(q[1], y0), y1) for q in pts_c if y0 < q[1] < y1]))
+    # The top line of the body's own stations at z (the section's own `top`), and how far the band's top sits below
+    # the tallest of them (the roof rail's painted margin). See the note at `top_here` below.
+    tops = sorted((float(st[0]), float(st[3])) for st in stations)
+
+    def top_at(z):
+        if not tops:
+            return y1
+        if z <= tops[0][0]:
+            return tops[0][1]
+        if z >= tops[-1][0]:
+            return tops[-1][1]
+        for (za_, ta_), (zb_, tb_) in zip(tops, tops[1:]):
+            if za_ - 1e-9 <= z <= zb_ + 1e-9:
+                if zb_ - za_ < 1e-9:
+                    return max(ta_, tb_)
+                return ta_ + (tb_ - ta_) * (z - za_) / (zb_ - za_)
+        return tops[-1][1]
+
+    rail_gap = max(0.0, (max(t for _z, t in tops) if tops else y1) - y1)
     grid = []
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
-        # A nose that rakes down under the band (a neighbour's door right at the A pillar) has its roof rail lower
-        # than the mid section's: rows above the rail's own height read the wall's width at a height the wall has
-        # not got, `wall_x_at` falls back to the centre line and the pane folds across the roof as one triangle
-        # through x = 0 (the van's door glass, car_glass_door/car_paint, turn 444). The band is scaled to the rail
-        # the wall carries at this z, so the pane's top edge follows the rake.
-        maxx = max(q[0] for q in pts)
-        y_rail = max(q[1] for q in pts if q[0] >= 0.85 * maxx)
+        # A nose that rakes down under the band (a neighbour's door right at the A pillar) has its roof line lower
+        # than the mid section's: rows above it read the wall's width at a height the wall has not got, `wall_x_at`
+        # falls back to the centre line and the pane folds across the roof as one triangle through x = 0 (the van's
+        # door glass, car_glass_door/car_paint, turn 444). The band is scaled to the top line the body's own
+        # stations carry at this z, so the pane's top edge follows the rake. That line is the station's own `top`:
+        # the old test took the highest wall sample still within 15 % of the widest x, and on a cabin whose
+        # tumblehome narrows the roof below that share (most saloons) the "rail" came out a few millimetres above
+        # the belt — the door glass collapsed to a 15 mm sliver at the sill (user, turn 460).
+        top_here = top_at(z)
         # A row in front of the windscreen's rake has its whole wall below the band: there is no glass to let into
         # the flank and the row would fold to the centre line.
-        if y_rail - y0 < 0.004:
+        if top_here - rail_gap - y0 < 0.004:
             continue
-        f = clamp((y_rail - y0) / max(1e-4, y1 - y0), 0.0, 1.0)
+        f = clamp((top_here - rail_gap - y0) / max(1e-4, y1 - y0), 0.0, 1.0)
         grid.append([(side * wall_x_at(pts, y0 + (y - y0) * f), y0 + (y - y0) * f, z) for y in ys])
     if len(grid) >= 2:
         add_glass_panel(grid, material, (side, 0.0, 0.0), bevel=(False, False))
@@ -4976,7 +4997,12 @@ def build_threebox():
                          if sp.get("side") and not sp.get("rear") and sp["side"] * _side > 0.0],
                         key=lambda sp: sp["z0"])
         for _sp in _spans:
-            door_window_bounds[_sp["index"]] = [max(_sp["z0"], roof_front + flank_pillar),
+            # The front bound is the cabin's own cowl (where the raked screen meets the body), not the roof's front
+            # edge: a door whose front edge lies under the windscreen's rake had its glass start at the roof front
+            # and the long front stretch of the door stayed paint (the Beamer's pane was 32 mm of a 212 mm door,
+            # the Land Roamer's 12 mm). The pane's rows follow the wall's top line (add_side_glass_panel), so a
+            # column under the rake comes out shorter — the window's front corner follows the A pillar.
+            door_window_bounds[_sp["index"]] = [max(_sp["z0"], windscreen_base + flank_pillar),
                                                 min(_sp["z1"], (rear_window_base if fastback else roof_back)
                                                     - flank_pillar)]
         for _a, _b in zip(_spans, _spans[1:]):
@@ -5335,7 +5361,9 @@ def build_threebox():
                                                              rw_band_z),
                                GLASS, wide=True, plan_art=True, wall_columns=True)
         bub_rear_edge = rear_window_base if fastback else roof_back
-        side_zone = (roof_front + flank_pillar, bub_rear_edge - flank_pillar)
+        # The bubble's side glass starts at the cabin's cowl too (see door_window_bounds): its dome's side runs
+        # from the windscreen's base, so a door under the rake keeps its glass.
+        side_zone = (windscreen_base + flank_pillar, bub_rear_edge - flank_pillar)
         side_y0 = belt + (roof_rail - belt) * 0.04
         side_y1 = roof_rail - (roof_rail - belt) * 0.14
         for side in (1.0, -1.0):
@@ -5740,7 +5768,13 @@ def build_threebox():
     # The teardrop canopy carries its side glass as a sheet 2.2 mm off the dome over the very wall the mirror hangs
     # on: the plaque's skirts started 0.2 mm off the paint and cut through that glass (car_glass_door_0/1/car_trim
     # on the Schmidt, turn 431). On the canopy it stands on the glass instead.
-    mirror_ground = 0.0026 if teardrop else 0.0002
+    # The door glass now starts at the cabin's cowl, so the mirror plaque can sit over the pane: its skirts then
+    # stand on the glass (2.2 mm off the wall) instead of 0.2 mm off the paint, where they were coplanar with it
+    # (car_glass_door/car_trim on the Beamer and the Minx, turn 460).
+    mir_over_glass = any(span.get("side") and not span.get("rear")
+                         and door_window_span(span)[0] - 1e-6 <= mirror_z <= door_window_span(span)[1] + 1e-6
+                         for span in DOORS)
+    mirror_ground = 0.0036 if mir_over_glass else (0.0026 if teardrop else 0.0002)
     for side in (-1.0, 1.0):
         # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
         add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=0.006, ground=mirror_ground)

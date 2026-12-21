@@ -15758,3 +15758,45 @@ one; hidden game runs (`TESTWEAPONMODEL` 0/1/2/6, `TESTWEAPON` 1/2, `TESTATTACK=
 Note: `tools/build3d.sh` failed on `Source/3D/vk3d.cpp` (`ShotShadowCache` members — another session's in-flight edit),
 so the runtime binary is the previous one; the assets were copied with `sh tools/build3d.sh --target reg2_assets` and
 checked by md5 against `assets/models/weapons/`.
+
+
+
+## Turn 460 — the truck's black roof (roof band outside the sprite's middle third) and the door glass that had collapsed to a sliver
+
+The user: "kontynuuj dalszy plan, zwróć uwagę na szyby na drzwiach czy mają odpowiedni rozmiar, popraw też pojazd
+truck, dach powinien być w kolorze karoserii a nie czarny."
+
+- **The truck's black roof** (`Source/3D/models3d_draw.cpp` `BuildCarMaterialMap`): the Truck Cab's sprite (64x64)
+  draws the chassis behind the cab in near-black and the U-Jerk pickup's bed is dark too; the classifier read those
+  rows as one long glass run, the canopy fallback took the middle 44 % of it as the roof band (rows 9..19 on the
+  Truck Cab, 11..20 on the U-Jerk) and the sheet's roof region was filled with the sampled dark colour
+  (`[carpaint] roof 0.091 0.088 0.078`). Every other car's band sits over the middle of the sprite. New rule: the
+  band's middle must lie in the middle third of the sprite (row 0 is the rear); otherwise the band is dropped
+  (`mRoofTop = mRoofBottom = -1`, `mCanopy = false`) and the roof region wears the lacquer. Measured in the running
+  game (`REG2_3D_CARPAINTDBG=1`, TPP, teleporting through the map): the 64x64 and 54x56 dark variants now print
+  `roof 0.000 (band rows -1..-1, 1 glass runs)`; the sampled roofs of the other sprites are unchanged (69 distinct
+  roof lines compared: only the two band-less darks changed; the 4 bands the rule also drops were already lacquer).
+- **The door glass was a 15–19 mm sliver on 21 cars** (`tools/models/blender/build_car.py` `add_side_glass_panel`):
+  the pane's rows were scaled by `(y_rail - y0) / (y1 - y0)` where `y_rail` was the highest wall sample still within
+  15 % of the widest x. On a cabin whose tumblehome narrows the roof below that share (most saloons: top_scale
+  0.42–0.55) the "rail" landed 10 mm above the belt, so the pane covered only the bottom of the 65–82 mm window band
+  (Wellard 001, Aniston 002, Cop Car 012, GT-A1 019, Taxi 051, B-Type 050 … 15–19 mm tall where the band is 64–66).
+  The band now scales to the `top` of the body's own stations at that z (the section the loft was built through),
+  relative to the tallest station. Door glass heights over the fleet: smallest 43 mm, typical 58–65 mm (was 15–19 mm
+  on 21 cars).
+- **The door glass's front bound was the roof's front edge** (`door_window_bounds` and the bubble's `side_zone`): a
+  door whose front edge lies under the windscreen's rake lost its whole front stretch (Beamer 005: 32 mm of a 212 mm
+  door, Land Roamer 022/030: 12 mm of 154, Minx 013: 47 of 191, Maurice 040: 52, Jagular 082: 43). The bound is now
+  the cabin's cowl (`windscreen_base + flank_pillar`); the pane's front columns follow the rake through the station
+  `top` scaling (a triangular front corner at the A pillar). Door glass widths: 005 32 → 103 mm, 013 47 → 129, 046
+  91 → 170, 000 141 → 180, 022 12 → 28 (the Land Roamer's door spans the bonnet in the game's door table, so most of
+  it has no cabin behind it).
+- **The mirror plaque stood on the paint under the glass**: with the pane now reaching the cowl, the mirror's skirts
+  (ground 0.2 mm) were inside the pane (2.2 mm off the wall) — `car_glass_door/car_trim` 20 pairs on the Beamer, the
+  Minx, the Rumbler and the Big Bug. `mirror_ground` is 0.0036 when the mirror's z lies inside a door's glass span.
+
+**Measured**: door glass heights 15–19 mm → 43–157 mm (no pane under 30 mm left); `--intersect` fleet **192 → 192**
+(compared with the t457 models: no car worse); `carcheck.py` 83 cars 0 flagged; overhangs 7/83; `--doors` unchanged
+(only the Schmidt canopy); `--symmetry` 1 469/520 699 (0.28 %); `test_build_car.py` passes on 005, 013, 071, 039,
+022, 046, 000, 063, 007, 011. The remaining 192 crossings (Schmidt 22, GT-A1 21, Big Bug 20, 051/017/012 16 …) are
+the next pass.

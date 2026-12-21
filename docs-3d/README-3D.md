@@ -2832,6 +2832,18 @@ tub's floor (`tub_wall_bottom`), the jeep's roof ring on the crowned roof's top 
 (`bottom_at=box_wall_bottom` in the one-box too, with 2.5 cm steps, the body's ring lines as `breaks` and 0.6 mm of
 clearance).
 
+Side glass size and the roof colour (turn 460): the pane's rows in `add_side_glass_panel` scale to the `top` of the
+body's own stations at that z (relative to the tallest station) instead of "the highest wall sample within 15 % of
+the widest x" — on a cabin whose tumblehome narrows the roof below that share the old bump sat 10 mm above the belt
+and the door glass collapsed to a 15–19 mm sliver on 21 cars; the door glass's front bound is the cabin's cowl
+(`windscreen_base + flank_pillar` in `door_window_bounds` and the bubble's `side_zone`), so a door under the
+windscreen's rake keeps its front stretch and the pane's front corner follows the A pillar, and the mirror plaque
+stands on the glass (`mirror_ground = 0.0036`) when its z lies inside a door's glass span. In the renderer
+(`models3d_draw.cpp` `BuildCarMaterialMap`) the roof band's middle must lie in the middle third of the sprite (row 0
+is the rear): the Truck Cab's dark chassis behind the cab and the U-Jerk's pickup bed were read as one glass canopy
+and their sampled "roof" was near-black, so the 3D cab roof came out black — a band outside the middle third is
+dropped and the sheet's roof region wears the lacquer.
+
 Side glass hangs only on the doors (turn 423): the quarter-window panes the builders used to fill the flank
 stretches between doors or behind the last one (three-box, hypercar bubble, one-box cab mode, tractor, cab-over,
 door-less vans) are gone — the door's own window is the only side glass besides the measured window bands that have

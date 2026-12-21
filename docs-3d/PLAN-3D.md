@@ -800,3 +800,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   flamethrower, silenced smg, dual) redrawn from the icons 19-42 mm below the frame (the old `hand_grip` box sat
   inside the ped's mitten and showed nothing), guard bows extended to the front straps, `hand_grip`/`mag_base`
   removed; 3594 → 3998 tris (max 428).
+- 460: the truck's black roof: the roof band's middle must lie in the middle third of the sprite (the Truck Cab's
+  dark chassis and the U-Jerk's bed were read as a canopy band and painted the 3D roof black), else the roof wears the
+  lacquer (`models3d_draw.cpp` `BuildCarMaterialMap`); the door glass band scales to the station's own `top` (a
+  15-19 mm sliver on 21 cars now 43+ mm), the door glass starts at the cabin's cowl instead of the roof's front edge
+  and the mirror plaque stands on the glass (0.0036) when it is over a pane; fleet crossings 192 -> 192.
