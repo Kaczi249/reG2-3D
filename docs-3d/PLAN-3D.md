@@ -629,3 +629,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 420: cursor back after quitting — `port_MouseEndFrame` (`port/compat/src/mouse.cpp`) leaves SDL's relative mouse
   mode (~ frontend/pause: `!port_GameRunning() || port_MenuUsesMouse()`), so the results screen and the main menu
   get a working cursor after the 3D frame hook (`PresentTpp`/`PollMouse`) stops running.
+- 421: separate plan `docs-3d/PLAN-GTA2-RECOMPILED.md` — what is worth porting from
+  `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` (commit `994aeb20`, MIT): feature comparison against reG2/reG2-3D,
+  14 ranked candidates (save anywhere + air rescue, gore switches, sprint/jump assist, camera extras, weather/fog,
+  explosion extras, weapon wheel, radio + MIXTAPE, controls, minimap, mods, librashader, CJK, ped/traffic density),
+  reference docs/assets/tools to import, and a proposed phase order. No code changed.

@@ -9042,6 +9042,12 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     and re-check the other three (5, 44, 57) against their sprites (the Beamer/Arachnid/T-Rex are the open
     ones to keep). `open_top` in `build_car.py` / `build_threebox` and the canopy glass panes (item 26d) depend
     on it.
+35. **OPEN — port candidates from Grand-Theft-Auto-2-Recompiled (user, turn 421: "zobacz co się nada z tej wersji,
+    żeby przeportować, otwórz na to osobny plan").** The review and the separate plan are in
+    [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md): 14 ranked candidates (P1: save anywhere + air rescue, gore
+    switches, sprint/jump assist/cheats, camera extras, weather/fog, explosion extras; P2: weapon wheel, radio +
+    MIXTAPE, controls, minimap, mods, librashader; P3: CJK translations, ped/traffic density), the reference docs
+    and CC0/OFL assets/tools to import, and what not to port. Nothing is scheduled — pick the items to start with.
 
 ### Notes carried over (turn 259 and later)
 
@@ -14111,3 +14117,29 @@ in the main menu.
   `relative 1 running 1 menu 0 frontend 0`; ESC pause `relative 0 menu 1`; RESUME `relative 1`; GAME -> QUIT ->
   QUIT: the first frontend frame of the results page logs `relative off running 0 frontend 1 menu 1` and the state
   stays `relative 0 running 0 menu 1 frontend 1`. The temporary debug log was removed before the commit.
+
+## Turn 421 — port candidates from Grand-Theft-Auto-2-Recompiled (separate plan)
+
+The user named https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled and asked what of that version is
+worth porting and for a separate plan for it.
+
+- **What the repo is** (cloned at commit `994aeb20`, 2026-12-18): a static recompilation of the 2004 freeware
+  `gta2.exe` (x86 → C via the author's `winrecomp`), Vulkan 1.1, SDL3, MIT; ~29k lines of own code in 35 `src/gta2_*.c`
+  modules, 17 reverse-engineering notes in `docs/re/` (5712 lines), CC0/OFL UI assets and Python text/GXT tools.
+  Architecture differs from ours: their code reads guest memory by 32-bit addresses (`wr_rd32(0x...)`) and wraps
+  lifted functions; our `Source/` is decompiled typed C++, so only the specs/algorithms/constants port directly.
+- **Verdict:** most graphics/day-night/frames/blood-tracks/fire-smoke/autosave/minimap/radio/gamepad features are
+  already in reG2 or reG2-3D (checked against [settings.hpp](../port/src/settings.hpp) and the module headers).
+  Genuine gaps worth taking: save anywhere + slots + autosave before a job + the fall "air rescue"
+  (`gta2_saveany.c`, 816 lines; exact x/y/z restore after load), gore switches not in reG2 (keep bodies, bigger/longer
+  pools, drift blood, per-car chances, footprint modes), sprint with stamina bar + jump assist + cheat switches,
+  camera zoom-to-factor / distance-at-speed / look-ahead, weather fog built from the game's own cloud sprites, blast
+  cloud shapes + scorch marks + debris in car paint + neon-sign light heuristic, weapon wheel, radio TUNE knob/list +
+  MIXTAPE (own music station, decoders dr_mp3/dr_flac/stb_vorbis), custom control mapping by function + analogue feel
+  presets + button style/pad pictures/OSK, minimap options/symbol switches/rim arrows/progress list, a mods system
+  (data overlay then a native API), librashader slang presets, CJK translations (needs a TTF rasterizer), ped/traffic
+  density 1×–4×. Their 1.03 scripts are weaker than our byte-exact `script_versions.cpp`.
+- **Deliverable:** new separate plan [PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md) (feature matrix, 14 ranked
+  candidates with source files → files in our tree, effort/risk, docs/assets/tools to import, what not to port, phase
+  order, licence/attribution notes: MIT code needs a credit header and a copy of their `LICENSE`); Open items item 35
+  points to it; `PLAN-3D.md` and the `README-3D.md` docs table updated. No code changed this turn.

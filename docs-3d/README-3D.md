@@ -14,6 +14,7 @@ Documentation (the [`docs-3d/`](.) folder, the same one this file lives in):
 | `README-3D.md` | **how** — modules, `REG2_3D_*` switches, model pipeline, shaders |
 | `STATUS-3D.md` | **what and when** — turn log with numbers and verification |
 | `UPSTREAM-3D.md` + `upstream/*.diff` | **register of changes in upstream files** and the version bump procedure |
+| `PLAN-GTA2-RECOMPILED.md` | **separate plan** — what is worth porting from `almost-drowned-rat/Grand-Theft-Auto-2-Recompiled` (turn 421) |
 
 The repository [`README.md`](../README.md) opens with the user-facing reG2-3D section (the 3D view, the pause
 menu, the new options, screenshots in `screenshots/`); the reG2 text follows below it.
