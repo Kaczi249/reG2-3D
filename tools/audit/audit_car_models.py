@@ -263,7 +263,10 @@ def _tri_tri_cross(a, b):
         for s, e in edges(seg_t):
             d0 = np.einsum('ij,ij->i', s - plane_t[:, 0], plane_n)
             d1 = np.einsum('ij,ij->i', s + e - plane_t[:, 0], plane_n)
+            # Both ends have to be clearly off the plane: an edge that only touches the other triangle at a shared
+            # vertex (a strip ending on the body's own station line) is a contact, not a crossing.
             cross = (d0 * d1) < 0.0
+            cross &= (np.abs(d0) > 1e-5) & (np.abs(d1) > 1e-5)
             denom = d0 - d1
             denom[np.abs(denom) < 1e-12] = 1.0
             t = d0 / denom
@@ -280,7 +283,7 @@ def _tri_tri_cross(a, b):
             det[np.abs(det) < 1e-14] = 1.0
             bu = (d11 * d20 - d01 * d21) / det
             bv = (d00 * d21 - d01 * d20) / det
-            inside = (bu >= -1e-6) & (bv >= -1e-6) & (bu + bv <= 1.0 + 1e-6)
+            inside = (bu >= 1e-5) & (bv >= 1e-5) & (bu + bv <= 1.0 - 1e-5)
             hit |= cross & inside
     return hit
 

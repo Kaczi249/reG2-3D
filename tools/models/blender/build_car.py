@@ -3155,8 +3155,24 @@ def build_threebox():
             inner_half = interior_half(
                 max(0.02, max(half_width_at((door_z0 + door_z1) * 0.5), half_width_at(0.0))) * TUB_NARROW * 0.80,
                 door_z0, door_z1)
-            box((0.0, base + (belt - base) * 0.50, (door_z0 + door_z1) * 0.5),
-                (inner_half * 2.0, max(0.03, (belt - base) * 0.86), max(0.05, door_z1 - door_z0)), TRIM)
+            inner_h = max(0.03, (belt - base) * 0.86)
+            inner_y = base + (belt - base) * 0.50
+            # The box's top must stay under the body's lid and inside its shoulder: cut to the belt line the top
+            # face went straight through the bonnet/boot lid at the sides (the biggest paint/trim crossing class of
+            # the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width clamped to
+            # the body there.
+            inner_bottom = inner_y - inner_h * 0.5
+            lid = min(tub_h(lerp(door_z0, door_z1, k / 8.0)) -
+                      TUB_CROWN * (tub_h(lerp(door_z0, door_z1, k / 8.0)) - base) for k in range(9)) - 0.008
+            if inner_y + inner_h * 0.5 > lid:
+                inner_h = max(0.03, lid - inner_bottom)
+                inner_y = inner_bottom + inner_h * 0.5
+            inner_top = inner_y + inner_h * 0.5
+            for k in range(9):
+                inner_half = min(inner_half, tub_flank(lerp(door_z0, door_z1, k / 8.0), inner_top) - 0.008)
+            inner_half = max(0.02, inner_half)
+            box((0.0, inner_y, (door_z0 + door_z1) * 0.5),
+                (inner_half * 2.0, inner_h, max(0.05, door_z1 - door_z0)), TRIM)
     # The floor pan sits inside the sill, above the wheels' level and narrower than the body.
     add_floor_pan(max(smoothed) * TUB_NARROW, 0.82, 0.76, arches)
 
