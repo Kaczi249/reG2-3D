@@ -204,6 +204,9 @@ enum Writing
     kWritingChurchSave,
     kWritingAutosave,
     kWritingCheckpoint,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slot, written like an autosave (exact spot,
+    // power-ups, car) with its own file and its previous copy kept.
+    kWritingManual,
 };
 Writing sWriting;
 Checkpoint sWritingCheckpoint;
@@ -243,7 +246,8 @@ bool Commit(const char_type* pTempName, const char_type* pFileName)
 {
     char_type backup[260];
     BackupName(pFileName, backup, sizeof(backup));
-    const bool backedUp = sWriting == kWritingAutosave && Move(pFileName, backup);
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the manual slot keeps its previous copy too.
+    const bool backedUp = (sWriting == kWritingAutosave || sWriting == kWritingManual) && Move(pFileName, backup);
     const bool ok = Move(pTempName, pFileName);
     if (!ok)
     {
@@ -412,6 +416,8 @@ bool ReadEntry(const char_type* pFileName, Kind kind, LevelCheck pCheck, Entry* 
     pEntry->mMoney = header.mMoney;
     pEntry->mTime = FileTime(pFileName);
     pEntry->mJob = header.mJob;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the manual slot index, set by List below.
+    pEntry->mManualSlot = 0;
     if (!ReadJobsPassed(pFileName, &pEntry->mJobsPassed, &pEntry->mJobsTotal))
     {
         pEntry->mJobsPassed = -1;
@@ -424,6 +430,26 @@ bool ReadEntry(const char_type* pFileName, Kind kind, LevelCheck pCheck, Entry* 
 void CheckpointName(u8 slot, char_type* pOut, size_t size)
 {
     snprintf(pOut, size, "player\\plyslot%d_retry.svg", slot);
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots, as the church save's own folder and name.
+void ManualSlotName(u8 slot, s32 index, char_type* pOut, size_t size)
+{
+    snprintf(pOut, size, "player\\anyslot%d_%d.svg", slot, index);
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): writes the manual slot now, with the player where he is (FillSave's
+// exact-spot branch, as an autosave); false if the write failed.
+bool SaveManual(u8 slot, s32 index)
+{
+    char_type name[260];
+    ManualSlotName(slot, index, name, sizeof(name));
+    sWriting = kWritingManual;
+    sAutosaveAtSpot = false;
+    sWritten = false;
+    gScriptManager->SaveGame(name);
+    sWriting = kWritingChurchSave;
+    return sWritten;
 }
 
 // A church save's copy for its city, and no retry checkpoint.
@@ -875,6 +901,17 @@ s32 List(u8 slot, LevelCheck pCheck, Entry* pEntries)
     if (latestLeft)
     {
         pEntries[count++] = latest;
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots, one entry each, newest first like the rest.
+    for (s32 manualIndex = 1; manualIndex <= kSaveSlots; manualIndex++)
+    {
+        ManualSlotName(slot, manualIndex, name, sizeof(name));
+        Entry& manual = pEntries[count];
+        if (ReadEntry(name, kManual, pCheck, &manual) && !manual.mBonusStage)
+        {
+            manual.mManualSlot = manualIndex;
+            count++;
+        }
     }
     CheckpointName(slot, name, sizeof(name));
     Entry& checkpoint = pEntries[count];

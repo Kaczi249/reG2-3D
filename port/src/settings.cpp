@@ -59,7 +59,8 @@ const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
 #if defined(GTA2_UPDATE_CHECK)
                             kUpdateCheck,
 #endif
-                            kSavesGroup, kAutosave,
+                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE after AUTOSAVE
+                            kSavesGroup, kAutosave, kSaveAnywhere,
                             kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
                             kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)
@@ -114,7 +115,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"FULL SCREEN", L"BRIGHTNESS", L"LIGHTING", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
+                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+                                       L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
                                        L"SHADERS", L"3D VIEW", L"RENDERER",
                                        // reG2-3D: HUD STYLE
@@ -204,6 +207,15 @@ const Translation kTranslations[] = {
     {L"SOON", NULL, "r2_026", {L"BIENTOT", L"BALD", L"PRESTO", L"PRONTO"}},
     {L"CHECK FOR UPDATES", NULL, "r2_027", {L"MISES A JOUR", L"UPDATES SUCHEN", L"AGGIORNAMENTI", L"ACTUALIZACIONES"}},
     {L"AUTOSAVE", NULL, "r2_028", {L"SAUVEGARDE AUTO", L"AUTOSPEICHERN", L"SALVATAGGIO AUTO", L"GUARDADO AUTO"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's texts
+    {L"SAVE ANYWHERE", NULL, "r2_344", {L"SAUVEGARDE LIBRE", L"FREIES SPEICHERN", L"SALVA LIBERA", L"GUARDAR LIBRE"}},
+    {L"SAVE GAME", NULL, "r2_345", {L"SAUVEGARDER", L"SPEICHERN", L"SALVA", L"GUARDAR"}},
+    {L"SAVED", NULL, "r2_346", {L"SAUVEGARDE", L"GESPEICHERT", L"SALVATO", L"GUARDADO"}},
+    {L"EMPTY", NULL, "r2_347", {L"VIDE", L"LEER", L"VUOTO", L"VACÍO"}},
+    {L"SLOT %d  %ls", NULL, "r2_348", {L"EMPLACEMENT %d  %ls", L"PLATZ %d  %ls", L"SLOT %d  %ls", L"RANURA %d  %ls"}},
+    {L"SLOT %d", NULL, "r2_349", {L"EMPLACEMENT %d", L"PLATZ %d", L"SLOT %d", L"RANURA %d"}},
+    {L"NOT IN A CAR", NULL, "r2_350", {L"PAS EN VOITURE", L"NICHT IM AUTO", L"NON IN AUTO", L"NO EN COCHE"}},
+    {L"NOT WHILE WANTED", NULL, "r2_351", {L"PAS RECHERCHE", L"NICHT GESUCHT", L"NON RICERCATO", L"NO BUSCADO"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -730,6 +742,9 @@ const char* ScreenName(Id id)
             return "port_show_fps";
         case kAutosave:
             return "port_autosave";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+        case kSaveAnywhere:
+            return "port_save_anywhere";
         case kRetry:
             return "port_retry";
         case kKfRespawn:
@@ -825,7 +840,10 @@ s32 ScreenDefault(Id id)
         return PortOptions3D::DefaultRenderer();
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
-    return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation || id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ? 1 : 0;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE is on by default too
+    return id == kLighting || id == kExplodingScores || id == kVsync || id == kClock || id == kAimCamera || id == kStrafeAnimation ||
+        id == kCrosshair || id == kBlood || id == kUpdateCheck || id == kFollowCamera || id == kShaders3D || id == kView3D ||
+        id == kSaveAnywhere ? 1 : 0;
 }
 
 s32 Screen(Id id)
@@ -1529,6 +1547,12 @@ bool Autosave()
     return Screen(kAutosave) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+bool SaveAnywhere()
+{
+    return Screen(kSaveAnywhere) != 0;
+}
+
 bool Minimap()
 {
     return Screen(kMinimap) != 0;
@@ -1570,6 +1594,9 @@ const wchar_t* Help(Id id)
     {
         case kAutosave:
             return L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+        case kSaveAnywhere:
+            return L"SAVE THE GAME AT ANY TIME FROM THE PAUSE MENU, INTO ONE OF TEN SLOTS";
         case kRetry:
             return L"RETRY A FAILED JOB OR FRENZY FROM THE PAUSE MENU";
         case kExplodingScores:
@@ -2114,6 +2141,8 @@ void Change(Id id, s32 delta)
         case kVibration:
         case kShowFps:
         case kAutosave:
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
+        case kSaveAnywhere:
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:

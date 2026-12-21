@@ -46,6 +46,8 @@ enum Id
     kUpdateCheck,
     kShowFps,
     kAutosave,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots (port/src/saveany.cpp)
+    kSaveAnywhere,
     kRetry,
     kKfRespawn,
     kInfiniteLives,
@@ -174,6 +176,8 @@ bool ShowFps();
 
 // AUTOSAVE: a save after each job and on quitting, beside the church's (autosave.hpp).
 bool Autosave();
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE: the pause menu's SAVE GAME into one of ten slots.
+bool SaveAnywhere();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

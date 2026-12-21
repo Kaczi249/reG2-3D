@@ -122,9 +122,16 @@ enum Kind
     kChurch,
     kAutosave,
     kRetry,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slot (anyslotN_S.svg), 1..kSaveSlots.
+    kManual,
 };
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's manual slots per profile and the write of one, with
+// the player's exact spot, power-ups and car as an autosave (port/src/saveany.cpp).
+const s32 kSaveSlots = 10;
+void ManualSlotName(u8 slot, s32 index, char_type* pOut, size_t size);
+bool SaveManual(u8 slot, s32 index);
 // With plyslotN.svg of a bonus stage and the checkpoint.
-const s32 kMaxSaves = kNumCities * 2 + 2;
+const s32 kMaxSaves = kNumCities * 2 + 2 + kSaveSlots;
 
 struct Entry
 {
@@ -138,6 +145,8 @@ struct Entry
     s32 mJobsTotal;
     long long mTime; // the file's, in seconds since 1970
     JobName mJob;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the manual slot 1..kSaveSlots for kManual, 0 otherwise.
+    s32 mManualSlot;
 };
 
 // A save the frontend can boot: its level's files are those of its stage.

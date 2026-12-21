@@ -1,6 +1,8 @@
 #include "menu.hpp"
 // reG2-3D (docs-3d/UPSTREAM-3D.md): use the separate pause-menu presentation layer.
 #include "pause_menu_gta2.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line
+#include "saveany.hpp"
 #include "pause_menu.hpp"
 #include "Draw.hpp"
 #include "Frontend.hpp"
@@ -87,6 +89,8 @@ enum Kind
     kContinue,
     kSaveAndQuit,
     kRadio,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line (left / right pick a slot, Enter saves)
+    kSaveSlot,
     kReady,
     kVoteYes,
     kVoteNo,
@@ -307,6 +311,11 @@ s32 Items(Page page, Item* pItems)
                         {
                             Add(pItems, n, Item{kRadio, 0, false});
                         }
+                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME, a slot picked with left / right
+                        if (!sNetwork && PortSaveAny::Enabled())
+                        {
+                            Add(pItems, n, Item{kSaveSlot, 0, sRadio != NULL});
+                        }
                         Add(pItems, n, Item{kQuit, 0, true});
                         break;
                     default:
@@ -344,6 +353,11 @@ s32 Items(Page page, Item* pItems)
             {
                 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kRadio, 0, false});
+            }
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME in the pause root too
+            if (inGame && !sNetwork && PortSaveAny::Enabled())
+            {
+                Add(pItems, n, Item{kSaveSlot, 0, false});
             }
             if (inGame && sMap)
             {
@@ -469,6 +483,13 @@ const wchar_t* EnglishName(const Item& item)
                     return L"CHURCH";
                 case PortSaves::kAutosave:
                     return L"AUTOSAVE";
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a SAVE ANYWHERE manual slot
+                case PortSaves::kManual:
+                {
+                    static wchar_t sManual[kTextLength];
+                    PortSettings::Format(sManual, kTextLength, Translate(L"SLOT %d"), sSaves[item.mArg].mManualSlot);
+                    return sManual;
+                }
                 default:
                     return sSaves[item.mArg].mCheckpoint == PortSaves::kBeforeFrenzy ? L"BEFORE LAST FRENZY" : L"BEFORE LAST JOB";
             }
@@ -482,6 +503,9 @@ const wchar_t* EnglishName(const Item& item)
             return L"CONTINUE";
         case kRadio:
             return L"RADIO";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's line and the manual saves in the load list
+        case kSaveSlot:
+            return L"SAVE GAME";
         case kReady:
             return sReady == 2 ? L"NOT READY" : L"READY";
         case kVoteYes:
@@ -1226,6 +1250,11 @@ void ItemValues(const Item& item, wchar_t (*pTexts)[kTextLength])
         wcsncpy(pTexts[0], sRadio, kTextLength - 1);
         pTexts[0][kTextLength - 1] = 0;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot and whether it is free
+    else if (item.mKind == kSaveSlot)
+    {
+        PortSaveAny::SlotText(pTexts[0], kTextLength);
+    }
     else if (item.mKind == kBinding)
     {
         KeyName(GetKey(item.mArg), pTexts[kKeyColumn]);
@@ -1412,7 +1441,8 @@ void GetLayout(Layout* pLayout)
     for (s32 i = 0; i < (saves ? sNumSaves : count); i++)
     {
         const Item item = saves ? Item{kSave, i, false} : pItems[i];
-        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's value in the width pass too
+        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio || item.mKind == kSaveSlot)
         {
             ItemValues(item, texts);
             // As wide as when selected: the red font is wider.
@@ -2215,6 +2245,12 @@ Result HandleInput(Input input)
             {
                 return ChangeTab(sTab + (input == kLeft ? -1 : 1), input == kLeft ? -1 : 1);
             }
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line
+            if (item.mKind == kSaveSlot)
+            {
+                PortSaveAny::CycleSlot(input == kLeft ? -1 : 1);
+                return input == kLeft ? kLowered : kRaised;
+            }
             if (item.mKind == kRadio)
             {
                 return input == kLeft ? kPreviousStation : kNextStation;
@@ -2282,6 +2318,9 @@ Result HandleInput(Input input)
                     return kClosed;
                 case kRadio:
                     return kNextStation;
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
+                case kSaveSlot:
+                    return PortSaveAny::SaveSelected() ? kEntered : kNothing;
                 case kReady:
                     return kReadyChosen;
                 case kVoteYes:
@@ -2507,16 +2546,29 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
         sDragging = true;
         return SetSliderAt(item, x, layout.mColumnX[0]);
     }
-    if ((item.mKind == kSetting || item.mKind == kRadio) && (wheel || leftClicks))
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's slot line takes the wheel and the arrows; a click
+    // elsewhere saves (the select path below).
+    if ((item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot) && (wheel || leftClicks))
     {
         // The left arrow lowers, the rest of the line raises.
         const bool lower = wheel ? wheel < 0 : x >= layout.mColumnX[0] - kArrowGap * 2 && x < layout.mColumnX[0] - 2;
-        if (item.mKind == kRadio)
+        if (item.mKind == kSaveSlot)
         {
-            return lower ? kPreviousStation : kNextStation;
+            if (wheel || lower)
+            {
+                PortSaveAny::CycleSlot(lower ? -1 : 1);
+                return lower ? kLowered : kRaised;
+            }
         }
-        PortSettings::Change(static_cast<PortSettings::Id>(item.mArg), lower ? -1 : 1);
-        return lower ? kLowered : kRaised;
+        else
+        {
+            if (item.mKind == kRadio)
+            {
+                return lower ? kPreviousStation : kNextStation;
+            }
+            PortSettings::Change(static_cast<PortSettings::Id>(item.mArg), lower ? -1 : 1);
+            return lower ? kLowered : kRaised;
+        }
     }
     if (leftClicks)
     {
@@ -2616,7 +2668,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             {
                 rowRight = Max(rowRight, layout.mColumnX[0] + kSliderWidth + 8);
             }
-            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kBinding || item.mKind == kSave)
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's row width
+            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kBinding || item.mKind == kSave)
             {
                 rowRight = Max(rowRight, layout.mColumnX[0] + TextOffset(item) + Width(texts[0], normal) + 12);
             }
@@ -2658,7 +2711,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         f32 itemX = layout.mCentredRows ? (640 - nameWidth) / 2 : layout.mX;
         // reG2-3D (docs-3d/UPSTREAM-3D.md): place RADIO's value beside the centered root label.
         f32 valueX = layout.mColumnX[0] + TextOffset(item);
-        if (layout.mCentredRows && item.mKind == kRadio)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's value beside its label, as RADIO's
+        if (layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot))
         {
             const f32 valueWidth = TextAt(texts[0], 0, 0, normal, selected, dim, false);
             const f32 gap = 18;
@@ -2681,7 +2735,9 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
         const wchar_t* pHelp = item.mKind == kSetting ? PortSettings::Help(static_cast<PortSettings::Id>(item.mArg)) : NULL;
         // QUIT GAME's choices: why SAVE AND QUIT is greyed, what QUIT loses.
         const wchar_t* pLost = L"PROGRESS SINCE YOUR LAST SAVE WILL BE LOST";
-        pHelp = item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp);
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): why SAVE GAME cannot save now
+        pHelp = item.mKind == kSaveSlot ? PortSaveAny::BlockedReason()
+                                        : (item.mKind == kSaveAndQuit ? sQuitBlocked : (item.mKind == kQuit && item.mArg && !sNetwork ? pLost : pHelp));
         if (selected && (!dim || item.mKind != kSetting) && pHelp)
         {
             // reG2-3D (docs-3d/UPSTREAM-3D.md): centre the help line with the pause page.
@@ -2705,9 +2761,10 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             Sprite(kArrowSprite, layout.mColumnX[sColumn] - 12, y + 6);
         }
         // reG2-3D (docs-3d/UPSTREAM-3D.md): keep the RADIO arrows beside its centred label and value.
-        if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio))
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's arrows beside its value
+        if (selected && ((item.mKind == kSetting && !dim && MouseMode()) || item.mKind == kRadio || item.mKind == kSaveSlot))
         {
-            const f32 arrowX = layout.mCentredRows && item.mKind == kRadio ? valueX : layout.mColumnX[0];
+            const f32 arrowX = layout.mCentredRows && (item.mKind == kRadio || item.mKind == kSaveSlot) ? valueX : layout.mColumnX[0];
             Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }

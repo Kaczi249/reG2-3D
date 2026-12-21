@@ -68,6 +68,8 @@
 // Port: AUTOSAVE, the places explored, the day-night cycle, the frame loop, the MINIMAP, the settings menu, RETRY JOBS
 // and INFINITE LIVES.
 #include "../port/src/autosave.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and the fall rescue
+#include "../port/src/saveany.hpp"
 #include "../port/src/day_night.hpp"
 #include "../port/src/explored.hpp"
 #include "../port/src/frame_loop.hpp"
@@ -1010,6 +1012,8 @@ EXPORT void __stdcall InitializeGame()
     // plyslotN.svg, never over the file the level was loaded from (an autosave, a copy or a checkpoint).
     PortAutosave::Start();
     PortRetry::Start();
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's watch starts with the level
+    PortSaveAny::Start();
     PortExplored::Start(gGameSession.GetSaveName());
     PortDayNight::Start(gGameSession.GetSaveName());
     gGameSession.SetSaveFileName("");
@@ -1563,6 +1567,8 @@ static bool PortRunGameFrame()
             {
                 PortAutosave::AfterStep();
                 PortRetry::AfterStep();
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's fall rescue
+                PortSaveAny::AfterStep();
             }
             sbForceGameUpdate = false;
             sbInputsPending = true;
