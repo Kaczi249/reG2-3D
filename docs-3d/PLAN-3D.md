@@ -795,3 +795,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   forward of the palm, shotgun neck-to-butt stock and ribbed pump, thick baton handle, flamethrower belly tank
   with twin hoses, 22 mm suppressor; `flank()` for symmetric side details, `bore()` for a dark muzzle; 3594 tris
   total (max 388).
+- 459: the grips: `profile_x()` extrudes a convex side outline (the icon's silhouette of the handle) across x with
+  bevelled edges and a `panel` plate per flank; all eight grips (pistol, smg, launcher, shocker, shotgun wooden wrist,
+  flamethrower, silenced smg, dual) redrawn from the icons 19-42 mm below the frame (the old `hand_grip` box sat
+  inside the ped's mitten and showed nothing), guard bows extended to the front straps, `hand_grip`/`mag_base`
+  removed; 3594 → 3998 tris (max 428).

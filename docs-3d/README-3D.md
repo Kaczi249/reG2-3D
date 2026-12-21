@@ -390,6 +390,22 @@ one gun with the forward magazine the left hand holds (the rig carries one model
 details on both flanks, the ports that belong to the top stay on top (the camera looks down on a turning body).
 3594 triangles in total, max 388, no unused slots. No switch, renderer or pose-table change.
 
+**Turn 459: the grips drawn from their side outlines.** `build_weapon.py` had one grip for every gun — `hand_grip()`,
+an 8×12 mm bar that sat entirely inside the ped's mitten, so no handle showed at all (and the icons draw the handle
+*below* the frame). A new `profile_x(profile, material, half_x, chamfer, inset, panel)` extrudes a convex (y, z)
+outline — the side silhouette the icon draws — across x in four rings, the two outer ones pulled `inset` towards the
+centre and set `chamfer` in, so the long edges are bevelled and catch the light; `panel` lays the grip's plate on
+both flanks 0.35 mm proud of the bevel. A convexity check raises at build time if an outline has a dent. Each grip is
+that outline read off `user_085..095` at the icon's own scale and placed so its upper third is inside the fist
+(y 0.150..0.180, z ±8 mm): pistol 19 mm below the frame with the backstrap swell and a rounded butt, smg and
+silenced smg and dual the long slanted handle 34 mm down, launcher 40 mm down from the housing, shocker 24 mm,
+flamethrower the short stub; the shotgun's is the wooden wrist of the stock as one `profile_x` solid from the
+receiver's rear underside to the butt (the two `wedge()` blocks are gone). The trigger guards' bows were extended to
+meet the front straps (smg to HY−16 mm, silenced to HY−15.5, dual to HY−17.5, shotgun HY−7, launcher HY−18) and the
+triggers moved to sit in the opening. `hand_grip()` and `mag_base()` are removed; `weapon_frame()` takes
+`grip_profile` / `grip_panel` / `grip_thick` and asserts a profile. 3998 triangles in total (was 3594), max 428, no
+unused slots. No switch, renderer or pose-table change.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):

@@ -219,13 +219,65 @@ def wedge_z(z0, z1, r0, r1, material, smooth=False):
     add_face([a[1], a[2], b[2], b[1]], material, Vector((1.0, 0.0, 0.0)), smooth)
 
 
-def hand_grip(material, half_x=0.0039, half_z=0.0058, y0=None, y1=None, chamfer=0.0009):
-    """The grip inside the fist: the hand model is a mitten from y = HY-0.014 to HY+0.016, so this is the bar the
-    fingers close around — a box the hand hides, with only its ends showing out of the top and bottom (it is inside
-    the hand: no chamfer is visible on it)."""
-    y0 = HY - 0.0130 if y0 is None else y0
-    y1 = HY + 0.0160 if y1 is None else y1
-    slab(HX - half_x, HX + half_x, y0, y1, HZ - half_z, HZ + half_z, material, 0.0)
+def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, panel=None, panel_scale=0.80,
+              panel_out=0.00035, x=HX, smooth=False):
+    """A solid whose side silhouette is `profile` — a convex polygon of (y, z) points in order, read off the game's
+    icon — extruded across x: a grip or the wrist of a stock. The two long edges are bevelled (the outer two rings
+    are pulled `inset` towards the outline's centre and sit `chamfer` inside the full outline), and `panel` (a
+    material) lays the grip's plate on both flanks, a hair proud of the bevelled face so it catches the light."""
+    n = len(profile)
+    cy = sum(q[0] for q in profile) / n
+    cz = sum(q[1] for q in profile) / n
+    turn = 0
+    for i in range(n):
+        y0, z0 = profile[i]
+        y1, z1 = profile[(i + 1) % n]
+        y2, z2 = profile[(i + 2) % n]
+        cross = (y1 - y0) * (z2 - z1) - (z1 - z0) * (y2 - y1)
+        if abs(cross) > 1e-12:
+            s = 1 if cross > 0 else -1
+            if turn and s != turn:
+                raise ValueError("profile_x: the outline is not convex")
+            turn = s
+
+    def ring(xk, shrink):
+        out = []
+        for (y, z) in profile:
+            dy, dz = y - cy, z - cz
+            length = math.hypot(dy, dz) or 1.0
+            k = max(0.25, (length - shrink) / length)
+            out.append(bm.verts.new(to_blender((xk, cy + dy * k, cz + dz * k))))
+        return out
+
+    rings = [ring(x - half_x, inset), ring(x - half_x + chamfer, 0.0), ring(x + half_x - chamfer, 0.0),
+             ring(x + half_x, inset)]
+    centre = to_blender((x, cy, cz))
+
+    def face(verts, mat):
+        f = bm.faces.new(verts)
+        f.material_index = mat
+        f.smooth = smooth
+        f.normal_update()
+        mid = Vector((0.0, 0.0, 0.0))
+        for v in verts:
+            mid += v.co
+        mid /= len(verts)
+        if f.normal.dot(mid - centre) < 0.0:
+            f.normal_flip()
+        return f
+
+    for k in range(len(rings) - 1):
+        a, b = rings[k], rings[k + 1]
+        for i in range(n):
+            j = (i + 1) % n
+            face([a[i], a[j], b[j], b[i]], material)
+    face(list(reversed(rings[0])), material)
+    face(list(rings[-1]), material)
+    if panel is not None:
+        for sx in (-1.0, 1.0):
+            plate = [bm.verts.new(to_blender((x + sx * (half_x + panel_out), cy + (q[0] - cy) * panel_scale,
+                                              cz + (q[1] - cz) * panel_scale))) for q in profile]
+            face(plate, panel)
 
 
 def trigger_guard(material, y_front, y_back, z_top, z_bottom, half_x=0.0025, thick=0.0020):
@@ -240,12 +292,13 @@ def trigger(material, y, z_top, length=0.0060, half_x=0.0014):
 
 
 def weapon_frame(guard_material, trigger_material, grip_material, z_top, z_bottom, y_guard, y_back, y_trigger,
-                 half_x=0.0025, trigger_len=0.0060, grip_half_z=0.0058, grip_y0=None):
+                 half_x=0.0025, trigger_len=0.0060, grip_profile=None, grip_panel=None, grip_thick=0.0046):
     """The grip in the fist, the trigger guard and the trigger: every gun has them in the same order at the same
-    place, and the eight weapons that carry a cannon keep them identical through this one call. `grip_y0` lengthens
-    the grip forward under the trigger guard when the guard sits farther ahead of the fist (the machine pistols,
-    where the magazine takes the room between the guard and the hand)."""
-    hand_grip(grip_material, half_z=grip_half_z, y0=grip_y0)
+    place, and the seven weapons that call this keep them identical. `grip_profile` is the grip's side silhouette
+    (a convex polygon of (y, z) points read off the game's icon): a bevelled `profile_x` solid, `grip_panel` on its
+    flanks, its front strap meeting the guard's bow at `y_back` and its top running up into the frame."""
+    assert grip_profile is not None, "weapon_frame: the grip needs its icon outline (grip_profile)"
+    profile_x(grip_profile, grip_material, half_x=grip_thick, panel=grip_panel)
     trigger_guard(guard_material, y_guard, y_back, z_top, z_bottom, half_x=half_x)
     trigger(trigger_material, y_trigger, z_top, trigger_len)
 
@@ -284,11 +337,6 @@ def bore(y, z, r, material, sides=8, x=None, depth=0.0006):
     the front of the slide or the tube reads as an opening rather than a flat plate."""
     x = HX if x is None else x
     tube([(y + depth, r, r, x, z), (y, r, r, x, z)], material, sides=sides, cap=(False, True))
-
-
-def mag_base(material, y0, y1, half_x=0.0041, half_z=0.0062):
-    """The plate at the bottom of the grip, inside/below the fist (a plain box: the hand hides its sides)."""
-    plain_box(HX - half_x, HX + half_x, y0, y1, HZ - half_z, HZ + half_z, material)
 
 
 def make_materials(names):
@@ -354,9 +402,13 @@ def reset():
 # ---- wpn_0: pistol (icon 085: a squared automatic; every dimension is the icon's pixel row/column at 1.51 mm/px) ----
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-hand_grip(GRIP)
-trigger_guard(BLUED, HY - 0.0229, HY - 0.0090, -0.0032, 0.0028, half_x=0.0024, thick=0.0018)
-trigger(METAL, HY - 0.0138, -0.0032, length=0.0042, half_x=0.0013)
+# The grip's side silhouette read off the icon: it leans back, the backstrap swells at z 0.008 and the butt rounds
+# off 19 mm below the frame. The fist (z -0.008..0.008) closes round its upper third, the rest shows below it.
+GRIP0 = [(HY - 0.0142, -0.0034), (HY + 0.0030, -0.0034), (HY + 0.0076, 0.0080), (HY + 0.0064, 0.0160),
+         (HY - 0.0030, 0.0188), (HY - 0.0106, 0.0104), (HY - 0.0132, 0.0020)]
+trigger_guard(BLUED, HY - 0.0229, HY - 0.0125, -0.0032, 0.0028, half_x=0.0024, thick=0.0018)
+trigger(METAL, HY - 0.0168, -0.0032, length=0.0042, half_x=0.0013)
+profile_x(GRIP0, GRIP, half_x=0.0046, panel=DARK)
 # the frame: a short dust cover under the rear half of the slide (the icon's step under the barrel)
 slab(HX - 0.0042, HX + 0.0042, HY - 0.0290, HY + 0.0110, -0.0092, -0.0032, BLUED, 0.0007)
 # the slide: the full length of the gun, square at the muzzle, 15.1 mm tall
@@ -378,8 +430,11 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponPistol", o
 # ---- wpn_1: smg (icon 086: a tall square receiver, a long forward magazine, a short barrel; 2.69 mm/px) -----------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0419, HY - 0.0244, HY - 0.0350, trigger_len=0.0065,
-             grip_y0=HY - 0.0300)
+# the grip: a long straight handle under the receiver, 33 mm of it below the frame, leaning back to its butt
+GRIP1 = [(HY - 0.0220, -0.0060), (HY + 0.0060, -0.0060), (HY + 0.0150, 0.0120), (HY + 0.0170, 0.0240),
+         (HY + 0.0100, 0.0360), (HY - 0.0030, 0.0390), (HY - 0.0104, 0.0240), (HY - 0.0170, 0.0080)]
+weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0419, HY - 0.0160, HY - 0.0350, trigger_len=0.0065,
+             grip_profile=GRIP1, grip_panel=DARK, grip_thick=0.0044)
 # the receiver: 21.6 mm tall from the muzzle step back to the rear
 slab(HX - 0.0050, HX + 0.0050, HY - 0.0745, HY + 0.0161, -0.0276, -0.0060, BLUED, 0.0010)
 # the raised rear top (the icon's hump): 10.8 mm over the rear two thirds
@@ -417,9 +472,12 @@ for y in (HY - 0.0320, HY - 0.0080):
     plain_box(HX - 0.0045, HX + 0.0045, y, y + 0.0090, SCOPE_Z, TUBE_Z - R + 0.0008, BLUED)  # the two mounts
 # the housing under the tube, its trigger guard, and the two hands
 slab(HX - 0.0052, HX + 0.0052, HY - 0.0763, HY + 0.0055, -0.0104, 0.0078, BLUED, 0.0010)
-trigger_guard(BLUED, HY - 0.0411, HY - 0.0284, 0.0078, 0.0128, half_x=0.0024, thick=0.0018)
-trigger(METAL, HY - 0.0380, 0.0078, length=0.0042)
-hand_grip(GRIP)
+trigger_guard(BLUED, HY - 0.0411, HY - 0.0180, 0.0078, 0.0128, half_x=0.0024, thick=0.0018)
+trigger(METAL, HY - 0.0320, 0.0078, length=0.0042)
+# the rear grip: the icon's slanted handle 36 mm down from the housing, the fist round its top
+GRIP2 = [(HY - 0.0220, 0.0000), (HY + 0.0060, 0.0000), (HY + 0.0150, 0.0160), (HY + 0.0145, 0.0300),
+         (HY + 0.0060, 0.0400), (HY - 0.0050, 0.0372), (HY - 0.0140, 0.0200)]
+profile_x(GRIP2, GRIP, half_x=0.0046, panel=DARK)
 # the fore grip: the icon's long vertical handle, the left palm on its top (SUPPORT)
 plain_box(HX - 0.0050, HX + 0.0050, HY - 0.0679, HY - 0.0481, -0.0080, 0.0600, GRIP)
 plain_box(HX - 0.0054, HX + 0.0054, HY - 0.0683, HY - 0.0477, 0.0562, 0.0600, DARK)
@@ -429,7 +487,11 @@ finish(bm, ["wpn_tank", "wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "Weap
 # ---- wpn_3: shocker (icon 088: a boxy body with a ribbed live emitter narrowing to the front; 1.84 mm/px) ---------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip", "wpn_coil"])
 BLUED, METAL, DARK, GRIP, COIL = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"], M["wpn_coil"]
-weapon_frame(BLUED, METAL, GRIP, -0.0054, 0.0060, HY - 0.0230, HY - 0.0060, HY - 0.0140, trigger_len=0.0060)
+# the grip: 24 mm below the body, leaning back to the butt as the icon's does
+GRIP3 = [(HY - 0.0210, -0.0054), (HY + 0.0050, -0.0054), (HY + 0.0120, 0.0080), (HY + 0.0120, 0.0190),
+         (HY + 0.0050, 0.0258), (HY + 0.0000, 0.0240), (HY - 0.0120, 0.0080)]
+weapon_frame(BLUED, METAL, GRIP, -0.0054, 0.0060, HY - 0.0230, HY - 0.0080, HY - 0.0150, trigger_len=0.0060,
+             grip_profile=GRIP3, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0046, HX + 0.0046, HY - 0.0479, HY + 0.0203, -0.0330, -0.0054, BLUED, 0.0009)   # body
 # the emitter: the coil's ribbed cone, half the body's height, narrowing to a nub
 tube([(HY - 0.0479, 0.0046, 0.0110, HX, -0.0155), (HY - 0.0505, 0.0038, 0.0098, HX, -0.0155),
@@ -485,7 +547,12 @@ finish(bm, ["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"], "WeaponGrenade
 # ---- wpn_6: shotgun (icon 091: barrel and magazine tube, a ribbed pump, the stock dropping; 2.39 mm/px) -----------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"])
 BLUED, METAL, DARK, WOOD, BRASS = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_wood"], M["wpn_brass"]
-weapon_frame(BLUED, METAL, DARK, 0.0016, 0.0095, HY - 0.0274, HY - 0.0090, HY - 0.0177, trigger_len=0.0062)
+# the wrist of the stock and the butt: the icon's wood dropping from the receiver's rear underside, the fist round
+# its front; the butt plate closes it off behind
+WRIST6 = [(HY - 0.0150, 0.0016), (HY + 0.0280, 0.0016), (HY + 0.0370, 0.0120), (HY + 0.0440, 0.0260),
+          (HY + 0.0440, 0.0362), (HY + 0.0320, 0.0390), (HY + 0.0124, 0.0288), (HY - 0.0050, 0.0120)]
+weapon_frame(BLUED, METAL, WOOD, 0.0016, 0.0095, HY - 0.0274, HY - 0.0070, HY - 0.0177, trigger_len=0.0062,
+             grip_profile=WRIST6, grip_thick=0.0052)
 slab(HX - 0.0048, HX + 0.0048, HY - 0.0583, HY + 0.0300, -0.0330, 0.0016, BLUED, 0.0010)    # receiver
 tube([(HY - 0.0250, 0.0072, 0.0072, HX, -0.0186), (HY - 0.1324, 0.0072, 0.0072, HX, -0.0186)], BLUED, sides=8)
 bore(HY - 0.1324, -0.0186, 0.0040, DARK)
@@ -496,12 +563,7 @@ tube([(HY - 0.0274, 0.0074, 0.0074, HX, -0.0049), (HY - 0.0330, 0.0090, 0.0090, 
       (HY - 0.0430, 0.0080, 0.0080, HX, -0.0049), (HY - 0.0520, 0.0090, 0.0090, HX, -0.0049),
       (HY - 0.0620, 0.0080, 0.0080, HX, -0.0049), (HY - 0.0679, 0.0074, 0.0074, HX, -0.0049)], WOOD, sides=8,
      cap=(True, True))
-# the stock: the icon's wedge dropping behind the receiver, with the butt plate and its ribs
-wedge(HY + 0.0300, HY + 0.0368, (HX - 0.0046, HX + 0.0046, 0.0016, 0.0128),
-      (HX - 0.0050, HX + 0.0050, 0.0030, 0.0150), WOOD)
-wedge(HY + 0.0368, HY + 0.0443, (HX - 0.0050, HX + 0.0050, 0.0030, 0.0150),
-      (HX - 0.0058, HX + 0.0058, 0.0200, 0.0362), WOOD)
-slab(HX - 0.0060, HX + 0.0060, HY + 0.0443, HY + 0.0470, 0.0200, 0.0362, DARK, 0.0008)
+slab(HX - 0.0060, HX + 0.0060, HY + 0.0443, HY + 0.0470, 0.0200, 0.0362, DARK, 0.0008)    # the butt plate
 plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1204, HY - 0.1132, -0.0290, -0.0258, BRASS)      # front bead
 plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0340, -0.0330, DARK)       # loading port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"], "WeaponShotgun",
@@ -526,7 +588,11 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"], "Wea
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_flame", "wpn_hose", "wpn_grip"])
 BLUED, METAL, DARK, TANK, FLAME, HOSE, GRIP = (M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_tank"],
                                                M["wpn_flame"], M["wpn_hose"], M["wpn_grip"])
-weapon_frame(BLUED, METAL, GRIP, -0.0171, 0.0060, HY - 0.0210, HY - 0.0060, HY - 0.0130, trigger_len=0.0062)
+# the grip: the icon's short handle under the guard, 19 mm from the body's underside
+GRIP8 = [(HY - 0.0160, -0.0040), (HY + 0.0080, -0.0040), (HY + 0.0120, 0.0030), (HY + 0.0110, 0.0110),
+         (HY + 0.0020, 0.0150), (HY - 0.0060, 0.0130), (HY - 0.0130, 0.0040)]
+weapon_frame(BLUED, METAL, GRIP, -0.0171, 0.0060, HY - 0.0210, HY - 0.0080, HY - 0.0130, trigger_len=0.0062,
+             grip_profile=GRIP8, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0052, HX + 0.0052, HY - 0.0975, HY + 0.0244, -0.0380, -0.0171, BLUED, 0.0010)   # the body
 slab(HX - 0.0048, HX + 0.0048, HY - 0.0400, HY + 0.0158, -0.0450, -0.0380, TANK, 0.0008)    # the rear tank on top
 plain_box(HX - 0.0018, HX + 0.0018, HY - 0.0041, HY + 0.0085, -0.0472, -0.0450, METAL)       # its valve
@@ -552,8 +618,11 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_flame", "wpn_
 # ---- wpn_9: silenced smg (icon 094: the smg's receiver with a fat can on its muzzle; 2.75 mm/px) -----------------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0450, HY - 0.0270, HY - 0.0375, trigger_len=0.0065,
-             grip_y0=HY - 0.0320)
+# the grip: the smg's long handle behind the magazine (33 mm below the receiver), leaning back
+GRIP9 = [(HY - 0.0220, -0.0060), (HY + 0.0080, -0.0060), (HY + 0.0170, 0.0120), (HY + 0.0190, 0.0240),
+         (HY + 0.0120, 0.0360), (HY - 0.0010, 0.0392), (HY - 0.0100, 0.0240), (HY - 0.0169, 0.0080)]
+weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0450, HY - 0.0155, HY - 0.0375, trigger_len=0.0065,
+             grip_profile=GRIP9, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0048, HX + 0.0048, HY - 0.0938, HY + 0.0273, -0.0308, -0.0060, BLUED, 0.0010)   # receiver
 slab(HX - 0.0044, HX + 0.0044, HY - 0.0745, HY + 0.0273, -0.0418, -0.0308, BLUED, 0.0008)   # the raised rear top
 plain_box(HX - 0.0030, HX + 0.0030, HY + 0.0025, HY + 0.0108, -0.0445, -0.0418, DARK)       # rear sight
@@ -572,8 +641,11 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSilencedSm
 # ---- wpn_10: dual pistol (icon 095: the paired long-slide automatics; one of them in the hand; 1.89 mm/px) --------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0110, HY - 0.0480, HY - 0.0240, HY - 0.0390, trigger_len=0.0058,
-             grip_y0=HY - 0.0280)
+# the grip: the machine pistol's long handle down to z 0.042
+GRIP10 = [(HY - 0.0210, -0.0062), (HY + 0.0070, -0.0062), (HY + 0.0160, 0.0140), (HY + 0.0170, 0.0280),
+          (HY + 0.0090, 0.0400), (HY - 0.0040, 0.0424), (HY - 0.0130, 0.0260), (HY - 0.0180, 0.0080)]
+weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0110, HY - 0.0480, HY - 0.0175, HY - 0.0390, trigger_len=0.0058,
+             grip_profile=GRIP10, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0042, HX + 0.0042, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
 slab(HX - 0.0046, HX + 0.0046, HY - 0.0605, HY + 0.0227, -0.0270, -0.0062, BLUED, 0.0009)   # long slide
 slab(HX - 0.0038, HX + 0.0038, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, 0.0006)   # top rib

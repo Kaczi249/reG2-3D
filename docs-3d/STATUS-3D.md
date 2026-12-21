@@ -15711,3 +15711,50 @@ same on-screen width) drove three passes; the hidden game runs (`TESTWEAPONMODEL
 magazine / pump / fore grip in every two-handed model and the muzzle flash sits on the new muzzle tip (the
 launcher's tube mouth, the shocker's emitter nub, the shotgun's bore over the magazine tube). Nothing in the
 renderer, the pose tables or the muzzle code changed this turn.
+
+## Turn 459 — the grip: a side outline read off the icon, extruded to a bevelled solid (was a bar hidden in the fist)
+
+The user: "dalej poprawiaj modele, głównie chodzi o rękojeść przy spuście, albo jest niepełna albo w ogóle brakuje.
+najlepiej odrysować boczną geometrię w blenderze, a potem dodać głębię i detale."
+
+- **What was wrong.** The grip was `hand_grip()`: a 8 × 12 mm box from y = HY−13 mm to HY+16 mm at z = ±5.8 mm — exactly
+  the volume the ped's mitten occupies (`build_ped.py`: fingers y 0.150..0.180, z ±7.8 mm). It was *inside* the
+  hand, so nothing of a grip showed, and the icons draw the handle *below* the frame (pistol to z = 0.018,
+  smg/silenced/dual to 0.039..0.042, launcher 0.038, shocker 0.026, flamethrower 0.010) — "niepełna albo w ogóle
+  jej brak". The trigger guard's bow also stopped short of the grip on the smg, silenced smg, launcher and dual.
+- **`profile_x(profile, material, half_x, chamfer, inset, panel, panel_scale, panel_out)`** (new): a solid whose side
+  silhouette is `profile` — a convex polygon of (y, z) points, exactly what the icon draws — extruded across x in
+  four rings (two full outline rings at ±(half_x − chamfer), two outline faces pulled `inset` towards the centre at
+  ±half_x): the two long edges are bevelled, so the depth catches the light from the side. `panel` (a material)
+  lays the grip's plate on both flanks, scaled `panel_scale` (0.80) and a hair proud of the bevel. A convexity check
+  raises at build time if a silhouette has a dent (three of the first drafts did; the points were nudged, not the
+  check).
+- **The silhouettes** were measured off `atlas_user` `user_085..095` again (the same anchors as turn 458): a script
+  printed each icon's lower rows in model millimetres (y from the column, z from the row at the icon's own scale),
+  and each grip is that outline, placed so its top runs into the frame and the fist (y 0.150..0.180, z ±8 mm) closes
+  round its upper third:
+  - `wpn_0` pistol: leans back, backstrap swells at z 8 mm, butt rounds off at z 19 mm (7 points, 19 mm below the
+    frame), the guard's bow now reaches its front strap.
+  - `wpn_1` smg / `wpn_9` silenced smg / `wpn_10` dual: the long slanted handle, 34 mm below the receiver, the guard's
+    bow extended back from HY−24 mm to HY−16 mm (smg), HY−27 → −15.5 (silenced), HY−24 → −17.5 (dual) to meet the
+    front strap; the trigger moved 1 mm forward on the pistol, 6 mm back on the launcher.
+  - `wpn_2` launcher: the slanted rear grip under the housing (top at z 0, butt at z 40 mm), guard bow to HY−18 mm.
+  - `wpn_3` shocker: 24 mm handle below the body; `wpn_8` flamethrower: the short stub under the guard (19 mm).
+  - `wpn_6` shotgun: the wooden **wrist of the stock** as one `profile_x` solid from the receiver's rear underside
+    dropping to the butt (replacing the two `wedge()` blocks and the dark box), the guard's bow at HY−7 mm; the
+    butt plate stays.
+  - `wpn_4`, `wpn_5`, `wpn_7` have no grip in the icon (bottle, grenade, baton) — untouched.
+- **Cleanup.** `hand_grip()` and `mag_base()` (both dead once every gun draws its own outline) removed;
+  `weapon_frame()` now takes `grip_profile` / `grip_panel` / `grip_thick` and asserts a profile is given.
+
+**Measured** (`@@SUMMARY@@`): **3998 tris, was 3594** (+404, all in the grips), max 428 (`wpn_8`), every file under the
+700 budget, no unused slots. Per weapon: 0 320, 1 346, 2 366, 3 398, 4 278, 5 388, 6 356, 7 346, 8 428, 9 410,
+10 362. Side-by-side renders of every model's side against its icon (muzzle left) matched on the first try after the
+convexity nudges; the aim pose was rendered without the body (`pedpose.build_bones` → Hand.R matrix on the weapon
+alone) for all eight: the grip hangs straight down below the fist and the guard's bow meets the front strap on every
+one; hidden game runs (`TESTWEAPONMODEL` 0/1/2/6, `TESTWEAPON` 1/2, `TESTATTACK=1`, `TESTMUZZLE=1`,
+`TESTANGLE=1.5708`) show the pistol's grip and tang below the hand on screen, the flash still at the muzzle.
+
+Note: `tools/build3d.sh` failed on `Source/3D/vk3d.cpp` (`ShotShadowCache` members — another session's in-flight edit),
+so the runtime binary is the previous one; the assets were copied with `sh tools/build3d.sh --target reg2_assets` and
+checked by md5 against `assets/models/weapons/`.
