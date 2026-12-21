@@ -634,7 +634,8 @@ The model builders are plain Python + Blender (no Windows-only code); the runtim
 rebuilt `.glb` files are committed and are not rebuilt per host.
 
 The driver does, in order: `tools/models/peds.py --dump-spec` → `assets/specs/peds/ped_spec.json` (pose, builds),
-`tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite), then in parallel
+`tools/cars/cars.py --dump-spec assets/specs/cars` (a spec for each of the 83 cars from the sprite; the simple
+`.glb` writer stays behind an explicit `--out` and the build never calls it), then in parallel
 `tools/models/blender/build_ped.py`, `build_car.py`, `build_tree.py` → `assets/models/{cars,peds,vegetation}/` (91
 builds), plus the hand-authored street props of `assets/models/objects/` (`build_phone.py`, `build_traffic_light.py`,
 `build_crane_mast.py`, `build_props.py` — these take no spec, the art is in the script; `--only obj_142` or `--only
@@ -3218,13 +3219,19 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
 - **Builder** (`build_car.py`): `bake_plan_uv()` writes the uv of every paint face from its rest-pose position and
   its normal; `forced_panel_uv()` tags the faces that stand over the sprite's tyres (arch lips, `rounded_rail`
   mudguards, Beetle fenders) so they take the flank panel colour, not the plan's wheel pixels. The height fraction is
-  `min(model top, model width)` — a roof aerial does not count.
+  `min(model top, model width)` — a roof aerial does not count. **Canopy glass (turn 390)**: `add_glass_panel(plan_art=...)`
+  sets `GLASS_PLAN_UV`, so `add_face` writes `uv_role` 2 and `bake_plan_uv` gives those faces the plan uv of their
+  (x,z) — the Schmidt's teardrop canopy strips and the Stinger's windscreen/rear screen read the sprite's own glass
+  band; the door/side glass panes keep (-1,-1) and the flat slot-8 tint.
 - **Renderer** (`models3d_draw.cpp`): `BuildCarSheet()` / `UploadCarSheet()` / `CarSheetTexture()` build the sheet —
   plan = the analysed sprite at its art rect (upscaled, blurred as before); flanks = the rim band by height plus one
   panel colour per side; ends = the end band by height plus one panel colour per end; strip rows whose band is much
   darker than the sprite's median side row (the tyres) borrow the nearest body row.
   `REG2_3D_CARSHEET=0` draws with the old shader plan path (`PlanUv`/`PlanRimUv`, rim/end/class textures) for an A/B;
   `REG2_3D_CARSHEETDBG=1` writes each sheet to `/tmp/carsheet_NNN_WxH.rgba` and logs its size and band columns.
+  In sheet mode `UploadSpriteTextures` no longer uploads the plan/rim/end/class textures (only `mScale` is kept:
+  the sheet tier reads it; turn 390). The shader's glass faces with a uv (`glassArt`: `uGlass > 0.5`, `vUv.x >= 0`,
+  `uPlanTex < 0.5`, `uHasTexture > 0.5`) take `texel.rgb` from the sheet instead of `uColour`.
 - **Turn 344 — no smeared sprite bands**: the flank region is now the rim band **averaged along the whole body** into
   one colour per band column (`bandProfile[side][k]`, wheel rows mapped away via `rowUse`) blended into the
   side's panel colour above `spanFlank` (`band · texelX / height · 2`, clamped 0.18..0.70) — no per-row sprite pixel,

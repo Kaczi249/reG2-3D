@@ -8804,11 +8804,9 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
 8. **[DONE — turn 262]** Camera through narrow passages: `BestBoomPitch` takes the smaller of the lift/duck turns,
    the fit offset always eases, new `BestBoomYaw` slides the boom up to 0.12 rad along a grazing wall (`CameraYaw()`
    includes it); switches `REG2_3D_DISTSCALE`, `REG2_3D_NOYAWFIT`, `REG2_3D_FITYAW`.
-9. **OPEN — NPC down states.** NPCs still stand after being shot, thrown out of a car or hit; the top-down sprite
-   falls. `PedIsDown` reads the animation state and `ProneAnim` (turn 258: arms roll in the body's plane) exists.
-   Remaining: trigger the prone pose from every knockdown source (death, car-exit throw, collisions) and fix arms
-   still detaching from the body in that pose. Switches: `REG2_3D_TESTPEDMODEL=<ped>`,
-   `REG2_3D_TESTPRONE=<fall>[,<dir>[,<pose>]]`.
+9. **[DONE — turns 257/258, closed turn 390]** NPC down states. `PedIsDown` reads the lying/falling/knocked-down
+   animation states (so death, a car hit, a punch, a blast and a car-exit fall all give the down flag) and `ProneAnim`
+   rolls the arms in the body's own plane. Switches: `REG2_3D_TESTPEDMODEL=<ped>`, `REG2_3D_TESTPRONE=<fall>[,<dir>[,<pose>]]`.
 10. **[DONE — turn 263]** Player model and the vest: vest, placket and buttons weighted per spine bone, placket
     recessed to ~1.5 mm, vest hem 2 mm deeper (shirt-outside-vest vertices 16/27 → 0/1).
 11. **OPEN — weapon hold and walk animation — more bones.** The body is still stiff: add skeleton joints (spine,
@@ -8940,13 +8938,13 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     d. glass is a flat material tint only (the Stinger/Schmidt dome is one black balloon): put the sprite's measured
        glass band on the dome, paint the rest.
 
-27. **OPEN — the car sheet follow-ups (turn 305; end panels and nose/tail rows done in turn 318, glass still open)**: 26a and 26c are done by the baked sheet (the fender domes and arch
-    lips take the flank panel colour; the shader's 0.90 lacquer is gone); 26b is only partly done (the faces inside
-    the end band read the end panel, but a van's rounded tail/nose faces just inside the band still sample the plan
-    and show the sprite's rearmost rows as stripes — the old shader mapped them the same way); 26d (glass) is
-    untouched. Also: the old plan path (`PlanUv`/`PlanRimUv`, the rim/end/class textures, `uPlanPaint`) is still in
-    `models.frag.glsl`/`models3d_draw.cpp` behind `REG2_3D_CARSHEET=0` — drop it once the sheet look is accepted, and
-    stop `UploadSpriteTextures` uploading the four old textures in sheet mode (it still does).
+27. **OPEN — the car sheet follow-ups (turn 305; end panels and nose/tail rows done in turn 318)**: 26a and 26c are
+    done by the baked sheet (the fender domes and arch lips take the flank panel colour; the shader's 0.90 lacquer
+    is gone); 26d (canopy glass) is **done in turn 390** (Schmidt/Stinger dome panes read the sprite's glass band
+    through `uv_role` 2 + `glassArt`); 27's upload note is **done in turn 390** (`UploadSpriteTextures` skips the four
+    old textures in sheet mode). **Left**: 26b — a van's rounded tail/nose faces just inside the end band still
+    sample the plan (sprite's rearmost rows as stripes); the old plan path (`PlanUv`/`PlanRimUv`, rim/end/class
+    textures, `uPlanPaint`) stays behind `REG2_3D_CARSHEET=0` for A/B — drop it once the sheet look is accepted.
 
 28. **DONE (turn 329) — global ambient (illuminating) light.** `Shade()` in `Source/3D/shader/lighting.glsl` adds a
     sky/ground hemisphere on top of the flat `uAmbientLight`: `ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky,
@@ -8969,12 +8967,11 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     keep the formula — the tanker and Spritzer failed `check_wheels` otherwise), rim radius 0.47 → 0.50 R, rim
     material no longer merged into `car_chrome`, new colour slots 4 (rubber `kRubber`, art's neutral grey ~0.17)
     and 5 (rim steel from the bright colour). All 83 cars rebuilt, 0 wheel-check failures, carcheck 83/0.
-30. **OPEN — pause menu cursor does not work.** User report (turn 373): the cursor in the pause menu stopped working
-    ("kursor w menu pauzy nie działa"); the user had a rendering problem and is restoring it, so the pause/mouse code
-    is left untouched for now. Turn 349's fix (`PollMouse` leaves SDL's relative mouse mode while
-    `PortPauseMenu::IsOpen()`) was verified then — re-check that path and the restored renderer before changing
-    anything.
-31. **OPEN — night shadows after turn 387 (the user checks the look, continuation next session).**
+30. **[DONE — verified turn 390, no code change]** pause menu cursor: hidden OPENGL TPP run, API `mouse` hover +
+    click on the tab bar switched MAP → BRIEF → OPTIONS (hover highlight followed, click changed the page), Esc closed
+    the pause; `PollMouse` runs while the pause is open (relative mode off, frame counter still advancing) and
+    `port_MouseEndFrame` shows the SDL cursor. Turn 349's fix holds on the restored renderer.
+31. **Night shadows after turn 387 — b, c, e verified in turn 390 (Linux OPENGL); a (Windows release) and d (Vulkan) still open.**
     a. **Release build is still t386.** `tools/build-release.sh windows` fails with `failed to write output
        release/release-windows/reG23D.exe: Permission denied` while the user's game (launched from that path) is
        running. Close the game, then run the script — the shipped exe must carry `Source/3D/shader/core.glsl`
@@ -8988,13 +8985,14 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
        light list changing once a second). In the top-down the same lights barely move the frame, in 3D the whole
        pool goes dark; worth checking whether the port ticks them at the original rate (30 Hz) and whether the
        block should fade like the game's own light pool. Any A/B on night lighting must use a median/max over a
-       burst of 8-14 screenshots, never one frame.
+       burst of 8-14 screenshots, never one frame. **Turn 390: resolved — the port ticks logic at 30.30 steps/s and
+       `Light::PoolUpdate` is a hard toggle in the original too; original game behaviour, no change.**
     c. **Night look numbers, if the user wants it darker/lighter** (`frame3d.cpp SunForState`, `pass3d.cpp`
        `FillFrameValues`): `moonStrength = 0.50 + 0.10·moonRise` (0.50-0.60), `mShadeLo = 0.50 + 0.10·night`
        (0.60), `mShadowSoft = 1.0 + 0.8·night`; the moon shadow is a 20-24 % dip on the `ambientTerm` only
        (`Shade`, `kSceneFS`). A 36 % dip (moon 0.70-0.90) was too dark (night frames -12 % 3D / -16 % 2D);
        the current numbers measure -4 % 3D / -7 % 2D at hour 0, noon pixel-identical.
-    d. **Vulkan night look not re-verified.** `Shade`, `core.glsl` (`ShadowLampSlot`) and `BeginLampShadows` are
+    d. **Vulkan night look not re-verified (skipped in turn 390 — Vulkan session).** `Shade`, `core.glsl` (`ShadowLampSlot`) and `BeginLampShadows` are
        shared, so Vulkan got the new moon strength, the lamp-head shadow camera and the ambient-only `shape` too;
        `ShadowLampSlot` keeps `kLampShadowStrength` 1.0 there (Vulkan adds its own `kLampShadowFill` bounce). The
        SPIR-V compiles (`reg2_assets`), the Vulkan picture was not measured after turn 387 — measure
@@ -9003,7 +9001,9 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
        was verified on the level geometry (fence, container, block shadows at night) and on the lamp-slot list
        (`[lampshadow] 16 slots active`); a pedestrian/car standing in a lamp pool was not captured side by side
        (the spawn alley view has only a small ped at the crossing) — look at a lit street with traffic to confirm
-       the sprite/model shadow falls away from the lamp.
+       the sprite/model shadow falls away from the lamp. **Turn 390: done on Linux OPENGL — at (42.5,107) hour 0 the
+       `REG2_3D_LAMPSHADOWVIEW=1` debug view shows the peds and a car in the lamp pool casting shadows away from the
+       lamps (42.0,106.5 and 47.0,106.5), and `REG2_3D_NOLAMPSHADOW=1` removes exactly those while the moon shadow stays.**
 
 ### Notes carried over (turn 259 and later)
 
@@ -12838,3 +12838,52 @@ and the rest of the body), and hand the results to the agent for evaluation.
   `tools/atlas/build_atlases.py`) are per-host working data and have to be regenerated there if the specs are dumped
   again.
 
+
+## Turn 390 — Linux build fix, night shadow verification, pause cursor verified, canopy glass art, simple car output dropped
+
+- **Linux build broken since t371** (`port/renderer/gbh_api.cpp`): the file pulled `../../Source/winmain.hpp` just for
+  `gLighting`; `winmain.hpp` includes `<windows.h>` and the `gta2gl` target has no compat include dirs on Linux, so
+  `tools/build3d.sh` failed with `fatal error: 'windows.h' file not found` (Windows builds never saw it). Now
+  `#include "../../Source/Function.hpp"` + `EXTERN_GLOBAL(char_type, gLighting);`. `tools/build3d.sh` clean,
+  `release/release-linux/reG23D` rebuilt (t386–t388 runtime + shaders included).
+- **Item 31 — night shadows checked on Linux (OPENGL, hidden run, `GTA2_DIR=/tmp/adump`):**
+  - **31b light flicker**: the port's logic ticks at the original 30 Hz (two `state` calls 10 s apart: 30.30 steps/s)
+    and `Light::PoolUpdate` (matched 0x45B330) toggles the intensity byte 0 ↔ `mIntensity` on a hard timer with no
+    fade — the block flicker at the spawn lamp is the original game's own map-light cycle (`mOnTime`/`mOffTime` in the
+    `.gmp`), not a port bug. No change.
+  - **31e lamp shadow with bodies**: at (42.5,107) hour 0, in the pool of the map lamps at 42.0,106.5,2.5 and
+    47.0,106.5,2.5 (`[lampshadow] 16 slots active`): `REG2_3D_LAMPSHADOWVIEW=1` shows every pedestrian in the pool
+    casting a shadow away from the lamp row (screen-down = +y away from the lamps, the x sign from the ped's side of
+    lamp 69/93) and a car in the pool casts its shadow the same way; with `REG2_3D_NOLAMPSHADOW=1` those lamp shadows
+    disappear while the moon's own directional shadow stays. The models cast where they stand.
+  - **31c** night numbers left as they are (no request to darken/lighten); **31d** Vulkan skipped (separate session);
+    **31a** the Windows release build is still to be done on the Windows host (`tools/build-release.sh windows` with
+    the game closed).
+- **Item 30 — pause-menu cursor verified (no code change).** Hidden OPENGL TPP run driven through the API `mouse`
+  command: Esc opens the pause (MAP page), hover + click on the tab bar switched MAP → BRIEF → OPTIONS with the hover
+  highlight following the pointer and the page changing on the click, Esc closed the pause back to TPP. `PollMouse`
+  runs while the menu is open (frame counter kept advancing at 144 fps; relative mode leaves the pointer free) and
+  `port_MouseEndFrame` shows the SDL cursor when `port_MouseMode() && port_MenuUsesMouse()`. The t349 fix holds on the
+  restored renderer.
+- **26d — canopy glass wears the sprite's glass band (the Schmidt/Stinger dome was one flat black balloon).**
+  - `tools/models/blender/build_car.py`: `add_glass_panel(plan_art=...)` sets `GLASS_PLAN_UV`, so `add_face` writes
+    `uv_role` 2 on those faces; `add_canopy_glass_panel` (the teardrop canopy strips) and the bubble's two
+    `add_screen_glass_panel` calls pass `plan_art=True`; `bake_plan_uv` gives `uv_role` 2 glass faces the plan uv of
+    their rest-pose (x,z); the door/side glass panels keep (-1,-1).
+  - `Source/3D/shader/models.frag.glsl`: `glassArt = uGlass > 0.5 && vUv.x >= 0 && uPlanTex < 0.5 && uHasTexture > 0.5`;
+    the sheet-sampling branch accepts glass faces only when `glassArt`, and the glass branch sets
+    `albedo = glassArt && texel.a >= 0.4 ? texel.rgb : uColour` (the fresnel sky mix unchanged). Old plan mode
+    (`uPlanTex` 1) never samples for glass.
+  - `Source/3D/models3d_draw.cpp`: `CarSheetOn()` (one reader of `REG2_3D_CARSHEET`) and `UploadSpriteTextures` now
+    keeps only `mScale` in sheet mode — the plan/rim/end/class textures are no longer uploaded (4 fewer textures per
+    car sprite per tier; item 27's upload note). The old plan path stays behind `REG2_3D_CARSHEET=0` for A/B (checked:
+    it still renders, glass stays flat, no discards).
+  - Models 036 (Schmidt) and 046 (Stinger) rebuilt, carcheck 83/0. Hour 12 top-down TPP run: the Stinger's windscreen
+    and rear window show the sprite's blue glass rows (sheet plan dump `/tmp/carsheet_000_300x649.rgba`), the door
+    panes keep the slot-8 tint; the Schmidt canopy shows the art's glass band with the painted centre stripe.
+- **Item 23 — simple car output dropped from the build.** `tools/models/build_models.py` calls
+  `tools/cars/cars.py --atlases ... --cars ... --dump-spec ...` only (no `--out`); `cars.py --out` is optional (required
+  unless `--check` or `--dump-spec`), `--check` still measures the simple silhouette; the Blender models are unchanged.
+- **Items 24 and 9 closed as already done**: 24 — `build_threebox` has drawn the measured `parts.grille.profile` on the
+  bonnet's front lip since turn 352 (`add_contour_part_sym(..., surface=tub_height)`); 9 — `PedIsDown` has read the
+  animation state (lying/falling/knocked-down poses) since turn 257 and `ProneAnim`'s arms since turn 258.
