@@ -317,11 +317,14 @@ def model_scale(triangles, size):
     return (size * 0.44) / max(radius, 1e-6)
 
 
-def render_view(triangles, colours, yaw_deg, pitch_deg, size, scale=None, paint=None, normals=None):
+def render_view(triangles, colours, yaw_deg, pitch_deg, size, scale=None, paint=None, normals=None,
+                vertex_normals=None):
     """One orthographic view: yaw about Z (the level's up), pitch down/up, centred on the model's own centre.
 
     `paint`, when given, is called per visible pixel as paint(triangle, position, outward_normal) -> rgb and replaces
-    the material colour with the game's sprite projected on the model (see sprite_painter)."""
+    the material colour with the game's sprite projected on the model (see sprite_painter). `vertex_normals`
+    (per-triangle, per-corner rest normals in model space, like `normals`) shades smoothly across each face instead of
+    by its flat normal — the posed ped strip uses it so the skinning shows as shading, as in the game."""
     tri = triangles - (triangles.reshape(-1, 3).min(axis=0) + triangles.reshape(-1, 3).max(axis=0)) * 0.5
     yaw, pitch = math.radians(yaw_deg), math.radians(pitch_deg)
     # The camera looks along -Y at yaw 0 (the model's front is -Z of the game, that is +Y of a glTF file... the
@@ -331,6 +334,9 @@ def render_view(triangles, colours, yaw_deg, pitch_deg, size, scale=None, paint=
     rot_y = np.array([[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]])
     rot_x = np.array([[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]])
     view = tri @ rot_y.T @ rot_x.T
+    vn = None
+    if vertex_normals is not None:
+        vn = np.asarray(vertex_normals, dtype=np.float64) @ rot_y.T @ rot_x.T
     # Screen: x right, y up, depth along -z.
     extent = np.abs(view[:, :, :2]).max()
     if scale is None:
@@ -372,11 +378,20 @@ def render_view(triangles, colours, yaw_deg, pitch_deg, size, scale=None, paint=
             continue
         normal = normal / length
         shade = 0.45 + 0.55 * abs(float(np.dot(normal, light)))
-        colour = np.array(colours[t], dtype=np.float32) * shade
+        b0, b1, b2 = w0[keep], w1[keep], w2[keep]
+        if vn is not None:
+            n = b0[:, None] * vn[t][0] + b1[:, None] * vn[t][1] + b2[:, None] * vn[t][2]
+            nl = np.linalg.norm(n, axis=1)
+            pixel_shade = np.full((len(b0), 1), shade, dtype=np.float32)
+            good = nl > 1e-9
+            pixel_shade[good, 0] = 0.45 + 0.55 * np.abs((n[good] / nl[good, None]) @ light)
+            colour = np.array(colours[t], dtype=np.float32)[None, :] * pixel_shade
+        else:
+            pixel_shade = shade
+            colour = np.array(colours[t], dtype=np.float32) * shade
         if paint is not None and paint.wants(t):
             # The barycentrics are the same in any affine projection, so the model-space point and its own normal
             # come straight out of them: the sprite is sampled where the renderer would sample it.
-            b0, b1, b2 = w0[keep], w1[keep], w2[keep]
             tri = triangles[t]
             pos = (b0[:, None] * tri[0] + b1[:, None] * tri[1] + b2[:, None] * tri[2])
             model_n = np.cross(tri[1] - tri[0], tri[2] - tri[0])
@@ -391,7 +406,7 @@ def render_view(triangles, colours, yaw_deg, pitch_deg, size, scale=None, paint=
                 else:
                     flip = float(np.dot(model_n, view[t][0] - view[t][1]))
                 q = np.repeat(model_n[None, :], len(pos), axis=0)
-                colour = paint.color(t, pos, q) * shade
+                colour = paint.color(t, pos, q) * pixel_shade
         window[keep] = depth[keep]
         image[lo_y:hi_y + 1, lo_x:hi_x + 1][keep] = colour
     return image, scale, extent

@@ -11,6 +11,11 @@ strip of frames without building the game or opening a window.
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/gun2.png gun2
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/punch.png punch
     python3 tools/models/pedpose.py assets/models/ped_000.glb /tmp/throw.png throw
+
+The model is filtered the way the renderer draws it (models3d_draw.cpp): one hair style, one beard, one face shape and
+the garment layers the outfit names. The defaults are the plain body a look without an outfit gets (hair 0, beard 0,
+face 0, long sleeves, low shoes, no vest/gloves/duty belt/cargo pockets); pass --hair/--beard/--face/--outfit to pick
+another look or --all to draw every variant at once.
 """
 
 import os
@@ -18,6 +23,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
 
+import argparse
 import math
 import os
 import sys
@@ -28,8 +34,46 @@ from PIL import Image
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import modelsheet as ms
 
+# The look's garment bits (Source/3D/models3d_draw.hpp, PedOutfitBits): the model carries every layer from
+# build_ped.py and the renderer draws the ones the outfit names.
+SHORT_SLEEVES = 1 << 0
+BARE_ARMS = 1 << 1
+VEST = 1 << 2
+GLOVES = 1 << 3
+DUTY_BELT = 1 << 4
+BOOTS = 1 << 5
+CARGO_PANTS = 1 << 6
 
-def read_ped(path):
+
+def ped_visible(name, hair=0, beard=0, face=0, outfit=0):
+    """PedWears / the variant filter in models3d_draw.cpp: whether this material is drawn for the instance."""
+    if name.startswith("ped_hair_"):
+        return int(name[9]) == hair if len(name) > 9 and name[9].isdigit() else True
+    if name.startswith("ped_beard_"):
+        return int(name[10]) == beard if len(name) > 10 and name[10].isdigit() else True
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
+        if int(name[-1]) != face:
+            return False
+    if "ped_sleeve_long" in name:
+        return (outfit & (SHORT_SLEEVES | BARE_ARMS)) == 0
+    if "ped_sleeve_short" in name:
+        return (outfit & SHORT_SLEEVES) != 0
+    if "ped_vest" in name:
+        return (outfit & VEST) != 0
+    if "ped_gloves" in name:
+        return (outfit & GLOVES) != 0
+    if "ped_pouch" in name or "ped_holster" in name:
+        return (outfit & DUTY_BELT) != 0
+    if "ped_pants_pocket" in name:
+        return (outfit & CARGO_PANTS) != 0
+    if "ped_shoes_boot" in name:
+        return (outfit & BOOTS) != 0
+    if "ped_shoes_low" in name:
+        return (outfit & BOOTS) == 0
+    return True
+
+
+def read_ped(path, hair=0, beard=0, face=0, outfit=0, draw_all=False):
     gltf, binary = ms.read_glb(path)
     nodes = gltf["nodes"]
     joints = list(gltf["skins"][0]["joints"])
@@ -39,14 +83,20 @@ def read_ped(path):
     prims = []
     for mesh in gltf["meshes"]:
         for prim in mesh["primitives"]:
+            material = gltf["materials"][prim["material"]]
+            mat = material.get("name", "?")
+            if not draw_all and not ped_visible(mat, hair, beard, face, outfit):
+                continue
             attrs = prim["attributes"]
             pos = ms.read_accessor(gltf, binary, attrs["POSITION"])
             nrm = ms.read_accessor(gltf, binary, attrs["NORMAL"])
             jt = ms.read_accessor(gltf, binary, attrs["JOINTS_0"]).astype(int)
             wt = ms.read_accessor(gltf, binary, attrs["WEIGHTS_0"])
             idx = ms.read_accessor(gltf, binary, prim["indices"]).astype(np.int64).ravel()
-            mat = gltf["materials"][prim["material"]]["name"]
-            colour = ms.MATERIAL_COLOURS.get(mat, (0.7, 0.7, 0.7))
+            colour = ms.material_colour(mat)
+            if colour is None:
+                factor = material.get("pbrMetallicRoughness", {}).get("baseColorFactor", [0.75, 0.75, 0.75, 1.0])
+                colour = tuple(factor[:3])
             prims.append((pos, nrm, jt, wt, idx, mat, colour))
     parents = {}
     for i, n in enumerate(nodes):
@@ -311,33 +361,41 @@ def depth(ped, node):
 
 
 def pose_triangles(ped, anim_of):
+    """Skinned triangles and their posed vertex normals: the renderer's linear blend skinning, vectorised by joint
+    (positions and normals are blended by the same weights, so the shading follows the bend)."""
     mats = build_bones(ped, anim_of)
-    idx_of = {node: j for j, node in enumerate(ped["skinjoints"])}
-    tris, colours = [], []
+    tris, normals, colours = [], [], []
     for pos, nrm, jt, wt, index, mat, colour in ped["prims"]:
         v = np.concatenate([pos, np.ones((len(pos), 1))], axis=1)
+        w = wt / np.maximum(wt.sum(axis=1, keepdims=True), 1e-12)
         out = np.zeros((len(pos), 3))
+        nout = np.zeros((len(pos), 3))
         for k in range(4):
-            j = jt[:, k]
-            w = wt[:, k]
-            for jj in np.unique(j):
-                sel = j == jj
-                if w[sel].max() <= 0.0:
-                    continue
-                out[sel] += (v[sel] @ mats[jj].T)[:, :3] * w[sel][:, None]
-        for t in range(0, len(index) - 2, 3):
-            tris.append(out[index[t:t + 3]])
-            colours.append(colour)
-    return np.array(tris), colours
+            active = w[:, k] > 0.0
+            if not active.any():
+                continue
+            for jj in np.unique(jt[active, k]):
+                sel = active & (jt[:, k] == jj)
+                m = mats[jj]
+                out[sel] += (v[sel] @ m.T)[:, :3] * w[sel, k, None]
+                nout[sel] += (nrm[sel] @ m[:3, :3].T) * w[sel, k, None]
+        lengths = np.linalg.norm(nout, axis=1)
+        nout = np.divide(nout, lengths[:, None], out=np.zeros_like(nout), where=lengths[:, None] > 1e-9)
+        faces = index[:(len(index) // 3) * 3].reshape(-1, 3)
+        if len(faces) == 0:
+            continue
+        tris.append(out[faces])
+        normals.append(nout[faces])
+        colours.extend([colour] * len(faces))
+    return np.concatenate(tris), colours, np.concatenate(normals)
 
 
-def strip(path, out, poses, yaw=62.0):
-    ped = read_ped(path)
-    size = 220
+def strip(path, out, poses, yaw=62.0, hair=0, beard=0, face=0, outfit=0, draw_all=False, size=220):
+    ped = read_ped(path, hair=hair, beard=beard, face=face, outfit=outfit, draw_all=draw_all)
     images = []
     for label, anim in poses:
-        tris, colours = pose_triangles(ped, anim)
-        img, _s, _e = ms.render_view(tris, colours, yaw, -14.0, size)
+        tris, colours, normals = pose_triangles(ped, anim)
+        img, _s, _e = ms.render_view(tris, colours, yaw, -14.0, size, vertex_normals=normals)
         images.append((label, Image.fromarray(np.clip(img * 255, 0, 255).astype(np.uint8))))
     sheet = Image.new("RGB", (size * len(images), size))
     for i, (label, im) in enumerate(images):
@@ -347,8 +405,18 @@ def strip(path, out, poses, yaw=62.0):
 
 
 if __name__ == '__main__':
-    model, out = sys.argv[1], sys.argv[2]
-    what = sys.argv[3] if len(sys.argv) > 3 else "walk"
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("model")
+    parser.add_argument("out")
+    parser.add_argument("what", nargs="?", default="walk")
+    parser.add_argument("--hair", type=int, default=0)
+    parser.add_argument("--beard", type=int, default=0)
+    parser.add_argument("--face", type=int, default=0)
+    parser.add_argument("--outfit", type=lambda v: int(v, 0), default=0)
+    parser.add_argument("--size", type=int, default=220, help="pixels per frame")
+    parser.add_argument("--all", action="store_true", help="draw every variant and garment layer")
+    args = parser.parse_args()
+    model, out, what = args.model, args.out, args.what
     phases = [i / 8.0 for i in range(8)]
     strike = [i / 7.0 for i in range(8)]
     if what == "walk":
@@ -370,4 +438,5 @@ if __name__ == '__main__':
     else:
         vault = what == "vault"
         poses = [("t %.1f" % (i / 5.0), lambda n, i=i, v=vault: joint_anim_jump(n, i / 5.0, v)) for i in range(6)]
-    strip(model, out, poses)
+    strip(model, out, poses, hair=args.hair, beard=args.beard, face=args.face, outfit=args.outfit,
+          draw_all=args.all, size=args.size)

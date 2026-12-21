@@ -557,3 +557,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   markers/mirrors sample their whole rectangle and the three-box markers hang off `tub_wall_top`; `loft_surface_half`
   clamps to the wall (no ring-widest fallback); 83 rebuilt, carcheck 83/0; fleet crossings 22.2k→19.4k (lamp/paint
   1.6k→0.5k, lamp_rear/paint 1.2k→0.5k, paint/trim 6.7k→5.9k).
+- 409: NPC models — blended skin weights across every joint (chain_weights / torso_weights / arm_weights /
+  leg_weights; seam gap 26.1 mm → 0.0 mm in the pose audit), hidden loft caps dropped (8168 → 7902 tris),
+  neck girth decoupled from body girth (jaw visible), lower eyelids, pedpose variant/outfit filtering + vectorised
+  skinning + smooth posed normals via modelsheet.render_view(vertex_normals).

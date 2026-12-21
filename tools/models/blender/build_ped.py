@@ -5,8 +5,9 @@
 # The body is lofted torso and limbs, a head with jaw, ears and a hair cap, hands with a thumb, feet with a toe —
 # assembled here in bmesh from the spec's rest pose. The body lofts quote their own silhouette (half width and half
 # depth per ring, see `body()`), so the torso is narrower than the arms that hang beside it: `tools/peds.py` builds
-# its own, older body for measuring only. Blender also builds the rig: an armature with the 22 bones the renderer's
-# walk and jump cycles address by name, vertex groups per bone, and the GLB export that carries the skin.
+# its own, older body for measuring only. Blender also builds the rig: an armature with the 27 bones the renderer's
+# walk and jump cycles address by name, vertex groups with weights blended across each joint (so the limbs bend
+# instead of breaking at the seams), and the GLB export that carries the skin.
 #
 # Axes: the game reads glTF (up +Y, forward -Z); Blender is up +Z, forward +Y, and the exporter converts. The rig's
 # bones point straight up with roll 0, so a joint's local X is the model's left-right axis — which is what the
@@ -96,13 +97,58 @@ def p(name):
     return Vector((x, y * height_scale, z))
 
 
+def chain_weights(chain, value, band):
+    """Weights along a bone chain at `value` on its joint axis (every chain stands on the game's Y axis in the rest
+    pose): each joint blends the bone above and below it over ±band, and the weights sum to one. The result is the
+    smooth skinning the renderer's shader blends (models.vert.glsl: four joints per vertex)."""
+    joints = [joint for _bone, joint in chain]
+    sign = 1.0 if joints[-1] > joints[0] else -1.0
+    steps = []
+    for i in range(1, len(chain)):
+        t = ((value - joints[i]) * sign + band) / (2.0 * band)
+        t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+        steps.append(t * t * (3.0 - 2.0 * t))
+    out = {}
+    for i, (name, _joint) in enumerate(chain):
+        lower = steps[i - 1] if i > 0 else 1.0
+        upper = 1.0 - steps[i] if i < len(steps) else 1.0
+        weight = lower * upper
+        if weight > 1e-4:
+            out[name] = out.get(name, 0.0) + weight
+    return out
+
+
+# The torso blends through the spine joints (the small bones are 7-8 mm apart, so the band is just as narrow; the
+# shirt, placket, vest and its pouches all read the same function, so every layer bends together).
+TORSO_CHAIN = [(name, p(name)[1]) for name in ("Pelvis", "Spine", "Spine2", "Spine3", "Chest")]
+NECK_CHAIN = [(name, p(name)[1]) for name in ("Chest", "Neck", "Neck2")]
+
+
+def torso_weights(y):
+    return chain_weights(TORSO_CHAIN, y, 0.007)
+
+
+def neck_weights(y):
+    return chain_weights(NECK_CHAIN, y, 0.010)
+
+
+def arm_weights(side):
+    chain = [(name + side, p(name + side)[1]) for name in ("UpperArm", "ForeArm", "Hand")]
+    return lambda y: chain_weights(chain, y, 0.024)
+
+
+def leg_weights(side):
+    chain = [(name + side, p(name + side)[1]) for name in ("Hip", "Thigh", "Calf", "Foot")]
+    return lambda y: chain_weights(chain, y, 0.020)
+
+
 def to_blender(v):
     """Game/glTF axes (up +Y, forward -Z) -> Blender (up +Z, forward +Y)."""
     return Vector((v[0], -v[2], v[1]))
 
 
 bm = bmesh.new()
-bone_layer = bm.verts.layers.int.new("bone")
+vert_weights = []  # one {bone: weight} per vertex, in creation order: the skin the GLB carries
 for name in MATERIALS:
     mat = bpy.data.materials.new(name)
     r, g, b = MATERIAL_BASE.get(name, (0.8, 0.8, 0.8))
@@ -116,8 +162,20 @@ for name in MATERIALS:
 
 
 def vert(point, bone):
+    """A vertex at `point` (game axes). `bone` is a bone name, a {bone: weight} dict, or a callable taking the
+    point's height and returning one (the chain helpers above): the weights are normalised here."""
+    if callable(bone):
+        bone = bone(point.y)
+    if isinstance(bone, str):
+        weights = {bone: 1.0}
+    else:
+        weights = {name: float(weight) for name, weight in bone.items() if weight > 0.0}
+        total = sum(weights.values())
+        if total <= 0.0:
+            raise ValueError("vertex without a bone weight")
+        weights = {name: weight / total for name, weight in weights.items()}
     v = bm.verts.new(to_blender(point))
-    v[bone_layer] = bone_index[bone]
+    vert_weights.append(weights)
     return v
 
 
@@ -138,7 +196,9 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
     `width` and `depth` scale the cross-section along the body's own left-right (x) and front-back (z) axes, so a
     torso can be a chest's shape instead of a barrel. The limbs keep the round section. A profile may carry its own
     `width` and `depth` (a four-element tuple), which is how the body lofts below quote the silhouette directly:
-    a ring of half width 0.050 and half depth 0.041 at a given height, whatever the ring is called."""
+    a ring of half width 0.050 and half depth 0.041 at a given height, whatever the ring is called. `cap` is a
+    bool or a (start, end) pair: an end that meets another loft (elbow, knee, waist, neck) leaves its fan cap out
+    so there is no hidden disc inside the joint to cross the neighbouring rings when the limb bends."""
     count = len(profiles)
     if count < 2:
         return
@@ -179,7 +239,10 @@ def loft(profiles, material, bone, sides=12, cap=True, width=1.0, depth=1.0):
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
             face(quad, material, centre - mid)
     if cap:
-        for end, sign in ((0, -1.0), (count - 1, 1.0)):
+        cap_ends = cap if isinstance(cap, (tuple, list)) else (cap, cap)
+        for end, sign, wanted in ((0, -1.0, cap_ends[0]), (count - 1, 1.0, cap_ends[1])):
+            if not wanted:
+                continue
             point = profiles[end][0]
             outward = frames[end][2] * sign
             centre = vert(Vector(point), profiles[end][4] if len(profiles[end]) > 4 else bone)
@@ -323,38 +386,40 @@ body([
     (0.0440, pelvis[1] - 0.005, 0.0365),
     (0.0422, pelvis[1] + 0.018, 0.0348),
     (0.0412, waist, 0.0338),
-], SHIRT, "Spine")
+], SHIRT, torso_weights, cap=False)
 body([
     (0.0412, waist - 0.008, 0.0338),
     (0.0482, waist + 0.014, 0.0378),
-], SHIRT, "Spine2")
+], SHIRT, torso_weights, cap=False)
 body([
     (0.0482, waist + 0.014, 0.0378),
     (0.0512, torso[1] + 0.026, 0.0391),
-], SHIRT, "Spine3")
+], SHIRT, torso_weights, cap=False)
 body([
     (0.0512, torso[1] + 0.026, 0.0391),
     (0.0545, torso[1] + 0.042, 0.0405),
     (0.0500, torso[1] + 0.062, 0.0368),
     (0.0352, torso[1] + 0.072, 0.0270),
-], SHIRT, "Chest")
+], SHIRT, torso_weights, cap=(False, True))
 body([
     (0.0402, pelvis[1] - 0.045, 0.0340),
     (0.0484, pelvis[1] - 0.010, 0.0400),
     (0.0452, pelvis[1] + 0.022, 0.0372),
-], PANTS, "Pelvis")
+], PANTS, torso_weights)
 # The neck is thinner than the jaw it carries: at the old 0.021 radius it was wider than the chin, so the bottom of
-# the head stood inside the neck and the face read as a ball with no jaw at all.
-# Two joints: the lower neck carries the throat, the upper one the head's own tilt.
+# the head stood inside the neck and the face read as a ball with no jaw at all. Its girth follows the body's only
+# partly — a heavy build has a thick neck, not a jaw swallowed by it — and the two lofts blend along the chain
+# (Chest → Neck → Neck2) so the throat bends with the chest and the head's own tilt.
+neck_girth = 1.0 + 0.35 * (girth - 1.0)
 loft([
-    (Vector((0.0, torso[1] + 0.060, 0.0)), 0.026 * girth),
-    (Vector((0.0, torso[1] + 0.076, 0.0)), 0.0215 * girth),
-    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0185 * girth),
-], SKIN, "Neck", sides=12)
+    (Vector((0.0, torso[1] + 0.060, 0.0)), 0.0225 * neck_girth),
+    (Vector((0.0, torso[1] + 0.076, 0.0)), 0.0190 * neck_girth),
+    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0158 * neck_girth),
+], SKIN, neck_weights, sides=12, cap=False)
 loft([
-    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0185 * girth),
-    (Vector((0.0, neck[1] + 0.011, 0.0)), 0.0175 * girth),
-], SKIN, "Neck2", sides=12)
+    (Vector((0.0, neck[1] + 0.002, 0.0)), 0.0158 * neck_girth),
+    (Vector((0.0, neck[1] + 0.011, 0.0)), 0.0150 * neck_girth),
+], SKIN, neck_weights, sides=12, cap=False)
 
 # The head is a seventh of the body's height (0.0305 radius against the 0.422 rig): 0.0325 was a head and a half
 # too big next to the shoulders and made the figure read as a child in a coat.
@@ -485,10 +550,11 @@ def build_face(shape, index):
 for shape_index, shape in enumerate(FACE_SHAPES):
     build_face(shape, shape_index)
 
-# The eyes: a white ball set into the face, an iris and a pupil on its front, a lid over the top half of it and a
-# brow above. The ball stands a millimetre proud of the skin because the face is one closed shell with no socket cut
-# into it: an eye set flush inside it would simply never be seen. Eyes, brows and ears are shared by the three
-# shapes: they sit at the eye line, above everything the shapes disagree about.
+# The eyes: a white ball set into the face, an iris and a pupil on its front, lids above and below and a brow
+# above. The ball stands a millimetre proud of the skin because the face is one closed shell with no socket cut into
+# it: an eye set flush inside it would simply never be seen. The lower lid is what makes the eye read as set in the
+# face instead of a bead stuck on it. Eyes, brows and ears are shared by the three shapes: they sit at the eye line,
+# above everything the shapes disagree about.
 eye_x = 0.33 * s
 eye_y = h0 + 0.0040
 eye_r = 0.165 * s
@@ -500,6 +566,8 @@ for sx in (1.0, -1.0):
     sphere((ex, eye_y, eye_z - 0.148 * s), 0.038 * s, HAIR, "Head", rings=3, sides=6, scale=(1.0, 1.0, 0.45))
     sphere((ex, eye_y + 0.095 * s, eye_z + 0.020 * s), 0.195 * s, SKIN, "Head", rings=4, sides=10,
            scale=(1.08, 0.50, 0.86))
+    sphere((ex, eye_y - 0.125 * s, eye_z + 0.012 * s), 0.165 * s, SKIN, "Head", rings=4, sides=10,
+           scale=(1.04, 0.28, 0.80))
     loft([
         (Vector((sx * 0.13 * s, h0 + 0.0120, -0.945 * s)), 0.040 * s),
         (Vector((sx * 0.34 * s, h0 + 0.0142, -0.870 * s)), 0.050 * s),
@@ -682,8 +750,9 @@ for side in (1.0, -1.0):
 body([
     (0.0466, pelvis[1] + 0.012, 0.0384),
     (0.0458, pelvis[1] + 0.022, 0.0378),
-], BELT, "Pelvis", cap=False)
-box((0.0, pelvis[1] + 0.017, -(0.0381 * girth + 0.0018)), (0.0150, 0.0120, 0.0036), BUCKLE, "Pelvis")
+], BELT, torso_weights, cap=False)
+box((0.0, pelvis[1] + 0.017, -(0.0381 * girth + 0.0018)), (0.0150, 0.0120, 0.0036), BUCKLE,
+    torso_weights(pelvis[1] + 0.017))
 # POUCH_ANCHOR
 
 # ---- the clothes ------------------------------------------------------------------------------------------------
@@ -702,20 +771,20 @@ for sx in (1.0, -1.0):
     box((sx * 0.0148 * girth, 0.3010, -(0.0292 * girth)), (0.0200, 0.0165, 0.0040), SHIRT, "Chest",
         tilt=sx * 0.35)
 # The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
-# millimetre and a half off the shirt, and wears the same spine bone as the shirt at each height, so it travels with
-# the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the chest).
+# millimetre and a half off the shirt, and takes the shirt's own blended spine weights at each height, so it travels
+# with the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the
+# chest).
 placket = [
-    (0.2940, 0.0361, 0.0068, "Chest"),
-    (0.2770, 0.0390, 0.0070, "Chest"),
-    (0.2470, 0.0363, 0.0070, "Spine2"),
-    (0.2332, 0.0324, 0.0068, "Spine2"),
-    (0.2165, 0.0334, 0.0064, "Spine"),
+    (0.2940, 0.0361, 0.0068),
+    (0.2770, 0.0390, 0.0070),
+    (0.2470, 0.0363, 0.0070),
+    (0.2332, 0.0324, 0.0068),
+    (0.2165, 0.0334, 0.0064),
 ]
-loft([(Vector((0.0, y, -z * girth)), r * girth, 1.55, 0.42, bone) for y, z, r, bone in placket],
-     SHIRT, "Chest", sides=8)
-for button in ((0.2865, 0.0392, "Chest"), (0.2700, 0.0404, "Chest"), (0.2535, 0.0387, "Spine3"),
-               (0.2380, 0.0356, "Spine2")):
-    sphere((0.0, button[0], -button[1] * girth), 0.0052, BUCKLE, button[2], rings=3, sides=8,
+loft([(Vector((0.0, y, -z * girth)), r * girth, 1.55, 0.42) for y, z, r in placket],
+     SHIRT, torso_weights, sides=8)
+for button in ((0.2865, 0.0392), (0.2700, 0.0404), (0.2535, 0.0387), (0.2380, 0.0356)):
+    sphere((0.0, button[0], -button[1] * girth), 0.0052, BUCKLE, torso_weights(button[0]), rings=3, sides=8,
            scale=(1.0, 1.0, 0.40))
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
@@ -723,6 +792,7 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     shb = p("Shoulder" + side)
     el = p("ForeArm" + side)
     wr = p("Hand" + side)
+    arm_w = arm_weights(side)
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
     # model carries every sleeve variant at once and the renderer draws the one the body's outfit names, so an arm
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
@@ -733,12 +803,12 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0130 * girth),
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0119 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
-    ], SKIN_ARM, "UpperArm" + side, sides=10, depth=0.92)
+    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
         (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0097 * girth),
         (Vector((wr[0], wr[1], 0.0)), 0.0079 * girth),
-    ], SKIN_ARM, "ForeArm" + side, sides=10, depth=0.92)
+    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=False)
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
@@ -749,16 +819,16 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0132 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
-    ], SLEEVE_LONG, "UpperArm" + side, sides=10, depth=0.92)
+    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
         (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0108 * girth),
         (Vector((wr[0], wr[1], 0.0)), 0.0088 * girth),
-    ], SLEEVE_LONG, "ForeArm" + side, sides=10, depth=0.92)
+    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=False)
     loft([
         (Vector((wr[0], wr[1] + 0.0090, 0.0)), 0.0126 * girth),
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0121 * girth),
-    ], SLEEVE_LONG, "ForeArm" + side, sides=10, depth=0.92)
+    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92)
 
     # The short sleeve: the shoulder cap and half the upper arm, with a hem turned at its end; the forearm is the arm
     # itself. (The hero render: a T-shirt sleeve ends just above the elbow.)
@@ -769,50 +839,51 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((sh[0] - sign * 0.004, sh[1] - 0.007, 0.0)), 0.0112 * girth),
         (Vector((sh[0], sh[1] - 0.018, 0.0)), 0.0145 * girth),
         (Vector((sh[0], cuff_y + 0.008, 0.0)), 0.0142 * girth),
-    ], SLEEVE_SHORT, "UpperArm" + side, sides=10, depth=0.92)
+    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
     loft([
         (Vector((sh[0], cuff_y + 0.006, 0.0)), 0.0146 * girth),
         (Vector((sh[0], cuff_y, 0.0)), 0.0152 * girth),
         (Vector((sh[0], cuff_y - 0.005, 0.0)), 0.0136 * girth),
-    ], SLEEVE_SHORT, "UpperArm" + side, sides=10, depth=0.92)
+    ], SLEEVE_SHORT, arm_w, sides=10, depth=0.92)
 
     loft([
         (Vector((wr[0], wr[1] - 0.002, 0.0)), 0.0098 * girth),
         (Vector((wr[0], wr[1] - 0.019, 0.0)), 0.0092 * girth),
         (Vector((wr[0], wr[1] - 0.030, 0.0)), 0.0062 * girth),
-    ], SKIN, "Hand" + side, sides=10, depth=0.80)
+    ], SKIN, arm_w, sides=10, depth=0.80, cap=(False, True))
     box((wr[0] - sign * 0.009, wr[1] - 0.017, -0.002), (0.006, 0.015, 0.008), SKIN, "Hand" + side)
     # Fingerless gloves: a band of leather over the wrist and the palm, the fingers left bare.
     loft([
         (Vector((wr[0], wr[1] + 0.006, 0.0)), 0.0108 * girth),
         (Vector((wr[0], wr[1] - 0.002, 0.0)), 0.0106 * girth),
         (Vector((wr[0], wr[1] - 0.016, 0.0)), 0.0100 * girth),
-    ], GLOVES, "Hand" + side, sides=10, depth=0.82)
+    ], GLOVES, arm_w, sides=10, depth=0.82)
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     hip = p("Thigh" + side)
     knee = p("Calf" + side)
     ankle = p("Foot" + side)
+    leg_w = leg_weights(side)
     # The top of the thigh follows the hip joint and the rest the thigh, so the leg's swing bends over two joints.
     loft([
         (Vector((hip[0], hip[1] + 0.012, 0.0)), 0.0248 * girth),
         (Vector((hip[0], hip[1] - 0.020, 0.0)), 0.0236 * girth),
-    ], PANTS, "Hip" + side, sides=10, depth=0.94)
+    ], PANTS, leg_w, sides=10, depth=0.94, cap=(True, False))
     loft([
         (Vector((hip[0], hip[1] - 0.020, 0.0)), 0.0236 * girth),
         (Vector((knee[0], knee[1] + 0.020, 0.0)), 0.0200 * girth),
         (Vector((knee[0], knee[1], 0.0)), 0.0180 * girth),
-    ], PANTS, "Thigh" + side, sides=10, depth=0.94)
+    ], PANTS, leg_w, sides=10, depth=0.94, cap=False)
     loft([
         (Vector((knee[0], knee[1], 0.0)), 0.0185 * girth),
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0158 * girth),
         (Vector((ankle[0], ankle[1], 0.0)), 0.0125 * girth),
-    ], PANTS, "Calf" + side, sides=10, depth=0.94)
+    ], PANTS, leg_w, sides=10, depth=0.94, cap=False)
     # The hem: the trouser leg ends turned up and a shade wider, over the top of the shoe.
     loft([
         (Vector((ankle[0], ankle[1] + 0.0100, 0.0)), 0.0154 * girth),
         (Vector((ankle[0], ankle[1] + 0.0015, 0.0)), 0.0150 * girth),
-    ], PANTS, "Calf" + side, sides=10, depth=0.94)
+    ], PANTS, leg_w, sides=10, depth=0.94)
     # The cargo pocket: a bellows pocket on the outside of each thigh, a little forward of the leg's centre line so
     # it clears the holster on the right thigh (the hero render's cargo trousers).
     box((hip[0] + sign * (0.0248 * girth + 0.0012), hip[1] - 0.046, -0.010), (0.010, 0.050, 0.034),
@@ -828,29 +899,29 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         (Vector((ankle[0], ankle[1] + 0.006, 0.0)), 0.0156 * girth),
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0164 * girth),
         (Vector((ankle[0], ankle[1] + 0.056, 0.0)), 0.0172 * girth),
-    ], SHOES_BOOT, "Calf" + side, sides=10, depth=0.94)
+    ], SHOES_BOOT, leg_w, sides=10, depth=0.94)
     # The sole: a slab of rubber under the whole of the shoe, a shade wider than the upper so it shows at the edge.
     box((ankle[0], ankle[1] - 0.019, -0.019), (0.0252, 0.0033, 0.058), SOLE, "Foot" + side)
 
 # ---- the tactical vest (hero render: a plate carrier over the shirt, pouches, straps, webbing) -------------------
 # A shell over the shirt torso, from just above the waistband to the shoulder line: both ends tuck into the shirt, so
 # the hem and the throat stay the shirt's and the vest reads as a layer on the body and not as a second torso.
-# Every ring carries the bone the shirt wears at that height (Spine at the waist, Spine2, Spine3, Chest above the
-# shoulder line): the vest then twists and leans with the shirt under it instead of staying rigid on the chest while
-# the shirt turns out through it on a walk. The extra rings at the shirt's own bone seams (waist, waist + 0.014)
-# keep the vest's surface bending where the shirt's does.
+# Every ring takes the shirt's own blended spine weights at its height (torso_weights — Spine at the waist, Spine2,
+# Spine3, Chest above the shoulder line): the vest then twists and leans with the shirt under it instead of staying
+# rigid on the chest while the shirt turns out through it on a walk. The extra rings at the shirt's own bone seams
+# (waist, waist + 0.014) keep the vest's surface bending where the shirt's does.
 vest_rings = [
-    (0.0430, waist - 0.016, 0.0372, "Spine"),
-    (0.0468, waist - 0.013, 0.0390, "Spine"),
-    (0.0490, waist, 0.0405, "Spine2"),
-    (0.0500, waist + 0.006, 0.0412, "Spine2"),
-    (0.0520, waist + 0.014, 0.0422, "Spine3"),
-    (0.0560, waist + 0.030, 0.0442, "Chest"),
-    (0.0588, waist + 0.046, 0.0452, "Chest"),
-    (0.0552, torso[1] + 0.056, 0.0412, "Chest"),
-    (0.0470, torso[1] + 0.060, 0.0338, "Chest"),
+    (0.0430, waist - 0.016, 0.0372),
+    (0.0468, waist - 0.013, 0.0390),
+    (0.0490, waist, 0.0405),
+    (0.0500, waist + 0.006, 0.0412),
+    (0.0520, waist + 0.014, 0.0422),
+    (0.0560, waist + 0.030, 0.0442),
+    (0.0588, waist + 0.046, 0.0452),
+    (0.0552, torso[1] + 0.056, 0.0412),
+    (0.0470, torso[1] + 0.060, 0.0338),
 ]
-body(vest_rings, VEST, "Chest", cap=False)
+body(vest_rings, VEST, torso_weights, cap=False)
 # The shoulder straps: a flattened tube from the chest, over the shoulder, down the back.
 for sx in (1.0, -1.0):
     loft([
@@ -861,26 +932,29 @@ for sx in (1.0, -1.0):
     ], VEST_STRAP, "Chest", sides=8, width=1.9, depth=0.50)
 # The magazine pouches across the belly and the two chest pouches, standing proud of the vest's front.
 for px_ in (-0.023, 0.0, 0.023):
-    box((px_ * girth, waist + 0.014, -(0.0427 * girth + 0.0045)), (0.019, 0.034, 0.010), VEST_POUCH, "Spine3")
+    box((px_ * girth, waist + 0.014, -(0.0427 * girth + 0.0045)), (0.019, 0.034, 0.010), VEST_POUCH,
+        torso_weights(waist + 0.014))
 for px_ in (-0.030, 0.030):
-    box((px_ * girth, waist + 0.040, -(0.0448 * girth + 0.0045)), (0.024, 0.022, 0.010), VEST_POUCH, "Chest")
+    box((px_ * girth, waist + 0.040, -(0.0448 * girth + 0.0045)), (0.024, 0.022, 0.010), VEST_POUCH,
+        torso_weights(waist + 0.040))
 # The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height.
 for wy in (0.245, 0.262, 0.279):
-    box((0.0, wy, 0.0446 * girth + 0.0006), (0.052 * girth, 0.009, 0.004), VEST_STRAP,
-        "Spine2" if wy < waist + 0.014 else "Chest")
+    box((0.0, wy, 0.0446 * girth + 0.0006), (0.052 * girth, 0.009, 0.004), VEST_STRAP, torso_weights(wy))
 
 # ---- the duty belt, its pouches and the holster ------------------------------------------------------------------
 for px_ in (-0.022, 0.022):
-    box((px_ * girth, pelvis[1] + 0.017, -(0.0384 * girth + 0.0050)), (0.019, 0.027, 0.011), POUCH, "Pelvis")
+    box((px_ * girth, pelvis[1] + 0.017, -(0.0384 * girth + 0.0050)), (0.019, 0.027, 0.011), POUCH,
+        torso_weights(pelvis[1] + 0.017))
 for sx in (1.0, -1.0):
-    box((sx * (0.0466 * girth + 0.0042), pelvis[1] + 0.017, 0.010), (0.010, 0.027, 0.026), POUCH, "Pelvis")
+    box((sx * (0.0466 * girth + 0.0042), pelvis[1] + 0.017, 0.010), (0.010, 0.027, 0.026), POUCH,
+        torso_weights(pelvis[1] + 0.017))
 # The holster hangs off the right thigh (the hero render's drop-leg holster), on the outside of the leg.
 _hip = p("Thigh.R")
 box((_hip[0] - (0.0248 * girth + 0.0042), _hip[1] - 0.058, 0.012), (0.014, 0.062, 0.022), HOLSTER, "Thigh.R")
 box((_hip[0] - (0.0248 * girth + 0.0030), _hip[1] - 0.018, 0.010), (0.008, 0.016, 0.018), HOLSTER, "Thigh.R")
 
 bm.verts.index_update()
-bone_of = [v[bone_layer] for v in bm.verts]
+weights_of = [vert_weights[v.index] for v in bm.verts]
 me = bpy.data.meshes.new("Ped")
 bm.to_mesh(me)
 bm.free()
@@ -889,12 +963,10 @@ for name in MATERIALS:
 body = bpy.data.objects.new("Ped", me)
 scene.collection.objects.link(body)
 
-groups = [body.vertex_groups.new(name=name) for name in bones]
-by_bone: dict = {}
-for i, b in enumerate(bone_of):
-    by_bone.setdefault(b, []).append(i)
-for b, indices in by_bone.items():
-    groups[b].add(indices, 1.0, 'REPLACE')
+groups = {name: body.vertex_groups.new(name=name) for name in bones}
+for i, weights in enumerate(weights_of):
+    for name, weight in weights.items():
+        groups[name].add([i], weight, 'REPLACE')
 
 # ---- the rig: one bone per joint, all pointing up, parented as the spec says ----
 arm_data = bpy.data.armatures.new("PedRig")

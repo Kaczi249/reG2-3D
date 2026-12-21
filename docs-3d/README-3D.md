@@ -212,7 +212,8 @@ the models in `Hud::DrawGui` — the next frame starts with an empty list.
 
 ### Ped skeletal animation (new)
 
-The rig is in `.glb` files (15 bones: Root, Pelvis, Torso, Head, UpperArm/ForeArm .L/.R, Thigh/Calf/Foot .L/.R).
+The rig is in `.glb` files (27 bones since turn 230: Root, Pelvis, Spine, Spine2, Spine3, Chest, Neck, Neck2, Head,
+Shoulder/UpperArm/ForeArm/Hand .L/.R, Hip/Thigh/Calf/Foot/Toe .L/.R).
 The loader reads `skins[0]` (bone list, `inverseBindMatrices`, node positions/rotations/scales) and, for each
 vertex, `JOINTS_0`/`WEIGHTS_0`; the renderer computes the `pose × inverseBind` palette (`uBones`, up to 32 bones),
 and the shader blends position and normal with it. The walk cycle is procedural and **speed-dependent** (turn
@@ -835,6 +836,15 @@ the head with elbows out and spreads the legs the way the `+72`/`+80`/`+156`/`+1
 `frame3d.cpp` reads the direction from the ped's **own sprite** (offset in the block), and during fall frames from
 `mAnimationState` (`Knocked_Down_Hit_Front_15` → backward, `Hit_Behind_16` → forward), with progress from the game
 frames. Test: `REG2_3D_TESTPRONE=<fall>[,<0|1 back>[,<0|1 twist>]]`.
+
+**Skin weights (turn 409).** `build_ped.py` no longer pins each vertex to one bone: `chain_weights` blends adjacent
+bones over a band around each joint (`torso_weights` ±7 mm through Pelvis→Spine→Spine2→Spine3→Chest, `neck_weights`
+±10 mm, `arm_weights` ±24 mm UpperArm→ForeArm→Hand, `leg_weights` ±20 mm Hip→Thigh→Calf→Foot), and the shirt,
+placket, vest, pouches and webbing all read `torso_weights(y)` so the layers move together. The GLBs export 2–3
+influences per vertex (the shader blends 4); rest-coincident rings stay together through walk/run/punch/jump
+(worst separation 26.1 mm → ~0). Hidden fan caps at joined loft ends are not built (8168 → 7902 tris per ped).
+`tools/models/pedpose.py` filters the model like the renderer (`--hair/--beard/--face/--outfit/--all`, default is the
+plain body) and shades with posed vertex normals (`modelsheet.render_view(..., vertex_normals=...)`).
 
 ## Authoring models in Blender (the only way for objects and pickups)
 

@@ -13368,3 +13368,54 @@ and the rest of the body), and hand the results to the agent for evaluation.
   `car_glass/car_paint` 1 560 (beetle rear screen corners, train cab), `car_bumper/car_chrome` 1 530,
   `car_bumper/car_lamp` 1 166, `car_trim/car_tyre` 1 154.
 
+
+## Turn 409 — NPC models: blended skin weights, hidden caps dropped, slimmer neck and lower lids, filtered pose tool
+
+Report: improve the NPC models (`tools/models/peds.py`, `tools/models/blender/build_ped.py`, `tools/models/pedpose.py`
+reviewed). The renderer constraints are unchanged (colour-only peds, eight palette slots, materials pick the outfit
+layers; `models.vert.glsl` blends four joints per vertex), so the work stayed in the geometry, the skin weights and
+the offline tools.
+
+- **Rigid skinning was the real cause of seams.** Every vertex of `build_ped.py` got weight 1.0 on one bone
+  (`groups[b].add(indices, 1.0, 'REPLACE')`), while neighbouring lofts meet at coincident rings (elbow, wrist, hip,
+  knee, the four spine rows, neck). In a pose those rings were driven by different bones and pulled apart: 109
+  rest-coincident vertex pairs straddled two bones, and the worst gap in a jump pose was **26.1 mm**.
+  `vert()` now takes a bone name, a `{bone: weight}` dict or a callable; `chain_weights(chain, value, band)` blends
+  adjacent bones over ±band (smoothstep), with `torso_weights` (±7 mm along Pelvis→Spine→Spine2→Spine3→Chest),
+  `neck_weights` (±10 mm Chest→Neck→Neck2), `arm_weights(side)` (±24 mm UpperArm→ForeArm→Hand) and
+  `leg_weights(side)` (±20 mm Hip→Thigh→Calf→Foot) resolved per ring height at `vert()`. The shirt, placket, belt,
+  vest, its pouches, straps and back webbing all read `torso_weights(y)`, so every layer over the torso bends with
+  the same weights as the shirt under it. Vertex groups are written with the normalised per-vertex weights instead
+  of one group per vertex: the three GLBs export 774 / 756 / 806 vertices with 2–3 influences (max 3, the shader
+  takes 4), all sums 1 within 9e-8. Measured over 30 walk/run/punch/jump poses: the largest separation of any
+  rest-coincident pair fell **26.1 mm → 0.0 mm** (all 1807 coincident pairs stay together).
+- **Hidden caps inside joined lofts.** `loft(..., cap=)` is a bool or a `(start, end)` pair now. The fan caps of
+  ends that meet another loft (the three torso row seams, the chest bottom, both elbow and wrist ends of the arm
+  and forearm lofts, the hip/thigh/calf joins and both neck lofts) are no longer created — they were invisible
+  triangles that could cut through the neighbouring rings on a bend. Visible end faces stay (shoulder caps, hand
+  tips, trouser hems, boot tops, soles, the chest's top ring around the neck, the hip cap and the pelvis).
+  Ped GLBs: **8168 → 7902 triangles** (−266, −3.3 %); the default look (15 materials, hair 0/beard 0/face 0, long
+  sleeves, low shoes) 3770 → **3504**; bounds unchanged (build 0: 0.151 × 0.391 × 0.088; build 158:
+  0.156 × 0.381 × 0.096).
+- **Neck and eyes.** The neck's radii scaled with the whole body's girth (heavy build 158: 0.0175 × 1.16 =
+  0.0203 against a jaw half width of 0.0207, i.e. 98 % — no jawline). New `neck_girth = 1 + 0.35·(girth − 1)` and
+  radii 0.0225 / 0.0190 / 0.0158 / 0.0150 (build 158 top 0.0167 = 81 % of the jaw). A lower lid sphere
+  (`(ex, eye_y − 0.125 s, eye_z + 0.012 s)`, radius 0.165 s, scale 1.04 × 0.28 × 0.80) closes the bottom of each
+  eyeball so the eye reads as set in the face instead of a bead on it.
+- **`pedpose.py` now previews what the game draws.** `read_ped` filters primitives the way `PedWears` and the
+  renderer's variant loop do (`ped_visible`: hair/beard/face variants and the outfit bits), defaulting to the plain
+  body (hair 0, beard 0, face 0, long sleeves, low shoes) instead of drawing all 9 hairstyles, 4 beards, 3 face
+  shells and every garment layer on top of each other. New flags `--hair/--beard/--face/--outfit/--all/--size`;
+  colours come from `ms.material_colour` (the family fallback puts the sleeves/skin/vest/gear in their palette
+  instead of grey). `pose_triangles` is vectorised per joint (no per-vertex Python loop), normalises the weights,
+  transforms the normals by the same `mat3` and returns posed vertex normals; `strip` shades with them through the
+  new `modelsheet.render_view(..., vertex_normals=...)` (per-pixel interpolated normals, default behaviour of all
+  existing callers unchanged).
+- **Verified.** All three GLBs rebuilt from `ped_spec.json`; weight audit above; `modelsheet` 12-view sheets and
+  head close-ups of builds 0/1/2; `pedpose.py` walk/run/punch/gun2/jump strips for the plain body and the player
+  outfit (`--outfit 125`: vest, gloves, duty belt, boots, cargo pockets) with no layer turning through the shirt.
+  Hidden Linux run (API 4609): `[models3d] 103 models, 0 failed` (3 ped models × 7902 tris), clean quit, exit 0;
+  TPP screenshot at 47.0/106.5 shows the player and three NPCs standing with the new geometry.
+- **Not done here (needs renderer work):** the peds have no texture/UV path (the shader colours them from the
+  sprite palette and `uCloth`), so face/garment detail textures baked from 2D sprites or glTF shape-key face
+  variants would first need loader/shader support (`TEXCOORD_0` is read but unused for peds; `morph` is not read).
