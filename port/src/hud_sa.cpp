@@ -749,14 +749,15 @@ void DrawBarsSa(const Canvas& c, Player* pPlayer)
 
 void DrawWeaponSa(const Canvas& c, Player* pPlayer, s16 textFont)
 {
+    // The frame is always there, empty when no weapon is selected (the clock and bars keep their place).
+    const f32 boxRight = kWeaponRight;
+    const f32 boxLeft = kWeaponLeft;
+    DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 2.3f, 7.0f, PortMinimap::Rgba(0, 0, 0, 1));
     const s16 ammoIdx = pPlayer->mCurrWeaponIdx;
     if (ammoIdx < 0 || ammoIdx >= 28 || !pPlayer->mWeapons[ammoIdx])
     {
         return;
     }
-    const f32 boxRight = kWeaponRight;
-    const f32 boxLeft = kWeaponLeft;
-    DrawRoundedFrame(c, boxLeft, kWeaponTop, boxRight, kWeaponTop + kWeaponSize, 2.3f, 7.0f, PortMinimap::Rgba(0, 0, 0, 1));
     DrawSprite(c, static_cast<s16>(ammoIdx + 85), boxLeft + kWeaponSize * 0.5f, kWeaponTop + kWeaponSize * 0.5f, kWeaponIconSize,
                palette_types_enum::sprites_2, 0);
     if (ammoIdx == 20 || ammoIdx == 21)

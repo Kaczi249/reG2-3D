@@ -590,3 +590,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `abs(uProne)` fix (negative uProne = on the back skipped the whole turn -> body stood), lift direction-aware
   (heels then back), direction-aware `ProneAnim` (all four lying poses within 1.2 mm of the ground), UpperArm joint
   balls in `build_ped.py` (shoulder-arm gap 11.6 mm -> 0.7 mm), pedpose parity + weapons + prone preview.
+- 412: weapon frame drawn even when unarmed (empty).

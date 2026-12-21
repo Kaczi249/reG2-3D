@@ -3461,7 +3461,8 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
 HUD unchanged, **NEW** is a GTA San Andreas style layout after `gennariarmando/classic-hud`, built from the game's own
 sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
 
-- top right: the weapon icon in a rounded black frame with its ammo (clips, `K.F.` when infinite) under it, the
+- top right: the weapon icon in a rounded black frame with its ammo (clips, `K.F.` when infinite) under it (the frame
+  stays, empty, when no weapon is selected), the
   white outlined clock (`HH:MM`, hidden when CLOCK is off), the armor bar (white fill, grey remainder) above the red
   health bar, both right aligned with a black border, the big green cash (`$%08d`), the wanted level as the game's cop
   heads, the lives and multiplier digit counters beside the weapon frame (on its left) and the other power-up icons;

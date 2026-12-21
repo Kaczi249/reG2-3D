@@ -13693,3 +13693,11 @@ and hang in the air (the code). All three traced and fixed; peds rebuilt, Linux 
   hands, level when aiming, pistol carried low; `[models3d] 103 models, 601599 triangles, 0 failed`, clean quit.
 - **Not touched here:** the peds still have no textures (sprite palette + `uCloth`), so the face/garment detail
   remains geometry.
+
+## Turn 412 — the weapon frame stays, empty, when no weapon is selected
+
+- **`port/src/hud_sa.cpp`** `DrawWeaponSa`: the rounded black frame is drawn before the weapon check, so it stays in its
+  place (clock and bars keep their layout) when `mCurrWeaponIdx` is -1 or the weapon is not owned; icon and ammo are
+  drawn only when a weapon is selected, as before.
+- **Verified** in a hidden Linux bil run (API 4601): unarmed spawn shows the empty rounded frame beside x5 / x1, the
+  clock, health bar and `$00000000` around it.
