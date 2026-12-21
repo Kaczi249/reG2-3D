@@ -972,3 +972,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   session starts with (P2.3 remainder: mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad
   picture, on-screen keyboard), then P2.4, P2.6, P3.1, P3.2 and the open P1.3/P1.5/P1.6 bits; STATUS Open item 35
   points there.
+- 496: handoff for the model stream (documents only) — what is done (t466 weapons at 0.72 life size and the
+  re-solved left arm, t473 flamethrower from the icon, t481 ped deltoid shoulders and the fingered hand, t489
+  20 finger bones and the 48-bone palette with `fingerOpen` in `JointPose` + `pedpose.py`) and what to pick up
+  next: fingers in the game on throw/punch/smoke, per-finger curl and thumb opposition, the left hand on two-hand
+  guns, the `SMOKE_POSE` cigarette check, the straighter `wpn_6` grip, the rebuilt `wpn_8` fore grip in the hand.

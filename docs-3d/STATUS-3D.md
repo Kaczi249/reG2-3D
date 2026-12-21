@@ -17185,3 +17185,64 @@ ordered list of the P2.3 remainder the next session starts with. Open item 35 of
   `assets/ui/pad_{xbox,playstation,nintendo}.svg`), and `tools/repo/rat_watch.py --clone PATH` re-creates one.
 - **Checks at the end of this turn:** t492 pushed (`6bb30e883`); `python3 tools/repo/rat_watch.py --check` reports no
   new rat or frontend-fix commits (states `994aeb2063` / `aad146acf5`).
+
+## Turn 496 — handoff: the model stream (weapons in the hand, ped shoulders and hands, finger bones) — what is done and what to pick up next
+
+Documents only, no code. The P2/P3 port plan has its own handoff in
+[PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md) §0 (turn 493); this is the handoff for the **3D model stream**
+the user and this session worked on since turn 466 (weapons, ped shoulders, hands, fingers).
+
+**Done (turns 466–489, all committed and pushed):**
+
+| turn | what | where |
+|---|---|---|
+| 466 | weapons at life size: `SCALE = 0.72` about the fist in `build_weapon.py` (`posed()`, `SUPPORT_POSED`, applied in `finish()`), the left arm's four numbers re-solved for the 4.2 cm SUPPORT reach in `models3d_draw.cpp` (`kTwoHandCarry[1]`/`kTwoHandAim[1]`) and `pedpose.py` (palm 0.04 / 0.06 mm off); shotgun stock `WRIST6` 39 → 27 mm, flamethrower `GRIP8` off the belly tank, wpn_1/9/10 guards 14 mm | `tools/models/blender/build_weapon.py`, `Source/3D/models3d_draw.cpp`, `tools/models/pedpose.py` |
+| 473 | flamethrower `wpn_8` rebuilt from the icon's pixel spans (vented shroud, nozzle, wedge-nosed belly tank, dome fore grip, gas pipe + valve, straight hose, slanted grip); no pilot flame; 422 → 674 tris, 7 → 6 materials | `build_weapon.py` (`wpn_8` block) |
+| 481 | ped shoulders: the ball on each `UpperArm` joint → a deltoid loft that starts inside the shirt's shoulder shelf (`Chest`/`Shoulder`/`UpperArm` blended weights; `SHIRT_PROFILE` top rings 0.0500/0.0474); the hand: a flattened palm + four fingers round the weapon's grip channel + a thumb, gloves a palm-shaped shell; 11844 → 13140 tris | `tools/models/blender/build_ped.py` |
+| 489 | finger bones: 20 new joints (`Index1/2`, `Middle1/2`, `Ring1/2`, `Little1/2`, `Thumb1/2` per hand; 27 → **47 bones**), per-ring weights, skinning palette 32 → **48** (`uBones[48]`, `kMaxBones = 48`, `mBones[48]`, `uBoneLocs[48]`, `bones[48 * 16]`), `JointPose` `fingerOpen` (shut on a gun, 0.55 on a bare hand, opens on a throw release, 0 on a punch) mirrored in `pedpose.py` | `tools/models/peds.py` (`_finger_bones`), `build_ped.py`, `models3d_draw.cpp`, `pedpose.py`, `models.vert.glsl`, `vk_models.hpp`, `vulkan3d/model_frame.glsl` |
+
+**How to rebuild / check the stream (short):**
+
+```
+python3 tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json
+for b in 0 1 2; do n=$(echo "000 158 316" | cut -d' ' -f$((b+1)));
+  blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
+    assets/specs/peds/ped_spec.json assets/models/peds/ped_$n.glb $b; done
+blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_weapon.py
+sh tools/build3d.sh                       # builds reG23D + copies assets to release/release-linux
+python3 tools/models/pedpose.py assets/models/peds/ped_000.glb /tmp/x.png gun2 --weapon-model 6 --size 200
+python3 tools/models/weapon_sheet.py --models assets/models/weapons --weapons 6,8 --out /tmp/w.png --size 500
+```
+Hidden game run for the test body: `/tmp/t447_run.py` (`REG2_3D_TESTWEAPONMODEL=<n>`, `REG2_3D_TESTWEAPON=<class>`,
+`REG2_3D_TESTATTACK=1`, `REG2_3D_VULKAN=1` for the Vulkan check; if the file is gone, it is the 40-line script in
+`docs-3d/README-3D.md` "Running the game while working" plus `tools/audit/gameapi.py`).
+
+**Open — what the next session can pick up in this stream (nothing of this is started):**
+
+1. **The fingers in the game** — the pose code was only seen in `pedpose.py` strips (bare / gun / throw / punch) and
+   one pistol-aim hidden run; **not yet in the game** for the throw release (molotov `REG2_3D_TESTWEAPON=3` +
+   `TESTATTACK`), the punch (`REG2_3D_TESTPUNCH`) and the cigarette drag (`smoke`). Check on GL and Vulkan.
+2. **Per-finger variation** — all four fingers share one `fingerOpen` (proximal 1.35·open, distal 1.75·√open) and
+   the thumb only turns about x (`0.85` / `0.55·open`): the little finger could curl more than the index, the thumb
+   could oppose about z. Cheap in `JointPose` + `pedpose.py` (same code mirrored twice).
+3. **The left hand on two-handed guns** (`wpn_1`, `wpn_2`, `wpn_6`, `wpn_8`, `wpn_9`) — the fingers are modelled as
+   the same closed grip; check they do not sink into the pump / fore grips / magazine and that the palm still meets
+   `SUPPORT_POSED` (gaps: wpn_1 0.72, wpn_2 0.72, wpn_6 4.34, wpn_8 1.87, wpn_9 1.30 mm).
+4. **The smoke pose** — `SMOKE_POSE` was solved for the old mitten hand and the cigarette now sits beside the thumb's
+   tip (`CIGARETTE_TIP_OFFSET` unchanged); check that the tip still lands on the lips.
+5. **Shotgun grip still "slanted"** — turn 472's request "bardziej prosta rękojeść" on `wpn_6` was only partly taken:
+   the wrist/stock `WRIST6` is still an outline leaning back (`HY − 0.0050 → +0.0124` front strap, 4.2 cm drop).
+   Straighten it (vertical backstrap, less drop) and re-check the trigger guard closes onto the new strap.
+6. **Flamethrower in the hand** — the rebuilt `wpn_8` was verified by the sheet and one hidden run (aim/carry); the
+   new dome fore grip against the left hand's fingers was not looked at closely.
+7. **Already done from the same user thread** (for reference, so nobody re-opens them): the renderer-side ped detail
+   textures (turn 426: `ped_skin`/`ped_cloth`/`ped_hair`/`ped_leather` tiles sampled from the fragment shader, the
+   box-mapped `UVMap` in `build_ped.py`); faces, eyes in sockets, brows, joined lips and the slimmer silhouettes /
+   vest straps (turns before 466); the helmet for police and army (turn 422). Nothing pending from that list beyond
+   items 1–6 above.
+
+**State for tomorrow:** HEAD `7cbc7e4e8`; the model stream itself is clean (all of turns 466/473/481/489 committed
+and pushed, `assets/models/{weapons,peds}` and `release/release-linux/assets/models/` md5-equal, 13140 tris per
+ped, 47 joints, 48-bone skinning palette); this turn touched docs only. The parallel session's uncommitted edits
+(turns 491/495: phone booth, top-down sprite colour report) are in the same doc files and were not included in
+this commit.
