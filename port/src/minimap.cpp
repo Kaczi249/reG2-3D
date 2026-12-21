@@ -19,6 +19,7 @@
 #include "settings.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
+#include "radar3d.hpp"
 #if defined(__ANDROID__)
 #include "touch_controls.hpp"
 #endif
@@ -253,7 +254,16 @@ void DrawFrame(const View& v, const Skin& skin, Slot slot, f32 left, f32 top, f3
     }
     if (width <= skin.mW)
     {
-        DrawIcon(v, slot, left + skin.mW / 2 * v.mUi, top + skin.mH / 2 * v.mUi, Rgba(1, 1, 1, v.mAlpha));
+        const f32 cx = left + skin.mW / 2 * v.mUi, cy = top + skin.mH / 2 * v.mUi;
+        if (skin.mRound && v.mRotation != 0.0f)
+        {
+            // The round radar's frame carries its north mark: turn it with the map so the mark still points north.
+            DrawTurned(slot, v.mScale, cx, cy, TexelSize(v), -v.mRotation, Rgba(1, 1, 1, v.mAlpha));
+        }
+        else
+        {
+            DrawIcon(v, slot, cx, cy, Rgba(1, 1, 1, v.mAlpha));
+        }
         return;
     }
     const f32 bottom = top + skin.mH * v.mUi, extra = (width - skin.mW) * v.mUi;
@@ -354,8 +364,15 @@ bool ToScreen(const View& v, f32 wx, f32 wy, f32 inset, f32 maxOut, f32* pX, f32
 {
     const f32 halfW = (v.mHole[2] - v.mHole[0]) / 2 - inset;
     const f32 halfH = (v.mHole[3] - v.mHole[1]) / 2 - inset;
-    const f32 dx = (wx - v.mPlayerX) * v.mPixelsPerBlock;
-    const f32 dy = (wy - v.mPlayerY) * v.mPixelsPerBlock;
+    f32 dx = (wx - v.mPlayerX) * v.mPixelsPerBlock;
+    f32 dy = (wy - v.mPlayerY) * v.mPixelsPerBlock;
+    if (v.mRotation != 0.0f)
+    {
+        const f32 c = cosf(v.mRotation), s = sinf(v.mRotation);
+        const f32 rx = c * dx - s * dy, ry = s * dx + c * dy;
+        dx = rx;
+        dy = ry;
+    }
     const f32 out = v.mRound ? sqrtf(dx * dx / (halfW * halfW) + dy * dy / (halfH * halfH)) : fmaxf(fabsf(dx) / halfW, fabsf(dy) / halfH);
     *pOut = out;
     if (out > maxOut)
@@ -586,7 +603,8 @@ void DrawMarkers(const View& v, f32 playerZ, bool city, std::vector<Spot>* pSpot
 void DrawPlayer(const View& v, const Sprite* pSprite, f32 x, f32 y)
 {
     // A heading of 0 faces south, +y (char.cpp moves by its sine and cosine), the arrow's picture north: half a turn more.
-    const f32 angle = pSprite->mRotation.rValue * (2.0f * kPi / 1440.0f) + kPi;
+    // The radar's own rotation turns the arrow with the map (radar3d.cpp, the 3D view).
+    const f32 angle = pSprite->mRotation.rValue * (2.0f * kPi / 1440.0f) + kPi - v.mRotation;
     DrawTurned(kArrowSlot, v.mScale, x, y, TexelSize(v), angle, Rgba(1, 1, 1, v.mAlpha));
 }
 #endif
@@ -684,6 +702,7 @@ void Draw()
     v.mAlpha = !top && !placed && gHud_2B00->mBrief.mCurrBriefs && frameLeft + width * v.mUi > briefLeft ? 0.3f : 1.0f;
 
     v.mLens = ScreenLens();
+    v.mRotation = PortRadar3D::RadarRotation();
     if (!skin.mRound)
     {
         ReadyGlass(skin.mFrame, skin.mInset);
@@ -693,6 +712,7 @@ void Draw()
     const f32 clip[4] = {v.mHole[0] - v.mBleed, v.mHole[1] - v.mBleed, v.mHole[2] + v.mBleed, v.mHole[3] + v.mBleed};
     port_ClipMinimap(clip);
     DrawScreenMap(v);
+    PortRadar3D::DrawRoute(v);
     DrawThreats(v);
     DrawMarkers(v, ToF(pSprite->mZpos), false);
     DrawPlayer(v, pSprite, v.mCentreX, v.mCentreY);

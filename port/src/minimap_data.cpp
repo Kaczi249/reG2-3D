@@ -21,6 +21,7 @@
 #include "png.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
+#include "radar3d.hpp"
 #include <math.h>
 #include <string.h>
 #include <algorithm>
@@ -943,6 +944,7 @@ void Reset()
     sWaypoint = false;
     memset(sGangColourRead, 0, sizeof(sGangColourRead));
     ResetCityMap();
+    PortRadar3D::Reset();
     // Built while the level loads, not on the first frame that shows it; the MAP and the minimap are off in a network game.
     if (!IsNetworkGame() && gGtx_0x106C && gMap_0x370 && gMap_0x370->mpDmap && gMap_0x370->mpDmap->mBlock && Load())
     {

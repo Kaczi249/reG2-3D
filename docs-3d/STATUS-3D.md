@@ -12995,3 +12995,25 @@ and the rest of the body), and hand the results to the agent for evaluation.
   lower half sat in the glass pane (glass/paint crossings around the centre line on every split screen). Lifted by
   `radius * 1.15 - 0.004`; `1.8x` raised carcheck's "split post missing" on the Train Cab (carcheck finds the post
   by its strip through the glass), so 1.15x is the working value. Fleet glass/paint 7 747 → 7 205; carcheck 83/0.
+
+## Turn 397 — radar: GPS route along streets, rotation in the 3D view
+
+- The minimap was north-up in both views and had no route to the mission objective. New `Source/3D/radar3d.{hpp,cpp}`
+  (added to `port/cmake3d.cmake`):
+  - `PortRadar3D::RadarRotation()` — 0 in the 2D view; in the 3D view `PortFrame3D::CameraYaw() + pi`, so the top of
+    the radar is the direction the character looks (the view/aim heading; the player arrow still shows the body's
+    facing relative to it). The minimap `View` gained `mRotation` (`minimap_internal.hpp`); `ToScreen` and
+    `DrawLensMap` rotate world <-> screen by it, `DrawPlayer` subtracts it from the arrow angle and the round radar
+    frame is drawn turned by `-mRotation` so its N badge stays on north.
+  - `PortRadar3D::DrawRoute()` — the destination is the nearest non-gang `Hud_Arrow` target (primary, else
+    secondary), falling back to the MAP waypoint when there is no mission arrow. The route follows the level's RGEN
+    road graph (`gRouteFinder` junctions, `mHorzSegments`/`mVertSegments`): nearest centre-line point per connected
+    component, Dijkstra over enabled N/S/E/W links (junction bounds -> centre `(min+max+1)/2`), player -> nearest
+    road point -> junctions -> nearest road point -> target; cached and rebuilt on 0.5-cell moves, 30 frames or a
+    new map version. Drawn as a 2.4 HUD px blue line with a dark border, clipped to the radar hole/disc and
+    subdivided through the scanner lens.
+- `minimap_data.cpp` `Reset()` clears the route (`PortRadar3D::Reset()`).
+- Verified in a hidden run (`/tmp/adump`, API 4599, bil): 2D north up with N on top; 3D at yaw 0 / 90° / 180° turns
+  the map, icons, route and N badge with the view (N bottom / left / top), on both the round radar and scanner skins.
+  Route to waypoint (100,100) from the spawn at (44.5,102) runs (44.5,102)->(44.5,96)->(65,96)->(80,96)->(80,99)->
+  (90,99)->(99,99)->(100,100), on the street centre lines; waypoint (160,120) rebuilt it at 45° yaw.

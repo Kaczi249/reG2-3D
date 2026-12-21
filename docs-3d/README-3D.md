@@ -3372,3 +3372,17 @@ GL top-down view (tiles + GL shadow maps). `state` reports `renderer=vulkan|open
 - `wheel_seat(axle_z, half)` in `tools/models/blender/build_car.py` places each tyre and its wheel-well drum against the builder's own `flank(z, y)` (globals `WHEEL_FLANK`, `WHEEL_RADIUS_SCALE`), sampled over the tyre's own height (r … 2r, the fender line), not at the plan's widest point: `outer = flank + min(3 mm, tyre_width*0.08)`, `liner_out = flank - 0.006`. The drum no longer hangs outside the bodywork and the tyre no longer pokes out of the panels at its own height. Builders without a flank (tractor, trailer, tank) keep the old formula.
 - `tyre_inner_x` (how far an interior box / door opening may reach out) uses the same seat, so interiors stay clear of the tucked-in tyres.
 - `build_cabbox`: a pickup's and the tow truck's cargo `cargo_bottom` is the sill (`base`), so the bed's outer skin is the body's flank and the arch circle cuts the wheel opening out of it (the U-Jerk/Pickup/Tow Truck rear wheels are no longer separate balls under the bed). Box trucks keep `base + 0.10 (h - base)`.
+
+### Radar: GPS route and 3D rotation (turn 397)
+
+- The minimap draws a GPS route to the mission arrow's target (the nearest non-gang `Hud_Arrow` primary/secondary
+  target; the MAP's waypoint when there is no mission arrow) along the level's street network (`gRouteFinder` RGEN
+  junctions and `mHorzSegments`/`mVertSegments`, Dijkstra over enabled links between junction centres): player ->
+  nearest road centre-line point -> junctions -> nearest road point -> target. The line is blue with a dark border,
+  clipped to the radar hole/disc and drawn under the markers.
+- In the 3D view only (`PortFrame3D::TppActive()`), the radar turns so the top is the direction the character looks
+  (`PortRadar3D::RadarRotation()` = `CameraYaw() + pi`); the 2D view stays north-up. The player arrow turns relative
+  to the radar and the round radar frame's N badge rotates to stay on north.
+- Code: `Source/3D/radar3d.{hpp,cpp}`, hooked in `port/src/minimap.cpp` (`View::mRotation`, `ToScreen`, `DrawPlayer`,
+  `DrawFrame`, `DrawRoute` in `Draw`), `port/src/minimap_look.cpp` (`DrawLensMap`) and `port/src/minimap_data.cpp`
+  (`Reset`). The scanner skin's rectangular frame keeps its own light-bar art.

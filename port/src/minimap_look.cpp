@@ -672,14 +672,17 @@ void DrawLensMap(const View& v, Slot slot)
     static std::vector<f32> corners, xyuv;
     static std::vector<u32> colours;
     corners.resize(sCorners.size() * 4);
+    const f32 rotC = cosf(v.mRotation), rotS = sinf(v.mRotation);
     for (size_t n = 0; n < sCorners.size(); n++)
     {
         const f32 sx = sCorners[n].mSx, sy = sCorners[n].mSy, f = sCorners[n].mF;
         f32* p = &corners[n * 4];
         p[0] = v.mCentreX + sx;
         p[1] = v.mCentreY + sy;
-        p[2] = (v.mPlayerX + sx * f / ppb) / kMapBlocks;
-        p[3] = (v.mPlayerY + sy * f / ppb) / kMapBlocks;
+        // The screen offset (sx, sy) mapped back to the world, turned with the radar (radar3d.cpp).
+        const f32 wx = (sx * f / ppb), wy = (sy * f / ppb);
+        p[2] = (v.mPlayerX + rotC * wx + rotS * wy) / kMapBlocks;
+        p[3] = (v.mPlayerY - rotS * wx + rotC * wy) / kMapBlocks;
     }
     // The innermost ring's cells are triangles: their second half, between two corners at the middle, is left out.
     const s32 count = across * down * 6 - (v.mRound ? across * 3 : 0);

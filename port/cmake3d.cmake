@@ -18,6 +18,7 @@ set(RE_G2_3D_SOURCES
     ${ROOT}/Source/3D/lighting3d.cpp
     ${ROOT}/Source/3D/options3d.cpp
     ${ROOT}/Source/3D/tpphud.cpp
+    ${ROOT}/Source/3D/radar3d.cpp
     ${ROOT}/Source/3D/testapi.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/src/crash_report.cpp)
 # The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).

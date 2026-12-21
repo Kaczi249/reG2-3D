@@ -1,0 +1,655 @@
+// The 3D view's radar: rotation with the character's heading and the GPS route along the street network.
+#include "radar3d.hpp"
+
+#if defined(GTA2_PORT_SDL)
+
+#include "frame3d.hpp"
+#include "minimap_internal.hpp"
+
+#include "Hud.hpp"
+#include "RouteFinder.hpp"
+#include "fix16.hpp"
+
+#include <math.h>
+#include <string.h>
+#include <vector>
+
+namespace PortRadar3D
+{
+namespace
+{
+const float kPi = 3.14159265358979323846f;
+const int kMaxJunctions = 545;
+// How far the player or the target may move before the route is rebuilt, and how often it is refreshed anyway (cells,
+// frames) so a road closed or opened by a script is followed.
+const float kRouteMove = 0.5f;
+const int kRouteRefreshFrames = 30;
+// The route line: width and the dark border around it, HUD pixels.
+const float kRouteWidth = 2.4f;
+const float kRouteBorder = 1.4f;
+
+struct Pt
+{
+    float mX, mY;
+};
+
+bool ValidJunction(const Junction& j)
+{
+    return (j.mMinX | j.mMinY | j.mMaxX | j.mMaxY) != 0 && j.mMaxX >= j.mMinX && j.mMaxY >= j.mMinY;
+}
+
+void JunctionCentre(const Junction& j, float* pX, float* pY)
+{
+    // Bounds are cell indices at both ends, each a cell wide.
+    *pX = (j.mMinX + j.mMaxX + 1) * 0.5f;
+    *pY = (j.mMinY + j.mMaxY + 1) * 0.5f;
+}
+
+// A point projected onto a road segment's centre line, with the segment's junction ends.
+struct RoadHit
+{
+    bool mOk = false;
+    float mX = 0.0f, mY = 0.0f;
+    int mJunction[2] = {0, 0};
+    int mSegment = -1; // horizontal: index, vertical: 1024 + index
+    float mDistSq = 1e30f;
+};
+
+void ConsiderSegment(const RouteFinder& rf, const JunctionSegment& seg, bool horizontal, int index, float x, float y,
+                     RoadHit* pHit)
+{
+    const int j1 = seg.mJunctionNum1, j2 = seg.mJunctionNum2;
+    if (!j1 || !j2 || j1 >= kMaxJunctions || j2 >= kMaxJunctions)
+    {
+        return;
+    }
+    if (!ValidJunction(rf.mJunctions[j1]) || !ValidJunction(rf.mJunctions[j2]) || seg.mMaxX < seg.mMinX ||
+        seg.mMaxY < seg.mMinY)
+    {
+        return;
+    }
+    float px, py;
+    if (horizontal)
+    {
+        px = fminf(fmaxf(x, static_cast<float>(seg.mMinX)), seg.mMaxX + 1.0f);
+        py = (seg.mMinY + seg.mMaxY + 1) * 0.5f;
+    }
+    else
+    {
+        px = (seg.mMinX + seg.mMaxX + 1) * 0.5f;
+        py = fminf(fmaxf(y, static_cast<float>(seg.mMinY)), seg.mMaxY + 1.0f);
+    }
+    const float dx = x - px, dy = y - py;
+    const float d = dx * dx + dy * dy;
+    if (d < pHit->mDistSq)
+    {
+        pHit->mOk = true;
+        pHit->mX = px;
+        pHit->mY = py;
+        pHit->mJunction[0] = j1;
+        pHit->mJunction[1] = j2;
+        pHit->mSegment = horizontal ? index : 1024 + index;
+        pHit->mDistSq = d;
+    }
+}
+
+// The component of the RGEN road graph each junction is in, so a start and an end on different islands never make the
+// search fail across a dead component.
+int JunctionComponents(const RouteFinder& rf, int* pComp)
+{
+    for (int i = 0; i < kMaxJunctions; i++)
+    {
+        pComp[i] = 0;
+    }
+    int count = 0;
+    std::vector<int> stack;
+    for (int start = 1; start < kMaxJunctions; start++)
+    {
+        if (pComp[start] || !ValidJunction(rf.mJunctions[start]))
+        {
+            continue;
+        }
+        count++;
+        pComp[start] = count;
+        stack.clear();
+        stack.push_back(start);
+        while (!stack.empty())
+        {
+            const int u = stack.back();
+            stack.pop_back();
+            const Junction& ju = rf.mJunctions[u];
+            const Link* links[4] = {&ju.mN, &ju.mS, &ju.mE, &ju.mW};
+            for (const Link* pLink : links)
+            {
+                const int v = pLink->GetIndex_0040CE90();
+                if (v > 0 && v < kMaxJunctions && pLink->IsEnabled() && ValidJunction(rf.mJunctions[v]) &&
+                    pComp[v] == 0)
+                {
+                    pComp[v] = count;
+                    stack.push_back(v);
+                }
+            }
+        }
+    }
+    return count;
+}
+
+// Dijkstra over the junction graph inside component comp, from the two ends of the start segment to the two ends of
+// the end segment; pOut gets the route from the start road point through the junction centres to the end road point
+// and the destination.
+bool RouteInComponent(const RouteFinder& rf, const RoadHit& start, const RoadHit& end, float playerX, float playerY,
+                      float targetX, float targetY, int comp, const int* pComp, std::vector<Pt>* pOut)
+{
+    float dist[kMaxJunctions];
+    int prev[kMaxJunctions];
+    bool used[kMaxJunctions];
+    for (int i = 0; i < kMaxJunctions; i++)
+    {
+        dist[i] = 1e30f;
+        prev[i] = -2;
+        used[i] = false;
+    }
+    for (int k = 0; k < 2; k++)
+    {
+        const int j = start.mJunction[k];
+        if (j <= 0 || j >= kMaxJunctions || !ValidJunction(rf.mJunctions[j]) || pComp[j] != comp)
+        {
+            continue;
+        }
+        float cx, cy;
+        JunctionCentre(rf.mJunctions[j], &cx, &cy);
+        const float d = sqrtf((cx - start.mX) * (cx - start.mX) + (cy - start.mY) * (cy - start.mY));
+        if (d < dist[j])
+        {
+            dist[j] = d;
+            prev[j] = -1;
+        }
+    }
+    for (int iter = 0; iter < kMaxJunctions; iter++)
+    {
+        int u = -1;
+        float best = 1e30f;
+        for (int i = 1; i < kMaxJunctions; i++)
+        {
+            if (!used[i] && pComp[i] == comp && dist[i] < best)
+            {
+                best = dist[i];
+                u = i;
+            }
+        }
+        if (u < 0)
+        {
+            break;
+        }
+        used[u] = true;
+        const Junction& ju = rf.mJunctions[u];
+        float ux, uy;
+        JunctionCentre(ju, &ux, &uy);
+        const Link* links[4] = {&ju.mN, &ju.mS, &ju.mE, &ju.mW};
+        for (const Link* pLink : links)
+        {
+            const int v = pLink->GetIndex_0040CE90();
+            if (v <= 0 || v >= kMaxJunctions || !pLink->IsEnabled() || pComp[v] != comp || used[v] ||
+                !ValidJunction(rf.mJunctions[v]))
+            {
+                continue;
+            }
+            float vx, vy;
+            JunctionCentre(rf.mJunctions[v], &vx, &vy);
+            const float w = sqrtf((vx - ux) * (vx - ux) + (vy - uy) * (vy - uy));
+            if (dist[u] + w < dist[v])
+            {
+                dist[v] = dist[u] + w;
+                prev[v] = u;
+            }
+        }
+    }
+    int endNode = -1;
+    float endCost = 1e30f;
+    for (int k = 0; k < 2; k++)
+    {
+        const int j = end.mJunction[k];
+        if (j <= 0 || j >= kMaxJunctions || !ValidJunction(rf.mJunctions[j]) || pComp[j] != comp || dist[j] >= 1e29f)
+        {
+            continue;
+        }
+        float cx, cy;
+        JunctionCentre(rf.mJunctions[j], &cx, &cy);
+        const float tail = sqrtf((end.mX - cx) * (end.mX - cx) + (end.mY - cy) * (end.mY - cy));
+        if (dist[j] + tail < endCost)
+        {
+            endCost = dist[j] + tail;
+            endNode = j;
+        }
+    }
+    if (endNode < 0)
+    {
+        return false;
+    }
+    std::vector<int> path;
+    for (int cur = endNode, guard = 0; cur > 0 && guard < kMaxJunctions; guard++)
+    {
+        path.push_back(cur);
+        if (prev[cur] == -1)
+        {
+            break;
+        }
+        if (prev[cur] < -1)
+        {
+            path.clear();
+            break;
+        }
+        cur = prev[cur];
+    }
+    if (path.empty())
+    {
+        return false;
+    }
+    pOut->clear();
+    const auto add = [&](float x, float y) {
+        if (!pOut->empty())
+        {
+            const Pt& last = pOut->back();
+            if (fabsf(last.mX - x) < 0.05f && fabsf(last.mY - y) < 0.05f)
+            {
+                return;
+            }
+        }
+        pOut->push_back(Pt{x, y});
+    };
+    add(playerX, playerY);
+    add(start.mX, start.mY);
+    for (size_t i = path.size(); i-- > 0;)
+    {
+        float cx, cy;
+        JunctionCentre(rf.mJunctions[path[i]], &cx, &cy);
+        add(cx, cy);
+    }
+    add(end.mX, end.mY);
+    add(targetX, targetY);
+    return pOut->size() >= 2;
+}
+
+bool BuildRoute(float playerX, float playerY, float targetX, float targetY, std::vector<Pt>* pOut)
+{
+    pOut->clear();
+    if (!gRouteFinder)
+    {
+        return false;
+    }
+    const RouteFinder& rf = *gRouteFinder;
+    int comp[kMaxJunctions];
+    const int compCount = JunctionComponents(rf, comp);
+    if (compCount <= 0)
+    {
+        return false;
+    }
+    const int hCount = rf.mHorzSegmentCount < kMaxJunctions ? rf.mHorzSegmentCount : kMaxJunctions;
+    const int vCount = rf.mVertSegmentCount < kMaxJunctions ? rf.mVertSegmentCount : kMaxJunctions;
+    // The nearest road segment to the player and to the target, per component.
+    std::vector<RoadHit> startHit(compCount + 1), endHit(compCount + 1);
+    for (int i = 0; i < hCount; i++)
+    {
+        const int j1 = rf.mHorzSegments[i].mJunctionNum1;
+        if (j1 <= 0 || j1 >= kMaxJunctions || comp[j1] <= 0)
+        {
+            continue;
+        }
+        const int c = comp[j1];
+        ConsiderSegment(rf, rf.mHorzSegments[i], true, i, playerX, playerY, &startHit[c]);
+        ConsiderSegment(rf, rf.mHorzSegments[i], true, i, targetX, targetY, &endHit[c]);
+    }
+    for (int i = 0; i < vCount; i++)
+    {
+        const int j1 = rf.mVertSegments[i].mJunctionNum1;
+        if (j1 <= 0 || j1 >= kMaxJunctions || comp[j1] <= 0)
+        {
+            continue;
+        }
+        const int c = comp[j1];
+        ConsiderSegment(rf, rf.mVertSegments[i], false, i, playerX, playerY, &startHit[c]);
+        ConsiderSegment(rf, rf.mVertSegments[i], false, i, targetX, targetY, &endHit[c]);
+    }
+    struct Candidate
+    {
+        int mComp;
+        float mScore;
+    };
+    std::vector<Candidate> candidates;
+    for (int c = 1; c <= compCount; c++)
+    {
+        if (startHit[c].mOk && endHit[c].mOk)
+        {
+            candidates.push_back(Candidate{c, sqrtf(startHit[c].mDistSq) + sqrtf(endHit[c].mDistSq)});
+        }
+    }
+    for (size_t i = 1; i < candidates.size(); i++)
+    {
+        for (size_t k = i; k > 0 && candidates[k].mScore < candidates[k - 1].mScore; k--)
+        {
+            const Candidate tmp = candidates[k];
+            candidates[k] = candidates[k - 1];
+            candidates[k - 1] = tmp;
+        }
+    }
+    for (const Candidate& cand : candidates)
+    {
+        const RoadHit& s = startHit[cand.mComp];
+        const RoadHit& e = endHit[cand.mComp];
+        if (s.mSegment == e.mSegment)
+        {
+            // Both on the same straight road segment: the route just runs along its centre line.
+            pOut->clear();
+            const auto add = [&](float x, float y) {
+                if (pOut->empty() || fabsf(pOut->back().mX - x) > 0.05f || fabsf(pOut->back().mY - y) > 0.05f)
+                {
+                    pOut->push_back(Pt{x, y});
+                }
+            };
+            add(playerX, playerY);
+            add(s.mX, s.mY);
+            add(e.mX, e.mY);
+            add(targetX, targetY);
+            return pOut->size() >= 2;
+        }
+        if (RouteInComponent(rf, s, e, playerX, playerY, targetX, targetY, cand.mComp, comp, pOut))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool FindTarget(const PortMinimap::View& v, float* pX, float* pY)
+{
+    bool found = false;
+    float best = 1e30f;
+    if (gHud_2B00)
+    {
+        for (const Hud_Arrow& arrow : gHud_2B00->mArrows.mArray)
+        {
+            // Gang phones and the other gang arrows are not the mission's objective.
+            if (arrow.mTargets.mGangInfo.mGang)
+            {
+                continue;
+            }
+            const ArrowTrace* pTrace = &arrow.mTargets.mPrimaryTarget;
+            if (pTrace->HasNoTarget())
+            {
+                pTrace = &arrow.mTargets.mSecondaryTarget;
+            }
+            if (pTrace->HasNoTarget() || pTrace->mTargetType == ArrowTargetType::InfoPhone_5 ||
+                pTrace->mTargetType == ArrowTargetType::Player_6)
+            {
+                continue;
+            }
+            const float tx = pTrace->mAimX.ToFloat(), ty = pTrace->mAimY.ToFloat();
+            if (!(tx == tx) || !(ty == ty)) // an unset or NaN aim
+            {
+                continue;
+            }
+            const float dx = tx - v.mPlayerX, dy = ty - v.mPlayerY;
+            const float d = dx * dx + dy * dy;
+            if (!found || d < best)
+            {
+                found = true;
+                best = d;
+                *pX = tx;
+                *pY = ty;
+            }
+        }
+    }
+    if (found)
+    {
+        return true;
+    }
+    // No mission arrow: the player's own MAP waypoint is the destination.
+    if (PortMinimap::sWaypoint)
+    {
+        *pX = PortMinimap::sWaypointX;
+        *pY = PortMinimap::sWaypointY;
+        return true;
+    }
+    return false;
+}
+
+struct RouteCache
+{
+    bool mHaveTarget = false;
+    float mPlayerX = 0.0f, mPlayerY = 0.0f, mTargetX = 0.0f, mTargetY = 0.0f;
+    u32 mMapVersion = 0;
+    int mFrames = 0;
+    std::vector<Pt> mPoints;
+};
+RouteCache sCache;
+
+// The flat screen offset of a world point on the minimap (before the monitor's lens), rotated with the view.
+void FlatScreen(const PortMinimap::View& v, float wx, float wy, float* pDx, float* pDy)
+{
+    const float dx = (wx - v.mPlayerX) * v.mPixelsPerBlock;
+    const float dy = (wy - v.mPlayerY) * v.mPixelsPerBlock;
+    const float c = cosf(v.mRotation), s = sinf(v.mRotation);
+    *pDx = c * dx - s * dy;
+    *pDy = s * dx + c * dy;
+}
+
+// Clips the segment (x0, y0)-(x1, y1), offsets from the radar's centre, to the radar's shape; false if nothing is
+// left.
+bool ClipToRadar(const PortMinimap::View& v, float* pX0, float* pY0, float* pX1, float* pY1)
+{
+    float x0 = *pX0, y0 = *pY0, x1 = *pX1, y1 = *pY1;
+    if (v.mRound)
+    {
+        const float r = (v.mHole[2] - v.mHole[0]) * 0.5f - 1.2f * v.mUi;
+        const float dx = x1 - x0, dy = y1 - y0;
+        const float a = dx * dx + dy * dy;
+        const float b = 2.0f * (x0 * dx + y0 * dy);
+        const float c = x0 * x0 + y0 * y0 - r * r;
+        if (a < 1e-6f)
+        {
+            return c <= 0.0f;
+        }
+        const float disc = b * b - 4.0f * a * c;
+        if (disc < 0.0f)
+        {
+            return false;
+        }
+        const float root = sqrtf(disc);
+        float t0 = (-b - root) / (2.0f * a), t1 = (-b + root) / (2.0f * a);
+        if (t1 < 0.0f || t0 > 1.0f)
+        {
+            return false;
+        }
+        t0 = t0 < 0.0f ? 0.0f : t0;
+        t1 = t1 > 1.0f ? 1.0f : t1;
+        if (t1 <= t0)
+        {
+            return false;
+        }
+        *pX0 = x0 + dx * t0, *pY0 = y0 + dy * t0;
+        *pX1 = x0 + dx * t1, *pY1 = y0 + dy * t1;
+        return true;
+    }
+    const float left = v.mHole[0] - v.mCentreX + 1.0f * v.mUi, right = v.mHole[2] - v.mCentreX - 1.0f * v.mUi;
+    const float top = v.mHole[1] - v.mCentreY + 1.0f * v.mUi, bottom = v.mHole[3] - v.mCentreY - 1.0f * v.mUi;
+    const float dx = x1 - x0, dy = y1 - y0;
+    float t0 = 0.0f, t1 = 1.0f;
+    const auto clip = [&](float p, float q) {
+        if (fabsf(p) < 1e-6f)
+        {
+            return q >= 0.0f;
+        }
+        const float t = q / p;
+        if (p < 0.0f)
+        {
+            if (t > t1)
+            {
+                return false;
+            }
+            if (t > t0)
+            {
+                t0 = t;
+            }
+        }
+        else
+        {
+            if (t < t0)
+            {
+                return false;
+            }
+            if (t < t1)
+            {
+                t1 = t;
+            }
+        }
+        return true;
+    };
+    if (!clip(-dx, x0 - left) || !clip(dx, right - x0) || !clip(-dy, y0 - top) || !clip(dy, bottom - y0))
+    {
+        return false;
+    }
+    if (t1 <= t0)
+    {
+        return false;
+    }
+    *pX0 = x0 + dx * t0, *pY0 = y0 + dy * t0;
+    *pX1 = x0 + dx * t1, *pY1 = y0 + dy * t1;
+    return true;
+}
+
+// Adds a screen-space segment (offsets from the radar's centre after the lens) as a quad, widened at both ends so
+// bends fill.
+void AddSegment(std::vector<f32>* pXyuv, std::vector<u32>* pColours, float x0, float y0, float x1, float y1, float width,
+                u32 colour)
+{
+    const float dx = x1 - x0, dy = y1 - y0;
+    const float len = sqrtf(dx * dx + dy * dy);
+    if (len < 0.01f)
+    {
+        return;
+    }
+    const float nx = -dy / len * width * 0.5f, ny = dx / len * width * 0.5f;
+    const float ex = dx / len * width * 0.5f, ey = dy / len * width * 0.5f;
+    const float ax = x0 - ex, ay = y0 - ey, bx = x1 + ex, by = y1 + ey;
+    const float quad[6][2] = {{ax + nx, ay + ny}, {bx + nx, by + ny}, {bx - nx, by - ny},
+                              {ax + nx, ay + ny}, {bx - nx, by - ny}, {ax - nx, ay - ny}};
+    for (const auto& p : quad)
+    {
+        pXyuv->push_back(p[0]);
+        pXyuv->push_back(p[1]);
+        pXyuv->push_back(0.0f);
+        pXyuv->push_back(0.0f);
+        pColours->push_back(colour);
+    }
+}
+
+void DrawPolyline(const PortMinimap::View& v, const std::vector<Pt>& points)
+{
+    std::vector<f32> xyuv[2];
+    std::vector<u32> colours[2];
+    const u32 inner = PortMinimap::Rgba(0.35f, 0.78f, 1.0f, 0.95f * v.mAlpha);
+    const u32 border = PortMinimap::Rgba(0.0f, 0.04f, 0.10f, 0.8f * v.mAlpha);
+    for (size_t i = 0; i + 1 < points.size(); i++)
+    {
+        float x0, y0, x1, y1;
+        FlatScreen(v, points[i].mX, points[i].mY, &x0, &y0);
+        FlatScreen(v, points[i + 1].mX, points[i + 1].mY, &x1, &y1);
+        if (!ClipToRadar(v, &x0, &y0, &x1, &y1))
+        {
+            continue;
+        }
+        // Subdivide the visible piece so the monitor's lens bends it with the map.
+        const float len = sqrtf((x1 - x0) * (x1 - x0) + (y1 - y0) * (y1 - y0));
+        const int steps = len > 1.0f ? static_cast<int>(len / 6.0f) + 1 : 1;
+        float px = x0, py = y0;
+        PortMinimap::Lens(v, &px, &py);
+        for (int s = 1; s <= steps; s++)
+        {
+            const float t = static_cast<float>(s) / static_cast<float>(steps);
+            float qx = x0 + (x1 - x0) * t, qy = y0 + (y1 - y0) * t;
+            PortMinimap::Lens(v, &qx, &qy);
+            AddSegment(&xyuv[0], &colours[0], v.mCentreX + px, v.mCentreY + py, v.mCentreX + qx, v.mCentreY + qy,
+                       kRouteWidth * v.mUi, inner);
+            AddSegment(&xyuv[1], &colours[1], v.mCentreX + px, v.mCentreY + py, v.mCentreX + qx, v.mCentreY + qy,
+                       (kRouteWidth + 2.0f * kRouteBorder) * v.mUi, border);
+            px = qx;
+            py = qy;
+        }
+    }
+    // The dark border under the coloured line.
+    for (int pass = 1; pass >= 0; pass--)
+    {
+        if (!colours[pass].empty())
+        {
+            port_DrawMinimap(-1, 0, 0, NULL, 0, xyuv[pass].data(), colours[pass].data(),
+                             static_cast<s32>(colours[pass].size()));
+        }
+    }
+}
+
+} // namespace
+
+float RadarRotation()
+{
+    if (!PortFrame3D::TppActive())
+    {
+        return 0.0f;
+    }
+    float rot = PortFrame3D::CameraYaw() + kPi;
+    while (rot > kPi)
+    {
+        rot -= 2.0f * kPi;
+    }
+    while (rot < -kPi)
+    {
+        rot += 2.0f * kPi;
+    }
+    return rot;
+}
+
+void Reset()
+{
+    sCache = RouteCache();
+}
+
+void DrawRoute(const PortMinimap::View& v)
+{
+    if (v.mUi <= 0.0f || v.mPixelsPerBlock <= 0.0f || v.mHole[2] <= v.mHole[0] || v.mHole[3] <= v.mHole[1])
+    {
+        return;
+    }
+    float targetX = 0.0f, targetY = 0.0f;
+    if (!FindTarget(v, &targetX, &targetY))
+    {
+        sCache.mHaveTarget = false;
+        sCache.mPoints.clear();
+        return;
+    }
+    const u32 mapVersion = PortMinimap::sPictures[PortMinimap::kMapSlot][0].mVersion;
+    sCache.mFrames++;
+    const bool rebuild = !sCache.mHaveTarget || sCache.mFrames >= kRouteRefreshFrames ||
+                         mapVersion != sCache.mMapVersion || fabsf(v.mPlayerX - sCache.mPlayerX) > kRouteMove ||
+                         fabsf(v.mPlayerY - sCache.mPlayerY) > kRouteMove ||
+                         fabsf(targetX - sCache.mTargetX) > kRouteMove || fabsf(targetY - sCache.mTargetY) > kRouteMove;
+    if (rebuild)
+    {
+        sCache.mHaveTarget = true;
+        sCache.mPlayerX = v.mPlayerX;
+        sCache.mPlayerY = v.mPlayerY;
+        sCache.mTargetX = targetX;
+        sCache.mTargetY = targetY;
+        sCache.mMapVersion = mapVersion;
+        sCache.mFrames = 0;
+        if (!BuildRoute(v.mPlayerX, v.mPlayerY, targetX, targetY, &sCache.mPoints))
+        {
+            sCache.mPoints.clear();
+        }
+    }
+    if (sCache.mPoints.size() >= 2)
+    {
+        DrawPolyline(v, sCache.mPoints);
+    }
+}
+} // namespace PortRadar3D
+
+#endif

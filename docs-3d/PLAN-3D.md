@@ -515,3 +515,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 395: floor pan cut to the body flank at its height and 22 mm clear of the arch opening; 83 models rebuilt,
   carcheck 83/0, fleet paint/trim 31.5k→30.7k.
 - 396: split windscreen post lifted onto the glass (1.15x radius); 83 rebuilt, carcheck 83/0, glass/paint 7.7k→7.2k.
+- 397: radar in `Source/3D/radar3d.{hpp,cpp}` — GPS route along RGEN street centre lines to the mission arrow target
+  (waypoint fallback), cached and clipped to the radar; in the 3D view only the minimap turns (`mRotation`,
+  `ToScreen`/`DrawLensMap`/`DrawPlayer`/`DrawFrame`), N badge stays north; verified in a hidden bil run.
