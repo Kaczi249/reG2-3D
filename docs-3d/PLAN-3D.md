@@ -820,3 +820,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   fixed), broadleaf trunk + 7 radial limbs + twigs + card clumps, conifer 13 whorls of drooping boughs with rolled
   `oriented_card` sprays instead of cones, palm ringed trunk with 16 V-folded frond ribbons on tile 3; `tile_uv` v
   flipped for the glTF exporter; 2071/2376/516 → 1181/1852/886 tris.
+- 464: weapon geometry pass — `profile_x` takes concave outlines with a mitred bevel (the pistol's frame rail and
+  slide step as one outline each), per-kind triangle accounting (`PARTS`, `@@PARTS@@`, 60 % warning for profile/coil),
+  a SUPPORT gap check in `finish()`, a `DIM` dict per gun, and `tools/models/weapon_sheet.py` (contact sheet with the
+  HUD icons); per-gun shapes: smg mag-well chamfer + lipped muzzle collar, launcher collars + deep scope bells with
+  a lens, shocker core in a four-ring cage, molotov shoulder + knotted rag + curved flame, grenade spoon strap and
+  wider pin ring, shotgun barrel/tube clamps + deeper pump grooves, baton 3-bump coil framed by rings, flamethrower
+  single hose arc + stepped nozzle, silenced smg 18.4 mm can with a joint ring and taper, dual-pistol compensator
+  and 45 mm grip; 3946 → 4330 tris (max 488).

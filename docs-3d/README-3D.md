@@ -421,6 +421,26 @@ table still records the right hand's muzzle. `pedpose.py`'s CLI picks class 4 fo
 `pose_triangles(..., paired=True)` attaches the model to both hands. No switch changed; `REG2_3D_TESTWEAPON=4` with
 `REG2_3D_TESTWEAPONMODEL=10` poses the test body akimbo, `REG2_3D_GIVEWEAPON=10` gives the player the pair.
 
+**Turn 464: the weapon geometry pass.** `profile_x` now accepts **concave** outlines (a receiver with a dust-cover
+step, a slide with its rear step) and bevels them with a **mitred** inward offset (`_outline_offset`: the outline is
+wound counter-clockwise in (y, z), each edge's outward normal is `(dz, −dy)`, four rings with the outer two offset
+inwards) instead of the old convex-only centroid shrink. `slab(chamfer)` stays the bevelled block along the barrel,
+`plain_box` the 12-tri micro-detail. `build_weapon.py` books triangles per kind (`PARTS` + the `part(kind)`
+decorator on the helpers: the outermost helper of a call owns them, so `slab` → slab and `coil` → coil): `finish()`
+prints `@@PARTS@@ <file> kind count …`, verifies that the parts add up to the mesh and warns when `profile` or
+`coil` exceeds 60 % of a gun. A **SUPPORT check** measures the left palm's support point against the nearest
+triangle for the two-handed guns (`DIMx["support"] = 0.058`) and warns above 8 mm; the measured gaps are wpn_1
+1.0 mm, wpn_2 1.0, wpn_9 1.8, wpn_8 2.6, wpn_6 6.0. Each gun declares a `DIM` dict (`muzzle`, `width`, `support`)
+that the block uses for the bore, the body half-width and the check, and that goes into the JSON line.
+`tools/models/weapon_sheet.py` renders a contact sheet — every model from the side, the top and a three-quarter
+view, beside its HUD icon when `--atlas <dump folder>` is given. Shapes: pistol frame rail + slide step as one
+outline each with the nose cut; smg chamfered magazine well and lipped muzzle collar; launcher 2.6 mm collars and
+29 mm scope bells with a lens; shocker glowing core inside a four-ring steel cage; molotov four-step shoulder,
+knotted rag and a flame that curves; grenade spoon as a strap over the cap and down the flank with a wider pin
+ring; shotgun barrel/magazine clamps and deeper pump grooves; baton 3-bump coil framed by two rings; flamethrower
+one hose arc and a stepped flange nozzle; silenced smg an 18.4 mm can (receiver 24.8) with a bright joint ring and
+a taper; dual pistol a 12 mm compensator and a 45 mm handle. 4330 triangles in total (was 3946), max 488.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):

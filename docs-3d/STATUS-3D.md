@@ -15920,3 +15920,65 @@ bough tube); hidden Linux run (`bil`, `REG2_3D_API`): 110 models 0 failed, `veg.
 119 trees; TPP in the park at `(183.5, 196.5, 3)` — the new crowns read mean `(63, 70, 40)` against the sprites'
 body/light olive, leaf shadows cut the shadow-map outline; `REG2_3D_TESTMODEL=96/97/98` and `REG2_3D_TESTBUSH=1`
 confirm all three trees and the shrub in engine. No renderer, rain or placement code changed.
+
+## Turn 464 — weapon geometry pass: concave side profiles, per-part triangle accounting, a SUPPORT check and a contact-sheet tool
+
+The user's review of `build_weapon.py` (with the icon sheet): replace the box stacks with 2D side profiles, bevel the
+YZ edges, split smooth from hard edges, watch the inset panels / bore discs for z-fighting, the per-weapon shape
+notes for all eleven guns, and script hygiene: a contact sheet, a dimensions dict per gun, per-component budget
+reporting.
+
+- **`profile_x` now takes any outline (concave too) and mitres its bevel.** The old version pulled the outline
+  towards its centroid and refused concave shapes, so only grips and a stock wrist could use it. `_outline_offset`
+  slides each vertex along the mitre of its two edges' inward normals (clamped at 2.6·d), the outline is wound
+  counter-clockwise in (y, z), the outward side of each edge is `(dz, -dy)` and the three ring bands lean outwards
+  in x — so a receiver with a dust-cover step, a slide with its rear step or a gun frame are one outline each
+  instead of a stack of boxes. The `panel` plate is that outline offset inwards by the same mitre.
+- **Per-kind triangle accounting (`PARTS`, `part(kind)` decorator).** `plain_box`, `slab`, `tube`, `coil`, `wedge`,
+  `wedge_z`, `profile_x`, `flank`, `bore`, `magazine_hanging`, `trigger_guard`, `trigger`, `sights` book the
+  triangles they add under their own kind (the outermost helper wins: `slab` builds through `plain_box` and books
+  as slab, `coil` through `tube` as coil); the parts of a gun add up to its triangles exactly (the build checks and
+  says so if they do not), `finish()` prints `@@PARTS@@ <file> kind count …`, and a kind over 60 % of the gun —
+  `profile` or `coil`, the two that can quietly eat a gun — prints a `!!` warning.
+- **A `SUPPORT` check in `finish()`.** For the two-handed guns (`DIMx["support"] = 0.058`) the palm point SUPPORT is
+  measured against the nearest *triangle* (`intersect_point_tri`, with an edge fallback where the projection falls
+  off the triangle) and printed as `support_gap_mm` in the JSON line; over 8 mm (the ped's mitten is ~8 mm across
+  the palm) it warns. Measured: wpn_1 1.0 mm, wpn_2 1.0, wpn_9 1.8, wpn_8 2.6, wpn_6 6.0 (the pump's octagonal top —
+  inside the mitten).
+- **A `DIM` dict per gun** (`DIM0`, `DIM1`, …: `muzzle`, `width`, `support`): the bore position, the width across
+  the main body and whether the left hand has a support point live in one place and are used by the block (the bore
+  call, the body's half-width, the finish check) and echoed in the JSON.
+- **`tools/models/weapon_sheet.py`** (new): the contact sheet the review asked for — every `wpn_<n>.glb` from the
+  side, the top and a three-quarter view beside its HUD icon (`--atlas <REG2_3D_DUMPATLAS folder>`), or the models
+  alone without the dump; `--weapons 0,10`, `--width`, `--size`, `--views side,top,three`.
+- **Shapes, per the review:**
+  - `wpn_0` pistol: the frame is one outline with the icon's dust-cover rail out to HY−38 mm under the barrel (the
+    slide overhangs it 12 mm — the "beak") and the 6 mm body behind; the slide is one outline with its rear step
+    1.5 mm and the nose's bottom corner cut back 3 mm (the old frame slab + slide slab + rear-step box are gone).
+  - `wpn_1` smg: the magazine well is a chamfered trapezoid (`profile_x`, its front wall leaning back 3 mm) and the
+    muzzle got a lipped collar (steps out 1.5 mm, tapers back into the bore face).
+  - `wpn_2` launcher: the tube's end collars are 2.6 mm (muzzle) and 2.0 mm (rear) proud of the tube; the scope is a
+    20.4 mm tube with 29 mm bells 15 and 13 mm long and a dark lens disc inside the front hood.
+  - `wpn_3` shocker: the emitter is a **glowing core cone with a cage of four steel rings** around it (`wpn_coil`
+    shows between the ribs) behind a flanged shroud; the old all-coil ribbed cone is gone.
+  - `wpn_4` molotov: a four-step shoulder on the bottle, the rag a knotted bead, and the flame two tongues whose
+    stations walk sideways as they rise (an arc, not a cone).
+  - `wpn_5` grenade: the spoon is the icon's strap — an outline from the hinge over the cap's rim and down the
+    body's flank, extruded 5.2 mm across — and the pin ring is wider.
+  - `wpn_6` shotgun: two chamfered **clamps** span the barrel and the magazine tube; the pump's lobes 9.4 mm with
+    deeper grooves (7.8 mm).
+  - `wpn_7` baton: the discharge zone is the last 14 mm — a 3-bump coil framed by two steel rings — instead of a
+    4-bump coil over the whole shaft.
+  - `wpn_8` flamethrower: one hose arc (no symmetric pair along both flanks), a stepped industrial nozzle (flange,
+    neck, flared mouth, bore) and the pilot flame lengthened to the new mouth.
+  - `wpn_9` silenced smg: the can is 18.4 mm across against the receiver's 24.8 (it used to be 22.8 and merged with
+    the body), with a bright joint ring at the receiver, a taper and an end ring at the mouth.
+  - `wpn_10` dual: a 12 mm **compensator** ahead of the slide (1.7 mm proud, bevelled nose, two ports, its own
+    bore) and a handle 45 mm below the frame against the pistol's 19, so the pair does not read as two of wpn_0.
+
+**Measured** (`@@SUMMARY@@`): total **4330 tris** (was 3946), max **488** (`wpn_9`), every file under the 700 budget,
+no unused slots, parts sum to each gun's triangles, no part over 60 %. Per weapon: 0 348, 1 414, 2 388, 3 356,
+4 342, 5 420, 6 428, 7 346, 8 422, 9 488, 10 378. Contact sheets (icons beside the three views) checked for all
+eleven; hidden game runs (`TESTWEAPONMODEL` 0/1/2/3/6/8/9/10, `TESTWEAPON` 1/2/4, `TESTATTACK=1`,
+`TESTMUZZLE=1`): the collar, the ringed emitter, the wooden pump, the narrow can and the compensator all read, and
+the flash sits on the new muzzles (the compensator's nose, the suppressor's mouth, the shocker's nub).
