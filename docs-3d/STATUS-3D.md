@@ -17395,3 +17395,36 @@ and not one model used it.
   4 / 4 / 8 / 4 materials of car_001/035/036/083 and on no other car (the Schmidt's 4 doors × paint + glass = 8).
 - **Open**: `door_art` in the specs (the measured door spans) still needs the Box Truck wheel seat and the Fire
   Truck crossings worked out first; the lift list (`DOOR_SWINGS`) is the reviewed one until then.
+
+## Turn 501 — handoff: connector ceiling missing its texture at cell 235,40, lvl 2 (bil) — diagnosis only, no code
+
+The user's screenshot (TPP, looking up at 21:47): `cell 235,40  lvl 2`, `pos 235.4 40.6 2.5`, `yaw 136 SE  pitch 22`,
+reticle `see 236,39 lvl 2 -x tile 105` — the big ceiling of the covered connector/overhang between the buildings has
+no ceiling texture; the top-down view shows no underside there (the original never draws it), so it has to be built
+like the other connectors.
+
+**What the map has there** (`bil.gmp` DMAP, cross-checked with `REG2_3D_MAPDBG=232,35,242,46`, `REG2_3D_BLOCKDUMP` and
+`REG2_3D_TILEDUMP`):
+- cells 235,39..41 at level 3 carry **only wall words and no lid** (`mLid == 0`): (235,39) L 0x034d, R 0x374d (tile 845
+  scaffolding); (235,40) L 0x034e, R 0x374e (tile 846); (235,41) L 0x034b, R 0x174b, T 0x034c, B 0x374c (tiles 843/844);
+  level 4 (235,39) repeats the ring (tile 844). Tiles 843–847 are the cut-out scaffold/truss art (verified with
+  `REG2_3D_TILESHOT`).
+- the lidded blocks overhead are the facade at x=236: (236,38) lvl 3 lid 0x9342 (tile 834), (236,39..40) lvl 3 lid
+  0x9340 (tile 832), each with L 0x1f46 (tile 838, window facade, wall|flat|bullet) and R 0x0346; (236,41) lvl 2 lid
+  0x9342, (234..235,42) lvl 2 lid 0xd340 (tile 832), (236,42) lvl 2 lid 0xb345 (tile 837). Their level-2 blocks below
+  carry the same L/R wall words.
+- the underside pass (`world3d_bake.cpp` ~1944–2050) needs `hasTop` (`mLid != 0 || gradientSlope`), `level > 1`,
+  `!belowHasWalls` and `(floorNeighbours >= 2 || spanOverGround)`. The cells overhead with no lid never enter the
+  branch, and the lidded blocks at 236,38..40 lvl 3 are rejected by `belowHasWalls` (the level 2 below has L/R wall
+  words) — the suspected cause of the missing ceiling. `REG2_3D_TILEDUMP` for the patch has only two rows (237,39/40
+  lvl 3 side 4 tile 45 reason 5); undersides using their own lid tile are not recorded.
+- **Next step tomorrow**: decide the ceiling tile for the connector span at 235,39..41 (copy the lid from the first
+  lidded block above as `lidFromCeiling` does for the connector floor, Turn 207, or give the wall-only connector block
+  an underside in the Turn 208 `spanOverGround` style), and check the facade 236,38..40 lvl 3 both ways. The HUD pick
+  reports tile 105 while (236,39) lvl 2 L is tile 838 — check `RegisterTileNumber`/`Gtx::GetTile` remapping before
+  matching tiles by number.
+
+**Measured / checked this turn**: baseline hidden `bil` run (`/tmp/reg2_conn`, API 4801): `world baked: 333816 triangles`,
+`4396 undersides`; the built binary at 00:18 already contained the parallel session's uncommitted camera/model edits
+(TPP shots had no ped model and showed the back faces of cut-out walls), so re-test from a clean build after those
+land. Both test instances were stopped with `gameapi.py quit`; `/tmp/reg2_conn` and `/tmp/reg2_dump` removed.

@@ -993,3 +993,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`lifting = door_swing == "up"`), new two-frame `measure_door_lift` in `spritescan.py`, `shape.doors = "up"` in
   specs 001/035/083, those four GLBs rebuilt (geometry and 553 074 tris unchanged, crossings 0, overhangs 0/83,
   doors empty); filling `door_art` in the specs tried and reverted (Box Truck wheel seat, Fire Truck crossings).
+- 501: handoff (diagnosis only, no code) — the connector ceiling at cell 235,40 lvl 2 (bil) has no texture: the
+  level-3 cells 235,39..41 carry only wall words (scaffold tiles 843-847) with `mLid == 0`, and the lidded facade
+  blocks at 236,38..40 lvl 3 are skipped by the underside pass (`belowHasWalls`); next: dress the connector span
+  with a ceiling tile like the other connectors (turn 207/208 paths), re-test from a clean build.
