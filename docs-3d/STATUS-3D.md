@@ -17246,3 +17246,107 @@ and pushed, `assets/models/{weapons,peds}` and `release/release-linux/assets/mod
 ped, 47 joints, 48-bone skinning palette); this turn touched docs only. The parallel session's uncommitted edits
 (turns 491/495: phone booth, top-down sprite colour report) are in the same doc files and were not included in
 this commit.
+
+## Turn 495 — handoff: the top-down sprite colour report, the lead found in the texture upload (documents only, no code)
+
+The user's message arrived cut off ("popr…") and the clarifying question was cancelled, so nothing was changed in
+code this turn; the session stopped here with the state below for tomorrow.
+
+**Where the top-down sprite colour report stands** (the user: "w top-down sprite mają złe kolory, niektóre samochody
+były wyblakłe"):
+
+- **Measured in turn 490** (hidden Vulkan top-down run, hour 12, clear, `tp 90 96`): the billboard's shading is the
+  shared `Shade`; the Vulkan-only terms (`lampIndirect`, `sunBounce`, hemisphere ambient) are zero at noon
+  (`mAmbientHemi = night × sHemiScale`, no lamp slots); the billboard's colour equals the sprite art (blue saloon
+  rendered (88, 120, 158) against the atlas sprite's (94, 118, 150)); whole-frame chroma statistics of the Vulkan
+  and the GL top-down frame match (chroma > 60: 1 617 vs 1 543; mean luma 40.2 vs 38.9). The Vulkan top-down
+  skipping the post pass is not the cause (a `REG2_3D_VKTOPPOST` try was invisible in stills).
+- **The lead found at the end of this turn** (`Source/3D/models3d_draw.cpp`, `UploadSpriteTextures`): the texture a
+  billboard samples (`mId`) is **not** the game's sprite art — it is `UpscaleLanczos`-scaled (`SpriteUpscale()`,
+  default 4×, `REG2_3D_SPRITEUPSCALE`) **and then blurred** by `BlurPaintTexture(scaled, w·s, h·s,
+  PaintBlurSigma()·s)` (`PaintBlurSigma()` default 0.55 source texels, `REG2_3D_CARBLUR`), the car-paint lacquer
+  blur meant for the 3D car models. The classic 2D frame instead draws the game's own sprite texture
+  (`pgbh_DrawQuad` → the 2D scene shader) untouched. A blur that smooths the art's 1-pixel shading and detail is a
+  prime suspect for "washed out" cars in the top-down 3D frame (which uses the billboards for every car, turn
+  355/486); the `uSpriteTint` path is 1.0 there, no tint involved.
+- **Candidates in order, for tomorrow's A/B at the same pose** (top-down 3D, hour 12, `tp 90 96`, the same
+  screenshots as t490):
+  1. `REG2_3D_CARBLUR=0` — does the billboard (still Lanczos 4×) match the art's saturation? then
+     `REG2_3D_SPRITEUPSCALE=1` (native upload, `GL_NEAREST`) against `REG2_3D_TD2D=1` classic 2D;
+  2. if the blur is it: upload a billboard-only crisp copy for the top-down (or make `BlurPaintTexture` opt-in /
+     skip the blur for `SpritesInsteadOfModels`), keeping the model sheet's blurred paint as it is;
+  3. if not: `uSpriteTopDown` — billboards shaded with the classic 2D's own expression (`art × (ambient + lamps) ×
+     uSunColour`, no `shape`/specular), behind a switch for the A/B (see t490's entry).
+- **The other open thread (turn 490's answer):** what is left on the Vulkan frame path — GPU work is ~2–3 ms, the
+  shot's `wait` 11–26 ms is the submit round trip (one a frame since t479), GL capture walks ~2.3–3 ms CPU, readback
+  1.1–1.4 ms + composite 0.86 ms, shot build 0.7–1.0 ms × 2. Next: frame pipelining (fence + double-buffered
+  image/readback, `vkCreateFence`/`vkWaitForFences`), the dma-buf shared frame (`REG2_3D_VKSHARED`, needs
+  `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` + modifier; another import path on Windows), the reflection capture
+  walk when water is not in view, cached descriptor writes. Vulkan 1.4 only as a feature opt-in (timeline
+  semaphores 1.2, sync2/dynamic rendering 1.3); the requested version stays 1.1 for Android.
+
+**State for tomorrow:** HEAD `7cbc7e4e8` (the parallel session's t493 plan/status handoff in
+PLAN-GTA2-RECOMPILED.md §0); her uncommitted edits in `Source/3D/frame3d.cpp` and `Source/Hud.cpp` are in the tree
+— not touched by this turn. Docs touched: this entry, `PLAN-3D.md` (`- 494:`), `README-3D.md` (the top-down
+billboard texture note under the sprite upsample row).
+
+## Turn 496 — handoff: the model stream (weapons in the hand, ped shoulders and hands, finger bones) — what is done and what to pick up next
+
+Documents only, no code. The P2/P3 port plan has its own handoff in
+[PLAN-GTA2-RECOMPILED.md](PLAN-GTA2-RECOMPILED.md) §0 (turn 493); this is the handoff for the **3D model stream**
+the user and this session worked on since turn 466 (weapons, ped shoulders, hands, fingers).
+
+**Done (turns 466–489, all committed and pushed):**
+
+| turn | what | where |
+|---|---|---|
+| 466 | weapons at life size: `SCALE = 0.72` about the fist in `build_weapon.py` (`posed()`, `SUPPORT_POSED`, applied in `finish()`), the left arm's four numbers re-solved for the 4.2 cm SUPPORT reach in `models3d_draw.cpp` (`kTwoHandCarry[1]`/`kTwoHandAim[1]`) and `pedpose.py` (palm 0.04 / 0.06 mm off); shotgun stock `WRIST6` 39 → 27 mm, flamethrower `GRIP8` off the belly tank, wpn_1/9/10 guards 14 mm | `tools/models/blender/build_weapon.py`, `Source/3D/models3d_draw.cpp`, `tools/models/pedpose.py` |
+| 473 | flamethrower `wpn_8` rebuilt from the icon's pixel spans (vented shroud, nozzle, wedge-nosed belly tank, dome fore grip, gas pipe + valve, straight hose, slanted grip); no pilot flame; 422 → 674 tris, 7 → 6 materials | `build_weapon.py` (`wpn_8` block) |
+| 481 | ped shoulders: the ball on each `UpperArm` joint → a deltoid loft that starts inside the shirt's shoulder shelf (`Chest`/`Shoulder`/`UpperArm` blended weights; `SHIRT_PROFILE` top rings 0.0500/0.0474); the hand: a flattened palm + four fingers round the weapon's grip channel + a thumb, gloves a palm-shaped shell; 11844 → 13140 tris | `tools/models/blender/build_ped.py` |
+| 489 | finger bones: 20 new joints (`Index1/2`, `Middle1/2`, `Ring1/2`, `Little1/2`, `Thumb1/2` per hand; 27 → **47 bones**), per-ring weights, skinning palette 32 → **48** (`uBones[48]`, `kMaxBones = 48`, `mBones[48]`, `uBoneLocs[48]`, `bones[48 * 16]`), `JointPose` `fingerOpen` (shut on a gun, 0.55 on a bare hand, opens on a throw release, 0 on a punch) mirrored in `pedpose.py` | `tools/models/peds.py` (`_finger_bones`), `build_ped.py`, `models3d_draw.cpp`, `pedpose.py`, `models.vert.glsl`, `vk_models.hpp`, `vulkan3d/model_frame.glsl` |
+
+**How to rebuild / check the stream (short):**
+
+```
+python3 tools/models/peds.py --dump-spec assets/specs/peds/ped_spec.json
+for b in 0 1 2; do n=$(echo "000 158 316" | cut -d' ' -f$((b+1)));
+  blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_ped.py -- \
+    assets/specs/peds/ped_spec.json assets/models/peds/ped_$n.glb $b; done
+blender -b --factory-startup --python-exit-code 1 --python tools/models/blender/build_weapon.py
+sh tools/build3d.sh                       # builds reG23D + copies assets to release/release-linux
+python3 tools/models/pedpose.py assets/models/peds/ped_000.glb /tmp/x.png gun2 --weapon-model 6 --size 200
+python3 tools/models/weapon_sheet.py --models assets/models/weapons --weapons 6,8 --out /tmp/w.png --size 500
+```
+Hidden game run for the test body: `/tmp/t447_run.py` (`REG2_3D_TESTWEAPONMODEL=<n>`, `REG2_3D_TESTWEAPON=<class>`,
+`REG2_3D_TESTATTACK=1`, `REG2_3D_VULKAN=1` for the Vulkan check; if the file is gone, it is the 40-line script in
+`docs-3d/README-3D.md` "Running the game while working" plus `tools/audit/gameapi.py`).
+
+**Open — what the next session can pick up in this stream (nothing of this is started):**
+
+1. **The fingers in the game** — the pose code was only seen in `pedpose.py` strips (bare / gun / throw / punch) and
+   one pistol-aim hidden run; **not yet in the game** for the throw release (molotov `REG2_3D_TESTWEAPON=3` +
+   `TESTATTACK`), the punch (`REG2_3D_TESTPUNCH`) and the cigarette drag (`smoke`). Check on GL and Vulkan.
+2. **Per-finger variation** — all four fingers share one `fingerOpen` (proximal 1.35·open, distal 1.75·√open) and
+   the thumb only turns about x (`0.85` / `0.55·open`): the little finger could curl more than the index, the thumb
+   could oppose about z. Cheap in `JointPose` + `pedpose.py` (same code mirrored twice).
+3. **The left hand on two-handed guns** (`wpn_1`, `wpn_2`, `wpn_6`, `wpn_8`, `wpn_9`) — the fingers are modelled as
+   the same closed grip; check they do not sink into the pump / fore grips / magazine and that the palm still meets
+   `SUPPORT_POSED` (gaps: wpn_1 0.72, wpn_2 0.72, wpn_6 4.34, wpn_8 1.87, wpn_9 1.30 mm).
+4. **The smoke pose** — `SMOKE_POSE` was solved for the old mitten hand and the cigarette now sits beside the thumb's
+   tip (`CIGARETTE_TIP_OFFSET` unchanged); check that the tip still lands on the lips.
+5. **Shotgun grip still "slanted"** — turn 472's request "bardziej prosta rękojeść" on `wpn_6` was only partly taken:
+   the wrist/stock `WRIST6` is still an outline leaning back (`HY − 0.0050 → +0.0124` front strap, 4.2 cm drop).
+   Straighten it (vertical backstrap, less drop) and re-check the trigger guard closes onto the new strap.
+6. **Flamethrower in the hand** — the rebuilt `wpn_8` was verified by the sheet and one hidden run (aim/carry); the
+   new dome fore grip against the left hand's fingers was not looked at closely.
+7. **Already done from the same user thread** (for reference, so nobody re-opens them): the renderer-side ped detail
+   textures (turn 426: `ped_skin`/`ped_cloth`/`ped_hair`/`ped_leather` tiles sampled from the fragment shader, the
+   box-mapped `UVMap` in `build_ped.py`); faces, eyes in sockets, brows, joined lips and the slimmer silhouettes /
+   vest straps (turns before 466); the helmet for police and army (turn 422). Nothing pending from that list beyond
+   items 1–6 above.
+
+**State for tomorrow:** HEAD `7cbc7e4e8`; the model stream itself is clean (all of turns 466/473/481/489 committed
+and pushed, `assets/models/{weapons,peds}` and `release/release-linux/assets/models/` md5-equal, 13140 tris per
+ped, 47 joints, 48-bone skinning palette); this turn touched docs only. The parallel session's uncommitted edits
+(turns 491/495: phone booth, top-down sprite colour report) are in the same doc files and were not included in
+this commit.

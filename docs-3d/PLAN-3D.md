@@ -977,3 +977,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   20 finger bones and the 48-bone palette with `fingerOpen` in `JointPose` + `pedpose.py`) and what to pick up
   next: fingers in the game on throw/punch/smoke, per-finger curl and thumb opposition, the left hand on two-hand
   guns, the `SMOKE_POSE` cigarette check, the straighter `wpn_6` grip, the rebuilt `wpn_8` fore grip in the hand.
+
+- 495: handoff for the top-down sprite colour report (user message cut off, no code): the billboard texture is
+  `UpscaleLanczos` 4x AND `BlurPaintTexture` (sigma 0.55 source texels, models3d_draw.cpp `UploadSpriteTextures`) —
+  suspected cause of "washed-out cars" in top-down 3D (classic 2D samples the raw art); next: A/B `REG2_3D_CARBLUR=0`
+  and `REG2_3D_SPRITEUPSCALE=1` at hour 12 `tp 90 96`, then a crisp billboard-only upload or `uSpriteTopDown`.
+  Vulkan frame path next steps from t490 recorded too (pipelining fence, dma-buf hand-off, reflection walk).

@@ -648,6 +648,15 @@ Rendering (`models3d_draw.cpp`):
   `UploadSpriteTextures` replaces the plan, rim and end texture under the same key;
   `PlanUv`/`uPlanRect`/`uPlanTexel` stay in original art units. `REG2_3D_CARTEXSCALE=<1..8>` forces a fixed scale,
   `REG2_3D_SPRITEUPSCALE=<1..4>` disables on-the-fly selection (A/B), `REG2_3D_CARTEXDBG=1` logs changes.
+
+**Billboards sample that same upscaled and paint-blurred texture (turn 495 note).** `UploadSpriteTextures`
+(`Source/3D/models3d_draw.cpp`) builds a sprite's billboard texture as `UpscaleLanczos` × `SpriteUpscale()` (default
+4×) **followed by `BlurPaintTexture`** (Gaussian, `PaintBlurSigma()` = 0.55 source texels × scale,
+`REG2_3D_CARBLUR`), the lacquer blur meant for the 3D car models' paint. The 2D ↔ 3D dissolve, the top-down view's
+billboards (turn 355/486) and every stand-in sprite sample that blurred copy, while the classic 2D frame
+(`REG2_3D_TD2D=1`) samples the game's own sprite texture untouched — the first suspect for the reported "washed out"
+cars in the top-down 3D frame (A/B: `REG2_3D_CARBLUR=0`, `REG2_3D_SPRITEUPSCALE=1`).
+
 - **instance culling in the colour pass (turn 171)**: `GpuModel` holds the model's bounding sphere (in level
   local axes); an instance whose sphere is behind the eye or outside the camera frustum, or which falls out of
   the game's range (`FadeAt = 0`, ≥ 10.6 cells), does not go to the driver at all (shadow passes still draw all
