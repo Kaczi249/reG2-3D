@@ -509,3 +509,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 393: bumpers touch the end plane (straight D-section bar, no corner sweep) and the wheel-well drum no longer
   clamps flat under the tyre or puts its cap inside the tyre; 83 models rebuilt, carcheck 83/0, bumper/paint
   8.3k→2.3k, trim/tyre 18.6k→15.2k, chrome/paint 7.1k→6.5k; fleet paint/trim 32.9k, glass/paint 7.7k, lamp/paint 5.4k.
+- 394: interior box 2 cm under the lid + clamped over its full height; rocker strip 4 rows across the fillet; 83
+  models rebuilt, carcheck 83/0, fleet paint/trim 32.9k→31.5k. Next: shared surface evaluator / decals for
+  flank_strip (spear) and door seams, fastback rear-screen corners, lamp/chrome boxes at the caps.

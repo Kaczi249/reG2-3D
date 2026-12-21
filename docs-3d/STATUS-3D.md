@@ -12966,3 +12966,14 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Next**: `car_paint/car_trim` (door seams / rocker / spear fixed offsets vs the loft's linear z interpolation —
   needs the shared surface evaluator or decals), `car_glass/car_paint` (fastback rear-screen corners), lamp and
   chrome boxes at the caps.
+
+## Turn 394 — interior box under the lid, rocker strip follows the fillet
+
+- **Interior box (`build_threebox`)**: the top was lowered to `lid - 0.008` in turn 392, which still grazed the tub's
+  flat lid faces at the same height (the box side wall crossed them); now `lid - 0.020`, and the half width is
+  clamped over the box's whole height (bottom, middle, top) so the corners stay off the rocker fillet as well.
+- **Rocker strip (`add_rocker_strip`)**: 4 rows across its height instead of one quad — the rocker fillet curves
+  under the strip and a single chord cut through it.
+- **Fleet** (`--intersect`): paint/trim 32 892 → 31 531; car_070 504 → 478, car_042 517 → 461. carcheck 83/0,
+  overhangs 7/83. Remaining paint/trim samples are the `flank_strip` (spear) quad and `add_door_seams` at fixed
+  offsets against the loft's linear z interpolation — next: shared surface evaluator or single-sided decals.
