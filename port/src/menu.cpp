@@ -1404,6 +1404,7 @@ const f32 kPauseTextMiddle = 10;
 // The frontend's settings and CONTROLS pages cover the logo, for room.
 bool HidesLogo()
 {
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
     return !port_GameRunning() && sPage >= kGamePage && sPage <= kWeatherPage;
 }
 
