@@ -2490,7 +2490,11 @@ panes take `box_used` / `dome_rings` / `cab_used`, not the plain station list); 
 follows the loft's screen surface at the pane's shares plus the loft's stations (the analytic `body_top` smoothstep
 runs under the mesh's chords); the van tail's seam starts 3 mm above the bumper bar and the rear window clears the
 belt bar, the handles and the seam (`add_plate` `standoff` keeps the LAMP plate in front of the seam); the mud flap
-takes the flank's widest point over its own height range and length. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+takes the flank's widest point over its own height range and length. Trailer end discs stand 0.5 mm in front of the
+tank's end caps, the hitch box stands in front of the end plane and a tanker's front legs stop on the barrel's own
+lower surface (`tank_bottom_at`, from its stations/radii); cab-box measured lamps rest on the cab loft's
+centre-line top at z (`body_top_at` via `wall_polyline(cab_used, ...)`), not the analytic `cab_top_at` smoothstep
+(turn 438). The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal

@@ -6314,7 +6314,14 @@ def build_cabbox():
         # The top surface the sprite sees a lamp painted on: the bonnet/cab at the front, the bed rim or cargo box
         # behind the cab. A measured lamp rests on it instead of at a fixed height in front of the nose (where the
         # corner indicators of the Garbage Truck, at row 25 of the nose, sat inside the front tyre's volume).
-        return cab_top_at(z) if z <= cab_end else cargo_top
+        # On the cab it is the cab's own mesh top at the centre line: the analytic `cab_top_at` smoothstep runs up
+        # to a few millimetres under the loft's chords near the bonnet and the cowl, and the lens sank into it
+        # (car_lamp/car_paint on the U-Jerk, turn 438).
+        if z <= cab_end:
+            if cab_used:
+                return wall_y_at(wall_polyline(cab_used, cab_section_of, z), 0.0)
+            return cab_top_at(z)
+        return cargo_top
 
     # The bars go in first so the nose lamps and the grille stand above a tall front bar: the cab-over truck's
     # lamp domes and grille slab poked through the bar's bulge (bumper/lamp + bumper/trim, turn 416).
@@ -6674,6 +6681,7 @@ def build_trailer():
     axles = [z for z in (z_front_wheel, z_rear_wheel) if abs(z) > length * 0.05]
     if not axles:
         axles = [z_rear_wheel if abs(z_rear_wheel) > 0.01 else length * 0.12]
+    tank_bottom_fn = None
     if style == "tanker":
         # The barrel IS the sprite's plan (turn 146): a straight cylinder is a rectangle from above and left the
         # rounded ends the sprite draws uncovered. The loft runs through the sprite's own half widths, and the
@@ -6686,10 +6694,23 @@ def build_trailer():
             radius = max(0.02, smoothed[i])
             sections.append((stations_z[i], radius, centre_y - radius, centre_y + radius, 0.02))
         loft_dome(sections, lambda *_: PAINT, section_of=dome_section)
+        # The end discs stand 0.5 mm in front of the tank's end caps: centred on the end plane their rear half sat
+        # inside the dome and their side walls cut the loft's end faces (car_paint/car_trim on the Tanker, turn 438).
+        def tank_bottom_at(zz):
+            # The tank's lower surface at z, from its own stations (smoothed half widths = the barrel's radii).
+            if zz <= stations_z[0]:
+                return centre_y - max(0.02, smoothed[0])
+            for i in range(stations_count - 1):
+                if stations_z[i] <= zz <= stations_z[i + 1]:
+                    u = (zz - stations_z[i]) / max(1e-9, stations_z[i + 1] - stations_z[i])
+                    return centre_y - max(0.02, smoothed[i] + (smoothed[i + 1] - smoothed[i]) * u)
+            return centre_y - max(0.02, smoothed[-1])
+
+        tank_bottom_fn = tank_bottom_at
         for cap_sign in (-1.0, 1.0):
             radius = max(0.02, smoothed[0 if cap_sign < 0 else stations_count - 1])
-            tube((0.0, centre_y, cap_sign * (length * 0.5 - 0.006)),
-                 (0.0, centre_y, cap_sign * (length * 0.5 + 0.006)), radius * 0.92, TRIM, sides=12)
+            tube((0.0, centre_y, cap_sign * (length * 0.5 + 0.0005)),
+                 (0.0, centre_y, cap_sign * (length * 0.5 + 0.0125)), radius * 0.92, TRIM, sides=12)
         car_height = max(car_height, centre_y + max(smoothed) - base)
         box((0.0, base + wheel_radius * 1.05, 0.0), (width * 0.46, wheel_radius * 0.30, length * 0.90), TRIM)
     else:
@@ -6708,9 +6729,16 @@ def build_trailer():
         pan_h = max(0.010, wheel_radius * 0.16)
         box((0.0, bottom - pan_h * 0.4, 0.0),
             (max(smoothed) * TUB_NARROW * 1.46, pan_h, length * 0.88), UNDERBODY)
-    # Support legs at the front and a hitch.
-    box((0.0, base + car_height * 0.22, stations_z[0] + length * 0.10), (width * 0.10, car_height * 0.44, 0.035), TRIM)
-    box((0.0, base + car_height * 0.18, stations_z[0] - 0.01), (width * 0.28, 0.05, 0.14), TRIM)
+    # Support legs at the front and a hitch. The legs stop on the tank's own lower surface (the full-height leg ran
+    # through the barrel's belly) and the hitch stands in front of the end plane (centred 1 cm past it, half the
+    # box sat inside the body) — car_paint/car_trim on the Tanker, turn 438.
+    leg_z = stations_z[0] + length * 0.10
+    leg_top = base + car_height * 0.44
+    if tank_bottom_fn is not None:
+        leg_top = min(leg_top, tank_bottom_fn(leg_z) - 0.0005)
+    leg_h = max(0.02, leg_top - base)
+    box((0.0, base + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
+    box((0.0, base + car_height * 0.18, stations_z[0] - 0.0705), (width * 0.28, 0.05, 0.14), TRIM)
     add_lamps(base + (car_height - base) * 0.28)
     add_wheels(axles=axles, radius_scale=1.05, with_liner=False, arch=wheel_radius * ARCH_RADIUS)
     return car_height

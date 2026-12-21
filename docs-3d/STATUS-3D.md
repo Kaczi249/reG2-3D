@@ -14746,3 +14746,28 @@ car_042 199 (`lamp_rear/paint` 68, `chrome/paint` 60, `bumper/chrome` 40), car_0
 car_055 146, car_032 129, car_008 118, car_073 118, car_028 116, car_003 113. The whole van family is nearly clean:
 TV Van and Van 0, G4 Bank Van 37, SWAT Van 73, Bus 58, Train Cab 14. `carcheck.py` 83 cars 0 flagged; overhangs
 7/83 (same seven); `--symmetry` 1 388/502 233 (0.28 %); `test_build_car.py` passes on specs 011, 067, 004.
+
+## Turn 438 — the Tanker's end caps and hitch/legs, and the cab-box lamps on the cab's own mesh top
+
+The user: "kontynuuj" — the next crossings after turn 437 (fleet 3 983), all in `build_car.py`:
+
+- **Tanker (`build_trailer`, style "tanker").** The dark end discs (`tube(..., sides=12)`) were centred on the tank's
+  end planes, so their rear half sat inside the dome and their side walls cut the loft's end faces
+  (`car_paint/car_trim`, 146 pairs on the Tanker). They now stand 0.5 mm in front of the end caps (z = ±(L/2 + 0.0005)
+  … ±(L/2 + 0.0125)). The hitch box (0.14 m long) was centred 1 cm past `stations_z[0]` — half of it inside the
+  body — and is centred 7 cm out now (its back face 0.5 mm in front of the end plane); the front support legs ran
+  from the base to 0.44 of the body height straight through the barrel's belly: on the tanker their top is the
+  tank's own lower surface at that z (new `tank_bottom_at(z)`, from the barrel's stations/radii). Tanker 146 → **9**,
+  Transporter 8 → **0**.
+- **Cab-box measured lamps rested on the analytic top** (`build_cabbox`, `body_top_at`). The measured lens contours
+  are laid on `body_top_at(z)` + 0.4 mm, and the cab's top there is the `cab_top_at` smoothstep — which runs up to a
+  few millimetres under the loft's own chords between its stations (the same effect that made the one-box split
+  screen's post cut its glass in turn 437). `body_top_at` now returns the cab loft's centre-line top at z
+  (`wall_y_at(wall_polyline(cab_used, cab_section_of, z), 0)`), `cab_top_at` only as the fallback. U-Jerk Truck
+  194 → 122 (`car_lamp/car_paint` 82 → 10).
+
+**Measured, all 83 models rebuilt (6 changed):** fleet crossings 3 983 → **3 758** (−225); top of the list now
+car_042 199 (`lamp_rear/paint` 68, `chrome/paint` 60, `bumper/chrome` 40), car_048 189, car_005 151, car_032 129,
+car_069 122 (its `chrome/trim` 82 is a measured roof ornament crossing the cab's interior top, `paint/trim` 30 is
+the pickup bed), car_008 118, car_073 118, car_028 116, car_003 113. `carcheck.py` 83 cars 0 flagged; overhangs
+7/83; `--symmetry` 1 388/502 129 (0.28 %); `test_build_car.py` passes on specs 055, 069, 066.

@@ -688,3 +688,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 437: glass panes on the loft's real rings (arch stations: one-box, beetle, cab-box), van rear-door trim cleared of
   the rear window / seam above the bumper / plate standoff, mud flap at the flank's widest over its height and
   length, one-box split-screen post on the loft's surface; fleet 5 561 → 3 983 (TV Van and Van 0).
+- 438: Tanker end discs in front of the cap, hitch off the end plane, trailer legs clamped to the barrel's lower
+  surface (`tank_bottom_at`), cab-box measured lamps on the cab loft's centre-line top (`body_top_at` via
+  `wall_polyline`); fleet 3 983 → 3 758 (Tanker 146 → 9, U-Jerk 194 → 122, Transporter 0).
