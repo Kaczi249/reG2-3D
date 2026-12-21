@@ -614,3 +614,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 418: glass near-black with a view-dependent sky reflection + sun glint (`models.frag.glsl`); lorry wheels at the
   sprite's own radius (`car_wheel_radius`: scale before the trim, `HEAVY_WHEEL_KINDS` 1.55 for truck/tow/pickup),
   truck model/art 0.70-0.86 -> 0.95-1.00, fleet crossings 8 769 -> 8 776.
+- 419: static 3D props drawn from the whole object pool each frame (`AddStaticObjectModels`) — traffic lights (170 +
+  255), gang phones, shrubs, crusher pistons/housings (142/150), roadblock, bollard; HideSprite only hides those
+  sprites and the 46-cell billboard fallback skips them; cars and pedestrians stay with the game's sprite memory range;
+  `REG2_3D_STATICDBG`; 266 pool props in `bil`.
+- 419: face — deep flat orbital recess + brow ridge over the eyes (eye ring 3.3 mm behind the brow ring), the white
+  lofted on the socket floor with eyelid tubes in skin (almond 0.089 s), iris/pupil 0.053/0.024 s, five-station
+  arched brows, stronger cheekbone + hollow, square face's hairline ring 0.75 → 0.69 (no puffed cheeks);
+  peds 11206 tris.

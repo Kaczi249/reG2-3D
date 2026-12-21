@@ -475,11 +475,11 @@ FACE_SHAPES = [
       (-0.0085, -0.962, 0.100),
       (-0.0105, -0.935, 0.108)], 1.58, (0.060, -0.0108, -0.985), 0.34),
     # 1 — a square face: a wide flat jaw and chin, a wider and shorter nose, a wider mouth
-    ([(-0.0295, 0.38, 0.32, -0.37),
-      (-0.0250, 0.56, 0.52, -0.31),
-      (-0.0212, 0.68, 0.63, -0.25),
-      (-0.0170, 0.73, 0.72, -0.18),
-      (-0.0145, 0.75, 0.78, -0.15)],
+    ([(-0.0295, 0.36, 0.32, -0.37),
+      (-0.0250, 0.55, 0.52, -0.31),
+      (-0.0212, 0.66, 0.63, -0.25),
+      (-0.0170, 0.69, 0.71, -0.18),
+      (-0.0145, 0.69, 0.76, -0.15)],
      [(+0.0078, -0.898, 0.043),
       (+0.0022, -0.916, 0.058),
       (-0.0022, -0.934, 0.074),
@@ -537,25 +537,34 @@ def sculpt_offset(x, y_rel, a):
         return math.exp(-((v - c) / w) ** 2)
 
     dx = dz = 0.0
-    brow = g(Y, 0.40, 0.15) * g(X, 0.0, 0.32) * front
-    dz -= 0.050 * brow
+    # The brow ridge runs over the eyes, not over the bridge of the nose (the old ridge was centred on X = 0 and sat
+    # at the forehead ring): it is strongest above each eye, so the brow overhangs the socket and throws it into
+    # shade, and the forehead above it stays a plain dome.
+    brow = g(Y, 0.32, 0.16) * (0.45 + 0.55 * g(abs(X), 0.34, 0.24)) * front
+    dz -= 0.060 * brow
     for side in (1.0, -1.0):
-        # The eye socket is a flat-bottomed recess following the orbital plane, not the skull's ellipse: the ellipse
-        # curves forward towards the nose, so a Gaussian recess left the inner side of the eye buried in skin and
-        # the pupil read as looking at the nose (cross-eyed). `orbit` is the height the ellipse stands forward of
-        # its own value at the eye centre; subtracting nothing where the eye is and adding it inside keeps the
-        # socket floor level across the whole eye, wide towards the nose and narrow to the temple.
+        # The eye socket is a deep, flat-bottomed recess following the orbital plane, not the skull's ellipse: the
+        # ellipse curves forward towards the nose, so a Gaussian recess left the inner side of the eye buried in
+        # skin and the pupil read as looking at the nose (cross-eyed). `orbit` is the height the ellipse stands
+        # forward of its own value at the eye centre; adding it back inside keeps the socket floor level across the
+        # whole eye, wide towards the nose and narrow to the temple. The recess is narrow in height (wy) so the
+        # brow ring above and the cheek ring below stay out and form the socket's rim.
         d = X - side * 0.33
-        wx = math.exp(-(d / (0.30 if d * side < 0.0 else 0.25)) ** 4)
-        wy = g(Y, 0.13, 0.20)
+        wx = math.exp(-(d / (0.27 if d * side < 0.0 else 0.23)) ** 4)
+        wy = g(Y, 0.10, 0.13)
+        # `orbit` is the height the ellipse stands off its own value at the eye centre (positive towards the nose,
+        # negative towards the temple); adding it back over the eye's whole width levels the socket floor in x, so a
+        # flat eye lens sits inside the recess instead of poking out at its outer corner.
         orbit = 0.95 * (math.sqrt(max(0.0, 1.0 - (X / 0.80) ** 2)) - 0.911)
         socket = wx * wy * front
-        dz += 0.032 * socket + max(0.0, orbit) * min(1.0, wx * 1.2) * wy * front
-        cheek = g(X, side * 0.52, 0.20) * g(Y, -0.18, 0.14) * front
-        dz -= 0.020 * cheek
-        dx += side * 0.018 * cheek
-        hollow = g(X, side * 0.42, 0.18) * g(Y, -0.43, 0.16) * front
-        dz += 0.012 * hollow
+        dz += 0.105 * socket + orbit * min(1.0, wx * 1.2) * wy * front
+        # The cheekbone: a ridge under the outer half of the eye, out and forward; and the hollow under it, so the
+        # cheek has a bone and a shadow line instead of one smooth balloon from the eye to the jaw.
+        cheek = g(X, side * 0.50, 0.17) * g(Y, -0.16, 0.11) * front
+        dz -= 0.038 * cheek
+        dx += side * 0.030 * cheek
+        hollow = g(X, side * 0.40, 0.16) * g(Y, -0.50, 0.16) * front
+        dz += 0.034 * hollow
     muzzle = g(Y, -0.61, 0.18) * g(X, 0.0, 0.26) * front
     dz -= 0.022 * muzzle
     chin = g(Y, -0.85, 0.15) * g(X, 0.0, 0.22) * front
@@ -712,28 +721,47 @@ def build_face(shape, index):
 for shape_index, shape in enumerate(FACE_SHAPES):
     build_face(shape, shape_index)
 
-# The eyes: a white ball in the sculpted socket, an iris and a pupil on its front, lids above and below and a brow
-# on the brow ridge. The ball's front is read back from the same sculpted surface so it stands ~1 mm proud of the
-# socket floor instead of floating in front of a flat face; the lids leave an almond opening (~2/5 of the eyeball
-# height) instead of a bead. Eyes, brows and ears are shared by the three shapes: they sit at the eye line, above
+# The eyes: a white lens lofted along the socket floor, an iris and a pupil on it, an eyelid over each edge in skin
+# and a brow on the brow ridge. The socket floor lies ~3 mm behind the brow ring and ~2 mm behind the cheek ring, so
+# the eye sits in a socket; the lens is 0.6 mm proud of the floor and follows its curve (an ellipsoid lens that flat
+# sank into the floor on the nose side, and the pupil read as looking inwards), the lids crop the white to an almond
+# and give the eye an edge. Eyes, brows and ears are shared by the three shapes: they sit at the eye line, above
 # everything the shapes disagree about.
 eye_x = 0.33 * s
 eye_y = h0 + 0.0040
-eye_z = skull_front(eye_x, 0.0040) + 0.010 * s
+eye_floor = skull_front(eye_x, 0.0040)
+eye_front = eye_floor - 0.026 * s
 for sx in (1.0, -1.0):
     ex = sx * eye_x
-    # The eye is an almond lens — an ellipsoid 0.34 s wide, 0.16 s tall, 0.10 s deep — set into the orbital recess,
-    # with the iris and pupil on its front. A full globe with separate lid shells (the earlier design) read either
-    # cross-eyed (the inner side of the globe buried in the nose-side skin) or bulging; a lens that narrow is an
-    # almond by construction and always shows its white on both sides of the iris.
-    sphere((ex, eye_y, eye_z), s, EYE, "Head", rings=4, sides=12, scale=(0.172, 0.082, 0.050))
-    sphere((ex, eye_y, eye_z - 0.040 * s), 0.076 * s, IRIS, "Head", rings=3, sides=10, scale=(1.0, 1.0, 0.38))
-    sphere((ex, eye_y, eye_z - 0.058 * s), 0.037 * s, HAIR, "Head", rings=3, sides=8, scale=(1.0, 1.0, 0.45))
+    loft([(Vector((ex + t * 0.145 * s, eye_y, skull_front(ex + t * 0.145 * s, 0.0040) - 0.010 * s)),
+           r * s, 1.0, 0.016 / r)
+          for t, r in ((-1.0, 0.016), (-0.72, 0.038), (-0.40, 0.054), (0.0, 0.060),
+                       (0.40, 0.054), (0.72, 0.038), (1.0, 0.016))],
+         EYE, "Head", sides=10)
+    sphere((ex, eye_y, eye_front + 0.006 * s), s, IRIS, "Head", rings=3, sides=10,
+           scale=(0.053, 0.053, 0.010))
+    sphere((ex, eye_y, eye_front - 0.002 * s), s, HAIR, "Head", rings=3, sides=8,
+           scale=(0.024, 0.024, 0.006))
+    # The lids: a tube over each edge of the lens, its inner edge following the lip of the lid down to the corner
+    # (|t| = 1 at the canthus), placed in front of the socket skin and of the white it crops.
+    for sign, cover, r_mid, r_end in ((1.0, 0.044, 0.017, 0.010), (-1.0, 0.048, 0.015, 0.010)):
+        profiles = []
+        for t in (-1.0, -0.72, -0.38, 0.0, 0.38, 0.72, 1.0):
+            a = abs(t)
+            r = (r_mid + (r_end - r_mid) * a ** 1.6) * s
+            x = ex + t * 0.175 * s
+            y = eye_y + sign * (cover * (1.0 - a ** 1.35) * s + r * 0.9)
+            z = min(skull_front(x, y - h0) - 0.004 * s, eye_front + r * 0.80 - 0.0001)
+            profiles.append((Vector((x, y, z)), r))
+        loft(profiles, SKIN, "Head", sides=8, depth=0.80, cap=False)
+    # The brow: a thin strip of hair on the brow ridge, arched over the eye (low on the bridge, the arch above the
+    # pupil, the tail dropping towards the temple). The old brow was three fat columns a centimetre higher, sloping
+    # steeply down to the nose and reading as a scowl.
     loft([
-        (Vector((sx * 0.14 * s, h0 + 0.0104, skull_front(sx * 0.14 * s, 0.0104) - 0.006 * s)), 0.028 * s),
-        (Vector((sx * 0.34 * s, h0 + 0.0124, skull_front(sx * 0.34 * s, 0.0124) - 0.006 * s)), 0.034 * s),
-        (Vector((sx * 0.55 * s, h0 + 0.0098, skull_front(sx * 0.55 * s, 0.0098) - 0.003 * s)), 0.024 * s),
-    ], HAIR, "Head", sides=6, depth=0.55)
+        (Vector((sx * x * s, h0 + y, skull_front(sx * x * s, y) - 0.0020 * s)), r * s)
+        for x, y, r in ((0.13, 0.0060, 0.011), (0.27, 0.0078, 0.016), (0.40, 0.0086, 0.018),
+                        (0.53, 0.0078, 0.015), (0.61, 0.0062, 0.008))
+    ], HAIR, "Head", sides=6, depth=0.60)
 
 # The ears: flattened against the sides of the head and a couple of millimetres proud of it, tall enough to read
 # as an ear under the hair instead of a shard.

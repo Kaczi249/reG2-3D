@@ -192,6 +192,15 @@ its position, angle and identifier from the same call that would have drawn the 
   per 2×2 cells — at the crown height (max block level), with the base on the highest surface below. Tree models
   enter the shadow passes (including the top-down shadow map in `TopDownLit`) and do not fade out via `FadeAt`
   (it is scenery, not a character sprite). The 2D top-down view stays untouched;
+- **range of the static props** (turn 419): every modelled static prop — traffic lights (170 + 255), the gang
+  phones, the shrubs, the crusher pistons/housings (142/150), the roadblock, the bollard — is drawn straight from
+  the live `gObject_2C_Pool` every frame (`AddStaticObjectModels` in `frame3d.cpp`), not only while the game's own
+  sprite grid draws its sprite: `HideSprite` is only called for sprites inside the game's view box (12 × 7 cells at
+  the spawn zoom), so these models used to pop in and out down the street while the trees and the crane stood to the
+  far plane. The pool carries their live state (phone state and ringing glow, traffic lamp colour and lens, a hit
+  shrub's `moving_bush_123`, a destroyed prop gone) and the model pass culls them by the view frustum and far plane.
+  Cars and pedestrians are unchanged: they are drawn only while the game holds them in memory and hands them to the
+  sprite hook. `REG2_3D_STATICDBG=1` prints the pool prop counts and the game's sprite view box;
 - a vehicle or character **without** a model also gets a billboard instead of a hole.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing
@@ -890,13 +899,32 @@ starts 2 mm **above** the sleeve's end and `0.8·girth` mm wider (`cuff_y + 0.01
 girth, sleeve end `cap=(True, False)`), wrapping the sleeve's end: before, the hem began 2 mm below the sleeve's end
 and only 0.4 mm wider and the slot left all round the arm showed the skin.
 
+**Eyes in sockets, lids, brows and cheeks (turn 419).** The eyes were flat white almonds lying on the face: the
+socket was 1 mm deep and the lens was an ellipsoid whose rim sank into the floor on the nose side. `sculpt_offset`
+now cuts a **deep orbital recess** — `wy = g(Y, 0.10, 0.13)` keeps it to the eye ring, the `orbit` term is applied
+over the eye's whole width (no `max(0, …)` clamp) so the floor is level in x both towards the nose and towards the
+temple — and a **brow ridge over the eyes** (`g(Y, 0.32, 0.16) · (0.45 + 0.55·g(|X|, 0.34, 0.24))`, `0.060 s`)
+replaces the old bump centred on the nose bridge: the eye ring lies 3.3 mm behind the brow ring and 2.1 mm behind
+the under-eye ring. The white is now a **lens lofted along the floor** (7 stations from canthus to canthus,
+`0.016`–`0.060 s` tall, z half 0.016 s, `0.010 s` behind the front) whose path follows `skull_front(x, 0.0040)`, so
+it stands 0.6 mm proud of the floor everywhere and shows the same white on both sides of the iris; iris `0.053 s`,
+pupil `0.024 s`. Two **eyelids in skin** (`SKIN`, a tube per eye, 7 stations, `0.017`/`0.015 s` mid, `0.010 s` at
+the canthus, `depth 0.80`) crop the white to an almond ~0.089 s tall: their inner edge follows `(1 − |t|^1.35)` down
+to the corner and their z is `min(skin − 0.004 s, eye_front + 0.8 r)` so they sit in front of both the socket wall
+and the white they crop. The brows are five-station strips on the brow ridge, `0.011/0.016/0.018/0.015/0.008 s` at
+`x 0.13/0.27/0.40/0.53/0.61 s`, `0.0060/0.0078/0.0086/0.0078/0.0062` above the head joint (arched, the tail dropping
+to the temple) — the old three fat columns at `0.0104/0.0124/0.0098` sloped steeply into the nose and read as a
+scowl. Cheekbones out and forward `0.030 s` / `0.038 s` at `(X 0.50, Y −0.16)` and the hollow under them `0.034 s` at
+`(0.40, −0.50)`; the square face's hairline ring dropped from `0.75` to `0.69` wide (it was wider than the cranium
+ring above it at `0.70`, which pinched the face at the temples and ballooned the cheeks). Ped GLBs 10638 → 11206
+tris.
+
 **Faces, hair and the silhouette (turn 414).** The "cross-eyed" face was the socket, not the eye: the skull's
 ellipse curves forward towards the nose, so an eye set into a Gaussian/curved recess had its inner half buried in
 skin and the pupil read as looking inwards. `sculpt_offset` now cuts a **flat-bottomed orbital recess** (an `orbit`
-term cancels the ellipse's own forward curve across the eye, wide towards the nose), and the eye is a narrow almond
-lens (`0.172 × 0.082 × 0.050 s`) with an iris of `0.076 s` and a `0.037 s` pupil, so white shows on both sides of
-the iris at every yaw. Lips are seven columns (`lip_loft`; joined at the corners since turn 415, below); brows sit
-level (`0.0104 / 0.0124 / 0.0098` above the head joint). Hair: the nine styles are
+term cancels the ellipse's own forward curve across the eye, wide towards the nose). (The eye lens, lids and brows
+of that turn were replaced in turn 419, below.) Lips are seven columns (`lip_loft`; joined at the corners since
+turn 415, below). Hair: the nine styles are
 built by `hair_cap()` from `hairline(front, temple, side, nape)` — one hairline height per angle column, so no cut
 has the old V (high at the centre, low at the temples) — and the mohawk by `hair_crest()`, a fin that tapers to a
 ridge on shared vertices. Full-beard sideburns run up to `+0.0005` so no skin strip shows under the hair. Body:
@@ -912,8 +940,8 @@ ring is now a flat shoulder shelf (half width 0.0330 → 0.0442) out to the slee
 and 14 rings per shape, with `sculpt_offset` pushing a brow ridge, eye sockets, cheekbones, a cheek hollow, a muzzle
 and a chin into the front half (the back stays an ellipse for the hair). `skull_front` reads the sculpted surface so
 the nose (`nose_shell`, horizontal sections with ala spheres and nostril openings; `nose_w` 1.58/1.75/1.38), the
-five-column curved lips (`mouth_w` 0.34/0.40/0.29), the brow and the eye centres sit on it; eyes are `0.185 s` with
-lids leaving ~42 % of the eyeball height. Hair hoods use 20 sides and closed crown rings; the moustache and full
+five-column curved lips (`mouth_w` 0.34/0.40/0.29), the brow and the eye centres sit on it (the eyes were redone in
+turns 414 and 419). Hair hoods use 20 sides and closed crown rings; the moustache and full
 beard are positioned from `skull_front_widest`. Three face shapes (`ped_skin_f0..2`, `ped_lip_f0..2`) differ in jaw,
 chin, nose and mouth width; `modelsheet.py` reports 0 inverted faces.
 
@@ -1749,6 +1777,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_SOLOBATCH=lo:hi` | draws only a batch range (binary search for which batch paints a pixel) |
 | `REG2_3D_BATCHDBG=<n>` | batch description: texture, tile, alpha, box and first triangles |
 | `REG2_3D_POOLDBG=1` | the whole level object pool (`gObject_2C_Pool`): count per sprite type and per `object idx` |
+| `REG2_3D_STATICDBG=1` | the static props drawn from the object pool each frame (plain / phone / traffic lamp counts) and the game's own sprite view box |
 | `REG2_3D_TESTBUSH=1` | creates a `bush_11` object in front of the camera — checking the bush-to-model replacement |
 | `REG2_3D_TESTPHONE=1` | creates a `blue_phone_not_ringing_163` object in front of the camera — checking the booth model and that the handset does not glow in the non-ringing state |
 | `REG2_3D_TESTOBJ=<idx>[,<idx>…]` | creates those game objects in a row in front of the camera (up to 8) — checking a prop model where its own level does not have it in the pool, e.g. `REG2_3D_TESTOBJ=142,150,21` |

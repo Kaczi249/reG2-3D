@@ -13958,3 +13958,75 @@ the shader's glass was a dark tint plus a 12 % sky mix taken from the normal's u
   the rejected blob shapes above). Hidden Linux run (API 4631, `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=1`): the
   Wellard's windscreen shows the sky sheen fading to near-black, side glass dark; `REG2_3D_TESTCAR=7` — the Box
   Truck's wheels fill their arches.
+
+## Turn 419 — static 3D props drawn from the whole object pool (full view range)
+
+Report: increase the draw range of all 3D models, especially the static ones; NPCs and cars are to stay as the game
+keeps them in memory.
+
+- **What was wrong.** The modelled static props (traffic light housing `170` + lit lens `255`, the gang phones, the
+  shrubs `11`/`123`, the crusher pistons/housings `142`/`150`, the stair roadblock `21`, the bollard `2`) were added
+  to the model pass only from `HideSprite` (`Source/3D/frame3d.cpp`). The game calls that hook only for the sprites
+  its own sprite grid draws, and `SpriteGrid::DrawSpritesClipped` clips that grid to `gViewCamera->mViewBounds` — at
+  the Industrial spawn measured as `x 38.5..50.5`, `y 98.6..105.4`, a box only 12 × 7 cells. Outside it the props
+  vanished while the 3D view still looked 220 cells down the street; the trees (baked list, `AddMapTreeModels`) and
+  the crane (`AddCraneArt`, from the crane pool) were already drawn from memory and stood to the horizon. The
+  turn 239 fallback billboard loop only walks the pool's active list (`GetFirstUsed`), which holds the objects with
+  `mInPoolList` set — the map-placed static props are allocated untracked (`AllocateUntracked`), so it never covered
+  them.
+- **The fix (`Source/3D/frame3d.cpp`).** `StaticPropModel` maps an object definition to its model + kind (plain
+  model, gang phone, traffic lens); `AddStaticPropModel` places it with the same live data the hook used (phone
+  colours/ringing glow, traffic lens colour and red/green/amber offset from the sprite index, bush variant); new
+  `AddStaticObjectModels` walks every live entry of `gObject_2C_Pool->mPool` (3825, state by `mId`/`mSprite`/
+  `mDefinition`) once per frame in `PresentTpp` beside `AddMapTreeModels`/`AddCraneArt` and adds the model for every
+  static prop, inside or outside the game's sprite view; the model pass culls them by the view frustum and far plane.
+  `HideSprite` now only hides the sprite and returns true for those props (no duplicate model), and the 46-cell
+  billboard fallback skips them so no card is laid over a model. Cars and pedestrians are untouched — they are still
+  added only from the sprite hook, i.e. as far as the game holds them in memory. Switch `REG2_3D_STATICDBG=1` logs
+  the per-frame prop counts and the game's sprite view box.
+- **Measured** (hidden Linux run, API 4599, Industrial / `bil.gmp`, spawn 44.5,102):
+  - `[static] 266 pool props added (plain 136, phone 18, traffic lamp 112) of 3825 pool entries, game view
+    x 38.5..50.5 y 98.6..105.4`: 112 traffic light housings + 112 lamps, 12 crusher pistons + 12 housings,
+    18 gang phones (the district has no shrub/bollard/roadblock objects in its pool).
+  - A/B at (81.5, 48) looking north at the intersection (player + camera inside the old view box, the traffic
+    lights at `80,44` and `80,38` outside it): HEAD before the change showed only the gantry cut-out tiles, the
+    build after shows the traffic light housing model with its red/amber/green lens and the next one further down
+    the row; at 7/10/16 cells the light models stay on the gantries. No billboard card on top of a model.
+  - `state` at the spawn and at (81.5, 54): fps 144 / 143; `REG2_3D_TESTBUSH=1` still draws the spawned shrub as its
+    model (hidden sprite, pool gather); 0 errors in the log; build and quit clean.
+
+## Turn 419 — face: eyes in sockets under a brow ridge with lids, a real brow line, cheekbones; square face without puffed cheeks
+
+Report: improve the face and expression — the eyes should sit in sockets, the cheeks and the brows need work. All in
+`tools/models/blender/build_ped.py`; three ped GLBs rebuilt; verified in the game.
+
+- **The eyes were lying on the face.** The socket was 1 mm deep (`0.032·socket`) and the eye an ellipsoid lens whose
+  rim sank into the socket floor on the nose side (the floor followed the skull's ellipse): only the outer half of
+  the white showed, so the pupil again read as looking inwards. `sculpt_offset` now cuts a **deep orbital recess**
+  — `wy = g(Y, 0.10, 0.13)` keeps it to the eye ring (the old 0.20 spilled onto the rings above/below), the `orbit`
+  term is applied over the whole eye width (its `max(0, …)` clamp dropped, so the temple half is levelled too) and
+  the recess is `0.105 s`: the eye ring lies **3.3 mm behind the brow ring** (y +0.008) and **2.1 mm behind the
+  under-eye ring** (y −0.002). Measured floor across the lens: −0.02477 … −0.02445 (0.3 mm).
+- **A brow ridge over the eyes.** The old ridge `g(Y, 0.40, 0.15)·g(X, 0, 0.32)` peaked at the forehead ring over
+  the nose bridge. New: `g(Y, 0.32, 0.16)·(0.45 + 0.55·g(|X|, 0.34, 0.24))`, `0.060 s` — strongest above each eye,
+  so the brow overhangs the socket; the forehead ring stays level with the brow ring (−0.02746 vs −0.02738).
+- **The white is a lens lofted on the floor, with eyelid tubes in skin.** `loft` of 7 stations (canthi −0.145 s …
+  +0.145 s, half-height 0.016/0.038/0.054/0.060 s, z half 0.016 s) whose path is `skull_front(x, 0.0040) − 0.010 s`,
+  so it follows the floor and stands ~0.8 mm proud of it everywhere: the white shows symmetrically either side of
+  the iris from every yaw. Iris `0.053 s`, pupil `0.024 s` (was 0.076 / 0.037). Two eyelid tubes per eye (7 stations
+  from canthus to canthus, `0.017`/`0.015 s` mid, `0.010 s` at the corner, `depth 0.80`, `SKIN`): the inner edge
+  drops as `1 − |t|^1.35`, the z is `min(skin − 0.004 s, eye_front + 0.8·r)` so the lid sits in front of both the
+  socket wall and the white; they crop the white to an almond `0.089 s` (2.8 mm) tall.
+- **Brows.** Five-station strips on the ridge (`x 0.13/0.27/0.40/0.53/0.61 s`, `0.0060/0.0078/0.0086/0.0078/0.0062`
+  above the head joint, radii `0.011/0.016/0.018/0.015/0.008 s`, `depth 0.60`): arched over the pupil, thin at the
+  bridge and tapering to the temple. Before: three fat columns (`0.028/0.034/0.024 s`) at `0.0104/0.0124/0.0098`
+  sloping steeply into the nose — an angry chevron floating far above the eyes.
+- **Cheeks.** Cheekbone ridge out `0.030 s` / forward `0.038 s` at `(X 0.50, Y −0.16)` (was 0.018 / 0.020 at 0.52,
+  −0.18), hollow under it `0.034 s` (was 0.012) at `(0.40, −0.50)`. The square face's hairline ring dropped from
+  `0.75` to `0.69` wide: it stood wider than the CRANIUM ring above it at `0.70`, which pinched the head at the
+  temples and ballooned the cheeks into jowls; the jaw rings went 0.73/0.68/0.56/0.38 → 0.69/0.66/0.55/0.36.
+- **Measured.** Ped GLBs 10638 → **11206 tris** (+568: the lofted white and four lids), 42 materials, 0 degenerate,
+  0 inverted; weights 1–3 influences summing to 1; faces 0/1/2 rendered front and 3/4 with moustache, goatee, full
+  beard and hair 0/3/5/6 — no skin through the beards. Hidden Linux run (API 4619, `TESTMODEL=158 TESTPED=25
+  TESTDIST=0.9`): `[models3d] 103 models, 591214 triangles, 0 failed`, the player's face shows the brow line, the
+  eyes under it with white on both sides of the iris.
