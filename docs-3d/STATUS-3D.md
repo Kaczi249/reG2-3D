@@ -16743,3 +16743,63 @@ sum 1 (checked on the exported GLB). In the game (hidden run `t479a`, `REG2_3D_T
 shoulder flows from the shirt into the sleeve; `pedpose.py` walk / walk1 / gun2 / prone and the short-sleeve, bare-arm
 and gloved outfits render without a gap or a hole. Files: `tools/models/blender/build_ped.py`
 (`SHIRT_PROFILE`, `deltoid()`, the hand block), `assets/models/peds/ped_000|158|316.glb` rebuilt.
+
+
+## Turn 482 — settings menu cleaned up: six pages, subpages, merged BLOOD and MODERN LIGHTING
+
+The user: "możesz mi uporządkować menu ustawień, lepiej je pogrupować, jak się da to powielające się opcje scalić w
+jedną, porobić podkategorie, opcje explosives przenieść gdzieś indziej, bo po co mi w menu głównym. Masz pełną
+dowolność, ale chcę mieć porządek i czytelność."
+
+- **What was wrong.** After turn 444's ADVANCED page the OPTIONS list had eight pages (GAME, GRAPHICS, DISPLAY,
+  SOUND, CONTROLS, WEATHER, ADVANCED, EXPLOSIONS): two of them (WEATHER, EXPLOSIONS) single-feature pages in the main
+  list, ADVANCED a grab-bag (effects, gore, difficulty, play), GAME still holding the time-of-day and view bits, and
+  DISPLAY 19 rows + 3 group titles (line step squeezed to 12). Two pairs of options overlapped: BLOOD vs BLOOD EFFECTS
+  (the second greyed without the first) and SHADERS vs PIXEL LIGHTING (modern lighting only showed in the top-down
+  view when both were on; `modernWorld = PortLighting::Modern() && perPixelOn`), plus the option LIGHTING (dusk/noon/
+  day-night) sitting under a group also titled LIGHTING in GRAPHICS and TIME OF DAY in GAME.
+- **New layout** (`port/src/menu.cpp` `Page`/`kTitles`/`kOptionPages`/`ParentPage`, `port/src/settings.hpp|cpp` page
+  arrays): six top-level pages and four subpages opened by a row at the bottom of their parent (`SettingsPage` takes
+  up to two subpage links, set apart; Back in `kPlayerPage`/`kEffectsPage`/`kWorldPage`/`kKeyBindingsPage` returns to
+  the parent, in the pause tabs too):
+  - **GAME** (LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; SAVES; DIFFICULTY) -> **PLAYER** (PLAY:
+    SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION; BLOOD AND GORE: BLOOD, KEEP BODIES, BIGGER POOLS, LONGER
+    BLOOD, FOOTPRINTS);
+  - **GRAPHICS** (PRESET, RENDERER; LIGHTING: MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS; IMAGE:
+    BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING) -> **EFFECTS** (AMBIENT OCCLUSION, BLOOM, FIRE
+    EFFECTS, GUN EFFECTS; EXPLOSIONS: SCORCH MARKS, DEBRIS, BLAST CLOUD — the old ADVANCED/EXPLOSIONS pages dissolved)
+    and **WORLD** (TIME: TIME OF DAY, CYCLE LENGTH, START TIME, CLOCK; WEATHER: WEATHER, WEATHER MODE, FOG STRENGTH);
+  - **CAMERA** (VIEW: 3D VIEW, CHASE CAMERA; CAMERA: CAMERA ZOOM, CAR ZOOM, CAR CAMERA; 3D CAMERA: CAMERA DISTANCE,
+    DISTANCE AT SPEED, LOOK AHEAD) — new page, the DISPLAY VIEW group + 3D VIEW + CHASE CAMERA;
+  - **DISPLAY** (SCREEN, HUD only — BRIGHTNESS moved to GRAPHICS IMAGE, the VIEW group to CAMERA); **SOUND**;
+    **CONTROLS** (the control options + KEYBINDINGS as before).
+  New group ids `kExplosionGroup`, `kCameraGroup`, `kCamera3DGroup`, `kWeatherGroup`; `kTimeOfDayGroup` now reads
+  TIME (row kLighting shows TIME OF DAY), `kGoreGroup` reads BLOOD AND GORE; kEffectsGroup removed (the EFFECTS page's
+  first four rows are ungrouped). New page arrays `kPlayerSettings`, `kEffectsSettings`, `kWorldSettings`,
+  `kCameraSettings`; `kWeatherSettings`, `kAdvancedSettings`, `kExplosionSettings` removed. Non-SDL/web/Android
+  variants updated; the network-mode root list skips GAME as before.
+- **Merged options** (`port/src/settings.cpp`): `SHADERS` renamed **MODERN LIGHTING** and PIXEL LIGHTING merged into
+  it (`ApplyRenderOptions` passes `PortOptions3D::ShaderEnabled()` for the per-pixel flag, `kPerPixelLighting` leaves
+  the preset table and the pages; its key `gl_pixel_lighting` is left alone); CAR HEADLIGHTS / LIGHT EFFECTS now
+  require MODERN LIGHTING (`Requirement`), not kPerPixelLighting. `BLOOD` is OFF / ORIGINAL / FULL (`BloodLevel`,
+  `SetBloodLevel` over `blood` 0/1/2 plus `port_blood_effects` for compatibility: a legacy `blood=1` with
+  `port_blood_effects=1` reads FULL; `BloodEffects()` is `BloodLevel() == 2`); BIGGER POOLS, LONGER BLOOD and
+  FOOTPRINTS require FULL (`Requirement`/`Enabled`); kPresetValues now has `{kShaders3D, {0,1}}` and `{kBlood, {1,2}}`
+  in place of PIXEL LIGHTING / BLOOD EFFECTS and the preset apply paths write BLOOD's two keys and call
+  `Init_FrameRateLightingAndExplodingScores`; `PresetSetting(kBlood)` is the level. Help/Value/Change cases for
+  BLOOD; the default `Change` no longer special-cases kBlood. `Source/3D/options3d.{cpp,hpp}` ShaderHelp and the
+  header comment updated (MODERN LIGHTING now names per-pixel lights, 3D VIEW is on the CAMERA page). New texts
+  `r2_434`..`r2_444` (MODERN LIGHTING and its help, WORLD, CAMERA, 3D CAMERA, TIME, BLOOD AND GORE, FULL, NO BLOOD,
+  the ORIGINAL and FULL blood helps).
+- **Verified** (rebuilt `reG23D`, hidden runs): frontend (`GTA2_INPUT` + `GTA2GL_CAPTURE`, /tmp/reg2_org) — OPTIONS
+  list shows GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS; GAME page (8 rows + PLAYER + BACK at 16 px), PLAYER
+  (PLAY + BLOOD AND GORE, BACK), GRAPHICS (10 rows + EFFECTS, WORLD links, help clear of the hints), EFFECTS
+  (4 + EXPLOSIONS), WORLD (TIME: TIME OF DAY …; WEATHER), CAMERA, DISPLAY (12 rows), SOUND, CONTROLS; Escape from
+  PLAYER/EFFECTS returns to their parent page (turn 444's overflow is gone). Pause (hidden API 4620-4622): all six
+  pages + four subpages above the tab grid at line step 13-16; BLOOD cycles FULL -> ORIGINAL -> OFF -> ORIGINAL ->
+  FULL, the value/help change and BIGGER POOLS/LONGER BLOOD/FOOTPRINTS grey out below FULL; PRESET ENHANCED ->
+  CLASSIC turns MODERN LIGHTING off (SHADOWS ORIGINAL, CAR HEADLIGHTS/LIGHT EFFECTS greyed) and writes
+  `port_3d_shaders=0`, `blood=1`, `port_blood_effects=0`, CLASSIC -> ENHANCED restores them (`blood=2`,
+  `port_blood_effects=1`); toggling MODERN LIGHTING alone shows PRESET CUSTOM and greys the two light rows; after the
+  run the registry holds `blood = 2`, `port_3d_shaders = 1`. The test folder's registry (language, preset) restored
+  after the runs.

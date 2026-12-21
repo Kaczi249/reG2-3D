@@ -919,3 +919,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   0.0500/0.0474; the hand is a 2.9 cm thick, 7.4 cm broad palm with four 8-station fingers wrapped round the weapon
   grip channel (|x| 0.0584..0.0656, y 0.154..0.170) and a 5-station thumb over it, gloves a palm-shaped shell;
   11844 -> 13140 tris.
+- 482: settings menu cleaned up — six OPTIONS pages (GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS) with the
+  PLAYER (PLAY + BLOOD AND GORE), EFFECTS (post effects + EXPLOSIONS) and WORLD (TIME OF DAY + WEATHER) subpages plus
+  KEYBINDINGS; BLOOD + BLOOD EFFECTS merged into BLOOD OFF/ORIGINAL/FULL, SHADERS + PIXEL LIGHTING merged into MODERN
+  LIGHTING (PRESET sets both); LIGHTING shown as TIME OF DAY under TIME; new texts r2_434..r2_444.

@@ -1,8 +1,9 @@
 // reG2-3D: the 3D view's own options in the game's menus.
 //
-// SHADERS (GRAPHICS page) switches the modern lighting pass both views share (PortLighting::Modern): the sun, its
-// shadows, the specular and the water. 3D VIEW (GAME page) starts the game in the third-person view; the V key
-// switches it in game and keeps the menu's value in step.
+// MODERN LIGHTING (the old SHADERS option, GRAPHICS page) switches the modern lighting pass both views share
+// (PortLighting::Modern): per-pixel lights (the old PIXEL LIGHTING option, merged into it), the sun, its shadows, the
+// specular and the water. 3D VIEW (CAMERA page) starts the game in the third-person view; the V key switches it in
+// game and keeps the menu's value in step.
 // RENDERER (GRAPHICS page) picks the API of the 3D layer: OPENGL (the classic GL 3D view and top-down shadow maps)
 // or VULKAN (the Vulkan backend draws the 3D view and renders the top-down shadow maps). The backend switches
 // (VulkanFramePath, VulkanRetainOn, TopDownShadowsVulkan) read this option.

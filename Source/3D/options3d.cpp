@@ -155,7 +155,7 @@ void Apply()
 
 const wchar_t* ShaderHelp()
 {
-    return L"MODERN LIGHTING: THE SUN AND MOON, SHADOWS, SPECULAR AND WATER";
+    return L"MODERN LIGHTING: PER-PIXEL LIGHTS, THE SUN AND MOON, SHADOWS, SPECULAR AND WATER";
 }
 
 const wchar_t* View3DHelp()

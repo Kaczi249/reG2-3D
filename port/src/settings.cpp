@@ -51,78 +51,73 @@ SDL_Window* port_MainSDLWindow();
 
 namespace PortSettings
 {
+// reG2-3D: the options are grouped into six top-level pages (GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS)
+// with the PLAYER, EFFECTS, WORLD and KEYBINDINGS subpages. The GAME page holds the general rules, saves and
+// difficulty; the subpage rows are added by the menu.
 // No DAY-NIGHT CYCLE without SDL: its settings would stay greyed.
-const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores, kBlood,
-#if defined(GTA2_PORT_SDL)
-                            kBloodEffects,
-#endif
+const Id kGameSettings[] = {kLanguage, kTextSpeed, kExplodingScores,
 #if defined(GTA2_UPDATE_CHECK)
                             kUpdateCheck,
 #endif
                             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE after AUTOSAVE
                             kSavesGroup, kAutosave, kSaveAnywhere,
-                            kTimeOfDayGroup, kLighting,
-#if defined(GTA2_PORT_SDL)
-                            kDayLength, kStartTime, kClock,
-#endif
-                            // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D VIEW in the GAME page
-                            kViewGroup, kView3D,
-};
+                            kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives};
 const s32 kNumGameSettings = sizeof(kGameSettings) / sizeof(kGameSettings[0]);
+// reG2-3D: the GAME page's PLAYER subpage: PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL) and BLOOD & GORE (the merged
+// BLOOD option, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS)
+const Id kPlayerSettings[] = {kPlayGroup, kSprint, kJumpAssist, kWeaponWheel, kWheelSlow,
+                              kGoreGroup, kBlood, kKeepBodies, kBigPools, kLongBlood, kFootprints};
+const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[0]);
 #if defined(GTA2_PORT_SDL)
-const Id kGraphicsSettings[] = {kPreset,
-                                kLightingGroup, kPerPixelLighting, kShadows,
-                                // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-                                kShaders3D, kRenderer3D,
-                                kHeadlights, kLightEffects, kImageGroup, kTrueColour, kTextureFilter, kAntiAliasing};
+// reG2-3D: the GRAPHICS page: PRESET, RENDERER, LIGHTING (MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT EFFECTS)
+// and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
+const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
+                                kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
+                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 // On the web the page owns full screen, there are no display modes, the frames follow the browser's and
-// there is no OpenAL for 3D sound.
-// reG2-3D: HUD STYLE in the HUD group of the DISPLAY page.
+// there is no OpenAL for 3D sound. The DISPLAY page holds SCREEN and HUD; the camera options are on the CAMERA page.
 #if defined(__EMSCRIPTEN__)
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
-const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
-                               kCamDistance, kSpeedDistance, kLookAhead,
+const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
                                kHudGroup, kHudScale, kHudStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
-const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
-                               kCamDistance, kSpeedDistance, kLookAhead,
+const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
                                // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
-                               kCamDistance, kSpeedDistance, kLookAhead,
                                // reG2-3D: HUD STYLE in the HUD group.
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
+// reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
+const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kFireEffects, kGunEffects,
+                               kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
-const Id kGraphicsSettings[] = {kHeadlights, kLightEffects, kShaders3D, kRenderer3D};
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras in the VIEW group
-const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps, kViewGroup, kBrightness, kZoom, kCarZoom, kCarCamera,
-                               kCamDistance, kSpeedDistance, kLookAhead, kHudGroup, kHudScale, kHudStyle, kSafeArea};
+const Id kGraphicsSettings[] = {kShaders3D, kRenderer3D, kHeadlights, kLightEffects};
+const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps,
+                               kHudGroup, kHudScale, kHudStyle, kSafeArea};
+// reG2-3D: the GRAPHICS page's EFFECTS subpage (no post effects without SDL): EXPLOSIONS only
+const Id kEffectsSettings[] = {kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #endif
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page (its own page in OPTIONS, port/src/weather.cpp)
-const Id kWeatherSettings[] = {kWeather, kWeatherMode, kFogStrength};
-const s32 kNumWeatherSettings = sizeof(kWeatherSettings) / sizeof(kWeatherSettings[0]);
-// reG2-3D: the ADVANCED page, for the tuning options moved off the GAME and GRAPHICS pages
-const Id kAdvancedSettings[] = {
-#if defined(GTA2_PORT_SDL)
-    kEffectsGroup, kAmbientOcclusion, kFireEffects, kGunEffects, kBloom,
-#endif
-    kGoreGroup, kKeepBodies, kBigPools, kLongBlood, kFootprints,
-    kDifficultyGroup, kRetry, kKfRespawn, kInfiniteLives,
-    kPlayGroup, kSprint, kJumpAssist, kWeaponWheel, kWheelSlow};
-const s32 kNumAdvancedSettings = sizeof(kAdvancedSettings) / sizeof(kAdvancedSettings[0]);
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (port/src/blastextras.cpp)
-const Id kExplosionSettings[] = {kScorchMarks, kDebris, kBlastCloud};
-const s32 kNumExplosionSettings = sizeof(kExplosionSettings) / sizeof(kExplosionSettings[0]);
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
+const s32 kNumEffectsSettings = sizeof(kEffectsSettings) / sizeof(kEffectsSettings[0]);
+// reG2-3D: the GRAPHICS page's WORLD subpage: TIME OF DAY (its mode, cycle length, start time and clock) and WEATHER
+// (fog from the game's cloud sprites, port/src/weather.cpp)
+const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
+#if defined(GTA2_PORT_SDL)
+                             kDayLength, kStartTime, kClock,
+#endif
+                             kWeatherGroup, kWeather, kWeatherMode, kFogStrength};
+const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0]);
+// reG2-3D: the CAMERA page: VIEW (3D VIEW, CHASE CAMERA), CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA) and 3D CAMERA
+// (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD)
+const Id kCameraSettings[] = {kViewGroup, kView3D, kFollowCamera,
+                              kCameraGroup, kZoom, kCarZoom, kCarCamera,
+                              kCamera3DGroup, kCamDistance, kSpeedDistance, kLookAhead};
+const s32 kNumCameraSettings = sizeof(kCameraSettings) / sizeof(kCameraSettings[0]);
 const s32 kNumDisplaySettings = sizeof(kDisplaySettings) / sizeof(kDisplaySettings[0]);
 #if defined(__EMSCRIPTEN__) || defined(__ANDROID__)
 const Id kSoundSettings[] = {kSfxVolume, kMusicVolume};
@@ -134,14 +129,14 @@ const s32 kNumSoundSettings = sizeof(kSoundSettings) / sizeof(kSoundSettings[0])
 namespace
 {
 const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", L"TEXT SPEED", L"LANGUAGE",
-                                       L"FULL SCREEN", L"BRIGHTNESS", L"LIGHTING", L"EXPLODING SCORES", L"FRAME LIMIT",
+                                       L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
                                        L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
                                        L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
-                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS, RENDERER and 3D VIEW
-                                       L"SHADERS", L"3D VIEW", L"RENDERER",
+                                       // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
+                                       L"MODERN LIGHTING", L"3D VIEW", L"RENDERER",
                                        // reG2-3D: HUD STYLE
                                        L"HUD STYLE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT and JUMP ASSIST
@@ -158,10 +153,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"SCORCH MARKS", L"DEBRIS", L"BLAST CLOUD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL and its slow motion
                                        L"WEAPON WHEEL", L"WHEEL SLOW MOTION"};
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PLAY group for SPRINT and JUMP ASSIST
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE group for the gore options
-// reG2-3D: EFFECTS group on the ADVANCED page
-const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME OF DAY", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"GORE", L"EFFECTS"};
+// reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
+// TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
+const wchar_t* const kGroupNames[kGroupsEnd - kCount - 1] = {L"SAVES", L"DIFFICULTY", L"TIME", L"LIGHTING", L"IMAGE", L"SCREEN", L"VIEW", L"HUD", L"TOUCH SCREEN", L"PLAY", L"BLOOD AND GORE", L"EXPLOSIONS", L"CAMERA", L"3D CAMERA", L"WEATHER"};
 
 struct Language
 {
@@ -775,6 +769,30 @@ const Translation kTranslations[] = {
     {L"PLUME", NULL, "r2_411", {L"PANACHE", L"WOLKE", L"PENNACCHIO", L"PLUMA"}},
     {L"FEW", NULL, "r2_412", {L"PEU", L"WENIGE", L"POCHI", L"POCOS"}},
     {L"MANY", NULL, "r2_413", {L"BEAUCOUP", L"VIELE", L"MOLTI", L"MUCHOS"}},
+    // reG2-3D: the regrouped menu: MODERN LIGHTING (the merged SHADERS + PIXEL LIGHTING), the WORLD subpage, its
+    // TIME and WEATHER groups, the CAMERA page groups, BLOOD & GORE with the merged BLOOD option's values and help
+    {L"MODERN LIGHTING", NULL, "r2_434",
+     {L"ÉCLAIRAGE MODERNE", L"MODERNE BELEUCHTUNG", L"ILLUMINAZIONE MODERNA", L"ILUMINACIÓN MODERNA"}},
+    {L"WORLD", NULL, "r2_435", {L"MONDE", L"WELT", L"MONDO", L"MUNDO"}},
+    {L"CAMERA", NULL, "r2_436", {L"CAMÉRA", L"KAMERA", L"TELECAMERA", L"CÁMARA"}},
+    {L"3D CAMERA", NULL, "r2_437", {L"CAMÉRA 3D", L"3D-KAMERA", L"TELECAMERA 3D", L"CÁMARA 3D"}},
+    {L"TIME", NULL, "r2_438", {L"TEMPS", L"ZEIT", L"TEMPO", L"TIEMPO"}},
+    {L"BLOOD AND GORE", NULL, "r2_439", {L"SANG ET GORE", L"BLUT UND GORE", L"SANGUE E GORE", L"SANGRE Y GORE"}},
+    {L"FULL", NULL, "r2_440", {L"PLEIN", L"VOLL", L"PIENO", L"COMPLETO"}},
+    {L"NO BLOOD", NULL, "r2_441", {L"PAS DE SANG", L"KEIN BLUT", L"NIENTE SANGUE", L"SIN SANGRE"}},
+    {L"THE ORIGINAL'S POOLS OF BLOOD UNDER THE DEAD", NULL, "r2_442",
+     {L"LES FLACHES DE SANG D'ORIGINE SOUS LES MORTS", L"DIE URSPRÜNGLICHEN BLUTLACHEN UNTER DEN TOTEN",
+      L"LE POZZANGHERE DI SANGUE ORIGINALI SOTTO I MORTI", L"LOS CHARCOS DE SANGRE ORIGINALES BAJO LOS MUERTOS"}},
+    {L"ON CARS, TYRES, FEET AND SHOTS TOO: BLOOD TRAILS, FOOTPRINTS AND STAINS", NULL, "r2_443",
+     {L"AUSSI SUR LES VOITURES, PNEUS, PIEDS ET TIRS : TRAINEES, EMPREINTES ET TACHES DE SANG",
+      L"AUCH AUF AUTOS, REIFEN, FÜSSEN UND SCHÜSSEN: BLUTSPUREN, FUSSABDRÜCKE UND FLECKEN",
+      L"ANCHE SU AUTO, GOMME, PIEDI E SPARI: SCIAE, IMPRONTE E MACCHIE DI SANGUE",
+      L"TAMBIÉN EN COCHES, NEUMÁTICOS, PIES Y DISPAROS: RASTROS, HUELLAS Y MANCHAS DE SANGRE"}},
+    {L"MODERN LIGHTING: PER-PIXEL LIGHTS, THE SUN AND MOON, SHADOWS, SPECULAR AND WATER", NULL, "r2_444",
+     {L"ÉCLAIRAGE MODERNE : LUMIÈRES PAR PIXEL, SOLEIL ET LUNE, OMBRES, REFLETS ET EAU",
+      L"MODERNE BELEUCHTUNG: LICHT PRO PIXEL, SONNE UND MOND, SCHATTEN, GLANZ UND WASSER",
+      L"ILLUMINAZIONE MODERNA: LUCI PER PIXEL, SOLE E LUNA, OMBRE, RIFLESSI E ACQUA",
+      L"ILUMINACIÓN MODERNA: LUCES POR PÍXEL, SOL Y LUNA, SOMBRAS, BRILLOS Y AGUA"}},
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEAPON WHEEL (its option, its binding's name, its helps and the
     // weapons' names in the hub; the names are also the game's, but the game's table has none of them in this form)
     {L"WEAPON WHEEL", NULL, "r2_414", {L"ROUE D'ARMES", L"WAFFENRAD", L"RUOTA DELLE ARMI", L"RUEDA DE ARMAS"}},
@@ -1177,6 +1195,22 @@ s32 Screen(Id id)
     return gRegistry.Get_Screen_Setting(ScreenName(id), ScreenDefault(id));
 }
 
+// reG2-3D: the merged BLOOD option. OFF (0), ORIGINAL (1: the original's pools of blood) or FULL (2: with BLOOD
+// EFFECTS). Stored in the game's "blood" key as the level; a setup from before the merge had "blood" 1 with the
+// BLOOD EFFECTS option (port_blood_effects) 1 and reads FULL. The key is written along with port_blood_effects so a
+// setup that goes back to an older build keeps its blood effects.
+s32 BloodLevel()
+{
+    const s32 level = Clamp(Screen(kBlood), 0, 2);
+    return level == 1 && Screen(kBloodEffects) != 0 ? 2 : level;
+}
+
+void SetBloodLevel(s32 level)
+{
+    gRegistry.Set_Screen_Setting(ScreenName(kBlood), Clamp(level, 0, 2));
+    gRegistry.Set_Screen_Setting(ScreenName(kBloodEffects), level >= 2 ? 1 : 0);
+}
+
 const s32 kMaxBloom = 5;
 
 // Steps of the camera zoom: 0 is the original's, each step closer magnifies by 9/8.
@@ -1354,10 +1388,12 @@ const s32 kEnhancedMsaa = 0;
 #else
 const s32 kEnhancedMsaa = 4;
 #endif
-const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}},        {kPerPixelLighting, {0, 1}},
+// reG2-3D: MODERN LIGHTING (with PIXEL LIGHTING merged into it) takes the place of the old PIXEL LIGHTING entry, and
+// BLOOD is the merged option: CLASSIC leaves ORIGINAL blood, ENHANCED turns on FULL blood with BLOOD EFFECTS.
+const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}},        {kShaders3D, {0, 1}},
                                      {kTextureFilter, {0, 2}}, {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
                                      {kHeadlights, {0, 1}},    {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
-                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBloodEffects, {0, 1}}};
+                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}};
 const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
 
 // As the menu shows them: anti-aliasing at what the renderer can do, the others as their lines read them.
@@ -1371,6 +1407,9 @@ s32 PresetSetting(Id id)
             return kTextureFilterValues[TextureFilterIndex()];
         case kBloom:
             return Clamp(Screen(id), 0, kMaxBloom);
+        // reG2-3D: the merged BLOOD option is a level (OFF, ORIGINAL, FULL), not an on/off switch
+        case kBlood:
+            return BloodLevel();
         default:
             return Screen(id) != 0;
     }
@@ -1386,7 +1425,7 @@ bool OtherPresetValuesEnhanced()
 {
     for (s32 i = 0; i < kNumPresetValues; i++)
     {
-        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBloodEffects && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
+        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
         {
             return false;
         }
@@ -1754,9 +1793,10 @@ f32 SafeArea()
 Id Requirement(Id id)
 {
 #if defined(GTA2_PORT_SDL)
+    // reG2-3D: the lights need MODERN LIGHTING (it brings the per-pixel pass the old PIXEL LIGHTING option turned on)
     if (id == kHeadlights || id == kLightEffects)
     {
-        return kPerPixelLighting;
+        return kShaders3D;
     }
 #endif
     if (id == kDayLength || id == kStartTime || id == kClock)
@@ -1767,7 +1807,8 @@ Id Requirement(Id id)
     {
         return kMinimap;
     }
-    if (id == kBloodEffects)
+    // reG2-3D: the gore's blood options work on BLOOD EFFECTS, part of BLOOD = FULL
+    if (id == kBigPools || id == kLongBlood || id == kFootprints)
     {
         return kBlood;
     }
@@ -1790,7 +1831,16 @@ bool Enabled(Id id)
         return !TwinStick();
     }
     const Id requirement = Requirement(id);
-    return requirement == kCount || (requirement == kLighting ? DayNightCycle() : Screen(requirement) != 0);
+    if (requirement == kCount)
+    {
+        return true;
+    }
+    // reG2-3D: the merged BLOOD option's dependent rows need BLOOD = FULL (with BLOOD EFFECTS)
+    if (requirement == kBlood)
+    {
+        return BloodLevel() == 2;
+    }
+    return requirement == kLighting ? DayNightCycle() : Screen(requirement) != 0;
 }
 
 bool DayNightCycle()
@@ -2058,6 +2108,13 @@ const wchar_t* Help(Id id)
             return L"IN A CAR THE 3D VIEW PULLS BACK AS THE CAR GOES FASTER";
         case kLookAhead:
             return L"IN A CAR THE 3D VIEW LOOKS AHEAD OF THE CAR AS IT GOES FASTER";
+        // reG2-3D: the merged BLOOD option
+        case kBlood:
+        {
+            static const wchar_t* const kHelp[] = {L"NO BLOOD", L"THE ORIGINAL'S POOLS OF BLOOD UNDER THE DEAD",
+                                                   L"ON CARS, TYRES, FEET AND SHOTS TOO: BLOOD TRAILS, FOOTPRINTS AND STAINS"};
+            return kHelp[BloodLevel()];
+        }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
         case kKeepBodies:
             return L"THE DEAD STAY WHILE YOU ARE NEAR, FORTY AT MOST";
@@ -2225,7 +2282,7 @@ bool GunEffects()
 
 bool BloodEffects()
 {
-    return Screen(kBloodEffects) != 0;
+    return BloodLevel() == 2;
 }
 
 // The original's max_frame_rate is not read: off, it ran the game as fast as the machine.
@@ -2322,7 +2379,8 @@ bool Range(Id id, s32* pMin, s32* pMax, s32* pValue)
 void ApplyRenderOptions()
 {
 #if defined(GTA2_PORT_SDL)
-    port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), Screen(kPerPixelLighting) != 0,
+    // reG2-3D: the per-pixel light pass (the old PIXEL LIGHTING option) follows MODERN LIGHTING (the old SHADERS)
+    port_SetRenderOptions(Screen(kTrueColour) != 0, Clamp(Screen(kBloom), 0, kMaxBloom), PortOptions3D::ShaderEnabled(),
                           kTextureFilterValues[TextureFilterIndex()], kMsaaValues[MsaaIndex()], Screen(kShadows) != 0);
 #endif
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the SHADERS and 3D VIEW options
@@ -2336,6 +2394,16 @@ void ApplyStyle(Style style)
     // Only the settings still at the game's default: one already changed (in RecompLauncher's settings) stays.
     const auto SetStyleSetting = [](Id id, s32 value)
     {
+        // reG2-3D: the merged BLOOD option writes both of its keys
+        if (id == kBlood)
+        {
+            if (BloodLevel() == ScreenDefault(id))
+            {
+                SetBloodLevel(value);
+                Init_FrameRateLightingAndExplodingScores();
+            }
+            return;
+        }
         if (Screen(id) == ScreenDefault(id))
         {
             gRegistry.Set_Screen_Setting(ScreenName(id), value);
@@ -2437,6 +2505,13 @@ void Value(Id id, wchar_t* pOut)
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
             break;
+        // reG2-3D: the merged BLOOD option (OFF, ORIGINAL or FULL with BLOOD EFFECTS)
+        case kBlood:
+        {
+            static const wchar_t* const kBloodNames[] = {L"OFF", L"ORIGINAL", L"FULL"};
+            Format(pOut, kValueLength, L"%ls", Translate(kBloodNames[BloodLevel()]));
+            break;
+        }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE
         case kBigPools:
             swprintf(pOut, L"%d%%", BigPools());
@@ -2714,7 +2789,16 @@ void Change(Id id, s32 delta)
             const s32 preset = current == kCustom ? (delta < 0 ? kClassic : kEnhanced) : (current == kClassic ? kEnhanced : kClassic);
             for (s32 i = 0; i < kNumPresetValues; i++)
             {
-                gRegistry.Set_Screen_Setting(ScreenName(kPresetValues[i].mId), PresetTarget(kPresetValues[i], preset));
+                // reG2-3D: the merged BLOOD option writes both of its keys and the game's own blood flag
+                if (kPresetValues[i].mId == kBlood)
+                {
+                    SetBloodLevel(PresetTarget(kPresetValues[i], preset));
+                    Init_FrameRateLightingAndExplodingScores();
+                }
+                else
+                {
+                    gRegistry.Set_Screen_Setting(ScreenName(kPresetValues[i].mId), PresetTarget(kPresetValues[i], preset));
+                }
             }
             gRegistry.Set_Screen_Setting("gl_preset", preset);
             ApplyRenderOptions();
@@ -2757,6 +2841,13 @@ void Change(Id id, s32 delta)
         case kCarCamera:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(CarCamera() + delta, kNumCarCameras));
             break;
+        // reG2-3D: the merged BLOOD option cycles OFF -> ORIGINAL -> FULL
+        case kBlood:
+        {
+            SetBloodLevel(Wrap(BloodLevel() + delta, 3));
+            Init_FrameRateLightingAndExplodingScores();
+            break;
+        }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's BIGGER POOLS (percent) and FOOTPRINTS
         case kBigPools:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(BigPools() + delta, 0, 100));
@@ -2828,7 +2919,7 @@ void Change(Id id, s32 delta)
             break;
         default:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
-            if (id == kExplodingScores || id == kBlood)
+            if (id == kExplodingScores)
             {
                 Init_FrameRateLightingAndExplodingScores();
             }

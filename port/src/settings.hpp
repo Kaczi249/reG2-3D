@@ -111,25 +111,34 @@ enum Id
     kPlayGroup,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GORE's own group, moved to the ADVANCED page
     kGoreGroup,
-    // reG2-3D: the ADVANCED page's effects group (AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS, BLOOM)
-    kEffectsGroup,
+    // reG2-3D: the EFFECTS page's EXPLOSIONS group (SCORCH MARKS, DEBRIS, BLAST CLOUD)
+    kExplosionGroup,
+    // reG2-3D: the CAMERA page's groups (CAMERA, 3D CAMERA)
+    kCameraGroup,
+    kCamera3DGroup,
+    // reG2-3D: the WORLD page's WEATHER group
+    kWeatherGroup,
     kGroupsEnd,
 };
 
-// The settings of each options page, in their order, with their group titles.
+// The settings of each options page, in their order, with their group titles. The subpages (PLAYER, EFFECTS,
+// WORLD, KEYBINDINGS) are opened by a row at the bottom of the page they belong to.
 extern const Id kGameSettings[];
 extern const s32 kNumGameSettings;
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page (port/src/weather.cpp)
-extern const Id kWeatherSettings[];
-extern const s32 kNumWeatherSettings;
+// reG2-3D: the GAME page's PLAYER subpage: PLAY and BLOOD & GORE
+extern const Id kPlayerSettings[];
+extern const s32 kNumPlayerSettings;
 extern const Id kGraphicsSettings[];
 extern const s32 kNumGraphicsSettings;
-// reG2-3D: the ADVANCED page, for the tuning options the GAME and GRAPHICS pages outgrew
-extern const Id kAdvancedSettings[];
-extern const s32 kNumAdvancedSettings;
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (port/src/blastextras.cpp)
-extern const Id kExplosionSettings[];
-extern const s32 kNumExplosionSettings;
+// reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS
+extern const Id kEffectsSettings[];
+extern const s32 kNumEffectsSettings;
+// reG2-3D: the GRAPHICS page's WORLD subpage: TIME OF DAY and WEATHER
+extern const Id kWorldSettings[];
+extern const s32 kNumWorldSettings;
+// reG2-3D: the CAMERA page: 3D view and camera settings
+extern const Id kCameraSettings[];
+extern const s32 kNumCameraSettings;
 extern const Id kDisplaySettings[];
 extern const s32 kNumDisplaySettings;
 extern const Id kSoundSettings[];

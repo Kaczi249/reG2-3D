@@ -4559,6 +4559,41 @@ group; GAME keeps LANGUAGE, TEXT SPEED, EXPLODING SCORES, BLOOD, BLOOD EFFECTS, 
 and 3D VIEW. Registry keys are unchanged (PRESET still drives BLOOM, AMBIENT OCCLUSION, FIRE EFFECTS, GUN EFFECTS
 and BLOOD EFFECTS wherever they are shown); the group title EFFECTS is `r2_390` and ADVANCED `r2_389`.
 
+### SETTINGS MENU: six pages, subpages, merged options (turn 482)
+
+The OPTIONS list was regrouped from eight pages (GAME, GRAPHICS, DISPLAY, SOUND, CONTROLS, WEATHER, ADVANCED,
+EXPLOSIONS) into six — GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS (`kOptionPages` in `port/src/menu.cpp`) —
+each a plain settings page that fits above the pause tab grid and the frontend hints (line step 13-16 px), with the
+long-tail options on subpages opened by a row at the bottom of their parent (Back returns to the parent, not the
+tab's root):
+
+- **GAME** (`kGameSettings`): LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; **SAVES** AUTOSAVE, SAVE
+  ANYWHERE; **DIFFICULTY** RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES; subpage **PLAYER**.
+- **PLAYER** (`kPlayerSettings`, opened from GAME): **PLAY** SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION;
+  **BLOOD AND GORE** BLOOD, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS. `BLOOD` is one option now: OFF /
+  ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
+- **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
+  EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpages **EFFECTS** and **WORLD**.
+- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
+  SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
+- **WORLD** (`kWorldSettings`, from GRAPHICS): **TIME** TIME OF DAY, CYCLE LENGTH, START TIME, CLOCK; **WEATHER**
+  WEATHER, WEATHER MODE, FOG STRENGTH (the old WEATHER page).
+- **CAMERA** (`kCameraSettings`): **VIEW** 3D VIEW, CHASE CAMERA; **CAMERA** CAMERA ZOOM, CAR ZOOM, CAR CAMERA;
+  **3D CAMERA** CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD.
+- **DISPLAY** (`kDisplaySettings`): **SCREEN** and **HUD** only (its old VIEW group moved to CAMERA, BRIGHTNESS to
+  GRAPHICS IMAGE); Android's **TOUCH SCREEN** group stays.
+- **SOUND**, **CONTROLS** (its options; subpage **KEYBINDINGS** as in turn 456) unchanged.
+
+**Merged options.** `SHADERS` became **MODERN LIGHTING** and now also switches the per-pixel pass the old PIXEL
+LIGHTING option turned on (`port_SetRenderOptions` receives `PortOptions3D::ShaderEnabled()`); the PIXEL LIGHTING row
+is gone and `gl_pixel_lighting` is left unused. CAR HEADLIGHTS and LIGHT EFFECTS are greyed unless MODERN LIGHTING is
+on. `BLOOD` (registry `blood`: 0 OFF, 1 ORIGINAL, 2 FULL) replaces BLOOD EFFECTS: `port_blood_effects` is still
+written (1 only in FULL) and a setup with `blood = 1` and `port_blood_effects = 1` reads FULL; BIGGER POOLS, LONGER
+BLOOD and FOOTPRINTS are greyed unless BLOOD is FULL. PRESET now sets MODERN LIGHTING (CLASSIC off, ENHANCED on) in
+place of PIXEL LIGHTING, and BLOOD (CLASSIC ORIGINAL, ENHANCED FULL). LIGHTING (the time-of-day mode) is shown as
+TIME OF DAY under the WORLD page's TIME group (the old TIME OF DAY group was renamed TIME). New texts
+`r2_434`..`r2_444`.
+
 ### KEYBINDINGS page, opened from CONTROLS (turn 456)
 
 The CONTROLS page had the key/pad binding table and the control options in one list; the bindings now live on their

@@ -60,19 +60,18 @@ using PortSettings::TranslatePlural;
 enum Page
 {
     kMainPage,
+    // reG2-3D: the six options pages, in the order both menus list them
     kGamePage,
     kGraphicsPage,
+    kCameraPage,
     kDisplayPage,
     kSoundPage,
     kControlsPage,
-    // reG2-3D: KEYBINDINGS, the key and pad bindings that CONTROLS opens
-    kKeyBindingsPage,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER, its own page in OPTIONS (port/src/weather.cpp)
-    kWeatherPage,
-    // reG2-3D: ADVANCED, the tuning options moved off the GAME and GRAPHICS pages
-    kAdvancedPage,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSIONS (EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, BLAST CLOUD)
-    kExplosionPage,
+    // reG2-3D: the subpages, opened by a row at the bottom of their parent page (Back goes back there)
+    kPlayerPage,      // GAME: PLAY and BLOOD & GORE
+    kEffectsPage,     // GRAPHICS: post effects and EXPLOSIONS
+    kWorldPage,       // GRAPHICS: TIME OF DAY and WEATHER
+    kKeyBindingsPage, // CONTROLS: the key and pad bindings
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -130,11 +129,32 @@ void Add(Item* pItems, s32& count, const Item& item)
     }
 }
 
-// reG2-3D: KEYBINDINGS after CONTROLS, its subpage
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER between CONTROLS and STATISTICS
-const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"DISPLAY", L"SOUND", L"CONTROLS", L"KEYBINDINGS",
-                                           L"WEATHER", L"ADVANCED", L"EXPLOSIONS", L"STATISTICS", L"MISSION TRANSCRIPT", L"MAP",
-                                           L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+// reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
+const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
+                                           L"PLAYER", L"EFFECTS", L"WORLD", L"KEYBINDINGS", L"STATISTICS", L"MISSION TRANSCRIPT",
+                                           L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+
+// reG2-3D: the OPTIONS page list (the subpages PLAYER, EFFECTS, WORLD and KEYBINDINGS are not listed; they open from
+// their parent page's last rows).
+const s32 kOptionPages[] = {kGamePage, kGraphicsPage, kCameraPage, kDisplayPage, kSoundPage, kControlsPage};
+const s32 kNumOptionPages = GTA2_COUNTOF_S(kOptionPages);
+
+// reG2-3D: the page a subpage goes back to (Back in GAME, GRAPHICS or CONTROLS), else the main page.
+Page ParentPage(Page page)
+{
+    switch (page)
+    {
+        case kPlayerPage:
+            return kGamePage;
+        case kEffectsPage:
+        case kWorldPage:
+            return kGraphicsPage;
+        case kKeyBindingsPage:
+            return kControlsPage;
+        default:
+            return kMainPage;
+    }
+}
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SPRINT, the port's own control, after the game's 12 and the radio's.
 // The game's 12 controls; SCORES: held, a network game's scoreboard (compat/src/pad.cpp), its pad input Back; then the
@@ -255,8 +275,9 @@ struct KeyName
 std::vector<KeyName> sKeyNames;
 u32 sKeyNamesGeneration;
 
-// A page of settings, each group's title over its first one, then BACK. A group without settings shows nothing.
-s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
+// A page of settings, each group's title over its first one, then the subpage rows (link1, link2; -1 none) and BACK.
+// A group without settings shows nothing.
+s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count, s32 link1 = -1, s32 link2 = -1)
 {
     s32 n = 0;
     const wchar_t* pTitle = NULL;
@@ -273,8 +294,17 @@ s32 SettingsPage(Item* pItems, const PortSettings::Id* pIds, s32 count)
             pTitle = NULL;
         }
     }
+    // reG2-3D: the subpage rows, set apart from the settings
+    if (link1 >= 0)
+    {
+        Add(pItems, n, Item{kGoTo, link1, true});
+    }
+    if (link2 >= 0)
+    {
+        Add(pItems, n, Item{kGoTo, link2, link1 < 0});
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-    Add(pItems, n, Item{kBack, 0, true});
+    Add(pItems, n, Item{kBack, 0, link1 < 0 && link2 < 0});
     return n;
 }
 
@@ -306,14 +336,10 @@ s32 Items(Page page, Item* pItems)
                                                  : Item{kUnavailable, kStatsTab, false});
                         break;
                     case kOptionsTab:
-                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
-                        for (s32 page = kGamePage; page <= kExplosionPage; page++)
+                        // reG2-3D: the six options pages
+                        for (s32 i = 0; i < kNumOptionPages; i++)
                         {
-                            // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
-                            if (page != kKeyBindingsPage)
-                            {
-                                Add(pItems, n, Item{kGoTo, page, false});
-                            }
+                            Add(pItems, n, Item{kGoTo, kOptionPages[i], false});
                         }
                         break;
                     case kGameTab:
@@ -407,36 +433,38 @@ s32 Items(Page page, Item* pItems)
                 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
                 Add(pItems, n, Item{kGoTo, kLoadPage, false});
             }
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page among them
-            for (s32 page = sNetwork ? kGraphicsPage : kGamePage; page <= kExplosionPage; page++)
+            // reG2-3D: the six options pages (no GAME page in a network game)
+            for (s32 i = 0; i < kNumOptionPages; i++)
             {
-                // reG2-3D: KEYBINDINGS is CONTROLS' subpage, not a row of the list
-                if (page != kKeyBindingsPage)
+                const s32 page = kOptionPages[i];
+                if (sNetwork && page == kGamePage)
                 {
-                    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-                    Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
+                    continue;
                 }
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+                Add(pItems, n, Item{kGoTo, page, inGame && (page == kGamePage || (sNetwork && page == kGraphicsPage))});
             }
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{inGame ? kQuit : kBack, 0, true});
             break;
+        // reG2-3D: GAME opens PLAYER (PLAY, BLOOD & GORE)
         case kGamePage:
-            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings);
+            return SettingsPage(pItems, PortSettings::kGameSettings, PortSettings::kNumGameSettings, kPlayerPage);
+        case kPlayerPage:
+            return SettingsPage(pItems, PortSettings::kPlayerSettings, PortSettings::kNumPlayerSettings);
+        // reG2-3D: GRAPHICS opens EFFECTS (post effects, EXPLOSIONS) and WORLD (TIME OF DAY, WEATHER)
         case kGraphicsPage:
-            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings);
+            return SettingsPage(pItems, PortSettings::kGraphicsSettings, PortSettings::kNumGraphicsSettings, kEffectsPage, kWorldPage);
+        case kEffectsPage:
+            return SettingsPage(pItems, PortSettings::kEffectsSettings, PortSettings::kNumEffectsSettings);
+        case kWorldPage:
+            return SettingsPage(pItems, PortSettings::kWorldSettings, PortSettings::kNumWorldSettings);
+        case kCameraPage:
+            return SettingsPage(pItems, PortSettings::kCameraSettings, PortSettings::kNumCameraSettings);
         case kDisplayPage:
             return SettingsPage(pItems, PortSettings::kDisplaySettings, PortSettings::kNumDisplaySettings);
         case kSoundPage:
             return SettingsPage(pItems, PortSettings::kSoundSettings, PortSettings::kNumSoundSettings);
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page
-        case kWeatherPage:
-            return SettingsPage(pItems, PortSettings::kWeatherSettings, PortSettings::kNumWeatherSettings);
-        // reG2-3D: the ADVANCED page
-        case kAdvancedPage:
-            return SettingsPage(pItems, PortSettings::kAdvancedSettings, PortSettings::kNumAdvancedSettings);
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the EXPLOSIONS page (EXPLOSION EXTRAS)
-        case kExplosionPage:
-            return SettingsPage(pItems, PortSettings::kExplosionSettings, PortSettings::kNumExplosionSettings);
         case kStatsPage:
         case kTranscriptPage:
         case kPlayersPage:
@@ -868,10 +896,10 @@ Result Back()
         {
             return kClosed;
         }
-        // reG2-3D: KEYBINDINGS goes back to CONTROLS, not straight to the tab's root
-        if (sPage == kKeyBindingsPage)
+        // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
+        if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage)
         {
-            sPage = kControlsPage;
+            sPage = ParentPage(sPage);
             return kWentBack;
         }
         const Page home = TabRootPage(sPauseTab);
@@ -887,8 +915,8 @@ Result Back()
     {
         return kClosed;
     }
-    // reG2-3D: KEYBINDINGS goes back to CONTROLS
-    sPage = sPage == kKeyBindingsPage ? kControlsPage : kMainPage;
+    // reG2-3D: a subpage goes back to the page that opens it
+    sPage = ParentPage(sPage);
     return kWentBack;
 }
 
@@ -1449,7 +1477,7 @@ const f32 kPauseTextMiddle = 10;
 bool HidesLogo()
 {
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kExplosionPage;
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kKeyBindingsPage;
 }
 
 f32 ListTop()
@@ -1549,7 +1577,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kExplosionPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kKeyBindingsPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -1692,7 +1720,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kExplosionPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kKeyBindingsPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -3060,7 +3088,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         hints = touch ? mapTouch : (pad ? mapPad : mapKeyboard);
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
-    else if (sPage >= kGamePage && sPage <= kExplosionPage)
+    else if (sPage >= kGamePage && sPage <= kKeyBindingsPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));
