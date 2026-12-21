@@ -922,3 +922,20 @@ street night); bracket against `REG2_3D_VKSHADOWNOCACHE=1` on a loaded machine 7
 1.27–1.42 → 0.29–0.37 ms per shot; 2D Vulkan view cache vs no-cache 1.09/255 mean, 144 vs 101 fps. Reviewed the
 rat Android port (`Grand-Theft-Auto-2-Recompiled-Android`): its Vulkan is a 2D renderer on winrecomp's swapchain
 backend (`wr_vk.c`), no 3D/shadow code to take; only its cross-frame resource caching informed this.
+
+**Turn 476 — the far shadow map holds while the game clock runs; one bind per opaque run; one readback copy.**
+Turn 470's far key hashed the bits of rows 9..13 of the far slice, and the sun's basis in them moves with the
+clock, so the far map (8192², ~9 061 world batches) was redrawn in 658 of 1 229 frames standing still. The far key
+(`vk3d.cpp` `hashRows` / `farSunDrifted`) now hashes only the row tails and rows 12..13 (extent, texel size, snapped
+box centre, near extent, depths) and tests the basis drift against `ShotShadowCache::mFarBasis` — the row-11 forward
+the map was last drawn with — with the GL far cache's tolerance (0.002 summed over the three components,
+`frame3d.cpp` `farSunMoved`). Measured: fixed hour 9 → far drawn 2 times in 1 081 frames; live clock → 158 in 1 395
+(11 %, was 100 %). The depth passes (`recordShadowDraws`) bind the dummy tile descriptor set and push once for every
+opaque batch (they never sample the tile: `world_frag_main.glsl`'s shadow branch samples only under `uAlphaTest`)
+and only cut-out batches bind their own tile; the colour pass skips a descriptor bind and a push constant when the
+tile and the flags (alpha / water / flat) are the ones already bound. The readback copies the mapped staging buffer
+once, straight into the caller's vector (`pass3d.cpp` no longer clears `sVkFramePixels`, so its size and allocation
+persist): 2.2–3.8 → 1.1–1.4 ms a frame. `REG2_3D_VULKANFRAMEDBG=1` now prints the shot's record and wait apart
+(`gpu 11.93 [record 0.21, wait 11.72]`) — the record of a full 2560×1440 shot is 0.2–0.3 ms, so the per-draw CPU
+side is no longer where the frame goes; the GPU's own work (and the readback + composite) is. Bracketed against
+`REG2_3D_VKSHADOWNOCACHE=1` under the parallel session's load: frame period 33–35 ms vs 40–50 ms.

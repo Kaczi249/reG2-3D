@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -1357,6 +1358,12 @@ struct ShotShadowCache
     unsigned long long mFarKey = 0;
     unsigned long long mNearKey = 0;
     unsigned long long mLampKey[16] = {};
+    // Turn 476: the sun's basis the far map was last drawn with (rows 9..11: right, up, fwd). The clock moves the
+    // sun continuously, so hashing the basis forced a redraw of the whole far map every frame; the GL far map holds
+    // until the sun has moved 0.002 (frame3d.cpp farSunMoved) and the map is sampled with the current basis either
+    // way, so the far key checks the same drift against this stored basis.
+    bool mFarBasisValid = false;
+    float mFarBasis[3] = {};
 };
 ShotShadowCache sShadowCache;
 
@@ -3552,12 +3559,44 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     auto sliceRows = [&](int slice) {
         return reinterpret_cast<const float*>(&shadowSlices[static_cast<size_t>(slice) * kShadowSlice]);
     };
+    // Turn 476: the far map's key leaves the sun's basis (rows 9..11) out and tests its drift from the basis the map
+    // was drawn with instead. The clock moves the sun every frame, so hashing the exact bits redrew the whole far
+    // map (the 8192² target and ~9 000 world batches) every frame — measured 658 of 1 229 frames on the test map,
+    // where the GL far map holds. The drift test is the GL far cache's own tolerance (frame3d.cpp farSunMoved, 0.002
+    // summed over the three components): the far map is drawn again when the sun has moved that far, and it is
+    // sampled with the current basis in between exactly as the GL map is. The rest of rows 9..13 — the far extent
+    // and texel size, the snapped box centre, the near extent and the depths — is hashed exactly.
     unsigned long long farKey = 0, nearKey = 0;
     unsigned long long lampKey[16] = {};
+    bool farSunDrifted = false;
     if (farSlice >= 0)
     {
         farKey = baseKey;
-        hashRows(farKey, sliceRows(farSlice), 9, 5);
+        const float* pFarRows = sliceRows(farSlice);
+        // The row tails of 9..11 (the far extent, the shadow texel size, unused) and rows 12..13 (the snapped box
+        // centre, the near extent, the depths) are hashed; the basis itself is the drift test below.
+        for (int row = 9; row <= 11; row++)
+        {
+            unsigned int u = 0;
+            memcpy(&u, pFarRows + row * 4 + 3, sizeof(u));
+            mixKey(farKey, u);
+        }
+        hashRows(farKey, pFarRows, 12, 2);
+        if (!sShadowCache.mFarBasisValid)
+        {
+            farSunDrifted = true;
+        }
+        else
+        {
+            // Row 11 is the light's forward (the negated sun): the same three numbers the GL far cache compares
+            // (frame3d.cpp farSunMoved, summed over the components, 0.002).
+            float drift = 0.0f;
+            for (int c = 0; c < 3; c++)
+            {
+                drift += fabsf(pFarRows[11 * 4 + c] - sShadowCache.mFarBasis[c]);
+            }
+            farSunDrifted = drift > 0.002f;
+        }
         if (params.mShadowOnly)
         {
             farKey ^= CasterPassHash(0, casterModelCount, casterSpriteCount, casterCardCount);
@@ -3583,7 +3622,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         lampKey[slot] *= 1099511628211ULL;
     }
     const bool drawFar = farSlice >= 0 && o.mFarFramebuffer &&
-                         !(shadowCaching && sShadowCache.mFarFresh && sShadowCache.mFarKey == farKey);
+                         !(shadowCaching && sShadowCache.mFarFresh && sShadowCache.mFarKey == farKey &&
+                           !farSunDrifted);
     const bool drawNear = nearSlice >= 0 && o.mNearFramebuffer &&
                           !(shadowCaching && sShadowCache.mNearFresh && sShadowCache.mNearKey == nearKey);
     bool drawLamp[16] = {};
@@ -5375,6 +5415,32 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 VkDeviceSize vertexOffset = 0;
                 sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mVertexBuffer, &vertexOffset);
             }
+            // Turn 476: an opaque batch never reads its tile in a depth pass (the world fragment shader's shadow
+            // branch samples only under uAlphaTest), so every opaque batch of the pass shares the dummy tile's
+            // descriptor set and one push constant, and only the cut-out batches bind their own tile. That turns
+            // three commands a batch into one draw for most of the ~1 300 near-cascade batches a frame.
+            const uint32_t dynamicOffset = static_cast<uint32_t>(slice) * kShadowSlice;
+            const VkDescriptorSet opaqueSet = o.mShadowSets[static_cast<size_t>(tileCount)];
+            VkDescriptorSet boundSet = VK_NULL_HANDLE;
+            float boundAlpha = -1.0f;
+            auto bindShadowState = [&](VkDescriptorSet set, float alphaTest) {
+                if (set != boundSet)
+                {
+                    boundSet = set;
+                    sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mShadowLayout, 0, 1,
+                                                &set, 1, &dynamicOffset);
+                }
+                if (alphaTest != boundAlpha)
+                {
+                    boundAlpha = alphaTest;
+                    WorldPush push = {};
+                    push.mAlphaTest = alphaTest;
+                    push.mShadowPass = shadowPassValue;
+                    sVk.vkCmdPushConstants(o.mCommands, o.mShadowLayout,
+                                           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
+                                           &push);
+                }
+            };
             for (int i = 0; i < batchCount; i++)
             {
                 const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
@@ -5397,22 +5463,25 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                         continue;
                     }
                 }
-                // A flat-colour draw (the fallback floor) has no tile; the dummy stands in.
-                VkDescriptorSet set = o.mShadowSets[static_cast<size_t>(
-                    batch.mTexture >= 0 && batch.mTexture < tileCount ? batch.mTexture : tileCount)];
-                if (!set)
+                if (batch.mAlpha)
                 {
-                    continue;
+                    // A flat-colour draw (the fallback floor) has no tile; the dummy stands in.
+                    VkDescriptorSet set = o.mShadowSets[static_cast<size_t>(
+                        batch.mTexture >= 0 && batch.mTexture < tileCount ? batch.mTexture : tileCount)];
+                    if (!set)
+                    {
+                        continue;
+                    }
+                    bindShadowState(set, 1.0f);
                 }
-                const uint32_t dynamicOffset = static_cast<uint32_t>(slice) * kShadowSlice;
-                sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mShadowLayout, 0, 1, &set,
-                                            1, &dynamicOffset);
-                WorldPush push = {};
-                push.mAlphaTest = batch.mAlpha ? 1.0f : 0.0f;
-                push.mShadowPass = shadowPassValue;
-                sVk.vkCmdPushConstants(o.mCommands, o.mShadowLayout,
-                                       VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push),
-                                       &push);
+                else
+                {
+                    if (!opaqueSet)
+                    {
+                        continue;
+                    }
+                    bindShadowState(opaqueSet, 0.0f);
+                }
                 sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(batch.mVertexCount), 1,
                               batchFirst[static_cast<size_t>(i)], 0);
                 shadowBatches++;
@@ -5625,6 +5694,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             barrierToSampled(o.mFarImage);
             sShadowCache.mFarFresh = true;
             sShadowCache.mFarKey = farKey;
+            // The basis the map was just drawn with, for the next frames' drift test (turn 473).
+            for (int c = 0; c < 3; c++)
+            {
+                sShadowCache.mFarBasis[c] = params.mFrame[11][c];
+            }
+            sShadowCache.mFarBasisValid = true;
         }
         if (drawNear && o.mNearImage)
         {
@@ -5887,6 +5962,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         sVk.vkCmdBindVertexBuffers(o.mCommands, 0, 1, &o.mVertexBuffer, &vertexOffset);
     }
     VkPipeline boundPipeline = VK_NULL_HANDLE;
+    VkDescriptorSet boundSet = VK_NULL_HANDLE;
+    unsigned int boundFlags = ~0u;
     for (size_t i = 0; i < draws.size(); i++)
     {
         const WorldDraw& draw = draws[i];
@@ -5896,17 +5973,29 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             boundPipeline = pipeline;
             sVk.vkCmdBindPipeline(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, pipeline);
         }
+        // Turn 476: the batches come cell by cell, so consecutive draws often carry the same tile and the same
+        // flags (a run of opaque ground, a run of cut-out fence); only a change is written.
         VkDescriptorSet set = o.mWorldSets[static_cast<size_t>(
             draw.mTexture >= 0 && draw.mTexture < tileCount ? draw.mTexture : tileCount)];
-        sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 0, 1, &set, 0,
-                                    nullptr);
-        WorldPush push = {};
-        push.mAlphaTest = draw.mAlpha ? 1.0f : 0.0f;
-        push.mWater = draw.mWater ? 1.0f : 0.0f;
-        push.mFlatShade = draw.mFlat ? 1.0f : 0.0f;
-        push.mShadowPass = 0.0f;
-        sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
-                               0, sizeof(push), &push);
+        if (set != boundSet)
+        {
+            boundSet = set;
+            sVk.vkCmdBindDescriptorSets(o.mCommands, VK_PIPELINE_BIND_POINT_GRAPHICS, o.mWorldLayout, 0, 1, &set, 0,
+                                        nullptr);
+        }
+        const unsigned int flags =
+            (draw.mAlpha ? 1u : 0u) | (draw.mWater ? 2u : 0u) | (draw.mFlat ? 4u : 0u);
+        if (flags != boundFlags)
+        {
+            boundFlags = flags;
+            WorldPush push = {};
+            push.mAlphaTest = draw.mAlpha ? 1.0f : 0.0f;
+            push.mWater = draw.mWater ? 1.0f : 0.0f;
+            push.mFlatShade = draw.mFlat ? 1.0f : 0.0f;
+            push.mShadowPass = 0.0f;
+            sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout,
+                                   VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
+        }
         sVk.vkCmdDraw(o.mCommands, static_cast<unsigned int>(draw.mVertexCount), 1, draw.mFirstVertex, 0);
     }
     // V2: the capture's draws after the world, in the GL frame's own order — the sprite cards before the models,
@@ -6124,6 +6213,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                       VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
     }
     sVk.vkEndCommandBuffer(o.mCommands);
+    // The shot's "gpu" time is the record of the command buffer plus the wait for it; the log splits the two so the
+    // CPU side of the frame (the per-draw record) can be told from the GPU's own work (turn 473).
+    const auto recordDone = std::chrono::steady_clock::now();
     VkSubmitInfo submit = {};
     submit.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
     submit.commandBufferCount = 1;
@@ -6180,17 +6272,23 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("world readback map failed");
             return false;
         }
-        std::vector<unsigned char> pixels(static_cast<size_t>(readbackBytes));
-        memcpy(&pixels[0], pMapped, readbackBytes);
+        // Turn 476: one copy from the mapped staging buffer into the caller's vector. It used to copy into a fresh
+        // 14.7 MB vector (an mmap and a page fault a page, then freed) and copy that into the caller's — the
+        // caller's vector keeps its allocation and its size between frames (pass3d.cpp sVkFramePixels is no longer
+        // cleared), so a resize here is a no-op and no zero fill runs.
+        std::vector<unsigned char>* pDst = pPixels;
+        if (!pDst)
+        {
+            static std::vector<unsigned char> sReadbackPixels;
+            pDst = &sReadbackPixels;
+        }
+        pDst->resize(static_cast<size_t>(readbackBytes));
+        memcpy(&(*pDst)[0], pMapped, readbackBytes);
         sVk.vkUnmapMemory(sDevice, o.mReadbackMemory);
         // The vertex shader negates the clip Y (REG2_CLIP_FIX), so the readback is the GL picture row for row.
         if (wantPng)
         {
-            ok = PortPass3D::SavePng(pPngPath, pixels, width, height, false);
-        }
-        if (pPixels)
-        {
-            *pPixels = pixels;
+            ok = PortPass3D::SavePng(pPngPath, *pDst, width, height, false);
         }
     }
     if (getenv("REG2_3D_VULKANFRAMEDBG"))
@@ -6202,8 +6300,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         const double buildMs =
             std::chrono::duration<double, std::milli>(buildDone - shotStart).count();
         const double gpuMs = std::chrono::duration<double, std::milli>(gpuDone - buildDone).count();
-        fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (build %.2f, gpu %.2f, readback %.2f)\n", width, height,
-                params.mReflectionMode ? " reflection" : "", totalMs, buildMs, gpuMs, readMs);
+        const double recordMs = std::chrono::duration<double, std::milli>(recordDone - buildDone).count();
+        fprintf(stderr, "[vk3d] shot %dx%d%s %.2f ms (build %.2f, gpu %.2f [record %.2f, wait %.2f], readback %.2f)\n",
+                width, height, params.mReflectionMode ? " reflection" : "", totalMs, buildMs, gpuMs, recordMs,
+                gpuMs - recordMs, readMs);
     }
     return ok;
 }

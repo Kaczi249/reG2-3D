@@ -3584,7 +3584,8 @@ void PumpModelShots()
 #if defined(REG2_VK3D)
     if (VulkanFramePath())
     {
-        sVkFramePixels.clear();
+        // Turn 476: the readback vector keeps its size and allocation between frames (the shot resizes it in place),
+        // so no zero fill and no 14.7 MB reallocation a frame. sVkFrameValid guards what is drawn.
         sVkFrameShared = false;
         const bool ok = RenderFullFrame(nullptr, &sVkFramePixels);
         // The shared frame (turn 318) leaves the pixels on the GPU: valid when the backend exported it for this size.

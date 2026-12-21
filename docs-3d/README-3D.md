@@ -1582,6 +1582,18 @@ lamp l)`. Also documented here for reference: the rat Android port
 swapchain Vulkan 1.1 backend (`wr_vk.c`, frames in flight, no readback) — nothing of it is directly reusable, but
 its resource caching is what the two caches above mirror.
 
+**Vulkan frame path, turn 476.** The far sun map used to be redrawn in 53 % of frames standing still: its key
+hashed the *bits* of the sun's basis, which the game clock moves every frame. The far key now hashes only the row
+tails and rows 12..13 (extent, texel size, snapped box centre, depths) and lets the map hold until the row-11
+forward (the negated sun) has drifted 0.002 from the one it was drawn with (`ShotShadowCache::mFarBasis`; the GL far
+cache's own tolerance, `frame3d.cpp` `farSunMoved`) — far drawn 2 times in 1 081 frames at a fixed hour, 158 in
+1 395 with the live clock (was every frame); `shadow passes drew 10 262 → 1 201` world batches a frame. The depth
+passes bind one dummy tile set and push once for every opaque batch (a depth pass samples the tile only for cut-out
+batches) and the colour pass writes a descriptor bind / push constant only when the tile or the flags change. The
+readback copies the mapped staging buffer once into `sVkFramePixels`, which keeps its size between frames (no
+14.7 MB allocation, no second copy): 2.2–3.8 → 1.1–1.4 ms. `REG2_3D_VULKANFRAMEDBG=1` splits the shot's `gpu` time
+into `record` (0.2–0.3 ms for a 2560×1440 shot) and `wait`.
+
 ### One shared shader for both modes: `Source/3D/scene_shader.cpp` (turn 136)
 
 Both views — 3D TPP and top-down game — compute lighting **with the same GLSL functions**, in one file

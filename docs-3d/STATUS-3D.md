@@ -16455,3 +16455,55 @@ advance and whose height is the line spacing, plus the space width in slot 77 (`
 f1 129, f2 118, f5 115, f6 129), `--style fstyle --all` -> 12 fonts (f0 99, f3 124, f4/f5 132, f6-f13 129);
 mask comparison bil_f1 at 25 px: 14 of 14 glyphs identical to the sprite bitmaps (`shape same True`), advance ==
 cell width for every glyph.
+
+## Turn 476 — Vulkan frame path: the far sun map holds while the game clock runs, the depth passes share one bind per opaque run, the readback is one copy
+
+**What the turn-470 cache did not fix.** The far sun map was keyed (`vk3d.cpp` `farKey`) on the *bits* of rows
+9..13 of its frame slice — the sun's basis, the extent, the depth and the snapped box centre. The snapped centre
+holds for four cells, but the basis is a function of the clock, and the game clock runs: on the test map the far
+map (8192², ~9 061 world batches, the whole level) was redrawn in **658 of 1 229 frames** (53 %) even standing
+still — `REG2_3D_VULKANFRAMEDBG=1` printed `shadow passes drew 10 262 world batches in 2 passes (far 1, near 1,
+lamp 0)` for every one of them.
+
+**1. The far map holds on the GL cache's own tolerance (`vk3d.cpp` `ShotShadowCache` + `WorldShotBody`).** The GL
+far cache has always held until the sun has moved 0.002 (summed over the three `toSun` components, `frame3d.cpp`
+`farSunMoved`) and samples the map with the current basis in between. The Vulkan far key now does the same: rows
+9..11's *basis* columns are left out of the key, the row tails (far extent, shadow texel size) and rows 12..13 (box
+centre, near extent, depths) stay hashed exactly, and `farSunDrifted` compares row 11 (the light's forward, the
+negated sun) against the basis the map was actually drawn with (`ShotShadowCache::mFarBasis`, stored when the pass
+is recorded, cleared with the cache). Measured with a fixed hour (`REG2_3D_HOUR=9`, street 90,96): far drawn
+**2 times in 1 081 frames**, `far 0, near 1` 1 079 frames (was `far 1, near 1` every frame); with the live clock far
+drawn 158 times in 1 395 frames (11 %) instead of every frame. The map is still redrawn on a box step, an extent
+change, a world generation change or `REG2_3D_VKSHADOWNOCACHE` / `VKSHADOWEACH`.
+
+**2. The depth passes stop binding per batch (`vk3d.cpp` `recordShadowDraws`).** A depth pass only samples the tile
+in the cut-out branch (`world_frag_main.glsl`: "Opaque tiles take the fast path and never sample"), so every opaque
+batch of a pass now shares the dummy tile's descriptor set and one push constant — the set bind and the push
+constant are written only when the state changes, and only cut-out batches bind their own tile. With the near
+cascade at ~1 200 batches a frame that is ~1 200 × 2 fewer commands; `REG2_3D_VULKANFRAMEDBG=1` now splits the
+shot's "gpu" time into `record` and `wait`: the record of a whole 2560×1440 shot is **0.2–0.3 ms** (measured), so
+the saving is small on this machine but the record no longer scales with the batch count the way it did.
+
+**3. The colour pass writes only what changed (`vk3d.cpp` world draw loop).** The batches come cell by cell, so
+consecutive draws often carry the same tile and the same flags (alpha / water / flat): the descriptor set and the
+push constant are now written on change only (a run of opaque ground is one bind and one push).
+
+**4. The readback is one copy (`vk3d.cpp` readback block, `pass3d.cpp` `VulkanFramePath`).** The shot used to copy
+the mapped staging buffer into a fresh 14.7 MB vector (an `mmap`, a page fault a page, then freed) and copy *that*
+into the caller's vector. It now copies once, straight into the caller's vector — which keeps its size and
+allocation between frames (`pass3d.cpp` no longer clears `sVkFramePixels`, so the `resize` in the shot is a no-op
+and nothing is zero-filled). Measured readback 2.2–3.8 → **1.1–1.4 ms** a frame (2560×1440).
+
+**Also in the log now:** `[vk3d] shot 2560x1440 ... (build 0.82, gpu 11.93 [record 0.21, wait 11.72], readback
+1.41)` — under `REG2_3D_VULKANFRAMEDBG=1`.
+
+**Measured** (Linux, RX 9070 XT, 2560×1440, TPP, `REG2_3D_VULKAN=1 REG2_3D_WEATHER=clear`, hidden API run; the box
+carried four of the parallel session's hidden games, so the absolute frame times are load-inflated and only the
+bracketed pairs are meaningful): `REG2_3D_PROF=1` frame period **33–35 ms** with the far map cached against
+**40–50 ms** with `REG2_3D_VKSHADOWNOCACHE=1` in the same bracket (the far pass is the 9 061 depth draws and the
+8192² target's clear, gone from the steady frame); shadow batch count 10 262 → 1 201 a frame. Picture parity:
+fixed hour 9, yard 84.5,243.4 and street 90,96 — two runs of the *same* configuration differ by 7.96 mean /
+18.0 % of pixels > 16 (the game clock, clouds and traffic move between runs) while cache vs no-cache differ by
+9.64 / 24.4 %, i.e. the picture difference is the run-to-run noise, not the cache; the yard shot shows the two
+containers' shadows unchanged. Not exercised: the lamp atlas path (no active lamp slots in the Vulkan path yet)
+and `REG2_3D_VKSHADOWEACH`.

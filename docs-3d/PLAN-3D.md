@@ -889,3 +889,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   game's Latin-1 extended map, upper-case fallback for fonts without lower case, `--outline none` drops the
   near-black shadow layer); 17 fonts of fstyle/bil generated outside the repo and verified (bil_f1 pixel-identical
   to the sprite masks); in-game rendering stays on the t471 high-resolution bitmap glyph build.
+- 476: Vulkan frame path again — the far sun map holds while the clock runs (the drift test is the GL far cache's
+  0.002, was redrawn in 53 % of frames), the depth passes bind the dummy tile set and push once per opaque run
+  (only cut-out batches bind their tile), the colour pass writes a bind/push only on change, and the readback is
+  one copy into the caller's vector (no 14.7 MB allocation a frame); 2.2–3.8 → 1.1–1.4 ms readback, 10 262 → 1 201
+  shadow batches a frame, record 0.2–0.3 ms a shot.
