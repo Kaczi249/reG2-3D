@@ -13342,3 +13342,29 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** in a hidden Linux bil run (API 4601) with temporary forced respect 65 / -35 / 92 (removed): 65 lights
   green and yellow (the yellow tick drawn inside the fill at 40), -35 leaves all three dim with a minus sign and a
   leftward fill, 92 lights all three including the red tick at 80.
+
+## Turn 406 — exact flank in the box, cab-over and tractor builders; markers read the widest flank
+
+- **One-box, cab-over and tractor** placed every flank detail on `rounded_half_at(...)`, a re-sampled section
+  without the crown (`1 - crown * ...`), without the bulge (0.020 on the box bodies) and without the arch-clipped
+  ring bottoms. They now capture the loft's own rings (`box_used`, `cab_used`/`cargo_used`, the tractor's cab) and
+  `flank = loft_surface_half(used, sections, z, y)`; the rocker strips and door seams take `bottom=loft_bottom_at`
+  and `top=loft_wall_top` there too, and the box bodies' wipers use `wall_polyline(box_used, box_section_of, z)`.
+- **Side markers and mirrors** read the flank at their centre only; with the exact wall the box's upper/lower edge
+  sank in wherever the section widened beside it (the SWAT van's front marker: 54 `car_lamp/car_paint` pairs). Both
+  now take the **max over their own rectangle** (3×3 samples). Markers on the three-box pass `top_of=tub_wall_top`
+  (the crowned lid sits ~18 mm below `tub_h`, and a marker placed off `tub_h` reached over it into the lid).
+- **`loft_surface_half` out-of-range answer**: a query above the wall was answered with the ring's *widest* point
+  (up to 2× the wall's x) — the hypercar's sinking tail markers flew out through the canopy (car_036 1 140 pairs).
+  The lookup now considers the right-hand wall's segments only (both ends x ≥ 0) and, outside the wall's own y
+  extent, returns the nearest wall point.
+- Fleet crossings 22 230 → **19 351**: `car_lamp/car_paint` 1 623 → 482, `car_lamp_rear/car_paint` 1 235 → 458,
+  `car_paint/car_trim` 6 712 → 5 895, `car_chrome/car_paint` 2 902 → 2 875, `car_glass/car_trim` 799 → 778.
+  Per car: car_000 138 → 112, car_042 302 → 260, car_046 149 → 82, car_052 387 → 380 (was 434 mid-turn before the
+  rectangle sampling), car_069 526 → 499, car_038 548 → 519. 83 models rebuilt, `carcheck 83/0`, overhangs 7/83.
+- Remaining big classes: `car_paint/car_trim` 5 895 (the truck's fuel tanks and fender rails — 74 and 77 pairs a
+  side — the pickup bed floor, the arch lips on the box bodies where the wall turns over at the top), then
+  `car_chrome/car_paint` 2 875 (the truck's grille box standing 12 mm into the hood's cap: 29 pairs, the tanks 296),
+  `car_glass/car_paint` 1 560 (beetle rear screen corners, train cab), `car_bumper/car_chrome` 1 530,
+  `car_bumper/car_lamp` 1 166, `car_trim/car_tyre` 1 154.
+

@@ -553,3 +553,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   83 rebuilt, carcheck 83/0; fleet crossings 36.8k→22.2k (paint/trim 17.0k→6.7k).
 - 407: gang respect bars pinned to the screen's top left corner (`MakeCornerCanvas`), rows 21 px apart from y 8.
 - 408: gang respect bars: 20-step scale ticks, threshold marks at the game's real levels (-20 hostile end, 40, 80).
+- 406: exact loft flank in the one-box, cab-over and tractor builders (+ rocker/seam clamps, box wipers on the wall);
+  markers/mirrors sample their whole rectangle and the three-box markers hang off `tub_wall_top`; `loft_surface_half`
+  clamps to the wall (no ring-widest fallback); 83 rebuilt, carcheck 83/0; fleet crossings 22.2k→19.4k (lamp/paint
+  1.6k→0.5k, lamp_rear/paint 1.2k→0.5k, paint/trim 6.7k→5.9k).
