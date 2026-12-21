@@ -670,3 +670,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   loads them (`sPedDetail`, Vulkan `kDetailRepeat` + `mModelRepeatSampler`) and binds the tile per material slot to
   `uDetail`; the shader's three procedural branches become one `texture(uDetail, vUv)` modulation; peds `uv_spread`
   true, 11804 tris.
+- 432: outside review of `build_car.py` checked point by point (the follow/warp and glass-corner diagnoses did not
+  hold; mesh-budget and 1940s-restyle suggestions declined with numbers) and the crossings it exposed fixed —
+  `lid_patch` on the mesh lid, canopy/hood ornaments skipped on the hypercar, exhausts under the tail cone, radial
+  normal hint for canopy glass, teardrop mirror on the glass, Beetle screens without `wide`; fleet 8 026 → 6 832.

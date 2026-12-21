@@ -1200,7 +1200,7 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True),
     rows_n, cols_n = len(grid), len(grid[0])
     if any(len(row) != cols_n for row in grid):
         raise ValueError("glass panel grid is ragged: row lengths %s" % sorted({len(row) for row in grid}))
-    hints = Vector(out_hint)
+    hint_at = out_hint if callable(out_hint) else (lambda _x, _y, _z, h=Vector(out_hint): h)
     nrm = [[None] * cols_n for _ in range(rows_n)]
     for i in range(rows_n):
         for j in range(cols_n):
@@ -1210,6 +1210,7 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True),
                          grid[i1][j][2] - grid[i0][j][2]))
             dv = Vector((grid[i][j1][0] - grid[i][j0][0], grid[i][j1][1] - grid[i][j0][1],
                          grid[i][j1][2] - grid[i][j0][2]))
+            hints = hint_at(grid[i][j][0], grid[i][j][1], grid[i][j][2])
             nv = du.cross(dv)
             if nv.length < 1e-12:
                 nv = Vector(hints)
@@ -1377,7 +1378,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
 
 
 def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, material, corner=0.0, side=1.0,
-                           round_inner=True, round_front=True, round_rear=True):
+                           round_inner=True, round_front=True, round_rear=True, out_hint=(0.0, 1.0, 0.0)):
     """A glass pane laid on a domed greenhouse (the Schmidt's teardrop canopy, the Stinger's bubble): rows along z
     between z0..z1, columns across |x| between `inner_at(z)` and `outer_at(z)` (both clamped to the section's own
     widest point, where the dome turns down into its flank). The dome stays painted underneath, so the glass is its
@@ -1437,7 +1438,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             row.append((side * x, wall_y_at(pts, x), z))
         grid.append(row)
     if len(grid) >= 2:
-        add_glass_panel(grid, material, (0.0, 1.0, 0.0), bevel=(round_front, round_rear), plan_art=True)
+        add_glass_panel(grid, material, out_hint, bevel=(round_front, round_rear), plan_art=True)
 
 
 def screen_bow_warp(z0, z1):
@@ -2750,6 +2751,18 @@ def add_measured_details(roof_height):
             continue
         if panel == "roof" and decorated_roof:
             continue
+        if panel == "hood" and rec.get("kind") == "ornament" \
+                and ((spec.get("shape") or {}).get("body") or "") == "hypercar":
+            # The Schmidt's measured hood ornaments are the bright headlamp blobs the art draws: the hypercar's own
+            # `front_lamp` lens strips already cover them, and the two overlapped on the bonnet (car_chrome/car_lamp,
+            # turn 431).
+            continue
+        if panel == "roof" and rec.get("kind") == "ornament" \
+                and ((spec.get("shape") or {}).get("body") or "") in MEASURED_SHAPES:
+            # The teardrop and bubble canopies are glass over the painted greenhouse: a roof ornament rests on
+            # `roof_height`, which is under the glass panes there, so it cut through them (car_chrome/
+            # car_glass_door_2/3 on the Schmidt, turn 431).
+            continue
         if panel == "trunk" and kind == "tractor":
             # A tractor has no boot: the area behind the cab is the bare frame, and a measured boot ornament hung
             # 14 cm above the fifth wheel in the air (turn 407).
@@ -3670,10 +3683,10 @@ def build_beetle():
     rw0 = lerp(z_rw1, z_rb, 0.80)
     add_screen_glass_panel(stations, beetle_section_of, z_ws0, ws1,
                            lambda z: beetle_allow(z, z_ws0, ws1, b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr),
-                           GLASS, wide=True)
+                           GLASS)
     add_screen_glass_panel(stations, beetle_section_of, rw0, z_rw1,
                            lambda z: beetle_allow(z, rw0, z_rw1, b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr),
-                           GLASS, wide=True)
+                           GLASS)
     pillar_z = max(0.014, length * 0.055)
     b_win_low = belt + (beetle_roof_rail - belt) * 0.06
     b_win_hi = beetle_roof_rail - (beetle_roof_rail - belt) * 0.08
@@ -3919,36 +3932,71 @@ def build_threebox():
         ax = min(abs(x), top_w)
         return tub_h(z) - TUB_CROWN * max(1e-5, tub_h(z) - base) * (ax / top_w) ** 2
 
+    def tub_mesh_lid_y(x, z):
+        """The lid face the loft actually built at (x, z): the crowned section has a vertex only on the centre line
+        (`y_top`) and at the lid edge (`top_w`, dropped TUB_CROWN of the section height), so the mesh is one straight
+        chord across the crown — `tub_lid_y`'s x² curve sits above it by up to ~0.5 mm, enough for a lens skirt to
+        cut the lid (car_lamp_rear/car_paint on the Schmidt, turn 431)."""
+        rings = tub_used or ()
+        if not rings:
+            return tub_lid_y(x, z)
+        if z <= rings[0][0]:
+            r0 = r1 = rings[0]
+            t = 0.0
+        elif z >= rings[-1][0]:
+            r0 = r1 = rings[-1]
+            t = 0.0
+        else:
+            r0 = r1 = rings[0]
+            t = 0.0
+            for i in range(len(rings) - 1):
+                if rings[i][0] <= z <= rings[i + 1][0]:
+                    r0, r1 = rings[i], rings[i + 1]
+                    span = max(1e-9, r1[0] - r0[0])
+                    t = (z - r0[0]) / span
+                    break
+
+        def ring_lid(ring):
+            _rz, half, y_bot, y_top = ring
+            top_w = max(1e-4, half * tub_top_scale)
+            ax = min(abs(x), top_w)
+            return y_top - TUB_CROWN * max(1e-5, y_top - y_bot) * (ax / top_w)
+
+        return lerp(ring_lid(r0), ring_lid(r1), t)
+
     def lid_patch(x0f, x1f, z0, z1, side, material, raise_top=0.006, depth=0.010, rows=6):
         """A small lens laid on the crowned lid between x fractions of the half width over z0..z1. It follows the
-        surface row by row and across the crown, so it is embedded everywhere and never floats above the narrowing
-        tail; only its top stands `raise_top` proud of the paint."""
+        lid's own mesh row by row (the loft's stations inside the patch included) and rests on it: its sides stand
+        from just above the paint up to `raise_top`, never below it, so no skirt cuts the lid (turn 431)."""
         cols = (x0f, (x0f + x1f) * 0.5, x1f)
+        zs = sorted(set([lerp(z0, z1, i / float(rows)) for i in range(rows + 1)] +
+                        [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]))
+        lift = 0.0003
         rows_pts = []
-        for i in range(rows + 1):
-            z = lerp(z0, z1, i / float(rows))
+        for z in zs:
             half_z = tub_half(z)
             row = []
             for xf in cols:
                 x = side * xf * half_z
-                row.append((x, tub_lid_y(x, z), z))
+                row.append((x, tub_mesh_lid_y(x, z), z))
             rows_pts.append(row)
-        for i in range(rows):
+        top_at = raise_top + lift
+        for i in range(len(rows_pts) - 1):
             a, b = rows_pts[i], rows_pts[i + 1]
             for k in range(len(cols) - 1):
-                quad((a[k][0], a[k][1] + raise_top, a[k][2]), (a[k + 1][0], a[k + 1][1] + raise_top, a[k + 1][2]),
-                     (b[k + 1][0], b[k + 1][1] + raise_top, b[k + 1][2]),
-                     (b[k][0], b[k][1] + raise_top, b[k][2]), material, (0.0, 1.0, 0.0))
+                quad((a[k][0], a[k][1] + top_at, a[k][2]), (a[k + 1][0], a[k + 1][1] + top_at, a[k + 1][2]),
+                     (b[k + 1][0], b[k + 1][1] + top_at, b[k + 1][2]),
+                     (b[k][0], b[k][1] + top_at, b[k][2]), material, (0.0, 1.0, 0.0))
             for k, outward in ((0, -side), (len(cols) - 1, side)):
-                quad((a[k][0], a[k][1] - depth, a[k][2]), (a[k][0], a[k][1] + raise_top, a[k][2]),
-                     (b[k][0], b[k][1] + raise_top, b[k][2]), (b[k][0], b[k][1] - depth, b[k][2]),
+                quad((a[k][0], a[k][1] + lift, a[k][2]), (a[k][0], a[k][1] + top_at, a[k][2]),
+                     (b[k][0], b[k][1] + top_at, b[k][2]), (b[k][0], b[k][1] + lift, b[k][2]),
                      material, (outward, 0.0, 0.0))
         for row, outward in ((rows_pts[0], -1.0), (rows_pts[-1], 1.0)):
             for k in range(len(cols) - 1):
-                quad((row[k][0], row[k][1] - depth, row[k][2]),
-                     (row[k + 1][0], row[k + 1][1] - depth, row[k + 1][2]),
-                     (row[k + 1][0], row[k + 1][1] + raise_top, row[k + 1][2]),
-                     (row[k][0], row[k][1] + raise_top, row[k][2]), material, (0.0, 0.0, outward))
+                quad((row[k][0], row[k][1] + lift, row[k][2]),
+                     (row[k + 1][0], row[k + 1][1] + lift, row[k + 1][2]),
+                     (row[k + 1][0], row[k + 1][1] + top_at, row[k + 1][2]),
+                     (row[k][0], row[k][1] + top_at, row[k][2]), material, (0.0, 0.0, outward))
 
 
     wheel_radius = car_wheel_radius()
@@ -4700,15 +4748,16 @@ def build_threebox():
             # Only the strip's own outer ends (the windscreen's leading edge and the rear window's seam) round; the
             # cuts at the door edges stay square so the side glass is one big window split by a thin seam instead of
             # a row of small rounded panes.
+            canopy_hint = lambda x, y, z: (x, y - belt, 0.0)  # noqa: E731
             for a, b, mat in glass_spans(side, z_glass_front, z_rear_win):
                 add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, canopy_glass_inner,
                                        canopy_glass_outer, mat, corner=0.018, side=side,
                                        round_front=a <= z_glass_front + 1e-6,
-                                       round_rear=b >= z_rear_win - 1e-6)
+                                       round_rear=b >= z_rear_win - 1e-6, out_hint=canopy_hint)
             for a, b, mat in glass_spans(side, z_rear_win, z_glass_rear):
                 add_canopy_glass_panel(greenhouse, teardrop_section_of, a, b, lambda z: 0.0,
                                        canopy_glass_outer, mat, corner=0.022, side=side, round_inner=False,
-                                       round_front=False)
+                                       round_front=False, out_hint=canopy_hint)
     elif bubble:
         loft_dome([(z, half, bottom, top, 1.0) for z, half, bottom, top in greenhouse], cabin_material,
                   section_of=lambda half, bottom, top, _scale: arch_section(half, bottom, top, belt),
@@ -4948,13 +4997,16 @@ def build_threebox():
         for strake in (-0.60, -0.20, 0.20, 0.60):
             box((strake * mid_span, diff_bottom - 0.002, mid_dz),
                 (max(0.006, width * 0.020), 0.012, (diff_z1 - diff_z0) * 0.70), TRIM)
-        # Twin exhausts tucked under the tail deck (below the sunk surface, not sticking up through it).
+        # Twin exhausts tucked under the tail deck: they leave from behind the diffuser's rear face and run below
+        # the tail cone's floor. At the deck's own height they ran into the narrowing cone's sides and bottom
+        # (car_chrome/car_paint, car_chrome/car_trim on the Schmidt, turn 431).
         ex_z = tail_z - length * 0.030
-        ex_y = base + max(0.010, (tub_h(ex_z) - base) * 0.28)
         ex_half = max(0.02, tub_half(ex_z))
+        ex_r = max(0.008, width * 0.022)
+        ex_y = max(ex_r + 0.002, base * 0.75)
         for side in (-1.0, 1.0):
-            tube((side * ex_half * 0.42, ex_y, ex_z - 0.012), (side * ex_half * 0.42, ex_y, tail_z - 0.002),
-                 max(0.008, width * 0.022), CHROME, sides=6)
+            tube((side * ex_half * 0.42, ex_y, diff_z1 + 0.002), (side * ex_half * 0.42, ex_y, tail_z + 0.004),
+                 ex_r, CHROME, sides=6)
     if fastback:
         # The Zaton nose: a tall, narrow chrome grille standing proud of the bonnet between the headlamps, and a pair
         # of vertical bumper guards. It is what reads as "1940s saloon" at the game's scale, where a grille is three
@@ -5060,9 +5112,13 @@ def build_threebox():
 
         def mirror_wall(z, y):
             return cabin_wall_x(z, y)
+    # The teardrop canopy carries its side glass as a sheet 2.2 mm off the dome over the very wall the mirror hangs
+    # on: the plaque's skirts started 0.2 mm off the paint and cut through that glass (car_glass_door_0/1/car_trim
+    # on the Schmidt, turn 431). On the canopy it stands on the glass instead.
+    mirror_ground = 0.0026 if teardrop else 0.0002
     for side in (-1.0, 1.0):
         # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
-        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=0.006, ground=0.0002)
+        add_flank_plate(mirror_wall, side, mirror_z, 0.008, mirror_y, 0.007, TRIM, proud=0.006, ground=mirror_ground)
 
     # Details on the body's surface: rocker trim between the arches, arch lips, side markers and an exhaust.
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)

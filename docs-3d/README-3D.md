@@ -2466,7 +2466,16 @@ body's `half_width_at(z)·TUB_NARROW·rear_taper(z)`, the cab-box its `cab_half_
 own stations as its columns (`add_rocker_strip(..., zs=...)`) and skips a row by its *lower* edge, and the three-box
 door mirror hangs at the roof front (`mirror_z = min(cabin_rear, roof_front)`, the A-pillar base) where the cabin
 wall is at full height — at `cabin_front + 6 %` of the cabin the windscreen wedge is only millimetres tall and the
-plaque's top row crossed the paint. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
+plaque's top row crossed the paint. Surfaces the mesh only approximates by a chord are read off the mesh itself
+(turn 432): `lid_patch` (hypercar lamps) lays its rows on `tub_mesh_lid_y(x, z)` (the crowned lid is one straight
+chord from the centre column to `top_w`, `tub_lid_y`'s x² curve sat above it) and keeps its skirts above the lid
+instead of 10 mm below; `add_glass_panel` takes a callable `out_hint` and the teardrop canopy passes the radial
+`(x, y − belt, 0)` (the single upward hint flipped the normal on the dome's flank and offset the glass inward); the
+teardrop's mirror plaque stands on the canopy glass (`ground = 0.0026`); the beetle's screens lay off the dome's lid
+edge (`pts[-2][0]`) like every other car — `wide=True` wrapped their edge down to the dome's widest point and the
+chord between the rounded-corner rows went inside the dome. The Schmidt's measured roof ornaments are skipped on the
+glass canopies (`MEASURED_SHAPES`), its hood ornaments too (they are the same headlamp blobs as `front_lamp`), and
+its twin exhausts leave from behind the diffuser and run under the tail cone's floor. The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
 off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
 glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal

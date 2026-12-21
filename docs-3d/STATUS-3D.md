@@ -14506,3 +14506,65 @@ shader only samples one.
   the shirt, the skin without blotches, the helmet and vest intact; a car run (API 4644) renders the bumper path
   unchanged. (That car run returned rc -11 after `quit` — the new save/quit code from the parallel session, the
   screenshots were written and the ped runs quit cleanly.)
+
+## Turn 432 — a model reviewer's list checked against the code, and the top two crossing cars cleared (Schmidt 856 -> 36, Bug 568 -> 389)
+
+The user pasted an outside review of `build_car.py` (four goals: fewer triangles, glass fit, 1940s roof shape, poster
+details). Every claim was checked against the actual 7 093-line file with the audit numbers; the review had been
+written from a truncated copy, and several of its diagnoses did not hold:
+
+- **"`build_onebox` passes `follow=True` without a `warp` on the loft" — wrong.** `warp_z` is passed only by the
+  three-box lofts (lines 4715 / 4775) and the bubble; the one-box, cab-box and tractor lofts are built unwarped, and
+  `follow=True` is the documented input for exactly that case ("a screen laid on an unwarped body would otherwise keep
+  the height of the z it left"). Three-box passes `windscreen_warp` to both the loft and the screen. No change.
+- **"`kGlassCorner` pushes the corner into the lacquer" — not a defect in itself.** `corner + a·along_row + b·along_col`
+  is the affine combination `(1−a−b)·corner + a·row + b·col`, i.e. the interpolated wall point plus the interpolated
+  normal times the same `offset`: it is the same construction as any other vertex of the pane. What did cut the paint
+  was elsewhere (below): the canopy panes were offset along a normal that the single *upward* hint flipped on the
+  dome's flank.
+- **Glass `offset` 0.0022 → 0.0030**: not touched; the real glass/paint clusters were pane edges, not the offset.
+- **Mesh budget**: the fleet is 557 030 triangles (mean 6 711 per car) of which paint 245 426 (44 %), trim 87 612
+  (16 %), tyres + rims 75 032 (13.5 %), glass 40 354 (7 %). The proposals were priced against that: halving the
+  17-row screen share list saves ~12 000 triangles (2 %) and risks the corner notches and the station-kink chords
+  those rows were added for; cutting the loft arcs 8/6 → 6/4 would reshape every body's rounded section for ~25 %
+  of the paint; 16 → 12 wheel sides would facet the tyres and rims for ~18 000 triangles (3 %); lowering the
+  door-seam steps below 12 chords a curved flank 0.8 mm off the paint; `PROFILE_TOLERANCE` / `end_share` touch the
+  measured plan itself. None were taken — the geometry budget is not the problem the audit shows.
+- **1940s restyle** (rail radius `h·0.14 → 0.28`, `cabin_crown 0.06 → 0.12–0.15`, asymmetric `tub_top(t**0.78)`,
+  `shoulder 0.46 → 0.54`, bus destination box / roof hatches / clearance lamps, Medicar bullet lights, sun visors):
+  the bigger rail corner and crown are the "dome instead of a roof" the user rejected in turn 411, the top line is the
+  sprite's measured silhouette the plan texture is baked from (asymmetry front/rear would move the model off its own
+  plan), and the new ornaments are features, not fixes — left as candidates, not applied. (The review's split-screen
+  idea is already implemented: `add_windscreen_split` / `add_windshield_split`, on the measured posts.)
+
+**The crossings it did expose, fixed in `build_car.py`:**
+
+- **`lid_patch` (hypercar headlights / tail lamps) sampled the analytic x² crown and sank its skirt 10 mm below it.**
+  The loft's crowned lid has vertices only on the centre line and at `top_w`, so the mesh is one straight chord across
+  the crown and `tub_lid_y`'s curve sat up to ~0.5 mm above the mesh; the lens skirt (`row_bot = y − depth`) crossed
+  the lid. New `tub_mesh_lid_y(x, z)` reads the lid off `tub_used`'s own rings (bilinear, centre column to `top_w`),
+  `lid_patch` lays its rows on the loft's stations inside the patch too, and its sides run from 0.3 mm above the mesh
+  up to `raise_top` instead of below it. car_036: `car_lamp_rear/car_paint` 140 → 0, `car_lamp/car_paint` 120 → 0.
+- **The Schmidt's measured roof ornaments sat on its glass canopies** (`car_chrome/car_glass_door_2/3`, 284 pairs):
+  the teardrop/bubble glasshouse is a glass sheet over the painted dome, and a roof ornament rests on `roof_height`,
+  under the panes. `add_measured_details` now skips roof ornaments on `MEASURED_SHAPES`. Its measured *hood* ornaments
+  put the two bright headlamp blobs back on the bonnet at the same spot as the hypercar's own `front_lamp` lenses
+  (`car_chrome/car_lamp` 60); they are skipped for the hypercar too.
+- **The twin exhausts ran through the sinking tail cone** (`car_chrome/car_paint` 64, `car_chrome/car_trim` 50): at
+  the deck's own height the pipes crossed the narrowing cone's sides and bottom. They now leave from behind the
+  diffuser's rear face and run under the tail cone's floor (centre `0.75·base`, top below the cone's floor).
+- **The teardrop canopy glass offset its vertices along a flipped normal on the dome's flank** (the single `(0, 1, 0)`
+  hint): `add_glass_panel` now accepts a callable `out_hint`; `add_canopy_glass_panel` takes it through and the
+  teardrop passes the radial `(x, y − belt, 0)`. `car_glass_door_2/car_paint_door_2` 14 and `_3` 12 → 0.
+- **The mirror plaque hung 0.2 mm off the dome the canopy glass floats 2.2 mm over** (`car_glass_door_0/1/car_trim`,
+  72 pairs): on the teardrop it now stands on the glass (`ground = 0.0026`).
+- **The Beetle/Big Bug screens used `wide=True`** on the egg dome, where the pane edge wrapped down to the dome's
+  widest point (its shoulder) while the corner rounding pulled the edge along the curved cross-section in 1 mm z rows:
+  the chords between rows went inside the dome. The beetle's `dome_section` has a real flat crown, `pts[-2][0]` is
+  its lid edge — the screens now lay like every other car's. Glass/paint: Bug 201 → 22, Big Bug 226 → 31.
+
+**Measured, all 83 models rebuilt:** fleet crossings 8 026 → **6 832** (−1 194, −14.9 %); car_036 856 → 36,
+car_008 568 → 389, car_038 442 → 247, every other car unchanged; total triangles 558 014 → 557 030; `carcheck.py`
+83 cars 0 flagged; overhangs 7/83 (same seven); `--symmetry` 1 383/500 687 (0.28 %); `test_build_car.py` 33 checks
+pass on specs 001, 008, 036, 038, 046. Top remaining: car_008 389 (Bug headlamp/tail-lamp tubes and boxes cut the
+fender lofts: `car_lamp/car_paint` 144, `car_lamp_rear/car_paint` 103), car_017 324, car_059 270, car_038 247.
