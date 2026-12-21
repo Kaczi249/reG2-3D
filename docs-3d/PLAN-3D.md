@@ -535,3 +535,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   bumpers/grille/guards on the end plane; 83 rebuilt, carcheck 83/0; fleet crossings 76k→49.3k (paint/trim 29.3k→17.7k,
   trim/tyre 15.2k→1.2k).
 - 402: SA HUD halved again (digits 0.7x, kHudScale 0.36, bars 35x6), lives/multiplier moved beside the weapon frame.
+- 403: pause MAP legend as a translucent two-column panel over the map (SA style): widths measured per column, text fitted to the panel, map stays full width, panel takes no map clicks.

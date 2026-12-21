@@ -48,6 +48,9 @@ bool MinimapRect(f32* pRect);
 bool DrawCityBase(f32 left, f32 top, f32 right, f32 bottom, f32 ui, const f32* pButtons);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): pass clicks outside the map viewport to the pause-tab bar.
 bool TakeCityOutsideClick(f32* pX, f32* pY);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a screen rectangle over the MAP that takes no map input (the pause legend panel);
+// empty (right <= left) for none.
+void SetCityMapPanel(f32 left, f32 top, f32 right, f32 bottom);
 void DrawCityMarkers();
 // The MAP's key, what the level has: entry i's name in English (a gang's in the game's language), NULL past the last,
 // and its icon centred at (x, y). Built as the MAP opens.
@@ -55,6 +58,8 @@ const wchar_t* LegendName(s32 i);
 void DrawLegendIcon(s32 i, f32 x, f32 y, f32 ui);
 // A black panel beside the map, for the page's texts.
 void DrawShade(f32 left, f32 top, f32 right, f32 bottom);
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a translucent dark panel over the MAP (0 none, 1 black), the legend's backdrop.
+void DrawShadeAlpha(f32 left, f32 top, f32 right, f32 bottom, f32 alpha);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
 // One of the game's own sprites, drawn the way the HUD draws them (DrawFigure) with its larger side given in HUD
 // pixels: the 3D view uses it for the picture of the car under the crosshair.

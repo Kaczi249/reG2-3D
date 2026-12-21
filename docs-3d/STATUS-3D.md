@@ -13156,3 +13156,23 @@ and the rest of the body), and hand the results to the agent for evaluation.
 - **Verified** in a hidden Linux bil run (API 4601) with temporary forced weapon/armor/wanted (removed): the whole
   cluster is about half its previous size on the 2560x1440 frame, x5 / x1 sit beside the weapon box, the bars and
   cash are below the clock, three cop heads below the cash.
+
+## Turn 403 — MAP legend as a translucent two-column panel over the map
+
+- **Problem** (user's screenshot): the pause MAP legend opened as a narrow opaque right-hand strip (canvas x 432..620,
+  labels at 462, 158 units for the text at fixed 0.8 scale) and long names such as `NEEDS MORE RESPECT` ran past the
+  map frame and off the edge; the map also shrank by a third while the legend was open.
+- **Fix** (`port/src/pause_menu_gta2.cpp`): the map keeps the full page width (`kMapPageLeft..kMapPageRight`,
+  `DrawMapBase`) and the legend is drawn over the middle of the map, GTA San Andreas style: a translucent dark panel
+  (`PortMinimap::DrawShadeAlpha`, 0.02/0.03/0.06 at alpha 0.74) with a `LEGEND` heading and two columns of icon and
+  label (`MeasureLegend` under the frontend menu font: each column as wide as its own longest name, the text scale
+  from 0.88 down only when the width or the row count needs it). Panel, icons and names are drawn in `DrawMapText`
+  where the frontend style is active, so the widths measured are the widths drawn.
+- **Input**: `PortMinimap::SetCityMapPanel` marks the panel rect in screen pixels; `HandleInput` in
+  `port/src/city_map.cpp` treats points in it as outside the map, so a click, drag or wheel on the panel sets no
+  waypoint and does not move or zoom the map (cleared by `OpenCityMap` and whenever the legend is closed).
+- **Verified** in hidden Linux runs (2560x1440, `tools/audit/gameapi.py`, API 4603, `wil` and `bil`): with 8 entries
+  (`wil`) the panel centres over the map with 4 rows per column at 0.88; with 17 synthetic entries (`YOU` ... `NEEDS
+  MORE RESPECT` ... `TRAIN STATION`, temp rows removed) it shows 9 + 8 rows inside the map frame with no text leaving
+  the panel; clicking or wheeling over the panel leaves the map and waypoint unchanged (identical screenshot), a click
+  on the map outside it still sets the waypoint, and the `LEGEND` button and `L` toggle the panel.

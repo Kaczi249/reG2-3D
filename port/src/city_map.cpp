@@ -42,6 +42,13 @@ bool sCityFit;
 // reG2-3D (docs-3d/UPSTREAM-3D.md): retain clicks outside the map for the fullscreen pause tabs.
 bool sCityOutsideClick;
 f32 sCityClickX, sCityClickY;
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a panel over the MAP (the pause legend) where the mouse leaves the map alone.
+f32 sCityPanel[4];
+
+bool OnCityPanel(f32 x, f32 y)
+{
+    return sCityPanel[2] > sCityPanel[0] && x >= sCityPanel[0] && x < sCityPanel[2] && y >= sCityPanel[1] && y < sCityPanel[3];
+}
 const f32 kCityMinAcross = 20.0f;
 // Opened no further out than this, so that it opens readable on a small screen.
 const f32 kCityOpenPixelsPerBlock = 2.0f;
@@ -186,7 +193,8 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
         port_TakeMouse(&mouseX, &mouseY, &leftClicks, &rightClicks, &wheel);
         down = port_MouseLeftDown();
     }
-    const bool inside = mouseX >= left && mouseX < right && mouseY >= top && mouseY < bottom;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause legend panel takes its clicks as outside the map.
+    const bool inside = mouseX >= left && mouseX < right && mouseY >= top && mouseY < bottom && !OnCityPanel(mouseX, mouseY);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): forward tab-bar clicks without stealing map interactions.
     if (leftClicks && !inside)
     {
@@ -229,7 +237,8 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
         {
             CentreCityMap();
         }
-        else if (click && clickX >= left && clickX < right && clickY >= top && clickY < bottom)
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): a click on the pause legend panel sets no waypoint.
+        else if (click && clickX >= left && clickX < right && clickY >= top && clickY < bottom && !OnCityPanel(clickX, clickY))
         {
             const f32 blocksPerPixel = sCityAcross / height;
             ToggleWaypoint(sCityX + (clickX - centreX) * blocksPerPixel, sCityY + (clickY - centreY) * blocksPerPixel, sCityNear);
@@ -443,6 +452,7 @@ void OpenCityMap()
     sCityTicks = 0;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): discard clicks from before the map opened.
     sCityOutsideClick = false;
+    memset(sCityPanel, 0, sizeof(sCityPanel));
     // The clicks and wheel turns from before it opened are not the MAP's.
     int left, right, wheel;
     float x, y;
@@ -466,6 +476,22 @@ bool TakeCityOutsideClick(f32* pX, f32* pY)
     (void)pX;
     (void)pY;
     return false;
+#endif
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a panel over the MAP where the mouse does not move the map or set the waypoint.
+void SetCityMapPanel(f32 left, f32 top, f32 right, f32 bottom)
+{
+#if defined(GTA2_PORT_SDL)
+    sCityPanel[0] = left;
+    sCityPanel[1] = top;
+    sCityPanel[2] = right;
+    sCityPanel[3] = bottom;
+#else
+    (void)left;
+    (void)top;
+    (void)right;
+    (void)bottom;
 #endif
 }
 
@@ -716,6 +742,20 @@ void DrawShade(f32 left, f32 top, f32 right, f32 bottom)
     (void)top;
     (void)right;
     (void)bottom;
+#endif
+}
+
+// reG2-3D (docs-3d/UPSTREAM-3D.md): a translucent dark panel over the MAP, the pause legend's backdrop.
+void DrawShadeAlpha(f32 left, f32 top, f32 right, f32 bottom, f32 alpha)
+{
+#if defined(GTA2_PORT_SDL)
+    DrawRect(left, top, right, bottom, Rgba(0.02f, 0.03f, 0.06f, alpha));
+#else
+    (void)left;
+    (void)top;
+    (void)right;
+    (void)bottom;
+    (void)alpha;
 #endif
 }
 } // namespace PortMinimap

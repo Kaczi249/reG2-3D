@@ -70,9 +70,12 @@ right-aligned at canvas x 630 with the bottom line at y 452, below the tab grid 
 LAST SAVE WILL BE LOST" page with CONTINUE/CANCEL, with no intermediate `LOAD GAME` row in the pause tabs. The `MAP`
 page is part of the pause menu (`pause_menu_gta2.cpp`): the city map fills the page above the controls row, its zoom
 in/out/centre metal buttons and a separate `LEGEND` button sit under it (click the button, press `L`, or pad `Y`), and
-the legend (icons and names in the menu font) opens on the right of the map only while that button is on; a light grey
-2-unit frame (`kMapFrameColour` 0xC0C0C0, opaque ARGB) surrounds the whole map area, legend panel included
-(`DrawMapBase`); the map's
+the legend opens while that button is on as a translucent panel centred over the map (`DrawShadeAlpha`,
+0.02/0.03/0.06 at alpha 0.74): two columns of icon and name in the menu font under a `LEGEND` heading, every column
+and the text scale measured in that font (`MeasureLegend`) so the longest name and the row count still fit inside the
+map area (nothing leaves the frame); the map stays full width behind the panel and a click, drag or wheel over the
+panel leaves the map and the waypoint alone (`PortMinimap::SetCityMapPanel`); a light grey
+2-unit frame (`kMapFrameColour` 0xC0C0C0, opaque ARGB) surrounds the whole map area (`DrawMapBase`); the map's
 navigation hints are the pause menu's bottom-right legend instead of a text column on the map page, and the held
 keys/sticks move the map only while the map page has the input (`PortMinimap::SetCityMapKeys`). Mouse and touch (touch taps are synthetic mouse events, the same paths): pointing over the
 tab bar moves its highlight while the bar has the input, a click on a tab opens that tab's page with the input in it

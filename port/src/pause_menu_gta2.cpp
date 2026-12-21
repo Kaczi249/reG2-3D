@@ -174,48 +174,115 @@ void DrawBackdrop(f32 width, f32 height)
 #endif
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the MAP page's layout in the 640x480 pause canvas: the map area above the controls
-// row, the legend panel on the right when its button is pressed, and the LEGEND button beside the map's own buttons.
+// row, the LEGEND button beside the map's own buttons, and the legend drawn while its button is on as a translucent
+// panel over the map (two columns of icon and name, as GTA San Andreas' map legend).
 const f32 kMapPageLeft = 20;
 const f32 kMapPageRight = 620;
 const f32 kMapPageTop = 34;
 const f32 kMapPageBottom = 360;
-const f32 kMapLegendLeft = 432;
-const f32 kMapLegendGap = 6;
 const f32 kMapButtonsTop = 366;
 const f32 kMapButtonsBottom = 392;
 const f32 kMapButtonWidth = 30;
 const f32 kMapLegendButtonLeft = 120;
 const f32 kMapLegendButtonRight = 210;
-const f32 kMapLegendPadding = 6;
 const f32 kMapFrameThickness = 2;
 const s32 kMapFrameColour = 0xFFC0C0C0; // light grey frame round the whole map area (opaque ARGB)
+// The legend panel: kept inside the map area, two columns fitted to the longest name and the row count.
+const s32 kLegendColumns = 2;
+const f32 kLegendMargin = 16;
+const f32 kLegendPadX = 16;
+const f32 kLegendPadY = 14;
+const f32 kLegendIconBox = 21;
+const f32 kLegendIconGap = 5;
+const f32 kLegendColGap = 24;
+const f32 kLegendRowStep = 21;
+const f32 kLegendTitleScale = 1.15f;
+const f32 kLegendTitleGap = 10;
+const f32 kLegendMaxText = 0.88f;
+const f32 kLegendMinText = 0.35f;
+const f32 kLegendShade = 0.74f;
 bool sMapLegendOpen;
+f32 sLegendPanel[4]; // the last panel drawn, canvas units from the canvas' top left
+bool sLegendPanelValid;
 
-// Rows of the legend panel fitted inside it: how many, the row's height and the text and icon scales.
-struct LegendRows
+struct LegendLayout
 {
     s32 mCount;
-    f32 mRow;
+    s32 mColumns;
+    s32 mPerColumn;
+    f32 mPanel[4];
+    f32 mColumn[2]; // each column's icon box left
+    f32 mIconBox;
+    f32 mIconGap;
+    f32 mRowStep;
+    f32 mTitleY;
+    f32 mRowsTop;
     f32 mText;
-    f32 mIcon;
+    f32 mTitle;
 };
 
-LegendRows MeasureLegend()
+// Measured in the frontend's menu font, so call it where that style is active (DrawMapText).
+LegendLayout MeasureLegend()
 {
     s32 count = 0;
     while (PortMinimap::LegendName(count))
     {
         count++;
     }
-    const f32 room = kMapPageBottom - kMapPageTop - 2 * kMapLegendPadding;
-    const f32 row = count > 0 ? fminf(17.0f, room / count) : 17.0f;
-    const f32 fit = fminf(1.0f, row / 17.0f);
-    return {count, row, 0.8f * fit, 1.15f * fit};
-}
+    const s32 columns = count > 1 ? kLegendColumns : 1;
+    const s32 perColumn = count > 0 ? (count + columns - 1) / columns : 0;
+    f32 widest[kLegendColumns] = {};
+    for (s32 i = 0; i < count; i++)
+    {
+        const s32 column = i / perColumn;
+        widest[column] = fmaxf(widest[column], PortMenu::ScreenText(PortMinimap::LegendName(i), 0, 0, 1.0f, false, false));
+    }
+    f32 columnUnits = 0.0f;
+    for (s32 c = 0; c < columns; c++)
+    {
+        columnUnits += kLegendIconBox + kLegendIconGap + widest[c];
+    }
+    const f32 fitW = kMapPageRight - kMapPageLeft - 2 * kLegendMargin - 2 * kLegendPadX - (columns - 1) * kLegendColGap;
+    const f32 fitH = kMapPageBottom - kMapPageTop - 2 * kLegendMargin - 2 * kLegendPadY - 16.0f * kLegendTitleScale - kLegendTitleGap;
+    f32 text = kLegendMaxText;
+    if (columnUnits > 0 && columnUnits * text > fitW)
+    {
+        text = fitW / columnUnits;
+    }
+    if (perColumn > 0 && perColumn * kLegendRowStep * text > fitH)
+    {
+        text = fitH / (perColumn * kLegendRowStep);
+    }
+    text = fmaxf(text, kLegendMinText);
 
-f32 LegendRowY(const LegendRows& rows, s32 index)
-{
-    return kMapPageTop + kMapLegendPadding + index * rows.mRow + rows.mRow / 2;
+    LegendLayout layout = {};
+    layout.mCount = count;
+    layout.mColumns = columns;
+    layout.mPerColumn = perColumn;
+    layout.mText = text;
+    layout.mIconBox = kLegendIconBox * text;
+    layout.mIconGap = kLegendIconGap * text;
+    layout.mRowStep = kLegendRowStep * text;
+    layout.mTitle = kLegendTitleScale;
+    const f32 titleH = 16.0f * kLegendTitleScale;
+    const f32 titleW = PortMenu::ScreenText(L"LEGEND", 0, 0, 1.0f, false, false) * kLegendTitleScale;
+    const f32 width = fmaxf(columnUnits * text + (columns - 1) * kLegendColGap + 2 * kLegendPadX, titleW + 2 * kLegendPadX);
+    const f32 height = titleH + kLegendTitleGap + perColumn * layout.mRowStep + 2 * kLegendPadY;
+    const f32 x = (kMapPageLeft + kMapPageRight) * 0.5f - width * 0.5f;
+    const f32 y = (kMapPageTop + kMapPageBottom) * 0.5f - height * 0.5f;
+    layout.mPanel[0] = x;
+    layout.mPanel[1] = y;
+    layout.mPanel[2] = x + width;
+    layout.mPanel[3] = y + height;
+    layout.mTitleY = y + kLegendPadY;
+    layout.mRowsTop = layout.mTitleY + titleH + kLegendTitleGap;
+    f32 columnX = x + kLegendPadX;
+    for (s32 c = 0; c < columns; c++)
+    {
+        layout.mColumn[c] = columnX;
+        columnX += (kLegendIconBox + kLegendIconGap + widest[c]) * text + kLegendColGap;
+    }
+    return layout;
 }
 
 struct TabCell
@@ -389,6 +456,7 @@ void DrawSelectedRow(f32 scale, f32 left, f32 top, f32 x, f32 y, f32 width, f32 
 void ResetMapPage()
 {
     sMapLegendOpen = false;
+    sLegendPanelValid = false;
 }
 
 bool MapLegendOpen()
@@ -399,6 +467,10 @@ bool MapLegendOpen()
 void ToggleMapLegend()
 {
     sMapLegendOpen = !sMapLegendOpen;
+    if (!sMapLegendOpen)
+    {
+        sLegendPanelValid = false;
+    }
 }
 
 bool DrawMapBase(f32 scale, f32 left, f32 top)
@@ -411,33 +483,28 @@ bool DrawMapBase(f32 scale, f32 left, f32 top)
     PortMinimap::SetCityMapKeys(!PortMenu::PauseTabBar());
     const f32 mapLeft = left + kMapPageLeft * scale;
     const f32 mapTop = top + kMapPageTop * scale;
-    const f32 mapRight = left + (sMapLegendOpen ? kMapLegendLeft - kMapLegendGap : kMapPageRight) * scale;
+    const f32 mapRight = left + kMapPageRight * scale;
     const f32 mapBottom = top + kMapPageBottom * scale;
+    // The legend panel covers part of the map: the mouse does not move the map or set the waypoint under it.
+    if (sMapLegendOpen && sLegendPanelValid)
+    {
+        PortMinimap::SetCityMapPanel(left + sLegendPanel[0] * scale, top + sLegendPanel[1] * scale,
+                                     left + sLegendPanel[2] * scale, top + sLegendPanel[3] * scale);
+    }
+    else
+    {
+        PortMinimap::SetCityMapPanel(0, 0, 0, 0);
+    }
     // The map's own three buttons (zoom in, zoom out, back to the player) in the row under the map.
     const f32 buttons[4] = {left + kMapPageLeft * scale, top + kMapButtonsTop * scale,
                             left + (kMapPageLeft + 3 * kMapButtonWidth) * scale, top + kMapButtonsBottom * scale};
     const bool back = PortMinimap::DrawCityBase(mapLeft, mapTop, mapRight, mapBottom, scale * 1.5f, buttons);
-    if (sMapLegendOpen)
-    {
-        PortMinimap::DrawShade(left + kMapLegendLeft * scale, mapTop, left + kMapPageRight * scale, mapBottom);
-    }
     PortMinimap::DrawCityMarkers();
-    if (sMapLegendOpen)
-    {
-        const LegendRows rows = MeasureLegend();
-        for (s32 i = 0; i < rows.mCount; i++)
-        {
-            const f32 x = left + (kMapLegendLeft + 15) * scale;
-            const f32 y = top + LegendRowY(rows, i) * scale;
-            PortMinimap::DrawLegendIcon(i, x, y, scale * rows.mIcon);
-        }
-    }
-    const f32 frameRight = left + kMapPageRight * scale;
     const f32 frame = kMapFrameThickness * scale;
-    Rect(mapLeft, mapTop, frameRight, mapTop + frame, kMapFrameColour);
-    Rect(mapLeft, mapBottom - frame, frameRight, mapBottom, kMapFrameColour);
+    Rect(mapLeft, mapTop, mapRight, mapTop + frame, kMapFrameColour);
+    Rect(mapLeft, mapBottom - frame, mapRight, mapBottom, kMapFrameColour);
     Rect(mapLeft, mapTop + frame, mapLeft + frame, mapBottom - frame, kMapFrameColour);
-    Rect(frameRight - frame, mapTop + frame, frameRight, mapBottom - frame, kMapFrameColour);
+    Rect(mapRight - frame, mapTop + frame, mapRight, mapBottom - frame, kMapFrameColour);
     return back;
 }
 
@@ -449,17 +516,38 @@ void DrawMapText(f32 scale, f32 left, f32 top)
     }
     if (sMapLegendOpen)
     {
-        const LegendRows rows = MeasureLegend();
-        const f32 textScale = scale * rows.mText;
-        for (s32 i = 0; i < rows.mCount; i++)
+        const LegendLayout layout = MeasureLegend();
+        if (layout.mCount > 0)
         {
-            const wchar_t* pName = PortMinimap::LegendName(i);
-            if (!pName)
+            for (s32 k = 0; k < 4; k++)
             {
-                break;
+                sLegendPanel[k] = layout.mPanel[k];
             }
-            const f32 y = top + LegendRowY(rows, i) * scale - 5.0f * textScale;
-            PortMenu::ScreenText(pName, left + (kMapLegendLeft + 30) * scale, y, textScale, false);
+            sLegendPanelValid = true;
+            PortMinimap::DrawShadeAlpha(left + layout.mPanel[0] * scale, top + layout.mPanel[1] * scale,
+                                        left + layout.mPanel[2] * scale, top + layout.mPanel[3] * scale, kLegendShade);
+            PortMenu::ScreenText(L"LEGEND", left + (layout.mPanel[0] + kLegendPadX) * scale, top + layout.mTitleY * scale,
+                                 scale * layout.mTitle, false);
+            const f32 textScale = scale * layout.mText;
+            for (s32 i = 0; i < layout.mCount; i++)
+            {
+                const wchar_t* pName = PortMinimap::LegendName(i);
+                if (!pName)
+                {
+                    break;
+                }
+                const s32 column = i / layout.mPerColumn, row = i % layout.mPerColumn;
+                const f32 columnLeft = layout.mColumn[column];
+                const f32 rowCentre = layout.mRowsTop + (row + 0.5f) * layout.mRowStep;
+                PortMinimap::DrawLegendIcon(i, left + (columnLeft + layout.mIconBox * 0.5f) * scale,
+                                            top + rowCentre * scale, scale * 1.4375f * layout.mText);
+                PortMenu::ScreenText(pName, left + (columnLeft + layout.mIconBox + layout.mIconGap) * scale,
+                                     top + rowCentre * scale - 5.0f * textScale, textScale, false);
+            }
+        }
+        else
+        {
+            sLegendPanelValid = false;
         }
     }
     const wchar_t* pLabel = PortSettings::Translate(L"LEGEND");
