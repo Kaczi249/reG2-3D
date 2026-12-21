@@ -5683,18 +5683,21 @@ static float SmoothStep01(float e0, float e1, float v)
 // Solved with tools/models/pedpose.py against the rig's own reach (the arm is 0.126 long, the shoulders 0.124
 // apart — so the hands meet in front of the chest rather than out at arm's length): when aiming the barrel is
 // level to within a degree, the gun upright to 3 degrees, the left palm on the part every long gun carries at the
-// same place (SUPPORT in tools/models/blender/build_weapon.py, 5.8 cm down the barrel and a little under the bore)
-// and the fist at chest height clear of the vest; the carry holds it lower, the muzzle ~19 degrees down. The pose
+// same place (SUPPORT_POSED in tools/models/blender/build_weapon.py: 4.2 cm down the barrel and a little under
+// the bore — the weapons are built at 0.72 of the icon design space) and the fist at chest height clear of the
+// vest; the carry holds it lower, the muzzle ~19 degrees down. The left arm was re-solved (turn 466) for that
+// shorter reach: its elbow folds 0.19 -> 0.85 rad in the carry and 0.37 in the aim, the palm still on the support
+// to 0.06 mm. The pose
 // blends with the game's `attack` flag; the chest's forward lean is taken out at the shoulders and its twist and
 // roll out at the chest, so walking and running keep the barrel on the target instead of sweeping +-5 degrees with
 // every step.
 static const float kTwoHandCarry[2][6] = {
     {0.132f, 0.483f, -0.236f, 2.642f, -1.194f, 0.565f},   // right (weapon) arm
-    {0.702f, -1.009f, 0.493f, 0.194f, 0.000f, 0.000f},    // left (support) arm
+    {0.692f, -0.771f, 0.262f, 0.849f, 0.000f, 0.000f},    // left (support) arm
 };
 static const float kTwoHandAim[2][6] = {
     {0.204f, 0.768f, 0.187f, 2.630f, -1.205f, 0.809f},
-    {0.525f, -1.292f, 0.599f, 0.193f, 0.000f, 0.000f},
+    {0.524f, -1.251f, 0.520f, 0.370f, 0.000f, 0.000f},
 };
 
 // The cigarette drag (the smoke branches below): the right arm's pose with the cigarette at the lips, the same

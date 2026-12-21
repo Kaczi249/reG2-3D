@@ -833,3 +833,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the game's own tile quads (`gbh_api.cpp` `DrawTileImpl` → `NeonTileFace`, double buffered) and from the 3D world
   bake (`world3d.cpp` `CaptureTriangle` → `NeonTileTriangle`, cleared in `BeginCapture`); `NeonLights` rows gained
   an intensity column; 16 tile signs in the 2D view, 24 city-wide after the bake.
+- 466: the weapons at life size: `SCALE = 0.72` about the fist in `build_weapon.py` (`posed()`, `SUPPORT_POSED`,
+  applied in `finish()`), the left arm's four numbers re-solved for the shorter SUPPORT reach in
+  `models3d_draw.cpp` `kTwoHandCarry/kTwoHandAim` and `pedpose.py` (palm 0.04/0.06 mm off), the shotgun stock 39 →
+  27 mm deep, the flamethrower handle off the belly tank and the wpn_1/9/10 trigger guards 14 mm.
+- 466: the 2D ↔ 3D view change veil: `ViewTransitionVeil()` (`frame3d.cpp`) peaks on the frame the picture swaps
+  (V press into 3D, end of the climb back, menu 3D VIEW) and fades over 0.45 s into the new picture while the
+  pre-flash builds over the last 0.30 of the climb; `kVeilFS` in `gl_renderer.cpp` (final `Compose`/`Present`
+  pass, 2D and 3D alike) is a radial zoom blur + chromatic fringe + vignette + warm light burst; `REG2_3D_VEIL=0`
+  off, `REG2_3D_VEIL=<0..1>` holds a strength, `REG2_3D_VEILDBG=1` logs `[veildbg]`.

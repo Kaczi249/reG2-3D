@@ -441,6 +441,23 @@ ring; shotgun barrel/magazine clamps and deeper pump grooves; baton 3-bump coil 
 one hose arc and a stepped flange nozzle; silenced smg an 18.4 mm can (receiver 24.8) with a bright joint ring and
 a taper; dual pistol a 12 mm compensator and a 45 mm handle. 4330 triangles in total (was 3946), max 488.
 
+**Turn 466: the weapons brought down to life size (0.72) and the left arm re-solved.** The models were authored in
+the HUD icons' own millimetres, which is life size for a body 4.2 m tall: in the ped's hand the pistol was 28 cm
+with a 6 cm slide and the SMG 55 × 45 cm. `build_weapon.py` keeps that **design space** (every outline, `muzzle`
+and bore position is still the icon's) and scales the mesh that leaves the builder about the fist by `SCALE = 0.72`
+(`posed()` / `SUPPORT_POSED`, applied in `finish()` about `to_blender((HX, HY, HZ))`, so the grip stays in the
+hand): pistol 20.4 × 14.1 × 3.0 cm, smg 39.4 × 32.4, launcher 75.9 × 38.9, shotgun 54.3 × 22.1, silenced 53.6,
+dual 31.0, shocker 28.7, molotov 29.8, grenade 10.5, baton 35.7, flamethrower 39.1. **SUPPORT scales with it** —
+`SUPPORT_POSED = (HX+4.3 mm, HY−41.8 mm, HZ+5.8 mm)`, 4.2 cm down the barrel — so the left arm's four numbers were
+re-solved (damped least squares on the palm-to-target residual against `pedpose.build_bones`): `kTwoHandCarry[1]`
+→ (0.692, −0.771, 0.262, 0.849), `kTwoHandAim[1]` → (0.524, −1.251, 0.520, 0.370), in both
+`Source/3D/models3d_draw.cpp` and `tools/models/pedpose.py`; residual 0.04/0.06 mm, the right arm unchanged. The
+`finish()` SUPPORT gap follows the scale (wpn_1 0.72, wpn_2 0.72, wpn_6 4.34, wpn_8 1.87, wpn_9 1.30 mm). Shapes:
+the shotgun's stock `WRIST6` 39 → 27 mm deep at the butt (11.3 → 7.7 cm at life size) with a 19.7 mm butt plate
+instead of the flared wedge; the flamethrower's handle `GRIP8` hangs off the belly tank's underside (−0.0067)
+instead of floating 2.7 mm under it, its guard 10.7 mm deep instead of 23; the trigger guards of wpn_1/9/10 14 mm
+deep instead of 17–18 mm, each bow meeting the grip's front strap at its own height. 4330 triangles, max 488.
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):
@@ -647,6 +664,15 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   Return: the 3D camera first moves up, and only then does the view switch to top-down. Switches:
   `REG2_3D_NOSWOOP=1` (no animation), `REG2_3D_VKEYAT=<frame>[,...]` (scripted V press),
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
+  **Screen veil (turn 466).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen effect drawn by the
+  renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
+  blur toward the screen centre, a chromatic fringe, a lens vignette and a warm light burst. It peaks on the frame
+  the picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into
+  2D (the last 0.30 of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch —
+  and fades over `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it
+  covers the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0`
+  turns it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]`
+  (frame, view, swoop, veil) every frame.
   **Basis at vertical (turn 199):** `BuildCameraBasis` names `right` for a camera looking straight down as the
   **limit** of `worldUp × fwd` as pitch → −π/2 from above, i.e. `(−cos yaw, sin yaw, 0)` (and `up = (sin yaw, cos
   yaw, 0)`) — the previous sign was reversed, so leaving vertical rotated the image by 180° (a jolt in the first

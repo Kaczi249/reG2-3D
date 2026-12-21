@@ -16013,3 +16013,79 @@ texture 172, 16 tile signs (baked 0), 16 signs`; after the 3D bake (333 816 tria
 still shows the pink "LIVE FASHION" light on the walls (`/tmp/neon3d.png`). `fps` 144 in TPP with the tile hook on
 every drawn tile face (a cache hit is two pointer compares). Tile classifications logged: ~2 a frame (animated
 tiles re-classify when their pixels move).
+
+## Turn 466 — the 2D ↔ 3D view change veil: a radial zoom blur + warm light burst over the swap of the pictures
+
+The user: "zrób mi jakiś ładny efekt graficzny podczas przełączania tryby 2d i 3d, żeby ukryć podmianę modeli".
+
+- **Where the swap was in plain sight.** The V key's `SwoopCamera` dive (0.60 s) starts at the game's own top-down
+  pose, but the first 3D frame at t = 0 is already the 3D models where the previous frame was the 2D sprites, and
+  the climb back cuts from the top-down 3D frame to the game's 2D picture at the moment `sSwoop` reaches 0
+  (`PollToggle` / the swoop tick in `PresentTpp`). Nothing covered either cut.
+- **The veil clock** (`Source/3D/frame3d.cpp`): `sVeilAfter` (1 at a swap, fades linearly over `kVeilAfterSeconds`
+  = 0.45 s, ticked in `PresentTpp` before the 2D early return so the fade keeps running on the 2D frames) and
+  `ViewTransitionVeil()` (`frame3d.hpp`), which returns `max(sVeilAfter, before)`: `before` is the smoothstep ramp
+  over the last `kVeilBeforeSpan` = 0.30 of the climb back (`sSwoopDir < 0`), so the camera rises into the effect
+  and the cut lands under its peak. The swap triggers `sVeilAfter = 1`: a V press from 2D (`PollToggle`), the end
+  of the climb (`sSwoop` ≤ 0 → view off), and `SetView3D` when the GAME menu's 3D VIEW option actually changes the
+  view. The `REG2_3D_API` `view` command still switches without the veil (a script wants the frame it asked for).
+- **The effect** (`port/renderer/gl_renderer.cpp`): `kVeilFS` — a GLSL `Veil(col, tex, uv)` prepended to both final
+  present programs (`kPresentFS` and `kComposeFS`), so it is drawn over the 2D picture and the 3D frame alike (GL
+  or Vulkan — the Vulkan frame is composited into the same target — and with shadows/bloom on or off). Strength
+  `uVeil` (0..1) and `uVeilAspect` (target w/h); 8-tap radial zoom blur pulled toward the screen centre (wider away
+  from it), a chromatic fringe fading with `uVeil²`, a lens vignette around the edges and a warm light burst
+  (`mix` toward warm white + centre glow) at `uVeil²`. Uniforms set in `Compose()` and `Present()`; cleared in
+  `PresentImage()` and `CompositeSurface()`; `ReadLogical()` composes the veil in too when it is active so
+  `GTA2GL_CAPTURE` shows what the screen shows.
+- **Switches**: `REG2_3D_VEIL=0` turns the veil off, `REG2_3D_VEIL=<0..1>` holds it at that strength (still shots),
+  `REG2_3D_VEILDBG=1` logs `[veildbg] f <frame> tpp <0|1> swoop <t> dir <n> veil <v>` every frame.
+
+**Measured.** Hidden run (test registry, `REG2_3D_VEILDBG=1`, `REG2_3D_VKEYAT=3000,6000`): from 3D the press at
+frame 3000 climbs (`swoop` 0.988 → 0.0007 over 85 frames), the veil builds 0 → 1 over the last 0.30 (frames
+3050–3085), the 2D picture starts at frame 3086 with veil 0.985 and it reaches 0 at frame 3151 (~66 frames =
+0.45 s); from 2D the press at frame 6000 renders the first 3D frame with veil 0.9845 (tpp 0 → 1 across that
+frame), fading to 0 by frame ~6065 while the dive runs on to frame 6085. Still captures (`REG2_3D_VEIL=0.3/0.55/
+0.8/1.0`, `GTA2GL_CAPTURE`, 2560×1440): radial smear, fringe, vignette and wash grow smoothly with the strength;
+0.55 shows the blur/fringe clearly without losing the picture, 1.0 washes it to a pale warm white. Both the
+shadows+bloom (Compose) and the classic (bloom/shadows off) renderer settings draw the veil; the 2D top-down
+captures carry it too (`view 2d` + `REG2_3D_VEIL=0.6`). `tools/build3d.sh` built; `upstream_report.py --check`
+clean for the two modified renderer files (both hunks tagged `reG2-3D`).
+
+## Turn 466 — the weapons brought down to the hand: a 0.72 scale, the left arm re-solved, a slimmer shotgun stock
+
+The guns were authored in the HUD icons' own millimetres, which is life size for a body 4.2 m tall: in the ped's
+hand the pistol was 28.3 cm long with a 6.4 cm slide, the SMG 54.7 × 45 cm with a 30 cm magazine, the shotgun's
+stock a 39 mm wedge hanging under the receiver. The user's verdict: too big in the hands, the shotgun's handle far
+too big, and some parts sticking out.
+
+- **A 0.72 scale about the fist** — `SCALE`, `posed()` and `SUPPORT_POSED` in `tools/models/blender/build_weapon.py`,
+  applied in `finish()` to every vertex about `to_blender((HX, HY, HZ))`. The design space is untouched: the outline
+  points, `DIMx["muzzle"]` and every `bore()` stay the icon's millimetres, only the mesh that leaves the builder is
+  scaled, and the grip stays in the same place in the hand. Life size now (L × H × W, cm): pistol 20.4 × 14.1 ×
+  3.0, smg 39.4 × 32.4 × 5.0, launcher 75.9 × 38.9 × 11.7, shotgun 54.3 × 22.1 × 5.7, silenced 53.6 × 32.2 × 6.4,
+  dual 31.0 × 23.7 × 3.1, shocker 28.7, molotov 29.8, grenade 10.5, baton 35.7, flamethrower 39.1 — against
+  28.3 / 54.7 / 105.4 / 75.3 / 74.5 / 43.0 / 39.8 / 41.4 / 14.5 / 49.6 / 54.3 before. **4330 triangles, max 488**,
+  unchanged (the scale adds no geometry).
+- **The left arm re-solved for the shorter reach.** `SUPPORT` scales with the gun: `SUPPORT_POSED = (HX+4.3 mm,
+  HY−41.8 mm, HZ+5.8 mm)` (4.2 cm down the barrel instead of 5.8), so the left palm's target came 16 mm closer to
+  the fist. A damped least squares on the palm-to-`SUPPORT_POSED` residual (the rig's own `build_bones`, the four
+  arm numbers twist/roll/lean/elbow) gave `kTwoHandCarry[1]` (0.702, −1.009, 0.493, 0.194) → (0.692, −0.771, 0.262,
+  0.849) and `kTwoHandAim[1]` (0.525, −1.292, 0.599, 0.193) → (0.524, −1.251, 0.520, 0.370) — the elbow folds
+  0.85 rad in the carry instead of 0.19; the right arm's tables are unchanged. The same numbers went into
+  `Source/3D/models3d_draw.cpp` (`JointPose`, `kTwoHandCarry`/`kTwoHandAim`) and `tools/models/pedpose.py`. The
+  residual is 0.04 mm in the carry and 0.06 mm in the aim. `finish()`'s SUPPORT gap follows the scale: wpn_1
+  0.72 mm, wpn_2 0.72, wpn_6 4.34, wpn_8 1.87, wpn_9 1.30 (no warning, the limit is 8 mm).
+- **The shotgun's stock** (`WRIST6`): 39 mm deep at the butt → 27 mm (11.3 cm → 7.7 cm at life size), the comb
+  dropping 1 mm instead of 2.5, the butt plate 19.7 mm tall on the HY+42 mm rear face instead of the old flared
+  wedge (which read as a fin, wider than the fist in it); the front strap still meets the guard's bow at
+  (HY−5 mm, 12 mm) so the guard stays closed.
+- **Parts that stuck out.** The flamethrower's handle (`GRIP8`) started at z −0.0040 — 2.7 mm under the belly
+  tank's underside (−0.0067) — a grip floating in the air with the trigger guard's strap crossing the tank; it now
+  hangs off the tank (`z_top` −0.0067) and its guard is 10.7 mm deep instead of 23. The trigger guards of wpn_1,
+  wpn_9 and wpn_10 looped 17–18 mm under the receiver (a 7 cm hoop at life size); now 14 mm, each bow meeting the
+  grip's front strap at its own height (`y_back` HY−17.0 / HY−16.9 / HY−18.0 mm).
+- **Verified in the game** (hidden runs `t466a..e`, `REG2_3D_TESTWEAPONMODEL` + `REG2_3D_TESTWEAPON`,
+  `REG2_3D_TESTATTACK=1`, `REG2_3D_TESTMUZZLE=1`): shotgun, smg, silenced smg, launcher and the dual pair at the
+  carry and the aim — left hand on the magazine / pump / fore grip, barrel on the crosshair, the flash at the
+  suppressor's tip (`/tmp/t466a..e_shot*.png`); `sh tools/build3d.sh` rebuilt `models3d_draw.cpp` and copied the
+  eleven `.glb` (md5 equal to `assets/models/weapons/`), `@@PARTS@@` totals still add up per gun.

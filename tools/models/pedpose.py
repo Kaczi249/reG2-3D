@@ -161,12 +161,12 @@ def smoothstep01(e0, e1, v):
 # the hand cannot turn the gun upright), then the swing out (roll) and forward (lean), the elbow, and the hand's
 # own bend (wrist) and sideways tilt (wrist_yaw: Rz about the hand's lateral axis, which swings the muzzle left and
 # right without moving the arm). The right arm carries the weapon attached to Hand.R, the left palm sits on the
-# weapon's fore-end (SUPPORT in tools/models/blender/build_weapon.py: 5.8 cm down the barrel, a little under the
-# bore). The aim pose points the barrel dead ahead of the body — at the crosshair — within a degree, level and
+# weapon's fore-end (SUPPORT_POSED in tools/models/blender/build_weapon.py: 4.2 cm down the barrel, a little under
+# the bore — the weapons are built at 0.72 of the icon design space). The aim pose points the barrel dead ahead of the body — at the crosshair — within a degree, level and
 # upright; the carry holds it low with the muzzle down. Between the two poses the arms blend with the game's
 # `attack` flag.
-TWO_HAND_CARRY = ((0.132, 0.483, -0.236, 2.642, -1.194, 0.565), (0.702, -1.009, 0.493, 0.194, 0.000, 0.000))
-TWO_HAND_AIM = ((0.204, 0.768, 0.187, 2.630, -1.205, 0.809), (0.525, -1.292, 0.599, 0.193, 0.000, 0.000))
+TWO_HAND_CARRY = ((0.132, 0.483, -0.236, 2.642, -1.194, 0.565), (0.692, -0.771, 0.262, 0.849, 0.000, 0.000))
+TWO_HAND_AIM = ((0.204, 0.768, 0.187, 2.630, -1.205, 0.809), (0.524, -1.251, 0.520, 0.370, 0.000, 0.000))
 
 # The cigarette drag (models3d_draw.cpp JointPose, the smoke branches): the right arm's pose with the cigarette at
 # the lips — {twist, roll, lean, elbow, wrist, wrist_yaw}, the same layout as the two-hand hold — solved so the tip

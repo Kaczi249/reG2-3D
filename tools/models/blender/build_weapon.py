@@ -55,10 +55,26 @@ HY = 0.164
 HZ = 0.0
 # The bore rides on top of the hand rather than through it: the slide, the receiver and the barrel are above -z.
 BZ = HZ - 0.0060
-# Where the left hand holds a two-handed weapon, in the same rest frame: 5.8 cm down the barrel from the fist and a
-# little under the bore. models3d_draw.cpp solves the left arm to put the palm here and tools/models/pedpose.py
-# checks that it does.
+# Where the left hand holds a two-handed weapon, in the design space the weapons are drawn in: 5.8 cm down the
+# barrel from the fist and a little under the bore (4.2 cm once SCALE is applied, the point models3d_draw.cpp solves
+# the left arm for and tools/models/pedpose.py checks).
 SUPPORT = (HX + 0.0060, HY - 0.0580, HZ + 0.0080)
+# The HUD icons are drawn oversized, and a weapon read off them at their own mm/px came out life-size for a man
+# 4.2 m tall: the pistol was 28 cm long with a 6 cm slide and the SMG 55 cm by 45 cm, all of it a third bigger than
+# the ped's own hand. Every model is built below in that icon design space (the coordinates are the icon's pixels and
+# are what the outlines were read at) and the mesh that leaves the builder is scaled by this about the fist, so the
+# grip stays in the hand and the barrel shrinks with everything else: 20 cm pistol, 39 cm SMG, 14 cm grenade.
+# SUPPORT scales with it — SUPPORT_POSED is where the left palm has to be, and models3d_draw.cpp
+# (kTwoHandCarry/kTwoHandAim, the left arm's four numbers) and pedpose.py are solved to that point.
+SCALE = 0.72
+
+
+def posed(p):
+    """A point of the design space (every coordinate in this file) after SCALE, in the ped's rest frame."""
+    return (HX + (p[0] - HX) * SCALE, HY + (p[1] - HY) * SCALE, HZ + (p[2] - HZ) * SCALE)
+
+
+SUPPORT_POSED = posed(SUPPORT)
 
 BASE_COLOUR = {
     "wpn_metal": (0.185, 0.192, 0.206),      # bright steel: barrels, bolts, levers
@@ -416,6 +432,10 @@ TOTALS = []
 
 def finish(bm, names, name, out_glb, dim=None):
     me = bpy.data.meshes.new(name)
+    # The design space the weapons are drawn in -> life size in the ped's hand (SCALE, about the fist).
+    anchor = to_blender((HX, HY, HZ))
+    for v in bm.verts:
+        v.co = anchor + (v.co - anchor) * SCALE
     bm.to_mesh(me)
     bm.free()
     for n in names:
@@ -437,7 +457,7 @@ def finish(bm, names, name, out_glb, dim=None):
         print("!! %s: %d tris over the %d budget" % (os.path.basename(out_glb), tris, BUDGET))
     if unused:
         print("!! %s: unused material slots %s" % (os.path.basename(out_glb), ", ".join(unused)))
-    # The left hand's support point (SUPPORT, 58 mm down the barrel from the fist) has to sit on geometry: a gun
+    # The left hand's support point (SUPPORT_POSED, 42 mm down the barrel from the fist) has to sit on geometry: a gun
     # whose grip or fore-end moved is found here instead of in the game, where the left palm holds air.
     support_gap = None
     if dim and dim.get("support"):
@@ -445,7 +465,7 @@ def finish(bm, names, name, out_glb, dim=None):
         # a magazine's flank is far from every corner), in the game's own frame
         from mathutils.geometry import intersect_point_tri
 
-        palm = Vector((SUPPORT[0], -SUPPORT[2], SUPPORT[1]))  # game -> Blender (x, -z, y)
+        palm = Vector((SUPPORT_POSED[0], -SUPPORT_POSED[2], SUPPORT_POSED[1]))  # game -> Blender (x, -z, y)
         best = 1e9
         for poly in me.polygons:
             corners = [me.vertices[i].co for i in poly.vertices]
@@ -544,7 +564,7 @@ DIM1 = dict(muzzle=HY - 0.1132, width=0.0100, support=0.058)
 # the grip: a long straight handle under the receiver, 33 mm of it below the frame, leaning back to its butt
 GRIP1 = [(HY - 0.0220, -0.0060), (HY + 0.0060, -0.0060), (HY + 0.0150, 0.0120), (HY + 0.0170, 0.0240),
          (HY + 0.0100, 0.0360), (HY - 0.0030, 0.0390), (HY - 0.0104, 0.0240), (HY - 0.0170, 0.0080)]
-weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0419, HY - 0.0160, HY - 0.0350, trigger_len=0.0065,
+weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0080, HY - 0.0419, HY - 0.0170, HY - 0.0350, trigger_len=0.0065,
              grip_profile=GRIP1, grip_panel=DARK, grip_thick=0.0044)
 # the receiver: 21.6 mm tall from the muzzle step back to the rear
 slab(HX - DIM1["width"] * 0.5, HX + DIM1["width"] * 0.5, HY - 0.0745, HY + 0.0161, -0.0276, -0.0060, BLUED, 0.0010)
@@ -691,10 +711,11 @@ finish(bm, ["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"], "WeaponGrenade
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"])
 BLUED, METAL, DARK, WOOD, BRASS = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_wood"], M["wpn_brass"]
 DIM6 = dict(muzzle=HY - 0.1324, width=0.0096, support=0.058)
-# the wrist of the stock and the butt: the icon's wood dropping from the receiver's rear underside, the fist round
-# its front; the butt plate closes it off behind
-WRIST6 = [(HY - 0.0150, 0.0016), (HY + 0.0280, 0.0016), (HY + 0.0370, 0.0120), (HY + 0.0440, 0.0260),
-          (HY + 0.0440, 0.0362), (HY + 0.0320, 0.0390), (HY + 0.0124, 0.0288), (HY - 0.0050, 0.0120)]
+# the wrist of the stock and the butt: the wood leaves the receiver's rear underside, the right fist closes round
+# the front 20 mm, and the butt is a 17 mm plate — the old outline swelled to 39 mm at the butt (a fin under the
+# receiver wider than the fist in it). The front strap still meets the guard's bow at (HY - 0.005, 0.0120).
+WRIST6 = [(HY - 0.0150, 0.0016), (HY + 0.0220, 0.0016), (HY + 0.0310, 0.0070), (HY + 0.0420, 0.0100),
+          (HY + 0.0420, 0.0270), (HY + 0.0300, 0.0245), (HY + 0.0124, 0.0215), (HY - 0.0050, 0.0120)]
 weapon_frame(BLUED, METAL, WOOD, 0.0016, 0.0095, HY - 0.0274, HY - 0.0070, HY - 0.0177, trigger_len=0.0062,
              grip_profile=WRIST6, grip_thick=0.0052)
 slab(HX - DIM6["width"] * 0.5, HX + DIM6["width"] * 0.5, HY - 0.0583, HY + 0.0300, -0.0330, 0.0016, BLUED,
@@ -710,7 +731,7 @@ tube([(HY - 0.0274, 0.0074, 0.0074, HX, -0.0049), (HY - 0.0330, 0.0094, 0.0094, 
       (HY - 0.0400, 0.0078, 0.0078, HX, -0.0049), (HY - 0.0470, 0.0094, 0.0094, HX, -0.0049),
       (HY - 0.0540, 0.0078, 0.0078, HX, -0.0049), (HY - 0.0610, 0.0094, 0.0094, HX, -0.0049),
       (HY - 0.0679, 0.0074, 0.0074, HX, -0.0049)], WOOD, sides=8, cap=(True, True))
-slab(HX - 0.0060, HX + 0.0060, HY + 0.0443, HY + 0.0470, 0.0200, 0.0362, DARK, 0.0008)    # the butt plate
+slab(HX - 0.0060, HX + 0.0060, HY + 0.0423, HY + 0.0450, 0.0088, 0.0285, DARK, 0.0008)    # the butt plate
 plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1204, HY - 0.1132, -0.0290, -0.0258, BRASS)      # front bead
 plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0340, -0.0330, DARK)       # loading port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"], "WeaponShotgun",
@@ -741,9 +762,11 @@ BLUED, METAL, DARK, TANK, FLAME, HOSE, GRIP = (M["wpn_blued"], M["wpn_metal"], M
                                                M["wpn_flame"], M["wpn_hose"], M["wpn_grip"])
 DIM8 = dict(muzzle=HY - 0.1034, width=0.0104, support=0.058)
 # the grip: the icon's short handle under the guard, 19 mm from the body's underside
-GRIP8 = [(HY - 0.0160, -0.0040), (HY + 0.0080, -0.0040), (HY + 0.0120, 0.0030), (HY + 0.0110, 0.0110),
-         (HY + 0.0020, 0.0150), (HY - 0.0060, 0.0130), (HY - 0.0130, 0.0040)]
-weapon_frame(BLUED, METAL, GRIP, -0.0171, 0.0060, HY - 0.0210, HY - 0.0080, HY - 0.0130, trigger_len=0.0062,
+# the handle hangs off the belly tank's underside (-0.0067), not off the body above it: it used to start 2.7 mm
+# under the tank, a floating grip, and the guard's strap crossed the tank from the body
+GRIP8 = [(HY - 0.0160, -0.0067), (HY + 0.0080, -0.0067), (HY + 0.0125, 0.0020), (HY + 0.0115, 0.0105),
+         (HY + 0.0020, 0.0148), (HY - 0.0062, 0.0128), (HY - 0.0132, 0.0030)]
+weapon_frame(BLUED, METAL, GRIP, -0.0067, 0.0040, HY - 0.0210, HY - 0.0125, HY - 0.0170, trigger_len=0.0062,
              grip_profile=GRIP8, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - DIM8["width"] * 0.5, HX + DIM8["width"] * 0.5, HY - 0.0975, HY + 0.0244, -0.0380, -0.0171, BLUED,
      0.0010)                                                                                    # the body
@@ -776,7 +799,7 @@ DIM9 = dict(muzzle=HY - 0.1500, width=0.0096, support=0.058)
 # the grip: the smg's long handle behind the magazine (33 mm below the receiver), leaning back
 GRIP9 = [(HY - 0.0220, -0.0060), (HY + 0.0080, -0.0060), (HY + 0.0170, 0.0120), (HY + 0.0190, 0.0240),
          (HY + 0.0120, 0.0360), (HY - 0.0010, 0.0392), (HY - 0.0100, 0.0240), (HY - 0.0169, 0.0080)]
-weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0120, HY - 0.0450, HY - 0.0155, HY - 0.0375, trigger_len=0.0065,
+weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0080, HY - 0.0450, HY - 0.0169, HY - 0.0375, trigger_len=0.0065,
              grip_profile=GRIP9, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - DIM9["width"] * 0.5, HX + DIM9["width"] * 0.5, HY - 0.0938, HY + 0.0273, -0.0308, -0.0060, BLUED,
      0.0010)                                                                                    # receiver
@@ -811,7 +834,7 @@ BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn
 DIM10 = dict(muzzle=HY - 0.0724, width=0.0092, support=None)
 GRIP10 = [(HY - 0.0210, -0.0062), (HY + 0.0070, -0.0062), (HY + 0.0152, 0.0140), (HY + 0.0164, 0.0280),
           (HY + 0.0164, 0.0430), (HY - 0.0030, 0.0452), (HY - 0.0126, 0.0280), (HY - 0.0180, 0.0080)]
-weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0110, HY - 0.0300, HY - 0.0175, HY - 0.0240, trigger_len=0.0052,
+weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0080, HY - 0.0300, HY - 0.0180, HY - 0.0240, trigger_len=0.0052,
              grip_profile=GRIP10, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - 0.0042, HX + 0.0042, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
 slab(HX - DIM10["width"] * 0.5, HX + DIM10["width"] * 0.5, HY - 0.0605, HY + 0.0227, -0.0270, -0.0062, BLUED,
