@@ -15209,3 +15209,45 @@ Three things the user asked for in one turn: smoother animations, a better grip 
 the chest because the model's arms (0.126) are shorter than a real two-handed hold needs — pushing the gun out
 means extending the arm reach in `peds.py`, which would change every ped proportion; the ped pose strip of the
 punch still draws the guard at full weight (the ease lives in `frame3d.cpp`).
+
+## Turn 448 — a smooth door swing, the door glass on its own door, and the door interior leaning with the flank
+
+The user: "kontynuuj dalsze poprawki, chce takze abyś znacząco poprawił animacje dzwi w modelach, na bardziej
+płynną. należy sie też pochylic nad geometrią samych drzwi, czy są spójne wraz z szybą."
+
+**Animation.** `ReadCarDoors` (`Source/3D/frame3d.cpp`) read the game's `mAnimationFrame / 4`, so a door moved in
+four jumps, and `close_requested_5`/`about_to_close_4` (the two ticks the game waits before closing) fell through to
+0 — the panel snapped shut before its own animation started. Now:
+- while opening, the game holds every frame for three ticks (`mFrameDelay` 2, 1, 0: `Car_Door::AnimateOpening`), so
+  the fraction inside the frame is `(frame − 1 + (2 − delay)/3)/4` — twelfths of the arc;
+- the fraction is eased per car over the rendered frames (`1 − exp(−dt/0.06 s)`) in a 64-slot table keyed by the
+  game's `Car*`, recycled oldest-first like `sCarTilt`; the 3D view and the top-down shadow pass both read a car's
+  doors in one frame, so the frame counter lets only the first call ease (a car not drawn for a few frames catches
+  up in one step, capped at 8 frames);
+- `about_to_close_4`/`close_requested_5` return 1.0 (still open).
+The staged change is the `ReadCarDoors` block only (the parallel session's own edits in the same file stayed out of
+this commit).
+
+**Geometry (`tools/models/blender/build_car.py` + `audit_car_models.py --doors`).** New audit mode: for every
+`car_paint_door_<n>` it compares its panel against the `car_glass_door_<n>` on the same door and the body glass on
+its flank. What it found and what was fixed:
+- **Cab-box door glass past its panel** (U-Jerk Truck 069: pane −6 mm in front and +9 mm behind the panel): the
+  panes were cut from the whole window band and never clamped to the door. `z0 = max(cut, door z0)`,
+  `z1 = min(cut, door z1)` — the pane is now inside the panel and the shared hinge is the panel's front edge.
+- **A pane straddling a doorway stayed on the body** (Pacifier 003: the APC's slit window hung over its door): the
+  one-box pane loop took the material from the pane's midpoint; the pane is now cut at the door edges and each
+  piece takes its own owner (door glass over a door, body glass elsewhere).
+- **`door_interior` walls were vertical**: on a rounded section the flank is narrower at the sill than the plan
+  half width, so the Train's door interior stood out through its own door paint (car_059 door paint/trim 72 pairs).
+  New `width_at(z, y)` callback (the loft's own `loft_surface_half`); the one-box and cab-box pass it. car_059
+  72 → 0, car_060 32 → 3.
+- The audit's panel-top line is the panel's own top along z (lowest of its per-z top vertices), not its highest
+  vertex: a twisted quad at one end pokes a corner up to 2 cm over the belt (Fire Truck 17 mm, Medicar 23 mm).
+  After the fixes only the Schmidt's teardrop canopy is reported (its glass is a layer over the dome above the
+  door's paint — by design).
+
+**Measured**: fleet 1 040 → **939** crossings (36 cars at zero); every car compared with the t447-committed models:
+none got worse (059 −72, 060 −29, and the rest unchanged). `carcheck.py` 83 cars 0 flagged; overhangs 7/83;
+`--symmetry` 1 469/520 707 (0.28 %); `--doors` 1 car (the Schmidt canopy); `test_build_car.py` passes on 059, 036,
+069, 003, 041; `frame3d.cpp` compiles.
+

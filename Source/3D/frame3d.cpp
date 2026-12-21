@@ -5159,26 +5159,105 @@ bool IsGroundDecal(Sprite* pSprite)
 
 // The car's own doors: the game keeps each door's state and animation frame (Car_Door::mState, mAnimationFrame,
 // animated when a pedestrian gets in or out), so a door is drawn open exactly while the game has it open. Read only.
+// The swing is smoothed two ways (turn 447): opening, the game holds every animation frame for three ticks
+// (Car_Door::mFrameDelay runs 2, 1, 0 before the frame advances), so the sub-frame progress is read off the delay
+// and the panel moves in twelfths of its arc instead of quarters; and each door's fraction is eased over the
+// rendered frames from the frame the car was last drawn on, so the panel leaves its stop gently, follows the
+// game's frames and still lands on the game's own open value. The slots are keyed by the game's Car and recycled
+// oldest-first, like the tilt's.
+struct CarDoorSlot
+{
+    const void* mKey;
+    float mOpen[4];
+    int mLastFrame;
+};
+CarDoorSlot sCarDoor[64];
+
+static float CarDoorTarget(const Car_Door* pDoor)
+{
+    const int state = pDoor->mState;
+    if (state == car_door_state::open_1)
+    {
+        return 1.0f;
+    }
+    if (state == car_door_state::opening_2)
+    {
+        // AnimateOpening advances the frame when mFrameDelay reaches 0 and sets it back to 2: frame f is held at
+        // delays 2, 1, 0, so the arc inside that frame is (2 - delay) / 3 of a frame.
+        const int delay = pDoor->mFrameDelay < 0 ? 0 : (pDoor->mFrameDelay > 2 ? 2 : pDoor->mFrameDelay);
+        const float open = (static_cast<float>(pDoor->mAnimationFrame) - 1.0f +
+                            static_cast<float>(2 - delay) / 3.0f) / 4.0f;
+        return open < 0.0f ? 0.0f : (open > 1.0f ? 1.0f : open);
+    }
+    if (state == car_door_state::closing_3)
+    {
+        // AnimateClosing drops one frame per tick: the panel is that many quarters of the arc out.
+        const float frame = static_cast<float>(pDoor->mAnimationFrame) / 4.0f;
+        return frame < 0.0f ? 0.0f : (frame > 1.0f ? 1.0f : frame);
+    }
+    if (state == car_door_state::about_to_close_4 || state == car_door_state::close_requested_5)
+    {
+        // The door is still open while the game waits out its two ticks before closing: the old reading fell
+        // through to 0 here and the panel snapped shut two ticks before its own animation started.
+        return 1.0f;
+    }
+    return 0.0f;
+}
+
 void ReadCarDoors(Car* pCar, float doors[4])
 {
+    float target[4] = {0.0f, 0.0f, 0.0f, 0.0f};
     for (int d = 0; d < 4; d++)
     {
-        doors[d] = 0.0f;
         const Car_Door* pDoor = pCar->GetDoor(static_cast<u8>(d));
-        if (!pDoor)
+        target[d] = pDoor ? CarDoorTarget(pDoor) : 0.0f;
+    }
+    CarDoorSlot* pSlot = nullptr;
+    int freeSlot = -1;
+    for (int i = 0; i < 64; i++)
+    {
+        if (sCarDoor[i].mKey == pCar)
         {
-            continue;
+            pSlot = &sCarDoor[i];
+            break;
         }
-        const int state = pDoor->mState;
-        if (state == car_door_state::open_1)
+        if (freeSlot < 0 && (sCarDoor[i].mKey == nullptr || sFrameCounter - sCarDoor[i].mLastFrame > 120))
         {
-            doors[d] = 1.0f;
+            freeSlot = i;
         }
-        else if (state == car_door_state::opening_2 || state == car_door_state::closing_3)
+    }
+    if (!pSlot)
+    {
+        pSlot = &sCarDoor[freeSlot >= 0 ? freeSlot : (sFrameCounter % 64)];
+        pSlot->mKey = pCar;
+        for (int d = 0; d < 4; d++)
         {
-            const float frame = static_cast<float>(pDoor->mAnimationFrame) / 4.0f;
-            doors[d] = frame < 0.0f ? 0.0f : (frame > 1.0f ? 1.0f : frame);
+            pSlot->mOpen[d] = target[d];
         }
+        pSlot->mLastFrame = sFrameCounter;
+    }
+    else if (pSlot->mLastFrame != sFrameCounter)
+    {
+        // The swing is eased over the rendered frames: 60 ms is fast enough that the door still trails the game's
+        // own frames by well under one of them at walking pace, slow enough that a frame step changes the panel's
+        // speed and not its position. A car that was not drawn for a few frames catches up in one go. The 3D view
+        // and the top-down shadow pass both read the doors of a car in the same frame: only the first eases.
+        int frames = sFrameCounter - pSlot->mLastFrame;
+        if (frames < 1 || frames > 8)
+        {
+            frames = 1;
+        }
+        const float k = 1.0f - expf(-sWalkDt * static_cast<float>(frames) / 0.06f);
+        for (int d = 0; d < 4; d++)
+        {
+            pSlot->mOpen[d] += (target[d] - pSlot->mOpen[d]) * k;
+        }
+        pSlot->mLastFrame = sFrameCounter;
+    }
+    for (int d = 0; d < 4; d++)
+    {
+        const float open = pSlot->mOpen[d];
+        doors[d] = open < 0.0f ? 0.0f : (open > 1.0f ? 1.0f : open);
     }
 }
 

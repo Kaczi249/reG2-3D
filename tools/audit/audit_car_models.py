@@ -14,6 +14,7 @@ Usage:
 """
 
 import os
+import re
 import sys
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import _toolpaths  # noqa: F401  (tools/atlas, tools/cars, tools/models, tools/audit on sys.path)
@@ -227,6 +228,68 @@ def symmetry(parts, tol=0.006):
     return unmatched, len(P), by
 
 
+# ---- door panels against their own glass (audit --doors) ----
+# A door is a painted panel (`car_paint_door_<n>`) with its window hung on the same door (`car_glass_door_<n>`), and
+# the renderer swings both about one hinge read from the meshes' bounds. So the glass has to lie inside the panel's
+# own span along the car and start at the panel's top: a pane that reaches past the panel's front edge moves that
+# hinge forward (the panel then swings about a point ahead of its own edge and a gap opens at the front), and a
+# window that sits on the body over a doorway (body glass, not door glass) stays behind when the door opens.
+DOOR_BODY_GLASS_TOL = 3          # body-glass faces on the flank inside a doorway before it is reported
+DOOR_TOP_TOL = 0.006             # glass may start this far below the panel's top edge
+
+
+def doors_report(parts):
+    """{door index: {overhang, top, body}} — the door glass against its panel, per door, in model units."""
+    out = {}
+    panels = {}
+    glass = {}
+    for name, (pos, idx) in parts.items():
+        if not len(idx):
+            continue
+        m = re.match(r"^car_(paint|glass)_door_(\d)$", name)
+        if m:
+            P = pos[np.unique(idx)]
+            (panels if m.group(1) == "paint" else glass)[int(m.group(2))] = P
+    body = []
+    if "car_glass" in parts and len(parts["car_glass"][1]):
+        gp, gi = parts["car_glass"]
+        G = gp[gi]
+        nrm = np.cross(G[:, 1] - G[:, 0], G[:, 2] - G[:, 0])
+        ln = np.linalg.norm(nrm, axis=1)
+        ln[ln == 0] = 1.0
+        body = (G, nrm / ln[:, None], G.mean(1))
+    for d, P in sorted(panels.items()):
+        z0, z1 = float(P[:, 2].min()), float(P[:, 2].max())
+        # The panel's top edge is its own top line along z, not its highest vertex: a twisted loft quad at one end
+        # pokes a corner up to a couple of centimetres above the belt (the Fire Truck's door carries one face to
+        # 0.341 over a belt at 0.315) and the glass is laid on the belt, so the highest corner is not the edge.
+        top_by_z = {}
+        for v in P:
+            k = int(min(11, max(0, (float(v[2]) - z0) / max(1e-4, z1 - z0) * 12.0)))
+            top_by_z[k] = max(top_by_z.get(k, -1e9), float(v[1]))
+        y1 = min(top_by_z.values()) if top_by_z else float(P[:, 1].max())
+        half = max(abs(float(P[:, 0].min())), abs(float(P[:, 0].max())))
+        side = 1.0 if abs(P[:, 0].max()) >= abs(P[:, 0].min()) else -1.0
+        rec = {"overhang": 0.0, "front": 0.0, "rear": 0.0, "top": 0.0, "body": 0}
+        G = glass.get(d)
+        if G is not None:
+            front = float(G[:, 2].min()) - z0
+            rear = z1 - float(G[:, 2].max())
+            rec["front"], rec["rear"] = front, rear
+            rec["overhang"] = max(0.0, -front) + max(0.0, -rear)
+            rec["top"] = float(G[:, 1].min()) - y1
+        else:
+            rec["top"] = float("inf")
+        if body:
+            Gb, nb, Gm = body
+            if G is None:
+                sel = ((nb[:, 0] * side) > 0.7) & (Gm[:, 2] > z0 + 0.01) & (Gm[:, 2] < z1 - 0.01) & \
+                      (Gm[:, 1] > y1 - 0.02) & (Gm[:, 1] < y1 + 0.30) & (Gm[:, 0] * side > 0.5 * half)
+                rec["body"] = int(sel.sum())
+        out[d] = rec
+    return out
+
+
 def main():
     args = sys.argv[1:]
     only = None
@@ -276,6 +339,25 @@ def main():
                                                      ", ".join("%s %d" % (k, v) for k, v in top)))
         print("fleet: %d/%d unmatched (%.2f%%)" % (tot_unmatched, tot_verts,
                                                     100.0 * tot_unmatched / max(1, tot_verts)))
+        return
+    if "--doors" in args:
+        for path in files:
+            rep = doors_report(load_parts(path))
+            if not rep:
+                continue
+            bad = {d: r for d, r in rep.items() if r["overhang"] > 0.001 or r["body"] > DOOR_BODY_GLASS_TOL
+                   or r["top"] < -DOOR_TOP_TOL}
+            if not bad:
+                continue
+            bits = []
+            for d, r in sorted(bad.items()):
+                if r["overhang"] > 0.001:
+                    bits.append("door%d glass overhang front %+.4f rear %+.4f" % (d, r["front"], r["rear"]))
+                if r["top"] < -DOOR_TOP_TOL:
+                    bits.append("door%d glass %.3f below panel top" % (d, -r["top"]))
+                if r["body"] > DOOR_BODY_GLASS_TOL:
+                    bits.append("door%d %d body-glass faces in the doorway" % (d, r["body"]))
+            print("%-12s %s" % (os.path.basename(path), "; ".join(bits)))
         return
     if "--intersect" in args:
         total = {}

@@ -2331,6 +2331,27 @@ Three sources, none guessed:
 Model: `door_spans()` in `tools/models/blender/build_car.py` takes `z0/z1/hinge_z` from the measurement (without a measurement — the old estimate from
 `door_px`); `REAR_DOORS` (doors in the rear wall) get two leaves via `add_rear_doors()`.
 
+**How the door swings in 3D (turn 448).** `ReadCarDoors` in `Source/3D/frame3d.cpp` reads the game's own
+`Car_Door::mState`/`mAnimationFrame` and turns it into the open fraction the model shader uses (`uDoorAngle =
+fraction · side · 1.30 rad`, hinge from the mesh bounds). Two smoothings: while opening, `Car_Door::mFrameDelay`
+runs 2, 1, 0 between frame steps (the frame is held for three ticks), so the fraction inside the frame is
+`(frame − 1 + (2 − delay)/3) / 4` — twelfths of the arc instead of quarters; and every car's fraction is eased
+toward that target over the rendered frames (`1 − exp(−dt/0.06 s)`, one slot per `Car*`, recycled oldest-first like
+the slope tilt's; the 3D view and the top-down shadow pass both read the doors in one frame, so only the first eases).
+`close_requested_5`/`about_to_close_4` count as open (the panel used to snap shut two ticks before the game's own
+closing animation started).
+
+**Door glass must be the door's own (turn 448, `audit_car_models.py --doors`).** The renderer swings a door's paint
+panel and its glass about one hinge read from their bounds, so: (a) a cab-box door's glass pane is clamped to its
+own door's z span (the U-Jerk's pane reached 6 mm past the panel's front edge and 9 mm past the rear, moving the
+hinge ahead of the panel); (b) a one-box side pane that runs across a doorway is cut at the door's edges and the
+piece over the door becomes `car_glass_door_<n>` (the APC's slit window hung over its door and stayed behind when
+it opened); (c) `door_interior` takes `width_at(z, y)` — the loft's own wall at that height — so its walls lean in
+with the rounded flank instead of standing at the plan width near the sill (the Train's door interior cut its own
+door paint, car_059 72 → 0). The audit prints, per car, any door whose glass overhangs its panel, any door whose
+window is body glass over the doorway, and any door glass starting below the panel's top edge (the Schmidt's
+teardrop canopy is the one designed overlap: its glass is a layer on the dome over the door's paint).
+
 **Handles = doors (turn 198).** The spec carries `seats` (`passengers` from the game table + driver), and `add_door_handles`
 with `seats <= 3` places **one latch per side** — the game table splits one door of a two-seater car into two entries
 and a handle hung on each of them. The only such case is Schmidt (`doors 4`, `seats 2`): it had 4 handles

@@ -516,7 +516,7 @@ def interior_half(half, z0, z1):
     return max(0.02, half)
 
 
-def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None):
+def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None, width_at=None):
     """The dark cargo/cabin interior behind cut-out doors. The hull is closed and its backfaces are culled, so an
     open door would otherwise look straight through the vehicle; this shell sits inside the body and its outer walls
     are what is seen through the opening. `half_at(z)` is the body's own half width there (its plan with the
@@ -536,16 +536,28 @@ def door_interior(z0, z1, half, y0, y1, material=TRIM, half_at=None):
     steps = max(2, int(round((z1 - z0) / 0.08)) + 1)
     zs = [z0 + (z1 - z0) * k / float(steps) for k in range(steps + 1)]
     hs = [max(0.02, min(half, profile(z) * 0.97)) for z in zs]
+    # `width_at(z, y)`: the body's own wall at that height (the loft's surface). A vertical shell wall stands out
+    # of a rounded flank near the sill, where the section is narrower than its plan width — the Train's door
+    # interior cut its own door paint just above the floor (paint_door/trim, turn 447). With it the walls lean in
+    # with the flank: `hb` is the bottom width and `ht` the top, and the floor and ceiling take their own.
+    if width_at is not None:
+        hb_list = [max(0.02, min(half, width_at(z, y0) * 0.97)) for z in zs]
+        ht_list = [max(0.02, min(half, width_at(z, y1) * 0.97)) for z in zs]
+    else:
+        hb_list, ht_list = hs, hs
     for k in range(steps):
         za, zb = zs[k], zs[k + 1]
-        ha, hb = hs[k], hs[k + 1]
+        ba, bb = hb_list[k], hb_list[k + 1]
+        ta, tb = ht_list[k], ht_list[k + 1]
         for side in (-1.0, 1.0):
-            quad((side * ha, y0, za), (side * hb, y0, zb), (side * hb, y1, zb), (side * ha, y1, za),
+            quad((side * ba, y0, za), (side * bb, y0, zb), (side * tb, y1, zb), (side * ta, y1, za),
                  material, (side, 0.0, 0.0))
-        quad((-ha, y1, za), (ha, y1, za), (hb, y1, zb), (-hb, y1, zb), material, (0.0, 1.0, 0.0))
-        quad((-ha, y0, za), (ha, y0, za), (hb, y0, zb), (-hb, y0, zb), material, (0.0, -1.0, 0.0))
-    quad((-hs[0], y0, z0), (hs[0], y0, z0), (hs[0], y1, z0), (-hs[0], y1, z0), material, (0.0, 0.0, -1.0))
-    quad((-hs[-1], y0, z1), (hs[-1], y0, z1), (hs[-1], y1, z1), (-hs[-1], y1, z1), material, (0.0, 0.0, 1.0))
+        quad((-ta, y1, za), (ta, y1, za), (tb, y1, zb), (-tb, y1, zb), material, (0.0, 1.0, 0.0))
+        quad((-ba, y0, za), (ba, y0, za), (bb, y0, zb), (-bb, y0, zb), material, (0.0, -1.0, 0.0))
+    quad((-hb_list[0], y0, z0), (hb_list[0], y0, z0), (ht_list[0], y1, z0), (-ht_list[0], y1, z0), material,
+         (0.0, 0.0, -1.0))
+    quad((-hb_list[-1], y0, z1), (hb_list[-1], y0, z1), (ht_list[-1], y1, z1), (-ht_list[-1], y1, z1), material,
+         (0.0, 0.0, 1.0))
 
 
 def with_stations(stations, extra_z):
@@ -5962,16 +5974,26 @@ def build_onebox(bus_style=True):
                 z0, z1 = -length * 0.5 + t0 * length, -length * 0.5 + t1 * length
                 if z1 - z0 < length * 0.02:
                     continue
-                margin, radius = window_frame(z0, z1)
-                mid_z = (z0 + z1) * 0.5
-                owner = None
-                for span in DOORS:
-                    if span.get("side") and not span.get("rear") and span["side"] * side > 0.0 \
-                            and span["z0"] - 1e-6 <= mid_z <= span["z1"] + 1e-6:
-                        owner = span
-                        break
-                add_side_glass_panel(box_used or stations, box_section_of, z0, z1, band_lo, band_hi, margin, radius, side,
-                                     DOOR_GLASS_FIRST + owner["index"] if owner is not None else GLASS)
+                # A pane that runs across a doorway is cut at the door's own edges: the piece over the door is the
+                # door's glass and swings out with the panel, the rest stays on the body. Taking the pane's middle
+                # alone left a pane straddling a doorway on the body, so the APC's slit hung over its door and
+                # stayed behind when the door opened (turn 447).
+                cuts = sorted(set([z0, z1] + [e for span in DOORS if span.get("side") and not span.get("rear")
+                                              and span["side"] * side > 0.0 for e in (span["z0"], span["z1"])
+                                              if z0 + 1e-4 < e < z1 - 1e-4]))
+                for a, b in zip(cuts, cuts[1:]):
+                    if b - a < length * 0.02:
+                        continue
+                    margin, radius = window_frame(a, b)
+                    mid_z = (a + b) * 0.5
+                    owner = None
+                    for span in DOORS:
+                        if span.get("side") and not span.get("rear") and span["side"] * side > 0.0 \
+                                and span["z0"] - 1e-6 <= mid_z <= span["z1"] + 1e-6:
+                            owner = span
+                            break
+                    add_side_glass_panel(box_used or stations, box_section_of, a, b, band_lo, band_hi, margin,
+                                         radius, side, DOOR_GLASS_FIRST + owner["index"] if owner is not None else GLASS)
         if cab_rake > 0.0:
             add_screen_glass_panel(box_used or stations, box_section_of, -length * 0.5 + ws_t0 * length,
                                    -length * 0.5 + ws_t1 * length,
@@ -6070,7 +6092,8 @@ def build_onebox(bus_style=True):
         door_interior(sz0, sz1, max(0.02, max(half_width_at((sz0 + sz1) * 0.5), half_width_at(0.0)) *
                                      TUB_NARROW * 0.84),
                       base + (car_height - base) * 0.06, cab_int_top,
-                      half_at=lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z))
+                      half_at=lambda z: half_width_at(z) * TUB_NARROW * rear_taper(z),
+                      width_at=(lambda z, y: loft_surface_half(box_used, box_sections, z, y)) if box_used else None)
     rear_span = rear_door_span()
     if rear_span is not None:
         depth = max(0.05, length * 0.12)
@@ -6396,7 +6419,11 @@ def build_cabbox():
             cuts.append(clamp(edge, win_z0 + length * 0.02, win_z1 - length * 0.02))
         cuts.append(win_z1)
         for k in range(len(cuts) - 1):
-            z0, z1 = cuts[k], cuts[k + 1]
+            # The pane keeps inside its own door's span: the glass reached past the painted panel's front and rear
+            # edges (the U-Jerk Truck's pane ran 6 mm past the front and 9 mm past the rear), and with the door's
+            # hinge taken from the furthest-forward of its meshes the panel then swung about a glass edge (turn 447).
+            z0 = max(cuts[k], owned[k]["z0"])
+            z1 = min(cuts[k + 1], owned[k]["z1"])
             if z1 - z0 < length * 0.02:
                 continue
             margin = min(max(0.008, (z1 - z0) * 0.08), side_band * 0.22)
@@ -6582,7 +6609,8 @@ def build_cabbox():
                                   if cab_start <= z <= cab_end) * TUB_NARROW * 0.82)
         cab_int_top = min(cab_belt + (cab_win_top - cab_belt) * 0.6,
                           min(cab_top_at(lerp(sz0, sz1, k / 6.0)) for k in range(7)) - 0.020)
-        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, half_at=cab_half_at)
+        door_interior(sz0, sz1, cab_inner, base + 0.02, cab_int_top, half_at=cab_half_at,
+                      width_at=lambda z, y: loft_surface_half(cab_used, cab_sections, z, y))
 
     if kind == "pickup":
         # The bed's sides, headboard and tailgate, standing on the lowered cargo box (its lid is the floor now), so

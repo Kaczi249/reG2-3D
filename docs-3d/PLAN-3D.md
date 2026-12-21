@@ -737,3 +737,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   twist so the gun is upright (cant 63° → 12–16°) and level (1.5°) with the left palm on the fore-end, a skewed
   stride, a lagging arm swing, the pelvis/spine roll a quarter cycle right and a lateral swing, standing bodies
   breathing on an idle clock, and the aim / guard / punch eased per body (`PedAnimState`, `MatBlend`).
+- 448: doors — `ReadCarDoors` sub-frame progress (mFrameDelay) + per-car easing + the pre-closing states open;
+  `--doors` audit (panel vs its glass); cab-box door glass clamped to the door, one-box panes cut at door edges,
+  `door_interior(width_at=…)` leaning with the flank; fleet 1 040 → 939 (car_059 72 → 0).
+
