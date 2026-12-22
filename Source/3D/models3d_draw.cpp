@@ -167,6 +167,10 @@ struct SpriteTex
     int mScale;
     int mSourceW, mSourceH;
     std::vector<unsigned int> mSource;
+    // The lacquer copy AnalyzeCarSpritePaint writes (flat paint, smoothed shade, sheen): only the 3D car models and
+    // their sheet read it. mSource stays the game's own pixels, which the top-down cards' crisp texture
+    // (SpriteTextureCrisp) uploads — the 2D picture is never the lacquer.
+    std::vector<unsigned int> mPaintSource;
     std::vector<unsigned int> mRimSource;
     int mRimW;
     std::vector<unsigned int> mEndSource;
@@ -4811,6 +4815,13 @@ static bool CarSheetOn()
 // Uploads one sprite's plan, rim and end textures from its stored original pixels at `scale` times the art's own
 // resolution (1 = the game's own pixels as they are). Called for the first upload and again whenever a car's
 // texture is resampled on the fly; the previous GL names are deleted first so the sprite slot stays one entry.
+// The sprite's pixels for the 3D car's surfaces: the lacquer copy when AnalyzeCarSpritePaint built one, the raw
+// art otherwise. The top-down cards never come through here — they upload mSource itself (SpriteTextureCrisp).
+static const std::vector<unsigned int>& SpritePaintPixels(const SpriteTex& entry)
+{
+    return entry.mPaintDone && !entry.mPaintSource.empty() ? entry.mPaintSource : entry.mSource;
+}
+
 static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale)
 {
     if (!pEntry || pEntry->mSource.empty())
@@ -4872,7 +4883,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     // 2D <-> 3D dissolve, the flame stream and the depth pass's sprite cards all show this picture, and the lacquer
     // blur (BlurPaintTexture) belongs to the 3D models' paint, where the car sheet carries it (UploadCarSheet) —
     // blurring the sprite itself dulled and greyed every billboard against the classic 2D frame.
-    upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
+    upload(SpritePaintPixels(*pEntry), pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
     // The sheet replaces only the car's plan, rim, end and class maps: the sprite's own texture (mId) is what the
     // billboard pass, the flame stream and the depth pass's sprite cards sample, so it is still uploaded here.
     if (CarSheetOn())
@@ -5017,26 +5028,31 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
         {
             pExisting->mPaintDone = true;
             pExisting->mSheetStale = true;
+            pExisting->mPaintSource = pExisting->mSource;
             float paint[3];
             CarPartColours parts;
-            if (AnalyzeCarSpritePaint(pExisting->mSource, pExisting->mSourceW, pExisting->mSourceH, paint,
+            if (AnalyzeCarSpritePaint(pExisting->mPaintSource, pExisting->mSourceW, pExisting->mSourceH, paint,
                                       &pExisting->mClassSource, pExisting->mRoofColour, &parts))
             {
                 memcpy(pExisting->mPaintColour, paint, sizeof(paint));
                 memcpy(pExisting->mPartColour, parts.mColour, sizeof(pExisting->mPartColour));
                 memcpy(pExisting->mPartHas, parts.mHas, sizeof(pExisting->mPartHas));
                 int rimW = 0, rimColumns = 0;
-                pExisting->mRimSource = BuildRimStrip(pExisting->mSource.data(), pExisting->mSourceW,
+                pExisting->mRimSource = BuildRimStrip(pExisting->mPaintSource.data(), pExisting->mSourceW,
                                                       pExisting->mSourceH, &rimW, &rimColumns);
                 pExisting->mRimW = rimW;
                 pExisting->mRimColumns = rimColumns;
                 int endH = 0, endRear = 0, endFront = 0;
-                pExisting->mEndSource = BuildEndStrip(pExisting->mSource.data(), pExisting->mSourceW,
+                pExisting->mEndSource = BuildEndStrip(pExisting->mPaintSource.data(), pExisting->mSourceW,
                                                        pExisting->mSourceH, &endH, &endRear, &endFront);
                 pExisting->mEndH = endH;
                 pExisting->mEndRear = endRear;
                 pExisting->mEndFront = endFront;
                 pExisting->mNeedsUpload = true;
+            }
+            else
+            {
+                pExisting->mPaintSource.clear();
             }
         }
         return pExisting;
@@ -5106,15 +5122,20 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     entry.mSheetPlanW = entry.mSheetPlanH = entry.mSheetTop = 0.0f;
     if (carPaint)
     {
+        entry.mPaintSource = entry.mSource;
         float paint[3];
         CarPartColours parts;
-        if (AnalyzeCarSpritePaint(entry.mSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
+        if (AnalyzeCarSpritePaint(entry.mPaintSource, entry.mSourceW, entry.mSourceH, paint, &entry.mClassSource,
                                   entry.mRoofColour, &parts))
         {
             memcpy(entry.mPaintColour, paint, sizeof(paint));
             memcpy(entry.mPartColour, parts.mColour, sizeof(entry.mPartColour));
             memcpy(entry.mPartHas, parts.mHas, sizeof(entry.mPartHas));
             entry.mPaintDone = true;
+        }
+        else
+        {
+            entry.mPaintSource.clear();
         }
     }
     // The sprite's own opaque rectangle, from its pixels: the art sits inside the canvas with a margin, and the
@@ -5157,15 +5178,17 @@ static SpriteTex* EnsureSpriteEntry(const void* pKey, bool carPaint)
     entry.mRimColumns = 0;
     entry.mEndRear = 0;
     entry.mEndFront = 0;
+    const std::vector<unsigned int>& bandPixels =
+        entry.mPaintDone && !entry.mPaintSource.empty() ? entry.mPaintSource : entry.mSource;
     {
         int rimW = 0, rimColumns = 0;
-        entry.mRimSource = BuildRimStrip(entry.mSource.data(), entry.mSourceW, entry.mSourceH, &rimW, &rimColumns);
+        entry.mRimSource = BuildRimStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &rimW, &rimColumns);
         entry.mRimW = rimW;
         entry.mRimColumns = rimColumns;
     }
     {
         int endH = 0, endRear = 0, endFront = 0;
-        entry.mEndSource = BuildEndStrip(entry.mSource.data(), entry.mSourceW, entry.mSourceH, &endH, &endRear,
+        entry.mEndSource = BuildEndStrip(bandPixels.data(), entry.mSourceW, entry.mSourceH, &endH, &endRear,
                                         &endFront);
         entry.mEndH = endH;
         entry.mEndRear = endRear;
@@ -5463,8 +5486,9 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const unsigned int paint = SheetPack(paintRgb);
     std::vector<unsigned int> out(static_cast<size_t>(w) * static_cast<size_t>(h), paint);
 
+    const std::vector<unsigned int>& art = SpritePaintPixels(e);
     std::vector<unsigned int> scaled;
-    UpscaleLanczos(&e.mSource[0], e.mSourceW, e.mSourceH, scaleUsed, &scaled);
+    UpscaleLanczos(&art[0], e.mSourceW, e.mSourceH, scaleUsed, &scaled);
     const std::vector<unsigned int> sharp = scaled;
     BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
                      PaintBlurSigma() * static_cast<float>(scaleUsed));
@@ -5683,7 +5707,7 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         for (int r = 0; r < e.mSourceH; r++)
         {
             const unsigned int p =
-                e.mSource[static_cast<size_t>(r) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(c)];
+                art[static_cast<size_t>(r) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(c)];
             if (((p >> 24) & 0xFFu) != 0u)
             {
                 if (r < top)

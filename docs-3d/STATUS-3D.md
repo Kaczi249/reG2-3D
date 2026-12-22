@@ -19665,3 +19665,27 @@ Checked again before removing it:
 
 Nothing to fix, so the note and its `PLAN-3D.md` item are removed (no code, model, shader or asset was ever touched
 by that commit).
+
+## Turn 569 — top-down vehicle sprites are the original art again (not the lacquer copy)
+
+The user: why are vehicle sprites in the top-down view smeared? They are used for lacquering, but in top-down the
+original sprite is wanted, not the one turned into lacquer.
+
+- **Where the lacquer got into the top-down card.** `AnalyzeCarSpritePaint` (`Source/3D/models3d_draw.cpp`) rewrites
+  the pixel buffer it is handed in place: every paint-class pixel is replaced by the flat paint base × a Gaussian
+  2.2-blurred shade field (plus a sheen). The car-paint path (`EnsureSpriteEntry(key, true)`, called by
+  `CarPartSamples`/`CarPaintSample`/`CarSheetTexture`) ran that on `SpriteTex::mSource`. In the top-down 3D view
+  `HideSprite`'s `shadowModel` branch sits before the early return and still calls `ReadCarLook(pSpriteTexture,
+  colours)` → `CarPartSamples` → `EnsureSpriteEntry(key, true)`; the billboard card added for the same sprite is
+  drawn with `SpriteTextureCrisp`, which uploads `mSource`. So the entry was already the lacquered, blurred copy
+  when the crisp card texture was built — the hard 2D texels were there, but their pixels were the lacquer's.
+- **Fix — the original pixels are never touched.** New `SpriteTex::mPaintSource`: `AnalyzeCarSpritePaint` reads and
+  writes that copy only, `mSource` stays the game's own pixels. New helper `SpritePaintPixels()` returns
+  `mPaintSource` when the analyser built one and `mSource` otherwise; `UploadSpriteTextures` (`mId`), `BuildCarSheet`
+  (`UpscaleLanczos` and the end-band scan) and the rim/end strips built in `EnsureSpriteEntry` use it, so the 3D car
+  models and their sheet keep exactly the lacquer they had. `SpriteTextureCrisp` still uploads `mSource` — now the
+  untouched art — for the top-down cards.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean. Hidden GL top-down 3D (`/tmp/reg2_t569`, wil, camera
+  `topdown on 12` at 159.5 149.5, hour 13, 2560×1440): the four traffic car cards (police car, red car, blue car,
+  taxi) draw the art's own hard pixels — the taxi's hot-dog sign, the police car's light bar and the lamps are the
+  originals, no smooth lacquer panel. The car-sheet path (3D models) still reads `mPaintSource`.

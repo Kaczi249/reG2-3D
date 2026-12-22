@@ -2200,6 +2200,13 @@ same silhouette the 3D view casts:
 - The cards sample the art at its own resolution: `SpriteTextureCrisp` (`SpriteTex::mCrispId`, GL_NEAREST, no mips,
   `PortVkModels::kNearest`) instead of the 4× Lanczos upscale the 3D surfaces use; `planTiers` skips `mShadowOnly`
   instances (no car-sheet uploads for a pass that does not draw the model).
+  **Turn 569: that texture is the sprite's original pixels — never the lacquer.** `AnalyzeCarSpritePaint` writes
+  its flat-paint/lacquered-shade copy into `SpriteTex::mPaintSource`; `mSource` stays the game's own pixels, and
+  `SpriteTextureCrisp` uploads `mSource`. The 3D car models and their sheet read `SpritePaintPixels()` (the
+  `mPaintSource` copy when the analyser built one), so the top-down cards cannot see a sprite that `ReadCarLook` /
+  `CarPartSamples` asked for as a car paint source first. (The GL top-down frame's post pass — its motion blur
+  smeared the cards because the top-down camera follows the player — is skipped in top-down; see the post-pass note.)
+
 - A card lying under its own shadow-only model (turn 510) queries the shadow maps at the model's roof:
   `Instance::mSunLift` / `SetLastSunLift`, set in `HideSprite`'s `shadowModel` block to
   `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent), GL

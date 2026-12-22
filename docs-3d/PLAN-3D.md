@@ -1283,3 +1283,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 567: the turn-565 note about the bil church's stained-glass windows retracted — it was docs only; `bil.gmp` has
   tile 388 on the faces of (42,101), (42,102), (46,101), (46,102) levels 3-4 with rotation modes 0/1/4/5, but the
   top-down 3D view in a running game draws them as whole round windows (no un-rotated quarter pieces reproduced).
+- 569: top-down vehicle cards no longer show the lacquer: `AnalyzeCarSpritePaint` writes `SpriteTex::mPaintSource`
+  (the 3D car models + sheet read it through `SpritePaintPixels`), `mSource` stays the original pixels that
+  `SpriteTextureCrisp` uploads for the top-down cards.
