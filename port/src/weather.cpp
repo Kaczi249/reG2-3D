@@ -45,10 +45,13 @@ namespace
 // The weather simulation: one continuous state — how much sun gets through, the ambient, the 3D haze, the 2D fog
 // wisps, cloud cover, rain, thunderstorm and the two sky colours — that wanders through logical stages. A stage is
 // a complete, consistent picture (clear sun and blue sky, overcast without rain, rain under full cloud, a storm),
-// the stage graph only joins neighbours (clear -> partly cloudy -> overcast -> light rain -> rain -> storm and back;
-// fog forms from a calm sky at night or dawn and lifts again), and every change blends the whole vector from the
-// old stage to the new one over tens of seconds. The weather is therefore always one thing: the sun never shines
-// through rain, rain arrives only after the sky has clouded over, and thunder only in a storm.
+// the stage graph only joins neighbours (clear -> partly cloudy -> overcast -> drizzle -> light rain -> rain -> storm
+// and back; fog forms from a calm sky at night or dawn and lifts again), and every change blends the whole vector
+// from the old stage to the new one over tens of seconds. The weather is therefore always one thing: the sun never
+// shines through rain, rain arrives only after the sky has clouded over, and thunder only in a storm. Rain comes in
+// intensities from a fine drizzle (a few faint, short streaks, hardly any splash) through light rain and rain up to
+// a driving storm (dense, long, wind-slanted streaks, big splashes), and every wet visit draws its own intensity
+// inside its stage's range.
 // -------------------------------------------------------------------------------------------------------------------
 const f32 kMaxDensity = 3.0f; // the 2D fog wisps' density, 0 none .. 3 thick
 
@@ -57,6 +60,7 @@ enum Stage
     kClear,
     kPartlyCloudy,
     kOvercast,
+    kDrizzle,
     kLightRain,
     kRain,
     kStorm,
@@ -64,7 +68,8 @@ enum Stage
     kStageCount
 };
 
-const char* const kStageNames[kStageCount] = {"clear", "partly cloudy", "overcast", "light rain", "rain", "storm", "fog"};
+const char* const kStageNames[kStageCount] = {"clear", "partly cloudy", "overcast", "drizzle", "light rain", "rain", "storm",
+                                              "fog"};
 
 struct WeatherVec
 {
@@ -86,11 +91,14 @@ struct StageDef
 };
 
 // The stages, each a complete and consistent weather picture. The Fog stage's density is picked per visit
-// (0.9..2.6) and its 3D haze follows that thickness, so one fog is a thin mist and the next a thick bank.
+// (0.9..2.6) and its 3D haze follows that thickness, so one fog is a thin mist and the next a thick bank; the rain
+// stages draw their own mRain per visit too (StageVec), so the wet stages cover the whole scale from drizzle to a
+// storm. The mRain column here is the stage's midpoint (what REG2_3D_WET=<stage> shows).
 const StageDef kStages[kStageCount] = {
     {{1.00f, 1.00f, 0.0024f, 0.0f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}, 90.0f, 300.0f},
     {{0.85f, 0.94f, 0.0030f, 0.0f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}}, 60.0f, 240.0f},
     {{0.45f, 0.80f, 0.0060f, 0.0f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}, 60.0f, 240.0f},
+    {{0.36f, 0.76f, 0.0066f, 0.0f, 0.93f, 0.15f, 0.00f, {0.45f, 0.48f, 0.53f}, {0.57f, 0.60f, 0.65f}}, 60.0f, 180.0f},
     {{0.30f, 0.72f, 0.0072f, 0.0f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}}, 40.0f, 120.0f},
     {{0.20f, 0.60f, 0.0100f, 0.0f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}, 40.0f, 150.0f},
     {{0.12f, 0.52f, 0.0140f, 0.0f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}}, 35.0f, 100.0f},
@@ -236,13 +244,22 @@ s32 PickNext(s32 from)
             c[n++] = {kFog, 0.15f * fog};
             break;
         case kOvercast:
-            c[n++] = {kPartlyCloudy, 0.30f};
-            c[n++] = {kLightRain, 0.42f};
-            c[n++] = {kFog, 0.28f * fog};
+            c[n++] = {kPartlyCloudy, 0.28f};
+            c[n++] = {kDrizzle, 0.30f};
+            c[n++] = {kLightRain, 0.30f};
+            c[n++] = {kFog, 0.26f * fog};
+            break;
+        case kDrizzle:
+            // A drizzle either settles back into cloud or builds into a real rain; the more tired the wet spell is,
+            // the more it gives up and clears.
+            c[n++] = {kOvercast, 0.46f + 0.30f * tired};
+            c[n++] = {kLightRain, 0.42f * (1.0f - 0.55f * tired)};
+            c[n++] = {kFog, 0.10f * fog};
             break;
         case kLightRain:
-            c[n++] = {kOvercast, 0.32f + 0.30f * tired};
-            c[n++] = {kRain, 0.50f * (1.0f - 0.45f * tired)};
+            c[n++] = {kDrizzle, 0.22f};
+            c[n++] = {kOvercast, 0.30f + 0.30f * tired};
+            c[n++] = {kRain, 0.46f * (1.0f - 0.45f * tired)};
             c[n++] = {kStorm, 0.18f * storm * (1.0f - 0.60f * tired)};
             break;
         case kRain:
@@ -293,7 +310,9 @@ f32 StageHold(s32 stage)
     return kStages[stage].mDurLo + (kStages[stage].mDurHi - kStages[stage].mDurLo) * Rnd();
 }
 
-// The target vector of a stage: the Fog stage's density is drawn afresh for each visit.
+// The target vector of a stage: the Fog stage's density is drawn afresh for each visit, and so is the rain
+// intensity of the wet stages — one visit is a thin drizzle, the next a downpour, and a storm draws between a
+// steady heavy rain and a full squall. The sky colours follow the intensity a little so the downpour is darker.
 WeatherVec StageVec(s32 stage)
 {
     WeatherVec v = kStages[stage].mVec;
@@ -302,6 +321,40 @@ WeatherVec StageVec(s32 stage)
         const f32 peak = 0.9f + 1.7f * Rnd(); // LIGHT .. THICK
         v.mFog = peak;
         v.mFog3D = 0.0100f + 0.0042f * peak;
+    }
+    else if (stage == kDrizzle || stage == kLightRain || stage == kRain || stage == kStorm)
+    {
+        f32 lo = 0.0f, hi = 0.0f;
+        switch (stage)
+        {
+            case kDrizzle:
+                lo = 0.09f;
+                hi = 0.22f;
+                break;
+            case kLightRain:
+                lo = 0.24f;
+                hi = 0.44f;
+                break;
+            case kRain:
+                lo = 0.56f;
+                hi = 0.84f;
+                break;
+            default: // kStorm
+                lo = 0.86f;
+                hi = 1.00f;
+                break;
+        }
+        v.mRain = lo + (hi - lo) * Rnd();
+        if (stage == kStorm)
+        {
+            v.mStorm = 0.80f + 0.20f * Rnd(); // a weaker storm still throws a bolt, a full one throws more
+            v.mSun = 0.12f - 0.04f * (v.mRain - 0.86f) / 0.14f;
+        }
+        else
+        {
+            v.mSun *= 1.0f - 0.22f * (v.mRain - lo) / (hi - lo);
+            v.mCloud = fminf(1.0f, v.mCloud + 0.05f * (v.mRain - lo) / (hi - lo));
+        }
     }
     return v;
 }
@@ -327,7 +380,7 @@ void BeginChange(s32 to)
 void TickWeather(f32 dt, bool on)
 {
     sClock += dt;
-    if (sNow.mRain > 0.15f)
+    if (sNow.mRain > 0.05f)
     {
         sWetClock += dt;
     }
@@ -411,6 +464,11 @@ WeatherVec Current()
     {
         v.mFog = ClampF(v.mFog * (1.0f + 0.16f * sinf(sClock * 0.053f)), 0.0f, kMaxDensity);
     }
+    if (v.mRain > 0.01f)
+    {
+        // the rain eases and gathers again while a stage holds (a shower comes in waves)
+        v.mRain = ClampF(v.mRain * (1.0f + 0.10f * sinf(sClock * 0.041f + 1.1f)), 0.0f, 1.0f);
+    }
     return v;
 }
 
@@ -454,6 +512,14 @@ WeatherVec EffectiveVec()
             else if (strcmp(pWet, "rain") == 0)
             {
                 v = kStages[kRain].mVec;
+            }
+            else if (strcmp(pWet, "light") == 0 || strcmp(pWet, "light rain") == 0)
+            {
+                v = kStages[kLightRain].mVec;
+            }
+            else if (strcmp(pWet, "drizzle") == 0)
+            {
+                v = kStages[kDrizzle].mVec;
             }
             else
             {
@@ -944,7 +1010,8 @@ f32 EffectiveRain()
 void UpdateWeatherAudio()
 {
     const f32 rain = EffectiveRain();
-    const s32 vol = rain > 0.01f ? static_cast<s32>(ClampF(rain * 105.0f, 12.0f, 115.0f)) : 0;
+    // A fine drizzle is barely a hiss, a storm a full roar: the volume grows a little faster than the rain itself.
+    const s32 vol = rain > 0.01f ? static_cast<s32>(ClampF(powf(ClampF(rain, 0.0f, 1.0f), 0.9f) * 112.0f, 6.0f, 118.0f)) : 0;
     port_WeatherLoop("rain_loop.wav", vol);
     f32 strength = 0.0f;
     s32 variant = 0;
@@ -986,12 +1053,13 @@ f32 DropRnd()
     return static_cast<f32>(sDropRng >> 8) / 16777216.0f;
 }
 
-// The wind the rain falls in: a slow breeze that turns and strengthens now and then. One vector for the drops'
-// drift and their slant on screen, so the streaks always lean the way the drops travel.
-void Wind(f32* pX, f32* pY)
+// The wind the rain falls in: a slow breeze that turns and strengthens now and then, and blows harder the heavier
+// the rain is — a drizzle falls nearly straight down, a storm drives the drops across the street. One vector for
+// the drops' drift and their slant on screen, so the streaks always lean the way the drops travel.
+void Wind(f32* pX, f32* pY, f32 rain)
 {
     const f32 t = sClock;
-    const f32 strength = 1.0f + 0.30f * sinf(t * 0.031f) + 0.18f * sinf(t * 0.077f + 1.3f);
+    const f32 strength = (1.0f + 0.30f * sinf(t * 0.031f) + 0.18f * sinf(t * 0.077f + 1.3f)) * (0.30f + 1.00f * rain);
     const f32 turn = 0.42f * sinf(t * 0.019f + 0.7f);
     const f32 c = cosf(turn), sn = sinf(turn);
     *pX = (2.2f * c - 0.7f * sn) * strength;
@@ -1009,7 +1077,8 @@ struct Splash
 Splash sSplashes[kMaxSplashes];
 s32 sNumSplashes;
 
-void SpawnSplash(f32 x, f32 y, f32 z)
+// A ring is a raindrop's splash, so it stays small: a drizzle's is a pinprick ripple, a storm's a little wider.
+void SpawnSplash(f32 x, f32 y, f32 z, f32 rain)
 {
     if (sNumSplashes >= kMaxSplashes)
     {
@@ -1020,18 +1089,19 @@ void SpawnSplash(f32 x, f32 y, f32 z)
     s.mY = y;
     s.mZ = z;
     s.mAge = 0.0f;
-    s.mLife = 0.26f + 0.14f * DropRnd();
-    s.mSize = 0.34f + 0.26f * DropRnd();
+    s.mLife = 0.22f + 0.12f * DropRnd();
+    s.mSize = (0.12f + 0.09f * DropRnd()) * (0.75f + 0.35f * rain);
 }
 
-void SpawnDrop(Drop& d, f32 cx, f32 cy, f32 ground, bool anywhere)
+// The drops follow the rain's intensity: a drizzle is fine, slow and short, a storm a long fast streak.
+void SpawnDrop(Drop& d, f32 cx, f32 cy, f32 ground, bool anywhere, f32 rain)
 {
     d.mX = cx + (DropRnd() * 2.0f - 1.0f) * kDropHalf;
     d.mY = cy + (DropRnd() * 2.0f - 1.0f) * kDropHalf;
     d.mZ = ground + (anywhere ? DropRnd() : 0.78f + 0.22f * DropRnd()) * kDropTop;
-    d.mSpeed = 18.0f + 10.0f * DropRnd();
-    d.mLen = 0.75f + 0.75f * DropRnd();
-    d.mWidth = 0.055f + 0.035f * DropRnd();
+    d.mSpeed = 13.0f + 9.0f * rain + 8.0f * DropRnd();
+    d.mLen = (0.62f + 0.72f * rain) * (0.70f + 0.60f * DropRnd());
+    d.mWidth = (0.040f + 0.045f * rain) * (0.80f + 0.50f * DropRnd());
 }
 
 void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
@@ -1074,9 +1144,9 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
             continue;
         }
         const f32 u = s.mAge / s.mLife;
-        const f32 size = s.mSize * (0.55f + 1.45f * u);
+        const f32 size = s.mSize * (0.50f + 1.10f * u);
         const f32 fade = (1.0f - u) * (1.0f - u);
-        const f32 a = fade * (0.35f + 0.50f * rain);
+        const f32 a = fade * (0.28f + 0.52f * rain);
         const f32 sc[4] = {0.62f * bright, 0.72f * bright, 0.94f * bright, a};
         PortModels3DDraw::AddEffect(9, s.mX, s.mY, s.mZ, size, size, 0.0f, sc, true, true);
         i++;
@@ -1086,17 +1156,18 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
         return;
     }
     const f32 cx = pFocus[0] + pFwd[0] * 5.0f, cy = pFocus[1] + pFwd[1] * 5.0f;
-    const s32 want = static_cast<s32>(static_cast<f32>(kMaxDrops) * ClampF(rain, 0.0f, 1.0f));
+    // Finer drops than the falloff of the count: a drizzle still has many small streaks, a storm the full set.
+    const s32 want = static_cast<s32>(static_cast<f32>(kMaxDrops) * powf(ClampF(rain, 0.0f, 1.0f), 0.62f));
     if (sNumDrops > want)
     {
         sNumDrops = want;
     }
     while (sNumDrops < want)
     {
-        SpawnDrop(sDrops[sNumDrops++], cx, cy, ground, true);
+        SpawnDrop(sDrops[sNumDrops++], cx, cy, ground, true, ClampF(rain, 0.0f, 1.0f));
     }
     f32 windX, windY;
-    Wind(&windX, &windY);
+    Wind(&windX, &windY, ClampF(rain, 0.0f, 1.0f));
     // Screen-space slant from the wind across the camera's right axis (worldUp x fwd = (-fy, fx, 0)).
     const f32 rlen = sqrtf(pFwd[0] * pFwd[0] + pFwd[1] * pFwd[1]);
     f32 windRight = 0.0f;
@@ -1105,7 +1176,9 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
         windRight = (windX * (-pFwd[1]) + windY * pFwd[0]) / rlen;
     }
     const f32 slant = windRight / 24.0f;
-    const f32 col[4] = {0.64f * bright, 0.74f * bright, 0.95f * bright, 0.55f};
+    // A drizzle's streaks are faint, a storm's bright.
+    const f32 col[4] = {0.64f * bright, 0.74f * bright, 0.95f * bright, 0.55f * (0.52f + 0.48f * ClampF(rain, 0.0f, 1.0f))};
+    const f32 splashChance = 0.06f + 0.26f * ClampF(rain, 0.0f, 1.0f);
     for (s32 i = 0; i < sNumDrops; i++)
     {
         Drop& d = sDrops[i];
@@ -1114,11 +1187,11 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
         d.mY += windY * dt;
         if (d.mZ < ground || fabsf(d.mX - cx) > kDropHalf + 2.0f || fabsf(d.mY - cy) > kDropHalf + 2.0f)
         {
-            if (d.mZ < ground && DropRnd() < 0.22f)
+            if (d.mZ < ground && DropRnd() < splashChance)
             {
-                SpawnSplash(d.mX, d.mY, ground + 0.02f);
+                SpawnSplash(d.mX, d.mY, ground + 0.02f, ClampF(rain, 0.0f, 1.0f));
             }
-            SpawnDrop(d, cx, cy, ground, false);
+            SpawnDrop(d, cx, cy, ground, false, ClampF(rain, 0.0f, 1.0f));
         }
         PortModels3DDraw::AddEffect(8, d.mX, d.mY, d.mZ, d.mWidth, d.mLen, slant, col, true);
     }
@@ -1137,7 +1210,8 @@ f32 RainHash(u32 n)
 void DrawTopDownRain(const Camera* pCam, const f32* fog)
 {
     const f32 rain = EffectiveRain();
-    const s32 count = static_cast<s32>(ClampF(rain, 0.0f, 1.0f) * 150.0f);
+    const f32 ri = ClampF(rain, 0.0f, 1.0f);
+    const s32 count = static_cast<s32>(powf(ri, 0.62f) * 150.0f);
     if (count <= 0)
     {
         return;
@@ -1151,7 +1225,7 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
     const f32 g = ClampF(fog[1] * 1.25f + 0.10f, 0.0f, 1.0f);
     const f32 b = ClampF(fog[2] * 1.25f + 0.10f, 0.0f, 1.0f);
     const u32 col = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
-                         static_cast<u32>(ClampF(0.10f + 0.22f * rain, 0.0f, 1.0f) * 255.0f));
+                         static_cast<u32>(ClampF(0.08f + 0.26f * ri, 0.0f, 1.0f) * 255.0f));
     static f32 sXyuv[kMaxRainQuads * 6 * 4];
     static u32 sColours[kMaxRainQuads * 6];
     static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
@@ -1161,12 +1235,12 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
         const f32 r1 = RainHash(static_cast<u32>(i) * 3u + 1u);
         const f32 r2 = RainHash(static_cast<u32>(i) * 3u + 2u);
         const f32 r3 = RainHash(static_cast<u32>(i) * 3u + 3u);
-        const f32 speed = (700.0f + 700.0f * r3) * unit;
-        const f32 len = (30.0f + 34.0f * r2) * unit * (0.6f + 0.4f * rain);
-        const f32 wid = 1.5f * unit;
+        const f32 speed = (520.0f + 640.0f * r3) * unit * (0.70f + 0.45f * ri);
+        const f32 len = (14.0f + 50.0f * ri) * (0.6f + 0.6f * r2) * unit;
+        const f32 wid = 1.5f * unit * (0.70f + 0.50f * ri);
         const f32 x = r1 * (sw + len * 0.25f) - len * 0.25f;
         const f32 y = fmodf(r2 * sh + t * speed, sh + len) - len;
-        const f32 dx = len * 0.22f;
+        const f32 dx = len * 0.10f + 8.0f * unit * ri;
         const f32 qx[4] = {x, x + wid, x + wid + dx, x + dx};
         const f32 qy[4] = {y, y, y + len, y + len};
         for (s32 k = 0; k < 6; k++)
@@ -1182,7 +1256,7 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
     }
     // The splashes: a few rings on the ground, each spreading and fading over its own short cycle at a hash-placed
     // spot (fixed spots, so they glisten on the street instead of travelling with the falling streaks).
-    const s32 rings = static_cast<s32>(ClampF(rain, 0.0f, 1.0f) * 26.0f);
+    const s32 rings = static_cast<s32>(powf(ri, 0.62f) * 26.0f);
     const f32 ru = ((kRippleCell % kCols) + 0.5f) * cellU, rv = ((kRippleCell / kCols) + 0.5f) * cellV;
     const f32 qu = cellU * 0.48f, qv = cellV * 0.48f;
     for (s32 i = 0; i < rings && n + 6 <= kMaxRainQuads * 6; i++)
@@ -1192,7 +1266,7 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
         const f32 h3 = RainHash(static_cast<u32>(i) * 7u + 303u);
         const f32 cyc = 0.30f + 0.22f * h3;
         const f32 ph = fmodf(t / cyc + h1 * 7.0f, 1.0f);
-        const f32 half = (6.0f + 13.0f * h2) * unit * (0.55f + 1.1f * ph);
+        const f32 half = (2.4f + 4.2f * h2) * unit * (0.70f + 0.40f * ri) * (0.55f + 1.0f * ph);
         const f32 sxq = h1 * sw, syq = h2 * sh;
         const f32 fade = (1.0f - ph) * (1.0f - ph);
         const u32 rcol = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
