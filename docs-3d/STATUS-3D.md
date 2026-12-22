@@ -20861,3 +20861,53 @@ The user: "teraz widzę, jak jedno znika pojawia się drugie, trzeba to zrobić 
   - `tools/build3d.sh` builds clean.
 - **Docs**: README-3D (the defocus paragraph re-centred, the switch paragraph rewritten as "Staggered sprite →
   model change"), PLAN-3D bullet 603.
+
+## Turn 605 — light shafts: the night air carries each lamp's glow and each beam's cone
+
+The fourth step of the plan (after FXAA + bloom t586, soft particles t593 and puddle reflections t597). The 3D
+view is lit by a list of up to 256 dynamic lights (`GatherFrameLights`), and the air around those lights showed
+nothing: a street lamp was a lit pool on the road with no glow on its bulb, a neon sign lit the pavement without
+lighting the air, and a headlight was a beam on the tarmac with no shaft. The same lights now also emit soft
+additive quads. (Parallel sessions took turns 587–603 while this was written; the comments say turn 605.)
+
+- **New effect slots (`models3d_draw.cpp` `MakeEffectPixels`, `kEffectSlots` 10 → 12).** Slot 10 is a beam cone:
+  narrow and bright at the lamp end (-x), widening and fading along +x (its quad is stretched to the beam's
+  length and width, so the shape lives in the quad's own units). Slot 11 is a lamp glow: a tight hot core
+  (`exp(-r²·16)`) inside a wide faint skirt (`0.5·exp(-r²·3.2)`), clipped clear at the rim. Both are additive
+  billboards drawn through the existing effect path, so GL, Vulkan (`CaptureSpriteDraw`) and the soft-particle fade
+  (t593) cover them with no new pipeline.
+- **`EmitLightShafts` (`frame3d.cpp`, called from `GatherFrameLights` after `SetDynamicLights`, TPP view only).**
+  One quad per kept light, using the smoothed light the shader already lights with (same position, colour, beam):
+  - every light gets a halo (slot 11) at its own position — size `0.50 + 0.17·range` cells (a beam's bulb: 0.75),
+    alpha `0.48` (beams `0.52`) × haze × distance falloff;
+  - a beam light (`mBeam > 0.5`, a headlight/brake light) also gets the cone (slot 10): a camera-plane quad through
+    the beam's middle (`+ 0.22` cells up), length `range·2.6` foreshortened by the view angle (dot of the beam's
+    direction with the camera's right/up axes), width `(0.85·range + 0.35)` cells, angle `atan2` of that projected
+    direction. A beam pointing at the camera (foreshorten < 0.30) draws no cone — its halo is the glow.
+  - The quads are depth-tested (a wall in front of a lamp hides its glow; the post's bloom picks up the hot ones
+    and the soft-particle fade softens their lower edge into the road).
+  - The air carries more of it in bad weather: `haze = (0.72 + 26·fogDensity + 0.65·rain) · strength`,
+    `mist = 1 + 28·fogDensity + 0.45·rain` scales the glow's size (clear night: haze 0.78, mist 1.07; rain: 1.40 /
+    1.63; fog: 1.24 / 1.56).
+- **Switch / scope.** `REG2_3D_LIGHTSHAFT=<f>`: 0 off, a number scales the strength (default 1); read every frame,
+  so the API `env` command A/Bs it. Modern lighting only (the whole light list is gated on the level's night
+  share, so daytime emits nothing) and the third-person view only — the top-down 3D frame lays quads flat in the
+  map plane, where the billboard angle means something else. `REG2_3D_LIGHTSHAFTDBG=1` logs the per-frame counts
+  (`[shaftdbg] ... lights -> N halos, M beams (sum alpha, haze)`).
+- **Measured** (`sh tools/build3d.sh --target gta2` clean, GL and Vulkan shaders rebuilt). Hidden GL run 2560×1440,
+  `bil`, hour 21.5, locked camera at a warm lamp head behind a neon sign (43.5 93.5 4.6, yaw 0, pitch −0.10,
+  dist 7): `REG2_3D_LIGHTSHAFT 0` vs `1` — 128 lights → 50 halos + 0 beams (haze 0.78), signed mean +[0.55, 0.18,
+  0.15], 69 731 px > 8; in fog (`REG2_3D_WEATHER fog`) +[1.44, 0.44, 0.34], 179 869 px > 8 — the neon signs and
+  the lamp head carry a visible glow, the wet road under the halos and the walls behind them pick it up.
+  - Headlight beam, `REG2_3D_LIGHTCOUNT=48 REG2_3D_TESTBEAM=50.5,101,0,1`, camera side-on (50.5 102 2, yaw 1.6,
+    pitch −0.30, dist 6): 52 lights → 19 halos + 1 beam, signed mean +[6.05, 6.38, 6.13], the cone a soft
+    widening wedge ~3.1 cells long with the bulb's halo at its throat (peak addition ~70/255 at the throat).
+  - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same lamp scene (50 halos, signed mean
+    within the moving-frame noise, 114 083 px > 8) and the same beam (52 lights → 19 halos + 1 beam, signed mean
+    +[5.36, 5.40, 5.14]) — identical in both backends.
+  - Cost: `REG2_3D_PROF=1` at the lamp scene with shafts off vs on alternating 3 s each: period 6.33–6.73 ms
+    (fps 144–153), `models` 1.05–1.24 ms in both — the ~50 extra additive quads are inside the noise.
+  - No beam lights reach the 3D view from traffic yet: `[framelights] 0 submitted` in the log (`PortLights::Submit`
+    runs only in the top-down `MapRenderer`, which the 3D view skips) — the 3D light list holds the level's light
+    grid and the neon signs only, so the cones are verified with `REG2_3D_TESTBEAM` and follow the list whenever
+    beams are in it.

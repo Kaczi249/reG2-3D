@@ -4285,6 +4285,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
+| `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a halo at every lamp/neon (and a headlight's bulb) and a cone along a beam. 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4740,6 +4741,16 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
     (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
     (turn 568), so it is untouched.
+- **Light shafts and lamp glows (turn 605).** Each light the 3D view is lit by (`GatherFrameLights`, the kept
+  frame lights: the level's light grid, the neon signs, `port_FrameLights` when there are any, `REG2_3D_TESTBEAM`)
+  also draws a soft additive quad: a round halo at the light (`MakeEffectPixels` slot 11, size `0.50 + 0.17·range`
+  cells, alpha `0.48` × haze) and — for a beam light (`mBeam > 0.5`) — a cone along it (slot 10, a camera-plane
+  quad through the beam's middle, length `range·2.6` × the view foreshortening, width `0.85·range + 0.35`; a beam
+  pointing at the camera draws none). Haze and size follow the weather's fog and rain (`haze = 0.72 + 26·fog +
+  0.65·rain`, `mist = 1 + 28·fog + 0.45·rain`). Depth-tested, so a wall in front hides a lamp's glow; the
+  soft-particle fade softens their lower edge and the post bloom picks up the hot ones. `EmitLightShafts` in
+  `frame3d.cpp`; `REG2_3D_LIGHTSHAFT=<f>` scales or turns it off, `REG2_3D_LIGHTSHAFTDBG=1` logs counts. Modern
+  lighting only; third-person view only (the top-down 3D frame lies quads flat in the map plane).
 - **Puddle reflections (turn 597).** The wet street's standing water (`wet`/`puddle`, turn 573) now reflects the
   city, not just the analytic sky: the puddle block of `world_frag_main.glsl` calls the water's own lookup
   `SceneMirrorReflection` (factored out of `SceneWater` in `core.glsl` — five premultiplied taps, half-size blur,

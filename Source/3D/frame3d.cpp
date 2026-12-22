@@ -6970,6 +6970,8 @@ static PortDayNight::LevelLighting sLevelLight = {1.0f, 1.0f, 1.0f, 1.0f, 0.0f};
 // very Light objects the top-down view lights its tiles with) and the list the top-down pass handed its renderer
 // (the port's lamp glows, the headlights and brake lights, fires and explosions). Both views call this, so the two
 // camera modes and their lamp shadow atlases see the same lights.
+bool SphereInCameraView(const PortPass3D::Camera& cam, const PortPass3D::Vec3& centre, float radius);
+static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count);
 static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight::LevelLighting& levelLight)
 {
         static const int kFrameLights = 256;
@@ -7246,6 +7248,117 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
             SmoothLights(sLights, &count, dt > 0.2f ? 0.2f : dt, kFrameLights);
         }
         PortPass3D::SetDynamicLights(sLights, count, focus);
+        if (sTppOn)
+        {
+            EmitLightShafts(sLights, count);
+        }
+}
+
+// Turn 605: light shafts — the lamps the world is already lit with (the frame lights kept above) also get a soft
+// additive quad each: a round glow at a lamp's head (slot 11) and a cone along a headlight's beam (slot 10), the
+// light the air carries at night. Only the light the shader already knows is drawn — the same colour, position
+// and beam the pool on the road comes from — so the shimmer and the night fade follow the world's own lighting,
+// and the quads are depth-tested so a wall in front of a lamp hides its glow. The air carries more of it in fog and
+// rain: the strength follows the weather's fog density and rain. REG2_3D_LIGHTSHAFT=<f>: 0 turns it off, a number
+// scales the strength (default 1); read every frame, so the API `env` command A/Bs it in one process. Third-person
+// view only: the top-down frame lays quads flat in the map plane, where the billboard angle has another meaning.
+static void EmitLightShafts(const PortPass3D::DynamicLight* pLights, int count)
+{
+    if (!PortLighting::Modern() || count <= 0)
+    {
+        return;
+    }
+    float strength = 1.0f;
+    if (const char* pSwitch = getenv("REG2_3D_LIGHTSHAFT"))
+    {
+        if (*pSwitch)
+        {
+            strength = static_cast<float>(atof(pSwitch));
+        }
+    }
+    if (strength <= 0.0f)
+    {
+        return;
+    }
+    const PortPass3D::Camera camera = PortPass3D::GetCamera();
+    if (!camera.mValid)
+    {
+        return;
+    }
+    const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
+    // The weather's fog density is 0.0024 on a clear night, about 0.01 in rain and 0.02 in thick fog. `haze` is how
+    // much of the light the air shows, `mist` how far the glow spreads (a clear night keeps a tight halo).
+    const float haze = (0.72f + 26.0f * weather.mFogDensity + 0.65f * weather.mRain) * strength;
+    const float mist = 1.0f + 28.0f * weather.mFogDensity + 0.45f * weather.mRain;
+    static const float kReach = 46.0f;
+    static const bool sShaftDbg = getenv("REG2_3D_LIGHTSHAFTDBG") != nullptr;
+    static int sShaftDbgFrame;
+    int emittedHalo = 0, emittedBeam = 0;
+    float emittedAlpha = 0.0f;
+    for (int i = 0; i < count; i++)
+    {
+        const PortPass3D::DynamicLight& L = pLights[i];
+        const float bright = L.mColour.mX + L.mColour.mY + L.mColour.mZ;
+        if (bright < 0.03f)
+        {
+            continue;
+        }
+        const float dx = L.mPos.mX - camera.mEye.mX;
+        const float dy = L.mPos.mY - camera.mEye.mY;
+        const float dz = L.mPos.mZ - camera.mEye.mZ;
+        const float dist2 = dx * dx + dy * dy + dz * dz;
+        if (dist2 > kReach * kReach)
+        {
+            continue;
+        }
+        // Nearer lamps glow brighter: the same inverse falloff the lights score with, gentle enough that a row of
+        // street lamps keeps its far members.
+        const float fade = kReach / (kReach + sqrtf(dist2));
+        // Every lamp gets its glow first: the light's own head seen through the night air. A beam's halo is the
+        // bulb at the headlight, an ordinary lamp's is the bulb of the lamp.
+        {
+            const float size = (L.mBeam > 0.5f ? 0.75f : 0.50f + 0.17f * L.mRange) * mist;
+            if (SphereInCameraView(camera, L.mPos, size * 0.5f + 0.2f))
+            {
+                const float col[4] = {L.mColour.mX, L.mColour.mY, L.mColour.mZ,
+                                      (L.mBeam > 0.5f ? 0.52f : 0.48f) * haze * fade};
+                PortModels3DDraw::AddEffect(11, L.mPos.mX, L.mPos.mY, L.mPos.mZ, size, size, 0.0f, col, true);
+                emittedHalo++;
+                emittedAlpha += col[3];
+            }
+        }
+        const float dlen = sqrtf(L.mDirX * L.mDirX + L.mDirY * L.mDirY);
+        if (L.mBeam > 0.5f && dlen > 1e-4f)
+        {
+            // A beam (a headlight, a brake light): a camera-plane quad through the middle of the beam, its length
+            // the beam's own foreshortened by the view angle (dot with the camera's right/up axes) and its angle
+            // the screen direction of the beam. The quad is a billboard at one depth, so the perspective between
+            // the two ends is ignored — a soft additive glow does not show it. A beam pointing straight at the
+            // camera (or away) projects to nothing: its halo above already is the glow, so there is no cone.
+            const float ndx = L.mDirX / dlen, ndy = L.mDirY / dlen;
+            const float vx = ndx * camera.mRight.mX + ndy * camera.mRight.mY;
+            const float vy = ndx * camera.mUp.mX + ndy * camera.mUp.mY;
+            const float foreshorten = sqrtf(vx * vx + vy * vy);
+            const float len = (L.mRange > 0.4f ? L.mRange * 2.6f : 1.2f) * (0.85f + 0.15f * mist);
+            const float wide = (L.mRange * 0.85f + 0.35f) * mist;
+            const float length = len * foreshorten;
+            const float mx = L.mPos.mX + ndx * (len * 0.5f);
+            const float my = L.mPos.mY + ndy * (len * 0.5f);
+            const float mz = L.mPos.mZ + 0.22f;
+            if (foreshorten > 0.30f && SphereInCameraView(camera, {mx, my, mz}, 0.5f * length + wide))
+            {
+                const float col[4] = {L.mColour.mX, L.mColour.mY, L.mColour.mZ, 0.50f * haze * fade};
+                PortModels3DDraw::AddEffect(10, mx, my, mz, length, wide, atan2f(vy, vx), col, true);
+                emittedBeam++;
+                emittedAlpha += col[3];
+            }
+        }
+    }
+    if (sShaftDbg && (sShaftDbgFrame++ % 60) == 0)
+    {
+        fprintf(stderr, "[shaftdbg] frame %d: %d lights -> %d halos, %d beams (sum alpha %.2f, haze %.2f)\n",
+                sShaftDbgFrame, count, emittedHalo, emittedBeam, emittedAlpha, haze);
+    }
 }
 
 static void UpdateLighting(const PortPass3D::Vec3& focus)

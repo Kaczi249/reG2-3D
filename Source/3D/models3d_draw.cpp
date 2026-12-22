@@ -99,8 +99,9 @@ struct EffectQuad
 std::vector<EffectQuad> sEffects;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 6 and 7 are EXPLOSION EXTRAS' soot marks and debris shards
 // (port/src/blastextras.cpp); slot 8 is the weather's rain streak and slot 9 a raindrop's splash ring
-// (port/src/weather.cpp).
-const int kEffectSlots = 10;
+// (port/src/weather.cpp); slot 10 is a lamp's light beam and slot 11 a lamp's glow (turn 605, frame3d.cpp
+// EmitLightShafts).
+const int kEffectSlots = 12;
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
@@ -1262,6 +1263,25 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 rgb[0] = 0.80f;
                 rgb[1] = 0.88f;
                 rgb[2] = 1.0f;
+            }
+            else if (slot == 10)
+            {
+                // A beam of light (turn 605, EmitLightShafts in frame3d.cpp): a headlight's cone seen in the air.
+                // The quad is stretched to the beam's length (x) and width (y), so the shape lives in the quad's
+                // own units: the throat is narrow and bright at the lamp (-x), widens along +x and fades out past
+                // its middle. The glow at the lamp itself is the separate halo quad (slot 11) at the source.
+                const float along = (nx + 1.0f) * 0.5f;
+                const float half = 0.07f + 0.70f * along;
+                const float across = ny / half;
+                const float taperT = c01((1.0f - along) / 0.62f);
+                const float taper = taperT * taperT * (3.0f - 2.0f * taperT);
+                const float throat = c01(along / 0.05f);
+                a = expf(-across * across * 1.6f) * taper * throat * (0.35f + 0.80f * expf(-along * 2.4f));
+            }
+            else if (slot == 11)
+            {
+                // A lamp's glow (turn 605): a round halo — a tight hot core inside a wide faint skirt.
+                a = (expf(-r * r * 16.0f) + 0.50f * expf(-r * r * 3.2f)) * c01((1.0f - r) * 8.0f);
             }
             else if (slot == 6)
             {
