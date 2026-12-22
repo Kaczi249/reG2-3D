@@ -20572,3 +20572,37 @@ thing it touches. A quad now fades over `uSoftFx` cells of the scene depth inste
   `REG2_3D_CARSHEETDBG=1`, hour 13): 110 models, 420 069 triangles, 0 failed; sheet dumps show the flank strips and
   2D ends; Taxi flank sill `(90,43,34)` (sprite side shading) instead of a black bar. Hidden Vulkan run
   (`REG2_3D_VULKAN=1`, RADV RX 9070 XT): shaders compile, screenshot matches GL.
+
+## Turn 595 — the guessed rear window: buses, the tow truck and both tractor cabs
+
+After turn 591 the user's rule for the rear screens the top-down art cannot show: "jeśli nie widać szyby to można
+zgadywać, że jakaś jest poza train i box. (train może mieć szyby z boku)" — assume there is a rear window unless the
+vehicle is a train or a box. Audited every model for glass at the tail (GLB vertex ranges of the `*glass*` materials):
+
+- **With rear glass already:** all saloons/coupes/compacts/limousines (threebox screens), the wrecks (73, 75, 78, 81,
+  72 — Wreck 0 is a burnt bus wreck whose rear screen sits at z 0.36..0.40 of a 2.05-long body), the pickups (41, 69
+  — cab-back screen at z ≈ 0), the vans (67, 68, 80, 85, 23-27 flat tail pane; 4, 34, 52, 85 rear-door panes on
+  `car_glass_door_2L/2R`), the hypercars (36, 46 canopy).
+- **Without any rear glass (fixed):**
+  - **Bus (11) and Karma Bus (86).** The one-box rear-screen path never fires on a bus: its `rear_rake` is 0.05 and
+    `rw_t0 = 1 − tail_rake·0.80` = 0.96 is past `rw_t1` = 0.92, so the band is inverted and no pane is built. Added
+    in `build_onebox` (inside the `glass_panels` block, after the `tail_rake` screen): a flat rounded pane on the
+    tail cap between the belt and the window top (`lerp(belt, win_top, 0.10..0.94)`), `0.82·0.92` of the tail's half
+    width (the fallback band set just above for a screen the art never measured), `add_flat_glass_pane(..., GLASS,
+    1.0)`.
+  - **Tow Truck (58).** The cab-back rear screen was built only for `kind == "pickup"`; the block now covers
+    `("pickup", "tow")`, the tow truck getting one rounded pane between the cab belt and window top
+    (`lerp(cab_belt, cab_win_top, 0.12..0.96)`), the pickup keeping its two panes above the bed's headboard. The
+    tow bed's boom wedge stands behind the cab wall and is seen through the middle of the pane from dead astern (no
+    intersection — it starts 10 % of the length behind the wall).
+  - **Truck Cab (63) and Truck Cab SX (64)** — `build_tractor`: a rounded pane on the cab's back face at `cab_back`
+    between `belt` and `win_top` (`0.12..0.94`), `0.72·0.92` of `cab_half_at(cab_back)` when no band was measured.
+- **Left alone (the user's exceptions):** trains 6 Box Car, 59, 60, 61 (their cabs/coaches already carry side
+  windows), tank/trailers 54, 55, 65, 66 (no cab glass at all), the cargo trucks 7 Box Truck, 17 Fire Truck (the hose
+  bed), 21 Garbage Truck, 76 Wreck 4, 79 Wreck 7 (the box is the back of the truck) and the armoured Pacifier (3, its
+  art draws a back hatch and flank slits).
+- **Built and checked:** 11, 86, 58, 63, 64 rebuilt (+48 triangles each: a rounded pane of 24 quads); fleet 366 595 →
+  **366 835** triangles; `carcheck.py --all`: 83 cars, 0 flagged; `audit_car_models.py` on the five: 0 overhangs,
+  0 crossing pairs, 0 duplicated triangle sets, slivers +2 each (266/147/232/732/712); `test_build_car.py` passes;
+  back and back-left modelsheet views show the pane on each of the five (bus and Karma Bus tail window, tractors'
+  cab wall, tow truck's cab wall).

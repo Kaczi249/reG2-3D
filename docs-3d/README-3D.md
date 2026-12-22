@@ -5897,6 +5897,21 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Fleet: 367 563 → 366 603 triangles; slivers 16 388; 0 crossings, 0 duplicate triangle sets, 0 overhangs,
   `carcheck --all` 83/0 flagged.
 
+### Car models: the guessed rear window on buses, tow truck and tractor cabs (turn 595)
+
+- `build_onebox`: a flat rounded rear pane on the bus tail cap (`lerp(belt, win_top, 0.10..0.94)`, `0.82·0.92` of
+  the tail's half width). The one-box raked rear-screen path never fires on a bus — at `rear_rake` 0.05 the band
+  `rw_t0 = 1 − 0.80·tail_rake` (0.96) is past `rw_t1` (0.92) — so the Bus (11) and the Karma Bus (86) had no rear
+  glass at all.
+- `build_cabbox`: the cab-back rear screen block now covers `("pickup", "tow")`; the Tow Truck (58) gets one rounded
+  pane between `cab_belt` and `cab_win_top`.
+- `build_tractor`: a rounded pane on the cab's back face (`cab_back`, between `belt` and `win_top`, `0.72·0.92` of
+  `cab_half_at(cab_back)` when no band was measured) for Truck Cab (63) and Truck Cab SX (64).
+- Left without a rear window: trains (6, 59, 60, 61), tank/trailers (54, 55, 65, 66), cargo-box trucks (7, 17, 21,
+  76, 79) and the armoured Pacifier (3).
+- Fleet 366 595 → 366 835 triangles (+48 a car); carcheck 83/0 flagged, 0 overhangs, 0 crossings, 0 doubles,
+  slivers +2 each, `test_build_car.py` passes.
+
 ### Car models: the Cop Car's rear window read from the art, and its split rear screen (turn 591)
 
 - `spritescan.SpriteParts._measured_windows`: a dark rear-screen fallback. When the chromaticity test finds no rear

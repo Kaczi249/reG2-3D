@@ -1372,3 +1372,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 592: code audit + Rust rewrite verdict — tracked tree 425 429 lines (Source 167 090, Source/3D 45 338 + 3 394 GLSL, port/src 46 768, port/net 39 805, renderer 14 947, compat 11 077, tools 27 591 Python); no Rust rewrite (upstream-matching decompilation in Source, 624 GTA2_PORT hooks, GPU-bound renderer, Python/Blender pipeline); instead: ctest+ASan/fuzz in CI, split giant TUs, warnings for fork code, pure-function unit tests.
 - 593: soft particles — effect quads fade over `uSoftFx` cells of the scene depth (`SoftFxViewDepth` = the post pass's linearisation): GL copies `sFbo`'s depth into a depth-only target right before the quads (`CaptureSoftFxDepth`, unit 12), Vulkan samples the previous shot's depth (binding 14, `mPrevDepth` copied after the colour pass, `SpriteFrame` row 4.x); flat and no-depth quads and the mirror pass are excluded; `REG2_3D_SOFTFX=<f>` (0.35 default, 0 off); GL/Vulkan measured: no change at 0.35 when the quads are 0.45 cells clear, peaks at 0.41–0.49 of the unfaded value at 1.0, smoke puffs behind the body gone; cost inside the prof noise (period pinned 6.93–7.01 ms).
 - 594: rim/end strips sample one pixel inside the silhouette on wide rows (no dark outline at the flank sill / end band start); BuildCarSheet ends read cleanArt; paint flake micro-detail via uMatKind 5 with fwidth fade; verified GL + Vulkan.
+- 595: the guessed rear window ("jeśli nie widać szyby to można zgadywać, że jakaś jest poza train i box") — audited
+  every model's tail glass; added a flat rounded pane on the tail cap of the buses (11, 86 — the one-box rear-screen
+  path never fired on them: `rw_t0` 0.96 > `rw_t1` 0.92 at `rear_rake` 0.05), a cab-back pane on the Tow Truck (58,
+  the pickup-only rear-screen block now covers `tow`) and a cab-back pane on both tractor cabs (63, 64); trains,
+  tank/trailers, cargo-box trucks and the APC left as the exceptions; five models rebuilt (+48 tris each), fleet
+  366 595 → 366 835, carcheck 83/0 flagged, 0 overhangs, 0 crossings, 0 doubles, slivers +2 each,
+  `test_build_car.py` passes.

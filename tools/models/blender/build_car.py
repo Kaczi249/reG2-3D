@@ -7238,6 +7238,19 @@ def build_onebox(bus_style=True):
                                    lambda z: screen_allow(z, rw_t0, rw_t1, rw_half_frac, rw_corner_f, rw_corner_r,
                                                           rw_half_f, rw_half_r),
                                    GLASS)
+        if kind == "bus" and window_mode != "none":
+            # The bus's rear window: a flat rounded pane on the tail cap between the belt and the window top. The
+            # tail is a vertical wall a top-down sprite cannot show, and the raked rear-screen path above never
+            # fires on the bus (its rear_rake 0.05 gives rw_t0 0.96 > rw_t1 0.92), so the Bus and the Karma Bus had
+            # no rear glass at all. The guessed band is the fallback width set just above (0.82 of the tail's half
+            # width) — the rule the user gave in turn 592: everything that is neither a train nor a box gets its
+            # rear window even when the art cannot show one.
+            z_r, hw_r, _yb_r, _yt_r = stations[-1]
+            rw_y0 = lerp(belt, win_top, 0.10)
+            rw_y1 = lerp(belt, win_top, 0.94)
+            rw_half_x = rw_half_frac * 0.92 * hw_r
+            rw_radius = min(rw_half_x * 0.30, (rw_y1 - rw_y0) * 0.30)
+            add_flat_glass_pane(-rw_half_x, rw_half_x, rw_y0, rw_y1, z_r, rw_radius, GLASS, 1.0)
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, params["top_scale"], extra_levels=levels, barrel=barrel)
@@ -7710,13 +7723,15 @@ def build_cabbox():
             radius = min(max(0.010, side_band * 0.26), (z1 - z0) * 0.20)
             add_side_glass_panel(cab_used or cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
                                  DOOR_GLASS_FIRST + owned[k]["index"])
-    if kind == "pickup":
-        # The pickup's rear screen: two rounded panes with a centre pillar, let into the cab's back wall above the
-        # bed's headboard.
+    if kind in ("pickup", "tow"):
+        # The rear screen on the cab's back wall: two rounded panes with a centre pillar on a pickup (above the
+        # bed's headboard), one rounded pane on the tow truck. A top-down sprite cannot draw glass standing on a
+        # vertical back wall, so the band is the guess the user allowed in turn 592 ("jeśli nie widać szyby to
+        # można zgadywać, że jakaś jest poza train i box"): 0.72 of the cab's half width when the art measured none.
         rw_half_frac, rw_corner_f, rw_corner_r, _rw_hf, _rw_hr = glass_band_params(glass, "rear_band")
         if rw_half_frac <= 0.0:
             rw_half_frac = 0.72
-        y0 = lerp(cargo_top, cab_top, 0.20)
+        y0 = lerp(cargo_top, cab_top, 0.20) if kind == "pickup" else lerp(cab_belt, cab_win_top, 0.12)
         y1 = max(y0 + 0.012, lerp(cab_belt, cab_win_top, 0.96))
         half_x = rw_half_frac * 0.92 * cab_half_at(cab_end)
         radius = min(half_x * 0.32, (y1 - y0) * 0.30)
@@ -8325,6 +8340,18 @@ def build_tractor():
     ws_split = split_pillar_half(glass) if glass.get("windscreen_split") else 0.0
     add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS, ws_warp, follow=True,
                            split=ws_split)
+    # The cab's rear window: a top-down sprite cannot draw a pane on the cab's back wall (the band the game's table
+    # puts there is blank in the art on both tractor cabs), so it is the guessed pane the user allowed in turn 592
+    # ("jeśli nie widać szyby to można zgadywać, że jakaś jest poza train i box"): a rounded pane between the belt
+    # and the window top, 0.72 of the cab's half width when the art measured no band.
+    rw_half_frac, rw_corner_f, rw_corner_r, _rw_hf, _rw_hr = glass_band_params(glass, "rear_band")
+    if rw_half_frac <= 0.0:
+        rw_half_frac = 0.72
+    rw_y0 = lerp(belt, win_top, 0.12)
+    rw_y1 = lerp(belt, win_top, 0.94)
+    rw_half_x = rw_half_frac * 0.92 * cab_half_at(cab_back)
+    rw_radius = min(rw_half_x * 0.32, (rw_y1 - rw_y0) * 0.30)
+    add_flat_glass_pane(-rw_half_x, rw_half_x, rw_y0, rw_y1, cab_back, rw_radius, GLASS, 1.0)
     # Roof marker lights and the two chrome exhaust stacks behind the cab.
     for side in (-1.0, 1.0):
         tube((side * width * 0.36, cab_bottom + (car_height - cab_bottom) * 0.25, cab_back + 0.025),
