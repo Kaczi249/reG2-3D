@@ -1042,3 +1042,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   snapping); `PortPass3D::SetWeatherState` takes the state as-is (`PushPass3D` from both views, `REG2_3D_WEATHER`
   still overrides), sky shader hides the sun disc under a closed deck. Next: WEATHER setting reduced to one
   ON/OFF (drop kWeatherMode/kFogStrength and r2_374..r2_388), in-game verification and tuning.
+- 507: the V dive checked in a driving car (continuation of 504) — the 2D camera leads the car 0.45 cell; the
+  swap frame moves the eye (−0.0080, +0.0014, −0.0012) vs the 2D frames' own (−0.0081, −0.0006, 0), the dive
+  speed is one smooth bell 0 → 26.7 → 0 cells/s and the climb's handover to the 2D frame is 0.0066 (an ordinary
+  step); no code change, the temporary `spawncar`/`vpress` test hooks are gone.

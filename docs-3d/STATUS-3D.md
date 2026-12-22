@@ -17817,3 +17817,38 @@ folder (`/tmp/exp/models506`) and audited there (nothing of it is committed):
 So item 37 is a pass of its own: the measured spans move the doors, the seams, the cab's own loft grid and with it
 the wheel seat on the cab-over trucks; the 007 tyre-vs-nose-lamp conflict has to be settled (the dome must clear the
 front tyre or the seat must stop following the loft's chord grid) before `door_art` goes into the committed specs.
+
+## Turn 507 — the V dive in a driving car: checked at speed, the 2D camera's lead is absorbed by the pivot glide (no jump at the swap or at the handover)
+
+Continuation of Turn 504 (the dive that leaves from the game's own 2D camera). The 504 measurement was on foot;
+the user's complaint was mostly about the car ("jak szybko jadę samochodem, to kamera w top-down bardziej się
+przesuwa"), so the car case was measured now with the same tool.
+
+- **How** (hidden `bil` run, 144 fps, `REG2_3D_SWOOPDBG=1`, private registry with `skip_frontend`): a TEMPORARY
+  `spawncar <x> <y> <angle>` and `vpress` command in `ApiCommand`/`PollToggle` of `frame3d.cpp` — the API `key`
+  cannot press V (`PollToggle` reads `SDL_GetKeyboardState`, not the dinput state `key` pushes) and there was no
+  way to put a car on the road. Both hooks were removed after the run: `frame3d.cpp` is byte-identical to before
+  this turn. The player walks to the car's door (`key 28` = DIK_RETURN), drives west along the road at y 100.2 for
+  ~2 s, `vpress` (dive), 1 s in 3D, `vpress` (climb) — while the car keeps driving (~1 cell/s, x 45.46 → 43.24).
+- **The lead in the 2D picture** while driving: eye − focus = (−0.115, +0.449) at f699 (the game's camera leads
+  the car by ~0.45 of a cell, `Camera::ApplyCarVelocityCameraOffset`). The old dive would have started 0.45 cell
+  away from the picture.
+- **The swap** (f698 2D → f699 first 3D frame, swoop 0.012): eye (45.5760, 99.7559, 9.0000) → (45.5680, 99.7573,
+  8.9988) = (−0.0080, +0.0014, −0.0012), against the 2D frames' own step (−0.0081, −0.0006, 0) — no jump; the
+  lead is taken up by the pivot glide inside the dive.
+- **The dive's speed** (eye distance per frame over the frame dt from the swoop clock, cells/s): 3.83 (f704),
+  6.86, 10.86, 15.08, 19.08, 22.44, 25.14, 26.59, 26.69 (peak f736), 25.27, 23.21, 20.62, 17.35, 14.38, 11.41,
+  8.78, 6.39, 4.64, 2.92, 1.66, 1.14 (f784) — one smooth bell, no step, and it lands on the 3D camera the next
+  frames keep using (sw = 1: eye 44.8509, 100.9846, 2.5068, steady 0.0066 a frame, the dive's last step 0.0073).
+- **The climb** (f853, sw 1.000 → 0.989): the first step is (−0.0066, +0.0010, +0.0003) — no dip; it returns to
+  the game's camera: last 3D frame f936 eye (43.9395, 99.7328, 9.0000) → first 2D frame f937 (43.9329, 99.7328,
+  9.0000), step 0.0066 = the normal per-frame move.
+- **On foot, repeated on the current build** (walking west along the same road): dive f396 → f397 step 0.0061 (2D
+  lead there (−0.062, +0.471)), dive end f476 step 0.0073, climb start f509 step 0.0091, climb end f587 → f588
+  step 0.0039.
+- **The only bigger single-frame steps** in the log are frames whose `sWalkDt` itself is 2-3× (`swoop` 0.0116 →
+  0.0236 at f712, → 0.034 at f921): game hitches (a dropped frame). The swoop runs on the real clock, so the speed
+  per second is unchanged and per-frame the eye stays on the same bell.
+- **No code change** this turn: the Turn 504 fix holds in the car; `tools/build3d.sh` rebuilds clean after the
+  hook removal.
+- **Docs**: README-3D (the dive paragraph gains the car measurement), PLAN-3D bullet 507.

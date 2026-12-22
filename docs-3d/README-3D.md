@@ -824,6 +824,10 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   picture's focal) and the aspect blends from the game's screen aspect. The swoop only runs while the view is the
   3D one (`sSwoop < 1 && sTppOn`), so the top-down 3D frame after a finished climb keeps the game's 2D camera pose
   instead of a t = 0 dive pose above the character. `REG2_3D_SWOOPDBG=1` logs eye and focus every frame.
+  Measured in a driving car (turn 507): the 2D camera leads the car by 0.45 cell, and the dive's first 3D frame
+  moves the eye (−0.0080, +0.0014, −0.0012) against the 2D frames' own (−0.0081, −0.0006, 0) — the lead is taken
+  up by the pivot glide, the dive's speed is one bell (0 → 26.7 → 0 cells/s) and the climb's handover to the 2D
+  frame is a 0.0066 step, the same as an ordinary frame.
   **Basis at vertical (turn 199):** `BuildCameraBasis` names `right` for a camera looking straight down as the
   **limit** of `worldUp × fwd` as pitch → −π/2 from above, i.e. `(−cos yaw, sin yaw, 0)` (and `up = (sin yaw, cos
   yaw, 0)`) — the previous sign was reversed, so leaving vertical rotated the image by 180° (a jolt in the first
