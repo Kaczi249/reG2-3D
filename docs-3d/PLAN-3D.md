@@ -1204,3 +1204,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `PickNext` dry out after 90 s of rain (speed-8 run: storm -> overcast, storm -> rain -> overcast); `TopDown3D()`
   lets `Add3D` draw the top-down 3D view's weather (`DrawTopDown` returns there) and `MakeAtlas` falls back to a
   procedural puff when the style lacks cloud art.
+- 553: roof domes (`roof_arc` 0.10, `cabin_crown` 0.14, `roof_plan_taper` 0.07, rail radius h*0.18, `roof_peak`
+  returned); split screens re-read from the art (synthetic bands no longer measured, sharp-narrow-stripe rule,
+  `SPLIT_SCREENS` +12/19/42/50/69 → 4 windscreen splits + 4 rear, 34 specs regenerated); measured grille is a low
+  bead (`GR_MAX_H` 0.016, `GR_MAX_ROW` 0.055); leaner front (`CORE_ARC`/`FENDER_ARC` 4, 5 stations) and
+  `WHEEL_SIDES` 12 → fleet 576 818 → 534 046 tris; Transporter is the car carrier its sprite draws (open deck above
+  the wheels, side rails, chrome runners, arch, ramp; 0.617 → 0.225 high); overhangs 0, crossings 0, doubles 0,
+  overlaps 209, symmetry 0.23 %, slivers 22 453, carcheck 83/0.

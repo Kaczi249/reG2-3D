@@ -169,10 +169,15 @@ DOOR_SWINGS = {
 # Keyed by model id; `split_screen` returns None for the cars whose measurement stands.
 SPLIT_SCREENS = {
     6: False,    # Box Car: a box car has no windscreen; the band is the box's side panel
+    12: False,   # Cop Car: the bright centre of the measured band is the roof lightbar's own middle
     17: False,   # Fire Truck: the band is the grille between the headlamps
+    19: False,   # GT-A1: the band is the white roundel painted across the roof
     34: False,   # Medicar: the band is the bonnet front, not a screen
+    42: False,   # A-Type: the bands are the roof's own centre highlight (the art splits its rear V instead)
+    50: False,   # B-Type: the bright stripe down the middle is the body's own centre chrome line
     65: False,   # Container: a container on a chassis has no cab
     66: False,   # Transporter: the band is the car deck, not a cab screen
+    69: False,   # U-Jerk Truck: the band is the hood front (grille and badge)
     85: False,   # Hot Dog Dummy 4: the band is the hot dog on the roof
 }
 

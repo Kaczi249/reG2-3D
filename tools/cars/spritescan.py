@@ -498,31 +498,40 @@ class SpriteParts:
                            "w": round(float(len(post_cols)) / span, 3)}
                     return out
             return {"present": True, "x": 0.0, "w": 0.0}
-        # The art also draws the pillar as a lighter strip: the centre column of the band is brighter than the glass
-        # either side of it (the Romero's gold V, the cop car's pale post). Above a tenth of the range is a post, not
-        # the glare a windscreen's own highlight leaves — that one sits in the middle of the band's rows, not in the
-        # centre column.
+        # The art also draws the pillar as a narrow bright strip down the middle of the band (the B-Type's pale
+        # post, the Dementia's, the Jagular's). A windscreen's own highlight is a broad hill — the reflection fades
+        # over the whole pane — so the strip is read as a *sharp narrow* peak: the brightest column of the middle
+        # quarter, near the centre line, standing at least SPLIT_POST_CONTRAST over the columns three to five pixels
+        # either side, with a half-contrast width of at most SPLIT_POST_MAX_PX. The old reading (the centre column a
+        # tenth of the range brighter than the flanks) fired on the highlight of half the fleet and split screens the
+        # art never divided (turn 544: 36 split screens, 7 of them in the art).
         lum = luminance(self.rgb[r0:r1 + 1])
-        centre_lum = float(lum[near].mean()) if near.any() else 0.0
-        flank_lum = float(lum[far].mean()) if far.any() else 0.0
-        if not (flank_lum > 0.02 and centre_lum - flank_lum >= 0.12):
-            return out
+        profile = {}
         lo = int(round(centre - half * 0.25))
         hi = int(round(centre + half * 0.25))
-        threshold = flank_lum + 0.55 * (centre_lum - flank_lum)
-        bright_cols = []
-        for col in range(max(0, lo), min(self.width, hi + 1)):
+        for col in range(max(0, lo), min(self.width - 1, hi) + 1):
             rows_with_body = body[:, col]
             if rows_with_body.sum() < 2:
                 continue
-            if float(lum[:, col][rows_with_body].mean()) >= threshold:
-                bright_cols.append(col)
-        if bright_cols:
-            out = {"present": True, "x": round(((min(bright_cols) + max(bright_cols)) * 0.5 - centre) / half, 3),
-                   "w": round(float(len(bright_cols)) / span, 3)}
-        else:
-            out = {"present": True, "x": 0.0, "w": 0.0}
-        return out
+            profile[col] = float(lum[:, col][rows_with_body].mean())
+        if len(profile) < 7:
+            return out
+        peak_col = max(profile, key=lambda c: profile[c])
+        if abs(peak_col - centre) > max(1.5, half * 0.12):
+            return out
+        sides = [v for c, v in profile.items() if 3 <= abs(c - peak_col) <= 5]
+        if not sides:
+            return out
+        shoulder = float(np.mean(sides))
+        peak = profile[peak_col]
+        if not (shoulder > 0.02 and peak - shoulder >= 0.25):
+            return out
+        level = shoulder + 0.5 * (peak - shoulder)
+        run = [c for c, v in profile.items() if v >= level and abs(c - peak_col) <= 6]
+        if not run or (max(run) - min(run) + 1) > max(4, int(round(span * 0.075))):
+            return out
+        return {"present": True, "x": round((peak_col - centre) / half, 3),
+                "w": round(float(len(run)) / span, 3)}
 
     def _windscreen_split(self, rows, x0, x1):
         """Two panes with a pillar between them (see _split_post)."""
@@ -902,9 +911,13 @@ class SpriteParts:
         x0, x1 = self.cabin.get("x0", 0), self.cabin.get("x1", 0)
         ws = self.cabin.get("windscreen")
         rw = self.cabin.get("rear_window")
-        self.cabin["windscreen_post"] = self._split_post(ws, x0, x1)
-        self.cabin["windscreen_split"] = bool(self.cabin["windscreen_post"].get("present"))
         synth = set(self.cabin.get("synthetic") or [])
+        # A band the art did not draw (the game's car table placed it — `synthetic`) is no evidence of a pillar: the
+        # rows are wherever the table says a screen is, on a van's, a bus's or a truck's flat roof, and the "brighter
+        # centre" reading then split the roof (turn 544: 22 of the 36 split screens were synthetic bands).
+        self.cabin["windscreen_post"] = (self._split_post(ws, x0, x1) if ws and "windscreen" not in synth
+                                        else {"present": False, "x": 0.0, "w": 0.0})
+        self.cabin["windscreen_split"] = bool(self.cabin["windscreen_post"].get("present"))
         self.cabin["rear_post"] = (self._rear_split(rw, x0, x1) if rw and "rear_window" not in synth
                                    else {"present": False, "x": 0.0, "w": 0.0})
         self.cabin["rear_window_split"] = bool(self.cabin["rear_post"].get("present"))

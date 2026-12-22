@@ -242,11 +242,11 @@
    111
   ],
   "canopy": false,
-  "windscreen_split": true,
+  "windscreen_split": false,
   "windscreen_post": {
-   "present": true,
-   "x": 0.015,
-   "w": 0.045
+   "present": false,
+   "x": 0.0,
+   "w": 0.0
   },
   "rear_window_split": true,
   "rear_post": {

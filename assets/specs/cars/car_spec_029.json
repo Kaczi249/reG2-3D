@@ -256,7 +256,7 @@
   "windscreen_split": true,
   "windscreen_post": {
    "present": true,
-   "x": 0.0,
+   "x": -0.02,
    "w": 0.078
   },
   "rear_window_split": false,

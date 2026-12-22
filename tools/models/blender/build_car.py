@@ -153,6 +153,17 @@ ARCH_STATION_GAP = 0.004
 # 1.30 left a dark ring around every wheel wider than the tyre itself (and with the liner drum a dark disc nearly
 # half the body's height); 1.10 keeps the lip just off the tyre, the way the sprite's own outline sits on it.
 ARCH_RADIUS = 1.10
+# Arc levels of the 1940s front's own volumes (build_threebox): the bonnet core's section and the front fenders'.
+# Four keeps the silhoutte round at the scale a car is seen and costs 21 points a ring instead of 37.
+CORE_ARC = 4
+FENDER_ARC = 4
+# The measured grille band's own limits (build_threebox): the tallest bead it may stand and the furthest row of
+# the length it may reach (the rest of the dark band is the art's bonnet shading).
+GR_MAX_H = 0.016
+GR_MAX_ROW = 0.055
+# Sides of a road wheel's rings (tyre, rim ring, hub, caps and the well drum): a wheel is a hand's width on screen,
+# and 16 sides cost 32 triangles more per ring band than 12 for a difference no one sees (turn 544, vertex budget).
+WHEEL_SIDES = 12
 
 kind = spec.get("type", "car")
 style = spec.get("style", "")
@@ -1255,7 +1266,7 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
     y_top = max(y_top, y_bottom + 0.004)
     h = y_top - y_bottom
     top_w = half_base * max(0.15, min(0.94, top_scale))
-    radius = max(0.0012, min(h * 0.14, max(0.0, half_base - top_w) * 0.45))
+    radius = max(0.0012, min(h * 0.18, max(0.0, half_base - top_w) * 0.45))
     y_rail = y_top - radius
     wall_top = top_w + radius
 
@@ -3326,6 +3337,12 @@ def add_measured_details(roof_height):
     """Vents, bonnet ornaments, boot details and roof pieces the per-pixel part map found in this sprite."""
     if skipped("measured"):
         return
+    if style == "transporter":
+        # The car carrier's art is its own deck: the bright blobs the part map calls trunk and hood ornaments are the
+        # rams, the chrome runners and the ramp, which build_trailer builds from those same rows. Laid at the old
+        # deck height (a measured ornament rests on the belt line, not on a trailer's deck) they sat inside the ramp
+        # and cut it (car_chrome/car_trim, turn 544).
+        return
     if kind in ("beetle", "tractor", "tank"):
         grec = PART_INFO.get("grille") or {}
         if len(grec.get("profile") or []) >= 2:
@@ -3553,7 +3570,7 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         half = max(0.02, half_fn(axle_z) if half_fn else half_width_at(axle_z) * TUB_NARROW)
         outer, liner_out = wheel_seat(axle_z, half)
         for side in (-1.0, 1.0):
-            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=16)
+            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=WHEEL_SIDES)
             if with_liner:
                 # The drum now spans the whole well: the tub's floor is open at the arch (it used to run through
                 # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the
@@ -5204,7 +5221,14 @@ def build_threebox():
     BODY.window_top = cabin_top if canopy else roof_rail
     BODY.cabin_half = cabin_width
     cabin_bottom = belt - (belt - base) * 0.10
-    cabin_crown = 0.06
+    # The greenhouse's own roof is a dome, not a slab (user, turn 544: "popraw dachy samochodów, żeby nie były aż tak
+    # płaskie"): the section's crown lifts the middle of the roof over its rail edge, and the roof stations ride an
+    # arc along the car (`roof_arc` of the cabin's rise) with the plan drawing in towards the roof's two ends
+    # (`roof_plan_taper`). Before this the roof stood 2.2 % of the rise over its ends and 6 % of the section height
+    # across — 2 mm and 8 mm on a 0.5 m car, i.e. a flat plate with rounded edges.
+    cabin_crown = 0.14
+    roof_arc = 0.10
+    roof_plan_taper = 0.07
 
     # The windscreen's front edge, as the sprite draws it. A top-down sprite is a picture of the car from above, so a
     # screen that sweeps round into the pillars has a bowed front edge: its corners start further back than its
@@ -5337,8 +5361,9 @@ def build_threebox():
             station = cabin_station(z, top)
             greenhouse.append(station)
         for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
-            crown = 1.0 + 0.022 * math.sin(math.pi * t)
-            greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * crown))
+            arc = math.sin(math.pi * t)
+            greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * (1.0 + roof_arc * arc),
+                                            1.0 - roof_plan_taper * arc))
         if rear_wedge:
             # A rear window drawn as a V (spritescan.SpriteParts._glass_band apex): the panes narrow and meet at the
             # centre a few rows past the band, the boot behind the tip is short. The screen runs on to that apex and
@@ -5914,15 +5939,16 @@ def build_threebox():
         def bonnet_bottom_y(z):
             return tub_mesh_lid_y(bonnet_half(z), z) - 0.012
 
-        # Nine stations across the bonnet: the core is its own volume, so it needs no station of the tub's loft
-        # (the first cut carried them all and cost 3 000 triangles a car for chords 2 cm long).
-        bonnet_zs = [lerp(nose_z, cowl_z, i / 8.0) for i in range(9)]
+        # Five stations across the bonnet and an arc-4 section: the core is its own volume, a slim crowned bar, and
+        # every extra station or arc level is 8 faces of a shape that is flat along its own length (the first cuts
+        # carried nine stations of arc 6 — 522 triangles a car; this is 210 — user, turn 544: "oszczędzaj wierzchołki").
+        bonnet_zs = [lerp(nose_z, cowl_z, i / 4.0) for i in range(5)]
         core_stations = [(z, bonnet_half(z), bonnet_bottom_y(z), bonnet_top_y(z)) for z in bonnet_zs]
         # The core's lid is crowned like the tub's (0.10 of its height): the crown is the chord the measured hood
         # parts rest on (`bonnet_ring_y`), and a flat lid left them resting inside the shoulder's rounded corner.
         core_section = (lambda half, yb, yt, ts:
-                        rounded_section(half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=6, barrel=True,
-                                        crown=0.10))
+                        rounded_section(half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=CORE_ARC,
+                                        barrel=True, crown=0.10))
         with forced_plan_uv():
             loft_dome([(z, hw, yb, yt, 0.78) for z, hw, yb, yt in core_stations],
                       lambda *_: PAINT, cap_material=PAINT, section_of=core_section)
@@ -5976,12 +6002,17 @@ def build_threebox():
         f_front = min(length * 0.17, max(0.04, z_front_wheel + length * 0.5 - 0.01))
         fender_half = max(0.020, width * 0.060)
         front_fender_back = z_front_wheel + f_rear
+
+        def fender_section(half, yb, yt, ts):
+            # The mudguard's own section: a plain rounded section, arc 4 (21 points, 296 faces a fender with its
+            # five stations; the default arc 8 was 37 points and 692).
+            return rounded_section(half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=FENDER_ARC)
         for side in (-1.0, 1.0):
             reach = max(half_width_at(z_front_wheel), 0.02) * 0.978
             half_w = max(fender_half, (reach - tub_half(z_front_wheel)) * 0.5 + 0.012)
             stations_f = []
-            for i in range(7):
-                t = i / 6.0
+            for i in range(5):
+                t = i / 4.0
                 z = z_front_wheel - f_front + (f_rear + f_front) * t
                 along = (z - z_front_wheel) / (f_rear if z > z_front_wheel else f_front)
                 bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
@@ -5990,7 +6021,7 @@ def build_threebox():
             with forced_panel_uv():
                 loft_dome(stations_f, lambda *_: PAINT,
                           [(z_front_wheel, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
-                          offset_x=side * (reach - half_w))
+                          offset_x=side * (reach - half_w), section_of=fender_section)
 
     # Down on the flank: at the belt the nose has already rounded inwards, and a lamp set at the top of the curve
     # hangs in the air beside the corner.
@@ -6079,11 +6110,19 @@ def build_threebox():
         grec = PART_INFO.get("grille") or {}
         # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
         if len(grec.get("profile") or []) >= 2 and not fastback:
-            gh = clamp((grec.get("z1", 0.05) - grec.get("z0", 0.0)) * length, 0.020, 0.10)
-            gm = CHROME if grec.get("material") == "chrome" else TRIM
-            add_contour_part_sym(grec["profile"], base + (belt - base) * 0.42, gh, gm,
-                                 half_override=end_half_front * 0.95,
-                                 surface=BODY.deck_surface or tub_height, surface_x=BODY.deck_surface_x)
+            # The band is the art's own dark row across the bonnet's front lip, and the plan uv already paints it
+            # there. Built as a slab the height was 3.5-10 cm (the dark band's own depth along the car): the Wellard
+            # and the Shark carried a 7 cm cube, the Wreck 0 a 10 cm one, standing on the bonnet (user, turn 544:
+            # "pousuwaj klocki z masek części samochodów, bo są nienaturalnie za duże, albo je zmniejsz"). A low trim
+            # bead over the front lip now: the height is capped at GR_MAX_H and rows further back than GR_MAX_ROW of
+            # the length (the bonnet's own shading) are left to the paint.
+            gprof = [row for row in grec["profile"] if len(row) >= 3 and float(row[0]) <= GR_MAX_ROW]
+            if len(gprof) >= 2:
+                gh = clamp((grec.get("z1", 0.05) - grec.get("z0", 0.0)) * length, 0.010, GR_MAX_H)
+                gm = CHROME if grec.get("material") == "chrome" else TRIM
+                add_contour_part_sym(gprof, base + (belt - base) * 0.42, gh, gm,
+                                     half_override=end_half_front * 0.95,
+                                     surface=BODY.deck_surface or tub_height, surface_x=BODY.deck_surface_x)
         elif not fastback:
             # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
             # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
@@ -6329,13 +6368,15 @@ def build_threebox():
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
 
     add_wheels(half_fn=tub_half if shape == "hypercar" else None)
-    # The roof's own stations stand up to 2.2 % of the cabin's rise above `cabin_top` (the crowned roof arc built
-    # in the greenhouse loop), so a fitting laid at `cabin_top` had its base inside the crown (car_paint/car_trim on
-    # the Cop Car's lightbar and the taxis' roof lights, turn 461). The dome shapes (hypercar, bubble) have no
-    # crowned arc.
-    roof_peak = cabin_top + (0.0 if (teardrop or bubble) else 0.022 * max(0.02, cabin_top - belt))
+    # The roof's own stations stand up to `roof_arc` of the cabin's rise above `cabin_top` (the crowned roof arc
+    # built in the greenhouse loop), so a fitting laid at `cabin_top` had its base inside the crown (car_paint/
+    # car_trim on the Cop Car's lightbar and the taxis' roof lights, turn 461). The dome shapes (hypercar, bubble)
+    # have no crowned arc.
+    roof_peak = cabin_top + (0.0 if (teardrop or bubble) else roof_arc * max(0.02, cabin_top - belt))
     add_roof_extras(roof_peak, roof_front, roof_back, cabin_width)
-    return cabin_top
+    # The roof's peak, not its edge line: the roof is a dome now (roof_arc of the rise), and a measured roof ornament
+    # laid at `cabin_top` sat inside its crown (the Panto's chrome badge: car_chrome/car_paint, turn 544).
+    return roof_peak
 
 
 def build_onebox(bus_style=True):
@@ -7962,6 +8003,76 @@ def build_trailer():
                  (0.0, centre_y, cap_sign * (length * 0.5 + 0.0125)), radius * 0.92, TRIM, sides=12)
         car_height = max(car_height, centre_y + max(smoothed) - base)
         box((0.0, base + wheel_radius * 1.05, 0.0), (width * 0.46, wheel_radius * 0.30, length * 0.90), TRIM)
+    elif style == "transporter":
+        # The Transporter is the game's car carrier: its sprite is an OPEN deck — a raised rack rail along each
+        # side, two pairs of chrome runners at the front, a pair at the rear, a chrome arch and the loading ramp
+        # folded up between them — and the box the old code lofted (the Container's) stretched that art down a
+        # 0.6 m tall slide (user, turn 544: "Transporter to płaska naczepa gdzie w 2D znajduje się sprite innego
+        # pojazdu, trzeba to przenieść do 3D"). Everything below is placed from the sprite's own rows: the rail
+        # runs rows 36..190, the front runners 12..35, the rear ones 190..215, the arch 204..215 and the ramp
+        # 216..245 of 254.
+        def z_of_row(row):
+            return -length * 0.5 + (row / float(art_h)) * length
+
+        # The deck lies above the wheels (a flatbed, not a box the tyres are cut into): a wheel's top is at
+        # 2*radius and the deck's own underside 1.52 radii over the ground line, so no arch is cut through it and
+        # the tyres show under its edge as they do in the art.
+        bottom = base + wheel_radius * 1.52
+        deck_top = bottom + max(0.022, wheel_radius * 0.34)
+        stations = [(stations_z[i], max(0.02, smoothed[i] * TUB_NARROW), bottom, deck_top)
+                    for i in range(stations_count)]
+
+        # The deck is paint right down to its underside: it stands on the chassis, and the art's rim band gives its
+        # edge the trailer's own colour (a TRIM band was a flat dark strip hanging below the paint box).
+        loft(stations, lambda *_: PAINT, 0.94, (), barrel=False)
+        pan_h = max(0.010, wheel_radius * 0.14)
+        # The chassis pan hangs under the deck: its top face stopped 1 mm inside the deck's underside and the two
+        # planes crossed (the pan is merged into car_trim, so the audit read it as a trim/paint crossing).
+        box((0.0, bottom - pan_h * 0.5 - 0.0008, 0.0),
+            (max(smoothed) * TUB_NARROW * 1.30, pan_h, length * 0.86), UNDERBODY)
+        car_height = deck_top
+        half_w = max(smoothed) * TUB_NARROW
+        rail_lo, rail_hi = z_of_row(36), z_of_row(190)
+        rail_x = half_w * 0.79
+        rail_w = max(0.012, half_w * 0.15)
+        rail_h = max(0.020, wheel_radius * 0.34)
+        for side in (-1.0, 1.0):
+            # The rack rail along each side of the deck: a low wall standing on the deck's own top.
+            box((side * rail_x, deck_top + rail_h * 0.5 - 0.0005, (rail_lo + rail_hi) * 0.5),
+                (rail_w, rail_h, rail_hi - rail_lo), PAINT)
+            # The chrome runners: two tubes per side at the front and two at the rear, lying on the deck (the
+            # art draws them as long bright bars inside the rails). They stand inside the plan's outline.
+            run_r = max(0.008, half_w * 0.035)
+            run_y = deck_top + run_r - 0.0006
+            for x_frac in (0.76, 0.55):
+                x = side * half_w * x_frac
+                for r0, r1 in ((12, 35), (190, 215)):
+                    tube((x, run_y, z_of_row(r0)), (x, run_y, z_of_row(r1)), run_r, CHROME, sides=6)
+            # The ramp's own side beam from the arch to the tail: the frame the ramp hangs in, standing on the
+            # deck's top (its bottom 4 mm inside the deck crossed the deck faces — car_paint/car_trim).
+            beam_h = rail_h * 0.5
+            box((side * half_w * 0.66, deck_top + 0.0006 + beam_h * 0.5, z_of_row(232)),
+                (rail_w * 0.8, beam_h, z_of_row(246) - z_of_row(216)), TRIM)
+        # The chrome arch across the ramp (rows 204..215): the bar the ramp folds under.
+        arch_z = z_of_row(210)
+        arch_r = max(0.008, half_w * 0.030)
+        arch_y = deck_top + arch_r + 0.0004
+        tube((-half_w * 0.62, arch_y, arch_z), (half_w * 0.62, arch_y, arch_z), arch_r, CHROME, sides=6)
+        # The loading ramp: the dark tapering wedge the art draws folded up on the deck behind the arch (rows
+        # 216..246). It lies ON the deck, lifted a little at its own front edge — a ramp dropped below the deck's
+        # top plane cut through the deck slab (car_paint/car_trim).
+        ramp_near, ramp_far = z_of_row(217), z_of_row(245)
+        ramp_w_near, ramp_w_far = half_w * 0.72, half_w * 0.34
+        ramp_y_near, ramp_y_far = deck_top + 0.013, deck_top + 0.002
+        for side in (-1.0, 1.0):
+            quad((side * ramp_w_near, ramp_y_near, ramp_near), (side * ramp_w_near, deck_top + 0.0004, ramp_near),
+                 (side * ramp_w_far, deck_top + 0.0004, ramp_far), (side * ramp_w_far, ramp_y_far, ramp_far),
+                 TRIM, (side, 0.0, 0.0))
+        quad((-ramp_w_near, ramp_y_near, ramp_near), (ramp_w_near, ramp_y_near, ramp_near),
+             (ramp_w_far, ramp_y_far, ramp_far), (-ramp_w_far, ramp_y_far, ramp_far), TRIM, (0.0, 1.0, 0.06))
+        quad((-ramp_w_far, ramp_y_far, ramp_far), (ramp_w_far, ramp_y_far, ramp_far),
+             (ramp_w_far, deck_top + 0.0004, ramp_far), (-ramp_w_far, deck_top + 0.0004, ramp_far),
+             TRIM, (0.0, 0.0, 1.0))
     else:
         bottom = base + wheel_radius * 0.55
         stations = [(stations_z[i], max(0.02, smoothed[i] * TUB_NARROW * 1.0), bottom, car_height)
@@ -7996,11 +8107,16 @@ def build_trailer():
         # taken at the box centre alone the top face stood through the barrel at its rear half (car_paint/car_trim
         # on the Tanker, turn 461).
         leg_top = min(leg_top, min(tank_bottom_fn(leg_z + dz) for dz in (-0.0175, 0.0, 0.0175)) - 0.0005)
-    leg_h = max(0.02, leg_top - base)
-    box((0.0, base + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
+    # The legs and the drawbar stop 20 mm over the road on the car carrier: its deck lies above the wheels, so the
+    # paint box's own bottom is the deck's underside and a leg down to the ground stood 0.143 under it (the audit's
+    # BOTTOM_MARGIN is 0.12).
+    foot = base + (0.020 if style == "transporter" else 0.0)
+    leg_h = max(0.02, leg_top - foot)
+    box((0.0, foot + leg_h * 0.5, leg_z), (width * 0.10, leg_h, 0.035), TRIM)
     # The drawbar eye stands 55 mm past the nose, inside the 60 mm a coupling may reach (audit_car_models
     # END_MARGIN; the 140 mm box put the trailer's bounds 14 cm ahead of its paint, turn 468).
-    box((0.0, base + car_height * 0.18, stations_z[0] - 0.028), (width * 0.28, 0.05, 0.055), TRIM)
+    box((0.0, max(foot + 0.025, base + car_height * 0.18), stations_z[0] - 0.028),
+        (width * 0.28, 0.05, 0.055), TRIM)
     # The tanker's end discs stand 12.5 mm in front of the tank's caps (the tube above): the lamps stand on the
     # disc's own face instead of cutting through it (car_lamp/car_trim on the Tanker, turn 506).
     cap_out = (length * 0.5 + 0.013) if style == "tanker" else None

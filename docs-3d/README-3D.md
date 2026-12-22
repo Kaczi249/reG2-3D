@@ -2930,6 +2930,38 @@ with it; with no band found the region is the lacquer. `build_car.py` `PLAN_UV_R
 `bake_plan_uv` gives a face the `roof` role when it is top-facing, inside a roof plate (top y + z range that
 `add_roof_extras` and `build_beetle` record) and at the roof's own height — the deck beside the cabin stays on the plan.
 
+**The passenger car's roof is a dome (turn 553).** `build_threebox`: the roof stations ride `roof_arc = 0.10` of the
+cabin's rise along `roof_front..roof_back` and their plan draws in towards the ends (`roof_plan_taper = 0.07`); the
+greenhouse section's crown is `cabin_crown = 0.14` of the section height with its rail radius h·0.18
+(`greenhouse_section`), i.e. a 16 mm edge drop where the old roof had 8 mm across and 2 mm along. `roof_peak` (used
+by `add_roof_extras` and the roof plates) follows `roof_arc`, and `build_threebox` returns `roof_peak` so a measured
+roof ornament rests on the crown instead of inside it.
+
+**Split screens are only what the art draws (turn 553).** `spritescan._find_glass` no longer measures a windscreen
+post on a *synthetic* band (the table's rows, not the art's — 22 of the 36 split screens were synthetic), and
+`_split_post`'s bright fallback now needs a sharp narrow stripe (brightest column of the middle quarter within 12 %
+of the half width of the centre, ≥ 0.25 over the columns 3–5 px either side, half-contrast width ≤
+max(4, 0.075·span) px). `vehicle_types.SPLIT_SCREENS` lists the measured bands that are something else: 12 Cop Car
+(lightbar), 19 GT-A1 (roof roundel), 42 A-Type (roof highlight), 50 B-Type (centre chrome line), 69 U-Jerk (hood).
+The fleet keeps 4 split windscreens (0 Romero, 29 Dementia, 35 Benson, 82 Jagular) and 4 rear splits (0, 35, 42,
+62); the panes are laid either side of the gap in the glass (turn 527/533), never a post tube.
+
+**The measured grille is a low bead, not a block (turn 553).** `build_threebox` `GR_MAX_H = 0.016` (the slab's
+height) and `GR_MAX_ROW = 0.055` (rows further back than 5.5 % of the length are dropped): the band the part map
+measures across the bonnet's nose is the art's own dark shading (already painted through the plan uv), and built to
+the band's depth it was a 3.5–10 cm cube on the Wellard, the Shark and the Wreck 0.
+
+**The Transporter (66) is the car carrier its sprite draws (turn 553).** `build_trailer`, `style == "transporter"`:
+an open deck lofted from the sprite's own stations *above* the wheels (`bottom = base + 1.52·wheel_radius`, no arch
+cut), 0.225 high instead of the Container's 0.617 box; a rack rail box along each side, eight chrome runner tubes
+(`sides=6`) at the sprite's own rows (front 12..35, rear 190..215 of 254), a chrome arch and the loading ramp as a
+wedge lying on the deck; the legs and drawbar stop 20 mm over the road, and `add_measured_details` skips this style
+(its bright blobs are those very runners and ramps).
+
+**Vertex budget (turn 553).** The 1940s front: 5 stations and `CORE_ARC`/`FENDER_ARC` = 4 (21-point sections) —
+210 triangles for the core, 296 a fender; `WHEEL_SIDES = 12` (was 16) for the road wheel rings. Fleet 576 818 →
+534 046 triangles.
+
 **The Medicar's roof wears the sprite's own art (turn 543).** `PLAN_ROOF_STYLES = ("medicar",)` in `build_car.py`:
 for those styles `bake_plan_uv` gives every up-facing face the `plan` role and never the flat `roof` colour — the
 sheet has no roof band for the ambulance (`REG2_3D_CARPAINTDBG=1`: `roof 0.000 0.000 0.000 (band rows -1..-1)`), so

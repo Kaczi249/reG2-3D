@@ -208,11 +208,11 @@
    88
   ],
   "canopy": false,
-  "windscreen_split": true,
+  "windscreen_split": false,
   "windscreen_post": {
-   "present": true,
-   "x": 0.017,
-   "w": 0.186
+   "present": false,
+   "x": 0.0,
+   "w": 0.0
   },
   "rear_window_split": false,
   "rear_post": {

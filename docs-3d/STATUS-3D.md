@@ -19068,3 +19068,66 @@ podnieść jakość oświetlenia?"
   2d` and `view tpp`, `REG2_3D_WET=storm|0`, `REG2_3D_FOG=2`) checked the pictures; `python3
   port/tools/ui_translations.py check` is untouched (no UI text this turn).
 - **Docs**: README-3D (the wet/splash/fatigue/top-down paragraph, the "Still open" line), PLAN-3D bullet 552.
+
+## Turn 553 — domed roofs, split screens only where the art draws them, the low grille bead, a leaner front and the Transporter as the car carrier its sprite shows
+
+The user's notes: "wykonaj dalsze poprawy i optymalizacje, popraw dachy samochodów, żeby nie były aż tak płaskie,
+popraw dzielenie szyb, przeanalizuj spritey jeszcze raz. znowu geometria odstaje i nie jest zoptymalizowana,
+oszczędzaj wierzchołki. popraw dachy, żeby nie były takie płaskie, popraw detale. pousuwaj klocki z masek części
+samochodów, bo są nienaturalnie za duże, albo je zmniejsz. Przy okazji [Transporter] to płaska naczepa gdzie w 2D
+znajduje się sprite innego pojazdu, trzeba to przenieść do 3D."
+
+**Roofs are domes (`build_threebox`, `greenhouse_section`).** The roof was a plate: its stations rose 2.2 % of the
+cabin's rise over the ends and its section crowned 6 % of the section height (2 mm and 8 mm on a 0.5 m car).
+- `roof_arc = 0.10`: the roof stations ride an arc of 10 % of the rise over `roof_front..roof_back`.
+- `roof_plan_taper = 0.07`: the roof's plan draws in towards its two ends (passed as `cabin_station(..., plan)`).
+- `cabin_crown = 0.14` (was 0.06) and the rail radius factor h·0.14 → **h·0.18** in `greenhouse_section`, so the
+  crown is not capped below its own value (edge drop 7.8 → 16.5 mm).
+- `roof_peak` (for `add_roof_extras` and the roof plates) uses `roof_arc`; `build_threebox` now returns `roof_peak`
+  instead of `cabin_top`, so a measured roof ornament rests on the crown — the Panto's chrome badge was 8 mm inside
+  the higher roof (car_chrome/car_paint, 12 pairs).
+
+**Split screens: re-read from the sprites (36 → 4 windscreens).** Two rules were asking the art the wrong question:
+- `spritescan._find_glass`: `windscreen_post` was measured on a **synthetic** band too (the game's car table placed
+  the rows, not the art) — 22 of the 36 split screens were synthetic bands on vans, buses, trucks, trailers and
+  limousines. The rear already guarded this; the windscreen does now as well.
+- `spritescan._split_post`: the "centre column 0.12 brighter than the flanks" fallback fired on the glare every
+  windscreen has. It is now a **sharp narrow stripe** test: the brightest column of the middle quarter, within 12 %
+  of the half width of the centre line, ≥ 0.25 over the columns 3–5 px either side, with a half-contrast width of at
+  most max(4, 0.075·span) px (the Romero's V, the Dementia's, the Benson's and the Jagular's).
+- `vehicle_types.SPLIT_SCREENS` gained the five measured bands that are something else in the art: 12 Cop Car (the
+  roof lightbar's own middle), 19 GT-A1 (the white roundel across the roof), 42 A-Type (the roof's centre highlight;
+  the art splits its rear V instead), 50 B-Type (the body's centre chrome line), 69 U-Jerk (the hood front).
+- Result: 4 split windscreens (0 Romero w 0.075, 29 Dementia 0.078, 35 Benson 0.127, 82 Jagular 0.063) and the 4
+  rear splits unchanged (0, 35, 42, 62). 34 specs regenerated (`cars.py --dump-spec`, the atlas rebuilt from the
+  game's data with `REG2_3D_DUMPATLAS` + `build_atlas.py` — the t550 asset cleanup had removed the pages).
+
+**The "blocks" on bonnets: the measured grille is a low bead (`build_threebox`).** The art's dark band across the
+bonnet's nose was built as a slab as tall as the band is deep on the sprite: 3.5 cm on the Wellard and the Shark, 10
+cm on the Wreck 0 — a cube standing on the bonnet (the Wellard's was the black box in every render). `GR_MAX_H =
+0.016` caps the slab's height and `GR_MAX_ROW = 0.055` drops the rows further back than 5.5 % of the length (the
+bonnet's own shading, already painted by the plan uv). All 21 measured grille contours follow it.
+
+**Vertex budget (front, wheels).** The 1940s front of turn 543 cost 2 100–2 600 triangles a car:
+- the bonnet core: 9 stations → **5**, `CORE_ARC = 4` (21-point section) → 210 triangles a car (was 522);
+- the fenders: 7 stations → **5**, `FENDER_ARC = 4` → 296 a fender (was 692);
+- `WHEEL_SIDES = 12` (was 16) for every road wheel's rings (tyre, rim, hub, caps) — a wheel is a hand's width on
+  screen.
+Fleet **576 818 → 534 046 triangles** (−42 772), 83 models.
+
+**The Transporter (66) is a car carrier, not a box (`build_trailer`, `style == "transporter"`).** Its sprite (sprite
+60) is an open deck: a rack rail along each side (rows 36..190 of 254), two pairs of chrome runners at the front
+(12..35), two at the rear (190..215), a chrome arch (204..215) and the loading ramp folded up on the deck (216..246,
+tapering). The old code lofted it as the Container's closed box 0.617 tall with that art stretched down the sides.
+- Deck lofted from the sprite's own stations, **above the wheels** (`bottom = base + 1.52·wheel_radius`, so the
+  tyres show under its edge and no arch is cut), top `bottom + 0.34·wheel_radius`; height 0.617 → **0.225**;
+- side rails (boxes standing on the deck at 0.79 of the half width), 8 chrome runner tubes (`sides=6`, rows from the
+  art), a chrome arch, the ramp as a wedge lying on the deck (dark, narrower towards the tail) with its side beams;
+- the legs and drawbar stop 20 mm over the road (`BOTTOM_MARGIN` 0.12 against the deck's own underside) and the
+  measured trunk/hood ornaments are skipped for this style (they are the rams, the runners and the ramp themselves);
+- `car_066.glb` 2 682 → 2 550 triangles (1 490 faces), plan IoU 0.936 (unchanged), materials 7.
+
+**Measured** (all 83 rebuilt): `audit_car_models.py` overhangs **0/83**, `--intersect` **0** crossings, `--doubles`
+**0**, `--overlaps` **209** (was 211), `--doors` clean, `--symmetry` 1 101 / 483 345 (0.23 %), `--slivers` 22 453 (was
+23 174); `carcheck.py --all` 83 cars 0 flagged; `test_build_car.py` all checks; hidden run: `[models3d] 110 models,
+599 356 triangles, 0 failed`.
