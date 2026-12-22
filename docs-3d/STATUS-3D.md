@@ -20970,3 +20970,38 @@ brick joint) into a one-texel wall.
   80 px, half size); `index.csv` unchanged (same grid).
 - Docs: README-3D switch rows (`BUMPHEIGHT` default, `BUMPBLUR` new, `PARALLAX` default) and the lighting note;
   `PLAN-3D.md` 606.
+
+## Turn 607 — the Taxi Xpress's roof runs the whole way: the roof sign's edge is not a windscreen
+
+The user: "[Taxi Xpress] został wykonany dla niego zły model, kabina kończy się w połowie, gdzie sprite ma
+jeszcze dach". The sprite is a long 1940s cab with a roof sign: the windscreen is the curved dark band at sprite
+rows 40..47, the roof runs 48..112 (checker stripe down the middle, the taxi sign box painted at rows 61..80) and
+the rear window 113..117 — but the model's cabin started at 60 % of the length and the roof sign sat on the rear
+deck, with the checker stripe painted there.
+
+- **Cause (`tools/cars/spritescan.py`, `SpriteParts._measured_windows`).** The roof is read as the longest bright
+  run along the centre line. On this sprite the checker stripe and the roof sign break the roof into pieces: the
+  upper roof (83..112, 30 rows) still beats the bonnet's run (13..39, 27 rows) and is chosen as *the* roof, and
+  the band searched just before it (`gap` = 8 rows) is the sign's own dark edge, rows 76..77 — a two-row sliver.
+  That sliver became the "windscreen", so the model put the cabin at 76..117 (60..91 % of the length) and the
+  whole roof ahead of the sign (rows 48..82) fell into the "nose" section.
+- **Fix.** When the band next to the roof is a sliver (two rows deep), the search continues to the next solid
+  band before it (3..30 % of the length, at least 2 % from the nose), accepted only when the game's car table can
+  place it at the front of the cabin — the same 10 % of the length the reconciler allows the art.
+  - Taxi Xpress (51): windscreen 42..46, roof 47..112, rear 113..117 (was 76..77 / 78..112 / 113..117); the
+    chrome stripe the art draws down the pane now reads as a split screen (`windscreen_split: true`, `post
+    {x −0.014, w 0.056}`), `windscreen_band half` 0.4 → 0.594, the roof light's `beacon` row 95 → 79.5,
+    `windscreen_bow` 0 → 1.25 px.
+  - GT-A1 (19): the same two-row sliver at the bottom of its windscreen band (51..52) → windscreen 42..47, roof
+    48..78 (was 51..52 / 53..78).
+  - Furore GT (83) has the same sliver (53..54) but its next band back is the bonnet's chrome stripe (rows
+    13..27 against the table's 41): the gate rejects it and the car stays as it was.
+- **Specs regenerated with the whole pipeline** (`tools/cars/cars.py`, so `sections`, `parts` and `classes` follow
+  the new cabin rows — the taxi's hood class 1980 → 1095 px and roof 867 → 1461 px) for 019 and 051; models
+  rebuilt: 019 4 634 → 4 744 triangles, 051 4 760 → 4 696; fleet 366 835 → 366 881.
+- **Checked:** `carcheck.py --all` 83 cars 0 flagged (plan 51 0.911 → 0.912, 19 0.934); `audit_car_models.py` on
+  the two: 0 overhangs, 0 crossing pairs, 0 duplicate triangle sets; slivers 019 190 → 229, 051 158 → 201 (the
+  longer measured windscreen band's rounded corners); `test_build_car.py` passes; both cars shot in a hidden game
+  run through the model test stand (`REG2_3D_TESTCAR`/`TESTSKIN` at 4.6 cells): the Taxi Xpress's roof now runs
+  from the windscreen to the tail with the sign on it and the split front screen, the GT-A1's cabin starts at the
+  art's band.

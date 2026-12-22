@@ -5995,3 +5995,21 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Specs 001/012 regenerated (sections, parts panels follow the new cabin rows; the Cop Car roof band grows from
   45..102 to 45..107 and the trunk panel shrinks 147 → 38 px); models rebuilt; carcheck 83/0 flagged, 0 overhangs,
   0 crossings, 0 doubles, slivers 221 (12) / 144 (1), `test_build_car.py` passes.
+
+### Car models: a band two rows deep next to the roof is not a windscreen (turn 607)
+
+- `tools/cars/spritescan.py`, `SpriteParts._measured_windows`: the roof is the longest bright run along the centre
+  line, and the band searched just before it is the windscreen. A roof sign painted in the middle of the roof cuts
+  the bright run in two — on the Taxi Xpress (51) the roof sign left the upper roof 83..112 as the longest run
+  and its own dark edge (rows 76..77) as the "windscreen", so the model's cabin started at 60 % of the length
+  while the sprite's roof runs from row 48 to 112 (windscreen 40..47, rear window 113..117).
+- When the band next to the roof is a sliver (fewer than 3 rows) the search continues to the next solid band
+  before it (3..30 % of the length, at least 2 % from the nose), and that band is accepted only when the game's
+  car table places it at the front of the cabin (the reconciler's 10 % of the length). The Furore GT's next band
+  back is the bonnet's chrome stripe (rows 13..27 against the table's 41) and stays rejected.
+- Taxi Xpress (51): windscreen 42..46, roof 47..112, rear 113..117 — the art's chrome stripe down the pane now
+  reads as a split screen; `windscreen_band half` 0.4 → 0.594; roof-sign `beacon` row 95 → 79.5. GT-A1 (19):
+  windscreen 42..47, roof 48..78 (was 51..52 / 53..78).
+- Specs 019/051 regenerated (`sections`, `parts`, `classes` follow the cabin), models rebuilt (019 4 634 → 4 744,
+  051 4 760 → 4 696 triangles; fleet 366 881), `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0
+  duplicate triangle sets, `test_build_car.py` passes; both checked in a hidden game run on the model test stand.

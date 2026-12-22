@@ -1420,3 +1420,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   tilt 19.6/42.2 deg -> 29.4/60.7 deg (mean/p90), texel-to-texel tilt step 13.0 -> 8.8 deg mean, sat 0.04 %,
   >75 deg 0.78 %, seam mismatch 0.004; `BUMPBLUR=0 BUMPHEIGHT=0.14` reproduces t562 exactly; hidden GL clear-noon
   vs BUMP=0: corridor 2.53 / yard wall 3.92 mean, Vulkan 3.90, no validation errors; sheets regenerated.
+- 607: the Taxi Xpress cabin ends halfway where the sprite's roof runs on — `spritescan.SpriteParts._measured_windows`
+  took the roof sign's dark edge (rows 76..77) for the windscreen because the sign splits the roof's bright run;
+  a band two rows deep next to the roof now continues the search to the next solid band before it (gated on the
+  table's front-window offset ±10 %). Taxi Xpress 51: windscreen 42..46, roof 47..112 (split screen, beacon row
+  79.5); GT-A1 19: windscreen 42..47, roof 48..78; Furore GT 83 unchanged (its next band back is the bonnet's
+  chrome stripe). Specs 019/051 regenerated, models rebuilt 019 4 634 → 4 744 / 051 4 760 → 4 696 triangles
+  (fleet 366 881), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, both shot in
+  game.

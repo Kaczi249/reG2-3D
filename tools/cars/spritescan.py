@@ -941,6 +941,21 @@ class SpriteParts:
         after = [r for r in joined if r[0] >= roof[1] and r[0] - roof[1] <= gap
                  and r[1] - r[0] + 1 <= longest]
         windscreen = max(before, key=lambda r: r[1]) if before else None
+        if windscreen is not None and windscreen[1] - windscreen[0] + 1 < 3:
+            # A band two rows deep next to the roof is not a screen: it is the edge of something drawn on the roof
+            # (the Taxi Xpress's roof sign leaves the rows 76..77 just before the roof's bright run, while the
+            # art's windscreen is the band 42..46 under the roof's checker stripe) — the search goes on to the next
+            # solid band before it instead of making the whole roof start at the sliver. The band it finds still
+            # has to be one the game's table can place at the front of the cabin (the same 10 % the reconciler
+            # allows the art): the Furore GT's next band back is the bonnet's chrome stripe (rows 13..27 against
+            # the table's row 41), which is not a screen and is left alone.
+            earlier = [r for r in joined if r[1] < windscreen[0] and r[1] - r[0] + 1 >= 3
+                       and r[1] - r[0] + 1 <= longest and r[0] - y0 >= 0.02 * n]
+            if earlier:
+                pick = max(earlier, key=lambda r: r[1])
+                table = self._table_cabin_rows()
+                if table is None or pick[0] - 0.10 * n <= table[0] <= pick[1] + 0.10 * n:
+                    windscreen = pick
         windscreen_dark = False
         if windscreen is None:
             # A windscreen the art paints dark but neutral (no hue shift against the paint) is invisible to the
