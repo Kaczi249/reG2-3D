@@ -3321,6 +3321,15 @@ ring pair leans inwards); the cab-over front lamp lifts above the front tyre's c
 nose plane (`z_front_wheel − wheel_radius < −length/2`); and a left/right pair of measured door spans within 3 cm
 takes the same edges (their mean) — the opening frames are mirrored per side, so the measurement differs by a texel.
 
+A measured outline laid on a **crowned** lid (turn 511): `add_deck_plate(rows, top_at, material, raise_top, columns)`
+samples each row across its own width and rests every sample on the lid's own mesh height — `build_threebox` stores
+`deck_top_at = tub_mesh_lid_y` and `deck_bonnet_end = windscreen_base`, the globals a bonnet part is built against.
+`contour_rows(profile, half_override, half_scale)` is the row conversion `add_contour_part` and the plate share.
+`add_measured_details` builds the one measured **bright, centred, large** hood patch — the sprite's chrome engine
+cover (the Meteor 048) — with `PAINT` on the lid (the plan uv carries the art onto the plate); every other measured
+"vent" stays paint, and the fleet's other hood "vent" records are the headlamp clusters the nose rows hold (Miara,
+GT-A1, Z-Type, Trance-Am) or wreck scorch marks (turn 511 finding, for the next bonnet pass).
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

@@ -641,6 +641,11 @@ dome_half_at_height = None
 # a bonnet vent or ornament has to rest on the panel the plan measured, not on the belt line, which is a tenth of the
 # body above the crowned bonnet and left those details floating (or sunk) on every car that had them.
 deck_surface = None
+# The lid's own mesh height at (x, z) on the three-box tub (build_threebox stores it) and the z the bonnet ends at
+# (the windscreen's foot): the bonnet is one straight chord across its crown, so a wide measured part (the Meteor's
+# chrome engine cover, turn 511) is laid on the lid by sampling it across its width and is kept clear of the cabin.
+deck_top_at = None
+deck_bonnet_end = None
 # Where the rear glass pane ends behind the cabin when it runs on to the sprite's apex row (`rear_wedge` of the
 # three-box builder): a measured boot ornament that starts under that pane is the bright reflection band the art
 # draws on the glass, not a boot ornament (the Meteor, turn 441).
@@ -2957,21 +2962,9 @@ def add_simple_bumpers(car_height, bar_frac=0.14):
     return bars
 
 
-def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
-                     half_at_y=None):
-    """A thin solid whose outline follows the sprite's own per-row pixel spans.
-
-    `profile` holds [z_fraction, x_left, x_right] rows measured by tools/carparts.py (x is normalised to the body's
-    half width on that row). Every row becomes a top and bottom corner pair, so a vent, lamp or ornament keeps the
-    tapered / rounded / notched shape the art draws instead of becoming a rectangle.
-
-    `surface`, when given, is a function z -> y of the body's own top at that z: every row then rests on it (a quarter
-    of the part's height sunk in) instead of on one flat `y_centre`. A dome-shaped body curves away from any level the
-    sprite's plan can name, so a bonnet ornament placed on a flat level hung over the bonnet it was meant to lie on.
-    `half_at_y(z, y)` is the body's own half width at that height: a dome's crown is much narrower than its plan
-    outline (top_scale of it), so a part measured in the plan — a rear louvre panel, a bonnet ornament — has its
-    outline clamped to what the body is wide where it sits, instead of sticking out over the flanks like a wing.
-    """
+def contour_rows(profile, half_override=None, half_scale=0.94):
+    """The [z, x0, x1] rows a measured outline becomes in the model's own coordinates: a profile row's z fraction
+    along the body and its two x spans scaled to the half width there."""
     rows_out = []
     for entry in profile or []:
         if len(entry) < 3:
@@ -2990,6 +2983,25 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
             mid = (x0 + x1) * 0.5
             x0, x1 = mid - 0.002, mid + 0.002
         rows_out.append((z, x0, x1))
+    return rows_out
+
+
+def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
+                     half_at_y=None):
+    """A thin solid whose outline follows the sprite's own per-row pixel spans.
+
+    `profile` holds [z_fraction, x_left, x_right] rows measured by tools/carparts.py (x is normalised to the body's
+    half width on that row). Every row becomes a top and bottom corner pair, so a vent, lamp or ornament keeps the
+    tapered / rounded / notched shape the art draws instead of becoming a rectangle.
+
+    `surface`, when given, is a function z -> y of the body's own top at that z: every row then rests on it (a quarter
+    of the part's height sunk in) instead of on one flat `y_centre`. A dome-shaped body curves away from any level the
+    sprite's plan can name, so a bonnet ornament placed on a flat level hung over the bonnet it was meant to lie on.
+    `half_at_y(z, y)` is the body's own half width at that height: a dome's crown is much narrower than its plan
+    outline (top_scale of it), so a part measured in the plan — a rear louvre panel, a bonnet ornament — has its
+    outline clamped to what the body is wide where it sits, instead of sticking out over the flanks like a wing.
+    """
+    rows_out = contour_rows(profile, half_override, half_scale)
     if len(rows_out) < 2:
         return
     rows_out.sort(key=lambda row: row[0])
@@ -3020,6 +3032,44 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
         add_face([a[1], a[2], b[2], b[1]], material, Vector((1, 0, 0)), smooth=False)
     add_face([ring[0][0], ring[0][3], ring[0][2], ring[0][1]], material, Vector((0, 0, -1)), smooth=False)
     add_face([ring[-1][0], ring[-1][1], ring[-1][2], ring[-1][3]], material, Vector((0, 0, 1)), smooth=False)
+
+
+def add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4):
+    """A measured outline lain on a crowned lid as a solid standing `raise_top` proud of it: every row of the
+    outline is sampled across its own width and each sample rests on the lid's mesh height at (x, z). A flat row
+    would hang over the crown's edges (the lid sags TUB_CROWN of the body height towards them), so a wide bonnet
+    part — the Meteor's chrome engine cover — is a grid that follows the lid instead of a plate over it."""
+    if skipped("deck"):
+        return
+    rows = [row for row in rows if len(row) >= 3]
+    if len(rows) < 2:
+        return
+    rows.sort(key=lambda row: row[0])
+    lift = 0.0004
+    top = raise_top + lift
+    grid = []
+    for z, x0, x1 in rows:
+        line = []
+        for i in range(columns + 1):
+            x = x0 + (x1 - x0) * i / float(columns)
+            line.append((x, top_at(x, z), z))
+        grid.append(line)
+    for i in range(len(grid) - 1):
+        a, b = grid[i], grid[i + 1]
+        for k in range(columns):
+            quad((a[k][0], a[k][1] + top, a[k][2]), (a[k + 1][0], a[k + 1][1] + top, a[k + 1][2]),
+                 (b[k + 1][0], b[k + 1][1] + top, b[k + 1][2]), (b[k][0], b[k][1] + top, b[k][2]),
+                 material, (0.0, 1.0, 0.0))
+        for k, outward in ((0, -1.0), (columns, 1.0)):
+            quad((a[k][0], a[k][1] + lift, a[k][2]), (a[k][0], a[k][1] + top, a[k][2]),
+                 (b[k][0], b[k][1] + top, b[k][2]), (b[k][0], b[k][1] + lift, b[k][2]),
+                 material, (outward, 0.0, 0.0))
+    for line, outward in ((grid[0], -1.0), (grid[-1], 1.0)):
+        for k in range(columns):
+            quad((line[k][0], line[k][1] + lift, line[k][2]),
+                 (line[k + 1][0], line[k + 1][1] + lift, line[k + 1][2]),
+                 (line[k + 1][0], line[k + 1][1] + top, line[k + 1][2]),
+                 (line[k][0], line[k][1] + top, line[k][2]), material, (0.0, 0.0, outward))
 
 
 def add_flank_badge(flank, side, z, z_len, y, y_len, material, proud=0.0035, thick=0.008):
@@ -3248,7 +3298,22 @@ def add_measured_details(roof_height):
         # A "vent" of the part map is a dark patch the top-down art draws on the bonnet or the roof. As geometry it
         # came out as an 8 mm black plate lying on the body, which in the 3D view read as a bar stuck to the paint
         # rather than a vent: the sprite's own pixels already carry the dark patch on the model's top faces, so the
-        # measured vent adds nothing (turn 258).
+        # measured vent adds nothing (turn 258). The one exception is the big, centred bright shape the art draws on
+        # a muscle car's bonnet: the part map calls it a vent because the dark shadow pixels around the chrome
+        # outweigh it, and it is the engine cover standing on the bonnet (the Meteor, turn 511). The other bonnet
+        # "vents" of the fleet are the headlamp clusters the nose rows hold (Miara, GT-A1, Z-Type), which the lamps
+        # already build — a measure of the bright part only, on the panel's own surface, with the outline followed
+        # row by row across the crown.
+        elif panel == "hood" and deck_top_at is not None and len(profile) >= 2:
+            colour = rec.get("colour") or (0.0, 0.0, 0.0)
+            lum = 0.299 * float(colour[0]) + 0.587 * float(colour[1]) + 0.114 * float(colour[2])
+            if lum >= 0.35 and abs(float(rec.get("x", 0.0))) < 0.10 and area >= max(6.0, body_px * 0.03):
+                rows = contour_rows(symmetrize_profile(profile), None, 0.94)
+                if deck_bonnet_end is not None:
+                    rows = [row for row in rows if row[0] <= deck_bonnet_end - 0.004]
+                if len(rows) >= 2:
+                    add_deck_plate(rows, deck_top_at, PAINT, raise_top=0.014)
+                    added += 1
 
 
 def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn=None):
@@ -4840,6 +4905,9 @@ def build_threebox():
     rear_window_base = max(rear_window_base, roof_back + screen_floor * 0.85)
     windscreen_base = max(windscreen_base, stations_z[0] + length * 0.03)
     rear_window_base = min(rear_window_base, stations_z[-1] - length * 0.03)
+    global deck_top_at, deck_bonnet_end
+    deck_top_at = tub_mesh_lid_y
+    deck_bonnet_end = windscreen_base
     roof_front = clamp(roof_front, windscreen_base + screen_floor, rear_window_base - length * 0.08)
     roof_back = clamp(roof_back, roof_front + length * 0.04, rear_window_base - screen_floor * 0.85)
     cabin_front, cabin_rear = windscreen_base, rear_window_base

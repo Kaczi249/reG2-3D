@@ -17988,3 +17988,45 @@ dark shadow blob shifted below it, away from the car ("w 3d cień wraca i dział
   check on the Vulkan renderer and at night (lamp shadow tiles, `ShadowCasterHash` now hashes the shadow-only models
   too).
 - **Docs**: README-3D (top-down 3D view section: turn 510 paragraph), PLAN-3D bullet 510.
+
+## Turn 511 — the Meteor's bonnet engine cover (open item 6: the one measured bright bonnet patch, laid on the crowned lid)
+
+The user: "kontynuuj" (continuing the car-model queue; what is left there is open item 6, the per-car bonnet details).
+
+- **What the measurement says.** `parts.details` holds 609 records in the fleet: 276 `ornament` (bright) and 333 `vent`
+  (dark), 283 of them on the `hood` panel. Read against the sprites (`tools/cars/carparts.py review --render`,
+  `audit_NNN.png`; the patched outline drawn over the sprite art), almost every "hood vent" is **not** a bonnet
+  feature: the nose rows the part map calls `hood` hold the headlamp clusters, so the Miara (037, ±0.215), the
+  GT-A1 (019, ±0.653), the Z-Type (070, ±0.68/±0.80), the Trance-Am (062) and the Meteor 047 pairs are lamps
+  (their `colour` is bright, 0.4–0.55 luminance, and 047/037 sit exactly above the chrome lamp band). The wreck
+  records (073–080, 232–112 px) are scorch / soot patches. One record is a real bonnet feature: the **Meteor 048**
+  blob (area 272 px, `x` 0.015 centred, luminance 0.43, rows 0.08–0.23 of the length, ±0.44 of the half width) —
+  the chrome engine cover the art draws on the bonnet, filed as a `vent` because the dark pixels around it outweigh
+  the chrome ones.
+- **The fix — `build_car.py`:**
+  - `contour_rows(profile, half_override, half_scale)` extracted from `add_contour_part` (same rows, same clamps;
+    `add_contour_part` now calls it) so a measured outline becomes model coordinates in one place.
+  - new `add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4)`: the outline sampled across its own
+    width, every sample resting on the lid's own mesh height (`tub_mesh_lid_y(x, z)`, the same chord the loft built)
+    — a flat row would hang over the crown's edges, the lid sags `TUB_CROWN` of the body height towards them. Top
+    grid, two side walls and two end caps, all above the lid (`lift` 0.4 mm); the cover is built with
+    `raise_top=0.014`.
+  - `build_threebox` stores `deck_top_at = tub_mesh_lid_y` and `deck_bonnet_end = windscreen_base` (new module globals
+    beside `deck_surface`, default `None`), so a bonnet part is kept clear of the cabin.
+  - `add_measured_details`: the otherwise-skipped `vent` branch now builds a **hood** record when it is centred
+    (`|x| < 0.10`), bright (`luminance >= 0.35`) and large (`area >= 0.03 · body_px`) — the rule selects exactly the
+    Meteor 048 blob — with `PAINT` material on `deck_top_at` (the plan uv puts the sprite's own blower pixels on the
+    raised plate, so the relief shades the art instead of covering it with a flat chrome colour: a first pass with
+    `CHROME` was a grey blob that hid the blower, dropped). The other bonnet "vents" stay paint (turn 258).
+  - the engine cover is 124 triangles on the Meteor only.
+- **State (all 83 models rebuilt, `assets/models/cars/*.glb`):** fleet 546 066 tris (+124), `audit_car_models.py`
+  overhangs 0/83, `--intersect` 0 pairs, `--doors` clean, `--symmetry` 1230/500 937 (0.25 %), `--slivers` 21 357
+  (unchanged: the plate's own triangles are not needles), `carcheck.py` 83 cars 0 flagged,
+  `test_build_car.py -- car_spec_048.json` all checks ok. Renders: `tools/models/modelsheet.py` textured front-right
+  and top views (`cols` paint, the cover reads as a low step on the bonnet), and a hidden in-game test-model run
+  (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=48 REG2_3D_TESTSKIN=42`, `view tpp`).
+- **Open item 6 status**: the bonnet/grille per-car features are now measured-and-built where the measurement is a
+  real bonnet feature (the Meteor), and the rest of the "vent" list is recorded as lamps / scorch marks — a further
+  bonnet pass needs a luminance-based measure of the bright bonnet shape in `carparts.py`, not the current `vent`
+  list.
+- **Docs**: README-3D (geometry-audit section: turn 511 paragraph), PLAN-3D bullet 511.

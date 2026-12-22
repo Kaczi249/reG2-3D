@@ -1071,3 +1071,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   height) and the depth passes use the same map-plane `turn`/`centre`. State: units build, full link blocked by a
   WIP in `port/src/settings.cpp`; next: verify the car shadow in a hidden top-down run at hour 12/15 with a car in
   frame, then Vulkan and night.
+- **511** the Meteor's bonnet engine cover: `add_deck_plate` lays a measured outline on the crowned lid mesh (grid
+  across the width, `tub_mesh_lid_y`), `add_measured_details` builds the one centred bright bonnet patch (PAINT, plan
+  uv); the fleet's other hood "vents" are recorded as lamp clusters / scorch marks (item 6 finding); 83 models rebuilt,
+  546 066 tris, audits clean.
