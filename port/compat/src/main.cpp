@@ -293,7 +293,8 @@ int main(int argc, char** argv)
     port_WebQuit(result);
 #endif
     port_LogExit(result);
-    // Before SDL_Quit and the static destructors: the audio thread must not outlive the mixer's own statics.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): before SDL_Quit and the static destructors — the audio thread must not
+    // outlive the mixer's own statics.
     port_ShutdownAudio();
     SDL_Quit();
     return result;
