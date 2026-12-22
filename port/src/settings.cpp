@@ -96,7 +96,8 @@ const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectR
                                kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
-const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kFireEffects, kGunEffects,
+// reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
+const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kFireEffects, kGunEffects,
                                kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
@@ -169,7 +170,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
                                        L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
-                                       L"PUNCH"};
+                                       L"PUNCH",
+                                       // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+                                       L"MOTION BLUR"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -915,6 +918,11 @@ const Translation kTranslations[] = {
       L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
       L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
       L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
+    // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+    {L"MOTION BLUR", NULL, "r2_475", {L"FLOU DE MOUVEMENT", L"BEWEGUNGSUNSCHÄRFE", L"SFOCATURA DI MOVIMENTO", L"DESENFOQUE DE MOVIMIENTO"}},
+    {L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES", NULL, "r2_476",
+     {L"LA VUE 3D S'ÉTIRE QUAND LA CAMÉRA BOUGE", L"DIE 3D-ANSICHT ZIEHT STREIFEN, WENN DIE KAMERA SICH BEWEGT",
+      L"LA VISTA 3D SI ALLUNGA QUANDO LA TELECAMERA SI MUOVE", L"LA VISTA 3D SE ALARGA CUANDO LA CÁMARA SE MUEVE"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1172,6 +1180,9 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
+        // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp reads the switch too)
+        case kMotionBlur:
+            return "port_motion_blur";
         default:
             return "car_headlights";
     }
@@ -1294,8 +1305,9 @@ s32 Screen(Id id)
 #if defined(__EMSCRIPTEN__)
     // The page's ?nofx (web/site/app.js): the ENHANCED rendering passes off for this session, to compare frame rates.
     static const bool sNoFx = getenv("GTA2_NOFX") != NULL;
+    // reG2-3D: MOTION BLUR off with ?nofx too
     if (sNoFx && (id == kPerPixelLighting || id == kShadows || id == kAmbientOcclusion || id == kFireEffects || id == kGunEffects ||
-                  id == kBloom || id == kAntiAliasing))
+                  id == kBloom || id == kAntiAliasing || id == kMotionBlur))
     {
         return 0;
     }
@@ -1516,7 +1528,8 @@ const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}}, 
                                      {kTextureFilter, {0, 2}}, {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
                                      {kHeadlights, {0, 1}},    {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
                                      // reG2-3D: BLOOD merged (CLASSIC ORIGINAL, ENHANCED FULL)
-                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}};
+                                     // reG2-3D: MOTION BLUR off in CLASSIC (the original had none), on in ENHANCED
+                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}, {kMotionBlur, {0, 1}}};
 const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
 
 // As the menu shows them: anti-aliasing at what the renderer can do, the others as their lines read them.
@@ -1548,8 +1561,9 @@ bool OtherPresetValuesEnhanced()
 {
     for (s32 i = 0; i < kNumPresetValues; i++)
     {
-        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other additions
-        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
+        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other
+        // additions; MOTION BLUR too (never saved in older setups, so it says nothing about the preset)
+        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && kPresetValues[i].mId != kMotionBlur && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
         {
             return false;
         }
@@ -2445,6 +2459,9 @@ const wchar_t* Help(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
+        // reG2-3D: MOTION BLUR
+        case kMotionBlur:
+            return L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:
@@ -2494,6 +2511,12 @@ bool FireEffects()
 bool GunEffects()
 {
     return Screen(kGunEffects) != 0;
+}
+
+// reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+bool MotionBlur()
+{
+    return Screen(kMotionBlur) != 0;
 }
 
 bool BloodEffects()
@@ -3002,6 +3025,7 @@ void Change(Id id, s32 delta)
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
+        case kMotionBlur:
         case kFireEffects:
         case kGunEffects:
         case kBloodEffects:

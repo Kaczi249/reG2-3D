@@ -52,7 +52,8 @@ if(TARGET gta2gl)
             target_sources(gta2gl PRIVATE "${src}")
         endif()
     endforeach()
-    target_include_directories(gta2gl PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
+    # ${ROOT}/Source too: pass3d.cpp includes settings.hpp (MOTION BLUR, the menu option) and its types.hpp lives there.
+    target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 

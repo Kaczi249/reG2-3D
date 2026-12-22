@@ -18270,3 +18270,26 @@ The user: "czy damy rade zrobić videscreen (fill) menu główne i loading scree
   a 4:3 framebuffer keeps 640×480 (1280×960). `tools/build3d.sh` builds clean.
 - **Docs**: README-3D (loading screen paragraph, new "Widescreen main menu and loading screen (turn 516)"),
   PLAN-3D bullet 515.
+
+## Turn 517 — MOTION BLUR option in GRAPHICS → EFFECTS
+
+The 3D post pass had motion blur but no menu switch: only `REG2_3D_NOMOTIONBLUR` / `REG2_3D_MOTIONBLUR` in
+`Source/3D/pass3d.cpp` `FillPostValues` (strength 0.65, read once into statics).
+
+- **Settings** (`port/src/settings.{hpp,cpp}`): new `kMotionBlur` / `PortSettings::MotionBlur()` (registry
+  `port_motion_blur`), shown on GRAPHICS → EFFECTS after BLOOM (`kEffectsSettings`), ON/OFF with the usual toggle
+  branch in `Change` and the help line `THE 3D VIEW STREAKS WHEN THE CAMERA MOVES`; texts `r2_475` (MOTION BLUR) and
+  `r2_476` (help). It is in `kPresetValues` as `{kMotionBlur, {0, 1}}`: CLASSIC off (the original had none), ENHANCED
+  on, and `OtherPresetValuesEnhanced` ignores it when guessing the preset of an old setup (never saved there). The web
+  `?nofx` list (`GTA2_NOFX`) turns it off with the other modern passes.
+- **Renderer** (`Source/3D/pass3d.cpp`): `FillPostValues` reads `PortSettings::MotionBlur()` every frame, so the menu
+  switch applies live. `REG2_3D_NOMOTIONBLUR` still forces it off; `REG2_3D_MOTIONBLUR=<f>` sets the strength and keeps
+  the blur on regardless of the option (its static presence is now `sBlurEnv`). `pass3d.cpp` is part of `gta2gl`, so
+  `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl`'s include dirs (`settings.hpp` includes `types.hpp` from
+  there).
+- **Measured**: hidden `bil` run, pause OPTIONS → GRAPHICS → EFFECTS shows AMBIENT OCCLUSION, BLOOM (slider),
+  MOTION BLUR ON, FIRE EFFECTS, GUN EFFECTS, then EXPLOSIONS (SCORCH MARKS, DEBRIS, BLAST CLOUD) and BACK, no row
+  overlaps; with `gl_preset = 1` the option reads ON from its default, after ENTER it shows OFF with its help line and
+  the registry gets `port_motion_blur = dword:00000000` on exit; `tools/build3d.sh` builds clean.
+- **Docs**: README-3D (SETTINGS MENU EFFECTS bullet, turn 517 paragraph, `REG2_3D_MOTIONBLUR` row and turn 220 note),
+  PLAN-3D bullet 517.

@@ -2512,7 +2512,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_HOLEDBG=1` | per-cell hole/floor fill diagnostics during the bake |
 | `REG2_3D_HOLEVIEW=1` | paint the hole view in the sky shader (debug) |
 | `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
-| `REG2_3D_MOTIONBLUR=<f>` | motion blur strength in the post pass (default 0.65; `0` disables it) |
+| `REG2_3D_MOTIONBLUR=<f>` | motion blur strength in the post pass (default 0.65; `0` disables it); unlike the menu's MOTION BLUR option (GRAPHICS → EFFECTS, turn 517; `port_motion_blur`), setting it keeps the blur on regardless; `REG2_3D_NOMOTIONBLUR=1` still turns it off |
 | `REG2_3D_NOGAP=1` | bake without the facade-gap repair (A/B) |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
 | `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default; also shown as `pave` in the debug panel) |
@@ -4134,7 +4134,8 @@ own tile in the game. `python3 tools/atlas/veg_atlas.py` writes `assets/atlases/
   in `UploadLight` (3D and top-down), a 6-step march in `kSkyFS`, cloud shadow in `SceneSunTerm`; coverage from weather
   (`REG2_3D_WEATHER`), drift and warp over time.
 - **Motion blur** in `kPostFS` (reprojection from depth to the previous camera, 8 samples + jitter, limit 0.012 of a frame).
-  `REG2_3D_NOMOTIONBLUR=1`; **DoF** reworked to be gentle (only farther than 6 cells from the focus and at the lens).
+  `REG2_3D_NOMOTIONBLUR=1`; the menu's **MOTION BLUR** option (GRAPHICS → EFFECTS, turn 517) switches it too; **DoF**
+  reworked to be gentle (only farther than 6 cells from the focus and at the lens).
 
 ## Turn 221
 
@@ -4929,8 +4930,8 @@ tab's root):
   ORIGINAL / FULL, replacing BLOOD and BLOOD EFFECTS.
 - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; **LIGHTING** MODERN LIGHTING, SHADOWS, CAR HEADLIGHTS, LIGHT
   EFFECTS; **IMAGE** BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING; subpage **EFFECTS**.
-- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
-  SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
+- **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, MOTION BLUR (turn 517), FIRE EFFECTS,
+  GUN EFFECTS; **EXPLOSIONS** SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
 - **WORLD** (`kWorldSettings`, from GAME — turn 485, was under GRAPHICS for a turn): **TIME** TIME OF DAY, CYCLE
   LENGTH, START TIME, CLOCK; **WEATHER** WEATHER only (turn 515: one ON/OFF row; the simulation is fully automatic). Time of day and
   weather describe the world the game plays in (and DAY-NIGHT CYCLE also drives the lights and NPC behaviour), so
@@ -4958,6 +4959,20 @@ how it is drawn — so `kWorldPage` moved to GAME (`SettingsPage(kGameSettings, 
 `ParentPage(kWorldPage) = kGamePage`, enum and `kTitles` order PLAYER, WORLD, EFFECTS, KEYBINDINGS). GAME now shows
 PLAYER and WORLD side by side above BACK (8 rows + 2 links at 16 px in the frontend, inside the pause strip), and
 GRAPHICS shows the single EFFECTS link.
+
+**Turn 517 — MOTION BLUR.** The post pass's motion blur (`Source/3D/pass3d.cpp` `FillPostValues`, `PostValues::mBlur`
+→ `uBlur` in `post.frag.glsl` and Vulkan `post_frame.glsl`) had only the environment switches; it now has a menu
+option: **MOTION BLUR** on GRAPHICS → EFFECTS, after BLOOM (`kMotionBlur` / `PortSettings::MotionBlur()`,
+registry `port_motion_blur`, default ON, texts `r2_475`/`r2_476`). `FillPostValues` reads the option every frame, so
+the switch takes effect at once; `REG2_3D_NOMOTIONBLUR` turns the blur off and `REG2_3D_MOTIONBLUR=<f>` keeps it on at
+that strength whichever way the option is set. PRESET drives it like the other effects: CLASSIC off (the original
+had no motion blur), ENHANCED on, and old setups are left out of the preset guess (`OtherPresetValuesEnhanced`).
+`?nofx` on the web (`GTA2_NOFX`) turns it off with the other modern passes. `pass3d.cpp` is built into `gta2gl`,
+so `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl`'s include dirs for `settings.hpp`'s `types.hpp`.
+Measured: hidden `bil` run — EFFECTS shows AMBIENT OCCLUSION, BLOOM, MOTION BLUR ON, FIRE EFFECTS, GUN EFFECTS,
+EXPLOSIONS, BACK with no overlap; toggling MOTION BLUR to OFF shows its help line and writes
+`port_motion_blur = dword:00000000` (read back ON from the default with `gl_preset = 1`); `tools/build3d.sh` builds
+clean.
 
 ### KEYBINDINGS page, opened from CONTROLS (turn 456)
 

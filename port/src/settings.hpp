@@ -109,6 +109,8 @@ enum Id
     kPedalCurve,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
     kPunch,
+    // reG2-3D: MOTION BLUR in the 3D view (Source/3D/pass3d.cpp: PostValues::mBlur)
+    kMotionBlur,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -196,6 +198,8 @@ bool AmbientOcclusion();
 bool FireEffects();
 // GUN EFFECTS: gun smoke after long bursts and spent casings (gun_fx.hpp).
 bool GunEffects();
+// reG2-3D: MOTION BLUR in the 3D view (REG2_3D_NOMOTIONBLUR / REG2_3D_MOTIONBLUR still win over it).
+bool MotionBlur();
 // BLOOD EFFECTS: blood on cars, bloody tyre tracks and footprints, bullet stains (blood_effects.hpp).
 bool BloodEffects();
 

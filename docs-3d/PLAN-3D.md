@@ -1108,3 +1108,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the loading picture covers the frame (`loading.cpp` `Compose`, cropped top/bottom, bar 72 % of the frame width); game
   frame, HUD and pause unchanged (design cleared on `Vid_SetMode`); measured 1704×960 frontend/loading frames, the
   click at window (900,572) selects START PLAY IN AREA, first game frame 2560×1440.
+
+- 517: MOTION BLUR option in GRAPHICS → EFFECTS (`kMotionBlur` / `PortSettings::MotionBlur()`, registry
+  `port_motion_blur`, `r2_475`/`r2_476`) after BLOOM in `kEffectsSettings`; `pass3d.cpp` `FillPostValues` reads it per
+  frame, `REG2_3D_NOMOTIONBLUR` off / `REG2_3D_MOTIONBLUR=<f>` on and strength regardless, PRESET CLASSIC off / ENHANCED
+  on, `?nofx` off; `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl` include dirs for `settings.hpp`.
