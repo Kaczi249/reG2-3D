@@ -8778,9 +8778,12 @@ a plain folder; now it has `.git` and tracks `https://github.com/Kaczi249/reG2-3
 
 ## Open items (merged from NEXT-PLAN.md, turn 264)
 
-The user's list from the end of turn 259 with what the sessions since then found. The 3D docs (`STATUS-3D.md`,
-`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are up to date through turn 387 — **the next session
-starts with item 31** (night shadows: release build, map-light flicker, the look the user is about to check).
+The user's list from the end of turn 259 with what the sessions since then found. The docs (`STATUS-3D.md`,
+`README-3D.md`, `PLAN-3D.md`, `TEST-API.md`, `VULKAN-3D.md`) are current through turn 609. **The user's priorities
+as of turn 610: item 38 (the complete rebuild of the particle effects — fire, water, blood, oil, explosions, smoke —
+3D and the same in the top-down view and in 3D) and item 39 (the car that duplicates and rises into the air on a
+ramp); after those the one remaining step of the graphics plan is wheel spin and steer (turn 581's item, in the
+session plan).** Items 31–37 below are older and still open.
 
 1. **[DONE — turn 260]** Crane mast drawn only from close (draw range): `Instance::mAlwaysDrawn` + `Add(..., true)`
    in `Source/3D/frame3d.cpp` (`AddCraneArt`), so the map-tree exemption covers static decor models too.
@@ -9078,6 +9081,44 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     lift list itself no longer depends on it (`DOOR_SWINGS`, reviewed in turn 500: 1, 35, 36, 83); what is left is
     the span pass — seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire Truck's trim to the measured door
     edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
+
+38. **OPEN — complete rebuild of the particle effects: one 3D system, the same picture in the top-down view and in
+    3D (user, turn 610 — "kompletna przebudowa efektów cząsteczkowych, ognia (z samochodu, miotacza), rozprysków
+    wody, wody ze straży pożarnej, hamowania, krwi, oleju, wybuchów i dymu oraz całej reszty efektów, tak żeby była
+    3D i działała tak samo w top-down i 3D").** What exists now (surveyed at the end of turn 610): every effect is
+    implemented twice and the two pictures do not match.
+    - The 2D view draws the port's particles through `port_DrawParticles` (port/renderer/gbh_api.cpp: screen-space
+      corners from a per-effect atlas) and the game's own `Particle_4C` sprites; the 3D view draws the port's
+      particles again as camera-facing `PortModels3DDraw::AddEffect` quads with the 12 procedural 64x64 textures
+      of `MakeEffectPixels` (models3d_draw.cpp: 0 smoke, 1 fire, 2 spark, 3 water, 4 flash, 5 casing, 6 soot,
+      7 shard, 8 rain streak, 9 splash ring, 10 beam cone, 11 lamp glow), and swaps the game's particle sprites
+      for quads by an animation-frame table in frame3d.cpp (~5340-6000: flamethrower 31, muzzle flash 40/41,
+      water cannon 111-132, explosion flash 29, blood pool 39).
+    - Emitters: port/src/fire_smoke.cpp (fires, smoke, embers, heat haze), port/src/blastextras.cpp (blast cloud,
+      scorch, shards, embers), port/src/gun_fx.cpp (muzzle smoke, spent casings), port/src/weather.cpp (rain
+      streaks, splash rings, ground wisps), port/src/blood_effects.cpp (hit/feet spatter, pools — 2D sprites
+      only, no 3D path), port/src/gore.cpp (killed-ped pools — 2D only), port/src/shot_flash.cpp (3D effect), and
+      the game's own ParticleManager particles (fire brigade water cannon, oil, explosion smoke, flames) which the
+      3D view only replaces by frame lookup.
+    - Target: one particle system (emitters + simulation + one description of each particle in world cells) whose
+      picture is the same in the top-down view (classic 2D and the top-down 3D camera) and in the TPP 3D view —
+      real 3D quads with depth, lighting, the soft-particle fade (t593) and the light shafts (t605); fire
+      (burning car, flamethrower), the fire brigade's water, water splashes, braking dust/tyre spray, blood, oil,
+      explosions and smoke; ground decals as flat 3D quads and 2D sprites from one list.
+    - Sketch: (a) one emitter layer shared by the views that produces particle state (x, y, z, size, age, colour,
+      rotation, texture slot) instead of two draw functions; (b) render that state through the effect-quad path
+      in 3D (GL + the Vulkan sprite capture) and through the 2D/GL path in the top-down view; (c) move the game's
+      ParticleManager frame table (frame3d.cpp) into the same table; (d) decals (blood, oil, skid, scorch) on the
+      flat path in 3D and as sprites in 2D; (e) verify every effect with a shot pair at the same moment (2D and
+      3D); (f) measure the cost.
+39. **OPEN — BUG (user, turn 610): driving up a ramp, one of the cars duplicates and rises into the air.** Seen in
+    the 3D view when a car drives onto a ramp: a second copy of the same car appears and floats up. Not
+    investigated (said at the very end of the session). Places to check first: the sprite card and the model both
+    drawn for the same sprite (HideSprite / the sprite→model transition of turn 603), the car's z on a slope
+    (`SpriteZ`, `AddRoofSprite`, `AddFlatSprite`, the game's sprite z on a ramp), a duplicate entry in
+    `sInstances` / `sModelFades`, or the model's shadow/ghost card left at the previous height. Reproduce with a
+    car driven up the nearest ramp in a hidden run (`gameapi.py` `key` forward, `view tpp`), shots and the
+    instance list at the frame the copy appears.
 
 ### Notes carried over (turn 259 and later)
 
