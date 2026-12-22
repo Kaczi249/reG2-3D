@@ -19587,3 +19587,30 @@ fixes a crash found while testing (the API `quit` segfault).
   pitch −0.40, dist 2.2 — the bonnet and roof are one even pale lacquer, the dark flank band and the 3D light bar
   as before, 96 fps in that test world (`models3d_draw.cpp` roof-band branch and the fleet in the runtime tree).
 - Docs: `PLAN-3D.md` 564, `README-3D.md` the two notes (police lacquer, `port_ShutdownAudio`).
+
+## Turn 565 — what in the top-down 3D view still does not look like the classic 2D frame (the church windows)
+
+The user (Linux build, rebuilt this session) reported that some sprites still do not look original in the top-down
+3D view and asked to restore their original look first, then turn the shader shading back on. Measured with
+temporary prints (reverted; Linux release rebuilt clean at 18:41 from HEAD t564):
+
+- **Sprite cards are the game's own art.** `REG2_3D_TD2D=1` (classic 2D frame) vs the top-down 3D view at 44.5 102
+  (bil), 2560x1440: the player/car/ped cards sample `SpriteTextureCrisp` (the sprite's own texels, `GL_NEAREST`) —
+  the art matches the classic frame (player crop mean colour 61.8/56.5/48.5 vs 51.5/49.8/43.6, the difference is
+  the level's clock). No sprite card is taken for the windows (a temporary print in `HideSprite`'s `addBillboard`
+  logged only cars, peds and code objects near the player; a print in `Sprite::Draw` logged no sprite at the
+  windows in the classic frame either).
+- **The one real difference: the church's stained-glass windows.** A temporary print in `MapRenderer` (after every
+  `GetTile` call) shows the classic 2D frame drawing **tile 388** on the wall cells at rel (-2.5,-1.0), (-2.5,0.0),
+  (1.5,-1.0), (1.5,0.0) from the camera at 44.5 102 — i.e. absolute (42,101), (42,102), (46,101), (46,102); with
+  the face word's flip/rotation bits those pieces make the whole oval window. The 3D world has **tile 160** (brick)
+  on those walls (`REG2_3D_TRIDBG=42,101.5,1.5,1.2,1` → 5 triangles, tile 160, uv 0.5..63.5) and the top-down 3D
+  frame shows four **identical, un-rotated quarter-arc pieces of tile 388** instead of the oval — so the window is
+  drawn in the top-down 3D frame by a path other than the baked wall faces (the bake's wall there is the brick),
+  and that path does not apply the face words' flip/rotation.
+- **Open (next turn):** find the draw that puts those four un-rotated quarter pieces on the wall (not in the
+  captured world mesh, not a sprite card; candidate: the block's `flat` face word, `block_face::flat` 0x1000, which
+  `TileFaceUv` tags `0x80` and the bake's wall loop skips — `faceCollides` requires `flat` clear) and give it the
+  same flag table the classic `MapRenderer` uses (`kLeftSideFlags`/`kRightSideFlags`/`kTopSideFlags`), so the oval
+  comes back. Then re-enable `Shade` on the top-down cards (drop the `uSpritePlain` 1 that turn 559 sets in
+  `models3d_draw.cpp`'s `topDownCards` branch) as the user asked — only after the look is confirmed.
