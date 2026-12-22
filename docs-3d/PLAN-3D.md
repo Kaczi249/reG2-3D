@@ -1398,3 +1398,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   and thumb opposition about z (`THUMB_OPPOSE` 0.30 rad, mirrored on the left hand) in `joint_pose`; new `smoke`
   action; the cigarette tip in `SMOKE_POSE` measured 2.6 mm from the mouth seam (handoff item 4 closed); the C++
   `JointPose` mirror pending (models3d_draw.cpp under the parallel t599 edit).
+
+- 602: flat two-sided walls keep both captured copies — `DedupeCapturedFrom` recognizes opposite winding normals
+  (the `block_face::flat` pair: one word's art per side on the same plane) and offsets each 0.004 cell along its
+  own normal instead of dropping one by `CaptureReadability`; bil church rose window (42,101..102 lvl 3-4, tile
+  388 modes 4/5/1/0) now renders round in 3D like the classic 2D frame; bil 340 258 → 377 461 triangles, ste/wil
+  bakes exit 0, build clean.

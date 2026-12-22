@@ -20784,3 +20784,41 @@ Handoff item 4 (the smoke pose) and the first half of item 2 (per-finger variati
 - **Fingers kept in the rest poses.** `punch` (fist), `throw` (hand opens over the release ramp), `walk` (bare hand
   half open) strips re-rendered with the fanning fingers; old vs new idle hand compared side by side (only the hand
   pixels change, 1041 px).
+
+## Turn 602 — two-sided flat walls keep both faces: the stained-glass rose windows of the bil church turn the right way
+
+The user (third district, screenshot at the bil church, cell 44,102 lvl 2): part of the textures on the walls are
+rotated wrong.
+
+- **What the screenshot showed.** The church's 2x2 stained-glass windows (tile 388, remapped 165) were four
+  identical quarter arcs — no round rose window. The map's courtyard-facing side of the west wall (blocks
+  42,101..102 lvl 3-4) carries the picture in the *right* words: `0x8184`, `0xa184`, `0x2184`, `0x0184` — tile 388
+  with modes 4, 5, 1, 0 — while the left words are `0x1d84` (tile 388, mode 0, wall + bullet_wall + `flat`). The
+  four modes 4/5/1/0 with `kRightSideFlags` are exactly the four quadrants of the rose window (checked by rendering
+  the tile under `ApplyTileFlags` / `SetUVCorners`+`Set_UV` and comparing with the classic 2D frame at the same cell,
+  which shows the round window).
+- **Cause.** `RenderFlatBlock` draws a block whose side word carries `block_face::flat` (0x1000) a second time from
+  the other camera pass: `draw_left(gBlockLeft | flat, x_off=1)` / `draw_right(gBlockRight | flat, x_off=0)` — one
+  copy per side on the same plane, with opposite winding normals and each with its own side table and the word's
+  flip/rotation mode. The bake captures both passes, so both copies land in the mesh (coplanar, same texture, same
+  alpha, different UVs). `DedupeCapturedFrom` treated them as duplicates and dropped one by `CaptureReadability`,
+  which knows nothing about the mode bits — it kept the left word's mode 0 raw copy on 3 of the 4 panels (and the
+  right word's mode 0 raw copy on the east wall), so the quadrants lost their rotations.
+- **Fix** (`Source/3D/world3d.cpp`, `DedupeCapturedFrom` + new `TriangleNormal`/`OffsetTriangle`): when two
+  coplanar overlapping same-texture/same-alpha triangles have *opposite* winding normals (dot < -0.5) they are the
+  two sides of a flat two-sided wall, not duplicates — keep both and lift each 0.004 cell along its own winding
+  normal, so each side of the wall shows its own word's art without z-fighting (as the two-sided sign panels
+  intended; the same-normal case keeps the readability pick). The bake reads the flat flag on the wall word
+  (`TileFaceUv` already applies the mode bits for rebuilt faces).
+- **Measured.**
+  - `REG2_3D_TRIDUMP` around the church before: plane x=42 lvl 3 kept only the `0.5..63.5` mode-0 copy (`n -1 0 0`),
+    lvl 4 one flat copy (`n +1 0 0`), the east wall (x=47) only the raw mode-0 copy; after: both copies present on
+    every one of the 4 panels (0..63.9999 UVs from the mode 4/5/1/0 right/left word, `n +1 0 0`, and the 0.5..63.5
+    left-word mode 0 copy, `n -1 0 0`).
+  - Hidden GL run 2560x1440 at `tp 44.5 102 2.5`, yaw 273°, pitch 27°, dist 2.5, hour 12: the 3D view shows the
+    complete round rose window (before: four identical quarter arcs); the `REG2_3D_TD2D=1` classic 2D frame at the
+    same spot is the reference (same round window).
+  - `[render3d] world baked` bil 340 258 → **377 461** triangles (the kept two-sided flat faces: the 15 777 flat
+    wall pairs of bil; +11 % geometry), ste 332 993, wil 287 752, all three hidden bakes exit 0.
+  - `tools/build3d.sh --target gta2` clean.
+- **Docs**: README-3D (two-sided bake note), PLAN-3D bullet 602.

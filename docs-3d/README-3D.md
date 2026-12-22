@@ -4769,7 +4769,10 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
 
 - **Bake independent of the 2D camera**: `world3d_bake.cpp` draws every block from two opposite sides of the camera
   (`gViewCamera->mCurPos` ±64) — `MapRenderer` from one side shades half the walls. `DedupeCapturedFrom` merges
-  coplanar overlays (including panels from both sides: the copy read from outside remains). UVs of vertical walls go straight
+  coplanar overlays; a flat two-sided wall (`block_face::flat` on a side word: both captured copies have opposite
+  winding normals and each side's own word art/mode) keeps **both** copies, each lifted 0.004 cell along its own
+  normal (turn 602 — the bil church rose windows at 42,101..102 lvl 3-4), while same-normal duplicates keep the
+  copy read from outside. UVs of vertical walls go straight
   from 2D (`draw_bottom`/`draw_top` with tile rotation/mirror flags) — until turn 221 they were overwritten by normalisation, which
   straightened mirrored panels (see "Turn 222").
 - **Underside**: no underside under a block below which there is a wall storey; no underside for diagonal shapes;
