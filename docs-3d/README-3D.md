@@ -210,7 +210,9 @@ art, so the text is the font's and still looks like the original — gradients, 
 `font_remaps_8` palette remaps included (the fleet names in the mission transcript, the red selected menu item):
 
 - **Installing the faces**: `python3 tools/fonts/sty_to_ttf.py --style <bil|wil|ste|fstyle> --all --install`
-  writes `<style>_f<N>.ttf` into `<game folder>/data/fonts/`. `gtx_0x106C::LoadSty` notes the style file
+  writes `<style>_f<N>.ttf` into `<game folder>/data/fonts/`. Since turn 550 the 27 faces also ship in the repo,
+  `assets/fonts/` (copied to `<runtime>/assets/fonts` by the build; `reg2_assets` copies `fonts` like `models` and
+  `atlases`). `gtx_0x106C::LoadSty` notes the style file
   (`PortGlyphs::NoteStyleFile`); `port/src/glyphs.cpp` looks for the faces there, in the style file's own folder,
   in `$REG2_3D_FONTDIR`, in `assets/fonts` of the working folder and next to the executable — once per style font,
   at the first glyph marked — and hands the bytes to the renderer (`port_SetFontFace`). No face: the turn 471 build
@@ -243,8 +245,9 @@ glyph's texture is rasterised at the exact screen scale the draw asks for.
   height x 64, ascent = the cell height, space = `GetSpaceCharWidth`, advance = the cell's width) turns the style
   font's slots and the letters `PortGlyphs` builds at run time (their glyph code U+E000 + code point) into a face
   the renderer loads with `port_SetFontFace`. `EnsureFace` still prefers `<style>_f<N>.ttf` found in `data/fonts`,
-  `$REG2_3D_FONTDIR`, the style folder, `assets/fonts` or beside the executable; where there is none the engine
-  builds it and the log says `[font] <key>: written by the engine (N glyphs, B bytes)`. A run-time letter makes the
+  `$REG2_3D_FONTDIR`, the style folder, `assets/fonts` or beside the executable (the shipped faces are in
+  `assets/fonts`, turn 550); where there is none the engine builds it and the log says
+  `[font] <key>: written by the engine (N glyphs, B bytes)`. A run-time letter makes the
   engine write that font's face again with it (a file of the game's slots cannot hold the composed glyphs).
   `REG2_3D_FONTDUMP=<folder>` writes each face out as `<key>.ttf` (fontTools can read it).
 - **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `--corners` 0.9, `--simplify` 1.1 since turn 544 — 0.42 / 0.6
@@ -2646,7 +2649,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (default 0.6) |
 | `REG2_3D_BUMPVIEW=<1\|2>` | debug view: `1` the tangent normal map, `2` the height |
 | `REG2_3D_PARALLAX=<texels>` | turn 546: parallax slide of albedo and relief along the view, in padded texels (default 3, `0` off; stays inside the 4-texel neighbour padding) |
-| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as 72x72 `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (`tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/atlases/tile_relief/`) |
+| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as 72x72 `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (`tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
 | `REG2_3D_NOROADWET=1` | road without the wet sheen |
 | `REG2_3D_NOKERB=1` | road (cells with movement arrows) at pavement height — for comparison with the kerb |
 | `REG2_3D_MAPDBG=x0,y0,x1,y1` | map blocks from the game data (`lid`, L/R/T/B walls, slope) per level 0–7 — for comparison with what 3D draws |

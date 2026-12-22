@@ -18942,6 +18942,43 @@ fryzury na bardziej detaliczne."
   `REG2_3D_TESTPEDMODEL=158`, `REG2_3D_TESTHAIR=8`): four `[render3d] ped detail …: 256x256` lines, `[models3d] 110
   models, 642128 triangles, 0 failed`, and the player's shirt and sleeve show the weave in a 1:1 crop.
 
+## Turn 550 — assets order: no game graphics, fonts in assets/fonts, tile relief previews in assets/relief
+
+The user: "czy nowe fonty nie powinny być w assets? sprawdź folder assets, pou usuwaj śmieci, usuń niepotrzebne atlasy,
+mam tam jakieś jasne sprite aut, nie chcę tego w ogóle" — and chose: the faces go into `assets/fonts`, no `.png` of
+the game may stay in assets, keep the bump/parallax (tile relief) but in a folder of its own, code untouched.
+
+- **Fonts in the repo** (`assets/fonts/`): the 27 faces (`bil_f0/1/2/5/6`, `wil_*`, `ste_*`, `fstyle_f0/3/4/5/6..f13`)
+  copied from the installed `<game folder>/data/fonts` (the turn 544 outlines: `--corners` 0.9, `--simplify` 1.1),
+  340 KB. `port/cmake3d.cmake`'s `reg2_assets` copies `fonts` beside `models`, `atlases` and `audio`, so
+  `<runtime>/assets/fonts` carries them and `EnsureFace` finds them there (it already searched `assets/fonts` of the
+  working folder and the executable's folder). `--install` still writes `data/fonts/`; the engine still writes the
+  faces itself when neither is present.
+- **Tile relief previews out of atlases** (`assets/atlases/tile_relief/bil/*` → `assets/relief/bil/`):
+  `normal_sheet.png` (1.1 MB), `height_sheet.png` (434 KB), `index.csv`; `.gitignore` whitelists the new path and
+  the old `assets/atlases/tile_relief/` rules are gone. `assets/atlases/` now holds only the runtime `.rgba` sheets
+  the game loads (`details`, `ped_skin/cloth/hair/leather`, `veg`). `tools/atlas/tile_relief_sheet.py`'s usage lines
+  and README-3D's `REG2_3D_DUMPBUMP` row name `assets/relief/`. The relief code (`Source/3D/tile_relief.*`,
+  `world3d.cpp`, the shaders) is unchanged.
+- **No game graphics in assets**: removed `assets/atlases/veg.png` (the authoring preview of `veg.rgba`, untracked
+  junk) and, from the runtime folder the game runs from, the 155 MB of sprite-sheet pages a `build_atlases.py` run
+  had left in `release/release-linux/assets/atlases` (`car_body*.png`, `ped_stand*.png`, `ped_lie*.png`, `user.png`,
+  `font.png`, `code_obj*.png`, `open.png`, `damage.png`, `map_obj.png`, `object.png`, `car*.png`, `veg.png` and
+  their `.json` indexes) plus `release/release-linux/assets/atlases/tile_relief/` (1252 `bump-*.ppm/.pgm` dumps from
+  a `REG2_3D_DUMPBUMP` run) and `release/release-windows/assets/atlases/veg.png`. The game reads none of these — the
+  log's `[atlas]` lines name only the eight `.rgba` sheets — so the code stays as it is; the authoring pages can be
+  regenerated with `tools/atlas/build_atlases.py` from a `REG2_3D_DUMPATLAS` dump when a model tool asks for them.
+
+**Measured**: `assets/atlases` 1.2 MB (6 `.rgba`), `assets/fonts` 27 files 340 KB, `assets/relief` 1.5 MB;
+`release/release-linux/assets/atlases` 160 MB → 5.6 MB — only the eight `.rgba` the game loads remain (`car.rgba`
+3.2 MB, `ped.rgba` 1.4 MB, `veg.rgba` 64 KB, `details.rgba` 32 KB, the four `ped_*.rgba` 256 KB each). A hidden bil
+run with the per-user `<game folder>/data/fonts` moved away loads the faces from the runtime assets:
+`[font] bil_f0: .../release/release-linux/assets/fonts/bil_f0.ttf` (20 `[font]` lines for the bil + fstyle fonts)
+and the same `[atlas]`/`[render3d] sheet|detail` lines as before (car, ped, veg, details, ped_skin/cloth/hair/leather);
+the HUD (clock `14:32`, cash, lives and multiplier) draws from the faces. Note: `EnsureFace` still searches
+`<game folder>/data/fonts` before `assets/fonts`, so a stale `--install` copy there shadows the repo's faces — the
+27 files were the same outlines and were removed from this machine.
+
 ## Turn 549 — physical ambient global illumination: a baked sky visibility drives a sky/ground irradiance ambient
 
 The user: "może by poprawić efekty graficzne? zrobisz mi fizyczną ambientową globalną illuminację, żeby dużo bardziej

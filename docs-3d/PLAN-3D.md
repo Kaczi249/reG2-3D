@@ -1187,6 +1187,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `hair_lock`, crest of 11 spikes, cap visor, afro lobes, beanie cuff, mop fringe); the hand rebuilt (8-ring palm +
   knuckles + thenar, 15-station fingers, 9-station thumb) with the finger weights graded over four rings each side
   of both joints; ped GLBs 13140 → 17418 tris (hair 2632 → 5178, skin 1956 → 3600).
+- 550: assets order — the 27 rebuilt faces ship in `assets/fonts/` (reg2_assets copies `fonts`); tile relief previews
+  moved from `assets/atlases/tile_relief/bil` to `assets/relief/bil`; `veg.png` and the runtime sprite-sheet pages
+  (`car_body*.png`, `ped_stand*.png`, … 160 MB) removed from the assets folders (no game graphics there), code untouched.
 - 549: physical ambient global illumination (Vulkan) — the AO up volume's G channel now carries a baked sky
   visibility (`SkyOpen`/`RayOpen` in `kAoBakeFS`: 8 azimuths × 3 cos² elevation bands, smooth 12-step march
   through the occupancy volume, 4.0–4.6 ms per map) and `Shade` lights with a sky/ground irradiance pair

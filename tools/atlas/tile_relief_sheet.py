@@ -6,8 +6,8 @@ per relief tile as `bump-NNN.ppm` / `bump-NNN-height.pgm` (NNN = the tile number
 sheets next to them — `normal_sheet.png` and `height_sheet.png` — plus `index.csv` (sheet column, row, tile), so the
 relief of a whole district can be inspected at a glance.
 
-    python3 tools/atlas/tile_relief_sheet.py assets/atlases/tile_relief/bil
-    python3 tools/atlas/tile_relief_sheet.py assets/atlases/tile_relief/bil --scale 1   # full 72 px tiles
+    python3 tools/atlas/tile_relief_sheet.py assets/relief/bil
+    python3 tools/atlas/tile_relief_sheet.py assets/relief/bil --scale 1   # full 72 px tiles
 """
 
 import argparse
