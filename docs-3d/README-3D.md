@@ -3401,6 +3401,19 @@ is left out when the art also measures one-sided lamp blobs, and both the measur
 stay clear of the coupler stub (`rear_plate_x_min`). `--doubles` prints the per-material counts and the fleet total
 (0 after this turn; the turn 511 models report 2 on car_000 and 80 on the Tank).
 
+**Faces lying on top of each other (turn 526, `audit_car_models.py --overlaps`).** `--doubles` only finds triangles
+with identical corners; `--overlaps` (`overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995)`) finds two triangles of
+one material that face the same way, stand in the same plane within `dmax`, overlap in that plane by at least
+0.2 mm² and share no vertex — the 0.6 mm bumper-strip slivers, a face laid just over another. `--overlap-tol <m>`
+widens the plane test (at 0.8 mm it also shows the deliberate 0.6 mm gap the door interior's floor keeps over the body
+floor, turn 457). Four classes were fixed: the bumper rub strip's six segments overlapped 0.6 mm each (`+0.0006` width
+dropped, 1 448 pairs); the split-screen post and the wiper blades chain one `poly_tube` instead of per-joint tubes
+whose rings turned a few degrees apart at each joint; the dark interior box's floor now stands on the floor pan's top
+instead of 2.4 mm inside it (its rear wall was in the pan's own end plane); and the tractor's hood loses its rear cap
+when the cab's front cap stands in the same plane (`build_tractor`, `cap_rear=False`). What is left at the default
+tolerance is the one-box rear-door seam/belt detail boxes crossing on the rear wall — same flat trim material, so the
+overlap does not show.
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

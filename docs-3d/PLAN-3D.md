@@ -1103,3 +1103,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   survives the fork's missing tags (empty `GTA2_VERSION` -> CMake default 0.1.0-dev); ledger diffs refreshed.
 - 525: Web workflow disabled on GitHub (`gh workflow disable 459557694` -> `disabled_manually`); web.yml kept (upstream
   file, ledger) with a header comment, diff refreshed.
+- **526** faces lying on top of each other: new `audit_car_models --overlaps` (same-facing coplanar overlap, 0.3 mm
+  default); bumper rub strip segments meet edge to edge (1 448 pairs), split-screen post and wipers use `poly_tube`
+  (152), interior box floor stands on the floor pan (816 mm²), tractor hood rear cap dropped under the cab cap;
+  542 060 tris, crossings 0, doubles 0, overlaps 219 (flat-colour trim).

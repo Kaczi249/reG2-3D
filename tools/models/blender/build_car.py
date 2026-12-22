@@ -2945,7 +2945,9 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
             if p1 - p0 < 0.006:
                 continue
             xm = (p0 + p1) * 0.5
-            box((xm, y, z_at(xm, 0.0034, 0.0)), (p1 - p0 + 0.0006, strip_h, 0.006), BUMPER)
+            # Segments meet edge to edge: the old +0.6 mm made each pair overlap, the two fronts in one plane
+            # (a 0.6 mm x 12 mm z-fighting sliver on every bumper, turn 522).
+            box((xm, y, z_at(xm, 0.0034, 0.0)), (p1 - p0, strip_h, 0.006), BUMPER)
     if guarded:
         hb = max(1e-4, bar_h * 0.5)
         for side in (-1.0, 1.0):
@@ -3601,8 +3603,10 @@ def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear
     if skipped("split"):
         return
     axis = rest_on_surface(points, radius, clear, normal_hint)
-    for a, b in zip(axis, axis[1:]):
-        tube(a, b, radius, material, sides=8, cap=False)
+    # One tube through the chain: each straight tube turned its own ring basis from its own segment direction, so
+    # the rings round a joint were rotated a few degrees apart and the two surfaces overlapped there (3 mm2 faces
+    # 0.2 mm apart on the split-screen cars, turn 522).
+    poly_tube(axis, radius, material, sides=8, cap=False)
 
 
 # ---- shared body details: placed on the body's own surface, sized from its own numbers --------------------
@@ -4927,6 +4931,16 @@ def build_threebox():
                 # of the turn 391 audit), so the top is lowered to the lid's own lower edge and the half width
                 # clamped to the body there.
                 inner_bottom = inner_y - inner_h * 0.5
+                # The floor pan (`add_floor_pan`: pan_h = max(0.012, base * 0.20), centred at 0.55 of its height)
+                # closes the body from below: the interior's floor stands on the pan's top, not 2.4 mm under it —
+                # a box whose floor was inside the pan had its end wall in the pan's own end plane (car_trim face
+                # on face, turn 522).
+                pan_top = base + max(0.012, base * 0.20) * 1.05 + 0.0006
+                if inner_bottom < pan_top:
+                    inner_top_wanted = inner_y + inner_h * 0.5
+                    inner_bottom = pan_top
+                    inner_h = max(0.03, inner_top_wanted - inner_bottom)
+                    inner_y = inner_bottom + inner_h * 0.5
                 # 2 cm under the lid: at 8 mm the box's top edge still grazed the tub's lid faces (the flat top at
                 # the same height — the last paint/trim crossings of the clamped box, turn 394).
                 lid = min(tub_h(lerp(z_a, z_b, k / 8.0)) -
@@ -7544,10 +7558,21 @@ def build_tractor():
 
     # The long hood in front of the cab, tapering towards the grille. It ends where the cab starts (the measured
     # windscreen), so moving the cab does not leave the bonnet running through it.
+    # The cab starts where the hood ends (its measured windscreen), or earlier when a door span reaches in front of
+    # it: computed here so the hood's rear cap can be left out when the cab's own front cap stands in its plane
+    # (two caps face to face in one plane, turn 522).
+    cab_front = hood_end_z
+    cab_back = z_nose + length * (rw_rows[1] / art_rows if rw_rows else 0.74)
+    side_doors = [span for span in DOORS if span.get("side") and not span.get("rear")]
+    if side_doors:
+        cab_front = min(cab_front, min(span["z0"] for span in side_doors) - length * 0.012)
+        cab_back = max(cab_back, max(span["z1"] for span in side_doors) + length * 0.018)
+    cab_span = max(0.05, cab_back - cab_front)
     hood = [(z_nose + 0.008, width * 0.30, frame_y + 0.03, hood_top - 0.05),
             (lerp(z_nose, hood_end_z, 0.45), width * 0.35, frame_y + 0.03, hood_top - 0.01),
             (hood_end_z, width * 0.40, frame_y + 0.03, hood_top)]
-    loft(hood, lambda z, y, n, band, x=0.0: PAINT, 0.88, barrel=False)
+    loft(hood, lambda z, y, n, band, x=0.0: PAINT, 0.88, barrel=False,
+         cap_rear=cab_front < hood_end_z - 0.0002)
     def hood_top_at(z):
         pts = [(z_nose + 0.008, hood_top - 0.05), (lerp(z_nose, hood_end_z, 0.45), hood_top - 0.01),
                (hood_end_z, hood_top)]
@@ -7578,13 +7603,6 @@ def build_tractor():
     # The cab, with the sleeper behind the doors and a flat back wall. It used to be fixed at 36%..74% of the length,
     # which left the cab longer than the sprite draws it and the chassis behind it a stub — the sprite's cab sits at
     # ~22%..56% (windscreen start .. rear window end) and the bare frame fills the rest.
-    cab_front = hood_end_z
-    cab_back = z_nose + length * (rw_rows[1] / art_rows if rw_rows else 0.74)
-    side_doors = [span for span in DOORS if span.get("side") and not span.get("rear")]
-    if side_doors:
-        cab_front = min(cab_front, min(span["z0"] for span in side_doors) - length * 0.012)
-        cab_back = max(cab_back, max(span["z1"] for span in side_doors) + length * 0.018)
-    cab_span = max(0.05, cab_back - cab_front)
     cab_bottom = frame_y + 0.01
 
     # Chassis rails behind the cab only: nothing hides them there (they used to run the whole length straight

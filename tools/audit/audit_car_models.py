@@ -12,6 +12,8 @@ Usage:
     python3 tools/audit/audit_car_models.py --only car_036   # one or more models (prefix match)
     python3 tools/audit/audit_car_models.py --min 0.06       # end overhang threshold in metres
     python3 tools/audit/audit_car_models.py --doubles        # faces built twice (coincident triangles, z-fighting)
+    python3 tools/audit/audit_car_models.py --overlaps       # faces lying on top of each other (coplanar overlap,
+                                                              # 0.3 mm by default; --overlap-tol <m> widens it)
 """
 
 import os
@@ -139,6 +141,90 @@ def doubles(parts, tol=0.0001):
             key = tuple(sorted(tuple(int(round(float(c) / tol)) for c in pos[int(i)]) for i in tri))
             seen[key] = seen.get(key, 0) + 1
         count = sum(1 for n in seen.values() if n > 1)
+        if count:
+            out[name] = count
+    return out
+
+
+def _plane_basis(n):
+    ax = np.array([1.0, 0.0, 0.0]) if abs(n[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+    u = np.cross(n, ax)
+    u /= np.linalg.norm(u)
+    return u, np.cross(n, u)
+
+
+def _clip_poly(subject, clipper):
+    out = list(subject)
+    for i in range(len(clipper)):
+        a, b = clipper[i], clipper[(i + 1) % len(clipper)]
+        inp, out = out, []
+        if not inp:
+            break
+
+        def side(p):
+            return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+        for j in range(len(inp)):
+            p, q = inp[j], inp[(j + 1) % len(inp)]
+            sp, sq = side(p), side(q)
+            if sp >= 0:
+                out.append(p)
+            if (sp > 0 and sq < 0) or (sp < 0 and sq > 0):
+                t = sp / (sp - sq)
+                out.append((p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t))
+    return out
+
+
+def _poly_area(poly):
+    if len(poly) < 3:
+        return 0.0
+    return abs(sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+                   for i in range(len(poly)))) * 0.5
+
+
+def _ccw(poly):
+    s = sum(poly[i][0] * poly[(i + 1) % len(poly)][1] - poly[(i + 1) % len(poly)][0] * poly[i][1]
+            for i in range(len(poly)))
+    return poly if s > 0 else poly[::-1]
+
+
+def overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995):
+    """Faces lying almost on top of each other: two triangles of one material that face the same way, stand in the
+    same plane (within `dmax`), and overlap in the plane by at least `amin` square metres without sharing a vertex.
+    Unlike `doubles` (identical corners only) this finds a face laid 0.6 mm over another, or one segmente written
+    twice at a slightly different width — both z-fight where the eye can see them (the bumper rub strip's segments
+    overlapped 0.6 mm on 76 cars, turn 522)."""
+    out = {}
+    for name, (pos, idx) in parts.items():
+        T = pos[idx].astype(np.float64)
+        n = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0])
+        ln = np.linalg.norm(n, axis=1)
+        ok = ln > 1e-12
+        T = T[ok]
+        n = n[ok] / ln[ok][:, None]
+        groups = {}
+        for i, k in enumerate(map(tuple, np.round(n / 0.02).astype(np.int64))):
+            groups.setdefault(k, []).append(i)
+        count = 0
+        for ids in groups.values():
+            ids = np.array(ids)
+            if len(ids) < 2:
+                continue
+            for a in range(len(ids)):
+                i = ids[a]
+                rest = ids[a + 1:]
+                dist = (T[rest] - T[i][0]) @ n[i]
+                for b in np.where(np.abs(dist).max(axis=1) <= dmax)[0]:
+                    j = rest[b]
+                    if float(n[i] @ n[j]) < cosmin:
+                        continue
+                    if set(map(tuple, np.round(T[i], 6))) & set(map(tuple, np.round(T[j], 6))):
+                        continue
+                    u, v = _plane_basis(n[i])
+                    pa = [(float(p @ u), float(p @ v)) for p in T[i]]
+                    pb = [(float(p @ u), float(p @ v)) for p in T[j]]
+                    if _poly_area(_clip_poly(_ccw(pa), _ccw(pb))) >= amin:
+                        count += 1
         if count:
             out[name] = count
     return out
@@ -351,6 +437,17 @@ def main():
                 print("%-12s %s" % (os.path.basename(path),
                                     ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
         print("fleet: %d duplicated triangle sets" % total)
+        return
+    if "--overlaps" in args:
+        tol = float(args[args.index("--overlap-tol") + 1]) if "--overlap-tol" in args else None
+        total = 0
+        for path in files:
+            report = overlaps(load_parts(path), **({"dmax": tol} if tol is not None else {}))
+            total += sum(report.values())
+            if report:
+                print("%-12s %s" % (os.path.basename(path),
+                                    ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+        print("fleet: %d overlapping coplanar face pairs" % total)
         return
     if "--seams" in args:
         total = {}

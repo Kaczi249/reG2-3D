@@ -18325,3 +18325,42 @@ locally).
   deleting it would show as "missing from the fork"; a `# reG2-3D (t525)` comment in the header records that it is
   disabled on GitHub. Remaining workflows: `Android`, `CI`, `Port`, `Release` — all active and `workflow_dispatch`
   only. Ledger diff `.github__workflows__web.yml.diff` refreshed; `upstream_report.py --check` passes.
+
+## Turn 526 — faces lying on top of each other: the bumper rub strip's segments overlapped 0.6 mm, the split-screen post and the wiper chains turned their rings per joint, the interior box sat inside the floor pan, and the tractor's hood and cab caps stood back to back in one plane
+
+The user: "kontynuuj" (continuing the car model geometry queue). The turn 521 `--doubles` audit only sees triangles that
+are *identical*; this turn adds the near-coplanar class and fixes what it found.
+
+- **New audit:** `audit_car_models.py --overlaps` (`overlaps(parts, dmax=0.0003, amin=2e-7, cosmin=0.995)`):
+  two triangles of one material that face the same way (normals within ~6°), stand in the same plane (the other
+  triangle's three corners within `dmax` of the plane), overlap in that plane by at least 0.2 mm² and share no vertex
+  (Sutherland-Hodgman clip in the plane, shoelace area). `--overlap-tol <m>` widens the plane tolerance. Default 0.3 mm:
+  the 0.6 mm door-interior floor lift of turn 457 (a deliberate gap so the floor's faces do not cross) is only
+  reported with `--overlap-tol 0.0008`.
+- **What it found (before the fixes, 0.8 mm):** 2 200+ pairs — `car_bumper` 1 448 (the bumper's rubber strip on 76
+  cars), `car_trim` 3 669 (the door-interior floor 0.6 mm over the body floor, plus the interior box inside the floor
+  pan), `car_paint` 152 (the split-screen post on the cars that paint one).
+  1. **Rubber strip** (`add_front_bumper_details`): each of the 6 segments was built `p1 - p0 + 0.0006` wide, so
+     neighbouring segments overlapped by 0.6 mm with both faces in the same plane — a 0.6 × 12 mm z-fighting sliver on
+     the bumper face of every car with a bumper (1 448 pairs). The segments now meet edge to edge (the `+0.0006` is
+     gone).
+  2. **Split-screen post and the wiper blades** (`add_windscreen_split`, `add_wipers`) chained `tube()` segments, each
+     computing its own ring basis from its own segment direction: round a joint the rings sat a few degrees apart and
+     the two surfaces crossed/overlapped by ~3 mm² 0.2 mm apart (`car_paint` 152 → 0). Both chains now build one
+     `poly_tube(axis, …)` through the same points (the tank exhaust got the same in turn 521).
+  3. **Interior box inside the floor pan** (`build_threebox` → `interior_piece`): the dark box's floor stood at
+     `base + 0.07·(belt − base)`, 2.4 mm below the pan's top, so the pan's top poked into the box and the box's rear
+     end wall lay in the pan's own end plane (`car_trim` 0.000-offset overlap of 816 mm²). The box's floor now stands
+     on the pan's top (`base + max(0.012, base·0.20)·1.05 + 0.6 mm`) and the box is shortened from the bottom to keep
+     its top where it was.
+  4. **Tractor hood/cab caps** (`build_tractor`): with the cab's front at the hood's rear plane the two lofts each
+     capped the same section in one plane, back to back (two 35-triangle fans, 17.8 cm²). `cab_front` is computed
+     before the hood loft and the hood's rear cap is dropped when the cab's own front cap stands in that plane
+     (`cap_rear=False`).
+- **State (83 models rebuilt, 80 changed):** fleet 542 060 tris (was 542 102 — the dropped caps, the shorter tube
+  joints), `--overlaps` default 219 pairs on 26 cars (the one-box rear-door seam/belt detail boxes crossing on their
+  rear wall, all `car_trim`, same flat material — invisible z-fight, recorded as the next item), `--overlaps
+  --overlap-tol 0.0008` adds only the 55-60 deliberate 0.6 mm floor pairs per car, `--intersect` 0 pairs, overhangs
+  0/83, `--doors` clean, `--symmetry` 1107/488 979 (0.23 %), `--slivers` 21 267 (was 21 355), `--doubles` 0,
+  `carcheck.py` 83 cars 0 flagged, `test_build_car.py` ok on 000/012/035/048/059/063/086.
+- **Docs**: README-3D (geometry-audit section: `--overlaps` + this turn), PLAN-3D bullet 526.
