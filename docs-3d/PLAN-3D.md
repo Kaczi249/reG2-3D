@@ -1097,3 +1097,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   fixing the swapped left/right, OpenAL inverse-distance falloff with the game's min/max distances, 2D requests
   relative to the listener, source height; `sound_obj.cpp` keeps the emitting volume and sends z in TPP;
   `frame3d.cpp` height over the listener's plane; top-down unchanged; harness + hidden run measured.
+- 524: GitHub Actions readiness audit (no build triggered; all five workflows are `workflow_dispatch` only):
+  actionlint 1.7.12 + shellcheck 0.12.0, YAML parse, all `uses:` tags and submodule commits verified; fixed
+  `ci.yml` `actions/cache@v3` (retired Node runner) -> v4 in the three VC6 jobs, and `web.yml` Version step now
+  survives the fork's missing tags (empty `GTA2_VERSION` -> CMake default 0.1.0-dev); ledger diffs refreshed.

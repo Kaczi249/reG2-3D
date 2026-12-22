@@ -18279,3 +18279,37 @@ point instead of at the listener.
 
 **State:** the 3D view's sound is a real OpenAL 3D listener/source setup with distance falloff and source height; the
 top-down view keeps its previous two-channel placement and 2D volume.
+
+## Turn 524 — GitHub Actions readiness audit: all five workflows checked statically, two real failures fixed, nothing dispatched
+
+The user: "zweryfikuj czy wszystkie buildy przejdą przez github actions, żeby przez niego kompilować, ale nie ruszaj
+teraz tam żadnych buildów." No run was started (`gh workflow run` was not called, nothing was dispatched) and every
+workflow is `workflow_dispatch`-only (android.yml also `workflow_call`), so the push of this turn starts nothing.
+
+- **Triggers**: verified from the parsed YAML — `ci.yml`, `port.yml`, `release.yml`, `web.yml`: `workflow_dispatch`
+  only; `android.yml`: `workflow_dispatch` + `workflow_call` (the release call from port.yml). No push, pull_request or
+  schedule trigger remains in the fork.
+- **Linters**: `actionlint` 1.7.12 with `shellcheck` 0.12.0 over all five files; `yaml.safe_load` on each; `sh -n`
+  on every packaging/android/web script; all executable bits tracked (`100755`; the Gradle wrapper's jar is tracked);
+  `fetch.sh` SHA-256 check for the six t522 archives passed; all pinned submodule commits exist upstream (HTTP 200 for
+  GTA2Hax, gta2_re_compile_tools, cpp_permuter, Manual-DLL-Loader, Detours); every `uses:` tag exists
+  (`actions/*@v4`, `setup-python@v5`, `setup-java@v4`, `gradle/actions@v6`); `emsdk` tag `7.0.1` exists.
+- **Failure 1 fixed — `actions/cache@v3`** (`.github/workflows/ci.yml`, the three VC6/decomp jobs: build-windows-vc6,
+  reccmp, build-linux-vc6): actionlint reports the v3 runner is too old to run on GitHub Actions (Node 16). Replaced
+  with `actions/cache@v4`, each with a `# reG2-3D (t524)` marker.
+- **Failure 2 fixed — the web version step** (`.github/workflows/web.yml`): `git describe --tags --abbrev=0
+  --match 'v[0-9]*'` ran under `bash -e` and the fork's `origin` has **0 tags** (`git ls-remote --tags origin`), so
+  the step failed before anything was built. Now `V=$(git describe ... || true)` and `GTA2_VERSION=${V#v}` (empty ->
+  CMake's default `0.1.0-dev`); a tag, once `release.yml` creates one, still sets the version.
+- **Dependency pins in CI**: all workflows' inputs are consistent with t522 — `port.yml` macOS fetch list
+  (SDL3 3.4.22, zlib 1.4, xz 5.8.5), `ci.sh` (same + llvm-mingw 20261215, ANGLE 2026-12-20), `android/deps.sh`,
+  `web/deps.sh`; each cache key hashes `versions.sh` (and the deps script), so the bumped sources rebuild fresh.
+  Flatpak's manifest only pins unshield 1.6.2, still matching `versions.sh`. New dependency CMake minimums
+  (unshield 3.21, zlib 3.15, SDL3 3.16, xz 3.24, libarchive 3.20) fit the CI's CMake 3.31/4.x.
+- **Already validated on this host in t522**: `packaging/deps.sh mingw64` and `android/deps.sh` built with the new
+  sources, Linux `tools/build3d.sh` linked (against system SDL3 3.4.22), `ctest -L net` 8/8, Windows cross build and
+  Android debug/release APKs succeeded. Not runnable locally: macOS job, linux64/linuxarm64 sysroot deps, web
+  Emscripten build and the VC6 decompilation jobs — those pass static checks only; expect the first dispatched run
+  there to be the real confirmation.
+- **Ledger**: `.github__workflows__ci.yml.diff` and `.github__workflows__web.yml.diff` regenerated; docs only, no
+  game code touched.

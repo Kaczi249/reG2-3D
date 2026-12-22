@@ -1,5 +1,5 @@
 diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
-index c02364eb7..9135484e5 100644
+index c02364eb7..5e28fdebf 100644
 --- a/.github/workflows/ci.yml
 +++ b/.github/workflows/ci.yml
 @@ -1,9 +1,8 @@
@@ -14,3 +14,33 @@ index c02364eb7..9135484e5 100644
  
  jobs:
      # ======================================
+@@ -55,7 +54,8 @@ jobs:
+ 
+     - name: Restore cached binaries
+       id: cache
+-      uses: actions/cache@v3
++      # reG2-3D (t524): actions/cache v3 runs on a retired Node runner; v4 is the supported one
++      uses: actions/cache@v4
+       with:
+         enableCrossOsArchive: true
+         path: |
+@@ -131,7 +131,8 @@ jobs:
+ 
+     - name: Restore cached binaries
+       id: cache
+-      uses: actions/cache@v3
++      # reG2-3D (t524): actions/cache v3 runs on a retired Node runner; v4 is the supported one
++      uses: actions/cache@v4
+       with:
+         enableCrossOsArchive: true
+         path: |
+@@ -202,7 +203,8 @@ jobs:
+ 
+     - name: Restore cached binaries
+       id: cache
+-      uses: actions/cache@v3
++      # reG2-3D (t524): actions/cache v3 runs on a retired Node runner; v4 is the supported one
++      uses: actions/cache@v4
+       with:
+         enableCrossOsArchive: true
+         path: |
