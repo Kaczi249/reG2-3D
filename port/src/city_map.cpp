@@ -268,7 +268,7 @@ void DrawLabels(const View& v, const std::vector<Spot>& spots)
     for (const District& d : sDistricts)
     {
         f32 x, y, out;
-        if (sqrtf(d.mArea) * v.mPixelsPerBlock < 30.0f * fmaxf(v.mUi / 1.5f, 1.0f) || !ToScreen(v, d.mX, d.mY, 0.0f, 1.0f, &x, &y, &out))
+        if (d.mAcross * v.mPixelsPerBlock < 30.0f * fmaxf(v.mUi / 1.5f, 1.0f) || !ToScreen(v, d.mX, d.mY, 0.0f, 1.0f, &x, &y, &out))
         {
             continue;
         }
