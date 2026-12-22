@@ -449,7 +449,8 @@ void AfterStep()
             ParkFrenzyCars();
         }
     }
-    if (sSetupIn > 0 && --sSetupIn == 0 && sRelaunch)
+    // The level's script waits while the game is paused.
+    if (!gGame_0x40->IsPaused() && sSetupIn > 0 && --sSetupIn == 0 && sRelaunch)
     {
         Relaunch();
     }
