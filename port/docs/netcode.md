@@ -255,7 +255,7 @@ player's name, as far as all that fit agree; when several fit they show over the
    map change's pause, till that game's countdown.
 
 **Votes**: `/start` (end the warmup), `/map N` (change now; a round ends without a winner), `/kick NAME` (out, and the
-name turned away for 10 minutes). One at a time, open 20 s, decided by a majority of the people in the game (not
+name turned away for 10 minutes, or until the server is empty). One at a time, open 20 s, decided by a majority of the people in the game (not
 voting counts as no; the caller votes yes). Bots don't vote, nor choose the next map: an arena's, and a client's
 (`--bot`, its hello says so), are left out of the count and refused ("Bots don't vote"), and a client's can be kicked; Y or N while it shows (the keys that type them, so QWERTZ works), F1 for
 yes, or the pause menu's VOTE YES and VOTE NO. On a gamepad the warmup's and the vote's hints and notices point to the
