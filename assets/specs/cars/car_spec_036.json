@@ -7,6 +7,11 @@
   "body": "hypercar",
   "doors": "up"
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.6,
+  "half_cowl": 0.542
+ },
  "sprite": 31,
  "size_px": [
   24,
@@ -436,10 +441,10 @@
    110
   ],
   "classes": {
-   "body": 40,
-   "hood": 807,
+   "body": 679,
+   "hood": 591,
    "roof": 314,
-   "trunk": 664,
+   "trunk": 241,
    "glass": 312,
    "side_glass": 10,
    "door_left": 460,
@@ -458,9 +463,9 @@
     "z0": 0.018,
     "z1": 0.211,
     "x": 0.0,
-    "width": 0.861,
+    "width": 0.656,
     "width_max": 1.0,
-    "area": 807
+    "area": 591
    },
    "roof": {
     "z0": 0.284,
@@ -474,9 +479,9 @@
     "z0": 0.798,
     "z1": 0.982,
     "x": 0.0,
-    "width": 0.745,
-    "width_max": 0.875,
-    "area": 664
+    "width": 0.417,
+    "width_max": 0.542,
+    "area": 241
    },
    "glass": {
     "z0": 0.193,

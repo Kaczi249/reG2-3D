@@ -19751,3 +19751,68 @@ art).
   x 212/216/220/225 (uniform along the whole span; no `z 2.60`, nothing below 2.9 anywhere), the gridiron art reads
   the same as the screenshot the user accepted; the level-3 lattice (`tile 99`, `z 4.00`) and the top-down view are
   untouched, collision data is not read or written by the pass. The 1 073 no-floor cells are now a 0.1 plate.
+
+## Turn 572 — 1940s pontoon bodies, a fixed sprite body mask, welded fenders and a cleaner per-pixel part map
+
+The user pasted an outside specification for the car modelling pipeline (the 1940s silhouette, BMesh topology,
+sprite-analysis bugs and UV hygiene) plus a follow-up Gemini note on the sprite analyser. What was checked against
+the code, what changed and what was left as a follow-up:
+
+- **Sprite analysis (`tools/cars/spritescan.py`, `carparts.py`, `vehicle_types.py`, `cars.py`).**
+  - `SpriteParts._segment`: `body_mask` was assigned twice and ended as `smooth`, which widened the measured body
+    over transparent pixels at concave corners. Now `body_mask = mask | (smooth & enclosed)` fills only small
+    enclosed holes inside the silhouette (the old `smooth` spill is gone); all 83 specs regenerated — 76 of 2 075
+    station half-width cells changed, 3 cars got re-measured glass (`51 Taxi Xpress`, `74 Wreck 2`, `77 Wreck 5`,
+    from the new declared shapes).
+  - `hood_catwalk()`: measures the 1940s dark shut-line groove between the narrow bonnet and the fenders in the
+    nose rows (mean luminance profile vs |x|/half, band 0.36..0.58), returns `present` plus the valley's half-width
+    fraction at the front and at the cowl; `hood_shape` is written in all 83 specs (13 cars report a clear groove).
+  - The random-seeded `kmeans` was **kept** and the claim that it is nondeterministic was checked: it seeds with a
+    fixed seed (7). Replacing the coarse roles with Palette's quantile clustering was tried and reverted: the tyres
+    merge with the flank shadow on 23 of 83 sprites (the Taxi, Jefferson, Fire Truck lose their wheel blobs; e.g.
+    Taxi rear wheel row 96 → 112 with radius 8 → 2.5 px). The coarse split stays on the seeded clustering; Palette
+    still drives the part recognisers.
+  - `carparts.analyze` renamed to `extract_paint_layers` (no callers outside the module); the part-map `zone`
+    matrix keeps HOOD/TRUNK only for `absx <= 0.58`, the outer nose/tail stays BODY (fender details no longer
+    read as bonnet/trunk ornaments).
+  - `vehicle_types.BODY_SHAPES`: `pontoon_40s` for 1, 10, 14, 18, 28, 29, 31, 35, 39, 50, 51, 56, 74, 75, 77
+    (`tapered` Romero 0 and `fastback` A-Type 42 / Z-Type 70 get the same hull); `finned_50s` for 12, 32, 62, 84
+    (keeps the old finned three-box). `ART_TRUSTED_SHAPES` + `shape_trusts_art()` keep `finned_50s` on the table's
+    window offsets (trusting the art changed the glass measurement only on 51, 74, 77 in the pontoon set).
+- **Builder (`tools/models/blender/build_car.py`).**
+  - `BodyState` now owns `uv_force_panel`, `uv_force_plan`, `glass_plan_uv`, `loft_rings`, `wheels`,
+    `liner_flank`, `deck_half_at` and `deck_zs`; `reset()` clears them (the module globals `UV_FORCE_PANEL`,
+    `UV_FORCE_PLAN`, `GLASS_PLAN_UV`, `LOFT_RINGS`, `WHEELS` are gone).
+  - `bake_plan_uv`: the `near_edge` test uses `raw_half_width_at(cz)` (the measured sprite outline at that z)
+    instead of the constant `0.5 * width`, so a narrow nose/tail no longer samples the plan's outline ring.
+  - `add_welded_grid()`: welded quad-grid primitive (shared `BMVert`s, optional perimeter sharpening), used by
+    the new fender and running-board shells.
+  - **`pontoon_40s` body** in `build_threebox`: `hull_scale(z)` narrows the central hull (0.84 of the outline at
+    the cabin, 0.76 at the tail, measured/default 0.34–0.46 at the nose), `hood_top_of_base` shapes the bullnose
+    bonnet (gentle drop to 0.92*belt at the fold, quarter-circle drop over the last 10 % to the nose), welded
+    open fenders over both axles (full outline at 0.985, ridge 0.72–0.76 of belt capped 20 % under the bonnet
+    top, outer skirt following the 18-gon arch circle, rows on every hull station), welded running boards in TRIM
+    between the fenders, no fins/spear/rocker/arch lips/side markers/wheel-well drum on pontoon bodies, and a
+    vertical chrome/trim grille on the nose stacked in front of the hull cap (three layers, thin gaps, no
+    interpenetration). Headlamps and tail lamps are built on the fender end faces (`front_lamp` / `tail_lamp`
+    hooks) clear of the bumper bars.
+  - Measured ornaments on the pontoon hull: `BODY.deck_half_at` clamps their rows to 0.86 of the hull half width,
+    `add_deck_plate` / `add_contour_part` densify rows on the hull loft stations (`densify_rows`, `BODY.deck_zs`),
+    the ornament plate follows the crowned lid `tub_mesh_lid_y` (+2 mm clearance), the twin-ornament tolerance
+    went 0.05 → 0.12 (the Wellard's mirror-pair after symmetrising became 32 duplicated chrome triangles; now 0),
+    and fastback trunk ornaments are skipped (their boot is the glasshouse deck, not the hull lid).
+  - `wheel_seat` / `arch_liner` read `BODY.liner_flank` where set so the pontoon tyres seat under the fender wall
+    while the well drum stays inside the narrow hull; wheel check passes on all 83.
+  - Bug found while checking: `add_contour_part`'s `surface_x` row lift (0.4 mm) let the straight chord between
+    ornament rows cut the curved lid; `add_deck_plate`/`surface_x` now 2–4.5 mm clear and follow the lid.
+- **Measured after rebuilding all 83 models** (`blender … build_car.py` loop, 0 failures): `carcheck.py --all`
+  **83 cars, 0 flagged**; `audit_car_models.py` **0/83 overhangs**, `--intersect` **0 crossing pairs**,
+  `--doubles` **0 duplicated triangle sets**, `--slivers` 22 689 (22 225 before, +464 from the new fender rows);
+  fleet **510 606 triangles** (529 622 before, −19 016, −3.6 %: car kind mean 6 863, sports 6 842, compact 6 959,
+  limo 8 092); `test_build_car.py` all checks pass including the BodyState reset test. `modelsheet` views of
+  000/001/031/042/050 checked: narrow bonnet, bullnose with vertical grille, lower pontoon fenders, running boards,
+  round fender lamps, no tail fins.
+- **Not done (left as the next step):** the specification's 800–1400 triangles/car target (needs the wheel /
+  bumper / loft-cap / glass-inset refactor and a visual pass across all 18 pontoon cars), and the Gemini note's
+  analyser rebuild (V-butt split-screen curve detector, L_even/L_odd crease extraction, 2d_livery vs 3d_part
+  classification, `roof_has_art` in `bake_plan_uv`). Those are recorded here as the follow-up to turn 572.

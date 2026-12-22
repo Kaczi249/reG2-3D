@@ -4,8 +4,13 @@
  "type": "car",
  "style": "saloon",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": true,
+  "half_front": 0.5,
+  "half_cowl": 0.625
  },
  "sprite": 16,
  "size_px": [
@@ -497,10 +502,10 @@
    128
   ],
   "classes": {
-   "body": 223,
-   "hood": 1532,
+   "body": 1040,
+   "hood": 1239,
    "roof": 1818,
-   "trunk": 665,
+   "trunk": 150,
    "glass": 24,
    "door_left": 755,
    "door_right": 758,
@@ -510,18 +515,18 @@
    "bumper_rear": 248,
    "grille": 85,
    "detail": 134,
-   "trim": 258,
-   "tyre": 1115,
+   "trim": 238,
+   "tyre": 1126,
    "rim": 38
   },
   "panels": {
    "hood": {
     "z0": 0.031,
-    "z1": 0.323,
+    "z1": 0.307,
     "x": 0.0,
-    "width": 0.802,
+    "width": 0.625,
     "width_max": 1.0,
-    "area": 1532
+    "area": 1239
    },
    "roof": {
     "z0": 0.346,
@@ -533,11 +538,11 @@
    },
    "trunk": {
     "z0": 0.866,
-    "z1": 0.976,
+    "z1": 0.89,
     "x": 0.0,
-    "width": 0.691,
-    "width_max": 0.941,
-    "area": 665
+    "width": 0.562,
+    "width_max": 0.588,
+    "area": 150
    },
    "glass": {
     "z0": 0.283,

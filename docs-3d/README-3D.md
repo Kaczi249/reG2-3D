@@ -5582,3 +5582,13 @@ menu style details (P2.1 — `DrawSlider` 32-segment level meter → `menu.cpp`;
 `menu.cpp`, `pause_menu_gta2.cpp`) and for the loading screen (P1.3 — `DrawLoadingBar` / the loading picture →
 `loading.cpp`); its other features are not watched and it has no `--plan` list. New files added in either repo are
 listed too, since a fragment could be moved into one. `GITHUB_TOKEN` raises the anonymous API's rate limit.
+
+### Car models: the 1940s pontoon body (`pontoon_40s`, turn 572)
+
+`vehicle_types.BODY_SHAPES` now splits the classic fleet into `"pontoon_40s"` (0/42/70 keep `"tapered"`/`"fastback"`
+and get the same hull) and `"finned_50s"` (12 Cop Car, 32 Stretch Limousine, 62 Trance-Am, 84 Special Agent Car,
+the old full-width finned three-box). A pontoon body in `build_car.py` is a narrow central hull (`hull_scale`: 0.84 of
+the sprite outline at the cabin, 0.76 at the tail, 0.34–0.46 at the nose, the measured `hood_shape` groove when the
+art draws one) with a bullnose bonnet, welded open fenders over both axles reaching the full outline, welded TRIM
+running boards between them, a vertical chrome/trim grille stacked in front of the nose cap, fender-mounted round
+lamps, no fins/spear/rocker/arch lips/side markers/wheel-well drum. The wheel seat stays under the fender wall (`BODY.liner_flank` for the hull side). Measured ornaments clamp to the hull's deck width and follow its crowned lid on the hull stations; fastback trunk ornaments are skipped. `cars.py` writes `"hood_shape"` (`spritescan.SpriteParts.hood_catwalk()`); the part-map `HOOD`/`TRUNK` zones only cover `absx <= 0.58`.

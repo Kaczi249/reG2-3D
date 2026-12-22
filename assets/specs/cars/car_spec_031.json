@@ -4,8 +4,13 @@
  "type": "sports",
  "style": "coupe",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": true,
+  "half_front": 0.51,
+  "half_cowl": 0.635
  },
  "sprite": 25,
  "size_px": [
@@ -135,7 +140,7 @@
   ],
   [
    24,
-   0.1953125
+   0.1875
   ]
  ],
  "wheels": [
@@ -373,12 +378,12 @@
     "row0": 0,
     "row1": 54,
     "fraction": 0.4508,
-    "half": 0.1935,
-    "half_start": 0.174,
+    "half": 0.1932,
+    "half_start": 0.1733,
     "half_mid": 0.2031,
     "half_end": 0.1861,
     "half_max": 0.2031,
-    "taper": 0.062
+    "taper": 0.066
    },
    {
     "name": "windscreen",
@@ -421,12 +426,12 @@
     "row0": 108,
     "row1": 121,
     "fraction": 0.1148,
-    "half": 0.2009,
+    "half": 0.1987,
     "half_start": 0.2031,
     "half_mid": 0.2031,
-    "half_end": 0.1953,
+    "half_end": 0.1875,
     "half_max": 0.2031,
-    "taper": -0.039
+    "taper": -0.079
    }
   ],
   "y_first": 0,
@@ -435,7 +440,7 @@
   "half_max": 0.2031,
   "corner": {
    "front": 0.0328,
-   "rear": 0.0
+   "rear": 0.0328
   },
   "axles": [
    0.2049,
@@ -456,10 +461,10 @@
    122
   ],
   "classes": {
-   "body": 166,
-   "hood": 2112,
+   "body": 1486,
+   "hood": 1225,
    "roof": 871,
-   "trunk": 465,
+   "trunk": 32,
    "glass": 144,
    "door_left": 455,
    "door_right": 456,
@@ -475,12 +480,12 @@
   },
   "panels": {
    "hood": {
-    "z0": 0.017,
+    "z0": 0.033,
     "z1": 0.446,
-    "x": 0.0,
-    "width": 0.86,
-    "width_max": 1.0,
-    "area": 2112
+    "x": 0.17,
+    "width": 0.496,
+    "width_max": 0.577,
+    "area": 1225
    },
    "roof": {
     "z0": 0.554,
@@ -494,9 +499,9 @@
     "z0": 0.893,
     "z1": 0.983,
     "x": 0.0,
-    "width": 0.913,
-    "width_max": 1.0,
-    "area": 465
+    "width": 0.308,
+    "width_max": 0.577,
+    "area": 32
    },
    "glass": {
     "z0": 0.496,

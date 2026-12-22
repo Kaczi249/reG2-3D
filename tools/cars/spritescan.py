@@ -246,6 +246,12 @@ class SpriteParts:
     def _segment(self):
         lum = luminance(self.rgb)
         sat = saturation(self.rgb)
+        # The coarse roles (wheels, relief): the seeded k-means split against the sprite's own median brightness —
+        # much darker than the body is the dark parts (tyres, glass, shut lines), much brighter is chrome and lamps,
+        # the rest is paint. `kmeans` seeds k-means++ with a fixed seed (7), so the split is deterministic; the
+        # palette's own quantile-seeded clustering gives the same kinds of centres but merges the tyres into the
+        # flank shadow on about 23 of the 83 sprites (the Taxi, Jefferson, Fire Truck lose their wheel blobs), so
+        # the coarser split stays on this clustering.
         centres, labels = kmeans(self.rgb[self.mask], 5)
         self.cluster = np.full(self.mask.shape, -1, np.int32)
         self.cluster[self.mask] = labels
@@ -253,11 +259,6 @@ class SpriteParts:
         share = counts / max(1.0, counts.sum())
         centre_lum = np.array([float(luminance(c[None, None, :])[0, 0]) for c in centres], np.float32)
         median_lum = float(np.median(lum[self.mask]))
-
-        # The coarse roles (wheels, relief) are the k-means split against the sprite's own median brightness: much
-        # darker than the body is the dark parts (tyres, glass, shut lines), much brighter is chrome and lamps, the
-        # rest is paint. The rebuilt pixel model (spriteanalysis.Palette: paint model + local contrast) is built
-        # beside them and drives the part recognisers — lamps, bumpers, details — where the coarse split was wrong.
         self.dark_mask = np.zeros(self.mask.shape, bool)
         self.bright_mask = np.zeros(self.mask.shape, bool)
         self.paint_mask = np.zeros(self.mask.shape, bool)
@@ -277,10 +278,10 @@ class SpriteParts:
         self.bright_mask &= self.mask
         self.paint_lum = float(np.median(lum[self.paint_mask])) if self.paint_mask.any() else median_lum
         if self.scale > 1.0:
-            # On a smoothed upscaled sprite the k-means clusters split the gradients rather than the parts: the tyre
-            # fades into the shadow under the car and the lamp highlight stops being a cluster of its own, so the
-            # wheels and the lamps go missing. The roles go straight off the luminance against the paint's own,
-            # which does not care how smooth the edges are.
+            # On a smoothed upscaled sprite the clusters split the gradients rather than the parts: the tyre fades
+            # into the shadow under the car and the lamp highlight stops being a cluster of its own, so the wheels
+            # and the lamps go missing. The roles go straight off the luminance against the paint's own, which does
+            # not care how smooth the edges are.
             self.dark_mask = (lum < self.paint_lum * 0.72) & self.mask
             self.bright_mask = (lum > self.paint_lum * 1.35) & self.mask & ~self.dark_mask
         self.role = np.full(self.mask.shape, OTHER, np.int32)
@@ -295,15 +296,19 @@ class SpriteParts:
 
         # The art's edge is dithered: a majority filter over the silhouette removes the speckle that would otherwise
         # become spikes on the model, and small enclosed holes (a highlight the palette dropped) are filled in.
+        # Only holes enclosed by the silhouette are filled: the filter's own outer edge must never widen the body
+        # beyond the alpha mask (the old body_mask = smooth spilled the body over transparent corner pixels).
         smooth = box_blur(self.mask.astype(np.float32), 1) >= 0.5
         holes = ~smooth
         labels, count = components(holes)
+        enclosed = np.zeros(self.mask.shape, bool)
         for i in range(1, count + 1):
             ys_i, xs_i = np.nonzero(labels == i)
-            if 0 < len(ys_i) <= 24 * self.scale * self.scale and ys_i.min() > 0 and xs_i.min() > 0:
+            if (0 < len(ys_i) <= 24 * self.scale * self.scale and ys_i.min() > 0 and xs_i.min() > 0
+                    and ys_i.max() < self.height - 1 and xs_i.max() < self.width - 1):
                 smooth[ys_i, xs_i] = True
-        self.body_mask = smooth & self.mask | (self.mask & smooth)
-        self.body_mask = smooth
+                enclosed[ys_i, xs_i] = True
+        self.body_mask = self.mask | (smooth & enclosed)
         self._find_wheels()
         self._find_glass()
         self._find_lamps()
@@ -1180,6 +1185,67 @@ class SpriteParts:
         scale = float(self.info["w"]) / float(self.width) if self.info and self.width else 1.0
         return {"px": round((sum(outer) / len(outer) - centre) * scale, 2),
                 "half_px": round((cols[-1] - cols[0]) * 0.5 * scale, 2)}
+
+    def hood_catwalk(self):
+        """The 1940s bonnet's own edge: a dark groove (the shut line / shadow between the narrow bonnet and the
+        fender) along the front section of the sprite. Rows from 6 % of the length to the windscreen (capped at
+        30 %) are averaged as a luminance profile against the normalised half width |x| / half; a clear dark dip
+        in the band 0.32..0.62 of the half width is the catwalk. Returns {"present": bool} plus the dip's own
+        half-width fraction at the front of the bonnet and at the cowl (0 where the art draws none)."""
+        ws_row = self.height * 0.30
+        if self.cabin and self.cabin.get("windscreen"):
+            ws_row = float(self.cabin["windscreen"][0])
+        r0 = int(round(self.height * 0.06))
+        r1 = int(round(min(ws_row, self.height * 0.30)))
+        if r1 - r0 < 2:
+            return {"present": False}
+        lum = self.palette.lum
+        bins = 20
+        rows_prof = []
+        valleys = []
+        for r in range(r0, r1 + 1):
+            xs = np.nonzero(self.mask[r])[0]
+            if len(xs) < 8:
+                continue
+            xc = (xs.min() + xs.max()) * 0.5
+            half = max(1.0, (xs.max() - xs.min()) * 0.5)
+            u = np.abs(xs - xc) / half
+            keep = (u >= 0.0) & (u <= 1.0)
+            if not keep.any():
+                continue
+            idx = np.minimum(bins - 1, (u[keep] * bins).astype(int))
+            vals = lum[r, xs[keep]]
+            row = np.full(bins, np.nan, np.float64)
+            for b in range(bins):
+                sel = idx == b
+                if sel.any():
+                    row[b] = float(vals[sel].mean())
+            rows_prof.append(row)
+            lo, hi = int(bins * 0.32), int(math.ceil(bins * 0.62))
+            seg = row[lo:min(bins, hi + 1)]
+            if np.isfinite(seg).any():
+                valleys.append((r, (lo + int(np.nanargmin(seg)) + 0.5) / bins))
+        if len(rows_prof) < 2:
+            return {"present": False}
+        stack = np.vstack(rows_prof)
+        prof = np.nanmean(stack, axis=0)
+
+        def band_mean(a, b):
+            seg = prof[int(a * bins):max(int(a * bins) + 1, int(b * bins))]
+            seg = seg[np.isfinite(seg)]
+            return float(seg.mean()) if len(seg) else 0.0
+
+        inner = band_mean(0.05, 0.28)
+        valley = band_mean(0.36, 0.58)
+        fender = band_mean(0.66, 0.94)
+        present = bool(valley > 0.0 and valley < 0.5 * (inner + fender) * 0.86
+                       and valley < inner * 0.90 and valley < fender * 0.93)
+        half_front = half_cowl = 0.0
+        if valleys:
+            third = max(1, len(valleys) // 3)
+            half_front = float(np.mean([u for _r, u in valleys[:third]]))
+            half_cowl = float(np.mean([u for _r, u in valleys[-third:]]))
+        return {"present": present, "half_front": round(half_front, 3), "half_cowl": round(half_cowl, 3)}
 
     def measurements(self):
         def rounded(item):

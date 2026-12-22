@@ -4,8 +4,13 @@
  "type": "sports",
  "style": "coupe",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.464,
+  "half_cowl": 0.647
  },
  "sprite": 34,
  "size_px": [
@@ -377,29 +382,29 @@
    118
   ],
   "classes": {
-   "body": 36,
-   "hood": 2624,
+   "body": 1877,
+   "hood": 1372,
    "roof": 18,
-   "trunk": 707,
+   "trunk": 118,
    "glass": 1562,
    "door_left": 430,
    "door_right": 447,
    "bumper_front": 98,
    "bumper_rear": 28,
    "mirror": 11,
-   "detail": 77,
-   "trim": 334,
+   "detail": 74,
+   "trim": 337,
    "tyre": 514,
    "rim": 14
   },
   "panels": {
    "hood": {
-    "z0": 0.017,
+    "z0": 0.111,
     "z1": 0.444,
     "x": 0.0,
-    "width": 0.908,
-    "width_max": 1.0,
-    "area": 2624
+    "width": 0.553,
+    "width_max": 0.594,
+    "area": 1372
    },
    "roof": {
     "z0": 0.581,
@@ -411,11 +416,11 @@
    },
    "trunk": {
     "z0": 0.872,
-    "z1": 0.983,
-    "x": 0.0,
-    "width": 0.837,
-    "width_max": 1.0,
-    "area": 707
+    "z1": 0.932,
+    "x": 0.066,
+    "width": 0.369,
+    "width_max": 0.594,
+    "area": 118
    },
    "glass": {
     "z0": 0.453,
@@ -509,27 +514,27 @@
    {
     "kind": "vent",
     "panel": "hood",
-    "x": 0.456,
+    "x": 0.421,
     "z": 0.44,
-    "w": 0.188,
+    "w": 0.156,
     "h": 0.017,
-    "area": 22,
+    "area": 19,
     "material": "trim",
     "colour": [
-     0.123,
+     0.125,
      0.071,
-     0.054
+     0.052
     ],
     "profile": [
      [
       0.436,
       0.298,
-      0.614
+      0.579
      ],
      [
       0.444,
       0.263,
-      0.649
+      0.579
      ]
     ]
    },

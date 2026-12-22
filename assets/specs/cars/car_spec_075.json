@@ -4,8 +4,13 @@
  "type": "car",
  "style": "wreck",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.561,
+  "half_cowl": 0.475
  },
  "sprite": 68,
  "size_px": [
@@ -119,11 +124,11 @@
   ],
   [
    20,
-   0.25
+   0.2421875
   ],
   [
    21,
-   0.25
+   0.2421875
   ],
   [
    22,
@@ -259,23 +264,23 @@
     "row0": 34,
     "row1": 105,
     "fraction": 0.5806,
-    "half": 0.2329,
+    "half": 0.2326,
     "half_start": 0.2299,
     "half_mid": 0.2272,
-    "half_end": 0.2467,
+    "half_end": 0.2455,
     "half_max": 0.25,
-    "taper": 0.072
+    "taper": 0.067
    },
    {
     "name": "rear_window",
     "row0": 106,
     "row1": 111,
     "fraction": 0.0484,
-    "half": 0.25,
-    "half_start": 0.25,
-    "half_mid": 0.25,
-    "half_end": 0.25,
-    "half_max": 0.25,
+    "half": 0.2422,
+    "half_start": 0.2422,
+    "half_mid": 0.2422,
+    "half_end": 0.2422,
+    "half_max": 0.2422,
     "taper": 0.0
    },
    {
@@ -317,8 +322,8 @@
    124
   ],
   "classes": {
-   "body": 189,
-   "hood": 1217,
+   "body": 1087,
+   "hood": 318,
    "roof": 1860,
    "trunk": 23,
    "glass": 122,
@@ -328,7 +333,7 @@
    "bumper_front": 76,
    "bumper_rear": 135,
    "grille": 51,
-   "detail": 577,
+   "detail": 578,
    "trim": 416,
    "tyre": 198,
    "rim": 10
@@ -337,10 +342,10 @@
    "hood": {
     "z0": 0.016,
     "z1": 0.228,
-    "x": 0.0,
-    "width": 0.946,
-    "width_max": 1.0,
-    "area": 1217
+    "x": 0.016,
+    "width": 0.443,
+    "width_max": 0.594,
+    "area": 318
    },
    "roof": {
     "z0": 0.276,
@@ -512,7 +517,7 @@
     "z": 0.154,
     "w": 0.531,
     "h": 0.137,
-    "area": 239,
+    "area": 240,
     "material": "trim",
     "colour": [
      0.137,

@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.638,
+  "half_cowl": 0.605
+ },
  "sprite": 29,
  "size_px": [
   32,
@@ -135,7 +140,7 @@
   ],
   [
    24,
-   0.2421875
+   0.234375
   ]
  ],
  "wheels": [
@@ -425,12 +430,12 @@
     "row0": 182,
     "row1": 189,
     "fraction": 0.0421,
-    "half": 0.2441,
+    "half": 0.2383,
     "half_start": 0.25,
-    "half_mid": 0.2474,
-    "half_end": 0.2344,
+    "half_mid": 0.2448,
+    "half_end": 0.2188,
     "half_max": 0.25,
-    "taper": -0.064
+    "taper": -0.131
    }
   ],
   "y_first": 0,
@@ -439,7 +444,7 @@
   "half_max": 0.25,
   "corner": {
    "front": 0.0105,
-   "rear": 0.0105
+   "rear": 0.0211
   },
   "axles": [
    0.1842,
@@ -460,29 +465,29 @@
    190
   ],
   "classes": {
-   "body": 166,
-   "hood": 2388,
+   "body": 844,
+   "hood": 1438,
    "roof": 2597,
    "side_glass": 146,
    "door_left": 2031,
    "door_right": 1318,
-   "lamp_front": 180,
+   "lamp_front": 190,
    "lamp_rear": 150,
    "bumper_front": 606,
    "bumper_rear": 441,
    "detail": 94,
-   "trim": 546,
-   "tyre": 1323,
+   "trim": 765,
+   "tyre": 1366,
    "rim": 46
   },
   "panels": {
    "hood": {
-    "z0": 0.011,
+    "z0": 0.111,
     "z1": 0.323,
     "x": 0.0,
-    "width": 0.68,
-    "width_max": 1.0,
-    "area": 2388
+    "width": 0.556,
+    "width_max": 0.594,
+    "area": 1438
    },
    "roof": {
     "z0": 0.36,

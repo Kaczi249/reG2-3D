@@ -4,8 +4,13 @@
  "type": "limo",
  "style": "limo",
  "shape": {
-  "body": "",
+  "body": "finned_50s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.375,
+  "half_cowl": 0.41
  },
  "sprite": 27,
  "size_px": [
@@ -135,7 +140,7 @@
   ],
   [
    24,
-   0.2421875
+   0.234375
   ]
  ],
  "wheels": [
@@ -407,12 +412,12 @@
     "row0": 176,
     "row1": 221,
     "fraction": 0.2072,
-    "half": 0.248,
+    "half": 0.2459,
     "half_start": 0.25,
     "half_mid": 0.25,
-    "half_end": 0.2405,
+    "half_end": 0.2309,
     "half_max": 0.25,
-    "taper": -0.039
+    "taper": -0.078
    }
   ],
   "y_first": 0,
@@ -421,7 +426,7 @@
   "half_max": 0.25,
   "corner": {
    "front": 0.0901,
-   "rear": 0.009
+   "rear": 0.045
   },
   "axles": [
    0.1486,
@@ -442,10 +447,10 @@
    222
   ],
   "classes": {
-   "body": 373,
-   "hood": 1427,
+   "body": 1698,
+   "hood": 1321,
    "roof": 3264,
-   "trunk": 2012,
+   "trunk": 751,
    "glass": 75,
    "door_left": 1545,
    "door_right": 1532,
@@ -454,18 +459,18 @@
    "bumper_front": 343,
    "bumper_rear": 237,
    "detail": 306,
-   "trim": 494,
-   "tyre": 1847,
-   "rim": 62
+   "trim": 505,
+   "tyre": 1875,
+   "rim": 65
   },
   "panels": {
    "hood": {
     "z0": 0.027,
     "z1": 0.235,
     "x": 0.0,
-    "width": 0.65,
+    "width": 0.588,
     "width_max": 0.938,
-    "area": 1427
+    "area": 1321
    },
    "roof": {
     "z0": 0.271,
@@ -479,9 +484,9 @@
     "z0": 0.796,
     "z1": 0.991,
     "x": 0.0,
-    "width": 0.807,
-    "width_max": 0.938,
-    "area": 2012
+    "width": 0.562,
+    "width_max": 0.594,
+    "area": 751
    },
    "glass": {
     "z0": 0.199,

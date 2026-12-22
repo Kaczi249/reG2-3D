@@ -4,8 +4,13 @@
  "type": "car",
  "style": "police",
  "shape": {
-  "body": "",
+  "body": "finned_50s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.57,
+  "half_cowl": 0.675
  },
  "sprite": 11,
  "size_px": [
@@ -135,7 +140,7 @@
   ],
   [
    24,
-   0.2421875
+   0.234375
   ]
  ],
  "wheels": [
@@ -415,12 +420,12 @@
     "row0": 108,
     "row1": 125,
     "fraction": 0.1429,
-    "half": 0.2474,
+    "half": 0.2448,
     "half_start": 0.25,
     "half_mid": 0.25,
-    "half_end": 0.237,
+    "half_end": 0.224,
     "half_max": 0.25,
-    "taper": -0.053
+    "taper": -0.106
    }
   ],
   "y_first": 0,
@@ -429,7 +434,7 @@
   "half_max": 0.25,
   "corner": {
    "front": 0.0317,
-   "rear": 0.0159
+   "rear": 0.0317
   },
   "axles": [
    0.2302,
@@ -450,30 +455,30 @@
    126
   ],
   "classes": {
-   "body": 220,
-   "hood": 1372,
+   "body": 1021,
+   "hood": 816,
    "roof": 1545,
-   "trunk": 618,
+   "trunk": 147,
    "side_glass": 9,
    "door_left": 914,
    "door_right": 911,
-   "lamp_front": 165,
+   "lamp_front": 167,
    "lamp_rear": 1,
    "bumper_front": 383,
    "bumper_rear": 325,
    "grille": 50,
    "detail": 371,
-   "trim": 95,
-   "tyre": 933
+   "trim": 261,
+   "tyre": 991
   },
   "panels": {
    "hood": {
-    "z0": 0.016,
+    "z0": 0.064,
     "z1": 0.312,
     "x": 0.0,
-    "width": 0.671,
-    "width_max": 1.0,
-    "area": 1372
+    "width": 0.505,
+    "width_max": 0.594,
+    "area": 816
    },
    "roof": {
     "z0": 0.36,
@@ -485,11 +490,11 @@
    },
    "trunk": {
     "z0": 0.864,
-    "z1": 0.984,
+    "z1": 0.888,
     "x": 0.0,
-    "width": 0.625,
-    "width_max": 0.812,
-    "area": 618
+    "width": 0.594,
+    "width_max": 0.594,
+    "area": 147
    },
    "glass": null,
    "side_glass": {

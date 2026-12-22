@@ -4,8 +4,13 @@
  "type": "limo",
  "style": "limo",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.675,
+  "half_cowl": 0.675
  },
  "sprite": 22,
  "size_px": [
@@ -453,10 +458,10 @@
    156
   ],
   "classes": {
-   "body": 176,
+   "body": 679,
    "hood": 376,
    "roof": 2528,
-   "trunk": 757,
+   "trunk": 255,
    "glass": 98,
    "door_left": 1113,
    "door_right": 980,
@@ -465,7 +470,7 @@
    "bumper_front": 145,
    "bumper_rear": 218,
    "grille": 37,
-   "detail": 74,
+   "detail": 73,
    "trim": 248,
    "tyre": 1072,
    "rim": 22
@@ -490,10 +495,10 @@
    "trunk": {
     "z0": 0.858,
     "z1": 0.987,
-    "x": 0.0,
-    "width": 0.886,
-    "width_max": 1.0,
-    "area": 757
+    "x": -0.132,
+    "width": 0.434,
+    "width_max": 0.827,
+    "area": 255
    },
    "glass": {
     "z0": 0.129,
@@ -835,22 +840,22 @@
    {
     "kind": "vent",
     "panel": "trunk",
-    "x": 0.34,
+    "x": 0.321,
     "z": 0.887,
-    "w": 0.269,
+    "w": 0.25,
     "h": 0.026,
-    "area": 26,
+    "area": 25,
     "material": "trim",
     "colour": [
-     0.407,
-     0.377,
-     0.34
+     0.412,
+     0.382,
+     0.345
     ],
     "profile": [
      [
       0.877,
       0.472,
-      0.585
+      0.547
      ],
      [
       0.884,

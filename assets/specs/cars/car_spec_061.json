@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.586,
+  "half_cowl": 0.464
+ },
  "sprite": 55,
  "size_px": [
   42,
@@ -67,7 +72,7 @@
   ],
   [
    7,
-   0.32066761363636365
+   0.3132102272727273
   ],
   [
    8,
@@ -107,7 +112,7 @@
   ],
   [
    17,
-   0.32066761363636365
+   0.3132102272727273
   ],
   [
    18,
@@ -294,10 +299,10 @@
     "row0": 64,
     "row1": 189,
     "fraction": 0.4922,
-    "half": 0.3146,
-    "half_start": 0.3174,
+    "half": 0.3132,
+    "half_start": 0.3138,
     "half_mid": 0.3132,
-    "half_end": 0.3174,
+    "half_end": 0.3138,
     "half_max": 0.3281,
     "taper": 0.0
    },
@@ -353,30 +358,30 @@
    256
   ],
   "classes": {
-   "body": 541,
-   "hood": 1909,
+   "body": 2212,
+   "hood": 480,
    "roof": 4575,
-   "trunk": 1679,
-   "glass": 1702,
+   "trunk": 1267,
+   "glass": 1703,
    "door_left": 2263,
    "door_right": 2190,
    "lamp_front": 34,
    "lamp_rear": 38,
    "bumper_front": 24,
    "bumper_rear": 160,
-   "detail": 521,
-   "trim": 2408,
-   "tyre": 1075,
+   "detail": 520,
+   "trim": 2439,
+   "tyre": 1214,
    "rim": 385
   },
   "panels": {
    "hood": {
-    "z0": 0.008,
+    "z0": 0.016,
     "z1": 0.216,
-    "x": 0.0,
-    "width": 0.742,
-    "width_max": 1.0,
-    "area": 1909
+    "x": 0.047,
+    "width": 0.295,
+    "width_max": 0.648,
+    "area": 480
    },
    "roof": {
     "z0": 0.243,
@@ -390,9 +395,9 @@
     "z0": 0.78,
     "z1": 0.992,
     "x": 0.0,
-    "width": 0.674,
-    "width_max": 1.0,
-    "area": 1679
+    "width": 0.486,
+    "width_max": 0.773,
+    "area": 1267
    },
    "glass": {
     "z0": 0.078,
@@ -400,7 +405,7 @@
     "x": 0.0,
     "width": 0.771,
     "width_max": 0.955,
-    "area": 1702
+    "area": 1703
    },
    "side_glass": null
   },
@@ -1017,33 +1022,6 @@
    },
    {
     "kind": "vent",
-    "panel": "hood",
-    "x": 0.551,
-    "z": 0.135,
-    "w": 0.08,
-    "h": 0.008,
-    "area": 13,
-    "material": "trim",
-    "colour": [
-     0.13,
-     0.078,
-     0.062
-    ],
-    "profile": [
-     [
-      0.133,
-      0.483,
-      0.618
-     ],
-     [
-      0.137,
-      0.483,
-      0.596
-     ]
-    ]
-   },
-   {
-    "kind": "vent",
     "panel": "trunk",
     "x": -0.551,
     "z": 0.951,
@@ -1078,6 +1056,38 @@
       -0.478
      ]
     ]
+   },
+   {
+    "kind": "vent",
+    "panel": "hood",
+    "x": 0.528,
+    "z": 0.137,
+    "w": 0.057,
+    "h": 0.012,
+    "area": 12,
+    "material": "trim",
+    "colour": [
+     0.146,
+     0.1,
+     0.085
+    ],
+    "profile": [
+     [
+      0.133,
+      0.483,
+      0.573
+     ],
+     [
+      0.137,
+      0.483,
+      0.573
+     ],
+     [
+      0.141,
+      0.506,
+      0.528
+     ]
+    ]
    }
   ],
   "doors": {
@@ -1099,10 +1109,10 @@
   "material_confidence": 0.905
  },
  "rim": {
-  "depth_px": 3.0,
+  "depth_px": 1.0,
   "half_px": 42.0,
-  "ratio": 0.071,
-  "band_px": 3,
+  "ratio": 0.024,
+  "band_px": 2,
   "end_rear_px": 2,
   "end_front_px": 2
  },

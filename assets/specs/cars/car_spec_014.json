@@ -4,8 +4,13 @@
  "type": "car",
  "style": "saloon",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.364,
+  "half_cowl": 0.664
  },
  "sprite": 13,
  "size_px": [
@@ -354,12 +359,12 @@
     "row0": 100,
     "row1": 123,
     "fraction": 0.1935,
-    "half": 0.2337,
+    "half": 0.2331,
     "half_start": 0.2344,
     "half_mid": 0.2344,
-    "half_end": 0.2305,
+    "half_end": 0.2266,
     "half_max": 0.2344,
-    "taper": -0.017
+    "taper": -0.034
    }
   ],
   "y_first": 0,
@@ -368,7 +373,7 @@
   "half_max": 0.2344,
   "corner": {
    "front": 0.0323,
-   "rear": 0.0
+   "rear": 0.0161
   },
   "axles": [
    0.1129,
@@ -389,9 +394,10 @@
    124
   ],
   "classes": {
-   "hood": 1327,
+   "body": 1044,
+   "hood": 985,
    "roof": 1410,
-   "trunk": 909,
+   "trunk": 207,
    "glass": 867,
    "side_glass": 284,
    "door_left": 506,
@@ -410,9 +416,9 @@
     "z0": 0.033,
     "z1": 0.268,
     "x": 0.0,
-    "width": 0.802,
-    "width_max": 0.967,
-    "area": 1327
+    "width": 0.589,
+    "width_max": 0.8,
+    "area": 985
    },
    "roof": {
     "z0": 0.382,
@@ -424,11 +430,11 @@
    },
    "trunk": {
     "z0": 0.813,
-    "z1": 0.976,
+    "z1": 0.886,
     "x": 0.0,
-    "width": 0.887,
-    "width_max": 0.967,
-    "area": 909
+    "width": 0.6,
+    "width_max": 0.6,
+    "area": 207
    },
    "glass": {
     "z0": 0.268,

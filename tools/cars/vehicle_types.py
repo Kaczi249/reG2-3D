@@ -136,18 +136,52 @@ VEHICLES = {
 # that sweep round into the pillars, so a windscreen is deeper than the straight band the centre line measures; and
 # the nose carries a tall, narrow chrome grille between the headlamps. Everything else is the generic three-box
 # saloon of the builder. Keyed by model id; `body_shape` returns "" for the default three-box shape.
+#
+# The 1940s/50s split (turn 568): "pontoon_40s" is the pre-war/1940s body — a narrow central hull with a bullnose
+# bonnet and vertical chrome grille, separate lower pontoon fenders over both axles, running boards under the doors
+# and a rounded teardrop tail with no fins. "finned_50s" is the full-width late-1950s cruiser (chrome spear, tail
+# fins): the builder's existing three-box body. "tapered" (Romero) and "fastback" (A-Type, Z-Type) gained the same
+# 1940s hull as part of that turn and keep their own tail/fastback deck.
 BODY_SHAPES = {
     # The Romero: a coupe whose tail draws in and falls away over its last quarter (the sprite's outline is a
     # full-width rectangle to the bumper, which the builder lofted into a slab — the user asked for a slimmer tail).
     0: "tapered",
-    42: "fastback",   # A-Type
-    70: "fastback",   # Z-Type
+    1: "pontoon_40s",   # Wellard
+    10: "pontoon_40s",  # Bulwark
+    12: "finned_50s",   # Cop Car
+    14: "pontoon_40s",  # Eddy
+    18: "pontoon_40s",  # Shark
+    28: "pontoon_40s",  # Dementia Limousine
+    29: "pontoon_40s",  # Dementia
+    31: "pontoon_40s",  # Jefferson
+    32: "finned_50s",   # Stretch Limousine
+    35: "pontoon_40s",  # Benson
+    39: "pontoon_40s",  # Morton
+    42: "fastback",     # A-Type (1940s fastback)
+    50: "pontoon_40s",  # B-Type
+    51: "pontoon_40s",  # Taxi Xpress
+    56: "pontoon_40s",  # Taxi
+    62: "finned_50s",   # Trance-Am
+    70: "fastback",     # Z-Type (1940s fastback)
+    74: "pontoon_40s",  # Wreck 2
+    75: "pontoon_40s",  # Wreck 3
+    77: "pontoon_40s",  # Wreck 5
+    84: "finned_50s",   # Special Agent Car
     36: "hypercar",   # Schmidt: a low mid-engine car drawn as one glass canopy, no boot, splitter and diffuser
     # The Stinger: a two-seater whose cockpit is a bubble — dome over the windscreen, barrel over the seats and a
     # cone that closes to a ridge on the boot. The boot and the tail keep the body's full width (unlike the
     # Schmidt, whose whole tail sinks into the cone).
     46: "bubble",
 }
+
+# Shapes whose art is trusted over the game's car-table window offsets (the sprite draws the shape itself). The
+# default three-box and "finned_50s" keep the table's cabin placement.
+ART_TRUSTED_SHAPES = ("tapered", "fastback", "hypercar", "bubble", "pontoon_40s")
+
+
+def shape_trusts_art(model):
+    """True when the car's declared body shape makes the sprite art the authority over the table's window offsets."""
+    return body_shape(model) in ART_TRUSTED_SHAPES
 
 # Cars whose doors lift instead of swinging out on a vertical hinge (turn 500: every car's opening frames were
 # reviewed again — `tools/cars/spritescan.py doors` measures the same signature: the panel keeps its long axis along

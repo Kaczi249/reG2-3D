@@ -281,6 +281,10 @@ def wheel_seat(axle_z, half):
         flank_x = max(BODY.wheel_flank(axle_z, radius * (1.0 + 0.25 * k)) for k in range(5))
         flank_x = max(0.02, min(half, flank_x))
         outer = flank_x + min(0.003, tyre_width * 0.08)
+        if BODY.liner_flank is not None:
+            lx = max(BODY.liner_flank(axle_z, radius * (1.0 + 0.25 * k)) for k in range(5))
+            lx = max(0.02, min(half, lx))
+            return outer, lx - 0.006
         return outer, flank_x - 0.006
     outer = min(half / TUB_NARROW, half + tyre_width * 0.12)
     return outer, outer - tyre_width * 0.04
@@ -521,7 +525,7 @@ def tyre_inner_x(az):
     half = max(0.02, half_width_at(az) * TUB_NARROW)
     outer, _liner = wheel_seat(az, half)
     inner = min(half - tyre_width, outer - tyre_width)
-    for wx, _wy, wz, _wr, ww in WHEELS:
+    for wx, _wy, wz, _wr, ww in BODY.wheels:
         if abs(wz - az) < 0.02:
             inner = min(inner, abs(wx) - ww)
     return max(0.02, inner)
@@ -700,6 +704,20 @@ class BodyState(object):
         # own flank, as it does on a van or a truck cab). The door panels read both for their windows.
         self.window_top = None
         self.cabin_half = None
+        # Per-build generator state (turn 568): the uv-role overrides the forced_*_uv context managers set, the
+        # glass-plan flag, the loft rings read by the wheel-well drum and the tyres recorded for check_wheels. These
+        # were module globals that survived BODY.reset(); reset now clears them with the rest of the build state.
+        self.uv_force_panel = False
+        self.uv_force_plan = False
+        self.glass_plan_uv = False
+        self.loft_rings = []
+        self.wheels = []
+        # The flank that bounds the wheel-well drum when it differs from `wheel_flank` (a pontoon body seats its
+        # tyres under the fender's outer wall while the drum stays inside the narrow hull) and the deck's own half
+        # width where measured ornaments have to clamp to it (the narrow 1940s bonnet/tail).
+        self.liner_flank = None
+        self.deck_half_at = None
+        self.deck_zs = None
         # The roofs the body carries as (top y, z0, z1): the cabin's flat top and a box body's, recorded by
         # add_roof_extras (and by build_beetle for its dome) so bake_plan_uv can give the roof faces their own
         # flat-colour uv region.
@@ -822,6 +840,18 @@ def half_width_at(z):
     return lerp(smoothed[i], smoothed[min(stations_count - 1, i + 1)], t - i)
 
 
+def raw_half_width_at(z):
+    """The sprite's measured half width at z before `straight_side` widens the middle (the raw stations): the
+    outline the art actually draws at the narrowing nose and tail, which the plan-uv edge test follows."""
+    if z <= stations_z[0]:
+        return half_widths[0]
+    if z >= stations_z[-1]:
+        return half_widths[-1]
+    t = (z - stations_z[0]) / (stations_z[-1] - stations_z[0]) * (stations_count - 1)
+    i = int(t)
+    return lerp(half_widths[i], half_widths[min(stations_count - 1, i + 1)], t - i)
+
+
 def station_half_width(index, z):
     # No waist at the axles: the arches cut the flank faces out of the loft already, and narrowing the body there
     # left the tyre standing out of the paint beside a dented flank — the wheel that stuck out sideways.
@@ -863,18 +893,9 @@ bm = bmesh.new()
 # Faces of the parts that stand over the sprite's own tyres (mudguards, arch lips): they take the flank panel's
 # paint instead of the plan or the rim band (see bake_plan_uv / forced_panel_uv).
 uv_role_layer = bm.faces.layers.int.new("uv_role")
-UV_FORCE_PANEL = False
-# A part that is the sprite's own plan panel whatever its distance to the outline says: the narrow bonnet standing
-# between the fenders (uv_role 3), whose top faces sit well inside the rim band's reach yet must read the art's
-# bonnet (the ornament strip, the seams), not the flank.
-UV_FORCE_PLAN = False
-# Glass panes that lie on a dome the top-down art really draws (a canopy's screens): they read the sprite's own
-# glass band through the plan uv (value 2 on uv_role); every other glass face keeps (-1, -1).
-GLASS_PLAN_UV = False
 # Faces of the wheel-well drums: `check_wheels` lets them (and the tyre and its hub) inside a tyre's volume, and
-# nothing else. Every tyre the builders made is recorded in `WHEELS` for the same check.
+# nothing else. Every tyre the builders made is recorded in `BODY.wheels` for the same check.
 well_layer = bm.faces.layers.int.new("wheel_well")
-WHEELS = []
 
 
 class forced_panel_uv(object):
@@ -882,26 +903,22 @@ class forced_panel_uv(object):
     tyres, so a plan or a band sample there was the rubber's colour, not the body's."""
 
     def __enter__(self):
-        global UV_FORCE_PANEL
-        self.previous = UV_FORCE_PANEL
-        UV_FORCE_PANEL = True
+        self.previous = BODY.uv_force_panel
+        BODY.uv_force_panel = True
 
     def __exit__(self, *exc):
-        global UV_FORCE_PANEL
-        UV_FORCE_PANEL = self.previous
+        BODY.uv_force_panel = self.previous
 
 
 class forced_plan_uv(object):
     """With this, every face added reads the sprite's plan art (uv_role 3) whatever its distance to the outline."""
 
     def __enter__(self):
-        global UV_FORCE_PLAN
-        self.previous = UV_FORCE_PLAN
-        UV_FORCE_PLAN = True
+        self.previous = BODY.uv_force_plan
+        BODY.uv_force_plan = True
 
     def __exit__(self, *exc):
-        global UV_FORCE_PLAN
-        UV_FORCE_PLAN = self.previous
+        BODY.uv_force_plan = self.previous
 
 
 for i, name in enumerate(MATERIALS):
@@ -948,7 +965,7 @@ def add_face(verts, material, outward, smooth=True):
     f = bm.faces.new(clean)
     f.material_index = material
     f.smooth = smooth
-    f[uv_role_layer] = 3 if UV_FORCE_PLAN else (1 if UV_FORCE_PANEL else (2 if GLASS_PLAN_UV else 0))
+    f[uv_role_layer] = 3 if BODY.uv_force_plan else (1 if BODY.uv_force_panel else (2 if BODY.glass_plan_uv else 0))
     f.normal_update()
     if f.normal.dot(to_blender(outward)) < 0.0:
         f.normal_flip()
@@ -978,6 +995,40 @@ def tri(p0, p1, p2, material, normal):
 
 def quad(p0, p1, p2, p3, material, normal):
     add_face([V(p0), V(p1), V(p2), V(p3)], material, Vector(normal), smooth=False)
+
+
+def add_welded_grid(grid_pts, mat_of, outward_of=None, smooth=True, sharp_perimeter=False):
+    """A grid of points grid_pts[r][c] = (x, y, z) built as one welded quad sheet: neighbouring faces share their
+    BMVert references (V(p) is called once per grid point), so the surface shades continuously and has no internal
+    boundary edges. Rows run along z decreasing and columns along x increasing so each face's cross product points
+    up/outward; `outward_of(r, c, mid)` can override the orientation. `mat_of` is a material index or a callable
+    (r, c, mid) -> index."""
+    if not grid_pts or len(grid_pts) < 2 or len(grid_pts[0]) < 2:
+        return []
+    rn, cn = len(grid_pts), len(grid_pts[0])
+    verts = [[V(p) for p in row] for row in grid_pts]
+    mat_fn = mat_of if callable(mat_of) else (lambda _r, _c, _m: mat_of)
+    faces = []
+    for r in range(rn - 1):
+        for c in range(cn - 1):
+            p00, p01 = grid_pts[r][c], grid_pts[r][c + 1]
+            p11, p10 = grid_pts[r + 1][c + 1], grid_pts[r + 1][c]
+            mid = ((p00[0] + p11[0]) * 0.5, (p00[1] + p11[1]) * 0.5, (p00[2] + p11[2]) * 0.5)
+            if outward_of is not None:
+                out = Vector(outward_of(r, c, mid))
+            else:
+                out = (Vector(p01) - Vector(p00)).cross(Vector(p10) - Vector(p00))
+            f = add_face([verts[r][c], verts[r][c + 1], verts[r + 1][c + 1], verts[r + 1][c]],
+                         mat_fn(r, c, mid), out, smooth=smooth)
+            if f is not None:
+                faces.append(f)
+    if sharp_perimeter and faces:
+        border_verts = set(verts[0] + verts[-1] + [row[0] for row in verts] + [row[-1] for row in verts])
+        for v in border_verts:
+            for e in v.link_edges:
+                if e.is_boundary or (e.verts[0] in border_verts and e.verts[1] in border_verts):
+                    e.smooth = False
+    return faces
 
 
 def tube(p0, p1, radius, material, sides=10, radius_end=None, cap=True):
@@ -1434,14 +1485,13 @@ def add_glass_panel(grid, material, out_hint, offset=0.0022, bevel=(True, True),
             along_row = verts[i][j + dj].co - corner
             along_col = verts[i + di][j].co - corner
             verts[i][j].co = corner + along_row * kGlassCorner + along_col * kGlassCorner
-    global GLASS_PLAN_UV
-    previous_plan_uv = GLASS_PLAN_UV
-    GLASS_PLAN_UV = plan_art
+    previous_plan_uv = BODY.glass_plan_uv
+    BODY.glass_plan_uv = plan_art
     for i in range(rows_n - 1):
         for j in range(cols_n - 1):
             mid = (nrm[i][j] + nrm[i][j + 1] + nrm[i + 1][j] + nrm[i + 1][j + 1]) * 0.25
             add_face([verts[i][j], verts[i][j + 1], verts[i + 1][j + 1], verts[i + 1][j]], material, mid)
-    GLASS_PLAN_UV = previous_plan_uv
+    BODY.glass_plan_uv = previous_plan_uv
 
 
 def add_flat_glass_pane(x0, x1, y0, y1, z, radius, material, outward=1.0):
@@ -1964,13 +2014,10 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
                     p0, p1 = sec[k][0], sec[k2][0]
                     mat = cap_material_of(rear, z, (p0[0] + p1[0]) * 0.5, (p0[1] + p1[1]) * 0.5)
                 add_face([centre, vs[k], vs[k2]], mat, outward, smooth=False)
-    LOFT_RINGS.append(used)
+    BODY.loft_rings.append(used)
     return used
 
 
-# The rings of every loft built so far in this run: `body_bottom_at` reads the lowest underside any of them left,
-# which is what the wheel-well drum has to stop at (turn 416).
-LOFT_RINGS = []
 
 
 def loft_bottom_at(used, z):
@@ -2116,7 +2163,7 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
     like a flat disc. Twelve sides keep the silhouette round at the scale the car is seen."""
     sign = 1.0 if x > 0 else -1.0
     hw = wheel_width * 0.5
-    WHEELS.append((x, radius, z, radius, hw))
+    BODY.wheels.append((x, radius, z, radius, hw))
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
     # (distance from axle centre along +outboard, radius factor): sidewall, shoulder, tread, shoulder, sidewall
@@ -2314,7 +2361,7 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
     # paint/trim, turn 416). Both cuts are made in angle space, on the circle itself: a clamped z pulled the lip
     # inside the tyre's circle (trim/tyre).
     def bottom_at(zz):
-        vals = [loft_bottom_at(r, zz) for r in LOFT_RINGS if r]
+        vals = [loft_bottom_at(r, zz) for r in BODY.loft_rings if r]
         return min(vals) if vals else None
 
     z_lo, z_hi = stations_z[0] + 0.002, stations_z[-1] - 0.002
@@ -2376,7 +2423,8 @@ def arch_liner(x, z, radius, width, sides=12, cap_inner=None, axle_y=None):
                 # point, and at the arch's lower arc (where the rounded bottom narrows to the sill) the drum's
                 # ring stood a millimetre or two outside the flank and its funnel facet cut the body's own
                 # faces beside the opening (paint/trim on the pickups, turn 446).
-                flank_x = BODY.wheel_flank(zz, yy)
+                _flank_bound = BODY.liner_flank if BODY.liner_flank is not None else BODY.wheel_flank
+                flank_x = _flank_bound(zz, yy)
                 # The arch lifts the next ring's bottom, twisting the loft's flank cells beside the hole: the
                 # cell's diagonal cuts inward of the smooth section by about the lift (a ring clamped to the
                 # smooth section 3 mm inside it still crossed that diagonal: car_paint/car_trim on the Box
@@ -2697,7 +2745,7 @@ def symmetrize_profile(profile):
 
 
 def add_contour_part_sym(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
-                         half_at_y=None, surface_x=None):
+                         half_at_y=None, surface_x=None, half_fn=None):
     """add_contour_part with the decoration made symmetric: a one-sided outline is added together with its mirror
     image, and one that crosses the centre line is pulled out to a symmetric width row by row — the part map
     measures pixels on a sprite lit from one side, so even an outline that straddles the centre line comes out
@@ -2709,12 +2757,14 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
         return
     if min(xs) >= 0.0 or max(xs) <= 0.0:
         add_contour_part(profile, y_centre, height, material, half_override=half_override, half_scale=half_scale,
-                         surface=surface, half_at_y=half_at_y, surface_x=surface_x)
+                         surface=surface, half_at_y=half_at_y, surface_x=surface_x, half_fn=half_fn)
         add_contour_part(mirror_profile(profile), y_centre, height, material, half_override=half_override,
-                         half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x)
+                         half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x,
+                         half_fn=half_fn)
         return
     add_contour_part(symmetrize_profile(profile), y_centre, height, material, half_override=half_override,
-                     half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x)
+                     half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x,
+                     half_fn=half_fn)
 
 
 # A measured "lamp" wider than this share of the body is not a lamp: the part map takes the sprite's brightest
@@ -3130,9 +3180,10 @@ def simplify_contour_rows(rows):
     return simplify_contour_rows(rows[:idx + 1])[:-1] + simplify_contour_rows(rows[idx:])
 
 
-def contour_rows(profile, half_override=None, half_scale=0.94):
+def contour_rows(profile, half_override=None, half_scale=0.94, half_fn=None):
     """The [z, x0, x1] rows a measured outline becomes in the model's own coordinates: a profile row's z fraction
-    along the body and its two x spans scaled to the half width there."""
+    along the body and its two x spans scaled to the half width there. `half_fn(z)` replaces the plan half width
+    on a body narrower than the sprite outline (the 1940s hull)."""
     rows_out = []
     for entry in profile or []:
         if len(entry) < 3:
@@ -3141,6 +3192,8 @@ def contour_rows(profile, half_override=None, half_scale=0.94):
         z = -length * 0.5 + clamp(zf, 0.0, 1.0) * length
         if half_override is not None:
             half = half_override
+        elif half_fn is not None:
+            half = max(0.018, half_fn(z) * half_scale)
         else:
             half = max(0.018, half_width_at(z) * TUB_NARROW * half_scale)
         x0 = clamp(xl, -1.0, 1.0) * half
@@ -3155,8 +3208,28 @@ def contour_rows(profile, half_override=None, half_scale=0.94):
     return simplify_contour_rows(rows_out)
 
 
+def densify_rows(rows, zs):
+    """`rows` [(z, x0, x1), ...] with a row interpolated at each z in `zs` between the outline's own rows. A part
+    resting on a surface that bends along z (the bullnose bonnet, a tail deck) needs its rows on the body's own
+    loft stations, or the straight chord between two outline rows cuts through the lid."""
+    rows = sorted(rows, key=lambda row: row[0])
+    if len(rows) < 2:
+        return rows
+    lo, hi = rows[0][0], rows[-1][0]
+    out = list(rows)
+    for z in sorted(set(zs)):
+        if not (lo + 1e-4 < z < hi - 1e-4) or any(abs(z - r[0]) < 1e-4 for r in rows):
+            continue
+        for a, b in zip(rows, rows[1:]):
+            if a[0] < z < b[0]:
+                t = (z - a[0]) / max(1e-9, b[0] - a[0])
+                out.append((z, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t))
+                break
+    return sorted(out, key=lambda row: row[0])
+
+
 def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
-                     half_at_y=None, surface_x=None):
+                     half_at_y=None, surface_x=None, half_fn=None):
     """A thin solid whose outline follows the sprite's own per-row pixel spans.
 
     `profile` holds [z_fraction, x_left, x_right] rows measured by tools/carparts.py (x is normalised to the body's
@@ -3170,10 +3243,12 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
     outline (top_scale of it), so a part measured in the plan — a rear louvre panel, a bonnet ornament — has its
     outline clamped to what the body is wide where it sits, instead of sticking out over the flanks like a wing.
     """
-    rows_out = contour_rows(profile, half_override, half_scale)
+    rows_out = contour_rows(profile, half_override, half_scale, half_fn=half_fn)
     if len(rows_out) < 2:
         return
     rows_out.sort(key=lambda row: row[0])
+    if surface_x is not None and BODY.deck_zs:
+        rows_out = densify_rows(rows_out, BODY.deck_zs)
     y_bot = y_centre - height * 0.5
     y_top = y_centre + height * 0.5
     ring = []
@@ -3181,8 +3256,8 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
         if surface_x is not None:
             # A lid that is not one crowned sheet (the narrow bonnet core of the 1940s front): each corner of the
             # row rests on the body's own top at its own x.
-            bot0 = surface_x(x0, z) + 0.0004
-            bot1 = surface_x(x1, z) + 0.0004
+            bot0 = surface_x(x0, z) + 0.0045
+            bot1 = surface_x(x1, z) + 0.0045
             row_bot, row_top = bot0, bot1
         elif surface is not None:
             # Rest on the lid instead of sinking a quarter of the height into it: the sunk bottom put the part's
@@ -3223,7 +3298,9 @@ def add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4):
     if len(rows) < 2:
         return
     rows.sort(key=lambda row: row[0])
-    lift = 0.0004
+    if BODY.deck_zs:
+        rows = densify_rows(rows, BODY.deck_zs)
+    lift = 0.0020
     top = raise_top + lift
     grid = []
     for z, x0, x1 in rows:
@@ -3428,7 +3505,9 @@ def add_measured_details(roof_height):
 
     rear_lamp_boxes = lamp_boxes(False)
     front_lamp_boxes = lamp_boxes(True)
-    ornament_half = lambda z: max(0.018, half_width_at(z) * TUB_NARROW * 0.94)  # noqa: E731
+    _deck_half = BODY.deck_half_at
+    ornament_half = ((lambda z: max(0.018, _deck_half(z) * 0.94)) if _deck_half is not None
+                     else (lambda z: max(0.018, half_width_at(z) * TUB_NARROW * 0.94)))  # noqa: E731
     added = 0
     for rec in details:
         if added >= 6:
@@ -3456,7 +3535,7 @@ def add_measured_details(roof_height):
                 # (z-fighting; 67 pairs in the fleet, turn 439).
                 twin = any(other is not rec and other.get("kind") == "ornament" and other.get("panel") == panel
                            and other.get("x", 0.0) < 0.0
-                           and abs(abs(other.get("x", 0.0)) - rec.get("x", 0.0)) < 0.05
+                           and abs(abs(other.get("x", 0.0)) - rec.get("x", 0.0)) < 0.12
                            and abs(other.get("z", 0.0) - rec.get("z", 0.0)) < 0.03
                            for other in details)
                 if twin:
@@ -3491,6 +3570,10 @@ def add_measured_details(roof_height):
             # The hypercar's tail is the sinking teardrop cone, not a flat boot: the measured boot ornament hung
             # in the air over the tail deck, which has already dropped several centimetres by those rows.
             continue
+        if panel == "trunk" and (spec.get("shape") or {}).get("body") == "fastback":
+            # The Zaton fastback's boot is the greenhouse shell itself, not the hull lid: a measured boot ornament
+            # resting on the hull lid (below the glasshouse deck) cut the deck it should sit on.
+            continue
         profile = rec.get("profile") or []
         if len(profile) < 2:
             continue
@@ -3518,14 +3601,14 @@ def add_measured_details(roof_height):
                 scale = 0.94
                 height = 0.014
             material = CHROME if rec.get("material") == "chrome" else LAMP
-            if panel == "hood" and BODY.deck_surface_x is not None and len(profile) >= 2:
-                # The narrow bonnet core of the 1940s front: a measured badge is laid across the core's crowned lid
-                # as a plate (the way the Meteor's engine cover is laid on its bonnet), not as a block resting on one
-                # height — that block's outer end stood over the step down to the fender shelf.
-                rows = contour_rows(symmetrize_profile(profile), None, scale)
-                if BODY.deck_bonnet_end is not None:
+            if panel in ("hood", "trunk") and BODY.deck_surface_x is not None and len(profile) >= 2:
+                # The narrow 1940s hull: a measured badge is laid across the hull's crowned lid as a plate that
+                # follows the lid across its width (add_deck_plate), not as a flat block whose end stood over the
+                # step down to the fender shelf and whose underside cut the crown.
+                rows = contour_rows(symmetrize_profile(profile), None, scale, half_fn=_deck_half)
+                if panel == "hood" and BODY.deck_bonnet_end is not None:
                     rows = [row for row in rows if row[0] <= BODY.deck_bonnet_end - 0.004]
-                core = BODY.bonnet_core_half
+                core = BODY.bonnet_core_half if panel == "hood" else None
                 if core is not None:
                     # The core is narrower than the tub's lid and starts behind the grille: a badge that reaches
                     # past the core's edge is drawn in to the core's own width and one that lies in front of the core
@@ -3551,7 +3634,8 @@ def add_measured_details(roof_height):
             surface = panel_surface if panel != "roof" else (lambda z, _t=roof_height: _t)
             add_contour_part_sym(profile, y + height * 0.25, height, material, half_scale=scale, surface=surface,
                                  half_at_y=panel_half if panel != "roof" else None,
-                                 surface_x=BODY.deck_surface_x if panel != "roof" else None)
+                                 surface_x=BODY.deck_surface_x if panel != "roof" else None,
+                                 half_fn=_deck_half)
             added += 1
         # A "vent" of the part map is a dark patch the top-down art draws on the bonnet or the roof. As geometry it
         # came out as an 8 mm black plate lying on the body, which in the 3D view read as a bar stuck to the paint
@@ -3566,7 +3650,7 @@ def add_measured_details(roof_height):
             colour = rec.get("colour") or (0.0, 0.0, 0.0)
             lum = 0.299 * float(colour[0]) + 0.587 * float(colour[1]) + 0.114 * float(colour[2])
             if lum >= 0.35 and abs(float(rec.get("x", 0.0))) < 0.10 and area >= max(6.0, body_px * 0.03):
-                rows = contour_rows(symmetrize_profile(profile), None, 0.94)
+                rows = contour_rows(symmetrize_profile(profile), None, 0.94, half_fn=_deck_half)
                 if BODY.deck_bonnet_end is not None:
                     rows = [row for row in rows if row[0] <= BODY.deck_bonnet_end - 0.004]
                 if len(rows) >= 2:
@@ -4802,6 +4886,12 @@ def build_threebox():
     # "Romero powinien mieć bardziej smukły tył"). It is the only place the body leaves the measured plan, so the
     # taper starts behind the rear arch and its height fall is the deck's own.
     tapered = shape == "tapered"
+    # The 1940s pontoon body (turn 568): a narrow central hull with a bullnose bonnet, separate lower fenders over
+    # both axles, running boards under the doors and no tail fins. The Romero's tapered tail and the A-Type/Z-Type
+    # fastback decks keep their own shapes on top of the same hull.
+    pontoon_body = shape in ("pontoon_40s", "fastback", "tapered")
+    if pontoon_body:
+        params = dict(params, fins=False, spear=False)
 
     height_frac = prof.get("height", params["height"])
     belt_frac = 0.60 if shape == "hypercar" else prof.get("belt", params["belt"])
@@ -4832,6 +4922,53 @@ def build_threebox():
         return belt * (0.86 + 0.14 * math.sin(math.pi * clamp(t, 0.0, 1.0)))
 
     z_first, z_last = stations_z[0], stations_z[stations_count - 1]
+
+    # The 1940s hull: a narrow central body that tapers to the bullnose bonnet, independent of the fenders that
+    # reach the sprite's full outline (hull_scale is the hull's share of that outline at z). The measured catwalk
+    # (`hood_shape` in the spec) sets how narrow the bonnet is at the front.
+    pontoon_front_z = None
+    pontoon_cowl_z = None
+    pontoon_tail_z = None
+    pontoon_bar_top = base + (belt - base) * 0.36
+    pontoon_nose_top = base + (belt - base) * 0.62
+    pontoon_fold_top = belt * 0.92
+
+    def hood_top_of_base(z):
+        """The bonnet's own top line (bullnose included) on the pontoon hull, or None behind the cowl."""
+        if not pontoon_body or z > pontoon_cowl_z:
+            return None
+        if z < pontoon_front_z:
+            v = clamp((z - z_first) / max(1e-5, pontoon_front_z - z_first), 0.0, 1.0)
+            return lerp(pontoon_nose_top, pontoon_fold_top, math.sqrt(max(0.0, 1.0 - (1.0 - v) ** 2)))
+        t = clamp((z - pontoon_front_z) / max(1e-5, pontoon_cowl_z - pontoon_front_z), 0.0, 1.0)
+        return lerp(pontoon_fold_top, belt * 0.98, t ** 0.9)
+
+    if pontoon_body:
+        _gs = spec.get("glass") or {}
+        _ws = _gs.get("windscreen")
+        _rw = _gs.get("rear_window")
+        pontoon_cowl_z = (z_first + float(_ws[0]) / float(art_h) * length) if _ws else z_front_window
+        pontoon_tail_z = (z_first + float(_rw[1]) / float(art_h) * length) if _rw else z_rear_window
+        pontoon_cowl_z = clamp(pontoon_cowl_z, z_first + length * 0.20, z_last - length * 0.28)
+        pontoon_tail_z = clamp(pontoon_tail_z, pontoon_cowl_z + length * 0.18, z_last - length * 0.04)
+        pontoon_front_z = z_first + length * 0.10
+        _hood = spec.get("hood_shape") or {}
+        _hf = float(_hood.get("half_front") or 0.0) if _hood.get("present") else 0.0
+        _nose_f = clamp(_hf, 0.34, 0.46) if _hf > 0.0 else 0.38
+        _cowl_f = 0.84
+        _tail_f = 0.76
+
+        def hull_scale(z):
+            if z <= pontoon_cowl_z:
+                t = clamp((z - z_first) / max(1e-5, pontoon_cowl_z - z_first), 0.0, 1.0)
+                return _nose_f + (_cowl_f - _nose_f) * (t ** 0.85)
+            if z >= pontoon_tail_z:
+                t = clamp((z - pontoon_tail_z) / max(1e-5, z_last - pontoon_tail_z), 0.0, 1.0)
+                return _cowl_f + (_tail_f - _cowl_f) * (t * t * (3.0 - 2.0 * t))
+            return _cowl_f
+    else:
+        def hull_scale(z):
+            return 1.0
 
     def tub_height(z):
         return tub_top((z - z_first) / (z_last - z_first))
@@ -4876,13 +5013,24 @@ def build_threebox():
         t = clamp((z - taper_z0) / max(1e-5, stations_z[stations_count - 1] - taper_z0), 0.0, 1.0)
         return 1.0 - 0.20 * t ** 1.8, 1.0 - 0.14 * t ** 2.0
 
+    def outer_half(z):
+        """The sprite's own half width at z (the pontoon fenders' outer wall reaches it)."""
+        return max(0.012, tail_plan_base(z) * tail_sink(z)[0] * tail_taper(z)[0])
+
     def tub_half(z):
-        return max(0.008, tail_plan_base(z) * tail_sink(z)[0] * tail_taper(z)[0])
+        return max(0.008, outer_half(z) * hull_scale(z))
 
     def tub_h(z):
+        pt = hood_top_of_base(z)
+        if pt is not None:
+            return pt
         return tub_height(z) * tail_sink(z)[1] * tail_taper(z)[1]
 
-    tub_zs = list(dense_z(top_of=tub_height))
+    def tub_top_for_stations(z):
+        pt = hood_top_of_base(z)
+        return pt if pt is not None else tub_height(z)
+
+    tub_zs = list(dense_z(top_of=tub_top_for_stations))
     if shape == "hypercar":
         tub_zs = sorted(set(tub_zs) | {lerp(tail_body0, spine_end, i / 10.0) for i in range(1, 10)})
     tub = [(z, tub_half(z), base, tub_h(z)) for z in tub_zs]
@@ -5937,7 +6085,8 @@ def build_threebox():
     # therefore its own narrow, crowned volume standing a couple of centimetres over the lid, and the fenders are two
     # rounded mudguards over the front wheels, flush with the plan's outline and proud of the tub's tumblehome
     # shoulder — the three volumes the user's sketch has (bonnet core, fenders, body).
-    fendered_front = not canopy and shape not in ("hypercar", "bubble") and (params["fins"] or shape == "fastback")
+    fendered_front = (not canopy and shape not in ("hypercar", "bubble", "pontoon_40s", "fastback", "tapered")
+                      and params["fins"])
     front_fender_back = None
     if fendered_front and stations_z[0] + length * 0.02 < windscreen_base:
         # The measured grille band lies on the bonnet's nose (a contour the art's own outline is cut to): the core
@@ -6049,6 +6198,121 @@ def build_threebox():
                           [(z_front_wheel, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
                           offset_x=side * (reach - half_w), section_of=fender_section)
 
+    if pontoon_body:
+        # The 1940s pontoon body (turn 568): the hull above is narrowed, and the fenders are welded open shells
+        # reaching the sprite's full outline over both axles — lower than the bonnet ridge (0.72-0.78 of belt),
+        # with the arch lip as the outer skirt's own bottom line — joined under the doors by running boards.
+        BODY.deck_surface = tub_h
+        BODY.deck_top_at = tub_mesh_lid_y
+        BODY.deck_surface_x = (lambda x, z: tub_mesh_lid_y(x, z))
+        BODY.deck_half_at = (lambda z: tub_half(z) * 0.86)
+        BODY.deck_zs = [r[0] for r in (tub_used or ())]
+        BODY.liner_flank = (lambda z, y, outer=False: tub_flank(z, y, outer))
+        BODY.bonnet_core_half = (lambda z: tub_half(z) if z <= windscreen_base else 0.02)
+        BODY.bonnet_core_z0 = stations_z[0] + length * 0.018
+        if BODY.deck_bonnet_end is None or windscreen_base < BODY.deck_bonnet_end:
+            BODY.deck_bonnet_end = windscreen_base
+        _side_doors = [sp for sp in DOORS if sp.get("side") and not sp.get("rear")]
+        _door_lo = min((sp["z0"] for sp in _side_doors), default=z_front_wheel + length * 0.14)
+        _door_hi = max((sp["z1"] for sp in _side_doors), default=z_rear_wheel - length * 0.14)
+        _arch_r = wheel_radius * ARCH_RADIUS
+        _pad = max(0.022, length * 0.022)
+        # The fenders sweep the full length of the body's ends: from the nose back over the front wheel to the
+        # door line, and from behind the doors over the rear wheel to the tail, so the silhouette at every station
+        # is the fender's full outline (and a car whose axle sits far back still has its long front wing).
+        _front_span = (stations_z[0] + length * 0.006,
+                       z_front_wheel + _arch_r + min(_pad, length * 0.03))
+        _rear_span = (max(z_rear_wheel - _arch_r - _pad, z_front_wheel + _arch_r + _pad + length * 0.05),
+                      stations_z[-1] - length * 0.006)
+
+        def pontoon_fender(side, axle_z, z0, z1, front):
+            if z1 - z0 < 0.02:
+                return
+            zs = [z0, z1] + [lerp(z0, z1, i / 7.0) for i in range(1, 7)]
+            zs += [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]
+            for ang in (-80, -62, -44, -26, 0, 26, 44, 62, 80):
+                za = axle_z + _arch_r * math.sin(math.radians(ang))
+                if z0 + 0.001 < za < z1 - 0.001:
+                    zs.append(za)
+            zs = sorted(set(round(z, 5) for z in zs), reverse=True)
+            crown = max(0.006, (belt - base) * 0.045)
+            max_span = max(axle_z - z0, z1 - axle_z, 0.04)
+            rows = []
+            for z in zs:
+                bonnet = hood_top_of_base(z)
+                h_top = bonnet if bonnet is not None else tub_h(z)
+                ridge_frac = 0.76 if bonnet is None else (0.75 if not front else 0.72)
+                along = clamp(abs(z - axle_z) / max_span, 0.0, 1.0)
+                fade = max(0.0, math.cos(along * math.pi * 0.5)) ** 0.55
+                y_top = base + (belt - base) * (ridge_frac - 0.16 + 0.16 * fade)
+                # The fender ridge always sits below the bonnet's own top line (20-25 % lower).
+                y_top = min(y_top, base + max(0.0, h_top - base) * 0.80)
+                y_in = base + max(0.0, h_top - base) * 0.58
+                y_in = min(y_in, y_top - 0.008)
+                if abs(z - axle_z) < _arch_r:
+                    arch_y = wheel_radius + math.sqrt(max(0.0, _arch_r * _arch_r - (z - axle_z) ** 2))
+                else:
+                    arch_y = 0.0
+                if arch_y > 0.0:
+                    # The shell's inner edge must not dip into the wheel opening either: it starts on the hull at
+                    # the arch circle's own height over the tyre.
+                    y_in = min(y_top - 0.006, max(y_in, arch_y + 0.0018))
+                y_skirt = max(base + 0.008, wheel_radius * 1.02)
+                y_bot = min(y_top - 0.006, max(y_skirt, arch_y + 0.0015))
+                x_in = max(0.01, max(tub_flank(z, y_in), tub_flank_plain(z, y_in)) + 0.0085)
+                x_out = max(x_in + 0.018, outer_half(z) * 0.985)
+                dx = x_out - x_in
+                cols = [
+                    (x_in, y_in),
+                    (x_in + dx * 0.30, min(y_top + crown * 0.45, y_top + (y_top - y_in) * 0.55)),
+                    (x_in + dx * 0.62, y_top + crown),
+                    (x_in + dx * 0.86, y_top - crown * 0.25),
+                    (x_out, y_bot),
+                ]
+                pts = [(side * cx, cy, z) for cx, cy in cols]
+                pts.sort(key=lambda item: item[0])
+                rows.append(pts)
+            with forced_panel_uv():
+                add_welded_grid(rows, PAINT, smooth=True)
+
+        if stations_z[0] + length * 0.02 < windscreen_base:
+            for side in (-1.0, 1.0):
+                pontoon_fender(side, z_front_wheel, _front_span[0], _front_span[1], True)
+                pontoon_fender(side, z_rear_wheel, _rear_span[0], _rear_span[1], False)
+
+            # Running boards: a flat welded shelf in TRIM between the fenders, under the doors.
+            rb_z0 = _front_span[1] + 0.004
+            rb_z1 = _rear_span[0] - 0.004
+            if rb_z1 - rb_z0 > 0.03:
+                y_board = base + (belt - base) * 0.085
+                board_t = max(0.007, (belt - base) * 0.038)
+                rb_zs = sorted(set([lerp(rb_z0, rb_z1, i / 5.0) for i in range(6)] +
+                                   [sp["z0"] for sp in _side_doors if rb_z0 < sp["z0"] < rb_z1] +
+                                   [sp["z1"] for sp in _side_doors if rb_z0 < sp["z1"] < rb_z1] +
+                                   [r[0] for r in (tub_used or ()) if rb_z0 + 1e-4 < r[0] < rb_z1 - 1e-4]),
+                              reverse=True)
+                for side in (-1.0, 1.0):
+                    rows = []
+                    for z in rb_zs:
+                        x_in = max(0.01, max(tub_flank(z, y_board), tub_flank_plain(z, y_board)) + 0.0045)
+                        x_out = max(x_in + 0.02, outer_half(z) * 0.965)
+                        pts = [(side * x_in, y_board, z), (side * x_out, y_board, z),
+                               (side * x_out, y_board - board_t, z)]
+                        pts.sort(key=lambda item: item[0])
+                        rows.append(pts)
+                    add_welded_grid(rows, TRIM, smooth=False)
+
+            _tub_flank_base = tub_flank
+
+            def pontoon_wheel_flank(z, y, outer=False):
+                bx = _tub_flank_base(z, y, outer)
+                if (_front_span[0] - 0.002 <= z <= _front_span[1] + 0.002
+                        or _rear_span[0] - 0.002 <= z <= _rear_span[1] + 0.002):
+                    return max(bx, outer_half(z) * 0.965)
+                return bx
+
+            BODY.wheel_flank = pontoon_wheel_flank
+
     # Down on the flank: at the belt the nose has already rounded inwards, and a lamp set at the top of the curve
     # hangs in the air beside the corner.
     lamp_y = belt - (belt - base) * 0.38
@@ -6065,6 +6329,30 @@ def build_threebox():
             for side in (-1.0, 1.0):
                 lid_patch(0.46, 0.84, spine_end - length * 0.090, spine_end - length * 0.022,
                           side, LAMP_REAR, raise_top=0.005, depth=0.010, rows=8)
+    if pontoon_body:
+        # The 1940s lamps sit in the fenders' own front and rear faces, not on the narrow hull's nose and tail.
+        def front_lamp():
+            _lw = clamp(width * 0.070, 0.022, 0.042)
+            _lh = max(0.018, width * 0.048)
+            _fz = _front_span[0] - 0.0004
+            _bhalf, _by, _bh, _bm, _brec = bumper_params(0)
+            _bar_top = _by + _bh * 0.5
+            _ly = max(base + (belt - base) * 0.46, _bar_top + _lh * 0.5 + 0.004)
+            for _side in (-1.0, 1.0):
+                _lx = _side * max(0.020, outer_half(_front_span[0] + length * 0.03) * 0.88)
+                lamp_dome((_lx, _ly, _fz), _lw, _lh, 0.016, LAMP, face=-1.0)
+
+        def tail_lamp():
+            _lw = clamp(width * 0.055, 0.018, 0.034)
+            _lh = max(0.020, width * 0.050)
+            _rz = _rear_span[1] + 0.0004
+            _bhalf, _by, _bh, _bm, _brec = bumper_params(1)
+            _bar_top = _by + _bh * 0.5
+            _ly = max(base + (belt - base) * 0.40, _bar_top + _lh * 0.5 + 0.004)
+            for _side in (-1.0, 1.0):
+                _lx = _side * max(0.018, outer_half(_rear_span[1] - length * 0.03) * 0.88)
+                lamp_dome((_lx, _ly, _rz), _lw, _lh, 0.014, LAMP_REAR, face=1.0)
+
     def bumper_params(end):
         station = 0 if end == 0 else stations_count - 1
         half = max(0.02, smoothed[station] * TUB_NARROW * 0.99 * tail_taper(stations_z[station])[0])
@@ -6091,6 +6379,9 @@ def build_threebox():
     slab_half = 0.0
     if shape == "hypercar":
         nose_obstacle = 0.0
+    elif pontoon_body:
+        # The pontoon hull's nose is narrow: the lamps stand clear of the vertical grille at the hull's front.
+        nose_obstacle = max(0.014, tub_half(stations_z[0] + 1e-4) * 0.68, width * 0.09)
     elif fastback:
         nose_obstacle = max(width * 0.17 * 0.5, width * 0.23 + 0.008)
     else:
@@ -6135,7 +6426,7 @@ def build_threebox():
         # (parts.grille, the dark/chrome band the top-down art draws across the nose) sits on the bonnet's front lip.
         grec = PART_INFO.get("grille") or {}
         # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
-        if len(grec.get("profile") or []) >= 2 and not fastback:
+        if len(grec.get("profile") or []) >= 2 and not fastback and not pontoon_body:
             # The band is the art's own dark row across the bonnet's front lip, and the plan uv already paints it
             # there. Built as a slab the height was 3.5-10 cm (the dark band's own depth along the car): the Wellard
             # and the Shark carried a 7 cm cube, the Wreck 0 a 10 cm one, standing on the bonnet (user, turn 544:
@@ -6149,7 +6440,7 @@ def build_threebox():
                 add_contour_part_sym(gprof, base + (belt - base) * 0.42, gh, gm,
                                      half_override=end_half_front * 0.95,
                                      surface=BODY.deck_surface or tub_height, surface_x=BODY.deck_surface_x)
-        elif not fastback:
+        elif not fastback and not pontoon_body:
             # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
             # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
             # Spritzer and every chrome-bar three-box car without a measured grille, turn 442).
@@ -6199,7 +6490,7 @@ def build_threebox():
         for side in (-1.0, 1.0):
             tube((side * ex_half * 0.42, ex_y, diff_z1 + 0.002), (side * ex_half * 0.42, ex_y, tail_z + 0.004),
                  ex_r, CHROME, sides=6)
-    if fastback:
+    if fastback and not pontoon_body:
         # The Zaton nose: a tall, narrow chrome grille standing proud of the bonnet between the headlamps, and a pair
         # of vertical bumper guards. It is what reads as "1940s saloon" at the game's scale, where a grille is three
         # pixels of the sprite.
@@ -6229,6 +6520,29 @@ def build_threebox():
             # bar's D-section (turn 398).
             box((side * width * 0.23, base + (belt - base) * 0.34, -(length * 0.5 + 0.028 * 0.62 + 0.011)),
                 (0.016, (belt - base) * 0.62, 0.014), CHROME)
+
+    if pontoon_body:
+        # The 1940s vertical grille: a tall, narrow chrome frame on the bullnose's front face, from the bumper
+        # bar's top up to the bonnet's folded front lip, with a dark recess and three upright chrome ribs.
+        fbar = bumper_bars.get(-1.0)
+        fbar_top = (fbar[0] + fbar[1] * 0.5) if fbar else (base + (belt - base) * 0.34)
+        nose_half = max(0.012, tub_half(stations_z[0] + 1e-4))
+        gw = clamp(width * 0.10, 0.016, max(0.016, nose_half * 0.62))
+        zface = -(length * 0.5)
+        gtop = max(fbar_top + 0.022, tub_h(stations_z[0] + length * 0.0015) - 0.002)
+        gbot = fbar_top + 0.002
+        gh = max(0.014, gtop - gbot)
+        gy = (gtop + gbot) * 0.5
+        # Stacked in front of the nose cap with thin gaps: each layer's back face sits in front of the previous
+        # layer's front face, so no box's triangles cut through another's (audit --intersect).
+        _g = 0.0008
+        _z1 = zface - _g
+        box((0.0, gy, _z1 - 0.004), (gw * 2.0, gh, 0.008), CHROME)
+        _z2 = _z1 - 0.008 - _g
+        box((0.0, gy, _z2 - 0.002), (gw * 1.66, gh * 0.84, 0.004), TRIM)
+        _z3 = _z2 - 0.004 - _g
+        for _bar in (-0.55, 0.0, 0.55):
+            box((_bar * gw, gy, _z3 - 0.002), (max(0.0035, gw * 0.22), gh * 0.84, 0.004), CHROME)
 
     # Fins, chrome spear, belt strip, door handles, mirrors.
     if params["fins"]:
@@ -6355,6 +6669,10 @@ def build_threebox():
     # than 2.2 mm: the twisted cone cells at its tail stood 2 mm outside the bilinear wall the pane is laid on, and
     # the sheet cut the paint under it, turn 466), so a plaque over that glass starts on top of it.
     mirror_ground = (CANOPY_GLASS_OFFSET + 0.0014 if teardrop else (0.0036 if mir_over_glass else 0.0002))
+    if pontoon_body:
+        # The narrow hull's cabin wall stands on a tighter rounded shoulder: 2.8 mm clear of it keeps the plaque's
+        # skirt off the shoulder faces (car_paint/car_trim on the Taxi Xpress, turn 568).
+        mirror_ground = max(mirror_ground, 0.0028)
     mirror_proud = max(0.006, mirror_ground + 0.0025)
     for side in (-1.0, 1.0):
         # A plaque on the cabin's own wall (a box pushed into it cut the wall faces, turn 405).
@@ -6365,11 +6683,14 @@ def build_threebox():
     rocker_z0 = max(stations_z[0] + length * 0.04, z_front_wheel + arch_radius + 0.012)
     rocker_z1 = min(stations_z[-1] - length * 0.04, z_rear_wheel - arch_radius - 0.012)
     # At the sill, not part-way up the flank: a strip a fifth of the body's height up ran as a bar across the doors.
-    add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
-                     max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom,
-                     zs=[r[0] for r in (tub_used or ())])
-    add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
-    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top, skip_front=fendered_front)
+    if not pontoon_body:
+        add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
+                         max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom,
+                         zs=[r[0] for r in (tub_used or ())])
+        add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
+    if not pontoon_body:
+        add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top,
+                         skip_front=fendered_front)
     if shape != "hypercar":
         # The number plate on the tail face: the one-box, cab and tractor bodies all carry one, and the three-box
         # tail used to have none of its own (its cream bar was the generic lamp box).
@@ -6382,7 +6703,7 @@ def build_threebox():
     # twists its diagonal inwards, and a gap line read off the diagonal stood inside the paint there (the rear door
     # edge over the rear arch of the Dementia Limousine, car_paint/car_trim, turn 507).
     add_door_seams(lambda z, y: tub_flank(z, y, outer=True), base + (belt - base) * 0.24, belt - (belt - base) * 0.04,
-                   top=tub_wall_top, bottom=tub_wall_bottom)
+                   top=tub_wall_top, bottom=tub_wall_bottom, offset=0.0055 if pontoon_body else 0.0030)
     add_flank_details(tub_flank, belt - (belt - base) * 0.30)
     if not (bubble or teardrop):
         add_wipers([(0.0, belt + (cabin_top - belt) * rake(0.06), windscreen_base),
@@ -6393,7 +6714,7 @@ def build_threebox():
     if style in ("taxi", "police", "wagon") or kind == "limo":
         add_aerial(roof_back - length * 0.03, cabin_top, -cabin_width * 0.62)
 
-    add_wheels(half_fn=tub_half if shape == "hypercar" else None)
+    add_wheels(half_fn=tub_half if shape == "hypercar" else None, with_liner=not pontoon_body)
     # The roof's own stations stand up to `roof_arc` of the cabin's rise above `cabin_top` (the crowned roof arc
     # built in the greenhouse loop), so a fitting laid at `cabin_top` had its base inside the crown (car_paint/
     # car_trim on the Cop Car's lightbar and the taxis' roof lights, turn 461). The dome shapes (hypercar, bubble)
@@ -8415,7 +8736,7 @@ def check_wheels():
     to the wheel itself and are skipped. Returns [(tyre, points, worst)] with the worst penetration in model units;
     `REG2_3D_WHEELDBG=1` prints the per-tyre numbers."""
     report = []
-    for (wx, wy, wz, wr, ww) in WHEELS:
+    for (wx, wy, wz, wr, ww) in BODY.wheels:
         worst = 0.0
         count = 0
         for face in bm.faces:
@@ -8598,7 +8919,11 @@ def bake_plan_uv():
         # the widest point, and reading the plan there stamped the sprite's dark edge on the shoulder as blue zigzags
         # (the van's A pillar and rear corner). The same goes for a face near either end of the body in z: the plan's
         # first and last rows are the sprite's bumper ring, and an up-facing face there takes the end band instead.
-        near_edge = 0.5 * width - abs(cx) <= band_x + 0.5 * cell_x
+        # The silhouette's own half width at this z, not the box's full width: a narrow nose or tail (a 1940s bonnet
+        # or a tapered boot) has abs(cx) far inside 0.5 * width, and the old test read those faces as interior and
+        # sampled the plan's black outline ring / transparent corner instead of the flank panel.
+        local_half = max(0.02, raw_half_width_at(cz))
+        near_edge = local_half - abs(cx) <= band_x + 0.5 * cell_x
         front_side = cz < 0.0
         band_z = (end_front_z if front_side else end_rear_z) + 0.5 * cell_z
         near_end = 0.5 * length - abs(cz) <= band_z

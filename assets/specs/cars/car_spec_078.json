@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.375,
+  "half_cowl": 0.4
+ },
  "sprite": 71,
  "size_px": [
   24,
@@ -652,7 +657,7 @@
   "ratio": 0.409,
   "band_px": 9,
   "end_rear_px": 5,
-  "end_front_px": 6
+  "end_front_px": 3
  },
  "profile": {
   "height": 0.84,

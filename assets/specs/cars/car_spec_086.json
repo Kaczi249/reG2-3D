@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.675,
+  "half_cowl": 0.558
+ },
  "sprite": 26,
  "size_px": [
   38,
@@ -352,12 +357,12 @@
     "row0": 39,
     "row1": 178,
     "fraction": 0.7,
-    "half": 0.2938,
-    "half_start": 0.2958,
-    "half_mid": 0.2965,
+    "half": 0.2934,
+    "half_start": 0.2946,
+    "half_mid": 0.2962,
     "half_end": 0.2829,
     "half_max": 0.2969,
-    "taper": -0.044
+    "taper": -0.04
    },
    {
     "name": "rear_window",
@@ -411,8 +416,8 @@
    200
   ],
   "classes": {
-   "body": 174,
-   "hood": 941,
+   "body": 256,
+   "hood": 854,
    "roof": 4595,
    "trunk": 9,
    "glass": 195,
@@ -425,16 +430,16 @@
    "bumper_rear": 434,
    "detail": 203,
    "trim": 449,
-   "tyre": 1513
+   "tyre": 1518
   },
   "panels": {
    "hood": {
     "z0": 0.04,
     "z1": 0.146,
     "x": 0.013,
-    "width": 0.597,
-    "width_max": 0.724,
-    "area": 941
+    "width": 0.529,
+    "width_max": 0.697,
+    "area": 854
    },
    "roof": {
     "z0": 0.196,

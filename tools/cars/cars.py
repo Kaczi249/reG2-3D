@@ -100,7 +100,7 @@ def main():
         art, width_px, height_px = art_box(sprite)
         # A declared body shape (tools/cars/vehicle_types.py: BODY_SHAPES) is measured with the art trusted over
         # the table's window offsets, which do not always agree with what the sprite draws.
-        parts = spritescan.SpriteParts(art, info, 1.0, trust_art=bool(vehicle_types.body_shape(number)))
+        parts = spritescan.SpriteParts(art, info, 1.0, trust_art=vehicle_types.shape_trusts_art(number))
         # The sprite's own canvas and the rectangle its art sits in: the plan uv maps the model's top surfaces
         # to those pixels, and the renderer binds the sprite itself as the texture there.
         art_rect = sprite.split()[3].getbbox() or (0, 0, sprite.width, sprite.height)
@@ -126,6 +126,10 @@ def main():
             "style": style,
             "shape": {"body": vehicle_types.body_shape(number),
                       "doors": vehicle_types.door_swing(number)},
+            # The measured narrow-bonnet groove of the 1940s front (spritescan.SpriteParts.hood_catwalk): whether the
+            # art draws a dark shut line between a narrow bonnet and the fenders, and the half-width fraction it
+            # sits at near the front of the bonnet and at the cowl. The builder uses it for the pontoon hull.
+            "hood_shape": parts.hood_catwalk(),
             "sprite": info["sprite"],
             "size_px": [info["w"], info["h"]],
             "art_px": [parts.width, parts.height],

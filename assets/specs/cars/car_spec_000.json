@@ -7,6 +7,11 @@
   "body": "tapered",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.655,
+  "half_cowl": 0.55
+ },
  "sprite": 0,
  "size_px": [
   32,
@@ -434,10 +439,10 @@
    128
   ],
   "classes": {
-   "body": 149,
-   "hood": 1979,
+   "body": 1658,
+   "hood": 1009,
    "roof": 1646,
-   "trunk": 704,
+   "trunk": 165,
    "glass": 429,
    "door_left": 961,
    "door_right": 998,
@@ -452,11 +457,11 @@
   "panels": {
    "hood": {
     "z0": 0.016,
-    "z1": 0.323,
-    "x": 0.014,
-    "width": 0.828,
-    "width_max": 0.985,
-    "area": 1979
+    "z1": 0.315,
+    "x": -0.145,
+    "width": 0.513,
+    "width_max": 0.588,
+    "area": 1009
    },
    "roof": {
     "z0": 0.354,
@@ -468,11 +473,11 @@
    },
    "trunk": {
     "z0": 0.858,
-    "z1": 0.984,
+    "z1": 0.89,
     "x": 0.0,
-    "width": 0.843,
-    "width_max": 0.853,
-    "area": 704
+    "width": 0.588,
+    "width_max": 0.588,
+    "area": 165
    },
    "glass": {
     "z0": 0.299,

@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.514,
+  "half_cowl": 0.436
+ },
  "sprite": 6,
  "size_px": [
   42,
@@ -103,7 +108,7 @@
   ],
   [
    16,
-   0.3203125
+   0.3125
   ],
   [
    17,
@@ -303,12 +308,12 @@
     "row0": 0,
     "row1": 55,
     "fraction": 0.2188,
-    "half": 0.3055,
+    "half": 0.3047,
     "half_start": 0.2543,
     "half_mid": 0.3166,
-    "half_end": 0.3246,
+    "half_end": 0.321,
     "half_max": 0.3281,
-    "taper": 0.23
+    "taper": 0.219
    },
    {
     "name": "windscreen",
@@ -327,12 +332,12 @@
     "row0": 64,
     "row1": 189,
     "fraction": 0.4922,
-    "half": 0.2995,
+    "half": 0.2991,
     "half_start": 0.2894,
     "half_mid": 0.2835,
-    "half_end": 0.325,
+    "half_end": 0.3231,
     "half_max": 0.3281,
-    "taper": 0.119
+    "taper": 0.113
    },
    {
     "name": "rear_window",
@@ -386,18 +391,18 @@
    256
   ],
   "classes": {
-   "body": 297,
-   "hood": 2095,
+   "body": 2265,
+   "hood": 1354,
    "roof": 3400,
-   "trunk": 2101,
+   "trunk": 866,
    "glass": 371,
    "door_left": 1583,
    "door_right": 1557,
    "lamp_front": 287,
-   "lamp_rear": 214,
+   "lamp_rear": 217,
    "bumper_front": 701,
    "bumper_rear": 556,
-   "detail": 1801,
+   "detail": 1806,
    "trim": 2323,
    "tyre": 1608,
    "rim": 2
@@ -406,10 +411,10 @@
    "hood": {
     "z0": 0.008,
     "z1": 0.216,
-    "x": 0.0,
-    "width": 0.751,
-    "width_max": 0.881,
-    "area": 2095
+    "x": 0.025,
+    "width": 0.465,
+    "width_max": 0.595,
+    "area": 1354
    },
    "roof": {
     "z0": 0.251,
@@ -422,10 +427,10 @@
    "trunk": {
     "z0": 0.78,
     "z1": 0.992,
-    "x": 0.0,
-    "width": 0.741,
-    "width_max": 0.81,
-    "area": 2101
+    "x": -0.062,
+    "width": 0.444,
+    "width_max": 0.726,
+    "area": 866
    },
    "glass": {
     "z0": 0.208,
@@ -990,16 +995,16 @@
    {
     "kind": "ornament",
     "panel": "trunk",
-    "x": 0.0,
+    "x": 0.012,
     "z": 0.902,
-    "w": 0.238,
+    "w": 0.25,
     "h": 0.051,
-    "area": 222,
+    "area": 227,
     "material": "chrome",
     "colour": [
-     0.804,
-     0.741,
-     0.714
+     0.803,
+     0.739,
+     0.711
     ],
     "profile": [
      [
@@ -1020,12 +1025,12 @@
      [
       0.894,
       -0.21,
-      0.185
+      0.259
      ],
      [
       0.898,
       -0.21,
-      0.185
+      0.235
      ],
      [
       0.906,

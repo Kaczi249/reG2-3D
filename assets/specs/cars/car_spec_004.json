@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.595,
+  "half_cowl": 0.605
+ },
  "sprite": 4,
  "size_px": [
   40,
@@ -95,7 +100,7 @@
   ],
   [
    14,
-   0.3046875
+   0.296875
   ],
   [
    15,
@@ -103,11 +108,11 @@
   ],
   [
    16,
-   0.3046875
+   0.296875
   ],
   [
    17,
-   0.3046875
+   0.296875
   ],
   [
    18,
@@ -115,7 +120,7 @@
   ],
   [
    19,
-   0.3046875
+   0.296875
   ],
   [
    20,
@@ -135,7 +140,7 @@
   ],
   [
    24,
-   0.3046875
+   0.296875
   ]
  ],
  "wheels": [
@@ -379,12 +384,12 @@
     "row0": 30,
     "row1": 141,
     "fraction": 0.7089,
-    "half": 0.3068,
+    "half": 0.3044,
     "half_start": 0.3125,
-    "half_mid": 0.3015,
-    "half_end": 0.3089,
+    "half_mid": 0.299,
+    "half_end": 0.3054,
     "half_max": 0.3125,
-    "taper": -0.012
+    "taper": -0.023
    },
    {
     "name": "rear_window",
@@ -403,12 +408,12 @@
     "row0": 150,
     "row1": 157,
     "fraction": 0.0506,
-    "half": 0.3047,
+    "half": 0.2969,
     "half_start": 0.3125,
-    "half_mid": 0.3047,
-    "half_end": 0.2969,
+    "half_mid": 0.2969,
+    "half_end": 0.2812,
     "half_max": 0.3125,
-    "taper": -0.051
+    "taper": -0.105
    }
   ],
   "y_first": 0,
@@ -417,7 +422,7 @@
   "half_max": 0.3125,
   "corner": {
    "front": 0.0253,
-   "rear": 0.0
+   "rear": 0.0127
   },
   "axles": [
    0.1076,
@@ -438,8 +443,8 @@
    158
   ],
   "classes": {
-   "body": 206,
-   "hood": 529,
+   "body": 474,
+   "hood": 22,
    "roof": 4170,
    "trunk": 6,
    "door_left": 2269,
@@ -450,18 +455,18 @@
    "bumper_rear": 605,
    "grille": 37,
    "detail": 197,
-   "trim": 68,
+   "trim": 307,
    "tyre": 1578,
    "rim": 4
   },
   "panels": {
    "hood": {
-    "z0": 0.013,
+    "z0": 0.127,
     "z1": 0.14,
-    "x": 0.0,
-    "width": 0.547,
-    "width_max": 0.825,
-    "area": 529
+    "x": -0.111,
+    "width": 0.104,
+    "width_max": 0.125,
+    "area": 22
    },
    "roof": {
     "z0": 0.185,
@@ -1007,10 +1012,10 @@
   "material_confidence": 0.921
  },
  "rim": {
-  "depth_px": 16.0,
+  "depth_px": 15.0,
   "half_px": 40.0,
-  "ratio": 0.4,
-  "band_px": 16,
+  "ratio": 0.375,
+  "band_px": 15,
   "end_rear_px": 23,
   "end_front_px": 11
  },

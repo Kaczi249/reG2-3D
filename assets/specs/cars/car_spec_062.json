@@ -4,8 +4,13 @@
  "type": "sports",
  "style": "muscle",
  "shape": {
-  "body": "",
+  "body": "finned_50s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.545,
+  "half_cowl": 0.625
  },
  "sprite": 56,
  "size_px": [
@@ -422,9 +427,10 @@
    128
   ],
   "classes": {
-   "hood": 2116,
+   "body": 1606,
+   "hood": 1079,
    "roof": 1044,
-   "trunk": 873,
+   "trunk": 304,
    "glass": 743,
    "side_glass": 39,
    "door_left": 571,
@@ -440,12 +446,12 @@
   },
   "panels": {
    "hood": {
-    "z0": 0.016,
+    "z0": 0.071,
     "z1": 0.354,
-    "x": -0.033,
-    "width": 0.866,
-    "width_max": 0.95,
-    "area": 2116
+    "x": 0.0,
+    "width": 0.586,
+    "width_max": 0.6,
+    "area": 1079
    },
    "roof": {
     "z0": 0.465,
@@ -459,9 +465,9 @@
     "z0": 0.843,
     "z1": 0.984,
     "x": 0.0,
-    "width": 0.784,
-    "width_max": 0.833,
-    "area": 873
+    "width": 0.622,
+    "width_max": 0.733,
+    "area": 304
    },
    "glass": {
     "z0": 0.354,

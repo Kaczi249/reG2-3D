@@ -4,8 +4,13 @@
  "type": "sports",
  "style": "coupe",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": "up"
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.415,
+  "half_cowl": 0.34
  },
  "sprite": 30,
  "size_px": [
@@ -401,10 +406,10 @@
    128
   ],
   "classes": {
-   "body": 62,
-   "hood": 2464,
+   "body": 1168,
+   "hood": 1900,
    "roof": 1155,
-   "trunk": 812,
+   "trunk": 270,
    "glass": 480,
    "door_left": 623,
    "door_right": 577,
@@ -422,10 +427,10 @@
    "hood": {
     "z0": 0.016,
     "z1": 0.386,
-    "x": 0.0,
-    "width": 0.847,
-    "width_max": 1.0,
-    "area": 2464
+    "x": 0.015,
+    "width": 0.663,
+    "width_max": 0.953,
+    "area": 1900
    },
    "roof": {
     "z0": 0.441,
@@ -437,11 +442,11 @@
    },
    "trunk": {
     "z0": 0.819,
-    "z1": 0.976,
+    "z1": 0.89,
     "x": 0.0,
-    "width": 0.711,
-    "width_max": 0.938,
-    "area": 812
+    "width": 0.556,
+    "width_max": 0.562,
+    "area": 270
    },
    "glass": {
     "z0": 0.378,

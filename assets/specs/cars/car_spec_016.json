@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.5,
+  "half_cowl": 0.675
+ },
  "sprite": 14,
  "size_px": [
   32,
@@ -402,10 +407,10 @@
    112
   ],
   "classes": {
-   "body": 107,
-   "hood": 871,
+   "body": 641,
+   "hood": 779,
    "roof": 2053,
-   "trunk": 444,
+   "trunk": 2,
    "glass": 33,
    "door_left": 802,
    "door_right": 807,
@@ -423,9 +428,9 @@
     "z0": 0.018,
     "z1": 0.216,
     "x": 0.0,
-    "width": 0.668,
+    "width": 0.606,
     "width_max": 0.875,
-    "area": 871
+    "area": 779
    },
    "roof": {
     "z0": 0.225,
@@ -436,12 +441,12 @@
     "area": 2053
    },
    "trunk": {
-    "z0": 0.892,
+    "z0": 0.982,
     "z1": 0.982,
-    "x": 0.016,
-    "width": 0.71,
-    "width_max": 0.922,
-    "area": 444
+    "x": -0.189,
+    "width": 0.031,
+    "width_max": 0.031,
+    "area": 2
    },
    "glass": {
     "z0": 0.234,

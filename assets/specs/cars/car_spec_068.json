@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.625,
+  "half_cowl": 0.595
+ },
  "sprite": 61,
  "size_px": [
   42,
@@ -407,8 +412,8 @@
    144
   ],
   "classes": {
-   "body": 271,
-   "hood": 1044,
+   "body": 949,
+   "hood": 362,
    "roof": 3878,
    "door_left": 2097,
    "door_right": 1406,
@@ -416,17 +421,17 @@
    "bumper_rear": 207,
    "detail": 21,
    "trim": 406,
-   "tyre": 1560,
+   "tyre": 1564,
    "rim": 18
   },
   "panels": {
    "hood": {
-    "z0": 0.014,
+    "z0": 0.112,
     "z1": 0.161,
-    "x": 0.025,
-    "width": 0.734,
-    "width_max": 0.929,
-    "area": 1044
+    "x": 0.0,
+    "width": 0.539,
+    "width_max": 0.548,
+    "area": 362
    },
    "roof": {
     "z0": 0.217,

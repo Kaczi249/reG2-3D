@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.425,
+  "half_cowl": 0.45
+ },
  "sprite": 74,
  "size_px": [
   56,
@@ -55,7 +60,7 @@
   ],
   [
    4,
-   0.4375
+   0.42798913043478265
   ],
   [
    5,
@@ -111,11 +116,11 @@
   ],
   [
    18,
-   0.4375
+   0.42798913043478265
   ],
   [
    19,
-   0.4375
+   0.42798913043478265
   ],
   [
    20,
@@ -225,9 +230,9 @@
     "row0": 0,
     "row1": 46,
     "fraction": 0.2901,
-    "half": 0.428,
+    "half": 0.4276,
     "half_start": 0.4069,
-    "half_mid": 0.4339,
+    "half_mid": 0.4327,
     "half_end": 0.4259,
     "half_max": 0.4375,
     "taper": 0.044
@@ -249,24 +254,24 @@
     "row0": 52,
     "row1": 125,
     "fraction": 0.4568,
-    "half": 0.4136,
+    "half": 0.4121,
     "half_start": 0.3777,
-    "half_mid": 0.4253,
-    "half_end": 0.4375,
+    "half_mid": 0.423,
+    "half_end": 0.4334,
     "half_max": 0.4375,
-    "taper": 0.145
+    "taper": 0.135
    },
    {
     "name": "rear_window",
     "row0": 126,
     "row1": 131,
     "fraction": 0.037,
-    "half": 0.4375,
-    "half_start": 0.4375,
-    "half_mid": 0.4375,
+    "half": 0.4312,
+    "half_start": 0.428,
+    "half_mid": 0.428,
     "half_end": 0.4375,
     "half_max": 0.4375,
-    "taper": 0.0
+    "taper": 0.022
    },
    {
     "name": "tail",
@@ -306,10 +311,10 @@
    162
   ],
   "classes": {
-   "body": 407,
-   "hood": 3559,
+   "body": 2916,
+   "hood": 2001,
    "roof": 3071,
-   "trunk": 1969,
+   "trunk": 1018,
    "glass": 115,
    "side_glass": 74,
    "door_left": 1780,
@@ -325,11 +330,11 @@
   "panels": {
    "hood": {
     "z0": 0.012,
-    "z1": 0.292,
-    "x": 0.0,
-    "width": 0.961,
-    "width_max": 1.0,
-    "area": 3559
+    "z1": 0.286,
+    "x": 0.213,
+    "width": 0.501,
+    "width_max": 0.587,
+    "area": 2001
    },
    "roof": {
     "z0": 0.323,
@@ -342,10 +347,10 @@
    "trunk": {
     "z0": 0.82,
     "z1": 0.988,
-    "x": 0.0,
-    "width": 0.98,
-    "width_max": 1.0,
-    "area": 1969
+    "x": 0.204,
+    "width": 0.481,
+    "width_max": 0.587,
+    "area": 1018
    },
    "glass": {
     "z0": 0.075,
@@ -636,8 +641,8 @@
  },
  "rim": {
   "depth_px": 14.0,
-  "half_px": 46.0,
-  "ratio": 0.304,
+  "half_px": 45.0,
+  "ratio": 0.311,
   "band_px": 14,
   "end_rear_px": 22,
   "end_front_px": 22

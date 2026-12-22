@@ -7,6 +7,11 @@
   "body": "",
   "doors": ""
  },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.587,
+  "half_cowl": 0.57
+ },
  "sprite": 65,
  "size_px": [
   40,
@@ -115,7 +120,7 @@
   ],
   [
    19,
-   0.3125
+   0.3046875
   ],
   [
    20,
@@ -123,7 +128,7 @@
   ],
   [
    21,
-   0.3125
+   0.3046875
   ],
   [
    22,
@@ -239,12 +244,12 @@
     "row0": 0,
     "row1": 93,
     "fraction": 0.3672,
-    "half": 0.3037,
-    "half_start": 0.2752,
-    "half_mid": 0.31,
+    "half": 0.303,
+    "half_start": 0.2743,
+    "half_mid": 0.309,
     "half_end": 0.3108,
     "half_max": 0.3125,
-    "taper": 0.117
+    "taper": 0.12
    },
    {
     "name": "windscreen",
@@ -263,12 +268,12 @@
     "row0": 99,
     "row1": 172,
     "fraction": 0.2891,
-    "half": 0.3083,
+    "half": 0.3068,
     "half_start": 0.3019,
-    "half_mid": 0.3106,
-    "half_end": 0.3125,
+    "half_mid": 0.3094,
+    "half_end": 0.3092,
     "half_max": 0.3125,
-    "taper": 0.034
+    "taper": 0.024
    },
    {
     "name": "rear_window",
@@ -287,9 +292,9 @@
     "row0": 179,
     "row1": 255,
     "fraction": 0.3008,
-    "half": 0.303,
+    "half": 0.3019,
     "half_start": 0.3125,
-    "half_mid": 0.3089,
+    "half_mid": 0.3071,
     "half_end": 0.2729,
     "half_max": 0.3125,
     "taper": -0.131
@@ -322,10 +327,10 @@
    256
   ],
   "classes": {
-   "body": 339,
-   "hood": 5018,
+   "body": 4642,
+   "hood": 3006,
    "roof": 2889,
-   "trunk": 4539,
+   "trunk": 2238,
    "glass": 34,
    "door_left": 666,
    "door_right": 765,
@@ -333,7 +338,7 @@
    "bumper_rear": 467,
    "grille": 293,
    "detail": 135,
-   "trim": 2317,
+   "trim": 2327,
    "tyre": 1494,
    "rim": 159
   },
@@ -341,10 +346,10 @@
    "hood": {
     "z0": 0.008,
     "z1": 0.365,
-    "x": 0.0,
-    "width": 0.824,
-    "width_max": 1.0,
-    "area": 5018
+    "x": 0.049,
+    "width": 0.476,
+    "width_max": 0.575,
+    "area": 3006
    },
    "roof": {
     "z0": 0.388,
@@ -356,11 +361,11 @@
    },
    "trunk": {
     "z0": 0.702,
-    "z1": 0.992,
-    "x": 0.0,
-    "width": 0.911,
-    "width_max": 1.0,
-    "area": 4539
+    "z1": 0.925,
+    "x": 0.013,
+    "width": 0.551,
+    "width_max": 0.588,
+    "area": 2238
    },
    "glass": {
     "z0": 0.675,

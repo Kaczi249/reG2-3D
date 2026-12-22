@@ -266,10 +266,13 @@ def analyse(parts, with_labels=False, with_regions=False):
 
     # panel zone of a paint (or other) pixel
     zone = np.full((height, width), BODY, np.int32)
+    # The bonnet and the boot lid only: the outer fifth of the nose/tail rows is the fender (a side lamp, a vent,
+    # an ornament draws there), which stays BODY rather than being labelled part of the lid.
+    lid_zone = absx <= 0.58
     if nose_r.any():
-        zone[nose_r[:, None] & mask] = HOOD
+        zone[nose_r[:, None] & mask & lid_zone] = HOOD
     if tail_r.any():
-        zone[tail_r[:, None] & mask] = TRUNK
+        zone[tail_r[:, None] & mask & lid_zone] = TRUNK
     if roof_r.any():
         rr = roof_r[:, None] & mask
         central = absx <= 0.50
@@ -778,7 +781,7 @@ def _edge_distance(mask):
     return inside <= 1.01
 
 
-def analyze(parts):
+def extract_paint_layers(parts):
     """Return the pixel-level layers for a `SpriteParts` instance (same rules as the runtime C++ analyzer)."""
     rgb = np.clip(parts.rgb, 0.0, 1.0).astype(np.float32)
     mask = parts.mask & parts.body_mask
@@ -888,7 +891,7 @@ def main_parts(argv=None):
         if sprite is None:
             continue
         art, _w, _h = atlas.art_box(sprite)
-        parts = spritescan.SpriteParts(art, info, trust_art=bool(vehicle_types.body_shape(number)))
+        parts = spritescan.SpriteParts(art, info, trust_art=vehicle_types.shape_trusts_art(number))
         result = analyse(parts, with_labels=True)
         labels = result.pop("labels")
         debug_image(parts, result, labels, args.scale).save(os.path.join(args.out, "parts_%03d.png" % number))
@@ -923,8 +926,8 @@ def main_map(argv=None):
         if sprite is None:
             continue
         art, _w, _h = atlas.art_box(sprite)
-        parts = spritescan.SpriteParts(art, info, trust_art=bool(vehicle_types.body_shape(number)))
-        result = analyze(parts)
+        parts = spritescan.SpriteParts(art, info, trust_art=vehicle_types.shape_trusts_art(number))
+        result = extract_paint_layers(parts)
         map_debug_image(parts, result, args.scale).save(os.path.join(args.out, "map_%03d.png" % number))
         paint = [round(float(v), 3) for v in result["paint_base"]]
         report[number] = {
@@ -1041,7 +1044,7 @@ def main_review(argv=None):
         if sprite is None:
             continue
         art, _w, _h = atlas.art_box(sprite)
-        parts = spritescan.SpriteParts(art, info, trust_art=bool(vehicle_types.body_shape(number)))
+        parts = spritescan.SpriteParts(art, info, trust_art=vehicle_types.shape_trusts_art(number))
         result = analyse(parts, with_labels=True, with_regions=True)
         labels = result.pop("labels")
         try:

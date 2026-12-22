@@ -4,8 +4,13 @@
  "type": "car",
  "style": "taxi",
  "shape": {
-  "body": "",
+  "body": "pontoon_40s",
   "doors": ""
+ },
+ "hood_shape": {
+  "present": false,
+  "half_front": 0.463,
+  "half_cowl": 0.544
  },
  "sprite": 50,
  "size_px": [
@@ -451,9 +456,10 @@
    128
   ],
   "classes": {
-   "hood": 1292,
+   "body": 1209,
+   "hood": 564,
    "roof": 1773,
-   "trunk": 649,
+   "trunk": 168,
    "glass": 490,
    "side_glass": 191,
    "door_left": 692,
@@ -470,11 +476,11 @@
   "panels": {
    "hood": {
     "z0": 0.039,
-    "z1": 0.26,
-    "x": 0.0,
-    "width": 0.842,
-    "width_max": 1.0,
-    "area": 1292
+    "z1": 0.244,
+    "x": -0.145,
+    "width": 0.575,
+    "width_max": 0.735,
+    "area": 564
    },
    "roof": {
     "z0": 0.283,
@@ -487,10 +493,10 @@
    "trunk": {
     "z0": 0.85,
     "z1": 0.984,
-    "x": 0.0,
-    "width": 0.888,
-    "width_max": 1.0,
-    "area": 649
+    "x": 0.062,
+    "width": 0.456,
+    "width_max": 0.588,
+    "area": 168
    },
    "glass": {
     "z0": 0.181,
