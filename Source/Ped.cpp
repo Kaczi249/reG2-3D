@@ -866,7 +866,10 @@ void Ped::CopyStatsFromPed(const Ped* pSrc)
     mObjectiveTargetY = pSrc->mObjectiveTargetY;
     mObjectiveTargetZ = pSrc->mObjectiveTargetZ;
     mpObj2C = pSrc->mpObj2C;
+#if !defined(GTA2_PORT)
+    // Port: each keeps his own entry: it holds his id, which isn't copied, so a new leader's shots counted for the dead one
     mPedRefIdx = pSrc->mPedRefIdx;
+#endif
     mStoredPedState1 = pSrc->mStoredPedState1;
     mStoredPedState2 = pSrc->mStoredPedState2;
     mInvulnerability = pSrc->mInvulnerability;
