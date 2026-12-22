@@ -59,7 +59,11 @@ void PedGroup::ClearGroupData()
 
     for (s32 i = 0; i < 9; ++i)
     {
+#if defined(GTA2_PORT)
+        if (mPedList[i] != NULL && mPedList[i]->mPedGroup == this) // Port: not one who is in another group by now (RemovePed)
+#else
         if (mPedList[i] != NULL)
+#endif
         {
             mPedList[i]->ClearGroupAndGroupIdx();
         }
@@ -491,6 +495,9 @@ void PedGroup::PromoteMemberToLeader(u8 idx)
             mPedList[idx]->mPedGroup = NULL;
             mPedList[idx] = NULL;
         }
+#if defined(GTA2_PORT)
+        if (mCount34) // Port: a paramedic can be listed past the count (RemovePed); 0 went round to 255 members
+#endif
         mCount34--;
         mPedLeader->mGroupIdx = 99;
     }
@@ -528,6 +535,13 @@ void PedGroup::RemovePed(Ped* pPed)
             }
 
             Ped* pNewLeader = mPedList[0];
+#if defined(GTA2_PORT)
+            // Port: only a dead paramedic stays listed past the count, and whoever had his place in the pool by now took over
+            if (!mCount34 && pNewLeader && pNewLeader->get_occupation() != ped_ocupation_enum::paramedic_23)
+            {
+                pNewLeader = NULL;
+            }
+#endif
             if (pNewLeader && !pNewLeader->isDead())
             {
                 PromoteMemberToLeader(0);
