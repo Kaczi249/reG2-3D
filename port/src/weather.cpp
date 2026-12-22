@@ -25,17 +25,7 @@
 #if defined(GTA2_PORT_SDL)
 #include "../../Source/3D/frame3d.hpp"
 #include "../../Source/3D/models3d_draw.hpp"
-namespace PortPass3D
-{
-// Source/3D/pass3d.cpp: the 3D pass's weather preset (clear, overcast, fog, rain, storm) — blended in over a few
-// seconds — and the multiplier of its fog density (FOG STRENGTH inside the preset), plus the storm's rain, flash
-// and thunder claps.
-void SetWeather(const char* pName);
-void SetFogScale(float scale);
-float WeatherRain();
-float WeatherFlash();
-bool TakeThunder(float* pVolume, int* pVariant);
-}
+#include "../../Source/3D/pass3d.hpp"
 // The weather's own sounds in the mixer (compat/src/miles.cpp): a looping WAV (rain) and one-shot WAVs (thunder)
 // under the runtime's assets/audio.
 bool port_WeatherLoop(const char* name, int volume);
@@ -52,33 +42,75 @@ namespace PortWeather
 namespace
 {
 // -------------------------------------------------------------------------------------------------------------------
-// The state machine (the rat port's gta2_weather.c, its numbers): density units per second, spell lengths in seconds.
+// The weather simulation: one continuous state — how much sun gets through, the ambient, the 3D haze, the 2D fog
+// wisps, cloud cover, rain, thunderstorm and the two sky colours — that wanders through logical stages. A stage is
+// a complete, consistent picture (clear sun and blue sky, overcast without rain, rain under full cloud, a storm),
+// the stage graph only joins neighbours (clear -> partly cloudy -> overcast -> light rain -> rain -> storm and back;
+// fog forms from a calm sky at night or dawn and lifts again), and every change blends the whole vector from the
+// old stage to the new one over tens of seconds. The weather is therefore always one thing: the sun never shines
+// through rain, rain arrives only after the sky has clouded over, and thunder only in a storm.
 // -------------------------------------------------------------------------------------------------------------------
-const f32 kMaxDensity = 3.0f;
+const f32 kMaxDensity = 3.0f; // the 2D fog wisps' density, 0 none .. 3 thick
 
-f32 sDensity = -1.0f; // < 0: not started
-f32 sTarget; // where the density is heading
-f32 sRate; // density units a second
-f32 sNext; // seconds to the next target
-f32 sLeft; // RANDOM without the day-night cycle: seconds left in this spell
-s32 sFog; // RANDOM: in a fog spell
-f64 sLastRun; // WorldSeconds at the last advance
-s32 sMode = -1; // 0 WEATHER off, 1 ALWAYS, 2 RANDOM, 3 NIGHT
-s32 sNightFog = -1; // NIGHT: was the fog wanted at the last call
-f64 sHour, sHours, sRollAt, sEndAt; // RANDOM with the day-night cycle
-f32 sReal; // seconds the fog has run (RANDOM with the cycle)
+enum Stage
+{
+    kClear,
+    kPartlyCloudy,
+    kOvercast,
+    kLightRain,
+    kRain,
+    kStorm,
+    kFog,
+    kStageCount
+};
+
+const char* const kStageNames[kStageCount] = {"clear", "partly cloudy", "overcast", "light rain", "rain", "storm", "fog"};
+
+struct WeatherVec
+{
+    f32 mSun;        // what the pass keeps of the sun (1 full sun .. 0.12 storm)
+    f32 mAmbient;    // the pass's ambient scale
+    f32 mFog3D;      // the pass's world fog density (SceneFog)
+    f32 mFog;        // the 2D fog wisps' density, 0..kMaxDensity
+    f32 mCloud;      // cloud cover, 0..1
+    f32 mRain;       // rain intensity, 0..1
+    f32 mStorm;      // thunderstorm intensity, 0..1 (the lightning)
+    f32 mTop[3];     // sky zenith colour
+    f32 mHorizon[3]; // sky horizon colour
+};
+
+struct StageDef
+{
+    WeatherVec mVec;
+    f32 mDurLo, mDurHi; // how long the stage holds before the next one is picked, seconds
+};
+
+// The stages, each a complete and consistent weather picture. The Fog stage's density is picked per visit
+// (0.9..2.6) and its 3D haze follows that thickness, so one fog is a thin mist and the next a thick bank.
+const StageDef kStages[kStageCount] = {
+    {{1.00f, 1.00f, 0.0024f, 0.0f, 0.18f, 0.00f, 0.00f, {0.42f, 0.52f, 0.67f}, {0.75f, 0.80f, 0.86f}}, 90.0f, 300.0f},
+    {{0.85f, 0.94f, 0.0030f, 0.0f, 0.45f, 0.00f, 0.00f, {0.44f, 0.53f, 0.68f}, {0.74f, 0.79f, 0.85f}}, 60.0f, 240.0f},
+    {{0.45f, 0.80f, 0.0060f, 0.0f, 0.88f, 0.00f, 0.00f, {0.52f, 0.54f, 0.56f}, {0.62f, 0.63f, 0.64f}}, 60.0f, 240.0f},
+    {{0.30f, 0.72f, 0.0072f, 0.0f, 0.97f, 0.35f, 0.00f, {0.40f, 0.43f, 0.48f}, {0.52f, 0.55f, 0.60f}}, 40.0f, 120.0f},
+    {{0.20f, 0.60f, 0.0100f, 0.0f, 1.00f, 0.72f, 0.00f, {0.34f, 0.37f, 0.42f}, {0.44f, 0.47f, 0.52f}}, 40.0f, 150.0f},
+    {{0.12f, 0.52f, 0.0140f, 0.0f, 1.00f, 1.00f, 1.00f, {0.20f, 0.23f, 0.29f}, {0.30f, 0.33f, 0.38f}}, 35.0f, 100.0f},
+    {{0.30f, 0.70f, 0.0200f, 1.8f, 0.80f, 0.00f, 0.00f, {0.68f, 0.69f, 0.70f}, {0.78f, 0.79f, 0.79f}}, 60.0f, 240.0f},
+};
+
 u32 sRng = 0x2545F491u;
-
-// Rain and storms on top of the fog (RANDOM mode): dry, rain and storm spells of their own on the same world
-// clock and RNG. `sWet` is the rain intensity 0..1 (streaks, loop volume), `sStorm` the storminess 0..1 (the
-// storm preset and its lightning); both blend to their targets so a spell arrives and leaves rather than snaps.
-f32 sWet = 0.0f;
-f32 sWetTo = 0.0f;
-f32 sWetRate = 0.0f;
-f32 sStorm = 0.0f;
-f32 sStormTo = 0.0f;
-f32 sWetLeft = 0.0f;
-s32 sWetKind = -1; // -1 not started, 0 dry, 1 rain, 2 storm
+f64 sLastRun; // WorldSeconds at the last advance
+bool sStarted; // the simulation has its state
+bool sSimOn; // the WEATHER setting was on at the last advance
+s32 sStage = kClear; // the stage being shown
+s32 sToStage = kClear; // the stage being blended towards
+bool sBlending;
+f32 sBlendT;
+f32 sBlendDur;
+f32 sHold; // seconds left in the current stage
+WeatherVec sNow; // the blended state the visuals read
+WeatherVec sFrom;
+WeatherVec sTo;
+f32 sClock; // seconds since the level started, for the slow breathing of cloud and fog
 
 f32 ClampF(f32 v, f32 lo, f32 hi)
 {
@@ -110,303 +142,324 @@ s32 Phase()
     return h >= 8.0f && h < 17.0f ? 0 : (h >= 17.0f && h < 21.0f ? 1 : (h >= 21.0f || h < 4.5f ? 2 : 3));
 }
 
-// Heads for `to` in about `secs`.
-void Go(f32 to, f32 secs)
-{
-    sTarget = to;
-    sRate = fabsf(to - (sDensity < 0.0f ? 0.0f : sDensity)) / (secs > 1.0f ? secs : 1.0f);
-    if (sRate < 0.002f)
-    {
-        sRate = 0.002f;
-    }
-}
-
-// A new density inside a fog: mostly slow drifts, now and then a fast one (a thick bank rolling in, a sudden
-// thinning).
-void Wander(f32 lo, f32 hi)
-{
-    const f32 r = Rnd();
-    if (r < 0.15f)
-    {
-        Go(hi, 15.0f + 10.0f * Rnd());
-    }
-    else if (r < 0.25f)
-    {
-        Go(lo, 15.0f + 10.0f * Rnd());
-    }
-    else
-    {
-        Go(lo + (hi - lo) * Rnd(), 60.0f + 90.0f * Rnd());
-    }
-    sNext = 45.0f + 105.0f * Rnd();
-}
-
-void SpellClear()
-{
-    sFog = 0;
-    sLeft = 60.0f * (4.0f + 6.0f * Rnd());
-    if (Debug())
-    {
-        fprintf(stderr, "[weather] clear for %.1f min\n", static_cast<double>(sLeft / 60.0f));
-    }
-}
-
-void SpellFog(f32 hi, bool atOnce)
-{
-    sFog = 1;
-    sLeft = 60.0f * (5.0f + 7.0f * Rnd());
-    const f32 to = 0.6f + (hi - 0.6f) * Rnd();
-    if (atOnce)
-    {
-        sDensity = to;
-    }
-    if (Rnd() < 0.3f)
-    {
-        Go(to, 20.0f + 10.0f * Rnd()); // a bank rolls in
-    }
-    else
-    {
-        Go(to, 120.0f + 60.0f * Rnd()); // it forms slowly
-    }
-    sNext = 60.0f + 90.0f * Rnd();
-    if (Debug())
-    {
-        fprintf(stderr, "[weather] fog forms (%s)\n", sRate > 0.02f ? "a bank" : "slowly");
-    }
-}
-
-// RANDOM with the day-night cycle: the clock decides. At NIGHT and SUNRISE every 1.5..3 game hours a 15 % chance that
-// fog forms; it lasts 2..6 game hours, at least 3 real minutes, and may form again the same night; at DAY it burns off,
-// at SUNSET it lifts.
-void RandomClock(f32 dt, f32 hi)
-{
-    const f64 h = PortDayNight::Hour();
-    f64 dh = h - sHour;
-    if (dh < 0.0)
-    {
-        dh += 24.0;
-    }
-    if (dh > 6.0) // a jump (a loaded game): no catching up
-    {
-        dh = 0.0;
-    }
-    sHour = h;
-    sHours += dh;
-    const s32 p = Phase();
-    if (!sFog)
-    {
-        if ((p == 2 || p == 3) && sHours >= sRollAt)
-        {
-            sRollAt = sHours + 1.5 + 1.5 * Rnd();
-            if (Rnd() < 0.15f)
-            {
-                SpellFog(hi, false);
-                sEndAt = sHours + 2.0 + 4.0 * Rnd();
-                sReal = 0.0f;
-            }
-        }
-        return;
-    }
-    sReal += dt;
-    if (sTarget > 0.0f && ((sHours >= sEndAt && sReal > 180.0f) || p == 1 || (p == 0 && sReal > 60.0f)))
-    {
-        Go(0.0f, 90.0f + 60.0f * Rnd()); // it lifts; at DAY the sun burns it off
-        sNext = 1e9f;
-        if (Debug())
-        {
-            fprintf(stderr, "[weather] the fog lifts\n");
-        }
-    }
-    if (sTarget <= 0.0f && sDensity <= 0.0f)
-    {
-        sFog = 0;
-        sRollAt = sHours + 1.0 + 1.0 * Rnd();
-        return;
-    }
-    if (sTarget > 0.0f && (sNext -= dt) <= 0.0f)
-    {
-        Wander(0.4f, hi);
-    }
-}
-
-// RANDOM without the cycle: real minutes - clear 4..10, fog (40 % of the changes) 5..12.
-void RandomTick(f32 dt, f32 hi)
-{
-    if (Phase() >= 0)
-    {
-        RandomClock(dt, hi);
-        return;
-    }
-    if (!sFog)
-    {
-        sLeft -= dt;
-        if (sLeft <= 0.0f)
-        {
-            if (Rnd() < 0.4f)
-            {
-                SpellFog(hi, false);
-            }
-            else
-            {
-                SpellClear();
-            }
-        }
-        return;
-    }
-    sLeft -= dt;
-    if (sTarget > 0.0f && sLeft <= 0.0f)
-    {
-        Go(0.0f, 90.0f + 90.0f * Rnd());
-        sNext = 1e9f;
-    }
-    if (sTarget <= 0.0f && sDensity <= 0.0f)
-    {
-        SpellClear();
-        return;
-    }
-    if (sTarget > 0.0f && (sNext -= dt) <= 0.0f)
-    {
-        Wander(0.4f, hi);
-    }
-}
-
-// NIGHT: fog at night and sunrise, clear by day (with the cycle off it behaves as RANDOM does without it).
-void NightTick(f32 dt, f32 hi)
+// How likely fog is to form: radiation fog at night and dawn, rare in the afternoon sun.
+f32 FogLikelihood()
 {
     const s32 p = Phase();
     if (p < 0)
     {
-        RandomTick(dt, hi);
+        return 0.30f; // no day-night cycle: any time
+    }
+    return p == 2 || p == 3 ? 1.0f : (p == 1 ? 0.45f : 0.06f);
+}
+
+// How likely a storm is to grow out of rain: most in the warm afternoon and evening.
+f32 StormLikelihood()
+{
+    if (!PortSettings::DayNightCycle())
+    {
+        return 0.80f;
+    }
+    const f32 h = PortDayNight::Hour();
+    return h >= 12.0f && h < 21.0f ? 1.0f : ((h >= 21.0f || h < 5.0f) ? 0.65f : 0.45f);
+}
+
+WeatherVec LerpVec(const WeatherVec& a, const WeatherVec& b, f32 t)
+{
+    WeatherVec v;
+    v.mSun = a.mSun + (b.mSun - a.mSun) * t;
+    v.mAmbient = a.mAmbient + (b.mAmbient - a.mAmbient) * t;
+    v.mFog3D = a.mFog3D + (b.mFog3D - a.mFog3D) * t;
+    v.mFog = a.mFog + (b.mFog - a.mFog) * t;
+    v.mCloud = a.mCloud + (b.mCloud - a.mCloud) * t;
+    v.mRain = a.mRain + (b.mRain - a.mRain) * t;
+    v.mStorm = a.mStorm + (b.mStorm - a.mStorm) * t;
+    for (s32 i = 0; i < 3; i++)
+    {
+        v.mTop[i] = a.mTop[i] + (b.mTop[i] - a.mTop[i]) * t;
+        v.mHorizon[i] = a.mHorizon[i] + (b.mHorizon[i] - a.mHorizon[i]) * t;
+    }
+    return v;
+}
+
+// How different two states are: a transition takes longer the more changes, so a sky turning into a storm plays
+// out over most of a minute while the thin cloud of a fair day passes quickly.
+f32 VecDistance(const WeatherVec& a, const WeatherVec& b)
+{
+    f32 d = fabsf(a.mSun - b.mSun);
+    d = fmaxf(d, fabsf(a.mAmbient - b.mAmbient));
+    d = fmaxf(d, fabsf(a.mCloud - b.mCloud));
+    d = fmaxf(d, fabsf(a.mRain - b.mRain));
+    d = fmaxf(d, fabsf(a.mStorm - b.mStorm));
+    d = fmaxf(d, fabsf(a.mFog - b.mFog) / kMaxDensity);
+    for (s32 i = 0; i < 3; i++)
+    {
+        d = fmaxf(d, fabsf(a.mTop[i] - b.mTop[i]) * 2.0f);
+        d = fmaxf(d, fabsf(a.mHorizon[i] - b.mHorizon[i]) * 2.0f);
+    }
+    return d;
+}
+
+// The next stage from `from`: only logical neighbours, weighted by the time of day (fog at night, storms in the
+// afternoon). There is no way straight from clear to rain: the sky clouds over first.
+s32 PickNext(s32 from)
+{
+    struct Choice
+    {
+        s32 mStage;
+        f32 mWeight;
+    };
+    Choice c[4];
+    s32 n = 0;
+    const f32 fog = FogLikelihood();
+    const f32 storm = StormLikelihood();
+    switch (from)
+    {
+        case kClear:
+            c[n++] = {kPartlyCloudy, 0.78f};
+            c[n++] = {kFog, 0.22f * fog};
+            break;
+        case kPartlyCloudy:
+            c[n++] = {kClear, 0.40f};
+            c[n++] = {kOvercast, 0.45f};
+            c[n++] = {kFog, 0.15f * fog};
+            break;
+        case kOvercast:
+            c[n++] = {kPartlyCloudy, 0.30f};
+            c[n++] = {kLightRain, 0.42f};
+            c[n++] = {kFog, 0.28f * fog};
+            break;
+        case kLightRain:
+            c[n++] = {kOvercast, 0.32f};
+            c[n++] = {kRain, 0.50f};
+            c[n++] = {kStorm, 0.18f * storm};
+            break;
+        case kRain:
+            c[n++] = {kLightRain, 0.30f};
+            c[n++] = {kOvercast, 0.28f};
+            c[n++] = {kStorm, 0.42f * storm};
+            break;
+        case kStorm:
+            c[n++] = {kRain, 0.60f};
+            c[n++] = {kOvercast, 0.40f};
+            break;
+        default: // kFog
+            c[n++] = {kClear, 0.30f};
+            c[n++] = {kPartlyCloudy, 0.40f};
+            c[n++] = {kOvercast, 0.30f};
+            break;
+    }
+    f32 total = 0.0f;
+    for (s32 i = 0; i < n; i++)
+    {
+        total += c[i].mWeight;
+    }
+    f32 r = Rnd() * total;
+    for (s32 i = 0; i < n; i++)
+    {
+        r -= c[i].mWeight;
+        if (r <= 0.0f)
+        {
+            return c[i].mStage;
+        }
+    }
+    return c[n - 1].mStage;
+}
+
+// The stage a fresh simulation begins in at this hour.
+s32 PickStart()
+{
+    if (Rnd() < 0.35f * FogLikelihood())
+    {
+        return kFog;
+    }
+    const f32 r = Rnd();
+    return r < 0.45f ? kClear : (r < 0.85f ? kPartlyCloudy : kOvercast);
+}
+
+f32 StageHold(s32 stage)
+{
+    return kStages[stage].mDurLo + (kStages[stage].mDurHi - kStages[stage].mDurLo) * Rnd();
+}
+
+// The target vector of a stage: the Fog stage's density is drawn afresh for each visit.
+WeatherVec StageVec(s32 stage)
+{
+    WeatherVec v = kStages[stage].mVec;
+    if (stage == kFog)
+    {
+        const f32 peak = 0.9f + 1.7f * Rnd(); // LIGHT .. THICK
+        v.mFog = peak;
+        v.mFog3D = 0.0100f + 0.0042f * peak;
+    }
+    return v;
+}
+
+// Starts the smooth change from the state now to stage `to`: the blend time grows with how much changes and never
+// falls under 20 seconds, so even a fast storm build-up takes half a minute to arrive.
+void BeginChange(s32 to)
+{
+    sFrom = sNow;
+    sToStage = to;
+    sTo = StageVec(to);
+    sBlendT = 0.0f;
+    sBlendDur = ClampF(18.0f + 55.0f * VecDistance(sFrom, sTo) + 12.0f * Rnd(), 20.0f, 110.0f);
+    sBlending = true;
+    if (Debug())
+    {
+        fprintf(stderr, "[weather] -> %s (blend %.0f s)\n", kStageNames[to], static_cast<double>(sBlendDur));
+    }
+}
+
+// One advance of the simulation by `dt` (seconds of the world clock). With the weather off the sky only fades back
+// to clear (no snap) and nothing new is chosen; with it on the stages follow each other by PickNext().
+void TickWeather(f32 dt, bool on)
+{
+    sClock += dt;
+    if (!sStarted)
+    {
+        sStarted = true;
+        sSimOn = on;
+        sStage = on ? PickStart() : kClear;
+        sNow = StageVec(sStage);
+        sBlending = false;
+        sHold = StageHold(sStage);
+        if (Debug())
+        {
+            fprintf(stderr, "[weather] %s: starts %s\n", on ? "on" : "off", kStageNames[sStage]);
+        }
         return;
     }
-    const bool want = p == 2 || p == 3;
-    if (static_cast<s32>(want) != sNightFog)
+    if (!on)
     {
-        const f32 to = ClampF(hi - 0.3f, 0.4f, kMaxDensity);
-        if (want)
+        // WEATHER off: fade the whole sky back to clear and stop choosing stages
+        if (sSimOn)
         {
-            if (sNightFog < 0)
+            sSimOn = false;
+            sFrom = sNow;
+            sToStage = kClear;
+            sTo = kStages[kClear].mVec;
+            sBlendT = 0.0f;
+            sBlendDur = ClampF(16.0f + 45.0f * VecDistance(sFrom, sTo), 18.0f, 80.0f);
+            sBlending = true;
+            if (Debug())
             {
-                sDensity = to; // the game starts in it
+                fprintf(stderr, "[weather] off: clearing in %.0f s\n", static_cast<double>(sBlendDur));
             }
-            Go(to, 120.0f);
-            sNext = 60.0f + 90.0f * Rnd();
         }
-        else
+    }
+    else if (!sSimOn)
+    {
+        // WEATHER on: the sky may be anywhere (it was fading out); blend from there to a stage it should be in
+        sSimOn = true;
+        BeginChange(PickStart());
+    }
+    else if (!sBlending)
+    {
+        sHold -= dt;
+        if (sHold <= 0.0f)
         {
-            Go(0.0f, sNightFog < 0 ? 1.0f : 150.0f);
+            BeginChange(PickNext(sStage));
         }
-        sNightFog = want ? 1 : 0;
     }
-    if (want && (sNext -= dt) <= 0.0f)
+    if (sBlending)
     {
-        Wander(ClampF(hi - 0.8f, 0.4f, kMaxDensity), ClampF(hi + 0.5f, 0.4f, kMaxDensity));
-    }
-}
-
-// -------------------------------------------------------------------------------------------------------------------
-// Rain and storms (RANDOM mode): dry 2..7 minutes, then a wet spell — a rain spell (70 %) or a storm (30 %), 1.5..5
-// minutes long. Only RANDOM brings them; with the weather off, ALWAYS or NIGHT whatever falls dies away.
-// -------------------------------------------------------------------------------------------------------------------
-void GoWet(f32 to, f32 secs)
-{
-    sWetTo = to;
-    sWetRate = fabsf(to - sWet) / (secs > 1.0f ? secs : 1.0f);
-    if (sWetRate < 0.002f)
-    {
-        sWetRate = 0.002f;
-    }
-}
-
-void SpellDry()
-{
-    sWetKind = 0;
-    sWetLeft = 120.0f + 300.0f * Rnd();
-    sStormTo = 0.0f;
-    GoWet(0.0f, 20.0f);
-    if (Debug())
-    {
-        fprintf(stderr, "[weather] dry for %.1f min\n", static_cast<double>(sWetLeft / 60.0f));
-    }
-}
-
-void SpellWet(bool storm)
-{
-    sWetKind = storm ? 2 : 1;
-    sWetLeft = storm ? 60.0f + 120.0f * Rnd() : 90.0f + 210.0f * Rnd();
-    GoWet(storm ? 0.85f + 0.15f * Rnd() : 0.55f + 0.35f * Rnd(), storm ? 10.0f : 20.0f);
-    sStormTo = storm ? 1.0f : 0.0f;
-    if (Debug())
-    {
-        fprintf(stderr, "[weather] %s for %.1f min\n", storm ? "storm" : "rain",
-                static_cast<double>(sWetLeft / 60.0f));
-    }
-}
-
-void TickPrecipitation(f32 dt, s32 mode)
-{
-    if (mode != 2)
-    {
-        if (sWetKind == 1 || sWetKind == 2)
+        sBlendT += dt;
+        const f32 u = sBlendT >= sBlendDur ? 1.0f : sBlendT / sBlendDur;
+        const f32 w = u * u * (3.0f - 2.0f * u);
+        sNow = LerpVec(sFrom, sTo, w);
+        if (u >= 1.0f)
         {
-            sWetKind = 0;
-            GoWet(0.0f, 25.0f);
-        }
-        else if (sWetKind < 0)
-        {
-            sWetKind = 0;
-        }
-        sStormTo = 0.0f;
-    }
-    else
-    {
-        if (sWetKind < 0)
-        {
-            SpellDry();
-        }
-        sWetLeft -= dt;
-        if (sWetLeft <= 0.0f)
-        {
-            if (sWetKind == 0)
+            sBlending = false;
+            sNow = sTo;
+            sStage = sToStage;
+            sHold = StageHold(sStage);
+            if (Debug())
             {
-                const f32 roll = Rnd();
-                if (roll < 0.30f)
-                {
-                    SpellWet(true);
-                }
-                else if (roll < 0.60f)
-                {
-                    SpellWet(false);
-                }
-                else
-                {
-                    SpellDry();
-                }
+                fprintf(stderr, "[weather] %s, holds %.0f s\n", kStageNames[sStage], static_cast<double>(sHold));
+            }
+        }
+    }
+}
+
+// The state the visuals read: the blended vector with a slow breathing of the cloud cover and the fog, so a
+// settled stage still moves a little instead of standing still.
+WeatherVec Current()
+{
+    WeatherVec v = sNow;
+    v.mCloud = ClampF(v.mCloud + 0.04f * sinf(sClock * 0.11f), 0.0f, 1.0f);
+    if (v.mFog > 0.01f)
+    {
+        v.mFog = ClampF(v.mFog * (1.0f + 0.16f * sinf(sClock * 0.053f)), 0.0f, kMaxDensity);
+    }
+    return v;
+}
+
+// The simulation state as the visuals see it. The test switches REG2_3D_FOG (a fixed 2D fog density) and
+// REG2_3D_WET (a fixed rain/storm stage) override it for measurements and pull the rest of the vector along so the
+// picture stays logical; with REG2_3D_WEATHER set an env preset drives the 3D pass directly and its state is what
+// everything follows.
+WeatherVec EffectiveVec()
+{
+#if defined(GTA2_PORT_SDL)
+    if (getenv("REG2_3D_WEATHER") != NULL)
+    {
+        const PortPass3D::WeatherState s = PortPass3D::GetWeather();
+        WeatherVec v = {};
+        v.mSun = s.mSunScale;
+        v.mAmbient = s.mAmbientScale;
+        v.mFog3D = s.mFogDensity;
+        v.mFog = s.mFogDensity > 0.015f ? ClampF((s.mFogDensity - 0.012f) * 250.0f, 0.0f, kMaxDensity) : 0.0f;
+        v.mCloud = s.mCloudCover;
+        v.mRain = s.mRain;
+        v.mStorm = s.mStorm;
+        v.mTop[0] = s.mSkyTop.mX;
+        v.mTop[1] = s.mSkyTop.mY;
+        v.mTop[2] = s.mSkyTop.mZ;
+        v.mHorizon[0] = s.mSkyHorizon.mX;
+        v.mHorizon[1] = s.mSkyHorizon.mY;
+        v.mHorizon[2] = s.mSkyHorizon.mZ;
+        return v;
+    }
+#endif
+    WeatherVec v = Current();
+#if defined(GTA2_PORT_SDL)
+    if (const char* pWet = getenv("REG2_3D_WET"))
+    {
+        if (*pWet)
+        {
+            if (strcmp(pWet, "storm") == 0)
+            {
+                v = kStages[kStorm].mVec;
+            }
+            else if (strcmp(pWet, "rain") == 0)
+            {
+                v = kStages[kRain].mVec;
             }
             else
             {
-                SpellDry();
+                v = LerpVec(kStages[kClear].mVec, kStages[kRain].mVec,
+                            ClampF(static_cast<f32>(atof(pWet)), 0.0f, 1.0f));
             }
         }
     }
-    const f32 step = sWetRate * dt;
-    if (sWet < sWetTo)
+    if (const char* pFog = getenv("REG2_3D_FOG"))
     {
-        sWet = sWet + step > sWetTo ? sWetTo : sWet + step;
+        if (*pFog)
+        {
+            const f32 d = ClampF(static_cast<f32>(atof(pFog)), 0.0f, kMaxDensity);
+            v.mFog = d;
+            v.mFog3D = 0.0024f + 0.0060f * d;
+            if (d > 0.01f)
+            {
+                v.mCloud = fmaxf(v.mCloud, 0.40f + 0.15f * d);
+                v.mSun = fminf(v.mSun, 0.85f - 0.25f * d);
+                v.mAmbient = fminf(v.mAmbient, 0.95f - 0.12f * d);
+            }
+        }
     }
-    else if (sWet > sWetTo)
-    {
-        sWet = sWet - step < sWetTo ? sWetTo : sWet - step;
-    }
-    const f32 stormStep = dt / (sStormTo > sStorm ? 8.0f : 20.0f);
-    if (sStorm < sStormTo)
-    {
-        sStorm = sStorm + stormStep > sStormTo ? sStormTo : sStorm + stormStep;
-    }
-    else if (sStorm > sStormTo)
-    {
-        sStorm = sStorm - stormStep < sStormTo ? sStormTo : sStorm - stormStep;
-    }
+#endif
+    return v;
 }
 
 // -------------------------------------------------------------------------------------------------------------------
@@ -802,57 +855,35 @@ u32 Rgba(u32 r, u32 g, u32 b, u32 a)
 }
 
 #if defined(GTA2_PORT_SDL)
-// The 3D pass's preset follows the port's weather: storm, rain, then fog by density (overcast below the fog
-// threshold), clear — unless REG2_3D_WEATHER fixes the preset itself. The fog scale follows FOG STRENGTH inside
-// the fog presets and is 1 in the rain and storm presets (their own density is already tuned).
-void SyncPass3D(f32 dens)
+// Hands the 3D pass the simulation's own blended state: the sun, haze, cloud cover, rain, storm and sky colours
+// from the one vector, so the sky and the weather always agree. With REG2_3D_WEATHER set the pass is driven by the
+// env preset instead and is left alone.
+void PushPass3D()
 {
     if (getenv("REG2_3D_WEATHER") != NULL)
     {
         return;
     }
-    s32 preset;
-    if (sStorm > 0.25f)
-    {
-        preset = 4;
-    }
-    else if (sWet > 0.15f)
-    {
-        preset = 3;
-    }
-    else if (dens >= 1.7f)
-    {
-        preset = 2;
-    }
-    else if (dens > 0.001f)
-    {
-        preset = 1;
-    }
-    else
-    {
-        preset = 0;
-    }
-    static s32 sLastPreset = -1;
-    const f32 fogScale = preset == 0 || preset > 2 ? 1.0f : ClampF(dens / 2.0f, 0.35f, 1.9f);
-    if (preset != sLastPreset)
-    {
-        sLastPreset = preset;
-        static const char* kNames[] = {"clear", "overcast", "fog", "rain", "storm"};
-        PortPass3D::SetWeather(kNames[preset]);
-        if (Debug())
-        {
-            fprintf(stderr, "[weather] 3D air: preset %s, fog scale %.2f\n", kNames[preset],
-                    static_cast<double>(fogScale));
-        }
-    }
-    PortPass3D::SetFogScale(fogScale);
+    const WeatherVec v = EffectiveVec();
+    PortPass3D::WeatherState s = {};
+    s.mSunScale = v.mSun;
+    s.mAmbientScale = v.mAmbient;
+    s.mFogDensity = v.mFog3D;
+    s.mCloudCover = v.mCloud;
+    s.mSkyTop = {v.mTop[0], v.mTop[1], v.mTop[2]};
+    s.mSkyHorizon = {v.mHorizon[0], v.mHorizon[1], v.mHorizon[2]};
+    s.mRain = v.mRain;
+    s.mStorm = v.mStorm;
+    PortPass3D::SetWeatherState(s);
+    PortPass3D::SetFogScale(1.0f);
 }
 
 // The rain actually falling: the port's own wet spell, or the 3D pass's rain preset when REG2_3D_WEATHER drives it.
 f32 EffectiveRain()
 {
     const f32 pass = PortPass3D::WeatherRain();
-    return pass > sWet ? pass : sWet;
+    const f32 own = EffectiveVec().mRain;
+    return pass > own ? pass : own;
 }
 
 // The weather's sounds: a looping WAV whose volume follows the rain, and the storm's thunder claps as the 3D pass
@@ -1039,22 +1070,21 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
 
 void Start()
 {
-    sDensity = -1.0f;
-    sTarget = 0.0f;
-    sRate = 0.0f;
-    sNext = 0.0f;
-    sLeft = 0.0f;
-    sFog = 0;
-    sMode = -1;
-    sNightFog = -1;
+    sStarted = false;
+    sSimOn = false;
+    sBlending = false;
+    sBlendT = 0.0f;
+    sBlendDur = 0.0f;
+    sHold = 0.0f;
+    sStage = kClear;
+    sToStage = kClear;
+    sClock = 0.0f;
+    sLastRun = 0.0;
+    sNow = kStages[kClear].mVec;
+    sFrom = sNow;
+    sTo = sNow;
     sNumWisps = 0;
     sPushedId = 0;
-    sWet = 0.0f;
-    sWetTo = 0.0f;
-    sStorm = 0.0f;
-    sStormTo = 0.0f;
-    sWetLeft = 0.0f;
-    sWetKind = -1;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
     sDropTime = -1.0;
@@ -1069,12 +1099,13 @@ void Reset()
 {
     sNumWisps = 0;
     sPushedId = 0;
-    sDensity = -1.0f;
-    sWet = 0.0f;
-    sWetTo = 0.0f;
-    sStorm = 0.0f;
-    sStormTo = 0.0f;
-    sWetKind = -1;
+    sStarted = false;
+    sSimOn = false;
+    sBlending = false;
+    sLastRun = 0.0;
+    sClock = 0.0f;
+    sHold = 0.0f;
+    sNow = kStages[kClear].mVec;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
     sDropTime = -1.0;
@@ -1084,136 +1115,28 @@ void Reset()
 
 f32 Density()
 {
-#if defined(GTA2_PORT_SDL)
-    // REG2_3D_FOG=<0..3>: a fixed density for a measurement (as GTA2_FOG in the rat port)
-    if (const char* pFixed = getenv("REG2_3D_FOG"))
-    {
-        if (*pFixed)
-        {
-            return ClampF(static_cast<f32>(atof(pFixed)), 0.0f, kMaxDensity);
-        }
-    }
-#endif
     const bool on = PortSettings::Weather();
-    const s32 mode = on ? PortSettings::WeatherMode() + 1 : 0; // 1 ALWAYS, 2 RANDOM, 3 NIGHT
-    const f32 hi = static_cast<f32>(PortSettings::FogStrength() + 1); // 1 LIGHT .. 3 THICK
     const f64 now = PortFrameLoop::WorldSeconds();
-    const bool fresh = sDensity < 0.0f || mode != sMode;
-    if (fresh)
+    if (!sStarted)
     {
-        sMode = mode;
         sLastRun = now;
-        sDensity = 0.0f;
-        sTarget = 0.0f;
-        sNightFog = -1;
-        sFog = 0;
-        sWet = 0.0f;
-        sWetTo = 0.0f;
-        sStorm = 0.0f;
-        sStormTo = 0.0f;
-        sWetLeft = 0.0f;
-        sWetKind = -1;
-        if (mode == 1)
+        TickWeather(0.0f, on);
+    }
+    else
+    {
+        f64 dt = now - sLastRun;
+        sLastRun = now;
+        if (dt < 0.0)
         {
-            sDensity = ClampF(hi - 0.3f, 0.4f, kMaxDensity);
-            Go(sDensity, 1.0f);
-            sNext = 60.0f + 90.0f * Rnd();
+            dt = 0.0;
         }
-        else if (mode == 2)
+        if (dt > 1.0)
         {
-            const s32 p = Phase();
-            sHour = p >= 0 ? PortDayNight::Hour() : 0.0;
-            sHours = 0.0;
-            sRollAt = 0.0;
-            if ((p < 0 || p == 2 || p == 3) && Rnd() < 0.4f) // the game may start in fog
-            {
-                SpellFog(hi, true);
-                sEndAt = 2.0 + 4.0 * Rnd();
-                sReal = 0.0f;
-                sRollAt = 1.5;
-            }
-            else if (p < 0)
-            {
-                SpellClear();
-            }
+            dt = 1.0;
         }
+        TickWeather(static_cast<f32>(dt), on);
     }
-    if (Debug())
-    {
-        static s32 sLoggedMode = -1;
-        if (sLoggedMode != mode)
-        {
-            sLoggedMode = mode;
-            fprintf(stderr, "[weather] mode %d (0 off, 1 always, 2 random, 3 night), strength %.0f\n", mode, hi);
-        }
-    }
-    f64 dt = now - sLastRun;
-    sLastRun = now;
-    if (dt < 0.0)
-    {
-        dt = 0.0;
-    }
-    if (dt > 1.0)
-    {
-        dt = 1.0;
-    }
-    const f32 dtf = static_cast<f32>(dt);
-    TickPrecipitation(dtf, mode);
-#if defined(GTA2_PORT_SDL)
-    // REG2_3D_WET=<0..1>|rain|storm: fixes the precipitation for a measurement (as REG2_3D_FOG does the fog), so
-    // the coupling to the 3D presets and the sounds can be tested without waiting out a RANDOM spell.
-    if (const char* pWet = getenv("REG2_3D_WET"))
-    {
-        if (*pWet)
-        {
-            if (strcmp(pWet, "storm") == 0)
-            {
-                sWet = 1.0f;
-                sStorm = 1.0f;
-            }
-            else if (strcmp(pWet, "rain") == 0)
-            {
-                sWet = 0.8f;
-                sStorm = 0.0f;
-            }
-            else
-            {
-                sWet = ClampF(static_cast<f32>(atof(pWet)), 0.0f, 1.0f);
-                sStorm = 0.0f;
-            }
-            sWetTo = sWet;
-            sStormTo = sStorm;
-        }
-    }
-#endif
-    switch (mode)
-    {
-        case 1: // ALWAYS: around FOG STRENGTH
-            if ((sNext -= dtf) <= 0.0f)
-            {
-                Wander(ClampF(hi - 0.8f, 0.4f, kMaxDensity), ClampF(hi + 0.5f, 0.4f, kMaxDensity));
-            }
-            break;
-        case 2: // RANDOM
-            RandomTick(dtf, hi);
-            break;
-        case 3: // NIGHT
-            NightTick(dtf, hi);
-            break;
-        default:
-            sDensity = 0.0f;
-            sTarget = 0.0f;
-            return 0.0f;
-    }
-    if (sDensity < sTarget)
-    {
-        sDensity = sDensity + sRate * dtf > sTarget ? sTarget : sDensity + sRate * dtf;
-    }
-    else if (sDensity > sTarget)
-    {
-        sDensity = sDensity - sRate * dtf < sTarget ? sTarget : sDensity - sRate * dtf;
-    }
-    return sDensity;
+    return EffectiveVec().mFog;
 }
 
 void DrawTopDown()
@@ -1231,9 +1154,9 @@ void DrawTopDown()
     const f32 dens = Density();
 #if defined(GTA2_PORT_SDL)
     UpdateWeatherAudio();
-    // The top-down view follows the same presets as the 3D one (overcast, fog, rain, storm — and the storm's
-    // lightning through EffectiveSun), so the two views show the same weather.
-    SyncPass3D(dens);
+    // The top-down view hands the pass the same simulated state as the 3D one (and gets the storm's lightning
+    // through EffectiveSun and WeatherFlash), so the two views show the same weather.
+    PushPass3D();
 #endif
     if (dens <= 0.001f && EffectiveRain() <= 0.001f)
     {
@@ -1396,11 +1319,10 @@ void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
         return;
     }
     const f32 dens = Density();
-    // The 3D pass's own air follows the weather: the preset brings the sky, the sun and the haze's colour, and the
-    // density scales that preset's fog (LIGHT 1 .. THICK 3 -> 0.5 .. 1.5 of it) in the fog presets; rain and
-    // storms bring their own presets, unless REG2_3D_WEATHER fixes the sky itself. The shared shader core makes
-    // the fog a volume (SceneFog in core.glsl): a ground layer, drifting banks and the sun's glow in it.
-    SyncPass3D(dens);
+    // The simulation hands the pass its blended state (sun, haze, cloud cover, rain, storm, sky colours), unless
+    // REG2_3D_WEATHER fixes the pass's preset. The shared shader core makes the fog a volume (SceneFog in
+    // core.glsl): a ground layer, drifting banks and the sun's glow in it.
+    PushPass3D();
     UpdateWeatherAudio();
     AdvanceRain(pEye, pFwd, pFocus);
     if (dens <= 0.001f)

@@ -251,6 +251,30 @@ voices across the driver's close/reopen (3D SOUND). The Vulkan top-down frame do
 (same as the fog wisps), so rain streaks and the lightning veil show in the GL top-down view; the Vulkan 3D view
 has them (the sky shader is shared). Still open: wet roads, splashes on the street, lightning shadows.
 
+**Unified continuous simulation (turn 505, work in progress).** `port/src/weather.cpp` now runs the whole weather
+as one simulation instead of the old separate fog / rain / preset switches: a single state vector `WeatherVec`
+(sun, ambient, 3D haze, 2D fog-wisp density, cloud cover, rain, storm, sky zenith and horizon) that moves through
+a graph of seven stages — `clear`, `partly cloudy`, `overcast`, `light rain`, `rain`, `storm`, `fog` — giving one
+consistent picture at every moment (no sun shining through rain, rain only after the sky has clouded over, thunder
+only in a storm). `PickNext` only walks to neighbours, weighted by the clock (fog at night and dawn, storms in the
+afternoon and evening); `BeginChange` blends the whole vector with a smoothstep over 18–110 s (never under 20 s,
+longer the more changes at once) and every stage then holds 35–300 s (`kStages`, `StageVec`: the fog stage draws
+its own thickness 0.9–2.6 per visit). With the WEATHER setting off the sky simply fades back to clear over
+~16–80 s and no stage is chosen. The shared world fog also breathes slowly (`Current`: cloud cover ±0.04 and the
+fog wisps ±16 % around the blended value).
+The simulation hands the 3D pass its state directly: `PortPass3D::SetWeatherState` (`pass3d.cpp`) makes
+`UpdateWeather` take the external state as-is (no preset blending and no 3-minute auto cycle) and
+`PortWeather::PushPass3D` calls it from both `DrawTopDown` and `Add3D`; `REG2_3D_WEATHER=<preset>` still overrides
+the pass, and `EffectiveVec` then reads the pass's state back so the 2D wisps, rain and flash follow it too.
+`REG2_3D_FOG` and `REG2_3D_WET` override the vector for measurements (a fixed fog density or rain/storm stage, the
+rest of the vector pulled along). In the sky shader a closed deck now hides the sun disc entirely
+(`sunClear *= 1 − 0.95·smoothstep(0.50, 0.80, uClouds)`), on top of the cloud directly at the sun's spot.
+**Still to do (next session):** the WEATHER group of the WORLD page still shows the old WEATHER MODE and FOG
+STRENGTH rows — the setting is to become a single ON/OFF (the simulation itself is fully automatic), removing
+`kWeatherMode` / `kFogStrength`, `WeatherMode()` / `FogStrength()` and their unused `r2_374`..`r2_388` texts; the
+reworked simulation compiles but has not been run in game yet (transitions, timings and the stage weights still
+to be checked and tuned).
+
 #### Sky (skybox) — turn 241
 
 `kSkyFS` in `pass3d.cpp`: horizon→zenith gradient (`uHorizon`/`uTop` from weather × clock), a low glow on the
@@ -2329,9 +2353,9 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_VKSHADOWDUMP=<dir>` | the Vulkan backend's own shadow maps read back to the CPU once per run — `vkfar.pgm`, `vknear.pgm`, `vklamp.pgm` (depth × 255, Vulkan image row order; `1 - x` matches the GL dumps above) |
 | `REG2_3D_HOUR`, `REG2_3D_YAW`, `REG2_3D_PITCH`, `REG2_3D_CAMDIST` | time of day and camera, for tests without a mouse |
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
-| `REG2_3D_WEATHER=clear|overcast|fog|rain|storm|auto` | weather: sun, fog, sky, clouds, rain and lightning (auto switches every 3 min through all five) |
-| `REG2_3D_FOG=0..3` | test: fixes the WEATHER's fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port |
-| `REG2_3D_WET=<0..1>|rain|storm` | test: fixes the port weather's rain/storm for a measurement (as `REG2_3D_FOG` does the fog) — the preset, rain streaks and the sounds then follow it; unset returns the RANDOM spells |
+| `REG2_3D_WEATHER=clear|overcast|fog|rain|storm|auto` | fixed preset overriding the simulated weather: sun, fog, sky, clouds, rain and lightning (auto switches every 3 min through all five) |
+| `REG2_3D_FOG=0..3` | test: fixes the weather's 2D fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port (the rest of the weather vector follows it) |
+| `REG2_3D_WET=<0..1>|rain|storm` | test: fixes the simulated weather at a rain/storm stage (as `REG2_3D_FOG` does the fog) — sun, clouds, rain, storm, streaks and sounds then follow it; unset returns the simulation |
 | `REG2_3D_FLASH=<0..1>`, `REG2_3D_BOLT=<seed>` | test: holds a lightning flash (and a bolt with that seed) for a still shot |
 | `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength, the 3D preset and fog scale it set, lightning strikes (peak, duration, seed), thunder claps; the wisps' glow and heat near fires and blasts |
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
@@ -4739,8 +4763,10 @@ effect on the simulation.
   around the view (`PortModels3DDraw::AddEffect`, slot 0, 2.2× the top-down size, alpha ×0.4, ±20 cells) for the
   moving volumes the shader cannot make. `REG2_3D_WEATHER` still overrides the sky and the weather passes then
   leave it alone.
-- **Rain and storms (turn 477)**: RANDOM mode adds its own spells on the same world clock and RNG — dry 2–7 min,
-  then a wet spell: rain (70 %) or storm (30 %, 1–3 min). `sWet` (0..1) drives the 3D streak billboards (effect slot
+- **Rain and storms (turn 477; superseded by the unified simulation, turn 505)**: the earlier rain/storm spells
+  on the old RANDOM mode were replaced by the single weather simulation (stages, blending, `TickWeather`) described
+  above; the rest of this section (particles, sounds, coupling) still holds. Old description: RANDOM mode adds its
+  own spells on the same world clock and RNG — dry 2–7 min, then a wet spell: rain (70 %) or storm (30 %, 1–3 min). `sWet` (0..1) drives the 3D streak billboards (effect slot
   8 `MakeEffectPixels`, additive, a thin tapered core; 280 drops at full intensity in an ±11-cell box around the
   view, falling 18–28 cells/s slanted with the wind, respawned at the top when they reach the street), the rain
   loop's volume and the top-down streaks (150 quads on the atlas's white cell, alpha 0.10–0.32); `sStorm` drives

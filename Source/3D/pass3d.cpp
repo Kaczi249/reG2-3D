@@ -409,6 +409,11 @@ bool sAutomatic;
 float sSkyTimeValue;
 float sAutoClock;
 int sAutoIndex;
+// The weather simulation's state (port/src/weather.cpp, SetWeatherState): when set it replaces the preset blending
+// and the automatic cycle — the simulation already blends its stages over time, and everything it hands over comes
+// from one consistent picture (no sun through rain, no clear sky in fog).
+bool sExternalState;
+WeatherState sExternalStateValue;
 
 // The lightning of a storm: a strike every few seconds while mStorm is high, each a flash (fast attack, decay and a
 // second return stroke) whose seed picks the bolt's place on the dome (0 = sheet lightning, flash alone). The thunder
@@ -1264,6 +1269,7 @@ void SetWeather(const char* pName)
     if (strcmp(pName, "auto") == 0)
     {
         sAutomatic = true;
+        sExternalState = false;
         return;
     }
     const Preset* pPreset = FindPreset(pName);
@@ -1271,8 +1277,16 @@ void SetWeather(const char* pName)
     {
         sTarget = pPreset;
         sAutomatic = false;
+        sExternalState = false;
         sChangedAt = 0.0f;
     }
+}
+
+void SetWeatherState(const WeatherState& state)
+{
+    sExternalStateValue = state;
+    sExternalState = true;
+    sAutomatic = false;
 }
 
 void UpdateWeather(float seconds)
@@ -1286,27 +1300,36 @@ void UpdateWeather(float seconds)
         seconds = 0.25f; // a hitch does not turn into a burst of strikes
     }
     sSkyTimeValue += seconds;
-    sChangedAt += seconds;
-    if (sAutomatic)
+    if (sExternalState)
     {
-        sAutoClock += seconds;
-        if (sAutoClock > 180.0f)
-        {
-            sAutoClock = 0.0f;
-            sAutoIndex = (sAutoIndex + 1) % 5;
-            sTarget = &kPresets[sAutoIndex];
-        }
+        // The simulation's own state (port/src/weather.cpp) is already blended over its transitions: take it as it
+        // is. Its lightning fields are not used (the flash and the bolt are the pass's here below).
+        sCurrent = sExternalStateValue;
     }
-    // Two and a half seconds to settle onto the new preset.
-    const float t = sChangedAt < 2.5f ? sChangedAt / 2.5f : 1.0f;
-    sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, t * 0.12f);
-    sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, t * 0.12f);
-    sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, t * 0.12f);
-    sCurrent.mCloudCover = Blend(sCurrent.mCloudCover, sTarget->mState.mCloudCover, t * 0.12f);
-    sCurrent.mRain = Blend(sCurrent.mRain, sTarget->mState.mRain, t * 0.12f);
-    sCurrent.mStorm = Blend(sCurrent.mStorm, sTarget->mState.mStorm, t * 0.12f);
-    sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
-    sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
+    else
+    {
+        sChangedAt += seconds;
+        if (sAutomatic)
+        {
+            sAutoClock += seconds;
+            if (sAutoClock > 180.0f)
+            {
+                sAutoClock = 0.0f;
+                sAutoIndex = (sAutoIndex + 1) % 5;
+                sTarget = &kPresets[sAutoIndex];
+            }
+        }
+        // Two and a half seconds to settle onto the new preset.
+        const float t = sChangedAt < 2.5f ? sChangedAt / 2.5f : 1.0f;
+        sCurrent.mSunScale = Blend(sCurrent.mSunScale, sTarget->mState.mSunScale, t * 0.12f);
+        sCurrent.mAmbientScale = Blend(sCurrent.mAmbientScale, sTarget->mState.mAmbientScale, t * 0.12f);
+        sCurrent.mFogDensity = Blend(sCurrent.mFogDensity, sTarget->mState.mFogDensity, t * 0.12f);
+        sCurrent.mCloudCover = Blend(sCurrent.mCloudCover, sTarget->mState.mCloudCover, t * 0.12f);
+        sCurrent.mRain = Blend(sCurrent.mRain, sTarget->mState.mRain, t * 0.12f);
+        sCurrent.mStorm = Blend(sCurrent.mStorm, sTarget->mState.mStorm, t * 0.12f);
+        sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
+        sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
+    }
     // The storm's strikes: a flash lights the dome and the street (the passes read sCurrent.mLightning) and a bolt
     // stands on the dome for its first quarter second (mBoltSeed); the clap follows after a distance delay.
     sFlashAge += seconds;

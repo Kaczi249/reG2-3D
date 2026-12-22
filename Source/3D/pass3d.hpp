@@ -92,12 +92,19 @@ struct WeatherState
 };
 
 
-// `name` is clear, overcast, fog, rain or storm; unrecognised names leave the weather alone.
+// `name` is clear, overcast, fog, rain or storm; unrecognised names leave the weather alone. A name also leaves the
+// external state SetWeatherState set, so the pass blends towards that preset again.
 void SetWeather(const char* name);
-// The fog's multiplier on the preset's own density (port/src/weather.cpp's FOG STRENGTH): 1 is the preset.
+// The fog's multiplier on the preset's own density: 1 is the preset (the weather simulation hands absolute
+// densities, so it uses 1).
 void SetFogScale(float scale);
-// Blends towards the preset that is due, towards the next one when the automatic cycle asks for it, and runs the
-// lightning strikes of a storm (their flash and the thunder claps the audio takes with TakeThunder).
+// The weather simulation's continuously blended state (port/src/weather.cpp): while it is set, UpdateWeather keeps
+// the pass at these numbers instead of blending towards a preset, so the sun, haze, cloud cover, rain, storm and
+// sky colours always come from one consistent picture.
+void SetWeatherState(const WeatherState& state);
+// Blends towards the preset that is due, towards the next one when the automatic cycle asks for it (or takes the
+// external state as it is), and runs the lightning strikes of a storm (their flash and the thunder claps the audio
+// takes with TakeThunder).
 void UpdateWeather(float seconds);
 WeatherState GetWeather();
 // The rain intensity (0..1) and lightning flash (0..1) without the whole state, for the weather's own particles

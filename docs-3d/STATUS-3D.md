@@ -17734,3 +17734,63 @@ removed).
 
 **State for tomorrow:** this commit touched only docs (`STATUS-3D.md`, `PLAN-3D.md`, `README-3D.md`); the other
 sessions' uncommitted edits in the same files were left out.
+
+## Turn 505 — weather simulation rework (work in progress, handoff): one continuous, logical, random weather simulation instead of the fog/rain/preset switches
+
+The user asked: "kontynuuj ulepszanie systemu, system pogodowy ma być w pełni dynamiczny i losowy, i nie w stylu
+włącz/wyłącz tylko płynnie przechodzić między etapami, system musi być też logiczny, czyli na przykład nie może być
+jednocześnie słonecznie i padać deszcz. Cały system musi być w ustawieniach tylko włącz lub wyłącz, włączony
+realizuje całą symulację." This turn is the simulation rewrite; it builds on Linux, but was not yet run in game
+and the settings are not yet reduced to ON/OFF — that is the first thing for the next session (below).
+
+- **`port/src/weather.cpp`: one simulation, one state vector.** The old separate machines (fog density `sDensity`
+  with ALWAYS/RANDOM/NIGHT, the rain/storm spells `sWet`/`sStorm`, and the `SyncPass3D` preset mapping) are
+  replaced by `WeatherVec` — sun, ambient, 3D haze (`mFog3D`), 2D fog-wisps density (`mFog` 0..3), cloud cover,
+  rain, storm, sky zenith and horizon — and seven **stages** in `kStages` (`clear`, `partly cloudy`, `overcast`,
+  `light rain`, `rain`, `storm`, `fog`), each a complete consistent picture (e.g. rain has sun 0.20, ambient 0.60,
+  cloud 1.0, rain 0.72; storm sun 0.12, cloud 1.0, rain 1.0, storm 1.0, dark sky). `PickNext` only walks the stage
+  graph to neighbours (no clear -> rain edge: clear -> partly cloudy -> overcast -> light rain -> rain -> storm and
+  back; fog from calm stages), weighted by the clock (`FogLikelihood`: night/dawn; `StormLikelihood`: afternoon
+  and evening). `BeginChange` blends the whole vector with a smoothstep over `18 + 55·distance + 12·Rnd`,
+  clamped 20..110 s; a stage holds `kDurLo..kDurHi` (35–300 s). The Fog stage draws its own thickness 0.9..2.6
+  per visit (`StageVec`: `mFog3D = 0.0100 + 0.0042·mFog`). `TickWeather` runs on the world clock (paused game holds
+  it) with the port's own xorshift RNG; WEATHER off fades the whole vector back to clear over 16–80 s and picks no
+  new stage (no snap); a fresh level starts in `PickStart` (fog at night with 35 %·FogLikelihood, else clear /
+  partly cloudy / overcast). `Current()` adds the slow breathing (cloud ±0.04, fog ±16 %) so a settled stage still
+  moves. `EffectiveVec()` is what the visuals read: `REG2_3D_WEATHER=<preset>` reads the pass's state back,
+  `REG2_3D_FOG` / `REG2_3D_WET` override the vector (pulling cloud/sun along so the picture stays logical).
+- **`Source/3D/pass3d.{hpp,cpp}`: external continuous state.** `SetWeatherState(const WeatherState&)`; while set,
+  `UpdateWeather` takes the handed state as it is instead of blending towards a `kPresets` entry and the 3-minute
+  `auto` cycle is off (the pass's own lightning envelope, bolt seed and thunder queue still run on top of
+  `mStorm`). `SetWeather(name)` clears the external state again. `port/src/weather.cpp` now includes the real
+  `Source/3D/pass3d.hpp` (the hand-declared subset moved out) and calls `PortPass3D::SetWeatherState` from
+  `PushPass3D()` in both `DrawTopDown` and `Add3D` (was `SyncPass3D`), with `SetFogScale(1.0f)` — the simulation
+  hands absolute densities.
+- **`Source/3D/shader/sky.frag.glsl`:** a closed deck hides the sun disc completely (`sunClear` now multiplied by
+  `1 − 0.95·smoothstep(0.50, 0.80, uClouds)`), on top of the cloud sampled at the sun's spot: no bright sun while
+  overcast, raining or storming in the 3D sky (GL and Vulkan, shared shader).
+- **Verified this turn:** `sh tools/build3d.sh --target gta2` links (`release/release-linux/reG23D`). NOT verified
+  yet in a running game: stage transitions, blend timings, the weights, the 2D wisps under the new density, the
+  rain visual (`AdvanceRain`/`DrawTopDownRain` now read `EffectiveVec().mRain` through `EffectiveRain()`), the
+  thunder (still from the pass's `TakeThunder`), `REG2_3D_WEATHER` override and the Vulkan top-down note. No
+  `REG2_3D_WEATHERDBG` log from the new simulation was seen yet (`-> stage (blend N s)`, `stage, holds N s` lines
+  are in `TickWeather`/`BeginChange`).
+
+**Next session (in order):**
+1. Settings: make the WEATHER group a single ON/OFF — remove `kWeatherMode` and `kFogStrength` from the `Id` enum,
+   `kWorldSettings` (`kWeatherGroup, kWeather` only), `kWeatherModes` / `kFogStrengths`, their `ScreenName` /
+   `ScreenDefault` / `Help` / `Value` / `Adjust` branches, `WeatherMode()` / `FogStrength()` (`settings.hpp`), and
+   the `r2_374`..`r2_388` translation entries in `kTranslations` (they are not referenced anywhere else); update
+   the WEATHER help text to say the one switch runs the whole simulation (sun, clouds, rain, storms, fog); rebuild
+   and `ui_translations.py check`.
+2. Run the game hidden (private profile, `REG2_3D_WEATHERDBG=1`) and watch the stage log: check the stage order,
+   blend lengths, that rain never starts from clear, the 2D wisps follow `mFog`, the storm lightning/thunder still
+   fire, `REG2_3D_WEATHER=clear|rain|storm` still overrides, `REG2_3D_WET` / `REG2_3D_FOG` still work; screenshot
+   the stages (GL and Vulkan).
+3. Tune stage durations/weights and blend times from the log; then update README-3D.md (the "still to do" line in
+   the Weather section) and PLAN-3D.md.
+
+State: HEAD when written was `34ae099733` (t504). Files changed by this turn: `port/src/weather.cpp`,
+`port/src/weather.hpp`, `Source/3D/pass3d.cpp`, `Source/3D/pass3d.hpp`, `Source/3D/shader/sky.frag.glsl`,
+`docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md`; the other sessions' staged/unstaged edits
+(phone, doors, fonts, music, etc.) were left out of the commit.

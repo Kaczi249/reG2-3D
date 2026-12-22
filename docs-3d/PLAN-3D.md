@@ -1036,3 +1036,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `sty_to_ttf.py` and the builder), rasterisation at the real screen scale (`mag`, outW/outH, `mFontHd` in
   thousandths); measured: font cells per style (HUD/text 12×25, message 33×64, fstyle 21×22 menu…), one cell height
   per font, HUD font art has no counters; test API goes silent in the pause menu on the current HEAD.
+- 505: weather simulation rework (WIP) — `port/src/weather.cpp` now runs one continuous simulation (`WeatherVec`
+  + 7 stages clear/partly cloudy/overcast/light rain/rain/storm/fog, `PickNext` neighbour graph weighted by the
+  clock, whole-vector smoothstep blends 20–110 s, stage holds 35–300 s, WEATHER off fades to clear without
+  snapping); `PortPass3D::SetWeatherState` takes the state as-is (`PushPass3D` from both views, `REG2_3D_WEATHER`
+  still overrides), sky shader hides the sun disc under a closed deck. Next: WEATHER setting reduced to one
+  ON/OFF (drop kWeatherMode/kFogStrength and r2_374..r2_388), in-game verification and tuning.

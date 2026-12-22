@@ -160,7 +160,9 @@ void main()
     vec2 sunSpot = uEye.xy + uSunDir.xy * (120.0 / uSunDir.z);
     sunCloud = CloudDensity(sunSpot, uTime, REG2_SKY_OCT - 1);
   }
-  float sunClear = 1.0 - 0.92 * sunCloud;
+// A cloud at the sun's spot takes it away, and a closed deck (overcast, rain, storm, fog) hides the disc entirely:
+// the sky never shows a bright sun while clouds cover it or rain is falling.
+  float sunClear = (1.0 - 0.92 * sunCloud) * (1.0 - 0.95 * smoothstep(0.50, 0.80, uClouds));
   colour += (sunDiscColour * (disc * (1.8 + 1.2 * day)) + uSunColour * (halo + glare)) * (sunFade * sunClear);
   // Clouds: a slab of cloud 120..160 cells above the eye, marched in ten jittered steps. The field is the one
   // the ground's cloud shadows sample (SceneCloudDensity), so a shadow lies under its own cloud; the column has a
