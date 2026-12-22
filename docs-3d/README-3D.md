@@ -5880,3 +5880,18 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   into the Wellard's rear tyre).
 - Fleet: 367 563 → 366 603 triangles; slivers 16 388; 0 crossings, 0 duplicate triangle sets, 0 overhangs,
   `carcheck --all` 83/0 flagged.
+
+### Car models: the Cop Car's rear window read from the art, and its split rear screen (turn 591)
+
+- `spritescan.SpriteParts._measured_windows`: a dark rear-screen fallback. When the chromaticity test finds no rear
+  window and the **windscreen itself was picked by the dark fallback** (`windscreen_dark`), the dark rows (below
+  0.68·ref) behind the bright run are read: 2-16 % of the body length, ending at least 2 % before the tail, and the
+  run nearest the game's table rear offset is taken when its centre lies within 0.03 n of it. The Cop Car's rear
+  window (sprite rows 108..110, two dark panes around a pale pillar, neutral grey glass the hue test cannot see)
+  becomes measured; the Wellard's becomes 112..115 instead of the table's 114..116; the other 7 dark-windscreen cars
+  are unchanged (and a blanket dark fallback would have caught 12 cars' tail rows).
+- `_rear_split` runs on the measured band and finds the pillar in the `glass_like` mask → Cop Car
+  `rear_window_split: true`, `rear_post {x 0.0, w 0.095}`; `rear_band {half 0.625, corner_rear 0.333}`.
+- Specs 001/012 regenerated (sections, parts panels follow the new cabin rows; the Cop Car roof band grows from
+  45..102 to 45..107 and the trunk panel shrinks 147 → 38 px); models rebuilt; carcheck 83/0 flagged, 0 overhangs,
+  0 crossings, 0 doubles, slivers 221 (12) / 144 (1), `test_build_car.py` passes.

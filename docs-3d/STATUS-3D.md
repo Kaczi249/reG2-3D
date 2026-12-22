@@ -20423,3 +20423,38 @@ trigger guard to a butt 42 mm behind the fist and 29.5 mm below the receiver, wi
   size). `weapon_sheet.py` side/top/three-quarter against the HUD icon, `pedpose.py` `gun2`/`walk2` at 900 px and a
   hidden game run (`REG2_3D_TESTMODEL=1 REG2_3D_TESTPEDMODEL=0 REG2_3D_TESTWEAPONMODEL=6 REG2_3D_TESTWEAPON=1`):
   `[models3d] 110 models, 420069 triangles, 0 failed`, the test body carries the shotgun with the compact grip.
+
+## Turn 591 — the Cop Car's rear window measured from the art, and its split rear screen
+
+The Cop Car (12) was left with one misread screen after turn 589: `windscreen` came from the art (rows 40..44) but
+`rear_window` was still `synthetic` — the rows the game's table puts it at (103..107) — because the sprite paints the
+glass a neutral dark grey with the same hue as the pale paint (0.03-0.08 off, under the 0.16 chromaticity threshold
+`_measured_windows` uses). The art's real rear window is at rows 108..110: two dark panes (sprite cols 13..19 and
+44..50, luminance 0.21-0.29) either side of a pale pillar (cols 29..33, 0.65-0.86). So the roof was 5 rows too short
+(45..102 instead of 45..107), the model's rear glass sat 2 cm too far forward, and the split rear window was not
+built.
+
+- **`spritescan.SpriteParts._measured_windows` — a dark rear-screen fallback.** The windscreen already has one (a row
+  run below 0.60·ref before the roof, 2-16 % of the length, within 0.045 n of the table's front offset). The rear had
+  none. Added: when the chromaticity test found no rear **and the windscreen itself was picked by that dark
+  fallback** (`windscreen_dark`), the dark rows right behind the bright run are read at 0.68·ref, 2-16 % of the
+  length, 2 % clear of the tail, and the run nearest the table's rear offset is taken when its centre lies within
+  0.03 n of it (tighter than the windscreen's 0.045 n; the Wellard's tail rows sit 5.5 rows from the table and are
+  rejected). The band is anchored on the table offset rather than on `roof[1]` because the Cop Car's bright run ends
+  at row 69 (the red/blue light bar breaks it, and `_reconcile_cabin` rebuilds the roof from the screen rows).
+- **What the fallback hits.** Probed over the 9 cars whose windscreen uses the dark fallback (1, 2, 12, 16, 31, 36,
+  60, 63, 73): only the Cop Car (108..110) and the Wellard (112..115 instead of the table's 114..116) change; the
+  other seven keep their bands. A blanket dark fallback (no `windscreen_dark` gate) was probed first and rejected:
+  at 0.68·ref and 0.045 n it turned 12 cars' rear bands into dark tail rows (Wellard 120..123, Fire Truck 234..238,
+  Shark 109..112, Wreck 3 107..123, Wreck 9 126..129 …) — not screens.
+- **Cop Car cabin now:** roof 45..107, windscreen 40..44 (split, post `x -0.016, w 0.063`), rear window 108..110
+  (measured, `rear_band half 0.625, corner_rear 0.333`), and `_rear_split` on those rows finds the pillar between the
+  panes in the `glass_like` mask (cols 29..33 empty in two of the three rows, glass either side) →
+  `rear_window_split: true`, `rear_post {x 0.0, w 0.095}`. `car_spec_012.json` regenerated (the `sections` and
+  `parts` panels follow the cabin: roof 1545 → 1704 px, trunk 147 → 38, side_glass 9 → none).
+- **Wellard (1):** `rear_window` 114..116 (table) → 112..115 (measured), roof 81..111, no split; 3/4 and top views
+  unchanged in the modelsheet.
+- **Models rebuilt:** `car_012.glb` 3 900 → 3 892 faces (3 892 tris), `car_001.glb` 3 251 → 3 257 faces; `carcheck.py
+  --all`: 83 cars, 0 flagged (12: post yes/yes, plan 0.975); `audit_car_models.py` on both: 0 overhangs, 0 crossing
+  pairs, 0 duplicated triangle sets, slivers 12 = 221 (was 223), 1 = 144 (was 147); `test_build_car.py` passes; back
+  and top modelsheet views of the Cop Car show the two rear panes with the pillar between them, as the sprite draws.

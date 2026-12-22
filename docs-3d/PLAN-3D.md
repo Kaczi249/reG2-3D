@@ -1362,3 +1362,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (flush with the receiver's rear), a 24.5 mm drop (was 29.5) and 12 mm less reach back; butt plate moved with it;
   front strap still through the trigger guard's bow; wpn_6 428 tris, SUPPORT gap 1.95 mm, other weapons unchanged;
   checked on the weapon sheet, pedpose gun2/walk2 and a hidden game run.
+- 591: the Cop Car's rear window measured and split — `spritescan.SpriteParts._measured_windows` gains a dark
+  rear-screen fallback (gated on the windscreen having been read by the dark fallback, 0.68·ref run behind the bright
+  run, 2-16 % of the length, centre within 0.03 n of the table's rear offset): Cop Car rear 103..107 (table) →
+  108..110 (art), roof 45..107, `_rear_split` finds the pillar (rear_post `x 0.0, w 0.095`, `rear_window_split:
+  true`), rear band half 0.625; Wellard rear 114..116 → 112..115; specs 001/012 regenerated (parts/sections follow
+  the cabin), both models rebuilt (12: 3 892 tris, 1: 3 257 faces); carcheck 83/0 flagged, 0 overhangs, 0 crossings,
+  0 doubles, slivers 221/144, `test_build_car.py` passes.

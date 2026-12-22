@@ -941,6 +941,7 @@ class SpriteParts:
         after = [r for r in joined if r[0] >= roof[1] and r[0] - roof[1] <= gap
                  and r[1] - r[0] + 1 <= longest]
         windscreen = max(before, key=lambda r: r[1]) if before else None
+        windscreen_dark = False
         if windscreen is None:
             # A windscreen the art paints dark but neutral (no hue shift against the paint) is invisible to the
             # chromaticity test above: fall back on the row's own darkness, in the same gap before the roof. The
@@ -957,7 +958,28 @@ class SpriteParts:
                 table = self._table_cabin_rows()
                 if table is None or abs((pick[0] + pick[1]) * 0.5 - table[0]) <= 0.045 * n:
                     windscreen = pick
+                    windscreen_dark = True
         rear = min(after, key=lambda r: r[0]) if after else None
+        if rear is None and windscreen_dark:
+            # A rear screen painted in the same neutral dark glass the windscreen fallback just found is blind to
+            # the chromaticity test too (the Cop Car draws its two dark panes around a pale pillar at sprite rows
+            # 108..110 and reads 0.03-0.08 off the paint's hue, under the 0.16 threshold). Only a windscreen the
+            # dark fallback vouched for lets this branch run: other sprites have dark tail rows near the table's
+            # rear offset that are not glass (the Wellard's tail, the Fire Truck's, the G4 Bank Van's). The band is
+            # the dark rows right behind the roof at the same 2-16 % length, and its centre must sit within 0.03 n
+            # of the game's table offset — tighter than the windscreen's 0.045 n, which the Wellard's tail rows
+            # 5.5 rows from the table would have passed.
+            dark2 = np.isfinite(S) & (S < 0.68 * ref)
+            runs2 = [(a, b) for a, b in row_runs(dark2, y0, y1) if 0.02 * n <= b - a + 1 <= 0.16 * n]
+            # The bright run the roof came from can be cut short before the band (the Cop Car's roof ends at row 69
+            # in this reading — the red/blue light bar breaks the run), so the band is anchored on the game's table
+            # offset rather than on `roof[1]`; it only has to lie behind the bright run.
+            behind = [r for r in runs2 if r[0] > roof[1] and y1 - r[1] >= 0.02 * n]
+            table = self._table_cabin_rows()
+            if behind and table is not None:
+                pick = min(behind, key=lambda r: abs((r[0] + r[1]) * 0.5 - table[1]))
+                if abs((pick[0] + pick[1]) * 0.5 - table[1]) <= 0.03 * n:
+                    rear = pick
         # The roof runs from one window to the other: the bright run stops where the glass starts, and the couple of
         # shaded rows between them are the roof's edge, not a gap in the layout.
         roof_lo = windscreen[1] + 1 if windscreen else roof[0]
