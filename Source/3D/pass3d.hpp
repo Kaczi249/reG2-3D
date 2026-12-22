@@ -111,6 +111,9 @@ WeatherState GetWeather();
 // and sounds in port/src/weather.cpp.
 float WeatherRain();
 float WeatherFlash();
+// How wet the surfaces are (0..1): the rain soaks the streets quickly and they dry slowly after it stops, so the
+// road glistens through a shower and keeps its sheen for a while (uWet in world_frag_main.glsl).
+float WeatherWet();
 // A thunder clap that is due now (a strike's sound after its distance delay): true once per clap, with the volume
 // 0..1 and the sample 0..2.
 bool TakeThunder(float* pVolume, int* pVariant);
@@ -294,6 +297,8 @@ struct LightUniforms
     GLint mSunDir, mSunColour, mAmbientLight, mShadeLo, mSkyColour, mFogDensity, mModern;
     // The cloud layer: its clock (seconds) and the weather state's cloud cover.
     GLint mCloudTime, mCloudCover;
+    // How wet the streets are (0..1, the weather's rain with a slow drying tail).
+    GLint mWet;
     // Turn 329: the global ambient hemisphere (sky colour, ground bounce, weight).
     GLint mAmbientSky, mAmbientGround, mAmbientHemi;
     // The clock's night weight (0 day, 1 full night) and how wide the directional shadow's penumbra is this frame.

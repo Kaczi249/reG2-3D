@@ -25,7 +25,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
     vec4 mLampUpPad;             // xyz lamp up, w unused
     vec4 mLampFwdShadow;         // xyz lamp forward, w lamp shadow texel
     vec4 mLampNearFarTan;        // x lamp near, y lamp far, z lamp tan, w unused
-    vec4 mScreenTime;            // xy screen size, z water time, w unused
+    vec4 mScreenTime;            // xy screen size, z water time, w wetness (uWet)
     vec4 mFlatColourPad;         // xyz flat colour, w unused
     vec4 mCutViewFlags;          // x cut view, y pos view, z shadow view, w lamp shadow view
     vec4 mAoGridStrength;        // xyz AO volume grid, w AO strength (0 = no AO)
@@ -80,6 +80,7 @@ layout(set = 0, binding = 0, std140) uniform WorldFrame
 #define uLampTan (wf.mLampNearFarTan.z)
 #define uScreenSize (wf.mScreenTime.xy)
 #define uTime (wf.mScreenTime.z)
+#define uWet (wf.mScreenTime.w)
 #define uFlatColour (wf.mFlatColourPad.xyz)
 #define uCutView (wf.mCutViewFlags.x)
 #define uPosView (wf.mCutViewFlags.y)

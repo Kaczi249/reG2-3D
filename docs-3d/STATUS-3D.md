@@ -19024,3 +19024,47 @@ podnieść jakość oświetlenia?"
   (warm sky light); night 21 keeps the level's own red ambient in both variants. Top-down 3D view and the OpenGL
   renderer (`REG2_3D_VULKAN=0`) render unchanged (GL path has no GI: flat ambient by design, mean 53.1/48.5/41.7).
   Shader logs clean.
+
+## Turn 552 — wet streets, rain splashes, wind and a wet spell that dries out; the top-down view gets its weather back
+
+- **What was wrong.**
+  1. The classic top-down view has been drawn by the 3D pipeline since turn 486 (`sTopDown3D`): `PortWeather::Add3D`
+     returned early because `TppActive()` is false there (no rain streaks, splashes or fog wisps in that view) and the
+     2D overlay of `MapRenderer::Draw` (`DrawTopDown`) drew into the gbh 2D layer the 3D picture covers — with
+     `REG2_3D_WET=storm` in `view 2d` nothing of the weather but the darker sky showed (a full-frame opaque debug
+     quad from `DrawTopDown` did not show either; the renderer log showed the batch flushed to the MSAA target and
+     then the 3D picture presented over it).
+  2. `MakeAtlas` returned false when the style had no cloud frames at `base + 438` (the `bil` style), so the 2D fog
+     wisps and the 2D rain never drew there at all.
+  3. Rain was only streaks in the air and a darker sky: the street stayed dry, and the simulation kept bouncing
+     rain ↔ storm through the afternoon (`rain -> storm (84 s) -> rain (73 s) -> storm ...` in the turn 515 log).
+- **Wet streets** (`pass3d.{hpp,cpp}`, `core.glsl`, `world_frame.glsl`, `world_frag_main.glsl`): `sWet` soaks in (τ
+  8 s, target `min(1, rain × 1.4)`) and dries slowly (τ 70 s), exposed as `WeatherWet()`; `uWet` is a plain GL
+  uniform (`LightUniforms::mWet`, `LookUpLight` + `UploadLight`) and row 20 w of the Vulkan `WorldFrame`
+  (`pRows[20][3] = sWet`, `#define uWet (wf.mScreenTime.w)`). `world_frag_main.glsl` (modern lighting, not water
+  tiles) darkens the art (up-facing 0.62, walls 0.80), strengthens the specular map (×2.3 + 0.05) and adds a puddle
+  film from a slow world-space sine pattern with a grazing sky reflection (`0.04 + 0.96·(1 − n·v)⁴` × 0.75 of
+  `uSkyColour`, plus 0.035 flat). Measured TPP, hour 12 clear sky, `REG2_3D_WET=storm` 5 s then `REG2_3D_WET=0` vs
+  the same view 100 s later (dry): roadside paving 97.9 → 124.3 (−21 %), road 83.0 → 94.4 (−12 %, the sky sheen
+  gives part back), wall 23.3 → 25.4 (−8 %).
+- **Rain splashes** (`Source/3D/models3d_draw.cpp`, `weather.cpp`): effect slot 9 is a ripple ring (`MakeEffectPixels`,
+  `kEffectSlots` 10); `AdvanceRain` spawns one when a drop reaches the ground (22 % chance, max 120, life 0.26–0.40 s,
+  size 0.34–0.60 cells, spreading to 2× as its alpha falls (1 − u)², additive, flat) and lets the last ones fade after
+  the rain stops; `DrawTopDownRain` draws 26 hash-placed rings on the atlas ripple cell (`kRippleCell` 13). Seen in
+  `view tpp` (top-down and third person) and `view 2d` with `REG2_3D_WET=storm`.
+- **Wind** (`Wind()`): a slow breeze (±0.42 rad, ×0.52..1.48 from the weather clock) for the drop drift and the
+  screen slant.
+- **Wet-spell fatigue** (`WetFatigue`, `sWetClock`): after 90 s of wet weather (`mRain > 0.15`) the weights lean to
+  overcast and away from storms (fully at 240 s). Speed-8 hidden run (`REG2_3D_WEATHERDBG=1`, 6 min): clear ↔ partly
+  cloudy / overcast, then `overcast -> light rain -> rain -> light rain -> overcast -> partly cloudy -> clear` and
+  later `light rain -> rain -> storm (85 s) -> overcast (77 s)`, `storm -> rain -> overcast (61 s)` — the rain ↔ storm
+  loop of turn 515 is gone; 6 lightning lines and 12 thunder lines logged.
+- **The top-down view** (`frame3d.{hpp,cpp}`, `weather.cpp`): new `PortFrame3D::TopDown3D()`; `PortWeather::Add3D`
+  accepts `TppActive() || TopDown3D()`, `DrawTopDown` returns for both (the 2D overlay only for the classic 2D frame,
+  `REG2_3D_TD2D`). `MakeAtlas` builds a procedural puff when the style has no cloud art (and always the veil and
+  ripple cells), so the 2D fog and rain no longer vanish in such a style.
+- **Note for the tree**: t546 committed the `world_frag_main.glsl` wet hunks together with the tile relief; this
+  commit adds the rest of the wet-street/splash work and the top-down fix. A full build + hidden runs (GL, `view
+  2d` and `view tpp`, `REG2_3D_WET=storm|0`, `REG2_3D_FOG=2`) checked the pictures; `python3
+  port/tools/ui_translations.py check` is untouched (no UI text this turn).
+- **Docs**: README-3D (the wet/splash/fatigue/top-down paragraph, the "Still open" line), PLAN-3D bullet 552.

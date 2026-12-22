@@ -437,6 +437,9 @@ int sThunderCount;
 bool sThunderReady;
 float sThunderVolume;
 int sThunderVariant;
+// How wet the surfaces are (uWet): the rain soaks them over a few seconds and they dry over a minute or more, so a
+// shower leaves the streets glistening for a while after it stops.
+float sWet;
 
 float NextStrikeRnd()
 {
@@ -1331,6 +1334,13 @@ void UpdateWeather(float seconds)
         sCurrent.mSkyTop = BlendVec(sCurrent.mSkyTop, sTarget->mState.mSkyTop, t * 0.12f);
         sCurrent.mSkyHorizon = BlendVec(sCurrent.mSkyHorizon, sTarget->mState.mSkyHorizon, t * 0.12f);
     }
+    // Wet surfaces: the streets soak in the rain (a few seconds) and dry slowly once it stops (a minute or more),
+    // the wetness a little above the rain itself so even a light shower shows on the road.
+    {
+        const float wetTarget = sCurrent.mRain > 0.0f ? fminf(1.0f, sCurrent.mRain * 1.4f) : 0.0f;
+        const float tau = wetTarget > sWet ? 8.0f : 70.0f;
+        sWet += (wetTarget - sWet) * (1.0f - expf(-seconds / tau));
+    }
     // The storm's strikes: a flash lights the dome and the street (the passes read sCurrent.mLightning) and a bolt
     // stands on the dome for its first quarter second (mBoltSeed); the clap follows after a distance delay.
     sFlashAge += seconds;
@@ -1422,6 +1432,11 @@ float WeatherRain()
 float WeatherFlash()
 {
     return sCurrent.mLightning;
+}
+
+float WeatherWet()
+{
+    return sWet;
 }
 
 bool TakeThunder(float* pVolume, int* pVariant)
@@ -2802,6 +2817,7 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mSunDir = PortShader::Uniform(gl, program, "uSunDir");
     pUniforms->mCloudTime = PortShader::Uniform(gl, program, "uCloudTime");
     pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
+    pUniforms->mWet = PortShader::Uniform(gl, program, "uWet");
     pUniforms->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
     pUniforms->mAmbientLight = PortShader::Uniform(gl, program, "uAmbientLight");
     pUniforms->mAmbientSky = PortShader::Uniform(gl, program, "uAmbientSky");
@@ -3159,6 +3175,8 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[20][1] = static_cast<float>(sHeight);
     // The water's clock: the GL world draw sets uTime to SDL_GetTicks()/1000 at its own draw.
     pRows[20][2] = static_cast<float>(SDL_GetTicks()) / 1000.0f;
+    // Row 20 w: how wet the streets are (uWet, the weather's rain with its slow drying tail).
+    pRows[20][3] = sWet;
     // The fallback floor's flat colour (world3d.cpp Draw: the sun's sky times 0.55).
     pRows[21][0] = sun.mSky.mX * 0.55f;
     pRows[21][1] = sun.mSky.mY * 0.55f;
@@ -3244,6 +3262,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     // the shadow of the cloud that is in the sky above it.
     gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
     gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
+    gl.glUniform1f(uniforms.mWet, sWet);
     gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
     gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);

@@ -4704,6 +4704,11 @@ bool TppActive()
     return sTppOn;
 }
 
+bool TopDown3D()
+{
+    return sTopDown3D;
+}
+
 bool SkipsWorld2D()
 {
     // The bake's capture reads the tiles the game draws, so it is never skipped; REG2_3D_DRAW2D=1 keeps the 2D

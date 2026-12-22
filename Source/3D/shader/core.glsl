@@ -28,6 +28,10 @@ uniform float uSunStrength;
 // covers right now (the weather state's cloud cover, 0..1).
 uniform float uCloudTime;
 uniform float uCloudCover;
+// How wet the surfaces are, 0..1 (the weather's rain with a slow drying tail): the world's art darkens and the
+// street takes a sheen of standing water that reflects the sky (world_frag_main.glsl). Unset (0) in the other
+// programs — models, sprites, the top-down scene.
+uniform float uWet;
 uniform vec3 uLightRight;
 uniform vec3 uLightUp;
 uniform vec3 uLightFwd;

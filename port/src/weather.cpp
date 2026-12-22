@@ -111,6 +111,7 @@ WeatherVec sNow; // the blended state the visuals read
 WeatherVec sFrom;
 WeatherVec sTo;
 f32 sClock; // seconds since the level started, for the slow breathing of cloud and fog
+f32 sWetClock; // seconds the weather has been wet (light rain, rain, storm) without settling back to a dry stage
 
 f32 ClampF(f32 v, f32 lo, f32 hi)
 {
@@ -200,8 +201,17 @@ f32 VecDistance(const WeatherVec& a, const WeatherVec& b)
     return d;
 }
 
+// How tired the weather is of its own wet spell, 0..1: after a minute and a half of rain the front moves on and
+// the sky dries out instead of bouncing between rain and storm forever. A wet spell therefore has an arc — it
+// builds, rains (with a storm or two), and then clears.
+f32 WetFatigue()
+{
+    return ClampF((sWetClock - 90.0f) / 150.0f, 0.0f, 1.0f);
+}
+
 // The next stage from `from`: only logical neighbours, weighted by the time of day (fog at night, storms in the
-// afternoon). There is no way straight from clear to rain: the sky clouds over first.
+// afternoon) and by how long the current wet spell has lasted. There is no way straight from clear to rain: the
+// sky clouds over first.
 s32 PickNext(s32 from)
 {
     struct Choice
@@ -213,6 +223,7 @@ s32 PickNext(s32 from)
     s32 n = 0;
     const f32 fog = FogLikelihood();
     const f32 storm = StormLikelihood();
+    const f32 tired = WetFatigue();
     switch (from)
     {
         case kClear:
@@ -230,18 +241,18 @@ s32 PickNext(s32 from)
             c[n++] = {kFog, 0.28f * fog};
             break;
         case kLightRain:
-            c[n++] = {kOvercast, 0.32f};
-            c[n++] = {kRain, 0.50f};
-            c[n++] = {kStorm, 0.18f * storm};
+            c[n++] = {kOvercast, 0.32f + 0.30f * tired};
+            c[n++] = {kRain, 0.50f * (1.0f - 0.45f * tired)};
+            c[n++] = {kStorm, 0.18f * storm * (1.0f - 0.60f * tired)};
             break;
         case kRain:
-            c[n++] = {kLightRain, 0.30f};
-            c[n++] = {kOvercast, 0.28f};
-            c[n++] = {kStorm, 0.42f * storm};
+            c[n++] = {kLightRain, 0.28f};
+            c[n++] = {kOvercast, 0.28f + 0.50f * tired};
+            c[n++] = {kStorm, 0.42f * storm * (1.0f - 0.85f * tired)};
             break;
         case kStorm:
-            c[n++] = {kRain, 0.60f};
-            c[n++] = {kOvercast, 0.40f};
+            c[n++] = {kRain, 0.55f};
+            c[n++] = {kOvercast, 0.45f};
             break;
         default: // kFog
             c[n++] = {kClear, 0.30f};
@@ -316,6 +327,14 @@ void BeginChange(s32 to)
 void TickWeather(f32 dt, bool on)
 {
     sClock += dt;
+    if (sNow.mRain > 0.15f)
+    {
+        sWetClock += dt;
+    }
+    else
+    {
+        sWetClock = 0.0f;
+    }
     if (!sStarted)
     {
         sStarted = true;
@@ -473,6 +492,7 @@ const s32 kCell = 128; // a picture's cell in the atlas: the sprite, upscaled an
 const s32 kCols = 4, kRows = 4;
 const s32 kAtlasW = kCell * kCols, kAtlasH = kCell * kRows; // 512 x 512; cell kNumPics holds the veil's white patch
 const s32 kVeilCell = kNumPics;
+const s32 kRippleCell = kNumPics + 1; // the top-down rain's splash ring (the 3D splash's slot 9 in 2D)
 // The wisps and the veil at 0 (none), 1 LIGHT .. 3 THICK, interpolated in between. Their shape follows the rat
 // port's table, its numbers scaled down for our top-down view, which shows a dozen cells across (the rat view is
 // narrower, so the same count and veil washed our whole screen white).
@@ -505,8 +525,10 @@ const sprite_index* SpriteIndex(s32 type, s16 idx)
 }
 
 // The fog atlas: every cloud frame fitted into its cell, bilinear 4x upscaled with the brightness as alpha (the dark
-// rims vanish), a box blur twice, white with that alpha; and one opaque white cell for the veil. Rebuilt when the
-// style's sprites change.
+// rims vanish), a box blur twice, white with that alpha; and an opaque white cell for the veil and the rain's
+// ripple. Rebuilt when the style's sprites change. A style that carries no cloud frames gets a soft procedural
+// puff in each cell instead, so the 2D fog, the rain streaks and the splashes still draw in every level.
+const char sAtlasProcedural = 0;
 bool MakeAtlas()
 {
     if (!gGtx_0x106C || !gObjectDefinitions)
@@ -515,11 +537,8 @@ bool MakeAtlas()
     }
     const s32 base = gObjectDefinitions->mDef112BaseSpriteIdx;
     const sprite_index* pFirst = SpriteIndex(sprite_types_enum::code_obj2_8, static_cast<s16>(base + kFrames[0]));
-    if (!pFirst || !pFirst->mpData)
-    {
-        return false;
-    }
-    if (pFirst->mpData == sAtlasSource)
+    const void* pSource = pFirst && pFirst->mpData ? static_cast<const void*>(pFirst->mpData) : &sAtlasProcedural;
+    if (pSource == sAtlasSource)
     {
         return true;
     }
@@ -534,9 +553,23 @@ bool MakeAtlas()
             gGtx_0x106C->GetPalData(gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx)));
         if (!pIndex || !pIndex->mpData || !pPal)
         {
-            sAspect[f] = 1.0f;
-            continue;
+            // No cloud art in this style: a soft lumpy puff, built from a few sines so it reads as a wisp of haze.
+            sAspect[f] = 0.8f;
+            for (s32 y = 0; y < kCell; y++)
+            {
+                for (s32 x = 0; x < kCell; x++)
+                {
+                    const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
+                    const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
+                    const f32 r = sqrtf(nx * nx + ny * ny);
+                    const f32 lump = 0.62f + 0.24f * sinf(nx * 5.3f + 1.7f) * cosf(ny * 4.1f + 0.6f) +
+                                     0.14f * sinf((nx + ny) * 7.9f + static_cast<f32>(f));
+                    a[y * kCell + x] = ClampF(1.0f - r * 1.05f, 0.0f, 1.0f) * ClampF(lump, 0.0f, 1.0f);
+                }
+            }
         }
+        else
+        {
         const f32 sw = static_cast<f32>(pIndex->mWidth), sh = static_cast<f32>(pIndex->mHeight);
         sAspect[f] = sw > 0.0f ? sh / sw : 1.0f;
         // Fit the sprite into the cell less a border for the blur (aspect kept).
@@ -576,6 +609,7 @@ bool MakeAtlas()
                 }
                 a[y * kCell + x] = v;
             }
+        }
         }
         // A box blur twice (radius 8), the cell's border zero so the haze fades out before its edge.
         for (s32 pass = 0; pass < 2; pass++)
@@ -650,13 +684,32 @@ bool MakeAtlas()
             }
         }
     }
+    // The ripple: the splash ring a drop leaves on the street in the top-down view, the same pattern the 3D
+    // splash quotes (effect slot 9): a soft thin annulus with a fainter second ripple inside it.
+    {
+        const s32 cx = (kRippleCell % kCols) * kCell, cy = (kRippleCell / kCols) * kCell;
+        for (s32 y = 0; y < kCell; y++)
+        {
+            for (s32 x = 0; x < kCell; x++)
+            {
+                const f32 nx = (static_cast<f32>(x) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
+                const f32 ny = (static_cast<f32>(y) + 0.5f) / static_cast<f32>(kCell) * 2.0f - 1.0f;
+                const f32 r = sqrtf(nx * nx + ny * ny);
+                const f32 ring = expf(-powf((r - 0.66f) / 0.15f, 2.0f));
+                const f32 inner = 0.45f * expf(-powf((r - 0.34f) / 0.12f, 2.0f));
+                f32 v = (ring + inner) * ClampF((0.97f - r) * 9.0f, 0.0f, 1.0f);
+                v = v > 1.0f ? 1.0f : v;
+                sAtlas[(cy + y) * kAtlasW + cx + x] = static_cast<u32>(v * 255.0f + 0.5f) << 24 | 0xFFFFFFu;
+            }
+        }
+    }
     u32 version = 2166136261u;
     for (s32 i = 0; i < kAtlasW * kAtlasH; i += 7)
     {
         version = (version ^ sAtlas[i]) * 16777619u;
     }
     sAtlasVersion = version;
-    sAtlasSource = pFirst->mpData;
+    sAtlasSource = pSource;
     return true;
 }
 
@@ -913,8 +966,6 @@ void UpdateWeatherAudio()
 const s32 kMaxDrops = 280;
 const f32 kDropHalf = 11.0f;
 const f32 kDropTop = 11.0f;
-const f32 kWindX = 2.2f;
-const f32 kWindY = 0.7f;
 struct Drop
 {
     f32 mX, mY, mZ;
@@ -935,6 +986,44 @@ f32 DropRnd()
     return static_cast<f32>(sDropRng >> 8) / 16777216.0f;
 }
 
+// The wind the rain falls in: a slow breeze that turns and strengthens now and then. One vector for the drops'
+// drift and their slant on screen, so the streaks always lean the way the drops travel.
+void Wind(f32* pX, f32* pY)
+{
+    const f32 t = sClock;
+    const f32 strength = 1.0f + 0.30f * sinf(t * 0.031f) + 0.18f * sinf(t * 0.077f + 1.3f);
+    const f32 turn = 0.42f * sinf(t * 0.019f + 0.7f);
+    const f32 c = cosf(turn), sn = sinf(turn);
+    *pX = (2.2f * c - 0.7f * sn) * strength;
+    *pY = (2.2f * sn + 0.7f * c) * strength;
+}
+
+// The splashes: a drop reaching the street throws up a short-lived ring on the ground (effect slot 9), so the rain
+// visibly lands instead of only falling. The rings spread and fade over a third of a second.
+const s32 kMaxSplashes = 120;
+struct Splash
+{
+    f32 mX, mY, mZ;
+    f32 mAge, mLife, mSize;
+};
+Splash sSplashes[kMaxSplashes];
+s32 sNumSplashes;
+
+void SpawnSplash(f32 x, f32 y, f32 z)
+{
+    if (sNumSplashes >= kMaxSplashes)
+    {
+        return;
+    }
+    Splash& s = sSplashes[sNumSplashes++];
+    s.mX = x;
+    s.mY = y;
+    s.mZ = z;
+    s.mAge = 0.0f;
+    s.mLife = 0.26f + 0.14f * DropRnd();
+    s.mSize = 0.34f + 0.26f * DropRnd();
+}
+
 void SpawnDrop(Drop& d, f32 cx, f32 cy, f32 ground, bool anywhere)
 {
     d.mX = cx + (DropRnd() * 2.0f - 1.0f) * kDropHalf;
@@ -949,17 +1038,18 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
 {
     (void)pEye;
     const f32 rain = EffectiveRain();
-    if (rain <= 0.001f)
-    {
-        sNumDrops = 0;
-        sDropTime = -1.0;
-        return;
-    }
-    const f32 ground = pFocus[2] - 0.46f; // the feet: frame3d.cpp's kFocusHeight
-    const f32 cx = pFocus[0] + pFwd[0] * 5.0f, cy = pFocus[1] + pFwd[1] * 5.0f;
     const f64 now = PortFrameLoop::WorldSeconds();
     f32 dt = sDropTime >= 0.0 ? static_cast<f32>(now - sDropTime) : 0.0f;
-    sDropTime = now;
+    if (rain <= 0.001f)
+    {
+        // no fresh drops: the streaks already gone, the last splashes still fade out over their own life
+        sNumDrops = 0;
+        sDropTime = now;
+    }
+    else
+    {
+        sDropTime = now;
+    }
     if (dt < 0.0f)
     {
         dt = 0.0f;
@@ -968,6 +1058,34 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
     {
         dt = 0.1f;
     }
+    const PortDayNight::LevelLighting light = PortDayNight::Lighting();
+    const f32 amb = ClampF((light.mAmbientR + light.mAmbientG + light.mAmbientB) / 3.0f, 0.0f, 1.0f);
+    const f32 flash = PortPass3D::WeatherFlash();
+    const f32 bright = (0.40f + 0.70f * amb) * (1.0f + 1.8f * flash);
+    const f32 ground = pFocus[2] - 0.46f; // the feet: frame3d.cpp's kFocusHeight
+    // The splashes on the street carry on even after the rain has stopped (they fade out by themselves).
+    for (s32 i = 0; i < sNumSplashes;)
+    {
+        Splash& s = sSplashes[i];
+        s.mAge += dt;
+        if (s.mAge >= s.mLife)
+        {
+            sSplashes[i] = sSplashes[--sNumSplashes];
+            continue;
+        }
+        const f32 u = s.mAge / s.mLife;
+        const f32 size = s.mSize * (0.55f + 1.45f * u);
+        const f32 fade = (1.0f - u) * (1.0f - u);
+        const f32 a = fade * (0.35f + 0.50f * rain);
+        const f32 sc[4] = {0.62f * bright, 0.72f * bright, 0.94f * bright, a};
+        PortModels3DDraw::AddEffect(9, s.mX, s.mY, s.mZ, size, size, 0.0f, sc, true, true);
+        i++;
+    }
+    if (rain <= 0.001f)
+    {
+        return;
+    }
+    const f32 cx = pFocus[0] + pFwd[0] * 5.0f, cy = pFocus[1] + pFwd[1] * 5.0f;
     const s32 want = static_cast<s32>(static_cast<f32>(kMaxDrops) * ClampF(rain, 0.0f, 1.0f));
     if (sNumDrops > want)
     {
@@ -977,16 +1095,14 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
     {
         SpawnDrop(sDrops[sNumDrops++], cx, cy, ground, true);
     }
-    const PortDayNight::LevelLighting light = PortDayNight::Lighting();
-    const f32 amb = ClampF((light.mAmbientR + light.mAmbientG + light.mAmbientB) / 3.0f, 0.0f, 1.0f);
-    const f32 flash = PortPass3D::WeatherFlash();
-    const f32 bright = (0.40f + 0.70f * amb) * (1.0f + 1.8f * flash);
+    f32 windX, windY;
+    Wind(&windX, &windY);
     // Screen-space slant from the wind across the camera's right axis (worldUp x fwd = (-fy, fx, 0)).
     const f32 rlen = sqrtf(pFwd[0] * pFwd[0] + pFwd[1] * pFwd[1]);
     f32 windRight = 0.0f;
     if (rlen > 1e-4f)
     {
-        windRight = (kWindX * (-pFwd[1]) + kWindY * pFwd[0]) / rlen;
+        windRight = (windX * (-pFwd[1]) + windY * pFwd[0]) / rlen;
     }
     const f32 slant = windRight / 24.0f;
     const f32 col[4] = {0.64f * bright, 0.74f * bright, 0.95f * bright, 0.55f};
@@ -994,10 +1110,14 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus)
     {
         Drop& d = sDrops[i];
         d.mZ -= d.mSpeed * dt;
-        d.mX += kWindX * dt;
-        d.mY += kWindY * dt;
+        d.mX += windX * dt;
+        d.mY += windY * dt;
         if (d.mZ < ground || fabsf(d.mX - cx) > kDropHalf + 2.0f || fabsf(d.mY - cy) > kDropHalf + 2.0f)
         {
+            if (d.mZ < ground && DropRnd() < 0.22f)
+            {
+                SpawnSplash(d.mX, d.mY, ground + 0.02f);
+            }
             SpawnDrop(d, cx, cy, ground, false);
         }
         PortModels3DDraw::AddEffect(8, d.mX, d.mY, d.mZ, d.mWidth, d.mLen, slant, col, true);
@@ -1036,7 +1156,7 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
     static u32 sColours[kMaxRainQuads * 6];
     static const s32 kOrder[6] = {0, 1, 2, 0, 2, 3};
     s32 n = 0;
-    for (s32 i = 0; i < count && i < kMaxRainQuads; i++)
+    for (s32 i = 0; i < count && n + 6 <= kMaxRainQuads * 6; i++)
     {
         const f32 r1 = RainHash(static_cast<u32>(i) * 3u + 1u);
         const f32 r2 = RainHash(static_cast<u32>(i) * 3u + 2u);
@@ -1060,6 +1180,38 @@ void DrawTopDownRain(const Camera* pCam, const f32* fog)
             n++;
         }
     }
+    // The splashes: a few rings on the ground, each spreading and fading over its own short cycle at a hash-placed
+    // spot (fixed spots, so they glisten on the street instead of travelling with the falling streaks).
+    const s32 rings = static_cast<s32>(ClampF(rain, 0.0f, 1.0f) * 26.0f);
+    const f32 ru = ((kRippleCell % kCols) + 0.5f) * cellU, rv = ((kRippleCell / kCols) + 0.5f) * cellV;
+    const f32 qu = cellU * 0.48f, qv = cellV * 0.48f;
+    for (s32 i = 0; i < rings && n + 6 <= kMaxRainQuads * 6; i++)
+    {
+        const f32 h1 = RainHash(static_cast<u32>(i) * 7u + 101u);
+        const f32 h2 = RainHash(static_cast<u32>(i) * 7u + 202u);
+        const f32 h3 = RainHash(static_cast<u32>(i) * 7u + 303u);
+        const f32 cyc = 0.30f + 0.22f * h3;
+        const f32 ph = fmodf(t / cyc + h1 * 7.0f, 1.0f);
+        const f32 half = (6.0f + 13.0f * h2) * unit * (0.55f + 1.1f * ph);
+        const f32 sxq = h1 * sw, syq = h2 * sh;
+        const f32 fade = (1.0f - ph) * (1.0f - ph);
+        const u32 rcol = Rgba(static_cast<u32>(r * 255.0f), static_cast<u32>(g * 255.0f), static_cast<u32>(b * 255.0f),
+                              static_cast<u32>(ClampF(fade * (0.12f + 0.30f * rain), 0.0f, 1.0f) * 255.0f));
+        const f32 qx[4] = {sxq - half, sxq + half, sxq + half, sxq - half};
+        const f32 qy[4] = {syq - half, syq - half, syq + half, syq + half};
+        const f32 uu[4] = {ru - qu, ru + qu, ru + qu, ru - qu};
+        const f32 vv[4] = {rv - qv, rv - qv, rv + qv, rv + qv};
+        for (s32 k = 0; k < 6; k++)
+        {
+            const s32 c = kOrder[k];
+            sXyuv[n * 4] = qx[c];
+            sXyuv[n * 4 + 1] = qy[c];
+            sXyuv[n * 4 + 2] = uu[c];
+            sXyuv[n * 4 + 3] = vv[c];
+            sColours[n] = rcol;
+            n++;
+        }
+    }
     if (n > 0)
     {
         port_DrawMinimap(kAtlasSlot, kAtlasW, kAtlasH, sAtlas, sAtlasVersion, sXyuv, sColours, n);
@@ -1079,6 +1231,7 @@ void Start()
     sStage = kClear;
     sToStage = kClear;
     sClock = 0.0f;
+    sWetClock = 0.0f;
     sLastRun = 0.0;
     sNow = kStages[kClear].mVec;
     sFrom = sNow;
@@ -1087,6 +1240,7 @@ void Start()
     sPushedId = 0;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
+    sNumSplashes = 0;
     sDropTime = -1.0;
 #endif
     static const char sSeedAnchor = 0;
@@ -1104,10 +1258,12 @@ void Reset()
     sBlending = false;
     sLastRun = 0.0;
     sClock = 0.0f;
+    sWetClock = 0.0f;
     sHold = 0.0f;
     sNow = kStages[kClear].mVec;
 #if defined(GTA2_PORT_SDL)
     sNumDrops = 0;
+    sNumSplashes = 0;
     sDropTime = -1.0;
     port_WeatherLoop("rain_loop.wav", 0);
 #endif
@@ -1146,9 +1302,11 @@ void DrawTopDown()
         return;
     }
 #if defined(GTA2_PORT_SDL)
-    if (PortFrame3D::TppActive())
+    if (PortFrame3D::TppActive() || PortFrame3D::TopDown3D())
     {
-        return; // the 3D view draws its own fog (Add3D); the 2D frame under it is not seen
+        // The 3D pipeline draws the frame (the 3D view, or the top-down view it also draws since turn 486): the
+        // weather's fog, wisps, rain and flashes come from Add3D and the pass, and this 2D layer is not seen.
+        return;
     }
 #endif
     const f32 dens = Density();
@@ -1165,6 +1323,14 @@ void DrawTopDown()
     }
     if (!MakeAtlas())
     {
+        if (Debug())
+        {
+            static s32 sWarned;
+            if ((sWarned++ % 120) == 0)
+            {
+                fprintf(stderr, "[weather] 2d: no fog atlas (no style cloud art)\n");
+            }
+        }
         return;
     }
     s32 count = 0;
@@ -1314,7 +1480,7 @@ void DrawTopDown()
 void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus)
 {
 #if defined(GTA2_PORT_SDL)
-    if (!pEye || !pFwd || !pFocus || !PortFrame3D::TppActive())
+    if (!pEye || !pFwd || !pFocus || !(PortFrame3D::TppActive() || PortFrame3D::TopDown3D()))
     {
         return;
     }

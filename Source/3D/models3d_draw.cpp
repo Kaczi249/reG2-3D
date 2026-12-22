@@ -86,8 +86,9 @@ struct EffectQuad
 };
 std::vector<EffectQuad> sEffects;
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 6 and 7 are EXPLOSION EXTRAS' soot marks and debris shards
-// (port/src/blastextras.cpp); slot 8 is the weather's rain streak (port/src/weather.cpp).
-const int kEffectSlots = 9;
+// (port/src/blastextras.cpp); slot 8 is the weather's rain streak and slot 9 a raindrop's splash ring
+// (port/src/weather.cpp).
+const int kEffectSlots = 10;
 GLuint sEffectTex[kEffectSlots];
 // The top-down view's car casters (see CarShadow in the header). They live apart from sInstances: the top-down view
 // clears sInstances every frame, while these must survive from the sprite layer to the next frame's sun pass.
@@ -1172,6 +1173,18 @@ void MakeEffectPixels(int slot, unsigned int* pOut, int w, int h)
                 a = powf(across, 1.6f) * along * along;
                 rgb[0] = 0.86f;
                 rgb[1] = 0.92f;
+                rgb[2] = 1.0f;
+            }
+            else if (slot == 9)
+            {
+                // A raindrop's splash (port/src/weather.cpp): the ring a drop throws up when it lands, a soft thin
+                // annulus with a fainter second ripple just inside it. Laid flat on the street, it spreads as the
+                // quad grows.
+                const float ring = expf(-powf((r - 0.66f) / 0.15f, 2.0f));
+                const float inner = 0.45f * expf(-powf((r - 0.34f) / 0.12f, 2.0f));
+                a = c01(ring + inner) * c01((0.97f - r) * 9.0f);
+                rgb[0] = 0.80f;
+                rgb[1] = 0.88f;
                 rgb[2] = 1.0f;
             }
             else if (slot == 6)

@@ -349,7 +349,7 @@ streaks over the frame). The weather owns its **sounds** from `assets/audio/` (C
 `rain_loop.wav` loops at a volume that follows the rain, `thunder_1..3.wav` are one-shot claps; the mixer owns the
 voices across the driver's close/reopen (3D SOUND). The Vulkan top-down frame does not draw the 2D weather overlay
 (same as the fog wisps), so rain streaks and the lightning veil show in the GL top-down view; the Vulkan 3D view
-has them (the sky shader is shared). Still open: wet roads, splashes on the street, lightning shadows.
+has them (the sky shader is shared). Wet roads and splashes on the street came in turn 552 (the paragraph below); still open: lightning shadows.
 
 **Unified continuous simulation (turn 505, run and verified in turn 515).** `port/src/weather.cpp` now runs the whole weather
 as one simulation instead of the old separate fog / rain / preset switches: a single state vector `WeatherVec`
@@ -385,6 +385,40 @@ overcast -> light rain -> overcast -> light rain -> storm -> rain; every storm l
 and `thunder thunder_N.wav strength ..` lines. `REG2_3D_WEATHER=clear|storm` still overrides the pass (blue sky with
 the sun disc / dark storm sky with the bolt), `REG2_3D_WET=storm` and `REG2_3D_FOG=2` still override the vector, and
 with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays clear.
+
+**Wet streets, splashes and a wet spell that dries out (turn 552).**
+- **Wet streets** (`pass3d.cpp`, `core.glsl`, `world_frame.glsl`, `world_frag_main.glsl`): `sWet` (0..1) soaks in
+  quickly (τ 8 s, target `min(1, rain × 1.4)`) and dries slowly (τ 70 s), so a street glistens through a shower and
+  keeps its sheen for a minute after. It is `uWet` in the world shader (a plain GL uniform in `core.glsl`, row 20 w
+  of the Vulkan `WorldFrame`, `pRows[20][3]`), read by `world_frag_main.glsl` in the modern lighting mode only and
+  not on water tiles: the art darkens (up-facing 0.62, walls 0.80), the specular map strengthens (×2.3 + 0.05) and an
+  up-facing surface takes a film of standing water — a puddle mask from a slow world-space sine pattern
+  (0.43/0.37/0.29/0.11 cycles a cell) reflecting the sky at grazing angles (`0.04 + 0.96·(1 − n·v)⁴` of
+  `uSkyColour` × 0.75) plus a flat 0.035 sheen. `WeatherWet()` returns the value. Measured TPP at hour 12, clear sky
+  (wet right after a `REG2_3D_WET=storm` override vs the dry street 100 s later): roadside paving −21 %, the road
+  −12 % (the sky sheen gives part of it back), a wall −8 %.
+- **Rain splashes** (`models3d_draw.cpp` slot 9, `weather.cpp`): effect slot 9 is a ripple ring (a soft thin annulus
+  with a fainter inner ripple; `kEffectSlots` 10). In `AdvanceRain` a drop that reaches the ground spawns a splash
+  22 % of the time (at most 120, life 0.26–0.40 s, size 0.34–0.60 cells, spreading to 2× while its alpha falls as
+  (1 − u)²; additive, flat on the street; the last ones fade out after the rain stops). `DrawTopDownRain` (the 2D
+  overlay) draws the same with 26 hash-placed rings on the atlas's ripple cell (`kRippleCell` 13).
+- **Wind** (`Wind()` in `weather.cpp`): a slow breeze — direction ±0.42 rad, strength ×0.52..1.48 from the weather
+  clock — shared by the drops' drift and their screen slant, so the streaks lean the way the drops travel.
+- **A wet spell ends**: `sWetClock` counts the seconds the blended state has `mRain > 0.15`; `WetFatigue()` =
+  `clamp((sWetClock − 90) / 150, 0, 1)` tilts `PickNext`: light rain → overcast 0.32 + 0.30·tired, → rain
+  0.50·(1 − 0.45·tired), → storm 0.18·storm·(1 − 0.60·tired); rain → overcast 0.28 + 0.50·tired, → storm
+  0.42·storm·(1 − 0.85·tired), → light rain 0.28. So the afternoon rain/storm ping-pong of turn 515 now ends: a
+  speed-8 hidden run went overcast → light rain → rain → light rain → overcast → partly cloudy → clear, and later
+  storm → overcast (77 s) and storm → rain → overcast (61 s).
+- **The classic top-down view's weather** (`frame3d.{hpp,cpp}`, `weather.cpp`): since turn 486 the 2D view is drawn by
+  the 3D pipeline (`sTopDown3D`) — the 2D overlay of `MapRenderer::Draw` (`DrawTopDown`: veil, wisps, streaks,
+  rings, flash) landed in the gbh 2D layer under the 3D picture, and `PortWeather::Add3D` returned early on
+  `!TppActive()` — no streaks, splashes or wisps in the top-down view. New `PortFrame3D::TopDown3D()` (returns
+  `sTopDown3D`): `Add3D` now runs for it and `DrawTopDown` returns for it (the 2D overlay is only for the classic 2D
+  frame, `REG2_3D_TD2D`). `MakeAtlas` also no longer fails when a style carries no cloud frames (it returned false
+  and nothing 2D drew in `bil`): a missing frame cell gets a soft procedural puff (`sAtlasProcedural`), so the fog
+  wisps and the 2D rain draw in every style. Verified: `view 2d` with `REG2_3D_WET=storm` shows rain streaks and ring
+  splashes on the street, `REG2_3D_FOG=2` brings the fog wisps back.
 
 #### Sky (skybox) — turn 241
 

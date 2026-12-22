@@ -16,6 +16,11 @@ bool Available();
 // True when the behind-the-back view is on, so a sprite that has a model must not be drawn by the 2D pass.
 bool TppActive();
 
+// True when the top-down view is drawn by the 3D pipeline (frame3d.cpp sTopDown3D, turn 486): the world pass from
+// the game's own top-down camera with the game's sprites, instead of the game's 2D frame. The weather's 3D effects
+// and its state push belong to the 3D pipeline there too, and the 2D overlay of MapRenderer::Draw is not seen.
+bool TopDown3D();
+
 // True when the behind-the-back view redraws the whole frame, so the game's own 2D picture under it - the map's
 // tiles and the 2D effects - is thrown away and need not be drawn. The sprites still walk the grid, because the
 // models come from them.

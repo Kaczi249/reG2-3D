@@ -1197,3 +1197,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   night-only hemisphere; `SunForState` GI constants (sky cool by day / amber at dusk / moonlit at night, warm
   ground bounce) with `mAmbientHemi = 1.0` all day (`REG2_3D_AMBIENTHEMI=0` = flat ambient); hidden hour-12 A/B:
   frame mean 62.0/57.9/49.4 vs 58.8/53.4/43.6, street +10 % cooler, roofed shack +18 %, walls −5…−20 % warmer.
+- 552: wet streets, rain splashes, wind and a wet spell that ends, and the top-down view's weather restored:
+  `uWet` (pass3d `sWet`, τ 8 s soak / τ 70 s dry; GL uniform + Vulkan row 20 w) darkens the tile art and adds a
+  sky-reflecting puddle film in `world_frag_main.glsl`; effect slot 9 (ripple ring) with splashes where the 3D drops
+  land and 26 rings in the 2D overlay; `Wind()` bends the drop drift and slant; `WetFatigue()`/`sWetClock` makes
+  `PickNext` dry out after 90 s of rain (speed-8 run: storm -> overcast, storm -> rain -> overcast); `TopDown3D()`
+  lets `Add3D` draw the top-down 3D view's weather (`DrawTopDown` returns there) and `MakeAtlas` falls back to a
+  procedural puff when the style lacks cloud art.
