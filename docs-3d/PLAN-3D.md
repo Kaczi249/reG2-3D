@@ -1358,3 +1358,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   computed but unused) — ten pontoon cars had the rear wing up to 139 mm over the rear door; running boards keep the
   arch lips (`_arch_front_end`/`_arch_rear_start`); 83 rebuilt: fleet 366 603 tris, slivers 16 388, 0 crossings,
   0 doubles, 0 overhangs, carcheck 83/0 flagged, `test_build_car.py` passes.
+- 590: shotgun grip straightened (handoff item 5): `WRIST6` is a compact grip with a vertical backstrap at HY+30 mm
+  (flush with the receiver's rear), a 24.5 mm drop (was 29.5) and 12 mm less reach back; butt plate moved with it;
+  front strap still through the trigger guard's bow; wpn_6 428 tris, SUPPORT gap 1.95 mm, other weapons unchanged;
+  checked on the weapon sheet, pedpose gun2/walk2 and a hidden game run.

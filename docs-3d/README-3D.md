@@ -806,7 +806,10 @@ thicker `WRIST6` butt and pump (+z) → SUPPORT gap 4.34 → 1.95 mm. Slide/rece
 0.32/0.34/0.37 and METAL ejection ports/knobs for contrast under the top-down camera. `profile_x` clamps the inset to
 30 % of `_outline_min_thickness` and ear-clips its caps; launcher collars, shocker rings, molotov label and baton
 rings are capped solids; the launcher has a dark rear bore disc and its main tube ends under the collars. 4724 tris
-total, max 674 (wpn_8).
+total, max 674 (wpn_8). **Turn 590:** the shotgun's grip (`WRIST6`) straightened — a compact grip with a vertical
+backstrap at HY + 30 mm (flush with the receiver's rear face) and a 24.5 mm drop instead of the 29.5 mm wedge that
+reached back to HY + 42 mm; the front strap still closes the trigger guard's bow and the butt plate moved with the
+backstrap; wpn_6 stays 428 triangles (11.9 cm long at life size, was 12.8).
 
 ### Cars: sprite from game memory projected onto the model in the renderer
 

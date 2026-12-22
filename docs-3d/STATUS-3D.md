@@ -20403,3 +20403,23 @@ błotnikami, bo nachodzą na drzwi tylne".
   overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 16 388 (was 16 393); `carcheck.py --all`: 83 cars
   0 flagged; `test_build_car.py` passes; modelsheet side and 3/4 views of the ten pontoon cars checked (door seams
   and handles now clear of the wing, the wing beginning at the door's trailing edge).
+
+## Turn 590 — the shotgun's grip straightened (`wpn_6`, `WRIST6`)
+
+The handoff list of the model stream (turn 496) still had the user's "bardziej prosta rękojeść" on the shotgun
+(item 5): the wood wrist `WRIST6` in `tools/models/blender/build_weapon.py` was a wedge leaning back from the
+trigger guard to a butt 42 mm behind the fist and 29.5 mm below the receiver, with the belly sloping from
+(HY − 5 mm, z 13.5 mm) to (HY + 42 mm, z 29.5 mm) — the slanted fin the user asked to straighten.
+
+- **The new outline** (design space, 8 points as before):
+  `(HY − 15, 2) → (HY + 28, 2) → (HY + 30, 5) → (HY + 30, 20.5) → (HY + 26.5, 24.5) → (HY + 6, 24.5) →
+  (HY + 1, 21) → (HY − 5, 12.5)` mm. The backstrap is vertical at HY + 30 mm, flush with the receiver's rear face;
+  the drop is 24.5 mm instead of 29.5; the grip ends 12 mm less far back; the front strap still runs through the
+  trigger guard's bow end (y_back HY − 7 mm, z 7.5–9.5 mm lies inside the strap line at z 9.5 mm, y HY − 7.9 mm), so
+  the guard stays closed. The dark butt plate (`slab`) moved with it: HY + 30.0..32.7 mm, z 5.0..24.5 mm.
+- **Measured**: `wpn_6.glb` 428 triangles, parts unchanged (tube 174, slab 112, profile 60, guard 24, box 24, bore 22,
+  trigger 12), SUPPORT gap 1.95 mm (unchanged), no unused material slot; the other ten weapons are byte-identical
+  in the rebuild. Blender dims 0.016 × 0.045 × 0.119 (was 0.016 × 0.049 × 0.128: the gun is 11.9 cm long at life
+  size). `weapon_sheet.py` side/top/three-quarter against the HUD icon, `pedpose.py` `gun2`/`walk2` at 900 px and a
+  hidden game run (`REG2_3D_TESTMODEL=1 REG2_3D_TESTPEDMODEL=0 REG2_3D_TESTWEAPONMODEL=6 REG2_3D_TESTWEAPON=1`):
+  `[models3d] 110 models, 420069 triangles, 0 failed`, the test body carries the shotgun with the compact grip.

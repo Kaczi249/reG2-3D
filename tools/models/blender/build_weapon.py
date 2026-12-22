@@ -773,12 +773,13 @@ finish(bm, ["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"], "WeaponGrenade
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"])
 BLUED, METAL, DARK, WOOD, BRASS = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_wood"], M["wpn_brass"]
 DIM6 = dict(muzzle=HY - 0.1324, width=0.0148, support=0.058)
-# the wrist of the stock and the butt: the wood leaves the receiver's rear underside, the right fist closes round
-# the front 20 mm, and the butt is a 17 mm plate — the old outline swelled to 39 mm at the butt (a fin under the
-# receiver wider than the fist in it). The front strap still meets the guard's bow at (HY - 0.005, 0.0120).
-# The wood leaves the receiver's rear underside and is thicker at the butt (the grip still closes round its top).
-WRIST6 = [(HY - 0.0150, 0.0020), (HY + 0.0220, 0.0020), (HY + 0.0310, 0.0085), (HY + 0.0420, 0.0125),
-          (HY + 0.0420, 0.0295), (HY + 0.0300, 0.0270), (HY + 0.0124, 0.0235), (HY - 0.0050, 0.0135)]
+# The grip and its butt: the wood leaves the receiver's rear underside, the right fist closes round the front part,
+# and the handle below the fist is a straight grip with a vertical backstrap and a shorter drop than the wedge it
+# used to be (the belly sloped back to HY+42 mm and down to z 0.0295 — the user: "bardziej prosta rękojeść",
+# turn 496's handoff item 5). The front strap still meets the trigger guard's bow at (HY - 0.005, 0.0125) so the
+# guard stays closed; the backstrap is flush with the receiver's rear face (HY + 0.0300).
+WRIST6 = [(HY - 0.0150, 0.0020), (HY + 0.0280, 0.0020), (HY + 0.0300, 0.0050), (HY + 0.0300, 0.0205),
+          (HY + 0.0265, 0.0245), (HY + 0.0060, 0.0245), (HY + 0.0010, 0.0210), (HY - 0.0050, 0.0125)]
 weapon_frame(BLUED, METAL, WOOD, 0.0016, 0.0095, HY - 0.0274, HY - 0.0070, HY - 0.0177, trigger_len=0.0062,
              grip_profile=WRIST6, grip_thick=0.0052)
 # The receiver and the barrel sit 4 mm higher (-z) so the receiver ends in front of the thumb instead of inside it.
@@ -799,7 +800,7 @@ tube([(HY - 0.0274, 0.0088, 0.0096, HX, PUMP6_Z), (HY - 0.0330, 0.0108, 0.0140, 
       (HY - 0.0400, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0470, 0.0108, 0.0140, HX, PUMP6_Z),
       (HY - 0.0540, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0610, 0.0108, 0.0140, HX, PUMP6_Z),
       (HY - 0.0679, 0.0088, 0.0096, HX, PUMP6_Z)], WOOD, sides=8, cap=(True, True))
-slab(HX - 0.0060, HX + 0.0060, HY + 0.0423, HY + 0.0450, 0.0110, 0.0305, DARK, 0.0008)    # the butt plate
+slab(HX - 0.0060, HX + 0.0060, HY + 0.0300, HY + 0.0327, 0.0050, 0.0245, DARK, 0.0008)    # the butt plate
 plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1204, HY - 0.1132, -0.0330, -0.0298, BRASS)      # front bead
 plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0380, -0.0370, DARK)       # loading port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"], "WeaponShotgun",
