@@ -118,6 +118,38 @@ vec2 SceneWaterHash(vec2 p)
   return fract((p3.xx + p3.yz) * p3.zy);
 }
 
+// The planar mirror (turn 597): uReflectionTex holds the world seen from the camera mirrored through the plane, so a
+// surface lying in that plane samples it at its own screen position, bent by `warp`. Five premultiplied taps (a
+// little wider across the screen than up it, the way a ripple smears a reflection) soften the half-size target;
+// the target's alpha is coverage, so a pixel with nothing behind it keeps the analytic `skyRefl`. Both the water
+// (SceneWater, bend from its wave normal) and the wet street's puddles (world_frag_main.glsl, bend from a slow
+// ripple) call this. Returns `skyRefl` wherever no mirror was drawn (uReflectionOn 0: top-down, classic, a dry frame).
+vec3 SceneMirrorReflection(vec3 skyRefl, vec2 warp)
+{
+  if (uReflectionOn < 0.5)
+  {
+    return skyRefl;
+  }
+  vec2 suv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
+  vec2 uvR = clamp(suv + warp, vec2(0.002), vec2(0.998));
+  // A small blur along the screen axes: a rippled surface softens the mirror instead of giving a sharp
+  // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise. Turn 574: the
+  // mirror target is half the frame's resolution, so a one-texel blur left its pixels showing on the steep
+  // edges of the reflected walls.
+  vec2 blur = vec2(0.0021 / max(uScreenSize.x, 1.0) * 1024.0, 0.0032 / max(uScreenSize.y, 1.0) * 1024.0);
+  vec4 s0 = texture(uReflectionTex, uvR);
+  vec4 s1 = texture(uReflectionTex, clamp(uvR + vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
+  vec4 s2 = texture(uReflectionTex, clamp(uvR - vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
+  vec4 s3 = texture(uReflectionTex, clamp(uvR + vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
+  vec4 s4 = texture(uReflectionTex, clamp(uvR - vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
+  // Averaged premultiplied: the target's background is transparent black, so blurring straight rgb would draw
+  // a dark fringe along every reflected edge.
+  vec3 premul = s0.rgb * s0.a * 0.40 + (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) * 0.15;
+  float cover = clamp(s0.a * 0.40 + (s1.a + s2.a + s3.a + s4.a) * 0.15, 0.0, 1.0);
+  vec3 worldRefl = (cover > 1e-4 ? premul / cover : skyRefl) * vec3(0.92, 0.97, 1.03);
+  return mix(skyRefl, worldRefl, cover);
+}
+
 // Water: the tile's own art stays, a slow two-way swell and three warped layers of the isotropic ripple map turn
 // the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes across the
 // whole surface), the specular map modulates the sun's glint per texel, and a Schlick Fresnel pulls the sky and
@@ -219,33 +251,9 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
   vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
   vec3 skyRefl = mix(horizon, zenith, clamp(refl.z * 0.90, 0.0, 1.0));
-  // The world reflected by the mirror pass: the target is the scene seen from the camera mirrored through the
-  // water plane, so a water pixel samples it at its own screen position with the wave normal bending the lookup.
-  // Alpha is coverage (geometry wrote 1, the cleared background 0), so open water still reflects the sky.
-  vec3 reflection = skyRefl;
-  if (uReflectionOn > 0.5)
-  {
-    vec2 suv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
-    vec2 warp = vec2(outNormal.x, outNormal.y) * (0.022 + 0.016 * fres);
-    vec2 uvR = clamp(suv + warp, vec2(0.002), vec2(0.998));
-    // A small blur along the screen axes: a rippled surface softens the mirror instead of giving a sharp
-    // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise. Turn 574: the
-    // mirror target is half the frame's resolution, so a one-texel blur left its pixels showing on the steep
-    // edges of the reflected walls; a five-tap cross (a little wider across the screen than up it, the way a
-    // ripple smears a reflection) covers a reflection texel and a half.
-    vec2 blur = vec2(0.0021 / max(uScreenSize.x, 1.0) * 1024.0, 0.0032 / max(uScreenSize.y, 1.0) * 1024.0);
-    vec4 s0 = texture(uReflectionTex, uvR);
-    vec4 s1 = texture(uReflectionTex, clamp(uvR + vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
-    vec4 s2 = texture(uReflectionTex, clamp(uvR - vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
-    vec4 s3 = texture(uReflectionTex, clamp(uvR + vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
-    vec4 s4 = texture(uReflectionTex, clamp(uvR - vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
-    // Averaged premultiplied: the target's background is transparent black, so blurring straight rgb would draw
-    // a dark fringe along every reflected edge.
-    vec3 premul = s0.rgb * s0.a * 0.40 + (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) * 0.15;
-    float cover = clamp(s0.a * 0.40 + (s1.a + s2.a + s3.a + s4.a) * 0.15, 0.0, 1.0);
-    vec3 worldRefl = (cover > 1e-4 ? premul / cover : skyRefl) * vec3(0.92, 0.97, 1.03);
-    reflection = mix(skyRefl, worldRefl, cover);
-  }
+  // The world reflected by the mirror pass (SceneMirrorReflection): the target is the scene seen from the camera
+  // mirrored through the water plane, sampled at the pixel's own screen position with the wave normal bending it.
+  vec3 reflection = SceneMirrorReflection(skyRefl, vec2(outNormal.x, outNormal.y) * (0.022 + 0.016 * fres));
   colour = mix(colour, reflection, clamp(0.16 + fres * 0.70, 0.0, 0.82));
   specTint = 0.12 + 0.20 * specMap;
   shininess = mix(36.0, 110.0, clamp(specMap, 0.0, 1.0));

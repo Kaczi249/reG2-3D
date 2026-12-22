@@ -1382,3 +1382,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 596: `bake_plan_uv()` — every up-facing face outside the roof plate reads the plan (the per-face
   `near_edge`/`near_end` switch to flank/end removed); 83 models rebuilt (78 changed), fleet triangles 366 835
   unchanged, carcheck 83/0 flagged, 0 overhangs, `test_build_car.py` passes.
+- 597: puddle reflections — `SceneMirrorReflection` factored out of `SceneWater` (core.glsl) and called by the puddle block (world_frag_main.glsl) with a `uWaterSpecMap` ripple warp; one mirror plane a frame (`uMirrorZ`): the water surface while water is visible (`WaterVisible` = frustum + solid-cell sight rays), else the street plane under the focus; `REG2_3D_PUDDLEREFLECT=0|1`; measured GL signed mean on−off +[2.53,2.56,2.64] (20 % px), Vulkan +[2.55,2.57,2.64], plane paths 1.00/2.00/3.00 taken.
+- 597: the cars of turns 584/589/591/595 checked in a hidden game run through the test stand (`REG2_3D_TESTMODEL`,
+  live `env REG2_3D_TESTCAR/TESTSKIN/TESTANGLE`, `REG2_3D_TESTDIST` read once at start): Cop Car 12 (split front and
+  rear screens, grille ribs, light bar), Bus 11 and Karma Bus 86 tail pane, Tow Truck 58 and both tractor cabs 63/64
+  cab-back panes, Wellard 1 rear window; the Schmidt/Morton `inverted_winding` slivers are sub-µm² corner triangles
+  with no visible hole; no model changed (fleet 366 835 triangles).

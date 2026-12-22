@@ -226,6 +226,11 @@ GLuint ReflectionTexture();
 // Clip plane for the reflection pass: `on` with the world height under which a fragment is dropped (the water
 // surface itself must not reflect itself into the mirror target).
 void SetReflectionClip(bool on, float z);
+// Turn 597: the height of the plane this frame's mirror was taken across — the water surface, or the wet street
+// when the water is not on screen and the puddles are what the mirror is for (foreign.cpp). The world shader reads
+// it as uMirrorZ: a puddle samples the mirror only where it lies in that plane.
+void SetMirrorZ(float z);
+float MirrorZ();
 bool ReflectionClipOn();
 float ReflectionClipZ();
 void ScreenSize(int* pWidth, int* pHeight);

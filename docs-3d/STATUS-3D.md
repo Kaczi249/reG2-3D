@@ -20627,3 +20627,103 @@ vehicle is a train or a box. Audited every model for glass at the tail (GLB vert
   `carcheck.py --all`: 83 cars, 0 flagged; `audit_car_models.py`: 0/83 overhangs, 0 crossings, 0 duplicate sets;
   `test_build_car.py` passes; runtime assets copied and a hidden run loads 110 models / 420 301 triangles,
   0 failed.
+
+## Turn 597 — puddle reflections: a wet street mirrors the city in the water shader's mirror
+
+The third step of the plan (after FXAA + bloom in t586 and soft particles in t593). The wet street already drew a
+film of standing water (turn 573: `wet`/`puddle` in `world_frag_main.glsl`) but only ever reflected the analytic
+sky colour, and the planar mirror pass ran only while water was in view — on a wet night the puddles stayed matte.
+Now a puddle samples the same mirror the water does, and the mirror is rendered for the puddles when no water is
+showing. (Parallel sessions took turns 587–596 while this was written; the comments say turn 597.)
+
+- **Shared mirror sampling (`Source/3D/shader/core.glsl`).** The five-tap premultiplied lookup that lived inside
+  `SceneWater` is now `SceneMirrorReflection(skyRefl, warp)`: screen uv from `gl_FragCoord / uScreenSize`, the warp
+  from the caller (a wave normal for water, a slow ripple for a puddle), the same half-size-target blur
+  (`blur = (0.0021, 0.0032) · 1024 / screenSize`), the same premultiplied mix and the coverage (`alpha`) fallback
+  to `skyRefl` — and `skyRefl` straight back when `uReflectionOn < 0.5` (top-down, classic, a dry frame). No
+  behaviour change for the water.
+- **Puddles (`world_frag_main.glsl`).** In the puddle block (`puddle > 0.001`): when `uReflectionOn > 0.5` and the
+  fragment lies in the plane this frame's mirror was taken across (`abs(vWorld.z - uMirrorZ) < 0.05`) the analytic
+  sky is replaced by `SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045)` — `pw` is a `uWaterSpecMap` ripple
+  sample (`vWorld.xy * 0.19 + uTime * (0.011, 0.007)`) so the reflection breathes instead of sitting frozen, and
+  `skyRefl` is built from `reflect(-vd, eyeN)` the way the water builds its own. The term is still
+  `refl · puddle · fres · wetUp · 0.75` (only `uSkyColour` → `refl`), so with no mirror it is the frame before.
+- **Which plane (`frame3d.cpp` reflection block, `pass3d.cpp` `SetMirrorZ`/`MirrorZ`).** One mirror per frame, so
+  one plane: the water surface (`WaterSurfaceZ`) while water is *showing*, otherwise — a wet frame with no water on
+  screen — the street plane, the ground under the camera focus rounded to the level's plane
+  (`floorf(LampGroundZ(focus) + 0.5)`; levels are drawn on `z = level + 1`, the bil/wil streets at z 2 while the
+  canals are at z 1). The mirror camera, the reflection clip (`mirrorZ + 0.02`) and `uMirrorZ` all follow that
+  plane; a level with no water cells at all (`WaterSurfaceZ` −1000) still gets no mirror, as before. In the
+  bil/wil maps the water surface and the street are a level apart: a mirror taken across the water put the street
+  plane at the puddles' screen position and they sampled the *underside* of the street (measured: the reflection
+  came out `(11, 11, 11)` against a sky of `(123, 132, 147)`), which is why the plane is chosen rather than fixed.
+- **Water really on screen (`world3d.cpp` `WaterVisible`).** `WaterInView` only tests the view volume, and a canal
+  behind a row of houses passed it — so the frame would have kept the water plane and never mirrored a street.
+  `WaterBlockInView` is factored out of `WaterInView` (same 8-corner frustum test, same 220-cell fog reach) and
+  `WaterVisible` walks five rays per candidate water block (centre and four corners on the surface) through the
+  solid-cell bits the world draw culls with — a block is visible if any ray is clear. `WaterInView` itself is
+  unchanged (the water's own gate), `REG2_3D_PUDDLEREFLECT=0|1` overrides the puddle case for an A/B, and the
+  `[waterdbg]` line (60 frames) now prints `showing` and the chosen `mirror z`.
+- **Plumbing.** `uMirrorZ` GL uniform in the world program (`world3d.cpp`), Vulkan `WorldFrame` row 21 `w`
+  (`mFlatColourPad.w`, `GetWorldFrameValues`), `SetMirrorZ(mirrorZ)` before `CaptureReflectionFrame()` so the
+  Vulkan reflection shot carries the same plane.
+- **Measured** (`sh tools/build3d.sh --target gta2` clean; no shader compile error in either backend). Hidden GL
+  run 2560×1440, bil, `REG2_3D_WEATHER=storm`, hour 20.5, 50.5 107, yaw 0.9, pitch −0.30, dist 4:
+  - A/B `REG2_3D_PUDDLEREFLECT 0` vs `1`: signed mean on−off **+[2.53, 2.56, 2.64]** over the whole frame, 20 % of
+    pixels differ by > 4 — the wet road's puddle patches now carry the mirrored buildings and sky (crop at the
+    right kerb: dark flat tarmac with the reflection off, bright pooling patches with the reflection on). Before
+    the plane fix the same A/B was 0.03/255 (no change) — the puddles sampled the street's underside.
+  - With the reflection off, or with `uMirrorZ` a level below the street (water plane for a street at z 2), the
+    puddle keeps `uSkyColour` exactly (the frame before).
+  - Plane choice over eight teleports: `water in view 1 showing 1 mirror z 1.00` where water is visible, `water in
+    view 1 showing 0 mirror z 2.00` where it is hidden, `water in view 0 mirror z 3.00` on the upper street —
+    all three paths taken.
+  - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same A/B gives signed mean
+    **+[2.55, 2.57, 2.64]** (mean abs 3.49) — the same puddle sheen in the frame.
+  - Cost: the mirror pass is the same second scene as before (its gating only gained the wet case; the `reflection`
+    `[prof]` slot stays at ~0.4–0.5 ms at 2560×1440 in this test view). `WaterVisible` is a handful of ray walks
+    over the water blocks in the frustum, once a frame.
+
+## Turn 597 — the last turns' cars checked in the running game (test stand, 9 models)
+
+The models changed in turns 584, 589, 591 and 595 (the windscreen taper, the Cop Car's split screens, the measured
+rear window, the five guessed rear panes) had only been judged on the offline contact sheets, which paint the
+sprite with an approximation of the renderer's plan projection. This turn put them in front of the real camera of
+a hidden game run.
+
+**How it was driven**
+
+- Isolated run folder `/tmp/reg2_t596` (a copy of the test registry with `skip_frontend`, `data` symlinked to
+  `~/.local/share/reG2/data`) so the running instance of another session was not disturbed:
+  `SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4643 REG2_3D_TESTMODEL=1
+  … release/release-linux/reG23D`. `tp 44.5 102`, `hour 12`, `pitch -0.28`, screenshots through
+  `tools/audit/gameapi.py` (`shot <png>`, 2560×1440).
+- `REG2_3D_TESTCAR`, `REG2_3D_TESTSKIN` and `REG2_3D_TESTANGLE` are read every frame, so the API's
+  `env <NAME> <value>` command switches the car, its sprite and its yaw live — four yaw values (0, 1.57, 3.14,
+  4.71) gave front, both sides and the tail of each car without restarting the game. `REG2_3D_TESTDIST` is a
+  `static const` read once at start (`env` cannot change it): the first run at 1.15–2.4 cells framed the saloons
+  but cut the 3 m buses, so the instance was restarted with 5.5 cells.
+- The test car stands on the ground slope at the stand point, so on the sloped test spot a saloon sat nose-up by
+  some 10° — the stand's tilt, not the model (the offline side views show the body level).
+
+**What the shots showed**
+
+- **Cop Car (12)** — greyscale-free police paint from the sprite: the split front screen (two panes and a centre
+  post), the 1970s grille frame with three chrome ribs between the lamps (turn 584), the red/blue light bar, the
+  split rear window found in turn 591 (two panes, centre post), the tail fin and the side paint. Nothing floating
+  or cutting the body from any of the four angles.
+- **Bus (11) and Karma Bus (86)** — the new tail pane (turn 595) reads as a rounded dark window high on the tail
+  cap, with the plate and tail lamps below it; the bus's front screen stays split.
+- **Tow Truck (58)** — the new cab-back pane shows as one dark window in the cab wall; the boom wedge behind the
+  cab wears the sprite's brown and does not reach through the pane.
+- **Truck Cab (63) and Truck Cab SX (64)** — the cab-back pane shows on the cab wall (the tall sleeper back keeps
+  its white side posts), the front chrome grille and split screen unchanged.
+- **Wellard (1)** — the rear window measured in turn 591 is visible on the tail; the front shows the hood ornament.
+- **Schmidt (36) and Morton (39)** — checked for the `inverted_winding` counts of the modelsheet (`car_036` 16,
+  `car_039` 4): they are corner triangles under 1e-6 m² in the canopy glass and the door panes, and the canopy /
+  side glass reads solid in the game from every angle (the glass is drawn from both sides) — no fix needed.
+- No geometry defect surfaced on these nine cars; the sprite's roof and deck details arrive through the paint, the
+  geometry sits on the body.
+
+No model was rebuilt this turn (fleet stays at 366 835 triangles after turn 596's rebuild); the car models are
+unchanged.

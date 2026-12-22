@@ -9287,6 +9287,31 @@ void PresentTpp()
         // it where water is drawn, so it is rendered only while there is water in the view
         // (REG2_3D_WATERREFLECT=1 forces it, for a comparison).
         const bool waterSeen = PortWorld3D::WaterInView() || getenv("REG2_3D_WATERREFLECT") != nullptr;
+        // Turn 597: a wet street's puddles reflect the city too (world_frag_main.glsl), so the mirror also has to be
+        // rendered when the weather has left standing water on the street — a wet frame with no water on screen
+        // used to skip the second scene and the puddles kept only the analytic sky. REG2_3D_PUDDLEREFLECT=0/1 turns
+        // the puddle case off/on for an A/B.
+        bool puddleSeen = PortPass3D::WeatherWet() > 0.04f;
+        if (const char* pPuddle = getenv("REG2_3D_PUDDLEREFLECT"))
+        {
+            puddleSeen = atoi(pPuddle) != 0;
+        }
+        const bool mirrorSeen = waterSeen || puddleSeen;
+        // The plane of the mirror: the water surface while water is actually on screen (the water shader samples the
+        // mirror across that plane). A wet street with no water showing is mirrored across the street plane instead
+        // — in a level whose streets sit a level above the canals a mirror taken across the water shows the street
+        // its own underside, not the city above it. The street's plane is the ground under the camera's focus,
+        // rounded to the level's plane (levels are drawn on z = level + 1).
+        const bool waterShowing = waterSeen && PortWorld3D::WaterVisible();
+        float mirrorZ = waterZ;
+        if (!waterShowing && puddleSeen)
+        {
+            const float streetZ = floorf(LampGroundZ(focus.mX, focus.mY) + 0.5f);
+            if (streetZ > 0.5f && streetZ < 100.0f)
+            {
+                mirrorZ = streetZ;
+            }
+        }
         // The mirror is a whole second scene. A phone skips it unless REG2_3D_WATERREFLECT asks for it (turn 277);
         // REG2_3D_NOWATERREFLECT turns it off anywhere; the water then falls back to its analytic sky reflection.
         static const bool sReflectAllowed = [] {
@@ -9306,21 +9331,23 @@ void PresentTpp()
         }();
         if (getenv("REG2_3D_WATERDBG") && (sFrameCounter % 60) == 0)
         {
-            fprintf(stderr, "[waterdbg] frame %d water in view %d\n", sFrameCounter, waterSeen ? 1 : 0);
+            fprintf(stderr, "[waterdbg] frame %d water in view %d showing %d puddles %d mirror z %.2f\n",
+                    sFrameCounter, waterSeen ? 1 : 0, waterShowing ? 1 : 0, puddleSeen ? 1 : 0, mirrorZ);
         }
-        if (sReflectAllowed && PortLighting::Modern() && waterZ > -100.0f && waterSeen)
+        if (sReflectAllowed && PortLighting::Modern() && waterZ > -100.0f && mirrorSeen)
         {
             const PortPass3D::Camera mainCam = PortPass3D::GetCamera();
-            const float eyeAbove = mainCam.mEye.mZ - waterZ;
+            const float eyeAbove = mainCam.mEye.mZ - mirrorZ;
             if (eyeAbove > 0.05f)
             {
                 PortPass3D::Camera mirror = mainCam;
-                mirror.mEye.mZ = waterZ - eyeAbove;
+                mirror.mEye.mZ = mirrorZ - eyeAbove;
                 mirror.mFwd.mZ = -mainCam.mFwd.mZ;
                 mirror.mUp.mZ = -mainCam.mUp.mZ;
                 mirror.mRight.mZ = -mainCam.mRight.mZ;
                 PortPass3D::SetCamera(mirror);
-                PortPass3D::SetReflectionClip(true, waterZ + 0.02f);
+                PortPass3D::SetReflectionClip(true, mirrorZ + 0.02f);
+                PortPass3D::SetMirrorZ(mirrorZ);
                 // The reflection pass's frame values (mirrored camera + clip), captured for the Vulkan reflection
                 // shot (vkreflect) while a model capture is armed.
                 PortPass3D::CaptureReflectionFrame();

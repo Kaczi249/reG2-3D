@@ -4256,6 +4256,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
+| `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4711,6 +4712,15 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
     (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
     (turn 568), so it is untouched.
+- **Puddle reflections (turn 597).** The wet street's standing water (`wet`/`puddle`, turn 573) now reflects the
+  city, not just the analytic sky: the puddle block of `world_frag_main.glsl` calls the water's own lookup
+  `SceneMirrorReflection` (factored out of `SceneWater` in `core.glsl` — five premultiplied taps, half-size blur,
+  coverage fallback to the sky) with a slow `uWaterSpecMap` ripple instead of a wave normal, in the same
+  `puddle · fres · wetUp · 0.75` term it already had. One mirror per frame, so one plane: the water surface when
+  water is actually on screen (`PortWorld3D::WaterVisible` — `WaterInView` plus solid-cell sight rays), otherwise the
+  street plane under the camera focus (in bil/wil the streets sit a level above the canals, and a mirror across the
+  water showed puddles the street's underside); `uMirrorZ` = that plane, puddles outside it keep the sky.
+  `REG2_3D_PUDDLEREFLECT=0|1` overrides the puddle case; `[waterdbg]` prints `showing` and `mirror z`.
 - **Soft particles (turn 593).** The port's effect quads (`sEffects`: wreck/explosion smoke, fire, sparks, water
   spray) fade out where they meet the world instead of cutting a hard edge: inside the `uSpriteSoft` branch
   `a *= clamp((SoftFxViewDepth(sceneDepth) − SoftFxViewDepth(gl_FragCoord.z)) / uSoftFx, 0, 1)`, the same

@@ -296,6 +296,8 @@ bool sReflectionPass;
 bool sReflectionAvailable;
 bool sReflectionClipOn;
 float sReflectionClipZ;
+// Turn 597: the plane the frame's mirror was taken across (SetMirrorZ / MirrorZ), very low when no mirror ran.
+float sMirrorZ = -1000.0f;
 GLuint sNearShadowFbo;
 GLuint sNearShadowTex;
 bool sNearShadowCreated;
@@ -2240,6 +2242,16 @@ void SetReflectionClip(bool on, float z)
     sReflectionClipZ = z;
 }
 
+void SetMirrorZ(float z)
+{
+    sMirrorZ = z;
+}
+
+float MirrorZ()
+{
+    return sMirrorZ;
+}
+
 bool ReflectionClipOn()
 {
     return sReflectionClipOn;
@@ -3260,6 +3272,9 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[21][0] = sun.mSky.mX * 0.55f;
     pRows[21][1] = sun.mSky.mY * 0.55f;
     pRows[21][2] = sun.mSky.mZ * 0.55f;
+    // Row 21 w: the plane the frame's mirror was taken across (uMirrorZ, turn 597): the puddles sample the mirror
+    // only where they lie in it.
+    pRows[21][3] = MirrorZ();
     // Row 22: the GL debug views (uCutView, uPosView, uShadowView, uLampShadowView): zero on the Vulkan path.
     // Row 23: the baked AO volumes' grid and strength (SceneOcclusion in lighting.glsl). Zero strength (classic
     // mode, AO off, no renderer yet) is no AO: the shader returns 1.0 without sampling.

@@ -163,7 +163,20 @@ void main()
   {
     vec3 vd = normalize(uEye - vWorld);
     float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(eyeN, vd), 0.0, 1.0), 4.0);
-    lit += uSkyColour * (puddle * fres * wetUp * 0.75 + wetUp * 0.035);
+    // Turn 597: a puddle is a flat sheet of water, so in a wet frame it reflects the city through the same lookup
+    // the water uses (SceneMirrorReflection), bent by a slow ripple instead of a wave normal. Only a puddle lying in
+    // the plane this frame's mirror was taken across samples it (uMirrorZ: the water surface when water is on
+    // screen, the wet street when the mirror was drawn for the puddles); anything else keeps the analytic sky.
+    vec3 refl = uSkyColour;
+    if (uReflectionOn > 0.5 && abs(vWorld.z - uMirrorZ) < 0.05)
+    {
+      vec4 pw = texture(uWaterSpecMap, vWorld.xy * 0.19 + uTime * vec2(0.011, 0.007));
+      vec3 horizon = mix(uSkyColour, vec3(1.0, 0.99, 0.96), 0.60);
+      vec3 zenith = mix(uSkyColour, vec3(0.50, 0.66, 0.92), 0.55);
+      vec3 skyRefl = mix(horizon, zenith, clamp(reflect(-vd, eyeN).z * 0.90, 0.0, 1.0));
+      refl = SceneMirrorReflection(skyRefl, (pw.rg - 0.5) * 0.045);
+    }
+    lit += refl * (puddle * fres * wetUp * 0.75) + uSkyColour * (wetUp * 0.035);
   }
   vec3 outv = FogAndFade(lit, vWorld);
   REG2_OUT_COLOUR(vec4(clamp(outv, 0.0, 1.0), 1.0));

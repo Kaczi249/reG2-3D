@@ -329,6 +329,8 @@ GLint uBumpView;
 GLint uParallax;
 GLint uReflectionTex;
 GLint uReflectionOn;
+// Turn 597: the plane this frame's mirror was taken across — a puddle reflects only where it lies in it.
+GLint uMirrorZ;
 GLint uScreenSize;
 GLint uReflectionClipOn;
 GLint uReflectionClipZ;
@@ -424,6 +426,7 @@ const std::string kFS = std::string(
     "uniform float uCutView;\n"
     "uniform float uPosView;\n"
     "uniform float uTime;\n"
+    "uniform float uMirrorZ;\n"
     "uniform float uShadowView;\n"
     "uniform float uLampShadowView;\n"
     "out vec4 oColour;\n"
@@ -506,6 +509,7 @@ bool EnsureProgram(const GLFuncs& gl)
     uWaterSpecMap = PortShader::Uniform(gl, sProgram, "uWaterSpecMap");
     uReflectionTex = PortShader::Uniform(gl, sProgram, "uReflectionTex");
     uReflectionOn = PortShader::Uniform(gl, sProgram, "uReflectionOn");
+    uMirrorZ = PortShader::Uniform(gl, sProgram, "uMirrorZ");
     uScreenSize = PortShader::Uniform(gl, sProgram, "uScreenSize");
     uReflectionClipOn = PortShader::Uniform(gl, sProgram, "uReflectionClipOn");
     uReflectionClipZ = PortShader::Uniform(gl, sProgram, "uReflectionClipZ");
@@ -3248,6 +3252,46 @@ void SetWaterBits(const unsigned char* pBits, size_t size)
 // frame - and the water shader only samples it where water is drawn. A block is dropped only when all eight corners
 // of its box lie beyond one plane of the view, the same conservative test the batch culling uses, so a water surface
 // at the edge of the screen keeps its mirror.
+// Whether one water block (4x4 cells, corners on the surface plane) is inside the view volume, with its closest
+// corner's distance squared out for the caller's fog reach test.
+static bool WaterBlockInView(const PortPass3D::Camera& camera, size_t i, float* pClosest)
+{
+    const float waterZ = sWaterSurfaceZ;
+    const float tanX = camera.mTanHalfFov * camera.mAspect;
+    const float tanY = camera.mTanHalfFov;
+    static const float kMargin = 0.08f;
+    const int bx = sWaterBlocks[i] & 63;
+    const int by = sWaterBlocks[i] >> 6;
+    const float x0 = static_cast<float>(bx * 4), y0 = static_cast<float>(by * 4);
+    float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
+    float closest = 1e30f;
+    for (int corner = 0; corner < 8; corner++)
+    {
+        const float px = (corner & 1) ? x0 + 4.0f : x0;
+        const float py = (corner & 2) ? y0 + 4.0f : y0;
+        const float pz = (corner & 4) ? waterZ + 1.0f : waterZ - 1.0f;
+        const float rx = px - camera.mEye.mX;
+        const float ry = py - camera.mEye.mY;
+        const float rz = pz - camera.mEye.mZ;
+        const float dt = rx * rx + ry * ry + rz * rz;
+        closest = dt < closest ? dt : closest;
+        const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
+        const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
+        const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
+        nearest = forward > nearest ? forward : nearest;
+        rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
+        leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
+        topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
+        bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
+    }
+    if (pClosest)
+    {
+        *pClosest = closest;
+    }
+    return !(nearest < -1.0f || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
+             bottommost < -kMargin);
+}
+
 bool WaterInView()
 {
     const PortPass3D::Camera& camera = PortPass3D::GetCamera();
@@ -3255,48 +3299,82 @@ bool WaterInView()
     {
         return true;
     }
-    const float waterZ = sWaterSurfaceZ;
-    if (waterZ < -100.0f)
+    if (sWaterSurfaceZ < -100.0f)
     {
         return false;
     }
-    const float tanX = camera.mTanHalfFov * camera.mAspect;
-    const float tanY = camera.mTanHalfFov;
-    static const float kMargin = 0.08f;
     // The world is drawn with fog to 220 cells: water past that is not on the screen whatever the frustum says.
     static const float kReach = 220.0f;
     for (size_t i = 0; i < sWaterBlocks.size(); i++)
     {
-        const int bx = sWaterBlocks[i] & 63;
-        const int by = sWaterBlocks[i] >> 6;
-        const float x0 = static_cast<float>(bx * 4), y0 = static_cast<float>(by * 4);
-        float nearest = -1e30f, rightmost = -1e30f, leftmost = -1e30f, topmost = -1e30f, bottommost = -1e30f;
-        float closest = 1e30f;
-        for (int corner = 0; corner < 8; corner++)
-        {
-            const float px = (corner & 1) ? x0 + 4.0f : x0;
-            const float py = (corner & 2) ? y0 + 4.0f : y0;
-            const float pz = (corner & 4) ? waterZ + 1.0f : waterZ - 1.0f;
-            const float rx = px - camera.mEye.mX;
-            const float ry = py - camera.mEye.mY;
-            const float rz = pz - camera.mEye.mZ;
-            const float dt = rx * rx + ry * ry + rz * rz;
-            closest = dt < closest ? dt : closest;
-            const float forward = rx * camera.mFwd.mX + ry * camera.mFwd.mY + rz * camera.mFwd.mZ;
-            const float side = rx * camera.mRight.mX + ry * camera.mRight.mY + rz * camera.mRight.mZ;
-            const float above = rx * camera.mUp.mX + ry * camera.mUp.mY + rz * camera.mUp.mZ;
-            nearest = forward > nearest ? forward : nearest;
-            rightmost = forward * tanX - side > rightmost ? forward * tanX - side : rightmost;
-            leftmost = forward * tanX + side > leftmost ? forward * tanX + side : leftmost;
-            topmost = forward * tanY - above > topmost ? forward * tanY - above : topmost;
-            bottommost = forward * tanY + above > bottommost ? forward * tanY + above : bottommost;
-        }
-        if (nearest < -1.0f || rightmost < -kMargin || leftmost < -kMargin || topmost < -kMargin ||
-            bottommost < -kMargin || closest > kReach * kReach)
+        float closest = 0.0f;
+        if (!WaterBlockInView(camera, i, &closest) || closest > kReach * kReach)
         {
             continue;
         }
         return true;
+    }
+    return false;
+}
+
+// Turn 597: whether water that is in the view volume is actually on screen — a canal behind a row of houses passes
+// WaterInView. The frame asks this to pick the mirror plane for a wet street: a puddle lies on the street plane, and
+// in a level whose streets sit a level above the canals a mirror taken across the water shows the puddles a street a
+// level up its own underside. Five rays per block (its centre and four corners on the surface) through the
+// solid-cell bits the world draw culls with; one clear ray is enough.
+bool WaterVisible()
+{
+    const PortPass3D::Camera& camera = PortPass3D::GetCamera();
+    if (!camera.mValid || sWaterBlocks.empty())
+    {
+        return true;
+    }
+    if (sWaterSurfaceZ < -100.0f)
+    {
+        return false;
+    }
+    static const float kReach = 220.0f;
+    for (size_t i = 0; i < sWaterBlocks.size(); i++)
+    {
+        float closest = 0.0f;
+        if (!WaterBlockInView(camera, i, &closest) || closest > kReach * kReach)
+        {
+            continue;
+        }
+        if (sSolidBits.empty())
+        {
+            return true;
+        }
+        const int bx = sWaterBlocks[i] & 63;
+        const int by = sWaterBlocks[i] >> 6;
+        const float x0 = static_cast<float>(bx * 4), y0 = static_cast<float>(by * 4);
+        for (int probe = 0; probe < 5; probe++)
+        {
+            const float wx = probe == 0 ? x0 + 2.0f : (probe & 1 ? x0 + 0.5f : x0 + 3.5f);
+            const float wy = probe == 0 ? y0 + 2.0f : (probe & 2 ? y0 + 0.5f : y0 + 3.5f);
+            const float dx = wx - camera.mEye.mX, dy = wy - camera.mEye.mY, dz = sWaterSurfaceZ - camera.mEye.mZ;
+            const float dist = sqrtf(dx * dx + dy * dy + dz * dz);
+            const int steps = dist > 90.0f ? 90 : static_cast<int>(dist / 0.5f);
+            bool blocked = false;
+            for (int k = 1; k < steps && !blocked; k++)
+            {
+                const float t = static_cast<float>(k) / static_cast<float>(steps) * (dist - 0.5f);
+                const int cx = static_cast<int>(floorf(camera.mEye.mX + dx / dist * t));
+                const int cy = static_cast<int>(floorf(camera.mEye.mY + dy / dist * t));
+                const int level = static_cast<int>(floorf(camera.mEye.mZ + dz / dist * t));
+                if (cx < 0 || cy < 0 || level < 0 || cx > 255 || cy > 255 || level > 7)
+                {
+                    continue;
+                }
+                const size_t cell =
+                    (static_cast<size_t>(level) * 256u + static_cast<size_t>(cy)) * 256u + static_cast<size_t>(cx);
+                blocked = (sSolidBits[cell >> 3] & (1u << (cell & 7))) != 0;
+            }
+            if (!blocked)
+            {
+                return true;
+            }
+        }
     }
     return false;
 }
@@ -3425,6 +3503,7 @@ void Draw(const GLFuncs& gl)
     gl.glUniform2f(uScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
                    screenH > 0 ? static_cast<float>(screenH) : 1.0f);
     gl.glUniform1f(uReflectionOn, PortPass3D::ReflectionAvailable() ? 1.0f : 0.0f);
+    gl.glUniform1f(uMirrorZ, PortPass3D::MirrorZ());
     gl.glUniform1f(uReflectionClipOn, PortPass3D::ReflectionClipOn() ? 1.0f : 0.0f);
     gl.glUniform1f(uReflectionClipZ, PortPass3D::ReflectionClipZ());
     // The baked ambient occlusion volumes the top-down view samples (GLRenderer::SetOcclusion), on units 10 and 11:
