@@ -1388,3 +1388,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   rear screens, grille ribs, light bar), Bus 11 and Karma Bus 86 tail pane, Tow Truck 58 and both tractor cabs 63/64
   cab-back panes, Wellard 1 rear window; the Schmidt/Morton `inverted_winding` slivers are sub-µm² corner triangles
   with no visible hole; no model changed (fleet 366 835 triangles).
+- 598: the cars of turns 584/589/591/595 checked in a hidden game run through the test stand (`REG2_3D_TESTMODEL`,
+  live `env REG2_3D_TESTCAR/TESTSKIN/TESTANGLE`, `REG2_3D_TESTDIST` read once at start): Cop Car 12 (split front and
+  rear screens, grille ribs, light bar), Bus 11 and Karma Bus 86 tail pane, Tow Truck 58 and both tractor cabs 63/64
+  cab-back panes, Wellard 1 rear window; the Schmidt/Morton `inverted_winding` slivers are sub-µm² corner triangles
+  with no visible hole; no model changed (fleet 366 835 triangles).

@@ -20727,3 +20727,46 @@ a hidden game run.
 
 No model was rebuilt this turn (fleet stays at 366 835 triangles after turn 596's rebuild); the car models are
 unchanged.
+## Turn 598 — the last turns' cars checked in the running game (test stand, 9 models)
+
+The models changed in turns 584, 589, 591 and 595 (the windscreen taper, the Cop Car's split screens, the measured
+rear window, the five guessed rear panes) had only been judged on the offline contact sheets, which paint the
+sprite with an approximation of the renderer's plan projection. This turn put them in front of the real camera of
+a hidden game run.
+
+**How it was driven**
+
+- Isolated run folder `/tmp/reg2_t596` (a copy of the test registry with `skip_frontend`, `data` symlinked to
+  `~/.local/share/reG2/data`) so the running instance of another session was not disturbed:
+  `SDL_AUDIODRIVER=dummy GTA2_NO_MESSAGEBOX=1 REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4643 REG2_3D_TESTMODEL=1
+  … release/release-linux/reG23D`. `tp 44.5 102`, `hour 12`, `pitch -0.28`, screenshots through
+  `tools/audit/gameapi.py` (`shot <png>`, 2560×1440).
+- `REG2_3D_TESTCAR`, `REG2_3D_TESTSKIN` and `REG2_3D_TESTANGLE` are read every frame, so the API's
+  `env <NAME> <value>` command switches the car, its sprite and its yaw live — four yaw values (0, 1.57, 3.14,
+  4.71) gave front, both sides and the tail of each car without restarting the game. `REG2_3D_TESTDIST` is a
+  `static const` read once at start (`env` cannot change it): the first run at 1.15–2.4 cells framed the saloons
+  but cut the 3 m buses, so the instance was restarted with 5.5 cells.
+- The test car stands on the ground slope at the stand point, so on the sloped test spot a saloon sat nose-up by
+  some 10° — the stand's tilt, not the model (the offline side views show the body level).
+
+**What the shots showed**
+
+- **Cop Car (12)** — greyscale-free police paint from the sprite: the split front screen (two panes and a centre
+  post), the 1970s grille frame with three chrome ribs between the lamps (turn 584), the red/blue light bar, the
+  split rear window found in turn 591 (two panes, centre post), the tail fin and the side paint. Nothing floating
+  or cutting the body from any of the four angles.
+- **Bus (11) and Karma Bus (86)** — the new tail pane (turn 595) reads as a rounded dark window high on the tail
+  cap, with the plate and tail lamps below it; the bus's front screen stays split.
+- **Tow Truck (58)** — the new cab-back pane shows as one dark window in the cab wall; the boom wedge behind the
+  cab wears the sprite's brown and does not reach through the pane.
+- **Truck Cab (63) and Truck Cab SX (64)** — the cab-back pane shows on the cab wall (the tall sleeper back keeps
+  its white side posts), the front chrome grille and split screen unchanged.
+- **Wellard (1)** — the rear window measured in turn 591 is visible on the tail; the front shows the hood ornament.
+- **Schmidt (36) and Morton (39)** — checked for the `inverted_winding` counts of the modelsheet (`car_036` 16,
+  `car_039` 4): they are corner triangles under 1e-6 m² in the canopy glass and the door panes, and the canopy /
+  side glass reads solid in the game from every angle (the glass is drawn from both sides) — no fix needed.
+- No geometry defect surfaced on these nine cars; the sprite's roof and deck details arrive through the paint, the
+  geometry sits on the body.
+
+No model was rebuilt this turn (fleet stays at 366 835 triangles after turn 596's rebuild); the car models are
+unchanged.
