@@ -19350,3 +19350,42 @@ last frontend-fix leftover beside the PS1 skin (P1.2) and checked the build rest
     `cell 5 231 lvl 1 normal (0,1,0) tile 109` (the repaired bottom side); `REG2_3D_COLLISIONWALLS=0` — the same rays
     pass the missing sides and hit the diagonal face (`tile 145`, normal −0.71 −0.71). No crash; classic 2D top-down
     (`MapRenderer.cpp`) is untouched and no collision code changed.
+
+## Turn 559 — the top-down view keeps the original sprite colours and hides sprites behind bridges; the Medicar roof lacquered
+
+The user's list of open gameplay problems: (1) restore the original sprites' colours in the top-down view, (2)
+sprites drawn over the map textures (passages/connectors), (3) further 3D model optimisation, (4) the Medicar —
+lacquer instead of a texture. This turn did 1, 2 and 4.
+
+- **Sprite colours (top-down 3D).** In the top-down 3D view the sprite cards go through the shared `Shade()`, which
+  adds the 3D view's own light on top of the 2D renderer's sum: the sun's shape and shadow (`SceneSunTerm`),
+  the GI hemisphere sky/ground (`uAmbientSky`/`uAmbientGround`), the sun bounce, the `uSunColour` tint and
+  `FogAndFade`. `Source/3D/shader/lighting.glsl` `Shade` took a ninth argument `plain` (the 8-argument overloads
+  forward 0): with `plain` 1, the ambient is the flat `uAmbientLight` (no GI), the shape is 1 (no shadow query),
+  no sun bounce, `uSunColour` is mixed out and the specular is off — `art · (uAmbientLight + moving lamps)`, the
+  classic 2D renderer's own sum. `models_sprite.frag.glsl` branches on a new `uSpritePlain` uniform for the
+  top-down cards and skips `FogAndFade`. Plumbing: GL `sSpritePlain` in `models3d_draw.cpp` (`glUniform1f` 1 in the
+  top-down card loop, 0 in the flame/effects passes), Vulkan `SpriteDraw::mPlain` → `SpriteFrame` row 3.w
+  (`vulkan3d/sprite_frame.glsl`), SPIR-V rebuilt. TPP billboards, flames and effect quads unchanged.
+- **Sprites behind the map (top-down 3D).** Turn 540 turned the depth test off for the top-down cards, so a card
+  was drawn over a bridge deck, a walkway lid or a wall face standing above its layer. `models3d_draw.cpp` now
+  keeps `GL_DEPTH_TEST` on for the top-down card pass with `glDepthMask(GL_FALSE)` (a later card covers an earlier
+  one at the same depth, as before; the world pass wrote the depth of everything at its layers), and the Vulkan
+  capture passes `depthWrite 0, depthTest 1` (sprite pipeline 1, the fading-card pipeline, alpha + depth test).
+  The card lies 2 cm above its own layer (the shader's `0.02` lift), so the ground it stands on does not clip it.
+- **Medicar (34) roof lacquered.** `PLAN_ROOF_STYLES` (`tools/models/blender/build_car.py`) emptied again:
+  `bake_plan_uv` gives every up-facing face of a `medicar` the flat `roof` uv region (the sheet's roof colour, the
+  body's lacquer when the sprite has no roof band) instead of the plan art, and before the rim-band/one-box
+  branches, so no flank strip breaks the roof into the turn-538 zigzag; the plan-art roof branch stays for a
+  future livery style. `car_034.glb` rebuilt (uv only: 5 471 triangles, 19 materials), `carcheck.py --only 34`
+  0 flagged, `audit_car_models.py --only 34` 0 overhangs.
+- **Measured.** `tools/build3d.sh --target gta2` clean (GL headers + Vulkan SPIR-V); hidden GL run 144 fps and
+  hidden Vulkan run (`port_3d_renderer=1`) 113 fps, `view 2d` screenshots in both: the peds draw in their
+  saturated palette colours (blue ped art mean 63/73/147 against the classic 2D frame's 61/56/131 — different
+  instances and positions, the same palette), the street keeps the 3D lighting; no GPU/shader errors in the logs.
+- **Open — item 3 (further 3D model optimisation)** was not touched beyond the measurement: fleet 534 046
+  triangles (83 cars; `car_paint` 255 758, `car_trim` 87 496, `car_tyre` 42 048, `car_chrome` 30 668,
+  `car_glass` 26 824; heaviest car 36 at 13 526, then 38 9 766 and 8 9 668). Candidates for the next turn: the
+  canopy/door glass panes (`add_screen_glass_panel` 17 fixed rows + every loft station; 1 248 triangles a pane on
+  the Schmidt), the measured contour parts (`contour_rows` keeps every sprite row; `simplify_profile` not applied)
+  and the tub loft's section point count.

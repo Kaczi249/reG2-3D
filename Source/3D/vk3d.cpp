@@ -4705,6 +4705,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             pRows[12] = pDraw->mEmissive;
             pRows[13] = pDraw->mSoft;
             pRows[14] = pDraw->mLift;
+            pRows[15] = pDraw->mPlain;
             auto groupIt = spriteGroupIndex.find(pDraw->mTexture);
             if (groupIt == spriteGroupIndex.end())
             {
@@ -4821,6 +4822,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             pRows[11] = pDraw->mTint[3];
             pRows[12] = pDraw->mEmissive;
             pRows[13] = pDraw->mSoft;
+            pRows[15] = pDraw->mPlain;
             auto groupIt = groupIndex.find(pDraw->mTexture);
             if (groupIt == groupIndex.end())
             {

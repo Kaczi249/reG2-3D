@@ -56,6 +56,8 @@ struct SpriteDraw
     // Turn 540: how far the card's shadow lookups are lifted (cells) — the top-down view's car/body cards under
     // their own shadow-only models (SpriteFrame row 3.z, uSpriteSunLift).
     float mLift;
+    // Turn 559: the top-down 3D view's cards keep the classic 2D sprite colours (SpriteFrame row 3.w, uSpritePlain).
+    float mPlain;
     float mTint[4];
     int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
     int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)

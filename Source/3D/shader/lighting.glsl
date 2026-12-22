@@ -125,8 +125,11 @@ float SceneSkyVisibility(vec3 world)
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
+// Turn 559: `plain` keeps a surface to the classic 2D renderer's own lighting — the art times the level's flat
+// ambient and the moving lights — with none of the 3D view's sun shape, shadow, GI, AO, sun tint or specular. The
+// top-down 3D view draws its sprite cards this way, so they keep the original palette colours.
 vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, float shininess, float ao,
-           float shade)
+           float shade, float plain)
 {
   vec3 n = normalize(normal);
 // Facing the eye, not gl_FrontFacing: the world's triangles carry a winding-derived normal whose sign is whatever
@@ -171,7 +174,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   float groundShare = 1.0 - skyShare;
   vec3 gi = uAmbientSky * (skyShare * skyVis) + uAmbientGround * groundShare;
 // The classic lighting mode (uModern 0) keeps the original flat ambient, as the hemisphere did.
-  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern);
+  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern * (1.0 - plain));
 #else
   vec3 ambient = uAmbientLight;
 #endif
@@ -274,7 +277,8 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;
   float shadow = 1.0;
-  float shape = SceneSunTerm(n, shadowWorld, ndl, shadow);
+  float shape = 1.0;
+  if (plain < 0.5) { shape = SceneSunTerm(n, shadowWorld, ndl, shadow); }
   // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own
   // modulation — it darkens `ambientTerm` alone; each lamp's shadow (ShadowLampSlot in the loop above) already
   // removes a share of that lamp's term only. So a moon shadow reads where the moon/sky is the light (a building
@@ -287,9 +291,9 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   vec3 sunBounce = vec3(0.0);
 #ifdef REG2_VK_UNIFORMS
   sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
-                   kSunBounce * uModern);
+                   kSunBounce * uModern * (1.0 - plain));
 #endif
-  vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * uSunColour;
+  vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * mix(vec3(1.0), uSunColour, 1.0 - plain);
   // The sun's specular (SceneSpecular in the shared core): enough for paint, glass and water.
   colour += SceneSpecular(n, world, viewDir, specular, shininess, ndl, shadow) * 0.5;
 // The lamps' specular: each light's own lobe, tinted by the surface's specular map. A lamp two cells away
@@ -299,9 +303,15 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
   return colour;
 }
 
+vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, float shininess, float ao,
+           float shade)
+{
+  return Shade(art, normal, world, shadowWorld, specular, shininess, ao, shade, 0.0);
+}
+
 vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao, float shade)
 {
-  return Shade(art, normal, world, world, specular, shininess, ao, shade);
+  return Shade(art, normal, world, world, specular, shininess, ao, shade, 0.0);
 }
 
 vec3 FogAndFade(vec3 colour, vec3 world)

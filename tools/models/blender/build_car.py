@@ -8513,11 +8513,12 @@ PLAN_UV_REGIONS = {
     "roof": (0.90, 0.75, 1.0, 1.0),
 }
 
-# Styles whose roof wears the sprite's own plan art instead of that one flat colour: an ambulance's roof carries the
-# red cross of its livery, and the art does not draw the roof band the flat colour is sampled from (the renderer logs
-# "roof 0.000 0.000 0.000 (band rows -1..-1)" for the Medicar), so the flat roof left it plain cream and the step
-# from the roof to the shoulder's rim band came out as the sprite's zigzag triangles.
-PLAN_ROOF_STYLES = ("medicar",)
+# Styles whose roof wears the sprite's own plan art instead of that one flat colour. Empty since turn 559: the
+# Medicar's roof is lacquered like every other car (user: "użyć lakierowania, zamiast nakładania tekstury") — its
+# sprite draws no roof band for the flat colour to sample (the renderer logs "roof 0.000 0.000 0.000 (band rows
+# -1..-1)"), so the sheet's roof region wears the body's own lacquer, and every up-facing face takes that one flat
+# colour (the MEDICAR_ROOF branch below) instead of the rim band that broke the roof into the turn-538 triangles.
+PLAN_ROOF_STYLES = ()
 
 
 def plan_uv(region, fu, fv):
@@ -8592,7 +8593,12 @@ def bake_plan_uv():
         elif on_roof:
             role = "roof"
         elif ny > 0.7:
-            if not flat_roof:
+            if style == "medicar":
+                # Turn 559: the Medicar's roof and bonnet are one flat lacquer (the sheet's roof region — the body's
+                # paint, since the sprite has no roof band): no plan art stretched over them, and no rim band near the
+                # edges (that seam was the zigzag of light and dark triangles of turn 538).
+                role = "roof"
+            elif not flat_roof:
                 # The roof is the sprite's own art (PLAN_ROOF_STYLES): one continuous plan mapping right out to the
                 # edge. The rim band a top face near the edge would otherwise take (the `near_edge` branch) met the
                 # plan at |x| ≈ 0.58 of the half width — a face-centre test on a smooth roof, so the seam was a

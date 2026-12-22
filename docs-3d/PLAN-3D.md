@@ -1235,3 +1235,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 559: collision walls with tile 0 textured in the bake — `faceCollides` (wall | bullet_wall, not flat), same-block
   → neighbour → map fallback tile (`sameBlockFaceTexture`), `REG2_3D_COLLISIONWALLS=0` A/B switch, partial and
   diagonal wall shapes (vertical sides + slanted quad), counters/log (bil 6 762 / ste 4 505 faces; pick A/B).
+- 559: top-down 3D view — sprite cards keep the classic 2D colours (`Shade` `plain`, `uSpritePlain`, Vulkan
+  `SpriteFrame` 3.w) and are depth-tested against the world with no depth writes (hides cards under bridge
+  decks/walkways/wall faces; Vulkan pipeline 1); Medicar roof lacquered again (`PLAN_ROOF_STYLES` empty, all its
+  top faces take the flat `roof` region); model optimisation (item 3) left open with the fleet triangle map.

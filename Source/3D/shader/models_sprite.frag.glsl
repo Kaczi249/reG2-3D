@@ -36,6 +36,9 @@ uniform float uSpriteSoft;
 uniform float uSpriteSunLift;
 #endif
 #ifndef REG2_VK_UNIFORMS
+uniform float uSpritePlain;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec4 oColour;
 LIGHTING_GLSL
 #else
@@ -83,6 +86,15 @@ void main()
   if (uEmissive > 0.5)
   {
     REG2_OUT_COLOUR(vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0));
+    return;
+  }
+  // Turn 559: the top-down 3D view's cards keep the original 2D sprite colours — the art times the level's flat
+  // ambient and the moving lights (Shade's plain form) — with none of the 3D view's sun shape, shadow, GI, AO, sun
+  // tint or distance fog, which tinted the palette art away from the 2D picture.
+  if (uSpritePlain > 0.5)
+  {
+    vec3 plainLit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld, vec3(0.0), 24.0, 1.0, 1.0, 1.0);
+    REG2_OUT_COLOUR(vec4(clamp(plainLit, 0.0, 1.0), uSpriteTint.a));
     return;
   }
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same

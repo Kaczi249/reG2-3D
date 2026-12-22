@@ -2164,11 +2164,22 @@ same silhouette the 3D view casts:
 
 **Top-down 3D sprites are the 2D picture's own texels, drawn over the world (turn 540).** The top-down 3D view
 (turn 486) shows the game's sprites; four things in that pass were fixed (TPP/classic 2D unchanged):
-- The colour sprite pass runs with the depth test off (`PortModels3DDraw::SetTopDownSprites`, set from `PollToggle`
-  as `sTopDown3D`; `topDownCards = sTopDownSprites && !depthPass` in `models3d_draw.cpp` `Draw`), so cards draw in the
-  game's own order like the classic 2D renderer: a later card covers an earlier one at the same depth and a sprite by
-  a tall block is not hidden by the block's leaning projection. The Vulkan capture of the same cards passes
-  `depthWrite 0, depthTest 0` (sprite pipeline 2, alpha, no depth write, no depth test).
+- The colour sprite pass runs with the depth test off in turn 540 (`PortModels3DDraw::SetTopDownSprites`, set from
+  `PollToggle` as `sTopDown3D`; `topDownCards = sTopDownSprites && !depthPass` in `models3d_draw.cpp` `Draw`), so
+  cards drew in the game's own order like the classic 2D renderer: a later card covers an earlier one at the same
+  depth. The Vulkan capture of the same cards passed `depthWrite 0, depthTest 0` (sprite pipeline 2). **Turn 559:
+  depth-tested against the world** (the GL pass keeps `GL_DEPTH_TEST` on with `glDepthMask(GL_FALSE)` for the
+  top-down cards, the Vulkan capture passes `depthWrite 0, depthTest 1`, sprite pipeline 1), so the map geometry of
+  a layer at or above the sprite — a bridge deck, a walkway, a wall face, as the game's blocks drawn after that
+  layer's sprites cover them in the classic 2D renderer — hides the card; the cards still write no depth, so a
+  pile-up keeps the game's order. A card lies 2 cm over its own layer (the shader's `0.02` lift), so the ground it
+  stands on does not z-fight it.
+- **The top-down cards keep the classic 2D sprite colours (turn 559).** The shared `Shade` (`lighting.glsl`) took a
+  ninth `plain` argument: `ambient = uAmbientLight` (no GI/hemisphere), no sun shape/shadow (`shape` 1), no sun
+  bounce, no sun tint (`uSunColour` mixed out) and no specular — the art times the level's flat ambient and the
+  moving lights, exactly the classic 2D renderer's own sum. `models_sprite.frag.glsl` branches on `uSpritePlain`
+  (GL uniform from `models3d_draw.cpp`, Vulkan `SpriteFrame` row 3.w via `SpriteDraw::mPlain`) and skips
+  `FogAndFade` for those cards. TPP billboards, flames and effect quads are unchanged.
 - The cards sample the art at its own resolution: `SpriteTextureCrisp` (`SpriteTex::mCrispId`, GL_NEAREST, no mips,
   `PortVkModels::kNearest`) instead of the 4× Lanczos upscale the 3D surfaces use; `planTiers` skips `mShadowOnly`
   instances (no car-sheet uploads for a pass that does not draw the model).
@@ -2996,6 +3007,13 @@ sheet has no roof band for the ambulance (`REG2_3D_CARPAINTDBG=1`: `roof 0.000 0
 the flat roof fell back to plain lacquer and the seam to the rim-band shoulder came out as a sawtooth of triangles.
 The roof's red cross, the cream bonnet and rear and the red flanks are the art itself now; the chrome luggage rack
 `add_roof_extras` used to build for the Medicar is gone (the sprite paints that too).
+
+**The Medicar's roof is lacquered again (turn 559).** User: "poprawić Medicar, użyć lakierowania, zamiast nakładania
+tekstury". `PLAN_ROOF_STYLES` is empty again and `bake_plan_uv` gives every up-facing face of a `medicar` the flat
+`roof` role (the sheet's roof region, which wears the body's own lacquer when the sprite has no roof band): no
+sprite plan art stretched over the roof and bonnet, and no rim band near the edges (the seam that was the turn-538
+sawtooth). `car_034.glb` rebuilt: geometry unchanged (5 471 triangles, 19 materials, the roof faces' uv region is
+the only change); carcheck 0 flagged, 0 overhangs.
 
 **The Romero's tail is tapered (turn 543).** `vehicle_types.BODY_SHAPES[0] = "tapered"` (`shape.body` in the spec):
 `build_threebox` `tail_taper(z)` draws the plan in to 0.80 of the half width and the deck down to 0.86 of its height

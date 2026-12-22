@@ -129,6 +129,8 @@ GLint sSpriteSunLift;
 GLuint sSpriteProgram;
 GLint sSpriteCentre, sSpriteSize, sSpriteAngle, sSpriteSheet, sSpriteShadowPass, sSpriteFlat, sSpriteEmissive;
 GLint sSpriteTint, sSpriteSoft;
+// Turn 559: the top-down 3D view's cards keep the classic 2D sprite colours (Shade's plain form, uSpritePlain).
+GLint sSpritePlain;
 PortPass3D::LightUniforms sSpriteLight;
 GLuint sSpriteVao, sSpriteVbo;
 struct SpriteTex
@@ -2080,6 +2082,7 @@ bool Ensure(const GLFuncs& gl)
         sSpriteTint = PortShader::Uniform(gl, sprites, "uSpriteTint");
         sSpriteSoft = PortShader::Uniform(gl, sprites, "uSpriteSoft");
         sSpriteSunLift = PortShader::Uniform(gl, sprites, "uSpriteSunLift");
+        sSpritePlain = PortShader::Uniform(gl, sprites, "uSpritePlain");
         sSpriteReflectionClipOn = PortShader::Uniform(gl, sprites, "uReflectionClipOn");
         sSpriteReflectionClipZ = PortShader::Uniform(gl, sprites, "uReflectionClipZ");
         PortPass3D::LookUpLight(gl, sprites, &sSpriteLight);
@@ -7347,7 +7350,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
 // The same for one sprite-program quad: its vertex-stage values, the fragment-stage tint/emissive/soft and the blend
 // and depth state of the draw (alpha or additive, depth write, depth test).
 void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float width, float height, float angle,
-                       bool flat, float emissive, float soft, float lift, const float* pTint, int blend,
+                       bool flat, float emissive, float soft, float lift, float plain, const float* pTint, int blend,
                        int depthWrite, int depthTest)
 {
     PortVkModels::SpriteDraw draw;
@@ -7364,6 +7367,7 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
     draw.mEmissive = emissive;
     draw.mSoft = soft;
     draw.mLift = lift;
+    draw.mPlain = plain;
     for (int i = 0; i < 4; i++)
     {
         draw.mTint[i] = pTint[i];
@@ -7496,6 +7500,7 @@ void Draw(const GLFuncs& gl)
             gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
             gl.glUniform1f(sSpriteSoft, 0.0f);
             gl.glUniform1f(sSpriteSunLift, 0.0f);
+            gl.glUniform1f(sSpritePlain, 0.0f);
             gl.glUniform1i(sSpriteSheet, 0);
             gl.glBindSampler(0, 0);
             gl.glBindSampler(1, 0);
@@ -7514,14 +7519,16 @@ void Draw(const GLFuncs& gl)
             ModelBindTexture(gl, depthPass ? 0 : PortPass3D::ShadowNearTexture());
             ModelActiveTexture(gl, 0);
             const PortPass3D::Camera& spriteCam = PortPass3D::GetCamera();
-            // Turn 540: the top-down 3D view's cards are the game's 2D picture — laid on the map, drawn over the
-            // world in the game's own order, the way the 2D renderer draws them. Without the depth test a later
-            // card covers an earlier one at the same depth (a pile-up of sprites showed only its first card), and a
-            // sprite beside a tall block is not swallowed by the block's leaning projection.
+            // Turn 540: the top-down 3D view's cards are the game's 2D picture — laid on the map in the game's own
+            // order, the way the 2D renderer draws them: a later card covers an earlier one at the same depth.
+            // Turn 559: they are depth-tested against the world but write no depth, so the map geometry of a layer
+            // at or above the sprite (a bridge deck, a walkway, a wall's face) covers it as the 2D renderer's
+            // blocks drawn after that layer's sprites do, and a pile-up of cards keeps the game's order.
             const bool topDownCards = sTopDownSprites && !depthPass;
             if (topDownCards)
             {
-                gl.glDisable(GL_DEPTH_TEST);
+                gl.glDepthMask(GL_FALSE);
+                gl.glUniform1f(sSpritePlain, 1.0f);
             }
             // A sprite stand-in that is dissolving out during the 2D <-> 3D view change (Instance::mFade < 1) is
             // blended and writes no depth, so the model fading in over it is not cut by the card.
@@ -7608,8 +7615,9 @@ void Draw(const GLFuncs& gl)
                     // the same order-over-depth picture the GL path draws with the depth test off.
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
-                                      instance.mSunLift, white, topDownCards ? 0 : (fading ? 1 : 0),
-                                      (fading || topDownCards) ? 0 : 1, topDownCards ? 0 : 1);
+                                      instance.mSunLift, topDownCards ? 1.0f : 0.0f, white,
+                                      topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
+                                      topDownCards ? 1 : 1);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
@@ -7624,7 +7632,8 @@ void Draw(const GLFuncs& gl)
             }
             if (topDownCards)
             {
-                gl.glEnable(GL_DEPTH_TEST);
+                gl.glDepthMask(GL_TRUE);
+                gl.glUniform1f(sSpritePlain, 0.0f);
             }
             gl.glBindVertexArray(0);
         }
@@ -8811,6 +8820,7 @@ void Draw(const GLFuncs& gl)
             gl.glUniform1f(sSpriteEmissive, 1.0f);
             gl.glUniform4f(sSpriteTint, 1.0f, 1.0f, 1.0f, 1.0f);
             gl.glUniform1f(sSpriteSoft, 0.0f);
+            gl.glUniform1f(sSpritePlain, 0.0f);
             gl.glUniform1i(sSpriteSheet, 0);
             gl.glBindSampler(0, 0);
             ModelActiveTexture(gl, 0);
@@ -8849,7 +8859,7 @@ void Draw(const GLFuncs& gl)
                     const float white[4] = {1.0f, 1.0f, 1.0f, 1.0f};
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 1.0f, 0.0f, 0.0f,
-                                      white, 1, 0, 1);
+                                      0.0f, white, 1, 0, 1);
                 }
 #endif
                 if (!PortPass3D::VulkanOnly())
@@ -8874,6 +8884,7 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1f(sSpriteReflectionClipZ, PortPass3D::ReflectionClipZ());
         gl.glUniform1i(sSpriteSheet, 0);
         gl.glUniform1f(sSpriteSoft, 1.0f);
+        gl.glUniform1f(sSpritePlain, 0.0f);
         gl.glBindSampler(0, 0);
         ModelActiveTexture(gl, 0);
         gl.glBindVertexArray(sSpriteVao);
@@ -8930,7 +8941,7 @@ void Draw(const GLFuncs& gl)
                     if (PortVkModels::Capturing())
                     {
                         CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, e.mW, e.mH, e.mAngle, e.mFlat,
-                                          additive ? 1.0f : 0.0f, 1.0f, 0.0f, e.mColour, additive ? 1 : 0, 0,
+                                          additive ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f, e.mColour, additive ? 1 : 0, 0,
                                           over == 0 ? 1 : 0);
                     }
 #endif
