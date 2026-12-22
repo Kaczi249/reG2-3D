@@ -7307,7 +7307,11 @@ void Ped::KillCharOnFoot()
     {
         if (mStolenCar)
         {
+#if defined(GTA2_PORT)
+            if (mStolenCar->IsDespawning()) // Port: or gone
+#else
             if (mStolenCar->mDespawnStatus == car_despawn_status::despawning_5)
+#endif
             {
                 mStolenCar = NULL;
             }
@@ -8837,7 +8841,11 @@ MATCH_FUNC(0x46a350)
 void Ped::FollowCarOnFootWithOffset()
 {
 
+#if defined(GTA2_PORT)
+    if (mTargetObjectiveCar->IsDespawning()) // Port: or gone
+#else
     if (mTargetObjectiveCar->mDespawnStatus == car_despawn_status::despawning_5)
+#endif
     {
         this->mObjectiveStatus = objective_status::failed_2;
     }
