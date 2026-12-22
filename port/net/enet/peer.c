@@ -123,6 +123,7 @@ enet_peer_send (ENetPeer * peer, enet_uint8 channelID, ENetPacket * packet)
 
    if (packet -> dataLength > fragmentLength)
    {
+      /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 casts */
       enet_uint32 fragmentCount = (enet_uint32) ((packet -> dataLength + fragmentLength - 1) / fragmentLength),
              fragmentNumber,
              fragmentOffset;

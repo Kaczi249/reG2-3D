@@ -23,16 +23,19 @@ case $T in
 esac
 apt-get install -y -qq --no-install-recommends $COMMON $PKGS > /dev/null
 
+# reG2-3D (t522): bumped sources (SDL3 3.4.22, zlib 1.4, xz 5.8.5)
 SRC="SDL3-3.4.22.tar.gz openal-soft-1.25.2.tar.gz unshield-1.6.2.tar.gz libarchive-3.8.11.tar.xz zlib-1.4.tar.gz xz-5.8.5.tar.gz"
 case $T in
     linux32 | linuxarm64) sh "$HERE/fetch.sh" "$W/dl" $SRC ;;
     linux64) sh "$HERE/fetch.sh" "$W/dl" $SRC appimage-runtime-x86_64 ;;
     mingw*)
+        # reG2-3D (t522): llvm-mingw 20261215, ANGLE 2026-12-20
         sh "$HERE/fetch.sh" "$W/dl" $SRC llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
         [ "$T" = mingw64 ] && sh "$HERE/fetch.sh" "$W/dl" angle-x64-2026-12-20.zip
         # llvm-mingw: clang with MinGW-w64 on UCRT, as the toolchain file expects it in PATH.
         rm -rf "$W/llvm-mingw"
         mkdir -p "$W/llvm-mingw"
+        # reG2-3D (t522): llvm-mingw 20261215
         tar -xf "$W/dl/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz" -C "$W/llvm-mingw" --strip-components=1
         export PATH="$W/llvm-mingw/bin:$PATH"
         ;;

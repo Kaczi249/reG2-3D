@@ -631,6 +631,7 @@ enet_protocol_handle_send_fragment (ENetHost * host, ENetPeer * peer, const ENet
        startCommand -> fragments [fragmentNumber / 32] |= (1u << (fragmentNumber % 32));
 
        if (fragmentOffset + fragmentLength > startCommand -> packet -> dataLength)
+         /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 cast */
          fragmentLength = (enet_uint32) (startCommand -> packet -> dataLength - fragmentOffset);
 
        memcpy (startCommand -> packet -> data + fragmentOffset,
@@ -751,6 +752,7 @@ enet_protocol_handle_send_unreliable_fragment (ENetHost * host, ENetPeer * peer,
        startCommand -> fragments [fragmentNumber / 32] |= (1u << (fragmentNumber % 32));
 
        if (fragmentOffset + fragmentLength > startCommand -> packet -> dataLength)
+         /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 cast */
          fragmentLength = (enet_uint32) (startCommand -> packet -> dataLength - fragmentOffset);
 
        memcpy (startCommand -> packet -> data + fragmentOffset,

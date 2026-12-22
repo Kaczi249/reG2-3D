@@ -34,6 +34,7 @@ if [ "${MULTIARCH:-}" ]; then
     printf '#!/bin/sh\nexec "%s" --library-path "%s" "%s" "$@"\n' "$GTA2_SYSROOT/$LOADER" "$L" \
         "$GTA2_SYSROOT/usr/bin/wayland-scanner" > "$B/wayland-scanner"
     chmod +x "$B/wayland-scanner"
+    # reG2-3D (t522): SDL3 3.4.22
     unpack SDL3-3.4.22.tar.gz
     cmake -S "$B/SDL3-3.4.22" -B "$B/b_sdl3" $C -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
           -DSDL_INSTALL_DOCS=OFF -DSDL_JACK=OFF -DSDL_SNDIO=OFF -DWAYLAND_SCANNER="$B/wayland-scanner"
@@ -41,6 +42,7 @@ if [ "${MULTIARCH:-}" ]; then
 elif [ "$T" = macos ]; then
     C="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH=$P
        $ARCHS"
+    # reG2-3D (t522): SDL3 3.4.22
     unpack SDL3-3.4.22.tar.gz
     cmake -S "$B/SDL3-3.4.22" -B "$B/b_sdl3" $C -DSDL_SHARED=ON -DSDL_STATIC=OFF -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
           -DSDL_INSTALL_DOCS=OFF
@@ -48,14 +50,17 @@ elif [ "$T" = macos ]; then
 else
     C="-G Ninja -DCMAKE_TOOLCHAIN_FILE=$PORT/toolchain-$T-clang.cmake -DCMAKE_BUILD_TYPE=Release
        -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_PREFIX_PATH=$P"
+    # reG2-3D (t522): SDL3 3.4.22
     unpack SDL3-3.4.22.tar.gz
     cmake -S "$B/SDL3-3.4.22" -B "$B/b_sdl3" $C -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF -DSDL_EXAMPLES=OFF \
           -DSDL_INSTALL_DOCS=OFF
     ninja -C "$B/b_sdl3" -j"$J" install
 fi
+# reG2-3D (t522): zlib 1.4
 unpack zlib-1.4.tar.gz
 cmake -S "$B/zlib-1.4" -B "$B/b_zlib" $C -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
 ninja -C "$B/b_zlib" -j"$J" install
+# reG2-3D (t522): xz 5.8.5
 unpack xz-5.8.5.tar.gz
 cmake -S "$B/xz-5.8.5" -B "$B/b_xz" $C -DBUILD_SHARED_LIBS=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF \
       -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DXZ_TOOL_SCRIPTS=OFF -DXZ_TOOL_SYMLINKS=OFF \
@@ -135,6 +140,7 @@ mkdir -p "$P/licenses"
 cp "$B/openal-soft-1.25.2/COPYING" "$P/licenses/OpenAL-Soft.txt"
 cp "$B/unshield-1.6.2/LICENSE" "$P/licenses/unshield.txt"
 cp "$B/libarchive-3.8.11/COPYING" "$P/licenses/libarchive.txt"
+# reG2-3D (t522): the bumped sources' licences
 cp "$B/zlib-1.4/LICENSE" "$P/licenses/zlib.txt"
 cat "$B/xz-5.8.5/COPYING" "$B/xz-5.8.5/COPYING.0BSD" > "$P/licenses/xz.txt"
 cp "$PORT/3rdParty/libbink/LICENSE" "$P/licenses/libbink.txt"
@@ -145,6 +151,7 @@ cp "$B/SDL3-3.4.22/LICENSE.txt" "$P/licenses/SDL3.txt"
 # drivers without OpenGL 3.3 (renderer/sdl_gl_context.cpp). Its static C runtime needs no other DLL.
 if [ "$T" = mingw64 ]; then
     mkdir -p "$B/angle" "$P/bin"
+    # reG2-3D (t522): ANGLE 2026-12-20
     unzip -q -o "$DL/angle-x64-2026-12-20.zip" -d "$B/angle"
     cp "$B/angle/angle-x64/bin/libEGL.dll" "$B/angle/angle-x64/bin/libGLESv2.dll" "$P/bin/"
     cp "$HERE/windows/licenses/"*.txt "$P/licenses/"

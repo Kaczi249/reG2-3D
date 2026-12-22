@@ -87,6 +87,7 @@ enet_time_get (void)
 
     gettimeofday (& timeVal, NULL);
 
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 casts */
     return (enet_uint32) (timeVal.tv_sec * 1000 + timeVal.tv_usec / 1000 - timeBase);
 }
 
@@ -97,6 +98,7 @@ enet_time_set (enet_uint32 newTimeBase)
 
     gettimeofday (& timeVal, NULL);
     
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 cast */
     timeBase = (enet_uint32) (timeVal.tv_sec * 1000 + timeVal.tv_usec / 1000 - newTimeBase);
 }
 
@@ -172,6 +174,7 @@ int
 enet_address_get_host_ip (const ENetAddress * address, char * name, size_t nameLength)
 {
 #ifdef HAS_INET_NTOP
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 cast */
     if (inet_ntop (AF_INET, & address -> host, name, (socklen_t) nameLength) == NULL)
 #else
     char * addr = inet_ntoa (* (struct in_addr *) & address -> host);
@@ -201,6 +204,7 @@ enet_address_get_host (const ENetAddress * address, char * name, size_t nameLeng
     sin.sin_port = ENET_HOST_TO_NET_16 (address -> port);
     sin.sin_addr.s_addr = address -> host;
 
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 cast */
     err = getnameinfo ((struct sockaddr *) & sin, sizeof (sin), name, (socklen_t) nameLength, NULL, 0, NI_NAMEREQD);
     if (! err)
     {
@@ -461,6 +465,7 @@ enet_socket_send (ENetSocket socket,
     }
 
     msgHdr.msg_iov = (struct iovec *) buffers;
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 casts */
     msgHdr.msg_iovlen = (int) bufferCount;
 
     sentLength = (int) sendmsg (socket, & msgHdr, MSG_NOSIGNAL);
@@ -495,6 +500,7 @@ enet_socket_receive (ENetSocket socket,
     }
 
     msgHdr.msg_iov = (struct iovec *) buffers;
+    /* reG2-3D (t522): upstream 5aa1b68 -Wshorten-64-to-32 casts */
     msgHdr.msg_iovlen = (int) bufferCount;
 
     recvLength = (int) recvmsg (socket, & msgHdr, MSG_NOSIGNAL);
