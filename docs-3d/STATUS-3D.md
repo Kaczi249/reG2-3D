@@ -18150,3 +18150,47 @@ The user: sprites in the top-down view have the wrong colours, some cars are was
   `REG2_3D_TDSHADOWDUMP` path shows the way.
 - **Docs**: README-3D (the sprite-upscale paragraph rewritten, the turn 343 Vulkan top-down paragraph, the
   `REG2_3D_CARBLUR` and `REG2_3D_LIGHTDBG` switch rows), VULKAN-3D (turn 514 note), PLAN-3D bullet 514.
+
+## Turn 513 — the sprite → model cross-fade replaced by a hard cut under a real screen defocus
+
+The user: "ta płynna podmiana spriteów na modele bardziej szkodzi niż pomaga, może by dodać blur do ekranu?".
+
+- **What was wrong.** Since turn 483 `ViewTransitionModelBlend()` faded every car, pedestrian and modelled prop
+  between its game-sprite billboard and its 3D model over swoop 0.12..0.72 (`smoothstep`): for ~0.35 s each body
+  was drawn twice — a sprite card and a model in the same place at complementary alpha — and read as a ghost sliding
+  over itself. And the veil of turn 468 was a radial zoom smear + warm wash, which blurs the edges least where the
+  eye is (the centre), so the ghosts stayed in plain sight.
+- **The cut** (`Source/3D/frame3d.cpp`): `ViewTransitionModelBlend()` now returns 0 or 1 —
+  `sSwoop >= kModelSwapSwoop`, `kModelSwapSwoop = 0.33f`. That is exactly where the sprite cards stop matching the
+  2D frame: `models_sprite.vert.glsl` lays a card flat in the map plane while `-uFwd.z` ≥ 0.95 (`lying`), which
+  holds until the dive's eased clock reaches e = 0.21 (swoop 0.33); past it the cards stand up. The
+  `REG2_3D_MODELBLEND=<0..1>` override still holds the old dissolve at a value for a still (the renderer's
+  `Instance::mFade` / `SetLastFade` path is untouched and only reachable through it).
+- **The defocus** (`ViewTransitionBlur()`, declared in `frame3d.hpp`): a bell over the swoop centred on the cut,
+  `1 − |sSwoop − kModelSwapSwoop| / kBlurSpan`, `kBlurSpan = 0.25f`, smoothstepped — 0 → 1 → 0, widest on the very
+  frame the sprites become the models (and on the climb at the frame the models become sprites again). The
+  renderer turns it into a radius: `kVeilBlurHeight = 0.016f` of the target's height (23 px at 1440p, the same
+  share of the picture at any resolution).
+- **The shader** (`port/renderer/gl_renderer.cpp`, `kVeilFS`): a new `uVeilBlur` uniform adds a 12-tap
+  golden-angle disc blur (uniform over the disc, aspect-corrected through `uVeilAspect`) over the whole frame,
+  ahead of the veil's radial zoom smear. The veil's own wash is softened now that the blur does the hiding: warm
+  mix 0.45 → 0.26 of `uVeil²`, centre glow 0.32 → 0.22, vignette 0.50 → 0.45. Uniforms `mUniVeilBlur` /
+  `mUniComposeVeilBlur` (§gl_renderer.hpp) set in `Present` and `Compose`, zeroed in `PresentImage` and
+  `CompositeSurface`; `ReadLogical` composes the veil in when either clock is non-zero, so `GTA2GL_CAPTURE` shows
+  it. Switch: `REG2_3D_BLUR=<0..1>` holds the defocus at a strength for a still; `[veildbg]` now logs `blur` beside
+  `veil`.
+- **Measured** (hidden `bil` run, 110 fps, player at 44.5 100.2 on the street, `REG2_3D_TPP=0`,
+  `REG2_3D_VKEYAT=900,1500`, `REG2_3D_VEILDBG=1`):
+  - dive: starts f900; the swap frame is f921 (`sSwoop` 0.3324 ≥ 0.33) with **blur 0.9997**, veil 0.557; that
+    frame is the blur's peak in the whole dive (0.9997); the dive ends f964 with blur 0;
+  - climb: starts f1500; the swap back to sprites is f1543 (`sSwoop` 0.3221) with **blur 0.9971** and veil 0 — the
+    climb's veil ramp only begins at swoop 0.30, so the blur is what covers the cut on the way up, exactly as
+    asked; the climb ends f1564 with veil 0.975;
+  - stills (`GTA2GL_CAPTURE`, 2560x1440): `REG2_3D_BLUR=1` a clean soft defocus, `0.5` half of it; `REG2_3D_VEIL=1`
+    the softened wash (the picture stays readable, 45 % → 26 % mix); `REG2_3D_VEIL=0.6 REG2_3D_BLUR=0.6` the two
+    together;
+  - the dive captured frame by frame (`GTA2GL_CAPTURE` 850-980, flip = frame + 6 at the capture's lower frame
+    rate): the swap frame (flip 914) is a uniformly smeared picture, no double image anywhere; `tools/build3d.sh`
+    builds clean.
+- **Docs**: README-3D (the veil paragraph, new "Screen defocus (turn 513)" and the rewritten "Sprite → model
+  switch"), PLAN-3D bullet 513.

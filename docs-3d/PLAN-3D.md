@@ -1090,3 +1090,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   renderer: `VulkanShadowMaps` uploaded depth as `GL_FLOAT` (GLES → 0x502, the map never landed), now normalised
   `GL_UNSIGNED_INT` for the sun map and the lamp atlas — the Vulkan-map 2D frame matches the GL-map frame (diff mean
   0.23); `REG2_3D_TDSHADOWDUMP` writes from the floats, `REG2_3D_LIGHTDBG` prints the shadow box/texel/map name.
+- **513** the sprite → model cross-fade is gone: a hard cut at `kModelSwapSwoop` = 0.33 (where the sprite cards
+  stop lying flat) under a real screen defocus — `ViewTransitionBlur()` a bell over the swoop centred on the cut,
+  `kVeilFS` gains `uVeilBlur` (12-tap golden-angle disc blur, `kVeilBlurHeight` = 0.016 H) and the veil wash is
+  softened (0.45 → 0.26); measured swap frames f921 / f1543 at blur 0.9997 / 0.9971.

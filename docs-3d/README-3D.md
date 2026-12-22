@@ -801,24 +801,35 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   `REG2_3D_SWOOPDBG=1` (camera of every frame in the log).
   **Screen veil (turn 468).** `ViewTransitionVeil()` in `frame3d.cpp` drives a full-screen effect drawn by the
   renderer's final pass (`gl_renderer.cpp` `kVeilFS`, prepended to `kPresentFS` and `kComposeFS`): a radial zoom
-  blur toward the screen centre, a chromatic fringe, a lens vignette and a warm light burst. It peaks on the frame
-  the picture swaps — a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into
-  2D (the last 0.30 of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch —
-  and fades over `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it
-  covers the 2D frame and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0`
-  turns it off, `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]`
-  (frame, view, swoop, veil) every frame.
-  **Sprite → model dissolve (turn 483).** `ViewTransitionModelBlend()` in `frame3d.cpp` adds a per-object cross-fade
-  on top of the veil: 0 the game's sprites (the top-down end of the swoop, where the billboards drawn from the game's
-  own top-down pose are the 2D picture) → 1 the 3D models, `smoothstep((sSwoop - 0.12) / 0.60)`. With 0 < blend < 1
-  `HideSprite` registers a car's or pedestrian's model at fade = blend (`PortModels3DDraw::SetLastFade`) AND its
-  game-sprite billboard at 1 − blend; modelled static props dissolve the same way (`AddStaticPropModel` adds the pool
-  model at fade = blend, `HideSprite` adds the prop's sprite card at 1 − blend). The model shader fades by
-  `uFade = nearFade * mFade` (its alpha was already blended); sprite billboards fade through `uSpriteTint.a` in the
-  shared sprite fragment shader (GL and Vulkan), blended with depth writes off while fading. Both directions use the
-  same curve, so the 2D frame hands over to a 3D picture of sprites and the dive dissolves them into models (and back
-  on the climb). Switch: `REG2_3D_MODELBLEND=<0..1>` holds the dissolve at one value for a still. `REG2_3D_API view`
-  snaps without the dissolve; the GAME menu 3D VIEW switch lands the swoop clock on the chosen view's end pose.
+  blur toward the screen centre, a chromatic fringe, a lens vignette and a warm light burst (softened in turn 513 —
+  the warm mix is 0.26 of the veil², the defocus below does the hiding). It peaks on the frame the picture swaps —
+  a V press into 3D (`sVeilAfter = 1`, over the first 3D frame), the end of the climb back into 2D (the last 0.30
+  of the swoop builds it up, then the swap starts the fade) or the GAME menu's 3D VIEW switch — and fades over
+  `kVeilAfterSeconds` = 0.45 s, continuing on the 2D frames. Being in the final present pass it covers the 2D frame
+  and the 3D picture alike (GL or Vulkan, shadows/bloom on or off). Switches: `REG2_3D_VEIL=0` turns it off,
+  `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame, view,
+  swoop, veil, blur) every frame.
+  **Screen defocus (turn 513).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop centred on the
+  sprite → model cut (`kModelSwapSwoop` = 0.33, `kBlurSpan` = 0.25, `1 − |sSwoop − kModelSwapSwoop| / kBlurSpan`
+  smoothstepped): 0 → 1 → 0, at its widest on the very frame the picture changes, in both directions. The renderer
+  multiplies it by `kVeilBlurHeight` = 0.016 of the target's height and feeds it to `kVeilFS` as `uVeilBlur`
+  (`gl_renderer.cpp`): a 12-tap golden-angle disc blur over the whole frame ahead of the veil's zoom smear, round
+  through `uVeilAspect`, so the same part of the picture is blurred at any resolution. Uniforms `mUniVeilBlur` /
+  `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in `PresentImage` / `CompositeSurface`, composed by
+  `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE` shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the
+  defocus at a strength for a still.
+  **Sprite → model switch (turn 483, turn 513).** `ViewTransitionModelBlend()` in `frame3d.cpp` picks the picture
+  for a car, pedestrian or modelled prop: 0 its game-sprite billboard (the top-down end of the swoop, where the
+  billboards drawn from the game's own top-down pose are the 2D picture) → 1 its 3D model, at `kModelSwapSwoop` =
+  0.33 of the swoop. That is the point the cards stop lying flat in the map plane (`models_sprite.vert.glsl`'s
+  `lying`, on until the dive's eased clock reaches e = 0.21) and would start to stand up against the 2D frame. It
+  is a hard cut under the defocus above; the turn 483 cross-fade (a sprite card and a model in the same place at
+  complementary alpha, a ghost over every body) now only happens through `REG2_3D_MODELBLEND=<0..1>`, which holds
+  the blend at that value for a still: `HideSprite` registers the model at fade = blend
+  (`PortModels3DDraw::SetLastFade`, `uFade = nearFade * mFade`) AND its sprite billboard at 1 − blend
+  (`uSpriteTint.a`, GL and Vulkan, blended with depth writes off); `AddStaticPropModel` adds the prop model at the
+  same fade and `HideSprite` the prop's card. `REG2_3D_API view` snaps; the GAME menu 3D VIEW switch lands the swoop
+  clock on the chosen view's end pose.
   **Dive from the game's 2D camera (turn 504).** `SwoopCamera` starts the dive at the game's own 2D camera place
   (`gViewCamera->mCurPos`, the eye the top-down picture is drawn from) and glides its pivot to the character's
   `focus` on the eased clock — the top-down view leads a driving car (`Camera::ApplyCarVelocityCameraOffset`,

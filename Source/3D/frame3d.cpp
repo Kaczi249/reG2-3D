@@ -319,6 +319,14 @@ int sSwoopDir;
 const float kVeilAfterSeconds = 0.45f;
 const float kVeilBeforeSpan = 0.30f;
 float sVeilAfter;
+// Where in the swoop the picture changes from the game's sprites to the 3D models (ViewTransitionModelBlend), and
+// how much of the swoop on either side of it the screen's defocus (ViewTransitionBlur) takes to come in and go.
+// The billboard cards lie flat in the map plane while the camera looks down (models_sprite.vert.glsl) and stand up
+// as it tilts — the sprite picture stops matching the 2D frame at this point of the dive, so the models take over
+// there instead of the two being cross-faded (a body was drawn twice, a sprite card and a model in the same place).
+// Turn 513: the cut is hidden by the blur, not by a fade.
+const float kModelSwapSwoop = 0.33f;
+const float kBlurSpan = 0.25f;
 // Set by the V key: the camera takes the player's own facing the moment the view changes, instead of the angle it
 // was left at by an earlier turn of the mouse or by the chase of a car he no longer drives.
 bool sSnapYaw;
@@ -4796,20 +4804,36 @@ float ViewTransitionVeil()
     return sVeilAfter > before ? sVeilAfter : before;
 }
 
-// The 2D <-> 3D view change's sprite -> model dissolve, 0 the game's sprites .. 1 the 3D models. The top-down end
-// of the swoop is the 2D picture (the sprites as billboards from the game's own top-down pose), so a body starts
-// as its game sprite, dissolves into its 3D model as the camera dives, and on the climb back dissolves into its
-// sprite again before the 2D frame takes over — the swap of sprites and models is a fade, not a cut.
+// The 2D <-> 3D view change's sprite -> model switch, 0 the game's sprites .. 1 the 3D models. The top-down end of
+// the swoop is the 2D picture (the sprites as billboards from the game's own top-down pose), so a body starts as
+// its game sprite and swaps to its 3D model once the camera has tilted enough for the flat cards to stop matching
+// the top-down frame (kModelSwapSwoop). A cut, not a fade: the cross-fade drew every body twice, a sprite card and
+// a model in the same place, and read as a ghost. The screen's defocus (ViewTransitionBlur) covers the cut.
 float ViewTransitionModelBlend()
 {
-    // REG2_3D_MODELBLEND=<0..1>: measurement override — holds the dissolve at that point for a still (0 sprites,
+    // REG2_3D_MODELBLEND=<0..1>: the old dissolve kept as a still tool — holds the blend at that point (0 sprites,
     // 1 models) instead of following the swoop.
     if (const char* pBlend = getenv("REG2_3D_MODELBLEND"))
     {
         const float v = static_cast<float>(atof(pBlend));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
     }
-    float k = (sSwoop - 0.12f) / 0.60f;
+    return sSwoop >= kModelSwapSwoop ? 1.0f : 0.0f;
+}
+
+// The view change's screen defocus, 0 off .. 1 the radius the renderer draws (gl_renderer.cpp): a bell over the
+// swoop centred on the sprite -> model cut, so the blur is at its widest on the very frame the picture changes and
+// the camera's tilt keeps the eye busy. Both directions use the same bell (on the climb the models swap back to
+// sprites at the same place in the swoop).
+float ViewTransitionBlur()
+{
+    // REG2_3D_BLUR=<0..1>: measurement override — holds the defocus at that strength for a still.
+    if (const char* pBlur = getenv("REG2_3D_BLUR"))
+    {
+        const float v = static_cast<float>(atof(pBlur));
+        return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
+    }
+    float k = 1.0f - fabsf(sSwoop - kModelSwapSwoop) / kBlurSpan;
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
     return k * k * (3.0f - 2.0f * k);
 }
@@ -5630,10 +5654,10 @@ bool HideSprite(void* pSprite)
             shadowModel = pShadowPed && PortModels3D::FindPedByOrdinal(pShadowPed->mGraphicType) >= 0;
         }
     }
-    // The view change's dissolve (ViewTransitionModelBlend): mid-swoop a body is its game sprite card fading out
-    // under its 3D model fading in. 1 on an ordinary frame, where only the model (or only the sprite) is drawn; a
-    // body without sprite art of its own has no card to dissolve into, so its model stays fully there. In the
-    // top-down 3D view the sprite is the picture and the model is only its shadow caster: no dissolve, the card
+    // The view change's sprite/model switch (ViewTransitionModelBlend): 0 the game's sprite card, 1 its 3D model —
+    // the cut at kModelSwapSwoop, under the screen's defocus, not a fade (REG2_3D_MODELBLEND still dissolves for a
+    // still). A body without sprite art of its own has no card to switch from, so its model stays fully there. In
+    // the top-down 3D view the sprite is the picture and the model is only its shadow caster: no switch, the card
     // stays at full strength and the model is not faded.
     const float modelBlend =
         shadowModel ? 1.0f : ((pSpriteTexture && p->mpVisualShape) ? ViewTransitionModelBlend() : 1.0f);
@@ -7683,11 +7707,11 @@ void PresentTpp()
             sVeilAfter = 0.0f;
         }
     }
-    // REG2_3D_VEILDBG=1: the veil of every frame, so the burst's timing can be read from the log.
+    // REG2_3D_VEILDBG=1: the veil and the defocus of every frame, so the burst's timing can be read from the log.
     if (getenv("REG2_3D_VEILDBG"))
     {
-        LogLine("[veildbg] f %d tpp %d swoop %.4f dir %d veil %.4f\n", sFrameCounter, sView3DOn == 1 ? 1 : 0,
-                sSwoop, sSwoopDir, ViewTransitionVeil());
+        LogLine("[veildbg] f %d tpp %d swoop %.4f dir %d veil %.4f blur %.4f\n", sFrameCounter,
+                sView3DOn == 1 ? 1 : 0, sSwoop, sSwoopDir, ViewTransitionVeil(), ViewTransitionBlur());
     }
     // REG2_3D_INPUTDBG: what the game sees of the keys, which is where "A steers right" has to be settled.
     if (getenv("REG2_3D_INPUTDBG") && gGame_0x40 && gGame_0x40->mDrawPlayer)

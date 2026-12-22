@@ -445,38 +445,62 @@ const char* kPresentVS =
     "    gl_Position = vec4(p * 2.0 - 1.0, 0.0, 1.0);\n"
     "}\n";
 
-// reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil), prepended to both final
-// present shaders so it covers the 2D picture and the 3D frame alike — the model swap happens under it. uVeil is
-// the strength (0 off .. 1 peak), uVeilAspect the target's width / height for a round radial effect. It is a radial
-// zoom blur pulled towards the screen centre, a touch of chromatic fringe, a lens vignette and a warm light burst.
+// reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil / ViewTransitionBlur),
+// prepended to both final present shaders so it covers the 2D picture and the 3D frame alike — the sprite -> model
+// swap happens under it. uVeil is the accent's strength (0 off .. 1 peak): a radial zoom blur pulled towards the
+// screen centre, a touch of chromatic fringe, a lens vignette and a warm light burst. uVeilBlur is the defocus
+// radius in fractions of the screen height (turn 513): a 12-tap golden-angle disc blur over the whole frame, at
+// its widest on the frame the sprites become the models (PortFrame3D::ViewTransitionBlur). uVeilAspect is the
+// target's width / height, so the disc stays round.
 const char* kVeilFS =
     "uniform float uVeil;\n"
+    "uniform float uVeilBlur;\n"
     "uniform float uVeilAspect;\n"
     "vec3 Veil(vec3 col, sampler2D tex, vec2 uv)\n"
     "{\n"
-    "    if (uVeil <= 0.001) return col;\n"
+    "    if (uVeil <= 0.001 && uVeilBlur <= 0.00001) return col;\n"
     "    vec2 c = uv - 0.5;\n"
     "    float r = clamp(length(c * vec2(uVeilAspect, 1.0)) / (0.5 * length(vec2(uVeilAspect, 1.0))), 0.0, 1.0);\n"
-    "    vec2 sweep = c * (uVeil * 0.20 * (0.30 + 0.70 * r));\n"
-    "    vec3 acc = col * 1.6;\n"
-    "    float wsum = 1.6;\n"
-    "    for (int i = 1; i <= 8; i++)\n"
+    "    if (uVeilBlur > 0.00001)\n"
     "    {\n"
-    "        float f = float(i) / 8.0;\n"
-    "        float w = 1.0 - 0.78 * f;\n"
-    "        acc += texture(tex, uv - sweep * f).rgb * w;\n"
-    "        wsum += w;\n"
+    "        vec2 radius = vec2(uVeilBlur / uVeilAspect, uVeilBlur);\n"
+    "        vec3 bacc = col;\n"
+    "        for (int i = 0; i < 12; i++)\n"
+    "        {\n"
+    "            float fi = float(i) + 0.5;\n"
+    "            float a = fi * 2.39996323;\n"
+    "            float rr = sqrt(fi / 12.0);\n"
+    "            bacc += texture(tex, uv + vec2(cos(a), sin(a)) * (rr * radius)).rgb;\n"
+    "        }\n"
+    "        col = bacc / 13.0;\n"
     "    }\n"
-    "    col = acc / wsum;\n"
-    "    float burst = uVeil * uVeil;\n"
-    "    float fringe = burst * 0.010;\n"
-    "    col.r = mix(col.r, texture(tex, 0.5 + c * (1.0 + fringe)).r, 0.65);\n"
-    "    col.b = mix(col.b, texture(tex, 0.5 + c * (1.0 - fringe)).b, 0.65);\n"
-    "    col *= 1.0 - smoothstep(0.10, 1.0, r) * (uVeil * 0.50);\n"
-    "    col += vec3(1.0, 0.93, 0.80) * (burst * 0.32 * exp(-r * 2.6));\n"
-    "    col = mix(col, vec3(1.0, 0.97, 0.90), burst * 0.45);\n"
+    "    if (uVeil > 0.001)\n"
+    "    {\n"
+    "        vec2 sweep = c * (uVeil * 0.20 * (0.30 + 0.70 * r));\n"
+    "        vec3 acc = col * 1.6;\n"
+    "        float wsum = 1.6;\n"
+    "        for (int i = 1; i <= 8; i++)\n"
+    "        {\n"
+    "            float f = float(i) / 8.0;\n"
+    "            float w = 1.0 - 0.78 * f;\n"
+    "            acc += texture(tex, uv - sweep * f).rgb * w;\n"
+    "            wsum += w;\n"
+    "        }\n"
+    "        col = acc / wsum;\n"
+    "        float burst = uVeil * uVeil;\n"
+    "        float fringe = burst * 0.010;\n"
+    "        col.r = mix(col.r, texture(tex, 0.5 + c * (1.0 + fringe)).r, 0.65);\n"
+    "        col.b = mix(col.b, texture(tex, 0.5 + c * (1.0 - fringe)).b, 0.65);\n"
+    "        col *= 1.0 - smoothstep(0.10, 1.0, r) * (uVeil * 0.45);\n"
+    "        col += vec3(1.0, 0.93, 0.80) * (burst * 0.22 * exp(-r * 2.6));\n"
+    "        col = mix(col, vec3(1.0, 0.97, 0.90), burst * 0.26);\n"
+    "    }\n"
     "    return col;\n"
     "}\n";
+
+// The defocus radius at peak (PortFrame3D::ViewTransitionBlur() == 1), a fraction of the target's height, so the
+// blur covers the same part of the picture at any resolution (turn 513).
+const float kVeilBlurHeight = 0.016f;
 
 const char* kPresentFS =
     "uniform sampler2D uTex;\n"
@@ -902,6 +926,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mUniFlipY = gl.glGetUniformLocation(mPresentProgram, "uFlipY");
     // reG2-3D: the view change's veil uniforms of both final present programs.
     mUniVeil = gl.glGetUniformLocation(mPresentProgram, "uVeil");
+    mUniVeilBlur = gl.glGetUniformLocation(mPresentProgram, "uVeilBlur");
     mUniVeilAspect = gl.glGetUniformLocation(mPresentProgram, "uVeilAspect");
     mUniDownTexel = gl.glGetUniformLocation(mDownProgram, "uTexel");
     mUniBlurStep = gl.glGetUniformLocation(mBlurProgram, "uStep");
@@ -911,6 +936,7 @@ bool GLRenderer::Init(GLFuncs::Loader loader, const char** ppError)
     mUniComposeFlipY = gl.glGetUniformLocation(mComposeProgram, "uFlipY");
     // reG2-3D: the view change's veil in the Compose program.
     mUniComposeVeil = gl.glGetUniformLocation(mComposeProgram, "uVeil");
+    mUniComposeVeilBlur = gl.glGetUniformLocation(mComposeProgram, "uVeilBlur");
     mUniComposeVeilAspect = gl.glGetUniformLocation(mComposeProgram, "uVeilAspect");
     if (mProgram)
     {
@@ -2395,8 +2421,9 @@ void GLRenderer::CompositeSurface(const u16* pPixels, s32 pitchBytes, s32 width,
     gl.glUseProgram(mPresentProgram);
     gl.glUniform3f(mUniGamma, 1.0f, 1.0f, 1.0f);
     gl.glUniform1i(mUniFlipY, 0);
-    // reG2-3D: no view change veil on the CPU surface overlay.
+    // reG2-3D: no view change veil or defocus on the CPU surface overlay.
     gl.glUniform1f(mUniVeil, 0.0f);
+    gl.glUniform1f(mUniVeilBlur, 0.0f);
     gl.glUniform1f(mUniVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindSampler(0, mSamplerNearest);
@@ -2463,6 +2490,7 @@ void GLRenderer::Compose(bool flipY, const f32* pGamma, GLuint sampler)
     gl.glUniform1i(mUniComposeFlipY, flipY ? 1 : 0);
     // reG2-3D: the 2D <-> 3D view change's screen veil over the composed frame (0 on an ordinary frame).
     gl.glUniform1f(mUniComposeVeil, PortFrame3D::ViewTransitionVeil());
+    gl.glUniform1f(mUniComposeVeilBlur, PortFrame3D::ViewTransitionBlur() * kVeilBlurHeight);
     gl.glUniform1f(mUniComposeVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindTexture(GL_TEXTURE_2D, mFboTex);
@@ -2521,6 +2549,7 @@ void GLRenderer::Present(s32 drawableW, s32 drawableH)
         gl.glUniform1i(mUniFlipY, 1);
         // reG2-3D: the 2D <-> 3D view change's screen veil, the same as Compose's (0 on an ordinary frame).
         gl.glUniform1f(mUniVeil, PortFrame3D::ViewTransitionVeil());
+        gl.glUniform1f(mUniVeilBlur, PortFrame3D::ViewTransitionBlur() * kVeilBlurHeight);
         gl.glUniform1f(mUniVeilAspect, mTargetH > 0 ? static_cast<f32>(mTargetW) / static_cast<f32>(mTargetH) : 1.0f);
         gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindTexture(GL_TEXTURE_2D, mPostValid ? mPostTex : mFboTex);
@@ -2573,6 +2602,7 @@ void GLRenderer::PresentImage(const u8* pRgba, s32 width, s32 height, s32 drawab
     gl.glUniform1i(mUniFlipY, 1);
     // reG2-3D: a presented image (the frontend's pictures, the video frames) never carries the view change veil.
     gl.glUniform1f(mUniVeil, 0.0f);
+    gl.glUniform1f(mUniVeilBlur, 0.0f);
     gl.glActiveTexture(GL_TEXTURE0);
     gl.glBindSampler(0, w % width == 0 && h % height == 0 ? mSamplerNearest : mSamplerLinear);
     gl.glDisable(GL_BLEND);
@@ -2610,7 +2640,8 @@ void GLRenderer::ReadLogical(std::vector<u8>& out)
     }
     Flush();
     // reG2-3D: a view change's veil is part of what the screen shows, so the readback composes it in too.
-    if (!mPostValid && (mComposeShadows || mComposeBloom || PortFrame3D::ViewTransitionVeil() > 0.0f))
+    if (!mPostValid && (mComposeShadows || mComposeBloom || PortFrame3D::ViewTransitionVeil() > 0.0f ||
+                        PortFrame3D::ViewTransitionBlur() > 0.0f))
     {
         if (!mPostTexSized)
         {

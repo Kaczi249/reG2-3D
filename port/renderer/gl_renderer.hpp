@@ -279,8 +279,10 @@ class GLRenderer : public IRenderer
     GLuint mPresentProgram;
     GLint mUniGamma;
     GLint mUniFlipY;
-    // reG2-3D: the 2D <-> 3D view change's screen veil (PortFrame3D::ViewTransitionVeil) in the two final passes.
+    // reG2-3D: the 2D <-> 3D view change's screen veil and defocus (PortFrame3D::ViewTransitionVeil /
+    // ViewTransitionBlur) in the two final passes.
     GLint mUniVeil = -1;
+    GLint mUniVeilBlur = -1;
     GLint mUniVeilAspect = -1;
     GLuint mDownProgram;
     GLint mUniDownTexel;
@@ -291,8 +293,9 @@ class GLRenderer : public IRenderer
     GLint mUniComposeShadows = -1;
     GLint mUniComposeGamma = -1;
     GLint mUniComposeFlipY = -1;
-    // reG2-3D: the view change's veil in the Compose program.
+    // reG2-3D: the view change's veil and defocus in the Compose program.
     GLint mUniComposeVeil = -1;
+    GLint mUniComposeVeilBlur = -1;
     GLint mUniComposeVeilAspect = -1;
     void Compose(bool flipY, const f32* pGamma, GLuint sampler);
     // What the final pass applies to the frame FinishFrame finished; the shadow mask is cleared when the next
