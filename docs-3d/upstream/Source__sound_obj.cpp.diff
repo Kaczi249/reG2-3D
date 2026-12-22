@@ -1,15 +1,177 @@
 diff --git a/Source/sound_obj.cpp b/Source/sound_obj.cpp
-index 1d1626e22..d841a3831 100644
+index 1d1626e22..f3ee6751c 100644
 --- a/Source/sound_obj.cpp
 +++ b/Source/sound_obj.cpp
-@@ -4232,7 +4232,9 @@ void sound_obj::AddSampleToRequestedQueue()
+@@ -32,6 +32,10 @@
+ #if defined(GTA2_PORT)
+ #include "../port/src/rand/sound.hpp" // VC6's rand, on a stream of its own in a network game (port/docs/netcode.md)
+ #include "../port/src/net_hooks.hpp" // the network game's hooks (port/docs/netcode.md)
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE, the player's own music as a radio station (port/src/mixtape.cpp)
++#include "../port/src/mixtape.hpp"
++// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL (port/src/radio_dial.cpp)
++#include "../port/src/radio_dial.hpp"
+ #include <stdio.h>
+ #include "Char_Pool.hpp"
+ 
+@@ -4232,7 +4236,10 @@ void sound_obj::AddSampleToRequestedQueue()
  #if defined(GTA2_PORT)
      // Port: 3D sound plays the 2D path's volume, which falls with distance, and only adds the direction: the
      // original's emitting volume is full up to a quarter of the maximum distance, 32 blocks for a train (issue #111)
 -    if (mB3dSound && !msQueueSample.mbIs2D && !msQueueSample.mpReleaseSource)
 +    // reG2-3D: 2D samples in the 3D provider read mnEmittingVolume too, so sync it for them as well (a 2D request
-+    // that only set mnVolume was silent in TPP).
-+    if (mB3dSound && !msQueueSample.mpReleaseSource)
++    // that only set mnVolume was silent in TPP). The third-person view's listener is the camera and the provider
++    // (port_Sound3DSpatial) falls the emitter volume off with the true 3D distance instead, so it keeps its own.
++    if (mB3dSound && !msQueueSample.mpReleaseSource && (msQueueSample.mbIs2D || !port_Sound3DSpatial()))
      {
          msQueueSample.mnEmittingVolume = msQueueSample.mnVolume;
      }
+@@ -4524,8 +4531,15 @@ void sound_obj::ProcessActiveQueues()
+                 FromFix16(position.mX, &x);
+                 FromFix16(position.mY, &y);
+                 FromFix16(position.mZ, &z);
+-                // The original passes 0 for y and -y for z (z is computed but unused)
+-                gSampManager.SetChannel3DPosition(j, x, 0.0f, -y);
++                // reG2-3D (docs-3d/UPSTREAM-3D.md): the original passes 0 for y and -y for z (z is computed but
++                // unused); with the third-person view's 3D listener (port_Sound3DSpatial) the source keeps its height,
++                // the top-down placement the plane.
++#if defined(GTA2_PORT)
++                const f32 height = port_Sound3DSpatial() ? z : 0.0f;
++#else
++                const f32 height = 0.0f;
++#endif
++                gSampManager.SetChannel3DPosition(j, x, height, -y);
+                 gSampManager.SetChannel3DDistances(j,
+                                                    static_cast<f32>(static_cast<u32>(sample.mMaxDistance)),
+                                                    static_cast<f32>(static_cast<u32>(sample.mMaxDistance) >> 2));
+@@ -4658,7 +4672,14 @@ void sound_obj::ProcessActiveQueues()
+                     FromFix16(position.mZ, &z);
+                 }
+ 
+-                gSampManager.SetChannel3DPosition(j, x, 0.0f, -y);
++                // reG2-3D (docs-3d/UPSTREAM-3D.md): with the TPP camera as the listener the source keeps its height
++                // above the game's listener plane; the top-down placement stays in that plane (0).
++#if defined(GTA2_PORT)
++                const f32 height = port_Sound3DSpatial() ? z : 0.0f;
++#else
++                const f32 height = 0.0f;
++#endif
++                gSampManager.SetChannel3DPosition(j, x, height, -y);
+                 gSampManager.SetChannel3DDistances(j,
+                                                    static_cast<f32>(static_cast<u32>(active.mMaxDistance)),
+                                                    static_cast<f32>(static_cast<u32>(active.mMaxDistance) >> 2));
+@@ -7057,6 +7078,10 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+             mbInRadioCar = 1;
+             if (!mbWasInRadioCar)
+             {
++#if defined(GTA2_PORT)
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car remembered MIXTAPE (port/src/mixtape.cpp)
++                PortMixtape::EnterCar(pCar);
++#endif
+                 ChooseRadioEmitterForVehicle();
+                 UpdateActiveRadioEmitterVolume();
+                 mMuteTimer = 0;
+@@ -7067,7 +7092,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+                 {
+                     mRadioEmitters[mActiveEmitterIdx[0]].mElapsedFrames = 0;
+                 }
+-                SelectBestRadioEmitter();
++#if defined(GTA2_PORT)
++                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE takes the station change when it is its to take
++                // (the game's seek runs inside it, or its own station stays muted) — port/src/mixtape.cpp
++                if (!PortMixtape::StationChange(this))
++#endif
++                {
++                    SelectBestRadioEmitter();
++                }
+             }
+             else
+             {
+@@ -7083,6 +7115,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+ 
+             HandleVocalStreamSwitching(pCar->mScale != kFpOne_6FF3F4);
+             sLastPlayerCar = pCar;
++#if defined(GTA2_PORT)
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): MIXTAPE's tick with the radio's (port/src/mixtape.cpp)
++            PortMixtape::Tick(true, mActiveEmitterIdx[0], mIsPaused, mCdVol);
++            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tick (port/src/radio_dial.cpp)
++            PortRadioDial::Tick(mbWasInRadioCar != 0, mbInRadioCar != 0, mIsPaused);
++#endif
+             return;
+         }
+     }
+@@ -7100,6 +7138,14 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+         {
+             sLastPlayerCar->mEmitterStatus = mRadioEmitters[mActiveEmitterIdx[0]].mStationIdx;
+         }
++#if defined(GTA2_PORT)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the car that was on MIXTAPE (or RADIO OFF) remembers that, as it
++        // remembers a station (port/src/mixtape.cpp)
++        if (sLastPlayerCar && IsLiveCar(sLastPlayerCar) && (PortMixtape::On() || PortMixtape::Off()))
++        {
++            sLastPlayerCar->mEmitterStatus = PortMixtape::On() ? PortMixtape::kCarStation : PortMixtape::kCarOff;
++        }
++#endif
+         if (mActiveEmitterIdx[1] < 5)
+         {
+             mRadioEmitters[mActiveEmitterIdx[1]].mElapsedFrames = 0;
+@@ -7107,6 +7153,12 @@ void sound_obj::ProcessType3_CopRadioAndMusic()
+     }
+     mActiveEmitterIdx[0] = 0x66;
+     UpdateVocalStream();
++#if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): out of the radio car MIXTAPE stops (its song keeps its place)
++    PortMixtape::Tick(false, 0, mIsPaused, mCdVol);
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL's tick out of a radio car too (it closes)
++    PortRadioDial::Tick(mbWasInRadioCar != 0, mbInRadioCar != 0, mIsPaused);
++#endif
+ }
+ 
+ // bFastForward is the caller's flag; the local bFast is only PlayVocal's append flag.
+@@ -7323,6 +7375,20 @@ void sound_obj::UpdateCarRadioAudio()
+             static_volume = 0;
+             vocal_volume >>= 1;
+         }
++#if defined(GTA2_PORT)
++        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): while MIXTAPE plays (or the radio is OFF) the station's stream and
++        // static are silent; between the RADIO DIAL's stations only the static plays (port/src/radio_dial.cpp)
++        if (PortMixtape::On() || PortMixtape::Off())
++        {
++            static_volume = 0;
++            vocal_volume = 0;
++        }
++        if (PortRadioDial::StaticWanted())
++        {
++            static_volume = 100;
++            vocal_volume = 0;
++        }
++#endif
+ 
+         gCarRadioStaticVolume = static_volume;
+         if (static_volume > 0)
+@@ -7468,6 +7534,14 @@ void sound_obj::ChooseRadioEmitterForVehicle()
+         return;
+     }
+ 
++#if defined(GTA2_PORT)
++    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a car's MIXTAPE mark (port/src/mixtape.cpp's kCarStation) is not a
++    // station: the car tunes a station as one without a memory does, MIXTAPE itself comes back on in EnterCar
++    if (pCar->mEmitterStatus == PortMixtape::kCarStation || pCar->mEmitterStatus == PortMixtape::kCarOff)
++    {
++        pCar->mEmitterStatus = 0;
++    }
++#endif
+     if (pCar->mEmitterStatus)
+     {
+         mActiveEmitterIdx[0] = FindEmitterByStation(pCar->mEmitterStatus);
+@@ -7869,6 +7943,11 @@ void sound_obj::CycleRadioStation(char_type bPrev)
+                             {
+                                 mRadioStationChangeMode = 2;
+                             }
++#if defined(GTA2_PORT)
++                            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the player asked for this change (not the
++                            // automatic seek): MIXTAPE's place in the cycle (port/src/mixtape.cpp)
++                            PortMixtape::OnStationKey();
++#endif
+                         }
+                     }
+                 }
