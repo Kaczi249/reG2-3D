@@ -27,7 +27,7 @@ namespace
 // The loading pictures of the original game (the PlayStation release): data\frontend\Load00.tga .. Load03.tga, 640x480
 // 16-bit TGA (as gta2-frontend-fix's release installs them into the game's data folder and picks one at random).
 // Slots 9..12 of port_DrawPicture, after the logo (7) and the pause backdrop (8); stretched with the frame to fill it
-// (turn 532: the art keeps all of itself — the GTA2 logo in its top is whole on a widescreen, not cropped).
+// (turn 533: the art keeps all of itself — the GTA2 logo in its top is whole on a widescreen, not cropped).
 const s32 kNumArts = 4;
 const s32 kFirstSlot = 9;
 
