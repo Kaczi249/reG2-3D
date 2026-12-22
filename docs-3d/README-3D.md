@@ -218,6 +218,34 @@ art, so the text is the font's and still looks like the original — gradients, 
   log line per style says so). A fresh profile therefore shows the bitmap path until `sty_to_ttf.py --install` is
   run; the plan to build the faces in the engine is in STATUS-3D.md, turn 501.
 
+### Fonts written by the engine, smooth outlines, rasterised at the screen's own scale (turn 520)
+
+Continues the two sections above: the faces no longer need an installed file, their outlines are smooth, and a
+glyph's texture is rasterised at the exact screen scale the draw asks for.
+
+- **The engine writes the face** (`port/src/font_face.cpp`, `port/src/glyphs.cpp` `BuildEngineFace`): a TrueType
+  writer (cmap 4, glyf/loca long, head, hhea, hmtx, maxp, name, OS/2 v0, post v3; unitsPerEm = the font's cell
+  height × 64, ascent = the cell height, space = `GetSpaceCharWidth`, advance = the cell's width) turns the style
+  font's slots and the letters `PortGlyphs` builds at run time (their glyph code U+E000 + code point) into a face
+  the renderer loads with `port_SetFontFace`. `EnsureFace` still prefers `<style>_f<N>.ttf` found in `data/fonts`,
+  `$REG2_3D_FONTDIR`, the style folder, `assets/fonts` or beside the executable; where there is none the engine
+  builds it and the log says `[font] <key>: written by the engine (N glyphs, B bytes)`. A run-time letter makes the
+  engine write that font's face again with it (a file of the game's slots cannot hold the composed glyphs).
+  `REG2_3D_FONTDUMP=<folder>` writes each face out as `<key>.ttf` (fontTools can read it).
+- **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `--corners` 0.42, `--simplify` 0.6; the same algorithm in
+  `font_face.cpp`): the ink's pixel boundary is traced exactly (one loop per connected region, diagonal contacts
+  merged), simplified with Douglas-Peucker so stair steps become straight lines, and every corner is rounded with a
+  quadratic curve (radius 0.42 art px, the corner as control point); `--corners 0` gives the turn 475 pixel squares.
+  The tool and the engine produce the same outlines (the frontend frames of both are bit-identical).
+- **Real-scale rasterisation** (`port/renderer/gbh_api.cpp`): `TexData::mFontScale` (thousandths) replaces the
+  integer scale; `RenderVerts` asks for the draw's magnification `quadW · PixelScale / texW` (3.0 at 2560×1440),
+  `Resolve` builds the glyph at `round(w·s) × round(h·s)` with 6 % headroom, `RasterGlyphCoverage` scales from the
+  face's own metrics and `BuildHdGlyph` keeps the palette-art colour. The texture is 1:1 with the screen (36×75
+  instead of 60×125 for the level font at 3×): no minification blur and a quarter of the texels. `REG2_3D_FONTHD`:
+  0 off, 1 native pixels, 2..8 a fixed scale, unset automatic.
+- **Not on the font path**: the HUD clock and money (`PortDayNight::DrawClock`, `RollingDigitCounter`, the
+  `user_6` digit sheet) and the Japanese kanji placeholder fonts.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world

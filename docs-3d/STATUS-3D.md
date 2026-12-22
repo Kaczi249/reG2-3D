@@ -18348,3 +18348,56 @@ dorobić tak jak w przypadku innych łączników").
   billboards (`SpritesInsteadOfModels`, turn 486), so the phone is its sprite there by design; the booth model is
   unchanged in TPP. No renderer code changed.
 - **Files**: `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md` only (verification of the t496 change, no new source).
+
+## Turn 520 — every letter from a smooth vector face: the engine writes the style faces itself, the outlines are smooth, and glyphs rasterise at the screen's own scale
+
+The user: "dalej pracuj nad czcionką" — continuing turn 501's plan: everything on fonts that scale better and look
+better.
+
+- **The engine writes the faces** (`port/src/font_face.cpp`/`.hpp`, new; `port/src/glyphs.cpp` `BuildEngineFace`,
+  `sFacesFromEngine`): a TrueType writer in the game (`cmap` format 4, `glyf`/`loca` long, `head`, `hhea`, `hmtx`,
+  `maxp`, `name`, `OS/2` v0, `post` v3, table checksums, `head.checkSumAdjustment`) — unitsPerEm = ascent × 64,
+  ascent = the font's cell height (`GetLineSpacing`), space = `GetSpaceCharWidth`, advance = the cell's width, the
+  glyphs are the font's slots (code → Unicode through `UnicodeFromGlyphCode`) plus the letters built at run time for
+  that font (their glyph code, U+E000 + code point). `EnsureFace`: an installed `.ttf` file is still read first;
+  with no file the engine builds the face (`[font] <key>: written by the engine (N glyphs, B bytes)`), so a fresh
+  profile or a machine without `data/fonts` gets the vector faces too. When a run-time letter appears in a font the
+  engine writes that font's face again with it (`InvalidateEngineFace`; a file of the game's slots cannot have the
+  composed glyphs, so `sFacesFromEngine` makes the engine's face win from then on). `REG2_3D_FONTDUMP=<folder>` writes
+  every face (engine-built or read) out as `<key>.ttf` for fontTools.
+- **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `boundary_loops`, `simplify_closed`, `glyph_contours`; the same
+  algorithm in `font_face.cpp` `BoundaryLoops`, `SimplifyClosed`, `RoundContour`): the ink's pixel boundary is
+  traced exactly on the pixel-corner lattice (one loop per connected region, diagonal contacts merged by a
+  counter-clockwise turn), the closed loop is simplified (Douglas-Peucker, 0.6 art px) so stair steps become
+  straight lines, and every corner is rounded with a quadratic curve (radius 0.42 art px, the corner as the control
+  point); outer contours clockwise and counters counter-clockwise by nesting depth. CLI `--corners` / `--simplify`
+  (`--corners 0` keeps turn 475's pixel squares).
+- **Rasterised at the screen's own scale** (`port/renderer/gbh_api.cpp`): `TexData::mFontHd` → `mFontScale`
+  (thousandths; 0 unbuilt, 1000 the slot layout); in `RenderVerts` the wanted scale is the draw's real magnification
+  `quadW · PixelScale / texW` (3.0 for the level font at 2560×1440 — no longer `ceil(mag · 1.5)`); `Resolve` builds
+  at `outW = round(w·s)`, `outH = round(h·s)` with 6 % headroom so a changing scale does not rebuild every frame;
+  `RasterGlyphCoverage` takes cellW/cellH and gets its x/y scales from the face's own vertical metrics (one art
+  pixel = ascent/h font units), `BuildHdGlyph` takes outW/outH (Catmull-Rom colour as before, smoothstep band from
+  the smaller axis). The glyph texture is now 1:1 with the screen: no GPU minification blur, and a quarter of the
+  texels (36×75 instead of 60×125 for the HUD font at 3×). `REG2_3D_FONTHD`: 0 off, 1 native pixels, 2..8 a fixed
+  scale, unset automatic.
+
+**Measured** (rebuilt `reG23D`, hidden runs at 2560×1440 and at the frontend's 1704×960 window):
+
+- Engine faces parse in fontTools (11 tables; `bil_f1` 130 glyphs, `bil_f0` 79, `fstyle_f4` 85); the C++ and Python
+  builders give the same outlines (bil_f1 'A' both start `moveTo (64,1253) qCurveTo (64,1280)(91,1280) …`, bounds
+  0,320..640,1280).
+- Frontend main menu in a private folder: engine-built faces vs `sty_to_ttf.py --install` faces bit-identical
+  (0 differing pixels over the whole 1704×960 frame).
+- Polish frontend (`language = sz:pl`, `GTA2_INPUT` Down/Return → OPTIONS): `GRA, GRAFIKA, CAMERA, WYŚWIETLANIE,
+  DŹWIĘK, STEROWANIE, WRÓĆ` — the built letters Ś Ę Ź Ó Ć render from the engine face rebuilt with them
+  (`fstyle_f4: written by the engine (148 / 149 / 150 glyphs)` after the file face's 144).
+- Glyph textures dumped during a 2560×1440 level run (a temporary `REG2_3D_FONTDBG`/`FONTDMP` probe, removed):
+  HUD font builds at `scale 3000`, 12×25 → 36×75; the 64 px message font 17×64 → 51×192; the gold menu font at
+  3000; every glyph carries the palette-art colour with the smooth face's coverage.
+- A/B at the frontend: new look vs `REG2_3D_FONTHD=0` — rounded corners and smooth diagonals, same letterforms;
+  in-game fps 110–144 as before.
+- Not on the font path: the HUD clock and money are the port's `user_6` digit sheet (`PortDayNight::DrawClock` in
+  `port/src/day_night.cpp`, `RollingDigitCounter::DrawDigitsRightAligned`), and the kanji fonts stay placeholders.
+- Caveat: the pause-menu screenshots could not be retaken this turn (the API's `shot` never answers while the
+  pause menu is open on the current HEAD); the frontend capture and the glyph dumps were used instead.

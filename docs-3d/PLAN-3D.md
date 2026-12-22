@@ -1122,3 +1122,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (ringing 511/512 1.00 0.37 0.08 / 0.03); answered red (216.5,219.5,4) and yellow (233.5,132.5,3) booths render the
   beige handset (ringing ones orange, not the wall colour); Vulkan TPP same picture; top-down 3D draws the sprite
   billboard by design; console ink lines kept.
+- 520: fonts — the engine writes the style faces (port/src/font_face.cpp, TrueType writer: 11 tables; glyphs = the
+  font's slots + run-time built letters under U+E000+cp; file override kept; REG2_3D_FONTDUMP), smooth outlines
+  (exact pixel-boundary trace + Douglas-Peucker 0.6 px + quadratic corner rounding 0.42 px, in sty_to_ttf.py
+  --corners/--simplify and the C++ builder), glyphs rasterised at the draw's real screen scale (mFontScale
+  thousandths, outW/outH, 6 % headroom; 36×75 vs 60×125 for the HUD font at 3×); engine vs tool faces bit-identical
+  at the frontend, Polish built letters Ś Ę Ź Ó Ć on the engine face (148–150 glyphs), bil_f1 'A' outlines equal.
