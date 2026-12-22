@@ -1,5 +1,7 @@
 #include "prompts.hpp"
 #include "png.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE picks the button symbols too (AUTO follows the pad at hand)
+#include "settings.hpp"
 #include <math.h>
 #include <string.h>
 #include <vector>
@@ -68,6 +70,17 @@ s32 CellX(s32 cell)
 
 s32 PadCells(SDL_Gamepad* pPad)
 {
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the PAD PICTURE choice decides the symbols; AUTO follows the pad at hand
+    switch (PortSettings::PadPicture())
+    {
+        case 1:
+        case 3:
+            return kXboxCells;
+        case 2:
+            return kPlayStationCells;
+        default:
+            break;
+    }
     switch (SDL_GetGamepadType(pPad))
     {
         case SDL_GAMEPAD_TYPE_PS3:

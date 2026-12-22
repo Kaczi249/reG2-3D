@@ -90,6 +90,9 @@ enum
 void port_OpenGamepad();
 bool port_PadMode(); // the gamepad gave the last input
 SDL_Gamepad* port_ActivePad(); // the last pad to give an input, NULL without one
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pad at hand for the GAMEPAD LAYOUT picture: 0 Xbox, 1 PlayStation,
+// 2 Nintendo (0 with no pad too).
+int port_PadKind();
 // Shakes the active pad, low and high its two motors from 0 to 1, unless a stronger shake plays; port_UpdatePad stops
 // it once port_RumbleAllowed is false (rumble.cpp: a pause, a menu, VIBRATION off).
 void port_Rumble(float low, float high, int ms);

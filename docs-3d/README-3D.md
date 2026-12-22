@@ -2438,6 +2438,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_RADIODBG=1` | log of the RADIO DIAL: the stations it lists (RADIO OFF, the level's slots, MIXTAPE), the opening, each tune (target, direction, why), the steps it took and a give-up |
 | `REG2_3D_RADIOTEST=<step>:<cmd>[,<cmd>...]` | test: the RADIO DIAL harness — a hidden run boards no car, so the dial is taken as usable and the harness plays the radio tick's in-car change for it; every 12 steps from `<step>` on one command: `open`, `next`, `prev`, `release`, `knob`, `list`, `state` |
 | `REG2_3D_PUNCHDBG=1` | log of PUNCH: when the control holds the fists and when it lets go (`held: the fists, the weapon stays drawn` / `released`) |
+| `REG2_3D_PADLAYOUTDBG=1` | the GAMEPAD LAYOUT page, every frame it is drawn: the pad picture's size and place and the two label columns' widths |
 | `REG2_3D_NOMOUSE=1`, `REG2_3D_FLAT=1`, `REG2_3D_PEDDBG=1` | tests: mouse does not move the camera, geometry without textures, ped sprite dump to `ped_sprite_*.ppm` |
 | `REG2_3D_NOCAMCOLLIDE=1` | debug: camera without collision and pitch lifting (requested `YAW`/`PITCH`/`CAMDIST` applied directly) — collision A/B |
 | `REG2_3D_DISTSCALE=<f>` | test: boom length multiplier straight away (1 on foot, 2.5 in a car, 3 in a tank) — sweeps the vehicle-length boom against walls without boarding a car |
@@ -4772,6 +4773,37 @@ The rat port's PUNCH (its `gta2_punch_pressed`), on our own source:
   punches, the weapon stays drawn and the HUD and ammo stay as they were. In a car the control does nothing; single
   player only.
 - **Test switch**: `REG2_3D_PUNCHDBG=1` logs `[punch] held: the fists, the weapon stays drawn` / `released`.
+
+### GAMEPAD LAYOUT: the pad's picture with what each control does (turn 527, `PLAN-GTA2-RECOMPILED.md` P2.3)
+
+OPTIONS > CONTROLS > **GAMEPAD LAYOUT** (`port/src/pad_layout.{hpp,cpp}`, the page `kPadLayoutPage` in
+`port/src/menu.cpp`): the pad's drawing with a label at the end of a line to each control, read from the player's own
+pad bindings (KEYBINDINGS) and the port's settings — the rat port's CONTROLLER LAYOUT page, with our controls instead
+of its schemes.
+
+- **The rows**: **VIEW** `<  ON FOOT  >` / `<  IN A CAR  >` (left/right, Enter or a click) and **PAD PICTURE**
+  `AUTO` / `XBOX` / `PLAYSTATION` / `NINTENDO` (`kPadPicture`, registry `port_pad_picture`, AUTO by default: the pad
+  at hand from SDL's gamepad type, `port_PadKind()` in `compat/src/pad.cpp`, Xbox with no pad), then BACK. PAD PICTURE
+  also chooses the button symbols: PLAYSTATION draws the PlayStation cells in the prompts (the KEYBINDINGS GAMEPAD
+  column and the hints, `prompts.cpp`'s `PadCells`), XBOX and NINTENDO the Xbox letters.
+- **ON FOOT**: A ATTACK, B JUMP, X TAUNT (PUNCH while the option is on), Y ENTER OR EXIT, LB PREV / WHEEL (the WEAPON
+  WHEEL shares PREVIOUS WEAPON's button), RB NEXT WEAPON, BACK SCORES, START MENU, L3 SPRINT, R3 LOOK FURTHER, LT
+  LOOK FURTHER with TWIN STICK and LOOK AROUND otherwise, RT ATTACK with TWIN STICK, the left stick and the d-pad
+  MOVE, the right stick AIM with TWIN STICK and CAMERA otherwise.
+- **IN A CAR**: RT GAS, LT BRAKE, the left stick and the d-pad STEER (the analog driving, while FORWARD and BACKWARD
+  keep the d-pad's up and down), L3 RADIO DIAL (NEXT STATION with the dial option off), A ATTACK, B HANDBRAKE, X
+  HORN, Y ENTER OR EXIT, LB / RB the weapons and the wheel, BACK SCORES, START MENU, R3 LOOK FURTHER, the right stick
+  CAMERA; SPRINT and PUNCH are not in a car.
+- **A shared button** shows the two functions' short names (PREV / WHEEL, ATTACK / JUMP when a control was moved onto
+  it); a rebound control moves its label with it.
+- **The pictures**: the rat repo's CC0 drawings (`port/resources/pad_xbox.svg`, `pad_playstation.svg`,
+  `pad_nintendo.svg`, credits in `port/resources/CREDITS-pads.md`), rendered by `port/resources/pad_pics.py`
+  (rsvg-convert + Pillow) to trimmed 800-wide PNGs embedded with `#embed` (`port_DrawPicture` slots 13..15,
+  `kNumPictures` 16); the anchor table is its measured one.
+- **PUNCH's button in a car**: PUNCH is an on-foot control, so in a vehicle HORN OR TAUNT's shared button stays the
+  horn's even with the option on (`PunchSharesSpecial`).
+- **Test switch**: `REG2_3D_PADLAYOUTDBG=1` logs the picture's rectangle and the label columns' widths every frame the
+  page is drawn. Translations r2_477..r2_500.
 
 ### ANALOGUE FEEL: the steering's dead zone and curve, the pedals' curve (turn 488, `PLAN-GTA2-RECOMPILED.md` P2.3)
 

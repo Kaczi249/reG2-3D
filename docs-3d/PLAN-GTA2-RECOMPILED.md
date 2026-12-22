@@ -28,7 +28,8 @@ files, verification) is in its own "Status" line below.
 | P2.2 RADIO DIAL, RADIO OFF, REMEMBER RADIO STATION, the radio bindings | done | 487 | `port/src/radio_dial.{hpp,cpp}` |
 | P2.3 ANALOGUE FEEL (dead zone, steering and pedal curves, presets) | done | 488 | `Curved()` in `port/compat/src/pad.cpp` |
 | P2.3 PUNCH | done | 492 | `port/src/punch.{hpp,cpp}` |
-| P2.3 mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad picture, on-screen keyboard | **in progress — the next session** | — | `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/prompts.cpp`, new `port/src/osk.cpp` |
+| P2.3 GAMEPAD LAYOUT (the pad picture, its labels from our bindings) and PAD PICTURE (the button symbols) | done | 527 | `port/src/pad_layout.{hpp,cpp}`, `port/resources/pad_*` |
+| P2.3 mapping by function, CAMERA PAN, TURRET AIM, on-screen keyboard | **in progress — the next session** | — | `port/compat/src/pad.cpp`, `port/src/menu.cpp`, `port/src/prompts.cpp`, new `port/src/osk.cpp` |
 | P2.4 minimap and map extras | not started | — | `port/src/minimap*.cpp` |
 | P2.5 mods | **skipped** (decision, turn 488) | — | — |
 | P2.6 RetroArch slang shaders via librashader | not started | — | new `port/src/shader_packs.cpp` |
@@ -48,10 +49,10 @@ files, verification) is in its own "Status" line below.
 3. **TURRET AIM** — the right stick aims the turret in the three turret vehicles. Our twin stick already points
    the roof gun (`port_TwinStickAims` in `port/src/twin_stick.cpp`), so the work is mostly its option and mapping
    (the rat port turns the turret's `Ang16` component directly: `gta2_manual.c` `turret_type`).
-4. **Button symbols following the last device** (keyboard / Xbox / PlayStation / Switch) and the **controller layout
-   picture** (`assets/ui/pad_{xbox,playstation,nintendo}.svg`, CC0, in the rat repo — to be rendered as PNG in
-   `port/resources/`), for the KEYBINDINGS page and the prompts (`port/src/prompts.cpp`).
-5. **On-screen keyboard** for text fields typed with a pad (the rat port's `src/gta2_osk.c`, new `port/src/osk.cpp`).
+4. **On-screen keyboard** for text fields typed with a pad (the rat port's `src/gta2_osk.c`, new `port/src/osk.cpp`).
+
+(The pad picture and the button symbols went in turn 527: the GAMEPAD LAYOUT page, `port/src/pad_layout.{hpp,cpp}`,
+and PAD PICTURE, `port_pad_picture`.)
 
 Then P2.4, P2.6, P3.1, P3.2 — and P2.5 only as a data-only overlay if the user asks — plus the open P1.3 / P1.5 /
 P1.6 bits listed in the table.
@@ -321,9 +322,13 @@ files.
   ORIGINAL is what the port had (25 %, straight), so nothing changes until a preset is picked. Turn 492 added
   **PUNCH**: the `PUNCH` setting on the CONTROLS page (`port_punch`, off), control 17 (key G, pad X shared with HORN
   OR TAUNT while on) and `port/src/punch.cpp` — the attack bit in the local word, the weapon left out of the ped's
-  hands and `SetAttacking` as with fists; on foot, single player. **Open:** mapping by function with two buttons and
-  3 profiles, CAMERA PAN (the right stick panning while LOOK AROUND is held), TURRET AIM, button symbols following
-  the last device with the pad picture, the on-screen keyboard.
+  hands and `SetAttacking` as with fists; on foot, single player. Turn 527 added the **GAMEPAD LAYOUT** page
+  (CONTROLS > GAMEPAD LAYOUT, `port/src/pad_layout.{hpp,cpp}`): the pad (Xbox / PlayStation / Nintendo — the rat
+  repo's CC0 drawings, `port/resources/pad_pics.py` renders them) with each control's label read from our own pad
+  bindings and settings, in two views (ON FOOT / IN A CAR); **PAD PICTURE** (`port_pad_picture`: AUTO / XBOX /
+  PLAYSTATION / NINTENDO) also picks the prompts' button symbols (`port_PadKind()` in `compat/src/pad.cpp`), and
+  PUNCH no longer takes HORN OR TAUNT's button in a car. **Open:** mapping by function with two buttons and 3
+  profiles, CAMERA PAN (the right stick panning while LOOK AROUND is held), TURRET AIM, the on-screen keyboard.
 
 #### P2.4 Minimap and map extras
 - **Source:** `src/gta2_radar.c` (1594), `src/gta2_radar_map.c` (309), `docs/re/minimap.md` (452).

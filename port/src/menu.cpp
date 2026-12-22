@@ -3,6 +3,8 @@
 #include "pause_menu_gta2.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line
 #include "saveany.hpp"
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's pad picture and its labels
+#include "pad_layout.hpp"
 #include "pause_menu.hpp"
 #include "Draw.hpp"
 #include "Frontend.hpp"
@@ -72,6 +74,8 @@ enum Page
     kWorldPage,       // GAME: TIME OF DAY and WEATHER
     kEffectsPage,     // GRAPHICS: post effects and EXPLOSIONS
     kKeyBindingsPage, // CONTROLS: the key and pad bindings
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): CONTROLS: the pad's picture and its controls' functions
+    kPadLayoutPage,
     kStatsPage,
     kTranscriptPage,
     kMapPage,
@@ -98,6 +102,8 @@ enum Kind
     kRadio,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE's slot line (left / right pick a slot, Enter saves)
     kSaveSlot,
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's view: ON FOOT / IN A CAR
+    kPadView,
     kReady,
     kVoteYes,
     kVoteNo,
@@ -131,8 +137,8 @@ void Add(Item* pItems, s32& count, const Item& item)
 
 // reG2-3D: the page titles in the order of the Page enum (a subpage row shows its title too)
 const wchar_t* const kTitles[kNumPages] = {L"OPTIONS", L"GAME", L"GRAPHICS", L"CAMERA", L"DISPLAY", L"SOUND", L"CONTROLS",
-                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"STATISTICS", L"MISSION TRANSCRIPT",
-                                           L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
+                                           L"PLAYER", L"WORLD", L"EFFECTS", L"KEYBINDINGS", L"GAMEPAD LAYOUT", L"STATISTICS",
+                                           L"MISSION TRANSCRIPT", L"MAP", L"LOAD GAME", L"LOAD GAME", L"QUIT GAME", L"PLAYERS"};
 
 // reG2-3D: the OPTIONS page list (the subpages PLAYER, WORLD, EFFECTS and KEYBINDINGS are not listed; they open from
 // their parent page's last rows).
@@ -150,6 +156,8 @@ Page ParentPage(Page page)
         case kEffectsPage:
             return kGraphicsPage;
         case kKeyBindingsPage:
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT is CONTROLS's subpage too
+        case kPadLayoutPage:
             return kControlsPage;
         default:
             return kMainPage;
@@ -526,8 +534,10 @@ s32 Items(Page page, Item* pItems)
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
             Add(pItems, n, Item{kSetting, PortSettings::kPunch, false});
 #endif
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT, the pad's picture and its labels
+            Add(pItems, n, Item{kGoTo, kPadLayoutPage, true});
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-            Add(pItems, n, Item{kGoTo, kKeyBindingsPage, true});
+            Add(pItems, n, Item{kGoTo, kKeyBindingsPage, false});
             Add(pItems, n, Item{kBack, 0, false});
             break;
         case kKeyBindingsPage:
@@ -539,6 +549,13 @@ s32 Items(Page page, Item* pItems)
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
             Add(pItems, n, Item{kDefaultKeys, 0, true});
             Add(pItems, n, Item{kBack, 0, false});
+            break;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT: the view (ON FOOT / IN A CAR), the pad picture
+        // and BACK; the picture and the labels are drawn under the rows (PortPadLayout::Draw)
+        case kPadLayoutPage:
+            Add(pItems, n, Item{kPadView, 0, false});
+            Add(pItems, n, Item{kSetting, PortSettings::kPadPicture, false});
+            Add(pItems, n, Item{kBack, 0, true});
             break;
         default:
             // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
@@ -560,6 +577,9 @@ const wchar_t* EnglishName(const Item& item)
             return kControlNames[item.mArg];
         case kDefaultKeys:
             return L"DEFAULT KEYS";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's view row
+        case kPadView:
+            return L"VIEW";
         case kResume:
             return L"RESUME";
         case kQuit:
@@ -890,7 +910,7 @@ void GoTo(Page page)
     {
         sPauseSelections[sPauseTab] = sSelected[kMainPage];
     }
-    if (page == kControlsPage || page == kKeyBindingsPage)
+    if (page == kControlsPage || page == kKeyBindingsPage || page == kPadLayoutPage)
     {
         sColumn = PadMode() ? kPadColumn : kKeyColumn;
     }
@@ -911,7 +931,8 @@ Result Back()
             return kClosed;
         }
         // reG2-3D: a subpage goes back to the page that opens it, not straight to the tab's root
-        if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage)
+        if (sPage == kPlayerPage || sPage == kEffectsPage || sPage == kWorldPage || sPage == kKeyBindingsPage ||
+            sPage == kPadLayoutPage)
         {
             sPage = ParentPage(sPage);
             return kWentBack;
@@ -1433,6 +1454,12 @@ void ItemValues(const Item& item, wchar_t (*pTexts)[kTextLength])
     {
         PortSaveAny::SlotText(pTexts[0], kTextLength);
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view, "<  ON FOOT  >" or "<  IN A CAR  >"
+    else if (item.mKind == kPadView)
+    {
+        wcsncpy(pTexts[0], PortPadLayout::ViewText(), kTextLength - 1);
+        pTexts[0][kTextLength - 1] = 0;
+    }
     else if (item.mKind == kBinding)
     {
         KeyName(GetKey(item.mArg), pTexts[kKeyColumn]);
@@ -1491,7 +1518,8 @@ const f32 kPauseTextMiddle = 10;
 bool HidesLogo()
 {
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the WEATHER page hides the logo with the other settings pages
-    return !port_GameRunning() && sPage >= kGamePage && sPage <= kKeyBindingsPage;
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT hides it too
+    return !port_GameRunning() && sPage >= kGamePage && sPage <= kPadLayoutPage;
 }
 
 f32 ListTop()
@@ -1591,7 +1619,7 @@ void GetLayout(Layout* pLayout)
     const s32 columns = controls ? kColumns : (saves ? kSaveColumns : 1);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the pause tabs centre every page: an options or saves page centres its
     // columns as one block, a list centres each row, and the page is centred vertically above the tab grid.
-    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kKeyBindingsPage;
+    const bool pauseSettings = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
     const bool pauseBlock = pauseSettings || (sPauseTabsActive && saves && count > 1);
 
     // The first column at its place, or further right for longer names, each a gap after the longest
@@ -1622,7 +1650,8 @@ void GetLayout(Layout* pLayout)
     {
         const Item item = saves ? Item{kSave, i, false} : pItems[i];
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's value in the width pass too
-        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio || item.mKind == kSaveSlot)
+        if (item.mKind == kSetting || item.mKind == kBinding || item.mKind == kSave || item.mKind == kRadio || item.mKind == kSaveSlot ||
+            item.mKind == kPadView)
         {
             ItemValues(item, texts);
             // As wide as when selected: the red font is wider.
@@ -1734,7 +1763,7 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a pause options page (GAME, GRAPHICS...) carries many rows: its help
     // sits closer under the page and its lines may come one step tighter than kMinLineStep, so the page keeps clear
     // of the tab grid.
-    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kKeyBindingsPage;
+    const bool pauseOptions = sPauseTabsActive && sPage >= kGamePage && sPage <= kPadLayoutPage;
     const f32 helpGap = pauseOptions ? 8.0f : kGapStep + 4;
     const f32 helpLines = pauseOptions ? 24.0f : kLineStep * 2;
     const f32 minStep = kMinLineStep;
@@ -1774,7 +1803,8 @@ void GetLayout(Layout* pLayout)
     // reG2-3D (docs-3d/UPSTREAM-3D.md): centre the pause page vertically between the header and the tab grid; the
     // load warning's question counts as the page's first line.
     pLayout->mOffsetY = 0;
-    if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage)
+    if (sPauseTabsActive && count > 0 && sPage != kMapPage && sPage != kStatsPage && sPage != kTranscriptPage &&
+        sPage != kPadLayoutPage)
     {
         const f32 top = 66;
         const f32 bottom = 376;
@@ -2257,6 +2287,20 @@ f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, boo
     return width * scale;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a text already translated (the GAMEPAD LAYOUT page's labels)
+f32 ScreenRawText(const wchar_t* pText, f32 x, f32 y, f32 scale, bool small, bool draw)
+{
+    const f32 left = sLeft, top = sTop, oldScale = sScale;
+    sLeft = x;
+    sTop = y;
+    sScale = scale;
+    const f32 width = TextAt(pText, 0, 0, small ? gFrontendFont6 : MenuFont(), false, false, draw);
+    sLeft = left;
+    sTop = top;
+    sScale = oldScale;
+    return width * scale;
+}
+
 void OfferTranscript(f32 height)
 {
     sTranscript = height;
@@ -2445,6 +2489,12 @@ Result HandleInput(Input input)
                 PortSaveAny::CycleSlot(input == kLeft ? -1 : 1);
                 return input == kLeft ? kLowered : kRaised;
             }
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view switches ON FOOT / IN A CAR
+            if (item.mKind == kPadView)
+            {
+                PortPadLayout::ToggleView();
+                return input == kLeft ? kLowered : kRaised;
+            }
             if (item.mKind == kRadio)
             {
                 return input == kLeft ? kPreviousStation : kNextStation;
@@ -2515,6 +2565,10 @@ Result HandleInput(Input input)
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
                 case kSaveSlot:
                     return PortSaveAny::SaveSelected() ? kEntered : kNothing;
+                // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view
+                case kPadView:
+                    PortPadLayout::ToggleView();
+                    return kRaised;
                 case kReady:
                     return kReadyChosen;
                 case kVoteYes:
@@ -2767,6 +2821,12 @@ Result HandleMouse(f32 scale, f32 left, f32 top)
             return lower ? kLowered : kRaised;
         }
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): a click or the wheel on GAMEPAD LAYOUT's view switches it
+    if (item.mKind == kPadView && (wheel || leftClicks))
+    {
+        PortPadLayout::ToggleView();
+        return kRaised;
+    }
     if (leftClicks)
     {
         // reG2-3D (docs-3d/UPSTREAM-3D.md): a click on a pause page's row hands the input to the page and takes the row.
@@ -2866,7 +2926,8 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
                 rowRight = Max(rowRight, layout.mColumnX[0] + kSliderWidth + 8);
             }
             // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME's row width
-            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kBinding || item.mKind == kSave)
+            if (item.mKind == kSetting || item.mKind == kRadio || item.mKind == kSaveSlot || item.mKind == kBinding ||
+                item.mKind == kSave || item.mKind == kPadView)
             {
                 rowRight = Max(rowRight, layout.mColumnX[0] + TextOffset(item) + Width(texts[0], normal) + 12);
             }
@@ -2976,6 +3037,16 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
             Sprite(kLeftArrowSprite, arrowX - kArrowGap, y + 6);
             Sprite(kArrowSprite, valueX + Width(texts[0], normal) + kArrowGap, y + 6);
         }
+    }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's pad picture and its labels, under the page's rows
+    // down to the bottom of the page (above the pause tabs, or the frontend's hints).
+    if (sPage == kPadLayoutPage)
+    {
+        // The page's help line (PAD PICTURE's) is drawn under the rows: the picture starts below the room it takes.
+        const f32 helpRoom = sPauseTabsActive ? 48.0f : 2.0f * kLineStep;
+        const f32 areaTop = layout.mUnderPage + helpRoom;
+        const f32 areaBottom = sPauseTabsActive ? 380.0f : kHintsY - 16.0f;
+        PortPadLayout::Draw(scale, left, top, areaTop, areaBottom);
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen tabs own their control legend; don't draw the old centered hints.
     if (!sPauseTabsActive)
@@ -3103,7 +3174,7 @@ void DrawPauseHints(f32 scale, f32 left, f32 top)
         count = touch ? GTA2_COUNTOF_S(mapTouch) : (pad ? GTA2_COUNTOF_S(mapPad) : GTA2_COUNTOF_S(mapKeyboard));
     }
     // reG2-3D: the options pages and their subpages use the options hints
-    else if (sPage >= kGamePage && sPage <= kKeyBindingsPage)
+    else if (sPage >= kGamePage && sPage <= kPadLayoutPage)
     {
         hints = touch ? optionsTouch : (pad ? optionsPad : optionsKeyboard);
         count = touch ? GTA2_COUNTOF_S(optionsTouch) : (pad ? GTA2_COUNTOF_S(optionsPad) : GTA2_COUNTOF_S(optionsKeyboard));

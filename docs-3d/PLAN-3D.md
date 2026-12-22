@@ -1107,3 +1107,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   default); bumper rub strip segments meet edge to edge (1 448 pairs), split-screen post and wipers use `poly_tube`
   (152), interior box floor stands on the floor pan (816 mm²), tractor hood rear cap dropped under the cab cap;
   542 060 tris, crossings 0, doubles 0, overlaps 219 (flat-colour trim).
+- 527: P2.3's pad picture — the GAMEPAD LAYOUT page (OPTIONS > CONTROLS, `port/src/pad_layout.{hpp,cpp}`) with the three
+  CC0 pad drawings (Xbox / PlayStation / Nintendo: `port/resources/pad_*.svg` + `pad_pics.py`, sprites 13..15), the
+  VIEW row ON FOOT / IN A CAR and PAD PICTURE (AUTO/XBOX/PLAYSTATION/NINTENDO, `port_pad_picture`), each control's
+  label read from our own pad bindings and settings (TWIN STICK, WEAPON WHEEL, PUNCH, SPRINT, RADIO DIAL) with lines
+  to the buttons; PAD PICTURE also picks the prompts' button symbols (`port_PadKind()`); PUNCH no longer takes the HORN
+  OR TAUNT button in a car; r2_477..r2_500; `REG2_3D_PADLAYOUTDBG`.

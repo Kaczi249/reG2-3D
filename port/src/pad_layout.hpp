@@ -1,0 +1,26 @@
+// GAMEPAD LAYOUT: the CONTROLS page's pad picture — which pad (Xbox, PlayStation, Nintendo), and what each button,
+// stick and trigger does in this port, read from the player's own pad bindings and the port's settings
+// (docs-3d/PLAN-GTA2-RECOMPILED.md P2.3, the rat port's gta2_padview.c; the pictures are its CC0 drawings,
+// port/resources/CREDITS-pads.md).
+//
+// The page has two views, ON FOOT and IN A CAR, like the pad itself: the analog driving (RT gas, LT brake, the stick
+// steering) only in a car, the twin stick aim and SPRINT on foot, the shared buttons (WEAPON WHEEL on PREVIOUS
+// WEAPON's, PUNCH on HORN OR TAUNT's while it is on) and the radio's L3 in a car.
+#pragma once
+
+#include "types.hpp"
+
+namespace PortPadLayout
+{
+// The view the page shows: ON FOOT (false) or IN A CAR (true).
+bool InCar();
+void ToggleView();
+// Its name as the page's VIEW row shows it, translated: "< ON FOOT >" or "< IN A CAR >".
+const wchar_t* ViewText();
+// The pad the picture shows: 0 Xbox, 1 PlayStation, 2 Nintendo — PAD PICTURE's choice, AUTO from the pad at hand.
+s32 PictureKind();
+// Draws the picture and the labels of every control bound to a pad button inside the page's area (the 640 x 480
+// menu canvas, in canvas units: from areaTop down to areaBottom, the picture centred between them).
+// Needs the frontend's style (the menu's fonts).
+void Draw(f32 scale, f32 left, f32 top, f32 areaTop, f32 areaBottom);
+} // namespace PortPadLayout

@@ -92,7 +92,9 @@ bool RadioSharesNext()
 // on that button is the punch's, so HORN OR TAUNT does not press its key (as the WEAPON WHEEL with PREVIOUS WEAPON).
 bool PunchSharesSpecial()
 {
-    if (!port_PunchOn())
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH is an on-foot control (port/src/punch.cpp), so in a vehicle
+    // the button stays HORN's even with the option on
+    if (!port_PunchOn() || port_InVehicle())
     {
         return false;
     }
@@ -625,6 +627,31 @@ bool port_PadMode()
 SDL_Gamepad* port_ActivePad()
 {
     return sActivePad;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the kind of the pad at hand, for the GAMEPAD LAYOUT page's picture and
+// the button pictures: 0 Xbox (any other pad too, and no pad), 1 PlayStation, 2 Nintendo.
+int port_PadKind()
+{
+    SDL_Gamepad* pPad = sActivePad ? sActivePad : (sNumGamepads ? sGamepads[0] : NULL);
+    if (!pPad)
+    {
+        return 0;
+    }
+    switch (SDL_GetGamepadType(pPad))
+    {
+        case SDL_GAMEPAD_TYPE_PS3:
+        case SDL_GAMEPAD_TYPE_PS4:
+        case SDL_GAMEPAD_TYPE_PS5:
+            return 1;
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+        case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR:
+            return 2;
+        default:
+            return 0;
+    }
 }
 
 void port_Rumble(float low, float high, int ms)

@@ -169,7 +169,9 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
                                        L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
-                                       L"PUNCH"};
+                                       L"PUNCH",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
+                                       L"PAD PICTURE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -214,6 +216,8 @@ const wchar_t* const kMixtapeOrders[] = {L"ALBUMS", L"SHUFFLE"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL's presets (the rat port's SMOOTH / SNAPPY / HEAVY numbers,
 // our own ORIGINAL for what the port did before) and the steps the numbers go in
 const wchar_t* const kAnalogFeels[] = {L"ORIGINAL", L"SMOOTH", L"SNAPPY", L"HEAVY", L"CUSTOM"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: AUTO draws the pad at hand (compat/src/pad.cpp port_PadKind)
+const wchar_t* const kPadPictures[] = {L"AUTO", L"XBOX", L"PLAYSTATION", L"NINTENDO"};
 const s32 kFeelDead[] = {25, 10, 8, 12};    // the steering's dead zone, percent of the stick's travel
 const s32 kFeelCurve[] = {10, 16, 12, 20};  // the steering's curve, tenths
 const s32 kSteerDeads[] = {4, 6, 8, 10, 12, 14, 16, 18, 20, 25}; // 25 % is ORIGINAL's (the port's old 8192 of 32767)
@@ -939,6 +943,35 @@ const Translation kTranslations[] = {
       L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
       L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
       L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE and the GAMEPAD LAYOUT page (port/src/pad_layout.cpp)
+    {L"PAD PICTURE", NULL, "r2_477", {L"IMAGE MANETTE", L"PAD-BILD", L"IMMAGINE MANDO", L"IMAGEN DEL MANDO"}},
+    {L"XBOX", NULL, "r2_478", {L"XBOX", L"XBOX", L"XBOX", L"XBOX"}},
+    {L"PLAYSTATION", NULL, "r2_479", {L"PLAYSTATION", L"PLAYSTATION", L"PLAYSTATION", L"PLAYSTATION"}},
+    {L"NINTENDO", NULL, "r2_480", {L"NINTENDO", L"NINTENDO", L"NINTENDO", L"NINTENDO"}},
+    {L"AUTO DRAWS THE PAD YOU PLAY WITH; THE BUTTON SYMBOLS IN THE MENUS FOLLOW IT TOO", NULL, "r2_481",
+     {L"AUTO DESSINE LA MANETTE AVEC LAQUELLE VOUS JOUEZ ; LES SYMBOLES DES BOUTONS DANS LES MENUS LA SUIVENT AUSSI",
+      L"AUTO ZEICHNET DEN PAD, MIT DEM SIE SPIELEN; DIE KNOPFSYMBOLE IN DEN MENÜS FOLGEN IHM AUCH",
+      L"AUTO DISEGNA IL MANDO CON CUI GIOCHI; ANCHE I SIMBOLI DEI BOTTONI NEI MENU LO SEGUONO",
+      L"AUTO DIBUJA EL MANDO CON EL QUE JUEGAS; LOS SÍMBOLOS DE LOS BOTONES EN LOS MENÚS TAMBIÉN LO SIGUEN"}},
+    {L"GAMEPAD LAYOUT", NULL, "r2_482", {L"DISPOSITION MANETTE", L"PAD-BELEGUNG", L"DISPOSIZIONE MANDO", L"DISPOSICIÓN DEL MANDO"}},
+    {L"ON FOOT", NULL, "r2_483", {L"À PIED", L"ZU FUSS", L"A PIEDI", L"A PIE"}},
+    {L"IN A CAR", NULL, "r2_484", {L"EN VOITURE", L"IM AUTO", L"IN AUTO", L"EN COCHE"}},
+    {L"GAS", NULL, "r2_485", {L"ACCÉLÉRATEUR", L"GAS", L"ACCELERATORE", L"ACELERADOR"}},
+    {L"BRAKE", NULL, "r2_486", {L"FREIN", L"BREMSE", L"FRENO", L"FRENO"}},
+    {L"HANDBRAKE", NULL, "r2_487", {L"FREIN À MAIN", L"HANDBREMSE", L"FRENO A MANO", L"FRENO DE MANO"}},
+    {L"JUMP", NULL, "r2_488", {L"SAUT", L"SPRUNG", L"SALTO", L"SALTO"}},
+    {L"TAUNT", NULL, "r2_489", {L"NARGUER", L"SPOTT", L"PROVOCA", L"BURLA"}},
+    {L"HORN", NULL, "r2_490", {L"KLAXON", L"HUPE", L"CLACSON", L"CLÁXON"}},
+    {L"LOOK FURTHER", NULL, "r2_491", {L"VOIR PLUS LOIN", L"WEITER SCHAUEN", L"GUARDA PIÙ LONTANO", L"MIRAR MÁS LEJOS"}},
+    {L"STEER", NULL, "r2_492", {L"DIRECTION", L"LENKEN", L"STERZA", L"GIRAR"}},
+    {L"MOVE", NULL, "r2_493", {L"DÉPLACEMENT", L"BEWEGEN", L"MOVIMENTO", L"MOVER"}},
+    {L"AIM", NULL, "r2_494", {L"VISER", L"ZIELEN", L"MIRA", L"APUNTAR"}},
+    {L"MENU", NULL, "r2_495", {L"MENU", L"MENÜ", L"MENU", L"MENÚ"}},
+    {L"LOOK", NULL, "r2_496", {L"REGARD", L"BLICK", L"GUARDA", L"MIRAR"}},
+    {L"PREV", NULL, "r2_497", {L"PRÉC", L"ZUR", L"PREC", L"ANT"}},
+    {L"NEXT", NULL, "r2_498", {L"SUIV", L"NÄCH", L"SUCC", L"SIG"}},
+    {L"WHEEL", NULL, "r2_499", {L"ROUE", L"RAD", L"RUOTA", L"RUEDA"}},
+    {L"EXIT", NULL, "r2_500", {L"SORTIR", L"AUSSTEIGEN", L"ESCI", L"SALIR"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1200,6 +1233,9 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp reads it)
+        case kPadPicture:
+            return "port_pad_picture";
         default:
             return "car_headlights";
     }
@@ -2233,6 +2269,12 @@ bool Punch()
     return Screen(kPunch) != 0;
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: 0 AUTO, 1 XBOX, 2 PLAYSTATION, 3 NINTENDO
+s32 PadPicture()
+{
+    return Clamp(Screen(kPadPicture), 0, 3);
+}
+
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
 bool RadioDial()
 {
@@ -2504,6 +2546,9 @@ const wchar_t* Help(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE
+        case kPadPicture:
+            return L"AUTO DRAWS THE PAD YOU PLAY WITH; THE BUTTON SYMBOLS IN THE MENUS FOLLOW IT TOO";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:
@@ -2932,6 +2977,9 @@ void Value(Id id, wchar_t* pOut)
         case kAnalogFeel:
             Format(pOut, kValueLength, L"%ls", Translate(kAnalogFeels[AnalogFeel()]));
             break;
+        case kPadPicture:
+            Format(pOut, kValueLength, L"%ls", Translate(kPadPictures[PadPicture()]));
+            break;
         case kSteerDead:
             swprintf(pOut, L"%d%%", SteerDead());
             break;
@@ -3210,6 +3258,10 @@ void Change(Id id, s32 delta)
         }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL: a preset sets the steering's dead zone and curve;
         // the numbers by hand (a preset they happen to equal shows as that preset, else CUSTOM)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE cycles AUTO, XBOX, PLAYSTATION, NINTENDO
+        case kPadPicture:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(PadPicture() + delta, 4));
+            break;
         case kAnalogFeel:
         {
             const s32 cur = AnalogFeel();

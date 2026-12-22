@@ -18364,3 +18364,47 @@ are *identical*; this turn adds the near-coplanar class and fixes what it found.
   0/83, `--doors` clean, `--symmetry` 1107/488 979 (0.23 %), `--slivers` 21 267 (was 21 355), `--doubles` 0,
   `carcheck.py` 83 cars 0 flagged, `test_build_car.py` ok on 000/012/035/048/059/063/086.
 - **Docs**: README-3D (geometry-audit section: `--overlaps` + this turn), PLAN-3D bullet 526.
+
+## Turn 527 — GAMEPAD LAYOUT: the pad's picture in CONTROLS with what each control does in this port (P2.3: the pad picture and the button symbols)
+
+The user: "sekcja ustawień pada w ustawieniach, tak jak gdzieś było wspomiane, ale dostosowana pod nasze istniejące już
+ustawienia". The rat port's CONTROLLER LAYOUT page (`src/gta2_padview.c` and its three CC0 pad drawings) — our own
+version, built from our existing pad bindings and settings instead of its control schemes:
+
+- **The page** (`port/src/pad_layout.{hpp,cpp}`, `kPadLayoutPage` in `port/src/menu.cpp`): OPTIONS > CONTROLS >
+  **GAMEPAD LAYOUT** (the row above KEYBINDINGS). Its rows: **VIEW** (`<  ON FOOT  >` / `<  IN A CAR  >`, left/right,
+  Enter or a click) and **PAD PICTURE** (`AUTO` / `XBOX` / `PLAYSTATION` / `NINTENDO`; a setting, `kPadPicture`,
+  registry `port_pad_picture`, AUTO by default), then BACK. Under the rows: the pad's drawing with each control's label
+  at the end of a line to the button on the picture (plain quads through `port_DrawPicture`'s untextured slot -1).
+- **The labels are our own port's**, read from `port_GetPadBinding` (the player's KEYBINDINGS remapping) and the
+  port's settings. ON FOOT: A ATTACK, B JUMP, X TAUNT (PUNCH while that option is on), Y ENTER OR EXIT, LB PREV /
+  WHEEL (the WEAPON WHEEL sharing PREVIOUS WEAPON's button), RB NEXT WEAPON, BACK SCORES, START MENU, L3 SPRINT (with
+  the SPRINT option on), R3 LOOK FURTHER (unless a control takes it), LT LOOK FURTHER with TWIN STICK and LOOK AROUND
+  otherwise, RT ATTACK with TWIN STICK, the left stick and the d-pad MOVE, the right stick AIM with TWIN STICK and
+  CAMERA otherwise. IN A CAR: RT GAS, LT BRAKE, the left stick and the d-pad STEER (the analog driving, while FORWARD
+  and BACKWARD keep the d-pad's up and down), L3 RADIO DIAL (NEXT STATION with the dial option off), A ATTACK, B
+  HANDBRAKE, X HORN, Y ENTER OR EXIT, LB/RB the weapons and the wheel, BACK SCORES, START MENU, R3 LOOK FURTHER, the
+  right stick CAMERA; SPRINT and PUNCH are not in a car. A button with two functions shows their short names (PREV /
+  WHEEL); a control rebound onto another button moves its label with it.
+- **The pictures**: the rat repo's three CC0 drawings (`port/resources/pad_xbox.svg`, `pad_playstation.svg`,
+  `pad_nintendo.svg`, credits in `port/resources/CREDITS-pads.md`), rendered by `port/resources/pad_pics.py`
+  (rsvg-convert + Pillow) to trimmed 800-wide PNGs embedded with `#embed` (`port_DrawPicture` slots 13..15,
+  `kNumPictures` 16); the anchor table is its measured one (the rat port's `k_anchor`).
+- **PAD PICTURE also picks the button symbols**: `port/src/prompts.cpp`'s `PadCells` gives PlayStation cells for
+  PLAYSTATION, Xbox letters for XBOX and NINTENDO, and for AUTO the pad at hand — the new `port_PadKind()` in
+  `port/compat/src/pad.cpp` (SDL's gamepad type: PS3/PS4/PS5 → 1, the Switch pads → 2, else 0 Xbox). So the
+  KEYBINDINGS GAMEPAD column and the hints follow the choice.
+- **PUNCH in a car**: PUNCH is an on-foot control, so in a vehicle the shared HORN OR TAUNT button stays HORN's even
+  with the option on (`PunchSharesSpecial` in `port/compat/src/pad.cpp` held it back there too since turn 492 —
+  fixed here).
+- **Translations** r2_477..r2_500 (PAD PICTURE, XBOX, PLAYSTATION, NINTENDO, the help, GAMEPAD LAYOUT, ON FOOT, IN A
+  CAR, GAS, BRAKE, HANDBRAKE, JUMP, TAUNT, HORN, LOOK FURTHER, STEER, MOVE, AIM, MENU, LOOK, PREV, NEXT, WHEEL,
+  EXIT). `REG2_3D_PADLAYOUTDBG=1` logs the picture's rectangle and the label columns' widths every frame the page is
+  drawn.
+
+**Measured** in the hidden run (Linux, 2560×1440): the CONTROLS page with its new row (the 15 rows still fit above the
+tabs); the page in both views and all three pictures (AUTO with no pad → Xbox; the PlayStation drawing 262×163 and
+232×166 after the help room, the Xbox 232×166, at 152/159 wide label columns); PAD PICTURE selected shows its help
+line and the picture starts below it; PUNCH on → on foot X PUNCH, in a car X HORN (the fix); `pad_4 = 1` (ATTACK
+moved to B) → B shows ATTACK / JUMP and A nothing; PAD PICTURE PLAYSTATION → the KEYBINDINGS GAMEPAD column turns to
+cross / triangle / square / L1 / R1 / L2; BACK returns to CONTROLS.
