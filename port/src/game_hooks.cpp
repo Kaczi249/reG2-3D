@@ -188,10 +188,10 @@ Fix16 PortHudUiScale(u32 width, u32 height)
     return scale < byWidth ? scale : byWidth;
 }
 
-Fix16 PortScreenUiScale()
+Fix16 PortScreenUiScale(const Camera* pCamera)
 {
-    const Fix16 byWidth = Fix16(gViewCamera->mScreenPxWidth) / 640;
-    const Fix16 byHeight = Fix16(gViewCamera->mScreenPxHeight) / 480;
+    const Fix16 byWidth = Fix16(pCamera->mScreenPxWidth) / 640;
+    const Fix16 byHeight = Fix16(pCamera->mScreenPxHeight) / 480;
     return byHeight < byWidth ? byHeight : byWidth;
 }
 

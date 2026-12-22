@@ -259,7 +259,7 @@ Fix16 PortCarCameraZoom(Fix16 zoom);
 // The HUD's scale on a screen of that size, with the HUD scale and safe area settings.
 Fix16 PortHudUiScale(u32 width, u32 height);
 // The 640x480 layout's scale that fits the screen, without the HUD settings.
-Fix16 PortScreenUiScale();
+Fix16 PortScreenUiScale(const Camera* pCamera = gViewCamera);
 #define UI_X(x) PortUiX(x)
 #define UI_Y(y) PortUiY(y)
 #define UI_STR_X(str, x, font) PortUiStringX(str, x, font)
