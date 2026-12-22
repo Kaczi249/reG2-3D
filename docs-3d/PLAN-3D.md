@@ -1318,6 +1318,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (from 418 397, −4.9 %), slivers 17 556, 0 crossings, 0 doubles, 0 overhangs, carcheck 0 flagged.
 - 578: model builders from the review (renumbered; parallel car budget pass took 577) — ped rig bones scaled by `height_scale`, per-height collar/placket/buttons/webbing, `hair_tuft` normals in game space, 4-bone crotch clamp, `ped_pupil`, shared cranium + 14-side faces/hair caps + jittered afro (shrunk), single-loft limbs, smooth shoe lofts, ped 17 418 → 13 796 tris; `modelsheet` ped variant filter (`--ped-hair/--ped-beard/--ped-face/--ped-outfit`, `--all-ped-variants`); weapons: molotov/grenade/baton/flamethrower/shotgun grips into the palm channel, wider brighter slides (pistol 8.5 mm), capped rings, inset clamp + cap triangulation, launcher rear bore, wpn_6 SUPPORT 4.34 → 1.95 mm, 4724 tris total; props: A-frame roadblock, inset crusher sill, used-only materials; phone 1876 → 1276 tris / 14 → 6 mats; trees card offset + welded fronds, bushes 449/466 → 281/298; traffic lights 276/120 → 180/56 tris.
 - 579: SAVE ANYWHERE wall rescue misfire — a ceiling over the character's level (bridge deck, road plane, air block with a lid) counted as "inside a block", so standing 1 s under the `ste` viaduct teleported the player onto its top at z 4.00 (and the Residential spawn into the next cell); `CellStandable` now rejects only a block with walls of its own, `InsideBlock` needs a fractional z inside a solid block; measured no rescue under the viaduct, air rescue unchanged, logic 30.3 steps/s at 30 and ~140 fps.
+- 580: rain from a drizzle to a storm and smaller splash rings — `kDrizzle` stage between overcast and light rain
+  (edges in `PickNext`), `StageVec` draws each wet stage's mRain per visit (0.09–0.22 drizzle / 0.24–0.44 light /
+  0.56–0.84 rain / 0.86–1.00 storm), drops, alpha, wind, splashes and the rain loop's volume follow the intensity
+  (`280·rain^0.62` drops, wind ×(0.30 + 1.00·rain), `rain^0.9 × 112` volume), and the splash ring is ~3× smaller in
+  both views (3D 0.12–0.21 cells spreading 1.6×; 2D 2.4–6.6 px half size); speed-8 log fog → overcast → drizzle →
+  light rain → ... → storm → rain → overcast; stills at drizzle/light/rain/storm.
 - 581: collar points take `torso_weights(collar_y)` (was rigid Chest) — peds rebuilt (13 796 tris); rebuilt models
   checked in a hidden game run: 110 models, 447 405 triangles, 0 failed, test ped with hair 4 (afro) and player with
   wpn_8 draw in the 3D view.

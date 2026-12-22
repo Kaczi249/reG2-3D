@@ -20081,12 +20081,45 @@ pod mostem, albo skrypt z 2 dystryktu dziwnie dziala, czy to jest kwestia fps?".
   threshold counts game steps, so the teleport is not an FPS matter. The same 1 s standstill under the viaduct at
   30 fps stays at z 2.00 after the fix.
 
+## Turn 580 — rain from a drizzle to a storm, and splash rings three times smaller
+
+- **What was asked.** "zmniejsz pierścienie od kropel wody, bo są za duże, chce też różna intensywność opadów, od
+  mrzawki po sztorm."
+- **A drizzle stage** (`port/src/weather.cpp`): `kDrizzle` between `kOvercast` and `kLightRain` (grey low-contrast sky
+  sun 0.36 / ambient 0.76 / cloud 0.93, haze 0.0066, rain 0.15, storm 0; 60–180 s hold) with its own edges in
+  `PickNext` (overcast → drizzle 0.30 and light rain 0.30; drizzle → overcast 0.46 + 0.30·tired, light rain
+  0.42·(1 − 0.55·tired), fog 0.10·fog; light rain → drizzle 0.22), so a wet spell can arrive as a mizzle and build
+  from there. `kStageNames` gained "drizzle". `REG2_3D_WET` also takes `drizzle` and `light`.
+- **Intensity drawn per visit** (`StageVec`): drizzle 0.09–0.22, light rain 0.24–0.44, rain 0.56–0.84, storm
+  0.86–1.00 with `mStorm` 0.80–1.00 (fewer or more strikes); a heavier draw darkens the sun (up to −22 % of the
+  range), raises the cloud cover (+0.05) and lowers the storm's sun to 0.08. `Current` breathes the rain ±10 %
+  (`sin(t·0.041 + 1.1)`). `WetFatigue` counts from `mRain > 0.05` so a long drizzle is a wet spell too.
+- **Particles, wind, sound follow the intensity**: 3D drops `280·rain^0.62` (86 / 146 / 228 / 280 for drizzle /
+  light rain / rain / storm at the stage midpoints) and the same curve for the 2D overlay (150 quads, 26 rings);
+  `SpawnDrop` speed 13 + 9·rain + 8·rnd, length (0.62 + 0.72·rain)·(0.7 + 0.6·rnd), width
+  (0.040 + 0.045·rain)·(0.8 + 0.5·rnd); streak alpha ×(0.52 + 0.48·rain); `Wind` strength ×(0.30 + 1.00·rain)
+  (drizzle nearly vertical, storm slanted); rain loop volume `rain^0.9 × 112` (6..118); splash chance
+  0.06 + 0.26·rain.
+- **Smaller rings**: `SpawnSplash` size (0.12 + 0.09·rnd)·(0.75 + 0.35·rain) cells (was 0.34–0.60), spreading
+  `0.50 + 1.10·u` (was 0.55 + 1.45·u, i.e. to 2×), life 0.22–0.34 s (was 0.26–0.40); the 2D overlay's ring half
+  size (2.4 + 4.2·h)·(0.70 + 0.40·rain)·(0.55 + 1.0·ph) px at 1080p (was (6 + 13·h)·(0.55 + 1.1·ph)) — a ring
+  roughly a third of the old diameter in both views. 2D streaks: `(14 + 50·rain)` × (0.6 + 0.6·rnd) px long, width
+  1.5·(0.70 + 0.50·rain), speed (520 + 640·r)·(0.70 + 0.45·rain).
+- **Verified** (`sh tools/build3d.sh --target gta2` clean; hidden games `REG2_3D_WEATHERDBG=1`): speed-8 run fog →
+  overcast → drizzle (blend 36 s, holds 77 s) → light rain (65 s) → overcast → light rain → overcast → light rain →
+  storm → rain → overcast; stills with `REG2_3D_WET=drizzle|light|rain|storm` in the 3D top-down and third-person
+  views — drizzle: grey sky, damp street, a few fine short streaks and one pinprick ring; light rain: more; rain:
+  many; storm: dark with long slanted streaks and small rings (about 20 px across on a 2560 px frame).
+- **Docs**: README-3D (stage list and "Drizzle to storm, small splash rings (turn 580)", the `REG2_3D_WET` switch
+  row), PLAN-3D bullet 580.
+
 ## Turn 581 — the ped collar points blend with the spine, and the rebuilt models checked in a hidden game run
 
 - **Collar points.** The two shirt collar points (`build_ped.py`) were still weighted to `"Chest"` alone after turn
   578 scaled their height; they now take `torso_weights(collar_y)` like the shirt, placket and buttons under them, so
   they lean with the spine instead of staying rigid on the chest. Ped rebuilds unchanged in count (13 796 tris,
-  46 primitives; build 0/1/2: 7732 faces).
+  46 primitives; build 0/1/2: 7732 faces; the exported files came out byte-identical because at the collar height
+  the blend is 100 % Chest in all three builds).
 - **In-game load check.** `sh tools/build3d.sh --target reg2_assets` copied the rebuilt models into
   `release/release-linux/assets`, then a hidden run from the test folder (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1
   REG2_3D_API=4599`): `[models3d] 110 models, 447405 triangles, 0 failed`, the four `ped_*.rgba` detail tiles load,
