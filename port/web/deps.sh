@@ -6,20 +6,20 @@ DL=$1; P=$2; B=$3
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "$P" "$B"
 J=$(getconf _NPROCESSORS_ONLN)
-sh "$HERE/../packaging/fetch.sh" "$DL" SDL3-3.4.18.tar.gz zlib-1.3.2.tar.gz xz-5.8.4.tar.gz unshield-1.6.2.tar.gz \
+sh "$HERE/../packaging/fetch.sh" "$DL" SDL3-3.4.22.tar.gz zlib-1.4.tar.gz xz-5.8.5.tar.gz unshield-1.6.2.tar.gz \
     libarchive-3.8.11.tar.xz
 unpack() { tar -xf "$DL/$1" -C "$B"; }
 C="-G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=$P -DCMAKE_PREFIX_PATH=$P -DCMAKE_FIND_ROOT_PATH=$P"
 
-unpack SDL3-3.4.18.tar.gz
-emcmake cmake -S "$B/SDL3-3.4.18" -B "$B/b_sdl3" $C -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF \
+unpack SDL3-3.4.22.tar.gz
+emcmake cmake -S "$B/SDL3-3.4.22" -B "$B/b_sdl3" $C -DSDL_SHARED=OFF -DSDL_STATIC=ON -DSDL_TESTS=OFF \
       -DSDL_EXAMPLES=OFF -DSDL_INSTALL_DOCS=OFF -DSDL_PTHREADS=OFF -DSDL_THREADS=OFF
 ninja -C "$B/b_sdl3" -j"$J" install
-unpack zlib-1.3.2.tar.gz
-emcmake cmake -S "$B/zlib-1.3.2" -B "$B/b_zlib" $C -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
+unpack zlib-1.4.tar.gz
+emcmake cmake -S "$B/zlib-1.4" -B "$B/b_zlib" $C -DZLIB_BUILD_SHARED=OFF -DZLIB_BUILD_TESTING=OFF
 ninja -C "$B/b_zlib" -j"$J" install
-unpack xz-5.8.4.tar.gz
-emcmake cmake -S "$B/xz-5.8.4" -B "$B/b_xz" $C -DBUILD_SHARED_LIBS=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF \
+unpack xz-5.8.5.tar.gz
+emcmake cmake -S "$B/xz-5.8.5" -B "$B/b_xz" $C -DBUILD_SHARED_LIBS=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF \
       -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DXZ_TOOL_SCRIPTS=OFF -DXZ_TOOL_SYMLINKS=OFF \
       -DXZ_TOOL_SYMLINKS_LZMA=OFF -DXZ_DOC=OFF -DXZ_NLS=OFF -DXZ_THREADS=no -DBUILD_TESTING=OFF
 ninja -C "$B/b_xz" -j"$J" install
@@ -42,10 +42,10 @@ emcmake cmake -S "$B/libarchive-3.8.11" -B "$B/b_libarchive" $C -DBUILD_SHARED_L
 ninja -C "$B/b_libarchive" -j"$J" install
 # The licences the site serves.
 mkdir -p "$P/licenses"
-cp "$B/SDL3-3.4.18/LICENSE.txt" "$P/licenses/SDL3.txt"
+cp "$B/SDL3-3.4.22/LICENSE.txt" "$P/licenses/SDL3.txt"
 cp "$B/unshield-1.6.2/LICENSE" "$P/licenses/unshield.txt"
 cp "$B/libarchive-3.8.11/COPYING" "$P/licenses/libarchive.txt"
-cp "$B/zlib-1.3.2/LICENSE" "$P/licenses/zlib.txt"
-cat "$B/xz-5.8.4/COPYING" "$B/xz-5.8.4/COPYING.0BSD" > "$P/licenses/xz.txt"
+cp "$B/zlib-1.4/LICENSE" "$P/licenses/zlib.txt"
+cat "$B/xz-5.8.5/COPYING" "$B/xz-5.8.5/COPYING.0BSD" > "$P/licenses/xz.txt"
 cp "$HERE/../3rdParty/libbink/LICENSE" "$P/licenses/libbink.txt"
 touch "$P/.complete"

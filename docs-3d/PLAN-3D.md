@@ -1090,3 +1090,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   shared door edge, `ornament_covered` drops an ornament inside a bigger one, the canopy pane skips the 0.0 share,
   train tail lamps respect the coupler; new `audit_car_models.py --doubles` (fleet 0); 542 102 tris, crossings 0,
   symmetry 0.22 %.
+- 522: bumps implemented (user picked SDL3, zlib, xz, llvm-mingw, ANGLE, ENet + rebuild): versions.sh URLs/SHA-256
+  and every script's archive names updated; ENet master commit 5aa1b68 applied over 1.3.18; deps-mingw64 and
+  deps-android rebuilt; Linux build, ctest -L net 8/8, Windows cross build and Android APKs green.

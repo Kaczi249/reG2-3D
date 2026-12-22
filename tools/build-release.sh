@@ -29,8 +29,8 @@ host_is_windows() {
     esac
 }
 
-LLVM_ARCHIVE_LINUX=llvm-mingw-20261020-ucrt-ubuntu-22.04-x86_64.tar.xz
-LLVM_ARCHIVE_WIN=llvm-mingw-20261020-ucrt-x86_64.zip
+LLVM_ARCHIVE_LINUX=llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
+LLVM_ARCHIVE_WIN=llvm-mingw-20261215-ucrt-x86_64.zip
 
 llvm_mingw_dir() {
     if host_is_windows; then

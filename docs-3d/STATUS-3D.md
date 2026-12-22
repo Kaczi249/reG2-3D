@@ -18202,3 +18202,33 @@ audits cannot see (two faces in the exact same plane, z-fighting).
   `carcheck.py` 83 cars 0 flagged, `test_build_car.py` ok on 001/012/035/048/054/059. Renders checked for the Train
   (symmetric tail), the Train Cab, the Train FB, the Tank and the Cop Car; the two trains' tails were re-rendered.
 - **Docs**: README-3D (geometry-audit section: `--doubles`, this turn), PLAN-3D bullet 521.
+
+## Turn 522 — the newer libraries integrated: SDL3 3.4.22, zlib 1.4, xz 5.8.5, llvm-mingw 20261215, ANGLE 2026-12-20, ENet master 5aa1b68
+
+The user picked (from the Turn 521 audit) SDL3, zlib, xz, llvm-mingw, ANGLE and ENet, with the Windows/Android
+dependency trees rebuilt in this session.
+
+- **Pins** (`port/packaging/versions.sh`): SDL3 3.4.18 → 3.4.22 (sha `60311d7e…`), zlib 1.3.2 → 1.4 (`02dd1597…`),
+  xz 5.8.4 → 5.8.5 (`7393bd41…`), llvm-mingw 20261020 → 20261215 (Linux-host tar.xz `7f4e94c4…`, Windows-host zip
+  `3a8a99a5…`), ANGLE 2026-11-29 → 2026-12-20 (`a67ec3ab…`). Each changed line carries a `# reG2-3D (t522)` marker;
+  `sh port/packaging/fetch.sh build/tools/dl …` verifies all six SHA-256 sums. Archive names updated in
+  `port/packaging/deps.sh`, `port/android/deps.sh`, `port/web/deps.sh`, `port/packaging/ci.sh`,
+  `.github/workflows/port.yml` (marker comment added) and `tools/build-release.sh` (`LLVM_ARCHIVE_LINUX/WIN`).
+  The ledger diffs for the two upstream files (`docs-3d/upstream/port__packaging__versions.sh.diff`,
+  `.github__workflows__port.yml.diff`) were regenerated; `upstream_report.py --check` passes.
+- **ENet** (`port/net/enet/`): upstream commit `5aa1b68` over 1.3.18 (the single commit since `5a9c537`):
+  explicit `enet_uint32` casts in `peer.c`, `protocol.c` (`fragmentLength`, `fragmentCount`) and `unix.c`
+  (`timeBase`, `inet_ntop` length, etc.) for `-Wshorten-64-to-32` on 64-bit Apple; behaviour unchanged. `net.cmake`
+  comment names the new commit.
+- **Rebuilt dependencies** (the checkout path has a space, so built from a space-free copy of `port/` into `/tmp`
+  with a symlinked NDK, as README-3D describes): `build/tools/deps-mingw64` (SDL3 3.4.22 static, zlib 1.4, xz
+  5.8.5, libarchive 3.8.11, unshield 1.6.2, OpenAL Soft 1.25.2 DLL with GCC, ANGLE 2026-12-20 `libEGL.dll` /
+  `libGLESv2.dll`) and `build/tools/deps-android` (both ABIs, `libSDL3.so` 3.4.22 + `sdl-java` 3.4.22, zlib 1.4,
+  xz 5.8.5). `build/tools/llvm-mingw-linux` unpacked from 20261215 (clang 23.1.8).
+- **Verified**: `tools/build3d.sh` clean (`reG23D` linked); `ctest --test-dir build/build-linux -L net` 8/8 passed
+  (ENet transport included); `tools/build-release.sh windows` exit 0 (`reG23D.exe` 15 221 760 bytes, new ANGLE DLLs
+  beside it, Vulkan shaders built with glslc); `tools/build-release.sh android` BUILD SUCCESSFUL (debug + release
+  APK, `libSDL3.so` / `libmain.so` for arm64-v8a and armeabi-v7a); hidden Linux smoke run reached the frontend
+  ("First frontend frame presented", sound bank loaded).
+- **Not touched**: Android AGP 8.13.2 / Gradle 8.14.8 / NDK 29 (the 9.x migration, not chosen), web/emscripten
+  deps (not rebuilt), AppImage runtime and the libraries already current at Turn 521.

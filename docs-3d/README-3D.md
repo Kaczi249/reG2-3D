@@ -940,7 +940,7 @@ tools/build-release.sh all
 ```
 
 - **Windows**: the [reG2 packaging scripts](../port/packaging/) pin the toolchain and the libraries:
-  `port/packaging/fetch.sh` downloads llvm-mingw 20261020 (UCRT), SDL3 3.4.18, zlib, xz, unshield, libarchive and
+  `port/packaging/fetch.sh` downloads llvm-mingw 20261215 (UCRT), SDL3 3.4.22, zlib 1.4, xz 5.8.5, unshield, libarchive and
   ANGLE into `build/tools/dl`; `port/packaging/deps.sh mingw64 <dl> build/tools/deps-mingw64 <build dir>` builds the
   libraries (SDL3 static, OpenAL Soft DLL); `port/packaging/build.sh mingw64` is the equivalent of what
   `tools/build-release.sh windows` does (the reverse: it checks `-Wshorten-64-to-32` for 64-bit values narrowed into
