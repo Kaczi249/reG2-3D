@@ -226,6 +226,11 @@ art, so the text is the font's and still looks like the original — gradients, 
   masks (`bil_f1` and `bil_f0`, 0 mismatched texels at 2×/3×). A character the face maps to another glyph (the
   upper-case fallback of a font without lower case) has no art in its slot and draws nothing, as the original did.
 
+- **Dialogs (turn 537)**: the mission transcript (`Hud_Brief`, `gBriefFont = gStyleTextFont`), the pager and pickup
+  text are style font text too, so they draw from the same faces; their `#` colour codes switch `DrawString` to the
+  `font_remaps_8` remap textures, which `Source/TextureCache.cpp` marks with the same glyph as the base set
+  (`PortMarkFontGlyph` in `RemapTextureSet::LoadTextures` and `LoadRemappedTextures`), so the cyan gang names and the
+  gold body text keep their colours. A/B `REG2_3D_FONTHD=0` vs default: blocky pixel squares vs smooth letters.
 - **Not on the faces (turn 478 state)**: the letters built at run time (Polish, Cyrillic, Turkish — no glyph in
   any face, they keep the art build) and the Japanese kanji placeholder fonts; and the faces come only from files —
   a machine without `<style folder>/fonts/<style>_f<N>.ttf` gets the turn 471 art build for every glyph (one `[font]`

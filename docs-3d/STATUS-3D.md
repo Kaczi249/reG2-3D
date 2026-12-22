@@ -18624,3 +18624,23 @@ The user: "popraw też dzielone szyby na autach, zamiast dostawiać belkę po pr
   it still draws the game's sprites (`SpritesInsteadOfModels`), the model is not added there.
 - **Note**: t521 (external libraries audit) committed a stale tree that rolled `build_phone.py` and `obj_0.glb`
   back to their pre-t496 versions; this turn's commit carries the t496 builder plus these changes again.
+
+## Turn 537 — dialog text on the rebuilt faces (verified, the coloured words too)
+
+The question was whether the dialogues also use the fonts. They already do — no code change was needed; this turn
+only measures it:
+
+- Dialog text is style font text: `Hud::SetFontTypes` sets `gBriefFont = gStyleTextFont` (99 in bil),
+  `gMessageFont_7062F0 = gStyleMessageFont` (pager / message banners), `sPickupTextFont = gStyleTextFont`, and
+  `Hud_Brief::DrawBrief` draws the mission transcript with `DrawStringScaledPalette(mStr, 64, …, gBriefFont,
+  sprites_2, 0)`.
+- Both texture sets it reads are marked for the font path in `Source/TextureCache.cpp` (`PortMarkFontGlyph`): the
+  sprite set the base palette comes from (`RemapTextureSet::LoadTextures`, `mSpriteTextures`) and the font remap set
+  the `#` colour codes switch to (`LoadRemappedTextures`, `mFontRemapTextures`). `Source/Draw.cpp` `DrawString` swaps
+  the palette type to `font_remaps_8` on `#` and back, and fetches every glyph through
+  `TextureCache::GetSpriteTexture` — the marked textures — so the coloured words are rasterised from the same face in
+  the remap palette (gold text with its outline and gradient, the cyan gang names).
+- **A/B** in a hidden bil run at 2560×1440 (SA HUD, `port_hud_style = 1`), transcript at the bottom, default against
+  `REG2_3D_FONTHD=0`: with the faces the letters are smooth (face rasterised at the screen's 4× scale, anti-aliased,
+  the palette colour kept) and so are the cyan `Russian`/`Krishna`/`Zaibatsu`; with `FONTHD=0` the same glyphs are
+  the blocky pixel squares. Colours unchanged. Not on the faces: the Japanese kanji placeholder fonts.
