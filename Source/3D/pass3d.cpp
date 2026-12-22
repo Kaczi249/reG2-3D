@@ -2423,8 +2423,9 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     // Motion blur: this frame's camera and the previous one. The frame the view first opens has no last camera, so
     // the previous one starts equal to it (nothing moves yet, and no blur streaks on the first picture).
     static const bool sNoBlur = getenv("REG2_3D_NOMOTIONBLUR") != nullptr;
-    static const float sBlur = getenv("REG2_3D_MOTIONBLUR") ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR")))
-                                                           : 0.65f;
+    // REG2_3D_MOTIONBLUR sets the strength and keeps the blur on whatever the menu option says.
+    static const bool sBlurEnv = getenv("REG2_3D_MOTIONBLUR") != nullptr;
+    static const float sBlur = sBlurEnv ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR"))) : 0.65f;
     static Camera sPrevCamera;
     static bool sPrevValid;
     const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
@@ -2442,8 +2443,8 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mFwd[2] = cam.mFwd.mZ;
     p->mTan[0] = tanX;
     p->mTan[1] = tanY;
-    // The MOTION BLUR option (settings.cpp): on or off live; the environment switches still win over it.
-    const bool blur = sPrevValid && !sNoBlur && PortSettings::MotionBlur();
+    // The MOTION BLUR option (settings.cpp): read live; REG2_3D_NOMOTIONBLUR off, REG2_3D_MOTIONBLUR on regardless.
+    const bool blur = sPrevValid && !sNoBlur && (sBlurEnv || PortSettings::MotionBlur());
     const Camera& prev = blur ? sPrevCamera : cam;
     const float pTanY = blur ? prev.mTanHalfFov : tanY;
     const float pTanX = blur ? pTanY * prev.mAspect : tanX;
@@ -3698,6 +3699,16 @@ void DumpVulkanShadowMaps(const char* pDir)
     WriteDepthPgm(path, lampDepth);
 }
 
+// Turn 538: is the shared frame wanted (the Vulkan renderer's own hand-off)? On unless REG2_3D_VKSHARED=0.
+bool SharedFrameWanted()
+{
+    static const bool sWanted = [] {
+        const char* pSwitch = getenv("REG2_3D_VKSHARED");
+        return !(pSwitch && *pSwitch && atoi(pSwitch) == 0);
+    }();
+    return sWanted;
+}
+
 // The Vulkan picture of this frame (V4): the world, the captured models and sprites, the water mirror and the post
 // pass — what `vkpost` renders and what the per-frame path (REG2_3D_VULKANFRAME) composites into the GL frame.
 bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
@@ -3706,12 +3717,14 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
     FillWorldParams(&vk);
     vk.mWithModels = true;
     // Turn 321: the per-frame picture goes into the shared frame when the backend can export one (the GL composite
-    // imports its fd); the backend falls back to the readback on its own when it cannot, and this stays off when GL
-    // has shown it cannot import one.
-    // Off by default: on this machine (Mesa 26.3.2, EGL/GLES, RADV) the imported texture samples empty and the draw
-    // raises GL errors (see docs-3d/VULKAN-3D.md, turn 318), so the readback stays the shipped path and the shared
-    // frame is opt-in with REG2_3D_VKSHARED=1 for the work on it.
-    vk.mSharedFrame = !(pPngPath && *pPngPath) && !sVkSharedBlocked && getenv("REG2_3D_VKSHARED") != nullptr;
+    // imports it); the backend falls back to the readback on its own when it cannot, and this stays off when GL has
+    // shown it cannot import one.
+    // Turn 538: the Vulkan renderer now tries its own hand-off first — the frame never comes back through the CPU
+    // when the display can take the dma-buf (turn 538 added the EGL route for Linux). Where the import is refused the
+    // first frame logs why, sets sVkSharedBlocked and every frame after comes back by the readback as before (the
+    // readback stays the OpenGL renderer's path and the Vulkan fallback); REG2_3D_VKSHARED=0 switches the attempt
+    // off, =1 kept as an alias of the default.
+    vk.mSharedFrame = !(pPngPath && *pPngPath) && !sVkSharedBlocked && SharedFrameWanted();
     if (vk.mWithReflection)
     {
         PortVk3D::WorldParams refl;
@@ -3889,6 +3902,136 @@ GLuint sVkSharedMem;
 int sVkSharedFd = -1;
 void* sVkSharedHandle = nullptr;
 int sVkSharedW, sVkSharedH;
+#if defined(__linux__)
+// Turn 538: the shared frame through an EGLImage. On this machine's EGL/GLES context GL_EXT_memory_object_fd imported
+// the dma-buf without a GL error but the texture sampled empty (turns 318/321); the EGL route hands the dma-buf to
+// EGL with its own pitch, offset and modifier (DRM_FORMAT_MOD_LINEAR — the image is VK_IMAGE_TILING_LINEAR) and
+// makes it the texture's storage with glEGLImageTargetTexture2DOES.
+typedef void* (*EglCreateImageKhronosFn)(void*, void*, unsigned int, void*, const int*);
+typedef unsigned int (*EglDestroyImageKhronosFn)(void*, void*);
+typedef void* (*EglGetCurrentDisplayFn)(void);
+typedef void* (*EglGetCurrentContextFn)(void);
+typedef void (*EglImageTargetTexture2DOesFn)(unsigned int, void*);
+typedef const char* (*EglQueryStringFn)(void*, int);
+typedef int (*EglGetErrorFn)(void);
+
+void* sVkSharedEglImage;
+EglDestroyImageKhronosFn sVkEglDestroyImage;
+
+unsigned int SharedFrameTextureEgl(int w, int h, const PortVk3D::SharedFrame* pFrame)
+{
+    static EglCreateImageKhronosFn sCreateImageKhr;
+    static EglGetCurrentDisplayFn sGetCurrentDisplay;
+    static EglGetCurrentContextFn sGetCurrentContext;
+    static EglImageTargetTexture2DOesFn sEglImageTargetTexture2D;
+    static EglQueryStringFn sQueryString;
+    static EglGetErrorFn sGetError;
+    static bool sProbed;
+    static bool sUsable;
+    static bool sHaveModifiers;
+    if (!sProbed)
+    {
+        sProbed = true;
+        sQueryString = reinterpret_cast<EglQueryStringFn>(SDL_GL_GetProcAddress("eglQueryString"));
+        sGetError = reinterpret_cast<EglGetErrorFn>(SDL_GL_GetProcAddress("eglGetError"));
+        sCreateImageKhr = reinterpret_cast<EglCreateImageKhronosFn>(SDL_GL_GetProcAddress("eglCreateImageKHR"));
+        sVkEglDestroyImage = reinterpret_cast<EglDestroyImageKhronosFn>(SDL_GL_GetProcAddress("eglDestroyImageKHR"));
+        sGetCurrentDisplay = reinterpret_cast<EglGetCurrentDisplayFn>(SDL_GL_GetProcAddress("eglGetCurrentDisplay"));
+        sGetCurrentContext = reinterpret_cast<EglGetCurrentContextFn>(SDL_GL_GetProcAddress("eglGetCurrentContext"));
+        sEglImageTargetTexture2D =
+            reinterpret_cast<EglImageTargetTexture2DOesFn>(SDL_GL_GetProcAddress("glEGLImageTargetTexture2DOES"));
+        sUsable = sCreateImageKhr && sVkEglDestroyImage && sGetCurrentDisplay && sGetCurrentContext &&
+                  sEglImageTargetTexture2D && sGetCurrentDisplay() && sGetCurrentContext();
+        const char* pEglExt = (sQueryString && sGetCurrentDisplay) ? sQueryString(sGetCurrentDisplay(), 0x3055) : nullptr;
+        sHaveModifiers = pEglExt && strstr(pEglExt, "EGL_EXT_image_dma_buf_import_modifiers");
+        fprintf(stderr,
+                "[render3d] shared frame: EGL dma-buf import %s (eglCreateImageKHR %s, glEGLImageTargetTexture2DOES "
+                "%s, GL_OES_EGL_image %s, EGL_EXT_image_dma_buf_import %s, modifiers %s)\n",
+                sUsable ? "usable" : "not available", sCreateImageKhr ? "yes" : "no",
+                sEglImageTargetTexture2D ? "yes" : "no",
+                SDL_GL_ExtensionSupported("GL_OES_EGL_image") ? "yes" : "no",
+                pEglExt && strstr(pEglExt, "EGL_EXT_image_dma_buf_import") ? "yes" : "no", sHaveModifiers ? "yes" : "no");
+    }
+    if (!sUsable || !pFrame || pFrame->mFd < 0 || pFrame->mPitch == 0)
+    {
+        return 0;
+    }
+    const GLFuncs& gl = Funcs();
+    if (sVkSharedTex)
+    {
+        gl.glDeleteTextures(1, &sVkSharedTex);
+        sVkSharedTex = 0;
+    }
+    if (sVkSharedEglImage)
+    {
+        sVkEglDestroyImage(sGetCurrentDisplay(), sVkSharedEglImage);
+        sVkSharedEglImage = nullptr;
+    }
+    const int fd = dup(pFrame->mFd);
+    if (fd < 0)
+    {
+        return 0;
+    }
+    // EGL_LINUX_DMA_BUF_EXT 0x3270, EGL_LINUX_DRM_FOURCC_EXT 0x3271, EGL_DMA_BUF_PLANE0_FD/OFFSET/PITCH 0x3272..0x3274,
+    // EGL_DMA_BUF_PLANE0_MODIFIER_LO/HI 0x3443/0x3444, EGL_WIDTH 0x3057, EGL_HEIGHT 0x3056, EGL_NONE 0x3038;
+    // DRM_FORMAT_ABGR8888 = 0x52474241 (bytes R,G,B,A = VK_FORMAT_R8G8B8A8_UNORM), modifier 0 = DRM_FORMAT_MOD_LINEAR.
+    // The modifier pair (EGL_DMA_BUF_PLANE0_MODIFIER_LO/HI_EXT, 0 = DRM_FORMAT_MOD_LINEAR) only when the display has
+    // EGL_EXT_image_dma_buf_import_modifiers — an unknown attribute makes eglCreateImageKHR fail outright.
+    const int attribsWithModifier[] = {0x3057, w, 0x3056, h, 0x3271, 0x52474241, 0x3272, fd, 0x3273,
+                                       static_cast<int>(pFrame->mOffset), 0x3274, static_cast<int>(pFrame->mPitch),
+                                       0x3443, 0, 0x3444, 0, 0x3038};
+    const int attribsPlain[] = {0x3057, w, 0x3056, h, 0x3271, 0x52474241, 0x3272, fd, 0x3273,
+                                static_cast<int>(pFrame->mOffset), 0x3274, static_cast<int>(pFrame->mPitch), 0x3038};
+    void* pImage = sCreateImageKhr(sGetCurrentDisplay(), sGetCurrentContext(), 0x3270, nullptr,
+                                   sHaveModifiers ? attribsWithModifier : attribsPlain);
+    if (!pImage && sHaveModifiers)
+    {
+        const int errWith = sGetError ? sGetError() : 0;
+        pImage = sCreateImageKhr(sGetCurrentDisplay(), sGetCurrentContext(), 0x3270, nullptr, attribsPlain);
+        fprintf(stderr, "[render3d] shared frame: eglCreateImageKHR with the linear modifier failed (0x%x), plain %s\n",
+                errWith, pImage ? "worked" : "failed too");
+    }
+    if (!pImage)
+    {
+        const int err = sGetError ? sGetError() : 0;
+        close(fd); // EGL takes the descriptor on success only
+        fprintf(stderr, "[render3d] shared frame: eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT) refused the fd (0x%x), the "
+                        "readback stays\n",
+                err);
+        sVkSharedBlocked = true;
+        return 0;
+    }
+    while (gl.glGetError() != GL_NO_ERROR)
+    {
+    }
+    gl.glGenTextures(1, &sVkSharedTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sVkSharedTex);
+    sEglImageTargetTexture2D(GL_TEXTURE_2D, pImage);
+    const GLenum err = gl.glGetError();
+    if (err != GL_NO_ERROR)
+    {
+        fprintf(stderr, "[render3d] shared frame: glEGLImageTargetTexture2DOES failed (0x%x), the readback stays\n",
+                (unsigned int)err);
+        gl.glDeleteTextures(1, &sVkSharedTex);
+        sVkSharedTex = 0;
+        sVkEglDestroyImage(sGetCurrentDisplay(), pImage);
+        sVkSharedBlocked = true;
+        return 0;
+    }
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    sVkSharedEglImage = pImage;
+    sVkSharedW = w;
+    sVkSharedH = h;
+    fprintf(stderr,
+            "[render3d] shared frame: %dx%d sampled straight from Vulkan through an EGL image (pitch %llu, offset %llu, "
+            "fd %d)\n",
+            w, h, pFrame->mPitch, pFrame->mOffset, pFrame->mFd);
+    return sVkSharedTex;
+}
+#endif
 unsigned int SharedFrameTexture(int w, int h)
 {
 #if defined(__linux__) || defined(_WIN32)
@@ -3988,6 +4131,17 @@ unsigned int SharedFrameTexture(int w, int h)
     if (sVkSharedTex && sVkSharedFd == pFrame->mFd && sVkSharedW == w && sVkSharedH == h)
     {
         return sVkSharedTex;
+    }
+    // Turn 538: the EGL route first (the memory-object import below came out empty on this GLES context).
+    if (const unsigned int eglTex = SharedFrameTextureEgl(w, h, pFrame))
+    {
+        sVkSharedFd = pFrame->mFd;
+        sVkSharedHandle = nullptr;
+        return eglTex;
+    }
+    if (sVkSharedBlocked)
+    {
+        return 0;
     }
 #endif
     const GLFuncs& gl = Funcs();
@@ -4150,12 +4304,20 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
     {
         if (sVkFramePixels.empty())
         {
+            // Turn 538: the shot put the picture into the shared frame and GL could not import it (SharedFrameTexture
+            // set sVkSharedBlocked). Nothing to draw this frame: hand the next frame back to the GL passes so the
+            // player does not look at two missing 3D frames.
+            sVkFrameLastOk = false;
             return;
         }
         if (!sVkFrameTex)
         {
             gl.glGenTextures(1, &sVkFrameTex);
         }
+        // Turn 531: the unit is named here — in Vulkan-only mode the model pass skips its GL calls, so the active
+        // unit is not necessarily 0 when the composite runs, and a bind/upload on a foreign unit left the texture
+        // empty (the whole 3D picture came out as the clear's sky).
+        gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
         if (sVkFrameTexW != w || sVkFrameTexH != h)
         {

@@ -165,8 +165,10 @@ const float kMaxPitch = 0.85f;
 const float kFocusHeight = 0.46f;
 const float kFieldOfView = 1.05f;  // radians, vertical
 const float kMouseYaw = 0.0032f;
-// How much of the difference to the car's heading the chase camera closes each frame.
-const float kChaseFollow = 0.09f;
+// How quickly the chase camera closes the angle to the car's heading (seconds; exponential).
+const float kChaseFollowTau = 0.18f;
+// How quickly the camera extras' speed (0 parked .. 1 top) follows the car's velocity.
+const float kChaseSpeedTau = 0.20f;
 const float kMousePitch = 0.0026f;
 // The gamepad's right stick turns the TPP camera: radians per frame at full deflection, and the landing the gamepad
 // needs before a resting stick stops the turn.
@@ -244,9 +246,8 @@ float sDistance = kCameraDistance;
 // In a vehicle the same distance is multiplied: a car is a cell long and the on-foot framing (0.63) puts the camera
 // inside the boot. The chase view sits well back — 2.5x — so the whole car is in frame.
 float sDistanceScale = 1.0f;
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the chasing car's speed (0 parked .. 1 top) and heading, for the camera extras
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the chasing car's speed (0 parked .. 1 top), for the camera extras
 float sChaseSpeed;
-float sChaseHeading;
 bool sTppOn;
 // Turn 486: the top-down (2D) view is drawn by the same 3D pipeline as the 3D view in both back-ends (sTopDown3D) —
 // the world pass from the game's own top-down camera (CurrentTopDownPose) with the game's sprites as billboards
@@ -319,6 +320,14 @@ int sSwoopDir;
 const float kVeilAfterSeconds = 0.45f;
 const float kVeilBeforeSpan = 0.30f;
 float sVeilAfter;
+// Where in the swoop the picture changes from the game's sprites to the 3D models (ViewTransitionModelBlend), and
+// how much of the swoop on either side of it the screen's defocus (ViewTransitionBlur) takes to come in and go.
+// The billboard cards lie flat in the map plane while the camera looks down (models_sprite.vert.glsl) and stand up
+// as it tilts — the sprite picture stops matching the 2D frame at this point of the dive, so the models take over
+// there instead of the two being cross-faded (a body was drawn twice, a sprite card and a model in the same place).
+// Turn 513: the cut is hidden by the blur, not by a fade.
+const float kModelSwapSwoop = 0.33f;
+const float kBlurSpan = 0.25f;
 // Set by the V key: the camera takes the player's own facing the moment the view changes, instead of the angle it
 // was left at by an earlier turn of the mouse or by the chase of a car he no longer drives.
 bool sSnapYaw;
@@ -2254,9 +2263,9 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
 }
 
 // The camera: behind and above the character, turned by the mouse, with the same yaw as the character's facing.
-// The V key's move between the views: the camera starts where the top-down picture is — straight above the
-// character, north up, far enough to show the same stretch of street — and dives down to his back, and back up
-// again, so the two pictures meet in one move instead of a cut.
+// The V key's move between the views: the camera starts where the top-down view is — the game's own 2D camera
+// pose (its place, height and lens, north up) — and dives down to the character's back, and back up again, so the
+// two pictures meet in one move instead of a cut.
 // Blends the camera BuildCamera built towards the top-down pose by t (0: the top-down one, 1: unchanged).
 void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float t, const TopDownPose& top)
 {
@@ -2264,14 +2273,16 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     // puts down its speed without the little jolt the two ends of a shorter curve had.
     const float s0 = t * t * (3.0f - 2.0f * t);
     const float e = s0 * s0 * (3.0f - 2.0f * s0) * 0.5f + s0 * 0.5f;
+    const PortPass3D::Vec3 targetEye = pCamera->mEye;
+    const PortPass3D::Vec3 targetFwd = pCamera->mFwd;
     const float fwdZ = pCamera->mFwd.mZ > 1.0f ? 1.0f : (pCamera->mFwd.mZ < -1.0f ? -1.0f : pCamera->mFwd.mZ);
     const float yaw = atan2f(pCamera->mFwd.mX, pCamera->mFwd.mY);
     const float pitch = asinf(fwdZ);
     // Blended as a swing round the character (yaw, pitch, distance) instead of a straight line between the two eye
     // points: the camera keeps the same distance it will end at all the way down and never bulges out past both.
-    const float dx = pCamera->mEye.mX - focus.mX;
-    const float dy = pCamera->mEye.mY - focus.mY;
-    const float dz = pCamera->mEye.mZ - focus.mZ;
+    const float dx = targetEye.mX - focus.mX;
+    const float dy = targetEye.mY - focus.mY;
+    const float dz = targetEye.mZ - focus.mZ;
     const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
     // The swing runs with the rest of the move, on the same eased clock: the camera turns while it rises or dives,
     // so the turn reads as one continuous orbit instead of a spin followed by a zoom. It leaves the top-down pose
@@ -2288,17 +2299,51 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     }
     const float y = kTopDownYaw + yawDelta * e;
     const float p = kTopDownPitch + (pitch - kTopDownPitch) * e;
-    // The top-down end is the game's own camera (CurrentTopDownPose): its height above the character and its lens,
-    // so the dive starts at the very picture the 2D view left (turn 294).
+    // The top-down end is the game's own 2D camera (CurrentTopDownPose and gViewCamera->mCurPos): its height, its
+    // lens and its place. The place is not the character: in the top-down view the camera leads a car, lags a
+    // runner and stops at the map's edge, so the character sits off centre there — the more the faster he moves.
+    // Diving straight above him snapped the whole picture sideways by that offset on the first 3D frame, and the
+    // climb back landed over him while the top-down frame that follows is drawn from the game's own camera. The
+    // pivot therefore starts on the 2D camera's ground point (straight under its eye) and glides to the character's
+    // 3D focus, so the dive leaves the top-down picture where it was and the climb ends on the place the next
+    // top-down frame is drawn from.
+    PortPass3D::Vec3 topPivot = focus;
+    if (gViewCamera)
+    {
+        topPivot.mX = gViewCamera->mCurPos.mX.ToFloat();
+        topPivot.mY = gViewCamera->mCurPos.mY.ToFloat();
+    }
+    const PortPass3D::Vec3 pivot = {topPivot.mX + (focus.mX - topPivot.mX) * e,
+                                    topPivot.mY + (focus.mY - topPivot.mY) * e, focus.mZ};
     const float topDistance = top.mHeight - focus.mZ > 0.5f ? top.mHeight - focus.mZ : 0.5f;
     const float d = topDistance + (distance - topDistance) * e;
     const PortPass3D::Vec3 f = CameraForward(y, p);
-    pCamera->mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
+    pCamera->mEye = {pivot.mX - f.mX * d, pivot.mY - f.mY * d, pivot.mZ - f.mZ * d};
+    // The 3D camera BuildCamera built may sit a little off the plain orbit (its eye height is eased and lifted over
+    // the ground behind it): carry that difference in from zero, so the dive lands on the very camera the 3D view
+    // keeps using on the next frame.
+    const float endResidualX = targetEye.mX - (focus.mX - targetFwd.mX * distance);
+    const float endResidualY = targetEye.mY - (focus.mY - targetFwd.mY * distance);
+    const float endResidualZ = targetEye.mZ - (focus.mZ - targetFwd.mZ * distance);
+    pCamera->mEye.mX += endResidualX * e;
+    pCamera->mEye.mY += endResidualY * e;
+    pCamera->mEye.mZ += endResidualZ * e;
     BuildCameraBasis(y, p, pCamera);
     const float baseTan = tanf(kFieldOfView * 0.5f);
     pCamera->mTanHalfFov = top.mTanHalfFov + (baseTan - top.mTanHalfFov) * e;
-    // A little widening of the view mid-dive, which reads as the street opening up under the camera.
-    pCamera->mTanHalfFov *= 1.0f + 0.10f * sinf(3.14159265f * t);
+    // A little widening of the view mid-dive, which reads as the street opening up under the camera. Squared so the
+    // zoom starts and stops at rest like the rest of the move (a plain sine jumped the lens off the 2D picture's
+    // zoom on the first frame and stopped it just as abruptly on the last).
+    const float pulse = sinf(3.14159265f * t);
+    pCamera->mTanHalfFov *= 1.0f + 0.10f * pulse * pulse;
+    // The lens' aspect starts at the top-down picture's (the game's view fills the screen with the widescreen
+    // projection, the screen's width over its height) and blends to the 3D camera's own; on 16:9 they agree.
+    if (gViewCamera && gViewCamera->mScreenPxWidth > 0 && gViewCamera->mScreenPxHeight > 0)
+    {
+        const float topAspect = static_cast<float>(gViewCamera->mScreenPxWidth) /
+                                static_cast<float>(gViewCamera->mScreenPxHeight);
+        pCamera->mAspect = topAspect + (pCamera->mAspect - topAspect) * e;
+    }
 }
 
 // The shortest way from one yaw to another, both in radians.
@@ -2504,6 +2549,26 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         eyeZ = floorZ;
     }
     pCamera->mEye = {eyeX, eyeY, eyeZ};
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car LOOK AHEAD tilts the view ahead along the view direction
+    // with speed. The eye and the boom stay on the car's own centre (where the orbit, the wall clearance and the
+    // ramp fit are measured from); only the aim point slides forward, so the frame shows more of the road ahead and
+    // the car sits lower in it. Shifting the focus (the boom's pivot) instead made the camera orbit a point in front
+    // of the car whenever it drove.
+    if (sChasing && !sApiCamera)
+    {
+        const float lead = PortCameraExtras::LookAheadLead(sChaseSpeed);
+        if (lead > 0.0f)
+        {
+            const float aimX = focus.mX + sinf(yawUsed) * lead - pCamera->mEye.mX;
+            const float aimY = focus.mY + cosf(yawUsed) * lead - pCamera->mEye.mY;
+            const float aimZ = focus.mZ - pCamera->mEye.mZ;
+            const float aimLen = sqrtf(aimX * aimX + aimY * aimY + aimZ * aimZ);
+            if (aimLen > 1e-4f)
+            {
+                BuildCameraBasis(atan2f(aimX, aimY), asinf(ClampTo(aimZ / aimLen, -1.0f, 1.0f)), pCamera);
+            }
+        }
+    }
     pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f);
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
@@ -4754,20 +4819,36 @@ float ViewTransitionVeil()
     return sVeilAfter > before ? sVeilAfter : before;
 }
 
-// The 2D <-> 3D view change's sprite -> model dissolve, 0 the game's sprites .. 1 the 3D models. The top-down end
-// of the swoop is the 2D picture (the sprites as billboards from the game's own top-down pose), so a body starts
-// as its game sprite, dissolves into its 3D model as the camera dives, and on the climb back dissolves into its
-// sprite again before the 2D frame takes over — the swap of sprites and models is a fade, not a cut.
+// The 2D <-> 3D view change's sprite -> model switch, 0 the game's sprites .. 1 the 3D models. The top-down end of
+// the swoop is the 2D picture (the sprites as billboards from the game's own top-down pose), so a body starts as
+// its game sprite and swaps to its 3D model once the camera has tilted enough for the flat cards to stop matching
+// the top-down frame (kModelSwapSwoop). A cut, not a fade: the cross-fade drew every body twice, a sprite card and
+// a model in the same place, and read as a ghost. The screen's defocus (ViewTransitionBlur) covers the cut.
 float ViewTransitionModelBlend()
 {
-    // REG2_3D_MODELBLEND=<0..1>: measurement override — holds the dissolve at that point for a still (0 sprites,
+    // REG2_3D_MODELBLEND=<0..1>: the old dissolve kept as a still tool — holds the blend at that point (0 sprites,
     // 1 models) instead of following the swoop.
     if (const char* pBlend = getenv("REG2_3D_MODELBLEND"))
     {
         const float v = static_cast<float>(atof(pBlend));
         return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
     }
-    float k = (sSwoop - 0.12f) / 0.60f;
+    return sSwoop >= kModelSwapSwoop ? 1.0f : 0.0f;
+}
+
+// The view change's screen defocus, 0 off .. 1 the radius the renderer draws (gl_renderer.cpp): a bell over the
+// swoop centred on the sprite -> model cut, so the blur is at its widest on the very frame the picture changes and
+// the camera's tilt keeps the eye busy. Both directions use the same bell (on the climb the models swap back to
+// sprites at the same place in the swoop).
+float ViewTransitionBlur()
+{
+    // REG2_3D_BLUR=<0..1>: measurement override — holds the defocus at that strength for a still.
+    if (const char* pBlur = getenv("REG2_3D_BLUR"))
+    {
+        const float v = static_cast<float>(atof(pBlur));
+        return v <= 0.0f ? 0.0f : (v >= 1.0f ? 1.0f : v);
+    }
+    float k = 1.0f - fabsf(sSwoop - kModelSwapSwoop) / kBlurSpan;
     k = k < 0.0f ? 0.0f : (k > 1.0f ? 1.0f : k);
     return k * k * (3.0f - 2.0f * k);
 }
@@ -5632,11 +5713,11 @@ bool HideSprite(void* pSprite)
             }
         }
     }
-    // The view change's dissolve (ViewTransitionModelBlend): mid-swoop a body is its game sprite card fading out
-    // under its 3D model fading in. 1 on an ordinary frame, where only the model (or only the sprite) is drawn; a
-    // body without sprite art of its own has no card to dissolve into, so its model stays fully there. In the
-    // top-down 3D view the sprite is the picture and the model is only its shadow caster: no switch, the card stays
-    // at full strength and the model is not faded.
+    // The view change's sprite/model switch (ViewTransitionModelBlend): 0 the game's sprite card, 1 its 3D model —
+    // the cut at kModelSwapSwoop, under the screen's defocus, not a fade (REG2_3D_MODELBLEND still dissolves for a
+    // still). A body without sprite art of its own has no card to switch from, so its model stays fully there. In
+    // the top-down 3D view the sprite is the picture and the model is only its shadow caster: no switch, the card
+    // stays at full strength and the model is not faded.
     const float modelBlend =
         shadowModel ? 1.0f : ((pSpriteTexture && p->mpVisualShape) ? ViewTransitionModelBlend() : 1.0f);
 
@@ -7702,11 +7783,11 @@ void PresentTpp()
             sVeilAfter = 0.0f;
         }
     }
-    // REG2_3D_VEILDBG=1: the veil of every frame, so the burst's timing can be read from the log.
+    // REG2_3D_VEILDBG=1: the veil and the defocus of every frame, so the burst's timing can be read from the log.
     if (getenv("REG2_3D_VEILDBG"))
     {
-        LogLine("[veildbg] f %d tpp %d swoop %.4f dir %d veil %.4f\n", sFrameCounter, sView3DOn == 1 ? 1 : 0,
-                sSwoop, sSwoopDir, ViewTransitionVeil());
+        LogLine("[veildbg] f %d tpp %d swoop %.4f dir %d veil %.4f blur %.4f\n", sFrameCounter,
+                sView3DOn == 1 ? 1 : 0, sSwoop, sSwoopDir, ViewTransitionVeil(), ViewTransitionBlur());
     }
     // REG2_3D_INPUTDBG: what the game sees of the keys, which is where "A steers right" has to be settled.
     if (getenv("REG2_3D_INPUTDBG") && gGame_0x40 && gGame_0x40->mDrawPlayer)
@@ -8011,9 +8092,6 @@ void PresentTpp()
     // one. The heading comes from the car sprite's own angle, the same number the model is drawn with, so the view is
     // behind the car's nose whatever it is doing — reversing included.
     sChasing = false;
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed or heading for the camera extras
-    sChaseSpeed = 0.0f;
-    sChaseHeading = 0.0f;
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
     sDistanceScale = sInTank ? 3.0f : (pPed && pPed->get_car() ? 2.5f : 1.0f);
     // REG2_3D_DISTSCALE: a scripted run picks the boom length straight away, so the vehicle-length boom can be
@@ -8028,26 +8106,20 @@ void PresentTpp()
         {
             sChasing = true;
             const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
-            // How fast the car is going, from the sprite moving: the orbit the mouse left is allowed while parked and
-            // swings back behind the car once it is actually driving.
-            static float sLastCarX, sLastCarY;
-            static bool sHaveLast;
-            const float carX = ToF(pCarChase->mCarSprite->mXy.x);
-            const float carY = ToF(pCarChase->mCarSprite->mXy.y);
-            float speed = 0.0f;
-            if (sHaveLast)
+            // How fast the car is going: the game's own velocity against the car's top speed. Measuring the sprite's
+            // frame to frame move instead made the camera extras follow the frame time rather than the car: the
+            // look-ahead aim (and the boom at speed) jumped back and forth every frame the frame time changed.
+            float targetSpeed = 0.0f;
+            if (const Fix16 maxSpeed = pCarChase->GetMaxSpeed(); maxSpeed.mValue > 0)
             {
-                const float dx = carX - sLastCarX, dy = carY - sLastCarY;
-                speed = sqrtf(dx * dx + dy * dy) * 9.0f;
-                speed = speed > 1.0f ? 1.0f : speed;
+                const float share = pCarChase->GetVelocity().ToFloat() / maxSpeed.ToFloat();
+                targetSpeed = share < 0.0f ? 0.0f : (share > 1.0f ? 1.0f : share);
             }
-            sLastCarX = carX;
-            sLastCarY = carY;
-            sHaveLast = true;
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): DISTANCE AT SPEED and LOOK AHEAD read the car's speed and heading
-            sChaseSpeed = speed;
-            sChaseHeading = heading;
-            sOrbit *= 1.0f - (0.004f + 0.030f * speed);
+            const float speedK = 1.0f - expf(-sWalkDt / kChaseSpeedTau);
+            sChaseSpeed += (targetSpeed - sChaseSpeed) * speedK;
+            // The orbit the mouse left is allowed while parked and swings back behind the car once it is actually
+            // driving (the same 30 Hz rate at any frame rate).
+            sOrbit *= expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt);
             if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
             {
                 sOrbit = 0.0f;
@@ -8062,11 +8134,18 @@ void PresentTpp()
             {
                 diff += 6.28318531f;
             }
-            sYaw += diff * kChaseFollow;
+            sYaw += diff * (1.0f - expf(-sWalkDt / kChaseFollowTau));
+        }
+        else
+        {
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no speed for the camera extras in the top-down view
+            sChaseSpeed = 0.0f;
         }
     }
     else
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed for the camera extras
+        sChaseSpeed = 0.0f;
         // Out of the car the view is the player's own while he stands: the mouse turns it all the way round him and
         // — because the 3D aim only turns the body while he is attacking (twin_stick.cpp, Aim) — the body keeps its
         // facing, so the character can be looked at from the front. The moment he walks the view swings back behind
@@ -8214,11 +8293,6 @@ void PresentTpp()
             focus.mZ = z + 0.5f;
         }
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car with LOOK AHEAD the view's focus moves ahead of the car
-    if (sChasing)
-    {
-        PortCameraExtras::LookAhead(&focus.mX, &focus.mY, sChaseHeading, sChaseSpeed);
-    }
     sFocus[0] = focus.mX;
     sFocus[1] = focus.mY;
     sFocus[2] = focus.mZ;
@@ -8258,7 +8332,10 @@ void PresentTpp()
             camera.mValid = true;
         }
     }
-    if (sSwoop < 1.0f)
+    // Only while the view really is the 3D one: the top-down frame after a finished climb keeps sSwoop at 0, and
+    // the top-down camera pose above is the one that frame wants (the dive's own t = 0 pose is the same pose, but
+    // the top-down 3D view has its own eye, lens and aspect set above).
+    if (sSwoop < 1.0f && sTppOn)
     {
         SwoopCamera(focus, &camera, sSwoop, CurrentTopDownPose());
     }

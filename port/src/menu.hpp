@@ -85,6 +85,9 @@ void ShowMap();
 // position, at that scale; its width on the screen. Needs the frontend's style.
 // reG2-3D (docs-3d/UPSTREAM-3D.md): selected pause tabs use the normal menu's selected-text colour.
 f32 ScreenText(const wchar_t* pEnglish, f32 x, f32 y, f32 scale, bool small, bool draw = true, bool selected = false);
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the same for a text already in the player's language (the GAMEPAD
+// LAYOUT page's labels assembled from two translated names).
+f32 ScreenRawText(const wchar_t* pText, f32 x, f32 y, f32 scale, bool small, bool draw = true);
 // After Open in game: MISSION TRANSCRIPT under STATISTICS, a page with briefs of that height (0: NO MESSAGES YET).
 void OfferTranscript(f32 height);
 // On that page: true; either way the layout's top of the briefs and the height they may take.
@@ -133,6 +136,9 @@ Result ClickPauseTab(f32 scale, f32 left, f32 top, f32 x, f32 y);
 Result HoverPauseTab(f32 scale, f32 left, f32 top);
 
 const wchar_t* Title();
+
+// reG2-3D: the page covers the frontend's logo pad (the pages that have no room for the logo).
+bool LogoHidden();
 
 // The 640x480 layout at that scale and screen position, on a black panel sized to the page if asked.
 // Needs the frontend's style.

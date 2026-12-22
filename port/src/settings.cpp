@@ -81,23 +81,24 @@ const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
 #if defined(__EMSCRIPTEN__)
 // reG2-3D: the DISPLAY page's SCREEN and HUD groups, also on the web
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
-                               // reG2-3D (docs-3d/STATUS-3D.md, turn 542): FONTS in the HUD group, after HUD STYLE
+                               // reG2-3D (docs-3d/STATUS-3D.md, turn 541): FONTS in the HUD group, after HUD STYLE
                                kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 542).
+                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
                                kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 542).
+                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 541).
                                kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
-const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kFireEffects, kGunEffects,
+// reG2-3D: MOTION BLUR after BLOOM (the camera movement blurs the picture)
+const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kMotionBlur, kFireEffects, kGunEffects,
                                kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #else
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
@@ -110,13 +111,13 @@ const Id kEffectsSettings[] = {kExplosionGroup, kScorchMarks, kDebris, kBlastClo
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumEffectsSettings = sizeof(kEffectsSettings) / sizeof(kEffectsSettings[0]);
 // reG2-3D: the GAME page's WORLD subpage: TIME OF DAY (its mode, cycle length, start time and clock) and WEATHER
-// (fog from the game's cloud sprites, port/src/weather.cpp)
+// (the weather simulation on or off: sun, clouds, rain, storms, fog — port/src/weather.cpp)
 const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)
                              // reG2-3D: the cycle settings need SDL; 3D VIEW lives on the CAMERA page
                              kDayLength, kStartTime, kClock,
 #endif
-                             kWeatherGroup, kWeather, kWeatherMode, kFogStrength};
+                             kWeatherGroup, kWeather};
 const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0]);
 // reG2-3D: the CAMERA page: VIEW (3D VIEW, CHASE CAMERA), CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA) and 3D CAMERA
 // (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD)
@@ -157,7 +158,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
                                        L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-                                       L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH",
+                                       L"WEATHER",
                                        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
                                        L"MOUSE AIM",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
@@ -170,7 +171,11 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL (compat/src/pad.cpp)
                                        L"ANALOGUE FEEL", L"STEER DEAD ZONE", L"STEER CURVE", L"PEDAL CURVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp)
-                                       L"PUNCH"};
+                                       L"PUNCH",
+                                       // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+                                       L"MOTION BLUR",
+                                       // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp)
+                                       L"PAD PICTURE"};
 // reG2-3D: the group titles in the order of the group ids above; TIME became the TIME OF DAY group's title (the row
 // TIME OF DAY is the lighting mode), GORE is BLOOD & GORE with the merged BLOOD option
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): RADIO is the SOUND page's group of the RADIO DIAL and MIXTAPE
@@ -203,9 +208,6 @@ const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): FOOTPRINTS' modes
 const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's modes and FOG STRENGTH's steps
-const wchar_t* const kWeatherModes[] = {L"ALWAYS", L"RANDOM", L"NIGHT"};
-const wchar_t* const kFogStrengths[] = {L"LIGHT", L"MEDIUM", L"THICK"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amounts and BLAST CLOUD styles
 const wchar_t* const kDebrisAmounts[] = {L"OFF", L"FEW", L"MANY"};
 const wchar_t* const kBlastCloudStyles[] = {L"OFF", L"COLUMN", L"MUSHROOM", L"PLUME", L"RANDOM"};
@@ -215,6 +217,8 @@ const wchar_t* const kMixtapeOrders[] = {L"ALBUMS", L"SHUFFLE"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL's presets (the rat port's SMOOTH / SNAPPY / HEAVY numbers,
 // our own ORIGINAL for what the port did before) and the steps the numbers go in
 const wchar_t* const kAnalogFeels[] = {L"ORIGINAL", L"SMOOTH", L"SNAPPY", L"HEAVY", L"CUSTOM"};
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: AUTO draws the pad at hand (compat/src/pad.cpp port_PadKind)
+const wchar_t* const kPadPictures[] = {L"AUTO", L"XBOX", L"PLAYSTATION", L"NINTENDO"};
 const s32 kFeelDead[] = {25, 10, 8, 12};    // the steering's dead zone, percent of the stick's travel
 const s32 kFeelCurve[] = {10, 16, 12, 20};  // the steering's curve, tenths
 const s32 kSteerDeads[] = {4, 6, 8, 10, 12, 14, 16, 18, 20, 25}; // 25 % is ORIGINAL's (the port's old 8192 of 32767)
@@ -343,35 +347,14 @@ const Translation kTranslations[] = {
       L"IM AUTO SCHAUT DIE 3D-ANSICHT MIT DEM TEMPO VORAUS",
       L"IN AUTO LA VISTA 3D GUARDA AVANTI ALL'AUTO QUANDO VA PIÙ VELOCE",
       L"EN COCHE LA VISTA 3D MIRA DELANTE DEL COCHE CUANDO ACELERA"}},
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's texts
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's text (the whole simulation on or off)
     {L"WEATHER", NULL, "r2_373", {L"MÉTÉO", L"WETTER", L"METEO", L"TIEMPO"}},
-    {L"WEATHER MODE", NULL, "r2_374", {L"MODE MÉTÉO", L"WETTERMODUS", L"MODO METEO", L"MODO DEL TIEMPO"}},
-    {L"FOG STRENGTH", NULL, "r2_375", {L"ÉPAISSEUR DU BROUILLARD", L"NEBELSTÄRKE", L"INTENSITÀ DELLA NEBBIA", L"INTENSIDAD DE LA NIEBLA"}},
-    {L"ALWAYS", NULL, "r2_376", {L"TOUJOURS", L"IMMER", L"SEMPRE", L"SIEMPRE"}},
-    {L"RANDOM", NULL, "r2_377", {L"ALÉATOIRE", L"ZUFÄLLIG", L"CASUALE", L"ALEATORIO"}},
-    {L"NIGHT", NULL, "r2_378", {L"NUIT", L"NACHT", L"NOTTE", L"NOCHE"}},
-    {L"LIGHT", NULL, "r2_379", {L"LÉGER", L"LEICHT", L"LEGGERA", L"LIGERA"}},
-    {L"MEDIUM", NULL, "r2_380", {L"MOYEN", L"MITTEL", L"MEDIA", L"MEDIA"}},
-    {L"THICK", NULL, "r2_381", {L"ÉPAIS", L"DICK", L"FITTA", L"ESPESA"}},
-    {L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS", NULL, "r2_382",
-     {L"BROUILLARD FAIT DES NUAGES DU JEU, DANS LES DEUX VUES", L"NEBEL AUS DEN WOLKENSPRITES DES SPIELS, IN BEIDEN ANSICHTEN",
-      L"NEBBIA FATTA CON LE NUVOLE DEL GIOCO, IN ENTRAMBE LE VISTE", L"NIEBLA HECHA DE LAS NUBES DEL JUEGO, EN AMBAS VISTAS"}},
-    {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH", NULL, "r2_383",
-     {L"BROUILLARD EN PERMANENCE, AUTOUR DE L'ÉPAISSEUR CHOISIE", L"IMMER NEBEL, SCHWANKEND UM DIE NEBELSTÄRKE",
-      L"NEBBIA SEMPRE, INTORNO ALL'INTENSITÀ SCELTA", L"NIEBLA SIEMPRE, ALREDEDOR DE LA INTENSIDAD"}},
-    {L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN", NULL, "r2_384",
-     {L"LE BROUILLARD SE FORME ET SE LÈVE SEUL, SURTOUT LA NUIT, PARFOIS UNE BANDE ARRIVE",
-      L"NEBEL BILDET UND LICHTET SICH VON SELBST, MEIST NACHTS, MANCHMAL ZIEHT EINE BANK AUF",
-      L"LA NEBBIA SI FORMA E SI ALZA DA SOLA, SOPRATTUTTO DI NOTTE, A VOLTE ARRIVA UNA BANCA",
-      L"LA NIEBLA SE FORMA Y SE LEVANTA SOLA, SOBRE TODO DE NOCHE, A VECES LLEGA UNA BANCA"}},
-    {L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY", NULL, "r2_385",
-     {L"BROUILLARD LA NUIT ET À L'AUBE, DÉGAGÉ LE JOUR", L"NEBEL NACHTS UND IM SONNENAUFGANG, KLAR AM TAG",
-      L"NEBBIA DI NOTTE E ALL'ALBA, SERENO DI GIORNO", L"NIEBLA DE NOCHE Y AL AMANECER, DESPEJADO DE DÍA"}},
-    {L"THIN HAZE", NULL, "r2_386", {L"BRUME LÉGÈRE", L"DÜNSTER DUNST", L"FOSCHIA LEGGERA", L"NEBLINA LIGERA"}},
-    {L"A CLEAR FOG", NULL, "r2_387", {L"UN BROUILLARD NET", L"EIN KLARER NEBEL", L"UNA NEBBIA CHIARA", L"UNA NIEBLA CLARA"}},
-    {L"THICK FOG, THE STREETS FADE", NULL, "r2_388",
-     {L"BROUILLARD ÉPAIS, LES RUES S'EFFACENT", L"DICHTER NEBEL, DIE STRASSEN VERSCHWIMMEN",
-      L"NEBBIA FITTA, LE STRADE SVANISCONO", L"NIEBLA ESPESA, LAS CALLES SE DIFUMINAN"}},
+    {L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY", NULL,
+     "r2_382",
+     {L"LA MÉTÉO ÉVOLUE D'ELLE-MÊME : SOLEIL, NUAGES, PLUIE, ORAGES ET BROUILLARD CHANGENT EN DOUCEUR AU FIL DE LA JOURNÉE",
+      L"DAS WETTER LÄUFT VON SELBST: SONNE, WOLKEN, REGEN, GEWITTER UND NEBEL WECHSELN SANFT IM TAGESVERLAUF",
+      L"IL METEO CAMBIA DA SOLO: SOLE, NUVOLE, PIOGGIA, TEMPORALI E NEBBIA SI ALTERNANO DOLCEMENTE NELLA GIORNATA",
+      L"EL TIEMPO EVOLUCIONA SOLO: SOL, NUBES, LLUVIA, TORMENTAS Y NIEBLA CAMBIAN SUAVEMENTE A LO LARGO DEL DÍA"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -940,6 +923,40 @@ const Translation kTranslations[] = {
       L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
       L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
       L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
+    // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+    {L"MOTION BLUR", NULL, "r2_475", {L"FLOU DE MOUVEMENT", L"BEWEGUNGSUNSCHÄRFE", L"SFOCATURA DI MOVIMENTO", L"DESENFOQUE DE MOVIMIENTO"}},
+    {L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES", NULL, "r2_476",
+     {L"LA VUE 3D S'ÉTIRE QUAND LA CAMÉRA BOUGE", L"DIE 3D-ANSICHT ZIEHT STREIFEN, WENN DIE KAMERA SICH BEWEGT",
+      L"LA VISTA 3D SI ALLUNGA QUANDO LA TELECAMERA SI MUOVE", L"LA VISTA 3D SE ALARGA CUANDO LA CÁMARA SE MUEVE"}},
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE and the GAMEPAD LAYOUT page (port/src/pad_layout.cpp)
+    {L"PAD PICTURE", NULL, "r2_477", {L"IMAGE MANETTE", L"PAD-BILD", L"IMMAGINE MANDO", L"IMAGEN DEL MANDO"}},
+    {L"XBOX", NULL, "r2_478", {L"XBOX", L"XBOX", L"XBOX", L"XBOX"}},
+    {L"PLAYSTATION", NULL, "r2_479", {L"PLAYSTATION", L"PLAYSTATION", L"PLAYSTATION", L"PLAYSTATION"}},
+    {L"NINTENDO", NULL, "r2_480", {L"NINTENDO", L"NINTENDO", L"NINTENDO", L"NINTENDO"}},
+    {L"AUTO DRAWS THE PAD YOU PLAY WITH; THE BUTTON SYMBOLS IN THE MENUS FOLLOW IT TOO", NULL, "r2_481",
+     {L"AUTO DESSINE LA MANETTE AVEC LAQUELLE VOUS JOUEZ ; LES SYMBOLES DES BOUTONS DANS LES MENUS LA SUIVENT AUSSI",
+      L"AUTO ZEICHNET DEN PAD, MIT DEM SIE SPIELEN; DIE KNOPFSYMBOLE IN DEN MENÜS FOLGEN IHM AUCH",
+      L"AUTO DISEGNA IL MANDO CON CUI GIOCHI; ANCHE I SIMBOLI DEI BOTTONI NEI MENU LO SEGUONO",
+      L"AUTO DIBUJA EL MANDO CON EL QUE JUEGAS; LOS SÍMBOLOS DE LOS BOTONES EN LOS MENÚS TAMBIÉN LO SIGUEN"}},
+    {L"GAMEPAD LAYOUT", NULL, "r2_482", {L"DISPOSITION MANETTE", L"PAD-BELEGUNG", L"DISPOSIZIONE MANDO", L"DISPOSICIÓN DEL MANDO"}},
+    {L"ON FOOT", NULL, "r2_483", {L"À PIED", L"ZU FUSS", L"A PIEDI", L"A PIE"}},
+    {L"IN A CAR", NULL, "r2_484", {L"EN VOITURE", L"IM AUTO", L"IN AUTO", L"EN COCHE"}},
+    {L"GAS", NULL, "r2_485", {L"ACCÉLÉRATEUR", L"GAS", L"ACCELERATORE", L"ACELERADOR"}},
+    {L"BRAKE", NULL, "r2_486", {L"FREIN", L"BREMSE", L"FRENO", L"FRENO"}},
+    {L"HANDBRAKE", NULL, "r2_487", {L"FREIN À MAIN", L"HANDBREMSE", L"FRENO A MANO", L"FRENO DE MANO"}},
+    {L"JUMP", NULL, "r2_488", {L"SAUT", L"SPRUNG", L"SALTO", L"SALTO"}},
+    {L"TAUNT", NULL, "r2_489", {L"NARGUER", L"SPOTT", L"PROVOCA", L"BURLA"}},
+    {L"HORN", NULL, "r2_490", {L"KLAXON", L"HUPE", L"CLACSON", L"CLÁXON"}},
+    {L"LOOK FURTHER", NULL, "r2_491", {L"VOIR PLUS LOIN", L"WEITER SCHAUEN", L"GUARDA PIÙ LONTANO", L"MIRAR MÁS LEJOS"}},
+    {L"STEER", NULL, "r2_492", {L"DIRECTION", L"LENKEN", L"STERZA", L"GIRAR"}},
+    {L"MOVE", NULL, "r2_493", {L"DÉPLACEMENT", L"BEWEGEN", L"MOVIMENTO", L"MOVER"}},
+    {L"AIM", NULL, "r2_494", {L"VISER", L"ZIELEN", L"MIRA", L"APUNTAR"}},
+    {L"MENU", NULL, "r2_495", {L"MENU", L"MENÜ", L"MENU", L"MENÚ"}},
+    {L"LOOK", NULL, "r2_496", {L"REGARD", L"BLICK", L"GUARDA", L"MIRAR"}},
+    {L"PREV", NULL, "r2_497", {L"PRÉC", L"ZUR", L"PREC", L"ANT"}},
+    {L"NEXT", NULL, "r2_498", {L"SUIV", L"NÄCH", L"SUCC", L"SIG"}},
+    {L"WHEEL", NULL, "r2_499", {L"ROUE", L"RAD", L"RUOTA", L"RUEDA"}},
+    {L"EXIT", NULL, "r2_500", {L"SORTIR", L"AUSSTEIGEN", L"ESCI", L"SALIR"}},
     // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
     {L"FONTS", NULL, "r2_501", {L"POLICES", L"SCHRIFTEN", L"CARATTERI", L"FUENTES"}},
     {L"ALL TEXT FROM THE GAME'S FONTS REBUILT AS SMOOTH OUTLINES, SHARP AT ANY SCREEN SIZE", NULL, "r2_502",
@@ -1173,10 +1190,6 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
             return "port_weather";
-        case kWeatherMode:
-            return "port_weather_mode";
-        case kFogStrength:
-            return "port_fog_strength";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kScorchMarks:
             return "port_scorch_marks";
@@ -1214,6 +1227,12 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp reads the switch too)
         case kPunch:
             return "port_punch";
+        // reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp reads the switch too)
+        case kMotionBlur:
+            return "port_motion_blur";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (port/src/pad_layout.cpp reads it)
+        case kPadPicture:
+            return "port_pad_picture";
         default:
             return "car_headlights";
     }
@@ -1281,15 +1300,6 @@ s32 ScreenDefault(Id id)
     {
         return 100;
     }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: by itself when on, MEDIUM fog
-    if (id == kWeatherMode)
-    {
-        return 1;
-    }
-    if (id == kFogStrength)
-    {
-        return 1;
-    }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: scorch marks on, FEW pieces, the MUSHROOM cloud
     if (id == kScorchMarks || id == kDebris)
     {
@@ -1350,8 +1360,9 @@ s32 Screen(Id id)
 #if defined(__EMSCRIPTEN__)
     // The page's ?nofx (web/site/app.js): the ENHANCED rendering passes off for this session, to compare frame rates.
     static const bool sNoFx = getenv("GTA2_NOFX") != NULL;
+    // reG2-3D: MOTION BLUR off with ?nofx too
     if (sNoFx && (id == kPerPixelLighting || id == kShadows || id == kAmbientOcclusion || id == kFireEffects || id == kGunEffects ||
-                  id == kBloom || id == kAntiAliasing))
+                  id == kBloom || id == kAntiAliasing || id == kMotionBlur))
     {
         return 0;
     }
@@ -1572,7 +1583,8 @@ const PresetValue kPresetValues[] = {{kTrueColour, {0, 1}},   {kBloom, {0, 2}}, 
                                      {kTextureFilter, {0, 2}}, {kAntiAliasing, {0, kEnhancedMsaa}}, {kShadows, {0, 1}},
                                      {kHeadlights, {0, 1}},    {kLightEffects, {0, 1}}, {kAmbientOcclusion, {0, 1}},
                                      // reG2-3D: BLOOD merged (CLASSIC ORIGINAL, ENHANCED FULL)
-                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}};
+                                     // reG2-3D: MOTION BLUR off in CLASSIC (the original had none), on in ENHANCED
+                                     {kFireEffects, {0, 1}}, {kGunEffects, {0, 1}}, {kBlood, {1, 2}}, {kMotionBlur, {0, 1}}};
 const s32 kNumPresetValues = sizeof(kPresetValues) / sizeof(kPresetValues[0]);
 
 // As the menu shows them: anti-aliasing at what the renderer can do, the others as their lines read them.
@@ -1604,8 +1616,9 @@ bool OtherPresetValuesEnhanced()
 {
     for (s32 i = 0; i < kNumPresetValues; i++)
     {
-        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other additions
-        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
+        // reG2-3D: BLOOD (merged) and MODERN LIGHTING (merged with PIXEL LIGHTING) are left out like the other
+        // additions; MOTION BLUR too (never saved in older setups, so it says nothing about the preset)
+        if (kPresetValues[i].mId != kAmbientOcclusion && kPresetValues[i].mId != kFireEffects && kPresetValues[i].mId != kGunEffects && kPresetValues[i].mId != kBlood && kPresetValues[i].mId != kBloom && kPresetValues[i].mId != kAntiAliasing && kPresetValues[i].mId != kShaders3D && kPresetValues[i].mId != kMotionBlur && PresetSetting(kPresetValues[i].mId) != PresetTarget(kPresetValues[i], kEnhanced))
         {
             return false;
         }
@@ -2169,16 +2182,6 @@ bool Weather()
     return Screen(kWeather) != 0;
 }
 
-s32 WeatherMode()
-{
-    return Clamp(Screen(kWeatherMode), 0, 2);
-}
-
-s32 FogStrength()
-{
-    return Clamp(Screen(kFogStrength), 0, 2);
-}
-
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
 bool ScorchMarks()
 {
@@ -2257,6 +2260,12 @@ s32 PedalCurve()
 bool Punch()
 {
     return Screen(kPunch) != 0;
+}
+
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: 0 AUTO, 1 XBOX, 2 PLAYSTATION, 3 NINTENDO
+s32 PadPicture()
+{
+    return Clamp(Screen(kPadPicture), 0, 3);
 }
 
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the RADIO DIAL and MIXTAPE (port/src/radio_dial.cpp, port/src/mixtape.cpp)
@@ -2341,19 +2350,7 @@ const wchar_t* Help(Id id)
             return L"EVERY JUMP GOES A LITTLE FURTHER";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
-            return L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS";
-        case kWeatherMode:
-        {
-            static const wchar_t* const kHelp[] = {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH",
-                                                   L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN",
-                                                   L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY"};
-            return kHelp[WeatherMode()];
-        }
-        case kFogStrength:
-        {
-            static const wchar_t* const kHelp[] = {L"THIN HAZE", L"A CLEAR FOG", L"THICK FOG, THE STREETS FADE"};
-            return kHelp[FogStrength()];
-        }
+            return L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
         case kWeaponWheel:
             return L"HOLD THE WEAPON WHEEL KEY TO PICK A WEAPON FROM A RING OF ALL YOU CARRY";
@@ -2534,6 +2531,12 @@ const wchar_t* Help(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH
         case kPunch:
             return L"ATTACK WITH THE FISTS EVEN WITH A WEAPON DRAWN, ON FOOT: THE PUNCH KEY OR BUTTON";
+        // reG2-3D: MOTION BLUR
+        case kMotionBlur:
+            return L"THE 3D VIEW STREAKS WHEN THE CAMERA MOVES";
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE
+        case kPadPicture:
+            return L"AUTO DRAWS THE PAD YOU PLAY WITH; THE BUTTON SYMBOLS IN THE MENUS FOLLOW IT TOO";
         case kKfRespawn:
             return L"A FAILED KILL FRENZY COMES BACK ON THE MAP";
         case kInfiniteLives:
@@ -2583,6 +2586,12 @@ bool FireEffects()
 bool GunEffects()
 {
     return Screen(kGunEffects) != 0;
+}
+
+// reG2-3D: MOTION BLUR (Source/3D/pass3d.cpp)
+bool MotionBlur()
+{
+    return Screen(kMotionBlur) != 0;
 }
 
 bool BloodEffects()
@@ -2830,13 +2839,6 @@ void Value(Id id, wchar_t* pOut)
         case kCamDistance:
             swprintf(pOut, L"%d%%", CameraDistance());
             break;
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-        case kWeatherMode:
-            Format(pOut, kValueLength, L"%ls", Translate(kWeatherModes[WeatherMode()]));
-            break;
-        case kFogStrength:
-            Format(pOut, kValueLength, L"%ls", Translate(kFogStrengths[FogStrength()]));
-            break;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kDebris:
             Format(pOut, kValueLength, L"%ls", Translate(kDebrisAmounts[Debris()]));
@@ -2965,6 +2967,9 @@ void Value(Id id, wchar_t* pOut)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL
         case kAnalogFeel:
             Format(pOut, kValueLength, L"%ls", Translate(kAnalogFeels[AnalogFeel()]));
+            break;
+        case kPadPicture:
+            Format(pOut, kValueLength, L"%ls", Translate(kPadPictures[PadPicture()]));
             break;
         case kSteerDead:
             swprintf(pOut, L"%d%%", SteerDead());
@@ -3102,6 +3107,8 @@ void Change(Id id, s32 delta)
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
+        // reG2-3D: MOTION BLUR on/off (Source/3D/pass3d.cpp reads it every frame)
+        case kMotionBlur:
         case kFireEffects:
         case kGunEffects:
         case kBloodEffects:
@@ -3215,13 +3222,6 @@ void Change(Id id, s32 delta)
         case kCamDistance:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(CameraDistance() + delta, 60, 200));
             break;
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's mode and FOG STRENGTH
-        case kWeatherMode:
-            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(WeatherMode() + delta, 3));
-            break;
-        case kFogStrength:
-            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(FogStrength() + delta, 3));
-            break;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amount and BLAST CLOUD style
         case kDebris:
             gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(Debris() + delta, 3));
@@ -3248,6 +3248,10 @@ void Change(Id id, s32 delta)
         }
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): ANALOGUE FEEL: a preset sets the steering's dead zone and curve;
         // the numbers by hand (a preset they happen to equal shows as that preset, else CUSTOM)
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE cycles AUTO, XBOX, PLAYSTATION, NINTENDO
+        case kPadPicture:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(PadPicture() + delta, 4));
+            break;
         case kAnalogFeel:
         {
             const s32 cur = AnalogFeel();

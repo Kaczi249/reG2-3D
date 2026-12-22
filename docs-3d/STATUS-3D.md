@@ -19240,3 +19240,32 @@ from memory.
     0.3 s after the swap show peds absent, at 2.1 s several are half transparent, at 3.5 s they are solid; a car
     ghost is visible fading at its old spot. With the default 0.35 s hide, `state` at spawn reports 144 fps and
     the log has no errors.
+
+## Turn 557 — the work two bad commits reverted (t521 and t539) is back in the tree
+
+- **What was found.** A `git status` at the start of this session showed 29 modified tracked files and 13 untracked
+  ones (pad pictures, `pad_layout.*`, `frontend_page.*`, …) that were not this turn's work. `git show --stat` on two
+  earlier commits explains them: **t521** (`579b22cd5`, 12:08, labelled "external libraries audit") reverted 1 694
+  lines — the turn-513 swoop defocus (`ViewTransitionBlur`), the LOOK AHEAD aim lead (`LookAheadLead`), the MOTION
+  BLUR option, the turn-515 one-switch weather, the turn-496 phone booth builder, the turn-520 font faces — and
+  **t539** (`db1c4ce2f`, 14:06, labelled "docs only") reverted 2 919 lines — the turn-527/530 GAMEPAD LAYOUT page
+  and PAD PICTURE, the turn-531 GL-skip capture walk, the turn-533 widescreen frontend page, the turn-538 EGL
+  dma-buf hand-off. A later turn had restored a few pieces of t521 (t532 fonts/glyphs, t534 phone booth, t540's
+  `mShadowOnly`); the rest was sitting in the working tree as uncommitted restoration, while `HEAD` still had the
+  reverted code.
+- **The fix.** The working tree was reconciled against `HEAD` + the reverse of t539 (`git worktree` + `git revert -n
+  db1c4ce2f`: conflicts only in docs, settings and the two `frame3d` headers, every later turn's lines already present
+  in the working tree) and committed: the GAMEPAD LAYOUT page (`port/src/pad_layout.{hpp,cpp}`, `kPadLayoutPage` in
+  `menu.cpp`, CC0 pad drawings in `port/resources`, `port_PadKind()` in `compat/src/pad.cpp`, `PadCells` in
+  `prompts.cpp`), PAD PICTURE and MOTION BLUR settings (`settings.cpp`/`settings.hpp`, `MOTION BLUR` row in
+  `kEffectsSettings`, `REG2_3D_MOTIONBLUR` keeps the blur on whatever the row says), the weather group back to one
+  WEATHER switch (kWeatherMode/kFogStrength gone), the swoop cut under a real defocus (`ViewTransitionBlur`,
+  `kModelSwapSwoop` 0.33, `kBlurSpan` 0.25) and the chase camera's `kChaseFollowTau`/`kChaseSpeedTau` plus the
+  aim-point LOOK AHEAD, the widescreen frontend page (`port/src/frontend_page.cpp`, `GLRenderer::SetDesignPage`,
+  `port_FrontendStretch`, mouse mapping), `sModelSkipGl` in `models3d_draw.cpp`, `SharedFrameTextureEgl` /
+  `SharedFrameWanted` and `SharedFrame::mPitch/mOffset` in `pass3d.cpp`, the phone booth builder
+  (`build_phone.py`, `obj_0.glb`), and the turn 531/538 notes in `VULKAN-3D.md`.
+- **Measured.** `tools/build3d.sh --target gta2` links clean; `python3 port/tools/ui_translations.py check`
+  0 problems; every line added by the turns t540–t556 that touched the same files (frame3d, models3d_draw, pass3d,
+  gl_renderer, settings) checked present in the restored files (0 of 388 lines missing; the one mismatch was
+  t540's `kFontStyle` in `kGraphicsSettings`, superseded by t542's move to DISPLAY).

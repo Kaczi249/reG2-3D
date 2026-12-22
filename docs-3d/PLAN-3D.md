@@ -1226,3 +1226,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `Sprite*`), `mSmoothFade`, `SetLastFadeKey`/`UpdateModelFades` (`models3d_draw.cpp`), ghost instances in the model
   list, `uFade` × `mSmoothFade`, `REG2_3D_MODELFADE` default 0.35 s, `REG2_3D_MODELFADEBG`; player body excluded,
   top-down 3D/swoop reset the tracked fades.
+- 557: restored the work t521 and t539 reverted — GAMEPAD LAYOUT page + PAD PICTURE, MOTION BLUR option, one-switch
+  WEATHER, swoop defocus + aim-point LOOK AHEAD, widescreen frontend page, GL-skip capture walk, EGL dma-buf
+  hand-off, phone booth builder; tree rebuilt and committed (`tools/build3d.sh`, `ui_translations.py check` clean).

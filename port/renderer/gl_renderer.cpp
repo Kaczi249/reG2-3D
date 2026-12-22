@@ -773,7 +773,7 @@ void Downsample(const u32* src, s32 sw, s32 sh, u32* dst, s32 dw, s32 dh, bool a
 
 // reG2-3D: the design (mDesignW/mDesignH) is the frontend's 640x480 across a widescreen frame.
 GLRenderer::GLRenderer()
-    : mReady(false), mLogicalW(640), mLogicalH(480), mDesignW(0), mDesignH(0), mTargetW(640), mTargetH(480), mDrawableW(0), mDrawableH(0), mFbo(0), mFboTex(0), mBloomSrcTex(0), mShadowTex(0), mPostFbo(0), mPostTex(0), mBlurW(0),
+    : mReady(false), mLogicalW(640), mLogicalH(480), mDesignW(0), mDesignH(0), mDesignPage(false), mTargetW(640), mTargetH(480), mDrawableW(0), mDrawableH(0), mFbo(0), mFboTex(0), mBloomSrcTex(0), mShadowTex(0), mPostFbo(0), mPostTex(0), mBlurW(0),
       mBlurH(0), mTargetsTrueColour(false), mTargetsBloom(false), mTargetsShadows(false), mPostValid(false), mFrameFence(0), mMsFbo(0), mTargetsSamples(0), mMaxSamples(0), mProgram(0), mPresentProgram(0),
       mDownProgram(0), mBlurProgram(0), mComposeProgram(0), mVao(0), mVbo(0), mLightUbo(0), mSamplerNearest(0), mSamplerLinear(0),
       mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
@@ -1257,6 +1257,7 @@ void GLRenderer::SetLogicalSize(s32 width, s32 height)
     // reG2-3D: a frame of its own shape draws in the logical size; the design is set again with it (SetDesignSize).
     mDesignW = 0;
     mDesignH = 0;
+    mDesignPage = false;
     UpdateTargetSize();
 }
 
@@ -1267,8 +1268,22 @@ void GLRenderer::SetDesignSize(s32 width, s32 height)
     {
         return;
     }
+    // Drawn already is drawn with the design it was queued under (a batch is one mapping).
+    Flush();
     mDesignW = width > 0 && height > 0 ? width : 0;
     mDesignH = mDesignW ? height : 0;
+    mStateValid = false;
+}
+
+// reG2-3D: the design in its own pixels, centred in the frame, or stretched over it (port_FrontendStretch).
+void GLRenderer::SetDesignPage(bool page)
+{
+    if (page == mDesignPage)
+    {
+        return;
+    }
+    Flush();
+    mDesignPage = page;
     mStateValid = false;
 }
 
@@ -2166,9 +2181,12 @@ void GLRenderer::ApplyState(u32 state, int smooth)
     SceneProgram& sp = mScene[mBoundScene];
     const bool fresh = sp.mEpoch != mEpoch;
     sp.mEpoch = mEpoch;
-    // reG2-3D: with a design set, the 2D draws keep its coordinates and stretch over the logical frame.
-    const f32 scaleX = 2.0f / (mDesignW > 0 ? mDesignW : mLogicalW);
-    const f32 scaleY = 2.0f / (mDesignH > 0 ? mDesignH : mLogicalH);
+    // reG2-3D: a design drawn stretched keeps its coordinates over the whole logical frame (the art); the page
+    // (mDesignPage) draws in the frame's own pixels, its design centred in it (a shift in mOffset below).
+    const bool design = mDesignW > 0 && mDesignH > 0 && !mDesignPage;
+    f32 scaleX = 2.0f / (design ? mDesignW : mLogicalW);
+    f32 scaleY = 2.0f / (design ? mDesignH : mLogicalH);
+    const f32 pageX = mDesignW > 0 && mDesignH > 0 && mDesignPage ? (f32)(mLogicalW - mDesignW) * 0.5f : 0.0f;
     if (fresh || sp.mScaleSet[0] != scaleX || sp.mScaleSet[1] != scaleY)
     {
         // reG2-3D: the design's scale, not the logical frame's, while a design is set.
@@ -2212,21 +2230,24 @@ void GLRenderer::ApplyState(u32 state, int smooth)
         gl.glUniform1f(sp.mWaterTile, (state & RS_WATER) ? 1.0f : 0.0f);
         gl.glUniform1i(sp.mUi, (state & RS_UI) ? 1 : 0);
     }
+    // reG2-3D: pageX puts the page's design in the middle of the frame (in design pixels, before the scale).
     if (state & RS_PIXEL_EXACT)
     {
-        gl.glUniform2f(sp.mOffset, 0.0f, 0.0f);
+        gl.glUniform2f(sp.mOffset, pageX, 0.0f);
         gl.glUniform1f(sp.mSampleShift, 0.0f);
     }
     else if (mTargetsSamples)
     {
         // Edges of integer quads on pixel boundaries, so MSAA leaves them sharp; texels sampled
         // where D3D's pixel centres would see them.
-        gl.glUniform2f(sp.mOffset, mOffsetX - 0.5f, mOffsetY - 0.5f);
+        // reG2-3D: pageX shifts the page into the middle of the frame.
+        gl.glUniform2f(sp.mOffset, pageX + mOffsetX - 0.5f, mOffsetY - 0.5f);
         gl.glUniform1f(sp.mSampleShift, mSampleShift + 0.5f * mTargetW / mLogicalW);
     }
     else
     {
-        gl.glUniform2f(sp.mOffset, mOffsetX, mOffsetY);
+        // reG2-3D: pageX shifts the page into the middle of the frame.
+        gl.glUniform2f(sp.mOffset, pageX + mOffsetX, mOffsetY);
         gl.glUniform1f(sp.mSampleShift, mSampleShift);
     }
 }

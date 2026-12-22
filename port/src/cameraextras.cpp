@@ -26,14 +26,12 @@ f32 BoomScale(f32 speed01)
     return scale;
 }
 
-void LookAhead(f32* pFocusX, f32* pFocusY, f32 heading, f32 speed01)
+f32 LookAheadLead(f32 speed01)
 {
-    if (!pFocusX || !pFocusY || !PortSettings::LookAhead() || speed01 <= 0.0f)
+    if (!PortSettings::LookAhead() || speed01 <= 0.0f)
     {
-        return;
+        return 0.0f;
     }
-    const f32 lead = kLeadBlocks * Clamp01(speed01);
-    *pFocusX += sinf(heading) * lead;
-    *pFocusY += cosf(heading) * lead;
+    return kLeadBlocks * Clamp01(speed01);
 }
 } // namespace PortCameraExtras
