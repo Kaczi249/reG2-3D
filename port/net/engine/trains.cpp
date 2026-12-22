@@ -149,7 +149,7 @@ bool WalkStartsOnBlocks(Fix16 x, Fix16 y, Fix16 z, bool dontFlip)
 }
 
 // A train's place on a railway, with a block under it, and within 16 blocks of where it is here: its wagons are
-// placed along the rails from it (Map_0x370::SnapZToRailway and AdvanceAlongRailway read the blocks unchecked)
+// placed along the rails from it (Map_0x370::SnapZToRailway and AdvanceAlongRailway)
 bool OnRails(const Train* t, const net::EntityState& e)
 {
     using namespace net::engine;
