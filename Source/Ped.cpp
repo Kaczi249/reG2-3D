@@ -10891,6 +10891,14 @@ Sprite* Ped::GetSprite() const
     }
     else
     {
+#if defined(GTA2_PORT)
+        // Port: none without a body either. The player has no body and no car once the train he rides blows up, until he
+        // respawns, and the minimap asks for his sprite in between; the original reads the missing body.
+        if (!this->mGameObject)
+        {
+            return NULL;
+        }
+#endif
         return this->mGameObject->mSpritePtr;
     }
 }
