@@ -7186,7 +7186,11 @@ void Ped::ProcessObjectiveFleeOnFootTillSafe()
                 mBf21C.bAttacking = false;
             }
         }
+#if defined(GTA2_PORT)
+        else if (mGameObject) // Port: tested as above: a network client's ped in a car, without one, can have this objective
+#else
         else
+#endif
         {
             // It's very close to the threat, so run!
             mGameObject->mVelocity = get_max_speed_1F0();
@@ -9079,7 +9083,11 @@ void Ped::ProcessInternalObjectiveFleeOnFootTillSafe()
             mBf21C.bAttacking = false;
         }
     }
+#if defined(GTA2_PORT)
+    else if (mGameObject) // Port: tested as above: a network client's ped in a car, without one, can have this objective
+#else
     else
+#endif
     {
         mGameObject->SetVelocity(get_max_speed_1F0());
     }
