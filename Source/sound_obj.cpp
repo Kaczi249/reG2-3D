@@ -3926,6 +3926,11 @@ bool sound_obj::Set3DSound(char_type b3dSound)
     {
         if (b3dSound != mB3dSound)
         {
+#if defined(GTA2_PORT)
+            // Port: the list of playing sounds is cleared, as the switch frees every channel: a loop still listed as
+            // playing would not be started again.
+            ClearActivateSamples();
+#endif
             if (b3dSound)
             {
                 if (gSampManager.Init3DProvider(&mSampCount))
