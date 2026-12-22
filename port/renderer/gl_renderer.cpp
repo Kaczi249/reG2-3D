@@ -593,12 +593,44 @@ const char* kAoBakeFS =
     "    }\n"
     "    return sum * 0.125;\n"
     "}\n"
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
+    // Turn 549: the up volume's G channel carries the sky visibility — how much of the cosine-weighted upper
+    // hemisphere sees the sky from a point. It is marched through the occupancy volume (uOcc: 1 solid) over 8
+    // azimuths and three elevation bands whose weights are the cos^2(e) bands of the cosine-weighted hemisphere
+    // ([0,28] deg 0.22, [28,58] 0.50, [58,90] 0.28, sampled at 14, 47 and 74 deg). A ray's openness is the product
+    // of (1 - solid) along its march, so the trilinear volume gives a smooth value where a binary hit test would
+    // step: 1 under the open sky, about half in a narrow street, 0 under a deck.
+    "float RayOpen(vec3 p, vec3 d)\n"
+    "{\n"
+    "    float open = 1.0;\n"
+    "    float t = 0.4;\n"
+    "    for (int s = 0; s < 12; s++)\n"
+    "    {\n"
+    "        open *= 1.0 - smoothstep(0.35, 0.65, Solid(p + d * t));\n"
+    "        if (open < 0.01) { break; }\n"
+    "        t += 0.45 + 0.12 * t;\n"
+    "    }\n"
+    "    return open;\n"
+    "}\n"
+    "float SkyOpen(vec3 p)\n"
+    "{\n"
+    "    float sum = 0.0;\n"
+    "    for (int k = 0; k < 8; k++)\n"
+    "    {\n"
+    "        float a = (float(k) + 0.5) * 0.78539816;\n"
+    "        vec2 d2 = vec2(cos(a), sin(a));\n"
+    "        sum += 0.22 * RayOpen(p, vec3(d2.x * 0.9703, d2.y * 0.9703, 0.2419));\n"
+    "        sum += 0.50 * RayOpen(p, vec3(d2.x * 0.6820, d2.y * 0.6820, 0.7314));\n"
+    "        sum += 0.28 * RayOpen(p, vec3(d2.x * 0.2756, d2.y * 0.2756, 0.9613));\n"
+    "    }\n"
+    "    return sum * 0.125;\n"
+    "}\n"
     "void main()\n"
     "{\n"
     "    vec3 p = vec3(floor(gl_FragCoord.xy), uZ) * 0.5;\n"
     "    vec3 x = vec3(1.0, 0.0, 0.0), y = vec3(0.0, 1.0, 0.0), z = vec3(0.0, 0.0, 1.0);\n"
     "    oSides = vec4(Occlusion(p, x, y, z), Occlusion(p, -x, y, z), Occlusion(p, y, x, z), Occlusion(p, -y, x, z));\n"
-    "    oUp = vec4(Occlusion(p, z, x, y));\n"
+    "    oUp = vec4(Occlusion(p, z, x, y), SkyOpen(p), 0.0, 0.0);\n"
     "}\n";
 
 // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code

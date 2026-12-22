@@ -110,6 +110,16 @@ float SceneOcclusion(vec3 normal, vec3 world)
   }
   return 1.0 - uAo * occ;
 }
+
+// Turn 549: the baked sky visibility at a point — the AO up volume's G channel, the share of the cosine-weighted
+// upper hemisphere open to the sky there (SkyOpen in the AO bake shader: 1 in the open, about half in a narrow
+// street, 0 under a deck). 1.0 with no volume (AO off, classic preset). Sampled without the cell snap so the
+// trilinear volume gives a smooth gradient over a street and a wall.
+float SceneSkyVisibility(vec3 world)
+{
+  if (uAo <= 0.0) { return 1.0; }
+  return clamp(textureLod(uAoUp, (world * 2.0 + 0.5) / uAoGrid, 0.0).g, 0.0, 1.0);
+}
 #endif
 
 // Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
@@ -134,9 +144,34 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // dusk/night; the AO below scales the sum, so the corners of the hemisphere stay dark.
 // Turn 371: the hemisphere is Vulkan-only (REG2_VK_UNIFORMS); OPENGL keeps the turn-293 flat ambient on every face,
 // the very number the top-down shader lights a tile with, so the two views and the two back-ends are independent.
+// Turn 549: physical ambient global illumination. The ambient is no longer the flat level number plus a night-only
+// hemisphere: it is the sky's irradiance on the upper hemisphere (cool by day, warm while the sun is low, moonlit
+// blue at night) and the light the sunlit ground bounces back from the lower hemisphere (warm, gone at night),
+// each weighted by the surface's own cosine to that hemisphere (0.5 + 0.5 n.z for the sky, the rest for the
+// ground) and the sky by its baked visibility — a roof or an open street takes the sky whole, a wall half of it
+// plus the street's bounce, an underside the bounce alone, and a yard or a passage under a deck far less sky.
+// `uAmbientSky`/`uAmbientGround` are those two irradiances relative to the level's flat ambient (`uAmbientLight`
+// scales them with the hour and the level's own night ambient) and `uAmbientHemi` is the GI weight (the switch
+// `REG2_3D_AMBIENTHEMI`: 0 returns the flat ambient of turns 293/363). Vulkan-only, as the hemisphere was.
 #ifdef REG2_VK_UNIFORMS
-  float hemiUp = clamp(n.z, 0.0, 1.0);
-  vec3 ambient = uAmbientLight + mix(uAmbientGround, uAmbientSky, hemiUp) * uAmbientHemi;
+  float skyUp = 0.5 + 0.5 * n.z;
+#if defined(REG2_VK_AO)
+// Sampled three quarters of a cell off the surface along its normal: the baked volume marks a building's inside
+// solid (sky visibility 0 there), and a wall's own surface sits on that boundary — the open-air value is the one
+// the wall can actually see.
+  float skyVis = SceneSkyVisibility(world + n * 0.75);
+#else
+  float skyVis = 0.85;
+#endif
+// A vertical face leans towards the street's bounce near its foot and towards the open sky higher up — the
+// canyon above it widens with height, which the local sky visibility follows — instead of taking the same 50/50
+// mix at every height. A roof (skyUp 1) and an underside (skyUp 0) are already decided by the normal.
+  float wallMix = 1.0 - abs(n.z);
+  float skyShare = clamp(skyUp + (skyVis - 0.5) * 0.7 * wallMix, 0.0, 1.0);
+  float groundShare = 1.0 - skyShare;
+  vec3 gi = uAmbientSky * (skyShare * skyVis) + uAmbientGround * groundShare;
+// The classic lighting mode (uModern 0) keeps the original flat ambient, as the hemisphere did.
+  vec3 ambient = uAmbientLight * mix(vec3(1.0), gi, uAmbientHemi * uModern);
 #else
   vec3 ambient = uAmbientLight;
 #endif
@@ -251,7 +286,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, f
 // elevation, so there is no sun bounce at night and none in the classic mode (uModern 0 -> shape 1, shadow 1).
   vec3 sunBounce = vec3(0.0);
 #ifdef REG2_VK_UNIFORMS
-  sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * hemiUp) *
+  sunBounce = vec3(max(uSunStrength, 0.0) * max(uSunDir.z, 0.0) * (1.0 - shadow) * (1.0 - 0.6 * clamp(n.z, 0.0, 1.0)) *
                    kSunBounce * uModern);
 #endif
   vec3 colour = art * (ambientTerm * shape + lampTerm + sunBounce) * uSunColour;

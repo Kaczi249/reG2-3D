@@ -18941,3 +18941,49 @@ fryzury na bardziej detaliczne."
   grain on the vest and pouches, strands on the hair. Hidden game run (2560x1440, OPENGL, wil, `REG2_3D_TESTMODEL=1`,
   `REG2_3D_TESTPEDMODEL=158`, `REG2_3D_TESTHAIR=8`): four `[render3d] ped detail …: 256x256` lines, `[models3d] 110
   models, 642128 triangles, 0 failed`, and the player's shirt and sleeve show the weave in a 1:1 crop.
+
+## Turn 549 — physical ambient global illumination: a baked sky visibility drives a sky/ground irradiance ambient
+
+The user: "może by poprawić efekty graficzne? zrobisz mi fizyczną ambientową globalną illuminację, żeby dużo bardziej
+podnieść jakość oświetlenia?"
+
+- **What was wrong.** The ambient was additive and night-only: `ambient = uAmbientLight + mix(ground, sky, n.z) ×
+  uAmbientHemi` with `uAmbientHemi = night` (turns 329/363), so by day the 3D view lit every face with the flat
+  level number alone and the hemisphere only woke up after dark. A roof and a street got the same ambient, a wall
+  got a 50/50 sky/ground mix at every height, and nothing knew whether a surface could see the sky at all — a
+  wall inside a yard under a deck was lit like one in the open.
+- **Sky visibility in the AO bake** (`port/renderer/gl_renderer.cpp` `kAoBakeFS`). The AO volume's `oUp` had three
+  unused channels: its **G** now carries the sky visibility, the share of the cosine-weighted upper hemisphere open
+  to the sky. `SkyOpen(p)` marches `RayOpen(p, d)` over 8 azimuths × 3 elevation bands whose weights are the
+  cos²(e) bands of that hemisphere ([0,28]° 0.22, [28,58]° 0.50, [58,90]° 0.28, sampled at 14°, 47°, 74°), 12 steps
+  `t = 0.4; t += 0.45 + 0.12·t` reaching ~9.6 cells (over the roofs); a ray's openness is the product of
+  `1 − smoothstep(0.35, 0.65, Solid(p + d·t))` — a smooth ramp, because the trilinear occupancy volume bleeds the
+  solid block under a surface up by about half a cell and a binary hit test reads 0 on every street. The bake is one
+  pass per map (when the level's blocks change): **4.0–4.6 ms** for 513×513×17 texels with the sky march.
+  Nothing else reads `oUp.g` (`SceneOcclusion` and the GL scene shader take `.r`).
+- **`SceneSkyVisibility(world)`** (`Source/3D/shader/lighting.glsl`, next to `SceneOcclusion`, inside the Vulkan AO
+  block): `clamp(textureLod(uAoUp, (world·2 + 0.5) / uAoGrid, 0.0).g, 0, 1)`, 1.0 with no volume (AO off, classic
+  preset). Read **0.75 cells along the normal**: the volume marks a building's inside solid (sky visibility 0) and
+  a wall's own surface sits on that boundary, so the open-air value is the one the wall can see.
+- **The ambient in `Shade`** (`lighting.glsl`, Vulkan only, `uModern`-gated as the hemisphere was):
+  `skyUp = 0.5 + 0.5·n.z`; `wallMix = 1 − |n.z|`; `skyShare = clamp(skyUp + (skyVis − 0.5)·0.7·wallMix, 0, 1)`;
+  `gi = uAmbientSky·(skyShare·skyVis) + uAmbientGround·(1 − skyShare)`;
+  `ambient = uAmbientLight · mix(1, gi, uAmbientHemi · uModern)`. So a roof (skyUp 1) takes the sky whole, an open
+  street nearly all of it, a wall leans to the street's bounce near its foot and towards the sky higher up (the
+  canyon widens with height, and the local sky visibility follows), an underside gets the bounce alone, and a yard
+  or a passage under a deck far less sky. `uAmbientSky`/`uAmbientGround` are expressed relative to the level's flat
+  ambient, so the level's own night ambient dims them with the picture. The old `hemiUp` in `sunBounce` became
+  `clamp(n.z, 0, 1)` (same value).
+- **`SunForState`** (`Source/3D/frame3d.cpp`): the night-only hemisphere replaced by a sky/ground irradiance pair —
+  sky `night {1.30,1.48,1.98}` (moonlit blue), `dusk {1.85,1.42,0.96}` (warm afterglow), `day {1.50,1.58,1.72}`
+  (cool daylight); ground bounce `night {0.42,0.41,0.38}`, `dusk {0.98,0.74,0.46}`, `day {0.82,0.74,0.60}`; both
+  take the sun's tint and the weather. `sun.mAmbientHemi = sHemiScale` (the GI weight, default **1.0**;
+  `REG2_3D_AMBIENTHEMI` scales it, **0** = the flat ambient of turns 293/363). Uniforms and Vulkan frame rows 26/27
+  unchanged.
+- **Measured** (hidden run, wil, TPP, 2560×1440, hour 12, `REG2_3D_AMBIENTHEMI=0` vs default, same camera):
+  whole frame mean 62.0/57.9/49.4 vs 58.8/53.4/43.6 (mean abs diff **7.13**/255, 50 % of pixels > 8), open street
+  **+10 %** and cooler (85.5/78.5/67.4 vs 79.9/71.5/59.3), roofed shack +18 %, a wall in the canyon **−5 %**
+  (near) to **−20 %** (far, in the street's shade) and warmer; sunset 18.4: street 99.4/74.6/55.2 vs 89.0/71.3/56.1
+  (warm sky light); night 21 keeps the level's own red ambient in both variants. Top-down 3D view and the OpenGL
+  renderer (`REG2_3D_VULKAN=0`) render unchanged (GL path has no GI: flat ambient by design, mean 53.1/48.5/41.7).
+  Shader logs clean.

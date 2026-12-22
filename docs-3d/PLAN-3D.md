@@ -1187,3 +1187,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `hair_lock`, crest of 11 spikes, cap visor, afro lobes, beanie cuff, mop fringe); the hand rebuilt (8-ring palm +
   knuckles + thenar, 15-station fingers, 9-station thumb) with the finger weights graded over four rings each side
   of both joints; ped GLBs 13140 → 17418 tris (hair 2632 → 5178, skin 1956 → 3600).
+- 549: physical ambient global illumination (Vulkan) — the AO up volume's G channel now carries a baked sky
+  visibility (`SkyOpen`/`RayOpen` in `kAoBakeFS`: 8 azimuths × 3 cos² elevation bands, smooth 12-step march
+  through the occupancy volume, 4.0–4.6 ms per map) and `Shade` lights with a sky/ground irradiance pair
+  (`SceneSkyVisibility`, `skyShare = clamp(skyUp + (skyVis − 0.5)·0.7·wallMix)`, `uModern`-gated) instead of the
+  night-only hemisphere; `SunForState` GI constants (sky cool by day / amber at dusk / moonlit at night, warm
+  ground bounce) with `mAmbientHemi = 1.0` all day (`REG2_3D_AMBIENTHEMI=0` = flat ambient); hidden hour-12 A/B:
+  frame mean 62.0/57.9/49.4 vs 58.8/53.4/43.6, street +10 % cooler, roofed shack +18 %, walls −5…−20 % warmer.

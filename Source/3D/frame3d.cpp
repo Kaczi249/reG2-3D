@@ -1325,18 +1325,24 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
     sun.mColour = {tint.mX + (duskTint.mX - tint.mX) * warmMix, tint.mY + (duskTint.mY - tint.mY) * warmMix,
                    tint.mZ + (duskTint.mZ - tint.mZ) * warmMix};
 
-    // Global ambient illumination (turn 329): a sky/ground hemisphere added to the flat ambient. Its weight is 0 in
-    // full daylight — by day the flat number alone must stay the top-down view's 1:1 base (turn 293) — and rises
-    // with the night, so a wall or an underside keeps a hue and a shape instead of going flat dark. The sky colour
-    // follows the hour (moonlit blue at night, afterglow while the sun is low, cool blue by day), the ground bounce
-    // is the warm light coming back off the road; both take the sun's tint. AO multiplies the sum in Shade().
+    // Turn 549: physical ambient global illumination (replaces the turn 329/363 night-only hemisphere). The ambient
+    // the shader lights a surface with is a sky/ground irradiance pair weighted by the surface's cosine to each
+    // hemisphere and by the baked sky visibility (SceneSkyVisibility, Shade in lighting.glsl):
+    //   - the sky dome's light: cool by day, warm amber while the sun is low (sunset), moonlit blue at night;
+    //     brightest with the sun high. A roof or an open street takes it whole; a wall half; under a deck nothing.
+    //   - the bounce off the sunlit ground: warm, strongest at noon when the sun is high over the streets, almost
+    //     gone at night (the lamps carry their own bounce, kLampBounce). A wall and an underside take it whole, a
+    //     roof none of it.
+    // Both are expressed relative to the level's flat ambient (uAmbientLight multiplies them in the shader), so the
+    // level's own night ambient dims them with the picture; mAmbientHemi is the GI weight (REG2_3D_AMBIENTHEMI: 0
+    // returns the flat ambient).
     {
-        const PortPass3D::Vec3 nightSky = {0.070f, 0.090f, 0.140f};
-        const PortPass3D::Vec3 duskSky = {0.330f, 0.215f, 0.135f};
-        const PortPass3D::Vec3 daySky = {0.240f, 0.280f, 0.350f};
-        const PortPass3D::Vec3 nightGround = {0.095f, 0.075f, 0.055f};
-        const PortPass3D::Vec3 duskGround = {0.300f, 0.205f, 0.120f};
-        const PortPass3D::Vec3 dayGround = {0.190f, 0.175f, 0.150f};
+        const PortPass3D::Vec3 nightSky = {1.30f, 1.48f, 1.98f};
+        const PortPass3D::Vec3 duskSky = {1.85f, 1.42f, 0.96f};
+        const PortPass3D::Vec3 daySky = {1.50f, 1.58f, 1.72f};
+        const PortPass3D::Vec3 nightGround = {0.42f, 0.41f, 0.38f};
+        const PortPass3D::Vec3 duskGround = {0.98f, 0.74f, 0.46f};
+        const PortPass3D::Vec3 dayGround = {0.82f, 0.74f, 0.60f};
         const float skyWarmMix = dusk * 0.85f + lowSun * 0.45f;
         const PortPass3D::Vec3 skyBase = {nightSky.mX + (daySky.mX - nightSky.mX) * day,
                                           nightSky.mY + (daySky.mY - nightSky.mY) * day,
@@ -1352,16 +1358,13 @@ PortPass3D::Sun SunForState(float hour, const PortDayNight::LevelLighting& light
                                          groundBase.mZ + (duskGround.mZ - groundBase.mZ) * warmMix};
         sun.mAmbientSky = {sky.mX * sun.mColour.mX, sky.mY * sun.mColour.mY, sky.mZ * sun.mColour.mZ};
         sun.mAmbientGround = {ground.mX * sun.mColour.mX, ground.mY * sun.mColour.mY, ground.mZ * sun.mColour.mZ};
-        // REG2_3D_AMBIENTHEMI=<scale>: multiplies the hemisphere weight (0 turns it off) to measure it against the
-        // top-down view and the previous flat ambient without a rebuild.
+        // REG2_3D_AMBIENTHEMI=<scale>: the GI weight (0 returns the flat ambient, 1 full GI, up to 3 to measure).
         static const float sHemiScale = [] {
             const char* pSwitch = getenv("REG2_3D_AMBIENTHEMI");
             const float value = pSwitch && *pSwitch ? static_cast<float>(atof(pSwitch)) : 1.0f;
             return value < 0.0f ? 0.0f : (value > 3.0f ? 3.0f : value);
         }();
-        // Turn 363: night only — the top-down view lights with the flat ambient alone, so the 3D view keeps that
-        // exact number by day (the t356 0.16 daylight fill made 3D walls lighter than the top-down tiles).
-        sun.mAmbientHemi = night * sHemiScale;
+        sun.mAmbientHemi = sHemiScale;
     }
 
     // The sky behind the fog: its own day/night curve, kept close to neutral so it belongs to the same picture as
