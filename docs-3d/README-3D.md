@@ -311,6 +311,14 @@ Modules of the new pipeline:
 | `Source/3D/frame3d.{hpp,cpp}` | behind-the-back camera, sun from the clock, selftest harness, hooks |
 | `Source/3D/world3d_bake.cpp` | a pass over all blocks and levels (`world3d_bake.cpp` is the only file that may combine `MapRenderer` headers with renderer headers) |
 
+**A level change (turn 545).** `InitializeGame` calls `PortFrame3D::ResetLevel()` (`frame3d.cpp`) before a new
+level loads: `PortWorld3D::Reset()` drops the previous bake's VBO, tile textures and ocean and clears the captured
+mesh, `sWorldBaked`/`sWorldFailed` clear so `BakeWorld()` captures the new map, the lamp-shadow tiles, the top-down
+sun shadow and (through the world generation) the near sun shadow redraw, and `PortModels3DDraw::ResetLevel()`
+forgets the sprite textures keyed by the old level's `STexture` objects. Without it the 3D view kept the first
+level's world (geometry, tiles, solid-cell collision) for the whole process after selecting another level, RETRY or
+a loaded save.
+
 ### Weather (new)
 
 `pass3d` has a weather state layered on top of the level clock: sun and ambient multipliers, fog density and two

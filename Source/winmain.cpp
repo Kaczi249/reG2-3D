@@ -92,6 +92,8 @@
 #include "../port/src/settings.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
 #include "../port/src/loading.hpp"
+// reG2-3D: the 3D view drops the previous level's baked world when a new one starts (3D/frame3d.cpp ResetLevel).
+#include "3D/frame3d.hpp"
 #endif
 
 DEFINE_STATIC_GLOBAL(u8, sNetDisconnectPlayersBits, 0x6F56B8);
@@ -966,6 +968,9 @@ EXPORT void __stdcall InitializeGame()
 #if defined(GTA2_PORT)
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen starts with the level boot.
     PortLoading::Begin();
+    // reG2-3D: a level starts over (a new game, RETRY or a loaded save): the previous map's baked world, tiles and
+    // sprite textures go, so the 3D view bakes this level's map instead of drawing the first one's.
+    PortFrame3D::ResetLevel();
     // Port: INFINITE LIVES as the game starts; a replay's header and a network game's ClearDebugFlags below override it.
     PortSettings::ApplyInfiniteLives(sbReplayMode != 0);
 #endif

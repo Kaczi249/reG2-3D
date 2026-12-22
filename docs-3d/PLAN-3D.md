@@ -1170,3 +1170,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 544: smoother font faces — `sty_to_ttf.py` `--corners` 0.42 → 0.9, `--simplify` 0.6 → 1.1 and the same
   `kCornerArt`/`kSimplifyArt` in `port/src/font_face.cpp`; installed faces regenerated; measured in game (brief
   text + DISPLAY page): rounder corners, counters open, 0.75/0.9 and 1.2/1.5 variants compared.
+- 545: a new level re-bakes the 3D world — `PortFrame3D::ResetLevel()` from `InitializeGame` (`PortWorld3D::Reset`,
+  `sWorldBaked`/`sWorldFailed` cleared, lamp/top-down/near-shadow caches invalidated, `PortModels3DDraw::ResetLevel`
+  drops the old level's `STexture`-keyed sprite cache); hidden two-city frontend run: one bake before → bil
+  338184/890 then wil 340272/890 after, exit 0.

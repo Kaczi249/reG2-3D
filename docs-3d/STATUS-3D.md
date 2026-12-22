@@ -18815,3 +18815,31 @@ bitmap glyphs, so the letterforms stay; what can change is how much the pixel gr
 grids of the same words (cur 0.42/0.6, 0.75/0.9, 0.9/1.1, 1.2/1.5) — 0.9/1.1 rounds the corners (S, o, a, e, d) while
 the counters stay open; 1.2/1.5 starts to blob. The DISPLAY-page menu text with the 0.9/1.1 faces (`fstyle`):
 DISPLAY MODE, VSYNC, FRAME LIMIT, UNLIMITED rounder, still legible. FONTS = ORIGINAL unchanged (the game's bitmap).
+
+## Turn 545 — a new level re-bakes the 3D world: no more previous level's geometry, tiles and collision
+
+The user: choosing another level in the menu and playing teleported him somewhere else — different textures and
+collision — "something somewhere shifts the picture".
+
+- **What was wrong.** `PortFrame3D::BakeWorld` (`Source/3D/frame3d.cpp`) bakes once per process: it returns early on
+  `sWorldBaked` and nothing ever cleared it. `PortWorld3D::Reset()` (the reset the map change was written for,
+  `world3d.cpp`) had no caller at all, so after the first level every later level (a new game from the frontend,
+  RETRY, a loaded save — all call `InitializeGame` again) kept the first map's mesh, tile textures and the solid
+  cells the 3D view's camera/sight test walks. The new script's spawn point was then shown in the old map's 3D
+  world. `PortModels3DDraw`'s sprite-texture cache had the same problem one level down: its keys are the game's
+  `STexture` objects, freed with the old level's `TextureCache` and re-allocated at the same addresses for the next
+  level's sprites, so models could wear the previous style's art. The sun-shadow caches also need the world
+  generation (the near one was only keyed on box/sun/casters).
+- **The fix.** New `PortFrame3D::ResetLevel()` (`frame3d.{hpp,cpp}`), called from `InitializeGame`
+  (`Source/winmain.cpp`) before the new level loads: `PortWorld3D::Reset()` frees the old bake's VBO, tile and
+  ocean textures and clears the captured mesh/batches, `sWorldBaked = sWorldFailed = false` lets `BakeWorld()` run
+  again on the new map, `InvalidateLampShadowTiles()` and `sTopDownShadowValid = false` drop the shadows built from
+  the old blocks; new `PortModels3DDraw::ResetLevel()` deletes the cached sprite textures and clears
+  `sSpriteTextures`; the TPP near shadow map adds `farWorld != sNearWorld` (the world generation, bumped by every
+  bake) so a re-bake redraws it even at the same box.
+- **Measured** (hidden run, 2560x1440, OPENGL, `REG2_3D_TPP=1`, `GTA2_INPUT` through the frontend): start city 3
+  (bil), pause menu GAME > QUIT GAME, frontend PLAY, Right, Enter to city 1 (wil). Before: a single
+  `[render3d] world baked: 338184 triangles, 890 tiles` for the whole process and the second level kept it. After:
+  two bakes, `338184 triangles, 890 tiles` (bil: 72743 lidded blocks, 73 road tile textures) then
+  `340272 triangles, 890 tiles` (wil: 73882 lidded blocks, 146 road tile textures), models drew in TPP after the
+  switch, exit 0. `tools/build3d.sh --target gta2` builds clean.

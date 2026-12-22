@@ -356,5 +356,9 @@ bool SpritesReady();
 
 void Draw(const GLFuncs& gl);
 
+// A level started: the sprite textures are keyed by the game's STexture objects, which the new level's texture cache
+// creates again, so the old entries (dangling keys, addresses the new sprites reuse) and their GL textures go.
+void ResetLevel();
+
 void Shutdown();
 } // namespace PortModels3DDraw

@@ -8955,6 +8955,8 @@ void PresentTpp()
     static PortPass3D::Vec3 sNearBox = {0.0f, 0.0f, 0.0f};
     static PortPass3D::Vec3 sNearSun = {0.0f, 0.0f, 0.0001f};
     static unsigned int sNearCasters;
+    // A re-baked world (a level change) invalidates the near map even at the same box and sun: its blocks are new.
+    static unsigned int sNearWorld;
     static bool sNearValid;
     const bool nearOn = shadowsOn && !getenv("REG2_3D_NONEARSHADOW");
     if (!nearOn)
@@ -8973,7 +8975,8 @@ void PresentTpp()
                            fabsf(farSun.mToSun.mX - sNearSun.mX) + fabsf(farSun.mToSun.mY - sNearSun.mY) +
                                    fabsf(farSun.mToSun.mZ - sNearSun.mZ) >
                                0.002f ||
-                           nearCasters != sNearCasters || PortPass3D::ModelCaptureArmed();
+                           nearCasters != sNearCasters || farWorld != sNearWorld ||
+                           PortPass3D::ModelCaptureArmed();
     if (nearOn && nearStale && PortPass3D::BeginShadowNear(farBox))
     {
         const ProfScope prof(sProfTiming ? kProfNearShadow : -1);
@@ -8989,6 +8992,7 @@ void PresentTpp()
         sNearBox = farBox;
         sNearSun = farSun.mToSun;
         sNearCasters = nearCasters;
+        sNearWorld = farWorld;
         sNearValid = true;
     }
     // The frame's nearby lamps (street lamps at night, car headlights) each get a perspective depth tile, drawn from
@@ -9525,5 +9529,20 @@ void TopDownLighting()
 bool TopDownLit()
 {
     return sTopDownLit;
+}
+
+void ResetLevel()
+{
+    // A new level's map is a different set of blocks and a different style: the bake has to run again from the new
+    // Level, and every GPU object built from the old one (packed VBO, tile textures, ocean) goes with it. Without
+    // this BakeWorld's sWorldBaked guard skipped the bake for the whole process and the 3D view kept drawing the
+    // first level's mesh, tiles and collision after a map change.
+    PortWorld3D::Reset();
+    sWorldBaked = false;
+    sWorldFailed = false;
+    InvalidateLampShadowTiles();
+    sTopDownShadowValid = false;
+    PortModels3DDraw::ResetLevel();
+    ResetAimedCar();
 }
 } // namespace PortFrame3D

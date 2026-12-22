@@ -57,6 +57,11 @@ bool HideSprite(void* pSprite);
 // composited here so the HUD lands on top of it.
 void PresentTpp();
 
+// A level is starting (a new game, RETRY or a loaded save): the previous map's baked world, its tile textures and
+// the per-level model caches go, so the next frame bakes this level instead of drawing the last one's geometry and
+// tiles. Called from InitializeGame before the new map loads.
+void ResetLevel();
+
 // The top-down view's own lighting pass (the sun's shape and its shadow map), run from the game's renderer at the
 // start of its scene while the 3D view is off: the same sun and the same map the 3D view lights with, so the two
 // views agree at every hour without either one being drawn twice. Does nothing in the classic lighting mode.

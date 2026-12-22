@@ -179,6 +179,8 @@ struct SpriteTex
 };
 std::vector<SpriteTex> sSpriteTextures;
 std::vector<std::pair<const void*, const void*>> sSpriteUploaded;
+// The GL function table of the live context, for freeing the per-level sprite textures in ResetLevel.
+const GLFuncs* sGl;
 std::vector<GpuModel> sModels;
 PortMipTexture::Texture sSheets[3];
 // The models' own detail textures (tools/detail_textures.py): the glyph art of a car's bumper bar, which no sprite
@@ -1862,6 +1864,7 @@ bool SpritesReady()
 
 bool Ensure(const GLFuncs& gl)
 {
+    sGl = &gl;
     if (sReady)
     {
         return true;
@@ -8952,6 +8955,32 @@ void DrawPedShadows(const GLFuncs& gl)
     Draw(gl);
     sCarShadowDraw = savedCarShadowDraw;
     sInstances.swap(saved);
+}
+
+void ResetLevel()
+{
+    // The entries' keys are the old level's STexture pointers: freed with its texture cache, and the allocator hands
+    // the same addresses to the next level's sprites, so keeping them would paint the new map's cars and bodies with
+    // the previous level's sheet. Delete the GPU textures they own; the addon sheets and detail tiles stay.
+    if (sGl)
+    {
+        for (size_t i = 0; i < sSpriteTextures.size(); i++)
+        {
+            const SpriteTex& e = sSpriteTextures[i];
+            GLuint ids[6] = {e.mId, e.mCrispId, e.mRimId, e.mEndId, e.mClassId, e.mSheetId};
+            for (int k = 0; k < 6; k++)
+            {
+                if (ids[k])
+                {
+                    sGl->glDeleteTextures(1, &ids[k]);
+                }
+            }
+        }
+    }
+    sSpriteTextures.clear();
+    sSpriteUploaded.clear();
+    ClearCarShadows();
+    ClearPedShadows();
 }
 
 void Shutdown()
