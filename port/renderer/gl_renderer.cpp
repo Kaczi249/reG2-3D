@@ -2207,11 +2207,13 @@ void GLRenderer::ApplyState(u32 state, int smooth)
     {
         // Edges of integer quads on pixel boundaries, so MSAA leaves them sharp; texels sampled
         // where D3D's pixel centres would see them.
+        // reG2-3D: pageX shifts the page into the middle of the frame.
         gl.glUniform2f(sp.mOffset, pageX + mOffsetX - 0.5f, mOffsetY - 0.5f);
         gl.glUniform1f(sp.mSampleShift, mSampleShift + 0.5f * mTargetW / mLogicalW);
     }
     else
     {
+        // reG2-3D: pageX shifts the page into the middle of the frame.
         gl.glUniform2f(sp.mOffset, pageX + mOffsetX, mOffsetY);
         gl.glUniform1f(sp.mSampleShift, mSampleShift);
     }
