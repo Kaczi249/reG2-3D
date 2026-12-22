@@ -600,6 +600,18 @@ bool Bake()
     int collisionWallsSameBlock = 0;
     int collisionWallsNeighbour = 0;
     int collisionWallsFallback = 0;
+    // Turn 561: the bake's added walls are faceCollides(word) && tile 0 only. Every other patch this bake used
+    // to invent (facade gaps, undersides, hole boxes, per-cell paving, fallback floor) is a diagnostic opt-in, off
+    // by default; REG2_3D_NOGAP=1 / REG2_3D_NOPAVECELLS=1 still force their patch off.
+    const auto envOn = [](const char* pName) -> bool {
+        const char* pValue = getenv(pName);
+        return pValue != NULL && *pValue != '\0' && atoi(pValue) != 0;
+    };
+    const bool sGapFill = envOn("REG2_3D_GAPFILL") && getenv("REG2_3D_NOGAP") == NULL;
+    const bool sHoleDress = envOn("REG2_3D_HOLEDRESS");
+    const bool sUnderSides = envOn("REG2_3D_UNDERSIDES");
+    const bool sPaveCells = envOn("REG2_3D_PAVECELLS") && getenv("REG2_3D_NOPAVECELLS") == NULL;
+    const bool sFallbackFloor = envOn("REG2_3D_FALLBACKFLOOR");
     // A tile word to the texture it names, with the same validity test the repair uses below.
     const auto resolveTile = [](u16 word) -> const STexture* {
         if (!gGtx_0x106C || !gTextureCache_15D8)
@@ -1537,7 +1549,7 @@ bool Bake()
                             continue;
                         }
                         const bool noTile = (word & block_face::tile_idx_mask) == 0;
-                        if (noTile && !sCollisionWallFill)
+                        if (noTile && (!sCollisionWallFill || !faceCollides(word)))
                         {
                             continue;
                         }
@@ -1727,9 +1739,10 @@ bool Bake()
                     // can leave blank and the 3D camera walk into from the other side: the wall exists, its art is
                     // the neighbour's word, and the face is built here with that word's tile — the same tile the
                     // 2D view draws on the neighbour's side, which the isometric camera culled from this side.
-                    static const bool sNoGap = getenv("REG2_3D_NOGAP") != NULL;
+                    // Off by default since turn 561 (diagnostic opt-in REG2_3D_GAPFILL=1): a gap fill adds a wall
+                    // face the block's own word does not carry a collision bit for.
                     bool gapFace = false;
-                    if (!sNoGap && !wordWall && (word & block_face::tile_idx_mask) == 0 && pBlock->mLid != 0 &&
+                    if (sGapFill && !wordWall && (word & block_face::tile_idx_mask) == 0 && pBlock->mLid != 0 &&
                         pBlock->mArrows == 0 && !solidAt(nx, ny) &&
                         !tileIsObject(reinterpret_cast<const void*>(resolveTile(static_cast<u16>(pBlock->mLid)))))
                     {
@@ -2243,7 +2256,9 @@ bool Bake()
                 const float underX1 = partialShape ? partX1 : 1.0f;
                 const float underY0 = partialShape ? partY0 : 0.0f;
                 const float underY1 = partialShape ? partY1 : 1.0f;
-                if (!lidIsObject && hasTop && level > 1 && openUnder &&
+                // Off by default since turn 561 (diagnostic opt-in REG2_3D_UNDERSIDES=1): a lid is a one-sided
+                // surface the map does not give a floor face on the block below.
+                if (sUnderSides && !lidIsObject && hasTop && level > 1 && openUnder &&
                     !PortWorld3D::CoveredBox(before, after, fx + underX0, fx + underX1, fy + underY0, fy + underY1,
                                              z0 - 0.03f, z0 + 0.03f))
                 {
@@ -2328,11 +2343,8 @@ bool Bake()
                 {
                     repairedCells++;
                 }
-                // Off by default: the per-cell paving made some captures come back with a duplicated ceiling, so the
-                // texture plane from the level is what ships until this is debugged. REG2_3D_PAVECELLS=1 turns it on.
-                // Only the walking level: paving higher levels produced mirrored planes over the roof, and the ground
-                // floor is what the camera actually sees an empty cell on. REG2_3D_NOPAVECELLS=1 turns it off.
-                static const bool sPaveCells = getenv("REG2_3D_NOPAVECELLS") == NULL;
+                // Off by default since turn 561 (diagnostic opt-in REG2_3D_PAVECELLS=1): paving adds a horizontal
+                // plane to an empty cell of the walking level. REG2_3D_NOPAVECELLS=1 still forces it off.
                 // A cell over water is not a missing floor: paving it laid a borrowed tile from the previous cell as
                 // a floating plane over the sea beside every bridge. Only solid ground below is a hole to fill.
                 const STexture* pBelowLid =
@@ -2626,6 +2638,10 @@ bool Bake()
             int cellsFilled = 0;
             int facesFilled = 0;
             static const bool sHoleDbg = getenv("REG2_3D_HOLEDBG") != NULL;
+            // Off by default since turn 561 (diagnostic opt-in REG2_3D_HOLEDRESS=1): a hole box invents its top,
+            // underside and sides from the fallback tiles. sHoleBits itself stays for telemetry and the debug view.
+            if (sHoleDress)
+            {
             for (size_t cell = 0; cell < 256u * 256u * 8u; cell++)
             {
                 if (!(sHoleBits[cell >> 3] & (1u << (cell & 7))))
@@ -2707,6 +2723,7 @@ bool Bake()
                 }
                 cellsFilled++;
             }
+            }
             fprintf(stderr, "[render3d] holes dressed: %d cells, %d faces\n", cellsFilled, facesFilled);
 
             // The kerb's step face: where a lowered road cell meets a cell that still has its lid at the level's top,
@@ -2775,7 +2792,10 @@ bool Bake()
             }
         }
         PortWorld3D::EndCapture();
-        PortWorld3D::SetFloorBits(sFloorBits, sizeof(sFloorBits));
+        // Off by default since turn 561 (diagnostic opt-in REG2_3D_FALLBACKFLOOR=1): the fallback floor draws a
+        // horizontal quad for every hole cell the map paints a lid on.
+        static const unsigned char sNoFloorBits[256 * 256 * 8 / 8] = {0};
+        PortWorld3D::SetFloorBits(sFallbackFloor ? sFloorBits : sNoFloorBits, sizeof(sFloorBits));
         // What those cells are: a hole that is a wall needs a face, one that is a floor needs a lid, and the
         // difference is in the block itself. The tally by kind is what says which fix is the right one.
         {

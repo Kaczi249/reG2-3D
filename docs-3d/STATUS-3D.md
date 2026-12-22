@@ -19419,3 +19419,35 @@ code actually says, and what was actually broken:
   view at 113.5 124.7: the ped cards are hard blocks (no smoothing on any card), the HUD on the faces. The next
   Windows exe the user runs is therefore turn 559, sprites crisp and in their 2D colours; the FONTS option still
   switches the text between the faces (NEW) and the game's pixels (ORIGINAL).
+
+## Turn 561 — the bake adds only collision walls with tile 0; the other patches become diagnostic opt-ins
+
+The user's review of the bake: `sCollisionWallFill` / `faceCollides(word)` already textures tile-0 collision walls,
+but the bake still invented geometry outside that rule. This turn narrows the default bake to that rule and moves
+the rest behind diagnostic switches.
+
+- **What still violated the rule** (`Source/3D/world3d_bake.cpp`): (1) whole boxes for `sHoleBits` cells after the
+  main pass (`ContinueCapture`, top/underside/sides from fallback tiles), (2) the facade `gapFace` repair on a
+  neighbour's wall word, (3) the lid underside pass (`undersides`), (4) the per-cell paving plane (`sPaveCells`,
+  default on), and (5) the fallback floor quads from `sFloorBits` in `world3d.cpp` (`sGroundVbo`).
+- **The fix** (`Source/3D/world3d_bake.cpp`): the only added walls remain
+  `faceCollides(word) && (word & block_face::tile_idx_mask) == 0` (map border `x/y == 0 || 255` and `solidAt`
+  neighbours still skipped); the partial-shape branch also requires `faceCollides` when its word has tile 0. The
+  non-wall patches are now off by default and only run through diagnostic opt-ins, read once per bake:
+  `REG2_3D_GAPFILL=1` (gapFace), `REG2_3D_HOLEDRESS=1` (hole boxes), `REG2_3D_UNDERSIDES=1` (undersides),
+  `REG2_3D_PAVECELLS=1` (paving), `REG2_3D_FALLBACKFLOOR=1` (`SetFloorBits`; off passes a zero bit array).
+  `REG2_3D_NOGAP=1` / `REG2_3D_NOPAVECELLS=1` still force their patch off. `sHoleBits` and `MarkGeometryCells`
+  are still computed for `REG2_3D_DEBUGVIEW=holes`, telemetry and `REG2_3D_HOLEDBG`/`HOLEREPORT`; no hole-box
+  triangles enter `sCaptured` unless `REG2_3D_HOLEDRESS=1`.
+- **Measured** (hidden Linux GL, `REG2_3D_MAXFRAMES=120`, same registry):
+  - **bil**: default `faces rebuilt 24 090` (13 520 wall triangles, 10 570 lid triangles), **6 762 collision walls
+    textured (2 870 same-block / 3 280 neighbour / 612 map fallback)** — unchanged from turn 559 — 0 facade gaps,
+    0 undersides, `holes dressed: 0 cells, 0 faces`, captured 336 048 triangles. All five diagnostic flags on:
+    80 564 faces (16 482 wall + 10 570 lid), 1 800 facade gaps, 53 512 undersides, `holes dressed: 97 cells, 280
+    faces`, captured 390 126 — identical to turn 559's bake.
+  - **ste**: default 23 927 faces (9 229 wall triangles), 4 505 collision walls (1 855 / 2 114 / 536), 0/0, captured
+    311 427; all flags on: 73 588 faces (11 103 wall), 1 045 facade gaps, 47 787 undersides, `holes dressed: 166
+    cells, 501 faces`, fallback floor 1 cell, captured 360 557 — identical to turn 559's bake.
+  - **bil `REG2_3D_WALLCHECK`** (default): 1 170 faces with a tile the mesh does not cover, 22 413 faces with no tile,
+    2 918 facade gaps, 3 946 open cells walled in on 2+ sides; the gap/well rows are now reported, not filled.
+- Docs: `README-3D.md` lists the five opt-in switches and the default rule; `PLAN-3D.md` 561.

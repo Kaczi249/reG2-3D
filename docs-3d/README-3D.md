@@ -2604,6 +2604,13 @@ down-left, 0xC0/0xD0 down-right, 0xB4/0xC4 the whole cell), partial shapes their
 `undersides` wil 3780 → 57 696 triangles, ste 6434 → 47 787, bil 8752 → 53 512 (world 271 543 → 325 459 /
 315 156 → 356 509 / 338 172 → 382 932); `tools/audit/audit_undersides.py` replays it: 34 376 / 32 280 / 30 041 quads.
 
+**Diagnostic opt-ins (turn 561)**: the bake's **added walls are `faceCollides(word)` with tile 0 only**
+(`REG2_3D_COLLISIONWALLS`, default on). Every non-wall patch above is off by default and can be re-enabled for
+diagnostics: `REG2_3D_GAPFILL=1` facade gaps, `REG2_3D_UNDERSIDES=1` the underside pass described here,
+`REG2_3D_HOLEDRESS=1` the hole boxes, `REG2_3D_PAVECELLS=1` the per-cell paving, `REG2_3D_FALLBACKFLOOR=1` the
+fallback floor quads (`sFloorBits` → `sGroundVbo`). `sHoleBits`/`MarkGeometryCells` still feed telemetry and
+`REG2_3D_DEBUGVIEW=holes`; `REG2_3D_NOGAP=1` / `REG2_3D_NOPAVECELLS=1` force their patch off.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".
@@ -2744,11 +2751,15 @@ and the slanted quad).
 | `REG2_3D_HOLEVIEW=1` | paint the hole view in the sky shader (debug) |
 | `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
 | `REG2_3D_MOTIONBLUR=<f>` | motion blur strength in the post pass (default 0.65; `0` disables it) |
-| `REG2_3D_NOGAP=1` | bake without the facade-gap repair (A/B) |
+| `REG2_3D_NOGAP=1` | bake without the facade-gap repair (A/B; the repair is off by default since turn 561 anyway) |
+| `REG2_3D_GAPFILL=1` | turn 561 diagnostic opt-in: enable the facade-gap repair (off by default; a gap face adds a wall the block's own word has no collision bit for) |
+| `REG2_3D_HOLEDRESS=1` | turn 561 diagnostic opt-in: dress holes with boxes (top/underside/sides from fallback tiles; off by default, `sHoleBits` stays for telemetry/debug) |
+| `REG2_3D_UNDERSIDES=1` | turn 561 diagnostic opt-in: add inverted lid undersides (turn 555 rule; off by default) |
+| `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
-| `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default; also shown as `pave` in the debug panel) |
-| `REG2_3D_PAVECELLS=1` | enable the per-cell paving plane in the bake (debug, off by default) |
+| `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default since turn 561 anyway) |
+| `REG2_3D_PAVECELLS=1` | turn 561 diagnostic opt-in: enable the per-cell paving plane in the bake (off by default; also shown as `pave` in the debug panel) |
 | `REG2_3D_NOSPRITETEX=1` | do not upload game sprite textures for models; fall back to the runtime sheets (`car.rgba`/`ped.rgba`) |
 | `REG2_3D_SPIN=<rad/frame>` | scripted yaw turn for tests, exercises every view direction headless |
 | `REG2_3D_SPRITETEX=1` | upload model sprite textures from the game's cache (debug toggle shown in the debug panel) |
