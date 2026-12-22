@@ -20347,3 +20347,20 @@ took turns 577–585 while this was written; the comments say turn 586.)
   sheet 441x671 at scale 8, rear end shows the 2D bumper/plate tiles, flanks keep the blue/white livery, wheels show
   tread and ribbed lenses; Taxi 56 (`TESTSKIN=50`) checked too. Hidden Vulkan run (`REG2_3D_VULKAN=1`, same Cop Car):
   device RADV RX 9070 XT, shader OK, screenshot matches GL.
+
+## Turn 588 — car sprite classifier: luma-separated chroma distance
+
+- **What was wrong.** `BuildCarMaterialMap`, the paint refine step and the roof same-paint test measured colour distance as
+  normalized chroma `r/(r+g+b) - base/(sum)`. For dark paints and shadows the sum is small, so a one-step palette change
+  moved the distance by a third or more: dark glass, tyres and shaded paint flipped between classes and the paint base
+  was unstable. `refinePaint` and the roof check used the same formula.
+- **The fix.** New `CarChroma(r, g, b, &cr, &cb)` computes `(r - luma, b - luma) * 0.85` (YCbCr-like chroma, scaled to
+  match the old normalized-rgb distance on mid tones), and all three distances now use it: `cdist` per pixel in
+  `BuildCarMaterialMap`, the `0.10` paint-cluster gate in `AnalyzeCarSpritePaint::refinePaint`, and the `0.075` roof
+  `samePaint` gate. No thresholds were changed; the distance is no longer a division by `r+g+b`.
+- **Verified.** `sh tools/build3d.sh --target gta2` clean (`models3d_draw.cpp` rebuilt; the build tree also carried a
+  parallel session's soft-particle edits). Hidden GL run (`REG2_3D_TESTMODEL=1 REG2_3D_CARPAINTDBG=1`, hour 13):
+  Cop Car (12, sprite 11) — paint 0.635 0.749 0.804, 1198 paint / 3 glass / 7 trim / 612 dark / 45 warm lamp / 113 cool
+  lamp, roof `band rows 21..35` lacquer; Schmidt (36, sprite 31) — paint 0.345 0.216 0.169, 677 paint / 33 glass /
+  103 chrome / 136 trim / 152 dark, roof lacquer; both screenshots match the previous look, sheet flanks and 2D ends
+  unchanged.

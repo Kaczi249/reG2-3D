@@ -1350,3 +1350,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   bloom (last, 16 bright-weighted spiral taps from the BLOOM option / `REG2_3D_BLOOM`, reach in 1440-high pixels);
   PostFrame row 14 `mBloomFxaa` (15 rows); GL and Vulkan checked with the TESTFX quads and a night street.
 - 587: car sheet polish — `SpriteWithoutOutline` (silhouette ring averaged from interior) before the plan/end upscale, 2D `endCols` rear/front regions sampled across the width and inward from each column's silhouette, removed `sharp` copy, `CarSheetTexture` 0.01 footprint tolerance, procedural car part detail via `uMatKind` (tyre tread, ribbed lenses, trim grain; ModelFrame row 16.w), verified GL + Vulkan.
+- 588: car sprite classifier chroma distance in a luma-separated YCbCr-like space (`CarChroma`, scale 0.85) for `cdist`, `refinePaint` and the roof same-paint gate — no more division by `r+g+b` on dark pixels; Cop Car and Schmidt debug logs and stills checked.

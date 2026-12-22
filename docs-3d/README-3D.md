@@ -5037,6 +5037,11 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   `add_screen_glass_panel`'s rows crowd at the pane's ends (17 shares: 0, .015, .04, .075, .12, .18, .26, .36, .47,
   .58, .69, .78, .86, .92, .96, .985, 1) so the corner arc is a curve and not a step.
 
+**Turn 588 — classifier chroma distance.** `CarChroma(r, g, b, &cr, &cb)` returns YCbCr-like chroma (r−luma, b−luma,
+×0.85, calibrated to the old normalized-rgb distance on mid tones). `BuildCarMaterialMap`'s `cdist`, the `0.10` paint
+cluster gate in `refinePaint` and the roof `0.075` same-paint gate all use it instead of dividing by `r+g+b`, which
+made the distance unstable on dark paints and shadows.
+
 **Turn 587 — outline cleaning, 2D ends, part detail.** `SpriteWithoutOutline` replaces the silhouette-ring pixels
 with the average of the opaque interior pixels beside them; `BuildCarSheet` builds the plan and the end regions from
 that cleaned copy (the rim/end band measurement still reads the untouched lacquer copy). The rear/front regions keep

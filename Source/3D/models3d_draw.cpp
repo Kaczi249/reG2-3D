@@ -3315,6 +3315,16 @@ static bool CarWeightedColour(const std::vector<unsigned int>& pixels, size_t co
     return true;
 }
 
+// Chroma of a colour in a luma-separated YCbCr-like space, scaled to match the old normalized-rgb distance on
+// mid tones. Dividing by r+g+b made the chroma distance explode for dark paints and shadows (one palette step
+// changed it by a third), so dark glass, tyres and shaded paint moved between classes with tiny brightness changes.
+static void CarChroma(float r, float g, float b, float* pCr, float* pCb)
+{
+    const float l = 0.299f * r + 0.587f * g + 0.114f * b;
+    *pCr = (r - l) * 0.85f;
+    *pCb = (b - l) * 0.85f;
+}
+
 // Builds the material map of one sprite: the unary weights of every pixel and their bilateral relaxation. `base` is
 // the k-means paint base the caller sampled — the paint model every pixel is scored against.
 static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, int h, const float base[3],
@@ -3334,7 +3344,9 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
     const float baseMin = std::min(base[0], std::min(base[1], base[2]));
     const float baseSat = std::max(0.08f, baseMax > 1e-4f ? (baseMax - baseMin) / baseMax : 0.0f);
     const float baseSum = std::max(1e-4f, base[0] + base[1] + base[2]);
-    const float br = base[0] / baseSum, bg = base[1] / baseSum, baseB = base[2] / baseSum;
+    const float br = base[0] / baseSum, baseB = base[2] / baseSum;
+    float baseCr = 0.0f, baseCb = 0.0f;
+    CarChroma(base[0], base[1], base[2], &baseCr, &baseCb);
 
     std::vector<unsigned char> opaque(count, 0);
     std::vector<float> lum(count, 0.0f), sat(count, 0.0f), cdist(count, 0.0f), ratio(count, 0.0f);
@@ -3356,9 +3368,10 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
             const float hi = std::max(r, std::max(g, b));
             const float lo = std::min(r, std::min(g, b));
             sat[at] = hi > 1e-4f ? (hi - lo) / hi : 0.0f;
-            const float sum = std::max(1e-4f, r + g + b);
-            const float dr = r / sum - br, dg = g / sum - bg, db = b / sum - baseB;
-            cdist[at] = std::sqrt(dr * dr + dg * dg + db * db);
+            float cr = 0.0f, cb = 0.0f;
+            CarChroma(r, g, b, &cr, &cb);
+            const float dcr = cr - baseCr, dcb = cb - baseCb;
+            cdist[at] = std::sqrt(dcr * dcr + dcb * dcb);
             ratio[at] = l / paintLum;
             if (x < x0) x0 = x;
             if (x > x1) x1 = x;
@@ -4457,8 +4470,8 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
     // Refine against the paint's chromaticity: shaded and lit paint joins the median, tyres and glass do not.
     const auto refinePaint = [&all](float baseColour[3])
     {
-        const float baseSum = std::max(1e-4f, baseColour[0] + baseColour[1] + baseColour[2]);
-        const float br = baseColour[0] / baseSum, bg = baseColour[1] / baseSum, bb2 = baseColour[2] / baseSum;
+        float baseCr = 0.0f, baseCb = 0.0f;
+        CarChroma(baseColour[0], baseColour[1], baseColour[2], &baseCr, &baseCb);
         std::vector<float> r2, g2, b2;
         r2.reserve(all.size() / 2);
         g2.reserve(all.size() / 2);
@@ -4466,9 +4479,10 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
         for (size_t i = 0; i < all.size(); i++)
         {
             const CarSample& s = all[i];
-            const float sum = std::max(1e-4f, s.mR + s.mG + s.mB);
-            const float dr = s.mR / sum - br, dg = s.mG / sum - bg, db = s.mB / sum - bb2;
-            if (dr * dr + dg * dg + db * db < 0.10f * 0.10f)
+            float cr = 0.0f, cb = 0.0f;
+            CarChroma(s.mR, s.mG, s.mB, &cr, &cb);
+            const float dcr = cr - baseCr, dcb = cb - baseCb;
+            if (dcr * dcr + dcb * dcb < 0.10f * 0.10f)
             {
                 r2.push_back(s.mR);
                 g2.push_back(s.mG);
@@ -4666,12 +4680,12 @@ static bool AnalyzeCarSpritePaint(std::vector<unsigned int>& pixels, int w, int 
                 // plausible brightness ratio wears the lacquer, the same colour as the body; a roof that really is
                 // another colour (a white roof on a red car) — and a glass canopy, which is dark or of another hue —
                 // keeps the sampled colour.
-                const float roofSum = std::max(1e-4f, roofSample[0] + roofSample[1] + roofSample[2]);
-                const float baseSum = std::max(1e-4f, base[0] + base[1] + base[2]);
-                const float dr = roofSample[0] / roofSum - base[0] / baseSum;
-                const float dg = roofSample[1] / roofSum - base[1] / baseSum;
-                const float db = roofSample[2] / roofSum - base[2] / baseSum;
-                const float cdist = std::sqrt(dr * dr + dg * dg + db * db);
+                float roofCr = 0.0f, roofCb = 0.0f, baseCr = 0.0f, baseCb = 0.0f;
+                CarChroma(roofSample[0], roofSample[1], roofSample[2], &roofCr, &roofCb);
+                CarChroma(base[0], base[1], base[2], &baseCr, &baseCb);
+                const float dr = roofCr - baseCr;
+                const float db = roofCb - baseCb;
+                const float cdist = std::sqrt(dr * dr + db * db);
                 const float roofLum = 0.299f * roofSample[0] + 0.587f * roofSample[1] + 0.114f * roofSample[2];
                 const float ratio = roofLum / baseLum;
                 const bool samePaint = cdist < 0.075f && ratio > 0.62f && ratio < 2.60f;
