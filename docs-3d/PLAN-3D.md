@@ -1369,3 +1369,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   true`), rear band half 0.625; Wellard rear 114..116 → 112..115; specs 001/012 regenerated (parts/sections follow
   the cabin), both models rebuilt (12: 3 892 tris, 1: 3 257 faces); carcheck 83/0 flagged, 0 overhangs, 0 crossings,
   0 doubles, slivers 221/144, `test_build_car.py` passes.
+- 592: code audit + Rust rewrite verdict — tracked tree 425 429 lines (Source 167 090, Source/3D 45 338 + 3 394 GLSL, port/src 46 768, port/net 39 805, renderer 14 947, compat 11 077, tools 27 591 Python); no Rust rewrite (upstream-matching decompilation in Source, 624 GTA2_PORT hooks, GPU-bound renderer, Python/Blender pipeline); instead: ctest+ASan/fuzz in CI, split giant TUs, warnings for fork code, pure-function unit tests.

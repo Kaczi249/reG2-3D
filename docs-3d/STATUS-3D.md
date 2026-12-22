@@ -20458,3 +20458,42 @@ built.
   --all`: 83 cars, 0 flagged (12: post yes/yes, plan 0.975); `audit_car_models.py` on both: 0 overhangs, 0 crossing
   pairs, 0 duplicated triangle sets, slivers 12 = 221 (was 223), 1 = 144 (was 147); `test_build_car.py` passes; back
   and top modelsheet views of the Cop Car show the two rear panes with the pillar between them, as the sprite draws.
+
+## Turn 592 — code audit: is a Rust rewrite worth it?
+
+The user asked for an audit of the codebase and a verdict on rewriting it in Rust. No code changed; the numbers are
+from `deea47701` (t591).
+
+- **Size and ownership.** Tracked tree 425 429 lines (cpp/hpp/h/c/py/glsl/js/kts). `Source/` 167 090 lines / 284
+  files — decompiled GTA2 (upstream reG2, reccmp targets `9.6f.exe`/`10.5.exe`, shared with upstream merges).
+  `Source/3D/` 45 338 C++ + 3 394 GLSL — the fork's 3D layer (Vulkan + GL, own glTF loader, lighting, weather).
+  `port/src/` 46 768 (124 files) — gameplay/UI/settings hooks, 624 `GTA2_PORT` guards in `Source/`. `port/net/`
+  39 805 — ENet transport, bitstream/protocol, session, server, 8 ctest suites (2 822 lines). `port/renderer/`
+  14 947, `port/compat/` 11 077, `port/android` + `port/web` 7 003, `tools/` 27 591 Python (45 files, Blender model
+  builders, audits, game API). Fork-owned C++ ≈ decompiled game, ~168k lines each; Linux binary 10.6 MB.
+- **Strengths.** Upstream `Source/` is touched only at registered hooks (`upstream_report.py --check`); new code
+  goes to `Source/3D/` + `port/src/`. `port/net/` is modern and tested (`test_core` 886, `test_encoder` 779,
+  `test_rounds` 412, `test_transport` 195, `test_bot` 173, `test_pacing` 172, `test_link_warning` 119,
+  `test_mis2scr.py` 86; `GTA2_GAME=OFF` builds only them). Build-time guards (`ui_translations.py check`,
+  `test_build_car.py`, car audits, `gameapi.py` hidden runs). 15 TODO/FIXME/HACK/XXX markers.
+- **Weaknesses.** Game code sits on VC6 UB by design: `-w`, `-fwrapv -ftrivial-auto-var-init=zero
+  -fno-delete-null-pointer-checks -fno-strict-aliasing -fms-extensions -fasm-blocks -fshort-wchar -fsigned-char`;
+  in `Source/`: 178 `goto`, 1 059 `strcpy/strcat/sprintf/memcpy`, 16 `extern` global headers. Fork C++: 1 237
+  `reinterpret_cast`, 627 raw alloc/free vs 48 `unique_ptr` and 0 `shared_ptr`, 4 templates. Giant TUs:
+  `frame3d.cpp` 9 753, `models3d_draw.cpp` 9 669, `vk3d.cpp` 6 754, `pass3d.cpp` 4 526, `settings.cpp` 3 373,
+  `menu.cpp` 3 313; `Source/3D` includes `Source/` and `port/src/` by relative path. No automated tests for the 3D
+  layer or the port UI (verified by hidden runs/stills); no workflow runs `ctest` (CI builds/packages on dispatch
+  and tags). Single-threaded game (7 thread uses).
+- **Verdict: no Rust rewrite.** (1) `Source/` exists to match the original EXEs and merge upstream — rewriting it
+  would be a reimplementation of GTA2 with no parity oracle, losing "same missions, physics and timing". (2) The
+  fork's code is not self-contained: it reads game globals/pools/fix16 structs through the 624 hooks; a Rust layer
+  would need a C ABI wrapper over all of it, more fragile than the code it replaces, with nothing to own. (3) The
+  rendering (~45k lines) is GPU-bound and the 27.6k-line Python/Blender pipeline would be rewritten and re-verified
+  — a one-year+ freeze against current velocity (6 183 commits / 90 days, 877k added lines). (4) Memory safety risk
+  is in the decompiled code fed by packets, untouched by a partial rewrite; the cheap mitigations are stack
+  protector + auto-var-init, and the next step is fuzzing/sanitizers on the net parsers, not a language change.
+  Rust could fit a new standalone sidecar/tool with a C ABI; nothing in the tree needs it.
+- **Worth doing instead (ROI):** 1. `ctest -L net` + an ASan/UBSan build and a fuzz loop over
+  `BitReader`/snapshot decode in CI. 2. split the four giant `Source/3D` TUs. 3. a thin read-only game-state
+  header for the 3D layer. 4. warnings/clang-tidy for fork code only (`GTA2_WARN_SHORTEN` as a start). 5. unit tests
+  for pure 3D functions (tile relief, GLB/JSON loader, day/night curves).
