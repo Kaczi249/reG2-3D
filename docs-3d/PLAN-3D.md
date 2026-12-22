@@ -1113,3 +1113,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `port_motion_blur`, `r2_475`/`r2_476`) after BLOOM in `kEffectsSettings`; `pass3d.cpp` `FillPostValues` reads it per
   frame, `REG2_3D_NOMOTIONBLUR` off / `REG2_3D_MOTIONBLUR=<f>` on and strength regardless, PRESET CLASSIC off / ENHANCED
   on, `?nofx` off; `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl` include dirs for `settings.hpp`.
+- 517: connector ceiling — the lid-only middle cells of a deck over a passage get an underside (`deckCeiling` in
+  `world3d_bake.cpp`: real lid tile, no wall words of its own, ≥2 same-level lid neighbours, ground under the
+  column); the wil passage at 236..239 × 40 lvl 3 (237,40 / 238,40, lids 117) showed the sky through the lid —
+  `undersides` wil 2116 → 2722 (+606 tris), bil 4396 → 5156, ste 3590; picks/screenshots at 237.5,40.5 pitch 49
+  and the user's 235.4,40.6 yaw 136 pitch 22 dist 1.5.

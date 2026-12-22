@@ -18293,3 +18293,33 @@ The 3D post pass had motion blur but no menu switch: only `REG2_3D_NOMOTIONBLUR`
   the registry gets `port_motion_blur = dword:00000000` on exit; `tools/build3d.sh` builds clean.
 - **Docs**: README-3D (SETTINGS MENU EFFECTS bullet, turn 517 paragraph, `REG2_3D_MOTIONBLUR` row and turn 220 note),
   PLAN-3D bullet 517.
+
+## Turn 517 — connector ceiling: the lid-only middle cells of a deck over a passage get their underside (wil 237,40 / 238,40 lvl 3)
+
+The user's screenshot (the district is **wil**, not bil: `see 236,39 lvl 2 -x tile 105` is `236,39 lvl 2 L 0x0c69` in
+`wil.gmp`; bil's same cell has tile 838): TPP at `cell 235,40 lvl 2`, `pos 235.4 40.6 2.5`, `yaw 136 SE pitch 22`,
+looking up into the covered passage at 236..239 × 40 — the coffered ceiling (236,40 lvl 3, tile 118) is there and
+ends at the cell edge; beyond it the passage showed the sky/gaps ("tu w tym miejscu nie ma tekstur sufitu … trzeba je
+dorobić tak jak w przypadku innych łączników").
+
+- **What the map has there** (`wil.gmp`, cross-checked with `REG2_3D_MAPDBG` and `REG2_3D_TILESHOT`): the passage
+  cells 236..239, 40 are air at lvl 2 (z 2..3); the roof is four lvl-3 blocks — 236,40 (lid 118 + L wall 125),
+  237,40 and 238,40 (lid 117, **no wall words**), 239,40 (lid 118 + R wall 125) — over ground at lvl 1 (237,40 /
+  238,40 have the invisible lid word 0x0800; the bake's floor rule gave them tile 64). The underside pass
+  (`world3d_bake.cpp`) built undersides only for the two wall-bearing cells: `236,40` tile 118 is the coffered
+  ceiling in the screenshot, while `237,40` / `238,40` had `floorNeighbours` 0 and no wall words so `spanOverGround`
+  stayed false — looking up inside the passage at `237.5,40.5` pitch 49 gave `238,40 lvl 4 z tile 117` (the lid's
+  top face, normal +z; its back side is culled) and far-away walls through the hole.
+- **Fix** (`world3d_bake.cpp`, `deckCeiling` flag beside `spanOverGround`): a block with a real lid tile
+  (`mLid & tile_idx_mask`), **no wall words of its own**, not a gradient slope, ground somewhere down its column, and
+  at least two of its level neighbours carrying a lid tile is the middle of a deck over a passage and gets the same
+  underside at `z = level` with its own lid tile — the Turn 207 floor rule (`deckNoLid`) read the other way round.
+  The column scan runs once for `floorNeighbours < 2` and feeds both `spanOverGround` (`ownWalls != 0`) and
+  `deckCeiling`; the Turn 112/208 cases are unchanged.
+- **Measured** (`[render3d]` log): wil `undersides` 2116 → **2722**, world baked 269 879 → **270 485** triangles
+  (+606, +0.22 %); bil 4396 → **5156** (world 333 816 → 334 576, +760); ste 3590. Inside the passage at
+  `237.5,40.5` pitch 49 the pick is now `237,40 lvl 3 -z tile 117` (sky before); the user's view
+  (`235.4,40.6` yaw 136 pitch 22, dist 1.5 = the screenshot's framing, `port_cam_distance` 200 %) shows the coffered
+  ceiling running on over 237,40 (`pick 237.41 40.34 3.00 normal -z tile 117`, was `243,37 lvl 4`); the wil level-5
+  roof deck (36..42 × 1..2, lid 878) got its underside at z=5 (`tile 878`). Top-down and the 2D view unchanged
+  (undersides are not visible from above).

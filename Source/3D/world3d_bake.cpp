@@ -1945,6 +1945,7 @@ bool Bake()
                     (pBlock->mLid & block_face::tile_idx_mask) != 0 && tileIsObject(faceTexture(pBlock->mLid));
                 int floorNeighbours = 0;
                 bool spanOverGround = false;
+                bool deckCeiling = false;
                 // What is under the block has to be air to be an overhang: a storey of wall below it (walls and no
                 // lid, which is how a multi-storey facade is stored) is not. Taking it for air hung a full-cell
                 // underside inside the building, and beside a chamfered corner the cell square that stuck out of
@@ -1974,24 +1975,52 @@ bool Bake()
                     // the road two or three levels down. Its own wall words say it is a built block, and the ground
                     // under the column says the space beneath it is one the player walks in — without either the
                     // bridge over the road got no bottom and the 3D view looked out at the sky under its edge.
-                    if (floorNeighbours < 2 &&
-                        (pBlock->mLeft | pBlock->mRight | pBlock->mTop | pBlock->mBottom) != 0)
+                    if (floorNeighbours < 2)
                     {
+                        const int ownWalls = pBlock->mLeft | pBlock->mRight | pBlock->mTop | pBlock->mBottom;
+                        bool columnGround = false;
                         for (u32 down = level; down-- > 0;)
                         {
                             const gmp_block_info* pDown = gMap_0x370->GetBlockOrNull(
                                 static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(down));
                             if (pDown && (pDown->mLid != 0 || IS_GRADIENT_SLOPE(pDown->mSlopeType)))
                             {
-                                spanOverGround = true;
+                                columnGround = true;
                                 break;
                             }
+                        }
+                        spanOverGround = ownWalls != 0 && columnGround;
+                        // A ceiling over a connector: the block is the middle of a deck — a real lid and no wall
+                        // words of its own, at least two of its level neighbours carrying a lid — with ground under
+                        // its column (the passage beneath the roof). The top-down map never draws a bottom face, so
+                        // the connector at 237,40/238,40 lvl 3 (wil) read as an open roof; this is the deck the floor
+                        // rule above (deckNoLid, turn 207) looks for, read the other way round.
+                        if (ownWalls == 0 && columnGround && (pBlock->mLid & block_face::tile_idx_mask) != 0 &&
+                            !IS_GRADIENT_SLOPE(pBlock->mSlopeType))
+                        {
+                            int lidNeighbours = 0;
+                            for (int i = 0; i < 4; i++)
+                            {
+                                const int nfx = x + kFx[i], nfy = y + kFy[i];
+                                if (nfx < 0 || nfy < 0 || nfx > 255 || nfy > 255)
+                                {
+                                    continue;
+                                }
+                                const gmp_block_info* pN = gMap_0x370->GetBlockOrNull(
+                                    static_cast<u8>(nfx), static_cast<u8>(nfy), static_cast<u8>(level));
+                                if (pN && (pN->mLid & block_face::tile_idx_mask) != 0)
+                                {
+                                    lidNeighbours++;
+                                }
+                            }
+                            deckCeiling = lidNeighbours >= 2;
                         }
                     }
                 }
                 // An overhang over a storey the camera can stand on gets an underside: either the storey below has
                 // floors of its own around the cell, or the deck's column reaches the ground (the bridge over the
-                // road). A cell that has neither is interior mass and would just be triangles.
+                // road) — or it is the lid-only middle of a deck over a passage (deckCeiling). A cell that has none
+                // of the three is interior mass and would just be triangles.
                 // A diagonal wall or a triangular-sided shape is not a cell square: its underside is a triangle of the
                 // shape, and a square quad under it would hang out of the shape on two sides. It sits on the wall of
                 // the storey below anyway, so no underside is owed.
@@ -2000,7 +2029,7 @@ bool Bake()
                 const float underX1 = partialShape ? partX1 : 1.0f;
                 const float underY0 = partialShape ? partY0 : 0.0f;
                 const float underY1 = partialShape ? partY1 : 1.0f;
-                if (!lidIsObject && !diagonalShape && (floorNeighbours >= 2 || spanOverGround) &&
+                if (!lidIsObject && !diagonalShape && (floorNeighbours >= 2 || spanOverGround || deckCeiling) &&
                     !PortWorld3D::CoveredBox(before, after, fx + underX0, fx + underX1, fy + underY0, fy + underY1,
                                              z0 - 0.03f, z0 + 0.03f))
                 {

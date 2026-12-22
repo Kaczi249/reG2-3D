@@ -2385,6 +2385,12 @@ there is empty air, so the solid had no underside and from the street under its 
 at `z = level` with its own cover tile ("a copy of the ceiling as floor, one tile lower"): `undersides`
 1986 → 4196, world 300 267 → 302 477 triangles.
 
+**Deck ceiling / connector roof (turn 517)**: a block with a real lid tile and **no wall words of its own**, ground
+further down its column and at least two of its level neighbours carrying a lid tile is the middle of a deck over a
+passage and gets an underside at `z = level` with its own lid tile (`deckCeiling` in `world3d_bake.cpp`, the turn 207
+floor rule `deckNoLid` read the other way round). It closed the open roof of the `wil` passage at 236..239 × 40 lvl 3
+(237,40 and 238,40, lids 117, had none): `undersides` wil 2116 → 2722 (+606 tris), bil 4396 → 5156 (+760), ste 3590.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".
