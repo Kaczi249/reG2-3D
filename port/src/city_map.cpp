@@ -180,7 +180,8 @@ bool HandleInput(f32 left, f32 top, f32 right, f32 bottom, f32 ui)
     {
         ZoomCity(static_cast<f32>(wheel), mouseX - centreX, mouseY - centreY, height);
     }
-    if (down && (sCityDragging || inside))
+    // Only a press on the map: the button may still be down from what opened it.
+    if (down && (sCityDragging || (inside && leftClicks)))
     {
         if (sCityDragging)
         {
