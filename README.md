@@ -96,7 +96,7 @@ sliders and a binding table of keyboard, alternate key and gamepad per control.
 | **CONTROLS** | **MOUSE AIM**, **PUNCH**, **ANALOGUE FEEL**, **STEER DEAD ZONE**, **STEER CURVE**, **PEDAL CURVE** | Mouse aim with classic controls, fists with a weapon drawn, gamepad feel. |
 | **CONTROLS** > **KEYBINDINGS** | **KEYBOARD**, **ALTERNATE**, **GAMEPAD** | One row per control, including SPRINT, WEAPON WHEEL, PUNCH and NEXT / PREVIOUS STATION. |
 
-![OPTIONS > GRAPHICS — the new lighting and renderer options](docs-3d/screenshots/menu-settings.png)
+![OPTIONS > CAMERA — 3D VIEW, CHASE CAMERA and the 3D camera options](docs-3d/screenshots/menu-settings.png)
 
 ## Controls in 3D
 

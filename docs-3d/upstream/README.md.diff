@@ -1,5 +1,5 @@
 diff --git a/README.md b/README.md
-index b6fe84bdf..05659c681 100644
+index b6fe84bdf..dbe84ad72 100644
 --- a/README.md
 +++ b/README.md
 @@ -1,3 +1,193 @@
@@ -101,7 +101,7 @@ index b6fe84bdf..05659c681 100644
 +| **CONTROLS** | **MOUSE AIM**, **PUNCH**, **ANALOGUE FEEL**, **STEER DEAD ZONE**, **STEER CURVE**, **PEDAL CURVE** | Mouse aim with classic controls, fists with a weapon drawn, gamepad feel. |
 +| **CONTROLS** > **KEYBINDINGS** | **KEYBOARD**, **ALTERNATE**, **GAMEPAD** | One row per control, including SPRINT, WEAPON WHEEL, PUNCH and NEXT / PREVIOUS STATION. |
 +
-+![OPTIONS > GRAPHICS — the new lighting and renderer options](docs-3d/screenshots/menu-settings.png)
++![OPTIONS > CAMERA — 3D VIEW, CHASE CAMERA and the 3D camera options](docs-3d/screenshots/menu-settings.png)
 +
 +## Controls in 3D
 +
