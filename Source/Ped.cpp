@@ -4500,6 +4500,14 @@ bool Ped::PoolUpdate()
     {
         mBf21C.bLosCheckedThisRound = false;
     }
+#if defined(GTA2_PORT)
+    // Port: a broken snapshot leaves a network client's ped without a body and without a car. The game read his car.
+    if (mBf21C.bActive && !mGameObject && !mCar)
+    {
+        Ped::Deallocate();
+        return false;
+    }
+#endif
     if (mBf21C.bActive == 1)
     {
         gRunPedThink = 1;
@@ -9956,7 +9964,11 @@ void Ped::ExitCarStateMachine()
     Fix16 char_y;
     this->mBf21C.bLeftVehicle = true;
 
+#if defined(GTA2_PORT)
+    if (mPedState2 == ped_state_2::ped2_driving_10 && mCar) // Port: a network client's ped can drive none (a broken snapshot)
+#else
     if (mPedState2 == ped_state_2::ped2_driving_10)
+#endif
     {
         if (this->mCar->mpChaseTask)
         {

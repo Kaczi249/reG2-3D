@@ -440,7 +440,11 @@ void PedGroup::PromoteMemberToLeader(u8 idx)
     {
         pLeader->mGameObject->mpPed = pLeader;
     }
+#if defined(GTA2_PORT)
+    else if (!pLeader->get_enter_car_as_passenger() && pLeader->mCar && pLeader->mCar->mDriver != pLeader) // Port: he can have no car
+#else
     else if (!pLeader->get_enter_car_as_passenger() && pLeader->mCar->mDriver != pLeader)
+#endif
     {
         pLeader->set_enter_car_as_passenger(1);
     }
