@@ -147,6 +147,8 @@ TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
 # has to start from the lid edge that crown leaves, not from the station's flat top.
 TUB_CROWN = 0.10
+# Two loft stations closer than this are one ring with a needle between them (see arch_stations, turn 509).
+ARCH_STATION_GAP = 0.004
 # The wheel opening is this many wheel radii about the axle — a real fender has the tyre's own clearance around it.
 # 1.30 left a dark ring around every wheel wider than the tyre itself (and with the liner drum a dark disc nearly
 # half the body's height); 1.10 keeps the lip just off the tyre, the way the sprite's own outline sits on it.
@@ -1056,6 +1058,24 @@ def band_half_at(half, half_front, half_rear, t):
     return clamp(lerp(half_front, half_rear, clamp(t, 0.0, 1.0)), 0.0, half if half > 0.0 else 1.0)
 
 
+def clamp_band_levels(y_bottom, y_top, extra_levels):
+    """The flank's extra band levels clamped inside the section, and kept apart: at a station a wheel arch lifted the
+    sill over the lower levels they all clamped to the same floor (y_bottom + 2 % of the height), stacking coincident
+    section points, and the next level a fraction of a millimetre above made a needle triangle between the rings
+    (turn 509). Consecutive levels are pushed up by at least 2 % of the section's height; the callers pass them
+    ascending (a sill, a belt, ...), which is the order the section tags keep."""
+    h = max(1e-5, y_top - y_bottom)
+    lo, hi = y_bottom + h * 0.02, y_top - h * 0.02
+    gap = h * 0.02
+    out = []
+    for raw in extra_levels:
+        y = max(lo, min(hi, raw))
+        if out and y - out[-1] < gap:
+            y = min(hi, out[-1] + gap)
+        out.append(y)
+    return out
+
+
 def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra_levels=(), barrel=True, crown=0.0,
                     bulge=0.0):
     """A closed cross-section in the x/y plane. Passenger cars use `barrel=True`: a rocker fillet out of the floor,
@@ -1099,7 +1119,7 @@ def rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=4, extra
         t = max(0.0, min(1.0, (y - shoulder) / max(1e-5, y_top - shoulder)))
         return top_w + (half_width - top_w) * (math.cos(t * math.pi * 0.5) ** 0.85)
 
-    level_ys = [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw_level)) for raw_level in extra_levels]
+    level_ys = clamp_band_levels(y_bottom, y_top, extra_levels)
 
     def safe_y(y, step):
         # Every station must keep the same number of section points (the loft stitches rings point-for-point).
@@ -1188,7 +1208,7 @@ def greenhouse_section(half_base, y_bottom, y_top, top_scale, arc=8, extra_level
         c = max(0.0, min(1.0, (y - y_rail) / max(radius, 1e-6)))
         return top_w + radius * math.sqrt(max(0.0, 1.0 - c * c))
 
-    level_ys = [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw)) for raw in extra_levels]
+    level_ys = clamp_band_levels(y_bottom, y_top, extra_levels)
 
     def safe_y(y, step):
         # As in rounded_section: a curve sample that lands on a band level is moved to the middle of the gap beside
@@ -1713,8 +1733,7 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
     returns how far along the body a point is pushed when the sprite draws a curved edge instead of a straight one
     (the windscreen's bowed front edge): the sections stay closed, the loft just slopes in z."""
     def band_levels(y_bottom, y_top):
-        h = max(1e-5, y_top - y_bottom)
-        return [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw)) for raw in extra_levels]
+        return clamp_band_levels(y_bottom, y_top, extra_levels)
 
     def band_at(y, levels):
         # A face belongs to band j when its middle lies between extra level j and j+1 — the band the callers call
@@ -2316,7 +2335,13 @@ def arch_low_at(z, arches=None):
 def arch_stations(stations, arches, steps=8):
     """`stations` with the arch circle's own z values inserted: the loft clips the section to the arch curve at the
     stations that fall inside the arch, and with only the body's own (far apart) stations the straight chord
-    between two of them still dipped into the tyre."""
+    between two of them still dipped into the tyre.
+
+    An arch z that lands within `ARCH_STATION_GAP` of an existing station is not inserted: a ring 1 mm beside
+    another adds nothing to the arch's cut and makes a needle strip across the wide lid between the two rings
+    (a cell 0.2 m wide and 1 mm long is a sliver triangle on both halves — turn 509). The arch's own z values are
+    about `ar * (1 - cos(pi/steps))` = 7.6 % of the arch radius apart (10 mm on a car), so the circle keeps its
+    own spacing."""
     if not arches or len(stations) < 3:
         return stations
     base = sorted(stations, key=lambda s: s[0])
@@ -2327,10 +2352,8 @@ def arch_stations(stations, arches, steps=8):
     for az, _ay, ar in arches:
         for k in range(1, steps):
             z = az + ar * math.cos(math.pi * k / steps)
-            if lo + 1e-4 < z < hi - 1e-4 and all(abs(z - q) > 1e-4 for q in zs):
+            if lo + 1e-4 < z < hi - 1e-4 and all(abs(z - q) > ARCH_STATION_GAP for q in zs + extra):
                 extra.append(z)
-    if not extra:
-        return stations
     out = list(base)
     for z in sorted(set(extra)):
         i = 0
@@ -4014,8 +4037,7 @@ def loft_dome(stations, material_of, arches=(), cap=True, offset_x=0.0, cap_mate
     `extra_levels` and `warp_z` are loft()'s: the height bands whose faces the material function tells apart (the
     side glass of a bubble canopy sits between the belt and the roof rail), and the curved edge of a section."""
     def band_levels(y_bottom, y_top):
-        h = max(1e-5, y_top - y_bottom)
-        return [max(y_bottom + h * 0.02, min(y_top - h * 0.02, raw)) for raw in extra_levels]
+        return clamp_band_levels(y_bottom, y_top, extra_levels)
 
     def band_at(y, levels):
         for j in range(len(levels) - 1):

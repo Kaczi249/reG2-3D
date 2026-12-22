@@ -17906,3 +17906,35 @@ fleet triangles 553 806 → 552 758, `carcheck` 83/0, overhangs 0/83, `--interse
 000/007/017/028/045/064/076/083; modelsheet renders of 000/003/007/017/018/021/028/041/064/076/079 checked (doors at
 the art's spans, gap lines and handles following them, bonnets following the screen rows, the tractor's mirror on its
 cab, the fire truck's bonnet, arch lip and rear marker intact). Open item 37 closed.
+
+## Turn 509 — needle triangles, second pass: the arch circle no longer inserts rings on top of existing stations, and band levels clamped by the arch stay apart
+
+`--slivers` stood at 22 548 after turn 508. Classifying the needles by shape: 3 575 have a sub-millimetre short edge
+(near-duplicate points) and 18 973 are wide strips of the loft (a cell far wider than the ring gap, from a ring
+inserted almost on top of another). Two sources in the section/station code account for a slice of both:
+
+- **`arch_stations`** inserted the arch circle's own z values whenever they were more than 0.1 mm from an existing
+  station — a measured station, a dense_z half-station or a door edge 1-3 mm away became a second ring: a cell
+  0.2 m wide and 1 mm long is two slivers across the lid and on both flanks, for nothing the arch cut needs. It now
+  skips an arch z that lands within `ARCH_STATION_GAP = 0.004` of an existing station (or within that of an arch z
+  already inserted). The arch's own z values are `ar·(1 − cos(π/8))` = 7.6 % of the arch radius apart (about 10 mm),
+  so the circle keeps its own spacing. (A 7 mm gap was tried first: the Big Bug (038), a dome loft, got 9
+  `car_paint/car_trim` pairs against its rear bumper trim — 4 mm clears it.)
+- **`clamp_band_levels()`** (new, used in `rounded_section`, `greenhouse_section` and both `band_levels` closures):
+  at a station where a wheel arch raised the sill (`y_bottom = arch_low_at(z)`) the lower band levels (20 %, 36 % of
+  the unclipped height) all clamped to the same floor `y_bottom + 2 % h` — coincident section points, a zero-length
+  edge — and the next level (52 %) sat a fraction of a millimetre above them: a needle between rings (the Wellard's
+  0.9 mm pairs on the front arch). Consecutive levels are now pushed up by at least 2 % of the section's height,
+  keeping the callers' ascending order (the section's band tags and `band_at` read the same helper).
+
+Tried and dropped: thinning every ring closer than 10 mm to its neighbour after the arch z values are in (slivers
+22 548 → 20 224 at 10 mm, but it moved a door edge off the Cop Car's and the Pickup's door cut — 2 + 5
+`car_paint/car_paint_door` / `car_paint/car_trim` pairs — so the coalescing is left to the arch insert).
+What is left of the 21 357 needles is mostly flat and exact by construction: the end-cap triangle fans (centre to
+adjacent ring points), `box()` faces of long thin strips (0.38 m × 12 mm plates), the greenhouse section's own roof
+rail samples 1.3 mm apart (the small rail radius), and the hypercar canopy's glass grid.
+
+**Measured** (62 of the 83 GLBs rebuilt): triangles 552 758 → 545 942, vertices 527 502 → 522 383, `--slivers`
+22 548 → 21 357, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty, `--symmetry`
+1230 / 500 689 (0.25 %), `test_build_car.py` passes on the sample specs; modelsheet renders of 000/012/036/068
+compared before and after — the shapes are unchanged.

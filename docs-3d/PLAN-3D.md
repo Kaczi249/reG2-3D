@@ -1056,3 +1056,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   above the tyre crown (Box Truck wheel check), left/right spans symmetrised (art mirrored per side, 1 px noise);
   70 GLBs rebuilt, 552 758 tris, crossings 0, overhangs 0/83, doors empty, slivers 22 548, symmetry 1230/505 622
   (0.24 %), carcheck 83/0.
+- 509: needle triangles, second pass — `arch_stations` no longer inserts an arch circle z within `ARCH_STATION_GAP`
+  (4 mm) of an existing station (a ring 1 mm beside another made a sliver strip across the lid for nothing the arch
+  cut needs; a 7 mm gap was tried and the Big Bug 038 got 9 `car_paint/car_trim` pairs), and new
+  `clamp_band_levels()` keeps the band levels apart where an arch lifted the sill (rounded_section,
+  greenhouse_section, both band_levels): 62 GLBs rebuilt, 552 758 → 545 942 tris, `--slivers` 22 548 → 21 357,
+  carcheck 83/0, overhangs 0/83, crossings 0, doors empty, symmetry 1230/500 689 (0.25 %); ring thinning to 10 mm
+  tried and dropped (moved door edges on 012/041).

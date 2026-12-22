@@ -3258,6 +3258,16 @@ sweeps 69..87°) and the changed block is a filled plate, either outside the fla
 over the body (`w >= 10`, filled ≥ 50 %). The measured spans are in the 68 car specs since turn 508 (`door_art`),
 and the builder takes them: see the doors paragraph below.
 
+Needle triangles, second pass (turn 509): `arch_stations` inserts the arch circle's own z values only where none
+of the body's stations is within `ARCH_STATION_GAP` (4 mm) — a ring inserted 1 mm beside an existing one made a
+sliver strip across the lid (a cell 0.2 m wide and 1 mm long) for nothing the arch cut needs; the arch's own z
+values are 7.6 % of the arch radius apart (about 10 mm). `clamp_band_levels()` keeps the extra flank levels apart
+where a wheel arch lifted the sill over them (they used to clamp to the same floor, coincident section points, with
+the next level a fraction of a millimetre above): consecutive levels are pushed up by at least 2 % of the section's
+height, in the callers' ascending order, and `loft`/`loft_dome` `band_levels` read the same helper so the material
+bands agree. `--slivers` 22 548 → 21 357; what is left is mostly flat and exact by construction (end-cap fans, long
+thin `box()` strips, the greenhouse roof-rail samples, the canopy glass grid).
+
 Lamps stand above the bumper bars (turn 506): a headlamp dome pair on the nose plane and a tail pair on the tail
 plane, at `lamp_y` raised over the bumper bar's top edge by the callers' `front_lamp_y`/`rear_lamp_y`
 (`max(lamp_y, bar top + 2 mm + lamp_h/2)`), placed from the sprite's lamp pixels (`lamp_px`/`lamp_front` for the
