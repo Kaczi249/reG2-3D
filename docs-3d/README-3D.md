@@ -1648,6 +1648,16 @@ is a cream plate in a dark bezel with ink blocks, the side caps have corner bolt
 0.88..0.89 x 0.40..0.60 of the sprite box) instead of the whole box, so the red and yellow gang remaps keep the
 art's beige idle handset and orange ringing handset instead of taking the frame colour.
 
+**Footprint matched to the sprite (turn 534).** The booth's plan outline is now the sprite's own opaque box and
+stands where the art stands: `build_phone.py` solves `DEPTH_SCALE = 0.390625 / 0.457` / `DEPTH_OFFSET = −0.140625 −
+(−0.225)·DEPTH_SCALE` (glTF x −0.140625..+0.25) and `WIDTH_SCALE = 0.453125 / 0.484` / `WIDTH_OFFSET = −0.234375 −
+(−0.242)·WIDTH_SCALE` (glTF z −0.234375..+0.21875) from the sprite read at rotation 360 (its art covers world
+x −14..+15 px and world y −16..+9 px around the object, 64 px to the cell). The ribbed floor plate and its four
+ribs are gone (with the `booth_floor` material: 1876 tri, 14 materials, height unchanged 0.446) — the sprite's
+silhouette is a U open to the south and a floor filled the opening — and the side walls now end where the
+sprite's side arms stop. Laid over the sprite from straight above (the fade the view change draws at the top-down
+end) the model's box coincides with the art to the pixel; the top-down view itself still draws the game's sprites.
+
 ## Running and testing without a window
 
 ```sh

@@ -18588,3 +18588,39 @@ The user: "popraw też dzielone szyby na autach, zamiast dostawiać belkę po pr
   Stinger, Bug, Truck Cab SX sheets clean; plan IoU 0.94–0.97 on the sampled cars).
 - **Docs**: README-3D (geometry-audit section: the split-screen paragraph; the old `add_windscreen_split` notes
   updated), PLAN-3D bullet 533.
+
+## Turn 534 — phone booth footprint matched to its sprite: floor and ribs removed, the side walls trimmed to the sprite's arms, the model placed where the art stands
+
+- **What was wrong.** Laid over the sprite in a top-down camera the booth did not line up: the model's plan box was
+  0.457 × 0.392 cells (29.2 × 25.1 px at 64 px to the cell) centred on the object, while the game's phone sprite
+  (`code_obj1` 510..512, 32 × 30 canvas, opaque art 25 × 29 px) drawn at the phone's own rotation 360 sits off the
+  object's centre: its art covers world x −14..+15 px and world y −16..+9 px around the object, so the model sat
+  3 px (0.047 cells) south of the art and 1 px too wide, and its side walls ran 3.4 px (0.053 cells) past the ends
+  of the sprite's side arms. The ribbed floor plate also filled the alcove in plan, making the model a solid block
+  where the sprite is a U open to the south.
+- **The fix** (`tools/models/blender/build_phone.py`): the floor plate and its four steel ribs are gone (60 tris,
+  and the `booth_floor` material with them — 15 → 14 materials, 1936 → 1876 tris). The scale is solved from the
+  sprite's outline instead of the old authoring size: `DEPTH_SCALE = 0.390625 / 0.457` with
+  `DEPTH_OFFSET = −0.140625 − (−0.225)·DEPTH_SCALE` (+0.0517) and `WIDTH_SCALE = 0.453125 / 0.484` with
+  `WIDTH_OFFSET = −0.234375 − (−0.242)·WIDTH_SCALE` (−0.0078), applied in `add_box` and `P()` so every box, the
+  handset tubes and the coiled cord move together; the height stays 0.446 (`HEIGHT_SCALE = 0.72`). The shrink
+  (depth −0.4 %, width −0.8 %) and the shift (+0.052 cells north) put the shell on the art and trim the side
+  walls' front ends from world y +12.4 px to +9 px — exactly where the sprite's arms stop.
+- **Measured**: `modelsheet.py --only obj_0` → 1876 tri, 14 materials, size 0.3906 × 0.4464 × 0.4531, bounds
+  glTF x −0.1406..0.25, z −0.2344..0.2188, 0 degenerate / 0 inverted / 0 single-use edges (the same 6 >2-use
+  edges as before, from the shared box corners). Plan overlay against the dumped sprite (64 px to the cell): the
+  model covers world x −14..+15 px and y −16..+9 px = the sprite's own pixel box exactly (world x
+  −0.21875..+0.234375, world y −0.25..+0.140625); 382 of the sprite's 601 opaque pixels are covered, the other 219
+  are the dark alcove interior the sprite paints (the booth is open there — that is the removed floor), and the
+  model adds 25 px on the sprite's top row (−16), where the sprite only has its two bracket nubs. Before the
+  change the overlay gave 145 px of overlap with 559 model px outside the art.
+- **Verified**: an orthographic render from straight above (512 px = 0.5 cells) composited over the rotated
+  sprite art puts the walls on the sprite's blue side bars and the hood/back wall on the top band. Hidden `bil`
+  run with `REG2_3D_ADDONS=release/release-linux/assets` (without it the run's `..` candidate picks a sibling
+  worktree's assets), `REG2_3D_PHONEDBG=1` → the four phones still log the idle `handset 0.79 0.74 0.65` and the
+  ringing `1.00 0.37 0.08`; the TPP shot of the red booth at `216.5,219.5,4` (`cam 216.5 219.5 4.26`,
+  `yaw 1.5708`, `pitch −0.18`, `dist 1.9`, `camfree 1`) shows the red frame, the cream console, keypad, cyan
+  display, chrome coin slot, the handset on the back wall and the open alcove with no floor. Top-down untouched:
+  it still draws the game's sprites (`SpritesInsteadOfModels`), the model is not added there.
+- **Note**: t521 (external libraries audit) committed a stale tree that rolled `build_phone.py` and `obj_0.glb`
+  back to their pre-t496 versions; this turn's commit carries the t496 builder plus these changes again.

@@ -1141,3 +1141,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   two panes either side of the painted pillar gap instead of one sheet with a post tube (`add_windscreen_split`
   removed, `split_pillar_half`); train upright screen = two boxes; `carcheck` measures the pair as a gap in the
   glass (`POST_GAP_MIN` 8 mm, 36/36 split, 0/47 single); fleet 534 508 tris, all audits clean.
+- **534** phone booth footprint matched to its sprite: `build_phone.py` drops the ribbed floor plate (and the
+  `booth_floor` material, 1936 → 1876 tri, 14 mats) and solves the scale/offset from the sprite's outline —
+  `DEPTH_SCALE = 0.390625/0.457` + `DEPTH_OFFSET` +0.0517, `WIDTH_SCALE = 0.453125/0.484` + `WIDTH_OFFSET`
+  −0.0078 — so the plan box is world x −0.21875..+0.234375, y −0.25..+0.140625 (the sprite's 29 × 25 px), the
+  side walls stop at the sprite's arms; overlay 382/601 px, TPP verified, top-down still sprites.
