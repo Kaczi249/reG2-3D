@@ -502,7 +502,7 @@ steps don't depend on it, an arena's world is the same tick by tick without it),
 - **Replicas** (`engine/replica.cpp`): the client adopts what the map script made on both sides, makes the rest, moves
   them every snapshot and removes them by the rules above. A train's carriages are never made or removed: the client's own trains (both ends
   make the same ones at the map's start) take the server's state and car ids from the train entities, before the cars;
-  a carriage is placed by its train only, never moved to a player in it. What the client's prediction did that the game can't undo (a wreck, a corpse of
+  a carriage is placed by its train only, never by its own car entity or moved to a player in it. What the client's prediction did that the game can't undo (a wreck, a corpse of
   its own) is removed, and the next snapshot makes the entity again as the server has it. A car carries its driver: none, the traffic driver (all
   traffic cars share CarManager's spare, which is never sent as a ped), or a ped. A car's seated passengers come as
   peds at their car and are seated as the game seats them. Each mapping keeps its car's or ped's own id (`mCarId`,
