@@ -17794,3 +17794,26 @@ State: HEAD when written was `34ae099733` (t504). Files changed by this turn: `p
 `port/src/weather.hpp`, `Source/3D/pass3d.cpp`, `Source/3D/pass3d.hpp`, `Source/3D/shader/sky.frag.glsl`,
 `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md`; the other sessions' staged/unstaged edits
 (phone, doors, fonts, music, etc.) were left out of the commit.
+
+**Probe after the lamps: the measured door spans (open item 37) turned on.** `docs-3d/STATUS-3D.md` still lists the
+`door_art` pass as open; the specs were re-dumped with `doors.json` beside them (`tools/cars/cars.py --dump-spec`,
+18.8 s): only `door_art` changes, on 68 of the 83 specs (the other fields are byte-identical). Built into a scratch
+folder (`/tmp/exp/models506`) and audited there (nothing of it is committed):
+
+- **the Box Truck (007) fails the build's own wheel check**: `tyre at z -0.766 reaches 4 mm into the body` — the
+  measured spans move the cab's stations (`cab_start`/`cab_end` follow the doors, the cab's z grid is rebuilt), the
+  flank the front tyre is seated on reads 0.2282 → 0.2207 (`wheel_seat`: `WHEEL_FLANK` follows the loft's own
+  triangles, and the chord grid under the arch moved), so the tyre sits 8 mm inboard and the nose lamp dome
+  (x 0.119..0.193, y 0.190..0.215, z -0.863..-0.836 — the cab-over's front wheel is right under the nose, its tyre
+  reaching z -0.878) is now inside the tyre's width. Seating on `WHEEL_FLANK_PLAIN` moves the tyre out again but
+  gives the Fire Truck (017) crossings and an overhang (noted in turn 500).
+- **Truck Cab SX (064)**: `car_trim` side overhang +0.042 — the door seam strip of the new doorway (z −0.219..−0.016)
+  is read off the cab flank at y 0.385 where the cab wall is lower/narrower than the value `cab_flank` returns there.
+- **Fire Truck (017)** 61 crossing pairs (`car_lamp_rear/car_paint` 31, `car_chrome/car_paint` 20,
+  `car_paint/car_trim` 8) and **Dementia Limousine (028)** 2 `car_paint/car_trim`: the door pieces over the new
+  spans cut the paint / the deck lamp strip.
+- Everything else of the 82 built models was clean (fleet crossings only those two cars, overhangs only 064).
+
+So item 37 is a pass of its own: the measured spans move the doors, the seams, the cab's own loft grid and with it
+the wheel seat on the cab-over trucks; the 007 tyre-vs-nose-lamp conflict has to be settled (the dome must clear the
+front tyre or the seat must stop following the loft's chord grid) before `door_art` goes into the committed specs.
