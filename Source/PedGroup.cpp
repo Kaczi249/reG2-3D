@@ -1279,7 +1279,14 @@ PedGroup* PedGroup::New()
 {
     for (s32 i = 0; i < 20; i++)
     {
+#if defined(GTA2_PORT)
+        // Port: also one that nobody is in any more: its leader, alone in it, has joined another (scripts do that) or forgot
+        // it (Ped::ResetForPlayerRespawn), or it never got one (AmbulanceTask::SpawnParamedicCrew gives up after New)
+        const PedGroup& group = pedGroups[i];
+        if (!group.get_in_use() || (!group.mCount34 && (!group.mPedLeader || group.mPedLeader->mPedGroup != &group)))
+#else
         if (!pedGroups[i].get_in_use())
+#endif
         {
             pedGroups[i].Reset();
             pedGroups[i].set_in_use();
