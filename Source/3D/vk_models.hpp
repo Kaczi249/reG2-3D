@@ -58,6 +58,9 @@ struct SpriteDraw
     float mLift;
     // Turn 559: the top-down 3D view's cards keep the classic 2D sprite colours (SpriteFrame row 3.w, uSpritePlain).
     float mPlain;
+    // Turn 593: soft particles — the fade distance in cells for this quad (SpriteFrame row 4.x, uSoftFx): 0 for
+    // ordinary cards, flames, flat decals and the no-depth quads.
+    float mSoftFx;
     float mTint[4];
     int mBlend;       // 0 = alpha (SRC_ALPHA, ONE_MINUS_SRC_ALPHA), 1 = additive (SRC_ALPHA, ONE)
     int mDepthWrite;  // 1 = on (the sprite cards), 0 = off (flames, effects)

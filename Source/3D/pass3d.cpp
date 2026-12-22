@@ -49,6 +49,10 @@ Sun sSun = {{0.0f, 0.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {1.0f, 1.0f, 1.0f}, {0.35f, 
 GLuint sFbo;
 GLuint sColourTex;
 GLuint sDepthTex;
+// Turn 593: soft particles — the depth-only target the scene's depth is blitted into right before the effect quads
+// are drawn (CaptureSoftFxDepth), so a quad meeting a wall or the street can fade out instead of cutting an edge.
+GLuint sSoftDepthTex;
+GLuint sSoftDepthFbo;
 int sWidth;
 int sHeight;
 // The game frame's own size (the target the 2D view and the HUD draw into): Compose and the post pass cover this,
@@ -896,6 +900,23 @@ bool CreateTarget(const GLFuncs& gl)
         fprintf(stderr, "[render3d] framebuffer incomplete: 0x%x\n", status);
         return false;
     }
+    // Turn 593: the soft-particle depth copy (CaptureSoftFxDepth): a depth-only target the scene's depth is blitted
+    // into before the effect quads are drawn, sampled by the sprite program with a NEAREST read.
+    gl.glGenTextures(1, &sSoftDepthTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sSoftDepthTex);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_DEPTH_COMPONENT24, sWidth, sHeight, 0, GL_DEPTH_COMPONENT,
+                    GL_UNSIGNED_INT, nullptr);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    gl.glGenFramebuffers(1, &sSoftDepthFbo);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, sSoftDepthFbo);
+    gl.glFramebufferTexture2D(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_TEXTURE_2D, sSoftDepthTex, 0);
+    const GLenum noColour = GL_NONE;
+    gl.glDrawBuffers(1, &noColour);
+    gl.glReadBuffer(GL_NONE);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, 0);
     return true;
 }
 
@@ -2239,6 +2260,36 @@ void ScreenSize(int* pWidth, int* pHeight)
     {
         *pHeight = sHeight;
     }
+}
+
+// Turn 593: soft particles. `SoftFxDistance` is the fade distance in cells (0.35 by default; REG2_3D_SOFTFX=0 turns
+// the fade off, a number sets the distance). `CaptureSoftFxDepth` blits the scene target's depth into the copy the
+// sprite program samples while the effect quads are drawn and returns that texture (0 when unavailable): it is
+// called right before the quads, so the fade reads this frame's world, models and sprite cards.
+float SoftFxDistance()
+{
+    const char* pSwitch = getenv("REG2_3D_SOFTFX");
+    if (pSwitch && *pSwitch)
+    {
+        const float d = static_cast<float>(atof(pSwitch));
+        return d > 0.0f ? d : 0.0f;
+    }
+    return 0.35f;
+}
+
+GLuint CaptureSoftFxDepth(const GLFuncs& gl)
+{
+    if (!sSoftDepthFbo || !sFbo || sWidth <= 0 || sHeight <= 0)
+    {
+        return 0;
+    }
+    GLint previous = 0;
+    gl.glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previous);
+    gl.glBindFramebuffer(GL_READ_FRAMEBUFFER, sFbo);
+    gl.glBindFramebuffer(GL_DRAW_FRAMEBUFFER, sSoftDepthFbo);
+    gl.glBlitFramebuffer(0, 0, sWidth, sHeight, 0, 0, sWidth, sHeight, GL_DEPTH_BUFFER_BIT, GL_NEAREST);
+    gl.glBindFramebuffer(GL_FRAMEBUFFER, static_cast<unsigned int>(previous));
+    return sSoftDepthTex;
 }
 
 #if defined(REG2_VK3D)

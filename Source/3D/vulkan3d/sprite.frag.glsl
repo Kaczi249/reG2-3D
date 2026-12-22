@@ -27,5 +27,8 @@ layout(set = 0, binding = 3) uniform sampler2D uShadowNearMap;
 layout(set = 0, binding = 4) uniform sampler2D uLampShadowMap;
 layout(set = 0, binding = 5) uniform sampler2D uWaterSpecMap;
 layout(set = 0, binding = 6) uniform sampler2D uReflectionTex;
+// Turn 593: soft particles — the previous shot's scene depth (vk3d.cpp copies the depth attachment after each
+// colour pass), sampled by the effect quads only.
+layout(set = 0, binding = 14) uniform sampler2D uSceneDepth;
 
 #include "shader/models_sprite.frag.glsl"

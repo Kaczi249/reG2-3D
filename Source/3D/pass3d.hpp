@@ -229,6 +229,10 @@ void SetReflectionClip(bool on, float z);
 bool ReflectionClipOn();
 float ReflectionClipZ();
 void ScreenSize(int* pWidth, int* pHeight);
+// Turn 593: soft particles — the fade distance in cells (REG2_3D_SOFTFX: 0 off, a number sets it) and the copy of
+// the scene target's depth the effect quads are faded against (models3d_draw.cpp; GL callers).
+float SoftFxDistance();
+GLuint CaptureSoftFxDepth(const GLFuncs& gl);
 
 // Binds the target, sets the viewport and clears it to the sky. The passes draw between this and Compose.
 void Begin();

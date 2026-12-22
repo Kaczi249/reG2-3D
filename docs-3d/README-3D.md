@@ -4255,6 +4255,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
 | `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
 | `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
+| `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4710,6 +4711,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
     (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
     (turn 568), so it is untouched.
+- **Soft particles (turn 593).** The port's effect quads (`sEffects`: wreck/explosion smoke, fire, sparks, water
+  spray) fade out where they meet the world instead of cutting a hard edge: inside the `uSpriteSoft` branch
+  `a *= clamp((SoftFxViewDepth(sceneDepth) − SoftFxViewDepth(gl_FragCoord.z)) / uSoftFx, 0, 1)`, the same
+  linearisation as the post pass, so the fade is in cells. Flat quads (a splash or scorch decal) and the no-depth
+  ones (muzzle flash over the bodies) do not fade. GL copies `sFbo`'s depth into a depth-only target right before
+  the quads (`pass3d.cpp` `CaptureSoftFxDepth`, sampled on unit 12); Vulkan samples the previous shot's depth
+  (binding 14, one frame of lag, `mPrevDepth` copied after the colour pass). `REG2_3D_SOFTFX=<f>` sets the fade
+  distance (0.35 default, `0` = off); the mirror pass never reads depth.
 - **Specular mapping**: `SceneSpecularMap` in `world3d.cpp` (3D) and `gl_renderer.cpp` `kSceneFS` (2D, 0,03).
 - **Phone booth**: darker palette + plinth/grooves (`build_phone.py`), darkened gang colour (`ReadPhoneLook`),
   procedural grime in the shader (`uGrime`: grain, vertical streaks, darkening at the bottom and under the roof).

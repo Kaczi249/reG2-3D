@@ -20497,3 +20497,58 @@ from `deea47701` (t591).
   `BitReader`/snapshot decode in CI. 2. split the four giant `Source/3D` TUs. 3. a thin read-only game-state
   header for the 3D layer. 4. warnings/clang-tidy for fork code only (`GTA2_WARN_SHORTEN` as a start). 5. unit tests
   for pure 3D functions (tile relief, GLB/JSON loader, day/night curves).
+
+## Turn 593 — soft particles: the effect quads fade where they meet a wall, a body or the street
+
+The second step of the plan (after FXAA + bloom in t586). The port's own effect quads (explosion / wreck smoke,
+fire, sparks, water spray, muzzle flash) are camera-facing billboards drawn with the depth test on and no depth
+write: a smoke plume standing in a doorway or a puff rising through a car cut a hard rectangular edge against the
+thing it touches. A quad now fades over `uSoftFx` cells of the scene depth instead. (Parallel sessions took turns
+587–592 while this was written; the comments say turn 593.)
+
+- **Shader (`Source/3D/shader/models_sprite.frag.glsl`, GL; `vulkan3d/sprite.frag.glsl` + `sprite_frame.glsl`
+  for Vulkan, same `SoftFxViewDepth` linearisation as the post pass).** Inside the `uSpriteSoft` branch, after the
+  `a < 0.004` cut-out:
+  ```
+  sceneUv = gl_FragCoord.xy / uScreenSize;
+  a *= clamp((SoftFxViewDepth(sceneDepth(sceneUv)) - SoftFxViewDepth(gl_FragCoord.z)) / uSoftFx, 0, 1);
+  ```
+  `SoftFxViewDepth(d) = 2·n·f / (f + n − (2d−1)(f − n))` — the same inverse of `ProjectWorld` the post pass uses;
+  both the depth texture and `gl_FragCoord.z` hold the same non-linear window depth, so the difference is in cells.
+  A flat quad (`uFlat`, a splash or scorch decal lying on the ground) and the no-depth ones (`over`, the muzzle
+  flash drawn over the bodies) keep the fade at 0 — their edge is the quad's own silhouette.
+- **GL: a depth copy right before the quads (`pass3d.cpp`).** `CreateTarget` makes a depth-only target
+  (`sSoftDepthTex` / `sSoftDepthFbo`, `DEPTH_COMPONENT24`, NEAREST, `glDrawBuffers(GL_NONE)`);
+  `CaptureSoftFxDepth` blits `sFbo`'s depth into it and returns the texture. `models3d_draw.cpp` calls it once
+  before the effect pass, binds the copy on unit 12 (`uSceneDepth`), uploads the 3D target's size (`uScreenSize` —
+  the sprite program's fragment stage never had it, only the world's) and sets `uSoftFx` per quad. No extra pass:
+  the world, the models and the sprite cards are already in the depth buffer at that point, so the fade reads this
+  frame's geometry.
+- **Vulkan: the previous shot's depth (binding 14).** A depth copy cannot happen inside a render pass, so
+  `vk3d.cpp` keeps an extra `D32_SFLOAT` image (`mPrevDepth`, `TRANSFER_DST|SAMPLED`), the colour pass's depth
+  attachment is `STORE`/`TRANSFER_SRC_OPTIMAL`, and after the pass the depth is copied into `mPrevDepth` (layout
+  back to `SHADER_READ_ONLY_OPTIMAL`). The model descriptor layout gains binding 14 (`modelBindings[15]`,
+  `sSamplerBindings` 10 → 11; written in all three set writers: model/sprite sets, the caster pass set and the
+  sprite sets), the sprite block grows to five rows (`SpriteFrame` `mRows[5]`, `kSpriteBlockBytes` 16 → 20 floats,
+  `SpriteDraw::mSoftFx`), and the first shot of a target passes `mSoftFx = 0` until its depth copy exists
+  (`mPrevDepthInit`). One frame of lag, which a quad crossing a wall does not show.
+- **Switches / gating.** `PortPass3D::SoftFxDistance()` (`pass3d.cpp`): 0.35 cells by default, `REG2_3D_SOFTFX=<f>`
+  sets it, `0` turns the fade off — read every frame, so the API `env` command A/Bs it in one process. The mirror
+  pass (a half-size target) and Vulkan-only capture of it read no depth: the fade is off there
+  (`!ReflectionClipOn()`, `softOn` in `models3d_draw.cpp`).
+- **Measured** (`sh tools/build3d.sh --target gta2` clean, GL text + Vulkan SPIR-V). Hidden GL run 2560×1440,
+  `bil`, `REG2_3D_TESTFX=1` (six quads 1.6 cells ahead of the player), 44.5 102, yaw 3.2, pitch −0.10, dist 3,
+  hour 13, A/B pairs 0.25 s apart (identical frames differ 0.10–0.16/255 mean, 0.4–0.8 % px > 4):
+  - `REG2_3D_SOFTFX 0` vs `0.35`: mean 0.03–0.10/255, 0.2–0.6 % px > 4 — no change, the quads sit ~9.7 cells from
+    the camera with the corridor wall ~10.2 cells behind them, so `sceneZ − fragZ` ≈ 0.45 > 0.35 → fade 1.
+  - `0` vs `1.0`: mean 0.26–0.27, 1.2–1.3 % px > 4, quad peaks down to **0.41–0.49** of their unfaded value —
+    fade 0.45 = 0.45 cells / 1.0, i.e. the measured gap.
+  - A real smoke plume (a burning wreck and its puffs): at 0.35 the puffs behind the player's body vanish
+    (`sceneZ − fragZ` ≈ −1.6 cells) and the puffs above his head stay (≈ +1.4…+2.0) — confirmed with a temporary
+    debug output of the fade, `sceneZ` and `fragZ` (removed before the commit; the boundary follows the body's
+    silhouette, so the depth copy is aligned with the screen and linearised with the same near/far as the
+    projection).
+  - Cost: GL `REG2_3D_PROF=1` at the same spot with the fade off vs on alternating 3 s each: period pinned
+    6.93–7.01 ms (144 fps), `models` 0.32–0.45 ms in both — the extra depth blit is inside the noise.
+  - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same quads — off vs 0.35 mean 0.05
+    (0.32 % px > 4), off vs 1.0 mean 0.26 (1.16 % px > 4), peaks at **0.41 / 0.46 / 0.45** — the same fade as GL.

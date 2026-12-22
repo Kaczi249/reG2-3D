@@ -39,6 +39,16 @@ uniform float uSpriteSunLift;
 uniform float uSpritePlain;
 #endif
 #ifndef REG2_VK_UNIFORMS
+// Turn 593: soft particles — the scene-depth copy the effect quads sample (models3d_draw.cpp), the fade distance
+// in cells (0 = off), the uniform the fragment reads from the vertex stage (uFlat: a flat quad is a decal on the
+// ground and keeps its edge) and the camera's near/far for the depth linearisation (camera.glsl is vertex-only on
+// this path). Vulkan maps the same names in sprite_frame.glsl and world_frame.glsl.
+uniform sampler2D uSceneDepth;
+uniform float uSoftFx;
+uniform float uFlat;
+uniform vec2 uNearFar;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec4 oColour;
 LIGHTING_GLSL
 #else
@@ -52,6 +62,13 @@ layout(location = 1) out vec4 oSceneDepth;
 #ifndef REG2_OUT_COLOUR
 #define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
+// Turn 593: the view-space depth of a non-linear window depth (the depth texture and gl_FragCoord both hold it),
+// the same linearisation the post pass uses.
+float SoftFxViewDepth(float d)
+{
+  float z = d * 2.0 - 1.0;
+  return 2.0 * uNearFar.x * uNearFar.y / max(uNearFar.y + uNearFar.x - z * (uNearFar.y - uNearFar.x), 1e-4);
+}
 void main()
 {
   {
@@ -74,6 +91,17 @@ void main()
   {
     float a = texel.a * uSpriteTint.a;
     if (a < 0.004) { discard; }
+// Soft particles (turn 593): a quad that meets a wall, a body or the street fades out over uSoftFx cells instead
+// of cutting a hard edge there — the scene depth was copied right before the quads were drawn (GL) or is the
+// previous shot's depth (Vulkan). A flat quad (a splash or a scorch ring lying on the ground) keeps its edge.
+    if (uSoftFx > 0.001 && uFlat < 0.5)
+    {
+      vec2 screenUv = gl_FragCoord.xy / max(uScreenSize, vec2(1.0));
+      float sceneZ = SoftFxViewDepth(texture(uSceneDepth, screenUv).r);
+      float fragZ = SoftFxViewDepth(gl_FragCoord.z);
+      a *= clamp((sceneZ - fragZ) / uSoftFx, 0.0, 1.0);
+      if (a < 0.004) { discard; }
+    }
     vec3 rgb = texel.rgb * uSpriteTint.rgb;
     if (uEmissive > 0.5) { REG2_OUT_COLOUR(vec4(rgb, a)); return; }
     vec3 lit = Shade(rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);

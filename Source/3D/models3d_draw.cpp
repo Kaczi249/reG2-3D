@@ -129,6 +129,9 @@ GLint sSpriteSunLift;
 GLuint sSpriteProgram;
 GLint sSpriteCentre, sSpriteSize, sSpriteAngle, sSpriteSheet, sSpriteShadowPass, sSpriteFlat, sSpriteEmissive;
 GLint sSpriteTint, sSpriteSoft;
+// Turn 593: soft particles — the scene-depth copy (unit 12), the fade distance in cells (0 = off) and the 3D
+// target's size (gl_FragCoord is in target pixels).
+GLint sSpriteSceneDepth, sSpriteSoftFx, sSpriteScreenSize;
 // Turn 559: the top-down 3D view's cards took the classic 2D sprite colours (Shade's plain form, uSpritePlain).
 // Turn 570: off by default — the cards go through the full scene Shade (sun, shadows, GI/AO, fog) like the world
 // and the 3D models; REG2_3D_SPRITEPLAIN=1 restores the flat 2D lighting for an A/B.
@@ -2093,6 +2096,9 @@ bool Ensure(const GLFuncs& gl)
         sSpriteSoft = PortShader::Uniform(gl, sprites, "uSpriteSoft");
         sSpriteSunLift = PortShader::Uniform(gl, sprites, "uSpriteSunLift");
         sSpritePlain = PortShader::Uniform(gl, sprites, "uSpritePlain");
+        sSpriteSceneDepth = PortShader::Uniform(gl, sprites, "uSceneDepth");
+        sSpriteSoftFx = PortShader::Uniform(gl, sprites, "uSoftFx");
+        sSpriteScreenSize = PortShader::Uniform(gl, sprites, "uScreenSize");
         sSpriteReflectionClipOn = PortShader::Uniform(gl, sprites, "uReflectionClipOn");
         sSpriteReflectionClipZ = PortShader::Uniform(gl, sprites, "uReflectionClipZ");
         PortPass3D::LookUpLight(gl, sprites, &sSpriteLight);
@@ -7732,7 +7738,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
 // and depth state of the draw (alpha or additive, depth write, depth test).
 void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float width, float height, float angle,
                        bool flat, float emissive, float soft, float lift, float plain, const float* pTint, int blend,
-                       int depthWrite, int depthTest)
+                       int depthWrite, int depthTest, float softFx = 0.0f)
 {
     PortVkModels::SpriteDraw draw;
     memset(&draw, 0, sizeof(draw));
@@ -7756,6 +7762,7 @@ void CaptureSpriteDraw(unsigned int texture, float cx, float cy, float cz, float
     draw.mBlend = blend;
     draw.mDepthWrite = depthWrite;
     draw.mDepthTest = depthTest;
+    draw.mSoftFx = softFx;
     PortVkModels::AddSpriteDraw(draw);
 }
 } // namespace
@@ -9324,6 +9331,28 @@ void Draw(const GLFuncs& gl)
         gl.glUniform1i(sSpriteSheet, 0);
         gl.glUniform1f(sSpriteSoft, 1.0f);
         gl.glUniform1f(sSpritePlain, 0.0f);
+        // Turn 593: soft particles — the scene's depth up to now (world, models, sprite cards) copied into a
+        // texture the quads read (unit 12), so one meeting a wall or the street fades out instead of cutting an
+        // edge. Flat quads and the no-depth ones (the muzzle flash over the bodies) keep the fade at 0.
+        const float softFx = PortPass3D::SoftFxDistance();
+        GLuint softDepth = 0;
+        if (softFx > 0.0f && !PortPass3D::VulkanOnly() && !PortPass3D::ReflectionClipOn())
+        {
+            softDepth = PortPass3D::CaptureSoftFxDepth(gl);
+        }
+        // Vulkan has no depth copy inside the pass: the sprite program samples the previous shot's depth there
+        // (binding 14), so the fade stays on; the mirror pass reads no depth at all (a half-size target).
+        const bool softOn = softFx > 0.0f && !PortPass3D::ReflectionClipOn() &&
+                            (PortPass3D::VulkanOnly() || softDepth != 0);
+        int screenW = 0, screenH = 0;
+        PortPass3D::ScreenSize(&screenW, &screenH);
+        gl.glUniform2f(sSpriteScreenSize, screenW > 0 ? static_cast<float>(screenW) : 1.0f,
+                       screenH > 0 ? static_cast<float>(screenH) : 1.0f);
+        gl.glUniform1i(sSpriteSceneDepth, 12);
+        gl.glBindSampler(12, 0);
+        gl.glActiveTexture(GL_TEXTURE12);
+        gl.glBindTexture(GL_TEXTURE_2D, softDepth);
+        gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindSampler(0, 0);
         ModelActiveTexture(gl, 0);
         gl.glBindVertexArray(sSpriteVao);
@@ -9376,12 +9405,16 @@ void Draw(const GLFuncs& gl)
                     gl.glUniform1f(sSpriteAngle, e.mAngle);
                     gl.glUniform1f(sSpriteFlat, e.mFlat ? 1.0f : 0.0f);
                     gl.glUniform4f(sSpriteTint, e.mColour[0], e.mColour[1], e.mColour[2], e.mColour[3]);
+                    // Turn 593: the fade distance of this quad — a flat decal and a no-depth quad (drawn over the
+                    // bodies) do not fade.
+                    const float quadSoftFx = (softOn && !e.mFlat && over == 0) ? softFx : 0.0f;
+                    gl.glUniform1f(sSpriteSoftFx, quadSoftFx);
 #if defined(REG2_VK3D)
                     if (PortVkModels::Capturing())
                     {
                         CaptureSpriteDraw(texture, e.mX, e.mY, e.mZ, e.mW, e.mH, e.mAngle, e.mFlat,
                                           additive ? 1.0f : 0.0f, 1.0f, 0.0f, 0.0f, e.mColour, additive ? 1 : 0, 0,
-                                          over == 0 ? 1 : 0);
+                                          over == 0 ? 1 : 0, quadSoftFx);
                     }
 #endif
                     if (!PortPass3D::VulkanOnly())

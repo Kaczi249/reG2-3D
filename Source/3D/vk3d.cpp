@@ -2225,6 +2225,13 @@ struct WorldObjects
     VkImage mSceneDepth = VK_NULL_HANDLE;
     VkDeviceMemory mSceneDepthMemory = VK_NULL_HANDLE;
     VkImageView mSceneDepthView = VK_NULL_HANDLE;
+    // Turn 593: soft particles — the previous shot's depth attachment, copied after the colour pass (the sprite
+    // program's effect quads sample it, binding 14). The shot object is cached per size/flags, so the copy is the
+    // frame before's depth: one frame of lag, which an effect quad crossing a wall does not show.
+    VkImage mPrevDepth = VK_NULL_HANDLE;
+    VkDeviceMemory mPrevDepthMemory = VK_NULL_HANDLE;
+    VkImageView mPrevDepthView = VK_NULL_HANDLE;
+    bool mPrevDepthInit = false;
     // The reflection shot draws into the persistent mirror target: its colour image and view are not this shot's.
     bool mColourExternal = false;
     // V5: the tiles, dummy texel, water map and world vertex buffer belong to the shot cache, not to this shot.
@@ -2494,6 +2501,9 @@ struct WorldObjects
         if (mSceneDepthView) { sVk.vkDestroyImageView(sDevice, mSceneDepthView, nullptr); }
         if (mSceneDepth) { sVk.vkDestroyImage(sDevice, mSceneDepth, nullptr); }
         if (mSceneDepthMemory) { sVk.vkFreeMemory(sDevice, mSceneDepthMemory, nullptr); }
+        if (mPrevDepthView) { sVk.vkDestroyImageView(sDevice, mPrevDepthView, nullptr); }
+        if (mPrevDepth) { sVk.vkDestroyImage(sDevice, mPrevDepth, nullptr); }
+        if (mPrevDepthMemory) { sVk.vkFreeMemory(sDevice, mPrevDepthMemory, nullptr); }
         if (!mColourExternal)
         {
             if (mColourView) { sVk.vkDestroyImageView(sDevice, mColourView, nullptr); }
@@ -3855,10 +3865,18 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             return false;
         }
         if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
-                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT, VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth,
-                         &o.mDepthMemory, &o.mDepthView))
+                         VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
+                         VK_IMAGE_ASPECT_DEPTH_BIT, &o.mDepth, &o.mDepthMemory, &o.mDepthView))
         {
             Log("world targets failed");
+            return false;
+        }
+        // Turn 593: the soft-particle copy of that depth, from the previous shot (binding 14 of the sprite sets).
+        if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_D32_SFLOAT,
+                         VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_SAMPLED_BIT, VK_IMAGE_ASPECT_DEPTH_BIT,
+                         &o.mPrevDepth, &o.mPrevDepthMemory, &o.mPrevDepthView))
+        {
+            Log("world soft depth target failed");
             return false;
         }
         if (!CreateImage(static_cast<unsigned int>(width), static_cast<unsigned int>(height), VK_FORMAT_R32_SFLOAT,
@@ -3889,11 +3907,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         attachments[2].format = VK_FORMAT_D32_SFLOAT;
         attachments[2].samples = VK_SAMPLE_COUNT_1_BIT;
         attachments[2].loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR;
-        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+        // Turn 593: the depth is kept so the soft-particle copy can read it after the pass (store + transfer src).
+        attachments[2].storeOp = VK_ATTACHMENT_STORE_OP_STORE;
         attachments[2].stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
         attachments[2].stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
         attachments[2].initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
-        attachments[2].finalLayout = VK_IMAGE_LAYOUT_DEPTH_STENCIL_ATTACHMENT_OPTIMAL;
+        attachments[2].finalLayout = VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL;
         VkAttachmentReference colourRefs[2] = {};
         colourRefs[0].attachment = 0;
         colourRefs[0].layout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
@@ -4034,13 +4053,14 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             // V2 model set (shared by the sprite program): 0 WorldFrame, 1 sheet/plan, 2..4 the shadow maps, 5 water spec, 6 reflection, 7 DynLights,
             // 8 LampSlots, 9 rim, 10 end, 11 class map, 12 detail, 13 ModelFrame (dynamic, per draw).
-            VkDescriptorSetLayoutBinding modelBindings[14] = {};
+            VkDescriptorSetLayoutBinding modelBindings[15] = {};
             modelBindings[0].binding = 0;
             modelBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             modelBindings[0].descriptorCount = 1;
             modelBindings[0].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
-            static const int sSamplerBindings[10] = {1, 2, 3, 4, 5, 6, 9, 10, 11, 12};
-            for (int i = 0; i < 10; i++)
+            // Turn 593: binding 14 is the soft particles' previous-depth copy (sprite sets only).
+            static const int sSamplerBindings[11] = {1, 2, 3, 4, 5, 6, 9, 10, 11, 12, 14};
+            for (int i = 0; i < 11; i++)
             {
                 modelBindings[sSamplerBindings[i]].binding = static_cast<unsigned int>(sSamplerBindings[i]);
                 modelBindings[sSamplerBindings[i]].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -4061,7 +4081,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             modelBindings[13].stageFlags = VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT;
             VkDescriptorSetLayoutCreateInfo modelSetInfo = {};
             modelSetInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-            modelSetInfo.bindingCount = 14;
+            modelSetInfo.bindingCount = 15;
             modelSetInfo.pBindings = modelBindings;
             if (sVk.vkCreateDescriptorSetLayout(sDevice, &modelSetInfo, nullptr, &o.mModelSetLayout) != VK_SUCCESS)
             {
@@ -4663,7 +4683,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     std::vector<int> spriteGroupOfDraw(static_cast<size_t>(spriteDrawCount), -1);
     int spriteSetCount = 0;
     const unsigned int kSpriteSlice = 512;
-    const unsigned int kSpriteBlockBytes = static_cast<unsigned int>(sizeof(float) * 16);
+    // Turn 593: five rows — row 4 x is the soft-particle fade distance of the quad (uSoftFx).
+    const unsigned int kSpriteBlockBytes = static_cast<unsigned int>(sizeof(float) * 20);
     static const float sQuad[24] = {-0.5f, -0.5f, 0.0f, 1.0f, 0.5f, -0.5f, 1.0f, 1.0f,
                                     0.5f,  0.5f,  1.0f, 0.0f, -0.5f, -0.5f, 0.0f, 1.0f,
                                     0.5f,  0.5f,  1.0f, 0.0f, -0.5f, 0.5f,  0.0f, 0.0f};
@@ -4706,6 +4727,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             pRows[13] = pDraw->mSoft;
             pRows[14] = pDraw->mLift;
             pRows[15] = pDraw->mPlain;
+            // The copy is undefined before the shot's first pass ends: the fade waits for the second one.
+            pRows[16] = o.mPrevDepthInit ? pDraw->mSoftFx : 0.0f;
             auto groupIt = spriteGroupIndex.find(pDraw->mTexture);
             if (groupIt == spriteGroupIndex.end())
             {
@@ -5280,7 +5303,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 ? o.mModelTextures[static_cast<size_t>(texKey[0])].mView
                 : o.mDummy.mView;
         sheetInfo.imageView = sheetView;
-        VkWriteDescriptorSet writes[14] = {};
+        VkWriteDescriptorSet writes[15] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[index].dstSet = modelSets[static_cast<size_t>(s)];
@@ -5315,7 +5338,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         addImage(11, 11, &classInfo);
         addImage(12, 12, &detailInfo);
         addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &modelFrameInfo);
-        sVk.vkUpdateDescriptorSets(sDevice, 14, writes, 0, nullptr);
+        // Turn 593: binding 14 is the soft-particle depth (only the sprite program reads it); the model shader does
+        // not declare it, the write keeps every set under this layout complete.
+        const VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
+                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        addImage(14, 14, &softInfo);
+        sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
     }
     // A pass set sampling one texture at binding 1 (dummy everywhere else), for the depth passes' casters: the
     // shadow-pass fragment only reads the sheet (the foliage cut-out / the sprite silhouette's alpha).
@@ -5352,7 +5380,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
         VkDescriptorImageInfo dummyInfo = {o.mShadowSampler, o.mDummy.mView,
                                            VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-        VkWriteDescriptorSet writes[14] = {};
+        // Turn 593: a caster sprite draw uses the sprite shader, which declares the soft-particle depth at binding
+        // 14: the previous-depth image when the shot has one, the dummy otherwise.
+        VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
+                                          VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+        VkWriteDescriptorSet writes[15] = {};
         auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
             writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[index].dstSet = set;
@@ -5383,7 +5415,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         addImage(11, 11, &dummyInfo);
         addImage(12, 12, &dummyInfo);
         addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, pDynamic);
-        sVk.vkUpdateDescriptorSets(sDevice, 14, writes, 0, nullptr);
+        addImage(14, 14, &softInfo);
+        sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
     };
     {
         const VkDescriptorBufferInfo casterModelFrameInfo = {o.mCasterModelBuffer, 0,
@@ -5478,7 +5511,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // tables and binding 13 the SpriteFrame slice; the model-only strips (9..12) bind the dummy.
     if (spriteSetCount > 0)
     {
-        VkDescriptorBufferInfo spriteFrameInfo = {o.mSpriteBuffer, 0, static_cast<unsigned int>(sizeof(float) * 16)};
+        VkDescriptorBufferInfo spriteFrameInfo = {o.mSpriteBuffer, 0, kSpriteBlockBytes};
         for (int s = 0; s < spriteSetCount; s++)
         {
             const int textureIndex = static_cast<int>(spriteTextures[static_cast<size_t>(s)]);
@@ -5516,7 +5549,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                                     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo dummyInfo = {o.mShadowSampler, o.mDummy.mView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkWriteDescriptorSet writes[14] = {};
+            // Turn 593: the soft-particle depth (binding 14): the previous shot's depth attachment.
+            VkDescriptorImageInfo softInfo = {o.mShadowSampler, o.mPrevDepthView ? o.mPrevDepthView : o.mDummy.mView,
+                                              VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkWriteDescriptorSet writes[15] = {};
             auto addBuffer = [&](int index, int binding, VkDescriptorType type, const VkDescriptorBufferInfo* pInfo) {
                 writes[index].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 writes[index].dstSet = spriteSets[static_cast<size_t>(s)];
@@ -5547,7 +5583,8 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             addImage(11, 11, &dummyInfo);
             addImage(12, 12, &dummyInfo);
             addBuffer(13, 13, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, &spriteFrameInfo);
-            sVk.vkUpdateDescriptorSets(sDevice, 14, writes, 0, nullptr);
+            addImage(14, 14, &softInfo);
+            sVk.vkUpdateDescriptorSets(sDevice, 15, writes, 0, nullptr);
         }
     }
 
@@ -6151,6 +6188,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         return true;
     }
 
+    // Turn 593: soft particles — on the shot's first colour pass the previous-depth copy has no layout yet; put it
+    // in the layout the sprite sets sample it in (its contents are undefined until the first copy below).
+    if (o.mPrevDepth && !o.mPrevDepthInit)
+    {
+        o.mPrevDepthInit = true;
+        CmdTransition(o.mCommands, o.mPrevDepth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1, VK_IMAGE_LAYOUT_UNDEFINED,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, 0,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
     gpuStamp(1);
     VkClearValue clear[3] = {};
     if (params.mReflectionMode)
@@ -6349,6 +6395,31 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     }
     sVk.vkCmdEndRenderPass(o.mCommands);
     gpuStamp(3);
+
+    // Turn 593: soft particles — copy this shot's depth (the render pass left it in TRANSFER_SRC_OPTIMAL) into the
+    // previous-depth image the next shot's effect quads sample (binding 14).
+    if (o.mPrevDepth)
+    {
+        CmdTransition(o.mCommands, o.mPrevDepth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1,
+                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
+                      VK_ACCESS_TRANSFER_WRITE_BIT);
+        VkImageCopy softCopy = {};
+        softCopy.srcSubresource.aspectMask = VK_IMAGE_ASPECT_DEPTH_BIT;
+        softCopy.srcSubresource.mipLevel = 0;
+        softCopy.srcSubresource.baseArrayLayer = 0;
+        softCopy.srcSubresource.layerCount = 1;
+        softCopy.dstSubresource = softCopy.srcSubresource;
+        softCopy.extent.width = static_cast<unsigned int>(width);
+        softCopy.extent.height = static_cast<unsigned int>(height);
+        softCopy.extent.depth = 1;
+        sVk.vkCmdCopyImage(o.mCommands, o.mDepth, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, o.mPrevDepth,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &softCopy);
+        CmdTransition(o.mCommands, o.mPrevDepth, VK_IMAGE_ASPECT_DEPTH_BIT, 0, 1,
+                      VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_ACCESS_TRANSFER_WRITE_BIT,
+                      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, VK_ACCESS_SHADER_READ_BIT);
+    }
 
     if (params.mWithPost && o.mPostPipeline)
     {
