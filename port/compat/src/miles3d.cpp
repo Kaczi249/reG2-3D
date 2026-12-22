@@ -113,6 +113,7 @@ struct Sample3D
     U32 mPlaysLeft;    // loop counts above 1: plays still to start, counted on wraps
     ALint mLastOffset; // sample offset at the previous render, to see the wraps
     S32 mVolume;
+    // reG2-3D (t522): mPlaneDistance removed with the spatial listener falloff
     float mMinDistance;
     float mMaxDistance;
 };
@@ -400,6 +401,7 @@ void CountLoops()
 // 1/d beyond, constant past the maximum).
 void ApplyGain(Sample3D* s)
 {
+    // reG2-3D (t522): the spatial falloff below (marker inside the hunk for the upstream ledger)
     al.alSourcef(s->mSource, AL_GAIN, SDL_clamp(s->mVolume, 0, 127) / 127.0f);
     if (!sSpatial)
     {
@@ -709,6 +711,7 @@ DXDEC void AILCALL AIL_set_3D_position(H3DPOBJECT obj, F32 X, F32 Y, F32 Z)
     }
     al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_FALSE);
     al.alSource3f(s->mSource, AL_POSITION, X, Y - kListenerHeight, -Z);
+    // reG2-3D (t522): mPlaneDistance removed; ApplyGain does the spatial falloff
     ApplyGain(s);
 }
 
