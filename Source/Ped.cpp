@@ -2794,6 +2794,7 @@ void Ped::Deallocate()
     if (mCar)
     {
 #if defined(GTA2_PORT)
+        mCar->PortChaserLeaves(this);
         // Port: off the car's list too. The original left a passenger on it, and the car, blown up or removed later, killed
         // whichever new ped had his place in the pool by then (Car::KillContainedPeds).
         mCar->mPassengersList.RemovePed_471240(this);
