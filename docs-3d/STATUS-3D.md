@@ -19954,3 +19954,32 @@ All 83 models rebuilt from the committed specs:
 - `carcheck.py --all`: 83 cars, 0 flagged (plan IoU, door spans, bows and tyres unchanged); `test_build_car.py`:
   all checks passed; modelsheet of 14 cars before/after visually identical (Wellard, Rumbler, Karma Bus, Z-Type,
   GT-A1, Hachura, Bug, Big Bug, Cop Car, Pickup, Truck Cab SX, Dementia Limousine).
+
+## Turn 577 — model budget pass 2: beetle wings, canopy panes, the chrome spear and one arc step off the tub
+
+The second slice of the triangle-budget work on the car models (the user: "kontynuuj"). Where the fleet's largest cars
+spent their triangles (instrumented build): the Bug and the Big Bug (8, 38) had ~3 500 triangles in the four
+mudguard lofts alone (each wing: 7 stations + the arch stations, 37-point section); the Schmidt (36) had 3 148 in its
+four canopy glass panes; the Cop Car and the Stretch Limousine ~440 in the chrome spear.
+
+Changes in `tools/models/blender/build_car.py`:
+- **Beetle wings (`fender()` in `build_beetle`).** The four `loft_dome` calls now pass a `section_of` building
+  `rounded_section(..., arc=4)` — a 21-point section for the small round arch instead of the dome's 37-point one.
+  Bug 8: 9 236 → 7 696 tris; Big Bug 38: 9 382 → 7 802.
+- **Canopy glass (`add_canopy_glass_panel`).** `thin_shares(sorted(share_set), 0.020)` → `0.05`: the dome's own
+  vertices and the fixed shares were nearly column-for-column on the Schmidt's panes. Row cap stays 14 (at 10 the
+  door glass crossed its door paint, 14 pairs in the trial). Schmidt 36: 10 060 → 8 882 (with the tub arc below).
+- **Chrome spear (`flank_strip`).** The ten evenly spaced cuts between z0 and z1 are gone (and the `steps` parameter
+  with them): the adaptive `emit` split (0.25 mm off the tub wall) already adds a column wherever the twisted loft
+  cells bend away from the flank; the fixed cuts were only extra columns. Cop Car 12: 7 024 → 6 764; Stretch
+  Limousine 32: 7 424 → 7 156; 0 crossings.
+- **Tub section step (`TUB_ARC = 5`, was 6).** 25-point section instead of 29. Wellard 1: 5 286 → 5 082.
+  `CABIN_ARC` was tried at 7 and kept at 8 (GT-A1 19 got its 10 paint/trim crossing pairs back).
+
+All 83 models rebuilt:
+- fleet 397 865 triangles (was 418 397, **−20 532, −4.9 %**; average 4 794 a car, was 5 041);
+- `carcheck.py --all`: 83 cars, 0 flagged; `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated
+  triangle sets, slivers 17 556 (was 17 200: +2 % — the coarser cuts add a few thin triangles at the arch clips;
+  the Cop Car +32, the Schmidt −38, the Big Bug −80);
+- `test_build_car.py`: all checks passed; modelsheet before/after checked on the Wellard, Big Bug, Schmidt and Cop
+  Car (wings, canopy panes and the spear look unchanged).

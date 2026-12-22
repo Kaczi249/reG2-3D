@@ -5642,3 +5642,19 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   059, 060, 061, 086) and a 4-column fender grid (sawtooth along the fender crest).
 - Fleet: 418 397 triangles (from 477 582, −59 185, −12.4 %; average 5 041 a car), slivers 17 200 (from 22 695,
   −24 %), 0 crossings, 0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.
+
+### Car models: beetle wings, canopy panes and the chrome spear (turn 577)
+
+- `build_beetle()`'s `fender()`: the four mudguards loft with a four-step `rounded_section` (21 points) as their
+  section instead of the body dome's 37-point one — the wings are a small round arch; the Bug and the Big Bug drop
+  ~1 550 triangles each.
+- `add_canopy_glass_panel`: column shares thinned to 5 % of the pane (was 2 %) — the Schmidt's canopy panes came
+  nearly column-for-column with the dome's own vertices (3 148 → 2 300-odd triangles for the four panes).
+- `flank_strip` (the chrome spear): the ten evenly spaced cuts between its ends are gone; the adaptive split
+  (`emit`, 0.25 mm off the wall) alone decides where the strip needs a column (Cop Car 7 024 → 6 764, Stretch
+  Limousine 7 424 → 7 156).
+- `TUB_ARC = 5` (was 6): the three-box tub section at five arc steps each side. `CABIN_ARC` stays 8 (at seven the
+  GT-A1 still crossed its trim strip, 10 paint/trim pairs).
+- Fleet: 397 865 triangles (from 418 397, −20 532, −4.9 %; average 4 794 a car), slivers 17 556 (from 17 200;
+  the coarser strip adds ~30 on the spear cars, the beetle wings and canopy panes lose ~120), 0 crossings,
+  0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.

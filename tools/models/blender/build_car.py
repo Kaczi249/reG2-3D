@@ -150,7 +150,7 @@ TUB_CROWN = 0.10
 # Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it): eight each
 # gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
 # The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
-TUB_ARC = 6
+TUB_ARC = 5
 CABIN_ARC = 8
 # Two loft stations closer than this are one ring with a needle between them (see arch_stations, turn 509).
 ARCH_STATION_GAP = 0.004
@@ -1803,7 +1803,10 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             for q in wall_polyline(stations, section_of, z):
                 if x_in + 1e-4 < q[0] < x_out - 1e-4:
                     share_set.add(clamp((q[0] - x_in) / w, 0.0, 1.0))
-    share_list = thin_shares(sorted(share_set), 0.020)
+    # Columns every 5 % of the pane (was 2 %): the dome's own vertices were nearly column-for-column with the
+    # fixed shares and the Schmidt's four canopy panes cost 3 100 triangles for a curvature four times finer than
+    # the dome they lie on.
+    share_list = thin_shares(sorted(share_set), 0.05)
     grid = []
     for z, x_in, x_out in rows:
         pts = wall_polyline(stations, section_of, z)
@@ -4726,9 +4729,14 @@ def build_beetle():
         with forced_panel_uv():
             # The mudguard's lower edge follows the wheel arch: a U-tunnel down to the sill ran its side walls
             # through the tyre on both sides.
+            # The mudguard is a small round arch: a four-step section (21 points) is the same curve at the scale
+            # the wing is seen, against the body loft's eight (37 points, three times the triangles of the dome
+            # itself over the four wings of the Bug and the Big Bug).
             loft_dome(stations_f, lambda *_: PAINT,
                       [(axle_z, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
-                      offset_x=offset)
+                      offset_x=offset,
+                      section_of=lambda half, yb, yt, ts: rounded_section(
+                          half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=4))
 
     # The fenders stop short of the doors: they are bolted to the body, not to a panel that has to swing open.
     door_lo = min((span["z0"] for span in DOORS), default=0.0)
@@ -6570,15 +6578,16 @@ def build_threebox():
     # A trim strip along the flank, following the body's own width at every station. The chrome spear and the belt
     # line used to be straight boxes at one half-width: on a body that narrows towards the nose and the tail their
     # ends came out of the bodywork as two dark bars hanging in the air (the "sticking-out beams", turn 253).
-    def flank_strip(z0, z1, y, height, material, offset=0.0025, steps=10):
+    def flank_strip(z0, z1, y, height, material, offset=0.0025):
         # Four rows across the height and a column on every loft station: a strip of two chords (bottom, top) across
         # the curved section, or one chord across a station kink, dipped inside the paint (turn 398). Every station
-        # interval is cut into three more columns: the loft splits a twisted cell along one diagonal and that
-        # diagonal stands up to ~3 mm outside the bilinear patch between two rings (the cell at the front edge of
-        # an arch, whose ring's sill is lifted by the arch cut), so a single quad between two stations had the paint
-        # through its middle (car_chrome/car_paint on the A-Type, turn 439).
+        # interval is split further where the chord at its middle sits off the wall (emit below): the loft splits a
+        # twisted cell along one diagonal and that diagonal stands up to ~3 mm outside the bilinear patch between
+        # two rings (the cell at the front edge of an arch, whose ring's sill is lifted by the arch cut). The old
+        # ten evenly spaced cuts between the ends are gone (turn 577): the adaptive split already decides where the
+        # wall bends away and the fixed cuts were only extra columns (a chrome spear cost 232 quads on the Cop Car).
         rows = 4
-        base_cuts = sorted(set([z0, z1] + [lerp(z0, z1, k / float(steps)) for k in range(1, steps)] +
+        base_cuts = sorted(set([z0, z1] +
                                [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]))
         cuts = [base_cuts[0]]
 

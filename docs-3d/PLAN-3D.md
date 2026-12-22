@@ -1313,3 +1313,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `lamp_dome` sides 8, bumper-guard tube sides 6 (arch stations 6 and cabin arc 6 reverted: crossings); 83 models
   rebuilt: fleet 418 397 triangles (from 477 582, −12.4 %), slivers 17 200 (from 22 695), 0 crossings, 0 doubles,
   0 overhangs, carcheck 0 flagged, `test_build_car.py` passes.
+- 577: model budget pass 2 — beetle wings loft with a 4-step section, canopy glass shares thinned to 5 %, the chrome
+  spear's ten fixed cuts dropped, `TUB_ARC` 6 → 5 (cabin arc stays 8); 83 models rebuilt: fleet 397 865 triangles
+  (from 418 397, −4.9 %), slivers 17 556, 0 crossings, 0 doubles, 0 overhangs, carcheck 0 flagged.
