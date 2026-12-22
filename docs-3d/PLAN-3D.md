@@ -1094,3 +1094,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   stop lying flat) under a real screen defocus — `ViewTransitionBlur()` a bell over the swoop centred on the cut,
   `kVeilFS` gains `uVeilBlur` (12-tap golden-angle disc blur, `kVeilBlurHeight` = 0.016 H) and the veil wash is
   softened (0.45 → 0.26); measured swap frames f921 / f1543 at blur 0.9997 / 0.9971.
+- 515: WEATHER is one ON/OFF row — `kWeatherMode` / `kFogStrength`, `WeatherMode()` / `FogStrength()`, the
+  WEATHER MODE and FOG STRENGTH rows and their `r2_374`..`r2_388` texts are removed from `port/src/settings.{hpp,cpp}`
+  (`r2_382` is the new help line; `port_weather_mode` / `port_fog_strength` ignored), so the switch turns the whole
+  simulation on or off; run in hidden games (GL and Vulkan, GTA2_SPEED=6): neighbour-only stage sequences with
+  blends 35–84 s and holds in range, lightning/thunder lines, `REG2_3D_WEATHER` / `REG2_3D_WET` / `REG2_3D_FOG`
+  overrides and the WEATHER OFF path (`off: starts clear`, stays clear).
+

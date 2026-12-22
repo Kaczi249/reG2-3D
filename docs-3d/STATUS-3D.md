@@ -18194,3 +18194,44 @@ The user: "ta płynna podmiana spriteów na modele bardziej szkodzi niż pomaga,
     builds clean.
 - **Docs**: README-3D (the veil paragraph, new "Screen defocus (turn 513)" and the rewritten "Sprite → model
   switch"), PLAN-3D bullet 513.
+
+## Turn 515 — WEATHER reduced to one ON/OFF row; the unified weather simulation run and verified in the game
+
+The turn 505 handoff left two things open: the WORLD page still showed the old WEATHER MODE and FOG STRENGTH rows,
+and the reworked simulation had only been compiled, never run. Both are done in this turn.
+
+- **The setting** (`port/src/settings.hpp`, `port/src/settings.cpp`). The WEATHER group of the WORLD page is now a
+  single **WEATHER** row, ON/OFF (`kWeather`, `port_weather`, default OFF, network games off) — on runs the whole
+  simulation, off fades the sky back to clear. Removed: `kWeatherMode` / `kFogStrength` from `settings::Id`,
+  `WeatherMode()` / `FogStrength()`, the `kWeatherModes[]` / `kFogStrengths[]` arrays, `kWorldSettings` entries,
+  `kNames` entries, the `ScreenName` / `ScreenDefault` / `Value` / `Change` / `Help` branches and the texts
+  `r2_374`..`r2_381` and `r2_383`..`r2_388`. `Help(kWeather)` is one line: "THE WEATHER RUNS BY ITSELF: SUN, CLOUDS,
+  RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY" (`r2_382`, with the FR/DE/IT/ES columns); the old
+  registry keys `port_weather_mode` / `port_fog_strength` are left unused in existing profiles.
+  `python3 port/tools/ui_translations.py check` reports 0 problems; grep finds no leftover references.
+- **Build.** `sh tools/build3d.sh --target gta2` links clean.
+- **Run 1 — GL, hidden, GTA2_SPEED=6, `REG2_3D_WEATHERDBG=1`** (`/tmp/wxe` profile, `port_weather = 1`): the log is
+  a chain of legal neighbour transitions only, with every blend 35-84 s (the 20-110 s range) and every hold inside
+  its stage's range: `on: starts clear` -> fog (blend 68 s, holds 219 s) -> clear (59 / 177) -> partly cloudy
+  (42 / 206) -> clear (35 / 230) -> partly cloudy (40 / 144) -> clear (36 / 123) -> partly cloudy (44 / 105) ->
+  overcast (53 / 168) -> light rain (48 / 72) -> storm (74 / 61) -> rain (74 / 143) -> storm (84 / 54) -> rain
+  (73 / 97) -> storm (84 / 55) -> rain (83 / 70) -> storm (76 / 96) ... Storms logged their strikes and claps (e.g.
+  `lightning: peak 0.98 dur 0.63 seed 0`, `thunder thunder_2.wav strength 0.60`), and thunder keeps trailing off
+  into the first half of the storm -> rain blend while `mStorm` falls. A second run at 8x went partly cloudy -> fog
+  -> overcast -> light rain -> overcast -> light rain -> overcast -> light rain -> storm -> rain. Screenshots (TPP):
+  rain stage — grey sky, cloud deck, streaks; storm stage — dark deck with streaks; all as in turn 477, now driven
+  by the simulation.
+- **Overrides** (same running instance, driven through `tools/audit/gameapi.py`): `REG2_3D_WEATHER=storm` takes over
+  the pass without a crash; `REG2_3D_WET=storm` (with `REG2_3D_WEATHER` unset) gives the dark storm sky with rain
+  streaks and a bright lightning bolt; `REG2_3D_WEATHER=clear` returns blue sky with the sun disc; both unset
+  returns to the simulation. `REG2_3D_FOG=2` on the OFF instance greys the sky and adds the cloud deck, `=0` clears
+  it again.
+- **Run 2 — Vulkan** (`REG2_3D_VULKAN=1`, same profile, speed 6, port 5635): `on: starts overcast` -> light rain
+  (44 s, holds 77) -> overcast (41 / 196) -> light rain (39 / 115) — the simulation drives the Vulkan pass the same
+  way; shots of the storm sky with streaks and of `REG2_3D_FLASH=0.9` show the flash and light on the Vulkan
+  renderer.
+- **WEATHER OFF** (`/tmp/wxe_off`, `port_weather = 0`, speed 6, 40 s): the log has only `off: starts clear` and no
+  stage change follows — the sky stays clear and no fog/rain/storm is chosen.
+- **Not touched**: `port/src/weather.cpp` (the simulation itself is unchanged this turn).
+- **Docs**: README-3D (the "Unified continuous simulation" block is now closed with the one-switch paragraph, the
+  WEATHER page section and the WORLD page row list, the `REG2_3D_WEATHERDBG` switch row), PLAN-3D bullet 515.

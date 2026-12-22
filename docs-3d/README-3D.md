@@ -251,7 +251,7 @@ voices across the driver's close/reopen (3D SOUND). The Vulkan top-down frame do
 (same as the fog wisps), so rain streaks and the lightning veil show in the GL top-down view; the Vulkan 3D view
 has them (the sky shader is shared). Still open: wet roads, splashes on the street, lightning shadows.
 
-**Unified continuous simulation (turn 505, work in progress).** `port/src/weather.cpp` now runs the whole weather
+**Unified continuous simulation (turn 505, run and verified in turn 515).** `port/src/weather.cpp` now runs the whole weather
 as one simulation instead of the old separate fog / rain / preset switches: a single state vector `WeatherVec`
 (sun, ambient, 3D haze, 2D fog-wisp density, cloud cover, rain, storm, sky zenith and horizon) that moves through
 a graph of seven stages — `clear`, `partly cloudy`, `overcast`, `light rain`, `rain`, `storm`, `fog` — giving one
@@ -269,11 +269,22 @@ the pass, and `EffectiveVec` then reads the pass's state back so the 2D wisps, r
 `REG2_3D_FOG` and `REG2_3D_WET` override the vector for measurements (a fixed fog density or rain/storm stage, the
 rest of the vector pulled along). In the sky shader a closed deck now hides the sun disc entirely
 (`sunClear *= 1 − 0.95·smoothstep(0.50, 0.80, uClouds)`), on top of the cloud directly at the sun's spot.
-**Still to do (next session):** the WEATHER group of the WORLD page still shows the old WEATHER MODE and FOG
-STRENGTH rows — the setting is to become a single ON/OFF (the simulation itself is fully automatic), removing
-`kWeatherMode` / `kFogStrength`, `WeatherMode()` / `FogStrength()` and their unused `r2_374`..`r2_388` texts; the
-reworked simulation compiles but has not been run in game yet (transitions, timings and the stage weights still
-to be checked and tuned).
+**One switch (turn 515).** The WEATHER group of the WORLD page holds a single **WEATHER** row, ON/OFF
+(`port_weather`, default OFF): on runs the whole simulation (sun, clouds, rain, thunderstorms and fog are chosen,
+blended and timed by `weather.cpp` itself), off fades the sky back to clear over ~16-80 s and nothing new is chosen.
+The old **WEATHER MODE** and **FOG STRENGTH** rows are gone (`kWeatherMode` / `kFogStrength` in `settings.hpp`,
+their names, arrays, branches, `WeatherMode()` / `FogStrength()` and the texts `r2_374`..`r2_388` in `settings.cpp`);
+the help line is "THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE
+DAY" (`r2_382`, with FR/DE/IT/ES), and the old registry keys `port_weather_mode` / `port_fog_strength` are ignored.
+Run in hidden games (`REG2_3D_WEATHERDBG=1`, GTA2_SPEED=6, OpenGL and Vulkan): only legal neighbour transitions
+with blends 35-84 s and holds inside their ranges — e.g. clear -> fog (blend 68 s, holds 219 s) -> clear (59/177) ->
+partly cloudy (42/206) -> clear (35/230) -> partly cloudy (40/144) -> clear (36/123) -> partly cloudy (44/105) ->
+overcast (53/168) -> light rain (48/72) -> storm (74/61) -> rain (74/143) -> storm (84/54) -> rain (73/97) ->
+storm (84/55) -> rain (83/70) -> storm (76/96) ...; an 8x run went partly cloudy -> fog -> overcast -> light rain ->
+overcast -> light rain -> overcast -> light rain -> storm -> rain; every storm logged `lightning: peak .. dur .. seed`
+and `thunder thunder_N.wav strength ..` lines. `REG2_3D_WEATHER=clear|storm` still overrides the pass (blue sky with
+the sun disc / dark storm sky with the bolt), `REG2_3D_WET=storm` and `REG2_3D_FOG=2` still override the vector, and
+with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays clear.
 
 #### Sky (skybox) — turn 241
 
@@ -2399,7 +2410,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_FOG=0..3` | test: fixes the weather's 2D fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port (the rest of the weather vector follows it) |
 | `REG2_3D_WET=<0..1>|rain|storm` | test: fixes the simulated weather at a rain/storm stage (as `REG2_3D_FOG` does the fog) — sun, clouds, rain, storm, streaks and sounds then follow it; unset returns the simulation |
 | `REG2_3D_FLASH=<0..1>`, `REG2_3D_BOLT=<seed>` | test: holds a lightning flash (and a bolt with that seed) for a still shot |
-| `REG2_3D_WEATHERDBG=1` | log of WEATHER's mode and strength, the 3D preset and fog scale it set, lightning strikes (peak, duration, seed), thunder claps; the wisps' glow and heat near fires and blasts |
+| `REG2_3D_WEATHERDBG=1` | log of the simulation: the stage it starts in, every `-> <stage> (blend N s)`, the hold it settles for (on/off), or `off: clearing in N s`; lightning strikes (peak, duration, seed), thunder claps; the wisps' glow and heat near fires and blasts |
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
 | `REG2_3D_TESTBLAST=<frame>:scorch\|debris\|blast\|wreck` | test: drops a scorch mark, debris, a blast or blows up the nearest car on that frame of the world draw (and every 600 after) |
 | `REG2_3D_BLASTPLUME=1\|0` | test: every blast raises a BLAST CLOUD style / none does (the rat port's `GTA2_BLAST_PLUME`) |
@@ -4822,11 +4833,11 @@ The classic top-down view keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CA
 New module `port/src/weather.{hpp,cpp}` and a **WEATHER** page of OPTIONS (its own page — DISPLAY was at the 24-row
 cap):
 
-- **WEATHER** (`port_weather`, default OFF, network games off): the fog runs at all.
-- **WEATHER MODE** (`port_weather_mode`): ALWAYS (the density wanders around FOG STRENGTH), RANDOM (default: the sky
-  rolls by the day-night phase, 40 % of a start in fog), NIGHT (with the day-night cycle only).
-- **FOG STRENGTH** (`port_fog_strength`): LIGHT / MEDIUM (default) / THICK — the density 1..3, and in 3D the scale
-  of the pass's fog (0.5 / 1.0 / 1.5).
+- **WEATHER** (`port_weather`, default OFF, network games off): the weather simulation runs at all. Since turn 515
+  it is the group's only row — the simulation picks the sun, clouds, rain, thunderstorms and fog itself (see
+  "Unified continuous simulation" under Sky). Turn 515 removed the two rows it had since turn 442: **WEATHER MODE**
+  (`port_weather_mode`: ALWAYS / RANDOM / NIGHT) and **FOG STRENGTH** (`port_fog_strength`: LIGHT / MEDIUM / THICK —
+  the density 1..3 and the 3D fog scale 0.5 / 1.0 / 1.5); older registries keep those keys, unused.
 
 The rat port's state machine (`gta2_weather.c`): density 0..3 moving to a target at a rate, own xorshift RNG, time on
 the game's world clock (`PortFrameLoop::WorldSeconds()`), so a paused game holds the fog still. Purely visual, no
@@ -4904,7 +4915,7 @@ tab's root):
 - **EFFECTS** (`kEffectsSettings`, from GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; **EXPLOSIONS**
   SCORCH MARKS, DEBRIS, BLAST CLOUD (the old ADVANCED and EXPLOSIONS pages are gone).
 - **WORLD** (`kWorldSettings`, from GAME — turn 485, was under GRAPHICS for a turn): **TIME** TIME OF DAY, CYCLE
-  LENGTH, START TIME, CLOCK; **WEATHER** WEATHER, WEATHER MODE, FOG STRENGTH (the old WEATHER page). Time of day and
+  LENGTH, START TIME, CLOCK; **WEATHER** WEATHER only (turn 515: one ON/OFF row; the simulation is fully automatic). Time of day and
   weather describe the world the game plays in (and DAY-NIGHT CYCLE also drives the lights and NPC behaviour), so
   the page sits on GAME next to PLAYER; GRAPHICS keeps only rendering options and its EFFECTS subpage, and Escape from
   WORLD returns to GAME.

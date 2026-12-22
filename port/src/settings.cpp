@@ -109,13 +109,13 @@ const Id kEffectsSettings[] = {kExplosionGroup, kScorchMarks, kDebris, kBlastClo
 const s32 kNumGraphicsSettings = sizeof(kGraphicsSettings) / sizeof(kGraphicsSettings[0]);
 const s32 kNumEffectsSettings = sizeof(kEffectsSettings) / sizeof(kEffectsSettings[0]);
 // reG2-3D: the GAME page's WORLD subpage: TIME OF DAY (its mode, cycle length, start time and clock) and WEATHER
-// (fog from the game's cloud sprites, port/src/weather.cpp)
+// (the weather simulation on or off: sun, clouds, rain, storms, fog — port/src/weather.cpp)
 const Id kWorldSettings[] = {kTimeOfDayGroup, kLighting,
 #if defined(GTA2_PORT_SDL)
                              // reG2-3D: the cycle settings need SDL; 3D VIEW lives on the CAMERA page
                              kDayLength, kStartTime, kClock,
 #endif
-                             kWeatherGroup, kWeather, kWeatherMode, kFogStrength};
+                             kWeatherGroup, kWeather};
 const s32 kNumWorldSettings = sizeof(kWorldSettings) / sizeof(kWorldSettings[0]);
 // reG2-3D: the CAMERA page: VIEW (3D VIEW, CHASE CAMERA), CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA) and 3D CAMERA
 // (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD)
@@ -156,7 +156,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's camera extras
                                        L"CAMERA DISTANCE", L"DISTANCE AT SPEED", L"LOOK AHEAD",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-                                       L"WEATHER", L"WEATHER MODE", L"FOG STRENGTH",
+                                       L"WEATHER",
                                        // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot
                                        L"MOUSE AIM",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
@@ -202,9 +202,6 @@ const s32 kNumHudStyles = sizeof(kHudStyles) / sizeof(kHudStyles[0]);
 const wchar_t* const kCarCameras[] = {L"ORIGINAL", L"CENTRED", L"LOCKED"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): FOOTPRINTS' modes
 const wchar_t* const kFootprintModes[] = {L"OFF", L"PLAYER", L"NPC", L"ALL"};
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's modes and FOG STRENGTH's steps
-const wchar_t* const kWeatherModes[] = {L"ALWAYS", L"RANDOM", L"NIGHT"};
-const wchar_t* const kFogStrengths[] = {L"LIGHT", L"MEDIUM", L"THICK"};
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amounts and BLAST CLOUD styles
 const wchar_t* const kDebrisAmounts[] = {L"OFF", L"FEW", L"MANY"};
 const wchar_t* const kBlastCloudStyles[] = {L"OFF", L"COLUMN", L"MUSHROOM", L"PLUME", L"RANDOM"};
@@ -342,35 +339,14 @@ const Translation kTranslations[] = {
       L"IM AUTO SCHAUT DIE 3D-ANSICHT MIT DEM TEMPO VORAUS",
       L"IN AUTO LA VISTA 3D GUARDA AVANTI ALL'AUTO QUANDO VA PIÙ VELOCE",
       L"EN COCHE LA VISTA 3D MIRA DELANTE DEL COCHE CUANDO ACELERA"}},
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's texts
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's text (the whole simulation on or off)
     {L"WEATHER", NULL, "r2_373", {L"MÉTÉO", L"WETTER", L"METEO", L"TIEMPO"}},
-    {L"WEATHER MODE", NULL, "r2_374", {L"MODE MÉTÉO", L"WETTERMODUS", L"MODO METEO", L"MODO DEL TIEMPO"}},
-    {L"FOG STRENGTH", NULL, "r2_375", {L"ÉPAISSEUR DU BROUILLARD", L"NEBELSTÄRKE", L"INTENSITÀ DELLA NEBBIA", L"INTENSIDAD DE LA NIEBLA"}},
-    {L"ALWAYS", NULL, "r2_376", {L"TOUJOURS", L"IMMER", L"SEMPRE", L"SIEMPRE"}},
-    {L"RANDOM", NULL, "r2_377", {L"ALÉATOIRE", L"ZUFÄLLIG", L"CASUALE", L"ALEATORIO"}},
-    {L"NIGHT", NULL, "r2_378", {L"NUIT", L"NACHT", L"NOTTE", L"NOCHE"}},
-    {L"LIGHT", NULL, "r2_379", {L"LÉGER", L"LEICHT", L"LEGGERA", L"LIGERA"}},
-    {L"MEDIUM", NULL, "r2_380", {L"MOYEN", L"MITTEL", L"MEDIA", L"MEDIA"}},
-    {L"THICK", NULL, "r2_381", {L"ÉPAIS", L"DICK", L"FITTA", L"ESPESA"}},
-    {L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS", NULL, "r2_382",
-     {L"BROUILLARD FAIT DES NUAGES DU JEU, DANS LES DEUX VUES", L"NEBEL AUS DEN WOLKENSPRITES DES SPIELS, IN BEIDEN ANSICHTEN",
-      L"NEBBIA FATTA CON LE NUVOLE DEL GIOCO, IN ENTRAMBE LE VISTE", L"NIEBLA HECHA DE LAS NUBES DEL JUEGO, EN AMBAS VISTAS"}},
-    {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH", NULL, "r2_383",
-     {L"BROUILLARD EN PERMANENCE, AUTOUR DE L'ÉPAISSEUR CHOISIE", L"IMMER NEBEL, SCHWANKEND UM DIE NEBELSTÄRKE",
-      L"NEBBIA SEMPRE, INTORNO ALL'INTENSITÀ SCELTA", L"NIEBLA SIEMPRE, ALREDEDOR DE LA INTENSIDAD"}},
-    {L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN", NULL, "r2_384",
-     {L"LE BROUILLARD SE FORME ET SE LÈVE SEUL, SURTOUT LA NUIT, PARFOIS UNE BANDE ARRIVE",
-      L"NEBEL BILDET UND LICHTET SICH VON SELBST, MEIST NACHTS, MANCHMAL ZIEHT EINE BANK AUF",
-      L"LA NEBBIA SI FORMA E SI ALZA DA SOLA, SOPRATTUTTO DI NOTTE, A VOLTE ARRIVA UNA BANCA",
-      L"LA NIEBLA SE FORMA Y SE LEVANTA SOLA, SOBRE TODO DE NOCHE, A VECES LLEGA UNA BANCA"}},
-    {L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY", NULL, "r2_385",
-     {L"BROUILLARD LA NUIT ET À L'AUBE, DÉGAGÉ LE JOUR", L"NEBEL NACHTS UND IM SONNENAUFGANG, KLAR AM TAG",
-      L"NEBBIA DI NOTTE E ALL'ALBA, SERENO DI GIORNO", L"NIEBLA DE NOCHE Y AL AMANECER, DESPEJADO DE DÍA"}},
-    {L"THIN HAZE", NULL, "r2_386", {L"BRUME LÉGÈRE", L"DÜNSTER DUNST", L"FOSCHIA LEGGERA", L"NEBLINA LIGERA"}},
-    {L"A CLEAR FOG", NULL, "r2_387", {L"UN BROUILLARD NET", L"EIN KLARER NEBEL", L"UNA NEBBIA CHIARA", L"UNA NIEBLA CLARA"}},
-    {L"THICK FOG, THE STREETS FADE", NULL, "r2_388",
-     {L"BROUILLARD ÉPAIS, LES RUES S'EFFACENT", L"DICHTER NEBEL, DIE STRASSEN VERSCHWIMMEN",
-      L"NEBBIA FITTA, LE STRADE SVANISCONO", L"NIEBLA ESPESA, LAS CALLES SE DIFUMINAN"}},
+    {L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY", NULL,
+     "r2_382",
+     {L"LA MÉTÉO ÉVOLUE D'ELLE-MÊME : SOLEIL, NUAGES, PLUIE, ORAGES ET BROUILLARD CHANGENT EN DOUCEUR AU FIL DE LA JOURNÉE",
+      L"DAS WETTER LÄUFT VON SELBST: SONNE, WOLKEN, REGEN, GEWITTER UND NEBEL WECHSELN SANFT IM TAGESVERLAUF",
+      L"IL METEO CAMBIA DA SOLO: SOLE, NUVOLE, PIOGGIA, TEMPORALI E NEBBIA SI ALTERNANO DOLCEMENTE NELLA GIORNATA",
+      L"EL TIEMPO EVOLUCIONA SOLO: SOL, NUBES, LLUVIA, TORMENTAS Y NIEBLA CAMBIAN SUAVEMENTE A LO LARGO DEL DÍA"}},
     {L"AFTER EACH JOB OR FRENZY, AND WITH SAVE AND QUIT", NULL, "r2_029",
      {L"APRES CHAQUE MISSION OU FRENESIE, ET AVEC SAUVER ET QUITTER", L"NACH AUFTRAG ODER AMOKLAUF, UND MIT SPEICHERN UND BEENDEN",
       L"DOPO OGNI MISSIONE O FRENESIA, E CON SALVA ED ESCI", L"TRAS CADA MISIÓN O FRENESÍ, Y CON GUARDAR Y SALIR"}},
@@ -1159,10 +1135,6 @@ const char* ScreenName(Id id)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
             return "port_weather";
-        case kWeatherMode:
-            return "port_weather_mode";
-        case kFogStrength:
-            return "port_fog_strength";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kScorchMarks:
             return "port_scorch_marks";
@@ -1266,15 +1238,6 @@ s32 ScreenDefault(Id id)
     if (id == kCamDistance)
     {
         return 100;
-    }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: by itself when on, MEDIUM fog
-    if (id == kWeatherMode)
-    {
-        return 1;
-    }
-    if (id == kFogStrength)
-    {
-        return 1;
     }
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: scorch marks on, FEW pieces, the MUSHROOM cloud
     if (id == kScorchMarks || id == kDebris)
@@ -2143,16 +2106,6 @@ bool Weather()
     return Screen(kWeather) != 0;
 }
 
-s32 WeatherMode()
-{
-    return Clamp(Screen(kWeatherMode), 0, 2);
-}
-
-s32 FogStrength()
-{
-    return Clamp(Screen(kFogStrength), 0, 2);
-}
-
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
 bool ScorchMarks()
 {
@@ -2315,19 +2268,7 @@ const wchar_t* Help(Id id)
             return L"EVERY JUMP GOES A LITTLE FURTHER";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
         case kWeather:
-            return L"FOG MADE OF THE GAME'S OWN CLOUD SPRITES, IN BOTH VIEWS";
-        case kWeatherMode:
-        {
-            static const wchar_t* const kHelp[] = {L"FOG ALL THE TIME, WANDERING AROUND FOG STRENGTH",
-                                                   L"FOG FORMS AND LIFTS BY ITSELF, MOSTLY AT NIGHT, SOMETIMES A BANK ROLLS IN",
-                                                   L"FOG AT NIGHT AND SUNRISE, CLEAR BY DAY"};
-            return kHelp[WeatherMode()];
-        }
-        case kFogStrength:
-        {
-            static const wchar_t* const kHelp[] = {L"THIN HAZE", L"A CLEAR FOG", L"THICK FOG, THE STREETS FADE"};
-            return kHelp[FogStrength()];
-        }
+            return L"THE WEATHER RUNS BY ITSELF: SUN, CLOUDS, RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY";
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEAPON WHEEL
         case kWeaponWheel:
             return L"HOLD THE WEAPON WHEEL KEY TO PICK A WEAPON FROM A RING OF ALL YOU CARRY";
@@ -2796,13 +2737,6 @@ void Value(Id id, wchar_t* pOut)
         case kCamDistance:
             swprintf(pOut, L"%d%%", CameraDistance());
             break;
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER
-        case kWeatherMode:
-            Format(pOut, kValueLength, L"%ls", Translate(kWeatherModes[WeatherMode()]));
-            break;
-        case kFogStrength:
-            Format(pOut, kValueLength, L"%ls", Translate(kFogStrengths[FogStrength()]));
-            break;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS
         case kDebris:
             Format(pOut, kValueLength, L"%ls", Translate(kDebrisAmounts[Debris()]));
@@ -3176,13 +3110,6 @@ void Change(Id id, s32 delta)
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the 3D view's CAMERA DISTANCE (percent)
         case kCamDistance:
             gRegistry.Set_Screen_Setting(ScreenName(id), Clamp(CameraDistance() + delta, 60, 200));
-            break;
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER's mode and FOG STRENGTH
-        case kWeatherMode:
-            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(WeatherMode() + delta, 3));
-            break;
-        case kFogStrength:
-            gRegistry.Set_Screen_Setting(ScreenName(id), Wrap(FogStrength() + delta, 3));
             break;
         // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS' DEBRIS amount and BLAST CLOUD style
         case kDebris:
