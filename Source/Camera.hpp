@@ -218,11 +218,21 @@ EXTERN_GLOBAL(Camera*, gViewCamera);
 Fix16 PortUiX(Fix16 x);
 Fix16 PortUiY(Fix16 y);
 Fix16 PortUiStringX(const wchar_t* pStr, Fix16 x, u16 font);
-// While one exists, every x position uses the centre anchor, so a group spanning the layout stays together.
-struct PortUiCentred
+// While one exists, every position uses its anchor in the 640x480 layout (x 320 the centre, 640 the right edge; y 0 the
+// top, 240 the middle; negative: as without it), so what belongs together stays together.
+struct PortUiGroup
 {
-    PortUiCentred();
-    ~PortUiCentred();
+    explicit PortUiGroup(float x, float y = -1.0f);
+    ~PortUiGroup();
+    float mOuterX; // the anchors before
+    float mOuterY;
+};
+// A group spanning the layout's width.
+struct PortUiCentred : PortUiGroup
+{
+    PortUiCentred() : PortUiGroup(320)
+    {
+    }
 };
 // The screen's width over that of a 4:3 screen of the same height (1 when not wider).
 Fix16 PortViewWidthFactor();

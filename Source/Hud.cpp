@@ -3008,6 +3008,11 @@ MATCH_FUNC(0x5d5c80)
 void Hud_PlayerStats::DrawPlayerStats()
 {
     Player* pPlayer = gGame_0x40->mLocalPlayer;
+#if defined(GTA2_PORT)
+    // Port: widescreen HUD, all of it stays at the right edge, with the CLOCK beside it. A network game's has the other
+    // players on the left.
+    PortUiGroup right(bStartNetworkGame ? -1 : 640);
+#endif
 
     s16 ammo_idx = pPlayer->mCurrWeaponIdx;
     if (ammo_idx == -1)
