@@ -175,6 +175,7 @@ void TempName(const char_type* pFileName, char_type* pOut, size_t size)
 {
     snprintf(pOut, size, "%s.tmp", pFileName);
 }
+} // namespace
 
 bool Move(const char_type* pFrom, const char_type* pTo)
 {
@@ -195,6 +196,8 @@ bool Move(const char_type* pFrom, const char_type* pTo)
 #endif
 }
 
+namespace
+{
 // mUnused50 of an autosave or checkpoint (0 in the original's): the player spawns where he was. mPad4E: 1 if he
 // drove a car; mPad4F: a checkpoint's Checkpoint; a job checkpoint's stats mPadE, mPad81 and mPad8E: its JobName.
 const s32 kExactSpawn = 0x32474552;
