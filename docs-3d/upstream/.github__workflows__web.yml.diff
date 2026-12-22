@@ -1,8 +1,8 @@
 diff --git a/.github/workflows/web.yml b/.github/workflows/web.yml
-index 80b523d4c..21fc96b0b 100644
+index 80b523d4c..dcb7cf33a 100644
 --- a/.github/workflows/web.yml
 +++ b/.github/workflows/web.yml
-@@ -1,11 +1,12 @@
+@@ -1,11 +1,14 @@
  name: Web
  
 -# The web build (port/web): the game compiled to WebAssembly and its page, published on GitHub Pages under /play/
@@ -11,6 +11,8 @@ index 80b523d4c..21fc96b0b 100644
 +# The web build (port/web): the game compiled to WebAssembly, built by hand (workflow_dispatch) only — no push or
 +# pull request starts it, and it publishes nothing: the GitHub Pages deployment this workflow used to end in was
 +# removed from the fork (no deploy job, no pages artifact, no Pages environment).
++# reG2-3D (t525): disabled in the fork (gh workflow disable web.yml -> disabled_manually): the fork has no web build,
++# the workflow stays here only so the fork does not delete an upstream file (docs-3d/UPSTREAM-3D.md).
  # No game data is involved.
  on:
 -  push:
@@ -19,7 +21,7 @@ index 80b523d4c..21fc96b0b 100644
    workflow_dispatch:
  
  concurrency:
-@@ -28,7 +29,10 @@ jobs:
+@@ -28,7 +31,10 @@ jobs:
  
        # The last release's version (v0.9.0: 0.9.0); the build id adds the commit.
        - name: Version
@@ -31,7 +33,7 @@ index 80b523d4c..21fc96b0b 100644
  
        - name: Emscripten
          run: |
-@@ -52,29 +56,11 @@ jobs:
+@@ -52,29 +58,11 @@ jobs:
            [ -f "$W/prefix/.complete" ] || sh port/web/deps.sh "$W/dl" "$W/prefix" "$W/b"
            sh port/web/build.sh "$W/prefix" "$W/build" "$W/site"
  

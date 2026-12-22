@@ -1101,3 +1101,5 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   actionlint 1.7.12 + shellcheck 0.12.0, YAML parse, all `uses:` tags and submodule commits verified; fixed
   `ci.yml` `actions/cache@v3` (retired Node runner) -> v4 in the three VC6 jobs, and `web.yml` Version step now
   survives the fork's missing tags (empty `GTA2_VERSION` -> CMake default 0.1.0-dev); ledger diffs refreshed.
+- 525: Web workflow disabled on GitHub (`gh workflow disable 459557694` -> `disabled_manually`); web.yml kept (upstream
+  file, ledger) with a header comment, diff refreshed.

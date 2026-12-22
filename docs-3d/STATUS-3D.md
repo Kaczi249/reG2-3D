@@ -18313,3 +18313,15 @@ workflow is `workflow_dispatch`-only (android.yml also `workflow_call`), so the 
   there to be the real confirmation.
 - **Ledger**: `.github__workflows__ci.yml.diff` and `.github__workflows__web.yml.diff` regenerated; docs only, no
   game code touched.
+
+## Turn 525 — Web build disabled on GitHub Actions
+
+The user: "build web można wyłączyć" (after the t524 audit listed the Emscripten web job among the ones not runnable
+locally).
+
+- `gh workflow disable 459557694 --repo Kaczi249/reG2-3D` (the `Web` workflow): `gh workflow list --all` now shows
+  `Web  disabled_manually`, so no web build can be dispatched or called. No build was started.
+- `.github/workflows/web.yml` stays in the tree — it is an upstream file the fork already rewrites (ledger) and
+  deleting it would show as "missing from the fork"; a `# reG2-3D (t525)` comment in the header records that it is
+  disabled on GitHub. Remaining workflows: `Android`, `CI`, `Port`, `Release` — all active and `workflow_dispatch`
+  only. Ledger diff `.github__workflows__web.yml.diff` refreshed; `upstream_report.py --check` passes.
