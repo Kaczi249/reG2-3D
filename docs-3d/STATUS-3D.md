@@ -19984,7 +19984,7 @@ All 83 models rebuilt:
 - `test_build_car.py`: all checks passed; modelsheet before/after checked on the Wellard, Big Bug, Schmidt and Cop
   Car (wings, canopy panes and the spear look unchanged).
 
-## Turn 577 — the model builders fixed from the review: scaled rig, leaner ped, fitted weapon grips, A-frame barrier, lighter props and a single-variant ped sheet
+## Turn 578 — the model builders fixed from the review (renumbered from 577: a parallel session committed its car budget pass as 577): scaled rig, leaner ped, fitted weapon grips, A-frame barrier, lighter props and a single-variant ped sheet
 
 The user's review of the remaining Blender builders (`build_ped.py`, `build_weapon.py`, `build_props.py`,
 `build_phone.py`, `build_tree.py`, `build_traffic_light.py`) was applied and every model rebuilt.

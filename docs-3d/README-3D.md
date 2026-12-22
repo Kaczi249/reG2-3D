@@ -734,7 +734,7 @@ the fore grip's neck (col 31, row 24); the **trigger guard** cols 48..56, rows 1
 `wpn_flame` slot are gone. 674 triangles (budget 700), 6 materials all used, 36.4 × 21.7 × 5.5 cm at life size
 (was 39.1 × 18.8 × 5.7), silhouette within 1–2 mm of the icon per column except the carried-down grips.
 
-**Turn 577: grips fitted to the palm channel, thicker and brighter slides, watertight rings.** The ped's fist is a
+**Turn 578: grips fitted to the palm channel, thicker and brighter slides, watertight rings.** The ped's fist is a
 grip channel `|x| 0.0578..0.0646`, `y 0.1549..0.1690`, `z −0.0030..+0.0125` (rest space). `wpn_4`/`wpn_5` bodies are
 13 mm across on design `z +0.004` (were 17.6–19.6 mm on `HZ = 0`, through thumb and back of hand); `wpn_7` axis is
 `HZ + 0.0055`; `wpn_8` is shifted +0.021 design z with `GRIP8` −0.006 y; `wpn_6` receiver/barrel −0.004 z with a
@@ -1713,10 +1713,10 @@ sprite's 4-px bars (0.030): at two cells up the old discs read as bare dots. `ob
 of the housing (as the game places it) and the hook shifts it in `x` to the lens the sprite offset names (0 red,
 1 green, 2 amber); its two discs are 0.86 R and 1.02 R (the latter slightly larger than the bezel, so the lit
 lamp reads from across the street). The colour comes from the most saturated pixel of the texture
-(`ReadTrafficLampLook`). Turn 577: unused `traffic_steel` dropped, lenses 10 segments with no hidden back caps —
+(`ReadTrafficLampLook`). Turn 578: unused `traffic_steel` dropped, lenses 10 segments with no hidden back caps —
 obj_170 180 tris (was 276), obj_255 56 tris (was 120).
 
-**Turn 577 props:** the RoadBlock legs are slanted A-frames (`add_slanted_leg`) that meet the striped bar at
+**Turn 578 props:** the RoadBlock legs are slanted A-frames (`add_slanted_leg`) that meet the striped bar at
 z ±0.032 with a ground foot each side (obj_21 144 tris); the CrusherRam sill is inset 4 mm from the plinth/rail
 planes (no z-fighting); `export()` writes only the materials a prop uses and the unused `add_cyl()` is gone.
 
@@ -1755,7 +1755,7 @@ is a cream plate in a dark bezel with ink blocks, the side caps have corner bolt
 (`Source/3D/frame3d.cpp`) now samples the handset colour from the receiver's grip column (`kHandsetGrip`,
 0.88..0.89 x 0.40..0.60 of the sprite box) instead of the whole box, so the red and yellow gang remaps keep the
 art's beige idle handset and orange ringing handset instead of taking the frame colour.
-**Turn 577:** the booth is six materials (`booth_frame`, `booth_dark`, `booth_steel`, `booth_cream`,
+**Turn 578:** the booth is six materials (`booth_frame`, `booth_dark`, `booth_steel`, `booth_cream`,
 `booth_handset`, `booth_display` — the `frame` and `handset` names the sprite colour slots key on stay), with one ink
 band for the lettering, one key plaque, no ink-text boxes and a 5-point cord arc instead of the 30-ring helix: 1276
 tris (was 1876), same footprint.
@@ -3970,7 +3970,7 @@ Measured: 79 cars with Blender, top-view silhouette IoU **min 0.871, average 0.9
   the left-right axis that `JointAnim` expects. `modelsheet`: 2116 tri (was 2156, 40 degenerate
   triangles removed at the shoulder sphere poles), 0 degenerate, size identical, 6 materials (including `ped_eye`
   0.84/0.84/0.80), skin 22 joints + `JOINTS_0`/`WEIGHTS_0` in 6 primitives. The same look and gait in the game.
-- **Turn 577:** `double_card()` offsets the back sheet 1.5 mm (`CARD_EPS`) behind the front so two-sided cards do
+- **Turn 578:** `double_card()` offsets the back sheet 1.5 mm (`CARD_EPS`) behind the front so two-sided cards do
   not z-fight; `palm_frond` shares its front vertices across segments (smooth shading) and offsets the back sheet;
   bushes use leaf cards only (9 per clump, the solid blobs that read as stones are gone): bush_0 281 tris (was 449),
   bush_1 298 (was 466); trees unchanged (1181 / 1852 / 886).
