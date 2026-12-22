@@ -14,6 +14,7 @@
 #include <SDL3/SDL.h>
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 void port_FrameSize(int* pW, int* pH);
+void port_FrameScreenSize(int* pW, int* pH);
 void port_SetFrontendRendering(bool on);
 #endif
 
@@ -166,19 +167,24 @@ void SelectArt()
     }
 }
 
-// The picture at its own 640x480 (centred; black bars on a wider frame), a shade under it, then the bar over the
-// picture's bottom — nothing else: the original's page is the picture alone, and a label would have to change font
-// once the level's 7-font style replaced the frontend's 14-font one halfway through the boot.
-void Compose(f32 fraction, f32 width, f32 height)
+// The picture fills the frame: the 4:3 art scaled up to cover it (cropped top and bottom on a wider screen, as the pause
+// backdrop), a shade under it and the bar over the frame's bottom — nothing else: the original's page is the picture
+// alone. drawingW x drawingH is the space the draws are in (640x480, the frontend's design, while the frontend stretches
+// it over a widescreen frame — port_FrontendFrame) and screenW x screenH the frame on the screen the renderer stretches
+// the design over.
+void Compose(f32 fraction, f32 drawingW, f32 drawingH, f32 screenW, f32 screenH)
 {
     const Art& art = sArts[sArt];
     const f32 black = Rgba(0, 0, 0, 255);
-    Rect(0, 0, width, height, black);
-    const f32 artScale = fminf(width / static_cast<f32>(art.mW), height / static_cast<f32>(art.mH));
-    const f32 artW = static_cast<f32>(art.mW) * artScale;
-    const f32 artH = static_cast<f32>(art.mH) * artScale;
-    const f32 ax = (width - artW) * 0.5f;
-    const f32 ay = (height - artH) * 0.5f;
+    Rect(0, 0, drawingW, drawingH, black);
+    // The screen's pixels per drawing pixel, and the art's scale covering the screen (uniform: the frame's shape).
+    const f32 kx = screenW / drawingW;
+    const f32 ky = screenH / drawingH;
+    const f32 artScale = fmaxf(screenW / static_cast<f32>(art.mW), screenH / static_cast<f32>(art.mH));
+    const f32 artW = static_cast<f32>(art.mW) * artScale / kx;
+    const f32 artH = static_cast<f32>(art.mH) * artScale / ky;
+    const f32 ax = (drawingW - artW) * 0.5f;
+    const f32 ay = (drawingH - artH) * 0.5f;
     const f32 ax1 = ax + artW;
     const f32 ay1 = ay + artH;
     const f32 xyuv[24] = {ax, ay, 0, 0, ax1, ay, 1, 0, ax1, ay1, 1, 1, ax, ay, 0, 0, ax1, ay1, 1, 1, ax, ay1, 0, 1};
@@ -186,17 +192,17 @@ void Compose(f32 fraction, f32 width, f32 height)
     const u32 artColours[6] = {artWhite, artWhite, artWhite, artWhite, artWhite, artWhite};
     port_DrawPicture(art.mSlot, art.mW, art.mH, art.mPixels.data(), xyuv, artColours, 6, false);
 
-    const f32 u = artH / 480.0f;
+    const f32 u = drawingH / 480.0f;
     const u32 transparent = Rgba(0, 0, 0, 0);
     const u32 bottomShade = Rgba(0, 0, 0, 150);
-    const f32 bottomCorners[8] = {ax, ay + artH * 0.66f, ax1, ay + artH * 0.66f, ax1, ay1, ax, ay1};
+    const f32 bottomCorners[8] = {0.0f, drawingH * 0.66f, drawingW, drawingH * 0.66f, drawingW, drawingH, 0.0f, drawingH};
     const u32 bottomColours[4] = {transparent, transparent, bottomShade, bottomShade};
     Quad(bottomCorners, bottomColours);
 
-    const f32 barW = artW * 0.72f;
+    const f32 barW = drawingW * 0.72f;
     const f32 barH = 12.0f * u;
-    const f32 barX = ax + (artW - barW) * 0.5f;
-    const f32 barY = ay1 - 56.0f * u;
+    const f32 barX = (drawingW - barW) * 0.5f;
+    const f32 barY = drawingH - 56.0f * u;
 
     const f32 clamped = fminf(fmaxf(fraction, 0.0f), 1.0f);
     const f32 frame = 2.0f * u;
@@ -213,6 +219,27 @@ void Compose(f32 fraction, f32 width, f32 height)
     }
 }
 
+// The frame the loading screen is drawn in: the drawing space (the frontend's 640x480 design across a widescreen frame)
+// and the frame on the screen it fills.
+bool FrameSize(f32* pDrawingW, f32* pDrawingH, f32* pScreenW, f32* pScreenH)
+{
+    int dw = 0;
+    int dh = 0;
+    int sw = 0;
+    int sh = 0;
+    port_FrameSize(&dw, &dh);
+    port_FrameScreenSize(&sw, &sh);
+    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0)
+    {
+        return false;
+    }
+    *pDrawingW = static_cast<f32>(dw);
+    *pDrawingH = static_cast<f32>(dh);
+    *pScreenW = static_cast<f32>(sw);
+    *pScreenH = static_cast<f32>(sh);
+    return true;
+}
+
 // A full frame of the loading screen, drawn and presented the way the frontend presents its own frames.
 void ShowFrame(f32 fraction)
 {
@@ -220,16 +247,17 @@ void ShowFrame(f32 fraction)
     {
         return;
     }
-    int width = 0;
-    int height = 0;
-    port_FrameSize(&width, &height);
-    if (width <= 0 || height <= 0)
+    f32 drawingW;
+    f32 drawingH;
+    f32 screenW;
+    f32 screenH;
+    if (!FrameSize(&drawingW, &drawingH, &screenW, &screenH))
     {
         return;
     }
     port_SetFrontendRendering(true);
     pgbh_BeginScene();
-    Compose(fraction, static_cast<f32>(width), static_cast<f32>(height));
+    Compose(fraction, drawingW, drawingH, screenW, screenH);
     pgbh_EndScene();
     port_SetFrontendRendering(false);
     FreeSurface();
@@ -245,14 +273,15 @@ bool DrawPage()
     {
         return false;
     }
-    int width = 0;
-    int height = 0;
-    port_FrameSize(&width, &height);
-    if (width <= 0 || height <= 0 || !LoadArt(sArt))
+    f32 drawingW;
+    f32 drawingH;
+    f32 screenW;
+    f32 screenH;
+    if (!FrameSize(&drawingW, &drawingH, &screenW, &screenH) || !LoadArt(sArt))
     {
         return false;
     }
-    Compose(0.04f, static_cast<f32>(width), static_cast<f32>(height));
+    Compose(0.04f, drawingW, drawingH, screenW, screenH);
     if (!sPageLogged)
     {
         sPageLogged = true;

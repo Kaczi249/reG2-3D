@@ -149,8 +149,16 @@ bool port_MouseLeftDown();
 void port_MousePos(float* pX, float* pY);
 void port_MouseWindowPos(float* pX, float* pY);
 
-// The size of the frame the game draws (video_port.cpp).
+// reG2-3D: the size of the frame the game draws (video_port.cpp): the drawing design while the frame is another shape
+// (the frontend's 640x480 across a widescreen frame, port_FrontendFrame), else the logical frame itself.
 void port_FrameSize(int* pW, int* pH);
+// reG2-3D: the logical frame — the whole frame on the screen, wider than the drawing design while the frontend fills
+// a widescreen.
+void port_FrameScreenSize(int* pW, int* pH);
+// reG2-3D: the frontend's page (Frontend::Render): its 640x480 design across the screen's shape (the aspect setting
+// applied), so a widescreen fills instead of letterboxing 4:3; false leaves the frame as it is for the welcome page's
+// own wide layout. Returns the logical width.
+int port_FrontendFrame(bool design);
 float port_PixelScale();
 // A movie frame (bink.cpp): RGBA rows presented alone, letterboxed; it counts as a test frame.
 void port_ShowMovieFrame(const unsigned char* pRgba, int width, int height);

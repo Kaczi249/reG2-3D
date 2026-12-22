@@ -46,6 +46,12 @@ class GLRenderer : public IRenderer
     void RestoreTextures();
 
     void SetLogicalSize(s32 width, s32 height);
+    // reG2-3D: the drawing design while the frame has another shape — the frontend's 640x480 across a widescreen frame
+    // (port_FrontendFrame in port/compat/src/video_port.cpp): the 2D draws keep their 640x480 coordinates and are
+    // stretched over the logical frame. 0: the logical size is the drawing space itself.
+    void SetDesignSize(s32 width, s32 height);
+    s32 DesignWidth() const { return mDesignW; }
+    s32 DesignHeight() const { return mDesignH; }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
     // The GL function table, so the 3D pass uses the same loaded entry points.
     const GLFuncs& Funcs() const { return gl; }
@@ -183,6 +189,9 @@ class GLRenderer : public IRenderer
     f32 mClip[4];
     s32 mLogicalW;
     s32 mLogicalH;
+    // reG2-3D: the drawing design (SetDesignSize), 0 when the logical frame is the drawing space itself.
+    s32 mDesignW;
+    s32 mDesignH;
     s32 mTargetW;
     s32 mTargetH;
     s32 mDrawableW;

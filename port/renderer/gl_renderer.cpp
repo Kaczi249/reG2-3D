@@ -738,8 +738,9 @@ void Downsample(const u32* src, s32 sw, s32 sh, u32* dst, s32 dw, s32 dh, bool a
 }
 } // namespace
 
+// reG2-3D: the design (mDesignW/mDesignH) is the frontend's 640x480 across a widescreen frame.
 GLRenderer::GLRenderer()
-    : mReady(false), mLogicalW(640), mLogicalH(480), mTargetW(640), mTargetH(480), mDrawableW(0), mDrawableH(0), mFbo(0), mFboTex(0), mBloomSrcTex(0), mShadowTex(0), mPostFbo(0), mPostTex(0), mBlurW(0),
+    : mReady(false), mLogicalW(640), mLogicalH(480), mDesignW(0), mDesignH(0), mTargetW(640), mTargetH(480), mDrawableW(0), mDrawableH(0), mFbo(0), mFboTex(0), mBloomSrcTex(0), mShadowTex(0), mPostFbo(0), mPostTex(0), mBlurW(0),
       mBlurH(0), mTargetsTrueColour(false), mTargetsBloom(false), mTargetsShadows(false), mPostValid(false), mFrameFence(0), mMsFbo(0), mTargetsSamples(0), mMaxSamples(0), mProgram(0), mPresentProgram(0),
       mDownProgram(0), mBlurProgram(0), mComposeProgram(0), mVao(0), mVbo(0), mLightUbo(0), mSamplerNearest(0), mSamplerLinear(0),
       mSamplerMip(0), mMaxAnisotropy(1.0f), mWhiteTex(0), mSurfaceTex(0), mSurfaceW(0), mSurfaceH(0), mBatchTex(0), mBatchState(0), mAppliedState(0), mStateValid(false),
@@ -1220,7 +1221,22 @@ void GLRenderer::SetLogicalSize(s32 width, s32 height)
     Flush();
     mLogicalW = width;
     mLogicalH = height;
+    // reG2-3D: a frame of its own shape draws in the logical size; the design is set again with it (SetDesignSize).
+    mDesignW = 0;
+    mDesignH = 0;
     UpdateTargetSize();
+}
+
+// reG2-3D: the drawing design of a frame of another shape (port_FrontendFrame): the 2D shader maps it over the frame.
+void GLRenderer::SetDesignSize(s32 width, s32 height)
+{
+    if (width == mDesignW && height == mDesignH)
+    {
+        return;
+    }
+    mDesignW = width > 0 && height > 0 ? width : 0;
+    mDesignH = mDesignW ? height : 0;
+    mStateValid = false;
 }
 
 void GLRenderer::UpdateTargetSize()
@@ -2117,10 +2133,14 @@ void GLRenderer::ApplyState(u32 state, int smooth)
     SceneProgram& sp = mScene[mBoundScene];
     const bool fresh = sp.mEpoch != mEpoch;
     sp.mEpoch = mEpoch;
-    if (fresh || sp.mScaleSet[0] != 2.0f / mLogicalW || sp.mScaleSet[1] != 2.0f / mLogicalH)
+    // reG2-3D: with a design set, the 2D draws keep its coordinates and stretch over the logical frame.
+    const f32 scaleX = 2.0f / (mDesignW > 0 ? mDesignW : mLogicalW);
+    const f32 scaleY = 2.0f / (mDesignH > 0 ? mDesignH : mLogicalH);
+    if (fresh || sp.mScaleSet[0] != scaleX || sp.mScaleSet[1] != scaleY)
     {
-        sp.mScaleSet[0] = 2.0f / mLogicalW;
-        sp.mScaleSet[1] = 2.0f / mLogicalH;
+        // reG2-3D: the design's scale, not the logical frame's, while a design is set.
+        sp.mScaleSet[0] = scaleX;
+        sp.mScaleSet[1] = scaleY;
         gl.glUniform2f(sp.mScale, sp.mScaleSet[0], sp.mScaleSet[1]);
     }
     if (fresh || smooth != sp.mSmoothSet)

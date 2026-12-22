@@ -454,6 +454,12 @@ bool Update(Frontend* pFrontend)
 #endif
 }
 
+// reG2-3D: the style page is up (the frontend's 640x480 design stays off for its own wide layout).
+bool Shown()
+{
+    return sState == kShown;
+}
+
 bool Draw()
 {
 #if defined(GTA2_PORT_SDL)

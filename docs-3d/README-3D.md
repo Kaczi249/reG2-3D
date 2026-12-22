@@ -96,6 +96,22 @@ games) is shown disabled. Existing options pages, including `SHADERS` and `3D VI
 The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PLAN-GTA2-FRONTEND-FIX.md](PLAN-GTA2-FRONTEND-FIX.md) P2.1): the numeric settings' sliders are a 32-segment level meter (`DrawSlider` in `menu.cpp`, `kSliderSegments`) filled from green through yellow to red up to the value — unselected rows at 55 % brightness, a setting whose requirement is off at 40 %, the empty segments dark grey; a binding waiting for a key gets a moving rainbow scan behind its row and a bright strip along its foot (`DrawCaptureScan`); and the selected row's accent and top rule on the frontend options page breathe between 62 % and 100 % brightness (`PulseColour` in `DrawSelectedRow`, `pause_menu_gta2.cpp`). No icons or bitmaps were taken from the plugin (it has no licence).
 
 
+### Widescreen main menu and loading screen (turn 516)
+
+`Frontend::Render` calls `port_FrontendFrame(!PortWelcome::Shown())` (`port/compat/src/video_port.cpp`) before the
+page is drawn: the frontend's frame becomes as wide as the screen's shape at 480 lines (`port_SetFrameWidth(true)`,
+the ASPECT RATIO setting applied, never narrower than 640 — 852×480 in a 1706×960 window, 2560×1440 in full screen)
+and the renderer's 2D scene shader stretches the 640×480 design over it (`GLRenderer::SetDesignSize`, `mDesignW/mDesignH`;
+`ApplyState` takes `uScale` from the design instead of the logical frame). The whole main menu — art, logo, rows, and
+the options, map and other pages — fills a 16:9 screen now instead of sitting in 4:3 pillarbox bars: the art is 1.33×
+wider at 16:9 (the 640×480 background art cannot be laid out wider without redrawing it). The design is cleared by
+`SetLogicalSize`, which every `Vid_SetMode` goes through, so the game's own frame, the HUD, the pause menu and the 3D
+view are untouched. The pointer is read in the design: `port_MousePos` (`port/compat/src/mouse.cpp`) maps the window
+through the logical frame's aspect-fitted rect (`port_FrameScreenSize` is the logical frame, `port_FrameSize` the
+drawing space), so a click lands on the row under the pointer (hidden run: the click at window 900,572 selected
+START PLAY IN AREA). The style page keeps its own wide layout (`PortWelcome::Shown()` → design off). A 4:3 screen
+keeps the 640×480 frame and bars exactly as before.
+
 ### Loading screen (turn 443, `PLAN-GTA2-FRONTEND-FIX.md` P1.3)
 
 `port/src/loading.{hpp,cpp}`: the PlayStation release's loading pictures drawn with a progress bar, as in
@@ -104,8 +120,9 @@ The menus borrow three PS1-style details from `gta2-frontend-fix` (turn 430, [PL
 none** — they are read from the game's `data\frontend` folder (with the files absent the code logs
 `Loading: no data\frontend\Load00..03.tga ...` once and the original loading page with its "loading" text stays).
 One picture is picked per boot (`SDL_GetTicks() / 101 % 4`), the same for the frontend page and for the level boot
-that follows; it is drawn at its 4:3 size, centred with black bars on a wider frame, with a dark band under the bar
-and a white-framed bar filled amber → red up to the progress. **No text** (turn 502): the picture and the bar only,
+that follows; it fills the frame (turn 516): scaled up to cover the screen and cropped top and bottom on a wider one,
+with a dark band under the bar and a white-framed bar filled amber → red up to the progress. **No text** (turn 502):
+the picture and the bar only,
 as the original's page is the picture alone — the `LOADING` label and the percentage that stood above the bar were
 drawn in the frontend's fonts on the page and in the level's message font (`gStyleMessageFont`) once `LoadGameFiles`
 had swapped the level's 7-font style in (`Begin`'s frame → the 35 % frame), so the same line changed face and size

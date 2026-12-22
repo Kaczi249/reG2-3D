@@ -179,6 +179,24 @@ void port_FrameSize(int* pW, int* pH)
 {
     if (sVidSystem)
     {
+        const GLRenderer& renderer = sVidSystem->Renderer();
+        // reG2-3D: the drawing design while the frame has another shape (the frontend's 640x480 across a widescreen frame).
+        if (renderer.DesignWidth() > 0 && renderer.DesignHeight() > 0)
+        {
+            *pW = renderer.DesignWidth();
+            *pH = renderer.DesignHeight();
+            return;
+        }
+        *pW = renderer.LogicalWidth();
+        *pH = renderer.LogicalHeight();
+    }
+}
+
+// reG2-3D: the logical frame itself, the shape the renderer's Present fits into the window.
+void port_FrameScreenSize(int* pW, int* pH)
+{
+    if (sVidSystem)
+    {
         *pW = sVidSystem->Renderer().LogicalWidth();
         *pH = sVidSystem->Renderer().LogicalHeight();
     }
@@ -207,6 +225,20 @@ int port_SetFrameWidth(bool wide)
     if (sVidSystem && sVidSystem->Renderer().LogicalWidth() != w)
     {
         sVidSystem->Renderer().SetLogicalSize(w, 480);
+    }
+    return w;
+}
+
+// reG2-3D: the frontend's page fills a widescreen — the frame as wide as the screen's shape (the ASPECT RATIO applied, as the
+// welcome page's own wide layout), and the 640x480 design drawn across it (GLRenderer::SetDesignSize) — the menu's
+// coordinates then stretch over the frame instead of being letterboxed 4:3. A design-less frontend page (the
+// welcome page, which lays out its own wide page) draws in the frame's own coordinates. Returns the width.
+int port_FrontendFrame(bool design)
+{
+    const int w = port_SetFrameWidth(true);
+    if (sVidSystem)
+    {
+        sVidSystem->Renderer().SetDesignSize(design ? 640 : 0, design ? 480 : 0);
     }
     return w;
 }

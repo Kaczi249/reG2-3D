@@ -55,7 +55,9 @@ void port_MouseEvent(const SDL_Event& e)
 
 void port_MousePos(float* pX, float* pY)
 {
-    // The frame is drawn at its aspect ratio, centred in the window (GLRenderer::Present).
+    // reG2-3D: the frame is drawn at its aspect ratio, centred in the window (GLRenderer::Present); while the frontend
+    // stretches its 640x480 design over a widescreen frame (port_FrontendFrame in video_port.cpp) the pointer is read in
+    // that design, which fills the same rect.
     int windowW = 0;
     int windowH = 0;
     int frameW = 640;
@@ -65,15 +67,29 @@ void port_MousePos(float* pX, float* pY)
         SDL_GetWindowSize(pWindow, &windowW, &windowH);
     }
     port_FrameSize(&frameW, &frameH);
-    float scale = 1.0f;
-    if (windowW > 0 && windowH > 0 && frameW > 0 && frameH > 0)
+    // reG2-3D: the logical frame the renderer stretches the drawing space over (port_FrontendFrame), fitted into the
+    // window keeping its shape (Present's viewport).
+    int screenW = frameW;
+    int screenH = frameH;
+    port_FrameScreenSize(&screenW, &screenH);
+    float rectW = static_cast<float>(frameW);
+    float rectH = static_cast<float>(frameH);
+    if (windowW > 0 && windowH > 0 && screenW > 0 && screenH > 0)
     {
-        const float scaleX = static_cast<float>(windowW) / frameW;
-        const float scaleY = static_cast<float>(windowH) / frameH;
-        scale = scaleX < scaleY ? scaleX : scaleY;
+        // reG2-3D: the fitted rect in window units.
+        rectW = static_cast<float>(windowW);
+        rectH = static_cast<float>(windowW) * screenH / screenW;
+        if (rectH > windowH)
+        {
+            rectH = static_cast<float>(windowH);
+            rectW = static_cast<float>(windowH) * screenW / screenH;
+        }
     }
-    *pX = (sX - (windowW - frameW * scale) / 2) / scale;
-    *pY = (sY - (windowH - frameH * scale) / 2) / scale;
+    // reG2-3D: the window point mapped into the drawing space.
+    const float left = (windowW - rectW) / 2.0f;
+    const float top = (windowH - rectH) / 2.0f;
+    *pX = (sX - left) * frameW / (rectW > 0 ? rectW : 1.0f);
+    *pY = (sY - top) * frameH / (rectH > 0 ? rectH : 1.0f);
 }
 
 bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel)

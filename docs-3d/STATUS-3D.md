@@ -18235,3 +18235,38 @@ and the reworked simulation had only been compiled, never run. Both are done in 
 - **Not touched**: `port/src/weather.cpp` (the simulation itself is unchanged this turn).
 - **Docs**: README-3D (the "Unified continuous simulation" block is now closed with the one-switch paragraph, the
   WEATHER page section and the WORLD page row list, the `REG2_3D_WEATHERDBG` switch row), PLAN-3D bullet 515.
+
+## Turn 516 — the main menu (frontend) and the loading screen fill a widescreen instead of 4:3 pillarbox bars
+
+The user: "czy damy rade zrobić videscreen (fill) menu główne i loading screen?".
+
+- **What was wrong.** With `bDoFrontEnd` `ReadScreenSettings` forces the mode to 640×480, so the whole frontend
+  frame was 640×480 and `GLRenderer::Present` letterboxed it into the window: on a 2560×1440 screen the menu was
+  1920×1440 with 320 px black bars each side (1280×960 of a 1706×960 hidden window), and the PlayStation loading
+  picture of turn 443 was drawn 4:3 centred with bars on a wider frame.
+- **A design size in the renderer** (`port/renderer/gl_renderer.{hpp,cpp}`): `SetDesignSize(w, h)` / `DesignWidth()`
+  / `DesignHeight()` (`mDesignW/mDesignH`, 0 = the logical frame is the drawing space), cleared by `SetLogicalSize`
+  so every `Vid_SetMode` drops it; `ApplyState` takes `uScale` from the design rather than the logical size, so the
+  2D draws keep their 640×480 coordinates and are stretched over the logical frame.
+- **The frontend's wide frame** (`port/compat/src/video_port.cpp`, `port/compat/src/port_platform.hpp`):
+  `port_FrontendFrame(bool design)` gives the frontend the frame `port_SetFrameWidth(true)` already gives the style
+  page (the screen's shape at 480 lines, the ASPECT RATIO applied, never under 640) and sets the design to 640×480
+  (design off for the style page). `Frontend::Render` calls it with `!PortWelcome::Shown()` (`port/src/welcome.cpp`
+  adds `Shown()`); `port_FrameSize` now reports the drawing space, new `port_FrameScreenSize` the logical frame.
+- **The loading picture covers the frame** (`port/src/loading.cpp`): `Compose(fraction, drawingW, drawingH, screenW,
+  screenH)` scales the 4:3 art uniformly until it covers the screen (cropped top and bottom on a wider screen, like
+  the pause backdrop) and puts the shade and the bar by the frame (bar 72 % of the screen's width, 56/480 from the
+  bottom, 12/480 high, centred); `FrameSize()` reads both sizes. Both the frontend's loading page (in the design)
+  and a `skip_frontend` boot's frames (in the game's frame) cover.
+- **The pointer in the design** (`port/compat/src/mouse.cpp`, `port_MousePos`): the window is mapped through the
+  logical frame's aspect-fitted rect and scaled into the drawing space — the same result as before when the two
+  are equal.
+- **Measured** (hidden `bil` run, 1706×960 window): frontend and loading frames 1704×960 target (852×480 logical,
+  design 640×480) — the menu art runs across the whole width, no bars; the click at window (900,572) selected and
+  entered START PLAY IN AREA (design x 337.6, y 286; old 4:3 math gave x 675, outside the row); the loading page
+  showed the Load picture covering the frame with the bar below; the first game frame is 2560×1440 again with the
+  HUD where it was; a `skip_frontend` boot's loading frames 2560×1440 cover; the style page keeps its own layout
+  (`PortWelcome::Shown()` off; a `GTA2_WELCOME=1` run showed the menu after the Return that also closed the page);
+  a 4:3 framebuffer keeps 640×480 (1280×960). `tools/build3d.sh` builds clean.
+- **Docs**: README-3D (loading screen paragraph, new "Widescreen main menu and loading screen (turn 516)"),
+  PLAN-3D bullet 515.

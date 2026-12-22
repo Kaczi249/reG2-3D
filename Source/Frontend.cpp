@@ -43,6 +43,8 @@
 #include "../port/src/loading.hpp"
 // reG2-3D: the frontend's draws take the unlit interface path (port/renderer/gbh_api.cpp).
 void port_SetFrontendRendering(bool on);
+// reG2-3D: the frontend's 640x480 page stretched over a widescreen frame (port/compat/src/video_port.cpp).
+int port_FrontendFrame(bool design);
 #endif
 
 #pragma comment(lib, "dxguid.lib")
@@ -3189,6 +3191,11 @@ EXPORT void __stdcall DrawDebugLine(s32 x1, s32 y1, s32 x2, s32 y2, u16 colour)
 MATCH_FUNC(0x4ADFB0)
 void Frontend::Render()
 {
+#if defined(GTA2_PORT)
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the frontend's page fills a widescreen — its 640x480 design stretched over the
+    // screen's shape (the aspect setting applied); the welcome page lays out its own wide page instead.
+    port_FrontendFrame(!PortWelcome::Shown());
+#endif
     MakeScreenTableAndSetWindow();
 
     // reG2-3D: the frontend is interface, never the world: its pictures bypass the shaders (sun, shadows, AO, bloom).

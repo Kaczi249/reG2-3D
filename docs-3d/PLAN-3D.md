@@ -1101,3 +1101,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   blends 35–84 s and holds in range, lightning/thunder lines, `REG2_3D_WEATHER` / `REG2_3D_WET` / `REG2_3D_FOG`
   overrides and the WEATHER OFF path (`off: starts clear`, stays clear).
 
+- 516: widescreen frontend and loading screen — `GLRenderer::SetDesignSize` draws the 640×480 design stretched over a
+  frame of the screen's shape, `port_FrontendFrame` (`Frontend::Render`) sets that frame (`port_SetFrameWidth(true)`,
+  frame 852×480 in a 1706×960 window) with the style page left at design off (`PortWelcome::Shown()`), `port_FrameSize`
+  = drawing space / new `port_FrameScreenSize` = logical frame, `port_MousePos` maps the pointer through that frame;
+  the loading picture covers the frame (`loading.cpp` `Compose`, cropped top/bottom, bar 72 % of the frame width); game
+  frame, HUD and pause unchanged (design cleared on `Vid_SetMode`); measured 1704×960 frontend/loading frames, the
+  click at window (900,572) selects START PLAY IN AREA, first game frame 2560×1440.
