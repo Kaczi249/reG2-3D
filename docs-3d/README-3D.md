@@ -5139,6 +5139,14 @@ ground, or standing 60 steps with no floor under him, is teleported to the neare
 last safe spot, or level 2; a character pushed inside a block is moved to the nearest ground. Log lines
 `SaveAny: air rescue ...` / `wall rescue ...` / `saved`.
 
+**A ceiling is not a wall (turn 579).** The wall rescue used to fire on any cell whose own-level block had a lid —
+a bridge deck, a road plane, an awning, a canopy — and after 30 steps standing under one teleported the player out
+of it (under the `ste` viaduct at 215.5,80.5 onto its top at z 4.00; at the Residential spawn 113.5,124.7 into the
+next cell). `CellStandable` now rejects a block at the character's level only when it has walls of its own
+(`mLeft/mRight/mTop/mBottom`); a ceiling without walls (an air block with a lid included) is walked under.
+`InsideBlock(x, y, lz, zfrac)` is true only at a height strictly inside a solid block (fractional `z`, a lid and a
+ground type, flat or diagonal — not a ramp, not at the block's floor).
+
 ### SPRINT, JUMP ASSIST and the SPRINT control (turn 425, `PLAN-GTA2-RECOMPILED.md` P1.3)
 
 New module `port/src/playextras.{hpp,cpp}`. **SPRINT** (GAME page, group `port_sprint`, default on): hold the SPRINT

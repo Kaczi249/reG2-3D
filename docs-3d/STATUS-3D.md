@@ -20049,3 +20049,34 @@ The user's review of the remaining Blender builders (`build_ped.py`, `build_weap
 - **Checked.** All rebuilt models load in `modelsheet` (`ped_000/158/316`, 11 weapons, 7 objects, 5 vegetation),
   `weapon_sheet.py` contact sheet renders every weapon, `pedpose.py` renders walk/aim strips with weapons 0/4/5/6/7/8,
   `build_weapon.py`'s SUPPORT check passes (<8 mm).
+
+## Turn 579 — the wall rescue no longer throws the player under a bridge onto the road above
+
+The user asked to verify two things: "czasem mnie przerzuca na jezdnie nad jezdnia, w miejscu gdzie jest przejazd
+pod mostem, albo skrypt z 2 dystryktu dziwnie dziala, czy to jest kwestia fps?".
+
+- **Reproduced** in a hidden `ste` run (Residential, the second district): `tp 215.5 80.5 2.0` on the street under
+  the viaduct (its deck is the level-2 block at x 213..218, y 80..81) and standing still — 1.06 s later the player
+  was at z 3.03 and then 4.00, the log reading `SaveAny: wall rescue at 215.50,80.50,2.00 -> nearest ground
+  215.50,80.50,4.00`. At the `ste` spawn (`113.50 124.70 2.00`, a cell whose level-2 block is an air block with lid
+  4348 over the pavement) the same rescue fired at level start: `SaveAny: wall rescue at 113.50,124.70,2.00 ->
+  nearest ground 113.50,125.50,2.00`.
+- **Cause** (`port/src/saveany.cpp`, `PortSaveAny::SafeSpotWatch`): `CellStandable` rejected a cell whose block at
+  the character's own level (`z >> 14`) had a lid or walls, and `InsideBlock` called any such block "inside" (a lid
+  with a flat or diagonal slope). A bridge deck, a road plane, an awning or a canopy is a block at that level with a
+  lid **over** the character walking under it — so after `kSafeStillSteps` (30 logic steps = 1 s) the rescue moved
+  the player to `NearestGroundFrom(x, y, bz)`, which at ring 0 found the same cell at level 4 (z 4.00, the viaduct
+  top: the level-3 lid is its ground) or the nearest cell at the same level outside the span. The `ste` spawn is
+  the same shape (an air block with a lid).
+- **Fix** (`port/src/saveany.cpp`): `CellStandable` now rejects a block at the character's level only when it has
+  walls of its own (`mLeft/mRight/mTop/mBottom`) — a ceiling without walls (bridge deck, road plane, air block with
+  a lid) is standable; `InsideBlock(x, y, lz, zfrac)` is true only at a height strictly inside a solid block
+  (`zfrac != 0`, a lid, a ground type rather than an air block, flat or diagonal — not a ramp); the caller passes
+  `z & 0x3FFF`.
+- **Measured** after `sh tools/build3d.sh --target gta2` (hidden `ste` run, rebuilt binary): no `SaveAny` line at
+  level start (player stays 113.50 124.70 2.00); `tp 215.5 80.5 2.0` and `tp 211.5 80.5 2.0`, 3.6 s standing
+  each — z stays 2.00, no rescue; the air rescue still works (`tp 44.5 102 -3` → 44.50 101.50 2.00, log `air
+  rescue ...`). FPS check: the game logic steps at the fixed 33 ms step (`GetFrameDurationMs`) — measured 30.3
+  steps/s at `port_max_fps = 0` (fps 128–145) and 30.3 steps/s at `port_max_fps = 30` (fps 30); the rescue
+  threshold counts game steps, so the teleport is not an FPS matter. The same 1 s standstill under the viaduct at
+  30 fps stays at z 2.00 after the fix.

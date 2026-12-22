@@ -219,7 +219,10 @@ bool Flat(u8 slopeType)
     return (slopeType >> 2) == 0;
 }
 
-// The map says a cell is standable: ground under it (a lid, a ground type, flat) and nothing in it.
+// The map says a cell is standable: ground under it (a lid, a ground type, flat) and no wall of its own in it. A
+// block over the cell without walls (an awning, a bridge deck, a road plane above the street) is a ceiling the
+// character walks under, not a wall he is in — turn 577: this used to reject those cells too, and the wall rescue
+// then threw a character standing under a bridge up onto the road above it.
 bool CellStandable(s32 x, s32 y, s32 lz)
 {
     if (x < 0 || y < 0 || x > 255 || y > 255 || lz < 1 || lz > 7 || !gMap_0x370)
@@ -232,22 +235,24 @@ bool CellStandable(s32 x, s32 y, s32 lz)
         return false;
     }
     gmp_block_info* pCell = gMap_0x370->GetBlock(x, y, lz);
-    if (pCell && (pCell->mLeft || pCell->mRight || pCell->mTop || pCell->mBottom || pCell->mLid))
+    if (pCell && (pCell->mLeft || pCell->mRight || pCell->mTop || pCell->mBottom))
     {
         return false;
     }
     return true;
 }
 
-// Inside a block (a house's wall or corner): the cell has a lid and is flat or a diagonal wall, not a ramp.
-bool InsideBlock(s32 x, s32 y, s32 lz)
+// Inside a block (a house's wall or corner): the height is between a solid block's floor and its lid, flat or a
+// diagonal wall, not a ramp. A height on the block's floor is the character standing on top of the block below (the
+// block at his level is the ceiling over him), and an air block with a lid is a ceiling, not a wall.
+bool InsideBlock(s32 x, s32 y, s32 lz, s32 zfrac)
 {
     if (x < 0 || y < 0 || x > 255 || y > 255 || lz < 0 || lz > 7 || !gMap_0x370)
     {
         return false;
     }
     gmp_block_info* pCell = gMap_0x370->GetBlock(x, y, lz);
-    if (!pCell || !pCell->mLid)
+    if (!pCell || !pCell->mLid || zfrac == 0 || (pCell->mSlopeType & 3) == 0)
     {
         return false;
     }
@@ -415,7 +420,7 @@ void SafeSpotWatch(Ped* pPed, Char* pChar, s32 x, s32 y, s32 z, bool onFoot, boo
     if (!CellStandable(bx, by, bz))
     {
         s32 out[3];
-        if (InsideBlock(bx, by, bz) && sRescueCooldown <= 0 && NearestGroundFrom(x, y, bz, out))
+        if (InsideBlock(bx, by, bz, z & 0x3FFF) && sRescueCooldown <= 0 && NearestGroundFrom(x, y, bz, out))
         {
             TeleportChar(pChar, out[0], out[1], out[2]);
             sLastRescueStep = sStep;
