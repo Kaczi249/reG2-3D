@@ -20178,7 +20178,7 @@ All 83 models rebuilt:
     landing point, height z' from the fall phase (0.34–0.54 s), the projected head and tail scaled from the screen
     centre by `h/(h − z')` with `h = mCurPos.mZ + 6` (the game's eye `mCurPos.mZ + 8` over the street at z = 2),
     width ×k (capped 26 px at 1080p), the same near-eye fade.
-  - Fixed the leftover `583` placeholder in the README's turn 580 heading (the t581 restore took it).
+  - Filled in the leftover placeholder in the README's turn 580 heading (the t581 restore took it).
 - **Measured / verified** (hidden runs `REG2_3D_WEATHERDBG=1`, camera logged: eye 44.50 102.00 9.00, fwd 0 0 −1,
   focus 44.50 102.00 2.46 → street z 2.0, h 7.0): with `REG2_3D_WET=storm|rain|light|drizzle` the streaks of a 2560 ×
   1440 top-down shot run along the radius from the screen centre (a crop of the top-right quadrant shows them

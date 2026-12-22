@@ -1337,4 +1337,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   near the eye, `flat` + no depth) instead of a camera-facing billboard that lay flat in the screen plane; the
   top-down rain volume is the lens's street rectangle around the eye with drops starting under the eye (`RainVolume`,
   `Add3D` now takes `tanHalfFov`/`aspect`); the classic 2D overlay (`DrawTopDownRain`) projects the same way; README
-  heading placeholder `583` → 580 fixed.
+  the turn-580 heading's leftover placeholder filled in.
