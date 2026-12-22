@@ -245,9 +245,8 @@ float sDistance = kCameraDistance;
 // In a vehicle the same distance is multiplied: a car is a cell long and the on-foot framing (0.63) puts the camera
 // inside the boot. The chase view sits well back — 2.5x — so the whole car is in frame.
 float sDistanceScale = 1.0f;
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the chasing car's speed (0 parked .. 1 top) and heading, for the camera extras
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the chasing car's speed (0 parked .. 1 top), for the camera extras
 float sChaseSpeed;
-float sChaseHeading;
 bool sTppOn;
 // Turn 486: the top-down (2D) view is drawn by the same 3D pipeline as the 3D view in both back-ends (sTopDown3D) —
 // the world pass from the game's own top-down camera (CurrentTopDownPose) with the game's sprites as billboards
@@ -2535,6 +2534,26 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
         eyeZ = floorZ;
     }
     pCamera->mEye = {eyeX, eyeY, eyeZ};
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car LOOK AHEAD tilts the view ahead along the view direction
+    // with speed. The eye and the boom stay on the car's own centre (where the orbit, the wall clearance and the
+    // ramp fit are measured from); only the aim point slides forward, so the frame shows more of the road ahead and
+    // the car sits lower in it. Shifting the focus (the boom's pivot) instead made the camera orbit a point in front
+    // of the car whenever it drove.
+    if (sChasing && !sApiCamera)
+    {
+        const float lead = PortCameraExtras::LookAheadLead(sChaseSpeed);
+        if (lead > 0.0f)
+        {
+            const float aimX = focus.mX + sinf(yawUsed) * lead - pCamera->mEye.mX;
+            const float aimY = focus.mY + cosf(yawUsed) * lead - pCamera->mEye.mY;
+            const float aimZ = focus.mZ - pCamera->mEye.mZ;
+            const float aimLen = sqrtf(aimX * aimX + aimY * aimY + aimZ * aimZ);
+            if (aimLen > 1e-4f)
+            {
+                BuildCameraBasis(atan2f(aimX, aimY), asinf(ClampTo(aimZ / aimLen, -1.0f, 1.0f)), pCamera);
+            }
+        }
+    }
     pCamera->mTanHalfFov = tanf(kFieldOfView * 0.5f);
     pCamera->mAspect = aspect;
     pCamera->mValid = true;
@@ -7987,7 +8006,7 @@ void PresentTpp()
             const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
             // How fast the car is going: the game's own velocity against the car's top speed. Measuring the sprite's
             // frame to frame move instead made the camera extras follow the frame time rather than the car: the
-            // look-ahead focus (and the boom at speed) jumped back and forth every frame the frame time changed.
+            // look-ahead aim (and the boom at speed) jumped back and forth every frame the frame time changed.
             float targetSpeed = 0.0f;
             if (const Fix16 maxSpeed = pCarChase->GetMaxSpeed(); maxSpeed.mValue > 0)
             {
@@ -7996,7 +8015,6 @@ void PresentTpp()
             }
             const float speedK = 1.0f - expf(-sWalkDt / kChaseSpeedTau);
             sChaseSpeed += (targetSpeed - sChaseSpeed) * speedK;
-            sChaseHeading = heading;
             // The orbit the mouse left is allowed while parked and swings back behind the car once it is actually
             // driving (the same 30 Hz rate at any frame rate).
             sOrbit *= expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt);
@@ -8018,16 +8036,14 @@ void PresentTpp()
         }
         else
         {
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no speed or heading for the camera extras in the top-down view
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no speed for the camera extras in the top-down view
             sChaseSpeed = 0.0f;
-            sChaseHeading = 0.0f;
         }
     }
     else
     {
-        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed or heading for the camera extras
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed for the camera extras
         sChaseSpeed = 0.0f;
-        sChaseHeading = 0.0f;
         // Out of the car the view is the player's own while he stands: the mouse turns it all the way round him and
         // — because the 3D aim only turns the body while he is attacking (twin_stick.cpp, Aim) — the body keeps its
         // facing, so the character can be looked at from the front. The moment he walks the view swings back behind
@@ -8174,11 +8190,6 @@ void PresentTpp()
             focus.mY = y + 0.5f;
             focus.mZ = z + 0.5f;
         }
-    }
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): in a car with LOOK AHEAD the view's focus moves ahead of the car
-    if (sChasing)
-    {
-        PortCameraExtras::LookAhead(&focus.mX, &focus.mY, sChaseHeading, sChaseSpeed);
     }
     sFocus[0] = focus.mX;
     sFocus[1] = focus.mY;

@@ -18067,3 +18067,36 @@ out of module scope.
   `WHEELS` / `UV_FORCE_PANEL` / `GLASS_PLAN_UV` are mesh-level. The next chunk is the spec/constants object; the
   script still builds at import time.
 - **Docs**: PLAN-3D bullet 512, STATUS open item 25 amended.
+
+## Turn 513 — vehicle TPP camera: the boom and the mouse orbit turn about the car's own centre, LOOK AHEAD only tilts the aim ahead
+
+The user: "popraw kamere pojazdu tpp, kamera powinna się obracać względem centrum pojazdu a nie gdzieś przed".
+
+- **What was wrong** (`Source/3D/frame3d.cpp`, `PresentTpp`): LOOK AHEAD moved the focus itself ahead of the car
+  (`PortCameraExtras::LookAhead(&focus.mX, &focus.mY, sChaseHeading, sChaseSpeed)` up to 1.2 blocks along the heading
+  at top speed) before `BuildCamera`. The focus is the spring arm's pivot: the eye (`focus - fwd * distance`), the
+  wall clearance, the ramp pitch and the mouse orbit were all measured from that shifted point, so in a driving car
+  the camera orbited a point in front of the vehicle instead of its centre (and at speed the eye ended up
+  `2.44 - 1.2 = 1.24` blocks behind the centre instead of the 2.44 boom).
+- **The fix**:
+  - `port/src/cameraextras.{hpp,cpp}`: `LookAhead()` (which wrote the focus) is replaced by
+    `LookAheadLead(speed01)` — the lead in blocks, `kLeadBlocks * speed01` up to 1.2, 0 when LOOK AHEAD is off or
+    the car stands still.
+  - `PresentTpp`: the focus is the car's own centre again (the sprite position + the focus height); `sFocus` is the
+    car centre too. The now-unused `sChaseHeading` is removed.
+  - `BuildCamera`: after the eye is placed, a look-ahead camera is aimed at `focus + horizontal(view yaw) * lead`
+    (`BuildCameraBasis(atan2f(aimX, aimY), asinf(aimZ / aimLen))`), so the eye and the boom stay centred on the car
+    and only the aim tilts forward (the car sits lower in the frame, more of the road ahead is shown; the horizontal
+    yaw is unchanged — the aim point lies on the view's own horizontal axis, so `CameraYaw()` and the minimap stay
+    in agreement). Gated `sChasing && !sApiCamera` (a script's camera keeps its exact angle). `SwoopCamera`'s end
+    residual already carries the off-axis aim, so the V dive still lands on the exact 3D camera.
+- **Measured** (hidden `bil` run, API 5177, `REG2_3D_CAMDBG=2`; a car placed by a temporary `spawncar` API command,
+  removed again before the commit): driving straight from (47.5, 108.5) east — every logged frame's `focus` equals
+  the car sprite's own position (e.g. f 22385 car 48.60 108.50, focus 48.60 108.50, eye 46.58 108.50: boom 2.034
+  behind the centre, 1.95 × 1.043 at speed 0.17); the camera pitch (aimed) flattens with speed while the view pitch
+  stays −0.120 (camera fwd −0.1028 at distance 2.034, −0.093 at 2.166, back to −0.120 when stopped); yaw 1.571 =
+  view yaw exactly. `sh tools/build3d.sh --target gta2` links; final binary smoke run: TPP renders, `quit` clean.
+- **Next (tomorrow)**: mouse/pad orbit in a driving car by hand (the orbit centre should now be the car), the V dive
+  in a driving car with the aimed camera, and A/B LOOK AHEAD off/on.
+- **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 513,
+  `port/src/cameraextras.hpp` header comment.

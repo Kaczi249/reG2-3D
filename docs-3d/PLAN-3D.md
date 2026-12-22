@@ -1079,3 +1079,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `window_top`, `cabin_half`, `deck_*`, `roof_plates`, `BODY_LAYOUT`, `WHEEL_FLANK*`, `ARCH_CIRCLES`,
   `LAST_ARCH_CUTS`, `rear_door_ys` …) become fields of a `BodyState` object (`BODY`); AST-driven rename, all 83
   models rebuilt to identical md5, `test_build_car.py` checks the state object; what is left is the spec constants.
+- 513: vehicle TPP camera pivot — LOOK AHEAD shifted the camera's focus (the spring arm's pivot and the mouse-orbit
+  centre) up to 1.2 blocks ahead of the car; `PortCameraExtras::LookAheadLead` now only tilts the aim ahead along the
+  view direction (`BuildCamera` re-aims at focus + view yaw × lead, `sChasing && !sApiCamera`), the eye, the wall
+  clearance and the orbit stay on the car centre (`sFocus` = sprite position; `sChaseHeading` removed); measured
+  focus = car position every frame, boom 2.034 behind, camera pitch −0.120 → −0.093 at speed, yaw unchanged.
