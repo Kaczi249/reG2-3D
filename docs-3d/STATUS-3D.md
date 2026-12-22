@@ -19919,3 +19919,38 @@ changed (`windscreen_split` False → True and `windscreen_post` measured: 28 x 
   four new two-pane screens add 6);
 - fleet 477 582 triangles (was 477 534, +48 for four split screens); `test_build_car.py` all checks pass;
 - modelsheet of the four cars shows two clean panes either side of the pillar.
+
+## Turn 576 — leaner car bodies: the tub loft loses its extra rings and bands, the fenders their doubled rows
+
+The user asked to continue on the car models only (the pending triangle-budget item from the model specification).
+Where the triangles were (instrumented build of car_001, 6 552 tris before): the body lofts (tub and cabin) 2 716
+plus their caps 366, the pontoon fenders 848, the wheels 240, the guard tubes 256, the lamps 300, the glass 360.
+
+Changes in `tools/models/blender/build_car.py`:
+- **Tub section (`TUB_ARC = 6`).** `loft()`'s `rounded_section` call for barrel bodies and `tub_ring_section` used
+  `arc=8` (8 steps up the lower wall + 8 over the shoulder = 45-point ring with the band levels). Six each side
+  gives the same barrel for 37 points. The cabin arc was tried at 6 as well and reverted (`CABIN_ARC = 8`): the
+  GT-A1's cabin wall then crossed its trim strip (10 `car_paint/car_trim` pairs).
+- **No flank band levels (`flank_levels = ()`).** The four levels at 0.20/0.36/0.52/0.72 of the belt were there
+  when the wheel arch was cut by face midpoints; the arch is now clipped against its own ring polygon
+  (`ARCH_HOLE_SIDES = 18`), so they only added eight points to every ring of the tub (37 → 29) and the wall between
+  them was subdivided twice as finely as the barrel curve itself.
+- **Fender rows.** `pontoon_fender` built its rows from eight evenly spaced z's, the hull's stations over the
+  fender *and* nine arch-circle angles — two rows only millimetres apart where a hull arch station sat beside a
+  spaced row. The evenly spaced set is gone (hull stations + arch angles only): `car_001` fender grid 848 → 608
+  tris and the thin bands between near-coincident rows no longer exist (slivers).
+- **Small pieces.** `lamp_dome` sides 10 → 8 (lamps 200/100 → 160/80 a car), the front bumper guards' `poly_tube`
+  sides 8 → 6 (256 → 192 on the Wellard).
+- Tried and reverted: `arch_stations` `steps` 8 → 6 — fewer arch stations made the hull's clipped arch chords cut
+  the arch lip on 8 cars (006 62, 011 18, 019 10, 038 9, 059 62, 060 52, 061 62, 086 50 paint/trim pairs) — and a
+  4-column fender grid, which put a sawtooth along the fender crest of the Wellard.
+
+All 83 models rebuilt from the committed specs:
+- fleet 418 397 triangles (was 477 582, **−59 185, −12.4 %**; average 5 041 a car, was 5 754);
+- per car: Wellard 6 552 → 5 286 (−19.3 %), Dementia Limousine 6 692 → 5 428, Rumbler 6 582 → 5 646, Hachura
+  6 388 → 5 548, Z-Type 6 300 → 5 140, Karma Bus 5 440 → 4 948, Pickup 4 732 → 4 672, Truck Cab SX 5 031 → 4 991;
+- `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers **17 200** (was
+  22 695, −24 % — the band levels and the fender's near-coincident rows were where many of them came from);
+- `carcheck.py --all`: 83 cars, 0 flagged (plan IoU, door spans, bows and tyres unchanged); `test_build_car.py`:
+  all checks passed; modelsheet of 14 cars before/after visually identical (Wellard, Rumbler, Karma Bus, Z-Type,
+  GT-A1, Hachura, Bug, Big Bug, Cop Car, Pickup, Truck Cab SX, Dementia Limousine).

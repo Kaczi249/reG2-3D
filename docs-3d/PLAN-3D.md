@@ -1309,3 +1309,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   detect the two-pane posts the classifier missed (Dementia Limousine 28, Pickup 41, Truck Cab SX 64, Karma Bus 86);
   three-box split pillar clamp lo 6 → 8 mm; specs 28/41/64/86 regenerated and all 83 models rebuilt: carcheck 83/0
   flagged, 0 overhangs, 0 crossings, 0 doubles, slivers 22 695 (was 22 689), fleet 477 582 triangles (was 477 534).
+- 576: leaner car body loft — `TUB_ARC` 8 → 6, `flank_levels` empty, `pontoon_fender` rows from the hull stations only,
+  `lamp_dome` sides 8, bumper-guard tube sides 6 (arch stations 6 and cabin arc 6 reverted: crossings); 83 models
+  rebuilt: fleet 418 397 triangles (from 477 582, −12.4 %), slivers 17 200 (from 22 695), 0 crossings, 0 doubles,
+  0 overhangs, carcheck 0 flagged, `test_build_car.py` passes.

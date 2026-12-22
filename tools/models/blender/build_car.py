@@ -147,6 +147,11 @@ TUB_NARROW = 1.00
 # How much the tub's lid sags towards its edges: the body loft is crowned with this, and the cabin's own base
 # has to start from the lid edge that crown leaves, not from the station's flat top.
 TUB_CROWN = 0.10
+# Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it): eight each
+# gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
+# The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
+TUB_ARC = 6
+CABIN_ARC = 8
 # Two loft stations closer than this are one ring with a needle between them (see arch_stations, turn 509).
 ARCH_STATION_GAP = 0.004
 # The wheel opening is this many wheel radii about the axle — a real fender has the tyre's own clearance around it.
@@ -1922,7 +1927,8 @@ def loft(stations, material_of, top_scale, arches=(), extra_levels=(), cap=True,
             section = (section_of(half_width, y_bottom, y_top, z) if code is not None and code.co_argcount >= 4
                        else section_of(half_width, y_bottom, y_top))
         else:
-            section = rounded_section(half_width, y_bottom, y_top, radius, top_scale, arc=8 if barrel else 6,
+            section = rounded_section(half_width, y_bottom, y_top, radius, top_scale,
+                                      arc=(TUB_ARC if barrel else 6),
                                       extra_levels=extra_levels, barrel=barrel, crown=crown, bulge=bulge)
         rings.append((z, y_top, section,
                       [V((p[0], p[1], z + (warp_z(p[0], z) if warp_z else 0.0))) for p, _n, _t in section],
@@ -2673,7 +2679,7 @@ def lamp_dome(centre, width, height, depth, material, face=-1.0):
     """A rounded lamp lens (half-dome) sitting on a flat face; fallback when the sprite gave no contour."""
     cx, cy, cz = centre
     layers = ((0.0, 1.0), (0.55, 0.84), (1.0, 0.40))
-    sides = 10
+    sides = 8
     rings = []
     for t, scale in layers:
         z = cz + face * depth * t
@@ -3079,7 +3085,7 @@ def add_front_bumper_details(half, y, bar_h, z_sign, material, extra_gaps=()):
             zu = z_sign * (length * 0.5 + gout) - z_sign * sweep * (abs(sx) ** 2.2)
             for k in range(3):
                 chain.append((gx, y + bar_h * 0.5 + gout + bar_h * 0.45 * k / 2.0, zu))
-            poly_tube(chain, guard_r, CHROME, sides=8, radius_end=guard_r * 0.55, side=(1.0, 0.0, 0.0))
+            poly_tube(chain, guard_r, CHROME, sides=6, radius_end=guard_r * 0.55, side=(1.0, 0.0, 0.0))
     # Indicators at the outer ends of the bar. The dome's base ring stands in front of the rubber strip's own face
     # (z_at at dy=0 plus the strip's 6.4 mm) and its outline stays inside the bar's height: centred at 0.62 of the
     # bar's height its top stood through the bar's top face and the base ring cut the strip (bumper/lamp on the
@@ -5102,9 +5108,10 @@ def build_threebox():
     arch_radius = wheel_radius * ARCH_RADIUS
     arches = [(z_front_wheel, wheel_radius, arch_radius), (z_rear_wheel, wheel_radius, arch_radius)]
     BODY.arch_circles[:] = arches
-    # More flank bands: the arch is cut by the face midpoints, so a finer flank makes a rounder opening instead of
-    # a stepped one; the curved section above turns the same bands into the shoulder of the body.
-    flank_levels = tuple(base + (belt - base) * f for f in (0.20, 0.36, 0.52, 0.72))
+    # No extra flank band levels (turn 576): the arch is clipped to its own ring polygon (ARCH_HOLE_SIDES), not
+    # cut by face midpoints any more, so the four bands at 0.20/0.36/0.52/0.72 of the belt only added eight points
+    # to every ring of the tub (37 -> 29).
+    flank_levels = ()
     # Cut the doors out of the body: the flank faces inside a door's span are the door itself (material
     # car_paint_door_<n>), and the loft gets a station on every door edge so no face straddles the seam. Turning the
     # door then takes its own piece of the flank with it and leaves an opening — no slab hung on top of the body.
@@ -5128,7 +5135,7 @@ def build_threebox():
     def tub_ring_section(ring):
         _rz, half, y_bot, y_top = ring
         radius = min(half * 0.45, (y_top - y_bot) * 0.45)
-        return rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=8, extra_levels=flank_levels,
+        return rounded_section(half, y_bot, y_top, radius, tub_top_scale, arc=TUB_ARC, extra_levels=flank_levels,
                                barrel=True, crown=TUB_CROWN)
     tub_sections = [tub_ring_section(r) for r in (tub_used or [])]
 
@@ -5361,7 +5368,7 @@ def build_threebox():
         return cabin_top_scale
 
     def cabin_section_at(station):
-        return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]), arc=8,
+        return greenhouse_section(station[1], station[2], station[3], cabin_top_scale_at(station[0]), arc=CABIN_ARC,
                                   extra_levels=cabin_levels, crown=cabin_crown)
     # The glasshouse stands on the body's own top edge: the tub's lid ends at `tub_top_scale` of its half width, and
     # a cabin narrower than that leaves a shelf of bare bonnet running round it — which read as a second block
@@ -6214,8 +6221,10 @@ def build_threebox():
         def pontoon_fender(side, axle_z, z0, z1, front):
             if z1 - z0 < 0.02:
                 return
-            zs = [z0, z1] + [lerp(z0, z1, i / 7.0) for i in range(1, 7)]
-            zs += [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]
+            # The rows are the hull's own stations over the fender plus the arch circle's angles: the old eight evenly
+            # spaced rows were a second, unrelated set of cuts only a few millimetres from some of the hull's arch
+            # stations (two thin bands between them) and a tenth of the fender's triangles.
+            zs = [z0, z1] + [r[0] for r in (tub_used or ()) if z0 + 1e-4 < r[0] < z1 - 1e-4]
             for ang in (-80, -62, -44, -26, 0, 26, 44, 62, 80):
                 za = axle_z + _arch_r * math.sin(math.radians(ang))
                 if z0 + 0.001 < za < z1 - 0.001:

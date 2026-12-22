@@ -5626,3 +5626,19 @@ rings) and a plain dished rim (`wheel()` fan to the hub centre; the five spokes 
 inner tyre cap is built only when the wheel well has a liner (`inner_cap=with_liner`), since the hull-side tunnel
 already closes the wheel in the `pontoon_40s` bodies. Fleet: 477 534 triangles (from 510 606, −33 072, −6.5 %), no
 new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.
+
+### Car models: leaner body loft and details (turn 576)
+
+- `TUB_ARC = 6`: the three-box tub's cross-section (`loft()` for `barrel` bodies and `tub_ring_section`) uses six
+  arc steps each side instead of eight (45 → 37 points a ring; the barrel reads the same). `CABIN_ARC` stays 8 (the
+  cabin at 6 made the GT-A1's wall cross its trim strip, 10 paint/trim pairs).
+- `flank_levels = ()`: the tub's four extra band levels (0.20/0.36/0.52/0.72 of the belt) are gone — the arch is
+  clipped to its own ring polygon (`ARCH_HOLE_SIDES`), not cut by face midpoints, so the bands only added eight
+  points to every ring (37 → 29).
+- `pontoon_fender`: rows are the hull's own stations over the fender plus the arch circle's angles (the six evenly
+  spaced rows were a second set of cuts a few millimetres from the hull's arch stations).
+- `lamp_dome` sides 10 → 8; the front bumper guards' `poly_tube` sides 8 → 6.
+- Tried and reverted: `arch_stations` steps 6 (8 cars crossed paint/trim at the wheel arches: 006, 011, 019, 038,
+  059, 060, 061, 086) and a 4-column fender grid (sawtooth along the fender crest).
+- Fleet: 418 397 triangles (from 477 582, −59 185, −12.4 %; average 5 041 a car), slivers 17 200 (from 22 695,
+  −24 %), 0 crossings, 0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.
