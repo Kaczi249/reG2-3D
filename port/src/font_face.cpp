@@ -12,8 +12,10 @@ namespace PortFontFace
 namespace
 {
 const s32 kUnits = 64;        // font units to an art pixel (unitsPerEm = ascent * 64)
-const f64 kCornerArt = 0.42;  // corner rounding radius, art pixels (sty_to_ttf.py --corners)
-const f64 kSimplifyArt = 0.6; // Douglas-Peucker tolerance, art pixels (sty_to_ttf.py --simplify)
+// Turn 544: the corner radius and the stair-step tolerance about doubled (0.42 / 0.6 before) — the letters read as
+// a smooth face rather than the pixel grid (sty_to_ttf.py's defaults are the same).
+const f64 kCornerArt = 0.9;   // corner rounding radius, art pixels (sty_to_ttf.py --corners)
+const f64 kSimplifyArt = 1.1; // Douglas-Peucker tolerance, art pixels (sty_to_ttf.py --simplify)
 const f64 kMinCornerSin = 0.02;
 
 struct V2

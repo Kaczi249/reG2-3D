@@ -247,10 +247,11 @@ glyph's texture is rasterised at the exact screen scale the draw asks for.
   builds it and the log says `[font] <key>: written by the engine (N glyphs, B bytes)`. A run-time letter makes the
   engine write that font's face again with it (a file of the game's slots cannot hold the composed glyphs).
   `REG2_3D_FONTDUMP=<folder>` writes each face out as `<key>.ttf` (fontTools can read it).
-- **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `--corners` 0.42, `--simplify` 0.6; the same algorithm in
-  `font_face.cpp`): the ink's pixel boundary is traced exactly (one loop per connected region, diagonal contacts
-  merged), simplified with Douglas-Peucker so stair steps become straight lines, and every corner is rounded with a
-  quadratic curve (radius 0.42 art px, the corner as control point); `--corners 0` gives the turn 475 pixel squares.
+- **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `--corners` 0.9, `--simplify` 1.1 since turn 544 — 0.42 / 0.6
+  before; the same algorithm in `font_face.cpp`): the ink's pixel boundary is traced exactly (one loop per connected
+  region, diagonal contacts merged), simplified with Douglas-Peucker so stair steps become straight lines, and every
+  corner is rounded with a quadratic curve (radius 0.9 art px, the corner as control point, capped at 0.45 of the
+  shorter edge); `--corners 0` gives the turn 475 pixel squares.
   The tool and the engine produce the same outlines (the frontend frames of both are bit-identical).
 - **Real-scale rasterisation** (`port/renderer/gbh_api.cpp`): `TexData::mFontScale` (thousandths) replaces the
   integer scale; `RenderVerts` asks for the draw's magnification `quadW . PixelScale / texW` (3.0 at 2560x1440),

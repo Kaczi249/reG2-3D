@@ -18795,3 +18795,23 @@ wings), 439 951 faces; `audit_car_models.py` overhangs 0/83, `--intersect` 0 cro
 `--overlaps` **211** (was 219), `--doors` clean, `--symmetry` 1101 / 508 672 (0.22 %), `--slivers` 23 174 (was
 21 230); `carcheck.py --all` 83 cars 0 flagged; `test_build_car.py` all checks; plan IoU unchanged on the sample
 (000 0.975, 001 0.921, 042 0.942, 050 0.910, 070 0.912, 034 0.989).
+
+## Turn 544 — smoother faces: the corner radius and the stair-step tolerance raised (0.42/0.6 → 0.9/1.1)
+
+The user looked at the dialog text (FONTS = NEW) and said they saw no difference from the pixel font, then picked
+"mocniej wygładzone kontury (bardziej „font", mniej pikselowych schodków)". The faces are traced from the game's own
+bitmap glyphs, so the letterforms stay; what can change is how much the pixel grid is smoothed out:
+
+- `tools/fonts/sty_to_ttf.py`: `--corners` default 0.42 → **0.9** art px (the quadratic corner radius; still capped
+  at 0.45 of the shorter adjacent edge) and `--simplify` default 0.6 → **1.1** art px (Douglas-Peucker: the stair
+  steps below that become straight lines); the same values in the `glyph_contours`/`build_font` defaults, the
+  docstring and the option help.
+- `port/src/font_face.cpp`: `kCornerArt` 0.42 → 0.9 and `kSimplifyArt` 0.6 → 1.1, so the faces the engine writes
+  when no `.ttf` is installed match the tool's.
+- The installed faces in `<game folder>/data/fonts` were regenerated (`sty_to_ttf.py --style bil|wil|ste|fstyle --all
+  --install`); the engine-written ones are the same outlines (IoU of the on-screen text 0.998 against the files).
+
+**Measured** in hidden bil runs at 2560x1440 (the Industrial brief, 3 lines of gold text with cyan names): the A/B
+grids of the same words (cur 0.42/0.6, 0.75/0.9, 0.9/1.1, 1.2/1.5) — 0.9/1.1 rounds the corners (S, o, a, e, d) while
+the counters stay open; 1.2/1.5 starts to blob. The DISPLAY-page menu text with the 0.9/1.1 faces (`fstyle`):
+DISPLAY MODE, VSYNC, FRAME LIMIT, UNLIMITED rounder, still legible. FONTS = ORIGINAL unchanged (the game's bitmap).

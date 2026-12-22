@@ -5,9 +5,10 @@ The style files' fonts are 8-bit indexed sprites: a glyph is a w x h pixel cell 
 its height the line spacing) in the glyph table ordered by character code 33..176 (ASCII, then the Western
 accented letters through the game's own map in Source/TextTable.cpp). This tool turns a font of a style into a
 real TrueType font: the ink's pixel boundary is traced exactly, simplified (Douglas-Peucker, --simplify art pixels,
-0.6) so the stair steps become straight lines, and every corner is rounded with a quadratic curve (--corners art
-pixels radius, 0.42), so the outline scales smoothly; `--corners 0` keeps the axis-aligned pixel squares of the
-first version (turn 475). The advance width is the cell width, the space is the game's space width
+1.1) so the stair steps become straight lines, and every corner is rounded with a quadratic curve (--corners art
+pixels radius, 0.9), so the outline scales smoothly; `--corners 0` keeps the axis-aligned pixel squares of the
+first version (turn 475). Turn 544 raised both (0.6 / 0.42 before) so the letters read as a smooth face rather than
+the pixel grid. The advance width is the cell width, the space is the game's space width
 (GetSpaceCharWidth) and the cmap carries the Unicode code points the game's extended character map gives those
 slots. The game writes the same face itself when no file is installed (port/src/font_face.cpp, the same algorithm).
 
@@ -274,7 +275,7 @@ def _test_point(polygon):
             (y0 + y1) / 2.0 + side * (x1 - x0) / length * 0.02)
 
 
-def glyph_contours(mask, width, height, ascent, units, corner_px=0.42, simplify_px=0.6):
+def glyph_contours(mask, width, height, ascent, units, corner_px=0.9, simplify_px=1.1):
     """The glyph's outline as contours for TTGlyphPen (font units, y up, the cell's bottom edge the baseline).
 
     corner_px = 0 keeps the pixel-square runs; otherwise the ink's pixel boundary is traced exactly, simplified
@@ -363,7 +364,7 @@ def glyph_runs(mask):
     return runs
 
 
-def build_font(sty, font, out_path, outline="all", corners=0.42, simplify_px=0.6):
+def build_font(sty, font, out_path, outline="all", corners=0.9, simplify_px=1.1):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
@@ -497,9 +498,9 @@ def main(argv=None):
                         help="write into <style folder>/fonts (where the game looks for the faces; overrides --out)")
     parser.add_argument("--outline", choices=("all", "none"), default="all",
                         help="all: the whole visible glyph art; none: drops the near-black outline/shadow layer")
-    parser.add_argument("--corners", type=float, default=0.42,
+    parser.add_argument("--corners", type=float, default=0.9,
                         help="corner radius in art pixels of the rounded outline (0: axis-aligned pixel squares)")
-    parser.add_argument("--simplify", type=float, default=0.6,
+    parser.add_argument("--simplify", type=float, default=1.1,
                         help="Douglas-Peucker tolerance in art pixels (stair steps below it become straight lines)")
     args = parser.parse_args(argv)
 

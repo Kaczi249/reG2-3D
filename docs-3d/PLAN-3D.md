@@ -1167,3 +1167,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   18 cars; `uv_role 3`/`forced_plan_uv`, `BODY.deck_surface_x`, `BODY.bonnet_core_half`, `add_side_markers(skip_front=)`,
   spear starts behind the fender, hood badges as deck plates); Bug/Big Bug fender tops 0.46/0.40 → 0.58/0.50;
   fleet 534 508 → 576 818 tris, overhangs 0, crossings 0, doubles 0, overlaps 211, symmetry 0.22 %, carcheck 83/0.
+- 544: smoother font faces — `sty_to_ttf.py` `--corners` 0.42 → 0.9, `--simplify` 0.6 → 1.1 and the same
+  `kCornerArt`/`kSimplifyArt` in `port/src/font_face.cpp`; installed faces regenerated; measured in game (brief
+  text + DISPLAY page): rounder corners, counters open, 0.75/0.9 and 1.2/1.5 variants compared.
