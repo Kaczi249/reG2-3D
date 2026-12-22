@@ -630,6 +630,7 @@ const char* kAoBakeFS =
     "    vec3 p = vec3(floor(gl_FragCoord.xy), uZ) * 0.5;\n"
     "    vec3 x = vec3(1.0, 0.0, 0.0), y = vec3(0.0, 1.0, 0.0), z = vec3(0.0, 0.0, 1.0);\n"
     "    oSides = vec4(Occlusion(p, x, y, z), Occlusion(p, -x, y, z), Occlusion(p, y, x, z), Occlusion(p, -y, x, z));\n"
+    "    // reG2-3D: the up volume's G channel = the sky visibility (SkyOpen above)\n"
     "    oUp = vec4(Occlusion(p, z, x, y), SkyOpen(p), 0.0, 0.0);\n"
     "}\n";
 
