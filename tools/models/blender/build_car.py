@@ -8938,6 +8938,29 @@ for island in bumper_islands:
             v = (loop.vert.co.z - z0) / max(1e-4, z1 - z0)
             loop[uv_layer].uv = (u, v)
 
+# ---- the tyres' tread uv ----
+# The tyre wears the renderer's tiling tread tile (tools/atlas/detail_textures.py -> car_tyre.rgba), sampled with
+# u round the circumference and v across the tyre's width: a wheel is a cylinder about the x axis through its own
+# centre, and `wheel()` records that centre in BODY.wheels (x, axle height, axle z, radius, half width). Each tyre
+# face belongs to the recorded wheel nearest its own centre in all three axes (the two wheels of one axle share
+# their (y, z), only x tells left from right). The sidewall caps get the same uv the cylindrical map gives them
+# (constant v); the shader masks the tread off there by the face's normal.
+TYRE_TREAD_TILES = 5.0  # repeats of the tile round one whole circumference
+if BODY.wheels:
+    for face in bm.faces:
+        if face.material_index != TYRE:
+            continue
+        centre = face.calc_center_median()
+        cx, cy, cz = centre.x, centre.z, -centre.y
+        wx, wy, wz, _wr, ww = min(BODY.wheels,
+                                  key=lambda w: (cx - w[0]) ** 2 + (cy - w[1]) ** 2 + (cz - w[2]) ** 2)
+        for loop in face.loops:
+            co = loop.vert.co
+            px, py, pz = co.x, co.z, -co.y
+            u = (math.atan2(pz - wz, py - wy) / (2.0 * math.pi) + 0.5) * TYRE_TREAD_TILES
+            v = 0.5 + (px - wx) / max(1e-4, 2.0 * ww)
+            loop[uv_layer].uv = (u, v)
+
 # ---- the sprite's picture as uv: the plan atlas ----
 # The sprite used to be projected onto the model in the fragment shader (models.frag.glsl: PlanUv/PlanRimUv): every
 # fragment turned the model's own position into a pixel of the sprite and chose the plan, the rim band or the end band

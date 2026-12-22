@@ -1388,6 +1388,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   rear screens, grille ribs, light bar), Bus 11 and Karma Bus 86 tail pane, Tow Truck 58 and both tractor cabs 63/64
   cab-back panes, Wellard 1 rear window; the Schmidt/Morton `inverted_winding` slivers are sub-µm² corner triangles
   with no visible hole; no model changed (fleet 366 835 triangles).
+- 599: car micro-detail tiles — `car_paint` / `car_tyre` / `car_trim.rgba` (256², GL_REPEAT, grey delta around
+  0.5) from `tools/atlas/detail_textures.py`; bound per material range on unit 11 (uMatKind 5/1/4, swing
+  0.22/0.40/0.20, `REG2_3D_NOCARDETAIL`), bumper sheet restored on ranges without a tile; tyre tread uv from
+  `build_car.py` (5 tiles round the wheel via `BODY.wheels`); 83 models rebuilt (82 changed, fleet 366 835
+  triangles), carcheck 83/0, 0 overhangs, `test_build_car.py` passes; GL bonnet grain +58 % (hp 0.26 → 0.41),
+  Vulkan 0.44 vs 0.35 without the tiles.
 - 600: pedpose per-finger curl (`FINGER_OPEN` index 1.00 / middle 0.94 / ring 0.84 / little 0.70 of `finger_open`)
   and thumb opposition about z (`THUMB_OPPOSE` 0.30 rad, mirrored on the left hand) in `joint_pose`; new `smoke`
   action; the cigarette tip in `SMOKE_POSE` measured 2.6 mm from the mouth seam (handoff item 4 closed); the C++

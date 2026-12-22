@@ -222,6 +222,17 @@ enum PedDetailTile
     kPedDetailHair = 2,
     kPedDetailLeather = 3,
 };
+// The cars' own tiling detail tiles (tools/atlas/detail_textures.py -> assets/atlases/car_paint.rgba,
+// car_tyre.rgba, car_trim.rgba): metallic flake under the lacquer, the tyre tread and the plastic grain of the
+// trim. Bound like the ped tiles, to unit 11 (uDetail), per draw range; uCloth then carries the swing (the tile is
+// a grey delta around 0.5, so a texel of 0.5 leaves the colour alone).
+PortMipTexture::Texture sCarDetail[3];
+enum CarDetailTile
+{
+    kCarDetailPaint = 0,
+    kCarDetailTyre = 1,
+    kCarDetailTrim = 2,
+};
 bool sReady;
 bool sFailed;
 
@@ -714,6 +725,20 @@ void PedDetailPath(char path[1024], const char* pName)
     else
     {
         snprintf(path, 1024, "./addons/atlases/ped_%s.rgba", pName);
+    }
+}
+
+// One of the cars' detail tiles (assets/atlases/car_<name>.rgba).
+void CarDetailPath(char path[1024], const char* pName)
+{
+    const char* pAddons = PortModels3D::AddonsDirectory();
+    if (pAddons && pAddons[0])
+    {
+        snprintf(path, 1024, "%s/atlases/car_%s.rgba", pAddons, pName);
+    }
+    else
+    {
+        snprintf(path, 1024, "./addons/atlases/car_%s.rgba", pName);
     }
 }
 
@@ -2239,6 +2264,30 @@ bool Ensure(const GLFuncs& gl)
                 {
                     PortVkModels::RegisterTexture(sPedDetail[t].mId, &sPedDetail[t].mPixels[0], sPedDetail[t].mWidth,
                                                   sPedDetail[t].mHeight, PortVkModels::kDetailRepeat);
+                }
+#endif
+            }
+        }
+    }
+    {
+        // The cars' tiling detail tiles, loaded with GL_REPEAT (the paint/trim tiles are sampled in model space,
+        // the tyre through the tread uv the wheel carries).
+        static const char* kCarDetailNames[3] = {"paint", "tyre", "trim"};
+        for (int t = 0; t < 3; t++)
+        {
+            char carPath[1024];
+            CarDetailPath(carPath, kCarDetailNames[t]);
+            sCarDetail[t] = PortMipTexture::Load(gl, carPath, true);
+            if (sCarDetail[t].mLoaded)
+            {
+                fprintf(stderr, "[render3d] car detail %s: %dx%d\n", carPath, sCarDetail[t].mWidth,
+                        sCarDetail[t].mHeight);
+#if defined(REG2_VK3D)
+                if (!sCarDetail[t].mPixels.empty())
+                {
+                    PortVkModels::RegisterTexture(sCarDetail[t].mId, &sCarDetail[t].mPixels[0],
+                                                  sCarDetail[t].mWidth, sCarDetail[t].mHeight,
+                                                  PortVkModels::kDetailRepeat);
                 }
 #endif
             }
@@ -8915,11 +8964,11 @@ void Draw(const GLFuncs& gl)
                            wheelMat ? 0.0f : dentRL);
             ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
             ModelUniform1f(gl, uGrime, (pModel && pModel->mKind == 2) ? 1.0f : 0.0f);
-            // Car material micro-detail: tyres, lamp lenses and plastic trim have no uv of their own, so the
-            // shader gives them a faint procedural pattern from the model-space position (tread, ribbed lens,
-            // plastic grain) instead of one flat colour.
+            // Car material micro-detail: tyres, lamp lenses and plastic trim have no sprite uv of their own, so the
+            // shader gives them a pattern instead of one flat colour — a tiling tile where one loaded (car_tyre,
+            // car_trim, car_paint on unit 11), the model-space procedural fallback otherwise.
+            float matKind = 0.0f;
             {
-                float matKind = 0.0f;
                 const char* pKindName =
                     pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
                             static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
@@ -8950,14 +8999,41 @@ void Draw(const GLFuncs& gl)
                 }
                 ModelUniform1f(gl, uMatKind, matKind);
             }
-            // The pedestrians' detail: the renderer owns the textures (PedDetail). The fabric slots (shirt, pants,
-            // sleeve) sample the woven tile, the vest and the gear the leather grain, the shoes a lighter touch of
-            // it, the skin the pore tile and the hair the strand tile — bound here, per draw range, to uDetail
-            // (unit 11) and sampled with the model's own uv. uCloth is only how strongly the texel modulates the
-            // palette colour; without a loaded tile it stays 0 and the material keeps its flat colour.
+            // The detail tiles on unit 11 (uDetail), one for the range being drawn:
+            //  - pedestrians: the renderer owns the textures (PedDetail). The fabric slots (shirt, pants, sleeve)
+            //    sample the woven tile, the vest and the gear the leather grain, the shoes a lighter touch of it,
+            //    the skin the pore tile and the hair the strand tile — sampled with the model's own uv. uCloth is
+            //    only how strongly the texel modulates the palette colour; without a loaded tile it stays 0 and the
+            //    material keeps its flat colour.
+            //  - cars: the three tiling tiles of the car materials (tools/atlas/detail_textures.py): the paint
+            //    flake (uMatKind 5), the tyre tread (1) and the trim grain (4). Their texels are grey deltas around
+            //    0.5 and uCloth carries the swing the shader multiplies the albedo by; the shader picks the uv
+            //    (triplanar in model space for paint and trim, the wheel's own tread uv for the tyre).
             {
                 float cloth = 0.0f;
                 int tile = -1;
+                int carTile = -1;
+                // REG2_3D_NOCARDETAIL=1: the A/B off switch for the car tiles — the materials fall back to the
+                // procedural patterns the shader computes from the model position.
+                static const bool sNoCarDetail = getenv("REG2_3D_NOCARDETAIL") != nullptr;
+                if (pModel && pModel->mKind == 0 && !sNoCarDetail)
+                {
+                    if (matKind > 0.5f && matKind < 1.5f)
+                    {
+                        carTile = kCarDetailTyre;
+                        cloth = 0.40f;
+                    }
+                    else if (matKind > 3.5f && matKind < 4.5f)
+                    {
+                        carTile = kCarDetailTrim;
+                        cloth = 0.20f;
+                    }
+                    else if (matKind > 4.5f)
+                    {
+                        carTile = kCarDetailPaint;
+                        cloth = 0.22f;
+                    }
+                }
                 if (pModel && pModel->mKind == 1 && range.mMaterial >= 0 &&
                     static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size())
                 {
@@ -8988,16 +9064,29 @@ void Draw(const GLFuncs& gl)
                         cloth = 1.0f;
                     }
                 }
+                // Unit 11 keeps the bumper sheet unless this range wears a tile of its own: a range without one
+                // (a bumper bar, a chrome part, a lamp) would otherwise read the previous range's tile — the
+                // model's materials run paint, trim, tyre ... bumper, so the bar came after the car tiles.
+                GLuint detailId = sDetailTex.mLoaded ? sDetailTex.mId : 0;
                 if (tile >= 0 && sPedDetail[tile].mLoaded)
                 {
-                    ModelActiveTexture(gl, 11);
-                    ModelBindTexture(gl, sPedDetail[tile].mId);
-                    ModelActiveTexture(gl, 0);
+                    detailId = sPedDetail[tile].mId;
                 }
                 else if (tile >= 0)
                 {
                     cloth = 0.0f;
                 }
+                if (carTile >= 0 && sCarDetail[carTile].mLoaded)
+                {
+                    detailId = sCarDetail[carTile].mId;
+                }
+                else if (carTile >= 0)
+                {
+                    cloth = 0.0f;
+                }
+                ModelActiveTexture(gl, 11);
+                ModelBindTexture(gl, detailId);
+                ModelActiveTexture(gl, 0);
                 ModelUniform1f(gl, uCloth, cloth);
             }
             // The game's own lamp bits (FrontRightHeadlight_6, FrontLeftHeadlight_23, BottomLeftRoofLight_15) on the

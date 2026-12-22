@@ -1202,7 +1202,8 @@ category subdirectories are transparent; copying `assets/` to `<game>/addons` is
 already carry it beside the binary.
 The runtime sheets the game actually needs are `details.rgba` (`tools/atlas/detail_textures.py`, bumpers), the four
 `ped_skin.rgba` / `ped_cloth.rgba` / `ped_hair.rgba` / `ped_leather.rgba` tiles the same script writes (the
-pedestrians' tiling detail textures, turn 426) and `veg.rgba` (`tools/atlas/veg_atlas.py`, leaf cards). `models3d_draw.cpp` still probes `car.rgba` and `ped.rgba` if
+pedestrians' tiling detail textures, turn 426), the three `car_paint.rgba` / `car_tyre.rgba` / `car_trim.rgba` tiles
+it writes too (the cars' tiling detail textures, turn 599) and `veg.rgba` (`tools/atlas/veg_atlas.py`, leaf cards). `models3d_draw.cpp` still probes `car.rgba` and `ped.rgba` if
 present, but neither is shipped: cars and peds take their art from the game's own sprite cache (turn 238). The
 remaining authoring atlas pages (`car_body*`, `ped_stand*`, `*_lie*`, `code_obj*`, `map_obj*`, `font*`, `user*`,
 `damage*`) are needed only by measurement tools and are regenerated from game data (`REG2_3D_DUMPATLAS` →
@@ -1686,6 +1687,23 @@ fringe too. `models3d_draw.cpp` (`sPedDetail`, `PedDetailTile`) binds the tile p
 `if (uCloth > 0.001) albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth)` — and the three procedural
 branches (hair strands, skin folds/veins, cloth weave/panels/stitches) are gone. The car bumper bar keeps the same
 `uDetail` sampler and the `details.rgba` sheet. Ped GLBs 11804 tris, `uv_spread` true in the modelsheet audit.
+
+**Detail textures for the cars (turn 599).** The same unit 11 (`uDetail`) carries three more tiles from
+`tools/atlas/detail_textures.py`, 256×256, GL_REPEAT (`kDetailRepeat`): `assets/atlases/car_paint.rgba`,
+`car_tyre.rgba`, `car_trim.rgba`. They store a **grey delta around 0.5** (means 125.9 / 127.6 / 127.4 of 255) and the
+shader does `albedo *= 1 + (texel - 0.5) * swing`, `uCloth` carrying the swing the runtime picks per material:
+paint (`uMatKind` 5) 0.22, tyre (1) 0.40, trim/underbody (4) 0.20. Paint is single-texel flake glints over a
+two-texel grain and a slow mottle; the tyre is eight tread blocks per tile with a groove, a 1.5-block chevron shift
+across the tread width, a sipe and rubber grain; trim is fine grain over a per-row brushed streak. Paint and trim
+faces have no uv to spare (theirs is the sprite atlas), so their tile uv is a planar projection of `vPaintLocal`
+along `vLocalNrm`'s dominant axis — paint at ×16 (a tile = 1/16 unit = 6.25 cm, about a millimetre a texel), trim at
+×32. The tyre carries its own tread uv from `build_car.py` (u round the wheel, 5 integers' worth of tiles to the
+revolution so the wrap is seamless, v across the tyre width; each `car_tyre` face takes the nearest `BODY.wheels`
+record in 3D) and the shader masks the sidewall off (`1 - smoothstep(0.35, 0.65, |n.x|)`); the tyre material is
+excluded from the sprite-sheet branch now that its uv is not a sheet uv, and a tyre with no uv at all (the Tank's
+track rollers) keeps the procedural tread. In `Draw()` a range with no tile **re-binds `sDetailTex`** (the bumper
+sheet): the materials run paint, trim, tyre … bumper and `bumperFace` samples `uDetail` with its own uv. Without a
+loaded tile the shader keeps the procedural fallback of turns 587/594; `REG2_3D_NOCARDETAIL=1` forces that path.
 
 **Skin and cloth shading, colours from the sprite (turn 425; the procedural detail was replaced by textures in turn
 426).** The "every character is dirty" look was the shader's skin branch: `(0.92 + 0.08·pore) · mix(0.88, 1.0, fold) ·
@@ -2907,6 +2925,7 @@ and the slanted quad).
 | `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
 | `REG2_3D_ROADSLAB=0` | turn 563, thinned turn 571: bake without the road-plane slab (A/B; default on: an elevated road plane gets a thin 0.1-cell plate — an opaque underside in the road's own art and 0.1-cell open-edge skirts, 0.9 cell of passage kept; logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks`) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
+| `REG2_3D_NOCARDETAIL=1` | turn 599: cars without their tiling detail tiles (`car_paint`/`car_tyre`/`car_trim`), back to the model-space procedural patterns (A/B) |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
 | `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default since turn 561 anyway) |
 | `REG2_3D_PAVECELLS=1` | turn 561 diagnostic opt-in: enable the per-cell paving plane in the bake (off by default; also shown as `pave` in the debug panel) |

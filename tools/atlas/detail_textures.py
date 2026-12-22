@@ -18,6 +18,13 @@ Beside it the script writes the pedestrians' four tiling tiles (`ped_skin.rgba`,
 `ped_leather.rgba`, 256x256 each, sampled with GL_REPEAT): they carry the skin pores, the cloth weave, the hair
 strands and the leather grain the model shader used to calculate procedurally. One tile covers 1/UV_DENSITY of the
 model's metres - 6.25 cm of the body, about 26 cm of a 1.75 m pedestrian - so a texel is a millimetre of the body.
+They store a grey multiplier around 1 (the shader mixes the palette colour towards the texel).
+
+And the cars' three tiling tiles (`car_paint.rgba`, `car_tyre.rgba`, `car_trim.rgba`, 256x256, GL_REPEAT): metallic
+flake under the lacquer, the tyre's tread and the plastic grain of the trim — the micro-detail the sprite cannot
+hold. These store a grey delta around 0.5: the shader does `albedo *= 1 + (texel - 0.5) * swing`, the swing being
+the runtime's per-material strength. One tile covers 6.25 cm of the car (a quarter of the body's unit), and the
+tyre's uv runs five tiles round the wheel's circumference (build_car.py).
 """
 
 import os
@@ -182,6 +189,70 @@ def build_ped_tile(kind):
     return pixels
 
 
+# ---- the cars' own tiles -----------------------------------------------------------------------------------------
+# The sprite gives a car a handful of palette colours from above and nothing for its paint's metallic flake, a
+# tyre's tread or the grain of its plastic trim. The three tiles here follow the pedestrian tiles (turn 426): small
+# repeating textures the renderer binds to unit 11 (uDetail) for the material that wants them and multiplies the
+# material colour by. A texel is a grey delta around 0.5 -- the shader does albedo *= 1 + (texel - 0.5) * swing --
+# so the tile is centred on "no change" and the runtime sets the swing per material.
+CAR_TILE = 256
+CAR_TILES = ("paint", "tyre", "trim")
+
+
+def car_texture_path(out, name):
+    """Where a car tile is written: beside the bumper sheet, `car_<name>.rgba`."""
+    folder = os.path.dirname(os.path.abspath(out))
+    return os.path.join(folder, "car_%s.rgba" % name)
+
+
+def car_pixel(kind, u, v, size):
+    """One texel of a car tile: a grey delta around 0.5 (the shader's swing is set per material)."""
+    if kind == "paint":
+        # Metallic flake under the lacquer: single-texel glints (a millimetre of paint; the tile covers a quarter of
+        # the car's unit, 6.25 cm) over a two-texel grain and the slow mottle of a sprayed coat. The tile repeats
+        # every 6.25 cm, so the pattern never lines up with a panel.
+        flake = hash01(u % size, v % size, 71)
+        grain = hash01((u // 2) % (size // 2), (v // 2) % (size // 2), 72)
+        mottle = vnoise(u, v, 64, 73)
+        value = 0.5 + 0.17 * (flake - 0.5) + 0.10 * (grain - 0.5) + 0.13 * (mottle - 0.5)
+    elif kind == "tyre":
+        # Tread: blocks round the circumference (eight to the tile, the wheel's uv runs five tiles to the
+        # revolution) with a dark groove between them, a chevron shift across the tread's width and the rubber's
+        # own grain. `edge` is the distance to the groove's middle: the groove is the narrow dark cut, the block
+        # the raised body with a sipe across its own middle.
+        sv = v / float(size)
+        su = u / float(size)
+        f = su * 8.0 + 1.5 * (sv - 0.5)
+        f -= math.floor(f)
+        edge = min(f, 1.0 - f)
+        block = min(1.0, edge / 0.11)
+        body = 0.23 + 0.60 * (block * block * (3.0 - 2.0 * block))
+        sipe = min(1.0, abs(f - 0.5) / 0.05)
+        body *= 0.72 + 0.28 * sipe
+        body *= 0.93 + 0.14 * hash01(u % size, v % size, 81)
+        # Centred on 0.5: the average tyre reads as the material's own colour (the dark grooves are the whole
+        # pattern, and a tile whose mean were 0.75 would lighten every tyre instead of cutting its tread).
+        value = 0.5 + (body - 0.752) * 0.85
+    else:
+        # Plastic grain and brushed streaks (the trim, the underbody): a fine grain over a per-row streak (the
+        # brushing runs along u) and the slow mottle of an aged moulding.
+        streak = hash01(0, v % size, 92)
+        fine = hash01(u % size, v % size, 93)
+        mottle = vnoise(u, v, 64, 94)
+        value = 0.5 + 0.20 * (streak - 0.5) + 0.16 * (fine - 0.5) + 0.18 * (mottle - 0.5)
+    value = 0.0 if value < 0.0 else (1.0 if value > 1.0 else value)
+    c = int(value * 255.0 + 0.5)
+    return c, c, c, 255
+
+
+def build_car_tile(kind):
+    pixels = []
+    for v in range(CAR_TILE):
+        for u in range(CAR_TILE):
+            pixels.append(car_pixel(kind, u, v, CAR_TILE))
+    return pixels
+
+
 def write_preview(path, pixels, width, height, scale=4):
     try:
         from PIL import Image
@@ -210,6 +281,13 @@ def main():
         if args.preview:
             write_preview(args.preview.replace(".png", "_ped_%s.png" % kind), tile, PED_TILE, PED_TILE, scale=2)
         print("wrote %s (%dx%d)" % (path, PED_TILE, PED_TILE))
+    for kind in CAR_TILES:
+        tile = build_car_tile(kind)
+        path = car_texture_path(args.out, kind)
+        write_rgba(path, tile, CAR_TILE, CAR_TILE)
+        if args.preview:
+            write_preview(args.preview.replace(".png", "_car_%s.png" % kind), tile, CAR_TILE, CAR_TILE, scale=2)
+        print("wrote %s (%dx%d)" % (path, CAR_TILE, CAR_TILE))
 
 
 if __name__ == "__main__":

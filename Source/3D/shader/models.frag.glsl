@@ -290,11 +290,14 @@ void main()
   vec2 spriteUv = planPaint ? PlanUv(vPaintLocal, vLocalNrm) : vUv;
   vec4 rimUv = (planPaint && uRimOn > 0.5) ? PlanRimUv(vPaintLocal, vLocalNrm) : vec4(0.0);
   bool bumperFace = uBumper > 0.5;
+// The tyre's uv is its tread (build_car.py: round the wheel, across the width), so the tyre must not read the
+// sprite sheet through it: it keeps its material colour and the detail tile does its pattern.
+  bool tyreMat = uMatKind > 0.5 && uMatKind < 1.5;
   if (bumperFace)
   {
     texel = texture(uDetail, vUv);
   }
-  else if (uHasTexture > 0.5 && (planPaint || (vUv.x >= 0.0 && (uGlass < 0.5 || glassArt))))
+  else if (uHasTexture > 0.5 && !tyreMat && (planPaint || (vUv.x >= 0.0 && (uGlass < 0.5 || glassArt))))
   {
     // The flanks and the ends read the rim bands (the side of the body the sprite draws just inside its
     // silhouette) instead of the plan; only the top faces sample the sprite itself.
@@ -382,9 +385,14 @@ void main()
     if (uMatKind < 1.5)
     {
       float side = abs(normalize(vLocalNrm).x);
-      float ang = atan(vPaintLocal.y, vPaintLocal.z);
-      float tread = 0.91 + 0.09 * sin(ang * 18.0 + vPaintLocal.x * 70.0);
-      albedo *= mix(tread, 1.0, smoothstep(0.35, 0.65, side));
+// A tyre with no uv at all (the tank's track rollers: build_car.py has no wheel centre to run the tread round)
+// keeps the procedural tread even when the tile loaded.
+      if (uCloth < 0.001 || vUv.x < -0.5)
+      {
+        float ang = atan(vPaintLocal.y, vPaintLocal.z);
+        float tread = 0.91 + 0.09 * sin(ang * 18.0 + vPaintLocal.x * 70.0);
+        albedo *= mix(tread, 1.0, smoothstep(0.35, 0.65, side));
+      }
       albedo *= 1.0 + 0.06 * smoothstep(0.55, 1.0, side);
     }
     else if (uMatKind < 2.5)
@@ -397,19 +405,50 @@ void main()
     }
     else if (uMatKind < 4.5)
     {
-      float grain = sin(vPaintLocal.x * 120.0) * sin(vPaintLocal.y * 150.0) * sin(vPaintLocal.z * 130.0);
-      albedo *= 1.0 + 0.05 * grain;
+      if (uCloth < 0.001)
+      {
+        float grain = sin(vPaintLocal.x * 120.0) * sin(vPaintLocal.y * 150.0) * sin(vPaintLocal.z * 130.0);
+        albedo *= 1.0 + 0.05 * grain;
+      }
     }
     else if (uMatKind < 5.5)
     {
       // Metallic flake under the lacquer: a faint grain in the model space, faded out once a texel footprint
-      // grows past it so it does not shimmer at a distance.
-      vec3 q = floor(vPaintLocal * 340.0);
-      float flake = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
-      float foot = fwidth(vPaintLocal.x) + fwidth(vPaintLocal.y) + fwidth(vPaintLocal.z);
-      float fade = 1.0 - smoothstep(0.004, 0.012, foot);
-      albedo *= 1.0 + (flake * 0.055 - 0.0275) * fade;
+      // grows past it so it does not shimmer at a distance. The car_paint tile replaces it when it loaded.
+      if (uCloth < 0.001)
+      {
+        vec3 q = floor(vPaintLocal * 340.0);
+        float flake = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+        float foot = fwidth(vPaintLocal.x) + fwidth(vPaintLocal.y) + fwidth(vPaintLocal.z);
+        float fade = 1.0 - smoothstep(0.004, 0.012, foot);
+        albedo *= 1.0 + (flake * 0.055 - 0.0275) * fade;
+      }
     }
+  }
+// The cars' own tiling detail tiles (tools/atlas/detail_textures.py -> car_paint, car_tyre, car_trim.rgba, unit 11):
+// the tile stores a grey delta around 0.5 and uCloth is the swing the runtime set for the material, so a texel of
+// 0.5 leaves the colour alone and mipmapping to the tile's mean fades it out at a distance. Paint and trim carry no
+// uv to spare (theirs is the sprite atlas), so their tile uv is a planar projection of the model position on the
+// plane the face looks at; the tyre's uv is the tread the wheel carries (build_car.py).
+  if (uMatKind > 0.5 && uCloth > 0.001)
+  {
+    vec3 an = abs(normalize(vLocalNrm));
+    vec2 duv;
+    float swing = uCloth;
+    if (uMatKind < 1.5)
+    {
+// A tyre without a tread uv (u < 0) takes no tile: the procedural tread above covers it.
+      duv = max(vUv, vec2(0.0));
+      swing *= (vUv.x < -0.5 ? 0.0 : 1.0) * (1.0 - smoothstep(0.35, 0.65, an.x));
+    }
+    else
+    {
+      duv = (an.x > an.y && an.x > an.z) ? vPaintLocal.yz : (an.y > an.z ? vPaintLocal.xz : vPaintLocal.xy);
+// Trim and underbody: the grain tile at 12.5 cm; paint: the flake tile at 6.25 cm of the car (a quarter of the
+// model's unit, a texel is about a millimetre of the coat).
+      duv *= uMatKind < 4.5 ? 32.0 : 16.0;
+    }
+    albedo *= 1.0 + (texture(uDetail, duv).r - 0.5) * swing;
   }
 // Glass: the sprite's own window pixels, pulled a little towards the glass's dark tint, with the sky's colour
 // on top by a Schlick fresnel at a grazing angle. The tint and the reflection are kept small on purpose: a

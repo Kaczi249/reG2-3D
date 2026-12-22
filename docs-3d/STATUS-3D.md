@@ -20728,6 +20728,43 @@ a hidden game run.
 No model was rebuilt this turn (fleet stays at 366 835 triangles after turn 596's rebuild); the car models are
 unchanged.
 
+## Turn 599 — cars get their own tiling detail tiles: paint flake, tyre tread and trim grain on unit 11
+
+- **What was missing** (the Gemini audit's last visual note): after turns 587 and 594 the car materials had only a
+  procedural pattern computed from the model position (`uMatKind`: sine tread, sine grain, position hash for the
+  flake) — flat-looking and tied to the shader, while the pedestrians already had real repeating tiles on unit 11
+  since turn 426.
+- **Three tiles** (`tools/atlas/detail_textures.py`: `CAR_TILES`, `car_pixel`, `build_car_tile`, written beside the
+  bumper sheet): `assets/atlases/car_paint.rgba`, `car_tyre.rgba`, `car_trim.rgba` — 256×256, tileable, loaded with
+  GL_REPEAT (`PortMipTexture::Load(gl, path, true)`, Vulkan `PortVkModels::kDetailRepeat`). They store a grey delta
+  around 0.5 (means 125.9 / 127.6 / 127.4 of 255), so the shader's `albedo *= 1 + (texel - 0.5) * swing` leaves the
+  colour alone at 0.5 and a mipmap level averages to no change at a distance. Paint: single-texel flake glints over a
+  two-texel grain and the slow mottle of a sprayed coat. Tyre: eight tread blocks per tile with a dark groove, a
+  chevron shift across the tread's width (1.5 blocks), a sipe across each block's middle and the rubber's grain.
+  Trim: fine grain over a per-row brushed streak and the slow mottle of an aged moulding.
+- **Runtime** (`Source/3D/models3d_draw.cpp`): `sCarDetail[3]` / `CarDetailTile` / `CarDetailPath`, loaded next to
+  the ped tiles. In `Draw` the same per-range block that picks the ped tile now picks a car tile by `matKind` — tyre
+  1 → `car_tyre` with swing 0.40, trim/underbody 4 → `car_trim` 0.20, paint 5 → `car_paint` 0.22 — and `uCloth`
+  carries the swing. **A range without a tile re-binds `sDetailTex` (the bumper sheet)**: the model's materials run
+  paint, trim, tyre … bumper, so the bar would otherwise read the previous range's tile under `texture(uDetail, vUv)`
+  (`uBumper`). `REG2_3D_NOCARDETAIL=1` is the A/B off switch (the procedural fallback stays).
+- **Shader** (`Source/3D/shader/models.frag.glsl`): `tyreMat` is excluded from the sprite-sheet branch (the tyre's
+  uv is its tread now, not the sheet); a new block samples `uDetail` at a planar projection of `vPaintLocal` picked
+  by `vLocalNrm`'s dominant axis for paint (×16, tile = 1/16 unit = 6.25 cm, about a millimetre a texel) and trim
+  (×32), and at the wheel's own uv for the tyre with the sidewall masked off by the normal
+  (`1 - smoothstep(0.35, 0.65, |n.x|)`); a tyre with no uv at all (the Tank's track rollers, no `BODY.wheels`) and
+  every kind whose tile did not load keep the procedural pattern.
+- **Model uv** (`tools/models/blender/build_car.py`, the uv stage next to the bumper islands): every `car_tyre` face
+  gets the cylindrical tread uv — `u` = angle about its wheel × `TYRE_TREAD_TILES` (5 tile repeats round the
+  circumference, an exact integer so the wrap is seamless), `v` = 0.5 + (x − wx)/(2·hw); the wheel is the
+  `BODY.wheels` record nearest the face centre in all three axes (the two wheels of one axle share their y, z).
+- **Checked**: all 83 models rebuilt (82 changed; the Tank 54 unchanged — it records no wheels), fleet triangles
+  unchanged at **366 835**; `carcheck.py --all` 83 cars, 0 flagged; `audit_car_models.py` 0/83 overhangs;
+  `test_build_car.py` all checks passed. GL A/B with `REG2_3D_NOCARDETAIL` at the same camera and hour (Schmidt 36,
+  top-down 0.22 cells): the high-pass grain over the red bonnet 0.26 → 0.41 (+58 %), mean red 91.5 → 92.5. Vulkan
+  (the same shot): with the tiles 0.44, with the tile files removed 0.35. A temporary 1.60 tyre swing showed the
+  tread grooves round the front wheel; the final build loads the three tiles 256×256 and 110 models with 0 failed.
+
 ## Turn 600 — per-finger curl and thumb opposition in the ped pose tool, the cigarette drag checked
 
 Handoff item 4 (the smoke pose) and the first half of item 2 (per-finger variation) of the model stream:
