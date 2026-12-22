@@ -9068,7 +9068,8 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     in reG2 checked in code, the sound/text-speed/lighting switches run in the hidden game), and `rat_watch.py`
     extended to watch `gta2-frontend-fix` for only what we implemented (P2.1 + P1.3). Done in turn 450: P1.1 MOUSE AIM
     as its own CONTROLS option (CLASSIC controls, pointer heading; PLAN section 7) and the `rat_watch.py` fragment
-    for it. Still open: P1.2 weapon-reach reticle, rest of the PS1 skin.
+    for it. Done in turn 558: P1.2 weapon-reach reticle (`WeaponReach` in `twin_stick.cpp`, pulse while firing).
+    Still open: rest of the PS1 skin.
 
 37. **OPEN — the measured door spans (`door_art`) in the car specs (turn 500).** `doors.json` has the opening frames
     measured for 68 of the 83 cars and `cars.py --dump-spec` writes them into the spec as `door_art`, but the
