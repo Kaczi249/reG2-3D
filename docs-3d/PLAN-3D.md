@@ -1379,3 +1379,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   tank/trailers, cargo-box trucks and the APC left as the exceptions; five models rebuilt (+48 tris each), fleet
   366 595 → 366 835, carcheck 83/0 flagged, 0 overhangs, 0 crossings, 0 doubles, slivers +2 each,
   `test_build_car.py` passes.
+- 596: `bake_plan_uv()` — every up-facing face outside the roof plate reads the plan (the per-face
+  `near_edge`/`near_end` switch to flank/end removed); 83 models rebuilt (78 changed), fleet triangles 366 835
+  unchanged, carcheck 83/0 flagged, 0 overhangs, `test_build_car.py` passes.

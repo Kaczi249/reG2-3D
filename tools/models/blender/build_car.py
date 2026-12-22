@@ -9062,23 +9062,22 @@ def bake_plan_uv():
                 role = "roof"
             elif not flat_roof:
                 # The roof is the sprite's own art (PLAN_ROOF_STYLES): one continuous plan mapping right out to the
-                # edge. The rim band a top face near the edge would otherwise take (the `near_edge` branch) met the
-                # plan at |x| ≈ 0.58 of the half width — a face-centre test on a smooth roof, so the seam was a
-                # sawtooth of light and dark triangles across the Medicar's bonnet and roof (user, turn 538:
-                # "lakierowanie jest popsute, zawiera jakieś rąby i trójkąty").
+                # edge. The rim band a top face near the edge would otherwise take met the plan at |x| ≈ 0.58 of the
+                # half width — a face-centre test on a smooth roof, so the seam was a sawtooth of light and dark
+                # triangles across the Medicar's bonnet and roof (user, turn 538: "lakierowanie jest popsute, zawiera
+                # jakieś rąby i trójkąty").
                 role = "plan"
-            elif near_edge:
-                role = "flank"
-            elif near_end:
-                role = end_role
             elif BODY.body_layout == "onebox":
-                # A one-box body (van, bus, APC, buggy, train) has a flat roof all the way to its ends, while the
-                # sprite's plan rows at the very ends are the end walls drawn in perspective (the bumper band,
-                # the rear window band). A top face outside the roof plate there read those rows as dark stripes
-                # across the roof — the rounded tail and nose of a van/bus (item 26b, turn 477). It wears the
-                # roof's own flat colour instead, the same as the roof beside it.
+                # A one-box body (van, bus, APC, buggy, train) has a flat roof all the way to its ends, so every
+                # top face outside the roof plate wears the roof's own flat colour instead of the sprite's end
+                # walls drawn in perspective (item 26b, turn 477) or the flank band near the widest point.
                 role = "roof"
             else:
+                # Turn 596: every other up-facing face reads the plan right out to the silhouette edge — no switch
+                # to flank/end by a per-face proximity test in the middle of a smooth surface. The switch made
+                # neighbouring triangles of a curved bonnet or shoulder sample two different regions (plan vs flank
+                # band) and showed as a sawtooth along the body; the runtime sheet cleans the outline ring out
+                # of the plan and the flank fades to the same paint, so the plan edge blends instead.
                 role = "plan"
         elif abs(nx) >= abs(nz) and abs(nx) > 0.15:
             if near_edge:

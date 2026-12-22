@@ -20606,3 +20606,24 @@ vehicle is a train or a box. Audited every model for glass at the tail (GLB vert
   0 crossing pairs, 0 duplicated triangle sets, slivers +2 each (266/147/232/732/712); `test_build_car.py` passes;
   back and back-left modelsheet views show the pane on each of the five (bus and Karma Bus tail window, tractors'
   cab wall, tow truck's cab wall).
+
+## Turn 596 — every up-facing face reads the plan: the per-face flank/end switch is gone from `bake_plan_uv`
+
+- **What was wrong:** `bake_plan_uv()` in `tools/models/blender/build_car.py` picked an up-facing face's UV role by a
+  per-face proximity test: a flat-roof top face with `near_edge` took `role = "flank"`, one with `near_end` took
+  `end_role`. On a smooth curved bonnet, shoulder or upper flank the face centres straddle that threshold, so
+  neighbouring triangles of one surface sampled the top-down plan on one side and the 1D flank band / end art on the
+  other — a light/dark sawtooth along the body (the same class of seam as turn 538 on the Medicar's bonnet).
+  The switch was written when the sheet's plan edge was raw sprite outline; since turn 587 the runtime cleans that
+  outline ring out of the plan (`SpriteWithoutOutline`), turn 594 makes the flank fade to the same paint and the
+  sheet padding is edge-extruded (`SheetFullTile`), so the plan edge already blends on its own.
+- **Fix:** in the `ny > 0.7` branch of `bake_plan_uv()` the `near_edge → flank` and `near_end → end_role` elifs are
+  removed. The special cases stay (`medicar`/`police` and `onebox` → `roof`), and every other up-facing face takes
+  `role = "plan"` right out to the silhouette edge. Side faces and along-car faces keep their own tests unchanged
+  (`near_edge → flank`, `near_end → end_role`, interior → `panel`).
+- **Checked:** Romero 0, Bank Van 4, Bus 11 and Stinger 46 rebuilt before/after and captured hidden at the same
+  camera — the body pixels are unchanged (the only difference is the drifting dust/smoke quads). All 83
+  `assets/models/cars/car_*.glb` rebuilt: 78 changed, 5 byte-identical; fleet triangles unchanged at **366 835**;
+  `carcheck.py --all`: 83 cars, 0 flagged; `audit_car_models.py`: 0/83 overhangs, 0 crossings, 0 duplicate sets;
+  `test_build_car.py` passes; runtime assets copied and a hidden run loads 110 models / 420 301 triangles,
+  0 failed.

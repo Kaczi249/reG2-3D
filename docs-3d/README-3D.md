@@ -5897,6 +5897,17 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Fleet: 367 563 → 366 603 triangles; slivers 16 388; 0 crossings, 0 duplicate triangle sets, 0 overhangs,
   `carcheck --all` 83/0 flagged.
 
+### Car models: the body's top faces read the plan out to the edge (turn 596)
+
+- `bake_plan_uv()`: the up-facing (`ny > 0.7`) branch no longer switches to the flank band or the end art by a
+  per-face proximity test (`near_edge` / `near_end`) — only the Medicar/Cop Car and one-box bodies take the flat
+  `roof`, every other top face takes `plan` right out to the silhouette edge. The old switch split one smooth
+  bonnet/shoulder between the plan and the 1D flank band at the threshold and showed as a sawtooth; the runtime
+  sheet already cleans the outline ring out of the plan and fades the flank to the same paint, so the plan edge
+  blends by itself. Side and along-car faces keep their own tests.
+- Fleet 83 models rebuilt (78 changed, 5 byte-identical, triangles unchanged at 366 835), `carcheck --all`
+  83/0 flagged, 0 overhangs, `test_build_car.py` passes.
+
 ### Car models: the guessed rear window on buses, tow truck and tractor cabs (turn 595)
 
 - `build_onebox`: a flat rounded rear pane on the bus tail cap (`lerp(belt, win_top, 0.10..0.94)`, `0.82·0.92` of
