@@ -1001,3 +1001,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `Compose` (they changed from the frontend's fonts to the level's message font at the 35 % stage, when
   `LoadGameFiles` swapped the style in); the original PS1 picture and the progress bar only, verified in frontend
   and `skip_frontend` hidden runs with frame dumps; unused helpers and includes dropped.
+- 503: handoff (documents only) — the settings menu as it stands after turns 444/456/482/485/499: six OPTIONS pages
+  (GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS) with the PLAYER and WORLD (GAME), EFFECTS (GRAPHICS) and
+  KEYBINDINGS (CONTROLS) subpages, merged BLOOD and MODERN LIGHTING options, TIME OF DAY under WORLD; where the
+  pages live (port/src/menu.cpp, settings.cpp) and what is left: the new labels' port-language UI texts
+  (r2_434..r2_474 missing in *_ui.txt) and a visual pass.

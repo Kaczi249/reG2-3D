@@ -17454,3 +17454,64 @@ Both texts are gone; the screen is the original PS1 picture with the progress ba
   frames show the Load01 picture + bar and no text in either view. With the TGAs missing the original page with its
   own "loading" text still stays.
 - **Docs**: README-3D loading-screen section, PLAN-GTA2-FRONTEND-FIX P1.3 status, PLAN-3D bullet 502.
+
+## Turn 503 — handoff: the settings menu (final layout, where it lives, what is left)
+
+Documents only, no code (the WORLD move's code is in `c243b3456`, the README text with it; the STATUS/PLAN text of
+485/499 landed with the parallel sessions' turns). Written so tomorrow starts with a clean picture of the menu.
+
+**Final OPTIONS layout (code: t482, t485/t499; docs: turns 482/485):**
+
+- **OPTIONS list** (`kOptionPages` in `port/src/menu.cpp`): GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS — six
+  top-level pages; everything else is a subpage opened by a row at the bottom of its parent (`SettingsPage(...,
+  kLink1, kLink2)`); Back in a subpage returns to the parent in both menus (`ParentPage`, `Back`).
+  - **GAME** (`kGameSettings`): LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; SAVES (AUTOSAVE, SAVE
+    ANYWHERE); DIFFICULTY (RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES); rows **PLAYER** and **WORLD**.
+    - **PLAYER** (`kPlayerSettings`, GAME): PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION); BLOOD AND
+      GORE (BLOOD = OFF / ORIGINAL / FULL, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS).
+    - **WORLD** (`kWorldSettings`, GAME): TIME (TIME OF DAY [kLighting], CYCLE LENGTH, START TIME, CLOCK); WEATHER
+      (WEATHER, WEATHER MODE, FOG STRENGTH).
+  - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; LIGHTING (MODERN LIGHTING [kShaders3D], SHADOWS, CAR
+    HEADLIGHTS, LIGHT EFFECTS); IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); row **EFFECTS**.
+    - **EFFECTS** (`kEffectsSettings`, GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; EXPLOSIONS
+      (SCORCH MARKS, DEBRIS, BLAST CLOUD).
+  - **CAMERA** (`kCameraSettings`): VIEW (3D VIEW, CHASE CAMERA); CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA); 3D
+    CAMERA (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD).
+  - **DISPLAY** (`kDisplaySettings`): SCREEN and HUD only (VIEW group moved to CAMERA, BRIGHTNESS to GRAPHICS IMAGE);
+    Android/web variants keep their own lists (TOUCH SCREEN on Android).
+  - **SOUND** (`kSoundSettings`): volumes, 3D SOUND, then the RADIO group added by t487 (RADIO DIAL, RADIO TUNING,
+    REMEMBER RADIO STATION, TURN RADIO OFF, MIXTAPE SOURCE, MIXTAPE ORDER).
+  - **CONTROLS** (`kControlsPage`, built in `Items`): CONTROLS (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE
+    CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION (+ the ANALOGUE FEEL rows from t488 and PUNCH from t492); row
+    **KEYBINDINGS**.
+    - **KEYBINDINGS** (`kKeyBindingsPage`): the 17 bindings in KEYBOARD / ALTERNATE / GAMEPAD columns, DEFAULT KEYS,
+      BACK.
+
+**Merged / renamed options (t482):** `SHADERS` → **MODERN LIGHTING** (also drives the old PIXEL LIGHTING flag:
+`port_SetRenderOptions` gets `PortOptions3D::ShaderEnabled()`; `gl_pixel_lighting` left unused); `BLOOD` +
+`BLOOD EFFECTS` → one **BLOOD** with three levels (`BloodLevel`/`SetBloodLevel`; `blood` 0/1/2 plus
+`port_blood_effects` mirrored 1 only at FULL; legacy `blood=1` + `port_blood_effects=1` reads FULL); `kLighting` row
+shown as **TIME OF DAY** (group titles: TIME, BLOOD AND GORE etc.). PRESET table: `{kShaders3D, {0,1}}`, `{kBlood,
+{1,2}}` replace kPerPixelLighting/kBloodEffects; `Requirement`: CAR HEADLIGHTS / LIGHT EFFECTS need `kShaders3D`,
+BIGGER POOLS / LONGER BLOOD / FOOTPRINTS need BLOOD = FULL. New texts `r2_389`/`r2_390`/`r2_434`..`r2_444` (ADVANCED,
+EFFECTS, MODERN LIGHTING + help, WORLD, CAMERA, 3D CAMERA, TIME, BLOOD AND GORE, FULL, NO BLOOD, helps).
+
+**Layout budget** (measured): a pause options page fits above the tab grid (y 378) at 12 px min step when it has
+~13 rows + 2-3 group titles (GAME 13 rows + 3 groups at 13 px, WORLD 7 rows + 2 groups, GRAPHICS 10 rows + 2
+groups, EFFECTS 5 rows + 1 group); a page holds at most two subpage links (`SettingsPage` link1/link2).
+
+**Verified (hidden runs):** frontend `GTA2_INPUT` + `GTA2GL_CAPTURE` and the pause through the API: all six pages
+and four subpages draw without overlapping the tabs/hints; Back from every subpage goes to its parent; BLOOD cycles
+FULL → ORIGINAL → OFF with the gore rows greyed below FULL; PRESET CLASSIC ↔ ENHANCED flips MODERN LIGHTING, the
+two light rows and BLOOD, writing `port_3d_shaders`, `blood`, `port_blood_effects`; toggling MODERN LIGHTING alone
+shows PRESET = CUSTOM. (`upstream_report.py --check` clean.)
+
+**Open for tomorrow (nothing blocking the menu):**
+1. **Port-language UI texts** — `port/resources/translations/<code>_ui.txt` (pl, ru, uk, pt_BR, pt_PT, nl, tr) have
+   no entries for the new labels: `r2_434`..`r2_444` (menu regroup), `r2_445`..`r2_461` (radio, t487), `r2_462`..`r2_474`
+   (analogue feel, punch). In those languages the rows fall back to English; adding blocks `[r2_434] …` to each
+   `*_ui.txt` (built by `port/tools/ui_translations.py`, `check` validates arguments) closes it.
+2. **Playtest in the real frontend** on Windows (the Linux hidden captures cover the layout; a visual pass for font
+   widths in the other languages fits with item 1).
+3. Nothing else outstanding on the settings menu; the next feature work listed for the next session is in
+   `PLAN-GTA2-RECOMPILED.md` §0 (P2.3 remainder, P2.4, P2.6, P3.1, P3.2) and the model/top-down handoffs above.
