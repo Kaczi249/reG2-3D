@@ -1448,13 +1448,20 @@ void Ped::SpawnDriverRunAway(Car* pCar, Ped* pCarThief)
                 // Its draw is the car's (port/src/rand/owner.hpp): a shot that hits the car on one end only, often an
                 // unkeyed bullet, then leaves the game's stream alone
                 PortRand::Scope owner(pCar);
-#endif
-                Ped* pPed = gPedManager->SpawnRunAwayGuy();
-#if defined(GTA2_PORT)
+                // Port: only the traffic's dummy driver is replaced by a runaway. A real one (he took his stolen car back)
+                // runs himself: he was replaced too and sat on in the car, seen by no one
+                Ped* pPed = pCar->mDriver;
+                if (pPed->get_occupation() == ped_ocupation_enum::dummy_driver_4)
+                {
+                    pPed = gPedManager->SpawnRunAwayGuy();
+                }
                 if (!pPed)
                 {
                     return; // a full ped pool: the car keeps its dummy driver
                 }
+                pPed->SetPedType(ped_type::dummy_with_occupation_6);
+#else
+                Ped* pPed = gPedManager->SpawnRunAwayGuy();
 #endif
                 pPed->set_occupation(ped_ocupation_enum::scared_driver_50);
                 pCar->mDriver = pPed;
