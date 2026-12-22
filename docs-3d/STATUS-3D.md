@@ -19983,3 +19983,69 @@ All 83 models rebuilt:
   the Cop Car +32, the Schmidt −38, the Big Bug −80);
 - `test_build_car.py`: all checks passed; modelsheet before/after checked on the Wellard, Big Bug, Schmidt and Cop
   Car (wings, canopy panes and the spear look unchanged).
+
+## Turn 577 — the model builders fixed from the review: scaled rig, leaner ped, fitted weapon grips, A-frame barrier, lighter props and a single-variant ped sheet
+
+The user's review of the remaining Blender builders (`build_ped.py`, `build_weapon.py`, `build_props.py`,
+`build_phone.py`, `build_tree.py`, `build_traffic_light.py`) was applied and every model rebuilt.
+
+- **build_ped.py.**
+  - **Rig follows `height_scale`.** `eb.head = to_blender(p(name))` (was raw `rest[name]`), so bones of the 0.97 and
+    1.03 builds sit where the scaled mesh bends (verified in the GLBs: Hand.R's ForeArm offset 0.0550 → 0.0534 / 0.0566,
+    Calf.L 0.0895 → 0.0868 / 0.0922). The collar points, placket, buttons and vest webbing heights (`0.3000`, the
+    placket list, the button rows, `wy` 0.242/0.258/0.274) are now `× height_scale` instead of absolute metres.
+  - **Rig/normal fixes.** `hair_tuft()` computes its outward vector in game space from the ring points before
+    `to_blender()` (both loops); the mohawk spikes no longer flip at random. `trouser_shell`'s `bone_of()` keeps the
+    four largest bones and renormalises when the crotch seam mixed spine + both legs (six bones, glTF JOINTS_0 has
+    four). Pupils have their own `ped_pupil` slot (dark, independent of the hair colour) instead of `ped_hair`.
+  - **Topology / budget.** Arms and sleeves are one loft shoulder-to-wrist and legs one loft hip-to-ankle (no unwelded
+    elbow/knee ring; the 0.5 mm knee gap is gone). The cranium above the hairline is one shared `ped_skin` shell
+    (`build_cranium()`, 14 sides) and each `ped_skin_f0..2` is only the lower face (`rings + [CRANIUM[0]]`, open top,
+    14 sides): `ped_skin_f` 912 → 394 tris each. Hair caps use 14 sides × 5 rows (was 24–30 × 6–7), comb/rip counts
+    scaled to the sampling; the afro's fourteen spheres became one jittered `hair_blob()` dome and was then shrunk
+    (centre `h0+0.0335`, radius 0.0315, `k_top` 1.210 → 1.160) after the user's note that it stuck out of the cap in
+    the all-variant preview. Shoes are one smooth 3-section loft (heel–instep–toe, 6 sides, Foot/Toe weights) per foot
+    instead of two crossing boxes.
+  - **Measured.** 17 418 → **13 796** tris per ped (3 × 41 388, −3 622 per body, −20.8 %): `ped_hair_0` 410 → 198,
+    `ped_hair_4` 1020 → 246, `ped_hair_8` 776 → 564, `ped_hair` 184 → 120, `ped_skin` 3600 → 3838 (absorbs the shared
+    cranium), shoes +24 per model from the rounded loft. Faces 9726 → 7732; 46 primitives/materials (the new
+    `ped_pupil`).
+- **modelsheet.py ped preview.** A ped sheet drew every hair style, beard, face shape and garment layer on top of each
+  other (the afro sticking out of the cap the user flagged). `modelsheet` now filters the ped's variant materials the
+  way the renderer does (`ped_variant_visible` / `filter_ped`: one hair, one beard, one face, outfit bits) with
+  `--ped-hair` (0..8), `--ped-beard` (0..3), `--ped-face` (0..2), `--ped-outfit` (bitfield) and
+  `--all-ped-variants` for the old union; the default look is hair 0, beard 0, face 0, long sleeves, low shoes
+  (7 446 tris, 17 materials shown).
+- **build_weapon.py.**
+  - **In the fist.** `wpn_4` (molotov) and `wpn_5` (grenade) bodies were 17.6–19.6 mm across on `HZ = 0`, through the
+    thumb and the back of the hand; both are now 13 mm across with their axis at design z +0.004, inside the palm's
+    channel. `wpn_7` baton axis moved to `HZ + 0.0055`. `wpn_8` whole model shifted +0.021 design z and `GRIP8`
+    −0.006 in y (grip neck sits in the channel). `wpn_6` receiver/barrel moved −0.004 z, `WRIST6` thicker at the butt,
+    the pump thickened downward (+z): SUPPORT gap 4.34 → **1.95 mm**. Also wpn_1 0.72 → 0.29, wpn_9 1.30 → 0.29,
+    wpn_8 0.72 → 0.06.
+  - **Geometry / Z-fighting.** `profile_x` clamps its inset to 30 % of `_outline_min_thickness` (the grenade spoon's
+    0.8 mm edge) and ear-clips its caps (`bmesh.ops.triangulate`); the grenade spoon no longer inverts. Open rings
+    (launcher collars, shocker emitter rings, molotov label, baton rings) are capped solids; the launcher main tube
+    ends under its collars and gained a dark rear bore disc. Launcher collars +54 tris, shocker +48, molotov +16,
+    baton +24.
+  - **Readability.** `wpn_blued` (0.062,0.066,0.078 → 0.11,0.12,0.145) and `wpn_metal` (0.185.. → 0.32,0.34,0.37);
+    widths ×1.35–1.45 (posed: pistol 5.9 → 8.5 mm, SMG/shotgun/silenced 6.9–7.2 → 10.1–10.7 mm, flamethrower →
+    12.4 mm, shocker bands wider); ejection ports and cocking knobs brightened to METAL. 4724 tris total (was 4582),
+    max 674 (wpn_8), all under the 700 budget, every slot used.
+- **build_props.py.** RoadBlock legs are slanted A-frames (`add_slanted_leg`) meeting the striped bar at z ±0.032
+  with one ground-bonding foot each side (the old upright posts hung 27 mm clear of the bar); CrusherRam sill inset
+  4 mm from the plinth/rail planes (no Z-fighting); `export()` appends only the materials used; dead `add_cyl()`
+  removed. obj_21 168 → 144 tris, 3 materials.
+- **build_phone.py.** 14 → **6** materials (`booth_frame`, `booth_dark`, `booth_steel`, `booth_cream`,
+  `booth_handset`, `booth_display`; the frame/handset names the sprite colour slots key on stay), nine letter boxes →
+  one ink band, 12 key boxes → one key plaque, five ink lines dropped, the 30-ring helix cord → a 5-point arc tube;
+  `helix_final()` removed. 1876 → **1276** tris (−32 %), same footprint.
+- **build_tree.py.** `double_card` puts the back face `CARD_EPS` (1.5 mm) behind the front (no coplanar z-fighting);
+  `palm_frond` reuses its front vertices across segments (smooth shading works) and offsets its back sheet; bushes
+  are card-only (the six solid `blob` clumps that read as green stones are gone, 9 cards per clump): bush_0 449 →
+  281, bush_1 466 → 298 tris; trees unchanged (1181 / 1852 / 886).
+- **build_traffic_light.py.** Unused `traffic_steel` dropped from obj_170; lenses 10 segments and no hidden back
+  caps; obj_255's coplanar discs lose both hidden backs: obj_170 276 → **180** tris, obj_255 120 → **56** tris.
+- **Checked.** All rebuilt models load in `modelsheet` (`ped_000/158/316`, 11 weapons, 7 objects, 5 vegetation),
+  `weapon_sheet.py` contact sheet renders every weapon, `pedpose.py` renders walk/aim strips with weapons 0/4/5/6/7/8,
+  `build_weapon.py`'s SUPPORT check passes (<8 mm).

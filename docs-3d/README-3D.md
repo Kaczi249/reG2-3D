@@ -734,6 +734,17 @@ the fore grip's neck (col 31, row 24); the **trigger guard** cols 48..56, rows 1
 `wpn_flame` slot are gone. 674 triangles (budget 700), 6 materials all used, 36.4 × 21.7 × 5.5 cm at life size
 (was 39.1 × 18.8 × 5.7), silhouette within 1–2 mm of the icon per column except the carried-down grips.
 
+**Turn 577: grips fitted to the palm channel, thicker and brighter slides, watertight rings.** The ped's fist is a
+grip channel `|x| 0.0578..0.0646`, `y 0.1549..0.1690`, `z −0.0030..+0.0125` (rest space). `wpn_4`/`wpn_5` bodies are
+13 mm across on design `z +0.004` (were 17.6–19.6 mm on `HZ = 0`, through thumb and back of hand); `wpn_7` axis is
+`HZ + 0.0055`; `wpn_8` is shifted +0.021 design z with `GRIP8` −0.006 y; `wpn_6` receiver/barrel −0.004 z with a
+thicker `WRIST6` butt and pump (+z) → SUPPORT gap 4.34 → 1.95 mm. Slide/receiver widths ×1.35–1.45 in posed mm
+(pistol 8.5, SMG / shotgun / silenced 10.1–10.7, flamethrower 12.4); `wpn_blued` 0.11/0.12/0.145, `wpn_metal`
+0.32/0.34/0.37 and METAL ejection ports/knobs for contrast under the top-down camera. `profile_x` clamps the inset to
+30 % of `_outline_min_thickness` and ear-clips its caps; launcher collars, shocker rings, molotov label and baton
+rings are capped solids; the launcher has a dark rear bore disc and its main tube ends under the collars. 4724 tris
+total, max 674 (wpn_8).
+
 ### Cars: sprite from game memory projected onto the model in the renderer
 
 Car models in `.glb` **contain no UVs or sprite layout at all** (`TEXCOORD_0` is just `-1`s, i.e. "no sheet"):
@@ -1702,7 +1713,12 @@ sprite's 4-px bars (0.030): at two cells up the old discs read as bare dots. `ob
 of the housing (as the game places it) and the hook shifts it in `x` to the lens the sprite offset names (0 red,
 1 green, 2 amber); its two discs are 0.86 R and 1.02 R (the latter slightly larger than the bezel, so the lit
 lamp reads from across the street). The colour comes from the most saturated pixel of the texture
-(`ReadTrafficLampLook`).
+(`ReadTrafficLampLook`). Turn 577: unused `traffic_steel` dropped, lenses 10 segments with no hidden back caps —
+obj_170 180 tris (was 276), obj_255 56 tris (was 120).
+
+**Turn 577 props:** the RoadBlock legs are slanted A-frames (`add_slanted_leg`) that meet the striped bar at
+z ±0.032 with a ground foot each side (obj_21 144 tris); the CrusherRam sill is inset 4 mm from the plinth/rail
+planes (no z-fighting); `export()` writes only the materials a prop uses and the unused `add_cyl()` is gone.
 
 Reference script: `tools/models/blender/build_phone.py` — an **open** alcove booth, **1104 tri**, 9 materials
 (`booth_frame`, `booth_dark`, `booth_steel`, `booth_sign`, `booth_handset`, `booth_label`, `booth_ink`,
@@ -1739,6 +1755,10 @@ is a cream plate in a dark bezel with ink blocks, the side caps have corner bolt
 (`Source/3D/frame3d.cpp`) now samples the handset colour from the receiver's grip column (`kHandsetGrip`,
 0.88..0.89 x 0.40..0.60 of the sprite box) instead of the whole box, so the red and yellow gang remaps keep the
 art's beige idle handset and orange ringing handset instead of taking the frame colour.
+**Turn 577:** the booth is six materials (`booth_frame`, `booth_dark`, `booth_steel`, `booth_cream`,
+`booth_handset`, `booth_display` — the `frame` and `handset` names the sprite colour slots key on stay), with one ink
+band for the lettering, one key plaque, no ink-text boxes and a 5-point cord arc instead of the 30-ring helix: 1276
+tris (was 1876), same footprint.
 
 ## Running and testing without a window
 
@@ -3950,6 +3970,10 @@ Measured: 79 cars with Blender, top-view silhouette IoU **min 0.871, average 0.9
   the left-right axis that `JointAnim` expects. `modelsheet`: 2116 tri (was 2156, 40 degenerate
   triangles removed at the shoulder sphere poles), 0 degenerate, size identical, 6 materials (including `ped_eye`
   0.84/0.84/0.80), skin 22 joints + `JOINTS_0`/`WEIGHTS_0` in 6 primitives. The same look and gait in the game.
+- **Turn 577:** `double_card()` offsets the back sheet 1.5 mm (`CARD_EPS`) behind the front so two-sided cards do
+  not z-fight; `palm_frond` shares its front vertices across segments (smooth shading) and offsets the back sheet;
+  bushes use leaf cards only (9 per clump, the solid blobs that read as stones are gone): bush_0 281 tris (was 449),
+  bush_1 298 (was 466); trees unchanged (1181 / 1852 / 886).
 - `tools/models/blender/build_tree.py` — `tree_0` (deciduous), `tree_1` (coniferous), `tree_2` (palm), `bush_0`, `bush_1`;
   the trees unchanged (0 degenerate, 0 inconsistent edges). **Bushes (turn 163)** rewritten: `bush_0`
   (sprite `bush_11`) is a low bush ~0.34×0.30 cell with visible stumps and 6 clumps of leaves, `bush_1`
@@ -4000,6 +4024,17 @@ the player is 0 by default, `REG2_3D_PLAYERFACE=<0..2>`). Skin and lip colour co
 5 of 8 peds have no beard, `REG2_3D_PLAYERBEARD=<0..3>` for the player). The colour is that ped's hair
 (`ped_beard` in `models3d_draw.cpp` = slot `ped_hair` × 0,92).
 
+**Ped builder fixes (turn 577).** `build_ped.py` builds the rig from `p(name)` so the bones scale with `height_scale`
+(0.97 / 1.03 builds), scales the collar points / placket / buttons / vest webbing heights the same way, computes
+`hair_tuft()` normals in game space (mohawk spikes), caps `trouser_shell`'s crotch weights at four bones, paints the
+pupils with their own dark `ped_pupil` material, shares one 14-sided cranium shell in `ped_skin` above the hairline
+(each `ped_skin_f0..2` is only the lower face), uses 14-sided × 5-row hair caps, one jittered `hair_blob` dome for
+the afro (shrunk: centre `h0+0.0335`, radius 0.0315, cap `k_top` 1.160), one loft per limb shoulder-to-wrist /
+hip-to-ankle and a 3-section 6-sided shoe loft. A ped is **13 796** tris (was 17 418), 46 primitives with the new
+`ped_pupil` slot. `modelsheet.py` now filters ped variants the way the renderer does (default hair 0, beard 0,
+face 0, plain long sleeves/low shoes): `--ped-hair 0..8`, `--ped-beard 0..3`, `--ped-face 0..2`,
+`--ped-outfit <bitfield>`, `--all-ped-variants` (the old union of all styles).
+
 ### Model viewer and analysis (`tools/models/modelsheet.py`)
 
 Models are viewed **outside the game**: a numpy rasteriser draws 12 views (8 rotations + top/bottom/front/side) into a sheet,
@@ -4033,6 +4068,10 @@ Two switches for evaluating cars without the game:
   leaf).
 - `--hide <nazwa,...>` — leaves in the views only materials without the given name fragments (a ped has 9 hairstyles
   `ped_hair_0..8`, so `--hide ped_hair_1,ped_hair_2,...` shows one).
+- **Ped variants (turn 577):** a ped sheet filters like the renderer — one hair, one beard, one face, outfit bits:
+  `--ped-hair 0..8` (default 0), `--ped-beard 0..3` (0), `--ped-face 0..2` (0), `--ped-outfit <bits>` (0: long
+  sleeves, low shoes; 1 short sleeves, 2 bare arms, 4 vest, 8 gloves, 16 duty belt, 32 boots, 64 cargo pants,
+  128 helmet) and `--all-ped-variants` for the union of every style the old preview drew.
 
 The silhouette for comparison (`sprite_art`): bbox by alpha **≥ 128** — the game treats < 0x80 as transparent (`SpritePixel`),
 and the sprite has its own soft shadow around the car (alpha 2..54, RGB 0). The same threshold is in `tools/atlas/atlas.py art_box`, from which

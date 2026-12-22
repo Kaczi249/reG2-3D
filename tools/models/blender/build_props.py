@@ -94,23 +94,15 @@ def add_box(x0, x1, y0, y1, z0, z1, material):
         f.smooth = False
 
 
-def add_cyl(cx, cz, radius, y0, y1, sides, material, along="y"):
-    """A round column: the axis along y (a post) or along z (a roller between two x positions)."""
-    ring0 = []
-    ring1 = []
-    for i in range(sides):
-        a = 2.0 * math.pi * i / sides
-        u = cx + radius * math.cos(a)
-        w = cz + radius * math.sin(a)
-        ring0.append(bm.verts.new(to_blender((u, y0, w))))
-        ring1.append(bm.verts.new(to_blender((u, y1, w))))
-    for i in range(sides):
-        j = (i + 1) % sides
-        f = bm.faces.new([ring0[i], ring0[j], ring1[j], ring1[i]])
-        f.material_index = material
-        f.smooth = True
-    for ring, flip in ((ring0, True), (ring1, False)):
-        f = bm.faces.new(list(reversed(ring)) if flip else ring)
+def add_slanted_leg(x0, x1, y_bot, y_top, z_bot0, z_bot1, z_top0, z_top1, material):
+    """A slanted A-frame leg: the base on the ground at z_bot0..z_bot1, the top under the beam at z_top0..z_top1."""
+    corners = [
+        (x0, y_bot, z_bot0), (x1, y_bot, z_bot0), (x1, y_top, z_top0), (x0, y_top, z_top0),
+        (x0, y_bot, z_bot1), (x1, y_bot, z_bot1), (x1, y_top, z_top1), (x0, y_top, z_top1),
+    ]
+    v = [bm.verts.new(to_blender(c)) for c in corners]
+    for idx in ((1, 2, 6, 5), (0, 4, 7, 3), (3, 7, 6, 2), (0, 1, 5, 4), (4, 5, 6, 7), (0, 3, 2, 1)):
+        f = bm.faces.new([v[i] for i in idx])
         f.material_index = material
         f.smooth = False
 
@@ -119,7 +111,14 @@ def export(name, path):
     me = bpy.data.meshes.new(name)
     bm.to_mesh(me)
     bm.free()
-    for mat_name in MATERIALS:
+    # Only the materials this model actually uses: the four props share the palette but Bollard and RoadBlock use
+    # three each, and appending all ten gave every file seven empty material slots.
+    used = sorted({p.material_index for p in me.polygons})
+    remap = {old: new for new, old in enumerate(used)}
+    bm_used = [MATERIALS[i] for i in used]
+    for poly in me.polygons:
+        poly.material_index = remap[poly.material_index]
+    for mat_name in bm_used:
         me.materials.append(bpy.data.materials[mat_name])
     ob = bpy.data.objects.new(name, me)
     scene.collection.objects.link(ob)
@@ -146,7 +145,9 @@ add_box(-0.230, 0.230, 0.090, 0.400, -0.330, 0.330, DARK)          # the ram's c
 add_box(-0.100, 0.100, 0.170, 0.330, 0.330, 0.420, STEEL)          # piston rod out of the back
 add_box(-0.330, 0.330, 0.090, 0.420, 0.120, 0.437, DARK)           # rear housing
 add_box(-0.330, 0.330, 0.420, 0.470, 0.120, 0.360, DARK)           # rear housing lip
-add_box(-0.400, 0.400, 0.090, 0.150, -0.437, 0.437, DARK)          # sill along the flanks
+# The sill sat on the rails' and plinth's own planes (x +-0.400, y 0.090, z +-0.437) and z-fought them; it is
+# inset 4 mm on every side and still reads as the dark step under the ram.
+add_box(-0.396, 0.396, 0.092, 0.148, -0.433, 0.433, DARK)          # sill along the flanks
 for sx in (-0.36, -0.24, 0.24, 0.36):                              # bolt heads on the rails
     for sz in (-0.36, -0.14):
         add_box(sx - 0.022, sx + 0.022, 0.500, 0.512, sz - 0.022, sz + 0.022, STEEL)
@@ -178,11 +179,12 @@ for i in range(5):                                                  # the stripe
     x0 = -0.250 + i * SEG
     add_box(x0, x0 + SEG, 0.190, 0.300, -0.028, 0.028, RED if i % 2 == 0 else WHITE)
 add_box(-0.230, 0.230, 0.095, 0.140, -0.020, 0.020, WHITE)          # the thinner lower rail
-for sx in (-0.190, 0.190):                                          # the legs: an A-frame either end
-    add_box(sx - 0.022, sx + 0.022, 0.000, 0.330, -0.100, -0.055, WHITE)
-    add_box(sx - 0.022, sx + 0.022, 0.000, 0.330, 0.055, 0.100, WHITE)
-    add_box(sx - 0.030, sx + 0.030, 0.000, 0.040, -0.130, -0.030, GREY)
-    add_box(sx - 0.030, sx + 0.030, 0.000, 0.040, 0.030, 0.130, GREY)
+for sx in (-0.190, 0.190):                                          # the legs: a slanted A-frame either end
+    # Two upright posts 27 mm clear of the beam on each side left the striped bar floating in the air; each leg
+    # now leans in from the foot and meets the beam at z +-0.032.
+    add_slanted_leg(sx - 0.022, sx + 0.022, 0.000, 0.315, -0.110, -0.070, -0.032, -0.002, WHITE)
+    add_slanted_leg(sx - 0.022, sx + 0.022, 0.000, 0.315, 0.070, 0.110, 0.002, 0.032, WHITE)
+    add_box(sx - 0.030, sx + 0.030, 0.000, 0.035, -0.130, 0.130, GREY)  # the foot binding both legs at the ground
 export("RoadBlock", os.path.join(OUT, "obj_21.glb"))
 
 # ---- obj_2: the low concrete wall block at the foot of the stairs (0.5625 x 0.1875 footprint, 0.30 tall) -------

@@ -90,8 +90,9 @@ def add_box(bm, x0, x1, y0, y1, z0, z1, material):
         f.smooth = False
 
 
-def add_disc(bm, cx, cy, z_front, z_back, radius, material, segments=16):
-    """A closed cylinder along z facing -z (a lens): front cap at z_front (the smaller z), back cap at z_back."""
+def add_disc(bm, cx, cy, z_front, z_back, radius, material, segments=8, cap_back=True):
+    """A lens along z facing -z: front cap at z_front (the smaller z), back cap at z_back when `cap_back` is set
+    (the back of a lens is buried in the housing, so its cap is hidden geometry)."""
     front = []
     back = []
     for i in range(segments):
@@ -105,9 +106,10 @@ def add_disc(bm, cx, cy, z_front, z_back, radius, material, segments=16):
     f = bm.faces.new(list(reversed(front)))
     f.material_index = material
     f.smooth = False
-    f = bm.faces.new(back)
-    f.material_index = material
-    f.smooth = False
+    if cap_back:
+        f = bm.faces.new(back)
+        f.material_index = material
+        f.smooth = False
     for i in range(segments):
         j = (i + 1) % segments
         f = bm.faces.new((front[i], front[j], back[j], back[i]))
@@ -148,10 +150,10 @@ def finish(me, names, name, out_glb):
 # ---- obj_170: the hull (post + bracket + housing with the three unlit lenses) ------------------------------------
 bpy.ops.wm.read_factory_settings(use_empty=True)
 bpy.context.scene.unit_settings.system = 'METRIC'
-names = ["traffic_body", "traffic_panel", "traffic_dark", "traffic_steel", "traffic_steel_dark",
+names = ["traffic_body", "traffic_panel", "traffic_dark", "traffic_steel_dark",
          "traffic_lens_red", "traffic_lens_amber", "traffic_lens_green"]
 make_materials(names)
-BODY, PANEL, DARK, STEEL, STEEL_DARK, LENS_RED, LENS_AMBER, LENS_GREEN = range(8)
+BODY, PANEL, DARK, STEEL_DARK, LENS_RED, LENS_AMBER, LENS_GREEN = range(7)
 
 bm = bmesh.new()
 # Cabinet: the 0.34 x 0.31 head, 0.14 deep, standing on the lens band.
@@ -172,7 +174,7 @@ add_box(bm, -0.070, 0.070, 0.105, 0.265, 0.070, 0.090, STEEL_DARK)
 # Three unlit lenses, a touch proud of the dark band.
 for name, x in (("red", LENS_X["red"]), ("amber", LENS_X["amber"]), ("green", LENS_X["green"])):
     add_disc(bm, x, LENS_Y, -0.088, -0.070, LENS_R,
-             {"red": LENS_RED, "amber": LENS_AMBER, "green": LENS_GREEN}[name])
+             {"red": LENS_RED, "amber": LENS_AMBER, "green": LENS_GREEN}[name], segments=10, cap_back=False)
 
 me = bpy.data.meshes.new("TrafficLightHull")
 bm.to_mesh(me)
@@ -186,8 +188,10 @@ make_materials(["traffic_lamp"])
 bm = bmesh.new()
 # The lit disc sits in front of the housing's lens and is a little larger than it (1.02 R against the bezel's 1.0),
 # with a wider rim behind it, so the lamp reads as a lit signal from across the street instead of a point.
-add_disc(bm, 0.0, LENS_Y, -0.016, -0.002, LENS_R * 0.86, 0)
-add_disc(bm, 0.0, LENS_Y, -0.002, 0.004, LENS_R * 1.02, 0)
+# The lit disc's back cap lay coplanar with the rim disc's front cap at z -0.002: both backs are left out (hidden
+# in the housing) and the 16-segment discs are 10-sided.
+add_disc(bm, 0.0, LENS_Y, -0.016, -0.002, LENS_R * 0.86, 0, segments=10, cap_back=False)
+add_disc(bm, 0.0, LENS_Y, -0.002, 0.004, LENS_R * 1.02, 0, segments=10, cap_back=False)
 me = bpy.data.meshes.new("TrafficLightLamp")
 bm.to_mesh(me)
 bm.free()

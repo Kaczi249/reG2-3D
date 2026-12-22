@@ -78,8 +78,8 @@ def posed(p):
 SUPPORT_POSED = posed(SUPPORT)
 
 BASE_COLOUR = {
-    "wpn_metal": (0.185, 0.192, 0.206),      # bright steel: barrels, bolts, levers
-    "wpn_blued": (0.062, 0.066, 0.078),      # blued steel: slides, receivers
+    "wpn_metal": (0.320, 0.340, 0.370),      # bright steel: barrels, bolts, levers
+    "wpn_blued": (0.110, 0.120, 0.145),      # blued steel: slides, receivers (bright enough to read under the GTA2 camera)
     "wpn_dark": (0.026, 0.027, 0.030),       # black polymer, sights, bores
     "wpn_grip": (0.055, 0.048, 0.040),       # the dark checkered grip
     "wpn_wood": (0.255, 0.155, 0.070),       # wooden stock and pump handle
@@ -299,6 +299,39 @@ def _outline_offset(profile, d):
     return out
 
 
+def _outline_min_thickness(pts):
+    """The thinnest local width of a simple CCW polygon in the (y, z) plane: for each edge midpoint a ray along the
+    inward normal to the nearest other edge. `profile_x` clamps its inset to 30 % of this, so a thin strap (the
+    grenade's spoon, 0.8 mm at the hinge) cannot have its outline turned inside out by a 1 mm inward offset."""
+    n = len(pts)
+    best = float("inf")
+    for i in range(n):
+        y0, z0 = pts[i]
+        y1, z1 = pts[(i + 1) % n]
+        dy, dz = y1 - y0, z1 - z0
+        length = math.hypot(dy, dz)
+        if length < 1e-9:
+            continue
+        my, mz = (y0 + y1) * 0.5, (z0 + z1) * 0.5
+        best = min(best, length)  # a short edge is itself a thin place (the spoon's 0.8 mm tip)
+        ny, nz = -dz / length, dy / length
+        for j in range(n):
+            if j == i or j == (i + 1) % n:
+                continue
+            ay, az = pts[j]
+            by, bz = pts[(j + 1) % n]
+            ey, ez = by - ay, bz - az
+            det = ny * (-ez) - (-ey) * nz
+            if abs(det) < 1e-12:
+                continue
+            qy, qz = ay - my, az - mz
+            t = (qy * (-ez) - (-ey) * qz) / det
+            u = (ny * qz - nz * qy) / det
+            if t > 1e-9 and -1e-9 <= u <= 1.0 + 1e-9:
+                best = min(best, t)
+    return best
+
+
 @part("profile")
 def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, panel=None, panel_scale=0.80,
               panel_out=0.00035, x=HX, smooth=False):
@@ -320,6 +353,9 @@ def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, pa
     def ring(outline, xk):
         return [bm.verts.new(to_blender((xk, y, z))) for (y, z) in outline]
 
+    min_thick = _outline_min_thickness(pts)
+    if min_thick < 1e8:
+        inset = min(inset, 0.30 * min_thick)
     shrunk = _outline_offset(pts, inset)
     rings = [ring(shrunk, x - half_x), ring(pts, x - half_x + chamfer), ring(pts, x + half_x - chamfer),
              ring(shrunk, x + half_x)]
@@ -338,16 +374,23 @@ def profile_x(profile, material, half_x=0.0045, chamfer=0.0012, inset=0.0012, pa
             j = (i + 1) % len(pts)
             oy, oz = outwards[i]
             add_face([a[i], a[j], b[j], b[i]], material, Vector((band_x[k], oy, oz)), smooth)
-    add_face(list(reversed(rings[0])), material, Vector((-1.0, 0.0, 0.0)), False)
-    add_face(list(rings[-1]), material, Vector((1.0, 0.0, 0.0)), False)
+    caps = [add_face(list(reversed(rings[0])), material, Vector((-1.0, 0.0, 0.0)), False),
+            add_face(list(rings[-1]), material, Vector((1.0, 0.0, 0.0)), False)]
     if panel is not None:
         ys = [q[0] for q in pts]
         zs = [q[1] for q in pts]
         half_span = 0.5 * min(max(ys) - min(ys), max(zs) - min(zs))
-        plate = _outline_offset(pts, inset + (1.0 - panel_scale) * half_span)
+        plate_inset = inset + (1.0 - panel_scale) * half_span
+        if min_thick < 1e8:
+            plate_inset = min(plate_inset, 0.45 * min_thick)
+        plate = _outline_offset(pts, plate_inset)
         for sx in (-1.0, 1.0):
             verts = ring(plate, x + sx * (half_x + panel_out))
-            add_face(verts if sx > 0.0 else list(reversed(verts)), panel, Vector((sx, 0.0, 0.0)), False)
+            caps.append(add_face(verts if sx > 0.0 else list(reversed(verts)), panel, Vector((sx, 0.0, 0.0)), False))
+    # The end caps are concave N-gons on the spoon, the fore grip and the frame: ear-clip them here so the software
+    # rasterisers and the export cannot triangulate them with a wrong fan (the blender triangulates on export either
+    # way, the triangle count does not change).
+    bmesh.ops.triangulate(bm, faces=caps, quad_method='BEAUTY', ngon_method='EAR_CLIP')
 
 
 @part("guard")
@@ -527,7 +570,7 @@ M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
 # the headline numbers of this gun: the muzzle (its y), the width across the slide, whether it is a two-handed
 # gun (its left hand's SUPPORT gap is checked in finish())
-DIM0 = dict(muzzle=HY - 0.0501, width=0.0082, support=None)
+DIM0 = dict(muzzle=HY - 0.0501, width=0.0118, support=None)
 # The grip's side silhouette read off the icon: it leans back, the backstrap swells at z 0.008 and the butt rounds
 # off 19 mm below the frame. The fist (z -0.008..0.008) closes round its upper third, the rest shows below it.
 GRIP0 = [(HY - 0.0142, -0.0034), (HY + 0.0030, -0.0034), (HY + 0.0076, 0.0080), (HY + 0.0064, 0.0160),
@@ -543,7 +586,7 @@ FRAME0 = [(HY - 0.0380, -0.0092), (HY + 0.0110, -0.0092), (HY + 0.0110, -0.0032)
 # bottom front corner cut back as the nose bevel.
 SLIDE0 = [(HY - 0.0501, -0.0240), (HY - 0.0290, -0.0240), (HY - 0.0290, -0.0255), (HY + 0.0089, -0.0255),
           (HY + 0.0089, -0.0089), (HY - 0.0472, -0.0089), (HY - 0.0501, -0.0108)]
-profile_x(FRAME0, BLUED, half_x=0.0042, chamfer=0.0007, inset=0.0007)
+profile_x(FRAME0, BLUED, half_x=0.0054, chamfer=0.0007, inset=0.0007)
 profile_x(SLIDE0, BLUED, half_x=DIM0["width"] * 0.5, chamfer=0.0008, inset=0.0008)
 bore(DIM0["muzzle"], -0.0165, 0.0021, DARK)
 sights(DARK, HY + 0.0000, HY - 0.0460, -0.0255, -0.0240, rear_half=0.0030, rear_len=0.0034)
@@ -551,17 +594,17 @@ wedge(HY + 0.0089, HY + 0.0142, (HX - 0.0016, HX + 0.0016, -0.0232, -0.0178),
       (HX - 0.0012, HX + 0.0012, -0.0218, -0.0186), BLUED)                       # the hammer spur
 wedge(HY + 0.0060, HY + 0.0172, (HX - 0.0036, HX + 0.0036, -0.0096, -0.0050),
       (HX - 0.0022, HX + 0.0022, -0.0086, -0.0058), BLUED)                       # the beavertail
-plain_box(HX - 0.0026, HX + 0.0026, HY - 0.0270, HY - 0.0180, -0.0244, -0.0236, DARK)   # ejection port
+plain_box(HX - 0.0034, HX + 0.0034, HY - 0.0270, HY - 0.0180, -0.0244, -0.0236, METAL)  # ejection port (bright)
 for k in range(3):  # the serrations behind the port
-    plain_box(HX - 0.0042, HX + 0.0042, HY - 0.0100 + k * 0.0028, HY - 0.0092 + k * 0.0028, -0.0242, -0.0236, DARK)
-flank(0.0048, 0.0041, HY - 0.0244, HY - 0.0093, -0.0186, -0.0160, METAL)                 # slide stop
+    plain_box(HX - 0.0057, HX + 0.0057, HY - 0.0100 + k * 0.0028, HY - 0.0092 + k * 0.0028, -0.0242, -0.0236, DARK)
+flank(0.0066, 0.0058, HY - 0.0244, HY - 0.0093, -0.0186, -0.0160, METAL)                 # slide stop
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponPistol", os.path.join(out_dir, "wpn_0.glb"),
        dim=DIM0)
 
 # ---- wpn_1: smg (icon 086: a tall square receiver, a long forward magazine, a short barrel; 2.69 mm/px) -----------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-DIM1 = dict(muzzle=HY - 0.1132, width=0.0100, support=0.058)
+DIM1 = dict(muzzle=HY - 0.1132, width=0.0140, support=0.058)
 # the grip: a long straight handle under the receiver, 33 mm of it below the frame, leaning back to its butt
 GRIP1 = [(HY - 0.0220, -0.0060), (HY + 0.0060, -0.0060), (HY + 0.0150, 0.0120), (HY + 0.0170, 0.0240),
          (HY + 0.0100, 0.0360), (HY - 0.0030, 0.0390), (HY - 0.0104, 0.0240), (HY - 0.0170, 0.0080)]
@@ -570,24 +613,24 @@ weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0080, HY - 0.0419, HY - 0.0170, HY -
 # the receiver: 21.6 mm tall from the muzzle step back to the rear
 slab(HX - DIM1["width"] * 0.5, HX + DIM1["width"] * 0.5, HY - 0.0745, HY + 0.0161, -0.0276, -0.0060, BLUED, 0.0010)
 # the raised rear top (the icon's hump): 10.8 mm over the rear two thirds
-slab(HX - 0.0044, HX + 0.0044, HY - 0.0809, HY + 0.0161, -0.0384, -0.0276, BLUED, 0.0008)
+slab(HX - 0.0060, HX + 0.0060, HY - 0.0809, HY + 0.0161, -0.0384, -0.0276, BLUED, 0.0008)
 plain_box(HX - 0.0030, HX + 0.0030, HY - 0.0057, HY + 0.0024, -0.0411, -0.0384, DARK)      # rear sight
-flank(0.0058, 0.0044, HY - 0.0290, HY - 0.0180, -0.0360, -0.0320, METAL)                   # cocking knob
+flank(0.0078, 0.0066, HY - 0.0290, HY - 0.0180, -0.0360, -0.0320, METAL)                   # cocking knob
 # the barrel: a 13.4 mm tube out of the receiver's front, 39 mm of it showing
-tube([(HY - 0.0700, 0.0067, 0.0067, HX, -0.0222), (HY - 0.1132, 0.0067, 0.0067, HX, -0.0222)], BLUED, sides=10)
+tube([(HY - 0.0700, 0.0072, 0.0072, HX, -0.0222), (HY - 0.1132, 0.0072, 0.0072, HX, -0.0222)], BLUED, sides=10)
 # the muzzle collar: a lipped ring — it steps out 1.5 mm and tapers back into the bore face, so the front of the
 # barrel reads as a collar and not as a plain tube end
-tube([(HY - 0.1020, 0.0068, 0.0068, HX, -0.0222), (HY - 0.1032, 0.0082, 0.0082, HX, -0.0222),
-      (HY - 0.1096, 0.0082, 0.0082, HX, -0.0222), (HY - 0.1112, 0.0072, 0.0072, HX, -0.0222),
-      (HY - 0.1132, 0.0068, 0.0068, HX, -0.0222)], METAL, sides=10)
-bore(DIM1["muzzle"], -0.0222, 0.0032, DARK)
+tube([(HY - 0.1020, 0.0073, 0.0073, HX, -0.0222), (HY - 0.1032, 0.0088, 0.0088, HX, -0.0222),
+      (HY - 0.1096, 0.0088, 0.0088, HX, -0.0222), (HY - 0.1112, 0.0078, 0.0078, HX, -0.0222),
+      (HY - 0.1132, 0.0073, 0.0073, HX, -0.0222)], METAL, sides=10)
+bore(DIM1["muzzle"], -0.0222, 0.0036, DARK)
 # the magazine: the icon's long straight box in front of the trigger, and the tapered well it leaves (the front
 # wall of the well leans back 3 mm towards the bottom, so the transition from the receiver to the magazine is a
 # chamfer instead of a step)
-magazine_hanging(BLUED, DARK, -0.0060, 0.0660, HY - 0.0674, HY - 0.0486, lean=0.0020, half_x=0.0036, base=0.0032)
+magazine_hanging(BLUED, DARK, -0.0060, 0.0660, HY - 0.0674, HY - 0.0486, lean=0.0020, half_x=0.0044, base=0.0032)
 WELL1 = [(HY - 0.0760, -0.0060), (HY - 0.0430, -0.0060), (HY - 0.0460, 0.0120), (HY - 0.0725, 0.0120)]
-profile_x(WELL1, BLUED, half_x=0.0050, chamfer=0.0008, inset=0.0008)
-flank(0.0054, 0.0050, HY - 0.0300, HY - 0.0140, -0.0262, -0.0222, DARK)                    # ejection port
+profile_x(WELL1, BLUED, half_x=0.0064, chamfer=0.0008, inset=0.0008)
+flank(0.0074, 0.0068, HY - 0.0300, HY - 0.0140, -0.0262, -0.0222, METAL)                   # ejection port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSmg", os.path.join(out_dir, "wpn_1.glb"),
        dim=DIM1)
 
@@ -597,14 +640,18 @@ TANK, BLUED, METAL, DARK, GRIP = M["wpn_tank"], M["wpn_blued"], M["wpn_metal"], 
 DIM2 = dict(muzzle=HY - 0.1215, width=0.0336, support=0.058)
 TUBE_Z = -0.0270
 R = DIM2["width"] * 0.5
-tube([(DIM2["muzzle"], R, R, HX, TUBE_Z), (HY + 0.1295, R, R, HX, TUBE_Z)], TANK, sides=12, cap=(True, True))
+tube([(DIM2["muzzle"], R, R, HX, TUBE_Z), (HY + 0.1295, R, R, HX, TUBE_Z)], TANK, sides=12, cap=(False, False))
 bore(DIM2["muzzle"], TUBE_Z, R * 0.78, DARK, sides=12)
 # the collars: 2.6 mm proud of the tube at the muzzle, 8 mm long; 2 mm at the rear — the icon shows a thicker rim
 # at the mouth than along the tube
 tube([(HY - 0.1215, R + 0.0026, R + 0.0026, HX, TUBE_Z), (HY - 0.1130, R + 0.0026, R + 0.0026, HX, TUBE_Z)],
-     BLUED, sides=12, cap=(False, False))
+     BLUED, sides=12, cap=(True, True))
 tube([(HY + 0.1295, R + 0.0020, R + 0.0020, HX, TUBE_Z), (HY + 0.1230, R + 0.0020, R + 0.0020, HX, TUBE_Z)],
-     BLUED, sides=12, cap=(False, False))
+     BLUED, sides=12, cap=(True, True))
+# The muzzle and rear mouths of the launcher: a dark disc a hair behind each cap, so the tube reads as hollow from
+# both ends (the collars close the main tube's own open ends).
+tube([(HY + 0.1295 + 0.0006, R * 0.78, R * 0.78, HX, TUBE_Z), (HY + 0.1295 - 0.0100, R * 0.78, R * 0.78, HX, TUBE_Z)],
+     DARK, sides=12, cap=(True, False))
 # the scope: a 20.4 mm tube 88 mm long on top of the launcher, with a 29 mm bell 15 mm long at the front (its lens
 # a dark disc inside the hood) and 13 mm at the rear — the icon's scope is a quarter of its own length in a bell
 SCOPE_Z = TUBE_Z - R - 0.0102
@@ -651,11 +698,12 @@ tube([(HY - 0.0479, 0.0028, 0.0062, HX, EMIT_Z), (HY - 0.0540, 0.0022, 0.0049, H
       (HY - 0.0719, 0.0005, 0.0009, HX, EMIT_Z)], COIL, sides=8)
 for y, rx, rz in ((HY - 0.0526, 0.0036, 0.0073), (HY - 0.0572, 0.0030, 0.0061),
                   (HY - 0.0618, 0.0025, 0.0049), (HY - 0.0664, 0.0019, 0.0036)):
-    tube([(y + 0.0013, rx, rz, HX, EMIT_Z), (y - 0.0013, rx, rz, HX, EMIT_Z)], METAL, sides=8, cap=(False, False))
+    # Capped collars: an open tube around the core was a paper ring with no thickness at either end.
+    tube([(y + 0.0013, rx, rz, HX, EMIT_Z), (y - 0.0013, rx, rz, HX, EMIT_Z)], METAL, sides=8, cap=(True, True))
 tube([(HY - 0.0719, 0.0008, 0.0022, HX, EMIT_Z), (DIM3["muzzle"], 0.0004, 0.0009, HX, EMIT_Z)], METAL, sides=6)
 plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0369, HY - 0.0314, -0.0354, -0.0330, DARK)        # front sight
 for y in (HY - 0.0443, HY - 0.0369):  # the live bands the body shows behind the emitter
-    plain_box(HX - 0.0049, HX + 0.0049, y, y + 0.0038, -0.0316, -0.0070, COIL)
+    plain_box(HX - 0.0056, HX + 0.0056, y, y + 0.0038, -0.0322, -0.0064, COIL)
 plain_box(HX - 0.0026, HX + 0.0026, HY + 0.0000, HY + 0.0111, -0.0372, -0.0330, METAL)      # the top knob
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip", "wpn_coil"], "WeaponShocker",
        os.path.join(out_dir, "wpn_3.glb"), dim=DIM3)
@@ -663,22 +711,29 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip", "wpn_coil"], "Weap
 # ---- wpn_4: molotov bottle (icon 089: a wide green bottle, a short neck, a leaning flame; 2.26 mm/px) ------------
 M = start(["wpn_bottle", "wpn_rag", "wpn_dark", "wpn_flame"])
 GLASS, RAG, DARK, FLAME = M["wpn_bottle"], M["wpn_rag"], M["wpn_dark"], M["wpn_flame"]
-# the bottle: the body, a four-step shoulder (the icon's glass bending into the neck) and the neck to the lip
-tube([(HY - 0.0300, 0.0136, 0.0136), (HY + 0.0176, 0.0136, 0.0136), (HY + 0.0204, 0.0126, 0.0126),
-      (HY + 0.0232, 0.0096, 0.0096), (HY + 0.0258, 0.0072, 0.0072), (HY + 0.0286, 0.0066, 0.0066),
-      (HY + 0.0404, 0.0066, 0.0066), (HY + 0.0420, 0.0082, 0.0082), (HY + 0.0436, 0.0066, 0.0066)], GLASS,
-     sides=10, cap=(True, True))
-tube([(HY - 0.0120, 0.0139, 0.0139), (HY + 0.0020, 0.0139, 0.0139)], DARK, sides=10, cap=(False, False))  # label
+# The bottle: the body, a four-step shoulder (the icon's glass bending into the neck) and the neck to the lip.
+# The body is 19.6 mm across at the old radius and sat on HZ = 0, right through the thumb and the back of the hand;
+# its radius is now 0.0092 (13 mm at life size) and its axis stands at z +0.004 so it sits in the palm's grip
+# channel (z -0.003..+0.0125 posed).
+Z4 = HZ + 0.0040
+tube([(HY - 0.0300, 0.0092, 0.0092, HX, Z4), (HY + 0.0176, 0.0092, 0.0092, HX, Z4),
+      (HY + 0.0204, 0.0086, 0.0086, HX, Z4), (HY + 0.0232, 0.0066, 0.0066, HX, Z4),
+      (HY + 0.0258, 0.0050, 0.0050, HX, Z4), (HY + 0.0286, 0.0046, 0.0046, HX, Z4),
+      (HY + 0.0404, 0.0046, 0.0046, HX, Z4), (HY + 0.0420, 0.0058, 0.0058, HX, Z4),
+      (HY + 0.0436, 0.0046, 0.0046, HX, Z4)], GLASS, sides=10, cap=(True, True))
+# the label: a closed band, 0.6 mm proud of the glass (a capped ring, not a paper tube with both ends open)
+tube([(HY - 0.0120, 0.0098, 0.0098, HX, Z4), (HY + 0.0020, 0.0098, 0.0098, HX, Z4)], DARK, sides=10,
+     cap=(True, True))
 # the rag: knotted round the neck, a swollen bead with a tail
-tube([(HY + 0.0416, 0.0070, 0.0070), (HY + 0.0440, 0.0086, 0.0086), (HY + 0.0468, 0.0080, 0.0080),
-      (HY + 0.0492, 0.0050, 0.0050)], RAG, sides=8)
+tube([(HY + 0.0416, 0.0050, 0.0050, HX, Z4), (HY + 0.0440, 0.0062, 0.0062, HX, Z4),
+      (HY + 0.0468, 0.0058, 0.0058, HX, Z4), (HY + 0.0492, 0.0038, 0.0038, HX, Z4)], RAG, sides=8)
 # the flame: two tongues that start at the rag and curve over to one side (the icon's flame leans), built from
 # stations whose centres walk sideways as the radius falls, so it is an arc and not a straight cone
-tube([(HY + 0.0476, 0.0052, 0.0052, HX, 0.0002), (HY + 0.0530, 0.0046, 0.0046, HX + 0.0012, 0.0006),
-      (HY + 0.0586, 0.0036, 0.0036, HX + 0.0030, 0.0010), (HY + 0.0640, 0.0022, 0.0022, HX + 0.0050, 0.0012),
-      (HY + 0.0686, 0.0008, 0.0008, HX + 0.0068, 0.0010)], FLAME, sides=6)
-tube([(HY + 0.0476, 0.0036, 0.0036, HX + 0.0006, -0.0004), (HY + 0.0520, 0.0030, 0.0030, HX + 0.0016, -0.0006),
-      (HY + 0.0564, 0.0020, 0.0020, HX + 0.0028, -0.0006), (HY + 0.0600, 0.0007, 0.0007, HX + 0.0040, -0.0004)],
+tube([(HY + 0.0476, 0.0052, 0.0052, HX, Z4 + 0.0002), (HY + 0.0530, 0.0046, 0.0046, HX + 0.0012, Z4 + 0.0006),
+      (HY + 0.0586, 0.0036, 0.0036, HX + 0.0030, Z4 + 0.0010), (HY + 0.0640, 0.0022, 0.0022, HX + 0.0050, Z4 + 0.0012),
+      (HY + 0.0686, 0.0008, 0.0008, HX + 0.0068, Z4 + 0.0010)], FLAME, sides=6)
+tube([(HY + 0.0476, 0.0036, 0.0036, HX + 0.0006, Z4 - 0.0004), (HY + 0.0520, 0.0030, 0.0030, HX + 0.0016, Z4 - 0.0006),
+      (HY + 0.0564, 0.0020, 0.0020, HX + 0.0028, Z4 - 0.0006), (HY + 0.0600, 0.0007, 0.0007, HX + 0.0040, Z4 - 0.0004)],
      FLAME, sides=6)
 finish(bm, ["wpn_bottle", "wpn_rag", "wpn_dark", "wpn_flame"], "WeaponMolotov", os.path.join(out_dir, "wpn_4.glb"))
 
@@ -687,73 +742,90 @@ M = start(["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"])
 BODY, BLUED, METAL, DARK = M["wpn_grenade"], M["wpn_blued"], M["wpn_metal"], M["wpn_dark"]
 # The body is 25 mm across — wider than the mitten of the ped's fist — and sits forward of the palm, so the
 # pineapple shows round the fingers and out past the knuckles instead of disappearing inside the hand.
-tube([(HY - 0.0260, 0.0052, 0.0052), (HY - 0.0246, 0.0100, 0.0100), (HY - 0.0222, 0.0118, 0.0118),
-      (HY - 0.0204, 0.0108, 0.0108), (HY - 0.0162, 0.0122, 0.0122), (HY - 0.0144, 0.0108, 0.0108),
-      (HY - 0.0102, 0.0122, 0.0122), (HY - 0.0084, 0.0108, 0.0108), (HY - 0.0042, 0.0120, 0.0120),
-      (HY - 0.0024, 0.0106, 0.0106), (HY + 0.0010, 0.0088, 0.0088)], BODY, sides=10, cap=(True, True))
+# The pineapple was 17.6 mm across on HZ = 0 (through thumb and back of hand); it is now 13 mm across and its axis
+# sits at z +0.004 inside the palm's grip channel, like the bottle.
+Z5 = HZ + 0.0040
+tube([(HY - 0.0260, 0.0040, 0.0040, HX, Z5), (HY - 0.0246, 0.0076, 0.0076, HX, Z5),
+      (HY - 0.0222, 0.0092, 0.0092, HX, Z5), (HY - 0.0204, 0.0084, 0.0084, HX, Z5),
+      (HY - 0.0162, 0.0094, 0.0094, HX, Z5), (HY - 0.0144, 0.0084, 0.0084, HX, Z5),
+      (HY - 0.0102, 0.0094, 0.0094, HX, Z5), (HY - 0.0084, 0.0084, 0.0084, HX, Z5),
+      (HY - 0.0042, 0.0092, 0.0092, HX, Z5), (HY - 0.0024, 0.0082, 0.0082, HX, Z5),
+      (HY + 0.0010, 0.0070, 0.0070, HX, Z5)], BODY, sides=10, cap=(True, True))
 # the cap: a wide flat collar with the fuse stem on it
-tube([(HY + 0.0010, 0.0086, 0.0086), (HY + 0.0022, 0.0092, 0.0092), (HY + 0.0052, 0.0092, 0.0092),
-      (HY + 0.0060, 0.0052, 0.0052)], BLUED, sides=10, cap=(False, False))
-tube([(HY + 0.0034, 0.0040, 0.0040), (HY + 0.0080, 0.0032, 0.0032)], METAL, sides=10, cap=(False, True))
-flank(0.0036, 0.0024, HY + 0.0058, HY + 0.0084, -0.0026, 0.0026, METAL)                      # the hinge block
+tube([(HY + 0.0010, 0.0068, 0.0068, HX, Z5), (HY + 0.0022, 0.0074, 0.0074, HX, Z5),
+      (HY + 0.0052, 0.0074, 0.0074, HX, Z5), (HY + 0.0060, 0.0042, 0.0042, HX, Z5)], BLUED, sides=10,
+     cap=(False, False))
+tube([(HY + 0.0034, 0.0034, 0.0034, HX, Z5), (HY + 0.0080, 0.0028, 0.0028, HX, Z5)], METAL, sides=10, cap=(False, True))
+flank(0.0030, 0.0020, HY + 0.0058, HY + 0.0084, Z5 - 0.0022, Z5 + 0.0022, METAL)             # the hinge block
 # the spoon: the icon's lever is a strap that leaves the hinge, bends over the cap's rim and runs down the flank of
 # the pineapple — one outline (in the y/z side view) extruded 5.2 mm across, so it shows from the side instead of
 # sinking into the body as the old 1.4 mm plate did
-SPOON5 = [(HY + 0.0080, -0.0024), (HY + 0.0072, -0.0108), (HY - 0.0120, -0.0128), (HY - 0.0132, -0.0104),
-          (HY + 0.0040, -0.0088), (HY + 0.0072, -0.0016)]
+SPOON5 = [(HY + 0.0080, Z5 - 0.0022), (HY + 0.0072, Z5 - 0.0080), (HY - 0.0120, Z5 - 0.0096),
+          (HY - 0.0132, Z5 - 0.0076), (HY + 0.0040, Z5 - 0.0064), (HY + 0.0072, Z5 - 0.0014)]
 profile_x(SPOON5, METAL, half_x=0.0026, chamfer=0.0005, inset=0.0005)
-for z0, z1 in ((0.0012, 0.0022), (-0.0050, -0.0040)):  # the pin ring: a wider loop beside the fuse
-    plain_box(HX - 0.0054, HX - 0.0044, HY + 0.0030, HY + 0.0086, z0, z1, DARK)
+for z0, z1 in ((Z5 + 0.0010, Z5 + 0.0019), (Z5 - 0.0042, Z5 - 0.0033)):  # the pin ring: a wider loop beside the fuse
+    plain_box(HX - 0.0050, HX - 0.0042, HY + 0.0030, HY + 0.0086, z0, z1, DARK)
 for y in (HY + 0.0030, HY + 0.0076):
-    plain_box(HX - 0.0054, HX - 0.0044, y, y + 0.0010, -0.0050, 0.0022, DARK)
+    plain_box(HX - 0.0050, HX - 0.0042, y, y + 0.0010, Z5 - 0.0042, Z5 + 0.0019, DARK)
 finish(bm, ["wpn_grenade", "wpn_blued", "wpn_metal", "wpn_dark"], "WeaponGrenade", os.path.join(out_dir, "wpn_5.glb"))
 
 # ---- wpn_6: shotgun (icon 091: barrel and magazine tube, a ribbed pump, the stock dropping; 2.39 mm/px) -----------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"])
 BLUED, METAL, DARK, WOOD, BRASS = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_wood"], M["wpn_brass"]
-DIM6 = dict(muzzle=HY - 0.1324, width=0.0096, support=0.058)
+DIM6 = dict(muzzle=HY - 0.1324, width=0.0148, support=0.058)
 # the wrist of the stock and the butt: the wood leaves the receiver's rear underside, the right fist closes round
 # the front 20 mm, and the butt is a 17 mm plate — the old outline swelled to 39 mm at the butt (a fin under the
 # receiver wider than the fist in it). The front strap still meets the guard's bow at (HY - 0.005, 0.0120).
-WRIST6 = [(HY - 0.0150, 0.0016), (HY + 0.0220, 0.0016), (HY + 0.0310, 0.0070), (HY + 0.0420, 0.0100),
-          (HY + 0.0420, 0.0270), (HY + 0.0300, 0.0245), (HY + 0.0124, 0.0215), (HY - 0.0050, 0.0120)]
+# The wood leaves the receiver's rear underside and is thicker at the butt (the grip still closes round its top).
+WRIST6 = [(HY - 0.0150, 0.0020), (HY + 0.0220, 0.0020), (HY + 0.0310, 0.0085), (HY + 0.0420, 0.0125),
+          (HY + 0.0420, 0.0295), (HY + 0.0300, 0.0270), (HY + 0.0124, 0.0235), (HY - 0.0050, 0.0135)]
 weapon_frame(BLUED, METAL, WOOD, 0.0016, 0.0095, HY - 0.0274, HY - 0.0070, HY - 0.0177, trigger_len=0.0062,
              grip_profile=WRIST6, grip_thick=0.0052)
-slab(HX - DIM6["width"] * 0.5, HX + DIM6["width"] * 0.5, HY - 0.0583, HY + 0.0300, -0.0330, 0.0016, BLUED,
-     0.0010)                                                                                    # receiver
-tube([(HY - 0.0250, 0.0072, 0.0072, HX, -0.0186), (HY - 0.1324, 0.0072, 0.0072, HX, -0.0186)], BLUED, sides=8)
-bore(DIM6["muzzle"], -0.0186, 0.0040, DARK)
+# The receiver and the barrel sit 4 mm higher (-z) so the receiver ends in front of the thumb instead of inside it.
+REC6_Z = -0.0040
+slab(HX - DIM6["width"] * 0.5, HX + DIM6["width"] * 0.5, HY - 0.0583, HY + 0.0300, -0.0330 + REC6_Z, 0.0016 + REC6_Z,
+     BLUED, 0.0010)                                                                             # receiver
+BAR6_Z = -0.0186 + REC6_Z
+tube([(HY - 0.0250, 0.0072, 0.0072, HX, BAR6_Z), (HY - 0.1324, 0.0072, 0.0072, HX, BAR6_Z)], BLUED, sides=8)
+bore(DIM6["muzzle"], BAR6_Z, 0.0040, DARK)
 tube([(HY - 0.0250, 0.0065, 0.0065, HX, -0.0049), (HY - 0.1280, 0.0065, 0.0065, HX, -0.0049)], BLUED, sides=8)
 for y in (HY - 0.0745, HY - 0.1080):  # the two clamps: a chamfered block spanning barrel and magazine tube
-    slab(HX - 0.0044, HX + 0.0044, y, y + 0.0048, -0.0264, 0.0020, BLUED, 0.0010)
+    slab(HX - 0.0060, HX + 0.0060, y, y + 0.0048, -0.0304, 0.0020, BLUED, 0.0010)
 tube([(HY - 0.1280, 0.0069, 0.0069, HX, -0.0049), (HY - 0.1300, 0.0069, 0.0069, HX, -0.0049)], BRASS, sides=8)
-# the pump fore-end at the support point: three ribs
-tube([(HY - 0.0274, 0.0074, 0.0074, HX, -0.0049), (HY - 0.0330, 0.0094, 0.0094, HX, -0.0049),
-      (HY - 0.0400, 0.0078, 0.0078, HX, -0.0049), (HY - 0.0470, 0.0094, 0.0094, HX, -0.0049),
-      (HY - 0.0540, 0.0078, 0.0078, HX, -0.0049), (HY - 0.0610, 0.0094, 0.0094, HX, -0.0049),
-      (HY - 0.0679, 0.0074, 0.0074, HX, -0.0049)], WOOD, sides=8, cap=(True, True))
-slab(HX - 0.0060, HX + 0.0060, HY + 0.0423, HY + 0.0450, 0.0088, 0.0285, DARK, 0.0008)    # the butt plate
-plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1204, HY - 0.1132, -0.0290, -0.0258, BRASS)      # front bead
-plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0340, -0.0330, DARK)       # loading port
+# the pump fore-end at the support point: three ribs, thickened downward (+z) so the left palm's SUPPORT point lies
+# on it instead of 4.3 mm under it
+PUMP6_Z = -0.0049
+tube([(HY - 0.0274, 0.0088, 0.0096, HX, PUMP6_Z), (HY - 0.0330, 0.0108, 0.0140, HX, PUMP6_Z),
+      (HY - 0.0400, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0470, 0.0108, 0.0140, HX, PUMP6_Z),
+      (HY - 0.0540, 0.0092, 0.0112, HX, PUMP6_Z), (HY - 0.0610, 0.0108, 0.0140, HX, PUMP6_Z),
+      (HY - 0.0679, 0.0088, 0.0096, HX, PUMP6_Z)], WOOD, sides=8, cap=(True, True))
+slab(HX - 0.0060, HX + 0.0060, HY + 0.0423, HY + 0.0450, 0.0110, 0.0305, DARK, 0.0008)    # the butt plate
+plain_box(HX - 0.0012, HX + 0.0012, HY - 0.1204, HY - 0.1132, -0.0330, -0.0298, BRASS)      # front bead
+plain_box(HX - 0.0022, HX + 0.0022, HY - 0.0100, HY + 0.0020, -0.0380, -0.0370, DARK)       # loading port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_wood", "wpn_brass"], "WeaponShotgun",
        os.path.join(out_dir, "wpn_6.glb"), dim=DIM6)
 
 # ---- wpn_7: electro baton (icon 092: a thick ribbed handle, a collar, the live coil and the tip; 1.63 mm/px) ------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"])
 BLUED, METAL, DARK, COIL, BRASS = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_coil"], M["wpn_brass"]
-tube([(HY + 0.0335, 0.0074, 0.0074), (HY + 0.0355, 0.0078, 0.0078), (HY + 0.0372, 0.0070, 0.0070)], BRASS,
-     sides=10)                                                                                 # the pommel
-tube([(HY + 0.0335, 0.0074, 0.0074), (HY + 0.0100, 0.0074, 0.0074), (HY - 0.0200, 0.0072, 0.0072),
-      (HY - 0.0335, 0.0068, 0.0068)], DARK, sides=10, cap=(False, False))                     # the handle
-tube([(HY - 0.0335, 0.0090, 0.0090), (HY - 0.0360, 0.0088, 0.0088), (HY - 0.0374, 0.0060, 0.0060)], METAL,
-     sides=10, cap=(True, True))                                                               # the collar
-tube([(HY - 0.0374, 0.0048, 0.0048), (HY - 0.0720, 0.0046, 0.0046), (HY - 0.0760, 0.0038, 0.0038),
-      (HY - 0.0809, 0.0016, 0.0016)], BLUED, sides=8)                                          # the shaft and tip
+# The baton's axis sits at z +0.0055, in the palm's grip channel: on HZ = 0 the 5.3 mm handle hooked the thumb and
+# left half a centimetre of air to the closed fingers.
+CZ7 = HZ + 0.0055
+tube([(HY + 0.0335, 0.0074, 0.0074, HX, CZ7), (HY + 0.0355, 0.0078, 0.0078, HX, CZ7),
+      (HY + 0.0372, 0.0070, 0.0070, HX, CZ7)], BRASS, sides=10)                                # the pommel
+tube([(HY + 0.0335, 0.0074, 0.0074, HX, CZ7), (HY + 0.0100, 0.0074, 0.0074, HX, CZ7),
+      (HY - 0.0200, 0.0072, 0.0072, HX, CZ7), (HY - 0.0335, 0.0068, 0.0068, HX, CZ7)], DARK, sides=10,
+     cap=(False, False))                                                                       # the handle
+tube([(HY - 0.0335, 0.0090, 0.0090, HX, CZ7), (HY - 0.0360, 0.0088, 0.0088, HX, CZ7),
+      (HY - 0.0374, 0.0060, 0.0060, HX, CZ7)], METAL, sides=10, cap=(True, True))              # the collar
+tube([(HY - 0.0374, 0.0048, 0.0048, HX, CZ7), (HY - 0.0720, 0.0046, 0.0046, HX, CZ7),
+      (HY - 0.0760, 0.0038, 0.0038, HX, CZ7), (HY - 0.0809, 0.0016, 0.0016, HX, CZ7)], BLUED, sides=8)  # shaft/tip
 # the discharge zone: three compact turns at the end of the shaft, framed by a steel ring at each end so the
 # glowing coil does not run the whole shaft from the collar
-coil(HY - 0.0560, HY - 0.0700, 0.0044, 0.0082, COIL, bumps=3, sides=8)
+coil(HY - 0.0560, HY - 0.0700, 0.0044, 0.0094, COIL, bumps=3, sides=8, cz=CZ7)
 for y in (HY - 0.0536, HY - 0.0716):
-    tube([(y + 0.0012, 0.0064, 0.0064), (y - 0.0012, 0.0064, 0.0064)], METAL, sides=8, cap=(False, False))
+    tube([(y + 0.0012, 0.0068, 0.0068, HX, CZ7), (y - 0.0012, 0.0068, 0.0068, HX, CZ7)], METAL, sides=8,
+         cap=(True, True))
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"], "WeaponBaton",
        os.path.join(out_dir, "wpn_7.glb"))
 
@@ -771,11 +843,11 @@ finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_coil", "wpn_brass"], "Wea
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_hose", "wpn_grip"])
 BLUED, METAL, DARK, TANK, HOSE, GRIP = (M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_tank"], M["wpn_hose"],
                                         M["wpn_grip"])
-DIM8 = dict(muzzle=HY - 0.1030, width=0.0124, support=0.058)
+DIM8 = dict(muzzle=HY - 0.1030, width=0.0172, support=0.058)
 # the shroud: the icon's long front tube (rows 4..15), 21 mm tall and 16 mm across in x, its nose bevelled
 SHROUD_Z = -0.0316
-tube([(HY - 0.1013, 0.0062, 0.0078, HX, SHROUD_Z), (HY - 0.0985, 0.0082, 0.0104, HX, SHROUD_Z),
-      (HY - 0.0180, 0.0082, 0.0104, HX, SHROUD_Z)], BLUED, sides=10, cap=(True, True))
+tube([(HY - 0.1013, 0.0074, 0.0078, HX, SHROUD_Z), (HY - 0.0985, 0.0100, 0.0104, HX, SHROUD_Z),
+      (HY - 0.0180, 0.0100, 0.0104, HX, SHROUD_Z)], BLUED, sides=10, cap=(True, True))
 # the nozzle: a short tube under the shroud's nose (rows 11..13, col 0), its bore the dark mouth
 NOZZLE_Z = -0.0263
 tube([(DIM8["muzzle"], 0.0026, 0.0026, HX, NOZZLE_Z), (HY - 0.0990, 0.0028, 0.0028, HX, NOZZLE_Z)], METAL, sides=8,
@@ -783,7 +855,7 @@ tube([(DIM8["muzzle"], 0.0026, 0.0026, HX, NOZZLE_Z), (HY - 0.0990, 0.0028, 0.00
 bore(DIM8["muzzle"], NOZZLE_Z, 0.0019, DARK)
 for k in range(4):   # the vent slots along the shroud's flanks (rows 7..9, cols 4..30)
     y = HY - 0.0880 + k * 0.0080
-    flank(0.0084, 0.0074, y, y + 0.0026, -0.0352, -0.0320, DARK)
+    flank(0.0102, 0.0092, y, y + 0.0026, -0.0352, -0.0320, DARK)
 # the belly tank: rows 16..21 under the shroud (its underside is at row 21, 11 mm below the shroud's), the nose a
 # wedge that hugs the shroud's underside forward to col 5 (rows 16..17 at cols 5..10 of the icon)
 TANK_Z = -0.0159
@@ -815,18 +887,24 @@ tube([(HY - 0.0230, 0.0016, 0.0016, HOSE_X, -0.0400), (HY - 0.0315, 0.0016, 0.00
 # the rear grip: the icon's slanted handle (rows 23..33, cols 55..69) — front strap sloping back, the rear edge
 # nearly upright, the butt rounded — carried down to z +22.5 mm (14 mm of it shows under the fist), with the guard
 # and the trigger ahead of it
-GRIP8 = [(HY - 0.0090, -0.0260), (HY + 0.0170, -0.0260), (HY + 0.0175, -0.0080), (HY + 0.0160, 0.0100),
-         (HY + 0.0125, 0.0200), (HY + 0.0065, 0.0225), (HY + 0.0015, 0.0180), (HY - 0.0035, 0.0020),
-         (HY - 0.0060, -0.0110), (HY - 0.0080, -0.0170)]
+GRIP8 = [(HY - 0.0090 - 0.0060, -0.0260), (HY + 0.0170 - 0.0060, -0.0260), (HY + 0.0175 - 0.0060, -0.0080),
+         (HY + 0.0160 - 0.0060, 0.0100), (HY + 0.0125 - 0.0060, 0.0200), (HY + 0.0065 - 0.0060, 0.0225),
+         (HY + 0.0015 - 0.0060, 0.0180), (HY - 0.0035 - 0.0060, 0.0020), (HY - 0.0060 - 0.0060, -0.0110),
+         (HY - 0.0080 - 0.0060, -0.0170)]
 weapon_frame(BLUED, METAL, GRIP, -0.0250, -0.0105, HY - 0.0193, HY - 0.0054, HY - 0.0130, trigger_len=0.0110,
              grip_profile=GRIP8, grip_panel=DARK, grip_thick=0.0048)
+# The icon's rows sat the whole model 15 mm too low in z (the grip reached z -0.0187 posed, through the thumb, while
+# the fingers closed on air): shift the model +0.021 in the design axis (game +z = Blender -y).
+shift8 = to_blender(Vector((0.0, 0.0, 0.021)))
+for v in bm.verts:
+    v.co += shift8
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_tank", "wpn_hose", "wpn_grip"], "WeaponFlamethrower",
        os.path.join(out_dir, "wpn_8.glb"), dim=DIM8)
 
 # ---- wpn_9: silenced smg (icon 094: the smg's receiver with a fat can on its muzzle; 2.75 mm/px) -----------------
 M = start(["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"])
 BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn_grip"]
-DIM9 = dict(muzzle=HY - 0.1500, width=0.0096, support=0.058)
+DIM9 = dict(muzzle=HY - 0.1500, width=0.0140, support=0.058)
 # the grip: the smg's long handle behind the magazine (33 mm below the receiver), leaning back
 GRIP9 = [(HY - 0.0220, -0.0060), (HY + 0.0080, -0.0060), (HY + 0.0170, 0.0120), (HY + 0.0190, 0.0240),
          (HY + 0.0120, 0.0360), (HY - 0.0010, 0.0392), (HY - 0.0100, 0.0240), (HY - 0.0169, 0.0080)]
@@ -834,9 +912,9 @@ weapon_frame(BLUED, METAL, GRIP, -0.0060, 0.0080, HY - 0.0450, HY - 0.0169, HY -
              grip_profile=GRIP9, grip_panel=DARK, grip_thick=0.0044)
 slab(HX - DIM9["width"] * 0.5, HX + DIM9["width"] * 0.5, HY - 0.0938, HY + 0.0273, -0.0308, -0.0060, BLUED,
      0.0010)                                                                                    # receiver
-slab(HX - 0.0044, HX + 0.0044, HY - 0.0745, HY + 0.0273, -0.0418, -0.0308, BLUED, 0.0008)   # the raised rear top
+slab(HX - 0.0060, HX + 0.0060, HY - 0.0745, HY + 0.0273, -0.0418, -0.0308, BLUED, 0.0008)   # the raised rear top
 plain_box(HX - 0.0030, HX + 0.0030, HY + 0.0025, HY + 0.0108, -0.0445, -0.0418, DARK)       # rear sight
-flank(0.0058, 0.0044, HY - 0.0260, HY - 0.0150, -0.0395, -0.0355, METAL)                    # cocking knob
+flank(0.0078, 0.0066, HY - 0.0260, HY - 0.0150, -0.0395, -0.0355, METAL)                    # cocking knob
 # the suppressor: 18.4 mm across against the receiver's 24.8 — clearly narrower, so it does not merge with the body
 # of the smg — with a bright joint ring where it leaves the receiver, a straight can, a taper and an end ring
 tube([(HY - 0.0930, 0.0096, 0.0096, HX, -0.0198), (HY - 0.0942, 0.0106, 0.0106, HX, -0.0198),
@@ -846,9 +924,9 @@ tube([(HY - 0.0990, 0.0092, 0.0092, HX, -0.0198), (HY - 0.1380, 0.0092, 0.0092, 
       (HY - 0.1480, 0.0076, 0.0076, HX, -0.0198)], BLUED, sides=10)
 tube([(HY - 0.1480, 0.0080, 0.0080, HX, -0.0198), (HY - 0.1500, 0.0080, 0.0080, HX, -0.0198)], METAL, sides=10)
 bore(DIM9["muzzle"], -0.0198, 0.0046, DARK, sides=10)
-magazine_hanging(BLUED, DARK, -0.0060, 0.0620, HY - 0.0690, HY - 0.0470, lean=0.0022, half_x=0.0038, base=0.0032)
-slab(HX - 0.0050, HX + 0.0050, HY - 0.0760, HY - 0.0440, -0.0060, 0.0120, BLUED, 0.0008)
-flank(0.0052, 0.0048, HY - 0.0350, HY - 0.0180, -0.0292, -0.0252, DARK)                     # ejection port
+magazine_hanging(BLUED, DARK, -0.0060, 0.0620, HY - 0.0690, HY - 0.0470, lean=0.0022, half_x=0.0044, base=0.0032)
+slab(HX - 0.0064, HX + 0.0064, HY - 0.0760, HY - 0.0440, -0.0060, 0.0120, BLUED, 0.0008)
+flank(0.0074, 0.0068, HY - 0.0350, HY - 0.0180, -0.0292, -0.0252, METAL)                    # ejection port
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponSilencedSmg",
        os.path.join(out_dir, "wpn_9.glb"), dim=DIM9)
 
@@ -862,20 +940,20 @@ BLUED, METAL, DARK, GRIP = M["wpn_blued"], M["wpn_metal"], M["wpn_dark"], M["wpn
 # is the second pistol's own frame.
 # The handle is 45 mm below the frame (the pistol's is 19): a long straight grip with a flat butt, so the pair does
 # not read as two of wpn_0 from above.
-DIM10 = dict(muzzle=HY - 0.0724, width=0.0092, support=None)
+DIM10 = dict(muzzle=HY - 0.0724, width=0.0118, support=None)
 GRIP10 = [(HY - 0.0210, -0.0062), (HY + 0.0070, -0.0062), (HY + 0.0152, 0.0140), (HY + 0.0164, 0.0280),
           (HY + 0.0164, 0.0430), (HY - 0.0030, 0.0452), (HY - 0.0126, 0.0280), (HY - 0.0180, 0.0080)]
 weapon_frame(BLUED, METAL, GRIP, -0.0062, 0.0080, HY - 0.0300, HY - 0.0180, HY - 0.0240, trigger_len=0.0052,
              grip_profile=GRIP10, grip_panel=DARK, grip_thick=0.0044)
-slab(HX - 0.0042, HX + 0.0042, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
+slab(HX - 0.0054, HX + 0.0054, HY - 0.0500, HY + 0.0246, -0.0062, -0.0024, BLUED, 0.0007)   # frame
 slab(HX - DIM10["width"] * 0.5, HX + DIM10["width"] * 0.5, HY - 0.0605, HY + 0.0227, -0.0270, -0.0062, BLUED,
      0.0009)                                                                                    # long slide
-slab(HX - 0.0038, HX + 0.0038, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, 0.0006)   # top rib
+slab(HX - 0.0048, HX + 0.0048, HY - 0.0300, HY + 0.0220, -0.0310, -0.0270, BLUED, 0.0006)   # top rib
 # the compensator: 12 mm ahead of the slide, 1.7 mm proud of it, its nose bevelled and two dark ports on top —
 # the mark that tells the paired pistols apart from the service pistol at a glance
 COMP10 = [(HY - 0.0605, -0.0304), (HY - 0.0700, -0.0282), (HY - 0.0724, -0.0256), (HY - 0.0724, -0.0108),
           (HY - 0.0700, -0.0094), (HY - 0.0605, -0.0094)]
-profile_x(COMP10, DARK, half_x=0.0045, chamfer=0.0007, inset=0.0007)
+profile_x(COMP10, DARK, half_x=0.0059, chamfer=0.0007, inset=0.0007)
 for k in range(2):
     plain_box(HX - 0.0024, HX + 0.0024, HY - 0.0700 + k * 0.0038, HY - 0.0680 + k * 0.0038, -0.0312, -0.0302, DARK)
 bore(DIM10["muzzle"], -0.0172, 0.0026, DARK)
@@ -884,8 +962,8 @@ wedge(HY + 0.0227, HY + 0.0280, (HX - 0.0016, HX + 0.0016, -0.0232, -0.0178),
       (HX - 0.0012, HX + 0.0012, -0.0218, -0.0186), BLUED)                                  # the hammer spur
 wedge(HY + 0.0200, HY + 0.0300, (HX - 0.0036, HX + 0.0036, -0.0096, -0.0050),
       (HX - 0.0022, HX + 0.0022, -0.0086, -0.0058), BLUED)                                  # the beavertail
-plain_box(HX - 0.0028, HX + 0.0028, HY - 0.0330, HY - 0.0240, -0.0272, -0.0264, DARK)       # ejection port
-flank(0.0052, 0.0046, HY - 0.0280, HY - 0.0140, -0.0210, -0.0182, METAL)                    # slide stop
+plain_box(HX - 0.0034, HX + 0.0034, HY - 0.0330, HY - 0.0240, -0.0272, -0.0264, METAL)      # ejection port
+flank(0.0066, 0.0058, HY - 0.0280, HY - 0.0140, -0.0210, -0.0182, METAL)                    # slide stop
 finish(bm, ["wpn_blued", "wpn_metal", "wpn_dark", "wpn_grip"], "WeaponDualPistol",
        os.path.join(out_dir, "wpn_10.glb"), dim=DIM10)
 

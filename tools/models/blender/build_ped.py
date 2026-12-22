@@ -40,7 +40,7 @@ MATERIALS = ["ped_shirt", "ped_pants", "ped_skin", "ped_hair", "ped_shoes", "ped
             ["ped_seam_f%d" % i for i in range(3)] + \
             ["ped_sleeve_long", "ped_sleeve_short", "ped_skin_arm", "ped_vest", "ped_vest_pouch",
              "ped_vest_strap", "ped_belt", "ped_pouch", "ped_holster", "ped_gloves", "ped_shoes_low",
-             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember"]
+             "ped_shoes_boot", "ped_pants_pocket", "ped_helmet", "ped_cig", "ped_ember", "ped_pupil"]
 SHIRT, PANTS, SKIN, HAIR, SHOES, SLEEVE, EYE, LIP, IRIS, BUCKLE, SOLE = range(11)
 (HAIR_SHORT, HAIR_LONG, HAIR_CAP, HAIR_BUZZ, HAIR_AFRO, HAIR_TAIL, HAIR_MOHAWK, HAIR_BEANIE,
  HAIR_MOP) = range(11, 20)
@@ -65,12 +65,16 @@ PANTS_POCKET = MATERIALS.index("ped_pants_pocket")
 # (models3d_draw.cpp, PedWears: Instance::mSmoke), so a non-smoker carries none.
 CIG = MATERIALS.index("ped_cig")
 EMBER = MATERIALS.index("ped_ember")
+# The pupil: its own dark material, independent of the hair slot (a blond or ginger ped used to get yellow pupils
+# because the pupil took ped_hair).
+PUPIL = MATERIALS.index("ped_pupil")
 # ped_lip, ped_iris and ped_sole are shades of the skin, hair and shoe the pedestrian is wearing (the renderer
 # derives them, models3d_draw.cpp); these are the stand-ins for the file and for tools/modelsheet.py. The buckle is
 # brass on everybody. The garments' stand-ins are the hero render's palette (docs-3d/reference/hero-3d-target.png).
 MATERIAL_BASE = {"ped_eye": (0.84, 0.84, 0.80),
                  "ped_lip": (0.42, 0.22, 0.20),
                  "ped_iris": (0.22, 0.15, 0.10),
+                 "ped_pupil": (0.015, 0.015, 0.020),
                  "ped_buckle": (0.58, 0.47, 0.22),
                  "ped_sole": (0.10, 0.10, 0.11),
                  "ped_vest": (0.106, 0.110, 0.122),
@@ -530,6 +534,13 @@ def trouser_shell(material, sides=14):
             for weights, share in halves:
                 for name, weight in weights.items():
                     out[name] = out.get(name, 0.0) + weight * share * (1.0 - t)
+        # glTF's JOINTS_0 carries four bones per vertex. On the symmetry seam of the crotch the torso blend, both
+        # legs' chains could add up to six; keep the four largest and renormalise, or the exporter drops the
+        # smallest and pinches one side of the crotch when the legs swing.
+        if len(out) > 4:
+            top = sorted(out.items(), key=lambda kv: -kv[1])[:4]
+            total = sum(w for _name, w in top)
+            out = {name: weight / total for name, weight in top}
         return out
 
     rows = [(CROTCH_Y, 1.0), (pelvis[1] - 0.040, 1.0), (pelvis[1] - 0.034, 1.0), (pelvis[1] - 0.026, 1.0),
@@ -751,7 +762,7 @@ def skull_front_widest(x, y_rel):
     return zc - hz * math.sqrt(max(0.0, 1.0 - t * t))
 
 
-def head_shell(rings, material, bone, sides=24):
+def head_shell(rings, material, bone, sides=24, caps=(True, True)):
     """The skull: a closed stack of the face sections (each given as (height, half width, half depth, z centre) in
     metres) with the facial planes of sculpt_offset() pushed into the front half. Sections rather than a loft along
     a path, because loft() builds its rings square to the path and a section that steps forward for the chin would
@@ -775,7 +786,9 @@ def head_shell(rings, material, bone, sides=24):
             pts = [ring_pts[i][k], ring_pts[i][j], ring_pts[i + 1][j], ring_pts[i + 1][k]]
             centre = (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25
             face(quad, material, centre - Vector((0.0, centre.y, mid_z)))
-    for end, sign in ((0, -1.0), (len(rings) - 1, 1.0)):
+    for end, sign, wanted in ((0, -1.0, caps[0]), (len(rings) - 1, 1.0, caps[1])):
+        if not wanted:
+            continue
         y, _hx, _hz, zc = rings[end]
         centre = vert(Vector((0.0, y, zc)), bone)
         vs = ring_vs[end]
@@ -827,8 +840,11 @@ def build_face(shape, index):
     lip = MATERIALS.index("ped_lip_f%d" % index)
     seam = MATERIALS.index("ped_seam_f%d" % index)
     rings, nose, nose_w, nostril, mouth_w = shape
-    table = rings + CRANIUM
-    head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in table], skin, "Head")
+    # Only the rings below the hairline differ between the three faces: the cranium above them is built once, in
+    # the shared skin material (build_cranium below), instead of being copied into all three ped_skin_f0..2 shells.
+    table = rings + [CRANIUM[0]]
+    head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in table], skin, "Head", sides=14,
+               caps=(True, False))
 
     def at_face(xs, y_rel, inset=0.0):
         """A point on this face's skin at x = xs * s, `inset` * s in front of the surface."""
@@ -871,8 +887,15 @@ def build_face(shape, index):
          seam, "Head", sides=6, width=0.90, depth=1.0, cap=False)
 
 
+def build_cranium():
+    """The skull above the hairline: the same nine sections in every face shape, one shell in ped_skin."""
+    head_shell([(h0 + y, hx * s, hz * s, zc * s) for y, hx, hz, zc in CRANIUM], SKIN, "Head", sides=14,
+               caps=(False, True))
+
+
 for shape_index, shape in enumerate(FACE_SHAPES):
     build_face(shape, shape_index)
+build_cranium()
 
 # The eyes: a white lens lofted along the socket floor, an iris and a pupil on it, an eyelid over each edge in skin
 # and a brow on the brow ridge. The socket floor lies ~3 mm behind the brow ring and ~2 mm behind the cheek ring, so
@@ -893,7 +916,7 @@ for sx in (1.0, -1.0):
          EYE, "Head", sides=10)
     sphere((ex, eye_y, eye_front + 0.006 * s), s, IRIS, "Head", rings=3, sides=10,
            scale=(0.053, 0.053, 0.010))
-    sphere((ex, eye_y, eye_front - 0.002 * s), s, HAIR, "Head", rings=3, sides=8,
+    sphere((ex, eye_y, eye_front - 0.002 * s), s, PUPIL, "Head", rings=3, sides=8,
            scale=(0.024, 0.024, 0.006))
     # The lids: a tube over each edge of the lens, its inner edge following the lip of the lid down to the corner
     # (|t| = 1 at the canthus), placed in front of the socket skin and of the white it crops.
@@ -971,7 +994,7 @@ def skull_pt(a, y, k=1.0, out=0.0, z_off=0.0):
     return Vector((math.sin(a) * (hx * k + out), h0 + y, zc + z_off - math.cos(a) * (hz * k + out)))
 
 
-def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=24, rows=6, bone="Head",
+def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=14, rows=5, bone="Head",
              comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9):
     """A cap of hair over the skull: its lower edge follows the hairline curve `edge(a)` and the rows climb the
     skull's own sections (the widest of the three faces, so the cap clears a square jaw) to a ring near the crown,
@@ -1032,20 +1055,25 @@ def hair_tuft(base, normal, along, height, half_along, half_side, material, bone
 
     def ring(h, s_along, s_side):
         c = base + n * h
-        return [vert(c - along * (half_along * s_along) - across * (half_side * s_side), bone),
-                vert(c + along * (half_along * s_along) - across * (half_side * s_side), bone),
-                vert(c + along * (half_along * s_along) + across * (half_side * s_side), bone),
-                vert(c - along * (half_along * s_along) + across * (half_side * s_side), bone)]
+        pts = [c - along * (half_along * s_along) - across * (half_side * s_side),
+               c + along * (half_along * s_along) - across * (half_side * s_side),
+               c + along * (half_along * s_along) + across * (half_side * s_side),
+               c - along * (half_along * s_along) + across * (half_side * s_side)]
+        return pts, [vert(p, bone) for p in pts]
 
-    lower = ring(0.0, 1.0, 1.0)
-    upper = ring(0.55 * height, 0.56, 0.48)
-    tip = vert(base + n * height, bone)
+    l_pts, lower = ring(0.0, 1.0, 1.0)
+    u_pts, upper = ring(0.55 * height, 0.56, 0.48)
+    tip_pt = base + n * height
+    tip = vert(tip_pt, bone)
     for i in range(4):
         j = (i + 1) % 4
-        c = (lower[i].co + lower[j].co + upper[j].co + upper[i].co) / 4.0 - (base + n * (0.24 * height))
-        face([lower[i], lower[j], upper[j], upper[i]], material, c)
-        c2 = (upper[i].co + upper[j].co + tip.co) / 3.0 - (base + n * (0.78 * height))
-        face([upper[i], upper[j], tip], material, c2)
+        # The outward vector is computed in game space (the ring points), not from the BMVerts' Blender-space .co:
+        # subtracting a game-space vector from .co and letting face() convert it again pointed the normals of the
+        # mohawk spikes at random.
+        out1 = (l_pts[i] + l_pts[j] + u_pts[j] + u_pts[i]) * 0.25 - (base + n * (0.24 * height))
+        face([lower[i], lower[j], upper[j], upper[i]], material, out1)
+        out2 = (u_pts[i] + u_pts[j] + tip_pt) / 3.0 - (base + n * (0.78 * height))
+        face([upper[i], upper[j], tip], material, out2)
 
 
 def hair_crest(material):
@@ -1085,8 +1113,8 @@ def hair_lock(path, radii, material, sides=6, width=1.0, depth=1.0, bone="Head",
 
 # 0 — a short crop: the hairline runs behind the ears and straight across the forehead above the brows. Combed
 # ridges round the head with a ragged cut edge and a sideburn each side. This is the cut the player wears.
-hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_SHORT, k=1.040, k_top=1.125, sides=26, rows=7,
-         comb=0.038, comb_n=11, rip=0.0011, rip_n=10)
+hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_SHORT, k=1.040, k_top=1.125, sides=14, rows=5,
+         comb=0.038, comb_n=5, rip=0.0011, rip_n=5)
 for sx in (1.0, -1.0):
     a = sx * 1.34
     loft([(skull_pt(a, 0.0110, 1.035, 0.0004), 0.0024, 1.0, 0.85), (skull_pt(a, 0.0062, 1.030, 0.0004), 0.0020, 1.0, 0.80),
@@ -1094,8 +1122,8 @@ for sx in (1.0, -1.0):
 
 # 1 — long: the hairline lower at the temples and a curtain of separate locks from the nape down past the collar,
 # the middle locks longer than the ones at the sides.
-hair_cap(hairline(0.0150, 0.0072, -0.0040, -0.0340), HAIR_LONG, k=1.055, k_top=1.140, sides=26, rows=7,
-         comb=0.034, comb_n=12, rip=0.0010, rip_n=11)
+hair_cap(hairline(0.0150, 0.0072, -0.0040, -0.0340), HAIR_LONG, k=1.055, k_top=1.140, sides=14, rows=5,
+         comb=0.034, comb_n=6, rip=0.0010, rip_n=5)
 for k in range(7):
     a = math.pi + (k - 3) * 0.34
     back = 1.0 - abs(k - 3) / 3.0 * 0.45
@@ -1113,7 +1141,7 @@ for sx in (1.0, -1.0):
 
 # 2 — a flat cap with a peak: the crown stands off the skull, the hairline sits low over the forehead and comes
 # down behind the ear, and a curved visor projects from the front with a rounded nose and a top button.
-hair_cap(hairline(0.0172, 0.0125, 0.0050, -0.0105), HAIR_CAP, k=1.095, k_top=1.165, sides=26, rows=7,
+hair_cap(hairline(0.0172, 0.0125, 0.0050, -0.0105), HAIR_CAP, k=1.095, k_top=1.165, sides=14, rows=5,
          comb=0.0)
 _hx_c, _hz_c, _zc_c = skull_at_widest(0.0172)
 hood([(h0 + 0.0172, _hx_c * 1.078, _hz_c * 1.078, _zc_c),      # root under the cap's front edge
@@ -1124,23 +1152,54 @@ hood([(h0 + 0.0172, _hx_c * 1.078, _hz_c * 1.078, _zc_c),      # root under the 
 sphere((0.0, h0 + 0.0352, 0.0016), 0.0030, HAIR_CAP, "Head", rings=3, sides=8)      # the button
 
 # 3 — a buzz cut: the cap only a breath off the skull, with a fine clipped texture.
-hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.026, k_top=1.050, out=0.0004, sides=26,
-         rows=6, comb=0.020, comb_n=18, rip=0.0007, rip_n=15)
+hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.026, k_top=1.050, out=0.0004, sides=14,
+         rows=5, comb=0.020, comb_n=7, rip=0.0007, rip_n=6)
 
 # 4 — an afro: a full cap under a mass of overlapping rounded lobes (not one ball) so the outline is lumpy.
-hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.085, k_top=1.210, sides=24, rows=6)
-AFRO_LOBES = [(0.0, 0.0300, 0.0040, 0.0300),      # the main mass over the crown
-              (0.0, 0.0460, 0.0080, 0.0190), (0.018, 0.0430, 0.0080, 0.0180), (-0.018, 0.0430, 0.0080, 0.0180),
-              (0.027, 0.0310, 0.0060, 0.0180), (-0.027, 0.0310, 0.0060, 0.0180),
-              (0.024, 0.0430, 0.0080, 0.0160), (-0.024, 0.0430, 0.0080, 0.0160),
-              (0.0, 0.0330, 0.0280, 0.0190), (0.017, 0.0310, 0.0260, 0.0160), (-0.017, 0.0310, 0.0260, 0.0160),
-              (0.0, 0.0430, -0.0090, 0.0160), (0.015, 0.0370, -0.0110, 0.0135), (-0.015, 0.0370, -0.0110, 0.0135)]
-for dx, dy, dz, rr in AFRO_LOBES:
-    sphere((dx, h0 + dy, dz), rr, HAIR_AFRO, "Head", rings=4, sides=9)
+hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.075, k_top=1.160, sides=14, rows=5)
+# The afro's mass: one lumpy dome (a jittered sphere) instead of fourteen overlapping balls: the same silhouette from
+# the GTA2 camera for a fraction of the triangles.
+def hair_blob(centre, radius, material, scale=(1.0, 1.0, 1.0), rings=6, sides=12, jitter=0.16, seed=0,
+              bone="Head"):
+    cx, cy, cz = centre
+
+    def point(phi, theta, w):
+        return Vector((cx + math.sin(phi) * math.cos(theta) * radius * scale[0] * w,
+                       cy + math.cos(phi) * radius * scale[1] * w,
+                       cz + math.sin(phi) * math.sin(theta) * radius * scale[2] * w))
+
+    top = vert(point(0.0, 0.0, 1.0), bone)
+    bottom = vert(point(math.pi, 0.0, 1.0), bone)
+    centre_vec = Vector(centre)
+    ring_vs, ring_pts = [], []
+    for r in range(1, rings):
+        phi = math.pi * r / rings
+        pts = []
+        for s in range(sides):
+            theta = 2.0 * math.pi * s / sides
+            k = (r * 7 + s * 13 + seed * 31) % 11
+            pts.append(point(phi, theta, 1.0 + (k / 10.0 - 0.5) * jitter))
+        ring_pts.append(pts)
+        ring_vs.append([vert(gp, bone) for gp in pts])
+    for s in range(sides):
+        j = (s + 1) % sides
+        face([top, ring_vs[0][s], ring_vs[0][j]], material, ring_pts[0][s] + ring_pts[0][j] - centre_vec * 2)
+        face([bottom, ring_vs[-1][j], ring_vs[-1][s]], material,
+             ring_pts[-1][s] + ring_pts[-1][j] - centre_vec * 2)
+    for r in range(len(ring_vs) - 1):
+        for s in range(sides):
+            j = (s + 1) % sides
+            quad = [ring_vs[r][s], ring_vs[r][j], ring_vs[r + 1][j], ring_vs[r + 1][s]]
+            pts = [ring_pts[r][s], ring_pts[r][j], ring_pts[r + 1][j], ring_pts[r + 1][s]]
+            face(quad, material, (pts[0] + pts[1] + pts[2] + pts[3]) * 0.25 - centre_vec)
+
+
+hair_blob((0.0, h0 + 0.0335, 0.0060), 0.0315, HAIR_AFRO, scale=(1.00, 0.72, 0.98), rings=6, sides=12,
+          jitter=0.16, seed=4)
 
 # 5 — a ponytail: the short cut, a tie band at the back of the crown and a tail of three locks falling to the nape.
-hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_TAIL, k=1.040, k_top=1.125, sides=26, rows=7,
-         comb=0.034, comb_n=11, rip=0.0010, rip_n=10)
+hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_TAIL, k=1.040, k_top=1.125, sides=14, rows=5,
+         comb=0.034, comb_n=5, rip=0.0010, rip_n=5)
 tail_root = Vector((0.0, h0 + 0.0085, 0.93 * s))
 loft([(tail_root + Vector((0.0, 0.0045, 0.0)), 0.0062, 1.0, 1.0),
       (tail_root + Vector((0.0, -0.0025, 0.004)), 0.0070, 1.0, 1.0),
@@ -1160,10 +1219,10 @@ hair_crest(HAIR_MOHAWK)
 
 # 7 — a knitted watch cap: the cap's band is the hairline, a turned-up ribbed cuff sits at the brim, the dome is
 # ribbed and a small knob tops it.
-hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235), HAIR_BEANIE, k=1.090, k_top=1.185, top=0.0365, sides=30,
-         rows=7, comb=0.042, comb_n=15, comb_phase=0.0)
+hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235), HAIR_BEANIE, k=1.090, k_top=1.185, top=0.0365, sides=14,
+         rows=5, comb=0.042, comb_n=6, comb_phase=0.0)
 # the cuff: a band a touch wider than the cap, round the brim (the hairline curve at k=1.10)
-cuff_rows, cuff_cols = 3, 30
+cuff_rows, cuff_cols = 3, 14
 band_pts = []
 for r in range(cuff_rows):
     t = r / (cuff_rows - 1.0)
@@ -1173,7 +1232,7 @@ for r in range(cuff_rows):
         y = hairline(0.0178, 0.0090, -0.0140, -0.0235)(a) + 0.0045 - t * 0.0080
         hx, hz, zc = skull_at_widest(y)
         kk = 1.105 + 0.012 * math.sin(math.pi * t)
-        rr = kk * (1.0 + 0.038 * math.cos(15 * a))
+        rr = kk * (1.0 + 0.038 * math.cos(6 * a))
         row.append(Vector((math.sin(a) * (hx * rr + 0.0008), h0 + y, zc - math.cos(a) * (hz * rr + 0.0008))))
     band_pts.append(row)
 band_vs = [[vert(p, "Head") for p in row] for row in band_pts]
@@ -1197,8 +1256,8 @@ for sidx in range(cuff_cols):
 sphere((0.0, h0 + 0.0392, 0.0016 * s), 0.0034, HAIR_BEANIE, "Head", rings=4, sides=8)  # the top knob
 
 # 8 — a mop: a heavy cap with a row of separate hanging locks across the forehead and down the temples.
-hair_cap(hairline(0.0138, 0.0042, -0.0080, -0.0275), HAIR_MOP, k=1.075, k_top=1.160, sides=26, rows=7,
-         comb=0.030, comb_n=13, rip=0.0012, rip_n=9)
+hair_cap(hairline(0.0138, 0.0042, -0.0080, -0.0275), HAIR_MOP, k=1.075, k_top=1.160, sides=14, rows=5,
+         comb=0.030, comb_n=6, rip=0.0012, rip_n=5)
 _MOP_EDGE = hairline(0.0138, 0.0042, -0.0080, -0.0275)
 for i in range(9):
     a = (i - 4) * 0.34
@@ -1341,25 +1400,26 @@ hood([
     (torso[1] + 0.0855, 0.0224 * girth),
 ], SHIRT, "Chest", t0=0.66, t1=5.62, sides=14, crown=False)
 # The two collar points lying on the chest either side of the opening.
+collar_y = 0.3000 * height_scale
 for sx in (1.0, -1.0):
-    box((sx * 0.0140 * girth, 0.3000, -((torso_section(0.3000)[1] + 0.0016) * girth)),
+    box((sx * 0.0140 * girth, collar_y, -((torso_section(collar_y)[1] + 0.0016) * girth)),
         (0.0190, 0.0165, 0.0040), SHIRT, "Chest", tilt=sx * 0.35)
 # The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
 # millimetre and a half off the shirt, and takes the shirt's own blended spine weights at each height, so it travels
 # with the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the
 # chest).
-placket = [
+placket = [(y * height_scale, r) for y, r in (
     (0.2940, 0.0068),
     (0.2770, 0.0070),
     (0.2470, 0.0070),
     (0.2332, 0.0068),
     (0.2185, 0.0064),
-]
+)]
 loft([(Vector((0.0, y, -(torso_section(y)[1] - 0.0020) * girth)), r * girth, 1.55, 0.42) for y, r in placket],
      SHIRT, torso_weights, sides=8)
 # The buttons sit on the placket, about 2 mm proud of the shirt: less, and the vest (VEST_SLACK below) does not
 # cover them and they turn up in the middle of the carrier; more, and they are a second row on top of the shirt.
-for y in (0.2865, 0.2700, 0.2535, 0.2380):
+for y in (0.2865 * height_scale, 0.2700 * height_scale, 0.2535 * height_scale, 0.2380 * height_scale):
     sphere((0.0, y, -((torso_section(y)[1] + 0.0010) * girth)), 0.0052, BUCKLE, torso_weights(y), rings=3, sides=8,
            scale=(1.0, 1.0, 0.22))
 
@@ -1392,27 +1452,23 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     # The arm itself: skin from the shoulder to the wrist, a shade thinner than the sleeves that may cover it. The
     # model carries every sleeve variant at once and the renderer draws the one the body's outfit names, so an arm
     # with a short sleeve or none at all is a whole arm underneath and not a hole where the sleeve was cut off.
+    # One loft from shoulder to wrist: the arm_weights blend around the elbow anyway, and two lofts left an
+    # unwelded ring there whose normals broke in a visible crease.
     loft(deltoid(0.905) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0119 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
-    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=(True, False))
-    loft([
-        (Vector((el[0], el[1], 0.0)), 0.0106 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0097 * girth),
         (Vector((wr[0], wr[1], 0.0)), 0.0079 * girth),
-    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=False)
+    ], SKIN_ARM, arm_w, sides=10, depth=0.92, cap=(True, False))
 
     # The long sleeve: the shoulder cap over the joint where the arm leaves the chest, the arm to the wrist and the
     # cuff turned back there.
     loft(deltoid(1.0) + [
         (Vector((el[0], el[1] + 0.014, 0.0)), 0.0132 * girth),
         (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
-    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False))
-    loft([
-        (Vector((el[0], el[1], 0.0)), 0.0118 * girth),
         (Vector((el[0] + (wr[0] - el[0]) * 0.5, el[1] + (wr[1] - el[1]) * 0.5, 0.0)), 0.0108 * girth),
         (Vector((wr[0], wr[1], 0.0)), 0.0088 * girth),
-    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=False)
+    ], SLEEVE_LONG, arm_w, sides=10, depth=0.92, cap=(True, False))
     loft([
         (Vector((wr[0], wr[1] + 0.0090, 0.0)), 0.0126 * girth),
         (Vector((wr[0], wr[1] + 0.0015, 0.0)), 0.0121 * girth),
@@ -1524,20 +1580,16 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     ankle = p("Foot" + side)
     leg_w = leg_weights(side)
     # The top of the thigh follows the hip joint and the rest the thigh, so the leg's swing bends over two joints.
+    # One loft from hip to ankle: leg_weights blends around knee and ankle, and the old thigh (0.0180) and calf
+    # (0.0185) lofts met in an unwelded ring with a 0.5 mm gap at the knee.
     loft([
         (Vector((hip[0], hip[1] + 0.012, 0.0)), 0.0248 * girth),
         (Vector((hip[0], hip[1] - 0.020, 0.0)), 0.0236 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94, cap=(True, False))
-    loft([
-        (Vector((hip[0], hip[1] - 0.020, 0.0)), 0.0236 * girth),
         (Vector((knee[0], knee[1] + 0.020, 0.0)), 0.0200 * girth),
-        (Vector((knee[0], knee[1], 0.0)), 0.0180 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94, cap=False)
-    loft([
         (Vector((knee[0], knee[1], 0.0)), 0.0185 * girth),
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0158 * girth),
         (Vector((ankle[0], ankle[1], 0.0)), 0.0125 * girth),
-    ], PANTS, leg_w, sides=10, depth=0.94, cap=False)
+    ], PANTS, leg_w, sides=10, depth=0.94, cap=(True, False))
     # The hem: the trouser leg ends turned up and a shade wider, over the top of the shoe.
     loft([
         (Vector((ankle[0], ankle[1] + 0.0100, 0.0)), 0.0154 * girth),
@@ -1550,13 +1602,18 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
     _pk_y = hip[1] - 0.070
     box((sign * (trouser_half_width(_pk_y + 0.024) + 0.0036), _pk_y, -0.010), (0.010, 0.048, 0.034),
         PANTS_POCKET, "Thigh" + side)
-    # The low shoe: the upper and the toe box, shared with the boot; the renderer draws the low shoe or the boot's
-    # shaft and foot of the same look.
-    box((ankle[0], ankle[1] - 0.008, -0.013), (0.023, 0.021, 0.040), SHOES_LOW, "Foot" + side)
-    box((ankle[0], ankle[1] - 0.014, -0.038), (0.021, 0.013, 0.020), SHOES_LOW, "Toe" + side)
-    # The boot: the same foot with a heavier upper and a shaft up the calf, the trousers tucked into it.
-    box((ankle[0], ankle[1] - 0.008, -0.013), (0.0242, 0.022, 0.041), SHOES_BOOT, "Foot" + side)
-    box((ankle[0], ankle[1] - 0.014, -0.038), (0.0222, 0.014, 0.021), SHOES_BOOT, "Toe" + side)
+    # The low shoe and the boot's foot: one smooth three-section loft along the foot (heel -> instep -> toe) rather
+    # than two flat boxes crossing in the middle.
+    def shoe(material, rx, ry, heel_z, toe_z):
+        loft([
+            (Vector((ankle[0], ankle[1] - 0.006, heel_z)), rx * 0.86, 1.0, ry * 0.78 / (rx * 0.86), "Foot" + side),
+            (Vector((ankle[0], ankle[1] - 0.010, -0.012)), rx, 1.0, ry / rx,
+             {"Foot" + side: 0.65, "Toe" + side: 0.35}),
+            (Vector((ankle[0], ankle[1] - 0.012, toe_z)), rx * 0.80, 1.0, ry * 0.62 / (rx * 0.80), "Toe" + side),
+        ], material, "Foot" + side, sides=6, cap=True)
+
+    shoe(SHOES_LOW, 0.0115, 0.0105, 0.0055, -0.0475)
+    shoe(SHOES_BOOT, 0.0122, 0.0110, 0.0060, -0.0480)
     loft([
         (Vector((ankle[0], ankle[1] + 0.006, 0.0)), 0.0156 * girth),
         (Vector((ankle[0], ankle[1] + 0.030, 0.0)), 0.0164 * girth),
@@ -1676,7 +1733,7 @@ for px_ in (-0.026, 0.026):
         VEST_POUCH, torso_weights(_vy))
 # The webbing on the back: three horizontal bands the straps cross, each on the vest bone at its own height, the
 # highest just under the vest's chest edge.
-for wy in (0.242, 0.258, 0.274):
+for wy in (0.242 * height_scale, 0.258 * height_scale, 0.274 * height_scale):
     box((0.0, wy, (torso_section(wy)[1] + VEST_SLACK) * girth + 0.0004), (0.044 * girth, 0.009, 0.004),
         VEST_STRAP, torso_weights(wy))
 
@@ -1749,7 +1806,7 @@ bpy.context.view_layer.objects.active = arm
 bpy.ops.object.mode_set(mode='EDIT')
 for name in bones:
     eb = arm_data.edit_bones.new(name)
-    eb.head = to_blender(Vector(rest[name]))
+    eb.head = to_blender(p(name))
     eb.tail = eb.head + Vector((0.0, 0.0, 0.05))
     eb.roll = 0.0
 for name in bones:

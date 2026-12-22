@@ -61,6 +61,7 @@ MATERIAL_COLOURS = {
     "ped_cig": (0.86, 0.85, 0.80),
     "ped_ember": (0.95, 0.42, 0.10),
     "ped_iris": (0.14, 0.10, 0.07),
+    "ped_pupil": (0.02, 0.02, 0.025),
     "ped_buckle": (0.58, 0.47, 0.22),
     "ped_sole": (0.09, 0.09, 0.10),
 }
@@ -193,6 +194,74 @@ def hide_materials(model, needles):
     for i, name in enumerate(names):
         if any(n in name for n in needles):
             drop |= mat_ids == i
+    if not drop.any():
+        return model
+    out = dict(model)
+    out["triangles"] = model["triangles"][~drop]
+    out["materials"] = [m for m, d in zip(model["materials"], drop) if not d]
+    if model.get("normals") is not None:
+        out["normals"] = model["normals"][~drop]
+    out["mat_ids"] = mat_ids[~drop]
+    out["mesh_ids"] = model["mesh_ids"][~drop] if model.get("mesh_ids") is not None else None
+    return out
+
+
+# The ped view filters the variant materials the way the renderer's PedWears / variant filter does (models3d_draw.cpp):
+# one hair style, one beard, one face shape and the garment layers the outfit bitfield names. Without this a ped
+# sheet drew all nine hairstyles, four beards and three faces on top of each other, so the afro stuck out of the cap.
+PED_SHORT_SLEEVES = 1 << 0
+PED_BARE_ARMS = 1 << 1
+PED_VEST = 1 << 2
+PED_GLOVES = 1 << 3
+PED_DUTY_BELT = 1 << 4
+PED_BOOTS = 1 << 5
+PED_CARGO_PANTS = 1 << 6
+PED_HELMET = 1 << 7
+
+
+def ped_variant_visible(name, hair=0, beard=0, face=0, outfit=0):
+    if (outfit & PED_HELMET) and name.startswith("ped_hair_"):
+        return False
+    if "ped_helmet" in name:
+        return bool(outfit & PED_HELMET)
+    if "ped_cig" in name or "ped_ember" in name:
+        return False
+    if name.startswith("ped_hair_"):
+        return len(name) > 9 and name[9].isdigit() and int(name[9]) == hair
+    if name.startswith("ped_beard_"):
+        return len(name) > 10 and name[10].isdigit() and int(name[10]) == beard
+    if len(name) >= 3 and name[-3] == "_" and name[-2] == "f" and name[-1] in "012":
+        if int(name[-1]) != face:
+            return False
+    if "ped_sleeve_long" in name:
+        return (outfit & (PED_SHORT_SLEEVES | PED_BARE_ARMS)) == 0
+    if "ped_sleeve_short" in name:
+        return bool(outfit & PED_SHORT_SLEEVES)
+    if "ped_vest" in name:
+        return bool(outfit & PED_VEST)
+    if "ped_gloves" in name:
+        return bool(outfit & PED_GLOVES)
+    if "ped_pouch" in name or "ped_holster" in name:
+        return bool(outfit & PED_DUTY_BELT)
+    if "ped_pants_pocket" in name:
+        return bool(outfit & PED_CARGO_PANTS)
+    if "ped_shoes_boot" in name:
+        return bool(outfit & PED_BOOTS)
+    if "ped_shoes_low" in name:
+        return (outfit & PED_BOOTS) == 0
+    return True
+
+
+def filter_ped(model, hair=0, beard=0, face=0, outfit=0):
+    """The ped model with only the chosen variant materials left (one hair style, beard, face, outfit)."""
+    names = model.get("material_names") or []
+    mat_ids = model.get("mat_ids")
+    if mat_ids is None:
+        return model
+    drop_ids = {i for i, name in enumerate(names) if not ped_variant_visible(name, hair, beard, face, outfit)}
+    if not drop_ids:
+        return model
+    drop = np.isin(mat_ids, list(drop_ids))
     if not drop.any():
         return model
     out = dict(model)
@@ -650,6 +719,14 @@ def main():
     parser.add_argument("--plan", action="store_true", help="also write plan_<model>.png: the model's outline over the sprite's")
     parser.add_argument("--doors", action="store_true", help="also write views_<model>_doors.png: the doors swung open")
     parser.add_argument("--hide", default="", help="comma separated material name parts to leave out of the views")
+    parser.add_argument("--ped-hair", type=int, default=0, help="ped variant to draw: hair style 0..8 (default 0)")
+    parser.add_argument("--ped-beard", type=int, default=0, help="ped variant to draw: beard 0..3 (default 0)")
+    parser.add_argument("--ped-face", type=int, default=0, help="ped variant to draw: face shape 0..2 (default 0)")
+    parser.add_argument("--ped-outfit", type=int, default=0,
+                        help="ped garment bits (1 short sleeves, 2 bare arms, 4 vest, 8 gloves, 16 duty belt, "
+                             "32 boots, 64 cargo pants, 128 helmet; default 0)")
+    parser.add_argument("--all-ped-variants", action="store_true",
+                        help="draw every ped hair/beard/face/garment layer at once (the old overlapping preview)")
     args = parser.parse_args()
     os.makedirs(args.out, exist_ok=True)
 
@@ -692,6 +769,8 @@ def main():
             print("%s: cannot load: %s" % (stem, error))
             report.append({"model": stem, "error": str(error)})
             continue
+        if kind == "ped" and not args.all_ped_variants:
+            model = filter_ped(model, args.ped_hair, args.ped_beard, args.ped_face, args.ped_outfit)
         hidden = [n.strip() for n in args.hide.split(",") if n.strip()]
         if hidden:
             model = hide_materials(model, hidden)

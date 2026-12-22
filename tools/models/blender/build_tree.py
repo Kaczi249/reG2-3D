@@ -94,11 +94,17 @@ def quad(verts, uvs, material, outward, smooth=True):
     return f
 
 
+CARD_EPS = 0.0015
+
+
 def double_card(corners, uvs, material, normal):
     """Both sides of a card: the renderer's model pass is two-sided but the shadow passes and the winding checks in
-    tools/models/modelsheet.py expect a closed card."""
-    quad([V(p) for p in corners], uvs, material, normal)
-    quad([V(p) for p in reversed(corners)], list(reversed(uvs)), material, -normal)
+    tools/models/modelsheet.py expect a closed card. The back face sits CARD_EPS behind the front so the two do not
+    z-fight in the depth buffer."""
+    n = Vector(normal)
+    n = n / n.length if n.length > 1e-6 else Vector((0.0, 1.0, 0.0))
+    quad([V(p) for p in corners], uvs, material, n)
+    quad([V(Vector(p) - n * CARD_EPS) for p in reversed(corners)], list(reversed(uvs)), material, -n)
 
 
 def leaf_card(centre, normal, size, tile, material, roll=0.0):
@@ -269,17 +275,19 @@ def palm_frond(base, angle, length, width, rise, droop, material, tile=3, segmen
         right = Vector((cx + px * w, y - fold, cz + pz * w))
         rows.append(([left, spine, right], v1 + (v0 - v1) * t))
     up = Vector((0.0, 1.0, 0.0))
+    # The front sheet's vertices are shared between neighbouring segments (the old per-quad V() calls left every
+    # segment unwelded, so smooth shading broke at each fold); the back sheet is a separate copy CARD_EPS below.
+    front = [[V(p) for p in pts] for pts, _v in rows]
+    back = [[V(p - up * CARD_EPS) for p in pts] for pts, _v in rows]
     for i in range(segments):
-        a_pts, a_v = rows[i]
-        b_pts, b_v = rows[i + 1]
-        left_q = [a_pts[0], b_pts[0], b_pts[1], a_pts[1]]
+        a_v = rows[i][1]
+        b_v = rows[i + 1][1]
         left_uv = [(u0, a_v), (u0, b_v), (um, b_v), (um, a_v)]
-        right_q = [a_pts[1], b_pts[1], b_pts[2], a_pts[2]]
         right_uv = [(um, a_v), (um, b_v), (u1, b_v), (u1, a_v)]
-        quad([V(p) for p in left_q], left_uv, material, up)
-        quad([V(p) for p in right_q], right_uv, material, up)
-        quad([V(p) for p in reversed(left_q)], list(reversed(left_uv)), material, -up)
-        quad([V(p) for p in reversed(right_q)], list(reversed(right_uv)), material, -up)
+        quad([front[i][0], front[i + 1][0], front[i + 1][1], front[i][1]], left_uv, material, up)
+        quad([front[i][1], front[i + 1][1], front[i + 1][2], front[i][2]], right_uv, material, up)
+        quad([back[i][1], back[i + 1][1], back[i + 1][0], back[i][0]], list(reversed(left_uv)), material, -up)
+        quad([back[i][2], back[i + 1][2], back[i + 1][1], back[i][1]], list(reversed(right_uv)), material, -up)
 
 
 def build_broadleaf():
@@ -416,8 +424,8 @@ def build_bush(variant):
             (0.00, 0.235, 0.00, 0.075, LEAF_DARK, (1.00, 0.80, 1.00), 16),
         ]
         for x, y, z, r, mat, sc, seed in clumps:
-            blob((x, y, z), r, mat, scale=sc, rings=4, sides=8, jitter=0.22, seed=seed)
-            foliage((x, y, z), r * 1.15, 4, mat, seed=seed, size=0.13)
+            # Leaf cards only: six solid blobs inside a 0.25-cell shrub read as smooth green stones.
+            foliage((x, y, z), r * sc[0] * 0.95, 9, mat, seed=seed, size=0.15)
     else:
         # Taller: a real stem from the ground, two branches and a crown that still reaches down to the base.
         tube([((0.0, 0.0, 0.0), 0.022), ((0.01, 0.12, 0.0), 0.016), ((0.02, 0.23, 0.01), 0.011),
@@ -435,8 +443,7 @@ def build_bush(variant):
             (0.00, 0.385, 0.00, 0.070, LEAF_DARK, (1.00, 0.82, 1.00), 26),
         ]
         for x, y, z, r, mat, sc, seed in clumps:
-            blob((x, y, z), r, mat, scale=sc, rings=4, sides=8, jitter=0.22, seed=seed)
-            foliage((x, y, z), r * 1.15, 4, mat, seed=seed, size=0.14)
+            foliage((x, y, z), r * sc[0] * 0.95, 9, mat, seed=seed, size=0.155)
 
 
 BUILDERS = {
