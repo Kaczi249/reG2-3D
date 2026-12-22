@@ -2244,9 +2244,9 @@ void CarSlopeTilt(const void* pKey, float x, float y, float z, float angle, floa
 }
 
 // The camera: behind and above the character, turned by the mouse, with the same yaw as the character's facing.
-// The V key's move between the views: the camera starts where the top-down picture is — straight above the
-// character, north up, far enough to show the same stretch of street — and dives down to his back, and back up
-// again, so the two pictures meet in one move instead of a cut.
+// The V key's move between the views: the camera starts where the top-down view is — the game's own 2D camera
+// pose (its place, height and lens, north up) — and dives down to the character's back, and back up again, so the
+// two pictures meet in one move instead of a cut.
 // Blends the camera BuildCamera built towards the top-down pose by t (0: the top-down one, 1: unchanged).
 void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, float t, const TopDownPose& top)
 {
@@ -2254,14 +2254,16 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     // puts down its speed without the little jolt the two ends of a shorter curve had.
     const float s0 = t * t * (3.0f - 2.0f * t);
     const float e = s0 * s0 * (3.0f - 2.0f * s0) * 0.5f + s0 * 0.5f;
+    const PortPass3D::Vec3 targetEye = pCamera->mEye;
+    const PortPass3D::Vec3 targetFwd = pCamera->mFwd;
     const float fwdZ = pCamera->mFwd.mZ > 1.0f ? 1.0f : (pCamera->mFwd.mZ < -1.0f ? -1.0f : pCamera->mFwd.mZ);
     const float yaw = atan2f(pCamera->mFwd.mX, pCamera->mFwd.mY);
     const float pitch = asinf(fwdZ);
     // Blended as a swing round the character (yaw, pitch, distance) instead of a straight line between the two eye
     // points: the camera keeps the same distance it will end at all the way down and never bulges out past both.
-    const float dx = pCamera->mEye.mX - focus.mX;
-    const float dy = pCamera->mEye.mY - focus.mY;
-    const float dz = pCamera->mEye.mZ - focus.mZ;
+    const float dx = targetEye.mX - focus.mX;
+    const float dy = targetEye.mY - focus.mY;
+    const float dz = targetEye.mZ - focus.mZ;
     const float distance = sqrtf(dx * dx + dy * dy + dz * dz);
     // The swing runs with the rest of the move, on the same eased clock: the camera turns while it rises or dives,
     // so the turn reads as one continuous orbit instead of a spin followed by a zoom. It leaves the top-down pose
@@ -2278,17 +2280,51 @@ void SwoopCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     }
     const float y = kTopDownYaw + yawDelta * e;
     const float p = kTopDownPitch + (pitch - kTopDownPitch) * e;
-    // The top-down end is the game's own camera (CurrentTopDownPose): its height above the character and its lens,
-    // so the dive starts at the very picture the 2D view left (turn 294).
+    // The top-down end is the game's own 2D camera (CurrentTopDownPose and gViewCamera->mCurPos): its height, its
+    // lens and its place. The place is not the character: in the top-down view the camera leads a car, lags a
+    // runner and stops at the map's edge, so the character sits off centre there — the more the faster he moves.
+    // Diving straight above him snapped the whole picture sideways by that offset on the first 3D frame, and the
+    // climb back landed over him while the top-down frame that follows is drawn from the game's own camera. The
+    // pivot therefore starts on the 2D camera's ground point (straight under its eye) and glides to the character's
+    // 3D focus, so the dive leaves the top-down picture where it was and the climb ends on the place the next
+    // top-down frame is drawn from.
+    PortPass3D::Vec3 topPivot = focus;
+    if (gViewCamera)
+    {
+        topPivot.mX = gViewCamera->mCurPos.mX.ToFloat();
+        topPivot.mY = gViewCamera->mCurPos.mY.ToFloat();
+    }
+    const PortPass3D::Vec3 pivot = {topPivot.mX + (focus.mX - topPivot.mX) * e,
+                                    topPivot.mY + (focus.mY - topPivot.mY) * e, focus.mZ};
     const float topDistance = top.mHeight - focus.mZ > 0.5f ? top.mHeight - focus.mZ : 0.5f;
     const float d = topDistance + (distance - topDistance) * e;
     const PortPass3D::Vec3 f = CameraForward(y, p);
-    pCamera->mEye = {focus.mX - f.mX * d, focus.mY - f.mY * d, focus.mZ - f.mZ * d};
+    pCamera->mEye = {pivot.mX - f.mX * d, pivot.mY - f.mY * d, pivot.mZ - f.mZ * d};
+    // The 3D camera BuildCamera built may sit a little off the plain orbit (its eye height is eased and lifted over
+    // the ground behind it): carry that difference in from zero, so the dive lands on the very camera the 3D view
+    // keeps using on the next frame.
+    const float endResidualX = targetEye.mX - (focus.mX - targetFwd.mX * distance);
+    const float endResidualY = targetEye.mY - (focus.mY - targetFwd.mY * distance);
+    const float endResidualZ = targetEye.mZ - (focus.mZ - targetFwd.mZ * distance);
+    pCamera->mEye.mX += endResidualX * e;
+    pCamera->mEye.mY += endResidualY * e;
+    pCamera->mEye.mZ += endResidualZ * e;
     BuildCameraBasis(y, p, pCamera);
     const float baseTan = tanf(kFieldOfView * 0.5f);
     pCamera->mTanHalfFov = top.mTanHalfFov + (baseTan - top.mTanHalfFov) * e;
-    // A little widening of the view mid-dive, which reads as the street opening up under the camera.
-    pCamera->mTanHalfFov *= 1.0f + 0.10f * sinf(3.14159265f * t);
+    // A little widening of the view mid-dive, which reads as the street opening up under the camera. Squared so the
+    // zoom starts and stops at rest like the rest of the move (a plain sine jumped the lens off the 2D picture's
+    // zoom on the first frame and stopped it just as abruptly on the last).
+    const float pulse = sinf(3.14159265f * t);
+    pCamera->mTanHalfFov *= 1.0f + 0.10f * pulse * pulse;
+    // The lens' aspect starts at the top-down picture's (the game's view fills the screen with the widescreen
+    // projection, the screen's width over its height) and blends to the 3D camera's own; on 16:9 they agree.
+    if (gViewCamera && gViewCamera->mScreenPxWidth > 0 && gViewCamera->mScreenPxHeight > 0)
+    {
+        const float topAspect = static_cast<float>(gViewCamera->mScreenPxWidth) /
+                                static_cast<float>(gViewCamera->mScreenPxHeight);
+        pCamera->mAspect = topAspect + (pCamera->mAspect - topAspect) * e;
+    }
 }
 
 // The shortest way from one yaw to another, both in radians.
@@ -8141,7 +8177,10 @@ void PresentTpp()
             camera.mValid = true;
         }
     }
-    if (sSwoop < 1.0f)
+    // Only while the view really is the 3D one: the top-down frame after a finished climb keeps sSwoop at 0, and
+    // the top-down camera pose above is the one that frame wants (the dive's own t = 0 pose is the same pose, but
+    // the top-down 3D view has its own eye, lens and aspect set above).
+    if (sSwoop < 1.0f && sTppOn)
     {
         SwoopCamera(focus, &camera, sSwoop, CurrentTopDownPose());
     }

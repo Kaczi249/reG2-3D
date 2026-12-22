@@ -1006,3 +1006,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   KEYBINDINGS (CONTROLS) subpages, merged BLOOD and MODERN LIGHTING options, TIME OF DAY under WORLD; where the
   pages live (port/src/menu.cpp, settings.cpp) and what is left: the new labels' port-language UI texts
   (r2_434..r2_474 missing in *_ui.txt) and a visual pass.
+- 504: the V dive leaves from the game's own 2D camera: `SwoopCamera` (`frame3d.cpp`) pivots from
+  `gViewCamera->mCurPos` to the character's focus on the eased clock (the 2D view leads a car 180–240 units and
+  lags a runner, so the old dive above `focus` snapped the street sideways on the first 3D frame), FOV pulse
+  `sin²`, aspect blends from the screen's, the swoop call is guarded to `sTppOn` (top-down 3D after a climb keeps
+  the game's camera); eye y 99.767 vs 99.745 at the swap (was 100.244, +0.50 cell).

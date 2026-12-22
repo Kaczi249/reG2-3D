@@ -17515,3 +17515,56 @@ shows PRESET = CUSTOM. (`upstream_report.py --check` clean.)
    widths in the other languages fits with item 1).
 3. Nothing else outstanding on the settings menu; the next feature work listed for the next session is in
    `PLAN-GTA2-RECOMPILED.md` §0 (P2.3 remainder, P2.4, P2.6, P3.1, P3.2) and the model/top-down handoffs above.
+## Turn 504 — the 2D ↔ 3D dive leaves from the game's own 2D camera (no sideways snap at the V press) and the climb lands back on it
+
+The user: "chce żeby przejście z top-down do 3d bardziej było płynne, kamera trochę szarpie, np. jak postać jest
+przesunięta względem środka czy jak szybko jadę samochodem, to kamera w top-down bardziej się przesuwa, ciężko mi to
+opisać, chcę się pozbyć tego rwania kamery".
+
+- **What jerked.** In the top-down view the picture is drawn from the game's own camera (`gViewCamera->mCurPos`): it
+  leads a driving car by `Camera::ApplyCarVelocityCameraOffset` (180–240 units of screen radius, `Camera.cpp`),
+  lags a running character (the `smooth_1` follow), pans on foot and stops at the map edge — so the character is
+  off the screen centre, more so the faster he moves. `SwoopCamera()` (`Source/3D/frame3d.cpp`) blended the camera
+  around the character's `focus` and placed the eye **straight above `focus`** at t = 0, the height and lens taken
+  from `CurrentTopDownPose()` only. On the first 3D frame the whole street therefore snapped sideways by the 2D
+  camera's lead/lag (the same in reverse on the climb: the dive ended above the character and the top-down frame
+  that followed was drawn from the game's camera again).
+- **The fix** (`SwoopCamera` in `frame3d.cpp`): the top-down end of the dive is the game's 2D camera position —
+  `topPivot = (gViewCamera->mCurPos.x, gViewCamera->mCurPos.y, focus.z)` — and the pivot glides from it to the
+  character's `focus` on the same eased clock (`pivot = topPivot + (focus - topPivot) * e`, `eye = pivot - fwd * d`).
+  So the first 3D frame stands where the 2D frame's eye was (the character off centre exactly as in 2D) and the
+  camera travels towards the character's back while it dives; the climb back returns the eye to the 2D camera's
+  place, matching the frame the game draws next. The 3D camera `BuildCamera` built may sit a little off the plain
+  orbit (eased eye height, terrain lift); that residual (`targetEye - (focus - targetFwd * distance)`) is carried
+  in with `e`, so the dive lands exactly on the camera the 3D view keeps using on the next frame. The FOV pulse is
+  now `sin²(π t)` (was `sin(π t)`): the lens starts and ends at the 2D picture's focal instead of jumping +10 % on
+  the first frame and dropping back abruptly on the last. The aspect blends from the game's screen aspect (the 2D
+  widescreen projection's width / height) to the 3D camera's.
+- **Top-down 3D frame after the climb**: the swoop is only applied while the view is the 3D one
+  (`if (sSwoop < 1.0f && sTppOn)` in `PresentTpp`). After a finished climb `sSwoop` stays 0, so the old condition
+  put a t = 0 dive pose above the character over the top-down 3D view's own pose (the game's 2D camera) — the same
+  sideways snap between the top-down 3D frame and the classic 2D frame (`REG2_3D_TD2D=1`).
+- **Not changed** (another session's uncommitted work in the same file, left alone): the chase-camera speed/heading
+  smoothing in `PresentTpp` (`kChaseFollowTau`, `kChaseSpeedTau`), the top-down 3D view and `shadowModel`, the
+  phone handset look.
+
+**Measured** (hidden `bil` run, private registry with `skip_frontend`, `REG2_3D_TPP=0`, player sprinting, V
+`REG2_3D_VKEYAT=900,2100`, `REG2_3D_SWOOPDBG=1`; `[swoopdbg]` eye / focus in cells):
+- **2D → 3D, before**: f899 (2D) eye y 99.7431, focus y 100.2236; f900 (first 3D frame, `swoop` 0.0226) eye y
+  **100.2441** — a 0.501-cell sideways snap in one frame, then 100.2855, 100.3137, 100.3976 …
+- **2D → 3D, after**: f899 eye y 99.7451; f900 eye y **99.7672** (`swoop` 0.0484), f901 99.7954, f902 99.9667,
+  f903 100.0072 … — the first 3D frame differs from the 2D one by 0.022 cell (the eased clock's own start), then
+  accelerates smoothly with the dive.
+- **3D → 2D**: before, the last 3D frame at `swoop` ≈ 0 had eye == focus (100.2208 = 100.2208) and the next 2D
+  frame was drawn from the game's camera; after, the last 3D frame (f2128) has eye y 99.7478 with focus y 100.1920 —
+  i.e. already back at the 2D camera's place (the 2D frames' eye 99.7455), so the handover to the 2D frame is
+  continuous. The dive still takes `kSwoopSeconds` = 0.60 s both ways.
+- Built with `tools/build3d.sh` (`frame3d.cpp` recompiled, the Run `reG23D` at 00:53). Note for scripted runs: the
+  shared test registry lost its `skip_frontend` block; a private run folder needs
+  `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` with `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`,
+  `skip_frontend = dword:00000001`, `stylename = sz:bil.sty` (the three symlinks data/player + that registry).
+
+**State for tomorrow**: the swoop camera fix is in `SwoopCamera` + the swoop call guard only; the visual sweep
+(TPP/car captures with `GTA2GL_CAPTURE_FLIPS`) after the guard was not re-run (same code path as the measured
+`fix` run). If the car dive still feels sharp, the next knob is the pivot glide of the car's velocity lead
+(180–240 units) — e.g. a longer `kSwoopSeconds` or a slower pivot ease relative to the tilt ease.

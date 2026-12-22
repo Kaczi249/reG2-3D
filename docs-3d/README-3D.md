@@ -785,6 +785,15 @@ because by day it darkened walls against the top-down view; the hemisphere of tu
   same curve, so the 2D frame hands over to a 3D picture of sprites and the dive dissolves them into models (and back
   on the climb). Switch: `REG2_3D_MODELBLEND=<0..1>` holds the dissolve at one value for a still. `REG2_3D_API view`
   snaps without the dissolve; the GAME menu 3D VIEW switch lands the swoop clock on the chosen view's end pose.
+  **Dive from the game's 2D camera (turn 504).** `SwoopCamera` starts the dive at the game's own 2D camera place
+  (`gViewCamera->mCurPos`, the eye the top-down picture is drawn from) and glides its pivot to the character's
+  `focus` on the eased clock — the top-down view leads a driving car (`Camera::ApplyCarVelocityCameraOffset`,
+  180–240 units), lags a runner and stops at the map edge, so the old dive straight above `focus` snapped the whole
+  picture sideways on the first 3D frame (0.50 cell measured) and did it again on the way back. The 3D camera's
+  own height/lift residual is carried in with the clock, the FOV pulse is `sin²(πt)` (starts and ends at the 2D
+  picture's focal) and the aspect blends from the game's screen aspect. The swoop only runs while the view is the
+  3D one (`sSwoop < 1 && sTppOn`), so the top-down 3D frame after a finished climb keeps the game's 2D camera pose
+  instead of a t = 0 dive pose above the character. `REG2_3D_SWOOPDBG=1` logs eye and focus every frame.
   **Basis at vertical (turn 199):** `BuildCameraBasis` names `right` for a camera looking straight down as the
   **limit** of `worldUp × fwd` as pitch → −π/2 from above, i.e. `(−cos yaw, sin yaw, 0)` (and `up = (sin yaw, cos
   yaw, 0)`) — the previous sign was reversed, so leaving vertical rotated the image by 180° (a jolt in the first
