@@ -63,23 +63,16 @@ bool Reversed(const Train* t)
     return t->mCarriages[0]->mCarInfoIdx != car_model_enum::TRAINCAB;
 }
 
-// The server's train reversed and this one not, or the other way: swapped as the game swaps them. The game's swap
-// reads both ends' physics and the lead's driver (the traffic driver, or the player driving it)
+// The server's train reversed and this one not, or the other way: swapped as the game swaps them
 bool MatchReversed(Train* t, bool there)
 {
     if (Reversed(t) == there)
     {
         return true;
     }
-    Car* lead = t->mCarriages[0];
-    Car* last = t->mCarriages[t->mWagonCount];
-    if (!t->mWagonCount || !lead->mPhysics || !last->mPhysics)
+    if (!t->mWagonCount)
     {
         return false;
-    }
-    if (!lead->mDriver)
-    {
-        lead->SpawnDriverPed();
     }
     t->ReassignTrainHead();
     return Reversed(t) == there;
