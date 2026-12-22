@@ -1075,3 +1075,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   across the width, `tub_mesh_lid_y`), `add_measured_details` builds the one centred bright bonnet patch (PAINT, plan
   uv); the fleet's other hood "vents" are recorded as lamp clusters / scorch marks (item 6 finding); 83 models rebuilt,
   546 066 tris, audits clean.
+- **512** open item 25, first chunk: the twenty builder-recorded body globals of `build_car.py` (`belt_line`,
+  `window_top`, `cabin_half`, `deck_*`, `roof_plates`, `BODY_LAYOUT`, `WHEEL_FLANK*`, `ARCH_CIRCLES`,
+  `LAST_ARCH_CUTS`, `rear_door_ys` …) become fields of a `BodyState` object (`BODY`); AST-driven rename, all 83
+  models rebuilt to identical md5, `test_build_car.py` checks the state object; what is left is the spec constants.

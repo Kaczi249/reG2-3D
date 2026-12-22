@@ -141,6 +141,24 @@ if doors_symmetric:
 else:
     print("%-52s skipped (doors not symmetric in the game's table)" % "model: mirror-symmetric within 3%")
 
+# The body state the builders record about the body they built (turn 512): the finished build left its own record on
+# BODY, a fresh state carries the defaults, and reset() clears the record so another build starts from them.
+check("body state: the layout of the built body", bc.BODY.body_layout in (
+    "onebox", "cabbox", "threebox", "beetle", "tractor", "trailer", "tank"), bc.BODY.body_layout)
+# A body with a cabin records its belt line and its arch circles (a tank and a tractor build neither).
+if bc.BODY.body_layout in ("threebox", "onebox", "cabbox", "beetle"):
+    check("body state: the built body recorded its belt line", bc.BODY.belt_line is not None,
+          repr(bc.BODY.belt_line))
+fresh = bc.BodyState()
+check("body state: a fresh state is the default one",
+      fresh.belt_line is None and fresh.window_top is None and fresh.cabin_half is None and fresh.deck_surface is None
+      and fresh.body_layout == "threebox" and fresh.roof_plates == [] and fresh.wheel_flank is None
+      and fresh.wheel_radius_scale == 1.0 and fresh.arch_circles == [] and fresh.last_arch_cuts == [])
+bc.BODY.reset()
+check("body state: reset clears the record",
+      bc.BODY.belt_line is None and bc.BODY.deck_surface is None and bc.BODY.roof_plates == []
+      and bc.BODY.wheel_flank is None and bc.BODY.arch_circles == [])
+
 if failures:
     raise SystemExit("test_build_car: %d check(s) failed: %s" % (len(failures), ", ".join(failures)))
 print("test_build_car: all checks passed (%s)" % os.path.basename(spec_path))

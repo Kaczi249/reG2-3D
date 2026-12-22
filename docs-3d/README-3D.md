@@ -3330,6 +3330,17 @@ cover (the Meteor 048) — with `PAINT` on the lid (the plan uv carries the art 
 "vent" stays paint, and the fleet's other hood "vent" records are the headlamp clusters the nose rows hold (Miara,
 GT-A1, Z-Type, Trance-Am) or wreck scorch marks (turn 511 finding, for the next bonnet pass).
 
+**The body state of a build (turn 512, open item 25).** What the kind's builder records about the body it built for
+the stages after it — the measured details, the doors, the lamps, the uv bake — lives in one `BodyState` instance
+`BODY` in `build_car.py`, not in module globals: `belt_line`, `window_top`, `cabin_half`, `dome_surface`,
+`dome_half_at_height`, `deck_surface`, `deck_top_at`, `deck_bonnet_end`, `deck_glass_edge`, `windscreen_post_z`,
+`roof_plates`, `body_layout`, `wheel_flank`, `wheel_flank_plain`, `wheel_flank_min`, `wheel_flank_min_plain`,
+`wheel_radius_scale`, `rear_door_ys`, `arch_circles`, `last_arch_cuts`. `BodyState.reset()` gives every field its
+default and a fresh `BodyState()` is that default state, so a builder cannot read a value an earlier builder left
+behind. The spec's own numbers (`width`, `length`, `base`, `kind`, `style`, `stations_z`, `DOORS`, `PART_INFO`, the
+materials) are still module level — read-only for the build. The generator is byte-deterministic (same spec, same
+`.glb` bytes), which is how the rename was verified: all 83 models rebuilt to the committed md5.
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

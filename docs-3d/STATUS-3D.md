@@ -8921,10 +8921,10 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
     (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
 
-25. **PARTLY DONE — turn 428 added `REG2_BUILD_STATS` (stage timings) and the committed `tools/models/blender/test_build_car.py`; the `CarBuilder` refactor of the module globals is still open.** `build_car.py` follow-ups from the turn 298 review: the module globals (`kind`, `style`, `width`,
-    `length`, `base`, `belt_line`, `window_top`, `cabin_half`, `DOORS`, `WHEEL_RADIUS`) still make the builders
-    order-dependent; a `CarBuilder` holding the spec/state is the gradual refactor the review asks for (not a rewrite
-    of the algorithms). Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
+25. **PARTLY DONE — turn 428 added `REG2_BUILD_STATS` (stage timings) and the committed `tools/models/blender/test_build_car.py`; turn 512 moved the twenty builder-recorded body globals (`belt_line`, `window_top`, `cabin_half`, `deck_*`, `roof_plates`, `BODY_LAYOUT`, `WHEEL_FLANK*`, `ARCH_CIRCLES`, `LAST_ARCH_CUTS`, `rear_door_ys`, …) into a `BodyState` object (`BODY`) — verified by all 83 models rebuilding to the committed md5; the spec constants are still module globals.** `build_car.py` follow-ups from the turn 298 review: the module globals (`kind`, `style`, `width`,
+    `length`, `base`, `DOORS`, `WHEEL_RADIUS`, `PART_INFO`, the stations) are next into a spec/constants object; the
+    script still builds at import time (spec load, `bmesh.new()` and the build are module level), so a second build in
+    the same process is not available yet. Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
     for the geometry helpers (the negative spec tests of turn 298 are a Blender-script run, not committed tests).
 26. **OPEN — the plan texture on the wrong surfaces and the flat lacquer** (turn 301; the fragment is in
     `docs-3d/car-texturing-fragment.md`, the measurements in the Turn 301 section):
@@ -18030,3 +18030,40 @@ The user: "kontynuuj" (continuing the car-model queue; what is left there is ope
   bonnet pass needs a luminance-based measure of the bright bonnet shape in `carparts.py`, not the current `vent`
   list.
 - **Docs**: README-3D (geometry-audit section: turn 511 paragraph), PLAN-3D bullet 511.
+
+## Turn 512 — the body state the car builders record moves into a `BodyState` object (open item 25, first chunk)
+
+The user: "kontynuuj" (continuing the car-model queue). Item 25's review point is that the builders are
+order-dependent through module globals; this turn takes the globals the builders **write for the stages after them**
+out of module scope.
+
+- **What moved.** Twenty module globals of `build_car.py` are now fields of a `BodyState` instance (`BODY`), declared
+  and documented in one place (the class gives the fields their defaults in `reset()`, so a build — or a test —
+  starts from the same state every time):
+  `belt_line`, `window_top`, `cabin_half`, `dome_surface`, `dome_half_at_height`, `deck_surface`, `deck_top_at`,
+  `deck_bonnet_end`, `deck_glass_edge`, `windscreen_post_z`, `roof_plates`, `body_layout` (was `BODY_LAYOUT`),
+  `wheel_flank`, `wheel_flank_plain`, `wheel_flank_min`, `wheel_flank_min_plain`, `wheel_radius_scale`
+  (was `WHEEL_RADIUS_SCALE`), `rear_door_ys`, `arch_circles` (was `ARCH_CIRCLES`), `last_arch_cuts`
+  (was `LAST_ARCH_CUTS`). Every read and write is `BODY.<field>`; the thirteen `global …` statements and the
+  fourteen `globals()[…] = …` writes (the `WHEEL_FLANK*` / `WHEEL_RADIUS_SCALE` assignments the builders made
+  through the module dict) are gone; the scattered declaration comments (wheel-seat block, belt-line block,
+  arch-circle block, `rear_door_ys`) moved into the class beside their field, so the explanation of a field is where
+  the field is declared.
+- **How it was done (and verified).** The rename was AST-driven, not a text search: only `ast.Name` nodes of the
+  twenty identifiers were rewritten (comments, strings and `foo.attr` names untouched), the `global` statements
+  were dropped whole, the `globals()[…]` assigns rewritten keeping their indentation, and the one name that shadows
+  a field — `build_beetle`'s local `def dome_half_at_height` — was checked by hand and keeps its local reference
+  (`BODY.dome_half_at_height = dome_half_at_height`). No function had a local variable of one of the twenty names
+  (AST-swept before the rewrite). **The builder is byte-deterministic** (rebuilt ten models across every kind before
+  the change: identical md5 to the committed GLBs), so the refactor is proven behaviour-preserving: after it, all 83
+  models rebuilt to the **same md5** as the committed `assets/models/cars/*.glb` (0 diffs).
+- **Tests.** `test_build_car.py` gained five checks: the built body's recorded `body_layout`, its belt line (bodies
+  with a cabin), a fresh `BodyState()` carrying the defaults, and `BODY.reset()` clearing the record — all pass on
+  001, 008, 023, 036, 048, 054, 057, 063, 065, 086 (every builder kind; 054 tank and 063 tractor have no belt line
+  and the check is conditioned on the layout).
+- **What is left of item 25.** The spec-derived constants (`kind`, `style`, `width`, `length`, `base`, `table`,
+  `PART_INFO`, `DOORS`, `REAR_DOORS`, `WHEEL_RADIUS`, the station lists) are still module globals — they are the same
+  for the whole build and read-only to the builders (except `add_flank_plate`'s `base` local), and `bm` /
+  `WHEELS` / `UV_FORCE_PANEL` / `GLASS_PLAN_UV` are mesh-level. The next chunk is the spec/constants object; the
+  script still builds at import time.
+- **Docs**: PLAN-3D bullet 512, STATUS open item 25 amended.
