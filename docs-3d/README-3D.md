@@ -1930,6 +1930,24 @@ models (`SpritesInsteadOfModels`), so the top-down and 3D views share one lighti
   → `view 2d` returns the same top-down 3D picture (MAD 0.37/255, only the clock), 59–84 fps; the Vulkan renderer's
   top-down frame unchanged (same picture as GL top-down).
 
+**Top-down shadows come from the 3D models, the sprites show the car (turn 510).** In the top-down 3D view a car or a
+body with a model is still the game's sprite billboard in the colour picture, but it casts its 3D model's shadow, the
+same silhouette the 3D view casts:
+- `frame3d.cpp` `HideSprite` (flagged by `sTopDown3D`): the sprite billboard is added with `castsShadow = false`
+  (`addBillboard(fade, castsShadow)`) and the model is added normally and marked `PortModels3DDraw::SetLastShadowOnly(true)`;
+  the view-change dissolve is held at 1 for it (`modelBlend = 1`) and `NoteTppCar` is skipped (no aimed-car card in
+  the top-down view). `REG2_3D_SPRITES` / `REG2_3D_TOPDOWN3D` (the new global `sSpritesForced`) keep pure sprite
+  stand-ins with card shadows; TPP is unchanged (`shadowModel` is false there).
+- `models3d_draw.{hpp,cpp}`: `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`; `Draw` skips
+  `mShadowOnly` instances in the colour and mirror passes, so they only go into the sun's depth maps and the lamp
+  tiles (their `ShadowCasterHash` includes them).
+- `shader/models_sprite.vert.glsl`: looking straight down (`lying = smoothstep(0.80, 0.95, clamp(-uFwd.z, 0, 1))`,
+  1 in the top-down view, 0 in TPP) the card's centre drops by half its height minus 0.02
+  (`centre = uCentre - vec3(0, 0, lying * (uSize.y * 0.5 - 0.02))`) so the billboard lies on the sprite's own base
+  layer (its road footprint, no parallax from the elevated card), and the depth passes use the same map-plane
+  `turn` and `centre` when looking down (a fence/lamp/prop card's own shadow belongs to the picture on screen,
+  instead of an unrotated camera-axis rectangle floating half the sprite height up).
+
 **OPENGL top-down at LIGHTING = NOON (turn 366).** The game clears `gLightingDrawFlag` when its LIGHTING option is
 NOON (`Init_FrameRateLightingAndExplodingScores` in `Source/winmain.cpp`), so every tile and sprite is drawn without
 `FLAG_LIGHTING`. The modern top-down pass (the sun, its shadow map, the NPC and car shadows, the glint) hung on that

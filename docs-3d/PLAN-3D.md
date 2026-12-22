@@ -1063,3 +1063,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   greenhouse_section, both band_levels): 62 GLBs rebuilt, 552 758 → 545 942 tris, `--slivers` 22 548 → 21 357,
   carcheck 83/0, overhangs 0/83, crossings 0, doors empty, symmetry 1230/500 689 (0.25 %); ring thinning to 10 mm
   tried and dropped (moved door edges on 012/041).
+- 510: top-down 3D view car/body shadows from the 3D models — `Instance::mShadowOnly` + `SetLastShadowOnly(bool)`
+  (`models3d_draw.{hpp,cpp}`, skipped in the colour/mirror pass) and `HideSprite` (`frame3d.cpp`): in the top-down 3D
+  view a car/body with a model gets the sprite billboard without a cast shadow and the model as a shadow-only caster
+  (the sprite stays the picture; `modelBlend` 1, `NoteTppCar` skipped, `sSpritesForced` read once in `PollToggle`);
+  `models_sprite.vert.glsl` lays the card on its base layer looking straight down (`lying`, centre dropped half its
+  height) and the depth passes use the same map-plane `turn`/`centre`. State: units build, full link blocked by a
+  WIP in `port/src/settings.cpp`; next: verify the car shadow in a hidden top-down run at hour 12/15 with a car in
+  frame, then Vulkan and night.

@@ -55,6 +55,10 @@ struct Instance
     // Whether the sprite casts a shadow (the game's own CastsShadow: peds, cars, objects with mHasShadows) — the
     // 3D depth pass draws it as an upright alpha-tested card, the same silhouette the top-down view casts.
     bool mSpriteShadow;
+    // Turn 510: a model drawn only into the depth passes (the sun's maps and the lamp tiles), skipped in the colour
+    // and mirror passes: in the top-down 3D view the colour picture is the game's sprites, while a car or a body
+    // still casts its 3D model's shadow as the 3D view does.
+    bool mShadowOnly = false;
     // A static map piece (the crane mast): never faded out by the game's body drawing range.
     bool mAlwaysDrawn;
     // A ground decal: a skid mark or a blood pool lies on the floor at the sprite's own angle instead of standing
@@ -293,6 +297,9 @@ void AddCarTilt(float pitch, float roll);
 // The cross-fade alpha (0..1) of the instance just added — the most recent AddCar/AddPed/AddSprite call: 1 on an
 // ordinary frame, 0..1 for a model or its sprite stand-in during the 2D <-> 3D view change.
 void SetLastFade(float fade);
+// Turn 510: marks the instance just added as a shadow caster only (drawn into the depth passes, not the colour or
+// mirror passes) — the top-down 3D view's car and body models, whose visible picture is the game's sprite.
+void SetLastShadowOnly(bool on);
 void AddSprite(const void* pTexture, float x, float y, float z, float width, float height, float angle,
                bool castsShadow = true);
 // The same sprite laid flat on the ground: skid marks, blood pools, footprints, the crane's own art. `castsShadow`

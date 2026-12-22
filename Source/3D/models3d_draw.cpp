@@ -1497,6 +1497,15 @@ void SetLastFade(float fade)
     sInstances.back().mFade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
 }
 
+void SetLastShadowOnly(bool on)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mShadowOnly = on;
+}
+
 void SetSpriteLoader(SpriteLoader pLoader)
 {
     sSpriteLoader = pLoader;
@@ -7519,6 +7528,12 @@ void Draw(const GLFuncs& gl)
     for (size_t i = 0; i < sInstances.size(); i++)
     {
         const Instance& instance = sInstances[i];
+        // Turn 510: a shadow-only caster (the top-down 3D view's car and body models) draws only into the depth
+        // passes — the colour and mirror passes show the game's sprite for it.
+        if (instance.mShadowOnly && colorPass)
+        {
+            continue;
+        }
         BuildModel(gl, instance.mModel);
         if (instance.mModel < 0 || static_cast<size_t>(instance.mModel) >= sModels.size())
         {

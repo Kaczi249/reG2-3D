@@ -17938,3 +17938,53 @@ rail samples 1.3 mm apart (the small rail radius), and the hypercar canopy's gla
 22 548 → 21 357, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty, `--symmetry`
 1230 / 500 689 (0.25 %), `test_build_car.py` passes on the sample specs; modelsheet renders of 000/012/036/068
 compared before and after — the shapes are unchanged.
+
+## Turn 510 — the top-down 3D view's car and body shadows come from the 3D models (shadow-only casters); sprite cards lie on their base when seen from above
+
+The user: "cienie aut są źle rysowane w top-down" with a screenshot of a yellow car in the top-down view and a big
+dark shadow blob shifted below it, away from the car ("w 3d cień wraca i działa normalnie").
+
+- **What was wrong (the turn 486 top-down 3D view).** `HideSprite` registers every car and body as its game sprite
+  billboard (`SpritesInsteadOfModels`), and `AddSprite` centres the card half its height above the road
+  (`mZ = z + height * 0.5`). The top-down camera is straight above (`BuildCameraBasis(kTopDownYaw, kTopDownPitch)`),
+  so the billboard lay in the ground plane but at that height (a car sprite is ~1.3 cell tall → the card's centre
+  0.65 cell up):
+  - the perspective camera (about 9 cells up) drew the sprite shifted from its road footprint;
+  - the sun pass drew the card as `uCentre + uRight * corner.x + uUp * corner.y` (the camera's axes, not the
+    sprite's own map-plane angle), so the shadow was a floating rectangle the sun projected well away from the car
+    — the lower the sun, the further the blob; and it was not even the silhouette the colour pass showed.
+  Classic 2D draws the sprite flat on its base (the game's own draw layer) and its card shadows sit at the object.
+- **The fix — a car or a body casts its 3D model's shadow in the top-down 3D view** (the same model silhouette the
+  3D view casts; the colour picture stays the game's sprite):
+  - `Source/3D/models3d_draw.{hpp,cpp}`: new `Instance::mShadowOnly` (default false) and `SetLastShadowOnly(bool)`
+    for the instance just added; `Draw` skips `mShadowOnly` instances in the colour (and mirror) pass, so they are
+    only drawn into the sun's depth maps and the lamp tiles.
+  - `Source/3D/frame3d.cpp` `HideSprite`: in the top-down 3D view (`sTopDown3D`), a car or a char with a 3D model
+    (`FindCar` / `FindPedByOrdinal` >= 0, unless `REG2_3D_SPRITES` / `REG2_3D_TOPDOWN3D` forced the stand-ins — the
+    new global `sSpritesForced`, read once in `PollToggle`) gets its sprite billboard added with `castsShadow = false`
+    (the `addBillboard` lambda takes a second `castsShadow` argument) and then its model added normally and marked
+    `SetLastShadowOnly(true)`. The view-change dissolve is held at 1 for those (`modelBlend = 1`; the sprite is the
+    picture, the model is only its shadow), and the aimed-car HUD note (`NoteTppCar`) is skipped in the top-down
+    view. TPP is unchanged (`shadowModel` false there: the models draw as before, sprites only in the swoop).
+  - `Source/3D/shader/models_sprite.vert.glsl`: when the camera looks straight down
+    (`lying = smoothstep(0.80, 0.95, clamp(-uFwd.z, 0, 1))` — 1 in the top-down view, 0 in TPP) the card's centre
+    drops by half its height minus 0.02 (`centre = uCentre - vec3(0, 0, lying * (uSize.y * 0.5 - 0.02))`): the
+    billboard lies on the sprite's own base layer (its road footprint) with no parallax from the elevated card, and
+    the depth passes use the same `turn` (map-plane spun, not `corner`) and `centre` when looking down — so a
+    card's own shadow (a fence, a lamp post, a prop, a car without a model) belongs to the picture on screen.
+    Looking from the side nothing changes (`lying` = 0).
+- **State (work in progress — tomorrow).** The two touched translation units build (`frame3d.cpp`,
+  `models3d_draw.cpp`), and `reg2_shaders_text.hpp` was regenerated with the new vertex shader. The full
+  `tools/build3d.sh` link is currently blocked by another session's WIP in `port/src/settings.cpp:170`
+  (`excess elements in array initializer`), not by this turn. A hidden run of the earlier build (GL, 2560×1440,
+  RENDERER = OPENGL) showed the player body standing on its sprite with a model shadow beside it in the top-down
+  3D view; the car shadow with a car in frame at a low sun still has to be confirmed on the rebuilt binary
+  (in the `tp 84.5 243.4` shots traffic was present but not a clear low-sun car shadow, and at hour 12 no car was
+  in frame at that spot).
+- **For tomorrow**: rebuild once `settings.cpp` compiles again, then a hidden top-down 3D run at hour 12 / 15 with
+  a car in frame: the car sprite sits on its footprint and its shadow is the model's silhouette at the car (not the
+  old offset blob); the same for pedestrians and for prop cards (fences, lamp posts — flat, sprite-angled in the
+  depth pass); Vulkan top-down the same; TPP unchanged; the V dive still dissolves sprites ↔ models. Then the same
+  check on the Vulkan renderer and at night (lamp shadow tiles, `ShadowCasterHash` now hashes the shadow-only models
+  too).
+- **Docs**: README-3D (top-down 3D view section: turn 510 paragraph), PLAN-3D bullet 510.
