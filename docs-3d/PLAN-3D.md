@@ -1161,3 +1161,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   branches); measured in a hidden frontend run: the page fits (14 lines), FONTS reads NEW/ORIGINAL, Left writes
   `port_font_style = 0` and the page text turns pixel at once.
 - 540: top-down 3D sprites fixed — depth test off for the colour sprite pass in the top-down 3D view (cards draw in the game's order, no longer swallowed by walls, Vulkan pipeline 2), native `GL_NEAREST` sprite texture (`SpriteTextureCrisp`, `SpriteTex::mCrispId`) instead of the 4× Lanczos upscale, `Instance::mSunLift`/`SetLastSunLift` + `uSpriteSunLift`/`SpriteDraw::mLift` + 8-argument `Shade(..., shadowWorld, ...)` lifting the card's shadow query to the model roof (no self-shadow from its own shadow-only model), attached turret sprites no longer hidden in top-down 3D, `AddCraneArt` skipped there (no duplicate crane cards / 3D mast); A/B hidden bil 2560×1440 vs `REG2_3D_TD2D=1`, Vulkan top-down checked.
+- 543: Romero's tail (`BODY_SHAPES[0] = "tapered"`, `tail_taper` over the last 24 %, rear bumper/fins follow);
+  Medicar's livery from the sprite (`PLAN_ROOF_STYLES`, roof rack geometry removed, roof reads the plan art — the
+  red cross, no sawtooth); the 1940s front in `build_threebox` (narrow crowned bonnet core + two front fenders,
+  18 cars; `uv_role 3`/`forced_plan_uv`, `BODY.deck_surface_x`, `BODY.bonnet_core_half`, `add_side_markers(skip_front=)`,
+  spear starts behind the fender, hood badges as deck plates); Bug/Big Bug fender tops 0.46/0.40 → 0.58/0.50;
+  fleet 534 508 → 576 818 tris, overhangs 0, crossings 0, doubles 0, overlaps 211, symmetry 0.22 %, carcheck 83/0.

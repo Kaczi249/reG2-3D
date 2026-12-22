@@ -667,6 +667,14 @@ class BodyState(object):
         # kept clear of the cabin.
         self.deck_top_at = None
         self.deck_bonnet_end = None
+        # The same lid as a function (x, z) for the panels that are not one crowned sheet: the narrow bonnet core of
+        # the 1940s front stands over the tub's lid along the centre line, so a measured hood part (the grille band,
+        # a bonnet ornament) has to follow the body across x and not just along z.
+        self.deck_surface_x = None
+        # The half width of that narrow bonnet core as a function of z (None on a body without one): a measured hood
+        # badge wider than the core is drawn in to it, or its outline would step down off the core and cut it.
+        self.bonnet_core_half = None
+        self.bonnet_core_z0 = None
         # Where the rear glass pane ends behind the cabin when it runs on to the sprite's apex row (`rear_wedge` of
         # the three-box builder): a measured boot ornament that starts under that pane is the bright reflection band
         # the art draws on the glass, not a boot ornament (the Meteor, turn 441).
@@ -845,6 +853,10 @@ bm = bmesh.new()
 # paint instead of the plan or the rim band (see bake_plan_uv / forced_panel_uv).
 uv_role_layer = bm.faces.layers.int.new("uv_role")
 UV_FORCE_PANEL = False
+# A part that is the sprite's own plan panel whatever its distance to the outline says: the narrow bonnet standing
+# between the fenders (uv_role 3), whose top faces sit well inside the rim band's reach yet must read the art's
+# bonnet (the ornament strip, the seams), not the flank.
+UV_FORCE_PLAN = False
 # Glass panes that lie on a dome the top-down art really draws (a canopy's screens): they read the sprite's own
 # glass band through the plan uv (value 2 on uv_role); every other glass face keeps (-1, -1).
 GLASS_PLAN_UV = False
@@ -866,6 +878,19 @@ class forced_panel_uv(object):
     def __exit__(self, *exc):
         global UV_FORCE_PANEL
         UV_FORCE_PANEL = self.previous
+
+
+class forced_plan_uv(object):
+    """With this, every face added reads the sprite's plan art (uv_role 3) whatever its distance to the outline."""
+
+    def __enter__(self):
+        global UV_FORCE_PLAN
+        self.previous = UV_FORCE_PLAN
+        UV_FORCE_PLAN = True
+
+    def __exit__(self, *exc):
+        global UV_FORCE_PLAN
+        UV_FORCE_PLAN = self.previous
 
 
 for i, name in enumerate(MATERIALS):
@@ -912,7 +937,7 @@ def add_face(verts, material, outward, smooth=True):
     f = bm.faces.new(clean)
     f.material_index = material
     f.smooth = smooth
-    f[uv_role_layer] = 1 if UV_FORCE_PANEL else (2 if GLASS_PLAN_UV else 0)
+    f[uv_role_layer] = 3 if UV_FORCE_PLAN else (1 if UV_FORCE_PANEL else (2 if GLASS_PLAN_UV else 0))
     f.normal_update()
     if f.normal.dot(to_blender(outward)) < 0.0:
         f.normal_flip()
@@ -2661,7 +2686,7 @@ def symmetrize_profile(profile):
 
 
 def add_contour_part_sym(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
-                         half_at_y=None):
+                         half_at_y=None, surface_x=None):
     """add_contour_part with the decoration made symmetric: a one-sided outline is added together with its mirror
     image, and one that crosses the centre line is pulled out to a symmetric width row by row — the part map
     measures pixels on a sprite lit from one side, so even an outline that straddles the centre line comes out
@@ -2673,12 +2698,12 @@ def add_contour_part_sym(profile, y_centre, height, material, half_override=None
         return
     if min(xs) >= 0.0 or max(xs) <= 0.0:
         add_contour_part(profile, y_centre, height, material, half_override=half_override, half_scale=half_scale,
-                         surface=surface, half_at_y=half_at_y)
+                         surface=surface, half_at_y=half_at_y, surface_x=surface_x)
         add_contour_part(mirror_profile(profile), y_centre, height, material, half_override=half_override,
-                         half_scale=half_scale, surface=surface, half_at_y=half_at_y)
+                         half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x)
         return
     add_contour_part(symmetrize_profile(profile), y_centre, height, material, half_override=half_override,
-                     half_scale=half_scale, surface=surface, half_at_y=half_at_y)
+                     half_scale=half_scale, surface=surface, half_at_y=half_at_y, surface_x=surface_x)
 
 
 # A measured "lamp" wider than this share of the body is not a lamp: the part map takes the sprite's brightest
@@ -3094,7 +3119,7 @@ def contour_rows(profile, half_override=None, half_scale=0.94):
 
 
 def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
-                     half_at_y=None):
+                     half_at_y=None, surface_x=None):
     """A thin solid whose outline follows the sprite's own per-row pixel spans.
 
     `profile` holds [z_fraction, x_left, x_right] rows measured by tools/carparts.py (x is normalised to the body's
@@ -3116,7 +3141,13 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
     y_top = y_centre + height * 0.5
     ring = []
     for z, x0, x1 in rows_out:
-        if surface is not None:
+        if surface_x is not None:
+            # A lid that is not one crowned sheet (the narrow bonnet core of the 1940s front): each corner of the
+            # row rests on the body's own top at its own x.
+            bot0 = surface_x(x0, z) + 0.0004
+            bot1 = surface_x(x1, z) + 0.0004
+            row_bot, row_top = bot0, bot1
+        elif surface is not None:
             # Rest on the lid instead of sinking a quarter of the height into it: the sunk bottom put the part's
             # sides through the lid faces (the lamp/paint crossing class of the turn 391 audit, turn 397).
             row_bot = surface(z) + 0.0004
@@ -3130,7 +3161,10 @@ def add_contour_part(profile, y_centre, height, material, half_override=None, ha
             if x1 - x0 < 0.004:
                 mid = (x0 + x1) * 0.5
                 x0, x1 = mid - 0.002, mid + 0.002
-        ring.append((V((x0, row_top, z)), V((x1, row_top, z)), V((x1, row_bot, z)), V((x0, row_bot, z))))
+        if surface_x is not None:
+            ring.append((V((x0, bot0 + height, z)), V((x1, bot1 + height, z)), V((x1, bot1, z)), V((x0, bot0, z))))
+        else:
+            ring.append((V((x0, row_top, z)), V((x1, row_top, z)), V((x1, row_bot, z)), V((x0, row_bot, z))))
     for i in range(len(ring) - 1):
         a, b = ring[i], ring[i + 1]
         add_face([a[0], a[1], b[1], b[0]], material, Vector((0, 1, 0)), smooth=False)
@@ -3441,11 +3475,40 @@ def add_measured_details(roof_height):
                 scale = 0.94
                 height = 0.014
             material = CHROME if rec.get("material") == "chrome" else LAMP
+            if panel == "hood" and BODY.deck_surface_x is not None and len(profile) >= 2:
+                # The narrow bonnet core of the 1940s front: a measured badge is laid across the core's crowned lid
+                # as a plate (the way the Meteor's engine cover is laid on its bonnet), not as a block resting on one
+                # height — that block's outer end stood over the step down to the fender shelf.
+                rows = contour_rows(symmetrize_profile(profile), None, scale)
+                if BODY.deck_bonnet_end is not None:
+                    rows = [row for row in rows if row[0] <= BODY.deck_bonnet_end - 0.004]
+                core = BODY.bonnet_core_half
+                if core is not None:
+                    # The core is narrower than the tub's lid and starts behind the grille: a badge that reaches
+                    # past the core's edge is drawn in to the core's own width and one that lies in front of the core
+                    # is dropped (a plate across either step cut the core's side wall and its front cap).
+                    z_core0 = BODY.bonnet_core_z0 if BODY.bonnet_core_z0 is not None else rows[0][0]
+                    drawn = []
+                    for z, x0, x1 in rows:
+                        if z < z_core0 + 0.002:
+                            continue
+                        hw = max(0.02, core(z) * 0.90)
+                        m = max(abs(x0), abs(x1), 1e-6)
+                        if m > hw:
+                            k = hw / m
+                            x0, x1 = x0 * k, x1 * k
+                        drawn.append((z, x0, x1))
+                    rows = drawn
+                if len(rows) >= 2:
+                    add_deck_plate(rows, BODY.deck_top_at, material, raise_top=height)
+                    added += 1
+                continue
             # A roof ornament rests on the roof's own top height: without a surface it sank a quarter of its height
             # into the roof and its sides cut the roof faces (car_chrome/car_paint on the truck, turn 407).
             surface = panel_surface if panel != "roof" else (lambda z, _t=roof_height: _t)
             add_contour_part_sym(profile, y + height * 0.25, height, material, half_scale=scale, surface=surface,
-                                 half_at_y=panel_half if panel != "roof" else None)
+                                 half_at_y=panel_half if panel != "roof" else None,
+                                 surface_x=BODY.deck_surface_x if panel != "roof" else None)
             added += 1
         # A "vent" of the part map is a dark patch the top-down art draws on the bonnet or the roof. As geometry it
         # came out as an 8 mm black plate lying on the body, which in the 3D view read as a bar stuck to the paint
@@ -3561,21 +3624,6 @@ def add_roof_extras(roof_top, roof_z0, roof_z1, roof_half, beacon_share=0.20):
         box((-(lens_half + 0.004), lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_RED)
         box((lens_half + 0.004, lens_y, bar_z), (lens_half, lens_h, lens_len), BEACON_BLUE)
         box((0.0, lens_y - 0.001, bar_z), (0.008, lens_h * 0.86, lens_len), CHROME)
-        if style == "medicar":
-            # The roof rails the Medicar's own art draws along both edges of the roof, running back from the
-            # windscreen, with cross bars: the luggage rack of the ambulance body.
-            rail_x = max(0.02, roof_half * 0.84)
-            # The rails start behind the light bar: the bar's TRIM box stood across the whole roof at the front
-            # and the rails ran through it (car_chrome/car_trim, turn 444).
-            rail_z0 = max(roof_z0 + (roof_z1 - roof_z0) * 0.10, bar_z + bar_len * 0.5 + 0.012)
-            rail_z1 = roof_z1 - (roof_z1 - roof_z0) * 0.05
-            rail_len = max(0.05, rail_z1 - rail_z0)
-            for side in (-1.0, 1.0):
-                box((side * rail_x, roof_top + 0.016, (rail_z0 + rail_z1) * 0.5),
-                    (0.016, 0.018, rail_len), CHROME)
-            for k in range(1, 4):
-                zc = rail_z0 + rail_len * k / 4.0
-                box((0.0, roof_top + 0.016, zc), (rail_x * 2.0, 0.012, 0.016), CHROME)
         return
     if style == "fire":
         # The ladder runs over the front three quarters of the deck and stops short of the rear strip: the sprite's
@@ -3934,10 +3982,11 @@ def add_door_handles(flank, y, material=TRIM, door_offset=0.0, wall_top=None):
             add_flank_plate(flank, side, hz, handle_len, hy, 0.014, material, proud=0.004 + door_offset)
 
 
-def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
+def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None, skip_front=False):
     """Amber side markers behind the front wheel and red ones behind the rear wheel, flush on the flank.
     `top_of(z)` is the body's top height there: a body whose tail sinks (the hypercar) keeps its marker below the
-    deck instead of hanging in the air above it."""
+    deck instead of hanging in the air above it. `skip_front` leaves the amber one out where a front fender stands
+    over the wing and would bury the marker inside its own mudguard."""
     if skipped("markers"):
         return
     m_len = clamp(length * 0.034, 0.022, 0.044)
@@ -3946,7 +3995,7 @@ def add_side_markers(flank, y, nose_z, tail_z, offset=0.0025, top_of=None):
     zf = nose_z + length * 0.085
     zr = tail_z - length * 0.085
     for side in (-1.0, 1.0):
-        for z, mat in ((zf, LAMP), (zr, LAMP_REAR)):
+        for z, mat in (() if skip_front else ((zf, LAMP),)) + ((zr, LAMP_REAR),):
             my = y if top_of is None else min(y, top_of(z) - max(0.012, m_h * 1.4))
             if my - base < 0.008:
                 continue
@@ -4571,9 +4620,13 @@ def build_beetle():
     rear_to_cabin = min(wheel_radius * 2.2, max(0.04, z_rear_wheel - door_hi - 0.012))
     front_to_nose = min(length * 0.17, max(0.04, z_front_wheel + length * 0.5 - 0.01))
     rear_to_tail = min(wheel_radius * 2.2, max(0.04, length * 0.5 - z_rear_wheel - 0.01))
+    # The wing's own top: a Beetle's mudguard stands proud of the dome's shoulder beside the bonnet — at 0.46 of
+    # the body height it sat just under the dome there and the wings were invisible from above (user, turn 538: the
+    # Bug is closest to the 1940s bonnet-and-fenders look but has to be done better).
+    front_fender_top, rear_fender_top = 0.58, 0.50
     for side in (-1.0, 1.0):
-        fender(z_front_wheel, front_to_cabin, front_to_nose, 0.46, side)
-        fender(z_rear_wheel, rear_to_tail, rear_to_cabin, 0.40, side)
+        fender(z_front_wheel, front_to_cabin, front_to_nose, front_fender_top, side)
+        fender(z_rear_wheel, rear_to_tail, rear_to_cabin, rear_fender_top, side)
     # Running boards between the fenders: a strip on the body's own flank (a box at one half width cut the
     # tapering dome — car_paint/car_trim on the Bug and the Big Bug, turn 441).
     for side in (-1.0, 1.0):
@@ -4622,9 +4675,10 @@ def build_beetle():
         for zf in lamp_zs:
             # The lamp climbs the fender's slope (0.53 at the nose): a tube lifted by its radius *vertically* sits
             # r·(1/cos θ − 1) inside the fender, so the lift is the radius times the slope's own length.
-            top_z = fender_mesh_top(zf, z_front_wheel, front_to_cabin, front_to_nose, 0.46)
-            slope = ((fender_mesh_top(zf + 1e-3, z_front_wheel, front_to_cabin, front_to_nose, 0.46)
-                      - fender_mesh_top(zf - 1e-3, z_front_wheel, front_to_cabin, front_to_nose, 0.46)) / 2e-3)
+            top_z = fender_mesh_top(zf, z_front_wheel, front_to_cabin, front_to_nose, front_fender_top)
+            slope = ((fender_mesh_top(zf + 1e-3, z_front_wheel, front_to_cabin, front_to_nose, front_fender_top)
+                      - fender_mesh_top(zf - 1e-3, z_front_wheel, front_to_cabin, front_to_nose,
+                                        front_fender_top)) / 2e-3)
             lamp_pts.append((lx, top_z + lamp_r * math.sqrt(1.0 + slope * slope) + 0.0012, zf))
         poly_tube(lamp_pts, lamp_r, LAMP, sides=8)
         # The tail lamp is a plaque on the body's own flank above the rear fender: a box on the fender's top sat
@@ -4632,7 +4686,7 @@ def build_beetle():
         # The flank is the dome's own loft polyline, not `dome_half_at_height`'s analytic arc — that runs up to
         # 2 mm inside the egg's mesh at the shoulder and the plaque's skirt cut it on the Big Bug.
         rz = z_rear_wheel + rear_to_tail * 0.55
-        top_r = max(fender_mesh_top(rz + dz, z_rear_wheel, rear_to_tail, rear_to_cabin, 0.40)
+        top_r = max(fender_mesh_top(rz + dz, z_rear_wheel, rear_to_tail, rear_to_cabin, rear_fender_top)
                     for dz in (-0.012, 0.0, 0.012))
         lamp_y = lamp_r * 1.5
         z_cols = sorted(set([rz - 0.010, rz, rz + 0.010]
@@ -4700,6 +4754,11 @@ def build_threebox():
         params = dict(params, height=spec.get("profile", {}).get("height", params["height"]), belt=0.60,
                       cabin=(0.40, 0.44), overhang=(0.20, 0.22), fins=False, spear=False, belt_strip=False)
     prof = spec.get("profile") or {}
+    # A coupe whose tail draws in and falls away over its last quarter: the Romero's sprite is a full-width
+    # rectangle right up to the bumper, and a body lofted straight from that outline ends as a slab (user, turn 538:
+    # "Romero powinien mieć bardziej smukły tył"). It is the only place the body leaves the measured plan, so the
+    # taper starts behind the rear arch and its height fall is the deck's own.
+    tapered = shape == "tapered"
 
     height_frac = prof.get("height", params["height"])
     belt_frac = 0.60 if shape == "hypercar" else prof.get("belt", params["belt"])
@@ -4764,11 +4823,21 @@ def build_threebox():
         h *= 1.0 - 0.30 * tip * tip
         return w, h
 
+    taper_z0 = stations_z[stations_count - 1] - length * 0.24
+
+    def tail_taper(z):
+        """(width, height) factors of the tapered tail: 1 up to the start of the taper behind the rear arch, then
+        drawing in to 0.80 of the plan half width and falling to 0.86 of the body's height at the bumper."""
+        if not tapered or z <= taper_z0:
+            return 1.0, 1.0
+        t = clamp((z - taper_z0) / max(1e-5, stations_z[stations_count - 1] - taper_z0), 0.0, 1.0)
+        return 1.0 - 0.20 * t ** 1.8, 1.0 - 0.14 * t ** 2.0
+
     def tub_half(z):
-        return max(0.008, tail_plan_base(z) * tail_sink(z)[0])
+        return max(0.008, tail_plan_base(z) * tail_sink(z)[0] * tail_taper(z)[0])
 
     def tub_h(z):
-        return tub_height(z) * tail_sink(z)[1]
+        return tub_height(z) * tail_sink(z)[1] * tail_taper(z)[1]
 
     tub_zs = list(dense_z(top_of=tub_height))
     if shape == "hypercar":
@@ -5810,6 +5879,119 @@ def build_threebox():
         tube((0.0, gun_y + 0.042, gun_z), (0.0, gun_y + 0.042, gun_z - length * 0.24), ring_r * 0.46, TURRET_TRIM,
              sides=8)
 
+    # The 1940s nose: a narrow bonnet standing between two separate fenders (user, turn 538: "sporo samochodów ma
+    # też charakterystyczną maskę — jak tutaj ... Samochód Bug jest najbliżej tego ale trzeba to lepiej wykonać").
+    # The tub is lofted from the sprite's own outline, so its lid is one crowned sheet across the whole front and
+    # cannot show the step the art draws between the bonnet and the fender tops each side of it. The bonnet is
+    # therefore its own narrow, crowned volume standing a couple of centimetres over the lid, and the fenders are two
+    # rounded mudguards over the front wheels, flush with the plan's outline and proud of the tub's tumblehome
+    # shoulder — the three volumes the user's sketch has (bonnet core, fenders, body).
+    fendered_front = not canopy and shape not in ("hypercar", "bubble") and (params["fins"] or shape == "fastback")
+    front_fender_back = None
+    if fendered_front and stations_z[0] + length * 0.02 < windscreen_base:
+        # The measured grille band lies on the bonnet's nose (a contour the art's own outline is cut to): the core
+        # starts behind it rather than lifting the band's bottom, so the grille stays the flat dark band on the lid
+        # it was.
+        nose_z = stations_z[0] + length * 0.004
+        grec_f = PART_INFO.get("grille") or {}
+        if len(grec_f.get("profile") or []) >= 2 and not fastback:
+            nose_z = max(nose_z, -length * 0.5 + clamp(float(grec_f.get("z1", 0.0)), 0.0, 1.0) * length
+                         + max(0.004, length * 0.006))
+        # The bonnet stops short of the screen: the cowl band between them is the tub's own lid, where the wipers
+        # lie and the screen's first glass rows stand (a core run up to the screen's base cut the glass and the
+        # wiper tubes, 3-30 pairs per car).
+        cowl_z = windscreen_base - max(0.008, length * 0.014)
+        bonnet_raise = max(0.014, (tub_h(cowl_z) - base) * 0.22)
+
+        def bonnet_half(z):
+            t = clamp((z - nose_z) / max(1e-5, cowl_z - nose_z), 0.0, 1.0)
+            return max(0.02, tub_half(z) * (0.40 + 0.10 * t))
+
+        def bonnet_top_y(z):
+            t = clamp((z - nose_z) / max(1e-5, cowl_z - nose_z), 0.0, 1.0)
+            return tub_lid_y(0.0, z) + bonnet_raise * (0.70 + 0.30 * t)
+
+        def bonnet_bottom_y(z):
+            return tub_mesh_lid_y(bonnet_half(z), z) - 0.012
+
+        # Nine stations across the bonnet: the core is its own volume, so it needs no station of the tub's loft
+        # (the first cut carried them all and cost 3 000 triangles a car for chords 2 cm long).
+        bonnet_zs = [lerp(nose_z, cowl_z, i / 8.0) for i in range(9)]
+        core_stations = [(z, bonnet_half(z), bonnet_bottom_y(z), bonnet_top_y(z)) for z in bonnet_zs]
+        # The core's lid is crowned like the tub's (0.10 of its height): the crown is the chord the measured hood
+        # parts rest on (`bonnet_ring_y`), and a flat lid left them resting inside the shoulder's rounded corner.
+        core_section = (lambda half, yb, yt, ts:
+                        rounded_section(half, yb, yt, min(half * 0.45, (yt - yb) * 0.45), ts, arc=6, barrel=True,
+                                        crown=0.10))
+        with forced_plan_uv():
+            loft_dome([(z, hw, yb, yt, 0.78) for z, hw, yb, yt in core_stations],
+                      lambda *_: PAINT, cap_material=PAINT, section_of=core_section)
+
+        def bonnet_ring_y(ring, x):
+            """The core's own top face at x in one station ring: rounded_section with crown builds a chord from the
+            crown at the centre down to the lid edge `top_w` (and then rounds off to the flank)."""
+            _z, hw, y_bot, y_top = ring
+            h = max(1e-4, y_top - y_bot)
+            radius = min(hw * 0.45, h * 0.45)
+            drop = min(0.10 * h, radius * 0.8)
+            top_w = max(1e-4, hw * 0.78)
+            ax = abs(x)
+            if ax > hw:
+                return y_bot
+            return y_top - drop * min(ax, top_w) / top_w
+
+        def bonnet_top_at(x, z):
+            """The core's own lid face at (x, z) — the stations' chords interpolated along z, exactly like
+            tub_mesh_lid_y — or the tub's lid where the core is not."""
+            if z < bonnet_zs[0] or z > bonnet_zs[-1] or abs(x) > bonnet_half(z):
+                return tub_mesh_lid_y(x, z)
+            for (za, ha, ba, ta), (zb, hb, bb, tb) in zip(core_stations, core_stations[1:]):
+                if za <= z <= zb:
+                    t = (z - za) / max(1e-9, zb - za)
+                    ya = bonnet_ring_y((za, ha, ba, ta), x)
+                    yb2 = bonnet_ring_y((zb, hb, bb, tb), x)
+                    return lerp(ya, yb2, t)
+            return tub_mesh_lid_y(x, z)
+
+        _deck_surface, _deck_top = BODY.deck_surface, BODY.deck_top_at
+
+        def bonnet_centre(z):
+            return bonnet_top_at(0.0, z) if nose_z <= z <= cowl_z else (
+                _deck_surface(z) if _deck_surface is not None else tub_height(z))
+
+        BODY.deck_surface = bonnet_centre
+        BODY.deck_top_at = (lambda x, z: bonnet_top_at(x, z) if nose_z <= z <= cowl_z
+                            else (_deck_top(x, z) if _deck_top is not None else tub_mesh_lid_y(x, z)))
+        BODY.deck_surface_x = (lambda x, z: bonnet_top_at(x, z) if nose_z <= z <= cowl_z and abs(x) <= bonnet_half(z)
+                               else bonnet_centre(z))
+        BODY.bonnet_core_half = bonnet_half
+        BODY.bonnet_core_z0 = nose_z
+        BODY.deck_bonnet_end = min(BODY.deck_bonnet_end, cowl_z) if BODY.deck_bonnet_end is not None else cowl_z
+
+        # The fenders: a rounded mudguard over each front wheel. Its outer face is the plan's own outline at the
+        # axle, so it never grows the silhouette; its top stands at the lid's edge height, which is above the tub's
+        # tumblehome shoulder there — that is the bulge the sprite draws beside the bonnet.
+        door_lo = min((span["z0"] for span in DOORS), default=0.0)
+        f_rear = min(wheel_radius * 2.4, max(0.04, door_lo - z_front_wheel - 0.012))
+        f_front = min(length * 0.17, max(0.04, z_front_wheel + length * 0.5 - 0.01))
+        fender_half = max(0.020, width * 0.060)
+        front_fender_back = z_front_wheel + f_rear
+        for side in (-1.0, 1.0):
+            reach = max(half_width_at(z_front_wheel), 0.02) * 0.978
+            half_w = max(fender_half, (reach - tub_half(z_front_wheel)) * 0.5 + 0.012)
+            stations_f = []
+            for i in range(7):
+                t = i / 6.0
+                z = z_front_wheel - f_front + (f_rear + f_front) * t
+                along = (z - z_front_wheel) / (f_rear if z > z_front_wheel else f_front)
+                bump = max(0.0, math.cos(min(abs(along), 1.0) * math.pi * 0.5)) ** 0.35
+                y_top = tub_h(z) - (tub_h(z) - base) * (0.16 + 0.10 * (1.0 - bump))
+                stations_f.append((z, 0.006 + half_w * bump, base + 0.050, y_top, 0.62))
+            with forced_panel_uv():
+                loft_dome(stations_f, lambda *_: PAINT,
+                          [(z_front_wheel, wheel_radius, wheel_radius * ARCH_RADIUS + max(0.005, width * 0.01))],
+                          offset_x=side * (reach - half_w))
+
     # Down on the flank: at the belt the nose has already rounded inwards, and a lamp set at the top of the curve
     # hangs in the air beside the corner.
     lamp_y = belt - (belt - base) * 0.38
@@ -5828,7 +6010,7 @@ def build_threebox():
                           side, LAMP_REAR, raise_top=0.005, depth=0.010, rows=8)
     def bumper_params(end):
         station = 0 if end == 0 else stations_count - 1
-        half = max(0.02, smoothed[station] * TUB_NARROW * 0.99)
+        half = max(0.02, smoothed[station] * TUB_NARROW * 0.99 * tail_taper(stations_z[station])[0])
         rec = (PART_INFO.get("bumpers") or {}).get("front" if end == 0 else "rear") or {}
         if rec.get("present") and rec.get("width", 0.0) > 0.2:
             half = min(half, max(0.025, rec["width"] * width * 0.5 * 1.03))
@@ -5900,7 +6082,8 @@ def build_threebox():
             gh = clamp((grec.get("z1", 0.05) - grec.get("z0", 0.0)) * length, 0.020, 0.10)
             gm = CHROME if grec.get("material") == "chrome" else TRIM
             add_contour_part_sym(grec["profile"], base + (belt - base) * 0.42, gh, gm,
-                                 half_override=end_half_front * 0.95, surface=tub_height)
+                                 half_override=end_half_front * 0.95,
+                                 surface=BODY.deck_surface or tub_height, surface_x=BODY.deck_surface_x)
         elif not fastback:
             # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
             # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
@@ -5985,7 +6168,7 @@ def build_threebox():
     # Fins, chrome spear, belt strip, door handles, mirrors.
     if params["fins"]:
         rear = stations_count - 1
-        fin_half = station_half_width(rear, stations_z[rear])
+        fin_half = station_half_width(rear, stations_z[rear]) * tail_taper(stations_z[rear])[0]
         z_back = stations_z[rear]
         z_fin_front = z_back - length * 0.26
         # The fin stands on the tail behind the last side door: its outer face lies on the flank plane, and over a
@@ -5997,7 +6180,7 @@ def build_threebox():
             # fin's front face started 4 mm behind the door and the strip still reached past it, the fin's top
             # face crossing the gap line (the Dementia Limousine's rear door, car_paint/car_trim, turn 507).
             z_fin_front = max(z_fin_front, max(door_ends) + max(0.003, length * 0.004) + 0.002)
-        lid = tub_top(1.0)
+        lid = tub_h(z_back)
         rise = car_height * 0.12
         for side in (-1.0, 1.0):
             x_out = side * fin_half
@@ -6055,7 +6238,10 @@ def build_threebox():
                          (side * (tub_flank(za, yb) + offset), yb, za), material, (side, 0.0, 0.0))
 
     if params["spear"] and not skipped("spear"):
-        flank_strip(-length * 0.26, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME)
+        # The spear leaves the fender's own rear edge where the fender is bolted over the wing: run through it, the
+        # chrome strip cut the mudguard's paint faces (car_chrome/car_paint on every fendered car).
+        spear_z0 = max(-length * 0.26, front_fender_back + 0.004) if front_fender_back is not None else -length * 0.26
+        flank_strip(spear_z0, length * 0.26, base + (belt - base) * 0.50, 0.010, CHROME)
     # No belt strip: the trim bar along the bottom of the side glass stood 2.5 mm off the flank from the A pillar to
     # the tail and ran on past the rear window across the boot in a straight line, where the body has already dropped
     # away - it read as a black beam bolted to the doors instead of a line in the paint (turn 258).
@@ -6118,7 +6304,7 @@ def build_threebox():
                      max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom,
                      zs=[r[0] for r in (tub_used or ())])
     add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
-    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top)
+    add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top, skip_front=fendered_front)
     if shape != "hypercar":
         # The number plate on the tail face: the one-box, cab and tractor bodies all carry one, and the three-box
         # tail used to have none of its own (its cream bar was the generic lamp box).
@@ -8211,6 +8397,12 @@ PLAN_UV_REGIONS = {
     "roof": (0.90, 0.75, 1.0, 1.0),
 }
 
+# Styles whose roof wears the sprite's own plan art instead of that one flat colour: an ambulance's roof carries the
+# red cross of its livery, and the art does not draw the roof band the flat colour is sampled from (the renderer logs
+# "roof 0.000 0.000 0.000 (band rows -1..-1)" for the Medicar), so the flat roof left it plain cream and the step
+# from the roof to the shoulder's rim band came out as the sprite's zigzag triangles.
+PLAN_ROOF_STYLES = ("medicar",)
+
 
 def plan_uv(region, fu, fv):
     """The uv of one point of a region: fu across it, fv along it (both 0..1), inset by PLAN_UV_PAD. The atlas rows
@@ -8228,6 +8420,7 @@ def bake_plan_uv():
     end_rear_z = float(rim.get("end_rear_px") or 0.0) * cell_z
     end_front_z = float(rim.get("end_front_px") or 0.0) * cell_z
     top = max((v.co.z for v in bm.verts), default=0.0)
+    flat_roof = style not in PLAN_ROOF_STYLES
     # A van's roof aerial (and the bus's) stands well above the body: the height fraction the atlas layout uses
     # is the body's, so the model's top is capped at its own width (the renderer does the same: CarSheetTexture).
     top = min(top, width)
@@ -8271,17 +8464,26 @@ def bake_plan_uv():
         # colour sampled from a small central patch of the sprite's roof band, not the top-down art stretched across
         # it. The upper edge of the y window keeps the deck beside the cabin (at the belt line, in the same z) out.
         on_roof = False
-        if ny > 0.7:
+        if ny > 0.7 and flat_roof:
             for roof_y, roof_z0, roof_z1 in BODY.roof_plates:
                 if roof_z0 - 1e-3 <= cz <= roof_z1 + 1e-3 and cy >= roof_y - max(0.02, (roof_y - base) * 0.30):
                     on_roof = True
                     break
-        if face[uv_role_layer] == 1:
+        if face[uv_role_layer] == 3:
+            role = "plan"
+        elif face[uv_role_layer] == 1:
             role = "panel"
         elif on_roof:
             role = "roof"
         elif ny > 0.7:
-            if near_edge:
+            if not flat_roof:
+                # The roof is the sprite's own art (PLAN_ROOF_STYLES): one continuous plan mapping right out to the
+                # edge. The rim band a top face near the edge would otherwise take (the `near_edge` branch) met the
+                # plan at |x| ≈ 0.58 of the half width — a face-centre test on a smooth roof, so the seam was a
+                # sawtooth of light and dark triangles across the Medicar's bonnet and roof (user, turn 538:
+                # "lakierowanie jest popsute, zawiera jakieś rąby i trójkąty").
+                role = "plan"
+            elif near_edge:
                 role = "flank"
             elif near_end:
                 role = end_role

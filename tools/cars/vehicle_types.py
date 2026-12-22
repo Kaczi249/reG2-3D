@@ -137,6 +137,9 @@ VEHICLES = {
 # the nose carries a tall, narrow chrome grille between the headlamps. Everything else is the generic three-box
 # saloon of the builder. Keyed by model id; `body_shape` returns "" for the default three-box shape.
 BODY_SHAPES = {
+    # The Romero: a coupe whose tail draws in and falls away over its last quarter (the sprite's outline is a
+    # full-width rectangle to the bumper, which the builder lofted into a slab — the user asked for a slimmer tail).
+    0: "tapered",
     42: "fastback",   # A-Type
     70: "fastback",   # Z-Type
     36: "hypercar",   # Schmidt: a low mid-engine car drawn as one glass canopy, no boot, splitter and diffuser

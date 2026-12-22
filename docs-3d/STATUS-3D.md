@@ -18737,3 +18737,61 @@ the tall blocks and in shadow stay visible, a tank's sprite shows under its own 
 texture, a pre-existing 2D/3D difference, not the lift), the Vulkan top-down (`REG2_3D_VULKAN=1`) draws the same
 crisp cards through pipeline 2, TPP unchanged. Docs: README-3D paragraph "Top-down 3D sprites..." (turn 540),
 PLAN-3D bullet 540.
+
+## Turn 543 — the Romero's tail, the Medicar's livery from its own sprite, and the 1940s bonnet standing between two fenders
+
+The user's three notes at the end of the car-model session: "popraw jeszcze Romero, powinien mieć bardziej smukły tył
+oraz Medicar, lakierowanie jest popsute, zawiera jakieś rąby i trójkąty, oraz postaraj się wydobyć cechy z tekstury,
+zamiast drabinki powinno być logo; karetka ma też podwójne lakierowanie, czerwone boki i kremową maskę, dach i tył.
+Sporo samochodów ma też charakterystyczną maskę — samochód Bug jest najbliżej tego, ale trzeba to lepiej wykonać."
+
+**Medicar (34).** Three things were wrong and all three were the same kind of thing: the model ignored what the
+sprite draws.
+- *The ladder*: `add_roof_extras` built a chrome luggage rack on the roof for `style == "medicar"` (two rails and
+  three cross bars) — geometry the art had already painted. Removed; the roof art now carries it.
+- *The triangles*: the roof wore the flat `roof` colour (one texel sampled from the sprite's roof band) while the
+  shoulders wore the flank rim band, and the sheet has no roof band for the Medicar at all (`REG2_3D_CARPAINTDBG=1`:
+  `paint 0.639 0.580 0.486`, `roof 0.000 0.000 0.000 (band rows -1..-1)`) — so the roof fell back to plain lacquer and
+  the seam between the two roles, a per-face-centre test at |x| ≈ 0.58 of the half width on a curved roof, came out
+  as a sawtooth of light and dark triangles over the bonnet and the roof.
+- *The livery*: `PLAN_ROOF_STYLES = ("medicar",)` in `build_car.py`; for those styles `bake_plan_uv` gives every
+  top face the `plan` role — the sprite's own art, one continuous mapping out to the outline — and never the flat
+  roof colour. The red cross on the roof, the cream bonnet and rear and the red flanks are now the art itself
+  (in game: hidden run `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=34 REG2_3D_TESTSKIN=29`, top-down captures at 45,180 —
+  cross on the roof, no sawtooth, no rack). `plan IoU` 0.989, `car_034.glb` 5771 → 4100 faces, vertices 4735.
+
+**Romero (0) — the tail.** The sprite's outline is a full-width rectangle right up to the bumper (measured rows
+12–118 of 128 at 100 %), so the body lofted straight from it ended as a slab. New body shape `tapered`
+(`tools/cars/vehicle_types.py` `BODY_SHAPES[0]`, regenerated `car_spec_000.json` — the only diff there is
+`shape.body`, the measurement is unchanged with `trust_art`): `build_threebox` `tail_taper(z)` draws the plan in to
+0.80 of the half width and the deck down to 0.86 of its height over the last 24 % of the length
+(`taper_z0 = z_last - 0.24 L`), behind the rear arch; `tub_half`/`tub_h` multiply it in, the rear bumper
+(`bumper_params`), the fins (`fin_half`, `lid = tub_h(z_back)`) follow it. Tail half width 0.263 → 0.225 m, deck
+0.253 → 0.222 m at the bumper; plan IoU 0.974 → 0.975, `car_000.glb` 7344 → 9746 triangles (the front below).
+
+**The 1940s front: a narrow bonnet between two fenders** (`build_threebox`, `fendered_front` — the `fins` bodies and
+the fastbacks: 000, 001, 010, 012, 014, 018, 028, 032, 033, 042, 050, 051, 056, 070, 084 and the four `kind == "car"`
+wrecks 074, 075, 077, 081; 18 cars).
+- *Bonnet core*: its own `loft_dome` volume standing over the tub's lid from behind the measured grille band to the
+  cowl — half width 0.40 → 0.50 of the tub's, top `tub_lid_y(0, z) + 0.22 · (tub_h − base)`, crowned section
+  (`rounded_section(..., crown=0.10)`, `arc=6`, 9 stations), `forced_plan_uv()` so its top reads the art's bonnet
+  (seams, ornament strip) instead of the rim band the `near_edge` rule would give it — new `uv_role` 3 in
+  `bake_plan_uv` and the `forced_plan_uv` context beside `forced_panel_uv`.
+- *Fenders*: a rounded `loft_dome` mudguard over each front wheel, outer face at 0.978 of the plan's half width
+  (0.995 made the tapering ends coplanar with the tub's shoulder: 10 overlapping paint pairs), top 0.16 of the body
+  height under the lid centre line, from the nose to the front door, arch-clipped like the Beetle's.
+- *What had to follow* (`BODY.deck_surface_x` / `BODY.bonnet_core_half` / `BODY.bonnet_core_z0`):
+  `add_contour_part`/`add_contour_part_sym` gained `surface_x` (a row's bottom sampled at both of its x corners) for
+  the measured grille band; a measured hood badge on a fendered bonnet is laid as an `add_deck_plate` grid across the
+  core (clamped to the core's width, rows in front of the core dropped); the chrome spear starts at the fender's rear
+  edge; `add_side_markers(..., skip_front=)` drops the amber marker the fender would bury; the bonnet core's bottom
+  and the cowl gap were set so neither the windscreen's first glass rows nor the wiper tubes are cut.
+- *The Bug* (008) and Big Bug (038): `build_beetle`'s fender tops 0.46 / 0.40 → 0.58 / 0.50 of the body height
+  (`front_fender_top`, `rear_fender_top`, used by `fender_mesh_top` for the lamps too) — the wings now stand proud
+  of the dome's shoulder beside the bonnet as in the reference; 008 10 720 → 9 876 triangles, 038 9 286 → 9 974.
+
+**Measured** (all 83 rebuilt): 534 508 → **576 818 triangles** (+42 310, 18 cars carry the front, 008/038 the raised
+wings), 439 951 faces; `audit_car_models.py` overhangs 0/83, `--intersect` 0 crossings fleet-wide, `--doubles` 0,
+`--overlaps` **211** (was 219), `--doors` clean, `--symmetry` 1101 / 508 672 (0.22 %), `--slivers` 23 174 (was
+21 230); `carcheck.py --all` 83 cars 0 flagged; `test_build_car.py` all checks; plan IoU unchanged on the sample
+(000 0.975, 001 0.921, 042 0.942, 050 0.910, 070 0.912, 034 0.989).

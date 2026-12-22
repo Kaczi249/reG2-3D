@@ -2856,6 +2856,37 @@ with it; with no band found the region is the lacquer. `build_car.py` `PLAN_UV_R
 `bake_plan_uv` gives a face the `roof` role when it is top-facing, inside a roof plate (top y + z range that
 `add_roof_extras` and `build_beetle` record) and at the roof's own height — the deck beside the cabin stays on the plan.
 
+**The Medicar's roof wears the sprite's own art (turn 543).** `PLAN_ROOF_STYLES = ("medicar",)` in `build_car.py`:
+for those styles `bake_plan_uv` gives every up-facing face the `plan` role and never the flat `roof` colour — the
+sheet has no roof band for the ambulance (`REG2_3D_CARPAINTDBG=1`: `roof 0.000 0.000 0.000 (band rows -1..-1)`), so
+the flat roof fell back to plain lacquer and the seam to the rim-band shoulder came out as a sawtooth of triangles.
+The roof's red cross, the cream bonnet and rear and the red flanks are the art itself now; the chrome luggage rack
+`add_roof_extras` used to build for the Medicar is gone (the sprite paints that too).
+
+**The Romero's tail is tapered (turn 543).** `vehicle_types.BODY_SHAPES[0] = "tapered"` (`shape.body` in the spec):
+`build_threebox` `tail_taper(z)` draws the plan in to 0.80 of the half width and the deck down to 0.86 of its height
+over the last 24 % of the length, behind the rear arch; `tub_half`/`tub_h` carry it, and the rear bumper, the fins
+(`fin_half`, `lid = tub_h(z_back)`) follow it. The sprite's outline is a full-width rectangle to the bumper, so this
+is a deliberate departure from the measured plan (plan IoU 0.975 → 0.975).
+
+**The 1940s front: a narrow bonnet core between two fenders (turn 543).** In `build_threebox` for `fendered_front`
+(the `fins` bodies — kind `car` and `limo` — and the `fastback` shapes; 18 cars):
+- the **bonnet core** is its own `loft_dome` volume standing over the tub's lid from behind the measured grille band
+  to the cowl (half width 0.40 → 0.50 of the tub's, top `tub_lid_y(0, z) + 0.22 · (tub_h − base)`, crowned
+  `rounded_section(..., crown=0.10)`, 9 stations), built inside `forced_plan_uv()` — new `uv_role` 3 in
+  `bake_plan_uv` forces the `plan` role, so the core's top wears the art's bonnet (seams, ornament strip) instead of
+  the flank band the `near_edge` rule would give a face inside 0.65 of the half width;
+- the **fenders** are a rounded `loft_dome` mudguard over each front wheel, outer face at 0.978 of the plan's half
+  width, top 0.16 of the body height under the lid centre line, nose to front door, arch-clipped like the Beetle's;
+- what rests on the bonnet follows it: `BODY.deck_surface_x` (a function `(x, z)` of the body's top; `add_contour_part`
+  / `add_contour_part_sym` accept it as `surface_x`, the measured grille band samples its row corners), a measured
+  hood badge is laid as an `add_deck_plate` grid across the core (rows clamped to `BODY.bonnet_core_half`, rows in
+  front of `BODY.bonnet_core_z0` dropped), the chrome spear starts at the fender's rear edge, and
+  `add_side_markers(..., skip_front=)` leaves out the amber side marker the fender would bury;
+- the **Bug / Big Bug** (`build_beetle`): fender tops 0.46 / 0.40 → `front_fender_top` 0.58 / `rear_fender_top` 0.50
+  of the body height (the lamp placement reads the same constants through `fender_mesh_top`), so the wings stand
+  proud of the dome's shoulder beside the bonnet.
+
 **The body flank is straight and the roof narrower than the body (turn 388).** The sprite's top-down silhouette is
 widest at the fenders and pinched over the cabin rows, so the measured station half widths run wide-narrow-wide along
 the length; lofted, every passenger car had an hourglass body with waves along the whole side. `straight_side`

@@ -4,7 +4,7 @@
  "type": "car",
  "style": "coupe",
  "shape": {
-  "body": "",
+  "body": "tapered",
   "doors": ""
  },
  "sprite": 0,
