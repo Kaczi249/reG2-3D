@@ -3,6 +3,9 @@
 #include "CarChaseTaskTable.hpp"
 #include "Ped.hpp"
 #include "PedGroup.hpp"
+#if defined(GTA2_PORT)
+#include "Camera.hpp" // PortReplaying
+#endif
 
 DEFINE_GLOBAL(EmergencyCrewPool*, gEmergencyCrewPool, 0x706280);
 DEFINE_GLOBAL_INIT(Fix16, kFpFour_706148, Fix16(4), 0x706148);
@@ -125,6 +128,17 @@ bool EmergencyCrew::ReplaceLeaderIfNeeded()
             Ped* pLeaderPed = this->mPed;
             if (pLeaderPed->mCar)
             {
+#if defined(GTA2_PORT)
+                // Port: this one takes over. RemovePed takes the first member, who can be in the burning car as well: he lived on
+                // in the wreck, as the crew's leader.
+                if (idx > 0 && !PortReplaying()) // a demo plays as recorded
+                {
+                    pGroup->mPedList[idx] = pGroup->mPedList[0];
+                    pGroup->mPedList[idx]->set_ped_group_id(idx);
+                    pGroup->mPedList[0] = pPedAtIdx;
+                    pPedAtIdx->set_ped_group_id(0);
+                }
+#endif
                 RemovePed(pLeaderPed);
             }
             else
