@@ -29,8 +29,9 @@ f32 Density();
 void DrawTopDown();
 // The 3D view, once per frame with the camera (Source/3D/frame3d.cpp): the wisps as soft billboards around the
 // view, the rain streaks and sounds, and the 3D pass's continuous weather state (unless REG2_3D_WEATHER fixes the
-// pass's preset itself).
-void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus);
+// pass's preset itself). tanHalfFov and aspect are the camera's own lens, so the top-down view knows the street box
+// it covers and keeps the rain inside it.
+void Add3D(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHalfFov, f32 aspect);
 // With the game's end (PortEffects::EndGame): the wisps are forgotten.
 void Reset();
 } // namespace PortWeather

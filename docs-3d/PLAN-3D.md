@@ -1331,3 +1331,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (windscreen stays 7: at 6 the Furore GT's trim crossed the screen), pontoon fender rows thinned to >3 mm,
   `curved_bumper` sides 6; 83 models rebuilt: fleet 370 857 triangles (from 397 865, −6.8 %; −22.3 % since turn
   573), slivers 16 220, 0 crossings, 0 doubles, 0 overhangs, carcheck 0 flagged, `test_build_car.py` passes.
+- 583: top-down rain now falls from the camera onto the street — each drop's streak is a flat quad on the street plane
+  between the projections of its two ends from the eye (`DrawDropFromAbove` in `weather.cpp`: `G = eye.xy +
+  (h/(h − z'))·(P.xy − eye.xy)`, long axis along the projected velocity, width `mWidth·k` capped 0.40 cells, fade
+  near the eye, `flat` + no depth) instead of a camera-facing billboard that lay flat in the screen plane; the
+  top-down rain volume is the lens's street rectangle around the eye with drops starting under the eye (`RainVolume`,
+  `Add3D` now takes `tanHalfFov`/`aspect`); the classic 2D overlay (`DrawTopDownRain`) projects the same way; README
+  heading placeholder `583` → 580 fixed.

@@ -421,7 +421,7 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   wisps and the 2D rain draw in every style. Verified: `view 2d` with `REG2_3D_WET=storm` shows rain streaks and ring
   splashes on the street, `REG2_3D_FOG=2` brings the fog wisps back.
 
-**Drizzle to storm, small splash rings (turn @T).**
+**Drizzle to storm, small splash rings (turn 580).**
 - **A drizzle stage** (`weather.cpp`): `kDrizzle` sits between `overcast` and `light rain` — a grey, low-contrast sky
   (sun 0.36, ambient 0.76, cloud 0.93), light haze (0.0066), a fine rain (`kStages`: 0.15, drawn 0.09–0.22 per
   visit) that barely wets the street, no thunder. `PickNext`: overcast → drizzle 0.30 / light rain 0.30 / partly
@@ -452,6 +452,36 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   rain|storm` in the 3D top-down and third-person views: the grey drizzly sky with a few fine streaks and one
   small ring, light rain a few more, rain many, the storm dark with long wind-slanted streaks and the small rings
   on the wet street.
+
+**Top-down rain falls from the camera onto the street (turn 583).** In the top-down view the camera looks straight down,
+and a camera-facing effect billboard lies in the camera's own right/up axes — which there are the screen's axes: every
+streak stood upright in the screen plane and moved across it, reading as a dash sliding over the picture rather than
+rain falling onto the road.
+- **The streak as the real drop projects** (`DrawDropFromAbove` in `weather.cpp`): a quad on the street plane between
+  the points where the eye's rays through the drop's two ends meet the street — `G = eye.xy + k·(P.xy − eye.xy)` with
+  `k = h / (h − z')`, h the eye's height over the street (7 cells in the top-down frame: eye z 9, street z 2). The
+  quad is flat (`AddEffect(8, …, flat = true, noDepth = true)`), its long axis along the projected drop velocity (wind
+  included), so a slanted drop draws a slanted streak; its width is `mWidth·k` (capped at 0.40 cells) and the drop
+  fades as it passes right under the eye (`clamp((eyeZ − z − 0.45)/2.2)`), where the projection would stretch the
+  streak across the whole picture. A drop therefore appears at the picture's edge near the camera (long, far out) and
+  slides along its own line inward to the spot it lands on, shrinking — the splash ring is at its inner end.
+- **The rain volume follows the lens** (`RainVolume`, `AdvanceRain`): in the top-down view the drops live in the
+  street rectangle the lens sees — half-height `h·tanHalfFov·1.10` (3.25 cells at h 7 and tanHalfFov 0.4225), times
+  the aspect across (5.8 cells at 16:9) — around the eye, and start just under it (`h − 0.6` = 6.4 cells): a drop
+  above the eye is behind the camera. Before, the ±11-cell box of the 3D view was used with drops up to 11 cells
+  high, so most of them never entered the top-down picture. The 3D view keeps its ±11 box around the point ahead of
+  the camera and `kDropTop` 11; `Add3D` now takes the camera's lens (`tanHalfFov`, `aspect`) from `PresentTpp`
+  (`frame3d.cpp`), and `mFromAbove` is `pFwd[2] < −0.95` (the top-down view and the audit camera alike; during the
+  swoop the billboards return once the camera tilts up).
+- **The classic 2D frame too** (`DrawTopDownRain`, `REG2_3D_TD2D`): the game's own straight-down projection in screen
+  pixels — a hash-placed landing point on the screen, the drop's height z' from its fall phase (0.34–0.54 s), the
+  projected position scaled from the screen centre by `h/(h − z')` with `h = mCurPos.mZ + 6` (the game's eye
+  `mCurPos.mZ + 8` over the street at z = 2), the streak between the head and the tail projected so, the width ×k
+  and the same near-eye fade. Previously the streaks slid down the screen unturned.
+- **Verified** (hidden runs, `REG2_3D_WET=storm|rain|light|drizzle`, GL and `REG2_3D_VULKAN=1`, and `REG2_3D_TD2D=1`
+  for the classic overlay): the streaks' long axis runs along the radius from the screen centre (a crop of the
+  top-right quadrant shows them parallel to the radial line), a drizzle has a few fine short ones, a storm many long
+  ones, and the splash rings sit at their inner ends; the third-person view is unchanged (vertical falling streaks).
 
 #### Sky (skybox) — turn 241
 

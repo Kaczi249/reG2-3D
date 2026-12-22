@@ -20150,3 +20150,41 @@ All 83 models rebuilt:
 - `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 16 220 (was 17 556);
 - `carcheck.py --all`: 83 cars, 0 flagged; `test_build_car.py`: all checks passed; modelsheets of the Wellard, Cop
   Car, Big Bug and Furore GT checked (greenhouse, wings, bumpers unchanged in the views).
+
+## Turn 583 — top-down rain: streaks fall from the camera onto the street instead of sliding across the screen
+
+- **What was asked.** "popraw deszcz w top-down paski powinny lecieć od kamery na jezdzie a nie sunąć po ekranie."
+- **What was wrong.** Since turn 552 the top-down 3D view takes its rain from `PortWeather::Add3D` → `AdvanceRain`,
+  which draws each drop as a camera-facing billboard (`AddEffect(8, x, y, z, mWidth, mLen, slant, col, true)`). A
+  camera looking straight down has `uRight`/`uUp` equal to the screen axes, so every streak lay flat in the screen
+  plane (upright on the screen everywhere) while its centre moved radially inward with the drop — a dash sliding
+  across the picture. The drops also lived in the 3D view's ±11-cell box up to 11 cells high, above the top-down
+  eye at z 9, so most of them never appeared.
+- **The fix** (`port/src/weather.cpp`, `port/src/weather.hpp`, `Source/3D/frame3d.cpp`):
+  - `RainVolume` (box centre, half extents, top, `mFromAbove`, eye) replaces the loose `cx, cy, ground` arguments of
+    `SpawnDrop`/`AdvanceRain`. When `pFwd[2] < −0.95` the volume is the street rectangle the lens sees (half-height
+    `h·tanHalfFov·1.10`, × aspect across; 3.25 × 5.8 cells at h 7, tanHalfFov 0.4225, 16:9) centred on the eye, with
+    the drops starting 0.6 cells under the eye; the 3D view keeps ±11 cells around focus + fwd·5 and `kDropTop` 11.
+  - `Add3D(pEye, pFwd, pFocus, tanHalfFov, aspect)` — `PresentTpp` in `frame3d.cpp` now passes `camera.mTanHalfFov`
+    and `camera.mAspect`.
+  - `DrawDropFromAbove`: the streak is a flat quad on the street plane between the projections of the drop's two
+    ends — `G = eye.xy + (h/(h − z'))·(P.xy − eye.xy)` — with its long axis along the projected velocity (wind
+    included; `angle = atan2(−dx, −dy)` for `models_sprite.vert.glsl`'s flat quad), width `mWidth·k` capped at 0.40
+    cells, alpha × `clamp((eyeZ − z − 0.45)/2.2)` near the eye (the projection stretches without bound there), and
+    `flat = true, noDepth = true` so the rain is in front of the roofs it falls past. A drop now starts long and far
+    from the centre (close to the eye) and slides along its own line into its landing spot, shrinking; the splash
+    ring sits at that inner end.
+  - `DrawTopDownRain` (the classic 2D frame, `REG2_3D_TD2D`): the same projection in screen pixels — hash-placed
+    landing point, height z' from the fall phase (0.34–0.54 s), the projected head and tail scaled from the screen
+    centre by `h/(h − z')` with `h = mCurPos.mZ + 6` (the game's eye `mCurPos.mZ + 8` over the street at z = 2),
+    width ×k (capped 26 px at 1080p), the same near-eye fade.
+  - Fixed the leftover `583` placeholder in the README's turn 580 heading (the t581 restore took it).
+- **Measured / verified** (hidden runs `REG2_3D_WEATHERDBG=1`, camera logged: eye 44.50 102.00 9.00, fwd 0 0 −1,
+  focus 44.50 102.00 2.46 → street z 2.0, h 7.0): with `REG2_3D_WET=storm|rain|light|drizzle` the streaks of a 2560 ×
+  1440 top-down shot run along the radius from the screen centre (a crop of the top-right quadrant shows them
+  parallel to the radial from (1280, 720)); drizzle = a few fine short streaks, light = more, rain = many, storm =
+  dark with long ones; splash rings at their inner ends; the same in the Vulkan top-down frame (`REG2_3D_VULKAN=1`)
+  and in the classic 2D overlay (`REG2_3D_TD2D=1`); the third-person view unchanged (vertical billboards).
+  `sh tools/build3d.sh --target gta2` clean.
+- **Docs**: README-3D ("Top-down rain falls from the camera onto the street (turn 583)", the drizzle heading fix),
+  PLAN-3D bullet 583.
