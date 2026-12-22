@@ -694,7 +694,10 @@ void SmokeLights(f32 scale)
     sSmokeScale = 0.0f;
 }
 
-void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
+// Turn 609: the body of Submit, with the neon signs optional. The 3D view submits for itself (Submit3D) and reads
+// the neon signs itself (NeonLights, with its own score priority), so SubmitLights(false, ...) leaves them out
+// there instead of lighting every sign twice.
+static void SubmitLights(bool withNeon, s32 min_x, s32 min_y, s32 max_x, s32 max_y)
 {
     const bool headlights = PortSettings::Headlights();
     const bool effects = PortSettings::LightEffects();
@@ -766,16 +769,19 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
         }
     }
     // reG2-3D NEON SIGNS: a lit sprite or world tile gets a light in its own colour at it.
-    f32 neon[96][8];
-    const s32 neonCount = NeonLights(static_cast<s32>(sMinX), static_cast<s32>(sMinY), static_cast<s32>(sMaxX),
-                                     static_cast<s32>(sMaxY), neon, 96);
-    for (s32 i = 0; i < neonCount; i++)
+    if (withNeon)
     {
-        const u32 colour = (static_cast<u32>(neon[i][3] * 255.0f + 0.5f) & 0xFF) << 16 |
-                           (static_cast<u32>(neon[i][4] * 255.0f + 0.5f) & 0xFF) << 8 |
-                           (static_cast<u32>(neon[i][5] * 255.0f + 0.5f) & 0xFF);
-        AddLight(neon[i][0], neon[i][1], neon[i][2], neon[i][6], static_cast<s32>(neon[i][7] * 255.0f + 0.5f),
-                 0xFF000000u | colour);
+        f32 neon[96][8];
+        const s32 neonCount = NeonLights(static_cast<s32>(sMinX), static_cast<s32>(sMinY), static_cast<s32>(sMaxX),
+                                         static_cast<s32>(sMaxY), neon, 96);
+        for (s32 i = 0; i < neonCount; i++)
+        {
+            const u32 colour = (static_cast<u32>(neon[i][3] * 255.0f + 0.5f) & 0xFF) << 16 |
+                               (static_cast<u32>(neon[i][4] * 255.0f + 0.5f) & 0xFF) << 8 |
+                               (static_cast<u32>(neon[i][5] * 255.0f + 0.5f) & 0xFF);
+            AddLight(neon[i][0], neon[i][1], neon[i][2], neon[i][6], static_cast<s32>(neon[i][7] * 255.0f + 0.5f),
+                     0xFF000000u | colour);
+        }
     }
     // The tiles this frame's draw records go into the other buffer (the rat port's g_neon flips after its draw).
     sTileNeonCur ^= 1;
@@ -790,6 +796,33 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
                      static_cast<s32>(70 * FlameNow(pPed->mId * 8u + 3)), kFire);
         }
     }
+}
+
+void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
+{
+    SubmitLights(true, min_x, min_y, max_x, max_y);
+}
+
+// Turn 609: the 3D view's own submission. The game's 2D renderer — MapRenderer::Draw, where Submit ran next to the
+// tiles — draws nothing while the 3D view is on (PortFrame3D::SkipsWorld2D), so the renderer's light list
+// (port_FrameLights, the 3D view's `submitted` lights) held nothing at all: no car headlight, brake light, fire,
+// explosion, muzzle flash, flamethrower or burning ped ever reached the 3D lighting. Refill it here for the area
+// around the character — the same reach the game's own renderer uses (8 to 12 blocks) — without the neon signs
+// (the 3D view reads those itself). Called from frame3d.cpp GatherFrameLights every 3D frame.
+void Submit3D(f32 focusX, f32 focusY)
+{
+    static const f32 kArea = 10.0f;
+    pgbh_ResetLights();
+    // REG2_3D_SUBMIT3D=0: the list stays empty (the level's grid lights and the neon signs only), for an A/B.
+    if (const char* pSwitch = getenv("REG2_3D_SUBMIT3D"))
+    {
+        if (atoi(pSwitch) == 0)
+        {
+            return;
+        }
+    }
+    SubmitLights(false, static_cast<s32>(focusX - kArea), static_cast<s32>(focusY - kArea),
+                 static_cast<s32>(focusX + kArea), static_cast<s32>(focusY + kArea));
 }
 
 void Reset()

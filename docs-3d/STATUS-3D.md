@@ -21041,3 +21041,44 @@ not touch textures already laid.
   mode 0 normal −x, right word mode 4/5/1/0 normal +x). Hidden GL run 2560×1440 at `tp 44.5 102 2.5`, yaw 273°,
   pitch 27°, dist 2.5: full round rose window, matching the classic 2D frame (`REG2_3D_TD2D=1`).
 - **Docs**: README-3D (two-sided bake note), PLAN-3D bullet 608.
+
+## Turn 609 — the port's own lights reach the 3D view: headlights, brake lights, fires, explosions, muzzle flashes
+
+Found while verifying turn 605 (the light shafts): `[framelights] 0 submitted` in the 3D view's log. The 3D
+dynamic light list is merged from the level's light grid (`LightGrid::CollectLightsInArea`), the neon signs
+(`PortLights::NeonLights`) and `port_FrameLights` — the renderer's own list, which holds the port's lights (car
+headlights and brake lights, blast flashes, fires, muzzle flashes, flamethrower and electro arcs, rockets, burning
+peds). `port_FrameLights` was always empty in the 3D view: `PortLights::Submit` is called from `MapRenderer::Draw`
+next to the tiles, and the 3D views skip that draw (`SkipsWorld2D`, turn 355 / 486). So at night a car's
+headlights lit the road in the top-down view only; the 3D view was lit by the level's grid lamps and the neon
+signs alone, and the beam cones of turn 605 never had a beam to follow.
+
+- **`PortLights::Submit3D(f32 focusX, f32 focusY)` (`port/src/lights.cpp`, declared in `lights.hpp`).** Refills the
+  renderer's light list (`pgbh_ResetLights()`) and runs the same submission the 2D path runs (`Submit`), for the
+  area around the character the game's own renderer uses (10 cells, the +6 margin Submit adds → 16), without the
+  neon signs: the 3D view adds those itself (`GatherFrameLights`, with its own score priority) and Submit's copy
+  would double every sign. The body of `Submit` became `static void SubmitLights(bool withNeon, ...)`;
+  `Submit(...)` is `SubmitLights(true, ...)`, `Submit3D` is `SubmitLights(false, ...)`.
+- **Call site (`frame3d.cpp` `GatherFrameLights`, just before `port_FrameLights`).** `if (SkipsWorld2D())` — i.e.
+  exactly the frames where the 2D renderer did not submit; the classic 2D view keeps its own `Submit` and is
+  untouched. `REG2_3D_SUBMIT3D=0` leaves the list empty (the old behaviour) for an A/B; read every frame.
+- **Why it was never noticed:** the game's clock. `gbh_AddLight` scales a light's brightness by
+  `gLighting ? gLightScale : 0`, and `gLightScale` is what `PortDayNight::SetAmbient` (called from `MapRenderer::Draw`
+  even when the tiles are skipped) sets from the *game's* clock. With `REG2_3D_HOUR` overriding the 3D view's sun
+  to a night hour while the game clock is still in the day, the submitted lights arrive at brightness 0 and
+  `port_FrameLights` drops them (`<= 0`). The measurements below run with the game's start time at 21:00
+  (`day_start = 0x15` in the test profile; restored afterwards), so `gLightScale` = the night share.
+- **Measured** (`sh tools/build3d.sh --target gta2` clean). Hidden GL run 2560×1440, `bil`, game clock 21:00,
+  locked camera at 52 104 2, yaw 0.9, pitch −0.15, dist 5 (`REG2_3D_SUBMIT3D 0` vs `1` alternating):
+  - `[framelights]` 22–46 submitted (headlights at rad 1.19, halogen 1.00 0.86 0.63, plus brake lights, fires…),
+    `[lampdbg]` gains beam lights (6 702 beam lines in the log), `[shaftdbg]` 128 lights → 35–61 halos and
+    **18–32 beams** (was 0 beams).
+  - Picture A/B: signed mean **+[1.75, 1.67, 1.23]**, 355 747 px > 8 — the cars' headlights now cast warm pools
+    and cones on the road ahead of them (and, with turn 605, the cone quad in the air); the street between the
+    cars stays as it was.
+  - Cost, same view, `state` fps read after each 3 s phase, alternating: `SUBMIT3D 0` 97 / 100 / 106 / 99,
+    `SUBMIT3D 1` 81 / 88 / 88 / 75 (≈15–20 % at a busy night junction — the beams take the lamp-shadow slots:
+    `lamp shadows` 2.8 → 3.1–3.35 ms, `models` 1.5 → 1.8–2.2 ms in the `[prof]` lines). `REG2_3D_SUBMIT3D=0`
+    restores the cheaper old picture.
+  - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same A/B signed mean
+    **+[3.20, 2.66, 1.81]**, 317 596 px > 8, `[shaftdbg]` 45 halos + 24 beams.

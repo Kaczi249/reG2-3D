@@ -9,6 +9,10 @@ namespace PortLights
 {
 // With the level's lights.
 void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y);
+// Turn 609: the same for the 3D view (where the game's 2D renderer, and so Submit, does not run): refills the
+// renderer's light list for the area around the character, without the neon signs (the 3D view reads those
+// itself). Called from frame3d.cpp GatherFrameLights.
+void Submit3D(f32 focusX, f32 focusY);
 // FIRE SMOKE's lights: the fires' and blasts' (LIGHT EFFECTS) for the smoke only, their intensity times scale, so
 // that it is lit by them where the world is not (NOON, the cycle's day).
 void SmokeLights(f32 scale);

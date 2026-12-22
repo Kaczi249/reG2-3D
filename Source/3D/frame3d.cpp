@@ -7056,6 +7056,15 @@ static void GatherFrameLights(const PortPass3D::Vec3& focus, const PortDayNight:
                 {
                     insert(cell(frameLights[i].mX), cell(frameLights[i].mY), cell(frameLights[i].mZ), i);
                 }
+                // Turn 609: in the 3D views the game's 2D renderer draws no tiles (SkipsWorld2D), and the port's
+                // own lights — car headlights, brake lights, fires, explosions, muzzle flashes — were submitted
+                // from that draw (MapRenderer::Draw, PortLights::Submit), so the list read here was empty and the
+                // 3D view was lit by the level's grid lights and the neon signs alone. Submit them for this frame
+                // here, for the area around the character.
+                if (SkipsWorld2D())
+                {
+                    PortLights::Submit3D(focus.mX, focus.mY);
+                }
                 static PortFrameLight submitted[256];
                 const int submittedCount = port_FrameLights(submitted, 256);
                 for (int i = 0; i < submittedCount && frameCount < 4096; i++)
@@ -9525,6 +9534,7 @@ void PresentTpp()
         if (!reflected)
         {
             PortPass3D::SetReflectionAvailable(false);
+            PortPass3D::SetMirrorZ(-1000.0f);
         }
     }
 

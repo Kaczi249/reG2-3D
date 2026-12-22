@@ -4292,6 +4292,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SOFTFX=<f>` | turn 593: soft particles — the fade distance in cells of the port's effect quads (smoke, fire, sparks, water) against the scene depth (default **0.35**, `0` = the fade off). Read every frame; off in the mirror pass either way |
 | `REG2_3D_PUDDLEREFLECT=<0\|1>` | turn 597: overrides the puddle case of the mirror pass (default: on, a wet frame with no water on screen renders the mirror across the street plane for the puddles). Read every frame |
 | `REG2_3D_LIGHTSHAFT=<f>` | turn 605: the night air's light — a soft additive quad per kept frame light: a halo at every lamp/neon (and a headlight's bulb) and a cone along a beam. 0 off, a number scales the strength (default 1); modern lighting, third-person view only; read every frame. `REG2_3D_LIGHTSHAFTDBG=1` logs the counts |
+| `REG2_3D_SUBMIT3D=<0\|1>` | turn 609: whether the 3D view submits the port's own lights itself (headlights, brake lights, fires, explosions, muzzle flashes) — they were submitted only from the skipped 2D draw. Default on; `0` = the level's grid lights and neon only (the old picture). Read every frame |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4747,6 +4748,17 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
     (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
     (turn 568), so it is untouched.
+- **The port's own lights in the 3D view (turn 609).** The dynamic light list (`GatherFrameLights`) merges the
+  level's light grid, the neon signs and `port_FrameLights` — the renderer's list, into which `PortLights::Submit`
+  adds car headlights, brake lights, blasts, fires, muzzle flashes, flamethrower/electro arcs, rockets and burning
+  peds. Submit ran only from `MapRenderer::Draw` beside the tiles, which the 3D views skip (`SkipsWorld2D`), so
+  that list was empty in 3D: headlights lit the road in the top-down view only. `PortLights::Submit3D(focus)` now
+  refills it every 3D frame (`frame3d.cpp` `GatherFrameLights`, `if (SkipsWorld2D())`), for 10 cells around the
+  character and without the neon signs (the 3D view adds those itself): `Submit` became `SubmitLights(withNeon)`
+  + the two wrappers. Night at a busy junction: 18–32 beam lights in the list, fps 97–106 → 75–88 (the beams take
+  the lamp-shadow slots; `REG2_3D_LIGHTSHAFT`/`REG2_3D_SUBMIT3D=0` drop the cost). Note `gbh_AddLight` scales a
+  light by the *game's* clock (`gLightScale`): with `REG2_3D_HOUR` forcing a night 3D look while the game clock is
+  in the day, the submitted lights come in at brightness 0.
 - **Light shafts and lamp glows (turn 605).** Each light the 3D view is lit by (`GatherFrameLights`, the kept
   frame lights: the level's light grid, the neon signs, `port_FrameLights` when there are any, `REG2_3D_TESTBEAM`)
   also draws a soft additive quad: a round halo at the light (`MakeEffectPixels` slot 11, size `0.50 + 0.17·range`
