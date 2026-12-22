@@ -2543,15 +2543,20 @@ static std::vector<unsigned int> BuildRimStrip(const unsigned int* pSrc, int w, 
             continue;
         }
         unsigned int* pOut = &out[static_cast<size_t>(y) * static_cast<size_t>(columns * 2)];
+        // The outermost pixel of a row is the sprite's 1 px outline: on a wide row the band starts one pixel in,
+        // otherwise the seam of the flank is a black line along the sill of every door.
+        const bool wide = x1 - x0 + 1 >= 8;
+        const int ax0 = wide ? x0 + 1 : x0;
+        const int ax1 = wide ? x1 - 1 : x1;
         for (int k = 0; k < columns; k++)
         {
             const float t = static_cast<float>(k) / static_cast<float>(columns - 1);
-            int xl = x0 + static_cast<int>(t * static_cast<float>(dlv > 1 ? dlv - 1 : 0) + 0.5f);
-            int xr = x1 - static_cast<int>(t * static_cast<float>(drv > 1 ? drv - 1 : 0) + 0.5f);
-            if (xl < x0) xl = x0;
-            if (xl > x1) xl = x1;
-            if (xr < x0) xr = x0;
-            if (xr > x1) xr = x1;
+            int xl = ax0 + static_cast<int>(t * static_cast<float>(dlv > 1 ? dlv - 1 : 0) + 0.5f);
+            int xr = ax1 - static_cast<int>(t * static_cast<float>(drv > 1 ? drv - 1 : 0) + 0.5f);
+            if (xl < ax0) xl = ax0;
+            if (xl > ax1) xl = ax1;
+            if (xr < ax0) xr = ax0;
+            if (xr > ax1) xr = ax1;
             pOut[k] = (pRow[xl] & 0x00FFFFFFu) | 0xFF000000u;
             pOut[columns + k] = (pRow[xr] & 0x00FFFFFFu) | 0xFF000000u;
         }
@@ -2663,17 +2668,20 @@ static std::vector<unsigned int> BuildEndStrip(const unsigned int* pSrc, int w, 
         {
             continue;
         }
+        const bool wide = y1 - y0 + 1 >= 8;
+        const int ay0 = wide ? y0 + 1 : y0;
+        const int ay1 = wide ? y1 - 1 : y1;
         for (int k = 0; k < rear; k++)
         {
             const float t = static_cast<float>(k) / static_cast<float>(rear - 1);
-            const int yt = ClampInt(y0 + static_cast<int>(t * static_cast<float>(dtv > 1 ? dtv - 1 : 0) + 0.5f), y0, y1);
+            const int yt = ClampInt(ay0 + static_cast<int>(t * static_cast<float>(dtv > 1 ? dtv - 1 : 0) + 0.5f), ay0, ay1);
             out[static_cast<size_t>(k) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
                 (pSrc[static_cast<size_t>(yt) * static_cast<size_t>(w) + static_cast<size_t>(x)] & 0x00FFFFFFu) | 0xFF000000u;
         }
         for (int k = 0; k < front; k++)
         {
             const float t = static_cast<float>(k) / static_cast<float>(front - 1);
-            const int yb = ClampInt(y1 - static_cast<int>(t * static_cast<float>(dbv > 1 ? dbv - 1 : 0) + 0.5f), y0, y1);
+            const int yb = ClampInt(ay1 - static_cast<int>(t * static_cast<float>(dbv > 1 ? dbv - 1 : 0) + 0.5f), ay0, ay1);
             out[static_cast<size_t>(rear + k) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
                 (pSrc[static_cast<size_t>(yb) * static_cast<size_t>(w) + static_cast<size_t>(x)] & 0x00FFFFFFu) | 0xFF000000u;
         }
@@ -6078,7 +6086,7 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                 {
                     const int row = ClampInt(front ? edge - step : edge + step, 0, e.mSourceH - 1);
                     const unsigned int texel =
-                        art[static_cast<size_t>(row) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(col)];
+                        cleanArt[static_cast<size_t>(row) * static_cast<size_t>(e.mSourceW) + static_cast<size_t>(col)];
                     if (((texel >> 24) & 0xFFu) >= 102u)
                     {
                         endCols[front][static_cast<size_t>(ci) * static_cast<size_t>(panelRows) +
@@ -8934,6 +8942,10 @@ void Draw(const GLFuncs& gl)
                     else if (strstr(pKindName, "trim") != nullptr || strstr(pKindName, "underbody") != nullptr)
                     {
                         matKind = 4.0f;
+                    }
+                    else if (strstr(pKindName, "paint") != nullptr)
+                    {
+                        matKind = 5.0f;
                     }
                 }
                 ModelUniform1f(gl, uMatKind, matKind);

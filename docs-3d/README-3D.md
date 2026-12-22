@@ -5049,6 +5049,13 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   `add_screen_glass_panel`'s rows crowd at the pane's ends (17 shares: 0, .015, .04, .075, .12, .18, .26, .36, .47,
   .58, .69, .78, .86, .92, .96, .985, 1) so the corner arc is a curve and not a step.
 
+**Turn 594 — rim/end outline skip, cleaned ends, paint flake.** `BuildRimStrip`/`BuildEndStrip` start one pixel inside
+the silhouette on rows/columns 8 px or wider, so the 1 px outline no longer fills column 0 of the flank band (the door
+sill) or the first row of the end band; the band measurement still uses the original pixels. `BuildCarSheet`'s
+`endCols` reads `cleanArt` (outline-ring averaged) while `colEndTop`/`colEndBottom` keep the raw silhouette geometry.
+`uMatKind = 5` (paint) gives the lacquer a faint model-space flake grain (±2.75 %, `fwidth`-faded) next to the tyre,
+lamp and trim patterns.
+
 **Turn 588 — classifier chroma distance.** `CarChroma(r, g, b, &cr, &cb)` returns YCbCr-like chroma (r−luma, b−luma,
 ×0.85, calibrated to the old normalized-rgb distance on mid tones). `BuildCarMaterialMap`'s `cdist`, the `0.10` paint
 cluster gate in `refinePaint` and the roof `0.075` same-paint gate all use it instead of dividing by `r+g+b`, which

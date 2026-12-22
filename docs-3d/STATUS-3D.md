@@ -20552,3 +20552,23 @@ thing it touches. A quad now fades over `uSoftFx` cells of the scene depth inste
     6.93–7.01 ms (144 fps), `models` 0.32–0.45 ms in both — the extra depth blit is inside the noise.
   - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors): the same quads — off vs 0.35 mean 0.05
     (0.32 % px > 4), off vs 1.0 mean 0.26 (1.16 % px > 4), peaks at **0.41 / 0.46 / 0.45** — the same fade as GL.
+
+## Turn 594 — rim/end strips skip the outline pixel, cleaned end columns, paint flake detail
+
+- **Rim and end strips no longer sample the outline.** `BuildRimStrip` and `BuildEndStrip` (`models3d_draw.cpp`) sample
+  the band one pixel inside the silhouette on rows/columns at least 8 px wide (`ax0`/`ax1`, `ay0`/`ay1`), so the 1 px
+  dark sprite outline no longer lands as column 0 of the flanks (the sill of the doors) or the first row of the end
+  bands. Measurement (`RimRow`, `EndRow`, `BandSize`) still runs on the original pixels, so the band depths are
+  unchanged.
+- **Ends read the cleaned art.** `BuildCarSheet`'s `endCols[front][column][step]` now reads `cleanArt`
+  (`SpriteWithoutOutline`), as its comment already claimed, instead of the raw `art`: the dark outline pixel at the
+  end silhouette no longer appears in the rear/front sheet regions. `colEndTop`/`colEndBottom` still come from the raw
+  art so the silhouette geometry is unchanged.
+- **Paint flake micro-detail.** `Draw()` gives paint materials `uMatKind = 5` (after tyre 1, headlamp 2, tail lens 3,
+  trim 4); `models.frag.glsl` adds a faint per-texel grain from model space (`floor(vPaintLocal * 340)` hash, ±2.75 %)
+  faded out by the screen-space footprint (`fwidth`) so it does not shimmer at a distance. Same uniform path to Vulkan
+  (`ModelFrame` row 16.w unchanged).
+- **Verified.** `sh tools/build3d.sh --target gta2` clean (SPIR-V rebuilt). Hidden GL run (Cop Car 12 + Taxi 56,
+  `REG2_3D_CARSHEETDBG=1`, hour 13): 110 models, 420 069 triangles, 0 failed; sheet dumps show the flank strips and
+  2D ends; Taxi flank sill `(90,43,34)` (sprite side shading) instead of a black bar. Hidden Vulkan run
+  (`REG2_3D_VULKAN=1`, RADV RX 9070 XT): shaders compile, screenshot matches GL.

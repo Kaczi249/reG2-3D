@@ -400,6 +400,16 @@ void main()
       float grain = sin(vPaintLocal.x * 120.0) * sin(vPaintLocal.y * 150.0) * sin(vPaintLocal.z * 130.0);
       albedo *= 1.0 + 0.05 * grain;
     }
+    else if (uMatKind < 5.5)
+    {
+      // Metallic flake under the lacquer: a faint grain in the model space, faded out once a texel footprint
+      // grows past it so it does not shimmer at a distance.
+      vec3 q = floor(vPaintLocal * 340.0);
+      float flake = fract(sin(dot(q, vec3(12.9898, 78.233, 37.719))) * 43758.5453);
+      float foot = fwidth(vPaintLocal.x) + fwidth(vPaintLocal.y) + fwidth(vPaintLocal.z);
+      float fade = 1.0 - smoothstep(0.004, 0.012, foot);
+      albedo *= 1.0 + (flake * 0.055 - 0.0275) * fade;
+    }
   }
 // Glass: the sprite's own window pixels, pulled a little towards the glass's dark tint, with the sky's colour
 // on top by a Schlick fresnel at a grazing angle. The tint and the reflection are kept small on purpose: a
