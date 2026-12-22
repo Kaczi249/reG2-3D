@@ -20319,3 +20319,31 @@ took turns 577–585 while this was written; the comments say turn 586.)
     bloom (+[10,48,24] centre, +[34,36,17] at 5 px, +[36,21,9] at 12 px, +[10,5,2] at 20 px) and FXAA changes
     1.32 % of pixels against the bloom-only frame.
   - Night street (50.5 107, hour 21.5): the lit street lamps and headlights carry a soft halo at BLOOM 2.
+
+## Turn 587 — car sheet outline cleaning, 2D end bands and procedural part detail
+
+- **Outline cleaning before the sheet.** `SpriteWithoutOutline` replaces the opaque silhouette-ring pixels (any opaque
+  pixel with a transparent 4-neighbour) with the average of the opaque non-ring pixels in their 3x3 window. The car
+  sheet's plan and end regions are built from that cleaned copy (`BuildCarSheet`, right before `UpscaleLanczos`), so
+  the 1 px black outline no longer darkens the plan edge, the end rows or the nose/tail panels. The rim/end band
+  analysis in `EnsureSpriteEntry` still reads the untouched `mPaintSource`: cleaning before `RimRow`/`EndRow` changed
+  the measured band depths, so only the sheet uses the cleaned copy.
+- **Ends keep the sprite's 2D art.** `BuildCarSheet` no longer averages the end rows into one `endProfile` colour per
+  height step: `endCols[front][column][step]` stores the cleaned art's own pixel for every column of the car's width
+  and every row inward from that column's silhouette (`colEndTop`/`colEndBottom`), and the rear/front sheet regions
+  bilinearly sample it across the width and height, fading into paint above `spanEnd`. The rear bumper/plate/lamps and
+  the front grille stay where the sprite drew them across the nose, and the full-size `sharp` copy of `scaled` is
+  gone (the ends read the cleaned source directly).
+- **Sheet cache stability.** `CarSheetTexture` now only marks `mSheetStale` when the footprint or model top changes
+  by more than 0.01 (or on the first footprint), so float wobble from two models sharing a sprite cannot rebuild the
+  sheet on the CPU every frame.
+- **Procedural micro-detail on car parts without UV.** `Draw()` passes `uMatKind` per material (1 tyre, 2 headlamp
+  lens, 3 tail lens, 4 plastic trim; `ModelFrame` row 16.w in `vulkan3d/model_frame.glsl`, captured in
+  `CaptureModelDraw`, reset for weapons). `models.frag.glsl` gives those parts a faint procedural pattern from
+  `vPaintLocal` / `vLocalNrm`: tyre tread chevrons and a slightly lifted sidewall, ribbed lamp lenses, and a subtle
+  plastic grain on trim — no extra textures or model uvs.
+- **Verified.** `sh tools/build3d.sh --target gta2` clean (SPIR-V rebuilt). Hidden GL run (Cop Car 12, `REG2_3D_TESTMODEL=1
+  REG2_3D_TESTCAR=12 REG2_3D_TESTSKIN=11`, `REG2_3D_CARSHEETDBG=1`, hour 13): 110 models, 447405 triangles, 0 failed,
+  sheet 441x671 at scale 8, rear end shows the 2D bumper/plate tiles, flanks keep the blue/white livery, wheels show
+  tread and ribbed lenses; Taxi 56 (`TESTSKIN=50`) checked too. Hidden Vulkan run (`REG2_3D_VULKAN=1`, same Cop Car):
+  device RADV RX 9070 XT, shader OK, screenshot matches GL.

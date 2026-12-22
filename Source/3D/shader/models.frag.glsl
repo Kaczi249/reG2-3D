@@ -205,6 +205,11 @@ uniform float uGlass;
 #ifndef REG2_VK_UNIFORMS
 uniform float uLampBroken;
 #endif
+// Car material micro-detail kind (0 none, 1 tyre, 2 headlamp lens, 3 tail lens, 4 plastic trim): the pattern is
+// procedural from vPaintLocal, because those parts carry no uv of their own in the model.
+#ifndef REG2_VK_UNIFORMS
+uniform float uMatKind;
+#endif
 // How much of the material's own colour is kept under the level's light: a pedestrian's body is painted with
 // the sprite's own (already lit) colours and has to keep them, a car is lit entirely by the street.
 #ifndef REG2_VK_UNIFORMS
@@ -370,6 +375,32 @@ void main()
 // (see SpriteTexture) and linearly filtered, so its curves arrive sharp and the mask would only add halos.
   }
   vec3 albedo = texel.a >= 0.4 ? texel.rgb : uColour;
+// Faint patterns on the car parts that have no sprite uv: tyre tread and sidewall, ribbed lamp lenses, matte
+// plastic grain on the trim. Kept low so the sampled palette colour still rules the look.
+  if (uMatKind > 0.5)
+  {
+    if (uMatKind < 1.5)
+    {
+      float side = abs(normalize(vLocalNrm).x);
+      float ang = atan(vPaintLocal.y, vPaintLocal.z);
+      float tread = 0.91 + 0.09 * sin(ang * 18.0 + vPaintLocal.x * 70.0);
+      albedo *= mix(tread, 1.0, smoothstep(0.35, 0.65, side));
+      albedo *= 1.0 + 0.06 * smoothstep(0.55, 1.0, side);
+    }
+    else if (uMatKind < 2.5)
+    {
+      albedo *= 0.88 + 0.12 * sin(vPaintLocal.x * 210.0 + vPaintLocal.y * 40.0);
+    }
+    else if (uMatKind < 3.5)
+    {
+      albedo *= 0.86 + 0.14 * sin(vPaintLocal.x * 210.0);
+    }
+    else if (uMatKind < 4.5)
+    {
+      float grain = sin(vPaintLocal.x * 120.0) * sin(vPaintLocal.y * 150.0) * sin(vPaintLocal.z * 130.0);
+      albedo *= 1.0 + 0.05 * grain;
+    }
+  }
 // Glass: the sprite's own window pixels, pulled a little towards the glass's dark tint, with the sky's colour
 // on top by a Schlick fresnel at a grazing angle. The tint and the reflection are kept small on purpose: a
 // windscreen is one flat face, so it sits inside the fresnel's bright end all at once and the whole window

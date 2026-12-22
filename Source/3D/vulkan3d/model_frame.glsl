@@ -52,5 +52,6 @@ layout(set = 0, binding = 13, std140) uniform ModelFrame
 #define uPlanRect (mf.mRows[14])
 #define uPlanTexel (mf.mRows[15].xy)
 #define uRimBand (mf.mRows[16].xyz)
+#define uMatKind (mf.mRows[16].w)
 #define uBones (mf.mBones)
 #define uAttachMatrix (mf.mAttachMatrix)

@@ -5037,6 +5037,15 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   `add_screen_glass_panel`'s rows crowd at the pane's ends (17 shares: 0, .015, .04, .075, .12, .18, .26, .36, .47,
   .58, .69, .78, .86, .92, .96, .985, 1) so the corner arc is a curve and not a step.
 
+**Turn 587 — outline cleaning, 2D ends, part detail.** `SpriteWithoutOutline` replaces the silhouette-ring pixels
+with the average of the opaque interior pixels beside them; `BuildCarSheet` builds the plan and the end regions from
+that cleaned copy (the rim/end band measurement still reads the untouched lacquer copy). The rear/front regions keep
+the sprite's 2D art (`endCols[front][column][step]` from `colEndTop`/`colEndBottom`, bilinear across the width and
+inward from the silhouette, fading into paint above `spanEnd`) instead of one averaged `endProfile`; the `sharp` copy
+of `scaled` is gone. `CarSheetTexture` only invalidates the sheet when planW/planH/modelTop change by more than 0.01.
+`Draw()` passes `uMatKind` (1 tyre, 2 headlamp lens, 3 tail lens, 4 trim; `ModelFrame` row 16.w) and `models.frag.glsl`
+adds faint procedural tyre tread/sidewall, ribbed lamp lenses and trim grain from `vPaintLocal`/`vLocalNrm`.
+
 **Turn 585 — sheet correctness and detail.** The plan's highlight pull-back now touches only paint-class pixels
 (`SheetChannel(cls, 1) > 127`, the class map's G weight, was `R <= 127` which caught stripes, chrome, lamps and
 windscreens). `BlurPaintTextureMasked` runs the lacquer blur as a normalised convolution weighted by the paint
