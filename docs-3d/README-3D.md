@@ -2614,6 +2614,24 @@ diagnostics: `REG2_3D_GAPFILL=1` facade gaps, `REG2_3D_UNDERSIDES=1` the undersi
 fallback floor quads (`sFloorBits` → `sGroundVbo`). `sHoleBits`/`MarkGeometryCells` still feed telemetry and
 `REG2_3D_DEBUGVIEW=holes`; `REG2_3D_NOGAP=1` / `REG2_3D_NOPAVECELLS=1` force their patch off.
 
+**Road planes get a slab (turn 563)**: a block that is only a carriageway lid (elevated `level > 1`,
+`mArrows != 0`, a lid tile, flat slope bits `0`/`0xFC`, no vertical wall in the game's own capture, no solid
+block with a lid and wall bits directly below) is a thin road plane: from the street below its cut-out lid is
+seen from behind or straight through the cell. The bake now extrudes it down by a slab thickness
+`depth = clamp((z1 - floorTop) - 0.6, 0.2, 2.0)` cells — the gap to the nearest lid or solid block within three
+levels below (max 2 cells when nothing is found), always leaving 0.6 cell of clearance under the slab — and
+emits an opaque underside at `zBottom = z1 - depth` (facing down, skipped over water or where `CoveredBox`
+already sees a face) plus side skirts (`zBottom..z1`, inverted winding per side) only on edges whose neighbour at
+the same level has no lid (map borders and already-covered walls skipped). Both take a solid wall tile: a
+neighbour's own wall word within four cells first (non-cut-out), then `pFallbackWall`, so the road lid's lane
+stripes never land on a vertical face or ceiling. `REG2_3D_ROADSLAB=0` disables the pass. The bake logs
+`road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles` (ste: 1 645 candidates,
+1 556 slabbed, 1 533 undersides, 610 skirts, 4 286 triangles; bil: 1 661 / 1 661 / 1 661 / 430 / 4 182; ste with
+`ROADSLAB=0` reproduces turn 561's 311 427 captured triangles exactly). At ste's viaduct `(210,80)` level 2 the
+underside sits at `z 2.60` (tile 556, opaque; `pick 0.5 0.5` from below: normal `0 0 -1`, cutout 0), the side
+skirt at `y = 82` (`pick`: normal `0 1 0`, tile 556), while the level-3 mesh (`tile 99`, cutout 1) above and the
+top-down view are untouched (`topdown` pick still hits tile 99 at `z 4.00`); collision data is not changed.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".
@@ -2760,6 +2778,7 @@ and the slanted quad).
 | `REG2_3D_HOLEDRESS=1` | turn 561 diagnostic opt-in: dress holes with boxes (top/underside/sides from fallback tiles; off by default, `sHoleBits` stays for telemetry/debug) |
 | `REG2_3D_UNDERSIDES=1` | turn 561 diagnostic opt-in: add inverted lid undersides (turn 555 rule; off by default) |
 | `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
+| `REG2_3D_ROADSLAB=0` | turn 563: bake without the road-plane slab (A/B; default on: an elevated road plane gets a solid underside and open-edge skirts, keeping 0.6 cell clearance above the floor below; logs `road slabs: ...`) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
 | `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default since turn 561 anyway) |

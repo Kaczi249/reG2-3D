@@ -19495,3 +19495,43 @@ had little to slide on.
   `tools/atlas/tile_relief_sheet.py` (its docstring's example updated to 80 px).
 - Docs: `README-3D.md` switch rows (`BUMPHEIGHT` new; `BUMPSTRENGTH`/`PARALLAX`/`DUMPBUMP` defaults updated) and the
   lighting note; `PLAN-3D.md` 562.
+
+
+## Turn 563 — elevated road planes get a slab underside and side skirts
+
+The user reported that under an elevated carriageway (the ste viaduct round `(210, 80)`) the 3D camera looking up
+sees the level-2 lid plane (`tile 546`, a cut-out road tile with `mArrows != 0` and no block volume) from below as
+a transparent/black gap, or straight through the cell; peds and cars stand on the plane with no thickness under
+them. Asked to keep the level-3 lattice/mesh above and only give the carriageway a textured underside at runtime.
+
+- **Detection** (`Source/3D/world3d_bake.cpp`, per-block loop, after the tree skip): `REG2_3D_ROADSLAB` default on
+  (`=0` disables). A candidate is `level > 1`, `mArrows != 0`, a lid tile, flat slope bits (`0` or `0xFC`, no
+  ramps), no vertical wall in the game's own capture `[before, after)` (four side boxes tested with
+  `CoveredBox(before, after, ...)`) and no full support below (the level-1 block has both a lid and a `wall` side
+  bit). Cells are stashed in `roadSlabList` with their capture range.
+- **Slab pass** (after the main capture `ContinueCapture()`, before the hole dressing): finds the nearest lid or
+  solid block within three levels below (`pFloor`), computes `floorTop`, then
+  `depth = clamp((z1 - floorTop) - 0.6, 0.2, 2.0)` (max 2 cells when no floor is found) so the passage underneath
+  keeps 0.6 cell clearance (`zBottom = z1 - depth`). Emits:
+  - an opaque underside quad at `zBottom` facing down, skipped over water or when
+    `CoveredBox(0, slabTotal, ...)` already sees a face there;
+  - side skirts on each of the four edges whose neighbour at the same level has no lid (map borders skipped,
+    thin side box already covered by `CoveredBox(0, slabTotal, ...)` skipped), corners in the game's per-side
+    order and `TileFaceUv`;
+  - both use a solid wall tile: a neighbour's own wall word within four cells (non-cut-out) first, then
+    `pFallbackWall` (`slabSideTexture`), so the road lid's lane stripes never land on a vertical face or ceiling.
+  Triangles are captured with `SetCaptureFromBake(true)`; `roadSlabCandidates / Cells / Undersides / Skirts /
+  Triangles` are logged as `[render3d] road slabs: ...` (`off (REG2_3D_ROADSLAB=0)` when disabled).
+- **Measured** (hidden Linux GL, `REG2_3D_MAXFRAMES=120`, ste/bil registries):
+  - **ste**: `road slabs: 1645 candidates, 1556 slabbed, 1533 underside quads, 610 skirt quads, 4286 triangles`;
+    collision walls 4 505 and `faces rebuilt 23 927` unchanged; captured 315 713 (was 311 427 with
+    `ROADSLAB=0`, which reproduces the old count exactly).
+  - **bil**: `1661 / 1661 / 1661 / 430 / 4182`; collision walls 6 762 and `faces rebuilt 24 090` unchanged;
+    captured 340 230.
+  - **Live ste viaduct `(210, 80)`** (hidden GL, API): from the street below `pick 0.5 0.5` hits the new underside
+    at `z 2.60`, normal `0 0 -1`, tile 556, cutout 0 (was the cut-out lid at `z 3.00`); at the south edge `pick`
+    hits the skirt at `y 82.00, z 2.68`, normal `0 1 0`, tile 556; top-down audit camera `topdown 6` still hits
+    the level-3 mesh (`tile 99`, cutout 1) at `z 4.00`, so the lattice and top view are unchanged; screenshots from
+    below show a solid concrete ceiling, from the street a dark slab band under the truss.
+- Docs: `README-3D.md` paragraph “Road planes get a slab (turn 563)” and `REG2_3D_ROADSLAB=0` switch row;
+  `PLAN-3D.md` 563.

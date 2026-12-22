@@ -1255,3 +1255,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   hidden GL bil vs `BUMP=0` at fixed hour: yard 2.15 → 4.16 mean / >12 3.9 → 9.7 %, corridor 1.55 → 2.23, strong
   end (1.8/8) 6.20; Vulkan 5.84 / 2.45, no validation errors; sheets regenerated in `assets/relief/bil` (623
   tiles, 80 px).
+
+- 563: road planes get a slab in `world3d_bake.cpp` — elevated (`level > 1`) `mArrows != 0` lid blocks with no
+  captured wall and no full support below get an opaque underside at `zBottom = z1 - depth` (depth =
+  `clamp(gap - 0.6, 0.2, 2.0)`) and skirts on open edges, both in a neighbour/fallback wall tile
+  (`REG2_3D_ROADSLAB=0` disables; ste 1 645 candidates / 1 556 slabbed / 1 533 undersides / 610 skirts / 4 286
+  triangles, bil 1 661 / 1 661 / 1 661 / 430 / 4 182; `pick` under the ste viaduct hits the underside at z 2.60
+  tile 556, top-down mesh at z 4.00 unchanged; collision data untouched).
