@@ -18679,3 +18679,18 @@ The user found a second ceiling hole (screenshot: `cell 228,33 lvl 2`, `pos 228.
   `228,32` are listed), deck ceilings 2988 / 969 / 3643 (t517), overhangs 3717 / 2243 / 2286 (t208). The
   pixel-based exclusions of the bake (`tileIsObject`, `lidIsObject`) are not evaluated by the tool (they can only
   remove rows); `--csv` writes `map,x,y,level,lid,kind`.
+
+## Turn 542 — FONTS moved to the DISPLAY page (HUD group)
+
+The user: the fonts are about the interface, not the rendering pipeline, so the option belongs with HUD STYLE, not
+under GRAPHICS > IMAGE (where it went in turn 540). `port/src/settings.cpp`: `kFontStyle` is out of
+`kGraphicsSettings` and into every branch of `kDisplaySettings`, right after `kHudStyle` in the HUD group (web,
+Android, desktop SDL and the non-SDL build). Nothing else changes — the registry key, `PortSettings::FontFaces()`,
+the texts and the renderer side stay as they were.
+
+**Measured** in a hidden frontend run with `GTA2_INPUT` + `GTA2GL_CAPTURE` (1704x960): the DISPLAY page lists
+SCREEN (FULL SCREEN, DISPLAY MODE, ASPECT RATIO, VSYNC, FRAME LIMIT, SHOW FPS), then HUD: HUD SCALE, HUD STYLE,
+FONTS, SAFE AREA, MINIMAP, MINIMAP STYLE, MINIMAP ONLY, BACK — 14 lines, no overlap; FONTS selected shows NEW with
+its help line, Left writes `port_font_style = dword:00000000` and the row reads ORIGINAL with THE ORIGINAL PIXEL
+TEXT, the page's own text switching to the pixel font at once (pixel diff of the two frames: the glyph outlines of
+every line differ).

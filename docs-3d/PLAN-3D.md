@@ -1157,3 +1157,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   arcade at wil 228,30..32 lvl 4 had only 228,31 from the t517 deck rule, 228,30/32 were skipped); undersides wil
   2722 → 3780 tris, bil 5156 → 8752, ste 3590 → 6434; new `tools/audit/audit_undersides.py` replays the rule over
   bil/wil/ste (wall-storey ceilings 2388 / 729 / 1615, deck ceilings 2988 / 969 / 3643, overhangs 3717 / 2243 / 2286).
+- 542: FONTS moved from GRAPHICS > IMAGE to DISPLAY > HUD, after HUD STYLE (`kDisplaySettings`, all platform
+  branches); measured in a hidden frontend run: the page fits (14 lines), FONTS reads NEW/ORIGINAL, Left writes
+  `port_font_style = 0` and the page text turns pixel at once.

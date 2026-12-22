@@ -280,7 +280,7 @@ through `TextureCache::GetDigitTexture`. They are now faces as well:
 
 ### FONTS in the menu: the rebuilt faces or the original pixel text (turn 540)
 
-**FONTS** on the GRAPHICS page, IMAGE group (after TEXTURE FILTERING; registry `port_font_style`): **NEW** (default)
+**FONTS** on the DISPLAY page, HUD group (after HUD STYLE, since turn 542; registry `port_font_style`): **NEW** (default)
 draws every text from the game's fonts rebuilt as smooth outline faces — dialog transcript and pager texts, the HUD
 and its digits, the menus and the frontend — and **ORIGINAL** draws the game's own pixel text. `PortSettings::FontFaces()`
 (`port/src/settings.cpp`, `kFontStyle`) is read by the renderer every draw (`FontHdMode()` in

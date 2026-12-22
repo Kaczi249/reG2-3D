@@ -75,26 +75,26 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
 const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
-                                // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS after TEXTURE FILTERING
-                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kFontStyle, kAntiAliasing};
+                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
 // reG2-3D: on the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound. The DISPLAY page holds SCREEN and HUD; the camera options are on the CAMERA page.
 #if defined(__EMSCRIPTEN__)
 // reG2-3D: the DISPLAY page's SCREEN and HUD groups, also on the web
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kFrameLimit, kShowFps,
-                               kHudGroup, kHudScale, kHudStyle, kSafeArea,
+                               // reG2-3D (docs-3d/STATUS-3D.md, turn 542): FONTS in the HUD group, after HUD STYLE
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea,
                                kMinimap, kMinimapSkin, kMinimapOnly};
 #elif defined(__ANDROID__)
 // Android: always full screen at the display's mode, and no OpenAL for 3D sound.
 const Id kDisplaySettings[] = {kScreenGroup, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               // reG2-3D: HUD STYLE in the HUD group.
-                               kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
+                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 542).
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly,
                                kTouchGroup, kTouchControls, kTouchSize, kTouchOpacity};
 #else
 // reG2-3D: no separate VIEW group here: the camera options are on the CAMERA page, BRIGHTNESS in GRAPHICS
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kDisplayMode, kAspectRatio, kVsync, kFrameLimit, kShowFps,
-                               // reG2-3D: HUD STYLE in the HUD group.
-                               kHudGroup, kHudScale, kHudStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
+                               // reG2-3D: HUD STYLE in the HUD group; FONTS after it (turn 542).
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea, kMinimap, kMinimapSkin, kMinimapOnly};
 #endif
 // reG2-3D: the GRAPHICS page's EFFECTS subpage: post effects and EXPLOSIONS (was the ADVANCED and EXPLOSIONS pages)
 const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kFireEffects, kGunEffects,
@@ -103,7 +103,7 @@ const Id kEffectsSettings[] = {kAmbientOcclusion, kBloom, kFireEffects, kGunEffe
 // reG2-3D (docs-3d/UPSTREAM-3D.md): SHADERS and RENDERER in the GRAPHICS page
 const Id kGraphicsSettings[] = {kShaders3D, kRenderer3D, kHeadlights, kLightEffects};
 const Id kDisplaySettings[] = {kScreenGroup, kFullScreen, kFrameLimit, kShowFps,
-                               kHudGroup, kHudScale, kHudStyle, kSafeArea};
+                               kHudGroup, kHudScale, kHudStyle, kFontStyle, kSafeArea};
 // reG2-3D: the GRAPHICS page's EFFECTS subpage (no post effects without SDL): EXPLOSIONS only
 const Id kEffectsSettings[] = {kExplosionGroup, kScorchMarks, kDebris, kBlastCloud};
 #endif
