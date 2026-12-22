@@ -318,7 +318,42 @@
    3
   ]
  ],
- "door_art": [],
+ "door_art": [
+  {
+   "door": 0,
+   "side": "right",
+   "rx": 14,
+   "ry": 19,
+   "row0": 61,
+   "row1": 77,
+   "hinge_row": 77,
+   "art_h": 110,
+   "art_w": 56,
+   "lift": false,
+   "length_px": 17,
+   "z0": -0.3672,
+   "z1": -0.1016,
+   "hinge_z": -0.3594
+  },
+  {
+   "door": 1,
+   "side": "left",
+   "rx": -14,
+   "ry": 19
+  },
+  {
+   "door": 2,
+   "side": "right",
+   "rx": 14,
+   "ry": 3
+  },
+  {
+   "door": 3,
+   "side": "left",
+   "rx": -14,
+   "ry": 3
+  }
+ ],
  "sections": {
   "layout": "three-box",
   "sections": [

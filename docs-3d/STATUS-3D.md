@@ -9070,13 +9070,12 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     as its own CONTROLS option (CLASSIC controls, pointer heading; PLAN section 7) and the `rat_watch.py` fragment
     for it. Still open: P1.2 weapon-reach reticle, rest of the PS1 skin.
 
-37. **OPEN — the measured door spans (`door_art`) in the car specs (turn 500).** `doors.json` has the opening frames
-    measured for 68 of the 83 cars and `cars.py --dump-spec` writes them into the spec as `door_art`, but the
-    committed specs keep it empty: filling it moves the door-edge stations on those cars and broke the Box Truck's
-    wheel seat (a lamp 3.9 mm into the front tyre) and the Fire Truck's trim (2 crossings, 1 overhang +0.042). The
-    lift list itself no longer depends on it (`DOOR_SWINGS`, reviewed in turn 500: 1, 35, 36, 83); what is left is
-    the span pass — seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire Truck's trim to the measured door
-    edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
+37. **[DONE — turn 508]** the measured door spans (`door_art`) in the car specs: the art's spans are in the 68
+    specs now and the nine builder places that could not take them are fixed (mirror base on the flank, seams on the
+    outer flank, fins behind the seam strip, cab-relative bonnet/screen bounds, measured grille band under the
+    bonnet line, the cab/cargo gap in `cabbox flank()`, side markers on `flank_plain`, the cab-over front lamp over
+    the tyre crown, left/right spans symmetrised); fleet 552 758 tris, crossings 0, overhangs 0/83, doors empty,
+    slivers 22 548, symmetry 0.24 %.
 
 ### Notes carried over (turn 259 and later)
 
@@ -17852,3 +17851,58 @@ przesuwa"), so the car case was measured now with the same tool.
 - **No code change** this turn: the Turn 504 fix holds in the car; `tools/build3d.sh` rebuilds clean after the
   hook removal.
 - **Docs**: README-3D (the dive paragraph gains the car measurement), PLAN-3D bullet 507.
+
+## Turn 508 — the measured door spans reach the models (open item 37 closed): the doorway, its gap lines and its handles sit where the game's own opening frames put them
+
+`doors.json` has the doorway measured from the game's own opening frames for 68 of the 83 cars and `cars.py
+--dump-spec` writes it into the spec as `door_art`, but the committed specs had it empty, so 68 models cut their
+doors from the coarse `door_px` table guess (a spacing-derived span: the Fire Truck's door was 0.415 m long, the art's
+is 0.18 m; the Wellard's doors stood 17 mm further back than the sprite draws them). Turning it on (the turn 500 and
+turn 506 probes) showed the builder had nine places that could not take the measured spans; all nine are fixed in
+`tools/models/blender/build_car.py`:
+
+- **`mirror_base()`** added the 10 mm clearance of a mirror standing on a door's glass to the *plan's* half width
+  instead of the flank it was given: a tractor's cab is narrower than its hull plan, and the measured door (which
+  puts the Truck Cab SX's mirror over a door) hung the mirror 42 mm outside the body (car_trim side overhang +0.042).
+  Now `flank(z, y) + 0.010`.
+- **`add_door_seams`** read the flank on the loft's diagonal only: where a wheel-arch clipped cell twists the wall the
+  gap line stood inside the paint (the Dementia Limousine's rear door edge over the rear arch, 2 `car_paint/car_trim`).
+  Three-box `tub_flank` gained an `outer` switch (`loft_surface_half(..., outer=True)`, the wider of the diagonal and
+  the bilinear quad, the same rule the cab-box door handles already used) and both seams read it.
+- **Three-box fins**: `z_fin_front` was pushed only 4 mm behind the last side door; the seam strip is
+  `max(0.003, length·0.004)` wide (4.9 mm on the limousine), so the fin's front face crossed the gap line. It now
+  starts behind the seam strip plus 2 mm.
+- **Cab-over bonnet/screen clamp**: the `cabbox` bounds were `cab_end − 24 % of the body` — with the measured (short)
+  door spans that left the Fire Truck a 5 cm, 42° bonnet ramp while its measured windscreen rows ask for 24 cm, and
+  the measured nose ornament slab was buried in the hood paint (20 `car_chrome/car_paint`). The bounds are relative
+  to the cab footprint now (`cab_end − cab_region·0.50` for the hood end, `cab_end − cab_region·0.25` for the screen
+  end): the bonnets of the Box Truck (007), Fire Truck (017), Pickup (041), Garbage Truck (021) and Wrecks 4 and 7
+  (076, 079) follow the windscreen rows the sprite measured.
+- **Measured grille band vs the bonnet** (`add_front_grille`): a measured `parts.grille` outline is laid as a contour
+  part at the lamp height; with the gentler bonnet its top poked through the hood (Wreck 4: 10 `car_paint/car_trim`).
+  The function takes `top(z)` (the cab's own top line) and lowers the band to stay under it; the cap-box passes
+  `cab_top_at`.
+- **`cabbox flank()` and the 1 mm seam between the cab and the cargo loft** (`cargo_start = cab_end + 0.001`): neither
+  loft answered for a z in that gap, so `flank()` returned 0 there; a ring landing in the gap (the Fire Truck's front
+  arch lip, which reaches the cab's rear now that the cab is the measured, shorter one) collapsed onto the centre
+  line and its quad ran from x = 0.006 to the flank, cutting the door paint and the lip's own trim band
+  (`car_paint/car_trim` 8, door paint 2). Each loft answers for its own side of the gap now.
+- **Side markers on an arch-lifted cell**: a ring the arch lifted has its wall starting higher up and the bilinear
+  quad between a lifted and an unlifted ring leans inwards — the marker read 3 mm narrow and its inner face cut the
+  clipped wall (Fire Truck's rear marker, 31 `car_lamp_rear/car_paint`). The markers read
+  `max(flank(outer), flank_plain)` like the arch lips do.
+- **Front lamp vs front tyre**: a cab-over's front tyre reaches under the nose (the Box Truck's crown stands 4 cm
+  ahead of the nose plane). Seated on the measured bonnet's narrower flank the tyre moved 8 mm inboard and the
+  headlamp dome sat inside it (the build's wheel check: 3.7 mm on 2 sample points). The `cabbox` `lamp_y` lifts to
+  stand above the tyre's crown at the nose plane when the tyre reaches past it.
+- **Left/right door spans**: the game's opening frames are drawn for one side and mirrored for the other
+  (`DamageAreaFlags`), so the measured spans differ by one sprite pixel (16 mm on Wellard 000, Wreck 0 003, Fire
+  Truck 017, Cop Car 018). A left and a right span measured within 3 cm take the same edges (their mean) in
+  `door_spans()`: the doors, seams and handles stay mirror-symmetric (`--symmetry` 0.29 % → 0.24 %).
+
+**Measured** (the 68 specs gain only `door_art`; 70 of the 83 GLBs rebuilt, every car with measured door frames):
+fleet triangles 553 806 → 552 758, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty,
+`--slivers` 23 482 → 22 548, `--symmetry` 1230 / 505 622 (0.24 %), `test_build_car.py` passes on the sample specs
+000/007/017/028/045/064/076/083; modelsheet renders of 000/003/007/017/018/021/028/041/064/076/079 checked (doors at
+the art's spans, gap lines and handles following them, bonnets following the screen rows, the tractor's mirror on its
+cab, the fire truck's bonnet, arch lip and rear marker intact). Open item 37 closed.

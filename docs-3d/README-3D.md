@@ -3255,9 +3255,8 @@ paint and glass; no other car carries the extra). The art's own reading, `measur
 `tools/cars/spritescan.py`, is a two-frame rule: the long axis of the changed pixels outside the closed silhouette
 turns less than 40° from the first to the last opening frame (`_mask_angle`, `_angle_diff`; a side-hinged door's edge
 sweeps 69..87°) and the changed block is a filled plate, either outside the flank (`min(h, w) >= 5`, filled ≥ 40 %) or
-over the body (`w >= 10`, filled ≥ 50 %). `door_art` stays empty in the committed specs: filling it gives 68 cars the
-measured door spans and moves the door-edge stations (turn 500 tried it: the Box Truck's lamp ended 3.9 mm into the
-front tyre, the Fire Truck got 2 crossings and 1 overhang) — its own pass.
+over the body (`w >= 10`, filled ≥ 50 %). The measured spans are in the 68 car specs since turn 508 (`door_art`),
+and the builder takes them: see the doors paragraph below.
 
 Lamps stand above the bumper bars (turn 506): a headlamp dome pair on the nose plane and a tail pair on the tail
 plane, at `lamp_y` raised over the bumper bar's top edge by the callers' `front_lamp_y`/`rear_lamp_y`
@@ -3278,6 +3277,21 @@ tank's caps). A dome whose nose is too narrow for the full lens is cut to the ga
 (`outer = 0.86·end_half_front`, `w = min(w, outer − grille_half − 5 mm)`). What still stands on a top is not a
 lamp on the bonnet: the trucks' roof marker lights, the taxis' roof light, the beetle's fender headlamps, the
 Schmidt's tail cone lamps and the number plate (`add_plate`, LAMP material) on the tail face.
+
+Doors at the art's spans (turn 508): the 68 specs with measured `door_art` cut their doorways where the game's own
+opening frames draw them (`door_spans()` takes `z0`/`z1`/`hinge_z` from the art; the `door_px` table guess is the
+fallback). Nine builder rules follow from that: the mirror's 10 mm clearance stands on the flank the mirror is read
+from, not on the plan's half width (`mirror_base`; a tractor's cab is narrower than its hull); `add_door_seams` reads
+the wider of the loft's diagonal and bilinear quad (`tub_flank(..., outer=True)`, cab-box `flank(..., outer=True)`);
+a three-box fin starts behind its door's seam strip (`max(0.003, length·0.004)` + 2 mm); the cab-over (`cabbox`)
+bonnet and screen bounds are shares of the cab footprint (`cab_end − cab_region·0.50` and `·0.25`) instead of 24 %
+of the body, so the bonnets follow the measured windscreen rows; `add_front_grille(top=…)` lowers a measured grille
+band to stay under the cab's top line; `cabbox flank()` covers the 1 mm gap between the cab loft and the cargo loft
+(`cargo_start = cab_end + 0.001`) so a ring landing there does not collapse onto the centre line (the fire truck's
+front arch lip); the cab-box side markers read `max(flank(outer), flank_plain)` like the arch lips (an arch-lifted
+ring pair leans inwards); the cab-over front lamp lifts above the front tyre's crown where the tyre reaches past the
+nose plane (`z_front_wheel − wheel_radius < −length/2`); and a left/right pair of measured door spans within 3 cm
+takes the same edges (their mean) — the opening frames are mirrored per side, so the measurement differs by a texel.
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 

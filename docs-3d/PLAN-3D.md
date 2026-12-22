@@ -1046,3 +1046,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   swap frame moves the eye (−0.0080, +0.0014, −0.0012) vs the 2D frames' own (−0.0081, −0.0006, 0), the dive
   speed is one smooth bell 0 → 26.7 → 0 cells/s and the climb's handover to the 2D frame is 0.0066 (an ordinary
   step); no code change, the temporary `spawncar`/`vpress` test hooks are gone.
+- 508: the measured door spans (`door_art`) reach the models (open item 37 closed) — the 68 car specs carry the
+  doorways measured from the game's opening frames and nine builder places are fixed for them: `mirror_base` on the
+  flank (Truck Cab SX mirror 42 mm outside), door seams on `outer=True` (Dementia Limousine arch cell), fins behind
+  the seam strip, cab-relative cab-over bonnet/screen bounds (`cab_end − cab_region·0.50/0.25`: Box Truck, Fire
+  Truck, Pickup, Garbage Truck, Wrecks 4/7 follow the measured windscreen rows), measured grille band under the
+  bonnet line (`add_front_grille(top=…)`), `cabbox flank()` covering the 1 mm cab/cargo gap (Fire Truck arch lip
+  collapsed on the centre line), side markers on `flank_plain` (Fire Truck rear marker), the cab-over front lamp
+  above the tyre crown (Box Truck wheel check), left/right spans symmetrised (art mirrored per side, 1 px noise);
+  70 GLBs rebuilt, 552 758 tris, crossings 0, overhangs 0/83, doors empty, slivers 22 548, symmetry 1230/505 622
+  (0.24 %), carcheck 83/0.

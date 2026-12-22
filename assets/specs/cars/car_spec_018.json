@@ -340,7 +340,72 @@
    -4
   ]
  ],
- "door_art": [],
+ "door_art": [
+  {
+   "door": 0,
+   "side": "right",
+   "rx": 14,
+   "ry": 5,
+   "row0": 31,
+   "row1": 41,
+   "hinge_row": 41,
+   "art_h": 64,
+   "art_w": 54,
+   "lift": false,
+   "length_px": 11,
+   "z0": -0.1538,
+   "z1": 0.0154,
+   "hinge_z": -0.1461
+  },
+  {
+   "door": 1,
+   "side": "left",
+   "rx": -14,
+   "ry": 5,
+   "row0": 30,
+   "row1": 40,
+   "hinge_row": 40,
+   "art_h": 64,
+   "art_w": 54,
+   "lift": false,
+   "length_px": 11,
+   "z0": -0.1384,
+   "z1": 0.0308,
+   "hinge_z": -0.1307
+  },
+  {
+   "door": 2,
+   "side": "right",
+   "rx": 14,
+   "ry": -4,
+   "row0": 13,
+   "row1": 31,
+   "hinge_row": 31,
+   "art_h": 64,
+   "art_w": 54,
+   "lift": false,
+   "length_px": 19,
+   "z0": 0.0,
+   "z1": 0.2922,
+   "hinge_z": 0.0077
+  },
+  {
+   "door": 3,
+   "side": "left",
+   "rx": -14,
+   "ry": -4,
+   "row0": 13,
+   "row1": 31,
+   "hinge_row": 31,
+   "art_h": 64,
+   "art_w": 54,
+   "lift": false,
+   "length_px": 19,
+   "z0": 0.0,
+   "z1": 0.2922,
+   "hinge_z": 0.0077
+  }
+ ],
  "sections": {
   "layout": "three-box",
   "sections": [
