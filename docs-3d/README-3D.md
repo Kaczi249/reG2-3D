@@ -3225,6 +3225,26 @@ over the body (`w >= 10`, filled ≥ 50 %). `door_art` stays empty in the commit
 measured door spans and moves the door-edge stations (turn 500 tried it: the Box Truck's lamp ended 3.9 mm into the
 front tyre, the Fire Truck got 2 crossings and 1 overhang) — its own pass.
 
+Lamps stand above the bumper bars (turn 506): a headlamp dome pair on the nose plane and a tail pair on the tail
+plane, at `lamp_y` raised over the bumper bar's top edge by the callers' `front_lamp_y`/`rear_lamp_y`
+(`max(lamp_y, bar top + 2 mm + lamp_h/2)`), placed from the sprite's lamp pixels (`lamp_px`/`lamp_front` for the
+front, `lamp_rear` for the tail with the plate-clearing corner pair as the fallback). The sprite's measured lamp
+blobs (`parts.lamps`) are plan outlines — the top view paints the lens where the art sees it — and laid on the
+body's top (`add_lamps(surface=…)`) they were pale slabs on the bonnet and the boot lid: they build no geometry
+there any more. A measured blob only stands where the end is an upright face: a one-box body's tail (`rear_plate_z`,
+a plate on the tail plane at the measured x span). The hypercar (the Schmidt) had its headlamps as `lid_patch`
+squares on the hood and now uses the nose domes; its tail lamps stay strips on the sinking tail cone (no bar to
+stand above). `add_lamps` takes `grille_half` (what stands on the nose's centre line, the domes must flank it) and
+`front_z`/`rear_z` (the plane they stand on): the three-box passes its `nose_obstacle` — the flat grille slab
+`min(width·0.15, guard[0] − guard[1] − 6 mm)` between the guards, the guards' outer edge `guard[0] + guard[1]` when
+the bar carries them, `max(width·0.085, width·0.23 + 8 mm)` for the Zaton grille and its guards on a fastback, 0
+when the grille is the measured outline on the bonnet lip or the car is a hypercar; the tractor passes
+`width·0.21` (its tall chrome grille), the tanker `±(length/2 + 13 mm)` (its end discs stand 12.5 mm proud of the
+tank's caps). A dome whose nose is too narrow for the full lens is cut to the gap beside the obstacle
+(`outer = 0.86·end_half_front`, `w = min(w, outer − grille_half − 5 mm)`). What still stands on a top is not a
+lamp on the bonnet: the trucks' roof marker lights, the taxis' roof light, the beetle's fender headlamps, the
+Schmidt's tail cone lamps and the number plate (`add_plate`, LAMP material) on the tail face.
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

@@ -1020,3 +1020,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   and the boom swung 1.950..2.356 blocks on a straight road; now time-based (`kChaseFollowTau 0.18 s`,
   `kChaseSpeedTau 0.20 s`) with speed = `Car::GetVelocity() / GetMaxSpeed()`; measured focus deltas +0.003..+0.148
   smooth, distance 1.943..2.134; next: turning / long-straight and frame-limit A/B validation.
+- 506: lamps above the bumper bars — the sprite's measured `parts.lamps` blobs no longer lie on the bonnet/boot
+  (`add_lamps` lays no contour on `surface` any more; the one-box tail plate on the tail plane stays), every lamp is
+  the dome pair on the end plane at `lamp_y` raised over the bumper bar; the hypercar's `lid_patch` headlamps
+  removed (nose domes), its tail cone lamps kept; `grille_half` / `front_z` / `rear_z` parameters: threebox
+  `nose_obstacle` (slab between the guards / the guards' outer edge / Zaton grille + guards on a fastback), tractor
+  `width·0.21`, tanker end-disc face, and the dome shrinks to the gap beside the obstacle (Panto, Furore GT,
+  Spritzer, Tanker, Truck Cab SX, Z-Type crossings cleared); 45 GLBs rebuilt, 553 806 tris, crossings 0,
+  carcheck 83/0, overhangs 0/83, doors empty, slivers 23 482.

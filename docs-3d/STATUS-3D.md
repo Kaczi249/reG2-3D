@@ -17623,3 +17623,49 @@ The user: "coś jest nie tak, strasznie szarpie kamerą podczas jazdy" (3D view,
   hunks applied to HEAD, so the shared checkout's other uncommitted edits in that file, `pass3d`, `weather` and the
   models were left out).
 - **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 504.
+
+## Turn 506 — lamps above the bumper bars: no headlamp or tail lamp lies on the bonnet or the boot any more
+
+The user: "auta nie mogą mieć świateł na masce ani bagażniku (od góry) tylko nad zderzakami" — the top view showed
+pale lens slabs on the bonnets and boot lids and the hypercar's headlamps as patches on its hood.
+
+- **What was wrong.** `add_lamps` (`tools/models/blender/build_car.py`) laid every measured `parts.lamps` blob on
+  the body's top (`surface=` → `add_contour_part_sym(profile, lamp_y, lens_h, ..., surface=surface)`): the sprite's
+  top view paints a lamp lens where the art sees it, so on the models it became a flat slab on the paint — 80 lamp
+  materials over 52 cars carried one (the Wellard's two cream rectangles on the bonnet corners and the boot
+  highlight, the Panto's square, the Furore GT's, the limousines', the Fire Truck's 23 cm strip on its rear deck,
+  the Container's 15 cm needles on its roof, the tractor's slabs). The hypercar (the Schmidt) drew its headlamps
+  with a `front_lamp` hook as two `lid_patch` squares on the hood and its tail lamps as strips on the tail cone.
+- **The fix.** A measured plan blob builds no geometry on the top any more: the only measured lamp geometry left is
+  a one-box tail (the `rear_plate_z` plate standing on the tail plane at the measured x span, unchanged). Every
+  other lamp is the dome pair on the **end plane** at `lamp_y` — raised above the bumper bar by the callers'
+  `front_lamp_y` / `rear_lamp_y` (`max(lamp_y, bar top + 2 mm + lamp_h/2)`) — front from `lamp_px` / `lamp_front`,
+  rear from `lamp_rear` with the plate-clearing corner pair as its fallback. `round_lamp`, `lens_h` and the
+  `surface` / `measured_front` parameters are gone; the dead globals `MEASURED_GRILLE`, `MEASURED_DECK_Z` and
+  `windscreen_glass` with them. The hypercar's `front_lamp` hook is removed (nose domes like every other car);
+  its `tail_lamp` hook stays — the sinking tail cone has no bar to stand above.
+- **Things that stand on the nose's centre line.** The domes must flank what is there, and three noses needed their
+  own number: `add_lamps` gained `grille_half` (the obstacle's half width), `front_z` / `rear_z` (the plane the
+  domes stand on) and shrinks a dome to the room between the obstacle and `0.86 · end_half_front` when the nose is
+  too narrow for the full lens. The three-box computes `nose_obstacle` once and the grille slab reuses `slab_half`:
+  the flat slab `min(width·0.15, guard[0] − guard[1] − 6 mm)` between the guards, the guards' own outer edge
+  `guard[0] + guard[1]` when the bar carries them, `max(width·0.085, width·0.23 + 8 mm)` for the Zaton grille and
+  its guards on a fastback, 0 when the grille is the measured outline on the bonnet lip or the car is a hypercar;
+  the tractor passes `width · 0.21` (its tall chrome grille) and the tanker `±(length/2 + 13 mm)` (the end discs
+  stand 12.5 mm proud of the tank's caps).
+- **The first pass and its crossings** (`--intersect`, 5 cars): the Panto (016) and the Furore GT (083)
+  `car_lamp/car_trim` 6 pairs each — a 6.25 cm dome beside a 7.5 cm slab on a 13.4 cm half nose, the old
+  `clear_of_grille` pushed it to `span_x` and straight back into the slab; the Tanker (055) 92 pairs
+  (`car_lamp/car_trim`, `car_lamp_rear/car_trim`) — the domes through the trim end discs; the Truck Cab SX (064) 24
+  `car_chrome/car_lamp` — into the tall chrome grille (the `add_front_grille` formula does not know the tractor);
+  the Z-Type (070) 33 `car_chrome/car_lamp` — into the Zaton bumper guard at `width·0.23`. The obstacle parameter
+  and the shrink rule cleared them; the guard's outer edge (not just the slab's half) was needed as well — the
+  Spritzer (045) got 40 `car_chrome/car_lamp` in between, the dome through its guard.
+- **Measured on the final rebuild** (45 of the 83 GLBs changed — every car whose sprite had measured lamps):
+  triangles 553 074 → 553 806, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty,
+  `--slivers` 23 506 → 23 482, `--symmetry` 1476 / 503 750 (0.29 %), `test_build_car.py` passes on car_spec
+  001/011/016/036/045/055/064/068/070/083. `tools/models/modelsheet.py` over the fleet: no lamp geometry on a
+  bonnet or a boot; the rear views show the tail pair on the tail face above the bar.
+- **What still stands on a top is not a lamp on the bonnet**: the trucks' roof marker lights (063, 064), the taxis'
+  roof light (051, 056), the beetle's fender headlamps (008, 038), the Schmidt's tail lamps on its tail cone, and
+  the number plate (`add_plate`, LAMP material) on the tail face.
