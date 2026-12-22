@@ -482,6 +482,9 @@ void PedGroup::PromoteMemberToLeader(u8 idx)
             mPedList[idx]->ClearGroupAndGroupIdx();
             mPedList[idx] = mPedList[mCount34 - 1];
             mPedList[idx]->mGroupIdx = idx;
+#if defined(GTA2_PORT)
+            mPedList[mCount34 - 1] = NULL; // Port: else he was listed twice, and stayed so once he was gone
+#endif
         }
         else
         {
@@ -585,6 +588,13 @@ void PedGroup::RemovePed(Ped* pPed)
 MATCH_FUNC(0x4c9b10)
 void PedGroup::add_ped_leader(Ped* pLeader)
 {
+#if defined(GTA2_PORT)
+    // Port: the dead leader he takes over from is out (PoliceCrew::Service): the group ended when that one's body was gone
+    if (mPedLeader && mPedLeader != pLeader && mPedLeader->mPedGroup == this)
+    {
+        mPedLeader->ClearGroupAndGroupIdx();
+    }
+#endif
     mPedLeader = pLeader;
     mPedLeader->set_ped_group(this);
     mPedLeader->set_ped_group_id(99);
