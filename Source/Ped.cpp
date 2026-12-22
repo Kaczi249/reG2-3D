@@ -9979,6 +9979,9 @@ void Ped::ExitCarStateMachine()
         if (!this->mEnterCarAsPassenger)
         {
 #if defined(GTA2_PORT)
+            // Port: he may have taken over a crew in the passenger's seat (PoliceCrew::Service). Still on the car's list, he
+            // died with it wherever he was.
+            mCar->mPassengersList.RemovePed_471240(this);
             // Port: a network client's car can have no driver left while its ped still drives it (ClearDriver reads it)
             if (this->mObjective != objectives_enum::leave_car_and_stop_33 && mTargetToEnter->mDriver)
 #else
