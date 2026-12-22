@@ -2327,10 +2327,13 @@ Top-down has no sun: a tile is **art × (ambient + lights)**. 3D computes exactl
 `shader_common.cpp`: no gamma decoding, no ACES, no "grade"), and the sun/moon adds only as a *shape*
 on top of that light (`uShadeLo` for a wall facing away from the sun, the shadow takes the rest) plus its own highlight (specular).
 Textures no longer have any added layers (relief from luminance, wet road, grass grain, paint grain) — the art is what the original
-drew. (Turn 546 brought a seam-matched relief back on the user's request: every 64x64 tile has a normal map and a
-72x72 padded albedo, `PortTileRelief` in `Source/3D/tile_relief.cpp`, sampled through `uTileNrm`; the tile's
-border heights agree with the tiles the map puts next to it, so the bumps of neighbours line up. `REG2_3D_BUMP=0`
-returns the flat look; the classic 2D view stays flat.)
+drew. (Turn 546 brought a seam-matched relief back on the user's request: every 64x64 tile has a normal map and an
+80x80 padded albedo, `PortTileRelief` in `Source/3D/tile_relief.cpp`, sampled through `uTileNrm`; the tile's
+border heights agree with the tiles the map puts next to it, so the bumps of neighbours line up. Turn 562 raised
+it: the bake's height 0.05 → 0.14 cells, the stored normals' tilt 8° mean / 18° p90 → 20° / 42°, the height field
+centred on 0.5 per connected group of matched tiles, 8 texels of neighbour padding (was 4), `REG2_3D_BUMPSTRENGTH`
+default 1.0 and `REG2_3D_PARALLAX` default 5. `REG2_3D_BUMP=0` returns the flat look; the classic 2D view stays
+flat.)
 
 Frame lights: `LightGrid::CollectLightsInArea` (`Source/Light.cpp`, 220 cells around the 3D camera) — the same
 `Light` objects as in top-down (flicker, range, colour, time-of-day share) — plus `port_FrameLights` (headlights, brake lights, lamp glow, fire, explosions) with duplicate culling. `Frame_lights.hpp` moves the numbers to `PortPass3D::SetDynamicLights`,
@@ -2725,10 +2728,11 @@ and the slanted quad).
 | `REG2_3D_GRASSDBG=1` | first cells with grass (the grass shader can be viewed on real ground) |
 | `REG2_3D_NOGRASS=1` | grass without the shader (bare tile) — for comparison |
 | `REG2_3D_BUMP=<0\|1>` | turn 546: global tile relief (normal maps from the tile's luminance, seam-matched between neighbours); on by default, MODERN lighting only; `0` at launch skips the relief but keeps the padded albedo |
-| `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (default 0.6) |
+| `REG2_3D_BUMPSTRENGTH=<f>` | relief strength multiplier (turn 562: default 1.0, was 0.6; `1.8` with `PARALLAX=8` is the visibly strong end, read per frame) |
+| `REG2_3D_BUMPHEIGHT=<cells>` | turn 562: the bake's relief height for a full 0..1 luminance range (default 0.14, was 0.05; read at load — the maps are baked with the level) |
 | `REG2_3D_BUMPVIEW=<1\|2>` | debug view: `1` the tangent normal map, `2` the height |
-| `REG2_3D_PARALLAX=<texels>` | turn 546: parallax slide of albedo and relief along the view, in padded texels (default 3, `0` off; stays inside the 4-texel neighbour padding) |
-| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as 72x72 `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (`tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
+| `REG2_3D_PARALLAX=<texels>` | turn 546: parallax slide of albedo and relief along the view, in padded texels (turn 562: default 5, was 3; `0` off; stays inside the 8-texel neighbour padding) |
+| `REG2_3D_DUMPBUMP=<folder>` | turn 546: saves every relief tile as `bump-NNN.ppm` (normal) + `bump-NNN-height.pgm` (turn 562: 80x80, was 72x72; `tools/atlas/tile_relief_sheet.py` packs them into sheets in `assets/relief/`, turn 550) |
 | `REG2_3D_NOROADWET=1` | road without the wet sheen |
 | `REG2_3D_NOKERB=1` | road (cells with movement arrows) at pavement height — for comparison with the kerb |
 | `REG2_3D_MAPDBG=x0,y0,x1,y1` | map blocks from the game data (`lid`, L/R/T/B walls, slope) per level 0–7 — for comparison with what 3D draws |

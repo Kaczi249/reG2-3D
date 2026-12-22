@@ -7,7 +7,7 @@ sheets next to them — `normal_sheet.png` and `height_sheet.png` — plus `inde
 relief of a whole district can be inspected at a glance.
 
     python3 tools/atlas/tile_relief_sheet.py assets/relief/bil
-    python3 tools/atlas/tile_relief_sheet.py assets/relief/bil --scale 1   # full 72 px tiles
+    python3 tools/atlas/tile_relief_sheet.py assets/relief/bil --scale 1   # full 80 px tiles
 """
 
 import argparse

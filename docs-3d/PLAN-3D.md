@@ -1247,3 +1247,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   boxes, per-cell paving and the fallback floor behind diagnostic opt-ins (`REG2_3D_GAPFILL`, `_UNDERSIDES`,
   `_HOLEDRESS`, `_PAVECELLS`, `_FALLBACKFLOOR`, all default off); bil 24 090 / 6 762 collision walls, ste 23 927 /
   4 505, all-on reproduces turn 559 counts exactly.
+- 562: relief intensity — `PortTileRelief::Config::mHeightScale` 0.05 → 0.14 cells (`REG2_3D_BUMPHEIGHT` overrides at load,
+  logged as `height %.2f cells`), stored-normal tilt 8.0°/18.0° → 19.6°/42.2° (p90), no 8-bit saturation; the height
+  field centred on 0.5 per connected group of matched tiles (union-find over matched seams, mean |h−0.5| 0.154 →
+  0.061, normals and seam continuity unchanged); padding 4 → 8 texels (72 → 80 padded, `TileTextureUv` and
+  `world_depth.frag.glsl` remapped); defaults `BUMPSTRENGTH` 0.6 → 1.0 and `PARALLAX` 3 → 5 in GL and Vulkan;
+  hidden GL bil vs `BUMP=0` at fixed hour: yard 2.15 → 4.16 mean / >12 3.9 → 9.7 %, corridor 1.55 → 2.23, strong
+  end (1.8/8) 6.20; Vulkan 5.84 / 2.45, no validation errors; sheets regenerated in `assets/relief/bil` (623
+  tiles, 80 px).

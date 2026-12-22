@@ -1,12 +1,12 @@
 #ifndef REG2_OUT_COLOUR
 #define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
-// Turn 543: a non-water tile is uploaded with PortTileRelief's border padding (72x72: 4 texels of its neighbour on
-// every side) so the relief and the parallax sample can cross a tile edge without leaving the real art. Water
-// tiles keep their raw 64x64 texture (their UVs repeat for the sea ring).
+// Turn 543: a non-water tile is uploaded with PortTileRelief's border padding (turn 562: 80x80, 8 texels of its
+// neighbour on every side) so the relief and the parallax sample can cross a tile edge without leaving the real
+// art. Water tiles keep their raw 64x64 texture (their UVs repeat for the sea ring).
 vec2 TileTextureUv(vec2 uv)
 {
-  return (uv * 64.0 + 4.0) / 72.0;
+  return (uv * 64.0 + 8.0) / 80.0;
 }
 void main()
 {
@@ -93,10 +93,10 @@ void main()
         {
           vec3 V = normalize(uEye - vWorld);
           vec3 Vt = vec3(dot(V, T), dot(V, B), dot(V, geoN));
-          // Height 0.5 is the tile's mean plane (flat tiles stay put); the slide is in texels of the 72-texel padded
-          // image, inside its 4-texel border, so a sample across a seam lands on the neighbour's own art.
-          vec2 slide = Vt.xy / max(Vt.z, 0.35) * ((relief.a - 0.5) * uParallax * fade / 72.0);
-          vec2 tuv = clamp(tileUv + slide, vec2(0.5 / 72.0), vec2(71.5 / 72.0));
+          // Height 0.5 is the tile's mean plane (flat tiles stay put); the slide is in texels of the 80-texel padded
+          // image, inside its 8-texel border, so a sample across a seam lands on the neighbour's own art.
+          vec2 slide = Vt.xy / max(Vt.z, 0.35) * ((relief.a - 0.5) * uParallax * fade / 80.0);
+          vec2 tuv = clamp(tileUv + slide, vec2(0.5 / 80.0), vec2(79.5 / 80.0));
           relief = texture(uTileNrm, tuv);
           nt = relief.rgb * 2.0 - 1.0;
           vec3 slideArt = texture(uTile, tuv).rgb;

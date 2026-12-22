@@ -1794,7 +1794,7 @@ void BuildTileRelief(TileLoader loader)
         return;
     }
     // The padded albedo is needed even with the relief off: the world shader always maps a non-water tile's UV into
-    // the padded interior (72x72), so turning REG2_3D_BUMP=0 at launch must still upload the padded art (with no
+    // the padded interior (kPaddedSize), so turning REG2_3D_BUMP=0 at launch must still upload the padded art (with no
     // relief: every tile is treated as cut-out, padding replicates its own border).
     const bool bumpOn = BumpEnabled();
     // Every texture the capture names, in the order the relief builder indexes them.
@@ -1991,6 +1991,19 @@ void BuildTileRelief(TileLoader loader)
         seams.push_back(seam);
     }
     PortTileRelief::Config config;
+    // Turn 562: how tall the relief is, in level cells for a full 0..1 luminance range (higher = steeper slopes).
+    // Baked once with the level, so unlike REG2_3D_BUMPSTRENGTH it is read at load.
+    if (const char* pHeight = getenv("REG2_3D_BUMPHEIGHT"))
+    {
+        if (pHeight[0])
+        {
+            const float height = static_cast<float>(atof(pHeight));
+            if (height > 0.0f)
+            {
+                config.mHeightScale = height;
+            }
+        }
+    }
     std::vector<PortTileRelief::Result> results;
     PortTileRelief::Stats stats = {};
     PortTileRelief::Build(inputs, seams, config, &results, &stats);
@@ -2013,10 +2026,10 @@ void BuildTileRelief(TileLoader loader)
     }
     fprintf(stderr,
             "[render3d] tile relief: %d relief tiles and %d padded albedos of %d tiles, %d seams (mean edge diff %.3f), "
-            "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f)\n",
+            "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f), height %.2f cells\n",
             maps, padded, static_cast<int>(keys.size()), stats.mSeamPairs, stats.mMeanMatchedEdgeDiff,
             stats.mMatchedSides, stats.mWrapSides, stats.mOpenSides, stats.mSeamProfileResidualMean,
-            stats.mSeamProfileResidualMax);
+            stats.mSeamProfileResidualMax, config.mHeightScale);
     if (const char* pDump = getenv("REG2_3D_DUMPBUMP"))
     {
         if (pDump[0])
@@ -3447,7 +3460,7 @@ void Draw(const GLFuncs& gl)
         const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
         const PortPass3D::Sun floorSun = PortPass3D::EffectiveSun();
         gl.glUniform1f(uFlat, sVoidTexture ? 0.0f : 1.0f);
-        // Turn 543: the floor's tile is a padded (72x72) texture and the shader picks the UV remap from uWater;
+        // Turn 543: the floor's tile is a padded (kPaddedSize) texture and the shader picks the UV remap from uWater;
         // clear a value the previous frame's last water batch may have left behind before the floor samples it.
         gl.glUniform1f(uWater, 0.0f);
         if (sVoidTexture)
@@ -3482,11 +3495,11 @@ void Draw(const GLFuncs& gl)
         const char* pBump = getenv("REG2_3D_BUMP");
         const bool bumpOn = !(pBump && pBump[0] == '0');
         const char* pStrength = getenv("REG2_3D_BUMPSTRENGTH");
-        const float strength = bumpOn ? (pStrength && pStrength[0] ? static_cast<float>(atof(pStrength)) : 0.6f)
+        const float strength = bumpOn ? (pStrength && pStrength[0] ? static_cast<float>(atof(pStrength)) : 1.0f)
                                       : 0.0f;
         const char* pView = getenv("REG2_3D_BUMPVIEW");
         const char* pParallax = getenv("REG2_3D_PARALLAX");
-        const float parallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 3.0f) : 0.0f;
+        const float parallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 5.0f) : 0.0f;
         gl.glUniform1f(uBumpStrength, strength);
         gl.glUniform1f(uBumpView, pView ? static_cast<float>(atoi(pView)) : 0.0f);
         gl.glUniform1f(uParallax, parallax);

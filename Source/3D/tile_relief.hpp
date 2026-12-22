@@ -18,7 +18,9 @@
 namespace PortTileRelief
 {
 const int kTileSize = 64;
-const int kPad = 4;
+// Turn 562: 8 texels of neighbour art on every side, so the parallax slide (REG2_3D_PARALLAX, default 5 texels)
+// can cross a tile edge at a grazing view without hitting the clamp.
+const int kPad = 8;
 const int kPaddedSize = kTileSize + 2 * kPad;
 
 // One tile's pixels as the world builder loaded them: 64x64, RGBA in little-endian bytes (R = p & 0xFF).
@@ -59,8 +61,10 @@ struct Seam
 struct Config
 {
     // Relief height in level cells for a full 0..1 luminance range. The normal's slope is this times the luminance
-    // gradient over the 64 texels (so 0.05 gives ~0.32 slope on a strong two-texel edge).
-    float mHeightScale = 0.05f;
+    // gradient over the 64 texels (so 0.14 gives ~0.9 slope on a strong two-texel edge, and the measured tilt of
+    // the stored normals is ~19 deg mean / ~41 deg at the 90th percentile — 0.05 was 8 deg / 18 deg, too flat to
+    // read). `REG2_3D_BUMPHEIGHT` overrides it at load.
+    float mHeightScale = 0.14f;
     // How many texels inside the tile the seam profile is ramped into (both sides end at the same border height).
     float mEdgeBlendPx = 4.0f;
     // Mean absolute RGB difference (0..1) an edge pair must beat to be treated as a continuous seam.

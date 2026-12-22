@@ -19451,3 +19451,47 @@ the rest behind diagnostic switches.
   - **bil `REG2_3D_WALLCHECK`** (default): 1 170 faces with a tile the mesh does not cover, 22 413 faces with no tile,
     2 918 facade gaps, 3 946 open cells walled in on 2+ sides; the gap/well rows are now reported, not filled.
 - Docs: `README-3D.md` lists the five opt-in switches and the default rule; `PLAN-3D.md` 561.
+
+## Turn 562 — the tile relief reads stronger: steeper baked normals, a centred height field, 8 texels of padding, defaults 1.0 / 5
+
+The user asked after turn 546 whether the effect's intensity can be raised ("czy można zwiększyć intensywność
+efektu?"). The dumped maps said it could: at `mHeightScale` 0.05 the stored normals tilted only 8.0° mean / 5.7°
+median / 18.0° at the 90th percentile (the shader's 0.6 multiplier made the effective tilt ~5°), and the parallax
+had little to slide on.
+
+- **Steeper bake.** `PortTileRelief::Config::mHeightScale` default 0.05 → 0.14 cells (`tile_relief.hpp`); a full
+  0..1 luminance change over two texels is now a slope of 0.9 (was 0.32). New `REG2_3D_BUMPHEIGHT=<cells>` read once
+  in `BuildTileRelief` (`world3d.cpp`) overrides it — the maps are baked with the level, so unlike
+  `REG2_3D_BUMPSTRENGTH` it is a load-time switch; the `[render3d] tile relief:` line now ends with
+  `height %.2f cells`.
+- **Height centred on 0.5 per group.** Raw luminance put the average height at 0.35 (mean |h − 0.5| 0.154), so the
+  parallax pushed the whole map's art back by a constant share and two neighbours of different brightness slid by
+  different amounts. `Build` now unions the tiles joined by matched seams (union-find over `seamMatched`), averages
+  each group's luminance and shifts that group by `0.5 − mean` (clamped 0..1) before the border relaxation, both in
+  `lum` and in the side profiles. Linked tiles share the offset, so the border heights still agree (residual 0.0014,
+  max 0.0606 — the same as before the centring); the normals are untouched (a constant cancels in the gradient).
+  Measured after: signed mean −0.0025, mean |h − 0.5| 0.061, height std 0.104, per-tile range 0.496.
+- **8-texel padding.** `kPad` 4 → 8 (`kPaddedSize` 80) so a parallax slide at a grazing view stays on the
+  neighbour's real art. `world_frag_main.glsl` `TileTextureUv` is `(uv * 64 + 8) / 80`, the slide divider 80 and the
+  clamp `[0.5/80, 79.5/80]`; `world_depth.frag.glsl`'s alpha-test remap matches. Upload, borrow and dump paths read
+  `kPaddedSize` already.
+- **New runtime defaults.** `REG2_3D_BUMPSTRENGTH` default 0.6 → 1.0 and `REG2_3D_PARALLAX` 3 → 5, in the GL draw
+  (`world3d.cpp`) and in the Vulkan push (`vk3d.cpp`).
+- **Measured normals** (bil, 623 relief tiles, dumped 80x80 maps): tilt mean 19.6°, median 15.7°, p90 42.2°,
+  p99 61.1°, max 79.4° — was 8.0 / 5.7 / 18.0 / 33.0. `REG2_3D_BUMPHEIGHT=0.05` still gives the old 8.0° mean, `0.20`
+  gives 25.5°; no 8-bit saturation at any of them (0.00 % saturated components).
+- **Measured in a hidden GL run, 2560x1440, `REG2_3D_HOUR=14.5`, one session switching the switches live** (mean abs
+  difference vs `REG2_3D_BUMP=0`, whole frame; "old-equivalent" = `BUMPSTRENGTH=0.214` on the new bake, the same
+  tilt as 0.05 × 0.6):
+  - corridor at 44.5,102: 1.55 old / 2.23 new / 2.95 strong (1.8, 8); >4 grey levels 10.6 / 16.4 / 21.8 %.
+  - construction yard at 84.5,243.4: 2.15 old / 4.16 new / 6.20 strong; >12 grey levels 3.9 / 9.7 / 14.4 %.
+  - Vulkan (`REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`) on vs off: corridor 2.45 (19.0 % >4), yard 5.84 (28.4 % >4),
+    no validation errors. The final binary's log, GL and Vulkan alike: `tile relief: 623 relief tiles and 890 padded
+    albedos of 891 tiles, 5131 seams (mean edge diff 0.026), 1781 matched sides, 1160 wrap sides, 633 open sides,
+    seam profile residual 0.0014 (max 0.0606), height 0.14 cells` (turn 561's bake default changed the seam set
+    from t546's 5 247).
+- **Assets.** `assets/relief/bil/normal_sheet.png`, `height_sheet.png`, `index.csv` regenerated from a
+  `REG2_3D_DUMPBUMP` run of the new bake (623 tiles, 80 px tiles, half-size sheet 1280×800), via
+  `tools/atlas/tile_relief_sheet.py` (its docstring's example updated to 80 px).
+- Docs: `README-3D.md` switch rows (`BUMPHEIGHT` new; `BUMPSTRENGTH`/`PARALLAX`/`DUMPBUMP` defaults updated) and the
+  lighting note; `PLAN-3D.md` 562.

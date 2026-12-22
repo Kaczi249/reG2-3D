@@ -330,6 +330,83 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
         }
     }
 
+    // Turn 562: height 0.5 is the parallax's zero plane, so each group of tiles that share seams is centred on it.
+    // Raw luminance sits where the art's brightness is (most level tiles are dark, so the whole map's texture was
+    // pushed back by a constant share of the parallax depth, and two neighbours of different brightness slid by
+    // different amounts). The offset is per connected group of matched tiles, not per tile: linked tiles keep
+    // their border heights equal, so the seam continuity of the height field is untouched and the normals do not
+    // change at all (a constant cancels in their gradient). A tile with no matched neighbour is its own group.
+    {
+        std::vector<int> parent(static_cast<size_t>(tileCount));
+        for (int i = 0; i < tileCount; i++)
+        {
+            parent[static_cast<size_t>(i)] = i;
+        }
+        const auto findRoot = [&parent](int a) {
+            while (parent[static_cast<size_t>(a)] != a)
+            {
+                parent[static_cast<size_t>(a)] = parent[static_cast<size_t>(parent[static_cast<size_t>(a)])];
+                a = parent[static_cast<size_t>(a)];
+            }
+            return a;
+        };
+        for (size_t s = 0; s < seams.size(); s++)
+        {
+            if (!seamMatched[s])
+            {
+                continue;
+            }
+            const int ra = findRoot(seams[s].mTileA);
+            const int rb = findRoot(seams[s].mTileB);
+            if (ra != rb)
+            {
+                parent[static_cast<size_t>(ra)] = rb;
+            }
+        }
+        std::vector<double> sum(static_cast<size_t>(tileCount), 0.0);
+        std::vector<int> count(static_cast<size_t>(tileCount), 0);
+        for (int i = 0; i < tileCount; i++)
+        {
+            if (!reliefValid[static_cast<size_t>(i)])
+            {
+                continue;
+            }
+            const int root = findRoot(i);
+            const std::vector<float>& tileLum = lum[static_cast<size_t>(i)];
+            for (size_t p = 0; p < tileLum.size(); p++)
+            {
+                sum[static_cast<size_t>(root)] += tileLum[p];
+            }
+            count[static_cast<size_t>(root)] += static_cast<int>(tileLum.size());
+        }
+        for (int i = 0; i < tileCount; i++)
+        {
+            if (!reliefValid[static_cast<size_t>(i)])
+            {
+                continue;
+            }
+            const int root = findRoot(i);
+            if (count[static_cast<size_t>(root)] <= 0)
+            {
+                continue;
+            }
+            const float offset = 0.5f - static_cast<float>(sum[static_cast<size_t>(root)] / count[static_cast<size_t>(root)]);
+            std::vector<float>& tileLum = lum[static_cast<size_t>(i)];
+            for (size_t p = 0; p < tileLum.size(); p++)
+            {
+                tileLum[p] = Clamp01(tileLum[p] + offset);
+            }
+            for (int side = 0; side < kSides; side++)
+            {
+                SideProfile& profile = sides[static_cast<size_t>(i) * kSides + side];
+                for (int t = 0; t < kSize; t++)
+                {
+                    profile.mLum[t] = Clamp01(profile.mLum[t] + offset);
+                }
+            }
+        }
+    }
+
     // The border profile a side converges to: its own edge plus every matching neighbour's edge. The update is
     // edge-centric (both ends of a link take the same average) so two linked sides meet at the same height; doing it
     // per side against its own weight would leave the pair biased towards the more common neighbour.

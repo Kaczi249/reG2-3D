@@ -6213,11 +6213,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const bool bumpOn = !(pBump && pBump[0] == '0');
     const char* pBumpStrength = getenv("REG2_3D_BUMPSTRENGTH");
     const float sBumpStrength =
-        bumpOn ? (pBumpStrength && pBumpStrength[0] ? static_cast<float>(atof(pBumpStrength)) : 0.6f) : 0.0f;
+        bumpOn ? (pBumpStrength && pBumpStrength[0] ? static_cast<float>(atof(pBumpStrength)) : 1.0f) : 0.0f;
     const char* pBumpView = getenv("REG2_3D_BUMPVIEW");
     const float sBumpView = pBumpView ? static_cast<float>(atoi(pBumpView)) : 0.0f;
     const char* pParallax = getenv("REG2_3D_PARALLAX");
-    const float sParallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 3.0f) : 0.0f;
+    const float sParallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 5.0f) : 0.0f;
     for (size_t i = 0; i < draws.size(); i++)
     {
         const WorldDraw& draw = draws[i];
