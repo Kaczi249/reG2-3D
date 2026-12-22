@@ -4398,6 +4398,11 @@ bool Ped::PoolUpdate()
         }
         else
         {
+#if defined(GTA2_PORT)
+            // Port: only the living speak, in the original the dead do too. They still count the timer and draw its random
+            // number, so demos and replays run as recorded.
+            if (!isDead())
+#endif
             SetVoiceEventIfNotOnFire(ped_voice_event::elvis_ambient_23);
             gElvisVoiceTimer = gRng.get_int(300) + 450;
         }
