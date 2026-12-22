@@ -974,3 +974,17 @@ Measured interleaved A/B (TPP, 2560×1440, hour 12): `REG2_3D_PROF` near shadow 
 1.86–1.92 ms a frame, static picture identical (0.001–0.04 diff). Also measured: a held (mapped) readback uploaded
 straight into the GL texture costs 7.6 ms against 1.3 ms copy + 0.85 ms upload — no; reusing the shot build's
 scratch vectors: no change in the `buffers` step. Build stamps `ubos`, `cull`, `modelblocks`, `spriteblocks` added.
+**Turn 538 — the Vulkan renderer tries its own hand-off first (EGL dma-buf import of the shared frame).**
+`SharedFrameTextureEgl` (`pass3d.cpp`, Linux) hands the exported dma-buf to `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`
+(width/height, `DRM_FORMAT_ABGR8888`, plane-0 fd/offset/pitch from `vkGetImageSubresourceLayout` — pitch 10240 for
+2560 px, offset 0 — and the linear modifier when the display has `EGL_EXT_image_dma_buf_import_modifiers`) and makes
+that image the texture with `glEGLImageTargetTexture2DOES`. `SharedFrameWanted()` turns the shared frame into the
+default attempt for the Vulkan frame path (`REG2_3D_VKSHARED=0` off); when GL cannot import, `CompositeVulkanFrame`
+marks the frame (`sVkFrameLastOk = false`) and the next frame comes back by the readback as before. On this machine
+the context has every piece (`GL_OES_EGL_image`, `EGL_EXT_image_dma_buf_import`, modifiers, both entry points) and
+`eglCreateImageKHR` returns **EGL_BAD_PARAMETER (0x300c)** — with and without the modifier attributes, for ABGR8888,
+RGBA8888, XBGR8888, BGRA8888 and RGBX8888, and with 64-bit attrib pairs (in case the loader gave the core EGL 1.5
+entry point); with `EGL_NO_CONTEXT` EGL_BAD_MATCH (0x3009). The exported fd is a real dma-buf (`/proc/self/fd/N ->
+/dmabuf:`). The readback stays the OpenGL renderer's path and the Vulkan fallback: `post` 0.87–0.90 ms and picture
+59.0 vs 59.1 measured with the fallback active. Next probe if the driver ever takes it: a linear image in host-visible
+memory, or the DRM modifier via `VK_EXT_image_drm_format_modifier` plus libdrm (two AMD GPUs on this machine).

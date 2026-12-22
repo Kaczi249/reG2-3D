@@ -1150,3 +1150,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   text draw from the marked style glyph textures (`mSpriteTextures` + `mFontRemapTextures`), the `#` colour codes
   switch to `font_remaps_8` remap textures that are marked too; A/B `REG2_3D_FONTHD=0` vs default: smooth vs
   blocky, gold/cyan colours unchanged.
+- 538: the Vulkan renderer tries its own hand-off first — the shared frame through `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)`
+  + `glEGLImageTargetTexture2DOES` (`SharedFrameTextureEgl` in pass3d.cpp; pitch/offset from
+  `vkGetImageSubresourceLayout`, DRM_FORMAT_ABGR8888, linear modifier), `SharedFrameWanted()` makes the attempt the
+  default (`REG2_3D_VKSHARED=0` off) with the readback as the fallback (the composite marks the frame and the next
+  one comes back by readback). On this machine Mesa refuses the fd with EGL_BAD_PARAMETER (0x300c) for every fourcc
+  and with/without modifiers — logged once, frame unchanged (post 0.87 ms, picture 59.0 vs 59.1). Readback stays the
+  OpenGL renderer's path.

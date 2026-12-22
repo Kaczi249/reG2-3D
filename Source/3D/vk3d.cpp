@@ -25,6 +25,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 // The entry points are all loaded through SDL's Vulkan support (SDL_Vulkan_LoadLibrary): no import library, no
 // libvulkan link dependency, and a machine without a Vulkan driver just does not take this path.
@@ -102,6 +105,7 @@ namespace
     X(PFN_vkCreateImage, vkCreateImage)                    \
     X(PFN_vkDestroyImage, vkDestroyImage)                  \
     X(PFN_vkGetImageMemoryRequirements, vkGetImageMemoryRequirements) \
+    X(PFN_vkGetImageSubresourceLayout, vkGetImageSubresourceLayout) \
     X(PFN_vkCreateImageView, vkCreateImageView)            \
     X(PFN_vkDestroyImageView, vkDestroyImageView)          \
     X(PFN_vkCreateBuffer, vkCreateBuffer)                  \
@@ -307,6 +311,10 @@ struct SharedFrameState
     // Turn 334 (Windows): the exported opaque HANDLE, owned here (GL imports a duplicate).
     void* mHandle = nullptr;
     unsigned long long mSize = 0;
+    // Turn 538: the linear image's row pitch and first-byte offset (vkGetImageSubresourceLayout) — the EGL dma-buf
+    // import needs the pitch and the plane offset, GL's memory-object import did not.
+    unsigned long long mPitch = 0;
+    unsigned long long mOffset = 0;
     VkImage mImage = VK_NULL_HANDLE;
     VkDeviceMemory mMemory = VK_NULL_HANDLE;
 };
@@ -459,7 +467,33 @@ bool EnsureSharedFrame(int width, int height)
     sSharedFrame.mWidth = width;
     sSharedFrame.mHeight = height;
     sSharedFrame.mValid = true;
-    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, fd %d (%s)\n", width, height, sSharedFrame.mSize, fd,
+    {
+        // Turn 538: the linear image's own layout for the EGL dma-buf import (pitch and offset), logged with the size.
+        VkImageSubresource subresource = {};
+        subresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        VkSubresourceLayout layout = {};
+        if (sVk.vkGetImageSubresourceLayout)
+        {
+            sVk.vkGetImageSubresourceLayout(sDevice, sSharedFrame.mImage, &subresource, &layout);
+            sSharedFrame.mPitch = static_cast<unsigned long long>(layout.rowPitch);
+            sSharedFrame.mOffset = static_cast<unsigned long long>(layout.offset);
+        }
+    }
+    {
+        // Turn 538: what the exported descriptor really is (a dma-buf shows as /dmabuf in /proc) — the EGL
+        // EGL_LINUX_DMA_BUF_EXT import only takes a dma-buf.
+        char link[64] = {};
+        char target[256] = {};
+        snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+        const ssize_t n = readlink(link, target, sizeof(target) - 1);
+        if (n > 0)
+        {
+            target[n] = 0;
+            fprintf(stderr, "[vk3d] shared frame fd %d -> %s\n", fd, target);
+        }
+    }
+    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, pitch %llu offset %llu, fd %d (%s)\n", width, height,
+            sSharedFrame.mSize, sSharedFrame.mPitch, sSharedFrame.mOffset, fd,
             sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
     return true;
 #endif
@@ -1798,6 +1832,8 @@ const SharedFrame* SharedFrameFor(int width, int height)
     sOut.mSize = sSharedFrame.mSize;
     sOut.mWidth = sSharedFrame.mWidth;
     sOut.mHeight = sSharedFrame.mHeight;
+    sOut.mPitch = sSharedFrame.mPitch;
+    sOut.mOffset = sSharedFrame.mOffset;
     return &sOut;
 }
 
@@ -4614,6 +4650,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             pRows[11] = pDraw->mTint[3];
             pRows[12] = pDraw->mEmissive;
             pRows[13] = pDraw->mSoft;
+            pRows[14] = pDraw->mLift;
             auto groupIt = spriteGroupIndex.find(pDraw->mTexture);
             if (groupIt == spriteGroupIndex.end())
             {

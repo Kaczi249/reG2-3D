@@ -18644,3 +18644,41 @@ only measures it:
   `REG2_3D_FONTHD=0`: with the faces the letters are smooth (face rasterised at the screen's 4× scale, anti-aliased,
   the palette colour kept) and so are the cyan `Russian`/`Krishna`/`Zaibatsu`; with `FONTHD=0` the same glyphs are
   the blocky pixel squares. Colours unchanged. Not on the faces: the Japanese kanji placeholder fonts.
+
+## Turn 538 — Vulkan tries its own hand-off first: the shared frame through an EGL dma-buf image
+
+The user: "sterownik readback zostaw dla opengl, a vulkan niech robi po swojemu" — the readback stays the OpenGL
+renderer's way (and the Vulkan fallback), the Vulkan frame path tries to keep its picture on the GPU.
+
+- **What was there.** `REG2_3D_VKSHARED` (turn 321) exported the finished picture into a linear Vulkan image as a
+  dma-buf and GL imported it as a memory object (`glImportMemoryFdEXT` + `glTextureStorageMem2DEXT`); on this
+  machine's EGL/GLES context that texture sampled empty, so the switch was opt-in and every Vulkan frame still paid
+  the readback (1.3 ms) + the composite's `glTexSubImage2D` (0.85 ms).
+  - `vk3d.cpp`: the exported descriptor is a real dma-buf (`/proc/self/fd/N -> /dmabuf:` — now logged), and
+    `vkGetImageSubresourceLayout` gives the linear image's layout: pitch 10240 (= 2560·4, 256-aligned), offset 0.
+    `SharedFrame` carries `mPitch`/`mOffset` (turn 538); the device table gained `vkGetImageSubresourceLayout`.
+- **The EGL route** (`pass3d.cpp` `SharedFrameTextureEgl`, Linux, before the memory-object path): the dma-buf goes
+  to `eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` with `EGL_WIDTH/HEIGHT`, `EGL_LINUX_DRM_FOURCC_EXT` =
+  `DRM_FORMAT_ABGR8888` (bytes R,G,B,A = `VK_FORMAT_R8G8B8A8_UNORM`), plane-0 fd/offset/pitch and the linear
+  modifier (`DRM_FORMAT_MOD_LINEAR` 0, only when the display has `EGL_EXT_image_dma_buf_import_modifiers`), and the
+  resulting `EGLImageKHR` becomes the texture through `glEGLImageTargetTexture2DOES` — what the EGL/GLES stack
+  samples.
+- **What it does on this machine.** The context has everything (eglCreateImageKHR yes, glEGLImageTargetTexture2DOES
+  yes, `GL_OES_EGL_image` yes, `EGL_EXT_image_dma_buf_import` yes, modifiers yes) and `eglCreateImageKHR` returns
+  **EGL_BAD_PARAMETER (0x300c)** — with and without the modifier pair, for every colour fourcc tried (ABGR8888,
+  RGBA8888, XBGR8888, BGRA8888, RGBX8888, 64-bit pairs in case the loader handed out the core EGL 1.5 entry point),
+  and with `EGL_NO_CONTEXT` it returns EGL_BAD_MATCH (0x3009). So the attribute list is right and the refusal comes
+  from inside Mesa's dma-buf import (or the amdgpu prime-handle conversion). The log names the reason and the
+  fallback takes over.
+- **The Vulkan renderer now tries the hand-off first** (`SharedFrameWanted()` in `pass3d.cpp`: on unless
+  `REG2_3D_VKSHARED=0`). When GL cannot import, `CompositeVulkanFrame` sets `sVkFrameLastOk = false` and returns (the
+  next frame runs the GL passes instead of showing a missing 3D frame), `sVkSharedBlocked` stops further attempts and
+  every later frame comes back by the readback — unchanged picture. Measured here (hidden TPP, 2560×1440, hour 12):
+  the game logs the EGL refusal once at startup, then `post` 0.87–0.90 ms (the readback upload as before), picture
+  mean 59.0 against 59.1 on the build before the change; where the import works, `post` is the draw alone and the
+  readback is gone.
+- **Next, if the driver ever takes it**: the refusal is inside Mesa — the next probe is a linear image allocated in
+  host-visible (non device-local) memory, or reading the image's DRM modifier through `VK_EXT_image_drm_format_modifier`
+  and converting the fd with libdrm to see which DRM device the EGL display is actually on (this machine has two AMD
+  GPUs: the RX 9070 XT and a Raphael iGPU).
+- **Docs**: README-3D (the `REG2_3D_VKSHARED` switch row), VULKAN-3D (turn 538 note), PLAN-3D bullet 538.
