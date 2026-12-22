@@ -8921,10 +8921,10 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     one-box and cab builders already use `add_front_grille`. The measured profile is one-sided on some sprites
     (Romero −0.08..0.45 of the half width) and needs `symmetrize_profile` before it can drive the nose.
 
-25. **PARTLY DONE — turn 428 added `REG2_BUILD_STATS` (stage timings) and the committed `tools/models/blender/test_build_car.py`; turn 512 moved the twenty builder-recorded body globals (`belt_line`, `window_top`, `cabin_half`, `deck_*`, `roof_plates`, `BODY_LAYOUT`, `WHEEL_FLANK*`, `ARCH_CIRCLES`, `LAST_ARCH_CUTS`, `rear_door_ys`, …) into a `BodyState` object (`BODY`) — verified by all 83 models rebuilding to the committed md5; the spec constants are still module globals.** `build_car.py` follow-ups from the turn 298 review: the module globals (`kind`, `style`, `width`,
-    `length`, `base`, `DOORS`, `WHEEL_RADIUS`, `PART_INFO`, the stations) are next into a spec/constants object; the
-    script still builds at import time (spec load, `bmesh.new()` and the build are module level), so a second build in
-    the same process is not available yet. Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
+25. **PARTLY DONE — turn 428 added `REG2_BUILD_STATS` (stage timings) and the committed `tools/models/blender/test_build_car.py`; the `CarBuilder` refactor of the module globals is still open.** `build_car.py` follow-ups from the turn 298 review: the module globals (`kind`, `style`, `width`,
+    `length`, `base`, `belt_line`, `window_top`, `cabin_half`, `DOORS`, `WHEEL_RADIUS`) still make the builders
+    order-dependent; a `CarBuilder` holding the spec/state is the gradual refactor the review asks for (not a rewrite
+    of the algorithms). Also: timing statistics per generator stage (`REG2_BUILD_STATS`), and a small Python test file
     for the geometry helpers (the negative spec tests of turn 298 are a Blender-script run, not committed tests).
 26. **OPEN — the plan texture on the wrong surfaces and the flat lacquer** (turn 301; the fragment is in
     `docs-3d/car-texturing-fragment.md`, the measurements in the Turn 301 section):
@@ -9070,12 +9070,13 @@ starts with item 31** (night shadows: release build, map-light flicker, the look
     as its own CONTROLS option (CLASSIC controls, pointer heading; PLAN section 7) and the `rat_watch.py` fragment
     for it. Still open: P1.2 weapon-reach reticle, rest of the PS1 skin.
 
-37. **[DONE — turn 508]** the measured door spans (`door_art`) in the car specs: the art's spans are in the 68
-    specs now and the nine builder places that could not take them are fixed (mirror base on the flank, seams on the
-    outer flank, fins behind the seam strip, cab-relative bonnet/screen bounds, measured grille band under the
-    bonnet line, the cab/cargo gap in `cabbox flank()`, side markers on `flank_plain`, the cab-over front lamp over
-    the tyre crown, left/right spans symmetrised); fleet 552 758 tris, crossings 0, overhangs 0/83, doors empty,
-    slivers 22 548, symmetry 0.24 %.
+37. **OPEN — the measured door spans (`door_art`) in the car specs (turn 500).** `doors.json` has the opening frames
+    measured for 68 of the 83 cars and `cars.py --dump-spec` writes them into the spec as `door_art`, but the
+    committed specs keep it empty: filling it moves the door-edge stations on those cars and broke the Box Truck's
+    wheel seat (a lamp 3.9 mm into the front tyre) and the Fire Truck's trim (2 crossings, 1 overhang +0.042). The
+    lift list itself no longer depends on it (`DOOR_SWINGS`, reviewed in turn 500: 1, 35, 36, 83); what is left is
+    the span pass — seat the wheels on `WHEEL_FLANK_PLAIN`, re-clamp the Fire Truck's trim to the measured door
+    edges, then turn `door_art` on and re-run `--intersect` / `--doors` / the overhangs on all 83.
 
 ### Notes carried over (turn 259 and later)
 
@@ -17143,6 +17144,67 @@ only shows while the camera moves) — not the cause. Next step if the user stil
 `uSpriteTopDown` path in `Shade` that lights the billboards with the ambient only (no sun `shape`, no specular), the
 classic 2D look, behind a switch for the A/B.
 
+## Turn 496 — the phone booth re-cut from the game's phone sprite: the wide cream console, the curved handset and its coiled cord; the handset colour sampled from the receiver's own column
+
+The user: "możesz jeszcze poprawić model budki telefonicznej, dodać jej charaktery, przeanalizuj jej sprite."
+
+- **What the sprite is.** `REG2_3D_DUMPATLAS` (`code_obj1` sprites 510..512, 32 x 30 px, opaque art 25 x 29 px at
+  x 7..31, y 1..29; the four gang phones are palette remaps of the same art) turned the way the map draws it
+  (rotation 90): a U open to the south — two blue side walls 3 px thick in the frame blue (66, 132, 206), their
+  inner faces the shadowed blue-grey of the alcove (33..60); a back wall at the north whose face carries the
+  handset lying horizontally (16 px wide, beige 206, 189, 173 when idle, orange on the two ringing frames 511/512:
+  241, 90, 33 and 250, 143, 39); and in front of that wall the wide cream payphone console (23 px across — the
+  whole alcove width — 189..221 beige) with a dark keypad block in the middle, a pale cyan lit plate
+  (174, 226, 242) and chrome coin hardware at its ends.
+- **The model** (`tools/models/blender/build_phone.py`, `obj_0.glb` 1212 → **1936 tris**, 15 materials, bounds
+  0.392 x 0.446 x 0.457 unchanged, 0 degenerate, 0 inverted, 0 open edges). New materials: `booth_cream` (console
+  housing), `booth_display` (the pale cyan plate), `booth_chrome` (coin hardware, cradle bolts), `booth_rubber`
+  (cord, handset grilles), `booth_floor` (ribbed alcove floor) and `booth_inner` (the dark inner faces of the side
+  walls); `booth_frame` takes the sprite's blue (0.26, 0.52, 0.81) and `booth_handset` its beige (0.80, 0.75, 0.68)
+  as the preview/fallback colours, still overpainted per gang by `ReadPhoneLook`/`ObjSlot`.
+  - **The alcove**: dark liner panels on the inner faces of both side walls, a dark floor plate with four steel
+    anti-slip ribs.
+  - **The console**: a wide cream cabinet (0.33 cell across, ~0.13 deep) on a dark backboard, cream top lid,
+    steel end caps, a dark keypad pad with 4 x 3 raised keys, the pale cyan display in a dark bezel with two ink
+    lines, a chrome coin plate with a dark slot and reject button, the coin return scoop with a chrome lip, a
+    three-line instruction plate and a stainless shelf on two brackets.
+  - **The handset**: dark cradle plate with four chrome bolts and two steel hooks, two tapered octagonal cups
+    (the `booth_handset` material) with dark rubber grille discs and bars, and a handle tube that bows out towards
+    the opening; a 5-turn coiled cord (`helix_final`) runs from the left cup to the console with a strain-relief
+    clamp. The old bar, cups and stair-step cord are gone.
+  - **The frame**: the hood sign is now a cream plate in a dark bezel with nine ink blocks reading as lettering;
+    corner bolts on the front ends of the side caps. Builders: `P`/`RADIUS_SCALE`, `tube_final`, `add_cylinder_y`,
+    `helix_final`, `add_face_verts` (outward-winding check).
+- **The handset colour was the gang frame on red and yellow phones** (`ReadPhoneLook` in
+  `Source/3D/frame3d.cpp`): `kReddest` over the whole sprite box picked the saturated frame on those remaps
+  (255,0,0 / 255,232,0), so the red phone's handset was painted 1.00, 0.00, 0.00 (the wall colour) and the yellow
+  one 1.00, 0.91, 0.00; the blue and green phones took a brown-tan (0.59, 0.50, 0.43). The handset's grip column
+  (21 px into the 25 px box, rows 11..17 — `kHandsetGrip = {0.88, 0.40, 0.89, 0.60}`) holds receiver pixels only,
+  so `kReddest` there gives the art's own idle beige (0.79, 0.74, 0.65) and ringing orange (1.00, 0.37, 0.08 /
+  1.00, 0.37, 0.03) on every gang. This hunk went into HEAD with the shared checkout's t487 commit.
+
+**Measured**: `modelsheet` obj_0 1936 tri, 0 degenerate, 0 inverted, 0 open edges; hidden Linux run (`bil`, API):
+`[models3d] 110 models ... 0 failed`, `REG2_3D_TESTMODEL=83` shows the console, display, keypad and handset in
+game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 511/512) log handset
+1.00 0.37 0.08 / 1.00 0.37 0.03 for green, yellow, red and blue (red/yellow were 1.00 0.00 0.00 / 1.00 0.91 0.00
+before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
+`ReadPhoneLook`.
+
+**State for tomorrow (phone booth):**
+- Engine check of the idle handset colour: the hidden run so far logged only the ringing frames (sprite 511/512:
+  handset 1.00 0.37 0.08 / 1.00 0.37 0.03 on every gang); the idle f510 colour 0.79 0.74 0.65 on every remap was
+  sampled from the grip column of the dumped atlas offline. Confirm it with `REG2_3D_PHONEDBG=1` on an idle phone
+  (`tp 204.5 14.5` yellow, `tp 189.5 77.5` green), then take a front TPP shot of a red (`tp 216.5 220.5`) and a
+  yellow (`tp 233.5 133.5`) booth: the handset must read beige against the wall (before the fix it read wall-red /
+  wall-yellow).
+- Look at the booth in the top-down 3D view and (if the path is up) Vulkan: the model pass is the same and no
+  renderer code changed; the new cream / chrome / rubber materials go through the same `uGrime` (the shader keys
+  grime on `mKind == 2`, not on a material name).
+- Open question: the sprite's console is a flat cream block with a dark keypad — the 12-key pad, display lines and
+  coin hardware are a reading of its ~8 x 6 px block, not measured geometry. If it reads too busy at street
+  distance, drop the ink lines first.
+- No further work is planned on the phone booth; the other object sprites stay billboards (trees/phones done).
+
 ## Turn 492 — PUNCH: the fists with a weapon drawn, on its own control (P2.3)
 
 The rat port's PUNCH (`docs/stick_feel.md`: "the game's attack with the weapon put away … the HUD and ammo never see
@@ -17297,66 +17359,31 @@ ped, 47 joints, 48-bone skinning palette); this turn touched docs only. The para
 (turns 491/495: phone booth, top-down sprite colour report) are in the same doc files and were not included in
 this commit.
 
-## Turn 496 — the phone booth re-cut from the game's phone sprite: the wide cream console, the curved handset and its coiled cord; the handset colour sampled from the receiver's own column
+## Turn 506 — loading screen: the LOADING label and the percentage removed, the picture and the bar only
 
-The user: "możesz jeszcze poprawić model budki telefonicznej, dodać jej charaktery, przeanalizuj jej sprite."
+The user reported that the loading screen's `LOADING` text and `%` change during loading ("podmienia się w trakcie
+ładowania i źle to wygląda") and asked to fix it or drop the texts altogether so it looks more like the original.
+Both texts are gone; the screen is the original PS1 picture with the progress bar over it, nothing else.
 
-- **What the sprite is.** `REG2_3D_DUMPATLAS` (`code_obj1` sprites 510..512, 32 x 30 px, opaque art 25 x 29 px at
-  x 7..31, y 1..29; the four gang phones are palette remaps of the same art) turned the way the map draws it
-  (rotation 90): a U open to the south — two blue side walls 3 px thick in the frame blue (66, 132, 206), their
-  inner faces the shadowed blue-grey of the alcove (33..60); a back wall at the north whose face carries the
-  handset lying horizontally (16 px wide, beige 206, 189, 173 when idle, orange on the two ringing frames 511/512:
-  241, 90, 33 and 250, 143, 39); and in front of that wall the wide cream payphone console (23 px across — the
-  whole alcove width — 189..221 beige) with a dark keypad block in the middle, a pale cyan lit plate
-  (174, 226, 242) and chrome coin hardware at its ends.
-- **The model** (`tools/models/blender/build_phone.py`, `obj_0.glb` 1212 → **1936 tris**, 15 materials, bounds
-  0.392 x 0.446 x 0.457 unchanged, 0 degenerate, 0 inverted, 0 open edges). New materials: `booth_cream` (console
-  housing), `booth_display` (the pale cyan plate), `booth_chrome` (coin hardware, cradle bolts), `booth_rubber`
-  (cord, handset grilles), `booth_floor` (ribbed alcove floor) and `booth_inner` (the dark inner faces of the side
-  walls); `booth_frame` takes the sprite's blue (0.26, 0.52, 0.81) and `booth_handset` its beige (0.80, 0.75, 0.68)
-  as the preview/fallback colours, still overpainted per gang by `ReadPhoneLook`/`ObjSlot`.
-  - **The alcove**: dark liner panels on the inner faces of both side walls, a dark floor plate with four steel
-    anti-slip ribs.
-  - **The console**: a wide cream cabinet (0.33 cell across, ~0.13 deep) on a dark backboard, cream top lid,
-    steel end caps, a dark keypad pad with 4 x 3 raised keys, the pale cyan display in a dark bezel with two ink
-    lines, a chrome coin plate with a dark slot and reject button, the coin return scoop with a chrome lip, a
-    three-line instruction plate and a stainless shelf on two brackets.
-  - **The handset**: dark cradle plate with four chrome bolts and two steel hooks, two tapered octagonal cups
-    (the `booth_handset` material) with dark rubber grille discs and bars, and a handle tube that bows out towards
-    the opening; a 5-turn coiled cord (`helix_final`) runs from the left cup to the console with a strain-relief
-    clamp. The old bar, cups and stair-step cord are gone.
-  - **The frame**: the hood sign is now a cream plate in a dark bezel with nine ink blocks reading as lettering;
-    corner bolts on the front ends of the side caps. Builders: `P`/`RADIUS_SCALE`, `tube_final`, `add_cylinder_y`,
-    `helix_final`, `add_face_verts` (outward-winding check).
-- **The handset colour was the gang frame on red and yellow phones** (`ReadPhoneLook` in
-  `Source/3D/frame3d.cpp`): `kReddest` over the whole sprite box picked the saturated frame on those remaps
-  (255,0,0 / 255,232,0), so the red phone's handset was painted 1.00, 0.00, 0.00 (the wall colour) and the yellow
-  one 1.00, 0.91, 0.00; the blue and green phones took a brown-tan (0.59, 0.50, 0.43). The handset's grip column
-  (21 px into the 25 px box, rows 11..17 — `kHandsetGrip = {0.88, 0.40, 0.89, 0.60}`) holds receiver pixels only,
-  so `kReddest` there gives the art's own idle beige (0.79, 0.74, 0.65) and ringing orange (1.00, 0.37, 0.08 /
-  1.00, 0.37, 0.03) on every gang. This hunk went into HEAD with the shared checkout's t487 commit.
-
-**Measured**: `modelsheet` obj_0 1936 tri, 0 degenerate, 0 inverted, 0 open edges; hidden Linux run (`bil`, API):
-`[models3d] 110 models ... 0 failed`, `REG2_3D_TESTMODEL=83` shows the console, display, keypad and handset in
-game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 511/512) log handset
-1.00 0.37 0.08 / 1.00 0.37 0.03 for green, yellow, red and blue (red/yellow were 1.00 0.00 0.00 / 1.00 0.91 0.00
-before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
-`ReadPhoneLook`.
-
-**State for tomorrow (phone booth) — verified the next morning in turn 519 (see the last section):**
-- Engine check of the idle handset colour: the hidden run so far logged only the ringing frames (sprite 511/512:
-  handset 1.00 0.37 0.08 / 1.00 0.37 0.03 on every gang); the idle f510 colour 0.79 0.74 0.65 on every remap was
-  sampled from the grip column of the dumped atlas offline. Confirm it with `REG2_3D_PHONEDBG=1` on an idle phone
-  (`tp 204.5 14.5` yellow, `tp 189.5 77.5` green), then take a front TPP shot of a red (`tp 216.5 220.5`) and a
-  yellow (`tp 233.5 133.5`) booth: the handset must read beige against the wall (before the fix it read wall-red /
-  wall-yellow).
-- Look at the booth in the top-down 3D view and (if the path is up) Vulkan: the model pass is the same and no
-  renderer code changed; the new cream / chrome / rubber materials go through the same `uGrime` (the shader keys
-  grime on `mKind == 2`, not on a material name).
-- Open question: the sprite's console is a flat cream block with a dark keypad — the 12-key pad, display lines and
-  coin hardware are a reading of its ~8 x 6 px block, not measured geometry. If it reads too busy at street
-  distance, drop the ink lines first.
-- No further work is planned on the phone booth; the other object sprites stay billboards (trees/phones done).
+- **What was wrong** (`port/src/loading.cpp` `Compose`, turn 443): the label and the percentage were drawn in the
+  frontend fonts (`gFrontendTitleFont` 13 and `gFrontendFont7` 7 of the 14-font frontend style) while the frontend's
+  style was in, and in the level's message font (`gStyleMessageFont`, a different face and size: `lineLift` 36 → 54,
+  scale 0.9/1.0 → 0.62) once the level's 7-font style was loaded. `Begin` draws its frame before `LoadGameFiles` and
+  the 35 % frame after it, so the same text visibly changed face and size mid-boot; in a `skip_frontend` run there
+  were no font tables and it was absent.
+- **The fix**: the text block is removed from `Compose` — no `DrawStringDefaultPalette`, no font lookup, no
+  `Translate(L"LOADING")`; `Width` and `Fx` (only the text used them) and the includes only it needed (`Draw.hpp`,
+  `gtx_0x106C.hpp`, `settings.hpp`, `<wchar.h>`) are gone. The picture stays at its 4:3 size on black bars, the
+  shade under it and the white-framed amber→red bar at the same place, with the same stages (`Begin`, 35 % after
+  `LoadGameFiles`, 68 % after `BootGame`, 78 % before the frame loop, `Finish` with the hold). Comment in
+  `loading.hpp` and above `Compose`.
+- **Measured** (hidden runs, isolated game folder, `REG2_3D_FULLSHOT` + `REG2_3D_FULLSHOT_EVERY`): frontend start
+  with six Returns — `Loading: frontend page, art Load02`, the page shows the Load02 picture and the bar at 4 % with
+  no text; the boot frames (35 / 68 / 78 %, hold 900 ms) show the same picture with the bar only; `skip_frontend`
+  with `REG2_3D_LOADINGHOLD=2500` — `begin, art Load01, hold 2500 ms` → stages → `done`, 132 frames, exit 0, the
+  frames show the Load01 picture + bar and no text in either view. With the TGAs missing the original page with its
+  own "loading" text still stays.
+- **Docs**: README-3D loading-screen section, PLAN-GTA2-FRONTEND-FIX P1.3 status, PLAN-3D bullet 502.
 
 ## Turn 500 — doors that lift about the roof line: the opening frames reviewed again (Wellard, Benson, Schmidt, Furore GT) and the models finally carry the flag
 
@@ -17443,236 +17470,10 @@ like the other connectors.
 (TPP shots had no ped model and showed the back faces of cut-out walls), so re-test from a clean build after those
 land. Both test instances were stopped with `gameapi.py quit`; `/tmp/reg2_conn` and `/tmp/reg2_dump` removed.
 
-## Turn 502 — loading screen: the LOADING label and the percentage removed, the picture and the bar only
-
-The user reported that the loading screen's `LOADING` text and `%` change during loading ("podmienia się w trakcie
-ładowania i źle to wygląda") and asked to fix it or drop the texts altogether so it looks more like the original.
-Both texts are gone; the screen is the original PS1 picture with the progress bar over it, nothing else.
-
-- **What was wrong** (`port/src/loading.cpp` `Compose`, turn 443): the label and the percentage were drawn in the
-  frontend fonts (`gFrontendTitleFont` 13 and `gFrontendFont7` 7 of the 14-font frontend style) while the frontend's
-  style was in, and in the level's message font (`gStyleMessageFont`, a different face and size: `lineLift` 36 → 54,
-  scale 0.9/1.0 → 0.62) once the level's 7-font style was loaded. `Begin` draws its frame before `LoadGameFiles` and
-  the 35 % frame after it, so the same text visibly changed face and size mid-boot; in a `skip_frontend` run there
-  were no font tables and it was absent.
-- **The fix**: the text block is removed from `Compose` — no `DrawStringDefaultPalette`, no font lookup, no
-  `Translate(L"LOADING")`; `Width` and `Fx` (only the text used them) and the includes only it needed (`Draw.hpp`,
-  `gtx_0x106C.hpp`, `settings.hpp`, `<wchar.h>`) are gone. The picture stays at its 4:3 size on black bars, the
-  shade under it and the white-framed amber→red bar at the same place, with the same stages (`Begin`, 35 % after
-  `LoadGameFiles`, 68 % after `BootGame`, 78 % before the frame loop, `Finish` with the hold). Comment in
-  `loading.hpp` and above `Compose`.
-- **Measured** (hidden runs, isolated game folder, `REG2_3D_FULLSHOT` + `REG2_3D_FULLSHOT_EVERY`): frontend start
-  with six Returns — `Loading: frontend page, art Load02`, the page shows the Load02 picture and the bar at 4 % with
-  no text; the boot frames (35 / 68 / 78 %, hold 900 ms) show the same picture with the bar only; `skip_frontend`
-  with `REG2_3D_LOADINGHOLD=2500` — `begin, art Load01, hold 2500 ms` → stages → `done`, 132 frames, exit 0, the
-  frames show the Load01 picture + bar and no text in either view. With the TGAs missing the original page with its
-  own "loading" text still stays.
-- **Docs**: README-3D loading-screen section, PLAN-GTA2-FRONTEND-FIX P1.3 status, PLAN-3D bullet 502.
-
-## Turn 503 — handoff: the settings menu (final layout, where it lives, what is left)
-
-Documents only, no code (the WORLD move's code is in `c243b3456`, the README text with it; the STATUS/PLAN text of
-485/499 landed with the parallel sessions' turns). Written so tomorrow starts with a clean picture of the menu.
-
-**Final OPTIONS layout (code: t482, t485/t499; docs: turns 482/485):**
-
-- **OPTIONS list** (`kOptionPages` in `port/src/menu.cpp`): GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS — six
-  top-level pages; everything else is a subpage opened by a row at the bottom of its parent (`SettingsPage(...,
-  kLink1, kLink2)`); Back in a subpage returns to the parent in both menus (`ParentPage`, `Back`).
-  - **GAME** (`kGameSettings`): LANGUAGE, TEXT SPEED, EXPLODING SCORES, CHECK FOR UPDATES; SAVES (AUTOSAVE, SAVE
-    ANYWHERE); DIFFICULTY (RETRY JOBS, FRENZY RESPAWN, INFINITE LIVES); rows **PLAYER** and **WORLD**.
-    - **PLAYER** (`kPlayerSettings`, GAME): PLAY (SPRINT, JUMP ASSIST, WEAPON WHEEL, WHEEL SLOW MOTION); BLOOD AND
-      GORE (BLOOD = OFF / ORIGINAL / FULL, KEEP BODIES, BIGGER POOLS, LONGER BLOOD, FOOTPRINTS).
-    - **WORLD** (`kWorldSettings`, GAME): TIME (TIME OF DAY [kLighting], CYCLE LENGTH, START TIME, CLOCK); WEATHER
-      (WEATHER, WEATHER MODE, FOG STRENGTH).
-  - **GRAPHICS** (`kGraphicsSettings`): PRESET, RENDERER; LIGHTING (MODERN LIGHTING [kShaders3D], SHADOWS, CAR
-    HEADLIGHTS, LIGHT EFFECTS); IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); row **EFFECTS**.
-    - **EFFECTS** (`kEffectsSettings`, GRAPHICS): AMBIENT OCCLUSION, BLOOM, FIRE EFFECTS, GUN EFFECTS; EXPLOSIONS
-      (SCORCH MARKS, DEBRIS, BLAST CLOUD).
-  - **CAMERA** (`kCameraSettings`): VIEW (3D VIEW, CHASE CAMERA); CAMERA (CAMERA ZOOM, CAR ZOOM, CAR CAMERA); 3D
-    CAMERA (CAMERA DISTANCE, DISTANCE AT SPEED, LOOK AHEAD).
-  - **DISPLAY** (`kDisplaySettings`): SCREEN and HUD only (VIEW group moved to CAMERA, BRIGHTNESS to GRAPHICS IMAGE);
-    Android/web variants keep their own lists (TOUCH SCREEN on Android).
-  - **SOUND** (`kSoundSettings`): volumes, 3D SOUND, then the RADIO group added by t487 (RADIO DIAL, RADIO TUNING,
-    REMEMBER RADIO STATION, TURN RADIO OFF, MIXTAPE SOURCE, MIXTAPE ORDER).
-  - **CONTROLS** (`kControlsPage`, built in `Items`): CONTROLS (CLASSIC / TWIN STICK), MOUSE AIM, AIM CAMERA, CHASE
-    CAMERA, STRAFE ANIMATION, CROSSHAIR, VIBRATION (+ the ANALOGUE FEEL rows from t488 and PUNCH from t492); row
-    **KEYBINDINGS**.
-    - **KEYBINDINGS** (`kKeyBindingsPage`): the 17 bindings in KEYBOARD / ALTERNATE / GAMEPAD columns, DEFAULT KEYS,
-      BACK.
-
-**Merged / renamed options (t482):** `SHADERS` → **MODERN LIGHTING** (also drives the old PIXEL LIGHTING flag:
-`port_SetRenderOptions` gets `PortOptions3D::ShaderEnabled()`; `gl_pixel_lighting` left unused); `BLOOD` +
-`BLOOD EFFECTS` → one **BLOOD** with three levels (`BloodLevel`/`SetBloodLevel`; `blood` 0/1/2 plus
-`port_blood_effects` mirrored 1 only at FULL; legacy `blood=1` + `port_blood_effects=1` reads FULL); `kLighting` row
-shown as **TIME OF DAY** (group titles: TIME, BLOOD AND GORE etc.). PRESET table: `{kShaders3D, {0,1}}`, `{kBlood,
-{1,2}}` replace kPerPixelLighting/kBloodEffects; `Requirement`: CAR HEADLIGHTS / LIGHT EFFECTS need `kShaders3D`,
-BIGGER POOLS / LONGER BLOOD / FOOTPRINTS need BLOOD = FULL. New texts `r2_389`/`r2_390`/`r2_434`..`r2_444` (ADVANCED,
-EFFECTS, MODERN LIGHTING + help, WORLD, CAMERA, 3D CAMERA, TIME, BLOOD AND GORE, FULL, NO BLOOD, helps).
-
-**Layout budget** (measured): a pause options page fits above the tab grid (y 378) at 12 px min step when it has
-~13 rows + 2-3 group titles (GAME 13 rows + 3 groups at 13 px, WORLD 7 rows + 2 groups, GRAPHICS 10 rows + 2
-groups, EFFECTS 5 rows + 1 group); a page holds at most two subpage links (`SettingsPage` link1/link2).
-
-**Verified (hidden runs):** frontend `GTA2_INPUT` + `GTA2GL_CAPTURE` and the pause through the API: all six pages
-and four subpages draw without overlapping the tabs/hints; Back from every subpage goes to its parent; BLOOD cycles
-FULL → ORIGINAL → OFF with the gore rows greyed below FULL; PRESET CLASSIC ↔ ENHANCED flips MODERN LIGHTING, the
-two light rows and BLOOD, writing `port_3d_shaders`, `blood`, `port_blood_effects`; toggling MODERN LIGHTING alone
-shows PRESET = CUSTOM. (`upstream_report.py --check` clean.)
-
-**Open for tomorrow (nothing blocking the menu):**
-1. **Port-language UI texts** — `port/resources/translations/<code>_ui.txt` (pl, ru, uk, pt_BR, pt_PT, nl, tr) have
-   no entries for the new labels: `r2_434`..`r2_444` (menu regroup), `r2_445`..`r2_461` (radio, t487), `r2_462`..`r2_474`
-   (analogue feel, punch). In those languages the rows fall back to English; adding blocks `[r2_434] …` to each
-   `*_ui.txt` (built by `port/tools/ui_translations.py`, `check` validates arguments) closes it.
-2. **Playtest in the real frontend** on Windows (the Linux hidden captures cover the layout; a visual pass for font
-   widths in the other languages fits with item 1).
-3. Nothing else outstanding on the settings menu; the next feature work listed for the next session is in
-   `PLAN-GTA2-RECOMPILED.md` §0 (P2.3 remainder, P2.4, P2.6, P3.1, P3.2) and the model/top-down handoffs above.
-## Turn 504 — the 2D ↔ 3D dive leaves from the game's own 2D camera (no sideways snap at the V press) and the climb lands back on it
-
-The user: "chce żeby przejście z top-down do 3d bardziej było płynne, kamera trochę szarpie, np. jak postać jest
-przesunięta względem środka czy jak szybko jadę samochodem, to kamera w top-down bardziej się przesuwa, ciężko mi to
-opisać, chcę się pozbyć tego rwania kamery".
-
-- **What jerked.** In the top-down view the picture is drawn from the game's own camera (`gViewCamera->mCurPos`): it
-  leads a driving car by `Camera::ApplyCarVelocityCameraOffset` (180–240 units of screen radius, `Camera.cpp`),
-  lags a running character (the `smooth_1` follow), pans on foot and stops at the map edge — so the character is
-  off the screen centre, more so the faster he moves. `SwoopCamera()` (`Source/3D/frame3d.cpp`) blended the camera
-  around the character's `focus` and placed the eye **straight above `focus`** at t = 0, the height and lens taken
-  from `CurrentTopDownPose()` only. On the first 3D frame the whole street therefore snapped sideways by the 2D
-  camera's lead/lag (the same in reverse on the climb: the dive ended above the character and the top-down frame
-  that followed was drawn from the game's camera again).
-- **The fix** (`SwoopCamera` in `frame3d.cpp`): the top-down end of the dive is the game's 2D camera position —
-  `topPivot = (gViewCamera->mCurPos.x, gViewCamera->mCurPos.y, focus.z)` — and the pivot glides from it to the
-  character's `focus` on the same eased clock (`pivot = topPivot + (focus - topPivot) * e`, `eye = pivot - fwd * d`).
-  So the first 3D frame stands where the 2D frame's eye was (the character off centre exactly as in 2D) and the
-  camera travels towards the character's back while it dives; the climb back returns the eye to the 2D camera's
-  place, matching the frame the game draws next. The 3D camera `BuildCamera` built may sit a little off the plain
-  orbit (eased eye height, terrain lift); that residual (`targetEye - (focus - targetFwd * distance)`) is carried
-  in with `e`, so the dive lands exactly on the camera the 3D view keeps using on the next frame. The FOV pulse is
-  now `sin²(π t)` (was `sin(π t)`): the lens starts and ends at the 2D picture's focal instead of jumping +10 % on
-  the first frame and dropping back abruptly on the last. The aspect blends from the game's screen aspect (the 2D
-  widescreen projection's width / height) to the 3D camera's.
-- **Top-down 3D frame after the climb**: the swoop is only applied while the view is the 3D one
-  (`if (sSwoop < 1.0f && sTppOn)` in `PresentTpp`). After a finished climb `sSwoop` stays 0, so the old condition
-  put a t = 0 dive pose above the character over the top-down 3D view's own pose (the game's 2D camera) — the same
-  sideways snap between the top-down 3D frame and the classic 2D frame (`REG2_3D_TD2D=1`).
-- **Not changed** (another session's uncommitted work in the same file, left alone): the chase-camera speed/heading
-  smoothing in `PresentTpp` (`kChaseFollowTau`, `kChaseSpeedTau`), the top-down 3D view and `shadowModel`, the
-  phone handset look.
-
-**Measured** (hidden `bil` run, private registry with `skip_frontend`, `REG2_3D_TPP=0`, player sprinting, V
-`REG2_3D_VKEYAT=900,2100`, `REG2_3D_SWOOPDBG=1`; `[swoopdbg]` eye / focus in cells):
-- **2D → 3D, before**: f899 (2D) eye y 99.7431, focus y 100.2236; f900 (first 3D frame, `swoop` 0.0226) eye y
-  **100.2441** — a 0.501-cell sideways snap in one frame, then 100.2855, 100.3137, 100.3976 …
-- **2D → 3D, after**: f899 eye y 99.7451; f900 eye y **99.7672** (`swoop` 0.0484), f901 99.7954, f902 99.9667,
-  f903 100.0072 … — the first 3D frame differs from the 2D one by 0.022 cell (the eased clock's own start), then
-  accelerates smoothly with the dive.
-- **3D → 2D**: before, the last 3D frame at `swoop` ≈ 0 had eye == focus (100.2208 = 100.2208) and the next 2D
-  frame was drawn from the game's camera; after, the last 3D frame (f2128) has eye y 99.7478 with focus y 100.1920 —
-  i.e. already back at the 2D camera's place (the 2D frames' eye 99.7455), so the handover to the 2D frame is
-  continuous. The dive still takes `kSwoopSeconds` = 0.60 s both ways.
-- Built with `tools/build3d.sh` (`frame3d.cpp` recompiled, the Run `reG23D` at 00:53). Note for scripted runs: the
-  shared test registry lost its `skip_frontend` block; a private run folder needs
-  `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` with `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`,
-  `skip_frontend = dword:00000001`, `stylename = sz:bil.sty` (the three symlinks data/player + that registry).
-
-**State for tomorrow**: the swoop camera fix is in `SwoopCamera` + the swoop call guard only; the visual sweep
-(TPP/car captures with `GTA2GL_CAPTURE_FLIPS`) after the guard was not re-run (same code path as the measured
-`fix` run). If the car dive still feels sharp, the next knob is the pivot glide of the car's velocity lead
-(180–240 units) — e.g. a longer `kSwoopSeconds` or a slower pivot ease relative to the tilt ease.
-
-
-## Turn 504 — chase camera stutter while driving: frame-rate independent follow, and the speed from the car's own velocity
-
-The user: "coś jest nie tak, strasznie szarpie kamerą podczas jazdy" (3D view, behind the wheel).
-
-- **What was wrong** (`Source/3D/frame3d.cpp`, the chase block in `PresentTpp`):
-  - The yaw follow was a per-frame factor, `sYaw += diff * kChaseFollow` (`kChaseFollow = 0.09`), and the mouse
-    orbit decay `sOrbit *= 1 - (0.004 + 0.030 * speed)` was per-frame too: at the 144 Hz vsync frame rate the
-    follow closed in 0.1 s against 0.33 s at the original 30 Hz, and every change of the frame time changed the
-    camera's response.
-  - The 0..1 speed behind DISTANCE AT SPEED, LOOK AHEAD and the orbit was measured from the sprite's frame to
-    frame move, `sqrt(dx*dx + dy*dy) * 9.0`. The distance covered in one rendered frame depends on the frame
-    interval (a third of a 30 Hz step at 144 Hz) and the rendered frames also straddle the 30 Hz logic step
-    unevenly (`PortInterp`'s alpha), so the speed jittered every frame — and with it the look-ahead focus
-    (`LookAhead` moves it up to 1.2 blocks) and the boom (`BoomScale` up to +25 %).
-  - `sChaseSpeed`/`sChaseHeading` were zeroed at the top of the frame and only written inside the chase branch:
-    the top-down 3D and the no-car cases are now cleared explicitly.
-- **The fix**:
-  - Speed from the game's own car state: `pCarChase->GetVelocity().ToFloat() / pCarChase->GetMaxSpeed().ToFloat()`,
-    clamped 0..1 (both in the physics' blocks-per-step units; `GetMaxSpeed` carries the damage factor), smoothed
-    exponentially with `kChaseSpeedTau = 0.20 s` on `sWalkDt`.
-  - Time-based chase follow: `sYaw += diff * (1 - expf(-sWalkDt / kChaseFollowTau))`, `kChaseFollowTau = 0.18 s`
-    (0.09 per frame at the original 30 Hz — the old feel at the original pace, no snap at 144 Hz).
-  - Time-based orbit decay: `sOrbit *= expf(-(0.004 + 0.030 * sChaseSpeed) * 30.0 * sWalkDt)` (the same 30 Hz
-    rate at any frame rate).
-- **Measured** (hidden `bil` run, API 4666, `REG2_3D_CAMDBG=2`; a temporary `spawncar` API command placed a car
-  on the road for the drive and was removed again before the commit):
-  - before: driving straight the focus moved back and forth every frame (`+0.36, -0.185, +0.454, -0.503, +0.747,
-    -0.474, +0.732, -0.418 ...` blocks per frame, max frame jump 1.012 blocks, 72 backward steps in the logged
-    run) and the boom distance swung 1.950..2.356 blocks on a straight road;
-  - after: focus deltas positive and smooth while accelerating (`+0.003` to `+0.148` blocks per frame, no sign
-    reversal until the test car hit an obstacle at x ~ 51.0) and the distance smooth 1.943..2.134 blocks (rising
-    with speed, no oscillation); `sh tools/build3d.sh --target gta2` links.
-- **Next (tomorrow)**: finish the validation on a long straight and on a turning route (steer, chase orbit decay,
-  LOOK AHEAD), A/B DISTANCE AT SPEED and LOOK AHEAD, and run at another frame limit (30 vs 144) to confirm the
-  timing is frame-rate independent. The camera fix was committed on its own on top of t503 (its `frame3d.cpp`
-  hunks applied to HEAD, so the shared checkout's other uncommitted edits in that file, `pass3d`, `weather` and the
-  models were left out).
-- **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 504.
-
-## Turn 506 — lamps above the bumper bars: no headlamp or tail lamp lies on the bonnet or the boot any more
-
-The user: "auta nie mogą mieć świateł na masce ani bagażniku (od góry) tylko nad zderzakami" — the top view showed
-pale lens slabs on the bonnets and boot lids and the hypercar's headlamps as patches on its hood.
-
-- **What was wrong.** `add_lamps` (`tools/models/blender/build_car.py`) laid every measured `parts.lamps` blob on
-  the body's top (`surface=` → `add_contour_part_sym(profile, lamp_y, lens_h, ..., surface=surface)`): the sprite's
-  top view paints a lamp lens where the art sees it, so on the models it became a flat slab on the paint — 80 lamp
-  materials over 52 cars carried one (the Wellard's two cream rectangles on the bonnet corners and the boot
-  highlight, the Panto's square, the Furore GT's, the limousines', the Fire Truck's 23 cm strip on its rear deck,
-  the Container's 15 cm needles on its roof, the tractor's slabs). The hypercar (the Schmidt) drew its headlamps
-  with a `front_lamp` hook as two `lid_patch` squares on the hood and its tail lamps as strips on the tail cone.
-- **The fix.** A measured plan blob builds no geometry on the top any more: the only measured lamp geometry left is
-  a one-box tail (the `rear_plate_z` plate standing on the tail plane at the measured x span, unchanged). Every
-  other lamp is the dome pair on the **end plane** at `lamp_y` — raised above the bumper bar by the callers'
-  `front_lamp_y` / `rear_lamp_y` (`max(lamp_y, bar top + 2 mm + lamp_h/2)`) — front from `lamp_px` / `lamp_front`,
-  rear from `lamp_rear` with the plate-clearing corner pair as its fallback. `round_lamp`, `lens_h` and the
-  `surface` / `measured_front` parameters are gone; the dead globals `MEASURED_GRILLE`, `MEASURED_DECK_Z` and
-  `windscreen_glass` with them. The hypercar's `front_lamp` hook is removed (nose domes like every other car);
-  its `tail_lamp` hook stays — the sinking tail cone has no bar to stand above.
-- **Things that stand on the nose's centre line.** The domes must flank what is there, and three noses needed their
-  own number: `add_lamps` gained `grille_half` (the obstacle's half width), `front_z` / `rear_z` (the plane the
-  domes stand on) and shrinks a dome to the room between the obstacle and `0.86 · end_half_front` when the nose is
-  too narrow for the full lens. The three-box computes `nose_obstacle` once and the grille slab reuses `slab_half`:
-  the flat slab `min(width·0.15, guard[0] − guard[1] − 6 mm)` between the guards, the guards' own outer edge
-  `guard[0] + guard[1]` when the bar carries them, `max(width·0.085, width·0.23 + 8 mm)` for the Zaton grille and
-  its guards on a fastback, 0 when the grille is the measured outline on the bonnet lip or the car is a hypercar;
-  the tractor passes `width · 0.21` (its tall chrome grille) and the tanker `±(length/2 + 13 mm)` (the end discs
-  stand 12.5 mm proud of the tank's caps).
-- **The first pass and its crossings** (`--intersect`, 5 cars): the Panto (016) and the Furore GT (083)
-  `car_lamp/car_trim` 6 pairs each — a 6.25 cm dome beside a 7.5 cm slab on a 13.4 cm half nose, the old
-  `clear_of_grille` pushed it to `span_x` and straight back into the slab; the Tanker (055) 92 pairs
-  (`car_lamp/car_trim`, `car_lamp_rear/car_trim`) — the domes through the trim end discs; the Truck Cab SX (064) 24
-  `car_chrome/car_lamp` — into the tall chrome grille (the `add_front_grille` formula does not know the tractor);
-  the Z-Type (070) 33 `car_chrome/car_lamp` — into the Zaton bumper guard at `width·0.23`. The obstacle parameter
-  and the shrink rule cleared them; the guard's outer edge (not just the slab's half) was needed as well — the
-  Spritzer (045) got 40 `car_chrome/car_lamp` in between, the dome through its guard.
-- **Measured on the final rebuild** (45 of the 83 GLBs changed — every car whose sprite had measured lamps):
-  triangles 553 074 → 553 806, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty,
-  `--slivers` 23 506 → 23 482, `--symmetry` 1476 / 503 750 (0.29 %), `test_build_car.py` passes on car_spec
-  001/011/016/036/045/055/064/068/070/083. `tools/models/modelsheet.py` over the fleet: no lamp geometry on a
-  bonnet or a boot; the rear views show the tail pair on the tail face above the bar.
-- **What still stands on a top is not a lamp on the bonnet**: the trucks' roof marker lights (063, 064), the taxis'
-  roof light (051, 056), the beetle's fender headlamps (008, 038), the Schmidt's tail lamps on its tail cone, and
-  the number plate (`add_plate`, LAMP material) on the tail face.
-
 ## Turn 501 — font plan for the next session (documents only, no code): every letter from a smooth vector face, the face built by the engine, rasterised at the screen's own scale
 
-The user: "dalsza poprawa czcionek, wszystko chcę mieć na fontach, które będą się lepiej skalować i lepiej
-wyglądać". No code changed this turn: the state was measured and the design worked out (prototypes in /tmp only,
+The user: "dalsza poprawa czcionek, wszystko chcę mieć na fontach, które się będą lepiej skalować i lepiej
+wyglądać". No code changed this turn: the state was measured and the design worked out (prototypes in `/tmp` only,
 removed).
 
 - **Where it stands (turn 478).** A style glyph draws from a `.ttf` face only when the face **file** is installed:
@@ -17731,10 +17532,64 @@ removed).
   shots and the frontend `GTA2GL_CAPTURE` run work; the pause-menu checks tomorrow need the frontend route or a
   capture-flip list.
 
-**State for tomorrow:** this commit touched only docs (`STATUS-3D.md`, `PLAN-3D.md`, `README-3D.md`); the other
-sessions' uncommitted edits in the same files were left out.
+**State for tomorrow:** HEAD `215e64343` (t500, the doors); this commit touched only docs (`STATUS-3D.md`,
+`PLAN-3D.md`, `README-3D.md`); the other sessions' uncommitted edits in the same files were left out.
 
-## Turn 505 — weather simulation rework (work in progress, handoff): one continuous, logical, random weather simulation instead of the fog/rain/preset switches
+## Turn 504 — the 2D ↔ 3D dive leaves from the game's own 2D camera (no sideways snap at the V press) and the climb lands back on it
+
+The user: "chce żeby przejście z top-down do 3d bardziej było płynne, kamera trochę szarpie, np. jak postać jest
+przesunięta względem środka czy jak szybko jadę samochodem, to kamera w top-down bardziej się przesuwa, ciężko mi to
+opisać, chcę się pozbyć tego rwania kamery".
+
+- **What jerked.** In the top-down view the picture is drawn from the game's own camera (`gViewCamera->mCurPos`): it
+  leads a driving car by `Camera::ApplyCarVelocityCameraOffset` (180–240 units of screen radius, `Camera.cpp`),
+  lags a running character (the `smooth_1` follow), pans on foot and stops at the map edge — so the character is
+  off the screen centre, more so the faster he moves. `SwoopCamera()` (`Source/3D/frame3d.cpp`) blended the camera
+  around the character's `focus` and placed the eye **straight above `focus`** at t = 0, the height and lens taken
+  from `CurrentTopDownPose()` only. On the first 3D frame the whole street therefore snapped sideways by the 2D
+  camera's lead/lag (the same in reverse on the climb: the dive ended above the character and the top-down frame
+  that followed was drawn from the game's camera again).
+- **The fix** (`SwoopCamera` in `frame3d.cpp`): the top-down end of the dive is the game's 2D camera position —
+  `topPivot = (gViewCamera->mCurPos.x, gViewCamera->mCurPos.y, focus.z)` — and the pivot glides from it to the
+  character's `focus` on the same eased clock (`pivot = topPivot + (focus - topPivot) * e`, `eye = pivot - fwd * d`).
+  So the first 3D frame stands where the 2D frame's eye was (the character off centre exactly as in 2D) and the
+  camera travels towards the character's back while it dives; the climb back returns the eye to the 2D camera's
+  place, matching the frame the game draws next. The 3D camera `BuildCamera` built may sit a little off the plain
+  orbit (eased eye height, terrain lift); that residual (`targetEye - (focus - targetFwd * distance)`) is carried
+  in with `e`, so the dive lands exactly on the camera the 3D view keeps using on the next frame. The FOV pulse is
+  now `sin²(π t)` (was `sin(π t)`): the lens starts and ends at the 2D picture's focal instead of jumping +10 % on
+  the first frame and dropping back abruptly on the last. The aspect blends from the game's screen aspect (the 2D
+  widescreen projection's width / height) to the 3D camera's.
+- **Top-down 3D frame after the climb**: the swoop is only applied while the view is the 3D one
+  (`if (sSwoop < 1.0f && sTppOn)` in `PresentTpp`). After a finished climb `sSwoop` stays 0, so the old condition
+  put a t = 0 dive pose above the character over the top-down 3D view's own pose (the game's 2D camera) — the same
+  sideways snap between the top-down 3D frame and the classic 2D frame (`REG2_3D_TD2D=1`).
+- **Not changed** (another session's uncommitted work in the same file, left alone): the chase-camera speed/heading
+  smoothing in `PresentTpp` (`kChaseFollowTau`, `kChaseSpeedTau`), the top-down 3D view and `shadowModel`, the
+  phone handset look.
+
+**Measured** (hidden `bil` run, private registry with `skip_frontend`, `REG2_3D_TPP=0`, player sprinting, V
+`REG2_3D_VKEYAT=900,2100`, `REG2_3D_SWOOPDBG=1`; `[swoopdbg]` eye / focus in cells):
+- **2D → 3D, before**: f899 (2D) eye y 99.7431, focus y 100.2236; f900 (first 3D frame, `swoop` 0.0226) eye y
+  **100.2441** — a 0.501-cell sideways snap in one frame, then 100.2855, 100.3137, 100.3976 …
+- **2D → 3D, after**: f899 eye y 99.7451; f900 eye y **99.7672** (`swoop` 0.0484), f901 99.7954, f902 99.9667,
+  f903 100.0072 … — the first 3D frame differs from the 2D one by 0.022 cell (the eased clock's own start), then
+  accelerates smoothly with the dive.
+- **3D → 2D**: before, the last 3D frame at `swoop` ≈ 0 had eye == focus (100.2208 = 100.2208) and the next 2D
+  frame was drawn from the game's camera; after, the last 3D frame (f2128) has eye y 99.7478 with focus y 100.1920 —
+  i.e. already back at the 2D camera's place (the 2D frames' eye 99.7455), so the handover to the 2D frame is
+  continuous. The dive still takes `kSwoopSeconds` = 0.60 s both ways.
+- Built with `tools/build3d.sh` (`frame3d.cpp` recompiled, the Run `reG23D` at 00:53). Note for scripted runs: the
+  shared test registry lost its `skip_frontend` block; a private run folder needs
+  `[HKLM\SOFTWARE\DMA Design Ltd\GTA2\Debug]` with `mapname = sz:bil.gmp`, `scriptname = sz:bil.scr`,
+  `skip_frontend = dword:00000001`, `stylename = sz:bil.sty` (the three symlinks data/player + that registry).
+
+**State for tomorrow**: the swoop camera fix is in `SwoopCamera` + the swoop call guard only; the visual sweep
+(TPP/car captures with `GTA2GL_CAPTURE_FLIPS`) after the guard was not re-run (same code path as the measured
+`fix` run). If the car dive still feels sharp, the next knob is the pivot glide of the car's velocity lead
+(180–240 units) — e.g. a longer `kSwoopSeconds` or a slower pivot ease relative to the tilt ease.
+
+## Turn 503 — weather simulation rework (work in progress, handoff): one continuous, logical, random weather simulation instead of the fog/rain/preset switches
 
 The user asked: "kontynuuj ulepszanie systemu, system pogodowy ma być w pełni dynamiczny i losowy, i nie w stylu
 włącz/wyłącz tylko płynnie przechodzić między etapami, system musi być też logiczny, czyli na przykład nie może być
@@ -17789,10 +17644,56 @@ and the settings are not yet reduced to ON/OFF — that is the first thing for t
 3. Tune stage durations/weights and blend times from the log; then update README-3D.md (the "still to do" line in
    the Weather section) and PLAN-3D.md.
 
-State: HEAD when written was `34ae099733` (t504). Files changed by this turn: `port/src/weather.cpp`,
+State: HEAD at the start of this turn `694fff43f` (t501). Files changed by this turn: `port/src/weather.cpp`,
 `port/src/weather.hpp`, `Source/3D/pass3d.cpp`, `Source/3D/pass3d.hpp`, `Source/3D/shader/sky.frag.glsl`,
 `docs-3d/README-3D.md`, `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md`; the other sessions' staged/unstaged edits
 (phone, doors, fonts, music, etc.) were left out of the commit.
+
+## Turn 506 — lamps above the bumper bars: no headlamp or tail lamp lies on the bonnet or the boot any more
+
+The user: "auta nie mogą mieć świateł na masce ani bagażniku (od góry) tylko nad zderzakami" — the top view showed
+pale lens slabs on the bonnets and boot lids and the hypercar's headlamps as patches on its hood.
+
+- **What was wrong.** `add_lamps` (`tools/models/blender/build_car.py`) laid every measured `parts.lamps` blob on
+  the body's top (`surface=` → `add_contour_part_sym(profile, lamp_y, lens_h, ..., surface=surface)`): the sprite's
+  top view paints a lamp lens where the art sees it, so on the models it became a flat slab on the paint — 80 lamp
+  materials over 52 cars carried one (the Wellard's two cream rectangles on the bonnet corners and the boot
+  highlight, the Panto's square, the Furore GT's, the limousines', the Fire Truck's 23 cm strip on its rear deck,
+  the Container's 15 cm needles on its roof, the tractor's slabs). The hypercar (the Schmidt) drew its headlamps
+  with a `front_lamp` hook as two `lid_patch` squares on the hood and its tail lamps as strips on the tail cone.
+- **The fix.** A measured plan blob builds no geometry on the top any more: the only measured lamp geometry left is
+  a one-box tail (the `rear_plate_z` plate standing on the tail plane at the measured x span, unchanged). Every
+  other lamp is the dome pair on the **end plane** at `lamp_y` — raised above the bumper bar by the callers'
+  `front_lamp_y` / `rear_lamp_y` (`max(lamp_y, bar top + 2 mm + lamp_h/2)`) — front from `lamp_px` / `lamp_front`,
+  rear from `lamp_rear` with the plate-clearing corner pair as its fallback. `round_lamp`, `lens_h` and the
+  `surface` / `measured_front` parameters are gone; the dead globals `MEASURED_GRILLE`, `MEASURED_DECK_Z` and
+  `windscreen_glass` with them. The hypercar's `front_lamp` hook is removed (nose domes like every other car);
+  its `tail_lamp` hook stays — the sinking tail cone has no bar to stand above.
+- **Things that stand on the nose's centre line.** The domes must flank what is there, and three noses needed their
+  own number: `add_lamps` gained `grille_half` (the obstacle's half width), `front_z` / `rear_z` (the plane the
+  domes stand on) and shrinks a dome to the room between the obstacle and `0.86 · end_half_front` when the nose is
+  too narrow for the full lens. The three-box computes `nose_obstacle` once and the grille slab reuses `slab_half`:
+  the flat slab `min(width·0.15, guard[0] − guard[1] − 6 mm)` between the guards, the guards' own outer edge
+  `guard[0] + guard[1]` when the bar carries them, `max(width·0.085, width·0.23 + 8 mm)` for the Zaton grille and
+  its guards on a fastback, 0 when the grille is the measured outline on the bonnet lip or the car is a hypercar;
+  the tractor passes `width · 0.21` (its tall chrome grille) and the tanker `±(length/2 + 13 mm)` (the end discs
+  stand 12.5 mm proud of the tank's caps).
+- **The first pass and its crossings** (`--intersect`, 5 cars): the Panto (016) and the Furore GT (083)
+  `car_lamp/car_trim` 6 pairs each — a 6.25 cm dome beside a 7.5 cm slab on a 13.4 cm half nose, the old
+  `clear_of_grille` pushed it to `span_x` and straight back into the slab; the Tanker (055) 92 pairs
+  (`car_lamp/car_trim`, `car_lamp_rear/car_trim`) — the domes through the trim end discs; the Truck Cab SX (064) 24
+  `car_chrome/car_lamp` — into the tall chrome grille (the `add_front_grille` formula does not know the tractor);
+  the Z-Type (070) 33 `car_chrome/car_lamp` — into the Zaton bumper guard at `width·0.23`. The obstacle parameter
+  and the shrink rule cleared them; the guard's outer edge (not just the slab's half) was needed as well — the
+  Spritzer (045) got 40 `car_chrome/car_lamp` in between, the dome through its guard.
+- **Measured on the final rebuild** (45 of the 83 GLBs changed — every car whose sprite had measured lamps):
+  triangles 553 074 → 553 806, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty,
+  `--slivers` 23 506 → 23 482, `--symmetry` 1476 / 503 750 (0.29 %), `test_build_car.py` passes on car_spec
+  001/011/016/036/045/055/064/068/070/083. `tools/models/modelsheet.py` over the fleet: no lamp geometry on a
+  bonnet or a boot; the rear views show the tail pair on the tail face above the bar.
+- **What still stands on a top is not a lamp on the bonnet**: the trucks' roof marker lights (063, 064), the taxis'
+  roof light (051, 056), the beetle's fender headlamps (008, 038), the Schmidt's tail lamps on its tail cone, and
+  the number plate (`add_plate`, LAMP material) on the tail face.
 
 **Probe after the lamps: the measured door spans (open item 37) turned on.** `docs-3d/STATUS-3D.md` still lists the
 `door_art` pass as open; the specs were re-dumped with `doors.json` beside them (`tools/cars/cars.py --dump-spec`,
@@ -17816,6 +17717,45 @@ folder (`/tmp/exp/models506`) and audited there (nothing of it is committed):
 So item 37 is a pass of its own: the measured spans move the doors, the seams, the cab's own loft grid and with it
 the wheel seat on the cab-over trucks; the 007 tyre-vs-nose-lamp conflict has to be settled (the dome must clear the
 front tyre or the seat must stop following the loft's chord grid) before `door_art` goes into the committed specs.
+
+## Turn 504 — chase camera stutter while driving: frame-rate independent follow, and the speed from the car's own velocity
+
+The user: "coś jest nie tak, strasznie szarpie kamerą podczas jazdy" (3D view, behind the wheel).
+
+- **What was wrong** (`Source/3D/frame3d.cpp`, the chase block in `PresentTpp`):
+  - The yaw follow was a per-frame factor, `sYaw += diff * kChaseFollow` (`kChaseFollow = 0.09`), and the mouse
+    orbit decay `sOrbit *= 1 - (0.004 + 0.030 * speed)` was per-frame too: at the 144 Hz vsync frame rate the
+    follow closed in 0.1 s against 0.33 s at the original 30 Hz, and every change of the frame time changed the
+    camera's response.
+  - The 0..1 speed behind DISTANCE AT SPEED, LOOK AHEAD and the orbit was measured from the sprite's frame to
+    frame move, `sqrt(dx*dx + dy*dy) * 9.0`. The distance covered in one rendered frame depends on the frame
+    interval (a third of a 30 Hz step at 144 Hz) and the rendered frames also straddle the 30 Hz logic step
+    unevenly (`PortInterp`'s alpha), so the speed jittered every frame — and with it the look-ahead focus
+    (`LookAhead` moves it up to 1.2 blocks) and the boom (`BoomScale` up to +25 %).
+  - `sChaseSpeed`/`sChaseHeading` were zeroed at the top of the frame and only written inside the chase branch:
+    the top-down 3D and the no-car cases are now cleared explicitly.
+- **The fix**:
+  - Speed from the game's own car state: `pCarChase->GetVelocity().ToFloat() / pCarChase->GetMaxSpeed().ToFloat()`,
+    clamped 0..1 (both in the physics' blocks-per-step units; `GetMaxSpeed` carries the damage factor), smoothed
+    exponentially with `kChaseSpeedTau = 0.20 s` on `sWalkDt`.
+  - Time-based chase follow: `sYaw += diff * (1 - expf(-sWalkDt / kChaseFollowTau))`, `kChaseFollowTau = 0.18 s`
+    (0.09 per frame at the original 30 Hz — the old feel at the original pace, no snap at 144 Hz).
+  - Time-based orbit decay: `sOrbit *= expf(-(0.004 + 0.030 * sChaseSpeed) * 30.0 * sWalkDt)` (the same 30 Hz
+    rate at any frame rate).
+- **Measured** (hidden `bil` run, API 4666, `REG2_3D_CAMDBG=2`; a temporary `spawncar` API command placed a car
+  on the road for the drive and was removed again before the commit):
+  - before: driving straight the focus moved back and forth every frame (`+0.36, -0.185, +0.454, -0.503, +0.747,
+    -0.474, +0.732, -0.418 ...` blocks per frame, max frame jump 1.012 blocks, 72 backward steps in the logged
+    run) and the boom distance swung 1.950..2.356 blocks on a straight road;
+  - after: focus deltas positive and smooth while accelerating (`+0.003` to `+0.148` blocks per frame, no sign
+    reversal until the test car hit an obstacle at x ~ 51.0) and the distance smooth 1.943..2.134 blocks (rising
+    with speed, no oscillation); `sh tools/build3d.sh --target gta2` links.
+- **Next (tomorrow)**: finish the validation on a long straight and on a turning route (steer, chase orbit decay,
+  LOOK AHEAD), A/B DISTANCE AT SPEED and LOOK AHEAD, and run at another frame limit (30 vs 144) to confirm the
+  timing is frame-rate independent. The camera fix was committed on its own on top of t503 (its `frame3d.cpp`
+  hunks applied to HEAD, so the shared checkout's other uncommitted edits in that file, `pass3d`, `weather` and the
+  models were left out).
+- **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 504.
 
 ## Turn 507 — the V dive in a driving car: checked at speed, the 2D camera's lead is absorbed by the pivot glide (no jump at the swap or at the handover)
 
@@ -17851,93 +17791,6 @@ przesuwa"), so the car case was measured now with the same tool.
 - **No code change** this turn: the Turn 504 fix holds in the car; `tools/build3d.sh` rebuilds clean after the
   hook removal.
 - **Docs**: README-3D (the dive paragraph gains the car measurement), PLAN-3D bullet 507.
-
-## Turn 508 — the measured door spans reach the models (open item 37 closed): the doorway, its gap lines and its handles sit where the game's own opening frames put them
-
-`doors.json` has the doorway measured from the game's own opening frames for 68 of the 83 cars and `cars.py
---dump-spec` writes it into the spec as `door_art`, but the committed specs had it empty, so 68 models cut their
-doors from the coarse `door_px` table guess (a spacing-derived span: the Fire Truck's door was 0.415 m long, the art's
-is 0.18 m; the Wellard's doors stood 17 mm further back than the sprite draws them). Turning it on (the turn 500 and
-turn 506 probes) showed the builder had nine places that could not take the measured spans; all nine are fixed in
-`tools/models/blender/build_car.py`:
-
-- **`mirror_base()`** added the 10 mm clearance of a mirror standing on a door's glass to the *plan's* half width
-  instead of the flank it was given: a tractor's cab is narrower than its hull plan, and the measured door (which
-  puts the Truck Cab SX's mirror over a door) hung the mirror 42 mm outside the body (car_trim side overhang +0.042).
-  Now `flank(z, y) + 0.010`.
-- **`add_door_seams`** read the flank on the loft's diagonal only: where a wheel-arch clipped cell twists the wall the
-  gap line stood inside the paint (the Dementia Limousine's rear door edge over the rear arch, 2 `car_paint/car_trim`).
-  Three-box `tub_flank` gained an `outer` switch (`loft_surface_half(..., outer=True)`, the wider of the diagonal and
-  the bilinear quad, the same rule the cab-box door handles already used) and both seams read it.
-- **Three-box fins**: `z_fin_front` was pushed only 4 mm behind the last side door; the seam strip is
-  `max(0.003, length·0.004)` wide (4.9 mm on the limousine), so the fin's front face crossed the gap line. It now
-  starts behind the seam strip plus 2 mm.
-- **Cab-over bonnet/screen clamp**: the `cabbox` bounds were `cab_end − 24 % of the body` — with the measured (short)
-  door spans that left the Fire Truck a 5 cm, 42° bonnet ramp while its measured windscreen rows ask for 24 cm, and
-  the measured nose ornament slab was buried in the hood paint (20 `car_chrome/car_paint`). The bounds are relative
-  to the cab footprint now (`cab_end − cab_region·0.50` for the hood end, `cab_end − cab_region·0.25` for the screen
-  end): the bonnets of the Box Truck (007), Fire Truck (017), Pickup (041), Garbage Truck (021) and Wrecks 4 and 7
-  (076, 079) follow the windscreen rows the sprite measured.
-- **Measured grille band vs the bonnet** (`add_front_grille`): a measured `parts.grille` outline is laid as a contour
-  part at the lamp height; with the gentler bonnet its top poked through the hood (Wreck 4: 10 `car_paint/car_trim`).
-  The function takes `top(z)` (the cab's own top line) and lowers the band to stay under it; the cap-box passes
-  `cab_top_at`.
-- **`cabbox flank()` and the 1 mm seam between the cab and the cargo loft** (`cargo_start = cab_end + 0.001`): neither
-  loft answered for a z in that gap, so `flank()` returned 0 there; a ring landing in the gap (the Fire Truck's front
-  arch lip, which reaches the cab's rear now that the cab is the measured, shorter one) collapsed onto the centre
-  line and its quad ran from x = 0.006 to the flank, cutting the door paint and the lip's own trim band
-  (`car_paint/car_trim` 8, door paint 2). Each loft answers for its own side of the gap now.
-- **Side markers on an arch-lifted cell**: a ring the arch lifted has its wall starting higher up and the bilinear
-  quad between a lifted and an unlifted ring leans inwards — the marker read 3 mm narrow and its inner face cut the
-  clipped wall (Fire Truck's rear marker, 31 `car_lamp_rear/car_paint`). The markers read
-  `max(flank(outer), flank_plain)` like the arch lips do.
-- **Front lamp vs front tyre**: a cab-over's front tyre reaches under the nose (the Box Truck's crown stands 4 cm
-  ahead of the nose plane). Seated on the measured bonnet's narrower flank the tyre moved 8 mm inboard and the
-  headlamp dome sat inside it (the build's wheel check: 3.7 mm on 2 sample points). The `cabbox` `lamp_y` lifts to
-  stand above the tyre's crown at the nose plane when the tyre reaches past it.
-- **Left/right door spans**: the game's opening frames are drawn for one side and mirrored for the other
-  (`DamageAreaFlags`), so the measured spans differ by one sprite pixel (16 mm on Wellard 000, Wreck 0 003, Fire
-  Truck 017, Cop Car 018). A left and a right span measured within 3 cm take the same edges (their mean) in
-  `door_spans()`: the doors, seams and handles stay mirror-symmetric (`--symmetry` 0.29 % → 0.24 %).
-
-**Measured** (the 68 specs gain only `door_art`; 70 of the 83 GLBs rebuilt, every car with measured door frames):
-fleet triangles 553 806 → 552 758, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty,
-`--slivers` 23 482 → 22 548, `--symmetry` 1230 / 505 622 (0.24 %), `test_build_car.py` passes on the sample specs
-000/007/017/028/045/064/076/083; modelsheet renders of 000/003/007/017/018/021/028/041/064/076/079 checked (doors at
-the art's spans, gap lines and handles following them, bonnets following the screen rows, the tractor's mirror on its
-cab, the fire truck's bonnet, arch lip and rear marker intact). Open item 37 closed.
-
-## Turn 509 — needle triangles, second pass: the arch circle no longer inserts rings on top of existing stations, and band levels clamped by the arch stay apart
-
-`--slivers` stood at 22 548 after turn 508. Classifying the needles by shape: 3 575 have a sub-millimetre short edge
-(near-duplicate points) and 18 973 are wide strips of the loft (a cell far wider than the ring gap, from a ring
-inserted almost on top of another). Two sources in the section/station code account for a slice of both:
-
-- **`arch_stations`** inserted the arch circle's own z values whenever they were more than 0.1 mm from an existing
-  station — a measured station, a dense_z half-station or a door edge 1-3 mm away became a second ring: a cell
-  0.2 m wide and 1 mm long is two slivers across the lid and on both flanks, for nothing the arch cut needs. It now
-  skips an arch z that lands within `ARCH_STATION_GAP = 0.004` of an existing station (or within that of an arch z
-  already inserted). The arch's own z values are `ar·(1 − cos(π/8))` = 7.6 % of the arch radius apart (about 10 mm),
-  so the circle keeps its own spacing. (A 7 mm gap was tried first: the Big Bug (038), a dome loft, got 9
-  `car_paint/car_trim` pairs against its rear bumper trim — 4 mm clears it.)
-- **`clamp_band_levels()`** (new, used in `rounded_section`, `greenhouse_section` and both `band_levels` closures):
-  at a station where a wheel arch raised the sill (`y_bottom = arch_low_at(z)`) the lower band levels (20 %, 36 % of
-  the unclipped height) all clamped to the same floor `y_bottom + 2 % h` — coincident section points, a zero-length
-  edge — and the next level (52 %) sat a fraction of a millimetre above them: a needle between rings (the Wellard's
-  0.9 mm pairs on the front arch). Consecutive levels are now pushed up by at least 2 % of the section's height,
-  keeping the callers' ascending order (the section's band tags and `band_at` read the same helper).
-
-Tried and dropped: thinning every ring closer than 10 mm to its neighbour after the arch z values are in (slivers
-22 548 → 20 224 at 10 mm, but it moved a door edge off the Cop Car's and the Pickup's door cut — 2 + 5
-`car_paint/car_paint_door` / `car_paint/car_trim` pairs — so the coalescing is left to the arch insert).
-What is left of the 21 357 needles is mostly flat and exact by construction: the end-cap triangle fans (centre to
-adjacent ring points), `box()` faces of long thin strips (0.38 m × 12 mm plates), the greenhouse section's own roof
-rail samples 1.3 mm apart (the small rail radius), and the hypercar canopy's glass grid.
-
-**Measured** (62 of the 83 GLBs rebuilt): triangles 552 758 → 545 942, vertices 527 502 → 522 383, `--slivers`
-22 548 → 21 357, `carcheck` 83/0, overhangs 0/83, `--intersect` 0 pairs on all 83, `--doors` empty, `--symmetry`
-1230 / 500 689 (0.25 %), `test_build_car.py` passes on the sample specs; modelsheet renders of 000/012/036/068
-compared before and after — the shapes are unchanged.
 
 ## Turn 510 — the top-down 3D view's car and body shadows come from the 3D models (shadow-only casters); sprite cards lie on their base when seen from above
 
@@ -17989,84 +17842,55 @@ dark shadow blob shifted below it, away from the car ("w 3d cień wraca i dział
   too).
 - **Docs**: README-3D (top-down 3D view section: turn 510 paragraph), PLAN-3D bullet 510.
 
-## Turn 511 — the Meteor's bonnet engine cover (open item 6: the one measured bright bonnet patch, laid on the crowned lid)
+## Turn 514 — top-down sprite colours (the billboard texture keeps the art) and the classic 2D view's sun shadow on Vulkan
 
-The user: "kontynuuj" (continuing the car-model queue; what is left there is open item 6, the per-car bonnet details).
+The user: sprites in the top-down view have the wrong colours, some cars are washed out.
 
-- **What the measurement says.** `parts.details` holds 609 records in the fleet: 276 `ornament` (bright) and 333 `vent`
-  (dark), 283 of them on the `hood` panel. Read against the sprites (`tools/cars/carparts.py review --render`,
-  `audit_NNN.png`; the patched outline drawn over the sprite art), almost every "hood vent" is **not** a bonnet
-  feature: the nose rows the part map calls `hood` hold the headlamp clusters, so the Miara (037, ±0.215), the
-  GT-A1 (019, ±0.653), the Z-Type (070, ±0.68/±0.80), the Trance-Am (062) and the Meteor 047 pairs are lamps
-  (their `colour` is bright, 0.4–0.55 luminance, and 047/037 sit exactly above the chrome lamp band). The wreck
-  records (073–080, 232–112 px) are scorch / soot patches. One record is a real bonnet feature: the **Meteor 048**
-  blob (area 272 px, `x` 0.015 centred, luminance 0.43, rows 0.08–0.23 of the length, ±0.44 of the half width) —
-  the chrome engine cover the art draws on the bonnet, filed as a `vent` because the dark pixels around it outweigh
-  the chrome ones.
-- **The fix — `build_car.py`:**
-  - `contour_rows(profile, half_override, half_scale)` extracted from `add_contour_part` (same rows, same clamps;
-    `add_contour_part` now calls it) so a measured outline becomes model coordinates in one place.
-  - new `add_deck_plate(rows, top_at, material, raise_top=0.016, columns=4)`: the outline sampled across its own
-    width, every sample resting on the lid's own mesh height (`tub_mesh_lid_y(x, z)`, the same chord the loft built)
-    — a flat row would hang over the crown's edges, the lid sags `TUB_CROWN` of the body height towards them. Top
-    grid, two side walls and two end caps, all above the lid (`lift` 0.4 mm); the cover is built with
-    `raise_top=0.014`.
-  - `build_threebox` stores `deck_top_at = tub_mesh_lid_y` and `deck_bonnet_end = windscreen_base` (new module globals
-    beside `deck_surface`, default `None`), so a bonnet part is kept clear of the cabin.
-  - `add_measured_details`: the otherwise-skipped `vent` branch now builds a **hood** record when it is centred
-    (`|x| < 0.10`), bright (`luminance >= 0.35`) and large (`area >= 0.03 · body_px`) — the rule selects exactly the
-    Meteor 048 blob — with `PAINT` material on `deck_top_at` (the plan uv puts the sprite's own blower pixels on the
-    raised plate, so the relief shades the art instead of covering it with a flat chrome colour: a first pass with
-    `CHROME` was a grey blob that hid the blower, dropped). The other bonnet "vents" stay paint (turn 258).
-  - the engine cover is 124 triangles on the Meteor only.
-- **State (all 83 models rebuilt, `assets/models/cars/*.glb`):** fleet 546 066 tris (+124), `audit_car_models.py`
-  overhangs 0/83, `--intersect` 0 pairs, `--doors` clean, `--symmetry` 1230/500 937 (0.25 %), `--slivers` 21 357
-  (unchanged: the plate's own triangles are not needles), `carcheck.py` 83 cars 0 flagged,
-  `test_build_car.py -- car_spec_048.json` all checks ok. Renders: `tools/models/modelsheet.py` textured front-right
-  and top views (`cols` paint, the cover reads as a low step on the bonnet), and a hidden in-game test-model run
-  (`REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=48 REG2_3D_TESTSKIN=42`, `view tpp`).
-- **Open item 6 status**: the bonnet/grille per-car features are now measured-and-built where the measurement is a
-  real bonnet feature (the Meteor), and the rest of the "vent" list is recorded as lamps / scorch marks — a further
-  bonnet pass needs a luminance-based measure of the bright bonnet shape in `carparts.py`, not the current `vent`
-  list.
-- **Docs**: README-3D (geometry-audit section: turn 511 paragraph), PLAN-3D bullet 511.
+- **What was wrong.** `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
+  as `UpscaleLanczos` × 4 **and then `BlurPaintTexture`** (σ 0.55 source texels × scale, `REG2_3D_CARBLUR`) — the
+  lacquer blur written for the 3D car models' paint (turn 260), which the car sheet (`UploadCarSheet`) carries on its
+  own. The billboard pass, the top-down 3D view's billboards (turns 355/486), the 2D ↔ 3D dissolve and every
+  stand-in sprite sample that texture (`mId`), so the wash-out was the blur mixing each sprite's dark outline and
+  shading into its body — the art's own pixels were right (turn 490: rendered (88,120,158) against the atlas
+  (94,118,150)).
+- **Measured** (hidden Vulkan 3D top-down, `REG2_3D_HOUR=12`, clear weather, 2560×1440, the game's own top-down
+  camera at the start position — `tp` makes the 2D camera drift, so the shots had no `tp`; crop of the parked car at
+  (290..345, 112..165) preview px):
 
-## Turn 512 — the body state the car builders record moves into a `BodyState` object (open item 25, first chunk)
+  | billboard | mean RGB | chroma | max chroma | gradient |
+  |---|---|---|---|---|
+  | default (blurred) | 50.3 49.2 45.1 | 19.3 | 100 | 1.73 |
+  | `REG2_3D_CARBLUR=0` | 57.8 52.4 45.4 | 22.5 | 129 | 2.09 |
+  | `REG2_3D_SPRITEUPSCALE=1` | 50.6 49.3 44.9 | 20.0 | 119 | 1.97 |
+  | classic 2D, GL renderer (`REG2_3D_TD2D=1 REG2_3D_VULKAN=0`) | 53.0 47.9 41.0 | 19.5 | 108 | 1.67 |
 
-The user: "kontynuuj" (continuing the car-model queue). Item 25's review point is that the builders are
-order-dependent through module globals; this turn takes the globals the builders **write for the stages after them**
-out of module scope.
-
-- **What moved.** Twenty module globals of `build_car.py` are now fields of a `BodyState` instance (`BODY`), declared
-  and documented in one place (the class gives the fields their defaults in `reset()`, so a build — or a test —
-  starts from the same state every time):
-  `belt_line`, `window_top`, `cabin_half`, `dome_surface`, `dome_half_at_height`, `deck_surface`, `deck_top_at`,
-  `deck_bonnet_end`, `deck_glass_edge`, `windscreen_post_z`, `roof_plates`, `body_layout` (was `BODY_LAYOUT`),
-  `wheel_flank`, `wheel_flank_plain`, `wheel_flank_min`, `wheel_flank_min_plain`, `wheel_radius_scale`
-  (was `WHEEL_RADIUS_SCALE`), `rear_door_ys`, `arch_circles` (was `ARCH_CIRCLES`), `last_arch_cuts`
-  (was `LAST_ARCH_CUTS`). Every read and write is `BODY.<field>`; the thirteen `global …` statements and the
-  fourteen `globals()[…] = …` writes (the `WHEEL_FLANK*` / `WHEEL_RADIUS_SCALE` assignments the builders made
-  through the module dict) are gone; the scattered declaration comments (wheel-seat block, belt-line block,
-  arch-circle block, `rear_door_ys`) moved into the class beside their field, so the explanation of a field is where
-  the field is declared.
-- **How it was done (and verified).** The rename was AST-driven, not a text search: only `ast.Name` nodes of the
-  twenty identifiers were rewritten (comments, strings and `foo.attr` names untouched), the `global` statements
-  were dropped whole, the `globals()[…]` assigns rewritten keeping their indentation, and the one name that shadows
-  a field — `build_beetle`'s local `def dome_half_at_height` — was checked by hand and keeps its local reference
-  (`BODY.dome_half_at_height = dome_half_at_height`). No function had a local variable of one of the twenty names
-  (AST-swept before the rewrite). **The builder is byte-deterministic** (rebuilt ten models across every kind before
-  the change: identical md5 to the committed GLBs), so the refactor is proven behaviour-preserving: after it, all 83
-  models rebuilt to the **same md5** as the committed `assets/models/cars/*.glb` (0 diffs).
-- **Tests.** `test_build_car.py` gained five checks: the built body's recorded `body_layout`, its belt line (bodies
-  with a cabin), a fresh `BodyState()` carrying the defaults, and `BODY.reset()` clearing the record — all pass on
-  001, 008, 023, 036, 048, 054, 057, 063, 065, 086 (every builder kind; 054 tank and 063 tractor have no belt line
-  and the check is conditioned on the layout).
-- **What is left of item 25.** The spec-derived constants (`kind`, `style`, `width`, `length`, `base`, `table`,
-  `PART_INFO`, `DOORS`, `REAR_DOORS`, `WHEEL_RADIUS`, the station lists) are still module globals — they are the same
-  for the whole build and read-only to the builders (except `add_flank_plate`'s `base` local), and `bm` /
-  `WHEELS` / `UV_FORCE_PANEL` / `GLASS_PLAN_UV` are mesh-level. The next chunk is the spec/constants object; the
-  script still builds at import time.
-- **Docs**: PLAN-3D bullet 512, STATUS open item 25 amended.
+  The earlier A/B at the `topdown on 18` audit camera saw nothing (the sprite is minified there, the mips hide the
+  blur); the game's own top-down distance magnifies it 2–3×, which is where the user saw it.
+- **Fix 1 — the sprite's own texture stays the art.** `UploadSpriteTextures`: the `upload` lambda lost its
+  `paintBlur` parameter and `BlurPaintTexture` is no longer called for `mId`, the rim band or the end band — the
+  Lanczos upscale is all that is left there; `UploadCarSheet` keeps the blur for the 3D models' paint. Top-down 3D
+  frame after the fix: mean 55.1, mean chroma 17.76, pixels with chroma > 100: 9315 (before 55.1 / 17.72 / 8384);
+  classic 2D on the GL renderer 54.2 / 17.61 / 8652.
+- **Fix 2 — the classic 2D view lost the sun's shadow on the Vulkan renderer** (found comparing the same frames:
+  `REG2_3D_TD2D=1` with RENDERER = VULKAN had no shadow at all — courtyard 90.0 against 53.9 with `REG2_3D_TDGL=1`
+  and 53.9 on the GL renderer). Cause: `PortPass3D::VulkanShadowMaps` uploaded the read-back depth floats into the GL
+  depth textures as `GL_DEPTH_COMPONENT`/`GL_FLOAT`, which a **GLES** context refuses with `GL_INVALID_OPERATION`
+  (0x502; now logged by `REG2_3D_TDSHADOWDBG` as `[render3d] tdex: map 873 1024x1024 err 0x502`), so the 2D shader
+  sampled a texture that never received the map while the backend rendered it every frame (the log's `top-down
+  shadow maps: 120 shots, avg shot 21.8 ms, avg upload 0.18 ms`). Both uploads (sun map and lamp atlas) now convert
+  to normalised `GL_UNSIGNED_INT` (`d * 4294967295.0`), legal on GL and GLES: `err 0x0`, and the classic 2D frame
+  with Vulkan maps matches the GL-map frame — mean 53.8 vs 54.0, courtyard 77.1 vs 77.1, pixel diff mean 0.23 (1 %
+  of pixels over 8: the moving traffic and peds); GL renderer 54.2 / 76.8.
+- **Debug switches.** `REG2_3D_TDSHADOWDUMP=<pgm>` now writes the map from the very floats that are uploaded (the
+  old path read the depth attachment back, which a core context refuses — the same 0x502), and `REG2_3D_LIGHTDBG=1`
+  prints the sun box centre and extent, the shadow texel size, the shadow texture name and `uModern` (this is how
+  "no shadow in the 2D view" was traced: texel 0.000977 = a 1024 map, texture 873, modern 1, and an all-zero map
+  changed nothing).
+- **Noted, not fixed**: `REG2_3D_SHADOWSHOT`, `REG2_3D_NEARSHADOWSHOT` and `REG2_3D_LAMPSHADOWSHOT` still go through
+  `WriteDepthMap` (a depth-attachment `glReadPixels`) and fail with 0x502 on the core context; the
+  `REG2_3D_TDSHADOWDUMP` path shows the way.
+- **Docs**: README-3D (the sprite-upscale paragraph rewritten, the turn 343 Vulkan top-down paragraph, the
+  `REG2_3D_CARBLUR` and `REG2_3D_LIGHTDBG` switch rows), VULKAN-3D (turn 514 note), PLAN-3D bullet 514.
 
 ## Turn 513 — vehicle TPP camera: the boom and the mouse orbit turn about the car's own centre, LOOK AHEAD only tilts the aim ahead
 
@@ -18195,47 +18019,6 @@ The user: "ta płynna podmiana spriteów na modele bardziej szkodzi niż pomaga,
 - **Docs**: README-3D (the veil paragraph, new "Screen defocus (turn 513)" and the rewritten "Sprite → model
   switch"), PLAN-3D bullet 513.
 
-## Turn 515 — WEATHER reduced to one ON/OFF row; the unified weather simulation run and verified in the game
-
-The turn 505 handoff left two things open: the WORLD page still showed the old WEATHER MODE and FOG STRENGTH rows,
-and the reworked simulation had only been compiled, never run. Both are done in this turn.
-
-- **The setting** (`port/src/settings.hpp`, `port/src/settings.cpp`). The WEATHER group of the WORLD page is now a
-  single **WEATHER** row, ON/OFF (`kWeather`, `port_weather`, default OFF, network games off) — on runs the whole
-  simulation, off fades the sky back to clear. Removed: `kWeatherMode` / `kFogStrength` from `settings::Id`,
-  `WeatherMode()` / `FogStrength()`, the `kWeatherModes[]` / `kFogStrengths[]` arrays, `kWorldSettings` entries,
-  `kNames` entries, the `ScreenName` / `ScreenDefault` / `Value` / `Change` / `Help` branches and the texts
-  `r2_374`..`r2_381` and `r2_383`..`r2_388`. `Help(kWeather)` is one line: "THE WEATHER RUNS BY ITSELF: SUN, CLOUDS,
-  RAIN, THUNDERSTORMS AND FOG CHANGE SMOOTHLY THROUGH THE DAY" (`r2_382`, with the FR/DE/IT/ES columns); the old
-  registry keys `port_weather_mode` / `port_fog_strength` are left unused in existing profiles.
-  `python3 port/tools/ui_translations.py check` reports 0 problems; grep finds no leftover references.
-- **Build.** `sh tools/build3d.sh --target gta2` links clean.
-- **Run 1 — GL, hidden, GTA2_SPEED=6, `REG2_3D_WEATHERDBG=1`** (`/tmp/wxe` profile, `port_weather = 1`): the log is
-  a chain of legal neighbour transitions only, with every blend 35-84 s (the 20-110 s range) and every hold inside
-  its stage's range: `on: starts clear` -> fog (blend 68 s, holds 219 s) -> clear (59 / 177) -> partly cloudy
-  (42 / 206) -> clear (35 / 230) -> partly cloudy (40 / 144) -> clear (36 / 123) -> partly cloudy (44 / 105) ->
-  overcast (53 / 168) -> light rain (48 / 72) -> storm (74 / 61) -> rain (74 / 143) -> storm (84 / 54) -> rain
-  (73 / 97) -> storm (84 / 55) -> rain (83 / 70) -> storm (76 / 96) ... Storms logged their strikes and claps (e.g.
-  `lightning: peak 0.98 dur 0.63 seed 0`, `thunder thunder_2.wav strength 0.60`), and thunder keeps trailing off
-  into the first half of the storm -> rain blend while `mStorm` falls. A second run at 8x went partly cloudy -> fog
-  -> overcast -> light rain -> overcast -> light rain -> overcast -> light rain -> storm -> rain. Screenshots (TPP):
-  rain stage — grey sky, cloud deck, streaks; storm stage — dark deck with streaks; all as in turn 477, now driven
-  by the simulation.
-- **Overrides** (same running instance, driven through `tools/audit/gameapi.py`): `REG2_3D_WEATHER=storm` takes over
-  the pass without a crash; `REG2_3D_WET=storm` (with `REG2_3D_WEATHER` unset) gives the dark storm sky with rain
-  streaks and a bright lightning bolt; `REG2_3D_WEATHER=clear` returns blue sky with the sun disc; both unset
-  returns to the simulation. `REG2_3D_FOG=2` on the OFF instance greys the sky and adds the cloud deck, `=0` clears
-  it again.
-- **Run 2 — Vulkan** (`REG2_3D_VULKAN=1`, same profile, speed 6, port 5635): `on: starts overcast` -> light rain
-  (44 s, holds 77) -> overcast (41 / 196) -> light rain (39 / 115) — the simulation drives the Vulkan pass the same
-  way; shots of the storm sky with streaks and of `REG2_3D_FLASH=0.9` show the flash and light on the Vulkan
-  renderer.
-- **WEATHER OFF** (`/tmp/wxe_off`, `port_weather = 0`, speed 6, 40 s): the log has only `off: starts clear` and no
-  stage change follows — the sky stays clear and no fog/rain/storm is chosen.
-- **Not touched**: `port/src/weather.cpp` (the simulation itself is unchanged this turn).
-- **Docs**: README-3D (the "Unified continuous simulation" block is now closed with the one-switch paragraph, the
-  WEATHER page section and the WORLD page row list, the `REG2_3D_WEATHERDBG` switch row), PLAN-3D bullet 515.
-
 ## Turn 516 — the main menu (frontend) and the loading screen fill a widescreen instead of 4:3 pillarbox bars
 
 The user: "czy damy rade zrobić videscreen (fill) menu główne i loading screen?".
@@ -18270,84 +18053,6 @@ The user: "czy damy rade zrobić videscreen (fill) menu główne i loading scree
   a 4:3 framebuffer keeps 640×480 (1280×960). `tools/build3d.sh` builds clean.
 - **Docs**: README-3D (loading screen paragraph, new "Widescreen main menu and loading screen (turn 516)"),
   PLAN-3D bullet 515.
-
-## Turn 517 — MOTION BLUR option in GRAPHICS → EFFECTS
-
-The 3D post pass had motion blur but no menu switch: only `REG2_3D_NOMOTIONBLUR` / `REG2_3D_MOTIONBLUR` in
-`Source/3D/pass3d.cpp` `FillPostValues` (strength 0.65, read once into statics).
-
-- **Settings** (`port/src/settings.{hpp,cpp}`): new `kMotionBlur` / `PortSettings::MotionBlur()` (registry
-  `port_motion_blur`), shown on GRAPHICS → EFFECTS after BLOOM (`kEffectsSettings`), ON/OFF with the usual toggle
-  branch in `Change` and the help line `THE 3D VIEW STREAKS WHEN THE CAMERA MOVES`; texts `r2_475` (MOTION BLUR) and
-  `r2_476` (help). It is in `kPresetValues` as `{kMotionBlur, {0, 1}}`: CLASSIC off (the original had none), ENHANCED
-  on, and `OtherPresetValuesEnhanced` ignores it when guessing the preset of an old setup (never saved there). The web
-  `?nofx` list (`GTA2_NOFX`) turns it off with the other modern passes.
-- **Renderer** (`Source/3D/pass3d.cpp`): `FillPostValues` reads `PortSettings::MotionBlur()` every frame, so the menu
-  switch applies live. `REG2_3D_NOMOTIONBLUR` still forces it off; `REG2_3D_MOTIONBLUR=<f>` sets the strength and keeps
-  the blur on regardless of the option (its static presence is now `sBlurEnv`). `pass3d.cpp` is part of `gta2gl`, so
-  `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl`'s include dirs (`settings.hpp` includes `types.hpp` from
-  there).
-- **Measured**: hidden `bil` run, pause OPTIONS → GRAPHICS → EFFECTS shows AMBIENT OCCLUSION, BLOOM (slider),
-  MOTION BLUR ON, FIRE EFFECTS, GUN EFFECTS, then EXPLOSIONS (SCORCH MARKS, DEBRIS, BLAST CLOUD) and BACK, no row
-  overlaps; with `gl_preset = 1` the option reads ON from its default, after ENTER it shows OFF with its help line and
-  the registry gets `port_motion_blur = dword:00000000` on exit; `tools/build3d.sh` builds clean.
-- **Docs**: README-3D (SETTINGS MENU EFFECTS bullet, turn 517 paragraph, `REG2_3D_MOTIONBLUR` row and turn 220 note),
-  PLAN-3D bullet 517.
-
-## Turn 517 — connector ceiling: the lid-only middle cells of a deck over a passage get their underside (wil 237,40 / 238,40 lvl 3)
-
-The user's screenshot (the district is **wil**, not bil: `see 236,39 lvl 2 -x tile 105` is `236,39 lvl 2 L 0x0c69` in
-`wil.gmp`; bil's same cell has tile 838): TPP at `cell 235,40 lvl 2`, `pos 235.4 40.6 2.5`, `yaw 136 SE pitch 22`,
-looking up into the covered passage at 236..239 × 40 — the coffered ceiling (236,40 lvl 3, tile 118) is there and
-ends at the cell edge; beyond it the passage showed the sky/gaps ("tu w tym miejscu nie ma tekstur sufitu … trzeba je
-dorobić tak jak w przypadku innych łączników").
-
-- **What the map has there** (`wil.gmp`, cross-checked with `REG2_3D_MAPDBG` and `REG2_3D_TILESHOT`): the passage
-  cells 236..239, 40 are air at lvl 2 (z 2..3); the roof is four lvl-3 blocks — 236,40 (lid 118 + L wall 125),
-  237,40 and 238,40 (lid 117, **no wall words**), 239,40 (lid 118 + R wall 125) — over ground at lvl 1 (237,40 /
-  238,40 have the invisible lid word 0x0800; the bake's floor rule gave them tile 64). The underside pass
-  (`world3d_bake.cpp`) built undersides only for the two wall-bearing cells: `236,40` tile 118 is the coffered
-  ceiling in the screenshot, while `237,40` / `238,40` had `floorNeighbours` 0 and no wall words so `spanOverGround`
-  stayed false — looking up inside the passage at `237.5,40.5` pitch 49 gave `238,40 lvl 4 z tile 117` (the lid's
-  top face, normal +z; its back side is culled) and far-away walls through the hole.
-- **Fix** (`world3d_bake.cpp`, `deckCeiling` flag beside `spanOverGround`): a block with a real lid tile
-  (`mLid & tile_idx_mask`), **no wall words of its own**, not a gradient slope, ground somewhere down its column, and
-  at least two of its level neighbours carrying a lid tile is the middle of a deck over a passage and gets the same
-  underside at `z = level` with its own lid tile — the Turn 207 floor rule (`deckNoLid`) read the other way round.
-  The column scan runs once for `floorNeighbours < 2` and feeds both `spanOverGround` (`ownWalls != 0`) and
-  `deckCeiling`; the Turn 112/208 cases are unchanged.
-- **Measured** (`[render3d]` log): wil `undersides` 2116 → **2722**, world baked 269 879 → **270 485** triangles
-  (+606, +0.22 %); bil 4396 → **5156** (world 333 816 → 334 576, +760); ste 3590. Inside the passage at
-  `237.5,40.5` pitch 49 the pick is now `237,40 lvl 3 -z tile 117` (sky before); the user's view
-  (`235.4,40.6` yaw 136 pitch 22, dist 1.5 = the screenshot's framing, `port_cam_distance` 200 %) shows the coffered
-  ceiling running on over 237,40 (`pick 237.41 40.34 3.00 normal -z tile 117`, was `243,37 lvl 4`); the wil level-5
-  roof deck (36..42 × 1..2, lid 878) got its underside at z=5 (`tile 878`). Top-down and the 2D view unchanged
-  (undersides are not visible from above).
-
-## Turn 519 — phone booth verification (closes the t496/t505 handoff): the idle handset colour confirmed in the engine, red and yellow booths show the beige handset when idle / answered and the orange one when ringing, Vulkan TPP the same picture, top-down 3D draws the sprite billboard by design
-
-- **Engine check (`REG2_3D_PHONEDBG=1`, hidden `bil` run, private registry with `skip_frontend`)**: the idle
-  sprite 510 logs `handset 0.79 0.74 0.65, ringing 0 glow 0.00` on every gang remap — 0 green, 1 red, 2 yellow and
-  the base palette blue — and the ringing frames 511/512 log `1.00 0.37 0.08` / `1.00 0.37 0.03` with
-  `ringing 1 glow 0.80/0.94` on every gang. (Before the `kHandsetGrip` fix the red/yellow remaps logged
-  `1.00 0.00 0.00` / `1.00 0.91 0.00` — the wall colour — for the idle frame too.)
-- **Answered phones return to the idle sprite**: teleporting the player onto the ringing red phone at
-  `216.5,219.5,4` switches it to objects 186/187 — the log then shows `sprite 510 ... handset 0.79 0.74 0.65,
-  ringing 0 glow 0.00`; the yellow phone at `233.5,132.5,3` switches to 188/189 with the same beige handset
-  (`0.79 0.74 0.65`, remap 2). The red/yellow phone after `100` ticks goes back to ringing (objects 164/177/179/181),
-  which is why a burst right after the touch is needed to catch the idle state.
-- **Screenshots (hidden `bil`, OpenGL, TPP via CAMAT orbit)**: the answered red booth (`cam 216.5 219.5 4.26`,
-  `dist 1.9`, `pitch -0.18`, `yaw 1.5708` — this phone opens to the west) shows a beige handset (sampled shade
-  pixels 121,112,96) against the red wall, no glow; the answered yellow booth (`cam 233.5 132.5 3.26`, `yaw 3.1416`
-  — opens to the south) shows the beige handset against the yellow wall; the ringing red/yellow booths show the
-  orange handset with the `uGlow` pulse, no longer the wall colour. The console, 4x3 keypad, pale cyan display,
-  chrome coin slot/return, shelf and ribbed floor all read clearly at street distance — the ink lines stay.
-- **Vulkan**: `REG2_3D_VULKAN=1` (`state` → `renderer=vulkan`, RADV on the RX 9070 XT); the ringing red booth at
-  `216.5,219.5,4` renders the same console, keypad, cyan display and orange handset as the GL picture.
-- **Top-down 3D**: `view 2d` on the default build draws the 3D-pipeline top-down with the game's sprites as
-  billboards (`SpritesInsteadOfModels`, turn 486), so the phone is its sprite there by design; the booth model is
-  unchanged in TPP. No renderer code changed.
-- **Files**: `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md` only (verification of the t496 change, no new source).
 
 ## Turn 520 — every letter from a smooth vector face: the engine writes the style faces itself, the outlines are smooth, and glyphs rasterise at the screen's own scale
 
@@ -18401,3 +18106,55 @@ better.
   `port/src/day_night.cpp`, `RollingDigitCounter::DrawDigitsRightAligned`), and the kanji fonts stay placeholders.
 - Caveat: the pause-menu screenshots could not be retaken this turn (the API's `shot` never answers while the
   pause menu is open on the current HEAD); the frontend capture and the glyph dumps were used instead.
+
+## Turn 521 — external libraries audit: what the game links, vendors and loads at run time, pinned vs latest upstream
+
+The user: "sprawdź jakich zewnętrznych bibliotek używa gra, chciałbym do niej zaimplementować integracje z nowszymi
+wersjami tych bibliotek." Read-only audit (no code change, nothing rebuilt); upstream versions checked on
+2026-12-22.
+
+**Pinned downloads** (`port/packaging/versions.sh` is read by `fetch.sh`; the versioned archive names are also spelled
+out in `port/packaging/deps.sh`, `port/android/deps.sh`, `port/web/deps.sh`, `port/packaging/ci.sh`,
+`.github/workflows/port.yml` and `tools/build-release.sh`, and in the Flatpak manifest for unshield):
+
+| library | used for | pinned | latest upstream (2026-12-22) | status |
+| --- | --- | --- | --- | --- |
+| SDL3 | window, input, audio, GL context, Vulkan loader, IO | 3.4.18 | release-3.4.22 (2026-12-01) | 4 releases behind; the Linux dev host already builds against system SDL3 3.4.22 |
+| OpenAL Soft | 3D sound (`compat/src/miles3d.cpp`, loaded at run time) | 1.25.2 | 1.25.2 | up to date |
+| libarchive | first-start setup: disc images and archives (`port/setup/install.cpp`) | 3.8.11 | 3.8.11 | up to date |
+| unshield | first-start setup: InstallShield cabinets | 1.6.2 | 1.6.2 | up to date |
+| zlib | PNG captures (`Source/3D/pass3d.cpp`) and libarchive's dependency | 1.3.2 | v1.4 (2026-11-05) | 1 release behind |
+| xz (liblzma) | libarchive's dependency | 5.8.4 | v5.8.5 (2026-12-03) | 1 release behind |
+| llvm-mingw (toolchain) | Windows / Android-host cross build | 20261020 | 20261215 | 2 releases behind |
+| ANGLE (mmozeiko/build-angle) | Windows GLES-on-D3D11 DLLs (`libEGL.dll`, `libGLESv2.dll`) | 2026-11-29 | 2026-12-20 | 3 builds behind |
+| AppImage type2-runtime | Linux AppImage launcher | 20251108 | 20251108 (only `continuous` is newer) | nothing newer tagged |
+
+**Vendored in the tree** (no download, no config):
+
+| library | used for | pinned | latest upstream | status |
+| --- | --- | --- | --- | --- |
+| ENet | network play (`port/net/enet/`) | 1.3.18, master commit `5a9c537` | master `5aa1b68` (one commit: `-Wshorten-64-to-32` on 64-bit Apple), no new tag | 1 commit behind master |
+| libbink (raynorpat) | Bink 1 movie decoder (`port/3rdParty/libbink/`) | `73d884f` (2026-11-16) | `73d884f` | up to date |
+| naett (PPSSPP copy) | update check HTTP (`port/3rdParty/naett/`) | `aa2a55c` (2026-10-16) | `aa2a55c` | up to date |
+| dr_libs (dr_mp3 v0.7.5, dr_flac, dr_wav) | MIXTAPE decoders | `dfbebc36e7a1` (2026-11-26) | same | up to date |
+| stb_vorbis v1.25 | MIXTAPE Ogg Vorbis decoder | `21866938dc82` (2026-12-11) | same | up to date |
+
+**Headers, OS and run-time-only** (not linked, no version pin): Khronos OpenGL ES headers (`port/renderer/khronos`,
+entry points through `SDL_GL_GetProcAddress`); Khronos Vulkan headers (`build/tools/vulkan-headers` or the NDK,
+entry points through SDL, optional backend needing a `glslc` staged in `build/tools/glslc/bin`, unpinned); libcurl
+(`port/3rdParty/naett/src/naett_curl.c`, `dlopen` on Linux, headers only for `GTA2_UPDATE_CHECK=ON`; `build3d.sh`
+turns the check off); WinHTTP / NSURLSession / `java.net` through naett; SDL's X11/Wayland/audio backends and the
+GL/Vulkan drivers; Windows system libraries (ws2_32, winmm, winhttp, bcrypt).
+
+**Build stack**: Android AGP 8.13.2 (latest stable 9.5.3 — a 9.x migration, Gradle 9.x), Gradle 8.14.8 (current
+9.9.4), NDK 29.0.14206865 (r30/r31 exist), compileSdk/targetSdk 36, minSdk 26, JDK 21; Flatpak
+`org.freedesktop.Platform` 26.08 + llvm22 SDK extension; Emscripten for the web build (system emsdk, unpinned).
+Dev-only (not shipped): Python `requirements.txt` (requests, iced-x86, pyclip), Blender 5.3 for the model builders,
+the submodules (GTA2Hax, gta2_re_compile_tools, cpp_permuter) and Detours / Manual-DLL-Loader (the root `CMakeLists.txt`
+VC6 decompilation project only).
+
+**Upgrade touchpoints**: `port/packaging/versions.sh` (SHA-256 per source, plus the URL) and the hard-coded names in
+the six scripts above; SDL3 and zlib/xz/unshield/libarchive/OpenAL/ANGLE are prebuilt into `build/tools/deps-mingw64`
+and `build/tools/deps-android`, so a bump needs `port/packaging/deps.sh` / `port/android/deps.sh` re-run (and
+`port/web/deps.sh` for the web build). `versions.sh`, `ci.sh` and `.github/workflows/port.yml` are upstream files: the
+upstream-diff ledger (`docs-3d/upstream/`) must be refreshed if they are edited.

@@ -964,6 +964,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   feature opt-in (timeline semaphores 1.2, sync2/dynamic rendering 1.3), the request stays 1.1 for Android; the
   top-down sprite colour report measured (billboard = sprite art at noon, GL/Vulkan stats equal; the difference is
   the 3D `Shade` on the billboards vs the classic 2D frame).
+- 496: phone booth re-cut from the game's phone sprite (code_obj1 510..512): wide cream console (keypad, pale
+  cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
+  cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
+  the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.
+  Next (tomorrow): confirm the idle f510 handset colour in the `REG2_3D_PHONEDBG=1` log, a front TPP shot of a
+  red and a yellow phone (handset beige, not wall colour), top-down 3D / Vulkan look; optional: fewer ink lines on
+  the console.
 - 492: P2.3 — PUNCH: control 17 (key G, pad X shared with HORN OR TAUNT while the option is on), the PUNCH setting
   on the CONTROLS page (`port_punch`, off), `port/src/punch.cpp`: the attack bit in the local input word, the weapon
   left out of the ped's hands (GetCurrPlayerWeapon NULL) and SetAttacking as with fists; on foot, single player.
@@ -972,24 +979,20 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   session starts with (P2.3 remainder: mapping by function, CAMERA PAN, TURRET AIM, device button symbols + pad
   picture, on-screen keyboard), then P2.4, P2.6, P3.1, P3.2 and the open P1.3/P1.5/P1.6 bits; STATUS Open item 35
   points there.
-- 496: handoff for the model stream (documents only) — what is done (t466 weapons at 0.72 life size and the
-  re-solved left arm, t473 flamethrower from the icon, t481 ped deltoid shoulders and the fingered hand, t489
-  20 finger bones and the 48-bone palette with `fingerOpen` in `JointPose` + `pedpose.py`) and what to pick up
-  next: fingers in the game on throw/punch/smoke, per-finger curl and thumb opposition, the left hand on two-hand
-  guns, the `SMOKE_POSE` cigarette check, the straighter `wpn_6` grip, the rebuilt `wpn_8` fore grip in the hand.
-
 - 495: handoff for the top-down sprite colour report (user message cut off, no code): the billboard texture is
   `UpscaleLanczos` 4x AND `BlurPaintTexture` (sigma 0.55 source texels, models3d_draw.cpp `UploadSpriteTextures`) —
   suspected cause of "washed-out cars" in top-down 3D (classic 2D samples the raw art); next: A/B `REG2_3D_CARBLUR=0`
   and `REG2_3D_SPRITEUPSCALE=1` at hour 12 `tp 90 96`, then a crisp billboard-only upload or `uSpriteTopDown`.
   Vulkan frame path next steps from t490 recorded too (pipelining fence, dma-buf hand-off, reflection walk).
-- 496: phone booth re-cut from the game's phone sprite (code_obj1 510..512): wide cream console (keypad, pale
-  cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
-  cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
-  the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.
-  Verified (turn 519): idle f510 handset 0.79 0.74 0.65 on every gang in `REG2_3D_PHONEDBG=1`; answered red and
-  yellow booths show the beige handset, ringing ones orange; Vulkan TPP the same picture; top-down 3D draws the
-  sprite billboard by design; console ink lines kept.
+- 496: handoff for the model stream (documents only) — what is done (t466 weapons at 0.72 life size and the
+  re-solved left arm, t473 flamethrower from the icon, t481 ped deltoid shoulders and the fingered hand, t489
+  20 finger bones and the 48-bone palette with `fingerOpen` in `JointPose` + `pedpose.py`) and what to pick up
+  next: fingers in the game on throw/punch/smoke, per-finger curl and thumb opposition, the left hand on two-hand
+  guns, the `SMOKE_POSE` cigarette check, the straighter `wpn_6` grip, the rebuilt `wpn_8` fore grip in the hand.
+- 502: loading screen without text — the `LOADING` label and the `%` removed from `port/src/loading.cpp`
+  `Compose` (they changed from the frontend's fonts to the level's message font at the 35 % stage, when
+  `LoadGameFiles` swapped the style in); the original PS1 picture and the progress bar only, verified in frontend
+  and `skip_frontend` hidden runs with frame dumps; unused helpers and includes dropped.
 - 500: doors that lift about the roof line — the opening frames of all 68 cars reviewed again, lift = 1 Wellard,
   35 Benson, 36 Schmidt, 83 Furore GT (`DOOR_SWINGS`); the models had no `extras.swing = "up"` at all because
   `door_spans()` read the flag from an empty `door_art` — now the reviewed table decides
@@ -1000,34 +1003,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   level-3 cells 235,39..41 carry only wall words (scaffold tiles 843-847) with `mLid == 0`, and the lidded facade
   blocks at 236,38..40 lvl 3 are skipped by the underside pass (`belowHasWalls`); next: dress the connector span
   with a ceiling tile like the other connectors (turn 207/208 paths), re-test from a clean build.
-- 502: loading screen without text — the `LOADING` label and the `%` removed from `port/src/loading.cpp`
-  `Compose` (they changed from the frontend's fonts to the level's message font at the 35 % stage, when
-  `LoadGameFiles` swapped the style in); the original PS1 picture and the progress bar only, verified in frontend
-  and `skip_frontend` hidden runs with frame dumps; unused helpers and includes dropped.
-- 503: handoff (documents only) — the settings menu as it stands after turns 444/456/482/485/499: six OPTIONS pages
-  (GAME, GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS) with the PLAYER and WORLD (GAME), EFFECTS (GRAPHICS) and
-  KEYBINDINGS (CONTROLS) subpages, merged BLOOD and MODERN LIGHTING options, TIME OF DAY under WORLD; where the
-  pages live (port/src/menu.cpp, settings.cpp) and what is left: the new labels' port-language UI texts
-  (r2_434..r2_474 missing in *_ui.txt) and a visual pass.
-- 504: the V dive leaves from the game's own 2D camera: `SwoopCamera` (`frame3d.cpp`) pivots from
-  `gViewCamera->mCurPos` to the character's focus on the eased clock (the 2D view leads a car 180–240 units and
-  lags a runner, so the old dive above `focus` snapped the street sideways on the first 3D frame), FOV pulse
-  `sin²`, aspect blends from the screen's, the swoop call is guarded to `sTppOn` (top-down 3D after a climb keeps
-  the game's camera); eye y 99.767 vs 99.745 at the swap (was 100.244, +0.50 cell).
-- 504: chase camera stutter while driving — the chase yaw follow and orbit decay were per-frame factors
-  (`kChaseFollow 0.09` a frame: 0.1 s at 144 Hz vs 0.33 s at 30 Hz) and the speed behind DISTANCE AT SPEED /
-  LOOK AHEAD came from the sprite's frame-to-frame move (`* 9.0`), so the focus jumped by 0.5-0.8 blocks a frame
-  and the boom swung 1.950..2.356 blocks on a straight road; now time-based (`kChaseFollowTau 0.18 s`,
-  `kChaseSpeedTau 0.20 s`) with speed = `Car::GetVelocity() / GetMaxSpeed()`; measured focus deltas +0.003..+0.148
-  smooth, distance 1.943..2.134; next: turning / long-straight and frame-limit A/B validation.
-- 506: lamps above the bumper bars — the sprite's measured `parts.lamps` blobs no longer lie on the bonnet/boot
-  (`add_lamps` lays no contour on `surface` any more; the one-box tail plate on the tail plane stays), every lamp is
-  the dome pair on the end plane at `lamp_y` raised over the bumper bar; the hypercar's `lid_patch` headlamps
-  removed (nose domes), its tail cone lamps kept; `grille_half` / `front_z` / `rear_z` parameters: threebox
-  `nose_obstacle` (slab between the guards / the guards' outer edge / Zaton grille + guards on a fastback), tractor
-  `width·0.21`, tanker end-disc face, and the dome shrinks to the gap beside the obstacle (Panto, Furore GT,
-  Spritzer, Tanker, Truck Cab SX, Z-Type crossings cleared); 45 GLBs rebuilt, 553 806 tris, crossings 0,
-  carcheck 83/0, overhangs 0/83, doors empty, slivers 23 482.
 - 501: font plan for tomorrow (docs only) — the gap to "everything on fonts": faces come only from installed files
   (fresh machines fall back to the turn 471 bitmap build), run-time built letters and kanji are not in any face, the
   faces are pixel squares and the renderer rasterises at integer N = clamp(ceil(mag·1.5), 2, 6) then minifies; plan:
@@ -1036,33 +1011,35 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `sty_to_ttf.py` and the builder), rasterisation at the real screen scale (`mag`, outW/outH, `mFontHd` in
   thousandths); measured: font cells per style (HUD/text 12×25, message 33×64, fstyle 21×22 menu…), one cell height
   per font, HUD font art has no counters; test API goes silent in the pause menu on the current HEAD.
-- 505: weather simulation rework (WIP) — `port/src/weather.cpp` now runs one continuous simulation (`WeatherVec`
+- 504: the V dive leaves from the game's own 2D camera: `SwoopCamera` (`frame3d.cpp`) pivots from
+  `gViewCamera->mCurPos` to the character's focus on the eased clock (the 2D view leads a car 180–240 units and
+  lags a runner, so the old dive above `focus` snapped the street sideways on the first 3D frame), FOV pulse
+  `sin²`, aspect blends from the screen's, the swoop call is guarded to `sTppOn` (top-down 3D after a climb keeps
+  the game's camera); eye y 99.767 vs 99.745 at the swap (was 100.244, +0.50 cell).
+- 503: weather simulation rework (WIP) — `port/src/weather.cpp` now runs one continuous simulation (`WeatherVec`
   + 7 stages clear/partly cloudy/overcast/light rain/rain/storm/fog, `PickNext` neighbour graph weighted by the
   clock, whole-vector smoothstep blends 20–110 s, stage holds 35–300 s, WEATHER off fades to clear without
   snapping); `PortPass3D::SetWeatherState` takes the state as-is (`PushPass3D` from both views, `REG2_3D_WEATHER`
   still overrides), sky shader hides the sun disc under a closed deck. Next: WEATHER setting reduced to one
   ON/OFF (drop kWeatherMode/kFogStrength and r2_374..r2_388), in-game verification and tuning.
+- 506: lamps above the bumper bars — the sprite's measured `parts.lamps` blobs no longer lie on the bonnet/boot
+  (`add_lamps` lays no contour on `surface` any more; the one-box tail plate on the tail plane stays), every lamp is
+  the dome pair on the end plane at `lamp_y` raised over the bumper bar; the hypercar's `lid_patch` headlamps
+  removed (nose domes), its tail cone lamps kept; `grille_half` / `front_z` / `rear_z` parameters: threebox
+  `nose_obstacle` (slab between the guards / the guards' outer edge / Zaton grille + guards on a fastback), tractor
+  `width·0.21`, tanker end-disc face, and the dome shrinks to the gap beside the obstacle (Panto, Furore GT,
+  Spritzer, Tanker, Truck Cab SX, Z-Type crossings cleared); 45 GLBs rebuilt, 553 806 tris, crossings 0,
+  carcheck 83/0, overhangs 0/83, doors empty, slivers 23 482.
+- 504: chase camera stutter while driving — the chase yaw follow and orbit decay were per-frame factors
+  (`kChaseFollow 0.09` a frame: 0.1 s at 144 Hz vs 0.33 s at 30 Hz) and the speed behind DISTANCE AT SPEED /
+  LOOK AHEAD came from the sprite's frame-to-frame move (`* 9.0`), so the focus jumped by 0.5-0.8 blocks a frame
+  and the boom swung 1.950..2.356 blocks on a straight road; now time-based (`kChaseFollowTau 0.18 s`,
+  `kChaseSpeedTau 0.20 s`) with speed = `Car::GetVelocity() / GetMaxSpeed()`; measured focus deltas +0.003..+0.148
+  smooth, distance 1.943..2.134; next: turning / long-straight and frame-limit A/B validation.
 - 507: the V dive checked in a driving car (continuation of 504) — the 2D camera leads the car 0.45 cell; the
   swap frame moves the eye (−0.0080, +0.0014, −0.0012) vs the 2D frames' own (−0.0081, −0.0006, 0), the dive
   speed is one smooth bell 0 → 26.7 → 0 cells/s and the climb's handover to the 2D frame is 0.0066 (an ordinary
   step); no code change, the temporary `spawncar`/`vpress` test hooks are gone.
-- 508: the measured door spans (`door_art`) reach the models (open item 37 closed) — the 68 car specs carry the
-  doorways measured from the game's opening frames and nine builder places are fixed for them: `mirror_base` on the
-  flank (Truck Cab SX mirror 42 mm outside), door seams on `outer=True` (Dementia Limousine arch cell), fins behind
-  the seam strip, cab-relative cab-over bonnet/screen bounds (`cab_end − cab_region·0.50/0.25`: Box Truck, Fire
-  Truck, Pickup, Garbage Truck, Wrecks 4/7 follow the measured windscreen rows), measured grille band under the
-  bonnet line (`add_front_grille(top=…)`), `cabbox flank()` covering the 1 mm cab/cargo gap (Fire Truck arch lip
-  collapsed on the centre line), side markers on `flank_plain` (Fire Truck rear marker), the cab-over front lamp
-  above the tyre crown (Box Truck wheel check), left/right spans symmetrised (art mirrored per side, 1 px noise);
-  70 GLBs rebuilt, 552 758 tris, crossings 0, overhangs 0/83, doors empty, slivers 22 548, symmetry 1230/505 622
-  (0.24 %), carcheck 83/0.
-- 509: needle triangles, second pass — `arch_stations` no longer inserts an arch circle z within `ARCH_STATION_GAP`
-  (4 mm) of an existing station (a ring 1 mm beside another made a sliver strip across the lid for nothing the arch
-  cut needs; a 7 mm gap was tried and the Big Bug 038 got 9 `car_paint/car_trim` pairs), and new
-  `clamp_band_levels()` keeps the band levels apart where an arch lifted the sill (rounded_section,
-  greenhouse_section, both band_levels): 62 GLBs rebuilt, 552 758 → 545 942 tris, `--slivers` 22 548 → 21 357,
-  carcheck 83/0, overhangs 0/83, crossings 0, doors empty, symmetry 1230/500 689 (0.25 %); ring thinning to 10 mm
-  tried and dropped (moved door edges on 012/041).
 - 510: top-down 3D view car/body shadows from the 3D models — `Instance::mShadowOnly` + `SetLastShadowOnly(bool)`
   (`models3d_draw.{hpp,cpp}`, skipped in the colour/mirror pass) and `HideSprite` (`frame3d.cpp`): in the top-down 3D
   view a car/body with a model gets the sprite billboard without a cast shadow and the model as a shadow-only caster
@@ -1071,14 +1048,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   height) and the depth passes use the same map-plane `turn`/`centre`. State: units build, full link blocked by a
   WIP in `port/src/settings.cpp`; next: verify the car shadow in a hidden top-down run at hour 12/15 with a car in
   frame, then Vulkan and night.
-- **511** the Meteor's bonnet engine cover: `add_deck_plate` lays a measured outline on the crowned lid mesh (grid
-  across the width, `tub_mesh_lid_y`), `add_measured_details` builds the one centred bright bonnet patch (PAINT, plan
-  uv); the fleet's other hood "vents" are recorded as lamp clusters / scorch marks (item 6 finding); 83 models rebuilt,
-  546 066 tris, audits clean.
-- **512** open item 25, first chunk: the twenty builder-recorded body globals of `build_car.py` (`belt_line`,
-  `window_top`, `cabin_half`, `deck_*`, `roof_plates`, `BODY_LAYOUT`, `WHEEL_FLANK*`, `ARCH_CIRCLES`,
-  `LAST_ARCH_CUTS`, `rear_door_ys` …) become fields of a `BodyState` object (`BODY`); AST-driven rename, all 83
-  models rebuilt to identical md5, `test_build_car.py` checks the state object; what is left is the spec constants.
+- 514: top-down sprite colours — the billboard texture no longer takes the lacquer blur (`UploadSpriteTextures`
+  `upload` lambda lost its `paintBlur`; `UploadCarSheet` keeps it): parked-car crop chroma 19.3 → 22.5 (classic 2D
+  reference 19.5), top-down 3D frame 17.76 vs classic 2D 17.61. And the classic 2D view's sun shadow on the Vulkan
+  renderer: `VulkanShadowMaps` uploaded depth as `GL_FLOAT` (GLES → 0x502, the map never landed), now normalised
+  `GL_UNSIGNED_INT` for the sun map and the lamp atlas — the Vulkan-map 2D frame matches the GL-map frame (diff mean
+  0.23); `REG2_3D_TDSHADOWDUMP` writes from the floats, `REG2_3D_LIGHTDBG` prints the shadow box/texel/map name.
 - 513: vehicle TPP camera pivot — LOOK AHEAD shifted the camera's focus (the spring arm's pivot and the mouse-orbit
   centre) up to 1.2 blocks ahead of the car; `PortCameraExtras::LookAheadLead` now only tilts the aim ahead along the
   view direction (`BuildCamera` re-aims at focus + view yaw × lead, `sChasing && !sApiCamera`), the eye, the wall
@@ -1094,13 +1069,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   stop lying flat) under a real screen defocus — `ViewTransitionBlur()` a bell over the swoop centred on the cut,
   `kVeilFS` gains `uVeilBlur` (12-tap golden-angle disc blur, `kVeilBlurHeight` = 0.016 H) and the veil wash is
   softened (0.45 → 0.26); measured swap frames f921 / f1543 at blur 0.9997 / 0.9971.
-- 515: WEATHER is one ON/OFF row — `kWeatherMode` / `kFogStrength`, `WeatherMode()` / `FogStrength()`, the
-  WEATHER MODE and FOG STRENGTH rows and their `r2_374`..`r2_388` texts are removed from `port/src/settings.{hpp,cpp}`
-  (`r2_382` is the new help line; `port_weather_mode` / `port_fog_strength` ignored), so the switch turns the whole
-  simulation on or off; run in hidden games (GL and Vulkan, GTA2_SPEED=6): neighbour-only stage sequences with
-  blends 35–84 s and holds in range, lightning/thunder lines, `REG2_3D_WEATHER` / `REG2_3D_WET` / `REG2_3D_FOG`
-  overrides and the WEATHER OFF path (`off: starts clear`, stays clear).
-
 - 516: widescreen frontend and loading screen — `GLRenderer::SetDesignSize` draws the 640×480 design stretched over a
   frame of the screen's shape, `port_FrontendFrame` (`Frontend::Render`) sets that frame (`port_SetFrameWidth(true)`,
   frame 852×480 in a 1706×960 window) with the style page left at design off (`PortWelcome::Shown()`), `port_FrameSize`
@@ -1108,23 +1076,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the loading picture covers the frame (`loading.cpp` `Compose`, cropped top/bottom, bar 72 % of the frame width); game
   frame, HUD and pause unchanged (design cleared on `Vid_SetMode`); measured 1704×960 frontend/loading frames, the
   click at window (900,572) selects START PLAY IN AREA, first game frame 2560×1440.
-
-- 517: MOTION BLUR option in GRAPHICS → EFFECTS (`kMotionBlur` / `PortSettings::MotionBlur()`, registry
-  `port_motion_blur`, `r2_475`/`r2_476`) after BLOOM in `kEffectsSettings`; `pass3d.cpp` `FillPostValues` reads it per
-  frame, `REG2_3D_NOMOTIONBLUR` off / `REG2_3D_MOTIONBLUR=<f>` on and strength regardless, PRESET CLASSIC off / ENHANCED
-  on, `?nofx` off; `port/cmake3d.cmake` adds `${ROOT}/Source` to `gta2gl` include dirs for `settings.hpp`.
-- 517: connector ceiling — the lid-only middle cells of a deck over a passage get an underside (`deckCeiling` in
-  `world3d_bake.cpp`: real lid tile, no wall words of its own, ≥2 same-level lid neighbours, ground under the
-  column); the wil passage at 236..239 × 40 lvl 3 (237,40 / 238,40, lids 117) showed the sky through the lid —
-  `undersides` wil 2116 → 2722 (+606 tris), bil 4396 → 5156, ste 3590; picks/screenshots at 237.5,40.5 pitch 49
-  and the user's 235.4,40.6 yaw 136 pitch 22 dist 1.5.
-- 519: phone booth verified — `REG2_3D_PHONEDBG=1`: idle f510 handset 0.79 0.74 0.65 on every gang remap
-  (ringing 511/512 1.00 0.37 0.08 / 0.03); answered red (216.5,219.5,4) and yellow (233.5,132.5,3) booths render the
-  beige handset (ringing ones orange, not the wall colour); Vulkan TPP same picture; top-down 3D draws the sprite
-  billboard by design; console ink lines kept.
 - 520: fonts — the engine writes the style faces (port/src/font_face.cpp, TrueType writer: 11 tables; glyphs = the
   font's slots + run-time built letters under U+E000+cp; file override kept; REG2_3D_FONTDUMP), smooth outlines
   (exact pixel-boundary trace + Douglas-Peucker 0.6 px + quadratic corner rounding 0.42 px, in sty_to_ttf.py
   --corners/--simplify and the C++ builder), glyphs rasterised at the draw's real screen scale (mFontScale
   thousandths, outW/outH, 6 % headroom; 36×75 vs 60×125 for the HUD font at 3×); engine vs tool faces bit-identical
   at the frontend, Polish built letters Ś Ę Ź Ó Ć on the engine face (148–150 glyphs), bil_f1 'A' outlines equal.
+- 521: audit of external libraries — pinned vs latest (2026-12-22): SDL3 3.4.18→3.4.22, zlib 1.3.2→1.4, xz 5.8.4→5.8.5,
+  llvm-mingw 20261020→20261215, ANGLE 2026-11-29→2026-12-20, ENet master 5a9c537→5aa1b68; OpenAL Soft, libarchive,
+  unshield, libbink, naett, dr_libs, stb_vorbis and the AppImage runtime are current; Android AGP 8.13.2/Gradle 8.14.8
+  vs 9.5.3/9.9.4, NDK 29 vs r31; touchpoints listed in STATUS-3D Turn 521.

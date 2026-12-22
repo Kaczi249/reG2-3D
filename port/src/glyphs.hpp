@@ -35,7 +35,4 @@ u16 UnicodeFromGlyphCode(u16 glyph_code);
 // Marks a style font glyph for the renderer's high-resolution build: its outline from the rebuilt face of that
 // style font, its colours from the style's own palette art (unicode 0: the art's shape too).
 void MarkStyleFontGlyph(STexture* pTexture, s32 font_index, u32 unicode);
-// reG2-3D (turn 520): a letter was built at run time in that style font: its face is written again by the engine with
-// the letter in it (the engine's face carries the letters built at run time).
-void InvalidateEngineFace(s32 font_index);
 } // namespace PortGlyphs

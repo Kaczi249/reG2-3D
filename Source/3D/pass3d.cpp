@@ -2408,9 +2408,8 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     // Motion blur: this frame's camera and the previous one. The frame the view first opens has no last camera, so
     // the previous one starts equal to it (nothing moves yet, and no blur streaks on the first picture).
     static const bool sNoBlur = getenv("REG2_3D_NOMOTIONBLUR") != nullptr;
-    // REG2_3D_MOTIONBLUR sets the strength and keeps the blur on whatever the menu option says.
-    static const bool sBlurEnv = getenv("REG2_3D_MOTIONBLUR") != nullptr;
-    static const float sBlur = sBlurEnv ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR"))) : 0.65f;
+    static const float sBlur = getenv("REG2_3D_MOTIONBLUR") ? static_cast<float>(atof(getenv("REG2_3D_MOTIONBLUR")))
+                                                           : 0.65f;
     static Camera sPrevCamera;
     static bool sPrevValid;
     const float tanY = cam.mTanHalfFov, tanX = tanY * cam.mAspect;
@@ -2428,8 +2427,8 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mFwd[2] = cam.mFwd.mZ;
     p->mTan[0] = tanX;
     p->mTan[1] = tanY;
-    // The MOTION BLUR option (settings.cpp): read live; REG2_3D_NOMOTIONBLUR off, REG2_3D_MOTIONBLUR on regardless.
-    const bool blur = sPrevValid && !sNoBlur && (sBlurEnv || PortSettings::MotionBlur());
+    // The MOTION BLUR option (settings.cpp): on or off live; the environment switches still win over it.
+    const bool blur = sPrevValid && !sNoBlur && PortSettings::MotionBlur();
     const Camera& prev = blur ? sPrevCamera : cam;
     const float pTanY = blur ? prev.mTanHalfFov : tanY;
     const float pTanX = blur ? pTanY * prev.mAspect : tanX;

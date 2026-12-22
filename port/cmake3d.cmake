@@ -22,9 +22,7 @@ set(RE_G2_3D_SOURCES
     ${ROOT}/Source/3D/testapi.cpp
     ${CMAKE_CURRENT_LIST_DIR}/compat/src/crash_report.cpp
     # The loading screen (port/src/loading.cpp; the PS1 loading pictures and bar, PLAN-GTA2-FRONTEND-FIX.md P1.3).
-    ${CMAKE_CURRENT_LIST_DIR}/src/loading.cpp
-    # The style fonts written as TrueType faces in the game (turn 520; port/src/font_face.cpp).
-    ${CMAKE_CURRENT_LIST_DIR}/src/font_face.cpp)
+    ${CMAKE_CURRENT_LIST_DIR}/src/loading.cpp)
 # The renderer side of the 3D layer is part of the port's GL library (it includes gl_funcs.hpp / gl_renderer.hpp).
 set(RE_G2_3D_RENDER_SOURCES
     ${ROOT}/Source/3D/models3d.cpp
@@ -54,8 +52,7 @@ if(TARGET gta2gl)
             target_sources(gta2gl PRIVATE "${src}")
         endif()
     endforeach()
-    # ${ROOT}/Source too: pass3d.cpp includes settings.hpp (MOTION BLUR, the menu option) and its types.hpp lives there.
-    target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
+    target_include_directories(gta2gl PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 

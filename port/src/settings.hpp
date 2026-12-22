@@ -83,8 +83,10 @@ enum Id
     kCamDistance,
     kSpeedDistance,
     kLookAhead,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: the whole weather simulation on or off (port/src/weather.cpp)
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER: fog made of the game's own cloud sprites (port/src/weather.cpp)
     kWeather,
+    kWeatherMode,
+    kFogStrength,
     // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): MOUSE AIM, the pointer's heading on foot with CLASSIC controls
     kMouseAim,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS: SCORCH MARKS, DEBRIS, BLAST CLOUD (port/src/blastextras.cpp)
@@ -109,8 +111,6 @@ enum Id
     kPedalCurve,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
     kPunch,
-    // reG2-3D: MOTION BLUR in the 3D view (Source/3D/pass3d.cpp: PostValues::mBlur)
-    kMotionBlur,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -198,8 +198,6 @@ bool AmbientOcclusion();
 bool FireEffects();
 // GUN EFFECTS: gun smoke after long bursts and spent casings (gun_fx.hpp).
 bool GunEffects();
-// reG2-3D: MOTION BLUR in the 3D view (REG2_3D_NOMOTIONBLUR / REG2_3D_MOTIONBLUR still win over it).
-bool MotionBlur();
 // BLOOD EFFECTS: blood on cars, bloody tyre tracks and footprints, bullet stains (blood_effects.hpp).
 bool BloodEffects();
 
@@ -263,9 +261,11 @@ s32 Footprints();
 s32 CameraDistance();
 bool SpeedDistance();
 bool LookAhead();
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER (weather.hpp): the whole weather simulation on or off (sun,
-// clouds, rain, thunderstorms, fog — all chosen and blended by the simulation itself).
+// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): WEATHER (weather.hpp): fog on or off, its mode (0 ALWAYS, 1 RANDOM,
+// 2 NIGHT) and FOG STRENGTH (0 LIGHT, 1 MEDIUM, 2 THICK).
 bool Weather();
+s32 WeatherMode();
+s32 FogStrength();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): EXPLOSION EXTRAS (blastextras.hpp): SCORCH MARKS on/off, the DEBRIS
 // amount (0 OFF, 1 FEW, 2 MANY) and the BLAST CLOUD style (0 OFF, 1 COLUMN, 2 MUSHROOM, 3 PLUME, 4 RANDOM).
 bool ScorchMarks();
