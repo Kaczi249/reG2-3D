@@ -1093,3 +1093,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 522: bumps implemented (user picked SDL3, zlib, xz, llvm-mingw, ANGLE, ENet + rebuild): versions.sh URLs/SHA-256
   and every script's archive names updated; ENet master commit 5aa1b68 applied over 1.3.18; deps-mingw64 and
   deps-android rebuilt; Linux build, ctest -L net 8/8, Windows cross build and Android APKs green.
+- 523: true spatial 3D sound in TPP (`miles3d.cpp` `sSpatial`/`port_Sound3DSpatial`, listener orientation `M(fwd)`/`M(up)`
+  fixing the swapped left/right, OpenAL inverse-distance falloff with the game's min/max distances, 2D requests
+  relative to the listener, source height; `sound_obj.cpp` keeps the emitting volume and sends z in TPP;
+  `frame3d.cpp` height over the listener's plane; top-down unchanged; harness + hidden run measured.

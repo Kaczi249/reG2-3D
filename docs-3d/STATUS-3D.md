@@ -18232,3 +18232,50 @@ dependency trees rebuilt in this session.
   ("First frontend frame presented", sound bank loaded).
 - **Not touched**: Android AGP 8.13.2 / Gradle 8.14.8 / NDK 29 (the 9.x migration, not chosen), web/emscripten
   deps (not rebuilt), AppImage runtime and the libraries already current at Turn 521.
+
+## Turn 523 — true spatial 3D sound in the third-person view; the top-down view keeps its old sound
+
+The user: "dla trybu tpp trzeba zaimplementować prawdziwy przestrzenny dzwięk 3D, w top-down ma działąc jak dotychczas."
+
+**What was wrong (turn 147's listener pose).** Turn 147 moved the OpenAL listener to the TPP camera, but the sound was
+not spatial: the volume stayed the game's 2D falloff measured from the character (`sound_obj::CalcVolume` copied into
+`mnEmittingVolume`, `AL_ROLLOFF_FACTOR = 0`, the provider's distances forced equal), so the camera's distance and
+height never attenuated a sound; the listener orientation was `at = −M(fwd)`, which is the *mirror* of the camera's
+right vector (game axes → OpenAL is a reflection: `M(a) × M(b) = −M(a × b)`, the camera basis has `fwd × up = −right`,
+so `M(fwd) × M(up) = M(right)` — the minus swapped left and right); the listener height was the absolute z (including
+the block's level, 2.0 on a street) instead of the height over the game listener's plane; the sources had no height
+(`SetChannel3DPosition(x, 0, -y)` in every mode); and a 2D request (`mbIs2D`, position (0,0,0)) sat at the character's
+point instead of at the listener.
+
+**Fix.**
+- `port/compat/src/miles3d.cpp`: `sSpatial` (atomic) is set by `Miles3D_SetListenerPose(active)` and exposed as
+  `port_Sound3DSpatial()`. With the camera as listener the listener orientation is `at = M(fwd) = (fx, fz, fy)`,
+  `up = M(up) = (ux, uz, uy)`; sources keep their emitter volume (`AL_GAIN = volume/127`) and OpenAL's
+  `AL_INVERSE_DISTANCE_CLAMPED` does the 3D falloff (`AL_REFERENCE_DISTANCE = min`, `AL_MAX_DISTANCE = max`,
+  `AL_ROLLOFF_FACTOR = 1`), the game's original distances (minimum a quarter of the maximum; `cSampleManager` passes
+  the maximum for both, so the provider derives it). Requests at the origin become `AL_SOURCE_RELATIVE` so 2D sounds
+  stay centred on the listener. Mode changes re-apply gain/rolloff to every playing source. The top-down placement
+  (`active` false) is untouched: listener at the origin facing map north, `AL_ROLLOFF_FACTOR = 0`, gain =
+  the game's own 2D volume, the same panning as before.
+- `Source/sound_obj.cpp`: `AddSampleToRequestedQueue` copies `mnVolume` into `mnEmittingVolume` only when the listener
+  is not the camera (or for 2D samples): the TPP path hands over the emitting volume. `ProcessActiveQueues` sends the
+  source's height (`position.mZ`, relative to the game listener's plane) in the TPP mode and 0 in top-down.
+- `Source/3D/frame3d.cpp`: `UpdateSoundListener` passes `height = camera.mEye.mZ − baseZ` (baseZ from
+  `pPed->get_cam_z()` / `pCar->GetXYZ`, the game's own listener z), so the listener's height is over the street level,
+  not its absolute coordinate; the `REG2_3D_SOUNDDBG=1` line adds `spatial %d`.
+- `port/src/net_hooks.hpp`: declaration of `port_Sound3DSpatial()`.
+
+**Measured.**
+- Standalone harness of `compat/src/miles3d.cpp` on OpenAL Soft 1.25.2 loopback (440 Hz mono sine, volume 127,
+  left/right mean |sample| ×1000): legacy x=+3 L 1265 / R 3950, x=−3 L 3914 / R 1396, y=+3 L 2651 / R 2593 —
+  unchanged; spatial, camera facing map +y (screen right = map −x): source x=−3 L 313 / R 5052, x=+3 L 4953 / R 420;
+  facing map −y: x=+3 L 467 / R 4178 (right), x=−3 L 4303 / R 462 (left); 2D origin L 3125 / R 3032 (centred).
+  Distance falloff (emitted 20, reference 5, max 20; sum L+R): 2.5 blocks 6175, 10.6 blocks 3162, 30.5 blocks
+  1354 (min/max = 0.25); legacy at 1.5 and 10 blocks 5237 / 5218 (no falloff, as before).
+- Hidden test run (private folder, bil, `REG2_3D_SOUNDDBG=1`, `REG2_3D_WEATHER=clear`, OpenGL):
+  `3D sound: OpenAL Soft with EAX reverb`, `[sound3d] listener at camera: rel 0.00 -0.78 (height 0.51),
+  fwd 0.00 1.00 -0.06, up 0.00 0.06 1.00, 3d sound 1, spatial 1`; 17 sound starts, 0 lost; `view tpp → 2d → tpp`
+  and quit clean; `sh tools/build3d.sh --target gta2` links.
+
+**State:** the 3D view's sound is a real OpenAL 3D listener/source setup with distance falloff and source height; the
+top-down view keeps its previous two-channel placement and 2D volume.

@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <algorithm>
+#include <atomic> // reG2-3D: sSpatial is read across the game and audio threads
 #include <mutex>
 #include <vector>
 
@@ -88,6 +89,11 @@ bool sLoaded;
 ALCdevice* sDevice;
 ALCcontext* sContext;
 bool sOpen; // the game's provider is open; the context outlives it, so reopening is instant
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's camera is the listener (Miles3D_SetListenerPose active): the game
+// hands over the emitter volume and the provider falls it off with the 3D distance from the listener itself. Off:
+// the top-down placement, where the game's own 2D volume (already fallen off with the distance from the character)
+// is only panned by the provider. Read by sound_obj's tick without the audio lock (port_Sound3DSpatial), so atomic.
+std::atomic<bool> sSpatial{false};
 bool sHaveEfx;
 ALuint sEffect;
 ALuint sSlot;
@@ -107,7 +113,6 @@ struct Sample3D
     U32 mPlaysLeft;    // loop counts above 1: plays still to start, counted on wraps
     ALint mLastOffset; // sample offset at the previous render, to see the wraps
     S32 mVolume;
-    float mPlaneDistance;
     float mMinDistance;
     float mMaxDistance;
 };
@@ -387,12 +392,25 @@ void CountLoops()
         s->mLastOffset = offset;
     }
 }
-// DirectSound3D's attenuation (inverse distance from the minimum, constant past the maximum) on the
-// distance in the plane, with the game's volume; OpenAL only places the sound.
+// reG2-3D (docs-3d/UPSTREAM-3D.md): the game's volume on the source. In the top-down placement the volume already
+// carries the 2D falloff from the character (sound_obj::CalcVolume), and the provider only places the sound, so it is
+// used as it is. With the TPP
+// camera as the listener the source gets the emitter volume and OpenAL falls it off with the inverse distance
+// between the reference and the maximum distance the game set (DirectSound3D's model: full up to the minimum,
+// 1/d beyond, constant past the maximum).
 void ApplyGain(Sample3D* s)
 {
-    const float d = SDL_clamp(s->mPlaneDistance, s->mMinDistance, s->mMaxDistance);
-    al.alSourcef(s->mSource, AL_GAIN, SDL_clamp(s->mVolume, 0, 127) / 127.0f * (s->mMinDistance / d));
+    al.alSourcef(s->mSource, AL_GAIN, SDL_clamp(s->mVolume, 0, 127) / 127.0f);
+    if (!sSpatial)
+    {
+        al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 0.0f);
+        return;
+    }
+    const float minDistance = s->mMinDistance > 0.0f ? s->mMinDistance : 1.0f;
+    const float maxDistance = s->mMaxDistance > minDistance ? s->mMaxDistance : minDistance;
+    al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 1.0f);
+    al.alSourcef(s->mSource, AL_REFERENCE_DISTANCE, minDistance);
+    al.alSourcef(s->mSource, AL_MAX_DISTANCE, maxDistance);
 }
 } // namespace
 
@@ -442,6 +460,7 @@ void Miles3D_SetListenerPose(bool active, float x, float y, float height, float 
                              float uy, float uz)
 {
     LOCK;
+    sSpatial = active; // reG2-3D (docs-3d/UPSTREAM-3D.md): the spatial listener
     if (!sContext)
     {
         return;
@@ -452,15 +471,30 @@ void Miles3D_SetListenerPose(bool active, float x, float y, float height, float 
         const float orient[6] = {0.0f, 0.0f, -1.0f, 0.0f, 1.0f, 0.0f};
         al.alListenerfv(AL_POSITION, pos);
         al.alListenerfv(AL_ORIENTATION, orient);
-        return;
     }
-    // The same axis map the sources go through (game x -> OpenAL x, height -> y, game y -> z) is a reflection, so a
-    // direction has to be mirrored with it: the listener's `at` is minus the mapped look direction and its up the
-    // mapped up, which keeps the camera's right on the listener's right instead of its left.
-    const float pos[3] = {x, height - kListenerHeight, y};
-    const float orient[6] = {-fx, -fz, -fy, ux, uz, uy};
-    al.alListenerfv(AL_POSITION, pos);
-    al.alListenerfv(AL_ORIENTATION, orient);
+    else
+    {
+        // reG2-3D (docs-3d/UPSTREAM-3D.md): the same axis map the sources go through (game x -> OpenAL x,
+        // height -> y, game y -> z) is a reflection of the left-handed map axes, so M(a) x M(b) = -M(a x b). The
+        // camera basis has fwd x up = -right (see
+        // BuildCameraBasis), hence M(fwd) x M(up) = M(right): the listener's `at` is the mapped look direction and
+        // its up the mapped up, and OpenAL's right (at x up) is the camera's right on the screen.
+        const float pos[3] = {x, height - kListenerHeight, y};
+        const float orient[6] = {fx, fz, fy, ux, uz, uy};
+        al.alListenerfv(AL_POSITION, pos);
+        al.alListenerfv(AL_ORIENTATION, orient);
+    }
+    // The volumes come from sound_obj in two different shapes (port_Sound3DSpatial), and the distance model
+    // changes with the placement: bring every playing source over at once.
+    for (Sample3D* s : Samples())
+    {
+        ApplyGain(s);
+    }
+}
+
+bool port_Sound3DSpatial() // reG2-3D (docs-3d/UPSTREAM-3D.md)
+{
+    return sSpatial.load(std::memory_order_relaxed);
 }
 
 DXDEC S32 AILCALL AIL_enumerate_3D_providers(HPROENUM FAR* next, HPROVIDER FAR* dest, C8 FAR* FAR* name)
@@ -535,6 +569,7 @@ DXDEC H3DSAMPLE AILCALL AIL_allocate_3D_sample_handle(HPROVIDER)
     s->mVolume = 127;
     s->mMinDistance = 1.0f;
     s->mMaxDistance = 1.0f;
+    al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_FALSE); // reG2-3D: 2D requests become relative in the TPP view
     al.alSourcef(s->mSource, AL_ROLLOFF_FACTOR, 0.0f);
     if (sHaveEfx)
     {
@@ -662,8 +697,18 @@ DXDEC void AILCALL AIL_set_3D_position(H3DPOBJECT obj, F32 X, F32 Y, F32 Z)
 {
     LOCK;
     Sample3D* s = S3(reinterpret_cast<H3DSAMPLE>(obj));
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the 2D requests (sound_obj's mbIs2D: pickups, the car shop...) pass the
+    // origin and mean "no place": with the camera as the listener they stay centred on it instead of sitting back at
+    // the game's own listener point.
+    if (sSpatial && X == 0.0f && Y == 0.0f && Z == 0.0f)
+    {
+        al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_TRUE);
+        al.alSource3f(s->mSource, AL_POSITION, 0.0f, 0.0f, 0.0f);
+        ApplyGain(s);
+        return;
+    }
+    al.alSourcei(s->mSource, AL_SOURCE_RELATIVE, AL_FALSE);
     al.alSource3f(s->mSource, AL_POSITION, X, Y - kListenerHeight, -Z);
-    s->mPlaneDistance = sqrtf(X * X + Z * Z);
     ApplyGain(s);
 }
 
@@ -672,12 +717,23 @@ AIL_set_3D_sample_float_distances(H3DSAMPLE h, F32 max_front_dist, F32 min_front
 {
     LOCK;
     Sample3D* s = S3(h);
-    s->mMinDistance = min_front_dist > 0.0f ? min_front_dist : 1.0f;
-    s->mMaxDistance = max_front_dist > s->mMinDistance ? max_front_dist : s->mMinDistance;
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the port's cSampleManager hands over the maximum distance for both (the
+    // game's own volume already falls off in the top-down placement); the game's original minimum is a quarter of it
+    // (SetChannel3DDistances passes
+    // mMaxDistance >> 2). The 3D listener uses both for the inverse distance falloff.
+    const float maxDist = max_front_dist > 0.0f ? max_front_dist : 1.0f;
+    const float minDist = min_front_dist > 0.0f && min_front_dist < maxDist ? min_front_dist : maxDist * 0.25f;
+    s->mMinDistance = minDist;
+    s->mMaxDistance = maxDist;
     ApplyGain(s);
 }
 
 #else
+
+bool port_Sound3DSpatial() // reG2-3D (docs-3d/UPSTREAM-3D.md)
+{
+    return false;
+}
 
 bool Miles3D_Render(float*, int)
 {

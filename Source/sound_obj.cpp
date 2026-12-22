@@ -4237,8 +4237,9 @@ void sound_obj::AddSampleToRequestedQueue()
     // Port: 3D sound plays the 2D path's volume, which falls with distance, and only adds the direction: the
     // original's emitting volume is full up to a quarter of the maximum distance, 32 blocks for a train (issue #111)
     // reG2-3D: 2D samples in the 3D provider read mnEmittingVolume too, so sync it for them as well (a 2D request
-    // that only set mnVolume was silent in TPP).
-    if (mB3dSound && !msQueueSample.mpReleaseSource)
+    // that only set mnVolume was silent in TPP). The third-person view's listener is the camera and the provider
+    // (port_Sound3DSpatial) falls the emitter volume off with the true 3D distance instead, so it keeps its own.
+    if (mB3dSound && !msQueueSample.mpReleaseSource && (msQueueSample.mbIs2D || !port_Sound3DSpatial()))
     {
         msQueueSample.mnEmittingVolume = msQueueSample.mnVolume;
     }
@@ -4530,8 +4531,15 @@ void sound_obj::ProcessActiveQueues()
                 FromFix16(position.mX, &x);
                 FromFix16(position.mY, &y);
                 FromFix16(position.mZ, &z);
-                // The original passes 0 for y and -y for z (z is computed but unused)
-                gSampManager.SetChannel3DPosition(j, x, 0.0f, -y);
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): the original passes 0 for y and -y for z (z is computed but
+                // unused); with the third-person view's 3D listener (port_Sound3DSpatial) the source keeps its height,
+                // the top-down placement the plane.
+#if defined(GTA2_PORT)
+                const f32 height = port_Sound3DSpatial() ? z : 0.0f;
+#else
+                const f32 height = 0.0f;
+#endif
+                gSampManager.SetChannel3DPosition(j, x, height, -y);
                 gSampManager.SetChannel3DDistances(j,
                                                    static_cast<f32>(static_cast<u32>(sample.mMaxDistance)),
                                                    static_cast<f32>(static_cast<u32>(sample.mMaxDistance) >> 2));
@@ -4664,7 +4672,14 @@ void sound_obj::ProcessActiveQueues()
                     FromFix16(position.mZ, &z);
                 }
 
-                gSampManager.SetChannel3DPosition(j, x, 0.0f, -y);
+                // reG2-3D (docs-3d/UPSTREAM-3D.md): with the TPP camera as the listener the source keeps its height
+                // above the game's listener plane; the top-down placement stays in that plane (0).
+#if defined(GTA2_PORT)
+                const f32 height = port_Sound3DSpatial() ? z : 0.0f;
+#else
+                const f32 height = 0.0f;
+#endif
+                gSampManager.SetChannel3DPosition(j, x, height, -y);
                 gSampManager.SetChannel3DDistances(j,
                                                    static_cast<f32>(static_cast<u32>(active.mMaxDistance)),
                                                    static_cast<f32>(static_cast<u32>(active.mMaxDistance) >> 2));

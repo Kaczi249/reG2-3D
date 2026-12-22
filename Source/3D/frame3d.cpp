@@ -86,6 +86,7 @@ FILE* port_3dLogFile();
 // included so the compat header's own typedefs stay out of this translation unit's way.
 void Miles3D_SetListenerPose(bool active, float x, float y, float height, float fx, float fy, float fz, float ux,
                              float uy, float uz);
+bool port_Sound3DSpatial();
 
 namespace PortFrame3D
 {
@@ -7058,14 +7059,19 @@ void UpdateSoundListener(const PortPass3D::Camera& camera, Ped* pPed)
     }
     float baseX = ToF(pPed->get_cam_x());
     float baseY = ToF(pPed->get_cam_y());
+    float baseZ = ToF(pPed->get_cam_z());
     if (Car* pCar = pPed->get_car())
     {
         Fix16 x = 0, y = 0, z = 0;
         pCar->GetXYZ(&x, &y, &z);
         baseX = ToF(x);
         baseY = ToF(y);
+        baseZ = ToF(z);
     }
-    Miles3D_SetListenerPose(true, camera.mEye.mX - baseX, camera.mEye.mY - baseY, camera.mEye.mZ, camera.mFwd.mX,
+    // The sounds are handed over in the plane of that point (sound_obj's listener), so the camera's height above
+    // it is the difference (the street is not at z = 0: the blocks sit at their own levels).
+    const float height = camera.mEye.mZ - baseZ;
+    Miles3D_SetListenerPose(true, camera.mEye.mX - baseX, camera.mEye.mY - baseY, height, camera.mFwd.mX,
                             camera.mFwd.mY, camera.mFwd.mZ, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ);
     if (getenv("REG2_3D_SOUNDDBG"))
     {
@@ -7075,9 +7081,10 @@ void UpdateSoundListener(const PortPass3D::Camera& camera, Ped* pPed)
         if ((sFrame++ % 60) == 0)
         {
             LogLine("[sound3d] listener at camera: rel %.2f %.2f (height %.2f), fwd %.2f %.2f %.2f, up %.2f %.2f %.2f, "
-                    "3d sound %d\n",
-                    camera.mEye.mX - baseX, camera.mEye.mY - baseY, camera.mEye.mZ, camera.mFwd.mX, camera.mFwd.mY,
-                    camera.mFwd.mZ, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ, gRoot_sound.Get3DSound() ? 1 : 0);
+                    "3d sound %d, spatial %d\n",
+                    camera.mEye.mX - baseX, camera.mEye.mY - baseY, height, camera.mFwd.mX, camera.mFwd.mY,
+                    camera.mFwd.mZ, camera.mUp.mX, camera.mUp.mY, camera.mUp.mZ, gRoot_sound.Get3DSound() ? 1 : 0,
+                    port_Sound3DSpatial() ? 1 : 0);
         }
     }
 }

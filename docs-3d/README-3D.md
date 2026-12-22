@@ -3694,7 +3694,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_PLAYERBEARD=<0..3>` | player's beard (default 0 = shaved; pedestrians: 5/8 without beard, the rest moustache/goatee/beard) |
 | `REG2_3D_PLAYERFACE=<0..2>` | player's face shape (0 base, 1 square jaw, 2 long narrow; pedestrians pick from three) |
 | `REG2_3D_PEDMUTE=<0..1>` | ped colour saturation: by default per slot (0,42-0,90), `1` = sprite palette unchanged, `0` = greyscale |
-| `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height, fwd, up) and the state of the 3D sound option |
+| `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height above the listener's plane, fwd, up), the state of the 3D sound option and whether the spatial listener is active (`spatial`) |
 | `REG2_3D_PEDSCALEDBG=1` | `[pedscale]` log: reference height of each sprite type and heights of frames 0..39 (where the ped scale comes from) |
 | `REG2_3D_TILESHOT=<tile,...>` | dump of tile art to PPM (`tile_NNN.ppm` in the data directory) — "why does this tile look like that" from an image, not from a screenshot |
 | `REG2_3D_HUDSTYLE=<0\|1>` | measurement override of HUD STYLE: `1` (or `new`) the GTA San Andreas style HUD, `0` the classic one |
@@ -3960,22 +3960,29 @@ covered the screen/character; `models3d_draw.cpp` skips in the colour pass billb
 * `REG2_3D_TESTWRECK=1` — with `REG2_3D_TESTMODEL=<car>`: the wreck pose (`Car::IsMaxDamage()`), the body sitting
   down on its springs.
 
-### 3D sound under the TPP camera (turn 147)
+### 3D sound under the TPP camera (turn 147; true spatial 3D in turn 523)
 
 The game feeds 3D sounds **relative to its listener** (the character, `sound_obj::mListenerX/Y/Z`), and top-down looks down:
-a fixed listener at the character's point, facing "map north", pans them as seen on the top-down screen. The TPP camera
-however stands behind the character and rotates with it, so in 3D mode the listener in OpenAL is **the camera**:
-`Miles3D_SetListenerPose(active, x, y, height, fwd, up)` (`port/compat/src/miles3d.cpp`) — `x`, `y` are the camera minus
-the game listener in the map plane, `height` above the street, `fwd`/`up` the look direction in game axes. `at = −M(fwd)`,
-`up = M(up)`, because the game-axis→OpenAL map (x→x, height→y, y→z) is a reflection — without the minus left and right are swapped.
-Volume stays from the 2D distance from the character (`mPlaneDistance`, `AL_ROLLOFF_FACTOR=0`). `frame3d.cpp` calls it after
-`BuildCamera` (from `pPed->get_car()`/`get_cam_x/y()` like `InterrogateAudioEntities`), and in `TopDownLighting` it zeroes
-the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode enables the game's 3D sound option
-**once**, when the TPP view first appears, and leaves it enabled — `Set3DSound` calls `Terminate`/
+a fixed listener at the character's point, facing "map north", pans them as seen on the top-down screen — that placement
+and its 2D volume falloff are unchanged. The TPP camera however stands behind the character and rotates with it, so in 3D
+mode the listener in OpenAL is **the camera**: `Miles3D_SetListenerPose(active, x, y, height, fwd, up)`
+(`port/compat/src/miles3d.cpp`) — `x`, `y` are the camera minus the game listener in the map plane, `height` the camera's
+height above the game listener's plane (not the absolute z: streets sit at their block level), `fwd`/`up` the look
+direction in game axes. Turn 523: `at = M(fwd) = (fx, fz, fy)`, `up = M(up) = (ux, uz, uy)` (the earlier `at = −M(fwd)` was
+the mirror of the camera's right vector, so left and right were swapped); with `sSpatial` set the provider does a real 3D
+mix — the game hands over the **emitting** volume (`sound_obj::AddSampleToRequestedQueue` skips the `mnVolume` copy in this
+mode) and the source's height (`position.mZ`), and OpenAL applies the inverse-distance falloff from the listener with the
+game's distances (`reference = max/4`, `max = mMaxDistance`, `rolloff = 1`); requests at the origin (the game's 2D sounds,
+`mbIs2D`) are `AL_SOURCE_RELATIVE` and stay centred on the listener. Switching the view re-applies the gain/distance model
+on every playing source through `port_Sound3DSpatial()`. `frame3d.cpp` calls it after `BuildCamera` (from
+`pPed->get_car()`/`get_cam_x/y()` and `get_cam_z`/`GetXYZ` like `InterrogateAudioEntities`), and in `TopDownLighting` it
+zeroes the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode enables the game's 3D sound
+option **once**, when the TPP view first appears, and leaves it enabled — `Set3DSound` calls `Terminate`/
 `Reset3DSamples` and cuts all playing voices, which was the cause of disappearing sounds when toggling `V`.
 `miles3d.cpp` additionally, at every sample start, always replays the buffer and loop (`SetLoopState`) instead of relying
-on the source state, and `sound_obj.cpp` synchronises `mnEmittingVolume` with `mnVolume` also for 2D samples in the provider
-3D (previously silent sound if the 2D request did not set `mnEmittingVolume`). `REG2_3D_SOUNDDBG=1` logs the pose.
+on the source state, and `sound_obj.cpp` still synchronises `mnEmittingVolume` with `mnVolume` for 2D samples in the
+provider 3D (previously silent sound if the 2D request did not set `mnEmittingVolume`). `REG2_3D_SOUNDDBG=1` logs the
+pose and `spatial`.
 
 ### Car models — generator rebuild (turn 186)
 
