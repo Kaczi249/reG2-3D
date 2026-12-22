@@ -847,7 +847,14 @@ nearest-point test dropped whole blocks at the edge of the 32-cell box), and `Sh
 floats read back per shot. Measured on Windows at 2560×1440: the uploaded map is bit-identical to the GL path's
 (`REG2_3D_TDSHADOWDUMP` vs `REG2_3D_SHADOWSHOT`: mean 0.00, max 0), `vkpost`/`glpost` 0.51/255. Cost: one shadow-only
 shot per frame while the casters move, ~35–60 ms here (build 26–35 ms — the same build step the TPP colour shot
-reports; GPU+readback ~10 ms, upload 0.24 ms) → 2D view 15 fps vs 59 fps on the GL pass. Not converted: the td sprite
+reports; GPU+readback ~10 ms, upload 0.24 ms) → 2D view 15 fps vs 59 fps on the GL pass.
+
+**Turn 514 — that upload never landed on GLES.** The depth-float upload (`glTexSubImage2D` with
+`GL_DEPTH_COMPONENT`/`GL_FLOAT`) is invalid in GLES (`GL_INVALID_OPERATION`, 0x502), which is the context the game
+runs in on Linux and Android, so the classic 2D view had **no sun shadow** on the Vulkan renderer while this path
+rendered the map every frame. `VulkanShadowMaps` now converts both maps (the sun's and the lamp atlas) to normalised
+`GL_UNSIGNED_INT`. `REG2_3D_TDSHADOWDBG=1` logs the upload's error and identifier (`[render3d] tdex: map 873
+1024x1024 err 0x0`), and the 2D frame with the Vulkan maps now matches the GL-map one (pixel diff mean 0.23). Not converted: the td sprite
 cards (`PortTdSprites::DrawShadow`) — the Vulkan sprite pipeline draws camera-facing billboards, a card is an upright
 quad with its own corners.
 

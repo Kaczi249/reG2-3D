@@ -3221,10 +3221,13 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
         {
             fprintf(stderr,
                     "[lightdbg] sun dir %.3f %.3f %.3f colour %.3f %.3f %.3f ambient %.3f %.3f %.3f shadeLo %.3f "
-                    "sky %.3f %.3f %.3f weather sun %.2f ambient %.2f fog %.4f\n",
+                    "sky %.3f %.3f %.3f weather sun %.2f ambient %.2f fog %.4f | box centre %.1f %.1f %.1f extent "
+                    "%.0f texel %.6f map %u modern %.0f\n",
                     sun.mToSun.mX, sun.mToSun.mY, sun.mToSun.mZ, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ,
                     sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ, sun.mShadeLo, sun.mSky.mX, sun.mSky.mY,
-                    sun.mSky.mZ, sCurrent.mSunScale, sCurrent.mAmbientScale, sCurrent.mFogDensity);
+                    sun.mSky.mZ, sCurrent.mSunScale, sCurrent.mAmbientScale, sCurrent.mFogDensity,
+                    v.mLightCentre.mX, v.mLightCentre.mY, v.mLightCentre.mZ, v.mLightExtent, v.mShadowTexel,
+                    ShadowTexture(), v.mModern);
         }
     }
     gl.glUniform3f(uniforms.mEye, camera.mEye.mX, camera.mEye.mY, camera.mEye.mZ);
@@ -3414,20 +3417,64 @@ bool VulkanShadowMaps(int mask)
     const int farSize = ShadowSize();
     if (!farDepth.empty() && farDepth.size() == static_cast<size_t>(farSize) * static_cast<size_t>(farSize))
     {
-        // The GL depth texture is what the 2D shader samples; the floats go in as they came (row 0 is GL's v = 0).
+        // The GL depth texture is what the 2D shader samples; the floats go in as they came (row 0 is GL's v = 0),
+        // as normalised integers: a GLES context refuses a depth texture upload typed GL_FLOAT (GL_INVALID_OPERATION,
+        // and the map stayed whatever the texture held — the 2D view lost the sun's shadow while this path rendered
+        // it every frame), while GL_UNSIGNED_INT is legal on both.
         gl.glBindTexture(GL_TEXTURE_2D, sShadowTex);
         gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, farSize, farSize, GL_DEPTH_COMPONENT, GL_FLOAT, &farDepth[0]);
+        const bool tdexDbg = getenv("REG2_3D_TDSHADOWDBG") != nullptr;
+        if (tdexDbg)
+        {
+            // The read below reports the upload's own error, not one left pending by an earlier call.
+            while (gl.glGetError() != 0)
+            {
+            }
+        }
+        std::vector<unsigned int> bits(farDepth.size());
+        for (size_t i = 0; i < farDepth.size(); i++)
+        {
+            const float d = farDepth[i] < 0.0f ? 0.0f : (farDepth[i] > 1.0f ? 1.0f : farDepth[i]);
+            bits[i] = static_cast<unsigned int>(d * 4294967295.0);
+        }
+        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, farSize, farSize, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT, &bits[0]);
         uploaded = true;
-        // REG2_3D_TDSHADOWDUMP=<pgm>: the map as the 2D shader will sample it (the same dump REG2_3D_SHADOWSHOT writes
-        // on the GL path, so the two can be compared texel for texel).
+        if (tdexDbg)
+        {
+            static int sCheck;
+            if (sCheck++ < 3)
+            {
+                fprintf(stderr, "[render3d] tdex: map %u %dx%d err 0x%x sent[0]=%.4f sent[mid]=%.4f\n", sShadowTex,
+                        farSize, farSize, (unsigned int)gl.glGetError(), farDepth[0], farDepth[farDepth.size() / 2]);
+            }
+        }
+        // REG2_3D_TDSHADOWDUMP=<pgm>: the map as the 2D shader will sample it, written from the very floats that go
+        // into the GL texture (a depth attachment cannot be read back on a core context: GL_INVALID_OPERATION, which
+        // is why REG2_3D_SHADOWSHOT's WriteDepthMap fails there). The rows go out top-to-bottom as the shader's v
+        // counts them (row 0 is v = 0), so the dump can be compared with the frame.
         if (const char* pDump = getenv("REG2_3D_TDSHADOWDUMP"))
         {
             static bool sDumped;
             if (!sDumped)
             {
                 sDumped = true;
-                WriteDepthMap(gl, sShadowFbo, farSize, pDump, true);
+                if (FILE* pFile = fopen(pDump, "wb"))
+                {
+                    fprintf(pFile, "P5\n%d %d\n255\n", farSize, farSize);
+                    std::vector<unsigned char> row(static_cast<size_t>(farSize));
+                    for (int y = 0; y < farSize; y++)
+                    {
+                        for (int x = 0; x < farSize; x++)
+                        {
+                            const float d = farDepth[static_cast<size_t>(y) * farSize + x];
+                            const float clamped = d < 0.0f ? 0.0f : (d > 1.0f ? 1.0f : d);
+                            row[static_cast<size_t>(x)] = static_cast<unsigned char>((1.0f - clamped) * 255.0f);
+                        }
+                        fwrite(&row[0], 1, row.size(), pFile);
+                    }
+                    fclose(pFile);
+                    fprintf(stderr, "[render3d] top-down shadow map written to %s\n", pDump);
+                }
             }
         }
     }
@@ -3437,8 +3484,16 @@ bool VulkanShadowMaps(int mask)
     {
         gl.glBindTexture(GL_TEXTURE_2D, sLampShadowTex);
         gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, atlasSize, atlasSize, GL_DEPTH_COMPONENT, GL_FLOAT,
-                           &lampDepth[0]);
+        // Normalised integers for the same reason as the sun's map above: GLES refuses a depth upload typed
+        // GL_FLOAT (the lamps' shadows were missing in the classic view for that reason too).
+        std::vector<unsigned int> lampBits(lampDepth.size());
+        for (size_t i = 0; i < lampDepth.size(); i++)
+        {
+            const float d = lampDepth[i] < 0.0f ? 0.0f : (lampDepth[i] > 1.0f ? 1.0f : lampDepth[i]);
+            lampBits[i] = static_cast<unsigned int>(d * 4294967295.0);
+        }
+        gl.glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, atlasSize, atlasSize, GL_DEPTH_COMPONENT, GL_UNSIGNED_INT,
+                           &lampBits[0]);
         uploaded = true;
     }
     gl.glBindTexture(GL_TEXTURE_2D, 0);

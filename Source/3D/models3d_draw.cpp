@@ -4626,7 +4626,7 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     const int scaleUsed = scale < 1 ? 1 : scale;
     const bool upscaled = scaleUsed > 1;
     std::vector<unsigned int> scaled;
-    const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId, bool paintBlur) {
+    const auto upload = [&](const std::vector<unsigned int>& src, int w, int h, GLuint* pId) {
         if (src.empty() || w <= 0 || h <= 0)
         {
             return;
@@ -4637,11 +4637,6 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
         if (upscaled)
         {
             UpscaleLanczos(&src[0], w, h, scaleUsed, &scaled);
-            if (paintBlur)
-            {
-                BlurPaintTexture(scaled, w * scaleUsed, h * scaleUsed,
-                                 PaintBlurSigma() * static_cast<float>(scaleUsed));
-            }
             pPixels = &scaled[0];
             uploadW = w * scaleUsed;
             uploadH = h * scaleUsed;
@@ -4657,7 +4652,11 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
                                       upscaled ? PortVkModels::kSpriteMips : PortVkModels::kNearest);
 #endif
     };
-    upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId, true);
+    // The sprite's own texture stays the art, only Lanczos-magnified: the billboard pass, the top-down view, the
+    // 2D <-> 3D dissolve, the flame stream and the depth pass's sprite cards all show this picture, and the lacquer
+    // blur (BlurPaintTexture) belongs to the 3D models' paint, where the car sheet carries it (UploadCarSheet) —
+    // blurring the sprite itself dulled and greyed every billboard against the classic 2D frame.
+    upload(pEntry->mSource, pEntry->mSourceW, pEntry->mSourceH, &pEntry->mId);
     // The sheet replaces only the car's plan, rim, end and class maps: the sprite's own texture (mId) is what the
     // billboard pass, the flame stream and the depth pass's sprite cards sample, so it is still uploaded here.
     if (CarSheetOn())
@@ -4667,11 +4666,11 @@ static void UploadSpriteTextures(const GLFuncs& gl, SpriteTex* pEntry, int scale
     }
     if (!pEntry->mRimSource.empty() && pEntry->mRimW > 0)
     {
-        upload(pEntry->mRimSource, pEntry->mRimW, pEntry->mSourceH, &pEntry->mRimId, false);
+        upload(pEntry->mRimSource, pEntry->mRimW, pEntry->mSourceH, &pEntry->mRimId);
     }
     if (!pEntry->mEndSource.empty() && pEntry->mEndH > 0)
     {
-        upload(pEntry->mEndSource, pEntry->mSourceW, pEntry->mEndH, &pEntry->mEndId, false);
+        upload(pEntry->mEndSource, pEntry->mSourceW, pEntry->mEndH, &pEntry->mEndId);
     }
     if (!pEntry->mClassSource.empty())
     {

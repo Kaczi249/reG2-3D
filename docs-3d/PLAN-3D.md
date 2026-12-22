@@ -1084,3 +1084,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   view direction (`BuildCamera` re-aims at focus + view yaw × lead, `sChasing && !sApiCamera`), the eye, the wall
   clearance and the orbit stay on the car centre (`sFocus` = sprite position; `sChaseHeading` removed); measured
   focus = car position every frame, boom 2.034 behind, camera pitch −0.120 → −0.093 at speed, yaw unchanged.
+- 514: top-down sprite colours — the billboard texture no longer takes the lacquer blur (`UploadSpriteTextures`
+  `upload` lambda lost its `paintBlur`; `UploadCarSheet` keeps it): parked-car crop chroma 19.3 → 22.5 (classic 2D
+  reference 19.5), top-down 3D frame 17.76 vs classic 2D 17.61. And the classic 2D view's sun shadow on the Vulkan
+  renderer: `VulkanShadowMaps` uploaded depth as `GL_FLOAT` (GLES → 0x502, the map never landed), now normalised
+  `GL_UNSIGNED_INT` for the sun map and the lamp atlas — the Vulkan-map 2D frame matches the GL-map frame (diff mean
+  0.23); `REG2_3D_TDSHADOWDUMP` writes from the floats, `REG2_3D_LIGHTDBG` prints the shadow box/texel/map name.

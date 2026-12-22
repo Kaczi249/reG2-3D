@@ -18100,3 +18100,53 @@ The user: "popraw kamere pojazdu tpp, kamera powinna się obracać względem cen
   in a driving car with the aimed camera, and A/B LOOK AHEAD off/on.
 - **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 513,
   `port/src/cameraextras.hpp` header comment.
+
+## Turn 514 — top-down sprite colours (the billboard texture keeps the art) and the classic 2D view's sun shadow on Vulkan
+
+The user: sprites in the top-down view have the wrong colours, some cars are washed out.
+
+- **What was wrong.** `UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) built every sprite's *billboard* texture
+  as `UpscaleLanczos` × 4 **and then `BlurPaintTexture`** (σ 0.55 source texels × scale, `REG2_3D_CARBLUR`) — the
+  lacquer blur written for the 3D car models' paint (turn 260), which the car sheet (`UploadCarSheet`) carries on its
+  own. The billboard pass, the top-down 3D view's billboards (turns 355/486), the 2D ↔ 3D dissolve and every
+  stand-in sprite sample that texture (`mId`), so the wash-out was the blur mixing each sprite's dark outline and
+  shading into its body — the art's own pixels were right (turn 490: rendered (88,120,158) against the atlas
+  (94,118,150)).
+- **Measured** (hidden Vulkan 3D top-down, `REG2_3D_HOUR=12`, clear weather, 2560×1440, the game's own top-down
+  camera at the start position — `tp` makes the 2D camera drift, so the shots had no `tp`; crop of the parked car at
+  (290..345, 112..165) preview px):
+
+  | billboard | mean RGB | chroma | max chroma | gradient |
+  |---|---|---|---|---|
+  | default (blurred) | 50.3 49.2 45.1 | 19.3 | 100 | 1.73 |
+  | `REG2_3D_CARBLUR=0` | 57.8 52.4 45.4 | 22.5 | 129 | 2.09 |
+  | `REG2_3D_SPRITEUPSCALE=1` | 50.6 49.3 44.9 | 20.0 | 119 | 1.97 |
+  | classic 2D, GL renderer (`REG2_3D_TD2D=1 REG2_3D_VULKAN=0`) | 53.0 47.9 41.0 | 19.5 | 108 | 1.67 |
+
+  The earlier A/B at the `topdown on 18` audit camera saw nothing (the sprite is minified there, the mips hide the
+  blur); the game's own top-down distance magnifies it 2–3×, which is where the user saw it.
+- **Fix 1 — the sprite's own texture stays the art.** `UploadSpriteTextures`: the `upload` lambda lost its
+  `paintBlur` parameter and `BlurPaintTexture` is no longer called for `mId`, the rim band or the end band — the
+  Lanczos upscale is all that is left there; `UploadCarSheet` keeps the blur for the 3D models' paint. Top-down 3D
+  frame after the fix: mean 55.1, mean chroma 17.76, pixels with chroma > 100: 9315 (before 55.1 / 17.72 / 8384);
+  classic 2D on the GL renderer 54.2 / 17.61 / 8652.
+- **Fix 2 — the classic 2D view lost the sun's shadow on the Vulkan renderer** (found comparing the same frames:
+  `REG2_3D_TD2D=1` with RENDERER = VULKAN had no shadow at all — courtyard 90.0 against 53.9 with `REG2_3D_TDGL=1`
+  and 53.9 on the GL renderer). Cause: `PortPass3D::VulkanShadowMaps` uploaded the read-back depth floats into the GL
+  depth textures as `GL_DEPTH_COMPONENT`/`GL_FLOAT`, which a **GLES** context refuses with `GL_INVALID_OPERATION`
+  (0x502; now logged by `REG2_3D_TDSHADOWDBG` as `[render3d] tdex: map 873 1024x1024 err 0x502`), so the 2D shader
+  sampled a texture that never received the map while the backend rendered it every frame (the log's `top-down
+  shadow maps: 120 shots, avg shot 21.8 ms, avg upload 0.18 ms`). Both uploads (sun map and lamp atlas) now convert
+  to normalised `GL_UNSIGNED_INT` (`d * 4294967295.0`), legal on GL and GLES: `err 0x0`, and the classic 2D frame
+  with Vulkan maps matches the GL-map frame — mean 53.8 vs 54.0, courtyard 77.1 vs 77.1, pixel diff mean 0.23 (1 %
+  of pixels over 8: the moving traffic and peds); GL renderer 54.2 / 76.8.
+- **Debug switches.** `REG2_3D_TDSHADOWDUMP=<pgm>` now writes the map from the very floats that are uploaded (the
+  old path read the depth attachment back, which a core context refuses — the same 0x502), and `REG2_3D_LIGHTDBG=1`
+  prints the sun box centre and extent, the shadow texel size, the shadow texture name and `uModern` (this is how
+  "no shadow in the 2D view" was traced: texel 0.000977 = a 1024 map, texture 873, modern 1, and an all-zero map
+  changed nothing).
+- **Noted, not fixed**: `REG2_3D_SHADOWSHOT`, `REG2_3D_NEARSHADOWSHOT` and `REG2_3D_LAMPSHADOWSHOT` still go through
+  `WriteDepthMap` (a depth-attachment `glReadPixels`) and fail with 0x502 on the core context; the
+  `REG2_3D_TDSHADOWDUMP` path shows the way.
+- **Docs**: README-3D (the sprite-upscale paragraph rewritten, the turn 343 Vulkan top-down paragraph, the
+  `REG2_3D_CARBLUR` and `REG2_3D_LIGHTDBG` switch rows), VULKAN-3D (turn 514 note), PLAN-3D bullet 514.

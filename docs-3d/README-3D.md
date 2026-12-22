@@ -680,13 +680,17 @@ Rendering (`models3d_draw.cpp`):
   `PlanUv`/`uPlanRect`/`uPlanTexel` stay in original art units. `REG2_3D_CARTEXSCALE=<1..8>` forces a fixed scale,
   `REG2_3D_SPRITEUPSCALE=<1..4>` disables on-the-fly selection (A/B), `REG2_3D_CARTEXDBG=1` logs changes.
 
-**Billboards sample that same upscaled and paint-blurred texture (turn 495 note).** `UploadSpriteTextures`
-(`Source/3D/models3d_draw.cpp`) builds a sprite's billboard texture as `UpscaleLanczos` × `SpriteUpscale()` (default
-4×) **followed by `BlurPaintTexture`** (Gaussian, `PaintBlurSigma()` = 0.55 source texels × scale,
-`REG2_3D_CARBLUR`), the lacquer blur meant for the 3D car models' paint. The 2D ↔ 3D dissolve, the top-down view's
-billboards (turn 355/486) and every stand-in sprite sample that blurred copy, while the classic 2D frame
-(`REG2_3D_TD2D=1`) samples the game's own sprite texture untouched — the first suspect for the reported "washed out"
-cars in the top-down 3D frame (A/B: `REG2_3D_CARBLUR=0`, `REG2_3D_SPRITEUPSCALE=1`).
+**Billboards sample that upscaled texture as the art drew it — no paint blur (turn 514).**
+`UploadSpriteTextures` (`Source/3D/models3d_draw.cpp`) builds a sprite's billboard texture as `UpscaleLanczos` ×
+`SpriteUpscale()` (default 4×) only: the 2D ↔ 3D dissolve, the top-down view's billboards (turn 355/486), the depth
+pass's sprite cards and every stand-in sprite sample that copy (`mId`), and they must look like the classic 2D frame's
+sprite, which samples the game's own texture untouched. Until turn 514 the upload also ran `BlurPaintTexture`
+(Gaussian, `PaintBlurSigma()` = 0.55 source texels × scale, `REG2_3D_CARBLUR`) — the lacquer blur written for the 3D
+car models' paint (turn 260), which mixes a sprite's dark outline into its body and so greyed and dulled every
+billboard: measured on the parked car in the top-down 3D view (2560×1440, hour 12), mean chroma 19.3 with the blur
+against 22.5 without and 19.5 in the classic 2D frame, the crop's bright orange roof lamp 100 → 129 → 108. The blur
+now lives only on the car sheet (`UploadCarSheet`), the texture the 3D models' paint samples (`REG2_3D_CARBLUR` sets
+its sigma; the old billboard A/B `REG2_3D_CARBLUR=0` no longer changes the billboard).
 
 - **instance culling in the colour pass (turn 171)**: `GpuModel` holds the model's bounding sphere (in level
   local axes); an instance whose sphere is behind the eye or outside the camera frustum, or which falls out of
@@ -1887,7 +1891,12 @@ by day too; `REG2_3D_TDNOSPRITES=1` disables casting sprites for comparison.
 Vulkan path is on; `REG2_3D_TDGL=1` brings the GL depth passes back) runs `VulkanShadowMaps(1)` for the sun map and
 `VulkanShadowMaps(4)` for the lamp atlas and uploads the depth floats into the GL depth textures the 2D shader
 samples — the result is bit-identical to the GL pass (turn 345: the td sprite cards are in it too — they ride the
-world's depth pipeline as quads). `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map.
+world's depth pipeline as quads). `REG2_3D_TDSHADOWDUMP=<file.pgm>` dumps the uploaded map (written from the floats
+that are uploaded). **Turn 514**: on a GLES context (the EGL build the game runs in on Linux and Android) that upload
+was typed `GL_FLOAT`, which GLES refuses for a depth texture (`GL_INVALID_OPERATION`, 0x502) — the map never landed
+and the classic 2D view had no sun shadow at all while the Vulkan backend rendered it every frame. Both maps (the
+sun's and the lamp atlas) now go in as normalised `GL_UNSIGNED_INT`; `REG2_3D_TDSHADOWDBG=1` prints the upload's
+GL error (`[render3d] tdex: … err 0x…`) and the fixed path matches the GL-map frame (mean diff 0.23).
 
 **RENDERER: OPENGL or VULKAN (Turn 353; OPENGL default since turn 366).** The 3D layer has two independent back-ends
 and the **RENDERER** option in the GRAPHICS menu (registry `port_3d_renderer`: `0` OPENGL, `1` VULKAN) says which one
@@ -2455,7 +2464,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_TRIDUMP=<file.csv>` | all bake triangles per corner (`vax..vcz,ua..vc,nx,ny,nz,tile,alpha,bake`) — `bake=1` is a surface built by the bake (the game did not draw it), `bake=0` is a triangle from the game itself; for **bake diffs** and UV rule verification |
 
 | `REG2_3D_AIMDBG=1` | log the aim/camera numbers (`[aimdbg]`) for aiming tests |
-| `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) |
+| `REG2_3D_CARBLUR=<f>` | blur sigma in source texels on the car paint texture (default 0.55 × scale; `0` turns it off) — the 3D models' car sheet (`UploadCarSheet`); the billboard sprite texture is unblurred since turn 514 |
 | `REG2_3D_CRANEDBG=1` | log the crane's parts/objects after `REG2_3D_TESTCRANE` spawns them |
 | `REG2_3D_DEFDBG=<id>[,<id>…]` | dump the game's object table (sprite type/base, frames, size in cells) for those object ids |
 | `REG2_3D_FLARE=<f>` | lens flare strength in the post pass (default 0.50) |
@@ -3677,7 +3686,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SHADELO=<0..1>` | sun shape floor: shadow and wall turned away from the sun (default **0,50** by day, 0,82 at night — turn 147 raised the shadow from 0,70); `1.0` = no shape (flat light like in top-down) |
 | `REG2_3D_AMBIENTHEMI=<0..3>` | turns the global ambient hemisphere (turn 329: sky colour on up-facing surfaces, ground bounce on walls and undersides, added at dusk/night, 0 by day) up or down; **0** = flat top-down ambient only, **1** (default) as shipped |
 | `REG2_3D_SUNZ=<0..1>` | lowest sun height (sin of elevation), default **0,78** (turn 156; previously 0,35 — with a low sun the whole street lay in shadow and in top-down no shadow was visible); at 0,10 (old) at 18:00 the whole street lay in the buildings' shadow |
-| `REG2_3D_LIGHTDBG=1` | prints every second what the 3D shader really gets: sun direction and colour, ambient, `shadeLo`, sky, weather |
+| `REG2_3D_LIGHTDBG=1` | prints every second what the 3D shader really gets: sun direction and colour, ambient, `shadeLo`, sky, weather, and (turn 514) the sun box centre/extent, the shadow texel size, the shadow texture name and `uModern` |
 | `REG2_3D_SHADOWEXTENT=<cells>` | sun shadow extent: a box of ±N cells around the character (default 280); depth along the sun grows with it (±(N+20)) — one knob for "how far the shadow reaches". In 3D at N > 96 (default) a near cascade of ±48 cells is additionally enabled (see above); at smaller N there is no near cascade |
 | `REG2_3D_ARROW_RANGE=<cells>` | in the 3D view: how close to the target the character must be for the target arrow to show (default 30); farther away there is no arrow at all |
 | `REG2_3D_ARROWDBG=1` | prints the target arrow state on every change: "7.8 cells away, shown at …", "36.8 cells off … hidden", "behind the camera: hidden", "off the screen …" |
