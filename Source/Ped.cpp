@@ -2683,6 +2683,12 @@ MATCH_FUNC(0x45eb60)
 void Ped::Deallocate()
 {
 #if defined(GTA2_PORT)
+    // Port: once. A script also deletes its character when he is dead and gone; whoever drove the car in his car's place
+    // by then lost the wheel. (A player killed in his car is inactive too, but has not been removed yet.)
+    if (!IsActive() && mLifetimeTimer != ped_lifetime::never_expires_99)
+    {
+        return;
+    }
     // Port: a network client's peds of the server go by the snapshots only (port/net/engine/replica.cpp)
     if (gPortPedMayGo && !gPortPedMayGo(this))
     {
