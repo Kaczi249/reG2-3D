@@ -303,6 +303,12 @@ void EmergencyCrew::UpdateStateMachine()
                 }
             }
 
+#if defined(GTA2_PORT)
+            if (mPed && mPed->mCar)
+            {
+                mPed = NULL; // Port: he dies with the car, below, and nobody is to take his place there (ReplaceLeaderIfNeeded)
+            }
+#endif
             if (mGroup)
             {
                 if (mGroup->PurgeMembersInCars())
@@ -323,10 +329,18 @@ void EmergencyCrew::UpdateStateMachine()
                     }
                     else
                     {
+#if defined(GTA2_PORT)
+                        // Port: the last member, not the empty place after him
+                        --mGroup->mCount36;
+                        --mGroup->mCount34;
+                        mGroup->add_ped_leader(mGroup->mPedList[mGroup->mCount34]);
+                        mGroup->mPedList[mGroup->mCount34] = NULL;
+#else
                         mGroup->mPedLeader = mGroup->mPedList[mGroup->mCount34];
                         mGroup->mPedList[mGroup->mCount34] = NULL;
                         --mGroup->mCount36;
                         --mGroup->mCount34;
+#endif
                         mPed = mGroup->mPedLeader;
                         mGroup->ResetGroupObjectives();
                         mPhase = crew_phase::on_foot_0;
