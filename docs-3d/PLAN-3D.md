@@ -1272,20 +1272,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   Stinger 9 174 → 8 106), `carcheck --all` 0 flagged, `--intersect` 0 crossings, sheet views unchanged; exit
   segfault fixed: `port_ShutdownAudio()` (miles.cpp) closes the SDL device stream before `SDL_Quit` so the audio
   thread stops calling `Miles3D_Render`'s statics (3 runs, exit 0, no cores).
-- 565: top-down 3D sprites — the font path verified once more to touch glyph textures only; the classic 2D frame
-  (REG2_3D_TD2D=1) and the top-down 3D view compared at 44.5 102: car/ped/player cards are the game's own texels
-  (SpriteTextureCrisp) in the same colours; the difference is the bil church's stained-glass windows — classic 2D
-  draws tile 388 on the wall cells (42,101)-(42,102)/(46,101)-(46,102) with the face word's flip/rotation (the
-  oval), the 3D frame shows four un-rotated quarter pieces and the baked wall there is tile 160 (TRIDBG); next:
-  fix the draw that puts the quarter pieces there, then re-enable Shade on the top-down cards (uSpritePlain 0).
-
-- 565: top-down 3D sprites — the font path verified once more to touch glyph textures only; the classic 2D frame
-  (REG2_3D_TD2D=1) and the top-down 3D view compared at 44.5 102: car/ped/player cards are the game's own texels
-  (SpriteTextureCrisp) in the same colours; the difference is the bil church's stained-glass windows — classic 2D
-  draws tile 388 on the wall cells (42,101)-(42,102)/(46,101)-(46,102) with the face word's flip/rotation (the
-  oval), the 3D frame shows four un-rotated quarter pieces and the baked wall there is tile 160 (TRIDBG); next:
-  fix the draw that puts the quarter pieces there, then re-enable Shade on the top-down cards (uSpritePlain 0).
-
 - 566: open list checked against the code — items 11 (ped rig: 49 joints per ped, a `JointPose` branch for every
   name group), 37 (door spans: 68 of 83 specs carry `door_art`, carcheck `door` worst 0.023 < 0.030, 83/0 flagged,
   0 crossings) and 31 closed; Windows release rebuilt from Linux (15 734 272 bytes, 18:47, with turns 561–564
@@ -1294,3 +1280,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `[lampshadow] 16 slots active` in the Vulkan night run; the API/selftest `exit(0)` sites in `frame3d.cpp` now go
   through `ExitNow()` (`port_ShutdownAudio()` first) — they skip `main()`, which is why one run still segfaulted on
   `quit`; three Vulkan runs exit 0, no cores.
+- 567: the turn-565 note about the bil church's stained-glass windows retracted — it was docs only; `bil.gmp` has
+  tile 388 on the faces of (42,101), (42,102), (46,101), (46,102) levels 3-4 with rotation modes 0/1/4/5, but the
+  top-down 3D view in a running game draws them as whole round windows (no un-rotated quarter pieces reproduced).

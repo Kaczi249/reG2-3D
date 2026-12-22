@@ -19588,33 +19588,6 @@ fixes a crash found while testing (the API `quit` segfault).
   as before, 96 fps in that test world (`models3d_draw.cpp` roof-band branch and the fleet in the runtime tree).
 - Docs: `PLAN-3D.md` 564, `README-3D.md` the two notes (police lacquer, `port_ShutdownAudio`).
 
-## Turn 565 — what in the top-down 3D view still does not look like the classic 2D frame (the church windows)
-
-The user (Linux build, rebuilt this session) reported that some sprites still do not look original in the top-down
-3D view and asked to restore their original look first, then turn the shader shading back on. Measured with
-temporary prints (reverted; Linux release rebuilt clean at 18:41 from HEAD t564):
-
-- **Sprite cards are the game's own art.** `REG2_3D_TD2D=1` (classic 2D frame) vs the top-down 3D view at 44.5 102
-  (bil), 2560x1440: the player/car/ped cards sample `SpriteTextureCrisp` (the sprite's own texels, `GL_NEAREST`) —
-  the art matches the classic frame (player crop mean colour 61.8/56.5/48.5 vs 51.5/49.8/43.6, the difference is
-  the level's clock). No sprite card is taken for the windows (a temporary print in `HideSprite`'s `addBillboard`
-  logged only cars, peds and code objects near the player; a print in `Sprite::Draw` logged no sprite at the
-  windows in the classic frame either).
-- **The one real difference: the church's stained-glass windows.** A temporary print in `MapRenderer` (after every
-  `GetTile` call) shows the classic 2D frame drawing **tile 388** on the wall cells at rel (-2.5,-1.0), (-2.5,0.0),
-  (1.5,-1.0), (1.5,0.0) from the camera at 44.5 102 — i.e. absolute (42,101), (42,102), (46,101), (46,102); with
-  the face word's flip/rotation bits those pieces make the whole oval window. The 3D world has **tile 160** (brick)
-  on those walls (`REG2_3D_TRIDBG=42,101.5,1.5,1.2,1` → 5 triangles, tile 160, uv 0.5..63.5) and the top-down 3D
-  frame shows four **identical, un-rotated quarter-arc pieces of tile 388** instead of the oval — so the window is
-  drawn in the top-down 3D frame by a path other than the baked wall faces (the bake's wall there is the brick),
-  and that path does not apply the face words' flip/rotation.
-- **Open (next turn):** find the draw that puts those four un-rotated quarter pieces on the wall (not in the
-  captured world mesh, not a sprite card; candidate: the block's `flat` face word, `block_face::flat` 0x1000, which
-  `TileFaceUv` tags `0x80` and the bake's wall loop skips — `faceCollides` requires `flat` clear) and give it the
-  same flag table the classic `MapRenderer` uses (`kLeftSideFlags`/`kRightSideFlags`/`kTopSideFlags`), so the oval
-  comes back. Then re-enable `Shade` on the top-down cards (drop the `uSpritePlain` 1 that turn 559 sets in
-  `models3d_draw.cpp`'s `topDownCards` branch) as the user asked — only after the look is confirmed.
-
 ## Turn 566 — the open list checked against the code (items 11, 31, 37 closed) and the Vulkan night look measured
 
 The user: "okej, kontynuuj". Before picking new work the open items were checked against the tree; three of them
@@ -19662,6 +19635,7 @@ were stale (the work they ask for is in the code and verified), and the one meas
   loft bands shade from the plane's own normal).
 - Docs: `PLAN-3D.md` 566, `README-3D.md` the "two back-ends' modern lighting" paragraph with these numbers.
 
+
 - **The exit segfault of turn 564 was only half fixed — the test exits bypass `main()`.** The Vulkan night run above
   segfaulted on `quit` again (core 3933583: the audio thread in `Miles3D_Render`'s `CountLoops`, the main thread in
   libc `free`). Cause found in `frame3d.cpp`: the API `quit`, the self-test's frame limit and done paths and the
@@ -19671,3 +19645,23 @@ were stale (the work they ask for is in the code and verified), and the one meas
   `AdvanceScript`): `port_ShutdownAudio()` then `exit(code)`, and all four `exit(0)` sites go through it. Measured:
   three consecutive hidden Vulkan runs (`/tmp/reg2_vk`, API `quit` — the direct-exit path) all exit 0, no new cores
   in `coredumpctl`; build clean.
+
+## Turn 567 — the turn-565 stained-glass note retracted (nothing was wrong)
+
+The user: "jakie witraże? co było z nimi nie tak? jeśli nic to cofnij tą zmianę". The turn-565 note about the bil
+church's stained-glass windows came from the parallel session's comparison and was never a code change — commit
+a102aa931 touched `docs-3d/STATUS-3D.md` and `docs-3d/PLAN-3D.md` only (measurements of the 2D frame against the
+top-down 3D view and a "next turn" plan item).
+
+Checked again before removing it:
+- `bil.gmp` does carry **tile 388** (the round stained-glass window art) on the side faces of **(42,101), (42,102),
+  (46,101), (46,102) at levels 3 and 4** — 16 faces, with the face-word flip/rotation modes 0, 1, 4 and 5 (`0x1d84`,
+  `0x8184`, `0xa184`, `0x2184`, `0x184`), so the premise (the classic 2D frame turns the same tile four ways to make
+  the window) is right;
+- but in a running game the top-down 3D view at the church (`/tmp/reg2_bil`, `topdown on 8`, `cam 44 101.5 2`, hour
+  12, 2560x1440) draws the windows as **whole round windows, one per tile** — the "four un-rotated quarter pieces"
+  the note described could not be reproduced (the crop of the window row in the 3D frame shows complete circles with
+  the glass panes), and the classic 2D frame (`REG2_3D_TD2D=1`) draws the same tiles at the same cells.
+
+Nothing to fix, so the note and its `PLAN-3D.md` item are removed (no code, model, shader or asset was ever touched
+by that commit).
