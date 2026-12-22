@@ -20229,3 +20229,53 @@ against `build_car.py` and the measured specs; three were real and are fixed, tw
   16 220); `carcheck.py --all`: 83 cars, 0 flagged; `test_build_car.py` passes; old/new modelsheet fronts, tops and
   sides compared for 18 cars (002, 005, 012, 019, 029, 031, 032, 039, 042, 044, 045, 046, 047, 050, 062, 070, 076,
   084) and the full fleet contact sheet checked.
+
+## Turn 585 — material and texture pipeline pass: trim/rim, linear mag, paint-class plan, masked blur, edge extrusion, per-row flanks, model-space damage; ped look map and skin match
+
+- **trim/rim collision in the draw loop.** `CarSlot()` already tested `"trim"` before `"rim"`, but `Draw()` in
+  `models3d_draw.cpp` still used bare `strstr(name, "rim")` in three places: the material highlight branch (spec
+  0.62 / shininess 190 instead of the trim's 0.07 / 26), `wheelMat` (uDent = 0 on every seal, grille and arch liner,
+  so a crushed corner folded the bodywork while the trim stayed in the air) and `uMetal` (1.9 — stronger than the
+  paint's 1.0 — so black plastic reflected the street like chrome). Trim is tested first / excluded from the rim
+  test in all three.
+- **`GL_TEXTURE_MAG_FILTER`.** `SetSpriteTexParams` always set `GL_NEAREST` although the comment promises a linear
+  magnified upscale; it is now `upscaled ? GL_LINEAR : GL_NEAREST` (also affects the car sheet, uploaded with
+  `SetSpriteTexParams(gl, true)`), so a car past a tier threshold or the 2048 px cap stops snapping to hard texels.
+- **BuildCarSheet: paint-only pull-back.** The plan highlight pull-back (`SheetSmooth(1.15, 1.60, ratio)` towards
+  `paintRgb * s`) tested the class map's R (glass weight) <= 127, so white stripes, liveries, chrome trim, lamps and
+  windscreens were all pulled back towards the body paint. It now runs only where the G channel (paint weight) >
+  127.
+- **BuildCarSheet: masked lacquer blur.** `BlurPaintTextureMasked` replaces the full-image `BlurPaintTexture` when
+  the sprite has a class map: the blur is a normalised convolution weighted by the paint weight (G, bilinear from
+  the source class map), and each texel is mixed with its sharp Lanczos value by its own paint weight. Dark outline
+  pixels, windows and stripes keep their sharp edges; the paint panel still gets the smooth lacquer.
+- **BuildCarSheet: edge extrusion without changing `.glb` UVs.** `SheetFullTile` writes each region's full tile
+  (padding included) and clamps `SheetFu`/`SheetFv` to 0..1, so the `kSheetPad` margin around every island repeats
+  the island's own edge texels instead of the flat `paint` sheet fill. The builder's `PLAN_UV_PAD = 0.008` stays
+  untouched, so the existing models keep their UVs.
+- **BuildCarSheet: flanks along the body.** The flank region is no longer one 1-D `bandProfile` averaged along the
+  whole body. Each source row's rim texels are kept (`flankRows[side][row][column]`), wheel rows (band much darker
+  than the row median) and side-window rows (band glass weight > 35 % from the class map) are mapped to the nearest
+  body row, then a 5-tap Gaussian is run twice along the body. The flanks show two-tone liveries, stripes and the
+  cab/bed boundary in their own places; above `spanFlank` the colour fades to `paint` (same colour as the roof,
+  plan and panel roles) so the panel/flank seam stops drawing triangles.
+- **UpscaleLanczos anti-ringing.** The 2-D Lanczos result is clamped (premultiplied, alpha included) to the min/max
+  of the four source texels around each output position, and the unsharp pass is clamped to the 3x3 neighbourhood
+  min/max. No bright halos around the 1 px sprite outline at 4x / 8x.
+- **Shaders.** `models.frag.glsl`: `SceneSpecularMap` takes `texel.a >= 0.4 ? texel.rgb : albedo` (chrome, rims,
+  lamps, peds and every untextured material used to pass a zeroed `texel.rgb`); damage scratches/soot use
+  `vPaintLocal * uScale` (model space, pre-door) so they stay glued to the car instead of sliding with `vWorld`,
+  with a per-instance seed in `uSeed` (`ModelFrame` `mRows[13].w`, captured in `CaptureModelDraw`).
+  `models.vert.glsl`: the `uDent` buckle waves now tilt `localNrm` by their analytic slope (`-cos(arg)*31*waveH`,
+  `-cos(arg)*52*waveH`) instead of leaving the dented metal with a flat mirror normal.
+- **Peds.** `sPedLooks[32]` became `std::unordered_map<int, PedLook>` (cleared in `ResetLevel`), so variants past
+  32 no longer rescan and re-log the sprite every frame. `SamplePedFamily` sums neighbouring `ChromaBucket`s (±1 on
+  each axis, `SameChromaFamily`) so palette shading on a quantisation boundary does not split a shirt's main
+  colour. Skin is now measured in the face band first (whole-box fallback) and the cloth/arm bands compare against
+  that tone's channel ratios (`MatchesSkin`: green/red and blue/green, luminance 0.38..2.4×), instead of the generic
+  tan test excluding peach/orange shirts and setting `kPedBareArms`; the dead `pTexture = pTexture` retry is gone.
+- **Verified.** `sh tools/build3d.sh --target gta2` clean (GL and the Vulkan SPIR-V targets build). Hidden GL run
+  (`REG2_3D_HIDDEN=1 REG2_3D_NOKEY=1 REG2_3D_API=4611`, `bil`, `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=12
+  REG2_3D_TESTSKIN=11 REG2_3D_TESTDIST=1.3 REG2_3D_TESTANGLE=1.57`, hour 13): `[models3d] 110 models, 447405
+  triangles, 0 failed`, no shader errors, 25 ped looks computed once each, Cop Car sheet 441x660 at scale 8
+  (`REG2_3D_CARSHEETDBG=1`), its flanks carry the blue/white side art along the body; screenshot checked.

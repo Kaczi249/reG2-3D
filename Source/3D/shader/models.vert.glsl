@@ -171,8 +171,13 @@ void main()
     local.y -= dent * top * 0.14;
 // The folded metal buckles: a wave across the crush that follows the body's own axes, so two surfaces at the
 // same place still move together.
-    local.y += sin(local.z * 52.0 + local.x * 31.0) * dent * top * 0.055;
+    float waveArg = local.z * 52.0 + local.x * 31.0;
+    float waveH = dent * top * 0.055;
+    local.y += sin(waveArg) * waveH;
     local.x += sin(local.z * 44.0) * dent * hw * 0.040;
+// Tilt the shading normal with the buckle: without the slope the dented bonnet still reflected the sky like a
+// flat mirror across the folds (the metal branch is driven by the vertex normal).
+    localNrm = normalize(localNrm + vec3(-cos(waveArg) * 31.0 * waveH, 0.0, -cos(waveArg) * 52.0 * waveH));
   }
 // A door panel swings about its hinge: the game keeps each car door's own state (Car_Door::mState and its
 // animation frame), the instance carries the open fraction and this turns the panel in the model's own space.

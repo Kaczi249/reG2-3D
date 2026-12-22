@@ -228,6 +228,7 @@ GLint uOffset, uScale, uAngle, uColour, uHasTexture, uSpecStrength, uShininess, 
 // The car's lean on a slope (pitch, roll in radians): set by AddCarTilt, zero for everything else.
 GLint uTilt;
 GLint uDamage, uLampBroken, uGlass, uDent, uSelfLit, uFade, uMetal, uGlow, uGlowColour, uDoorAngle, uDoorHinge, uDoorLift;
+GLint uSeed;
 // uWreck: a burnt-out wreck sagging on its springs. uCrack: the windscreen the game's own damage bit has smashed.
 GLint uWreck, uCrack;
 GLint uShadowPush;
@@ -2155,6 +2156,7 @@ bool Ensure(const GLFuncs& gl)
     uSpecStrength = PortShader::Uniform(gl, sProgram, "uSpecStrength");
     uShininess = PortShader::Uniform(gl, sProgram, "uShininess");
     uDamage = PortShader::Uniform(gl, sProgram, "uDamage");
+    uSeed = PortShader::Uniform(gl, sProgram, "uSeed");
     uWreck = PortShader::Uniform(gl, sProgram, "uWreck");
     uCrack = PortShader::Uniform(gl, sProgram, "uCrack");
     uGlass = PortShader::Uniform(gl, sProgram, "uGlass");
@@ -2833,6 +2835,43 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
                 acc[2] += weight * pRow[2];
                 acc[3] += weight * pRow[3];
             }
+            // Anti-ringing clamp: Lanczos' negative lobes overshoot on a 1 px black outline and leave pale halos
+            // that read as compression artifacts under the 3D light. Limit the premultiplied result to the range of
+            // the four source texels around the output position.
+            {
+                const float fx = (static_cast<float>(ox) + 0.5f) / static_cast<float>(scale) - 0.5f;
+                const float fy = (static_cast<float>(oy) + 0.5f) / static_cast<float>(scale) - 0.5f;
+                const int ix0 = static_cast<int>(floorf(fx));
+                const int iy0 = static_cast<int>(floorf(fy));
+                const int xs[2] = {ix0 < 0 ? 0 : (ix0 >= w ? w - 1 : ix0),
+                                   ix0 + 1 < 0 ? 0 : (ix0 + 1 >= w ? w - 1 : ix0 + 1)};
+                const int ys[2] = {iy0 < 0 ? 0 : (iy0 >= h ? h - 1 : iy0),
+                                   iy0 + 1 < 0 ? 0 : (iy0 + 1 >= h ? h - 1 : iy0 + 1)};
+                float lo[4] = {1e9f, 1e9f, 1e9f, 1e9f};
+                float hi[4] = {-1e9f, -1e9f, -1e9f, -1e9f};
+                for (int j = 0; j < 2; j++)
+                {
+                    for (int i = 0; i < 2; i++)
+                    {
+                        const unsigned int p =
+                            pSrc[static_cast<size_t>(ys[j]) * static_cast<size_t>(w) + static_cast<size_t>(xs[i])];
+                        const float sa = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
+                        const float q[4] = {static_cast<float>(p & 255u) * sa,
+                                            static_cast<float>((p >> 8) & 255u) * sa,
+                                            static_cast<float>((p >> 16) & 255u) * sa,
+                                            static_cast<float>((p >> 24) & 255u)};
+                        for (int c = 0; c < 4; c++)
+                        {
+                            if (q[c] < lo[c]) lo[c] = q[c];
+                            if (q[c] > hi[c]) hi[c] = q[c];
+                        }
+                    }
+                }
+                for (int c = 0; c < 4; c++)
+                {
+                    acc[c] = acc[c] < lo[c] ? lo[c] : (acc[c] > hi[c] ? hi[c] : acc[c]);
+                }
+            }
             float a = acc[3] * (1.0f / 255.0f);
             a = a < 0.0f ? 0.0f : (a > 1.0f ? 1.0f : a);
             float rgb[3];
@@ -2865,6 +2904,8 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
             }
             float sum[3] = {0.0f, 0.0f, 0.0f};
             float weight = 0.0f;
+            float lo[3] = {1e9f, 1e9f, 1e9f};
+            float hi[3] = {-1e9f, -1e9f, -1e9f};
             for (int dy = -1; dy <= 1; dy++)
             {
                 const int y = oy + dy;
@@ -2883,9 +2924,22 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
                     const float w = (dx == 0 ? 2.0f : 1.0f) * (dy == 0 ? 2.0f : 1.0f);
                     const unsigned int p = pRow[x];
                     const float a = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
-                    sum[0] += w * a * static_cast<float>(p & 255u);
-                    sum[1] += w * a * static_cast<float>((p >> 8) & 255u);
-                    sum[2] += w * a * static_cast<float>((p >> 16) & 255u);
+                    if (a <= 0.0f)
+                    {
+                        continue;
+                    }
+                    const float c0 = static_cast<float>(p & 255u);
+                    const float c1 = static_cast<float>((p >> 8) & 255u);
+                    const float c2 = static_cast<float>((p >> 16) & 255u);
+                    sum[0] += w * a * c0;
+                    sum[1] += w * a * c1;
+                    sum[2] += w * a * c2;
+                    if (c0 < lo[0]) lo[0] = c0;
+                    if (c0 > hi[0]) hi[0] = c0;
+                    if (c1 < lo[1]) lo[1] = c1;
+                    if (c1 > hi[1]) hi[1] = c1;
+                    if (c2 < lo[2]) lo[2] = c2;
+                    if (c2 > hi[2]) hi[2] = c2;
                     weight += w * a;
                 }
             }
@@ -2899,7 +2953,9 @@ static void UpscaleLanczos(const unsigned int* pSrc, int w, int h, int scale, st
             for (int c = 0; c < 3; c++)
             {
                 const float blur = sum[c] / weight;
-                const float v = here[c] + 0.60f * (here[c] - blur);
+                float v = here[c] + 0.60f * (here[c] - blur);
+                // The unsharp must not overshoot the neighbourhood either: a 1 px dark outline stays dark-edged.
+                v = v < lo[c] ? lo[c] : (v > hi[c] ? hi[c] : v);
                 sharpened[c] = v < 0.0f ? 0.0f : (v > 255.0f ? 255.0f : v);
             }
             sharp[at] = (centre & 0xFF000000u) | (static_cast<unsigned int>(sharpened[2] + 0.5f) << 16) |
@@ -3031,7 +3087,7 @@ static void SetSpriteTexParams(const GLFuncs& gl, bool upscaled)
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, upscaled ? GL_LINEAR_MIPMAP_LINEAR : GL_NEAREST);
-    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, upscaled ? GL_LINEAR : GL_NEAREST);
     if (upscaled)
     {
         // The upscaled texture is sampled at nearly 1:1 on a close car (its tier is chosen for that). The
@@ -5352,19 +5408,140 @@ static unsigned int SheetMix(unsigned int a, unsigned int b, float t)
     return SheetPack(rgb);
 }
 
-static void SheetRect(float u0, float v0, float u1, float v1, int w, int h, int* pX0, int* pY0, int* pX1, int* pY1)
+// The whole tile of a region, padding included: the region's interior still maps through SheetFu/SheetFv (inset by
+// kSheetPad, matching plan_uv in build_car.py) and the caller clamps those to 0..1, so the margin around every island
+// is filled with the island's own edge texels (edge extrusion) instead of the flat sheet background. Mipmap and
+// anisotropy taps on a panel edge then read the panel, not a neighbouring island or the paint fill.
+static void SheetFullTile(float u0, float v0, float u1, float v1, int w, int h, int* pX0, int* pY0, int* pX1, int* pY1)
 {
-    *pX0 = static_cast<int>((u0 + kSheetPad) * static_cast<float>(w) + 0.5f);
-    *pY0 = static_cast<int>((v0 + kSheetPad) * static_cast<float>(h) + 0.5f);
-    *pX1 = static_cast<int>((u1 - kSheetPad) * static_cast<float>(w) + 0.5f);
-    *pY1 = static_cast<int>((v1 - kSheetPad) * static_cast<float>(h) + 0.5f);
-    if (*pX1 <= *pX0)
+    *pX0 = ClampInt(static_cast<int>(floorf(u0 * static_cast<float>(w))), 0, w - 1);
+    *pY0 = ClampInt(static_cast<int>(floorf(v0 * static_cast<float>(h))), 0, h - 1);
+    *pX1 = ClampInt(static_cast<int>(ceilf(u1 * static_cast<float>(w))), *pX0 + 1, w);
+    *pY1 = ClampInt(static_cast<int>(ceilf(v1 * static_cast<float>(h))), *pY0 + 1, h);
+}
+
+// The lacquer blur, masked by the analyser's paint weight: only paint-class texels bleed into one another, so the
+// dark sprite outline, windows, stripes and lamps beside the paint keep their sharp Lanczos edges instead of being
+// smeared into the panel. Pixels off the paint class keep their unblurred value.
+static void BlurPaintTextureMasked(std::vector<unsigned int>& px, int w, int h, const std::vector<unsigned int>& cls,
+                                   int srcW, int srcH, int scale, float sigma)
+{
+    if (sigma < 0.25f || w < 3 || h < 3 || px.empty() || cls.empty() || srcW <= 0 || srcH <= 0 || scale < 1)
     {
-        *pX1 = *pX0 + 1;
+        return;
     }
-    if (*pY1 <= *pY0)
+    const int radius = static_cast<int>(ceilf(sigma * 2.2f));
+    if (radius < 1)
     {
-        *pY1 = *pY0 + 1;
+        return;
+    }
+    std::vector<float> kernel(static_cast<size_t>(radius * 2 + 1));
+    float total = 0.0f;
+    for (int i = -radius; i <= radius; i++)
+    {
+        const float v = expf(-static_cast<float>(i * i) / (2.0f * sigma * sigma));
+        kernel[static_cast<size_t>(i + radius)] = v;
+        total += v;
+    }
+    for (float& v : kernel)
+    {
+        v /= total;
+    }
+    const size_t count = static_cast<size_t>(w) * static_cast<size_t>(h);
+    // The paint weight of every upscaled texel, bilinear from the source-resolution class map's green channel.
+    std::vector<float> mask(count, 0.0f);
+    const auto classPaint = [&](int x, int y) -> float {
+        x = x < 0 ? 0 : (x >= srcW ? srcW - 1 : x);
+        y = y < 0 ? 0 : (y >= srcH ? srcH - 1 : y);
+        return static_cast<float>(SheetChannel(cls[static_cast<size_t>(y) * static_cast<size_t>(srcW) +
+                                                     static_cast<size_t>(x)], 1)) *
+               (1.0f / 255.0f);
+    };
+    for (int y = 0; y < h; y++)
+    {
+        const float fy = (static_cast<float>(y) + 0.5f) / static_cast<float>(scale) - 0.5f;
+        const int iy = static_cast<int>(floorf(fy));
+        const float ty = fy - static_cast<float>(iy);
+        for (int x = 0; x < w; x++)
+        {
+            const float fx = (static_cast<float>(x) + 0.5f) / static_cast<float>(scale) - 0.5f;
+            const int ix = static_cast<int>(floorf(fx));
+            const float tx = fx - static_cast<float>(ix);
+            const float w00 = (1.0f - tx) * (1.0f - ty), w10 = tx * (1.0f - ty);
+            const float w01 = (1.0f - tx) * ty, w11 = tx * ty;
+            mask[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
+                classPaint(ix, iy) * w00 + classPaint(ix + 1, iy) * w10 + classPaint(ix, iy + 1) * w01 +
+                classPaint(ix + 1, iy + 1) * w11;
+        }
+    }
+    std::vector<float> a(count * 4u, 0.0f);
+    std::vector<float> b(count * 4u, 0.0f);
+    for (size_t i = 0; i < count; i++)
+    {
+        const unsigned int p = px[i];
+        const float alpha = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
+        const float wgt = alpha * mask[i];
+        a[i * 4 + 0] = static_cast<float>(p & 255u) * wgt;
+        a[i * 4 + 1] = static_cast<float>((p >> 8) & 255u) * wgt;
+        a[i * 4 + 2] = static_cast<float>((p >> 16) & 255u) * wgt;
+        a[i * 4 + 3] = wgt;
+    }
+    const auto clampIndex = [](int v, int hi) { return v < 0 ? 0 : (v >= hi ? hi - 1 : v); };
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            for (int k = -radius; k <= radius; k++)
+            {
+                const int sx = clampIndex(x + k, w);
+                const float* sp = &a[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(sx)) * 4u];
+                const float wt = kernel[static_cast<size_t>(k + radius)];
+                for (int c = 0; c < 4; c++)
+                {
+                    acc[c] += wt * sp[c];
+                }
+            }
+            float* dp = &b[(static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u];
+            for (int c = 0; c < 4; c++)
+            {
+                dp[c] = acc[c];
+            }
+        }
+    }
+    for (int y = 0; y < h; y++)
+    {
+        for (int x = 0; x < w; x++)
+        {
+            const size_t at = static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x);
+            float acc[4] = {0.0f, 0.0f, 0.0f, 0.0f};
+            for (int k = -radius; k <= radius; k++)
+            {
+                const int sy = clampIndex(y + k, h);
+                const float* sp = &b[(static_cast<size_t>(sy) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4u];
+                const float wt = kernel[static_cast<size_t>(k + radius)];
+                for (int c = 0; c < 4; c++)
+                {
+                    acc[c] += wt * sp[c];
+                }
+            }
+            const float own = mask[at];
+            const unsigned int p = px[at];
+            const float alpha = static_cast<float>((p >> 24) & 255u) * (1.0f / 255.0f);
+            if (own <= 0.001f || alpha <= 0.001f || acc[3] <= 1e-5f)
+            {
+                continue;
+            }
+            float rgb[3];
+            for (int c = 0; c < 3; c++)
+            {
+                const float orig = static_cast<float>(SheetChannel(p, c));
+                const float blurred = SheetClamp((acc[c] / acc[3]), 0.0f, 255.0f);
+                rgb[c] = orig + (blurred - orig) * own;
+            }
+            px[at] = (p & 0xFF000000u) | (static_cast<unsigned int>(rgb[2] + 0.5f) << 16) |
+                     (static_cast<unsigned int>(rgb[1] + 0.5f) << 8) | static_cast<unsigned int>(rgb[0] + 0.5f);
+        }
     }
 }
 
@@ -5423,17 +5600,17 @@ static unsigned int SheetBilinear(const unsigned int* pSrc, int w, int h, float 
 // band column (the side's own vertical shading by the height fraction), blended into the side's flat panel colour
 // above the band. Sampling the band row by row — the way the old shader projected it — put the sprite's windows,
 // doors and handles onto the 3D flank as blocks the size of a sprite pixel, which is what read as smeared paint.
-static unsigned int FlankTexel(const std::vector<unsigned int>& profile, int band, float t, float span,
+static unsigned int FlankTexel(const unsigned int* profile, int band, float t, float span,
                                unsigned int panelColour, unsigned int paint)
 {
-    if (profile.empty() || band <= 0)
+    if (!profile || band <= 0)
     {
         return paint;
     }
     const float tb = SheetClamp(t / span, 0.0f, 1.0f) * static_cast<float>(band - 1);
     const int k0 = ClampInt(static_cast<int>(tb), 0, band - 1);
     const int k1 = ClampInt(k0 + 1, 0, band - 1);
-    const unsigned int c = SheetMix(profile[static_cast<size_t>(k0)], profile[static_cast<size_t>(k1)], tb - k0);
+    const unsigned int c = SheetMix(profile[k0], profile[k1], tb - k0);
     if (t <= span)
     {
         return c;
@@ -5489,11 +5666,22 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     std::vector<unsigned int> out(static_cast<size_t>(w) * static_cast<size_t>(h), paint);
 
     const std::vector<unsigned int>& art = SpritePaintPixels(e);
+    const bool haveClass = e.mClassSource.size() == e.mSource.size();
     std::vector<unsigned int> scaled;
     UpscaleLanczos(&art[0], e.mSourceW, e.mSourceH, scaleUsed, &scaled);
     const std::vector<unsigned int> sharp = scaled;
-    BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
-                     PaintBlurSigma() * static_cast<float>(scaleUsed));
+    // The lacquer blur belongs to the paint only: masked by the analyser's paint weight (G), the dark outline,
+    // windows, stripes and lamps keep their sharp Lanczos edges instead of smearing into the panel.
+    if (haveClass)
+    {
+        BlurPaintTextureMasked(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed, e.mClassSource, e.mSourceW,
+                               e.mSourceH, scaleUsed, PaintBlurSigma() * static_cast<float>(scaleUsed));
+    }
+    else
+    {
+        BlurPaintTexture(scaled, e.mSourceW * scaleUsed, e.mSourceH * scaleUsed,
+                         PaintBlurSigma() * static_cast<float>(scaleUsed));
+    }
     const int sw = e.mSourceW * scaleUsed;
     const int sh = e.mSourceH * scaleUsed;
 
@@ -5502,17 +5690,17 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     // glints are pulled back to the lacquer's own colour: the analyser writes them as a pale sheen towards the
     // brightest paint channel, and magnified on a 3D bonnet a glint two sprite pixels wide came out as a pink patch
     // (the Schmidt's fender). A texel brighter than the base keeps its brightness as the paint colour's own scaled
-    // lacquer, so the level's light — which is the real sheen — has a clean panel to reflect in. Glass-class pixels
-    // of the sprite are left alone: they are the art's windows, not a highlight.
-    const bool haveClass = e.mClassSource.size() == e.mSource.size();
+    // lacquer, so the level's light — which is the real sheen — has a clean panel to reflect in. Only paint-class
+    // pixels (the class map's G channel) are touched: a white stripe, a chrome trim, a lamp or a windscreen keeps
+    // the sprite's own pixels instead of being pulled towards the body paint.
     const float paintLum = std::max(0.05f, 0.299f * paintRgb[0] + 0.587f * paintRgb[1] + 0.114f * paintRgb[2]);
-    SheetRect(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
+    SheetFullTile(0.0f, 0.0f, kSheetPlan, kSheetPlan, w, h, &x0, &y0, &x1, &y1);
     for (int y = y0; y < y1; y++)
     {
-        const float fv = SheetFv(y, h, 0.0f, kSheetPlan);
+        const float fv = SheetClamp(SheetFv(y, h, 0.0f, kSheetPlan), 0.0f, 1.0f);
         for (int x = x0; x < x1; x++)
         {
-            const float fu = SheetFu(x, w, 0.0f, kSheetPlan);
+            const float fu = SheetClamp(SheetFu(x, w, 0.0f, kSheetPlan), 0.0f, 1.0f);
             const unsigned int c = SheetBilinear(&scaled[0], sw, sh, (ax0 + fu * aw) * static_cast<float>(scaleUsed),
                                                  (ay0 + fv * ah) * static_cast<float>(scaleUsed));
             unsigned int texel = ((c >> 24) & 255u) >= 102u ? (c | 0xFF000000u) : paint;
@@ -5522,7 +5710,7 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                 const int cy = ClampInt(static_cast<int>(ay0 + fv * ah), 0, e.mSourceH - 1);
                 const unsigned int cls = e.mClassSource[static_cast<size_t>(cy) * static_cast<size_t>(e.mSourceW) +
                                                         static_cast<size_t>(cx)];
-                if (SheetChannel(cls, 0) <= 127u)
+                if (SheetChannel(cls, 1) > 127u)
                 {
                     const float lum = 0.299f * static_cast<float>(SheetChannel(texel, 0)) +
                                       0.587f * static_cast<float>(SheetChannel(texel, 1)) +
@@ -5549,19 +5737,20 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     const int col0 = ClampInt(static_cast<int>(ax0 + 0.5f), 0, e.mSourceW - 1);
     const int col1 = ClampInt(static_cast<int>(ax0 + aw + 0.5f), col0 + 1, e.mSourceW);
 
-    // The wheel rows of the sprite are the tyres it drew at the silhouette, not the body's side; a flank texel on
-    // such a row (the fender domes and arch lips of the model sit right over them) reads the nearest body row of
-    // the strip instead (rowUse). A row counts as a wheel row when its whole band is much darker than the sprite's
-    // own side, the median over all rows.
-    std::vector<int> rowUse(static_cast<size_t>(row1 - row0));
-    for (int r = row0; r < row1; r++)
+    const int rowCount = row1 - row0;
+    // The flank band per row of the sprite: the sprite's own side shading along the body (two-tone liveries, door
+    // stripes, the cab/bed boundary), not one averaged profile for the whole length. Rows that carry the tyres or
+    // the side-window glass are mapped to the nearest body row first; the result is smoothed along the body so the
+    // top-down art does not come through as single-pixel blocks.
+    std::vector<int> rowMap(static_cast<size_t>(rowCount));
+    for (int i = 0; i < rowCount; i++)
     {
-        rowUse[static_cast<size_t>(r - row0)] = r;
+        rowMap[static_cast<size_t>(i)] = row0 + i;
     }
     if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
     {
         const int band = e.mRimColumns;
-        std::vector<float> lum(static_cast<size_t>(row1 - row0), 0.0f);
+        std::vector<float> lum(static_cast<size_t>(rowCount), 0.0f);
         for (int r = row0; r < row1; r++)
         {
             float acc = 0.0f;
@@ -5582,117 +5771,160 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
         std::vector<float> sorted = lum;
         std::sort(sorted.begin(), sorted.end());
         const float median = sorted[sorted.size() / 2];
+        std::vector<unsigned char> bad(static_cast<size_t>(rowCount), 0);
         if (median > 8.0f)
         {
             const float dark = median * 0.55f;
+            for (int i = 0; i < rowCount; i++)
+            {
+                if (lum[static_cast<size_t>(i)] < dark)
+                {
+                    bad[static_cast<size_t>(i)] = 1;
+                }
+            }
+        }
+        // A row whose band pixels the analyser called glass is the sprite's side window; the 3D model draws its
+        // windows as glass meshes, so reading those pixels into the paint flank put dark blocks under the windows.
+        if (haveClass)
+        {
             for (int r = row0; r < row1; r++)
             {
-                if (lum[static_cast<size_t>(r - row0)] >= dark)
+                const size_t base = static_cast<size_t>(r) * static_cast<size_t>(e.mSourceW);
+                int xl = e.mSourceW, xr = -1;
+                for (int x = col0; x < col1; x++)
+                {
+                    if ((e.mClassSource[base + static_cast<size_t>(x)] >> 24) != 0u)
+                    {
+                        if (x < xl) xl = x;
+                        if (x > xr) xr = x;
+                    }
+                }
+                if (xr < xl)
                 {
                     continue;
                 }
-                int lo = r - 1;
-                int hi = r + 1;
-                while (lo >= row0 && lum[static_cast<size_t>(lo - row0)] < dark)
+                int glassSum = 0;
+                int count = 0;
+                for (int k = 0; k < band; k++)
                 {
-                    lo--;
+                    const int xa = ClampInt(xl + k, xl, xr);
+                    const int xb = ClampInt(xr - k, xl, xr);
+                    glassSum += static_cast<int>(SheetChannel(e.mClassSource[base + static_cast<size_t>(xa)], 0));
+                    glassSum += static_cast<int>(SheetChannel(e.mClassSource[base + static_cast<size_t>(xb)], 0));
+                    count += 2;
                 }
-                while (hi < row1 && lum[static_cast<size_t>(hi - row0)] < dark)
+                if (count > 0 && glassSum * 100 > count * 255 * 35)
                 {
-                    hi++;
+                    bad[static_cast<size_t>(r - row0)] = 1;
                 }
-                int pick = r;
-                if (lo < row0)
-                {
-                    pick = hi < row1 ? hi : r;
-                }
-                else if (hi >= row1)
-                {
-                    pick = lo;
-                }
-                else
-                {
-                    pick = (r - lo <= hi - r) ? lo : hi;
-                }
-                rowUse[static_cast<size_t>(r - row0)] = pick;
             }
         }
+        for (int i = 0; i < rowCount; i++)
+        {
+            if (!bad[static_cast<size_t>(i)])
+            {
+                continue;
+            }
+            int lo = i - 1;
+            int hi = i + 1;
+            while (lo >= 0 && bad[static_cast<size_t>(lo)])
+            {
+                lo--;
+            }
+            while (hi < rowCount && bad[static_cast<size_t>(hi)])
+            {
+                hi++;
+            }
+            int pick = i;
+            if (lo < 0)
+            {
+                pick = hi < rowCount ? hi : i;
+            }
+            else if (hi >= rowCount)
+            {
+                pick = lo;
+            }
+            else
+            {
+                pick = (i - lo <= hi - i) ? lo : hi;
+            }
+            rowMap[static_cast<size_t>(i)] = row0 + pick;
+        }
     }
-    // The panel colour of each side: the mean of the band's innermost column along the body (over the body rows
-    // only — rowUse maps the wheel rows away).
-    unsigned int flankPanel[2] = {paint, paint};
+    std::vector<unsigned int> flankRows[2];
     if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
     {
         const int band = e.mRimColumns;
         const size_t stride = static_cast<size_t>(e.mRimW);
+        static const float kSmooth[5] = {0.06f, 0.24f, 0.40f, 0.24f, 0.06f};
         for (int side = 0; side < 2; side++)
         {
-            float acc[3] = {0.0f, 0.0f, 0.0f};
-            float total = 0.0f;
-            for (int r = row0; r < row1; r++)
+            flankRows[side].assign(static_cast<size_t>(rowCount) * static_cast<size_t>(band), paint);
+            for (int i = 0; i < rowCount; i++)
             {
-                const int rr = rowUse[static_cast<size_t>(r - row0)];
-                const unsigned int p = e.mRimSource[static_cast<size_t>(rr) * stride +
-                                                    static_cast<size_t>(side * band + (band - 1))];
-                for (int ch = 0; ch < 3; ch++)
+                const size_t srcRow = static_cast<size_t>(rowMap[static_cast<size_t>(i)]) * stride;
+                for (int k = 0; k < band; k++)
                 {
-                    acc[ch] += static_cast<float>(SheetChannel(p, ch));
+                    flankRows[side][static_cast<size_t>(i) * static_cast<size_t>(band) + static_cast<size_t>(k)] =
+                        e.mRimSource[srcRow + static_cast<size_t>(side * band + k)];
                 }
-                total += 1.0f;
             }
-            if (total > 0.0f)
+            for (int pass = 0; pass < 2; pass++)
             {
-                float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
-                flankPanel[side] = SheetPack(rgb);
-            }
-        }
-    }
-    // The rim band averaged along the whole body: one colour per band column (the sprite's own side shading by
-    // height), with the wheel rows mapped to their nearest body row (rowUse) as before. The flank panel is this
-    // profile and nothing longitudinal — no window, door or handle of the top-down art lands on the 3D flank.
-    std::vector<unsigned int> bandProfile[2];
-    if (e.mRimColumns > 0 && e.mRimW > 0 && !e.mRimSource.empty())
-    {
-        const int band = e.mRimColumns;
-        const size_t stride = static_cast<size_t>(e.mRimW);
-        for (int side = 0; side < 2; side++)
-        {
-            bandProfile[side].assign(static_cast<size_t>(band), paint);
-            for (int k = 0; k < band; k++)
-            {
-                float acc[3] = {0.0f, 0.0f, 0.0f};
-                float total = 0.0f;
-                for (int r = row0; r < row1; r++)
+                std::vector<unsigned int> smoothed = flankRows[side];
+                for (int i = 0; i < rowCount; i++)
                 {
-                    const int rr = rowUse[static_cast<size_t>(r - row0)];
-                    const unsigned int p = e.mRimSource[static_cast<size_t>(rr) * stride +
-                                                        static_cast<size_t>(side * band + k)];
-                    for (int ch = 0; ch < 3; ch++)
+                    for (int k = 0; k < band; k++)
                     {
-                        acc[ch] += static_cast<float>(SheetChannel(p, ch));
+                        float acc[3] = {0.0f, 0.0f, 0.0f};
+                        for (int j = -2; j <= 2; j++)
+                        {
+                            const int r = ClampInt(i + j, 0, rowCount - 1);
+                            const unsigned int p =
+                                flankRows[side][static_cast<size_t>(r) * static_cast<size_t>(band) +
+                                                static_cast<size_t>(k)];
+                            const float wgt = kSmooth[j + 2];
+                            for (int c = 0; c < 3; c++)
+                            {
+                                acc[c] += wgt * static_cast<float>(SheetChannel(p, c));
+                            }
+                        }
+                        smoothed[static_cast<size_t>(i) * static_cast<size_t>(band) + static_cast<size_t>(k)] =
+                            SheetPack(acc);
                     }
-                    total += 1.0f;
                 }
-                if (total > 0.0f)
-                {
-                    float rgb[3] = {acc[0] / total, acc[1] / total, acc[2] / total};
-                    bandProfile[side][static_cast<size_t>(k)] = SheetPack(rgb);
-                }
+                flankRows[side].swap(smoothed);
             }
         }
     }
     // The two flank panels: the left side in u [.75, .875], the right in u [.875, 1].
     static const float kFlankU[2][2] = {{0.75f, 0.875f}, {0.875f, 1.0f}};
+    const int flankBand = e.mRimColumns;
     for (int side = 0; side < 2; side++)
     {
-        SheetRect(kFlankU[side][0], 0.0f, kFlankU[side][1], kSheetPlan, w, h, &x0, &y0, &x1, &y1);
+        SheetFullTile(kFlankU[side][0], 0.0f, kFlankU[side][1], kSheetPlan, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {
+            const float along = SheetClamp(SheetFv(y, h, 0.0f, kSheetPlan), 0.0f, 1.0f);
+            const float fy = along * static_cast<float>(rowCount - 1);
+            const int r0i = ClampInt(static_cast<int>(floorf(fy)), 0, rowCount - 1);
+            const int r1i = ClampInt(r0i + 1, 0, rowCount - 1);
+            const float rf = SheetClamp(fy - static_cast<float>(r0i), 0.0f, 1.0f);
             for (int x = x0; x < x1; x++)
             {
-                const float t = SheetFu(x, w, kFlankU[side][0], kFlankU[side][1]);
-                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] =
-                    FlankTexel(bandProfile[side], e.mRimColumns, t, spanFlank, flankPanel[side], paint);
+                const float t = SheetClamp(SheetFu(x, w, kFlankU[side][0], kFlankU[side][1]), 0.0f, 1.0f);
+                unsigned int texel = paint;
+                if (!flankRows[side].empty() && flankBand > 0)
+                {
+                    const unsigned int* pRow0 =
+                        &flankRows[side][static_cast<size_t>(r0i) * static_cast<size_t>(flankBand)];
+                    const unsigned int* pRow1 =
+                        &flankRows[side][static_cast<size_t>(r1i) * static_cast<size_t>(flankBand)];
+                    const unsigned int c0 = FlankTexel(pRow0, flankBand, t, spanFlank, paint, paint);
+                    const unsigned int c1 = FlankTexel(pRow1, flankBand, t, spanFlank, paint, paint);
+                    texel = SheetMix(c0, c1, rf);
+                }
+                out[static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)] = texel;
             }
         }
     }
@@ -5772,7 +6004,7 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
                                   SheetClamp(e.mRoofColour[1], 0.0f, 1.0f) * 255.0f,
                                   SheetClamp(e.mRoofColour[2], 0.0f, 1.0f) * 255.0f};
         const unsigned int roofColour = haveRoof ? SheetPack(roofRgb) : paint;
-        SheetRect(0.90f, kSheetPlan, 1.0f, 1.0f, w, h, &x0, &y0, &x1, &y1);
+        SheetFullTile(0.90f, kSheetPlan, 1.0f, 1.0f, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {
             for (int x = x0; x < x1; x++)
@@ -5785,10 +6017,10 @@ static std::vector<unsigned int> BuildCarSheet(const SpriteTex& e, float planW, 
     {
         const float u0 = front ? 0.45f : 0.0f;
         const float u1 = front ? 0.90f : 0.45f;
-        SheetRect(u0, kSheetPlan, u1, 1.0f, w, h, &x0, &y0, &x1, &y1);
+        SheetFullTile(u0, kSheetPlan, u1, 1.0f, w, h, &x0, &y0, &x1, &y1);
         for (int y = y0; y < y1; y++)
         {
-            const float t = SheetFv(y, h, kSheetPlan, 1.0f);
+            const float t = SheetClamp(SheetFv(y, h, kSheetPlan, 1.0f), 0.0f, 1.0f);
             const float tb = SheetClamp(t / spanEnd, 0.0f, 1.0f);
             const float above = SheetClamp((t - spanEnd) / (1.0f - spanEnd > 1e-4f ? 1.0f - spanEnd : 1e-4f),
                                            0.0f, 1.0f);
@@ -7347,6 +7579,7 @@ void CaptureModelDraw(const GLFuncs& gl, int model, int mesh, int indexCount)
     read(uRimOn, 1, pRows + 11 * 4 + 2);
     read(uGlowColour, 3, pRows + 12 * 4 + 0);
     read(uPaint, 3, pRows + 13 * 4 + 0);
+    read(uSeed, 1, pRows + 13 * 4 + 3);
     read(uPlanRect, 4, pRows + 14 * 4 + 0);
     read(uPlanTexel, 2, pRows + 15 * 4 + 0);
     read(uRimBand, 3, pRows + 16 * 4 + 0);
@@ -8119,6 +8352,18 @@ void Draw(const GLFuncs& gl)
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
         ModelUniform1f(gl, uFade, nearFade * instance.mFade * instance.mSmoothFade);
+        // Damage scratches and soot are tied to the body's own space (models.frag.glsl); this per-instance seed,
+        // taken from the car's game sprite key, keeps two cars of the same model from wearing the same pattern.
+        {
+            const void* pSeedKey =
+                instance.mFadeKey ? instance.mFadeKey : (instance.mSource ? instance.mSource : instance.mPlanKey);
+            float seed = 0.0f;
+            if (pSeedKey)
+            {
+                seed = static_cast<float>((reinterpret_cast<std::uintptr_t>(pSeedKey) >> 5) & 0xFFu) / 255.0f;
+            }
+            ModelUniform1f(gl, uSeed, seed);
+        }
         if (colorPass && sFadeDbg)
         {
             static float sMin = 1e9f, sMax;
@@ -8398,6 +8643,14 @@ void Draw(const GLFuncs& gl)
                         spec = 0.025f;
                         shininess = 10.0f;
                     }
+                    else if (strstr(pMat, "trim") != nullptr || strstr(pMat, "underbody") != nullptr)
+                    {
+                        // Matte black plastic, the grille recess and the shade under the car: a small, wide sheen.
+                        // Tested before the rim: "trim" contains "rim", so the old order gave every seal, grille
+                        // and arch liner the chrome's tight highlight.
+                        spec = 0.07f;
+                        shininess = 26.0f;
+                    }
                     else if (strstr(pMat, "chrome") != nullptr || strstr(pMat, "rim") != nullptr)
                     {
                         // Steel, chrome and the wheel rims: a tight, bright highlight (a dielectric-like 0.10 / 48
@@ -8411,12 +8664,6 @@ void Draw(const GLFuncs& gl)
                         // when the game lights it.
                         spec = 0.46f;
                         shininess = 150.0f;
-                    }
-                    else if (strstr(pMat, "trim") != nullptr || strstr(pMat, "underbody") != nullptr)
-                    {
-                        // Matte black plastic, the grille recess and the shade under the car: a small, wide sheen.
-                        spec = 0.07f;
-                        shininess = 26.0f;
                     }
                 }
             }
@@ -8530,13 +8777,15 @@ void Draw(const GLFuncs& gl)
             ModelUniform1f(gl, uDamage, instance.mDamage);
             // The crush belongs to the bodywork: a tyre or a rim inside the crushed corner would be pulled away from
             // its own wheel arch, so the wheels keep their shape and the wing folds around them.
-            const bool wheelMat = pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
-                                  static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size() &&
-                                  pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName &&
-                                  (strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "tyre") !=
-                                       nullptr ||
-                                   strstr(pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName, "rim") !=
-                                       nullptr);
+            // "rim" is tested with "trim" excluded: the substring is in every seal, grille and arch liner too, and
+            // the old test froze those with the wheels while the knocked corner of the body folded in around them.
+            const char* pWheelMat = pModel && pModel->mKind == 0 && range.mMaterial >= 0 &&
+                                            static_cast<size_t>(range.mMaterial) < pModel->mMaterials.size()
+                                        ? pModel->mMaterials[static_cast<size_t>(range.mMaterial)].mName
+                                        : nullptr;
+            const bool wheelMat =
+                pWheelMat && (strstr(pWheelMat, "tyre") != nullptr ||
+                              (strstr(pWheelMat, "trim") == nullptr && strstr(pWheelMat, "rim") != nullptr));
             ModelUniform4f(gl, uDent, wheelMat ? 0.0f : dentFR, wheelMat ? 0.0f : dentFL, wheelMat ? 0.0f : dentRR,
                            wheelMat ? 0.0f : dentRL);
             ModelUniform1f(gl, uGlass, carGlass ? 1.0f : 0.0f);
@@ -8638,7 +8887,8 @@ void Draw(const GLFuncs& gl)
                     {
                         metal = 1.0f;
                     }
-                    else if (strstr(pMetalName, "chrome") != nullptr || strstr(pMetalName, "rim") != nullptr)
+                    else if (strstr(pMetalName, "chrome") != nullptr ||
+                             (strstr(pMetalName, "trim") == nullptr && strstr(pMetalName, "rim") != nullptr))
                     {
                         metal = 1.9f;
                     }
@@ -8745,6 +8995,7 @@ void Draw(const GLFuncs& gl)
                         ModelUniform1f(gl, uCloth, 0.0f);
                         ModelUniform1f(gl, uGrime, 0.0f);
                         ModelUniform1f(gl, uGlass, 0.0f);
+                        ModelUniform1f(gl, uSeed, 0.0f);
                         ModelUniform1f(gl, uGlow, 0.0f);
                         ModelUniform1f(gl, uDamage, 0.0f);
                         ModelUniform1f(gl, uLampBroken, 0.0f);

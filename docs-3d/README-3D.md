@@ -4057,6 +4057,14 @@ the character changed size between launches. All pedestrians have type `ped_3` �
 = 1.0 (the player is not smaller than NPCs); guard: log `[render3d] ped scale off` when the body falls outside 0.30–0.45
 cell.
 
+**Ped look cache and skin match (turn 585).** `sPedLooks` is a `std::unordered_map<int, PedLook>` (cleared in
+`ResetLevel`), replacing the fixed 32 entries whose overflow re-scanned and re-logged the sprite every frame.
+`SamplePedFamily` treats neighbouring `ChromaBucket`s (±1 on each axis, `SameChromaFamily`) as one family so
+palette shading on a boundary does not split a shirt's main colour. Skin is measured from the face band first
+(whole-box fallback) and the cloth/arm bands compare against that tone's channel ratios (`MatchesSkin`:
+green/red, blue/green, luminance 0.38..2.4×) instead of the generic tan test, which no longer drops peach/orange
+shirts or turns their arms bare; the dead `pTexture = pTexture` retry was removed.
+
 **Ped hairstyles (turn 147, extended in turn 151)**: the model carries 9 styles, one material each `ped_hair_0..8` —
 0 short, 1 long, 2 cap, 3 buzz cut, 4 afro, 5 ponytail, 6 mohawk, 7 knitted cap (watch cap), 8 fringe/mop.
 The renderer draws only the one the instance was given (`mHair`, `frame3d.cpp` hashes it from the sprite address,
@@ -5011,6 +5019,22 @@ recoloured sprite; the shader samples it at `vUv` like any textured model (`uPla
   bilinear surface the glass is 2.2 mm off and came through the windscreen panes at their rounded corners).
   `add_screen_glass_panel`'s rows crowd at the pane's ends (17 shares: 0, .015, .04, .075, .12, .18, .26, .36, .47,
   .58, .69, .78, .86, .92, .96, .985, 1) so the corner arc is a curve and not a step.
+
+**Turn 585 — sheet correctness and detail.** The plan's highlight pull-back now touches only paint-class pixels
+(`SheetChannel(cls, 1) > 127`, the class map's G weight, was `R <= 127` which caught stripes, chrome, lamps and
+windscreens). `BlurPaintTextureMasked` runs the lacquer blur as a normalised convolution weighted by the paint
+weight and mixes each texel with its sharp Lanczos value by the same weight, so the outline, glass, stripes and
+lamps stay sharp while the panel is smooth. `SheetFullTile` fills each region's full tile (padding included) with
+`SheetFu`/`SheetFv` clamped to 0..1: the `kSheetPad` margin is edge-extruded from each island and the `.glb` UVs
+(`PLAN_UV_PAD = 0.008`) are unchanged. Flanks keep the sprite's rim texels per source row (`flankRows`,
+`rowMap` maps row-median-dark wheel rows and class-glass rows to the nearest body row, a 5-tap Gaussian twice along
+the body) instead of one averaged `bandProfile`; above `spanFlank` the colour fades to `paint` so the flank and the
+`panel`/`roof`/plan roles meet on the same lacquer. `UpscaleLanczos` clamps the premultiplied output to the four
+surrounding source texels and the unsharp to the 3x3 min/max (anti-ringing); `SetSpriteTexParams` uses
+`GL_LINEAR` for `GL_TEXTURE_MAG_FILTER` when upscaled. In `Draw()` the `"rim"` test excludes `"trim"` for the
+material highlight branch (trim tested first), `wheelMat` (uDent) and `uMetal`; `SceneSpecularMap` reads `albedo`
+when a material has no uv (peds/lamps/chrome/rims), damage/soot use `vPaintLocal * uScale` with the per-instance
+`uSeed` (`ModelFrame` row 13.w) so scratches stay on the car, and the `uDent` waves tilt the vertex normal.
 
 ## Turn 308: wheels, arches and fender lips
 

@@ -47,6 +47,8 @@ layout(set = 0, binding = 13, std140) uniform ModelFrame
 #define uRimOn (mf.mRows[11].z)
 #define uGlowColour (mf.mRows[12].xyz)
 #define uPaint (mf.mRows[13].xyz)
+// Per-instance damage seed (Draw: a hash of the car's sprite key) packed into the free w slot of the paint row.
+#define uSeed (mf.mRows[13].w)
 #define uPlanRect (mf.mRows[14])
 #define uPlanTexel (mf.mRows[15].xy)
 #define uRimBand (mf.mRows[16].xyz)

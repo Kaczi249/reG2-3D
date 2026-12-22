@@ -22,6 +22,11 @@ uniform float uReflectionClipZ;
 #ifndef REG2_VK_UNIFORMS
 uniform vec3 uColour;
 #endif
+// The instance scale, needed here for the model-space damage pattern (the vertex stage has the same uniform; the
+// Vulkan wrapper takes it from the ModelFrame row).
+#ifndef REG2_VK_UNIFORMS
+uniform float uScale;
+#endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uCrack;
 #endif
@@ -190,6 +195,9 @@ uniform float uShadowPass;
 #endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uDamage;
+#endif
+#ifndef REG2_VK_UNIFORMS
+uniform float uSeed;
 #endif
 #ifndef REG2_VK_UNIFORMS
 uniform float uGlass;
@@ -417,12 +425,14 @@ void main()
 // A lens the game's own damage has already smashed: the lamp goes dark and loses its shine, where the car's
 // `mDamagedAreas` says so. Only the glass or lamp materials (the translucent ones) are touched.
   if (uLampBroken > 0.5) { albedo *= 0.16; }
-// Damage, from the car's own health: the paint dulls and the bare metal shows through in scratches. World space,
-// so the scratches stay put on the body while the car turns, and the same pattern never repeats down a row of
-// identical cars (they stand at different places).
+// Damage, from the car's own health: the paint dulls and the bare metal shows through in scratches. Model space
+// (vPaintLocal, before the door rotation, so a scratch stays on the door while it swings), converted to the level's
+// axes and scale; the per-instance seed keeps two cars of the same model from wearing the same scratches. World
+// space made the pattern slide over the body every frame the car moved or turned.
   if (uDamage > 0.01)
   {
-    vec2 q = vec2(vWorld.x + vWorld.y * 0.6, vWorld.z * 2.3 - vWorld.y * 0.4) * 11.0;
+    vec3 pLocal = vec3(vPaintLocal.x, -vPaintLocal.z, vPaintLocal.y) * uScale;
+    vec2 q = vec2(pLocal.x + pLocal.y * 0.6 + uSeed * 17.0, pLocal.z * 2.3 - pLocal.y * 0.4 + uSeed * 9.0) * 11.0;
     float row = floor(q.y);
     float seed = fract(sin(row * 12.9898) * 43758.5453);
     float dash = step(0.86, fract(q.x * 0.55 + seed));
@@ -432,12 +442,11 @@ void main()
     float scratch = dash * lane * gap;
     albedo = mix(albedo, albedo * 0.40 + vec3(0.24, 0.23, 0.21), scratch * uDamage * 0.80);
     albedo *= mix(1.0, 0.80, uDamage);
-// A badly damaged car is scorched: soot in big soft patches from the same world-space noise family, so the
-// burn marks stay on the body while it turns and never repeat down a row of parked cars.
+// A badly damaged car is scorched: soot in big soft patches from the same noise family, glued to the body.
     float burn = uDamage > 0.55 ? (uDamage - 0.55) / 0.45 : 0.0;
     if (burn > 0.0)
     {
-      vec2 b = vec2(vWorld.x * 3.1 + vWorld.z * 1.7, vWorld.y * 3.3 + vWorld.z * 2.9);
+      vec2 b = vec2(pLocal.x * 3.1 + pLocal.z * 1.7 + uSeed * 7.0, pLocal.y * 3.3 + pLocal.z * 2.9 + uSeed * 4.0);
       float soot = smoothstep(0.35, 0.75, sin(b.x) * 0.5 + 0.5) * (0.6 + 0.4 * sin(b.y * 1.7));
       albedo = mix(albedo, vec3(0.075, 0.070, 0.066), clamp(soot * burn * 0.85, 0.0, 0.85));
     }
@@ -458,8 +467,11 @@ void main()
   }
 // The specular strength comes from the art: the bright pixels of the sprite (chrome, a lamp lens, a highlight the
 // artist painted) throw the sun back, the dark ones (rubber, the shade under the car) do not. A specular map
-// built from the sprite's own luminance — SceneSpecularMap in the shared shader core.
-  float shine = SceneSpecularMap(texel.rgb, uSpecStrength);
+// built from the sprite's own luminance — SceneSpecularMap in the shared shader core. A material with no sheet uv
+// (chrome, rims, lamps, pedestrians) has texel = 0, so its own colour is what feeds the map: passing the zeroed
+// texel gave every one of them the map's dark minimum.
+  vec3 specBase = texel.a >= 0.4 ? texel.rgb : albedo;
+  float shine = SceneSpecularMap(specBase, uSpecStrength);
   vec3 lit = Shade(albedo, vNrm, vWorld, vec3(shine), uShininess, 1.0, 1.0);
 // The metallic sheen of a car's lacquer: the paint reflects the street it stands in — the sky above, the road
 // below and the sun as a sharp glint — tinted by the paint's own colour (a metal's reflection carries the

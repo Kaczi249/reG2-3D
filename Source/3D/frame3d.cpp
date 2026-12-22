@@ -77,6 +77,7 @@ FILE* port_3dLogFile();
 #include <stdio.h>
 #include <string.h>
 #include <map>
+#include <unordered_map>
 #include <vector>
 #include <algorithm>
 #include <stdlib.h>
@@ -2724,7 +2725,8 @@ bool SampleSpriteColour(const STexture* pTexture, const SpriteBox& box, const fl
 // A pedestrian's part read out of its sprite as a colour *family*: the art shades one shirt with three or four reds,
 // so the colour a body has to wear is the lightest of the family that covers most of the part, not the single most
 // frequent pixel (which is usually the shadow side). `rect` is a rectangle of the sprite's opaque box.
-bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin, float out[3]);
+bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin,
+                     const float* pSkin, float out[3]);
 
 // A sprite's pixels as RGBA, for the stand-in pass: the alpha is kept, because a sprite's background is the hole the
 // quad has to leave.
@@ -2736,15 +2738,11 @@ struct PedLook
     bool mValid;
 };
 
-struct PedLookEntry
-{
-    int mKey;
-    PedLook mLook;
-};
-
 // Every body on screen keeps its own size and colours, so the cache is per type and palette rather than one slot.
-PedLookEntry sPedLooks[32];
-int sPedLookEntries;
+// It is a map, not a fixed 32-slot table: the city's gang, service and civilian remaps plus the three bodies soon
+// overflowed the table, and every variant past the limit then rescanned the sprite's pixels 7 times per frame and
+// re-logged its look on every body of that kind on screen.
+std::unordered_map<int, PedLook> sPedLooks;
 
 // The colour of one sprite pixel, expanded through the palette the renderer would upload it with.
 unsigned int SpritePixel(const STexture* pTexture, int x, int y)
@@ -3414,7 +3412,52 @@ int ChromaBucket(unsigned int colour)
     return qr * 25 + qg * 5 + qb;
 }
 
-bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin, float out[3])
+// Whether a colour is the skin tone measured on the face: the shading of one skin keeps its channel ratios (green
+// to red, blue to green) and only the luminance moves. The generic tan test also let peach, orange and beige
+// shirts through, and those were then excluded from the cloth sample; comparing against the face's own ratios
+// keeps the shirt while still catching the darker and lighter shades of the same skin.
+bool MatchesSkin(unsigned int colour, const float skin[3])
+{
+    const float r = (colour & 0xFF) / 255.0f;
+    const float g = ((colour >> 8) & 0xFF) / 255.0f;
+    const float b = ((colour >> 16) & 0xFF) / 255.0f;
+    if (r < 0.05f || g < 0.04f || b < 0.02f)
+    {
+        return false;
+    }
+    const float sr = skin[0] > 0.05f ? skin[0] : 0.65f;
+    const float sg = skin[1] > 0.04f ? skin[1] : 0.44f;
+    const float sb = skin[2] > 0.02f ? skin[2] : 0.31f;
+    const float lum = 0.299f * r + 0.587f * g + 0.114f * b;
+    const float skinLum = 0.299f * sr + 0.587f * sg + 0.114f * sb;
+    if (lum < skinLum * 0.38f || lum > skinLum * 2.4f)
+    {
+        return false;
+    }
+    return fabsf(g / r - sg / sr) <= 0.12f && fabsf(b / g - sb / sg) <= 0.12f;
+}
+
+// Two coarse chroma buckets are the same family when they differ by at most one step on each axis: palette shading
+// can land on either side of the quantisation boundary, and exact-bucket matching split a shirt's main colour in
+// two and let a smaller detail win.
+bool SameChromaFamily(int a, int b)
+{
+    const int dr = a / 25 - b / 25;
+    if (dr < -1 || dr > 1)
+    {
+        return false;
+    }
+    const int dg = (a / 5) % 5 - (b / 5) % 5;
+    if (dg < -1 || dg > 1)
+    {
+        return false;
+    }
+    const int db = a % 5 - b % 5;
+    return db >= -1 && db <= 1;
+}
+
+bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float rect[4], bool skipSkin,
+                     const float* pSkin, float out[3])
 {
     const float width = static_cast<float>(box.mX1 - box.mX0);
     const float height = static_cast<float>(box.mY1 - box.mY0);
@@ -3433,7 +3476,7 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
         for (int x = x0; x <= x1; x++)
         {
             const unsigned int colour = SpritePixel(pTexture, x, y);
-            if (!colour || (skipSkin && IsSkinColour(colour)))
+            if (!colour || (skipSkin && (pSkin ? MatchesSkin(colour, pSkin) : IsSkinColour(colour))))
             {
                 continue;
             }
@@ -3472,7 +3515,7 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
         int family = 0;
         for (int j = 0; j < n; j++)
         {
-            if (buckets[j] == buckets[i])
+            if (SameChromaFamily(buckets[j], buckets[i]))
             {
                 family += counts[j];
             }
@@ -3492,7 +3535,7 @@ bool SamplePedFamily(const STexture* pTexture, const SpriteBox& box, const float
     {
         for (int i = 0; i < n; i++)
         {
-            if (buckets[i] != bestBucket)
+            if (!SameChromaFamily(buckets[i], bestBucket))
             {
                 continue;
             }
@@ -4161,7 +4204,7 @@ void AddStaticObjectModels()
 // The share of a band's opaque pixels that is skin. The arm band of a pedestrian whose look is a T-shirt with bare
 // arms (the player's own) is all skin; the cloth sampler, which skips skin, has then nothing left to read there but
 // the edge of the shirt and painted his sleeves in the shirt's colour.
-float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float rect[4])
+float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float rect[4], const float* pSkin)
 {
     const float width = static_cast<float>(box.mX1 - box.mX0);
     const float height = static_cast<float>(box.mY1 - box.mY0);
@@ -4181,7 +4224,7 @@ float BandSkinShare(const STexture* pTexture, const SpriteBox& box, const float 
                 continue;
             }
             total++;
-            if (IsSkinColour(colour))
+            if (pSkin ? MatchesSkin(colour, pSkin) : IsSkinColour(colour))
             {
                 skin++;
             }
@@ -4208,50 +4251,62 @@ int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms 
         {0.00f, 0.30f, 0.25f, 0.80f},  // sleeve, the arm down one side
     };
     SpriteBox box;
-    bool haveBox = SpriteBounds(pTexture, &box);
-    if (!haveBox)
-    {
-        pTexture = pTexture;
-        haveBox = SpriteBounds(pTexture, &box);
-    }
+    const bool haveBox = SpriteBounds(pTexture, &box);
     int found = 0;
     if (haveBox)
     {
-        // Skin first: the tan family of the whole figure (the face and the hands are both the ped's skin, wherever
-        // the frame puts them), and it is then kept out of the cloth bands.
+        // Skin first, from the face band (the head between the hair's top and the torso). The old whole-figure tan
+        // scan also caught peach and orange shirts, dropped them from the cloth sample and made the arms look bare;
+        // a frame whose face is hidden falls back to the whole figure's tan family. The measured tone is then what
+        // the cloth bands and the arm band exclude / count as skin (MatchesSkin), not the generic tan test.
         unsigned int colours[96];
         int counts[96];
         int n = 0;
-        for (int y = box.mY0; y <= box.mY1; y++)
-        {
-            for (int x = box.mX0; x <= box.mX1; x++)
+        const auto collectSkin = [&](const float rect[4]) {
+            const float width = static_cast<float>(box.mX1 - box.mX0);
+            const float height = static_cast<float>(box.mY1 - box.mY0);
+            const int rx0 = box.mX0 + static_cast<int>(rect[0] * width);
+            const int rx1 = box.mX0 + static_cast<int>(rect[2] * width + 0.5f);
+            const int ry0 = box.mY0 + static_cast<int>(rect[1] * height);
+            const int ry1 = box.mY0 + static_cast<int>(rect[3] * height + 0.5f);
+            for (int y = ry0; y <= ry1; y++)
             {
-                const unsigned int colour = SpritePixel(pTexture, x, y);
-                if (!colour || !IsSkinColour(colour))
+                for (int x = rx0; x <= rx1; x++)
                 {
-                    continue;
-                }
-                int slot = -1;
-                for (int i = 0; i < n; i++)
-                {
-                    if (colours[i] == colour)
-                    {
-                        slot = i;
-                        break;
-                    }
-                }
-                if (slot < 0)
-                {
-                    if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
+                    const unsigned int colour = SpritePixel(pTexture, x, y);
+                    if (!colour || !IsSkinColour(colour))
                     {
                         continue;
                     }
-                    slot = n++;
-                    colours[slot] = colour;
-                    counts[slot] = 0;
+                    int slot = -1;
+                    for (int i = 0; i < n; i++)
+                    {
+                        if (colours[i] == colour)
+                        {
+                            slot = i;
+                            break;
+                        }
+                    }
+                    if (slot < 0)
+                    {
+                        if (n >= static_cast<int>(sizeof(colours) / sizeof(colours[0])))
+                        {
+                            continue;
+                        }
+                        slot = n++;
+                        colours[slot] = colour;
+                        counts[slot] = 0;
+                    }
+                    counts[slot]++;
                 }
-                counts[slot]++;
             }
+        };
+        static const float kFaceBand[4] = {0.30f, 0.14f, 0.70f, 0.30f};
+        static const float kWholeBox[4] = {0.0f, 0.0f, 1.0f, 1.0f};
+        collectSkin(kFaceBand);
+        if (n == 0)
+        {
+            collectSkin(kWholeBox);
         }
         int skinCount = 0;
         unsigned int skinColour = 0;
@@ -4266,12 +4321,14 @@ int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms 
                 skinColour = colours[i];
             }
         }
+        bool haveSkin = false;
         if (skinColour)
         {
             out[2][0] = (skinColour & 0xFF) / 255.0f;
             out[2][1] = ((skinColour >> 8) & 0xFF) / 255.0f;
             out[2][2] = ((skinColour >> 16) & 0xFF) / 255.0f;
             found++;
+            haveSkin = true;
         }
         else
         {
@@ -4287,7 +4344,7 @@ int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms 
         bool have[5];
         for (int i = 0; i < 5; i++)
         {
-            have[i] = SamplePedFamily(pTexture, box, kParts[i], true, out[kSlots[i]]);
+            have[i] = SamplePedFamily(pTexture, box, kParts[i], true, haveSkin ? out[2] : nullptr, out[kSlots[i]]);
             if (have[i])
             {
                 found++;
@@ -4314,7 +4371,7 @@ int SamplePedColours(const STexture* pTexture, float out[8][3], bool* pBareArms 
         }
         // Bare arms: the arm band is all skin, so the sleeve is the skin too — the model then wears the arm itself
         // (ped_skin_arm) with no sleeve over it, and the outfit says so (kPedBareArms).
-        if (BandSkinShare(pTexture, box, kParts[4]) >= 0.5f)
+        if (BandSkinShare(pTexture, box, kParts[4], haveSkin ? out[2] : nullptr) >= 0.5f)
         {
             memcpy(out[5], out[2], sizeof(out[5]));
             if (pBareArms)
@@ -4449,11 +4506,11 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
             LogLine("\n");
         }
     }
-    for (int i = 0; i < sPedLookEntries; i++)
     {
-        if (sPedLooks[i].mKey == key && sPedLooks[i].mLook.mValid)
+        std::unordered_map<int, PedLook>::const_iterator it = sPedLooks.find(key);
+        if (it != sPedLooks.end() && it->second.mValid)
         {
-            *pLook = sPedLooks[i].mLook;
+            *pLook = it->second;
             return;
         }
     }
@@ -4577,13 +4634,7 @@ void ReadPedLook(Sprite* pSprite, PedLook* pLook)
     pLook->mValid = found > 0 || look.mOwnColours;
     if (pLook->mValid)
     {
-        // Out of entries the newest body simply goes uncached: a repeat costs a few palette reads, never a wrong colour.
-        if (sPedLookEntries < static_cast<int>(sizeof(sPedLooks) / sizeof(sPedLooks[0])))
-        {
-            sPedLooks[sPedLookEntries].mKey = key;
-            sPedLooks[sPedLookEntries].mLook = *pLook;
-            sPedLookEntries++;
-        }
+        sPedLooks[key] = *pLook;
     }
     LogLine(
             "[render3d] ped look: block %d remap %d %s, scale %.2f, %d/6 colours, outfit 0x%x, tex %dx%d; shirt %.2f "
@@ -9694,6 +9745,7 @@ void ResetLevel()
     sWorldFailed = false;
     InvalidateLampShadowTiles();
     sTopDownShadowValid = false;
+    sPedLooks.clear();
     PortModels3DDraw::ResetLevel();
     ResetAimedCar();
 }
