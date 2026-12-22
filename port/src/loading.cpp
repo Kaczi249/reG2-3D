@@ -14,8 +14,9 @@
 #include <SDL3/SDL.h>
 void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f32* pXyuv, const u32* pColours, s32 count, bool nearest);
 void port_FrameSize(int* pW, int* pH);
-void port_FrameScreenSize(int* pW, int* pH);
 void port_SetFrontendRendering(bool on);
+// reG2-3D: the frontend's widescreen frame: the design stretched over the whole frame for the picture (frontend_page.cpp).
+void port_FrontendStretch(bool stretched);
 #endif
 
 namespace PortLoading
@@ -25,8 +26,8 @@ namespace
 {
 // The loading pictures of the original game (the PlayStation release): data\frontend\Load00.tga .. Load03.tga, 640x480
 // 16-bit TGA (as gta2-frontend-fix's release installs them into the game's data folder and picks one at random).
-// Slots 9..12 of port_DrawPicture, after the logo (7) and the pause backdrop (8); drawn at their own 640x480,
-// centred (4:3, black bars on a wider frame).
+// Slots 9..12 of port_DrawPicture, after the logo (7) and the pause backdrop (8); stretched with the frame to fill it
+// (turn 532: the art keeps all of itself — the GTA2 logo in its top is whole on a widescreen, not cropped).
 const s32 kNumArts = 4;
 const s32 kFirstSlot = 9;
 
@@ -167,27 +168,17 @@ void SelectArt()
     }
 }
 
-// The picture fills the frame: the 4:3 art scaled up to cover it (cropped top and bottom on a wider screen, as the pause
-// backdrop), a shade under it and the bar over the frame's bottom — nothing else: the original's page is the picture
-// alone. drawingW x drawingH is the space the draws are in (640x480, the frontend's design, while the frontend stretches
-// it over a widescreen frame — port_FrontendFrame) and screenW x screenH the frame on the screen the renderer stretches
-// the design over.
-void Compose(f32 fraction, f32 drawingW, f32 drawingH, f32 screenW, f32 screenH)
+// The picture fills the frame: the 4:3 art stretched with the frame's shape (port_FrontendStretch — nothing of the art
+// is cropped, the GTA2 logo in its top stays whole on a widescreen), a shade under it and the bar over the frame's
+// bottom — nothing else: the original's page is the picture alone. drawingW x drawingH is the space the draws are in
+// (640x480, the frontend's design, stretched over a widescreen frame — port_FrontendFrame).
+void Compose(f32 fraction, f32 drawingW, f32 drawingH)
 {
     const Art& art = sArts[sArt];
     const f32 black = Rgba(0, 0, 0, 255);
     Rect(0, 0, drawingW, drawingH, black);
-    // The screen's pixels per drawing pixel, and the art's scale covering the screen (uniform: the frame's shape).
-    const f32 kx = screenW / drawingW;
-    const f32 ky = screenH / drawingH;
-    const f32 artScale = fmaxf(screenW / static_cast<f32>(art.mW), screenH / static_cast<f32>(art.mH));
-    const f32 artW = static_cast<f32>(art.mW) * artScale / kx;
-    const f32 artH = static_cast<f32>(art.mH) * artScale / ky;
-    const f32 ax = (drawingW - artW) * 0.5f;
-    const f32 ay = (drawingH - artH) * 0.5f;
-    const f32 ax1 = ax + artW;
-    const f32 ay1 = ay + artH;
-    const f32 xyuv[24] = {ax, ay, 0, 0, ax1, ay, 1, 0, ax1, ay1, 1, 1, ax, ay, 0, 0, ax1, ay1, 1, 1, ax, ay1, 0, 1};
+    const f32 xyuv[24] = {0, 0, 0, 0, drawingW, 0, 1, 0, drawingW, drawingH, 1, 1,
+                          0, 0, 0, 0, drawingW, drawingH, 1, 1, 0, drawingH, 0, 1};
     const u32 artWhite = 0xFFFFFFFFu;
     const u32 artColours[6] = {artWhite, artWhite, artWhite, artWhite, artWhite, artWhite};
     port_DrawPicture(art.mSlot, art.mW, art.mH, art.mPixels.data(), xyuv, artColours, 6, false);
@@ -219,24 +210,19 @@ void Compose(f32 fraction, f32 drawingW, f32 drawingH, f32 screenW, f32 screenH)
     }
 }
 
-// The frame the loading screen is drawn in: the drawing space (the frontend's 640x480 design across a widescreen frame)
-// and the frame on the screen it fills.
-bool FrameSize(f32* pDrawingW, f32* pDrawingH, f32* pScreenW, f32* pScreenH)
+// The space the loading screen is drawn in: the frontend's 640x480 design while it has one (stretched over a widescreen
+// frame, port_FrontendStretch), else the frame itself.
+bool FrameSize(f32* pDrawingW, f32* pDrawingH)
 {
     int dw = 0;
     int dh = 0;
-    int sw = 0;
-    int sh = 0;
     port_FrameSize(&dw, &dh);
-    port_FrameScreenSize(&sw, &sh);
-    if (dw <= 0 || dh <= 0 || sw <= 0 || sh <= 0)
+    if (dw <= 0 || dh <= 0)
     {
         return false;
     }
     *pDrawingW = static_cast<f32>(dw);
     *pDrawingH = static_cast<f32>(dh);
-    *pScreenW = static_cast<f32>(sw);
-    *pScreenH = static_cast<f32>(sh);
     return true;
 }
 
@@ -249,15 +235,15 @@ void ShowFrame(f32 fraction)
     }
     f32 drawingW;
     f32 drawingH;
-    f32 screenW;
-    f32 screenH;
-    if (!FrameSize(&drawingW, &drawingH, &screenW, &screenH))
+    if (!FrameSize(&drawingW, &drawingH))
     {
         return;
     }
     port_SetFrontendRendering(true);
     pgbh_BeginScene();
-    Compose(fraction, drawingW, drawingH, screenW, screenH);
+    // reG2-3D: the picture fills the frame across the frontend's design (a boot straight after the frontend leaves it set).
+    port_FrontendStretch(true);
+    Compose(fraction, drawingW, drawingH);
     pgbh_EndScene();
     port_SetFrontendRendering(false);
     FreeSurface();
@@ -275,13 +261,14 @@ bool DrawPage()
     }
     f32 drawingW;
     f32 drawingH;
-    f32 screenW;
-    f32 screenH;
-    if (!FrameSize(&drawingW, &drawingH, &screenW, &screenH) || !LoadArt(sArt))
+    if (!FrameSize(&drawingW, &drawingH) || !LoadArt(sArt))
     {
         return false;
     }
-    Compose(0.04f, drawingW, drawingH, screenW, screenH);
+    // reG2-3D: the frontend's page draws in the design's own pixels; the picture fills the whole frame instead.
+    port_FrontendStretch(true);
+    Compose(0.04f, drawingW, drawingH);
+    port_FrontendStretch(false);
     if (!sPageLogged)
     {
         sPageLogged = true;

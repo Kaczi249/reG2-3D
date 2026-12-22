@@ -18504,3 +18504,51 @@ written by the engine (10 digit glyphs, 2528 bytes)` (the 11x220 strip), `digits
 multiplier, 1676 bytes each); the clock `14:07` white, the cash `$00000000` green with its `$`, the ammo `15` as font
 text and the lives / multiplier digits all built from the faces at the layout's 4x scale; the CLASSIC HUD unchanged
 (gold `4:07`, `$0`, the same strip face).
+
+## Turn 533 — the widescreen main menu: only the background stretched, the logo and the text at their own shape; the loading picture fills the frame
+
+The user (after turn 516): "chce żeby samo tło było rozciągnięte, logo gry i czcionka nie może być" and then
+"popraw loading screen, ustaw też grafiki na fill, bo logo gta2 jest przycinane".
+
+- **What was wrong.** Turn 516 stretched the whole 640×480 frontend design over the wide frame: the background art
+  filled the screen, but the GTA2 logo baked into that art and every menu font came out 1.33× wider. And the loading
+  picture was a uniform cover (turn 516), which cropped its top — the GTA2 logo in the picture lost its upper part.
+- **Two drawings of one design** (`port/renderer/gl_renderer.{hpp,cpp}`): `SetDesignPage(bool)` — `mDesignPage` —
+  the design stretched over the logical frame (the art: `uScale` = 2/design, as turn 516) or in its own pixels with
+  the frame's scale and the design centred (`pageX = (logicalW - designW)/2` added to the shader's `uOffset`,
+  `ApplyState`). Both setters flush the batch first (one batch = one mapping), and `SetLogicalSize` resets the page
+  flag. `port_FrontendFrame` sets the stretched mapping at the start of each frontend frame; `port_FrontendStretch`
+  (`port/compat/src/video_port.cpp`) switches it around the loading picture (`port/src/loading.cpp` `ShowFrame`,
+  `DrawPage`) and the page (`frontend_page.cpp`).
+- **The logo at its own pixels** (`port/src/frontend_page.cpp`, new; `PortFrontend::Page()`, called after
+  `DrawBackground` in `Frontend::Render`): the page art's logo pad (147..494 × 53..144) is stretched with the art, so
+  the badge is read from the art on that page (the screen's 640×480 picture, or its two tiles composed — the game's
+  `tgaArray` names via `GetTgaIdxsForMenuScreen`), masked to a stadium (radius 45.5 on the spine y 45.5, opaque to
+  47, out by 48) and drawn 1:1 in its own 347×91 pixels, its left edge on the stretched pad's edge —
+  mathematically the stretched badge lies inside the 1:1 badge plus the black panel right of it (the left cap
+  ellipse fits in the round cap). The rest of the stretched pad is blacked: the right part (the black panel there)
+  and, on the pages that hide the logo (`PortOptionsMenu::HidesLogo` = `sShown && PortMenu::LogoHidden`), the whole
+  pad — a pixel past its left edge, where the stretched badge's tip is sampled across the pad's first column.
+  `Page()` then calls `port_FrontendStretch(false)`: the text, the rows, the port's panels and the hints draw in the
+  page's own pixels, the 640-wide layout centred in the frame.
+- **The pointer** (`port/compat/src/mouse.cpp`): `port_MousePos` reads the window point in the logical frame less
+  the page's centring `(screenW - designW)/2`.
+- **The loading picture fills the frame** (`port/src/loading.cpp`, `Compose`): it was a uniform cover since turn 516,
+  which cropped the picture's top and bottom on a wider screen — the GTA2 logo in the picture's top lost its upper
+  part. `Compose(fraction, drawingW, drawingH)` now draws the 640×480 art across the whole drawing space (the frame,
+  through `port_FrontendStretch(true)`), so the picture stretches with the frame's shape and nothing is cropped; the
+  shade and the bar stay by the frame (bar 72 % of the width, 56/480 from the bottom, 12/480 high). `FrameSize` no
+  longer needs the logical frame (`port_FrameScreenSize` out of loading.cpp).
+- **Support**: `port_DrawPictureVersioned` (`port/renderer/gbh_api.cpp`, slot 16 — the slot table now 17: the logo
+  picture is uploaded again when the page's art changes; `port_DrawPicture` always uploads once), `port_FrontendStretch`
+  in `port_platform.hpp`, `frontend_page.cpp` in both source lists of `port/CMakeLists.txt`.
+- **Measured** (hidden `bil` run, 1706×960 window, target 1704×960): the main menu (Start menu taxi page and the red
+  Play page) — the photo and the red bar span the whole frame while the logo is its own 347 px and the rows start at
+  logical x 406 (page 300 + 106); VIEW HIGH SCORES (3_Tables) and ENTER NAME (2_Name) the same; the OPTIONS page
+  (RedBar art) and the GAME page (logo hidden: pure black pad, no sliver at 147 log. px in the 3× zoom); the click at
+  window (1001, 570) entered START PLAY IN AREA and the first game frame is 2560×1440 with the HUD as before; the
+  frontend loading page (Load03) and the `skip_frontend` boot frames fill the frame at 2560×1440 with the picture's
+  whole GTA2 logo in sight; `GTA2_WELCOME=1` still shows the style page in its own wide layout; ASPECT RATIO 4:3
+  (`port_aspect_ratio = 1`) gives the plain 640×480 page (1280×960 target, no cover, no shift). `tools/build3d.sh`
+  builds clean.
+- **Docs**: README-3D (the widescreen section, the loading screen paragraph), PLAN-3D bullet 533.

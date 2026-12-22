@@ -52,6 +52,10 @@ class GLRenderer : public IRenderer
     void SetDesignSize(s32 width, s32 height);
     s32 DesignWidth() const { return mDesignW; }
     s32 DesignHeight() const { return mDesignH; }
+    // reG2-3D: the design's own pixels, centred in the logical frame (the page's text and pictures over the art stretched
+    // across it), instead of the design stretched over the frame (the art itself, port_FrontendStretch).
+    void SetDesignPage(bool page);
+    bool DesignPage() const { return mDesignPage; }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the bridges the 3D pass drives the renderer through.
     // The GL function table, so the 3D pass uses the same loaded entry points.
     const GLFuncs& Funcs() const { return gl; }
@@ -192,6 +196,7 @@ class GLRenderer : public IRenderer
     // reG2-3D: the drawing design (SetDesignSize), 0 when the logical frame is the drawing space itself.
     s32 mDesignW;
     s32 mDesignH;
+    bool mDesignPage;
     s32 mTargetW;
     s32 mTargetH;
     s32 mDrawableW;

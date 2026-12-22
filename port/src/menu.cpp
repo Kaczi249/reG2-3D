@@ -2423,6 +2423,12 @@ const PortSaves::Entry& SelectedSave()
     return sSaves[selected < count && items[selected].mKind == kSave ? items[selected].mArg : 0];
 }
 
+// reG2-3D: the page covers the frontend's logo pad (frontend_page.cpp blacks the stretched art's logo out over it).
+bool LogoHidden()
+{
+    return HidesLogo();
+}
+
 void Close()
 {
     // reG2-3D (docs-3d/UPSTREAM-3D.md): frontend menus must not retain gameplay pause-tab mode.

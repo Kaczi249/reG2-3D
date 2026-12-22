@@ -1128,3 +1128,12 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`PortGlyphs::NoteDigitStrip` / `MarkDigitTexture`, `BuildDigitFace`, `port_UnmarkFontTexture`), the SA HUD's clock
   and cash draw their own cells through `DrawStripDigit` with two port palettes keeping the white / green colours, the
   ammo is font text and the RGBA digit atlas is gone; the turn 520 renderer/tool work t527 had reverted restored.
+- 533: widescreen frontend, second pass — only the background art is stretched: `GLRenderer::SetDesignPage` draws the
+  page in its own pixels, the 640×480 design centred in the frame (the art keeps the stretched mapping);
+  `PortFrontend::Page()` (`port/src/frontend_page.cpp`, after `DrawBackground`) draws the logo pad from the page's own
+  art 1:1 under a stadium mask (the stretched badge lies inside it plus a black panel right of it; hidden-logo pages
+  black the whole pad), then `port_FrontendStretch(false)` for the text, rows and panels; `port_MousePos` subtracts
+  the page's centring; loading picture drawn across the whole frame (`loading.cpp` `Compose`, no cover crop) so the
+  GTA2 logo in the art stays whole; `port_DrawPictureVersioned` (slot 16) so the logo sprite re-uploads with the
+  page's art; measured: rows start at logical 406, badge 347 px, click (1001, 570) enters START PLAY IN AREA, 4:3 and
+  the welcome page unchanged.

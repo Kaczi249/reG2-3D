@@ -137,6 +137,9 @@ Result HoverPauseTab(f32 scale, f32 left, f32 top);
 
 const wchar_t* Title();
 
+// reG2-3D: the page covers the frontend's logo pad (the pages that have no room for the logo).
+bool LogoHidden();
+
 // The 640x480 layout at that scale and screen position, on a black panel sized to the page if asked.
 // Needs the frontend's style.
 void Draw(f32 scale, f32 left, f32 top, bool panel);
