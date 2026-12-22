@@ -1,100 +1,52 @@
 # reG2-3D
 
-**GTA2 in full 3D — with extras.** reG2-3D is a fork of reG2 that adds a third-person 3D view to Grand
-Theft Auto 2: a camera behind the character, 3D models of the city, cars and people, modern lighting, shadows,
-sky, weather and water. On top of that it brings features the original never had: a weather simulation with
-rain and thunderstorms, save anywhere, a weapon wheel, sprint, your own music on the car radio, a GTA San
-Andreas style HUD and more. The game itself is untouched — same missions, physics and timing. Press **V** to
-switch between the classic top-down view and 3D at any time.
+**GTA2 in full 3D, with extras.** reG2-3D is a fork of reG2 that adds a third-person 3D view to Grand
+Theft Auto 2 — a camera behind the character, the city, cars and people as 3D models, modern lighting,
+shadows, weather and water — plus features the original never had. The game itself is untouched: same
+missions, physics and timing. Press **V** to switch between the classic top-down view and 3D at any time.
 
 ![Driving in the 3D view](docs-3d/screenshots/screenshot-1.png)
 
-## The 3D view
+## What it adds
 
-- **Camera** — GTA III / San Andreas style: mouse look, crosshair in the centre of the screen (shots land
-  where you aim), keeps clear of walls and follows ramps. Works on foot and in vehicles. **CAMERA DISTANCE**,
-  **DISTANCE AT SPEED** and **LOOK AHEAD** tune the boom.
-- **Movement** — relative to the camera (forward, back, strafe). In a vehicle, **CHASE CAMERA** makes the
-  camera turn with your car.
-- **The city in 3D** — streets, facades, roofs, stairs, ramps, bridges and water built from the game's own map
-  data, with the game's original tiles.
-- **Cars, people, objects** — all 83 cars have their own model; pedestrians are animated (clothing colours
-  from the game's sprites, weapons in hand); phone booths, traffic lights, trees, the crane, the crusher and
-  the roadblock are 3D too, the remaining objects stay as the game's sprites.
-- **Car damage** — dents, cracked windscreens, crushed wrecks, lamps that light up, sirens.
-- **Light and atmosphere** — sun and moon on the game's day/night clock, soft shadows, street lamps,
-  headlights and brake lights, light from fires, explosions and gunfire, neon signs lighting the street,
-  ambient occlusion, bloom, fog, sky with stars and clouds, water with waves and reflections.
-- **Weather** — a continuous weather simulation (GAME > WORLD > **WEATHER**): sun, clouds, overcast, light
-  rain, rain, thunderstorms with lightning and thunder, and fog, blending into one another through the day in
-  both views — rain drops and wet streaks in 3D, fog wisps and the lightning veil from above.
-- **Effects** — muzzle flashes, smoke, casings, a flamethrower stream; explosions with scorch marks, flying
-  debris and blast clouds; god rays, lens flare, depth of field, motion blur; a screen defocus that hides the
-  sprite → model swap when you press **V**.
-- **Sound** — true spatial 3D sound in the 3D view: the OpenAL listener sits at the camera, sounds fall off
-  with distance and carry the height of their source above the street; the top-down view keeps the original's
-  panning and volume.
-- **Fonts and screens** — every letter drawn from smooth vector faces the engine builds itself (the game's
-  own fonts and colours, rasterised at the screen's real resolution); the main menu and loading screen fill a
-  widescreen, with the PlayStation release's loading pictures when the game data has them.
+- **3D view** — GTA III / San Andreas style camera: mouse look, crosshair in the centre of the screen,
+  collision with walls, ramps, on foot and in vehicles. **CHASE CAMERA**, **CAMERA DISTANCE**, **DISTANCE AT
+  SPEED** and **LOOK AHEAD** tune it.
+- **The city, cars and people** — streets, facades, roofs, stairs and water built from the game's own map
+  data and tiles; all 83 cars, animated pedestrians and key props (phone booths, traffic lights, trees, the
+  crane, the crusher, the roadblock) have their own models; car damage, lamps and sirens.
+- **Light, weather and effects** — sun and moon on the game's day/night clock, soft shadows, street lamps,
+  headlights, light from fires, explosions, gunfire and neon signs, bloom, motion blur and fog; a continuous
+  **WEATHER** simulation with clouds, rain, thunderstorms and lightning; muzzle flashes, smoke, debris,
+  scorch marks, blast clouds, god rays, lens flare and depth of field.
+- **Sound** — true spatial 3D sound in the 3D view: the OpenAL listener follows the camera, sounds fall off
+  with distance and have height. The top-down view keeps the original's sound.
+- **Gameplay extras** — **SAVE ANYWHERE** (ten manual save slots), **SPRINT** with a stamina bar and
+  **JUMP ASSIST**, **WEAPON WHEEL**, **PUNCH**, **RADIO DIAL**, **MIXTAPE** (your own music as a radio
+  station), **GORE** options (keep bodies, bigger and longer blood pools, footprints), gamepad **ANALOGUE
+  FEEL** presets, **MOUSE AIM** with classic controls.
+- **Interface** — a new pause menu (LOAD, BRIEF, MAP, STATS, OPTIONS, GAME) and options in six pages (GAME,
+  GRAPHICS, CAMERA, DISPLAY, SOUND, CONTROLS), GPS routes on the radar, a radar that turns with the 3D
+  camera, **HUD STYLE = NEW** (GTA San Andreas style), smooth vector fonts and a widescreen main menu and
+  loading screen.
 
 ![On foot in the 3D view](docs-3d/screenshots/screenshot-2.png)
 
-## Gameplay extras
-
-- **SAVE ANYWHERE** — ten manual saves per profile from the pause menu's **GAME** tab (**SAVE GAME** row), next
-  to the church and autosave slots; off in network games, and it also rescues a player who falls through the
-  map.
-- **SPRINT and JUMP ASSIST** — hold **Left Shift** (pad **L3**) on foot to run faster while the stamina bar
-  lasts; JUMP ASSIST makes every jump go a little further.
-- **WEAPON WHEEL** — hold **T** (pad **LB**) to pick your weapon from a pie, in slow motion in single player.
-- **PUNCH** — fight with your fists while your weapon stays drawn (CONTROLS > PUNCH).
-- **RADIO DIAL and MIXTAPE** — hold the next-station control in a radio car to tune a real dial with static;
-  your own albums (MP3, FLAC, WAV, Ogg Vorbis in the game folder's `media/`) play as an extra station, with
-  RADIO TUNING, REMEMBER RADIO STATION and TURN RADIO OFF.
-- **GORE** — keep bodies, bigger and longer-lasting pools of blood, bloody footprints, longer blood tracks.
-- **RADAR and HUD** — GPS routes to your mission target and waypoint on the minimap, a radar that turns with
-  the 3D camera, and **HUD STYLE = NEW**: a GTA San Andreas style HUD built from the game's own sprites.
-- **ANALOGUE FEEL** — dead zone and steering/pedal curves for gamepads (ORIGINAL, SMOOTH, SNAPPY, HEAVY,
-  CUSTOM).
-- **MOUSE AIM** — with CLASSIC controls the pointer turns the character and shoots toward it in the 2D view
-  too.
-
-## Top-down view on Vulkan
-
-With **RENDERER = VULKAN** the classic top-down view is drawn by the same 3D renderer, from above: real
-map geometry and shadows, with the game's original sprites in place of the models. Gameplay and HUD stay the
-same. **RENDERER = OPENGL** keeps the classic renderer. Both switch live.
-
-## The new pause menu
-
-A full-screen menu with six tabs: **LOAD**, **BRIEF**, **MAP**, **STATS**, **OPTIONS**, **GAME**. It works
-with keyboard, mouse, gamepad and touch — the hints follow the device you use, and the cursor works in 3D
-too. **MAP** shows the city with districts, gangs, legend, zoom and your waypoint; **LOAD** opens your saves
-behind a warning; **OPTIONS** is laid out in six pages — **GAME**, **GRAPHICS**, **CAMERA**, **DISPLAY**,
-**SOUND**, **CONTROLS** — with **PLAYER**, **WORLD**, **EFFECTS** and **KEYBINDINGS** subpages, numbered
-sliders and a binding table of keyboard, alternate key and gamepad per control.
-
-![The MAP tab — districts, gang territories, legend and zoom](docs-3d/screenshots/menu-map.png)
-
-## New options
+## Key options
 
 | Where | Option | What it does |
 | --- | --- | --- |
 | **GAME** | **3D VIEW** | Start in 3D (on by default). **V** switches at any time. |
-| **GAME** > **SAVES** | **AUTOSAVE**, **SAVE ANYWHERE** | Autosave after jobs and frenzies; ten manual save slots from the pause **GAME** tab. |
-| **GAME** > **PLAYER** | **SPRINT**, **JUMP ASSIST**, **WEAPON WHEEL**, **WHEEL SLOW MOTION** | Sprint with a stamina bar, higher jumps, the weapon pie and its slow motion. |
-| **GAME** > **PLAYER** | **BLOOD**, **KEEP BODIES**, **BIGGER POOLS**, **LONGER BLOOD**, **FOOTPRINTS** | The GORE group: blood and bodies as in the original or richer. |
-| **GAME** > **WORLD** | **TIME OF DAY**, **CYCLE LENGTH**, **START TIME**, **CLOCK**, **WEATHER** | Day and night settings; **WEATHER** turns the whole weather simulation on or off. |
-| **GRAPHICS** | **PRESET**, **RENDERER** | **CLASSIC** or **ENHANCED** graphics preset; **VULKAN** or **OPENGL** renderer, switching live. |
-| **GRAPHICS** | **MODERN LIGHTING**, **SHADOWS**, **CAR HEADLIGHTS**, **LIGHT EFFECTS** | Sun and moon lighting, shadows, highlights and water, or the classic look. |
-| **GRAPHICS** > **EFFECTS** | **AMBIENT OCCLUSION**, **BLOOM**, **MOTION BLUR**, **FIRE EFFECTS**, **GUN EFFECTS** | Post effects, including the camera motion blur. |
-| **GRAPHICS** > **EFFECTS** | **SCORCH MARKS**, **DEBRIS**, **BLAST CLOUD** | Explosion extras: soot marks, flying debris and cloud shapes. |
-| **CAMERA** | **CHASE CAMERA**, **CAMERA DISTANCE**, **DISTANCE AT SPEED**, **LOOK AHEAD** | The 3D camera: follows your heading, boom length in percent, pulls back and looks ahead with speed. |
+| **GAME** > **SAVES** | **AUTOSAVE**, **SAVE ANYWHERE** | Autosave after jobs and frenzies; ten manual save slots. |
+| **GAME** > **WORLD** | **TIME OF DAY**, **WEATHER** | Day/night cycle settings; **WEATHER** turns the weather simulation on or off. |
+| **GRAPHICS** | **PRESET**, **RENDERER** | **CLASSIC** or **ENHANCED** graphics; **VULKAN** or **OPENGL** renderer, switching live. |
+| **GRAPHICS** | **MODERN LIGHTING**, **SHADOWS**, **CAR HEADLIGHTS**, **LIGHT EFFECTS** | Modern sun/moon lighting and shadows, or the classic look. |
+| **CAMERA** | **CHASE CAMERA**, **CAMERA DISTANCE**, **DISTANCE AT SPEED**, **LOOK AHEAD** | The 3D camera follows your heading, pulls back and looks ahead with speed. |
 | **DISPLAY** > **HUD** | **HUD STYLE** | **CLASSIC** (the original GTA2 HUD) or **NEW** (GTA San Andreas style). |
-| **SOUND** | **3D SOUND**, **RADIO DIAL**, **RADIO TUNING**, **REMEMBER RADIO STATION**, **TURN RADIO OFF**, **MIXTAPE SOURCE**, **MIXTAPE ORDER** | Spatial sound, the car radio's dial, station memory and your own music. |
-| **CONTROLS** | **MOUSE AIM**, **PUNCH**, **ANALOGUE FEEL**, **STEER DEAD ZONE**, **STEER CURVE**, **PEDAL CURVE** | Mouse aim with classic controls, fists with a weapon drawn, gamepad feel. |
-| **CONTROLS** > **KEYBINDINGS** | **KEYBOARD**, **ALTERNATE**, **GAMEPAD** | One row per control, including SPRINT, WEAPON WHEEL, PUNCH and NEXT / PREVIOUS STATION. |
+| **SOUND** | **3D SOUND**, **RADIO DIAL**, **RADIO TUNING**, **MIXTAPE SOURCE**, **MIXTAPE ORDER** | Spatial sound, the car radio's dial and your own music. |
+| **CONTROLS** | **MOUSE AIM**, **PUNCH**, **ANALOGUE FEEL**, **KEYBINDINGS** | Mouse aim with classic controls, fists, gamepad feel, rebinding. |
+
+![The MAP tab — districts, gang territories, legend and zoom](docs-3d/screenshots/menu-map.png)
 
 ![OPTIONS > CAMERA — 3D VIEW, CHASE CAMERA and the 3D camera options](docs-3d/screenshots/menu-settings.png)
 
@@ -108,7 +60,6 @@ sliders and a binding table of keyboard, alternate key and gamepad per control.
 | Sprint (on foot) | **Left Shift** (pad **L3**) |
 | Weapon wheel | **T** (pad **LB**) |
 | Punch (with PUNCH on) | **G** (pad **X**) |
-| Radio dial | Hold the next-station control in a radio car |
 | Fire, change weapon, enter cars | Your usual keys |
 
 Gamepad, twin stick and touch controls from reG2 all work in the 3D view as well. Technical details are in
@@ -123,65 +74,32 @@ tools/build3d.sh                                  # Linux: build/build-linux, ru
 tools/build-release.sh linux|windows|android|all # release builds (Windows via llvm-mingw, Android via Gradle)
 ```
 
-`tools/build-release.sh` fetches the pinned toolchains and libraries on demand; the build is described in
-[`tools/README.md`](tools/README.md) and [`docs-3d/README-3D.md`](docs-3d/README-3D.md).
+The build is described in [`tools/README.md`](tools/README.md) and [`docs-3d/README-3D.md`](docs-3d/README-3D.md).
 
 ## Other repositories and credits
 
-reG2-3D stands on other people's work. These are the repositories and projects it uses or takes ideas from;
-their licences and credits stay with them.
+reG2-3D stands on other people's work; their licences and credits stay with them.
 
-**The base:**
-- [reG2-project/reG2](https://github.com/reG2-project/reG2) — the reG2 port this fork is built on: `main` here is
-  upstream `main` plus our commits, merged with newer upstream releases from time to time. Everything in the
-  reG2 section below comes from it.
-- [CriminalRETeam/gta2_re](https://github.com/CriminalRETeam/gta2_re) — the decompiled GTA2 source in `Source/`;
-  the credit for the game code goes to the CriminalRETeam.
-- [reG2-project/reG2-3DS](https://github.com/reG2-project/reG2-3DS) and
-  [MrMilenko/reG2](https://github.com/MrMilenko/reG2) — the reG2 community ports for the Nintendo 3DS and the
-  original Xbox.
-
-**Features and ideas taken from:**
-- [almost-drowned-rat/Grand-Theft-Auto-2-Recompiled](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled)
-  (MIT) — SAVE ANYWHERE, GORE, SPRINT / JUMP ASSIST, the 3D camera extras, the weather simulation, the
-  explosion extras and neon signs, the weapon wheel, MIXTAPE and the radio dial, ANALOGUE FEEL and PUNCH are
-  ports or re-implementations of its modules. Its documentation is copied, with its licence, under
-  [`docs-3d/reference/rat/`](docs-3d/reference/rat/); the gamepad drawings (CC0) come from its `assets/ui/`
-  (see [`port/resources/CREDITS-pads.md`](port/resources/CREDITS-pads.md)).
-- [gennariarmando/gta2-frontend-fix](https://github.com/gennariarmando/gta2-frontend-fix) — the loading screen
-  with the PlayStation pictures, MOUSE AIM and the menu slider/capture details were re-implemented from its
-  behaviour (the repository has no licence, so no code or art was taken).
-- [gennariarmando/classic-hud](https://github.com/gennariarmando/classic-hud) — the layout of **HUD STYLE = NEW**.
-- [Hezkore/hez-gta-re3](https://github.com/Hezkore/hez-gta-re3) — a study of GTA III's camera compared with
-  ours ([`docs-3d/RE3-NOTES.md`](docs-3d/RE3-NOTES.md)); no code taken.
-- [Vike's GTA2 11.44](https://gtamp.com/gta2/) — some of the community crash fixes.
-- [Michroma](https://github.com/googlefonts/Michroma-font) — the font of the reG2 logo (OFL).
-
-**Libraries, tools and assets** (versions pinned in [`port/packaging/versions.sh`](port/packaging/versions.sh)):
-
-| Project | Used for | Version |
-| --- | --- | --- |
-| [SDL3](https://github.com/libsdl-org/SDL) | window, input, audio, GL/Vulkan context | 3.4.22 |
-| [OpenAL Soft](https://github.com/kcat/openal-soft) | 3D sound | 1.25.2 |
-| [ENet](https://github.com/lsalzman/enet) | multiplayer transport (vendored in `port/net/enet/`) | 1.3.18 + master `5aa1b68` |
-| [ANGLE](https://github.com/mmozeiko/build-angle) | OpenGL ES over Direct3D 11 on Windows | 2026-12-20 |
-| [libarchive](https://github.com/libarchive/libarchive), [unshield](https://github.com/twogood/unshield) | first-start setup: archives and InstallShield cabinets | 3.8.11 / 1.6.2 |
-| [zlib](https://github.com/madler/zlib), [xz](https://github.com/tukaani-project/xz) | PNG captures and libarchive's dependencies | 1.4 / 5.8.5 |
-| [libbink](https://github.com/raynorpat/libbink) | Bink 1 movie decoder (LGPL 2.1+) | commit `73d884f` |
-| [naett](https://github.com/hrydgard/ppsspp/tree/master/ext/naett-lib) (PPSSPP's copy of [erkkah/naett](https://github.com/erkkah/naett)) | update-check HTTP | commit `aa2a55c` |
-| [dr_libs](https://github.com/mackron/dr_libs), [stb_vorbis](https://github.com/nothings/stb) | MIXTAPE decoders: MP3, FLAC, WAV, Ogg Vorbis | `dfbebc36` / v1.25 |
-| [stb_truetype](https://github.com/nothings/stb) | rasterising the font faces (imgui copy in the GTA2Hax submodule) | — |
-| [Khronos Vulkan headers](https://github.com/KhronosGroup/Vulkan-Headers) | Vulkan backend | — |
-| [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) | Windows cross toolchain | 20261215 |
-| [AppImage type2-runtime](https://github.com/AppImage/type2-runtime) | AppImage launcher | 20251108 |
-| [Blender](https://www.blender.org/) | building the car, ped, prop and weapon models in `tools/models/blender/` (development only) | 5.3 |
-
-**Submodules** (tools for the matching decompilation build in the root `CMakeLists.txt` only):
-[GTA2Hax](https://github.com/CriminalRETeam/GTA2Hax),
-[gta2_re_compile_tools](https://github.com/CriminalRETeam/gta2_re_compile_tools),
-[cpp_permuter](https://github.com/CriminalRETeam/cpp_permuter),
-[Manual-DLL-Loader](https://github.com/CriminalRETeam/Manual-DLL-Loader),
-[Detours](https://github.com/MrSapps/Detours).
+- **Base:** [reG2-project/reG2](https://github.com/reG2-project/reG2) — the port this fork is built on (`main`
+  is upstream `main` plus our commits); [CriminalRETeam/gta2_re](https://github.com/CriminalRETeam/gta2_re) —
+  the decompiled GTA2 source in `Source/`.
+- **Features and ideas:** [almost-drowned-rat/Grand-Theft-Auto-2-Recompiled](https://github.com/almost-drowned-rat/Grand-Theft-Auto-2-Recompiled)
+  (MIT) — SAVE ANYWHERE, GORE, SPRINT / JUMP ASSIST, camera extras, weather, explosions and neon, weapon wheel,
+  MIXTAPE, radio dial, ANALOGUE FEEL and PUNCH are ports of its modules (its docs are in
+  [`docs-3d/reference/rat/`](docs-3d/reference/rat/), the CC0 pad drawings in
+  [`port/resources/CREDITS-pads.md`](port/resources/CREDITS-pads.md));
+  [gennariarmando/gta2-frontend-fix](https://github.com/gennariarmando/gta2-frontend-fix) — loading screen,
+  MOUSE AIM and menu details re-implemented (no licence, no code taken);
+  [gennariarmando/classic-hud](https://github.com/gennariarmando/classic-hud) — **HUD STYLE = NEW** layout;
+  [Hezkore/hez-gta-re3](https://github.com/Hezkore/hez-gta-re3) — GTA III camera study
+  ([`docs-3d/RE3-NOTES.md`](docs-3d/RE3-NOTES.md)); Vike's GTA2 11.44 — community crash fixes;
+  [Michroma](https://github.com/googlefonts/Michroma-font) — logo font (OFL).
+- **Libraries** (versions pinned in [`port/packaging/versions.sh`](port/packaging/versions.sh)): SDL3 3.4.22,
+  OpenAL Soft 1.25.2, ENet 1.3.18 + `5aa1b68`, ANGLE 2026-12-20, libarchive 3.8.11, unshield 1.6.2, zlib 1.4,
+  xz 5.8.5, libbink `73d884f`, naett `aa2a55c`, dr_libs `dfbebc36`, stb_vorbis v1.25, stb_truetype, Khronos
+  Vulkan headers, llvm-mingw 20261215, AppImage type2-runtime 20251108, Blender 5.3 (models, development).
+- **Submodules** (matching decompilation build only): GTA2Hax, gta2_re_compile_tools, cpp_permuter,
+  Manual-DLL-Loader, Detours.
 
 GTA2 itself — maps, sprites, sounds and the game data — is not included; you need your own copy (the free 2004
 release works).
