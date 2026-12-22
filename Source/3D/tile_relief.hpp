@@ -61,16 +61,23 @@ struct Seam
 struct Config
 {
     // Relief height in level cells for a full 0..1 luminance range. The normal's slope is this times the luminance
-    // gradient over the 64 texels (so 0.14 gives ~0.9 slope on a strong two-texel edge, and the measured tilt of
-    // the stored normals is ~19 deg mean / ~41 deg at the 90th percentile — 0.05 was 8 deg / 18 deg, too flat to
-    // read). `REG2_3D_BUMPHEIGHT` overrides it at load.
-    float mHeightScale = 0.14f;
+    // gradient over the 64 texels (so 0.70 gives ~4.3 slope on a strong two-texel edge). With the smoothing below
+    // the measured tilt of the stored normals is 29.4 deg mean / 60.7 deg at the 90th percentile (turn 562's 0.14
+    // smoothed 0 passes was 19.6 / 42.2, turn 546's 0.05 was 8.0 / 18.0) and the texel-to-texel tilt step drops
+    // 13.0 -> 8.8 deg mean — deeper and smoother at once. `REG2_3D_BUMPHEIGHT` overrides it at load.
+    float mHeightScale = 0.70f;
     // How many texels inside the tile the seam profile is ramped into (both sides end at the same border height).
     float mEdgeBlendPx = 4.0f;
     // Mean absolute RGB difference (0..1) an edge pair must beat to be treated as a continuous seam.
     float mMatchThreshold = 0.05f;
     // Consensus passes over the side graph so sides joined by seams share one border profile.
     int mRelaxPasses = 24;
+    // Turn 606: separable [1 2 1]/4 smoothing passes over the tile's height field before the normals and the
+    // parallax depth are taken from it (the tile's own edges clamped, the neighbour's padding built from the
+    // smoothed fields after). Softens the one-texel luminance steps so the deeper relief has smooth shoulders
+    // (sigma grows as sqrt(passes/2) texels: 6 passes is ~1.7). 0 gives the unsmoothed turn-562 maps back;
+    // `REG2_3D_BUMPBLUR` overrides it at load.
+    int mSmoothPasses = 6;
 };
 
 // Output for one tile: mNormal is kPaddedSize x kPaddedSize RGBA8, R/G/B = tangent-space normal * 0.5 + 0.5

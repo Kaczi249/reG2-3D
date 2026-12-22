@@ -2064,7 +2064,7 @@ void BuildTileRelief(TileLoader loader)
             }
         }
     }
-    // Turn 601: how many [1 2 1]/4 smoothing passes the height field gets before the normals are taken from it
+    // Turn 606: how many [1 2 1]/4 smoothing passes the height field gets before the normals are taken from it
     // (0 = the unsmoothed turn-562 maps, for an A/B). Read at load like BUMPHEIGHT — it is part of the bake.
     if (const char* pBlur = getenv("REG2_3D_BUMPBLUR"))
     {

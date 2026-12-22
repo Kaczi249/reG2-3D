@@ -540,6 +540,50 @@ void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, 
         }
     }
 
+    // Turn 606: smooth the tile's height field before the normals and the parallax depth are taken from it. The
+    // field is luminance, so a one-texel line of bright art (lettering, a window frame, the weave of a brick) was
+    // a one-texel wall in the relief — at the deeper height the user asked for those spikes dominated and the
+    // slopes jumped in a single texel. Each pass is a separable [1 2 1]/4 blur with the tile's own edges clamped;
+    // the padding (the neighbour's texels) is built from these smoothed fields afterwards, so the relief still
+    // runs on into the neighbour. A blur leaves the slope of a ramp alone (a linear height keeps its gradient), so
+    // the depth the height scale asks for survives — it is the texel-to-texel steps that get soft shoulders.
+    if (config.mSmoothPasses > 0)
+    {
+        std::vector<float> tmp(static_cast<size_t>(kSize) * kSize);
+        for (int i = 0; i < tileCount; i++)
+        {
+            if (!reliefValid[static_cast<size_t>(i)])
+            {
+                continue;
+            }
+            std::vector<float>& h = finalH[static_cast<size_t>(i)];
+            for (int pass = 0; pass < config.mSmoothPasses; pass++)
+            {
+                for (int y = 0; y < kSize; y++)
+                {
+                    for (int x = 0; x < kSize; x++)
+                    {
+                        const float l = h[static_cast<size_t>(y) * kSize + (x > 0 ? x - 1 : 0)];
+                        const float r = h[static_cast<size_t>(y) * kSize + (x + 1 < kSize ? x + 1 : kSize - 1)];
+                        tmp[static_cast<size_t>(y) * kSize + x] =
+                            0.25f * (l + r) + 0.5f * h[static_cast<size_t>(y) * kSize + x];
+                    }
+                }
+                for (int y = 0; y < kSize; y++)
+                {
+                    const int yu = y > 0 ? y - 1 : 0;
+                    const int yd = y + 1 < kSize ? y + 1 : kSize - 1;
+                    for (int x = 0; x < kSize; x++)
+                    {
+                        h[static_cast<size_t>(y) * kSize + x] =
+                            0.25f * (tmp[static_cast<size_t>(yu) * kSize + x] + tmp[static_cast<size_t>(yd) * kSize + x]) +
+                            0.5f * tmp[static_cast<size_t>(y) * kSize + x];
+                    }
+                }
+            }
+        }
+    }
+
     const float slopeScale = config.mHeightScale * 32.0f;
     for (int i = 0; i < tileCount; i++)
     {

@@ -20928,3 +20928,45 @@ The turn-600 `pedpose.py` change (`FINGER_OPEN`, `THUMB_OPPOSE`) is now mirrored
   `REG2_3D_TESTPUNCH=0.5` and `REG2_3D_TESTSMOKE=1` renders as before. The build carried the parallel session's
   relief/light work-in-progress because committed HEAD (`t603`) was transiently inconsistent there
   (`world3d.cpp`'s `mSmoothPasses` before their `tile_relief.hpp` hunk) — this change is that 14-line hunk only.
+
+## Turn 606 — the relief deeper and smoother: 6 blur passes over the height field, height 0.14 → 0.70 cells, parallax default 6
+
+The user: "chce zrobić jeszcze głębiej, ale też żeby wygładzić przejścia". At turn 562's 0.14 cells the stored
+normals tilted 19.6° mean / 42.2° at the 90th percentile and the texel-to-texel tilt step was 13.0° mean — and the
+step grows with the height: a deeper bake alone turned every one-texel luminance edge (lettering, a window frame, a
+brick joint) into a one-texel wall.
+
+- **Height smoothing (`Config::mSmoothPasses`, default 6; `REG2_3D_BUMPBLUR=<passes>` overrides at load).** In
+  `PortTileRelief::Build` (`Source/3D/tile_relief.cpp`), after the ramped height field `finalH` is built and before
+  the padded height/normal pass, every relief tile gets `mSmoothPasses` separable [1 2 1]/4 blurs (the tile's own
+  edges clamped; σ ≈ √(passes/2) = 1.7 texels at 6). The neighbour padding is built from the smoothed fields
+  afterwards, so the relief still runs on into the neighbour, and the A channel (parallax depth) is the smoothed
+  height, so the parallax slide is smooth too. A blur leaves a ramp's slope alone, so the depth the height scale
+  asks for survives.
+- **Deeper bake.** `Config::mHeightScale` 0.14 → 0.70 cells (`tile_relief.hpp`; `REG2_3D_BUMPHEIGHT` still
+  overrides at load, the `[render3d] tile relief:` line still ends with `height %.2f cells`).
+- **Parallax default 5 → 6** (`world3d.cpp`, `vk3d.cpp`): the blur lowers the height spread (std 0.141 → 0.119
+  across all tiles), so the extra texel keeps the parallax shift at least as deep as before.
+- **Measured on the dumped 80x80 maps** (hidden bil, 623 relief tiles, 0.70 / 6 passes vs turn 562's 0.14 / 0
+  passes):
+  - normal tilt: **29.4° mean**, 25.4° p50, **60.7° p90**, 74.3° p99, max 81.2° (was 19.6 / 15.7 / 42.2 / 61.1 /
+    79.4) — half again as deep;
+  - texel-to-texel tilt step: **8.8° mean**, 19.9° p90, 37.9° p99 (was 13.0 / 27.5 / 45.6) — 32 % smoother;
+  - 8-bit saturation 0.04 % of components (was 0.00 %); texels beyond 75° (where the shader's clamp blends the
+    normal back towards the geometric one) 0.78 %;
+  - height channel: mean 0.498 (still centred per group), std 0.075; seam mismatch (own border texel vs the
+    neighbour's padding texel) mean 0.004, max 0.177 of 1.0 (was 0.001 / 0.153) — 0.024 texels of parallax at 6;
+  - `REG2_3D_BUMPBLUR=0 REG2_3D_BUMPHEIGHT=0.14` reproduces the turn-562 maps exactly (19.6° / 42.2°, step 13.0°);
+  - choice of the pair (offline sweep over the unsmoothed height fields): 3 passes / 0.44 → 26.5° mean; 4 / 0.60 →
+    30.1° (step 6.4 ° offline metric); 6 / 0.70 → 29.6° (step 5.5, σ 1.7 texels); 8 / 0.80 → 29.4° (step 5.0, σ 2.0
+    — starts to blur the art detail).
+- **In the game** (hidden GL, bil, `REG2_3D_HOUR=12 REG2_3D_WEATHER=clear REG2_3D_WET=0`, live switch vs
+  `REG2_3D_BUMP=0`): corridor (44.5, 102) 2.53 mean / 17.4 % >4 / 5.0 % >12; construction-yard wall close-up
+  (84.5, 243.4, yaw 3.6, dist 2.4) 3.92 / 14.5 % / 8.8 %; the stone pavement shows deeper grooves and slabs, whole
+  frame brightness 0.97× the flat look (the fence there is a cut-out tile, so it keeps the flat normal).
+  Vulkan (`REG2_3D_VULKAN=1 REG2_3D_VULKANFRAME=1`): corridor 3.90 mean / 34.3 % >4 / 5.0 % >12, no validation
+  errors; log `tile relief: … 5140 seams … height 0.70 cells`.
+- **Assets.** `assets/relief/bil/normal_sheet.png` and `height_sheet.png` regenerated from the new bake (623 tiles,
+  80 px, half size); `index.csv` unchanged (same grid).
+- Docs: README-3D switch rows (`BUMPHEIGHT` default, `BUMPBLUR` new, `PARALLAX` default) and the lighting note;
+  `PLAN-3D.md` 606.

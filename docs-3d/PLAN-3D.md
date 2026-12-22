@@ -1414,3 +1414,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   opening shares 1.00 / 0.94 / 0.84 / 0.70 (`FINGER_OPEN`) before the proximal/distal curl, thumb opposition
   0.30 rad about z (`THUMB_OPPOSE`, mirrored on the left hand) composed with its x opening; hidden test run with
   the worktree build: 110 models, 420 301 triangles, 0 failed, punch/smoke poses render as before.
+- 606: relief deeper and smoother — `PortTileRelief::Config::mSmoothPasses` 6 [1 2 1]/4 blurs over the tile height
+  field before the normals/parallax depth (smoothing after `finalH`, padding built from the smoothed fields,
+  `REG2_3D_BUMPBLUR` at load), `mHeightScale` 0.14 -> 0.70 cells, `REG2_3D_PARALLAX` default 5 -> 6; bil dumps:
+  tilt 19.6/42.2 deg -> 29.4/60.7 deg (mean/p90), texel-to-texel tilt step 13.0 -> 8.8 deg mean, sat 0.04 %,
+  >75 deg 0.78 %, seam mismatch 0.004; `BUMPBLUR=0 BUMPHEIGHT=0.14` reproduces t562 exactly; hidden GL clear-noon
+  vs BUMP=0: corridor 2.53 / yard wall 3.92 mean, Vulkan 3.90, no validation errors; sheets regenerated.
