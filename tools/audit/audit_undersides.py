@@ -1,17 +1,16 @@
 """Offline audit of the underside pass (`world3d_bake.cpp`) over every district map.
 
-The 3D view adds a downward-facing copy of a block's lid wherever the original camera never saw the bottom of a
-cell: overhangs, decks, and the ceiling of a covered passage. The map itself stores only the top and the four
-walls, so a hole in a ceiling is a lid the bake gave no underside to. This script reads the .gmp maps directly
-(the DMAP chunk) and replays the bake's underside rule block by block, listing the lids that get an underside
-(and, with --missing, the lids that still get none although the column under them is open).
+The 3D view gives every lid an inverted copy of itself at the block's own bottom: the map stores only the top and
+the four walls, so a hole in a ceiling is a lid the bake gave no underside to. This script reads the .gmp maps
+directly (the DMAP chunk) and replays the bake's underside rule block by block, listing the lids that get an
+underside.
 
     python3 tools/audit/audit_undersides.py                       # bil, wil, ste from the per-user data folder
     python3 tools/audit/audit_undersides.py --maps wil --csv /tmp/undersides.csv
 
-Reported per map: the wall-storey ceilings (a lid whose block below carries wall words — the covered passage,
-turn 518), the deck ceilings (turn 517) and the rest (overhangs, turn 208). The pixel-based exclusions of the
-bake (`tileIsObject`, `lidIsObject`) are not evaluated here; they can only remove rows.
+Reported per map: the full-cell ceilings, the partial shapes (the underside is the shape's own rectangle) and the
+diagonal shapes (the block's lid is a triangle of half a cell, and so is its underside — turn 555). The pixel-based
+exclusions of the bake (`tileIsObject`, `lidIsObject`, foliage) are not evaluated here; they can only remove rows.
 """
 
 import os
@@ -27,6 +26,7 @@ WALL = 0x400  # block_face::wall
 TILE_MASK = 0x3FF  # block_face::tile_idx_mask
 DIAGONAL_WALL_UP_LEFT = 0xB4
 PARTIAL_BLOCK_LEFT = 0xD4
+PARTIAL_CENTRE_BLOCK = 0xF4
 
 
 def load_gmp(path):
@@ -83,50 +83,26 @@ def has_floor(block):
 
 
 def underside_kind(get, x, y, level):
-    """The bake's underside decision for the block at (x, y, level): 'wall', 'deck', 'overhang' or None."""
+    """The bake's underside decision for the block at (x, y, level): 'ceiling', 'shape', 'diagonal' or None.
+
+    Turn 555: every lid whose storey below has no lid or ramp of its own gets the inverted copy — whatever its
+    height, whether the block carries wall words, and whether there is any ground under the column (the wil
+    bridge over the canal has none).
+    """
     block = get(x, y, level)
     if block is None or level <= 1:
         return None
-    left, right, top, bottom, lid, _, slope = block
+    lid = block[4]
     if lid == 0 and not is_gradient(block):
         return None
-    bits = slope & 0xFC
+    if has_floor(get(x, y, level - 1)):
+        return None  # a floor / ramp on the storey below: no room between it and this lid
+    bits = slope_bits(block)
     if DIAGONAL_WALL_UP_LEFT <= bits < PARTIAL_BLOCK_LEFT:
-        return None  # a diagonal shape is not a cell square
-    below = get(x, y, level - 1)
-    if below is not None and (below[4] != 0 or is_gradient(below)):
-        return None  # a floor / ramp below already fills the plane
-
-    floor_neighbours = 0
-    lid_neighbours = 0
-    for dx, dy in ((-1, 0), (1, 0), (0, -1), (0, 1)):
-        if has_floor(get(x + dx, y + dy, level - 1)):
-            floor_neighbours += 1
-        neighbour = get(x + dx, y + dy, level)
-        if neighbour is not None and (neighbour[4] & TILE_MASK) != 0:
-            lid_neighbours += 1
-    if floor_neighbours >= 2:
-        kind = "overhang"
-    else:
-        own_walls = (left | right | top | bottom) != 0
-        column_ground = False
-        for down in range(level - 1, -1, -1):
-            under = get(x, y, down)
-            if under is not None and (under[4] != 0 or is_gradient(under)):
-                column_ground = True
-                break
-        if own_walls:
-            kind = "overhang" if column_ground else None  # a span deck over a street
-        elif column_ground and (lid & TILE_MASK) != 0 and not is_gradient(block) and lid_neighbours >= 2:
-            kind = "deck"  # turn 517: the lid-only middle of a deck over a passage
-        else:
-            kind = None
-    if kind is None:
-        return None
-    below_has_walls = below is not None and (below[0] | below[1] | below[2] | below[3]) != 0
-    if below_has_walls and kind != "deck":
-        return "wall"  # turn 518: a ceiling resting on the passage's wall storey
-    return kind
+        return "diagonal"
+    if PARTIAL_BLOCK_LEFT <= bits <= PARTIAL_CENTRE_BLOCK:
+        return "shape"
+    return "ceiling"
 
 
 def scan(get):
@@ -164,13 +140,13 @@ def main():
             print("%-4s missing: %s" % (name, path))
             continue
         rows = scan(load_gmp(path))
-        kinds = {"wall": 0, "deck": 0, "overhang": 0}
+        kinds = {"ceiling": 0, "shape": 0, "diagonal": 0}
         for row in rows:
             kinds[row[4]] += 1
             if out:
                 out.write("%s,%d,%d,%d,%d,%s\n" % (name, row[0], row[1], row[2], row[3], row[4]))
-        print("%-4s undersides: %4d  (wall-storey ceilings %3d, deck ceilings %3d, overhangs %4d)"
-              % (name, len(rows), kinds["wall"], kinds["deck"], kinds["overhang"]))
+        print("%-4s undersides: %5d  (full-cell ceilings %5d, partial shapes %3d, diagonal triangles %3d)"
+              % (name, len(rows), kinds["ceiling"], kinds["shape"], kinds["diagonal"]))
     if out:
         out.close()
         print("report: %s" % args.csv)

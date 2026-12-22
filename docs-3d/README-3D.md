@@ -2573,6 +2573,17 @@ from the underside pass in `world3d_bake.cpp` (diagonal shapes stay excluded, pa
 `undersides` wil 2722 → 3780, bil 5156 → 8752, ste 3590 → 6434 triangles. `tools/audit/audit_undersides.py`
 replays the rule over the district maps and lists them (wall-storey ceilings 2388 / 729 / 1615).
 
+**Every lid's underside (turn 555)**: the gates of the pass above (floor neighbours, ground in the column, the
+deck middle) are gone. A block with a top above level 1 that is not object art gets the inverted copy of its lid
+whenever there is room under it (`openUnder`: the storey below has no lid and no gradient ramp), whatever the
+height, its wall words, or whether the map stores any ground under the column at all — the `ste` walkway at
+202..207 × 147..162 lvl 4/5 hangs over a road the map does not store and was open to the sky from underneath. The
+copy sits at `z0` with the lid's own tile (`CoveredBox` still skips cells the game already drew). Diagonal shapes
+get the same half-cell triangle the game's `draw_lid` draws for them (`underTri`: 0xB8/0xC8 up-right, 0xBC/0xCC
+down-left, 0xC0/0xD0 down-right, 0xB4/0xC4 the whole cell), partial shapes their `PartialShapeBounds` rectangle.
+`undersides` wil 3780 → 57 696 triangles, ste 6434 → 47 787, bil 8752 → 53 512 (world 271 543 → 325 459 /
+315 156 → 356 509 / 338 172 → 382 932); `tools/audit/audit_undersides.py` replays it: 34 376 / 32 280 / 30 041 quads.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".

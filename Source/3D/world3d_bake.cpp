@@ -1972,103 +1972,31 @@ bool Bake()
                         }
                     }
                 }
-                // An overhanging block — a roof, a deck, the underside of a bridge whose column below is empty air —
-                // has no bottom face in the map: the original's camera was always above it. Looking up from beneath
-                // one showed the lid's back side a storey too high or nothing at all, so the block gets its own
-                // underside here, facing down and drawn with its lid tile.
+                // Every lid is a floor the top-down view paints from above; the map stores no bottom face for it,
+                // so seen from below the block shows its back or nothing at all. The bake gives each lid an inverted
+                // copy of itself at the block's own bottom (z0), drawn with the lid's own tile — the ceiling over
+                // whatever the space under it is. The three narrow rules this replaces (an overhang with floors
+                // around it, a deck whose column reaches the ground, the lid-only middle of a deck over a passage)
+                // missed everything else: the closed walkway of wil at 202..207,157..162 hangs two storeys over a
+                // gap the map has no ground in, so no "ground under the column" test can find the street it spans,
+                // and from below it was open to the sky.
+                // The only question left is whether there is room right under the block: a lid or a ramp on the
+                // storey below is a floor at the same height (stacked storeys have no space between them), anything
+                // else — a wall storey, an air block, the map's void over the canal — leaves room under the lid.
                 // A lid whose tile is object art (the overhead wires, a hanging lamp, a sign) is an overlay, not
-                // mass: the block is not an overhang and has no underside. Giving it one put a second copy of the
+                // mass: the block is not a ceiling and has no underside. Giving it one put a second copy of the
                 // wire tile on a downward quad at the block's bottom — seen from the street as loose scraps of
                 // cable floating in the air, while the top-down view never shows the bottom of a cell at all.
                 const bool lidIsObject =
                     (pBlock->mLid & block_face::tile_idx_mask) != 0 && tileIsObject(faceTexture(pBlock->mLid));
-                int floorNeighbours = 0;
-                bool spanOverGround = false;
-                bool deckCeiling = false;
-                // A storey of wall below the block (walls and no lid, which is how a multi-storey facade is
-                // stored) does not cancel the underside: a ceiling over a covered passage rests on the passage's
-                // wall storey (wil, 228,30 / 228,32 lvl 4 — the white coffered ceiling of the ZAIBATSU arcade),
-                // and without it the lid's back face is culled and the sky shows through. The turn-220 "brown
-                // wing" at a slanted corner came from the diagonal shapes (excluded below) and partial shapes use
-                // their own rectangle; inside a building the added quad is hidden by the walls.
-                if (!lidIsObject && hasTop && level > 1 &&
-                    (!pBelow || (!pBelow->mLid && !IS_GRADIENT_SLOPE(pBelow->mSlopeType))))
-                {
-                    static const int kFx[4] = {-1, 1, 0, 0};
-                    static const int kFy[4] = {0, 0, -1, 1};
-                    for (int i = 0; i < 4; i++)
-                    {
-                        const int nfx = x + kFx[i], nfy = y + kFy[i];
-                        if (nfx < 0 || nfy < 0 || nfx > 255 || nfy > 255)
-                        {
-                            continue;
-                        }
-                        const gmp_block_info* pFloor = gMap_0x370->GetBlockOrNull(
-                            static_cast<u8>(nfx), static_cast<u8>(nfy), static_cast<u8>(level - 1));
-                        if (pFloor && (pFloor->mLid != 0 || IS_GRADIENT_SLOPE(pFloor->mSlopeType)))
-                        {
-                            floorNeighbours++;
-                        }
-                    }
-                    // A deck spanning a street has no storey under it to count floors on: the floor it hangs over is
-                    // the road two or three levels down. Its own wall words say it is a built block, and the ground
-                    // under the column says the space beneath it is one the player walks in — without either the
-                    // bridge over the road got no bottom and the 3D view looked out at the sky under its edge.
-                    if (floorNeighbours < 2)
-                    {
-                        const int ownWalls = pBlock->mLeft | pBlock->mRight | pBlock->mTop | pBlock->mBottom;
-                        bool columnGround = false;
-                        for (u32 down = level; down-- > 0;)
-                        {
-                            const gmp_block_info* pDown = gMap_0x370->GetBlockOrNull(
-                                static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(down));
-                            if (pDown && (pDown->mLid != 0 || IS_GRADIENT_SLOPE(pDown->mSlopeType)))
-                            {
-                                columnGround = true;
-                                break;
-                            }
-                        }
-                        spanOverGround = ownWalls != 0 && columnGround;
-                        // A ceiling over a connector: the block is the middle of a deck — a real lid and no wall
-                        // words of its own, at least two of its level neighbours carrying a lid — with ground under
-                        // its column (the passage beneath the roof). The top-down map never draws a bottom face, so
-                        // the connector at 237,40/238,40 lvl 3 (wil) read as an open roof; this is the deck the floor
-                        // rule above (deckNoLid, turn 207) looks for, read the other way round.
-                        if (ownWalls == 0 && columnGround && (pBlock->mLid & block_face::tile_idx_mask) != 0 &&
-                            !IS_GRADIENT_SLOPE(pBlock->mSlopeType))
-                        {
-                            int lidNeighbours = 0;
-                            for (int i = 0; i < 4; i++)
-                            {
-                                const int nfx = x + kFx[i], nfy = y + kFy[i];
-                                if (nfx < 0 || nfy < 0 || nfx > 255 || nfy > 255)
-                                {
-                                    continue;
-                                }
-                                const gmp_block_info* pN = gMap_0x370->GetBlockOrNull(
-                                    static_cast<u8>(nfx), static_cast<u8>(nfy), static_cast<u8>(level));
-                                if (pN && (pN->mLid & block_face::tile_idx_mask) != 0)
-                                {
-                                    lidNeighbours++;
-                                }
-                            }
-                            deckCeiling = lidNeighbours >= 2;
-                        }
-                    }
-                }
-                // An overhang over a storey the camera can stand on gets an underside: either the storey below has
-                // floors of its own around the cell, or the deck's column reaches the ground (the bridge over the
-                // road) — or it is the lid-only middle of a deck over a passage (deckCeiling). A cell that has none
-                // of the three is interior mass and would just be triangles.
-                // A diagonal wall or a triangular-sided shape is not a cell square: its underside is a triangle of the
-                // shape, and a square quad under it would hang out of the shape on two sides. It sits on the wall of
-                // the storey below anyway, so no underside is owed.
+                const bool openUnder =
+                    pBelow == NULL || (pBelow->mLid == 0 && !IS_GRADIENT_SLOPE(pBelow->mSlopeType));
                 const bool diagonalShape = slopeBits >= DIAGONAL_WALL_UP_LEFT && slopeBits < PARTIAL_BLOCK_LEFT;
                 const float underX0 = partialShape ? partX0 : 0.0f;
                 const float underX1 = partialShape ? partX1 : 1.0f;
                 const float underY0 = partialShape ? partY0 : 0.0f;
                 const float underY1 = partialShape ? partY1 : 1.0f;
-                if (!lidIsObject && !diagonalShape && (floorNeighbours >= 2 || spanOverGround || deckCeiling) &&
+                if (!lidIsObject && hasTop && level > 1 && openUnder &&
                     !PortWorld3D::CoveredBox(before, after, fx + underX0, fx + underX1, fy + underY0, fy + underY1,
                                              z0 - 0.03f, z0 + 0.03f))
                 {
@@ -2094,21 +2022,56 @@ bool Bake()
                         const float uy0 = fy + underY0, uy1 = fy + underY1;
                         const float u0 = 0.5f + underX0 * 63.0f, u1 = 0.5f + underX1 * 63.0f;
                         const float v0 = 0.5f + underY0 * 63.0f, v1 = 0.5f + underY1 * 63.0f;
-                        const float underWorld[2][3][3] = {
-                            {{ux0, uy0, z0}, {ux0, uy1, z0}, {ux1, uy1, z0}},
-                            {{ux0, uy0, z0}, {ux1, uy1, z0}, {ux1, uy0, z0}}};
-                        const int underCorner[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                        // Corners in the order a down-facing winding runs: (x0,y0), (x0,y1), (x1,y1), (x1,y0).
+                        const float underCorner[4][3] = {
+                            {ux0, uy0, z0}, {ux0, uy1, z0}, {ux1, uy1, z0}, {ux1, uy0, z0}};
                         const float underUvFull[4][2] = {{u0, v0}, {u0, v1}, {u1, v1}, {u1, v0}};
-                        for (int t = 0; t < 2; t++)
+                        // A diagonal block's lid is not the cell square: the game draws the half its diagonal keeps
+                        // (MapRenderer::draw_lid's sDiagonalLidType — up-right keeps (x0,y0)(x1,y1)(x0,y1), down-left
+                        // (x0,y0)(x1,y0)(x1,y1), down-right (x0,y1)(x0,y0)(x1,y0), up-left the whole cell). The
+                        // underside is the same half facing down: a square quad under a diagonal shape hung out of
+                        // the shape on two sides.
+                        int underTri[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                        int underTriCount = 2;
+                        if (diagonalShape)
                         {
+                            switch (slopeBits)
+                            {
+                                case DIAGONAL_WALL_UP_RIGHT:
+                                case TRIANGULAR_SIDES_DIAGONAL_UP_RIGHT:
+                                    underTriCount = 1;
+                                    underTri[0][0] = 0, underTri[0][1] = 1, underTri[0][2] = 2;
+                                    break;
+                                case DIAGONAL_WALL_DOWN_LEFT:
+                                case TRIANGULAR_SIDES_DIAGONAL_DOWN_LEFT:
+                                    underTriCount = 1;
+                                    underTri[0][0] = 0, underTri[0][1] = 2, underTri[0][2] = 3;
+                                    break;
+                                case DIAGONAL_WALL_DOWN_RIGHT:
+                                case TRIANGULAR_SIDES_DIAGONAL_DOWN_RIGHT:
+                                    underTriCount = 1;
+                                    underTri[0][0] = 0, underTri[0][1] = 1, underTri[0][2] = 3;
+                                    break;
+                                default:
+                                    break;  // up-left: the game draws the whole cell, and so does the underside
+                            }
+                        }
+                        for (int t = 0; t < underTriCount; t++)
+                        {
+                            float underWorld[3][3];
                             float underUv[3][2];
                             for (int c = 0; c < 3; c++)
                             {
-                                underUv[c][0] = underUvFull[underCorner[t][c]][0];
-                                underUv[c][1] = underUvFull[underCorner[t][c]][1];
+                                const int corner = underTri[t][c];
+                                for (int k = 0; k < 3; k++)
+                                {
+                                    underWorld[c][k] = underCorner[corner][k];
+                                }
+                                underUv[c][0] = underUvFull[corner][0];
+                                underUv[c][1] = underUvFull[corner][1];
                                 TileUv(underMode, underUv[c][0], underUv[c][1]);
                             }
-                            PortWorld3D::CaptureTriangle(pUnder, underWorld[t], underUv, tileCutOut(pUnder));
+                            PortWorld3D::CaptureTriangle(pUnder, underWorld, underUv, tileCutOut(pUnder));
                             repairedFaces++;
                             undersides++;
                         }

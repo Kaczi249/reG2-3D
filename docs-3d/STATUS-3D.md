@@ -19169,3 +19169,40 @@ club, while the top-down view has no vegetation there — "zweryfikuj to".
   - `bil`: foliage tiles 219,220 (tile 404 no longer listed), **952 blocks -> 119 trees** unchanged.
   - `wil`: foliage tiles 849,856, **576 blocks -> 72 trees** unchanged.
   - `tools/build3d.sh --target gta2` builds clean.
+
+## Turn 555 — every lid gets its underside: ceilings at any height, the `ste` walkway over the road, and the diagonal shapes
+
+The user's screenshot (`ste`, `cell 201,157 lvl 2`, `pos 201.7 157.1 2.5`, `yaw 161 S pitch 12`,
+`see 202,156 lvl 2 -x tile 110 cut`) showed the soffit of the enclosed walkway over the road with the sky shining
+through it, and missing undersides on the slanted connectors; the ask was to make the rule global — copy the lid's
+own tile and add it inverted, whatever the height of the ceiling, with the bake deciding what can be walked under.
+
+- **What the map has there** (`ste.gmp`): the closed walkway over the road runs `202..207` × `147..162` at levels 4
+  and 5 (`lid 675 / 681` with the window wall words `0x106e / 0x1070`, and the lvl-2 `lid 0` ramp walk at `201,157`
+  — a stair of gradient slopes `0x04 / 0x08 / 0x0c / 0x10`). The columns under the walkway carry **no blocks at all**
+  below level 2 — the map does not store the road under it — so the turn-208 `spanOverGround` and the turn-517
+  `deckCeiling` test ("is there ground anywhere in the column?") answered no for every cell of it, the lid's back
+  face was culled, and from the street the underside was a few stray quads with the sky between them.
+- **Fix** (`Source/3D/world3d_bake.cpp`, the underside pass): the three narrow gates (`floorNeighbours >= 2`,
+  `spanOverGround`, `deckCeiling`) are gone. A block gets the inverted copy of its lid when it has a top (`hasTop`),
+  sits above level 1, is not `lidIsObject` (object art stays an overlay) and there is room under it — `openUnder`:
+  the storey below carries no lid and no gradient ramp (`pBelow == NULL || (pBelow->mLid == 0 &&
+  !IS_GRADIENT_SLOPE(pBelow->mSlopeType))`), because a lid or a ramp one storey down is a floor at the same height
+  with no space between the two. That is the "can the player be under it" question read straight off the map: a
+  wall storey, an air block or the map's void over the canal all leave room. The copy sits at `z0` (the block's own
+  bottom) with the lid's own tile; the `CoveredBox` test still skips the cells the game already drew.
+- **Diagonal shapes** are no longer excluded. The game draws a diagonal block's lid as the half-cell triangle its
+  diagonal keeps (`MapRenderer::draw_lid`, `sDiagonalLidType`): up-right `0xB8 / 0xC8` keeps
+  `(x0,y0)(x1,y1)(x0,y1)`, down-left `0xBC / 0xCC` `(x0,y0)(x1,y0)(x1,y1)`, down-right `0xC0 / 0xD0`
+  `(x0,y1)(x0,y0)(x1,y0)`, up-left `0xB4 / 0xC4` the whole cell. The underside is that same triangle facing down
+  (`underTri` / `underTriCount`); a square quad under one hung out of the shape on two sides. Partial shapes keep
+  their own rectangle (`PartialShapeBounds`) and now actually get it instead of being skipped by the gates.
+- **Measured** (`[render3d]` `undersides` / `world baked`, hidden runs): wil 3780 → **57 696** triangles, world
+  271 543 → **325 459**; ste 6434 → **47 787**, 315 156 → **356 509**; bil 8752 → **53 512**, 338 172 → **382 932**
+  (+19.9 % / +13.1 % / +13.2 % of the world). In the game: the user's own view is closed (ste 201.7,157.1, yaw 161°,
+  pitch 12° — the soffit runs unbroken under the walkway), its ramp from below (202.5,153.5 looking up) is closed
+  too, the wil arcade `228,30..32` unchanged (pick `228,31 lvl 4 z=4 -z tile 107`), the wil street and the bil
+  lattice bridge (tile 87 cut-out keeps its see-through underside) unchanged; fps 79 / 101 / 80 at the test spots.
+- **Audit** (`tools/audit/audit_undersides.py`) replays the new rule: bil 34 376 (33 036 full-cell + 311 partial +
+  1029 diagonal), wil 32 280 (31 237 + 500 + 543), ste 30 041 (29 326 + 269 + 446) quads; the gap to the bake's
+  triangle count is `lidIsObject` (pixel-based) and `CoveredBox`, which the tool cannot evaluate.

@@ -1215,3 +1215,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (ste roof trim 335–337 at 1.2–9.6 % was taken for canopy; bil neon 404 excluded too), the cut-out/object/foliage
   caches are per bake instead of static `STexture*` maps; `REG2_3D_FOLIAGEDBG=1` lists the accepted tiles; ste
   3133 blocks/482 trees → 2895/364, bil 952/119 and wil 576/72 unchanged.
+- 555: every lid gets an underside (the passage-ceiling rule made global) — the underside pass in
+  `world3d_bake.cpp` drops its three gates for `openUnder` (the storey below has no lid or gradient ramp): any lid
+  above level 1 that is not object art gets the inverted copy of its tile at `z0`, whatever the height or the
+  column below (the ste walkway at 202..207 × 147..162 lvl 4/5 has no stored ground under it); diagonal shapes get
+  the half-cell triangle `draw_lid` draws for them (`underTri`), partial shapes their rectangle; undersides wil
+  3780 → 57 696 triangles (world 271 543 → 325 459), ste 6434 → 47 787 (315 156 → 356 509), bil 8752 → 53 512
+  (338 172 → 382 932); audit tool replays the new rule (34 376 / 32 280 / 30 041 quads).
