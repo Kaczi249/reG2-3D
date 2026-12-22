@@ -20188,3 +20188,44 @@ All 83 models rebuilt:
   `sh tools/build3d.sh --target gta2` clean.
 - **Docs**: README-3D ("Top-down rain falls from the camera onto the street (turn 583)", the drizzle heading fix),
   PLAN-3D bullet 583.
+
+## Turn 584 — windscreens out of their inverted trapezoid, no step at the roof's head, and the 1970s nose gets its grille
+
+The user pasted a second-opinion review of the Cop Car (12) model: an inverted-trapezoid windscreen with pointed ears
+at the roof corners, a "block" on the bonnet, fenders buried in the tub and a blank nose. Each claim was checked
+against `build_car.py` and the measured specs; three were real and are fixed, two were not.
+
+- **Inverted windscreen bands (`glass_band_params`).** A top-down sprite draws the windscreen's front edge as an arch,
+  so the band's first rows hold only the tip of the arc and the Theil-Sen fit (`spritescan.SpriteParts._glass_band`)
+  read the band as widening towards the roof: 17 of the 39 measured windscreens came out with
+  `half_front < half_rear` — the Cop Car 0.289 at the cowl against 0.656 at the roof, the Beamer 0.412/0.713, the
+  Meteor 0.336/0.633, the B-Type 0.297/0.591. No glasshouse has such a screen (the A pillars lean in), so a
+  `windscreen_band` measured wider at its roof end now takes `max(half_rear, 0.92 · half)` at its cowl.
+- **The step at the head of the roof (`cabin_top_scale_at`).** When a band measures one width, the lid kept the
+  cowl's width right up to `roof_front` and the first roof station held the roof slab's own width: the seam stood up
+  as pointed ears over the windscreen's top corners (Morton +0.144 of the half width, U-Jerk +0.116, GT-A1 +0.104,
+  A-Type +0.094, Benson +0.093, Cop Car +0.009). The widening now fades out over the band
+  (`shape = 1 − smoothstep(ub)`) and lands exactly on the roof slab's width at `roof_front`.
+- **The 1970s bonnet (`fendered_front`).** The 1940s narrow bonnet core and its mudguards no longer apply to the
+  `finned_50s` shape (Cop Car 12, Stretch Limousine 32, Special Agent Car 84): all three measure
+  `hood_shape present: False` (the sprite draws one crowned bonnet across the whole width) and the core read as a
+  block bolted to the middle of the hood. They get the tub's own full-width bonnet — 850, 1 122 and 1 142 triangles
+  a car less. The pontoon hull of turn 568 keeps the 1940s front on the shapes that measure its catwalk
+  (the Sports Limousine 33 and the Wreck 9 still take the old block).
+- **The nose grille (`fin_grille_half`).** With the core gone, the face between the lamps was the bare end cap: the
+  Cop Car's measured grille band starts at 0.048 of the length, past `GR_MAX_ROW` (0.055), so the bonnet-lip bead
+  built nothing. The `finned_50s` nose now carries a trim panel in a chrome frame on the end plane, from the bumper
+  bar's top to the bonnet's front lip, with three chrome ribs — `max(width · 0.16, measured grille width)` wide and
+  clipped clear of the lamp pair (its half feeds `nose_obstacle`, so the domes stay beside it). The bead and the
+  generic slab are skipped on that shape. Trance-Am 62 (also `finned_50s`, a measured 0.387-wide grille) takes it too.
+- **Checked and kept.** `bake_plan_uv`'s `style in ("medicar", "police") → role = "roof"` (turn 564) stays: the art
+  sampled at the Cop Car's roof and bonnet is the same pale blue-white (mean 0.68 0.71 0.76 against 0.64 0.74 0.87),
+  so the two-tone (pale top, dark flank band) survives and only the smeared painted ribs stay dropped. The measured
+  bow (`screen_bow_warp`) is the art's own arch — the Meteor's sprite draws a deep eyebrow, its `edge_dz` sits on the
+  `span · 0.5` cap — so it is not clamped; `ws_glass_end` stays at 0.80 of the rake, the band's last row.
+- **All 83 models rebuilt:** fleet 367 563 triangles (was 370 857, −3 294), 26 models changed — Cop Car 6 478 →
+  5 628, Stretch Limousine 6 654 → 5 532, Special Agent Car 5 704 → 4 562, Stinger 5 918 → 5 714, Trance-Am 5 056 →
+  5 080; `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 16 393 (was
+  16 220); `carcheck.py --all`: 83 cars, 0 flagged; `test_build_car.py` passes; old/new modelsheet fronts, tops and
+  sides compared for 18 cars (002, 005, 012, 019, 029, 031, 032, 039, 042, 044, 045, 046, 047, 050, 062, 070, 076,
+  084) and the full fleet contact sheet checked.

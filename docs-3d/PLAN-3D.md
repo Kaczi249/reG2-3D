@@ -1338,3 +1338,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   top-down rain volume is the lens's street rectangle around the eye with drops starting under the eye (`RainVolume`,
   `Add3D` now takes `tanHalfFov`/`aspect`); the classic 2D overlay (`DrawTopDownRain`) projects the same way; README
   the turn-580 heading's leftover placeholder filled in.
+- 584: windscreen plan and the 1970s nose — `glass_band_params` clamps a `windscreen_band` measured wider at its roof
+  end to `max(half_rear, 0.92·half)` at the cowl (17 of 39 screens were inverted trapezoids; the arch of the sprite's
+  front edge fooled the Theil-Sen fit); `cabin_top_scale_at` fades the lid's widening to the roof slab's width by
+  `roof_front` (no step, no ears on the A pillar tops); `fendered_front` skips `finned_50s` (smooth full-width
+  bonnet on 12/32/84); `fin_grille_half` puts a framed trim grille with three chrome ribs on the end plane between
+  the lamps of the `finned_50s` nose (12/32/62/84); 83 models rebuilt: fleet 367 563 triangles (from 370 857),
+  slivers 16 393, 0 crossings/doubles/overhangs, carcheck 83/0 flagged, `test_build_car.py` passes.

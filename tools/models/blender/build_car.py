@@ -1173,6 +1173,14 @@ def glass_band_params(glass, key):
     half_rear = min(half, float(rec.get("half_rear") or 0.0)) if half > 0.0 else 0.0
     if half_front <= 0.0 or half_rear <= 0.0:
         half_front = half_rear = half
+    # A top-down sprite draws the windscreen's front edge as an arch (its middle reaches further forward than its
+    # corners), so the band's first rows hold only the tip of the arc and the Theil-Sen fit reads the band as
+    # widening towards the roof. No glasshouse has such a screen — the A pillars lean in — so a band measured wider
+    # at its roof end than at its cowl takes the band's own width at both ends: 17 of the 39 measured windscreens
+    # came out an inverted trapezoid (the Cop Car's base was 0.289 of the half width against 0.656 at the roof)
+    # and their panes narrowed to a 13 cm slot at the cowl (turn 583).
+    if key == "windscreen_band" and half_front < half_rear:
+        half_front = max(half_rear, half * 0.92)
     return half, corner_front, corner_rear, half_front, half_rear
 
 
@@ -5361,8 +5369,16 @@ def build_threebox():
             b0, b1 = ws_band_z if ws_band_z else (windscreen_base, roof_front)
             ub = clamp((z - b0) / max(1e-4, b1 - b0), 0.0, 1.0)
             m = band_half_at(ws_half_frac, ws_half_f, ws_half_r, ub)
-            shape = (clamp((m - ws_half_r) / max(1e-4, ws_half_f - ws_half_r), 0.0, 1.0)
-                     if ws_half_f > ws_half_r + 0.03 else 1.0)
+            if ws_half_f > ws_half_r + 0.03:
+                shape = clamp((m - ws_half_r) / max(1e-4, ws_half_f - ws_half_r), 0.0, 1.0)
+            else:
+                # A band the sprite measures at one width (or after the arch clamp above) still cannot keep its cowl
+                # width right up to the head of the roof: the first roof station holds the roof slab's own width, so
+                # the lid stepped down there and the two corners it left stood up as pointed ears over the top of
+                # the windscreen (Morton +0.144 of the half width, U-Jerk +0.116, GT-A1 +0.104, A-Type +0.094,
+                # Benson +0.093). The widening fades out over the band the way the rake does, and ends exactly on
+                # the roof slab's width at roof_front.
+                shape = 1.0 - ub * ub * (3.0 - 2.0 * ub)
             return share(max(roof_share, roof_share + (max(ws_half_frac, roof_share) - roof_share) * shape))
         if z >= roof_back:
             if rw_half_frac <= 0.0:
@@ -6086,7 +6102,12 @@ def build_threebox():
     # therefore its own narrow, crowned volume standing a couple of centimetres over the lid, and the fenders are two
     # rounded mudguards over the front wheels, flush with the plan's outline and proud of the tub's tumblehome
     # shoulder — the three volumes the user's sketch has (bonnet core, fenders, body).
-    fendered_front = (not canopy and shape not in ("hypercar", "bubble", "pontoon_40s", "fastback", "tapered")
+    # The 1940s shapes get that front from the pontoon hull itself now (turn 568). The `finned_50s` bodies — the
+    # Cop Car, the Stretch Limousine, the Special Agent Car — are 1970s saloons whose sprite draws one crowned
+    # bonnet across the whole width (hood_shape present: False on all three, only the Sports Limousine measures
+    # the catwalk), and the narrow core on them read as a block bolted to the middle of the hood (turn 583).
+    fendered_front = (not canopy and shape not in ("hypercar", "bubble", "pontoon_40s", "fastback", "tapered",
+                                                   "finned_50s")
                       and params["fins"])
     front_fender_back = None
     if fendered_front and stations_z[0] + length * 0.02 < windscreen_base:
@@ -6387,8 +6408,22 @@ def build_threebox():
     # of a fastback has its bumper guards at width*0.23; the slab of a plain three-box stays between its guards,
     # and the lamps clear the guards' own outer edge.
     slab_half = 0.0
+    # The 1970s nose (`finned_50s`: the Cop Car, the Stretch Limousine, the Trance-Am, the Special Agent Car): the
+    # sprite paints the grille as a dark slot a few rows deep on the nose (parts.grille), which a top-down art can
+    # only hint at, and the old bonnet-lip bead built nothing from it (its first row on the Cop Car is 0.048 of the
+    # length, past GR_MAX_ROW) — the face between the lamps stayed the bare end cap. It stands as a trim panel in a
+    # frame on the end plane, as wide as the art's band (never narrower than width*0.32) and clipped clear of the
+    # lamp pair beside it. Turn 583.
+    fin_grille_half = 0.0
+    if shape == "finned_50s" and not pontoon_body and not fastback:
+        _fin_w = max(0.03, min(end_half_front * 0.40, width * 0.16))
+        _fin_room = max(0.02, end_half_front * 0.86 - _fin_w - 0.004)
+        fin_grille_half = clamp(max(width * 0.16, float((PART_INFO.get("grille") or {}).get("width") or 0.0)
+                                    * width * 0.5), 0.02, _fin_room)
     if shape == "hypercar":
         nose_obstacle = 0.0
+    elif fin_grille_half > 0.0:
+        nose_obstacle = fin_grille_half
     elif pontoon_body:
         # The pontoon hull's nose is narrow: the lamps stand clear of the vertical grille at the hull's front.
         nose_obstacle = max(0.014, tub_half(stations_z[0] + 1e-4) * 0.68, width * 0.09)
@@ -6435,8 +6470,9 @@ def build_threebox():
         # bar would only be a second set of lamps under the real ones — the same for the grille: the measured outline
         # (parts.grille, the dark/chrome band the top-down art draws across the nose) sits on the bonnet's front lip.
         grec = PART_INFO.get("grille") or {}
-        # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band.
-        if len(grec.get("profile") or []) >= 2 and not fastback and not pontoon_body:
+        # The fastback's (A-Type, Z-Type) whole nose is the Zaton grille below, not the measured band; the 1970s
+        # nose has its own grille panel on the end plane (fin_grille_half above), not a bead on the bonnet lip.
+        if len(grec.get("profile") or []) >= 2 and not fastback and not pontoon_body and fin_grille_half <= 0.0:
             # The band is the art's own dark row across the bonnet's front lip, and the plan uv already paints it
             # there. Built as a slab the height was 3.5-10 cm (the dark band's own depth along the car): the Wellard
             # and the Shark carried a 7 cm cube, the Wreck 0 a 10 cm one, standing on the bonnet (user, turn 544:
@@ -6450,7 +6486,7 @@ def build_threebox():
                 add_contour_part_sym(gprof, base + (belt - base) * 0.42, gh, gm,
                                      half_override=end_half_front * 0.95,
                                      surface=BODY.deck_surface or tub_height, surface_x=BODY.deck_surface_x)
-        elif not fastback and not pontoon_body:
+        elif not fastback and not pontoon_body and fin_grille_half <= 0.0:
             # The generic nose slab stays between the chrome overriders: at width*0.30 it was wider than the guard
             # pair (the guards stand at half*0.46) and their upright legs ran through it (car_chrome/car_trim on the
             # Spritzer and every chrome-bar three-box car without a measured grille, turn 442).
@@ -6530,6 +6566,27 @@ def build_threebox():
             # bar's D-section (turn 398).
             box((side * width * 0.23, base + (belt - base) * 0.34, -(length * 0.5 + 0.028 * 0.62 + 0.011)),
                 (0.016, (belt - base) * 0.62, 0.014), CHROME)
+
+    if fin_grille_half > 0.0:
+        # The 1970s grille (see fin_grille_half): a wide trim panel in a frame on the nose plane, from the bumper
+        # bar's top to the bonnet's front lip, with upright chrome ribs. Stacked in front of the end cap with thin
+        # gaps like the pontoon grille, so no layer's triangles cut another's (audit --intersect).
+        fbar = bumper_bars.get(-1.0)
+        fbar_top = (fbar[0] + fbar[1] * 0.5) if fbar else (base + (belt - base) * 0.34)
+        zface = stations_z[0]
+        gtop = max(fbar_top + 0.022, tub_h(zface + length * 0.0015) - 0.002)
+        gbot = fbar_top + 0.002
+        gh = max(0.014, gtop - gbot)
+        gy = (gtop + gbot) * 0.5
+        gw = fin_grille_half
+        _g = 0.0008
+        _z1 = zface - _g
+        box((0.0, gy, _z1 - 0.004), (gw * 2.0, gh, 0.008), CHROME)
+        _z2 = _z1 - 0.008 - _g
+        box((0.0, gy, _z2 - 0.002), (gw * 1.80, gh * 0.82, 0.004), TRIM)
+        _z3 = _z2 - 0.004 - _g
+        for _bar in (-0.50, 0.0, 0.50):
+            box((_bar * gw * 0.80, gy, _z3 - 0.002), (max(0.0035, gw * 0.14), gh * 0.82, 0.004), CHROME)
 
     if pontoon_body:
         # The 1940s vertical grille: a tall, narrow chrome frame on the bullnose's front face, from the bumper

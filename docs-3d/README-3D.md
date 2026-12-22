@@ -5781,3 +5781,26 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Fleet: 370 857 triangles (from 397 865, −27 008, −6.8 %; average 4 468 a car; cumulative from turn 573:
   −106 725, −22.3 %), slivers 16 220 (from 17 556), 0 crossings, 0 duplicate triangle sets, 0 overhangs,
   `carcheck --all` 83/0 flagged.
+
+### Car models: windscreen plan, the 1970s bonnet and its grille (turn 584)
+
+- `glass_band_params`: a `windscreen_band` measured wider at its roof end than at its cowl takes
+  `max(half_rear, 0.92 · half)` at the cowl. The sprite's arched front edge made the fit read the band as widening
+  towards the roof — 17 of 39 measured screens were inverted trapezoids (Cop Car 0.289/0.656, Beamer 0.412/0.713,
+  Meteor 0.336/0.633, B-Type 0.297/0.591) and their panes narrowed to a slot at the cowl.
+- `cabin_top_scale_at`: a band with one width fades the lid's widening out over the band
+  (`shape = 1 − smoothstep(ub)`), ending on the roof slab's own width (`cabin_top_scale`) at `roof_front` — the old
+  step at the first roof station stood up as pointed ears over the windscreen's top corners (Morton +0.144 of the
+  half width, U-Jerk +0.116, GT-A1 +0.104, A-Type +0.094, Benson +0.093).
+- `fendered_front` skips the `finned_50s` shape (Cop Car 12, Stretch Limousine 32, Special Agent Car 84): their
+  sprite measures no bonnet catwalk (`hood_shape present: False`) and the 1940s core read as a block on the hood.
+  The pontoon hull (turn 568) carries the 1940s front instead.
+- `fin_grille_half`: the `finned_50s` nose gets a grille on the end plane — a trim panel in a chrome frame with
+  three chrome ribs, from the bumper bar's top to the bonnet's front lip, `max(width · 0.16, measured grille width)`
+  wide, clipped clear of the lamps (its half is the lamps' `nose_obstacle`). The measured bead on the bonnet lip
+  (rows ≤ `GR_MAX_ROW`) and the generic slab no longer run on that shape; the Cop Car's band starts at 0.048 of the
+  length, past that row, so the bead built nothing before.
+- Kept: the police/medicar flat `roof` uv role of turn 564 (the sprite's bonnet and roof are the same pale colour,
+  the two-tone is top against flank), the measured `screen_bow_warp` (the art's own arch) and `ws_glass_end` 0.80.
+- Fleet: 367 563 triangles (from 370 857, −3 294); slivers 16 393 (from 16 220); 0 crossings, 0 duplicate triangle
+  sets, 0 overhangs, `carcheck --all` 83/0 flagged.
