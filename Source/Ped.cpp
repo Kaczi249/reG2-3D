@@ -4343,6 +4343,17 @@ void Ped::UpdateCharB4()
         if (mPedState1 == ped_state_1::in_car_10)
         {
             mCar = pChar->Get_F84();
+#if defined(GTA2_PORT)
+            // Port: no one sits down in a wreck (but in a demo, which plays as recorded) or a car that is gone. A crew's new
+            // leader did, as he takes over the order to drive from the one who died at the wheel.
+            if (!mCar || mCar->IsDespawning() || (mCar->IsMaxDamage() && !PortReplaying()))
+            {
+                mCar = NULL;
+                ChangeNextPedState1(ped_state_1::walking_0);
+                ChangeNextPedState2(ped_state_2::ped2_walking_0);
+                return;
+            }
+#endif
             if (pChar->mObj2c.mP18)
             {
                 pChar->mObj2c.DestroyAllSprites();
