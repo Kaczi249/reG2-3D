@@ -259,6 +259,10 @@ void OriginalPageMouse(Frontend* pFrontend)
     sPointerY = y;
     sPointerMoved = moved;
     sPointerClicked = left != 0;
+    if (moved || left || right || wheel)
+    {
+        pFrontend->mLastInputTime = timeGetTime(); // puts the demo off, as a key does
+    }
     if (right)
     {
         pFrontend->mEscapePressed = true;
@@ -435,6 +439,7 @@ bool Update(Frontend* pFrontend)
 {
     if (PortWelcome::Update(pFrontend))
     {
+        pFrontend->mLastInputTime = timeGetTime(); // the demo waits for the choice
         return true;
     }
     if (pFrontend->mCurrentPageIdx != kMenuPage)
