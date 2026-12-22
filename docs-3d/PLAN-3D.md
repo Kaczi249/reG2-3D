@@ -1137,15 +1137,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   GTA2 logo in the art stays whole; `port_DrawPictureVersioned` (slot 16) so the logo sprite re-uploads with the
   page's art; measured: rows start at logical 406, badge 347 px, click (1001, 570) enters START PLAY IN AREA, 4:3 and
   the welcome page unchanged.
-- **533** split screens (`windscreen_split` 36 cars, `rear_window_split` 4): `add_screen_glass_panel(split=…)` lays
-  two panes either side of the painted pillar gap instead of one sheet with a post tube (`add_windscreen_split`
-  removed, `split_pillar_half`); train upright screen = two boxes; `carcheck` measures the pair as a gap in the
-  glass (`POST_GAP_MIN` 8 mm, 36/36 split, 0/47 single); fleet 534 508 tris, all audits clean.
-- **534** phone booth footprint matched to its sprite: `build_phone.py` drops the ribbed floor plate (and the
-  `booth_floor` material, 1936 → 1876 tri, 14 mats) and solves the scale/offset from the sprite's outline —
-  `DEPTH_SCALE = 0.390625/0.457` + `DEPTH_OFFSET` +0.0517, `WIDTH_SCALE = 0.453125/0.484` + `WIDTH_OFFSET`
-  −0.0078 — so the plan box is world x −0.21875..+0.234375, y −0.25..+0.140625 (the sprite's 29 × 25 px), the
-  side walls stop at the sprite's arms; overlay 382/601 px, TPP verified, top-down still sprites.
 - 537: dialog text verified on the faces — the mission transcript (`gBriefFont = gStyleTextFont`), pager and pickup
   text draw from the marked style glyph textures (`mSpriteTextures` + `mFontRemapTextures`), the `#` colour codes
   switch to `font_remaps_8` remap textures that are marked too; A/B `REG2_3D_FONTHD=0` vs default: smooth vs
@@ -1157,3 +1148,4 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   one comes back by readback). On this machine Mesa refuses the fd with EGL_BAD_PARAMETER (0x300c) for every fourcc
   and with/without modifiers — logged once, frame unchanged (post 0.87 ms, picture 59.0 vs 59.1). Readback stays the
   OpenGL renderer's path.
+- 539: removed the stray `/mnt/Storage/Games/GTA` folder — leftover install prefix of the t522 mingw64 deps build (the checkout path's space split `-DCMAKE_INSTALL_PREFIX=$P` unquoted in `deps.sh`; SDL3 3.4.22, zlib 1.4, xz 5.8.5 and OpenAL Soft landed there before unshield failed); the real `build/tools/deps-mingw64` is untouched.

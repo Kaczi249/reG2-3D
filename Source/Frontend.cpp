@@ -39,13 +39,11 @@
 #include "../port/src/options_menu.hpp"
 #include "../port/src/saves.hpp"
 #include "../port/src/welcome.hpp"
-// reG2-3D: the frontend's page over a widescreen frame — the logo at its own shape over the stretched art (frontend_page.cpp).
-#include "../port/src/frontend_page.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): the loading screen's picture and progress bar.
 #include "../port/src/loading.hpp"
 // reG2-3D: the frontend's draws take the unlit interface path (port/renderer/gbh_api.cpp).
 void port_SetFrontendRendering(bool on);
-// reG2-3D: the frontend's 640x480 page in a widescreen frame (port/compat/src/video_port.cpp).
+// reG2-3D: the frontend's 640x480 page stretched over a widescreen frame (port/compat/src/video_port.cpp).
 int port_FrontendFrame(bool design);
 #endif
 
@@ -3194,9 +3192,8 @@ MATCH_FUNC(0x4ADFB0)
 void Frontend::Render()
 {
 #if defined(GTA2_PORT)
-    // reG2-3D (docs-3d/UPSTREAM-3D.md): the frontend's page fills a widescreen — its background art stretched over the
-    // screen's shape (the aspect setting applied), the page's own drawings in the design's pixels over it; the welcome
-    // page lays out its own wide page instead.
+    // reG2-3D (docs-3d/UPSTREAM-3D.md): the frontend's page fills a widescreen — its 640x480 design stretched over the
+    // screen's shape (the aspect setting applied); the welcome page lays out its own wide page instead.
     port_FrontendFrame(!PortWelcome::Shown());
 #endif
     MakeScreenTableAndSetWindow();
@@ -3211,9 +3208,6 @@ void Frontend::Render()
     if (!PortWelcome::Draw())
     {
         DrawBackground();
-        // reG2-3D (docs-3d/UPSTREAM-3D.md): the logo at its own shape over the art stretched across the frame, the
-        // page's own drawings (text, figures) in the design's own pixels.
-        PortFrontend::Page();
         DrawCurrentState();
     }
 #else

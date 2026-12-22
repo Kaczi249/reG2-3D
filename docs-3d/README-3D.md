@@ -226,11 +226,6 @@ art, so the text is the font's and still looks like the original — gradients, 
   masks (`bil_f1` and `bil_f0`, 0 mismatched texels at 2×/3×). A character the face maps to another glyph (the
   upper-case fallback of a font without lower case) has no art in its slot and draws nothing, as the original did.
 
-- **Dialogs (turn 537)**: the mission transcript (`Hud_Brief`, `gBriefFont = gStyleTextFont`), the pager and pickup
-  text are style font text too, so they draw from the same faces; their `#` colour codes switch `DrawString` to the
-  `font_remaps_8` remap textures, which `Source/TextureCache.cpp` marks with the same glyph as the base set
-  (`PortMarkFontGlyph` in `RemapTextureSet::LoadTextures` and `LoadRemappedTextures`), so the cyan gang names and the
-  gold body text keep their colours. A/B `REG2_3D_FONTHD=0` vs default: blocky pixel squares vs smooth letters.
 - **Not on the faces (turn 478 state)**: the letters built at run time (Polish, Cyrillic, Turkish — no glyph in
   any face, they keep the art build) and the Japanese kanji placeholder fonts; and the faces come only from files —
   a machine without `<style folder>/fonts/<style>_f<N>.ttf` gets the turn 471 art build for every glyph (one `[font]`
@@ -1652,16 +1647,6 @@ is a cream plate in a dark bezel with ink blocks, the side caps have corner bolt
 (`Source/3D/frame3d.cpp`) now samples the handset colour from the receiver's grip column (`kHandsetGrip`,
 0.88..0.89 x 0.40..0.60 of the sprite box) instead of the whole box, so the red and yellow gang remaps keep the
 art's beige idle handset and orange ringing handset instead of taking the frame colour.
-
-**Footprint matched to the sprite (turn 534).** The booth's plan outline is now the sprite's own opaque box and
-stands where the art stands: `build_phone.py` solves `DEPTH_SCALE = 0.390625 / 0.457` / `DEPTH_OFFSET = −0.140625 −
-(−0.225)·DEPTH_SCALE` (glTF x −0.140625..+0.25) and `WIDTH_SCALE = 0.453125 / 0.484` / `WIDTH_OFFSET = −0.234375 −
-(−0.242)·WIDTH_SCALE` (glTF z −0.234375..+0.21875) from the sprite read at rotation 360 (its art covers world
-x −14..+15 px and world y −16..+9 px around the object, 64 px to the cell). The ribbed floor plate and its four
-ribs are gone (with the `booth_floor` material: 1876 tri, 14 materials, height unchanged 0.446) — the sprite's
-silhouette is a U open to the south and a floor filled the opening — and the side walls now end where the
-sprite's side arms stop. Laid over the sprite from straight above (the fade the view change draws at the top-down
-end) the model's box coincides with the art to the pixel; the top-down view itself still draws the game's sprites.
 
 ## Running and testing without a window
 
@@ -3847,7 +3832,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_VULKAN` | the Vulkan 3D backend (docs-3d/VULKAN-3D.md): measurement override of the **RENDERER** option (Turn 353: the GRAPHICS menu option, registry `port_3d_renderer`; OPENGL by default since turn 366 — at startup a desktop still retains the CPU copy of the world's batches and tile pixels (26 MB) the Vulkan world pass draws from for a live switch). `REG2_3D_VULKAN=0` turns the whole Vulkan path off (GL 3D passes, CPU copies freed after the bake); `REG2_3D_VULKAN=1` forces it on |
 | `REG2_3D_VULKANFRAME` | measurement override of the **RENDERER** option: the Vulkan backend draws every 3D frame (the frame path is slower than the GL one on Windows — 47–50 fps of the frame path vs 99–120 fps on the GL path on the RX 9070 XT; the top-down 2D view is upstream GL either way). Since turn 306 it is the only renderer of the 3D picture — `PortPass3D::VulkanOnly()` skips the GL world/models/sky/post/Compose rasterisation while the GL draw loop still feeds the model/sprite/caster capture (measured 8.6 → 3.8 ms of GL work a frame, picture identical to 0.004/255). Takes effect from the frame after the first valid Vulkan shot, so a Vulkan failure falls back to GL for a frame; a machine with no Vulkan device keeps the GL path (`PortVk3D::Init`). `REG2_3D_VULKANFRAME=0` keeps the retention on but renders on GL |
 | `REG2_3D_VULKANBOTH=1` | debug: with `REG2_3D_VULKANFRAME=1` keeps the pre-turn-306 behaviour (the GL 3D passes rasterise under the Vulkan picture) — the A/B for "one renderer at a time" |
-| `REG2_3D_VKSHARED=0` | the Vulkan renderer's own hand-off of the finished picture (turn 321, default attempt since turn 538): the picture is copied on the GPU into a linear exportable image (dma-buf, pitch 10240 at 2560) and GL samples it — through an EGL image since turn 538 (`eglCreateImageKHR(EGL_LINUX_DMA_BUF_EXT)` + `glEGLImageTargetTexture2DOES`, pitch/offset from `vkGetImageSubresourceLayout`, `DRM_FORMAT_ABGR8888`, linear modifier), `GL_EXT_memory_object_fd` before that — so no readback and no 14.7 MB `glTexSubImage2D` (2.7 ms a frame left in `post`). The Vulkan frame path tries this first and falls back to the readback when GL refuses the import: on this machine's Mesa EGL/GLES context `eglCreateImageKHR` returns EGL_BAD_PARAMETER for every fourcc and with/without modifiers (VULKAN-3D turn 538), the GL_EXT_memory_object_fd import sampled empty (turn 321) and on Windows AMD's WGL reports zero tiling types (turn 334) — in all three the log says why once and the frames come back by the readback (which is the OpenGL renderer's path in any case). `=0` turns the attempt off |
+| `REG2_3D_VKSHARED=1` | experimental (turn 321): the finished Vulkan picture is copied into a linear exportable image and GL imports its fd (`GL_EXT_memory_object_fd`) instead of reading the pixels back (2.7 ms saved a frame). **Off by default** — on this Mesa EGL/GLES context the imported texture samples empty (docs-3d/VULKAN-3D.md, turn 321). Turn 334 added the Windows side (`VK_KHR_external_memory_win32` opaque HANDLE + `GL_EXT_memory_object_win32`): the export and the import work, but AMD's WGL GL_EXT_memory_object reports zero tiling types and `glTextureStorageMem2DEXT` returns GL_INVALID_OPERATION, so the path blocks itself and frames come back by readback |
 | `REG2_3D_VKSHADOWEACH=1` | debug (turn 317): the Vulkan shadow maps (sun far/near and the lamp atlas) are drawn by every shot instead of once per frame — the A/B for the shared shadow maps |
 | `REG2_3D_VKNOTEXCACHE=1` | debug (turn 315): the Vulkan model pass re-creates the captured textures every shot instead of keeping one image per captured texture (the A/B for the texture cache) |
 | `REG2_3D_VKCASTDBG=1` | debug (turn 315): prints how many of the captured sprite cards and model draws each Vulkan shadow pass draws (0 of 1173 models was the pre-turn-315 bug: the caster group was never set) |

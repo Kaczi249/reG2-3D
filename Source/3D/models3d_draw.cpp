@@ -254,21 +254,9 @@ void RecordUniform(GLint loc, int count, const float* pValues)
 } // namespace
 #endif
 
-// Turn 531: in Vulkan-only mode the model and sprite draw loops issue no GL draw at all (every glDraw is guarded by
-// VulkanOnly) — they only walk this frame's instances so the Vulkan capture has the draws. The per-draw GL uniform
-// and vertex-attribute calls of that walk were pure CPU cost (~30 uniforms and ~12 attribute calls a draw, three
-// passes a frame), so they are skipped while the flag is on and the wrappers still record the values the capture
-// copies (RecordUniform). The texture binds stay: the same loop uploads a sprite's upscaled texture when its tier
-// changes (UploadSpriteTextures), and an upload without the bind writes into whatever texture was bound before —
-// measured: the shacks and cars came out with the wrong texture when the binds were skipped too.
-bool sModelSkipGl;
-
 void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 {
-    if (!sModelSkipGl)
-    {
-        gl.glUniform1f(loc, a);
-    }
+    gl.glUniform1f(loc, a);
 #if defined(REG2_VK3D)
     RecordUniform(loc, 1, &a);
 #endif
@@ -276,10 +264,7 @@ void ModelUniform1f(const GLFuncs& gl, GLint loc, float a)
 
 void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
 {
-    if (!sModelSkipGl)
-    {
-        gl.glUniform2f(loc, a, b);
-    }
+    gl.glUniform2f(loc, a, b);
 #if defined(REG2_VK3D)
     const float values[2] = {a, b};
     RecordUniform(loc, 2, values);
@@ -288,10 +273,7 @@ void ModelUniform2f(const GLFuncs& gl, GLint loc, float a, float b)
 
 void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
 {
-    if (!sModelSkipGl)
-    {
-        gl.glUniform3f(loc, a, b, c);
-    }
+    gl.glUniform3f(loc, a, b, c);
 #if defined(REG2_VK3D)
     const float values[3] = {a, b, c};
     RecordUniform(loc, 3, values);
@@ -300,10 +282,7 @@ void ModelUniform3f(const GLFuncs& gl, GLint loc, float a, float b, float c)
 
 void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, float d)
 {
-    if (!sModelSkipGl)
-    {
-        gl.glUniform4f(loc, a, b, c, d);
-    }
+    gl.glUniform4f(loc, a, b, c, d);
 #if defined(REG2_VK3D)
     const float values[4] = {a, b, c, d};
     RecordUniform(loc, 4, values);
@@ -314,10 +293,7 @@ void ModelUniform4f(const GLFuncs& gl, GLint loc, float a, float b, float c, flo
 // matrix; the bones past `count` keep the values of an earlier draw, exactly as the GL program's state does.
 void ModelUniformMatrix4fv(const GLFuncs& gl, GLint loc, GLsizei count, GLboolean transpose, const float* pValues)
 {
-    if (!sModelSkipGl)
-    {
-        gl.glUniformMatrix4fv(loc, count, transpose, pValues);
-    }
+    gl.glUniformMatrix4fv(loc, count, transpose, pValues);
 #if defined(REG2_VK3D)
     if (loc < 0)
     {
@@ -7174,15 +7150,6 @@ void Draw(const GLFuncs& gl)
     {
         return;
     }
-    // Turn 531: Vulkan-only — no GL draw happens in this walk, so the wrappers' driver calls are skipped (saved on
-    // return, whatever path the function leaves by).
-    struct SkipGlScope
-    {
-        bool mPrevious;
-        explicit SkipGlScope(bool value) : mPrevious(sModelSkipGl) { sModelSkipGl = value; }
-        ~SkipGlScope() { sModelSkipGl = mPrevious; }
-    };
-    const SkipGlScope skipGl(PortPass3D::VulkanOnly());
     static const bool sModelDbg = getenv("REG2_3D_MODELDBG") != nullptr;
     const bool dbg = sModelDbg;
     if (dbg)
@@ -8385,25 +8352,22 @@ void Draw(const GLFuncs& gl)
                 ModelUniform1f(gl, uTurretAngle, 0.0f);
                 ModelUniform2f(gl, uTurretPivot, 0.0f, 0.0f);
             }
-            if (!sModelSkipGl)
-            {
-                gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
-                gl.glEnableVertexAttribArray(0);
-                gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
-                gl.glEnableVertexAttribArray(1);
-                gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 3));
-                gl.glEnableVertexAttribArray(2);
-                gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 6));
-                gl.glEnableVertexAttribArray(3);
-                gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 8));
-                gl.glEnableVertexAttribArray(4);
-                gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
-                                         reinterpret_cast<const void*>(sizeof(float) * 12));
-                gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
-            }
+            gl.glBindBuffer(GL_ARRAY_BUFFER, range.mVbo);
+            gl.glEnableVertexAttribArray(0);
+            gl.glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<const void*>(0));
+            gl.glEnableVertexAttribArray(1);
+            gl.glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 3));
+            gl.glEnableVertexAttribArray(2);
+            gl.glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 6));
+            gl.glEnableVertexAttribArray(3);
+            gl.glVertexAttribPointer(3, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 8));
+            gl.glEnableVertexAttribArray(4);
+            gl.glVertexAttribPointer(4, 4, GL_FLOAT, GL_FALSE, sizeof(Vertex),
+                                     reinterpret_cast<const void*>(sizeof(float) * 12));
+            gl.glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, range.mIbo);
 #if defined(REG2_VK3D)
             if (PortVkModels::Capturing())
             {

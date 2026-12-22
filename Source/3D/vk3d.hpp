@@ -115,10 +115,6 @@ struct SharedFrame
     unsigned long long mSize;
     int mWidth;
     int mHeight;
-    // Turn 538: the linear image's row pitch and first-byte offset (vkGetImageSubresourceLayout) — the EGL dma-buf
-    // import needs both; 0 when the device has no vkGetImageSubresourceLayout.
-    unsigned long long mPitch;
-    unsigned long long mOffset;
 };
 const SharedFrame* SharedFrameFor(int width, int height);
 // True when the last shot wrote its picture into the shared frame (WorldParams::mSharedFrame and no PNG asked for).

@@ -111,8 +111,6 @@ enum Id
     kPedalCurve,
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH, the fists with a weapon drawn (port/src/punch.cpp)
     kPunch,
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE: the GAMEPAD LAYOUT page's pad (port/src/pad_layout.cpp)
-    kPadPicture,
     kCount,
     // Group titles in the pages' lists: the settings after one, up to the next, are under it.
     kSavesGroup,
@@ -296,9 +294,6 @@ s32 SteerCurve();
 s32 PedalCurve();
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (punch.hpp): attack with the fists even with a weapon drawn, on foot.
 bool Punch();
-// reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PAD PICTURE (pad_layout.hpp): 0 AUTO (the pad at hand), 1 XBOX,
-// 2 PLAYSTATION, 3 NINTENDO.
-s32 PadPicture();
 
 // RETRY JOBS: a checkpoint before each job and kill frenzy, to go back to after a failure (retry.hpp).
 bool Retry();

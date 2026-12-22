@@ -23,9 +23,6 @@ void MenuScreen(Frontend* pFrontend);
 // After the frontend drew the page.
 void Draw(Frontend* pFrontend);
 
-// reG2-3D: the settings menu's page is up and covers the frontend's logo pad (menu.hpp's LogoHidden, frontend_page.cpp).
-bool HidesLogo();
-
 // The pointer on an original page this frame, in the frame's coordinates, and whether it clicked; false when it neither
 // moved nor clicked.
 bool PagePointer(f32* pX, f32* pY, bool* pClicked);

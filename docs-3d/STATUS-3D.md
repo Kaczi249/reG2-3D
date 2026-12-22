@@ -18553,78 +18553,6 @@ The user (after turn 516): "chce żeby samo tło było rozciągnięte, logo gry 
   builds clean.
 - **Docs**: README-3D (the widescreen section, the loading screen paragraph), PLAN-3D bullet 533.
 
-## Turn 533 — split screens are two glass panes with the painted pillar between them, not a bar laid over one sheet (the user)
-
-The user: "popraw też dzielone szyby na autach, zamiast dostawiać belkę po prostu podziel szyby na 2 części".
-
-- **What was wrong.** A split screen (`glass.windscreen_split`, 36 cars; `glass.rear_window_split`, 4) was built as
-  one glass panel over the whole screen plus a slim tube (`add_windscreen_split`, PAINT) standing on the glass down
-  the centre line — a bar glued on the screen (and a second thing to keep from cutting the glass: turns 404, 434,
-  461, 522 all fixed crossings between the tube and the pane).
-- **The fix — `add_screen_glass_panel(..., split=<half width>)`** (`tools/models/blender/build_car.py`): with `split > 0`
-  the panel grid is built as **two panes**, one either side of the gap |x| < `split` (the right pane's columns are
-  shares of its own span `split..allow`, the left one its mirror), and `add_glass_panel` gives each pane its own
-  rounded corners. The gap is the cabin's own painted wall (the roof/windscreen surface under the glass), so it reads
-  as the pillar — flush with the paint instead of a tube on the glass. The seven post call sites (`build_beetle`,
-  `build_threebox` windscreen + rear, the bubble canopy panels, `build_onebox` raked screen and the upright train
-  screen, `build_cabbox`, `build_tractor`) now pass `split=` and the post tubes are gone; the upright train screen
-  (Train Cab) is two `box(... GLASS)` boxes instead of one plus a tube. New helper `split_pillar_half(glass, key,
-  lo, hi, frac)` returns the pillar's half width from the sprite's measured post (`glass.windscreen_post.w` /
-  `rear_post.w`, the post's share of the body width, clamped 6–16 mm; `REG2_BUILD_SKIP=split` returns 0 — the old
-  unsplit screen); `add_windscreen_split` and the `skipped("split")` post are removed. `BODY.windscreen_post_z` (the
-  barrier a measured hood ornament is truncated at) keeps the same value `windscreen_base − (2·split + 0.0022 +
-  0.0016)`, so ornament geometry is unchanged.
-- **`carcheck.py`**: the `post` column used to find narrow paint triangles on the centre line (the tube). A split
-  screen is now measured as a **gap in the glass**: over the screen's middle height (18 %..82 %) no glass vertex
-  lies within `POST_GAP_MIN = 0.008` m of the centre plane and glass stands on both sides (`post_gap` is the
-  measured distance in the JSON). Fleet: the 36 split cars read 0.010–0.315 m, the 47 single screens 0.000–0.004 m
-  (the Schmidt's canopy glass geometry) — 36/36 and 0/47, `carcheck.py` 83 cars 0 flagged. The per-triangle
-  `centres` / `xmax` arrays the old test needed are dropped from `measure`.
-- **State (all 83 models rebuilt, 36 changed — the split-screen cars):** fleet 534 508 tris (was 542 060; the post
-  tubes are gone), `audit_car_models.py` overhangs 0/83, `--intersect` 0 pairs, `--overlaps` 219 (unchanged,
-  flat-colour trim), `--doubles` 0, `--doors` clean, `--symmetry` 1107/483 498 (0.23 %), `--slivers` 21 230 (was
-  21 267), `carcheck.py` 83/0, `test_build_car.py` ok on 000/008/007/046/060/064. Views checked with
-  `tools/models/modelsheet.py` (Romero front/top: the painted pillar between the two panes; Box Truck, Train Cab,
-  Stinger, Bug, Truck Cab SX sheets clean; plan IoU 0.94–0.97 on the sampled cars).
-- **Docs**: README-3D (geometry-audit section: the split-screen paragraph; the old `add_windscreen_split` notes
-  updated), PLAN-3D bullet 533.
-
-## Turn 534 — phone booth footprint matched to its sprite: floor and ribs removed, the side walls trimmed to the sprite's arms, the model placed where the art stands
-
-- **What was wrong.** Laid over the sprite in a top-down camera the booth did not line up: the model's plan box was
-  0.457 × 0.392 cells (29.2 × 25.1 px at 64 px to the cell) centred on the object, while the game's phone sprite
-  (`code_obj1` 510..512, 32 × 30 canvas, opaque art 25 × 29 px) drawn at the phone's own rotation 360 sits off the
-  object's centre: its art covers world x −14..+15 px and world y −16..+9 px around the object, so the model sat
-  3 px (0.047 cells) south of the art and 1 px too wide, and its side walls ran 3.4 px (0.053 cells) past the ends
-  of the sprite's side arms. The ribbed floor plate also filled the alcove in plan, making the model a solid block
-  where the sprite is a U open to the south.
-- **The fix** (`tools/models/blender/build_phone.py`): the floor plate and its four steel ribs are gone (60 tris,
-  and the `booth_floor` material with them — 15 → 14 materials, 1936 → 1876 tris). The scale is solved from the
-  sprite's outline instead of the old authoring size: `DEPTH_SCALE = 0.390625 / 0.457` with
-  `DEPTH_OFFSET = −0.140625 − (−0.225)·DEPTH_SCALE` (+0.0517) and `WIDTH_SCALE = 0.453125 / 0.484` with
-  `WIDTH_OFFSET = −0.234375 − (−0.242)·WIDTH_SCALE` (−0.0078), applied in `add_box` and `P()` so every box, the
-  handset tubes and the coiled cord move together; the height stays 0.446 (`HEIGHT_SCALE = 0.72`). The shrink
-  (depth −0.4 %, width −0.8 %) and the shift (+0.052 cells north) put the shell on the art and trim the side
-  walls' front ends from world y +12.4 px to +9 px — exactly where the sprite's arms stop.
-- **Measured**: `modelsheet.py --only obj_0` → 1876 tri, 14 materials, size 0.3906 × 0.4464 × 0.4531, bounds
-  glTF x −0.1406..0.25, z −0.2344..0.2188, 0 degenerate / 0 inverted / 0 single-use edges (the same 6 >2-use
-  edges as before, from the shared box corners). Plan overlay against the dumped sprite (64 px to the cell): the
-  model covers world x −14..+15 px and y −16..+9 px = the sprite's own pixel box exactly (world x
-  −0.21875..+0.234375, world y −0.25..+0.140625); 382 of the sprite's 601 opaque pixels are covered, the other 219
-  are the dark alcove interior the sprite paints (the booth is open there — that is the removed floor), and the
-  model adds 25 px on the sprite's top row (−16), where the sprite only has its two bracket nubs. Before the
-  change the overlay gave 145 px of overlap with 559 model px outside the art.
-- **Verified**: an orthographic render from straight above (512 px = 0.5 cells) composited over the rotated
-  sprite art puts the walls on the sprite's blue side bars and the hood/back wall on the top band. Hidden `bil`
-  run with `REG2_3D_ADDONS=release/release-linux/assets` (without it the run's `..` candidate picks a sibling
-  worktree's assets), `REG2_3D_PHONEDBG=1` → the four phones still log the idle `handset 0.79 0.74 0.65` and the
-  ringing `1.00 0.37 0.08`; the TPP shot of the red booth at `216.5,219.5,4` (`cam 216.5 219.5 4.26`,
-  `yaw 1.5708`, `pitch −0.18`, `dist 1.9`, `camfree 1`) shows the red frame, the cream console, keypad, cyan
-  display, chrome coin slot, the handset on the back wall and the open alcove with no floor. Top-down untouched:
-  it still draws the game's sprites (`SpritesInsteadOfModels`), the model is not added there.
-- **Note**: t521 (external libraries audit) committed a stale tree that rolled `build_phone.py` and `obj_0.glb`
-  back to their pre-t496 versions; this turn's commit carries the t496 builder plus these changes again.
-
 ## Turn 537 — dialog text on the rebuilt faces (verified, the coloured words too)
 
 The question was whether the dialogues also use the fonts. They already do — no code change was needed; this turn
@@ -18682,3 +18610,16 @@ renderer's way (and the Vulkan fallback), the Vulkan frame path tries to keep it
   and converting the fd with libdrm to see which DRM device the EGL display is actually on (this machine has two AMD
   GPUs: the RX 9070 XT and a Raphael iGPU).
 - **Docs**: README-3D (the `REG2_3D_VKSHARED` switch row), VULKAN-3D (turn 538 note), PLAN-3D bullet 538.
+
+## Turn 539 — the stray `/mnt/Storage/Games/GTA` folder came from the t522 mingw64 deps build; removed
+
+The user noticed `/mnt/Storage/Games/GTA/` (bin/OpenAL32.dll, include/{SDL3,AL,lzma,zlib}, lib/{libSDL3.a,
+libOpenAL32.dll.a, libzs.a, liblzma.a}, share/). It was created 2026-12-22 12:12–12:13 by the first
+`port/packaging/deps.sh mingw64` run of t522: the checkout path `/mnt/Storage/Games/GTA 2/reG2-3D` has a space and
+`deps.sh` puts `$P` unquoted into `-DCMAKE_INSTALL_PREFIX=$P -DCMAKE_PREFIX_PATH=$P`, so CMake read the prefix as
+`/mnt/Storage/Games/GTA` (and ignored the remainder `2/reG2-3D/...` as an extra path). SDL3 3.4.22, zlib 1.4, xz 5.8.5
+and OpenAL Soft installed there; the build then failed on unshield's missing `zlib.h` (the include path had been cut
+the same way). The successful rebuild went to `/tmp/deps-mingw64` and then `build/tools/deps-mingw64` (already
+space-free), so the folder was only a leftover. Removed with `rm -rf /mnt/Storage/Games/GTA`; nothing else was
+written outside the checkout (`/mnt/Storage/Games/GTA 2` intact, `build/tools/deps-mingw64` SDL 3.4.22 intact). This
+is the same path-with-a-space pitfall README-3D already documents for the packaging scripts.

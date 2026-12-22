@@ -614,12 +614,6 @@ bool DrawDialog(Frontend* pFrontend)
     return true;
 }
 
-// reG2-3D: the settings menu's page is the one shown and it covers the frontend's logo pad.
-bool HidesLogo()
-{
-    return sShown && PortMenu::LogoHidden();
-}
-
 void Draw(Frontend* pFrontend)
 {
     if (pFrontend->mCurrentPageIdx == kMenuPage)

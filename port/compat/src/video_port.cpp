@@ -229,31 +229,18 @@ int port_SetFrameWidth(bool wide)
     return w;
 }
 
-// reG2-3D: the frontend's page fills a widescreen — the frame as wide as the screen's shape (the ASPECT RATIO
-// applied, as the welcome page's own wide layout), and the 640x480 design in it (GLRenderer::SetDesignSize): the
-// background art stretched over the whole frame (SetDesignPage false), then the page's own drawings in the design's
-// pixels centred in it (PortFrontend::Page, port_FrontendStretch). A design-less frontend page (the welcome page,
-// which lays out its own wide page) draws in the frame's own coordinates. Returns the width.
+// reG2-3D: the frontend's page fills a widescreen — the frame as wide as the screen's shape (the ASPECT RATIO applied, as the
+// welcome page's own wide layout), and the 640x480 design drawn across it (GLRenderer::SetDesignSize) — the menu's
+// coordinates then stretch over the frame instead of being letterboxed 4:3. A design-less frontend page (the
+// welcome page, which lays out its own wide page) draws in the frame's own coordinates. Returns the width.
 int port_FrontendFrame(bool design)
 {
     const int w = port_SetFrameWidth(true);
     if (sVidSystem)
     {
-        GLRenderer& renderer = sVidSystem->Renderer();
-        renderer.SetDesignSize(design ? 640 : 0, design ? 480 : 0);
-        renderer.SetDesignPage(false);
+        sVidSystem->Renderer().SetDesignSize(design ? 640 : 0, design ? 480 : 0);
     }
     return w;
-}
-
-// reG2-3D: draws that fill the whole frame in the design's coordinates (the loading picture) — true — or the page's
-// own pixels centred in it (false). Without a design (the game, the welcome page) the frame is its own coordinates.
-void port_FrontendStretch(bool stretched)
-{
-    if (sVidSystem)
-    {
-        sVidSystem->Renderer().SetDesignPage(!stretched);
-    }
 }
 
 void port_ShowMovieFrame(const unsigned char* pRgba, int width, int height)
