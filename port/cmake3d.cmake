@@ -35,6 +35,7 @@ set(RE_G2_3D_RENDER_SOURCES
     ${ROOT}/Source/3D/vk_models.cpp
     ${ROOT}/Source/3D/tdsprites.cpp
     ${ROOT}/Source/3D/tex_rgba.cpp
+    ${ROOT}/Source/3D/tile_relief.cpp
     ${ROOT}/Source/3D/world3d.cpp)
 
 if(TARGET gta2)

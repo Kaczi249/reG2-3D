@@ -42,6 +42,8 @@ layout(set = 0, binding = 6) uniform sampler2D uReflectionTex;
 // textures the GL 3D world samples on units 10/11.
 layout(set = 0, binding = 9) uniform sampler3D uAoSides;
 layout(set = 0, binding = 10) uniform sampler3D uAoUp;
+// Turn 543: the tile's relief map (RGB = tangent normal * 0.5 + 0.5, A = height).
+layout(set = 0, binding = 11) uniform sampler2D uTileNrm;
 #define REG2_VK_AO 1
 
 layout(push_constant) uniform WorldBatch
@@ -50,11 +52,17 @@ layout(push_constant) uniform WorldBatch
     float water;
     float flatShade;
     float shadowPass;
+    float bumpStrength;
+    float bumpView;
+    float parallax;
 } pc;
 #define uShadowPass (pc.shadowPass)
 #define uAlphaTest (pc.alphaTest)
 #define uWater (pc.water)
 #define uFlat (pc.flatShade)
+#define uBumpStrength (pc.bumpStrength)
+#define uBumpView (pc.bumpView)
+#define uParallax (pc.parallax)
 
 #include "shader/core.glsl"
 #include "shader/lighting.glsl"

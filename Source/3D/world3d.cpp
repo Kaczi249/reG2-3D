@@ -8,6 +8,7 @@
 #include "world3d_capture.hpp"
 
 #include "options3d.hpp"
+#include "tile_relief.hpp"
 
 #include "pass3d.hpp"
 
@@ -27,6 +28,7 @@ void ResetNeonTiles();
 #include <map>
 #include <string>
 #include <tuple>
+#include <unordered_map>
 #include <vector>
 
 namespace PortWorld3D
@@ -180,6 +182,9 @@ std::map<const void*, int> sVulkanTileIndex;
 std::vector<std::vector<unsigned int> > sVulkanTilePixels;
 std::vector<int> sVulkanTileWidth;
 std::vector<int> sVulkanTileHeight;
+std::vector<std::vector<unsigned int> > sVulkanTileBumpPixels;
+std::vector<int> sVulkanTileBumpWidth;
+std::vector<int> sVulkanTileBumpHeight;
 std::vector<VulkanVertex> sVulkanGround;
 std::vector<VulkanVertex> sVulkanOcean;
 // Bumped at the end of every bake: the Vulkan world pass caches its GPU copy of the batches and tiles against it.
@@ -189,6 +194,10 @@ int sVoidTileIndex = -1;
 float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
 std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
+std::map<const void*, GLuint> sBumpTextures;             // texture index -> its relief map (turn 543)
+GLuint sFlatBumpTex;                                     // 1x1 flat normal bound when a tile has no relief
+GLuint sBumpSampler;
+std::map<const void*, PortTileRelief::Result> sTileRelief;  // padded albedo + relief, until Build uploads them
 std::map<const void*, TileSource> sTileSize;             // texture index -> its pixels' size
 std::map<const void*, bool> sTileHasHoles;               // texture index -> some pixel is transparent
 std::vector<Batch> sBatches;                     // one range of sPackedVbo per texture area, in map order
@@ -217,7 +226,13 @@ void EnsureTileSampler(const GLFuncs& gl)
         gl.glDeleteSamplers(1, &sTileSampler);
         sTileSampler = 0;
     }
+    if (sBumpSampler)
+    {
+        gl.glDeleteSamplers(1, &sBumpSampler);
+        sBumpSampler = 0;
+    }
     gl.glGenSamplers(1, &sTileSampler);
+    gl.glGenSamplers(1, &sBumpSampler);
     const bool nearest = filter == 3;
     const bool mip = filter == 1 || filter == 2;
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
@@ -225,6 +240,13 @@ void EnsureTileSampler(const GLFuncs& gl)
                            nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_S, GL_REPEAT);
     gl.glSamplerParameteri(sTileSampler, GL_TEXTURE_WRAP_T, GL_REPEAT);
+    // Turn 543: the relief maps are sampled clamped. The tile art keeps REPEAT for the sea ring's UVs past one
+    // tile, but a relief map's border is the tile's own edge and must not wrap round to the opposite side.
+    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MAG_FILTER, nearest ? GL_NEAREST : GL_LINEAR);
+    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_MIN_FILTER,
+                           nearest ? GL_NEAREST : (mip ? GL_LINEAR_MIPMAP_LINEAR : GL_LINEAR));
+    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glSamplerParameteri(sBumpSampler, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
     float anisotropy = 1.0f;
     if (filter == 2)
     {
@@ -233,7 +255,25 @@ void EnsureTileSampler(const GLFuncs& gl)
         anisotropy = static_cast<float>(maxAnisotropy < 16 ? (maxAnisotropy < 1 ? 1 : maxAnisotropy) : 16);
     }
     gl.glSamplerParameterf(sTileSampler, 0x84FE, anisotropy);
+    gl.glSamplerParameterf(sBumpSampler, 0x84FE, anisotropy);
     sTileSamplerFilter = filter;
+}
+
+void EnsureFlatBumpTexture(const GLFuncs& gl)
+{
+    if (sFlatBumpTex)
+    {
+        return;
+    }
+    const unsigned int flat = 128u | (128u << 8) | (255u << 16) | (128u << 24);
+    gl.glGenTextures(1, &sFlatBumpTex);
+    gl.glBindTexture(GL_TEXTURE_2D, sFlatBumpTex);
+    gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 1, 1, 0, GL_RGBA, GL_UNSIGNED_BYTE, &flat);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 }
 
 // The same for grass: the tile set's own `grass_dirt_floor` tiles, which get the grass shader.
@@ -283,6 +323,10 @@ GLuint sVoidTexture;
 const GLFuncs* sGl; // the last function table seen, so Reset can free the GPU objects of a bake
 GLint uFlat, uFlatColour, uShadowPass, uAlphaTest, uShadowView, uLampShadowView, uWater, uCutView, uPosView, uTime;
 GLint uWaterSpecMap;
+GLint uTileNrm;
+GLint uBumpStrength;
+GLint uBumpView;
+GLint uParallax;
 GLint uReflectionTex;
 GLint uReflectionOn;
 GLint uScreenSize;
@@ -368,6 +412,10 @@ const std::string kFS = std::string(
     "uniform float uReflectionClipOn;\n"
     "uniform float uReflectionClipZ;\n"
     "uniform sampler2D uTile;\n"
+    "uniform sampler2D uTileNrm;\n"
+    "uniform float uBumpStrength;\n"
+    "uniform float uBumpView;\n"
+    "uniform float uParallax;\n"
     "uniform float uFlat;\n"
     "uniform vec3 uFlatColour;\n"
     "uniform float uShadowPass;\n"
@@ -467,6 +515,10 @@ bool EnsureProgram(const GLFuncs& gl)
     uAo = PortShader::Uniform(gl, sProgram, "uAo");
     uFaceShadeA = PortShader::Uniform(gl, sProgram, "uFaceShadeA");
     uFaceShadeB = PortShader::Uniform(gl, sProgram, "uFaceShadeB");
+    uTileNrm = PortShader::Uniform(gl, sProgram, "uTileNrm");
+    uBumpStrength = PortShader::Uniform(gl, sProgram, "uBumpStrength");
+    uBumpView = PortShader::Uniform(gl, sProgram, "uBumpView");
+    uParallax = PortShader::Uniform(gl, sProgram, "uParallax");
 
     // The fallback floor: one quad per cell that is solid, produced no geometry at all, and whose lid the map paints
     // (the bake's floor bits), at that level's own height and with one tile per cell.
@@ -1462,8 +1514,22 @@ void Reset()
                 sGl->glDeleteTextures(1, &t->second);
             }
         }
+        for (std::map<const void*, GLuint>::iterator t = sBumpTextures.begin(); t != sBumpTextures.end(); ++t)
+        {
+            if (t->second)
+            {
+                sGl->glDeleteTextures(1, &t->second);
+            }
+        }
+        if (sFlatBumpTex)
+        {
+            sGl->glDeleteTextures(1, &sFlatBumpTex);
+            sFlatBumpTex = 0;
+        }
     }
     sTextures.clear();
+    sBumpTextures.clear();
+    sTileRelief.clear();
     sTileSize.clear();
     sBatches.clear();
     sBatchState.clear();
@@ -1482,6 +1548,9 @@ void Reset()
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();
     sVulkanTileHeight.clear();
+    sVulkanTileBumpPixels.clear();
+    sVulkanTileBumpWidth.clear();
+    sVulkanTileBumpHeight.clear();
     sVulkanGround.clear();
     sVulkanOcean.clear();
     sVoidTileIndex = -1;
@@ -1593,6 +1662,370 @@ void DumpTrianglesNear()
     fprintf(stderr, "[tridbg] %d triangles near %.1f %.1f %.1f (r %.1f)\n", shown, px, py, pz, radius);
 }
 
+// Turn 543: the global tile relief. Every 64x64 tile gets a tangent-space normal map derived from its luminance,
+// with the borders of tiles that actually touch in the map sharing one height profile so the bumps of neighbours
+// line up (the seam analysis lives in tile_relief.cpp). The adjacency is read from the captured triangles: two
+// triangles that share a world edge, face the same way and have that edge along a tile border are neighbours in the
+// surface, whatever their tile numbers or UV rotations.
+bool BumpEnabled()
+{
+    const char* p = getenv("REG2_3D_BUMP");
+    return !(p && p[0] == '0');
+}
+
+struct ReliefEdgeKey
+{
+    int mC[6];
+    bool operator==(const ReliefEdgeKey& o) const
+    {
+        return memcmp(mC, o.mC, sizeof(mC)) == 0;
+    }
+};
+struct ReliefEdgeHash
+{
+    size_t operator()(const ReliefEdgeKey& k) const
+    {
+        unsigned long long h = 1469598103934665603ULL;
+        for (int i = 0; i < 6; i++)
+        {
+            h ^= static_cast<unsigned long long>(static_cast<unsigned int>(k.mC[i]));
+            h *= 1099511628211ULL;
+        }
+        return static_cast<size_t>(h);
+    }
+};
+struct ReliefEdgeRec
+{
+    int mTile;
+    int mSide;
+    float mParam0;
+    float mParam1;
+    int mTri;
+};
+
+bool ReliefBorderSide(const float a[2], const float b[2], int* pSide, float* pParamA, float* pParamB)
+{
+    const float eps = 0.75f;
+    if (fabsf(a[0] - b[0]) < 0.02f)
+    {
+        if (a[0] < eps && b[0] < eps)
+        {
+            *pSide = PortTileRelief::kSideLeft;
+            *pParamA = a[1];
+            *pParamB = b[1];
+            return true;
+        }
+        if (a[0] > 64.0f - eps && b[0] > 64.0f - eps)
+        {
+            *pSide = PortTileRelief::kSideRight;
+            *pParamA = a[1];
+            *pParamB = b[1];
+            return true;
+        }
+    }
+    if (fabsf(a[1] - b[1]) < 0.02f)
+    {
+        if (a[1] < eps && b[1] < eps)
+        {
+            *pSide = PortTileRelief::kSideTop;
+            *pParamA = a[0];
+            *pParamB = b[0];
+            return true;
+        }
+        if (a[1] > 64.0f - eps && b[1] > 64.0f - eps)
+        {
+            *pSide = PortTileRelief::kSideBottom;
+            *pParamA = a[0];
+            *pParamB = b[0];
+            return true;
+        }
+    }
+    return false;
+}
+
+void DumpTileRelief(const std::map<const void*, PortTileRelief::Result>& relief, const char* pDir)
+{
+    const int pad = PortTileRelief::kPaddedSize;
+    int dumped = 0;
+    for (std::map<const void*, PortTileRelief::Result>::const_iterator it = relief.begin(); it != relief.end(); ++it)
+    {
+        if (it->second.mNormal.size() != static_cast<size_t>(pad) * pad)
+        {
+            continue;
+        }
+        std::map<const void*, int>::const_iterator number = sTileNumber.find(it->first);
+        const int tile = number == sTileNumber.end() ? 0 : number->second;
+        char path[1024];
+        snprintf(path, sizeof(path), "%s/bump-%03d.ppm", pDir, tile);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            fprintf(pFile, "P6\n%d %d\n255\n", pad, pad);
+            for (size_t p = 0; p < it->second.mNormal.size(); p++)
+            {
+                const unsigned int c = it->second.mNormal[p];
+                const unsigned char rgb[3] = {static_cast<unsigned char>(c & 0xFFu),
+                                              static_cast<unsigned char>((c >> 8) & 0xFFu),
+                                              static_cast<unsigned char>((c >> 16) & 0xFFu)};
+                fwrite(rgb, 1, 3, pFile);
+            }
+            fclose(pFile);
+        }
+        snprintf(path, sizeof(path), "%s/bump-%03d-height.pgm", pDir, tile);
+        if (FILE* pFile = fopen(path, "wb"))
+        {
+            fprintf(pFile, "P5\n%d %d\n255\n", pad, pad);
+            for (size_t p = 0; p < it->second.mNormal.size(); p++)
+            {
+                const unsigned char a = static_cast<unsigned char>((it->second.mNormal[p] >> 24) & 0xFFu);
+                fwrite(&a, 1, 1, pFile);
+            }
+            fclose(pFile);
+        }
+        dumped++;
+    }
+    fprintf(stderr, "[render3d] tile relief: %d maps dumped to %s\n", dumped, pDir);
+}
+
+void BuildTileRelief(TileLoader loader)
+{
+    sTileRelief.clear();
+    if (!loader || sCaptured.empty())
+    {
+        return;
+    }
+    // The padded albedo is needed even with the relief off: the world shader always maps a non-water tile's UV into
+    // the padded interior (72x72), so turning REG2_3D_BUMP=0 at launch must still upload the padded art (with no
+    // relief: every tile is treated as cut-out, padding replicates its own border).
+    const bool bumpOn = BumpEnabled();
+    // Every texture the capture names, in the order the relief builder indexes them.
+    std::map<const void*, int> tileIndex;
+    std::vector<const void*> keys;
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const void* pKey = sCaptured[i].mTexture;
+        if (tileIndex.find(pKey) == tileIndex.end())
+        {
+            tileIndex[pKey] = static_cast<int>(keys.size());
+            keys.push_back(pKey);
+        }
+    }
+    if (keys.empty())
+    {
+        return;
+    }
+    std::vector<std::vector<unsigned int> > pixelStore(keys.size());
+    std::vector<PortTileRelief::TileInput> inputs(keys.size());
+    for (size_t k = 0; k < keys.size(); k++)
+    {
+        PortTileRelief::TileInput in = {nullptr, 0, 0, true, false};
+        TileSource source = {nullptr, 0, 0};
+        if (loader(keys[k], &source) && source.mPixels && source.mWidth > 0 && source.mHeight > 0)
+        {
+            const size_t count = static_cast<size_t>(source.mWidth) * static_cast<size_t>(source.mHeight);
+            pixelStore[k].assign(source.mPixels, source.mPixels + count);
+            in.mPixels = &pixelStore[k][0];
+            in.mWidth = source.mWidth;
+            in.mHeight = source.mHeight;
+            std::map<const void*, bool>::const_iterator hole = sTileHasHoles.find(keys[k]);
+            in.mCutOut = hole != sTileHasHoles.end() ? hole->second : false;
+            in.mWater = IsWaterTexture(keys[k]);
+            if (!bumpOn)
+            {
+                in.mCutOut = true;
+            }
+        }
+        inputs[k] = in;
+    }
+
+    std::vector<float> triNormals(sCaptured.size() * 3, 0.0f);
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const RawTriangle& t = sCaptured[i];
+        const float ax = t.mWorld[1][0] - t.mWorld[0][0];
+        const float ay = t.mWorld[1][1] - t.mWorld[0][1];
+        const float az = t.mWorld[1][2] - t.mWorld[0][2];
+        const float bx = t.mWorld[2][0] - t.mWorld[0][0];
+        const float by = t.mWorld[2][1] - t.mWorld[0][1];
+        const float bz = t.mWorld[2][2] - t.mWorld[0][2];
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        const float len = sqrtf(nx * nx + ny * ny + nz * nz);
+        if (len > 1e-9f)
+        {
+            triNormals[i * 3] = nx / len;
+            triNormals[i * 3 + 1] = ny / len;
+            triNormals[i * 3 + 2] = nz / len;
+        }
+    }
+    std::unordered_map<ReliefEdgeKey, std::vector<ReliefEdgeRec>, ReliefEdgeHash> edges;
+    edges.reserve(sCaptured.size());
+    for (size_t i = 0; i < sCaptured.size(); i++)
+    {
+        const RawTriangle& t = sCaptured[i];
+        std::map<const void*, int>::const_iterator tileIt = tileIndex.find(t.mTexture);
+        if (tileIt == tileIndex.end())
+        {
+            continue;
+        }
+        const int tile = tileIt->second;
+        const PortTileRelief::TileInput& input = inputs[static_cast<size_t>(tile)];
+        if (input.mWidth != 64 || input.mHeight != 64 || input.mCutOut || input.mWater || !input.mPixels)
+        {
+            continue;
+        }
+        if (triNormals[i * 3] == 0.0f && triNormals[i * 3 + 1] == 0.0f && triNormals[i * 3 + 2] == 0.0f)
+        {
+            continue;
+        }
+        for (int e = 0; e < 3; e++)
+        {
+            const int a = e;
+            const int b = (e + 1) % 3;
+            int side = 0;
+            float pa = 0.0f, pb = 0.0f;
+            if (!ReliefBorderSide(t.mUv[a], t.mUv[b], &side, &pa, &pb))
+            {
+                continue;
+            }
+            const float span = fabsf(pa - pb);
+            if (span < 62.0f || span > 65.0f)
+            {
+                continue;
+            }
+            int w0[3], w1[3];
+            for (int c = 0; c < 3; c++)
+            {
+                w0[c] = static_cast<int>(lroundf(t.mWorld[a][c] * 32.0f));
+                w1[c] = static_cast<int>(lroundf(t.mWorld[b][c] * 32.0f));
+            }
+            bool swap = false;
+            for (int c = 0; c < 3 && !swap; c++)
+            {
+                if (w0[c] != w1[c])
+                {
+                    swap = w0[c] > w1[c];
+                }
+            }
+            if (swap)
+            {
+                for (int c = 0; c < 3; c++)
+                {
+                    const int tmp = w0[c];
+                    w0[c] = w1[c];
+                    w1[c] = tmp;
+                }
+                const float tmp = pa;
+                pa = pb;
+                pb = tmp;
+            }
+            ReliefEdgeKey key;
+            for (int c = 0; c < 3; c++)
+            {
+                key.mC[c] = w0[c];
+                key.mC[c + 3] = w1[c];
+            }
+            ReliefEdgeRec rec;
+            rec.mTile = tile;
+            rec.mSide = side;
+            rec.mParam0 = pa;
+            rec.mParam1 = pb;
+            rec.mTri = static_cast<int>(i);
+            edges[key].push_back(rec);
+        }
+    }
+    std::map<std::tuple<int, int, bool>, int> seamCounts;
+    for (std::unordered_map<ReliefEdgeKey, std::vector<ReliefEdgeRec>, ReliefEdgeHash>::const_iterator it =
+             edges.begin();
+         it != edges.end(); ++it)
+    {
+        const std::vector<ReliefEdgeRec>& list = it->second;
+        for (size_t i = 0; i < list.size(); i++)
+        {
+            for (size_t j = i + 1; j < list.size(); j++)
+            {
+                const ReliefEdgeRec& a = list[i];
+                const ReliefEdgeRec& b = list[j];
+                if (a.mTri == b.mTri)
+                {
+                    continue;
+                }
+                const float* na = &triNormals[static_cast<size_t>(a.mTri) * 3];
+                const float* nb = &triNormals[static_cast<size_t>(b.mTri) * 3];
+                if (na[0] * nb[0] + na[1] * nb[1] + na[2] * nb[2] < 0.95f)
+                {
+                    continue;
+                }
+                int sa = a.mTile * 4 + a.mSide;
+                int sb = b.mTile * 4 + b.mSide;
+                if (sa == sb)
+                {
+                    continue;
+                }
+                const bool reverse = (a.mParam1 < a.mParam0) != (b.mParam1 < b.mParam0);
+                if (sa > sb)
+                {
+                    const int tmp = sa;
+                    sa = sb;
+                    sb = tmp;
+                }
+                seamCounts[std::make_tuple(sa, sb, reverse)]++;
+            }
+        }
+    }
+    std::vector<PortTileRelief::Seam> seams;
+    seams.reserve(seamCounts.size());
+    for (std::map<std::tuple<int, int, bool>, int>::const_iterator it = seamCounts.begin(); it != seamCounts.end();
+         ++it)
+    {
+        PortTileRelief::Seam seam;
+        const int sa = std::get<0>(it->first);
+        const int sb = std::get<1>(it->first);
+        seam.mTileA = sa / 4;
+        seam.mSideA = sa % 4;
+        seam.mReverseA = std::get<2>(it->first);
+        seam.mTileB = sb / 4;
+        seam.mSideB = sb % 4;
+        seam.mReverseB = false;
+        seam.mCount = it->second;
+        seams.push_back(seam);
+    }
+    PortTileRelief::Config config;
+    std::vector<PortTileRelief::Result> results;
+    PortTileRelief::Stats stats = {};
+    PortTileRelief::Build(inputs, seams, config, &results, &stats);
+    int maps = 0;
+    int padded = 0;
+    for (size_t k = 0; k < keys.size(); k++)
+    {
+        if (!results[k].mNormal.empty())
+        {
+            maps++;
+        }
+        if (!results[k].mArt.empty())
+        {
+            padded++;
+        }
+        if (!results[k].mNormal.empty() || !results[k].mArt.empty())
+        {
+            sTileRelief[keys[k]] = results[k];
+        }
+    }
+    fprintf(stderr,
+            "[render3d] tile relief: %d relief tiles and %d padded albedos of %d tiles, %d seams (mean edge diff %.3f), "
+            "%d matched sides, %d wrap sides, %d open sides, seam profile residual %.4f (max %.4f)\n",
+            maps, padded, static_cast<int>(keys.size()), stats.mSeamPairs, stats.mMeanMatchedEdgeDiff,
+            stats.mMatchedSides, stats.mWrapSides, stats.mOpenSides, stats.mSeamProfileResidualMean,
+            stats.mSeamProfileResidualMax);
+    if (const char* pDump = getenv("REG2_3D_DUMPBUMP"))
+    {
+        if (pDump[0])
+        {
+            DumpTileRelief(sTileRelief, pDump);
+        }
+    }
+}
+
 bool Build(const GLFuncs& gl, TileLoader loader)
 {
     DumpTrianglesNear();
@@ -1603,6 +2036,9 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     sVulkanTilePixels.clear();
     sVulkanTileWidth.clear();
     sVulkanTileHeight.clear();
+    sVulkanTileBumpPixels.clear();
+    sVulkanTileBumpWidth.clear();
+    sVulkanTileBumpHeight.clear();
     sVoidTileIndex = -1;
     // Which tiles actually contain a hole: a tile the game flagged for a cut-out but whose pixels are all opaque must
     // not be cut, or the map gets holes that are not in the art.
@@ -1654,6 +2090,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 hi[1], hi[2]);
     }
     CollectTiles(loader);
+    BuildTileRelief(loader);
     // REG2_3D_TRIDUMP=<csv>: every triangle the bake captured, one line each, for a diff between two bakes. The bake
     // runs through the game's own renderer, whose per-face tests read the camera, so two runs with the camera in
     // different places can capture different faces; only a diff of the two lists shows which faces those are.
@@ -2005,11 +2442,21 @@ bool Build(const GLFuncs& gl, TileLoader loader)
                 fclose(pAlpha);
             }
         }
+        // Turn 543: a tile the relief builder padded (every non-water 64x64 tile) is uploaded with its neighbour
+        // texels around it (kPaddedSize x kPaddedSize); the shader remaps the tile UV into the interior. Water
+        // tiles keep the raw 64x64 texture (SceneWater's ripples and the sea ring's repeating UVs).
+        const int padSize = PortTileRelief::kPaddedSize;
+        std::map<const void*, PortTileRelief::Result>::const_iterator reliefIt = sTileRelief.find(pTileKey);
+        const bool haveRelief = reliefIt != sTileRelief.end();
+        const bool haveArt = haveRelief && reliefIt->second.mArt.size() == static_cast<size_t>(padSize) * padSize;
+        const int uploadW = haveArt ? padSize : source.mWidth;
+        const int uploadH = haveArt ? padSize : source.mHeight;
+        const unsigned int* pUpload = haveArt ? &reliefIt->second.mArt[0] : pPixels;
+        const size_t uploadCount = static_cast<size_t>(uploadW) * static_cast<size_t>(uploadH);
         gl.glGenTextures(1, &id);
         gl.glBindTexture(GL_TEXTURE_2D, id);
         gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
-        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, source.mWidth, source.mHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE,
-                        source.mPixels);
+        gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, uploadW, uploadH, 0, GL_RGBA, GL_UNSIGNED_BYTE, pUpload);
         // Mipmaps and linear filtering: at a distance a 64x64 tile sampled with NEAREST shimmered between frames,
         // which reads as a texture that never finishes loading. Nearest magnification keeps the pixel art crisp up
         // close; the mip chain only decides what happens when a tile is smaller than a pixel on screen.
@@ -2020,12 +2467,41 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
         sTextures[pTileKey] = id;
         TilesUploaded++;
+        // The relief map (normal + height), uploaded beside the art. A tile the relief builder skipped (cut-out
+        // art, water, a non-64x64 tile) binds the flat normal instead.
+        if (haveRelief && reliefIt->second.mNormal.size() == static_cast<size_t>(padSize) * padSize)
+        {
+            GLuint bumpId = 0;
+            gl.glGenTextures(1, &bumpId);
+            gl.glBindTexture(GL_TEXTURE_2D, bumpId);
+            gl.glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+            gl.glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, padSize, padSize, 0, GL_RGBA, GL_UNSIGNED_BYTE,
+                            &reliefIt->second.mNormal[0]);
+            gl.glGenerateMipmap(GL_TEXTURE_2D);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            gl.glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            sBumpTextures[pTileKey] = bumpId;
+        }
         if (sVulkanData)
         {
             sVulkanTileIndex[pTileKey] = static_cast<int>(sVulkanTilePixels.size());
-            sVulkanTilePixels.push_back(std::vector<unsigned int>(pPixels, pPixels + pixelCount));
-            sVulkanTileWidth.push_back(source.mWidth);
-            sVulkanTileHeight.push_back(source.mHeight);
+            sVulkanTilePixels.push_back(std::vector<unsigned int>(pUpload, pUpload + uploadCount));
+            sVulkanTileWidth.push_back(uploadW);
+            sVulkanTileHeight.push_back(uploadH);
+            if (haveRelief && reliefIt->second.mNormal.size() == static_cast<size_t>(padSize) * padSize)
+            {
+                sVulkanTileBumpPixels.push_back(reliefIt->second.mNormal);
+                sVulkanTileBumpWidth.push_back(padSize);
+                sVulkanTileBumpHeight.push_back(padSize);
+            }
+            else
+            {
+                sVulkanTileBumpPixels.push_back(std::vector<unsigned int>());
+                sVulkanTileBumpWidth.push_back(0);
+                sVulkanTileBumpHeight.push_back(0);
+            }
         }
         // Split the tile's triangles by 16-cell area, so each batch's box is local to the piece of the city it
         // covers. A whole triangle at a time: clustered vertex by vertex, a triangle straddling the edge of an area
@@ -2068,6 +2544,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     }
     // The CPU copy is only needed until the GPU has it.
     sByTexture.clear();
+    sTileRelief.clear();
     // Turn 382: the whole level's vertices in one buffer; a batch is a range of it (mFirst, mVertexCount).
     if (!packed.empty())
     {
@@ -2970,6 +3447,9 @@ void Draw(const GLFuncs& gl)
         const PortPass3D::WeatherState weather = PortPass3D::GetWeather();
         const PortPass3D::Sun floorSun = PortPass3D::EffectiveSun();
         gl.glUniform1f(uFlat, sVoidTexture ? 0.0f : 1.0f);
+        // Turn 543: the floor's tile is a padded (72x72) texture and the shader picks the UV remap from uWater;
+        // clear a value the previous frame's last water batch may have left behind before the floor samples it.
+        gl.glUniform1f(uWater, 0.0f);
         if (sVoidTexture)
         {
             gl.glActiveTexture(GL_TEXTURE0);
@@ -2990,7 +3470,27 @@ void Draw(const GLFuncs& gl)
         gl.glUniform3f(uFlatColour, 0.75f, 0.75f, 0.75f);
     }
     EnsureTileSampler(gl);
+    EnsureFlatBumpTexture(gl);
     gl.glBindSampler(0, sTileSampler);
+    gl.glBindSampler(12, sBumpSampler);
+    gl.glActiveTexture(GL_TEXTURE12);
+    gl.glBindTexture(GL_TEXTURE_2D, sFlatBumpTex);
+    gl.glActiveTexture(GL_TEXTURE0);
+    gl.glUniform1i(uTileNrm, 12);
+    {
+        // Turn 543: read per visible pass so a test run can flip the switch through the API without a reload.
+        const char* pBump = getenv("REG2_3D_BUMP");
+        const bool bumpOn = !(pBump && pBump[0] == '0');
+        const char* pStrength = getenv("REG2_3D_BUMPSTRENGTH");
+        const float strength = bumpOn ? (pStrength && pStrength[0] ? static_cast<float>(atof(pStrength)) : 0.6f)
+                                      : 0.0f;
+        const char* pView = getenv("REG2_3D_BUMPVIEW");
+        const char* pParallax = getenv("REG2_3D_PARALLAX");
+        const float parallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 3.0f) : 0.0f;
+        gl.glUniform1f(uBumpStrength, strength);
+        gl.glUniform1f(uBumpView, pView ? static_cast<float>(atoi(pView)) : 0.0f);
+        gl.glUniform1f(uParallax, parallax);
+    }
     gl.glBindSampler(1, 0);
     gl.glBindVertexArray(sVao);
     // The camera's own test: a batch outside the view is dropped, and one behind a wall is dropped by the sight line.
@@ -3036,6 +3536,7 @@ void Draw(const GLFuncs& gl)
     // would have taken the cached value for "already bound" and sampled the void plane instead of nothing — which
     // changed four percent of the picture until it was measured against a same-binary run.
     GLuint boundTexture = static_cast<GLuint>(~0u);
+    GLuint boundBumpTexture = sFlatBumpTex;
     float alphaTestState = -1.0f;
     float waterState = -1.0f;
     bool offsetState = false;
@@ -3237,6 +3738,16 @@ void Draw(const GLFuncs& gl)
             gl.glBindTexture(GL_TEXTURE_2D, texture);
             boundTexture = texture;
         }
+        // Turn 543: the tile's relief map on unit 12 (the flat normal when the tile has none, or bump is off).
+        const std::map<const void*, GLuint>::const_iterator bumpIt = sBumpTextures.find(sBatchTexture[i]);
+        const GLuint bumpTexture = bumpIt != sBumpTextures.end() ? bumpIt->second : sFlatBumpTex;
+        if (bumpTexture != boundBumpTexture)
+        {
+            gl.glActiveTexture(GL_TEXTURE12);
+            gl.glBindTexture(GL_TEXTURE_2D, bumpTexture);
+            gl.glActiveTexture(GL_TEXTURE0);
+            boundBumpTexture = bumpTexture;
+        }
         // REG2_3D_NOCUTSHADOW: the old behaviour in the sun's pass (a cut-out tile shadowing as a full block), so the
         // change can be compared against what it replaced.
         static const bool sNoCutShadow = getenv("REG2_3D_NOCUTSHADOW") != NULL;
@@ -3396,6 +3907,19 @@ bool VulkanTileAt(int index, VulkanTile* pOut)
     pOut->mPixels = &sVulkanTilePixels[static_cast<size_t>(index)][0];
     pOut->mWidth = sVulkanTileWidth[static_cast<size_t>(index)];
     pOut->mHeight = sVulkanTileHeight[static_cast<size_t>(index)];
+    if (static_cast<size_t>(index) < sVulkanTileBumpPixels.size() &&
+        !sVulkanTileBumpPixels[static_cast<size_t>(index)].empty())
+    {
+        pOut->mBumpPixels = &sVulkanTileBumpPixels[static_cast<size_t>(index)][0];
+        pOut->mBumpWidth = sVulkanTileBumpWidth[static_cast<size_t>(index)];
+        pOut->mBumpHeight = sVulkanTileBumpHeight[static_cast<size_t>(index)];
+    }
+    else
+    {
+        pOut->mBumpPixels = nullptr;
+        pOut->mBumpWidth = 0;
+        pOut->mBumpHeight = 0;
+    }
     return true;
 }
 

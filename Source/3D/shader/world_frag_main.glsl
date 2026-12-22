@@ -1,6 +1,13 @@
 #ifndef REG2_OUT_COLOUR
 #define REG2_OUT_COLOUR(v) oColour = (v)
 #endif
+// Turn 543: a non-water tile is uploaded with PortTileRelief's border padding (72x72: 4 texels of its neighbour on
+// every side) so the relief and the parallax sample can cross a tile edge without leaving the real art. Water
+// tiles keep their raw 64x64 texture (their UVs repeat for the sea ring).
+vec2 TileTextureUv(vec2 uv)
+{
+  return (uv * 64.0 + 4.0) / 72.0;
+}
 void main()
 {
 // One derivative pair per fragment before any branch/discard: lamp shadows read this facet normal.
@@ -13,7 +20,7 @@ void main()
     // A tile the game draws as a cut-out (fence, railing, scaffolding, a lamp with a hole in it) must not cast
     // the shadow of a solid block: the depth pass reads the same alpha the visible pass does and drops the
     // transparent pixels, so the sun passes through the gaps. Opaque tiles take the fast path and never sample.
-    if (uAlphaTest > 0.5 && texture(uTile, vUv).a < 0.5) { discard; }
+    if (uAlphaTest > 0.5 && texture(uTile, TileTextureUv(vUv)).a < 0.5) { discard; }
     REG2_OUT_COLOUR(vec4(1.0));
     return;
   }
@@ -27,7 +34,7 @@ void main()
   if (uLampShadowView > 1.5) { float d = LampShadowDepth(vWorld, 0); REG2_OUT_COLOUR(vec4(d < 0.0 ? vec3(1.0, 0.0, 0.0) : vec3(d), 1.0)); return; }
   if (uLampShadowView > 0.5) { vec3 lv = normalize(vNrm); if (dot(lv, uEye - vWorld) < 0.0) { lv = -lv; } float sh = 1.0; for (int s = 0; s < kLampShadowSlots; s++) { if (uLampIndexA[s] >= 0) { sh = min(sh, ShadowLampSlot(vWorld, lv, s, kLampShadowStrength)); } } REG2_OUT_COLOUR(vec4(vec3(sh), 1.0)); return; }
   if (uFlat > 0.5) { float d = fract(sin(dot(vUv * 512.0, vec2(12.9898, 78.233))) * 43758.5453); REG2_OUT_COLOUR(vec4(FogAndFade(uFlatColour * (0.78 + 0.44 * d), vWorld), 1.0)); return; }
-  vec4 texel = texture(uTile, vUv);
+  vec4 texel = texture(uTile, uWater > 0.5 ? vUv : TileTextureUv(vUv));
   // A tile the game draws with a cut-out: lamp posts, fences, scaffolding. The rest are opaque even where the
   // palette's entry has no alpha, so the test only runs for the batches the game flagged.
   // REG2_3D_CUTVIEW=2: magenta for every fragment of a cut-out batch, before the alpha test, so a surface that
@@ -54,10 +61,93 @@ void main()
 // The baked ambient occlusion from the surface's own normal, before the water's ripples turn it: the top-down
 // view's AO (SceneOcclusion in the shared lighting), so a wall reads as dark in both views.
   float ao = SceneOcclusion(n, vWorld);
+  vec3 geoN = dot(n, uEye - vWorld) < 0.0 ? -n : n;
+// Turn 543: relief from the tile's normal map (uTileNrm; the map's border heights were made equal to those of the
+// tiles the map puts next to it, so the bumps of neighbours line up) and an optional parallax slide of the art and
+// the relief along the view. The tangent frame comes from the world and UV derivatives, which follows the tile's
+// rotation and flip flags for free. Only the shading normal is perturbed: AO, the sun/lamp shadow lookups
+// (gFacetNormal) and the wet mask keep the geometric one. Both fade out as a tile's texel shrinks below a pixel.
+  if (uBumpStrength > 0.0 && uWater < 0.5 && uModern > 0.5)
+  {
+    vec2 duvx = dFdx(vUv);
+    vec2 duvy = dFdy(vUv);
+    vec3 dpx = dFdx(vWorld);
+    vec3 dpy = dFdy(vWorld);
+    float det = duvx.x * duvy.y - duvx.y * duvy.x;
+    if (abs(det) > 1e-8)
+    {
+      vec3 T = (dpx * duvy.y - dpy * duvx.y) / det;
+      vec3 B = (dpy * duvx.x - dpx * duvy.x) / det;
+      float tlen = length(T);
+      float blen = length(B);
+      if (tlen > 1e-6 && blen > 1e-6)
+      {
+        T /= tlen;
+        B /= blen;
+        vec2 tileUv = TileTextureUv(vUv);
+        vec4 relief = texture(uTileNrm, tileUv);
+        vec3 nt = relief.rgb * 2.0 - 1.0;
+        float texels = max(length(duvx), length(duvy)) * 64.0;
+        float fade = 1.0 - smoothstep(1.5, 5.0, texels);
+        if (uParallax > 0.0)
+        {
+          vec3 V = normalize(uEye - vWorld);
+          vec3 Vt = vec3(dot(V, T), dot(V, B), dot(V, geoN));
+          // Height 0.5 is the tile's mean plane (flat tiles stay put); the slide is in texels of the 72-texel padded
+          // image, inside its 4-texel border, so a sample across a seam lands on the neighbour's own art.
+          vec2 slide = Vt.xy / max(Vt.z, 0.35) * ((relief.a - 0.5) * uParallax * fade / 72.0);
+          vec2 tuv = clamp(tileUv + slide, vec2(0.5 / 72.0), vec2(71.5 / 72.0));
+          relief = texture(uTileNrm, tuv);
+          nt = relief.rgb * 2.0 - 1.0;
+          vec3 slideArt = texture(uTile, tuv).rgb;
+          art = mix(art, slideArt, fade);
+        }
+        nt.xy *= uBumpStrength * fade;
+        vec3 pn = normalize(geoN * max(nt.z, 0.15) + T * nt.x + B * nt.y);
+        if (dot(pn, geoN) < 0.25)
+        {
+          pn = normalize(mix(geoN, pn, 0.6));
+        }
+        if (uBumpView > 1.5)
+        {
+          REG2_OUT_COLOUR(vec4(vec3(relief.a), 1.0));
+          return;
+        }
+        if (uBumpView > 0.5)
+        {
+          REG2_OUT_COLOUR(vec4(clamp(nt * 0.5 + 0.5, 0.0, 1.0), 1.0));
+          return;
+        }
+        n = pn;
+      }
+    }
+  }
+  else if (uBumpView > 0.5)
+  {
+    REG2_OUT_COLOUR(vec4(0.5, 0.5, 1.0, 1.0));
+    return;
+  }
 // Specular mapping: the tile's own bright pixels (chrome, a lamp, painted metal, wet stone) glint, the dark ones
 // stay matte, through the shared SceneSpecularMap instead of one constant for every wall and roof.
   float specTint = SceneSpecularMap(art, 0.035);
   float shininess = 24.0;
+// Wet streets (uWet 0..1: the weather's rain with a slow drying tail): the tile's art darkens and its specular map
+// strengthens, and an up-facing surface takes a film of standing water — broken into puddles by a slow world-space
+// pattern — that reflects the sky at grazing angles. Classic mode (uModern 0) keeps the original flat look and the
+// water surface itself is left to SceneWater.
+  float wet = clamp(uWet, 0.0, 1.0) * uModern * (1.0 - step(0.5, uWater));
+  vec3 eyeN = geoN;
+  float wetUp = wet * smoothstep(0.25, 0.85, eyeN.z);
+  float puddle = 0.0;
+  if (wetUp > 0.001)
+  {
+    puddle = smoothstep(0.25, 0.85, wetUp) *
+             (0.60 + 0.40 * sin(vWorld.x * 0.43 + sin(vWorld.y * 0.37) * 1.7) * cos(vWorld.y * 0.29 + vWorld.x * 0.11 + 0.8));
+    puddle = clamp(puddle, 0.0, 1.0);
+    art *= mix(1.0, 0.62, wetUp);
+    specTint = mix(specTint, specTint * 2.3 + 0.05, wetUp);
+  }
+  art *= mix(1.0, 0.80, wet * (1.0 - wetUp)); // walls and undersides dampen a little too
   // Water (modern lighting only, like the top-down pass): the tile's art stays, directional wave trains turn
   // the normal, the specular map modulates the sun's glint and a Fresnel term pulls the sky into it at grazing
   // angles — the one surface the map has that reflects. In classic mode (uModern 0) the tile is left flat.
@@ -69,6 +159,12 @@ void main()
     n = waterN;
   }
   vec3 lit = Shade(art, n, vWorld, vec3(specTint), shininess, ao, SceneFaceShade(vShade));
+  if (puddle > 0.001)
+  {
+    vec3 vd = normalize(uEye - vWorld);
+    float fres = 0.04 + 0.96 * pow(1.0 - clamp(dot(eyeN, vd), 0.0, 1.0), 4.0);
+    lit += uSkyColour * (puddle * fres * wetUp * 0.75 + wetUp * 0.035);
+  }
   vec3 outv = FogAndFade(lit, vWorld);
   REG2_OUT_COLOUR(vec4(clamp(outv, 0.0, 1.0), 1.0));
 }

@@ -1174,3 +1174,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `sWorldBaked`/`sWorldFailed` cleared, lamp/top-down/near-shadow caches invalidated, `PortModels3DDraw::ResetLevel`
   drops the old level's `STexture`-keyed sprite cache); hidden two-city frontend run: one bake before → bil
   338184/890 then wil 340272/890 after, exit 0.
+- 546: global tile relief — `Source/3D/tile_relief.{hpp,cpp}`: seam-matched luminance height (every relief tile
+  shares its border profile with the matching neighbours, residual 0.0014) -> 72x72 padded normal maps (RGB normal
+  + A height) and padded albedos (neighbour texels, 4-texel border); `world_frag_main.glsl` derives the tangent
+  frame from derivatives, perturbs only `Shade` and slides the sample for parallax; GL unit 12 + clamped sampler,
+  Vulkan binding 11 + push block fields; `REG2_3D_BUMP`/`BUMPSTRENGTH`/`PARALLAX`/`BUMPVIEW`/`DUMPBUMP`; bil:
+  626 relief tiles, 889 padded albedos, 5 122 seams; FPS 133 -> 127 -> 123 (GL), Vulkan checked; assets
+  `assets/atlases/tile_relief/bil/{normal_sheet,height_sheet}.png` + `index.csv` via
+  `tools/atlas/tile_relief_sheet.py`.

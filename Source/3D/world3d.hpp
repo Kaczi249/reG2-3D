@@ -124,6 +124,11 @@ struct VulkanTile
     const unsigned int* mPixels;
     int mWidth;
     int mHeight;
+    // Turn 543: the tile's relief map (64x64 RGBA8: RGB = tangent normal * 0.5 + 0.5, A = height), null when the
+    // tile has none (cut-out art, a non-64x64 tile, bump off) and the Vulkan world pass binds its flat normal.
+    const unsigned int* mBumpPixels;
+    int mBumpWidth;
+    int mBumpHeight;
 };
 // Bumped by every bake that retained the Vulkan data: the Vulkan pass caches its GPU copy against this number.
 unsigned int VulkanGeneration();

@@ -18843,3 +18843,45 @@ collision — "something somewhere shifts the picture".
   two bakes, `338184 triangles, 890 tiles` (bil: 72743 lidded blocks, 73 road tile textures) then
   `340272 triangles, 890 tiles` (wil: 73882 lidded blocks, 146 road tile textures), models drew in TPP after the
   switch, exit 0. `tools/build3d.sh --target gta2` builds clean.
+## Turn 546 — global tile relief: seam-matched normal maps, padded albedos and a parallax slide for every level tile
+
+The user asked for a global bump mapping / parallax so every texture reads with depth, with the tile seams kept
+even between neighbours ("część pasuje do siebie jak puzzle"). Done for the whole 3D world (TPP and the top-down 3D
+view; GL and Vulkan; classic 2D untouched).
+
+- **What the tiles are.** `bil` uses 890 64x64 tile textures in 338 184 captured triangles; the map adjacency from
+  the captured world edges (shared edge, same facing, both UV edges along a tile border) gives 5 122 unique
+  seams. 1 782 sides match a neighbour's edge (mean RGB edge difference 0.026, threshold 0.05), 1 162 sides repeat
+  with themselves, 641 are open. A naive per-tile relief breaks at every tile border: even on matched seams the
+  pointwise luminance mismatch reaches 0.085 (median of the max along the seam), up to 0.64.
+- **New module `Source/3D/tile_relief.{hpp,cpp}`** (no GL, called from `PortWorld3D::Build`): luminance height per
+  tile, seam classification from the tile pixels, an edge-centric consensus over the side graph (24 passes) so the
+  borders of linked sides converge to one shared height profile (residual mean 0.0014, max 0.0607 of 0..1), the
+  profile ramped 4 texels into each tile, then a tangent-space normal map (height scale 0.05 cell). 626 tiles get a
+  relief map (`REG2_3D_BUMP=0` at launch skips only the relief: 0 relief tiles, 889 padded albedos, picture intact).
+- **Padding for the neighbours and parallax.** Every non-water tile is uploaded as 72x72: the 4-texel border copies
+  the best-matching neighbour's real texels (or the tile's own opposite side for a repeating tile, or its border
+  when it matches nothing). The albedo and the relief share that padding, so sampling across a tile edge never
+  leaves the real art. Water tiles keep their raw 64x64 texture (SceneWater owns their normal; the sea ring repeats
+  their UVs). 889 of 890 tiles are padded in `bil`.
+- **Shaders.** `Source/3D/shader/world_frag_main.glsl` (shared GL/Vulkan): the tile UV is remapped into the padded
+  interior, the tangent frame comes from `dFdx/dFdy` of the world and UV (so the tile rotation/flip flags work
+  unchanged), the normal map perturbs only the `Shade` normal (AO, `gFacetNormal`, the wet mask keep the geometric
+  one), fades out when a tile texel drops below ~1.5 screen pixels, and the parallax slide (`REG2_3D_PARALLAX`,
+  default 3 texels, height centred on 0.5 so flat tiles stay) samples the padded albedo/relief again. The GL depth
+  shader (`world_depth.frag.glsl`) and the Vulkan shadow pass remap the cut-out alpha the same way. GL: unit 12 +
+  a clamped bump sampler, `uTileNrm`/`uBumpStrength`/`uBumpView`/`uParallax`; Vulkan: tile relief image per tile at
+  binding 11 (world and shadow sets, a 1x1 flat normal with height 0.5 stands in; descriptor pool raised to 20
+  samplers per set), the push block grew to `bumpStrength`, `bumpView`, `parallax`.
+- **Switches.** `REG2_3D_BUMP` (0/1, default on, MODERN lighting only), `REG2_3D_BUMPSTRENGTH` (default 0.6),
+  `REG2_3D_PARALLAX` (texels, default 3, 0 off), `REG2_3D_BUMPVIEW` (1 = tangent normal, 2 = height),
+  `REG2_3D_DUMPBUMP=<folder>` (72x72 normal PPM + height PGM per relief tile).
+- **Measured** (hidden `bil`, construction yard 84.5,243.4): GL bump vs off mean |diff| 1.32, 5.1 % of pixels > 4
+  levels; bump+parallax vs bump 1.91, 15.2 % (the box face's relief and parallax shift); Vulkan on/off 1.39,
+  10.9 %, parallax 2.09, 15.3 %. FPS at 2560x1440 GL: 133 off, 127 bump, 123 bump + parallax 3. Top-down 3D shot
+  clean; `REG2_3D_BUMP=0` boot draws the same scene (the padded albedo interior is an exact UV remap of the
+  64x64 tile).
+- **Assets.** The `bil` relief maps are saved under `assets/atlases/tile_relief/bil/`: `normal_sheet.png` and
+  `height_sheet.png` (626 tiles at half size), `index.csv` (grid column/row -> tile number), produced from a
+  `REG2_3D_DUMPBUMP` run by the new `tools/atlas/tile_relief_sheet.py` (the per-tile PPM/PGM dumps stay untracked).
+

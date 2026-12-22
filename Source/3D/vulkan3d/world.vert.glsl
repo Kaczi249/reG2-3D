@@ -29,6 +29,9 @@ layout(push_constant) uniform WorldBatch
     float water;
     float flatShade;
     float shadowPass;
+    float bumpStrength;
+    float bumpView;
+    float parallax;
 } pc;
 #define uShadowPass (pc.shadowPass)
 

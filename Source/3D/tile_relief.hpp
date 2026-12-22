@@ -1,0 +1,99 @@
+// Per-tile relief maps (turn 543): a tangent-space normal map and a one-tile-padded albedo for every 64x64 level
+// tile, derived from the tile's own luminance with its seams made continuous against the tiles the map actually
+// puts next to it.
+//
+// The level's tiles are NOT independent pictures: many are pieces of one larger drawing laid side by side in the
+// map (a facade split over tiles, a road with a pavement edge) and others repeat (grass, asphalt). A relief derived
+// from one tile's pixels alone either wraps around at its edge (GL_REPEAT) or drops to flat there, so the bumps of
+// two neighbours do not line up and a visible seam runs along every tile boundary. The bake knows which tile sides
+// touch which (the captured triangles share their world edges); this module takes that adjacency plus the tile
+// pixels and produces one map per tile whose border heights agree across every matched seam. The same adjacency
+// pads the albedo and the relief map by kPad texels on each side (the neighbour's own texels, or the tile's own
+// opposite side for a repeating tile), so the parallax pass can slide the sample across a seam without leaving
+// the real art.
+#pragma once
+
+#include <vector>
+
+namespace PortTileRelief
+{
+const int kTileSize = 64;
+const int kPad = 4;
+const int kPaddedSize = kTileSize + 2 * kPad;
+
+// One tile's pixels as the world builder loaded them: 64x64, RGBA in little-endian bytes (R = p & 0xFF).
+struct TileInput
+{
+    const unsigned int* mPixels;
+    int mWidth;
+    int mHeight;
+    bool mCutOut;  // a cut-out tile (fence, lamp, scaffolding) keeps the flat normal: its holes make relief noise
+    bool mWater;   // a water tile is left alone (SceneWater owns its normal) and keeps its raw 64x64 texture
+};
+
+// Sides of a tile, the index used by Seam and the output builder: 0 = left (x = 0, t = y), 1 = right (x = w-1,
+// t = y), 2 = top (y = 0, t = x), 3 = bottom (y = h-1, t = x).
+enum
+{
+    kSideLeft = 0,
+    kSideRight = 1,
+    kSideTop = 2,
+    kSideBottom = 3
+};
+
+// One observed seam in the level: side mSideA of tile mTileA lies against side mSideB of tile mTileB. mReverseA /
+// mReverseB are true when that side's t coordinate runs backwards along the shared world edge; the two sides match
+// pixel for pixel when the flags are equal, and t of A matches (63 - t) of B when they differ. mCount is how many
+// times the map shows this same pair.
+struct Seam
+{
+    int mTileA;
+    int mSideA;
+    bool mReverseA;
+    int mTileB;
+    int mSideB;
+    bool mReverseB;
+    int mCount;
+};
+
+struct Config
+{
+    // Relief height in level cells for a full 0..1 luminance range. The normal's slope is this times the luminance
+    // gradient over the 64 texels (so 0.05 gives ~0.32 slope on a strong two-texel edge).
+    float mHeightScale = 0.05f;
+    // How many texels inside the tile the seam profile is ramped into (both sides end at the same border height).
+    float mEdgeBlendPx = 4.0f;
+    // Mean absolute RGB difference (0..1) an edge pair must beat to be treated as a continuous seam.
+    float mMatchThreshold = 0.05f;
+    // Consensus passes over the side graph so sides joined by seams share one border profile.
+    int mRelaxPasses = 24;
+};
+
+// Output for one tile: mNormal is kPaddedSize x kPaddedSize RGBA8, R/G/B = tangent-space normal * 0.5 + 0.5
+// (T = +u / right, B = +v / down, N = out of the surface), A = height 0..255 (for the parallax pass). mArt is the
+// same padded albedo (RGBA in the tile's pixel layout). A cut-out tile has only mArt (the flat normal stands in
+// for its relief); a water tile has neither and keeps its raw 64x64 texture.
+struct Result
+{
+    std::vector<unsigned int> mNormal;
+    std::vector<unsigned int> mArt;
+    int mWidth;
+    int mHeight;
+};
+
+struct Stats
+{
+    int mTiles;
+    int mMatchedSides;
+    int mWrapSides;
+    int mOpenSides;
+    int mSeamPairs;
+    float mMeanMatchedEdgeDiff;
+    // Residual height difference across the matched seams after the border profiles converged (0..1 luminance).
+    float mSeamProfileResidualMean;
+    float mSeamProfileResidualMax;
+};
+
+void Build(const std::vector<TileInput>& tiles, const std::vector<Seam>& seams, const Config& config,
+           std::vector<Result>* pOut, Stats* pStats = nullptr);
+} // namespace PortTileRelief

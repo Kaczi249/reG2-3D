@@ -25,6 +25,9 @@
 #include <string>
 #include <utility>
 #include <vector>
+#if !defined(_WIN32)
+#include <unistd.h>
+#endif
 
 // The entry points are all loaded through SDL's Vulkan support (SDL_Vulkan_LoadLibrary): no import library, no
 // libvulkan link dependency, and a machine without a Vulkan driver just does not take this path.
@@ -102,6 +105,7 @@ namespace
     X(PFN_vkCreateImage, vkCreateImage)                    \
     X(PFN_vkDestroyImage, vkDestroyImage)                  \
     X(PFN_vkGetImageMemoryRequirements, vkGetImageMemoryRequirements) \
+    X(PFN_vkGetImageSubresourceLayout, vkGetImageSubresourceLayout) \
     X(PFN_vkCreateImageView, vkCreateImageView)            \
     X(PFN_vkDestroyImageView, vkDestroyImageView)          \
     X(PFN_vkCreateBuffer, vkCreateBuffer)                  \
@@ -307,6 +311,10 @@ struct SharedFrameState
     // Turn 334 (Windows): the exported opaque HANDLE, owned here (GL imports a duplicate).
     void* mHandle = nullptr;
     unsigned long long mSize = 0;
+    // Turn 538: the linear image's row pitch and first-byte offset (vkGetImageSubresourceLayout) — the EGL dma-buf
+    // import needs the pitch and the plane offset, GL's memory-object import did not.
+    unsigned long long mPitch = 0;
+    unsigned long long mOffset = 0;
     VkImage mImage = VK_NULL_HANDLE;
     VkDeviceMemory mMemory = VK_NULL_HANDLE;
 };
@@ -459,7 +467,33 @@ bool EnsureSharedFrame(int width, int height)
     sSharedFrame.mWidth = width;
     sSharedFrame.mHeight = height;
     sSharedFrame.mValid = true;
-    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, fd %d (%s)\n", width, height, sSharedFrame.mSize, fd,
+    {
+        // Turn 538: the linear image's own layout for the EGL dma-buf import (pitch and offset), logged with the size.
+        VkImageSubresource subresource = {};
+        subresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        VkSubresourceLayout layout = {};
+        if (sVk.vkGetImageSubresourceLayout)
+        {
+            sVk.vkGetImageSubresourceLayout(sDevice, sSharedFrame.mImage, &subresource, &layout);
+            sSharedFrame.mPitch = static_cast<unsigned long long>(layout.rowPitch);
+            sSharedFrame.mOffset = static_cast<unsigned long long>(layout.offset);
+        }
+    }
+    {
+        // Turn 538: what the exported descriptor really is (a dma-buf shows as /dmabuf in /proc) — the EGL
+        // EGL_LINUX_DMA_BUF_EXT import only takes a dma-buf.
+        char link[64] = {};
+        char target[256] = {};
+        snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
+        const ssize_t n = readlink(link, target, sizeof(target) - 1);
+        if (n > 0)
+        {
+            target[n] = 0;
+            fprintf(stderr, "[vk3d] shared frame fd %d -> %s\n", fd, target);
+        }
+    }
+    fprintf(stderr, "[vk3d] shared frame %dx%d, %llu bytes, pitch %llu offset %llu, fd %d (%s)\n", width, height,
+            sSharedFrame.mSize, sSharedFrame.mPitch, sSharedFrame.mOffset, fd,
             sExternalMemoryDmaBuf ? "dma-buf" : "opaque fd");
     return true;
 #endif
@@ -922,6 +956,9 @@ struct ShotWorldCache
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
     std::vector<WorldTexture> mTiles;
+    // Turn 543: one relief map per tile (only the tiles that have one; the rest bind mFlatNormal), sampled clamped.
+    std::vector<WorldTexture> mTileNormals;
+    WorldTexture mFlatNormal;
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
     bool mFreshTiles = false;
@@ -1019,13 +1056,20 @@ void DestroyWorldCache()
     }
     FreeWorldTextureStaging(&sWorldCache.mDummy);
     FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
+    FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
     DestroyWorldTexture(&sWorldCache.mDummy);
     DestroyWorldTexture(&sWorldCache.mWaterSpec);
+    DestroyWorldTexture(&sWorldCache.mFlatNormal);
     for (size_t i = 0; i < sWorldCache.mTiles.size(); i++)
     {
         DestroyWorldTexture(&sWorldCache.mTiles[i]);
     }
     sWorldCache.mTiles.clear();
+    for (size_t i = 0; i < sWorldCache.mTileNormals.size(); i++)
+    {
+        DestroyWorldTexture(&sWorldCache.mTileNormals[i]);
+    }
+    sWorldCache.mTileNormals.clear();
     if (sWorldCache.mVertexBuffer)
     {
         sVk.vkDestroyBuffer(sDevice, sWorldCache.mVertexBuffer, nullptr);
@@ -1044,13 +1088,15 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
 {
     const unsigned int generation = PortWorld3D::VulkanGeneration();
     if (sWorldCache.mValid && sWorldCache.mGeneration == generation &&
-        static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty())
+        static_cast<int>(sWorldCache.mTiles.size()) == tileCount && !sWorldCache.mTiles.empty() &&
+        static_cast<int>(sWorldCache.mTileNormals.size()) == tileCount)
     {
         *pFresh = false;
         return true;
     }
     DestroyWorldCache();
     sWorldCache.mTiles.resize(static_cast<size_t>(tileCount));
+    sWorldCache.mTileNormals.resize(static_cast<size_t>(tileCount));
     for (int i = 0; i < tileCount; i++)
     {
         PortWorld3D::VulkanTile tile = {};
@@ -1062,11 +1108,30 @@ bool EnsureWorldTextures(int tileCount, bool* pFresh)
             DestroyWorldCache();
             return false;
         }
+        if (tile.mBumpPixels && tile.mBumpWidth > 0 && tile.mBumpHeight > 0)
+        {
+            if (!CreateWorldTexture(reinterpret_cast<const unsigned char*>(tile.mBumpPixels), tile.mBumpWidth,
+                                    tile.mBumpHeight, &sWorldCache.mTileNormals[static_cast<size_t>(i)], true))
+            {
+                Log("world tile relief texture failed");
+                DestroyWorldCache();
+                return false;
+            }
+        }
     }
     const unsigned char dummyPixel[4] = {255, 255, 255, 255};
     if (!CreateWorldTexture(dummyPixel, 1, 1, &sWorldCache.mDummy, true))
     {
         Log("dummy texture failed");
+        DestroyWorldCache();
+        return false;
+    }
+    // Turn 543: the flat normal (0, 0, 1) and a mid height, for every tile without a relief map (cut-out art, a tile
+    // the relief builder skipped, bump off).
+    const unsigned char flatNormalPixel[4] = {128, 128, 255, 128};
+    if (!CreateWorldTexture(flatNormalPixel, 1, 1, &sWorldCache.mFlatNormal, false))
+    {
+        Log("flat normal texture failed");
         DestroyWorldCache();
         return false;
     }
@@ -1798,6 +1863,8 @@ const SharedFrame* SharedFrameFor(int width, int height)
     sOut.mSize = sSharedFrame.mSize;
     sOut.mWidth = sSharedFrame.mWidth;
     sOut.mHeight = sSharedFrame.mHeight;
+    sOut.mPitch = sSharedFrame.mPitch;
+    sOut.mOffset = sSharedFrame.mOffset;
     return &sOut;
 }
 
@@ -2126,6 +2193,9 @@ struct WorldPush
     float mWater;
     float mFlatShade;
     float mShadowPass;
+    float mBumpStrength;
+    float mBumpView;
+    float mParallax;
 };
 
 struct WorldDraw
@@ -2177,6 +2247,7 @@ struct WorldObjects
     VkShaderModule mSkyVert = VK_NULL_HANDLE;
     VkShaderModule mSkyFrag = VK_NULL_HANDLE;
     VkSampler mTileSampler = VK_NULL_HANDLE;
+    VkSampler mBumpSampler = VK_NULL_HANDLE;
     VkSampler mWaterSampler = VK_NULL_HANDLE;
     VkBuffer mVertexBuffer = VK_NULL_HANDLE;
     VkDeviceMemory mVertexMemory = VK_NULL_HANDLE;
@@ -2195,6 +2266,8 @@ struct WorldObjects
     WorldTexture mWaterSpec;
     WorldTexture mDummy;
     std::vector<WorldTexture> mTiles;
+    std::vector<WorldTexture> mTileNormals;
+    WorldTexture mFlatNormal;
     // V3: the shadow maps (sun far/near maps and the 4x4 lamp atlas), the depth-only render pass they share and the
     // shadow pass's own descriptor sets (binding 0 is a dynamic uniform buffer over the pass slices).
     VkImage mFarImage = VK_NULL_HANDLE, mNearImage = VK_NULL_HANDLE, mLampShadowImage = VK_NULL_HANDLE;
@@ -2303,9 +2376,14 @@ struct WorldObjects
         {
             DestroyWorldTexture(&mWaterSpec);
             DestroyWorldTexture(&mDummy);
+            DestroyWorldTexture(&mFlatNormal);
             for (size_t i = 0; i < mTiles.size(); i++)
             {
                 DestroyWorldTexture(&mTiles[i]);
+            }
+            for (size_t i = 0; i < mTileNormals.size(); i++)
+            {
+                DestroyWorldTexture(&mTileNormals[i]);
             }
         }
         for (int i = 0; i < 5; i++)
@@ -2395,6 +2473,7 @@ struct WorldObjects
         if (mShadowReadback) { sVk.vkDestroyBuffer(sDevice, mShadowReadback, nullptr); }
         if (mShadowReadbackMemory) { sVk.vkFreeMemory(sDevice, mShadowReadbackMemory, nullptr); }
         if (mTileSampler) { sVk.vkDestroySampler(sDevice, mTileSampler, nullptr); }
+        if (mBumpSampler) { sVk.vkDestroySampler(sDevice, mBumpSampler, nullptr); }
         if (mWaterSampler) { sVk.vkDestroySampler(sDevice, mWaterSampler, nullptr); }
         if (mWorldOpaque) { sVk.vkDestroyPipeline(sDevice, mWorldOpaque, nullptr); }
         if (mWorldCutOut) { sVk.vkDestroyPipeline(sDevice, mWorldCutOut, nullptr); }
@@ -2443,7 +2522,7 @@ bool CreateWorldSampler(VkFilter magFilter, VkSampler* pSampler)
 
 // Turn 299: the tile sampler as the GL 3D world has it — the top-down view's own filter option
 // (PortPass3D::TileTextureFilter: 0 bilinear, 1 trilinear, 2 anisotropic, 3 pixelated, 4 sharp bilinear).
-bool CreateTileSampler(int filter, VkSampler* pSampler)
+bool CreateTileSampler(int filter, VkSampler* pSampler, bool clamp = false)
 {
     VkSamplerCreateInfo info = {};
     info.sType = VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO;
@@ -2452,9 +2531,12 @@ bool CreateTileSampler(int filter, VkSampler* pSampler)
     info.magFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
     info.minFilter = nearest ? VK_FILTER_NEAREST : VK_FILTER_LINEAR;
     info.mipmapMode = mip ? VK_SAMPLER_MIPMAP_MODE_LINEAR : VK_SAMPLER_MIPMAP_MODE_NEAREST;
-    info.addressModeU = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    info.addressModeV = VK_SAMPLER_ADDRESS_MODE_REPEAT;
-    info.addressModeW = VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    // Turn 543: the relief maps want CLAMP_TO_EDGE (their border is the tile's own edge); the tile art keeps REPEAT
+    // for the sea ring's UVs past one tile.
+    const VkSamplerAddressMode wrap = clamp ? VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE : VK_SAMPLER_ADDRESS_MODE_REPEAT;
+    info.addressModeU = wrap;
+    info.addressModeV = wrap;
+    info.addressModeW = wrap;
     info.anisotropyEnable = (filter == 2 && sAnisoAvailable) ? VK_TRUE : VK_FALSE;
     info.maxAnisotropy = info.anisotropyEnable ? sMaxAnisotropy : 1.0f;
     info.compareEnable = VK_FALSE;
@@ -3065,6 +3147,11 @@ void ReleaseUploadStaging()
         {
             FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
         }
+        for (size_t i = 0; i < sWorldCache.mTileNormals.size(); i++)
+        {
+            FreeWorldTextureStaging(&sWorldCache.mTileNormals[i]);
+        }
+        FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
         FreeWorldTextureStaging(&sWorldCache.mDummy);
         FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
         sWorldCache.mFreshTiles = false;
@@ -3433,12 +3520,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // Turn 331: WorldShot brings these caches up to date before the shot cache epoch check, so this shot only borrows
     // their handles (a second Ensure call would clear mFreshTiles and the tiles would never be uploaded).
     o.mTiles = sWorldCache.mTiles;
+    o.mTileNormals = sWorldCache.mTileNormals;
+    o.mFlatNormal = sWorldCache.mFlatNormal;
     o.mDummy = sWorldCache.mDummy;
     o.mWaterSpec = sWorldCache.mWaterSpec;
     o.mWorldCacheBorrowed = true;
     const bool freshTiles = sWorldCache.mFreshTiles;
     stamp("borrow");
     if (!reuse && (!CreateTileSampler(PortPass3D::TileTextureFilter(), &o.mTileSampler) ||
+                   !CreateTileSampler(PortPass3D::TileTextureFilter(), &o.mBumpSampler, true) ||
                    !CreateWorldSampler(VK_FILTER_LINEAR, &o.mWaterSampler)))
     {
         Log("world sampler failed");
@@ -3870,7 +3960,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     // and (turn 292) the two ambient occlusion volumes at 9 and 10.
     if (!reuse)
     {
-        VkDescriptorSetLayoutBinding bindings[11] = {};
+        VkDescriptorSetLayoutBinding bindings[12] = {};
         bindings[0].binding = 0;
         bindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         bindings[0].descriptorCount = 1;
@@ -3890,7 +3980,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         bindings[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         bindings[8].descriptorCount = 1;
         bindings[8].stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-        for (int i = 9; i <= 10; i++)
+        for (int i = 9; i <= 11; i++)
         {
             bindings[i].binding = static_cast<unsigned int>(i);
             bindings[i].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
@@ -3899,7 +3989,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         VkDescriptorSetLayoutCreateInfo setLayoutInfo = {};
         setLayoutInfo.sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO;
-        setLayoutInfo.bindingCount = 11;
+        setLayoutInfo.bindingCount = 12;
         setLayoutInfo.pBindings = bindings;
         if (sVk.vkCreateDescriptorSetLayout(sDevice, &setLayoutInfo, nullptr, &o.mSetLayout) != VK_SUCCESS)
         {
@@ -3908,7 +3998,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
         // The shadow pass uses the same bindings, except the frame block is a dynamic uniform buffer so one buffer holds
         // a slice per pass and the dynamic offset picks the drawn light's projection.
-        VkDescriptorSetLayoutBinding shadowBindings[11];
+        VkDescriptorSetLayoutBinding shadowBindings[12];
         memcpy(shadowBindings, bindings, sizeof(shadowBindings));
         shadowBindings[0].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         VkDescriptorSetLayoutCreateInfo shadowSetLayoutInfo = setLayoutInfo;
@@ -4361,6 +4451,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         return false;
     }
 
+    stamp("ubos");
     // Upload every batch once: the colour pass and the shadow passes index the same vertex buffer (a caster
     // outside the camera's view still throws a shadow into it). The fallback floor and the sea ring follow them and
     // are drawn only by the colour pass, like the GL path. Turn 457: the batch list is cached per bake
@@ -4491,6 +4582,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         visibleBatches++;
     }
 
+    stamp("cull");
     // V2: the model pass over the captured GL model draws. The meshes come from the retained model data
     // (PortModels3D, the same conversion BuildModel does), every draw's ModelFrame block goes into one slice of a
     // dynamic uniform buffer, and the textures are the bytes the GL path uploaded (vk_models.cpp).
@@ -4563,6 +4655,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
+    stamp("modelblocks");
     // V2 part 2: the sprite program's quads. The quad buffer is the one the GL path uploads once (models3d_draw.cpp
     // sSpriteVbo); each draw's SpriteFrame block (four rows) goes in a slice of its own dynamic buffer and every
     // distinct quad texture its own descriptor set under the model set layout (binding 1 is the sheet).
@@ -4636,6 +4729,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
+    stamp("spriteblocks");
     // V3: the casters captured from the GL depth passes. Their ModelFrame / SpriteFrame blocks hold the depth-pass
     // uniform values the GL program had (uShadowPass 1 or 2, uShadowPush for glass, uFade for the dither, the sprite
     // card's projection); each pass draws its own slice of the lists.
@@ -4856,8 +4950,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         poolSizes[0].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
         poolSizes[0].descriptorCount = static_cast<unsigned int>(5 * setCount);
         poolSizes[1].type = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-        // Turn 292: the world and shadow sets carry two more samplers (the AO volumes at 9/10).
-        poolSizes[1].descriptorCount = static_cast<unsigned int>(16 * setCount);
+        // Turn 292: the world and shadow sets carry two more samplers (the AO volumes at 9/10). Turn 543 adds the
+        // tile relief map at 11: nine samplers per set, two sets per tile.
+        poolSizes[1].descriptorCount = static_cast<unsigned int>(20 * setCount);
         poolSizes[2].type = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
         poolSizes[2].descriptorCount = static_cast<unsigned int>(setCount);
         VkDescriptorPoolCreateInfo poolInfo = {};
@@ -4996,6 +5091,15 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         {
             const VkImageView tileView = s < tileCount ? o.mTiles[static_cast<size_t>(s)].mView : o.mDummy.mView;
             VkDescriptorImageInfo tileInfo = {o.mTileSampler, tileView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            const VkImageView tileNormalView =
+                s < tileCount && static_cast<size_t>(s) < o.mTileNormals.size() &&
+                        o.mTileNormals[static_cast<size_t>(s)].mView
+                    ? o.mTileNormals[static_cast<size_t>(s)].mView
+                    : o.mFlatNormal.mView;
+            VkDescriptorImageInfo tileNormalInfo = {o.mBumpSampler, tileNormalView,
+                                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+            VkDescriptorImageInfo shadowNormalInfo = {o.mBumpSampler, o.mFlatNormal.mView,
+                                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo dummyInfo = {o.mTileSampler, o.mDummy.mView, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
             VkDescriptorImageInfo waterInfo = {o.mWaterSampler, o.mWaterSpec.mView,
                                                VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
@@ -5021,7 +5125,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             VkDescriptorImageInfo aoUpInfo = {sAoCache.mSampler,
                                               sAoCache.mHasVolumes ? sAoCache.mUp.mView : sAoCache.mDummy.mView,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkWriteDescriptorSet writes[11] = {};
+            VkWriteDescriptorSet writes[12] = {};
             writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[0].dstSet = o.mWorldSets[static_cast<size_t>(s)];
             writes[0].dstBinding = 0;
@@ -5074,23 +5178,23 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[8].descriptorCount = 1;
             writes[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             writes[8].pBufferInfo = &lampInfo;
-            for (int b = 9; b <= 10; b++)
+            for (int b = 9; b <= 11; b++)
             {
                 writes[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 writes[b].dstSet = o.mWorldSets[static_cast<size_t>(s)];
                 writes[b].dstBinding = static_cast<unsigned int>(b);
                 writes[b].descriptorCount = 1;
                 writes[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                writes[b].pImageInfo = b == 9 ? &aoSidesInfo : &aoUpInfo;
+                writes[b].pImageInfo = b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : &tileNormalInfo);
             }
-            sVk.vkUpdateDescriptorSets(sDevice, 11, writes, 0, nullptr);
+            sVk.vkUpdateDescriptorSets(sDevice, 12, writes, 0, nullptr);
             if (!o.mShadowSets[static_cast<size_t>(s)])
             {
                 continue;
             }
             // The shadow pass reads the frame block through the dynamic descriptor and only samples the tile (alpha
             // test); the maps and the reflection are never read in a depth pass, so they bind the dummy.
-            VkWriteDescriptorSet shadowWrites[11] = {};
+            VkWriteDescriptorSet shadowWrites[12] = {};
             shadowWrites[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             shadowWrites[0].dstSet = o.mShadowSets[static_cast<size_t>(s)];
             shadowWrites[0].dstBinding = 0;
@@ -5118,16 +5222,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             shadowWrites[8].descriptorCount = 1;
             shadowWrites[8].descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER;
             shadowWrites[8].pBufferInfo = &lampInfo;
-            for (int b = 9; b <= 10; b++)
+            for (int b = 9; b <= 11; b++)
             {
                 shadowWrites[b].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
                 shadowWrites[b].dstSet = o.mShadowSets[static_cast<size_t>(s)];
                 shadowWrites[b].dstBinding = static_cast<unsigned int>(b);
                 shadowWrites[b].descriptorCount = 1;
                 shadowWrites[b].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
-                shadowWrites[b].pImageInfo = b == 9 ? &aoSidesInfo : &aoUpInfo;
+                shadowWrites[b].pImageInfo = b == 9 ? &aoSidesInfo : (b == 10 ? &aoUpInfo : &shadowNormalInfo);
             }
-            sVk.vkUpdateDescriptorSets(sDevice, 11, shadowWrites, 0, nullptr);
+            sVk.vkUpdateDescriptorSets(sDevice, 12, shadowWrites, 0, nullptr);
         }
         o.mTileShadowFrame = o.mShadowFrameBuffer;
     }
@@ -5319,7 +5423,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                 casterCardTextures[static_cast<size_t>(s)])];
             VkDescriptorImageInfo cardInfo = {o.mTileSampler, cardTexture.mView,
                                               VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
-            VkWriteDescriptorSet writes[11] = {};
+            VkWriteDescriptorSet writes[12] = {};
             writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
             writes[0].dstSet = casterCardSets[static_cast<size_t>(s)];
             writes[0].dstBinding = 0;
@@ -5359,7 +5463,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             writes[10].descriptorCount = 1;
             writes[10].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
             writes[10].pImageInfo = &cardAoUpInfo;
-            sVk.vkUpdateDescriptorSets(sDevice, 11, writes, 0, nullptr);
+            writes[11].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            writes[11].dstSet = casterCardSets[static_cast<size_t>(s)];
+            writes[11].dstBinding = 11;
+            writes[11].descriptorCount = 1;
+            writes[11].descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            writes[11].pImageInfo = &cardDummyInfo;
+            sVk.vkUpdateDescriptorSets(sDevice, 12, writes, 0, nullptr);
         }
     }
     // The sprite program's sets: binding 1 is the quad texture, the shadow maps, water spec, reflection, the light
@@ -5498,7 +5608,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         for (int i = 0; i < tileCount; i++)
         {
             RecordWorldTextureUpload(o.mCommands, &o.mTiles[static_cast<size_t>(i)]);
+            if (static_cast<size_t>(i) < o.mTileNormals.size() && o.mTileNormals[static_cast<size_t>(i)].mView)
+            {
+                RecordWorldTextureUpload(o.mCommands, &o.mTileNormals[static_cast<size_t>(i)]);
+            }
         }
+        RecordWorldTextureUpload(o.mCommands, &o.mFlatNormal);
         RecordWorldTextureUpload(o.mCommands, &o.mDummy);
         RecordWorldTextureUpload(o.mCommands, &o.mWaterSpec);
     }
@@ -5936,6 +6051,11 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             {
                 FreeWorldTextureStaging(&sWorldCache.mTiles[i]);
             }
+            for (size_t i = 0; i < sWorldCache.mTileNormals.size(); i++)
+            {
+                FreeWorldTextureStaging(&sWorldCache.mTileNormals[i]);
+            }
+            FreeWorldTextureStaging(&sWorldCache.mFlatNormal);
             FreeWorldTextureStaging(&sWorldCache.mDummy);
             FreeWorldTextureStaging(&sWorldCache.mWaterSpec);
             sWorldCache.mFreshTiles = false;
@@ -6086,6 +6206,16 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     VkPipeline boundPipeline = VK_NULL_HANDLE;
     VkDescriptorSet boundSet = VK_NULL_HANDLE;
     unsigned int boundFlags = ~0u;
+    // Turn 543: the relief switch and strength, read once per shot so a test can flip them through the API.
+    const char* pBump = getenv("REG2_3D_BUMP");
+    const bool bumpOn = !(pBump && pBump[0] == '0');
+    const char* pBumpStrength = getenv("REG2_3D_BUMPSTRENGTH");
+    const float sBumpStrength =
+        bumpOn ? (pBumpStrength && pBumpStrength[0] ? static_cast<float>(atof(pBumpStrength)) : 0.6f) : 0.0f;
+    const char* pBumpView = getenv("REG2_3D_BUMPVIEW");
+    const float sBumpView = pBumpView ? static_cast<float>(atoi(pBumpView)) : 0.0f;
+    const char* pParallax = getenv("REG2_3D_PARALLAX");
+    const float sParallax = bumpOn ? (pParallax && pParallax[0] ? static_cast<float>(atof(pParallax)) : 3.0f) : 0.0f;
     for (size_t i = 0; i < draws.size(); i++)
     {
         const WorldDraw& draw = draws[i];
@@ -6115,6 +6245,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             push.mWater = draw.mWater ? 1.0f : 0.0f;
             push.mFlatShade = draw.mFlat ? 1.0f : 0.0f;
             push.mShadowPass = 0.0f;
+            push.mBumpStrength = sBumpStrength;
+            push.mBumpView = sBumpView;
+            push.mParallax = sParallax;
             sVk.vkCmdPushConstants(o.mCommands, o.mWorldLayout,
                                    VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, 0, sizeof(push), &push);
         }
@@ -6419,6 +6552,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // 14.7 MB vector (an mmap and a page fault a page, then freed) and copy that into the caller's — the
         // caller's vector keeps its allocation and its size between frames (pass3d.cpp sVkFramePixels is no longer
         // cleared), so a resize here is a no-op and no zero fill runs.
+        // Turn 531 measured the alternative: leaving the readback mapped and uploading it straight into the GL
+        // texture (no copy) cost 7.6 ms a frame against 1.3 ms for this copy + 0.85 ms for the textured upload from
+        // the vector — the GL driver reads host memory much slower than memcpy does, so the copy stays.
         std::vector<unsigned char>* pDst = pPixels;
         if (!pDst)
         {
