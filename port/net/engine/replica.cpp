@@ -566,7 +566,7 @@ void RemoveUnsent(const Pass& a, const Snapshot& snap)
         Ped* q = it->second;
         if (q->mCar && q->mEnterCarAsPassenger)
         {
-            // A passenger the server doesn't have: out of its car's list (Deallocate leaves it there), then gone
+            // A passenger the server doesn't have: out of its car's list, then gone
             q->mCar->mPassengersList.RemovePed_471240(q);
             q->mEnterCarAsPassenger = 0;
             q->mCar = NULL;
