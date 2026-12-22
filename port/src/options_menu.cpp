@@ -27,6 +27,7 @@ EXTERN_GLOBAL(SoundObject, snd1);
 
 #if defined(GTA2_PORT_SDL)
 bool port_TakeMouse(float* pX, float* pY, int* pLeft, int* pRight, int* pWheel);
+bool port_OpenURL(const char* pUrl);
 #endif
 
 namespace PortOptionsMenu
@@ -271,7 +272,7 @@ void OriginalPageMouse(Frontend* pFrontend)
 #if defined(GTA2_UPDATE_CHECK)
     if (left && pFrontend->mCurrentPageIdx == MENUPAGE_START_MENU && NewerRelease() && Inside(x, y, 300.0f, 450.0f, 640.0f, 480.0f))
     {
-        SDL_OpenURL("https://github.com/reG2-project/reG2/releases/latest");
+        port_OpenURL("https://github.com/reG2-project/reG2/releases/latest");
         return;
     }
 #endif
