@@ -2594,6 +2594,18 @@ bool MotionBlur()
     return Screen(kMotionBlur) != 0;
 }
 
+// reG2-3D (turn 586): the 3D post pass's two image effects read the game's own graphics options — BLOOM as its level
+// (0..kMaxBloom) and ANTI-ALIASING as "the 2D renderer would multisample" (any sample count above one).
+s32 Bloom()
+{
+    return Clamp(Screen(kBloom), 0, kMaxBloom);
+}
+
+bool AntiAliasing()
+{
+    return MsaaIndex() > 0;
+}
+
 bool BloodEffects()
 {
     // reG2-3D: FULL blood is the merged BLOOD option's level 2 (with BLOOD EFFECTS)

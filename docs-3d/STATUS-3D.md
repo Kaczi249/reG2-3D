@@ -20279,3 +20279,43 @@ against `build_car.py` and the measured specs; three were real and are fixed, tw
   REG2_3D_TESTSKIN=11 REG2_3D_TESTDIST=1.3 REG2_3D_TESTANGLE=1.57`, hour 13): `[models3d] 110 models, 447405
   triangles, 0 failed`, no shader errors, 25 ped looks computed once each, Cop Car sheet 441x660 at scale 8
   (`REG2_3D_CARSHEETDBG=1`), its flanks carry the blue/white side art along the body; screenshot checked.
+
+## Turn 586 — the 3D post pass gets FXAA and bloom
+
+The user asked for the next graphics gains and picked the plan's first step: the 3D view renders into a
+single-sample target (MSAA only exists on the 2D GL renderer) and the BLOOM option only fed the 2D shader's
+`oBloom` attachment, so neither reached the TPP picture. Both now live in the post pass. (The parallel sessions
+took turns 577–585 while this was written; the comments say turn 586.)
+
+- **Post shader (`Source/3D/shader/post.frag.glsl`, compiled for GL and Vulkan).**
+  - **FXAA** (`PostFxaa`, first thing after the raw picture is sampled, before the depth of field and the motion
+    blur): the four corner lumas give the edge direction, the luma range (`max(0.0312, 0.125·luma)`) leaves flat
+    areas untouched, two or four taps blend along the edge (clamped offsets). Enabled by `uFxaa > 0.5`.
+  - **Bloom** (last, after the sun rays and the flare): a golden-angle spiral of 16 taps over `uImage`, each
+    weighted by `smoothstep(0.62, 0.92, maxChannel)` so only the bright pixels (lamps, headlights, explosion and
+    muzzle-flash quads, the sun disc) glow; added as `glow · uBloom · 1.25 / 16`. The reach is
+    `(6 + 26 · min(uBloom, 1.6))` pixels of a 1440-high frame (`1 / uTexel.y / 1440`), so the glow keeps its size at
+    any resolution. `uBloom <= 0.001` skips the loop entirely.
+- **Values (`Source/3D/pass3d.cpp` `FillPostValues`, `PostValues::mBloom/mFxaa`).**
+  - `mBloom = 0.22 × PortSettings::Bloom()` (the BLOOM option level 0..5; ENHANCED = 2 → 0.44; 0 = off),
+    `REG2_3D_BLOOM=<f>` overrides.
+  - `mFxaa` = `PortSettings::AntiAliasing()` (the ANTI-ALIASING option: any MSAA count above 0), `REG2_3D_FXAA=0|1`
+    overrides. Both env switches are read every frame, so the API `env` command A/Bs them in one process.
+  - New accessors `PortSettings::Bloom()` / `PortSettings::AntiAliasing()` (`port/src/settings.cpp/.hpp`).
+  - GL: uniforms `qBloom`/`qFxaa`; Vulkan: `PostFrame` row 14 `mBloomFxaa` — `kPostFrameRows` 14 → 15
+    (`Source/3D/pass3d.hpp`), `PostParams::mRows[15][4]` (`Source/3D/vk3d.hpp`), `vulkan3d/post_frame.glsl`.
+  - The top-down 3D frame runs no post pass (turn 568), so it is untouched; classic 2D keeps its own MSAA/bloom.
+- **Measured** (`sh tools/build3d.sh --target gta2` clean, GL text and Vulkan SPIR-V rebuilt). Hidden GL run
+  2560×1440, `bil`, `REG2_3D_TESTFX=1` quads at 44.5 102 (cam auto, yaw 0.9, pitch −0.10, dist 3, hour 13):
+  - bloom delta around the orange fire quad vs `REG2_3D_BLOOM 0`: at 0.44 the centre +[15,53,29], 5 px +[39,38,20],
+    12 px +[37,22,10], 20 px +[14,7,2], 30 px +[3,1,0], 45 px 0; at 1.0: +[15,63,34] / +[39,54,27] / +[66,48,23] /
+    +[37,24,11] / +[21,11,4] — a ~35–55 px halo, smooth at 0.44 (slightly dithered at the 1.0 core).
+  - FXAA on/off at a wall-corner scene (44.5,102 interior): mean abs diff 0.069/255, 0.32 % of pixels > 4 — the
+    change sits on the edges only (the street view's 4.4 % includes the peds and cars that moved between frames;
+    its diff map shows the edge lines plus the movers).
+  - Cost: GL `REG2_3D_PROF=1` at 50.5 107, bloom+FXAA off vs on alternating 3 s each: period pinned 6.88–6.94 ms
+    (144 fps), `present` 3.51/3.30 off vs 3.68/3.26 on — within noise; `state` fps 143–145.
+  - Vulkan (`REG2_3D_VULKAN=1`, `renderer=vulkan`, no validation errors in the log): the same quads give the same
+    bloom (+[10,48,24] centre, +[34,36,17] at 5 px, +[36,21,9] at 12 px, +[10,5,2] at 20 px) and FXAA changes
+    1.32 % of pixels against the bloom-only frame.
+  - Night street (50.5 107, hour 21.5): the lit street lamps and headlights carry a soft halo at BLOOM 2.

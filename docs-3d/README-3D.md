@@ -4250,6 +4250,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_CLOUDSHADOW=<0\|1>` | whether the clouds throw their shadow on the ground (default 1, Android 0 — it is three octaves of noise for every sunlit pixel) |
 | `REG2_3D_SKYSTEPS=<1..16>`, `REG2_3D_SKYOCT=<1..5>` | the sky's cloud march: steps through the slab and noise octaves per step (default **10 / 5**, Android **4 / 3**) — the most expensive shader in the 3D view |
 | `REG2_3D_POST=<0\|1>` | the post pass (depth of field, motion blur, god rays, lens flare): on by default, **off on Android** (turn 277); `REG2_3D_NOPOST=1` still turns it off anywhere |
+| `REG2_3D_BLOOM=<f>` | turn 586: override of the post pass's bloom strength (default: the BLOOM option's level × 0.22 — ENHANCED = 2 → 0.44; 0 = off, also skips the 16 taps). Read every frame, so the API `env` command can A/B it in one process |
+| `REG2_3D_FXAA=<0\|1>` | turn 586: override of the post pass's FXAA (default: on when the ANTI-ALIASING option has any sample count above 1). Read every frame |
 | `REG2_3D_WATERREFLECT=<0\|1>` | the water's planar reflection (a whole second scene): on when water is in view on a desktop, **off on Android** (turn 277) |
 | `REG2_3D_DYNLIGHTS=<n>` | how many dynamic lights the world/model shaders hold (multiple of 16; default **256**, Android **96**; the driver's `GL_MAX_UNIFORM_BLOCK_SIZE` can lower it further). Turn 276 made the light table a std140 uniform block — as plain uniforms 256 lights were 1024 fragment uniform vectors and the shaders did not link on a phone (224 allowed) |
 | `REG2_3D_LAMPSLOTS=<n>` | how many lamp shadow slots a frame fills (default **16**, Android **8**). Every active slot is a depth pass over the world and the models, so this is the night frame's cost knob |
@@ -4690,6 +4692,21 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   DoF (disc of 10 samples by depth around the player focus), god rays (radial march with brightness and depth mask), lens
   flare (halo + 5 ghosts). Sun in camera basis (`EffectiveSun()` = the same direction as the disc in `kSkyFS`).
   `REG2_3D_NOPOST=1` disables all of it; `REG2_3D_DOF/GODRAYS/FLARE` scale the effects.
+- **FXAA and bloom (turn 586).** The 3D view renders to a single-sample target (the ANTI-ALIASING option only
+  multisamples the 2D renderer) and the BLOOM option only fed the 2D shader's `oBloom` attachment, so the post pass
+  now does both for the TPP frame (`shader/post.frag.glsl`, compiled for GL and Vulkan):
+  - **FXAA** runs first, on the raw 3D picture before the DoF and the motion blur: the four corner lumas of a 3×3
+    neighbourhood give the edge direction, the luma range (`max(0.0312, 0.125·luma)` flat test) leaves flat areas
+    untouched, two or four taps blend along the edge. On with any `PortSettings::AntiAliasing()` (MSAA > 0);
+    `REG2_3D_FXAA=0|1` overrides.
+  - **Bloom** runs last: a golden-angle spiral of 16 taps over the raw 3D picture, each weighted by
+    `smoothstep(0.62, 0.92, maxChannel)` (only bright pixels — lamps, headlights, explosion and muzzle-flash quads,
+    the sun disc), added as `glow · uBloom · 1.25 / 16`. `uBloom` = 0.22 × the BLOOM option level (ENHANCED 2 → 0.44);
+    the reach is `(6 + 26·uBloom)` pixels of a 1440-high frame, so it scales with the resolution. BLOOM 0 skips the
+    loop. `REG2_3D_BLOOM=<f>` overrides the strength.
+  - Plumbing: `PostValues::mBloom/mFxaa` → GL uniforms `uBloom/uFxaa` and Vulkan `PostFrame` row 14
+    (`mBloomFxaa`, `kPostFrameRows` 14 → 15, `PostParams::mRows[15][4]`). The top-down 3D frame runs no post pass
+    (turn 568), so it is untouched.
 - **Specular mapping**: `SceneSpecularMap` in `world3d.cpp` (3D) and `gl_renderer.cpp` `kSceneFS` (2D, 0,03).
 - **Phone booth**: darker palette + plinth/grooves (`build_phone.py`), darkened gang colour (`ReadPhoneLook`),
   procedural grime in the shader (`uGrime`: grain, vertical streaks, darkening at the bottom and under the roof).

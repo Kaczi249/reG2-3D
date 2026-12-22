@@ -29,6 +29,9 @@ uniform vec3 uPrevUp;
 uniform vec3 uPrevFwd;
 uniform vec2 uPrevTan;
 uniform float uBlur;
+// Turn 586: the post pass's image effects — bloom strength (0 off) and FXAA (1 on).
+uniform float uBloom;
+uniform float uFxaa;
 out vec4 oColour;
 #endif
 float Lin(float d)
@@ -37,10 +40,37 @@ float Lin(float d)
   return 2.0 * uNear * uFar / max(uFar + uNear - z * (uFar - uNear), 1e-4);
 }
 float Luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+// FXAA (turn 586): the 3D view renders into a single-sample target, so thin world lines (poles, fences, roof
+// edges, car outlines) arrive as staircases. The four corner lumas give an edge's direction and two or four taps
+// along it blend across the edge only — the luma range keeps flat areas untouched, so tile art and text stay
+// exactly as they are. Runs on the raw 3D picture, before the depth of field and the blur soften it.
+vec3 PostFxaa(vec3 centre)
+{
+  vec2 tx = uTexel;
+  vec3 nw = texture(uImage, clamp(vUv + vec2(-tx.x, -tx.y), vec2(0.0), vec2(1.0))).rgb;
+  vec3 ne = texture(uImage, clamp(vUv + vec2(tx.x, -tx.y), vec2(0.0), vec2(1.0))).rgb;
+  vec3 sw = texture(uImage, clamp(vUv + vec2(-tx.x, tx.y), vec2(0.0), vec2(1.0))).rgb;
+  vec3 se = texture(uImage, clamp(vUv + vec2(tx.x, tx.y), vec2(0.0), vec2(1.0))).rgb;
+  float lNW = Luma(nw), lNE = Luma(ne), lSW = Luma(sw), lSE = Luma(se), lM = Luma(centre);
+  float lMin = min(lM, min(min(lNW, lNE), min(lSW, lSE)));
+  float lMax = max(lM, max(max(lNW, lNE), max(lSW, lSE)));
+  if (lMax - lMin < max(0.0312, lMax * 0.125)) { return centre; }
+  vec2 dir = vec2(-((lNW + lNE) - (lSW + lSE)), (lNW + lSW) - (lNE + lSE));
+  float dirReduce = max((lNW + lNE + lSW + lSE) * (0.25 / 8.0), 1.0 / 128.0);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-8.0), vec2(8.0)) * tx;
+  vec3 a = 0.5 * (texture(uImage, clamp(vUv + dir * (1.0 / 3.0 - 0.5), vec2(0.0), vec2(1.0))).rgb +
+                  texture(uImage, clamp(vUv + dir * (2.0 / 3.0 - 0.5), vec2(0.0), vec2(1.0))).rgb);
+  vec3 b = a * 0.5 + 0.25 * (texture(uImage, clamp(vUv - dir * 0.5, vec2(0.0), vec2(1.0))).rgb +
+                             texture(uImage, clamp(vUv + dir * 0.5, vec2(0.0), vec2(1.0))).rgb);
+  float lB = Luma(b);
+  return (lB < lMin || lB > lMax) ? a : b;
+}
 void main()
 {
   vec3 col = texture(uImage, vUv).rgb;
   float z = Lin(texture(uDepth, vUv).r);
+  if (uFxaa > 0.5) { col = PostFxaa(col); }
 // Depth of field: the eye's focus is the character (uFocus, cells along the view); a surface off it is blurred
 // by its circle of confusion with a small golden-angle disc of the scene (depth-aware so an edge does not smear
 // the foreground across the background).
@@ -149,6 +179,28 @@ void main()
         }
       }
     }
+  }
+// Bloom (turn 586): the bright spots of the 3D picture (lamps, headlights, the explosion and muzzle-flash quads,
+// the sun's disc and glint) glow into the air around them. A golden-angle spiral of 16 taps over the raw 3D
+// picture, weighted by a brightness knee so only the bright parts bloom, added to the finished frame; the BLOOM
+// option scales the glow and widens its reach (0 = the pass is skipped).
+  if (uBloom > 0.001)
+  {
+// The reach is in pixels of a 1440-high target so the glow keeps its size relative to the picture at any resolution.
+    float reach = (6.0 + 26.0 * min(uBloom, 1.6)) * (1.0 / max(uTexel.y, 1e-6)) / 1440.0;
+    float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    vec3 glow = vec3(0.0);
+    for (int i = 0; i < 16; i++)
+    {
+      float fi = float(i) + jitter;
+      float r = sqrt((fi + 0.5) / 16.0);
+      float a = fi * 2.39996323;
+      vec2 p = clamp(vUv + vec2(cos(a), sin(a)) * r * reach * uTexel, vec2(0.0), vec2(1.0));
+      vec3 s = texture(uImage, p).rgb;
+      float l = max(max(s.r, s.g), s.b);
+      glow += s * smoothstep(0.62, 0.92, l);
+    }
+    col += glow * (uBloom * 1.25 / 16.0);
   }
   oColour = vec4(clamp(col, 0.0, 1.0), 1.0);
 }

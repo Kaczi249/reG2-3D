@@ -378,6 +378,8 @@ unsigned int sVkFrameTex;
 int sVkFrameTexW, sVkFrameTexH;
 GLint qImage, qDepth, qTexel, qNear, qFar, qFocus, qDof, qRays, qFlare, qSunUv, qSunFront, qSunColour, qTime, qFlip;
 GLint qEye, qRight, qUp, qFwd, qTan, qPrevEye, qPrevRight, qPrevUp, qPrevFwd, qPrevTan, qBlur;
+// Turn 586: the post pass's two image effects (bloom strength, FXAA on).
+GLint qBloom, qFxaa;
 
 const char* kPostFS = PortShaderText::kPostFrag;
 
@@ -1551,6 +1553,8 @@ bool Ensure(GLRenderer* pRenderer)
     qPrevFwd = PortShader::Uniform(gl, sPostProgram, "uPrevFwd");
     qPrevTan = PortShader::Uniform(gl, sPostProgram, "uPrevTan");
     qBlur = PortShader::Uniform(gl, sPostProgram, "uBlur");
+    qBloom = PortShader::Uniform(gl, sPostProgram, "uBloom");
+    qFxaa = PortShader::Uniform(gl, sPostProgram, "uFxaa");
     const std::string skyFs = SkySource();
     sSkyProgram = PortShader::Build(gl, sEs, kSkyVS, skyFs.c_str(), "render3d/sky");
     if (!sSkyProgram.mOk)
@@ -2381,6 +2385,8 @@ struct PostValues
     float mPrevEye[3], mPrevRight[3], mPrevUp[3], mPrevFwd[3];
     float mPrevTan[2];
     float mBlur;
+    // Turn 586: the post pass's image effects — bloom strength (0 off) and FXAA (1 on).
+    float mBloom, mFxaa;
 };
 
 void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
@@ -2463,6 +2469,23 @@ void FillPostValues(float focusDistance, PostValues* p, bool pAdvancePrev)
     p->mPrevTan[0] = pTanX;
     p->mPrevTan[1] = pTanY;
     p->mBlur = blur ? sBlur : 0.0f;
+    // Turn 586: bloom and FXAA follow the game's own graphics options — BLOOM as its level (0..5, ENHANCED = 2) and
+    // ANTI-ALIASING as "the 2D renderer would multisample". The environment overrides REG2_3D_BLOOM=<strength> and
+    // REG2_3D_FXAA=<0|1> are read every frame so the API's `env` command can A/B them in one process.
+    float bloom = 0.0f;
+    const char* pBloomEnv = getenv("REG2_3D_BLOOM");
+    if (pBloomEnv && *pBloomEnv)
+    {
+        bloom = static_cast<float>(atof(pBloomEnv));
+    }
+    else
+    {
+        bloom = 0.22f * static_cast<float>(PortSettings::Bloom());
+    }
+    p->mBloom = bloom;
+    const char* pFxaaEnv = getenv("REG2_3D_FXAA");
+    p->mFxaa = (pFxaaEnv && *pFxaaEnv) ? (atoi(pFxaaEnv) ? 1.0f : 0.0f)
+                                        : (PortSettings::AntiAliasing() ? 1.0f : 0.0f);
     if (pAdvancePrev && cam.mValid)
     {
         sPrevCamera = cam;
@@ -2512,6 +2535,8 @@ void GetPostFrameValues(float pRows[kPostFrameRows][4])
     memcpy(pRows[12], pv.mPrevFwd, sizeof(float) * 3);
     pRows[13][0] = pv.mPrevTan[0];
     pRows[13][1] = pv.mPrevTan[1];
+    pRows[14][0] = pv.mBloom;
+    pRows[14][1] = pv.mFxaa;
 }
 
 void PostProcess(GLRenderer* pRenderer, float focusDistance)
@@ -2567,6 +2592,8 @@ void PostProcess(GLRenderer* pRenderer, float focusDistance)
     gl.glUniform3f(qPrevFwd, pv.mPrevFwd[0], pv.mPrevFwd[1], pv.mPrevFwd[2]);
     gl.glUniform2f(qPrevTan, pv.mPrevTan[0], pv.mPrevTan[1]);
     gl.glUniform1f(qBlur, pv.mBlur);
+    gl.glUniform1f(qBloom, pv.mBloom);
+    gl.glUniform1f(qFxaa, pv.mFxaa);
     gl.glBindVertexArray(sVao);
     gl.glDrawArrays(GL_TRIANGLES, 0, 3);
     // glpost <png>: the GL post-processed picture (the reference the Vulkan post shot `vkpost` is compared

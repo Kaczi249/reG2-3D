@@ -1346,3 +1346,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the lamps of the `finned_50s` nose (12/32/62/84); 83 models rebuilt: fleet 367 563 triangles (from 370 857),
   slivers 16 393, 0 crossings/doubles/overhangs, carcheck 83/0 flagged, `test_build_car.py` passes.
 - 585: material/texture pass — trim/rim test fixed in Draw (spec, wheelMat, uMetal), GL_LINEAR mag on the upscaled sprite/sheet, BuildCarSheet paint-only plan pull-back (class G), masked lacquer blur, full-tile edge extrusion without UV change, per-row flanks (wheel/glass rows mapped, 5-tap smooth x2, panel fades to paint), Lanczos anti-ringing and unsharp clamp, specBase from albedo when untextured, model-space damage + uSeed (ModelFrame row 13.w), dent-wave normals, ped look unordered_map, ChromaBucket +/-1 family, face-band skin + MatchesSkin.
+- 586: 3D post gets FXAA (first, on the raw picture, from the ANTI-ALIASING option / `REG2_3D_FXAA`) and
+  bloom (last, 16 bright-weighted spiral taps from the BLOOM option / `REG2_3D_BLOOM`, reach in 1440-high pixels);
+  PostFrame row 14 `mBloomFxaa` (15 rows); GL and Vulkan checked with the TESTFX quads and a night street.

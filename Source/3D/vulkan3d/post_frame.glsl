@@ -17,6 +17,7 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
     vec4 mPrevUp;          // xyz previous up
     vec4 mPrevFwd;         // xyz previous forward
     vec4 mPrevTan;         // xy previous tanX, tanY
+    vec4 mBloomFxaa;       // x bloom strength (0 off), y FXAA on (turn 586)
 } pf;
 
 #define uTexel (pf.mTexelNearFar.xy)
@@ -41,3 +42,5 @@ layout(set = 0, binding = 2, std140) uniform PostFrame
 #define uPrevUp (pf.mPrevUp.xyz)
 #define uPrevFwd (pf.mPrevFwd.xyz)
 #define uPrevTan (pf.mPrevTan.xy)
+#define uBloom (pf.mBloomFxaa.x)
+#define uFxaa (pf.mBloomFxaa.y)

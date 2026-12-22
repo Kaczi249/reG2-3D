@@ -205,6 +205,10 @@ bool FireEffects();
 bool GunEffects();
 // reG2-3D: MOTION BLUR in the 3D view (REG2_3D_NOMOTIONBLUR / REG2_3D_MOTIONBLUR still win over it).
 bool MotionBlur();
+// reG2-3D (Source/3D/shader/post.frag.glsl, turn 586): the 3D view's post bloom level (the BLOOM option, 0..5) and
+// FXAA (the ANTI-ALIASING option: any sample count means the 3D post anti-aliases its picture).
+s32 Bloom();
+bool AntiAliasing();
 // BLOOD EFFECTS: blood on cars, bloody tyre tracks and footprints, bullet stains (blood_effects.hpp).
 bool BloodEffects();
 
