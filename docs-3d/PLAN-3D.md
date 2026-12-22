@@ -1327,3 +1327,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 581: collar points take `torso_weights(collar_y)` (was rigid Chest) — peds rebuilt (13 796 tris); rebuilt models
   checked in a hidden game run: 110 models, 447 405 triangles, 0 failed, test ped with hair 4 (afro) and player with
   wpn_8 draw in the 3D view.
+- 582: budget pass 3 on the car models — `TUB_ARC` 5 → 4, cabin roof arc 7 → 5 stations and rear screen 5 → 4
+  (windscreen stays 7: at 6 the Furore GT's trim crossed the screen), pontoon fender rows thinned to >3 mm,
+  `curved_bumper` sides 6; 83 models rebuilt: fleet 370 857 triangles (from 397 865, −6.8 %; −22.3 % since turn
+  573), slivers 16 220, 0 crossings, 0 doubles, 0 overhangs, carcheck 0 flagged, `test_build_car.py` passes.

@@ -5738,3 +5738,16 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Fleet: 397 865 triangles (from 418 397, −20 532, −4.9 %; average 4 794 a car), slivers 17 556 (from 17 200;
   the coarser strip adds ~30 on the spear cars, the beetle wings and canopy panes lose ~120), 0 crossings,
   0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.
+
+### Car models: budget pass 3 — tub arc 4, fewer cabin stations, thinned fender rows (turn 582)
+
+- `TUB_ARC = 4` (was 5): the three-box tub section at four arc steps each side (21 points).
+- `build_threebox` greenhouse: five roof-arc stations (was seven; t = 0.10…0.90) and four along the rear screen
+  (was five). The windscreen keeps its seven stations: at six the Furore GT's trim strip crossed the screen's
+  base (8 paint/trim pairs).
+- `pontoon_fender`: rows closer than 3 mm are thinned to one — the hull's own arch stations and the arch circle's
+  angles often landed a millimetre or two apart and made a needle band across the whole wing.
+- `curved_bumper` sides 8 → 6 (the bumper bar's D-section).
+- Fleet: 370 857 triangles (from 397 865, −27 008, −6.8 %; average 4 468 a car; cumulative from turn 573:
+  −106 725, −22.3 %), slivers 16 220 (from 17 556), 0 crossings, 0 duplicate triangle sets, 0 overhangs,
+  `carcheck --all` 83/0 flagged.

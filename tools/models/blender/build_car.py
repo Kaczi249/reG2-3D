@@ -150,7 +150,7 @@ TUB_CROWN = 0.10
 # Arc steps of the body's own cross-section on each side (the lower wall and the shoulder above it): eight each
 # gave a 45-point ring and the barrel reads just as round at six (37 points, a ninth off every ring of the loft).
 # The cabin keeps eight: at six the GT-A1's cabin wall crossed its trim strip (10 paint/trim pairs, turn 576).
-TUB_ARC = 5
+TUB_ARC = 4
 CABIN_ARC = 8
 # Two loft stations closer than this are one ring with a needle between them (see arch_stations, turn 509).
 ARCH_STATION_GAP = 0.004
@@ -2620,7 +2620,7 @@ def bumper_geometry(z_sign, half, y, bar_h, depth, sweep):
     return span, sweep
 
 
-def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=7, sides=8):
+def curved_bumper(z_sign, half, y, bar_h, depth, material, sweep=None, stations=7, sides=6):
     """A bumper bar wrapped around the body's corner: a rounded cross-section lofted along x, with the ends swept
     back towards the flank. Replaces the rectangular boxes that read as bricks bolted to the nose."""
     span = max(0.025, half)
@@ -5527,15 +5527,15 @@ def build_threebox():
             greenhouse.append(cockpit_station(lerp(barrel_end, cockpit_rear, t), lerp(cabin_top, cone_top, t),
                                               kFull * (1.0 - 0.73 * t)))
     else:
-        # Seven stations per screen and a seven-station roof arc: the smoothstep screen and the crowned roof are
-        # what make a car read as curved metal instead of a box with windows pasted on. Five stations left the
-        # screen's rise as three visible facets at close range (turn 360).
+        # Seven stations per screen (the smoothstep rise read as three visible facets at five, turn 360), a five
+        # station roof arc and four along the rear screen: the roof arc and the rear screen are gentle curves, and
+        # at six windscreen stations the Furore GT's trim strip crossed the screen's base (turn 578).
         for t in (0.0, 1.0 / 6.0, 2.0 / 6.0, 0.5, 4.0 / 6.0, 5.0 / 6.0, 1.0):
             z = lerp(windscreen_base, roof_front, t)
             top = belt + rise * rake(t)
             station = cabin_station(z, top)
             greenhouse.append(station)
-        for t in (0.08, 0.22, 0.36, 0.50, 0.64, 0.78, 0.92):
+        for t in (0.10, 0.30, 0.50, 0.70, 0.90):
             arc = math.sin(math.pi * t)
             greenhouse.append(cabin_station(lerp(roof_front, roof_back, t), belt + rise * (1.0 + roof_arc * arc),
                                             1.0 - roof_plan_taper * arc))
@@ -5554,7 +5554,7 @@ def build_threebox():
                 top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
                 greenhouse.append(cabin_station(z, top, wedge_plan(z)))
         else:
-            for t in (0.0, 0.25, 0.50, 0.75, 1.0):
+            for t in (0.0, 1.0 / 3.0, 2.0 / 3.0, 1.0):
                 top = lerp(cabin_top, rear_base_top, rake(t)) if fastback else belt + rise * rake(1.0 - t)
                 greenhouse.append(cabin_station(lerp(roof_back, rear_window_base, t), top))
     if fastback:
@@ -6238,6 +6238,13 @@ def build_threebox():
                 if z0 + 0.001 < za < z1 - 0.001:
                     zs.append(za)
             zs = sorted(set(round(z, 5) for z in zs), reverse=True)
+            # The hull's own arch stations and the circle's angle rows can land a millimetre or two apart: two rows
+            # that close make a needle band across the whole fender for no change in shape.
+            thin = []
+            for z in zs:
+                if not thin or abs(z - thin[-1]) > 0.003:
+                    thin.append(z)
+            zs = thin
             crown = max(0.006, (belt - base) * 0.045)
             max_span = max(axle_z - z0, z1 - axle_z, 0.04)
             rows = []

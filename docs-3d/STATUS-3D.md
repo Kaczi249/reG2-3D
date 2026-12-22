@@ -20126,3 +20126,27 @@ pod mostem, albo skrypt z 2 dystryktu dziwnie dziala, czy to jest kwestia fps?".
   and the player body, a test ped (`REG2_3D_TESTMODEL=1 REG2_3D_TESTPEDMODEL=0 REG2_3D_TESTHAIR=4` — the shrunken
   afro, standing clear of the scalp) and the player holding the rebuilt flamethrower (`REG2_3D_GIVEWEAPON=8`) draw
   as expected. Game stopped through `gameapi.py quit`.
+
+## Turn 582 — model budget pass 3: tub arc 4, fewer cabin stations, thinned fender rows, bumper sides 6
+
+Third slice of the car-model triangle budget (the user: "kontynuuj"). Changes in `tools/models/blender/build_car.py`:
+- **Tub section at four arc steps (`TUB_ARC = 4`).** The three-box tub's cross-section loses one more step each side
+  (25 → 21 points). `CABIN_ARC` stays 8.
+- **Cabin stations.** The greenhouse loft is built from five roof-arc stations (`t = 0.10, 0.30, 0.50, 0.70, 0.90`,
+  was seven) and four along the rear screen (was five). The windscreen keeps its seven stations: the trial at six
+  made the Furore GT's trim strip cross the screen's base (8 `car_paint/car_trim` pairs) — caught by the fleet
+  intersect audit and confirmed by bisecting the four changes.
+- **Fender rows thinned.** In `pontoon_fender` the hull's own arch stations and the arch circle's angle rows landed a
+  millimetre or two apart on most wings (two rows across the whole fender for no change of shape): rows closer than
+  3 mm are now one. On the Wellard the fender loses 128 triangles and the car 71 slivers.
+- **`curved_bumper` sides 8 → 6** (the bar's D-shaped section; the flat back of the section keeps three of the six
+  points, the rounded front three).
+
+All 83 models rebuilt:
+- fleet 370 857 triangles (was 397 865, **−27 008, −6.8 %**; average 4 468 a car; from turn 573's 477 582 that is
+  **−106 725, −22.3 %**);
+- per car: Wellard 5 082 → 4 476, Cop Car 6 764 → 6 478, Stretch Limousine 7 156 → 6 654, Schmidt 8 882 → 8 506,
+  Big Bug 7 802 → 7 750, Bug 7 696 → 7 644, Karma Bus 4 464;
+- `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 16 220 (was 17 556);
+- `carcheck.py --all`: 83 cars, 0 flagged; `test_build_car.py`: all checks passed; modelsheets of the Wellard, Cop
+  Car, Big Bug and Furore GT checked (greenhouse, wings, bumpers unchanged in the views).
