@@ -694,7 +694,7 @@ void SmokeLights(f32 scale)
     sSmokeScale = 0.0f;
 }
 
-// Turn 609: the body of Submit, with the neon signs optional. The 3D view submits for itself (Submit3D) and reads
+// reG2-3D (turn 609): the body of Submit, with the neon signs optional. The 3D view submits for itself (Submit3D) and reads
 // the neon signs itself (NeonLights, with its own score priority), so SubmitLights(false, ...) leaves them out
 // there instead of lighting every sign twice.
 static void SubmitLights(bool withNeon, s32 min_x, s32 min_y, s32 max_x, s32 max_y)
@@ -803,7 +803,7 @@ void Submit(s32 min_x, s32 min_y, s32 max_x, s32 max_y)
     SubmitLights(true, min_x, min_y, max_x, max_y);
 }
 
-// Turn 609: the 3D view's own submission. The game's 2D renderer — MapRenderer::Draw, where Submit ran next to the
+// reG2-3D (turn 609): the 3D view's own submission. The game's 2D renderer — MapRenderer::Draw, where Submit ran next to the
 // tiles — draws nothing while the 3D view is on (PortFrame3D::SkipsWorld2D), so the renderer's light list
 // (port_FrameLights, the 3D view's `submitted` lights) held nothing at all: no car headlight, brake light, fire,
 // explosion, muzzle flash, flamethrower or burning ped ever reached the 3D lighting. Refill it here for the area
