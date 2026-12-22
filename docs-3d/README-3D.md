@@ -4802,6 +4802,9 @@ of its schemes.
   `kNumPictures` 16); the anchor table is its measured one.
 - **PUNCH's button in a car**: PUNCH is an on-foot control, so in a vehicle HORN OR TAUNT's shared button stays the
   horn's even with the option on (`PunchSharesSpecial`).
+- **The layout**: the rows sit under the page's title, the pad's picture is centred in the middle of the screen
+  (turn 530: centre y 227 of the 480-high canvas) and the help line (PAD PICTURE's) is drawn under the picture, so
+  selecting a row never moves it.
 - **Test switch**: `REG2_3D_PADLAYOUTDBG=1` logs the picture's rectangle and the label columns' widths every frame the
   page is drawn. Translations r2_477..r2_500.
 

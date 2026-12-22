@@ -1113,3 +1113,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   label read from our own pad bindings and settings (TWIN STICK, WEAPON WHEEL, PUNCH, SPRINT, RADIO DIAL) with lines
   to the buttons; PAD PICTURE also picks the prompts' button symbols (`port_PadKind()`); PUNCH no longer takes the HORN
   OR TAUNT button in a car; r2_477..r2_500; `REG2_3D_PADLAYOUTDBG`.
+- 530: GAMEPAD LAYOUT's composition — the rows under the page title (y 58), the pad picture centred in the middle of
+  the screen (y 134..321, centre 227 of 480; was 297) and PAD PICTURE's help line under the picture (`menu.cpp`
+  GetLayout/Draw).

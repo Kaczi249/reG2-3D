@@ -18408,3 +18408,19 @@ tabs); the page in both views and all three pictures (AUTO with no pad → Xbox;
 line and the picture starts below it; PUNCH on → on foot X PUNCH, in a car X HORN (the fix); `pad_4 = 1` (ATTACK
 moved to B) → B shows ATTACK / JUMP and A nothing; PAD PICTURE PLAYSTATION → the KEYBINDINGS GAMEPAD column turns to
 cross / triangle / square / L1 / R1 / L2; BACK returns to CONTROLS.
+
+## Turn 530 — GAMEPAD LAYOUT: the pad in the middle of the screen
+
+The user: "okej, popraw ułożenie kontrolera, żeby było bardziej w centrum". The page's rows sat at the generic
+options-page top (y 110) with the picture filling everything under them down to the pause tabs — its centre at y 297
+of the 480-high canvas, the tab grid right at its foot:
+
+- `port/src/menu.cpp`'s `GetLayout`: GAMEPAD LAYOUT's three rows (VIEW, PAD PICTURE, BACK) start under the page title
+  (y 58 in the pause menu, `ListTop()` in the frontend) and its help line (PAD PICTURE's) is placed under the picture
+  (y 346 pause / 396 frontend) instead of under the rows, so selecting a row no longer moves or covers the picture.
+- `Draw`: the pad picture's area is between the last row and the help line (112..342 pause, 124..388 frontend), the
+  picture centred in it: 262×187 at y 134..321 (Xbox), 262×163 at 146..309 (PlayStation) — centre y 227 against the
+  screen's 240 (was 297), the tab grid 60 units below.
+
+**Measured** in the hidden run (2560×1440): `[padlayout] kind xbox ... picture 262x187 at 189,134 in 112..342`; the
+page in ON FOOT and IN A CAR with the Xbox and PlayStation pictures, the help line from PAD PICTURE under the pad.

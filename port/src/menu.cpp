@@ -1819,6 +1819,19 @@ void GetLayout(Layout* pLayout)
         pLayout->mBottom += offset;
         pLayout->mOffsetY = offset;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT: the rows sit under the page's title, the pad picture
+    // takes the middle of the screen and the help line goes under the picture, so selecting a row never moves it.
+    if (sPage == kPadLayoutPage && count > 0)
+    {
+        const f32 offset = (sPauseTabsActive ? 58.0f : ListTop()) - pLayout->mY[0];
+        for (s32 i = 0; i < count; i++)
+        {
+            pLayout->mY[i] += offset;
+        }
+        pLayout->mUnderPage = sPauseTabsActive ? 346.0f : 396.0f;
+        pLayout->mBottom = pLayout->mUnderPage + 2.0f * kLineStep;
+        pLayout->mOffsetY = offset;
+    }
 }
 
 // The line under that layout position, -1 if none.
@@ -3042,10 +3055,9 @@ void Draw(f32 scale, f32 left, f32 top, bool panel)
     // down to the bottom of the page (above the pause tabs, or the frontend's hints).
     if (sPage == kPadLayoutPage)
     {
-        // The page's help line (PAD PICTURE's) is drawn under the rows: the picture starts below the room it takes.
-        const f32 helpRoom = sPauseTabsActive ? 48.0f : 2.0f * kLineStep;
-        const f32 areaTop = layout.mUnderPage + helpRoom;
-        const f32 areaBottom = sPauseTabsActive ? 380.0f : kHintsY - 16.0f;
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the pad picture between the rows and the help line under it
+        const f32 areaTop = layout.mY[layout.mCount - 1] + layout.mLineStep + 6.0f;
+        const f32 areaBottom = sPauseTabsActive ? 342.0f : 388.0f;
         PortPadLayout::Draw(scale, left, top, areaTop, areaBottom);
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): fullscreen tabs own their control legend; don't draw the old centered hints.
