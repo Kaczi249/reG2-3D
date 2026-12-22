@@ -57,12 +57,14 @@ int CapturedCount();
 // Drops every captured triangle past `count`: what a tree block the bake replaced with a tree model drew is thrown
 // away right after the game's own renderer produced it for that cell.
 void TruncateCapture(int count);
-// Drops the copies in [from, end): the bake runs each block through the game's renderer from two opposite sides of
-// the screen (the renderer drops the faces pointing away from wherever the 2D camera is), so lids and two-sided
-// panels arrive twice. When the copies differ only in their uv direction — the same slab drawn from both sides —
-// the one that reads the right way round from outside the block's footprint [minX,maxX]x[minY,maxY] is kept.
-// Returns how many triangles were dropped.
-int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY);
+// Drops the exact copies in [from, end): the bake runs each block through the game's renderer from two opposite
+// sides of the screen (the renderer drops the faces pointing away from wherever the 2D camera is), so a face the
+// renderer draws from both sides arrives twice with the same corners and the same uv. Two coplanar faces of one
+// texture with different uv and opposite winding normals are the map's two-sided flat wall (one word per side,
+// each with its own side table and flip/rotation mode): both are kept and moved a hair apart along their own
+// normals. No uv is ever re-interpreted — the face words are the map's own data. Returns how many triangles were
+// dropped.
+int DedupeCapturedFrom(int from);
 // The level's solid cells, a bit per cell per level: the bake fills them from the blocks it walks, and the draw uses
 // them to tell whether the camera can see a batch or a wall stands in the way.
 void SetSolidBits(const unsigned char* pBits, size_t size);

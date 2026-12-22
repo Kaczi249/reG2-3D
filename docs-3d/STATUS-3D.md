@@ -21005,3 +21005,39 @@ deck, with the checker stripe painted there.
   run through the model test stand (`REG2_3D_TESTCAR`/`TESTSKIN` at 4.6 cells): the Taxi Xpress's roof now runs
   from the windscreen to the tail with the sign on it and the split front screen, the GT-A1's cabin starts at the
   art's band.
+
+## Turn 608 — root cause of the wall-texture regression: the map-loader capture re-interprets no uv any more
+
+The user (after turn 602's patch): the map data is right, so a change of ours broke the wall textures — and the
+same change could have broken others; restore the map loader to factory state, and the missing-texture work must
+not touch textures already laid.
+
+- **Root cause.** Turn 220 added `CaptureReadability` to `DedupeCapturedFrom` (`Source/3D/world3d.cpp`): when the
+  two-camera bake had two coplanar faces of one texture with different uv, it kept the copy that "read the right
+  way round" (v falling with world z, u towards the viewer's right) and dropped the other. That heuristic knows
+  nothing about the map's face words. A two-sided flat wall (`block_face::flat` on a side word) is two real faces
+  of the map, not a duplicate: `RenderFlatBlock` draws `gBlockRight | flat` at the block's own plane through
+  `draw_right` (the right word's `kRightSideFlags` and mode bits) and `gBlockLeft` through `DrawLeftSide` (the
+  left word's `kLeftSideFlags` and mode bits) — one per side, opposite winding normals, each with its own art.
+  The readability score by construction prefers the unrotated word, so a tile the map rotates into a larger
+  picture lost its rotated copy: the bil church rose window is the left word `0x1d84` (tile 388, mode 0) and the
+  right words `0x8184`/`0xa184`/`0x2184`/`0x0184` (tile 388, modes 4/5/1/0 = the four quadrants), 42,101..102
+  lvl 3-4; 3 of the 4 panels kept the mode-0 face and came out as four identical quarter arcs. Scale of the bug:
+  15 777 flat wall pairs in bil (and the same class in ste and wil), one face of every pair dropped by the dedupe.
+- **Restore: the capture holds what the renderer draws, nothing is picked or re-interpreted.** `CaptureReadability`
+  is removed and `DedupeCapturedFrom` takes no footprint box any more (`DedupeCapturedFrom(int from)`, declaration
+  in `world3d_capture.hpp`, caller in `world3d_bake.cpp`). It drops only exact copies (`SameCornersAndUv` — the
+  same face the renderer draws from both camera passes) and keeps both faces of an opposite-normal coplanar pair,
+  each moved 0.004 cell along its own winding normal (the 3D shader renders both sides of a triangle, so
+  coincident faces would z-fight; the rebuild path already uses the same lift for a thin shaped block). A
+  same-facing coplanar pair with different uv — the case the readability branch answered — does not occur in
+  bil, ste or wil (0 hits with a temporary `REG2_3D_DEDUPEDBG` counter), so no case is left unhandled.
+- **The repair pass cannot touch faces the capture already holds:** in `world3d_bake.cpp` every rebuilt wall,
+  lid, underside or partial-shape face is gated by `CoveredBox` / `CoveredBoxFacing` on the block's captured
+  range (and `wordWall` skips `flat` words), so the missing-texture fills add only where the capture has nothing.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean. `[render3d] world baked`: bil 377 461 triangles (the
+  kept set is the same as after turn 602), ste 332 993, wil 287 752; `faces rebuilt` unchanged (bil 24 072).
+  `REG2_3D_TRIDUMP` at the church: 32 window triangles — both faces of each of the 4 panels at lvl 3-4 (left word
+  mode 0 normal −x, right word mode 4/5/1/0 normal +x). Hidden GL run 2560×1440 at `tp 44.5 102 2.5`, yaw 273°,
+  pitch 27°, dist 2.5: full round rose window, matching the classic 2D frame (`REG2_3D_TD2D=1`).
+- **Docs**: README-3D (two-sided bake note), PLAN-3D bullet 608.

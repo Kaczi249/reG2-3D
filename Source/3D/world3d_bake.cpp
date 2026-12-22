@@ -1268,16 +1268,7 @@ bool Bake()
                     gViewCamera->mCurPos.mY = keepY;
                     if (pBlock)
                     {
-                        // The footprint the copies are judged against: a partial block's own rectangle, the full cell
-                        // for everything else (a corner or a diagonal wall still faces outward from the cell centre).
-                        float fx0 = 0.0f, fx1 = 1.0f, fy0 = 0.0f, fy1 = 1.0f;
-                        if (!PartialShapeBounds(GET_SLOPE_BITS(pBlock->mSlopeType), fx0, fx1, fy0, fy1))
-                        {
-                            fx0 = 0.0f; fx1 = 1.0f; fy0 = 0.0f; fy1 = 1.0f;
-                        }
-                        PortWorld3D::DedupeCapturedFrom(before, static_cast<float>(x) + fx0,
-                                                        static_cast<float>(x) + fx1, static_cast<float>(y) + fy0,
-                                                        static_cast<float>(y) + fy1);
+                        PortWorld3D::DedupeCapturedFrom(before);
                     }
                     else
                     {

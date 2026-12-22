@@ -4790,11 +4790,14 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
 ## Two-sided bake, clouds, motion blur (turn 220)
 
 - **Bake independent of the 2D camera**: `world3d_bake.cpp` draws every block from two opposite sides of the camera
-  (`gViewCamera->mCurPos` ±64) — `MapRenderer` from one side shades half the walls. `DedupeCapturedFrom` merges
-  coplanar overlays; a flat two-sided wall (`block_face::flat` on a side word: both captured copies have opposite
-  winding normals and each side's own word art/mode) keeps **both** copies, each lifted 0.004 cell along its own
-  normal (turn 602 — the bil church rose windows at 42,101..102 lvl 3-4), while same-normal duplicates keep the
-  copy read from outside. UVs of vertical walls go straight
+  (`gViewCamera->mCurPos` ±64) — `MapRenderer` from one side shades half the walls. `DedupeCapturedFrom` drops only
+  exact copies (same corners, same uv: the renderer draws the same face from both passes). A flat two-sided wall
+  (`block_face::flat` on a side word: `RenderFlatBlock` draws the other word's art on the same plane through the
+  opposite side's table — one face per side, opposite winding normals, each with its own word's flip/rotation
+  mode) keeps **both** faces, each lifted 0.004 cell along its own normal (turn 608 — bil church rose windows at
+  42,101..102 lvl 3-4). **No uv is ever re-interpreted**: the turn-220 `CaptureReadability` pick ("the copy that
+  reads the right way round") was removed in turn 608 — it chose the unrotated word and dropped the rotated one,
+  which broke any map face whose mode bits turn it into part of a larger picture. UVs of vertical walls go straight
   from 2D (`draw_bottom`/`draw_top` with tile rotation/mirror flags) — until turn 221 they were overwritten by normalisation, which
   straightened mirrored panels (see "Turn 222").
 - **Underside**: no underside under a block below which there is a wall storey; no underside for diagonal shapes;

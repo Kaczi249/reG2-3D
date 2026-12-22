@@ -1428,3 +1428,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   chrome stripe). Specs 019/051 regenerated, models rebuilt 019 4 634 → 4 744 / 051 4 760 → 4 696 triangles
   (fleet 366 881), carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, `test_build_car.py` passes, both shot in
   game.
+- 608: root cause of the turn-602 wall-texture regression — `CaptureReadability` (turn 220) in
+  `DedupeCapturedFrom` kept "the readable" copy of a two-sided flat wall (`block_face::flat`: one word per side,
+  own side table and mode bits) and dropped the other, so rotated/mirrored map modes (bil church rose window
+  modes 4/5/1/0) were lost on 3 of 4 panels and one face of every flat-wall pair in bil (15 777 pairs) was
+  discarded. The heuristic and its footprint box are removed: the dedupe drops only exact copies, keeps both
+  opposite-normal faces (each 0.004 cell along its own normal), no uv is re-interpreted; bil 377 461 / ste
+  332 993 / wil 287 752 triangles, church round in 3D, build clean.

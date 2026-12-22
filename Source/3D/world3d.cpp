@@ -1115,78 +1115,9 @@ void OffsetTriangle(RawTriangle& t, const float n[3], float d)
     }
 }
 
-// How much a capture reads the right way round on a wall: texture v has to fall with world height (v = 0 at the top
-// of the wall) and texture u has to grow towards the viewer's right, which in this map (z up, the screen's own
-// handedness: right = up x view direction) is worldUp x the outward direction of the face. The outward direction is
-// the horizontal one from the block's footprint centre to the face.
-float CaptureReadability(const RawTriangle& t, float cx, float cy)
-{
-    float n[3];
-    const float e1[3] = {t.mWorld[1][0] - t.mWorld[0][0], t.mWorld[1][1] - t.mWorld[0][1],
-                         t.mWorld[1][2] - t.mWorld[0][2]};
-    const float e2[3] = {t.mWorld[2][0] - t.mWorld[0][0], t.mWorld[2][1] - t.mWorld[0][1],
-                         t.mWorld[2][2] - t.mWorld[0][2]};
-    n[0] = e1[1] * e2[2] - e1[2] * e2[1];
-    n[1] = e1[2] * e2[0] - e1[0] * e2[2];
-    n[2] = e1[0] * e2[1] - e1[1] * e2[0];
-    const float nl = sqrtf(n[0] * n[0] + n[1] * n[1] + n[2] * n[2]);
-    if (nl < 1e-8f)
-    {
-        return 0.0f;
-    }
-    n[0] /= nl;
-    n[1] /= nl;
-    n[2] /= nl;
-    const float fx = (t.mWorld[0][0] + t.mWorld[1][0] + t.mWorld[2][0]) / 3.0f;
-    const float fy = (t.mWorld[0][1] + t.mWorld[1][1] + t.mWorld[2][1]) / 3.0f;
-    // The uv gradient over the triangle: d(uv) = G * d(world) in the triangle's plane.
-    const float d1u = t.mUv[1][0] - t.mUv[0][0], d1v = t.mUv[1][1] - t.mUv[0][1];
-    const float d2u = t.mUv[2][0] - t.mUv[0][0], d2v = t.mUv[2][1] - t.mUv[0][1];
-    const float a = e1[0] * e1[0] + e1[1] * e1[1] + e1[2] * e1[2];
-    const float b = e1[0] * e2[0] + e1[1] * e2[1] + e1[2] * e2[2];
-    const float c = e2[0] * e2[0] + e2[1] * e2[1] + e2[2] * e2[2];
-    const float det = a * c - b * b;
-    if (det < 1e-12f)
-    {
-        return 0.0f;
-    }
-    const float k1u = (c * d1u - b * d2u) / det, k2u = (a * d2u - b * d1u) / det;
-    const float k1v = (c * d1v - b * d2v) / det, k2v = (a * d2v - b * d1v) / det;
-    float gu[3], gv[3];
-    for (int i = 0; i < 3; i++)
-    {
-        gu[i] = k1u * e1[i] + k2u * e2[i];
-        gv[i] = k1v * e1[i] + k2v * e2[i];
-    }
-    float score = 0.0f;
-    if (fabsf(n[2]) < 0.5f)
-    {
-        // A wall: upright means v falls with world z.
-        if (gv[2] < -0.01f)
-        {
-            score += 2.0f;
-        }
-        // The right the viewer reads towards. The viewer stands outside the block looking at the face, along the
-        // negative of its outward direction (outward is the way from the footprint's centre to the face, which for a
-        // partial shape is not the cell's own centre line), and this map's camera takes right = worldUp x forward:
-        // worldUp x (-outward) = (oy, -ox, 0).
-        float ox = fx - cx, oy = fy - cy;
-        const float ol = sqrtf(ox * ox + oy * oy);
-        if (ol > 1e-4f)
-        {
-            ox /= ol;
-            oy /= ol;
-            if (gu[0] * oy - gu[1] * ox > 0.01f)
-            {
-                score += 1.0f;
-            }
-        }
-    }
-    return score;
-}
 } // namespace
 
-int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY)
+int DedupeCapturedFrom(int from)
 {
     if (from < 0)
     {
@@ -1197,7 +1128,6 @@ int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY)
     {
         return 0;
     }
-    const float cx = (minX + maxX) * 0.5f, cy = (minY + maxY) * 0.5f;
     std::vector<unsigned char> drop(sCaptured.size() - first, 0);
     std::vector<unsigned char> separated(sCaptured.size() - first, 0);
     for (size_t i = first; i < sCaptured.size(); i++)
@@ -1222,11 +1152,14 @@ int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY)
                 drop[j - first] = 1;
                 continue;
             }
-            // A flat side word (block_face::flat) makes the game draw the opposite word's art on the same plane from
-            // the other camera pass: one copy per side, opposite winding normals, each with its own side table and
-            // the word's flip/rotation mode. Those are not duplicates — the 2D view shows each copy from its own
-            // side (the bil church rose window, 42,101..102 lvl 3-4: left word mode 0 outside, right word modes
-            // 4/5/1/0 inside) — so keep both, each a hair out along its own winding normal so they do not z-fight.
+            // Two coplanar faces of one texture with different uv and opposite winding normals are the map's own
+            // two-sided wall (block_face::flat on a side word): RenderFlatBlock draws the opposite word's art on
+            // the same plane from the other camera pass, each word with its own side table and its own
+            // flip/rotation mode. Both are real faces — the 2D view shows each from its own side (the bil church
+            // rose window, 42,101..102 lvl 3-4: left word mode 0 outside, right word modes 4/5/1/0 inside) — so
+            // both are kept, each a hair out along its own normal so they do not z-fight in 3D. Never pick "the
+            // more readable" one: the map's mode bits are the truth, a tile rotated into a larger mural (four
+            // quadrants of two cells) is meant to be rotated.
             float ni[3], nj[3];
             if (TriangleNormal(sCaptured[i], ni) && TriangleNormal(sCaptured[j], nj) &&
                 ni[0] * nj[0] + ni[1] * nj[1] + ni[2] * nj[2] < -0.5f)
@@ -1246,15 +1179,7 @@ int DedupeCapturedFrom(int from, float minX, float maxX, float minY, float maxY)
                 separated[j - first] = 1;
                 break;
             }
-            // The same slab captured twice with different uv directions (a two-sided sign panel): keep the copy that
-            // reads the right way round; a tie keeps the first one.
-            const float si = CaptureReadability(sCaptured[i], cx, cy);
-            const float sj = CaptureReadability(sCaptured[j], cx, cy);
-            if (sj > si + 0.5f)
-            {
-                drop[i - first] = 1;
-                break;
-            }
+            // Same facing, different uv: the face was drawn twice on one side; the first draw is kept.
             drop[j - first] = 1;
         }
     }
@@ -2064,7 +1989,7 @@ void BuildTileRelief(TileLoader loader)
             }
         }
     }
-    // Turn 606: how many [1 2 1]/4 smoothing passes the height field gets before the normals are taken from it
+    // Turn 604: how many [1 2 1]/4 smoothing passes the height field gets before the normals are taken from it
     // (0 = the unsmoothed turn-562 maps, for an A/B). Read at load like BUMPHEIGHT — it is part of the bake.
     if (const char* pBlur = getenv("REG2_3D_BUMPBLUR"))
     {
