@@ -3783,6 +3783,8 @@ void MapRenderer::Draw()
         }
     }
 #if defined(GTA2_PORT)
+    // Port: GUN EFFECTS' casings and BLOOD EFFECTS' tyre tracks here too, as at the heights in the loop.
+    PortGunFx::DrawGround(7);
     PortBloodEffects::GroundLayer(7);
 #endif
     gSpriteRenderer->Draw(7);    // draw all sprites on the highest layer
