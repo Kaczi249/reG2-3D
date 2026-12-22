@@ -268,7 +268,7 @@ void RemovePed(Ped* p)
 {
     if (p->mCar && p->mCar->mDriver != p && !p->mEnterCarAsPassenger)
     {
-        p->mCar = NULL; // not that car's driver (any more): Deallocate would clear whoever is (a player)
+        p->mCar = NULL; // not that car's driver (any more)
     }
     if (p->IsActive() && !p->mCar)
     {
@@ -577,7 +577,7 @@ void RemoveUnsent(const Pass& a, const Snapshot& snap)
             Ped* p = it->second;
             if (p->mCar && p->mCar->mDriver != p && !p->mEnterCarAsPassenger)
             {
-                p->mCar = NULL; // not that car's driver (any more): Deallocate would clear whoever is (a player)
+                p->mCar = NULL; // not that car's driver (any more)
             }
             Free(p);
         }

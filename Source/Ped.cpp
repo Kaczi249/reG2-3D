@@ -2801,6 +2801,9 @@ void Ped::Deallocate()
 #endif
         if (!mEnterCarAsPassenger)
         {
+#if defined(GTA2_PORT)
+            if (mCar->mDriver == this) // Port: the wheel stays with one who took it over (PedGroup::PromoteMemberToLeader)
+#endif
             mCar->mDriver = NULL; // whether or not this ped is the car's driver
             if (mPedType == ped_type::script_created_5)
             {

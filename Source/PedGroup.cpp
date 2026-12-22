@@ -447,6 +447,24 @@ void PedGroup::PromoteMemberToLeader(u8 idx)
     mPedList[idx]->mpWeapon = memberWeapon2;
 
     Ped* pMember = mPedList[idx];
+#if defined(GTA2_PORT)
+    // Port: so did their seats. The car of a member who took over listed the dead leader instead, or whoever had his place
+    // in the pool next: he died with that car, and the new leader stayed behind when it was removed.
+    Car* pMembersCar = pLeader->mCar;
+    Car* pLeadersCar = pMember->mCar;
+    if (pMembersCar)
+    {
+        pMembersCar->mPassengersList.RemovePed_471240(pMember);
+        if (pMembersCar->mDriver != pLeader) // else he takes the wheel over
+        {
+            pMembersCar->mPassengersList.AddPedToFrontIfMissing(pLeader);
+        }
+    }
+    if (pLeadersCar && pLeadersCar != pMembersCar && pLeadersCar->mDriver == pLeader)
+    {
+        pLeadersCar->SetDriver(pMember);
+    }
+#endif
     if (pMember->mGameObject && pMember->get_occupation() == ped_ocupation_enum::paramedic_23)
     {
         pMember->mGameObject->mpPed = pMember;
