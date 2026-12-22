@@ -508,6 +508,15 @@ its position, angle and identifier from the same call that would have drawn the 
   shrub's `moving_bush_123`, a destroyed prop gone) and the model pass culls them by the view frustum and far plane.
   Cars and pedestrians are unchanged: they are drawn only while the game holds them in memory and hands them to the
   sprite hook. `REG2_3D_STATICDBG=1` prints the pool prop counts and the game's sprite view box;
+- **smooth spawn/despawn fade for cars and bodies** (turn 556): a car or a body model dissolves in when the game
+  starts handing its sprite to the 3D pass and fades out as a ghost at its last pose when the game stops handing it in
+  (the game dropped it from memory or its sprite left the sprite grid's view box). `SetLastFadeKey` tags each car/ped
+  instance with its `Sprite*` in `HideSprite`, `UpdateModelFades(dt)` runs once a frame in `PresentTpp` after the
+  static props, and `uFade` is `nearFade × mFade × mSmoothFade` (smoothstep over `REG2_3D_MODELFADE` seconds, default
+  0.35; 0 turns it off). The records keep the last full `Instance` so the ghost is drawn in every pass (colour,
+  shadow, reflection); `ShadowCasterHash` includes the fade so the near/lamp shadow maps keep up. The player's own
+  body is never tagged (a warp keeps him solid), and the top-down 3D view / the view swoop call `ResetModelFades` so
+  the sprites there never get model ghosts. `REG2_3D_MODELFADEBG=1` logs each in/out with the sprite key;
 - a vehicle or character **without** a model also gets a billboard instead of a hole.
 
 Instances accumulate while the game draws a frame, and `PortModels3DDraw::Clear()` is called **after** drawing
@@ -4047,6 +4056,8 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_JUMPTEST=<on>:<off>` | harness: presses jump (DIK_SPACE) from frame `on` to `off` |
 | `REG2_3D_WPNTEST=1` | `[wpntest]` log every 2 frames: weapon, `attack`, character state/animation/frame, `reload`, `throwCharge`, `top`/`col`/`jumpover`, instance count |
 | `REG2_3D_FADEDBG=1` | prints every 40 bodies the instance distance range (`0.9 .. 210.9 cells`); every model is drawn at that full range since turn 271 |
+| `REG2_3D_MODELFADE=<seconds>` | car/body model spawn/despawn fade duration in seconds (default 0.35; 0 disables the fade) |
+| `REG2_3D_MODELFADEBG=1` | logs every car/body model fade-in and fade-out (`[modelfade]` with the sprite key, model and position) |
 | `REG2_3D_SUNDBG=1` | prints the whole day cycle (0–23.5 every 0.5 h): sun direction, colour, ambient and day weight — checking curve continuity |
 | `REG2_3D_GAITDBG=1` | counts walking and standing pedestrians in a sample of draws (phase, swing, dt) — checking the gait cycle |
 | `REG2_3D_ENTERTEST=1` | taps ENTER every second and logs `inCar` — an attempt at entering a car in a keyless run |

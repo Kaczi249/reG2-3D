@@ -129,6 +129,13 @@ struct Instance
     // body's model fades in with this alpha while its game-sprite billboard fades out with 1 - it, so the swap from
     // the 2D picture's sprites to the 3D models reads as a dissolve instead of a cut.
     float mFade;
+    // Turn 556: the smooth spawn/despawn fade of a car or body model. `mFadeKey` is the game sprite the model stands
+    // for (a car's or a body's Sprite*), the identity the fade follows from frame to frame; `mSmoothFade` is that
+    // fade's alpha (0 invisible .. 1 solid), multiplied into uFade with mFade. A model the game loads ramps in and
+    // one it drops leaves a ghost that ramps out (UpdateModelFades).
+    const void* mFadeKey = nullptr;
+    float mSmoothFade = 1.0f;
+    bool mGhost = false;
     // The car's own `mDamagedAreas` bits: front lamps and roof light. A lens the game has already broken is dark
     // here too, rather than a lamp shining out of a smashed headlight.
     unsigned int mDamageBits;
@@ -301,6 +308,15 @@ void AddCarTilt(float pitch, float roll);
 // The cross-fade alpha (0..1) of the instance just added — the most recent AddCar/AddPed/AddSprite call: 1 on an
 // ordinary frame, 0..1 for a model or its sprite stand-in during the 2D <-> 3D view change.
 void SetLastFade(float fade);
+// Turn 556: gives the instance just added its game-sprite identity (a car's or a body's Sprite*) so UpdateModelFades
+// can fade it in on load and leave a fading ghost when the game drops it. Call right after AddCar/AddPed(AddPedLying),
+// before any billboard card for the same sprite is added.
+void SetLastFadeKey(const void* pKey);
+// Turn 556: once a frame, after the frame's instances are gathered: advances the car/body spawn/despawn fades by
+// `dt` seconds and appends the fading-out ghosts of the models the game no longer handed in. The duration is
+// REG2_3D_MODELFADE seconds (0 turns the fade off). ResetModelFades drops the tracked models (view or level change).
+void UpdateModelFades(float dt);
+void ResetModelFades();
 // Turn 510: marks the instance just added as a shadow caster only (drawn into the depth passes, not the colour or
 // mirror passes) — the top-down 3D view's car and body models, whose visible picture is the game's sprite.
 void SetLastShadowOnly(bool on);

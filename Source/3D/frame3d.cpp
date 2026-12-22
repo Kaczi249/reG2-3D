@@ -5907,6 +5907,7 @@ bool HideSprite(void* pSprite)
                                      ToF(p->mRotation.rValue) * kAng16ToRadians, colours, pSpriteTexture, damage,
                                      pCar->mDamagedAreas.GetRaw(), planWidth, planLength, doors,
                                      pCar->AreEmergencyLightsOn(), turret, lampFront, lampRear, wreck);
+            PortModels3DDraw::SetLastFadeKey(p);
             // The body leans with the ramp under it: the game keeps a car's z on the ramp's height field but the
             // sprite it draws is a picture from above with no attitude, so the 3D car drove up a ramp level on its
             // bumper. See CarSlopeTilt for the sampling and the easing.
@@ -6086,6 +6087,12 @@ bool HideSprite(void* pSprite)
                                                       ? charred
                                                       : look.mColours,
                                                   fall, look.mOutfit, fallDir, fallPose);
+                    // Turn 556: the player's own body does not dissolve (a warp of the player keeps him solid);
+                    // every other body and car follows the spawn/despawn fade.
+                    if (!(gGame_0x40->mDrawPlayer && pPed == gGame_0x40->mDrawPlayer->GetCameraModePed()))
+                    {
+                        PortModels3DDraw::SetLastFadeKey(p);
+                    }
                 }
                 else
                 {
@@ -6396,6 +6403,10 @@ bool HideSprite(void* pSprite)
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
                                              idle, guardEase, p);
+                    if (!isPlayer)
+                    {
+                        PortModels3DDraw::SetLastFadeKey(p);
+                    }
                 }
                 if (shadowModel)
                 {
@@ -7747,8 +7758,9 @@ void PresentTpp()
     if ((!sTppOn && !sTopDown3D) || !gGame_0x40)
     {
         // The sprites the game has already drawn this frame were hidden for a view that is no longer on: the next
-        // frame must not start with this one's instances.
+        // frame must not start with this one's instances. The spawn/despawn fades belong to the 3D view as well.
         PortModels3DDraw::Clear();
+        PortModels3DDraw::ResetModelFades();
         ResetAimedCar();
         AdvanceScript(false);
         DriveTopDownAudit();
@@ -7773,6 +7785,7 @@ void PresentTpp()
     if (!pSprite)
     {
         PortModels3DDraw::Clear();
+        PortModels3DDraw::ResetModelFades();
         ResetAimedCar();
         AdvanceScript(false);
         return;
@@ -8877,6 +8890,17 @@ void PresentTpp()
     AddMapTreeModels();
     AddCraneArt();
     AddStaticObjectModels();
+    // Turn 556: cars and bodies dissolve in when the game hands them in and a fading ghost carries on for a moment
+    // when it drops them, instead of popping. Only the 3D view's own models take part: the top-down 3D view draws the
+    // sprites with shadow-only models, and during the view switch the swoop gates the models itself.
+    if (!sTopDown3D && ViewTransitionModelBlend() >= 0.999f)
+    {
+        PortModels3DDraw::UpdateModelFades(sWalkDt);
+    }
+    else
+    {
+        PortModels3DDraw::ResetModelFades();
+    }
     // The model/sprite shot capture for the Vulkan migration's V2 check (vkmodels, glmodels): armed here so it sees
     // this frame's shadow depth passes (the casters) and then its colour pass.
     PortPass3D::BeginModelCapture();

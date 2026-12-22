@@ -72,6 +72,18 @@ struct Vertex
 };
 
 std::vector<Instance> sInstances;
+// Turn 556: the car and body models the game held last frame, keyed by their game sprite (Instance::mFadeKey), with
+// the alpha of the spawn/despawn fade and the frame each was last handed in. UpdateModelFades advances them once a
+// frame and appends a ghost for every model that disappeared, so a car or a body dissolves in on load and out when
+// the game drops it instead of popping.
+struct ModelFadeRecord
+{
+    Instance mInstance;
+    float mAlpha;
+    unsigned int mLastSeen;
+};
+std::map<const void*, ModelFadeRecord> sModelFades;
+unsigned int sModelFadeFrame;
 // 3D particle effects: soft tinted billboards with procedural textures, drawn after the bodies and flames.
 struct EffectQuad
 {
@@ -1517,6 +1529,134 @@ void SetLastFade(float fade)
     sInstances.back().mFade = fade < 0.0f ? 0.0f : (fade > 1.0f ? 1.0f : fade);
 }
 
+void SetLastFadeKey(const void* pKey)
+{
+    if (sInstances.empty())
+    {
+        return;
+    }
+    sInstances.back().mFadeKey = pKey;
+    sInstances.back().mSmoothFade = 1.0f;
+    sInstances.back().mGhost = false;
+}
+
+void UpdateModelFades(float dt)
+{
+    static const float sSeconds = [] {
+        const char* pFade = getenv("REG2_3D_MODELFADE");
+        if (!pFade || !*pFade)
+        {
+            return 0.35f;
+        }
+        const float value = static_cast<float>(atof(pFade));
+        return value > 0.0f ? value : 0.0f;
+    }();
+    if (sSeconds <= 0.0001f)
+    {
+        sModelFades.clear();
+        return;
+    }
+    if (dt <= 0.0f || dt > 0.25f)
+    {
+        dt = 1.0f / 60.0f;
+    }
+    const float step = dt / sSeconds;
+    static const bool sFadeDbg = getenv("REG2_3D_MODELFADEBG") != nullptr;
+    static int sFadeDbgLogged;
+    sModelFadeFrame++;
+    const unsigned int frame = sModelFadeFrame;
+    const size_t count = sInstances.size();
+    for (size_t i = 0; i < count; i++)
+    {
+        Instance& instance = sInstances[i];
+        if (!instance.mFadeKey)
+        {
+            continue;
+        }
+        std::map<const void*, ModelFadeRecord>::iterator it = sModelFades.find(instance.mFadeKey);
+        if (it == sModelFades.end())
+        {
+            ModelFadeRecord record;
+            record.mInstance = instance;
+            record.mInstance.mSmoothFade = 1.0f;
+            record.mInstance.mGhost = false;
+            record.mAlpha = 0.0f;
+            record.mLastSeen = frame;
+            it = sModelFades.emplace(instance.mFadeKey, record).first;
+            if (sFadeDbg && sFadeDbgLogged < 4096)
+            {
+                sFadeDbgLogged++;
+                fprintf(stderr, "[modelfade] f%d in %p model %d at %.2f %.2f\n", sModelFadeFrame, instance.mFadeKey,
+                        instance.mModel, instance.mX, instance.mY);
+            }
+        }
+        else
+        {
+            ModelFadeRecord& record = it->second;
+            if (record.mLastSeen + 1 != frame)
+            {
+                // Back after at least one frame away: the same model at the same spot is the same object coming
+                // back, while a different model or a far spot is a new object that reused the freed sprite (or the
+                // level warped): let it dissolve in from nothing instead of inheriting the old fade.
+                const float dx = record.mInstance.mX - instance.mX;
+                const float dy = record.mInstance.mY - instance.mY;
+                const float dz = record.mInstance.mZ - instance.mZ;
+                if (record.mInstance.mModel != instance.mModel || dx * dx + dy * dy + dz * dz > 16.0f)
+                {
+                    record.mAlpha = 0.0f;
+                }
+            }
+            record.mInstance = instance;
+            record.mInstance.mSmoothFade = 1.0f;
+            record.mInstance.mGhost = false;
+            record.mLastSeen = frame;
+        }
+        ModelFadeRecord& record = it->second;
+        record.mAlpha += step;
+        if (record.mAlpha > 1.0f)
+        {
+            record.mAlpha = 1.0f;
+        }
+        const float a = record.mAlpha;
+        instance.mSmoothFade = a * a * (3.0f - 2.0f * a);
+    }
+    // Models the game no longer hands in: fade their last pose out, then forget them.
+    for (std::map<const void*, ModelFadeRecord>::iterator it = sModelFades.begin(); it != sModelFades.end();)
+    {
+        ModelFadeRecord& record = it->second;
+        if (record.mLastSeen == frame)
+        {
+            ++it;
+            continue;
+        }
+        record.mAlpha -= step;
+        if (record.mAlpha <= 0.0f)
+        {
+            if (sFadeDbg && sFadeDbgLogged < 4096)
+            {
+                sFadeDbgLogged++;
+                fprintf(stderr, "[modelfade] f%d out %p model %d at %.2f %.2f\n", sModelFadeFrame, it->first,
+                        record.mInstance.mModel, record.mInstance.mX, record.mInstance.mY);
+            }
+            it = sModelFades.erase(it);
+            continue;
+        }
+        Instance ghost = record.mInstance;
+        ghost.mFadeKey = nullptr;
+        ghost.mSource = nullptr;
+        ghost.mGhost = true;
+        const float a = record.mAlpha;
+        ghost.mSmoothFade = a * a * (3.0f - 2.0f * a);
+        sInstances.push_back(ghost);
+        ++it;
+    }
+}
+
+void ResetModelFades()
+{
+    sModelFades.clear();
+}
+
 void SetLastShadowOnly(bool on)
 {
     if (sInstances.empty())
@@ -1810,6 +1950,7 @@ unsigned int ShadowCasterHash(float x, float y, float z, float reach)
         mix(instance.mOutfit);
         mix(instance.mProne ? 1u : 0u);
         mixf(instance.mFall);
+        mixf(instance.mSmoothFade);
         mix(static_cast<unsigned int>(instance.mProneDir));
         mix(static_cast<unsigned int>(instance.mPronePose));
         mixf(instance.mWalkPhase);
@@ -7889,7 +8030,7 @@ void Draw(const GLFuncs& gl)
             nearFade = nearFade < 0.0f ? 0.0f : (nearFade > 1.0f ? 1.0f : nearFade);
             nearFade = nearFade * nearFade * (3.0f - 2.0f * nearFade);
         }
-        ModelUniform1f(gl, uFade, nearFade * instance.mFade);
+        ModelUniform1f(gl, uFade, nearFade * instance.mFade * instance.mSmoothFade);
         if (colorPass && sFadeDbg)
         {
             static float sMin = 1e9f, sMax;
@@ -8994,6 +9135,7 @@ void ResetLevel()
     sSpriteUploaded.clear();
     ClearCarShadows();
     ClearPedShadows();
+    ResetModelFades();
 }
 
 void Shutdown()
@@ -9002,6 +9144,7 @@ void Shutdown()
     sCarShadowCommitted.clear();
     sPedShadowCaptured.clear();
     sPedShadowCommitted.clear();
+    ResetModelFades();
     sReady = false;
 }
 } // namespace PortModels3DDraw

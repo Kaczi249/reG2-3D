@@ -1222,3 +1222,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   the half-cell triangle `draw_lid` draws for them (`underTri`), partial shapes their rectangle; undersides wil
   3780 → 57 696 triangles (world 271 543 → 325 459), ste 6434 → 47 787 (315 156 → 356 509), bil 8752 → 53 512
   (338 172 → 382 932); audit tool replays the new rule (34 376 / 32 280 / 30 041 quads).
+- 556: car and body models dissolve in on load and out when the game drops them — `Instance::mFadeKey` (the game
+  `Sprite*`), `mSmoothFade`, `SetLastFadeKey`/`UpdateModelFades` (`models3d_draw.cpp`), ghost instances in the model
+  list, `uFade` × `mSmoothFade`, `REG2_3D_MODELFADE` default 0.35 s, `REG2_3D_MODELFADEBG`; player body excluded,
+  top-down 3D/swoop reset the tracked fades.

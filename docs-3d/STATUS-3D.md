@@ -19206,3 +19206,37 @@ own tile and add it inverted, whatever the height of the ceiling, with the bake 
 - **Audit** (`tools/audit/audit_undersides.py`) replays the new rule: bil 34 376 (33 036 full-cell + 311 partial +
   1029 diagonal), wil 32 280 (31 237 + 500 + 543), ste 30 041 (29 326 + 269 + 446) quads; the gap to the bake's
   triangle count is `lidIsObject` (pixel-based) and `CoveredBox`, which the tool cannot evaluate.
+
+## Turn 556 — smooth spawn/despawn fade for car and body models
+
+Report: for car and ped models, fade smoothly in and out instead of popping when the game loads them or drops them
+from memory.
+
+- **What was wrong.** The model pass had a near fade (the boom inside the player body) and the view-transition fade
+  (`Instance::mFade`), but no lifetime fade: a car or a body appeared at full opacity the first frame the game handed
+  its sprite to `HideSprite` and vanished the first frame the game did not draw it (sprite removed from its grid view
+  box / the game dropped it from memory). The models popped in and out of the street.
+- **The fix (`Source/3D/models3d_draw.hpp`, `Source/3D/models3d_draw.cpp`, `Source/3D/frame3d.cpp`).**
+  - `Instance` gained `mFadeKey` (the game `Sprite*` the model stands for), `mSmoothFade` (0 invisible .. 1 solid) and
+    `mGhost`. `SetLastFadeKey(p)` is called right after the car `AddCar` and the non-player ped `AddPed`/`AddPedLying`
+    calls in `HideSprite`. The player's own body is left untagged so a player warp/teleport never fades him.
+  - Persistent `sModelFades` records (`Sprite* -> {last Instance, alpha, last frame}`) drive `UpdateModelFades(dt)`,
+    called once a frame in `PresentTpp` after `AddMapTreeModels`/`AddCraneArt`/`AddStaticObjectModels` and only while
+    the 3D view draws its own models (`!sTopDown3D && ViewTransitionModelBlend() >= 0.999`; elsewhere
+    `ResetModelFades()`). A newly seen key ramps up over `REG2_3D_MODELFADE` seconds (default 0.35, smoothstep);
+    a key absent from the frame's instances ramps its alpha down and its last `Instance` is pushed as a ghost (source
+    cleared, `mGhost = true`) so the car/body fades out at its last pose. A returning key keeps its alpha when the
+    model and position match, and restarts from 0 when a freed sprite address was reused for another model/place.
+  - `uFade` is multiplied by `mSmoothFade` in the model pass (`nearFade * mFade * mSmoothFade`), so the ordinary
+    blend path draws the alpha and the depth passes' stipple uses it for a fading shadow; `ShadowCasterHash` mixes
+    `mSmoothFade` so the near and lamp shadow maps redraw through a fade. `ResetLevel`, `Shutdown` and the 2D early
+    returns in `PresentTpp` call `ResetModelFades` so no record or ghost survives a level or view change.
+  - Debug: `REG2_3D_MODELFADEBG=1` logs `[modelfade] f<frame> in/out <Sprite*> model N at x y`.
+- **Measured** (hidden Linux run, isolated `GTA2_DIR=/tmp/reg2fade` on the per-user `bil.gmp`, API 4623):
+  - `REG2_3D_MODELFADEBG=1` at startup: 110 fade events in the first ~35 s, stable one-to-one `Sprite*` keys
+    (`f11 in 0x...9de8 model 91 at 39.47 98.53` … `f4707 out 0x...9e38 model 30 at 39.07 96.34`); cars (models
+    4/12/14/18/20/28/30/35/46/59/63) and peds both fade in on load and out when the sprite grid drops them.
+  - With `REG2_3D_MODELFADE=3` (slow A/B), after teleporting to the Azeri Heights street (81.5, 48): screenshots
+    0.3 s after the swap show peds absent, at 2.1 s several are half transparent, at 3.5 s they are solid; a car
+    ghost is visible fading at its old spot. With the default 0.35 s hide, `state` at spawn reports 144 fps and
+    the log has no errors.
