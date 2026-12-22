@@ -538,6 +538,124 @@ class SpriteParts:
         return {"present": True, "x": round((peak_col - centre) / half, 3),
                 "w": round(float(len(run)) / span, 3)}
 
+    def _split_post_curve(self, rows, x0, x1):
+        """The pillar of a split windscreen read row by row along the glass band itself.
+
+        Long-bodied classic cars draw the windscreen as two panes around a narrow centre post (the Dementia
+        Limousine, Pickup, Truck Cab SX, Karma Bus). Their glass is too dark for the classifier to measure the band,
+        so the rows come from the game's car table (`synthetic`) and `_split_post`'s band average cannot be trusted
+        there. This reading walks the band's rows instead: in each row it finds the glass on both sides of the centre
+        line and measures the gap between them. A post is a narrow gap (at most 14 % of the body's width) that keeps
+        its columns from row to row over at least three fifths of the rows with glass on both sides, and is either
+        free of glass (a body/chrome pillar) or at least 0.07 brighter than the glass beside it. The glass has to
+        cover the flanks (18 % of the flank's body pixels) so a chrome bonnet strip with paint either side is not
+        read as a screen, and the gap may not run on into the bonnet and roof as the same painted stripe (see
+        `_stripe_runs_on`)."""
+        out = {"present": False, "x": 0.0, "w": 0.0}
+        if not rows or self.glass_mask is None or self.glass_mask.size == 0:
+            return out
+        r0, r1 = int(rows[0]), int(rows[1])
+        if r1 < r0 or r1 >= self.height:
+            return out
+        body = self.mask & ~self.tyre_mask
+        glass = self.glass_mask
+        lum = luminance(self.rgb)
+        centre = (x0 + x1) * 0.5
+        half = max(1.0, (x1 - x0) * 0.5)
+        span = max(1.0, float(x1 - x0))
+        cmid = int(round(centre))
+        cols = np.arange(self.width)[None, :]
+        flank = (np.abs(cols - centre) > half * 0.15) & (np.abs(cols - centre) <= half * 0.50)
+        flank_body = body[r0:r1 + 1] & flank
+        if float((glass[r0:r1 + 1] & flank_body).sum()) / max(1.0, float(flank_body.sum())) < 0.18:
+            return out
+        max_gap = max(4, int(round(span * 0.14)))
+        xa, xb = max(0, int(centre - half * 0.62)), min(self.width - 1, int(centre + half * 0.62))
+        rows_found = []
+        for y in range(r0, r1 + 1):
+            if not body[y, cmid]:
+                continue
+            left = [c for c in range(cmid - 1, xa - 1, -1) if body[y, c] and glass[y, c]]
+            right = [c for c in range(cmid + 1, xb + 1) if body[y, c] and glass[y, c]]
+            if not left or not right:
+                continue
+            gl, gr = left[0], right[0]
+            gapw = gr - gl - 1
+            if gapw < 1 or gapw > max_gap or gl - 1 < xa or gr + 1 > xb:
+                continue
+            seg = [c for c in range(gl + 1, gr) if body[y, c]]
+            if not seg:
+                continue
+            hole = sum(1 for c in seg if not glass[y, c]) / float(len(seg))
+            sides = [lum[y, c] for c in range(max(xa, gl - 3), gl + 1) if body[y, c]]
+            sides += [lum[y, c] for c in range(gr, min(xb, gr + 3) + 1) if body[y, c]]
+            ridge = float(max(lum[y, c] for c in seg) - np.mean(sides)) if sides else -1.0
+            rows_found.append((y, hole >= 0.5 or ridge >= 0.07, gapw, gl, gr))
+        if len(rows_found) < 2:
+            return out
+        runs, cur = [], []
+        for row in rows_found:
+            if row[1]:
+                cur.append(row)
+            else:
+                if cur:
+                    runs.append(cur)
+                cur = []
+        if cur:
+            runs.append(cur)
+        best = None
+        for run in runs:
+            if len(run) < 2:
+                continue
+            widths = [row[2] for row in run]
+            if max(widths) - min(widths) > max(2, int(round(0.35 * max(widths)))):
+                continue
+            centres = [0.5 * (row[3] + row[4]) for row in run]
+            if max(centres) - min(centres) > 2.0:
+                continue
+            if best is None or len(run) > len(best):
+                best = run
+        if best is None or len(best) < max(2, int(np.ceil(0.6 * len(rows_found)))):
+            return out
+        if self._stripe_runs_on(best, r0, r1, body):
+            return out
+        gap_centre = float(np.mean([0.5 * (row[3] + row[4]) for row in best]))
+        width = float(np.mean([row[2] for row in best])) / span
+        return {"present": True, "x": round((gap_centre - centre) / half, 3), "w": round(width, 3)}
+
+    def _stripe_runs_on(self, run, r0, r1, body):
+        """True when the centre gap is a painted stripe that runs on past the windscreen into bonnet and roof: the
+        same colour as the gap fills the gap's columns in rows above the band and in rows below it, and stands out
+        from the body either side there (the Rumbler's white stripes, the Cop Car's livery)."""
+        sig = [self.rgb[row[0], c] for row in run for c in range(row[3] + 1, row[4]) if body[row[0], c]]
+        if not sig:
+            return False
+        sig = np.mean(sig, axis=0)
+        c0 = int(np.floor(min(row[3] for row in run))) + 1
+        c1 = int(np.ceil(max(row[4] for row in run)))
+        signs = []
+        for direction in (-1, 1):
+            hit = total = 0
+            for step in range(2, 9):
+                y = (r0 - step) if direction < 0 else (r1 + step)
+                if not 0 <= y < self.height:
+                    continue
+                total += 1
+                for c in range(c0, c1):
+                    if not (0 <= c < self.width and body[y, c]):
+                        continue
+                    sides = [self.rgb[y, cc] for cc in (c - 3, c + 3)
+                             if 0 <= cc < self.width and body[y, cc]]
+                    if not sides:
+                        continue
+                    diff = float(np.linalg.norm(self.rgb[y, c] - sig))
+                    against = float(np.mean([np.linalg.norm(self.rgb[y, c] - side) for side in sides]))
+                    if diff < 0.30 and against > 0.08:
+                        hit += 1
+                        break
+            signs.append(hit / max(1, total))
+        return signs[0] >= 0.6 and signs[1] >= 0.6
+
     def _windscreen_split(self, rows, x0, x1):
         """Two panes with a pillar between them (see _split_post)."""
         return bool(self._split_post(rows, x0, x1).get("present"))
@@ -920,8 +1038,15 @@ class SpriteParts:
         # A band the art did not draw (the game's car table placed it — `synthetic`) is no evidence of a pillar: the
         # rows are wherever the table says a screen is, on a van's, a bus's or a truck's flat roof, and the "brighter
         # centre" reading then split the roof (turn 544: 22 of the 36 split screens were synthetic bands).
-        self.cabin["windscreen_post"] = (self._split_post(ws, x0, x1) if ws and "windscreen" not in synth
-                                        else {"present": False, "x": 0.0, "w": 0.0})
+        # A band the art drew is measured by `_split_post`; a table-placed band cannot vouch for a pillar with
+        # the band average, but a row-by-row gap in real glass can (the Dementia Limousine, Pickup, Truck Cab SX,
+        # Karma Bus: their dark panes made the classifier fall back to the table rows).
+        if ws and "windscreen" not in synth:
+            self.cabin["windscreen_post"] = self._split_post(ws, x0, x1)
+        elif ws:
+            self.cabin["windscreen_post"] = self._split_post_curve(ws, x0, x1)
+        else:
+            self.cabin["windscreen_post"] = {"present": False, "x": 0.0, "w": 0.0}
         self.cabin["windscreen_split"] = bool(self.cabin["windscreen_post"].get("present"))
         self.cabin["rear_post"] = (self._rear_split(rw, x0, x1) if rw and "rear_window" not in synth
                                    else {"present": False, "x": 0.0, "w": 0.0})

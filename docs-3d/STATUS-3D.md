@@ -19882,3 +19882,40 @@ taken on in one pass:
   Explosions checked in a hidden GL run with `REG2_3D_TESTBLAST=0:wreck` at 50.5,107: the captured sequence shows
   the bright yellow-white fireball, the orange boiling phase with debris and embers, and the deep red smoke-fading
   tail at the end (contact-sheet of frames 33/35/37/39/41/43).
+
+## Turn 575 — split windscreens read row by row along the band (V-butt posts the band average missed)
+
+The user's Gemini note about the sprite analyser asked for a curve-following split-screen detector instead of the
+rectangular band average. What was measured on the real atlases and what changed:
+
+- **Why the existing detector missed real split screens.** Four cars whose art clearly draws two panes around a
+  centre post (28 Dementia Limousine, 41 Pickup, 64 Truck Cab SX, 86 Karma Bus) had `cabin["synthetic"]` on the
+  windscreen: their panes are dark enough that `glass_like` never gave the classifier a measurable band, so the game
+  table's rows were used and `_find_glass` refused to call a pillar on a table band (the turn-553 guard against the
+  22 synthetic false splits). Verified on 14× zoomed crops of the sprites: 28's post is a bright silver strip (1 px),
+  41's a 4–5 px body-colour gap between slate panes, 64's a wide cab pillar between two dark panes, 86's an orange
+  pillar splitting the bus windscreen.
+- **`spritescan.SpriteParts._split_post_curve(rows, x0, x1)`** (new, `tools/cars/spritescan.py`): walks the band
+  row by row, finds the nearest glass pixel on each side of the centre line and measures the gap. The band is only
+  read when the flank glass covers ≥ 18 % of the flank body pixels (0.15–0.50 half width), a gap must be 1 px …
+  max(4, 14 % of body width), either free of glass (hole ≥ 0.5) or at least 0.07 brighter than the glass beside it
+  (the Gemini top-hat 0.07), and a run of such rows must cover ≥ 3/5 of the rows with glass on both sides, keep
+  its columns (gap centre drift ≤ 2 px) and its width (variation ≤ max(2 px, 35 %)). `_stripe_runs_on` is the veto:
+  a gap whose colour fills the same columns above the band (bonnet) and below it (roof) and stands out from the body
+  there is a painted stripe (the Rumbler's, the Cop Car's), not a post.
+- **`_find_glass`**: a measured band still uses `_split_post`; a synthetic windscreen band now uses
+  `_split_post_curve` instead of returning "no pillar". Rear windows are unchanged (`_rear_split` still measures the
+  V windows of 0, 35, 42, 62; running the curve detector on the rear windows was tried and rejected — it read the
+  armour louvres of the Pacifier 3 and the chrome spine of the Schmidt 36 as split rear windows).
+- **Builder**: the three-box `split_pillar_half(glass, "windscreen_post", lo, hi, frac)` lower clamp is 8 mm (was
+  6 mm) so the one-pixel Dementia Limousine post (2.2 % of body width) still leaves a gap `carcheck` reads
+  (`POST_GAP_MIN` 8 mm); all other split cars already clamped to 6–16 mm above the floor.
+
+Regenerated `car_spec_028/041/064/086.json` with `cars.py --dump-spec` from the game's atlases — only their `glass`
+changed (`windscreen_split` False → True and `windscreen_post` measured: 28 x 0.017 w 0.022, 41 x 0.007 w 0.067,
+64 x 0.0 w 0.129, 86 x 0.0 w 0.123); the other 79 specs are byte-identical. All 83 models rebuilt:
+- carcheck `--all`: 83 cars, 0 flagged (the first build flagged 28 "split post missing" until the clamp change);
+- `audit_car_models.py`: 0/83 overhangs, 0 crossings, 0 duplicate triangle sets, slivers 22 695 (was 22 689, the
+  four new two-pane screens add 6);
+- fleet 477 582 triangles (was 477 534, +48 for four split screens); `test_build_car.py` all checks pass;
+- modelsheet of the four cars shows two clean panes either side of the pillar.

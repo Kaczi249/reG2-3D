@@ -1305,3 +1305,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   five-tap premultiplied cross covering the half-res reflection texels; explosion fireball quads follow the game's
   frame sequence (white-hot → orange → deep red/fading, turning with time) and the 37..40 flash opens/thins; checked
   on GL and Vulkan (no validation errors).
+- 575: split windscreens on synthetic band rows — `spritescan.SpriteParts._split_post_curve` + `_stripe_runs_on`
+  detect the two-pane posts the classifier missed (Dementia Limousine 28, Pickup 41, Truck Cab SX 64, Karma Bus 86);
+  three-box split pillar clamp lo 6 → 8 mm; specs 28/41/64/86 regenerated and all 83 models rebuilt: carcheck 83/0
+  flagged, 0 overhangs, 0 crossings, 0 doubles, slivers 22 695 (was 22 689), fleet 477 582 triangles (was 477 534).

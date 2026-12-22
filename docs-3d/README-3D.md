@@ -5604,6 +5604,20 @@ art draws one) with a bullnose bonnet, welded open fenders over both axles reach
 running boards between them, a vertical chrome/trim grille stacked in front of the nose cap, fender-mounted round
 lamps, no fins/spear/rocker/arch lips/side markers/wheel-well drum. The wheel seat stays under the fender wall (`BODY.liner_flank` for the hull side). Measured ornaments clamp to the hull's deck width and follow its crowned lid on the hull stations; fastback trunk ornaments are skipped. `cars.py` writes `"hood_shape"` (`spritescan.SpriteParts.hood_catwalk()`); the part-map `HOOD`/`TRUNK` zones only cover `absx <= 0.58`.
 
+### Car models: split windscreens read row by row (turn 575)
+
+`spritescan.SpriteParts._split_post_curve(rows, x0, x1)` measures a split windscreen on a band the game's car table
+placed (`cabin["synthetic"]`, which the classifier could not measure because the panes are dark): in every row of the
+band it finds the glass on both sides of the centre line and measures the gap between them. A pillar is a gap of at
+most 14 % of the body width that keeps its columns over at least 3/5 of the rows that have glass on both sides,
+either free of glass or at least 0.07 brighter than the glass beside it, with the flank glass covering at least 18 %
+of the flank's body pixels (so a chrome bonnet strip with paint either side is not a screen). `_stripe_runs_on`
+rejects a gap that is a painted stripe continuing past the band into bonnet and roof as the same colour (the
+Rumbler’s/Cop Car’s livery). Bands the art drew still use `_split_post`. Result: windscreen splits on 28 Dementia
+Limousine, 41 Pickup, 64 Truck Cab SX and 86 Karma Bus added to the 4 measured ones (0, 29, 35, 82); the
+`SPLIT_SCREENS` overrides (12, 19, 42, 50, 69 …) still stand. The three-box split pillar now clamps to 8–16 mm
+(was 6–16) so the one-pixel Dementia Limousine post leaves a gap `carcheck` reads (`POST_GAP_MIN` 8 mm).
+
 ### Car models: lighter wheels (turn 573)
 
 Every road wheel now has ten sides (`WHEEL_SIDES = 10`; the lorries, buses and pickups in `HEAVY_WHEEL_KINDS` keep

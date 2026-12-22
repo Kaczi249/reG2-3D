@@ -5425,7 +5425,9 @@ def build_threebox():
     # The split screens (the sprites that draw two panes with a pillar between them): the panes are laid either
     # side of the gap, no bar on the glass (turn 527). The teardrop cockpit has no split; the bubble keeps its
     # windscreen's only.
-    ws_split = split_pillar_half(glass, "windscreen_post", 0.006, 0.016, 0.015) \
+    # The lower bound is 8 mm (was 6): a one-pixel post (the Dementia Limousine's, 2.2 % of the body) still has to
+    # leave a gap the screen views and carcheck read as a split (POST_GAP_MIN 0.008).
+    ws_split = split_pillar_half(glass, "windscreen_post", 0.008, 0.016, 0.015) \
         if glass.get("windscreen_split") and not teardrop else 0.0
     rw_split = split_pillar_half(glass, "rear_post", 0.004, 0.016, 0.015) \
         if glass.get("rear_window_split") and not (teardrop or bubble) else 0.0
