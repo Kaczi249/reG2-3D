@@ -1239,3 +1239,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `SpriteFrame` 3.w) and are depth-tested against the world with no depth writes (hides cards under bridge
   decks/walkways/wall faces; Vulkan pipeline 1); Medicar roof lacquered again (`PLAN_ROOF_STYLES` empty, all its
   top faces take the flat `roof` region); model optimisation (item 3) left open with the fleet triangle map.
+- 560: Windows build repaired — `hud_sa.cpp` `RecolourPaletteId` cast `u32*` → `DWORD*` (llvm-mingw compile error
+  since t532, so no Windows release could be built after it); `build-release.sh windows` clean, release-windows exe
+  rebuilt; the "smoothed sprites" were the pre-t540 cards (4× Lanczos `SpriteTexture` instead of `SpriteTextureCrisp`)
+  in the 12:16 exe — the font smoothing only shapes glyph textures (`TexData::mFont`), verified in a top-down run.

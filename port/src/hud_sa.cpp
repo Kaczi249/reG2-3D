@@ -360,7 +360,7 @@ s32 RecolourPaletteId(s16 sprite, bool green)
         sPalette[i * 64] = RecolouredColour(green, colour);
     }
     sPaletteId[slot] = kRecolourPaletteBase + slot;
-    if (!pgbh_RegisterPalette(sPaletteId[slot], sPalette))
+    if (!pgbh_RegisterPalette(sPaletteId[slot], reinterpret_cast<DWORD*>(sPalette)))
     {
         return -1;
     }

@@ -19389,3 +19389,33 @@ lacquer instead of a texture. This turn did 1, 2 and 4.
   canopy/door glass panes (`add_screen_glass_panel` 17 fixed rows + every loft station; 1 248 triangles a pane on
   the Schmidt), the measured contour parts (`contour_rows` keeps every sprite row; `simplify_profile` not applied)
   and the tub loft's section point count.
+
+## Turn 560 — the Windows build repaired (hud_sa.cpp); the blurry sprites were the pre-turn-540 top-down cards
+
+The user reported that smoothing the fonts had also smoothed every sprite ("rozmyte wszystkie sprite"). What the
+code actually says, and what was actually broken:
+
+- **The font smoothing touches glyph textures only.** `port/src/font_face.cpp` / `tools/fonts/sty_to_ttf.py`
+  (`--corners` 0.9, `--simplify` 1.1) only shape the TrueType faces the glyphs are rasterised from, and the renderer's
+  high-resolution path is gated on `TexData::mFont`: `RenderVerts` asks for `wantHd` only when `pTexData->mFont`
+  (`port/renderer/gbh_api.cpp`), `Resolve` runs the glyph build only inside `if (pData->mFont …)`, and `fontHd`
+  (`mFontScale[texVariant] > 1000`) is what forces `RS_FILTER_LINEAR` / the tight UV layout on one draw. An unmarked
+  texture never reaches any of it. Nothing in the font work changes a sampler, a filter option or a sprite upload.
+- **The blurry sprites were the top-down 3D view's cards in a build older than turn 540.** The top-down 3D view
+  (`sTopDown3D`, default since turn 486) drew every car/ped/tree card with `SpriteTexture()` — the 4× Lanczos-upscaled,
+  mipmapped, linearly filtered copy the 3D surfaces sample. Turn 540 added `SpriteTextureCrisp()` (the sprite's own
+  texels, `GL_NEAREST`, no mips) and the card pass picks it when `sTopDownSprites` (`models3d_draw.cpp` `Draw`), and
+  turn 559 gave those cards the classic 2D colours. The Windows exe the user ran was `build Dec 22 2026 12:16:05`
+  (the `release/release-windows/reG2-3d.log` of 17:15 says so) — before both turns.
+- **Why it stayed old: the Windows build was broken since turn 532.** `port/src/hud_sa.cpp` `RecolourPaletteId`
+  passed `u32 sPalette[256 * 64]` straight to `pgbh_RegisterPalette`, whose parameter is `DWORD *` — on llvm-mingw
+  `DWORD` is `unsigned long`, a different type from `u32`, so `tools/build-release.sh windows` stopped at
+  `hud_sa.cpp:363: error: cannot initialize a parameter of type 'DWORD *' … with an lvalue of type 'u32[16384]'`.
+  Linux never saw it (its `DWORD` is the same type). Fixed with `reinterpret_cast<DWORD*>(sPalette)`, the cast
+  `Source/TextureCache.cpp` already uses.
+- **Measured.** `sh tools/build-release.sh windows` → clean, `release/release-windows/reG23D.exe` rebuilt 17:34
+  (15 661 568 bytes), its `assets/atlases` already the six `.rgba` (t550's cleanup) and `assets/fonts` the 27 faces;
+  `sh tools/build3d.sh` → clean (Linux, the cast compiles there too); hidden GL run of the new Linux binary, top-down
+  view at 113.5 124.7: the ped cards are hard blocks (no smoothing on any card), the HUD on the faces. The next
+  Windows exe the user runs is therefore turn 559, sprites crisp and in their 2D colours; the FONTS option still
+  switches the text between the faces (NEW) and the game's pixels (ORIGINAL).
