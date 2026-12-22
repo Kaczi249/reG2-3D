@@ -15,8 +15,9 @@ Layout of the sheet (128x64):
     car_bumper  the whole sheet: a moulded rubber bumper bar, u across the bar, v from its underside (0) to its top (1)
 
 Beside it the script writes the pedestrians' four tiling tiles (`ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`,
-`ped_leather.rgba`, 64x64 each, sampled with GL_REPEAT): they carry the skin pores, the cloth weave, the hair
-strands and the leather grain the model shader used to calculate procedurally.
+`ped_leather.rgba`, 256x256 each, sampled with GL_REPEAT): they carry the skin pores, the cloth weave, the hair
+strands and the leather grain the model shader used to calculate procedurally. One tile covers 1/UV_DENSITY of the
+model's metres - 6.25 cm of the body, about 26 cm of a 1.75 m pedestrian - so a texel is a millimetre of the body.
 """
 
 import os
@@ -88,7 +89,7 @@ def write_rgba(path, pixels, width, height):
 # (models.frag.glsl, uCloth); turn 426 moved the patterns here - four small tiling tiles the renderer loads and binds
 # per material slot (models3d_draw.cpp: PedDetail), sampled with the uv the ped model carries (build_ped.py). The
 # tiles store a multiplier around 1: what is drawn on the body is the palette colour times this texel.
-PED_TILE = 64
+PED_TILE = 256
 PED_TILES = ("skin", "cloth", "hair", "leather")
 
 
@@ -120,32 +121,54 @@ def vnoise(x, y, period, seed):
 
 
 def ped_pixel(kind, u, v, size):
-    """One texel of a ped tile: a grey multiplier (the renderer multiplies the palette colour by it)."""
+    """One texel of a ped tile: a grey multiplier (the renderer multiplies the palette colour by it).
+
+    One tile covers 1/UV_DENSITY of the model's metres - 6.25 cm of the body, about 26 cm of a 1.75 m pedestrian - so at
+    the tile's 256 texels a texel is a millimetre of the real body. The patterns are meant for that size: the old
+    64-texel tiles had a thread four millimetres wide and stayed inside 0.90..1.0, which is why the clothes read as flat
+    colour (turn 544)."""
     if kind == "skin":
-        # Pores: a fine speckle two texels wide, over a slow mottling of the skin's own tone. Shallow - a face that
-        # goes 20 % darker in blotches reads as dirt (turn 423), so the whole tile stays inside 0.94..1.0.
-        pore = vnoise(u, v, 2, 11)
-        mottle = vnoise(u, v, 16, 12)
-        value = 0.955 + 0.030 * pore + 0.025 * (mottle - 0.5)
+        # Pores: a fine speckle of blobs two texels across over slower creases and the mottling of the skin's own
+        # tone. Still shallow - a face that goes 20 % darker in blotches reads as dirt (turn 423).
+        pore = vnoise(u, v, 4, 11)
+        crease = vnoise(u, v, 16, 13)
+        mottle = vnoise(u, v, 64, 12)
+        value = 0.945 + 0.040 * pore + 0.018 * (crease - 0.5) + 0.030 * (mottle - 0.5)
     elif kind == "cloth":
-        # A plain weave: warp and weft threads eight texels apart (at the model's density, one thread every 8 mm),
-        # the crossing where the two threads go over each other darker in the groove, and a slightly uneven dye.
-        warp = 0.5 + 0.5 * math.cos(6.2831853 * u / 8.0)
-        weft = 0.5 + 0.5 * math.cos(6.2831853 * v / 8.0)
-        weave = 0.5 + 0.5 * math.sin(6.2831853 * u / 8.0) * math.sin(6.2831853 * v / 8.0)
-        cell = hash01(int(u / 4), int(v / 4), 21)
-        dye = vnoise(u, v, 16, 22)
-        value = 0.895 + 0.075 * weave + 0.020 * (0.5 * warp + 0.5 * weft) + 0.020 * (cell - 0.5) + 0.030 * (dye - 0.5)
+        # A plain weave: warp and weft yarn four texels apart (about 4 mm of the body), the yarn that is on top at
+        # the crossing catching the light along its crown and the one below lost in the gap between them, so the
+        # surface reads as woven cloth from the first metre away. Then the yarn's own unevenness (a slub every few
+        # millimetres), the dye, and the soft folds a garment has.
+        iu, iv = u // 4, v // 4
+        crest_u = math.sin(math.pi * ((u % 4) + 0.5) / 4.0)
+        crest_v = math.sin(math.pi * ((v % 4) + 0.5) / 4.0)
+        warp_up = ((iu + iv) & 1) == 0
+        top = crest_u if warp_up else crest_v
+        fibre = hash01(iu, v // 8, 23) if warp_up else hash01(u // 8, iv, 24)
+        dye = vnoise(u, v, 32, 22)
+        fold = vnoise(u, v, 64, 25)
+        value = 0.700 + 0.195 * top + 0.045 * fibre + 0.040 * dye + 0.060 * fold
     elif kind == "hair":
-        # Strands running down the head: fine streaks across u with a slow wave along v, and broader clumps between.
-        strand = 0.5 + 0.5 * math.sin(6.2831853 * u / 4.0 + 1.4 * math.sin(6.2831853 * v / 32.0))
-        clump = 0.5 + 0.5 * math.sin(6.2831853 * u / 16.0 + 2.1 + 0.7 * math.sin(6.2831853 * v / 16.0))
-        value = 0.865 + 0.075 * strand + 0.045 * clump + 0.020 * (vnoise(u, v, 8, 31) - 0.5)
+        # Strands down the head: a fine streak every four texels with a slow wave along its length, bundled into
+        # clumps 32 texels across whose gaps stay dark, the odd brighter hair on top.
+        wave = 1.6 * math.sin(6.2831853 * v / 64.0)
+        strand = 0.5 + 0.5 * math.cos(6.2831853 * (u + wave) / 4.0)
+        wide = 0.5 + 0.5 * math.cos(6.2831853 * (u + 1.7 * wave) / 8.0 + 2.1)
+        clump = 0.5 + 0.5 * math.cos(6.2831853 * (u + 0.6 * wave) / 32.0 + 0.7)
+        fibre = hash01(u, v // 8, 33)
+        value = 0.660 + 0.130 * strand ** 1.3 + 0.090 * wide + 0.085 * clump + 0.060 * fibre
     else:
-        # Leather and rubber (the vest, the gear, the soles): a fine pebbled grain over a slow worn mottling.
-        grain = vnoise(u, v, 3, 41)
-        mottle = vnoise(u, v, 20, 42)
-        value = 0.945 + 0.045 * grain + 0.030 * (mottle - 0.5)
+        # Leather and rubber (the vest, the gear, the soles): pebbles four texels across with dark creases between
+        # them, a fine scuff and the slow wear of a surface that is touched every day.
+        iu, iv = u // 4, v // 4
+        fu = ((u % 4) + 0.5) / 4.0 - 0.5
+        fv = ((v % 4) + 0.5) / 4.0 - 0.5
+        ox = hash01(iu, iv, 41) - 0.5
+        oy = hash01(iu, iv, 42) - 0.5
+        pebble = max(0.0, 1.0 - math.hypot(fu - 0.7 * ox, fv - 0.7 * oy) / 0.72)
+        scuff = vnoise(u, v, 8, 44)
+        mottle = vnoise(u, v, 64, 43)
+        value = 0.760 + 0.150 * pebble + 0.055 * scuff + 0.055 * mottle
     value = 0.0 if value < 0.0 else (1.0 if value > 1.0 else value)
     c = int(value * 255.0 + 0.5)
     return c, c, c, 255
@@ -185,7 +208,7 @@ def main():
         path = ped_texture_path(args.out, kind)
         write_rgba(path, tile, PED_TILE, PED_TILE)
         if args.preview:
-            write_preview(args.preview.replace(".png", "_ped_%s.png" % kind), tile, PED_TILE, PED_TILE)
+            write_preview(args.preview.replace(".png", "_ped_%s.png" % kind), tile, PED_TILE, PED_TILE, scale=2)
         print("wrote %s (%dx%d)" % (path, PED_TILE, PED_TILE))
 
 

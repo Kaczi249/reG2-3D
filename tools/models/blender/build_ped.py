@@ -931,6 +931,10 @@ for sx in (1.0, -1.0):
 # Nine cuts, one material each (ped_hair_0..8): the renderer draws only the one an instance wears, so a street is
 # not nine identical heads. The colour comes from the pedestrian's own sprite palette (PedSlot reads "ped_hair" in
 # the name), so the style is geometry and the shade stays the art's.
+# Turn 543: the cuts are detailed — combed ridges on every cap (`comb`), a ragged hairline (`rip`), sideburns, a real
+# peaked cap (a curved visor, not a box), a lumpy afro of overlapping lobes, a ponytail tie and a tapering tail of
+# three locks, a mohawk of separate spikes, a ribbed knitted watch cap with a turned cuff and a top knob, and a
+# shaggy mop whose fringe hangs in separate locks over the brow and the temples.
 def hair_ring(y, k, out=0.0005):
     """A hood ring at height y above the head joint: the skull's section there, k times over and `out` metres more.
     The widest of the three faces, so a hood clears the square jaw as well as the narrow one."""
@@ -960,12 +964,36 @@ def hairline(front, temple, side, nape, front_a=0.55, temple_a=1.00, side_a=1.50
     return edge
 
 
-def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=24, rows=6, bone="Head"):
+def skull_pt(a, y, k=1.0, out=0.0, z_off=0.0):
+    """The point on the (widest) skull at angle a and height y above the head joint, k times over and `out` metres
+    off the skin; angle 0 is the front of the face and pi the back of the head."""
+    hx, hz, zc = skull_at_widest(y)
+    return Vector((math.sin(a) * (hx * k + out), h0 + y, zc + z_off - math.cos(a) * (hz * k + out)))
+
+
+def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=24, rows=6, bone="Head",
+             comb=0.0, comb_n=12, comb_phase=0.0, rip=0.0, rip_n=9):
     """A cap of hair over the skull: its lower edge follows the hairline curve `edge(a)` and the rows climb the
     skull's own sections (the widest of the three faces, so the cap clears a square jaw) to a ring near the crown,
     closed with a fan. A row stands `k` times the section plus `out` metres off the skull, growing to `k_top`
     towards the crown for volume. Building in angle rows rather than height rings is what keeps the hairline
-    smooth: every column around the head has its own bottom height."""
+    smooth: every column around the head has its own bottom height.
+
+    `comb` cuts `comb_n` combed ridges round the head (a fraction of the radius: 0.04 is a combed head, 0 smooth):
+    the ridges follow the strands from the hairline to the crown against a fine secondary wave. `rip` roughens
+    the hairline itself by `rip` metres (`rip_n` steps, a fixed uneven pattern), so the bottom edge reads as a cut
+    of hair instead of an arc."""
+    def ridge(a):
+        if comb <= 0.0:
+            return 1.0
+        r = 0.72 * math.cos(comb_n * a + comb_phase) + 0.28 * math.cos((2 * comb_n + 1) * a + 1.3 + comb_phase)
+        return 1.0 + comb * r
+
+    def ripple(a):
+        if rip <= 0.0:
+            return 0.0
+        return 0.62 * math.sin(rip_n * a + 0.4) + 0.38 * math.sin((2 * rip_n + 1) * a + 1.9)
+
     ring_vs, ring_pts = [], []
     for r in range(rows):
         t = r / (rows - 1.0)
@@ -973,9 +1001,10 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
         pts = []
         for sidx in range(sides):
             a = 2.0 * math.pi * sidx / sides
-            y = edge(a) + (top - edge(a)) * t
+            y = edge(a) + rip * (1.0 - t) * ripple(a) + (top - edge(a)) * t
             hx, hz, zc = skull_at_widest(y)
-            pts.append(Vector((math.sin(a) * (hx * kk + out), h0 + y, zc - math.cos(a) * (hz * kk + out))))
+            rr = kk * ridge(a)
+            pts.append(Vector((math.sin(a) * (hx * rr + out), h0 + y, zc - math.cos(a) * (hz * rr + out))))
         ring_pts.append(pts)
         ring_vs.append([vert(gp, bone) for gp in pts])
     for r in range(rows - 1):
@@ -994,75 +1023,196 @@ def hair_cap(edge, material, k=1.045, k_top=1.13, out=0.0007, top=0.0348, sides=
         face([centre, ring_vs[-1][sidx], ring_vs[-1][j]], material, Vector((0.0, 1.0, 0.0)))
 
 
+def hair_tuft(base, normal, along, height, half_along, half_side, material, bone="Head"):
+    """One pointed tuft of hair: a four-sided blade standing on the scalp at `base` and rising `height` metres out
+    along `normal` (half depth `half_along` in the scalp direction `along`, half breadth `half_side` across it),
+    with one smaller mid ring so the blade narrows instead of being a raw pyramid and a tip vertex."""
+    n = normal.normalized()
+    across = along.cross(n).normalized()
+
+    def ring(h, s_along, s_side):
+        c = base + n * h
+        return [vert(c - along * (half_along * s_along) - across * (half_side * s_side), bone),
+                vert(c + along * (half_along * s_along) - across * (half_side * s_side), bone),
+                vert(c + along * (half_along * s_along) + across * (half_side * s_side), bone),
+                vert(c - along * (half_along * s_along) + across * (half_side * s_side), bone)]
+
+    lower = ring(0.0, 1.0, 1.0)
+    upper = ring(0.55 * height, 0.56, 0.48)
+    tip = vert(base + n * height, bone)
+    for i in range(4):
+        j = (i + 1) % 4
+        c = (lower[i].co + lower[j].co + upper[j].co + upper[i].co) / 4.0 - (base + n * (0.24 * height))
+        face([lower[i], lower[j], upper[j], upper[i]], material, c)
+        c2 = (upper[i].co + upper[j].co + tip.co) / 3.0 - (base + n * (0.78 * height))
+        face([upper[i], upper[j], tip], material, c2)
+
+
 def hair_crest(material):
-    """A mohawk: a thin fin along the sagittal midline from the forehead over the crown to the back, standing on
-    the skull's own surface and tapering to a ridge — a slab as wide at its top as at its base read as a plank.
-    Each station is (height above the head joint, 'f' | 't' | 'b', crest height, base half width)."""
-    stations = ((0.0110, 'f', 0.0040, 0.24), (0.0170, 'f', 0.0105, 0.28), (0.0240, 'f', 0.0155, 0.30),
-                (0.0300, 'f', 0.0180, 0.30), (0.0325, 't', 0.0190, 0.30), (0.0300, 'b', 0.0180, 0.30),
-                (0.0240, 'b', 0.0155, 0.28), (0.0170, 'b', 0.0105, 0.26), (0.0100, 'b', 0.0040, 0.22))
-    rows = []
+    """A mohawk: eleven separate pointed blades along the sagittal midline from the forehead over the crown to the
+    back, each standing on the skull's own surface and pointing out along its radial normal, over a low shaved base
+    ridge so the scalp shows between the spikes but not a gap under them."""
+    stations = ((0.0116, 'f', 0.0036, 0.20), (0.0160, 'f', 0.0078, 0.23), (0.0208, 'f', 0.0125, 0.25),
+                (0.0258, 'f', 0.0158, 0.26), (0.0298, 'f', 0.0172, 0.26), (0.0320, 't', 0.0178, 0.26),
+                (0.0298, 'b', 0.0168, 0.25), (0.0258, 'b', 0.0146, 0.24), (0.0208, 'b', 0.0112, 0.23),
+                (0.0156, 'b', 0.0068, 0.21), (0.0108, 'b', 0.0030, 0.19))
+    ridge_rows = []
     for y_rel, where, h, w in stations:
         hx, hz, zc = skull_at_widest(y_rel)
         z = zc - hz if where == 'f' else (zc + hz if where == 'b' else zc)
-        ny, nz = y_rel - 0.006, z
-        ln = math.hypot(ny, nz) or 1.0
-        ny, nz = ny / ln, nz / ln
-        base = [vert(Vector((side * w * s, h0 + y_rel, z)), "Head") for side in (-1.0, 1.0)]
-        top = [vert(Vector((side * w * 0.28 * s, h0 + y_rel + ny * h, z + nz * h)), "Head") for side in (-1.0, 1.0)]
-        rows.append((base, top, Vector((0.0, ny, nz))))
-    for i in range(len(rows) - 1):
-        (b0, t0, n0), (b1, t1, n1) = rows[i], rows[i + 1]
+        n = Vector((0.0, y_rel - 0.006, z)).normalized()
+        tang = Vector((0.0, -n.z, n.y))
+        base = Vector((0.0, h0 + y_rel, z))
+        hair_tuft(base, n, tang, h, w * s * 0.5, 0.055 * s, material)
+        hh = 0.34 * h
+        ridge_rows.append(([vert(Vector((side * w * 0.95 * s * 0.5, h0 + y_rel, z)), "Head") for side in (-1.0, 1.0)],
+                           [vert(Vector((side * w * 0.50 * s * 0.5, h0 + y_rel + n.y * hh, z + n.z * hh)), "Head")
+                            for side in (-1.0, 1.0)], n))
+    for i in range(len(ridge_rows) - 1):
+        (b0, t0, n0), (b1, t1, n1) = ridge_rows[i], ridge_rows[i + 1]
         face([t0[0], t0[1], t1[1], t1[0]], material, (n0 + n1) * 0.5)
         face([b0[0], t0[0], t1[0], b1[0]], material, Vector((-1.0, 0.0, 0.0)))
         face([b0[1], b1[1], t1[1], t0[1]], material, Vector((1.0, 0.0, 0.0)))
-    for end, sign in ((0, 1.0), (len(rows) - 1, -1.0)):
-        base, top, normal = rows[end]
+    for end, sign in ((0, 1.0), (len(ridge_rows) - 1, -1.0)):
+        base, top, normal = ridge_rows[end]
         face([base[0], base[1], top[1], top[0]], material, normal * sign)
 
 
-# 0 — a short crop: the hairline runs behind the ears and straight across the forehead above the brows. This is the
-# cut the player wears.
-hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_SHORT, k=1.040, k_top=1.125)
+def hair_lock(path, radii, material, sides=6, width=1.0, depth=1.0, bone="Head", cap=(False, True)):
+    """One hanging lock of hair: a tapered loft through `path` (points), radius `radii` at each point."""
+    loft([(Vector(p), r, width, depth) for p, r in zip(path, radii)], material, bone, sides=sides, cap=cap)
 
-# 1 — long: the hairline lower at the temples and a mass of hair over the nape.
-hair_cap(hairline(0.0150, 0.0072, -0.0040, -0.0340), HAIR_LONG, k=1.055, k_top=1.140)
-loft([
-    (Vector((0.0, h0 - 0.0040, 0.88 * s)), 0.58 * s),
-    (Vector((0.0, h0 - 0.0200, 0.94 * s)), 0.60 * s),
-    (Vector((0.0, h0 - 0.0380, 0.86 * s)), 0.46 * s),
-], HAIR_LONG, "Head", sides=12, width=1.20, depth=0.55)
+
+# 0 — a short crop: the hairline runs behind the ears and straight across the forehead above the brows. Combed
+# ridges round the head with a ragged cut edge and a sideburn each side. This is the cut the player wears.
+hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_SHORT, k=1.040, k_top=1.125, sides=26, rows=7,
+         comb=0.038, comb_n=11, rip=0.0011, rip_n=10)
+for sx in (1.0, -1.0):
+    a = sx * 1.34
+    loft([(skull_pt(a, 0.0110, 1.035, 0.0004), 0.0024, 1.0, 0.85), (skull_pt(a, 0.0062, 1.030, 0.0004), 0.0020, 1.0, 0.80),
+          (skull_pt(a, 0.0018, 1.022, 0.0003), 0.0011, 1.0, 0.75)], HAIR_SHORT, "Head", sides=6)
+
+# 1 — long: the hairline lower at the temples and a curtain of separate locks from the nape down past the collar,
+# the middle locks longer than the ones at the sides.
+hair_cap(hairline(0.0150, 0.0072, -0.0040, -0.0340), HAIR_LONG, k=1.055, k_top=1.140, sides=26, rows=7,
+         comb=0.034, comb_n=12, rip=0.0010, rip_n=11)
+for k in range(7):
+    a = math.pi + (k - 3) * 0.34
+    back = 1.0 - abs(k - 3) / 3.0 * 0.45
+    pts = [skull_pt(a, 0.0050, 1.045, 0.0004)]
+    pts.append(skull_pt(a, -0.0070, 1.065, 0.0010) + Vector((0.0, 0.0, 0.0)))
+    pts.append(skull_pt(a, -0.0210, 1.085, 0.0016) + Vector((0.0, 0.0, 0.010 * back)))
+    pts.append(skull_pt(a, -0.0340 * back - 0.006, 1.080, 0.0014) + Vector((0.0, 0.0, 0.016 * back)))
+    hair_lock(pts, [0.0052, 0.0056, 0.0044, 0.0014], HAIR_LONG, sides=6, width=1.0, depth=0.60)
+# two locks in front of the ears, framing the face
+for sx in (1.0, -1.0):
+    a = sx * 1.52
+    pts = [skull_pt(a, 0.0055, 1.05, 0.0004), skull_pt(a, -0.0050, 1.075, 0.0010),
+           skull_pt(a, -0.0160, 1.075, 0.0012)]
+    hair_lock(pts, [0.0036, 0.0036, 0.0014], HAIR_LONG, sides=6, width=1.0, depth=0.55)
 
 # 2 — a flat cap with a peak: the crown stands off the skull, the hairline sits low over the forehead and comes
-# down behind the ear, and a visor plate points out from the front.
-hair_cap(hairline(0.0172, 0.0125, 0.0050, -0.0105), HAIR_CAP, k=1.095, k_top=1.165)
-box((0.0, h0 + 0.0160, -1.00 * s), (0.92 * s, 0.0035, 0.022), HAIR_CAP, "Head")
+# down behind the ear, and a curved visor projects from the front with a rounded nose and a top button.
+hair_cap(hairline(0.0172, 0.0125, 0.0050, -0.0105), HAIR_CAP, k=1.095, k_top=1.165, sides=26, rows=7,
+         comb=0.0)
+_hx_c, _hz_c, _zc_c = skull_at_widest(0.0172)
+hood([(h0 + 0.0172, _hx_c * 1.078, _hz_c * 1.078, _zc_c),      # root under the cap's front edge
+      (h0 + 0.0168, _hx_c * 1.150, _hz_c * 1.42, _zc_c),       # the peak running forward
+      (h0 + 0.0160, _hx_c * 1.10, _hz_c * 1.64, _zc_c),        # its nose
+      (h0 + 0.0155, _hx_c * 0.95, _hz_c * 1.60, _zc_c)], HAIR_CAP, "Head", t0=-0.92, t1=0.92, sides=12,
+     crown=False)
+sphere((0.0, h0 + 0.0352, 0.0016), 0.0030, HAIR_CAP, "Head", rings=3, sides=8)      # the button
 
-# 3 — a buzz cut: the cap only a breath off the skull.
-hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.026, k_top=1.050, out=0.0004)
+# 3 — a buzz cut: the cap only a breath off the skull, with a fine clipped texture.
+hair_cap(hairline(0.0142, 0.0072, -0.0020, -0.0170), HAIR_BUZZ, k=1.026, k_top=1.050, out=0.0004, sides=26,
+         rows=6, comb=0.020, comb_n=18, rip=0.0007, rip_n=15)
 
-# 4 — an afro: a full cap under a ball of hair.
-hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.085, k_top=1.210)
-sphere((0.0, h0 + 0.0320, 0.010), 1.10 * s, HAIR_AFRO, "Head", rings=6, sides=12, scale=(1.00, 0.86, 1.10))
+# 4 — an afro: a full cap under a mass of overlapping rounded lobes (not one ball) so the outline is lumpy.
+hair_cap(hairline(0.0158, 0.0085, -0.0020, -0.0150), HAIR_AFRO, k=1.085, k_top=1.210, sides=24, rows=6)
+AFRO_LOBES = [(0.0, 0.0300, 0.0040, 0.0300),      # the main mass over the crown
+              (0.0, 0.0460, 0.0080, 0.0190), (0.018, 0.0430, 0.0080, 0.0180), (-0.018, 0.0430, 0.0080, 0.0180),
+              (0.027, 0.0310, 0.0060, 0.0180), (-0.027, 0.0310, 0.0060, 0.0180),
+              (0.024, 0.0430, 0.0080, 0.0160), (-0.024, 0.0430, 0.0080, 0.0160),
+              (0.0, 0.0330, 0.0280, 0.0190), (0.017, 0.0310, 0.0260, 0.0160), (-0.017, 0.0310, 0.0260, 0.0160),
+              (0.0, 0.0430, -0.0090, 0.0160), (0.015, 0.0370, -0.0110, 0.0135), (-0.015, 0.0370, -0.0110, 0.0135)]
+for dx, dy, dz, rr in AFRO_LOBES:
+    sphere((dx, h0 + dy, dz), rr, HAIR_AFRO, "Head", rings=4, sides=9)
 
-# 5 — a ponytail: the short cut plus a tail tied at the back of the crown and falling to the nape.
-hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_TAIL, k=1.040, k_top=1.125)
-loft([
-    (Vector((0.0, h0 + 0.0080, 0.92 * s)), 0.24 * s),
-    (Vector((0.0, h0 - 0.0060, 1.10 * s)), 0.32 * s),
-    (Vector((0.0, h0 - 0.0240, 1.12 * s)), 0.28 * s),
-    (Vector((0.0, h0 - 0.0400, 1.04 * s)), 0.16 * s),
-], HAIR_TAIL, "Head", sides=10)
+# 5 — a ponytail: the short cut, a tie band at the back of the crown and a tail of three locks falling to the nape.
+hair_cap(hairline(0.0152, 0.0085, 0.0000, -0.0155), HAIR_TAIL, k=1.040, k_top=1.125, sides=26, rows=7,
+         comb=0.034, comb_n=11, rip=0.0010, rip_n=10)
+tail_root = Vector((0.0, h0 + 0.0085, 0.93 * s))
+loft([(tail_root + Vector((0.0, 0.0045, 0.0)), 0.0062, 1.0, 1.0),
+      (tail_root + Vector((0.0, -0.0025, 0.004)), 0.0070, 1.0, 1.0),
+      (tail_root + Vector((0.0, -0.0095, 0.008)), 0.0058, 1.0, 1.0)], HAIR_TAIL, "Head", sides=10)
+hair_lock([tail_root + Vector((0.0, -0.0050, 0.004)), Vector((0.0, h0 - 0.0060, 1.045 * s)),
+           Vector((0.0, h0 - 0.0210, 1.085 * s)), Vector((0.0, h0 - 0.0350, 1.055 * s)),
+           Vector((0.0, h0 - 0.0430, 0.980 * s))],
+          [0.0040, 0.0072, 0.0066, 0.0050, 0.0016], HAIR_TAIL, sides=8, width=1.0, depth=1.0)
+for sx in (1.0, -1.0):
+    hair_lock([Vector((sx * 0.0080, h0 - 0.0040, 1.010 * s)), Vector((sx * 0.0150, h0 - 0.0170, 1.045 * s)),
+               Vector((sx * 0.0180, h0 - 0.0300, 1.010 * s)), Vector((sx * 0.0165, h0 - 0.0370, 0.950 * s))],
+              [0.0030, 0.0044, 0.0034, 0.0011], HAIR_TAIL, sides=6)
 
-# 6 — a mohawk: the sides stay skin (the skull shell), a fin of hair runs from the forehead over the crown.
+# 6 — a mohawk: the sides stay skin (the skull shell), a crest of separate spikes runs from the forehead over the
+# crown to the back.
 hair_crest(HAIR_MOHAWK)
 
-# 7 — a knitted watch cap: a dome from the brim up; the hairline is the cap's band, straight across the forehead,
-# down over the ears and the nape.
-hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235), HAIR_BEANIE, k=1.090, k_top=1.185, top=0.0365)
+# 7 — a knitted watch cap: the cap's band is the hairline, a turned-up ribbed cuff sits at the brim, the dome is
+# ribbed and a small knob tops it.
+hair_cap(hairline(0.0178, 0.0090, -0.0140, -0.0235), HAIR_BEANIE, k=1.090, k_top=1.185, top=0.0365, sides=30,
+         rows=7, comb=0.042, comb_n=15, comb_phase=0.0)
+# the cuff: a band a touch wider than the cap, round the brim (the hairline curve at k=1.10)
+cuff_rows, cuff_cols = 3, 30
+band_pts = []
+for r in range(cuff_rows):
+    t = r / (cuff_rows - 1.0)
+    row = []
+    for sidx in range(cuff_cols):
+        a = 2.0 * math.pi * sidx / cuff_cols
+        y = hairline(0.0178, 0.0090, -0.0140, -0.0235)(a) + 0.0045 - t * 0.0080
+        hx, hz, zc = skull_at_widest(y)
+        kk = 1.105 + 0.012 * math.sin(math.pi * t)
+        rr = kk * (1.0 + 0.038 * math.cos(15 * a))
+        row.append(Vector((math.sin(a) * (hx * rr + 0.0008), h0 + y, zc - math.cos(a) * (hz * rr + 0.0008))))
+    band_pts.append(row)
+band_vs = [[vert(p, "Head") for p in row] for row in band_pts]
+for r in range(cuff_rows - 1):
+    for sidx in range(cuff_cols):
+        j = (sidx + 1) % cuff_cols
+        quad = [band_vs[r][sidx], band_vs[r][j], band_vs[r + 1][j], band_vs[r + 1][sidx]]
+        centre = (band_pts[r][sidx] + band_pts[r][j] + band_pts[r + 1][j] + band_pts[r + 1][sidx]) * 0.25
+        zc = skull_at_widest(centre.y - h0)[2]
+        face(quad, HAIR_BEANIE, centre - Vector((0.0, centre.y, zc)))
+# the bottom edge of the cuff rolls under to meet the head
+for sidx in range(cuff_cols):
+    j = (sidx + 1) % cuff_cols
+    a0, a1 = 2.0 * math.pi * sidx / cuff_cols, 2.0 * math.pi * j / cuff_cols
+    inner = [skull_pt(a0, hairline(0.0178, 0.0090, -0.0140, -0.0235)(a0) - 0.0035, 1.070, 0.0000),
+             skull_pt(a1, hairline(0.0178, 0.0090, -0.0140, -0.0235)(a1) - 0.0035, 1.070, 0.0000)]
+    iv = [vert(p, "Head") for p in inner]
+    quad = [band_vs[-1][sidx], band_vs[-1][j], iv[1], iv[0]]
+    centre = (band_pts[-1][sidx] + band_pts[-1][j] + inner[0] + inner[1]) * 0.25
+    face(quad, HAIR_BEANIE, Vector((centre.x, -0.6, centre.z - skull_at_widest(centre.y - h0)[2])))
+sphere((0.0, h0 + 0.0392, 0.0016 * s), 0.0034, HAIR_BEANIE, "Head", rings=4, sides=8)  # the top knob
 
-# 8 — a mop: a heavy cap reaching the ears at the sides and hanging lower on the forehead as a fringe.
-hair_cap(hairline(0.0138, 0.0042, -0.0080, -0.0275), HAIR_MOP, k=1.075, k_top=1.160)
+# 8 — a mop: a heavy cap with a row of separate hanging locks across the forehead and down the temples.
+hair_cap(hairline(0.0138, 0.0042, -0.0080, -0.0275), HAIR_MOP, k=1.075, k_top=1.160, sides=26, rows=7,
+         comb=0.030, comb_n=13, rip=0.0012, rip_n=9)
+_MOP_EDGE = hairline(0.0138, 0.0042, -0.0080, -0.0275)
+for i in range(9):
+    a = (i - 4) * 0.34
+    edge_y = _MOP_EDGE(a)
+    drop = 0.0062 - 0.0020 * abs(i - 4) / 4.0
+    pts = [skull_pt(a, edge_y + 0.0042, 1.075, 0.0006), skull_pt(a, edge_y - 0.0022, 1.085, 0.0014),
+           skull_pt(a, edge_y - drop * 0.65, 1.080, 0.0020), skull_pt(a, edge_y - drop, 1.060, 0.0016)]
+    hair_lock(pts, [0.0042, 0.0046, 0.0034, 0.0011], HAIR_MOP, sides=6, width=1.0, depth=0.62)
+for sx in (1.0, -1.0):
+    a = sx * 1.30
+    edge_y = _MOP_EDGE(a)
+    hair_lock([skull_pt(a, edge_y + 0.0030, 1.075, 0.0006), skull_pt(a, edge_y - 0.0040, 1.085, 0.0014),
+               skull_pt(a, edge_y - 0.0120, 1.070, 0.0014)], [0.0040, 0.0038, 0.0012], HAIR_MOP, sides=6,
+              width=1.0, depth=0.60)
 
 # ---- the beards ------------------------------------------------------------------------------------------------
 # Four faces' worth of facial hair, one material each (ped_beard_0..3: clean-shaven, a moustache, a goatee, a full
@@ -1296,54 +1446,62 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         """A hand point from |x|: the hand is the same shape on both sides."""
         return Vector((sign * ax, y, z))
 
-    # the palm: from the forearm's end ring (which it wraps) down to the knuckle row. `loft` scales a ring by its
-    # radius in the ring's own plane and by `depth` along z, so every hand ring reads (point, half thickness in x,
-    # 1.0, breadth across z / that thickness): 2.8 mm thick, 17 mm across.
-    loft([
-        (hp(0.0624, wr[1] + 0.0016, 0.0004), 0.0080 * girth, 1.0, 0.0074 / 0.0080),
-        (hp(0.0646, wr[1] - 0.0026, 0.0014), 0.0060, 1.0, 1.30),
-        (hp(0.0676, wr[1] - 0.0078, 0.0028), 0.0040, 1.0, 2.10),
-        (hp(0.0680, wr[1] - 0.0128, 0.0038), 0.0034, 1.0, 2.59),
-        (hp(0.0680, wr[1] - 0.0180, 0.0044), 0.0034, 1.0, 2.59),
-        (hp(0.0678, wr[1] - 0.0204, 0.0046), 0.0032, 1.0, 2.56),
-    ], SKIN, arm_w, sides=10, cap=(False, True))
-    # the four fingers: roots inside the palm's knuckle end, round the grip's underside and up its inboard face, the
-    # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half thickness, half breadth)
-    FINGER = [(0.0678, 0.0177, 0.00190), (0.0674, 0.0225, 0.00185), (0.0650, 0.0261, 0.00185),
-              (0.0616, 0.0268, 0.00185), (0.0578, 0.0251, 0.00180), (0.0565, 0.0207, 0.00170),
-              (0.0562, 0.0161, 0.00155), (0.0580, 0.0129, 0.00120)]
-    # Every finger loft carries its own bones: the root ring is the hand's, the ring at the knuckle (station 1)
-    # blends into the proximal bone (<Name>1.L/R), the middle joint (station 4) into the distal one (<Name>2), and
-    # the renderer's JointPose curls them about z to open the hand (tools/models/peds.py holds their rest points).
+    # the palm: from the forearm's end ring (which it wraps) down to the knuckle row, tapering out of the wrist and
+    # thicker at the knuckles. `loft` scales a ring by its radius in the ring's own plane and by `depth` along z, so
+    # every hand ring reads (point, half thickness in x, 1.0, breadth across z / that thickness).
+    PALM = [(0.0624, 0.0016, 0.0004, 0.0080 * girth, 0.0074 * girth),
+            (0.0632, -0.0008, 0.0008, 0.0070, 0.0076),
+            (0.0650, -0.0036, 0.0018, 0.0056, 0.0082),
+            (0.0668, -0.0072, 0.0026, 0.0044, 0.0086),
+            (0.0678, -0.0112, 0.0034, 0.0038, 0.0088),
+            (0.0680, -0.0152, 0.0040, 0.0035, 0.0088),
+            (0.0680, -0.0184, 0.0044, 0.0034, 0.0086),
+            (0.0678, -0.0204, 0.0046, 0.0032, 0.0082)]
+    loft([(hp(ax, wr[1] + dy, z), hx, 1.0, hz / hx) for ax, dy, z, hx, hz in PALM], SKIN, arm_w, sides=12,
+         cap=(False, True))
+    # a knuckle bump at each finger root on the palm's row (weighted to the hand, so they ride with the palm and
+    # hide the seam where the fingers leave it) and the thenar pad at the thumb's root.
+    for k in range(4):
+        sphere((sign * 0.0674, wr[1] - 0.0191, 0.0046 + (k - 1.5) * 0.0042), 0.0022, SKIN, "Hand" + side,
+               rings=4, sides=8, scale=(0.80, 1.0, 0.92))
+    sphere((sign * 0.0648, wr[1] - 0.0060, -0.0030), 0.0044, SKIN, "Hand" + side, rings=4, sides=8,
+           scale=(0.80, 1.20, 0.82))
+    # the four fingers: roots inside the palm, a swelling at the knuckle, the PIP and the DIP joint (the bones' own
+    # joints — <Name>1 at station 2, <Name>2 at station 8), round the grip's underside and up its inboard face, the
+    # tips curling back onto the grip's top corner. (|x|, depth below the wrist, half radius)
+    FINGER = [(0.0678, 0.0177, 0.00190), (0.0677, 0.0199, 0.00192), (0.0674, 0.0225, 0.00196),
+              (0.0664, 0.0246, 0.00186), (0.0650, 0.0261, 0.00182), (0.0634, 0.0268, 0.00179),
+              (0.0616, 0.0268, 0.00180), (0.0596, 0.0263, 0.00184), (0.0578, 0.0251, 0.00193),
+              (0.0569, 0.0231, 0.00182), (0.0565, 0.0207, 0.00168), (0.0562, 0.0183, 0.00160),
+              (0.0562, 0.0161, 0.00163), (0.0571, 0.0142, 0.00142), (0.0580, 0.0129, 0.00110)]
+    # the skin weights per ring, graded over four rings each side of the knuckle (station 2) and the PIP joint
+    # (station 8) — the joints tools/models/peds.py `_finger_bones` puts the bones on. A single 50/50 ring at the
+    # joint pinches the finger into a diamond (the two rotations average to a ring cos(angle/2) wide); spreading the
+    # blend over neighbours keeps the finger round while it bends. Each entry is (hand, <Name>1, <Name>2).
+    FINGER_WEIGHTS = ((1.0, 0.0, 0.0), (0.85, 0.15, 0.0), (0.55, 0.45, 0.0), (0.15, 0.85, 0.0),
+                      (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.80, 0.20),
+                      (0.0, 0.50, 0.50), (0.0, 0.20, 0.80), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0),
+                      (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0))
     for k, fname in enumerate(("Index", "Middle", "Ring", "Little")):
         fz = 0.0046 + (k - 1.5) * 0.0042
         fw = 0.00185 if k < 3 else 0.00160
         hand_name, near, far = "Hand" + side, fname + "1" + side, fname + "2" + side
-        weights = [
-            {hand_name: 1.0},
-            {hand_name: 0.55, near: 0.45},
-            {near: 1.0},
-            {near: 1.0},
-            {near: 0.40, far: 0.60},
-            {far: 1.0},
-            {far: 1.0},
-            {far: 1.0},
-        ]
-        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r, weights[i]) for i, (ax, dy, r) in enumerate(FINGER)], SKIN,
-             arm_w, sides=8, cap=(False, True))
-    # the thumb: out of the palm's front edge, across the grip's front-top corner, its tip on the grip's inboard side.
-    # Thumb1 stands at station 0 (the palm's edge), Thumb2 at station 2 (the middle knuckle).
-    THUMB = [(0.0680, -0.0059, -0.0028, 0.0022), (0.0670, -0.0083, -0.0048, 0.0021),
-             (0.0632, -0.0099, -0.0050, 0.0019), (0.0590, -0.0109, -0.0048, 0.0017),
-             (0.0568, -0.0141, -0.0042, 0.0014)]
-    thumb_w = [
-        {"Hand" + side: 1.0},
-        {"Hand" + side: 0.45, "Thumb1" + side: 0.55},
-        {"Thumb1" + side: 0.45, "Thumb2" + side: 0.55},
-        {"Thumb2" + side: 1.0},
-        {"Thumb2" + side: 1.0},
-    ]
-    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 1.0, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
+        loft([(hp(ax, wr[1] - dy, fz), r, 1.0, fw / r,
+               {hand_name: FINGER_WEIGHTS[i][0], near: FINGER_WEIGHTS[i][1], far: FINGER_WEIGHTS[i][2]})
+              for i, (ax, dy, r) in enumerate(FINGER)], SKIN, arm_w, sides=8, cap=(False, True))
+    # the thumb: out of the palm's front edge (the Thumb1 bone at station 0), across the grip's front-top corner
+    # (Thumb2 at station 4), its tip on the grip's inboard side.
+    THUMB = [(0.0680, -0.0059, -0.0028, 0.00205), (0.0677, -0.0070, -0.0038, 0.00200),
+             (0.0670, -0.0083, -0.0048, 0.00195), (0.0653, -0.0092, -0.0050, 0.00192),
+             (0.0632, -0.0099, -0.0050, 0.00198), (0.0610, -0.0103, -0.0049, 0.00185),
+             (0.0590, -0.0109, -0.0048, 0.00175), (0.0576, -0.0126, -0.0045, 0.00158),
+             (0.0568, -0.0141, -0.0042, 0.00122)]
+    thumb_w = [{"Hand" + side: 0.7, "Thumb1" + side: 0.3}, {"Thumb1" + side: 0.8, "Hand" + side: 0.2},
+               {"Thumb1" + side: 1.0}, {"Thumb1" + side: 1.0},
+               {"Thumb1" + side: 0.65, "Thumb2" + side: 0.35},
+               {"Thumb1" + side: 0.25, "Thumb2" + side: 0.75},
+               {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}, {"Thumb2" + side: 1.0}]
+    loft([(hp(ax, wr[1] + dy, z), r, 1.0, 0.90, thumb_w[i]) for i, (ax, dy, z, r) in enumerate(THUMB)], SKIN, arm_w,
          sides=8)
     if side == ".R":
         # The cigarette: a slim paper tube between the fingers of the right hand, its lit end out past the knuckles
@@ -1357,13 +1515,8 @@ for side, sign in ((".L", 1.0), (".R", -1.0)):
         loft([(Vector((cig_x, wr[1] - 0.0385, cig_z)), 0.00100),
               (Vector((cig_x, wr[1] - 0.0410, cig_z)), 0.00080)], EMBER, "Hand.R", sides=8, cap=(False, True))
     # Fingerless gloves: a shell of leather over the wrist and the palm, a shade proud of the palm, the fingers bare.
-    loft([
-        (hp(0.0624, wr[1] + 0.0016, 0.0004), 0.0080 * girth + 0.0010, 1.0, 0.0084 / 0.0090),
-        (hp(0.0646, wr[1] - 0.0026, 0.0014), 0.0070, 1.0, 1.26),
-        (hp(0.0676, wr[1] - 0.0078, 0.0028), 0.0050, 1.0, 1.88),
-        (hp(0.0680, wr[1] - 0.0128, 0.0038), 0.0044, 1.0, 2.23),
-        (hp(0.0680, wr[1] - 0.0158, 0.0044), 0.0042, 1.0, 2.29),
-    ], GLOVES, arm_w, sides=10)
+    loft([(hp(ax, wr[1] + dy, z), hx + 0.0009, 1.0, (hz + 0.0009) / (hx + 0.0009))
+          for ax, dy, z, hx, hz in PALM[:6]], GLOVES, arm_w, sides=12)
 
 for side, sign in ((".L", 1.0), (".R", -1.0)):
     hip = p("Thigh" + side)
@@ -1552,13 +1705,20 @@ box((-(trouser_half_width(_hip[1] - 0.018 + 0.008) + 0.0036), _hip[1] - 0.018, 0
 # grain is the same size on the shirt, the face and the trousers and nothing is stretched. The sampler repeats
 # (GL_REPEAT), so a face crossing a tile edge shows no seam.
 UV_DENSITY = 16.0
+HAIR_UV = set(i for i, name in enumerate(MATERIALS) if name.startswith("ped_hair"))
 uv_layer = bm.loops.layers.uv.new("UVMap")
 for _face in bm.faces:
     _n = _face.normal
     _ax, _ay, _az = abs(_n.x), abs(_n.y), abs(_n.z)
+    _hair = _face.material_index in HAIR_UV
     for _loop in _face.loops:
         _co = _loop.vert.co
-        if _az >= _ax and _az >= _ay:
+        if _hair:
+            # The hair tile's strands run down its v: on hair, v is the model's up axis on every face and u the
+            # horizontal direction the face runs across, so the strands fall down the crown and the fringe instead
+            # of lying sideways wherever a face's normal turns to the front.
+            _u, _v = (_co.y if _ax >= _ay else _co.x), _co.z
+        elif _az >= _ax and _az >= _ay:
             _u, _v = _co.x, _co.y
         elif _ax >= _ay:
             _u, _v = _co.y, _co.z

@@ -18843,6 +18843,7 @@ collision — "something somewhere shifts the picture".
   two bakes, `338184 triangles, 890 tiles` (bil: 72743 lidded blocks, 73 road tile textures) then
   `340272 triangles, 890 tiles` (wil: 73882 lidded blocks, 146 road tile textures), models drew in TPP after the
   switch, exit 0. `tools/build3d.sh --target gta2` builds clean.
+
 ## Turn 546 — global tile relief: seam-matched normal maps, padded albedos and a parallax slide for every level tile
 
 The user asked for a global bump mapping / parallax so every texture reads with depth, with the tile seams kept
@@ -18885,3 +18886,58 @@ view; GL and Vulkan; classic 2D untouched).
   `height_sheet.png` (626 tiles at half size), `index.csv` (grid column/row -> tile number), produced from a
   `REG2_3D_DUMPBUMP` run by the new `tools/atlas/tile_relief_sheet.py` (the per-tile PPM/PGM dumps stay untracked).
 
+## Turn 547 — the pedestrian: nine detailed hair styles, a rebuilt hand, and detail tiles with something in them
+
+The user: "popraw mi jeszcze modele rąk i kości, popraw teksturowanie ubrań, żeby nie były takie płaskie, popraw mi
+fryzury na bardziej detaliczne."
+
+- **Why the clothes read flat.** `tools/atlas/detail_textures.py` wrote the four tiling ped tiles at **64×64** with a
+  value range of 226–254 (cloth), 242–253 (skin), 218–253 (hair), 239–254 (leather) — a ±5 % multiplier on the
+  palette colour, so after mips and the 3D view's distance the fabric was flat colour. One tile covers
+  1/`UV_DENSITY` = 6.25 cm of the model (26 cm of a 1.75 m body), so 64 texels put a texel at 4 mm and a weave thread
+  at 33 mm — too coarse to be cloth and too faint to be seen.
+- **The tiles (`tools/atlas/detail_textures.py`).** `PED_TILE` 64 → **256** (a texel is ~1 mm of the body) and the
+  patterns rebuilt for that size, all of them periodic (tileable): cloth is a **plain weave** — warp and weft yarn 4
+  texels apart with the yarn that is on top at the crossing catching the light along its own crown
+  (`crest = sin(π·f)`, checkerboard over/under), over the yarn's slub, the dye and soft folds; hair is strands every
+  4 texels (two widths, 4 and 8, so the corduroy breaks up) with a slow wave along the strand, clumps 32 texels
+  across and dark gaps between them; leather is pebbles 4 texels across on a jittered cell lattice with creases
+  between them, a fine scuff and the slow wear; skin stays shallow (pores over creases and mottling) so a face does
+  not read as dirt (turn 423). Value ranges now: cloth **0.796–1.0** (mean 0.903), hair **0.663–1.0** (0.836),
+  leather **0.765–1.0** (0.875), skin **0.929–1.0** (0.964). No renderer change: `sPedDetail[4]`,
+  `PortMipTexture::Load(gl, path, true)` and `PortVkModels::RegisterTexture` take the size from the file's header
+  (a hidden run logs `ped detail … ped_cloth.rgba: 256x256`).
+- **Hair tile direction (`build_ped.py`).** The uv layer was box-mapped from each face's dominant normal axis, which
+  turned the strand tile sideways on every face that looks forward (the crown, the fringe). Hair faces
+  (`HAIR_UV`: `ped_hair`, `ped_hair_0..8`) now take `v = z` (the model's up axis) on every face and `u` = the
+  horizontal direction that face runs across, so the strands fall down the head everywhere.
+- **The nine hair styles (`build_ped.py`, hair section).** `hair_cap` gained two parameters: `comb` (combed ridges
+  round the head — `1 + comb·(0.72·cos(n·a + φ) + 0.28·cos((2n + 1)·a + 1.3 + φ))`) and `rip` (a ragged hairline —
+  `rip·(1 − t)·(0.62·sin(m·a + 0.4) + 0.38·sin((2m + 1)·a + 1.9))`), with `skull_pt(a, y, k, out, z_off)` as the
+  shared point. New helpers: `hair_tuft` (a 4-sided pointed blade, 12 tris) and `hair_lock` (a tapered loft).
+  Style by style: 0 short crop 26 sides / 7 rows, comb 0.038 (11 ridges), ragged line + sideburns at a = ±1.34;
+  1 long — comb 0.034 (12), 7 nape locks at a = π + (k − 3)·0.34 and two face-framing locks at a = ±1.52;
+  2 flat cap — cap plus a `hood()`-swept curved visor (4 rings, t −0.92..0.92, 12 sides) and a top button;
+  3 buzz — 18 ridges at 0.020, ragged line at 0.0007; 4 afro — 14 lobes (`sphere(…, rings=4, sides=9)`) at
+  0.0135–0.030 m radius round the crown, D 0.030–0.046 above `h0`, z 0.004–0.028; 5 ponytail — tie loft at
+  `tail_root` (0, h0 + 0.0085, 0.93 s) with a main tail and two side locks (`hair_lock`); 6 mohawk — `hair_crest`
+  rebuilt as 11 `hair_tuft` spikes over a low base ridge (34 % height); 7 beanie — cap 30 sides, comb 0.042 (15),
+  a separate ribbed cuff band (3 rows × 30 columns, k ≈ 1.105 + 0.012·sin(πt), rolled bottom edge to the skull at
+  k = 1.070) and a top knob; 8 mop — comb 0.030 (13) with 9 hanging fringe locks over the forehead (drop
+  0.0062 → 0.0042) and two side locks at a = ±1.30. `ped_hair*` **2632 → 5178 tris**.
+- **The hand (`build_ped.py`, hand block).** The palm is now 8 rings from the forearm's end to the knuckle row
+  (`PALM`, `sides=12`, cap False/True) with four knuckle bumps and a thenar pad at the thumb's root (both weighted
+  to the `Hand` bone so they ride with the palm); each finger is a **15-station** loft (Catmull-Rom resample of the
+  old 8: the knuckle joint on station 2, the PIP on station 8 — the joints `peds.py` `_finger_bones` puts the
+  bones on), 8 sides, cap at the tip only; the thumb is 9 stations with a `Thumb1`/`Thumb2` blend over stations 4–6;
+  the glove shell is the palm's first 6 rings + 0.9 mm. **Weights**: a single 50/50 ring at the joint pinches the
+  finger into a diamond when the hand opens (the two rotations average to a ring `cos(θ/2)` wide); the blend is now
+  graded over four rings each side of both joints — `FINGER_WEIGHTS` (hand, `<Name>1`, `<Name>2`) =
+  1/0/0, 0.85/0.15/0, 0.55/0.45/0, 0.15/0.85/0, 1, 1, 1, 0.80/0.20, 0.50/0.50, 0.20/0.80, then `<Name>2` 1.0.
+  `ped_skin` 1956 → 3600 tris, `ped_gloves` 200 → 288; finger-weighted vertices 1128 → **1998**.
+- **Measured.** Ped GLBs (all three builds) **13140 → 17418 tris** (drawn for one look 7914), 47 joints, every
+  vertex weight sums to 1, at most 4 influences, `TEXCOORD_0` in all 45 primitives. Rendered offline with the tiles
+  sampled through the model's own uv (`/tmp/textured_view.py`): weave visible on sleeve, shirt and trousers, leather
+  grain on the vest and pouches, strands on the hair. Hidden game run (2560x1440, OPENGL, wil, `REG2_3D_TESTMODEL=1`,
+  `REG2_3D_TESTPEDMODEL=158`, `REG2_3D_TESTHAIR=8`): four `[render3d] ped detail …: 256x256` lines, `[models3d] 110
+  models, 642128 triangles, 0 failed`, and the player's shirt and sleeve show the weave in a 1:1 crop.

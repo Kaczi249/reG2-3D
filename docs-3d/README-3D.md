@@ -1474,6 +1474,21 @@ distal sheds its ~104° rest curl first), negated on the left hand; the thumb op
 `0.55·open`). `ProneAnim` adds 0.30 rad of slack, `JumpAnim` uses the 0.5-open angle; `tools/models/pedpose.py`
 mirrors the same numbers. 1128 vertices carry finger weights, 13140 tris per ped.
 
+**Hair detail and the rebuilt hand (turn 547).** `hair_cap` takes `comb` (ridges round the head:
+`1 + comb·(0.72·cos(n·a + φ) + 0.28·cos((2n + 1)·a + 1.3 + φ))`) and `rip` (a ragged hairline) with `skull_pt` as the
+shared point; `hair_tuft` (a 12-tri pointed blade) and `hair_lock` (a tapered loft) build the mohawk crest (11
+spikes over a low ridge), the ponytail's three locks, the mop's 9 hanging fringe locks and two side locks, the
+face-framing locks of the long style; the flat cap gets a `hood()`-swept curved visor and a button, the afro 14 lobes
+in metres round the crown, the beanie a separate 3-row ribbed cuff band rolled to the skull and a top knob, the short
+crop sideburns. Per ped `ped_hair*` 2632 → 5178 tris. The hand: 8-ring `PALM` (sides 12, cap at the knuckle row) with
+four knuckle bumps and a thenar pad on the `Hand` bone, fingers a **15-station** loft (the knuckle on station 2 and
+the PIP on station 8, the joints `peds.py` `_finger_bones` uses), the thumb 9 stations, the glove shell the palm's
+first six rings + 0.9 mm. The finger weights are graded over four rings each side of each joint
+(`FINGER_WEIGHTS`, (hand, `<Name>1`, `<Name>2`): 1/0/0, 0.85/0.15/0, 0.55/0.45/0, 0.15/0.85/0, 1, 1, 1, 0.80/0.20,
+0.50/0.50, 0.20/0.80, then `<Name>2`) — one 50/50 ring at the joint pinched the open finger into a diamond
+(`cos(θ/2)` wide). `ped_skin` 1956 → 3600 tris, `ped_gloves` 200 → 288, finger-weighted vertices 1128 → 1998; whole
+ped 13140 → 17418 tris.
+
 **Lips (turn 415).** A loft's `depth` squashes the section across the path and `width` front to back, so the
 turn-414 lips (`depth=0.34`) were two 0.8 mm tall ridges standing 1.2 mm off the face, and their column paths stayed
 4.8 mm apart all the way out: the upper and lower lip never touched and the mouth corners were an open gap. Now each
@@ -1522,13 +1537,17 @@ pockets and the holster are placed on `trouser_half_width(y)`. Ped GLBs 11566 �
 **Detail textures on the renderer's side (turn 426).** The skin pores, cloth weave, hair strands and leather grain
 used to be calculated in the fragment shader from the vertex's model-space position. They are real textures now, made
 by `tools/atlas/detail_textures.py` next to the bumper sheet and loaded by the renderer:
-`assets/atlases/ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`, `ped_leather.rgba` — 4 × 64×64 tiles, a grey
-multiplier around 1 (skin 0.949-0.992, cloth 0.886-0.996 with an 8-texel weave, hair 0.855-0.992 with strands along v,
-leather 0.937-0.996), tileable (periodic value-noise lattice) and loaded with **GL_REPEAT**
+`assets/atlases/ped_skin.rgba`, `ped_cloth.rgba`, `ped_hair.rgba`, `ped_leather.rgba` — 4 tiles, a grey multiplier
+around 1, tileable (periodic value-noise lattice) and loaded with **GL_REPEAT**
 (`PortMipTexture::Load(gl, path, repeat)`; Vulkan: `PortVkModels::kDetailRepeat` + `mModelRepeatSampler`). The ped
 model carries the uv that addresses them: `build_ped.py` writes a `UVMap` layer by box mapping each face from its
-dominant normal axis at one density, `UV_DENSITY = 16` tiles per metre (one tile = 6.25 cm; one weave thread =
-8 mm). `models3d_draw.cpp` (`sPedDetail`, `PedDetailTile`) binds the tile per draw range to `uDetail` (unit 11) by
+dominant normal axis at one density, `UV_DENSITY = 16` tiles per metre, **256×256** since turn 547 (one tile = 6.25 cm of the body, about 26 cm of a
+1.75 m ped, so a texel is a millimetre; the 64-texel tiles of turn 426 stayed inside 0.86–0.996 and read as flat
+colour): cloth is a plain weave of 4-texel yarn with the top yarn's crown lit (0.796–1.0, mean 0.903), hair is
+strands every 4 texels in clumps 32 texels across (0.663–1.0), leather is 4-texel pebbles on a jittered lattice
+(0.765–1.0), skin pores over creases and mottling (0.929–1.0). Hair faces (`ped_hair`, `ped_hair_0..8`) take the
+tile's `v` along the model's up axis and `u` across the face, so the strands fall down the head on the crown and the
+fringe too. `models3d_draw.cpp` (`sPedDetail`, `PedDetailTile`) binds the tile per draw range to `uDetail` (unit 11) by
 `PedSlot`: 0/1/5 shirt-pants-sleeve → cloth (uCloth 1), 6/7 vest-gear → leather (1), 4 shoes → leather (0.6),
 2 skin → skin (1), 3 hair → hair (1); a missing tile leaves `uCloth = 0`. The shader is one line —
 `if (uCloth > 0.001) albedo *= mix(vec3(1.0), texture(uDetail, vUv).rgb, uCloth)` — and the three procedural
@@ -2249,7 +2268,7 @@ Top-down has no sun: a tile is **art × (ambient + lights)**. 3D computes exactl
 `shader_common.cpp`: no gamma decoding, no ACES, no "grade"), and the sun/moon adds only as a *shape*
 on top of that light (`uShadeLo` for a wall facing away from the sun, the shadow takes the rest) plus its own highlight (specular).
 Textures no longer have any added layers (relief from luminance, wet road, grass grain, paint grain) — the art is what the original
-drew (Turn 546 brought a seam-matched relief back on the user's request: every 64x64 tile has a normal map and a
+drew. (Turn 546 brought a seam-matched relief back on the user's request: every 64x64 tile has a normal map and a
 72x72 padded albedo, `PortTileRelief` in `Source/3D/tile_relief.cpp`, sampled through `uTileNrm`; the tile's
 border heights agree with the tiles the map puts next to it, so the bumps of neighbours line up. `REG2_3D_BUMP=0`
 returns the flat look; the classic 2D view stays flat.)

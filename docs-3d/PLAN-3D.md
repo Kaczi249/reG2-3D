@@ -1182,3 +1182,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   626 relief tiles, 889 padded albedos, 5 122 seams; FPS 133 -> 127 -> 123 (GL), Vulkan checked; assets
   `assets/atlases/tile_relief/bil/{normal_sheet,height_sheet}.png` + `index.csv` via
   `tools/atlas/tile_relief_sheet.py`.
+- 547: ped detail — the four `ped_*.rgba` tiles rebuilt at 256×256 (plain weave, hair strands, pebbles, skin pores;
+  cloth 0.80–1.0), hair uv takes `v = z`; nine hair styles detailed (`hair_cap` comb/rip ridges, `hair_tuft`,
+  `hair_lock`, crest of 11 spikes, cap visor, afro lobes, beanie cuff, mop fringe); the hand rebuilt (8-ring palm +
+  knuckles + thenar, 15-station fingers, 9-station thumb) with the finger weights graded over four rings each side
+  of both joints; ped GLBs 13140 → 17418 tris (hair 2632 → 5178, skin 1956 → 3600).
