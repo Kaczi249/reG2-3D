@@ -5859,3 +5859,21 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
   the two-tone is top against flank), the measured `screen_bow_warp` (the art's own arch) and `ws_glass_end` 0.80.
 - Fleet: 367 563 triangles (from 370 857, −3 294); slivers 16 393 (from 16 220); 0 crossings, 0 duplicate triangle
   sets, 0 overhangs, `carcheck --all` 83/0 flagged.
+
+### Car models: the Cop Car's split screen and fenders that stop at the doors (turn 589)
+
+- `vehicle_types.SPLIT_SCREENS`: the Cop Car (12) entry is gone. The 553 reading ("the bright centre is the roof
+  light bar") was wrong — the light bar is at sprite rows 72..95 of the flipped sprite, the measured windscreen band
+  (rows 40..44) is two dark panes either side of a pale pillar that `_split_post` measures at `x -0.016, w 0.063`.
+  Spec 012 regenerated with `windscreen_split: true`; `car_012.glb` rebuilt. The other overrides stand (checked on
+  zoomed crops: A-Type and B-Type are a centre chrome line over one pane, GT-A1 a roundel, Medicar/Fire Truck/U-Jerk
+  the bonnet front, box/deck/container/hot dog no screen).
+- `build_threebox` pontoon fenders: `_front_span[1] = min(_arch_front_end, _door_lo - gap)` and
+  `_rear_span[0] = max(_arch_rear_start, _door_hi + gap)` with `gap = max(0.004, length · 0.004)` — the wing no
+  longer starts inside the rear doorway (up to 139 mm on the Dementia Limousine; 122 Taxi, 91 B-Type/Taxi Xpress,
+  74 Shark, 67 Wellard, 64 Jefferson, 44 Bulwark, 27 Dementia, 5 Romero; 10 mm into the front door on the Dementia).
+- Running boards span the arch lips (`_arch_front_end + 0.004` .. `_arch_rear_start - 0.004`) instead of following
+  the fenders' ends — otherwise the board ran over the rear tyre when the fender was clamped (wheel check: 37 mm
+  into the Wellard's rear tyre).
+- Fleet: 367 563 → 366 603 triangles; slivers 16 388; 0 crossings, 0 duplicate triangle sets, 0 overhangs,
+  `carcheck --all` 83/0 flagged.

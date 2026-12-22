@@ -203,7 +203,9 @@ DOOR_SWINGS = {
 # Keyed by model id; `split_screen` returns None for the cars whose measurement stands.
 SPLIT_SCREENS = {
     6: False,    # Box Car: a box car has no windscreen; the band is the box's side panel
-    12: False,   # Cop Car: the bright centre of the measured band is the roof lightbar's own middle
+    # Turn 587: the Cop Car (12) came off this list. Turn 553 read its pale centre strip as the roof light bar, but
+    # the bar sits on the roof (rows 72..95 of the flipped sprite) while the measured windscreen band (40..44) is
+    # the art's two dark panes either side of a pale pillar — the art draws a split screen there.
     17: False,   # Fire Truck: the band is the grille between the headlamps
     19: False,   # GT-A1: the band is the white roundel painted across the roof
     34: False,   # Medicar: the band is the bonnet front, not a screen

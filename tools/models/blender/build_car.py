@@ -6242,10 +6242,20 @@ def build_threebox():
         # The fenders sweep the full length of the body's ends: from the nose back over the front wheel to the
         # door line, and from behind the doors over the rear wheel to the tail, so the silhouette at every station
         # is the fender's full outline (and a car whose axle sits far back still has its long front wing).
-        _front_span = (stations_z[0] + length * 0.006,
-                       z_front_wheel + _arch_r + min(_pad, length * 0.03))
-        _rear_span = (max(z_rear_wheel - _arch_r - _pad, z_front_wheel + _arch_r + _pad + length * 0.05),
-                      stations_z[-1] - length * 0.006)
+        # They stop at the doors (turn 587, user: "tylne błotniki nachodzą na drzwi tylne"): the spans came from
+        # the arch alone, so a car whose doorway reaches past the arch's front lip (the Dementia Limousine's
+        # 0.172..0.375 against the arch at 0.259, the B-Type's 0.094..0.313 against 0.240, ten of the pontoon
+        # cars) had the wing laid over the rear door and its seam line. The door edges are the same ones the fin
+        # code below clamps to.
+        _door_gap = max(0.004, length * 0.004)
+        # The arch lips: the fender ends the running board butts against (the board runs under the doors from one
+        # arch to the other, so it keeps its own span whatever the doors do to the fenders).
+        _arch_front_end = z_front_wheel + _arch_r + min(_pad, length * 0.03)
+        _arch_rear_start = max(z_rear_wheel - _arch_r - _pad, z_front_wheel + _arch_r + _pad + length * 0.05)
+        _front_end = min(_arch_front_end, _door_lo - _door_gap) if _side_doors else _arch_front_end
+        _rear_start = max(_arch_rear_start, _door_hi + _door_gap) if _side_doors else _arch_rear_start
+        _front_span = (stations_z[0] + length * 0.006, _front_end)
+        _rear_span = (_rear_start, stations_z[-1] - length * 0.006)
 
         def pontoon_fender(side, axle_z, z0, z1, front):
             if z1 - z0 < 0.02:
@@ -6311,9 +6321,12 @@ def build_threebox():
                 pontoon_fender(side, z_front_wheel, _front_span[0], _front_span[1], True)
                 pontoon_fender(side, z_rear_wheel, _rear_span[0], _rear_span[1], False)
 
-            # Running boards: a flat welded shelf in TRIM between the fenders, under the doors.
-            rb_z0 = _front_span[1] + 0.004
-            rb_z1 = _rear_span[0] - 0.004
+            # Running boards: a flat welded shelf in TRIM between the fenders, under the doors. Its span is the
+            # arches' own (not the fenders' ends): a fender clamped back to the rear door's edge leaves the board
+            # running to the arch lip and not into the tyre (the wheel check caught the board 37 mm into the rear
+            # tyre on the Wellard when the board followed the clamped fender).
+            rb_z0 = _arch_front_end + 0.004
+            rb_z1 = _arch_rear_start - 0.004
             if rb_z1 - rb_z0 > 0.03:
                 y_board = base + (belt - base) * 0.085
                 board_t = max(0.007, (belt - base) * 0.038)

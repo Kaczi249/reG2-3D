@@ -20364,3 +20364,42 @@ took turns 577–585 while this was written; the comments say turn 586.)
   lamp, roof `band rows 21..35` lacquer; Schmidt (36, sprite 31) — paint 0.345 0.216 0.169, 677 paint / 33 glass /
   103 chrome / 136 trim / 152 dark, roof lacquer; both screenshots match the previous look, sheet flanks and 2D ends
   unchanged.
+
+## Turn 589 — the Cop Car's split windscreen, and the pontoon fenders stop at the doors
+
+Two user tips: "zwróć też uwagę na dzielone szyby, bo to część charakterystyczna" and "możemy coś zrobić z tylnymi
+błotnikami, bo nachodzą na drzwi tylne".
+
+- **Cop Car (12) gets its split windscreen back.** `vehicle_types.SPLIT_SCREENS` had `12: False` since turn 553 with
+  the reason "the bright centre of the measured band is the roof lightbar's own middle" — but the light bar sits on
+  the roof (rows 72..95 of the flipped sprite, measured on its saturated red/blue pixels), while the measured
+  windscreen band (rows 40..44) is the art's two dark panes either side of a pale 4-px pillar. `_split_post`
+  measured that pillar all along (`x -0.016`, `w 0.063`); only the override threw it away. Removed the entry,
+  regenerated `car_spec_012.json` (`windscreen_split: true`, `windscreen_post {present: true, x -0.016, w 0.063}`)
+  and rebuilt `car_012.glb` (3 900 faces, 5 351 verts; `carcheck --only 12`: post/postS `yes/yes`, slivers 224 → 223,
+  0 crossings, 0 doubles, 0 overhangs). Split windscreens now: 0 Romero, 12 Cop Car, 28 Dementia Limousine, 29
+  Dementia, 35 Benson, 41 Pickup, 64 Truck Cab SX, 82 Jagular XK, 86 Karma Bus (9), plus the 4 split rear windows
+  (0, 35, 42, 62).
+- **The other `SPLIT_SCREENS` overrides checked on 10× sprite crops:** 42 A-Type and 50 B-Type are a chrome/gloss
+  centre line over one pane (it runs down the bonnet), 19 GT-A1 a white roundel, 34 Medicar the bonnet front, 17
+  Fire Truck the light bar, 69 U-Jerk the hood badge, 6/65/66 a box, deck or container, 85 the hot dog — all stay
+  False. Also probed all 30 other measured windscreens for a centre stripe at a lower contrast (0.07): the best hits
+  are Big Bug 0.234, Train Cab 0.214, Wellard 0.204, Aniston BD4 0.184 — every one a bright highlight blob on the
+  glass at 10× zoom, not a pillar, so the 0.25 threshold of `_split_post` stands.
+- **Pontoon fenders clamped to the doors (10 cars).** `build_threebox`'s pontoon spans came from the wheel arches
+  alone (`_rear_span[0] = z_rear_wheel - arch_r - pad`), while `_door_lo`/`_door_hi` were computed and never used.
+  On every pontoon car whose doorway reaches past the arch lip the wing started inside the rear door and covered its
+  paint and seam: 028 Dementia Limousine 139 mm, 056 Taxi 122 mm, 050 B-Type and 051 Taxi Xpress 91 mm, 018 Shark
+  74 mm, 001 Wellard 67 mm, 031 Jefferson 64 mm, 010 Bulwark 44 mm, 029 Dementia 27 mm, 000 Romero 5 mm (and 029's
+  front wing 10 mm into the front door). Now `_front_span[1] = min(arch lip, _door_lo − max(0.004, length·0.004))`
+  and `_rear_span[0] = max(arch lip, _door_hi + gap)`.
+- **Running boards keep the arch span.** They followed the fenders' ends, so with the rear fender clamped to the door
+  the board ran out to the door's edge, over the rear arch — the wheel check caught it 37 mm into the Wellard's rear
+  tyre. `_arch_front_end` / `_arch_rear_start` now hold the arch lips and the board spans between them whatever the
+  doors do to the fenders.
+- **All 83 models rebuilt:** fleet 367 563 → **366 603** triangles; 11 cars changed — 028 4 656 → 4 496, 056 4 814 →
+  4 670, 050 4 628 → 4 500, 051 4 888 → 4 760, 001 4 476 → 4 380, 018 4 696 → 4 600, 031 4 328 → 4 248, 010 4 436 →
+  4 372, 029 4 384 → 4 336, 000 4 258 → 4 242, 012 (count unchanged, split screen); `audit_car_models.py`: 0/83
+  overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 16 388 (was 16 393); `carcheck.py --all`: 83 cars
+  0 flagged; `test_build_car.py` passes; modelsheet side and 3/4 views of the ten pontoon cars checked (door seams
+  and handles now clear of the wing, the wing beginning at the door's trailing edge).

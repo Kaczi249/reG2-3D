@@ -1351,3 +1351,10 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   PostFrame row 14 `mBloomFxaa` (15 rows); GL and Vulkan checked with the TESTFX quads and a night street.
 - 587: car sheet polish — `SpriteWithoutOutline` (silhouette ring averaged from interior) before the plan/end upscale, 2D `endCols` rear/front regions sampled across the width and inward from each column's silhouette, removed `sharp` copy, `CarSheetTexture` 0.01 footprint tolerance, procedural car part detail via `uMatKind` (tyre tread, ribbed lenses, trim grain; ModelFrame row 16.w), verified GL + Vulkan.
 - 588: car sprite classifier chroma distance in a luma-separated YCbCr-like space (`CarChroma`, scale 0.85) for `cdist`, `refinePaint` and the roof same-paint gate — no more division by `r+g+b` on dark pixels; Cop Car and Schmidt debug logs and stills checked.
+- 589: the Cop Car's split windscreen and pontoon fenders clamped to the doors — `vehicle_types.SPLIT_SCREENS` loses
+  `12: False` (turn 553's "lightbar" reading was wrong: the bar is at sprite rows 72..95, the measured band 40..44 is
+  two panes around a pale pillar `_split_post` already measured at `w 0.063`), spec 012 regenerated, `car_012.glb`
+  rebuilt; `build_threebox` `_front_span[1]`/`_rear_span[0]` now stop at the doors (`_door_lo`/`_door_hi`, which were
+  computed but unused) — ten pontoon cars had the rear wing up to 139 mm over the rear door; running boards keep the
+  arch lips (`_arch_front_end`/`_arch_rear_start`); 83 rebuilt: fleet 366 603 tris, slivers 16 388, 0 crossings,
+  0 doubles, 0 overhangs, carcheck 83/0 flagged, `test_build_car.py` passes.
