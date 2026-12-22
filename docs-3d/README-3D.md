@@ -3983,6 +3983,7 @@ has been removed: it existed only because the 3D camera built the `right` vector
 | `REG2_3D_SOUNDDBG=1` | `[sound3d]` log every 60 frames: listener = TPP camera (rel, height above the listener's plane, fwd, up), the state of the 3D sound option and whether the spatial listener is active (`spatial`) |
 | `REG2_3D_PEDSCALEDBG=1` | `[pedscale]` log: reference height of each sprite type and heights of frames 0..39 (where the ped scale comes from) |
 | `REG2_3D_TILESHOT=<tile,...>` | dump of tile art to PPM (`tile_NNN.ppm` in the data directory) — "why does this tile look like that" from an image, not from a screenshot |
+| `REG2_3D_FOLIAGEDBG=1` | `[render3d] foliage tile N: X/Y opaque, rgb R G B` for every map tile the foliage rule accepts (the tree-model tiles of the loaded district, with its coverage and mean palette colour) |
 | `REG2_3D_HUDSTYLE=<0\|1>` | measurement override of HUD STYLE: `1` (or `new`) the GTA San Andreas style HUD, `0` the classic one |
 | `REG2_3D_API=<port>` | command socket on 127.0.0.1:<port> — a script controls the running game: teleport, camera, view, screenshot. Full command description and Python client: [TEST-API.md](./TEST-API.md) |
 | `REG2_3D_GROUNDDBG=x0,y0,x1,y1` | for each cell: highest block, ground height from the game (`FindGroundZForCoord`) and the slope-table entry of that block — "is this wall maybe standing under a ramp" settled with numbers |
@@ -4358,6 +4359,14 @@ dark leaf `(0.15, 0.19, 0.09)` sRGB; `tree_0` trunk + 7 radial limbs + twigs + l
 7 inner V-folded frond ribbons mapped across tile 3 (`palm_frond`). `tile_uv` writes the tile's image top as the
 larger Blender v because the glTF exporter flips v (Blender bottom-left → glTF top-left), so each card lands on its
 own tile in the game. `python3 tools/atlas/veg_atlas.py` writes `assets/atlases/veg.rgba` (+ `veg.png`) by default.
+
+**Which tiles become trees (turn 554).** `world3d_bake.cpp`'s `tileIsFoliage` only accepts a cut-out tile whose
+opaque pixels cover **20–50 %** of it (`opaque * 5 >= total && opaque * 2 < total`) and average dark olive green
+(`(r+g+b)/3 < 60`, `g >= r`, `g - r <= 15`, `15 <= g - b <= 40`). The real canopy tiles are 27.8–28.2 % opaque
+(`bil` 219/220, `wil` 849/856, `ste` 526/530); a district's green roof trim (`ste` 335–337, 1.2–9.6 % opaque) and a
+neon sign (`bil` 404, `g - b = 70`, `b = 8`) fail. The cut-out/object/foliage caches are per bake (local maps, not
+statics keyed on `STexture*`): the tile set is reloaded when the district changes and the new textures reuse the old
+addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded district.
 
 ## Stairs on ramps, 3D effects, ped scale (turn 216)
 

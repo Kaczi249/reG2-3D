@@ -19131,3 +19131,41 @@ tapering). The old code lofted it as the Container's closed box 0.617 tall with 
 **0**, `--overlaps` **209** (was 211), `--doors` clean, `--symmetry` 1 101 / 483 345 (0.23 %), `--slivers` 22 453 (was
 23 174); `carcheck.py --all` 83 cars 0 flagged; `test_build_car.py` all checks; hidden run: `[models3d] 110 models,
 599 356 triangles, 0 failed`.
+
+## Turn 554 — the second district's respawn trees: roof trim is not a canopy, and the foliage cache starts empty per bake
+
+The user: on the second district (`ste`, the Residential stage) at the respawn there are trees in front of the SAVE
+club, while the top-down view has no vegetation there — "zweryfikuj to".
+
+- **Verified.** Hidden `ste` run (`REG2_3D_API`, spawn 113.5,125.5): the classic 2D frame (`view 2d`) shows the
+  SAVE/CLUB 13:17 building and an empty plaza (no tree sprites anywhere in view), while the 3D view has tree models
+  in front of that building and `[render3d] tree models: 3133 foliage blocks -> 482 trees`.
+- **What was wrong, two causes.**
+  - **The foliage rule matched green roof trim.** `tileIsFoliage` (`world3d_bake.cpp`) accepted any cut-out tile
+    whose opaque pixels average dark olive green and cover under half the tile. `REG2_3D_FOLIAGEDBG=1` listed the
+    `ste` tiles passing it: 526, 530 (the real canopy art, 1156/4096 and 1138/4096 opaque, ~28 %) and **335, 336,
+    337** — dark-green eaves/roof-trim strips (392, 343 and 48 opaque = 9.6 %, 8.4 %, 1.2 %; mean RGB ~45/52/36).
+    Those 238 blocks on building roofs (lids at level 2/3, e.g. 110..114,124 level 3 at the spawn) were dropped
+    from the mesh and replaced with trees standing on the ground under them, i.e. a row in front of the SAVE
+    building. `bil` tile 404 (the neon OPEN sign: 2044/4096 opaque, mean RGB 74.8/78.5/8.0) also passed the old
+    rule (not used on a `bil` block, so its count did not show).
+  - **The texture-keyed caches were static.** `sCutOut`, `sObjectArt` and `sFoliageArt` in `Bake()` were function
+    statics keyed by `STexture*` and never cleared. The tile set is reloaded when the district/style changes
+    (`CollectWaterTextures` already notes the new `STexture` objects), so after a level switch the new district's
+    tile could reuse an old `STexture` address and inherit the previous district's cut-out/object/foliage answer
+    (the same class of bug as the sprite texture cache fixed in turn 545).
+- **The fix** (`Source/3D/world3d_bake.cpp`):
+  - `tileIsFoliage` now requires the opaque pixels to cover at least a fifth of the tile (`opaque * 5 >= total`,
+    still under half: `opaque * 2 < total`), and rejects saturated green (`g - b <= 40`): the canopy tiles are
+    27.8–28.2 % opaque, the roof trims 1.2–9.6 % and the neon sign has `g - b = 70.5`, `b = 8`.
+  - `sCutOut`, `sObjectArt` and `sFoliageArt` are per-bake locals (and `sCutOutFaces` a local counter), so each
+    bake starts with empty maps and a district switch cannot reuse the old one's answers.
+  - New diagnostic `REG2_3D_FOLIAGEDBG=1`: prints every tile the rule accepts, with `opaque/total` and mean RGB.
+- **Measured** (hidden Linux runs, same binary, `REG2_3D_API`):
+  - `ste`: foliage tiles **335,336,337,526,530 → 526,530**; tree models **3133 blocks / 482 trees → 2895 blocks /
+    364 trees** (the 238 false blocks gone; 2895 is the map's own 526/530 foliage). Spawn views before/after: the
+    row of trees in front of the SAVE building is gone, the entrance is clear in TPP and in the 3D top-down;
+    the real park trees (blocks at 112..114,130..133, walls 526/530) remain south of the plaza.
+  - `bil`: foliage tiles 219,220 (tile 404 no longer listed), **952 blocks -> 119 trees** unchanged.
+  - `wil`: foliage tiles 849,856, **576 blocks -> 72 trees** unchanged.
+  - `tools/build3d.sh --target gta2` builds clean.

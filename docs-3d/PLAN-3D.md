@@ -1211,3 +1211,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `WHEEL_SIDES` 12 → fleet 576 818 → 534 046 tris; Transporter is the car carrier its sprite draws (open deck above
   the wheels, side rails, chrome runners, arch, ramp; 0.617 → 0.225 high); overhangs 0, crossings 0, doubles 0,
   overlaps 209, symmetry 0.23 %, slivers 22 453, carcheck 83/0.
+- 554: the second district's respawn trees — `tileIsFoliage` now needs 20–50 % opaque coverage and `g - b <= 40`
+  (ste roof trim 335–337 at 1.2–9.6 % was taken for canopy; bil neon 404 excluded too), the cut-out/object/foliage
+  caches are per bake instead of static `STexture*` maps; `REG2_3D_FOLIAGEDBG=1` lists the accepted tiles; ste
+  3133 blocks/482 trees → 2895/364, bil 952/119 and wil 576/72 unchanged.

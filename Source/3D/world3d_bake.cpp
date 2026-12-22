@@ -661,9 +661,12 @@ bool Bake()
     // own capture flags those tiles, and a face this bake builds itself has to carry the same flag: a repaired wall or
     // a closed gap drawn without it turns the transparent part of the art into a solid slab of its background colour,
     // which is what a black rectangle in front of a fence looks like.
-    static std::map<const STexture*, bool> sCutOut;
-    static int sCutOutFaces;
-    const auto tileCutOut = [](const void* pKey) -> bool {
+    // Per-bake caches: the keys are the level's STexture objects, and the game reloads the tile set when the district
+    // or style changes, freeing the old textures and allocating the new ones at the same addresses. A cache kept in a
+    // static map would then answer for the previous district's art (a bil tree tile pointing at a ste roof tile).
+    std::map<const STexture*, bool> sCutOut;
+    int sCutOutFaces = 0;
+    const auto tileCutOut = [&sCutOut, &sCutOutFaces](const void* pKey) -> bool {
         const STexture* pTile = static_cast<const STexture*>(pKey);
         if (!pTile || !pTile->field_14_original_pixel_data_ptr)
         {
@@ -701,8 +704,8 @@ bool Bake()
     // mostly a hole. It is decoration, not mass: the top-down view can treat it as an ordinary lid or panel because
     // nothing is ever seen behind it, but in 3D a wall behind it is still visible and the cell it sits on is not
     // part of the building. Everything that asks "is this cell solid" or "is there a wall here" has to say no.
-    static std::map<const STexture*, bool> sObjectArt;
-    const auto tileIsObject = [&tileCutOut](const void* pKey) -> bool {
+    std::map<const STexture*, bool> sObjectArt;
+    const auto tileIsObject = [&tileCutOut, &sObjectArt](const void* pKey) -> bool {
         const STexture* pTile = static_cast<const STexture*>(pKey);
         if (!pTile || !pTile->field_14_original_pixel_data_ptr || !tileCutOut(pKey))
         {
@@ -740,8 +743,8 @@ bool Bake()
     // one stood up on a neighbouring wall) reads as a levitating clump of branches. Those cells are dropped from the
     // world geometry here and handed to the renderer as tree models standing on the ground under them — the 2D view
     // keeps its own tile. The palette is the same one the tile dump reads: mRaw at the end of PalEntry.
-    static std::map<const STexture*, bool> sFoliageArt;
-    const auto tileIsFoliage = [&tileCutOut](const void* pKey) -> bool {
+    std::map<const STexture*, bool> sFoliageArt;
+    const auto tileIsFoliage = [&tileCutOut, &sFoliageArt](const void* pKey) -> bool {
         const STexture* pTile = static_cast<const STexture*>(pKey);
         if (!pTile || !pTile->field_14_original_pixel_data_ptr || !pTile->field_18_pPaltData || !tileCutOut(pKey))
         {
@@ -775,16 +778,52 @@ bool Bake()
             }
         }
         bool foliage = false;
-        if (opaque > 0 && total > 0 && opaque * 2 < total)
+        // A canopy fills a good part of its cut-out tile (the tree tiles are about 28 % opaque). A green roof trim
+        // (ste tiles 335-337, under 10 % opaque) is cut out too and averages the same dark olive, but it is a strip,
+        // not a tree: requiring a fifth of the tile keeps it out.
+        if (opaque > 0 && total > 0 && opaque * 5 >= total && opaque * 2 < total)
         {
             const double r = sumR / opaque, g = sumG / opaque, b = sumB / opaque;
             // Dark olive green: brighter than a black grille, greener than wood or a pipe (which are grey/tan), and
-            // not the flat saturated green of a painted awning (whose green is far above its red).
-            foliage = (r + g + b) / 3.0 < 60.0 && g >= r && g - b >= 15.0 && g - r <= 15.0;
+            // not the flat saturated green of a painted awning or a neon sign (bil tile 404: g - b = 70, b = 8).
+            foliage = (r + g + b) / 3.0 < 60.0 && g >= r && g - b >= 15.0 && g - b <= 40.0 && g - r <= 15.0;
         }
         sFoliageArt[pTile] = foliage;
         return foliage;
     };
+    // REG2_3D_FOLIAGEDBG=1: every map tile the foliage rule accepts, with its opaque coverage and mean palette
+    // colour, so a district's tree tiles can be checked against the tile art itself.
+    if (getenv("REG2_3D_FOLIAGEDBG") && gGtx_0x106C && gTextureCache_15D8)
+    {
+        for (u32 t = 1; t < block_face::tile_idx_mask + 1; t++)
+        {
+            const u16 tile = static_cast<u16>(gGtx_0x106C->GetTile(static_cast<u16>(t)));
+            const STexture* pTile = tile ? gTextureCache_15D8->GetTexture(tile) : NULL;
+            if (pTile && pTile->field_14_original_pixel_data_ptr && pTile->field_18_pPaltData && tileCutOut(pTile) &&
+                tileIsFoliage(pTile))
+            {
+                const u32* pPal = reinterpret_cast<const u32*>(pTile->field_18_pPaltData) + (512 / 2) + 512;
+                int total = 0, opaque = 0;
+                double sumR = 0.0, sumG = 0.0, sumB = 0.0;
+                for (int y = 0; y < pTile->field_10_height; y++)
+                {
+                    const u8* pSrc = pTile->field_14_original_pixel_data_ptr + static_cast<size_t>(y) * 256;
+                    for (int x = 0; x < pTile->field_E_width; x++)
+                    {
+                        total++;
+                        if (pSrc[x] == 0) continue;
+                        opaque++;
+                        const u32 c = pPal[pSrc[x]];
+                        sumR += static_cast<double>((c >> 16) & 0xFF);
+                        sumG += static_cast<double>((c >> 8) & 0xFF);
+                        sumB += static_cast<double>(c & 0xFF);
+                    }
+                }
+                fprintf(stderr, "[render3d] foliage tile %u: %d/%d opaque, rgb %.1f %.1f %.1f\n",
+                        static_cast<unsigned>(t), opaque, total, sumR / opaque, sumG / opaque, sumB / opaque);
+            }
+        }
+    }
     const auto faceTexture = [](u16 face) -> const STexture* {
         if (!gGtx_0x106C || !gTextureCache_15D8)
         {
