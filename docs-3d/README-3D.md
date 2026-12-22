@@ -1611,7 +1611,9 @@ mirrors the same numbers. 1128 vertices carry finger weights, 13140 tris per ped
 `pedpose.py` opens the four fingers per finger (`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of
 `finger_open`) and opposes the thumb across the palm about z (`THUMB_OPPOSE` 0.30 rad, sign mirrored on the left
 hand); its new `smoke` action shows the cigarette drag (the tip measures 2.6 mm from the mouth seam in `SMOKE_POSE`).
-The engine's `JointPose` still uses the single `fingerOpen`.
+The engine's `JointPose` mirrors the same values since turn 606: per-finger opening shares 1.00 / 0.94 / 0.84 /
+0.70 before the proximal/distal curl, and the thumb's x opening `fingerOpen·(distal ? 0.55 : 0.85)` composed with
+its opposition about z (`0.30·fingerOpen`, sign mirrored on the left hand, `MatMultiply(rx, rz, out)`).
 
 **Hair detail and the rebuilt hand (turn 547).** `hair_cap` takes `comb` (ridges round the head:
 `1 + comb·(0.72·cos(n·a + φ) + 0.28·cos((2n + 1)·a + 1.3 + φ))`) and `rip` (a ragged hairline) with `skull_pt` as the

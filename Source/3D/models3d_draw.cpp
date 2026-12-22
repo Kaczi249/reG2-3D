@@ -6830,15 +6830,26 @@ static void JointPose(const char* pName, float phase, float amp, float run, floa
         const bool distal = strstr(pName, "2.") != NULL;
         // The distal joint gives up its curl first (it is bent ~104 degrees round the grip at rest, and a half-open
         // finger is nearly straight already), so its angle follows the square root of the opening.
-        const float angle = distal ? 1.75f * sqrtf(fingerOpen) : 1.35f * fingerOpen;
+        // Each finger follows the opening by its own share (pedpose.py FINGER_OPEN): the index straightens first,
+        // the little finger keeps more of its curl, so an opened hand fans out instead of opening as one plate.
+        const float open = fingerOpen * (strstr(pName, "Index") ? 1.00f
+                                         : strstr(pName, "Middle") ? 0.94f
+                                         : strstr(pName, "Ring") ? 0.84f : 0.70f);
+        const float angle = distal ? 1.75f * sqrtf(open) : 1.35f * open;
         MatRotationZ(left ? angle : -angle, out);
         return;
     }
     if (strstr(pName, "Thumb"))
     {
-        // The thumb opens forwards, out of the palm, about x — the same on both hands, x being the mirror axis.
+        // The thumb opens forwards, out of the palm, about x — the same on both hands, x being the mirror axis —
+        // and opposes across the palm about z as the hand opens (pedpose.py THUMB_OPPOSE, 0.30 rad; the left hand's
+        // z points the other way, so the sign is mirrored).
         const bool distal = strstr(pName, "2.") != NULL;
-        MatRotationX(fingerOpen * (distal ? 0.55f : 0.85f), out);
+        float rx[16];
+        float rz[16];
+        MatRotationX(fingerOpen * (distal ? 0.55f : 0.85f), rx);
+        MatRotationZ(0.30f * fingerOpen * (left ? 1.0f : -1.0f), rz);
+        MatMultiply(rx, rz, out);
         return;
     }
     if (strstr(pName, "Hand"))

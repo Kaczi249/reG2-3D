@@ -1410,3 +1410,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   0.35..0.45; measured at 146 fps: dive card 9 frames f916..f924, gap 3 (blur peak 0.9998 at f926), model 8 frames
   f928..f935; climb model out f1547..f1554, gap 3, card in f1558..f1565; `veildbg` logs spr/model.
 - 605: light shafts — effect slots 10 (beam cone) and 11 (halo) in `MakeEffectPixels`, `EmitLightShafts` (frame3d.cpp, from GatherFrameLights after SetDynamicLights, TPP only) emits a halo per kept light and a cone per beam light, sized/alpha from haze = 0.72 + 26·fog + 0.65·rain, mist = 1 + 28·fog + 0.45·rain; `REG2_3D_LIGHTSHAFT=<f>`, `REG2_3D_LIGHTSHAFTDBG=1`; measured GL 50 halos signed +0.55 (fog +1.44), beam test +[6.05,6.38,6.13], Vulkan same, prof period 6.33–6.73 ms unchanged; noted `port_FrameLights` is empty in 3D (Submit runs only in the skipped MapRenderer) so beams are exercised via REG2_3D_TESTBEAM.
+- 606: the turn-600 pedpose finger values mirrored in the engine's `JointPose` (`models3d_draw.cpp`): per-finger
+  opening shares 1.00 / 0.94 / 0.84 / 0.70 (`FINGER_OPEN`) before the proximal/distal curl, thumb opposition
+  0.30 rad about z (`THUMB_OPPOSE`, mirrored on the left hand) composed with its x opening; hidden test run with
+  the worktree build: 110 models, 420 301 triangles, 0 failed, punch/smoke poses render as before.

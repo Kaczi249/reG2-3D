@@ -20911,3 +20911,20 @@ additive quads. (Parallel sessions took turns 587–603 while this was written; 
     runs only in the top-down `MapRenderer`, which the 3D view skips) — the 3D light list holds the level's light
     grid and the neon signs only, so the cones are verified with `REG2_3D_TESTBEAM` and follow the list whenever
     beams are in it.
+
+## Turn 606 — per-finger opening and thumb opposition in the engine's `JointPose` (the turn-600 pedpose values)
+
+The turn-600 `pedpose.py` change (`FINGER_OPEN`, `THUMB_OPPOSE`) is now mirrored in the game's `JointPose`
+(`Source/3D/models3d_draw.cpp`, the four-finger and thumb branches):
+
+- **Fingers.** Each finger follows `fingerOpen` by its own share before the existing curl — index 1.00, middle 0.94,
+  ring 0.84, little 0.70 — so the proximal angle is `1.35·open` and the distal `1.75·√open` of that share: an
+  opened hand fans out (the index straightens first, the little finger keeps more of its curl). `fingerOpen` 0 (a
+  hand on a gun, the punch, the start of a throw) is unchanged; `ProneAnim`/`JumpAnim` slack untouched.
+- **Thumb.** The x opening (`fingerOpen · (distal ? 0.55 : 0.85)`) is composed with an opposition across the palm
+  about z, `0.30 · fingerOpen`, sign mirrored on the left hand (`MatMultiply(rx, rz, out)`).
+- **Verified.** The file compiles (`models3d_draw.cpp.o`), and a worktree build of the same change ran hidden
+  (`REG2_3D_HIDDEN=1`, API): `[models3d] 110 models, 420301 triangles, 0 failed`, the test body posed via
+  `REG2_3D_TESTPUNCH=0.5` and `REG2_3D_TESTSMOKE=1` renders as before. The build carried the parallel session's
+  relief/light work-in-progress because committed HEAD (`t603`) was transiently inconsistent there
+  (`world3d.cpp`'s `mSmoothPasses` before their `tile_relief.hpp` hunk) — this change is that 14-line hunk only.
