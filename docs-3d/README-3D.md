@@ -2610,6 +2610,13 @@ a 1×1 cell, block level = 1 cell of height, a lid at `z = level + 1`; shape fro
 textures from `gTextureCache_15D8->mTileTextures[idx & 0x3FF]`. The game camera stays untouched — the tile
 renderer computes the visible range from its height, so lowering it collapses the map to a few blocks.
 
+**Collision walls with no tile (turn 559).** A side word with `wall` (bit 10) or `bullet_wall` (bit 11), not `flat`
+(bit 12), and tile 0 is an invisible collision wall in the original top-down view (`MapRenderer` skips tile 0); the
+bake dresses it in 3D without writing to the map: another wall of the same block first, then a neighbour's same
+side, then the map's most common wall tile. Flat words keep their original behaviour, the map border ring stays
+invisible (turn 259), and the repair also covers partial shapes and diagonal walls (`0xB4..0xC0`, vertical sides
+and the slanted quad).
+
 | variable | effect |
 | --- | --- |
 | `REG2_3D_TPP=1` (or the `V` key) | third-person view: map from meshes + models, player sprite hidden |
@@ -2727,6 +2734,7 @@ renderer computes the visible range from its height, so lowering it collapses th
 | `REG2_3D_LIGHTCOUNT=<n>` | cap the dynamic lights handed to the shader (`1..kFrameLights`; default and ceiling `kFrameLights`) |
 | `REG2_3D_MOTIONBLUR=<f>` | motion blur strength in the post pass (default 0.65; `0` disables it) |
 | `REG2_3D_NOGAP=1` | bake without the facade-gap repair (A/B) |
+| `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |
 | `REG2_3D_NOPAVECELLS=1` | bake without the per-cell paving plane (off by default; also shown as `pave` in the debug panel) |
 | `REG2_3D_PAVECELLS=1` | enable the per-cell paving plane in the bake (debug, off by default) |

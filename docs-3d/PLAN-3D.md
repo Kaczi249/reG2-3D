@@ -1232,3 +1232,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 558: weapon-reach reticle (frontend-fix P1.2) — `WeaponReach` table in `twin_stick.cpp`, on-foot selected weapon from
   `GetCurrPlayerWeapon()`, a 35 % pulse while attack is held; measured pistol 40 px, rocket 61 px, flamethrower
   25 px, firing 54 px; restored build checked in GL (144 fps, weather stages) and Vulkan (72 fps) hidden runs.
+- 559: collision walls with tile 0 textured in the bake — `faceCollides` (wall | bullet_wall, not flat), same-block
+  → neighbour → map fallback tile (`sameBlockFaceTexture`), `REG2_3D_COLLISIONWALLS=0` A/B switch, partial and
+  diagonal wall shapes (vertical sides + slanted quad), counters/log (bil 6 762 / ste 4 505 faces; pick A/B).

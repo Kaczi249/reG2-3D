@@ -221,6 +221,10 @@ static const u8 kTileFlagsSide[4][8] = {
     {0x02, 0x0A, 0x22, 0x2A, 0x42, 0x4A, 0x62, 0x6A}, // bottom - MapRenderer::kBottomSideFlags
 };
 static const u8 kTileFlagsLid[8] = {0x00, 0x08, 0x20, 0x28, 0x40, 0x48, 0x60, 0x68}; // MapRenderer::kLidFlags
+// The two tables MapRenderer::DrawDiagonal*Face uses on the slanted quad; the vertex order is the order the
+// game projects its corners in, so the same base square and driver transform as a flat wall apply.
+static const u8 kTileFlagsDiagLeft[8] = {0x25, 0x35, 0x45, 0x55, 0x65, 0x75, 0x05, 0x15};  // kDiagonalLeftFlags
+static const u8 kTileFlagsDiagRight[8] = {0x65, 0x75, 0x05, 0x15, 0x25, 0x35, 0x45, 0x55}; // kDiagonalRightFlags
 
 // The driver's transform over the four corners' uvs (corner order: the game's own for that face).
 void ApplyTileFlags(u16 flags, float uv[4][2])
@@ -332,6 +336,21 @@ bool PartialShapeBounds(u8 shapeBits, float& x0, float& x1, float& y0, float& y1
         case 0xEC: x0 = f; x1 = o; y0 = f; y1 = o; return true;          // bottom-right
         case 0xF0: x0 = 0.0f; x1 = e; y0 = f; y1 = o; return true;       // bottom-left
         case 0xF4: x0 = e; x1 = f; y0 = e; y1 = f; return true;          // centre
+        default: return false;
+    }
+}
+
+// The vertical sides MapRenderer::DrawDiagonalWall* draws for the four diagonal wall shapes: up-left keeps its
+// right and bottom sides, up-right its left and bottom, down-left its right and top, down-right its left and top.
+// The diagonal's own word is the slanted face: left for the up-left/down-left shapes, right for the other two.
+bool DiagonalWallSideFace(u8 shapeBits, int face)
+{
+    switch (shapeBits)
+    {
+        case DIAGONAL_WALL_UP_LEFT: return face == 1 || face == 3;
+        case DIAGONAL_WALL_UP_RIGHT: return face == 0 || face == 3;
+        case DIAGONAL_WALL_DOWN_LEFT: return face == 1 || face == 2;
+        case DIAGONAL_WALL_DOWN_RIGHT: return face == 0 || face == 2;
         default: return false;
     }
 }
@@ -566,6 +585,21 @@ bool Bake()
     int lidsCeiling = 0;
     int lidsCeilingBorrowed = 0;
     int undersides = 0;
+    // Collision walls the map leaves without art: a side word with the wall or bullet-wall bit and tile 0 is
+    // invisible in the original top-down view (MapRenderer::draw_triangle skips texture_idx 0) and the player can
+    // still walk or shoot into it; in 3D it is a black hole. The repair below dresses those faces and never writes
+    // anything back to the map. REG2_3D_COLLISIONWALLS=0 turns the repair off (A/B switch; default on).
+    static const bool sCollisionWallFill = []() -> bool {
+        const char* pValue = getenv("REG2_3D_COLLISIONWALLS");
+        return pValue == NULL || atoi(pValue) != 0;
+    }();
+    const auto faceCollides = [](u16 word) -> bool {
+        return (word & (block_face::wall | block_face::bullet_wall)) != 0 && (word & block_face::flat) == 0;
+    };
+    int collisionWallsFilled = 0;
+    int collisionWallsSameBlock = 0;
+    int collisionWallsNeighbour = 0;
+    int collisionWallsFallback = 0;
     // A tile word to the texture it names, with the same validity test the repair uses below.
     const auto resolveTile = [](u16 word) -> const STexture* {
         if (!gGtx_0x106C || !gTextureCache_15D8)
@@ -1092,7 +1126,8 @@ bool Bake()
                     const u16 words[4] = {pB->mLeft, pB->mRight, pB->mTop, pB->mBottom};
                     for (int f = 0; f < 4; f++)
                     {
-                        if ((words[f] & block_face::wall) && (words[f] & block_face::tile_idx_mask) != 0)
+                        if ((words[f] & (block_face::wall | block_face::bullet_wall)) != 0 &&
+                            (words[f] & block_face::tile_idx_mask) != 0)
                         {
                             sWallTileUse[words[f] & block_face::tile_idx_mask]++;
                         }
@@ -1323,13 +1358,49 @@ bool Bake()
                                                  : direction == 1 ? pN->mRight
                                                  : direction == 2 ? pN->mTop
                                                                   : pN->mBottom;
-                                if ((word & block_face::wall) && (word & block_face::tile_idx_mask) != 0)
+                                if ((word & (block_face::wall | block_face::bullet_wall)) != 0 &&
+                                    (word & block_face::tile_idx_mask) != 0)
                                 {
                                     if (const STexture* pTex = faceTexture(word))
                                     {
                                         return pTex;
                                     }
                                 }
+                            }
+                        }
+                    }
+                    return NULL;
+                };
+                // Option B: before a tile comes from a neighbour, borrow one from another wall of this same block.
+                // An invisible collision side usually sits on a block whose visible sides carry the facade's own
+                // tile, so the block itself is the closest art there is. The lid is the last resort of the same
+                // block (it has no wall bit); a tree or object picture is never borrowed as a facade.
+                const auto sameBlockFaceTexture = [&](int face) -> const STexture* {
+                    const u16 sideWords[4] = {pBlock->mLeft, pBlock->mRight, pBlock->mTop, pBlock->mBottom};
+                    for (int k = 0; k < 4; k++)
+                    {
+                        if (k == face)
+                        {
+                            continue;
+                        }
+                        const u16 other = sideWords[k];
+                        if ((other & (block_face::wall | block_face::bullet_wall)) != 0 &&
+                            (other & block_face::tile_idx_mask) != 0)
+                        {
+                            if (const STexture* pTex = faceTexture(other))
+                            {
+                                return pTex;
+                            }
+                        }
+                    }
+                    if ((pBlock->mLid & block_face::tile_idx_mask) != 0)
+                    {
+                        if (const STexture* pTex = faceTexture(pBlock->mLid))
+                        {
+                            if (!tileIsFoliage(reinterpret_cast<const void*>(pTex)) &&
+                                !tileIsObject(reinterpret_cast<const void*>(pTex)))
+                            {
+                                return pTex;
                             }
                         }
                     }
@@ -1461,7 +1532,12 @@ bool Bake()
                         // The game's own partial block geometry: the face sits on the shape's footprint, not on
                         // the whole cell side, and its UVs are the corresponding sub-rectangle of the tile. The
                         // capture holds only the faces the 2D projection saw; rebuild the missing ones here.
-                        if ((word & block_face::wall) == 0 || (word & block_face::tile_idx_mask) == 0)
+                        if ((word & (block_face::wall | block_face::bullet_wall)) == 0)
+                        {
+                            continue;
+                        }
+                        const bool noTile = (word & block_face::tile_idx_mask) == 0;
+                        if (noTile && !sCollisionWallFill)
                         {
                             continue;
                         }
@@ -1472,8 +1548,39 @@ bool Bake()
                         {
                             continue;
                         }
-                        const STexture* pFace = faceTexture(word);
-                        if (!pFace)
+                        if (noTile && (x == 0 || y == 0 || x == 255 || y == 255))
+                        {
+                            continue;
+                        }
+                        const STexture* pFace = noTile ? NULL : faceTexture(word);
+                        if (noTile)
+                        {
+                            pFace = sameBlockFaceTexture(f);
+                            if (pFace)
+                            {
+                                collisionWallsSameBlock++;
+                                recordDressed(x, y, static_cast<int>(level), f, word, 7);
+                            }
+                            else if ((pFace = neighbourFaceTexture(f)) != NULL)
+                            {
+                                wallsBorrowed++;
+                                collisionWallsNeighbour++;
+                                recordDressed(x, y, static_cast<int>(level), f, word, 3);
+                            }
+                            else if (pFallbackWall)
+                            {
+                                pFace = pFallbackWall;
+                                wallsFallback++;
+                                collisionWallsFallback++;
+                                recordDressed(x, y, static_cast<int>(level), f, word, 4);
+                            }
+                            if (!pFace)
+                            {
+                                continue;
+                            }
+                            collisionWallsFilled++;
+                        }
+                        else if (!pFace)
                         {
                             continue;
                         }
@@ -1553,7 +1660,7 @@ bool Bake()
                             }
                         }
                         PartialUvBasis basis;
-                        u16 uvFlags = kTileFlagsSide[f][(word >> 13) & 7];
+                        u16 uvFlags = kTileFlagsSide[f][noTile ? 0 : ((word >> 13) & 7)];
                         if ((word & block_face::flat) != 0)
                         {
                             uvFlags = static_cast<u16>(uvFlags | 0x80);
@@ -1600,7 +1707,7 @@ bool Bake()
                         }
                         continue;
                     }
-                    bool wordWall = (word & block_face::wall) != 0 && (word & block_face::flat) == 0;
+                    bool wordWall = faceCollides(word);
                     const gmp_block_info* pNext =
                         (nx < 0 || ny < 0 || nx > 255 || ny > 255)
                             ? NULL
@@ -1643,9 +1750,14 @@ bool Bake()
                     {
                         continue;
                     }
-                    if ((word & block_face::tile_idx_mask) == 0)
+                    const bool noTile = (word & block_face::tile_idx_mask) == 0;
+                    if (noTile)
                     {
                         wallsNoTile++;
+                        if (!sCollisionWallFill)
+                        {
+                            continue;
+                        }
                     }
                     if (gapFace)
                     {
@@ -1670,10 +1782,22 @@ bool Bake()
                     // A shaped block that is not one of the nine partial shapes draws its walls as diagonals or
                     // trapezoids of its own; a flat wall here would be a second layer over the shape the game
                     // already made. A gradient ramp is the exception: its sides are built below from the slope.
-                    if (!flatBlock && !gradientSlope && after != before)
+                    // A diagonal wall's two vertical sides are ordinary flat walls and are rebuilt like one; its
+                    // slanted face is handled after the side loop.
+                    const bool diagWallBlock =
+                        slopeBits >= DIAGONAL_WALL_UP_LEFT && slopeBits <= DIAGONAL_WALL_DOWN_RIGHT;
+                    const bool diagSideFace = DiagonalWallSideFace(slopeBits, f);
+                    if (!flatBlock && !gradientSlope)
                     {
-                        wallsOnSloped++;
-                        continue;
+                        if (diagWallBlock && !diagSideFace)
+                        {
+                            continue;
+                        }
+                        if (after != before && !diagSideFace)
+                        {
+                            wallsOnSloped++;
+                            continue;
+                        }
                     }
                     // Per face, not per block: a block that drew its lid and lost one of its walls is a wall the
                     // player walks into with nothing to see either.
@@ -1735,30 +1859,60 @@ bool Bake()
                     }
                     // A ramp side the ramp itself has no word for is stored on the cell beside it, as that cell's
                     // face pointing back at the ramp: same plane, and the tile and its rotation come from there.
+                    // A collision face with no tile first borrows from another wall of its own block (option B);
+                    // the neighbour and then the map's most common wall tile stand behind it.
                     if (!pFace)
                     {
-                        pFace = neighbourFaceTexture(f);
-                        if (pFace)
+                        bool collisionFace = false;
+                        if (noTile)
                         {
-                            wallsBorrowed++;
-                            recordDressed(x, y, static_cast<int>(level), f, word, 3);
+                            pFace = sameBlockFaceTexture(f);
+                            if (pFace)
+                            {
+                                collisionWallsSameBlock++;
+                                collisionFace = true;
+                                recordDressed(x, y, static_cast<int>(level), f, word, 7);
+                            }
                         }
-                        else if (pFallbackWall)
+                        if (!pFace)
                         {
-                            pFace = pFallbackWall;
-                            wallsFallback++;
-                            recordDressed(x, y, static_cast<int>(level), f, word, 4);
+                            pFace = neighbourFaceTexture(f);
+                            if (pFace)
+                            {
+                                wallsBorrowed++;
+                                if (noTile)
+                                {
+                                    collisionWallsNeighbour++;
+                                    collisionFace = true;
+                                }
+                                recordDressed(x, y, static_cast<int>(level), f, word, 3);
+                            }
+                            else if (pFallbackWall)
+                            {
+                                pFace = pFallbackWall;
+                                wallsFallback++;
+                                if (noTile)
+                                {
+                                    collisionWallsFallback++;
+                                    collisionFace = true;
+                                }
+                                recordDressed(x, y, static_cast<int>(level), f, word, 4);
+                            }
+                            else
+                            {
+                                continue;
+                            }
                         }
-                        else
+                        if (collisionFace)
                         {
-                            continue;
+                            collisionWallsFilled++;
                         }
                     }
                     // A flat wall takes the tile exactly the way the game draws that face: its side's flag table and
                     // the driver's transform over the game's corner order (TileFaceUv). A ramp side has no such
                     // picture to copy — its tile is stretched over a trapezoid — so it keeps the height-based v.
                     float faceUvAll[4][2];
-                    if (flatBlock)
+                    if (flatBlock || diagSideFace)
                     {
                         // A word without a tile of its own has no mode to obey: the tile this face borrows comes
                         // round unrotated, as it always did.
@@ -1819,6 +1973,99 @@ bool Bake()
                         const int along = f < 2 ? y : x;
                         PortWorld3D::AddGapRange(gapTriFrom, PortWorld3D::CapturedCount(), axis, plane, along,
                                                  static_cast<int>(level));
+                    }
+                }
+                // The slanted face of a diagonal wall block (0xB4..0xC0): MapRenderer::DrawDiagonal*Face draws one
+                // vertical quad along the cell's diagonal, from the left word (up-left, down-left) or the right
+                // word (up-right, down-right), and draws nothing when that word has tile 0. A collision word with
+                // no tile is dressed here like a flat wall, with the diagonal's own UV table and corner order.
+                if (sCollisionWallFill && slopeBits >= DIAGONAL_WALL_UP_LEFT &&
+                    slopeBits <= DIAGONAL_WALL_DOWN_RIGHT)
+                {
+                    const bool leftDiag =
+                        slopeBits == DIAGONAL_WALL_UP_LEFT || slopeBits == DIAGONAL_WALL_DOWN_LEFT;
+                    const u16 diagWord = leftDiag ? pBlock->mLeft : pBlock->mRight;
+                    if (faceCollides(diagWord) && (diagWord & block_face::tile_idx_mask) == 0 &&
+                        !(x == 0 || y == 0 || x == 255 || y == 255))
+                    {
+                        const int diagSide = leftDiag ? 0 : 1;
+                        const STexture* pFace = sameBlockFaceTexture(diagSide);
+                        int reason = 7;
+                        if (pFace)
+                        {
+                            collisionWallsSameBlock++;
+                        }
+                        else if ((pFace = neighbourFaceTexture(diagSide)) != NULL)
+                        {
+                            wallsBorrowed++;
+                            collisionWallsNeighbour++;
+                            reason = 3;
+                        }
+                        else if (pFallbackWall)
+                        {
+                            pFace = pFallbackWall;
+                            wallsFallback++;
+                            collisionWallsFallback++;
+                            reason = 4;
+                        }
+                        if (pFace)
+                        {
+                            collisionWallsFilled++;
+                            recordDressed(x, y, static_cast<int>(level), 4, diagWord, reason);
+                            float uv[4][2] = {{0.5f, 0.5f}, {63.5f, 0.5f}, {63.5f, 63.5f}, {0.5f, 63.5f}};
+                            ApplyTileFlags(leftDiag ? kTileFlagsDiagLeft[0] : kTileFlagsDiagRight[0], uv);
+                            // Corner order is the game's own: the order each DrawDiagonal*Face projects them in.
+                            float world[4][3];
+                            if (slopeBits == DIAGONAL_WALL_UP_LEFT)
+                            {
+                                world[0][0] = fx + 1.0f; world[0][1] = fy;        world[0][2] = z0;
+                                world[1][0] = fx + 1.0f; world[1][1] = fy;        world[1][2] = z1;
+                                world[2][0] = fx;        world[2][1] = fy + 1.0f; world[2][2] = z1;
+                                world[3][0] = fx;        world[3][1] = fy + 1.0f; world[3][2] = z0;
+                            }
+                            else if (slopeBits == DIAGONAL_WALL_UP_RIGHT)
+                            {
+                                world[0][0] = fx;        world[0][1] = fy;        world[0][2] = z1;
+                                world[1][0] = fx;        world[1][1] = fy;        world[1][2] = z0;
+                                world[2][0] = fx + 1.0f; world[2][1] = fy + 1.0f; world[2][2] = z0;
+                                world[3][0] = fx + 1.0f; world[3][1] = fy + 1.0f; world[3][2] = z1;
+                            }
+                            else if (slopeBits == DIAGONAL_WALL_DOWN_LEFT)
+                            {
+                                world[0][0] = fx;        world[0][1] = fy;        world[0][2] = z0;
+                                world[1][0] = fx;        world[1][1] = fy;        world[1][2] = z1;
+                                world[2][0] = fx + 1.0f; world[2][1] = fy + 1.0f; world[2][2] = z1;
+                                world[3][0] = fx + 1.0f; world[3][1] = fy + 1.0f; world[3][2] = z0;
+                            }
+                            else
+                            {
+                                world[0][0] = fx + 1.0f; world[0][1] = fy;        world[0][2] = z1;
+                                world[1][0] = fx + 1.0f; world[1][1] = fy;        world[1][2] = z0;
+                                world[2][0] = fx;        world[2][1] = fy + 1.0f; world[2][2] = z0;
+                                world[3][0] = fx;        world[3][1] = fy + 1.0f; world[3][2] = z1;
+                            }
+                            static const int kDiagTri[2][3] = {{0, 1, 2}, {0, 2, 3}};
+                            for (int t = 0; t < 2; t++)
+                            {
+                                float triWorld[3][3];
+                                float triUv[3][2];
+                                for (int c = 0; c < 3; c++)
+                                {
+                                    const int corner = kDiagTri[t][c];
+                                    for (int a = 0; a < 3; a++)
+                                    {
+                                        triWorld[c][a] = world[corner][a];
+                                    }
+                                    triUv[c][0] = uv[corner][0];
+                                    triUv[c][1] = uv[corner][1];
+                                }
+                                PortWorld3D::SetCaptureFromBake(true);
+                                PortWorld3D::CaptureTriangle(pFace, triWorld, triUv, tileCutOut(pFace));
+                                PortWorld3D::SetCaptureFromBake(false);
+                                repairedFaces++;
+                                repairedWalls++;
+                            }
+                        }
                     }
                 }
                 // The lid as well, and only for a flat block: the game's renderer drops the tops its own projection
@@ -2280,6 +2527,17 @@ bool Bake()
             repairedFaces, repairedWalls, repairedLids, repairedCells, liddedFlat, liddedSloped, liddedFlatMissing,
             wallsOnSloped, wallsNoTile, lidsNoTile, wallsBorrowed, lidsBorrowed, wallsFallback, lidsFallback,
             lidsCeiling, lidsCeilingBorrowed, wallsGap, undersides, sCutOutFaces);
+    if (sCollisionWallFill)
+    {
+        fprintf(stderr,
+                "[render3d] collision walls with no tile: %d textured (%d from another wall of the block, %d from a "
+                "neighbour, %d from the map's most common wall tile)\n",
+                collisionWallsFilled, collisionWallsSameBlock, collisionWallsNeighbour, collisionWallsFallback);
+    }
+    else
+    {
+        fprintf(stderr, "[render3d] collision walls with no tile: left invisible (REG2_3D_COLLISIONWALLS=0)\n");
+    }
     // Which cells any captured triangle covers, and therefore which solid cells have nothing drawn in them at all: a
     // block's own pass can emit nothing and still have its walls drawn by the neighbour that owns the face, so the
     // per-block diff alone over-reports. This is the answer the debug view and the telemetry carry.
@@ -2606,7 +2864,8 @@ bool Bake()
             if (pFile)
             {
                 // reason: 2 = the map names a tile the cache cannot give, 3 = borrowed from the neighbour,
-                // 4 = the map's most common tile of that kind stood in, 5 = a hole the bake dressed itself.
+                // 4 = the map's most common tile of that kind stood in, 5 = a hole the bake dressed itself,
+                // 6 = a facade gap, 7 = borrowed from another wall of the same block.
                 fprintf(pFile, "x,y,level,side,tile,mode,reason\n");
                 int byReason[8] = {0, 0, 0, 0, 0, 0, 0, 0};
                 int byMode[8] = {0, 0, 0, 0, 0, 0, 0, 0};
@@ -2622,8 +2881,9 @@ bool Bake()
                 }
                 fclose(pFile);
                 fprintf(stderr, "[render3d] tiledump: %d dressed faces to %s "
-                                "(unresolved %d, borrowed %d, fallback %d, holes %d)\n",
-                        static_cast<int>(dressed.size()), pDump, byReason[2], byReason[3], byReason[4], byReason[5]);
+                                "(unresolved %d, borrowed %d, fallback %d, holes %d, same block %d)\n",
+                        static_cast<int>(dressed.size()), pDump, byReason[2], byReason[3], byReason[4], byReason[5],
+                        byReason[7]);
                 fprintf(stderr, "[render3d] tiledump modes: none %d, %d %d %d %d %d %d %d\n", byMode[0], byMode[1],
                         byMode[2], byMode[3], byMode[4], byMode[5], byMode[6], byMode[7]);
             }
@@ -2682,7 +2942,7 @@ bool Bake()
                                                            : gMap_0x370->GetBlockOrNull(static_cast<u8>(qx), static_cast<u8>(qy),
                                                                                         static_cast<u8>(level));
                             const u16 wordTile = static_cast<u16>(word & block_face::tile_idx_mask);
-                            const bool hasWall = (word & block_face::wall) != 0 && (word & block_face::flat) == 0;
+                            const bool hasWall = faceCollides(word);
                             if (!hasWall)
                             {
                                 // No wall in the word at all. On an open side next to a walled neighbour in the same
@@ -2710,8 +2970,7 @@ bool Bake()
                                                        : f == 1 ? pA->mRight
                                                        : f == 2 ? pA->mTop
                                                                 : pA->mBottom;
-                                        if ((w2 & block_face::wall) != 0 && (w2 & block_face::flat) == 0 &&
-                                            (w2 & block_face::flat) == 0 && (w2 & block_face::tile_idx_mask) != 0)
+                                        if (faceCollides(w2) && (w2 & block_face::tile_idx_mask) != 0)
                                         {
                                             walled++;
                                         }
@@ -2789,8 +3048,7 @@ bool Bake()
                             // The neighbour's face pointing into this cell: side 0 of this cell faces x-1, so the
                             // wall we want is the neighbour's right face (1), and so on.
                             const u16 w2 = f == 0 ? pN->mRight : (f == 1 ? pN->mLeft : (f == 2 ? pN->mBottom : pN->mTop));
-                            if ((w2 & block_face::wall) != 0 && (w2 & block_face::flat) == 0 &&
-                                (w2 & block_face::tile_idx_mask) != 0)
+                            if (faceCollides(w2) && (w2 & block_face::tile_idx_mask) != 0)
                             {
                                 walls++;
                                 if (!firstWord)

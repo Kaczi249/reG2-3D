@@ -19298,3 +19298,55 @@ last frontend-fix leftover beside the PS1 skin (P1.2) and checked the build rest
   (61/131) -> partly cloudy (54); a Vulkan hidden run (`port_3d_renderer = 1`) reports `renderer=vulkan`, 72 fps,
   logs the EGL dma-buf probe (`usable`, `eglCreateImageKHR` 0x300c, `the readback stays` — as turn 538 measured) and
   its screenshot matches the GL picture. `python3 port/tools/ui_translations.py check`: 0 problems.
+
+## Turn 559 — collision walls with no tile get textured in 3D (bullet-wall bit, same-block fallback, partial and diagonal shapes)
+
+- **What was wrong.** A block side word carries the tile in bits 0–9, `wall` in bit 10, `bullet_wall` in bit 11 and
+  `flat` in bit 12 (`block_face`). `MapRenderer::draw_triangle`/`DrawSide` skip a side whose tile is 0, so a word
+  with `wall` or `bullet_wall` and tile 0 is an invisible collision wall in the original top-down view; in 3D the
+  camera walks around it and finds a black/missing face. The bake since turn 76 already dressed `wall`-bit faces
+  with a neighbour's or the map's most common wall tile (the map border is deliberately skipped, turn 259), but:
+  `wordWall` tested only bit 10, so a `bullet_wall`-only word was never repaired; the first choice was always a
+  neighbour, never another wall of the same block; and partial shapes (`0xD4..0xF4`) plus diagonal walls
+  (`0xB4..0xC0`) with tile 0 collision kept their holes (the partial branch required a tile, the face loop skipped
+  every diagonal block that had captured geometry).
+- **The fix** (`Source/3D/world3d_bake.cpp`, bake only — no map/style data or collision code touched):
+  - `faceCollides(word)` = `(word & (block_face::wall | block_face::bullet_wall)) != 0 && (word & block_face::flat) == 0`;
+    `wordWall = faceCollides(word)` (flat words keep their original behaviour, the facade-gap repair is unchanged).
+    The bake's wall-tile statistics and `REG2_3D_WALLCHECK` use the same predicate.
+  - New switch **`REG2_3D_COLLISIONWALLS=0`** (`sCollisionWallFill`, default on): off leaves every tile-0 collision
+    face exactly as the original top-down view draws it (invisible), on fills it.
+  - Fallback order for a collision face with tile 0: **`sameBlockFaceTexture`** — another wall face of the same
+    block with a tile, then the block's lid if it is a real tile and not foliage/object art; else
+    **`neighbourFaceTexture`** (same side word within radius 4, `wall | bullet_wall`); else **`pFallbackWall`** —
+    the map's most common wall tile (now counted over `wall | bullet_wall` words). Nothing is written back to the
+    map; `flat`/rotation flags of the borrowed word are not invented (`mode 0` for a tile-less word).
+  - Partial shapes: the `partialShape` branch accepts a collision face with tile 0 and resolves the tile through the
+    same same-block → neighbour → fallback chain, with `PartialUvBasis` mode 0.
+  - Diagonals: `DiagonalWallSideFace(shapeBits, face)` names the two vertical sides each `DrawDiagonalWall*` draws
+    (0xB4 right+bottom, 0xB8 left+bottom, 0xBC right+top, 0xC0 left+top); those sides are now rebuilt as ordinary
+    flat walls (needed when their word is tile-0 collision — the face loop skipped every diagonal shape before).
+    The slanted quad of 0xB4..0xC0 is built after the side loop when its word (left for 0xB4/0xBC, right for
+    0xB8/0xC0) is tile-0 collision, using the game's own corner order and `MapRenderer::kDiagonalLeftFlags` /
+    `kDiagonalRightFlags` (`kTileFlagsDiagLeft/Right`). Triangular diagonals (0xC4..0xD0) keep their captured
+    geometry (their side words carry the `flat` bit, which keeps the original behaviour).
+  - Logging: counters `collisionWallsFilled`, `collisionWallsSameBlock`, `collisionWallsNeighbour`,
+    `collisionWallsFallback`; the bake prints
+    `[render3d] collision walls with no tile: N textured (S from another wall of the block, N from a neighbour, F from the map's most common wall tile)`
+    (or `left invisible (REG2_3D_COLLISIONWALLS=0)`); `REG2_3D_TILEDUMP` records reason 7 for a same-block borrow.
+- **Measured** (hidden Linux GL, 2560×1440, 144 fps):
+  - **bil** (`~/.local/share/reG2/test`, `REG2_3D_MAXFRAMES=300`): before the diagonal part, 3 165 tile-0 collision
+    faces were textured via 2 647 neighbour + 518 map fallback; now the same 3 165 use **1 960 same-block + 904
+    neighbour + 301 map fallback** (faces rebuilt 73 370 → 80 564, wall triangles 9 288 → 16 482, captured 382 932 →
+    390 126). With the diagonal shapes included the log reads
+    `collision walls with no tile: 6762 textured (2870 from another wall of the block, 3280 from a neighbour, 612 from the map's most common wall tile)`.
+    `REG2_3D_COLLISIONWALLS=0`: 67 062 faces rebuilt, 2 980 wall triangles, 376 624 captured, log
+    `left invisible`.
+  - **ste** (`/tmp/reg2_t559_ste`, same registry with `ste.gmp/ste.scr/ste.sty`): 73 588 faces rebuilt, 11 103 wall
+    triangles, **4 505** tile-0 collision walls (1 855 same-block, 2 114 neighbour, 536 map fallback), 360 557
+    captured; switch off: 64 603 faces, 2 118 wall triangles, 351 572 captured.
+  - **Live pick A/B** (bil, `cam 5 230 1`, `camfree 1`, dist 1.5, cell `(5,230)` level 1 slope 0xB4): fill on — yaw
+    4.712 hits `cell 6 230 lvl 1 normal (1,0,0) tile 109` (the repaired right side) and yaw 3.142 hits
+    `cell 5 231 lvl 1 normal (0,1,0) tile 109` (the repaired bottom side); `REG2_3D_COLLISIONWALLS=0` — the same rays
+    pass the missing sides and hit the diagonal face (`tile 145`, normal −0.71 −0.71). No crash; classic 2D top-down
+    (`MapRenderer.cpp`) is untouched and no collision code changed.
