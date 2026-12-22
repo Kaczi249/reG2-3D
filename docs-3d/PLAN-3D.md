@@ -1028,3 +1028,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `width·0.21`, tanker end-disc face, and the dome shrinks to the gap beside the obstacle (Panto, Furore GT,
   Spritzer, Tanker, Truck Cab SX, Z-Type crossings cleared); 45 GLBs rebuilt, 553 806 tris, crossings 0,
   carcheck 83/0, overhangs 0/83, doors empty, slivers 23 482.
+- 501: font plan for tomorrow (docs only) — the gap to "everything on fonts": faces come only from installed files
+  (fresh machines fall back to the turn 471 bitmap build), run-time built letters and kanji are not in any face, the
+  faces are pixel squares and the renderer rasterises at integer N = clamp(ceil(mag·1.5), 2, 6) then minifies; plan:
+  the engine builds the faces from the style tables (C++ TrueType writer, built letters under U+E000+cp,
+  `REG2_3D_FONTDUMP`), smooth outlines (exact boundary trace + Douglas-Peucker + quadratic corner rounding, both in
+  `sty_to_ttf.py` and the builder), rasterisation at the real screen scale (`mag`, outW/outH, `mFontHd` in
+  thousandths); measured: font cells per style (HUD/text 12×25, message 33×64, fstyle 21×22 menu…), one cell height
+  per font, HUD font art has no counters; test API goes silent in the pause menu on the current HEAD.

@@ -195,6 +195,12 @@ art, so the text is the font's and still looks like the original — gradients, 
   masks (`bil_f1` and `bil_f0`, 0 mismatched texels at 2×/3×). A character the face maps to another glyph (the
   upper-case fallback of a font without lower case) has no art in its slot and draws nothing, as the original did.
 
+- **Not on the faces (turn 478 state)**: the letters built at run time (Polish, Cyrillic, Turkish — no glyph in
+  any face, they keep the art build) and the Japanese kanji placeholder fonts; and the faces come only from files —
+  a machine without `<style folder>/fonts/<style>_f<N>.ttf` gets the turn 471 art build for every glyph (one `[font]`
+  log line per style says so). A fresh profile therefore shows the bitmap path until `sty_to_ttf.py --install` is
+  run; the plan to build the faces in the engine is in STATUS-3D.md, turn 501.
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world

@@ -17669,3 +17669,68 @@ pale lens slabs on the bonnets and boot lids and the hypercar's headlamps as pat
 - **What still stands on a top is not a lamp on the bonnet**: the trucks' roof marker lights (063, 064), the taxis'
   roof light (051, 056), the beetle's fender headlamps (008, 038), the Schmidt's tail lamps on its tail cone, and
   the number plate (`add_plate`, LAMP material) on the tail face.
+
+## Turn 501 — font plan for the next session (documents only, no code): every letter from a smooth vector face, the face built by the engine, rasterised at the screen's own scale
+
+The user: "dalsza poprawa czcionek, wszystko chcę mieć na fontach, które będą się lepiej skalować i lepiej
+wyglądać". No code changed this turn: the state was measured and the design worked out (prototypes in /tmp only,
+removed).
+
+- **Where it stands (turn 478).** A style glyph draws from a `.ttf` face only when the face **file** is installed:
+  `<style folder>/fonts/<style>_f<N>.ttf` (`tools/fonts/sty_to_ttf.py --install`), `$REG2_3D_FONTDIR`, the style
+  file's folder, `assets/fonts` or the executable's `assets/fonts` (`EnsureFace` in `port/src/glyphs.cpp`). A
+  checkout without those files (the Windows machine, a fresh profile) gets the turn 471 build for every glyph — the
+  .sty art's Catmull-Rom colour with the 0.5-crossing smoothstep silhouette — and one log line per style:
+  `[font] no rebuilt .ttf next to data\bil.sty (...)`. So "everything on fonts" starts with the game generating
+  the faces itself.
+- **Not on faces even with the files installed:** the letters built at run time (`PortGlyphs::GetTexture` calls
+  `port_MarkFontTexture(tex, 0, 0)` — Polish, Cyrillic, Turkish, composed from the style's base art) and the kanji
+  placeholder fonts (`gKanjiSmallFont`/`gKanjiLargeFont` are skipped in `PortMarkFontGlyph`; `KanjiFont` writes
+  pixels at each use; Japanese only).
+- **Why they still scale poorly:** the faces are pixel squares (`sty_to_ttf.py` `glyph_runs`: one clockwise
+  rectangle per horizontal ink run) so every art stair step is reproduced when enlarged, and the renderer rasterises
+  the face at an integer scale `N = clamp(ceil(mag·1.5), 2, 6)` into a `w·N × h·N` texture that the GPU then minifies
+  (at 2560×1440 the HUD font draws at 3× and is textured at 5×): a little soft, and 4× the memory it needs.
+
+**The plan for tomorrow, three parts:**
+
+1. **The engine builds the faces** (`port/src/glyphs.cpp`): a small TrueType writer in C++ (tables `cmap` format 4,
+   `glyf`/`loca` long, `head`, `hhea`, `hmtx`, `maxp`, `name`, `OS/2` v0, `post` v3; unitsPerEm = cell height × 64,
+   ascent = the cell height, descent 0 — the same geometry as the tool). Glyphs come from the style tables with the
+   indexing `PortGlyphs::GetGlyph` already uses (`mSpriteIndex[mSpriteBase2->mFont + mFontBase->mBase[font] + slot]`),
+   their Unicode from `PortGlyphs::UnicodeFromGlyphCode(slot + 33)`, ink = palette index != 0, advance = the cell
+   width, space = slot 77's width. Bytes handed to `port_SetFontFace` under the key `<style>_f<N>`; an installed
+   `.ttf` file stays the override. Run-time built letters join the same face under their glyph code (U+E000 + code
+   point) and the face is assembled again (per-glyph data cached, so the reassembly is a copy); a
+   `REG2_3D_FONTDUMP=<dir>` writes the engine-built faces out so fontTools/PIL can check them.
+2. **Smooth outlines**, the same algorithm in the tool and the builder: trace the exact pixel-square boundary on the
+   pixel-corner lattice (directed edges, diagonal contacts merged by a counter-clockwise turn preference → one loop
+   per connected region, counters as separate loops), Douglas–Peucker on the closed loop (eps 0.12 px), corner
+   rounding with quadratic curves (on-curve points at the edge ends, the vertex as the control point, radius
+   min(0.42 px, 0.45 × adjacent edge)), outer loops clockwise and holes counter-clockwise by nesting depth
+   (point-in-polygon from the longest edge's inward midpoint). `--corners 0` keeps the old pixel squares.
+   Prototype: bil_f1 at 75 px and bil_f0 at 128 px show the rounded corners, bil_f2 '6' keeps its counter.
+3. **Rasterise at the screen's own scale** (`port/renderer/gbh_api.cpp`): `wantHd` becomes the real magnification
+   `mag = quadW·PixelScale/texW` (fractional: exactly 3.0 for font 1 at 2560×1440), `outW = round(w·mag)`,
+   `outH = round(h·mag)`; `RasterGlyphCoverage` with separate x/y scales (`stbtt_GetGlyphBitmapBox` /
+   `stbtt_MakeGlyphBitmap` scale_x/scale_y); `BuildHdGlyph` at outW/outH (sample at `(i+0.5)/out·w − 0.5`);
+   `TexData::mFontHd` becomes thousandths of a scale (0 unbuilt, 1 the native slot layout, > 1000 high-resolution).
+   The glyph texture is then 1:1 with screen pixels: no minification blur and about a quarter of the memory.
+   `REG2_3D_FONTHD` keeps its meaning (0 off, 1 native, 2..8 a fixed scale, unset automatic).
+
+**Measured this turn:**
+
+- Font cells per style: fstyle 0 59×65, 3 14×21, 4/5 21×22, 6/7 12×14, 8 21×22, 9/10 16×18, 11/12/13 27×29 (1, 2
+  kanji); bil/wil/ste 0 33×64, 1 12×25, 2 12×30, 5 15×32, 6 38×42 (3, 4 kanji). Every glyph of a font has the same
+  cell height (all four styles checked) — the face ascent is slot 32's height.
+- `gStyleTextFont` is style font 1 (12×25) and draws the HUD clock and money; its art is solid blocks (no counters
+  — the "hollow" money digits are the palette remap), so rounding touches no counter there.
+- A 3×3 blur + 0.5 iso marching-squares contour was tried and rejected: it erodes 1 px features (bil f1 '6'/'8'
+  bled solid).
+- Test hook caveat: with the current HEAD the test API (`REG2_3D_API`) stops answering once the pause menu is open —
+  `key 1 1` answers, the next command times out (the poll sits in `PresentTpp`, called from `Hud::DrawGui`). HUD
+  shots and the frontend `GTA2GL_CAPTURE` run work; the pause-menu checks tomorrow need the frontend route or a
+  capture-flip list.
+
+**State for tomorrow:** this commit touched only docs (`STATUS-3D.md`, `PLAN-3D.md`, `README-3D.md`); the other
+sessions' uncommitted edits in the same files were left out.
