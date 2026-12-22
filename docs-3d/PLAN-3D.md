@@ -1011,3 +1011,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   lags a runner, so the old dive above `focus` snapped the street sideways on the first 3D frame), FOV pulse
   `sin²`, aspect blends from the screen's, the swoop call is guarded to `sTppOn` (top-down 3D after a climb keeps
   the game's camera); eye y 99.767 vs 99.745 at the swap (was 100.244, +0.50 cell).
+- 504: chase camera stutter while driving — the chase yaw follow and orbit decay were per-frame factors
+  (`kChaseFollow 0.09` a frame: 0.1 s at 144 Hz vs 0.33 s at 30 Hz) and the speed behind DISTANCE AT SPEED /
+  LOOK AHEAD came from the sprite's frame-to-frame move (`* 9.0`), so the focus jumped by 0.5-0.8 blocks a frame
+  and the boom swung 1.950..2.356 blocks on a straight road; now time-based (`kChaseFollowTau 0.18 s`,
+  `kChaseSpeedTau 0.20 s`) with speed = `Car::GetVelocity() / GetMaxSpeed()`; measured focus deltas +0.003..+0.148
+  smooth, distance 1.943..2.134; next: turning / long-straight and frame-limit A/B validation.

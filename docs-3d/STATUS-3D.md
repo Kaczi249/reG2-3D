@@ -17568,3 +17568,43 @@ opisać, chcę się pozbyć tego rwania kamery".
 (TPP/car captures with `GTA2GL_CAPTURE_FLIPS`) after the guard was not re-run (same code path as the measured
 `fix` run). If the car dive still feels sharp, the next knob is the pivot glide of the car's velocity lead
 (180–240 units) — e.g. a longer `kSwoopSeconds` or a slower pivot ease relative to the tilt ease.
+
+
+## Turn 504 — chase camera stutter while driving: frame-rate independent follow, and the speed from the car's own velocity
+
+The user: "coś jest nie tak, strasznie szarpie kamerą podczas jazdy" (3D view, behind the wheel).
+
+- **What was wrong** (`Source/3D/frame3d.cpp`, the chase block in `PresentTpp`):
+  - The yaw follow was a per-frame factor, `sYaw += diff * kChaseFollow` (`kChaseFollow = 0.09`), and the mouse
+    orbit decay `sOrbit *= 1 - (0.004 + 0.030 * speed)` was per-frame too: at the 144 Hz vsync frame rate the
+    follow closed in 0.1 s against 0.33 s at the original 30 Hz, and every change of the frame time changed the
+    camera's response.
+  - The 0..1 speed behind DISTANCE AT SPEED, LOOK AHEAD and the orbit was measured from the sprite's frame to
+    frame move, `sqrt(dx*dx + dy*dy) * 9.0`. The distance covered in one rendered frame depends on the frame
+    interval (a third of a 30 Hz step at 144 Hz) and the rendered frames also straddle the 30 Hz logic step
+    unevenly (`PortInterp`'s alpha), so the speed jittered every frame — and with it the look-ahead focus
+    (`LookAhead` moves it up to 1.2 blocks) and the boom (`BoomScale` up to +25 %).
+  - `sChaseSpeed`/`sChaseHeading` were zeroed at the top of the frame and only written inside the chase branch:
+    the top-down 3D and the no-car cases are now cleared explicitly.
+- **The fix**:
+  - Speed from the game's own car state: `pCarChase->GetVelocity().ToFloat() / pCarChase->GetMaxSpeed().ToFloat()`,
+    clamped 0..1 (both in the physics' blocks-per-step units; `GetMaxSpeed` carries the damage factor), smoothed
+    exponentially with `kChaseSpeedTau = 0.20 s` on `sWalkDt`.
+  - Time-based chase follow: `sYaw += diff * (1 - expf(-sWalkDt / kChaseFollowTau))`, `kChaseFollowTau = 0.18 s`
+    (0.09 per frame at the original 30 Hz — the old feel at the original pace, no snap at 144 Hz).
+  - Time-based orbit decay: `sOrbit *= expf(-(0.004 + 0.030 * sChaseSpeed) * 30.0 * sWalkDt)` (the same 30 Hz
+    rate at any frame rate).
+- **Measured** (hidden `bil` run, API 4666, `REG2_3D_CAMDBG=2`; a temporary `spawncar` API command placed a car
+  on the road for the drive and was removed again before the commit):
+  - before: driving straight the focus moved back and forth every frame (`+0.36, -0.185, +0.454, -0.503, +0.747,
+    -0.474, +0.732, -0.418 ...` blocks per frame, max frame jump 1.012 blocks, 72 backward steps in the logged
+    run) and the boom distance swung 1.950..2.356 blocks on a straight road;
+  - after: focus deltas positive and smooth while accelerating (`+0.003` to `+0.148` blocks per frame, no sign
+    reversal until the test car hit an obstacle at x ~ 51.0) and the distance smooth 1.943..2.134 blocks (rising
+    with speed, no oscillation); `sh tools/build3d.sh --target gta2` links.
+- **Next (tomorrow)**: finish the validation on a long straight and on a turning route (steer, chase orbit decay,
+  LOOK AHEAD), A/B DISTANCE AT SPEED and LOOK AHEAD, and run at another frame limit (30 vs 144) to confirm the
+  timing is frame-rate independent. The camera fix was committed on its own on top of t503 (its `frame3d.cpp`
+  hunks applied to HEAD, so the shared checkout's other uncommitted edits in that file, `pass3d`, `weather` and the
+  models were left out).
+- **Docs**: README-3D (CAMERA DISTANCE / DISTANCE AT SPEED / LOOK AHEAD), PLAN-3D bullet 504.

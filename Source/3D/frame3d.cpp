@@ -164,8 +164,10 @@ const float kMaxPitch = 0.85f;
 const float kFocusHeight = 0.46f;
 const float kFieldOfView = 1.05f;  // radians, vertical
 const float kMouseYaw = 0.0032f;
-// How much of the difference to the car's heading the chase camera closes each frame.
-const float kChaseFollow = 0.09f;
+// How quickly the chase camera closes the angle to the car's heading (seconds; exponential).
+const float kChaseFollowTau = 0.18f;
+// How quickly the camera extras' speed (0 parked .. 1 top) follows the car's velocity.
+const float kChaseSpeedTau = 0.20f;
 const float kMousePitch = 0.0026f;
 // The gamepad's right stick turns the TPP camera: radians per frame at full deflection, and the landing the gamepad
 // needs before a resting stick stops the turn.
@@ -7930,9 +7932,6 @@ void PresentTpp()
     // one. The heading comes from the car sprite's own angle, the same number the model is drawn with, so the view is
     // behind the car's nose whatever it is doing — reversing included.
     sChasing = false;
-    // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed or heading for the camera extras
-    sChaseSpeed = 0.0f;
-    sChaseHeading = 0.0f;
     sInTank = pPed && pPed->get_car() && pPed->get_car()->IsTank();
     sDistanceScale = sInTank ? 3.0f : (pPed && pPed->get_car() ? 2.5f : 1.0f);
     // REG2_3D_DISTSCALE: a scripted run picks the boom length straight away, so the vehicle-length boom can be
@@ -7947,26 +7946,21 @@ void PresentTpp()
         {
             sChasing = true;
             const float heading = ToF(pCarChase->mCarSprite->mRotation.rValue) * kAng16ToRadians;
-            // How fast the car is going, from the sprite moving: the orbit the mouse left is allowed while parked and
-            // swings back behind the car once it is actually driving.
-            static float sLastCarX, sLastCarY;
-            static bool sHaveLast;
-            const float carX = ToF(pCarChase->mCarSprite->mXy.x);
-            const float carY = ToF(pCarChase->mCarSprite->mXy.y);
-            float speed = 0.0f;
-            if (sHaveLast)
+            // How fast the car is going: the game's own velocity against the car's top speed. Measuring the sprite's
+            // frame to frame move instead made the camera extras follow the frame time rather than the car: the
+            // look-ahead focus (and the boom at speed) jumped back and forth every frame the frame time changed.
+            float targetSpeed = 0.0f;
+            if (const Fix16 maxSpeed = pCarChase->GetMaxSpeed(); maxSpeed.mValue > 0)
             {
-                const float dx = carX - sLastCarX, dy = carY - sLastCarY;
-                speed = sqrtf(dx * dx + dy * dy) * 9.0f;
-                speed = speed > 1.0f ? 1.0f : speed;
+                const float share = pCarChase->GetVelocity().ToFloat() / maxSpeed.ToFloat();
+                targetSpeed = share < 0.0f ? 0.0f : (share > 1.0f ? 1.0f : share);
             }
-            sLastCarX = carX;
-            sLastCarY = carY;
-            sHaveLast = true;
-            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): DISTANCE AT SPEED and LOOK AHEAD read the car's speed and heading
-            sChaseSpeed = speed;
+            const float speedK = 1.0f - expf(-sWalkDt / kChaseSpeedTau);
+            sChaseSpeed += (targetSpeed - sChaseSpeed) * speedK;
             sChaseHeading = heading;
-            sOrbit *= 1.0f - (0.004f + 0.030f * speed);
+            // The orbit the mouse left is allowed while parked and swings back behind the car once it is actually
+            // driving (the same 30 Hz rate at any frame rate).
+            sOrbit *= expf(-(0.004f + 0.030f * sChaseSpeed) * 30.0f * sWalkDt);
             if (sOrbit > 3.14159265f || sOrbit < -3.14159265f)
             {
                 sOrbit = 0.0f;
@@ -7981,11 +7975,20 @@ void PresentTpp()
             {
                 diff += 6.28318531f;
             }
-            sYaw += diff * kChaseFollow;
+            sYaw += diff * (1.0f - expf(-sWalkDt / kChaseFollowTau));
+        }
+        else
+        {
+            // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no speed or heading for the camera extras in the top-down view
+            sChaseSpeed = 0.0f;
+            sChaseHeading = 0.0f;
         }
     }
     else
     {
+        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): no car, no speed or heading for the camera extras
+        sChaseSpeed = 0.0f;
+        sChaseHeading = 0.0f;
         // Out of the car the view is the player's own while he stands: the mouse turns it all the way round him and
         // — because the 3D aim only turns the body while he is attacking (twin_stick.cpp, Aim) — the body keeps its
         // facing, so the character can be looked at from the front. The moment he walks the view swings back behind

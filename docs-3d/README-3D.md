@@ -4664,9 +4664,16 @@ view on and off in network games and replays:
   percent of its own (on foot and in a car) — `BuildCamera` multiplies `wanted` by `PortCameraExtras::BoomScale`;
   the wall/ramp/clearance handling runs on the lengthened boom.
 - **DISTANCE AT SPEED** (`port_cam_speed_distance`, default ON): in a car the boom grows by up to +25 % as the car
-  reaches its top speed (the speed the chase logic already measures).
+  reaches its top speed.
 - **LOOK AHEAD** (`port_cam_lookahead`, default ON): in a car the view's focus moves up to 1.2 blocks ahead of the
   car along its heading with speed.
+
+The 0..1 speed driving both is the car's own `GetVelocity() / GetMaxSpeed()` (the game's physics velocity against
+the model's top speed, damage factor included), smoothed over 0.20 s (`kChaseSpeedTau` in
+`Source/3D/frame3d.cpp`) — not the sprite's frame-to-frame move, which tied the extras to the frame time and made
+the focus jump (turn 504). The chase yaw follows the car's heading with a 0.18 s exponential time constant
+(`kChaseFollowTau`, 0.09 per frame at 30 fps) and the mouse orbit eases back at the 30 Hz rate, so the camera
+behaves the same at any frame rate.
 
 The classic top-down view keeps the game's own zoom (CAMERA ZOOM / CAR ZOOM / CAR CAMERA).
 
