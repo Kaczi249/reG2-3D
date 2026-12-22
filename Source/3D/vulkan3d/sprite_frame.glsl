@@ -14,3 +14,4 @@ layout(set = 0, binding = 13, std140) uniform SpriteFrame
 #define uSpriteTint (sf.mRows[2])
 #define uEmissive (sf.mRows[3].x)
 #define uSpriteSoft (sf.mRows[3].y)
+#define uSpriteSunLift (sf.mRows[3].z)

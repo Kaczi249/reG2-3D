@@ -2086,6 +2086,27 @@ same silhouette the 3D view casts:
   `turn` and `centre` when looking down (a fence/lamp/prop card's own shadow belongs to the picture on screen,
   instead of an unrotated camera-axis rectangle floating half the sprite height up).
 
+**Top-down 3D sprites are the 2D picture's own texels, drawn over the world (turn 540).** The top-down 3D view
+(turn 486) shows the game's sprites; four things in that pass were fixed (TPP/classic 2D unchanged):
+- The colour sprite pass runs with the depth test off (`PortModels3DDraw::SetTopDownSprites`, set from `PollToggle`
+  as `sTopDown3D`; `topDownCards = sTopDownSprites && !depthPass` in `models3d_draw.cpp` `Draw`), so cards draw in the
+  game's own order like the classic 2D renderer: a later card covers an earlier one at the same depth and a sprite by
+  a tall block is not hidden by the block's leaning projection. The Vulkan capture of the same cards passes
+  `depthWrite 0, depthTest 0` (sprite pipeline 2, alpha, no depth write, no depth test).
+- The cards sample the art at its own resolution: `SpriteTextureCrisp` (`SpriteTex::mCrispId`, GL_NEAREST, no mips,
+  `PortVkModels::kNearest`) instead of the 4× Lanczos upscale the 3D surfaces use; `planTiers` skips `mShadowOnly`
+  instances (no car-sheet uploads for a pass that does not draw the model).
+- A card lying under its own shadow-only model (turn 510) queries the shadow maps at the model's roof:
+  `Instance::mSunLift` / `SetLastSunLift`, set in `HideSprite`'s `shadowModel` block to
+  `ModelTopHeight(model, scale, 0.50) + 0.08` (the classic top-down view's `SetCarSpriteShadowLift` equivalent), GL
+  uniform `uSpriteSunLift`, Vulkan `SpriteDraw::mLift` → `SpriteFrame` row 3.z. `lighting.glsl`'s `Shade` has an
+  8-argument form taking the shadow query point separately (`SceneSunTerm` and `ShadowLampSlot` use it); the
+  7-argument form forwards `world`.
+- `HideSprite`'s attached-turret hide (`water_cannon_114` / `tank_cannon_148` / `248`) now requires `!sTopDown3D`
+  (the owner's model is only a caster there, so the cannon sprite is the picture), and `AddCraneArt` returns early in
+  the top-down 3D view (the game's own crane sprites are already billboards there; the 3D stand-in duplicated them and
+  added a visible mast model).
+
 **OPENGL top-down at LIGHTING = NOON (turn 366).** The game clears `gLightingDrawFlag` when its LIGHTING option is
 NOON (`Init_FrameRateLightingAndExplodingScores` in `Source/winmain.cpp`), so every tile and sprite is drawn without
 `FLAG_LIGHTING`. The modern top-down pass (the sun, its shadow map, the NPC and car shadows, the glint) hung on that

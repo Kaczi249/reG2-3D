@@ -112,7 +112,11 @@ float SceneOcclusion(vec3 normal, vec3 world)
 }
 #endif
 
-vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao, float shade)
+// Turn 540: `shadowWorld` is the point the sun's and the lamps' shadow maps are queried at. It is `world` for
+// every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
+// model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
+vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, float shininess, float ao,
+           float shade)
 {
   vec3 n = normalize(normal);
 // Facing the eye, not gl_FrontFacing: the world's triangles carry a winding-derived normal whose sign is whatever
@@ -202,7 +206,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
           float cmax = max(max(lc.r, lc.g), lc.b);
           float cmin = min(min(lc.r, lc.g), lc.b);
           float sat = cmax > 1e-4 ? (cmax - cmin) / cmax : 0.0;
-          lamp *= ShadowLampSlot(world, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
+          lamp *= ShadowLampSlot(shadowWorld, n, shadowSlot, kLampShadowStrength * (1.0 - 0.22 * sat));
         }
       }
 // Turn 359: the light's single bounce (see kLampBounce/kLampShadowFill above): a share of the unshadowed lamp as
@@ -235,7 +239,7 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
 // flat lit face, uShadeLo in shadow, 1.0 everywhere in the classic mode.
   float ndl = 0.0;
   float shadow = 1.0;
-  float shape = SceneSunTerm(n, world, ndl, shadow);
+  float shape = SceneSunTerm(n, shadowWorld, ndl, shadow);
   // Turn 387: a shadow weighs only the light it blocks. The sun/moon's shape is the directional (sky) term's own
   // modulation — it darkens `ambientTerm` alone; each lamp's shadow (ShadowLampSlot in the loop above) already
   // removes a share of that lamp's term only. So a moon shadow reads where the moon/sky is the light (a building
@@ -258,6 +262,11 @@ vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, fl
 // specular is near zero, so the street stays as the original paints it.
   colour += specular * lampSpec * (shininess + 8.0) / 25.0 * 0.5;
   return colour;
+}
+
+vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 specular, float shininess, float ao, float shade)
+{
+  return Shade(art, normal, world, world, specular, shininess, ao, shade);
 }
 
 vec3 FogAndFade(vec3 colour, vec3 world)

@@ -18694,3 +18694,46 @@ FONTS, SAFE AREA, MINIMAP, MINIMAP STYLE, MINIMAP ONLY, BACK — 14 lines, no ov
 its help line, Left writes `port_font_style = dword:00000000` and the row reads ORIGINAL with THE ORIGINAL PIXEL
 TEXT, the page's own text switching to the pixel font at once (pixel diff of the two frames: the glyph outlines of
 every line differ).
+
+## Turn 540 — top-down 3D sprites: the 2D picture's own texels, drawn over the world in the game's order, and no longer lost or shaded
+
+The user asked for the top-down view's sprites to be fixed: their look, and the sprites that "sometimes just vanish /
+are invisible" there. Four separate causes, all in the top-down 3D path only (TPP, classic 2D and Vulkan-only frame
+behaviour unchanged):
+
+- **Depth test hid cards.** The 3D pass draws with `GL_LESS` and every card lies in the map plane at the same depth
+  (`centre.z = uCentre.z - lying * (h/2 - 0.02)`), so of two overlapping cards only the first added drew, and any
+  sprite beside a tall block was swallowed by the block's leaning projection. The classic 2D renderer draws sprites
+  with the depth test off in painter order (`GLRenderer::BeginScene`), so the picture differed. `models3d_draw.cpp`
+  `Draw` (colour sprite pass): `SetTopDownSprites(true)` (from `PollToggle`, `sTopDown3D`) turns the depth test off
+  for the pass (`topDownCards = sTopDownSprites && !depthPass`); the Vulkan capture of the same cards passes
+  `blend 0, depthWrite 0, depthTest 0`, which selects sprite pipeline 2 (alpha, no depth write, no depth test) instead
+  of 0.
+- **The sprite art was the 4× Lanczos upscale.** `SpriteTexture()` uploads the 4× magnified texture with a mip chain
+  for the 3D surfaces, which softened the flat 2D picture against the classic frame's hard texels. New
+  `SpriteTextureCrisp(gl, key)` (`SpriteTex::mCrispId`, built once from the same `mSource`, `GL_NEAREST` min/mag,
+  clamp, no mips, registered with `PortVkModels::kNearest`); the top-down sprite pass samples it instead (`a ped's
+  20×22 art is 20×22 texels, not 80×88`). `planTiers` also skips `mShadowOnly` instances so the shadow-only cars no
+  longer upload or resample their car sheets for a colour pass that does not draw them.
+- **A card under its own shadow-only model shaded itself.** Since turn 510 the car/body model is in the sun's maps
+  right above the card, so the lying card's `SceneSunTerm` / `ShadowLampSlot` query read the model as an occluder.
+  The classic top-down view already lifts a car sprite's query (`PortTdSprites::SetCarSpriteShadowLift`,
+  `vWorld + vCarLift`); the top-down 3D view now does the same: `Instance::mSunLift` + `SetLastSunLift`,
+  `ModelTopHeight(model, scale, 0.50)` (`model top × scale + 0.08`) set in `HideSprite`'s `shadowModel` block for cars
+  (`kCarScale`) and bodies (`look.mScale`), GL uniform `uSpriteSunLift` (`models_sprite.frag.glsl`), Vulkan
+  `SpriteDraw::mLift` → `SpriteFrame.mRows[3].z` (`sprite_frame.glsl`, `vk3d.cpp`). `lighting.glsl`'s `Shade` takes a
+  separate `shadowWorld` (the old 7-argument form forwards `world`), used for `SceneSunTerm` and `ShadowLampSlot`;
+  the sprite fragment shader passes `vWorld + vec3(0, 0, uSpriteSunLift)`.
+- **Two things were missing altogether.** `HideSprite`'s attached-turret branch hid a tank's / fire truck's / gun
+  jeep's cannon sprite whenever the owner car had a model — in the top-down 3D view that model is shadow-only, so the
+  cannon simply did not exist; the branch now also requires `!sTopDown3D`. And `AddCraneArt` ran in the top-down 3D
+  view on top of the game's own crane sprite draws (the billboard branch already handles them), duplicating the flat
+  crane cards and adding the visible 3D mast model; it returns early when `sTopDown3D`.
+
+**Verified** (hidden, 2560×1440, OPENGL, bil, hour 13 and 16): top-down 3D vs `REG2_3D_TD2D=1` classic 2D at the same
+spot (44.5,102; 108.5,241.5; 70,243): the pedestrian sprite's pixels are the classic frame's hard texels, peds beside
+the tall blocks and in shadow stay visible, a tank's sprite shows under its own model without self-shadow darkening
+(unchanged with `REG2_3D_NOMODELSHADOW=1` — its dark colour is the game's base car sprite against the 2D car-damage
+texture, a pre-existing 2D/3D difference, not the lift), the Vulkan top-down (`REG2_3D_VULKAN=1`) draws the same
+crisp cards through pipeline 2, TPP unchanged. Docs: README-3D paragraph "Top-down 3D sprites..." (turn 540),
+PLAN-3D bullet 540.

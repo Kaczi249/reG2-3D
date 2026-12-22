@@ -33,6 +33,9 @@ uniform vec4 uSpriteTint;
 uniform float uSpriteSoft;
 #endif
 #ifndef REG2_VK_UNIFORMS
+uniform float uSpriteSunLift;
+#endif
+#ifndef REG2_VK_UNIFORMS
 out vec4 oColour;
 LIGHTING_GLSL
 #else
@@ -85,6 +88,9 @@ void main()
   // The art as it is, lit the way the tile underneath it is (Shade): a sprite stand-in belongs to the same
   // picture as the ground it stands on, without any grade of its own. The tint alpha is the 2D <-> 3D view
   // change's cross-fade (1 on an ordinary frame): a sprite dissolving out under its model fades through it.
-  vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vec3(0.02), 24.0, 1.0, 1.0);
+  // Turn 540: in the top-down 3D view the card lies under its own shadow-only model, so the shadow maps are
+  // queried at the roof height (uSpriteSunLift) instead of at the card — the body does not shade its picture.
+  vec3 lit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld + vec3(0.0, 0.0, uSpriteSunLift), vec3(0.02),
+                   24.0, 1.0, 1.0);
   REG2_OUT_COLOUR(vec4(clamp(FogAndFade(lit, vWorld), 0.0, 1.0), uSpriteTint.a));
 }

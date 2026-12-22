@@ -255,6 +255,9 @@ bool sTppOn;
 // top-down one (REG2_3D_TD2D=1 keeps the classic 2D game frame); the gameplay, the HUD and TppActive() stay 2D.
 bool sTopDown3D;
 bool sVkTopDown;
+// The test build's forced sprite stand-ins (REG2_3D_SPRITES, REG2_3D_TOPDOWN3D), read once: no models are added
+// then, not even the top-down 3D view's shadow casters.
+bool sSpritesForced;
 // The V key's view change dive (BuildCamera's SwoopCamera): 0 the top-down pose, 1 the third-person camera, and
 // which way the clock is running.
 const float kSwoopSeconds = 0.60f;
@@ -742,6 +745,7 @@ bool PollToggle()
     if (!sToggleInit)
     {
         sToggleInit = true;
+        sSpritesForced = getenv("REG2_3D_SPRITES") != nullptr || getenv("REG2_3D_TOPDOWN3D") != nullptr;
         const char* pEnv = getenv("REG2_3D_TPP");
         if (pEnv && pEnv[0])
         {
@@ -756,7 +760,6 @@ bool PollToggle()
             sView3DOn = PortOptions3D::View3DEnabled() ? 1 : 0;
         }
     }
-    static const bool sSpritesForced = getenv("REG2_3D_SPRITES") != nullptr || getenv("REG2_3D_TOPDOWN3D") != nullptr;
     static const bool sClassic2D = getenv("REG2_3D_TD2D") != nullptr;
     // REG2_3D_NOKEY leaves the key alone: a scripted run that presses other keys would otherwise switch the view too.
     const bool* pKeys = SDL_GetKeyboardState(nullptr);
@@ -811,6 +814,9 @@ bool PollToggle()
     sTopDown3D = !sTppOn && !sClassic2D;
     sVkTopDown = sTopDown3D && PortOptions3D::VulkanRenderer();
     PortModels3DDraw::SetSpritesInsteadOfModels(sSpritesForced || sTopDown3D);
+    // Turn 540: the top-down frame's cards are the game's 2D picture: the art's own texels, drawn over the world
+    // in the game's order (models3d_draw.cpp: SpriteTextureCrisp, depth test off).
+    PortModels3DDraw::SetTopDownSprites(sTopDown3D);
     // Only the Vulkan top-down frame skips the post pass; the GL top-down runs the whole 3D frame like the 3D view.
     PortPass3D::SetTopDownFrame(sVkTopDown);
     // The steering swap that used to sit here is gone: it existed only because the 3D camera built its right vector
@@ -3651,7 +3657,10 @@ float CranePartLift(int objectIdx)
 // into the sun's map like the rest of the street.
 void AddCraneArt()
 {
-    if (!gCranePool_D9C || !gTextureCache_15D8)
+    // Turn 540: the top-down 3D view is the game's 2D picture, so the crane comes from the game's own sprite draws
+    // (HideSprite's billboard branch) instead of this 3D-view stand-in — the flat parts duplicated the game's cards
+    // and the mast was a visible 3D model in a view that shows sprites only.
+    if (sTopDown3D || !gCranePool_D9C || !gTextureCache_15D8)
     {
         return;
     }
@@ -5368,6 +5377,29 @@ void ReadCarPlan(const Car* pCar, float* pWidth, float* pLength)
     }
 }
 
+// Turn 540: the top of a model's bounding box in model space — the roof of a car or the top of a body's head —
+// times `scale`. `fallback` is used when the model has no readable extents. The top-down 3D view lifts a card's
+// shadow lookups to this height so the shadow-only model under it does not shade its own sprite.
+float ModelTopHeight(int model, float scale, float fallback)
+{
+    float top = 0.0f;
+    if (const PortModels3D::Model* pModel = PortModels3D::Get(model))
+    {
+        for (size_t m = 0; m < pModel->mMeshes.size(); m++)
+        {
+            if (pModel->mMeshes[m].mMax[1] > top)
+            {
+                top = pModel->mMeshes[m].mMax[1];
+            }
+        }
+    }
+    if (top <= 0.01f)
+    {
+        top = fallback;
+    }
+    return top * scale;
+}
+
 bool HideSprite(void* pSprite)
 {
     const bool tpp = PollToggle();
@@ -5530,7 +5562,7 @@ bool HideSprite(void* pSprite)
                     }
                 }
             }
-            if (pOwner && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
+            if (pOwner && !sTopDown3D && PortModels3D::FindCar(pOwner->mCarInfoIdx) >= 0)
             {
                 sSpritesHidden++;
                 return true;
@@ -5541,22 +5573,64 @@ bool HideSprite(void* pSprite)
     // The game's own sprite as a billboard: the test build uses it for everything, and it is the fallback for a body
     // or a vehicle whose model is missing. An object — a lamp post, a pick-up, a decoration — always takes this road:
     // there are no models for those, and drawing them keeps the street furnished.
-    auto addBillboard = [&](float fade = 1.0f) -> bool {
+    // Turn 540: how far the card's shadow lookups are lifted — set below for a card lying under its own shadow-only
+    // model. The card is added before the model, so the lift is applied here as the billboard is placed.
+    float shadowLift = 0.0f;
+    auto addBillboard = [&](float fade = 1.0f, bool castsShadow = true) -> bool {
         if (!pSpriteTexture || !p->mpVisualShape)
         {
             return false;
         }
         PortModels3DDraw::AddSprite(pSpriteTexture, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p),
                                     ToF(p->mpVisualShape->mWidth), ToF(p->mpVisualShape->mHeight),
-                                    ToF(p->mRotation.rValue) * kAng16ToRadians, p->CastsShadow());
+                                    ToF(p->mRotation.rValue) * kAng16ToRadians, castsShadow && p->CastsShadow());
         PortModels3DDraw::SetLastFade(fade);
+        if (shadowLift > 0.0f)
+        {
+            PortModels3DDraw::SetLastSunLift(shadowLift);
+        }
         sInstances++;
         return true;
     };
+    // Turn 510: in the top-down 3D view the colour picture is the game's sprites (the billboard), but a car or a
+    // body with a 3D model casts that model's shadow into the sun and lamp maps, exactly as the 3D view does. A
+    // sprite card lying in the top-down camera's plane and lifted half its height over the road threw its picture
+    // at the sun away from the car (and before the shader fix, unrotated); the model stands on the road and casts
+    // the real silhouette. The car / body branches below add it, marked shadow-only so the colour pass skips it.
+    bool shadowModel = false;
+    if (sTopDown3D && haveModels && !sSpritesForced && pSpriteTexture && p->mpVisualShape)
+    {
+        if (Car* pShadowCar = p->AsCar())
+        {
+            const int model = PortModels3D::FindCar(pShadowCar->mCarInfoIdx);
+            shadowModel = model >= 0;
+            if (shadowModel)
+            {
+                // Turn 540: the card queries the shadow maps at the model's roof (the classic top-down view's own
+                // lift, PortTdSprites::SetCarSpriteShadowLift), so the model above it does not shade the sprite.
+                shadowLift = ModelTopHeight(model, kCarScale, 0.50f) + 0.08f;
+            }
+        }
+        else if (Char* pShadowChar = p->AsCharB4())
+        {
+            Ped* pShadowPed = pShadowChar->get_ped();
+            const int model = pShadowPed ? PortModels3D::FindPedByOrdinal(pShadowPed->mGraphicType) : -1;
+            shadowModel = model >= 0;
+            if (shadowModel)
+            {
+                PedLook look = {};
+                ReadPedLook(p, &look);
+                shadowLift = ModelTopHeight(model, look.mScale, 0.50f) + 0.08f;
+            }
+        }
+    }
     // The view change's dissolve (ViewTransitionModelBlend): mid-swoop a body is its game sprite card fading out
     // under its 3D model fading in. 1 on an ordinary frame, where only the model (or only the sprite) is drawn; a
-    // body without sprite art of its own has no card to dissolve into, so its model stays fully there.
-    const float modelBlend = (pSpriteTexture && p->mpVisualShape) ? ViewTransitionModelBlend() : 1.0f;
+    // body without sprite art of its own has no card to dissolve into, so its model stays fully there. In the
+    // top-down 3D view the sprite is the picture and the model is only its shadow caster: no switch, the card stays
+    // at full strength and the model is not faded.
+    const float modelBlend =
+        shadowModel ? 1.0f : ((pSpriteTexture && p->mpVisualShape) ? ViewTransitionModelBlend() : 1.0f);
 
     // Flamethrower stream particles: additive, unlit, wider than the top-down silhouette so the moving frames
     // overlap along the jet. The game's particle positions, frames and count stay the source of truth; only the
@@ -5743,9 +5817,14 @@ bool HideSprite(void* pSprite)
     }
     if (PortModels3DDraw::SpritesInsteadOfModels() || !haveModels)
     {
-        const bool drawn = addBillboard();
-        sSpritesHidden++;
-        return drawn || !pSpriteTexture;
+        // Turn 510: the sprite card is the picture; a car or a body with a 3D model is also added as a shadow-only
+        // caster by its own branch below, so its billboard does not throw a card shadow of its own.
+        const bool drawn = addBillboard(1.0f, !shadowModel);
+        if (!shadowModel)
+        {
+            sSpritesHidden++;
+            return drawn || !pSpriteTexture;
+        }
     }
     if (Car* pCar = p->AsCar())
     {
@@ -5830,6 +5909,11 @@ bool HideSprite(void* pSprite)
                              planLength * kCarScale * 0.5f, planWidth * kCarScale * 0.5f, &tiltPitch, &tiltRoll);
                 PortModels3DDraw::AddCarTilt(tiltPitch, tiltRoll);
             }
+            if (shadowModel)
+            {
+                // The top-down 3D view's car: the sprite is the picture, this model only casts its shadow.
+                PortModels3DDraw::SetLastShadowOnly(true);
+            }
             if (modelBlend < 0.999f)
             {
                 // Mid-dissolve: the model comes in at modelBlend over its sprite card fading out at 1 - modelBlend.
@@ -5840,7 +5924,7 @@ bool HideSprite(void* pSprite)
             // on their own ride it would draw the very car they are driving as a "vehicle ahead" card.
             Ped* pPlayerPed = (gGame_0x40 && gGame_0x40->mDrawPlayer) ? gGame_0x40->mDrawPlayer->GetCameraModePed()
                                                                       : nullptr;
-            if (!(pPlayerPed && pPlayerPed->get_car() == pCar))
+            if (!shadowModel && !(pPlayerPed && pPlayerPed->get_car() == pCar))
             {
                 NoteTppCar(p, model, ToF(p->mXy.x), ToF(p->mXy.y), SpriteZ(p), ToF(p->mRotation.rValue) * kAng16ToRadians);
             }
@@ -6304,6 +6388,11 @@ bool HideSprite(void* pSprite)
                                              swing, jump, vault, weapon, aimEase, hair, beard, face, punchEase,
                                              recoil, look.mOutfit, smoke, run, weaponModel, climb, climbT, shock,
                                              idle, guardEase, p);
+                }
+                if (shadowModel)
+                {
+                    // The top-down 3D view's body: the sprite is the picture, this model only casts its shadow.
+                    PortModels3DDraw::SetLastShadowOnly(true);
                 }
                 if (modelBlend < 0.999f)
                 {
