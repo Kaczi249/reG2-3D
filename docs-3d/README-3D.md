@@ -354,13 +354,12 @@ has them (the sky shader is shared). Wet roads and splashes on the street came i
 **Unified continuous simulation (turn 505, run and verified in turn 515).** `port/src/weather.cpp` now runs the whole weather
 as one simulation instead of the old separate fog / rain / preset switches: a single state vector `WeatherVec`
 (sun, ambient, 3D haze, 2D fog-wisp density, cloud cover, rain, storm, sky zenith and horizon) that moves through
-a graph of eight stages — `clear`, `partly cloudy`, `overcast`, `drizzle`, `light rain`, `rain`, `storm`, `fog` —
-giving one consistent picture at every moment (no sun shining through rain, rain only after the sky has clouded
-over, thunder only in a storm). `PickNext` only walks to neighbours, weighted by the clock (fog at night and dawn,
-storms in the afternoon and evening); `BeginChange` blends the whole vector with a smoothstep over 18–110 s (never
-under 20 s, longer the more changes at once) and every stage then holds 35–300 s (`kStages`, `StageVec`: the fog
-stage draws its own thickness 0.9–2.6 per visit, the rain stages their own rain intensity — see "Drizzle to
-storm" below). With the WEATHER setting off the sky simply fades back to clear over
+a graph of seven stages — `clear`, `partly cloudy`, `overcast`, `light rain`, `rain`, `storm`, `fog` — giving one
+consistent picture at every moment (no sun shining through rain, rain only after the sky has clouded over, thunder
+only in a storm). `PickNext` only walks to neighbours, weighted by the clock (fog at night and dawn, storms in the
+afternoon and evening); `BeginChange` blends the whole vector with a smoothstep over 18–110 s (never under 20 s,
+longer the more changes at once) and every stage then holds 35–300 s (`kStages`, `StageVec`: the fog stage draws
+its own thickness 0.9–2.6 per visit). With the WEATHER setting off the sky simply fades back to clear over
 ~16–80 s and no stage is chosen. The shared world fog also breathes slowly (`Current`: cloud cover ±0.04 and the
 fog wisps ±16 % around the blended value).
 The simulation hands the 3D pass its state directly: `PortPass3D::SetWeatherState` (`pass3d.cpp`) makes
@@ -420,38 +419,6 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   and nothing 2D drew in `bil`): a missing frame cell gets a soft procedural puff (`sAtlasProcedural`), so the fog
   wisps and the 2D rain draw in every style. Verified: `view 2d` with `REG2_3D_WET=storm` shows rain streaks and ring
   splashes on the street, `REG2_3D_FOG=2` brings the fog wisps back.
-
-**Drizzle to storm, small splash rings (turn @T).**
-- **A drizzle stage** (`weather.cpp`): `kDrizzle` sits between `overcast` and `light rain` — a grey, low-contrast sky
-  (sun 0.36, ambient 0.76, cloud 0.93), light haze (0.0066), a fine rain (`kStages`: 0.15, drawn 0.09–0.22 per
-  visit) that barely wets the street, no thunder. `PickNext`: overcast → drizzle 0.30 / light rain 0.30 / partly
-  cloudy 0.28 / fog 0.26·fog; drizzle → overcast 0.46 + 0.30·tired, light rain 0.42·(1 − 0.55·tired), fog
-  0.10·fog; light rain → drizzle 0.22 (plus overcast, rain, storm as before). `REG2_3D_WET=drizzle` and
-  `REG2_3D_WET=light` show the two stages for a still.
-- **Rain intensity is drawn per visit** (`StageVec`): drizzle 0.09–0.22, light rain 0.24–0.44, rain 0.56–0.84,
-  storm 0.86–1.00 (its `mStorm` 0.80–1.00 scales how often it strikes), so wet visits run the whole scale from a
-  thin mizzle to a full squall; a heavier draw darkens the sun a little (×1 − 0.22 of the range), raises the cloud
-  cover (+0.05) and in the storm lowers the sun to 0.08. `Current` also lets the rain itself breathe ±10 %
-  (`sin(t·0.041 + 1.1)`), so a stage's rain comes in waves. `WetFatigue` now counts from `mRain > 0.05`, so a long
-  drizzle also counts as a wet spell.
-- **The rain follows the intensity** (`AdvanceRain`, `DrawTopDownRain`, `Wind`): drop count `280·rain^0.62` (86
-  drops in a drizzle, 146 in light rain, 228 in rain, 280 in a storm) and the same curve for the 2D overlay's 150
-  quads and 26 rings; each drop is spawned with speed 13 + 9·rain + 8·rnd, length (0.62 + 0.72·rain)·(0.7 + 0.6·rnd)
-  cells and width (0.040 + 0.045·rain)·(0.8 + 0.5·rnd), its streak alpha ×(0.52 + 0.48·rain); the wind strength is
-  ×(0.30 + 1.00·rain), so a drizzle falls nearly straight down and a storm drives across the street; the rain loop's
-  volume is `rain^0.9 × 112` (6..118), a hiss for a drizzle and a roar for a storm; the splashes' chance is
-  0.06 + 0.26·rain.
-- **Smaller splash rings**: the 3D ripple (effect slot 9) went from 0.34–0.60 cells (spreading to 2×) to
-  0.12–0.21 cells × (0.75 + 0.35·rain) and spreads only to 1.6× (`0.50 + 1.10·u`), i.e. a ring about a third of the
-  old size (0.14–0.24 cells across at storm, a pinprick in a drizzle), with a shorter life (0.22–0.34 s); the 2D
-  overlay's rings shrank from 6–19 px half-size (at 1080p) to 2.4–6.6 px × (0.70 + 0.40·rain), i.e. also about 3×
-  smaller, and its streaks shortened to `(14 + 50·rain)` × (0.6 + 0.6·rnd) px with a thinner pen.
-- **Verified** (`REG2_3D_WEATHERDBG=1`, hidden): a speed-8 run went fog → overcast → **drizzle** (blend 36 s, holds
-  77 s) → light rain (65 s) → overcast → light rain → overcast → light rain → storm → rain → overcast — every
-  transition a neighbour, the drizzle right between cloud and light rain. Stills with `REG2_3D_WET=drizzle|light|
-  rain|storm` in the 3D top-down and third-person views: the grey drizzly sky with a few fine streaks and one
-  small ring, light rain a few more, rain many, the storm dark with long wind-slanted streaks and the small rings
-  on the wet street.
 
 #### Sky (skybox) — turn 241
 
@@ -2769,7 +2736,7 @@ and the slanted quad).
 | `REG2_3D_CAMDBG=1` | `[camdbg] distance/wanted/eye/focus` log every 15 TPP frames — camera collision with walls, boom offset and distance (never below 0.55 when there is space) |
 | `REG2_3D_WEATHER=clear|overcast|fog|rain|storm|auto` | fixed preset overriding the simulated weather: sun, fog, sky, clouds, rain and lightning (auto switches every 3 min through all five) |
 | `REG2_3D_FOG=0..3` | test: fixes the weather's 2D fog density (0 off .. 3 THICK), as `GTA2_FOG` in the rat port (the rest of the weather vector follows it) |
-| `REG2_3D_WET=<0..1>|drizzle|light|rain|storm` | test: fixes the simulated weather at a rain stage (as `REG2_3D_FOG` does the fog; `drizzle`, `light` = light rain, `rain`, `storm` or a 0..1 amount) — sun, clouds, rain, storm, streaks and sounds then follow it; unset returns the simulation |
+| `REG2_3D_WET=<0..1>|rain|storm` | test: fixes the simulated weather at a rain/storm stage (as `REG2_3D_FOG` does the fog) — sun, clouds, rain, storm, streaks and sounds then follow it; unset returns the simulation |
 | `REG2_3D_FLASH=<0..1>`, `REG2_3D_BOLT=<seed>` | test: holds a lightning flash (and a bolt with that seed) for a still shot |
 | `REG2_3D_WEATHERDBG=1` | log of the simulation: the stage it starts in, every `-> <stage> (blend N s)`, the hold it settles for (on/off), or `off: clearing in N s`; lightning strikes (peak, duration, seed), thunder claps; the wisps' glow and heat near fires and blasts |
 | `REG2_3D_BLASTDBG=1` | log of EXPLOSION EXTRAS: blasts (type, place), scorch marks, wreck debris (pieces, paint, extent), quad counts |
@@ -4064,7 +4031,7 @@ pupils with their own dark `ped_pupil` material, shares one 14-sided cranium she
 (each `ped_skin_f0..2` is only the lower face), uses 14-sided × 5-row hair caps, one jittered `hair_blob` dome for
 the afro (shrunk: centre `h0+0.0335`, radius 0.0315, cap `k_top` 1.160), one loft per limb shoulder-to-wrist /
 hip-to-ankle and a 3-section 6-sided shoe loft. A ped is **13 796** tris (was 17 418), 46 primitives with the new
-`ped_pupil` slot. `modelsheet.py` now filters ped variants the way the renderer does (default hair 0, beard 0,
+`ped_pupil` slot. The collar points take `torso_weights(collar_y)` (turn 581), not a rigid `Chest`. `modelsheet.py` now filters ped variants the way the renderer does (default hair 0, beard 0,
 face 0, plain long sleeves/low shoes): `--ped-hair 0..8`, `--ped-beard 0..3`, `--ped-face 0..2`,
 `--ped-outfit <bitfield>`, `--all-ped-variants` (the old union of all styles).
 

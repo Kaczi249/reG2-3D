@@ -1403,7 +1403,7 @@ hood([
 collar_y = 0.3000 * height_scale
 for sx in (1.0, -1.0):
     box((sx * 0.0140 * girth, collar_y, -((torso_section(collar_y)[1] + 0.0016) * girth)),
-        (0.0190, 0.0165, 0.0040), SHIRT, "Chest", tilt=sx * 0.35)
+        (0.0190, 0.0165, 0.0040), SHIRT, torso_weights(collar_y), tilt=sx * 0.35)
 # The placket: a strip down the shirt front, following its curve, with buttons down it. It lies only about a
 # millimetre and a half off the shirt, and takes the shirt's own blended spine weights at each height, so it travels
 # with the shirt under the vest instead of turning out through it on a walk (it was 5-8 mm proud and rigid on the
