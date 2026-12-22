@@ -987,6 +987,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
   cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
   the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.
+  Next (tomorrow): confirm the idle f510 handset colour in the `REG2_3D_PHONEDBG=1` log, a front TPP shot of a
+  red and a yellow phone (handset beige, not wall colour), top-down 3D / Vulkan look; optional: fewer ink lines on
+  the console.
 - 500: doors that lift about the roof line — the opening frames of all 68 cars reviewed again, lift = 1 Wellard,
   35 Benson, 36 Schmidt, 83 Furore GT (`DOOR_SWINGS`); the models had no `extras.swing = "up"` at all because
   `door_spans()` read the flag from an empty `door_art` — now the reviewed table decides

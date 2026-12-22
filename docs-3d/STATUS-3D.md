@@ -17344,6 +17344,21 @@ game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 5
 before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
 `ReadPhoneLook`.
 
+**State for tomorrow (phone booth):**
+- Engine check of the idle handset colour: the hidden run so far logged only the ringing frames (sprite 511/512:
+  handset 1.00 0.37 0.08 / 1.00 0.37 0.03 on every gang); the idle f510 colour 0.79 0.74 0.65 on every remap was
+  sampled from the grip column of the dumped atlas offline. Confirm it with `REG2_3D_PHONEDBG=1` on an idle phone
+  (`tp 204.5 14.5` yellow, `tp 189.5 77.5` green), then take a front TPP shot of a red (`tp 216.5 220.5`) and a
+  yellow (`tp 233.5 133.5`) booth: the handset must read beige against the wall (before the fix it read wall-red /
+  wall-yellow).
+- Look at the booth in the top-down 3D view and (if the path is up) Vulkan: the model pass is the same and no
+  renderer code changed; the new cream / chrome / rubber materials go through the same `uGrime` (the shader keys
+  grime on `mKind == 2`, not on a material name).
+- Open question: the sprite's console is a flat cream block with a dark keypad — the 12-key pad, display lines and
+  coin hardware are a reading of its ~8 x 6 px block, not measured geometry. If it reads too busy at street
+  distance, drop the ink lines first.
+- No further work is planned on the phone booth; the other object sprites stay billboards (trees/phones done).
+
 ## Turn 500 — doors that lift about the roof line: the opening frames reviewed again (Wellard, Benson, Schmidt, Furore GT) and the models finally carry the flag
 
 The user pointed at the Schmidt (36) — its sprite opens the doors upwards, the hinges at the roof, not to the side —
