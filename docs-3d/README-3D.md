@@ -218,6 +218,51 @@ art, so the text is the font's and still looks like the original — gradients, 
   log line per style says so). A fresh profile therefore shows the bitmap path until `sty_to_ttf.py --install` is
   run; the plan to build the faces in the engine is in STATUS-3D.md, turn 501.
 
+### Fonts written by the engine, smooth outlines, rasterised at the screen's own scale (turn 520)
+
+Continues the two sections above: the faces no longer need an installed file, their outlines are smooth, and a
+glyph's texture is rasterised at the exact screen scale the draw asks for.
+
+- **The engine writes the face** (`port/src/font_face.cpp`, `port/src/glyphs.cpp` `BuildEngineFace`): a TrueType
+  writer (cmap 4, glyf/loca long, head, hhea, hmtx, maxp, name, OS/2 v0, post v3; unitsPerEm = the font's cell
+  height x 64, ascent = the cell height, space = `GetSpaceCharWidth`, advance = the cell's width) turns the style
+  font's slots and the letters `PortGlyphs` builds at run time (their glyph code U+E000 + code point) into a face
+  the renderer loads with `port_SetFontFace`. `EnsureFace` still prefers `<style>_f<N>.ttf` found in `data/fonts`,
+  `$REG2_3D_FONTDIR`, the style folder, `assets/fonts` or beside the executable; where there is none the engine
+  builds it and the log says `[font] <key>: written by the engine (N glyphs, B bytes)`. A run-time letter makes the
+  engine write that font's face again with it (a file of the game's slots cannot hold the composed glyphs).
+  `REG2_3D_FONTDUMP=<folder>` writes each face out as `<key>.ttf` (fontTools can read it).
+- **Smooth outlines** (`tools/fonts/sty_to_ttf.py` `--corners` 0.42, `--simplify` 0.6; the same algorithm in
+  `font_face.cpp`): the ink's pixel boundary is traced exactly (one loop per connected region, diagonal contacts
+  merged), simplified with Douglas-Peucker so stair steps become straight lines, and every corner is rounded with a
+  quadratic curve (radius 0.42 art px, the corner as control point); `--corners 0` gives the turn 475 pixel squares.
+  The tool and the engine produce the same outlines (the frontend frames of both are bit-identical).
+- **Real-scale rasterisation** (`port/renderer/gbh_api.cpp`): `TexData::mFontScale` (thousandths) replaces the
+  integer scale; `RenderVerts` asks for the draw's magnification `quadW . PixelScale / texW` (3.0 at 2560x1440),
+  `Resolve` builds the glyph at `round(w.s) x round(h.s)` with 6 % headroom, `RasterGlyphCoverage` scales from the
+  face's own metrics and `BuildHdGlyph` keeps the palette-art colour. The texture is 1:1 with the screen (36x75
+  instead of 60x125 for the level font at 3x): no minification blur and a quarter of the texels. `REG2_3D_FONTHD`:
+  0 off, 1 native pixels, 2..8 a fixed scale, unset automatic.
+
+### The HUD's digits on the digit strip's face (turn 532)
+
+The digit strips (`user_6` sprite 158, eleven 11x20 cells: row 0 a copy of `0`, rows 1..10 the digits 9..0) are the
+game's own counter art: `RollingDigitCounter` registers them (`TextureCache::RegisterDigits`) and hands out the cells
+through `TextureCache::GetDigitTexture`. They are now faces as well:
+
+- `PortGlyphs::NoteDigitStrip` (from `RegisterDigits`) records the strip under the face key `digits_<sprite>`;
+  `PortGlyphs::MarkDigitTexture` (from `GetDigitTexture`, when the cell changes) marks the texture with that face and
+  the cell's digit (`port_MarkFontTexture(texture, face, unicode)`), and any other slice — a rolling digit, the
+  classic clock's colon dot — is unmarked again (`port_UnmarkFontTexture`); `BuildDigitFace` writes the ten glyphs with
+  `port/src/font_face.cpp`.
+- So the classic HUD's clock, cash and player stats, and the SA HUD's clock (its own four cells), cash (eight cells)
+  and the lives / multiplier counters all draw from the vector face at the screen's scale, in their palettes: the
+  classic HUD keeps the strip's own gold, the SA HUD its white clock and green cash (two palettes the port registers,
+  `RecolourPaletteId` ids 16000+, the sprite's colours through the old white / green recolour) and the SA ammo count
+  is font text (`font_remaps_8` remap 6, as the classic HUD's `DrawAmmo`).
+- **Not on the font path**: the Japanese kanji placeholder fonts. The SA HUD's RGBA digit atlas is gone (turn 532 in
+  STATUS-3D.md).
+
 ## Where the geometry comes from (and why hand-built meshes did not work)
 
 `MapRenderer` computes, for every visible block and every wall, a triangle whose corners have **world
@@ -4631,9 +4676,13 @@ sprites and digit art (`port/src/hud_sa.cpp`, `hud_sa.hpp`):
   `kCounterScale` 1.05 (lives/multiplier 9x13 digit art, 10.5 px icons), `kAmmoScale` 0.64, `kHudScale` 0.42 (wanted
   head shake) and `kNameScale` 0.62 (bottom names); the cop heads are 17 px with a 23 px pitch. The weapon icon is
   fitted so its larger side is 28 px inside the 35 px frame, so every weapon (widest 89x47, tallest 12x42) fits;
-- digit and `$` art: recoloured from GTA2 user sprites 158 (10-digit strip) and 16 (`$`) into white and green with a
-  black outline, in two PortMinimap picture slots (`kHudDigitsWhiteSlot`, `kHudDigitsGreenSlot`); no game palette or
-  classic HUD sprite is modified;
+- digit and `$` art (turn 532): the clock's and cash's digit cells are the game's digit strip (user sprite 158)
+  drawn from its vector face (the same face the counters and the classic HUD's clock and money use), the
+  clock's four and the cash's eight from strips of their own (`RegisterDigits`, `DrawStripDigit`), the cash
+  `$` as sprite 16 and the ammo count as font text (`font_remaps_8` remap 6, the classic `DrawAmmo` colour);
+  the colours are kept by two palettes the port registers (`RecolourPaletteId`, ids 16000+: the sprite's own
+  colours through the white / green recolour) handed to those digit textures, so no game palette or classic
+  HUD sprite is modified and the old RGBA digit atlas is gone;
 - bottom right: the area name and the car name in the game's zone and car name fonts, fading as in the classic HUD;
 - top left: the gang respect bars, redrawn in NEW as smooth bars (see below);
 - **the radar is not touched**: MINIMAP, MINIMAP ONLY and MINIMAP STYLE (the scanner or round radar) work exactly as in

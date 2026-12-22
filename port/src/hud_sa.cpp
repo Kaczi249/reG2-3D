@@ -241,31 +241,7 @@ void DrawTextRight(const Canvas& c, const wchar_t* pText, f32 layoutRight, f32 l
 }
 
 #if defined(GTA2_PORT_SDL)
-// The digit atlas: digits 0-9 from user sprite 158's rows at 11x20 each and the $ from sprite 16 at 12x22, recoloured
-// white or green with a black outline (the 8-bit art has the outline as its darkest palette entries).
-const s32 kAtlasW = 122;
-const s32 kAtlasH = 22;
-
-u32 Recolour(bool green, u32 colour)
-{
-    const f32 r = static_cast<f32>((colour >> 16) & 0xFF);
-    const f32 g = static_cast<f32>((colour >> 8) & 0xFF);
-    const f32 b = static_cast<f32>(colour & 0xFF);
-    const f32 lum = 0.299f * r + 0.587f * g + 0.114f * b;
-    if (lum < 80.0f)
-    {
-        return PortMinimap::Rgba(0.0f, 0.0f, 0.0f, 1.0f);
-    }
-    f32 t = (lum - 100.0f) / 100.0f;
-    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
-    if (green)
-    {
-        return PortMinimap::Rgba((48.0f + 24.0f * t) / 255.0f, (108.0f + 32.0f * t) / 255.0f, (38.0f + 20.0f * t) / 255.0f, 1.0f);
-    }
-    const f32 v = (230.0f + 25.0f * t) / 255.0f;
-    return PortMinimap::Rgba(v, v, v, 1.0f);
-}
-
+// A user sprite's 8-bit art and palette, for the HUD pieces the game has no draw for.
 struct SpriteArt
 {
     const u8* mpData;
@@ -295,116 +271,164 @@ bool UserSpriteArt(s16 sprite, SpriteArt* pOut)
     return true;
 }
 
-void BlitRecoloured(const SpriteArt& src, s32 sx, s32 sy, s32 w, s32 h, std::vector<u32>& dst, s32 dstW, s32 dstH, s32 dstX, s32 dstY,
-                    s32 scale, bool green)
-{
-    for (s32 y = 0; y < h; y++)
-    {
-        for (s32 x = 0; x < w; x++)
-        {
-            const s32 px = sx + x, py = sy + y;
-            if (px < 0 || py < 0 || px >= src.mWidth || py >= src.mHeight)
-            {
-                continue;
-            }
-            // Sprite pages are 256 pixels wide.
-            const u8 index = src.mpData[py * 256 + px];
-            const u32 colour = index ? Recolour(green, src.mpPalette[static_cast<s32>(index) * 64]) : 0u;
-            for (s32 dy = 0; dy < scale; dy++)
-            {
-                for (s32 dx = 0; dx < scale; dx++)
-                {
-                    const s32 ox = dstX + x * scale + dx, oy = dstY + y * scale + dy;
-                    if (ox >= 0 && oy >= 0 && ox < dstW && oy < dstH)
-                    {
-                        dst[static_cast<size_t>(oy) * dstW + ox] = colour;
-                    }
-                }
-            }
-        }
-    }
-}
-
-void BuildDigitPictures(PortMinimap::Slot slot, bool green)
-{
-    SpriteArt digits, dollar;
-    if (!UserSpriteArt(158, &digits) || !UserSpriteArt(16, &dollar))
-    {
-        return;
-    }
-    const s32 dollarW = dollar.mWidth < 12 ? dollar.mWidth : 12;
-    const s32 dollarH = dollar.mHeight < 22 ? dollar.mHeight : 22;
-    for (s32 s = 0; s < 2; s++)
-    {
-        const s32 scale = s + 1;
-        PortMinimap::Picture& p = PortMinimap::sPictures[slot][s];
-        p.mWidth = kAtlasW * scale;
-        p.mHeight = kAtlasH * scale;
-        p.mPixels.assign(static_cast<size_t>(p.mWidth) * p.mHeight, 0u);
-        for (s32 d = 0; d < 10; d++)
-        {
-            // The strip holds the digits 9 down to 0 in rows 1 to 10, 20 rows each.
-            const s32 srcY = 20 * (10 - d);
-            BlitRecoloured(digits, 0, srcY, 11, 20, p.mPixels, p.mWidth, p.mHeight, d * 11 * scale, 1 * scale, scale, green);
-        }
-        BlitRecoloured(dollar, 0, 0, dollarW, dollarH, p.mPixels, p.mWidth, p.mHeight, 110 * scale, 0, scale, green);
-        p.mVersion++;
-    }
-}
-
-void EnsureDigitPictures()
-{
-    static const gtx_0x106C* spBuiltFor;
-    if (spBuiltFor == gGtx_0x106C && PortMinimap::sPictures[PortMinimap::kHudDigitsWhiteSlot][0].mWidth)
-    {
-        return;
-    }
-    spBuiltFor = gGtx_0x106C;
-    BuildDigitPictures(PortMinimap::kHudDigitsWhiteSlot, false);
-    BuildDigitPictures(PortMinimap::kHudDigitsGreenSlot, true);
-}
-
 // A rectangle of the layout given in layout coordinates.
 void LayoutRect(const Canvas& c, f32 left, f32 top, f32 right, f32 bottom, u32 rgba)
 {
     PortMinimap::DrawRect(c.X(left), c.Y(top), c.X(right), c.Y(bottom), rgba);
 }
 
-// A slice of the digit atlas in layout coordinates, scale layout pixels to a source pixel (2 for the big digits).
-void DrawAtlasGlyph(const Canvas& c, PortMinimap::Slot slot, s32 atlasX, s32 atlasY, s32 glyphW, s32 glyphH, f32 layoutLeft,
-                    f32 layoutTop, f32 scale)
+// reG2-3D (turn 532): a digit cell of the game's digit strip (user sprite 158: rows 1..10 are the digits 9 down to 0,
+// 20 art rows each) drawn through TextureCache::GetDigitTexture, so the renderer builds it from the strip's vector
+// face (port/src/glyphs.cpp, port/src/font_face.cpp) at the screen's scale, in the palette the counter gave it —
+// what the classic HUD's clock and cash already do, and the lives / multiplier counters here do (DrawCounterRight).
+void DrawStripDigit(const Canvas& c, s16 slot, s32 digit, f32 layoutLeft, f32 layoutTop, f32 scale)
 {
-    const s32 pScale = c.mUi >= 1.5f ? 1 : 0;
-    const PortMinimap::Picture& p = PortMinimap::sPictures[slot][pScale];
-    if (p.mWidth <= 0 || p.mHeight <= 0)
+    if (!gTextureCache_15D8 || slot < 0 || digit < 0 || digit > 9)
     {
         return;
     }
-    const f32 u0 = static_cast<f32>(atlasX) / static_cast<f32>(kAtlasW);
-    const f32 v0 = static_cast<f32>(atlasY) / static_cast<f32>(kAtlasH);
-    const f32 u1 = static_cast<f32>(atlasX + glyphW) / static_cast<f32>(kAtlasW);
-    const f32 v1 = static_cast<f32>(atlasY + glyphH) / static_cast<f32>(kAtlasH);
-    const f32 l = c.X(layoutLeft), t = c.Y(layoutTop);
-    const f32 w = glyphW * scale * c.mUi, h = glyphH * scale * c.mUi;
-    const f32 xyuv[24] = {l, t, u0, v0, l + w, t, u1, v0, l + w, t + h, u1, v1,
-                          l, t, u0, v0, l + w, t + h, u1, v1, l, t + h, u0, v1};
-    const u32 white = PortMinimap::Rgba(1.0f, 1.0f, 1.0f, 1.0f);
-    const u32 colours[6] = {white, white, white, white, white, white};
-    PortMinimap::DrawPicture(slot, pScale, xyuv, colours, 6);
+    const s32 rowHeight = 20;
+    STexture* pTexture = gTextureCache_15D8->GetDigitTexture(static_cast<u16>(slot), static_cast<u16>((10 - digit) * rowHeight), rowHeight);
+    const f32 w = 11.0f * scale;
+    const f32 h = static_cast<f32>(rowHeight) * scale;
+    DrawTexture(pTexture, Fix16(c.X(layoutLeft) + w * 0.5f * c.mUi), Fix16(c.Y(layoutTop) + h * 0.5f * c.mUi),
+                static_cast<u8>(11), static_cast<u8>(rowHeight), Ang16(0), Fix16(c.mUi * scale), 0, 0);
 }
 
-void DrawDigitGlyph(const Canvas& c, PortMinimap::Slot slot, s32 digit, f32 layoutLeft, f32 layoutTop, f32 scale)
+// reG2-3D (turn 532): the SA HUD's digit colours — a pale white for the clock, a green for the cash — are a recolour
+// of the strip's art (the game's palettes have neither at those brightnesses), so the port registers palettes of its
+// own, the sprite's colours put through that recolour, and hands them to the strip's digit textures: the glyphs are
+// still built from the strip's face (port/src/glyphs.cpp), in these colours.
+u32 RecolouredColour(bool green, u32 colour)
 {
-    if (digit < 0 || digit > 9)
+    const f32 r = static_cast<f32>((colour >> 16) & 0xFF);
+    const f32 g = static_cast<f32>((colour >> 8) & 0xFF);
+    const f32 b = static_cast<f32>(colour & 0xFF);
+    const f32 lum = 0.299f * r + 0.587f * g + 0.114f * b;
+    if (lum < 80.0f)
+    {
+        return 0;
+    }
+    f32 t = (lum - 100.0f) / 100.0f;
+    t = t < 0.0f ? 0.0f : (t > 1.0f ? 1.0f : t);
+    if (green)
+    {
+        return (static_cast<u32>(48.0f + 24.0f * t) << 16) | (static_cast<u32>(108.0f + 32.0f * t) << 8) | static_cast<u32>(38.0f + 20.0f * t);
+    }
+    const u32 v = static_cast<u32>(230.0f + 25.0f * t);
+    return (v << 16) | (v << 8) | v;
+}
+
+// The palette ids of RecolourPaletteId sit above the game's physical palettes (the renderer's own table).
+const s32 kRecolourPaletteBase = 16000;
+
+// The palette id of a recolour of one of the game's sprites, registered once.
+s32 RecolourPaletteId(s16 sprite, bool green)
+{
+    static s32 sSprite[4] = {-1, -1, -1, -1};
+    static bool sGreen[4];
+    static s32 sPaletteId[4];
+    static u32 sPalette[256 * 64];
+    s32 slot = -1;
+    for (s32 i = 0; i < 4 && slot < 0; i++)
+    {
+        if (sSprite[i] == sprite && sGreen[i] == green)
+        {
+            return sPaletteId[i];
+        }
+        if (sSprite[i] < 0)
+        {
+            slot = i;
+        }
+    }
+    if (slot < 0 || !gGtx_0x106C)
+    {
+        return -1;
+    }
+    const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::user_6, sprite);
+    const u8* pBgraPal =
+        gGtx_0x106C->GetPalData(gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, trueIdx)));
+    for (s32 i = 0; i < 256 * 64; i++)
+    {
+        sPalette[i] = 0;
+    }
+    for (s32 i = 1; i < 256; i++)
+    {
+        // A page's palettes are 64 dwords apart: entry i of the sprite's palette is 256 bytes on.
+        const u8* pBgra = pBgraPal + 256 * i;
+        const u32 colour = (static_cast<u32>(pBgra[2]) << 16) | (static_cast<u32>(pBgra[1]) << 8) | pBgra[0];
+        sPalette[i * 64] = RecolouredColour(green, colour);
+    }
+    sPaletteId[slot] = kRecolourPaletteBase + slot;
+    if (!pgbh_RegisterPalette(sPaletteId[slot], sPalette))
+    {
+        return -1;
+    }
+    sSprite[slot] = sprite;
+    sGreen[slot] = green;
+    return sPaletteId[slot];
+}
+
+// Gives a range of the cache's digit textures that palette, so the strip's cells draw in the HUD's own colour.
+void AssignDigitPalette(s16 firstSlot, s32 count, s16 sprite, bool green)
+{
+    const s32 palId = RecolourPaletteId(sprite, green);
+    if (palId < 0 || !gTextureCache_15D8)
     {
         return;
     }
-    DrawAtlasGlyph(c, slot, digit * 11, 1, 11, 20, layoutLeft, layoutTop, scale);
+    for (s32 i = 0; i < count; i++)
+    {
+        STexture* pTexture = gTextureCache_15D8->mDigitTextures[firstSlot + i].mpTexture;
+        if (pTexture)
+        {
+            pgbh_AssignPalette(pTexture, palId);
+        }
+    }
 }
 
-void DrawDollar(const Canvas& c, PortMinimap::Slot slot, f32 layoutLeft, f32 layoutTop, f32 scale)
+// The cash sign's sprite: the '$' of the shared sprite sheet (12 x 22 art pixels).
+const s16 kDollarSprite = 16;
+
+// The cash sign as a texture in the HUD's green, drawn like the digits at the digit scale.
+STexture* CashDollarTexture(s32 palId, f32* pLayoutW, f32* pLayoutH)
 {
-    DrawAtlasGlyph(c, slot, 110, 0, 12, 22, layoutLeft, layoutTop, scale);
+    static const gtx_0x106C* sBuiltFor;
+    static s32 sPaletteId = -1;
+    static STexture* sTexture;
+    static s32 sWidth;
+    static s32 sHeight;
+    if (sTexture && sBuiltFor == gGtx_0x106C && sPaletteId == palId)
+    {
+        *pLayoutW = static_cast<f32>(sWidth) * kDigitScale;
+        *pLayoutH = static_cast<f32>(sHeight) * kDigitScale;
+        return sTexture;
+    }
+    s32 width = 0, height = 0;
+    if (palId < 0 || !SpriteSize(kDollarSprite, &width, &height))
+    {
+        return NULL;
+    }
+    const u16 trueIdx = gGtx_0x106C->GetSpriteTrueIndex(sprite_types_enum::user_6, kDollarSprite);
+    const sprite_index* pIndex = gGtx_0x106C->get_sprite_index(trueIdx);
+    if (!pIndex || !pIndex->mpData)
+    {
+        return NULL;
+    }
+    // The sprite's own page data reads at the 256 pixel page stride the renderer uses; the alpha variant keeps its
+    // index 0 transparent.
+    sTexture = pgbh_RegisterTexture(width, height, pIndex->mpData, palId, 1);
+    if (!sTexture)
+    {
+        return NULL;
+    }
+    sWidth = width;
+    sHeight = height;
+    sPaletteId = palId;
+    sBuiltFor = gGtx_0x106C;
+    *pLayoutW = static_cast<f32>(width) * kDigitScale;
+    *pLayoutH = static_cast<f32>(height) * kDigitScale;
+    return sTexture;
 }
 
 // A bar with a black border, like the classic-hud one: the trough is the colour at 150/255 over black, the fill the
@@ -675,11 +699,31 @@ void DrawColonDot(const Canvas& c, f32 centreX, f32 centreY, f32 outer, f32 inne
     LayoutRect(c, centreX - i, centreY - i, centreX + i, centreY + i, PortMinimap::Rgba(1, 1, 1, 1));
 }
 
+// The digit strip's sprite in the user_6 sheet (the clock's and the cash's 11 x 20 digits) and the cells the SA HUD
+// takes from it for its clock and its cash.
+const s16 kDigitStripSprite = 158;
+const s32 kClockSlots = 4;
+const s32 kCashSlots = 8;
+
 void DrawClockSa(const Canvas& c)
 {
-    if (!PortSettings::Clock())
+    if (!PortSettings::Clock() || !gTextureCache_15D8)
     {
         return;
+    }
+    // reG2-3D (turn 532): the clock's four digit cells of a strip of its own, drawn from the digit face (as the
+    // classic HUD's clock does); the cache is new with each level.
+    static TextureCache* sClockCache;
+    static s16 sClockSlot = -1;
+    if (sClockCache != gTextureCache_15D8 || sClockSlot < 0 || gTextureCache_15D8->mNextDigitIdx < sClockSlot + kClockSlots)
+    {
+        if (gTextureCache_15D8->mNextDigitIdx + kClockSlots > static_cast<s16>(GTA2_COUNTOF(gTextureCache_15D8->mDigitTextures)))
+        {
+            return;
+        }
+        sClockSlot = gTextureCache_15D8->RegisterDigits(kClockSlots, kDigitStripSprite);
+        sClockCache = gTextureCache_15D8;
+        AssignDigitPalette(sClockSlot, kClockSlots, kDigitStripSprite, false);
     }
     const u16 minute = PortDayNight::Minute();
     const s32 hour = (minute / 60) % 24;
@@ -697,7 +741,7 @@ void DrawClockSa(const Canvas& c)
             DrawColonDot(c, colonX, kClockGlyphTop + 11.5f, 5.0f, 2.8f);
             x += kColonWidth;
         }
-        DrawDigitGlyph(c, PortMinimap::kHudDigitsWhiteSlot, digits[i], x, kClockGlyphTop, kDigitScale);
+        DrawStripDigit(c, static_cast<s16>(sClockSlot + i), digits[i], x, kClockGlyphTop, kDigitScale);
         x += digitW;
     }
 }
@@ -714,15 +758,45 @@ void DrawMoneySa(const Canvas& c, Player* pPlayer)
         count++;
     }
     const f32 digitW = 11.0f * kDigitScale;
-    const f32 dollarW = 12.0f * kDigitScale;
+    // reG2-3D (turn 532): the cash sign is the game's '$' sprite in the HUD's green and the digits are the cells of a
+    // strip of the cash's own, green too, built from the strip's vector face like the clock's (a level with no room
+    // left in the cache falls back to the money counter's cells in the counter's colour).
+    f32 dollarW = 0.0f, dollarH = 0.0f;
+    const s32 dollarPalette = RecolourPaletteId(kDollarSprite, true);
+    STexture* pDollar = CashDollarTexture(dollarPalette, &dollarW, &dollarH);
     const f32 totalW = dollarW + static_cast<f32>(count) * digitW;
     f32 x = kRight - totalW;
-    DrawDollar(c, PortMinimap::kHudDigitsGreenSlot, x, kMoneyDollarTop, kDigitScale);
+    if (pDollar)
+    {
+        DrawTexture(pDollar, Fix16(c.X(x + dollarW * 0.5f)), Fix16(c.Y(kMoneyDollarTop + dollarH * 0.5f)),
+                    static_cast<u8>(dollarW / kDigitScale + 0.5f), static_cast<u8>(dollarH / kDigitScale + 0.5f), Ang16(0),
+                    Fix16(c.mUi * kDigitScale), 0, 0);
+    }
     x += dollarW;
+    static TextureCache* sCashCache;
+    static s16 sCashSlot = -1;
+    if (sCashCache != gTextureCache_15D8 || (sCashSlot >= 0 && gTextureCache_15D8->mNextDigitIdx < sCashSlot + kCashSlots))
+    {
+        sCashSlot = -1;
+        sCashCache = gTextureCache_15D8;
+        if (gTextureCache_15D8->mNextDigitIdx + kCashSlots <= static_cast<s16>(GTA2_COUNTOF(gTextureCache_15D8->mDigitTextures)))
+        {
+            sCashSlot = gTextureCache_15D8->RegisterDigits(kCashSlots, kDigitStripSprite);
+            AssignDigitPalette(sCashSlot, kCashSlots, kDigitStripSprite, true);
+        }
+    }
+    const RollingDigitCounter& counter = *pPlayer->mScores.GetScoreDigits();
+    const s16 first = sCashSlot >= 0 ? sCashSlot : counter.mFirstDigitTextureIdx;
+    const s32 slots = sCashSlot >= 0 ? kCashSlots : counter.mMaxNumOfDigits;
+    // The counter's textures are handed out for the tallest value it holds: its last `slots` cells are the digits.
+    const s32 shown = slots < count ? slots : count;
     for (s32 i = 0; i < count; i++)
     {
         const s32 d = text[i] >= L'0' && text[i] <= L'9' ? text[i] - L'0' : 0;
-        DrawDigitGlyph(c, PortMinimap::kHudDigitsGreenSlot, d, x, kMoneyDigitTop, kDigitScale);
+        if (i >= count - shown)
+        {
+            DrawStripDigit(c, static_cast<s16>(first + i - (count - shown)), d, x, kMoneyDigitTop, kDigitScale);
+        }
         x += digitW;
     }
 }
@@ -770,32 +844,21 @@ void DrawWeaponSa(const Canvas& c, Player* pPlayer, s16 textFont)
     const u8 ammo = pPlayer->mWeapons[ammoIdx]->get_ammo_clips();
     const f32 centreX = boxLeft + kWeaponSize * 0.5f;
     const f32 rowCentre = kWeaponTop + kWeaponSize;
-    if (ammo == 0xFF)
-    {
-        const wchar_t* kFree = L"K.F.";
-        const f32 scale = kAmmoScale;
-        const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(kFree), static_cast<u16>(textFont))) * scale;
-        const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont))) * scale;
-        DrawString(kFree, Fix16(c.X(centreX - width * 0.5f)), Fix16(c.Y(rowCentre) - line * 0.5f * c.mUi), static_cast<u16>(textFont),
-                   Fix16(scale * c.mUi), palette_types_enum::font_remaps_8, 8, 0, 0);
-        return;
-    }
+    // reG2-3D (turn 532): the ammo count is drawn as font text (as the classic HUD's DrawAmmo does), so the digits
+    // come from the style font's face instead of the strip's atlas cells.
+    const wchar_t* kFree = L"K.F.";
     wchar_t text[8];
-    swprintf(text, L"%d", static_cast<s32>(ammo));
-    s32 count = 0;
-    while (text[count])
+    const wchar_t* pText = kFree;
+    if (ammo != 0xFF)
     {
-        count++;
+        swprintf(text, L"%d", static_cast<s32>(ammo));
+        pText = text;
     }
-    const f32 digitW = 11.0f * kAmmoScale;
-    f32 x = centreX - static_cast<f32>(count) * digitW * 0.5f;
-    const f32 top = rowCentre - 10.0f * kAmmoScale;
-    for (s32 i = 0; i < count; i++)
-    {
-        const s32 d = text[i] >= L'0' && text[i] <= L'9' ? text[i] - L'0' : 0;
-        DrawDigitGlyph(c, PortMinimap::kHudDigitsWhiteSlot, d, x, top, kAmmoScale);
-        x += digitW;
-    }
+    const f32 scale = kAmmoScale;
+    const f32 width = static_cast<f32>(Frontend::GetMaxTextWidth(const_cast<wchar_t*>(pText), static_cast<u16>(textFont))) * scale;
+    const f32 line = static_cast<f32>(GetLineSpacingFromFontType_5D7700_inlined(static_cast<u16>(textFont))) * scale;
+    DrawString(pText, Fix16(c.X(centreX - width * 0.5f)), Fix16(c.Y(rowCentre) - line * 0.5f * c.mUi), static_cast<u16>(textFont),
+               Fix16(scale * c.mUi), palette_types_enum::font_remaps_8, 6, 0, 0);
 }
 
 void DrawWantedSa(const Canvas& c)
@@ -955,7 +1018,6 @@ void Draw(s16 textFont, s16 zoneFont, s16 carFont)
     }
     const Canvas c = MakeCanvas();
 #if defined(GTA2_PORT_SDL)
-    EnsureDigitPictures();
     DrawWeaponSa(c, pPlayer, textFont);
     DrawClockSa(c);
     DrawMoneySa(c, pPlayer);

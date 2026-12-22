@@ -212,6 +212,10 @@ s16 TextureCache::RegisterDigits(u16 num_of_digits, u16 palette)
     sprite_index* pSpriteIndex = gGtx_0x106C->get_sprite_index(sprite_idx);
     u8* pPixelData = pSpriteIndex->mpData;
     const u16 phys_pal = gGtx_0x106C->get_phys_pal(gGtx_0x106C->GetTruePalette(palette_types_enum::sprites_2, sprite_idx));
+#if defined(GTA2_PORT)
+    // reG2-3D (turn 532): the strip's digit cells become a face the renderer rasterises (port/src/glyphs.cpp).
+    PortGlyphs::NoteDigitStrip(pPixelData, static_cast<s32>(sprite_idx), pSpriteIndex->mWidth, pSpriteIndex->mHeight);
+#endif
 
     mNextDigitIdx += num_of_digits;
 
@@ -379,6 +383,11 @@ STexture* TextureCache::GetDigitTexture(u16 idx, u16 row_offset, u16 height)
         pTexture->field_14_original_pixel_data_ptr = &pDigit->mpPixelData[256 * row_offset];
         pTexture->field_10_height = height;
         pgbh_UnlockTexture(pTexture);
+#if defined(GTA2_PORT)
+        // reG2-3D (turn 532): the texture now shows one digit cell of its strip (marked for the font path) or a
+        // rolling slice / colon dot of it (unmarked).
+        PortGlyphs::MarkDigitTexture(pTexture, pDigit->mpPixelData, row_offset, height);
+#endif
     }
     return pTexture;
 }

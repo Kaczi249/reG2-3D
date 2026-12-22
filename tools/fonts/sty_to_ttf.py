@@ -4,13 +4,16 @@
 The style files' fonts are 8-bit indexed sprites: a glyph is a w x h pixel cell (its width is also its advance,
 its height the line spacing) in the glyph table ordered by character code 33..176 (ASCII, then the Western
 accented letters through the game's own map in Source/TextTable.cpp). This tool turns a font of a style into a
-real TrueType font: every opaque pixel of the glyph art becomes an axis-aligned square contour (the pixel shape
-kept exactly), the advance width is the cell width, the space is the game's space width (GetSpaceCharWidth) and
-the cmap carries the Unicode code points the game's extended character map gives those slots.
+real TrueType font: the ink's pixel boundary is traced exactly, simplified (Douglas-Peucker, --simplify art pixels,
+0.6) so the stair steps become straight lines, and every corner is rounded with a quadratic curve (--corners art
+pixels radius, 0.42), so the outline scales smoothly; `--corners 0` keeps the axis-aligned pixel squares of the
+first version (turn 475). The advance width is the cell width, the space is the game's space width
+(GetSpaceCharWidth) and the cmap carries the Unicode code points the game's extended character map gives those
+slots. The game writes the same face itself when no file is installed (port/src/font_face.cpp, the same algorithm).
 
     python3 tools/fonts/sty_to_ttf.py --style fstyle --fonts 4,5 --out /tmp/fonts
     python3 tools/fonts/sty_to_ttf.py --sty /path/to/bil.sty --all --out /tmp/fonts
-    python3 tools/fonts/sty_to_ttf.py --style bil --fonts 1 --out /tmp/fonts --outline none
+    python3 tools/fonts/sty_to_ttf.py --style bil --fonts 1 --out /tmp/fonts --outline none --corners 0 --simplify 0
 
 `--outline none` drops the dark outline/shadow pixel layers (pixels whose palette colour is near black) so the
 font keeps only the light letter strokes; `all` (the default) keeps the whole visible glyph art, shadow included.
@@ -22,6 +25,7 @@ per-user reG2 folder); nothing derived from the game is written into the reposit
 """
 
 import argparse
+import math
 import os
 import struct
 import sys
@@ -134,6 +138,215 @@ def build_glyph_mask(width, height, rows, sty, font, slot, outline):
     return [[v != 0 and v not in drop for v in row] for row in rows]
 
 
+def boundary_loops(mask, w, h):
+    """The glyph's ink as boundary loops on the pixel-corner lattice (integer corners, y down), the ink on the right
+    of every edge: one loop per connected region (diagonal contacts merged by a counter-clockwise turn at the
+    shared corner), counters as loops of their own."""
+    def ink(x, y):
+        return 0 <= x < w and 0 <= y < h and mask[y][x]
+
+    edges = []
+    for y in range(h):
+        for x in range(w):
+            if not ink(x, y):
+                continue
+            if not ink(x, y - 1):
+                edges.append(((x, y), (x + 1, y)))
+            if not ink(x + 1, y):
+                edges.append(((x + 1, y), (x + 1, y + 1)))
+            if not ink(x, y + 1):
+                edges.append(((x + 1, y + 1), (x, y + 1)))
+            if not ink(x - 1, y):
+                edges.append(((x, y + 1), (x, y)))
+    following = {}
+    for a, b in edges:
+        following.setdefault(a, []).append(b)
+    used = set()
+    loops = []
+    for a, b in edges:
+        if (a, b) in used:
+            continue
+        loop = [a]
+        prev, cur = a, b
+        while True:
+            used.add((prev, cur))
+            if cur == a:
+                break
+            loop.append(cur)
+            cands = [c for c in following.get(cur, []) if (cur, c) not in used]
+            if not cands:
+                break
+            if len(cands) == 1:
+                nxt = cands[0]
+            else:
+                dx, dy = cur[0] - prev[0], cur[1] - prev[1]
+                order = ((dy, -dx), (dx, dy), (-dy, dx), (-dx, -dy))
+                nxt = next(c for step in order for c in cands if (c[0] - cur[0], c[1] - cur[1]) == step)
+            prev, cur = cur, nxt
+        if len(loop) >= 3:
+            loops.append(loop)
+    return loops
+
+
+def _dp_open(chain, eps):
+    """Douglas-Peucker on an open polyline, iterative."""
+    n = len(chain)
+    keep = [False] * n
+    keep[0] = keep[-1] = True
+    stack = [(0, n - 1)]
+    while stack:
+        lo, hi = stack.pop()
+        if hi - lo < 2:
+            continue
+        ax, ay = chain[lo]
+        bx, by = chain[hi]
+        dx, dy = bx - ax, by - ay
+        length = math.hypot(dx, dy)
+        best, best_i = 0.0, -1
+        for i in range(lo + 1, hi):
+            px, py = chain[i]
+            d = abs(dx * (py - ay) - dy * (px - ax)) / length if length > 1e-9 else math.hypot(px - ax, py - ay)
+            if d > best:
+                best, best_i = d, i
+        if best > eps:
+            keep[best_i] = True
+            stack.append((lo, best_i))
+            stack.append((best_i, hi))
+    return [p for p, k in zip(chain, keep) if k]
+
+
+def simplify_closed(points, eps):
+    """Douglas-Peucker on a closed loop: split at the two mutually farthest points, simplify both arcs."""
+    n = len(points)
+    if n < 4 or eps <= 0:
+        return list(points)
+    cx = sum(p[0] for p in points) / n
+    cy = sum(p[1] for p in points) / n
+    si = max(range(n), key=lambda i: (points[i][0] - cx) ** 2 + (points[i][1] - cy) ** 2)
+    ei = max(range(n), key=lambda i: (points[i][0] - points[si][0]) ** 2 + (points[i][1] - points[si][1]) ** 2)
+    if si == ei:
+        return list(points)
+    arc1 = points[si:ei + 1] if ei > si else points[si:] + points[:ei + 1]
+    arc2 = points[ei:si + 1] if si > ei else points[ei:] + points[:si + 1]
+    a = _dp_open(arc1, eps)
+    b = _dp_open(arc2, eps)
+    return a[:-1] + b[:-1]
+
+
+def _area(points):
+    total = 0.0
+    n = len(points)
+    for i in range(n):
+        x0, y0 = points[i]
+        x1, y1 = points[(i + 1) % n]
+        total += x0 * y1 - x1 * y0
+    return total / 2.0
+
+
+def _inside(point, polygon):
+    x, y = point
+    inside = False
+    n = len(polygon)
+    for i in range(n):
+        x0, y0 = polygon[i]
+        x1, y1 = polygon[(i + 1) % n]
+        if (y0 > y) != (y1 > y):
+            if x0 + (y - y0) * (x1 - x0) / (y1 - y0) > x:
+                inside = not inside
+    return inside
+
+
+def _test_point(polygon):
+    """A point a hair inside the polygon: the longest edge's midpoint off to the side its winding says."""
+    n = len(polygon)
+    best, k = -1.0, 0
+    for i in range(n):
+        x0, y0 = polygon[i]
+        x1, y1 = polygon[(i + 1) % n]
+        d = (x1 - x0) ** 2 + (y1 - y0) ** 2
+        if d > best:
+            best, k = d, i
+    x0, y0 = polygon[k]
+    x1, y1 = polygon[(k + 1) % n]
+    length = math.sqrt(best) or 1.0
+    side = 1.0 if _area(polygon) > 0 else -1.0
+    return ((x0 + x1) / 2.0 - side * (y1 - y0) / length * 0.02,
+            (y0 + y1) / 2.0 + side * (x1 - x0) / length * 0.02)
+
+
+def glyph_contours(mask, width, height, ascent, units, corner_px=0.42, simplify_px=0.6):
+    """The glyph's outline as contours for TTGlyphPen (font units, y up, the cell's bottom edge the baseline).
+
+    corner_px = 0 keeps the pixel-square runs; otherwise the ink's pixel boundary is traced exactly, simplified
+    (Douglas-Peucker, simplify_px) so the stair steps become straight lines, and every corner is rounded with a
+    quadratic curve (corner_px radius, the corner point as the control point). Outer contours come out clockwise as
+    TrueType wants them, counters counter-clockwise, by each loop's nesting depth.
+    Each contour is a list of ops: ("move", p), ("line", p), ("qcurve", control, p).
+    """
+    if corner_px <= 0:
+        contours = []
+        top = ascent
+        for y, x0, x1 in glyph_runs(mask):
+            y_top = top - y * units
+            y_bot = top - (y + 1) * units
+            xa = x0 * units
+            xb = x1 * units
+            contours.append([("move", (xa, y_bot)), ("line", (xa, y_top)),
+                             ("line", (xb, y_top)), ("line", (xb, y_bot))])
+        return contours
+
+    polys = []
+    for loop in boundary_loops(mask, width, height):
+        simple = simplify_closed(loop, simplify_px)
+        if len(simple) < 4:
+            simple = loop
+        # the cell's top edge is the ascent line; y grows upwards in font units
+        poly = [(x * units, ascent - y * units) for x, y in simple]
+        clean = []
+        for p in poly:
+            if not clean or abs(p[0] - clean[-1][0]) > 1e-6 or abs(p[1] - clean[-1][1]) > 1e-6:
+                clean.append(p)
+        if len(clean) >= 3:
+            polys.append(clean)
+    depth = []
+    for i, poly in enumerate(polys):
+        probe = _test_point(poly)
+        depth.append(sum(1 for j, other in enumerate(polys) if i != j and _inside(probe, other)))
+    radius = corner_px * units
+    contours = []
+    for poly, d in zip(polys, depth):
+        outer = d % 2 == 0
+        # TrueType: outer clockwise (area < 0 in y-up), counters counter-clockwise
+        if (outer and _area(poly) > 0) or (not outer and _area(poly) < 0):
+            poly = list(reversed(poly))
+        n = len(poly)
+        corners = []
+        for k in range(n):
+            p = poly[k]
+            a = poly[k - 1]
+            b = poly[(k + 1) % n]
+            ax, ay = a[0] - p[0], a[1] - p[1]
+            bx, by = b[0] - p[0], b[1] - p[1]
+            la = math.hypot(ax, ay)
+            lb = math.hypot(bx, by)
+            if la > 1e-6 and lb > 1e-6 and abs(ax * by - ay * bx) > 0.02 * la * lb:
+                r = min(radius, 0.45 * la, 0.45 * lb)
+                corners.append(((p[0] + ax / la * r, p[1] + ay / la * r), p, (p[0] + bx / lb * r, p[1] + by / lb * r)))
+            else:
+                corners.append((None, p, None))
+        first = corners[0]
+        ops = [("move", first[0] if first[0] is not None else first[1])]
+        for k, (pa, p, pb) in enumerate(corners):
+            if pa is not None:
+                if k > 0:
+                    ops.append(("line", pa))
+                ops.append(("qcurve", p, pb))
+            elif k > 0:
+                ops.append(("line", p))
+        contours.append(ops)
+    return contours
+
+
 def glyph_runs(mask):
     """Horizontal runs of ink, top row first: [(y, x0, x1)] with x1 exclusive."""
     runs = []
@@ -150,7 +363,7 @@ def glyph_runs(mask):
     return runs
 
 
-def build_font(sty, font, out_path, outline="all"):
+def build_font(sty, font, out_path, outline="all", corners=0.42, simplify_px=0.6):
     from fontTools.fontBuilder import FontBuilder
     from fontTools.pens.ttGlyphPen import TTGlyphPen
 
@@ -224,17 +437,14 @@ def build_font(sty, font, out_path, outline="all"):
         name = "u%04X" % ch
         pen = TTGlyphPen(None)
         # The sprite's top edge sits at the font's ascent line; y grows upwards in font units.
-        top = ascent
-        for y, x0, x1 in glyph_runs(mask):
-            y_top = top - y * units
-            y_bot = top - (y + 1) * units
-            xa = x0 * units
-            xb = x1 * units
-            # Clockwise square (TrueType's outer contour direction).
-            pen.moveTo((xa, y_bot))
-            pen.lineTo((xa, y_top))
-            pen.lineTo((xb, y_top))
-            pen.lineTo((xb, y_bot))
+        for ops in glyph_contours(mask, width, height, ascent, units, corners, simplify_px):
+            for op in ops:
+                if op[0] == "move":
+                    pen.moveTo(op[1])
+                elif op[0] == "line":
+                    pen.lineTo(op[1])
+                else:
+                    pen.qCurveTo(op[1], op[2])
             pen.closePath()
         pen_glyphs[name] = pen.glyph()
         metrics[name] = (width * units, 0)
@@ -287,6 +497,10 @@ def main(argv=None):
                         help="write into <style folder>/fonts (where the game looks for the faces; overrides --out)")
     parser.add_argument("--outline", choices=("all", "none"), default="all",
                         help="all: the whole visible glyph art; none: drops the near-black outline/shadow layer")
+    parser.add_argument("--corners", type=float, default=0.42,
+                        help="corner radius in art pixels of the rounded outline (0: axis-aligned pixel squares)")
+    parser.add_argument("--simplify", type=float, default=0.6,
+                        help="Douglas-Peucker tolerance in art pixels (stair steps below it become straight lines)")
     args = parser.parse_args(argv)
 
     sty_path = resolve_sty(args)
@@ -320,7 +534,7 @@ def main(argv=None):
             print("font %d: kanji placeholder skipped" % font)
             continue
         out_path = os.path.join(out_dir, "%s_f%d.ttf" % (style, font))
-        family, nchars = build_font(sty, font, out_path, args.outline)
+        family, nchars = build_font(sty, font, out_path, args.outline, args.corners, args.simplify)
         print("%s -> %s (%s, %d characters)" % (font, out_path, family, nchars))
 
 

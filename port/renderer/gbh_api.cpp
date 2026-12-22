@@ -78,9 +78,10 @@ struct TexData
     u32 mEpoch;  // gTextureEpoch of the last conversion
     std::vector<u32> mPixels;
     // reG2-3D (turn 471): a style font glyph (port_MarkFontTexture), and the scale its variants were built at:
-    // 0 not built, 1 the original slot layout, 2..6 a high-resolution glyph of that many times its size.
+    // 0 not built, 1000 the original slot layout, above that (turn 520) a high-resolution glyph at that many
+    // thousandths of the art's size, rasterised at the screen's own scale.
     bool mFont;
-    s32 mFontHd[2];
+    s32 mFontScale[2];
     // reG2-3D (turn 478): the rebuilt .ttf face its outline is drawn from (into gFontFaces, -1 for none), and the
     // Unicode character naming the glyph in it.
     s32 mFontFace;
@@ -271,7 +272,7 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
     pData2->mEpoch = gTextureEpoch;
     // reG2-3D (turn 471): a font glyph starts unbuilt.
     pData2->mFont = false;
-    pData2->mFontHd[0] = pData2->mFontHd[1] = 0;
+    pData2->mFontScale[0] = pData2->mFontScale[1] = 0;
     // reG2-3D (turn 478): no rebuilt .ttf face yet.
     pData2->mFontFace = -1;
     pData2->mGlyph = 0;
@@ -279,8 +280,8 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
     return pTexture;
 }
 
-// reG2-3D (turn 471): high-resolution font glyphs. REG2_3D_FONTHD: 0 off, 1 the original pixels, 2..6 a fixed
-// scale, unset: the scale follows the draw's screen magnification.
+// reG2-3D (turn 471): high-resolution font glyphs. REG2_3D_FONTHD: 0 off, 1 the original pixels, 2..8 a fixed
+// scale, unset: the scale follows the draw's screen magnification (turn 520: the real magnification, fractional).
 s32 FontHdMode()
 {
     static s32 sMode = -2;
@@ -292,13 +293,16 @@ s32 FontHdMode()
         {
             sMode = -1;
         }
-        else if (sMode > 6)
+        else if (sMode > 8)
         {
-            sMode = 6;
+            sMode = 8;
         }
     }
     return sMode;
 }
+
+// reG2-3D (turn 520): the largest glyph scale (in thousandths) the renderer builds a font glyph at.
+const s32 kFontScaleMax = 8000;
 
 void CatmullWeights(f32 t, f32 w[4])
 {
@@ -310,20 +314,21 @@ void CatmullWeights(f32 t, f32 w[4])
     w[3] = -0.5f * t2 + 0.5f * t3;
 }
 
-// A glyph's pixels (256-byte rows, 8-bit palette indices) built at scale times their size: Catmull-Rom colour with
-// an anti-ringing clamp per channel, and the alpha's 0.5 crossing as a smoothstep edge (the font's own outline, its
-// edge anti-aliased rather than a block of texels or a blur). RGBA bytes in a u32, top row first.
-// reG2-3D (turn 478): pCoverage, when given, is the rebuilt .ttf outline's coverage of the same scaled cell (w*scale
-// x h*scale, one byte a texel): the shape comes from the font and the colour still from the style's palette art.
-bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std::vector<u32>& out, s32* pOutW, s32* pOutH,
-                  const u8* pCoverage = 0)
+// A glyph's pixels (256-byte rows, 8-bit palette indices) built at outW x outH texels (turn 520: any size, the
+// screen's own scale for the draw): Catmull-Rom colour with an anti-ringing clamp per channel, and the alpha's 0.5
+// crossing as a smoothstep edge (the font's own outline, its edge anti-aliased rather than a block of texels or a
+// blur). RGBA bytes in a u32, top row first.
+// reG2-3D (turn 478): pCoverage, when given, is the rebuilt .ttf outline's coverage of the same scaled cell (one byte
+// a texel): the shape comes from the font and the colour still from the style's palette art.
+bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 outW, s32 outH, std::vector<u32>& out, s32* pOutW,
+                  s32* pOutH, const u8* pCoverage = 0)
 {
-    if (!pRows || !pPal || w <= 0 || h <= 0 || scale <= 1 || scale > 8)
+    if (!pRows || !pPal || w <= 0 || h <= 0 || outW < w || outH < h || outW > w * 8 || outH > h * 8)
     {
         return false;
     }
-    const s32 outW = w * scale;
-    const s32 outH = h * scale;
+    const f32 scaleX = (f32)outW / (f32)w;
+    const f32 scaleY = (f32)outH / (f32)h;
     static std::vector<f32> sSrc;
     static std::vector<f32> sRows;
     sSrc.resize((size_t)w * h * 4);
@@ -348,7 +353,7 @@ bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std
         f32* pRowOut = &sRows[(size_t)y * outW * 4];
         for (s32 xo = 0; xo < outW; xo++)
         {
-            const f32 pos = ((f32)xo + 0.5f) / (f32)scale - 0.5f;
+            const f32 pos = ((f32)xo + 0.5f) / scaleX - 0.5f;
             const s32 ix = (s32)floorf(pos);
             f32 wt[4];
             CatmullWeights(pos - (f32)ix, wt);
@@ -372,12 +377,12 @@ bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std
             }
         }
     }
-    f32 band = 0.5f / (f32)scale;
+    f32 band = 0.5f / (scaleX < scaleY ? scaleX : scaleY);
     band = band < 0.07f ? 0.07f : (band > 0.16f ? 0.16f : band);
     out.resize((size_t)outW * outH);
     for (s32 yo = 0; yo < outH; yo++)
     {
-        const f32 pos = ((f32)yo + 0.5f) / (f32)scale - 0.5f;
+        const f32 pos = ((f32)yo + 0.5f) / scaleY - 0.5f;
         const s32 iy = (s32)floorf(pos);
         f32 wt[4];
         CatmullWeights(pos - (f32)iy, wt);
@@ -447,12 +452,14 @@ bool BuildHdGlyph(const u8* pRows, s32 w, s32 h, const u32* pPal, s32 scale, std
     return true;
 }
 
-// reG2-3D (turn 478): a glyph's outline from a rebuilt style face (tools/fonts/sty_to_ttf.py), rasterised over the
-// art's cell scaled by scale (w*scale x h*scale, one byte a texel): the cell's left edge is the pen's start and its
-// bottom edge the baseline (the face's ascent line is the cell's top), so the outline lands on the art's grid.
-bool RasterGlyphCoverage(const FontFace& face, s32 unicode, s32 w, s32 h, s32 scale, std::vector<u8>& out)
+// reG2-3D (turn 478): a glyph's outline from a rebuilt style face (tools/fonts/sty_to_ttf.py, or the engine-built
+// one of turn 520), rasterised over the art's cell scaled to cellW x cellH texels (turn 520: the screen's own
+// scale, not a whole multiple): the cell's left edge is the pen's start and its bottom edge the baseline (the face's
+// ascent line is the cell's top), so the outline lands on the art's grid. The scales come from the face's own
+// metrics: the ascent spans the cell's h art pixels, so one art pixel is ascent/h font units.
+bool RasterGlyphCoverage(const FontFace& face, s32 unicode, s32 w, s32 h, s32 cellW, s32 cellH, std::vector<u8>& out)
 {
-    if (!face.mValid || face.mBytes.empty() || w <= 0 || h <= 0 || scale <= 1 || scale > 8)
+    if (!face.mValid || face.mBytes.empty() || w <= 0 || h <= 0 || cellW < w || cellH < h || cellW > w * 8 || cellH > h * 8)
     {
         return false;
     }
@@ -461,20 +468,26 @@ bool RasterGlyphCoverage(const FontFace& face, s32 unicode, s32 w, s32 h, s32 sc
     {
         return false;
     }
-    const s32 cellW = w * scale;
-    const s32 cellH = h * scale;
-    const f32 s = stbtt_ScaleForPixelHeight(&face.mInfo, (f32)cellH);
+    int asc = 0, desc = 0, gap = 0;
+    stbtt_GetFontVMetrics(&face.mInfo, &asc, &desc, &gap);
+    if (asc - desc <= 0 || asc <= 0)
+    {
+        return false;
+    }
+    const f32 unitsPerArtPixel = (f32)asc / (f32)h;
+    const f32 sx = (f32)cellW / ((f32)w * unitsPerArtPixel);
+    const f32 sy = (f32)cellH / (f32)asc;
     int x0 = 0, y0 = 0, x1 = 0, y1 = 0;
-    stbtt_GetGlyphBitmapBox(&face.mInfo, glyph, s, s, &x0, &y0, &x1, &y1);
+    stbtt_GetGlyphBitmapBox(&face.mInfo, glyph, sx, sy, &x0, &y0, &x1, &y1);
     const s32 bw = x1 - x0;
     const s32 bh = y1 - y0;
-    if (bw <= 0 || bh <= 0)
+    if (bw <= 0 || bh <= 0 || bw > cellW + w || bh > cellH + h)
     {
         return false;
     }
     static std::vector<u8> sGlyph;
     sGlyph.assign((size_t)bw * bh, 0);
-    stbtt_MakeGlyphBitmap(&face.mInfo, &sGlyph[0], bw, bh, bw, s, s, glyph);
+    stbtt_MakeGlyphBitmap(&face.mInfo, &sGlyph[0], bw, bh, bw, sx, sy, glyph);
     out.assign((size_t)cellW * cellH, 0);
     for (s32 y = 0; y < bh; y++)
     {
@@ -497,7 +510,8 @@ bool RasterGlyphCoverage(const FontFace& face, s32 unicode, s32 w, s32 h, s32 sc
 }
 
 // Converts on first use: the game registers textures whose pixels are only valid later (or never).
-// reG2-3D (turn 471): wantHd is the scale a marked font glyph is wanted at for this draw (0 or 1: original pixels).
+// reG2-3D (turn 471): wantHd is the scale a marked font glyph is wanted at for this draw, in thousandths
+// (turn 520: 0 or 1000: the original pixels).
 RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
 {
     TexData* pData = Data(pTexture);
@@ -525,15 +539,21 @@ RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
     // back to the slot layout.
     if (pData->mFont && !pData->mImage && pTexture->field_14_original_pixel_data_ptr && pTexture->field_18_pPaltData && w > 0 && h > 0)
     {
-        const s32 had = pData->mFontHd[variant];
-        const s32 want = wantHd > 1 ? wantHd : 0;
-        if (!pData->mDirty[variant] && want <= had)
+        const s32 had = pData->mFontScale[variant];
+        const s32 want = wantHd > 1000 ? wantHd : 0;
+        // A build a little smaller than the draw asks for stands: a scale that keeps changing cannot rebuild every
+        // frame (turn 520: 6 % of headroom, and for the native layout the 1.05 the draw's magnification starts at).
+        const s32 room = had > 1000 ? had + had / 16 : 1000 + 1000 / 16;
+        if (!pData->mDirty[variant] && (want == 0 || want <= room))
         {
             return pData->mTex[variant];
         }
         const s32 scale = want > had ? want : had;
-        if (scale > 1)
+        if (scale > 1000)
         {
+            const f32 s = (f32)scale * 0.001f;
+            const s32 outW = (s32)floorf((f32)w * s + 0.5f);
+            const s32 outH = (s32)floorf((f32)h * s + 0.5f);
             const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[variant];
             s32 hdW = 0;
             s32 hdH = 0;
@@ -543,25 +563,25 @@ RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
             if (pData->mFontFace >= 0 && pData->mFontFace < (s32)gFontFaces.size())
             {
                 static std::vector<u8> sCoverage;
-                if (RasterGlyphCoverage(*gFontFaces[pData->mFontFace], pData->mGlyph, w, h, scale, sCoverage) &&
-                    BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH, &sCoverage[0]))
+                if (RasterGlyphCoverage(*gFontFaces[pData->mFontFace], pData->mGlyph, w, h, outW, outH, sCoverage) &&
+                    BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH, &sCoverage[0]))
                 {
                     built = true;
                 }
             }
             if (!built)
             {
-                built = BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, scale, gConvertBuffer, &hdW, &hdH);
+                built = BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH);
             }
             if (built)
             {
                 gRenderer->UploadTexture(pData->mTex[variant], hdW, hdH, &gConvertBuffer[0], variant == kAlpha ? RMIP_ALPHA : RMIP_OPAQUE);
-                pData->mFontHd[variant] = scale;
+                pData->mFontScale[variant] = scale;
                 pData->mDirty[variant] = false;
                 return pData->mTex[variant];
             }
         }
-        pData->mFontHd[variant] = 1;
+        pData->mFontScale[variant] = 1000;
     }
     // reG2-3D (turn 471): the original slot layout (and every texture that is not a marked font glyph).
     if (pData->mDirty[variant])
@@ -1093,16 +1113,19 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         const s32 mode = FontHdMode();
         if (mode >= 2)
         {
-            wantHd = mode;
+            wantHd = mode * 1000;
         }
         else if (mode < 0 && gRenderer->Options().mTextureFilter != 3)
         {
+            // reG2-3D (turn 520): the glyph is rasterised at the draw's real screen scale (screen pixels per art
+            // pixel), so its texture is 1:1 with the screen: no minification blur, and a quarter of the texels the
+            // whole-multiple build used.
             const f32 quadW = fabsf(pVerts[1].x - pVerts[0].x);
             const f32 mag = quadW * gRenderer->PixelScale() / texW;
             if (mag > 1.05f)
             {
-                const s32 n = (s32)ceilf(mag * 1.5f + 0.001f);
-                wantHd = n < 2 ? 2 : (n > 6 ? 6 : n);
+                const s32 n = (s32)floorf(mag * 1000.0f + 0.5f);
+                wantHd = n < 1050 ? 1050 : (n > kFontScaleMax ? kFontScaleMax : n);
             }
         }
     }
@@ -1113,7 +1136,7 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         pTex = Resolve(pTexture, texVariant, wantHd);
     }
     const bool image = pOwn || (pTexData && pTexData->mImage);
-    const bool fontHd = !image && pTexData && pTexData->mFontHd[texVariant] > 1;
+    const bool fontHd = !image && pTexData && pTexData->mFontScale[texVariant] > 1000;
     const f32 slotScale = image ? 1.0f : 1.0f / (f32)SlotSize((s32)texW, (s32)texH);
     // reG2-3D (turn 471): a high-resolution glyph's texture is the glyph itself, so its UVs span 0..texW / 0..texH.
     const f32 scaleU = (image || fontHd) ? 1.0f / texW : slotScale;
@@ -2114,7 +2137,9 @@ namespace
 // (pause_menu_gta2.cpp).
 // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): slots 9..12 are the loading screen's pictures (loading.cpp).
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): slots 13..15 are the GAMEPAD LAYOUT page's pad pictures (pad_layout.cpp).
-const s32 kNumPictures = 16;
+// reG2-3D: slot 16 is the frontend page's logo in its own shape over the art stretched across a widescreen
+// (frontend_page.cpp).
+const s32 kNumPictures = 17;
 const s32 kNumMinimapTextures = 64;
 RTexture* gPictures[kNumPictures + kNumMinimapTextures];
 u32 gPictureVersions[kNumPictures + kNumMinimapTextures];
@@ -2151,6 +2176,21 @@ void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f
     }
     RTexture* pTex = slot >= 0 ? Picture(slot, width, height, pRgba, 0) : NULL;
     if (slot < 0 || pTex)
+    {
+        DrawXyuv(pTex, RS_BLEND_ALPHA | (nearest ? RS_PIXEL_EXACT | RS_TEXELS : RS_FILTER_LINEAR), pXyuv, pColours, count);
+    }
+}
+
+// reG2-3D: port_DrawPicture for pixels that change (frontend_page.cpp's logo of the page's art): uploaded again when
+// version moves on.
+void port_DrawPictureVersioned(s32 slot, s32 width, s32 height, const u32* pRgba, u32 version, const f32* pXyuv, const u32* pColours, s32 count, bool nearest)
+{
+    if (!gRenderer || slot < 0 || slot >= kNumPictures)
+    {
+        return;
+    }
+    RTexture* pTex = Picture(slot, width, height, pRgba, version);
+    if (pTex)
     {
         DrawXyuv(pTex, RS_BLEND_ALPHA | (nearest ? RS_PIXEL_EXACT | RS_TEXELS : RS_FILTER_LINEAR), pXyuv, pColours, count);
     }
@@ -2229,6 +2269,8 @@ void port_PreloadTexture(STexture* pTexture)
 // port/src/glyphs.cpp; the glyph is built in Resolve at the scale its draw shows it).
 // reG2-3D (turn 478): pFaceKey names the rebuilt .ttf face the glyph's outline comes from and unicode its character
 // there (NULL/0: none, the shape is built from the style's own glyph art).
+// reG2-3D (turn 532): a texture can show different glyphs in turn (the HUD digit strips): when the marked glyph
+// changes, the built copy goes (mFontScale back to 0, both variants dirty).
 void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode)
 {
     TexData* pData = Data(pTexture);
@@ -2236,22 +2278,44 @@ void port_MarkFontTexture(STexture* pTexture, const char* pFaceKey, s32 unicode)
     {
         return;
     }
+    s32 face = -1;
+    s32 glyph = 0;
+    if (pFaceKey && unicode > 0)
+    {
+        for (size_t i = 0; i < gFontFaces.size(); i++)
+        {
+            if (gFontFaces[i]->mValid && gFontFaces[i]->mKey == pFaceKey)
+            {
+                face = (s32)i;
+                glyph = unicode;
+                break;
+            }
+        }
+    }
+    if (!pData->mFont || pData->mFontFace != face || pData->mGlyph != glyph)
+    {
+        pData->mFontScale[kOpaque] = pData->mFontScale[kAlpha] = 0;
+        pData->mDirty[kOpaque] = pData->mDirty[kAlpha] = true;
+    }
     pData->mFont = true;
-    pData->mFontFace = -1;
-    pData->mGlyph = 0;
-    if (!pFaceKey || unicode <= 0)
+    pData->mFontFace = face;
+    pData->mGlyph = glyph;
+}
+
+// reG2-3D (turn 532): takes a texture off the font glyph path again (a rolling digit strip's partial cell): the next
+// draw converts it as any ordinary sprite.
+void port_UnmarkFontTexture(STexture* pTexture)
+{
+    TexData* pData = Data(pTexture);
+    if (!pData || (!pData->mFont && pData->mFontFace < 0 && pData->mGlyph == 0))
     {
         return;
     }
-    for (size_t i = 0; i < gFontFaces.size(); i++)
-    {
-        if (gFontFaces[i]->mValid && gFontFaces[i]->mKey == pFaceKey)
-        {
-            pData->mFontFace = (s32)i;
-            pData->mGlyph = unicode;
-            return;
-        }
-    }
+    pData->mFont = false;
+    pData->mFontFace = -1;
+    pData->mGlyph = 0;
+    pData->mFontScale[kOpaque] = pData->mFontScale[kAlpha] = 0;
+    pData->mDirty[kOpaque] = pData->mDirty[kAlpha] = true;
 }
 
 // reG2-3D (turn 478): the game side hands over a style font face rebuilt as a .ttf (port/src/glyphs.cpp), keyed by

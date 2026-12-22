@@ -1124,3 +1124,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   capture walks 2.22–2.25 → 1.86–1.92 ms a frame (−0.35 ms, −16 %), picture unchanged on static geometry.
   Rejected and noted: held (mapped) readback (GL upload from it 7.6 ms vs 1.3 + 0.85 through the vector) and
   shot-build scratch reuse (no change in the `buffers` step). New build stamps ubos/cull/modelblocks/spriteblocks.
+- 532: HUD digits on the fonts — the digit strips (`user_6` sprite 158) become engine faces
+  (`PortGlyphs::NoteDigitStrip` / `MarkDigitTexture`, `BuildDigitFace`, `port_UnmarkFontTexture`), the SA HUD's clock
+  and cash draw their own cells through `DrawStripDigit` with two port palettes keeping the white / green colours, the
+  ammo is font text and the RGBA digit atlas is gone; the turn 520 renderer/tool work t527 had reverted restored.

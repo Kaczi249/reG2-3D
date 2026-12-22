@@ -18463,3 +18463,44 @@ page in ON FOOT and IN A CAR with the Xbox and PlayStation pictures, the help li
   `casterblocks` 0.28 on this machine).
 - **Docs**: README-3D (Vulkan-only paragraph above the frame-path caching section), VULKAN-3D (turn 531 note),
   PLAN-3D bullet 531.
+
+## Turn 532 — the HUD's digits from the strip's face: the clock, the cash, the ammo and the lives / multipliers
+
+The HUD's digits were the last text still drawn from 8-bit art. The classic HUD drew the digit strip's 11x20 cells
+straight as textures and the SA HUD (HUD STYLE NEW, `port/src/hud_sa.cpp`) built an RGBA digit atlas of its own
+(`BuildDigitPictures` into `PortMinimap` picture slots, the digits and the `$` recoloured white and green by hand and
+sampled with linear filtering at 1x/2x), so the digits stayed soft above 1:1 and never followed the screen's real
+magnification. (This commit also restores the turn 520 font work — `port/renderer/gbh_api.cpp`, `port/src/glyphs.cpp`,
+`port/src/glyphs.hpp`, `tools/fonts/sty_to_ttf.py`, `tools/README.md`, the `port/src/font_face.cpp` line of
+`port/cmake3d.cmake` — which commit t527 had put back to the turn 478 state.)
+
+- `port/src/glyphs.cpp` / `.hpp`: **digit strips are faces too**. `NoteDigitStrip(pStrip, sprite, w, h)` (from
+  `TextureCache::RegisterDigits`) records a strip of eleven rows (row 0 a copy of `0`, rows 1..10 the digits 9..0)
+  under the face key `digits_<sprite>`; `MarkDigitTexture(pTexture, pStrip, row_offset, height)` (from
+  `TextureCache::GetDigitTexture`, when the cell changes) marks a whole cell with that face and its digit
+  (`port_MarkFontTexture(tex, face, unicode)`), and every other slice — a rolling digit, the clock's colon dot — is
+  unmarked again (`port_UnmarkFontTexture`, new in `port/renderer/gbh_api.cpp`); `BuildDigitFace` writes the ten glyphs
+  through `port/src/font_face.cpp`; a new style drops the noted strips (`ClearDigitStrips`). `port_MarkFontTexture` now
+  drops the cached build when the (font, face, glyph) identity changes, so one texture can show different digits from
+  frame to frame.
+- `port/src/hud_sa.cpp`: `DrawStripDigit` draws a cell through `TextureCache::GetDigitTexture` + `DrawTexture`, so it
+  goes through the face at the screen's scale like every other glyph; the SA clock (4 cells) and cash (8 cells) get
+  strips of their own (`RegisterDigits(kClockSlots / kCashSlots, 158)`), the ammo count is font text (`DrawString`,
+  `font_remaps_8` remap 6 — the colour the classic HUD's `DrawAmmo` uses) and the cash `$` is sprite 16 as a texture.
+  The whole RGBA digit atlas (`kAtlasW/kAtlasH`, `Recolour`, `BlitRecoloured`, `BuildDigitPictures`,
+  `EnsureDigitPictures`, `DrawAtlasGlyph`, `DrawDigitGlyph`, `DrawDollar`) is gone; the lives / multiplier counters
+  were already on the strip.
+- **The colours stay**: the SA HUD's pale-white clock and green cash were a recolour of the strip's art, which no game
+  palette matches, so `RecolouredColour` + `RecolourPaletteId` register two palettes of the port's own
+  (`gbh_RegisterPalette`, ids 16000+: the sprite's own colours through that recolour) and `AssignDigitPalette` hands
+  them to the strip's digit textures (`pgbh_AssignPalette`) — in true-colour mode the glyphs keep the old RGB values.
+- **The guard that ate the clock**: clock and cash both re-registered their cells while `mNextDigitIdx != slot + count`,
+  and each registration moved the index on, so both re-registered every frame until the cache ran out of digit
+  textures (160) and the clock stopped being drawn. Both now re-register only on a new cache or a rewound index
+  (`mNextDigitIdx < slot + count`).
+
+**Measured** in the hidden run (Linux, bil, 2560x1440, HUD STYLE NEW, `port_hud_style = 1`): `[font] digits_1351:
+written by the engine (10 digit glyphs, 2528 bytes)` (the 11x220 strip), `digits_1308` / `digits_1309` (lives and
+multiplier, 1676 bytes each); the clock `14:07` white, the cash `$00000000` green with its `$`, the ammo `15` as font
+text and the lives / multiplier digits all built from the faces at the layout's 4x scale; the CLASSIC HUD unchanged
+(gold `4:07`, `$0`, the same strip face).

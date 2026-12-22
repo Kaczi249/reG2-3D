@@ -35,4 +35,14 @@ u16 UnicodeFromGlyphCode(u16 glyph_code);
 // Marks a style font glyph for the renderer's high-resolution build: its outline from the rebuilt face of that
 // style font, its colours from the style's own palette art (unicode 0: the art's shape too).
 void MarkStyleFontGlyph(STexture* pTexture, s32 font_index, u32 unicode);
+// reG2-3D (turn 520): a letter was built at run time in that style font: its face is written again by the engine with
+// the letter in it (the engine's face carries the letters built at run time).
+void InvalidateEngineFace(s32 font_index);
+
+// reG2-3D (turn 532): the HUD and score digit strips (TextureCache::RegisterDigits, GetDigitTexture) are the last
+// text drawn from sprites: a face is written from the strip's rows (row r shows '0' + (10 - r)) and a texture showing
+// one whole digit cell is marked with its glyph, so the clock, money, lives and multiplier digits rasterise from a
+// vector outline like the style fonts; a rolling slice (a part of a cell) is unmarked and keeps the sprite path.
+void NoteDigitStrip(const u8* pStrip, s32 sprite_index, s32 width, s32 height);
+void MarkDigitTexture(STexture* pTexture, const u8* pStrip, s32 row_offset, s32 height);
 } // namespace PortGlyphs
