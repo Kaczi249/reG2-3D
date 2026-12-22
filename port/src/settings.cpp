@@ -3025,6 +3025,7 @@ void Change(Id id, s32 delta)
         case kRetry:
         case kKfRespawn:
         case kAmbientOcclusion:
+        // reG2-3D: MOTION BLUR on/off (Source/3D/pass3d.cpp reads it every frame)
         case kMotionBlur:
         case kFireEffects:
         case kGunEffects:
