@@ -5592,3 +5592,12 @@ the sprite outline at the cabin, 0.76 at the tail, 0.34–0.46 at the nose, the 
 art draws one) with a bullnose bonnet, welded open fenders over both axles reaching the full outline, welded TRIM
 running boards between them, a vertical chrome/trim grille stacked in front of the nose cap, fender-mounted round
 lamps, no fins/spear/rocker/arch lips/side markers/wheel-well drum. The wheel seat stays under the fender wall (`BODY.liner_flank` for the hull side). Measured ornaments clamp to the hull's deck width and follow its crowned lid on the hull stations; fastback trunk ornaments are skipped. `cars.py` writes `"hood_shape"` (`spritescan.SpriteParts.hood_catwalk()`); the part-map `HOOD`/`TRUNK` zones only cover `absx <= 0.58`.
+
+### Car models: lighter wheels (turn 573)
+
+Every road wheel now has ten sides (`WHEEL_SIDES = 10`; the lorries, buses and pickups in `HEAVY_WHEEL_KINDS` keep
+twelve, `HEAVY_WHEEL_SIDES = 12`), a three-ring tyre profile (sidewall → tread crown → sidewall, instead of five
+rings) and a plain dished rim (`wheel()` fan to the hub centre; the five spokes and inner spokes' ring are gone). The
+inner tyre cap is built only when the wheel well has a liner (`inner_cap=with_liner`), since the hull-side tunnel
+already closes the wheel in the `pontoon_40s` bodies. Fleet: 477 534 triangles (from 510 606, −33 072, −6.5 %), no
+new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overhangs, `carcheck --all` 83/0 flagged.

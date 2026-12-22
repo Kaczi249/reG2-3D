@@ -161,9 +161,10 @@ FENDER_ARC = 4
 # the length it may reach (the rest of the dark band is the art's bonnet shading).
 GR_MAX_H = 0.016
 GR_MAX_ROW = 0.055
-# Sides of a road wheel's rings (tyre, rim ring, hub, caps and the well drum): a wheel is a hand's width on screen,
-# and 16 sides cost 32 triangles more per ring band than 12 for a difference no one sees (turn 544, vertex budget).
-WHEEL_SIDES = 12
+# Sides of a road wheel's rings (tyre, rim cap and the well drum): a wheel is a hand's width on screen, so ten sides
+# keep the silhouette round at the game's scale; the heavy vehicles (lorries, pickups) keep twelve.
+WHEEL_SIDES = 10
+HEAVY_WHEEL_SIDES = 12
 
 kind = spec.get("type", "car")
 style = spec.get("style", "")
@@ -2157,7 +2158,7 @@ def loft_wall_top(used, sections, top_scale, z):
     return lerp(hi_of(sections[i0]), hi_of(sections[i1]), u)
 
 
-def wheel(x, z, radius, wheel_width, sides=12, hub=True):
+def wheel(x, z, radius, wheel_width, sides=10, hub=True, inner_cap=True):
     """A rounded tyre with a dished spoked rim, the axle along x. The tread profile has a shoulder on each side
     (sidewall -> shoulder -> tread) so the tyre shades round from top and three-quarter views instead of looking
     like a flat disc. Twelve sides keep the silhouette round at the scale the car is seen."""
@@ -2166,8 +2167,8 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
     BODY.wheels.append((x, radius, z, radius, hw))
     sides = max(8, int(sides))
     angles = [2.0 * math.pi * i / sides for i in range(sides)]
-    # (distance from axle centre along +outboard, radius factor): sidewall, shoulder, tread, shoulder, sidewall
-    profile = [(hw, 0.86), (hw * 0.70, 0.98), (0.0, 1.0), (-hw * 0.70, 0.98), (-hw, 0.86)]
+    # Three rings are enough for a tyre seen at the game's scale: sidewall, tread crown, sidewall.
+    profile = [(hw, 0.88), (0.0, 1.0), (-hw, 0.88)]
     rings = []
     for t, rf in profile:
         xx = x + sign * t
@@ -2188,38 +2189,19 @@ def wheel(x, z, radius, wheel_width, sides=12, hub=True):
     for i in range(sides):
         j = (i + 1) % sides
         add_face([cen_out, out_ring[i], out_ring[j]], TYRE, Vector((sign, 0.0, 0.0)))
-        add_face([cen_in, in_ring[j], in_ring[i]], TYRE, Vector((-sign, 0.0, 0.0)))
+        if inner_cap:
+            add_face([cen_in, in_ring[j], in_ring[i]], TYRE, Vector((-sign, 0.0, 0.0)))
     if hub:
         # The rim is a shallow dish with five spokes and a hub cap; the sidewall radius gives it a real lip.
         # Turn 329: the rim is half the tyre's radius (was 0.47, a thin ring of rim inside a fat black tyre in the
         # 3D view); the tyre rubber around it is the art's grey (ReadCarLook slot 4) and the rim its own steel (5).
         hub_x = out_x + sign * 0.0015
-        dish_x = hub_x + sign * radius * 0.040
         hub_radius = radius * 0.50
-        rim_inner = radius * 0.21
         ring_outer = [V((hub_x, radius + math.cos(a) * hub_radius, z + math.sin(a) * hub_radius)) for a in angles]
-        ring_inner = [V((dish_x, radius + math.cos(a) * rim_inner, z + math.sin(a) * rim_inner)) for a in angles]
+        hub_cen = V((hub_x + sign * radius * 0.045, radius, z))
         for i in range(sides):
             j = (i + 1) % sides
-            add_face([ring_outer[i], ring_outer[j], ring_inner[j], ring_inner[i]], RIM, Vector((sign, 0.0, 0.0)))
-        spoke_x = dish_x + sign * radius * 0.008
-        for s in range(5):
-            ang = 2.0 * math.pi * s / 5.0 + 0.2
-            half_ang = 0.19
-            p0 = V((spoke_x, radius + math.cos(ang - half_ang) * rim_inner,
-                    z + math.sin(ang - half_ang) * rim_inner))
-            p1 = V((spoke_x, radius + math.cos(ang + half_ang) * rim_inner,
-                    z + math.sin(ang + half_ang) * rim_inner))
-            p2 = V((spoke_x, radius + math.cos(ang + half_ang * 0.75) * hub_radius,
-                    z + math.sin(ang + half_ang * 0.75) * hub_radius))
-            p3 = V((spoke_x, radius + math.cos(ang - half_ang * 0.75) * hub_radius,
-                    z + math.sin(ang - half_ang * 0.75) * hub_radius))
-            add_face([p0, p1, p2, p3], RIM, Vector((sign, 0.0, 0.0)))
-        hub_ring = [V((spoke_x, radius + math.cos(a) * rim_inner, z + math.sin(a) * rim_inner)) for a in angles]
-        hub_cen = V((spoke_x + sign * radius * 0.012, radius, z))
-        for i in range(sides):
-            j = (i + 1) % sides
-            add_face([hub_cen, hub_ring[i], hub_ring[j]], RIM, Vector((sign, 0.0, 0.0)))
+            add_face([hub_cen, ring_outer[i], ring_outer[j]], RIM, Vector((sign, 0.0, 0.0)))
         if style == "medicar":
             # The whitewall band the concept sheet puts on the ambulance's tyres: a bright ring on the outer
             # sidewall, between the rim's lip and the tread shoulder.
@@ -3680,7 +3662,9 @@ def add_wheels(axles=None, radius_scale=1.0, with_liner=True, arch=None, half_fn
         half = max(0.02, half_fn(axle_z) if half_fn else half_width_at(axle_z) * TUB_NARROW)
         outer, liner_out = wheel_seat(axle_z, half)
         for side in (-1.0, 1.0):
-            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=WHEEL_SIDES)
+            _wsides = HEAVY_WHEEL_SIDES if kind in HEAVY_WHEEL_KINDS else WHEEL_SIDES
+            wheel(side * (outer - tyre_width * 0.5), axle_z, radius, tyre_width, sides=_wsides,
+                  inner_cap=with_liner)
             if with_liner:
                 # The drum now spans the whole well: the tub's floor is open at the arch (it used to run through
                 # the tyre), so the liner has to reach from the floor's inner edge out to the tyre's face or the

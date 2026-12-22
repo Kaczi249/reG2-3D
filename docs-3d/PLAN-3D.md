@@ -1294,3 +1294,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   mode bits by the turn-555 rule, cut-out lids take one material per deck (ste viaduct: tile 572 ironwork, uniform
   along the span); underside uvs back to `u` along x, `v` along y; skirt v from the ramp rule (`63.5 - h·63`).
 - 572: the 1940s pontoon body (narrow hull + bullnose, welded fenders/running boards, vertical grille, fender lamps, no fins) for 0/1/10/14/18/28/29/31/35/39/42/50/51/56/70/74/75/77 and `finned_50s` for 12/32/62/84; `body_mask` fix, `hood_shape`, `extract_paint_layers`, part-map lid zones; `BodyState` owns the generator globals; `raw_half_width_at` in `bake_plan_uv`; `add_welded_grid`; ornament lid following and twin check; 83 models rebuilt: carcheck 0 flagged, overhangs 0, crossings 0, doubles 0, slivers 22 689, fleet 510 606 tris (−19 016); 800–1400-tri budget and the Gemini analyser (V-butt split-screen, L_even/L_odd creases, 2d_livery/`roof_has_art`) left as the next step.
+- 573: lighter road wheels — `WHEEL_SIDES = 10` (heavy `HEAVY_WHEEL_SIDES = 12`), three-ring tyre profile, plain dished
+  rim fan instead of the five-spoke rim, inner cap only when the well has a liner (`inner_cap=with_liner`); all 83
+  models rebuilt: fleet 477 534 triangles (from 510 606, −33 072, −6.5 %), slivers 22 689 (unchanged), 0 crossings,
+  0 doubles, 0 overhangs, carcheck 0 flagged, `test_build_car.py` passes. The livery-vs-3D heuristic from the Gemini
+  note was probed and reverted (its flat-colour criterion also flags ordinary chrome ornaments on 61 cars); the
+  split-screen V-butt rewrite and the 2d_livery/`roof_has_art` map stay open.

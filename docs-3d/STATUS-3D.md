@@ -19816,3 +19816,31 @@ the code, what changed and what was left as a follow-up:
   bumper / loft-cap / glass-inset refactor and a visual pass across all 18 pontoon cars), and the Gemini note's
   analyser rebuild (V-butt split-screen curve detector, L_even/L_odd crease extraction, 2d_livery vs 3d_part
   classification, `roof_has_art` in `bake_plan_uv`). Those are recorded here as the follow-up to turn 572.
+
+## Turn 573 — lighter road wheels: ten sides, three tyre rings, a plain dished rim
+
+The wheel was the last large per-car triangle sink after turn 572 (a 16-sided wheel with a five-ring tyre, five
+spokes and two caps cost about 340 triangles per wheel). Changed in `tools/models/blender/build_car.py`:
+
+- `WHEEL_SIDES = 10` (was 12); new `HEAVY_WHEEL_SIDES = 12` used by `add_wheels` for `HEAVY_WHEEL_KINDS` (lorries,
+  buses, pickups) so their larger wheels keep a round silhouette.
+- `wheel()`: profile cut from five rings `(hw,0.86)/(0.70hw,0.98)/(0,1.0)/(−0.70hw,0.98)/(−hw,0.86)` to three
+  `(hw,0.88)/(0,1.0)/(−hw,0.88)`; the spoked rim (inner ring, 10 spoke quads, hub ring) replaced by one `RIM` fan
+  from the hub centre to the outer rim ring; the inner tyre cap is emitted only when `inner_cap` is true, which
+  `add_wheels` sets to `with_liner` — the `pontoon_40s` bodies have no well liner, their hull-bottom tunnel already
+  closes the wheel.
+- `ARCH_HOLE_SIDES` stays 18: dropping it to 12 was tried earlier and made `car_058` cross 10 paint/trim chord pairs
+  against the liner/hull arch, so the arch outline is unchanged.
+
+All 83 models rebuilt from the committed turn-572 specs:
+- fleet 477 534 triangles (was 510 606, **−33 072, −6.5 %**);
+- `audit_car_models.py`: 0/83 overhangs, 0 crossing pairs, 0 duplicated triangle sets, slivers 22 689 (unchanged —
+  no new degenerate geometry from the slimmer wheel); `carcheck.py --all`: 83 cars, 0 flagged; `test_build_car.py`:
+  all checks passed. `add_wheels` still records the same wheel seat in `BODY.wheels`, so the wheel checks and
+  overhang audit are preserved.
+
+Also probed the Gemini note's livery-vs-3D heuristic on the current atlases: classifying a top-panel detail as flat
+paint (`std/mean < 0.12` or strong chroma, `cd > 0.085`) flagged 61 of 83 cars — ordinary chrome ornaments (bumpers,
+roof badges, lamp rims) have the same flat bright pixel stats as the Bulwark star or the Z-Type letter, so that rule
+was reverted and not committed. The split-screen V-butt detector, `L_even`/`L_odd` creases and `roof_has_art` remain
+open items.
