@@ -105,10 +105,11 @@ none** — they are read from the game's `data\frontend` folder (with the files 
 `Loading: no data\frontend\Load00..03.tga ...` once and the original loading page with its "loading" text stays).
 One picture is picked per boot (`SDL_GetTicks() / 101 % 4`), the same for the frontend page and for the level boot
 that follows; it is drawn at its 4:3 size, centred with black bars on a wider frame, with a dark band under the bar
-and a white-framed bar filled amber → red up to the progress. `LOADING` and the percentage sit above the bar in the
-frontend fonts while the frontend's 14-font style is loaded, and in the level's message font (`gStyleMessageFont`)
-once the level's 7-font style is in (the frontend font ids would draw garbled tiles there); in a `skip_frontend`
-run there are no font tables and the picture and the bar stay alone.
+and a white-framed bar filled amber → red up to the progress. **No text** (turn 502): the picture and the bar only,
+as the original's page is the picture alone — the `LOADING` label and the percentage that stood above the bar were
+drawn in the frontend's fonts on the page and in the level's message font (`gStyleMessageFont`) once `LoadGameFiles`
+had swapped the level's 7-font style in (`Begin`'s frame → the 35 % frame), so the same line changed face and size
+halfway through the boot.
 Hooks: `Frontend::DrawLoading` draws the page inside the frontend's scene (`DrawPage`, false when there is no
 picture); `InitializeGame` runs `Begin` (first frame), `Progress` 35 % after `LoadGameFiles`, 68 % after `BootGame`,
 78 % before the frame loop, and `Finish` eases the bar to 100 % with a 900 ms hold when the level was started from

@@ -111,8 +111,9 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
   normal start and `skip_frontend`).
 - **Status (turn 443): done** — `port/src/loading.{hpp,cpp}`: random `Load00..03.tga` per boot from `data\frontend`
   (640×480 16-bit TGA; no files → the original loading page stays, one log line), the bar amber→red over a dark
-  band, `LOADING` + `%` in the frontend fonts on the frontend page and in the level's message font during the boot
-  (the frontend font ids garble once the level style is loaded); `Frontend::DrawLoading` page + `InitializeGame`
+  band; **turn 502: no text at all** — the `LOADING` label and the `%` (frontend fonts on the page, the level's
+  message font during the boot — the face changed at the 35 % stage) are removed, the picture and the bar only;
+  `Frontend::DrawLoading` page + `InitializeGame`
   frames (Begin / 35 % / 68 % / 78 % / Finish, 900 ms hold when started from the frontend, `REG2_3D_LOADINGHOLD`);
   `TopDownLighting` skips the loading frames (`PortLoading::Active()`), `kNumPictures` 13. Verified in hidden runs:
   frontend start (Loading: frontend page, art Load03 → stages → done hold 900 ms, pictures and bar in the frames),

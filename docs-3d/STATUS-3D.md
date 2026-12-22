@@ -17428,3 +17428,29 @@ like the other connectors.
 `4396 undersides`; the built binary at 00:18 already contained the parallel session's uncommitted camera/model edits
 (TPP shots had no ped model and showed the back faces of cut-out walls), so re-test from a clean build after those
 land. Both test instances were stopped with `gameapi.py quit`; `/tmp/reg2_conn` and `/tmp/reg2_dump` removed.
+
+## Turn 502 — loading screen: the LOADING label and the percentage removed, the picture and the bar only
+
+The user reported that the loading screen's `LOADING` text and `%` change during loading ("podmienia się w trakcie
+ładowania i źle to wygląda") and asked to fix it or drop the texts altogether so it looks more like the original.
+Both texts are gone; the screen is the original PS1 picture with the progress bar over it, nothing else.
+
+- **What was wrong** (`port/src/loading.cpp` `Compose`, turn 443): the label and the percentage were drawn in the
+  frontend fonts (`gFrontendTitleFont` 13 and `gFrontendFont7` 7 of the 14-font frontend style) while the frontend's
+  style was in, and in the level's message font (`gStyleMessageFont`, a different face and size: `lineLift` 36 → 54,
+  scale 0.9/1.0 → 0.62) once the level's 7-font style was loaded. `Begin` draws its frame before `LoadGameFiles` and
+  the 35 % frame after it, so the same text visibly changed face and size mid-boot; in a `skip_frontend` run there
+  were no font tables and it was absent.
+- **The fix**: the text block is removed from `Compose` — no `DrawStringDefaultPalette`, no font lookup, no
+  `Translate(L"LOADING")`; `Width` and `Fx` (only the text used them) and the includes only it needed (`Draw.hpp`,
+  `gtx_0x106C.hpp`, `settings.hpp`, `<wchar.h>`) are gone. The picture stays at its 4:3 size on black bars, the
+  shade under it and the white-framed amber→red bar at the same place, with the same stages (`Begin`, 35 % after
+  `LoadGameFiles`, 68 % after `BootGame`, 78 % before the frame loop, `Finish` with the hold). Comment in
+  `loading.hpp` and above `Compose`.
+- **Measured** (hidden runs, isolated game folder, `REG2_3D_FULLSHOT` + `REG2_3D_FULLSHOT_EVERY`): frontend start
+  with six Returns — `Loading: frontend page, art Load02`, the page shows the Load02 picture and the bar at 4 % with
+  no text; the boot frames (35 / 68 / 78 %, hold 900 ms) show the same picture with the bar only; `skip_frontend`
+  with `REG2_3D_LOADINGHOLD=2500` — `begin, art Load01, hold 2500 ms` → stages → `done`, 132 frames, exit 0, the
+  frames show the Load01 picture + bar and no text in either view. With the TGAs missing the original page with its
+  own "loading" text still stays.
+- **Docs**: README-3D loading-screen section, PLAN-GTA2-FRONTEND-FIX P1.3 status, PLAN-3D bullet 502.

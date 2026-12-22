@@ -1,18 +1,14 @@
 #include "loading.hpp"
-#include "Draw.hpp"
 #include "Frontend.hpp"
 #include "Function.hpp"
 #include "Globals.hpp"
 #include "dma_video.hpp"
 #include "debug.hpp"
 #include "gbh_graphics.hpp"
-#include "gtx_0x106C.hpp"
-#include "settings.hpp"
 #include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <wchar.h>
 #include <vector>
 #if defined(GTA2_PORT_SDL)
 #include <SDL3/SDL.h>
@@ -20,8 +16,6 @@ void port_DrawPicture(s32 slot, s32 width, s32 height, const u32* pRgba, const f
 void port_FrameSize(int* pW, int* pH);
 void port_SetFrontendRendering(bool on);
 #endif
-
-// No std::wstring: with -fshort-wchar its traits would call the C library's 4-byte wide functions.
 
 namespace PortLoading
 {
@@ -59,19 +53,6 @@ const unsigned kDefaultHoldMs = 900;
 u32 Rgba(u32 r, u32 g, u32 b, u32 a)
 {
     return r | (g << 8) | (b << 16) | (a << 24);
-}
-
-f32 Width(const wchar_t* pText, s16 font)
-{
-    wchar_t text[PortSettings::kMaxText + 1];
-    wcsncpy(text, pText, PortSettings::kMaxText);
-    text[PortSettings::kMaxText] = 0;
-    return static_cast<f32>(Frontend::GetMaxTextWidth(text, font));
-}
-
-Fix16 Fx(f32 v)
-{
-    return Fix16(static_cast<s32>(v * 16384.0f), 0);
 }
 
 // A flat quad from its corners (x, y), in turn, with a colour (RGBA bytes) each. The art goes through port_DrawPicture
@@ -185,8 +166,9 @@ void SelectArt()
     }
 }
 
-// The picture at its own 640x480 (centred; black bars on a wider frame), shades for the title, then the bar,
-// percentage and label over the picture's bottom.
+// The picture at its own 640x480 (centred; black bars on a wider frame), a shade under it, then the bar over the
+// picture's bottom — nothing else: the original's page is the picture alone, and a label would have to change font
+// once the level's 7-font style replaced the frontend's 14-font one halfway through the boot.
 void Compose(f32 fraction, f32 width, f32 height)
 {
     const Art& art = sArts[sArt];
@@ -217,34 +199,6 @@ void Compose(f32 fraction, f32 width, f32 height)
     const f32 barY = ay1 - 56.0f * u;
 
     const f32 clamped = fminf(fmaxf(fraction, 0.0f), 1.0f);
-    // The title and percentage use the frontend fonts (font 7 and 13), which exist only in the frontend's 14-font
-    // style: once the level's own 7-font style is loaded (after LoadGameFiles) the same ids point past its table and
-    // draw garbled tiles. Then the level's HUD message font (gStyleMessageFont, font 0 there) draws them; without the
-    // frontend (skip_frontend test runs) there are no font tables at all and the picture and the bar stay alone.
-    if (gGtx_0x106C && gGtx_0x106C->mFontBase)
-    {
-        const bool frontendFonts = gGtx_0x106C->mFontBase->mFontCount >= 14;
-        const s16 titleFont = frontendFonts ? gFrontendTitleFont : gStyleMessageFont;
-        const s16 percentFont = frontendFonts ? gFrontendFont7 : gStyleMessageFont;
-        const f32 titleMul = frontendFonts ? 0.9f : 0.62f;
-        const f32 percentMul = frontendFonts ? 1.0f : 0.62f;
-        const f32 lineLift = frontendFonts ? 36.0f : 54.0f;
-        const wchar_t* pLabel = PortSettings::Translate(L"LOADING");
-        f32 titleScale = titleMul * u;
-        const f32 titleW = Width(pLabel, titleFont);
-        if (titleW * titleScale > barW)
-        {
-            titleScale *= barW / (titleW * titleScale);
-        }
-        DrawStringDefaultPalette(pLabel, Fx(barX), Fx(barY - lineLift * u), titleFont, Fx(titleScale));
-
-        wchar_t percent[16];
-        swprintf(percent, L"%d%%", static_cast<int>(clamped * 100.0f + 0.5f));
-        const f32 percentScale = percentMul * u;
-        const f32 percentW = Width(percent, percentFont) * percentScale;
-        DrawStringDefaultPalette(percent, Fx(barX + barW - percentW), Fx(barY - (lineLift - 11.0f) * u), percentFont, Fx(percentScale));
-    }
-
     const f32 frame = 2.0f * u;
     Rect(barX - frame, barY - frame, barX + barW + frame, barY + barH + frame, Rgba(230, 230, 230, 235));
     Rect(barX, barY, barX + barW, barY + barH, Rgba(16, 16, 16, 215));

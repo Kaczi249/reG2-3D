@@ -1,6 +1,7 @@
 // The loading screen after gta2-frontend-fix's PS1-style one (docs-3d/PLAN-GTA2-FRONTEND-FIX.md P1.3): one of the
 // original game's PlayStation loading pictures (data\frontend\Load00..03.tga, installed into the game data — the
-// repository ships none), the LOADING title and a progress bar. Shown on the frontend's loading page
+// repository ships none) with a progress bar over it, and no text (the original's page is the picture alone, and a
+// label would have to change font halfway through the boot). Shown on the frontend's loading page
 // (Frontend::DrawLoading, inside the frontend's scene) and while the map boots (InitializeGame:
 // Begin/Progress/Finish, each drawing a frame); without the pictures it draws nothing and the original page stays.
 #pragma once

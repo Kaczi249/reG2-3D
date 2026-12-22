@@ -997,3 +997,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   level-3 cells 235,39..41 carry only wall words (scaffold tiles 843-847) with `mLid == 0`, and the lidded facade
   blocks at 236,38..40 lvl 3 are skipped by the underside pass (`belowHasWalls`); next: dress the connector span
   with a ceiling tile like the other connectors (turn 207/208 paths), re-test from a clean build.
+- 502: loading screen without text — the `LOADING` label and the `%` removed from `port/src/loading.cpp`
+  `Compose` (they changed from the frontend's fonts to the level's message font at the 35 % stage, when
+  `LoadGameFiles` swapped the style in); the original PS1 picture and the progress bar only, verified in frontend
+  and `skip_frontend` hidden runs with frame dumps; unused helpers and includes dropped.
