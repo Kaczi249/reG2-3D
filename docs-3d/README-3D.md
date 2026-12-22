@@ -1943,6 +1943,19 @@ shadow taps are graded across one map texel (soft penumbra instead of a hard ste
 diffuse fill, `kLampShadowFill` 0.30 of the part its own shadow map blocked, and `kSunBounce` 0.18 of the sun the
 surface is shaded from (weighted to walls, scaled by the sun's strength and elevation, zero in the classic mode).
 
+**What the two back-ends' modern lighting measures (turn 566).** Turning the Vulkan-only shading off (classic
+lighting, `REG2_3D_LIGHTING=classic`) makes the two pictures identical — mid-day `vkpost`/`glpost` 0.003/255,
+Vulkan and GL frames the same to the last count — so the shared light plumbing (`FillFrameValues` /
+`GetWorldFrameValues`, the 28 frame rows and the light tables) is right in Vulkan. In the modern mode the same
+frame differs by design: hidden Linux Vulkan run, TPP at (42.5, 107), hour 0 night **5.184/255** (p99 16.3, Vulkan
+51.98 / 35.61 / 22.27 against GL 57.30 / 40.93 / 23.60 — cooler in blue, the moonlit GI), hour 12 day **9.354/255**
+(44.72 / 42.35 / 38.18 against 53.95 / 50.86 / 44.94). The gap is the GI of turn 549 (`gi = sky · skyShare ·
+skyVis + ground · groundShare`; on a wall whose sky visibility is partial that lands near 0.84 of the flat ambient
+the GL path uses) plus the bounce and shadow grading of turn 364, not a regression — the relief is the same in both
+(`REG2_3D_BUMPVIEW=1` 0.015/255; `REG2_3D_BUMP=0` leaves 1.9–2.0/255). In the Vulkan night run
+`REG2_3D_LAMPSHADOWDBG=1` logs `[lampshadow] 16 slots active`, so the lamp-head shadow camera reaches the Vulkan
+maps too.
+
 **Vulkan frame-path caching (turn 470).** The Vulkan backend keeps its shadow maps across frames the way the GL
 path keeps its depth passes: the far sun map until its projection (the snapped box, the sun, the extent) or the
 world changes — moving bodies inside it are refreshed on that step, not every frame — and the near cascade and each
@@ -4381,13 +4394,16 @@ on the source state, and `sound_obj.cpp` still synchronises `mnEmittingVolume` w
 provider 3D (previously silent sound if the 2D request did not set `mnEmittingVolume`). `REG2_3D_SOUNDDBG=1` logs the
 pose and `spatial`.
 
-**The mixer's device closes before the process exits (turn 564).** The SDL device stream is deliberately kept open
+**The mixer's device closes before the process exits (turn 564, and every scripted exit in turn 566).** The SDL device stream is deliberately kept open
 across a 3D SOUND toggle (`AIL_waveOutClose` only deletes its `Driver`, `AIL_shutdown` is empty), so the audio
 thread was still calling `AudioCallback` → `Miles3D_Render` (and its function-local `static std::vector<float>
 sBuf`) while the process tore its statics down at exit — a segfault in the audio thread after `quit` in about half
 the runs (core 3852625). `port_ShutdownAudio()` (`port/compat/src/miles.cpp`: `DropFading()`, `delete sDriver`,
 `SDL_PauseAudioStreamDevice`, `SDL_DestroyAudioStream`, under `Lock()`; declared in `port_platform.hpp`) is called
-from `main()` right before `SDL_Quit`; destroying the stream joins the device thread.
+from `main()` right before `SDL_Quit`; destroying the stream joins the device thread. Turn 566: the API `quit`,
+the self-test's frame limit / done paths and the top-down audit end call `exit(0)` straight from a frame, skipping
+`main()`'s teardown — `ExitNow(int)` in `frame3d.cpp` calls `port_ShutdownAudio()` before the `exit`, so those
+paths stop the audio thread too (they were still segfaulting in `Miles3D_Render` without it).
 
 ### Car models — generator rebuild (turn 186)
 

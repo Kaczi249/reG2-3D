@@ -588,6 +588,15 @@ void ApplyWaypoint(Ped* pPed)
     }
 }
 
+// reG2-3D (turn 566): the scripted exits below run from a game frame and never return through main(), so the mixing
+// thread they leave behind kept calling AudioCallback / Miles3D_Render while exit() tore the statics down (cores
+// 3852625 and 3933583). main() calls port_ShutdownAudio before SDL_Quit; these go through it too.
+static void ExitNow(int code)
+{
+    port_ShutdownAudio();
+    exit(code);
+}
+
 void AdvanceScript(bool bComposite)
 {
     sFramesDrawn++;
@@ -598,7 +607,7 @@ void AdvanceScript(bool bComposite)
         {
             fprintf(stderr, "[selftest] frame limit reached: %d frames, %d composites, %d instances\n", sFramesDrawn,
                     sComposites, sInstances);
-            exit(0);
+            ExitNow(0);
         }
     }
     if (bComposite)
@@ -636,7 +645,7 @@ void AdvanceScript(bool bComposite)
         }
         fprintf(stderr, "[selftest] done: %d frames, %d composites, %d instances, %d hidden\n", sFramesDrawn, sComposites,
                 sInstances, sSpritesHidden);
-        exit(0);
+        ExitNow(0);
     }
 }
 
@@ -6755,7 +6764,7 @@ void DriveTopDownAudit()
         if (++sAuditDoneFrames >= 4)
         {
             fprintf(stderr, "[topdown-audit] %d stops, %d shots\n", sAuditCount, sAuditShots);
-            exit(0);
+            ExitNow(0);
         }
         return;
     }
@@ -7682,7 +7691,7 @@ void ApiCommand(const char* pCommand, char* pReply, int replySize)
         fprintf(stderr, "[testapi] quit\n");
         PortTestApi::Reply("ok quit");
         SDL_Delay(120);  // the worker thread's turn to write the answer out before the process goes
-        exit(0);
+        ExitNow(0);
     }
     snprintf(pReply, static_cast<size_t>(replySize), "err unknown command: %s", pCommand);
 }

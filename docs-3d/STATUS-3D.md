@@ -19614,3 +19614,60 @@ temporary prints (reverted; Linux release rebuilt clean at 18:41 from HEAD t564)
   same flag table the classic `MapRenderer` uses (`kLeftSideFlags`/`kRightSideFlags`/`kTopSideFlags`), so the oval
   comes back. Then re-enable `Shade` on the top-down cards (drop the `uSpritePlain` 1 that turn 559 sets in
   `models3d_draw.cpp`'s `topDownCards` branch) as the user asked — only after the look is confirmed.
+
+## Turn 566 — the open list checked against the code (items 11, 31, 37 closed) and the Vulkan night look measured
+
+The user: "okej, kontynuuj". Before picking new work the open items were checked against the tree; three of them
+were stale (the work they ask for is in the code and verified), and the one measurement left in item 31 was made.
+
+- **Item 11 (ped bones) — closed.** The ped models already carry the whole rig the note asked for (49 nodes per
+  `ped_*.glb`: pelvis and a three-joint spine, chest, shoulders, upper arms, forearms, hands, four fingers + thumb
+  with two joints each, neck and head, hip/thigh/calf/foot/toe) and `JointPose` in `Source/3D/models3d_draw.cpp`
+  has a branch for every one of them — stride with a skewed step, arm swing against the leg, shoulder and spine
+  twist (`MatTwistAndRoll`), wrist and finger poses, the weapon classes (one-handed, two-handed, thrown, paired),
+  `JointAnim`'s guard blend and `ProneAnim`'s lying poses. Nothing to add.
+- **Item 37 (door spans `door_art`) — closed.** 68 of 83 specs carry `door_art` (15 without: the trailers, tankers
+  and wrecks — no sprite opening frames); `carcheck.py --all`: **83 cars, 0 flagged**, its `door` column (panel end
+  against the doorway the sprite's opening frames measured) worst **0.023 cells** (Cop Car), `DOOR_SPAN_TOL` 0.030,
+  most cars 0.004–0.012; `audit_car_models.py` 0 overhangs; `audit_car_models.py --intersect` **0 crossing pairs**
+  over the fleet. The Box Truck wheel seat and the Fire Truck trim the note worried about are clean.
+- **Item 31 (night shadows) — a and d closed, the item is done.**
+  - **a**: `release/release-windows/reG23D.exe` rebuilt today (turn 560 by the parallel session: 15 661 568 bytes,
+    17:34) and again this turn from Linux (`tools/build-release.sh windows`, llvm-mingw in `build/tools`, tree
+    `build/build-windows`): **15 734 272 bytes, 18:47**, with the assets of turns 561–564 copied
+    (`assets/models/cars/car_012.glb` 320 708 bytes = the lacquered Cop Car), so the shipped exe carries turn
+    387's shader and everything since.
+  - **d (Vulkan night look)**: hidden Linux Vulkan run (`/tmp/reg2_vk`, `port_3d_renderer=1`, API), TPP at
+    `(42.5, 107)` pitch −0.25 dist 2.2, hour 0 (night) and hour 12 (day), `vkpost` against `glpost` of the same
+    frame:
+    - **night: 5.184/255 mean** (p99 16.3, 17.7 % > 8), Vulkan frame mean RGB 51.98 / 35.61 / 22.27 against GL
+      57.30 / 40.93 / 23.60 — Vulkan cooler in blue and a shade darker in red/green, the shape the moonlit GI
+      predicts; **day (hour 12): 9.354/255** (44.72 / 42.35 / 38.18 against 53.95 / 50.86 / 44.94);
+    - **classic lighting** (`REG2_3D_LIGHTING=classic`, the shared path with no GI/bounce): **0.003/255**, Vulkan
+      and GL frames identical — so the shared light plumbing (`FillFrameValues` / `GetWorldFrameValues`, rows
+      0–27, the light tables) is right in Vulkan;
+    - **relief**: `REG2_3D_BUMPVIEW=1` (the tangent normal) **0.015/255** — the normal map lookup and the tangent
+      frame are the same in both; `REG2_3D_BUMP=0` 1.9–2.0/255 (the Vulkan-only bounce/shadow grading alone);
+    - the 5–9/255 of the modern mode is the **documented Vulkan-only shading** (turn 364 `kLampBounce` 0.10 /
+      `kLampShadowFill` 0.30 / `kSunBounce` 0.18 and the graded shadow taps, turn 549 the physical GI:
+      `gi = sky · skyShare · skyVis + ground · groundShare`, which on a wall with a partial sky visibility lands
+      around 0.84 of the flat ambient the GL path uses) — not a regression: the last recorded 0.06–0.65/255 pairs
+      predate those turns;
+    - **lamp shadows in Vulkan at night**: `REG2_3D_LAMPSHADOWDBG=1` logs `[lampshadow] 16 slots active` (slots
+      0/1 the street lamps at 44.5 108.5 and 38.5 105.5, range 3.2) in the same run, so the lamp-head shadow
+      camera of turn 387 reaches the Vulkan maps.
+- **Measured extras**: `audit_car_models.py --doubles` 0 duplicated triangle sets on the fleet, 0 degenerate
+  (zero-area) triangles in 529 622; `--slivers` 22 225 across the fleet (4.2 %, the arch-clip fragments and the
+  rounded top-corner samples — a note for a later optimisation pass, not a shading fault since the caps and the
+  loft bands shade from the plane's own normal).
+- Docs: `PLAN-3D.md` 566, `README-3D.md` the "two back-ends' modern lighting" paragraph with these numbers.
+
+- **The exit segfault of turn 564 was only half fixed — the test exits bypass `main()`.** The Vulkan night run above
+  segfaulted on `quit` again (core 3933583: the audio thread in `Miles3D_Render`'s `CountLoops`, the main thread in
+  libc `free`). Cause found in `frame3d.cpp`: the API `quit`, the self-test's frame limit and done paths and the
+  top-down audit end call `exit(0)` **straight from a game frame / the API worker thread**, so `main()` never
+  reaches the `port_ShutdownAudio()` that turn 564 put before `SDL_Quit`, and `exit()` tears the mixer's statics
+  down under a still-running audio thread. New `ExitNow(int)` (`Source/3D/frame3d.cpp`, right above
+  `AdvanceScript`): `port_ShutdownAudio()` then `exit(code)`, and all four `exit(0)` sites go through it. Measured:
+  three consecutive hidden Vulkan runs (`/tmp/reg2_vk`, API `quit` — the direct-exit path) all exit 0, no new cores
+  in `coredumpctl`; build clean.
