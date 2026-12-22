@@ -22,9 +22,13 @@ face 0, long sleeves, low shoes, no vest/gloves/duty belt/cargo pockets); pass -
 another look or --all to draw every variant at once.
 
 Actions: walk, run (phase strips), walk1/run1 (pistol), walk2/run2 (two-handed gun), gun1/gun2 (aimed), punch, throw,
-throwwalk, recoil, jump, vault and prone (fall 0..1 with `--dir` 0 face down / 1 on the back and `--pose` 0 sprawl /
-1 twisted; the strip shows the ground plane the vertex shader's uProne lift puts the body on). `--weapon-model N`
-attaches assets/models/weapons/wpn_N.glb to the right hand the way the renderer does.
+throwwalk, recoil, smoke (the cigarette drag, 0..1; pass `--outfit 256` to draw the cigarette), jump, vault and prone
+(fall 0..1 with `--dir` 0 face down / 1 on the back and `--pose` 0 sprawl / 1 twisted; the strip shows the ground
+plane the vertex shader's uProne lift puts the body on). `--weapon-model N` attaches
+assets/models/weapons/wpn_N.glb to the right hand the way the renderer does. The fingers open per finger
+(`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of `finger_open`) and the thumb opposes across the
+palm about z (`THUMB_OPPOSE` 0.30 rad at finger_open 1) — the game's JointPose mirror is still the single
+`fingerOpen` for all four fingers.
 """
 
 import os
@@ -173,6 +177,11 @@ TWO_HAND_AIM = ((0.204, 0.768, 0.187, 2.630, -1.205, 0.809), (0.524, -1.251, 0.5
 # of the cigarette in the hand sits on the mouth (the white paper + ember are part of the ped model, weighted to
 # Hand.R; tools/models/blender/build_ped.py).
 SMOKE_POSE = (-1.074, 0.038, 0.746, 2.393, -0.213, -0.09)
+# How far each finger follows `finger_open` (JointPose, the four-finger branch): the index opens fully, the middle,
+# ring and little keep more of their curl, so an opened hand fans out instead of opening as one plate.
+FINGER_OPEN = {"Index": 1.00, "Middle": 0.94, "Ring": 0.84, "Little": 0.70}
+# The thumb's opposition across the palm as the hand opens (radians at finger_open 1, about z on top of the x opening).
+THUMB_OPPOSE = 0.30
 # The cigarette's tip in the right hand's rest frame: the hand joint's own rest position less the offset the
 # builder puts the tube at (build_ped.py: wr[0] + 0.0052, wr[1] - 0.0410, -0.0052).
 CIGARETTE_TIP_OFFSET = (0.0052, -0.0410, -0.0052)
@@ -358,14 +367,19 @@ def joint_pose(name, phase, amp=1.0, run=0.0, weapon=0.0, attack=0.0, punch=-1.0
     if any(finger in name for finger in ("Index", "Middle", "Ring", "Little")):
         # The four fingers curl and uncurl about z — the knuckle row's own axis (tools/models/peds.py
         # `_finger_bones`); the distal bone folds further so the opened hand is flat. The left hand's axis points
-        # the other way, so its angles are negated.
+        # the other way, so its angles are negated. The little finger keeps more of its curl than the index
+        # (FINGER_OPEN): an opened hand fans out instead of opening like one plate.
         distal = "2." in name
-        angle = 1.75 * math.sqrt(finger_open) if distal else 1.35 * finger_open
+        finger = next(key for key in FINGER_OPEN if name.startswith(key))
+        open_k = finger_open * FINGER_OPEN[finger]
+        angle = 1.75 * math.sqrt(open_k) if distal else 1.35 * open_k
         return rot_z(angle if left else -angle)
     if "Thumb" in name:
-        # The thumb opens forwards, out of the palm, about x — the same on both hands.
+        # The thumb opens forwards, out of the palm, about x — the same on both hands — and opposes across the
+        # palm about z as the hand opens (THUMB_OPPOSE).
         distal = "2." in name
-        return rot_x(finger_open * (0.55 if distal else 0.85))
+        oppose = THUMB_OPPOSE * finger_open * (1.0 if left else -1.0)
+        return rot_x(finger_open * (0.55 if distal else 0.85)) @ rot_z(oppose)
     if "Hand" in name:
         if smoke > 0.01 and not left and weapon <= 0.0 and punch < 0.0:
             return twist_roll_lean(0.0, SMOKE_POSE[5] * smoke,
@@ -794,6 +808,9 @@ if __name__ == '__main__':
         poses = armed("gun1", 1.0, 1.0, 0.0)
     elif what == "gun2":
         poses = armed("gun2", 2.0, 1.0, 0.0)
+    elif what == "smoke":
+        poses = [("s %.2f" % s, lambda n, s=s: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, -1.0, 0.0, s)) for s in
+                 (0.0, 0.25, 0.5, 0.75, 1.0)]
     elif what == "punch":
         poses = [("t %.2f" % t, lambda n, t=t: joint_anim(n, 0.0, 0.0, 0.0, 0.0, 0.0, t)) for t in strike]
     elif what == "throw":

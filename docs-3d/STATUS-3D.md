@@ -20727,3 +20727,23 @@ a hidden game run.
 
 No model was rebuilt this turn (fleet stays at 366 835 triangles after turn 596's rebuild); the car models are
 unchanged.
+
+## Turn 600 — per-finger curl and thumb opposition in the ped pose tool, the cigarette drag checked
+
+Handoff item 4 (the smoke pose) and the first half of item 2 (per-finger variation) of the model stream:
+
+- **`tools/models/pedpose.py` fingers.** `joint_pose`'s four-finger branch now scales `finger_open` per finger
+  through `FINGER_OPEN` (index 1.00, middle 0.94, ring 0.84, little 0.70) so an opened hand fans out instead of
+  opening as one plate — the little finger keeps more of its curl, the index straightens first. The thumb adds an
+  opposition across the palm about z (`THUMB_OPPOSE` 0.30 rad at `finger_open` 1, sign mirrored on the left hand) on
+  top of its x opening. Both are no-ops at `finger_open` 0, so a hand on a gun, the throw's release ramp and the
+  punch are untouched; the game's `JointPose` in `Source/3D/models3d_draw.cpp` still uses the single `fingerOpen`
+  (that file was under the parallel t599 light-shaft edit when this landed — the C++ mirror is the next step).
+- **Smoke pose action.** `pedpose.py smoke` renders the cigarette drag (`smoke` 0, 0.25, 0.5, 0.75, 1; pass
+  `--outfit 256` to draw the cigarette). Measured: with `SMOKE_POSE`, the cigarette tip (right hand's skinning
+  matrix on the rest-space tip offset `CIGARETTE_TIP_OFFSET`) posed at (-0.0020, 0.3273, -0.0246) against the mouth
+  at (-0.0018, 0.3277, -0.0221) — **2.6 mm** from the mouth seam, on the lips; the strip frame at `smoke` 1 shows
+  the paper at the mouth. Handoff item 4 closed.
+- **Fingers kept in the rest poses.** `punch` (fist), `throw` (hand opens over the release ramp), `walk` (bare hand
+  half open) strips re-rendered with the fanning fingers; old vs new idle hand compared side by side (only the hand
+  pixels change, 1041 px).

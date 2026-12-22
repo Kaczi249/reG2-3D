@@ -1388,3 +1388,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   rear screens, grille ribs, light bar), Bus 11 and Karma Bus 86 tail pane, Tow Truck 58 and both tractor cabs 63/64
   cab-back panes, Wellard 1 rear window; the Schmidt/Morton `inverted_winding` slivers are sub-µm² corner triangles
   with no visible hole; no model changed (fleet 366 835 triangles).
+- 600: pedpose per-finger curl (`FINGER_OPEN` index 1.00 / middle 0.94 / ring 0.84 / little 0.70 of `finger_open`)
+  and thumb opposition about z (`THUMB_OPPOSE` 0.30 rad, mirrored on the left hand) in `joint_pose`; new `smoke`
+  action; the cigarette tip in `SMOKE_POSE` measured 2.6 mm from the mouth seam (handoff item 4 closed); the C++
+  `JointPose` mirror pending (models3d_draw.cpp under the parallel t599 edit).

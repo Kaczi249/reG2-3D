@@ -1601,7 +1601,11 @@ punch, `0.10 + 0.95·pExt` for the releasing throw hand (shut while carried), `0
 cigarette hand, 0.55 on a bare hand. Fingers rotate about **z** — proximal `1.35·open`, distal `1.75·√open` (the
 distal sheds its ~104° rest curl first), negated on the left hand; the thumb opens about **x** (`0.85·open` /
 `0.55·open`). `ProneAnim` adds 0.30 rad of slack, `JumpAnim` uses the 0.5-open angle; `tools/models/pedpose.py`
-mirrors the same numbers. 1128 vertices carry finger weights, 13140 tris per ped.
+mirrors the same numbers. 1128 vertices carry finger weights, 13140 tris per ped. **Turn 600 (pedpose only):**
+`pedpose.py` opens the four fingers per finger (`FINGER_OPEN`: index 1.00, middle 0.94, ring 0.84, little 0.70 of
+`finger_open`) and opposes the thumb across the palm about z (`THUMB_OPPOSE` 0.30 rad, sign mirrored on the left
+hand); its new `smoke` action shows the cigarette drag (the tip measures 2.6 mm from the mouth seam in `SMOKE_POSE`).
+The engine's `JointPose` still uses the single `fingerOpen`.
 
 **Hair detail and the rebuilt hand (turn 547).** `hair_cap` takes `comb` (ridges round the head:
 `1 + comb·(0.72·cos(n·a + φ) + 0.28·cos((2n + 1)·a + 1.3 + φ))`) and `rip` (a ragged hairline) with `skull_pt` as the
