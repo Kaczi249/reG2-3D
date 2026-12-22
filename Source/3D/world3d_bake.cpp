@@ -1216,12 +1216,11 @@ bool Bake()
     };
     std::vector<TreeCell> treeCells;
 
-    // Road planes the slab pass in turn 562 can extrude: the block's own lid plane, with the game's capture range
-    // so the pass can tell whether the game already drew the block's sides.
+    // Road planes the slab pass extrudes into a thin plate (turn 563, rebuilt thin in turn 571): carried as cells,
+    // the pass reads the block data again.
     struct RoadSlabCell
     {
         int mX, mY, mLevel;
-        int mBefore, mAfter;
     };
     std::vector<RoadSlabCell> roadSlabList;
 
@@ -1341,8 +1340,6 @@ bool Bake()
                             cell.mX = x;
                             cell.mY = y;
                             cell.mLevel = static_cast<int>(level);
-                            cell.mBefore = before;
-                            cell.mAfter = after;
                             roadSlabList.push_back(cell);
                         }
                     }
@@ -2654,18 +2651,18 @@ bool Bake()
         if (sRoadSlab)
         {
             const int slabTotal = PortWorld3D::CapturedCount();
-            const float kSlabMaxDepth = 2.0f;
-            const float kSlabMinDepth = 0.2f;
-            const float kSlabMinClearance = 0.6f;
-            const float kBaseUv[4][2] = {{0.5f, 0.5f}, {63.5f, 0.5f}, {63.5f, 63.5f}, {0.5f, 63.5f}};
+            // The deck is a thin plate under the road: a storey is a whole cell and the vehicles use most of it (a
+            // bus is 0.81 cell tall), so the slab may take only a sliver of the passage — a truck that clips is
+            // fixed by thinning the slab, never by lowering the truck (turn 259).
+            const float kSlabThickness = 0.10f;
             const int slabTri[2][3] = {{0, 1, 2}, {0, 2, 3}};
-            const auto emitSlabQuad = [&](const STexture* pTex, const float corners[4][3], int side) -> bool {
-                if (!pTex)
-                {
-                    return false;
-                }
-                float uv[4][2];
-                TileFaceUv(side, 0, uv);
+            struct SlabArt
+            {
+                const STexture* mTex;
+                int mMode;
+            };
+            const auto slabQuad = [&](const STexture* pTex, const float corners[4][3], const float uv[4][2],
+                                      bool cutOut) -> void {
                 for (int t = 0; t < 2; t++)
                 {
                     float world[3][3];
@@ -2681,14 +2678,153 @@ bool Bake()
                         triUv[c][1] = uv[k][1];
                     }
                     PortWorld3D::SetCaptureFromBake(true);
-                    PortWorld3D::CaptureTriangle(pTex, world, triUv, tileCutOut(pTex));
+                    PortWorld3D::CaptureTriangle(pTex, world, triUv, cutOut);
                     PortWorld3D::SetCaptureFromBake(false);
                     roadSlabTriangles++;
                 }
-                return true;
             };
-            // A solid wall tile near the slab: a neighbour's own wall word first (a real wall of this street), then
-            // the map's most common wall tile; never the striped road lid on a vertical face.
+            // A deck is the cells of one carriageway: 4-connected slab cells at one level. Every deck takes one
+            // material for the cells whose own lid cannot close the cell (the cut-out ironwork of the span): the
+            // deck's own solid lid art first (the bridge's own girders), the deck's own wall tile next, the wall it
+            // rests on after that, the map's most common wall tile last. A per-cell search picked whatever stood
+            // within four cells and the viaduct's ceiling came out a patchwork of girders, concrete and bathroom
+            // tile.
+            std::map<int, int> slabIndex;
+            for (size_t i = 0; i < roadSlabList.size(); i++)
+            {
+                slabIndex[(roadSlabList[i].mLevel << 16) | (roadSlabList[i].mY << 8) | roadSlabList[i].mX] =
+                    static_cast<int>(i);
+            }
+            std::vector<int> slabDeck(roadSlabList.size(), -1);
+            std::vector<SlabArt> slabDeckArt;
+            const auto countWallWords = [&](const gmp_block_info* pB, std::map<const STexture*, int>& votes) {
+                if (!pB)
+                {
+                    return;
+                }
+                const u16 words[4] = {pB->mLeft, pB->mRight, pB->mTop, pB->mBottom};
+                for (int w = 0; w < 4; w++)
+                {
+                    if ((words[w] & (block_face::wall | block_face::bullet_wall)) == 0 ||
+                        (words[w] & block_face::tile_idx_mask) == 0)
+                    {
+                        continue;
+                    }
+                    const STexture* pTex = faceTexture(words[w]);
+                    if (pTex && !tileCutOut(reinterpret_cast<const void*>(pTex)))
+                    {
+                        votes[pTex]++;
+                    }
+                }
+            };
+            const auto bestOf = [](const std::map<const STexture*, int>& votes, const STexture** pOut) {
+                int best = 0;
+                for (std::map<const STexture*, int>::const_iterator it = votes.begin(); it != votes.end(); ++it)
+                {
+                    if (it->second > best)
+                    {
+                        best = it->second;
+                        *pOut = it->first;
+                    }
+                }
+            };
+            for (size_t i = 0; i < roadSlabList.size(); i++)
+            {
+                if (slabDeck[i] >= 0)
+                {
+                    continue;
+                }
+                const int deck = static_cast<int>(slabDeckArt.size());
+                slabDeck[i] = deck;
+                std::vector<int> queue;
+                queue.push_back(static_cast<int>(i));
+                std::map<const STexture*, int> lidVotes;
+                std::map<const STexture*, int> lidModes;
+                std::map<const STexture*, int> ownVotes;
+                std::map<const STexture*, int> besideVotes;
+                for (size_t head = 0; head < queue.size(); head++)
+                {
+                    const RoadSlabCell& c = roadSlabList[static_cast<size_t>(queue[head])];
+                    const gmp_block_info* pCell = gMap_0x370->GetBlockOrNull(
+                        static_cast<u8>(c.mX), static_cast<u8>(c.mY), static_cast<u8>(c.mLevel));
+                    countWallWords(pCell, ownVotes);
+                    if (pCell && (pCell->mLid & block_face::tile_idx_mask) != 0)
+                    {
+                        const STexture* pLid = faceTexture(pCell->mLid);
+                        if (pLid && !tileCutOut(reinterpret_cast<const void*>(pLid)))
+                        {
+                            if (lidVotes.find(pLid) == lidVotes.end())
+                            {
+                                lidModes[pLid] = (pCell->mLid >> 13) & 7;
+                            }
+                            lidVotes[pLid]++;
+                        }
+                    }
+                    const int nxs[4] = {c.mX - 1, c.mX + 1, c.mX, c.mX};
+                    const int nys[4] = {c.mY, c.mY, c.mY - 1, c.mY + 1};
+                    for (int f = 0; f < 4; f++)
+                    {
+                        const int nx = nxs[f], ny = nys[f];
+                        if (nx < 0 || ny < 0 || nx > 255 || ny > 255)
+                        {
+                            continue;
+                        }
+                        std::map<int, int>::const_iterator it =
+                            slabIndex.find((c.mLevel << 16) | (ny << 8) | nx);
+                        if (it != slabIndex.end())
+                        {
+                            if (slabDeck[it->second] < 0)
+                            {
+                                slabDeck[it->second] = deck;
+                                queue.push_back(it->second);
+                            }
+                            continue;
+                        }
+                        const gmp_block_info* pBeside = gMap_0x370->GetBlockOrNull(
+                            static_cast<u8>(nx), static_cast<u8>(ny), static_cast<u8>(c.mLevel));
+                        // A road plane beside the deck that is not one of the slab's own cells (the game already
+                        // draws its ironwork sides) is the same carriageway: its lid art is the deck's art.
+                        if (pBeside && pBeside->mArrows != 0 && (pBeside->mLid & block_face::tile_idx_mask) != 0)
+                        {
+                            const STexture* pLid = faceTexture(pBeside->mLid);
+                            if (pLid && !tileCutOut(reinterpret_cast<const void*>(pLid)))
+                            {
+                                if (lidVotes.find(pLid) == lidVotes.end())
+                                {
+                                    lidModes[pLid] = (pBeside->mLid >> 13) & 7;
+                                }
+                                lidVotes[pLid]++;
+                                continue;
+                            }
+                        }
+                        countWallWords(pBeside, besideVotes);
+                    }
+                }
+                SlabArt art;
+                art.mTex = NULL;
+                art.mMode = 0;
+                const std::map<const STexture*, int>* pVotes = &lidVotes;
+                if (pVotes->empty())
+                {
+                    pVotes = &ownVotes;
+                }
+                if (pVotes->empty())
+                {
+                    pVotes = &besideVotes;
+                }
+                bestOf(*pVotes, &art.mTex);
+                if (!art.mTex)
+                {
+                    art.mTex = pFallbackWall ? pFallbackWall : pFallbackLid;
+                }
+                else if (lidModes.find(art.mTex) != lidModes.end())
+                {
+                    art.mMode = lidModes[art.mTex];
+                }
+                slabDeckArt.push_back(art);
+            }
+            // A solid wall tile beside one cell: the map's own wall there, kept for a deck whose material could not
+            // be found above.
             const auto slabSideTexture = [&](int cx, int cy, int lvl) -> const STexture* {
                 for (int radius = 1; radius <= 4; radius++)
                 {
@@ -2746,102 +2882,50 @@ bool Bake()
                 }
                 roadSlabCandidates++;
                 const float fx = static_cast<float>(x), fy = static_cast<float>(y);
-                const float z0 = static_cast<float>(level), z1 = z0 + 1.0f;
-                // Nearest lid or solid block below within three storeys: the passage to leave clear is the gap
-                // between that floor and the slab's underside.
-                const gmp_block_info* pFloor = NULL;
-                int floorLevel = -1;
-                for (int dl = 1; dl <= 3 && level - dl >= 0; dl++)
+                const float z1 = static_cast<float>(level) + 1.0f;
+                const float zBottom = z1 - kSlabThickness;
+                // The ceiling is the road's own art, the way the underside pass copies a lid (turn 555): the block's
+                // own lid tile with its own flip/rotation bits while the tile is solid paint; a cut-out lid takes the
+                // deck's material.
+                SlabArt under = slabDeckArt[static_cast<size_t>(slabDeck[ci])];
+                const STexture* pOwn = faceTexture(pBlock->mLid);
+                if (pOwn && !tileCutOut(reinterpret_cast<const void*>(pOwn)))
                 {
-                    const gmp_block_info* pB = gMap_0x370->GetBlockOrNull(
-                        static_cast<u8>(x), static_cast<u8>(y), static_cast<u8>(level - dl));
-                    if (!pB)
-                    {
-                        continue;
-                    }
-                    const u16 belowWords = static_cast<u16>(pB->mLeft | pB->mRight | pB->mTop | pB->mBottom);
-                    if ((pB->mLid & block_face::tile_idx_mask) != 0 || (belowWords & block_face::wall) != 0)
-                    {
-                        pFloor = pB;
-                        floorLevel = level - dl;
-                        break;
-                    }
+                    under.mTex = pOwn;
+                    under.mMode = (pBlock->mLid >> 13) & 7;
                 }
-                const float floorTop = floorLevel >= 0 ? static_cast<float>(floorLevel) + 1.0f : z1 - kSlabMaxDepth;
-                float depth = kSlabMaxDepth;
-                if (floorLevel >= 0)
+                if (!under.mTex)
                 {
-                    depth = (z1 - floorTop) - kSlabMinClearance;
-                    if (depth < kSlabMinDepth)
-                    {
-                        depth = kSlabMinDepth;
-                    }
-                    if (depth > kSlabMaxDepth)
-                    {
-                        depth = kSlabMaxDepth;
-                    }
+                    under.mTex = slabSideTexture(x, y, level);
+                    under.mMode = 0;
                 }
-                const float zBottom = z1 - depth;
-                const STexture* pBelowLid =
-                    pFloor && (pFloor->mLid & block_face::tile_idx_mask) != 0 ? faceTexture(pFloor->mLid) : NULL;
-                const bool belowWater = pBelowLid && PortWorld3D::IsWaterTexture(pBelowLid);
-                // The slab's own wall tile: a neighbour's wall at this level first, then the map's common wall
-                // tile. Used on the skirts and the underside alike, so the road lid's lane markings never land
-                // on a vertical face or a ceiling.
-                const STexture* pSlabTex = slabSideTexture(x, y, level);
+                const STexture* pSlabTex = under.mTex;
                 int added = 0;
                 // Underside: only where the camera can look up into the slab and nothing already covers it.
-                if (!belowWater && !PortWorld3D::CoveredBox(0, slabTotal, fx, fx + 1.0f, fy, fy + 1.0f,
-                                                            zBottom - 0.04f, zBottom + 0.04f))
+                if (pSlabTex &&
+                    !PortWorld3D::CoveredBox(0, slabTotal, fx, fx + 1.0f, fy, fy + 1.0f, zBottom - 0.04f,
+                                             zBottom + 0.04f))
                 {
-                    const STexture* pUnder =
-                        pSlabTex && !tileIsObject(reinterpret_cast<const void*>(pSlabTex)) ? pSlabTex : NULL;
-                    if (!pUnder && pBelowLid && !tileIsObject(reinterpret_cast<const void*>(pBelowLid)))
-                    {
-                        pUnder = pBelowLid;
-                    }
-                    if (!pUnder && pFallbackLid &&
-                        !tileIsObject(reinterpret_cast<const void*>(pFallbackLid)))
-                    {
-                        pUnder = pFallbackLid;
-                    }
-                    if (!pUnder && pFallbackWall &&
-                        !tileIsObject(reinterpret_cast<const void*>(pFallbackWall)))
-                    {
-                        pUnder = pFallbackWall;
-                    }
-                    if (!pUnder)
-                    {
-                        pUnder = pSlabTex ? pSlabTex : (pBelowLid ? pBelowLid : pFallbackLid);
-                    }
-                    // Corners clockwise seen from below, matching the underside winding of the face pass.
+                    // Corners in the order a down-facing winding runs: (x0,y0), (x0,y1), (x1,y1), (x1,y0). The uvs
+                    // run the lid's way — u along x, v along y — turned by the source word's mode.
                     const float corners[4][3] = {{fx, fy, zBottom},
                                                  {fx, fy + 1.0f, zBottom},
                                                  {fx + 1.0f, fy + 1.0f, zBottom},
                                                  {fx + 1.0f, fy, zBottom}};
-                    for (int t = 0; t < 2; t++)
+                    const float uvFull[4][2] = {{0.5f, 0.5f}, {0.5f, 63.5f}, {63.5f, 63.5f}, {63.5f, 0.5f}};
+                    float uv[4][2];
+                    for (int k = 0; k < 4; k++)
                     {
-                        float world[3][3];
-                        float triUv[3][2];
-                        for (int c = 0; c < 3; c++)
-                        {
-                            const int k = slabTri[t][c];
-                            for (int a = 0; a < 3; a++)
-                            {
-                                world[c][a] = corners[k][a];
-                            }
-                            triUv[c][0] = kBaseUv[k][0];
-                            triUv[c][1] = kBaseUv[k][1];
-                        }
-                        PortWorld3D::SetCaptureFromBake(true);
-                        PortWorld3D::CaptureTriangle(pUnder, world, triUv, tileCutOut(pUnder));
-                        PortWorld3D::SetCaptureFromBake(false);
-                        roadSlabTriangles++;
+                        uv[k][0] = uvFull[k][0];
+                        uv[k][1] = uvFull[k][1];
+                        TileUv(under.mMode, uv[k][0], uv[k][1]);
                     }
+                    slabQuad(under.mTex, corners, uv, tileCutOut(under.mTex));
                     roadSlabUndersides++;
                     added++;
                 }
-                // Side skirts on the edges where the road plane ends, with the neighbour's own wall tile.
+                // The slab's edge on the sides where the road plane ends: a thin ribbon showing the bottom sliver of
+                // the tile (v 63.5 at the slab's base and up by the slab's height, as a ramp side does).
                 const int nxs[4] = {x - 1, x + 1, x, x};
                 const int nys[4] = {y, y, y - 1, y + 1};
                 const float skirtBoxes[4][4] = {
@@ -2863,7 +2947,7 @@ bool Bake()
                 for (int f = 0; f < 4; f++)
                 {
                     const int nx = nxs[f], ny = nys[f];
-                    if (nx < 0 || ny < 0 || nx > 255 || ny > 255)
+                    if (!pSlabTex || nx < 0 || ny < 0 || nx > 255 || ny > 255)
                     {
                         continue;
                     }
@@ -2874,15 +2958,19 @@ bool Bake()
                         continue;
                     }
                     if (PortWorld3D::CoveredBox(0, slabTotal, skirtBoxes[f][0], skirtBoxes[f][1], skirtBoxes[f][2],
-                                                skirtBoxes[f][3], zBottom + 0.05f, z1 - 0.05f))
+                                                skirtBoxes[f][3], zBottom + 0.02f, z1 - 0.02f))
                     {
                         continue;
                     }
-                    if (emitSlabQuad(pSlabTex, skirtCorners[f], f))
+                    float uv[4][2];
+                    TileFaceUv(f, 0, uv);
+                    for (int k = 0; k < 4; k++)
                     {
-                        roadSlabSkirts++;
-                        added++;
+                        uv[k][1] = 63.5f - (skirtCorners[f][k][2] - zBottom) * 63.0f;
                     }
+                    slabQuad(pSlabTex, skirtCorners[f], uv, tileCutOut(pSlabTex));
+                    roadSlabSkirts++;
+                    added++;
                 }
                 if (added > 0)
                 {
@@ -2891,8 +2979,9 @@ bool Bake()
             }
             fprintf(stderr,
                     "[render3d] road slabs: %d candidates, %d slabbed, %d underside quads, %d skirt quads, %d "
-                    "triangles\n",
-                    roadSlabCandidates, roadSlabCells, roadSlabUndersides, roadSlabSkirts, roadSlabTriangles);
+                    "triangles, %d decks\n",
+                    roadSlabCandidates, roadSlabCells, roadSlabUndersides, roadSlabSkirts, roadSlabTriangles,
+                    static_cast<int>(slabDeckArt.size()));
         }
         else
         {

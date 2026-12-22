@@ -19709,3 +19709,45 @@ for testing.
   `topdown on 12` at 159.5 149.5, 2560×1440): cars and peds standing in the elevated road's shadow are visibly
   darkened by the sun shadow map, the lit road keeps its brightness, no GPU errors; the same run with
   `REG2_3D_SPRITEPLAIN=1` (`/tmp/reg2_t570b`) draws the saturated flat-lit peds again (the old look).
+
+## Turn 571 — the road slab is a thin deck again: cut-out lids take the deck's own ironwork, the ceiling UVs run the lid's way
+
+The user: the ceiling under the viaduct has a texture now, but it hangs too deep and is mapped wrong — and a
+screenshot of the intermediate build summed it up: "tak ma być" (the thin plate, ceiling in the deck's own girder
+art).
+
+- **What was wrong (turn 563's slab).**
+  1. `depth = clamp((z1 - floorTop) - 0.6, 0.2, 2.0)`: on the ste viaduct (street lid at z 2.0, deck at 3.0) the
+     slab was 0.4 thick, leaving 0.6 cell of passage — a bus is 0.81 cell tall, so the ceiling cut through the
+     vehicles. Worse, 1 073 flat road-plane cells of ste have no block at all under them in the map, so the floor
+     search found nothing and `depth` fell to `kSlabMaxDepth` = 2.0: a two-cell wall hanging to z 1.0, one cell
+     *below* the street.
+  2. The underside uvs were transposed against the lid convention (`kBaseUv` in the lid's corner order applied to
+     the down-facing corner order) and ignored the source word's flip/rotation bits; the skirts mapped the whole
+     tile (v 0.5..63.5) over a 0.4-tall quad, so the wall art was squashed 2.5×.
+  3. Both faces took `slabSideTexture` — the nearest neighbour wall within four cells — so the viaduct's ceiling
+     came out a patchwork of concrete, bathroom tile and (after fixing the tile choice) ironwork.
+- **Now** (`world3d_bake.cpp`, the `if (sRoadSlab)` pass):
+  - `kSlabThickness = 0.10f` — the plate sits at `zBottom = z1 - 0.10`, leaving 0.9 cell of passage (the map's
+    storey is the whole clearance; "thin the deck slab, do not lower the truck", turn 259). The floor search,
+    `kSlabMaxDepth`/`kSlabMinDepth`/`kSlabMinClearance` and the water skip are gone — a constant thickness can
+    never reach a floor one storey down, and the soffit of a bridge over water is exactly what was missing.
+  - **Ceiling art**: the block's own lid tile with its own mode bits while the tile is solid paint — the turn-555
+    rule (`TileUv(mode)` over `u along x, v along y`, corners `(x0,y0) (x0,y1) (x1,y1) (x1,y0)` →
+    `(0.5,0.5) (0.5,63.5) (63.5,63.5) (63.5,0.5)`), so the road's own surface is the ceiling under it. A cut-out lid
+    (the ste viaduct's tiles 546/572 ironwork) cannot close its cell, so it takes the **deck's** material: the slab
+    cells are grouped into decks (4-connected at one level, 50 in ste / 80 in bil) and each deck votes once — its own
+    solid lid art first (the span's neighbours at 209,80/81 carry tile 572, the girder art the user asked for), the
+    deck's wall words, the wall it rests on, then `pFallbackWall`.
+  - **Skirts**: `TileFaceUv(f, 0, uv)` for the game's per-side corner order, then `v = 63.5 - h·63` per corner
+    (h = the corner's height above `zBottom`, the ramp-side rule) — the ribbon shows the bottom sliver of the tile
+    instead of a squashed whole one. Skirt boxes `zBottom + 0.02 .. z1 - 0.02` (0.05 clipped the thin plate to an
+    empty box).
+  - `RoadSlabCell` loses the unused `mBefore`/`mAfter`; the pass log gains the deck count.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean. Bake: ste `1645 candidates, 1645 slabbed, 1645 underside
+  quads, 663 skirt quads, 4616 triangles, 50 decks`, captured 311 427 (`REG2_3D_ROADSLAB=0`, turn 561's number
+  exactly) → 316 043; bil `1661 / 1661 / 1661 / 444 / 4210 / 80 decks`, captured 340 258. Live ste (OpenGL, hidden,
+  hour 15): `pick` from under the viaduct gives the ceiling at `z 2.90`, normal `0 0 -1`, tile 572 opaque at
+  x 212/216/220/225 (uniform along the whole span; no `z 2.60`, nothing below 2.9 anywhere), the gridiron art reads
+  the same as the screenshot the user accepted; the level-3 lattice (`tile 99`, `z 4.00`) and the top-down view are
+  untouched, collision data is not read or written by the pass. The 1 073 no-floor cells are now a 0.1 plate.

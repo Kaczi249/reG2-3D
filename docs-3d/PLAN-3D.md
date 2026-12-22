@@ -1289,3 +1289,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 570: top-down sprite cards use the full scene `Shade` + `FogAndFade` again (sun shape/shadow at `uSpriteSunLift`,
   GI/AO, specular, fog) instead of turn 559's plain 2D lighting; `REG2_3D_SPRITEPLAIN=1` restores the plain look for
   an A/B.
+- 571: the road slab is a thin deck again — `kSlabThickness = 0.10` (the floor search that let 1 073 no-floor cells
+  hang two cells down is gone, the passage keeps 0.9 cell so buses fit); the ceiling takes the road's own lid art and
+  mode bits by the turn-555 rule, cut-out lids take one material per deck (ste viaduct: tile 572 ironwork, uniform
+  along the span); underside uvs back to `u` along x, `v` along y; skirt v from the ramp rule (`63.5 - h·63`).
