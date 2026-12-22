@@ -18158,3 +18158,47 @@ the six scripts above; SDL3 and zlib/xz/unshield/libarchive/OpenAL/ANGLE are pre
 and `build/tools/deps-android`, so a bump needs `port/packaging/deps.sh` / `port/android/deps.sh` re-run (and
 `port/web/deps.sh` for the web build). `versions.sh`, `ci.sh` and `.github/workflows/port.yml` are upstream files: the
 upstream-diff ledger (`docs-3d/upstream/`) must be refreshed if they are edited.
+
+## Turn 521 — faces built twice: the wiper and exhaust tubes cap every joint face to face, the shared door gap line is drawn twice, a boot ornament sits inside a bigger one, the canopy pane puts its centre column in twice
+
+The user: "kontynuuj". Continuing the car model queue: an audit of the **coincident geometry** the crossing and overhang
+audits cannot see (two faces in the exact same plane, z-fighting).
+
+- **Found.** A script over the 83 GLBs counting triangles with the same three corner points (rounded to 0.1 mm):
+  **624 duplicated triangle sets on 51 cars**, all `car_trim` except one train `car_lamp_rear`. Traced back through an
+  instrumented `add_face` (recording the caller stack for every face key), four sources:
+  1. **`add_wipers` chained `tube(..., cap=True)` segment by segment** — every joint of a 5-point wiper blade had the
+     cap of one tube and the cap of the next face to face (2 faces → 2 triangles per joint per side; every car with
+     wipers). Same in **`build_tank`'s exhaust chain** (4 segments → 6 coincident peaks, 160 faces on the Tank).
+  2. **`add_door_seams` drew the same gap line twice** on a four-door body: `door_spans()` cuts the front and the rear
+     door of a side at the same z (the shared pillar edge), and the loop over `(span["z0"], span["z1"])` built the
+     same 12-step seam for both (24 quads per side: 048 faces on the Cop Car, the Shark and the A-Type).
+  3. **`add_contour_part_sym` on the Benson** (035): two boot ornaments were measured — a wide band across the boot
+     (`-0.805..+0.805` after symmetrizing) and the boot's corner pieces (`0.568..0.805`, mirrored) — and the corner
+     pieces' outer wall landed in the band's outer wall (row for row, same plane).
+  4. **the bubble canopy's screen pane** (046 Stinger): the wide share list carries `0.0`, the centre line is also
+     added explicitly, so the pane's centre column stood in three times and the cells either side of it were the same
+     quad twice over (8 quads at x = 0).
+- **The fixes (`tools/models/blender/build_car.py`):**
+  - `add_wipers` and the tank exhaust build the chain with **`poly_tube(axis, r, …)`** — one continuous tube through
+    the same points, capped only at its two ends (the helper that existed exactly for that: "a chain of straight tubes
+    left a step and an open ring at every joint"), so the joints are smooth and carry no caps.
+  - `add_door_seams`: a `drawn` set of `(side, round(z, 4))` skips a gap line already built at that edge.
+  - new `ornament_intervals()` / `ornament_covered()`: a measured ornament whose every row falls inside a larger
+    ornament on the same panel is dropped (the band carries the shape; the small pieces are the same chrome).
+  - `add_screen_glass_panel`: the zero share is left out of `vals` (the centre column is added on its own).
+  - tail lamps on a one-box **train** tail (found on the way, same audit class): the measured "lamp band" across the
+    tail centre line (`parts.lamps`: the Train's area 202, the Train Cab's 306) was clamped beside the coupler as one
+    box and sat on the outer lamp (duplicated face, lopsided tail); where the art also measures one-sided lamp blobs
+    the band is now left out (new `lamp_side_profile()`), the plates are cut clear of the coupler
+    (`rear_plate_x_min`) or dropped when they fit nowhere beside it, and the fallback dome pair respects the coupler
+    too (`car_lamp_rear/car_trim` on the Train FB).
+- **New audit mode:** `audit_car_models.py --doubles` counts the coincident triangle sets per material
+  (`doubles(parts, tol=0.1 mm)`); the fleet now prints `fleet: 0 duplicated triangle sets`, and on the turn 511
+  models it reports 2 on car_000 and 80 on the Tank (the old state).
+- **State (83 models rebuilt, `assets/models/cars/*.glb`, 67 changed):** fleet 542 102 tris (was 546 066; the wiper
+  and exhaust chains lose their joint caps), `--intersect` **0 pairs**, overhangs 0/83, `--doors` clean,
+  `--symmetry` 1107/493 855 (0.22 %, was 1230/500 937), `--slivers` 21 355 (was 21 357), `--doubles` 0,
+  `carcheck.py` 83 cars 0 flagged, `test_build_car.py` ok on 001/012/035/048/054/059. Renders checked for the Train
+  (symmetric tail), the Train Cab, the Train FB, the Tank and the Cop Car; the two trains' tails were re-rendered.
+- **Docs**: README-3D (geometry-audit section: `--doubles`, this turn), PLAN-3D bullet 521.

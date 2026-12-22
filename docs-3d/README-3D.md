@@ -3389,6 +3389,18 @@ behind. The spec's own numbers (`width`, `length`, `base`, `kind`, `style`, `sta
 materials) are still module level — read-only for the build. The generator is byte-deterministic (same spec, same
 `.glb` bytes), which is how the rename was verified: all 83 models rebuilt to the committed md5.
 
+**Faces built twice (turn 521, `audit_car_models.py --doubles`).** Two triangles with the same three corners (rounded to
+0.1 mm) are the same geometry twice: the mesh doubles itself up there and the two shade against each other. The fleet
+had 624 such sets and they came from four builder patterns, all fixed: a chain of `tube(..., cap=True)` segments puts
+the caps of every joint face to face (the wipers and the Tank's exhaust now use one `poly_tube` through the same
+points); `add_door_seams` drew the same gap line twice at the edge two doors share (front and rear door of a four-door
+body are cut at one z); a measured ornament lying inside a larger one on the same panel (the boot band and its corner
+pieces — `ornament_covered`) ; and a screen pane whose share list carried `0.0` next to the centre column the grid adds
+on its own. Tail lamps of a one-box `train`: the measured band across the tail centre line (`lamp_side_profile` false)
+is left out when the art also measures one-sided lamp blobs, and both the measured plates and the fallback dome pair
+stay clear of the coupler stub (`rear_plate_x_min`). `--doubles` prints the per-material counts and the fleet total
+(0 after this turn; the turn 511 models report 2 on car_000 and 80 on the Tank).
+
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
 Car models are made from **game data + sprite analysis**: measurements from the `car_body` sheet and the `car_info` table are saved by

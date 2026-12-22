@@ -1086,3 +1086,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   llvm-mingw 20261020→20261215, ANGLE 2026-11-29→2026-12-20, ENet master 5a9c537→5aa1b68; OpenAL Soft, libarchive,
   unshield, libbink, naett, dr_libs, stb_vorbis and the AppImage runtime are current; Android AGP 8.13.2/Gradle 8.14.8
   vs 9.5.3/9.9.4, NDK 29 vs r31; touchpoints listed in STATUS-3D Turn 521.
+- **521** faces built twice: wipers/tank exhaust chains use `poly_tube` (no joint caps), `add_door_seams` dedupes the
+  shared door edge, `ornament_covered` drops an ornament inside a bigger one, the canopy pane skips the 0.0 share,
+  train tail lamps respect the coupler; new `audit_car_models.py --doubles` (fleet 0); 542 102 tris, crossings 0,
+  symmetry 0.22 %.

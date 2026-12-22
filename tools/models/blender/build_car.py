@@ -1589,7 +1589,9 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     for z in zs:
         pts = wall_polyline(stations, section_of, z)
         allow = max(1e-4, min(allow_at(z), edge_of(pts)))
-        vals = [f * allow for f in shares]
+        # The centre line is added below on its own: a 0.0 share (the wide canopy's own share list carries one)
+        # would put it in twice and the cells either side of it would be the same quad twice over (turn 521).
+        vals = [f * allow for f in shares if f > 1e-9]
         row = []
         for x in [-v for v in reversed(vals)] + [0.0] + vals:
             zz = z + loft_sheet_warp(stations, section_of, warp, x, z)
@@ -2655,6 +2657,14 @@ def measured_lamp_like(rec):
     return rec.get("w", 1.0) <= LAMP_MAX_WIDTH
 
 
+def lamp_side_profile(rec):
+    """Whether a measured lamp outline lies on one side of the car's centre line (its x column is all one sign):
+    the art draws a lamp pair, so a one-sided blob is one lamp of the pair, a blob across the centre line is a band
+    across the whole end."""
+    xs = [float(v) for entry in (rec.get("profile") or []) if len(entry) >= 3 for v in (entry[1], entry[2])]
+    return bool(xs) and (min(xs) >= 0.0 or max(xs) <= 0.0)
+
+
 def measured_side_lamps(recs, limit=2):
     """The measured lamp blobs of one end, one per physical lamp: the art draws a pair symmetric about the centre
     line, and `add_contour_part_sym` mirrors a one-sided contour — so a blob whose mirror twin is also in the list
@@ -2690,6 +2700,15 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
         return
     measured_lamps = [l for l in (PART_INFO.get("lamps") or []) if measured_lamp_like(l)]
     rear_parts = measured_side_lamps([l for l in measured_lamps if not l.get("front")], 2)
+    if rear_plate_z is not None:
+        # On a tail that is an upright face (a one-box body) the measured blobs are built as plates: a blob that
+        # crosses the centre line is the sprite's lit band across the whole tail, while the lamps themselves are the
+        # one-sided blobs. Where the art draws those, the band is the boiler's / the tail's own lit area and is left
+        # out — built beside the lamps it was clamped to one side of the coupler and sat on the outer lamp
+        # (duplicated face and a lopsided tail on the Train, turn 521).
+        rear_side = [l for l in measured_lamps if not l.get("front") and lamp_side_profile(l)]
+        if rear_side:
+            rear_parts = measured_side_lamps(rear_side, 2)
     lamp_h = max(0.022, width * 0.05)
 
     def measured_lamp(rec, material, half_override):
@@ -2705,19 +2724,38 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
             spans = [(min(xs), max(xs))]
             if min(xs) >= 0.0 or max(xs) <= 0.0:
                 spans.append((-max(xs), -min(xs)))
+            else:
+                # A blob across the centre line is symmetric about it (the models are mirror-symmetric from the
+                # bumper to the bumper): its wider side is both sides'.
+                m = max(abs(min(xs)), abs(max(xs)))
+                spans = [(-m, m)]
             ph = max(0.030, lamp_h * 1.6)
+            built = 0
             for a, b in spans:
                 x0 = clamp(a, -1.0, 1.0) * half_override
                 x1 = clamp(b, -1.0, 1.0) * half_override
                 if x1 < x0:
                     x0, x1 = x1, x0
-                bw = max(0.014, x1 - x0)
-                cx = (x0 + x1) * 0.5
-                if rear_plate_x_min > 0.0 and abs(cx) - bw * 0.5 < rear_plate_x_min:
-                    # The train's coupler stub stands on the tail's centre line: the lamp sits outboard of it.
-                    cx = math.copysign(rear_plate_x_min + bw * 0.5, cx if cx != 0.0 else 1.0)
-                box((cx, lamp_y, rear_plate_z + 0.0005 + 0.005), (bw, ph, 0.010), LAMP_REAR)
-            return True
+                if rear_plate_x_min > 0.0:
+                    # The train's coupler stub stands on the tail's centre line: a lamp span that reaches the stub
+                    # is cut clear of it, and one that fits nowhere beside it (a narrow band round the centre) is
+                    # left out instead of being pushed onto one side.
+                    if x0 < -rear_plate_x_min and x1 > rear_plate_x_min:
+                        pieces = [(x0, -rear_plate_x_min), (rear_plate_x_min, x1)]
+                    elif -rear_plate_x_min < x0 and x1 < rear_plate_x_min:
+                        pieces = []
+                    else:
+                        pieces = [(x0, x1)]
+                else:
+                    pieces = [(x0, x1)]
+                for sx0, sx1 in pieces:
+                    bw = max(0.014, sx1 - sx0)
+                    cx = (sx0 + sx1) * 0.5
+                    if rear_plate_x_min > 0.0 and abs(cx) - bw * 0.5 < rear_plate_x_min:
+                        cx = math.copysign(rear_plate_x_min + bw * 0.5, cx if cx != 0.0 else 1.0)
+                    box((cx, lamp_y, rear_plate_z + 0.0005 + 0.005), (bw, ph, 0.010), LAMP_REAR)
+                    built += 1
+            return built > 0
         return False
 
     front_done = False
@@ -2818,6 +2856,16 @@ def add_lamps(lamp_y, size_frac=0.16, rear_hook=None, front_hook=None, rear_plat
                 [(-width * 0.5 + item["x"] * cell_x, max(0.02, min(end_half_rear * 0.70, item["w"] * cell_x)))
                  for item in rear_lamps]) if rear_lamps else []:
             pairs.append((clamp(cx, -(end_half_rear * 0.85 - w * 0.5), end_half_rear * 0.85 - w * 0.5), w))
+        if rear_plate_x_min > 0.0:
+            # The train's coupler stub stands on the tail's centre line: the fallback dome pair sits outboard of it
+            # (a dome at the centre ran through the stub — car_lamp_rear/car_trim on the Train FB, turn 521).
+            fixed = []
+            for cx, w in pairs:
+                w = min(w, max(0.02, end_half_rear * 0.85 - rear_plate_x_min))
+                if abs(cx) - w * 0.5 < rear_plate_x_min:
+                    cx = math.copysign(rear_plate_x_min + w * 0.5, cx if cx != 0.0 else 1.0)
+                fixed.append((clamp(cx, -(end_half_rear * 0.85 - w * 0.5), end_half_rear * 0.85 - w * 0.5), w))
+            pairs = fixed
         # The fallback domes stand at the tail centre where the sprite's blobs sit, but the number plate is there
         # too: a measured blob near the centre line (the Meteor's is at -0.005 of a 0.5 m body, mirrored to ±0.045
         # at 0.094 wide) put both domes over the plate and through each other (car_lamp/car_lamp_rear, turn 440).
@@ -3160,6 +3208,48 @@ def add_flank_details(flank, y_mid, material_default=None):
         added += 1
 
 
+def ornament_intervals(profile):
+    """The rows of a measured outline as the [z, lo, hi] spans `add_contour_part_sym` will actually build: a
+    one-sided outline gives its own rows and their mirror image, one that crosses the centre line is pulled out to
+    a symmetric width row by row."""
+    rows = []
+    for entry in profile or ():
+        if len(entry) < 3:
+            continue
+        z = -length * 0.5 + clamp(float(entry[0]), 0.0, 1.0) * length
+        lo, hi = sorted((float(entry[1]), float(entry[2])))
+        rows.append((z, lo, hi))
+    xs = [v for _z, lo, hi in rows for v in (lo, hi)]
+    if not xs:
+        return []
+    if min(xs) >= 0.0 or max(xs) <= 0.0:
+        return rows + [(z, -hi, -lo) for z, lo, hi in rows]
+    return [(z, -max(abs(lo), abs(hi)), max(abs(lo), abs(hi))) for z, lo, hi in rows]
+
+
+def ornament_covered(rec, profile, area, details):
+    """Whether a measured ornament lies inside another, larger one on the same panel: two blobs the part map reads
+    on one deck (the boot's chrome band and the boot's corner pieces) both built out to the centre line sit on top
+    of each other, their outer walls in the same plane (a duplicated face, turn 521). The smaller outline is
+    dropped when every one of its rows falls inside the larger one's."""
+    mine = ornament_intervals(profile)
+    if not mine:
+        return False
+    panel = rec.get("panel")
+    for other in details:
+        if other is rec or other.get("kind") != "ornament" or other.get("panel") != panel:
+            continue
+        if float(other.get("area", 0)) <= area:
+            continue
+        theirs = ornament_intervals(other.get("profile") or [])
+        if not theirs:
+            continue
+        if all(any(abs(z - tz) <= 0.002 and lo >= tlo - 0.002 and hi <= thi + 0.002 for tz, tlo, thi in theirs)
+               for z, lo, hi in mine):
+            return True
+    return False
+
+
 def add_measured_details(roof_height):
     """Vents, bonnet ornaments, boot details and roof pieces the per-pixel part map found in this sprite."""
     if skipped("measured"):
@@ -3301,6 +3391,8 @@ def add_measured_details(roof_height):
         if area < max(3.0, body_px * 0.0008):
             continue
         if rec.get("kind") == "ornament":
+            if ornament_covered(rec, profile, area, details):
+                continue
             if panel == "roof":
                 y = roof_height
                 scale = roof_scale
@@ -3988,8 +4080,9 @@ def add_wipers(points, material=TRIM, surface=None, warp=None):
             if n.y < 0.0:
                 n = -n
             axis.append(screen_pt(x, z) + n * (0.0022 + r + 0.0006))
-        for a, b in zip(axis, axis[1:]):
-            tube(a, b, r, material, sides=4, cap=True)
+        # One tube through the chain, not a chain of capped tubes: every joint of two capped tubes put two caps face
+        # to face in the same plane (duplicated triangles, turn 521).
+        poly_tube(axis, r, material, sides=4, cap=True)
 
 
 def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=None, bottom=None):
@@ -3999,6 +4092,7 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=Non
     if skipped("seams"):
         return
     seam_w = max(0.003, length * 0.004)
+    drawn = set()
     for span in DOORS:
         if span.get("rear") or not span.get("side"):
             continue
@@ -4011,6 +4105,13 @@ def add_door_seams(flank, y0, y1, material=TRIM, offset=0.0030, steps=6, top=Non
             # standing in front of the body and through the bumper bar (car_bumper/car_trim, turn 457): the seam
             # stays on the body's own flank.
             z = clamp(z, -(length * 0.5) + 0.0008, length * 0.5 - seam_w - 0.0008)
+            # Two doors that share an edge (the front and the rear of a four-door body meet on their pillar — their
+            # spans are cut at the same z) would otherwise draw the same gap line twice, face on face (duplicated
+            # triangles, turn 521).
+            key = (side, round(z, 4))
+            if key in drawn:
+                continue
+            drawn.add(key)
             # The seam runs above the wheel arch when the door's edge sits over one: a gap line drawn down to the
             # sill inside the opening ended up in the middle of the tyre.
             low = max(arch_low_at(z) or y0, arch_low_at(z + seam_w) or y0) + 0.002
@@ -7968,8 +8069,7 @@ def build_tank():
         # lifted along the deck's normal (a vertical lift of the radius dipped under the sloping rear deck)
         ex_pts = [(ex_x, hull_top_y(z), z) for z in ex_zs]
         axis = rest_on_surface(ex_pts, ex_r, clear=0.0006)
-        for a, b in zip(axis, axis[1:]):
-            tube(a, b, ex_r, TRIM, sides=8)
+        poly_tube(axis, ex_r, TRIM, sides=8, cap=True)
     add_lamps(base + car_height * 0.45, size_frac=0.10)
     add_simple_bumpers(car_height, 0.10)
     return car_height

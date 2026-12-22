@@ -11,6 +11,7 @@ Usage:
     python3 tools/audit/audit_car_models.py                  # all models
     python3 tools/audit/audit_car_models.py --only car_036   # one or more models (prefix match)
     python3 tools/audit/audit_car_models.py --min 0.06       # end overhang threshold in metres
+    python3 tools/audit/audit_car_models.py --doubles        # faces built twice (coincident triangles, z-fighting)
 """
 
 import os
@@ -121,6 +122,23 @@ def slivers(parts, ratio=0.02):
             longest = max(float(np.linalg.norm(ab)), float(np.linalg.norm(ac)), float(np.linalg.norm(bc)))
             if longest > 1e-6 and area / (longest * longest) < ratio:
                 count += 1
+        if count:
+            out[name] = count
+    return out
+
+
+def doubles(parts, tol=0.0001):
+    """Faces built twice: two triangles whose three corners coincide (within `tol`), the same plane, the same
+    geometry — the mesh doubles itself up there and the two shade against each other (z-fighting). The turn 521
+    fleet had 624 such triangle sets (tube chains that capped every joint face to face, a gap line drawn twice at a
+    shared door edge, an ornament built inside a bigger one, a canopy pane with its centre column in twice)."""
+    out = {}
+    for name, (pos, idx) in parts.items():
+        seen = {}
+        for tri in idx:
+            key = tuple(sorted(tuple(int(round(float(c) / tol)) for c in pos[int(i)]) for i in tri))
+            seen[key] = seen.get(key, 0) + 1
+        count = sum(1 for n in seen.values() if n > 1)
         if count:
             out[name] = count
     return out
@@ -323,6 +341,16 @@ def main():
             if report:
                 print("%-12s %s" % (os.path.basename(path),
                                     ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+        return
+    if "--doubles" in args:
+        total = 0
+        for path in files:
+            report = doubles(load_parts(path))
+            total += sum(report.values())
+            if report:
+                print("%-12s %s" % (os.path.basename(path),
+                                    ", ".join("%s %d" % (k, v) for k, v in sorted(report.items(), key=lambda kv: -kv[1]))))
+        print("fleet: %d duplicated triangle sets" % total)
         return
     if "--seams" in args:
         total = {}
