@@ -7780,7 +7780,13 @@ void Ped::LeaveTargetObjectiveCar()
     else if (mCar)
     {
         Ped::SetObjective2(objectives_enum::leave_car_36);
+#if defined(GTA2_PORT)
+        // Port: the car he is in. A police crew's leader is told to leave the crew's car, and the crew has none once that
+        // is wrecked.
+        mTargetToEnter = mCar;
+#else
         mTargetToEnter = mTargetObjectiveCar;
+#endif
     }
     else
     {
