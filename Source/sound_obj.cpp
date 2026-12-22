@@ -3816,6 +3816,8 @@ bool sound_obj::LoadStyle(const char_type* pStyleName)
     if (mbSoundInitialized)
     {
 #if defined(GTA2_PORT)
+        // Port: the channels stop first, as they play from the memory the new bank is read into.
+        ClearActivateSamples();
         // Port: the bank's load in the log, for a game without sound to tell why
         const char_type* pName = GetFileName(pStyleName);
         const bool bLoaded = gSampManager.LoadWavSdtData(pName);
