@@ -1116,3 +1116,11 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 530: GAMEPAD LAYOUT's composition — the rows under the page title (y 58), the pad picture centred in the middle of
   the screen (y 134..321, centre 227 of 480; was 297) and PAD PICTURE's help line under the picture (`menu.cpp`
   GetLayout/Draw).
+- 531: Vulkan-only frame — the model/sprite capture walk stops issuing the GL calls nothing reads
+  (`sModelSkipGl` + `SkipGlScope` in `PortModels3DDraw::Draw`: the `ModelUniform*` wrappers and the per-mesh
+  attribute block skip the driver call, the record stays; texture binds stay — skipping them broke the sprite
+  texture upload inside the walk, shack zone diff 2.08/255) and `CompositeVulkanFrame` names its texture unit
+  (`glActiveTexture(GL_TEXTURE0)` — the picture came out as sky without it). Measured interleaved A/B: the three
+  capture walks 2.22–2.25 → 1.86–1.92 ms a frame (−0.35 ms, −16 %), picture unchanged on static geometry.
+  Rejected and noted: held (mapped) readback (GL upload from it 7.6 ms vs 1.3 + 0.85 through the vector) and
+  shot-build scratch reuse (no change in the `buffers` step). New build stamps ubos/cull/modelblocks/spriteblocks.

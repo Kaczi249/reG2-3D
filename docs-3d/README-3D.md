@@ -1757,6 +1757,25 @@ rasterised on GL — no world, no model or sprite cards, no sky, no GL post pass
 the GL shadow maps are not cleared; `REG2_3D_VULKANBOTH=1` restores the both-renderers mode for an A/B):
 ped 0.13/255, bubble car 0.085/255, night with 16 lamp slots (2391 caster models) 0.13/255.
 
+**The capture walk's GL calls are skipped in Vulkan-only mode (turn 531).** In `VulkanOnly()` frames the model and
+sprite draw loops rasterise nothing (every `glDraw*` is guarded), but they still walk the frame's instances to feed
+the Vulkan capture — and set the GL program's ~30 uniforms and ~12 vertex-attribute calls per draw on the way, three
+passes a frame. `PortModels3DDraw::Draw` now raises `sModelSkipGl` for the length of the walk: the `ModelUniform*`
+wrappers and the per-mesh `glBindBuffer` / `glVertexAttribPointer` block skip the driver call (the wrappers still
+record the values `CaptureModelDraw` copies — `RecordUniform`). The texture binds (`ModelActiveTexture`,
+`ModelBindTexture`) stay: the same loop uploads a sprite's upscaled texture when its tier changes, and skipping the
+bind made `glTexImage2D` write into whatever texture was bound before (measured: the phone booth and the cars came out
+with another texture, shack zone diff 2.1/255 against 0.04). Measured interleaved A/B under load (hidden TPP,
+2560×1440, hour 12): the three capture walks — `REG2_3D_PROF` near shadow + reflection + models — 2.22–2.25 →
+1.86–1.92 ms a frame (−0.35 ms, −16 %); per pass near 0.93 → 0.79, reflection 0.67 → 0.55, models 0.68 → 0.56; the
+picture is unchanged (street zone diff 0.001; the static phone booth 0.041 against a 0.40 base-vs-base noise floor
+from the animated hand). `CompositeVulkanFrame` now names `glActiveTexture(GL_TEXTURE0)` before it binds its frame
+texture (it relied on the unit the model pass happened to leave active). Two things measured and rejected: leaving a
+shot's readback mapped so the composite uploads straight from it (7.6 ms a frame against 1.3 ms copy + 0.85 ms upload
+from the vector — the GL driver reads host memory much slower than `memcpy` does; the note stays in `vk3d.cpp`), and
+reusing the shot build's scratch vectors between shots (the `buffers` step 0.24–0.28 ms either way).
+`REG2_3D_VULKANFRAMEDBG=1` now also prints the build steps `ubos`, `cull`, `modelblocks`, `spriteblocks`.
+
 **The Vulkan shaders as files, next to the binary (turn 364).** Every compiled module is copied to
 `<runtime>/shaders/<stage>.spv` (`world.frag.spv`, `model.frag.spv`, `sprite.frag.spv`, `sky.*`, `post.*`), and
 `vk3d.cpp` (`LoadShaderFile`, `ShaderModule`) loads the file when it exists instead of the copy embedded in the

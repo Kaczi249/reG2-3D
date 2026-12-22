@@ -962,3 +962,15 @@ is recorded again, when shot entries are destroyed and in `Shutdown`. `REG2_3D_V
 before. Measured in-process (env flip): 28.4–29.1 ms vs 33.0–33.5 ms frame period; water-view picture difference
 4.64/255 against a 4.7–5.1 noise floor. `REG2_3D_PROF` in the Vulkan-only path: `compose` = the Vulkan shots,
 `post` = the composite (0.86 ms).
+
+**Turn 531 — the capture walk's GL calls are skipped in Vulkan-only frames.** The GL draw loops still walk the
+frame's instances to feed model/sprite capture, and set ~30 uniforms and ~12 vertex-attribute calls per draw on the
+way (three passes a frame). `PortModels3DDraw::Draw` raises `sModelSkipGl` for the walk: the `ModelUniform*`
+wrappers and the per-mesh attribute block skip the driver call, `RecordUniform` keeps recording (the capture reads
+the record, so the Vulkan draw lists are unchanged); the texture binds stay because the same walk uploads a sprite's
+upscaled texture on a tier change (skipping the bind wrote into the wrong texture — shack zone diff 2.08/255).
+`CompositeVulkanFrame` now sets `glActiveTexture(GL_TEXTURE0)` itself rather than trusting the model pass to leave it.
+Measured interleaved A/B (TPP, 2560×1440, hour 12): `REG2_3D_PROF` near shadow + reflection + models 2.22–2.25 →
+1.86–1.92 ms a frame, static picture identical (0.001–0.04 diff). Also measured: a held (mapped) readback uploaded
+straight into the GL texture costs 7.6 ms against 1.3 ms copy + 0.85 ms upload — no; reusing the shot build's
+scratch vectors: no change in the `buffers` step. Build stamps `ubos`, `cull`, `modelblocks`, `spriteblocks` added.

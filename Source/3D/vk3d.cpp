@@ -4361,6 +4361,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         return false;
     }
 
+    stamp("ubos");
     // Upload every batch once: the colour pass and the shadow passes index the same vertex buffer (a caster
     // outside the camera's view still throws a shadow into it). The fallback floor and the sea ring follow them and
     // are drawn only by the colour pass, like the GL path. Turn 457: the batch list is cached per bake
@@ -4491,6 +4492,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         visibleBatches++;
     }
 
+    stamp("cull");
     // V2: the model pass over the captured GL model draws. The meshes come from the retained model data
     // (PortModels3D, the same conversion BuildModel does), every draw's ModelFrame block goes into one slice of a
     // dynamic uniform buffer, and the textures are the bytes the GL path uploaded (vk_models.cpp).
@@ -4563,6 +4565,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
+    stamp("modelblocks");
     // V2 part 2: the sprite program's quads. The quad buffer is the one the GL path uploads once (models3d_draw.cpp
     // sSpriteVbo); each draw's SpriteFrame block (four rows) goes in a slice of its own dynamic buffer and every
     // distinct quad texture its own descriptor set under the model set layout (binding 1 is the sheet).
@@ -4635,6 +4638,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         }
     }
 
+    stamp("spriteblocks");
     // V3: the casters captured from the GL depth passes. Their ModelFrame / SpriteFrame blocks hold the depth-pass
     // uniform values the GL program had (uShadowPass 1 or 2, uShadowPush for glass, uFade for the dither, the sprite
     // card's projection); each pass draws its own slice of the lists.
@@ -6418,6 +6422,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         // 14.7 MB vector (an mmap and a page fault a page, then freed) and copy that into the caller's — the
         // caller's vector keeps its allocation and its size between frames (pass3d.cpp sVkFramePixels is no longer
         // cleared), so a resize here is a no-op and no zero fill runs.
+        // Turn 531 measured the alternative: leaving the readback mapped and uploading it straight into the GL
+        // texture (no copy) cost 7.6 ms a frame against 1.3 ms for this copy + 0.85 ms for the textured upload from
+        // the vector — the GL driver reads host memory much slower than memcpy does, so the copy stays.
         std::vector<unsigned char>* pDst = pPixels;
         if (!pDst)
         {

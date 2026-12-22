@@ -4137,6 +4137,10 @@ void CompositeVulkanFrame(GLRenderer* pRenderer)
         {
             gl.glGenTextures(1, &sVkFrameTex);
         }
+        // Turn 531: the unit is named here — in Vulkan-only mode the model pass skips its GL calls, so the active
+        // unit is not necessarily 0 when the composite runs, and a bind/upload on a foreign unit left the texture
+        // empty (the whole 3D picture came out as the clear's sky).
+        gl.glActiveTexture(GL_TEXTURE0);
         gl.glBindTexture(GL_TEXTURE_2D, sVkFrameTex);
         if (sVkFrameTexW != w || sVkFrameTexH != h)
         {

@@ -18424,3 +18424,42 @@ of the 480-high canvas, the tab grid right at its foot:
 
 **Measured** in the hidden run (2560×1440): `[padlayout] kind xbox ... picture 262x187 at 189,134 in 112..342`; the
 page in ON FOOT and IN A CAR with the Xbox and PlayStation pictures, the help line from PAD PICTURE under the pad.
+
+## Turn 531 — Vulkan-only frame: the model/sprite capture walk stops issuing the GL calls nothing reads
+
+- **What was wrong.** In `VulkanOnly()` frames the GL 3D passes rasterise nothing (every `glDraw*` in
+  `PortModels3DDraw::Draw` is guarded by `PortPass3D::VulkanOnly()`), but the walk still sets the model program's
+  uniforms (~30 per draw) and the per-mesh vertex-attribute block (~12 calls) — three passes a frame (the near
+  shadow pass, the reflection pass, the colour model pass). Measured through `REG2_3D_PROF` on a quiet machine: those
+  three scopes cost 0.80 + 0.76 + 0.36 ms a frame.
+- **The change** (`Source/3D/models3d_draw.cpp`): a new `bool sModelSkipGl` raised for the length of `Draw` by a
+  `SkipGlScope` when `VulkanOnly()` is on; `ModelUniform1f/2f/3f/4f/Matrix4fv` and the per-mesh
+  `glBindBuffer`/`glEnableVertexAttribArray`/`glVertexAttribPointer` block skip their driver calls while it is set.
+  The wrappers still record every value into `sUniformRecord` (`RecordUniform`), which is what `CaptureModelDraw`
+  copies into the Vulkan blocks, so the captured draws are byte for byte the same.
+- **What had to stay**: the texture binds. With `ModelActiveTexture`/`ModelBindTexture` skipped too, the sprite
+  texture upload that runs inside the same walk (`UploadSpriteTextures`, on a tier change) issued `glTexImage2D`
+  without binding its texture and wrote into whatever was bound before — the phone booth and the cars came out with
+  the wrong texture (shack zone of the frame diff 2.08/255 against a 0.04–0.40 noise floor). The binds are back and
+  the picture matches the baseline on static geometry (street zone 0.001, phone booth 0.041).
+- **`CompositeVulkanFrame` names its texture unit** (`Source/3D/pass3d.cpp`): `glActiveTexture(GL_TEXTURE0)` before
+  `glBindTexture(sVkFrameTex)`. It relied on the model pass leaving unit 0 active; with the pass's GL calls skipped
+  the upload landed on a foreign unit and the whole 3D picture came out as the clear's sky (measured: the frame
+  was sky-only while the backend shot was correct).
+- **Measured** (interleaved A/B, hidden TPP, 2560×1440, hour 12, `REG2_3D_PROF=1`; the machine was under the parallel
+  session's load — load average 8–24 — so the frame period and `compose` are noisy, the walk scopes are not):
+  near shadow + reflection + models 2.22–2.25 → 1.86–1.92 ms a frame (−0.35 ms, −16 %), per pass near 0.93 → 0.79,
+  reflection 0.67 → 0.55, models 0.68 → 0.56; both orders of the A/B (base→mine and mine→base) agree. The GL frame
+  path (`REG2_3D_VULKANFRAME=0`) still renders normally.
+- **Measured and rejected** (kept as notes/comments, no code):
+  - leaving the colour shot's readback mapped and uploading it straight into the GL texture (no vector copy):
+    `readback` 1.3 → 0.01 ms but the composite's `glTexSubImage2D` from the mapped memory took **7.6 ms** against
+    0.85 ms from the vector — the GL driver reads host memory much slower than `memcpy` does, so the copy stays
+    (comment in `vk3d.cpp` next to the readback);
+  - reusing the shot build's scratch vectors and grouping maps between shots (mmap/page-fault theory): the `buffers`
+    step measured 0.24–0.28 ms either way.
+- **Also**: `WorldShotBody`'s build stamps gained `ubos`, `cull`, `modelblocks`, `spriteblocks` so
+  `REG2_3D_VULKANFRAMEDBG=1` shows where the build's 0.4–0.7 ms a shot goes (`cull` 0.13, `modelblocks` 0.12,
+  `casterblocks` 0.28 on this machine).
+- **Docs**: README-3D (Vulkan-only paragraph above the frame-path caching section), VULKAN-3D (turn 531 note),
+  PLAN-3D bullet 531.
