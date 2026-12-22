@@ -1229,3 +1229,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 557: restored the work t521 and t539 reverted — GAMEPAD LAYOUT page + PAD PICTURE, MOTION BLUR option, one-switch
   WEATHER, swoop defocus + aim-point LOOK AHEAD, widescreen frontend page, GL-skip capture walk, EGL dma-buf
   hand-off, phone booth builder; tree rebuilt and committed (`tools/build3d.sh`, `ui_translations.py check` clean).
+- 558: weapon-reach reticle (frontend-fix P1.2) — `WeaponReach` table in `twin_stick.cpp`, on-foot selected weapon from
+  `GetCurrPlayerWeapon()`, a 35 % pulse while attack is held; measured pistol 40 px, rocket 61 px, flamethrower
+  25 px, firing 54 px; restored build checked in GL (144 fps, weather stages) and Vulkan (72 fps) hidden runs.

@@ -1082,6 +1082,38 @@ void LeadAim(Ped* pShooter)
     pShooter->mTargetFacingAngle = Ang16(static_cast<s16>(Angle(dx + lx, dy + ly)), 0);
 }
 
+// reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): P1.2 the weapon-reach reticle — how far the drawn weapon carries, in
+// blocks (the pistol 6; the rocket flies far, the shotgun, the flamethrower and the melee weapons are short), and the
+// size factor it maps to against the pistol's reach, clamped so every weapon still reads as the same reticle.
+const f32 kReachRef = 6.0f;
+const f32 kReachMin = 0.6f;
+const f32 kReachMax = 1.5f;
+// How far a held attack opens the reticle (at full pulse) and how quickly the pulse rises and falls, seconds.
+const f32 kPulseSize = 0.35f;
+const f32 kPulseRise = 0.05f;
+const f32 kPulseFall = 0.14f;
+f32 WeaponReach(s32 type)
+{
+    switch (type)
+    {
+        case weapon_type::smg:
+        case weapon_type::silence_smg:
+        case weapon_type::molotov:
+            return 5.0f;
+        case weapon_type::shotgun:
+            return 2.5f;
+        case weapon_type::flamethrower:
+            return 1.5f;
+        case weapon_type::rocket:
+            return 14.0f;
+        case weapon_type::shocker:
+        case weapon_type::electro_batton:
+            return 1.0f;
+        default:
+            return kReachRef;
+    }
+}
+
 void DrawReticle()
 {
 #if defined(GTA2_PORT_SDL)
@@ -1092,8 +1124,27 @@ void DrawReticle()
     {
         return;
     }
+    // reG2-3D (docs-3d/PLAN-GTA2-FRONTEND-FIX.md): P1.2 the reticle follows the selected weapon's reach on foot
+    // (not a car's roof gun, where the crosshair keeps its own size), and a held attack opens it a little.
+    Player* pPlayer = gGame_0x40 ? gGame_0x40->mLocalPlayer : NULL;
+    Ped* pPed = PlayerPed();
+    Weapon* pWeapon = pPlayer && pPed && !pPed->get_car() ? pPlayer->GetCurrPlayerWeapon() : NULL;
+    f32 reach = 1.0f;
+    if (pWeapon)
+    {
+        reach = WeaponReach(pWeapon->GetWeaponType()) / kReachRef;
+        reach = reach < kReachMin ? kReachMin : (reach > kReachMax ? kReachMax : reach);
+    }
+    static f32 sPulse;
+    static Uint64 sPulseTicks;
+    const Uint64 nowTicks = SDL_GetTicks();
+    f32 dt = sPulseTicks && nowTicks >= sPulseTicks ? static_cast<f32>(nowTicks - sPulseTicks) / 1000.0f : 0.0f;
+    sPulseTicks = nowTicks;
+    dt = dt > 0.1f ? 0.1f : dt;
+    const bool firing = pPlayer && pPlayer->mNowAttackPressed;
+    sPulse += ((firing ? 1.0f : 0.0f) - sPulse) * (1.0f - expf(-dt / (firing ? kPulseRise : kPulseFall)));
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
-    const f32 size = 18.0f * ToF(gViewCamera->mUiScale);
+    const f32 size = 18.0f * ToF(gViewCamera->mUiScale) * reach * (1.0f + kPulseSize * sPulse);
     f32 x, y;
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's aim, movement keys and reticle
     if (tpp)

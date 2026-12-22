@@ -94,7 +94,12 @@ Effort: **S** ≤ 1 turn, **M** 1–3 turns, **L** 3+ turns. "Lands in" = our fi
   per-type reach; pulse on `mNowAttackPressed` eased with a per-frame factor), `port/src/settings.cpp` only if the
   existing `kCrosshair` help text should mention it. No new setting needed.
 - **Effort:** S (half a turn). **Risk:** low (drawing only; keep the TPP centre reticle as is).
-- **Status (turn 443): not implemented** — `DrawReticle()` still draws the fixed `18 * uiScale` reticle.
+- **Status (turn 558): done** — `DrawReticle()` (`port/src/twin_stick.cpp`) sizes the reticle by the on-foot selected
+  weapon's reach (`WeaponReach(type)` in blocks: pistol/dual pistol/grenade 6, SMG/silent SMG/molotov 5, shotgun 2.5,
+  flamethrower 1.5, rocket 14, shocker/electro-baton 1.0; factor against the pistol clamped 0.6–1.5) and opens it by
+  35 % while attack is held (a pulse eased over 0.05 s up / 0.14 s down). Unarmed, PUNCH held and a car's roof gun
+  keep the base size (the TPP centre reticle stays as before); no new setting. Measured (hidden GL run, 2560×1440,
+  `REG2_3D_GIVEWEAPON=<type>`): pistol 40 px across, rocket 61 px, flamethrower 25 px, pistol while firing 54 px.
 
 #### P1.3 Loading screen with a real progress bar and a rotating picture
 - **Source:** `Main.cpp` `DrawLoadingBar` (1508), `drawLoadingBar` hook (2089–2125), `DrawBackground` random

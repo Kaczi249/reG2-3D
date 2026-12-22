@@ -4105,6 +4105,11 @@ Crosshair and controls:
   next to it appears a **smaller walking-direction marker** (2 cells in front of the character). Whether the mouse is in use is decided by
   **the frame number of the last mouse movement** (`port_MouseMovedFrame`), not the cursor position — the latter is often quantised by
   the game and then "stationary" blocked the crosshair. In top-down the character turns to the walking direction only when the mouse is still.
+- the reticle's **size follows the selected weapon's reach** on foot (turn 558, `twin_stick.cpp` `WeaponReach`: pistol /
+  dual pistol / grenade 6 blocks = the base 18 px × UI scale, SMG / silent SMG / molotov 5, shotgun 2.5, flamethrower
+  1.5, rocket 14, shocker / electro-baton 1.0 — mapped to 0.6–1.5× and clamped; unarmed, PUNCH held and a car's roof
+  gun keep 1×) and **opens by 35 % while attack is held** (a pulse eased 0.05 s up, 0.14 s down). Measured: pistol
+  40 px across, rocket 61 px, flamethrower 25 px, pistol firing 54 px at 2560×1440.
 
 The camera **does not enter walls or go under the floor and never hides the character** — it is a plain, simple "spring arm"
 (turn 163; the earlier boom rotation of ±2,8 rad and angle raising looked like camera madness and were removed).

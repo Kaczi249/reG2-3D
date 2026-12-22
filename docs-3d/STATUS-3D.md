@@ -19269,3 +19269,31 @@ from memory.
   0 problems; every line added by the turns t540–t556 that touched the same files (frame3d, models3d_draw, pass3d,
   gl_renderer, settings) checked present in the restored files (0 of 388 lines missing; the one mismatch was
   t540's `kFontStyle` in `kGraphicsSettings`, superseded by t542's move to DISPLAY).
+
+## Turn 558 — the weapon-reach reticle (frontend-fix P1.2), and the restored build checked in a running game
+
+The user: "zobacz co pozostało jeszcze otwarte i kontynnuj dalsze prace" — the open list was read; this turn closed the
+last frontend-fix leftover beside the PS1 skin (P1.2) and checked the build restored in turn 557 in a hidden game.
+
+- **What was wrong.** `DrawReticle` (`port/src/twin_stick.cpp`) drew the port's own ring at a fixed
+  `18.0f * ToF(gViewCamera->mUiScale)` — no relation to the weapon in hand and no feedback while firing; the
+  frontend-fix plugin's P1.2 draws a reticle sized by the weapon's reach that opens while attack is held.
+- **The fix** (`port/src/twin_stick.cpp`): `WeaponReach(type)` — a small table of reach in blocks (pistol, dual
+  pistol, grenade 6; SMG, silent SMG, molotov 5; shotgun 2.5; flamethrower 1.5; rocket 14; shocker, electro-baton
+  1.0; the default 6) — divided by the pistol's 6 blocks and clamped to 0.6..1.5. `DrawReticle` reads the on-foot
+  selected weapon from `Player::GetCurrPlayerWeapon()` (so unarmed, PUNCH held and a car's roof gun keep factor 1.0)
+  and eases a pulse `sPulse` towards `Player::mNowAttackPressed` (rise τ 0.05 s, fall τ 0.14 s, frame dt from
+  `SDL_GetTicks` capped at 0.1 s) that opens the reticle by 35 % (`kPulseSize`). Positions are unchanged: the TPP
+  centre, the top-down mouse or right stick, the walking-direction marker 0.55 × the same size. No new setting, no
+  new switch.
+- **Measured** (hidden Linux GL runs, 2560×1440, the bronze ring's extent around the screen centre, `REG2_3D_GIVEWEAPON`):
+  pistol idle **40 px** across (−20..19), rocket launcher idle **61 px** (−31..30, ×1.5), flamethrower idle **25 px**
+  (−12..12, ×0.6); pistol with attack held (`REG2_3D_FIRETEST 12800:13800`, the log's `[wpntest] f13050 weapon 0
+  attack 1` confirming the hold) **54 px** (−27..26, ×1.35 as designed) and back to 40 px after release; the build
+  `tools/build3d.sh --target gta2` clean.
+- **The turn-557 restore checked live**: OpenGL hidden run 144 fps, overcast start of the restored weather simulation
+  (screenshot clean); an 8× run (`GTA2_SPEED=8 REG2_3D_WEATHERDBG=1`) logged legal neighbours with the designed
+  timings — partly cloudy -> clear (blend 40 s, holds 260 s) -> partly cloudy (44/204) -> clear (42/226) -> fog
+  (61/131) -> partly cloudy (54); a Vulkan hidden run (`port_3d_renderer = 1`) reports `renderer=vulkan`, 72 fps,
+  logs the EGL dma-buf probe (`usable`, `eglCreateImageKHR` 0x300c, `the readback stays` — as turn 538 measured) and
+  its screenshot matches the GL picture. `python3 port/tools/ui_translations.py check`: 0 problems.
