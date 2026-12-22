@@ -2491,6 +2491,13 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
 - **drawing 2D under the 3D view (turn 229)**: in TPP `PortFrame3D::SkipsWorld2D()` skips tile drawing in `MapRenderer::Draw`
   (the image is painted over by `Compose` anyway); sprites still walk the grid, because models are built from them,
   and the bake (`Capturing()`) is never skipped. `REG2_3D_DRAW2D=1` restores 2D drawing (A/B);
+- **rain rings and a softer mirror (turn 574)**: while the weather keeps `uWet > 0` (the wet-street value from
+  turn 552), `SceneWater` adds a grid of raindrop rings — a stateless hash (`SceneWaterHash`) gives every 0.62-cell
+  slot its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal (so the sky
+  reflection, the mirror and the sun glint bend round it) plus a small bright lip in the colour; a dry surface
+  (`uWet` 0) skips the 3×3 loop entirely. The mirror blur is a five-tap premultiplied cross `0.0021/0.0032`
+  (screen-scaled) instead of two taps, covering the half-resolution reflection's texels so steep reflected walls no
+  longer show pixels; GL and Vulkan share the code (`core.glsl`, both `WorldFrame` uTime/uWet rows already there).
 - **frame timing (turn 229)**: `REG2_3D_PROF=1` → `[prof]` (3D passes from `frame3d.cpp`: period/present/far
   shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
   logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
@@ -4534,6 +4541,10 @@ addresses. `REG2_3D_FOLIAGEDBG=1` lists what the rule accepts in the loaded dist
   `uSpriteTint` in the sprite shader). Emitters: `fire_smoke.cpp` (smoke/flames/sparks/explosions from the game's existing emitters)
   and `frame3d.cpp` (replacing game particle sprites: water 111–123/132, explosions 20–36, 37–40, 56–72, 96, 147–163).
   `REG2_3D_NOFX=1` disables effect quads; `REG2_3D_TESTFX=1` draws 5 sample quads in front of the camera.
+  Since turn 574 the explosion fireball quads follow the game's own frames: 20..36, 56..72 and 147..163 walk a
+  0..1 time `t` (white-hot at the start, orange through the boil, deep red and thin at the end, the texture turning
+  with `t`), and the flash frames 37..40 open and thin over their four frames (frame 96 stays the single-frame
+  burst). `REG2_3D_TESTBLAST=<frame>:wreck` blows up the nearest car the game's way for a visual check.
 - **Cars**: `tools/models/blender/build_car.py` (`build_onebox`) — tapering of the van rear (10 % in the last tenth of the length),
   roof drop at the end, door seam/handles/belt strip/rear window; `models3d_draw.cpp` — sharper unsharp when
   upscaling sprites (0,60).

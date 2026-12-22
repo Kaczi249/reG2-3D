@@ -1300,3 +1300,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   0 doubles, 0 overhangs, carcheck 0 flagged, `test_build_car.py` passes. The livery-vs-3D heuristic from the Gemini
   note was probed and reverted (its flat-colour criterion also flags ordinary chrome ornaments on 61 cars); the
   split-screen V-butt rewrite and the 2d_livery/`roof_has_art` map stay open.
+- 574: water + particles — rain rings on the water while wet (`uWet` drives a stateless 3×3 grid of expanding,
+  fading drop rings in `SceneWater` that tilt the normal and add a bright lip), the planar mirror blur is a
+  five-tap premultiplied cross covering the half-res reflection texels; explosion fireball quads follow the game's
+  frame sequence (white-hot → orange → deep red/fading, turning with time) and the 37..40 flash opens/thins; checked
+  on GL and Vulkan (no validation errors).

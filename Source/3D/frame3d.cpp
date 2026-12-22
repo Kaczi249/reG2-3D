@@ -5898,15 +5898,49 @@ bool HideSprite(void* pSprite)
                 }
                 else
                 {
-                    const float s = (size > 0.10f ? size : 0.25f) * 2.2f;
-                    PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, 0.0f, col, true);
+                    // The explosion flash (frames 37..40, Particle_4C state 29): the star opens and thins over its
+                    // four frames instead of holding one size and one alpha (turn 574).
+                    const float t = (particleFrame >= 37 && particleFrame <= 40) ? (particleFrame - 37) / 3.0f : 0.0f;
+                    const float s = (size > 0.10f ? size : 0.25f) * (2.0f + 0.5f * t);
+                    col[3] = 0.95f - 0.45f * t;
+                    PortModels3DDraw::AddEffect(4, sx, sy, sz, s, s, t * 0.5f, col, true);
                 }
             }
             else
             {
+                // The explosion fireball walks a 17-frame sequence (20..36, 56..72, 147..163): white-hot at the
+                // start, orange and boiling through the middle, deep red and thin as it dies, turning with time
+                // (turn 574). Frame 96 is the single-frame burst and keeps its own size and alpha.
+                float t = -1.0f;
+                if (particleFrame >= 20 && particleFrame <= 36)
+                {
+                    t = (particleFrame - 20) / 16.0f;
+                }
+                else if (particleFrame >= 56 && particleFrame <= 72)
+                {
+                    t = (particleFrame - 56) / 16.0f;
+                }
+                else if (particleFrame >= 147 && particleFrame <= 163)
+                {
+                    t = (particleFrame - 147) / 16.0f;
+                }
                 const float s = particleFrame == 96 ? 0.28f : (size > 0.08f ? size : 0.30f) * 1.9f;
-                col[3] = particleFrame == 96 ? 0.60f : 0.85f;
-                PortModels3DDraw::AddEffect(1, sx, sy, sz, s, s, angle, col, true);
+                float fireAngle = angle;
+                if (t >= 0.0f)
+                {
+                    const float heat = 1.0f - t;
+                    col[0] = 1.0f;
+                    col[1] = 0.35f + 0.58f * heat * heat;
+                    col[2] = 0.06f + 0.66f * heat * heat * heat;
+                    const float in = t < 0.12f ? 0.60f + 3.3f * t : 1.0f;
+                    col[3] = (0.95f * heat + 0.10f) * in;
+                    fireAngle = angle + t * 1.9f;
+                }
+                else
+                {
+                    col[3] = 0.60f;
+                }
+                PortModels3DDraw::AddEffect(1, sx, sy, sz, s, s, fireAngle, col, true);
             }
             sInstances++;
             sSpritesHidden++;

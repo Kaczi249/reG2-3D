@@ -19844,3 +19844,41 @@ paint (`std/mean < 0.12` or strong chroma, `cd > 0.085`) flagged 61 of 83 cars �
 roof badges, lamp rims) have the same flat bright pixel stats as the Bulwark star or the Z-Type letter, so that rule
 was reverted and not committed. The split-screen V-butt detector, `L_even`/`L_odd` creases and `roof_has_art` remain
 open items.
+
+## Turn 574 — rain rings on the water, a softer water mirror, and explosion fireballs that follow the game's frames
+
+The user asked whether the graphics can still be pushed, naming the water shader and the particle effects. Both were
+taken on in one pass:
+
+- **Water (`Source/3D/shader/core.glsl`, `SceneWater`).**
+  - **Rain rings.** While the weather keeps the surfaces wet (`uWet`, the value turn 552 already feeds the world
+    shader from the weather's rain with its drying tail), the water gets a grid of expanding raindrop rings: a
+    stateless hash (`SceneWaterHash`) gives every 0.62-cell slot its own drop period (0.85–1.60 s) and lifetime
+    (45–65 % of it), the ring centre jitters inside the slot, and a ring opens, widens and fades over its life. Its
+    rim is a `sin`/`cos` crest pair under a Gaussian envelope, so it tilts `outNormal` (the Fresnel sky reflection,
+    the planar mirror lookup and the sun glint all bend round it) and adds a small bright lip
+    (`+vec3(0.055, 0.065, 0.070) * ringLight`) to the colour. A dry surface (`rain = smoothstep(0.05, 0.85, uWet)`
+    zero) skips the 3×3 loop entirely; nothing is stateful, no texture or vertex data is added. Both backends share
+    the code: the GL world program and the Vulkan `WorldFrame` already carry `uTime` and `uWet` (row 20 w).
+  - **Softer mirror.** The planar reflection blur went from two offset taps (and a radius smaller than one texel of
+    the half-resolution mirror target) to a five-tap premultiplied cross, `0.0021` horizontally / `0.0032` vertically
+    (the 1024-scaled UV form the code already used), weights 0.40 centre / 0.15 per arm — ~1.5 reflection texels, so
+    the pixels that showed on steep reflected walls are gone and the reflection smears slightly more vertically,
+    as a rippled surface does.
+- **Particle effects (`Source/3D/frame3d.cpp`, `HideSprite` → `AddEffect`).**
+  - The explosion fireball quads mapped from the game's particle sprites (frames 20..36, 56..72, 147..163) used one
+    constant orange tint and alpha for the whole sequence; now each sequence gives a 0..1 time `t` (frame / 16) that
+    drives the quad: white-hot at the start (`col` 1, 0.93, 0.72), orange through the boil, deep red and thin at the
+    end (`alpha` fades from 0.95 to 0.10, with a quick 0.12 s ramp-in on the first frames), and the texture turns by
+    `t·1.9` rad so the blob evolves instead of repeating. Frame 96 (the single-frame burst) keeps its old 0.28 size
+    and 0.60 alpha.
+  - The explosion flash quads (frames 37..40, `Particle_4C` state 29) now open and thin over their four frames:
+    size × (2.0 + 0.5·t), alpha 0.95 → 0.50, a slight turn.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean (GL embedded shaders and Vulkan SPIR-V both regenerated).
+  Hidden GL run in `bil` at the docks (`cam 56 8 2`, hour 12, 2560×1440): dry water shows the softer mirror with no
+  rings; after `env REG2_3D_WET 0.9` (10 s soak) the concentric rings are visible across the whole channel, with
+  their bright lips and bent reflections. The same view on the Vulkan backend (`REG2_3D_VULKAN=1`,
+  `renderer=vulkan` in `state`, 89 fps at spawn) shows the same rings with no validation errors in the log.
+  Explosions checked in a hidden GL run with `REG2_3D_TESTBLAST=0:wreck` at 50.5,107: the captured sequence shows
+  the bright yellow-white fireball, the orange boiling phase with debris and embers, and the deep red smoke-fading
+  tail at the end (contact-sheet of frames 33/35/37/39/41/43).

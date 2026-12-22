@@ -109,11 +109,21 @@ float SceneSpecularMap(vec3 art, float base)
   return base * (0.30 + 1.35 * smoothstep(0.30, 0.85, luma));
 }
 
+// A stateless 0..1 hash for the raindrop rings on the water surface (turn 574): two independent values per grid
+// cell, so the rings need no vertex data, no texture and no state.
+vec2 SceneWaterHash(vec2 p)
+{
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+
 // Water: the tile's own art stays, a slow two-way swell and three warped layers of the isotropic ripple map turn
 // the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes across the
 // whole surface), the specular map modulates the sun's glint per texel, and a Schlick Fresnel pulls the sky and
-// the planar mirror pass into it at grazing angles. Returns the lit colour of the surface (the caller still runs
-// it through the fog). `time` is the pass's clock in seconds; the waves and the map are in world cells, the same
+// the planar mirror pass into it at grazing angles. While it rains (uWet, turn 573) a grid of rings where the
+// drops land tilts the normal around each rim. Returns the lit colour of the surface (the caller still runs it
+// through the fog). `time` is the pass's clock in seconds; the waves and the map are in world cells, the same
 // scale in both views. `specTint` and `shininess` come out of the specular map so the caller's SceneSpecular lobe
 // is strong and tight on the glinting cells, soft and dim elsewhere.
 vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNormal, out float specTint,
@@ -138,6 +148,45 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   vec4 w3 = texture(uWaterSpecMap, uv3);
   vec2 micro = (w1.rg * 2.0 - 1.0) * 0.85 + (w2.rg * 2.0 - 1.0) * 0.65 + (w3.rg * 2.0 - 1.0) * 0.45;
   outNormal = normalize(n + vec3(-gs.x * 0.40, -gs.y * 0.40, 0.0) + vec3(micro.x * 0.46, micro.y * 0.46, 0.0));
+  // Rain rings (turn 574): the wetness the weather keeps (uWet, 0 on a dry street) raises a grid of expanding rings
+  // where the drops land — each slot has its own drop period and lifetime, the ring opens, widens and fades, and its
+  // rim tilts the normal so the sky reflection, the mirror and the sun glint bend round it. A dry surface skips the
+  // loop entirely.
+  float ringLight = 0.0;
+  float rain = smoothstep(0.05, 0.85, uWet);
+  if (rain > 0.001)
+  {
+    const float slot = 0.62; // cells per ring slot: a drop lands in every slot every second or so
+    vec2 rp = p / slot;
+    vec2 ri = floor(rp);
+    vec2 ringN = vec2(0.0);
+    for (int j = -1; j <= 1; j++)
+    {
+      for (int i = -1; i <= 1; i++)
+      {
+        vec2 id = ri + vec2(float(i), float(j));
+        vec2 h = SceneWaterHash(id);
+        float period = 0.85 + 0.75 * h.x;          // seconds from one drop in this slot to the next
+        float life = period * (0.45 + 0.20 * h.y); // the ring's own lifetime inside that period
+        float age = fract(time / period + h.y) * period;
+        if (age < life)
+        {
+          vec2 c = id + 0.25 + 0.50 * fract(h.yx * vec2(7.31, 3.17) + vec2(0.13, 0.57));
+          vec2 d = rp - c;
+          float r = length(d);
+          float u = age / life;
+          // One crest inside a trough (cos over the radius, fading with the envelope): two rings walking outward
+          // as the radius opens.
+          float q = (r - u * 0.36) / (0.05 + 0.06 * u);
+          float env = exp(-q * q * 0.75) * (1.0 - u) * (1.0 - u);
+          ringN += (r > 1e-4 ? d / r : vec2(0.0)) * (-sin(q * 3.1) * env);
+          ringLight += max(cos(q * 3.1), 0.0) * env;
+        }
+      }
+    }
+    outNormal = normalize(outNormal + vec3(ringN * (1.45 * rain), 0.0));
+    ringLight *= rain * 1.6;
+  }
   // Crest height from the same noise layers plus the slow swell: organic patches rather than stripe fronts.
   float hn = clamp((w1.a + w2.a * 0.8 + w3.a * 0.6) / 2.4 * 2.0 - 1.0 + hs / 0.16, -1.0, 1.0);
   // The specular map value: the map's own bright cells plus the tile's bright pixels (the game drew whitecaps
@@ -155,6 +204,7 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   colour += shallow * (0.03 + 0.05 * max(hn, 0.0));
   float whitecap = smoothstep(0.74, 0.99, hn * 0.5 + 0.5 + (w2.a - 0.55) * 0.30);
   colour = mix(colour, vec3(0.68, 0.76, 0.78), whitecap * 0.06);
+  colour += vec3(0.055, 0.065, 0.070) * clamp(ringLight, 0.0, 1.0); // the bright lip of a rain ring
   // Schlick Fresnel and a sky reflection that brightens towards the horizon and turns bluer towards the zenith,
   // using the reflected direction: even looking down, the wave normals bend the reflection between those two
   // colours, so the ripples show as moving sky patches on water that the sun glint does not reach.
@@ -179,15 +229,20 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
     vec2 warp = vec2(outNormal.x, outNormal.y) * (0.022 + 0.016 * fres);
     vec2 uvR = clamp(suv + warp, vec2(0.002), vec2(0.998));
     // A small blur along the screen axes: a rippled surface softens the mirror instead of giving a sharp
-    // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise.
-    vec2 blur = vec2(0.0014 / max(uScreenSize.x, 1.0) * 1024.0, 0.0020 / max(uScreenSize.y, 1.0) * 1024.0);
+    // pixel-perfect copy, and the refraction of the waves reads as moving blur instead of noise. Turn 574: the
+    // mirror target is half the frame's resolution, so a one-texel blur left its pixels showing on the steep
+    // edges of the reflected walls; a five-tap cross (a little wider across the screen than up it, the way a
+    // ripple smears a reflection) covers a reflection texel and a half.
+    vec2 blur = vec2(0.0021 / max(uScreenSize.x, 1.0) * 1024.0, 0.0032 / max(uScreenSize.y, 1.0) * 1024.0);
     vec4 s0 = texture(uReflectionTex, uvR);
     vec4 s1 = texture(uReflectionTex, clamp(uvR + vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
-    vec4 s2 = texture(uReflectionTex, clamp(uvR - vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
+    vec4 s2 = texture(uReflectionTex, clamp(uvR - vec2(blur.x, 0.0), vec2(0.002), vec2(0.998)));
+    vec4 s3 = texture(uReflectionTex, clamp(uvR + vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
+    vec4 s4 = texture(uReflectionTex, clamp(uvR - vec2(0.0, blur.y), vec2(0.002), vec2(0.998)));
     // Averaged premultiplied: the target's background is transparent black, so blurring straight rgb would draw
     // a dark fringe along every reflected edge.
-    vec3 premul = s0.rgb * s0.a * 0.50 + s1.rgb * s1.a * 0.25 + s2.rgb * s2.a * 0.25;
-    float cover = clamp(s0.a * 0.50 + s1.a * 0.25 + s2.a * 0.25, 0.0, 1.0);
+    vec3 premul = s0.rgb * s0.a * 0.40 + (s1.rgb * s1.a + s2.rgb * s2.a + s3.rgb * s3.a + s4.rgb * s4.a) * 0.15;
+    float cover = clamp(s0.a * 0.40 + (s1.a + s2.a + s3.a + s4.a) * 0.15, 0.0, 1.0);
     vec3 worldRefl = (cover > 1e-4 ? premul / cover : skyRefl) * vec3(0.92, 0.97, 1.03);
     reflection = mix(skyRefl, worldRefl, cover);
   }
