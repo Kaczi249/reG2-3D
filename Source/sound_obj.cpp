@@ -4790,6 +4790,13 @@ void sound_obj::ClearActivateSamples()
 {
     for (u8 i = 0; i < mnActiveSamples; i++)
     {
+#if defined(GTA2_PORT)
+        // Port: the channel stops too, else a loop the list no longer knows plays on.
+        if (mbSoundInitialized)
+        {
+            mB3dSound ? gSampManager.StopChannel3D(i) : gSampManager.StopChannel(i);
+        }
+#endif
         mActiveSamples[i].mEntityIndex = 0;
         mActiveSamples[i].mSampleIndex = 0;
         mActiveSamples[i].mSampIdx = 321;
