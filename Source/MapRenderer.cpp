@@ -3717,6 +3717,15 @@ void MapRenderer::Draw()
                 PortLights::Submit(min_x, min_y, max_x, max_y);
 #endif
             }
+#if defined(GTA2_PORT)
+            // Port: at NOON too, as fires light their smoke then (PortLights::SmokeLights). The view and the lights stayed
+            // those last drawn with LIGHTING on, and a light far from that view isn't taken.
+            if (zLayer == 0 && !gLighting)
+            {
+                pgbh_ResetLights();
+                pgbh_SetCamera(static_cast<f32>(min_x), static_cast<f32>(min_y), static_cast<f32>(max_x), static_cast<f32>(max_y));
+            }
+#endif
 
             // Reset the size of draw layer size
             ResetCount();
