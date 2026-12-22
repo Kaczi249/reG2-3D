@@ -3235,9 +3235,12 @@ lower surface (`tank_bottom_at`, from its stations/radii); cab-box measured lamp
 centre-line top at z (`body_top_at` via `wall_polyline(cab_used, ...)`), not the analytic `cab_top_at` smoothstep
 (turn 438). The section's `crown` drops the lid as x squared and fades the drop in over the wall above
 `y_mid`, so the section stays monotonic in y — `wall_polyline`, which every glass panel reads its rows and columns
-off, is only exact on a monotonic section (turn 404). The split screen's post (`add_windscreen_split`) sits *on* the
-glass: its chain is read off the cabin's wall at the greenhouse's stations and lifted along the screen's own normal
-by the glass offset + the tube radius; `carcheck` allows 45 mm in front of the glass band for it (turn 404). The
+off, is only exact on a monotonic section (turn 404). A split screen is **two glass panes either side of the
+painted pillar** (turn 533): `add_screen_glass_panel(split=<half width>)` builds the grid as two panes over
+`split..allow` and its mirror (the gap is the cabin's own painted wall, each pane with its own rounded corners);
+`split_pillar_half(glass, key, lo, hi, frac)` reads the half width from the sprite's measured post `w` (clamped
+6–16 mm; `REG2_BUILD_SKIP=split` gives 0, the old single sheet). There is no post geometry any more (the old
+`add_windscreen_split` tube is gone); `carcheck` measures the pair as a gap in the glass (`POST_GAP_MIN` 8 mm). The
 wheel opening in the loft is clipped to the arch circle's own 18-gon (`ARCH_HOLE_SIDES`, `arch_hole_ring`) and the
 liner drum is the same polygon concentric with the axle (`arch_liner(..., axle_y=)`), so the drum touches the hole's
 edge and does not cross the flank beside it; a detail on the flank takes its bottom from `loft_bottom_at` and its
@@ -3333,7 +3336,7 @@ ring to the unlifted loft surface and to the twist a twisted cell adds (`WHEEL_F
 `WHEEL_FLANK_MIN_PLAIN` — the narrowest of a cab-box's cab and cargo lofts); a three-box's roof fittings stand on
 `roof_peak = cabin_top + 0.022·max(0.02, cabin_top − belt)` (the roof stations' `crown = 1 + 0.022·sin(πt)`); a
 trailer's legs stop on the tank's own belly across the whole leg box and stand behind the measured front lamp's last
-row; a measured bonnet ornament ends at the split post's front face (`truncate_profile_at`, `windscreen_post_z`);
+row; a measured bonnet ornament ends at a split screen's pillar zone (`truncate_profile_at`, `windscreen_post_z`);
 `add_flank_plate`'s row refinement reads `flank(z, y)` in the right order; the beetle's flank comes from
 `loft_surface_half(dome_rings, dome_sections, z, y)`; a quad cut by a wheel arch keeps its clipped pieces on the
 bilinear quad, so `loft_wall_points(bilinear=True)` / `loft_surface_half(..., outer=True)` take the wider of the
@@ -3492,6 +3495,20 @@ instead of 2.4 mm inside it (its rear wall was in the pan's own end plane); and 
 when the cab's front cap stands in the same plane (`build_tractor`, `cap_rear=False`). What is left at the default
 tolerance is the one-box rear-door seam/belt detail boxes crossing on the rear wall — same flat trim material, so the
 overlap does not show.
+
+**Split screens: two panes, not a bar (turn 533).** A sprite that draws a split screen (`glass.windscreen_split`, 36
+cars; `glass.rear_window_split`, 4) used to be built as one sheet over the whole screen plus a slim tube
+(`add_windscreen_split`, PAINT) lying on the glass down the centre line. Now `add_screen_glass_panel(..., split=)`
+builds the panel as **two grids**: the right pane over `split..allow` (its columns are shares of the pane's own
+span, the wall's own vertices read between the pillar's edge and the glass's outer edge) and its mirror; every pane
+gets `add_glass_panel`'s rounded corners of its own. The gap between them is the cabin's painted wall, so the pillar
+is flush with the body paint instead of a tube standing on the glass. `split_pillar_half(glass, key, lo, hi, frac)`
+gives the pillar's half width from the sprite's measured post `w` (share of the body's width, clamped 6–16 mm;
+`REG2_BUILD_SKIP=split` returns 0 for the old single sheet). Callers: the beetle domain (`build_beetle`), the
+three-box `screen_panel` (windscreen + rear window) and the bubble canopy panels, `build_onebox`'s raked screen and
+the upright train screen (two `box(... GLASS)` panes), `build_cabbox` and `build_tractor`. `carcheck.py`'s `post`
+column now reads the split as a gap in the glass: no glass vertex within `POST_GAP_MIN` = 8 mm of the centre plane
+over the screen's middle height, glass on both sides (the fleet: split 0.010–0.315 m, single 0.000–0.004 m).
 
 ### Car models (`tools/cars/cars.py` + `tools/models/blender/build_car.py`)
 
@@ -4464,8 +4481,8 @@ matrix multiplied into the joint animation):
 ## Turn 266: car model audit and the rubber material
 
 - `tools/audit/carcheck.py` — fleet-wide consistency audit of `assets/models/cars/*.glb` against
-  `assets/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and split post measured on the mesh,
-  the tyres against the body's flank. Flags missing materials, a missing split post, a proud tyre; `--json`,
+  `assets/specs/cars/car_spec_*.json`: materials carried, the windscreen's bow and its split-screen gap measured on
+  the mesh, the tyres against the body's flank. Flags missing materials, a missing split screen, a proud tyre; `--json`,
   `--only`, `--all`.
   Since turn 295 the `plan` column is the model's footprint against the sprite's own 25 stations (half width at
   the station's z, sum(min)/sum(max)); `PLAN_IOU_MIN = 0.90` flags a car under it — the fleet sits at 0.909–0.990,

@@ -17,8 +17,9 @@ The numbers:
 
     bow   the windscreen's front edge set back at its outer columns, in cells, measured on the model's own glass
           mesh; `sprite` is what tools/cars/spritescan.py measured in the top-down art (px -> cells).
-    post  a paint strip through the middle of the windscreen (a split screen): measured as a gap in the glass at
-          the centre line; `sprite` is the art's own `windscreen_split`.
+    post  a split screen: a gap in the glass at the centre line — two panes either side of a painted pillar, so no
+          glass vertex lies within POST_GAP_MIN of x = 0 over the screen's middle height and glass stands on both
+          sides; `sprite` is the art's own `windscreen_split`. The pillar is no geometry of its own (turn 527).
     tyre  the tyre's outer face against the body's flank at the axle (positive = the tyre stands proud).
     plan  how closely the model's own footprint follows the sprite silhouette: the widest x of the mesh's
           cross-section at each of the sprite's 25 stations (spec `station_half_widths_px`, placed at the
@@ -53,6 +54,7 @@ TYRE_PROUD_MAX = 0.020     # a tyre may sit this far (cells) outside the flank t
 BOW_FLAT = 0.004           # below this the screen reads as flat (cells)
 PLAN_IOU_MIN = 0.90        # the model's half width against the sprite's own stations, per car (fleet: 0.909-0.990)
 DOOR_SPAN_TOL = 0.030      # a door panel's end against the doorway its opening frames measured (cells)
+POST_GAP_MIN = 0.008       # a split screen's gap at the centre line: no glass within this of x = 0 (metres)
 
 
 def read_glb(path):
@@ -168,11 +170,8 @@ def measure(model, spec):
     parts = {}
     for name, (pos, tris) in model.items():
         area = triangle_area(pos, tris)
-        corners = pos[tris]
         parts[name] = {"verts": len(pos), "tris": len(tris), "degenerate": int((area < 1e-10).sum()),
-                       "min": pos.min(0), "max": pos.max(0), "pos": pos,
-                       # Per triangle: its centre and its widest |x| — the split post's triangles are all narrow.
-                       "centres": corners.mean(axis=1), "xmax": np.abs(corners[:, :, 0]).max(axis=1)}
+                       "min": pos.min(0), "max": pos.max(0), "pos": pos}
 
     body = "car_paint" if "car_paint" in parts else next(iter(parts), None)
     bmin = min(p["min"][2] for p in parts.values())
@@ -205,31 +204,28 @@ def measure(model, spec):
         outer = band[(xs >= 0.42 * half) & (xs <= 0.58 * half)]
         if len(centre) and len(outer):
             out["bow"] = round(float(outer[:, 2].min() - centre[:, 2].min()), 4)
-        # A split screen: a narrow strip of paint (or chrome) on the centre line of the front screen, running down
-        # the screen's height. The old test only asked for paint above the glass at the centre — the roof's front
-        # edge satisfied it on every car, and a painted dome under a glass canopy did too. A post is a thin strip
-        # (every vertex of its triangles within 2.1 cm of the centre plane) whose triangles sit between the screen's
-        # bottom and top and cover a good share of its height.
+        # A split screen: the glass is two panes either side of a painted pillar, not one sheet with a bar on it
+        # (`add_screen_glass_panel` split, turn 527). Measured as a gap in the glass: in the middle of the screen's
+        # height no glass vertex lies within POST_GAP_MIN of the centre line, while glass stands on both sides — a
+        # single pane has its centre column on x = 0. (Before turn 527 the pillar was a slim tube on the glass and
+        # the test looked for its narrow paint triangles; the fleet now reads split 0.010-0.315 m against 0.000-0.004
+        # for a single pane.)
         lo, hi = float(band[:, 1].min()), float(band[:, 1].max())
-        ys = []
+        centre_gap = None
+        both_sides = False
         for n, p in parts.items():
-            if "door" in n or not ("paint" in n or "chrome" in n):
+            if "glass" not in n:
                 continue
-            c = p["centres"]
-            # The post stands on the pane now (turn 404: lifted along the screen's normal by the glass offset and its
-            # own radius instead of being centred in the glass), so its triangles sit up to a post thickness in
-            # front of the glass — the window has to allow for that, or the upright cab's post reads as missing.
-            sel = ((p["xmax"] <= 0.021) & (np.abs(c[:, 0]) < 0.022) & (c[:, 2] >= band[:, 2].min() - 0.045) &
-                   (c[:, 2] <= band[:, 2].max()) & (c[:, 1] > lo + 0.18 * (hi - lo)) &
-                   (c[:, 1] < hi - 0.18 * (hi - lo)))
-            if sel.any():
-                ys.append(c[sel][:, 1])
-        if ys:
-            y = np.concatenate(ys)
-            span = float(y.max() - y.min()) / max(1e-6, hi - lo)
-            out["post"] = bool(len(y) >= 4 and span >= 0.30)
-        else:
-            out["post"] = False
+            v = p["pos"]
+            vh = v[(v[:, 1] > lo + 0.18 * (hi - lo)) & (v[:, 1] < hi - 0.18 * (hi - lo)) &
+                   (v[:, 2] >= band[:, 2].min() - 0.045) & (v[:, 2] <= band[:, 2].max())]
+            if not len(vh):
+                continue
+            d = float(np.abs(vh[:, 0]).min())
+            centre_gap = d if centre_gap is None else min(centre_gap, d)
+            both_sides = both_sides or (bool((vh[:, 0] > 0.02).any()) and bool((vh[:, 0] < -0.02).any()))
+        out["post"] = bool(centre_gap is not None and centre_gap >= POST_GAP_MIN and both_sides)
+        out["post_gap"] = None if centre_gap is None else round(centre_gap, 4)
     bow = g.get("windscreen_bow") or {}
     if bow.get("px") is not None and g.get("windscreen_measured"):
         out["bow_sprite"] = round(float(bow["px"]) / native_rows * length, 4)

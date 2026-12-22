@@ -1137,3 +1137,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   GTA2 logo in the art stays whole; `port_DrawPictureVersioned` (slot 16) so the logo sprite re-uploads with the
   page's art; measured: rows start at logical 406, badge 347 px, click (1001, 570) enters START PLAY IN AREA, 4:3 and
   the welcome page unchanged.
+- **533** split screens (`windscreen_split` 36 cars, `rear_window_split` 4): `add_screen_glass_panel(split=…)` lays
+  two panes either side of the painted pillar gap instead of one sheet with a post tube (`add_windscreen_split`
+  removed, `split_pillar_half`); train upright screen = two boxes; `carcheck` measures the pair as a gap in the
+  glass (`POST_GAP_MIN` 8 mm, 36/36 split, 0/47 single); fleet 534 508 tris, all audits clean.

@@ -18552,3 +18552,39 @@ The user (after turn 516): "chce żeby samo tło było rozciągnięte, logo gry 
   (`port_aspect_ratio = 1`) gives the plain 640×480 page (1280×960 target, no cover, no shift). `tools/build3d.sh`
   builds clean.
 - **Docs**: README-3D (the widescreen section, the loading screen paragraph), PLAN-3D bullet 533.
+
+## Turn 533 — split screens are two glass panes with the painted pillar between them, not a bar laid over one sheet (the user)
+
+The user: "popraw też dzielone szyby na autach, zamiast dostawiać belkę po prostu podziel szyby na 2 części".
+
+- **What was wrong.** A split screen (`glass.windscreen_split`, 36 cars; `glass.rear_window_split`, 4) was built as
+  one glass panel over the whole screen plus a slim tube (`add_windscreen_split`, PAINT) standing on the glass down
+  the centre line — a bar glued on the screen (and a second thing to keep from cutting the glass: turns 404, 434,
+  461, 522 all fixed crossings between the tube and the pane).
+- **The fix — `add_screen_glass_panel(..., split=<half width>)`** (`tools/models/blender/build_car.py`): with `split > 0`
+  the panel grid is built as **two panes**, one either side of the gap |x| < `split` (the right pane's columns are
+  shares of its own span `split..allow`, the left one its mirror), and `add_glass_panel` gives each pane its own
+  rounded corners. The gap is the cabin's own painted wall (the roof/windscreen surface under the glass), so it reads
+  as the pillar — flush with the paint instead of a tube on the glass. The seven post call sites (`build_beetle`,
+  `build_threebox` windscreen + rear, the bubble canopy panels, `build_onebox` raked screen and the upright train
+  screen, `build_cabbox`, `build_tractor`) now pass `split=` and the post tubes are gone; the upright train screen
+  (Train Cab) is two `box(... GLASS)` boxes instead of one plus a tube. New helper `split_pillar_half(glass, key,
+  lo, hi, frac)` returns the pillar's half width from the sprite's measured post (`glass.windscreen_post.w` /
+  `rear_post.w`, the post's share of the body width, clamped 6–16 mm; `REG2_BUILD_SKIP=split` returns 0 — the old
+  unsplit screen); `add_windscreen_split` and the `skipped("split")` post are removed. `BODY.windscreen_post_z` (the
+  barrier a measured hood ornament is truncated at) keeps the same value `windscreen_base − (2·split + 0.0022 +
+  0.0016)`, so ornament geometry is unchanged.
+- **`carcheck.py`**: the `post` column used to find narrow paint triangles on the centre line (the tube). A split
+  screen is now measured as a **gap in the glass**: over the screen's middle height (18 %..82 %) no glass vertex
+  lies within `POST_GAP_MIN = 0.008` m of the centre plane and glass stands on both sides (`post_gap` is the
+  measured distance in the JSON). Fleet: the 36 split cars read 0.010–0.315 m, the 47 single screens 0.000–0.004 m
+  (the Schmidt's canopy glass geometry) — 36/36 and 0/47, `carcheck.py` 83 cars 0 flagged. The per-triangle
+  `centres` / `xmax` arrays the old test needed are dropped from `measure`.
+- **State (all 83 models rebuilt, 36 changed — the split-screen cars):** fleet 534 508 tris (was 542 060; the post
+  tubes are gone), `audit_car_models.py` overhangs 0/83, `--intersect` 0 pairs, `--overlaps` 219 (unchanged,
+  flat-colour trim), `--doubles` 0, `--doors` clean, `--symmetry` 1107/483 498 (0.23 %), `--slivers` 21 230 (was
+  21 267), `carcheck.py` 83/0, `test_build_car.py` ok on 000/008/007/046/060/064. Views checked with
+  `tools/models/modelsheet.py` (Romero front/top: the painted pillar between the two panes; Box Truck, Train Cab,
+  Stinger, Bug, Truck Cab SX sheets clean; plan IoU 0.94–0.97 on the sampled cars).
+- **Docs**: README-3D (geometry-audit section: the split-screen paragraph; the old `add_windscreen_split` notes
+  updated), PLAN-3D bullet 533.

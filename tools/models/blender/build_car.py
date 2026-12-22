@@ -671,10 +671,11 @@ class BodyState(object):
         # the three-box builder): a measured boot ornament that starts under that pane is the bright reflection band
         # the art draws on the glass, not a boot ornament (the Meteor, turn 441).
         self.deck_glass_edge = None
-        # The forward-most z of a split-screen post's foot when the three-box body builds one (None without a post):
-        # the post's tube is lifted off an upright screen along its normal, so it stands a centimetre and a half
-        # ahead of the cowl and a measured hood ornament whose rear rows run under it touched the post
-        # (car_chrome/car_paint on the GT-A1, turn 461). The ornament is truncated clear of it.
+        # The forward edge of a split screen's pillar zone when the three-box body builds one (None without a split
+        # screen): the gap between the two panes starts a few centimetres ahead of the screen's foot (it was the
+        # foot of the post tube, which stood a centimetre and a half ahead of the cowl, and a measured hood ornament
+        # whose rear rows ran under it touched it — car_chrome/car_paint on the GT-A1, turn 461). The ornament is
+        # truncated clear of it (turn 527: the pillar is the gap in the glass now, the barrier stays the same).
         self.windscreen_post_z = None
         # Top of the side glass and the half width the cabin's flank stands at (None: the glass sits on the body's
         # own flank, as it does on a van or a truck cab). The door panels read both for their windows.
@@ -1538,7 +1539,7 @@ def loft_sheet_warp(stations, section_of, warp, x, z):
 
 
 def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, warp=None, follow=False, wide=False,
-                           plan_art=False, wall_columns=False):
+                           plan_art=False, wall_columns=False, split=0.0):
     """A windscreen or a rear screen: its plan outline (`allow_at(z)` is the half width the glass reaches at z) laid on
     the body's own raked top. The columns are the wall's own vertices across the lid, so no column misses a corner.
     `wide` reads the pane's edge as the section's widest point (an arch: the bubble canopy) instead of the lid edge
@@ -1547,7 +1548,12 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
     `warp(x, z)` sets a row back along z (the windscreen's bowed front edge). `follow` re-reads the body at the
     moved z for the vertex's height: a body whose loft was warped with the same function (build_threebox) arrives
     there with the screen, but a screen laid on an unwarped body would otherwise keep the height of the z it left
-    and sink a centimetre under the raked paint near its corners."""
+    and sink a centimetre under the raked paint near its corners.
+
+    `split` (half width, metres, default 0) is a split screen: the sprite draws two panes with a pillar between
+    them (`glass.windscreen_split` / `glass.rear_window_split`). The grid is built as two panes either side of
+    the gap |x| < `split`, each with its own rounded corners, so the cabin wall stays painted in the gap and reads
+    as the pillar — no bar laid over the glass (turn 527)."""
     span = max(1e-4, z1 - z0)
     # The rows stand on the loft's own stations inside the screen as well as on the fixed shares: the body's rake
     # bends at every station, and a row that straddles a bend is a chord under the body's own surface. The shares
@@ -1561,6 +1567,11 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
 
     def edge_of(pts):
         return max(q[0] for q in pts) if wide else pts[-2][0]
+
+    def split_inner(allow):
+        # Where the corner rounding has narrowed the pane below the pillar's own half width (the pane's very ends)
+        # the gap would swallow it whole: the pane keeps a fifth of what is there.
+        return min(split, allow * 0.8)
 
     # The columns are the lid's own vertices, gathered over every row of the panel: a van's nose has its lid vertex
     # only out at the edge on one station and none near the middle on the next, so a panel that took its columns
@@ -1577,41 +1588,66 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         # it as a chord dipped under the dome (183 -> 0 crossings there).
         shares = thin_shares([0.0, 0.2, 0.4, 0.6, 0.8, 1.0], 0.004)
     else:
-        col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else {0.34, 0.67, 1.0}
+        col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else ({0.0, 0.34, 0.67, 1.0} if split > 0.0
+                                                                     else {0.34, 0.67, 1.0})
         for z in zs:
             pts = wall_polyline(stations, section_of, z)
             # The pane can be no wider than the lid it lies on: a body whose nose or tail tapers (a van's, a bus's)
             # is narrower there than the planned width says.
             allow = max(1e-4, min(allow_at(z), edge_of(pts)))
-            col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
+            if split > 0.0:
+                # A split screen's shares are fractions of the pane's own span, split..allow: the wall's vertices
+                # are read between the pillar's edge and the glass's outer edge.
+                inner = split_inner(allow)
+                col_shares.update((x - inner) / max(1e-4, allow - inner)
+                                  for x, _y in pts if inner + 1e-4 < x < allow - 1e-4)
+            else:
+                col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
         shares = thin_shares(sorted(min(1.0, f) for f in col_shares), 0.004)
-    grid = []
-    for z in zs:
-        pts = wall_polyline(stations, section_of, z)
-        allow = max(1e-4, min(allow_at(z), edge_of(pts)))
-        # The centre line is added below on its own: a 0.0 share (the wide canopy's own share list carries one)
-        # would put it in twice and the cells either side of it would be the same quad twice over (turn 521).
-        vals = [f * allow for f in shares if f > 1e-9]
-        row = []
-        for x in [-v for v in reversed(vals)] + [0.0] + vals:
-            zz = z + loft_sheet_warp(stations, section_of, warp, x, z)
-            here = wall_polyline(stations, section_of, zz) if follow and zz != z else pts
-            y = wall_y_at(here, x)
-            # A screen can be no wider at a row's own height than the cabin is there. The planned half width is the
-            # *body's*, and the cabin tumbles in above the belt, so the top corners of a screen reached past the roof
-            # rails and stood out of the roof as thin glass blades — the "sticking-out beams" on the Aniston and
-            # every other saloon (turn 253). The point is pulled back onto the cabin's own flank at that height.
-            xmax = max(1e-4, wall_x_at(here, y))
-            if abs(x) > xmax:
-                x = math.copysign(xmax, x)
+
+    def pane_grid(side):
+        """One pane's rows: `side` 0 the whole screen, +1 its right half (split..allow), -1 the left half."""
+        grid = []
+        for z in zs:
+            pts = wall_polyline(stations, section_of, z)
+            allow = max(1e-4, min(allow_at(z), edge_of(pts)))
+            if side != 0:
+                inner = split_inner(allow)
+                vals = [inner + f * (allow - inner) for f in shares]
+                xs = vals if side > 0 else [-v for v in reversed(vals)]
+            else:
+                # The centre line is added below on its own: a 0.0 share (the wide canopy's own share list
+                # carries one) would put it in twice and the cells either side of it would be the same quad twice
+                # over (turn 521).
+                vals = [f * allow for f in shares if f > 1e-9]
+                xs = [-v for v in reversed(vals)] + [0.0] + vals
+            row = []
+            for x in xs:
+                zz = z + loft_sheet_warp(stations, section_of, warp, x, z)
+                here = wall_polyline(stations, section_of, zz) if follow and zz != z else pts
                 y = wall_y_at(here, x)
-            # The pane's outer column sits on the lid's top corner; laid 2.2 mm off the lid along its own normal
-            # that edge lifts over the top of the shoulder's chamfer, and the chamfer cut it by half a millimetre
-            # (the van's windscreen corner, car_glass_door/car_paint, turn 444). Keep it under the wall's own
-            # width a touch above.
-            row.append((x, y, zz))
-        grid.append(row)
-    add_glass_panel(grid, material, (0.0, 1.0, 0.0), plan_art=plan_art)
+                # A screen can be no wider at a row's own height than the cabin is there. The planned half width
+                # is the *body's*, and the cabin tumbles in above the belt, so the top corners of a screen reached
+                # past the roof rails and stood out of the roof as thin glass blades — the "sticking-out beams" on
+                # the Aniston and every other saloon (turn 253). The point is pulled back onto the cabin's own
+                # flank at that height.
+                xmax = max(1e-4, wall_x_at(here, y))
+                if abs(x) > xmax:
+                    x = math.copysign(xmax, x)
+                    y = wall_y_at(here, x)
+                # The pane's outer column sits on the lid's top corner; laid 2.2 mm off the lid along its own
+                # normal that edge lifts over the top of the shoulder's chamfer, and the chamfer cut it by half a
+                # millimetre (the van's windscreen corner, car_glass_door/car_paint, turn 444). Keep it under the
+                # wall's own width a touch above.
+                row.append((x, y, zz))
+            grid.append(row)
+        return grid
+
+    if split > 0.0:
+        add_glass_panel(pane_grid(1.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
+        add_glass_panel(pane_grid(-1.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
+    else:
+        add_glass_panel(pane_grid(0.0), material, (0.0, 1.0, 0.0), plan_art=plan_art)
 
 
 # How far the glass panes of the domed canopies (the Schmidt's teardrop, the Stinger's bubble) stand off the dome.
@@ -3382,8 +3418,9 @@ def add_measured_details(roof_height):
         if len(profile) < 2:
             continue
         if panel == "hood" and rec.get("kind") == "ornament" and BODY.windscreen_post_z is not None:
-            # The split-screen post's foot (windscreen_post_z is its forward-most edge): a hood ornament whose rear
-            # rows run under it touched the post (car_chrome/car_paint on the GT-A1, turn 461). Truncated clear.
+            # The split screen (windscreen_post_z is the forward edge of its pillar zone): a hood ornament whose
+            # rear rows run under it reached onto the screen (car_chrome/car_paint on the GT-A1, turn 461).
+            # Truncated clear.
             rows = [float(q[0]) for q in profile if len(q) >= 3]
             zf = (BODY.windscreen_post_z - 0.003 + length * 0.5) / max(1e-9, length)
             if rows and min(rows) < zf - 1e-6 and max(rows) > zf + 1e-6:
@@ -3588,25 +3625,17 @@ def rest_on_surface(points, radius, clear=0.0022, normal_hint=None):
     return axis
 
 
-def add_windscreen_split(points, radius, material=PAINT, normal_hint=None, clear=0.0022):
-    """The post down the middle of a split windscreen (two panes with a pillar between, as many sprites draw it): a
-    chain of slim tubes through model-space points lying on the body's surface, from the cowl to the roof line.
-    Points, not a straight stick: the screen rakes over as a curve and a straight bar would cut through it at both
-    ends. The chain has to be sampled at the body's own stations too, or a straight tube across a bend sits under the
-    glass in the middle of the span.
-
-    The tube rests on the glass: the callers hand in points on the body, and each is lifted along the screen's own
-    normal (perpendicular to the chain in the vertical plane through it) by the pane's offset (`clear`), the tube's
-    radius and a hair. Lifting straight up only clears the pane by the cosine of the rake, so on a steep screen the
-    tube went through the glass (`glass/paint` crossings, turn 404). An upright screen has no such normal — pass
-    `normal_hint` (the pane's outward normal) for it."""
+def split_pillar_half(glass, key="windscreen_post", lo=0.006, hi=0.016, frac=0.012):
+    """Half width (metres) of the painted pillar a split screen shows between its two panes: from the sprite's
+    measured post (`glass.windscreen_post` / `glass.rear_post`, `w` is the post's share of the body's width),
+    clamped to a slim bar's range. The pillar is no geometry of its own any more: the glass panes are laid either
+    side of this gap (`add_screen_glass_panel(split=…)`) and the cabin wall stays painted in between, which reads
+    as the post — a slim tube standing on the glass was a bar glued over the screen (turn 527)."""
     if skipped("split"):
-        return
-    axis = rest_on_surface(points, radius, clear, normal_hint)
-    # One tube through the chain: each straight tube turned its own ring basis from its own segment direction, so
-    # the rings round a joint were rotated a few degrees apart and the two surfaces overlapped there (3 mm2 faces
-    # 0.2 mm apart on the split-screen cars, turn 522).
-    poly_tube(axis, radius, material, sides=8, cap=False)
+        return 0.0
+    post = (glass or {}).get(key) or {}
+    post_w = float(post.get("w") or 0.0)
+    return clamp(post_w * width * 0.5 if post_w > 0.0 else length * frac, lo, hi)
 
 
 # ---- shared body details: placed on the body's own surface, sized from its own numbers --------------------
@@ -4463,9 +4492,12 @@ def build_beetle():
 
     ws1 = lerp(z_ws0, z_wf, 0.78)
     rw0 = lerp(z_rw1, z_rb, 0.80)
+    # A split windscreen (the Bug's, the Big Bug's) is two panes either side of the painted pillar, not one sheet
+    # with a bar on it (turn 527).
+    ws_split = split_pillar_half(glass) if glass.get("windscreen_split") else 0.0
     add_screen_glass_panel(dome_rings, beetle_section_of, z_ws0, ws1,
                            lambda z: beetle_allow(z, z_ws0, ws1, b_ws_half, b_ws_cf, b_ws_cr, b_ws_hf, b_ws_hr),
-                           GLASS)
+                           GLASS, split=ws_split)
     add_screen_glass_panel(dome_rings, beetle_section_of, rw0, z_rw1,
                            lambda z: beetle_allow(z, rw0, z_rw1, b_rw_half, b_rw_cf, b_rw_cr, b_rw_hf, b_rw_hr),
                            GLASS)
@@ -4484,25 +4516,6 @@ def build_beetle():
         add_side_glass_panel(dome_rings, beetle_section_of, z0, z1, b_win_low, b_win_hi, margin, radius,
                              span["side"], DOOR_GLASS_FIRST + span["index"])
 
-    if glass.get("windscreen_split"):
-        post = glass.get("windscreen_post") or {}
-        # The divider post of a split screen stands on the centre line: the measured x is a couple of
-        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-        # a part that is symmetric by definition, turn 424).
-        post_x = 0.0
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        # The post follows the dome's own screen surface at the pane's row shares and the dome's stations: four
-        # points on the analytic `top_at` chorded under the mesh's chords and the post cut the glass panel near
-        # the cowl (the Bug's car_glass/car_paint, turn 444).
-        ws_span = max(1e-4, ws1 - z_ws0)
-        p_shares = sorted(set([0.05, 0.36, 0.68, 0.95] + [
-            (r[0] - z_ws0) / ws_span for r in (dome_rings or ()) if z_ws0 + 1e-4 < r[0] < ws1 - 1e-4]))
-        pts = []
-        for sh in p_shares:
-            z = z_ws0 + ws_span * sh
-            pts.append((post_x, wall_y_at(wall_polyline(dome_rings, beetle_section_of, z), abs(post_x)), z))
-        add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     BODY.window_top = belt + (car_height - belt) * 0.55
     BODY.cabin_half = half_at(0.0) * 0.82
 
@@ -5158,6 +5171,13 @@ def build_threebox():
     # screens, crowned roof and flat deck behind the rear screen read as a slab with rounded ends on this car.
     teardrop = shape == "hypercar"
     bubble = shape == "bubble"
+    # The split screens (the sprites that draw two panes with a pillar between them): the panes are laid either
+    # side of the gap, no bar on the glass (turn 527). The teardrop cockpit has no split; the bubble keeps its
+    # windscreen's only.
+    ws_split = split_pillar_half(glass, "windscreen_post", 0.006, 0.016, 0.015) \
+        if glass.get("windscreen_split") and not teardrop else 0.0
+    rw_split = split_pillar_half(glass, "rear_post", 0.004, 0.016, 0.015) \
+        if glass.get("rear_window_split") and not (teardrop or bubble) else 0.0
     # No open-top cars: the six sprites whose cabin reads as one glass canopy (5 Beamer, 13 Minx, 40 Maurice,
     # 44 Arachnid, 57 T-Rex, 39 Morton) all draw the same glass-coloured glasshouse with a highlight — none draws
     # seats or a cockpit — so they are closed cars whose cabin the artist painted in the glass colour. Turn 415's
@@ -5419,7 +5439,7 @@ def build_threebox():
             return cabin_section_at(station)
 
         def screen_panel(z0, z1, half_frac, corner_f, corner_r, material, half_front=0.0, half_rear=0.0,
-                         band_z=None, taper_fn=None):
+                         band_z=None, taper_fn=None, split=0.0):
             span = max(1e-4, z1 - z0)
             b0, b1 = band_z if band_z else (z0, z1)
 
@@ -5446,7 +5466,8 @@ def build_threebox():
                                                          z1 - z, span))
                 return max(1e-4, allow)
 
-            add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp)
+            add_screen_glass_panel(greenhouse, section_of, z0, z1, allow_at, material, windscreen_warp,
+                                   split=split)
 
         def side_panel(z0, z1, side, material):
             margin, radius = pane_frame(z0, z1)
@@ -5454,15 +5475,15 @@ def build_threebox():
                                  material)
 
         screen_panel(windscreen_base, ws_glass_end, ws_half_frac, ws_corner_f, ws_corner_r, GLASS,
-                     ws_half_f, ws_half_r, ws_band_z)
+                     ws_half_f, ws_half_r, ws_band_z, split=ws_split)
         if rear_wedge:
             # The sprite's panes run on to the apex as thin tips (the classifier still sees them past the band), so
             # the pane is laid to the apex with the band's own taper and the line of the tips after it.
             screen_panel(rw_glass_start, rear_wedge_z, rw_half_frac, rw_corner_f, 0.0, GLASS,
-                         taper_fn=rw_taper_frac)
+                         taper_fn=rw_taper_frac, split=rw_split)
         else:
             screen_panel(rw_glass_start, rear_window_base, rw_half_frac, rw_corner_f, rw_corner_r, GLASS,
-                         rw_half_f, rw_half_r, rw_band_z)
+                         rw_half_f, rw_half_r, rw_band_z, split=rw_split)
 
         # Side glass hangs only on the doors: a pane on a stretch of flank no door covers (a "quarter window"
         # between the doors or behind the last one) is invented — the top-down art draws no side glass at all —
@@ -5704,12 +5725,13 @@ def build_threebox():
         add_screen_glass_panel(greenhouse, bubble_section_of, windscreen_base, ws_glass_end,
                                lambda z: bubble_screen_allow(z, windscreen_base, ws_glass_end, ws_half_frac,
                                                              ws_corner_f, ws_corner_r, ws_half_f, ws_half_r, ws_band_z),
-                               GLASS, windscreen_warp, wide=True, plan_art=True, wall_columns=True)
+                               GLASS, windscreen_warp, wide=True, plan_art=True, wall_columns=True,
+                               split=ws_split)
         add_screen_glass_panel(greenhouse, bubble_section_of, rw_glass_start, rear_window_base,
                                lambda z: bubble_screen_allow(z, rw_glass_start, rear_window_base, rw_half_frac,
                                                              rw_corner_f, rw_corner_r, rw_half_f, rw_half_r,
                                                              rw_band_z),
-                               GLASS, wide=True, plan_art=True, wall_columns=True)
+                               GLASS, wide=True, plan_art=True, wall_columns=True, split=rw_split)
         bub_rear_edge = rear_window_base if fastback else roof_back
         # The bubble's side glass starts at the cabin's cowl too (see door_window_bounds): its dome's side runs
         # from the windscreen's base, so a door under the rake keeps its glass.
@@ -5769,60 +5791,12 @@ def build_threebox():
 
         BODY.deck_surface = deck_y
 
-    # The split windscreen: a slim post down the middle of the glass (glass.windscreen_split, the sprites that paint
-    # one), lying on the screen's own rake from the cowl to where the glass stops.
+    # A split windscreen (glass.windscreen_split) has no post of its own: the two panes above are laid either side
+    # of the pillar gap (`ws_split`) and the cabin wall stays painted between them (turn 527). The gap is still the
+    # barrier a measured hood ornament must stop short of: its rear rows would run onto the screen (the GT-A1's
+    # ornament against the split-screen post, turn 461).
     if glass.get("windscreen_split") and not teardrop:
-        # The post's own width and offset come from the sprite (glass.windscreen_post): the width is the share of the
-        # body the sprite paints the post with, the offset shifts it off the centre line on a car whose pillar is not
-        # centred.
-        post = glass.get("windscreen_post") or {}
-        # The divider post of a split screen stands on the centre line: the measured x is a couple of
-        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-        # a part that is symmetric by definition, turn 424).
-        post_x = 0.0
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.006, 0.016)
-        if bubble:
-            # The Stinger's bubble canopy lays its windscreen on the dome from the cowl to where the glass stops:
-            # the post follows that arc, read off the dome the loft built (the wall polyline at the post's own x),
-            # not a cabin rake.
-            post_wall_y = lambda z, x: wall_y_at(wall_polyline(greenhouse, bubble_section_of, z), x)
-            t_lo, t_hi = windscreen_base, ws_glass_end
-        else:
-            post_wall_y = cabin_wall_y
-            t_lo, t_hi = windscreen_base, roof_front
-        # Rows at the cabin's own stations and the fixed shares: the glass rows sit on the same stations, so the post
-        # bends with the screen and its chords stay above the glass.
-        span = max(1e-4, t_hi - t_lo)
-        shares = sorted(set([0.03, 0.11, 0.20, 0.28, 0.37, 0.45, 0.52, 0.60, 0.68, 0.76, 0.81, 0.86]
-                            + [(st[0] - t_lo) / span for st in greenhouse
-                               if 0.03 < (st[0] - t_lo) / span < 0.86]))
-        split_r = max(0.006, min(post_r, 0.018))
-        add_windscreen_split([(post_x, post_wall_y(lerp(t_lo, t_hi, u), abs(post_x)),
-                              lerp(t_lo, t_hi, u)) for u in shares], split_r)
-        BODY.windscreen_post_z = windscreen_base - (2.0 * split_r + 0.0022 + 0.0016)
-    # The split rear window: the same slim post down the middle of the back glass (glass.rear_window_split — the
-    # Romero's two-pane V, the Benson's, the A-Type's, the Trance-Am's), lying on the rear screen's own rake from
-    # where the glass starts behind the roof to the boot line. The sprite's pillar is the hole between the two
-    # painted panes (spritescan.SpriteParts._rear_split); the windscreen's brighter-centre reading does not apply.
-    if glass.get("rear_window_split") and not (teardrop or bubble):
-        post = glass.get("rear_post") or {}
-        # The divider post of a split screen stands on the centre line: the measured x is a couple of
-        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-        # a part that is symmetric by definition, turn 424).
-        post_x = 0.0
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.015, 0.004, 0.016)
-        rw_t0 = clamp((rw_glass_start - roof_back) / max(1e-4, rear_window_base - roof_back), 0.0, 0.9)
-        rw_span = max(1e-4, rear_window_base - roof_back)
-        pts = []
-        for u in sorted(set([0.03, 0.12, 0.22, 0.32, 0.42, 0.52, 0.62, 0.72, 0.82, 0.92]
-                            + [(st[0] - roof_back) / rw_span for st in greenhouse
-                               if rw_t0 < (st[0] - roof_back) / rw_span < 0.95])):
-            t = lerp(rw_t0, 1.0, u)
-            z = lerp(roof_back, rear_window_base, t)
-            pts.append((post_x, cabin_wall_y(z, abs(post_x)), z))
-        add_windscreen_split(pts, max(0.004, min(post_r, 0.018)))
+        BODY.windscreen_post_z = windscreen_base - (2.0 * ws_split + 0.0022 + 0.0016)
 
     if style == "jeep":
         # The Armed Land Roamer's machine gun on a roof ring (object 248 in the game): the ring (car_paint_turret) is
@@ -6592,39 +6566,23 @@ def build_onebox(bus_style=True):
                     add_side_glass_panel(box_used or stations, box_section_of, a, b, band_lo, band_hi, margin,
                                          radius, side, DOOR_GLASS_FIRST + owner["index"] if owner is not None else GLASS)
         if cab_rake > 0.0:
+            # A split windscreen (the Bus's, the Karma Bus's, the SWAT van's) is two panes with the painted pillar
+            # between them, not one sheet with a bar on it (turn 527).
+            ws_split = split_pillar_half(spec.get("glass")) \
+                if (spec.get("glass") or {}).get("windscreen_split") else 0.0
             add_screen_glass_panel(box_used or stations, box_section_of, -length * 0.5 + ws_t0 * length,
                                    -length * 0.5 + ws_t1 * length,
                                    lambda z: screen_allow(z, ws_t0, ws_t1, ws_half_frac, ws_corner_f, ws_corner_r,
                                                           ws_half_f, ws_half_r),
                                    GLASS,
                                    screen_bow_warp(-length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length),
-                                   follow=True)
+                                   follow=True, split=ws_split)
         if tail_rake > 0.0:
             add_screen_glass_panel(box_used or stations, box_section_of, -length * 0.5 + rw_t0 * length,
                                    -length * 0.5 + rw_t1 * length,
                                    lambda z: screen_allow(z, rw_t0, rw_t1, rw_half_frac, rw_corner_f, rw_corner_r,
                                                           rw_half_f, rw_half_r),
                                    GLASS)
-    # The split windscreen: a slim post down the middle of the screen, on the raked top from the cowl to where the
-    # glass stops (86 % of the rake, the same share body_material paints glass on).
-    if window_mode != "none" and cab_rake > 0.0 and (spec.get("glass") or {}).get("windscreen_split"):
-        post = (spec.get("glass") or {}).get("windscreen_post") or {}
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        # The post follows the loft's own screen surface at the loft's stations (the analytic `body_top`'s
-        # smoothstep runs up to a few millimetres under the mesh's chords, and four points across the rake chorded
-        # under it as well): the post cut through the glass panel near the cowl (car_paint/car_glass on the vans,
-        # turn 434).
-        z_a, z_b = -length * 0.5 + ws_t0 * length, -length * 0.5 + ws_t1 * length
-        screen_rings = box_used or stations
-        p_shares = sorted(set([0.02, 0.08, 0.16, 0.26, 0.38, 0.5, 0.62, 0.74, 0.84, 0.92, 0.97]
-                              + [(r[0] - z_a) / max(1e-4, z_b - z_a) for r in screen_rings
-                                 if z_a + 1e-4 < r[0] < z_b - 1e-4]))
-        pts = []
-        for p_sh in p_shares:
-            z = lerp(z_a, z_b, p_sh)
-            pts.append((0.0, wall_y_at(wall_polyline(screen_rings, box_section_of, z), 0.0), z))
-        add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
     if have_rear_doors:
         z_r, hw_r, yb_r, yt_r = stations[-1]
         rear_door_cap(z_r, hw_r, yb_r, yt_r, params["top_scale"], extra_levels=levels, barrel=barrel)
@@ -6752,21 +6710,17 @@ def build_onebox(bus_style=True):
         front_w = width * 0.74
         # The panes stand 0.5 mm in front of the end caps: centred 2 mm past the end, half of each box was inside
         # the body and its sides crossed the tapered nose/tail faces (car_glass/car_paint on the Train, turn 433).
-        box((0.0, glass_y, -(length * 0.5 + 0.0035)), (front_w, glass_h, 0.006), GLASS)
-        box((0.0, glass_y, (length * 0.5 + 0.0035)), (end_half_rear * 1.30, glass_h * 0.85, 0.006), GLASS)
         if (spec.get("glass") or {}).get("windscreen_split"):
-            # The split windscreen's post on the upright screen (the train cab's: the sprite draws two panes with a
-            # pillar between them, and the cab has no rake for the raked-screen post below to follow).
-            post = (spec.get("glass") or {}).get("windscreen_post") or {}
-            # The divider post of a split screen stands on the centre line: the measured x is a couple of
-            # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-            # a part that is symmetric by definition, turn 424).
-            post_x = 0.0
-            post_w = float(post.get("w") or 0.0)
-            post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-            add_windscreen_split(
-                [(post_x, glass_y + glass_h * (u - 0.5) * 0.92, -(length * 0.5 + 0.007)) for u in (0.04, 0.5, 0.96)],
-                max(0.006, min(post_r, 0.018)), normal_hint=(0.0, 0.0, -1.0), clear=0.0002)
+            # The upright split screen (the Train Cab's): two panes either side of the painted pillar, not one sheet
+            # with a bar on it — the nose cap stays visible between them (turn 527).
+            split_r = split_pillar_half(spec.get("glass"))
+            pane_w = max(0.02, front_w * 0.5 - split_r)
+            for sx in (-1.0, 1.0):
+                box((sx * (front_w * 0.5 - pane_w * 0.5), glass_y, -(length * 0.5 + 0.0035)),
+                    (pane_w, glass_h, 0.006), GLASS)
+        else:
+            box((0.0, glass_y, -(length * 0.5 + 0.0035)), (front_w, glass_h, 0.006), GLASS)
+        box((0.0, glass_y, (length * 0.5 + 0.0035)), (end_half_rear * 1.30, glass_h * 0.85, 0.006), GLASS)
 
     lamp_y = base + (car_height - base) * 0.30 if kind != "buggy" else base + (car_height - base) * 0.34
     # A one-box body's measured front lamps are laid flat at `lamp_y` (30 % of the body height) inside the box: the
@@ -7062,10 +7016,13 @@ def build_cabbox():
             allow = min(allow, glass_round_allow(half_x, min(cr * span, half_x * 0.60), z1 - z, span))
         return allow
 
+    # A split windscreen (the Box Truck's, the Garbage Truck's, the pickups') is two panes with the painted pillar
+    # between them, not one sheet with a bar on it (turn 527).
+    ws_split = split_pillar_half(glass) if glass.get("windscreen_split") else 0.0
     add_screen_glass_panel(cab_used or cab_stations, cab_section_of, ws_z0, ws_z1,
                            lambda z: screen_allow(z, ws_z0, ws_z1, ws_half_frac, ws_corner_f, ws_corner_r,
                                                   ws_half_f, ws_half_r),
-                           GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True)
+                           GLASS, screen_bow_warp(ws_z0, ws_z1), follow=True, split=ws_split)
 
     # The cab's side windows: a layer of its own on the cab flank, one pane per door across the whole window band
     # (turn 387). The old cut put a pane where the table's door span fell and filled the rest of the band with two
@@ -7098,28 +7055,6 @@ def build_cabbox():
             radius = min(max(0.010, side_band * 0.26), (z1 - z0) * 0.20)
             add_side_glass_panel(cab_used or cab_stations, cab_section_of, z0, z1, side_y0, side_y1, margin, radius, side,
                                  DOOR_GLASS_FIRST + owned[k]["index"])
-    if glass.get("windscreen_split"):
-        post = glass.get("windscreen_post") or {}
-        # The divider post of a split screen stands on the centre line: the measured x is a couple of
-        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-        # a part that is symmetric by definition, turn 424).
-        post_x = 0.0
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        # The post lies on the screen panel's own surface: the row z + warp read off the cab's wall at the moved z
-        # (`follow=True` on the panel), at the panel's row shares and the cab's rings; before, a 4-point chain on
-        # `cab_top_at` cut through the glass between its points (glass/paint, turn 408).
-        ws_warp = screen_bow_warp(ws_z0, ws_z1)
-        pts = []
-        for t in sorted(set([0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58, 0.69, 0.78, 0.86, 0.92, 0.96]
-                            + [(z - ws_z0) / max(1e-4, ws_z1 - ws_z0) for z in [r[0] for r in cab_used]
-                               if ws_z0 < z < ws_z1])):
-            z = lerp(ws_z0, ws_z1, t)
-            zz = z + (ws_warp(post_x, z) if ws_warp is not None else 0.0)
-            y = wall_y_at(wall_polyline(cab_used, cab_section_of, zz), abs(post_x))
-            pts.append((post_x, y, zz))
-        add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
-
     if kind == "pickup":
         # The pickup's rear screen: two rounded panes with a centre pillar, let into the cab's back wall above the
         # bed's headboard.
@@ -7730,28 +7665,11 @@ def build_tractor():
         return allow
 
     ws_warp = screen_bow_warp(ws_z0, ws_z1)
-    add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS, ws_warp, follow=True)
-    if glass.get("windscreen_split"):
-        post = glass.get("windscreen_post") or {}
-        # The divider post of a split screen stands on the centre line: the measured x is a couple of
-        # pixels of the lit sprite and put it off-centre (Pickup 0.015, Shark 0.03 — a one-sided post on
-        # a part that is symmetric by definition, turn 424).
-        post_x = 0.0
-        post_w = float(post.get("w") or 0.0)
-        post_r = clamp(post_w * width * 0.5 if post_w > 0.0 else length * 0.012, 0.006, 0.016)
-        # The chain lies on the screen panel's own surface: its rows are the row z + warp, read off the cab's wall
-        # at the moved z (`follow=True`), so the post bends with the bow instead of cutting through the glass.
-        # Rows at the glass panel's own row shares (add_screen_glass_panel) and the cab's ring stations: a sparser
-        # chain cut under the panel's finer rows between them (6 pairs left on the wide truck, turn 407).
-        pts = []
-        for t in sorted(set([0.04, 0.075, 0.12, 0.18, 0.26, 0.36, 0.47, 0.58, 0.69, 0.78, 0.86, 0.92, 0.96]
-                            + [(z - ws_z0) / max(1e-4, ws_z1 - ws_z0) for z in cab_ring_z
-                               if ws_z0 < z < ws_z1])):
-            z = lerp(ws_z0, ws_z1, t)
-            zz = z + (ws_warp(post_x, z) if ws_warp is not None else 0.0)
-            y = wall_y_at(wall_polyline(cab_used, tractor_section_of, zz), abs(post_x))
-            pts.append((post_x, y, zz))
-        add_windscreen_split(pts, max(0.006, min(0.018, post_r)))
+    # A split windscreen (the Truck Cab SX's) is two panes either side of the painted pillar, not one sheet with a
+    # bar on it (turn 527).
+    ws_split = split_pillar_half(glass) if glass.get("windscreen_split") else 0.0
+    add_screen_glass_panel(cab, tractor_section_of, ws_z0, ws_z1, tractor_screen_allow, GLASS, ws_warp, follow=True,
+                           split=ws_split)
     # Roof marker lights and the two chrome exhaust stacks behind the cab.
     for side in (-1.0, 1.0):
         tube((side * width * 0.36, cab_bottom + (car_height - cab_bottom) * 0.25, cab_back + 0.025),
