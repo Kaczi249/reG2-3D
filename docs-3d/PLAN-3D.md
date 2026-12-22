@@ -987,9 +987,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   cyan display, chrome coin slot/return, shelf), curved handset with octagonal cups, rubber grilles and a coiled
   cord, dark inner wall liners, ribbed floor, bolted hood sign; 1212 -> 1936 tris, 15 materials; ReadPhoneLook samples
   the handset from its grip column so the red and yellow remaps keep the beige idle / orange ringing handset.
-  Next (tomorrow): confirm the idle f510 handset colour in the `REG2_3D_PHONEDBG=1` log, a front TPP shot of a
-  red and a yellow phone (handset beige, not wall colour), top-down 3D / Vulkan look; optional: fewer ink lines on
-  the console.
+  Verified (turn 519): idle f510 handset 0.79 0.74 0.65 on every gang in `REG2_3D_PHONEDBG=1`; answered red and
+  yellow booths show the beige handset, ringing ones orange; Vulkan TPP the same picture; top-down 3D draws the
+  sprite billboard by design; console ink lines kept.
 - 500: doors that lift about the roof line — the opening frames of all 68 cars reviewed again, lift = 1 Wellard,
   35 Benson, 36 Schmidt, 83 Furore GT (`DOOR_SWINGS`); the models had no `extras.swing = "up"` at all because
   `door_spans()` read the flag from an empty `door_art` — now the reviewed table decides
@@ -1118,3 +1118,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   column); the wil passage at 236..239 × 40 lvl 3 (237,40 / 238,40, lids 117) showed the sky through the lid —
   `undersides` wil 2116 → 2722 (+606 tris), bil 4396 → 5156, ste 3590; picks/screenshots at 237.5,40.5 pitch 49
   and the user's 235.4,40.6 yaw 136 pitch 22 dist 1.5.
+- 519: phone booth verified — `REG2_3D_PHONEDBG=1`: idle f510 handset 0.79 0.74 0.65 on every gang remap
+  (ringing 511/512 1.00 0.37 0.08 / 0.03); answered red (216.5,219.5,4) and yellow (233.5,132.5,3) booths render the
+  beige handset (ringing ones orange, not the wall colour); Vulkan TPP same picture; top-down 3D draws the sprite
+  billboard by design; console ink lines kept.

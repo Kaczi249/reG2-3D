@@ -17343,7 +17343,7 @@ game from the front and the side; `REG2_3D_PHONEDBG=1`: ringing phones (sprite 5
 before); idle f510 sampled from the grip column 0.79 0.74 0.65 on every remap. No renderer code changed beyond
 `ReadPhoneLook`.
 
-**State for tomorrow (phone booth):**
+**State for tomorrow (phone booth) — verified the next morning in turn 519 (see the last section):**
 - Engine check of the idle handset colour: the hidden run so far logged only the ringing frames (sprite 511/512:
   handset 1.00 0.37 0.08 / 1.00 0.37 0.03 on every gang); the idle f510 colour 0.79 0.74 0.65 on every remap was
   sampled from the grip column of the dumped atlas offline. Confirm it with `REG2_3D_PHONEDBG=1` on an idle phone
@@ -18323,3 +18323,28 @@ dorobić tak jak w przypadku innych łączników").
   ceiling running on over 237,40 (`pick 237.41 40.34 3.00 normal -z tile 117`, was `243,37 lvl 4`); the wil level-5
   roof deck (36..42 × 1..2, lid 878) got its underside at z=5 (`tile 878`). Top-down and the 2D view unchanged
   (undersides are not visible from above).
+
+## Turn 519 — phone booth verification (closes the t496/t505 handoff): the idle handset colour confirmed in the engine, red and yellow booths show the beige handset when idle / answered and the orange one when ringing, Vulkan TPP the same picture, top-down 3D draws the sprite billboard by design
+
+- **Engine check (`REG2_3D_PHONEDBG=1`, hidden `bil` run, private registry with `skip_frontend`)**: the idle
+  sprite 510 logs `handset 0.79 0.74 0.65, ringing 0 glow 0.00` on every gang remap — 0 green, 1 red, 2 yellow and
+  the base palette blue — and the ringing frames 511/512 log `1.00 0.37 0.08` / `1.00 0.37 0.03` with
+  `ringing 1 glow 0.80/0.94` on every gang. (Before the `kHandsetGrip` fix the red/yellow remaps logged
+  `1.00 0.00 0.00` / `1.00 0.91 0.00` — the wall colour — for the idle frame too.)
+- **Answered phones return to the idle sprite**: teleporting the player onto the ringing red phone at
+  `216.5,219.5,4` switches it to objects 186/187 — the log then shows `sprite 510 ... handset 0.79 0.74 0.65,
+  ringing 0 glow 0.00`; the yellow phone at `233.5,132.5,3` switches to 188/189 with the same beige handset
+  (`0.79 0.74 0.65`, remap 2). The red/yellow phone after `100` ticks goes back to ringing (objects 164/177/179/181),
+  which is why a burst right after the touch is needed to catch the idle state.
+- **Screenshots (hidden `bil`, OpenGL, TPP via CAMAT orbit)**: the answered red booth (`cam 216.5 219.5 4.26`,
+  `dist 1.9`, `pitch -0.18`, `yaw 1.5708` — this phone opens to the west) shows a beige handset (sampled shade
+  pixels 121,112,96) against the red wall, no glow; the answered yellow booth (`cam 233.5 132.5 3.26`, `yaw 3.1416`
+  — opens to the south) shows the beige handset against the yellow wall; the ringing red/yellow booths show the
+  orange handset with the `uGlow` pulse, no longer the wall colour. The console, 4x3 keypad, pale cyan display,
+  chrome coin slot/return, shelf and ribbed floor all read clearly at street distance — the ink lines stay.
+- **Vulkan**: `REG2_3D_VULKAN=1` (`state` → `renderer=vulkan`, RADV on the RX 9070 XT); the ringing red booth at
+  `216.5,219.5,4` renders the same console, keypad, cyan display and orange handset as the GL picture.
+- **Top-down 3D**: `view 2d` on the default build draws the 3D-pipeline top-down with the game's sprites as
+  billboards (`SpritesInsteadOfModels`, turn 486), so the phone is its sprite there by design; the booth model is
+  unchanged in TPP. No renderer code changed.
+- **Files**: `docs-3d/STATUS-3D.md`, `docs-3d/PLAN-3D.md` only (verification of the t496 change, no new source).
