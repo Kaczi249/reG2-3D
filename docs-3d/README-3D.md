@@ -787,7 +787,11 @@ Rendering (`models3d_draw.cpp`):
   where that leaves nothing usable (a remap whose glass reads "not glass" on the canopy's highlight rows, so the
   band between the screens collapses to one row), re-read from the model's own glass labels — a gap of fewer than
   `max(3, length/12)` rows is not a roof, two model runs whose gap is at least half paint labels give the band, one
-  continuous run of 7+ rows is a canopy (middle 44 % of its span). A sampled roof in the paint's own chroma
+  continuous run of 7+ rows is a canopy (middle 44 % of its span). **Turn 564**: when the classifier sees no glass
+  row at all (the Cop Car's white roof: the chroma rule reads the whole light cabin as glass and the painted light
+  bar splits the run in two, leaving a one-row band), the inner 72 % of the chroma span becomes the roof band
+  (`model.mCount == 0 && found.mCount >= 1 && span >= 7`, `mRoofTop = start + 0.28 span`, `mRoofBottom = end − 0.28
+  span`, `mCanopy = false`). A sampled roof in the paint's own chroma
   (distance < 0.075) and a plausible brightness ratio (0.62..2.60 of the paint's luminance) wears the lacquer —
   the same colour as the body; a roof painted another colour or a glass canopy keeps its sampled colour.
 - **material colours** when the sprite does not cover a fragment: nine colours from the same sprite, sampled per
@@ -3049,6 +3053,25 @@ sprite plan art stretched over the roof and bonnet, and no rim band near the edg
 sawtooth). `car_034.glb` rebuilt: geometry unchanged (5 471 triangles, 19 materials, the roof faces' uv region is
 the only change); carcheck 0 flagged, 0 overhangs.
 
+**The Cop Car's roof and bonnet are lacquered too (turn 564).** User: "zobacz jeszcze Police Car czy nie jest
+oteksturowany". The `police` style is in the same `bake_plan_uv` branch as the Medicar
+(`if style in ("medicar", "police"): role = "roof"`), so every up-facing face takes the sheet's flat roof region —
+the sprite's bonnet art (the painted ribs and the windscreen line) is no longer stretched over the hood. The pale
+top against the dark flank band comes from the sprite's palette (remap 0), the red/blue light bar is the model's
+own 3D piece. The roof band of that sprite is found by the `BuildCarMaterialMap` fallback below (`roof 0.508
+0.599 0.678 lacquer (band rows 18..34)` under `REG2_3D_CARPAINTDBG=1`). `car_012.glb` and the whole fleet rebuilt.
+
+**Car fleet optimisation, turn 564.** The two outliers from turn 559's list: `contour_rows` sorts the measured rows
+by z and simplifies them with a Ramer-Douglas-Peucker (`simplify_contour_rows`, `CONTOUR_TOL = 0.0020` cells ≈ a
+quarter of a sprite pixel; a row goes when both its span edges lie on the line between the rows kept around it),
+and the glass panes' column thinning (`thin_shares`) gap went 0.004 → 0.020 in `add_canopy_glass_panel` and both
+`add_screen_glass_panel` paths (the share sets union the wall vertices of every row, so drifting near-duplicates
+made 25–29 columns a pane). Fleet 534 046 → 529 622 triangles (−4 424, −0.83 %): Schmidt 36 13 526 → 11 946,
+Stinger 46 9 174 → 8 106; `car_glass` 26 824 → 25 340, `car_chrome` 30 668 → 28 940. Body loft, tyres and lamps
+untouched — `car_paint` 255 758 is still 48 % of the fleet and is the tuned tub shape, not padding.
+`carcheck.py --all` 0 flagged, `audit_car_models.py` 0 overhangs, `--intersect` over the fleet 0 crossing pairs,
+`modelsheet` views before/after identical (12 excepted, its top).
+
 **The Romero's tail is tapered (turn 543).** `vehicle_types.BODY_SHAPES[0] = "tapered"` (`shape.body` in the spec):
 `build_threebox` `tail_taper(z)` draws the plan in to 0.80 of the half width and the deck down to 0.86 of its height
 over the last 24 % of the length, behind the rear arch; `tub_half`/`tub_h` carry it, and the rear bumper, the fins
@@ -4357,6 +4380,14 @@ option **once**, when the TPP view first appears, and leaves it enabled — `Set
 on the source state, and `sound_obj.cpp` still synchronises `mnEmittingVolume` with `mnVolume` for 2D samples in the
 provider 3D (previously silent sound if the 2D request did not set `mnEmittingVolume`). `REG2_3D_SOUNDDBG=1` logs the
 pose and `spatial`.
+
+**The mixer's device closes before the process exits (turn 564).** The SDL device stream is deliberately kept open
+across a 3D SOUND toggle (`AIL_waveOutClose` only deletes its `Driver`, `AIL_shutdown` is empty), so the audio
+thread was still calling `AudioCallback` → `Miles3D_Render` (and its function-local `static std::vector<float>
+sBuf`) while the process tore its statics down at exit — a segfault in the audio thread after `quit` in about half
+the runs (core 3852625). `port_ShutdownAudio()` (`port/compat/src/miles.cpp`: `DropFading()`, `delete sDriver`,
+`SDL_PauseAudioStreamDevice`, `SDL_DestroyAudioStream`, under `Lock()`; declared in `port_platform.hpp`) is called
+from `main()` right before `SDL_Quit`; destroying the stream joins the device thread.
 
 ### Car models — generator rebuild (turn 186)
 

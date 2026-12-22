@@ -1622,7 +1622,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
         # over the paint (the beetle's rear screen went from 267 to 512 crossings, turn 404). The Stinger's and the
         # Schmidt's canopy passes `wall_columns` instead: its half-cylinder arch turns fast enough that a fifth of
         # it as a chord dipped under the dome (183 -> 0 crossings there).
-        shares = thin_shares([0.0, 0.2, 0.4, 0.6, 0.8, 1.0], 0.004)
+        shares = thin_shares([0.0, 0.2, 0.4, 0.6, 0.8, 1.0], 0.020)
     else:
         col_shares = {0.0, 0.2, 0.4, 0.6, 0.8, 1.0} if wide else ({0.0, 0.34, 0.67, 1.0} if split > 0.0
                                                                      else {0.34, 0.67, 1.0})
@@ -1639,7 +1639,7 @@ def add_screen_glass_panel(stations, section_of, z0, z1, allow_at, material, war
                                   for x, _y in pts if inner + 1e-4 < x < allow - 1e-4)
             else:
                 col_shares.update(x / allow for x, _y in pts if 1e-4 < x < allow - 1e-4)
-        shares = thin_shares(sorted(min(1.0, f) for f in col_shares), 0.004)
+        shares = thin_shares(sorted(min(1.0, f) for f in col_shares), 0.020)
 
     def pane_grid(side):
         """One pane's rows: `side` 0 the whole screen, +1 its right half (split..allow), -1 the left half."""
@@ -1747,7 +1747,7 @@ def add_canopy_glass_panel(stations, section_of, z0, z1, inner_at, outer_at, mat
             for q in wall_polyline(stations, section_of, z):
                 if x_in + 1e-4 < q[0] < x_out - 1e-4:
                     share_set.add(clamp((q[0] - x_in) / w, 0.0, 1.0))
-    share_list = thin_shares(sorted(share_set), 0.004)
+    share_list = thin_shares(sorted(share_set), 0.020)
     grid = []
     for z, x_in, x_out in rows:
         pts = wall_polyline(stations, section_of, z)
@@ -3105,6 +3105,31 @@ def add_simple_bumpers(car_height, bar_frac=0.14):
     return bars
 
 
+# Turn 564: how far (cells) a measured contour's row may sit off the straight line between the rows kept around it
+# before it is kept itself — a quarter of a sprite pixel (0.0078 cells), so the outline is the one the art drew and
+# the rows that only repeat a straight run are dropped (every row of a part costs four quads, 8 triangles).
+CONTOUR_TOL = 0.0020
+
+
+def simplify_contour_rows(rows):
+    """Ramer-Douglas-Peucker over a contour's rows: a row goes when both its span edges lie within CONTOUR_TOL of the
+    line between the rows kept either side of it (the shape — a rounded lamp, a vent, a badge — stays)."""
+    if len(rows) <= 2:
+        return list(rows)
+    a, b = rows[0], rows[-1]
+    dz = b[0] - a[0]
+    worst, idx = -1.0, -1
+    for i in range(1, len(rows) - 1):
+        z, x0, x1 = rows[i]
+        t = (z - a[0]) / dz if abs(dz) > 1e-12 else 0.0
+        d = max(abs(x0 - (a[1] + (b[1] - a[1]) * t)), abs(x1 - (a[2] + (b[2] - a[2]) * t)))
+        if d > worst:
+            worst, idx = d, i
+    if worst <= CONTOUR_TOL:
+        return [a, b]
+    return simplify_contour_rows(rows[:idx + 1])[:-1] + simplify_contour_rows(rows[idx:])
+
+
 def contour_rows(profile, half_override=None, half_scale=0.94):
     """The [z, x0, x1] rows a measured outline becomes in the model's own coordinates: a profile row's z fraction
     along the body and its two x spans scaled to the half width there."""
@@ -3126,7 +3151,8 @@ def contour_rows(profile, half_override=None, half_scale=0.94):
             mid = (x0 + x1) * 0.5
             x0, x1 = mid - 0.002, mid + 0.002
         rows_out.append((z, x0, x1))
-    return rows_out
+    rows_out.sort(key=lambda row: row[0])
+    return simplify_contour_rows(rows_out)
 
 
 def add_contour_part(profile, y_centre, height, material, half_override=None, half_scale=0.94, surface=None,
@@ -8593,10 +8619,13 @@ def bake_plan_uv():
         elif on_roof:
             role = "roof"
         elif ny > 0.7:
-            if style == "medicar":
+            if style in ("medicar", "police"):
                 # Turn 559: the Medicar's roof and bonnet are one flat lacquer (the sheet's roof region — the body's
                 # paint, since the sprite has no roof band): no plan art stretched over them, and no rim band near the
                 # edges (that seam was the zigzag of light and dark triangles of turn 538).
+                # Turn 564: the Cop Car too — its sprite's bonnet art (the painted ribs and the windscreen line) read
+                # as a blurred texture smeared over the hood ("czy nie jest oteksturowany"); the police livery stays
+                # the pale top against the dark flank band, and the light bar is the model's own 3D piece.
                 role = "roof"
             elif not flat_roof:
                 # The roof is the sprite's own art (PLAN_ROOF_STYLES): one continuous plan mapping right out to the

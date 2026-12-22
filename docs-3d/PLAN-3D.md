@@ -1262,3 +1262,13 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   (`REG2_3D_ROADSLAB=0` disables; ste 1 645 candidates / 1 556 slabbed / 1 533 undersides / 610 skirts / 4 286
   triangles, bil 1 661 / 1 661 / 1 661 / 430 / 4 182; `pick` under the ste viaduct hits the underside at z 2.60
   tile 556, top-down mesh at z 4.00 unchanged; collision data untouched).
+
+- 564: Cop Car (12) top lacquered (`bake_plan_uv` `style in ("medicar", "police")` → up-facing faces take the flat
+  roof region; `BuildCarMaterialMap` roof-band fallback when the sprite has no glass row: `model.mCount == 0 &&
+  found.mCount >= 1 && span >= 7` → inner 72 % of the chroma span, `roof 0.508 0.599 0.678 lacquer (band rows
+  18..34)`); fleet optimisation: `contour_rows` sorted + Ramer-Douglas-Peucker (`simplify_contour_rows`,
+  `CONTOUR_TOL 0.0020`), glass pane column thinning gap 0.004 → 0.020 (`add_canopy_glass_panel`,
+  `add_screen_glass_panel`) → fleet 534 046 → 529 622 triangles (−4 424, −0.83 %; Schmidt 13 526 → 11 946,
+  Stinger 9 174 → 8 106), `carcheck --all` 0 flagged, `--intersect` 0 crossings, sheet views unchanged; exit
+  segfault fixed: `port_ShutdownAudio()` (miles.cpp) closes the SDL device stream before `SDL_Quit` so the audio
+  thread stops calling `Miles3D_Render`'s statics (3 runs, exit 0, no cores).

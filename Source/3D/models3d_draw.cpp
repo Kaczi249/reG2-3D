@@ -3908,6 +3908,18 @@ static void BuildCarMaterialMap(const std::vector<unsigned int>& pixels, int w, 
                 map.mRoofBottom = model.mLastStart - 1;
                 map.mCanopy = false;
             }
+            else if (model.mCount == 0 && found.mCount >= 1 && found.mSpanEnd - found.mSpanStart >= 7)
+            {
+                // The classifier sees no glass row at all: the art paints its windows in the body colour (the Cop
+                // Car's white roof — the chroma rule reads the whole light cabin as glass-like and the painted light
+                // bar splits the run in two, leaving a one-row band). The chroma span is the cabin then, trimmed at
+                // both ends where the screens are, and the roof is the paint the classifier saw between them.
+                const int span = found.mSpanEnd - found.mSpanStart + 1;
+                map.mRuns = 0;
+                map.mRoofTop = found.mSpanStart + static_cast<int>(static_cast<float>(span) * 0.28f);
+                map.mRoofBottom = found.mSpanEnd - static_cast<int>(static_cast<float>(span) * 0.28f);
+                map.mCanopy = false;
+            }
             else if (model.mCount == 1 && model.mSpanEnd - model.mSpanStart >= 7)
             {
                 const int span = model.mSpanEnd - model.mSpanStart + 1;

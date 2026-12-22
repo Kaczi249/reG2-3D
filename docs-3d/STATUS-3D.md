@@ -19535,3 +19535,55 @@ them. Asked to keep the level-3 lattice/mesh above and only give the carriageway
     below show a solid concrete ceiling, from the street a dark slab band under the truss.
 - Docs: `README-3D.md` paragraph “Road planes get a slab (turn 563)” and `REG2_3D_ROADSLAB=0` switch row;
   `PLAN-3D.md` 563.
+
+## Turn 564 — Cop Car lacquered top and the car fleet's glass columns; the exit segfault in the audio thread
+
+The user asked to keep at the open gameplay list and to check the Police Car ("zobacz jeszcze Police Car czy nie
+jest oteksturowany"). The Cop Car (model 12, sprite 11, style `police`) had the sprite's plan art — the painted
+bonnet ribs and the windscreen line — stretched over the hood and roof, which read as a blurred texture smeared
+across the top of the car. This turn fixes that, does the next step of item 3 (further model optimisation) and
+fixes a crash found while testing (the API `quit` segfault).
+
+- **Cop Car (12) top lacquered.** `bake_plan_uv` (`tools/models/blender/build_car.py`) gives every up-facing face
+  of a `police` car the flat `roof` uv region, the same branch as the Medicar (`if style in ("medicar", "police")`),
+  so the bonnet and roof are one lacquer; the pale top against the dark flank band is the sprite's own palette
+  (remap 0), and the red/blue light bar is the model's own 3D piece (`add_roof_extras`). All 83 cars rebuilt;
+  `modelsheet` views of 12/36/46 before and after are identical apart from the 12's top; `carcheck.py --only 12`
+  0 flagged.
+- **Roof-band analysis fallback** (`Source/3D/models3d_draw.cpp`, `BuildCarMaterialMap`): the Cop Car's sprite has
+  no glass row at all — its windows are painted in the body colour, so the chroma rule read the whole white cabin
+  as glass and the painted light bar split the run in two (`roof 0.000`, band rows 21..21, `model.mCount == 0`).
+  New branch: `model.mCount == 0 && found.mCount >= 1 && span >= 7` → the roof band is the inner 72 % of the
+  chroma span (`mRoofTop = start + 0.28 span`, `mRoofBottom = end − 0.28 span`, `mCanopy = false`). After it,
+  `[carpaint]` logs `roof 0.508 0.599 0.678 lacquer (band rows 18..34)`, so the roof takes the paint's lacquer
+  colour instead of the flank band.
+- **Optimisation (item 3), the two outliers from turn 559's list:**
+  - `contour_rows` now sorts the rows by z and runs them through a Ramer-Douglas-Peucker
+    (`simplify_contour_rows`, `CONTOUR_TOL = 0.0020` = a quarter of a sprite pixel): a row goes when both its span
+    edges lie on the line between the rows kept either side of it. Measured on the fleet: 534 046 → 532 206
+    triangles (−1 840, 36 cars changed, mostly `car_chrome` 30 668 → 28 940).
+  - the glass pane column thinning (`thin_shares`) gap 0.004 → 0.020 in `add_canopy_glass_panel` and in both
+    `add_screen_glass_panel` paths: the share sets union the wall vertices of every row, and the drifting
+    near-duplicates made 25–29 columns a pane (10–12 after).
+  - **Fleet: 534 046 → 529 622 triangles (−4 424, −0.83 %).** Schmidt (36) 13 526 → 11 946 (−1 580), Stinger (46)
+    9 174 → 8 106 (−1 068), Big Bug/A-Type (65/61) −224; `car_glass` 26 824 → 25 340, `car_glass_door_3/2`
+    1 516/1 508 → 1 050/1 042; body loft, tyres, lamps and bumpers untouched (the tub's 45-point ring and its
+    stations are the tuned shape, not padding).
+  - Checks: `carcheck.py --all` 83 cars 0 flagged, `audit_car_models.py` 0 overhangs, `--intersect` over the whole
+    fleet 0 crossing pairs, `modelsheet` views of 12/36/46 before vs after unchanged. The remaining fat is the
+    body loft itself (`car_paint` 255 758 = 48 % of the fleet), which needs a visual decision rather than a
+    tolerance change.
+- **Exit segfault in the audio thread (found while testing).** The API `quit` had segfaulted in three of the last
+  runs after `[testapi] quit`. Core 3852625: thread 1 in `Miles3D_Render(float*, int)` called from `AudioCallback`
+  (`port/compat/src/miles.cpp`) while the main thread was inside `free()` — the SDL device stream is never closed
+  (`AIL_waveOutClose` only deletes its `Driver`, `AIL_shutdown` is empty and the device deliberately stays open to
+  make a 3D SOUND toggle cheap), so the audio thread kept calling the mixer — and `Miles3D_Render`'s function-local
+  `static std::vector<float> sBuf` — while the process tore its statics down. New `port_ShutdownAudio()`
+  (`miles.cpp`: `DropFading()`, `delete sDriver`, `SDL_PauseAudioStreamDevice`, `SDL_DestroyAudioStream`, under
+  `Lock()`), declared in `port_platform.hpp` and called in `main()` right before `SDL_Quit`; destroying the stream
+  joins the device thread. Three hidden GL runs (two plain, one with `REG2_3D_TESTMODEL=1 REG2_3D_TESTCAR=12`) all
+  `quit` → exit code 0, no new cores in `coredumpctl`.
+- **Measured in a running game** (hidden GL, `/tmp/reg2_show`, API): Cop Car test model at `(81.5, 48)`, hour 12,
+  pitch −0.40, dist 2.2 — the bonnet and roof are one even pale lacquer, the dark flank band and the 3D light bar
+  as before, 96 fps in that test world (`models3d_draw.cpp` roof-band branch and the fleet in the runtime tree).
+- Docs: `PLAN-3D.md` 564, `README-3D.md` the two notes (police lacquer, `port_ShutdownAudio`).

@@ -978,6 +978,28 @@ void port_PauseAudio(bool pause)
     }
 }
 
+// reG2-3D (turn 564): the device stream closed while the process still has its statics, from main() after WinMain.
+// SDL_Quit alone left the audio thread calling AudioCallback (and Miles3D_Render's static buffer) as the process
+// tore its statics down — a segfault in the audio thread at every other exit (core 3852625). Destroying the stream
+// joins the device thread first. The 3D provider's own state stays; no callback can reach it any more.
+void port_ShutdownAudio()
+{
+    SDL_AudioStream* device = NULL;
+    {
+        LOCK;
+        DropFading();
+        delete sDriver;
+        sDriver = NULL;
+        device = sDevice;
+        sDevice = NULL;
+    }
+    if (device)
+    {
+        SDL_PauseAudioStreamDevice(device);
+        SDL_DestroyAudioStream(device);
+    }
+}
+
 void port_MixerStats(PortMixerStats* pOut)
 {
     const bool paused = sDevice && SDL_AudioDevicePaused(SDL_GetAudioStreamDevice(sDevice));
