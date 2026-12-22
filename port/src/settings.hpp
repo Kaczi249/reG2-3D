@@ -30,6 +30,9 @@ enum Id
     kSafeArea,
     kLightEffects,
     kTextureFilter,
+    // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: the game's fonts rebuilt as outline faces (NEW) or its
+    // original pixel text (ORIGINAL)
+    kFontStyle,
     kAntiAliasing,
     kShadows,
     kPreset,
@@ -213,6 +216,10 @@ bool Clock();
 f32 HudScale();
 // reG2-3D: HUD STYLE: NEW draws the GTA San Andreas style HUD (hud_sa.hpp), CLASSIC the original GTA2 one.
 bool HudStyleNew();
+// reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: NEW (the default) draws every text from the game's fonts rebuilt
+// as outline faces, ORIGINAL the game's own pixel text; port/renderer/gbh_api.cpp follows it (REG2_3D_FONTHD still
+// overrides).
+bool FontFaces();
 
 // MINIMAP: a map of the streets around the player in a corner of the HUD (minimap.hpp).
 bool Minimap();

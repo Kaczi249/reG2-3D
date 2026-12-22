@@ -11,6 +11,9 @@
 #include "../../Source/3D/lighting3d.hpp"
 // reG2-3D: gLighting (NOON vs DUSK) selects the top-down unlit ambient and lamps.
 #include "../../Source/Function.hpp"
+// reG2-3D (docs-3d/STATUS-3D.md, turn 540): the FONTS option (PortSettings::FontFaces) — read every draw, like
+// pass3d.cpp reads MOTION BLUR.
+#include "settings.hpp"
 EXTERN_GLOBAL(char_type, gLighting);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): NEON SIGNS — the map's own tile quads, their world corners in [4..7].
 // gta2gl does not see Source/ (lights.hpp's types.hpp), so the one entry point is declared here.
@@ -282,27 +285,29 @@ STexture* NewTexture(s32 width, s32 height, u8* pData)
 
 // reG2-3D (turn 471): high-resolution font glyphs. REG2_3D_FONTHD: 0 off, 1 the original pixels, 2..8 a fixed
 // scale, unset: the scale follows the draw's screen magnification (turn 520: the real magnification, fractional).
+// reG2-3D (turn 540): unset, the FONTS option decides — NEW the game's fonts rebuilt as outline faces (the
+// automatic scale), ORIGINAL the game's own pixel text (0); the environment switch still wins. Read every draw
+// (the settings read is cached on the registry's generation), so the menu's change shows at once.
 s32 FontHdMode()
 {
-    static s32 sMode = -2;
-    if (sMode == -2)
+    if (const char* pEnv = getenv("REG2_3D_FONTHD"))
     {
-        const char* pEnv = getenv("REG2_3D_FONTHD");
-        sMode = pEnv ? atoi(pEnv) : -1;
-        if (sMode < 0)
+        const s32 mode = atoi(pEnv);
+        if (mode < 0)
         {
-            sMode = -1;
+            return -1;
         }
-        else if (sMode > 8)
-        {
-            sMode = 8;
-        }
+        return mode > 8 ? 8 : mode;
     }
-    return sMode;
+    return PortSettings::FontFaces() ? -1 : 0;
 }
 
 // reG2-3D (turn 520): the largest glyph scale (in thousandths) the renderer builds a font glyph at.
 const s32 kFontScaleMax = 8000;
+
+// reG2-3D (turn 540): the wantHd value that asks for the original pixels (FONTS = ORIGINAL, REG2_3D_FONTHD 0/1):
+// a marked glyph drops its built copy and draws from the game's own art again.
+const s32 kFontOff = -1;
 
 void CatmullWeights(f32 t, f32 w[4])
 {
@@ -540,48 +545,63 @@ RTexture* Resolve(STexture* pTexture, int variant, s32 wantHd = 0)
     if (pData->mFont && !pData->mImage && pTexture->field_14_original_pixel_data_ptr && pTexture->field_18_pPaltData && w > 0 && h > 0)
     {
         const s32 had = pData->mFontScale[variant];
-        const s32 want = wantHd > 1000 ? wantHd : 0;
-        // A build a little smaller than the draw asks for stands: a scale that keeps changing cannot rebuild every
-        // frame (turn 520: 6 % of headroom, and for the native layout the 1.05 the draw's magnification starts at).
-        const s32 room = had > 1000 ? had + had / 16 : 1000 + 1000 / 16;
-        if (!pData->mDirty[variant] && (want == 0 || want <= room))
+        if (wantHd == kFontOff)
         {
-            return pData->mTex[variant];
+            // reG2-3D (turn 540): FONTS = ORIGINAL (or REG2_3D_FONTHD 0/1): a glyph built at a screen scale goes back
+            // to the game's own pixels — the slot layout below is uploaded again (and stays, until a face is wanted).
+            if (had != 1000)
+            {
+                pData->mFontScale[variant] = 1000;
+                pData->mDirty[variant] = true;
+            }
         }
-        const s32 scale = want > had ? want : had;
-        if (scale > 1000)
+        else
         {
-            const f32 s = (f32)scale * 0.001f;
-            const s32 outW = (s32)floorf((f32)w * s + 0.5f);
-            const s32 outH = (s32)floorf((f32)h * s + 0.5f);
-            const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[variant];
-            s32 hdW = 0;
-            s32 hdH = 0;
-            bool built = false;
-            // reG2-3D (turn 478): the glyph's shape from the rebuilt .ttf face when there is one (the style's own
-            // .sty art otherwise, and for every character the face has no glyph for).
-            if (pData->mFontFace >= 0 && pData->mFontFace < (s32)gFontFaces.size())
+            const s32 want = wantHd > 1000 ? wantHd : 0;
+            // A build a little smaller than the draw asks for stands: a scale that keeps changing cannot rebuild every
+            // frame (turn 520: 6 % of headroom, and for the native layout the 1.05 the draw's magnification starts at).
+            const s32 room = had > 1000 ? had + had / 16 : 1000 + 1000 / 16;
+            if (!pData->mDirty[variant] && (want == 0 || want <= room))
             {
-                static std::vector<u8> sCoverage;
-                if (RasterGlyphCoverage(*gFontFaces[pData->mFontFace], pData->mGlyph, w, h, outW, outH, sCoverage) &&
-                    BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH, &sCoverage[0]))
-                {
-                    built = true;
-                }
-            }
-            if (!built)
-            {
-                built = BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH);
-            }
-            if (built)
-            {
-                gRenderer->UploadTexture(pData->mTex[variant], hdW, hdH, &gConvertBuffer[0], variant == kAlpha ? RMIP_ALPHA : RMIP_OPAQUE);
-                pData->mFontScale[variant] = scale;
-                pData->mDirty[variant] = false;
                 return pData->mTex[variant];
             }
+            const s32 scale = want > had ? want : had;
+            if (scale > 1000)
+            {
+                const f32 s = (f32)scale * 0.001f;
+                const s32 outW = (s32)floorf((f32)w * s + 0.5f);
+                const s32 outH = (s32)floorf((f32)h * s + 0.5f);
+                const u32* pal = ((const PalEntry*)pTexture->field_18_pPaltData)->mRgba[variant];
+                s32 hdW = 0;
+                s32 hdH = 0;
+                bool built = false;
+                // reG2-3D (turn 478): the glyph's shape from the rebuilt .ttf face when there is one (the style's own
+                // .sty art otherwise, and for every character the face has no glyph for).
+                if (pData->mFontFace >= 0 && pData->mFontFace < (s32)gFontFaces.size())
+                {
+                    static std::vector<u8> sCoverage;
+                    if (RasterGlyphCoverage(*gFontFaces[pData->mFontFace], pData->mGlyph, w, h, outW, outH, sCoverage) &&
+                        BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH,
+                                     &sCoverage[0]))
+                    {
+                        built = true;
+                    }
+                }
+                if (!built)
+                {
+                    built = BuildHdGlyph(pTexture->field_14_original_pixel_data_ptr, w, h, pal, outW, outH, gConvertBuffer, &hdW, &hdH);
+                }
+                if (built)
+                {
+                    gRenderer->UploadTexture(pData->mTex[variant], hdW, hdH, &gConvertBuffer[0],
+                                             variant == kAlpha ? RMIP_ALPHA : RMIP_OPAQUE);
+                    pData->mFontScale[variant] = scale;
+                    pData->mDirty[variant] = false;
+                    return pData->mTex[variant];
+                }
+            }
+            pData->mFontScale[variant] = 1000;
         }
-        pData->mFontScale[variant] = 1000;
     }
     // reG2-3D (turn 471): the original slot layout (and every texture that is not a marked font glyph).
     if (pData->mDirty[variant])
@@ -1115,7 +1135,12 @@ void RenderVerts(u32 flags, STexture* pTexture, Vert* pVerts, s32 count, u32 bas
         {
             wantHd = mode * 1000;
         }
-        else if (mode < 0 && gRenderer->Options().mTextureFilter != 3)
+        else if (mode >= 0)
+        {
+            // reG2-3D (turn 540): FONTS = ORIGINAL (or REG2_3D_FONTHD 0/1): the game's own pixels, not the faces.
+            wantHd = kFontOff;
+        }
+        else if (gRenderer->Options().mTextureFilter != 3)
         {
             // reG2-3D (turn 520): the glyph is rasterised at the draw's real screen scale (screen pixels per art
             // pixel), so its texture is 1:1 with the screen: no minification blur, and a quarter of the texels the

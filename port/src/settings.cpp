@@ -75,7 +75,8 @@ const s32 kNumPlayerSettings = sizeof(kPlayerSettings) / sizeof(kPlayerSettings[
 // and IMAGE (BRIGHTNESS, TRUE COLOUR, TEXTURE FILTERING, ANTI-ALIASING); PIXEL LIGHTING is part of MODERN LIGHTING
 const Id kGraphicsSettings[] = {kPreset, kRenderer3D,
                                 kLightingGroup, kShaders3D, kShadows, kHeadlights, kLightEffects,
-                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kAntiAliasing};
+                                // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS after TEXTURE FILTERING
+                                kImageGroup, kBrightness, kTrueColour, kTextureFilter, kFontStyle, kAntiAliasing};
 // reG2-3D: on the web the page owns full screen, there are no display modes, the frames follow the browser's and
 // there is no OpenAL for 3D sound. The DISPLAY page holds SCREEN and HUD; the camera options are on the CAMERA page.
 #if defined(__EMSCRIPTEN__)
@@ -142,7 +143,7 @@ const wchar_t* const kNames[kCount] = {L"SOUND EFFECTS", L"MUSIC", L"3D SOUND", 
                                        L"FULL SCREEN", L"BRIGHTNESS", L"TIME OF DAY", L"EXPLODING SCORES", L"FRAME LIMIT",
                                        L"TRUE COLOUR", L"BLOOM", L"PIXEL LIGHTING", L"CAR HEADLIGHTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA option
-                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
+                                       L"VSYNC", L"DISPLAY MODE", L"CAMERA ZOOM", L"HUD SCALE", L"SAFE AREA", L"LIGHT EFFECTS", L"TEXTURE FILTERING", L"FONTS", L"ANTI-ALIASING", L"SHADOWS", L"PRESET", L"CYCLE LENGTH", L"START TIME", L"CLOCK", L"CONTROLS", L"AIM CAMERA", L"CHASE CAMERA", L"STRAFE ANIMATION", L"VIBRATION", L"BLOOD", L"CHECK FOR UPDATES", L"SHOW FPS", L"AUTOSAVE",
                                        // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE
                                        L"SAVE ANYWHERE", L"RETRY JOBS", L"FRENZY RESPAWN", L"INFINITE LIVES", L"AMBIENT OCCLUSION", L"FIRE EFFECTS", L"CROSSHAIR", L"MINIMAP", L"MINIMAP ONLY", L"MINIMAP STYLE", L"CAR CAMERA", L"CAR ZOOM", L"TOUCH CONTROLS", L"SIZE", L"OPACITY", L"ASPECT RATIO", L"GUN EFFECTS", L"BLOOD EFFECTS",
                                        // reG2-3D (docs-3d/UPSTREAM-3D.md): MODERN LIGHTING (SHADERS), RENDERER and 3D VIEW
@@ -939,6 +940,16 @@ const Translation kTranslations[] = {
       L"MIT DEN FÄUSTEN ANGREIFEN, AUCH MIT GEZOGENER WAFFE, ZU FUSS: TASTE ODER KNOPF SCHLAG",
       L"ATTACCA CON I PUGNI ANCHE CON UN'ARMA IN MANO, A PIEDI: IL TASTO O IL BOTTONE PUGNO",
       L"ATACAR CON LOS PUÑOS AUN CON UN ARMA EN MANO, A PIE: LA TECLA O EL BOTÓN PUÑETAZO"}},
+    // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
+    {L"FONTS", NULL, "r2_501", {L"POLICES", L"SCHRIFTEN", L"CARATTERI", L"FUENTES"}},
+    {L"ALL TEXT FROM THE GAME'S FONTS REBUILT AS SMOOTH OUTLINES, SHARP AT ANY SCREEN SIZE", NULL, "r2_502",
+     {L"TOUT LE TEXTE DES POLICES DU JEU RECONSTRUITES EN CONTOURS LISSES, NET À TOUTE TAILLE D'ÉCRAN",
+      L"JEDER TEXT AUS DEN SCHRIFTEN DES SPIELS, ALS GLATTE UMRISSE NEU GEBAUT, SCHARF IN JEDER BILDSCHIRMGRÖSSE",
+      L"OGNI TESTO DAI CARATTERI DEL GIOCO RICOSTRUITI IN CONTORNI LISCI, NITIDO A OGNI DIMENSIONE DELLO SCHERMO",
+      L"TODO EL TEXTO DE LAS FUENTES DEL JUEGO RECONSTRUIDAS EN CONTORNOS SUAVES, NÍTIDO EN CUALQUIER TAMAÑO DE PANTALLA"}},
+    {L"THE ORIGINAL PIXEL TEXT", NULL, "r2_503",
+     {L"LE TEXTE ORIGINAL EN PIXELS", L"DER ORIGINAL-PIXELTEXT", L"IL TESTO ORIGINALE IN PIXEL",
+      L"EL TEXTO ORIGINAL EN PÍXELES"}},
 };
 const s32 kNumTranslations = sizeof(kTranslations) / sizeof(kTranslations[0]);
 
@@ -1060,6 +1071,9 @@ const char* ScreenName(Id id)
             return "light_effects";
         case kTextureFilter:
             return "gl_texture_filter";
+        // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
+        case kFontStyle:
+            return "port_font_style";
         case kAntiAliasing:
             return "gl_msaa";
         case kShadows:
@@ -1313,6 +1327,11 @@ s32 ScreenDefault(Id id)
     if (id == kPedalCurve)
     {
         return kPedalCurves[0];
+    }
+    // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: NEW (the rebuilt faces) unless ORIGINAL was picked
+    if (id == kFontStyle)
+    {
+        return 1;
     }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): the 3D view's CHASE CAMERA, SHADERS and 3D VIEW options (both default on)
     // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE ANYWHERE and SPRINT are on by default too (JUMP ASSIST off)
@@ -1931,6 +1950,13 @@ bool HudStyleNew()
     return Clamp(Screen(kHudStyle), 0, kNumHudStyles - 1) == 1;
 }
 
+// reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS: the rebuilt outline faces (true, the default) or the game's own
+// pixel text. Read every draw by the renderer (port/renderer/gbh_api.cpp FontHdMode), so the menu switches at once.
+bool FontFaces()
+{
+    return Screen(kFontStyle) != 0;
+}
+
 s32 TouchControls()
 {
     return Clamp(Screen(kTouchControls), 0, 2);
@@ -2452,6 +2478,10 @@ const wchar_t* Help(Id id)
         case kHudStyle:
             return HudStyleNew() ? L"GTA SAN ANDREAS STYLE: WEAPON BOX WITH AMMO, CLOCK, ARMOR AND HEALTH BARS AND GREEN CASH AT THE TOP RIGHT"
                                  : L"THE ORIGINAL GTA2 HUD";
+        // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
+        case kFontStyle:
+            return FontFaces() ? L"ALL TEXT FROM THE GAME'S FONTS REBUILT AS SMOOTH OUTLINES, SHARP AT ANY SCREEN SIZE"
+                               : L"THE ORIGINAL PIXEL TEXT";
         case kCarZoom:
             return L"IN A CAR, CAMERA ZOOM PLUS THESE STEPS: BELOW 0 SEES FURTHER";
         case kCarCamera:
@@ -2781,6 +2811,10 @@ void Value(Id id, wchar_t* pOut)
         case kHudStyle:
             Format(pOut, kValueLength, L"%ls", Translate(HudStyleNew() ? L"NEW" : L"CLASSIC"));
             break;
+        // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS
+        case kFontStyle:
+            Format(pOut, kValueLength, L"%ls", Translate(FontFaces() ? L"NEW" : L"ORIGINAL"));
+            break;
         // reG2-3D: the merged BLOOD option (OFF, ORIGINAL or FULL with BLOOD EFFECTS)
         case kBlood:
         {
@@ -3073,6 +3107,10 @@ void Change(Id id, s32 delta)
         case kBloodEffects:
         case kMinimap:
         case kMinimapOnly:
+            gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
+            break;
+        // reG2-3D (docs-3d/STATUS-3D.md, turn 540): FONTS on/off (port/renderer/gbh_api.cpp reads it every draw)
+        case kFontStyle:
             gRegistry.Set_Screen_Setting(ScreenName(id), Screen(id) ? 0 : 1);
             break;
         case kInfiniteLives:

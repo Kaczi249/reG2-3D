@@ -199,7 +199,8 @@ game draws now gets a copy built from its own pixels at the scale the draw shows
   forces `RS_FILTER_LINEAR` (the high-resolution glyph is sampled with filtering in game and in the frontend's
   smooth magnification path alike).
 - **Switch**: `REG2_3D_FONTHD` — unset: automatic (the draw's magnification, off for the PIXELATED texture filter and
-  at 1:1 output), `0`: off (original pixels), `1`: original pixels (no marking), `2..6`: a fixed glyph scale.
+  at 1:1 output, and the FONTS option decides — NEW the rebuilt faces, ORIGINAL the game's pixel text, turn 540
+  below), `0`: off (original pixels), `1`: original pixels (no marking), `2..6`: a fixed glyph scale.
 
 ### Font glyphs drawn from the rebuilt .ttf faces, in the original colours (turn 478)
 
@@ -276,6 +277,17 @@ through `TextureCache::GetDigitTexture`. They are now faces as well:
   is font text (`font_remaps_8` remap 6, as the classic HUD's `DrawAmmo`).
 - **Not on the font path**: the Japanese kanji placeholder fonts. The SA HUD's RGBA digit atlas is gone (turn 532 in
   STATUS-3D.md).
+
+### FONTS in the menu: the rebuilt faces or the original pixel text (turn 540)
+
+**FONTS** on the GRAPHICS page, IMAGE group (after TEXTURE FILTERING; registry `port_font_style`): **NEW** (default)
+draws every text from the game's fonts rebuilt as smooth outline faces — dialog transcript and pager texts, the HUD
+and its digits, the menus and the frontend — and **ORIGINAL** draws the game's own pixel text. `PortSettings::FontFaces()`
+(`port/src/settings.cpp`, `kFontStyle`) is read by the renderer every draw (`FontHdMode()` in
+`port/renderer/gbh_api.cpp`): ORIGINAL hands `wantHd = kFontOff` to `Resolve`, which drops a built high-resolution
+glyph (`mFontScale` back to 1000) and uploads the game's own art in the slot layout again, in both directions, without
+a reload. `REG2_3D_FONTHD` still overrides the option for automated runs (`0`/`1` original pixels, `2..8` a fixed
+scale, unset the option). The option is not one of PRESET's values. Texts `r2_501`..`r2_503`.
 
 ## Where the geometry comes from (and why hand-built meshes did not work)
 

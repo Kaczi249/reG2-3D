@@ -1149,3 +1149,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   and with/without modifiers — logged once, frame unchanged (post 0.87 ms, picture 59.0 vs 59.1). Readback stays the
   OpenGL renderer's path.
 - 539: removed the stray `/mnt/Storage/Games/GTA` folder — leftover install prefix of the t522 mingw64 deps build (the checkout path's space split `-DCMAKE_INSTALL_PREFIX=$P` unquoted in `deps.sh`; SDL3 3.4.22, zlib 1.4, xz 5.8.5 and OpenAL Soft landed there before unshield failed); the real `build/tools/deps-mingw64` is untouched.
+- 540: FONTS in the menu — GRAPHICS > IMAGE row (`kFontStyle`, `port_font_style`, NEW the default / ORIGINAL),
+  `PortSettings::FontFaces()` read every draw by `gbh_api.cpp` `FontHdMode()` (`kFontOff` makes `Resolve` fall back
+  to the game's pixels at once; `REG2_3D_FONTHD` still wins); `r2_501`..`r2_503`; measured: menu row and value,
+  pixel transcript and HUD with the stored 0, pixel → smooth → pixel in one run.

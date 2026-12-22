@@ -18623,3 +18623,30 @@ the same way). The successful rebuild went to `/tmp/deps-mingw64` and then `buil
 space-free), so the folder was only a leftover. Removed with `rm -rf /mnt/Storage/Games/GTA`; nothing else was
 written outside the checkout (`/mnt/Storage/Games/GTA 2` intact, `build/tools/deps-mingw64` SDL 3.4.22 intact). This
 is the same path-with-a-space pitfall README-3D already documents for the packaging scripts.
+
+## Turn 540 — FONTS in the menu: the rebuilt faces or the original pixel text
+
+The player asked for a menu switch between the port's fonts (the dialogs' dark-yellow and blue words included) and
+the game's own pixel text. `REG2_3D_FONTHD` was there for automated runs only; now there is an option.
+
+- `port/src/settings.hpp` / `.cpp`: **FONTS** (`kFontStyle`, registry `port_font_style`; 1 `NEW` the default, 0
+  `ORIGINAL`), on the GRAPHICS page's IMAGE group after TEXTURE FILTERING (`kGraphicsSettings`), value from
+  `PortSettings::FontFaces()`, help lines for both values; texts `r2_501` (FONTS), `r2_502` (NEW: all text from the
+  game's fonts rebuilt as smooth outlines, sharp at any screen size), `r2_503` (ORIGINAL: the original pixel text).
+  It is not one of PRESET's values: the look presets leave it as the player set it.
+- `port/renderer/gbh_api.cpp`: `FontHdMode()` reads the option every draw (`PortSettings::FontFaces()`, the settings
+  read is cached on the registry's generation), `REG2_3D_FONTHD` still winning; mode 0/1 now gives `wantHd =
+  kFontOff` (-1), and `Resolve` drops a built high-resolution glyph (`mFontScale` back to 1000, `mDirty`) so the
+  game's own art is uploaded again in the slot layout. Every marked glyph follows at once — style font letters
+  (dialog, HUD, menus, frontend), the run-time built letters and the digit-strip cells — in both directions and
+  without a reload.
+
+**Measured** in hidden bil runs (2560×1440): the GRAPHICS page shows IMAGE: BRIGHTNESS, TRUE COLOUR, TEXTURE
+FILTERING, FONTS = NEW, ANTI-ALIASING (`GTA2_INPUT` + `GTA2GL_CAPTURE`); Left on the row writes `port_font_style =
+dword:00000000`, the row reads ORIGINAL with THE ORIGINAL PIXEL TEXT and the page's own text changes to the pixel
+font in the same frame; a fresh run with the stored 0 draws the mission transcript ("So you made it to the
+Industrial District…", the cyan gang names) and the HUD (clock `14:25`, cash `$00000689`, lives and multiplier) in
+the original pixel art, the stored 1 returns the faces; one run with the API's `env REG2_3D_FONTHD 0` then unset
+switches the transcript pixel → smooth → pixel (the runtime path `kFontOff` uses). Noted: pressing Escape through
+the API's `key` command stalls the test API (it is polled in the 3D present), so the menu captures used `GTA2_INPUT`
+instead.

@@ -54,7 +54,9 @@ if(TARGET gta2gl)
             target_sources(gta2gl PRIVATE "${src}")
         endif()
     endforeach()
-    target_include_directories(gta2gl PRIVATE ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
+    # ${ROOT}/Source too: settings.hpp (gbh_api.cpp reads the FONTS option, pass3d.cpp MOTION BLUR) includes its
+    # types.hpp from there.
+    target_include_directories(gta2gl PRIVATE ${ROOT}/Source ${ROOT}/Source/3D ${CMAKE_CURRENT_LIST_DIR}/renderer
                                               ${CMAKE_CURRENT_LIST_DIR}/src)
 endif()
 
