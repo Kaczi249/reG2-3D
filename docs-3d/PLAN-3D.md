@@ -1153,3 +1153,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   `PortSettings::FontFaces()` read every draw by `gbh_api.cpp` `FontHdMode()` (`kFontOff` makes `Resolve` fall back
   to the game's pixels at once; `REG2_3D_FONTHD` still wins); `r2_501`..`r2_503`; measured: menu row and value,
   pixel transcript and HUD with the stored 0, pixel → smooth → pixel in one run.
+- 541: underside pass keeps wall-storey ceilings — `belowHasWalls` removed from `world3d_bake.cpp` (the ZAIBATSU
+  arcade at wil 228,30..32 lvl 4 had only 228,31 from the t517 deck rule, 228,30/32 were skipped); undersides wil
+  2722 → 3780 tris, bil 5156 → 8752, ste 3590 → 6434; new `tools/audit/audit_undersides.py` replays the rule over
+  bil/wil/ste (wall-storey ceilings 2388 / 729 / 1615, deck ceilings 2988 / 969 / 3643, overhangs 3717 / 2243 / 2286).

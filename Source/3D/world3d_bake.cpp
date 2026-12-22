@@ -1946,13 +1946,13 @@ bool Bake()
                 int floorNeighbours = 0;
                 bool spanOverGround = false;
                 bool deckCeiling = false;
-                // What is under the block has to be air to be an overhang: a storey of wall below it (walls and no
-                // lid, which is how a multi-storey facade is stored) is not. Taking it for air hung a full-cell
-                // underside inside the building, and beside a chamfered corner the cell square that stuck out of
-                // the wall was a roof tile seen from the street as a loose brown wing.
-                const bool belowHasWalls =
-                    pBelow && (pBelow->mLeft | pBelow->mRight | pBelow->mTop | pBelow->mBottom) != 0;
-                if (!lidIsObject && hasTop && level > 1 && !belowHasWalls &&
+                // A storey of wall below the block (walls and no lid, which is how a multi-storey facade is
+                // stored) does not cancel the underside: a ceiling over a covered passage rests on the passage's
+                // wall storey (wil, 228,30 / 228,32 lvl 4 — the white coffered ceiling of the ZAIBATSU arcade),
+                // and without it the lid's back face is culled and the sky shows through. The turn-220 "brown
+                // wing" at a slanted corner came from the diagonal shapes (excluded below) and partial shapes use
+                // their own rectangle; inside a building the added quad is hidden by the walls.
+                if (!lidIsObject && hasTop && level > 1 &&
                     (!pBelow || (!pBelow->mLid && !IS_GRADIENT_SLOPE(pBelow->mSlopeType))))
                 {
                     static const int kFx[4] = {-1, 1, 0, 0};

@@ -2475,6 +2475,13 @@ there is empty air, so the solid had no underside and from the street under its 
 at `z = level` with its own cover tile ("a copy of the ceiling as floor, one tile lower"): `undersides`
 1986 → 4196, world 300 267 → 302 477 triangles.
 
+**Ceiling over a wall storey (turn 541)**: a lid does not need air directly under it to get an underside — the roof
+of a covered passage rests on the passage's wall storey (walls and no lid), e.g. the ZAIBATSU arcade in `wil`
+228,30..32 lvl 4 where 228,30 and 228,32 are over `T 0x0c7d` / `B 0x0c7d` wall storeys. `belowHasWalls` is gone
+from the underside pass in `world3d_bake.cpp` (diagonal shapes stay excluded, partial shapes keep their rectangle);
+`undersides` wil 2722 → 3780, bil 5156 → 8752, ste 3590 → 6434 triangles. `tools/audit/audit_undersides.py`
+replays the rule over the district maps and lists them (wall-storey ceilings 2388 / 729 / 1615).
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".

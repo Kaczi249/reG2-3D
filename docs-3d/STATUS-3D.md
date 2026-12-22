@@ -18650,3 +18650,32 @@ the original pixel art, the stored 1 returns the faces; one run with the API's `
 switches the transcript pixel → smooth → pixel (the runtime path `kFontOff` uses). Noted: pressing Escape through
 the API's `key` command stalls the test API (it is polled in the 3D present), so the menu captures used `GTA2_INPUT`
 instead.
+
+## Turn 541 — ceiling over a wall storey: the ZAIBATSU arcade at `wil` 228,30–32 lvl 4, and an underside audit of all maps
+
+The user found a second ceiling hole (screenshot: `cell 228,33 lvl 2`, `pos 228.9 33.x`, `yaw 196 S`,
+`see 228,30 lvl 3 x tile 105`) and asked to patch all such places and audit the maps.
+
+- **What the map has there** (`wil.gmp`): the covered arcade's ceiling is the lvl-4 row `228,30..32` — lids
+  113 / 107 / 113 (the white coffered tiles) with lvl-5 lids 87 above it. The lvl-3 blocks below are the passage's
+  wall storey: `228,30` has `T = 0x0c7d` (tile 125), `228,32` `B = 0x0c7d`, `228,31` is an empty air block. Only
+  `228,31` got an underside (the t517 `deckCeiling` rule, tile 107, picked `228,31 lvl 4 z=4 -z tile 107`); the two
+  end cells `228,30` and `228,32` were skipped by `belowHasWalls` in the underside pass (`world3d_bake.cpp`), so
+  their lids' back faces were culled and the sky showed through where the coffered ceiling should run on.
+- **Fix** (`world3d_bake.cpp`): `belowHasWalls` removed from the pass's outer condition — a storey of wall words
+  below a lid no longer cancels the underside. The turn-208 `spanOverGround` (own wall words + ground further down
+  the column) now covers these roof blocks as well; the t517 `deckCeiling` rule is unchanged; diagonal shapes stay
+  excluded and partial shapes keep their own rectangle, so the turn-220 "brown wing" at the high-rise corner does
+  not come back. Inside enclosed buildings the added quad sits behind the walls (hidden).
+- **Measured** (`[render3d]` `undersides` / `world baked` in `wil`, `bil`, `ste`): wil 2722 → **3780** triangles,
+  270 485 → **271 543** (+529 quads); bil 5156 → **8752**, 334 576 → **338 172** (+1798 quads); ste 3590 →
+  **6434**, 312 312 → **315 156** (+1422 quads). In the game: picks from inside the arcade `228,30 lvl 4 z=4 -z tile
+  113`, `228,31 lvl 4 z=4 -z tile 107`, `228,32 lvl 4 z=4 -z tile 113`; the user's view (228.9,33.5, yaw 196°,
+  pitch 15°) shows the coffered ceiling continuous; the t517 spot (235.4,40.6, yaw 136°, pitch 22°) unchanged; TPP
+  shots at the turn-220 high-rise (around 63,175) and SunnySide (36,5) show no slabs or wings.
+- **The audit** (`tools/audit/audit_undersides.py`): replays the bake's underside rule straight from the `.gmp`
+  DMAP chunk for each district map (`--maps`, `--csv`, `--data`). `bil` / `wil` / `ste`: 9093 / 3941 / 7544
+  underside quads simulated — wall-storey ceilings 2388 / 729 / 1615 (the class fixed here; `wil 228,30` and
+  `228,32` are listed), deck ceilings 2988 / 969 / 3643 (t517), overhangs 3717 / 2243 / 2286 (t208). The
+  pixel-based exclusions of the bake (`tileIsObject`, `lidIsObject`) are not evaluated by the tool (they can only
+  remove rows); `--csv` writes `map,x,y,level,lid,kind`.
