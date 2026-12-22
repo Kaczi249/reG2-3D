@@ -20822,3 +20822,42 @@ rotated wrong.
     wall pairs of bil; +11 % geometry), ste 332 993, wil 287 752, all three hidden bakes exit 0.
   - `tools/build3d.sh --target gta2` clean.
 - **Docs**: README-3D (two-sided bake note), PLAN-3D bullet 602.
+
+## Turn 603 — the sprite → model change staggered: the card dissolves away, a short gap under the defocus, then the model fades in
+
+The user: "teraz widzę, jak jedno znika pojawia się drugie, trzeba to zrobić z opóźnieniem, żeby było płynniej".
+
+- **What the user saw.** Turn 513 cut the sprites to the models on one frame (`sSwoop >= kModelSwapSwoop`, 0.33)
+  under the defocus: on that single frame every game-sprite card was gone and every 3D model was there — one
+  picture gone and the next one there, so the swap still read as a pop even though the blur peaked on it. Nothing
+  was gradual: the model had no fade-in, the card no fade-out.
+- **The stagger** (`Source/3D/frame3d.cpp`): three steps over the swoop, the same curves in both directions —
+  - the game-sprite card's own alpha (`ViewTransitionSpriteFade()`, new) fades 1 → 0 over swoop 0.22..0.32
+    (`kSwapSpriteOutStart` / `kSwapSpriteOutEnd`), while the cards still lie flat in the map plane
+    (`models_sprite.vert.glsl`'s `lying` holds to swoop 0.33), so a body dissolves away in the top-down picture;
+  - a short gap 0.32..0.35 with neither drawn — the defocus bell is now centred on it (`kSwapBlurCentre` = 0.335,
+    `kBlurSpan` = 0.25 unchanged), so the blur is at its widest on the frames the body is missing;
+  - the 3D model fades 0 → 1 over 0.35..0.45 (`kSwapModelInStart` / `kSwapModelInEnd`) through
+    `ViewTransitionModelBlend()` (no longer a 0/1 step, a smoothstep over that interval), the renderer's
+    `Instance::mFade` / `uFade = nearFade * mFade` path from turn 483.
+  The card and the model are never both non-zero (only `REG2_3D_MODELBLEND=<0..1>` still cross-fades both at one
+  value, model = v, card = 1 − v, as the still tool), so the turn 483 ghost (a card and a model in one place at
+  complementary alpha) cannot come back: the body disappears and only then arrives.
+- **HideSprite / AddStaticPropModel**: `HideSprite` computes both `modelBlend` and `spriteFade` (1 in the top-down
+  3D shadow-only branch, where there is no fade); the car and body branches add the billboard at `spriteFade`
+  while `modelBlend` is 0 (the card's fade-out), and add the model at `modelBlend` once the card has gone
+  (`modelBlend < 0.999`, with the billboard only when `spriteFade > 0.001`, i.e. the override). The prop branch
+  adds its card at `spriteFade`; `AddStaticPropModel` still skips the model while `modelBlend` is 0.
+- **`[veildbg]`** now logs `spr` and `model` beside `veil` and `blur`.
+- **Measured** (hidden `bil` run, 146 fps, player at 44.5 100.2, `REG2_3D_TPP=0`, `REG2_3D_VKEYAT=900,1500`):
+  - dive: card fades f916..f924 (`spr` 0.9978 → 0.0063, 9 frames), gap f925..f927 (`model` 0, `blur` 0.9959 /
+    0.9998 / 0.9912 — the bell's peak is in the gap), model fades f928..f935 (`model` 0.0302 → 0.9797, 8 frames,
+    `blur` 0.97 → 0.61), fully there f936;
+  - climb: model fades out f1547..f1554 (`model` 0.9795 → 0.0090), gap f1555..f1557 (`blur` 0.9962 / 1.0000 /
+    0.9935), card fades in f1558..f1565 (`spr` 0.0199 → 0.9688), full f1566;
+  - frames captured at the open road (52, 100; `GTA2GL_CAPTURE` 880-975, the capture's slower 77 fps making each
+    fade ~3 frames): the car and pedestrian cards visibly fade out (flips 911-914), the models arrive after (flips
+    915-918) — never both at once;
+  - `tools/build3d.sh` builds clean.
+- **Docs**: README-3D (the defocus paragraph re-centred, the switch paragraph rewritten as "Staggered sprite →
+  model change"), PLAN-3D bullet 603.

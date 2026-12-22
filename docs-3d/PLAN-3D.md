@@ -1404,3 +1404,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   own normal instead of dropping one by `CaptureReadability`; bil church rose window (42,101..102 lvl 3-4, tile
   388 modes 4/5/1/0) now renders round in 3D like the classic 2D frame; bil 340 258 → 377 461 triangles, ste/wil
   bakes exit 0, build clean.
+- 603: the sprite → model change staggered (the turn 513 hard cut still read as a pop): `ViewTransitionSpriteFade()`
+  fades the game-sprite card 1 → 0 over swoop 0.22..0.32, a gap 0.32..0.35 with neither drawn (the defocus bell
+  re-centred on it, `kSwapBlurCentre` 0.335), then `ViewTransitionModelBlend()` fades the model 0 → 1 over
+  0.35..0.45; measured at 146 fps: dive card 9 frames f916..f924, gap 3 (blur peak 0.9998 at f926), model 8 frames
+  f928..f935; climb model out f1547..f1554, gap 3, card in f1558..f1565; `veildbg` logs spr/model.

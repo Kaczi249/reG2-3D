@@ -35,7 +35,8 @@ void SetView3D(bool on);
 float ViewTransitionVeil();
 
 // The view change's screen defocus, 0 off .. 1 peak: the renderer widens the screen blur to this (the veil's
-// radius ties to it), centred on the frame the sprites swap to the 3D models so the cut lands under the blur.
+// radius ties to it), centred on the gap between the sprite card fading out and the 3D model fading in, so the
+// sprite -> model change lands under the blur.
 float ViewTransitionBlur();
 
 // The view's yaw in radians: the direction the camera looks, which is the direction the character aims in TPP, and

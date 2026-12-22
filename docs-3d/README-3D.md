@@ -1047,25 +1047,30 @@ irradiance weighted by the baked sky visibility — see the level-ambient row of
   `REG2_3D_VEIL=<0..1>` holds it at that strength for a still, `REG2_3D_VEILDBG=1` logs `[veildbg]` (frame, view,
   swoop, veil, blur) every frame.
   **Screen defocus (turn 513).** `ViewTransitionBlur()` in `frame3d.cpp` is a bell over the swoop centred on the
-  sprite → model cut (`kModelSwapSwoop` = 0.33, `kBlurSpan` = 0.25, `1 − |sSwoop − kModelSwapSwoop| / kBlurSpan`
-  smoothstepped): 0 → 1 → 0, at its widest on the very frame the picture changes, in both directions. The renderer
-  multiplies it by `kVeilBlurHeight` = 0.016 of the target's height and feeds it to `kVeilFS` as `uVeilBlur`
-  (`gl_renderer.cpp`): a 12-tap golden-angle disc blur over the whole frame ahead of the veil's zoom smear, round
-  through `uVeilAspect`, so the same part of the picture is blurred at any resolution. Uniforms `mUniVeilBlur` /
-  `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in `PresentImage` / `CompositeSurface`, composed by
-  `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE` shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the
-  defocus at a strength for a still.
-  **Sprite → model switch (turn 483, turn 513).** `ViewTransitionModelBlend()` in `frame3d.cpp` picks the picture
-  for a car, pedestrian or modelled prop: 0 its game-sprite billboard (the top-down end of the swoop, where the
-  billboards drawn from the game's own top-down pose are the 2D picture) → 1 its 3D model, at `kModelSwapSwoop` =
-  0.33 of the swoop. That is the point the cards stop lying flat in the map plane (`models_sprite.vert.glsl`'s
-  `lying`, on until the dive's eased clock reaches e = 0.21) and would start to stand up against the 2D frame. It
-  is a hard cut under the defocus above; the turn 483 cross-fade (a sprite card and a model in the same place at
-  complementary alpha, a ghost over every body) now only happens through `REG2_3D_MODELBLEND=<0..1>`, which holds
-  the blend at that value for a still: `HideSprite` registers the model at fade = blend
-  (`PortModels3DDraw::SetLastFade`, `uFade = nearFade * mFade`) AND its sprite billboard at 1 − blend
-  (`uSpriteTint.a`, GL and Vulkan, blended with depth writes off); `AddStaticPropModel` adds the prop model at the
-  same fade and `HideSprite` the prop's card. `REG2_3D_API view` snaps; the GAME menu 3D VIEW switch lands the swoop
+  gap between the sprite card leaving and the model arriving (`kSwapBlurCentre` = 0.335, `kBlurSpan` = 0.25,
+  `1 − |sSwoop − kSwapBlurCentre| / kBlurSpan` smoothstepped): 0 → 1 → 0, at its widest on the frames neither body
+  is drawn, in both directions. The renderer multiplies it by `kVeilBlurHeight` = 0.016 of the target's height and
+  feeds it to `kVeilFS` as `uVeilBlur` (`gl_renderer.cpp`): a 12-tap golden-angle disc blur over the whole frame
+  ahead of the veil's zoom smear, round through `uVeilAspect`, so the same part of the picture is blurred at any
+  resolution. Uniforms `mUniVeilBlur` / `mUniComposeVeilBlur` set in `Present` / `Compose`, zeroed in
+  `PresentImage` / `CompositeSurface`, composed by `ReadLogical` when either clock is non-zero (`GTA2GL_CAPTURE`
+  shows it). Switch: `REG2_3D_BLUR=<0..1>` holds the defocus at a strength for a still.
+  **Staggered sprite → model change (turn 483, turn 513, turn 603).** `ViewTransitionSpriteFade()` and
+  `ViewTransitionModelBlend()` in `frame3d.cpp` pick the picture for a car, pedestrian or modelled prop. The card
+  goes first: the game-sprite billboard's own alpha fades 1 → 0 over swoop 0.22..0.32 (`kSwapSpriteOutStart` /
+  `kSwapSpriteOutEnd`) while the cards still lie flat in the map plane (`models_sprite.vert.glsl`'s `lying`, on
+  until the dive's eased clock reaches e = 0.21, swoop 0.33). Then a short gap (0.32..0.35) with neither drawn —
+  the defocus above peaks on it — and the 3D model fades 0 → 1 over 0.35..0.45 (`kSwapModelInStart` /
+  `kSwapModelInEnd`). Never both at once, so no body is drawn twice (the turn 483 cross-fade was a ghost: a card
+  and a model in one place at complementary alpha) and no one-frame cut either (turn 513): the body dissolves away
+  and then arrives. `HideSprite` adds the billboard at `spriteFade` while `modelBlend` is 0 (the card's fade-out),
+  and adds the model at `modelBlend` once the card is gone (the billboard only when `spriteFade` > 0.001, i.e. the
+  still override); `AddStaticPropModel` adds the prop model at `modelBlend` (skipped while 0) and `HideSprite` the
+  prop's card at `spriteFade`. The fades use the turn 483 renderer path: the model shader multiplies
+  `uFade = nearFade * mFade` (`PortModels3DDraw::SetLastFade`) and the sprite billboards fade through
+  `uSpriteTint.a` (GL and Vulkan, blended with depth writes off). Both directions use the same curves (on the climb
+  the model leaves first, then the card returns). `REG2_3D_MODELBLEND=<0..1>` holds the old cross-fade at one value
+  (model = v, card = 1 − v) for a still. `REG2_3D_API view` snaps; the GAME menu 3D VIEW switch lands the swoop
   clock on the chosen view's end pose.
   **Dive from the game's 2D camera (turn 504).** `SwoopCamera` starts the dive at the game's own 2D camera place
   (`gViewCamera->mCurPos`, the eye the top-down picture is drawn from) and glides its pivot to the character's
