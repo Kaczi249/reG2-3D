@@ -1286,3 +1286,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 569: top-down vehicle cards no longer show the lacquer: `AnalyzeCarSpritePaint` writes `SpriteTex::mPaintSource`
   (the 3D car models + sheet read it through `SpritePaintPixels`), `mSource` stays the original pixels that
   `SpriteTextureCrisp` uploads for the top-down cards.
+- 570: top-down sprite cards use the full scene `Shade` + `FogAndFade` again (sun shape/shadow at `uSpriteSunLift`,
+  GI/AO, specular, fog) instead of turn 559's plain 2D lighting; `REG2_3D_SPRITEPLAIN=1` restores the plain look for
+  an A/B.

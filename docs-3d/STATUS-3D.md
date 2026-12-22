@@ -19689,3 +19689,23 @@ original sprite is wanted, not the one turned into lacquer.
   `topdown on 12` at 159.5 149.5, hour 13, 2560×1440): the four traffic car cards (police car, red car, blue car,
   taxi) draw the art's own hard pixels — the taxi's hot-dog sign, the police car's light bar and the lamps are the
   originals, no smooth lacquer panel. The car-sheet path (3D models) still reads `mPaintSource`.
+
+## Turn 570 — top-down sprites take the full scene shading again
+
+The user: make the vehicle, ped and other sprites match the shaders, lighting and shading — it had been switched off
+for testing.
+
+- **What was off.** Turn 559 put the top-down 3D view's sprite cards on `Shade`'s `plain` form (`uSpritePlain` = 1 in
+  `PortModels3DDraw::Draw` and `SpriteDraw::mPlain` in the Vulkan capture): flat `uAmbientLight` + the moving lamps
+  only, no sun shape or shadow, no GI/AO, no sun tint/specular, and no `FogAndFade` — so the cards kept the 2D
+  colours but ignored the scene's lighting.
+- **Now.** The top-down card pass leaves `uSpritePlain` at 0 and passes plain 0 to the Vulkan capture: every card
+  goes through the normal `Shade` + `FogAndFade` the world and the 3D models use (the shadow query is already lifted
+  to `uSpriteSunLift` above the card's shadow-only model). `REG2_3D_SPRITEPLAIN=1` (static switch in
+  `models3d_draw.cpp` `Draw`, `plainCards = topDownCards && sSpritePlainSwitch`) restores turn 559's flat 2D look
+  for an A/B. Shader comments updated (`models_sprite.frag.glsl`, `lighting.glsl`, `vulkan3d/sprite_frame.glsl`);
+  no shader logic changed.
+- **Measured.** `sh tools/build3d.sh --target gta2` clean. Hidden GL top-down 3D (`/tmp/reg2_t570`, wil, hour 13,
+  `topdown on 12` at 159.5 149.5, 2560×1440): cars and peds standing in the elevated road's shadow are visibly
+  darkened by the sun shadow map, the lit road keeps its brightness, no GPU errors; the same run with
+  `REG2_3D_SPRITEPLAIN=1` (`/tmp/reg2_t570b`) draws the saturated flat-lit peds again (the old look).

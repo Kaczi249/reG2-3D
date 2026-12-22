@@ -129,7 +129,9 @@ GLint sSpriteSunLift;
 GLuint sSpriteProgram;
 GLint sSpriteCentre, sSpriteSize, sSpriteAngle, sSpriteSheet, sSpriteShadowPass, sSpriteFlat, sSpriteEmissive;
 GLint sSpriteTint, sSpriteSoft;
-// Turn 559: the top-down 3D view's cards keep the classic 2D sprite colours (Shade's plain form, uSpritePlain).
+// Turn 559: the top-down 3D view's cards took the classic 2D sprite colours (Shade's plain form, uSpritePlain).
+// Turn 570: off by default — the cards go through the full scene Shade (sun, shadows, GI/AO, fog) like the world
+// and the 3D models; REG2_3D_SPRITEPLAIN=1 restores the flat 2D lighting for an A/B.
 GLint sSpritePlain;
 PortPass3D::LightUniforms sSpriteLight;
 GLuint sSpriteVao, sSpriteVbo;
@@ -7561,9 +7563,17 @@ void Draw(const GLFuncs& gl)
             // at or above the sprite (a bridge deck, a walkway, a wall's face) covers it as the 2D renderer's
             // blocks drawn after that layer's sprites do, and a pile-up of cards keeps the game's order.
             const bool topDownCards = sTopDownSprites && !depthPass;
+            // Turn 570: the top-down cards are shaded by the scene like the world and the 3D models (sun shape,
+            // shadow maps at uSpriteSunLift, GI/AO, fog); REG2_3D_SPRITEPLAIN=1 brings back turn 559's flat 2D
+            // lighting (art × uAmbientLight + moving lamps, no fog) for a comparison.
+            static const bool sSpritePlainSwitch = getenv("REG2_3D_SPRITEPLAIN") != nullptr;
+            const bool plainCards = topDownCards && sSpritePlainSwitch;
             if (topDownCards)
             {
                 gl.glDepthMask(GL_FALSE);
+            }
+            if (plainCards)
+            {
                 gl.glUniform1f(sSpritePlain, 1.0f);
             }
             // A sprite stand-in that is dissolving out during the 2D <-> 3D view change (Instance::mFade < 1) is
@@ -7651,7 +7661,7 @@ void Draw(const GLFuncs& gl)
                     // the same order-over-depth picture the GL path draws with the depth test off.
                     CaptureSpriteDraw(texture, instance.mX, instance.mY, instance.mZ, instance.mSpriteWidth,
                                       instance.mSpriteHeight, instance.mAngle, instance.mFlat, 0.0f, 0.0f,
-                                      instance.mSunLift, topDownCards ? 1.0f : 0.0f, white,
+                                      instance.mSunLift, plainCards ? 1.0f : 0.0f, white,
                                       topDownCards ? 0 : (fading ? 1 : 0), (fading || topDownCards) ? 0 : 1,
                                       topDownCards ? 1 : 1);
                 }

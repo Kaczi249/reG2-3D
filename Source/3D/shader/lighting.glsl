@@ -126,8 +126,9 @@ float SceneSkyVisibility(vec3 world)
 // every surface; the top-down 3D view's sprite cards pass their own point lifted to the roof of the shadow-only
 // model they lie under (uSpriteSunLift), so a car or a body does not shade its own picture.
 // Turn 559: `plain` keeps a surface to the classic 2D renderer's own lighting — the art times the level's flat
-// ambient and the moving lights — with none of the 3D view's sun shape, shadow, GI, AO, sun tint or specular. The
-// top-down 3D view draws its sprite cards this way, so they keep the original palette colours.
+// ambient and the moving lights — with none of the 3D view's sun shape, shadow, GI, AO, sun tint or specular.
+// Turn 570: only the A/B switch REG2_3D_SPRITEPLAIN=1 uses it for the top-down sprite cards; normally they take
+// the full Shade like the world and the 3D models.
 vec3 Shade(vec3 art, vec3 normal, vec3 world, vec3 shadowWorld, vec3 specular, float shininess, float ao,
            float shade, float plain)
 {

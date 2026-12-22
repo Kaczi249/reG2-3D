@@ -15,5 +15,6 @@ layout(set = 0, binding = 13, std140) uniform SpriteFrame
 #define uEmissive (sf.mRows[3].x)
 #define uSpriteSoft (sf.mRows[3].y)
 #define uSpriteSunLift (sf.mRows[3].z)
-// Turn 559: the top-down 3D view's sprite cards keep the classic 2D colours (Shade's plain form).
+// Turn 559: the top-down 3D view's sprite cards took the classic 2D colours (Shade's plain form); turn 570 leaves
+// them to the normal Shade unless REG2_3D_SPRITEPLAIN=1.
 #define uSpritePlain (sf.mRows[3].w)

@@ -88,9 +88,10 @@ void main()
     REG2_OUT_COLOUR(vec4(clamp(texel.rgb * 0.55, 0.0, 1.0), 1.0));
     return;
   }
-  // Turn 559: the top-down 3D view's cards keep the original 2D sprite colours — the art times the level's flat
+  // Turn 559: the top-down 3D view's cards took the original 2D sprite colours — the art times the level's flat
   // ambient and the moving lights (Shade's plain form) — with none of the 3D view's sun shape, shadow, GI, AO, sun
-  // tint or distance fog, which tinted the palette art away from the 2D picture.
+  // tint or distance fog. Turn 570: off by default; the cards take the normal Shade/FogAndFade below, and
+  // REG2_3D_SPRITEPLAIN=1 selects this branch for an A/B.
   if (uSpritePlain > 0.5)
   {
     vec3 plainLit = Shade(texel.rgb, vec3(0.0, 0.0, 1.0), vWorld, vWorld, vec3(0.0), 24.0, 1.0, 1.0, 1.0);

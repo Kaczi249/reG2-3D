@@ -2191,12 +2191,14 @@ same silhouette the 3D view casts:
   layer's sprites cover them in the classic 2D renderer — hides the card; the cards still write no depth, so a
   pile-up keeps the game's order. A card lies 2 cm over its own layer (the shader's `0.02` lift), so the ground it
   stands on does not z-fight it.
-- **The top-down cards keep the classic 2D sprite colours (turn 559).** The shared `Shade` (`lighting.glsl`) took a
-  ninth `plain` argument: `ambient = uAmbientLight` (no GI/hemisphere), no sun shape/shadow (`shape` 1), no sun
-  bounce, no sun tint (`uSunColour` mixed out) and no specular — the art times the level's flat ambient and the
-  moving lights, exactly the classic 2D renderer's own sum. `models_sprite.frag.glsl` branches on `uSpritePlain`
-  (GL uniform from `models3d_draw.cpp`, Vulkan `SpriteFrame` row 3.w via `SpriteDraw::mPlain`) and skips
-  `FogAndFade` for those cards. TPP billboards, flames and effect quads are unchanged.
+- **Turn 570: the top-down cards take the normal scene lighting and shading.** The shared `Shade` (`lighting.glsl`)
+  has a ninth `plain` argument from turn 559 (`ambient = uAmbientLight`, no GI, no sun shape/shadow, no sun bounce,
+  no sun tint, no specular, and `models_sprite.frag.glsl` skips `FogAndFade`), which the top-down cards used until
+  turn 570 to keep the classic 2D colours. It is now off by default: the cards go through the full
+  `Shade` + `FogAndFade` like the world and the 3D models — sun shape, the sun/lamp shadow maps queried at
+  `uSpriteSunLift` (above their own shadow-only model), GI/AO, specular, fog — so cars, peds and other sprites darken
+  in shadows and pick up the hour's light. `REG2_3D_SPRITEPLAIN=1` restores the turn-559 flat 2D lighting for an
+  A/B (GL `sSpritePlain`, Vulkan `SpriteDraw::mPlain` → `SpriteFrame` row 3.w).
 - The cards sample the art at its own resolution: `SpriteTextureCrisp` (`SpriteTex::mCrispId`, GL_NEAREST, no mips,
   `PortVkModels::kNearest`) instead of the 4× Lanczos upscale the 3D surfaces use; `planTiers` skips `mShadowOnly`
   instances (no car-sheet uploads for a pass that does not draw the model).
