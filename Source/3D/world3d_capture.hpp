@@ -120,6 +120,8 @@ int FinalizeWallGaps();
 // The map's own tile number for a texture: the bake walks the tile table once, so a surface the pick names can be
 // reported as the number the map data uses ("tile 577") instead of an address a screenshot cannot be compared with.
 void RegisterTileNumber(const void* pTexture, int tileNumber);
+// Whether a see-through side with this tile (0..1023) has something to look through: a fence, not a painted wall.
+bool TileHasHoles(int tileNumber);
 
 // The triangles from `from` on that show `pTexture` belong to `pKey` from now on. Doors of one kind share their tiles,
 // so each door needs a key of its own.

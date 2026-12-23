@@ -1501,6 +1501,7 @@ int FinalizeWallGaps()
 namespace
 {
 std::map<const void*, int> sTileNumber;
+const void* sNumberTexture[1024]; // the other way round, for every number: some share a texture
 }
 
 void RegisterTileNumber(const void* pTexture, int tileNumber)
@@ -1509,11 +1510,18 @@ void RegisterTileNumber(const void* pTexture, int tileNumber)
     {
         return;
     }
+    sNumberTexture[tileNumber] = pTexture;
     std::map<const void*, int>::iterator it = sTileNumber.find(pTexture);
     if (it == sTileNumber.end() || tileNumber < it->second)
     {
         sTileNumber[pTexture] = tileNumber;
     }
+}
+
+bool TileHasHoles(int tileNumber)
+{
+    const std::map<const void*, bool>::const_iterator it = sTileHasHoles.find(sNumberTexture[tileNumber]);
+    return it == sTileHasHoles.end() || it->second;
 }
 
 bool CoveredBox(int from, int to, float minX, float maxX, float minY, float maxY, float minZ, float maxZ)
