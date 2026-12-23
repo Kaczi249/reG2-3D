@@ -997,16 +997,16 @@ float PedBlend(float speed, float lo, float hi)
 
 PedWalk sPedWalk[kKeptStates];
 float sWalkDt = 1.0f / 60.0f;
+// The same frame in the world's own time: a quarter of it while the WEAPON WHEEL or the RADIO DIAL is up, none in a
+// pause.
+float sWorldDt = 1.0f / 60.0f;
 
 // `animState` is the game's own Char_Anim_state: its walk and run cycles keep playing while the body stands still
-// (walking into a wall, turning on the spot), and the port needs that state to time a step it cannot measure.
+// (walking into a wall, turning on the spot), and the port needs that state to time a step it cannot measure. `dt` is
+// the world's time, as the ground a body covers is; when none passed, the pose stays as it was.
 void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float* pSwing, float* pRun, float* pSpeed,
              int animState)
 {
-    if (dt <= 0.0f)
-    {
-        dt = 1.0f / 60.0f;
-    }
     PedWalk* pSlot = &KeptState(sPedWalk, pKey);
     if (!pSlot->mLastFrame)
     {
@@ -1019,7 +1019,7 @@ void PedGait(const void* pKey, float x, float y, float dt, float* pPhase, float*
     pSlot->mY = y;
     pSlot->mLastFrame = sFrameCounter;
     // A body teleports (a respawn, a script) rather than walking: that jump is not a stride.
-    if (distance < 1.5f)
+    if (dt > 0.0f && distance < 1.5f)
     {
         // The speed that drives the blend is smoothed: one slow frame (a turn, a step off a kerb) must not make the
         // body stumble between a walk and a run.
@@ -6403,7 +6403,7 @@ bool HideSprite(void* pSprite)
                         else
                         {
                             float speed = 0.0f;
-                            PedGait(p, caster.mX, caster.mY, sWalkDt, &caster.mPhase, &caster.mSwing, &caster.mRun,
+                            PedGait(p, caster.mX, caster.mY, sWorldDt, &caster.mPhase, &caster.mSwing, &caster.mRun,
                                     &speed, pChar->mAnimationState);
                         }
                         PortModels3DDraw::CapturePedShadow(caster);
@@ -6875,7 +6875,7 @@ bool HideSprite(void* pSprite)
                     // spot where the game laid him down. The collapse is animated over a third of a second (the
                     // body tips over about its feet) instead of cutting from the standing pose to the lying one,
                     // so being hit reads as a fall.
-                    pAnim->mFall = Clamp01(pAnim->mFall + sWalkDt / 0.34f);
+                    pAnim->mFall = Clamp01(pAnim->mFall + sWorldDt / 0.34f);
                     // Which way he went down and how he lies, read from the very sprite the top-down view would draw:
                     // the lying poses of the ped block are offsets 72 (on his back, arms up), 80 (on his face), 156
                     // and 157 (the two twisted ones, 156 face down and 157 on his back). While the game is still
@@ -6968,7 +6968,7 @@ bool HideSprite(void* pSprite)
                     // Back on his feet: forget the collapse so a second knock-down falls again instead of snapping.
                     pAnim->mFall = 0.0f;
                     float phase = 0.0f, swing = 0.0f, run = 0.0f, speed = 0.0f;
-                    PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWalkDt, &phase, &swing, &run, &speed,
+                    PedGait(p, ToF(p->mXy.x), ToF(p->mXy.y), sWorldDt, &phase, &swing, &run, &speed,
                             pChar->mAnimationState);
                     // The stride comes from the distance the body covered and its length from the speed, so the cadence
                     // follows how fast he is actually going: a slow step takes longer than a fast one, and a body
@@ -6990,7 +6990,7 @@ bool HideSprite(void* pSprite)
                         {
                             LogLine("[gait] drawn %d moving, %d standing; last at %.2f %.2f phase %.2f swing %.2f run "
                                     "%.2f speed %.2f cells/s dt %.3f\n",
-                                    sMoving, sStill, ToF(p->mXy.x), ToF(p->mXy.y), phase, swing, run, speed, sWalkDt);
+                                    sMoving, sStill, ToF(p->mXy.x), ToF(p->mXy.y), phase, swing, run, speed, sWorldDt);
                             sMoving = sStill = 0;
                         }
                     }
@@ -8631,6 +8631,10 @@ void PresentTpp()
         {
             sWalkDt = 1.0f / 60.0f;
         }
+        static f64 sLastWorld;
+        const f64 world = PortFrameLoop::WorldSeconds();
+        sWorldDt = world > sLastWorld && world - sLastWorld < 0.25 ? static_cast<float>(world - sLastWorld) : 0.0f;
+        sLastWorld = world;
         const Uint64 now = SDL_GetTicks();
         sFrameCounter++;
         PortModels3DDraw::SetClock(static_cast<float>(now) / 1000.0f);
