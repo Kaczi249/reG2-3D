@@ -5,6 +5,8 @@
 #include "saveany.hpp"
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): the GAMEPAD LAYOUT page's pad picture and its labels
 #include "pad_layout.hpp"
+// reG2-3D: ListSaves, after SAVE GAME
+#include "options_menu.hpp"
 #include "pause_menu.hpp"
 #include "Draw.hpp"
 #include "Frontend.hpp"
@@ -2598,7 +2600,17 @@ Result HandleInput(Input input)
                     return kNextStation;
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): SAVE GAME writes the selected slot
                 case kSaveSlot:
-                    return PortSaveAny::SaveSelected() ? kEntered : kNothing;
+                {
+                    if (!PortSaveAny::SaveSelected())
+                    {
+                        return kNothing;
+                    }
+                    // reG2-3D: the LOAD tab lists the new save at once
+                    PortSaves::Entry saves[PortSaves::kMaxSaves];
+                    bool cities[PortSaves::kNumCities];
+                    OfferSaves(saves, PortOptionsMenu::ListSaves(NULL, saves, cities), cities);
+                    return kEntered;
+                }
                 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): GAMEPAD LAYOUT's view
                 case kPadView:
                     PortPadLayout::ToggleView();
