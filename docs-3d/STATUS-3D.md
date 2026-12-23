@@ -24208,3 +24208,46 @@ means making the end fittings read the same station the tub does — that is the
 **Tried and not used also:** the arch-lip flare scale (offsets × 0.6: 0.9679, 16 models worse) and the bbox- vs
 cell-centred evaluation of `plan_iou` (cell-centring scores the fleet *lower*, 0.9675 vs 0.9677, so the bbox
 centring stays).
+
+## Turn 695 — the nose and tail stations pulled back to the sprite's own tip (capped at 5 art px)
+
+Turn 694 measured the end-station pull-back (`min(smoothed, raw)`) at 0.9677 -> 0.9685 and left it out for 5 crossing
+models. The root cause of the read is systematic: the outermost station is the 3-point average of the measured ones
+and that average lifts the tip toward the station behind it — over the fleet the end station stands a median **+4.75
+art px** above the art's last row (98 % of the ends too wide), where the raw station the spec measured is +2.0. The
+pull-back is now capped (`END_TAPER_MAX_CUT`, `tools/models/blender/build_car.py`, applied right after
+`WHEEL_RADIUS`):
+
+| cap (art px) | fleet mean | note |
+|---|---|---|
+| none (turn 694) | 0.9680 | baseline |
+| 1.5 | 0.9686 | 63 gains, 6 losses |
+| 2.0 | 0.9687 | 60 / 8 |
+| 2.5 | 0.9688 | 61 / 7 |
+| 3.0 | 0.9688 | 60 / 9 |
+| 4.0 | 0.9689 | 60 / 9 |
+| **5.0** | **0.9689** | **61 gains, 8 losses, no crossing — chosen** |
+| 6.0 | 0.9690 | the Coupe 040 and the Pickup 069 gain crossings (17 + 11) |
+| uncapped (to the raw station) | 0.9685 | 5 crossing models (040, 045, 059, 060, 069) |
+
+**The arch skip.** An end whose wheel arch is clipped by the end plane keeps its station: the Roadster 045's front
+axle sits 16 mm behind the nose (`|station - axle| < WHEEL_RADIUS * ARCH_RADIUS + flare`), the flank there is the
+arch's own flare, and moving that station tipped the arch lip's ring into the paint (`car_paint`/`car_trim`, 26
+pairs at a 2 px cut, 16 even at 1 px). With the skip the 045's tail still tapers and gains +0.0010.
+
+**Measured** (71 models rebuilt — every car whose ends carried a cut; byte-identical: 061, 066 and the wrecks
+072-081, whose outline is the raw station list already): 083 0.9617 -> **0.9650**, 053 0.9760 -> **0.9791**, 016 0.9731 -> **0.9762**,
+037 0.9658 -> **0.9688**, 008 0.9722 -> **0.9748**, 048 0.9701 -> **0.9724**, 047 0.9690 -> **0.9713**, 071 0.9427 ->
+**0.9450**, 038 0.9513 -> **0.9533**, 040 0.9766 -> **0.9786**, 046 0.9737 -> **0.9756**, 044 0.9610 -> 0.9627, 050/051
+-> 0.9650/0.9648, 062 0.9781 -> 0.9797, 011 0.9936 -> 0.9949, 055 0.9832 -> 0.9845, 033 0.9631 -> 0.9643, 057 0.9763
+-> 0.9775, 005 0.9615 -> 0.9626, 045 0.9690 -> 0.9699, 065 0.9702 -> 0.9712, 082 0.9691 -> 0.9701, 002 0.9801 ->
+0.9809, 030 0.9796 -> 0.9805, 031 0.9668 -> 0.9677, 032 0.9939 -> 0.9947, 018 0.9642 -> 0.9650, 027 0.9754 ->
+0.9761, 067/068 -> 0.9752; losses are small: 029 −0.0005, 069 −0.0004, 000 and 007 −0.0003, 036 −0.0002, 004/052
+−0.0001, 063 −0.0000. Fleet 392 377 -> **393 213** triangles, slivers 17 069 -> **16 994**, crossings 0, inverted
+winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated sets, 0 `--intersect` pairs, plan IoU mean 0.9680 ->
+**0.9689**, lowest still the Truck Cab SX 064 0.9378, `test_build_car.py` passes.
+
+**Tried and not used:** adding the tub's own stations to the three-box arch lip ring (`zs=` on the `add_arch_lips`
+call): no effect on the 045 crossing and it put 9 `car_lamp`/`car_paint` pairs on the Coupe 037; a narrower bonnet
+core (0.36 instead of 0.40 of the tub half): no effect on the 045; the arch-lip flare scale (0.9679, 16 models
+worse); the bbox- vs cell-centred `plan_iou` evaluation (cell-centred scores the fleet lower, 0.9675).

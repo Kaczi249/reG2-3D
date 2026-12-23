@@ -6828,3 +6828,15 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - Measured and left out: pulling the outermost station to the measured one (`min(smoothed, raw)`) is worth 0.9677 ->
   0.9685 over the fleet, but 040, 045, 059, 060 and 069 then have fittings cutting each other (lamp/trim, paint/trim)
   because the nose fittings still read the averaged station — see turn 694 in STATUS-3D.md.
+
+### Car models: the end stations pulled back to the art's tip (turn 695)
+
+- `tools/models/blender/build_car.py`, after `WHEEL_RADIUS`: the first and last station of the smoothed profile are
+  pulled back towards the measured station by at most `END_TAPER_MAX_CUT = 5.0` art px — the 3-point average lifts
+  the tip (median +4.75 art px above the art's last row, 98 % of the ends too wide). An end whose wheel arch is
+  clipped by the end plane (the Roadster 045's front axle 16 mm behind the nose) keeps its station. Swept: 1.5 ->
+  0.9686, 2.0 -> 0.9687, 2.5/3.0 -> 0.9688, 4.0/5.0 -> 0.9689 (5.0 clean), 6.0 -> 0.9690 but crossings on 040 and 069,
+  uncapped -> 0.9685 with 5 crossing models (turn 694).
+- Numbers: Furore GT 083 0.9617 -> 0.9650, 053 0.9760 -> 0.9791, Hatch 016 0.9731 -> 0.9762, Coupe 037 0.9658 ->
+  0.9688, 008 0.9722 -> 0.9748, 048 0.9701 -> 0.9724, 047 0.9690 -> 0.9713, Rumbler 071 0.9427 -> 0.9450; 71 models
+  rebuilt, fleet 393 213 triangles, slivers 16 994, crossings 0, plan IoU mean 0.9689, audits 83/83 clean.

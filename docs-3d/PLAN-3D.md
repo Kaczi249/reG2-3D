@@ -1845,3 +1845,7 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 694. `rear_taper` plytszy: `REAR_TAPER_NOSE/TAIL` 0.11/0.10 → 0.06/0.05 (van, bus, wreck, train); 17 modeli,
      034 0.9846 → 0.9878, 052 → 0.9810, 026 → 0.9746; flota 392 377 tris, średnia 0.9677 → 0.9680, 0 crossings.
      Odrzucone: stacja końcowa do surowej (`END_TAPER`=1.0 → 0.9685, ale 5 modeli z crossings: 040/045/059/060/069).
+695. Stacje końcowe profilu ściągnięte do zmierzonej (`END_TAPER_MAX_CUT = 5` art px, po `WHEEL_RADIUS`); koniec
+     z nadkolem uciętym przez płaszczyznę końca (045) bez ściągania. Przemiat: 1.5 → 0.9686, 2.0 → 0.9687, 4.0/5.0 → 0.9689
+     (5.0 czysto, 61 zysków / 8 strat), 6.0 → 0.9690 ale crossings 040/069. 71 modeli, 083 0.9617 → 0.9650, 053 → 0.9791,
+     016 → 0.9762, 037 → 0.9688; flota 393 213 tris, średnia 0.9680 → 0.9689.

@@ -213,6 +213,18 @@ MEASURED_SHAPES = ("hypercar", "bubble")
 # stations.
 STRAIGHT_SIDE_MAX_LIFT = 0.5
 
+# The nose and tail stations are the 3-point average of the measured ones, and that average reads wider than the
+# sprite's own tip: over the fleet the outermost station stands a median +4.75 art px above the art's last row (98 %
+# of the ends too wide), where the raw station the spec measured is +2.0. Pulling the end station back towards the
+# measured one, by at most this many art px (`build_car` after `WHEEL_RADIUS`):
+#   cap 1.5 -> 0.9686, 2.0 -> 0.9687, 2.5/3.0 -> 0.9688, 4.0/5.0 -> 0.9689 (5.0: 61 gains, 8 losses, no crossing),
+#   6.0 -> 0.9690 but the Coupe 040 and the Pickup 069 gain crossings (17 + 11), and the uncapped pull-back to the raw
+#   station (turn 694) -> 0.9685 with 5 crossing models (040, 045, 059, 060, 069).
+# The cut is skipped at an end whose wheel arch is clipped by the end plane (the Roadster 045's front axle sits
+# 16 mm behind the nose): the flank there is the arch's own flare, and moving the station tipped the arch lip's
+# ring into the paint (car_paint/car_trim, 26 pairs).
+END_TAPER_MAX_CUT = 5.0
+
 
 def straight_side(widths, lo=None, hi=None, outline=None):
     """The measured half widths with the cabin's pinch taken out: the stations `lo..hi` (the cabin, from the measured
@@ -337,6 +349,16 @@ def car_wheel_radius(radius_scale=1.0, sprite_adjust=True):
 
 
 WHEEL_RADIUS = car_wheel_radius()
+# The end stations the 3-point average reads wider than the art: pulled back towards the measured station by at
+# most `END_TAPER_MAX_CUT` art px. An end whose wheel arch reaches past it (a cab-over axle right at the nose, the
+# Roadster 045's front arch clipped by the nose plane) keeps its station: the flank there is the arch's own flare.
+_arch_reach = WHEEL_RADIUS * ARCH_RADIUS + max(0.007, width * 0.022)
+for _end, _axle in ((0, z_front_wheel), (len(smoothed) - 1, z_rear_wheel)):
+    if abs(stations_z[_end] - _axle) < _arch_reach:
+        continue
+    _cut = smoothed[_end] - half_widths[_end]
+    if _cut > 0.0:
+        smoothed[_end] -= min(_cut, END_TAPER_MAX_CUT * cell_x)
 # The sill sits at ~0.68 of the wheel radius: the tyres clearly carry the body and the floor pan no longer hangs
 # at their level. It scales with the car instead of being the old constant that swallowed small cars' wheels.
 BASE_CLEARANCE = max(0.026, min(WHEEL_RADIUS * 0.68, 0.060))
@@ -7232,6 +7254,13 @@ def build_threebox():
         add_rocker_strip(tub_flank, rocker_z0, rocker_z1, base + (belt - base) * 0.045,
                          max(0.012, (belt - base) * 0.035), bottom=tub_wall_bottom,
                          zs=[r[0] for r in (tub_used or ())])
+        if os.environ.get("REG2_DBG_LIP"):
+            for _az, _ay, _ar in arches:
+                sys.stderr.write("LIP arch az %.4f ay %.4f ar %.4f top %.4f flare %.4f\n" % (
+                    _az, _ay, _ar, _ay + _ar, max(0.007, width * 0.022)))
+            for _z in (stations_z[0], -0.4219, -0.3979, -0.3769, -0.35):
+                sys.stderr.write("LIP z %.4f half %.4f wall_top %.4f tub_h %.4f\n" % (
+                    _z, half_width_at(_z), tub_wall_top(_z), tub_h(_z)))
         add_arch_lips(tub_flank, arches, width, flank_plain=tub_flank_plain)
     if not pontoon_body:
         add_side_markers(tub_flank, lamp_y, stations_z[0], stations_z[-1], top_of=tub_wall_top,
