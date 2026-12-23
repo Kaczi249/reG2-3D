@@ -198,11 +198,24 @@ smoothed = [sum(half_widths[max(0, i - 1):min(len(half_widths), i + 2)]) /
 MEASURED_SHAPES = ("hypercar", "bubble")
 
 
+# How far the straight-flank flattening below may lift one station above the art's own half width: 1.5 art px. The
+# roof shading dips the measured stations by a pixel or two along the flank (the waves of turn 387, and lifting
+# those to the span's widest station is what removes them); a deeper, longer dip is the body's own waist — the
+# Sports Limousine 033 is 4 art px narrower over its whole cabin than at the fenders (rows 84..153 of its 64 x 218
+# sprite), the Furore GT 083 4 px (rows 40..71) — and lifting that to the fender width built a brick 2 px too wide
+# per side over a third of the car (turn 673: 033 0.9374 -> 0.9537, 083 0.9371 -> 0.9523). The 1940s bodies
+# (pontoon_40s, fastback, tapered) keep the full flatten: their tub is already narrowed by the hull scale, which
+# reads the flattened stations.
+STRAIGHT_SIDE_MAX_LIFT = 1.5
+
+
 def straight_side(widths, lo=None, hi=None, outline=None):
     """The measured half widths with the cabin's pinch taken out: the stations `lo..hi` (the cabin, from the measured
     glass) all take the widest of them, which is the fenders beside it; every other station keeps the art's own
     width, eased into that span over the one station either side so the step is a chamfer rather than a crease.
-    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured.
+    Without a measured cabin (no glass rows and no table window offsets) the widths stand as measured. Inside the
+    cabin span a station may stand at most `STRAIGHT_SIDE_MAX_LIFT` above the art's own width, so a real waist the
+    art draws stays (the shading dips are lifted to the flat width, a deep long waist is not).
 
     `outline` is the raw station list for a body whose sprite is its own outline rather than a car with a shaded
     cabin — a train (the ladders and plank bands of a wagon), a burnt wreck (the shell the fire left) or a box body
@@ -242,8 +255,10 @@ def straight_side(widths, lo=None, hi=None, outline=None):
                     out[i] = outline[i]
         return out
     flat = max(widths[lo:hi + 1])
+    named_body = ((spec.get("shape") or {}).get("body") or "") in ("pontoon_40s", "fastback", "tapered")
+    lift = None if named_body else STRAIGHT_SIDE_MAX_LIFT * cell_x
     for i in range(lo, hi + 1):
-        out[i] = flat
+        out[i] = flat if lift is None else min(flat, widths[i] + lift)
     for i in (lo - 1, hi + 1):
         if 0 <= i < n:
             out[i] = max(widths[i], widths[i] + (flat - widths[i]) * 0.5)

@@ -6771,3 +6771,12 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
   BAR) for the world vertex buffer and the model meshes the GPU reads every frame, `kHostCached` for the per-shot
   uniform blocks, `kHostPlain` (host visible + coherent) for staging. `REG2_3D_VKHOSTMEM=0` restores the old
   first-match selection (A/B), `REG2_3D_VKHOSTDBG=1` logs the memory type, flags and heap of every host buffer.
+
+### Car models: the straight flank is capped 1.5 art px above the sprite (turn 677)
+
+- `tools/models/blender/build_car.py`, `straight_side` + `STRAIGHT_SIDE_MAX_LIFT = 1.5`: the cabin-span flattening
+  (turn 387) now lifts a station at most 1.5 art px above the measured width, so the shading dips are removed while a
+  real waist the sprite draws stays. The 1940s bodies (`pontoon_40s`, `fastback`, `tapered`) keep the full flatten —
+  their tub is already narrowed by the hull scale.
+- Numbers: Sports Limousine 0.9374 -> 0.9537, Furore GT 0.9371 -> 0.9523, 17 models rebuilt, fleet 390 339
+  triangles, slivers 16 983, plan IoU mean 0.9662, audits 83/83 clean.

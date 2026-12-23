@@ -23748,3 +23748,34 @@ the four diagonal beams at (43,112), (45,112), (43,114), (45,114) lvl 5 now carr
 the probe of the screenshot's columns (x 41..46, y 111..116, lvl 2..6) finds no face left without a fill.
 All maps: 190 135 -> 198 149 faces (ste 27 269 -> 28 526, wil 21 233 -> 22 094, bil-multi 29 621 -> 31 727 …);
 the editor's edit layer builds in 0.12 s (63 540 triangles).
+
+## Turn 677 — the straight flank is capped 1.5 art px above the sprite: a real waist stays
+
+`straight_side` flattened every station of the measured cabin span to the span's widest (turn 387: the sprite's
+roof shading dips the flank and lofted it read as waves). On the bodies whose sprite draws a **real waist** — the
+Sports Limousine 033 is 4 art px narrower over its whole cabin than at its fenders (28 against 32 over rows 84..153
+of its 64 x 218 sprite), the Furore GT 083 likewise (28 against 32, rows 40..71) — that made the model a brick the
+art's own outline does not draw: 033 carried a 2 px red band down each flank over a third of its length.
+
+- **`STRAIGHT_SIDE_MAX_LIFT = 1.5`** (`tools/models/blender/build_car.py`, `straight_side`): inside the cabin span a
+  station may stand at most 1.5 art px above the art's own half width (`min(flat, widths[i] + lift)`). The shading
+  dips (1-2 px) are still lifted to the flat width; a deeper, longer dip — the body's waist — is kept.
+- **The 1940s bodies are excluded** (`shape.body` in `pontoon_40s`, `fastback`, `tapered`): their tub is narrowed a
+  second time by the pontoon `hull_scale`, which reads the flattened stations, so the full flatten is what they
+  want — capping them cost the 031 coupe 0.0057 and 039/042/050/051 a little.
+- **Measured** (17 models rebuilt, the rest byte-identical): Sports Limousine **0.9374 -> 0.9537**, Furore GT
+  **0.9371 -> 0.9523**, Compact 016 0.9609 -> 0.9633, Convertible 013 0.9582 -> 0.9603, Coupe 037 0.9543 -> 0.9555,
+  Roadster 044 0.9520 -> 0.9528, Rumbler 071 0.9360 -> 0.9366, 040 0.9714 -> 0.9720, 047 0.9585 -> 0.9591, 048
+  0.9602 -> 0.9608, 005 0.9555 -> 0.9560, 002 0.9719 -> 0.9720; 019, 057, 062, 063 and 064 rebuild differently but
+  score the same (their dip is inside the metric's 4x resolution). Fleet 388 535 -> **390 339** triangles (+1 804:
+  the kinked flank keeps more stations through `simplify_profile`), slivers 16 900 -> 16 983, crossings 0, inverted
+  winding 0, `carcheck --all` 83/0, 0 overhangs, 0 duplicated triangle sets, plan IoU mean 0.9657 -> **0.9662**,
+  lowest 0.9360 -> **0.9366** (now the Rumbler 071), `test_build_car.py` passes.
+
+**Tried and rejected**: halving or zeroing the arch-lip flare (`arch_lip_width`/`arch_lip_faces` offsets) — the
+fleet mean moved 0.9657 -> 0.9659 but 19-20 cars lost (058 Tow Truck -0.0022, 011 City Bus -0.0017) and with the lip
+flush on the flank 14 models gained lamp/trim and paint/trim crossings; simulating the fittings truncated to the
+cell ends (no lamp/bumper proudness) left the mean unchanged (0.9657 -> 0.9657). The measured fleet red is 17 742 px
+outside the art's own outer span against 6 221 px inside its gaps, so an "art-run end prong" treatment (like the
+flat wagon's join rows) is the next big lever: it would need the three-box builder's end fittings moved to the cut
+plane, and the estimate for the whole fleet is mean +0.015.

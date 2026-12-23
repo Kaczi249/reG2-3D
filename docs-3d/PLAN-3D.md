@@ -1798,3 +1798,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 676. Spód każdego kształtu: `under_corners` w edytorze i tabelki `kDiagLidIdx`/`kPartRect` w bake (trójkąt
      półkomórki diagonali, prostokąt bloku częściowego, kwadrat skosu) — bil 29 665 → 31 801 ścian (belki
      diagonalne 292 mają spód), wszystkie mapy 198 149; bake: 31 801 z 31 801 (0 pominiętych).
+658. Prosta flanka tylko do 1,5 px nad artem (STRAIGHT_SIDE_MAX_LIFT): zwężenie nad dachem nadal prostowane, ale
+     prawdziwa talia sprite'a (Limuzyna 033 i Furore GT 083 po 4 px) zostaje; kształty 40s (pontoon_40s, fastback,
+     tapered) bez zmiany. 033 0.9374 → 0.9537, 083 0.9371 → 0.9523, 17 modeli, flota 390 339 tris, średnia 0.9662.
