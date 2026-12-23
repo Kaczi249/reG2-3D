@@ -172,4 +172,7 @@ in the order of the first-parent merge commits into a synthetic commit, so their
 `--check` stays green. Once upstream merges the same commits, `merge-base` moves past them and the fold is empty.
 Each synthetic commit keeps the PR head as a second parent, so a PR stacked on an earlier one (#255 on #233)
 still merges from its own base; a PR head that conflicts even then is left out of the fold (its hunks stay reported as
-unmarked).
+unmarked). The generated translation tables `port/resources/translations/*_ui.txt` (built by
+`port/tools/ui_translations.py`, checked by its `check`) have no comment syntax — a line before the first `[key]`
+is dropped and one inside an entry joins the text — so `NO_MARKER` exempts them from the marker (their lines are
+still counted).
