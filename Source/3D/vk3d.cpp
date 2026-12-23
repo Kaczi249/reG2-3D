@@ -4555,9 +4555,17 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     const float tanX = params.mFrame[1][3] * params.mFrame[2][3];
     const float tanY = params.mFrame[1][3];
     int visibleBatches = 0;
+    // Turn 612: the top-down 3D frame is the game's own 2D picture; the faces the bake added (collision walls,
+    // road slabs, undersides) belong to the 3D view only.
+    const bool topDownBatches =
+        PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr;
     for (int i = 0; i < batchCount; i++)
     {
         const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
+        if (topDownBatches && batch.mBake)
+        {
+            continue;
+        }
         if (params.mReflectionMode)
         {
             const float rx = batch.mCentre[0] - eye[0];
@@ -5715,10 +5723,13 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
                                            &push);
                 }
             };
+            // Turn 612: no bake-added face casts a shadow in the top-down 3D frame (the game's 2D picture).
+            const bool topDownShadow =
+                PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr;
             for (int i = 0; i < batchCount; i++)
             {
                 const PortWorld3D::VulkanBatch& batch = batches[static_cast<size_t>(i)];
-                if (batch.mVertexCount <= 0 || !batch.mVertices)
+                if (batch.mVertexCount <= 0 || !batch.mVertices || (topDownShadow && batch.mBake))
                 {
                     continue;
                 }

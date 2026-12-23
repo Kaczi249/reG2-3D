@@ -1450,3 +1450,6 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
   regenerated (only car changed of 83), model 16 4 318 → 4 370 triangles, height 0.382 → 0.350 m, glass pane over
   rows 27..30; carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers 178 → 172, `test_build_car.py` passes,
   shot in game.
+- 612: the walls the map paints but gives no collision bit are rebuilt in 3D (`REG2_3D_DECOWALLS`, bil 4 465 at the
+  gate, captured 377 461 → 381 381, ste 1 441, 332 993 → 333 747) and the bake's added faces get batches of their
+  own that the top-down 3D frame leaves out (bil 1 229 of 10 235; `REG2_3D_TOPDOWNBAKE=1` A/B).

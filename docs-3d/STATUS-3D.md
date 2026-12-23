@@ -21183,3 +21183,40 @@ car table) but `roof [25, 93]` — the roof band started *before* the windscreen
 - Other cars' cabin bands were scanned the same way: the only other overlaps are the six glass-canopy cars
   (Beamer, Minx, Morton, Maurice, Arachnid, T-Rex) whose canopy is split into windscreen / roof / rear bands that
   share their boundary rows by design.
+
+## Turn 612 — the walls the map paints but gives no collision bit are rebuilt in 3D; the bake's added faces leave the top-down frame
+
+The user: there are still missing-texture spots (bridges are fine now, e.g. bil at 119,152 lvl 2 a wall by the
+street), fix it globally but carefully so the repaired parts stay intact; the added textures must exist in the 3D
+view only — the top-down view never had them and does not need them; no coordinate tables, prefer runtime.
+
+- **What was missing.** The bake rebuilt only `faceCollides(word)` faces (wall | bullet_wall, not flat). A map face
+  that names a tile of its own but no collision bit (a decoration, a `flat` panel) is drawn by the top-down view
+  whenever its camera faces that side, but the capture culled the back-facing ones and the bake never rebuilt them,
+  so the 3D camera saw straight through a wall the map paints. `REG2_3D_WALLCHECK` extended with a `deco` kind
+  showed the size: bil 14 678 textured non-collision faces the finished mesh does not cover, ste 8 331.
+- **Now** (`world3d_bake.cpp`, the main wall loop): `!wordWall` is no longer an immediate `continue`. On a flat
+  block (`slopeBits` 0/0xFC, partial shapes keep their own branch) with an open neighbour (`!solidAt`), a face with
+  a tile that resolves to a solid tile (`!tileIsObject`, `!tileIsFoliage`, so object art and foliage stay
+  decoration) is rebuilt through the same path as a collision wall: the map's own tile and its flip/rotation bits
+  (`TileFaceUv`), corners in the game's per-side order, `CoveredBox` still skips a face the mesh already covers.
+  `REG2_3D_DECOWALLS=0` turns it off (A/B; default on). Log: `textured faces with no collision bit rebuilt: N`.
+  Measured: bil 4 465 faces at the gate, captured 377 461 → 381 381 triangles (+3 920), batches 10 160 → 10 235;
+  ste 1 441, captured 332 993 → 333 747; `REG2_3D_COLLISIONWALLS`, partial/diagonal shapes, lids, slabs and the
+  top-down pick numbers unchanged. Collision data is not read or written by the rule.
+- **Top-down untouched (GL and Vulkan).** Every triangle the bake adds already carries `RawTriangle::mBake`. The
+  build now keeps bake-added triangles in batches of their own (`sTriBake` one flag per triangle beside
+  `sByTexture`, cluster key `(bake << 16) | (cy << 8) | cx`, `Batch::mBake`, `sBatchBake`, `VulkanBatch::mBake`),
+  and the top-down 3D frame leaves those batches out of the colour pass, the reflection pass and the shadow passes
+  (`PortPass3D::TopDownFrame()` in `world3d.cpp` Draw and `vk3d.cpp` WorldShotBody). The classic 2D frame was never
+  affected (the game's own MapRenderer draws it). `REG2_3D_TOPDOWNBAKE=1` forces them back in for an A/B. The bake
+  logs nothing extra; the first frame of each mode logs
+  `[render3d] frame top-down: N of M batches are bake-added (left out)` / `frame 3D: 0 of M` (bil: 1 229 of
+  10 235).
+- The pasted six-point analysis was read: point 1 (textured non-collision faces) is real and is the fix above;
+  point 4's observation that a borrowed tile loses the neighbour's mode bits is real but not touched this turn (the
+  borrowed tile comes from another wall, not the same face, so the mode is not defined for it); the ramp-side
+  `TileUv` claim is wrong (the height-based v is deliberate — a ramp side is a trapezoid, the comment says so);
+  point 5 describes a `DedupeCapturedFrom` separation that already pairs only same-texture faces on purpose (the two
+  sides of a flat wall carry their own words); no hard-coded tables exist anywhere — all of this is derived from
+  the block data during the bake, so no coordinate file is needed.

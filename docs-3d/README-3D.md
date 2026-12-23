@@ -2787,6 +2787,21 @@ At ste's viaduct `(210,80)` the ceiling sits at `z 2.90` (`pick`: normal `0 0 -1
 across x 212..225), while the level-3 lattice (`tile 99`, `z 4.00`) and the top-down view are untouched; collision
 data is not changed.
 
+**Walls the map paints get rebuilt in 3D (turn 612)**: a face whose word names a tile of its own but carries no
+collision bit (a decoration, a `flat` panel) is drawn by the top-down view from the side its camera faces; the
+capture culled the back-facing ones and the bake never rebuilt them. The bake now rebuilds them through the
+collision-wall path — the map's own tile and flip/rotation bits (`TileFaceUv`), game corner order, `CoveredBox`
+skips what the mesh already covers — only on a flat block (`slopeBits` 0/0xFC) with an open neighbour and a solid
+tile (`!tileIsObject`, `!tileIsFoliage`); partial shapes, ramps and diagonals keep their own branches.
+`REG2_3D_DECOWALLS=0` disables it. Log: `textured faces with no collision bit rebuilt: N` (bil 4 465 at the gate,
+captured 377 461 → 381 381 triangles; ste 1 441, 332 993 → 333 747). `REG2_3D_WALLCHECK` gained a `deco` row kind
+for those faces. **The bake's added faces belong to the 3D view only**: each captured triangle carries
+`mBake`, the build keeps bake-added triangles in batches of their own (`Batch::mBake`, `sBatchBake`,
+`VulkanBatch::mBake`), and the top-down 3D frame (`PortPass3D::TopDownFrame()`) leaves those batches out of the
+colour, reflection and shadow passes in both back-ends (`world3d.cpp` Draw, `vk3d.cpp` WorldShotBody); the classic
+2D frame was always the game's own renderer. `REG2_3D_TOPDOWNBAKE=1` forces them back in for an A/B. Each mode's
+first frame logs `[render3d] frame top-down: N of M batches are bake-added (left out)` / `frame 3D: 0 of M`.
+
 **A decoration block is not mass (turn 206)**: `solidAt` computes the same way — a neighbour whose own walls
 (`mLeft/mRight/mTop/mBottom`) are pictures of objects (awning, balustrade) is not a solid body, so its neighbour's wall
 (e.g. a building facade behind an awning) is built rather than skipped as "inside the level".
@@ -2935,6 +2950,8 @@ and the slanted quad).
 | `REG2_3D_UNDERSIDES=1` | turn 561 diagnostic opt-in: add inverted lid undersides (turn 555 rule; off by default) |
 | `REG2_3D_FALLBACKFLOOR=1` | turn 561 diagnostic opt-in: add the fallback-floor quads from `sFloorBits` (`sGroundVbo`; off by default) |
 | `REG2_3D_ROADSLAB=0` | turn 563, thinned turn 571: bake without the road-plane slab (A/B; default on: an elevated road plane gets a thin 0.1-cell plate — an opaque underside in the road's own art and 0.1-cell open-edge skirts, 0.9 cell of passage kept; logs `road slabs: N candidates, N slabbed, N underside quads, N skirt quads, N triangles, N decks`) |
+| `REG2_3D_DECOWALLS=0` | turn 612: bake without rebuilding the textured faces that have no collision bit (A/B; default on: a flat block with an open neighbour and a solid tile gets its face back in the map's own tile and mode; logs `textured faces with no collision bit rebuilt: N`) |
+| `REG2_3D_TOPDOWNBAKE=1` | turn 612: draw the bake-added batches in the top-down 3D frame too (A/B; default: the top-down 3D frame leaves them out of the colour, reflection and shadow passes; logs `frame top-down: N of M batches are bake-added (left out)`) |
 | `REG2_3D_COLLISIONWALLS=0` | turn 559: bake without the tile-0 collision-wall fill (A/B; default on: `wall` or `bullet_wall`, not `flat`, with tile 0 gets same-block → neighbour → map fallback tile on flat, ramp, partial and diagonal blocks; off leaves those faces invisible as the top-down view draws them). The bake logs `collision walls with no tile: N textured (same block / neighbour / map fallback)` |
 | `REG2_3D_NOCARDETAIL=1` | turn 599: cars without their tiling detail tiles (`car_paint`/`car_tyre`/`car_trim`), back to the model-space procedural patterns (A/B) |
 | `REG2_3D_NOMETAL=1` | models without the metallic specular branch (A/B) |

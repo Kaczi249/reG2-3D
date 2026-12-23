@@ -115,6 +115,9 @@ struct VulkanBatch
     int mTexture;  // index into the tile list, -1 for a flat-colour draw
     bool mAlpha;
     bool mWater;
+    // Turn 612: the batch holds only faces the bake added (collision walls, road slabs, undersides). The top-down
+    // 3D frame is the game's own 2D picture and leaves all of them out; the 3D view draws them.
+    bool mBake;
     bool mFlat;    // drawn with the flat colour instead of the tile
     float mMin[3];
     float mMax[3];

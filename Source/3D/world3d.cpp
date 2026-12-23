@@ -63,6 +63,7 @@ struct Batch
     int mFirst;
     int mVertexCount;
     bool mAlpha;
+    bool mBake;  // only faces the bake added (turn 612)
     // The cell box the batch covers, for the frustum test, and its centre and radius for the sight test.
     float mMin[3];
     float mMax[3];
@@ -193,6 +194,8 @@ const void* sVulkanVoidKey;
 int sVoidTileIndex = -1;
 float sPickMarker[3][3];
 std::map<std::tuple<const void*, bool>, std::vector<Vertex> > sByTexture;  // on the CPU, until Build
+// One flag per triangle of sByTexture, in the same order: whether the bake added that face (turn 612).
+std::map<std::tuple<const void*, bool>, std::vector<unsigned char> > sTriBake;
 std::map<const void*, GLuint> sTextures;                 // texture index -> GL texture
 std::map<const void*, GLuint> sBumpTextures;             // texture index -> its relief map (turn 543)
 GLuint sFlatBumpTex;                                     // 1x1 flat normal bound when a tile has no relief
@@ -204,6 +207,7 @@ std::vector<Batch> sBatches;                     // one range of sPackedVbo per 
 GLuint sPackedVbo;                               // the level's vertices in one buffer (turn 382)
 std::vector<const void*> sBatchTexture;
 std::vector<bool> sBatchAlpha;
+std::vector<bool> sBatchBake;  // the batch is bake-added geometry only (turn 612)
 // Textures the bake flagged as water, and the per-batch answer to "is this one of them".
 std::vector<const void*> sWaterTextures;
 // Turn 299: the sampler the world pass draws its tiles with — the top-down view's own filter choice
@@ -1525,6 +1529,7 @@ void Reset()
     }
     sBatchTexture.clear();
     sBatchAlpha.clear();
+    sBatchBake.clear();
     sBatchWater.clear();
     sBatchGrass.clear();
     sBatchRoad.clear();
@@ -2219,6 +2224,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         const bool alpha = triangle.mAlpha && sTileHasHoles[triangle.mTexture];
         std::vector<Vertex>& out = sByTexture[std::make_tuple(triangle.mTexture, alpha)];
+        sTriBake[std::make_tuple(triangle.mTexture, alpha)].push_back(triangle.mBake ? 1 : 0);
         for (int v = 0; v < 3; v++)
         {
             if (triangle.mUv[v][0] < -1.0f || triangle.mUv[v][1] < -1.0f ||
@@ -2309,13 +2315,14 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         }
         packed.reserve(total);
     }
-    const auto batchOf = [&](const void* pKey, bool alpha, std::vector<Vertex>& verts)
+    const auto batchOf = [&](const void* pKey, bool alpha, bool bake, std::vector<Vertex>& verts)
     {
         Batch batch;
         batch.mFirst = static_cast<int>(packed.size());
         batch.mVertexCount = static_cast<int>(verts.size());
         packed.insert(packed.end(), verts.begin(), verts.end());
         batch.mAlpha = alpha;
+        batch.mBake = bake;
         for (int a = 0; a < 3; a++)
         {
             batch.mMin[a] = 1e30f;
@@ -2352,6 +2359,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         sBatches.push_back(batch);
         sBatchTexture.push_back(pKey);
         sBatchAlpha.push_back(alpha);
+        sBatchBake.push_back(bake);
         {
             bool water = false;
             for (size_t w = 0; w < sWaterTextures.size(); w++)
@@ -2520,6 +2528,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
         // drew triangles nobody built. That is what a hole in the street with a wall's texture smeared across the
         // cell beside it was.
         std::map<int, std::vector<Vertex> > clusters;
+        const std::vector<unsigned char>& triBake = sTriBake[it->first];
         for (size_t v = 0; v + 2 < it->second.size(); v += 3)
         {
             // The triangle's own cell, not its first corner's, so a face on a cell boundary lands with the cell it
@@ -2532,7 +2541,10 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             }
             const int cx = static_cast<int>(cxPos) >> kClusterShift;
             const int cy = static_cast<int>(cyPos) >> kClusterShift;
-            std::vector<Vertex>& out = clusters[(cy << 8) | (cx & 0xFF)];
+            // Turn 612: bake-added faces get a batch of their own, so the top-down 3D frame can leave them out
+            // while the 3D view draws them (one tile, one area, game-drawn and added faces apart).
+            const int bakeBit = (v / 3 < triBake.size() && triBake[v / 3]) ? 1 : 0;
+            std::vector<Vertex>& out = clusters[(bakeBit << 16) | (cy << 8) | (cx & 0xFF)];
             out.push_back(it->second[v]);
             out.push_back(it->second[v + 1]);
             out.push_back(it->second[v + 2]);
@@ -2543,7 +2555,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
             {
                 continue;
             }
-            batchOf(pTileKey, tileAlpha, c->second);
+            batchOf(pTileKey, tileAlpha, (c->first >> 16) != 0, c->second);
         }
         if (tileDebug && debugLines < 40)
         {
@@ -2555,6 +2567,7 @@ bool Build(const GLFuncs& gl, TileLoader loader)
     }
     // The CPU copy is only needed until the GPU has it.
     sByTexture.clear();
+    sTriBake.clear();
     sTileRelief.clear();
     // Turn 382: the whole level's vertices in one buffer; a batch is a range of it (mFirst, mVertexCount).
     if (!packed.empty())
@@ -3410,8 +3423,16 @@ void Draw(const GLFuncs& gl)
         const bool shadowCull = camera.mValid && !sNoCullDepth;
         const PortPass3D::Vec3 shadowCentre = lampPass ? PortPass3D::LampShadowCentre() : PortPass3D::ShadowCentre();
         const float shadowReach = lampPass ? PortPass3D::LampShadowReach() : PortPass3D::ShadowExtent() + 8.0f;
+        // Turn 612: the top-down 3D frame is the game's own 2D picture — the faces the bake added (collision
+        // walls, road slabs, undersides) do not exist there, not even as shadow casters.
+        const bool topDownDepth = PortPass3D::TopDownFrame() && getenv("REG2_3D_TOPDOWNBAKE") == nullptr;
         for (std::size_t i = 0; i < sBatches.size(); i++)
         {
+            if (topDownDepth && i < sBatchBake.size() && sBatchBake[i])
+            {
+                culled++;
+                continue;
+            }
             if (shadowCull)
             {
                 const Batch& batch = sBatches[i];
@@ -3662,8 +3683,40 @@ void Draw(const GLFuncs& gl)
     static const float sReflectReach = getenv("REG2_3D_REFLECTREACH") ? static_cast<float>(atof(getenv("REG2_3D_REFLECTREACH")))
                                                                      : 60.0f;
     const float reflectReach2 = sReflectReach * sReflectReach;
+    // Turn 612: the top-down 3D frame is the game's own 2D picture and the bake-added faces are not part of it:
+    // they exist only in the 3D view (the classic 2D frame never had them at all, the game drew that itself).
+    static const bool sTopDownBake = getenv("REG2_3D_TOPDOWNBAKE") != nullptr;
+    const bool topDownCull = PortPass3D::TopDownFrame() && !shadowPass && !lampPass && !sTopDownBake;
+    if (!shadowPass && !lampPass)
+    {
+        static int sLastFrameMode = -1;
+        if (sLastFrameMode != (topDownCull ? 1 : 0))
+        {
+            sLastFrameMode = topDownCull ? 1 : 0;
+            int bakeBatches = 0;
+            for (size_t b = 0; b < sBatchBake.size(); b++)
+            {
+                if (sBatchBake[b])
+                {
+                    bakeBatches++;
+                }
+            }
+            fprintf(stderr, "[render3d] frame %s: %d of %d batches are bake-added%s\n",
+                    topDownCull ? "top-down" : "3D", topDownCull ? bakeBatches : 0,
+                    static_cast<int>(sBatches.size()), topDownCull ? " (left out)" : "");
+        }
+    }
     for (size_t i = 0; i < sBatches.size(); i++)
     {
+        if (topDownCull && i < sBatchBake.size() && sBatchBake[i])
+        {
+            culled++;
+            if (i < sBatchState.size())
+            {
+                sBatchState[i] = 2;
+            }
+            continue;
+        }
         if (reflectionPass)
         {
             const Batch& batch = sBatches[i];
@@ -3971,6 +4024,7 @@ bool VulkanBatchAt(int index, VulkanBatch* pOut)
     pOut->mTexture = tile == sVulkanTileIndex.end() ? -1 : tile->second;
     pOut->mAlpha = sBatchAlpha[static_cast<size_t>(index)];
     pOut->mWater = sBatchWater[static_cast<size_t>(index)];
+    pOut->mBake = static_cast<size_t>(index) < sBatchBake.size() && sBatchBake[static_cast<size_t>(index)];
     pOut->mFlat = false;
     memcpy(pOut->mMin, batch.mMin, sizeof(float) * 3);
     memcpy(pOut->mMax, batch.mMax, sizeof(float) * 3);

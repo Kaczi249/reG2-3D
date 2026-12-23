@@ -596,6 +596,15 @@ bool Bake()
     const auto faceCollides = [](u16 word) -> bool {
         return (word & (block_face::wall | block_face::bullet_wall)) != 0 && (word & block_face::flat) == 0;
     };
+    // Turn 612: a face with a tile of its own and no collision bit (a decoration, a `flat` panel) is drawn by the
+    // top-down view from the side its camera faces; the bake never rebuilt it, so the 3D camera looking from the
+    // other side saw through the wall. Rebuild those too, in the map's own tile and mode, on flat blocks with an
+    // open neighbour. REG2_3D_DECOWALLS=0 turns it off (A/B switch; default on).
+    static const bool sDecoWalls = []() -> bool {
+        const char* pValue = getenv("REG2_3D_DECOWALLS");
+        return pValue == NULL || atoi(pValue) != 0;
+    }();
+    int decoWallsFilled = 0;
     int collisionWallsFilled = 0;
     int collisionWallsSameBlock = 0;
     int collisionWallsNeighbour = 0;
@@ -1808,7 +1817,22 @@ bool Bake()
                     }
                     if (!wordWall)
                     {
-                        continue;
+                        // A wall the map paints (a tile of its own) but gives no collision bit: the top-down view
+                        // draws it wherever its camera faces that side. Rebuild it on a flat block with an open
+                        // neighbour and a solid tile (object art and foliage stay decoration, not a wall); a face
+                        // the finished mesh already covers is skipped by CoveredBox below. The map's own tile and
+                        // flip/rotation bits are used, so the face reads the way the 2D view draws it.
+                        const STexture* pDeco =
+                            (word & block_face::tile_idx_mask) != 0 ? faceTexture(word) : NULL;
+                        const bool decoFace = sDecoWalls && flatBlock && pDeco != NULL &&
+                                              !tileIsObject(reinterpret_cast<const void*>(pDeco)) &&
+                                              !tileIsFoliage(pDeco) && !solidAt(nx, ny);
+                        if (!decoFace)
+                        {
+                            continue;
+                        }
+                        wordWall = true;
+                        decoWallsFilled++;
                     }
                     const bool noTile = (word & block_face::tile_idx_mask) == 0;
                     if (noTile)
@@ -2597,6 +2621,14 @@ bool Bake()
     {
         fprintf(stderr, "[render3d] collision walls with no tile: left invisible (REG2_3D_COLLISIONWALLS=0)\n");
     }
+    if (sDecoWalls)
+    {
+        fprintf(stderr, "[render3d] textured faces with no collision bit rebuilt: %d\n", decoWallsFilled);
+    }
+    else
+    {
+        fprintf(stderr, "[render3d] textured faces with no collision bit rebuilt: off (REG2_3D_DECOWALLS=0)\n");
+    }
     // Which cells any captured triangle covers, and therefore which solid cells have nothing drawn in them at all: a
     // block's own pass can emit nothing and still have its walls drawn by the neighbour that owns the face, so the
     // per-block diff alone over-reports. This is the answer the debug view and the telemetry carry.
@@ -3315,6 +3347,7 @@ bool Bake()
             int missing = 0;
             int notile = 0;
             int gap = 0;
+            int deco = 0;
             const int total = PortWorld3D::CapturedCount();
             for (u32 level = 0; level < 8; level++)
             {
@@ -3351,6 +3384,23 @@ bool Bake()
                             const bool hasWall = faceCollides(word);
                             if (!hasWall)
                             {
+                                // A wall the map gives a tile but no collision bit (a `flat` panel, a decorative
+                                // side): the top-down view draws it whenever its camera faces that side, and the
+                                // bake never rebuilds it. If the finished mesh does not cover the face either, the
+                                // 3D camera looks through a wall the map paints.
+                                if (wordTile != 0 &&
+                                    !PortWorld3D::CoveredBox(0, total, boxMinX[f], boxMaxX[f], boxMinY[f], boxMaxY[f],
+                                                             z0 + 0.05f, z1 - 0.05f))
+                                {
+                                    deco++;
+                                    if (pFile)
+                                    {
+                                        fprintf(pFile,
+                                                "deco,%u,%d,%d,%d,%04x,%d,%d,%02x,%04x,%04x\n", level, x, y, f, word,
+                                                wordTile, (word >> 13) & 7, pBlock->mSlopeType, pBlock->mLid,
+                                                pN ? pN->mLid : 0);
+                                    }
+                                }
                                 // No wall in the word at all. On an open side next to a walled neighbour in the same
                                 // plane this is a gap in a facade: the 2D view never shows the side, so the map data
                                 // can leave it empty, and in 3D the camera looks through it.
@@ -3477,10 +3527,10 @@ bool Bake()
                 }
             }
             fprintf(stderr,
-                    "[render3d] wall check: %d faces with a tile the mesh does not cover, %d faces with no tile, "
-                    "%d facade gaps (no wall word between walled neighbours), %d open cells walled in on 2+ sides -> "
-                    "%s\n",
-                    missing, notile, gap, well, pCheck);
+                    "[render3d] wall check: %d collision faces with a tile the mesh does not cover, %d non-collision "
+                    "faces with a tile the mesh does not cover, %d faces with no tile, %d facade gaps (no wall word "
+                    "between walled neighbours), %d open cells walled in on 2+ sides -> %s\n",
+                    missing, deco, notile, gap, well, pCheck);
             if (pFile)
             {
                 fclose(pFile);
