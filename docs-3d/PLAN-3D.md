@@ -1473,3 +1473,9 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
 - 613: the ceiling under an elevated road deck is the bridge's structure, not its carriageway (bil's bridge 506
   plain stone instead of lane stripes, ste's viaduct 572 kept; structure lids / deck walls / beside walls compete
   by strongest tile, wall winners plainest-first; `REG2_3D_SLABDBG=1`).
+- 616: the 1940s pontoon fenders close onto the body — `pontoon_fender` (build_car.py) welds the shell's inner edge
+  to the hull flank (+0.0012 instead of +0.0085), closes both ends with a painted section face and adds an
+  underside strip (lip → hull at the lip's own height) in runs that stop at the arch's lips, so the dark wedge
+  behind the front wing is gone; 18 pontoon cars rebuilt (+48..68 triangles each, fleet 367 385 → 368 405),
+  carcheck 83/0, 0 overhangs, 0 crossings, 0 doubles, slivers unchanged, `test_build_car.py` passes, B-Type 50
+  shot in a hidden game run.

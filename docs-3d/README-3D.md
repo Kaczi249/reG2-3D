@@ -6125,3 +6125,20 @@ new slivers (22 689 unchanged), 0 crossings, 0 duplicate triangle sets, 0 overha
 - Models: 050 4 500 → 4 588, 019 4 744 → 4 780, 038 7 750 → 7 770, 006 2 524 → 2 544 triangles (fleet 367 385);
   `carcheck --all` 83/0 flagged, 0 overhangs, fleet 0 crossings, 0 duplicate triangle sets, slivers unchanged,
   `test_build_car.py` passes; B-Type and GT-A1 checked in a hidden game run on the model test stand.
+
+### Car models: the pontoon fenders close onto the hull (turn 616)
+
+- `tools/models/blender/build_car.py`, `pontoon_fender` (the 1940s `pontoon_40s` / `fastback` / `tapered` hulls,
+  18 cars): the wing was an open sheet 8.5 mm off the hull flank with both z ends open, so from behind the gap
+  between the inset hull (0.76–0.84 of the sprite outline) and the wing's outer wall (0.985) was a see-through
+  cavity down to the running board. Now:
+  1. the inner edge sits on the hull (`+ 0.0012` clearance instead of `+ 0.0085`);
+  2. each end row is closed with a painted section face (`add_face` of the row's own loop: hull flank → ridge →
+     lip, outward ±z);
+  3. outside the wheel arch a plain underside strip runs from the lip inboard to the hull at the lip's own height
+     (`y_bot`), in runs that stop at the arch's lip rows — over the arch the lip rides the arch circle at the liner
+     drum's radius, so there is no floor there and the wheel well stays dark (a floor bridging the arch tripped the
+     builder's wheel check: 61 mm into the tyre circle).
+- 18 pontoon models rebuilt (+48..68 triangles each, the four end faces are n-gons); fleet 367 385 → 368 405
+  triangles, `carcheck --all` 83/0 flagged, 0 overhangs, 0 crossings, 0 duplicate triangle sets, slivers unchanged,
+  `test_build_car.py` passes.

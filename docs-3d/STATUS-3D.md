@@ -8802,6 +8802,10 @@ session plan).** Items 31–37 below are older and still open.
    (turns 311–314), the end panels and truck windscreen (turn 318), the roof as paint and the wheels clear of the body
    (turn 323); the per-car ornaments/bonnet details remain. The details must sit on the body (no floating trim) —
    turn 258 removed the belt strip, the measured vent plates and the belt-height mirror box for exactly that reason.
+   Turn 616 closed the 1940s pontoon fenders onto the hull (inner edge welded, both ends faced, underside strip
+   between the arch lips); still open from the same analysis: blend the wing into the hull with a taper instead of
+   the flat end wall, and the bonnet as an isosceles trapezoid (`hull_scale` hardcodes `_cowl_f = 0.84` and
+   `t ** 0.85` instead of the sprite's measured `half_front` → `half_cowl` line).
 7. **[DONE — turn 260]** Lacquer: `BlurPaintTexture` after the Lanczos upscale (sigma 0.55 source texels × scale,
    `REG2_3D_CARBLUR`) on top of `REG2_3D_CARPAINT` / `REG2_3D_CARTEXSCALE`.
 8. **[DONE — turn 262]** Camera through narrow passages: `BestBoomPitch` takes the smaller of the lift/duck turns,
@@ -21350,3 +21354,41 @@ painted lane stripes on the ceiling): the wall/concrete tile from around the dec
   tie → lid → **tile 572** as before (`pick` 212,81 → 2.90, tile 572, cutout 0). Road slab counts unchanged (bil
   1 661 / 444 skirts / 4 210 triangles; ste 1 645 / 663 / 4 616); collision data untouched, top-down frame still
   leaves every bake-added batch out (turn 612).
+
+## Turn 616 — the 1940s pontoon fenders close onto the body (no more hole behind the front wing)
+
+The user (screenshot of a pontoon car in game): "albo popraw same błotniki, bo jest dziura, trzeba dociągnąć
+geometrię" — the dark wedge between the front fender and the door down to the running board.
+
+- **What was wrong** (`build_car.py`, `pontoon_fender`, the 1940s hull of turn 568). The fender was an **open sheet**:
+  its inner edge floated `x_in = max(tub_flank, tub_flank_plain) + 0.0085` off the hull's flank, both z ends had no
+  face at all, and the hull under it is inset (`hull_scale(z)` 0.76 at the tail .. 0.84 between the cowl and the
+  tail .. 0.34–0.46 at the nose) while the wing's outer wall reaches `0.985 × outer_half`. From behind and above
+  you looked straight into the wing's cavity: the visible slot was the shell's open trailing end plus the 8.5 mm
+  slit along the hull (the same hole at the nose end of the front wing and at both ends of the rear one).
+- **Fix — `pontoon_fender`**:
+  1. **Inner edge welded to the hull**: the offset drops from 8.5 mm to 1.2 mm (`+ 0.0012`, the same clearance the
+     other hull-hugging strips use), so the shell's first column sits on the hull's paint.
+  2. **End faces**: each end row (the whole section loop — hull flank at `y_in`, over the ridge, down to the outer
+     lip at `y_bot`) is closed with one `add_face` polygon pointing ±z (`rows[0]` = the rear end of the span,
+     `rows[-1]` the front). The polygon's hull-side chord dips inside the convex hull, so the junction is hidden and
+     there is no slit at the seam.
+  3. **Underside**: outside the wheel arch a two-column plain shelf runs from the outer lip inboard to the hull's
+     flank at the lip's own height (`y_bot` = `y_skirt`), in **runs** that stop at the arch: the arch rows' lip
+     rides the arch circle at the liner drum's own radius, so a floor there would be a painted shelf 1.5 mm over the
+     drum — the well stays dark. Each run keeps the arch row it meets as its last row, so the floor closes onto the
+     lip instead of ending a station short.
+- **A trap**: the first version bridged the arch (floor rows before and behind it in one grid) and the builder's
+  own wheel check (`check_wheels`) stopped 13 of the 18 builds: the long face's midpoint landed at y 0.068, z −0.333
+  — **61 mm inside the tyre circle**. Splitting the floor into runs is what keeps the arch open and the check green.
+- **Measured**: 18 pontoon cars rebuilt (000, 001, 010, 014, 018, 028, 029, 031, 035, 039, 042, 050, 051, 056, 070,
+  074, 075, 077), +48..68 triangles each (the 4 end faces are n-gons → 2-3 triangles each, the floor strip 2 per
+  station): **fleet 367 385 → 368 405**; `carcheck --all` 83/0 flagged, audit 0 overhangs, fleet 0 crossings, 0
+  duplicate triangle sets, slivers **unchanged** (B-Type 050 197 → 197 total; all 18 identical counts); zero-area /
+  non-manifold faces 0; `test_build_car.py` passes. Checked from the user's rear-left angle in the offline views (the
+  dark wedge is a painted end wall) and in a hidden game run on the model test stand (B-Type, skin 50, in-game ochre
+  paint, angles 2.2 and 0.9): the fender reads as part of the bodywork.
+- **Still open** (the user's earlier wish, same analysis): blend the wing into the body — taper the last rows into
+  the hull instead of the flat end wall — and the bonnet as an isosceles trapezoid (`hull_scale` hardcodes
+  `_cowl_f = 0.84` and `t ** 0.85` instead of a straight line from the sprite's measured `half_front` to
+  `half_cowl`); recorded under open item 6.

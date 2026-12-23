@@ -6312,6 +6312,7 @@ def build_threebox():
             crown = max(0.006, (belt - base) * 0.045)
             max_span = max(axle_z - z0, z1 - axle_z, 0.04)
             rows = []
+            under = []
             for z in zs:
                 bonnet = hood_top_of_base(z)
                 h_top = bonnet if bonnet is not None else tub_h(z)
@@ -6333,7 +6334,7 @@ def build_threebox():
                     y_in = min(y_top - 0.006, max(y_in, arch_y + 0.0018))
                 y_skirt = max(base + 0.008, wheel_radius * 1.02)
                 y_bot = min(y_top - 0.006, max(y_skirt, arch_y + 0.0015))
-                x_in = max(0.01, max(tub_flank(z, y_in), tub_flank_plain(z, y_in)) + 0.0085)
+                x_in = max(0.01, max(tub_flank(z, y_in), tub_flank_plain(z, y_in)) + 0.0012)
                 x_out = max(x_in + 0.018, outer_half(z) * 0.985)
                 dx = x_out - x_in
                 cols = [
@@ -6346,8 +6347,43 @@ def build_threebox():
                 pts = [(side * cx, cy, z) for cx, cy in cols]
                 pts.sort(key=lambda item: item[0])
                 rows.append(pts)
+                under.append((z, y_bot, x_out, max(0.01, max(tub_flank(z, y_bot), tub_flank_plain(z, y_bot)) + 0.0012),
+                              arch_y))
             with forced_panel_uv():
                 add_welded_grid(rows, PAINT, smooth=True)
+                # The shell was open at both ends and 8.5 mm off the hull along its inner edge: from behind, the gap
+                # between the hull (0.84 of the outline) and the wing's outer wall was a dark hole down to the
+                # running board (user, turn 615). Each end gets its own section face, and the inner edge sits on
+                # the hull's paint.
+                for end_row, face in ((rows[0], 1.0), (rows[-1], -1.0)):
+                    add_face([V(p) for p in end_row], PAINT, Vector((0.0, 0.0, face)), smooth=False)
+                # The wing's underside: the lip and the hull's flank at the lip's own height, in runs that stop at
+                # the arch's lips — over the arch the lip rides the arch circle and a floor there would be a
+                # painted shelf 1.5 mm over the liner drum, so the well stays dark. Each run keeps the arch row it
+                # meets, so the floor closes onto the lip instead of ending a station short.
+                ok = [rec[4] <= 0.0 for rec in under]
+                runs, i = [], 0
+                while i < len(ok):
+                    if not ok[i]:
+                        i += 1
+                        continue
+                    j = i
+                    while j + 1 < len(ok) and ok[j + 1]:
+                        j += 1
+                    a, b = max(0, i - 1), min(len(ok) - 1, j + 1)
+                    runs.append(list(range(a, b + 1)))
+                    i = j + 1
+                for run in runs:
+                    if len(run) < 2:
+                        continue
+                    grid = []
+                    for k in run:
+                        z, y_bot, x_out, x_hb, _arch = under[k]
+                        seg = [(side * x_hb, y_bot, z), (side * x_out, y_bot, z)]
+                        seg.sort(key=lambda item: item[0])
+                        grid.append(seg)
+                    add_welded_grid(grid, PAINT, smooth=False,
+                                    outward_of=lambda _r, _c, _m: (0.0, -1.0, 0.0))
 
         if stations_z[0] + length * 0.02 < windscreen_base:
             for side in (-1.0, 1.0):
