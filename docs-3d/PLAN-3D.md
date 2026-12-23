@@ -1830,3 +1830,8 @@ Screenshots only from properly loaded terrain (teleport into an unbaked area giv
      (średnia z 3 punktów), a prawdziwe wcięcie kabiny zostaje. Przemiat 0.0..1.5: 1.5 → 0.9662, 0.5 → 0.9677 (czysto),
      0.4 wprowadza crossing (040). Coupe 037 0.9555 → 0.9658, 047 0.9591 → 0.9690, 016 → 0.9731, 083 → 0.9617,
      033 → 0.9631; 20 modeli, flota 392 369 tris, średnia 0.9677.
+689. Vulkan: ścieżka capture bez liniowych skanów (`sTextureIndex` w `FindTexture`/`RegisterTexture`, `unordered_map`
+     na meshe i grupy tekstur w vk3d.cpp) i strzał koloru nie buduje już bloków casterów, gdy wszystkie slice'y cienia
+     są reużyte (`shadowReuse`); `REG2_3D_VULKANFRAMEDBG` drukuje `frame build` (params/reflection/colour). Dzień:
+     okres 9.41–10.10 → 6.89–6.99 ms (144 fps), strzał koloru 6.16–6.95 → 2.43 ms (build 0.77), caster models
+     0.80–1.20 → 0.01–0.49; noc 16.8 ms (59 fps) — następny cel: `caster models` 2.67 ms przy 18 passach.

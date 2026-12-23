@@ -15,6 +15,7 @@
 
 
 #include <SDL3/SDL.h>
+#include <chrono>
 #if defined(__linux__)
 #include <unistd.h>
 #endif
@@ -3857,8 +3858,10 @@ bool SharedFrameWanted()
 // pass — what `vkpost` renders and what the per-frame path (REG2_3D_VULKANFRAME) composites into the GL frame.
 bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
 {
+    const auto rfStart = std::chrono::steady_clock::now();
     PortVk3D::WorldParams vk;
     FillWorldParams(&vk);
+    const auto rfParams = std::chrono::steady_clock::now();
     vk.mWithModels = true;
     // Turn 321: the per-frame picture goes into the shared frame when the backend can export one (the GL composite
     // imports it); the backend falls back to the readback on its own when it cannot, and this stays off when GL has
@@ -3884,9 +3887,25 @@ bool RenderFullFrame(const char* pPngPath, std::vector<unsigned char>* pPixels)
             vk.mFrame[14][3] = 0.0f;
         }
     }
+    const auto rfRefl = std::chrono::steady_clock::now();
     GetPostFrameValues(vk.mPost.mRows);
     vk.mWithPost = !TopDownFrame() || vk.mPost.mRows[14][1] > 0.0f; // from above the pass is there for FXAA alone
     const bool ok = PortVk3D::WorldShot(vk, sWidth, sHeight, pPngPath, pPixels);
+    // Turn 689: the frame render split — the world params, the mirror shot (which carries the frame's shadow passes)
+    // and the colour shot — under the same switch as the shots' own lines (every 30th frame).
+    if (getenv("REG2_3D_VULKANFRAMEDBG"))
+    {
+        const auto rfEnd = std::chrono::steady_clock::now();
+        auto ms = [](std::chrono::steady_clock::time_point a, std::chrono::steady_clock::time_point b) {
+            return std::chrono::duration<double, std::milli>(b - a).count();
+        };
+        static int sRfN;
+        if ((sRfN++ % 30) == 0)
+        {
+            fprintf(stderr, "[vk3d] frame build: params %.2f, reflection %.2f, colour %.2f ms (total %.2f)\n",
+                    ms(rfStart, rfParams), ms(rfParams, rfRefl), ms(rfRefl, rfEnd), ms(rfStart, rfEnd));
+        }
+    }
     if (const char* pDump = getenv("REG2_3D_VKSHADOWDUMP"))
     {
         static bool sDumped;

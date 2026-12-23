@@ -23,6 +23,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <unordered_map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -3122,7 +3123,9 @@ struct ShotMeshBuffers
     VkDeviceMemory mIndexMemory = VK_NULL_HANDLE;
     unsigned int mIndexCount = 0;
 };
-std::map<std::pair<int, int>, ShotMeshBuffers> sShotMeshes;
+// Turn 689: hashed by (model, mesh) — a tree keyed by std::pair was walked once for every model draw and every
+// caster in every shot (the build's modelblocks and caster models steps).
+std::unordered_map<unsigned long long, ShotMeshBuffers> sShotMeshes;
 
 void DestroyShotMeshes()
 {
@@ -3130,7 +3133,7 @@ void DestroyShotMeshes()
     {
         return;
     }
-    for (std::map<std::pair<int, int>, ShotMeshBuffers>::iterator it = sShotMeshes.begin();
+    for (std::unordered_map<unsigned long long, ShotMeshBuffers>::iterator it = sShotMeshes.begin();
          it != sShotMeshes.end(); ++it)
     {
         if (it->second.mVertex) { sVk.vkDestroyBuffer(sDevice, it->second.mVertex, nullptr); }
@@ -3146,8 +3149,9 @@ void DestroyShotMeshes()
 // data is missing; a mesh that fails to upload is remembered as empty so a later shot does not retry every frame.
 const ShotMeshBuffers* ShotMeshFor(int model, int mesh)
 {
-    const std::pair<int, int> key(model, mesh);
-    std::map<std::pair<int, int>, ShotMeshBuffers>::iterator it = sShotMeshes.find(key);
+    const unsigned long long key = (static_cast<unsigned long long>(static_cast<unsigned int>(model)) << 32) |
+                                   static_cast<unsigned int>(mesh);
+    std::unordered_map<unsigned long long, ShotMeshBuffers>::iterator it = sShotMeshes.find(key);
     if (it != sShotMeshes.end())
     {
         return it->second.mIndexCount > 0 ? &it->second : nullptr;
@@ -4778,7 +4782,21 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     int modelSetCount = 0;
     if (haveModels)
     {
-        std::map<std::array<int, PortVkModels::kTextureSlots>, int> groupIndex;
+        // Turn 689: the three group maps here and in the caster lists were std::map trees walked once per draw; the
+        // four texture slots of a model draw are hashed instead (the same key, the same groups).
+        struct TextureKeyHash
+        {
+            size_t operator()(const std::array<int, PortVkModels::kTextureSlots>& key) const
+            {
+                unsigned int h = 2166136261u;
+                for (int t = 0; t < PortVkModels::kTextureSlots; t++)
+                {
+                    h = (h ^ static_cast<unsigned int>(key[static_cast<size_t>(t)])) * 16777619u;
+                }
+                return static_cast<size_t>(h);
+            }
+        };
+        std::unordered_map<std::array<int, PortVkModels::kTextureSlots>, int, TextureKeyHash> groupIndex;
         // Turn 668: written into the mapped buffer (no zeroed vector, no second copy) — see WriteModelBlock.
         const unsigned int blockBytes = static_cast<unsigned int>(modelDrawCount) * kModelStride;
         if (!EnsureBuffer(blockBytes, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, &o.mModelBuffer, &o.mModelMemory,
@@ -4872,7 +4890,7 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
             Log("sprite buffer map failed");
             return false;
         }
-        std::map<int, int> spriteGroupIndex;
+        std::unordered_map<int, int> spriteGroupIndex;
         for (int i = 0; i < spriteDrawCount; i++)
         {
             const PortVkModels::SpriteDraw* pDraw = colourSpriteAt(i);
@@ -4929,9 +4947,12 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     std::vector<int> casterSpriteGroupOfDraw(static_cast<size_t>(casterSpriteCount), -1);
     std::vector<unsigned int> casterSpriteTextures;
     int casterSpriteSetCount = 0;
-    if (haveCasterModels)
+    // Turn 689: a shot whose every shadow slice is reused (the frame's first shot drew them, the second one only
+    // renders the colour picture) records no caster draws at all, so its caster model and sprite blocks are dead
+    // work — they were the colour shot's second biggest build step (0.7-0.9 ms) on every frame with traffic.
+    if (haveCasterModels && !shadowReuse)
     {
-        std::map<int, int> groupIndex;
+        std::unordered_map<int, int> groupIndex;
         // Turn 668: mapped write, as in the colour pass — the caster list is the bigger of the two (a body is in
         // the near cascade three times: near, far and one lamp tile per slot it touches).
         const unsigned int blockBytes = static_cast<unsigned int>(casterModelCount) * kModelStride;
@@ -4985,10 +5006,10 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
         casterModelSetCount = usable > 0 ? static_cast<int>(casterModelTextures.size()) : 0;
     }
     stamp("caster models");
-    if (haveCasterSprites)
+    if (haveCasterSprites && !shadowReuse)
     {
         std::vector<unsigned char> blocks(static_cast<size_t>(casterSpriteCount) * kSpriteSlice, 0);
-        std::map<int, int> groupIndex;
+        std::unordered_map<int, int> groupIndex;
         bool usable = false;
         for (int i = 0; i < casterSpriteCount; i++)
         {
@@ -5047,9 +5068,9 @@ bool WorldShotBody(const WorldParams& params, int width, int height, const char*
     std::vector<int> casterCardGroupOfDraw(static_cast<size_t>(casterCardCount), -1);
     std::vector<unsigned int> casterCardTextures;
     int casterCardSetCount = 0;
-    if (casterCardCount > 0)
+    if (casterCardCount > 0 && !shadowReuse)
     {
-        std::map<int, int> groupIndex;
+        std::unordered_map<int, int> groupIndex;
         std::vector<float> verts;
         verts.reserve(static_cast<size_t>(casterCardCount) * 6u * 9u);
         const int order[6] = {0, 1, 2, 0, 2, 3};

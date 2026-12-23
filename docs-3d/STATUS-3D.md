@@ -24062,3 +24062,43 @@ Tried and not used this turn: the sprite's edge rows as stations (turn 680/684 �
 but 5 crossing models); clamping the fittings flush to the cell ends (simulated: mean 0.9661, no gain — the bumpers
 and lamp domes legitimately stand proud), dropping the protruding triangles (0.9662, no change), and the arch-lip
 flare (measured in t677: mixed).
+
+## Turn 689 — Vulkan: the frame's capture path stops walking whole lists (FindTexture, the draw maps) and the colour shot stops rebuilding casters it does not draw
+
+**Where the frame went.** `REG2_3D_PROF=1` at the test view (TPP at 90,96, yaw 0, pitch -0.06, dist 4, noon, clear,
+2560×1440, hidden): period 9.4–10.1 ms — near shadow 1.10–1.18, reflection 0.53–0.56, models 0.49–0.52, compose
+6.46–7.14 (the colour shot alone 6.16–6.95: build 1.59–2.48). The GPU stages of the colour shot summed to 1.4 ms
+(shadow 0.00, sky+world 1.02, models 0.13, post 0.19, copy 0.04) — the frame was CPU and GPU-wait, not a pixel fill.
+
+**What changed.**
+- `vk_models.cpp`: `FindTexture` (and `RegisterTexture`) scanned every registered texture linearly — and the capture
+  calls `FindTexture` five times per model draw (the five texture units), for every caster of every shadow pass, every
+  colour draw and every reflection draw: tens of thousands of scans a frame. A `std::unordered_map<unsigned int, int>
+  sTextureIndex` is kept beside `sTextures` (one entry per GL id, written on registration), so both are a hash.
+- `vk3d.cpp`: `sShotMeshes` (the per (model, mesh) vertex/index buffer cache) was a `std::map` keyed by
+  `std::pair<int, int>` and was looked up for every draw in every shot build: now an `unordered_map` keyed by the
+  packed `(model << 32) | mesh`. The group maps of the model pass (keyed by the four texture slots), the sprite pass
+  and the caster lists were `std::map` trees walked once per draw: `unordered_map`s now, the four slots hashed with
+  FNV-1a (`TextureKeyHash`).
+- `vk3d.cpp`: a shot whose every shadow slice is reused (`shadowReuse` — the frame's first shot recorded the depth
+  passes, the second one only draws the colour picture) recorded no caster draws, yet still built the caster model and
+  sprite blocks and their descriptor groups: skipped (`if (haveCasterModels && !shadowReuse)` etc.), since
+  `recordCasters` is behind the same `!shadowReuse`.
+- `pass3d.cpp`: `RenderFullFrame` logs its split under `REG2_3D_VULKANFRAMEDBG` every 30th frame —
+  `[vk3d] frame build: params 0.00, reflection 1.16, colour 2.89 ms (total 4.05)` — the world params, the mirror shot
+  (which carries the frame's shadow passes) and the colour shot (build + record + wait).
+
+**Measured** (same view, same switches):
+- Shot build steps: `modelblocks` 0.45–0.81 → 0.19–0.40 ms; `caster models` 0.80–1.20 → 0.01–0.49 ms (0.01 in the
+  shot that reuses the shadows, ~0.5 in the shot that records them).
+- Colour shot 6.16–6.95 → **2.43 ms** (build 1.59–2.48 → **0.77**); reflection shot 3.09 → 1.47 ms (build 2.42 → 1.04).
+- Frame: period **9.41–10.10 → 6.89–6.99 ms** (100–106 → 144 fps, the display's refresh cap at this view): near
+  shadow 0.83–0.94, reflection 0.33–0.37, models 0.28–0.31, compose 4.46–4.64. `frame build` total 3.63–4.44 ms
+  (reflection 1.13–1.44, colour 2.28–4.00, params 0.00).
+- Night (22 h) is the next target, not fixed here: period 16.80–16.91 ms (59 fps) — lamp shadows 1.77–1.81 (16 active
+  slots, 18 shadow passes), near shadow 1.29–1.30, reflection shot build **4.35–5.24** of which `caster models`
+  **2.67 ms** (the 18 passes' casters, ~4× the day's list), colour shot build 1.48, wait 3.52.
+- OpenGL (`REG2_3D_VULKAN=0`, the same view, day and night): unchanged — period 6.84–6.95 ms (144 fps, the display
+  cap), passes 2.46–2.97 (day: near shadow 1.05–1.14, reflection 0.46–0.71, world 0.47–0.57, models 0.45–0.63; night
+  lamp shadows 0.23–0.43). The GL path does not run the Vulkan capture walk (`BeginModelCapture` is armed by
+  `VulkanFramePath()`), so the lists above are not on its frame; its 3D passes were already under the refresh cap.

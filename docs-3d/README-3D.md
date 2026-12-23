@@ -6799,3 +6799,13 @@ value on foot, `REG2_3D_FLASHTEST=<0..1>` sets the flash to that strength, `REG2
 - Numbers: Coupe 037 0.9555 -> 0.9658, 047 0.9591 -> 0.9690, Hatch 016 0.9633 -> 0.9731, 013 0.9603 -> 0.9697,
   Furore GT 083 0.9523 -> 0.9617, Limousine 033 0.9537 -> 0.9631; 20 models rebuilt, fleet 392 369 triangles,
   slivers 17 056, plan IoU mean 0.9677, audits 83/83 clean.
+
+### Vulkan: the capture path's lookups and the reused-shadow shot (turn 689)
+
+- `PortVkModels::FindTexture` / `RegisterTexture` (`vk_models.cpp`) go through a texture id → index hash
+  (`sTextureIndex`) instead of a linear scan over every registered texture; the shot build's mesh cache
+  (`ShotMeshFor`) and its model/sprite/caster group maps (`vk3d.cpp`) are `unordered_map`s, not `std::map` trees.
+- A shot with every shadow slice reused (`shadowReuse`) skips building the caster model/sprite blocks entirely.
+- `REG2_3D_VULKANFRAMEDBG=1` also prints `[vk3d] frame build: params …, reflection …, colour … ms (total …)` every
+  30th frame — the split of `RenderFullFrame` (the mirror shot carries the frame's shadow passes; the colour shot's
+  time is its build + record + wait).

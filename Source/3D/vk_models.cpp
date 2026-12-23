@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstring>
+#include <unordered_map>
 #include <vector>
 
 namespace PortVkModels
@@ -21,6 +22,10 @@ struct TextureEntry
     unsigned int mVersion;
 };
 std::vector<TextureEntry> sTextures;
+// Turn 689: the GL texture id -> index table. FindTexture was a linear scan over every registered texture and the
+// capture calls it five times per model draw — a shadow pass's casters, the colour pass and the reflection pass
+// walked the whole list thousands of times a frame (the near shadow's CPU millisecond).
+std::unordered_map<unsigned int, int> sTextureIndex;
 std::vector<Draw> sDraws;
 std::vector<Draw> sCasterDraws;
 std::vector<Draw> sReflectDraws;
@@ -234,25 +239,23 @@ void RegisterTexture(unsigned int glId, const void* pPixels, int width, int heig
     }
     const size_t bytes = static_cast<size_t>(width) * static_cast<size_t>(height) * 4u;
     static unsigned int sVersion;
-    for (size_t i = 0; i < sTextures.size(); i++)
+    std::unordered_map<unsigned int, int>::iterator found = sTextureIndex.find(glId);
+    if (found != sTextureIndex.end())
     {
-        if (sTextures[i].mGlId == glId)
+        TextureEntry& entry = sTextures[static_cast<size_t>(found->second)];
+        entry.mWidth = width;
+        entry.mHeight = height;
+        entry.mFilter = filter;
+        // Turn 345: the same pixels again (a top-down sprite card registers its texture every frame) must not bump
+        // the version — the Vulkan side would re-upload the image every shot.
+        if (entry.mPixels.size() == bytes && memcmp(&entry.mPixels[0], pPixels, bytes) == 0)
         {
-            TextureEntry& entry = sTextures[i];
-            entry.mWidth = width;
-            entry.mHeight = height;
-            entry.mFilter = filter;
-            // Turn 345: the same pixels again (a top-down sprite card registers its texture every frame) must not bump
-            // the version — the Vulkan side would re-upload the image every shot.
-            if (entry.mPixels.size() == bytes && memcmp(&entry.mPixels[0], pPixels, bytes) == 0)
-            {
-                return;
-            }
-            entry.mPixels.resize(bytes);
-            memcpy(&entry.mPixels[0], pPixels, bytes);
-            entry.mVersion = ++sVersion;
             return;
         }
+        entry.mPixels.resize(bytes);
+        memcpy(&entry.mPixels[0], pPixels, bytes);
+        entry.mVersion = ++sVersion;
+        return;
     }
     TextureEntry entry;
     entry.mGlId = glId;
@@ -262,6 +265,7 @@ void RegisterTexture(unsigned int glId, const void* pPixels, int width, int heig
     entry.mFilter = filter;
     entry.mPixels.resize(bytes);
     memcpy(&entry.mPixels[0], pPixels, bytes);
+    sTextureIndex.emplace(glId, static_cast<int>(sTextures.size()));
     sTextures.push_back(entry);
 }
 
@@ -271,14 +275,8 @@ int FindTexture(unsigned int glId)
     {
         return -1;
     }
-    for (size_t i = 0; i < sTextures.size(); i++)
-    {
-        if (sTextures[i].mGlId == glId)
-        {
-            return static_cast<int>(i);
-        }
-    }
-    return -1;
+    std::unordered_map<unsigned int, int>::const_iterator found = sTextureIndex.find(glId);
+    return found != sTextureIndex.end() ? found->second : -1;
 }
 
 int TextureCount()
