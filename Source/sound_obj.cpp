@@ -4248,9 +4248,9 @@ void sound_obj::AddSampleToRequestedQueue()
     // Port: 3D sound plays the 2D path's volume, which falls with distance, and only adds the direction: the
     // original's emitting volume is full up to a quarter of the maximum distance, 32 blocks for a train (issue #111)
     // reG2-3D: 2D samples in the 3D provider read mnEmittingVolume too, so sync it for them as well (a 2D request
-    // that only set mnVolume was silent in TPP). The third-person view's listener is the camera and the provider
-    // (port_Sound3DSpatial) falls the emitter volume off with the true 3D distance instead, so it keeps its own.
-    if (mB3dSound && !msQueueSample.mpReleaseSource && (msQueueSample.mbIs2D || !port_Sound3DSpatial()))
+    // that only set mnVolume was silent in TPP). In the third-person view too, whose camera only gives the direction:
+    // the provider's own falloff never gets to silence, so sounds stopped short at the edge of their range.
+    if (mB3dSound && !msQueueSample.mpReleaseSource)
     {
         msQueueSample.mnEmittingVolume = msQueueSample.mnVolume;
     }

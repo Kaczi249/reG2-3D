@@ -32,6 +32,8 @@ uniform float uCloudCover;
 // street takes a sheen of standing water that reflects the sky (world_frag_main.glsl). Unset (0) in the other
 // programs — models, sprites, the top-down scene.
 uniform float uWet;
+// How hard it rains now, 0..1: the rings on the water stop with the rain, not when the streets are dry.
+uniform float uRain;
 uniform vec3 uLightRight;
 uniform vec3 uLightUp;
 uniform vec3 uLightFwd;
@@ -160,7 +162,7 @@ vec3 SceneBentNormal(vec3 normal, vec3 viewDir)
 // Water: the tile's own art stays, a slow two-way swell and three warped layers of the isotropic ripple map turn
 // the normal (closed wavelets instead of directional sine trains, which read as diagonal stripes across the
 // whole surface), the specular map modulates the sun's glint per texel, and a Schlick Fresnel pulls the sky and
-// the planar mirror pass into it at grazing angles. While it rains (uWet, turn 573) a grid of rings where the
+// the planar mirror pass into it at grazing angles. While it rains (uRain, turn 573) a grid of rings where the
 // drops land tilts the normal around each rim. Returns the lit colour of the surface (the caller still runs it
 // through the fog). `time` is the pass's clock in seconds; the waves and the map are in world cells, the same
 // scale in both views. `specTint` and `shininess` come out of the specular map so the caller's SceneSpecular lobe
@@ -187,12 +189,11 @@ vec3 SceneWater(vec3 art, vec3 normal, vec3 world, float time, out vec3 outNorma
   vec4 w3 = texture(uWaterSpecMap, uv3);
   vec2 micro = (w1.rg * 2.0 - 1.0) * 0.85 + (w2.rg * 2.0 - 1.0) * 0.65 + (w3.rg * 2.0 - 1.0) * 0.45;
   outNormal = normalize(n + vec3(-gs.x * 0.40, -gs.y * 0.40, 0.0) + vec3(micro.x * 0.46, micro.y * 0.46, 0.0));
-  // Rain rings (turn 574): the wetness the weather keeps (uWet, 0 on a dry street) raises a grid of expanding rings
-  // where the drops land — each slot has its own drop period and lifetime, the ring opens, widens and fades, and its
-  // rim tilts the normal so the sky reflection, the mirror and the sun glint bend round it. A dry surface skips the
-  // loop entirely.
+  // Rain rings (turn 574): the falling rain (uRain) raises a grid of expanding rings where the drops land — each
+  // slot has its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal so the
+  // sky reflection, the mirror and the sun glint bend round it. Without rain the loop is skipped entirely.
   float ringLight = 0.0;
-  float rain = smoothstep(0.05, 0.85, uWet);
+  float rain = smoothstep(0.05, 0.85, uRain * 1.4); // as the streets' wetness follows it (UpdateWeather)
   if (rain > 0.001)
   {
     const float slot = 0.62; // cells per ring slot: a drop lands in every slot every second or so

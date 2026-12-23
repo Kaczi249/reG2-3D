@@ -10,10 +10,12 @@
 #include "frame_loop.hpp"
 #include "gbh_graphics.hpp"
 #include "gtx_0x106C.hpp"
+#include "map_0x370.hpp"
 #include "net_hooks.hpp"
 #include "blastextras.hpp"
 #include "fire_smoke.hpp"
 #include "settings.hpp"
+#include "sound_obj.hpp"
 #include "sprite.hpp"
 #include "winmain.hpp"
 #include <limits.h>
@@ -802,21 +804,28 @@ f32 EffectiveRain()
     return pass > own ? pass : own;
 }
 
+// The mixer plays the weather's sounds as they are, so the SOUND EFFECTS setting comes in here, as sound_obj does it for
+// its own. In the pause they are half as loud, as the city's background sound is.
+s32 SfxVolume(f32 volume)
+{
+    return static_cast<s32>(volume * gSound_obj.mSfxVol / (gSound_obj.mIsPaused ? 254.0f : 127.0f));
+}
+
 // The weather's sounds: a looping WAV whose volume follows the rain, and the storm's thunder claps as the 3D pass
 // releases them after their distance delay. Both views call this (Add3D in 3D, DrawTopDown in 2D).
 void UpdateWeatherAudio()
 {
     const f32 rain = EffectiveRain();
     // A fine drizzle is barely a hiss, a storm a full roar: the volume grows a little faster than the rain itself.
-    const s32 vol = rain > 0.01f ? static_cast<s32>(ClampF(powf(ClampF(rain, 0.0f, 1.0f), 0.9f) * 112.0f, 6.0f, 118.0f)) : 0;
-    port_WeatherLoop("rain_loop.wav", vol);
+    const f32 vol = rain > 0.01f ? ClampF(powf(ClampF(rain, 0.0f, 1.0f), 0.9f) * 112.0f, 6.0f, 118.0f) : 0.0f;
+    port_WeatherLoop("rain_loop.wav", SfxVolume(vol));
     f32 strength = 0.0f;
     s32 variant = 0;
     while (PortPass3D::TakeThunder(&strength, &variant))
     {
         char name[32];
         snprintf(name, sizeof(name), "thunder_%d.wav", (variant % 3) + 1);
-        port_WeatherPlay(name, static_cast<s32>(ClampF(strength, 0.0f, 1.0f) * 118.0f));
+        port_WeatherPlay(name, SfxVolume(ClampF(strength, 0.0f, 1.0f) * 118.0f));
         if (Debug())
         {
             fprintf(stderr, "[weather] thunder %s strength %.2f\n", name, static_cast<double>(strength));
@@ -947,8 +956,8 @@ void DrawDropFromAbove(const Drop& d, const RainVolume& v, f32 windX, f32 windY,
         return;
     }
     // Drops passing right under the eye are faded out: there the projection stretches the streak across the picture.
-    const f32 near = ClampF((v.mEyeZ - d.mZ - 0.45f) / 2.2f, 0.0f, 1.0f);
-    if (near <= 0.01f)
+    const f32 nearness = ClampF((v.mEyeZ - d.mZ - 0.45f) / 2.2f, 0.0f, 1.0f);
+    if (nearness <= 0.01f)
     {
         return;
     }
@@ -967,7 +976,7 @@ void DrawDropFromAbove(const Drop& d, const RainVolume& v, f32 windX, f32 windY,
     q.mColour[0] = col[0];
     q.mColour[1] = col[1];
     q.mColour[2] = col[2];
-    q.mColour[3] = col[3] * near;
+    q.mColour[3] = col[3] * nearness;
     q.mTexture = 8;
     q.mAdditive = true;
     q.mFlat = true;
@@ -1100,11 +1109,15 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         d.mZ -= d.mSpeed * dt;
         d.mX += windX * dt;
         d.mY += windY * dt;
-        if (d.mZ < ground || fabsf(d.mX - vol.mCx) > vol.mHalfX + 2.0f || fabsf(d.mY - vol.mCy) > vol.mHalfY + 2.0f)
+        // A roof or a bridge ends the drop: under it, it stays dry.
+        const f32 hit = gMap_0x370->FindGroundZForCoord(Fix16(d.mX), Fix16(d.mY)).ToFloat();
+        const f32 end = fmaxf(ground, hit);
+        if (d.mZ < end || fabsf(d.mX - vol.mCx) > vol.mHalfX + 2.0f || fabsf(d.mY - vol.mCy) > vol.mHalfY + 2.0f)
         {
-            if (d.mZ < ground && DropRnd() < splashChance)
+            if (d.mZ < end && DropRnd() < splashChance)
             {
-                SpawnSplash(d.mX, d.mY, ground + 0.02f, ri);
+                // The ring lies on what the drop hit, a roof or a lower street too: at the player's height it hung in the air.
+                SpawnSplash(d.mX, d.mY, hit + 0.02f, ri);
             }
             SpawnDrop(d, vol, false, ri);
         }

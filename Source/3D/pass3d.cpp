@@ -1317,6 +1317,14 @@ void SetWeatherState(const WeatherState& state)
     sAutomatic = false;
 }
 
+void ResetWeather()
+{
+    sWet = 0.0f;
+    sFlashAge = 10.0f;
+    sThunderCount = 0;
+    sThunderReady = false;
+}
+
 void UpdateWeather(float seconds)
 {
     if (seconds < 0.0f)
@@ -2918,6 +2926,7 @@ void LookUpLight(const GLFuncs& gl, const PortShader::Program& program, LightUni
     pUniforms->mCloudTime = PortShader::Uniform(gl, program, "uCloudTime");
     pUniforms->mCloudCover = PortShader::Uniform(gl, program, "uCloudCover");
     pUniforms->mWet = PortShader::Uniform(gl, program, "uWet");
+    pUniforms->mRain = PortShader::Uniform(gl, program, "uRain");
     pUniforms->mSunColour = PortShader::Uniform(gl, program, "uSunColour");
     pUniforms->mAmbientLight = PortShader::Uniform(gl, program, "uAmbientLight");
     pUniforms->mAmbientSky = PortShader::Uniform(gl, program, "uAmbientSky");
@@ -3311,6 +3320,8 @@ void GetWorldFrameValues(float pRows[kWorldFrameRows][4])
     pRows[27][0] = sun.mAmbientGround.mX;
     pRows[27][1] = sun.mAmbientGround.mY;
     pRows[27][2] = sun.mAmbientGround.mZ;
+    // Row 27 w: how hard it rains (uRain).
+    pRows[27][3] = sCurrent.mRain;
 }
 
 void DynLightTable(std::vector<unsigned char>* pOut)
@@ -3366,6 +3377,7 @@ void UploadLight(const GLFuncs& gl, const LightUniforms& uniforms)
     gl.glUniform1f(uniforms.mCloudTime, sSkyTimeValue);
     gl.glUniform1f(uniforms.mCloudCover, sCurrent.mCloudCover);
     gl.glUniform1f(uniforms.mWet, sWet);
+    gl.glUniform1f(uniforms.mRain, sCurrent.mRain);
     gl.glUniform3f(uniforms.mSunColour, sun.mColour.mX, sun.mColour.mY, sun.mColour.mZ);
     gl.glUniform3f(uniforms.mAmbientLight, sun.mAmbient.mX, sun.mAmbient.mY, sun.mAmbient.mZ);
     gl.glUniform3f(uniforms.mAmbientSky, sun.mAmbientSky.mX, sun.mAmbientSky.mY, sun.mAmbientSky.mZ);

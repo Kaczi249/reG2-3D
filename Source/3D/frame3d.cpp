@@ -8188,11 +8188,11 @@ static void UpdateLighting(const PortPass3D::Vec3& focus)
         PortPass3D::SetWeather(pWeather);
     }
     {
-        static Uint64 sLastTick;
-        const Uint64 now = SDL_GetTicks();
-        const float seconds = sLastTick ? static_cast<float>(now - sLastTick) / 1000.0f : 0.0f;
-        sLastTick = now;
-        PortPass3D::UpdateWeather(seconds);
+        // The world's clock: in the pause the strikes stand still with the raindrops.
+        static f64 sLast;
+        const f64 now = PortFrameLoop::WorldSeconds();
+        PortPass3D::UpdateWeather(static_cast<float>(now - sLast));
+        sLast = now;
     }
     sLevelLight = levelLight;
 }
@@ -10751,6 +10751,7 @@ void ResetLevel()
     sPedLooks.clear();
     sDerivedSprites.clear();
     PortModels3DDraw::ResetLevel();
+    PortPass3D::ResetWeather();
     ResetAimedCar();
 }
 } // namespace PortFrame3D

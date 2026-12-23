@@ -439,8 +439,8 @@ with WEATHER OFF (`port_weather = 0`) the run logs `off: starts clear` and stays
   quads and 26 rings; each drop is spawned with speed 13 + 9·rain + 8·rnd, length (0.62 + 0.72·rain)·(0.7 + 0.6·rnd)
   cells and width (0.040 + 0.045·rain)·(0.8 + 0.5·rnd), its streak alpha ×(0.52 + 0.48·rain); the wind strength is
   ×(0.30 + 1.00·rain), so a drizzle falls nearly straight down and a storm drives across the street; the rain loop's
-  volume is `rain^0.9 × 112` (6..118), a hiss for a drizzle and a roar for a storm; the splashes' chance is
-  0.06 + 0.26·rain.
+  volume is `rain^0.9 × 112` (6..118) times the SOUND EFFECTS setting, half of that in the pause, a hiss for a drizzle
+  and a roar for a storm; the splashes' chance is 0.06 + 0.26·rain.
 - **Smaller splash rings**: the 3D ripple (effect slot 9) went from 0.34–0.60 cells (spreading to 2×) to
   0.12–0.21 cells × (0.75 + 0.35·rain) and spreads only to 1.6× (`0.50 + 1.10·u`), i.e. a ring about a third of the
   old size (0.14–0.24 cells across at storm, a pinprick in a drizzle), with a shorter life (0.22–0.34 s); the 2D
@@ -2640,13 +2640,13 @@ water artificial diagonal stripes: `SceneWater` now computes in world cells:
 - **drawing 2D under the 3D view (turn 229)**: in TPP `PortFrame3D::SkipsWorld2D()` skips tile drawing in `MapRenderer::Draw`
   (the image is painted over by `Compose` anyway); sprites still walk the grid, because models are built from them,
   and the bake (`Capturing()`) is never skipped. `REG2_3D_DRAW2D=1` restores 2D drawing (A/B);
-- **rain rings and a softer mirror (turn 574)**: while the weather keeps `uWet > 0` (the wet-street value from
-  turn 552), `SceneWater` adds a grid of raindrop rings — a stateless hash (`SceneWaterHash`) gives every 0.62-cell
-  slot its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal (so the sky
-  reflection, the mirror and the sun glint bend round it) plus a small bright lip in the colour; a dry surface
-  (`uWet` 0) skips the 3×3 loop entirely. The mirror blur is a five-tap premultiplied cross `0.0021/0.0032`
+- **rain rings and a softer mirror (turn 574)**: while it rains (`uRain`, 0 as soon as the rain stops, not
+  the wet streets' `uWet`), `SceneWater` adds a grid of raindrop rings — a stateless hash (`SceneWaterHash`) gives every
+  0.62-cell slot its own drop period and lifetime, the ring opens, widens and fades, and its rim tilts the normal (so the sky
+  reflection, the mirror and the sun glint bend round it) plus a small bright lip in the colour; without rain
+  the 3×3 loop is skipped entirely. The mirror blur is a five-tap premultiplied cross `0.0021/0.0032`
   (screen-scaled) instead of two taps, covering the half-resolution reflection's texels so steep reflected walls no
-  longer show pixels; GL and Vulkan share the code (`core.glsl`, both `WorldFrame` uTime/uWet rows already there).
+  longer show pixels; GL and Vulkan share the code (`core.glsl`; `WorldFrame` has uTime in row 20 and uRain in row 27 w).
 - **frame timing (turn 229)**: `REG2_3D_PROF=1` → `[prof]` (3D passes from `frame3d.cpp`: period/present/far
   shadow/near shadow/lamp shadows/reflection/world/models/post/compose) and `[prof-loop]` (swap+wait, game draw,
   logic; `frame_loop.cpp`); `GTA2GL_STATS=<n>` prints `gpu wait`; `state` from the API has `fps=`; the API command
@@ -4707,12 +4707,11 @@ mode the listener in OpenAL is **the camera**: `Miles3D_SetListenerPose(active, 
 (`port/compat/src/miles3d.cpp`) — `x`, `y` are the camera minus the game listener in the map plane, `height` the camera's
 height above the game listener's plane (not the absolute z: streets sit at their block level), `fwd`/`up` the look
 direction in game axes. Turn 523: `at = M(fwd) = (fx, fz, fy)`, `up = M(up) = (ux, uz, uy)` (the earlier `at = −M(fwd)` was
-the mirror of the camera's right vector, so left and right were swapped); with `sSpatial` set the provider does a real 3D
-mix — the game hands over the **emitting** volume (`sound_obj::AddSampleToRequestedQueue` skips the `mnVolume` copy in this
-mode) and the source's height (`position.mZ`), and OpenAL applies the inverse-distance falloff from the listener with the
-game's distances (`reference = max/4`, `max = mMaxDistance`, `rolloff = 1`); requests at the origin (the game's 2D sounds,
-`mbIs2D`) are `AL_SOURCE_RELATIVE` and stay centred on the listener. Switching the view re-applies the gain/distance model
-on every playing source through `port_Sound3DSpatial()`. `frame3d.cpp` calls it after `BuildCamera` (from
+the mirror of the camera's right vector, so left and right were swapped); with `sSpatial` set the
+source gets its height too (`position.mZ`) and requests at the origin (the game's 2D sounds, `mbIs2D`) are
+`AL_SOURCE_RELATIVE` and stay centred on the listener. The loudness is the game's own in both views
+(`sound_obj::AddSampleToRequestedQueue` copies `mnVolume` into `mnEmittingVolume`): it falls to silence at the edge of a
+sound's range, which OpenAL's inverse distance never does. `frame3d.cpp` calls it after `BuildCamera` (from
 `pPed->get_car()`/`get_cam_x/y()` and `get_cam_z`/`GetXYZ` like `InterrogateAudioEntities`), and in `TopDownLighting` it
 zeroes the pose (turn 175: it no longer disables the 3D provider on view change). 3D mode turns the game's 3D sound
 option on **once per profile** (`port_3d_sound_default` in the registry), when the TPP view first appears, and stores

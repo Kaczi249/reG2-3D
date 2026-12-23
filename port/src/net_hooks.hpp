@@ -48,8 +48,7 @@ extern void (*gPortSoundRequestsHook)(bool requested);
 // After the mixer starts a sample (compat/src/miles.cpp, miles3d.cpp: its handle); NULL but for a log (GTA2_NET_SFXLOG)
 extern void (*gPortSampleStartHook)(const void* handle);
 // reG2-3D (docs-3d/UPSTREAM-3D.md): the third-person view's camera is the 3D sound listener (compat/src/miles3d.cpp's
-// Miles3D_SetListenerPose) — the provider then applies the 3D distance falloff itself, so sound_obj hands it the
-// emitter volume and the source's height instead of the volume already fallen off with the 2D distance
+// Miles3D_SetListenerPose), so sound_obj hands the provider the source's height too
 bool port_Sound3DSpatial();
 // The sound's counters for a network client's log (port/net/engine/sound_diag.cpp), each an increment where sound_obj
 // decides: what was asked for, by kind, and why it went unheard. Index 0 for a live frame, 1 for a resimulated tick
