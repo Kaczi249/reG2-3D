@@ -22,6 +22,7 @@
 #include "radio_dial.hpp"
 #include "sprite.hpp"
 #include "view.hpp"
+// reG2-3D (turn 619): the shared effect particle layer (PortParticles).
 #include "particles.hpp"
 #include "winmain.hpp"
 #include <stdio.h>
@@ -592,7 +593,7 @@ void AfterStep()
 void BeginDraw()
 {
     // reG2-3D (docs-3d/UPSTREAM-3D.md): 3D/TPP change to the upstream code
-    // A new frame's shared effect particle list (PortParticles, particles.hpp; turn 619).
+    // reG2-3D (turn 619): a new frame's shared effect particle list (PortParticles, particles.hpp).
     PortParticles::BeginFrame();
     if (sProfOn)
     {
