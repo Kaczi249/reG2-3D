@@ -187,6 +187,12 @@ const float kPadDead = 0.16f;
 const float kTankFocusLift = 0.85f;
 const float kTankPitch = -0.20f;
 bool sInTank;
+float sFocusLift; // how far PresentTpp has raised the focus over a tall vehicle
+// The height of the road under the focus.
+float RoadUnder(const PortPass3D::Vec3& focus)
+{
+    return focus.mZ - kFocusHeight - sFocusLift;
+}
 // The camera is a spring arm on the requested view ray: it sits behind the character and simply shortens when
 // the level gets in the way (a wall, a slope, a block), down to whatever is clear in front of the obstacle. It
 // does not swing around the character or tilt the view on its own — a wall behind the character only brings the
@@ -478,6 +484,18 @@ static float LampGroundZ(float x, float y)
         return 0.0f;
     }
     return gMap_0x370->FindGroundZForCoord(Fix16(x), Fix16(y)).ToFloat();
+}
+
+// The height of the body the camera follows. The lowest ground is at 1, but the game puts a drowned player and a sunk
+// car to 0 until he is back (Char, Car::DestroyWhileSinking): the view then stays where they went down.
+float FollowedZ(const Sprite* p)
+{
+    static float sLast;
+    if (p->mZpos >= Fix16(1))
+    {
+        sLast = SpriteZ(p);
+    }
+    return sLast;
 }
 
 // The map's trees: the bake replaced the foliage blocks (canopy lids and sloped crown walls) with these positions,
@@ -1942,7 +1960,7 @@ bool BoomGroundRise(const PortPass3D::Vec3& focus, float yaw, float wanted, floa
         return false;
     }
     const float bx = -sinf(yaw), by = -cosf(yaw);
-    const float feet = focus.mZ - kFocusHeight;
+    const float feet = RoadUnder(focus);
     const float margin = kCameraVerticalRadius + 0.06f;
     float tSum = 0.0f, hSum = 0.0f, ttSum = 0.0f, thSum = 0.0f;
     int count = 0;
@@ -2003,7 +2021,7 @@ float BoomTerrainLift(const PortPass3D::Vec3& focus, const PortPass3D::Vec3& fwd
     {
         return 0.0f;
     }
-    const float feet = focus.mZ - kFocusHeight;
+    const float feet = RoadUnder(focus);
     const float margin = kCameraVerticalRadius + 0.10f;
     const float dirX = -fwd.mX / fwdH, dirY = -fwd.mY / fwdH;
     float hPrev = feet, tPrev = 0.0f;
@@ -2072,7 +2090,7 @@ float CeilingHeadroom(const PortPass3D::Vec3& focus)
     {
         return 100.0f;
     }
-    const float ground = focus.mZ - kFocusHeight;
+    const float ground = RoadUnder(focus);
     const int x = static_cast<int>(floorf(focus.mX));
     const int y = static_cast<int>(floorf(focus.mY));
     // The road is the top of the block below the surface, so the blocks over the car start at the surface's level.
@@ -2651,7 +2669,7 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     const float baseEyeZ = focus.mZ - fwd.mZ * distance;
     // The floor is already part of the clearance sphere; this only guards the top-down audit camera and a rounding
     // edge, and it is small enough not to lift the eye into a ceiling or off the line when the camera is squeezed in.
-    const float feet = focus.mZ - kFocusHeight;
+    const float feet = RoadUnder(focus);
     const float floorZ = feet + 0.06f;
     // Driveways, kerbs and ramps step the character's z by a whole block edge in one frame. The spring arm follows
     // exactly on the ground, but the eye height is eased (time-based, so the same at any frame rate): rising faster
@@ -2685,7 +2703,7 @@ void BuildCamera(const PortPass3D::Vec3& focus, PortPass3D::Camera* pCamera, flo
     // a tall vehicle that leaves no room over its own roof keeps the chase view.
     if (sChasing && !sApiCamera && !sTopDownAudit && !sInTank && !getenv("REG2_3D_NOCAMCOLLIDE"))
     {
-        const float ground = focus.mZ - kFocusHeight;
+        const float ground = RoadUnder(focus);
         float rise = sBonnetTop + kBonnetLift;
         if (rise < kBonnetMinRise)
         {
@@ -9168,8 +9186,16 @@ void PresentTpp()
         (void)sWasTurning;
         sFrame++;
     }
-    PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y),
-                              SpriteZ(pSprite) + kFocusHeight + (sInTank ? kTankFocusLift : 0.0f)};
+    PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), FollowedZ(pSprite) + kFocusHeight};
+    // Over the roof of a truck or a bus, whose back would hide the road, and over the tank's turret.
+    const int vehicle = pPed->get_car() ? PortModels3D::FindCar(pPed->get_car()->mCarInfoIdx) : -1;
+    const float overRoof = vehicle >= 0 ? ModelTopHeight(vehicle, 1.0f, 0.0f) + 0.08f - kFocusHeight : 0.0f;
+    // Not through the deck of a low bridge.
+    const gmp_block_info* pBlock = BlockOrNull(static_cast<int>(floorf(focus.mX)), static_cast<int>(floorf(focus.mY)),
+                                               static_cast<int>(floorf(focus.mZ)));
+    const bool deck = IsSolidBlock(pBlock) && !IS_GRADIENT_SLOPE(pBlock->mSlopeType);
+    sFocusLift = deck ? 0.0f : sInTank ? kTankFocusLift : fmaxf(overRoof, 0.0f);
+    focus.mZ += sFocusLift;
     // REG2_3D_CAMAT=x,y,z: the camera looks at a cell instead of the player, so a cell the telemetry named (a wall
     // with no geometry, a model) can be looked at without walking there.
     if (const char* pCamAt = getenv("REG2_3D_CAMAT"))
@@ -10412,7 +10438,7 @@ void TopDownLighting()
         return;
     }
     const GLFuncs& gl = PortPass3D::Funcs();
-    const PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), SpriteZ(pSprite) + kFocusHeight};
+    const PortPass3D::Vec3 focus = {ToF(pSprite->mXy.x), ToF(pSprite->mXy.y), FollowedZ(pSprite) + kFocusHeight};
     // Turn 295: the eye the tile shader turns a face's normal towards is the game's own top-down camera — straight
     // above the screen's centre, mCurPos.mZ + 8 above the ground (CurrentTopDownPose). It used to be the shared
     // core's uEye, a fake camera 14 cells south and up, which turned every wall within 14 cells of the character to
