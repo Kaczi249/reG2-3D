@@ -1298,12 +1298,15 @@ void AdvanceRain(const f32* pEye, const f32* pFwd, const f32* pFocus, f32 tanHal
         d.mZ -= d.mSpeed * dt;
         d.mX += windX * dt;
         d.mY += windY * dt;
-        if (d.mZ < ground || fabsf(d.mX - vol.mCx) > vol.mHalfX + 2.0f || fabsf(d.mY - vol.mCy) > vol.mHalfY + 2.0f)
+        // A roof or a bridge ends the drop: under it, it stays dry.
+        const f32 hit = gMap_0x370->FindGroundZForCoord(Fix16(d.mX), Fix16(d.mY)).ToFloat();
+        const f32 end = fmaxf(ground, hit);
+        if (d.mZ < end || fabsf(d.mX - vol.mCx) > vol.mHalfX + 2.0f || fabsf(d.mY - vol.mCy) > vol.mHalfY + 2.0f)
         {
-            if (d.mZ < ground && DropRnd() < splashChance)
+            if (d.mZ < end && DropRnd() < splashChance)
             {
                 // The ring lies on what the drop hit, a roof or a lower street too: at the player's height it hung in the air.
-                SpawnSplash(d.mX, d.mY, gMap_0x370->FindGroundZForCoord(Fix16(d.mX), Fix16(d.mY)).ToFloat() + 0.02f, ri);
+                SpawnSplash(d.mX, d.mY, hit + 0.02f, ri);
             }
             SpawnDrop(d, vol, false, ri);
         }
