@@ -23986,3 +23986,20 @@ roof next door. All 17 maps regenerated.
 `bridge:road` tiles are now the real neighbours (186 x579, 559 x365, 40 x271, 595 x241 …), `gap:suggested` 885 x582,
 886 x459, 595 x453. Counts unchanged (bil 33 410, all maps 247 331); bake on bil:
 `map edits: 33409 of 33410 faces painted from data/facefills_bil.csv (1 skipped)`.
+
+## Turn 686 — no underside on a block that has no lid: the last textures in the air
+
+**What was wrong.** `gap:suggested` (8 504 faces in bil) added an underside to a block whose own lid is tile 0. Such a
+block has an open top — the 2D picture draws nothing there — so from above (the editor's camera looks down at z 15)
+the underside fill is what you see: a dark slab hanging in the air over a street. The lid has to hide the underside;
+without a lid the face can never be added safely.
+
+**What changed.** `mapeditor3d.auto_fill`: the underside is added only when the block has a lid tile of its own
+(`gap:lid`); the `gap:suggested` kind is gone. The `beam:wall` flanks over open air stay (vertical, no lid needed).
+All 17 maps regenerated. The map files themselves are untouched: every `.gmp`/`.sty` in the data folder still has
+its Dec 14 13:01 timestamp; only `facefills_<map>.csv` is written (`autofill.py` never opens a `.gmp` for writing —
+`MapData` reads it).
+
+**Measured.** bil 33 410 -> **24 906** fills (24 847 for bil-multi), all maps 247 331 -> 168 416; the kinds left:
+`gap:lid` 6 900, `bridge:road` 12 163, `bridge:wall` 4 181, `beam:wall` 1 609, `bridge:diagonal` 53. Bake on bil:
+`map edits: 24905 of 24906 faces painted from data/facefills_bil.csv (1 skipped)`.
