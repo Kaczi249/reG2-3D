@@ -586,6 +586,19 @@ bool port_PunchHeld()
     return (padCode >= 0 && CodeDown(padCode)) || sKeyDown[KeyFor(kPunchControl)] || AltDown(kPunchControl);
 }
 
+// Through the game's queue, one event a step, NEXT and PREVIOUS WEAPON would come far too late: in the wheel's slow
+// motion a step is long, and what is still queued as the wheel closes would change the weapon again.
+bool port_WheelTakes(DWORD dik, bool down)
+{
+    const int pieces = (dik == KeyFor(8)) - (dik == KeyFor(7));
+    if (!down || !pieces || !port_WeaponWheelOpen())
+    {
+        return false;
+    }
+    port_WeaponWheelStep(pieces);
+    return true;
+}
+
 void port_WheelStick(float* pX, float* pY)
 {
     float x = 0.0f, y = 0.0f;
@@ -966,7 +979,12 @@ void port_PadEvent(const SDL_Event& e)
                 sWheelTurn -= notches;
                 const int code = notches > 0 ? kWheelUpCode : kWheelDownCode;
                 sCapturedKey = code;
-                if (port_GameRunning() && port_FrameCount() > sWheelUntil)
+                // reG2-3D: a notch steps the open WEAPON WHEEL
+                if (port_WeaponWheelOpen())
+                {
+                    port_WeaponWheelStep(((port_GetAltBinding(8) == code) - (port_GetAltBinding(7) == code)) * SDL_abs(notches));
+                }
+                else if (port_GameRunning() && port_FrameCount() > sWheelUntil)
                 {
                     sWheelCode = code;
                     sWheelUntil = port_FrameCount() + 2;

@@ -17,6 +17,8 @@ namespace PortWeaponWheel
 // after letting go the wanted weapon is reached (at once in single player, by NEXT / PREVIOUS presses in a network
 // game).
 u32 InputWord(u32 inputs);
+// NEXT WEAPON (1) or PREVIOUS WEAPON (-1) pressed while the wheel is up, or that many notches turned: round the pie.
+void Step(s32 pieces);
 // The logic step's length in microseconds: a quarter of the speed while the wheel is up in a single-player game
 // (WHEEL SLOW MOTION).
 s32 StepUs(s32 stepUs);

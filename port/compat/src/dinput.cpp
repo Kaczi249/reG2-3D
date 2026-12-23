@@ -493,6 +493,11 @@ bool port_DikHeld(DWORD dik)
 // counted as held too, a light push of the stick or a trigger would be a full one, as the key's is.
 void port_PushPadKey(DWORD dik, bool down)
 {
+    // reG2-3D: the open WEAPON WHEEL's step
+    if (port_WheelTakes(dik, down))
+    {
+        return;
+    }
     // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime
     for (Device* pDev : Devices())
     {
@@ -564,7 +569,7 @@ void port_OnInputEvent(const SDL_Event& e)
         const SDL_Keycode c = SDL_GetKeyFromScancode(e.key.scancode, e.key.mod, false);
         sTypedChar[dik & 0xFF] = c > ' ' && c < 256 && c != SDLK_DELETE ? static_cast<unsigned short>(c) : 0;
     }
-    const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik));
+    const bool buffered = !port_AltKeyInGame(dik) && !(down && port_ScoresKeyInGame(dik)) && !port_WheelTakes(dik, down);
     // reG2-3D (docs-3d/UPSTREAM-3D.md): device list lifetime + the steering swap
     for (Device* pDev : Devices())
     {

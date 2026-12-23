@@ -224,6 +224,9 @@ void port_WheelStick(float* pX, float* pY);
 // WHEEL setting is on (a pad button shared with PREVIOUS WEAPON is the wheel's only then).
 bool port_WeaponWheelOpen();
 bool port_WeaponWheelOn();
+void port_WeaponWheelStep(int pieces);
+// The press of a control's key while the wheel is up: true if it steps round the pie, so that the game must not get it.
+bool port_WheelTakes(DWORD dik, bool down);
 // reG2-3D (docs-3d/PLAN-GTA2-RECOMPILED.md): PUNCH (port/src/punch.cpp): the control held (its pad button, key or
 // second key), and the PUNCH setting on (a pad button shared with HORN OR TAUNT is the punch's only then).
 bool port_PunchHeld();
